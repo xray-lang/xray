@@ -12,14 +12,14 @@ class Report {
 }
 
 fn verify() {
-    const result = JSON.parseWithRest<Report>("{\"first\":true,\"rates\":{\"雪\":-0,\"mean\":2.25},\"label\":\"plan\",\"last\":17}")
+    const result = try! JSON.parseWithRest<Report>("{\"first\":true,\"rates\":{\"雪\":-0,\"mean\":2.25},\"label\":\"plan\",\"last\":17}")
     print(result.value.rates.keys()[0])
     print(result.value.rates["雪"] == 0.0 && 1.0 / result.value.rates["雪"] < 0.0)
     print(result.value.extra == null)
     print(result.rest.keys()[0])
     print(result.rest.keys()[1])
 
-    const next = JSON.parseWithRest<Report>("{\"rates\":{},\"extra\":{},\"label\":\"follow-up\",\"extension\":false}")
+    const next = try! JSON.parseWithRest<Report>("{\"rates\":{},\"extra\":{},\"label\":\"follow-up\",\"extension\":false}")
     print(len(next.value.extra!))
     print(next.rest.keys()[0])
     print(result.value.label)

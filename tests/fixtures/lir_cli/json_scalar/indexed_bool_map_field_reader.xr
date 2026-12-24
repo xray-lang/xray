@@ -22,11 +22,11 @@ export struct Packet { settings: Settings; label: string }
 export fn defaultsRun() -> i64 { return defaults }
 
 export fn readPacket(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Packet> {
-    return JSON.parseWithRest<Packet>(nestedUnknownFields: policy, text: text)
+    return try! JSON.parseWithRest<Packet>(nestedUnknownFields: policy, text: text)
 }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<T> {
-    return JSON.parseWithRest<T>(text, policy)
+    return try! JSON.parseWithRest<T>(text, policy)
 }
 
 export fn readKnownPacket(text: string) -> JSON.WithRest<Packet> { return read<Packet>(text) }

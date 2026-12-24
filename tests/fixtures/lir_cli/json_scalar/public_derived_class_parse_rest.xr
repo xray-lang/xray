@@ -13,12 +13,12 @@ class Parcel {
 }
 
 fn verify() {
-    const parts = JSON.parseWithRest<Parcel>("{\"id\":4,\"title\":\"湖\",\"trace\":[true,null]}")
+    const parts = try! JSON.parseWithRest<Parcel>("{\"id\":4,\"title\":\"湖\",\"trace\":[true,null]}")
     print(parts.value.title)
     print(parts.value.id)
     print(parts.value.note == null)
     print(JSON.value(parts.rest))
-    const other: JSON.WithRest<Parcel> = JSON.parseWithRest("{\"title\":\"猫\",\"id\":1,\"note\":\"雪\",\"meta\":{}}")
+    const other: JSON.WithRest<Parcel> = try! JSON.parseWithRest("{\"title\":\"猫\",\"id\":1,\"note\":\"雪\",\"meta\":{}}")
     print(other.value.note!)
     print(JSON.value(other.rest))
 }

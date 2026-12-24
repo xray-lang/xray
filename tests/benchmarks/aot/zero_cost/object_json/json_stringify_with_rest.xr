@@ -6,7 +6,7 @@ struct Profile {
 }
 
 fn run(n: i64) -> i64 {
-    var parts = JSON.parseWithRest<Profile>(
+    var parts = try! JSON.parseWithRest<Profile>(
         "{\"id\":7,\"active\":true,\"future\":9}",
         JSON.UnknownFields.Ignore
     )

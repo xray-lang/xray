@@ -207,7 +207,8 @@ static XrHirDefId named_by(HirBuilder *b, XrHirId node) {
 }
 
 /* `object.name`. A module, a type or an enum decides its member by name. A
- * value needs its type first and keeps a FIELD. */
+ * value needs its type first and keeps a FIELD. In a module that the compiler
+ * wrote, `Type.field` is the default of the field. */
 static XrHirId select_member(HirBuilder *b, XrHirId node, XrHirId object, const char *name, XrNameSpan span) {
     uint32_t member = member_row(b, name, span);
     if (!healthy(b))
@@ -225,7 +226,8 @@ static XrHirId select_member(HirBuilder *b, XrHirId node, XrHirId object, const 
     } else if (kind >= XR_HIR_DEF_CLASS && kind <= XR_HIR_DEF_INTERFACE) {
         target = xr_hir_tree_name_find(b->tree, owner, text);
         const XrHirDefinition *found = def_at(b, target);
-        if (found->kind != XR_HIR_DEF_VARIANT && !(found->flags & XR_HIR_DEF_STATIC))
+        if (found->kind != XR_HIR_DEF_VARIANT && !(found->flags & XR_HIR_DEF_STATIC) &&
+            (found->kind != XR_HIR_DEF_FIELD || !b->input->modules[b->module].host))
             target = 0;
     }
     if (target) {

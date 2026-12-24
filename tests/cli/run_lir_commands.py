@@ -441,9 +441,11 @@ def main() -> None:
             (json_fixtures / "map_record_type_reject.xr", b"expression cannot satisfy its declared type"),
             (json_fixtures / "null_comparison_nonnullable_reject.xr",
              b"comparison with null requires a nullable operand"),
-            (json_fixtures / "enum_decode_payload_reject.xr", b"JSON decoding target has no admitted decoder"),
+            (json_fixtures / "enum_decode_payload_reject.xr",
+             b"type argument does not prove the declared constraint: an enum with payloads has no JSON form"),
             (json_fixtures / "enum_decode_private_reject.xr", b"import requires an exported declaration"),
-            (json_fixtures / "enum_array_decode_payload_reject.xr", b"JSON decoding target has no admitted decoder"),
+            (json_fixtures / "enum_array_decode_payload_reject.xr",
+             b"type argument does not prove the declared constraint: an enum with payloads has no JSON form"),
             (json_fixtures / "enum_encode_payload_reject.xr",
              b"type argument does not prove the declared constraint: an enum with payloads has no JSON form"),
             (json_fixtures / "enum_encode_private_reject.xr",
@@ -453,7 +455,8 @@ def main() -> None:
             (json_fixtures / "encode_derived_private_read_reject.xr", b"field access is not permitted"),
             (json_fixtures / "json_path_other_union_reject.xr", b"ARRAY_NEW is not supported by LIR lowering yet"),
             (json_fixtures / "contains_path_wrong_root.xr", b"JSON path requires a JSON.Value or JSON.Object root"),
-            (json_fixtures / "get_path_type_reject.xr", b"JSON path target has no admitted decoder"),
+            (json_fixtures / "get_path_type_reject.xr",
+             b"type argument does not prove the declared constraint: a rune is written as a string and is read as one"),
             (fixtures / "json_state" / "immutable_rejected.xr", b"assignment requires a mutable binding"),
         ):
             name = "json-" + source.stem

@@ -131,13 +131,13 @@ tests/diff/cases/semantics/int_wrap/numeric_method_shared_core.xr  # error: scal
 tests/diff/cases/semantics/int_wrap/stringbuilder_numeric_shared_core.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/int_wrap/uint64_divmod_unsigned.xr  # error: usize type is not yet supported by the compiler
 tests/diff/cases/semantics/iter_order/map_set_order.xr  # error: for-in requires an iterator method returning Iterator
-tests/diff/cases/semantics/json/json_decode_type_matrix.xr  # error: JSON record field has no admitted value decoder
+tests/diff/cases/semantics/json/json_decode_type_matrix.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)
 tests/diff/cases/semantics/json/json_derive_decode.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)
 tests/diff/cases/semantics/json/json_derive_struct_encode.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.EncodeError`)
 tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: type argument does not prove the declared constraint: a Set has no JSON form; encode an Array of its elements
 tests/diff/cases/semantics/json/json_kind_and_object_type.xr  # error: typeName takes one value
-tests/diff/cases/semantics/json/json_parse_typed_direct.xr  # error: JSON record field has no admitted typed decoder
-tests/diff/cases/semantics/json/json_typed_root_values_map_enum.xr  # error: JSON decoding target has no admitted decoder
+tests/diff/cases/semantics/json/json_parse_typed_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
+tests/diff/cases/semantics/json/json_typed_root_values_map_enum.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/modules/cross_module_borrowed_arg_release.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Utf8Error`)
 tests/diff/cases/semantics/modules/xmod_ptr_offset_imported_const.xr  # error: foreign declarations require unsafe extern "C"
 tests/diff/cases/semantics/narrowing/narrowed_types_reach_codegen.xr  # error: len receiver family is not admitted

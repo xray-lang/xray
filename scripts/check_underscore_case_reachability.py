@@ -101,8 +101,6 @@ COMPOSED_CASES = (
     "tests/unit/xir/json_dynamic_document",
     "tests/unit/xir/json_float_encoding",
     "tests/unit/xir/json_numbers",
-    "tests/unit/xir/json_object_fields",
-    "tests/unit/xir/json_objects",
     "tests/unit/xir/json_quote",
     "tests/unit/xir/json_syntax",
     "tests/unit/xir/json_unquote",

@@ -27,17 +27,6 @@ static inline XrXirType xr_xir_json_scalar_map_element(const XrXirTypes *types, 
     if (xr_xir_json_string_map_type(types, type, XR_XIR_STRING)) return XR_XIR_STRING;
     return XR_XIR_UNIT;
 }
-static inline XrXirType xir_json_record_map_element(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    XrXirType element = node ? node->result : XR_XIR_UNIT;
-    return xr_xir_json_string_map_type(types, type, element) && xr_xir_type_is_struct(types, element) &&
-        !xr_xir_type_span(types, element) ? element : XR_XIR_UNIT;
-}
-static inline XrXirType xir_json_record_map_payload(const XrXirTypes *types, XrXirType target) {
-    XrXirType inner = xr_xir_nullable_element(types, target);
-    XrXirType map = inner ? inner : target;
-    return xir_json_record_map_element(types, map) ? map : XR_XIR_UNIT;
-}
 static inline XrXirType xir_json_array_element(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && node->kind==XR_XIR_TYPE_ARRAY &&
@@ -54,29 +43,9 @@ static inline bool xr_xir_json_array_type(const XrXirTypes *types,XrXirType type
 static inline bool xr_xir_json_implicit_scalar(XrXirType type) {
     return type==XR_XIR_BOOL || type==XR_XIR_I64 || type==XR_XIR_F64 || type==XR_XIR_STRING;
 }
-/* These arrays need element-wise encoding before construction of a JSON arm. */
-static inline XrXirType xr_xir_json_scalar_array_element(const XrXirTypes *types,XrXirType type) {
-    XrXirType element=xir_json_array_element(types,type);
-    return xr_xir_json_implicit_scalar(element) ? element : XR_XIR_UNIT;
-}
 static inline XrXirType xir_json_nullable_scalar_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_json_implicit_scalar(xr_xir_nullable_element(types, element)) ? element : XR_XIR_UNIT;
-}
-static inline XrXirType xir_json_record_array_element(const XrXirTypes *types, XrXirType type) {
-    XrXirType element = xir_json_array_element(types, type);
-    return xr_xir_type_is_struct(types, element) ? element : XR_XIR_UNIT;
-}
-static inline XrXirType xir_json_lexical_record_array_element(const XrXirTypes *types, XrXirType type) {
-    XrXirType element = xir_json_array_element(types, type);
-    return xr_xir_type_is_struct(types, element) || xr_xir_type_is_class(types, element) ? element : XR_XIR_UNIT;
-}
-static inline XrXirType xir_json_class_array_element(const XrXirTypes *types, XrXirType type) {
-    XrXirType element = xir_json_array_element(types, type);
-    return xr_xir_type_is_class(types, element) ? element : XR_XIR_UNIT;
-}
-static inline XrXirType xir_json_constructor_reader_schema(const XrXirTypes *types, XrXirType type) {
-    return xr_xir_type_is_class(types, type) ? type : xir_json_class_array_element(types, type);
 }
 /* Nullable leaves and non-integer trees use the direct scalar reader. */
 static inline XrXirType xir_json_direct_array_tree_leaf(const XrXirTypes *types, XrXirType type) {
@@ -104,42 +73,6 @@ static inline XrXirType xir_json_nested_scalar_array_element(const XrXirTypes *t
 static inline XrXirType xir_json_scalar_map_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_json_scalar_map_element(types, element) ? element : XR_XIR_UNIT;
-}
-static inline bool xir_json_direct_materialized_array(const XrXirTypes *types, XrXirType type) {
-    XrXirType payload = xr_xir_nullable_element(types, type);
-    if (payload) type = payload;
-    return xir_json_direct_array_tree_leaf(types, type) != XR_XIR_UNIT ||
-        xir_json_scalar_map_array_element(types, type) != XR_XIR_UNIT;
-}
-static inline XrXirType xir_json_scalar_tree_payload(const XrXirTypes *types, XrXirType type) {
-    XrXirType payload = xr_xir_nullable_element(types, type);
-    XrXirType array = payload ? payload : type;
-    return xir_json_scalar_tree_leaf(types, array) != XR_XIR_UNIT ? array : XR_XIR_UNIT;
-}
-static inline XrXirType xir_json_codec_array_payload(const XrXirTypes *types, XrXirType type) {
-    XrXirType scalar_tree = xir_json_scalar_tree_payload(types, type);
-    if (scalar_tree) return scalar_tree;
-    XrXirType payload = xr_xir_nullable_element(types, type);
-    XrXirType array = payload ? payload : type;
-    return xir_json_scalar_map_array_element(types, array) ? array : XR_XIR_UNIT;
-}
-static inline const char *xir_json_indexed_scalar_map_reader_name(const XrXirTypes *types, XrXirType type) {
-    switch (xr_xir_json_scalar_map_element(types, type)) {
-    case XR_XIR_I64: return "jsonIntegerMapFromIndex";
-    case XR_XIR_STRING: return "jsonStringMapFromIndex";
-    case XR_XIR_BOOL: return "jsonBoolMapFromIndex";
-    case XR_XIR_F64: return "jsonFloatMapFromIndex";
-    default: return NULL;
-    }
-}
-static inline const char *xir_json_rest_nullable_leaf_reader(XrXirType scalar) {
-    switch (scalar) {
-    case XR_XIR_I64: return "jsonParseRestNullableInt";
-    case XR_XIR_STRING: return "jsonParseRestNullableString";
-    case XR_XIR_BOOL: return "jsonParseRestNullableBool";
-    case XR_XIR_F64: return "jsonParseRestNullableFloat";
-    default: return NULL;
-    }
 }
 /* Common injection authenticates an exact governed member. This relation does
  * not grant Source implicit conversion of composite values or codec authority. */

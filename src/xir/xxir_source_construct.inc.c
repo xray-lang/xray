@@ -78,42 +78,6 @@ static bool source_slot_facts_prepare(SourceContext *ctx,XrXirSlotFacts *output)
     }
     *output=(XrXirSlotFacts){ctx->slot_count?ctx->slot_facts:NULL,ctx->slot_count};return true;
 }
-static XrXirStatus source_local_json_parse(SourceContext *ctx, XrXirConstruction *owned) {
-    XrXirJsonCodecSite site = ctx->json_parse;
-    if (site.caller >= ctx->function_count || site.instruction != UINT32_MAX)
-        return XR_XIR_BAD_STRUCTURE;
-    const XrXirFunction *body = &ctx->functions[site.caller];
-    for (uint32_t i = 0; i < body->instruction_count; ++i) {
-        if (!(i % 64) && !source_request_poll(ctx, NULL)) return ctx->diagnostic.status;
-        if (body->instructions[i].op != XR_XIR_INVOKE_JSON_PARSE) continue;
-        if (site.instruction != UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-        site.instruction = i;
-    }
-    if (site.instruction == UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-    return xir_json_codec_site_attach(owned, site);
-}
-
-static XrXirStatus source_json_record_readers_attach(SourceContext *ctx, XrXirConstruction *owned) {
-    if (!ctx->json_record_readers) return XR_XIR_OK;
-    XrXirJsonRecordReader *rows = source_alloc(ctx, ctx->function_count, sizeof(*rows));
-    if (!rows) return ctx->diagnostic.status;
-    for (const SourceJsonRecordReader *reader = ctx->json_record_readers; reader; reader = reader->next) {
-        if (!source_request_poll(ctx, NULL)) return ctx->diagnostic.status;
-        if (reader->function >= ctx->function_count) return XR_XIR_BAD_STRUCTURE;
-        XrXirJsonRecordReader *row = &rows[reader->function];
-        if (row->result && (row->module != reader->module || row->result != reader->result)) return XR_XIR_BAD_STRUCTURE;
-        *row = (XrXirJsonRecordReader){reader->module,reader->function,reader->result};
-    }
-    uint32_t count = 0;
-    for (uint32_t i = 0; i < ctx->function_count; ++i) {
-        if (!(i % 64) && !source_request_poll(ctx, NULL)) return ctx->diagnostic.status;
-        if (rows[i].result) rows[count++] = rows[i];
-    }
-    XrXirStatus status = xir_json_record_readers_attach(owned, rows, count, ctx->request);
-    source_release_private(rows);
-    return status;
-}
-
 static bool source_construction_prepare(SourceContext *ctx) {
     if (ctx->construction)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source construction owner was already published");
@@ -154,15 +118,6 @@ static bool source_construction_prepare(SourceContext *ctx) {
     XrXirConstruction *owned = NULL;
     XrXirStatus status = xr_xir_compile_construction_new_v6(&ctx->compile, &ctx->types,
         &input, &slots, &owned, ctx->request);
-    if (status == XR_XIR_OK && ctx->has_json_parse) status = source_local_json_parse(ctx, owned);
-    for (const SourceLibraryUnit *unit = ctx->library_units; status == XR_XIR_OK && unit; unit = unit->next) {
-        if (!source_request_poll(ctx, NULL)) {
-            xr_xir_compile_construction_free(owned);
-            return false;
-        }
-        if (unit->has_json_parse) status = xir_json_codec_site_attach(owned, unit->json_parse);
-    }
-    if (status == XR_XIR_OK) status = source_json_record_readers_attach(ctx, owned);
     if (status == XR_XIR_OK) ctx->construction = owned;
     else xr_xir_compile_construction_free(owned);
     return status==XR_XIR_OK || source_fail(ctx,NULL,status,"source construction ownership failed");
@@ -926,7 +881,6 @@ static void source_construct(SourceContext *ctx, XrXirSourceResult *output) {
         source_implementations_bind(ctx) && source_generator_named_factories(ctx) &&
         source_class_implicit_stages(ctx,&first_implicit_stage,&last_implicit_stage) && build_bodies(ctx) &&
         source_class_implicit_stages_prepare(ctx,first_implicit_stage,last_implicit_stage) &&
-        source_prepare_generic_record_readers(ctx) &&
         source_binding_readers(ctx) && source_history_graph_commit(ctx) &&
         source_instance_literals_finish(ctx) && source_materialization_finish(ctx) && source_check_record_alignments(ctx) &&
         source_class_carriers(ctx) && source_local_errors_finish(ctx) &&

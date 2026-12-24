@@ -20,6 +20,26 @@ static const struct { const char *file, *function; } library_functions[XR_HIR_LI
     [XR_HIR_LIBRARY_JSON_MERGE] = {"json/merge-rest.xr", "jsonMerge"},
     [XR_HIR_LIBRARY_JSON_ARRAY] = {"json/value.xr", "jsonOfArray"},
     [XR_HIR_LIBRARY_JSON_OBJECT] = {"json/value.xr", "jsonOfObject"},
+    [XR_HIR_LIBRARY_JSON_DECODE] = {"json/value-reading.xr", "jsonDecode"},
+    [XR_HIR_LIBRARY_JSON_DECODE_OBJECT] = {"json/value-reading.xr", "jsonDecodeObject"},
+    [XR_HIR_LIBRARY_JSON_GET] = {"json/value-reading.xr", "jsonGet"},
+    [XR_HIR_LIBRARY_JSON_REQUIRE] = {"json/value-reading.xr", "jsonRequire"},
+    [XR_HIR_LIBRARY_JSON_PARSE] = {"json/text-reading.xr", "jsonParse"},
+    [XR_HIR_LIBRARY_JSON_PARSE_REST] = {"json/text-reading.xr", "jsonParseWithRest"},
+    [XR_HIR_LIBRARY_JSON_FROM_VALUE] = {"json/value-reading.xr", "jsonFromValue"},
+    [XR_HIR_LIBRARY_JSON_CHECK_VALUE] = {"json/value-reading.xr", "jsonCheckValue"},
+    [XR_HIR_LIBRARY_JSON_FROM_TEXT] = {"json/text-reading.xr", "jsonFromText"},
+    [XR_HIR_LIBRARY_JSON_CHECK_TEXT] = {"json/text-reading.xr", "jsonCheckText"},
+    [XR_HIR_LIBRARY_JSON_RUNS_CODE] = {"json/decoding-order.xr", "jsonRunsCode"},
+    [XR_HIR_LIBRARY_JSON_ABSENT] = {"json/decoding-order.xr", "jsonAbsent"},
+    [XR_HIR_LIBRARY_JSON_OWN_NAMES] = {"json/decoding-order.xr", "jsonOwnNames"},
+    [XR_HIR_LIBRARY_JSON_MEMBERS] = {"json/token-index.xr", "jsonMembers"},
+    [XR_HIR_LIBRARY_JSON_KIND] = {"json/value.xr", "jsonKind"},
+    [XR_HIR_LIBRARY_JSON_AS_BOOL] = {"json/value.xr", "jsonBool"},
+    [XR_HIR_LIBRARY_JSON_AS_I64] = {"json/value.xr", "jsonI64"},
+    [XR_HIR_LIBRARY_JSON_AS_F64] = {"json/value.xr", "jsonF64"},
+    [XR_HIR_LIBRARY_JSON_AS_STRING] = {"json/value.xr", "jsonString"},
+    [XR_HIR_LIBRARY_JSON_AS_OBJECT] = {"json/value.xr", "jsonObject"},
 };
 
 /* The function, for the module that is being read. */
@@ -45,6 +65,7 @@ typedef struct HirForm {
     uint32_t name_count;
     uint32_t host;    /* one-based module that the text is for, or zero for that of N0 */
     uint32_t strings; /* the type parameters that stand for string */
+    bool decoded;     /* it reads JSON instead of writing it */
     bool refused;     /* the text cannot say what it should */
 } HirForm;
 
@@ -191,8 +212,8 @@ static void put_arguments(HirTyper *t, HirForm *form, XrHirDefId definition) {
     put(t, form, count ? ">" : "");
 }
 
-/* `<P0: Bound, P1>`. A value of each type in `encoded` gets a JSON form. */
-static void put_parameters(HirTyper *t, HirForm *form, XrHirDefId definition, uint32_t encoded) {
+/* `<P0: Bound, P1>`. A value of each type in `coded` has a JSON form. */
+static void put_parameters(HirTyper *t, HirForm *form, XrHirDefId definition, uint32_t coded) {
     const uint32_t count = own_parameters(t, definition);
     bool any = false;
     for (uint32_t i = 0; i < count && healthy(t); ++i) {
@@ -207,8 +228,10 @@ static void put_parameters(HirTyper *t, HirForm *form, XrHirDefId definition, ui
             put(t, form, b ? " & " : ": ");
             put_bound(t, form, HIR_ROWS(LINKS, uint32_t)[bounds.first + b]);
         }
-        if (encoded & 1u << i && !asks_encoding(t, syntax))
-            put(t, form, bounds.count ? " & JSON.Encodable" : ": JSON.Encodable");
+        if (coded & 1u << i && !asks_coding(t, syntax, form->decoded)) {
+            put(t, form, bounds.count ? " & JSON." : ": JSON.");
+            put(t, form, form->decoded ? "Decodable" : "Encodable");
+        }
     }
     put(t, form, any ? ">" : "");
 }
@@ -280,7 +303,7 @@ static void needs_form(HirTyper *t, XrHirLibrary library, XrHirTypeId type) {
     const XrHirDefId definition = xr_hir_pool_definition(t->tree, type);
     if (def_at(t, definition)->kind != XR_HIR_DEF_ENUM || t->forms[definition] & 1u << library)
         return;
-    t->forms[definition] |= (uint8_t)(1u << library);
+    t->forms[definition] |= 1u << library;
     write_names(t, definition, t->tree->library[library], library == XR_HIR_LIBRARY_TEXT);
 }
 

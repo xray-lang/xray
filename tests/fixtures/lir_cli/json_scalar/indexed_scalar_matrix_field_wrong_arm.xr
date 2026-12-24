@@ -3,6 +3,6 @@ struct RouteSet {
 }
 
 fn verify() {
-    JSON.parseWithRest<RouteSet>("{\"flags\":[[true],[1]]}")
+    try! JSON.parseWithRest<RouteSet>("{\"flags\":[[true],[1]]}")
 }
 verify()

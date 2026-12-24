@@ -253,9 +253,34 @@ static bool source_ref_method_call(SourceContext *ctx, SourceNode *node, SourceN
     if (!source_reference_place(ctx,object,&receiver)) return false;
     return source_method_call(ctx,node,receiver,object,method,value);
 }
+/* `Type.field` stands for the default of the field. Only the compiler writes it. */
+static bool source_names_default(const SourceContext *ctx, const SourceNode *node) {
+    return source_is(node, XR_HIR_NODE_REFERENCE) && source_definition(ctx, node)->kind == XR_HIR_DEF_FIELD &&
+        ctx->graph->specs[ctx->module].host;
+}
+static bool source_field_default_value(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    const SourceMemberAccessForm member = source_member_access_form(ctx, node);
+    SourceTypeArguments arguments = {0};
+    SourceName *owner = NULL, *binding = NULL;
+    XrXirType type;
+    if (!source_nominal_path(ctx, member.object, &arguments, &binding, &owner)) return false;
+    if (!owner || owner->kind != SOURCE_NOMINAL)
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "the default of a field needs its type");
+    if (!source_nominal_apply(ctx, owner, arguments.refs, arguments.count, &type)) return false;
+    const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[owner->index];
+    for (uint32_t f = 0; f < declaration->field_count; ++f) {
+        const XrXirLiteral name = declaration->fields[f].name;
+        if (source_text_size(ctx, member.name) == name.length &&
+            source_span_same(ctx, node, member.name, name.bytes, name.length))
+            return source_hir_nominal_helper(ctx, node, type, f, value, NULL);
+    }
+    return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "the default of a field needs its field");
+}
+
 static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName *base,
     SourceTypeArguments *type_arguments, SourceExpectedType expected, SourceValue *value) {
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (source_names_default(ctx, node)) return source_field_default_value(ctx, node, value);
     /* The module check already resolved a direct name in this scope. A
      * value binding cannot also name an enum variant or a static method. */
     if (!source_name_ready(base)) {

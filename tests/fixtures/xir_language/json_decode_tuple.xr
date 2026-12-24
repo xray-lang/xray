@@ -1,0 +1,1 @@
+print((try? JSON.parse<Array<(i64, string)>>("[]")) == null)

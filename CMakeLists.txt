@@ -928,21 +928,21 @@ list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/inspection.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/lexical-string.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/number-decoding.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/object-field-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/float-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/string-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/dynamic-document.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/scalar-document-decoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/types.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/dynamic-encoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/float-encoding.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/string-encoding.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/record-with-rest.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/path-require.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/path-editing.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/merge-rest.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/value.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/typed-encoding.xr")
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/typed-encoding.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/token-index.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/decoding-order.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/value-reading.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/text-reading.xr")
 set(XRAY_STDLIB_DEPENDENCY_ARGS)
 foreach(source IN LISTS XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
     list(APPEND XRAY_STDLIB_DEPENDENCY_ARGS --submodule-source "${source}")

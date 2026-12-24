@@ -14,4 +14,4 @@ true
 true
 0
 ParseError.InvalidSyntax
-ParseError.DuplicateField
+ParseError.TypeMismatch

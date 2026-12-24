@@ -22,11 +22,11 @@ export struct Report { reading: Reading; label: string }
 export fn defaultsRun() -> i64 { return defaults }
 
 export fn readReport(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Report> {
-    return JSON.parseWithRest<Report>(nestedUnknownFields: policy, text: text)
+    return try! JSON.parseWithRest<Report>(nestedUnknownFields: policy, text: text)
 }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<T> {
-    return JSON.parseWithRest<T>(text, policy)
+    return try! JSON.parseWithRest<T>(text, policy)
 }
 
 export fn readKnownReport(text: string) -> JSON.WithRest<Report> { return read<Report>(text) }

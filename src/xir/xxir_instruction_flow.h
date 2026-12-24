@@ -28,7 +28,7 @@ enum {
 };
 
 typedef struct XirInstructionFlowEdge {
-    uint32_t source, target, source_block, target_block, ordinal;
+    uint32_t source, target, target_block, ordinal;
     XirInstructionFlowKind kind;
 } XirInstructionFlowEdge;
 typedef XrXirStatus (*XirInstructionFlowVisitor)(void *, const XirInstructionFlowEdge *);
@@ -61,7 +61,7 @@ static inline uint32_t xr_xir_next_operation(const XrXirFunction *function, uint
 static inline bool xr_xir_instruction_may_cancel(const XrXirInstruction *op) {
     switch (op->op) {
     case XR_XIR_CALL: case XR_XIR_CALL_DEFAULT: case XR_XIR_CALL_REQUIREMENT: case XR_XIR_CALL_INDIRECT:
-    case XR_XIR_INVOKE: case XR_XIR_INVOKE_DEFAULT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_INVOKE_JSON_PARSE:
+    case XR_XIR_INVOKE: case XR_XIR_INVOKE_DEFAULT: case XR_XIR_INVOKE_INDIRECT:
     case XR_XIR_SUSPEND: case XR_XIR_TASK_YIELD: case XR_XIR_GENERATOR_YIELD:
     case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_TASK_TIMEOUT:
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH:
@@ -119,7 +119,7 @@ static inline XrXirStatus xr_xir_instruction_flow_point(const XirInstructionFlow
         !op->op || (uint32_t)op->op >= XR_XIR_OP_COUNT) return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status = XR_XIR_OK;
     if ((kinds & XIR_INSTRUCTION_FLOW_NEXT) && !rules[op->op].terminal) {
-        XirInstructionFlowEdge edge = {instruction, instruction + 1, block, block, 0, XIR_INSTRUCTION_FLOW_NEXT};
+        XirInstructionFlowEdge edge = {instruction, instruction + 1, block, 0, XIR_INSTRUCTION_FLOW_NEXT};
         status = visit(context, &edge);
     }
     for (uint32_t e = 0; status == XR_XIR_OK && (kinds & XIR_INSTRUCTION_FLOW_TARGET) &&
@@ -128,7 +128,7 @@ static inline XrXirStatus xr_xir_instruction_flow_point(const XirInstructionFlow
         if (target >= function->block_count || function->blocks[target].first > function->instruction_count)
             return XR_XIR_BAD_STRUCTURE;
         XirInstructionFlowEdge edge = {instruction, function->blocks[target].first,
-            block, target, e, XIR_INSTRUCTION_FLOW_TARGET};
+            target, e, XIR_INSTRUCTION_FLOW_TARGET};
         status = visit(context, &edge);
     }
     if (status == XR_XIR_OK && (kinds & XIR_INSTRUCTION_FLOW_UNWIND) && source->unwind &&
@@ -137,7 +137,7 @@ static inline XrXirStatus xr_xir_instruction_flow_point(const XirInstructionFlow
         if (target >= function->block_count || function->blocks[target].first > function->instruction_count)
             return XR_XIR_BAD_STRUCTURE;
         XirInstructionFlowEdge edge = {instruction, function->blocks[target].first,
-            block, target, 0, XIR_INSTRUCTION_FLOW_UNWIND};
+            target, 0, XIR_INSTRUCTION_FLOW_UNWIND};
         status = visit(context, &edge);
     }
     return status;

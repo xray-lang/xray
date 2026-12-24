@@ -7164,9 +7164,9 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 
 | Static function | Description |
 |--|--|
-| `JSON.parse<T: JSON.Decodable>(text, unknown?)` | constructs a typed value directly and throws `JSON.ParseError` on failure. Unknown fields default to `Reject`, with explicit `JSON.UnknownFields.Ignore` available |
+| `JSON.parse<T: JSON.Decodable>(text, unknown?)` | constructs a typed value directly and throws `JSON.ParseError` on failure. Unknown fields default to `Reject`, with explicit `JSON.UnknownFields.Ignore` available. A repeated member name throws `DuplicateField` in an object that is read, and is not looked for in a value that is ignored. Constructors and field defaults run only after the whole text is valid; the fields that the object has are read first, then the defaults are taken in declaration order |
 | `JSON.parseObject(text)` / `JSON.parseValue(text)` | constructs an object root or any JSON root, respectively, and throws `JSON.ParseError` on failure |
-| `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | constructs known fields as `value: T` and keeps unknown top-level fields in `rest: JSON.Object` |
+| `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | constructs known fields as `value: T`, keeps unknown top-level fields in `rest: JSON.Object`, and throws `JSON.ParseError` on failure |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | attempts to construct `T` from an existing schema-less value; failure returns `null` |
 | `JSON.value<T>(value)` | explicitly materializes an encodable composite value as `JSON.Value` |
 | `JSON.stringify<T: JSON.Encodable>(value, indent?)` | serializes an encodable value with an optional non-null `i64` indent. A finite float has the text of `string(value)`, such as `10.0` or `1e+16`. A non-finite number at any depth throws `JSON.EncodeError.NonFiniteNumber` |

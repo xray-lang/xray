@@ -20,7 +20,6 @@
 #include "xxir_internal.h"
 #include "xxir_source_replay_internal.h"
 #include "xxir_defaults_internal.h"
-#include "xxir_json_codec_selection.h"
 #include "../types/xty_json_domain.h"
 #include "xxir_implementation_verify.h"
 #include "xxir_constraint_proof_internal.h"
@@ -553,41 +552,6 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
         /* Every nongeneric method is already interned in the ordinary
          * prefix. The complete closed table rederives dynamic candidates. */
         op->immediate=c->ordinary[op->immediate];return true;
-    }
-    if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
-        uint32_t reader, argument_count;
-        c->diagnostic.status = xir_json_codec_dispatch(c->source, &c->types, c->source_artifact->construction,
-            instance.declaration, i, op->type, &reader, &argument_count);
-        if (c->diagnostic.status != XR_XIR_OK) return false;
-        /* A policy-aware selector is its function's entire operand table. */
-        if (op->args[1] == 2 && argument_count == 1) c->functions[index].operand_count = 1;
-        op->op = XR_XIR_INVOKE;
-        op->immediate = reader;
-        op->args[1] = argument_count;
-    }
-    if (op->op == XR_XIR_JSON_DECODE_SCALAR) {
-        uint32_t target;
-        c->diagnostic.status = xir_json_decode_exact_dispatch(c->source, &c->types, c->source_artifact->construction,
-            instance.declaration, op->type, XR_XIR_JSON_DECODE_SCALAR, &target, c->control);
-        if (c->diagnostic.status != XR_XIR_OK) return false;
-        op->op = XR_XIR_CALL;
-        op->immediate = target;
-    }
-    if (xr_xir_op_json_materialized_decode(op->op)) {
-        uint32_t target;
-        c->diagnostic.status = xir_json_materialized_dispatch(c->source, &c->types, c->source_artifact->construction,
-            instance.declaration, op->op, op->type, &target, c->control);
-        if (c->diagnostic.status != XR_XIR_OK) return false;
-        op->op = XR_XIR_CALL;
-        op->immediate = target;
-    }
-    if (op->op == XR_XIR_JSON_PARSE_WITH_REST) {
-        uint32_t target;
-        c->diagnostic.status = xir_json_rest_dispatch(c->source, &c->types, c->source_artifact->construction,
-            instance.declaration, op->type, &target, c->control);
-        if (c->diagnostic.status != XR_XIR_OK) return false;
-        op->op = XR_XIR_CALL;
-        op->immediate = target;
     }
     if (!xr_xir_op_uses_type_arguments(op->op)) return true;
     uint32_t count = op->type_arguments[1];

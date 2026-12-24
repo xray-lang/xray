@@ -16,7 +16,7 @@ struct Row { pet: Animal; rank: i64 = defaultRank() }
 struct Batch { items: Array<Row>; tail: i64 }
 
 fn verify() {
-    const result = JSON.parseWithRest<Batch>("{\"items\":[{\"pet\":{\"age\":5}}],\"tail\":false}")
+    const result = try! JSON.parseWithRest<Batch>("{\"items\":[{\"pet\":{\"age\":5}}],\"tail\":false}")
     print(result.value.tail)
 }
 

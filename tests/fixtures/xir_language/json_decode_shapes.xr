@@ -1,0 +1,74 @@
+// A typed read follows the shape of the type, from a text and from a JSON
+// value, also for the types of another module and through its functions.
+import { Account, Page, Tag, from, split } from "./lib/json_reads"
+
+enum Level { Low, Mid, High }
+struct Shape {
+    id: i64
+    level: Level
+    tags: Array<Tag>
+    names: Map<string, i64>
+    note: string?
+    extra: JSON.Value?
+    size: i64 = 7
+    ratio: f32
+    small: u8
+    big: u64
+}
+struct Own { n: i64; account: Account? }
+struct Rows { ints: Array<i64?>; words: Array<Array<string?>>; flags: Array<bool?>?; floats: Array<f64?> = [null, 2.5] }
+
+fn show(shape: Shape) {
+    print(shape.id, shape.level, len(shape.tags), shape.names["a"], shape.note ?? "none")
+    print(shape.extra == null, shape.size, shape.ratio, shape.small, shape.big)
+}
+
+fn shapes() throws(JSON.ParseError) {
+    const text = "{\"id\":1,\"level\":\"High\",\"tags\":[{\"name\":\"q\",\"weight\":1.5}],\"names\":{\"a\":5},\"extra\":null,\"ratio\":0.5,\"small\":200,\"big\":12}"
+    show(JSON.parse<Shape>(text))
+    const value = JSON.parseValue(text)
+    const wide = from<Shape>(value)
+    print(wide == null)
+    show(wide!)
+    show(JSON.parse<Shape>("{\"big\":18446744073709551615,\"small\":2,\"ratio\":1.0,\"names\":{\"a\":1},\"tags\":[],\"level\":\"Low\",\"id\":9,\"size\":3,\"zzz\":[1,{\"k\":2}]}",
+        unknown: JSON.UnknownFields.Ignore))
+    print(JSON.get<i64>(value, ["id"]) ?? -1, JSON.get<i64>(value, ["zip"]) ?? -1, JSON.get<string>(value, ["id"]) ?? "none")
+    print(JSON.get<string>(value, ["tags", 0, "name"]) ?? "none")
+    print(JSON.get<i64>({"a": 4}, ["a"]) ?? -1, JSON.get<i64>(null, ["a"]) ?? -1)
+    try {
+        print(JSON.require<Tag>(value, ["tags", 0]).weight)
+        print(JSON.require<bool>(value, ["id"]))
+    } catch (error: JSON.PathError) {
+        print(error)
+    }
+}
+
+fn classes() throws(JSON.ParseError) {
+    const account = JSON.parse<Account>("{\"owner\":\"o\",\"id\":3}")
+    print(account.id, account.owner)
+    // Nothing is made before the whole text is known to be right.
+    print((try? JSON.parse<Array<Account>>("[{\"id\":1,\"owner\":\"a\"},{\"id\":2}]")) == null)
+    print(len(JSON.parse<Array<Account>>("[{\"id\":1,\"owner\":\"a\"},{\"id\":2,\"owner\":\"b\"}]")))
+    const own = JSON.parse<Own>("{\"n\":1,\"account\":{\"id\":4,\"owner\":\"p\"}}")
+    print(own.account!.owner, JSON.parse<Own>("{\"n\":2}").account == null)
+    print(JSON.parse<Page<Tag>>("{\"items\":[{\"name\":\"n\",\"weight\":2.0}],\"total\":1}").items[0].name)
+    print(JSON.parse<Page<Page<i64>>>("{\"items\":[{\"items\":[4,5],\"total\":2}],\"total\":1}").items[0].items[1])
+}
+
+fn rests() throws(JSON.ParseError) {
+    const tag = split<Tag>("{\"a\":1,\"name\":\"n\",\"weight\":2.0,\"b\":[true]}")
+    print(tag.value.name, len(tag.rest), JSON.value(tag.rest))
+    const own = split<Own>("{\"n\":5,\"m\":6}")
+    print(own.value.n, JSON.value(own.rest))
+    const rows = split<Rows>("{\"first\":true,\"ints\":[null,7],\"words\":[[],[\"w\",null]],\"flags\":[false,null]}")
+    print(rows.value.ints[0] == null, rows.value.ints[1]!, len(rows.value.words[0]), rows.value.words[1][0]!)
+    print(rows.value.words[1][1] == null, rows.value.flags![0]!, rows.value.flags![1] == null, rows.value.floats[1]!)
+    try { split<Tag>("{\"name\":\"n\"}") } catch (error) { print(error) }
+    try { split<Tag>("{") } catch (error) { print(error) }
+}
+
+try! shapes()
+print("--")
+try! classes()
+print("--")
+try! rests()

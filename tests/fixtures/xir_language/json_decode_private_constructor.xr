@@ -1,0 +1,4 @@
+struct Report { owner: Owner }
+@derive(JSON)
+class Owner { name: string; private init(name: string) { this.name = name } }
+print((try? JSON.parse<Report>("{}")) == null)

@@ -14,7 +14,7 @@ ParseError.TypeMismatch
 ParseError.TypeMismatch
 ParseError.InvalidSyntax
 ParseError.InvalidSyntax
-ParseError.DuplicateField
+ParseError.TypeMismatch
 ParseError.InvalidSyntax
 ParseError.TypeMismatch
 true

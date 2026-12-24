@@ -225,11 +225,6 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_argument_formals(const XrXirTypedBody
     XrCompileRequestControl *,uint32_t *,uint32_t);
 XR_FUNC XrXirStatus xr_xir_typed_body_call_finish(XrXirTypedBody *,XrXirTypedBodySignature,
     const XrXirInstruction *,XrCompileRequestControl *,XrXirTypedBodyUse *,XrXirTypedBodyAction *);
-/* Match the public parser operands to its checked scanner or generated reader. */
-XR_FUNC XrXirStatus xr_xir_typed_body_json_record_arguments(XrXirTypedBody *, XrXirTypedBodySignature,
-    XrXirTypedBodySignature, XrXirType, XrCompileRequestControl *);
-XR_FUNC XrXirStatus xr_xir_typed_body_json_record_collection_arguments(XrXirTypedBody *, XrXirTypedBodySignature,
-    XrXirTypedBodySignature, XrXirTypedBodySignature, XrCompileRequestControl *);
 XR_FUNC XrXirStatus xr_xir_typed_body_call_argument(XrXirTypedBody *,XrXirTypedBodySignature,
     const XrXirTypedCallUseInput *,XrCompileRequestControl *,XrXirTypedBodyUse *,XrXirTypedBodyAction *);
 typedef struct XrXirTypedBodyProjection {

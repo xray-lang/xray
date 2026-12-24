@@ -114,17 +114,21 @@ typedef struct HirInteger {
     bool literal; /* made of digits alone, so its type is only a proposal */
 } HirInteger;
 
-/* A type whose values are encoded, in a module that can name it. */
-typedef struct HirEncoded {
+/* A type whose values are written to JSON or read from it, in a module that
+ * can name it. */
+typedef struct HirCoded {
     XrHirTypeId type;
     uint32_t host;
-} HirEncoded;
+    bool decoded;
+} HirCoded;
 
 /* What the JSON form of a declaration asks of its type parameters. */
 typedef struct HirShape {
     XrHirDefId definition;
     uint32_t values, keys; /* those that values have, and those that keys of maps have */
+    bool decoded;
     bool refused;          /* there is no such form */
+    bool runs;             /* reading it runs code of the program */
 } HirShape;
 
 typedef struct HirTyper {
@@ -134,7 +138,7 @@ typedef struct HirTyper {
     XrHirTypeId *written; /* of each written type */
     HirInteger *constants; /* of each name whose number was asked for */
     XrHirTypeId *initial_errors; /* what the initial value of a parameter or a field lets out */
-    uint8_t *forms; /* of each definition, the library functions that the compiler has written for it */
+    uint32_t *forms; /* of each definition, the library functions that the compiler has written for it */
     uint8_t *digits; uint32_t digit_count; /* of each node the source produced */
     HirOperator *operators; uint32_t operator_count, operator_capacity;
     HirWrite *writes; uint32_t write_count, write_capacity;
@@ -143,7 +147,9 @@ typedef struct HirTyper {
     HirPiece *pieces; uint32_t piece_count, piece_capacity;
     XrXirCallableParameter *fields; uint32_t field_capacity; /* of the tuple being made */
     uint32_t modules, definitions, types; /* how many the arrays above answer for */
-    HirEncoded *encoded; uint32_t encoded_count, encoded_capacity, encoded_written;
+    HirCoded *coded; uint32_t coded_count, coded_capacity, coded_written;
+    uint32_t readings;    /* the sources that those were given functions for */
+    XrHirId path_root;    /* the argument that a path into a JSON value starts at */
     HirShape *shapes; uint32_t shape_count, shape_capacity;
     uint64_t tuples;      /* the numbers of members that tuples with a JSON form have */
     bool shape_changed;
@@ -184,8 +190,8 @@ static HirPlace visit_function(HirTyper *t, XrHirId node, XrHirTypeId result);
 static XrHirTypeId infer_tail(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeId wanted);
 static XrHirTypeId infer_match(HirTyper *t, XrHirId node, XrHirTypeId wanted);
 static XrHirTypeId written_type(HirTyper *t, XrHirSyntaxId syntax);
-static void binds_encoded(HirTyper *t, XrHirDefId definition, const HirBinder *binder);
-static bool asks_encoding(HirTyper *t, XrHirSyntaxId bounds);
+static void binds_coded(HirTyper *t, XrHirDefId definition, const HirBinder *binder);
+static bool asks_coding(HirTyper *t, XrHirSyntaxId bounds, bool decoded);
 static XrHirTypeId value_type(HirTyper *t, XrHirDefId definition);
 
 static bool healthy(const HirTyper *t) {
@@ -306,6 +312,7 @@ static XrHirTypeId set_type(HirTyper *t, XrHirId node, XrHirTypeId type) {
 #include "xhir_tree_infer_flow.inc.c"
 #include "xhir_tree_infer_written.inc.c"
 #include "xhir_tree_infer_encode.inc.c"
+#include "xhir_tree_infer_decode.inc.c"
 #include "xhir_tree_infer_values.inc.c"
 #include "xhir_tree_infer_pieces.inc.c"
 #include "xhir_tree_infer_members.inc.c"
@@ -322,7 +329,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     for (uint32_t m = 0; m < HIR_COUNT(MODULES) && healthy(t);) {
         infer_module(t, m++);
         if (m == HIR_COUNT(MODULES))
-            write_encoders(t);
+            write_coders(t);
     }
     xr_compile_resources_free(t->states);
     xr_compile_resources_free(t->written);
@@ -336,7 +343,7 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     xr_compile_resources_free(t->facts);
     xr_compile_resources_free(t->pieces);
     xr_compile_resources_free(t->fields);
-    xr_compile_resources_free(t->encoded);
+    xr_compile_resources_free(t->coded);
     xr_compile_resources_free(t->shapes);
     if (healthy(t))
         xr_hir_tree_publish(tree);

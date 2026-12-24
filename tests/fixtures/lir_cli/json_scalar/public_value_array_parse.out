@@ -20,7 +20,7 @@ ParseError.InvalidSyntax
 ParseError.InvalidSyntax
 ParseError.TypeMismatch
 ParseError.TypeMismatch
-ParseError.DuplicateField
+ParseError.TypeMismatch
 replaced
 true
 雪

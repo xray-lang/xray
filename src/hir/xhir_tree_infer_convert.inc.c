@@ -99,6 +99,8 @@ static XrHirTypeId place_child(HirTyper *t, XrHirId node, uint32_t at, XrHirType
     XrHirId child = child_of(t, node, at);
     if (wanted == HIR_FREE || actual == wanted || is_awaited_place(t, wanted) || !healthy(t))
         return actual;
+    if (child == t->path_root && actual == json_object(t))
+        return actual; /* the path starts at an object */
     if (!actual || !wanted || !converts(t, actual, wanted))
         return set_type(t, child, 0);
     XrHirId place = converted(t, child, wanted);

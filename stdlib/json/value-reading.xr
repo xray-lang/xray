@@ -1,0 +1,191 @@
+// Values of any type from a JSON value. The compiler writes the functions for
+// structs, classes and enums, one for each that a program reads.
+import { jsonKind, jsonBool, jsonI64, jsonF64, jsonString, jsonArray, jsonObject, jsonOfObject } from "./value"
+import { jsonLocatePath } from "./dynamic-document"
+import { jsonNarrowFloat } from "./float-decoding"
+import { jsonRunsCode } from "./decoding-order"
+
+@by_type
+export nosuspend fn jsonFromValue<T: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> T {
+    throw JSON.ParseError.TypeMismatch
+}
+
+// Everything that could stop jsonFromValue, without running code of the program.
+@by_type
+export nosuspend fn jsonCheckValue<T: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) {
+    jsonFromValue<T>(from, strict)
+}
+
+@by_type(jsonFromValue, JSON.Value)
+nosuspend fn jsonOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value { return from }
+@by_type(jsonFromValue, bool)
+nosuspend fn boolOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> bool {
+    if (jsonKind(from) != 1) { throw JSON.ParseError.TypeMismatch }
+    return jsonBool(from)
+}
+@by_type(jsonFromValue, i64)
+nosuspend fn i64OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> i64 {
+    if (jsonKind(from) != 2) { throw JSON.ParseError.TypeMismatch }
+    return jsonI64(from)
+}
+nosuspend fn integerOfValue(from: JSON.Value, least: i64, most: i64) throws(JSON.ParseError) -> i64 {
+    const value = i64OfValue(from, true)
+    if (value < least || value > most) { throw JSON.ParseError.OutOfRange }
+    return value
+}
+@by_type(jsonFromValue, i32)
+nosuspend fn i32OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> i32 {
+    return integerOfValue(from, -2147483648, 2147483647) as i32
+}
+@by_type(jsonFromValue, i16)
+nosuspend fn i16OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> i16 {
+    return integerOfValue(from, -32768, 32767) as i16
+}
+@by_type(jsonFromValue, i8)
+nosuspend fn i8OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> i8 {
+    return integerOfValue(from, -128, 127) as i8
+}
+@by_type(jsonFromValue, u64)
+nosuspend fn u64OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> u64 {
+    return integerOfValue(from, 0, 9223372036854775807) as u64
+}
+@by_type(jsonFromValue, u32)
+nosuspend fn u32OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> u32 {
+    return integerOfValue(from, 0, 4294967295) as u32
+}
+@by_type(jsonFromValue, u16)
+nosuspend fn u16OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> u16 {
+    return integerOfValue(from, 0, 65535) as u16
+}
+@by_type(jsonFromValue, u8)
+nosuspend fn u8OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> u8 {
+    return integerOfValue(from, 0, 255) as u8
+}
+@by_type(jsonFromValue, f64)
+nosuspend fn f64OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> f64 {
+    if (jsonKind(from) != 3) { throw JSON.ParseError.TypeMismatch }
+    return jsonF64(from)
+}
+@by_type(jsonFromValue, f32)
+nosuspend fn f32OfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> f32 {
+    return jsonNarrowFloat(f64OfValue(from, strict))
+}
+@by_type(jsonFromValue, string)
+nosuspend fn stringOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> string {
+    if (jsonKind(from) != 4) { throw JSON.ParseError.TypeMismatch }
+    return jsonString(from)
+}
+
+// What is JSON already is not copied.
+@by_type(jsonFromValue, JSON.Object)
+nosuspend fn objectOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Object {
+    if (jsonKind(from) != 6) { throw JSON.ParseError.TypeMismatch }
+    return jsonObject(from)
+}
+@by_type(jsonFromValue, Array<JSON.Value>)
+nosuspend fn valuesOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> Array<JSON.Value> {
+    if (jsonKind(from) != 5) { throw JSON.ParseError.TypeMismatch }
+    return jsonArray(from)
+}
+
+// A JSON null is a JSON value too, so it is not the absence of one.
+@by_type(jsonFromValue, JSON.Value?)
+nosuspend fn presentOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value? { return from }
+@by_type(jsonFromValue, E?)
+nosuspend fn optionalOfValue<E: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> E? {
+    if (jsonKind(from) == 0) { return null }
+    return jsonFromValue<E>(from, strict)
+}
+@by_type(jsonCheckValue, E?)
+nosuspend fn checkOptional<E: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) {
+    if (jsonKind(from) != 0) { jsonCheckValue<E>(from, strict) }
+}
+
+@by_type(jsonFromValue, Array<string>)
+nosuspend fn stringsOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> Array<string> {
+    if (jsonKind(from) != 5) { throw JSON.ParseError.TypeMismatch }
+    var made: Array<string> = []
+    for (item in jsonArray(from)) {
+        if (jsonKind(item) != 4) { throw JSON.ParseError.TypeMismatch }
+        made.push(jsonString(item))
+    }
+    return made
+}
+@by_type(jsonFromValue, Array<i64>)
+nosuspend fn integersOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> Array<i64> {
+    if (jsonKind(from) != 5) { throw JSON.ParseError.TypeMismatch }
+    var made: Array<i64> = []
+    for (item in jsonArray(from)) {
+        if (jsonKind(item) != 2) { throw JSON.ParseError.TypeMismatch }
+        made.push(jsonI64(item))
+    }
+    return made
+}
+@by_type(jsonFromValue, Array<f64>)
+nosuspend fn floatsOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> Array<f64> {
+    if (jsonKind(from) != 5) { throw JSON.ParseError.TypeMismatch }
+    var made: Array<f64> = []
+    for (item in jsonArray(from)) {
+        if (jsonKind(item) != 3) { throw JSON.ParseError.TypeMismatch }
+        made.push(jsonF64(item))
+    }
+    return made
+}
+@by_type(jsonFromValue, Array<E>)
+nosuspend fn arrayOfValue<E: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> Array<E> {
+    if (jsonKind(from) != 5) { throw JSON.ParseError.TypeMismatch }
+    var made: Array<E> = []
+    for (item in jsonArray(from)) { made.push(jsonFromValue<E>(item, strict)) }
+    return made
+}
+@by_type(jsonCheckValue, Array<E>)
+nosuspend fn checkArray<E: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) {
+    if (jsonKind(from) != 5) { throw JSON.ParseError.TypeMismatch }
+    for (item in jsonArray(from)) { jsonCheckValue<E>(item, strict) }
+}
+
+@by_type(jsonFromValue, Map<string, V>)
+nosuspend fn mapOfValue<V: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> Map<string, V> {
+    if (jsonKind(from) != 6) { throw JSON.ParseError.TypeMismatch }
+    const object = jsonObject(from)
+    var made: Map<string, V> = {}
+    for (key in object.keys()) { made.set(key, jsonFromValue<V>(object[key], strict)) }
+    return made
+}
+@by_type(jsonCheckValue, Map<string, V>)
+nosuspend fn checkMap<V: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) {
+    if (jsonKind(from) != 6) { throw JSON.ParseError.TypeMismatch }
+    const object = jsonObject(from)
+    for (key in object.keys()) { jsonCheckValue<V>(object[key], strict) }
+}
+
+nosuspend fn jsonRead<T: JSON.Decodable>(value: JSON.Value, strict: bool) throws(JSON.ParseError) -> T {
+    if (jsonRunsCode<T>()) { jsonCheckValue<T>(value, strict) }
+    return jsonFromValue<T>(value, strict)
+}
+
+export nosuspend fn jsonDecode<T: JSON.Decodable>(value: JSON.Value,
+        unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T? {
+    return try? jsonRead<T>(value, unknown == JSON.UnknownFields.Reject)
+}
+
+export nosuspend fn jsonDecodeObject<T: JSON.Decodable>(value: JSON.Object,
+        unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T? {
+    return try? jsonRead<T>(jsonOfObject(value), unknown == JSON.UnknownFields.Reject)
+}
+
+export nosuspend fn jsonGet<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) -> T? {
+    const found = jsonLocatePath(root, path)
+    if (found == null) { return null }
+    return try? jsonRead<T>(found!, true)
+}
+
+export nosuspend fn jsonRequire<T: JSON.Decodable>(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> T {
+    const found = jsonLocatePath(root, path)
+    if (found == null) { throw JSON.PathError.NotFound }
+    try {
+        return jsonRead<T>(found!, true)
+    } catch (e) {
+        throw JSON.PathError.TypeMismatch
+    }
+}

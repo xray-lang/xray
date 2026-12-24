@@ -1,4 +1,4 @@
-fn read<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> { return JSON.parseWithRest<T>(text) }
+fn read<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> { return try! JSON.parseWithRest<T>(text) }
 
 @derive(JSON)
 class MutableRates {

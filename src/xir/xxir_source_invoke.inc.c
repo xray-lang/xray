@@ -96,18 +96,9 @@ static bool source_recipe_record(SourceContext *ctx, XrXirInstruction op, Source
         return source_recipe_append(ctx,op,result)&&
             source_hir_binding_emitted(ctx,&(XrXirTypedBindingAction){.use=use},NULL,before);
     }
-    bool json_parse = op.op == XR_XIR_INVOKE_JSON_PARSE;
-    if (json_parse) {
-        if (ctx->function != ctx->json_parse.caller || !ctx->active_expression ||
-            ctx->active_expression->syntax != ctx->json_parse_call || body->error_context ||
-            body->local_handler || !source_local_error(ctx, ctx->json_parse_call,
-                ctx->functions[ctx->function].error_type)) return false;
-        propagates = true;
-        has_error_channel = true;
-    }
     /* A business-error handler does not turn a Never call into an invoke.
      * Such calls keep their ordinary panic behavior. */
-    if (!has_error_channel || (!body->error_context && !propagates) || (!json_parse && op.op != XR_XIR_CALL &&
+    if (!has_error_channel || (!body->error_context && !propagates) || (op.op != XR_XIR_CALL &&
         op.op != XR_XIR_CALL_INDIRECT && op.op != XR_XIR_CALL_DEFAULT))
         return source_call_recipe_append(ctx,op,result);
     if (!body->block_count && !begin_block(ctx)) return false;
@@ -116,7 +107,7 @@ static bool source_recipe_record(SourceContext *ctx, XrXirInstruction op, Source
     if (op.op == XR_XIR_CALL_DEFAULT) {
         op.args[0] = op.targets[0]; op.args[1] = op.targets[1];
         op.op = XR_XIR_INVOKE_DEFAULT;
-    } else if (!json_parse) op.op = op.op == XR_XIR_CALL ? XR_XIR_INVOKE : XR_XIR_INVOKE_INDIRECT;
+    } else op.op = op.op == XR_XIR_CALL ? XR_XIR_INVOKE : XR_XIR_INVOKE_INDIRECT;
     op.targets[0] = error+1; op.targets[1] = error;
     if (!source_call_recipe_append(ctx,op,NULL) || !begin_block(ctx)) return false;
     SourceValue caught;

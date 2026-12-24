@@ -40,7 +40,7 @@ export fn jsonWhitespaceEnd(bytes: Array<u8>, start: i64) -> i64 {
 }
 // Return the exclusive end of the scalar lexeme. UTF-8 validity belongs
 // to the input string or to the consumer converting these bytes to a string.
-export fn jsonScalarEnd(bytes: Array<u8>, start: i64) -> i64 {
+fn jsonScalarEnd(bytes: Array<u8>, start: i64) -> i64 {
     if (start < 0 || start >= len(bytes)) { return -1 }
     const first = bytes[start]
     if (first == 34) { return jsonStringEnd(bytes, start) }
@@ -84,7 +84,7 @@ export fn jsonFrameStep(bytes:Array<u8>,start:i64,state:i64)->(i64,i64) {
 }
 // Scan one value, leaving its enclosing delimiters to the caller. Reuse the
 // stack across fields. Input depth determines stack storage, not call depth.
-export fn jsonValueEnd(bytes: Array<u8>, start: i64, frames: ref Array<i64>) -> i64 {
+fn jsonValueEnd(bytes: Array<u8>, start: i64, frames: ref Array<i64>) -> i64 {
     const initial = jsonFrameStep(bytes, start, 0)
     if (initial[0] < 0 || initial[1] < 16) { return initial[0] }
 

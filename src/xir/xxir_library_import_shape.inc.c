@@ -6,7 +6,6 @@
 #include "../types/xty_pool.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_construction.h"
-#include "xxir_json_codec_selection.h"
 #include "../types/xty_json_domain.h"
 #include "xxir_library_governed.inc.c"
 
@@ -32,30 +31,11 @@ static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t
 /* This is an import subset, not a replacement for Checked verification.
  * Member and witness metadata below enter the same common verifiers. Complex
  * body operations and native state remain closed. Nominal metadata retains its kind. */
-/* Common verification checks the exact value operand and writable place.
- * These Map families require an actual local binding for set. */
-static bool library_catalog_map_local_set(const XrXirTypes *types, const XrXirFunction *function,
-    const XrXirInstruction *op, uint32_t receiver) {
-    if (op->op != XR_XIR_MAP_SET || receiver < function->parameter_count ||
-        receiver - function->parameter_count >= function->instruction_count) return false;
-    const XrXirInstruction *cell = &function->instructions[receiver - function->parameter_count];
-    return cell->op == XR_XIR_LOCAL_NEW && xr_xir_type_is_map(types, cell->type);
-}
-
-static bool library_catalog_record_map(const XrXirTypes *types, const XrXirFunction *function,
-    const XrXirInstruction *op, const XrXirTypeNode *map, uint32_t receiver) {
-    if (map->parameter_span || !xr_xir_type_is_struct(types, map->result)) return false;
-    const XrXirTypeNode *row = xr_xir_type_node(types, map->result);
-    if (types->nominals->declarations[row->nominal.declaration].native.native_id) return false;
-    return op->op == XR_XIR_MAP_NEW ? op->args[1] == 0 :
-        library_catalog_map_local_set(types, function, op, receiver);
-}
 
 /* These operations carry no artifact-global ordinal outside their type.
  * Values, blocks, field ordinals and generic argument slices remain local to
  * the copied body. Calls, references, literals and requirements map separately. */
-static bool library_catalog_local_instruction(const XrXirModule *module,
-    const XrXirFunction *function, const XrXirInstruction *op) {
+static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     switch (op->op) {
     case XR_XIR_ASSERT_CONDITION:case XR_XIR_INVOKE_INDIRECT:
     case XR_XIR_INVOKE_DISCARD:
@@ -178,69 +158,16 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_EQ_STRING:
     case XR_XIR_NE_STRING:
     case XR_XIR_EQUAL:
-    case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT: case XR_XIR_JSON_DECODE_SCALAR:
-    case XR_XIR_JSON_DECODE_OBJECT: case XR_XIR_JSON_DECODE_VALUE: case XR_XIR_JSON_PARSE_WITH_REST:
+    case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
+    /* Common verification owns the operand shapes and writable roots. */
+    case XR_XIR_MAP_NEW: case XR_XIR_MAP_GET: case XR_XIR_MAP_SET: case XR_XIR_MAP_INDEX:
+    case XR_XIR_HASH_LEN: case XR_XIR_HASH_KEYS: case XR_XIR_HASH_VALUES:
+    case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_DELETE: case XR_XIR_HASH_CLEAR: case XR_XIR_HASH_KEY_AT:
+    case XR_XIR_MAP_ENTRIES: case XR_XIR_MAP_CONTAINS_VALUE: case XR_XIR_MAP_VALUE_AT:
+    case XR_XIR_SET_NEW: case XR_XIR_SET_ADD:
+    case XR_XIR_SET_UNION: case XR_XIR_SET_INTERSECTION: case XR_XIR_SET_DIFFERENCE:
+    case XR_XIR_SET_SYMMETRIC_DIFFERENCE: case XR_XIR_SET_IS_SUBSET: case XR_XIR_SET_IS_SUPERSET:
         return true;
-    case XR_XIR_HASH_LEN: {
-        XrXirType receiver = xr_xir_place_type(module->types, function, op->args[0]);
-        return module->linkage_kind == XR_XIR_LIBRARY && op->type == XR_XIR_I64 &&
-            (xr_xir_json_object_type(module->types, receiver) ||
-             xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL) ||
-             xr_xir_json_string_map_type(module->types, receiver, XR_XIR_F64));
-    }
-    case XR_XIR_MAP_INDEX: case XR_XIR_HASH_KEYS: case XR_XIR_HASH_VALUES: {
-        if (module->linkage_kind != XR_XIR_LIBRARY) return false;
-        XrXirType receiver = xr_xir_place_type(module->types, function, op->args[0]);
-        bool boolean = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL);
-        bool floating = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_F64);
-        XrXirType element = boolean ? XR_XIR_BOOL : floating ? XR_XIR_F64 : XR_XIR_JSON_VALUE;
-        if (op->op == XR_XIR_HASH_VALUES)
-            return (boolean || floating) && xr_xir_array_element(module->types, op->type) == element;
-        const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
-        /* A generic body names its value type by a binder that the importer keeps. */
-        const bool generic = map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
-            (uint32_t)map->result - XR_XIR_TYPE_PARAMETER_BASE < XR_XIR_TYPE_PARAMETER_LIMIT - XR_XIR_TYPE_PARAMETER_BASE;
-        if (generic) element = map->result;
-        else if (!boolean && !floating && !xr_xir_json_object_type(module->types, receiver)) return false;
-        return op->op == XR_XIR_MAP_INDEX ? op->type == element :
-            xr_xir_array_element(module->types, op->type) == XR_XIR_STRING;
-    }
-    case XR_XIR_MAP_NEW: case XR_XIR_MAP_SET: case XR_XIR_MAP_GET:
-    case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_DELETE: {
-        /* Common verification owns operand shape and writable roots.
-         * This subset follows the physical Map families of these operations. */
-        if (module->linkage_kind != XR_XIR_LIBRARY) return false;
-        XrXirType receiver = op->type;
-        uint32_t id = 0;
-        if (op->op != XR_XIR_MAP_NEW) {
-            id = op->op == XR_XIR_MAP_SET ? function->operands[op->args[0]] : op->args[0];
-            receiver = xr_xir_place_type(module->types, function, id);
-        }
-        bool boolean = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL);
-        bool floating = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_F64);
-        if (boolean || floating) {
-            XrXirType element = boolean ? XR_XIR_BOOL : XR_XIR_F64;
-            if (op->op == XR_XIR_MAP_NEW)
-                return !op->args[1] || (op->args[1] == 2 &&
-                    xr_xir_array_element(module->types,
-                        xr_xir_operand_type(function, function->operands[op->args[0]])) == XR_XIR_STRING &&
-                    xr_xir_array_element(module->types,
-                        xr_xir_operand_type(function, function->operands[op->args[0] + 1])) == element);
-            return (op->op == XR_XIR_MAP_GET && xr_xir_nullable_element(module->types, op->type) == element) ||
-                (op->op == XR_XIR_HASH_CONTAINS && op->type == XR_XIR_BOOL) ||
-                library_catalog_map_local_set(module->types, function, op, id);
-        }
-        const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
-        return map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
-            (map->result == XR_XIR_I64 || library_catalog_record_map(module->types, function, op, map, id) ||
-             (xr_xir_json_object_type(module->types, receiver) &&
-              (op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_SET ||
-               ((op->op == XR_XIR_HASH_CONTAINS || op->op == XR_XIR_HASH_DELETE) && op->type == XR_XIR_BOOL))) ||
-             (map->result == XR_XIR_STRING && (op->op == XR_XIR_MAP_GET ||
-              (op->op == XR_XIR_MAP_NEW && op->args[1] == 2 &&
-               xr_xir_array_element(module->types,
-                   xr_xir_operand_type(function, function->operands[op->args[0]])) == XR_XIR_STRING))));
-    }
     default: return false;
     }
 }
@@ -462,11 +389,7 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
                 if (status != XR_XIR_OK) return status;
                 continue;
             }
-            if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
-                if (!xir_json_codec_site_at(construction, f, i)) return XR_XIR_BAD_STRUCTURE;
-                continue;
-            }
-            if (!library_catalog_local_instruction(m, fn, op) &&
+            if (!library_catalog_local_instruction(op) &&
                 op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE && op->op!=XR_XIR_GO && op->op!=XR_XIR_GO_MAIN &&
                 op->op!=XR_XIR_GO_BACKGROUND && op->op!=XR_XIR_GO_MAIN_BACKGROUND &&
                 op->op!=XR_XIR_GO_PINNED && op->op!=XR_XIR_GO_PINNED_BACKGROUND &&

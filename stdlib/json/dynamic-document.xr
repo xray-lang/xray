@@ -132,95 +132,9 @@ export fn jsonParseDynamicObject(text: string) throws(JSON.ParseError) -> JSON.O
     return JSON.asObject(parseDocument(text.copyBytes(), true))!
 }
 
-// Keep one binding for a decoded name and restore its outer binding when the
-// current object closes. A sibling object starts with its own empty scope.
-fn recordKey(key: string, level: i64, latest: ref Map<string, i64>, named: i64,
-             keys: ref Array<string>, previous: ref Array<i64>) -> bool {
-    const outer = latest.get(key)
-    if (outer != null && outer! == level) { return false }
-    putNumber(ref previous, named, outer ?? -1)
-    putKey(ref keys, named, key)
-    latest.set(key, level)
-    return true
-}
-
-fn restoreKeys(mark: i64, named: i64, latest: ref Map<string, i64>,
-               keys: Array<string>, previous: Array<i64>) {
-    for (var i = named - 1; i >= mark; i--) {
-        if (previous[i] < 0) { latest.delete(keys[i]) }
-        else { latest.set(keys[i], previous[i]) }
-    }
-}
-
-// Each index entry is (byte start, byte end, next sibling entry). The
-// exclusive sibling offset skips a whole subtree without rereading it.
-export fn jsonStrictTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
-    var frames: Array<i64> = [0]
-    var opened: Array<i64> = [0]
-    var entries: Array<i64> = []
-    var latest = Map<string, i64>()
-    // One mark for each open object, and one key for each name they hold.
-    var marks: Array<i64> = []
-    var keys: Array<string> = []
-    var previous: Array<i64> = []
-    var depth = 0
-    var objects = 0
-    var named = 0
-    var end: i64 = 0
-    var duplicate = false
-    while (true) {
-        const start = jsonWhitespaceEnd(bytes, end)
-        const state = frames[depth]
-        const step = jsonFrameStep(bytes, start, state)
-        if (step[0] < 0) { throw JSON.ParseError.InvalidSyntax }
-        end = step[0]
-        const command = step[1]
-        if (command == -2) { break }
-        if (command == -1) {
-            const first = opened[depth]
-            entries[first + 1] = end
-            entries[first + 2] = len(entries)
-            if (bytes[start] == 125) {
-                objects--
-                restoreKeys(marks[objects], named, ref latest, keys, previous)
-                named = marks[objects]
-            }
-            depth--
-        } else if (command >= 16) {
-            if (bytes[start] == 123) {
-                putNumber(ref marks, objects, named)
-                objects++
-            }
-            frames[depth] = command >> 4
-            depth++
-            putNumber(ref frames, depth, command & 15)
-            putNumber(ref opened, depth, len(entries))
-            entries.push(start)
-            entries.push(end)
-            entries.push(0)
-        } else {
-            frames[depth] = command
-            const member = jsonKeyCompleted(command)
-            if (member) {
-                const key = jsonStringAt(bytes, start, end)
-                if (recordKey(key, objects, ref latest, named, ref keys, ref previous)) { named++ }
-                else { duplicate = true }
-            }
-            if (member || state == 0 || state == 2 || state == 4 || state == 7) {
-                const next = len(entries) + 3
-                entries.push(start)
-                entries.push(end)
-                entries.push(next)
-            }
-        }
-    }
-    if (duplicate) { throw JSON.ParseError.DuplicateField }
-    return entries
-}
-
-// Construct only the requested subtree, holding complete children as
-// parseDocument does. Null means that it has a number out of range.
-export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) -> JSON.Value? {
+// The value at one entry of jsonTokenIndex. It holds complete children as
+// parseDocument does and reports the same mistakes.
+export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) throws(JSON.ParseError) -> JSON.Value {
     var starts: Array<i64> = []
     var marks: Array<i64> = []
     var keyMarks: Array<i64> = []
@@ -229,15 +143,21 @@ export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) -> J
     var depth = 0
     var held = 0
     var named = 0
+    var duplicate = false
+    var outOfRange = false
     var event = first
     const end = index[first + 2]
     while (event < end || depth > 0) {
         const top = depth - 1
         if (depth > 0 && event == index[starts[top] + 2]) {
             const mark = marks[top]
-            const node = bytes[index[starts[top]]] == 123 ?
-                jsonOfObject(objectOf(values, mark, held, keys, keyMarks[top])) : jsonOfArray(arrayOf(values, mark, held))
-            putValue(ref values, mark, node)
+            if (bytes[index[starts[top]]] == 123) {
+                const members = objectOf(values, mark, held, keys, keyMarks[top])
+                if (len(members) != held - mark) { duplicate = true }
+                putValue(ref values, mark, jsonOfObject(members))
+            } else {
+                putValue(ref values, mark, jsonOfArray(arrayOf(values, mark, held)))
+            }
             held = mark + 1
             named = keyMarks[top]
             depth = top
@@ -256,13 +176,16 @@ export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) -> J
                 depth++
             } else {
                 const value = scalarAt(bytes, start, index[event + 1])
-                if (value == null) { return null }
-                putValue(ref values, held, value!)
+                const none: JSON.Value = null
+                if (value == null) { outOfRange = true }
+                putValue(ref values, held, value ?? none)
                 held++
             }
             event += 3
         }
     }
+    if (duplicate) { throw JSON.ParseError.DuplicateField }
+    if (outOfRange) { throw JSON.ParseError.OutOfRange }
     return values[0]
 }
 

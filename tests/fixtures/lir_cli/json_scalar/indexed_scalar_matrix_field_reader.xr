@@ -11,5 +11,5 @@ export struct Report {
 }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject) -> JSON.WithRest<T> {
-    return JSON.parseWithRest<T>(text, policy)
+    return try! JSON.parseWithRest<T>(text, policy)
 }

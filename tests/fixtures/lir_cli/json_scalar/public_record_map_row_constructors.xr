@@ -35,7 +35,7 @@ fn verify() {
     print(calls)
     const saved = try! parse("{\"items\":{\"z\":{\"pet\":{\"age\":5}},\"a\":{\"pet\":{\"age\":6}}},\"tail\":7}")
     print(saved.items["z"].pet.age, saved.items["a"].pet.age, calls)
-    const parts = JSON.parseWithRest<Batch>("{\"items\":{\"b\":{\"pet\":{\"age\":7}}},\"rest\":false,\"tail\":1}")
+    const parts = try! JSON.parseWithRest<Batch>("{\"items\":{\"b\":{\"pet\":{\"age\":7}}},\"rest\":false,\"tail\":1}")
     print(parts.value.items["b"].pet.age, parts.rest.keys()[0], calls)
     const doc = try! JSON.parseValue("{\"items\":{\"x\":{\"pet\":{\"age\":8}}},\"tail\":1}")
     const decoded = JSON.decode<Batch>(doc)!

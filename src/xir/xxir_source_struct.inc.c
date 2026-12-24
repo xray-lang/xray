@@ -326,6 +326,7 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
         (uint32_t)decl.type_param_count,XR_XIR_NOMINAL_CLASS)) return false;
     uint32_t flags=decl.explicit_final?XR_XIR_NOMINAL_FINAL:0;
     if (decl.attr_count) flags |= XR_XIR_NOMINAL_DERIVE_JSON;
+    if (source_definition(ctx, node)->making == XR_HIR_MAKING_DECODABLE) flags |= XR_XIR_NOMINAL_JSON_DECODABLE;
     for (int i=0;i<decl.interface_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (source_sendable_marker(ctx,decl.interfaces[i])) {

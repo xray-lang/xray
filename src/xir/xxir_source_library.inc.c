@@ -338,13 +338,13 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
         if (!map->history)
             return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"program output requires a history owner");
         break;
-    case XR_XIR_ASSERT_CONDITION: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_INVOKE_JSON_PARSE:
+    case XR_XIR_ASSERT_CONDITION: case XR_XIR_INVOKE_INDIRECT:
     case XR_XIR_INVOKE_DISCARD:
         /* Values and invoke coordinates stay within the copied body. Literal
          * messages relocate through CONST_STRING; common checking owns effects. */
         break;
     default:
-        if (!library_catalog_local_instruction(map->unit->library, &map->unit->library->functions[function], original))
+        if (!library_catalog_local_instruction(original))
             return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"library instruction remapping is not admitted");
         break;
     }
@@ -771,62 +771,6 @@ static bool source_library_type_selections(SourceContext *ctx, const XrXirModule
 #include "xxir_source_library_materialization.inc.c"
 #include "xxir_source_library_comptime.inc.c"
 
-static bool source_library_json_parse(SourceContext *ctx, const SourceLibraryMap *map) {
-    SourceLibraryUnit *unit = map->unit;
-    const XrXirJsonCodecSite *site = xir_json_codec_site(unit->construction);
-    if (!site) return true;
-    if (site->caller >= map->function_count || site->integer_reader >= map->function_count ||
-        site->float_reader >= map->function_count || site->bool_reader >= map->function_count ||
-        site->string_reader >= map->function_count || unit->has_json_parse)
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON scalar identity is invalid");
-    uint32_t caller = map->functions[site->caller];
-    if (caller == UINT32_MAX) return true;
-    uint32_t integer_reader = map->functions[site->integer_reader];
-    uint32_t float_reader = map->functions[site->float_reader];
-    uint32_t bool_reader = map->functions[site->bool_reader];
-    uint32_t string_reader = map->functions[site->string_reader];
-    if (integer_reader == UINT32_MAX || float_reader == UINT32_MAX || bool_reader == UINT32_MAX ||
-        string_reader == UINT32_MAX)
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON readers are outside the selected closure");
-    XrXirJsonCodecSite mapped = {.caller=caller,.instruction=site->instruction,.integer_reader=integer_reader,
-        .float_reader=float_reader,.bool_reader=bool_reader,.string_reader=string_reader};
-    for (uint32_t i = 0; i < XR_XIR_JSON_SPECIAL_READER_COUNT; ++i) {
-        uint32_t reader = site->special_readers[i];
-        if (!reader) continue;
-        if (reader > map->function_count)
-            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON specialized reader identity is invalid");
-        uint32_t local = map->functions[reader - 1];
-        if (local == UINT32_MAX)
-            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON specialized reader is outside the selected closure");
-        mapped.special_readers[i] = local + 1;
-    }
-    unit->json_parse = mapped;
-    unit->has_json_parse = true;
-    return true;
-}
-
-static bool source_library_json_record_readers(SourceContext *ctx, const SourceLibraryMap *map) {
-    uint32_t count;
-    const XrXirJsonRecordReader *readers = xir_json_record_readers(map->unit->construction, &count);
-    for (uint32_t i = 0; i < count; ++i) {
-        if (!source_request_poll(ctx, NULL)) return false;
-        const XrXirJsonRecordReader *row = &readers[i];
-        if (row->function >= map->function_count || row->module >= map->module_count)
-            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON record reader identity is invalid");
-        uint32_t function = map->functions[row->function], module = map->modules[row->module];
-        if (function == UINT32_MAX) continue;
-        if (module == UINT32_MAX)
-            return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "library JSON record reader module is missing");
-        XrXirType result;
-        if (!source_library_type(ctx, map->unit, row->result, &result)) return false;
-        SourceJsonRecordReader *reader = source_alloc(ctx, 1, sizeof(*reader));
-        if (!reader) return false;
-        *reader = (SourceJsonRecordReader){ctx->json_record_readers,result,module,function};
-        ctx->json_record_readers = reader;
-    }
-    return true;
-}
-
 static bool source_library_copy(SourceContext *ctx, const XrXirModule *library,
     const SourceLibraryMap *map) {
     for (uint32_t m=0;m<map->module_count;++m) {
@@ -847,8 +791,7 @@ static bool source_library_copy(SourceContext *ctx, const XrXirModule *library,
         if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_library_function(ctx, library, map, f)) return false;
     }
     if (!source_library_initializers(ctx,library,map) || !source_library_materializations(ctx,map) ||
-        !source_library_comptime(ctx,map) || !source_library_json_parse(ctx,map) ||
-        !source_library_json_record_readers(ctx,map) ||
+        !source_library_comptime(ctx,map) ||
         !source_library_borrow_returns(ctx,map) ||
         !source_library_implementations(ctx,library,map) || !source_library_hashable(ctx,library,map) ||
         !source_library_type_selections(ctx,library,map)) return false;

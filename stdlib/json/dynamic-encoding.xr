@@ -2,6 +2,7 @@ import {EncodeError} from "./types"
 import {jsonFiniteFloatToken} from "./float-encoding"
 import {jsonQuote} from "./string-encoding"
 import {jsonValue} from "./typed-encoding"
+import {jsonArray, jsonBool, jsonF64, jsonI64, jsonKind, jsonObject, jsonString} from "./value"
 
 export fn jsonText<T: JSON.Encodable>(value: T, indent: i64 = 0) throws(EncodeError) -> string {
     return jsonWriteDocument(jsonValue(value), indent)
@@ -21,11 +22,13 @@ fn jsonAppendIndent(output: ref Array<u8>, width: i64, depth: i64) {
 }
 
 fn jsonScalarToken(value: JSON.Value) -> string? {
-    if (value is null) { return "null" }
-    if (value is bool) { return JSON.decode<bool>(value)! ? "true" : "false" }
-    if (value is i64) { return string(JSON.decode<i64>(value)!) }
-    if (value is string) { return jsonQuote(JSON.decode<string>(value)!) }
-    return jsonFiniteFloatToken(JSON.decode<f64>(value)!)
+    return match (jsonKind(value)) {
+        0 => "null",
+        1 => jsonBool(value) ? "true" : "false",
+        2 => string(jsonI64(value)),
+        3 => jsonFiniteFloatToken(jsonF64(value)),
+        _ => jsonQuote(jsonString(value)),
+    }
 }
 
 // Stacks here keep their depth beside the array and overwrite closed entries,
@@ -53,18 +56,17 @@ fn jsonWriteDocument(value: JSON.Value, indent: i64) throws(EncodeError) -> stri
 
     while (true) {
         if (entering) {
-            const array = JSON.asArray(next)
-            const object = JSON.asObject(next)
-            if (array != null || object != null) {
-                output.push((array != null ? 91 : 123) as u8)
+            const kind = jsonKind(next)
+            if (kind >= 5) {
+                output.push((kind == 5 ? 91 : 123) as u8)
                 if (depth == len(containers)) { containers.push(next) }
                 else { containers[depth] = next }
                 putNumber(ref offsets, depth, 0)
-                if (object == null) {
+                if (kind == 5) {
                     putNumber(ref keyStarts, depth, -1)
-                    putNumber(ref counts, depth, len(array!))
+                    putNumber(ref counts, depth, len(jsonArray(next)))
                 } else {
-                    const names = object!.keys()
+                    const names = jsonObject(next).keys()
                     putNumber(ref keyStarts, depth, named)
                     putNumber(ref counts, depth, len(names))
                     for (var i = 0; i < len(names); i++) {
@@ -96,12 +98,12 @@ fn jsonWriteDocument(value: JSON.Value, indent: i64) throws(EncodeError) -> stri
         if (offset != 0) { output.push(44 as u8) }
         jsonAppendIndent(ref output, width, depth)
         if (keyStart < 0) {
-            next = JSON.asArray(containers[top])![offset]
+            next = jsonArray(containers[top])[offset]
         } else {
             const key = keys[keyStart + offset]
             jsonAppend(ref output, jsonQuote(key))
             jsonAppend(ref output, width == 0 ? ":" : ": ")
-            next = JSON.asObject(containers[top])![key]
+            next = jsonObject(containers[top])[key]
         }
         offsets[top] = offset + 1
         entering = true

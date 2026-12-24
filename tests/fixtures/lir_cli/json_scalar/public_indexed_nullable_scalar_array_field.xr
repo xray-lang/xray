@@ -2,7 +2,7 @@ import {Fields, NullableNested, NullableTable, OptionalRecord, DefaultedRecord, 
     from "./generic-forward"
 
 fn verify() {
-    const present = JSON.parseWithRest<Fields>("{\"first\":true,\"ints\":[null,7],\"words\":[[],[\"雪\",null]],\"flags\":[false,null,true],\"floats\":[-1e-400,null],\"last\":17}")
+    const present = try! JSON.parseWithRest<Fields>("{\"first\":true,\"ints\":[null,7],\"words\":[[],[\"雪\",null]],\"flags\":[false,null,true],\"floats\":[-1e-400,null],\"last\":17}")
     print(present.value.ints[0] == null)
     print(present.value.ints[1]!)
     print(len(present.value.words[0]))

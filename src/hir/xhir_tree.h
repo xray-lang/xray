@@ -274,13 +274,26 @@ enum {
     XR_HIR_DEF_RENAMED = 1u << 23,      /* IMPORT: named with `as` */
     XR_HIR_DEF_TYPE_INIT = 1u << 24,    /* METHOD: runs once for the type */
     XR_HIR_DEF_LANGUAGE = 1u << 25,     /* a name of the language that no library declares */
-    XR_HIR_DEF_OPTIONAL = 1u << 26,     /* PARAMETER: a call may leave it out */
+    XR_HIR_DEF_OPTIONAL = 1u << 26,     /* PARAMETER: a call may leave it out; FIELD of a checked module: has a default */
     XR_HIR_DEF_DERIVES_JSON = 1u << 27  /* CLASS, STRUCT */
 };
+
+/* Whether a JSON document can make an object of a class, and why it cannot.
+ * It goes through the constructor, which takes each field by its name. */
+typedef enum XrHirMaking {
+    XR_HIR_MAKING_UNKNOWN,   /* not a class with a JSON form, or not asked yet */
+    XR_HIR_MAKING_DECODABLE,
+    XR_HIR_MAKING_NOT_PLAIN, /* generic, or extends a class */
+    XR_HIR_MAKING_NO_INIT,   /* no public constructor was written */
+    XR_HIR_MAKING_INIT_KIND, /* the constructor throws or takes something other than values */
+    XR_HIR_MAKING_NAMES,     /* the parameters do not have the names of the fields */
+    XR_HIR_MAKING_FIELDS     /* a field is hidden, has a default or has another type */
+} XrHirMaking;
 
 typedef struct XrHirDefinition {
     uint8_t kind;    /* XrHirDefKind */
     uint8_t mode;    /* XrParamMode of a parameter or receiver */
+    uint8_t making;  /* XrHirMaking of a class */
     uint32_t flags;
     uint32_t module; /* zero-based; UINT32_MAX for a built-in name */
     XrHirDefId parent, next, first, last; /* owner, sibling, members */
@@ -459,6 +472,26 @@ typedef enum XrHirLibrary {
     XR_HIR_LIBRARY_JSON_MERGE,  /* the object of the known and the unknown fields */
     XR_HIR_LIBRARY_JSON_ARRAY,  /* an array of JSON values as one of them */
     XR_HIR_LIBRARY_JSON_OBJECT, /* an object as a JSON value */
+    XR_HIR_LIBRARY_JSON_DECODE,        /* a value of a type from a JSON value, or null */
+    XR_HIR_LIBRARY_JSON_DECODE_OBJECT, /* the same from an object */
+    XR_HIR_LIBRARY_JSON_GET,           /* the same from the value that a path leads to */
+    XR_HIR_LIBRARY_JSON_REQUIRE,
+    XR_HIR_LIBRARY_JSON_PARSE,         /* a value of a type from the text of a document */
+    XR_HIR_LIBRARY_JSON_PARSE_REST,    /* the same and the fields that the type does not have */
+    XR_HIR_LIBRARY_JSON_FROM_VALUE,    /* what decoding does for each type */
+    XR_HIR_LIBRARY_JSON_CHECK_VALUE,   /* the same without making a value */
+    XR_HIR_LIBRARY_JSON_FROM_TEXT,
+    XR_HIR_LIBRARY_JSON_CHECK_TEXT,
+    XR_HIR_LIBRARY_JSON_RUNS_CODE,     /* whether decoding runs code of the program */
+    XR_HIR_LIBRARY_JSON_ABSENT,        /* the value of a field that is not there */
+    XR_HIR_LIBRARY_JSON_OWN_NAMES,     /* the names that a type takes from an object */
+    XR_HIR_LIBRARY_JSON_MEMBERS,       /* where the members of an object are */
+    XR_HIR_LIBRARY_JSON_KIND,          /* what a JSON value holds */
+    XR_HIR_LIBRARY_JSON_AS_BOOL,
+    XR_HIR_LIBRARY_JSON_AS_I64,
+    XR_HIR_LIBRARY_JSON_AS_F64,
+    XR_HIR_LIBRARY_JSON_AS_STRING,
+    XR_HIR_LIBRARY_JSON_AS_OBJECT,
     XR_HIR_LIBRARY_COUNT
 } XrHirLibrary;
 
@@ -532,6 +565,7 @@ typedef struct XrHirOutline {
     const XrXirImplementationTable *implementations;
     const XrHirOutlineFunction *functions; uint32_t function_count;
     const XrHirOutlineValue *values; uint32_t value_count; /* exported constants */
+    const uint32_t *const *defaults; /* of each nominal type, whether its fields have one; both may be NULL */
 } XrHirOutline;
 
 /* One module. The program is borrowed until the types are known, and a module

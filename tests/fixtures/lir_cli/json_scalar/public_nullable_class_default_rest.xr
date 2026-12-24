@@ -28,7 +28,7 @@ struct Row {
 }
 
 fn verify() {
-    const omitted = JSON.parseWithRest<Row>("{\"finish\":7,\"trace\":[true,null]}")
+    const omitted = try! JSON.parseWithRest<Row>("{\"finish\":7,\"trace\":[true,null]}")
     print(omitted.value.item!.title)
     assert(omitted.value.empty == null)
     assert(omitted.value.label! == "label")
@@ -36,14 +36,14 @@ fn verify() {
     print(defaultsRun)
     print(constructorsRun)
 
-    const withNull = JSON.parseWithRest<Row>("{\"item\":null,\"empty\":null,\"label\":null,\"finish\":8,\"trace\":9}")
+    const withNull = try! JSON.parseWithRest<Row>("{\"item\":null,\"empty\":null,\"label\":null,\"finish\":8,\"trace\":9}")
     assert(withNull.value.item == null)
     assert(withNull.value.empty == null)
     assert(withNull.value.label == null)
     print(defaultsRun)
     print(constructorsRun)
 
-    const result = JSON.parseWithRest<Row>("{\"item\":{\"title\":\"猫\"},\"empty\":{\"title\":\"西\"},\"label\":\"supplied\",\"finish\":3}")
+    const result = try! JSON.parseWithRest<Row>("{\"item\":{\"title\":\"猫\"},\"empty\":{\"title\":\"西\"},\"label\":\"supplied\",\"finish\":3}")
     print(result.value.item!.title)
     print(result.value.empty!.title)
     assert(result.value.label! == "supplied")

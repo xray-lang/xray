@@ -25,7 +25,7 @@ class Box {
 }
 fn finish() {
     const raw = "{\"finish\":4,\"second\":{\"title\":\"猫\",\"id\":3,\"opaque\":9},\"first\":{\"title\":\"雪\",\"id\":2},\"trace\":[true,null]}"
-    const parts: JSON.WithRest<Box> = JSON.parseWithRest(text: raw, nestedUnknownFields: JSON.UnknownFields.Ignore)
+    const parts: JSON.WithRest<Box> = try! JSON.parseWithRest(text: raw, nestedUnknownFields: JSON.UnknownFields.Ignore)
     print(constructionOrder)
     print(parts.value.first.title)
     print(parts.value.second.title)

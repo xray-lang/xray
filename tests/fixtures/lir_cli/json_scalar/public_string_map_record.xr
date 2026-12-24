@@ -8,7 +8,7 @@ struct Document {
 }
 
 fn verify(text: string) {
-    const result = JSON.parseWithRest<Document>(text, JSON.UnknownFields.Ignore)
+    const result = try! JSON.parseWithRest<Document>(text, JSON.UnknownFields.Ignore)
     print(result.value.leaf.labels.get("雪")!)
     const order = result.value.leaf.labels.keys()
     if (len(order) > 1) { print(order[1]) }

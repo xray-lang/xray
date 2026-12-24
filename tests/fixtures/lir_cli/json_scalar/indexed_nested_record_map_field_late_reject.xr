@@ -9,7 +9,7 @@ struct Section { bucket: Bucket }
 struct Envelope { section: Section; tail: i64 }
 
 fn verify() {
-    const parsed = JSON.parseWithRest<Envelope>("{\"section\":{\"bucket\":{\"entries\":{\"good\":{\"id\":7}}}},\"tail\":false,\"rest\":true}")
+    const parsed = try! JSON.parseWithRest<Envelope>("{\"section\":{\"bucket\":{\"entries\":{\"good\":{\"id\":7}}}},\"tail\":false,\"rest\":true}")
     print(parsed.value.tail)
 }
 verify()

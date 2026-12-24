@@ -136,7 +136,9 @@ typedef struct XrXirHashableWitness {
 
 /* A call of `function` runs `implementation` when its type arguments have
  * this form. The parameters of the implementation are those of the form. The
- * form of a function with several type arguments is their tuple. */
+ * form of a function with several type arguments is their tuple. The row of a
+ * function for itself has no form. It says that the declared body is only for
+ * the types that no other row fits, and that a program can add such rows. */
 typedef struct XrXirTypeSelection {
     uint32_t function, implementation;
     XrXirType form;

@@ -22,11 +22,11 @@ export struct Options {
 export fn defaultCount() -> i64 { return defaultsRun }
 
 export fn readBatch(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Batch> {
-    return JSON.parseWithRest<Batch>(text, policy)
+    return try! JSON.parseWithRest<Batch>(text, policy)
 }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
-    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+    return try! JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
 }
 
 export fn readKnownBatch(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Batch> {
@@ -34,5 +34,5 @@ export fn readKnownBatch(text: string, policy: JSON.UnknownFields) -> JSON.WithR
 }
 
 export fn readOptions(text: string) -> JSON.WithRest<Options> {
-    return JSON.parseWithRest<Options>(text)
+    return try! JSON.parseWithRest<Options>(text)
 }

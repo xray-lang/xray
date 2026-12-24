@@ -145,8 +145,7 @@ static void json_record_map_catalog(void) {
     CHECK(xr_xir_compile_check_v2(&context, &built, construction, &checked, NULL) == XR_XIR_BAD_TYPE && !checked);
     operands[values+2] = member;
 
-    /* The common checker allows a well-typed key/value pair, but the Catalog
-     * receives only the zero-argument record Map constructor. */
+    /* A constructor that starts with an entry is as good as an empty one. */
     memmove(operands + insertion + 2, operands + insertion,
         (body->operand_count - insertion) * sizeof(*operands));
     operands[insertion] = key;
@@ -163,7 +162,7 @@ static void json_record_map_catalog(void) {
         fprintf(stderr, "Record Map checked constructor: %u (function %u block %u instruction %u)\n",
             (unsigned)status, diagnostic.function, diagnostic.block, diagnostic.instruction);
     CHECK(status == XR_XIR_OK && checked);
-    json_record_map_catalog_receipt(&context, checked, XR_XIR_BAD_STAGE);
+    json_record_map_catalog_receipt(&context, checked, XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);
 
     xr_compile_resources_free(operands);
@@ -172,7 +171,7 @@ static void json_record_map_catalog(void) {
     xr_xir_compile_source_result_free(&source);
     xr_compile_resources_release(context.resources);
     zero();
-    puts("Checked record Map: empty and local set admitted, nonempty and wrong row rejected");
+    puts("Checked record Map: empty, nonempty and local set admitted, wrong row rejected");
 }
 
 static void json_bound_packet(const char *bound, XrXirCheckedPacket *packet) {

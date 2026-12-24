@@ -1,0 +1,26 @@
+// Whether making a value of the type runs code of the program: the default of
+// a field or a constructor. A document is then checked as a whole before any
+// of that code runs. The compiler writes the answer for each type of a program
+// that does.
+@by_type
+export nosuspend fn jsonRunsCode<T: JSON.Decodable>() -> bool { return false }
+
+@by_type(jsonRunsCode, E?)
+nosuspend fn optionalRunsCode<E: JSON.Decodable>() -> bool { return jsonRunsCode<E>() }
+@by_type(jsonRunsCode, Array<E>)
+nosuspend fn arrayRunsCode<E: JSON.Decodable>() -> bool { return jsonRunsCode<E>() }
+@by_type(jsonRunsCode, Map<string, V>)
+nosuspend fn mapRunsCode<V: JSON.Decodable>() -> bool { return jsonRunsCode<V>() }
+
+// What a field of the type holds that the object does not have.
+@by_type
+export nosuspend fn jsonAbsent<T: JSON.Decodable>() throws(JSON.ParseError) -> T {
+    throw JSON.ParseError.MissingField
+}
+@by_type(jsonAbsent, E?)
+nosuspend fn absentOptional<E: JSON.Decodable>() throws(JSON.ParseError) -> E? { return null }
+
+// The names of the members that a value of the type takes from an object, or
+// null for a type that takes all of them.
+@by_type
+export nosuspend fn jsonOwnNames<T: JSON.Decodable>() -> Array<string>? { return null }

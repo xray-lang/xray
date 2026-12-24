@@ -7117,9 +7117,9 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 
 | 静态函数 | 说明 |
 |--|--|
-| `JSON.parse<T: JSON.Decodable>(text, unknown?)` | 直接按 `T` 构造 typed value，失败抛 `JSON.ParseError`。未知字段默认 `Reject`，可显式传 `JSON.UnknownFields.Ignore` |
+| `JSON.parse<T: JSON.Decodable>(text, unknown?)` | 直接按 `T` 构造 typed value，失败抛 `JSON.ParseError`。未知字段默认 `Reject`，可显式传 `JSON.UnknownFields.Ignore`。被读取的对象里重复的成员名抛 `DuplicateField`，被忽略的值里不查重名。整份文本验证通过后才运行构造器和字段的缺省值；先读对象给出的字段，再按声明次序求缺省值 |
 | `JSON.parseObject(text)` / `JSON.parseValue(text)` | 分别直接构造对象根或任意 JSON 根，失败时抛出 `JSON.ParseError` |
-| `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | 构造已知字段 `value: T`，并将顶层未知字段保留在 `rest: JSON.Object` |
+| `JSON.parseWithRest<T>(text, nestedUnknownFields?)` | 构造已知字段 `value: T`，并将顶层未知字段保留在 `rest: JSON.Object`，失败时抛出 `JSON.ParseError` |
 | `JSON.decode<T>(value, unknown?)` / `JSON.decodeObject<T>(object, unknown?)` | 从已有 schema-less 值尝试构造 `T`，失败返回 `null` |
 | `JSON.value<T>(value)` | 显式把可编码的复合值物化为 `JSON.Value` |
 | `JSON.stringify<T: JSON.Encodable>(value, indent?)` | 序列化可编码值，`indent` 必须是非空 `i64`。有限浮点数的文本与 `string(value)` 相同，例如 `10.0`、`1e+16`。任意层的非有限数值抛出 `JSON.EncodeError.NonFiniteNumber` |

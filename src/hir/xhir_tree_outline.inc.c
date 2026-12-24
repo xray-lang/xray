@@ -284,11 +284,13 @@ static void declare_outline(HirBuilder *b, const XrHirOutline *outline) {
             XR_HIR_DEF_MODULE_LEVEL | XR_HIR_DEF_EXPORTED));
 }
 
-static void outline_field(HirBuilder *b, const XrHirOutline *outline, XrHirDefId owner, const XrXirNominalField *row) {
+static void outline_field(HirBuilder *b, const XrHirOutline *outline, XrHirDefId owner, const XrXirNominalField *row,
+    bool has_default) {
     XrHirDefId field = define_outline(b, XR_HIR_DEF_FIELD, owner, row->name,
         (row->flags & XR_XIR_FIELD_PRIVATE ? XR_HIR_DEF_PRIVATE : 0u) |
         (row->flags & XR_XIR_FIELD_PROTECTED ? XR_HIR_DEF_PROTECTED : 0u) |
-        (row->flags & XR_XIR_FIELD_MUTABLE ? XR_HIR_DEF_MUTABLE : 0u));
+        (row->flags & XR_XIR_FIELD_MUTABLE ? XR_HIR_DEF_MUTABLE : 0u) |
+        (has_default ? XR_HIR_DEF_OPTIONAL : 0u));
     XrHirSyntaxId type = given_type(b, outline, row->type, 0);
     def_at(b, field)->type = type;
     declare_member(b, owner, field);
@@ -304,12 +306,15 @@ static void outline_members(HirBuilder *b, const XrHirOutline *outline, uint32_t
         XrHirDefId member = define_outline(b, XR_HIR_DEF_VARIANT, definition, variant->name, 0);
         declare_member(b, definition, member);
         for (uint32_t f = 0; f < variant->field_count && healthy(b); ++f)
-            outline_field(b, outline, member, &row->fields[variant->field_begin + f]);
+            outline_field(b, outline, member, &row->fields[variant->field_begin + f], false);
     }
     /* The row of a class starts with the fields of the class it extends. */
     const uint32_t inherited = row->parent ? outline->types->nominals->declarations[row->parent - 1].field_count : 0;
+    const uint32_t *defaults = outline->defaults ? outline->defaults[nominal] : NULL;
     for (uint32_t f = inherited; row->kind != XR_XIR_NOMINAL_ENUM && f < row->field_count && healthy(b); ++f)
-        outline_field(b, outline, definition, &row->fields[f]);
+        outline_field(b, outline, definition, &row->fields[f], defaults && defaults[f]);
+    if (row->kind == XR_XIR_NOMINAL_CLASS && row->flags & XR_XIR_NOMINAL_JSON_DECODABLE)
+        def_at(b, definition)->making = XR_HIR_MAKING_DECODABLE;
     signature.base = row->parent ? given_name(b, outline, outline_nominal(b, outline, row->parent - 1), NULL, 0) : 0;
     signature.interfaces = given_interfaces(b, outline, NULL, nominal);
     set_signature(b, definition, &signature);

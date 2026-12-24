@@ -11,7 +11,7 @@ struct Reading {
 struct Report { reading: Reading }
 
 fn verify() {
-    const report = JSON.parseWithRest<Report>("{\"reading\":{\"rates\":{\"good\":-0,\"late\":true}},\"outside\":true}")
+    const report = try! JSON.parseWithRest<Report>("{\"reading\":{\"rates\":{\"good\":-0,\"late\":true}},\"outside\":true}")
     print(report.value.reading.rates["good"])
 }
 verify()

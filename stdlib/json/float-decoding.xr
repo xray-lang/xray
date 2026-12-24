@@ -1,6 +1,6 @@
 import {jsonNumberToken} from "./number-decoding"
 
-export fn jsonFloatOutOfRange(value: f64) -> bool {
+fn jsonFloatOutOfRange(value: f64) -> bool {
     return value > 1.7976931348623157e308 || value < -1.7976931348623157e308
 }
 
@@ -18,4 +18,13 @@ export fn jsonParseFloatToken(text: string) throws(NumberParseError) -> f64 {
 
 export fn jsonFloat(text: string) -> f64? {
     return try? jsonParseFloatToken(text)
+}
+
+// The nearest f32 of a number that has one.
+export nosuspend fn jsonNarrowFloat(value: f64) throws(JSON.ParseError) -> f32 {
+    const narrow = value as f32
+    if ((narrow as f64) > 3.4028234663852886e38 || (narrow as f64) < -3.4028234663852886e38) {
+        throw JSON.ParseError.OutOfRange
+    }
+    return narrow
 }

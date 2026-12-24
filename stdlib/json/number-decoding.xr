@@ -30,11 +30,6 @@ export fn jsonNumberToken(text:string)->bool {
     const bytes=text.copyBytes()
     return jsonNumberEnd(bytes,0)==len(bytes)
 }
-export fn jsonInteger(text:string)->i64? {
-    const bytes=text.copyBytes()
-    if(jsonNumberEnd(bytes,0)!=len(bytes)){return null}
-    return jsonIntegerAt(bytes,0,len(bytes))
-}
 // The caller has checked the number token at start..end. Null means that it
 // has a fraction or an exponent, or is out of range.
 // Accumulating negatively keeps the minimum signed value representable.

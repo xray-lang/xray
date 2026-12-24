@@ -1,0 +1,13 @@
+import {countIntegers, countTexts, grown, holds, missing} from "std/time/plain_map"
+
+print(missing("answer"))
+print(missing("absent"))
+print(countIntegers({"a": 1, "b": 2}))
+print(countTexts({"a": "x"}))
+var values = Set<i64>()
+values.add(4)
+values.add(5)
+print(holds(values, 4))
+const more = grown(values)
+print(len(more))
+print(holds(more, 9))

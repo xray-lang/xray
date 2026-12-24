@@ -151,6 +151,8 @@ XR_FUNC XrXirStatus xir_type_selection_find(const XrXirDeclarations *declaration
         XrXirStatus status = xir_receive_step(control, &polled);
         if (status != XR_XIR_OK)
             return status;
+        if (row->implementation == function)
+            continue;
         output->count = xr_xir_type_span(types, row->form);
         if (output->count > XIR_TYPE_SELECTION_BINDERS)
             return XR_XIR_BUDGET;
@@ -186,7 +188,7 @@ XR_FUNC XrXirStatus xir_type_selections_shape(const XrXirCompileContext *context
         if (status != XR_XIR_OK)
             return status;
         if (row->function >= functions || row->implementation >= functions ||
-            row->function == row->implementation || (r && row[-1].function > row->function))
+            (row->function == row->implementation && row->form != XR_XIR_UNIT) || (r && row[-1].function > row->function))
             return XR_XIR_BAD_STRUCTURE;
     }
     return XR_XIR_OK;
@@ -207,7 +209,11 @@ static XrXirStatus type_selection_row(const XrXirModule *module, const XrXirType
     uint32_t count = module->generics ? module->generics[row->function].parameter_count : 0;
     uint32_t binders = module->generics ? module->generics[row->implementation].parameter_count : 0;
     if (!count || count > XIR_TYPE_SELECTION_BINDERS || binders > XIR_TYPE_SELECTION_BINDERS ||
-        xr_xir_type_span(module->types, row->form) != binders || !type_selection_plain(module, row->function) ||
+        !type_selection_plain(module, row->function))
+        return XR_XIR_BAD_STRUCTURE;
+    if (row->function == row->implementation)
+        return XR_XIR_OK;
+    if (xr_xir_type_span(module->types, row->form) != binders ||
         !type_selection_plain(module, row->implementation) || function->parameter_count != made->parameter_count)
         return XR_XIR_BAD_STRUCTURE;
     XrXirType form[XIR_TYPE_SELECTION_BINDERS];

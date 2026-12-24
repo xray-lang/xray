@@ -1,0 +1,30 @@
+1 Level.High 1 5 none
+false 7 0.5 200 12
+false
+1 Level.High 1 5 none
+false 7 0.5 200 12
+9 Level.Low 0 1 none
+true 3 1.0 2 18446744073709551615
+1 -1 none
+q
+4 -1
+1.5
+PathError.TypeMismatch
+--
+made 3
+3 o
+true
+made 1
+made 2
+2
+made 4
+p true
+n
+5
+--
+n 2 {"a": 1, "b": [true]}
+5 {"m": 6}
+true 7 0 w
+true false true 2.5
+ParseError.MissingField
+ParseError.InvalidSyntax

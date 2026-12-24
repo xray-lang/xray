@@ -31,7 +31,6 @@
 #include "../types/xty_pool.h"
 #include "../types/xty_data_union.h"
 #include "../types/xty_json_domain.h"
-#include "../xir/xxir_json_codec_selection.h"
 #include "../xir/xxir_implementation_verify.h"
 #include "../types/xty_description.h"
 #include "../xir/xxir_constraint_proof.h"
@@ -2477,8 +2476,6 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
             return false;
         }
         if (status != XR_XIR_OK) return lower_unsupported(c,"requirement call provenance");
-        if (!authorized && xir_json_record_call_authorized(c->source,c->function,c->instruction,callee,&authorized) != XR_XIR_OK)
-            return lower_unsupported(c,"JSON record call provenance");
     }
     return lower_call_target_valid(c,callee,invoke,authorized);
 }

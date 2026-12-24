@@ -29,6 +29,9 @@ typedef struct XrXirNominalField {
 #define XR_XIR_NOMINAL_FINAL 1u
 /* Opt-in metadata grants neither constructor nor field access. */
 #define XR_XIR_NOMINAL_DERIVE_JSON (1u << 8)
+/* The constructor of the class takes each of its fields by name, so a JSON
+ * document can make an object of it. */
+#define XR_XIR_NOMINAL_JSON_DECODABLE (1u << 9)
 /* An explicit struct initializer limits field literals to its declaring module.
  * Calls retain their own constructor permissions; this flag grants none. */
 #define XR_XIR_NOMINAL_MODULE_LITERAL 2u

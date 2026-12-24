@@ -15,18 +15,18 @@ fn nestedPolicy() -> JSON.UnknownFields {
 }
 
 fn verify() {
-    const parts: JSON.WithRest<Person> = JSON.parseWithRest(nestedUnknownFields: nestedPolicy(), text: document())
+    const parts: JSON.WithRest<Person> = try! JSON.parseWithRest(nestedUnknownFields: nestedPolicy(), text: document())
     print(parts.value.name)
     print(parts.value.child.code)
     print(JSON.value(parts.value))
     print(JSON.value(parts.rest))
-    const other = JSON.parseWithRest<Person>("{\"x.y\":true,\"child\":{\"code\":false},\"points\":1.25,\"name\":\"猫\"}")
+    const other = try! JSON.parseWithRest<Person>("{\"x.y\":true,\"child\":{\"code\":false},\"points\":1.25,\"name\":\"猫\"}")
     print(other.value.points)
     print(JSON.value(other.rest))
 }
 
 fn verifyNullable() {
-    const parts = JSON.parseWithRest<Contact>(
+    const parts = try! JSON.parseWithRest<Contact>(
         "{\"child\":{\"code\":false},\"note\":\"null\",\"trace\":4,\"name\":\"雪\"}")
     print(parts.value.age == null)
     print(parts.value.note!)
@@ -35,22 +35,22 @@ fn verifyNullable() {
 }
 
 fn verifyObjectFields() {
-    const parts = JSON.parseWithRest<Webhook>(
+    const parts = try! JSON.parseWithRest<Webhook>(
         "{\"data\":{\"list\":[1,null],\"name\":\"雪\"},\"prior\":null,\"remaining\":false}")
     print(JSON.value(parts.value.data))
     print(parts.value.prior == null)
     print(JSON.value(parts.rest))
-    const next = JSON.parseWithRest<Webhook>("{\"data\":{},\"prior\":{\"key\":true}}")
+    const next = try! JSON.parseWithRest<Webhook>("{\"data\":{},\"prior\":{\"key\":true}}")
     print(JSON.value(next.value.prior!))
 }
 
 fn verifyValueFields() {
-    const first = JSON.parseWithRest<Envelope>("{\"content\":null,\"prior\":null,\"remaining\":8}")
+    const first = try! JSON.parseWithRest<Envelope>("{\"content\":null,\"prior\":null,\"remaining\":8}")
     print(JSON.isNull(first.value.content))
     print(first.value.prior != null)
     print(JSON.isNull(first.value.prior!))
     print(JSON.value(first.rest))
-    const next = JSON.parseWithRest<Envelope>("{\"content\":[{\"x\":\"雪\"},null]}")
+    const next = try! JSON.parseWithRest<Envelope>("{\"content\":[{\"x\":\"雪\"},null]}")
     print(next.value.prior == null)
     print(next.value.content)
     print(JSON.value(next.rest))

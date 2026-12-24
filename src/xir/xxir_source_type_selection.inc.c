@@ -54,6 +54,9 @@ static bool source_type_selection_declare(SourceContext *ctx, SourceNode *node, 
         if (!attribute->text) {
             if (!decl.type_param_count)
                 return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a function chosen by type has type parameters");
+            const XrXirTypeSelection own = {.function = index | SOURCE_TYPE_SELECTION_BOUND, .implementation = index,
+                .form = XR_XIR_UNIT};
+            if (!source_type_selection_add(ctx, own)) return false;
             continue;
         }
         XrHirDefId target = attribute->target;

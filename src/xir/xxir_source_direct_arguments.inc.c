@@ -10,11 +10,6 @@
  *   Fixed owner arguments precede the type arguments of the call; defaults execute
  *   only after explicit value evidence and complete declaration proof.
  */
-typedef struct SourceJsonClassSchema SourceJsonClassSchema;
-static bool source_json_concrete_schema(SourceContext *, SourceNode *, XrXirType,
-    const XrXirProofContext *, SourceJsonClassSchema **);
-static bool source_json_class_parse_default(SourceContext *, SourceNode *, uint32_t);
-
 typedef struct SourceDirectRequest {
     uint32_t function;
     SourceSubstitution prefix;
@@ -23,8 +18,7 @@ typedef struct SourceDirectRequest {
     bool runs_member; /* a function of the library that a member of a built-in type runs */
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     SourceNode *reference_receiver;
-    bool json_path_root, json_path_projection;
-    SourceJsonClassSchema **json_parse_classes;
+    bool json_path_root;
     SourceJsonEditRoot *json_edit_root;
 } SourceDirectRequest;
 typedef struct SourceDirectArguments {
@@ -70,6 +64,19 @@ static bool source_expectation_coordinates(SourceContext *ctx,SourceNode *node,S
     syntax->arg_count+=2;
     return true;
 }
+
+static bool source_module_dependency(SourceContext *, uint32_t, uint32_t);
+
+/* A module that has a value of a type of the JSON library depends on it as if
+ * it wrote the name of the type. */
+static bool source_result_dependency(SourceContext *ctx, XrXirType result) {
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, result);
+    if (!ctx->json_types_module || !node || node->kind != XR_XIR_TYPE_NOMINAL) return true;
+    const XrXirLiteral owner = ctx->nominals.declarations[node->nominal.declaration].module;
+    const XrXirSourceModule *types = &ctx->modules[ctx->json_types_module - 1];
+    return owner.length != types->name_length || memcmp(owner.bytes, types->name, owner.length) ||
+        source_module_dependency(ctx, ctx->module, ctx->json_types_module - 1);
+}
 static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     const SourceDirectRequest *request, SourceDirectArguments *output) {
     *output = (SourceDirectArguments){0};
@@ -78,11 +85,6 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     bool expectation=source_expectation_owner(ctx,request->function);
     if (expectation && !source_expectation_coordinates(ctx,node,&syntax)) return false;
     syntax.reference_receiver=request->reference_receiver;
-    if (request->json_path_projection) {
-        /* The public target belongs to the projection after the private call. */
-        syntax.type_arg_count = 0;
-        syntax.type_args = NULL;
-    }
     const SourceCallSyntax *call=&syntax;
     uint32_t index = request->function, offset = request->receiver ? 1 : 0;
     XrXirFunction function = ctx->functions[index];
@@ -115,8 +117,6 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     if (offset) values[0]=*request->receiver;
     bool ok = false;
     SourceSubstitution substitution = {types,count};
-    SourceSubstitution default_types = substitution;
-    const XrXirType scalar_default_type = XR_XIR_STRING;
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.prefix=request->prefix,.substitution=substitution,.function_parameters=function.parameters,.requirement_parameters=NULL,
         .values=values,.parameter_offset=offset,.value_offset=offset,.parameter_kinds=ctx->generics[index].parameter_kinds,.argument_contexts=NULL,
         .fixed_arguments=request->fixed_generic_values,
@@ -137,58 +137,17 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
         if(!plan.values)return false;
     }
     if ((!plan.named_arguments && !source_argument_arity(ctx,node,index,supplied)) || !source_call_plan_arguments(ctx,node,&plan,&syntax,own_constraints)) return false;
-    XrXirType payload = request->json_parse_classes && count == 1 ?
-        xr_xir_nullable_element(&ctx->types, types[0]) : XR_XIR_UNIT;
-    XrXirType record_element = request->json_parse_classes && count == 1 ?
-        xir_json_lexical_record_array_element(&ctx->types, payload ? payload : types[0]) : XR_XIR_UNIT;
-    const bool lexical_record = request->json_parse_classes && count == 1 &&
-        (xr_xir_type_is_class(&ctx->types, types[0]) || xr_xir_type_is_struct(&ctx->types, types[0]) ||
-         source_json_optional_record_payload(ctx, types[0]) != XR_XIR_UNIT ||
-         record_element != XR_XIR_UNIT || xir_json_record_map_element(&ctx->types, payload ? payload : types[0]) ||
-         xr_xir_nested_i64_array_element(&ctx->types, types[0]) != XR_XIR_UNIT);
-    const bool lexical_scalar_tree = request->json_parse_classes && count == 1 &&
-        (xir_json_direct_array_tree_leaf(&ctx->types, types[0]) ||
-            xir_json_nullable_scalar_array_element(&ctx->types, types[0]));
-    if (lexical_record || lexical_scalar_tree) {
-        /* Only the governed source expansion can discharge this bound by
-         * constructing from an authentic schema. No generic call is emitted. */
-        if (!ctx->json_parse_module || index != ctx->json_parse.caller || prefix ||
-            function.result != (XrXirType)XR_XIR_TYPE_PARAMETER_BASE ||
-            xr_xir_binder_kind(&ctx->generics[index], 0) != XR_XIR_BINDER_TYPE ||
-            constraints[0].markers != XR_XIR_CONSTRAINT_JSON_DECODABLE || constraints[0].interface_count)
-            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON class parser declaration has no exact Decodable bound");
-        XrXirDeclarations declarations;
-        XrXirModule module = source_module_view(ctx, &declarations);
-        XrXirProofContext proof = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-        XrXirStatus visibility = xr_xir_compile_type_access(&ctx->compile, &module, ctx->function, types[0]);
-        if (visibility != XR_XIR_OK)
-            return source_fail(ctx, node, visibility, "JSON parser requires an accessible nominal type");
-        if (!lexical_scalar_tree &&
-            !source_json_concrete_schema(ctx, node, types[0], &proof, request->json_parse_classes)) goto done;
-        const bool concrete_expansion = *request->json_parse_classes || lexical_scalar_tree;
-        if (!concrete_expansion &&
-            !source_instantiation_prove(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},
-                substitution)) goto done;
-        if (concrete_expansion && source_call_default_needed(&plan, 1, supplied)) {
-            if (!source_json_class_parse_default(ctx, node, index)) goto done;
-            /* The verified Reject initializer does not use the result binder. */
-            default_types = (SourceSubstitution){&scalar_default_type,1};
-            if (!source_instantiation_prove(ctx, node, (XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},
-                    default_types)) goto done;
-        }
-    } else if (!source_instantiation_prove(ctx,node,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},substitution)) goto done;
+    if (!source_instantiation_prove(ctx,node,(XrXirDeclarationContext){XR_XIR_CONTEXT_FUNCTION,index,0},substitution)) goto done;
     if(plan.rest_count&&!source_call_rest_pack(ctx,node,&plan,&syntax,values))goto done;
     for (uint32_t p=offset;p<function.parameter_count-(plan.rest_count?1u:0u);++p)
         if (source_call_default_needed(&plan,p,supplied) &&
-            !source_argument_default(ctx,node,index,p,&default_types,&values[p])) goto done;
+            !source_argument_default(ctx,node,index,p,&substitution,&values[p])) goto done;
     SourceCallConversions conversions={SOURCE_CALL_FUNCTION,substitution,function.parameters,NULL,
         values,function.parameter_count,0,request->fixed_generic_values};
     if (!source_call_conversions(ctx,node,&conversions)) goto done;
     XrXirType result;
-    if (!source_substitute(ctx,&substitution,function.result,0,&result)) goto done;
-    /* The scanner binds text and policy, both independent of the result
-     * binder. Preserve the actual default-call specialization in HIR. */
-    plan.substitution = default_types;
+    if (!source_substitute(ctx,&substitution,function.result,0,&result) ||
+        !source_result_dependency(ctx,result)) goto done;
     if(!source_hir_call_commit(ctx,node,&plan,values,function.parameter_count,supplied))goto done;
     *output=(SourceDirectArguments){substitution,values,function.parameter_count,result,offset,plan.signature,
         plan.display_argument_formals,plan.display_argument_count,plan.display_argument_binding_known}; ok=true;

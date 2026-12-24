@@ -16,7 +16,7 @@ struct Batch {
 }
 
 fn verify() {
-    const parts = JSON.parseWithRest<Batch>("{\"rows\":{\"岛\":{\"value\":1}},\"limit\":false}")
+    const parts = try! JSON.parseWithRest<Batch>("{\"rows\":{\"岛\":{\"value\":1}},\"limit\":false}")
     print(parts.value.limit)
 }
 verify()

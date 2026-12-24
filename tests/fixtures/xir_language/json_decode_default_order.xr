@@ -1,0 +1,49 @@
+// A read takes the fields that an object has and then the defaults of the
+// others, as a literal does.
+
+var log = ""
+fn mark(name: string) -> string {
+    log = log + name
+    return name
+}
+enum Color { Red, Blue }
+fn table() -> Map<string, i64> {
+    mark("m")
+    return {"k": 5}
+}
+fn list() -> Array<i64> {
+    mark("l")
+    return [1, 2]
+}
+fn color() -> Color {
+    mark("c")
+    return Color.Blue
+}
+fn maybe() -> i64? {
+    mark("o")
+    return 9
+}
+struct Leaf { name: string = mark("n"); size: i64 }
+struct Row {
+    table: Map<string, i64> = table()
+    list: Array<i64> = list()
+    color: Color = color()
+    maybe: i64? = maybe()
+    text: string = mark("t")
+    leaf: Leaf
+    tail: string = mark("z")
+}
+fn show(row: Row) {
+    print("${len(row.table)} ${len(row.list)} ${row.color} ${row.maybe ?? -1} ${row.text} ${row.leaf.name}${row.leaf.size} ${row.tail}")
+    print(log)
+    log = ""
+}
+fn verify() {
+    show(try! JSON.parse<Row>("{\"leaf\":{\"size\":1}}"))
+    show(Row{leaf: Leaf{size: 1}})
+    show(try! JSON.parse<Row>("{\"tail\":\"T\",\"maybe\":null,\"table\":{\"a\":1,\"b\":2},\"leaf\":{\"size\":1},\"color\":\"Red\"}"))
+    show(JSON.decodeObject<Row>({"leaf": JSON.value(Leaf{name: "q", size: 3}), "tail": "y"})!)
+    const some = JSON.asObject(try! JSON.parseValue("{\"text\":\"x\",\"leaf\":{\"size\":4}}"))!
+    show(JSON.decodeObject<Row>(some)!)
+}
+verify()

@@ -13,11 +13,11 @@ export struct Envelope { section: Section; backup: Section?; tail: i64 }
 export fn defaultsRun() -> i64 { return defaults }
 
 export fn readEnvelope(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Envelope> {
-    return JSON.parseWithRest<Envelope>(text, policy)
+    return try! JSON.parseWithRest<Envelope>(text, policy)
 }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
-    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+    return try! JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
 }
 
 export fn readKnownEnvelope(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<Envelope> {

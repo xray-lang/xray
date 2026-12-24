@@ -8,5 +8,5 @@ class Parcel {
     }
 }
 
-const invalid = JSON.parseWithRest<Parcel>("{\"title\":\"雪\",\"extra\":1e400}")
+const invalid = try! JSON.parseWithRest<Parcel>("{\"title\":\"雪\",\"extra\":1e400}")
 print(invalid.value.title)

@@ -17,13 +17,9 @@ typedef struct SourceJsonOwner {
     const char *logical;
     size_t module; /* place of its number in the context */
 } SourceJsonOwner;
-enum { SOURCE_JSON_PARSE_OWNER, SOURCE_JSON_REST_OWNER, SOURCE_JSON_TYPES_OWNER, SOURCE_JSON_DYNAMIC_OWNER };
 static const SourceJsonOwner source_json_owners[] = {
-    [SOURCE_JSON_PARSE_OWNER] = {SOURCE_JSON_PARSE, XR_XIR_JSON_PARSE_DOCUMENT, offsetof(SourceContext, json_parse_module)},
-    [SOURCE_JSON_REST_OWNER] = {SOURCE_JSON_REST, XR_XIR_JSON_REST_DOCUMENT, offsetof(SourceContext, json_rest_module)},
-    [SOURCE_JSON_TYPES_OWNER] = {SOURCE_JSON_TYPES, xir_json_types_logical, offsetof(SourceContext, json_types_module)},
-    [SOURCE_JSON_DYNAMIC_OWNER] = {SOURCE_JSON_DYNAMIC, "json/dynamic-document.xr", offsetof(SourceContext, json_dynamic_module)},
-    {SOURCE_JSON_REQUIRE, "json/path-require.xr", offsetof(SourceContext, json_require_module)},
+    {SOURCE_JSON_TYPES, xir_json_types_logical, offsetof(SourceContext, json_types_module)},
+    {SOURCE_JSON_DYNAMIC, "json/dynamic-document.xr", offsetof(SourceContext, json_dynamic_module)},
     {SOURCE_JSON_EDIT, "json/path-editing.xr", offsetof(SourceContext, json_edit_module)},
     {SOURCE_JSON_SYNTAX, "json/syntax.xr", offsetof(SourceContext, json_syntax_module)},
     {SOURCE_JSON_INSPECTION, "json/inspection.xr", offsetof(SourceContext, json_inspection_module)},
@@ -32,12 +28,8 @@ enum { SOURCE_JSON_OWNER_COUNT = sizeof(source_json_owners) / sizeof(*source_jso
 
 static unsigned source_json_member_owners(SourceContext *ctx, const char *name) {
     static const struct { const char *name; unsigned owners; } members[] = {
-        {"isValid", SOURCE_JSON_SYNTAX}, {"parse", SOURCE_JSON_PARSE | SOURCE_JSON_TYPES},
-        {"decode", SOURCE_JSON_TYPES}, {"decodeObject", SOURCE_JSON_TYPES},
-        {"containsPath", SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES}, {"get", SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES},
-        {"require", SOURCE_JSON_REQUIRE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES},
+        {"isValid", SOURCE_JSON_SYNTAX}, {"containsPath", SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES},
         {"set", SOURCE_JSON_EDIT | SOURCE_JSON_TYPES}, {"remove", SOURCE_JSON_EDIT | SOURCE_JSON_TYPES},
-        {"parseWithRest", SOURCE_JSON_REST | SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES},
     };
     for (size_t i = 0; i < sizeof(members) / sizeof(*members); ++i)
         if (source_text_same(ctx, NULL, name, members[i].name)) return members[i].owners;
@@ -62,8 +54,10 @@ static bool source_library_find(SourceContext *ctx, const char *canonical, const
     return ctx->diagnostic.status == XR_XIR_OK;
 }
 
+/* A module of a package keeps the dependencies it was checked with. What the
+ * compiler writes for a type of that module is a module with its own. */
 static bool source_library_use(SourceContext *ctx, uint32_t module, uint32_t target, const char *failure) {
-    if (module == target) return true;
+    if (module == target || ctx->graph->specs[module].representation == XR_MODULE_CHECKED_LIBRARY) return true;
     const XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph, (int)module, (int)target);
     return status == XR_MODULE_OK || source_module_fail(ctx, NULL, status, failure);
 }
@@ -121,11 +115,7 @@ static bool source_json_load(SourceContext *ctx, const SourceJsonOwner *owner) {
             !source_text_same(ctx, NULL, spec->logical_path, owner->logical)))
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON namespace owner has foreign authority");
     *module = (uint32_t)index + 1;
-    if (owner->flag == SOURCE_JSON_TYPES) return source_json_types_governed(ctx, (uint32_t)index);
-    /* Source scalar readers import the dynamic document reader for generic
-     * Value and Object. Older Checked packets own their closure. */
-    return owner->flag != SOURCE_JSON_PARSE || source_owned_checked(spec) ||
-        source_json_load(ctx, &source_json_owners[SOURCE_JSON_DYNAMIC_OWNER]);
+    return owner->flag != SOURCE_JSON_TYPES || source_json_types_governed(ctx, (uint32_t)index);
 }
 
 /* Relocation comes later, so consult only the authenticated visible names.
@@ -319,17 +309,10 @@ static bool source_tree_write(void *pointer, const char *text, const uint32_t *t
 
 /* Library modules that the program has before anything asks for them. */
 static bool source_library_present(SourceContext *ctx) {
-    const SourceJsonOwner *const parse = &source_json_owners[SOURCE_JSON_PARSE_OWNER];
-    const SourceJsonOwner *const rest = &source_json_owners[SOURCE_JSON_REST_OWNER];
-    const SourceJsonOwner *const types = &source_json_owners[SOURCE_JSON_TYPES_OWNER];
     const int count = ctx->graph->spec_count;
     for (int i = 0; i < count; ++i) {
-        const char *canonical = ctx->graph->specs[i].canonical;
-        const bool parses = source_text_same(ctx, NULL, canonical, "stdlib-module-v1:module=4:json:path=32:" XR_XIR_JSON_PARSE_DOCUMENT);
-        const bool rests = source_text_same(ctx, NULL, canonical, "stdlib-module-v1:module=4:json:path=24:" XR_XIR_JSON_REST_DOCUMENT);
-        if ((parses && !source_json_load(ctx, parse)) || (rests && !source_json_load(ctx, rest)) ||
-            ((parses || source_text_same(ctx, NULL, canonical, xir_json_types_canonical)) && !source_json_load(ctx, types)))
-            return false;
+        if (source_text_same(ctx, NULL, ctx->graph->specs[i].canonical, xir_json_types_canonical) &&
+            !source_json_load(ctx, &source_json_owners[0])) return false;
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
     }
     return true;

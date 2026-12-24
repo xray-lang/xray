@@ -1,0 +1,1 @@
+type argument does not prove the declared constraint: JSON class decoding requires an accessible public explicit constructor

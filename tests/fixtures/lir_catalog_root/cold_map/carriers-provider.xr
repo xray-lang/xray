@@ -1,0 +1,20 @@
+export fn lookup(key: string) -> JSON.Value? {
+    var entries = Map<string, JSON.Value>()
+    const value: JSON.Value = 42
+    entries.set("answer", value)
+    return entries.get(key)
+}
+
+export fn missing(key: string) -> bool { return lookup(key) == null }
+
+export fn countIntegers(values: Map<string, i64>) -> i64 { return len(values) }
+
+export fn countTexts(values: Map<string, string>) -> i64 { return len(values) }
+
+export fn holds(values: Set<i64>, value: i64) -> bool { return values.contains(value) }
+
+export fn grown(values: Set<i64>) -> Set<i64> {
+    var result = values
+    result.add(9)
+    return result
+}

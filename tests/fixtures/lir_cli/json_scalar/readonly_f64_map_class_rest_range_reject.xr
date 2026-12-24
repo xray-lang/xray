@@ -11,7 +11,7 @@ class Rates {
 }
 
 fn read() {
-    const result = JSON.parseWithRest<Rates>("{\"first\":{\"early\":1.5},\"second\":{\"valid\":2.25,\"late\":1e400}}")
+    const result = try! JSON.parseWithRest<Rates>("{\"first\":{\"early\":1.5},\"second\":{\"valid\":2.25,\"late\":1e400}}")
     print(len(result.value.first))
 }
 read()

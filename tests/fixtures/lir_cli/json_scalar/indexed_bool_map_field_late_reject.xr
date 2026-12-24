@@ -11,7 +11,7 @@ struct Settings {
 struct Packet { settings: Settings }
 
 fn verify() {
-    const packet = JSON.parseWithRest<Packet>("{\"settings\":{\"flags\":{\"good\":true,\"late\":1e400}},\"outside\":true}")
+    const packet = try! JSON.parseWithRest<Packet>("{\"settings\":{\"flags\":{\"good\":true,\"late\":1e400}},\"outside\":true}")
     print(packet.value.settings.flags["good"])
 }
 verify()

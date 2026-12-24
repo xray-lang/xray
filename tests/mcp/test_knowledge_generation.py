@@ -258,7 +258,7 @@ def check_generated_stdlib_api_tables(root: Path) -> list[str]:
         '`os.run`',
         '`Process.tryWait`',
         '`JSON.parse` | `<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields) throws(JSON.ParseError): T`',
-        '`JSON.parseWithRest` | `<T>(text: string, nestedUnknownFields?: JSON.UnknownFields): JSON.WithRest<T>`',
+        '`JSON.parseWithRest` | `<T: JSON.Decodable>(text: string, nestedUnknownFields?: JSON.UnknownFields) throws(JSON.ParseError): JSON.WithRest<T>`',
         '`JSON.value` | `<T: JSON.Encodable>(value: T): JSON.Value`',
     ]
     return [f"generated stdlib API table missing {needle}" for needle in required if needle not in text]

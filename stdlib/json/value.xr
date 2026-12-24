@@ -3,3 +3,21 @@
 export fn jsonOfArray(value: Array<JSON.Value>) -> JSON.Value
 @native("json_of_object", builtin)
 export fn jsonOfObject(value: JSON.Object) -> JSON.Value
+
+// The kind of a JSON value: null, bool, i64, f64, string, array and object from
+// zero on. Each of the others takes what a value of that one kind holds, and
+// panics for another kind.
+@native("json_kind", builtin)
+export fn jsonKind(value: JSON.Value) -> i64
+@native("json_bool", builtin)
+export fn jsonBool(value: JSON.Value) -> bool
+@native("json_i64", builtin)
+export fn jsonI64(value: JSON.Value) -> i64
+@native("json_f64", builtin)
+export fn jsonF64(value: JSON.Value) -> f64
+@native("json_string", builtin)
+export fn jsonString(value: JSON.Value) -> string
+@native("json_array", builtin)
+export fn jsonArray(value: JSON.Value) -> Array<JSON.Value>
+@native("json_object", builtin)
+export fn jsonObject(value: JSON.Value) -> JSON.Object

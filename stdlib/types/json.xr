@@ -4,8 +4,8 @@ class JSON {
     static parse<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields) throws(JSON.ParseError) -> T
     static parseObject(text: string) throws(JSON.ParseError) -> JSON.Object
     static parseValue(text: string) throws(JSON.ParseError) -> JSON.Value
-    static parseWithRest<T>(text: string,
-                            nestedUnknownFields?: JSON.UnknownFields) -> JSON.WithRest<T>
+    static parseWithRest<T: JSON.Decodable>(text: string,
+                            nestedUnknownFields?: JSON.UnknownFields) throws(JSON.ParseError) -> JSON.WithRest<T>
     static decode<T>(value: JSON.Value, unknown?: JSON.UnknownFields) -> T?
     static decodeObject<T>(value: JSON.Object, unknown?: JSON.UnknownFields) -> T?
     static stringify<T: JSON.Encodable>(value: T, indent?: i64) throws(JSON.EncodeError) -> string

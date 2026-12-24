@@ -8,7 +8,7 @@ fn verify() {
     print(profile.child.name)
     print(profile.child.count)
 
-    const parts = JSON.parseWithRest<Config>("{\"id\":4,\"label\":null,\"child\":{\"count\":2},\"meta\":1}")
+    const parts = try! JSON.parseWithRest<Config>("{\"id\":4,\"label\":null,\"child\":{\"count\":2},\"meta\":1}")
     print(parts.value.label == null)
     print(parts.value.mode)
     print(parts.value.child.name)

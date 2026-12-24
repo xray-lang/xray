@@ -33,9 +33,6 @@ static SourceSpan source_start(const SourceContext *ctx, const SourceNode *node)
     SourceSpan at = source_span(ctx, node);
     return (SourceSpan){.line=at.line,.column=at.column};
 }
-static SourceNode *source_make_site(SourceContext *ctx, const SourceNode *like) {
-    return (SourceNode *)source_make_node(ctx, XR_HIR_NODE_CALL, source_start(ctx, like), 0);
-}
 static SourceNode *source_make_call(SourceContext *ctx, SourceSpan at, SourceSpan name_at, SourceNode *object, const char *name) {
     SourceMade *call = source_make_node(ctx, XR_HIR_NODE_CALL, at, 1);
     SourceMade *member = source_make_node(ctx, XR_HIR_NODE_FIELD, name_at, 1);
@@ -53,12 +50,6 @@ static SourceNode *source_make_integer(SourceContext *ctx, uint64_t bits) {
 static SourceNode *source_make_around(SourceContext *ctx, XrHirNodeKind kind, SourceNode *held) {
     SourceMade *made = source_make_node(ctx, kind, source_start(ctx, held), 1);
     if (made) made->children[0] = held;
-    return (SourceNode *)made;
-}
-static SourceNode *source_make_function(SourceContext *ctx, SourceNode *body) {
-    static const XrHirDefinition function = {.kind = XR_HIR_DEF_FUNCTION};
-    SourceMade *made = (SourceMade *)source_make_around(ctx, XR_HIR_NODE_FUNCTION, body);
-    if (made) made->definition = &function;
     return (SourceNode *)made;
 }
 static SourceNode *source_make_statement(SourceContext *ctx, SourceNode *expression) {

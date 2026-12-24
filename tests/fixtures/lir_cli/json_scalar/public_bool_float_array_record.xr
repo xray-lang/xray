@@ -7,7 +7,7 @@ fn verify() {
     const ordinary = Reading{flags: [false], samples: [15.5]}
     print(ordinary.flags[0])
     print(ordinary.samples[0])
-    const result = JSON.parseWithRest<Envelope>(
+    const result = try! JSON.parseWithRest<Envelope>(
         "{\"reading\":{\"samples\":[-0.0,1.25e1],\"flags\":[true,false],\"metadata\":0},\"tag\":\"雪\"}",
         JSON.UnknownFields.Ignore
     )
@@ -16,7 +16,7 @@ fn verify() {
     print(result.value.reading.samples[0])
     print(result.value.reading.samples[1])
     print(JSON.decode<string>(result.rest["tag"]!)!)
-    const empty = JSON.parseWithRest<Reading>("{\"flags\":[],\"samples\":[]}")
+    const empty = try! JSON.parseWithRest<Reading>("{\"flags\":[],\"samples\":[]}")
     print(len(empty.value.flags))
     print(len(empty.value.samples))
 }

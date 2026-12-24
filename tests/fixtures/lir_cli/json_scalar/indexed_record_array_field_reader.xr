@@ -20,9 +20,9 @@ export struct Batch {
 
 export fn defaultsRun() -> i64 { return defaults }
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields) -> JSON.WithRest<T> {
-    return JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
+    return try! JSON.parseWithRest<T>(nestedUnknownFields: policy, text: text)
 }
 
 export fn readBatch(text: string) -> JSON.WithRest<Batch> {
-    return JSON.parseWithRest<Batch>(text)
+    return try! JSON.parseWithRest<Batch>(text)
 }

@@ -393,7 +393,7 @@ static XrHirTypeId call_declared(HirTyper *t, XrHirId node, XrHirDefId callable,
     close_pieces(t, &pieces);
     keep_types(t, node, binder);
     if (binder->count)
-        binds_encoded(t, callable, binder);
+        binds_coded(t, callable, binder);
     t->raised = error;
     return substitute_with(t, result_of(t, callable), binder);
 }

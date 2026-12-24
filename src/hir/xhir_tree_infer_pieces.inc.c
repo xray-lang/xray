@@ -114,6 +114,9 @@ static XrHirTypeId read_piece(HirTyper *t, const HirPieces *pieces, uint32_t at,
             last_inside(t, piece->passed));
     XrHirId node = piece_node(t, at);
     if (piece->state == HIR_PIECE_WAITING && node) {
+        /* A path starts at an object as well as at a value. */
+        if (node == t->path_root && node_at(t, node)->kind == XR_HIR_NODE_MAP)
+            wanted = json_object(t);
         XrHirTypeId type = lends_name(t, pieces, piece, node) ?
             set_type(t, node, value_type(t, node_at(t, node)->data)) : infer(t, node, wanted);
         piece = piece_at(t, at);

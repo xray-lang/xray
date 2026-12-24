@@ -7,5 +7,5 @@ class Ticket {
     }
 }
 struct Row { first: Ticket?; finish: i64 }
-const failed = JSON.parseWithRest<Row>("{\"first\":{\"title\":\"雪\"},\"finish\":3,\"later\":1e400}")
+const failed = try! JSON.parseWithRest<Row>("{\"first\":{\"title\":\"雪\"},\"finish\":3,\"later\":1e400}")
 print(failed.value.first!.title)

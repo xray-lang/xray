@@ -51,7 +51,8 @@ static bool source_outline_visible(SourceContext *ctx, const SourceOutline *outl
         identity->method_kind == XR_XIR_CONSTRUCTOR_FIELDS) return true;
     if (!source_library_bound_helper(ctx, library, index, &helper)) return false;
     if (helper) return true;
-    if (identity->nominal_owner) {
+    /* The checker gives a type that writes no constructor one of its own. */
+    if (identity->nominal_owner && identity->method_kind != XR_XIR_CONSTRUCTOR) {
         *visible = true;
         return true;
     }
@@ -179,6 +180,19 @@ static bool source_outline_values(SourceContext *ctx, SourceOutline *outline, co
                 {facts->rows[s].name, facts->rows[s].name_length}, declared->slots[s].type};
     return source_request_poll(ctx, NULL);
 }
+/* Which fields of the types have a default. */
+static bool source_outline_defaults(SourceContext *ctx, SourceOutline *outline, const XrXirConstruction *construction) {
+    const XrXirNominalTable *nominals = outline->library->types ? outline->library->types->nominals : NULL;
+    if (!nominals || !nominals->count) return true;
+    const uint32_t **defaults = source_alloc(ctx, nominals->count, sizeof(*defaults));
+    if (!defaults) return false;
+    for (uint32_t n = 0; n < nominals->count; ++n) {
+        const XrXirConstructionRow *row = xr_xir_compile_construction_row(construction, n);
+        defaults[n] = row && row->field_count == nominals->declarations[n].field_count ? row->field_initializers : NULL;
+    }
+    outline->view.defaults = defaults;
+    return source_request_poll(ctx, NULL);
+}
 static bool source_tree_outline(SourceContext *ctx, uint32_t module, const XrHirOutline **output) {
     const XrModuleSpec *spec = &ctx->graph->specs[module];
     if (!source_owned_checked(spec)) return true;
@@ -192,7 +206,7 @@ static bool source_tree_outline(SourceContext *ctx, uint32_t module, const XrHir
     outline->view.module = (XrXirLiteral){declared->name, declared->name_length};
     outline->view.implementations = library->declarations->implementations;
     const XrXirConstruction *construction = xr_xir_compile_artifact_construction(source_owned_artifact(spec));
-    if (!source_outline_functions(ctx, outline) ||
+    if (!source_outline_functions(ctx, outline) || !source_outline_defaults(ctx, outline, construction) ||
         !source_outline_values(ctx, outline, xr_xir_compile_construction_slots(construction))) return false;
     *output = &outline->view;
     return true;

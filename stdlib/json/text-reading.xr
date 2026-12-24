@@ -1,0 +1,262 @@
+// Values of any type from the text of a document. The compiler writes the
+// functions for structs, classes and enums, one for each that a program reads.
+import { jsonStringAt } from "./string-decoding"
+import { jsonIntegerAt } from "./number-decoding"
+import { jsonIndexedValue } from "./dynamic-document"
+import { jsonTokenIndex } from "./token-index"
+import { jsonFloat, jsonNarrowFloat } from "./float-decoding"
+import { jsonRunsCode, jsonOwnNames } from "./decoding-order"
+
+@by_type
+export nosuspend fn jsonFromText<T: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> T {
+    throw JSON.ParseError.TypeMismatch
+}
+
+// Everything that could stop jsonFromText, without running code of the program.
+@by_type
+export nosuspend fn jsonCheckText<T: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) {
+    jsonFromText<T>(bytes, index, at, strict)
+}
+
+@by_type(jsonFromText, JSON.Value)
+nosuspend fn valueOfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> JSON.Value {
+    return jsonIndexedValue(bytes, index, at)
+}
+@by_type(jsonFromText, JSON.Object)
+nosuspend fn objectOfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> JSON.Object {
+    if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
+    return JSON.asObject(jsonIndexedValue(bytes, index, at))!
+}
+@by_type(jsonFromText, Array<JSON.Value>)
+nosuspend fn valuesOfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> Array<JSON.Value> {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    return JSON.asArray(jsonIndexedValue(bytes, index, at))!
+}
+@by_type(jsonFromText, string)
+nosuspend fn stringOfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> string {
+    if (bytes[index[at]] != 34) { throw JSON.ParseError.TypeMismatch }
+    return jsonStringAt(bytes, index[at], index[at + 1])
+}
+@by_type(jsonFromText, bool)
+nosuspend fn boolOfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> bool {
+    const first = bytes[index[at]]
+    if (first != 116 && first != 102) { throw JSON.ParseError.TypeMismatch }
+    return first == 116
+}
+
+nosuspend fn isNumber(first: u8) -> bool { return first == 45 || (first >= 48 && first <= 57) }
+
+@by_type(jsonFromText, i64)
+nosuspend fn i64OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> i64 {
+    const start = index[at]
+    const end = index[at + 1]
+    if (!isNumber(bytes[start])) { throw JSON.ParseError.TypeMismatch }
+    const value = jsonIntegerAt(bytes, start, end)
+    if (value == null) { throw numberFault(bytes, start, end) }
+    return value!
+}
+// Why the number has no place in an integer type.
+nosuspend fn numberFault(bytes: Array<u8>, start: i64, end: i64) -> JSON.ParseError {
+    for (i in start..end) {
+        const byte = bytes[i]
+        if (byte == 46 || byte == 69 || byte == 101) { return JSON.ParseError.TypeMismatch }
+    }
+    return JSON.ParseError.OutOfRange
+}
+nosuspend fn integerOfText(bytes: Array<u8>, index: Array<i64>, at: i64, least: i64, most: i64)
+        throws(JSON.ParseError) -> i64 {
+    const value = i64OfText(bytes, index, at, true)
+    if (value < least || value > most) { throw JSON.ParseError.OutOfRange }
+    return value
+}
+@by_type(jsonFromText, i32)
+nosuspend fn i32OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> i32 {
+    return integerOfText(bytes, index, at, -2147483648, 2147483647) as i32
+}
+@by_type(jsonFromText, i16)
+nosuspend fn i16OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> i16 {
+    return integerOfText(bytes, index, at, -32768, 32767) as i16
+}
+@by_type(jsonFromText, i8)
+nosuspend fn i8OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> i8 {
+    return integerOfText(bytes, index, at, -128, 127) as i8
+}
+@by_type(jsonFromText, u32)
+nosuspend fn u32OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> u32 {
+    return integerOfText(bytes, index, at, 0, 4294967295) as u32
+}
+@by_type(jsonFromText, u16)
+nosuspend fn u16OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> u16 {
+    return integerOfText(bytes, index, at, 0, 65535) as u16
+}
+@by_type(jsonFromText, u8)
+nosuspend fn u8OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> u8 {
+    return integerOfText(bytes, index, at, 0, 255) as u8
+}
+@by_type(jsonFromText, u64)
+nosuspend fn u64OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> u64 {
+    const start = index[at]
+    const end = index[at + 1]
+    if (!isNumber(bytes[start])) { throw JSON.ParseError.TypeMismatch }
+    const small = jsonIntegerAt(bytes, start, end)
+    if (small != null) {
+        if (small! < 0) { throw JSON.ParseError.OutOfRange }
+        return small! as u64
+    }
+    // Twenty digits hold every u64, and the last one can carry it past the end.
+    const fault = numberFault(bytes, start, end)
+    if (fault == JSON.ParseError.TypeMismatch || bytes[start] == 45 || end - start > 20) { throw fault }
+    const high = jsonIntegerAt(bytes, start, end - 1)
+    if (high == null) { throw fault }
+    const last = (bytes[end - 1] as i64) - 48
+    if (high! > 1844674407370955161 || (high! == 1844674407370955161 && last > 5)) { throw fault }
+    return (high! as u64) * 10 + (last as u64)
+}
+@by_type(jsonFromText, f64)
+nosuspend fn f64OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> f64 {
+    const start = index[at]
+    if (!isNumber(bytes[start])) { throw JSON.ParseError.TypeMismatch }
+    const value = jsonFloat(try! string.fromUtf8(bytes[start:index[at + 1]]))
+    if (value == null) { throw JSON.ParseError.OutOfRange }
+    return value!
+}
+@by_type(jsonFromText, f32)
+nosuspend fn f32OfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool) throws(JSON.ParseError) -> f32 {
+    return jsonNarrowFloat(f64OfText(bytes, index, at, strict))
+}
+
+nosuspend fn isNull(bytes: Array<u8>, index: Array<i64>, at: i64) -> bool { return bytes[index[at]] == 110 }
+
+// A JSON null is a JSON value too, so it is not the absence of one.
+@by_type(jsonFromText, JSON.Value?)
+nosuspend fn presentOfText(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> JSON.Value? {
+    return jsonIndexedValue(bytes, index, at)
+}
+@by_type(jsonFromText, E?)
+nosuspend fn optionalOfText<E: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> E? {
+    if (isNull(bytes, index, at)) { return null }
+    return jsonFromText<E>(bytes, index, at, strict)
+}
+@by_type(jsonCheckText, E?)
+nosuspend fn checkOptional<E: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) {
+    if (!isNull(bytes, index, at)) { jsonCheckText<E>(bytes, index, at, strict) }
+}
+
+@by_type(jsonFromText, Array<E>)
+nosuspend fn arrayOfText<E: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> Array<E> {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    var made: Array<E> = []
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        made.push(jsonFromText<E>(bytes, index, entry, strict))
+        entry = index[entry + 2]
+    }
+    return made
+}
+@by_type(jsonCheckText, Array<E>)
+nosuspend fn checkArray<E: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) {
+    if (bytes[index[at]] != 91) { throw JSON.ParseError.TypeMismatch }
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        jsonCheckText<E>(bytes, index, entry, strict)
+        entry = index[entry + 2]
+    }
+}
+
+// The names of an object that has no fixed ones. Each is there once.
+nosuspend fn allNames(bytes: Array<u8>, index: Array<i64>, at: i64) throws(JSON.ParseError) -> Array<string> {
+    if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
+    var names = Map<string, i64>()
+    var count = 0
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        names.set(jsonStringAt(bytes, index[entry], index[entry + 1]), entry)
+        count++
+        entry = index[entry + 5]
+    }
+    if (len(names) != count) { throw JSON.ParseError.DuplicateField }
+    return names.keys()
+}
+@by_type(jsonFromText, Map<string, V>)
+nosuspend fn mapOfText<V: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) -> Map<string, V> {
+    var made: Map<string, V> = {}
+    var entry = at + 3
+    for (key in allNames(bytes, index, at)) {
+        made.set(key, jsonFromText<V>(bytes, index, entry + 3, strict))
+        entry = index[entry + 5]
+    }
+    return made
+}
+@by_type(jsonCheckText, Map<string, V>)
+nosuspend fn checkMap<V: JSON.Decodable>(bytes: Array<u8>, index: Array<i64>, at: i64, strict: bool)
+        throws(JSON.ParseError) {
+    var entry = at + 3
+    for (key in allNames(bytes, index, at)) {
+        jsonCheckText<V>(bytes, index, entry + 3, strict)
+        entry = index[entry + 5]
+    }
+}
+
+export nosuspend fn jsonParse<T: JSON.Decodable>(text: string,
+        unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) throws(JSON.ParseError) -> T {
+    const bytes = text.copyBytes()
+    const index = jsonTokenIndex(bytes)
+    const strict = unknown == JSON.UnknownFields.Reject
+    if (jsonRunsCode<T>()) { jsonCheckText<T>(bytes, index, 0, strict) }
+    return jsonFromText<T>(bytes, index, 0, strict)
+}
+
+// The names that the type does not have are set aside before the typed value
+// is read: their entries then lead behind their values.
+export nosuspend fn jsonParseWithRest<T: JSON.Decodable>(text: string,
+        nestedUnknownFields: JSON.UnknownFields = JSON.UnknownFields.Reject)
+        throws(JSON.ParseError) -> JSON.WithRest<T> {
+    const bytes = text.copyBytes()
+    var index = jsonTokenIndex(bytes)
+    const strict = nestedUnknownFields == JSON.UnknownFields.Reject
+    const own = jsonOwnNames<T>()
+    var others: Array<i64> = []
+    if (own != null && bytes[index[0]] == 123) {
+        var names = Map<string, i64>()
+        for (name in own!) { names.set(name, 0) }
+        var entry = 3
+        for (key in allNames(bytes, index, 0)) {
+            const next = index[entry + 5]
+            if (!names.containsKey(key)) {
+                others.push(entry)
+                index[entry + 2] = next
+            }
+            entry = next
+        }
+    }
+    if (jsonRunsCode<T>()) {
+        jsonCheckText<T>(bytes, index, 0, strict)
+        const rest = restOf(bytes, index, others)
+        return JSON.WithRest<T>{value: jsonFromText<T>(bytes, index, 0, strict), rest: rest}
+    }
+    const value = jsonFromText<T>(bytes, index, 0, strict)
+    return JSON.WithRest<T>{value: value, rest: restOf(bytes, index, others)}
+}
+
+nosuspend fn restOf(bytes: Array<u8>, index: Array<i64>, others: Array<i64>) throws(JSON.ParseError) -> JSON.Object {
+    var rest: JSON.Object = {}
+    for (entry in others) {
+        rest.set(jsonStringAt(bytes, index[entry], index[entry + 1]), jsonIndexedValue(bytes, index, entry + 3))
+    }
+    return rest
+}

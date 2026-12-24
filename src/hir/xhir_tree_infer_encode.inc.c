@@ -7,22 +7,24 @@
  * xhir_tree_infer_encode.inc.c - The JSON form of the types of a program
  *
  * KEY CONCEPT:
- *   A type is encoded where it takes the place of a type parameter that must
- *   be encodable. Such a type is only noted while a module is read. The
+ *   A type is encoded or decoded where it takes the place of a type parameter
+ *   that must be. Such a type is only noted while a module is read. The
  *   functions are written once every module has been read, so no module comes
  *   in while a type is being formed. Reading what was written finds the types
  *   of the fields in the same way.
  */
 
-/* ---- What has to be encoded ---- */
+/* ---- What has to be encoded or decoded ---- */
 
-/* Whether one of these bounds says that a value has a JSON form. */
-static bool asks_encoding(HirTyper *t, XrHirSyntaxId bounds) {
+/* Whether one of these bounds says that a value has a JSON form, or that a
+ * JSON form has a value. */
+static bool asks_coding(HirTyper *t, XrHirSyntaxId bounds, bool decoded) {
     const XrHirTypeSyntax row = bounds ? *syntax_at(t, bounds) : (XrHirTypeSyntax){0};
     for (uint32_t i = 0; i < row.count; ++i) {
         const XrHirSyntaxId bound = HIR_ROWS(LINKS, uint32_t)[row.first + i];
         const XrHirDefId target = bound ? syntax_at(t, bound)->target : 0;
-        if (target && def_at(t, target)->module == UINT32_MAX && names(t, def_at(t, target)->name, "Encodable"))
+        if (target && def_at(t, target)->module == UINT32_MAX && names(t, def_at(t, target)->name,
+                decoded ? "Decodable" : "Encodable"))
             return true;
     }
     return false;
@@ -34,55 +36,59 @@ static uint32_t reading_host(HirTyper *t) {
     return host ? host - 1 : t->here.module;
 }
 
-static void needs_encoding(HirTyper *t, XrHirTypeId type) {
+static void needs_coding(HirTyper *t, XrHirTypeId type, bool decoded) {
     if (!xr_hir_pool_node(t->tree, type) || !healthy(t))
         return;
-    const HirEncoded wanted = {type, reading_host(t)};
-    for (uint32_t i = 0; i < t->encoded_count; ++i)
-        if (t->encoded[i].type == wanted.type && t->encoded[i].host == wanted.host)
+    const HirCoded wanted = {type, reading_host(t), decoded};
+    for (uint32_t i = 0; i < t->coded_count; ++i)
+        if (t->coded[i].type == type && t->coded[i].host == wanted.host && t->coded[i].decoded == decoded)
             return;
-    if (xr_hir_tree_reserve(t->tree, (void **)&t->encoded, &t->encoded_capacity, t->encoded_count + 1,
-            sizeof(*t->encoded)))
-        t->encoded[t->encoded_count++] = wanted;
+    if (xr_hir_tree_reserve(t->tree, (void **)&t->coded, &t->coded_capacity, t->coded_count + 1, sizeof(*t->coded)))
+        t->coded[t->coded_count++] = wanted;
 }
 
-/* These types take the place of the type parameters that `definition` sees. */
-static void binds_encoded(HirTyper *t, XrHirDefId definition, const HirBinder *binder) {
+static void binds_as(HirTyper *t, XrHirDefId definition, const HirBinder *binder, bool decoded) {
     for (XrHirDefId owner = definition; owner; owner = def_at(t, owner)->parent) {
         const uint32_t count = own_parameters(t, owner), base = count ? outer_parameters(t, owner) : 0;
         for (uint32_t i = 0; i < count && base + i < binder->count; ++i)
-            if (asks_encoding(t, def_at(t, signature_of(t, owner)->first_type_parameter + i)->type))
-                needs_encoding(t, binder->with[base + i]);
+            if (asks_coding(t, def_at(t, signature_of(t, owner)->first_type_parameter + i)->type, decoded))
+                needs_coding(t, binder->with[base + i], decoded);
     }
     const XrHirSyntaxId conditions = signature_of(t, definition)->conditions;
     const XrHirTypeSyntax list = conditions ? *syntax_at(t, conditions) : (XrHirTypeSyntax){0};
     for (uint32_t i = 0; i < list.count; ++i) {
         const XrHirSyntaxId condition = HIR_ROWS(LINKS, uint32_t)[list.first + i];
         const XrHirDefId parameter = condition ? syntax_at(t, condition)->target : 0;
-        if (!parameter || !asks_encoding(t, condition))
+        if (!parameter || !asks_coding(t, condition, decoded))
             continue;
         const XrHirDefId owner = def_at(t, parameter)->parent;
         const uint32_t at = outer_parameters(t, owner) + parameter - signature_of(t, owner)->first_type_parameter;
         if (at < binder->count)
-            needs_encoding(t, binder->with[at]);
+            needs_coding(t, binder->with[at], decoded);
     }
 }
 
-/* ---- What the encoding of a declaration asks of its type arguments ---- */
+/* These types take the place of the type parameters that `definition` sees. */
+static void binds_coded(HirTyper *t, XrHirDefId definition, const HirBinder *binder) {
+    binds_as(t, definition, binder, false);
+    binds_as(t, definition, binder, true);
+}
 
-static uint32_t encoded_shape(HirTyper *t, XrHirDefId definition) {
+/* ---- What the JSON form of a declaration asks of its type arguments ---- */
+
+static uint32_t known_shape(HirTyper *t, XrHirDefId definition, bool decoded) {
     for (uint32_t i = 0; i < t->shape_count; ++i)
-        if (t->shapes[i].definition == definition)
+        if (t->shapes[i].definition == definition && t->shapes[i].decoded == decoded)
             return i;
     if (!xr_hir_tree_reserve(t->tree, (void **)&t->shapes, &t->shape_capacity, t->shape_count + 1, sizeof(*t->shapes)))
         return UINT32_MAX;
-    t->shapes[t->shape_count] = (HirShape){.definition = definition};
+    t->shapes[t->shape_count] = (HirShape){.definition = definition, .decoded = decoded};
     return t->shape_count++;
 }
 
 /* Whether a value of the type, or a key of a map, has a JSON form as far as
  * the declarations say. `shape` collects what is left to the arguments. */
-static bool encodes(HirTyper *t, HirShape *shape, XrHirTypeId type, bool key, uint32_t depth) {
+static bool has_form(HirTyper *t, HirShape *shape, XrHirTypeId type, bool key, uint32_t depth) {
     const uint32_t id = type ? (uint32_t)xr_hir_type_of(type) : UINT32_MAX;
     if (depth == HIR_CONSTANT_DEPTH || !type || !healthy(t))
         return false;
@@ -94,30 +100,35 @@ static bool encodes(HirTyper *t, HirShape *shape, XrHirTypeId type, bool key, ui
     }
     if (key || is_scalar(type, XR_XIR_STRING))
         return is_scalar(type, XR_XIR_STRING);
-    if (is_scalar(type, XR_XIR_BOOL) || is_scalar(type, XR_XIR_RUNE) || is_scalar(type, XR_XIR_JSON_VALUE) ||
-        (xr_xir_type_is_number((XrXirType)id) && !is_scalar(type, XR_XIR_U64)))
+    /* The numbers of a document are i64 and f64. A reader finds out whether one
+     * is a u64, and a rune is no JSON value. */
+    if (is_scalar(type, XR_XIR_RUNE) || is_scalar(type, XR_XIR_U64))
+        return shape->decoded == is_scalar(type, XR_XIR_U64);
+    if (is_scalar(type, XR_XIR_BOOL) || is_scalar(type, XR_XIR_JSON_VALUE) || xr_xir_type_is_number((XrXirType)id))
         return true;
     const XrXirTypeNode *known = xr_hir_pool_node(t->tree, type);
     const XrXirTypeNode row = known ? *known : (XrXirTypeNode){.kind = XR_XIR_TYPE_CALLABLE};
     bool good = true;
     switch (row.kind) {
     case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_ARRAY:
-        return encodes(t, shape, xr_hir_type_id(row.element), false, depth + 1);
+        return has_form(t, shape, xr_hir_type_id(row.element), false, depth + 1);
     case XR_XIR_TYPE_MAP:
-        return encodes(t, shape, xr_hir_type_id(row.element), true, depth + 1) &&
-            encodes(t, shape, xr_hir_type_id(row.result), false, depth + 1);
+        return has_form(t, shape, xr_hir_type_id(row.element), true, depth + 1) &&
+            has_form(t, shape, xr_hir_type_id(row.result), false, depth + 1);
     case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_DATA_UNION:
+        good = !shape->decoded;
         for (uint32_t i = 0; good && i < row.parameter_count; ++i)
-            good = encodes(t, shape, xr_hir_type_id(row.parameters[i].type), false, depth + 1);
+            good = has_form(t, shape, xr_hir_type_id(row.parameters[i].type), false, depth + 1);
         return good;
     case XR_XIR_TYPE_NOMINAL: {
-        const uint32_t at = encoded_shape(t, xr_hir_pool_definition(t->tree, type));
+        const uint32_t at = known_shape(t, xr_hir_pool_definition(t->tree, type), shape->decoded);
         const HirShape inner = at == UINT32_MAX ? (HirShape){.refused = true} : t->shapes[at];
         good = !inner.refused;
+        shape->runs |= inner.runs;
         for (uint32_t i = 0; good && i < row.nominal.argument_count && i < HIR_BINDER_LIMIT; ++i) {
             const XrHirTypeId argument = xr_hir_type_id(row.nominal.arguments[i]);
-            good = (!(inner.values & 1u << i) || encodes(t, shape, argument, false, depth + 1)) &&
-                (!(inner.keys & 1u << i) || encodes(t, shape, argument, true, depth + 1));
+            good = (!(inner.values & 1u << i) || has_form(t, shape, argument, false, depth + 1)) &&
+                (!(inner.keys & 1u << i) || has_form(t, shape, argument, true, depth + 1));
         }
         return good;
     }
@@ -144,6 +155,8 @@ static XrHirDefId extended(HirTyper *t, XrHirDefId definition) {
     return base ? subject_of(t, syntax_at(t, base)->target) : 0;
 }
 
+static bool reads_declaration(HirTyper *t, HirShape *shape);
+
 /* Read the fields of one declaration again. */
 static void read_shape(HirTyper *t, uint32_t at) {
     HirShape shape = t->shapes[at];
@@ -153,6 +166,8 @@ static void read_shape(HirTyper *t, uint32_t at) {
     if (kind == XR_HIR_DEF_ENUM) {
         for (XrHirDefId v = def_at(t, definition)->first; v; v = def_at(t, v)->next)
             shape.refused |= def_at(t, v)->kind == XR_HIR_DEF_VARIANT && next_field(t, v, 0);
+    } else if (shape.decoded) {
+        shape.refused = !reads_declaration(t, &shape);
     } else if (kind != XR_HIR_DEF_STRUCT && !(kind == XR_HIR_DEF_CLASS && derives)) {
         shape.refused = true;
     }
@@ -161,16 +176,18 @@ static void read_shape(HirTyper *t, uint32_t at) {
             owner = extended(t, owner)) {
         shape.refused = ++depth == HIR_CONSTANT_DEPTH;
         for (XrHirDefId f = next_field(t, owner, 0); f && !shape.refused && healthy(t); f = next_field(t, owner, f))
-            shape.refused = is_hidden(t, f) ? !derives : !encodes(t, &shape, value_type(t, f), false, 0);
+            shape.refused = is_hidden(t, f) ? shape.decoded || !derives :
+                !has_form(t, &shape, value_type(t, f), false, 0);
     }
     HirShape *kept = &t->shapes[at];
-    t->shape_changed |= kept->values != shape.values || kept->keys != shape.keys || kept->refused != shape.refused;
+    t->shape_changed |= kept->values != shape.values || kept->keys != shape.keys || kept->refused != shape.refused ||
+        kept->runs != shape.runs;
     *kept = shape;
 }
 
 /* Declarations can refer to each other, so read them until nothing is new. */
-static HirShape shape_of(HirTyper *t, XrHirDefId definition) {
-    const uint32_t known = t->shape_count, at = encoded_shape(t, definition);
+static HirShape shape_of(HirTyper *t, XrHirDefId definition, bool decoded) {
+    const uint32_t known = t->shape_count, at = known_shape(t, definition, decoded);
     if (at == UINT32_MAX)
         return (HirShape){.refused = true};
     t->shape_changed = at >= known;
@@ -251,7 +268,7 @@ static void write_nominal(HirTyper *t, XrHirDefId definition) {
     if (t->forms[definition] & 1u << XR_HIR_LIBRARY_JSON_VALUE)
         return;
     t->forms[definition] |= 1u << XR_HIR_LIBRARY_JSON_VALUE;
-    const HirShape shape = shape_of(t, definition);
+    const HirShape shape = shape_of(t, definition, false);
     if (shape.refused)
         return; /* the place that encodes it is refused */
     HirForm form = encoder_form(t, def_at(t, definition)->module);
@@ -321,7 +338,7 @@ static uint32_t naming_host(HirTyper *t, XrHirTypeId type, uint32_t host, uint32
 /* No type parameter is a member of a union, so each union has its own. */
 static void write_union(HirTyper *t, XrHirTypeId type, uint32_t host) {
     HirShape none = {0};
-    if (!encodes(t, &none, type, false, 0) || none.values || none.keys)
+    if (!has_form(t, &none, type, false, 0) || none.values || none.keys)
         return;
     HirForm form = encoder_form(t, naming_host(t, type, host, 0));
     put_encoder(t, &form, type, 0, 0);
@@ -340,11 +357,11 @@ static void write_union(HirTyper *t, XrHirTypeId type, uint32_t host) {
 static void write_encoder(HirTyper *t, XrHirTypeId type, uint32_t host) {
     const XrXirTypeNode row = *xr_hir_pool_node(t->tree, type);
     switch (row.kind) {
-    case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_ARRAY: needs_encoding(t, xr_hir_type_id(row.element)); break;
-    case XR_XIR_TYPE_MAP: needs_encoding(t, xr_hir_type_id(row.result)); break;
+    case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_ARRAY: needs_coding(t, xr_hir_type_id(row.element), false); break;
+    case XR_XIR_TYPE_MAP: needs_coding(t, xr_hir_type_id(row.result), false); break;
     case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_DATA_UNION:
         for (uint32_t i = 0; i < row.parameter_count; ++i)
-            needs_encoding(t, xr_hir_type_id(xr_hir_pool_node(t->tree, type)->parameters[i].type));
+            needs_coding(t, xr_hir_type_id(xr_hir_pool_node(t->tree, type)->parameters[i].type), false);
         if (row.kind == XR_XIR_TYPE_TUPLE)
             write_tuple(t, row.parameter_count);
         else
@@ -352,19 +369,9 @@ static void write_encoder(HirTyper *t, XrHirTypeId type, uint32_t host) {
         break;
     case XR_XIR_TYPE_NOMINAL:
         for (uint32_t i = 0; i < row.nominal.argument_count; ++i)
-            needs_encoding(t, xr_hir_type_id(xr_hir_pool_node(t->tree, type)->nominal.arguments[i]));
+            needs_coding(t, xr_hir_type_id(xr_hir_pool_node(t->tree, type)->nominal.arguments[i]), false);
         write_nominal(t, xr_hir_pool_definition(t->tree, type));
         break;
     default: break;
-    }
-}
-
-/* Write the functions for the types that were noted. */
-static void write_encoders(HirTyper *t) {
-    for (; t->encoded_written < t->encoded_count && healthy(t); ++t->encoded_written) {
-        const HirEncoded next = t->encoded[t->encoded_written];
-        t->here = (HirPlace){.module = next.host};
-        if (library_function(t, XR_HIR_LIBRARY_JSON_VALUE))
-            write_encoder(t, next.type, next.host);
     }
 }

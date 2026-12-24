@@ -1,0 +1,3 @@
+struct Report { id: i64 }
+fn read(text: string) -> i64 { return JSON.parseWithRest<Report>(text).value.id }
+print(read("{}"))

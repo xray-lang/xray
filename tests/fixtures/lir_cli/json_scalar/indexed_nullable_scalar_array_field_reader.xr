@@ -34,5 +34,5 @@ export struct OptionalTable {
 }
 
 export fn read<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> {
-    return JSON.parseWithRest<T>(text)
+    return try! JSON.parseWithRest<T>(text)
 }

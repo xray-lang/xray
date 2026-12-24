@@ -1,0 +1,20 @@
+// Types and generic readers that another module uses.
+export struct Tag { name: string; weight: f64 }
+export struct Page<T> { items: Array<T>; total: i64 }
+
+@derive(JSON)
+export class Account {
+    id: i64
+    owner: string
+    init(id: i64, owner: string) {
+        print("made ${id}")
+        this.id = id
+        this.owner = owner
+    }
+}
+
+export fn split<T: JSON.Decodable>(text: string) throws(JSON.ParseError) -> JSON.WithRest<T> {
+    return JSON.parseWithRest<T>(text)
+}
+
+export fn from<T: JSON.Decodable>(value: JSON.Value) -> T? { return JSON.decode<T>(value) }

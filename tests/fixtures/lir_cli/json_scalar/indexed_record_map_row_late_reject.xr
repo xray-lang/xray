@@ -11,7 +11,7 @@ struct Entry { pet: Animal }
 struct Batch { items: Map<string, Entry>; tail: i64 }
 
 fn verify() {
-    const parts = JSON.parseWithRest<Batch>("{\"items\":{\"a\":{\"pet\":{\"age\":3}}},\"tail\":false}")
+    const parts = try! JSON.parseWithRest<Batch>("{\"items\":{\"a\":{\"pet\":{\"age\":3}}},\"tail\":false}")
     print(parts.value.tail)
 }
 

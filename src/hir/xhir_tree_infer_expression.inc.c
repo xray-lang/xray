@@ -76,7 +76,7 @@ static XrHirTypeId infer_specialize(HirTyper *t, XrHirId node, XrHirTypeId wante
         return 0;
     for (uint32_t i = 0; i < count; ++i)
         binder.with[binder.count - count + i] = written[i];
-    binds_encoded(t, callable, &binder);
+    binds_coded(t, callable, &binder);
     return named_function(t, substitute_with(t, closure_type(t, callable, result_of(t, callable),
         error_of(t, callable)), &binder), wanted);
 }
@@ -115,7 +115,10 @@ static XrHirTypeId infer_reference(HirTyper *t, XrHirId node, XrHirTypeId wanted
         HirBinder binder = static_binder(t, node, definition);
         return named_function(t, substitute_with(t, function_type(t, definition), &binder), wanted);
     }
-    case XR_HIR_DEF_FIELD: return value_type(t, definition);
+    case XR_HIR_DEF_FIELD: {
+        XrHirTypeId owner = qualifier_type(t, node);
+        return owner ? member_type(t, definition, owner) : value_type(t, definition);
+    }
     case XR_HIR_DEF_PARAMETER: case XR_HIR_DEF_BINDING: break;
     default: return 0;
     }

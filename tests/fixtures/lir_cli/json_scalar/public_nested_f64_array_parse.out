@@ -14,7 +14,7 @@ ParseError.TypeMismatch
 ParseError.TypeMismatch
 ParseError.TypeMismatch
 ParseError.InvalidSyntax
-ParseError.DuplicateField
+ParseError.OutOfRange
 ParseError.InvalidSyntax
 ParseError.OutOfRange
 7.25

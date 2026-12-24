@@ -142,17 +142,11 @@ static XrHirTypeId call_scoped_slice(HirTyper *t, XrHirId node, XrHirDefId nativ
 
 static XrHirTypeId call_library(HirTyper *t, XrHirId node, XrHirDefId native) {
     const char *name = text_at(t, def_at(t, native)->name);
-    XrHirTypeId string = scalar(XR_XIR_STRING);
     if (!strcmp(name, "withSliceMut"))
         return call_scoped_slice(t, node, native);
     if (!strcmp(name, "__taskLocalCurrent")) {
         const HirListed listed = {{NULL}, {HIR_FREE}, 1, 1, false};
         return gives_plain(t, read_listed(t, node, &listed, 0));
-    }
-    if (!strcmp(name, "__jsonStringMapFromArrays")) {
-        const HirListed listed = {{NULL}, {array_of(t, string), array_of(t, string)}, 2, 2, false};
-        (void)read_listed(t, node, &listed, 0);
-        return gives_plain(t, xr_hir_pool_pair(t->tree, XR_XIR_TYPE_MAP, string, string));
     }
     /* The compiler expands this one in place, so the table leaves it out. */
     if (!strcmp(name, "__contextCapture"))

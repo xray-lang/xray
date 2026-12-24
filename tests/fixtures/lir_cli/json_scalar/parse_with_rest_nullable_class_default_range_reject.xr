@@ -15,5 +15,5 @@ struct Row {
     other: Item? = null
     finish: i64
 }
-const invalid = JSON.parseWithRest<Row>("{\"other\":{\"title\":\"雪\"},\"finish\":7,\"later\":1e400}")
+const invalid = try! JSON.parseWithRest<Row>("{\"other\":{\"title\":\"雪\"},\"finish\":7,\"later\":1e400}")
 print(invalid.value.other!.title)

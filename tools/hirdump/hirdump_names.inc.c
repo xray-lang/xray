@@ -28,6 +28,13 @@ static int compare_places(const void *a, const void *b) {
     return x->column < y->column ? -1 : x->column > y->column;
 }
 
+/* Whether the receiver of the field is a value that has no type yet. */
+static bool receiver_waits(const XrHirTreeView *view, const XrHirNode *field) {
+    const XrHirNode *receiver = &view->nodes[view->links[field->first] - 1];
+    return !receiver->type && !(receiver->kind == XR_HIR_NODE_REFERENCE && receiver->data &&
+        view->definitions[receiver->data - 1].kind == XR_HIR_DEF_BUILTIN_NAMESPACE);
+}
+
 /* Every place where the tree resolved a written name, in code or in a type. */
 static size_t collect_places(const DumpProgram *program, DumpPlace *places) {
     const XrHirTreeView *view = program->view;
@@ -72,7 +79,7 @@ static size_t collect_places(const DumpProgram *program, DumpPlace *places) {
             if (line)
                 places[count++] = (DumpPlace){m, line, column, !field ? node->data : node->member ?
                     view->members[node->member - 1].target : 0, callee == i + 1 ? call : 0,
-                    field && !view->nodes[view->links[node->first] - 1].type};
+                    field && receiver_waits(view, node)};
         }
         first = view->modules[m].first_type - 1;
         for (uint32_t i = first; i < first + view->modules[m].type_count; ++i)
@@ -166,6 +173,9 @@ static void compare_references(DumpProgram *program, const XrXirSourceView *sour
         }
         totals->agreed += agreed;
         totals->waiting += waiting && !agreed;
+        if (waiting && !agreed && program->options->waiting)
+            printf("%s: %s at %s:%d:%d follows a value without a type\n", program->path, declared->name,
+                program->modules[key.module].name, written.line, written.column);
         if (agreed || waiting)
             continue;
         if (!is_spelled(&program->graph->specs[key.module], written, declared->name)) {

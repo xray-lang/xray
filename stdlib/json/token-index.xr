@@ -1,0 +1,120 @@
+// Where each token of a document is. Whether the text is a JSON document is
+// settled before anything is read from it, so a mistake in the grammar comes
+// first wherever it stands.
+import { jsonFrameStep, jsonWhitespaceEnd } from "./syntax"
+import { jsonStringAt } from "./string-decoding"
+
+nosuspend fn put(numbers: ref Array<i64>, index: i64, value: i64) {
+    if (index == len(numbers)) { numbers.push(value) } else { numbers[index] = value }
+}
+
+// Three numbers stand for each value and each member name: the first byte, the
+// byte after the last, and the number of the entry that follows it. That of a
+// container comes before those of its content, and the entry that follows it is
+// behind all of these. A name comes before its value.
+export nosuspend fn jsonTokenIndex(bytes: Array<u8>) throws(JSON.ParseError) -> Array<i64> {
+    var states: Array<i64> = [0]
+    var opened: Array<i64> = [0]
+    var entries: Array<i64> = []
+    var depth = 0
+    var end: i64 = 0
+    while (true) {
+        const start = jsonWhitespaceEnd(bytes, end)
+        const state = states[depth]
+        const step = jsonFrameStep(bytes, start, state)
+        if (step[0] < 0) { throw JSON.ParseError.InvalidSyntax }
+        end = step[0]
+        const command = step[1]
+        if (command == -2) { break }
+        if (command == -1) {
+            const first = opened[depth]
+            entries[first + 1] = end
+            entries[first + 2] = len(entries)
+            depth--
+        } else if (command >= 16) {
+            states[depth] = command >> 4
+            depth++
+            put(ref states, depth, command & 15)
+            put(ref opened, depth, len(entries))
+            entries.push(start)
+            entries.push(end)
+            entries.push(0)
+        } else {
+            states[depth] = command
+            // Not a comma or a colon.
+            if (command == 6 || state == 0 || state == 2 || state == 4 || state == 7) {
+                const next = len(entries) + 3
+                entries.push(start)
+                entries.push(end)
+                entries.push(next)
+            }
+        }
+    }
+    return entries
+}
+
+// Whether the name at an entry is written as `key`, without an escape.
+nosuspend fn names(bytes: Array<u8>, index: Array<i64>, at: i64, key: string) -> bool {
+    const name = key.bytes()
+    const start = index[at] + 1
+    if (index[at + 1] - start - 1 != len(name)) { return false }
+    for (i in 0..len(name)) {
+        if (bytes[start + i] != name[i]) { return false }
+    }
+    return true
+}
+
+// The entry of the value of each key, or -1 for one that is not there. A name
+// whose entry is not followed by its value has been set aside.
+export nosuspend fn jsonMembers(bytes: Array<u8>, index: Array<i64>, at: i64, keys: Array<string>, strict: bool)
+        throws(JSON.ParseError) -> Array<i64> {
+    if (bytes[index[at]] != 123) { throw JSON.ParseError.TypeMismatch }
+    const end = index[at + 2]
+    const count = len(keys)
+    var places: Array<i64> = []
+    var entry = at + 3
+    var slot = 0
+    // Most documents have the members in the order of the type.
+    while (entry < end) {
+        while (slot < count && !names(bytes, index, entry, keys[slot])) {
+            places.push(-1)
+            slot++
+        }
+        if (slot == count) { return jsonScattered(bytes, index, at, keys, strict) }
+        places.push(entry + 3)
+        slot++
+        entry = index[entry + 5]
+    }
+    while (slot < count) {
+        places.push(-1)
+        slot++
+    }
+    return places
+}
+
+nosuspend fn jsonScattered(bytes: Array<u8>, index: Array<i64>, at: i64, keys: Array<string>, strict: bool)
+        throws(JSON.ParseError) -> Array<i64> {
+    var slots = Map<string, i64>()
+    var places: Array<i64> = []
+    for (i in 0..len(keys)) {
+        slots.set(keys[i], i)
+        places.push(-1)
+    }
+    const end = index[at + 2]
+    var entry = at + 3
+    while (entry < end) {
+        if (index[entry + 2] == entry + 3) {
+            const key = jsonStringAt(bytes, index[entry], index[entry + 1])
+            const slot = slots.get(key)
+            if (slot == null) {
+                if (strict) { throw JSON.ParseError.UnknownField }
+                slots.set(key, -1)
+            } else {
+                if (slot! < 0 || places[slot!] >= 0) { throw JSON.ParseError.DuplicateField }
+                places[slot!] = entry + 3
+            }
+        }
+        entry = index[entry + 5]
+    }
+    return places
+}

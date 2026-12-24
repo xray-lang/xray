@@ -11,6 +11,7 @@ import tempfile
 
 from test_lir_pipeline_eval import compile_command
 from test_lir_test_role_startup import invoke
+from xraytest.lir_refusal import paranoid_build, valid_lowering_refusal
 from xraytest.toolchain import add_native_sanitizers
 
 
@@ -22,9 +23,25 @@ from xraytest.toolchain import add_native_sanitizers
 OPTIMIZED_GROUPS = frozenset(("root", "json_public", "json_public_class_defaults", "json_public_aggregate_encode"))
 
 
+REFUSED = b"type argument does not prove the declared constraint: "
+PRIVATE_FIELD = REFUSED + b"JSON decoding does not write private fields"
+PRIVATE_CONSTRUCTOR = REFUSED + b"JSON class decoding requires an accessible public explicit constructor"
+UNDERIVED = REFUSED + b"JSON class decoding requires a concrete @derive(JSON) class without a base class"
+STRUCT_CONSTRUCTOR = REFUSED + b"JSON decoding does not run the constructor of a struct"
+RUNE = REFUSED + b"a rune is written as a string and is read as one"
+OTHER_KEY = REFUSED + b"the keys of a JSON object are strings"
+UNTAGGED = REFUSED + b"a document does not say which type of a tuple or a union it holds"
+NO_CARRIER = "record field has no canonical physical carrier is not supported by LIR lowering yet"
+
+
 def require(condition, evidence):
     if not condition:
         raise RuntimeError(evidence)
+
+
+def lacks_carrier(args, source, position, actual):
+    """Whether lowering refused the source at the position, in the form of this build."""
+    return valid_lowering_refusal(source, f"{position}{NO_CARRIER}", actual, paranoid=paranoid_build(args.binary))
 
 
 def check_native_pair(args, work, generated, binary, vm, expected, *, document_reader=False):
@@ -295,12 +312,9 @@ def run_cold_pair(args, work, mode, root, packet, digest, consumer, expected, *,
     binary = work / ("consumer.exe" if os.name == "nt" else "consumer")
     vm = invoke(work, "vm-and-emit", [args.driver, mode, root, packet, digest, consumer.parent,
                 consumer, generated, "both"], env=env)
-    document_modes = ("cold-dynamic", "cold-encode", "cold-generic-encode", "cold-generic-record-encode",
-                      "cold-generic-class-encode", "cold-parse", "cold-require", "cold-generic-path",
-                      "cold-class-forwarder", "cold-class-model-forwarder", "cold-rest-forwarder", "cold-path-forwarder",
-                      "cold-edit", "cold-merge", "cold-rest-parse")
     check_native_pair(args, work, generated, binary, vm, expected,
-                      document_reader=document_reader or mode in document_modes)
+                      document_reader=document_reader or mode == "cold-json")
+
 
 def generated_compile_command(args, generated, binary, *, document_reader=False):
     # An instrumented document reader takes too long to optimize in any group.
@@ -385,20 +399,20 @@ def run_json_public_controls(args, work):
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
                       b"JSON path editing requires a mutable root binding"),
         "decode-rune": (b'const value = JSON.decode<rune>(JSON.value("A"))\n',
-                        b"JSON decoding target has no admitted decoder"),
+                        RUNE),
         "decode-explicit-init": (b'struct R { x: i64; init(x: i64) { this.x = x + 10 } }\n'
                                  b'const value = JSON.decodeObject<R>({"x": 3})\n',
-                                 b"JSON record does not satisfy JSON.Decodable"),
+                                 STRUCT_CONSTRUCTOR),
         "get-explicit-init": (b'struct R { x: i64; init(x: i64) { this.x = x + 10 } }\n'
                               b'const root: JSON.Object = {"x": 3}\n'
                               b'const value = JSON.get<R>(root, [])\n',
-                              b"JSON record does not satisfy JSON.Decodable"),
+                              STRUCT_CONSTRUCTOR),
         "decode-private-field": (b'struct R { private x: i64 }\n'
                                   b'const value = JSON.decodeObject<R>({"x": 3})\n',
-                                  b"JSON record does not satisfy JSON.Decodable"),
+                                  PRIVATE_FIELD),
         "decode-private-default": (b'struct R { private x: i64 = 1 }\n'
                                     b'const value = JSON.decodeObject<R>({})\n',
-                                    b"JSON record does not satisfy JSON.Decodable"),
+                                    PRIVATE_FIELD),
         "decode-underived-class": (b'class R { x: i64; init(x: i64) { this.x = x } }\n'
                                     b'const value = JSON.decodeObject<R>({"x": 3})\n',
                                     b"JSON class decoding requires a concrete @derive(JSON) class without a base class"),
@@ -422,12 +436,8 @@ def run_json_public_controls(args, work):
                                       b'const value = try! JSON.parse<R>("{\\"x\\":3}")\n',
                                       b"JSON class decoding requires an accessible public explicit constructor"),
         "parse-rest-class-private-init": (b'@derive(JSON)\nclass R { x: i64; private init(x: i64) { this.x = x } }\n'
-                                           b'const value = JSON.parseWithRest<R>("{\\"x\\":3}")\n',
+                                           b'const value = try! JSON.parseWithRest<R>("{\\"x\\":3}")\n',
                                            b"JSON class decoding requires an accessible public explicit constructor"),
-        "parse-class-ordinary-generic-call": (b'fn ordinary<T: JSON.Decodable>(value: T) -> T { return value }\n'
-                                               b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
-                                               b'const value = ordinary<R>(R(3))\n',
-                                               b"type argument does not prove the declared constraint"),
         "decode-nested-class-private-init": (b'@derive(JSON)\nclass R { x: i64; private init(x: i64) { this.x = x } }\n'
                                              b'struct Parent { item: R }\n'
                                              b'const value = JSON.decodeObject<Parent>({})\n',
@@ -440,11 +450,6 @@ def run_json_public_controls(args, work):
                                                       b'@derive(JSON)\nclass Parent { item: R? = null; init(item: R?) { this.item = item } }\n'
                                                       b'const value = try! JSON.parse<Parent>("{\\"item\\":null}")\n',
                                                       b"JSON class constructor requires exact public fields without declaration defaults"),
-        "nested-class-ordinary-generic-call": (b'fn ordinary<T: JSON.Decodable>(value: T) -> T { return value }\n'
-                                                b'@derive(JSON)\nclass R { x: i64; init(x: i64) { this.x = x } }\n'
-                                                b'struct Parent { item: R }\n'
-                                                b'const value = ordinary<Parent>(Parent{item: R(3)})\n',
-                                                b"type argument does not prove the declared constraint"),
         "encode-absent-private-field": (b'struct R { private x: i64 }\n'
                                          b'const value: R? = null\n'
                                          b'print(try! JSON.stringify(value))\n',
@@ -454,7 +459,7 @@ def run_json_public_controls(args, work):
                                      b'const items: Array<JSON.Value> = [JSON.value<Array<JSON.Value>>([1])]\n'
                                      b'const input: JSON.Object = {"items": JSON.value(items)}\n'
                                      b'const value = JSON.decodeObject<R>(input)\n',
-                                     b"JSON record field has no admitted value decoder"),
+                                     NO_CARRIER),
         "unhandled": (b'var root: JSON.Object = {"a": 1}\nfn unhandled() { JSON.remove(root, ["a"]) }\n',
                       b"E0331: escaping error exceeds the declared throws type; catch it or declare throws "
                       b"(uncovered: `json.PathError`)"),
@@ -467,9 +472,10 @@ def run_json_public_controls(args, work):
             ("vm", [args.binary, "run", source]),
             ("c", [args.binary, "build", "--c-only", source, "-o", generated]),
         ):
-            code, output, diagnostic = invoke(work, f"{name}-{mode}", command)
-            require(code == 1 and output == b"" and diagnostic.rstrip().endswith(message) and
-                    not generated.exists(), (code, output, diagnostic, work))
+            actual = invoke(work, f"{name}-{mode}", command)
+            refused = (lacks_carrier(args, source, ":2:7: ", actual) if message is NO_CARRIER else
+                       actual[:2] == (1, b"") and actual[2].rstrip().endswith(message))
+            require(refused and not generated.exists(), (*actual, work))
 
 
 def run_warm_ctfe_pair(args, warm, root, provider, consumer, expected, *, document_reader=False):
@@ -548,7 +554,10 @@ def run_generic_ctfe_reachable_frames(args, work, fixtures):
 
 def run_cold_maps(args, work, fixtures):
     fixtures /= "cold_map"
-    for name in ("provider", "rejected-provider"):
+    for name, consumer, expected in (
+        ("provider", "consumer", b"42\n-1\nalpha\nmissing\ntrue\nfalse\n"),
+        ("carriers-provider", "carriers-consumer", b"false\ntrue\n2\n1\ntrue\n3\ntrue\n"),
+    ):
         case = work / f"cold-map-{name}"
         root = case / "stdlib"
         provider = root / "time/plain_map.xr"
@@ -557,12 +566,8 @@ def run_cold_maps(args, work, fixtures):
         packet, digest = produce_cold_packet(args, case, root, provider)
         provider.rename(case / "removed-provider.xr")
         require(not provider.exists(), provider)
-        if name == "provider":
-            run_cold_pair(args, case / "execute", "cold-map", root, packet, digest,
-                          fixtures / "consumer.xr", b"42\n-1\nalpha\nmissing\ntrue\nfalse\n")
-        else:
-            result = invoke(case, "checked-read-and-reject", [args.driver, "cold-reject-map", root, packet, digest])
-            require(result == (0, b"", b""), (result, case))
+        run_cold_pair(args, case / "execute", "cold-map", root, packet, digest,
+                      fixtures / f"{consumer}.xr", expected)
         require(not provider.exists(), provider)
 
 
@@ -583,103 +588,67 @@ def run_cold_record_map_calls(args, work):
     require(not provider.exists(), provider)
 
 
-def run_cold_json_objects(args, work):
-    case = work / "cold-json-objects"
-    root = case / "stdlib"
-    namespace = root / "json"
-    # The frozen consumers import ./json/...; a nested provider directory
-    # preserves those imports and the source bytes under the JSON authority.
-    nested = namespace / "json"
-    shutil.copytree(args.source_root / "stdlib/json", nested)
-    provider = namespace / "object_cold_root.xr"
-    provider.write_bytes(
-        b'import {jsonIntegerObject} from "./json/integer-object-decoding"\n'
-        b'import {jsonScalarObject} from "./json/scalar-object-decoding"\n'
-        b'import {jsonQuote} from "./json/string-encoding"\n'
-    )
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-object")
-    provider.rename(case / "removed-root.xr")
-    nested.rename(case / "removed-json")
-    require(not provider.exists() and not nested.exists(), namespace)
-
-    fixtures = args.source_root / "tests/unit/xir/json_objects"
-    for name in ("valid", "invalid"):
-        consumer = namespace / f"{name}.xr"
-        shutil.copyfile(fixtures / consumer.name, consumer)
-        expected = (fixtures / f"{name}.out").read_bytes().replace(b"\r\n", b"\n")
-        run_cold_pair(args, case / name, "cold-object", root, packet, digest, consumer, expected)
-        require(not provider.exists() and not nested.exists(), namespace)
-
-
-def prepare_cold_json_dynamic_document(args, case):
+def stage_json_package(args, case, sources=()):
+    """Check the JSON library and SOURCES, a sequence of (path, name), into one
+    package. Only that package can then provide the library's declarations."""
     root = case / "stdlib"
     owners = ("json", "prelude")
-    for name in owners:
-        shutil.copytree(args.source_root / "stdlib" / name, root / name)
+    for owner in owners:
+        shutil.copytree(args.source_root / "stdlib" / owner, root / owner)
+    namespace = root / "json"
+    for source, name in sources:
+        shutil.copyfile(source, namespace / name)
+    imports = []
+    for module in sorted(namespace.glob("*.xr")):
+        text = module.read_bytes()
+        exported = re.search(rb"^export (?:\w+ )*?(?:fn|enum|struct|class|const) (\w+)", text, re.M)
+        names = b"{%s as M%d} from " % (exported.group(1), len(imports)) if exported else b""
+        imports.append(b'import %s"./%s"\n' % (names, module.stem.encode()))
+    entry = namespace / "whole-package.xr"
+    entry.write_bytes(b"".join(imports))
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    provider = root / "json" / "dynamic-document.xr"
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-dynamic", env=env)
-    for name in owners:
-        (root / name).rename(case / f"removed-{name}")
-    require(all(not (root / name).exists() for name in owners), root)
+    packet, digest = produce_cold_packet(args, case, root, entry, mode="cold-produce-json", env=env)
+    for owner in owners:
+        (root / owner).rename(case / f"removed-{owner}")
+    namespace.mkdir()
     return root, packet, digest, env
+
+
+def run_cold_json_fixtures(args, work, cases, *, sources=()):
+    """Run each public fixture of CASES, a sequence of (name, evidence) or of
+    (name, evidence, source name), against one package."""
+    root, packet, digest, env = stage_json_package(args, work / "cold-json-package", sources)
+    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
+    consumers = set()
+    for name, evidence, *source in cases:
+        fixture = fixtures / f"{name}.xr"
+        consumer = root / "json" / fixture.name
+        shutil.copyfile(fixtures / f"{source[0]}.xr" if source else fixture, consumer)
+        consumers.add(consumer)
+        run_cold_pair(args, work / evidence, "cold-json", root, packet, digest, consumer,
+                      fixture.with_suffix(".out").read_bytes(), env=env)
+    require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
 
 def run_cold_json_dynamic_document(args, work):
     case = work / "cold-json-dynamic-document"
-    root, packet, digest, env = prepare_cold_json_dynamic_document(args, case)
-    namespace = root / "json"
-    namespace.mkdir()
+    root, packet, digest, env = stage_json_package(args, case)
     fixtures = args.source_root / "tests/unit/xir/json_dynamic_document"
     for name in ("valid", "invalid"):
         fixture = fixtures / f"{name}.xr"
-        consumer = namespace / fixture.name
+        consumer = root / "json" / fixture.name
         source = fixture.read_text(encoding="utf-8").replace('from "./json/', 'from "./')
         consumer.write_text(source, encoding="utf-8")
         expected = fixture.with_suffix(".out").read_bytes().replace(b"\r\n", b"\n")
-        run_cold_pair(args, case / name, "cold-dynamic", root, packet, digest, consumer, expected, env=env)
-
-    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
-    for fixture_stem, evidence in (
-        ("public_dynamic_parse", case / "materialize"),
-        ("public_contains_path", work / "public-json-path-cold"),
-        ("public_get_path", work / "public-json-get-path-cold"),
-        ("public_record_decode", work / "public-json-record-decode-cold"),
-        ("public_record_path_get", work / "public-json-record-path-cold"),
-        ("invoke_live_nullable_record", work / "invoke-live-nullable-record-cold"),
-    ):
-        fixture = fixtures / f"{fixture_stem}.xr"
-        consumer = namespace / fixture.name
-        shutil.copyfile(fixture, consumer)
-        expected = fixture.with_suffix(".out").read_bytes()
-        run_cold_pair(args, evidence, "cold-dynamic", root, packet, digest, consumer, expected, env=env)
-    require(not (namespace / "dynamic-document.xr").exists() and not (root / "prelude").exists(), root)
-
-
-def run_cold_json_require_path(args, work, fixtures_to_run):
-    case = work / "cold-json-require"
-    root = case / "stdlib"
-    owners = ("json", "prelude")
-    for name in owners:
-        shutil.copytree(args.source_root / "stdlib" / name, root / name)
-    provider = root / "json" / "path-require.xr"
-    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-require", env=env)
-    for name in owners:
-        (root / name).rename(case / f"removed-{name}")
-
-    namespace = root / "json"
-    namespace.mkdir()
-    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
-    consumers = set()
-    for name, evidence in fixtures_to_run:
-        fixture = fixtures / f"{name}.xr"
-        consumer = namespace / fixture.name
-        shutil.copyfile(fixture, consumer)
-        consumers.add(consumer)
-        run_cold_pair(args, work / evidence, "cold-require", root,
-                      packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
+        run_cold_pair(args, case / name, "cold-json", root, packet, digest, consumer, expected, env=env)
+    run_cold_json_fixtures(args, work, (
+        ("public_dynamic_parse", "public-json-materialize-cold"),
+        ("public_contains_path", "public-json-path-cold"),
+        ("public_get_path", "public-json-get-path-cold"),
+        ("public_record_decode", "public-json-record-decode-cold"),
+        ("public_record_path_get", "public-json-record-path-cold"),
+        ("invoke_live_nullable_record", "invoke-live-nullable-record-cold"),
+    ))
 
 
 def run_cold_json_edit_path(args, work):
@@ -691,7 +660,7 @@ def run_cold_json_edit_path(args, work):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(args.source_root / "stdlib" / name, target)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, root / paths[0], mode="cold-produce-edit", env=env)
+    packet, digest = produce_cold_packet(args, case, root, root / paths[0], mode="cold-produce-json", env=env)
     (root / "json").rename(case / "removed-json")
 
     consumers = set()
@@ -704,7 +673,7 @@ def run_cold_json_edit_path(args, work):
         consumer.parent.mkdir(exist_ok=True)
         shutil.copyfile(fixture, consumer)
         consumers.add(consumer)
-        run_cold_pair(args, work / evidence, "cold-edit", root, packet, digest, consumer,
+        run_cold_pair(args, work / evidence, "cold-json", root, packet, digest, consumer,
                       fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
@@ -723,83 +692,34 @@ def run_cold_json_merge_rest(args, work):
     namespace.mkdir(parents=True)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
     sources = copy_json_merge_sources(args, namespace)
-    packet, digest = produce_cold_packet(args, case, root, sources[0], mode="cold-produce-merge", env=env)
+    packet, digest = produce_cold_packet(args, case, root, sources[0], mode="cold-produce-json", env=env)
     for source in sources:
         source.rename(case / f"removed-{source.name}")
     fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_merge_rest.xr"
     consumer = namespace / fixture.name
     shutil.copyfile(fixture, consumer)
-    run_cold_pair(args, work / "public-json-merge-cold", "cold-merge", root,
+    run_cold_pair(args, work / "public-json-merge-cold", "cold-json", root,
                   packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
 
 def run_cold_json_parse_with_rest(args, work):
-    case = work / "cold-json-parse-with-rest"
-    root = case / "stdlib"
-    owners = ("json", "prelude")
-    for name in owners:
-        shutil.copytree(args.source_root / "stdlib" / name, root / name)
-    provider = root / "json" / "record-with-rest.xr"
-    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-rest-parse", env=env)
-    for name in owners:
-        (root / name).rename(case / f"removed-{name}")
-    namespace = root / "json"
-    namespace.mkdir()
-    consumers = set()
-    for name, evidence in (("public_parse_with_rest", "public-json-parse-with-rest-cold"),
-                           ("public_json_field_defaults", "public-json-field-defaults-cold"),
-                           ("public_derived_class_parse_rest", "public-json-derived-class-rest-cold"),
-                           ("public_nested_class_parse_rest", "public-json-nested-class-rest-cold"),
-                           ("public_nullable_class_parse_rest", "public-json-nullable-class-rest-cold"),
-                           ("public_nullable_class_default_rest", "public-json-nullable-class-default-rest-cold"),
-                           ("public_readonly_f64_map_class_rest", "public-json-readonly-f64-map-class-rest-cold"),
-                           ("public_readonly_bool_map_class_rest", "public-json-readonly-bool-map-class-rest-cold"),
-                           ("public_integer_array_record", "public-json-integer-array-record-cold"),
-                           ("public_string_array_record", "public-json-string-array-record-cold"),
-                           ("public_integer_map_record", "public-json-integer-map-record-cold"),
-                           ("public_string_map_record", "public-json-string-map-record-cold"),
-                           ("public_bool_float_array_record", "public-json-bool-float-array-record-cold"),
-                           ("public_value_array_record", "public-json-value-array-record-cold")):
-        fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{name}.xr"
-        consumer = namespace / fixture.name
-        source = fixture.with_name("cold_value_array_record.xr") if name == "public_value_array_record" else fixture
-        shutil.copyfile(source, consumer)
-        consumers.add(consumer)
-        run_cold_pair(args, work / evidence, "cold-rest-parse", root,
-                      packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
-
-
-def run_cold_json_parse_cases(args, work, cases, *, require_path=False):
-    case = work / "cold-json-record-parse"
-    root = case / "stdlib"
-    owners = ("json", "prelude")
-    for name in owners:
-        shutil.copytree(args.source_root / "stdlib" / name, root / name)
-    provider = root / "json" / "scalar-document-decoding.xr"
-    produce_mode, consume_mode = "cold-produce-parse", "cold-parse"
-    if require_path:
-        provider.write_bytes(b'import {jsonRequirePathValue} from "./path-require"\n' + provider.read_bytes())
-        produce_mode, consume_mode = "cold-produce-generic-path", "cold-generic-path"
-    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider, mode=produce_mode, env=env)
-    for name in owners:
-        (root / name).rename(case / f"removed-{name}")
-
-    namespace = root / "json"
-    namespace.mkdir()
-    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
-    consumers = set()
-    for name, evidence in cases:
-        fixture = fixtures / f"{name}.xr"
-        consumer = namespace / fixture.name
-        shutil.copyfile(fixture, consumer)
-        consumers.add(consumer)
-        run_cold_pair(args, work / evidence, consume_mode, root,
-                      packet, digest, consumer, fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
+    run_cold_json_fixtures(args, work, (
+        ("public_parse_with_rest", "public-json-parse-with-rest-cold"),
+        ("public_json_field_defaults", "public-json-field-defaults-cold"),
+        ("public_derived_class_parse_rest", "public-json-derived-class-rest-cold"),
+        ("public_nested_class_parse_rest", "public-json-nested-class-rest-cold"),
+        ("public_nullable_class_parse_rest", "public-json-nullable-class-rest-cold"),
+        ("public_nullable_class_default_rest", "public-json-nullable-class-default-rest-cold"),
+        ("public_readonly_f64_map_class_rest", "public-json-readonly-f64-map-class-rest-cold"),
+        ("public_readonly_bool_map_class_rest", "public-json-readonly-bool-map-class-rest-cold"),
+        ("public_integer_array_record", "public-json-integer-array-record-cold"),
+        ("public_string_array_record", "public-json-string-array-record-cold"),
+        ("public_integer_map_record", "public-json-integer-map-record-cold"),
+        ("public_string_map_record", "public-json-string-map-record-cold"),
+        ("public_bool_float_array_record", "public-json-bool-float-array-record-cold"),
+        ("public_value_array_record", "public-json-value-array-record-cold", "cold_value_array_record"),
+    ))
 
 
 def run_cold_json_record_parse(args, work):
@@ -828,7 +748,7 @@ def run_cold_json_record_parse(args, work):
         ("public_value_array_parse", "public-json-value-array-parse-cold"),
         ("public_dynamic_record_parse", "public-json-dynamic-record-parse-cold"),
     )
-    run_cold_json_parse_cases(args, work, cases)
+    run_cold_json_fixtures(args, work, cases)
 
 
 def run_cold_json_encoding(args, work):
@@ -840,7 +760,7 @@ def run_cold_json_encoding(args, work):
 
     provider = root / "json" / "dynamic-encoding.xr"
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-encode", env=env)
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-json", env=env)
     for name in owners:
         (root / name).rename(case / f"removed-{name}")
     require(all(not (root / name).exists() for name in owners), root)
@@ -867,7 +787,7 @@ def run_cold_json_encoding(args, work):
         shutil.copyfile(fixture, consumer)
         consumers.append(consumer)
         expected = fixture.with_suffix(".out").read_bytes()
-        run_cold_pair(args, work / evidence_name, "cold-encode", root,
+        run_cold_pair(args, work / evidence_name, "cold-json", root,
                       packet, digest, consumer, expected, env=env)
     require(set(root.rglob("*.xr")) == set(consumers), root)
 
@@ -886,7 +806,7 @@ def run_cold_stringable(args, work, fixtures):
     run_warm_ctfe_pair(args, case / "warm", root, provider, consumer, expected)
 
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-stringable", env=env)
+    packet, digest = produce_cold_packet(args, case, root, provider, env=env)
     namespace.rename(case / "removed-time")
     namespace.mkdir()
     require(not list(root.rglob("*.xr")) and not (root / "prelude").exists(), root)
@@ -940,14 +860,11 @@ def run_json_lexical_record_map(args, work):
     run_json_public_panic(args, work / "late-row-ctor", "indexed_record_map_row_late_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
     rows = fixtures / "root-row-consumer.xr"
-    private = b"JSON class decoding requires an accessible public explicit constructor"
     run_json_class_forwarder_case(args, work / "root-row-constructors",
                                  fixtures / "root-row-provider.xr", rows,
                                  rows.with_suffix(".out").read_bytes(),
-                                 extra_denials=(("array", fixtures / "root-row-private-array.xr", private),
-                                                ("optional-array", fixtures / "root-row-private-optional-array.xr", private),
-                                                ("optional-class", fixtures / "root-row-private-optional-class.xr", private),
-                                                ("map", fixtures / "root-row-private-map.xr", private)))
+                                 denied=[(fixtures / f"root-row-private-{shape}.xr", PRIVATE_CONSTRUCTOR)
+                                         for shape in ("array", "optional-array", "optional-class", "map")])
 
 
 def run_json_generic_lexical_record_map(args, work):
@@ -983,7 +900,7 @@ def run_json_read_controls(args, work):
 
 
 def run_json_read_require(args, work):
-    run_cold_json_require_path(args, work, (
+    run_cold_json_fixtures(args, work, (
         ("public_require_path", "public-json-require-path-cold"),
         ("public_record_path_require", "public-json-require-record-cold"),
         ("public_typed_array_decode", "public-json-typed-array-decode-cold"),
@@ -1003,13 +920,13 @@ def run_json_read_require(args, work):
 def run_json_f64_matrix_path(args, work):
     fixture = "public_f64_matrix_path"
     run_public_json_document(args, work / "warm-f64-matrix-path", fixture)
-    run_cold_json_require_path(args, work, ((fixture, "cold-f64-matrix-path"),))
+    run_cold_json_fixtures(args, work, ((fixture, "cold-f64-matrix-path"),))
 
 
 def run_json_bool_matrix_path(args, work):
     fixture = "public_bool_matrix_path"
     run_public_json_document(args, work / "warm-bool-matrix-path", fixture)
-    run_cold_json_require_path(args, work, ((fixture, "cold-bool-matrix-path"),))
+    run_cold_json_fixtures(args, work, ((fixture, "cold-bool-matrix-path"),))
 
 
 def run_json_string_matrix(args, work):
@@ -1017,14 +934,14 @@ def run_json_string_matrix(args, work):
     materialized = "public_string_matrix_decode"
     run_public_json_document(args, work / "warm-string-matrix-parse", lexical)
     run_public_json_document(args, work / "warm-string-matrix-decode", materialized)
-    run_cold_json_parse_cases(args, work, ((lexical, "cold-string-matrix-parse"),))
-    run_cold_json_require_path(args, work, ((materialized, "cold-string-matrix-decode"),))
+    run_cold_json_fixtures(args, work, ((lexical, "cold-string-matrix-parse"),
+                                        (materialized, "cold-string-matrix-decode")))
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     run_json_generic_value_fixtures(args, work, fixtures, (("-string-matrix", "public_string_matrix_encode"),))
 
 
 def run_json_read_required_classes(args, work):
-    run_cold_json_require_path(args, work, (
+    run_cold_json_fixtures(args, work, (
         ("public_nested_class_decode", "public-json-nested-class-decode-cold"),
         ("public_nullable_class_decode", "public-json-nullable-class-decode-cold"),
         ("public_nullable_class_default_decode", "public-json-nullable-class-default-decode-cold"),
@@ -1033,58 +950,49 @@ def run_json_read_required_classes(args, work):
 
 
 def run_json_class_forwarder_case(args, work, provider_source, consumer_source, expected, *,
-                                  unowned=None, denial=b"type argument does not prove the declared constraint",
-                                  reader="class-forwarder", extra_provider=None, extra_denials=(),
-                                  catalog_sources=(), catalog_entry="generic-forward.xr"):
+                                  accepted=(), denied=(), sources=()):
+    """Run CONSUMER_SOURCE and the ACCEPTED programs, a sequence of (path,
+    output), with the provider as source and from a package. Check the refusals
+    of DENIED, a sequence of (path, message), against both."""
     warm = work / "warm"
     warm.mkdir(parents=True)
     shutil.copyfile(provider_source, warm / "generic-forward.xr")
-    for source in catalog_sources:
+    for source in sources:
         shutil.copyfile(source, warm / source.name)
-    consumer = warm / "consumer.xr"
-    shutil.copyfile(consumer_source, consumer)
-    binary = warm / ("forwarder.exe" if os.name == "nt" else "forwarder")
-    vm = invoke(warm, "vm", [args.binary, "run", consumer])
-    require(vm == (0, expected, b""), (vm, warm))
-    build_public_json_document(args, warm, consumer, binary)
-    require(invoke(warm, "native", [binary]) == vm, (vm, warm))
+    programs = ((consumer_source, "consumer", expected),
+                *((source, source.stem, output) for source, output in accepted))
+    for source, name, output in programs:
+        consumer = warm / f"{name}.xr"
+        shutil.copyfile(source, consumer)
+        binary = warm / (f"{name}.exe" if os.name == "nt" else name)
+        vm = invoke(warm, f"{name}-vm", [args.binary, "run", consumer])
+        require(vm == (0, output, b""), (vm, warm))
+        build_public_json_document(args, warm, consumer, binary)
+        require(invoke(warm, f"{name}-native", [binary]) == vm, (vm, warm))
+    for source, message in denied:
+        rejected = warm / source.name
+        shutil.copyfile(source, rejected)
+        result = invoke(warm, source.stem, [args.binary, "run", rejected])
+        require(result[:2] == (1, b"") and result[2].rstrip().endswith(message), (result, warm))
 
     cold = work / "cold"
-    root = cold / "stdlib"
-    owners = ("json", "prelude")
-    for name in owners:
-        shutil.copytree(args.source_root / "stdlib" / name, root / name)
-    if extra_provider:
-        logical, source = extra_provider
-        with (root / logical).open("ab") as stream:
-            stream.write(b"\n" + source.read_bytes())
-    provider_directory = root / "json"
-    shutil.copyfile(provider_source, provider_directory / "generic-forward.xr")
-    for source in catalog_sources:
-        shutil.copyfile(source, provider_directory / source.name)
-    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, cold, root, provider_directory / catalog_entry,
-                                         mode=f"cold-produce-{reader}", env=env)
-    for name in owners:
-        (root / name).rename(cold / f"removed-{name}")
+    root, packet, digest, env = stage_json_package(
+        args, cold, ((provider_source, "generic-forward.xr"), *((source, source.name) for source in sources)))
     namespace = root / "json"
-    namespace.mkdir()
-    consumer = namespace / "consumer.xr"
-    shutil.copyfile(consumer_source, consumer)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
-    run_cold_pair(args, cold / "read", f"cold-{reader}", root, packet, digest, consumer,
-                  expected, env=env)
-
-    denials = (("unowned", unowned, denial),) if unowned is not None else ()
-    for name, source, message in (*denials, *extra_denials):
-        denied_source = namespace / f"{name}.xr"
-        shutil.copyfile(source, denied_source)
-        generated = cold / f"{name}.c"
-        denied = invoke(cold, name, [args.driver, f"cold-{reader}", root, packet, digest,
-                        namespace, denied_source, generated, "both"], env=env)
-        require(denied[:2] == (1, b"") and
-                denied[2].rstrip().endswith(message) and
-                not generated.exists(), (denied, cold))
+    for source, name, output in programs:
+        consumer = namespace / f"{name}.xr"
+        shutil.copyfile(source, consumer)
+        require(set(root.rglob("*.xr")) == {consumer}, root)
+        run_cold_pair(args, cold / f"read-{name}", "cold-json", root, packet, digest, consumer, output, env=env)
+        consumer.unlink()
+    for source, message in denied:
+        rejected = namespace / source.name
+        shutil.copyfile(source, rejected)
+        generated = cold / f"{source.stem}.c"
+        result = invoke(cold, source.stem, [args.driver, "cold-json", root, packet, digest,
+                        namespace, rejected, generated, "both"], env=env)
+        require(result[:2] == (1, b"") and result[2].rstrip().endswith(message) and
+                not generated.exists(), (result, cold))
 
 
 def run_ordinary_scalar_map(args, work, family):
@@ -1121,7 +1029,8 @@ def run_json_class_forwarder(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     expected = "雪 from class\n3\nParseError.TypeMismatch\n".encode("utf-8")
     run_json_class_forwarder_case(args, work / "ordinary", fixtures / "provider.xr",
-                                 fixtures / "consumer.xr", expected, unowned=fixtures / "unowned.xr")
+                                 fixtures / "consumer.xr", expected,
+                                 accepted=((fixtures / "unowned.xr", "雪\n".encode("utf-8")),))
     run_json_class_forwarder_case(args, work / "required-children", fixtures / "nested-provider.xr",
                                  fixtures / "nested-consumer.xr", (fixtures / "nested-consumer.out").read_bytes())
     nullable_output = (b"true\ntrue\nr!\ntplrz\ntrue\ntrue\n5\ntplrztplabRz\n"
@@ -1144,15 +1053,14 @@ def run_json_lexical_reader_authority(args, work):
     initializer_output = "雪\npld\ntrue\n7\npldl\n湖\nd\npldlpl\n".encode("utf-8")
     run_json_class_forwarder_case(args, work / "initializer", fixtures / "initializer-provider.xr",
                                  fixtures / "initializer-consumer.xr", initializer_output,
-                                 unowned=fixtures / "initializer-private.xr")
+                                 denied=((fixtures / "initializer-private.xr", PRIVATE_FIELD),))
     optional_output = ("true\n1\n0\n雪!\n10\n1\nabsent\nParseError.InvalidSyntax\nParseError.TypeMismatch\n"
                        "ParseError.UnknownField\nParseError.DuplicateField\nParseError.MissingField\n1\n"
                        "true\n0\ntrue\n湖\n1\nParseError.OutOfRange\n1\n"
                        "ParseError.TypeMismatch\nParseError.MissingField\n湾!\n树\n2\n1\n").encode("utf-8")
     run_json_class_forwarder_case(args, work / "optional-root", fixtures / "optional-root-provider.xr",
                                  fixtures / "optional-root-consumer.xr", optional_output,
-                                 unowned=fixtures / "optional-root-private.xr",
-                                 denial=b"JSON class decoding requires an accessible public explicit constructor")
+                                 denied=((fixtures / "optional-root-private.xr", PRIVATE_CONSTRUCTOR),))
 
 
 def run_json_named_struct_array(args, work):
@@ -1166,7 +1074,7 @@ def run_json_generic_nullable_lexical(args, work):
     run_json_class_forwarder_case(args, work / "optional-lexical", fixtures / "optional-generic-provider.xr",
                                  fixtures / "optional-generic-consumer.xr",
                                  (fixtures / "optional-generic-consumer.out").read_bytes(),
-                                 unowned=fixtures / "optional-generic-private.xr")
+                                 denied=((fixtures / "optional-generic-private.xr", PRIVATE_FIELD),))
 
 
 def run_json_generic_record_array(args, work):
@@ -1174,7 +1082,7 @@ def run_json_generic_record_array(args, work):
     run_json_class_forwarder_case(args, work / "array-lexical", fixtures / "array-generic-provider.xr",
                                  fixtures / "array-generic-consumer.xr",
                                  (fixtures / "array-generic-consumer.out").read_bytes(),
-                                 unowned=fixtures / "array-generic-private.xr")
+                                 denied=((fixtures / "array-generic-private.xr", PRIVATE_FIELD),))
 
 
 def run_json_generic_class_array(args, work):
@@ -1182,27 +1090,18 @@ def run_json_generic_class_array(args, work):
     consumer = fixtures / "class-array-generic-consumer.xr"
     run_json_class_forwarder_case(args, work / "class-array", fixtures / "class-array-generic-provider.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(),
-                                 unowned=fixtures / "class-array-generic-underived-lookalike.xr",
-                                 extra_denials=(
-                                     ("private-constructor", fixtures / "class-array-generic-private-constructor.xr",
-                                      b"JSON class decoding requires an accessible public explicit constructor"),
-                                     ("unrelated-constraint", fixtures / "class-array-generic-unrelated.xr",
-                                      b"constructed XIR failed checking at function 0 block 0 instruction 1 (status 11)"),
-                                 ))
+                                 accepted=((fixtures / "class-array-generic-unrelated.xr", b"true\n"),),
+                                 denied=((fixtures / "class-array-generic-underived-lookalike.xr", UNDERIVED),
+                                         (fixtures / "class-array-generic-private-constructor.xr", PRIVATE_CONSTRUCTOR)))
 
 
 def run_json_generic_lexical_class_array_fields(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     consumer = fixtures / "lexical-class-array-fields-consumer.xr"
     private = fixtures / "lexical-class-array-fields-private.xr"
-    denial = b"JSON class decoding requires an accessible public explicit constructor"
     run_json_class_forwarder_case(args, work / "class-array-fields", fixtures / "lexical-class-array-fields-provider.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(), unowned=private, denial=denial)
-    warm = work / "class-array-fields" / "warm"
-    denied = warm / "inaccessible.xr"
-    shutil.copyfile(private, denied)
-    result = invoke(warm, "inaccessible", [args.binary, "run", denied])
-    require(result[:2] == (1, b"") and result[2].rstrip().endswith(denial), result)
+                                 consumer, consumer.with_suffix(".out").read_bytes(),
+                                 denied=((private, PRIVATE_CONSTRUCTOR),))
 
 
 def run_json_generic_class_array_third_module(args, work):
@@ -1211,25 +1110,18 @@ def run_json_generic_class_array_third_module(args, work):
     models = fixtures / "class-array-models.xr"
     package = fixtures / "class-array-package.xr"
     run_json_class_forwarder_case(args, work / "three-modules", fixtures / "class-array-generic-provider.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(),
-                                 reader="class-model-forwarder", catalog_sources=(models, package),
-                                 catalog_entry=package.name,
-                                 unowned=fixtures / "class-array-third-module-inaccessible.xr",
-                                 denial=b"JSON class decoding requires an accessible public explicit constructor")
+                                 consumer, consumer.with_suffix(".out").read_bytes(), sources=(models, package),
+                                 denied=((fixtures / "class-array-third-module-inaccessible.xr",
+                                          PRIVATE_CONSTRUCTOR),))
 
 
 def run_json_generic_class_array_materialized(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     consumer = fixtures / "materialized-class-array-consumer.xr"
     private = fixtures / "materialized-class-array-inaccessible.xr"
-    denial = b"JSON class decoding requires an accessible public explicit constructor"
     run_json_class_forwarder_case(args, work / "class-array", fixtures / "materialized-class-array-provider.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(), unowned=private, denial=denial)
-    warm = work / "class-array" / "warm"
-    rejected_source = warm / "inaccessible.xr"
-    shutil.copyfile(private, rejected_source)
-    result = invoke(warm, "inaccessible", [args.binary, "run", rejected_source])
-    require(result[:2] == (1, b"") and result[2].rstrip().endswith(denial), result)
+                                 consumer, consumer.with_suffix(".out").read_bytes(),
+                                 denied=((private, PRIVATE_CONSTRUCTOR),))
 
 
 def run_json_generic_class_array_materialized_third_module(args, work):
@@ -1238,16 +1130,9 @@ def run_json_generic_class_array_materialized_third_module(args, work):
     private = fixtures / "materialized-class-array-third-module-inaccessible.xr"
     models = fixtures / "class-array-models.xr"
     package = fixtures / "class-array-package.xr"
-    denial = b"JSON class decoding requires an accessible public explicit constructor"
     run_json_class_forwarder_case(args, work / "three-modules", fixtures / "materialized-class-array-provider.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(),
-                                 reader="class-model-forwarder", catalog_sources=(models, package),
-                                 catalog_entry=package.name, unowned=private, denial=denial)
-    warm = work / "three-modules" / "warm"
-    denied = warm / "inaccessible.xr"
-    shutil.copyfile(private, denied)
-    result = invoke(warm, "inaccessible", [args.binary, "run", denied])
-    require(result[:2] == (1, b"") and result[2].rstrip().endswith(denial), result)
+                                 consumer, consumer.with_suffix(".out").read_bytes(), sources=(models, package),
+                                 denied=((private, PRIVATE_CONSTRUCTOR),))
 
 
 def run_json_lexical_nested_record_array(args, work):
@@ -1263,11 +1148,8 @@ def run_json_lexical_scalar_matrix_fields(args, work):
     consumer = fixtures / f"{case}-consumer.xr"
     run_json_class_forwarder_case(args, work / case, fixtures / f"{case}-provider.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(),
-                                 unowned=fixtures / f"{case}-private.xr",
-                                 extra_denials=(
-                                     ("private-collection", fixtures / f"{case}-private-collection.xr",
-                                      b"type argument does not prove the declared constraint"),
-                                 ))
+                                 denied=((fixtures / f"{case}-private.xr", PRIVATE_FIELD),
+                                         (fixtures / f"{case}-private-collection.xr", PRIVATE_FIELD)))
 
 
 def run_json_lexical_record_third_module(args, work):
@@ -1276,22 +1158,12 @@ def run_json_lexical_record_third_module(args, work):
     consumer = fixtures / f"{case}-consumer.xr"
     models = fixtures / "class-array-models.xr"
     package = fixtures / "class-array-package.xr"
-    denied = b"type argument does not prove the declared constraint"
-    private = fixtures / f"{case}-private.xr"
-    lookalike = fixtures / f"{case}-lookalike.xr"
-    shadow = fixtures / f"{case}-shadow.xr"
-    shadow_denial = b"integer member has no admitted value-operation contract"
     run_json_class_forwarder_case(args, work / case, fixtures / "lexical-record-model-forwarder.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(),
-                                 reader="class-model-forwarder", catalog_sources=(models, package),
-                                 catalog_entry=package.name, unowned=private, denial=denied,
-                                 extra_denials=(("lookalike", lookalike, denied), ("shadow", shadow, shadow_denial)))
-    warm = work / case / "warm"
-    for source, expected in ((private, denied), (lookalike, denied), (shadow, shadow_denial)):
-        target = warm / source.name
-        shutil.copyfile(source, target)
-        rejected = invoke(warm, source.stem, [args.binary, "run", target])
-        require(rejected[:2] == (1, b"") and rejected[2].rstrip().endswith(expected), rejected)
+                                 consumer, consumer.with_suffix(".out").read_bytes(), sources=(models, package),
+                                 denied=((fixtures / f"{case}-private.xr", PRIVATE_FIELD),
+                                         (fixtures / f"{case}-lookalike.xr", UNDERIVED),
+                                         (fixtures / f"{case}-shadow.xr",
+                                          b"integer member has no admitted value-operation contract")))
 
 
 def run_json_generic_nested_integer_array(args, work):
@@ -1300,7 +1172,7 @@ def run_json_generic_nested_integer_array(args, work):
     consumer = fixtures / "nested-integer-generic-consumer.xr"
     expected = consumer.with_suffix(".out").read_bytes()
     run_json_class_forwarder_case(args, work / "uninstantiated-provider", provider, consumer, expected,
-                                 unowned=fixtures / "nested-integer-generic-wrong-kind.xr")
+                                 denied=((fixtures / "nested-integer-generic-wrong-kind.xr", RUNE),))
 
     archived = work / "closed-provider.xr"
     archived.write_bytes(provider.read_bytes() + b"""
@@ -1345,7 +1217,7 @@ def run_json_generic_materialized_nested_scalar_array(args, work):
     provider = fixtures / "nested-integer-materialized-provider.xr"
     consumer = fixtures / "nested-scalar-materialized-consumer.xr"
     run_json_class_forwarder_case(args, work / "first-use", provider, consumer,
-                                 consumer.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 consumer.with_suffix(".out").read_bytes())
 
 
 def run_json_generic_materialized_nested_integer_array(args, work):
@@ -1354,7 +1226,7 @@ def run_json_generic_materialized_nested_integer_array(args, work):
     consumer = fixtures / "nested-integer-materialized-consumer.xr"
     expected = consumer.with_suffix(".out").read_bytes()
     run_json_class_forwarder_case(args, work / "uninstantiated-provider", provider, consumer, expected,
-                                 unowned=fixtures / "nested-integer-materialized-wrong-kind.xr", reader="path-forwarder")
+                                 denied=((fixtures / "nested-integer-materialized-wrong-kind.xr", RUNE),))
 
     archived = work / "closed-provider.xr"
     archived.write_bytes(provider.read_bytes() + b"""
@@ -1368,7 +1240,7 @@ export fn objectRows(input: JSON.Object) -> Array<Array<i64>>?? {
     return readObject<Array<Array<i64>>?>(input, JSON.UnknownFields.Ignore)
 }
 """)
-    run_json_class_forwarder_case(args, work / "closed-provider-reader", archived, consumer, expected, reader="path-forwarder")
+    run_json_class_forwarder_case(args, work / "closed-provider-reader", archived, consumer, expected)
 
 
 def run_json_generic_rest(args, work):
@@ -1376,7 +1248,7 @@ def run_json_generic_rest(args, work):
     provider = fixtures / "rest-generic-provider.xr"
     expected = (fixtures / "rest-generic-consumer.out").read_bytes()
     run_json_class_forwarder_case(args, work / "rest", provider, fixtures / "rest-generic-consumer.xr",
-                                 expected, unowned=fixtures / "rest-generic-unowned.xr", reader="rest-forwarder")
+                                 expected, accepted=((fixtures / "rest-generic-unowned.xr", b"3\n"),))
     instrumented = provider.read_text(encoding="utf-8")
     for indent, field in (("    ", "defaults"), ("        ", "constructors")):
         increment = f"{indent}{field} += 1"
@@ -1401,14 +1273,11 @@ def run_json_generic_readonly_f64_map_class_rest(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumer = fixtures / "public_readonly_f64_map_class_generic_rest.xr"
     mutable = fixtures / "mutable_f64_map_class_generic_rest_reject.xr"
-    denial = b"constructed XIR failed checking without a recorded position (status 3)"
     warm = invoke(work, "mutable-map-class", [args.binary, "run", mutable])
-    require(warm[:2] == (1, b"") and warm[2].rstrip().endswith(denial), warm)
+    require(lacks_carrier(args, mutable, ":10:11: ", warm), warm)
     run_json_class_forwarder_case(args, work / "readonly-f64-map-class",
                                  fixtures / "readonly_f64_map_class_generic_rest_reader.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(),
-                                 unowned=mutable, denial=denial,
-                                 reader="rest-forwarder")
+                                 consumer, consumer.with_suffix(".out").read_bytes())
     run_json_public_panic(args, work / "late-map-member", "readonly_f64_map_class_generic_rest_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
 
@@ -1418,7 +1287,7 @@ def run_json_generic_readonly_bool_map_class_rest(args, work):
     consumer = fixtures / "public_readonly_bool_map_class_generic_rest.xr"
     run_json_class_forwarder_case(args, work / "readonly-bool-map-class",
                                  fixtures / "readonly_bool_map_class_generic_rest_reader.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 consumer, consumer.with_suffix(".out").read_bytes())
     run_json_public_panic(args, work / "late-map-member", "readonly_bool_map_class_generic_rest_type_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 
@@ -1456,12 +1325,10 @@ def run_cold_json_derived_class(args, work):
     generated = case / "private.c"
     denied = invoke(case, "private-cold", [args.driver, "cold-format", root, packet, digest,
                     private.parent, private, generated, "both"], env=env)
-    message = b"JSON class decoding requires an accessible public explicit constructor"
-    require(denied[:2] == (1, b"") and denied[2].rstrip().endswith(message) and not generated.exists(), (denied, case))
+    require(denied[:2] == (1, b"") and denied[2].rstrip().endswith(PRIVATE_CONSTRUCTOR) and not generated.exists(), (denied, case))
 
 
 def run_json_parse_controls(args, work):
-    run_cold_json_objects(args, work)
     run_cold_json_record_parse(args, work)
 
 
@@ -1474,13 +1341,13 @@ def run_json_nested_array_parse(args, work):
     run_public_json_document(args, work / "warm-nested-array", integer)
     run_public_json_document(args, work / "warm-nested-f64-array", floating)
     run_public_json_document(args, work / "warm-nested-bool-array", boolean)
-    run_cold_json_parse_cases(args, work, ((integer, "cold-nested-array"),
+    run_cold_json_fixtures(args, work, ((integer, "cold-nested-array"),
                                           (floating, "cold-nested-f64-array"),
                                           (boolean, "cold-nested-bool-array"),
                                           (nullable, "cold-nullable-array-elements")))
     run_public_json_document(args, work / "warm-deep-array", deep)
     run_public_json_document(args, work / "warm-nullable-array-elements", nullable)
-    run_cold_json_parse_cases(args, work / "deep-array", ((deep, "cold-deep-array"),), require_path=True)
+    run_cold_json_fixtures(args, work / "deep-array", ((deep, "cold-deep-array"),))
 
 
 def run_json_lexical_nested_array_field(args, work):
@@ -1501,14 +1368,14 @@ def run_json_indexed_nested_array_field(args, work):
     records = fixtures / "public_indexed_record_array_field.xr"
     run_json_class_forwarder_case(args, work / "record-array-field",
                                  fixtures / "indexed_record_array_field_reader.xr", records,
-                                 records.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 records.with_suffix(".out").read_bytes())
     run_public_json_document(args, work / "record-array-constructors", "public_indexed_row_constructors")
     run_json_public_panic(args, work / "late-record-array", "indexed_record_array_late_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
     consumer = fixtures / "public_indexed_nested_array_field.xr"
     run_json_class_forwarder_case(args, work / "nested-array-field",
                                  fixtures / "indexed_nested_array_field_reader.xr", consumer,
-                                 consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 consumer.with_suffix(".out").read_bytes())
     for case, error in (
         ("type", "TypeMismatch"), ("arm", "TypeMismatch"), ("range", "OutOfRange"),
         ("syntax", "InvalidSyntax"), ("duplicate", "DuplicateField"), ("unknown", "UnknownField"),
@@ -1522,25 +1389,25 @@ def run_json_indexed_record_map_field(args, work):
     consumer = fixtures / "public_indexed_record_map_field.xr"
     run_json_class_forwarder_case(args, work / "record-map-field",
                                  fixtures / "indexed_record_map_field_reader.xr", consumer,
-                                 consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 consumer.with_suffix(".out").read_bytes())
     run_json_public_panic(args, work / "late-field", "indexed_record_map_field_late_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
     nested = fixtures / "public_indexed_nested_record_map_field.xr"
     run_json_class_forwarder_case(args, work / "nested-record-map-field",
                                  fixtures / "indexed_nested_record_map_field_reader.xr", nested,
-                                 nested.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 nested.with_suffix(".out").read_bytes())
     run_json_public_panic(args, work / "late-nested-field", "indexed_nested_record_map_field_late_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
     boolean = fixtures / "public_indexed_bool_map_field.xr"
     run_json_class_forwarder_case(args, work / "bool-map-field", fixtures / "indexed_bool_map_field_reader.xr",
-                                 boolean, boolean.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 boolean, boolean.with_suffix(".out").read_bytes())
     run_json_public_panic(args, work / "late-bool-member", "indexed_bool_map_field_late_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
 
     matrix = fixtures / "public_indexed_record_map_matrix.xr"
     run_json_class_forwarder_case(args, work / "record-map-matrix",
                                  fixtures / "indexed_record_map_matrix_reader.xr", matrix,
-                                 matrix.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 matrix.with_suffix(".out").read_bytes())
 
 
 def run_json_indexed_scalar_matrix_field(args, work):
@@ -1548,22 +1415,22 @@ def run_json_indexed_scalar_matrix_field(args, work):
     consumer = fixtures / "public_indexed_scalar_matrix_field.xr"
     run_json_class_forwarder_case(args, work / "scalar-matrix-fields",
                                  fixtures / "indexed_scalar_matrix_field_reader.xr", consumer,
-                                 consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 consumer.with_suffix(".out").read_bytes())
 
     nullable_consumer = fixtures / "public_indexed_nullable_scalar_array_field.xr"
     run_json_class_forwarder_case(args, work / "nullable-scalar-array-fields",
                                  fixtures / "indexed_nullable_scalar_array_field_reader.xr", nullable_consumer,
-                                 nullable_consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 nullable_consumer.with_suffix(".out").read_bytes())
 
     class_consumer = fixtures / "public_indexed_scalar_matrix_class.xr"
     run_json_class_forwarder_case(args, work / "class-matrix-fields",
                                  fixtures / "indexed_scalar_matrix_class_reader.xr", class_consumer,
-                                 class_consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 class_consumer.with_suffix(".out").read_bytes())
 
     policy_consumer = fixtures / "public_indexed_class_rest_default_policy.xr"
     run_json_class_forwarder_case(args, work / "class-default-policy",
                                  fixtures / "indexed_class_rest_default_policy_reader.xr", policy_consumer,
-                                 policy_consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 policy_consumer.with_suffix(".out").read_bytes())
 
     run_json_public_panic(args, work / "wrong-arm", "indexed_scalar_matrix_field_wrong_arm",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.TypeMismatch")
@@ -1575,35 +1442,15 @@ def run_json_indexed_float_map_field(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumer = fixtures / "public_indexed_float_map_field.xr"
     run_json_class_forwarder_case(args, work / "float-map-field", fixtures / "indexed_float_map_field_reader.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(), reader="rest-forwarder")
+                                 consumer, consumer.with_suffix(".out").read_bytes())
     for case, error in (("range", "OutOfRange"), ("type", "TypeMismatch")):
         run_json_public_panic(args, work / case, f"indexed_float_map_field_{case}_reject",
                               f"[Uncaught Panic] E0446: try! failed: ParseError.{error}".encode())
 
 
-def run_cold_generic_json(args, work, fixture, forwarder, *, path=False):
-    root = work / "stdlib"
-    owners = ("json", "prelude")
-    for owner in owners:
-        shutil.copytree(args.source_root / "stdlib" / owner, root / owner)
-    fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
-    provider = root / "json/scalar-document-decoding.xr"
-    with provider.open("ab") as stream:
-        stream.write(b"\n" + (fixtures / f"{forwarder}.xr").read_bytes())
-    env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    modes = ("cold-produce-generic-path", "cold-generic-path") if path else ("cold-produce-parse", "cold-parse")
-    packet, digest = produce_cold_packet(args, work, root, provider, mode=modes[0], env=env)
-    for owner in owners:
-        (root / owner).rename(work / f"removed-{owner}")
-
-    source = fixtures / f"{fixture}.xr"
-    consumer = root / "json" / source.name
-    consumer.parent.mkdir()
-    local_import = f'"./{forwarder}"'.encode()
-    consumer.write_bytes(source.read_bytes().replace(local_import, b'"./scalar-document-decoding"', 1))
-    run_cold_pair(args, work / "consumer", modes[1], root, packet, digest,
-                  consumer, source.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
+def run_cold_generic_json(args, work, fixture, forwarder):
+    source = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{forwarder}.xr"
+    run_cold_json_fixtures(args, work, ((fixture, "consumer"),), sources=((source, source.name),))
 
 
 def run_json_lexical_scalar_map_array(args, work):
@@ -1616,49 +1463,41 @@ def run_json_lexical_scalar_map_array(args, work):
 def run_json_generic_decode_controls(args, work):
     fixture = "public_generic_scalar_decode"
     run_public_json_document(args, work / "public-json-generic-scalar-decode", fixture)
-    run_cold_json_parse_cases(args, work, ((fixture, "public-json-generic-scalar-decode-cold"),))
+    run_cold_json_fixtures(args, work, ((fixture, "public-json-generic-scalar-decode-cold"),))
     fixture = "public_generic_scalar_path"
     run_public_json_document(args, work / "public-json-generic-scalar-path", fixture)
-    run_cold_json_parse_cases(args, work / "path", ((fixture, "public-json-generic-scalar-path-cold"),),
-                              require_path=True)
+    run_cold_json_fixtures(args, work / "path", ((fixture, "public-json-generic-scalar-path-cold"),))
     fixture = "public_generic_nominal_object_decode"
     run_public_json_document(args, work / "public-json-generic-nominal-object", fixture)
     run_cold_generic_json(args, work / "cold-json-generic-nominal-object", fixture, "generic_nominal_object_reader")
     fixture = "public_generic_nominal_path"
     run_public_json_document(args, work / "public-json-generic-nominal-path", fixture)
-    run_cold_generic_json(args, work / "cold-json-generic-nominal-path", fixture, "generic_nominal_path_reader", path=True)
+    run_cold_generic_json(args, work / "cold-json-generic-nominal-path", fixture, "generic_nominal_path_reader")
     fixture = "public_generic_json_binder_uses"
     run_public_json_document(args, work / "public-json-generic-binder-uses", fixture)
-    run_cold_generic_json(args, work / "cold-json-generic-binder-uses", fixture, "generic_json_binder_reader", path=True)
+    run_cold_generic_json(args, work / "cold-json-generic-binder-uses", fixture, "generic_json_binder_reader")
 
 
 def run_json_generic_collection_controls(args, work):
     fixture = "public_generic_materialized_collections"
     run_public_json_document(args, work / "public-json-generic-materialized-collections", fixture)
     run_cold_generic_json(args, work / "cold-json-generic-materialized-collections", fixture,
-                          "generic_collection_reader", path=True)
+                          "generic_collection_reader")
     boolean_map = "public_bool_map_parse"
     run_public_json_document(args, work / "warm-bool-map-parse", boolean_map)
-    run_cold_json_parse_cases(args, work, ((boolean_map, "cold-bool-map-parse"),))
+    run_cold_json_fixtures(args, work, ((boolean_map, "cold-bool-map-parse"),))
 
 
 def run_json_class_array_parse(args, work):
     fixture = "public_class_array_parse"
     run_public_json_document(args, work / "warm-class-array-parse", fixture)
-    run_cold_json_parse_cases(args, work, ((fixture, "cold-class-array-parse"),))
+    run_cold_json_fixtures(args, work, ((fixture, "cold-class-array-parse"),))
 
 
 def run_json_class_array_decode(args, work):
     fixture = "public_class_array_decode"
     run_public_json_document(args, work / "warm-class-array-decode", fixture)
-    root, packet, digest, env = prepare_cold_json_dynamic_document(args, work / "packet")
-    source = args.source_root / "tests/fixtures/lir_cli/json_scalar" / f"{fixture}.xr"
-    consumer = root / "json" / source.name
-    consumer.parent.mkdir()
-    shutil.copyfile(source, consumer)
-    run_cold_pair(args, work / "cold-class-array-decode", "cold-dynamic", root, packet, digest,
-                  consumer, source.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == {consumer}, root)
+    run_cold_json_fixtures(args, work, ((fixture, "cold-class-array-decode"),))
 
 
 def run_json_class_array_path(args, work):
@@ -1666,53 +1505,42 @@ def run_json_class_array_path(args, work):
     nullable = "public_nullable_class_array_decode"
     run_public_json_document(args, work / "warm-class-array-path", fixture)
     run_public_json_document(args, work / "warm-nullable-class-array", nullable)
-    run_cold_json_require_path(args, work, ((fixture, "cold-class-array-path"),
+    run_cold_json_fixtures(args, work, ((fixture, "cold-class-array-path"),
                                            (nullable, "cold-nullable-class-array")))
 
 
 def run_json_nullable_scalar_array_parse(args, work):
     fixture = "public_nullable_scalar_array_parse"
     run_public_json_document(args, work / "warm-nullable-scalar-array-parse", fixture)
-    run_cold_json_parse_cases(args, work, ((fixture, "cold-nullable-scalar-array-parse"),))
+    run_cold_json_fixtures(args, work, ((fixture, "cold-nullable-scalar-array-parse"),))
 
 
 def run_json_float_map_parse(args, work):
     fixture = "public_float_map_parse"
     run_public_json_document(args, work / "warm-float-map-parse", fixture)
-    run_cold_json_parse_cases(args, work, ((fixture, "cold-float-map-parse"),))
+    run_cold_json_fixtures(args, work, ((fixture, "cold-float-map-parse"),))
 
 
 def run_json_nullable_nominal_invoke_controls(args, work):
     fixture = "public_nullable_nominal_invoke"
     run_public_json_document(args, work / "public-json-nullable-nominal-invoke", fixture)
     run_cold_generic_json(args, work / "cold-json-nullable-nominal-invoke", fixture,
-                          "nullable_nominal_invoke_provider", path=True)
+                          "nullable_nominal_invoke_provider")
     optional_class = "public_materialized_nullable_class"
     run_public_json_document(args, work / "public-json-materialized-nullable-class", optional_class)
     run_cold_generic_json(args, work / "cold-json-materialized-nullable-class", optional_class,
-                          "nullable_nominal_invoke_provider", path=True)
-    for name, carrier in (("integer-map", "Map<string, i64>"), ("string-map", "Map<string, string>"),
-                          ("integer-set", "Set<i64>")):
-        case = work / name
-        root = case / "stdlib"
-        provider = root / "time/plain_map.xr"
-        provider.parent.mkdir(parents=True)
-        provider.write_text(f"export fn count(values: {carrier}) -> i64 {{ return len(values) }}\n", encoding="utf-8")
-        packet, digest = produce_cold_packet(args, case, root, provider)
-        provider.rename(case / "removed-provider.xr")
-        result = invoke(case, "checked-read-and-reject", [args.driver, "cold-reject-map", root, packet, digest])
-        require(result == (0, b"", b"") and not provider.exists(), (result, case))
+                          "nullable_nominal_invoke_provider")
 
 
 def run_json_materialized_record_array_controls(args, work):
     fixture = "public_materialized_record_array"
     run_public_json_document(args, work / "public-json-materialized-record-array", fixture)
     run_cold_generic_json(args, work / "cold-json-materialized-record-array", fixture,
-                          "materialized_record_array_reader", path=True)
+                          "materialized_record_array_reader")
     field = "public_materialized_record_array_field"
     run_public_json_document(args, work / "public-json-materialized-record-array-field", field)
     run_cold_generic_json(args, work / "cold-json-materialized-record-array-field", field,
-                          "materialized_record_array_field_reader", path=True)
+                          "materialized_record_array_field_reader")
     run_public_json_document(args, work / "public-json-materialized-row-constructors",
                              "public_materialized_row_constructors")
 
@@ -1721,73 +1549,72 @@ def run_json_materialized_nested_array_controls(args, work):
     fixture = "public_materialized_nested_array"
     run_public_json_document(args, work / "public-json-materialized-nested-array", fixture)
     run_cold_generic_json(args, work / "cold-json-materialized-nested-array", fixture,
-                          "materialized_nested_array_reader", path=True)
+                          "materialized_nested_array_reader")
     floating = "public_materialized_nested_f64_array"
     boolean = "public_materialized_nested_bool_array"
     run_public_json_document(args, work / "public-json-materialized-nested-f64-array", floating)
     run_public_json_document(args, work / "public-json-materialized-nested-bool-array", boolean)
-    run_cold_json_parse_cases(args, work, ((floating, "cold-json-materialized-nested-f64-array"),
+    run_cold_json_fixtures(args, work, ((floating, "cold-json-materialized-nested-f64-array"),
                                           (boolean, "cold-json-materialized-nested-bool-array")))
     nullable = "public_materialized_nullable_array_elements"
     run_public_json_document(args, work / "warm-nullable-array-elements", nullable)
     run_public_json_document(args, work / "warm-encode-nullable-array-elements", "public_encode_nullable_array_elements")
-    run_cold_json_parse_cases(args, work / "nullable-array-elements", ((nullable, "cold-nullable-array-elements"),),
-                             require_path=True)
+    run_cold_json_fixtures(args, work / "nullable-array-elements", ((nullable, "cold-nullable-array-elements"),))
 
 
 def run_json_materialized_scalar_map_array(args, work):
     fixture = "public_materialized_scalar_map_array"
     run_public_json_document(args, work / "decode", fixture)
     run_public_json_document(args, work / "encode", "public_encode_scalar_map_array")
-    run_cold_generic_json(args, work / "cold-decode", fixture, "materialized_scalar_map_array_reader", path=True)
+    run_cold_generic_json(args, work / "cold-decode", fixture, "materialized_scalar_map_array_reader")
 
 
 def run_json_materialized_nested_array_field_controls(args, work):
     fixture = "public_materialized_nested_array_field"
     run_public_json_document(args, work / "public-json-materialized-nested-array-field", fixture)
     run_cold_generic_json(args, work / "cold-json-materialized-nested-array-field", fixture,
-                          "materialized_nested_array_field_reader", path=True)
+                          "materialized_nested_array_field_reader")
 
 
 def run_json_materialized_record_map(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumer = fixtures / "public_materialized_record_map.xr"
     run_json_class_forwarder_case(args, work / "record-map", fixtures / "materialized_record_map_reader.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 consumer, consumer.with_suffix(".out").read_bytes())
     field = fixtures / "public_materialized_record_map_field.xr"
     run_json_class_forwarder_case(args, work / "record-map-field", fixtures / "materialized_record_map_field_reader.xr",
-                                 field, field.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 field, field.with_suffix(".out").read_bytes())
     optional = fixtures / "public_materialized_optional_record_map_field.xr"
     run_json_class_forwarder_case(args, work / "optional-record-map-field",
                                  fixtures / "materialized_optional_record_map_field_reader.xr",
-                                 optional, optional.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 optional, optional.with_suffix(".out").read_bytes())
     nested = fixtures / "public_materialized_nested_record_map_field.xr"
     run_json_class_forwarder_case(args, work / "nested-record-map-field",
                                  fixtures / "materialized_nested_record_map_field_reader.xr",
-                                 nested, nested.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 nested, nested.with_suffix(".out").read_bytes())
 
 
 def run_json_materialized_bool_map(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumer = fixtures / "public_materialized_bool_map.xr"
     run_json_class_forwarder_case(args, work / "bool-map", fixtures / "materialized_bool_map_reader.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 consumer, consumer.with_suffix(".out").read_bytes())
     generic = fixtures / "public_generic_bool_map_decode.xr"
     run_json_class_forwarder_case(args, work / "generic-bool-map", fixtures / "generic_bool_map_reader.xr",
-                                 generic, generic.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 generic, generic.with_suffix(".out").read_bytes())
     field = fixtures / "public_materialized_bool_map_field.xr"
     run_json_class_forwarder_case(args, work / "bool-map-field", fixtures / "materialized_bool_map_field_reader.xr",
-                                 field, field.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 field, field.with_suffix(".out").read_bytes())
 
 
 def run_json_materialized_f64_map(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumer = fixtures / "public_materialized_f64_map.xr"
     run_json_class_forwarder_case(args, work / "f64-map", fixtures / "materialized_f64_map_reader.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 consumer, consumer.with_suffix(".out").read_bytes())
     generic = fixtures / "public_generic_f64_map_decode.xr"
     run_json_class_forwarder_case(args, work / "generic-f64-map", fixtures / "generic_bool_map_reader.xr",
-                                 generic, generic.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 generic, generic.with_suffix(".out").read_bytes())
 
 
 def run_json_generic_materialized_record_map(args, work):
@@ -1795,19 +1622,19 @@ def run_json_generic_materialized_record_map(args, work):
     consumer = fixtures / "public_generic_materialized_record_map.xr"
     run_json_class_forwarder_case(args, work / "generic-record-map",
                                  fixtures / "generic_materialized_record_map_reader.xr", consumer,
-                                 consumer.with_suffix(".out").read_bytes(), reader="path-forwarder",
-                                 unowned=fixtures / "generic_materialized_record_map_wrong_key.xr")
+                                 consumer.with_suffix(".out").read_bytes(),
+                                 denied=((fixtures / "generic_materialized_record_map_wrong_key.xr", OTHER_KEY),))
     optional = fixtures / "public_generic_materialized_optional_record_map.xr"
     run_json_class_forwarder_case(args, work / "generic-optional-record-map",
                                  fixtures / "generic_materialized_record_map_reader.xr", optional,
-                                 optional.with_suffix(".out").read_bytes(), reader="path-forwarder")
+                                 optional.with_suffix(".out").read_bytes())
 
 
 def run_json_generic_nullable_materialized_controls(args, work):
     fixture = "public_generic_nullable_materialized"
     run_public_json_document(args, work / "public-json-generic-nullable-materialized", fixture)
     run_cold_generic_json(args, work / "cold-json-generic-nullable-materialized", fixture,
-                          "generic_nullable_materialized_reader", path=True)
+                          "generic_nullable_materialized_reader")
 
 
 def run_json_generic_optional_record_materialized(args, work):
@@ -1815,7 +1642,7 @@ def run_json_generic_optional_record_materialized(args, work):
     expected = (fixtures / "materialized-optional-consumer.out").read_bytes()
     run_json_class_forwarder_case(args, work / "optional-record", fixtures / "materialized-optional-provider.xr",
                                  fixtures / "materialized-optional-consumer.xr", expected,
-                                 unowned=fixtures / "materialized-optional-private.xr", reader="path-forwarder")
+                                 denied=((fixtures / "materialized-optional-private.xr", PRIVATE_FIELD),))
 
 
 def run_json_generic_imported_record_materialized(args, work):
@@ -1823,9 +1650,8 @@ def run_json_generic_imported_record_materialized(args, work):
     run_json_class_forwarder_case(args, work / "imported-record", fixtures / "materialized-imported-provider.xr",
                                  fixtures / "materialized-imported-consumer.xr",
                                  (fixtures / "materialized-imported-consumer.out").read_bytes(),
-                                 unowned=fixtures / "materialized-imported-wrong-owner.xr",
-                                 denial=b"constructed XIR failed checking without a recorded position (status 11)",
-                                 extra_provider=("json/number-decoding.xr", fixtures / "materialized-imported-other-owner.xr"))
+                                 accepted=((fixtures / "materialized-imported-third-module.xr", b"7\n"),),
+                                 sources=(fixtures / "materialized-imported-other-owner.xr",))
 
 
 def run_json_generic_object_target_controls(args, work):
@@ -1837,7 +1663,7 @@ def run_json_generic_object_target_controls(args, work):
 def run_json_throwing_callback_controls(args, work):
     fixture = "public_throwing_json_callback"
     run_public_json_document(args, work / "public-json-throwing-callback", fixture)
-    run_cold_json_parse_cases(args, work, ((fixture, "public-json-throwing-callback-cold"),))
+    run_cold_json_fixtures(args, work, ((fixture, "public-json-throwing-callback-cold"),))
 
 
 def run_json_write_controls(args, work):
@@ -1853,16 +1679,15 @@ def run_json_generic_value_fixtures(args, work, fixtures, cases):
         run_public_json_document(args, work / f"warm{suffix}", name)
 
     provider = "public_generic_encode_provider.xr"
-    mode = "cold-generic-encode"
     root, packet, digest, env = stage_json_encoding_providers(
-        args, work, fixtures, (provider,), "cold-produce-generic-encode")
+        args, work, fixtures, (provider,))
     directory = root / "json"
     directory.mkdir()
     for suffix, name in cases:
         source = fixtures / f"{name}.xr"
         consumer = directory / source.name
         shutil.copyfile(source, consumer)
-        run_cold_pair(args, work / f"cold{suffix}", mode, root, packet, digest, consumer,
+        run_cold_pair(args, work / f"cold{suffix}", "cold-json", root, packet, digest, consumer,
                       source.with_suffix(".out").read_bytes(), env=env)
         require(set(root.rglob("*.xr")) == {consumer}, root)
         consumer.rename(work / consumer.name)
@@ -1901,26 +1726,26 @@ def run_json_generic_encode_controls(args, work):
                    b"}\nprint(invalid(21))\n", b"integer member has no admitted value-operation contract"),
         "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                               b'print(decoded<string | i64>("typed"))\n',
-                              b"type argument does not prove the declared constraint"),
+                              UNTAGGED),
         "nested-array-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                            b'print(decoded<string | Array<Array<i64>>>("typed"))\n',
-                                           b"type argument does not prove the declared constraint"),
+                                           UNTAGGED),
         "numeric-array-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                             b"print(decoded<i64 | Array<f64>>(3))\n",
-                                            b"type argument does not prove the declared constraint"),
+                                            UNTAGGED),
         "object-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                      b'print(decoded<string | JSON.Object>("typed"))\n',
-                                     b"type argument does not prove the declared constraint"),
+                                     UNTAGGED),
         "named-record-union-decode-mark": (
             b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
             b"struct Report { label: string; rate: f64 }\n"
             b'print(decoded<string | Report>("typed"))\n',
-            b"type argument does not prove the declared constraint"),
+            UNTAGGED),
         "mixed-record-union-decode-mark": (
             b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
             b"struct Report { label: string }\n"
             b"print(decoded<bool | Report | Array<i64>>(false))\n",
-            b"type argument does not prove the declared constraint"),
+            UNTAGGED),
         "named-record-union-private": (
             b"fn encodable<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b"struct Hidden { private label: string }\n"
@@ -1929,25 +1754,25 @@ def run_json_generic_encode_controls(args, work):
         "named-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                        b"struct Report { label: string; rate: f64 }\n"
                                        b'print(decoded<string | Map<string, Report>>("typed"))\n',
-                                       b"type argument does not prove the declared constraint"),
+                                       UNTAGGED),
         "i64-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                       b'print(decoded<string | Map<string, i64>>("typed"))\n',
-                                      b"type argument does not prove the declared constraint"),
+                                      UNTAGGED),
         "string-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                          b'print(decoded<string | Map<string, string>>("typed"))\n',
-                                         b"type argument does not prove the declared constraint"),
+                                         UNTAGGED),
         "float-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                         b'print(decoded<string | Map<string, f64>>("typed"))\n',
-                                        b"type argument does not prove the declared constraint"),
+                                        UNTAGGED),
         "bool-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                        b'print(decoded<string | Map<string, bool>>("typed"))\n',
-                                       b"type argument does not prove the declared constraint"),
+                                       UNTAGGED),
     }
     for name, (source, message) in sources.items():
         denied = consumer_directory / f"{name}.xr"
         denied.write_bytes(source)
         generated = work / f"{name}.c"
-        cold = invoke(work, f"{name}-cold", [args.driver, "cold-generic-encode", root,
+        cold = invoke(work, f"{name}-cold", [args.driver, "cold-json", root,
                       packet, digest, denied.parent, denied, generated, "both"], env=env)
         require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(message) and not generated.exists(), cold)
         warm = invoke(work, f"{name}-warm", [args.binary, "check", denied])
@@ -2022,7 +1847,7 @@ def run_json_generic_nested_bool_array_encode(args, work):
     run_json_generic_value_fixtures(args, work, fixtures, cases)
 
 
-def stage_json_encoding_providers(args, work, fixtures, providers, mode):
+def stage_json_encoding_providers(args, work, fixtures, providers):
     root = work / "stdlib"
     owners = ("json", "prelude")
     for owner in owners:
@@ -2031,7 +1856,7 @@ def stage_json_encoding_providers(args, work, fixtures, providers, mode):
         shutil.copyfile(fixtures / provider, root / "json" / provider)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
     packet, digest = produce_cold_packet(args, work, root, root / "json" / providers[-1],
-                                         mode=mode, env=env)
+                                         mode="cold-produce-json", env=env)
     for owner in owners:
         (root / owner).rename(work / f"removed-{owner}")
     return root, packet, digest, env
@@ -2050,36 +1875,35 @@ def run_json_generic_record_encoding(args, work):
     run_public_json_document(args, work / "warm-map", record_map)
     run_public_json_document(args, work / "warm-generic-map", generic_map)
     providers = ("public_generic_encode_provider.xr", "public_generic_record_encode_provider.xr")
-    root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers,
-                                                             "cold-produce-generic-record-encode")
+    root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers)
     consumer = root / "json" / f"{name}.xr"
     consumer.parent.mkdir()
     shutil.copyfile(fixtures / consumer.name, consumer)
-    run_cold_pair(args, work / "cold", "cold-generic-record-encode", root, packet, digest, consumer,
+    run_cold_pair(args, work / "cold", "cold-json", root, packet, digest, consumer,
                   (fixtures / f"{name}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
     consumer.rename(work / consumer.name)
     consumer = root / "json" / f"{nullable}.xr"
     shutil.copyfile(fixtures / consumer.name, consumer)
-    run_cold_pair(args, work / "cold-nullable", "cold-generic-record-encode", root, packet, digest, consumer,
+    run_cold_pair(args, work / "cold-nullable", "cold-json", root, packet, digest, consumer,
                   (fixtures / f"{nullable}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
     consumer.rename(work / consumer.name)
     consumer = root / "json" / f"{array}.xr"
     shutil.copyfile(fixtures / consumer.name, consumer)
-    run_cold_pair(args, work / "cold-array", "cold-generic-record-encode", root, packet, digest, consumer,
+    run_cold_pair(args, work / "cold-array", "cold-json", root, packet, digest, consumer,
                   (fixtures / f"{array}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
     consumer.rename(work / consumer.name)
     consumer = root / "json" / f"{record_map}.xr"
     shutil.copyfile(fixtures / consumer.name, consumer)
-    run_cold_pair(args, work / "cold-map", "cold-generic-record-encode", root, packet, digest, consumer,
+    run_cold_pair(args, work / "cold-map", "cold-json", root, packet, digest, consumer,
                   (fixtures / f"{record_map}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
     consumer.rename(work / consumer.name)
     consumer = root / "json" / f"{generic_map}.xr"
     shutil.copyfile(fixtures / consumer.name, consumer)
-    run_cold_pair(args, work / "cold-generic-map", "cold-generic-record-encode", root, packet, digest, consumer,
+    run_cold_pair(args, work / "cold-generic-map", "cold-json", root, packet, digest, consumer,
                   (fixtures / f"{generic_map}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
@@ -2118,7 +1942,7 @@ def run_json_generic_record_encoding(args, work):
         cold_source = consumer.parent / warm_source.name
         shutil.copyfile(warm_source, cold_source)
         output = work / f"{case}.c"
-        cold = invoke(work, f"{case}-cold", [args.driver, "cold-generic-record-encode", root,
+        cold = invoke(work, f"{case}-cold", [args.driver, "cold-json", root,
                       packet, digest, cold_source.parent, cold_source, output, "both"], env=env)
         require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(diagnostic) and not output.exists(), cold)
 
@@ -2130,18 +1954,17 @@ def run_json_generic_class_encoding(args, work):
     union = "public_generic_class_union_encode"
     run_public_json_document(args, work / "warm-union", union)
     providers = ("public_generic_encode_provider.xr", "public_generic_class_encode_provider.xr")
-    root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers,
-                                                             "cold-produce-generic-class-encode")
+    root, packet, digest, env = stage_json_encoding_providers(args, work, fixtures, providers)
     consumer = root / "json" / f"{name}.xr"
     consumer.parent.mkdir()
     shutil.copyfile(fixtures / consumer.name, consumer)
-    run_cold_pair(args, work / "cold", "cold-generic-class-encode", root, packet, digest, consumer,
+    run_cold_pair(args, work / "cold", "cold-json", root, packet, digest, consumer,
                   (fixtures / f"{name}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
     consumer.rename(work / consumer.name)
     consumer = root / "json" / f"{union}.xr"
     shutil.copyfile(fixtures / consumer.name, consumer)
-    run_cold_pair(args, work / "cold-union", "cold-generic-class-encode", root, packet, digest, consumer,
+    run_cold_pair(args, work / "cold-union", "cold-json", root, packet, digest, consumer,
                   (fixtures / f"{union}.out").read_bytes(), env=env)
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
@@ -2172,7 +1995,7 @@ def run_json_generic_class_encoding(args, work):
         cold_source = consumer.parent / warm_source.name
         shutil.copyfile(warm_source, cold_source)
         output = work / f"{case}.c"
-        cold = invoke(work, f"{case}-cold", [args.driver, "cold-generic-class-encode", root,
+        cold = invoke(work, f"{case}-cold", [args.driver, "cold-json", root,
                       packet, digest, cold_source.parent, cold_source, output, "both"], env=env)
         require(cold[:2] == (1, b"") and cold[2].rstrip().endswith(diagnostic) and not output.exists(), cold)
 
@@ -2195,13 +2018,13 @@ def run_json_generic_merge_controls(args, work):
     shutil.copyfile(fixtures / provider.name, provider)
     sources = copy_json_merge_sources(args, namespace)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-generic-merge", env=env)
+    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-json", env=env)
     for removed in (provider, *sources):
         removed.rename(case / removed.name)
     consumer = namespace / (fixture + ".xr")
     shutil.copyfile(fixtures / consumer.name, consumer)
     expected = (fixtures / consumer.with_suffix(".out").name).read_bytes()
-    run_cold_pair(args, case / "consumer", "cold-generic-merge", root, packet, digest, consumer, expected, env=env)
+    run_cold_pair(args, case / "consumer", "cold-json", root, packet, digest, consumer, expected, env=env)
 
     # What is merged has to be an object when it runs, whatever its type is.
     controls = work / "object-targets"
@@ -2225,7 +2048,7 @@ def run_json_generic_merge_controls(args, work):
         build_public_json_document(args, controls, source, binary)
         results = [invoke(controls, f"{name}-vm", [args.binary, "run", source]),
                    invoke(controls, f"{name}-native", [binary]),
-                   invoke(controls, f"{name}-cold", [args.driver, "cold-generic-merge", root, packet, digest,
+                   invoke(controls, f"{name}-cold", [args.driver, "cold-json", root, packet, digest,
                           namespace, cold, controls / (name + ".c"), "vm"], env=env)]
         cold.unlink()
         for result in results:

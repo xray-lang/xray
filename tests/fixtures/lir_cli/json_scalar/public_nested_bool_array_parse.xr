@@ -36,7 +36,7 @@ fn verify() {
     verifyError("[[true], [1e999]]", JSON.ParseError.TypeMismatch)
     verifyError("[[true], [true,]]", JSON.ParseError.InvalidSyntax)
     verifyError("[[true], [false]] true", JSON.ParseError.InvalidSyntax)
-    verifyError("[[1], [{\"a\":null,\"\\u0061\":false}]]", JSON.ParseError.DuplicateField)
+    verifyError("[[1], [{\"a\":null,\"\\u0061\":false}]]", JSON.ParseError.TypeMismatch)
     verifyError("[[1], [{\"a\":null,\"\\u0061\":false}],]", JSON.ParseError.InvalidSyntax)
 
     var retained = try! JSON.parse<Array<Array<bool>>>("[[true, true]]")

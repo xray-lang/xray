@@ -12,7 +12,6 @@
 #ifndef XXIR_CONSTRUCTION_INTERNAL_H
 #define XXIR_CONSTRUCTION_INTERNAL_H
 #include "xxir_construction.h"
-#include "xxir_json_codec_selection.h"
 
 struct XrXirConstruction {
     XrXirCompileContext context;
@@ -24,10 +23,6 @@ struct XrXirConstruction {
     XrXirComptimeTable comptime;
     XrXirSlotFacts slots;
     XrXirBorrowReturns borrow_returns;
-    XrXirJsonCodecSite json_parse;
-    XrXirJsonRecordReader *json_record_readers;
-    uint32_t json_record_reader_count;
-    bool has_json_parse;
 };
 /* An owner is mandatory, including when no nominal declarations exist.
  * A live foreign input owner may be borrowed. Checks and copies charge the

@@ -560,6 +560,11 @@ static void visit(HirTyper *t, XrHirId node) {
     case XR_HIR_NODE_DEFER: (void)visit_body(t, node, child_of(t, node, 0), 0, 0); break;
     case XR_HIR_NODE_FUNCTION: visit_declared_function(t, node); break;
     case XR_HIR_NODE_MEMBER: (void)initial_error(t, row.data); break;
+    case XR_HIR_NODE_TYPE:
+        if (def_at(t, row.data)->flags & XR_HIR_DEF_DERIVES_JSON && def_at(t, row.data)->kind == XR_HIR_DEF_CLASS)
+            (void)making_of(t, row.data);
+        visit_children(t, node, 0);
+        break;
     case XR_HIR_NODE_EVALUATE: infer_dropped(t, node, 0); break;
     case XR_HIR_NODE_RETURN: visit_return(t, node); break;
     case XR_HIR_NODE_THROW:

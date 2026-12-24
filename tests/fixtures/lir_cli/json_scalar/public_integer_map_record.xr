@@ -5,7 +5,7 @@ struct Report {
     results: Counts
 }
 fn verify() {
-    const parts = JSON.parseWithRest<Report>(
+    const parts = try! JSON.parseWithRest<Report>(
         "{\"locale\":\"雪\",\"results\":{\"ignored\":true,\"values\":{\"\\u007a\":42,\"a\":-5}}}",
         nestedUnknownFields: JSON.UnknownFields.Ignore
     )
@@ -15,7 +15,7 @@ fn verify() {
     print(numbers["a"]!)
     print(JSON.decode<string>(parts.rest["locale"]!)!)
     print(len(parts.rest))
-    const empty = JSON.parseWithRest<Counts>("{\"values\":{}}")
+    const empty = try! JSON.parseWithRest<Counts>("{\"values\":{}}")
     print(len(empty.value.values))
 }
 verify()

@@ -1,0 +1,87 @@
+// Which of several errors a typed read reports, and which text it accepts.
+
+struct Any { x: JSON.Value }
+struct Id { id: i64 }
+struct Held { held: Id }
+struct List { items: Array<Id> }
+struct Counts { counts: Map<string, i64> }
+enum Level { Low, High }
+struct Narrow { small: u8; ratio: f32; big: u64 }
+
+const loose = JSON.UnknownFields.Ignore
+const strict = JSON.UnknownFields.Reject
+
+fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields) {
+    try {
+        JSON.parse<T>(text, unknown)
+        print("read")
+    } catch (error) {
+        print(error)
+    }
+}
+
+fn objects() {
+    read<Any>("{}", strict)
+    read<Any>("{\"x\":[],\"extra\":{}}", strict)
+    read<Any>("{\"x\":null,\"\\u0078\":42}", strict)
+    read<Any>("{\"x\":true,\"other\":{},\"\\u006Fther\":[]}", loose)
+    read<Any>("[1, {\"x\":2}]", strict)
+    read<Any>("{\"x\":[1,]}", strict)
+    read<Any>("{\"x\":1,\"ignored\":{\"bad\":} }", loose)
+    read<Any>("{\"x\":1} []", strict)
+    read<Any>("{\"x\":1,}", strict)
+    read<Any>("{\"x\":1,\"bad\":\"\\uD800\"}", loose)
+    read<Any>("{\"x\":truex}", strict)
+    read<Any>(" { \"x\" : 1 } \n", strict)
+}
+
+// A name counts as repeated only in an object that is read, not in what is
+// passed over. The first thing that is wrong in the order of reading is named.
+fn repeated() {
+    read<Id>("{\"id\":1,\"x\":[{\"a\":1,\"a\":2}]}", loose)
+    read<Id>("{\"id\":{\"a\":1,\"a\":2}}", strict)
+    read<Held>("{\"held\":{\"id\":1,\"y\":{\"a\":1,\"a\":2}}}", loose)
+    read<i64>("{\"a\":1,\"a\":2}", strict)
+    read<Array<Array<i64>>>("[{\"a\":1,\"a\":2}]", strict)
+    read<List>("{\"items\":[{\"id\":true},{\"id\":1,\"id\":2}]}", strict)
+    read<List>("{\"items\":[{\"id\":1},{\"id\":true,\"id\":2}]}", strict)
+    read<Counts>("{\"counts\":{\"a\":true,\"b\":1,\"b\":2}}", strict)
+    read<Any>("{\"x\":[1,{\"a\":1,\"a\":2}]}", strict)
+    read<Held>("{\"held\":{\"id\":true},\"x\":1}", strict)
+    read<Held>("{\"held\":{\"id\":true},\"held\":1}", strict)
+}
+
+fn numbers() {
+    for (text in ["1.0", "1e0", "9223372036854775807", "-9223372036854775808", "9223372036854775808",
+        "-9223372036854775809", "\"1\"", "null", "01", "-"]) { read<i64>(text, strict) }
+    for (text in ["255", "256", "-1", "1.5"]) { read<u8>(text, strict) }
+    for (text in ["18446744073709551615", "18446744073709551616"]) { read<u64>(text, strict) }
+    for (text in ["1e308", "1e309", "3", "-1e-400"]) { read<f64>(text, strict) }
+    for (text in ["1e38", "1e39"]) { read<f32>(text, strict) }
+    read<Narrow>("{\"small\":255,\"ratio\":0.5,\"big\":18446744073709551615}", strict)
+    read<Narrow>("{\"small\":256,\"ratio\":1e39,\"big\":-1}", strict)
+}
+
+fn words() {
+    for (text in ["true", " false\n", "True", "tru", "truex", "1"]) { read<bool>(text, strict) }
+    for (text in ["\"High\"", "\"high\"", "\"Lo\\u0077\"", "1"]) { read<Level>(text, strict) }
+    for (text in ["\"\\uD83D\\uDE00\"", "\"\\uDE00\"", "\"a\nb\"", "\"open"]) { read<string>(text, strict) }
+}
+
+fn deep() {
+    var nested = "null"
+    for (var i = 0; i < 192; i++) { nested = "[" + nested + "]" }
+    read<Any>("{\"x\":" + nested + "}", strict)
+    read<Id>("{\"id\":1,\"more\":" + nested + "}", loose)
+    read<Id>("{\"id\":1,\"more\":[" + nested + "}", loose)
+}
+
+objects()
+print("--")
+repeated()
+print("--")
+numbers()
+print("--")
+words()
+print("--")
+deep()
