@@ -274,8 +274,7 @@ static bool ctfe_names_binding(const XrXirFunction *body,const XrXirInstruction 
 static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifact,
     const XrXirFunction *body,const XrXirInstruction *op,CtfeTypeInfo **summaries) {
     if (op->op==XR_XIR_JSON_VALUE_INJECT) {
-        XrXirType input=xr_xir_operand_type(body,op->args[0]);
-        if (op->type!=XR_XIR_JSON_VALUE || (input!=XR_XIR_JSON_VALUE && !xr_xir_json_implicit_scalar(input)))
+        if (op->type!=XR_XIR_JSON_VALUE || !xr_xir_json_implicit_scalar(xr_xir_operand_type(body,op->args[0])))
             return XR_XIR_CTFE_NOT_SUPPORTED;
     }
     if (op->op==XR_XIR_TO_STRING && !ctfe_scalar_type(xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;

@@ -9,7 +9,8 @@
  * KEY CONCEPT:
  *   A row names the parameters in order, the result and the errors. The type a
  *   document is read into is the written type argument, or else it comes from
- *   the place of the result.
+ *   the place of the result. What writes a document is a function of the
+ *   library, and a call of it is like any other.
  */
 typedef enum HirJsonTerm {
     HIR_JSON_NONE,
@@ -23,7 +24,6 @@ typedef enum HirJsonTerm {
     HIR_JSON_POLICY,       /* JSON.UnknownFields */
     HIR_JSON_PLACE,        /* the value or object that is changed */
     HIR_JSON_ROOT,         /* the value or object that is read */
-    HIR_JSON_ENCODED,      /* a value to encode, of the written type if there is one */
     HIR_JSON_TARGET,       /* the type that is read, T */
     HIR_JSON_MAYBE_TARGET, /* T? */
     HIR_JSON_REST_TARGET,  /* JSON.WithRest<T> */
@@ -53,8 +53,6 @@ static const HirJsonFunction json_functions[] = {
     {"parse", {HIR_JSON_STRING, HIR_JSON_POLICY}, HIR_JSON_TARGET, "ParseError", {"text", "unknown"}},
     {"parseWithRest", {HIR_JSON_STRING, HIR_JSON_POLICY}, HIR_JSON_REST_TARGET, "ParseError",
         {"text", "nestedUnknownFields"}},
-    {"stringify", {HIR_JSON_ENCODED, HIR_JSON_I64}, HIR_JSON_STRING, "EncodeError", {"value", "indent"}},
-    {"value", {HIR_JSON_ENCODED}, HIR_JSON_VALUE, NULL, {"value"}},
     {"decode", {HIR_JSON_VALUE, HIR_JSON_POLICY}, HIR_JSON_MAYBE_TARGET, NULL, {"value", "unknown"}},
     {"decodeObject", {HIR_JSON_OBJECT, HIR_JSON_POLICY}, HIR_JSON_MAYBE_TARGET, NULL, {"value", "unknown"}},
     {"asArray", {HIR_JSON_VALUE}, HIR_JSON_MAYBE_ARRAY, NULL, {"value"}},
@@ -65,7 +63,11 @@ static const HirJsonFunction json_functions[] = {
     {"set", {HIR_JSON_PLACE, HIR_JSON_PATH, HIR_JSON_VALUE, HIR_JSON_BOOL}, HIR_JSON_UNIT, "PathError",
         {"root", "path", "value", "createParents"}},
     {"remove", {HIR_JSON_PLACE, HIR_JSON_PATH}, HIR_JSON_BOOL, "PathError", {"root", "path"}},
-    {"merge", {HIR_JSON_REST_TARGET}, HIR_JSON_OBJECT, NULL, {"parts"}},
+};
+
+/* The members that the library writes in the language. */
+static const struct { const char *name; XrHirLibrary function; } json_written[] = {
+    {"value", XR_HIR_LIBRARY_JSON_VALUE}, {"stringify", XR_HIR_LIBRARY_JSON_TEXT}, {"merge", XR_HIR_LIBRARY_JSON_MERGE},
 };
 
 static const HirJsonFunction *json_function(HirTyper *t, XrHirTextId name) {
@@ -78,10 +80,9 @@ static const HirJsonFunction *json_function(HirTyper *t, XrHirTextId name) {
 /* Whether the function stands for one of each type it reads or writes. */
 static bool json_is_generic(HirTyper *t, XrHirTextId name) {
     const HirJsonFunction *function = json_function(t, name);
-    if (!function || names(t, name, "value"))
-        return false;
-    return function->parameters[0] == HIR_JSON_ENCODED || function->parameters[0] == HIR_JSON_REST_TARGET ||
-        function->result == HIR_JSON_TARGET || function->result == HIR_JSON_MAYBE_TARGET ||
+    if (!function)
+        return names(t, name, "stringify") || names(t, name, "merge");
+    return function->result == HIR_JSON_TARGET || function->result == HIR_JSON_MAYBE_TARGET ||
         function->result == HIR_JSON_REST_TARGET;
 }
 
@@ -142,10 +143,10 @@ static XrHirTypeId json_target(HirTyper *t, HirJsonTerm result, XrHirTypeId want
         rest->nominal.argument_count == 1 ? xr_hir_type_id(rest->nominal.arguments[0]) : 0;
 }
 
-/* How many arguments a call must give: a policy, an indent and `createParents`
- * have a default. */
+/* How many arguments a call must give: a policy and `createParents` have a
+ * default. */
 static uint32_t json_required(HirTyper *t, XrHirTextId name, uint32_t count) {
-    static const char *const shorter[] = {"parse", "parseWithRest", "stringify", "decode", "decodeObject", "set"};
+    static const char *const shorter[] = {"parse", "parseWithRest", "decode", "decodeObject", "set"};
     for (size_t i = 0; i < sizeof(shorter) / sizeof(*shorter); ++i)
         if (names(t, name, shorter[i]))
             return count - 1;
@@ -168,7 +169,36 @@ static XrHirTypeId json_value(HirTyper *t, XrHirTextId name) {
         .parameter_count = 1, .flags = XR_XIR_CALLABLE_ROOT_UNRESOLVED});
 }
 
+/* The argument that the function encodes, or zero. */
+static XrHirId encoded_argument(HirTyper *t, XrHirId node) {
+    const XrHirCall call = HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1];
+    for (uint32_t i = 1; i < node_at(t, node)->count; ++i) {
+        const XrHirTextId label = HIR_ROWS(ARGUMENTS, XrHirArgument)[call.first_argument + i - 1].label;
+        if (label ? names(t, label, "value") : i == 1)
+            return child_of(t, node, i);
+    }
+    return 0;
+}
+
+static XrHirTypeId call_json_written(HirTyper *t, XrHirId node, XrHirLibrary library, XrHirTypeId wanted) {
+    const XrHirDefId found = library_function(t, library);
+    if (!found) {
+        infer_arguments(t, node, 0);
+        return 0;
+    }
+    member_row(t, child_of(t, node, 0))->target = found;
+    HirBinder binder = binder_for(t, found);
+    const XrHirId value = library == XR_HIR_LIBRARY_JSON_MERGE ? 0 : encoded_argument(t, node);
+    const XrHirTypeId place = value ? encoded_place(t, node_at(t, value)->kind) : HIR_FREE;
+    if (place != HIR_FREE && !HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1].arguments)
+        binder.with[0] = place;
+    return call_declared(t, node, found, &binder, wanted);
+}
+
 static XrHirTypeId call_json(HirTyper *t, XrHirId node, XrHirTextId name, XrHirTypeId wanted) {
+    for (size_t i = 0; i < sizeof(json_written) / sizeof(*json_written); ++i)
+        if (names(t, name, json_written[i].name))
+            return call_json_written(t, node, json_written[i].function, wanted);
     const HirJsonFunction *function = json_function(t, name);
     if (!function) {
         infer_arguments(t, node, 0);
@@ -190,11 +220,7 @@ static XrHirTypeId call_json(HirTyper *t, XrHirId node, XrHirTextId name, XrHirT
         uint32_t kind = node_at(t, piece_node(t, i))->kind;
         HirJsonTerm term = piece.parameter ? (HirJsonTerm)function->parameters[piece.parameter - 1] : HIR_JSON_NONE;
         XrHirTypeId place = piece.formal, given;
-        if (term == HIR_JSON_ENCODED)
-            place = count ? target : encoded_place(t, kind);
-        else if (term == HIR_JSON_REST_TARGET && !target)
-            place = HIR_FREE;
-        else if (term == HIR_JSON_ROOT)
+        if (term == HIR_JSON_ROOT)
             place = kind == XR_HIR_NODE_MAP ? json_object(t) : kind == XR_HIR_NODE_NULL ? json : HIR_FREE;
         given = place_piece(t, &pieces, i, place);
         if (term == HIR_JSON_ROOT && given != json_object(t))

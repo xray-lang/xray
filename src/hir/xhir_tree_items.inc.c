@@ -631,6 +631,10 @@ static XrHirId build_type_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
         signature.interfaces = type_list(b, decl->interfaces, decl->interface_count);
         signature.alignment = decl->explicit_align;
         attribute_rows(b, decl->attributes, decl->attr_count, &signature);
+        for (int a = 0; a < decl->attr_count; ++a)
+            if (decl->attributes[a] && decl->attributes[a]->kind == ATTR_DERIVE &&
+                decl->attributes[a]->derive_flags & XR_DERIVE_JSON)
+                def_at(b, definition)->flags |= XR_HIR_DEF_DERIVES_JSON;
         build_members(b, &at, decl->fields, decl->field_count);
         signature.leading = b->pending_count - mark;
         build_members(b, &at, decl->methods, decl->method_count);

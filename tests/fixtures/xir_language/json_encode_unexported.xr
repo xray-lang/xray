@@ -1,0 +1,2 @@
+import { hidden } from "./lib/json_hidden"
+print(JSON.value(hidden()))

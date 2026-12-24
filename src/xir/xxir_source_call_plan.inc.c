@@ -111,8 +111,7 @@ typedef struct SourceCallPlan {
     uint32_t rest_count, rest_array;
     XrXirType rest_element;
     bool fixed_arguments;
-    bool named_arguments, json_encoding, json_path_root, caller_coordinates;
-    SourceExpectedType json_input;
+    bool named_arguments, json_path_root, caller_coordinates;
     SourceJsonEditRoot *json_edit_root;
     SourceValue *ordered_values;
     XrXirTypedCallBinding binding;
@@ -335,16 +334,16 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
             if (source_call_caller_parameters(plan)) expected.type=formal;
             else if (!source_substitute(ctx,&plan->substitution,formal,0,&expected.type)) return false;
             /* A written function type states its contract. The tree knows no
-             * execution bounds, so what a type parameter stands for takes the
-             * contract that the values have. */
-            expected.inferred=solution && expected.type!=formal && !xr_xir_type_is_callable(&ctx->types,formal);
+             * execution bounds, so where a type parameter stands for something
+             * with a function in it, the contract is the one the values have. */
+            expected.inferred=solution && expected.type!=formal && !xr_xir_type_is_callable(&ctx->types,formal) &&
+                source_root_type(ctx,expected.type);
         }
     }
-    bool encode = plan->json_encoding && parameter == 0;
     bool path_root = plan->json_path_root && parameter == 0;
-    if (encode || path_root) {
-        expected = plan->json_input;
-        if (!expected.present && !source_known_type(ctx, argument.syntax, &expected)) return false;
+    if (path_root) {
+        expected = (SourceExpectedType){0};
+        if (!source_known_type(ctx, argument.syntax, &expected)) return false;
     }
     SourceValue *value=&plan->values[a+plan->value_offset];
     const SourceExpression *previous_argument = ctx->effect_argument;
@@ -377,7 +376,6 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     const XrXirTypeNode *given=wanted ? xr_xir_callable_signature(&ctx->types,value->type) : NULL;
     if (wanted && (!given || given->parameter_count!=wanted->parameter_count))
         return source_fail(ctx,argument.syntax,XR_XIR_BAD_TYPE,xr_xir_callable_mismatch(&ctx->types,value->type,formal,true));
-    if (encode && !source_json_encoding_operand(ctx, argument.syntax, value)) return false;
     if (path_root) {
         if (value->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(&ctx->types, value->type))
             return source_fail(ctx, argument.syntax, XR_XIR_BAD_TYPE, "JSON path requires a JSON.Value or JSON.Object root");

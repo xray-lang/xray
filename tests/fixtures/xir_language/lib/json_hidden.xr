@@ -1,0 +1,2 @@
+struct Hidden { x: i64 }
+export fn hidden() -> Hidden { return Hidden{x: 1} }

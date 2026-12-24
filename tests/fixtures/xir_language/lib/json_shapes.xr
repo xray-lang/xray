@@ -1,0 +1,10 @@
+// Types that another module encodes.
+export struct Pair<A, B> { left: A; right: B; many: Array<A> }
+export enum Level { Low, High }
+@derive(JSON)
+export class Entry {
+    id: i64
+    private seen: bool
+    init(id: i64) { this.id = id; this.seen = false }
+}
+export fn textOf<T: JSON.Encodable>(value: T) throws(JSON.EncodeError) -> string { return JSON.stringify(value) }

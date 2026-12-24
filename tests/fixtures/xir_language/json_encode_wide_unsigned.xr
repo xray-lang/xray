@@ -1,0 +1,3 @@
+// An i64 or an f64 would change the number.
+const big: Array<u64> = [7 as u64]
+print(JSON.value(big))

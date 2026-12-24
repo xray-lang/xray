@@ -83,20 +83,6 @@ static bool source_json_member(SourceContext *ctx, SourceNode *member, const cha
         source_text_same(ctx, member, source_member_access_form(ctx, member).name, name) &&
         source_json_namespace_available(ctx);
 }
-static bool source_json_value_arguments(SourceContext *ctx, SourceNode *node) {
-    SourceCallExprForm call = source_call_expr_form(ctx, node);
-    if (call.arg_count != 1 || !call.arguments || !call.arguments[0] ||
-        call.type_arg_count < 0 || call.type_arg_count > 1 ||
-        (call.type_arg_count && (!call.type_args || !call.type_args[0])) ||
-        (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.value requires one READ value and at most one type argument");
-    if (call.arg_labels && call.arg_labels[0].name &&
-        !source_text_same(ctx, node, call.arg_labels[0].name, "value"))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON.value has no parameter with this label");
-    if (source_is(call.arguments[0], XR_HIR_NODE_SPREAD))
-        return source_fail(ctx, node, XR_XIR_UNSUPPORTED, "JSON.value argument spread is not implemented");
-    return ctx->diagnostic.status == XR_XIR_OK;
-}
 static bool source_json_object_type(SourceContext *ctx,XrXirType *output) {
     /* The alias binds the governed constructor at its definition, independently
      * of a user's local declaration named Map at the use site. */

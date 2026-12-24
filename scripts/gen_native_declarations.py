@@ -640,7 +640,7 @@ def storage_classes(root):
 
 NATIVE_DECLARATION = re.compile(
     r'@native\("(?P<symbol>[A-Za-z][A-Za-z0-9_.]*)"(?P<flags>(?:, [a-z_]+)*)\)\n'
-    r'fn (?P<name>\w+)\((?P<parameters>(?:[^()\n]|\(\))*)\)(?: -> (?P<result>[\w<>]+)(?P<nullable>\??)'
+    r'(?P<export>export )?fn (?P<name>\w+)\((?P<parameters>(?:[^()\n]|\(\))*)\)(?: -> (?P<result>[\w<>.]+)(?P<nullable>\??)'
     r'(?: from (?P<lender>\w+))?)?\n')
 # Source type: registry value, C parameter, C result, argument from the VM
 # window, result into the VM window.
@@ -663,7 +663,9 @@ NATIVE_VALUES = {
     # No C function takes or returns one of these.
     **{kind: (value, None, None, None, None)
        for kind, value in (('escaping fn()', 'HANDLER'), ('Slice<u8>', 'BYTE_VIEW'),
-                           ('MutSlice<u8>', 'MUT_BYTE_VIEW'), ('ref Buffer', 'BUFFER_REF'))},
+                           ('MutSlice<u8>', 'MUT_BYTE_VIEW'), ('ref Buffer', 'BUFFER_REF'),
+                           ('JSON.Value', 'JSON'), ('Array<JSON.Value>', 'JSON_ARRAY'),
+                           ('JSON.Object', 'JSON_OBJECT'))},
 }
 NATIVE_FLAGS = {'ctfe': 'XR_NATIVE_ENTRY_CTFE', 'counts_values': 'XR_NATIVE_ENTRY_COUNTS_VALUES',
                 'suspends': 'XR_NATIVE_ENTRY_SUSPENDS', 'target': 'XR_NATIVE_ENTRY_TARGET',
@@ -698,7 +700,7 @@ def native_declarations(root):
             continue
         rows = list(NATIVE_DECLARATION.finditer(text))
         if len(rows) != len(re.findall(r'^\s*@native\b', text, re.M)):
-            raise ValueError(f'{relative}: @native needs "symbol" and a one-line private fn without a body')
+            raise ValueError(f'{relative}: @native needs "symbol" and a one-line fn without a body')
         for row in rows:
             where = f'{relative}: {row["name"]}'
             parameters = [part.split(': ') for part in row['parameters'].split(', ')] if row['parameters'] else []
@@ -715,6 +717,8 @@ def native_declarations(root):
                 raise ValueError(where + ': a constant expression cannot call it')
             if len(NATIVE_WITHOUT_FUNCTION & set(flags)) > 1:
                 raise ValueError(where + ': target, unimplemented and builtin exclude each other')
+            if row['export'] and 'builtin' not in flags:
+                raise ValueError(where + ': only a builtin declaration, which names no C function, can be exported')
             kinds = [part[1] for part in parameters] + ([row['result']] if row['result'] else [])
             if not NATIVE_WITHOUT_FUNCTION & set(flags) and any(not NATIVE_VALUES[kind][1] for kind in kinds):
                 raise ValueError(where + ': no C function takes or returns a value of this type')

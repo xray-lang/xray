@@ -65,10 +65,6 @@
 #include <string.h>
 
 typedef struct LowerRecordFrame LowerRecordFrame;
-typedef struct LowerJsonEncoder {
-    XrLirFunction function;
-    bool required;
-} LowerJsonEncoder;
 typedef struct LowerByteLength {
     uint32_t consumer, receiver;
     uint32_t release; /* One plus the release of the receiver that waits for this read. */
@@ -159,11 +155,6 @@ typedef struct Lower {
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
     XrLirFunction library_call;
-    XrXirType json_scalar_array_element[XR_XIR_JSON_ARM_COUNT];
-    XrLirFunction json_scalar_array[XR_XIR_JSON_ARM_COUNT];
-    XrLirType json_scalar_map_type[XR_XIR_JSON_ARM_COUNT];
-    XrLirFunction json_scalar_map[XR_XIR_JSON_ARM_COUNT];
-    LowerJsonEncoder *json_branch_encoders;
     XrLirFunction overflow_check;
     XrLirLibraryEntry library;
     const XrLirTestBinding *deadline_roles;
@@ -2255,9 +2246,6 @@ static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
     XrLirType carrier = lower_type(c, type);
     if (xr_xir_type_is_enum(c->source->types, type) &&
         xr_lir_invoke_owned_sum_type(c->module, carrier)) return true;
-    if ((xr_lir_invoke_scalar_union(c->module, carrier) || xr_lir_invoke_collection_union(c->module, carrier) ||
-            xr_lir_invoke_record_union(c->module, carrier)) &&
-        !xir_json_encoding_union(c->source->types, type)) return false;
     return type == XR_XIR_STRING || xr_lir_invoke_edge_owner_type(c->module, carrier);
 }
 
@@ -2403,15 +2391,14 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         if (lir_pod_scalar(carrier) < XR_POD_SCALAR_COUNT) continue;
         XrLirTypeLayout layout;
         if (!indirect && xr_xir_nullable_element(c->source->types, type) &&
-            xr_lir_internal_invoke_result_type(c->module, carrier) &&
             xr_lir_type_layout(c->module, carrier, &layout) == XR_LIR_OK && !layout.managed &&
             xr_xir_operand_type(f, argument) == type && lower_invoke_value_mode(c, callee, a)) continue;
         /* Rune already has exact scalar call transport on both backends.
          * It is distinct from every scalar in the module POD catalog. */
         if (!indirect && type == XR_XIR_RUNE &&
             xr_xir_operand_type(f, argument) == type) continue;
-        if (!indirect && xr_lir_invoke_scalar_union(c->module, carrier) && !xr_lir_boxed_type(c->module, carrier) &&
-            xir_json_encoding_union(c->source->types, type) &&
+        const XrLirRecordField *members;
+        if (!indirect && xr_lir_invoke_union_fields(c->module, carrier, &members) && !xr_lir_boxed_type(c->module, carrier) &&
             xr_xir_operand_type(f, argument) == type && lower_invoke_value_mode(c, callee, a)) continue;
         if (!indirect && !lower_empty_error(error) && lower_invoke_array_ref(c, type)) {
             if (xr_xir_operand_type(f, argument) != type) return false;
@@ -2587,7 +2574,6 @@ static bool lower_direct_call_valid(Lower *c, uint32_t callee, bool invoke) {
     return lower_call_target_valid(c,callee,invoke,authorized);
 }
 
-static bool lower_admit_json_encoder(Lower *c, XrXirType type, unsigned depth);
 static bool lower_buffer_scoped_admit(Lower *, const XrXirFunction *, const XrXirInstruction *);
 
 /* Checked certifies the direct receiver-to-storage return. Keep its natural
@@ -2723,16 +2709,6 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     uint32_t buffer_receiver;
     if (lower_buffer_receiver_call(c, f, op, XR_NATIVE_VALUE_BYTE_VIEW, &buffer_receiver))
         return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op->type);
-    if (op->op == XR_XIR_JSON_VALUE_INJECT) {
-        XrXirType input = xr_xir_operand_type(f, op->args[0]);
-        if (xr_xir_json_scalar_array_element(c->source->types, input) != XR_XIR_UNIT ||
-            xir_json_composite_array_element(c->source->types, input) != XR_XIR_UNIT ||
-            xir_json_record_map_element(c->source->types, input) != XR_XIR_UNIT ||
-            xr_xir_json_scalar_map_element(c->source->types, input) != XR_XIR_UNIT ||
-            xir_json_nominal_record(c->source->types, input) || xr_xir_type_is_nullable(c->source->types, input) ||
-            xr_xir_tuple_signature(c->source->types, input) || xir_json_encoding_union(c->source->types, input))
-            return lower_admit_json_encoder(c, input, XIR_JSON_ENCODING_DEPTH);
-    }
     if (op->op == XR_XIR_PROTECTED_SLOT_REF)
         return xr_xir_cell_element(c->source->types, op->type) == XR_XIR_I64 &&
             xr_lir_class_storage(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))) ==
@@ -4417,8 +4393,6 @@ static bool lower_payloadless_enum_equality(const LowerFunction *f, const XrXirI
 }
 
 #include "xlir_lower_nullable_equality.inc.c"
-static bool lower_emit_json_owned(LowerFunction *, uint32_t, XrXirType, XrLirValue, unsigned, XrLirValue *);
-#include "xlir_lower_json_scalar_array.inc.c"
 
 static bool lower_data_union_test(LowerFunction *f, uint32_t block, XrXirType type, XrXirType member,
     XrLirValue input, XrLirValue *output) {
@@ -4476,9 +4450,6 @@ static bool lower_data_union_project(LowerFunction *f, uint32_t b, XrXirType uni
         lower_managed_copy(f, b, borrowed, output);
 }
 
-#include "xlir_lower_json_record.inc.c"
-#include "xlir_lower_json_scalar_map.inc.c"
-#include "xlir_lower_json_nullable.inc.c"
 static XrLirOp lower_atomic_op(XrXirOp op) {
     switch (op) {
     case XR_XIR_ATOMIC_NEW: return XR_LIR_ATOMIC_NEW;
@@ -4634,31 +4605,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         bool inject = op->op == XR_XIR_JSON_VALUE_INJECT;
         XrLirValue payload = {0};
         if (inject && !lower_value(f, op->args[0], &payload)) return false;
-        XrXirType type = inject ? xr_xir_operand_type(f->source, op->args[0]) : XR_XIR_UNIT;
-        if (xr_xir_json_object_type(c->source->types, op->type)) {
-            if (type == op->type) return lower_managed_copy(f, b, payload, &f->values[result]);
-            return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, true, &f->values[result]);
-        }
-        if (type == XR_XIR_JSON_VALUE)
-            return lower_managed_copy(f, b, payload, &f->values[result]);
-        if (type == XR_XIR_RUNE)
-            return lower_emit_json_owned(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
-        const XrXirTypeNode *tuple = xr_xir_tuple_signature(c->source->types, type);
-        if (tuple)
-            return lower_emit_json_tuple(f, b, tuple, payload, XIR_JSON_ENCODING_DEPTH, &f->values[result]);
-        XrXirJsonArm item = lower_json_scalar_array_arm(c, type);
-        if (item != XR_XIR_JSON_ARM_COUNT)
-            return lower_emit_json_scalar_array(f, b, item, payload, &f->values[result]);
-        XrXirJsonArm entry = lower_json_scalar_map_arm(c, type);
-        if (entry != XR_XIR_JSON_ARM_COUNT)
-            return lower_emit_json_scalar_map(f, b, entry, payload, &f->values[result]);
-        if (xr_xir_type_is_nullable(c->source->types, type) || xir_json_encoding_union(c->source->types, type) ||
-            xir_json_composite_array_element(c->source->types, type) != XR_XIR_UNIT ||
-            xir_json_record_map_element(c->source->types, type) != XR_XIR_UNIT)
-            return lower_emit_json_branch_encoder(f, b, type, payload, &f->values[result]);
-        if (xir_json_nominal_record(c->source->types, type))
-            return lower_emit_json_record(f, b, type, payload, XIR_JSON_ENCODING_DEPTH, false, &f->values[result]);
-        XrXirJsonArm arm = inject ? xr_xir_json_inject_arm(c->source->types, type) : XR_XIR_JSON_NULL_ARM;
+        XrXirJsonArm arm = inject ?
+            xr_xir_json_inject_arm(c->source->types, xr_xir_operand_type(f->source, op->args[0])) : XR_XIR_JSON_NULL_ARM;
         if (inject && !lower_sum_operand(f, b, &payload, 0)) return false;
         XrLirInstruction construct = {.op = XR_LIR_SUM_NEW, .type = c->json_scalar, .bits = arm,
             .operands = inject ? &payload : NULL, .operand_count = inject, .source = lower_source(c)};
@@ -7260,13 +7208,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
             if (optional != XR_XIR_UNIT) good = lower_define_nullable_equality(&c, optional);
         }
     }
-    for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
-        if (c.json_scalar_array_element[arm])
-            good = lower_define_json_scalar_array(&c, c.json_scalar_array_element[arm], arm);
-    for (XrXirJsonArm arm = 0; good && arm < XR_XIR_JSON_ARM_COUNT; ++arm)
-        if (c.json_scalar_map_type[arm])
-            good = lower_define_json_scalar_map(&c, c.json_scalar_map_type[arm], arm);
-    if (good && c.json_branch_encoders) good = lower_define_json_branch_encoders(&c);
     if (good && c.views && c.class_calls) good = lower_prepare_class_dispatch(&c);
     if (good) good = lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
@@ -7313,7 +7254,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     xr_lir_module_destroy(c.module);
     xr_free(c.functions);
     xr_free(c.nullable_equal);
-    xr_free(c.json_branch_encoders);
     if (c.consumed) {
         for (uint32_t f = 0; f < source->function_count; ++f) xr_free(c.consumed[f]);
         xr_free(c.consumed);

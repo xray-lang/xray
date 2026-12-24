@@ -116,7 +116,7 @@ tests/diff/cases/semantics/functions/function_type_surface.xr  # ARRAY_NEW is no
 tests/diff/cases/semantics/functions/higher_order_closures.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/functions/lambda_forms.xr  # error: generic anonymous function syntax is not yet supported by the compiler
 tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # ARRAY_NEW is not supported by LIR lowering yet
-tests/diff/cases/semantics/functions/parenthesized_function_type.xr  # invalid LIR construction argument
+tests/diff/cases/semantics/functions/parenthesized_function_type.xr  # Nullable function value is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/heap_value_yield.xr  # CALL is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/iterator_error_beats_exhaustion.xr  # CALL is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/nested_generator.xr  # generator body that registers cleanup is not supported by LIR lowering yet
@@ -134,7 +134,7 @@ tests/diff/cases/semantics/iter_order/map_set_order.xr  # error: for-in requires
 tests/diff/cases/semantics/json/json_decode_type_matrix.xr  # error: JSON record field has no admitted value decoder
 tests/diff/cases/semantics/json/json_derive_decode.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)
 tests/diff/cases/semantics/json/json_derive_struct_encode.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.EncodeError`)
-tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: JSON.value encoding for this argument type is not implemented
+tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: type argument does not prove the declared constraint: a Set has no JSON form; encode an Array of its elements
 tests/diff/cases/semantics/json/json_kind_and_object_type.xr  # error: typeName takes one value
 tests/diff/cases/semantics/json/json_parse_typed_direct.xr  # error: JSON record field has no admitted typed decoder
 tests/diff/cases/semantics/json/json_typed_root_values_map_enum.xr  # error: JSON decoding target has no admitted decoder
@@ -233,7 +233,7 @@ tests/diff/cases/semantics/stdlib/sys_threadlocal_nullable.xr  # class without a
 tests/diff/cases/semantics/stdlib/sys_threadlocal_recursive_init.xr  # error: name is not an initialized value
 tests/diff/cases/semantics/string/builtin_runtime_string_split.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.StringPatternError`)
 tests/diff/cases/semantics/string/multiconcat.xr  # error: null requires an exact nullable context
-tests/diff/cases/semantics/string/string_surface_declared_methods.xr  # error: string operation pattern declaration is inconsistent
+tests/diff/cases/semantics/string/string_surface_declared_methods.xr  # error: string member identity is not executable
 tests/diff/cases/semantics/type/is_generic_instance_target.xr  # error: is requires a closed data-union operand
 tests/diff/cases/semantics/types/fixed_width_type_tests.xr  # error: numeric cast requires a concrete numeric operand
 tests/diff/cases/semantics/types/object_shape_test_and_narrow.xr  # error: numeric cast requires a concrete nonnullable numeric target
@@ -261,7 +261,7 @@ tests/regression/11_coroutine/1125_coro_local.xr  # error: name is not an initia
 tests/regression/11_coroutine/1128_yield.xr  # error: await requires one Task without aggregation or timeout
 tests/regression/11_coroutine/1129_coro_dump.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1130_linked_scope.xr  # error: isolated scope child error aggregation is not yet admitted
-tests/regression/11_coroutine/1135_scope_child_errors.xr  # error: match arms need the same admitted type
+tests/regression/11_coroutine/1135_scope_child_errors.xr  # error: isolated scope child error aggregation is not yet admitted
 tests/regression/11_coroutine/1137_await_any_success.xr  # error: name does not resolve to an admitted nominal type
 tests/regression/11_coroutine/1138_get_result.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1139_error_isolation.xr  # error: equality requires the same declared operand type

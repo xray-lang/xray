@@ -1,0 +1,5 @@
+// A composite as a JSON value. A scalar becomes one where a value is wanted.
+@native("json_of_array", builtin)
+export fn jsonOfArray(value: Array<JSON.Value>) -> JSON.Value
+@native("json_of_object", builtin)
+export fn jsonOfObject(value: JSON.Object) -> JSON.Value

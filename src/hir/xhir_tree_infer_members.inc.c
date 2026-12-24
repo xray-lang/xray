@@ -392,6 +392,8 @@ static XrHirTypeId call_declared(HirTyper *t, XrHirId node, XrHirDefId callable,
         error = with_error(t, error, substitute_with(t, defaults_error(t, callable, &pieces), binder));
     close_pieces(t, &pieces);
     keep_types(t, node, binder);
+    if (binder->count)
+        binds_encoded(t, callable, binder);
     t->raised = error;
     return substitute_with(t, result_of(t, callable), binder);
 }

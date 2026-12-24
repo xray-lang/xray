@@ -111,13 +111,6 @@ static inline bool xir_json_direct_materialized_array(const XrXirTypes *types, X
     return xir_json_direct_array_tree_leaf(types, type) != XR_XIR_UNIT ||
         xir_json_scalar_map_array_element(types, type) != XR_XIR_UNIT;
 }
-static inline XrXirType xir_json_composite_array_element(const XrXirTypes *types, XrXirType type) {
-    XrXirType nullable = xir_json_nullable_scalar_array_element(types, type);
-    if (nullable != XR_XIR_UNIT) return nullable;
-    XrXirType element = xir_json_record_array_element(types, type);
-    if (!element) element = xir_json_scalar_map_array_element(types, type);
-    return element ? element : xir_json_nested_scalar_array_element(types, type);
-}
 static inline XrXirType xir_json_scalar_tree_payload(const XrXirTypes *types, XrXirType type) {
     XrXirType payload = xr_xir_nullable_element(types, type);
     XrXirType array = payload ? payload : type;
@@ -160,43 +153,6 @@ static inline XrXirJsonArm xr_xir_json_inject_arm(const XrXirTypes *types,XrXirT
     return XR_XIR_JSON_ARM_COUNT;
 }
 
-enum { XIR_JSON_ENCODING_DEPTH = 128, XIR_JSON_RECORD_FIELD_LIMIT = 32768,
-    XIR_JSON_UNION_MEMBER_LIMIT = UINT16_MAX / 2 };
-
-static inline const XrXirTypeNode *xir_json_encoding_union(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    if (!node || node->kind != XR_XIR_TYPE_DATA_UNION || node->parameter_count > XIR_JSON_UNION_MEMBER_LIMIT ||
-        !xr_xir_data_union_shape(types, type)) return NULL;
-    if (node->parameter_count == 2 && node->parameters[0].type == XR_XIR_I64 &&
-        xr_xir_json_scalar_array_element(types, node->parameters[1].type) == XR_XIR_F64) return node;
-    if (node->parameter_count == 2 && node->parameters[0].type == XR_XIR_STRING) {
-        XrXirType member = node->parameters[1].type;
-        XrXirType map_element = xr_xir_json_scalar_map_element(types, member);
-        if (xr_xir_json_array_type(types, member) || xr_xir_json_object_type(types, member) ||
-            xr_xir_json_scalar_array_element(types, member) != XR_XIR_UNIT ||
-            xir_json_nested_scalar_array_element(types, member) != XR_XIR_UNIT ||
-            map_element != XR_XIR_UNIT || xir_json_record_map_element(types, member) != XR_XIR_UNIT)
-            return node;
-    }
-    bool classes = xr_xir_type_is_class(types, node->parameters[0].type);
-    bool scalar = false, record = false, array = false;
-    for (uint32_t i = 0; i < node->parameter_count; ++i) {
-        XrXirType member = node->parameters[i].type;
-        if (classes) {
-            if (!xr_xir_type_is_class(types, member)) return NULL;
-        } else if (xr_xir_type_is_struct(types, member)) {
-            record = true;
-        } else if (xr_xir_json_scalar_array_element(types, member)) {
-            array = true;
-        } else if (member == XR_XIR_RUNE || xr_xir_json_implicit_scalar(member)) {
-            scalar = true;
-        } else return NULL;
-    }
-    /* The checked record carrier has up to five single-payload ordinals. */
-    if ((record && (!scalar || node->parameter_count > 5)) || (array && !record)) return NULL;
-    return node;
-}
-
 typedef enum XirJsonFieldAccess {
     XIR_JSON_FIELD_INCLUDE,
     XIR_JSON_FIELD_OMIT,
@@ -208,14 +164,4 @@ static inline XirJsonFieldAccess xir_json_encoding_field(uint32_t record_flags, 
     return (record_flags & XR_XIR_NOMINAL_DERIVE_JSON) ? XIR_JSON_FIELD_OMIT : XIR_JSON_FIELD_DENY;
 }
 
-static inline bool xir_json_nominal_record(const XrXirTypes *types, XrXirType type) {
-    return xr_xir_type_is_struct(types, type) || xr_xir_type_is_class(types, type);
-}
-
-/* The closed encoder projects fields of ordinary structs and derived classes
- * through their canonical declaration. The description borrows its fields. */
-XR_FUNC XrXirStatus xir_json_encoding_record(const XrXirCompileContext *, const XrXirTypes *,
-    XrXirType, XrXirTypeDescription *, uint32_t *flags);
-XR_FUNC XrXirStatus xir_json_encoding_closed(XrXirCompileContext *, const XrXirTypes *,
-    XrXirType input, XrXirType result, XrCompileRequestControl *);
 #endif

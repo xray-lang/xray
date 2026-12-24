@@ -76,6 +76,7 @@ static XrHirTypeId infer_specialize(HirTyper *t, XrHirId node, XrHirTypeId wante
         return 0;
     for (uint32_t i = 0; i < count; ++i)
         binder.with[binder.count - count + i] = written[i];
+    binds_encoded(t, callable, &binder);
     return named_function(t, substitute_with(t, closure_type(t, callable, result_of(t, callable),
         error_of(t, callable)), &binder), wanted);
 }

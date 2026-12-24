@@ -1,0 +1,11 @@
+// The typed fields come first, then what the document held besides them.
+struct User { id: i64; name: string }
+
+fn again<T: JSON.Encodable>(parts: JSON.WithRest<T>) throws(JSON.EncodeError) -> string {
+    return JSON.stringify(JSON.merge(parts))
+}
+
+const parts = JSON.WithRest<User>{value: User{id: 3, name: "x"}, rest: {"extra": JSON.value([1, 2]), "more": null}}
+print(try! again(parts))
+const counts: Map<string, i64> = {"a": 1}
+print(try! again(JSON.WithRest<Map<string, i64>>{value: counts, rest: {"b": true}}))

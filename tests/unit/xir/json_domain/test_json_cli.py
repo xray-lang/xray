@@ -72,6 +72,7 @@ def check_capabilities(binary: Path, work: Path) -> None:
         ("class Plain{}\n", "Plain"),
         ("import {File} from io\n", "File"),
         ("", "Map<i64, string>"),
+        ("", "Set<i64>"),
     )
     for index, (declaration, subject) in enumerate(forms):
         for marker in ("Encodable", "Decodable"):

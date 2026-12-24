@@ -1,0 +1,88 @@
+// The JSON form of a value of any type. The compiler writes the functions for
+// structs, classes, enums, tuples and unions, one for each that a program encodes.
+import { jsonOfArray, jsonOfObject } from "./value"
+
+@by_type
+export nosuspend fn jsonValue<T: JSON.Encodable>(value: T) -> JSON.Value {
+    const none: Array<JSON.Value> = []
+    return none[0]
+}
+
+@by_type(jsonValue, JSON.Value)
+nosuspend fn valueOfJson(value: JSON.Value) -> JSON.Value { return value }
+@by_type(jsonValue, bool)
+nosuspend fn valueOfBool(value: bool) -> JSON.Value { return value }
+@by_type(jsonValue, i64)
+nosuspend fn valueOfI64(value: i64) -> JSON.Value { return value }
+@by_type(jsonValue, i32)
+nosuspend fn valueOfI32(value: i32) -> JSON.Value { return value as i64 }
+@by_type(jsonValue, i16)
+nosuspend fn valueOfI16(value: i16) -> JSON.Value { return value as i64 }
+@by_type(jsonValue, i8)
+nosuspend fn valueOfI8(value: i8) -> JSON.Value { return value as i64 }
+@by_type(jsonValue, u32)
+nosuspend fn valueOfU32(value: u32) -> JSON.Value { return value as i64 }
+@by_type(jsonValue, u16)
+nosuspend fn valueOfU16(value: u16) -> JSON.Value { return value as i64 }
+@by_type(jsonValue, u8)
+nosuspend fn valueOfU8(value: u8) -> JSON.Value { return value as i64 }
+@by_type(jsonValue, f64)
+nosuspend fn valueOfF64(value: f64) -> JSON.Value { return value }
+@by_type(jsonValue, f32)
+nosuspend fn valueOfF32(value: f32) -> JSON.Value { return value as f64 }
+@by_type(jsonValue, string)
+nosuspend fn valueOfString(value: string) -> JSON.Value { return value }
+@by_type(jsonValue, rune)
+nosuspend fn valueOfRune(value: rune) -> JSON.Value { return string(value) }
+
+// What is JSON already is not copied.
+@by_type(jsonValue, JSON.Object)
+nosuspend fn valueOfObject(value: JSON.Object) -> JSON.Value { return jsonOfObject(value) }
+@by_type(jsonValue, Array<JSON.Value>)
+nosuspend fn valueOfValues(value: Array<JSON.Value>) -> JSON.Value { return jsonOfArray(value) }
+
+@by_type(jsonValue, E?)
+nosuspend fn valueOfOptional<E: JSON.Encodable>(value: E?) -> JSON.Value {
+    if (value == null) { return null }
+    return jsonValue(value)
+}
+
+// A scalar becomes a JSON value where it stands, without a call for each.
+@by_type(jsonValue, Array<i64>)
+nosuspend fn valueOfIntegers(value: Array<i64>) -> JSON.Value {
+    var made: Array<JSON.Value> = []
+    for (item in value) { made.push(item) }
+    return jsonOfArray(made)
+}
+@by_type(jsonValue, Array<f64>)
+nosuspend fn valueOfFloats(value: Array<f64>) -> JSON.Value {
+    var made: Array<JSON.Value> = []
+    for (item in value) { made.push(item) }
+    return jsonOfArray(made)
+}
+@by_type(jsonValue, Array<bool>)
+nosuspend fn valueOfBools(value: Array<bool>) -> JSON.Value {
+    var made: Array<JSON.Value> = []
+    for (item in value) { made.push(item) }
+    return jsonOfArray(made)
+}
+@by_type(jsonValue, Array<string>)
+nosuspend fn valueOfStrings(value: Array<string>) -> JSON.Value {
+    var made: Array<JSON.Value> = []
+    for (item in value) { made.push(item) }
+    return jsonOfArray(made)
+}
+
+@by_type(jsonValue, Array<E>)
+nosuspend fn valueOfArray<E: JSON.Encodable>(value: Array<E>) -> JSON.Value {
+    var made: Array<JSON.Value> = []
+    for (item in value) { made.push(jsonValue(item)) }
+    return jsonOfArray(made)
+}
+
+@by_type(jsonValue, Map<string, V>)
+nosuspend fn valueOfMap<V: JSON.Encodable>(value: Map<string, V>) -> JSON.Value {
+    var made: JSON.Object = {}
+    for (key in value.keys()) { made.set(key, jsonValue(value[key])) }
+    return jsonOfObject(made)
+}

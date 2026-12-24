@@ -207,6 +207,8 @@ static XrXirStatus json_require(JsonProof *proof, JsonObligation *result,
     if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT)
         return json_parameter(proof, result, id - XR_XIR_TYPE_PARAMETER_BASE, binding, string_key);
     if (string_key) return type == XR_XIR_STRING ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+    /* The numbers of a JSON document are i64 and f64, and u64 fits neither. */
+    if (type == XR_XIR_U64 && (proof->required & XR_XIR_CONSTRAINT_JSON_ENCODABLE)) return XR_XIR_BAD_TYPE;
     if (type == XR_XIR_BOOL || type == XR_XIR_STRING || type == XR_XIR_JSON_VALUE ||
         xr_xir_type_is_number(type)) return XR_XIR_OK;
     const XrXirTypeNode *node = xr_xir_type_node(proof->environment->types, type);
@@ -302,9 +304,6 @@ static XrXirStatus json_node(JsonProof *proof, uint32_t index) {
     switch (node->kind) {
     case XR_XIR_TYPE_NULLABLE:
     case XR_XIR_TYPE_ARRAY:
-        return json_require(proof, result, node->element, NULL, false);
-    case XR_XIR_TYPE_SET:
-        if (proof->required & XR_XIR_CONSTRAINT_JSON_DECODABLE) return XR_XIR_BAD_TYPE;
         return json_require(proof, result, node->element, NULL, false);
     case XR_XIR_TYPE_MAP: {
         XrXirStatus status = json_require(proof, result, node->element, NULL, true);

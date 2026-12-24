@@ -56,11 +56,15 @@ static XrHirTypeId nominal_type(HirTyper *t, XrHirDefId definition, const XrHirT
         count != own_parameters(t, definition) || count > HIR_BINDER_LIMIT)
         return 0;
     XrXirType types[HIR_BINDER_LIMIT] = {0};
+    HirBinder binder = {.count = count};
     for (uint32_t i = 0; i < count; ++i) {
         if (!arguments[i])
             return 0;
         types[i] = xr_hir_type_of(arguments[i]);
+        binder.with[i] = arguments[i];
     }
+    if (count)
+        binds_encoded(t, definition, &binder);
     return xr_hir_pool_nominal(t->tree, definition, kind == XR_HIR_DEF_CLASS ? XR_XIR_NOMINAL_CLASS :
         kind == XR_HIR_DEF_STRUCT ? XR_XIR_NOMINAL_STRUCT : XR_XIR_NOMINAL_ENUM, types, count);
 }

@@ -251,7 +251,7 @@ static void cold_catalog(void) {
     const char positive[] =
         "import {encode,decode} from \"./library\"\n"
         "struct Reading<T>{value:T}\n"
-        "var a=encode<Set<i64>>()\nvar b=decode<Reading<string>>()\n";
+        "var a=encode<Array<rune>>()\nvar b=decode<Reading<string>>()\n";
     const char negative[] =
         "import {decode} from \"./library\"\n"
         "struct Reading<T>{value:T}\nvar b=decode<Reading<Set<i64>>>()\n";

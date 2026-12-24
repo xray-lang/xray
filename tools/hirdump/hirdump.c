@@ -100,16 +100,54 @@ static bool dump_import(void *owner, uint32_t module, const char *specifier, uin
     return index >= 0;
 }
 
-/* The library modules are part of every program here, so none is added. What
+/* The modules of the graph as the tree takes them. */
+static bool dump_modules(DumpProgram *program) {
+    const size_t count = (size_t)program->graph->spec_count;
+    XrHirTreeModule *modules = NULL;
+    if (xr_compile_resources_calloc(program->resources, count, sizeof(*modules), (void **)&modules) !=
+        XR_COMPILE_RESOURCE_OK)
+        return false;
+    xr_compile_resources_free(program->modules);
+    program->modules = modules;
+    program->module_count = (uint32_t)count;
+    for (size_t i = 0; i < count; ++i) {
+        const XrModuleSpec *spec = &program->graph->specs[i];
+        modules[i] = (XrHirTreeModule){spec->canonical, spec->ast,
+            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL, NULL, (uint32_t)spec->host};
+        if (!spec->ast)
+            return false;
+    }
+    return true;
+}
+
+/* The file that declares members of the JSON namespace. */
+static uint32_t dump_json_file(DumpProgram *program, const char *logical) {
+    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
+    char *canonical = NULL, *error = NULL;
+    int index = -1;
+    const bool found =
+        xr_compile_module_identity_from_logical(program->resources, &authority, logical, &canonical) == XR_MODULE_OK &&
+        xr_compile_module_graph_include_stdlib_source(program->graph, authority.namespace_id, logical, &error) ==
+            XR_MODULE_OK &&
+        xr_compile_module_graph_find(program->graph, canonical, &index) == XR_MODULE_OK && index >= 0;
+    xr_compile_resources_free(error);
+    xr_compile_resources_free(canonical);
+    return found && dump_modules(program) ? (uint32_t)index + 1 : 0;
+}
+
+/* The declarations that a program names are part of every program here. What
  * the compiler calls by itself is left out. */
 static uint32_t dump_library(void *owner, uint32_t module, const char *space, const char *name,
     const XrHirTreeModule **modules, uint32_t *count) {
-    const DumpProgram *program = owner;
+    DumpProgram *program = owner;
     const char *library = space ? NULL : xir_prelude_declaration_module(name);
     (void)module;
-    (void)modules;
-    if (space && strchr(space, '/'))
-        return 0;
+    if (space && strchr(space, '/')) {
+        const uint32_t found = strncmp(space, "json/", 5) ? 0 : dump_json_file(program, space);
+        *modules = program->modules;
+        *count = program->module_count;
+        return found;
+    }
     char file[DUMP_PATH_LIMIT];
     (void)snprintf(file, sizeof(file), ":%s/%s.xr", library ? library : "", library ? library : "");
     for (uint32_t m = 0; library && m < *count; ++m) {
@@ -151,19 +189,7 @@ static bool dump_graph(DumpProgram *program) {
         return false;
     program->prelude = (uint32_t)index + 1;
     program->json = (uint32_t)json + 1;
-    size_t count = (size_t)program->graph->spec_count;
-    program->module_count = (uint32_t)count;
-    if (xr_compile_resources_calloc(program->resources, count, sizeof(*program->modules),
-            (void **)&program->modules) != XR_COMPILE_RESOURCE_OK)
-        return false;
-    for (size_t i = 0; i < count; ++i) {
-        const XrModuleSpec *spec = &program->graph->specs[i];
-        program->modules[i] = (XrHirTreeModule){spec->canonical, spec->ast,
-            spec->authority.kind == XR_MODULE_IDENTITY_STDLIB ? spec->authority.namespace_id : NULL, NULL, (uint32_t)spec->host};
-        if (!spec->ast)
-            return false;
-    }
-    return true;
+    return dump_modules(program);
 }
 
 /* A program whose imports are not here still has expressions to cover. */

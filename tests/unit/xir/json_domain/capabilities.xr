@@ -27,7 +27,7 @@ fn forwardTuple<T>() -> i64 where T: JSON.Encodable { return encodes<(T, rune)>(
 
 print(forwardEncode<i64>())
 print(forwardDecode<Array<i64>>())
-print(encodes<Set<i64>>())
+print(encodes<Array<f32>>())
 print(decodes<Map<string, Array<i64>>>())
 print(encodes<Color>())
 print(decodes<Color>())

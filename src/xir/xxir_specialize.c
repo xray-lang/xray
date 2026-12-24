@@ -554,17 +554,6 @@ static bool spec_call(SpecContext *c, uint32_t index, uint32_t i) {
          * prefix. The complete closed table rederives dynamic candidates. */
         op->immediate=c->ordinary[op->immediate];return true;
     }
-    if (op->op == XR_XIR_JSON_VALUE_INJECT && instance.count) {
-        XrXirType input = xr_xir_operand_type(&function, op->args[0]);
-        if (xir_json_nominal_record(&c->types, input) || xr_xir_type_is_nullable(&c->types, input) ||
-            xr_xir_tuple_signature(&c->types, input) || xir_json_encoding_union(&c->types, input) ||
-            xir_json_composite_array_element(&c->types, input) != XR_XIR_UNIT ||
-            xir_json_record_map_element(&c->types, input) != XR_XIR_UNIT)
-            c->diagnostic.status = spec_nominal_fields(c);
-        if (c->diagnostic.status == XR_XIR_OK)
-            c->diagnostic.status = xir_json_encoding_closed(&c->remaining, &c->types, input, op->type, c->control);
-        if (c->diagnostic.status != XR_XIR_OK) return false;
-    }
     if (op->op == XR_XIR_INVOKE_JSON_PARSE) {
         uint32_t reader, argument_count;
         c->diagnostic.status = xir_json_codec_dispatch(c->source, &c->types, c->source_artifact->construction,

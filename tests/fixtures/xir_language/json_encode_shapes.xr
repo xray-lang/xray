@@ -1,0 +1,36 @@
+// The JSON form of a type follows its shape, also in another module and in a
+// function that only knows that the type has one.
+import { Pair, Level, Entry, textOf } from "./lib/json_shapes"
+
+struct Reading { id: i64; name: string; ratio: f32; big: u32; mark: rune; note: string? }
+struct Names<K: Hashable, V> { items: Map<K, V> }
+@derive(JSON)
+class Base { x: i64; init(x: i64) { this.x = x } }
+@derive(JSON)
+class Derived extends Base { c: string; init() { super(7); this.c = "x" } }
+type Wire = i64 | string | Reading
+
+fn main() throws(JSON.EncodeError) {
+    const reading = Reading{id: 1, name: "a\"b", ratio: 1.5 as f32, big: 7 as u32, mark: 'z', note: null}
+    print(JSON.stringify(reading))
+    print(textOf(reading))
+    print(textOf(Pair<i64, Level>{left: 1, right: Level.High, many: [1, 2]}))
+    print(textOf(Pair<string?, (i64, bool)>{left: null, right: (3, true), many: ["q", null]}))
+    print(textOf(Names<string, i64>{items: {"k": 5}}))
+    print(textOf([Entry(1), Entry(2)]))
+    print(JSON.stringify(Derived()))
+    print(JSON.stringify((1, "x", Level.Low)))
+    const wire: Wire = reading
+    print(textOf(wire))
+    const mixed: Array<i64 | string> = [1, "two"]
+    print(textOf(mixed))
+    const gaps: Array<i64?> = [1, null]
+    print(JSON.stringify(gaps))
+    const narrow: Array<u8> = [1, 255]
+    print(JSON.stringify(narrow))
+    const nested: Map<string, Reading> = {"r": reading}
+    print(JSON.stringify(nested, 1))
+    const value = JSON.value([1, 2.5, null, true, JSON.value({"a": "b"})])
+    print(textOf(value))
+}
+try! main()

@@ -448,7 +448,8 @@ def run_json_public_controls(args, work):
         "encode-absent-private-field": (b'struct R { private x: i64 }\n'
                                          b'const value: R? = null\n'
                                          b'print(try! JSON.stringify(value))\n',
-                                         b"JSON encoding requires an accessible field"),
+                                         b"type argument does not prove the declared constraint: "
+                                         b"JSON encoding of private fields requires @derive(JSON)"),
         "decode-nested-json-array": (b'struct R { items: Array<Array<JSON.Value>> }\n'
                                      b'const items: Array<JSON.Value> = [JSON.value<Array<JSON.Value>>([1])]\n'
                                      b'const input: JSON.Object = {"items": JSON.value(items)}\n'
@@ -684,7 +685,7 @@ def run_cold_json_require_path(args, work, fixtures_to_run):
 def run_cold_json_edit_path(args, work):
     case = work / "cold-json-edit"
     root = case / "stdlib"
-    paths = ("json/path-editing.xr", "json/types.xr")
+    paths = ("json/path-editing.xr", "json/types.xr", "json/value.xr")
     for name in paths:
         target = root / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -708,16 +709,23 @@ def run_cold_json_edit_path(args, work):
     require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
 
 
+def copy_json_merge_sources(args, namespace):
+    sources = [namespace / name for name in ("merge-rest.xr", "types.xr", "typed-encoding.xr", "value.xr")]
+    for source in sources:
+        shutil.copyfile(args.source_root / "stdlib/json" / source.name, source)
+    return sources
+
+
 def run_cold_json_merge_rest(args, work):
     case = work / "cold-json-merge"
     root = case / "stdlib"
     namespace = root / "json"
     namespace.mkdir(parents=True)
-    provider = namespace / "merge-rest.xr"
-    shutil.copyfile(args.source_root / "stdlib/json/merge-rest.xr", provider)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
-    packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-merge", env=env)
-    provider.rename(case / "removed-provider.xr")
+    sources = copy_json_merge_sources(args, namespace)
+    packet, digest = produce_cold_packet(args, case, root, sources[0], mode="cold-produce-merge", env=env)
+    for source in sources:
+        source.rename(case / f"removed-{source.name}")
     fixture = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_merge_rest.xr"
     consumer = namespace / fixture.name
     shutil.copyfile(fixture, consumer)
@@ -1399,7 +1407,7 @@ def run_json_generic_readonly_f64_map_class_rest(args, work):
     run_json_class_forwarder_case(args, work / "readonly-f64-map-class",
                                  fixtures / "readonly_f64_map_class_generic_rest_reader.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(),
-                                 unowned=mutable, denial=b"library nominal declaration is outside selected module closure",
+                                 unowned=mutable, denial=denial,
                                  reader="rest-forwarder")
     run_json_public_panic(args, work / "late-map-member", "readonly_f64_map_class_generic_rest_range_reject",
                           b"[Uncaught Panic] E0446: try! failed: ParseError.OutOfRange")
@@ -1884,7 +1892,8 @@ def run_json_generic_encode_controls(args, work):
     consumer_directory = root / "json"
     sources = {
         "unbounded": (b"fn invalid<T>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-                      b"print(invalid(21))\n", b"generic JSON encoding requires a declared JSON.Encodable bound"),
+                      b"print(invalid(21))\n", b"type argument does not prove the declared constraint: "
+                      b"the type parameter needs the bound JSON.Encodable"),
         "implicit": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return value }\n"
                      b"print(invalid(21))\n", b"JSON composite conversion requires explicit JSON.value"),
         "shadow": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value {\n"
@@ -1916,7 +1925,7 @@ def run_json_generic_encode_controls(args, work):
             b"fn encodable<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b"struct Hidden { private label: string }\n"
             b'print(encodable<string | Hidden>("typed"))\n',
-            b"type argument does not prove the declared constraint"),
+            b"type argument does not prove the declared constraint: JSON encoding of private fields requires @derive(JSON)"),
         "named-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                        b"struct Report { label: string; rate: f64 }\n"
                                        b'print(decoded<string | Map<string, Report>>("typed"))\n',
@@ -2082,12 +2091,12 @@ def run_json_generic_record_encoding(args, work):
         "underived-private": (
             b"struct Hidden { private value: i64; init(value: i64) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-            b"print(box(Hidden(7)))\n", b"type argument does not prove the declared constraint"),
+            b"print(box(Hidden(7)))\n", b"type argument does not prove the declared constraint: JSON encoding of private fields requires @derive(JSON)"),
         "underived-private-array": (
             b"struct Hidden { private value: string; init(value: string) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b'const values: Array<Hidden> = [Hidden("private")]\nprint(box(values))\n',
-            b"type argument does not prove the declared constraint"),
+            b"type argument does not prove the declared constraint: JSON encoding of private fields requires @derive(JSON)"),
         "underived-private-map": (
             b'import {box} from "./public_generic_encode_provider"\n'
             b'import {makeReport} from "./public_generic_record_encode_provider"\n'
@@ -2096,7 +2105,7 @@ def run_json_generic_record_encoding(args, work):
             b"    assert(reference.zeta.value == 1)\n"
             b'    const values: Map<string, Hidden> = {"a": Hidden("private")}\n'
             b"    print(box(values))\n}\nverify()\n",
-            b"type argument does not prove the declared constraint"),
+            b"type argument does not prove the declared constraint: JSON encoding of private fields requires @derive(JSON)"),
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)
@@ -2144,13 +2153,13 @@ def run_json_generic_class_encoding(args, work):
         "underived-class": (
             b"class Plain { value: i64; init(value: i64) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-            b"print(box(Plain(7)))\n", b"type argument does not prove the declared constraint"),
+            b"print(box(Plain(7)))\n", b"type argument does not prove the declared constraint: JSON encoding of a class requires @derive(JSON)"),
         "underived-union-member": (
             b'import {box} from "./public_generic_encode_provider"\n'
             b'import {Display} from "./public_generic_class_encode_provider"\n'
             b"class Plain { value: i64; init(value: i64) { this.value = value } }\n"
             b"fn attempt(value: Display | Plain) { print(box(value)) }\n"
-            b"attempt(Plain(7))\n", b"type argument does not prove the declared constraint"),
+            b"attempt(Plain(7))\n", b"type argument does not prove the declared constraint: JSON encoding of a class requires @derive(JSON)"),
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)
@@ -2183,45 +2192,45 @@ def run_json_generic_merge_controls(args, work):
     namespace.mkdir(parents=True)
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     provider = namespace / "generic_merge_reader.xr"
-    merge, types = namespace / "merge-rest.xr", namespace / "types.xr"
     shutil.copyfile(fixtures / provider.name, provider)
-    for dependency in (merge, types):
-        shutil.copyfile(args.source_root / "stdlib/json" / dependency.name, dependency)
+    sources = copy_json_merge_sources(args, namespace)
     env = dict(os.environ, XRAY_STDLIB_PATH=str(root))
     packet, digest = produce_cold_packet(args, case, root, provider, mode="cold-produce-generic-merge", env=env)
-    for removed in (provider, merge, types):
+    for removed in (provider, *sources):
         removed.rename(case / removed.name)
     consumer = namespace / (fixture + ".xr")
     shutil.copyfile(fixtures / consumer.name, consumer)
     expected = (fixtures / consumer.with_suffix(".out").name).read_bytes()
     run_cold_pair(args, case / "consumer", "cold-generic-merge", root, packet, digest, consumer, expected, env=env)
 
-    controls = work / "nonobject-targets"
+    # What is merged has to be an object when it runs, whatever its type is.
+    controls = work / "object-targets"
     controls.mkdir()
     shutil.copyfile(fixtures / provider.name, controls / provider.name)
-    for name, carrier, value in (
-        ("scalar", "i64", "7"), ("array", "Array<i64>", "[7]"),
-        ("typed_map", "Map<string,i64>", '{"a": 1}'),
-        ("dynamic_value", "JSON.Value", 'JSON.value<JSON.Object>({"a": 1})'),
-        ("nullable_record", "Item?", "null"),
+    refused = b"[Uncaught Panic] E0445: JSON.merge: the typed value is not an object"
+    for name, carrier, value, merged in (
+        ("scalar", "i64", "7", None), ("array", "Array<i64>", "[7]", None),
+        ("nullable_record", "Item?", "null", None),
+        ("typed_map", "Map<string,i64>", '{"a": 1}', b'{"a": 1}\n'),
+        ("dynamic_value", "JSON.Value", 'JSON.value<JSON.Object>({"a": 1})', b'{"a": 1}\n'),
     ):
         source = controls / (name + ".xr")
         source.write_text('import {recompose} from "./generic_merge_reader"\n'
                           'struct Item { a: i64 }\nfn verify() {\n'
                           f'    const parts = JSON.WithRest<{carrier}>{{value: {value}, rest: {{}}}}\n'
                           '    print(JSON.value(recompose(parts)))\n}\nverify()\n', encoding="utf-8")
-        output = controls / (name + ".c")
-        for label, command in (("vm", [args.binary, "run", source]),
-                               ("emit", [args.binary, "build", "--c-only", source, "-o", output])):
-            rejected = invoke(controls, f"{name}-{label}", command)
-            require(rejected == (1, b"", b"source specialization failed (3)\n") and not output.exists(), rejected)
         cold = namespace / source.name
         shutil.copyfile(source, cold)
-        rejected = invoke(controls, f"{name}-cold", [args.driver, "cold-generic-merge", root, packet, digest,
-                          namespace, cold, output, "both"], env=env)
+        binary = controls / (name + (".exe" if os.name == "nt" else ""))
+        build_public_json_document(args, controls, source, binary)
+        results = [invoke(controls, f"{name}-vm", [args.binary, "run", source]),
+                   invoke(controls, f"{name}-native", [binary]),
+                   invoke(controls, f"{name}-cold", [args.driver, "cold-generic-merge", root, packet, digest,
+                          namespace, cold, controls / (name + ".c"), "vm"], env=env)]
         cold.unlink()
-        require(rejected[:2] == (2, b"") and rejected[2].startswith(b"specialize: 3\n") and
-                not output.exists(), rejected)
+        for result in results:
+            require(result == (0, merged, b"") if merged else
+                    result[:2] == (1, b"") and result[2].splitlines()[0] == refused, (name, result))
     require(set(root.rglob("*.xr")) == {consumer}, root)
 
 

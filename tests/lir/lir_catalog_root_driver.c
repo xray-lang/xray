@@ -29,9 +29,26 @@ static const CatalogPath parse_paths[] = {
     {"json", "json/types.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
     {"json", "json/dynamic-document.xr"},
+    {"json", "json/value.xr"},
     {"json", "json/path-require.xr"},
 };
 enum { parse_path_count = sizeof(parse_paths) / sizeof(*parse_paths) - 1 };
+
+/* A package carries the functions that the compiler wrote for its types. Such
+ * a module is named after its text, so a closure cannot list it. */
+enum { catalog_written_limit = 8, catalog_written_name = 40,
+    catalog_written_prefix = sizeof("memory-module-v1:id=40:") - 1 };
+static bool catalog_written(const XrXirSourceModule *module) {
+    static const char name[] = "memory-module-v1:id=40:written-";
+    return module->name_length == catalog_written_prefix + catalog_written_name && !memcmp(module->name, name, sizeof(name) - 1);
+}
+static size_t catalog_written_count(const XrXirModule *module) {
+    size_t count = 0;
+    for (uint32_t m = 0; m < module->declarations->module_count; ++m)
+        count += catalog_written(&module->declarations->modules[m]);
+    CHECK(count <= catalog_written_limit);
+    return count;
+}
 
 static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirModule *module,
     const CatalogPath *paths, size_t count, const char *physical, const char *bound,
@@ -44,7 +61,7 @@ static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirMo
         char *canonical = NULL;
         CHECK(xr_compile_module_identity_from_logical(context->resources, &origin, paths[i].logical,
             &canonical) == XR_MODULE_OK);
-        for (size_t ordinal = 0; ordinal < count; ++ordinal) {
+        for (size_t ordinal = 0; ordinal < module->declarations->module_count; ++ordinal) {
             const XrXirSourceModule *actual = &module->declarations->modules[ordinal];
             if (actual->name_length == strlen(canonical) &&
                 !memcmp(actual->name, canonical, actual->name_length))
@@ -52,7 +69,14 @@ static void bind_catalog_paths(const XrXirCompileContext *context, const XrXirMo
         }
         xr_compile_resources_free(canonical);
     }
-    for (size_t i = 0; i < count; ++i) {
+    static char names[catalog_written_limit][catalog_written_name + 1];
+    for (size_t i = 0, written = 0; i < module->declarations->module_count; ++i) {
+        const XrXirSourceModule *actual = &module->declarations->modules[i];
+        if (!catalog_written(actual)) continue;
+        memcpy(names[written], actual->name + catalog_written_prefix, catalog_written_name);
+        bindings[i] = (XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_MEMORY, names[written++], NULL}, NULL};
+    }
+    for (size_t i = 0; i < module->declarations->module_count; ++i) {
         if (!bindings[i].authority.namespace_id) {
             const XrXirSourceModule *actual = &module->declarations->modules[i];
             fprintf(stderr, "No Catalog binding for %.*s\n", (int)actual->name_length, actual->name);
@@ -133,6 +157,7 @@ static const CatalogPath cold_dynamic_paths[] = {
     {"json", "json/lexical-string.xr"},
     {"json", "json/number-decoding.xr"},
     {"json", "json/types.xr"},
+    {"json", "json/value.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
     {"json", "json/path-require.xr"},
 };
@@ -177,12 +202,14 @@ static const CatalogPath cold_rest_parse_paths[] = {
     {"json", "json/syntax.xr"},
     {"json", "json/lexical-string.xr"},
     {"json", "json/types.xr"},
+    {"json", "json/value.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
 };
 
 static const CatalogPath cold_edit_paths[] = {
     {"json", "json/path-editing.xr"},
     {"json", "json/types.xr"},
+    {"json", "json/value.xr"},
 };
 
 static const CatalogPath cold_encode_paths[] = {
@@ -190,6 +217,8 @@ static const CatalogPath cold_encode_paths[] = {
     {"json", "json/types.xr"},
     {"json", "json/float-encoding.xr"},
     {"json", "json/string-encoding.xr"},
+    {"json", "json/typed-encoding.xr"},
+    {"json", "json/value.xr"},
     {"prelude", "prelude/builtin_symbols.def"},
     {"json", "json/public_generic_encode_provider.xr"},
     {"json", "json/public_generic_record_encode_provider.xr"},
@@ -219,8 +248,13 @@ static void cold_produce(const XrXirCompileContext *context, const char *root,
     CHECK(source_check(context, &authority, entry, root, XR_XIR_LIBRARY, NULL, NULL, &source) == XR_XIR_OK);
     const XrXirModule *module = xr_xir_compile_artifact_module(source.checked);
     CHECK(module && module->declarations);
-    if (module->declarations->module_count != count)
+    count += catalog_written_count(module);
+    if (module->declarations->module_count != count) {
         fprintf(stderr, "Cold module count is %u, expected %zu\n", module->declarations->module_count, count);
+        for (uint32_t m = 0; m < module->declarations->module_count; ++m)
+            fprintf(stderr, "  %.*s\n", (int)module->declarations->modules[m].name_length,
+                module->declarations->modules[m].name);
+    }
     CHECK(module->declarations->module_count == count);
     /* Emit the independent opcode coordinates so a packet test can remove a
      * required panic point even when other instructions share its source span. */
@@ -346,7 +380,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     const size_t dynamic_count = sizeof(cold_dynamic_paths) / sizeof(*cold_dynamic_paths);
     size_t module_count = stringable || produce_stringable ? sizeof(cold_stringable_paths) / sizeof(*cold_stringable_paths) :
         rest_parser ? sizeof(cold_rest_parse_paths) / sizeof(*cold_rest_parse_paths) :
-        json_merge ? (generic_merge || produce_generic_merge ? 5 : 3) :
+        json_merge ? (generic_merge || produce_generic_merge ? 7 : 6) :
         path_editor ? sizeof(cold_edit_paths) / sizeof(*cold_edit_paths) :
         object || produce_object ? sizeof(cold_object_paths) / sizeof(*cold_object_paths) :
         encode || produce_encode ? sizeof(cold_encode_paths) / sizeof(*cold_encode_paths) -
@@ -399,7 +433,7 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
     else CHECK(status == XR_XIR_OK && checked);
     const char *logical = format ? "time/plain_scalar_format.xr" : (map || reject_map) ?
         "time/plain_map.xr" : assertion_module;
-    XrXirLibraryModuleInput bindings[sizeof(forwarder_paths) / sizeof(*forwarder_paths)] = {0};
+    XrXirLibraryModuleInput bindings[sizeof(forwarder_paths) / sizeof(*forwarder_paths) + catalog_written_limit] = {0};
     char core_namespace[256];
     if (json || stringable) {
         CHECK(module_count <= sizeof(bindings) / sizeof(*bindings));
@@ -407,8 +441,10 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
         /* Older scalar packets precede the dynamic reader dependency. */
         if (parse && module && module->declarations && module->declarations->module_count == module_count - 1)
             --module_count;
-        CHECK(module && module->declarations && module->declarations->module_count == module_count);
-        CatalogPath merge_paths[5], class_paths[sizeof(cold_encode_paths) / sizeof(*cold_encode_paths)];
+        CHECK(module && module->declarations);
+        const size_t written = catalog_written_count(module);
+        CHECK(module->declarations->module_count == module_count + written);
+        CatalogPath merge_paths[7], class_paths[sizeof(cold_encode_paths) / sizeof(*cold_encode_paths)];
         if (class_encode) {
             memcpy(class_paths, cold_encode_paths, sizeof(class_paths));
             class_paths[module_count - 1] = (CatalogPath){"json", "json/public_generic_class_encode_provider.xr"};
@@ -421,10 +457,13 @@ static int cold_command(const XrXirCompileContext *context, int argc, char **arg
             /* An expectation throws the failure declared by the prelude. */
             merge_paths[2] = (CatalogPath){"prelude", "prelude/builtin_symbols.def"};
             merge_paths[3] = (CatalogPath){"json", "json/types.xr"};
-            merge_paths[4] = cold_generic_merge_provider;
+            merge_paths[4] = (CatalogPath){"json", "json/typed-encoding.xr"};
+            merge_paths[5] = (CatalogPath){"json", "json/value.xr"};
+            merge_paths[6] = cold_generic_merge_provider;
             paths = merge_paths;
         }
         bind_catalog_paths(context, module, paths, module_count, physical, physical, bindings);
+        module_count += written;
     } else {
         bindings[0] = (XrXirLibraryModuleInput){{XR_MODULE_IDENTITY_STDLIB, "time", physical}, logical};
     }

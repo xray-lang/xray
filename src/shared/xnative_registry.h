@@ -30,6 +30,8 @@ typedef enum XrNativeValue {
     XR_NATIVE_VALUE_HANDLER /* escaping fn(), which the operation keeps */,
     XR_NATIVE_VALUE_BYTE_VIEW /* Slice<u8> */, XR_NATIVE_VALUE_MUT_BYTE_VIEW /* MutSlice<u8> */,
     XR_NATIVE_VALUE_BUFFER_REF /* ref Buffer, the class of the declaring module that owns a byte storage */,
+    XR_NATIVE_VALUE_JSON /* JSON.Value */, XR_NATIVE_VALUE_JSON_ARRAY /* Array<JSON.Value> */,
+    XR_NATIVE_VALUE_JSON_OBJECT /* JSON.Object */,
     /* An instance of a native class or a pointer into byte storage adds its
      * storage identity. */
     XR_NATIVE_VALUE_CLASS = 64

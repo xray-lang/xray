@@ -1405,6 +1405,7 @@ static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, S
 #include "xxir_source_flow.inc.c"
 static XrXirStatus source_json_class_argument(SourceContext *, SourceNode *, const XrXirProofContext *,
     uint32_t forwarder, uint32_t parameter, XrXirType);
+#include "xxir_source_json_refusal.inc.c"
 static bool source_instantiation_prove(SourceContext *ctx, SourceNode *node,
     XrXirDeclarationContext callee, SourceSubstitution substitution) {
     XrXirDeclarations declarations;
@@ -1421,10 +1422,12 @@ static bool source_instantiation_prove(SourceContext *ctx, SourceNode *node,
             callee.kind == XR_XIR_CONTEXT_FUNCTION &&
             xir_json_constructor_reader_schema(&ctx->types, substitution.types[i]))
             status = source_json_class_argument(ctx, node, &context, callee.declaration, i, substitution.types[i]);
-        if (status == XR_XIR_OK)
-            status = xr_xir_compile_type_access(&ctx->compile, &view, ctx->function, substitution.types[i]);
         if (status != XR_XIR_OK)
-            return source_fail(ctx,node,status,"type argument does not prove the declared constraint");
+            return source_constraint_failure(ctx, node, callee, i, substitution.types[i], status);
+        status = xr_xir_compile_type_access(&ctx->compile, &view, ctx->function, substitution.types[i]);
+        if (status != XR_XIR_OK)
+            return source_fail(ctx, node, status,
+                "type argument does not prove the declared constraint: another module declares the type and does not export it");
     }
     return true;
 }
@@ -1456,8 +1459,6 @@ static bool source_instantiation(SourceContext *ctx, SourceNode *node, XrXirDecl
 }
 #include "xxir_source_arguments.inc.c"
 #include "xxir_source_tuple.inc.c"
-static bool source_json_encoding_operand(SourceContext *, SourceNode *, SourceValue *);
-static bool source_json_encode_record(SourceContext *, SourceNode *, SourceValue, unsigned, SourceValue *);
 static bool source_json_carrier(SourceContext *, SourceNode *, SourceValue *);
 #include "xxir_source_tree_types.inc.c"
 #include "xxir_source_call_plan.inc.c"
@@ -1635,7 +1636,8 @@ static bool source_module_dependency(SourceContext *, uint32_t, uint32_t);
 /* A declaration of the library can stand for one instruction instead of a function. */
 static bool source_native_instruction(const XrNativeEntry *entry, XrXirInstruction *instruction) {
     static const struct { const char *symbol; XrXirOp op; int64_t immediate; } instructions[] = {
-        {"string_replace_first", XR_XIR_STRING_REPLACE, 0}, {"string_replace_every", XR_XIR_STRING_REPLACE, 1}};
+        {"string_replace_first", XR_XIR_STRING_REPLACE, 0}, {"string_replace_every", XR_XIR_STRING_REPLACE, 1},
+        {"json_of_array", XR_XIR_JSON_VALUE_INJECT, 0}, {"json_of_object", XR_XIR_JSON_VALUE_INJECT, 0}};
     if (!entry || !(entry->flags & XR_NATIVE_ENTRY_BUILTIN)) return false;
     for (size_t i = 0; i < sizeof(instructions) / sizeof(*instructions); ++i) {
         if (strcmp(entry->symbol, instructions[i].symbol)) continue;
@@ -1659,9 +1661,6 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},
             matches ? 1 : 0,{0}},value);
     }
-    const bool encoding = source_is_call(ctx, node) && ctx->json_encode_module &&
-        ctx->identities[target->index].module + 1 == ctx->json_encode_module &&
-        source_json_member(ctx, source_call_expr_form(ctx, node).callee, "stringify");
     const bool path_reader = source_is_call(ctx, node) && ctx->json_dynamic_module &&
         ctx->identities[target->index].module + 1 == ctx->json_dynamic_module;
     const bool path_get = path_reader && source_json_member(ctx, source_call_expr_form(ctx, node).callee, "get");
@@ -1674,7 +1673,7 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
         target->index == ctx->json_parse.caller && source_json_member(ctx, source_call_expr_form(ctx, node).callee, "parse");
     SourceJsonClassSchema *classes = NULL;
     SourceDirectRequest direct={.function=target->index,
-        .json_encoding=encoding,.json_path_root=path_root,.json_path_projection=path_get || path_require,
+        .json_path_root=path_root,.json_path_projection=path_get || path_require,
         .json_parse_classes=lexical_parse ? &classes : NULL};
     SourceDirectArguments prepared={0};
     if (!source_direct_arguments(ctx,node,&direct,&prepared)) return false;
@@ -1713,11 +1712,15 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
             return source_json_parse_closed_record(ctx, node, &prepared, value);
         return source_json_parse_record(ctx, node, &prepared, classes, value);
     }
-    if (source_native_instruction(fact, &call_op))
-        return source_query_reference(ctx, reference, binding, target, XR_XIR_SOURCE_CALL) &&
-            source_direct_call_signature(ctx, node, target->index, &prepared, reference_before) &&
-            source_hir_call_native_finish(ctx, prepared.signature) &&
-            source_recipe_group(ctx, call_op, prepared.values, fact->parameter_count, value);
+    if (source_native_instruction(fact, &call_op)) {
+        if (!source_query_reference(ctx, reference, binding, target, XR_XIR_SOURCE_CALL) ||
+            !source_direct_call_signature(ctx, node, target->index, &prepared, reference_before) ||
+            !source_hir_call_native_finish(ctx, prepared.signature)) return false;
+        if (xr_xir_op_uses_operand_table(call_op.op))
+            return source_recipe_group(ctx, call_op, prepared.values, fact->parameter_count, value);
+        for (uint32_t i = 0; i < fact->parameter_count; ++i) call_op.args[i] = prepared.values[i].id;
+        return source_recipe_record(ctx, call_op, value);
+    }
     return source_type_arguments(ctx,node,prepared.substitution.types,prepared.substitution.count,&call_op) &&
         source_query_reference(ctx,reference,binding,target,XR_XIR_SOURCE_CALL) &&
         source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
@@ -1805,32 +1808,6 @@ static bool source_json_string_map_construct(SourceContext *ctx, SourceNode *nod
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_NEW,.type=type}, vectors, 2, value);
 }
 
-static SourceName *source_json_encoder(SourceContext *ctx, SourceNode *member) {
-    SourceName *error = source_json_nominal(ctx, "JSON", "EncodeError");
-    SourceName *writer = source_json_declaration(ctx, ctx->json_encode_module, "jsonWriteDocument");
-    if (error && writer && writer->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, writer)) {
-        uint32_t index = writer->index;
-        const XrXirFunction *function = &ctx->functions[index];
-        if (function->parameter_count == 2 && function->parameters[0] == XR_XIR_JSON_VALUE &&
-            function->parameters[1] == XR_XIR_I64 && function->result == XR_XIR_STRING &&
-            function->error_type == error->type && !function->consume_parameter_count &&
-            !function->escaping_parameter_count && !ctx->generics[index].parameter_count) {
-            const XrXirDefaultBinding *value = NULL, *indent = NULL;
-            if (!source_default_binding_get(ctx, member, index, 0, &value) ||
-                !source_default_binding_get(ctx, member, index, 1, &indent)) return NULL;
-            XrXirTypedSignatureInput signature = {.family=XR_XIR_TYPED_CALL_FUNCTION,.function=index,.count=2};
-            XrXirTypedCallDeclarationNames names = {0};
-            XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
-            if (status == XR_XIR_OK && !value && indent && names.count == 2 && names.parameters &&
-                names.parameters[0].length == 5 && names.parameters[1].length == 6 &&
-                source_span_same(ctx, member, names.parameters[0].bytes, "value", 5) &&
-                source_span_same(ctx, member, names.parameters[1].bytes, "indent", 6)) return writer;
-        }
-    }
-    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON.stringify requires its exported document encoder");
-    return NULL;
-}
-
 static SourceName *source_json_path_declaration(SourceContext *ctx, SourceNode *member,
     uint32_t owner, const char *name, XrXirType result, XrXirType error) {
     SourceName *target = source_json_declaration(ctx, owner, name);
@@ -1872,7 +1849,6 @@ static SourceName *source_json_callable(SourceContext *ctx, SourceNode *member) 
     SourceMemberAccessForm access = source_member_access_form(ctx, member);
     if (!access.object || !source_is_name(access.object) ||
         !source_text_same(ctx, member, source_variable_form(ctx, access.object).name, "JSON")) return NULL;
-    if (source_json_member(ctx, member, "stringify")) return source_json_encoder(ctx, member);
     if (source_json_member(ctx, member, "containsPath")) return source_json_path_reader(ctx, member, false);
     if (source_text_same(ctx, member, access.name, "parse")) {
         if (!source_json_namespace_available(ctx)) return NULL;
@@ -1931,21 +1907,15 @@ static SourceName *source_json_callable(SourceContext *ctx, SourceNode *member) 
 }
 #include "xxir_source_json_record_parse.inc.c"
 #include "xxir_source_json_parse_rest.inc.c"
-static bool source_json_value_call(SourceContext *ctx, SourceNode *node, SourceValue *value) {
-    if (!source_json_value_arguments(ctx, node)) return false;
-    SourceCallExprForm call = source_call_expr_form(ctx, node);
-    SourceExpectedType parameter = {0};
-    if (call.type_arg_count) {
-        parameter.present = true;
-        if (!source_type(ctx, call.type_args[0], &parameter.type)) return false;
-    }
-    SourceNode *argument = call.arguments[0];
-    SourceValue input;
-    if ((!parameter.present && !source_known_type(ctx, argument, &parameter)) ||
-        !source_expression(ctx, argument, parameter, &input)) return false;
-    if (!source_json_encoding_operand(ctx, argument, &input)) return false;
-    *value = input;
-    return true;
+/* A JSON object, or a value already, where a JSON value is wanted. */
+static bool source_json_carrier(SourceContext *ctx, SourceNode *site, SourceValue *input) {
+    XrXirTypedConversion conversion;
+    const SourceExpectedType expected = {.present=true,.type=XR_XIR_JSON_VALUE};
+    const char *reason = NULL;
+    XrXirStatus status = source_conversion_check_bound(ctx, site, input->type, expected, false, true,
+        &conversion, &reason);
+    return status == XR_XIR_OK ? source_conversion_emit(ctx, &conversion, input) :
+        source_fail(ctx, site, status, reason);
 }
 static bool source_json_projection_argument(SourceContext *ctx, SourceNode *site, SourceValue *input) {
     const SourceExpectedType expected = {.present=true,.type=XR_XIR_JSON_VALUE};
@@ -2240,7 +2210,6 @@ static bool source_json_require_call(SourceContext *ctx, SourceNode *node,
 }
 
 #include "xxir_source_json_edit.inc.c"
-#include "xxir_source_json_merge.inc.c"
 static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType result_context, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.arg_count < 0 || call.arg_count > 65536 || call.type_arg_count < 0 ||
@@ -2330,8 +2299,9 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
         SourceName *json = source_json_callable(ctx, callee);
         if (json) return source_function_call(ctx, node, json, json, value);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
-        if (source_json_member(ctx, callee, "value"))
-            return source_json_value_call(ctx, node, value);
+        if (source_json_member(ctx, callee, "value") || source_json_member(ctx, callee, "stringify") ||
+            source_json_member(ctx, callee, "merge"))
+            return source_library_member_call(ctx, node, NULL, (SourceSubstitution){0}, value);
         if (source_json_member(ctx, callee, "get"))
             return source_json_get_call(ctx, node, result_context, value);
         if (source_json_member(ctx, callee, "require"))
@@ -2342,8 +2312,6 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             return source_json_edit_call(ctx, node, true, value);
         if (source_json_member(ctx, callee, "parseWithRest"))
             return source_json_parse_rest_call(ctx, node, result_context, value);
-        if (source_json_member(ctx, callee, "merge"))
-            return source_json_merge_call(ctx, node, value);
         if (source_json_member(ctx, callee, "decode"))
             return source_json_decode_call(ctx, node, result_context, false, value);
         if (source_json_member(ctx, callee, "decodeObject"))
@@ -3521,7 +3489,6 @@ static bool source_loop_exit(SourceContext *ctx, SourceNode *node) {
 #include "xxir_source_iteration.inc.c"
 #include "xxir_source_json_record_array.inc.c"
 #include "xxir_source_json_record_decode.inc.c"
-#include "xxir_source_json_encoding.inc.c"
 #include "xxir_source_catch.inc.c"
 static bool source_unreachable_statement(SourceContext *ctx, SourceNode *node);
 #include "xxir_source_statements.inc.c"
@@ -3642,7 +3609,9 @@ static bool source_native_declaration(SourceContext *ctx, SourceNode *node, XrXi
     SourceFunctionDeclForm decl = source_function_decl_form(ctx, node);
     if (ctx->graph->specs[ctx->module].authority.kind != XR_MODULE_IDENTITY_STDLIB)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "@native declares only functions of the standard library");
-    if (source_is_exported(ctx, node) || decl.attr_count != 1 || decl.type_param_count ||
+    /* A builtin declaration stands for an instruction and names no runtime entry. */
+    if ((source_is_exported(ctx, node) && !(decl.native->native & XR_NATIVE_ENTRY_BUILTIN)) ||
+        decl.attr_count != 1 || decl.type_param_count ||
         source_any_default(ctx, decl.params, decl.param_count) || decl.throws_clause.syntax != XR_THROWS_OMITTED ||
         decl.is_unsafe || decl.is_nosuspend)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,

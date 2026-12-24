@@ -2,25 +2,29 @@ import {jsonFrameStep, jsonWhitespaceEnd, jsonKeyCompleted} from "./syntax"
 import {jsonStringAt} from "./string-decoding"
 import {jsonIntegerAt} from "./number-decoding"
 import {jsonFloat} from "./float-decoding"
+import {jsonOfArray, jsonOfObject} from "./value"
 
 // The value of the scalar token at start..end, which the scanner has accepted.
 // Null means that a number is out of range.
 fn scalarAt(bytes: Array<u8>, start: i64, end: i64) -> JSON.Value? {
     const first = bytes[start]
-    if (first == 34) { return JSON.value(jsonStringAt(bytes, start, end)) }
-    if (first == 110) { return JSON.value<JSON.Value>(null) }
-    if (first == 116 || first == 102) { return JSON.value(first == 116) }
+    var value: JSON.Value = null
+    if (first == 34) { value = jsonStringAt(bytes, start, end); return value }
+    if (first == 110) { return value }
+    if (first == 116 || first == 102) { value = first == 116; return value }
     for (var i = start; i < end; i++) {
         const byte = bytes[i]
         if (byte == 46 || byte == 69 || byte == 101) {
             const number = jsonFloat(try! string.fromUtf8(bytes[start:end]))
             if (number == null) { return null }
-            return JSON.value(number!)
+            value = number!
+            return value
         }
     }
     const number = jsonIntegerAt(bytes, start, end)
     if (number == null) { return null }
-    return JSON.value(number!)
+    value = number!
+    return value
 }
 
 // Read the whole document before reporting a repeated name or a number out of
@@ -52,14 +56,14 @@ fn parseDocument(bytes: Array<u8>, objectRoot: bool) throws(JSON.ParseError) -> 
         if (command == -2) { break }
         if (command == -1) {
             const mark = marks[depth]
-            var node = JSON.value<JSON.Value>(null)
+            var node: JSON.Value = null
             if (bytes[start] == 125) {
                 const members = objectOf(values, mark, held, keys, keyMarks[depth])
                 if (len(members) != held - mark) { duplicate = true }
-                node = JSON.value(members)
+                node = jsonOfObject(members)
                 named = keyMarks[depth]
             } else {
-                node = JSON.value(arrayOf(values, mark, held))
+                node = jsonOfArray(arrayOf(values, mark, held))
             }
             putValue(ref values, mark, node)
             held = mark + 1
@@ -77,8 +81,9 @@ fn parseDocument(bytes: Array<u8>, objectRoot: bool) throws(JSON.ParseError) -> 
                 named++
             } else if (state == 0 || state == 2 || state == 4 || state == 7) {
                 const value = scalarAt(bytes, start, end)
+                const none: JSON.Value = null
                 if (value == null) { outOfRange = true }
-                putValue(ref values, held, value ?? JSON.value<JSON.Value>(null))
+                putValue(ref values, held, value ?? none)
                 held++
             }
         }
@@ -231,7 +236,7 @@ export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) -> J
         if (depth > 0 && event == index[starts[top] + 2]) {
             const mark = marks[top]
             const node = bytes[index[starts[top]]] == 123 ?
-                JSON.value(objectOf(values, mark, held, keys, keyMarks[top])) : JSON.value(arrayOf(values, mark, held))
+                jsonOfObject(objectOf(values, mark, held, keys, keyMarks[top])) : jsonOfArray(arrayOf(values, mark, held))
             putValue(ref values, mark, node)
             held = mark + 1
             named = keyMarks[top]

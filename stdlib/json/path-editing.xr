@@ -1,3 +1,5 @@
+import {jsonOfArray, jsonOfObject} from "./value"
+
 // The containers from the root down to the one that holds the last segment, or
 // none if the last segment of a removal is absent. A container of the wrong kind
 // for its segment is a type mismatch, also where a parent could be created.
@@ -20,7 +22,7 @@ fn jsonPathParents(root: JSON.Value, path: JSON.Path, createParents: bool,
             } else if (exists) {
                 current = object![segment]
             } else if (createParents && path[step + 1] is string) {
-                current = JSON.value(Map<string, JSON.Value>())
+                current = jsonOfObject({})
             } else {
                 throw JSON.PathError.NotFound
             }
@@ -44,7 +46,7 @@ fn jsonReplacePathChild(parent: JSON.Value, path: JSON.Path, step: i64,
         var object = JSON.asObject(parent)!
         if (deleteLeaf) { object.delete(segment) }
         else { object.set(segment, updated) }
-        return JSON.value(object)
+        return jsonOfObject(object)
     }
 
     const source = JSON.asArray(parent)!
@@ -54,14 +56,14 @@ fn jsonReplacePathChild(parent: JSON.Value, path: JSON.Path, step: i64,
         if (i != segment) { array.push(source[i]) }
         else if (!deleteLeaf) { array.push(updated) }
     }
-    return JSON.value(array)
+    return jsonOfArray(array)
 }
 
 fn jsonEditPath(root: JSON.Value, path: JSON.Path, value: JSON.Value, createParents: bool,
                 remove: bool) throws(JSON.PathError) -> JSON.Value {
     const parents = jsonPathParents(root, path, createParents, remove)
     const length = len(parents)
-    if (length == 0) { return JSON.value<JSON.Value>(null) }
+    if (length == 0) { return null }
 
     // Build the replacement from the leaf towards the root after validation.
     var updated = value
@@ -79,5 +81,5 @@ export fn jsonSetPath(root: JSON.Value, path: JSON.Path, value: JSON.Value,
 // A successful edit returns an object or array root. JSON null means the
 // final key or index was absent and there is no replacement root.
 export fn jsonRemovePath(root: JSON.Value, path: JSON.Path) throws(JSON.PathError) -> JSON.Value {
-    return jsonEditPath(root, path, JSON.value<JSON.Value>(null), false, true)
+    return jsonEditPath(root, path, null, false, true)
 }

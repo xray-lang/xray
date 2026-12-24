@@ -149,23 +149,10 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                 status=conversion_interface(context,input->interface_view,&node,reason);
                 if(status!=XR_XIR_OK)return status;
             } else if(expected==XR_XIR_JSON_VALUE) {
-                if (input->explicit_json_value) {
-                    if (xr_xir_json_inject_arm(context->types, input->actual) == XR_XIR_JSON_ARM_COUNT) {
-                        uint32_t id = (uint32_t)input->actual;
-                        if (id < XR_XIR_TYPE_PARAMETER_BASE || id >= XR_XIR_TYPE_PARAMETER_LIMIT)
-                            return conversion_failure(reason, XR_XIR_UNSUPPORTED,
-                                "JSON.value encoding for this argument type is not implemented");
-                        const XrXirProofContext *proof = context->proof;
-                        status = proof && proof->owner.kind == XR_XIR_CONTEXT_FUNCTION && !proof->owner.member ?
-                            xr_xir_compile_json_encoding_bound(context->compile, proof->module,
-                                proof->owner.declaration, input->actual) : XR_XIR_BAD_TYPE;
-                        if (status != XR_XIR_OK)
-                            return conversion_failure(reason, status,
-                                "generic JSON encoding requires a declared JSON.Encodable bound");
-                    }
-                } else if (!xr_xir_json_implicit_scalar(input->actual)) {
+                if (input->explicit_json_value ?
+                        xr_xir_json_inject_arm(context->types, input->actual) == XR_XIR_JSON_ARM_COUNT :
+                        !xr_xir_json_implicit_scalar(input->actual))
                     return conversion_failure(reason, XR_XIR_BAD_TYPE, "JSON composite conversion requires explicit JSON.value");
-                }
                 node.kind=XR_XIR_TYPED_CONVERSION_JSON;node.selected_member=input->actual;
             } else if(target && target->kind==XR_XIR_TYPE_DATA_UNION) {
                 /* Two distinct union identities never convert, not even a

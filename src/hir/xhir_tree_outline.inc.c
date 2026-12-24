@@ -136,11 +136,82 @@ static XrHirSyntaxId given_interfaces(HirBuilder *b, const XrHirOutline *outline
     return close_type(b, list, mark);
 }
 
-static void outline_parameters(HirBuilder *b, XrHirDefId owner, uint32_t count, XrHirSignature *signature) {
-    signature->first_type_parameter = count ? row_count(b, XR_HIR_TABLE_DEFINITIONS) + 1 : 0;
+/* A constraint that the language knows. */
+static XrHirSyntaxId given_marker(HirBuilder *b, const char *name) {
+    const char *dot = strchr(name, '.');
+    XrHirDefId space = dot ? xr_hir_tree_name_find(b->tree, 0,
+        xr_hir_tree_intern(b->tree, name, (size_t)(dot - name))) : 0;
+    XrHirDefId target = xr_hir_tree_name_find(b->tree, space, text_of(b, dot ? dot + 1 : name));
+    XrHirSyntaxId row = open_type(b, XR_HIR_SYNTAX_NAMED);
+    if (row) {
+        type_at(b, row)->name = text_of(b, name);
+        type_at(b, row)->target = target;
+    }
+    return row;
+}
+
+static void add_bounds(HirBuilder *b, const XrHirOutline *outline, const XrXirConstraint *constraint) {
+    static const struct { uint32_t marker; const char *name; } known[] = {
+        {XR_XIR_CONSTRAINT_SENDABLE, "Sendable"}, {XR_XIR_CONSTRAINT_ERROR, "Error"},
+        {XR_XIR_CONSTRAINT_EQUAL, "Equal"}, {XR_XIR_CONSTRAINT_ATOMIC_VALUE, "AtomicValue"},
+        {XR_XIR_CONSTRAINT_ATOMIC_NUMBER, "AtomicNumber"}, {XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN, "AtomicBoolean"},
+        {XR_XIR_CONSTRAINT_HASHABLE, "Hashable"}, {XR_XIR_CONSTRAINT_JSON_ENCODABLE, "JSON.Encodable"},
+        {XR_XIR_CONSTRAINT_JSON_DECODABLE, "JSON.Decodable"},
+    };
+    for (size_t i = 0; i < sizeof(known) / sizeof(*known) && healthy(b); ++i)
+        if (constraint->markers & known[i].marker)
+            add_child(b, given_marker(b, known[i].name));
+    for (uint32_t i = 0; i < constraint->interface_count && healthy(b); ++i) {
+        const XrXirInterfaceApplication *row = &constraint->interfaces[i];
+        add_child(b, given_name(b, outline, outline_interface(b, outline, row->declaration), row->arguments,
+            row->argument_count));
+    }
+}
+
+static bool is_bound(const XrXirConstraint *constraint) {
+    return constraint->markers || constraint->interface_count;
+}
+
+static void outline_parameters(HirBuilder *b, const XrHirOutline *outline, XrHirDefId owner,
+    const XrXirConstraint *constraints, uint32_t count, XrHirSignature *signature) {
+    const XrHirDefId first = row_count(b, XR_HIR_TABLE_DEFINITIONS) + 1;
+    signature->first_type_parameter = count ? first : 0;
     signature->type_parameter_count = count;
     for (uint32_t i = 0; i < count && healthy(b); ++i)
         (void)define_outline(b, XR_HIR_DEF_TYPE_PARAMETER, owner, (XrXirLiteral){NULL, 0}, 0);
+    for (uint32_t i = 0; constraints && i < count && healthy(b); ++i) {
+        if (!is_bound(&constraints[i]))
+            continue;
+        XrHirSyntaxId list = open_type(b, XR_HIR_SYNTAX_LIST);
+        uint32_t mark = children_begin(b);
+        add_bounds(b, outline, &constraints[i]);
+        def_at(b, first + i)->type = close_type(b, list, mark);
+    }
+}
+
+/* What a method asks of the type parameters of its type beyond what these are
+ * declared with. */
+static XrHirSyntaxId given_conditions(HirBuilder *b, const XrHirOutline *outline, XrHirDefId owner,
+    const XrXirConstraint *asked, const XrXirNominalDeclaration *declared) {
+    const uint32_t row_of = def_at(b, owner)->signature;
+    const XrHirDefId first = row_of ?
+        ((const XrHirSignature *)b->tree->tables[XR_HIR_TABLE_SIGNATURES].rows)[row_of - 1].first_type_parameter : 0;
+    XrHirSyntaxId list = 0;
+    uint32_t mark = children_begin(b);
+    for (uint32_t i = 0; asked && first && i < declared->parameter_count && healthy(b); ++i) {
+        const XrXirConstraint *known = declared->constraints ? &declared->constraints[i] : NULL;
+        if (!is_bound(&asked[i]) || (known && !(asked[i].markers & ~known->markers) &&
+                asked[i].interface_count <= known->interface_count))
+            continue;
+        list = list ? list : open_type(b, XR_HIR_SYNTAX_LIST);
+        XrHirSyntaxId row = open_type(b, XR_HIR_SYNTAX_NAMED);
+        if (row)
+            type_at(b, row)->target = first + i;
+        uint32_t inner = children_begin(b);
+        add_bounds(b, outline, &asked[i]);
+        add_child(b, close_type(b, row, inner));
+    }
+    return close_type(b, list, mark);
 }
 
 /* A call finds the parameters under the node of the function. */
@@ -150,7 +221,10 @@ static void outline_function(HirBuilder *b, const XrHirOutline *outline, XrHirDe
     node_at(b, node)->data = definition;
     def_at(b, definition)->node = node;
     XrHirSignature signature = {0};
-    outline_parameters(b, definition, function->type_parameters, &signature);
+    outline_parameters(b, outline, definition, function->constraints, function->type_parameters, &signature);
+    if (function->nominal_owner)
+        signature.conditions = given_conditions(b, outline, outline_nominal(b, outline, function->nominal_owner - 1),
+            function->conditions, &outline->types->nominals->declarations[function->nominal_owner - 1]);
     if (function->receives) {
         signature.receiver = define(b, XR_HIR_DEF_RECEIVER, definition, "this", NULL, (XrHirSpan){0});
         def_at(b, signature.receiver)->mode = function->receiver;
@@ -194,7 +268,8 @@ static void declare_outline(HirBuilder *b, const XrHirOutline *outline) {
             declare_in(b, b->module_def, define_outline(b, row->kind == XR_XIR_NOMINAL_CLASS ? XR_HIR_DEF_CLASS :
                 row->kind == XR_XIR_NOMINAL_STRUCT ? XR_HIR_DEF_STRUCT : XR_HIR_DEF_ENUM, b->module_def, row->name,
                 (row->exported ? XR_HIR_DEF_EXPORTED : 0u) | (row->kind == XR_XIR_NOMINAL_CLASS &&
-                    row->flags & XR_XIR_NOMINAL_FINAL ? XR_HIR_DEF_FINAL : 0u)));
+                    row->flags & XR_XIR_NOMINAL_FINAL ? XR_HIR_DEF_FINAL : 0u) |
+                (row->flags & XR_XIR_NOMINAL_DERIVE_JSON ? XR_HIR_DEF_DERIVES_JSON : 0u)));
     }
     for (uint32_t i = 0; interfaces && i < interfaces->count && healthy(b); ++i)
         if (outline_owns(outline, interfaces->declarations[i].module))
@@ -223,7 +298,7 @@ static void outline_members(HirBuilder *b, const XrHirOutline *outline, uint32_t
     const XrXirNominalDeclaration *row = &outline->types->nominals->declarations[nominal];
     XrHirDefId definition = outline_nominal(b, outline, nominal);
     XrHirSignature signature = {0};
-    outline_parameters(b, definition, row->parameter_count, &signature);
+    outline_parameters(b, outline, definition, row->constraints, row->parameter_count, &signature);
     for (uint32_t v = 0; v < row->variant_count && healthy(b); ++v) {
         const XrXirNominalVariant *variant = &row->variants[v];
         XrHirDefId member = define_outline(b, XR_HIR_DEF_VARIANT, definition, variant->name, 0);
@@ -231,7 +306,9 @@ static void outline_members(HirBuilder *b, const XrHirOutline *outline, uint32_t
         for (uint32_t f = 0; f < variant->field_count && healthy(b); ++f)
             outline_field(b, outline, member, &row->fields[variant->field_begin + f]);
     }
-    for (uint32_t f = 0; row->kind != XR_XIR_NOMINAL_ENUM && f < row->field_count && healthy(b); ++f)
+    /* The row of a class starts with the fields of the class it extends. */
+    const uint32_t inherited = row->parent ? outline->types->nominals->declarations[row->parent - 1].field_count : 0;
+    for (uint32_t f = inherited; row->kind != XR_XIR_NOMINAL_ENUM && f < row->field_count && healthy(b); ++f)
         outline_field(b, outline, definition, &row->fields[f]);
     signature.base = row->parent ? given_name(b, outline, outline_nominal(b, outline, row->parent - 1), NULL, 0) : 0;
     signature.interfaces = given_interfaces(b, outline, NULL, nominal);
@@ -255,7 +332,7 @@ static void fill_outline(HirBuilder *b, uint32_t module) {
             continue;
         XrHirDefId definition = outline_interface(b, outline, i);
         XrHirSignature signature = {0};
-        outline_parameters(b, definition, row->parameter_count, &signature);
+        outline_parameters(b, outline, definition, row->constraints, row->parameter_count, &signature);
         signature.interfaces = given_interfaces(b, outline, row, 0);
         set_signature(b, definition, &signature);
     }

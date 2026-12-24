@@ -1,0 +1,2 @@
+struct Report { tags: Set<string> }
+print(JSON.value(Report{tags: Set(["a"])}))

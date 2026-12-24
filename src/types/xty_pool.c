@@ -615,7 +615,6 @@ XR_FUNC XrXirStatus xr_xir_compile_types_clone(const XrXirCompileContext *compil
 #include "xty_nominal_native.inc.c"
 #include "xty_nominal.inc.c"
 #include "xty_description.inc.c"
-#include "xty_json_encoding_shape.inc.c"
 #include "xty_nominal_identity.inc.c"
 #include "xty_class_hierarchy.inc.c"
 #include "xty_nominal_layout.inc.c"

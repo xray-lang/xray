@@ -1,6 +1,11 @@
 import {EncodeError} from "./types"
 import {jsonFiniteFloatToken} from "./float-encoding"
 import {jsonQuote} from "./string-encoding"
+import {jsonValue} from "./typed-encoding"
+
+export fn jsonText<T: JSON.Encodable>(value: T, indent: i64 = 0) throws(EncodeError) -> string {
+    return jsonWriteDocument(jsonValue(value), indent)
+}
 
 fn jsonAppend(output: ref Array<u8>, token: string) {
     const bytes = token.bytes()
@@ -30,7 +35,7 @@ fn putNumber(numbers: ref Array<i64>, index: i64, value: i64) {
     else { numbers[index] = value }
 }
 
-export fn jsonWriteDocument(value: JSON.Value, indent: i64 = 0) throws(EncodeError) -> string {
+fn jsonWriteDocument(value: JSON.Value, indent: i64) throws(EncodeError) -> string {
     const width = indent < 0 ? 0 : (indent > 8 ? 8 : indent)
     var output: Array<u8> = []
     // Explicit stacks keep traversal independent of the guest call depth. Each

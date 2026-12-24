@@ -19,11 +19,9 @@ enum {
     SOURCE_JSON_INSPECTION = 4,
     SOURCE_JSON_PARSE = 8,
     SOURCE_JSON_DYNAMIC = 16,
-    SOURCE_JSON_ENCODE = 32,
-    SOURCE_JSON_REQUIRE = 64,
-    SOURCE_JSON_EDIT = 128,
-    SOURCE_JSON_MERGE = 256,
-    SOURCE_JSON_REST = 512
+    SOURCE_JSON_REQUIRE = 32,
+    SOURCE_JSON_EDIT = 64,
+    SOURCE_JSON_REST = 128
 };
 static bool source_prelude_class_name(SourceContext *ctx,SourceNode *node,const char *name) {
     return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey") ||

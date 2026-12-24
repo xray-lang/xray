@@ -1,7 +1,6 @@
 import {jsonValid} from "./json/syntax"
-import {jsonParseDynamicValue} from "./json/dynamic-document"
 fn observe(text: string) -> string {
-    try { return JSON.isObject(jsonParseDynamicValue(text)) ? "object" : "other" }
+    try { return JSON.isObject(JSON.parseValue(text)) ? "object" : "other" }
     catch (e: JSON.ParseError) {
         if (e == JSON.ParseError.DuplicateField) { return "duplicate" }
         if (e == JSON.ParseError.OutOfRange) { return "range" }

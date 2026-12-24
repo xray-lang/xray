@@ -274,7 +274,8 @@ enum {
     XR_HIR_DEF_RENAMED = 1u << 23,      /* IMPORT: named with `as` */
     XR_HIR_DEF_TYPE_INIT = 1u << 24,    /* METHOD: runs once for the type */
     XR_HIR_DEF_LANGUAGE = 1u << 25,     /* a name of the language that no library declares */
-    XR_HIR_DEF_OPTIONAL = 1u << 26      /* PARAMETER: a call may leave it out */
+    XR_HIR_DEF_OPTIONAL = 1u << 26,     /* PARAMETER: a call may leave it out */
+    XR_HIR_DEF_DERIVES_JSON = 1u << 27  /* CLASS, STRUCT */
 };
 
 typedef struct XrHirDefinition {
@@ -448,11 +449,16 @@ typedef struct XrHirUnresolved {
 } XrHirUnresolved;
 
 /* Element i of a table is the row that ordinal i + 1 names. */
-/* Functions of the library that the compiler calls for a value, and that have
+/* Functions of the library that the compiler calls. The ones for a value have
  * an implementation for each type. */
 typedef enum XrHirLibrary {
-    XR_HIR_LIBRARY_TEXT, /* what a program shows for a value */
-    XR_HIR_LIBRARY_NAME, /* the name of the variant an enum value holds */
+    XR_HIR_LIBRARY_TEXT,        /* what a program shows for a value */
+    XR_HIR_LIBRARY_NAME,        /* the name of the variant an enum value holds */
+    XR_HIR_LIBRARY_JSON_VALUE,  /* the JSON form of a value */
+    XR_HIR_LIBRARY_JSON_TEXT,   /* the document that holds the JSON form of a value */
+    XR_HIR_LIBRARY_JSON_MERGE,  /* the object of the known and the unknown fields */
+    XR_HIR_LIBRARY_JSON_ARRAY,  /* an array of JSON values as one of them */
+    XR_HIR_LIBRARY_JSON_OBJECT, /* an object as a JSON value */
     XR_HIR_LIBRARY_COUNT
 } XrHirLibrary;
 
@@ -508,6 +514,8 @@ typedef struct XrHirOutlineFunction {
     bool rest;                /* the last parameter takes what is left */
     uint8_t receiver;         /* XrParamMode of the object */
     uint32_t type_parameters; /* its own */
+    const XrXirConstraint *constraints; /* of these; optional */
+    const XrXirConstraint *conditions; /* what it asks of the type parameters of its owner; optional */
     const XrHirOutlineParameter *parameters;
     uint32_t parameter_count;
     XrXirType result, error;

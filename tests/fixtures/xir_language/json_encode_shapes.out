@@ -1,0 +1,23 @@
+{"id":1,"name":"a\"b","ratio":1.5,"big":7,"mark":"z","note":null}
+{"id":1,"name":"a\"b","ratio":1.5,"big":7,"mark":"z","note":null}
+{"left":1,"right":"High","many":[1,2]}
+{"left":null,"right":[3,true],"many":["q",null]}
+{"items":{"k":5}}
+[{"id":1},{"id":2}]
+{"x":7,"c":"x"}
+[1,"x","Low"]
+{"id":1,"name":"a\"b","ratio":1.5,"big":7,"mark":"z","note":null}
+[1,"two"]
+[1,null]
+[1,255]
+{
+ "r": {
+  "id": 1,
+  "name": "a\"b",
+  "ratio": 1.5,
+  "big": 7,
+  "mark": "z",
+  "note": null
+ }
+}
+[1,2.5,null,true,{"a":"b"}]

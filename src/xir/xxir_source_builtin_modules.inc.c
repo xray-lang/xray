@@ -23,10 +23,8 @@ static const SourceJsonOwner source_json_owners[] = {
     [SOURCE_JSON_REST_OWNER] = {SOURCE_JSON_REST, XR_XIR_JSON_REST_DOCUMENT, offsetof(SourceContext, json_rest_module)},
     [SOURCE_JSON_TYPES_OWNER] = {SOURCE_JSON_TYPES, xir_json_types_logical, offsetof(SourceContext, json_types_module)},
     [SOURCE_JSON_DYNAMIC_OWNER] = {SOURCE_JSON_DYNAMIC, "json/dynamic-document.xr", offsetof(SourceContext, json_dynamic_module)},
-    {SOURCE_JSON_ENCODE, "json/dynamic-encoding.xr", offsetof(SourceContext, json_encode_module)},
     {SOURCE_JSON_REQUIRE, "json/path-require.xr", offsetof(SourceContext, json_require_module)},
     {SOURCE_JSON_EDIT, "json/path-editing.xr", offsetof(SourceContext, json_edit_module)},
-    {SOURCE_JSON_MERGE, "json/merge-rest.xr", offsetof(SourceContext, json_merge_module)},
     {SOURCE_JSON_SYNTAX, "json/syntax.xr", offsetof(SourceContext, json_syntax_module)},
     {SOURCE_JSON_INSPECTION, "json/inspection.xr", offsetof(SourceContext, json_inspection_module)},
 };
@@ -40,7 +38,6 @@ static unsigned source_json_member_owners(SourceContext *ctx, const char *name) 
         {"require", SOURCE_JSON_REQUIRE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES},
         {"set", SOURCE_JSON_EDIT | SOURCE_JSON_TYPES}, {"remove", SOURCE_JSON_EDIT | SOURCE_JSON_TYPES},
         {"parseWithRest", SOURCE_JSON_REST | SOURCE_JSON_PARSE | SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES},
-        {"merge", SOURCE_JSON_MERGE | SOURCE_JSON_TYPES}, {"stringify", SOURCE_JSON_ENCODE | SOURCE_JSON_TYPES},
     };
     for (size_t i = 0; i < sizeof(members) / sizeof(*members); ++i)
         if (source_text_same(ctx, NULL, name, members[i].name)) return members[i].owners;
@@ -245,7 +242,11 @@ static bool source_prelude_values(SourceContext *ctx) {
 /* A file that holds the members of a built-in type, or other functions that
  * the compiler calls for the program. */
 static uint32_t source_library_file(SourceContext *ctx, uint32_t module, const char *logical) {
-    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "prelude", NULL};
+    char space[16] = {0};
+    const char *end = strchr(logical, '/');
+    XR_DCHECK(end && (size_t)(end - logical) < sizeof(space), "a library file is in a directory");
+    memcpy(space, logical, (size_t)(end - logical));
+    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, space, NULL};
     char *canonical = NULL, *error = NULL;
     int index = -1;
     XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority,

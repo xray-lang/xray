@@ -940,7 +940,9 @@ list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/record-with-rest.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/path-require.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/path-editing.xr"
-    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/merge-rest.xr")
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/merge-rest.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/value.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/json/typed-encoding.xr")
 set(XRAY_STDLIB_DEPENDENCY_ARGS)
 foreach(source IN LISTS XRAY_STDLIB_EMBEDDED_DEPENDENCIES)
     list(APPEND XRAY_STDLIB_DEPENDENCY_ARGS --submodule-source "${source}")

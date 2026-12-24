@@ -11,6 +11,7 @@
 #include "../types/xty_pool.h"
 #include <string.h>
 #include "../types/xty_nominal.h"
+#include "../types/xty_json_domain.h"
 #include "xxir_buffer_storage_auth.h"
 #include "xxir_mem_native.h"
 #include "xxir_task_aggregate_auth.h"
@@ -71,6 +72,9 @@ static inline bool xir_native_value_is(const XrXirTypes *types, XrNativeValue va
     if (value == XR_NATIVE_VALUE_BYTE_VIEW) return xir_native_bytes_are(types, type, XR_XIR_TYPE_SLICE);
     if (value == XR_NATIVE_VALUE_MUT_BYTE_VIEW) return xir_native_bytes_are(types, type, XR_XIR_TYPE_MUT_SLICE);
     if (value == XR_NATIVE_VALUE_BUFFER_REF) return xir_mem_buffer_ref(types, type);
+    if (value == XR_NATIVE_VALUE_JSON) return type == XR_XIR_JSON_VALUE;
+    if (value == XR_NATIVE_VALUE_JSON_ARRAY) return xr_xir_json_array_type(types, type);
+    if (value == XR_NATIVE_VALUE_JSON_OBJECT) return xr_xir_json_object_type(types, type);
     if (value > XR_NATIVE_VALUE_STRING)
         return xr_xir_type_is_array(types, type) && xr_xir_array_element(types, type) ==
             (value == XR_NATIVE_VALUE_BYTES ? XR_XIR_U8 : value == XR_NATIVE_VALUE_STRINGS ? XR_XIR_STRING :
@@ -124,8 +128,11 @@ static inline XrXirType xir_native_callable_error(const XrXirTypes *types,uint32
     }
     return XR_XIR_NEVER;
 }
+/* A builtin entry stands for an instruction, so exporting it exposes no runtime entry. */
 static inline bool xir_native_callable_identity(const XrXirFunctionIdentity *id) {
-    return id && id->native_callable && !id->exported && !id->nominal_owner && !id->member_access &&
+    const XrNativeEntry *entry = id ? xr_native_entry(id->native_callable) : NULL;
+    return id && id->native_callable && !id->nominal_owner && !id->member_access &&
+        (!id->exported || (entry && (entry->flags & XR_NATIVE_ENTRY_BUILTIN))) &&
         !id->method_kind && !id->test_role && !id->test_timeout_milliseconds && !id->test_panic_code &&
         id->promises==(xir_native_suspends(id->native_callable)?0:XR_XIR_FUNCTION_NO_SUSPEND);
 }

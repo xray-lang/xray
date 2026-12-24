@@ -26,39 +26,3 @@ static bool source_json_enum_declaration(SourceContext *ctx, SourceNode *node,
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "JSON enum conversion requires a visible declaration");
     return true;
 }
-
-/* The name of the variant, which the codec reads without a source-level `.name`. */
-static bool source_json_variant_name(SourceContext *ctx, SourceNode *node, SourceValue receiver, SourceValue *value) {
-    XrXirTypeDescription description = {0};
-    XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types, receiver.type, &description);
-    if (status != XR_XIR_OK || description.kind != XR_XIR_TYPE_NOMINAL)
-        return source_fail(ctx, node, status == XR_XIR_OK ? XR_XIR_BAD_TYPE : status, "JSON enum conversion requires a declared enum type");
-    if (!source_json_enum_declaration(ctx, node, &description)) return false;
-    const uint32_t count = description.variant_count;
-    SourceValue tag;
-    if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ENUM_TAG, XR_XIR_I64, {receiver.id,0}, {0}, 0, {0}}, &tag) ||
-        !source_enum_text_literal(ctx, node, &description, count - 1, value)) return false;
-    for (uint32_t variant = 0; variant + 1 < count; ++variant) {
-        SourceValue ordinal, condition, selected;
-        if (!((ctx)->diagnostic.status == XR_XIR_OK) ||
-            !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, variant, {0}}, &ordinal) ||
-            !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_EQ_INT, XR_XIR_BOOL, {tag.id,ordinal.id}, {0}, 0, {0}}, &condition)) return false;
-        SourceFunction *body = &ctx->bodies[ctx->function];
-        uint32_t branch = body->count, yes = body->block_count;
-        if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id}, {0}, 0, {0}}, NULL) ||
-            !begin_block(ctx) || !source_enum_text_literal(ctx, node, &description, variant, &selected)) return false;
-        uint32_t yes_end = body->current_block.identity, yes_jump = body->count;
-        if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL)) return false;
-        uint32_t no = body->block_count;
-        if (!begin_block(ctx)) return false;
-        uint32_t no_jump = body->count;
-        if (!source_recipe_record(ctx, (XrXirInstruction){XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL)) return false;
-        uint32_t join = body->block_count;
-        if (!begin_block(ctx)) return false;
-        body->recipes[branch].instruction.targets[0] = yes; body->recipes[branch].instruction.targets[1] = no;
-        body->recipes[yes_jump].instruction.targets[0] = join; body->recipes[no_jump].instruction.targets[0] = join;
-        SourceValue inputs[] = {{.id=yes_end,.type=XR_XIR_UNIT,.place={0}}, selected, {.id=no,.type=XR_XIR_UNIT,.place={0}}, *value};
-        if (!source_recipe_group(ctx, (XrXirInstruction){XR_XIR_PHI, XR_XIR_STRING, {0}, {0}, 0, {0}}, inputs, 4, value)) return false;
-    }
-    return true;
-}

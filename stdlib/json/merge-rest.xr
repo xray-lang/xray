@@ -1,9 +1,13 @@
-// Merge from READ snapshots, retaining the typed fields and then the rest order.
-export fn jsonMergeObjectRest(typed: JSON.Object, rest: JSON.Object) -> JSON.Object {
-    var merged = typed
-    const keys = rest.keys()
-    for (var i = 0; i < len(keys); i++) {
-        const key = keys[i]
+import {WithRest} from "./types"
+import {jsonValue} from "./typed-encoding"
+
+// The typed fields come first, then the rest in its own order.
+export fn jsonMerge<T: JSON.Encodable>(parts: WithRest<T>) -> JSON.Object {
+    const typed = JSON.asObject(jsonValue(parts.value))
+    assert(typed != null, "JSON.merge: the typed value is not an object")
+    var merged = typed!
+    const rest = parts.rest
+    for (key in rest.keys()) {
         assert(!merged.containsKey(key), "JSON.merge: rest conflicts with a declared top-level field")
         merged.set(key, rest[key])
     }

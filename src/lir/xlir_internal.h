@@ -676,7 +676,7 @@ static inline uint32_t xr_lir_invoke_union_fields(const XrLirModule *m, XrLirTyp
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.name || row->record.name_length ||
         row->record.flags || !row->fields || !row->variants || row->variant_count != row->shape.count ||
-        row->variant_count < 2 || row->variant_count > 5) return 0;
+        row->variant_count < 2) return 0;
     const XrLirSumVariant *variants = NULL;
     uint32_t field_count = 0, variant_count = 0;
     if (!xr_lir_sum_variants(m, type, fields, &field_count, &variants, &variant_count) ||
@@ -795,14 +795,13 @@ static inline bool xr_lir_record_rune_enum(const XrLirModule *m, XrLirType type)
 
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
+    const XrLirRecordField *members = NULL;
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ATOMIC_I64 ||
         xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) ||
         xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
         xr_lir_invoke_owned_sum_type(m, type) || xr_lir_internal_task_result(m, type) ||
-        (xr_lir_boxed_type(m, type) &&
-            (xr_lir_invoke_scalar_union(m, type) || xr_lir_invoke_collection_union(m, type) ||
-                xr_lir_invoke_record_union(m, type)))) return true;
+        (xr_lir_boxed_type(m, type) && xr_lir_invoke_union_fields(m, type, &members))) return true;
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(m, type, &shape) != XR_LIR_OK ||
         !xr_lir_inline_aggregate_type(m, type)) return false;
     if (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) return true;
