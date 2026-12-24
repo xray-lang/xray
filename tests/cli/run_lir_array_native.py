@@ -197,7 +197,7 @@ def main() -> None:
         "reject_function_alias": b"function parameter type",
         "reject_callable_local_array_transport": b"nested or reference callable parameter transport",
         "reject_callable_local_byte_transport": b"nested or reference callable parameter transport",
-        "reject_function_ref": b"COPY is not supported",
+        "reject_function_ref": b"function parameter type",
         "reject_tuple_unit": b"Tuple field has no canonical inline value carrier",
         "reject_nullable_class_union": b"Nullable payload has no inline POD layout",
         "reject_nullable_array_cfn": b"nullable Array callable requires the Xray ABI",

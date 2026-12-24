@@ -229,7 +229,13 @@ static bool source_reference_root(SourceContext *ctx, SourceNode *node, bool rec
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{place.id,0},{0},0,{0}},cell)&&
         source_hir_place_emitted(ctx,&action,cell,before);
 }
+/* The callee reads and writes the lent place by its declared type. What the
+ * place holds therefore keeps that type, also where a function is in it. */
 static bool source_reference_place(SourceContext *ctx, SourceNode *node, bool receiver, SourceValue *cell) {
     SourceValue root = {0};
-    return source_reference_root(ctx,node,receiver,&root) && source_whole_reference(ctx,root,cell);
+    if (!source_reference_root(ctx,node,receiver,&root) || !source_whole_reference(ctx,root,cell)) return false;
+    uint32_t parameters = ctx->functions[ctx->function].parameter_count;
+    if (cell->id >= parameters && source_root_type(ctx,cell->type))
+        ctx->bodies[ctx->function].recipes[cell->id - parameters].root.kind = 1;
+    return ctx->diagnostic.status == XR_XIR_OK;
 }

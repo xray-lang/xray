@@ -137,7 +137,8 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                 status=xr_xir_compile_callable_weakening(context->compile,context->types,input->actual,expected);
                 if(status!=XR_XIR_OK)return conversion_failure(reason,status,xr_xir_callable_mismatch(context->types,input->actual,expected,false));
                 node.kind=XR_XIR_TYPED_CONVERSION_CALLABLE;node.root=XR_XIR_TYPED_CONVERSION_ROOT_FIXED;
-            } else {
+            } else if(!xr_xir_type_is_cell(context->types,input->actual)) {
+                /* A reference stays the same one. It has no value to copy. */
                 bool contains=false;status=conversion_contains(context->types,input->actual,context->control,0,&contains,reason);
                 if(status!=XR_XIR_OK)return status;
                 if(contains) {node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.root=input->inferred?XR_XIR_TYPED_CONVERSION_ROOT_INFERRED:XR_XIR_TYPED_CONVERSION_ROOT_FIXED;}
