@@ -13,6 +13,7 @@ intentional_semantic_changes = [
   "malformed input and resource limits use the enum value error channel",
   "comments are skipped before the text is read as fields, count as no record, and trimFields keeps the blanks inside quotes",
   "a quote inside an unquoted field is an InvalidEscape diagnostic",
+  "truncated tells that maxRecords left out a record, not a comment or a skipped blank line",
   "file and delimiter convenience APIs are composed explicitly from io and typed options",
 ]
 known_legacy_bugs = ["invalid rows were silently skipped during stringify"]

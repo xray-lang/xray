@@ -1,0 +1,35 @@
+// anchor: string-append-of-moved-binding
+// The right side of an assignment may move the string out of the binding that
+// the left side assigns. The text read before that move is still the start of
+// the new value.
+
+fn eat(text: move string) -> string { return text + "!" }
+fn first(texts: move Array<string>) -> string { return texts[0] + "?" }
+
+fn called() -> string {
+    var s = "hello"
+    s += " there"
+    s = s + eat(move s)
+    return s
+}
+
+fn collected() -> string {
+    var s = "hello"
+    s += " there"
+    s = s + first([move s])
+    s += "."
+    return s
+}
+
+fn doubled() {
+    var s = "a"
+    s += "b"
+    s = s + (move s)
+    const kept = s
+    s = s + [move s][0]
+    print(kept, s)
+}
+
+print(called())
+print(collected())
+doubled()

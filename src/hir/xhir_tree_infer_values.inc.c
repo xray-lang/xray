@@ -147,11 +147,14 @@ static XrHirTypeId enter_operator(HirTyper *t, HirOperator *op, XrHirTypeId want
     wanted = code < XR_HIR_EQUAL && digits && beside ? number_wanted(t, digits | beside, wanted) : HIR_FREE;
     if (is_null(t, left) || (digits && !beside)) {
         const uint32_t before = t->here.facts;
+        const bool ended = t->here.ended;
         t->here.facts = without_writes(t, before, left, last_inside(t, left));
         op->right = infer(t, right, HIR_FREE);
         op->after = t->here.facts;
+        op->ended = t->here.ended;
         op->ready = true;
         t->here.facts = before;
+        t->here.ended = ended;
         return op->right;
     }
     op->hint = wanted;
@@ -184,8 +187,10 @@ static XrHirTypeId leave_operator(HirTyper *t, const HirOperator *op, XrHirTypeI
         beside = beside_null(t, op->node, 1, left);
     else if (!op->ready)
         beside = infer(t, second, is_shift(code) ? HIR_FREE : digits_of(t, second) ? left : op->hint);
-    else
+    else {
         t->here.facts = op->after;
+        t->here.ended |= op->ended;
+    }
     XrHirTypeId type = operand_type(t, code, left, beside);
     bring_operand(t, op->node, 0, left, type);
     if (!is_shift(code))

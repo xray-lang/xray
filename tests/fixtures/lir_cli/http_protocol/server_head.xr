@@ -1,0 +1,18 @@
+// Appended to the http module, whose server writes the head of a response. The
+// server frames the body itself, so a program cannot frame it another way.
+fn show(label: string, name: string, value: string, status: i64 = 200) {
+    var headers = Headers()
+    try! headers.add(name, value)
+    const response = textResponse("hi", status, headers)
+    const written = _serverResponseHead(response, 2, true)
+    const prepared = _prepareTextResponse(status, "hi", "text/plain", headers)
+    print("${label}: ${written == null ? "refused" : try! written!.replaceAll("\r\n", "|")} ${prepared != null}")
+}
+
+show("own field", "X-A", "1")
+show("own type", "content-type", "text/html")
+show("length", "Content-Length", "5")
+show("connection", "connection", "close")
+show("coding", "Transfer-Encoding", "chunked")
+show("trailer", "TRAILER", "X-A")
+show("no content", "X-A", "1", 204)

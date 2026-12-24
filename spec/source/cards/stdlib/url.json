@@ -1,5 +1,5 @@
 {
   "module": "url",
   "summary": "URL parsing and construction",
-  "lead": "URL parsing and construction by RFC 3986. parse and resolve write the scheme and the host in lower case and throw UrlError with a UTF-8 byte offset for a control character, a malformed host or a bad port. parseQuery throws for a malformed percent escape and for text that is not UTF-8."
+  "lead": "URL parsing and construction by RFC 3986. parse and resolve write the scheme and the host in lower case and throw UrlError with a UTF-8 byte offset for a control character, a malformed host or a bad port. hasUserinfo tells whether the authority names a user, even an empty one. parseQuery throws for a malformed percent escape and for text that is not UTF-8."
 }

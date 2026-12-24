@@ -1,6 +1,6 @@
 // The members of string that are written in the language. The first parameter is
 // the receiver: `text.split(",")` runs `split(text, ",")`. A static member has
-// none. Positions count bytes.
+// none. Positions count characters.
 
 // Instructions of the compiler, which measure the result before they make it.
 @native("string_replace_first", builtin)

@@ -45,7 +45,7 @@ XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_name(const char 
 
 XR_FUNC const XrNativeMemberDeclaration *xr_native_declaration_member(
     const XrNativeTypeDeclaration *declaration, const char *name) {
-    if (!declaration || !name || !declaration->members || declaration->member_count > 64) return NULL;
+    if (!xr_native_declaration_validate(declaration) || !name) return NULL;
     for (uint32_t i = 0; i < declaration->member_count; ++i)
         if (!strcmp(declaration->members[i].name, name)) return &declaration->members[i];
     return NULL;

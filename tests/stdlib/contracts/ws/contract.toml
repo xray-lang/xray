@@ -39,6 +39,7 @@ intentional_semantic_changes = [
   "serve stops when its running Atomic<bool> flag clears, replacing the process-global stopServer singleton",
   "the connection layer does not offer permessage-deflate; the wire stays uncompressed until a bounded inflate primitive lands",
   "WebSocket protocol helpers carry frame payloads as Array<u8>",
+  "parseUpgradeResponse refuses a subprotocol or an extension that the request did not offer",
   "close payload reason decoding remains strict UTF-8 and rejects malformed bytes",
   "masking and frame parsing preserve exact byte payloads across VM and AOT"
 ]

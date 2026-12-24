@@ -41,6 +41,31 @@ rejected at 3:5
 rejected at 1:14
 {'s': 'one two'}
 {'s': 'first newline removed'}
+{'d': 1979-05-27}
+{'d': 1979-05-27T07:32:00Z}
+{'d': 1979-05-27t07:32:00z}
+{'d': 1979-05-27 07:32:00}
+{'d': 1979-05-27T07:32:00.999999-07:00}
+{'d': 07:32:00}
+{'d': 07:32:00.5}
+{'d': 2000-02-29}
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
+rejected at 1:5
 rejected at 2:1
 rejected at 2:1
 rejected at 2:1

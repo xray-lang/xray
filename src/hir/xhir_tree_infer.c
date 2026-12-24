@@ -45,6 +45,7 @@ typedef struct HirOperator {
     XrHirTypeId right; /* its type, once `ready` */
     uint32_t after;    /* what is known behind it, once `ready` */
     bool ready;
+    bool ended;        /* control does not pass it, once `ready` */
 } HirOperator;
 
 /* A place that gives a name a value, and the function or deferred block it is
@@ -114,12 +115,13 @@ typedef struct HirInteger {
     bool literal; /* made of digits alone, so its type is only a proposal */
 } HirInteger;
 
-/* A type whose values are written to JSON or read from it, in a module that
- * can name it. */
+/* A type whose values are written to JSON or read from it. The functions for
+ * it serve the whole program, so it is noted for the module that asks first. */
 typedef struct HirCoded {
     XrHirTypeId type;
     uint32_t host;
     bool decoded;
+    bool united; /* the function of a union is written */
 } HirCoded;
 
 /* What the JSON form of a declaration asks of its type parameters. */

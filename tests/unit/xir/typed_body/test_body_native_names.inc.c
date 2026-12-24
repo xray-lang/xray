@@ -51,39 +51,66 @@ static void native_named_binding_receivers(void) {
     CHECK(xr_xir_typed_body_call_finish(body,signature,&finish,NULL,&use,&action)==XR_XIR_BAD_STRUCTURE);
     xr_xir_typed_body_free(body);xr_compile_resources_release(resources);CHECK(!physical_live&&!physical_bytes);
 }
-static void native_named_source_case(const char *original) {
-    XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
+/* Compile a program once for each of its allocations, which then fails, and once
+ * for each of its cancellation points. A part takes every parts-th of them. */
+static void named_source_case(const char *source,size_t part,size_t parts) {
+    XrCompileResources *resources=NULL;
+    XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
     XrXirCompileContext compile={.resources=resources,.limits=xr_xir_compile_default_limits()};
-    size_t length=strlen(original)+1;char source[512];CHECK(length<=sizeof(source));memcpy(source,original,length);
-    XrXirSourceResult result={0};size_t first=physical_attempts;
-    CHECK(collection_source_receive(&compile,source,NULL,&result)==XR_XIR_OK);
-    size_t sites=physical_attempts-first;CHECK(sites>0);memset(source,0xa5,sizeof(source));
+    size_t length=strlen(source)+1;
+    char text[512];
+    CHECK(length<=sizeof(text));
+    memcpy(text,source,length);
+    XrXirSourceResult result={0};
+    size_t first=physical_attempts;
+    CHECK(collection_source_receive(&compile,text,NULL,&result)==XR_XIR_OK);
+    size_t sites=physical_attempts-first;
+    CHECK(sites>0);
+    /* The result keeps nothing of the text it was made from. */
+    memset(text,0xa5,sizeof(text));
     CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
-    collection_source_retire(&result);size_t live=physical_live,bytes=physical_bytes;
-    memcpy(source,original,length);
-    for(size_t point=0;point<sites;++point) {
+    collection_source_retire(&result);
+    size_t live=physical_live,bytes=physical_bytes;
+    for (size_t point=part;point<sites;point+=parts) {
         physical_fail=physical_attempts+point;
-        XrXirStatus status=collection_source_receive(&compile,source,NULL,&result);physical_fail=SIZE_MAX;
-        if(status!=XR_XIR_OUT_OF_MEMORY)fprintf(stderr,"Native named fault %zu/%zu status %u\n",point,sites,(unsigned)status);
-        CHECK(status==XR_XIR_OUT_OF_MEMORY&&!result.checked&&!result.snapshot);
-        CHECK(physical_live==live&&physical_bytes==bytes);
+        XrXirStatus status=collection_source_receive(&compile,source,NULL,&result);
+        physical_fail=SIZE_MAX;
+        if (status!=XR_XIR_OUT_OF_MEMORY)
+            fprintf(stderr,"Named source fault %zu/%zu status %u\n%s",point,sites,(unsigned)status,source);
+        CHECK(status==XR_XIR_OUT_OF_MEMORY && !result.checked && !result.snapshot);
+        CHECK(physical_live==live && physical_bytes==bytes);
     }
-    Cancel cancellation={0,SIZE_MAX};XrCompileRequestOptions options={.cancel_poll=cancel,.cancel_context=&cancellation};
-    XrCompileRequestControl control={0};CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
+    Cancel cancellation={0,SIZE_MAX};
+    XrCompileRequestOptions options={.cancel_poll=cancel,.cancel_context=&cancellation};
+    XrCompileRequestControl control={0};
+    CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(collection_source_receive(&compile,source,&control,&result)==XR_XIR_OK);
-    size_t polls=cancellation.polls;collection_source_retire(&result);CHECK(polls>0);
-    for(size_t point=1;point<=polls;++point) {
-        cancellation=(Cancel){0,point};control=(XrCompileRequestControl){0};
+    size_t polls=cancellation.polls;
+    collection_source_retire(&result);
+    CHECK(polls>0);
+    for (size_t point=part+1;point<=polls;point+=parts) {
+        cancellation=(Cancel){0,point};
+        control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
-        CHECK(collection_source_receive(&compile,source,&control,&result)==XR_XIR_CANCELLED&&!result.checked&&!result.snapshot);
-        CHECK(physical_live==live&&physical_bytes==bytes);
+        XrXirStatus status=collection_source_receive(&compile,source,&control,&result);
+        CHECK(status==XR_XIR_CANCELLED && !result.checked && !result.snapshot);
+        CHECK(physical_live==live && physical_bytes==bytes);
     }
-    xr_compile_resources_release(resources);CHECK(!physical_live&&!physical_bytes);
+    xr_compile_resources_release(resources);
+    CHECK(!physical_live && !physical_bytes);
 }
-static void native_named_source_receivers(void) {
-    native_named_binding_receivers();
-    native_named_source_case("fn main(){var xs=[1,2,3];xs.fill(end:2,value:9);xs.set(value:8,index:0);print(xs[0])}\nmain()\n");
-    native_named_source_case("fn main(){var xs={\"a\":1};xs.set(value:2,key:\"b\");xs.forEach(callback:(key,value)=>print(value))}\nmain()\n");
-    native_named_source_case("fn main(){const xs=Set([1,2]);xs.forEach(callback:(value)=>print(value))}\nmain()\n");
+static void named_source_failures(size_t part,size_t parts) {
+    CHECK(part<parts);
+    static const char *const sources[]={
+        "fn initial()->i64{return 10}\nfn addition()->fn(move i64,i64)->i64{return (a,b)=>a+b}\n"
+        "fn main(){const xs=[1,2,3];print(xs.reduce(initial:initial(),callback:addition()));"
+        "const ys=xs.map(callback:(item,index)=>item+index);print(ys[0])}\nmain()\n",
+        "fn main(){var xs=[1,2,3];xs.fill(end:2,value:9);xs.set(value:8,index:0);print(xs[0])}\nmain()\n",
+        "fn main(){var xs={\"a\":1};xs.set(value:2,key:\"b\");xs.forEach(callback:(key,value)=>print(value))}\nmain()\n",
+        "fn main(){const xs=Set([1,2]);xs.forEach(callback:(value)=>print(value))}\nmain()\n",
+        "fn outer()->i64{const base=7;fn add(a:i64,b:i64=2)->i64{return base+a*10+b};return add(a:3)}\nprint(outer())\n",
+        "fn outer()->i64{const base=7;fn add(a:i64,b:i64)->i64{return base+a*10+b};return add(b:2,a:3)}\nprint(outer())\n",
+    };
+    for (size_t i=0;i<sizeof(sources)/sizeof(*sources);++i) named_source_case(sources[i],part,parts);
 }

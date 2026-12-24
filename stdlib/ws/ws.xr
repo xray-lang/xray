@@ -1,5 +1,3 @@
-import text
-
 // ws - pure-Xray WebSocket protocol helpers.
 //
 // TCP/TLS readiness, connection registries, HTTP accept-loop integration, and
@@ -218,24 +216,37 @@ fn _randomBytes(n: i64) throws(CryptoError) -> Array<u8> {
     return _hexBytes(crypto.randomBytes(n))
 }
 
+// The text with ASCII letters in lower case. The protocol ignores the case of
+// those alone: a Kelvin sign is not the letter k in a name or a token.
+fn _asciiLower(s: string) -> string {
+    var out = s.copyBytes()
+    for (var i = 0; i < len(out); i++) {
+        if (out[i] >= 65 && out[i] <= 90) { out[i] = out[i] + 32 }
+    }
+    return try! string.fromUtf8(out[:])
+}
+
 fn _headerValue(line: string, lowerName: string) -> string? {
     var colon = line.indexOf(":")
-    if (colon <= 0 || text.lower(line.slice(0, colon)) != lowerName) { return null }
+    if (colon <= 0 || _asciiLower(line.slice(0, colon)) != lowerName) { return null }
     return _trim(line.slice(colon + 1))
 }
 
+// The value of a field, or null without one. Lines of the same name make one
+// list (RFC 9110 section 5.3), which is no valid value where one is expected.
 fn _header(headers: string, name: string) -> string? {
-    var headerName = text.lower(name)
+    var headerName = _asciiLower(name)
+    var found: string? = null
     var start = 0
     while (start < len(headers)) {
         var end = headers.indexOf("\r\n", start)
         if (end < 0) { end = len(headers) }
         if (end == start) { break }
         var value = _headerValue(headers.slice(start, end), headerName)
-        if (value != null) { return value }
+        if (value != null) { found = found == null ? value : found! + ", " + value! }
         start = end + 2
     }
-    return null
+    return found
 }
 
 fn _offersProtocol(value: string, protocol: string) -> bool {
@@ -251,7 +262,7 @@ fn _offersProtocol(value: string, protocol: string) -> bool {
 }
 
 fn _headerHasElementToken(value: string, token: string) -> bool {
-    var needle = text.lower(token)
+    var needle = _asciiLower(token)
     var start = 0
     while (start <= len(value)) {
         var comma = value.indexOf(",", start)
@@ -259,7 +270,7 @@ fn _headerHasElementToken(value: string, token: string) -> bool {
         var item = _trim(value.slice(start, end))
         var semi = item.indexOf(";")
         if (semi >= 0) { item = _trim(item.slice(0, semi)) }
-        if (text.lower(item) == needle) { return true }
+        if (_asciiLower(item) == needle) { return true }
         if (comma < 0) { break }
         start = comma + 1
     }
@@ -280,10 +291,8 @@ fn _parseStatusCode(line: string) -> i64 {
 }
 
 fn _firstLine(s: string) -> string {
-    var end = s.indexOf("\r\n")
-    if (end < 0) { end = s.indexOf("\n") }
-    if (end < 0) { return s }
-    return s.slice(0, end)
+    const end = s.indexOf("\r\n")
+    return end < 0 ? s : s.slice(0, end)
 }
 
 fn _containsString(values: Array<string>, value: string) -> bool {
@@ -330,20 +339,13 @@ export fn randomKey() -> string {
     return base64.encode(bytes[:])
 }
 
+// The first protocol of the server that the client offers.
 fn _pickSubprotocol(headers: string, serverProtocols: Array<string>) -> string? {
-    var best = len(serverProtocols)
-    for (line in try! headers.split("\r\n")) {
-        if (len(line) == 0 || best == 0) { break }
-        var offered = _headerValue(line, "sec-websocket-protocol")
-        if (offered == null) { continue }
-        for (var i = 0; i < best; i++) {
-            if (_offersProtocol(offered!, serverProtocols[i])) {
-                best = i
-                break
-            }
-        }
+    const offered = _header(headers, "Sec-WebSocket-Protocol")
+    if (offered == null) { return null }
+    for (protocol in serverProtocols) {
+        if (_offersProtocol(offered!, protocol)) { return protocol }
     }
-    if (best < len(serverProtocols)) { return serverProtocols[best] }
     return null
 }
 
@@ -365,7 +367,7 @@ export fn parseUpgradeRequest(
     var connection = _header(request, "Connection")
     var secKey = _header(request, "Sec-WebSocket-Key")
     var version = _header(request, "Sec-WebSocket-Version")
-    if (upgrade == null || text.lower(upgrade!) != "websocket") { return null }
+    if (upgrade == null || _asciiLower(upgrade!) != "websocket") { return null }
     if (connection == null || !_headerHasElementToken(connection!, "upgrade")) { return null }
     if (secKey == null || !_validSecKey(secKey!)) { return null }
     if (version == null || _trim(version!) != "13") { return null }
@@ -462,7 +464,7 @@ export fn parseUpgradeResponse(
     if (statusCode != 101) { return null }
 
     var upgrade = _header(response, "Upgrade")
-    if (upgrade == null || text.lower(upgrade!) != "websocket") { return null }
+    if (upgrade == null || _asciiLower(upgrade!) != "websocket") { return null }
 
     var connection = _header(response, "Connection")
     if (connection == null || !_headerHasElementToken(connection!, "upgrade")) { return null }
@@ -475,15 +477,20 @@ export fn parseUpgradeResponse(
     if (selected != null) {
         var p = _trim(selected!)
         if (len(p) == 0) { return null }
-        if (protocols != null && !_containsString(protocols!, p)) { return null }
+        if (protocols == null || !_containsString(protocols!, p)) { return null }
         protocol = p
     }
 
+    // The answer can only name what the request offered, and that is one
+    // extension at most (RFC 6455 section 4.1).
     var deflate = false
     var extensions = _header(response, "Sec-WebSocket-Extensions")
     if (extensions != null) {
-        deflate = _headerHasElementToken(extensions!, "permessage-deflate")
-        if (deflate && !allowDeflate) { return null }
+        if (!allowDeflate || extensions!.contains(",") ||
+            !_headerHasElementToken(extensions!, "permessage-deflate")) {
+            return null
+        }
+        deflate = true
     }
 
     return ParsedUpgradeResponse(statusCode, protocol, deflate)
@@ -497,14 +504,10 @@ export fn parseUrl(url: string) -> WsUrl? {
     if (parsed == null) { return null }
     const parts = parsed!
 
-    const protocol = text.lower(parts.protocol)
-    const secure = protocol == "wss:"
-    if (!secure && protocol != "ws:") { return null }
-    // Without the two slashes the text has no authority. Userinfo may be empty.
-    if (!url.slice(len(protocol)).startsWith("//") || url.slice(len(protocol) + 2).startsWith("@") ||
-        len(parts.username) > 0 || len(parts.password) > 0) {
-        return null
-    }
+    const secure = parts.protocol == "wss:"
+    if (!secure && parts.protocol != "ws:") { return null }
+    // Without the two slashes the text has no authority.
+    if (!url.slice(len(parts.protocol)).startsWith("//") || parts.hasUserinfo) { return null }
 
     var host = parts.hostname
     const literal = host.startsWith("[")

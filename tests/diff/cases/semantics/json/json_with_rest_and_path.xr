@@ -40,3 +40,14 @@ var profileRoot = try! JSON.parseValue("{\"name\":\"lin\"}")
 var profile = JSON.get<Profile>(profileRoot, [])
 print(profile!.name)
 print(JSON.get<i64>(profileRoot, []) == null)
+
+// A value that may be null takes the same members as the type without null.
+fn optional(document: string, fields: JSON.UnknownFields) {
+    try {
+        const read = JSON.parseWithRest<NestedId?>(document, fields)
+        print(read.value?.id, try! JSON.stringify(read.rest))
+    } catch (error: JSON.ParseError) { print("refused") }
+}
+optional("{\"id\":1,\"extra\":2}", JSON.UnknownFields.Ignore)
+optional("{\"id\":1}", JSON.UnknownFields.Reject)
+optional("null", JSON.UnknownFields.Ignore)

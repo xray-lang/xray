@@ -278,7 +278,8 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
 
 static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,const uint32_t *args, uint32_t source) {
-    bool create=access.index==XR_LIR_ARRAY_OP_NEW;
+    bool sized=access.index==XR_LIR_ARRAY_OP_WITH_CAPACITY;
+    bool create=access.index==XR_LIR_ARRAY_OP_NEW || sized;
     const XrLirValueHome *home=rbc_value_home(activation->code,create ? access.result : args[0]);
     uint32_t element=activation->image->types[home->type-1].element;
     const XrtManagedHeader *owner = NULL;
@@ -296,12 +297,25 @@ static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcSt
         output->bits = extent;
         return XRT_MANAGED_OK;
     }
+    int64_t capacity=0;
+    if (sized) {
+        const XrRbcRegister *wanted=rbc_value_register(stack,activation,args[0]);
+        if (!wanted) return XRT_MANAGED_ARGUMENT;
+        memcpy(&capacity,&wanted->bits,sizeof(capacity));
+        if (capacity<0) return XRT_MANAGED_BOUNDS;
+        if ((uint64_t)capacity>SIZE_MAX) return XRT_MANAGED_OVERFLOW;
+    }
     XrtBoundInlineArray binding={0};
     XrtManagedStatus status=rbc_value_plan_set(module,stack);
     if (status==XRT_MANAGED_OK)
         status=stack->layout ? xrt_module_layout_inline_array(stack->layout,home->type,&binding) :
             xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans,home->type,&binding);
     if (status!=XRT_MANAGED_OK) return status;
+    if (sized) {
+        XrtManagedHeader *made=NULL;
+        status=xrt_array_backing_inline_create(binding.ops,NULL,0,(size_t)capacity,&made);
+        return rbc_value_store_owner(activation,home->first_owner,status,made);
+    }
     if (create) {
         size_t stride=activation->image->types[element-1].size;
         if (access.count>activation->snapshot_capacity/stride) return XRT_MANAGED_ARGUMENT;

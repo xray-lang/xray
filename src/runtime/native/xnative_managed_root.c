@@ -490,11 +490,11 @@ XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *root, XrtManag
     frame->root = NULL;
     frame->previous = NULL;
     if (frame->header.ops == root->frame_ops && xr_signed_rc_unique(&frame->header.references)) {
+        frame_dispose(&frame->header, NULL);
         if (root->parked_count == XRT_ROOT_PARKED_FRAMES) {
             XrtManagedFrame *oldest = frame_parked_take(root, 0);
             xrt_managed_parked_free(&oldest->header, frame_bytes(oldest));
         }
-        frame_dispose(&frame->header, NULL);
         xrt_managed_park(&frame->header, frame_bytes(frame));
         root->parked[root->parked_count++] = frame;
     } else xrt_managed_drop(&frame->header);

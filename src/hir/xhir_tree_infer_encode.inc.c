@@ -39,9 +39,9 @@ static uint32_t reading_host(HirTyper *t) {
 static void needs_coding(HirTyper *t, XrHirTypeId type, bool decoded) {
     if (!xr_hir_pool_node(t->tree, type) || !healthy(t))
         return;
-    const HirCoded wanted = {type, reading_host(t), decoded};
+    const HirCoded wanted = {.type = type, .host = reading_host(t), .decoded = decoded};
     for (uint32_t i = 0; i < t->coded_count; ++i)
-        if (t->coded[i].type == type && t->coded[i].host == wanted.host && t->coded[i].decoded == decoded)
+        if (t->coded[i].type == type && t->coded[i].decoded == decoded)
             return;
     if (xr_hir_tree_reserve(t->tree, (void **)&t->coded, &t->coded_capacity, t->coded_count + 1, sizeof(*t->coded)))
         t->coded[t->coded_count++] = wanted;
@@ -335,11 +335,13 @@ static uint32_t naming_host(HirTyper *t, XrHirTypeId type, uint32_t host, uint32
     return host;
 }
 
-/* No type parameter is a member of a union, so each union has its own. */
+/* No type parameter is a member of a union, so each union has its own function.
+ * It is written once, also when the noted types are looked at again. */
 static void write_union(HirTyper *t, XrHirTypeId type, uint32_t host) {
     HirShape none = {0};
-    if (!has_form(t, &none, type, false, 0) || none.values || none.keys)
+    if (t->coded[t->coded_written].united || !has_form(t, &none, type, false, 0) || none.values || none.keys)
         return;
+    t->coded[t->coded_written].united = true;
     HirForm form = encoder_form(t, naming_host(t, type, host, 0));
     put_encoder(t, &form, type, 0, 0);
     /* The type of a tuple cannot head an arm of `match`. With two members, the

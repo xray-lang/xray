@@ -19,6 +19,9 @@ import { IoError } from io
 import math
 
 const YAML_MAX_DEPTH = 256
+// How many nodes the aliases of one document may add to those it spells out.
+// Without a bound a few lines name a value that no reader can walk through.
+const YAML_MAX_ALIAS_NODES = 1000000
 
 // ===== Value model =====
 
@@ -80,6 +83,7 @@ export enum YamlValue {
 // ===== Diagnostics & errors =====
 
 export enum YamlErrorKind {
+    AliasLimitExceeded,
     InvalidMapping,
     InvalidScalar,
     InvalidSyntax,
@@ -105,6 +109,7 @@ export class YamlDiagnostic {
 
 // An error of the writer has line 0 and column 0.
 export enum YamlError {
+    AliasLimitExceeded { line: i64, column: i64, message: string },
     InvalidMapping { line: i64, column: i64, message: string },
     InvalidScalar { line: i64, column: i64, message: string },
     InvalidSyntax { line: i64, column: i64, message: string },
@@ -120,6 +125,7 @@ fn _parseError(diagnostic: YamlDiagnostic) -> YamlError {
     const column = diagnostic.column
     const message = diagnostic.message
     return match (diagnostic.kind) {
+        YamlErrorKind.AliasLimitExceeded => YamlError.AliasLimitExceeded { line: line, column: column, message: message },
         YamlErrorKind.InvalidMapping => YamlError.InvalidMapping { line: line, column: column, message: message },
         YamlErrorKind.InvalidScalar => YamlError.InvalidScalar { line: line, column: column, message: message },
         YamlErrorKind.InvalidSyntax => YamlError.InvalidSyntax { line: line, column: column, message: message },
@@ -416,32 +422,18 @@ fn _digitsEnd(bytes: Array<u8>, start: i64) -> i64 {
     return at
 }
 
+// The core schema writes 0x and 0o in lower case and without a sign.
 fn _prefixedInteger(bytes: Array<u8>) -> i64? {
-    if (len(bytes) < 3) { return null }
-    const negative = bytes[0] == 45
-    const offset = (negative || bytes[0] == 43) ? 1 : 0
-    if (len(bytes) < offset + 3 || bytes[offset] != 48) { return null }
-
-    const marker = bytes[offset + 1]
-    var base = 0
-    if (marker == 88 || marker == 120) { base = 16 }
-    else if (marker == 79 || marker == 111) { base = 8 }
-    else { return null }
-
-    // A negative accumulator can represent the full magnitude of i64's minimum.
-    var limit = -9223372036854775807
-    if (negative) { limit = limit - 1 }
-    const cutoff = limit / base
+    if (len(bytes) < 3 || bytes[0] != 48) { return null }
+    const base = bytes[1] == 120 ? 16 : (bytes[1] == 111 ? 8 : 0)
+    if (base == 0) { return null }
     var out = 0
-    for (var i = offset + 2; i < len(bytes); i++) {
+    for (var i = 2; i < len(bytes); i++) {
         const digit = _hexDigitValue(bytes[i] as i64)
-        if (digit < 0 || digit >= base || out < cutoff) { return null }
-        const scaled = out * base
-        if (scaled < limit + digit) { return null }
-        out = scaled - digit
+        if (digit < 0 || digit >= base || out > (9223372036854775807 - digit) / base) { return null }
+        out = out * base + digit
     }
-    if (negative) { return out }
-    return -out
+    return out
 }
 
 // 1 for a decimal integer, 2 for a decimal float, 0 for other text.
@@ -537,12 +529,21 @@ final class YamlParser {
     faults: Array<YamlFault>
     anchorNames: Array<string>
     anchorValues: Array<YamlValue>
+    // The number of nodes in each value and of the levels below its top.
+    anchorSizes: Array<i64>
+    anchorHeights: Array<i64>
     // The anchors whose names share a hash are chained from `anchorHeads`, the
     // newest first.
     anchorHeads: Array<i64>
     anchorNext: Array<i64>
     anchorBase: i64
     anchorCount: i64
+    // The nodes read so far, those that aliases repeat included, and how many
+    // of them this document has only from aliases.
+    nodes: i64
+    repeated: i64
+    // The deepest level of the node being read.
+    deepest: i64
     // The text of the scalar read last, for a scalar that turns out to be a
     // key. `quoted` tells the two kinds apart; a collection is no key.
     text: string
@@ -560,10 +561,15 @@ final class YamlParser {
         this.faults = []
         this.anchorNames = []
         this.anchorValues = []
+        this.anchorSizes = []
+        this.anchorHeights = []
         this.anchorHeads = []
         this.anchorNext = []
         this.anchorBase = 0
         this.anchorCount = 0
+        this.nodes = 0
+        this.repeated = 0
+        this.deepest = 0
         this.text = ""
         this.isScalar = false
         this.quoted = false
@@ -576,10 +582,12 @@ final class YamlParser {
     }
 
     // The newest value of a name wins, within one document.
-    bind(name: string, value: YamlValue) {
-        if (this.lookup(name) == null) { this.anchorCount = this.anchorCount + 1 }
+    bind(name: string, value: YamlValue, size: i64, height: i64) {
+        if (this.find(name) < 0) { this.anchorCount = this.anchorCount + 1 }
         this.anchorNames.push(name)
         this.anchorValues.push(value)
+        this.anchorSizes.push(size)
+        this.anchorHeights.push(height)
         this.anchorNext.push(-1)
         const count = len(this.anchorNames)
         if (count <= len(this.anchorHeads)) {
@@ -598,18 +606,22 @@ final class YamlParser {
         this.anchorHeads[slot] = row
     }
 
-    lookup(name: string) -> YamlValue? {
-        if (len(this.anchorHeads) == 0) { return null }
+    // The row of the newest anchor with the name, or -1.
+    find(name: string) -> i64 {
+        if (len(this.anchorHeads) == 0) { return -1 }
         var row = this.anchorHeads[_nameHash(name) & (len(this.anchorHeads) - 1)]
         while (row >= this.anchorBase) {
-            if (this.anchorNames[row] == name) { return this.anchorValues[row] }
+            if (this.anchorNames[row] == name) { return row }
             row = this.anchorNext[row]
         }
-        return null
+        return -1
     }
 
     // The next document starts without anchors.
-    startDocument() { this.anchorBase = len(this.anchorNames) }
+    startDocument() {
+        this.anchorBase = len(this.anchorNames)
+        this.repeated = 0
+    }
 
     scalar(text: string, quoted: bool) {
         this.text = text
@@ -966,19 +978,35 @@ fn _parseAnchorName(src: Array<u8>, p: YamlParser, flow: bool) -> string {
     return _textOf(src, start, end)
 }
 
-fn _parseAlias(src: Array<u8>, p: YamlParser, flow: bool) -> YamlValue {
+// Read the alias of a node at `depth`. The value takes the place of the alias,
+// so it counts against the depth and the size of the document.
+fn _parseAlias(src: Array<u8>, p: YamlParser, flow: bool, depth: i64) -> YamlValue {
     const start = p.pos
     p.isScalar = false
     const name = _parseAnchorName(src, p, flow)
     if (len(name) == 0) { return YamlValue.Null }
-    const value = p.lookup(name)
-    if (value == null) {
+    const row = p.find(name)
+    if (row < 0) {
         p.fault(YamlErrorKind.UndefinedAlias, start, "unknown alias '${name}'")
         return YamlValue.Null
     }
-    const text = asString(value!)
+    const deepest = depth + p.anchorHeights[row]
+    if (deepest > YAML_MAX_DEPTH) {
+        p.fault(YamlErrorKind.MaxDepthExceeded, start, "maximum nesting depth exceeded")
+        return YamlValue.Null
+    }
+    const added = p.anchorSizes[row] - 1
+    if (added > YAML_MAX_ALIAS_NODES - p.repeated) {
+        p.fault(YamlErrorKind.AliasLimitExceeded, start, "aliases repeat more than ${YAML_MAX_ALIAS_NODES} nodes")
+        return YamlValue.Null
+    }
+    p.nodes = p.nodes + added
+    p.repeated = p.repeated + added
+    p.deepest = _larger(p.deepest, deepest)
+    const value = p.anchorValues[row]
+    const text = asString(value)
     if (text != null) { p.scalar(text!, true) }
-    return value!
+    return value
 }
 
 fn _skipTag(src: Array<u8>, p: YamlParser, flow: bool) {
@@ -1008,6 +1036,10 @@ fn _parseFlowNode(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> Yam
     var anchor = ""
     var tagged = false
     var value = YamlValue.Null
+    const before = p.nodes
+    const outer = p.deepest
+    p.nodes = before + 1
+    p.deepest = depth
     p.scalar("", false)
     while (_flowContent(src, p, parent)) {
         const c = src[p.pos] as i64
@@ -1029,7 +1061,7 @@ fn _parseFlowNode(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> Yam
             p.scalar(text, true)
             value = YamlValue.String { value: text }
         } else if (c == 42) {
-            value = _parseAlias(src, p, true)
+            value = _parseAlias(src, p, true, depth)
         } else if (_startsPlain(src, p.pos, true)) {
             const text = _parsePlain(src, p, parent, true)
             p.scalar(text, false)
@@ -1040,7 +1072,8 @@ fn _parseFlowNode(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> Yam
         }
         break
     }
-    if (len(anchor) > 0) { p.bind(anchor, value) }
+    if (len(anchor) > 0) { p.bind(anchor, value, p.nodes - before, p.deepest - depth) }
+    p.deepest = _larger(outer, p.deepest)
     return tagged ? YamlValue.Null : value
 }
 
@@ -1211,7 +1244,7 @@ fn _parseKey(src: Array<u8>, p: YamlParser, colon: i64) -> string {
         key = _parseQuoted(src, p, -1)
     } else if (c == 42) {
         p.isScalar = false
-        _parseAlias(src, p, false)
+        _parseAlias(src, p, false, 0)
         if (p.isScalar) { key = p.text }
         else { p.fault(YamlErrorKind.UnsupportedFeature, start, "a mapping key must be a string") }
     } else {
@@ -1220,7 +1253,7 @@ fn _parseKey(src: Array<u8>, p: YamlParser, colon: i64) -> string {
             p.fault(YamlErrorKind.UnsupportedFeature, start, "a mapping key must be a scalar")
         }
     }
-    if (len(anchor) > 0) { p.bind(anchor, YamlValue.String { value: key }) }
+    if (len(anchor) > 0) { p.bind(anchor, YamlValue.String { value: key }, 1, 0) }
     p.pos = colon + 1
     return key
 }
@@ -1310,7 +1343,7 @@ fn _parseLeaf(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlVal
         value = YamlValue.String { value: _parseBlockScalar(src, p, parent) }
     } else if (c == 42) {
         after = "unexpected text after alias"
-        value = _parseAlias(src, p, false)
+        value = _parseAlias(src, p, false, depth)
     } else if (_startsPlain(src, p.pos, false)) {
         value = _resolvePlain(_parsePlain(src, p, parent, false))
     } else {
@@ -1353,6 +1386,10 @@ fn _parseNode(src: Array<u8>, p: YamlParser, parent: i64, place: i64, depth: i64
     var tagged = false
     var at = place
     var value = YamlValue.Null
+    const before = p.nodes
+    const outer = p.deepest
+    p.nodes = before + 1
+    p.deepest = depth
     while (_hasNode(src, p, parent, place)) {
         if (depth > YAML_MAX_DEPTH) {
             p.fault(YamlErrorKind.MaxDepthExceeded, p.pos, "maximum nesting depth exceeded")
@@ -1376,7 +1413,8 @@ fn _parseNode(src: Array<u8>, p: YamlParser, parent: i64, place: i64, depth: i64
         // No collection starts on the line of its own anchor or tag.
         at = AFTER_MARKER
     }
-    if (len(anchor) > 0) { p.bind(anchor, value) }
+    if (len(anchor) > 0) { p.bind(anchor, value, p.nodes - before, p.deepest - depth) }
+    p.deepest = _larger(outer, p.deepest)
     return tagged ? YamlValue.Null : value
 }
 

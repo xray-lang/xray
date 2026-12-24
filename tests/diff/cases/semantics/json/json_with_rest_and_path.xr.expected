@@ -10,3 +10,6 @@ true
 caught-nullable-require
 lin
 true
+1 {"extra":2}
+1 {}
+null {}

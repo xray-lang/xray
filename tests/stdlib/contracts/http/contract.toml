@@ -22,6 +22,9 @@ intentional_semantic_changes = [
   "request uses HttpRequestOptions and returns byte-owned HttpResponse values",
   "routeHandler accepts HttpRequest callbacks that return HttpResponse",
   "parseRequestText refuses an HTTP/1.1 request without exactly one Host",
+  "message parsers take only CR LF as the end of a line, one Transfer-Encoding field with the one coding chunked, and that in HTTP/1.1 alone; blanks are space and tab, and names compare by ASCII case",
+  "the fields that frame a response are written by the server alone, and a handler that sets one is refused",
+  "parseSetCookie reads a date by the algorithm of RFC 6265 section 5.1.1 and ignores one outside the calendar",
 ]
 known_legacy_bugs = ["legacy helper behavior is not authoritative for conflicting framing headers"]
 equivalence = ["value", "error", "effect", "complexity"]

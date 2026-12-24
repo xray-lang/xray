@@ -419,7 +419,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
                 rbc_value_array_event_valid(module, code, function, a, kind) &&
                 rbc_value_scalar(code, function, args[1], XR_RBC_BITS);
         bool extent = a.index == XR_LIR_ARRAY_OP_LEN || a.index == XR_LIR_ARRAY_OP_CAPACITY;
-        if (a.other || a.window != UINT32_MAX || (a.index > XR_LIR_ARRAY_OP_GET && !extent) ||
+        if (a.other || a.window != UINT32_MAX || (a.index > XR_LIR_ARRAY_OP_GET && !extent && a.index != XR_LIR_ARRAY_OP_WITH_CAPACITY) ||
             !rbc_value_array(module,code,array,create)) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         if (a.index != XR_LIR_ARRAY_OP_LEN && !xr_rbc_module_code_owner(module) &&
@@ -431,6 +431,8 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         if (!element || (element >= home->type && !xrt_value_image_recursive_array_pair(image, home->type - 1)))
             return false;
         if (!xrt_value_image_inline_array_element(image, element - 1)) return false;
+        if (a.index == XR_LIR_ARRAY_OP_WITH_CAPACITY)
+            return a.count == 1 && rbc_value_scalar(code,function,args[0],XR_RBC_BITS);
         if (create) {
             for (uint32_t p = 0; p < a.count; ++p)
                 if (!rbc_value_inline_operand(module,code,function,args[p],element,false)) return false;

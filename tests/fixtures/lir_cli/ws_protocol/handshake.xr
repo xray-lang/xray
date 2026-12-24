@@ -49,3 +49,25 @@ admitted("target", "/chat?x=1")
 admitted("target with line feed", "/chat\nX:1")
 admitted("target with tab", "/chat\tx")
 admitted("target without slash", "chat")
+
+// The answer can only choose from what the request offered (section 4.1).
+const secKey = ws.acceptKey(key)
+fn answered(label: string, extra: string, protocols: Array<string>? = null, allowDeflate: bool = true) {
+    const text = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+        "Sec-WebSocket-Accept: ${secKey}\r\n${extra}\r\n"
+    const answer = ws.parseUpgradeResponse(text, key, protocols, allowDeflate)
+    print("${label}: ${answer == null ? "null" : "${answer!.protocol} ${answer!.deflate}"}")
+}
+
+answered("bare", "")
+answered("offered", "Sec-WebSocket-Protocol: chat\r\n", ["chat", "other"])
+answered("not offered", "Sec-WebSocket-Protocol: admin\r\n", ["chat"])
+answered("nothing offered", "Sec-WebSocket-Protocol: chat\r\n")
+answered("two lines", "Sec-WebSocket-Protocol: chat\r\nSec-WebSocket-Protocol: chat\r\n", ["chat"])
+answered("deflate", "Sec-WebSocket-Extensions: permessage-deflate; server_no_context_takeover\r\n")
+answered("deflate not offered", "Sec-WebSocket-Extensions: permessage-deflate\r\n", null, false)
+answered("other extension", "Sec-WebSocket-Extensions: x-mux\r\n")
+answered("two extensions", "Sec-WebSocket-Extensions: permessage-deflate, x-mux\r\n")
+answered("second line", "Sec-WebSocket-Extensions: permessage-deflate\r\nSec-WebSocket-Extensions: x-mux\r\n")
+answered("two accepts", "Sec-WebSocket-Accept: AAAA\r\n")
+answered("Kelvin sign", "Sec-WebSoc\u{212A}et-Extensions: x-mux\r\n")

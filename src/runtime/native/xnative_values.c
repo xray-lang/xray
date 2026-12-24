@@ -2130,6 +2130,15 @@ XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind ki
     native_status_failure(native_array_with_capacity(kind, capacity, source_id, &made), source_id);
     return made;
 }
+XRAY_API XrtManagedHeader *xrt_native_array_inline_with_capacity(const XrtValueImage *image, uint32_t type,
+    int64_t capacity, uint32_t source_id) {
+    XrtManagedHeader *made = NULL;
+    native_status_length(capacity, source_id);
+    XrtBoundInlineArray binding = native_inline_array(xrt_exec_current(), image, type, source_id);
+    native_status_failure((uint64_t)capacity > SIZE_MAX ? XRT_MANAGED_OVERFLOW :
+        xrt_array_backing_inline_create(binding.ops, NULL, 0, (size_t)capacity, &made), source_id);
+    return made;
+}
 XRAY_API XrtManagedHeader *xrt_native_string_copy_bytes(const XrtStringBacking *string, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);

@@ -29,6 +29,8 @@ static bool source_library_materializations(SourceContext *ctx,const SourceLibra
         if (map->functions[from->caller]==UINT32_MAX) continue;
         if (map->functions[from->function]==UINT32_MAX)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library literal target is outside its selected closure");
+        if (unit->nominals[from->nominal]==UINT32_MAX)
+            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library literal type is outside its selected closure");
         rows[next++]=(XrXirMaterializationBinding){map->functions[from->caller],from->instruction,
             map->functions[from->function],unit->nominals[from->nominal]};
     }

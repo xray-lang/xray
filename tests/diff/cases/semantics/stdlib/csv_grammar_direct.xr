@@ -88,3 +88,18 @@ const wire = try! csv.stringify(document)
 print(wire.replaceAll("\n", "|").replaceAll("\r", "^").replaceAll("\t", "~").replaceAll("\u{FEFF}", "BOM"))
 const again = try! csv.parse(wire, header: CsvHeader.FirstRow, trimFields: true)
 print(again.headers == document.headers, again.rows == document.rows)
+
+// Only a record that is left out makes a report truncated.
+fn limited(text: string, records: i64, skipEmptyLines: bool = true) {
+    const read = try! csv.parseReport(text, commentPrefix: "#", maxRecords: records, skipEmptyLines: skipEmptyLines)
+    print(len(read.document.rows), read.truncated)
+}
+limited("a\nb\n", 2)
+limited("a\nb\n# note\n\n", 2)
+limited("a\nb\n# note\n\nc", 2)
+limited("a\n\n", 1, false)
+limited("a\n\"\"\n", 1)
+
+// An escape before an escape is text also where the delimiter is searched for.
+const found = try! csv.parseReport("\"C:\\\\\";1\n\"D,\\\\\";2\n", delimiter: CsvDelimiter.Auto, escapeChar: '\\')
+print(found.delimiter, found.document.rows[1][0], len(found.document.rows[1]))

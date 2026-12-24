@@ -204,15 +204,17 @@ fn _trimAscii(s: string) -> string {
     return try! string.fromUtf8(out[:])
 }
 
-// RFC 7540 Section 8.1.2.2: connection-specific header fields must not
-// appear in an HTTP/2 request. `te` is the one exception, and only with the
-// value `trailers`.
+// Fields that belong to one HTTP/1 connection. A message that holds one is
+// malformed in HTTP/2, in either direction (RFC 9113 Section 8.2.2).
+fn _connectionSpecific(lowerName: string) -> bool {
+    return lowerName == "connection" || lowerName == "keep-alive" || lowerName == "proxy-connection" ||
+           lowerName == "transfer-encoding" || lowerName == "upgrade"
+}
+
+// What a request may not carry. `te` is the one exception among the fields of
+// a connection, and only with the value `trailers`.
 fn _headerForbidden(lowerName: string, value: string) -> bool {
-    if (lowerName == "connection" || lowerName == "keep-alive" ||
-        lowerName == "proxy-connection" || lowerName == "transfer-encoding" ||
-        lowerName == "upgrade" || lowerName == "host") {
-        return true
-    }
+    if (_connectionSpecific(lowerName) || lowerName == "host") { return true }
     if (lowerName == "te" && _asciiLower(_trimAscii(value)) != "trailers") {
         return true
     }
@@ -1164,14 +1166,14 @@ fn _parseTarget(url: string) throws(Http2Error) -> Target {
     const parsed = try? parseUrl(url)
     if (parsed == null) { throw Http2Error.ProtocolError { reason: "invalid URL: " + url } }
     const parts = parsed!
-    if (_asciiLower(parts.protocol) != "https:") {
+    if (parts.protocol != "https:") {
         throw Http2Error.ProtocolError { reason: "HTTP/2 requires https, got: " + parts.protocol }
     }
     if (parts.origin != parts.protocol + "//" + parts.host) {
         throw Http2Error.ProtocolError { reason: "URL has no authority: " + url }
     }
     // Credentials in the authority are refused rather than forwarded.
-    if (len(parts.username) > 0 || len(parts.password) > 0 || url.indexOf("@") == url.indexOf("//") + 2) {
+    if (parts.hasUserinfo) {
         throw Http2Error.ProtocolError { reason: "URL must not carry userinfo" }
     }
     var host = parts.hostname
@@ -1499,14 +1501,16 @@ final class Exchange {
                 const bytes = this.buf
                 this.responseBody.appendFrom(bytes[bounds[0]:bounds[1]])
             }
-            if (h.length > 0) {
+            if (h.hasFlag(FLAG_END_STREAM)) {
+                // Nothing follows on the only stream, so no window needs room.
+                this.state = StreamState.HalfClosedRemote
+            } else if (h.length > 0) {
                 // RFC 7540 Section 6.9.1 counts the whole payload, padding
                 // included, against both windows.
                 this.recvWindow = this.recvWindow - h.length
                 this.connRecvWindow = this.connRecvWindow - h.length
                 this.replenish()
             }
-            if (h.hasFlag(FLAG_END_STREAM)) { this.state = StreamState.HalfClosedRemote }
             return
         }
         if (h.kind == FRAME_PING) {
@@ -1546,8 +1550,7 @@ final class Exchange {
             this.queue(encodeWindowUpdate(0, bump))
             this.connRecvWindow = this.connRecvWindow + bump
         }
-        if (this.recvWindow < DEFAULT_INITIAL_WINDOW_SIZE / 2 &&
-            this.state != StreamState.Closed) {
+        if (this.recvWindow < DEFAULT_INITIAL_WINDOW_SIZE / 2) {
             var bump = DEFAULT_INITIAL_WINDOW_SIZE - this.recvWindow
             this.queue(encodeWindowUpdate(this.streamId, bump))
             this.recvWindow = this.recvWindow + bump
@@ -1590,7 +1593,7 @@ final class Exchange {
         var cost = 0
         for (var i = trailers ? 0 : 1; i < len(names); i++) {
             // `:status` stands alone and first, so no other name has a colon.
-            if (!_wireNameValid(names[i]) || !_headerValueValid(values[i])) {
+            if (!_wireNameValid(names[i]) || _connectionSpecific(names[i]) || !_headerValueValid(values[i])) {
                 this.refuseResponse("response holds an invalid header")
             }
             cost = cost + len(names[i].bytes()) + len(values[i].bytes())

@@ -5,7 +5,7 @@
   "sections": [
     {
       "heading": "Methods and body readers",
-      "markdown": "Construct an open method token with `HttpMethod(token)`. The constructor trims and uppercases a valid token and throws `HttpError.InvalidMethod` for an invalid token. The resulting `token` is read-only. `HttpMethod.fromToken(token)` returns null on failure. Standard factories such as `HttpMethod.get()` and `HttpMethod.post()` return their methods without a checked error. On both requests and responses, `text()` reports invalid UTF-8 as `Utf8Error`, and `jsonWithRest<T>()` reports it as `JSON.ParseError.InvalidSyntax`."
+      "markdown": "Construct an open method token with `HttpMethod(token)`. The constructor writes a valid token in upper case and throws `HttpError.InvalidMethod` for another text, a blank around the token included. The resulting `token` is read-only. `HttpMethod.fromToken(token)` returns null on failure. Standard factories such as `HttpMethod.get()` and `HttpMethod.post()` return their methods without a checked error. On both requests and responses, `text()` reports invalid UTF-8 as `Utf8Error`, and `jsonWithRest<T>()` reports it as `JSON.ParseError.InvalidSyntax`."
     }
   ]
 }

@@ -122,3 +122,9 @@ print(url.encode(""), url.decode("%"), url.decode("%4"), url.decodeForm("%2b+%zz
 // The work of removing ".." grows with the length of the path.
 const many = "a/".repeat(20000) + "../".repeat(20000)
 print(try! url.resolve("http://h/", many + "z"))
+
+// An authority may name an empty user, which the other parts do not show.
+for (text in ["http://h/", "http://@h/", "http://:@h/", "http://u@h/", "http://:p@h/", "http://h/@", "http://h?u@h"]) {
+    const u = try! url.parse(text)
+    print(u.hasUserinfo, len(u.username), len(u.password))
+}

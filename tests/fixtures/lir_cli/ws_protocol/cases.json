@@ -1,12 +1,12 @@
 {
   "handshake": {
     "exit": 0,
-    "stdout": "none: HTTP/1.1 101 Switching Protocols|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=||\nchat: HTTP/1.1 101 Switching Protocols|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=|Sec-WebSocket-Protocol: chat.v1||\nline break: true\nline feed: true\ntwo names: true\nempty: true\nnot ASCII: true\nplain: GET /x?y=1 HTTP/1.1|Host: a.test|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==|Sec-WebSocket-Version: 13|Sec-WebSocket-Protocol: chat||\npath with break: null\npath with blank: null\npath with tab: null\nhost with break: null\nhost with blank: null\nhost with user: null\nno host: null\ntwo names: null\ntab in name: null\ntarget: true\ntarget with line feed: false\ntarget with tab: false\ntarget without slash: false\n",
+    "stdout": "none: HTTP/1.1 101 Switching Protocols|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=||\nchat: HTTP/1.1 101 Switching Protocols|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=|Sec-WebSocket-Protocol: chat.v1||\nline break: true\nline feed: true\ntwo names: true\nempty: true\nnot ASCII: true\nplain: GET /x?y=1 HTTP/1.1|Host: a.test|Upgrade: websocket|Connection: Upgrade|Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==|Sec-WebSocket-Version: 13|Sec-WebSocket-Protocol: chat||\npath with break: null\npath with blank: null\npath with tab: null\nhost with break: null\nhost with blank: null\nhost with user: null\nno host: null\ntwo names: null\ntab in name: null\ntarget: true\ntarget with line feed: false\ntarget with tab: false\ntarget without slash: false\nbare: null false\noffered: chat false\nnot offered: null\nnothing offered: null\ntwo lines: null\ndeflate: null true\ndeflate not offered: null\nother extension: null\ntwo extensions: null\nsecond line: null\ntwo accepts: null\nKelvin sign: null false\n",
     "stderr": ""
   },
   "url": {
     "exit": 0,
-    "stdout": "false a.test 80 /\ntrue a.test 443 /chat?x=1\nfalse a.test 8080 /\ntrue a.test 8443 /?x=/y\nfalse a.test 80 /p\nfalse ::1 9 /p\nfalse a.test 80 /é\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\n",
+    "stdout": "false a.test 80 /\ntrue a.test 443 /chat?x=1\nfalse a.test 8080 /\ntrue a.test 8443 /?x=/y\nfalse a.test 80 /p\nfalse ::1 9 /p\nfalse a.test 80 /é\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\nnull\n",
     "stderr": ""
   },
   "control_frames": {

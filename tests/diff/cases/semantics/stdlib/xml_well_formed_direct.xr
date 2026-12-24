@@ -12,6 +12,9 @@ fn kindName(kind: XmlErrorKind) -> string {
     if (kind == XmlErrorKind.UnterminatedAttr) { return "UnterminatedAttr" }
     if (kind == XmlErrorKind.UnterminatedDoctype) { return "UnterminatedDoctype" }
     if (kind == XmlErrorKind.UnclosedTag) { return "UnclosedTag" }
+    if (kind == XmlErrorKind.InvalidCharacter) { return "InvalidCharacter" }
+    if (kind == XmlErrorKind.InvalidText) { return "InvalidText" }
+    if (kind == XmlErrorKind.InvalidPI) { return "InvalidPI" }
     return "another kind"
 }
 
@@ -77,6 +80,40 @@ const special = "a\nb\tc\rd \"e\" 'f' <g> & é"
 const attributed = xml.element("a", attrs: [XmlAttribute(XmlName("", "v"), special)], children: [xml.text("x\ry\nz")])
 write(attributed)
 print(xml.attr(try! xml.parse(try! xml.stringify(attributed)), "v")! == special)
+
+// A character outside XML is refused wherever it stands.
+show("<a>\u{1}</a>")
+show("<a b='\u{B}'/>")
+show("<a><!--\u{FFFE}--></a>")
+show("<a><![CDATA[\u{1F}]]></a>")
+show("<a>\0</a>")
+show("<a>\t\u{85}\u{FFFD}😀</a>")
+
+// The end of a CDATA section does not stand in text.
+show("<a>x]]>y</a>")
+show("<a>x]]&gt;y</a>")
+show("<a>x]] >y]</a>")
+
+// An instruction has a name, and the declaration stands at the very start.
+show("<?p x > y?><a/>")
+show("<?xml-stylesheet href='a'?><a/>")
+show("<??><a/>")
+show("<? p?><a/>")
+show("<?1p?><a/>")
+show("<?p+x?><a/>")
+show("<?XML x?><a/>")
+show("<?xml version='1.0'?><a/>")
+show("\u{FEFF}<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\n<a/>")
+show(" <?xml version='1.0'?><a/>")
+show("<a><?xml version='1.0'?></a>")
+show("<?xml?><a/>")
+show("<?xml encoding='UTF-8'?><a/>")
+show("<?xml version='2.0'?><a/>")
+show("<?xml version=1.0?><a/>")
+show("<?xml version='1.0'encoding='UTF-8'?><a/>")
+show("<?xml version='1.0' encoding='1x'?><a/>")
+show("<?xml version='1.0' standalone='yes' encoding='UTF-8'?><a/>")
+show("<?xml version='1.0' standalone='maybe'?><a/>")
 
 // A node without a form in XML is refused.
 write(xml.comment("a --> <evil/> <!-- b"))

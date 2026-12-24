@@ -2,9 +2,78 @@ class Box {
     value: i64
     init(v: i64) { this.value = v }
 }
+enum Label { First, Second }
+enum Shape { Dot, Line { length: i64 }, Text { text: string } }
+struct Point {
+    x: i64
+    y: i64
+}
+struct Row { text: string }
 
 fn make() -> Array<Box> {
     return Array<Box>.withCapacity(3)
 }
+fn show<T>(name: string, rows: Array<T>) {
+    print(name, len(rows), rows.capacity >= 5)
+}
+fn values() {
+    var boxes = make()
+    print(len(boxes), boxes.capacity >= 3)
+    for (i in 0..5) { boxes.push(Box(i)) }
+    print(len(boxes), boxes[4].value)
 
-print(len(make()))
+    var points = Array<Point>.withCapacity(5)
+    show("points", points)
+    points.push(Point{x: 1, y: 2})
+    const kept = points
+    points.push(Point{x: 3, y: 4})
+    print(len(kept), points[1].y, points.capacity >= 5)
+
+    var rows = Array<Row>.withCapacity(5)
+    show("rows", rows)
+    rows.push(Row{text: "a" + "b"})
+    print(rows[0].text)
+
+    var labels = Array<Label>.withCapacity(5)
+    show("labels", labels)
+    labels.push(Label.Second)
+    print(labels[0] == Label.Second)
+
+    var shapes = Array<Shape>.withCapacity(5)
+    show("shapes", shapes)
+    shapes.push(Shape.Text{text: "te" + "xt"})
+    print(match (shapes[0]) { Shape.Text{text} => text, Shape.Line{length} => "${length}", Shape.Dot => "." })
+
+    var pairs = Array<(i64, string)>.withCapacity(5)
+    show("pairs", pairs)
+    pairs.push((7, "se" + "ven"))
+    const (count, text) = pairs[0]
+    print(count, text)
+
+    var nested = Array<Array<string>>.withCapacity(5)
+    show("nested", nested)
+    nested.push(["in" + "ner"])
+    print(nested[0][0])
+
+    var maps = Array<Map<string, i64>>.withCapacity(5)
+    show("maps", maps)
+    maps.push({"k": 9})
+    print(maps[0]["k"])
+
+    var maybe = Array<i64?>.withCapacity(5)
+    show("maybe", maybe)
+    maybe.push(null)
+    maybe.push(4)
+    print(maybe[0] == null, maybe[1] ?? 0)
+
+    print(len(Array<Row>.withCapacity(0)))
+}
+values()
+
+fn built() -> i64 {
+    var points = Array<Point>.withCapacity(2)
+    for (i in 0..4) { points.push(Point{x: i, y: i * i}) }
+    return points[3].y + len(points)
+}
+const folded = comptime built()
+print(folded, built())

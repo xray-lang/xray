@@ -1204,6 +1204,7 @@
 10_stdlib/1304_yaml_advanced.xr::test_nonfinite_float_roundtrip
 10_stdlib/1304_yaml_advanced.xr::test_nul_escape_roundtrip
 10_stdlib/1304_yaml_advanced.xr::test_octal_numbers
+10_stdlib/1304_yaml_advanced.xr::test_other_prefixed_scalars_are_text
 10_stdlib/1304_yaml_advanced.xr::test_parse_all
 10_stdlib/1304_yaml_advanced.xr::test_parse_all_single
 10_stdlib/1304_yaml_advanced.xr::test_prefixed_integer_bounds

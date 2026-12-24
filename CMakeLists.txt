@@ -326,6 +326,7 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/context_key.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/range.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/stringable.xr
+            ${CMAKE_SOURCE_DIR}/src/shared/xr_target_query_registry_gen.h
     COMMENT "projecting governed native value declarations"
 )
 

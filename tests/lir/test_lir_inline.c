@@ -244,6 +244,23 @@ static void test_managed_inner_loop_first(void) {
     OK(xr_lir_verify(out, NULL));
     CHECK(run_function(out, 0, NULL, 0) == 3);
 }
+/* A call that stays is no reason for the loop around it to keep its own. */
+static void test_managed_loops_in_turn(void) {
+    XrLirModule *m = NULL, *out = NULL; OK(xr_lir_module_create(NULL, &m)); XrLirType type = XR_LIR_I64;
+    XrLirFunction outer = test_function(m, "outer", NULL, 0, type), middle = test_function(m, "middle", &type, 1, type);
+    XrLirFunction inner = test_function(m, "inner", &type, 1, type), step = test_function(m, "step", &type, 1, type);
+    counted_calls(m, outer, middle); counted_calls(m, middle, inner); counted_calls(m, inner, step);
+    XrLirBlock b = test_block(m, step, NULL, 0); OK(xr_lir_set_entry(m, step, b));
+    XrLirValue n; OK(xr_lir_function_parameter(m, step, 0, &n));
+    test_return(m, b, test_binary(m, b, XR_LIR_ADD, n, test_constant(m, b, type, 1), XR_LIR_PREDICATE_NONE));
+    OK(xr_lir_module_finish(m, NULL));
+    OK(xr_lir_inline_managed(m, &out));
+    CHECK(out && calls_to(out, 0, 2) == 0 && calls_to(out, 0, 3) == 1);
+    CHECK(calls_to(out, 1, 3) == 1 && calls_to(out, 2, 4) == 0);
+    xr_lir_module_destroy(m);
+    OK(xr_lir_verify(out, NULL));
+    CHECK(run_function(out, 0, NULL, 0) == 3);
+}
 static void test_managed_candidates(void) {
     XrLirModule *m = make_twice(2), *out = NULL;
     OK(xr_lir_inline_managed(m, &out));
@@ -350,7 +367,7 @@ static void emit_c(XrLirModule *m, const char *path) {
 }
 int main(int argc, char **argv) {
     if (argc == 1) {
-        test_structure(); test_managed_candidates(); test_managed_inner_loop_first(); test_noreturn_and_api(); test_owned_metadata();
+        test_structure(); test_managed_candidates(); test_managed_inner_loop_first(); test_managed_loops_in_turn(); test_noreturn_and_api(); test_owned_metadata();
         const char *names[] = {"twice", "growth", "later", "nested", "mutual", "oversized"};
         const uint64_t answers[] = {31, 440, 47, 12, 6, 41};
         for (size_t i = 0; i < 6; ++i) {

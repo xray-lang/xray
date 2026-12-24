@@ -14,7 +14,6 @@
 #include "types/xty_nominal.h"
 #include "shared/xnative_declaration.h"
 #include "base/xmalloc.h"
-#include "body_fixture.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -129,40 +128,27 @@ int main(int argc,char **argv) {
         reexport_allocation_failures();
         return 0;
     }
+    if (argc==4 && !strcmp(argv[1],"--named-sources")) {
+        named_source_failures((size_t)atoi(argv[2]),(size_t)atoi(argv[3]));
+        return 0;
+    }
     CHECK(argc==1);
-    (void)named_reexport_owner(SIZE_MAX);
     declared_closure_receivers();
     call_binding_receivers();
     collection_receivers();
     collection_control_receivers();
     interface_array_receivers();
     set_construct_receivers();
-    array_named_receivers();
-    native_named_source_receivers();
+    array_named_binding_receivers();
+    native_named_binding_receivers();
     collection_projection_receivers();
-    typed_owners();declaration_owners();place_receivers();default_receivers();tuple_receivers();nominal_receivers();map_literal_metadata_owners();write_bytes("control.xr",body_control,sizeof(body_control)-1);
-    write_bytes("control.out",body_expected,sizeof(body_expected)-1);
-    write_bytes("original.out",body_original_expected,sizeof(body_original_expected)-1);
-    write_bytes("uses.xr",body_uses,sizeof(body_uses)-1);write_bytes("uses.out",body_uses_expected,sizeof(body_uses_expected)-1);
-    write_bytes("places.xr",body_places,sizeof(body_places)-1);write_bytes("places.out",body_places_expected,sizeof(body_places_expected)-1);
-    write_bytes("callback.xr",body_callback,sizeof(body_callback)-1);write_bytes("callback.out",body_callback_expected,sizeof(body_callback_expected)-1);
-    write_bytes("callback-family.xr",body_callback_family,sizeof(body_callback_family)-1);write_bytes("callback-family.out",body_callback_family_expected,sizeof(body_callback_family_expected)-1);
-    write_bytes("handlers.xr",body_handlers,sizeof(body_handlers)-1);write_bytes("handlers.out",body_handlers_expected,sizeof(body_handlers_expected)-1);
-    write_bytes("handler-bad-type.xr",body_handler_bad_type,sizeof(body_handler_bad_type)-1);
-    write_bytes("handler-bad-name.xr",body_handler_bad_name,sizeof(body_handler_bad_name)-1);
-    write_bytes("handler-bad-type.out",body_handler_bad_type_expected,sizeof(body_handler_bad_type_expected)-1);
-    write_bytes("handler-bad-name.out",body_handler_bad_name_expected,sizeof(body_handler_bad_name_expected)-1);
-    write_bytes("generic-comptime.xr",body_generic_comptime,sizeof(body_generic_comptime)-1);
-    write_bytes("generic-comptime.out",body_generic_comptime_expected,sizeof(body_generic_comptime_expected)-1);
-    write_bytes("core-calls.xr",body_core_calls,sizeof(body_core_calls)-1);
-    write_bytes("core-calls.out",body_core_calls_expected,sizeof(body_core_calls_expected)-1);
-    write_bytes("inferred-callables.xr",body_inferred_callables,sizeof(body_inferred_callables)-1);
-    write_bytes("inferred-callables.out",body_inferred_callables_expected,sizeof(body_inferred_callables_expected)-1);
-    for(size_t i=0;i<sizeof(body_refusals)/sizeof(body_refusals[0]);++i) {
-        char path[128];CHECK(snprintf(path,sizeof(path),"%s.xr",body_refusals[i].name)>0);
-        write_bytes(path,body_refusals[i].source,strlen(body_refusals[i].source));
-        CHECK(snprintf(path,sizeof(path),"%s.expected",body_refusals[i].name)>0);
-        write_bytes(path,body_refusals[i].output,strlen(body_refusals[i].output));
-    }
-    puts("Typed body owner, distinct uses, two uses of one value and controlled growth PASS");return 0;
+    typed_owners();
+    declaration_owners();
+    place_receivers();
+    default_receivers();
+    tuple_receivers();
+    nominal_receivers();
+    map_literal_metadata_owners();
+    puts("Typed body owner, distinct uses, two uses of one value and controlled growth PASS");
+    return 0;
 }

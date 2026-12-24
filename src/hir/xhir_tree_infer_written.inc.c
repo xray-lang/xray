@@ -187,8 +187,10 @@ static void put_type(HirTyper *t, HirForm *form, XrHirTypeId type) {
 /* What a type parameter must be able to do. */
 static void put_bound(HirTyper *t, HirForm *form, XrHirSyntaxId syntax) {
     const XrHirTypeSyntax row = *syntax_at(t, syntax);
-    if (row.target && def_at(t, row.target)->module != UINT32_MAX)
-        put_declaration(t, form, row.target);
+    /* The bound can name an import, which stands for what it imports. */
+    const XrHirDefId target = subject_of(t, row.target);
+    if (target && def_at(t, target)->module != UINT32_MAX)
+        put_declaration(t, form, target);
     else
         put(t, form, text_at(t, row.name));
     for (uint32_t i = 0; i < row.count && healthy(t); ++i) {

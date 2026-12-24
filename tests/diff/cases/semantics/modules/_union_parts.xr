@@ -1,0 +1,2 @@
+export struct Left { a: i64 }
+export struct Right { b: string }
