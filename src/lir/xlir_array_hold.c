@@ -278,12 +278,45 @@ static bool hold_split(const Hold *c, uint32_t block, uint32_t ordinal) {
     xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, block}, &view);
     return ordinal + 1 < view.instruction_count && hold_view(c, block, ordinal + 1).op == XR_LIR_FAIL_STATUS;
 }
+/* Whether V takes VALUE unheld: as an operand other than the text it only
+ * reads, or as what a call hands to its continuation. */
+static bool hold_sees(const Hold *c, const XrLirInstructionView *v, uint32_t value) {
+    for (uint32_t a = 0; a < v->operand_count; ++a)
+        if (v->operands[a] == value && !(c->text[value] && xr_lir_string_read_operand(c->input, v, a))) return true;
+    for (uint32_t e = 0; xr_lir_typed_invoke(v->op) && e < v->edge_count; ++e)
+        for (uint32_t a = 0; a < v->edges[e].argument_count; ++a)
+            if (v->edges[e].arguments[a] == value) return true;
+    return false;
+}
+/* Nothing may stand between the borrow of a module's class binding and its
+ * call, which follows at once or opens the success block of the borrow. What
+ * that call sees is therefore given back in front of the borrow at ORDINAL.
+ * OPERAND counts the call's operands; the result is what the block of the
+ * borrow calls this one, or zero. */
+static uint32_t hold_borrowed_operand(const Hold *c, uint32_t block, uint32_t ordinal, uint32_t operand, bool *more) {
+    if (!hold_split(c, block, ordinal)) {
+        XrLirInstructionView call = hold_view(c, block, ordinal + 1);
+        *more = operand < call.operand_count;
+        return *more && hold_sees(c, &call, call.operands[operand]) ? call.operands[operand] : 0;
+    }
+    XrLirInstructionView branch = hold_view(c, block, ordinal + 2);
+    const XrLirEdgeView *edge = &branch.edges[0];
+    XrLirBlockView target;
+    xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, edge->target}, &target);
+    XrLirInstructionView call = hold_view(c, edge->target, 0);
+    *more = operand < edge->argument_count;
+    return *more && hold_sees(c, &call, target.parameters[xr_lir_edge_parameter_offset(&branch, 0) + operand]) ?
+        edge->arguments[operand] : 0;
+}
 static bool hold_starts(const Hold *c, uint32_t block, uint32_t ordinal, uint32_t argument) {
     if (ordinal < 2 || c->role[c->first[block] + ordinal - 2]) return false;
     XrLirInstructionView point = hold_view(c, block, ordinal - 2);
     if (point.result == argument) return true;
     for (uint32_t a = 0; a < point.operand_count; ++a)
         if (point.operands[a] == argument) return true;
+    bool more = point.op == XR_LIR_CLASS_REF_STATE;
+    for (uint32_t a = 0; more; ++a)
+        if (hold_borrowed_operand(c, block, ordinal - 2, a, &more) == argument && more) return true;
     return false;
 }
 
@@ -327,6 +360,11 @@ static void hold_block(Hold *c, uint32_t block) {
             for (uint32_t a = 0; a < v.operand_count; ++a)
                 if (c->text[v.operands[a]]) c->borrowed[hold_find(c, v.operands[a])] = 1;
             if (v.result && c->text[v.result]) c->borrowed[hold_find(c, v.result)] = 1;
+            bool more = v.op == XR_LIR_CLASS_REF_STATE;
+            for (uint32_t a = 0; more; ++a) {
+                uint32_t value = hold_borrowed_operand(c, block, n, a, &more);
+                if (c->text[value]) c->borrowed[hold_find(c, value)] = 1;
+            }
             if (operation != XR_LIR_ARRAY_OP_GET) continue;
         }
         if ((operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_LEN) && v.operand_count &&
@@ -544,6 +582,11 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
             for (uint32_t p = 0; p < entry.parameter_count; ++p) {
                 uint32_t value = entry.parameters[p];
                 if (!c->implicit[value] || !hold_chain(c, value)) continue;
+                /* The first instruction takes it as it came. */
+                if (!active && hold_sees(c, &v, value)) {
+                    c->unheld[c->unheld_count++] = value;
+                    continue;
+                }
                 XrLirStatus status = hold_emit(c, emitter, true, value);
                 if (status != XR_LIR_OK) return status;
             }
@@ -561,6 +604,11 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
                 XrLirStatus status = hold_give_back(c, emitter, v.edges[e].arguments[a]);
                 if (status != XR_LIR_OK) return status;
             }
+        bool more = v.op == XR_LIR_CLASS_REF_STATE;
+        for (uint32_t a = 0; more; ++a) {
+            XrLirStatus status = hold_give_back(c, emitter, hold_borrowed_operand(c, block, ordinal, a, &more));
+            if (status != XR_LIR_OK) return status;
+        }
         return XR_LIR_OK;
     }
     if (hold_split(c, block, ordinal)) {

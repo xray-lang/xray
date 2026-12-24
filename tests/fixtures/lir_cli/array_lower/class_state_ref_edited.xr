@@ -1,0 +1,46 @@
+// The class binding is lent to the call that also reads an Array the caller edits,
+// in a loop, beside a growing text and from the top level.
+class Holder {
+    items: Array<i64>
+    name: string
+    init() {
+        this.items = []
+        this.name = ""
+    }
+}
+fn replace(holder: ref Holder, data: Array<i64>, name: string) -> i64 {
+    holder = Holder()
+    holder.items = copy data
+    holder.name = name
+    return holder.items[len(data) - 1]
+}
+fn keep(data: Array<i64>, holder: ref Holder) -> Array<i64> {
+    holder.items = data
+    return data
+}
+var holder = Holder()
+fn size() -> i64 { return len(holder.items) + len(holder.name) }
+
+fn turns(n: i64) -> i64 {
+    var data = [0, 0, 0]
+    var text = "t"
+    var sum = 0
+    for (i in 0..n) {
+        data[i % 3] = data[i % 3] + i
+        text += "x"
+        sum = sum + replace(ref holder, data, text) + size()
+        data.push(i)
+    }
+    const kept = keep(data, ref holder)
+    data[0] = 1000
+    return sum + kept[0] + holder.items[0]
+}
+print(turns(6))
+print(holder.items)
+var outer = [4, 5, 6]
+for (i in 0..3) {
+    outer[i] = outer[i] * 2
+    print(replace(ref holder, outer, "o${i}"), size())
+}
+outer[0] = -1
+print(holder.items)
