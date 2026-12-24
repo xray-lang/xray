@@ -12,11 +12,11 @@ static void closure_placement_source_expectations(const XrXirArtifact *artifact)
         const XrXirFunction *body = &module->functions[function];
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             if (body->instructions[i].op != XR_XIR_FUNCTION_REF || !body->instructions[i].args[1]) continue;
-            XirClosureStorage storage = XIR_CLOSURE_UNRESOLVED;
-            CHECK(xr_xir_compile_closure_placement(artifact, function, body->parameter_count + i, &storage) == XR_XIR_OK);
-            if (storage != (owned[n] ? XIR_CLOSURE_OWNED : XIR_CLOSURE_FRAME))
-                fprintf(stderr, "placement %s i%u storage%u\n", names[n], i, (unsigned)storage);
-            CHECK(storage == (owned[n] ? XIR_CLOSURE_OWNED : XIR_CLOSURE_FRAME));
+            XrXirLifetime lifetime = XR_XIR_LIFETIME_UNRESOLVED;
+            CHECK(xr_xir_compile_closure_placement(artifact, function, body->parameter_count + i, &lifetime) == XR_XIR_OK);
+            if (lifetime != (owned[n] ? XR_XIR_LIFETIME_LONG : XR_XIR_LIFETIME_ACTIVATION))
+                fprintf(stderr, "placement %s i%u lifetime%u\n", names[n], i, (unsigned)lifetime);
+            CHECK(lifetime == (owned[n] ? XR_XIR_LIFETIME_LONG : XR_XIR_LIFETIME_ACTIVATION));
             if (n == 5) {
                 bool historical = false;
                 for (uint32_t p = 0; p < count; ++p)
@@ -44,7 +44,7 @@ static XrXirStatus closure_placement_receive_case(const XrXirArtifact *artifact)
             const XirClosurePlacement *copy = &received.view.placements[i];
             CHECK(xir_closure_placement_compare(source, copy) == 0);
             CHECK(source->ages == copy->ages && source->remainder == copy->remainder &&
-                source->storage == copy->storage);
+                source->lifetime == copy->lifetime);
         }
     }
     effect_check_restrictions_clear(&received);
@@ -65,8 +65,8 @@ static void closure_placement_receiving_boundaries(const XrXirArtifact *artifact
     EffectMark retained = effect_mark();
     EffectCheckRestrictions received = {0};
     CHECK(effect_check_restrictions_copy(&effect_context, roots, &input, &received) == XR_XIR_OK);
-    row.storage = XIR_CLOSURE_UNRESOLVED;
-    CHECK(received.view.placements[0].storage == original.storage);
+    row.lifetime = XR_XIR_LIFETIME_UNRESOLVED;
+    CHECK(received.view.placements[0].lifetime == original.lifetime);
     effect_check_restrictions_clear(&received);
     effect_mark_check(retained);
     XirStorageFlowView storage = {0};
@@ -83,9 +83,9 @@ static void closure_placement_receiving_boundaries(const XrXirArtifact *artifact
         case 1: row.value = roots->function[row.function].values; break;
         case 2: row.ages = 4; break;
         case 3: row.remainder = 16; break;
-        case 4: row.storage = (XirClosureStorage)3; break;
-        case 5: row.storage = XIR_CLOSURE_FRAME; row.ages = 2; break;
-        case 6: row.storage = XIR_CLOSURE_FRAME; row.environment = XIR_EXECUTION_UNKNOWN_ENVIRONMENT; break;
+        case 4: row.lifetime = XR_XIR_LIFETIME_STATIC; break;
+        case 5: row.lifetime = XR_XIR_LIFETIME_ACTIVATION; row.ages = 2; break;
+        case 6: row.lifetime = XR_XIR_LIFETIME_ACTIVATION; row.environment = XIR_EXECUTION_UNKNOWN_ENVIRONMENT; break;
         case 7: row.constructor_call = roots->calls; break;
         case 8: row.caller_instance = roots->functions; break;
         case 9: row.entry_context = storage.application_count; break;
@@ -127,8 +127,8 @@ static void closure_placement_ownership(void) {
         const XrXirFunction *body = &closed->functions[f];
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             if (body->instructions[i].op != XR_XIR_FUNCTION_REF) continue;
-            XirClosureStorage storage = XIR_CLOSURE_UNRESOLVED;
-            CHECK(xr_xir_compile_closure_placement(specialized, f, body->parameter_count + i, &storage) == XR_XIR_OK);
+            XrXirLifetime lifetime = XR_XIR_LIFETIME_UNRESOLVED;
+            CHECK(xr_xir_compile_closure_placement(specialized, f, body->parameter_count + i, &lifetime) == XR_XIR_OK);
             ++constructors;
         }
     }

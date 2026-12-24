@@ -748,18 +748,17 @@ static bool cell_proof_edge_row(CellProofBuild *build,uint32_t f,uint32_t i,
     bool cell = cell_proof_tracking(proof,f,function->parameter_count+i) == 1;
     bool contents = op->op == XR_XIR_PLACE_BORROW && cell_proof_contents(build,f,op->args[0]);
     if (op->op == XR_XIR_PLACE_BORROW && !contents && !cell_proof_project_identity(build,f,op->args[0])) return false;
-    if (cell && (op->op == XR_XIR_LOCAL_NEW || op->op == XR_XIR_LOCAL_UNINIT)) {
-        if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_OWNED)) return false;
+    XrXirPlaceKind kind = xr_xir_place_op_kind(op->op);
+    if (cell && xr_xir_place_is_binding(kind)) {
+        if (!cell_proof_seed(build,result,xir_cell_lifetime_origin(xr_xir_place_lifetime(kind)))) return false;
     } else if (cell && op->op == XR_XIR_PLACE_BORROW && cell_proof_binding(build,f,op->args[0])) {
         /* The reference is the binding under another name. */
         if (!cell_proof_edge(build,begin+op->args[0],result,true)) return false;
     } else if (cell && contents) {
-        if (!cell_proof_seed(build, result, XR_XIR_CELL_ORIGIN_SCOPED)) return false;
+        if (!cell_proof_seed(build, result, xir_cell_lifetime_origin(XR_XIR_LIFETIME_LONG))) return false;
     } else if (cell && op->op == XR_XIR_PLACE_BORROW) {
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_SCOPED) ||
             !cell_proof_edge(build,begin+op->args[0],result,false)) return false;
-    } else if (cell && op->op == XR_XIR_SLOT_PLACE) {
-        if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_MODULE)) return false;
     } else if (cell && !cell_proof_identity_producer(op->op)) {
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_UNKNOWN)) return false;
     }

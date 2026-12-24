@@ -14,6 +14,7 @@
 #include "xxir.h"
 #include "xxir_metadata_domain_internal.h"
 #include "xxir_class_method_internal.h"
+#include "xxir_lifetime.h"
 
 #define XR_XIR_CELL_ORIGIN_OWNED 1u
 #define XR_XIR_CELL_ORIGIN_SCOPED 2u
@@ -21,6 +22,12 @@
 #define XR_XIR_CELL_ORIGIN_UNKNOWN 8u
 /* An authenticated scoped owner can retain an unresolved execution origin. */
 #define XR_XIR_CELL_ORIGIN_ROOT_UNRESOLVED 16u
+/* Where a reference to a root of this class comes from. What an object or a
+ * caller lends is only there for a call. */
+static inline uint8_t xir_cell_lifetime_origin(XrXirLifetime lifetime) {
+    return (uint8_t)(lifetime == XR_XIR_LIFETIME_ACTIVATION ? XR_XIR_CELL_ORIGIN_OWNED :
+        lifetime == XR_XIR_LIFETIME_STATIC ? XR_XIR_CELL_ORIGIN_MODULE : XR_XIR_CELL_ORIGIN_SCOPED);
+}
 #define XR_XIR_CELL_ACCESS_ROOT 1u
 #define XR_XIR_CELL_ACCESS_UNKNOWN 2u
 typedef enum XrXirCellProofRole {

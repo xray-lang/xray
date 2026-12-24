@@ -12,6 +12,9 @@ endif()
 add_test(NAME test_xir_control_summary_owner COMMAND test_xir_root_effects --control-summary)
 add_test(NAME test_xir_source_storage_owner COMMAND test_xir_root_effects --source-storage)
 add_test(NAME test_xir_entry_footprint_owner COMMAND test_xir_root_effects --entry-footprint)
+add_test(NAME test_xir_root_lifetimes COMMAND test_xir_root_effects --lifetimes)
+set_tests_properties(test_xir_root_lifetimes PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE PROCESSORS 1
+    LABELS "unit;xir;metadata;ownership;compiler-fault")
 add_test(NAME test_xir_module_effect_export COMMAND test_xir_root_effects --module-export)
 add_test(NAME test_xir_indirect_callable_binding COMMAND test_xir_root_effects --indirect-bindings)
 set_tests_properties(test_xir_indirect_callable_binding PROPERTIES TIMEOUT 30 RUN_SERIAL TRUE PROCESSORS 1

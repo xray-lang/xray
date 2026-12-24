@@ -209,6 +209,7 @@ static XrXirArtifact *root_source(const char *file,XrXirStatus expected) {
 #include "xir_checkpoint_cases.h"
 #include "xir_signal_escaping_cases.h"
 #include "xir_closure_placement_cases.h"
+#include "xir_root_lifetime_cases.h"
 #include "xir_cleanup_flow_cases.h"
 #include "xir_indirect_callable_binding_cases.h"
 
@@ -1767,7 +1768,7 @@ static void control_summary_kernel(void) {
 
 int main(int argc, char **argv) {
     CHECK(argc == 1 || (argc == 2 && (!strcmp(argv[1], "--control-summary") ||
-        !strcmp(argv[1], "--source-storage") || !strcmp(argv[1], "--cleanup-flow") ||
+        !strcmp(argv[1], "--source-storage") || !strcmp(argv[1], "--lifetimes") || !strcmp(argv[1], "--cleanup-flow") ||
         !strcmp(argv[1], "--conversion") ||
         !strcmp(argv[1], "--module-borrows") || !strcmp(argv[1], "--module-export") ||
         !strcmp(argv[1], "--preparation-locations") || !strcmp(argv[1], "--entry-footprint") ||
@@ -1788,6 +1789,10 @@ int main(int argc, char **argv) {
     if (argc==2 && !strcmp(argv[1],"--conversion")) {
         conversion_owner_cases(); effect_case_end(); return 0;
     }
+    if (argc==2 && !strcmp(argv[1],"--lifetimes")) {
+        root_lifetime_classes();
+        closure_placement_ownership(); effect_case_end(); return 0;
+    }
     if (argc==2 && !strcmp(argv[1],"--cleanup-flow")) {
         cleanup_flow_cases(); effect_case_end(); return 0;
     }
@@ -1801,6 +1806,7 @@ int main(int argc, char **argv) {
         {module_effect_export_cases,false},
         {cleanup_flow_cases,false},
         {closure_placement_ownership,false},
+        {root_lifetime_classes,false},
         {module_interface_lifetime,false},
         {direct_root_equations,true},
         {generic_resource_failures,false},

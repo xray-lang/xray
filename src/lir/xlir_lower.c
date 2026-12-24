@@ -2077,9 +2077,9 @@ static bool lower_reference_uses(Lower *c, const XrXirFunction *body, uint8_t **
 
 static bool lower_unused_scope_reference(Lower *c, const XrXirFunction *body, uint32_t instruction,
     const uint8_t *uses) {
-    XirClosureStorage storage;
+    XrXirLifetime lifetime;
     return !uses[instruction] && xr_xir_compile_closure_placement(c->request->closed, c->function,
-        body->parameter_count + instruction, &storage) == XR_XIR_OK && storage == XIR_CLOSURE_FRAME;
+        body->parameter_count + instruction, &lifetime) == XR_XIR_OK && lifetime == XR_XIR_LIFETIME_ACTIVATION;
 }
 
 #include "xlir_lower_catch.inc.c"

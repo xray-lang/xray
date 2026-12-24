@@ -199,14 +199,14 @@ static bool lower_closure_uses(Lower *c, const LowerClosure *closures, uint32_t 
         const LowerClosure *row = &closures[n];
         const XrXirFunction *body = &c->source->functions[row->function];
         const XrXirInstruction *reference = &body->instructions[row->instruction];
-        XirClosureStorage placement;
+        XrXirLifetime lifetime;
         uint32_t value = body->parameter_count + row->instruction;
-        if (xr_xir_compile_closure_placement(c->request->closed, row->function, value, &placement) != XR_XIR_OK)
-            placement = XIR_CLOSURE_UNRESOLVED;
+        if (xr_xir_compile_closure_placement(c->request->closed, row->function, value, &lifetime) != XR_XIR_OK)
+            lifetime = XR_XIR_LIFETIME_UNRESOLVED;
         bool atomic = false;
         for (uint32_t p = 0; p < reference->args[1]; ++p)
             atomic |= xr_lir_atomic_handle(lower_type(c, xr_xir_operand_type(body, body->operands[reference->args[0] + p])));
-        if ((placement != XIR_CLOSURE_FRAME || atomic || lower_parked_closure(c, row->function, reference)) &&
+        if ((lifetime != XR_XIR_LIFETIME_ACTIVATION || atomic || lower_parked_closure(c, row->function, reference)) &&
             !lower_closure_mark(c, row->function, value, LOWER_CLOSURE_HEAP, changed)) return false;
         if (n && closures[n - 1].function == row->function) continue;
         for (uint32_t i = 0; i < body->instruction_count; ++i) {

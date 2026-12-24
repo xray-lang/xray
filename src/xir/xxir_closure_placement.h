@@ -1,16 +1,14 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #ifndef XXIR_CLOSURE_PLACEMENT_H
 #define XXIR_CLOSURE_PLACEMENT_H
-#include "xxir.h"
+#include "xxir_lifetime.h"
 
-typedef enum XirClosureStorage {
-    XIR_CLOSURE_FRAME, XIR_CLOSURE_OWNED, XIR_CLOSURE_UNRESOLVED
-} XirClosureStorage;
-/* Numeric placement is independent of R/S permissions. Context and occurrence
- * age remain qualified even when a receiving backend needs their upper bound. */
+/* How long one closure environment is kept, independent of R/S permissions.
+ * Context and occurrence age remain qualified even when a receiving backend
+ * needs their upper bound. */
 typedef struct XirClosurePlacement {
     uint32_t function, value, environment, ages, remainder;
-    XirClosureStorage storage;
+    XrXirLifetime lifetime;
     /* Observed rows retain the execution call and its qualified caller. An
      * unobserved template seed uses MAX call/context and the template instance. */
     uint32_t constructor_call, caller_instance, entry_context;
@@ -34,5 +32,5 @@ static inline int xir_closure_placement_compare(const XirClosurePlacement *a, co
 XR_FUNC XrXirStatus xr_xir_compile_closure_placements(const XrXirArtifact *,
     const XirClosurePlacement **output, uint32_t *count);
 XR_FUNC XrXirStatus xr_xir_compile_closure_placement(const XrXirArtifact *,
-    uint32_t function, uint32_t value, XirClosureStorage *output);
+    uint32_t function, uint32_t value, XrXirLifetime *output);
 #endif // XXIR_CLOSURE_PLACEMENT_H

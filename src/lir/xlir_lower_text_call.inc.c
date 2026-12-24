@@ -44,11 +44,11 @@ static bool lower_text_call_target(Lower *c, const XrXirFunction *f, const XrXir
         (xr_xir_cell_element(c->source->types,target->parameters[0]) != XR_XIR_STRING ||
         captured < f->parameter_count || captured - f->parameter_count >= f->instruction_count ||
         f->instructions[captured - f->parameter_count].op != XR_XIR_LOCAL_NEW)) return false;
-    XirClosureStorage storage;
+    XrXirLifetime lifetime;
     XrXirFunctionEffects effects;
     return xr_xir_compile_closure_placement(c->request->closed,c->function,
-        f->parameter_count + (uint32_t)(op-f->instructions),&storage) == XR_XIR_OK &&
-        storage == XIR_CLOSURE_FRAME &&
+        f->parameter_count + (uint32_t)(op-f->instructions),&lifetime) == XR_XIR_OK &&
+        lifetime == XR_XIR_LIFETIME_ACTIVATION &&
         xr_xir_compile_specialization_control(c->request->closed,(uint32_t)op->immediate,&effects) == XR_XIR_OK &&
         effects.suspend == XR_XIR_EFFECT_NONE;
 }

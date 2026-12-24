@@ -1,0 +1,18 @@
+class LifetimeBox {
+    value: i64
+    init(value: i64) { this.value = value }
+}
+var lifetimeCount = 1
+fn lifetimeAdd(target: ref i64) { target += 1 }
+fn lifetimeModule() { lifetimeAdd(ref lifetimeCount) }
+fn lifetimeObject(box: LifetimeBox) { lifetimeAdd(ref box.value) }
+fn lifetimeLent(target: ref i64) { lifetimeAdd(ref target) }
+fn lifetimeLocal(start: i64) -> i64 {
+    var count = start
+    lifetimeAdd(ref count)
+    return count
+}
+lifetimeModule()
+lifetimeObject(LifetimeBox(1))
+lifetimeLent(ref lifetimeCount)
+print(lifetimeLocal(1))

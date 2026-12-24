@@ -657,9 +657,9 @@ static XrXirStatus view_access_map_capture(ViewAccess *a,const XrXirInstruction 
         rows[n].function==a->function && rows[n].value==result;++n) {
         status=xir_receive_step(a->cells->control,&a->map_progress);
         if (status!=XR_XIR_OK) return status;
-        if ((rows[n].storage!=XIR_CLOSURE_FRAME && rows[n].storage!=XIR_CLOSURE_OWNED) || rows[n].remainder ||
+        if (rows[n].lifetime==XR_XIR_LIFETIME_UNRESOLVED || rows[n].remainder ||
             rows[n].environment==XIR_EXECUTION_UNKNOWN_ENVIRONMENT) return XR_XIR_UNRESOLVED;
-        owned|=rows[n].storage==XIR_CLOSURE_OWNED;
+        owned|=rows[n].lifetime==XR_XIR_LIFETIME_LONG;
     }
     if (!owned) return XR_XIR_UNRESOLVED;
     if (!a->cache[value].bound) {

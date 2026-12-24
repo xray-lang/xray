@@ -1048,20 +1048,18 @@ static void effect_check_array_bound(EffectCheckBuild *build, uint32_t function,
 static void effect_check_cell_seed(EffectCheckBuild *build, uint32_t node, const XrXirInstruction *op) {
     if (!build->roots->node[node].cell) return;
     uint8_t origin = XR_XIR_CELL_ORIGIN_UNKNOWN;
+    XrXirLifetime lifetime = xr_xir_place_lifetime(xr_xir_place_op_kind(op->op));
     switch (op->op) {
-    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_UNINIT:
-        origin = XR_XIR_CELL_ORIGIN_OWNED;
+    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_UNINIT: case XR_XIR_SLOT_PLACE: case XR_XIR_OBJECT_PLACE:
+        origin = xir_cell_lifetime_origin(lifetime);
+        build->roots->node[node].module_cell = lifetime == XR_XIR_LIFETIME_STATIC;
         break;
     case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_PHI:
     case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_PLACE_READ:
         origin = 0;
         break;
-    case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_OBJECT_PLACE:
+    case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE:
         origin = XR_XIR_CELL_ORIGIN_SCOPED;
-        break;
-    case XR_XIR_SLOT_PLACE:
-        origin = XR_XIR_CELL_ORIGIN_MODULE;
-        build->roots->node[node].module_cell = true;
         break;
     default: break;
     }
@@ -1492,7 +1490,7 @@ static XrXirStatus effect_check_collect(EffectCheckBuild *build) {
                 uint32_t bit = body->parameter_count + p + EFFECT_ROOT_FACTS;
                 effect_check_bits(build->roots, row.first + p)[bit / 64] |= UINT64_C(1) << (bit % 64);
                 parameter_node->parameter_seed = bit;
-                build->roots->node[row.first + p].origin = XR_XIR_CELL_ORIGIN_SCOPED;
+                build->roots->node[row.first + p].origin = xir_cell_lifetime_origin(xr_xir_root_lifetime(build->module->types, body, p));
                 XrXirType element = xr_xir_cell_element(build->module->types, body->parameters[p]);
                 effect_check_seed(build->roots, row.contents + p,
                     effect_check_type_mask(build->module->types, element),

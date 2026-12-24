@@ -4,7 +4,7 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_closure_placement.inc.c - Immutable physical storage observations
+ * xxir_closure_placement.inc.c - How long each closure environment is kept
  */
 XR_FUNC XrXirStatus xr_xir_compile_closure_placements(const XrXirArtifact *artifact,
     const XirClosurePlacement **output, uint32_t *count) {
@@ -50,7 +50,7 @@ static const XrXirArtifact *closure_placement_source(const XrXirArtifact *artifa
 }
 
 XR_FUNC XrXirStatus xr_xir_compile_closure_placement(const XrXirArtifact *artifact,
-    uint32_t function, uint32_t value, XirClosureStorage *output) {
+    uint32_t function, uint32_t value, XrXirLifetime *output) {
     const XirClosurePlacement *rows = NULL;
     uint32_t count = 0;
     if (!output) return XR_XIR_BAD_STRUCTURE;
@@ -66,11 +66,11 @@ XR_FUNC XrXirStatus xr_xir_compile_closure_placement(const XrXirArtifact *artifa
         else end = middle;
     }
     if (first == count || rows[first].function != function || rows[first].value != value) return XR_XIR_UNRESOLVED;
-    XirClosureStorage storage = XIR_CLOSURE_FRAME;
+    XrXirLifetime lifetime = XR_XIR_LIFETIME_ACTIVATION;
     for (uint32_t n = first; n < count && rows[n].function == function && rows[n].value == value; ++n) {
-        if (rows[n].storage == XIR_CLOSURE_OWNED) { storage = XIR_CLOSURE_OWNED; break; }
-        if (rows[n].storage == XIR_CLOSURE_UNRESOLVED) storage = XIR_CLOSURE_UNRESOLVED;
+        if (rows[n].lifetime == XR_XIR_LIFETIME_LONG) { lifetime = XR_XIR_LIFETIME_LONG; break; }
+        if (rows[n].lifetime == XR_XIR_LIFETIME_UNRESOLVED) lifetime = XR_XIR_LIFETIME_UNRESOLVED;
     }
-    *output = storage;
+    *output = lifetime;
     return XR_XIR_OK;
 }

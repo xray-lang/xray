@@ -1,0 +1,9 @@
+var buf: Array<i64> = [1, 2, 3]
+fn work() -> i64 { return 1 }
+fn first(view: Slice<i64>) -> Slice<i64> { return view }
+if (len(buf) == 3) {
+    var view: Slice<i64> = first(buf[:])
+    var t = go work()
+    var r = await t
+    print(view[0] + r)
+}

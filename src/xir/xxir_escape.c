@@ -14,7 +14,7 @@
 #include "../types/xcompile_memory.h"
 #include "../types/xty_pool.h"
 #include "xxir_view_types_internal.h"
-#include "xxir_operand_roles.h"
+#include "xxir_lifetime.h"
 #include "../types/xty_interface.h"
 #include "xxir_channel.h"
 #include "../types/xty_receive_control.h"
@@ -370,9 +370,6 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
     case XR_XIR_JSON_VALUE_INJECT: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "JSON value storage");
     case XR_XIR_DATA_UNION_INJECT: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "data-union storage");
     case XR_XIR_NULLABLE_SOME: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "nullable storage");
-    case XR_XIR_PLACE_INIT:
-        if (xr_xir_operand_type(body, op->args[0]) == XR_XIR_UNIT) return XR_XIR_OK;
-        return escape_use(owner, f, i, op->args[1], UINT32_MAX, "module storage");
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_SEND_TIMEOUT:
     case XR_XIR_CHANNEL_RECV_OR: {
         uint32_t channel = body->operands[op->args[0]];
@@ -382,12 +379,20 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
     }
     case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_PUSH: case XR_XIR_CLASS_SET: case XR_XIR_STRUCT_SET: case XR_XIR_SET_ADD:
         return escape_use(owner, f, i, op->args[1], UINT32_MAX, "field or collection storage");
-    case XR_XIR_PLACE_WRITE: {
+    case XR_XIR_PLACE_INIT: case XR_XIR_PLACE_WRITE: {
+        const XrXirTypes *types = owner->module->types;
+        if (xr_xir_stored_contents_operands(types, body, op) < 2) return XR_XIR_OK;
+        const char *reason = op->op == XR_XIR_PLACE_INIT ? "module storage" : "a ref or stored place";
+        XrXirLifetime lifetime = xr_xir_root_lifetime(types, body, xr_xir_path_root(body, op->args[0]));
+        /* A module or an object keeps the value longer than any call. */
+        if (lifetime == XR_XIR_LIFETIME_STATIC || lifetime == XR_XIR_LIFETIME_LONG)
+            return escape_use(owner, f, i, op->args[1], UINT32_MAX, reason);
         if (xr_xir_place_kind(body, op->args[0]) == XR_XIR_PLACE_LOCAL &&
             body->instructions[op->args[0] - body->parameter_count].op == XR_XIR_LOCAL_UNINIT) return XR_XIR_OK;
+        /* A binding keeps it as long as the binding itself is kept. */
         uint32_t storage = escape_node(owner, f, op->args[0]);
         if (owner->status != XR_XIR_OK) return owner->status;
-        return escape_use(owner, f, i, op->args[1], storage, "a ref or stored place");
+        return escape_use(owner, f, i, op->args[1], storage, reason);
     }
     default: break;
     }

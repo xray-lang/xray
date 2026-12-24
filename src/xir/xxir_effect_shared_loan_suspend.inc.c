@@ -12,6 +12,7 @@
  *   values as that wait left them.
  */
 #include "xxir_initialization.h"
+#include "xxir_lifetime.h"
 #include "xxir_view_liveness_internal.h"
 #include "xxir_view_roots_internal.h"
 
@@ -23,13 +24,42 @@ typedef struct EffectSharedLoan {
     uint8_t *facts;
 } EffectSharedLoan;
 
+/* Whether another task can write what ROOT keeps while the lender waits. An
+ * object without fields lets one task at a time at the thing it keeps. */
+static bool effect_shared_root(const XrXirModule *module, uint32_t function, uint32_t root) {
+    const XrXirFunction *body = &module->functions[function];
+    switch (xr_xir_root_lifetime(module->types, body, root)) {
+    case XR_XIR_LIFETIME_STATIC:
+        return module->declarations->slots[body->instructions[root - body->parameter_count].immediate].mutable;
+    case XR_XIR_LIFETIME_LONG:
+        return !xr_xir_place_is_contents(body, root);
+    default: return false;
+    }
+}
+
+/* The root of the path or the loan that VALUE names. */
+static uint32_t effect_loan_root(const XrXirFunction *body, uint32_t value) {
+    for (uint32_t steps = 0; steps < body->instruction_count && value >= body->parameter_count; ++steps) {
+        const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
+        switch (op->op) {
+        case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_RANGE_BORROW:
+        case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN:
+            if (!effect_module_first_operand(body, op, &value)) return value;
+            break;
+        default: return value;
+        }
+    }
+    return value;
+}
+
 static XrXirStatus effect_shared_loan_root(void *user, const XrXirCompileContext *context,
     const XrXirViewRootEvent *event) {
     (void)context;
     const EffectSharedLoan *check = user;
     const XrXirModule *module = check->input.module;
-    if (event->kind == XR_XIR_VIEW_ROOT_MODULE) return XR_XIR_BAD_TYPE;
-    if (event->kind == XR_XIR_VIEW_ROOT_CELL && event->root_function != event->function)
+    if (event->kind == XR_XIR_VIEW_ROOT_MODULE && module->declarations->slots[event->root_value].mutable)
+        return XR_XIR_BAD_TYPE;
+    if (event->kind == XR_XIR_VIEW_ROOT_CELL && effect_shared_root(module, event->root_function, event->root_value))
         return XR_XIR_BAD_TYPE;
     for (uint32_t p = 0; p < event->step_count; ++p)
         if (event->steps[p].operation == XR_XIR_FIELD_PLACE &&
@@ -41,10 +71,8 @@ static XrXirStatus effect_shared_loan_check(EffectSharedLoan *check, uint32_t fu
     uint32_t block, uint32_t point, uint32_t value) {
     const XrXirModule *module = check->input.module;
     const XrXirFunction *body = &module->functions[function];
-    uint32_t root = 0;
     XrXirStatus status = XR_XIR_OK;
-    if (xir_module_slot_root(module, body, value, &root) ||
-        effect_module_lent_field(module->types, body, value, &root)) status = XR_XIR_BAD_TYPE;
+    if (effect_shared_root(module, function, effect_loan_root(body, value))) status = XR_XIR_BAD_TYPE;
     else if (effect_module_view_type(module->types, xr_xir_operand_type(body, value))) {
         if (!check->resolver)
             status = xir_compile_view_root_resolver_new(check->build->memory, check->input, &check->resolver, NULL);

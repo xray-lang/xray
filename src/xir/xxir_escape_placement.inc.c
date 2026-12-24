@@ -4,15 +4,15 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_escape_placement.inc.c - Publication-backed constructor storage facts
+ * xxir_escape_placement.inc.c - Closure lifetimes that publications require
  */
 static int closure_placement_compare(const void *left, const void *right) {
     return xir_closure_placement_compare(left, right);
 }
 
-static XirClosureStorage closure_storage_join(XirClosureStorage a, XirClosureStorage b) {
-    if (a == XIR_CLOSURE_OWNED || b == XIR_CLOSURE_OWNED) return XIR_CLOSURE_OWNED;
-    return a == XIR_CLOSURE_UNRESOLVED || b == XIR_CLOSURE_UNRESOLVED ? XIR_CLOSURE_UNRESOLVED : XIR_CLOSURE_FRAME;
+static XrXirLifetime closure_lifetime_join(XrXirLifetime a, XrXirLifetime b) {
+    if (a == XR_XIR_LIFETIME_LONG || b == XR_XIR_LIFETIME_LONG) return XR_XIR_LIFETIME_LONG;
+    return a == XR_XIR_LIFETIME_UNRESOLVED || b == XR_XIR_LIFETIME_UNRESOLVED ? XR_XIR_LIFETIME_UNRESOLVED : XR_XIR_LIFETIME_ACTIVATION;
 }
 
 static uint32_t closure_use_observation(XirRestrictionSolver *solver, XirEscapeUse use) {
@@ -29,7 +29,7 @@ static uint32_t closure_use_observation(XirRestrictionSolver *solver, XirEscapeU
         !restriction_observation_compare(&builder->observations[first], &key) ? first : UINT32_MAX;
 }
 
-static bool closure_publication_storage(XirRestrictionSolver *solver, XirClosureStorage *points) {
+static bool closure_publication_lifetimes(XirRestrictionSolver *solver, XrXirLifetime *points) {
     XirEscape *owner = &solver->builder->graph;
     for (uint32_t n = 0; n < solver->check_count && escape_poll(owner); ++n) {
         XirRestrictionCheck check = solver->checks[n];
@@ -37,15 +37,15 @@ static bool closure_publication_storage(XirRestrictionSolver *solver, XirClosure
         if (use.kind != XIR_ESCAPE_FUNCTION_VALUE) continue;
         uint32_t observation = closure_use_observation(solver, use);
         if (observation == UINT32_MAX) { owner->status = XR_XIR_BAD_STRUCTURE; return false; }
-        XirClosureStorage storage = XIR_CLOSURE_OWNED;
+        XrXirLifetime lifetime = XR_XIR_LIFETIME_LONG;
         if (check.exposure != UINT32_MAX) {
             uint32_t index = restriction_node(solver, use.function, check.exposure, true);
             if (owner->status != XR_XIR_OK) return false;
             XirRestrictionNode exposure = solver->nodes[index];
-            storage = exposure.constant ? XIR_CLOSURE_OWNED :
-                exposure.incomplete || exposure.count ? XIR_CLOSURE_UNRESOLVED : XIR_CLOSURE_FRAME;
+            lifetime = exposure.constant ? XR_XIR_LIFETIME_LONG :
+                exposure.incomplete || exposure.count ? XR_XIR_LIFETIME_UNRESOLVED : XR_XIR_LIFETIME_ACTIVATION;
         }
-        points[observation] = closure_storage_join(points[observation], storage);
+        points[observation] = closure_lifetime_join(points[observation], lifetime);
     }
     return owner->status == XR_XIR_OK;
 }
@@ -59,22 +59,22 @@ static bool closure_placements_publish(XirRestrictionSolver *solver, XrXirEscape
         return false;
     }
     XirClosurePlacement *rows = xir_compile_calloc(owner->memory, (size_t)count, sizeof(*rows), &owner->status);
-    XirClosureStorage *points = xir_compile_calloc(owner->memory, solver->builder->observation_count,
+    XrXirLifetime *points = xir_compile_calloc(owner->memory, solver->builder->observation_count,
         sizeof(*points), &owner->status);
     facts->view.placements = rows;
     if (owner->status != XR_XIR_OK) { xr_compile_resources_free(points); return false; }
-    if (!closure_publication_storage(solver, points)) { xr_compile_resources_free(points); return false; }
+    if (!closure_publication_lifetimes(solver, points)) { xr_compile_resources_free(points); return false; }
     uint32_t cursor = 0;
     for (uint32_t n = 0; n < owner->constructor_count; ++n) {
         XirEscapeConstructor constructor = owner->constructors[n];
         rows[cursor++] = (XirClosurePlacement){constructor.function, constructor.value,
-            XIR_EXECUTION_CURRENT_ENVIRONMENT, 1u, 0, XIR_CLOSURE_FRAME,
+            XIR_EXECUTION_CURRENT_ENVIRONMENT, 1u, 0, XR_XIR_LIFETIME_ACTIVATION,
             UINT32_MAX, constructor.function, UINT32_MAX};
     }
     for (uint32_t n = 0; n < solver->placement_count; ++n) {
         XirClosureOccurrence occurrence = solver->placements[n];
         XirClosurePlacement row = occurrence.placement;
-        row.storage = closure_storage_join(row.storage, points[occurrence.observation]);
+        row.lifetime = closure_lifetime_join(row.lifetime, points[occurrence.observation]);
         rows[cursor++] = row;
     }
     xr_compile_resources_free(points);
@@ -86,7 +86,7 @@ static bool closure_placements_publish(XirRestrictionSolver *solver, XrXirEscape
             XirClosurePlacement *previous = &rows[used - 1];
             previous->ages |= row.ages;
             previous->remainder |= row.remainder;
-            previous->storage = closure_storage_join(previous->storage, row.storage);
+            previous->lifetime = closure_lifetime_join(previous->lifetime, row.lifetime);
         } else rows[used++] = row;
     }
     facts->view.placement_count = used;

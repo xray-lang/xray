@@ -182,11 +182,11 @@ static XrXirStatus restriction_function_occurrence(void *context, const XirStora
         if (!grown) return owner->status;
         solver->placements = grown;
     }
-    XirClosureStorage storage = occurrence->remainder || !occurrence->ages ? XIR_CLOSURE_UNRESOLVED :
-        occurrence->ages & (1u << XIR_STORAGE_HISTORICAL) ? XIR_CLOSURE_OWNED : XIR_CLOSURE_FRAME;
+    XrXirLifetime lifetime = occurrence->remainder || !occurrence->ages ? XR_XIR_LIFETIME_UNRESOLVED :
+        occurrence->ages & (1u << XIR_STORAGE_HISTORICAL) ? XR_XIR_LIFETIME_LONG : XR_XIR_LIFETIME_ACTIVATION;
     XirStorageReference constructor = occurrence->constructor;
     solver->placements[solver->placement_count++] = (XirClosureOccurrence){
-        {constructor.function, constructor.value, constructor.environment, occurrence->ages, occurrence->remainder, storage,
+        {constructor.function, constructor.value, constructor.environment, occurrence->ages, occurrence->remainder, lifetime,
             occurrence->constructor_call, occurrence->caller_instance, occurrence->entry_context},
         solver->observation};
     return XR_XIR_OK;

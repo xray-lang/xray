@@ -41,12 +41,13 @@ static bool effect_check_closure_placements_valid(const EffectCheckedRoots *root
     for (uint32_t n = 0; n < view->placement_count; ++n) {
         XirClosurePlacement row = view->placements[n];
         if (row.function >= roots->templates || row.ages > 3u || row.remainder > 15u ||
-            (uint32_t)row.storage > XIR_CLOSURE_UNRESOLVED) return false;
+            (row.lifetime != XR_XIR_LIFETIME_ACTIVATION && row.lifetime != XR_XIR_LIFETIME_LONG &&
+                row.lifetime != XR_XIR_LIFETIME_UNRESOLVED)) return false;
         const EffectCheckFunction *function = &roots->function[row.function];
         if (row.value < function->parameters || row.value >= function->values ||
             (row.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT &&
                 row.environment != XIR_EXECUTION_UNKNOWN_ENVIRONMENT && row.environment >= storage.application_count) ||
-            (row.storage == XIR_CLOSURE_FRAME &&
+            (row.lifetime == XR_XIR_LIFETIME_ACTIVATION &&
                 (row.ages != 1u || row.remainder || row.environment == XIR_EXECUTION_UNKNOWN_ENVIRONMENT))) return false;
         bool constructor = false;
         const EffectCheckNode *node = &roots->node[function->first + row.value];
@@ -55,7 +56,8 @@ static bool effect_check_closure_placements_valid(const EffectCheckedRoots *root
         if (!constructor) return false;
         if (row.constructor_call == UINT32_MAX) {
             if (row.caller_instance != row.function || row.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT ||
-                row.entry_context != UINT32_MAX || row.ages != 1u || row.remainder || row.storage != XIR_CLOSURE_FRAME)
+                row.entry_context != UINT32_MAX || row.ages != 1u || row.remainder ||
+                row.lifetime != XR_XIR_LIFETIME_ACTIVATION)
                 return false;
         } else {
             if (row.constructor_call >= roots->calls || row.caller_instance >= roots->functions ||
