@@ -42,7 +42,7 @@ def main() -> None:
              "array_move_return", "array_move_discard", "array_move_observed_target", "array_move_observed_source",
              "array_local_branches", "array_local_update", "array_local_return", "collection_local_return", "panic_array_move_parameter_bounds",
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
-             "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
+             "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_edited", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
              "class_recursive_read", "class_recursive_store", "class_recursive_ref", "enum_dynamic_read_aggregate",
              "record_array_push", "record_array_last_read", "record_array_siblings", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
@@ -427,7 +427,7 @@ def main() -> None:
             assert re.search(r"->s\d+\(\w+\.environment, \(XrtPlace\)\{\.frame=xrl_frame, \.slot=\d+", generated_text)
             frames = re.findall(r"typedef struct \{ uint32_t pc;([^{}]*)\} XrlTaskFrame\d+;", generated_text)
             assert frames and all("XrtPlace" not in fields for fields in frames)
-        if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
+        if name in ("class_state_ref", "class_state_ref_edited", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
             assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
             assert ".external=&xrl_array_binding" in generated_text, name
         if name == "module_compact_arrays":
