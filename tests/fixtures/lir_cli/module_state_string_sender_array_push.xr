@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 struct Registration {
     name: string
     generation: i64
@@ -16,7 +23,7 @@ fn publish(name: string, generation: i64, outcome: string) -> bool {
     for (var i = 0; i < len(registrations); i++) {
         const registration = registrations[i]
         if (registration.name == name && registration.generation == generation) {
-            assert(registration.notifications.trySend(outcome) == SendResult.Sent)
+            assert(answer(registration.notifications.trySend(outcome)) == "sent")
             return true
         }
     }

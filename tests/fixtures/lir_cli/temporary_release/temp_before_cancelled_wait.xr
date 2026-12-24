@@ -22,7 +22,7 @@ const UNIT = unit()
 fn live() -> i64 { return runtime.sharedBytes() / UNIT }
 
 fn slow(started: Sender<i64>) -> i64 {
-    started.send(1)
+    _ = started.send(1)
     time.sleep(60000)
     return 1
 }

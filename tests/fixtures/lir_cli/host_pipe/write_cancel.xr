@@ -4,7 +4,7 @@ const WriteSize = 2097152
 
 fn writeLarge(writer: os.PipeWriter, ready: Sender<i64>) {
     const payload = Array<u8>(WriteSize, 128)
-    ready.send(1)
+    _ = ready.send(1)
     writer.write(payload)
     assert(false, "cancelled write returned")
 }

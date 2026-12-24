@@ -6,7 +6,7 @@ final class Reply {
     init(id: i64) { this.id = id }
 
     after(ready: Sender<i64>, present: i64) -> Reply? {
-        ready.send(1)
+        _ = ready.send(1)
         time.sleep(200)
         if (present > 0) { return this }
         return null

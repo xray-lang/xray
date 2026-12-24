@@ -15,7 +15,7 @@ nosuspend fn sumUntilCancelled(limit: i64) -> i64 {
 }
 fn waitInCleanup() {
     defer {
-        ready.send(1)
+        _ = ready.send(1)
         input.recvOr(-1)
         print(Task.isCancelled())
     }
@@ -33,7 +33,7 @@ fn example() {
     var task = go worker()
     start.recv()
     task.cancel()
-    gate.send(1)
+    _ = gate.send(1)
     await task
 }
 print(Task.isCancelled())

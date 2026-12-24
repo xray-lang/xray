@@ -2,7 +2,7 @@ import time
 fn example() {
     const (tx, rx) = Channel<i64>(0)
     time.sleep(5)
-    tx.send(3)
+    _ = tx.send(3)
     print(rx.recvOr(-1))
 }
 example()

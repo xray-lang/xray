@@ -218,13 +218,25 @@ static void select_send(Fixture *f) {
     CHECK(fixture_select_poll(s, 0, false).result == XRT_CHANNEL_SENT);
     CHECK(receive(f, p.receiver, &value) == XRT_CHANNEL_VALUE && value == 9);
     xrt_channel_select_drop(s);
-    s = prepare(f, &arm, 1, XRT_CHANNEL_WAIT);
-    xrt_managed_drop(p.receiver);
-    CHECK(fixture_select_poll(s, 0, false).result == XRT_CHANNEL_NO_RECEIVERS);
+    /* A closed channel takes no message: only the closed arm of the sender is
+     * ready, whichever end closed, and a send alone can never complete. */
+    XrtChannelArm arms[] = {arm, {XRT_CHANNEL_ARM_CLOSED, p.sender, f->i64, NULL}};
+    s = prepare(f, arms, 2, XRT_CHANNEL_WAIT);
+    CHECK(fixture_select_poll(s, 0, false).arm == 0);
     xrt_channel_select_drop(s);
-    s = prepare(f, &arm, 1, XRT_CHANNEL_WAIT);
-    OK(xrt_channel_close(p.sender));
-    CHECK(fixture_select_poll(s, 0, false).result == XRT_CHANNEL_CLOSED);
+    s = prepare(f, arms, 2, XRT_CHANNEL_WAIT);
+    CHECK(fixture_select_poll(s, 0, false).choice == XRT_CHANNEL_PENDING);
+    xrt_managed_drop(p.receiver);
+    for (int end = 0; end < 2; ++end) {
+        XrtChannelWinner winner = fixture_select_poll(s, 0, false);
+        CHECK(winner.choice == XRT_CHANNEL_SELECTED && winner.arm == 1 && winner.result == XRT_CHANNEL_CLOSED);
+        xrt_channel_select_drop(s);
+        s = prepare(f, &arm, 1, XRT_CHANNEL_WAIT);
+        CHECK(fixture_select_poll(s, 0, false).choice == XRT_CHANNEL_IMPOSSIBLE);
+        xrt_channel_select_drop(s);
+        OK(xrt_channel_close(p.sender));
+        s = prepare(f, arms, 2, XRT_CHANNEL_WAIT);
+    }
     xrt_channel_select_drop(s);
     xrt_managed_drop(p.sender);
 }

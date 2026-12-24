@@ -5,7 +5,7 @@ struct ActiveWatch {
 
 fn peer(started: Sender<i64>, gate: Receiver<i64>, generation: i64) {
     defer { print(generation) }
-    started.send(generation)
+    _ = started.send(generation)
     gate.recv()
 }
 
@@ -29,7 +29,7 @@ fn run() {
     var original = old.tasks[0]
     original.cancel()
     print(original.awaitResult().ordinal)
-    newRelease.send(8)
+    _ = newRelease.send(8)
     var successor = replacement.tasks[1]
     print(successor.awaitResult().ordinal)
     var originalAgain = old.tasks[0]

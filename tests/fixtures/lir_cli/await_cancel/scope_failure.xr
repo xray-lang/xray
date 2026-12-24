@@ -3,7 +3,7 @@ enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
 fn waiting(readyTx: Sender<i64>) -> i64 {
     defer { print("child-cleanup") }
-    readyTx.send(1)
+    _ = readyTx.send(1)
     time.sleep(10000)
     return 7
 }
@@ -24,7 +24,7 @@ fn main() {
             var task = go waiting(readyTx)
             readyRx.recv()
             go failing(gateRx)
-            gateTx.send(1)
+            _ = gateTx.send(1)
             try { print(receive(task)); fail() }
             catch(e) { print("caught-inner-error") }
             print("unreachable")

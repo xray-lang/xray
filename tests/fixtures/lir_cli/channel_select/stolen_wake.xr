@@ -1,6 +1,6 @@
 fn delay() -> i64 { return 25 }
 fn waitForValue(rx: Receiver<i64>, ready: Sender<i64>) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     var got = 0
     select {
         value from rx => { got = value }
@@ -15,7 +15,7 @@ fn exchange() {
     started.recv()
     // The send wakes a parked waiter, but tryRecv may claim the value first;
     // the waiter then parks again until its deadline.
-    tx.send(99)
+    _ = tx.send(99)
     const taken = match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 0 }
     const waited = await waiter
     // The value reaches exactly one receiver.

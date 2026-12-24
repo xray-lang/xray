@@ -10,7 +10,7 @@ const ITERATIONS = 3000
 
 fn producer(data: Atomic<i64>, tx: Sender<i64>) {
     data.store(7, Ordering.Relaxed)
-    tx.send(1)
+    _ = tx.send(1)
 }
 
 fn consumer(data: Atomic<i64>, rx: Receiver<i64>) -> i64 {

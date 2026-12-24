@@ -19,7 +19,7 @@ fn grinder(rx: Receiver<i64>) -> i64 {
 
 print("spawn")
 const (tx, rx) = Channel<i64>(1)
-tx.send(9)
+_ = tx.send(9)
 var t = go grinder(rx)
 time.sleep(30)
 t.cancel()

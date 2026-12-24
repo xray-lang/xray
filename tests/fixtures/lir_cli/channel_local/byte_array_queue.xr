@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn verify() {
     const (tx, rx) = Channel<Array<u8>>(2)
     const alias = tx
@@ -5,14 +12,14 @@ fn verify() {
     const empty = Array<u8>([])
     assert(tx.capacity == 2)
     assert(!alias.isClosed())
-    assert(tx.trySend(copy bytes) == SendResult.Sent)
+    assert(answer(tx.trySend(copy bytes)) == "sent")
     bytes[1] = 37
-    assert(alias.trySend(copy empty) == SendResult.Sent)
-    assert(tx.trySend(copy bytes) == SendResult.Full)
+    assert(answer(alias.trySend(copy empty)) == "sent")
+    assert(answer(tx.trySend(copy bytes)) == "full")
     assert(bytes[1] as i64 == 37)
     alias.close()
     assert(tx.isClosed())
-    assert(tx.trySend(copy bytes) == SendResult.Closed)
+    assert(answer(tx.trySend(copy bytes)) == "closed")
     match (rx.tryRecv()) {
         Recv.Value { value: message } => {
             assert(message[0] as i64 == 0)
@@ -36,14 +43,14 @@ fn verify() {
     }
     const (unbuffered, pending) = Channel<Array<u8>>(0)
     assert(unbuffered.capacity == 0)
-    assert(unbuffered.trySend(copy bytes) == SendResult.Full)
+    assert(answer(unbuffered.trySend(copy bytes)) == "full")
     match (pending.tryRecv()) {
         Recv.Empty => {
         },
         _          => assert(false),
     }
     pending.close()
-    assert(unbuffered.trySend(copy bytes) == SendResult.Closed)
+    assert(answer(unbuffered.trySend(copy bytes)) == "closed")
     print("byte array queue")
 }
 

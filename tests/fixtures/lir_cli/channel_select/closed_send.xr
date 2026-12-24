@@ -1,6 +1,7 @@
 fn closedSender() {
     const (tx, rx) = Channel<i64>(0)
     tx.close()
-    select { 19 to tx => { print(19) } _ => { print(-1) } }
+    // A closed channel makes its own arm ready, so the default does not run.
+    select { 19 to tx => { print(19) } closed tx => { print(3) } _ => { print(-1) } }
 }
 closedSender()

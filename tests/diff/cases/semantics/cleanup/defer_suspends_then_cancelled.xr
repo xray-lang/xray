@@ -9,7 +9,7 @@ fn after_normal_exit(ready: Sender<i64>, resume: Receiver<i64>) {
     defer { print("outer") }
     {
         defer {
-            ready.send(1)
+            _ = ready.send(1)
             resume.recv()
             print("inner", Task.isCancelled())
         }
@@ -24,7 +24,7 @@ fn after_error_exit(ready: Sender<i64>, resume: Receiver<i64>) {
     defer { print("outer") }
     try {
         defer {
-            ready.send(1)
+            _ = ready.send(1)
             resume.recv()
             print("inner", Task.isCancelled())
         }
@@ -47,7 +47,7 @@ fn cancel_inside_cleanup(kind: i64) {
     var task = go worker(kind, readyTx, resume)
     ready.recv()
     task.cancel()
-    resumeTx.send(1)
+    _ = resumeTx.send(1)
     match (task.awaitResult()) {
         TaskResult.Cancelled => print("cancelled"),
         _ => print("completed"),

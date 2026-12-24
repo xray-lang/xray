@@ -3,7 +3,7 @@ fn check() { Task.checkpoint() }
 const (gate, input) = Channel<i64>(1)
 const (ready, start) = Channel<i64>(1)
 fn child(n: i64) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     return n + input.recvOr(-1)
 }
 fn owner(n: i64) -> i64 {
@@ -28,7 +28,7 @@ fn example() {
     print(2)
     task.cancel()
     print(3)
-    gate.send(1)
+    _ = gate.send(1)
     print(await task)
 }
 example()

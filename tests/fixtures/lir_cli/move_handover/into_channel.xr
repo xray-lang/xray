@@ -1,7 +1,7 @@
 fn work() {
     const (tx, rx) = Channel<Array<i64>>(1)
     var xs = [1, 2]
-    tx.send(move xs)
+    _ = tx.send(move xs)
     tx.close()
     for (v in rx) {
         print(len(v))

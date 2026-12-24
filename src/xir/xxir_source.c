@@ -1384,6 +1384,7 @@ static bool source_recipe_group(SourceContext *ctx, XrXirInstruction op, const S
     return source_recipe_record(ctx, op, value);
 }
 static bool statement(SourceContext *ctx, SourceNode *node, bool top);
+static bool source_dropped(SourceContext *ctx, SourceNode *node, SourceValue *value);
 static SourceName *visible_name(SourceContext *ctx, const char *name) {
     SourceName *symbol = find_name(ctx, ctx->locals, name);
     if (!symbol) symbol=find_name(ctx,ctx->names[ctx->module],name);
@@ -2982,13 +2983,36 @@ static bool source_assignment(SourceContext *ctx, SourceNode *node) {
     ctx->active_expression = outer;
     return stored;
 }
+/* An expression that stands as a statement: nothing takes its value. A send
+ * answers with the message that it could not deliver, so its answer is not
+ * dropped without a word. */
+static bool source_dropped(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    SourceExpression whole = {.syntax = node, .statement = true};
+    if (!source_expression_in(ctx, &whole, (SourceExpectedType){0}, value)) return false;
+    const XrXirTypeNode *outer = xr_xir_type_node(&ctx->types, value->type);
+    const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(&ctx->types,
+        outer && outer->kind == XR_XIR_TYPE_NULLABLE ? outer->element : value->type);
+    if (native && (native->native_id == XR_NATIVE_DECLARATION_SEND_RESULT ||
+        native->native_id == XR_NATIVE_DECLARATION_TRY_SEND_RESULT))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0706: this send may give its message back, and nothing reads the "
+            "answer; read it with `match`, return it, or write `_ =` in front to drop the message");
+    return true;
+}
+/* `_ = value` drops the value on purpose. */
+static bool source_discard(SourceContext *ctx, SourceNode *node) {
+    SourceValue value;
+    if (!expression(ctx, source_only(ctx, node), &value)) return false;
+    return value.type != XR_XIR_UNIT || source_fail(ctx, node, XR_XIR_BAD_TYPE,
+        "E0207: this expression gives no value to drop; remove `_ =`");
+}
 static bool source_step(SourceContext *ctx, SourceNode *node) {
     if (!node) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     SourceFullExpression enclosing=ctx->bodies[ctx->function].expression;
     if (!source_full_expression(ctx,node,enclosing,true)) return false;
     SourceValue ignored;
-    bool ok=source_is_assignment(node) ? source_assignment(ctx,node) : expression(ctx,node,&ignored);
+    bool ok=source_is_assignment(node) ? source_assignment(ctx,node) :
+        source_is(node, XR_HIR_NODE_DISCARD) ? source_discard(ctx,node) : source_dropped(ctx,node,&ignored);
     return ok && source_full_expression(ctx,node,enclosing,false);
 }
 /* What a function had before code that is built only to be checked. */

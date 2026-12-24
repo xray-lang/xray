@@ -230,7 +230,7 @@ static XrXirStatus library_catalog_closed_types(const XrXirModule *m) {
         if ((record->kind!=XR_XIR_NOMINAL_STRUCT && record->kind!=XR_XIR_NOMINAL_ENUM &&
              record->kind!=XR_XIR_NOMINAL_CLASS) ||
             (record->native.native_id && record->native.native_id!=XR_NATIVE_DECLARATION_ORDERING &&
-             record->native.native_id!=XR_NATIVE_DECLARATION_RECV && record->native.native_id!=XR_NATIVE_DECLARATION_SEND_RESULT &&
+             !xr_native_channel_result(record->native.native_id).variants &&
              record->native.native_id!=XR_NATIVE_DECLARATION_UTF8_ERROR &&
              record->native.native_id!=XR_NATIVE_DECLARATION_CANCELLED &&
              record->native.native_id!=XR_NATIVE_DECLARATION_TASK_RESULT))

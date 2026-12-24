@@ -2,7 +2,7 @@ import runtime
 import time
 
 fn wait(callback: escaping sendable fn() -> i64, ready: Sender<i64>) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(60000)
     return callback()
 }

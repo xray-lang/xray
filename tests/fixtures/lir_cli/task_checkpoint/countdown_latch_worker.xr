@@ -5,14 +5,14 @@ const finish = CountdownLatch(1)
 const pending = CountdownLatch(1)
 
 fn waitForDone(ready: Sender<i64>) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     return finish.wait() ? 21 : -1
 }
 
 fn finishFromWorker() -> i64 { return finish.done(3) }
 
 fn waitForCancellation(ready: Sender<i64>) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     return pending.wait() ? 22 : -2
 }
 

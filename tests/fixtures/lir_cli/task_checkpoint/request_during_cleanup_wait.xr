@@ -3,7 +3,7 @@
 // has its own cleanup.
 const (ready, started) = Channel<i64>(1)
 const (tx, rx) = Channel<i64>(0)
-fn signal() { ready.send(1) }
+fn signal() { _ = ready.send(1) }
 fn take() -> i64 { return rx.recvOr(-3) }
 fn receive() {
     defer {
@@ -27,7 +27,7 @@ fn main() {
     var task = go runner()
     started.recv()
     task.cancel()
-    tx.send(3)
+    _ = tx.send(3)
     match (task.awaitResult()) { TaskResult.Cancelled => print(9), _ => print(8) }
 }
 main()

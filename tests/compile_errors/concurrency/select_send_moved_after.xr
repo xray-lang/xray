@@ -1,0 +1,11 @@
+// The arm that was chosen may have taken the value away.
+fn offer(tx: Sender<string>) {
+    var data = "payload"
+    select {
+        move data to tx => { print("sent") }
+        closed tx => { print("closed") }
+    }
+    print(data)
+}
+const (tx, rx) = Channel<string>(1)
+offer(tx)

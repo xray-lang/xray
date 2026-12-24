@@ -1,0 +1,11 @@
+// A message that was not sent comes back in the result, so the result has to be
+// read, returned, or dropped on purpose.
+fn offer(tx: Sender<i64>) {
+    tx.send(1)
+    tx.trySend(2)
+    tx.sendTimeout(3, 5)
+    _ = tx.send(4)
+}
+
+const (tx, rx) = Channel<i64>(4)
+offer(tx)

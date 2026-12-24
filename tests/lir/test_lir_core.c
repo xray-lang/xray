@@ -752,8 +752,8 @@ static void cancelled_wait_runs_its_cleanup(bool sleep) {
             OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_RETAIN, .type=string,
                 .operands=&args[1], .operand_count=1}, &sent));
             args[1] = sent;
-            OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_CHANNEL_SEND, .type=XR_LIR_I64,
-                .operands=args, .operand_count=2}, &sent));
+            OK(xr_lir_emit_effect(m, entry, &(XrLirInstruction){.op=XR_LIR_CHANNEL_SEND, .type=XR_LIR_UNIT,
+                .operands=args, .operand_count=2}));
         }
         OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_STATUS, .type=XR_LIR_U8}, &status));
         OK(xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT,

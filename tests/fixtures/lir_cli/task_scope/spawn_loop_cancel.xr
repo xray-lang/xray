@@ -2,7 +2,7 @@ import time
 
 fn child() { time.sleep(30); print(5) }
 fn owner(ready: Sender<i64>) {
-    ready.send(1)
+    _ = ready.send(1)
     scope { for (i in 0..3) { go child() } }
     print(3)
     time.sleep(86400000)

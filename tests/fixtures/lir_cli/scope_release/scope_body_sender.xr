@@ -9,8 +9,8 @@ fn run() {
     scope {
         const (tx, rx) = Channel<i64>(4)
         go drain(rx)
-        tx.send(1)
-        tx.send(2)
+        _ = tx.send(1)
+        _ = tx.send(2)
     }
     print("joined")
 }

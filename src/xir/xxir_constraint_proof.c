@@ -496,7 +496,7 @@ static bool constraint_native_unit(const XrXirTypes *types, XrXirDeclarationCont
         !types || !types->nominals || !types->nominals->declarations || owner.declaration>=types->nominals->count)
         return false;
     uint32_t native=types->nominals->declarations[owner.declaration].native.native_id;
-    return (native==XR_NATIVE_DECLARATION_RECV && count==1) ||
+    return (xr_native_channel_result(native).variants && count==1) ||
         (native==XR_NATIVE_DECLARATION_TASK_RESULT && count==2);
 }
 static XrXirStatus constraint_environment(const XirMetadataDomain *module, XrXirDeclarationContext owner,

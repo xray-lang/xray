@@ -115,7 +115,7 @@ export fn breakBoundary() -> i64 {
 }
 fn deferredWorker(ready: Sender<i64>, waiting: Receiver<i64>) {
     defer { assert(waiting.isClosed()) }
-    ready.send(1)
+    _ = ready.send(1)
     waiting.recv()
 }
 export fn exitOrder() -> i64 {
@@ -189,7 +189,7 @@ fn selectedChannel(channel: Receiver<i64>) -> Receiver<i64> {
 fn selections() {
     const (wordSender, words) = Channel<string>(1)
     const (numberSender, numbers) = Channel<i64>(1)
-    wordSender.send("selected")
+    _ = wordSender.send("selected")
     var chosen = 0
     select {
         word from words => { assert(word == "selected"); chosen = 1 }
@@ -208,12 +208,12 @@ fn selections() {
     }
     assert(chosen == 3 && selectOrder.load() == 2)
     scope {
-        go fn() { numberSender.send(42) }()
+        go fn() { _ = numberSender.send(42) }()
         select { number from numbers => { assert(number == 42); chosen = 4 } }
     }
     assert(chosen == 4)
     const (maybeSender, maybe) = Channel<i64?>(1)
-    maybeSender.send(null)
+    _ = maybeSender.send(null)
     select {
         value from maybe => { assert(value == null); chosen = 5 }
         _ => { assert(false) }

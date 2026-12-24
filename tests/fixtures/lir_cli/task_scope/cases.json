@@ -31,7 +31,7 @@
   "send_loop_panic": {
     "exit": 1,
     "stdout": "10\n41\n71\n77\n",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "stderr": "[Uncaught Panic] E0445: closed at 42\n    at {raw_source}:31:13\n"
   },
   "send_loop_cancel": {"exit": 1, "stdout": "41\n71\n77\n", "stderr": "[Uncaught Cancellation] at {source}:39:5-39:5\n"},
   "send_loop_resume": {"exit": 0, "stdout": "41\n42\n43\n0\n", "stderr": ""},

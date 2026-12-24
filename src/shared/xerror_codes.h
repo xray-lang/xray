@@ -255,13 +255,17 @@
 
 /* ---- Coroutine-specific errors (E07xx) ---- */
 #define XR_ERR_CORO_DEADLOCK 701
-#define XR_ERR_CORO_CHANNEL_CLOSED 702
 #define XR_ERR_CORO_LIMIT_EXCEEDED 703
 #define XR_ERR_CORO_BLOCKING_EXHAUSTED 704
 /* A `go` statement dropped the handle of a task whose error type is not
  * Never, so the error could reach no observer. Binding and awaiting it,
  * starting it in a scope, or writing `_ = go` answers for the error. */
 #define XR_ERR_CORO_DISCARDED_ERROR 705
+/* A statement dropped the answer of a channel send, and with it the message
+ * that the channel may have given back. */
+#define XR_ERR_CORO_DROPPED_SEND 706
+/* A sending arm of `select` whose channel has no `closed` arm. */
+#define XR_ERR_CORO_SELECT_CLOSED 707
 
 /* ---- Removed-syntax errors (E08xx) ---- */
 #define XR_ERR_SYN_RETURN_MULTI_REMOVED 801

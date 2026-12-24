@@ -83,9 +83,9 @@
     "source_error": ":2:1: error: this type argument follows from the callback and cannot be written"
   },
   "closed_send": {
-    "exit": 1,
-    "stdout": "",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "exit": 0,
+    "stdout": "owned payload\nsend-cleanup\n",
+    "stderr": ""
   },
   "a03_panic_only_pure": {
     "exit": 0,
@@ -101,13 +101,13 @@
     "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "send": {
-    "source_error": ":2:1: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:5: error: E0336: this expression cannot throw; remove the `try`"
   },
   "a05_mixed_without_error": {
     "source_error": ":1:1: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "a06_inner_try_send": {
-    "source_error": ":2:1: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:5: error: E0336: this expression cannot throw; remove the `try`"
   },
   "a06_inner_try_await": {
     "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"

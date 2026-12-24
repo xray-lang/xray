@@ -548,11 +548,12 @@ static bool rbc_select_arm_kind(const XrtValueImage *image, uint32_t id, XrtChan
     const XrtValueImageSlot *fields = image->slots + row->first_field;
     if (!rbc_select_field_fits(row, fields, sizeof(XrtManagedHeader *))) return false;
     endpoint = rbc_image_value_kind(image, fields[0].type);
-    if (row->field_count == 1 && (endpoint == XRT_VALUE_RECEIVER_I64 || endpoint == XRT_VALUE_RECEIVER_STRING)) {
-        *kind = endpoint == XRT_VALUE_RECEIVER_STRING ? XRT_SELECT_STRING_CLOSED : XRT_SELECT_I64_CLOSED;
+    bool text = endpoint == XRT_VALUE_SENDER_STRING;
+    if (row->field_count == 1 && (text || endpoint == XRT_VALUE_RECEIVER_STRING || endpoint == XRT_VALUE_SENDER_I64 ||
+        endpoint == XRT_VALUE_RECEIVER_I64)) {
+        *kind = text || endpoint == XRT_VALUE_RECEIVER_STRING ? XRT_SELECT_STRING_CLOSED : XRT_SELECT_I64_CLOSED;
         return true;
     }
-    bool text = endpoint == XRT_VALUE_SENDER_STRING;
     if (row->field_count != 2 || (!text && endpoint != XRT_VALUE_SENDER_I64) ||
         !rbc_select_field_fits(row, &fields[1], text ? sizeof(XrtManagedHeader *) : sizeof(int64_t)) ||
         rbc_image_value_kind(image, fields[1].type) != (text ? XRT_VALUE_STRING : XRT_VALUE_I64)) return false;
@@ -1052,22 +1053,27 @@ static bool rbc_channel_access_valid(const XrRbcModule *module,const XrRbcValueC
     } else if (rbc_value_kind(module,code,a.other) != element || !rbc_value_moved_owner(code,a.other) ||
         rbc_value_home(code,a.other)->owner_count != 1 || (kind == XRT_VALUE_SENDER &&
             rbc_value_home(code,a.other)->type != image->types[endpoint - 1].element)) return false;
-    if (a.operation==XR_RBC_VALUE_CHANNEL_SEND) return rbc_value_scalar(code,fn,a.result,XR_RBC_BITS);
+    if (!receive && !a.result) return true;
     if (!rbc_value_inline(module,code,a.result,true)) return false;
     const XrtValueImageType *sum=&image->types[rbc_value_home(code,a.result)->type-1];
     bool managed = element != XRT_VALUE_I64;
-    if (sum->kind!=XRT_VALUE_SUM || (managed && receive ? !sum->dynamic_owners : !xrt_value_image_type_owner_free(sum)) ||
-        sum->variant_count!=4 ||
-        sum->sum_tag_size!=1 || sum->sum_tag>=sum->size || sum->field_count!=(receive ? 1u : 0u)) return false;
-    for (uint32_t v=0;v<4;++v)
-        if (image->variants[sum->first_variant+v].field_count!=(receive && !v ? 1u : 0u)) return false;
-    if (!receive) return true;
-    const XrtValueImageSlot field=image->slots[sum->first_field];
-    const XrtValueImageType *payload=&image->types[field.type-1];
-    XrRbcRegisterKind word;
-    if (managed ? payload->kind != element || (kind == XRT_VALUE_RECEIVER && field.type != image->types[endpoint-1].element) :
-        !rbc_state_register_kind(payload->kind,&word) || word != XR_RBC_BITS || payload->kind == XRT_VALUE_UNIT) return false;
-    return field.offset<=sum->size && payload->size<=sum->size-field.offset;
+    const XrNativeChannelResult answer=xr_native_channel_result(receive ? XR_NATIVE_DECLARATION_RECV :
+        a.operation==XR_RBC_VALUE_CHANNEL_SEND ? XR_NATIVE_DECLARATION_SEND_RESULT : XR_NATIVE_DECLARATION_TRY_SEND_RESULT);
+    if (sum->kind!=XRT_VALUE_SUM || (managed ? !sum->dynamic_owners : !xrt_value_image_type_owner_free(sum)) ||
+        sum->variant_count!=answer.variants || sum->sum_tag_size!=1 || sum->sum_tag>=sum->size ||
+        sum->field_count!=answer.fields) return false;
+    for (uint32_t v=0;v<answer.variants;++v)
+        if (image->variants[sum->first_variant+v].field_count!=(answer.carriers>>v&1u)) return false;
+    const bool named = kind == XRT_VALUE_RECEIVER || kind == XRT_VALUE_SENDER;
+    for (uint32_t f=0;f<answer.fields;++f) {
+        const XrtValueImageSlot field=image->slots[sum->first_field+f];
+        const XrtValueImageType *payload=&image->types[field.type-1];
+        XrRbcRegisterKind word;
+        if (managed ? payload->kind != element || (named && field.type != image->types[endpoint-1].element) :
+            !rbc_state_register_kind(payload->kind,&word) || word != XR_RBC_BITS || payload->kind == XRT_VALUE_UNIT) return false;
+        if (field.offset>sum->size || payload->size>sum->size-field.offset) return false;
+    }
+    return true;
 }
 
 /* The image kind of a managed value that a native declaration names. */

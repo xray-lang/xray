@@ -3,7 +3,7 @@ const (b, right) = Channel<i64>(0)
 const (start, ready) = Channel<i64>(2)
 
 fn child(n: i64) -> i64 {
-    start.send(1)
+    _ = start.send(1)
     if (n == 1) { return left.recvOr(-1) }
     return right.recvOr(-2)
 }
@@ -23,7 +23,7 @@ const x = go run(1)
 const y = go run(2)
 ready.recv()
 ready.recv()
-a.send(11)
+_ = a.send(11)
 await x
-b.send(22)
+_ = b.send(22)
 await y

@@ -220,7 +220,6 @@ typedef struct GoExprNode {
     const char *name;    // Coroutine name (optional, for debugging)
     uint8_t link_mode;   // XR_LINK_NONE / XR_LINK_LINKED
     uint8_t spawn_kind;  // SpawnExprKind; sys.Thread.spawn reuses go capture rules
-    bool explicit_discard; // Statement spelled `_ = go f()`.
     bool main_domain;   // Contextual option `go(main)`.
     bool background;    // Contextual option `go(background)`.
     bool pinned;        // Contextual option `go(pinned)`.

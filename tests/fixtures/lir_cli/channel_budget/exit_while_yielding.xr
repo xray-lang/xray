@@ -16,7 +16,7 @@ fn poll(rx: Receiver<string>) {
     }
 }
 const (tx, rx) = Channel<string>(4096)
-for (var i = 0; i < 4096; i++) { tx.send("value " + string(i)) }
+for (var i = 0; i < 4096; i++) { _ = tx.send("value " + string(i)) }
 go(background) drain(rx)
 go(background) poll(rx)
 print("done")

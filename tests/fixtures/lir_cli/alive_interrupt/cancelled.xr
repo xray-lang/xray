@@ -2,7 +2,7 @@
 // after the end of the program cancelled it. SIGINT lists it, then ends the
 // program the way SIGINT would have.
 fn busy(ready: Sender<i64>) {
-    ready.send(1)
+    _ = ready.send(1)
     var n: i64 = 0
     while (true) { n = n + 1 }
 }

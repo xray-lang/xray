@@ -19,7 +19,7 @@ fn runCase(mode: i64) {
     assert(!directory.register(7, "worker", task))
     const watch = directory.lookup(7, "worker")!
     assert(watch.isLive())
-    if (mode == 3) { task.cancel() } else { release.send(1) }
+    if (mode == 3) { task.cancel() } else { _ = release.send(1) }
     assert(task.awaitResult().ordinal == mode)
     release.close()
     assert(!watch.isLive())
@@ -44,7 +44,7 @@ fn checkGenerations() {
     var replacement = go runWorker(newInput, 1, entered)
     assert(directory.register(91, "name", old))
     const first = directory.lookup(91, "name")!
-    oldRelease.send(1)
+    _ = oldRelease.send(1)
     old.awaitResult()
     assert(directory.register(91, "name", replacement))
     const second = directory.lookup(91, "name")!
@@ -56,7 +56,7 @@ fn checkGenerations() {
     assert(directory.lookup(92, "name") == null)
     assert(directory.register(92, "name", replacement))
     const third = directory.lookup(92, "name")!
-    newRelease.send(1)
+    _ = newRelease.send(1)
     replacement.awaitResult()
     assert(!third.isLive())
     assert(observations.exitReason(third.state.load()) == "error")

@@ -3,7 +3,7 @@ enum Refusal { Original { code: i64 } }
 fn fail() throws(Refusal) -> i64 { throw Refusal.Original {code: 17} }
 fn closeListener(listener: net.NetListener, done: Sender<i64>) {
     net.close(listener)
-    done.send(41)
+    _ = done.send(41)
 }
 fn queue(listener: net.NetListener, done: Sender<i64>) {
     var live = listener

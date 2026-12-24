@@ -2,7 +2,7 @@ fn leaf() -> i64 { return 19 }
 fn wait(ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
     defer { print("receiver-cleanup") }
     const unused = go leaf()
-    ready.send(1)
+    _ = ready.send(1)
     print("receive-armed")
     gate.recv()
     print("receive-done")
@@ -11,7 +11,7 @@ fn wait(ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
 fn accept() {
     defer { print("normal-cleanup") }
     const (tx, rx) = Channel<i64>(1)
-    tx.send(9)
+    _ = tx.send(9)
     rx.recv()
     tx.close()
     rx.recv()

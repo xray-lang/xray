@@ -1,6 +1,5 @@
 fn produce(tx: Sender<i64>) -> i64 {
-    tx.send(19)
-    return 9
+    return match (tx.send(19)) { SendResult.Sent => 9, SendResult.Closed { value } => value }
 }
 fn close(rx: Receiver<i64>) -> i64 {
     rx.close()

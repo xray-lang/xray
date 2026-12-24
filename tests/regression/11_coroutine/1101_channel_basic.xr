@@ -1,8 +1,8 @@
 // 测试 Channel 创建和基本操作
 
-fn sent(r: SendResult) -> bool {
+fn sent<T>(r: TrySendResult<T>) -> bool {
     return match (r) {
-        SendResult.Sent => true,
+        TrySendResult.Sent => true,
         _ => false,
     }
 }

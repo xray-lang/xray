@@ -827,7 +827,8 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `CryptoError` | `InvalidLength` |
 | `StringPatternError` | `EmptyPattern` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
-| `SendResult` | `Sent` \| `Full` \| `Timeout` \| `Closed` |
+| `SendResult<T>` | `Sent` \| `Closed` |
+| `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
 | `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
 | `TestFailure` | `Failed` |
 
@@ -2727,6 +2728,7 @@ Xray 语句以 `\n` 或 `;` 分隔；语句末尾的 `;` 在大多数位置可�
 ```ebnf
 ExprStmt ::= Expression (';' | LineBreak)
 AssignStmt ::= Assignment (';' | LineBreak)
+DiscardStmt ::= '_' '=' Expression (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 ```
@@ -2745,6 +2747,8 @@ x++                    // 自增语句；不产生表达式值
 <!-- /xr-source -->
 
 `++` / `--` 是纯语句或 `for` 步进项，只能写作 `name++` / `name--`。它们等价于 `name = name + 1` / `name = name - 1`，没有返回值；`var y = x++`、`f(x++)`、`a[i++]`、`return x++` 等表达式位置均编译失败。
+
+`_ = expr` 求值 `expr` 并丢弃结果，结果照常释放。它用于写明有意忽略一个必须处理的结果，例如没有送出的 channel 消息（§10.5）。`_` 不是变量，不能读取。
 
 **注**：块**不是表达式**——它没有值。如果需要从块求值，用 `match` 或包装成立即调用函数。
 
@@ -5122,7 +5126,7 @@ main()
 
 `try?`、`try!` 和 `try` 语句没有业务错误来源时，报 `E0336`。
 
-业务来源包括直接 `throw`、声明可抛的调用，以及暴露业务错误的 `await` 或 `scope`。判断依据是定义处的声明签名：错误类型为 `Never` 的调用不算；错误类型含未替换类型参数的调用算可能抛错，因此泛型体不会因为某次实例化把错误类型变成 `Never` 而报错。调用方看到完整实例化后的 `Never` 时，其多余标记仍报错。实际求值的实参、默认值和生成初始化器按其真实错误合同贡献来源；嵌套函数或闭包的定义体、本语句自己的 handler 不属于主体来源。内层 `try?`、`try!` 或普通 catch 消费了业务错误，也不抹去外层主体中已存在的来源事实；E0336 不兼作死 handler 分析。等待 `Task<T, Never>` 直接写 `await t`，向 channel 发送直接写 `ch.send(v)`。
+业务来源包括直接 `throw`、声明可抛的调用，以及暴露业务错误的 `await` 或 `scope`。判断依据是定义处的声明签名：错误类型为 `Never` 的调用不算；错误类型含未替换类型参数的调用算可能抛错，因此泛型体不会因为某次实例化把错误类型变成 `Never` 而报错。调用方看到完整实例化后的 `Never` 时，其多余标记仍报错。实际求值的实参、默认值和生成初始化器按其真实错误合同贡献来源；嵌套函数或闭包的定义体、本语句自己的 handler 不属于主体来源。内层 `try?`、`try!` 或普通 catch 消费了业务错误，也不抹去外层主体中已存在的来源事实；E0336 不兼作死 handler 分析。等待 `Task<T, Never>` 直接写 `await t`，向 channel 发送也不写 `try`，关闭由返回值报告（§10.5）。
 
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
@@ -6062,29 +6066,54 @@ const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型
 
 | 方法 | 签名 | 行为 |
 |--|--|--|
-| `send(v)` | `(T) -> ()` | 阻塞发送；满则等待消费者；发送端已显式关闭时 panic（`E0702`）；接收端全部消失时取消发送任务 |
+| `send(v)` | `(T) -> SendResult<T>` | 阻塞发送；满则等待消费者；送出返回 `Sent`，通道已关闭返回 `Closed`，其中带回消息 |
 | `recv()` | `() -> Recv<T>` | 阻塞接收；关闭且缓冲为空时返回 `Recv.Closed` |
 | `recvOr(default)` | `(T) -> T` | 阻塞接收；收到值时直接返回 `T`，关闭且缓冲为空时返回 `default`，不分配 `Recv<T>` 包装 |
-| `trySend(v)` | `(T) -> SendResult` | 非阻塞发送；返回 `Sent` / `Full` / `Closed` |
+| `trySend(v)` | `(T) -> TrySendResult<T>` | 非阻塞发送；返回 `Sent` / `Closed` / `Full`，后两者带回消息 |
 | `tryRecv()` | `() -> Recv<T>` | 非阻塞接收；空时返回 `Recv.Empty` |
-| `sendTimeout(v, ms)` | `(T, i64) -> SendResult` | 带超时发送；超时返回 `SendResult.Timeout` |
+| `sendTimeout(v, ms)` | `(T, i64) -> TrySendResult<T>` | 带超时发送；到期仍没有空位时返回 `TrySendResult.Full`，带回消息 |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | 带超时接收；超时返回 `Recv.Timeout` |
 | `close()` | `() -> ()` | 关闭本端；同一端的别名可见；幂等 |
 | `isClosed()` | `() -> bool` | 两端均支持；结果只作提示 |
 | `capacity` | `i64`（属性） | 两端均可读取容量 |
 
-**超时语义**：`ms` 是 `i64` 毫秒。零或负数表示已经到期，只尝试一次队列操作，因此可以直接传入剩余时间。时长没有上限，超出单调时钟范围的按它能表示的最长时长等待。`Task.timeout`、`select` 的 `after` 和 `time.sleep` 对时长采用同一规则；已经到期的 `after` 是一个就绪分支，与其他就绪分支一起随机选择（§10.6）。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `SendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
+**超时语义**：`ms` 是 `i64` 毫秒。零或负数表示已经到期，只尝试一次队列操作，因此可以直接传入剩余时间。时长没有上限，超出单调时钟范围的按它能表示的最长时长等待。`Task.timeout`、`select` 的 `after` 和 `time.sleep` 对时长采用同一规则；已经到期的 `after` 是一个就绪分支，与其他就绪分支一起随机选择（§10.6）。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `TrySendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
 
 完整类型及操作族的当前实现资格见 §17。
 
-**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。`send(move x)` 交出 `x` 本身，不复制内容，此后 `x` 不可用；发送没有完成时（发送端已关闭、接收端全部消失或发送任务被取消），已交出的值随这次发送释放。`trySend`、`sendTimeout` 和 `select` 的发送分支不接受 `move`。
+**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。`send(move x)`、`trySend(move x)` 和 `sendTimeout(move x, ms)` 交出 `x` 本身，不复制内容，此后 `x` 不可用；没有送出的消息由返回值带回。发送任务在等待中被取消时，撤销这次登记，消息随之释放一次。`select` 的发送分支见 §10.6。
 
 函数参数、字段和返回类型写 `Sender<T>` 或 `Receiver<T>`。发送方法仅属于发送端，接收方法及迭代仅属于接收端。
+
+**发送的结果**：发送要么恰好交接一次，要么把消息还给调用者。`send` 返回 `enum SendResult<T> { Sent, Closed { value: T } }`；`trySend` 和 `sendTimeout` 返回 `enum TrySendResult<T> { Sent, Closed { value: T }, Full { value: T } }`，到期与没有空位都是 `Full`。发送端已关闭、接收端已关闭或全部释放时，返回的都是 `Closed`；通道关闭不引发 panic，不取消发送任务，也不抛业务错误。正在等待的发送遇到关闭时，同样以 `Closed` 带回消息。
+
+这个结果必须处理：检查它，返回它，或者用 `_ =` 写明丢弃（§4.1）。单独一句 `tx.send(v)` 报 `E0706`。
+
+<!-- xr-source:example channel-send-closed -->
+```xray @run
+fn deliver(tx: Sender<string>, text: string) -> string {
+    return match (tx.send(text)) {
+        SendResult.Sent => "sent",
+        SendResult.Closed { value } => "kept " + value,
+    }
+}
+
+const (tx, rx) = Channel<string>(1)
+print(deliver(tx, "first"))
+rx.close()
+print(deliver(tx, "second"))
+_ = tx.send("third")        // 明确丢弃：不关心是否送达
+```
+```output
+sent
+kept second
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
 ```xray
 fn producer(tx: Sender<i64>) {
-    tx.send(42)
+    _ = tx.send(42)
 }
 ```
 <!-- /xr-source -->
@@ -6093,12 +6122,12 @@ fn producer(tx: Sender<i64>) {
 - **MPMC**（多生产者多消费者）。
 - 有缓冲 ch：满则发送方挂起，空则接收方挂起。
 - 无缓冲 ch：发送/接收必须同时握手（rendezvous）。
-- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。发送端已显式关闭后再调用 `send` 产生 `E0702` panic。接收端全部消失后，`send` 令发送任务进入不可捕获的取消展开，执行已登记的 `defer`。`trySend` 和 `sendTimeout` 遇到关闭返回 `SendResult.Closed`，不取消任务。
+- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。任一端关闭后，三种发送都返回 `Closed` 并带回消息，发送任务继续执行；接收端关闭前已进入缓冲的消息随通道释放。
 - 所有发送端释放或关闭后，`recv` 返回剩余 buffered value 的 `Recv.Value { value: v }`，取完后返回 `Recv.Closed`；`recvOr(default)` 返回剩余 buffered value，取完后返回 `default`；`tryRecv` 在空且未关闭时返回 `Recv.Empty`。
 - `for (msg in rx)` 等价于阻塞接收直到 channel 关闭且 drained；循环变量类型为 `T`。接收端不支持 key-value 迭代。
 - 局部绑定持有引用直到作用域结束，已交出的引用除外（§16.8）。若 `go producer(tx)` 是 `tx` 的最后一次使用，调用者不再持有它；若调用者保留发送端并等待流结束，死锁诊断指出该持有者。模块级常量终身持有端点，退出时的死锁诊断提示需要显式 `close()`。
 
-单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵在 `send` 处取消并关闭迭代器。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
+单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵的发送得到 `Closed`，随即关闭迭代器并结束。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
 
 <!-- xr-source:example coro-produce-worker-pool -->
 ```xray @fragment
@@ -6141,6 +6170,7 @@ select {
     msg from rx2 => { print("got from rx2:", msg) }      // 接收分支
     100  to   tx1 => { print("sent 100 to tx1") }        // 发送分支
     closed rx1 => { print("rx1 closed") }
+    closed tx1 => { print("tx1 closed") }
     _ => { print("no channel ready") }                   // 默认分支（非阻塞）
 }
 ```
@@ -6148,8 +6178,10 @@ select {
 
 **语义**：
 - 接收分支 `name from rx => body` 要求 `Receiver<T>`，收到数据时将载荷绑定到 `name`。通道关闭且缓冲排空后，此分支不再就绪。
-- `closed rx => body` 要求 `Receiver<T>`，仅在通道已关闭且缓冲已排空时就绪，不绑定载荷。`closed` 在此为上下文标记，可在其他位置用作标识符。
-- 发送分支 `value to tx => body` 要求 `Sender<T>`。被选中时遵循 `send` 的就绪、关闭及取消语义（§10.5）。可复制的 Sendable 值保留逻辑副本，身份类型保持身份，`move` 保证不复制。
+- `closed rx => body` 在通道已关闭且缓冲已排空时就绪；`closed tx => body` 在这个发送端已不能再送出时就绪，即任一端已关闭或接收端全部释放。两者都不绑定载荷。`closed` 在此为上下文标记，可在其他位置用作标识符。
+- 发送分支 `value to tx => body` 要求 `Sender<T>`，只在消息能够送出时就绪；通道关闭后不再就绪。
+- 每个发送目标都要有 `closed tx => body` 分支，缺少时报 `E0707`；默认分支和 `after` 不能代替它。同一目标的多个发送分支共用一个 `closed` 分支。目标须写成变量或由变量开始的字段路径，使两个分支能指同一个端点；其他表达式先存入 `const`。
+- 可复制的 Sendable 值保留逻辑副本，身份类型保持身份。`move data to tx` 只在这个分支被选中时移走 `data`；其他分支里 `data` 仍可使用。
 - 默认分支 `_ => body` 在没有其他就绪操作时立即执行。省略默认分支时等待就绪操作；若所有分支永久不可能触发，则 panic。
 - 多个分支同时就绪时随机选择一个。
 
@@ -6396,7 +6428,7 @@ KeyPath ::= Identifier ('.' Identifier)?
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
 const trace = ContextKey<i64>(7)
-fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn report(out: Sender<i64>) { _ = out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
     provide (trace: 10) {
@@ -8996,10 +9028,11 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | 写入失败 |
 | `E0604` | `XR_ERR_IO_PERMISSION_DENIED` | IO 权限不足 |
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine 死锁 |
-| `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel 已关闭 |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine 限额超出 |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | 阻塞调用线程上限耗尽 |
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | `go` 语句丢弃了 `E` 不是 `Never` 的任务，业务错误没有观察者 |
+| `E0706` | `XR_ERR_CORO_DROPPED_SEND` | 发送的结果没有被使用，没有送出的消息会无声消失 |
+| `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | `select` 的发送目标缺少 `closed` 分支 |
 
 ### 18.5 语法引导与内部错误
 
@@ -9204,6 +9237,7 @@ ArrayPatternItem ::= Identifier | '_' | '..' Identifier?
 ```ebnf
 Statement ::= ExprStmt
            |  AssignStmt
+           |  DiscardStmt
            |  IncDecStmt
            |  VarDecl
            |  ConstDecl
@@ -9243,6 +9277,7 @@ Statement ::= ExprStmt
 // is normative; see §1.2.1 for the full definition.
 ExprStmt ::= Expression (';' | LineBreak)
 AssignStmt ::= Assignment (';' | LineBreak)
+DiscardStmt ::= '_' '=' Expression (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 IfStmt    ::= 'if' '(' Expression ')' Block ('else' 'if' '(' Expression ')' Block)* ('else' Block)?

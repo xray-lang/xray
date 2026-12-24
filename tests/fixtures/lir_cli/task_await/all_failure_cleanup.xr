@@ -1,7 +1,7 @@
 const (gateTx, gateRx) = Channel<i64>(1)
 const (heldTx, heldRx) = Channel<i64>(0)
 fn child() -> i64 {
-    gateTx.send(1)
+    _ = gateTx.send(1)
     return match (heldRx.recv()) { Recv.Value { value: n } => n, _ => 23 }
 }
 fn slow() -> i64 {

@@ -14,11 +14,11 @@ fn work() -> i64 {
 }
 
 fn report(sender: Sender<i64>) {
-    sender.send(work())
+    _ = sender.send(work())
 }
 
 fn plain(sender: Sender<i64>) {
-    sender.send(2)
+    _ = sender.send(2)
 }
 
 fn owner() -> i64 {

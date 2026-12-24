@@ -66,7 +66,7 @@ fn waiting(base: i64) {
     const t = go parked(move text, rx)
     time.sleep(2)
     say("while it waits", base, 0)
-    tx.send(1)
+    _ = tx.send(1)
     print(await t)
     say("after it waited", base, 0)
 }
@@ -76,7 +76,7 @@ fn handed(base: i64) {
     var text = made()
     const t = go onward(move text, rx)
     say("after it handed on", base, 0)
-    tx.send(1)
+    _ = tx.send(1)
     print(await t)
 }
 
@@ -86,7 +86,7 @@ fn list(base: i64) {
     const t = go items(move all, rx)
     all = []
     say("a list once read", base, 0)
-    tx.send(1)
+    _ = tx.send(1)
     print(await t)
     say("a list after it", base, 0)
 }

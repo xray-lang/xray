@@ -7,6 +7,6 @@ fn example() {
     go speak(5, gate)
     print(3)
     // The discarded task finishes after the root returns.
-    release.send(1)
+    _ = release.send(1)
 }
 example()

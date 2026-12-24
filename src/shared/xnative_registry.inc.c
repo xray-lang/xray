@@ -60,8 +60,9 @@ static const XrNativeShape native_shapes[] = {
     /* 57 */ {.kind=XR_NATIVE_SHAPE_NULLABLE, .count=1, .parts={56}},
     /* 58 */ {.kind=XR_NATIVE_SHAPE_NULLABLE, .count=1, .parts={7}},
     /* 59 */ {.kind=XR_NATIVE_SHAPE_U32},
-    /* 60 */ {.kind=XR_NATIVE_SHAPE_NAMED, .name="SendResult"},
-    /* 61 */ {.kind=XR_NATIVE_SHAPE_NAMED, .count=1, .parts={2}, .name="Recv"},
+    /* 60 */ {.kind=XR_NATIVE_SHAPE_NAMED, .count=1, .parts={2}, .name="SendResult"},
+    /* 61 */ {.kind=XR_NATIVE_SHAPE_NAMED, .count=1, .parts={2}, .name="TrySendResult"},
+    /* 62 */ {.kind=XR_NATIVE_SHAPE_NAMED, .count=1, .parts={2}, .name="Recv"},
 };
 static const XrNativeParameter native_array_parameters_0[] = {
     {"capacity", 1, false, false},
@@ -575,12 +576,12 @@ static const XrNativeParameter native_sender_parameters_4[] = {
     {"timeout", 1, false, false},
 };
 static const XrNativeMemberDeclaration native_sender_members[] = {
-    {1, "capacity", ": i64", 21, 5, XR_NATIVE_RECEIVER_READ, false, false, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, NULL, 0, 1, 0, NULL, NULL, NULL},
-    {2, "isClosed", "() -> bool", 23, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED, NULL, 0, 7, 0, NULL, NULL, NULL},
-    {3, "send", "(value: T)", 25, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND, native_sender_parameters_2, 1, 9, 0, NULL, NULL, NULL},
-    {4, "trySend", "(value: T) -> SendResult", 27, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_SEND, native_sender_parameters_3, 1, 60, 0, NULL, NULL, NULL},
-    {5, "sendTimeout", "(value: T, timeout: i64) -> SendResult", 29, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND_TIMEOUT, native_sender_parameters_4, 2, 60, 0, NULL, NULL, NULL},
-    {6, "close", "()", 31, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_CLOSE, NULL, 0, 9, 0, NULL, NULL, NULL},
+    {1, "capacity", ": i64", 28, 5, XR_NATIVE_RECEIVER_READ, false, false, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, NULL, 0, 1, 0, NULL, NULL, NULL},
+    {2, "isClosed", "() -> bool", 30, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED, NULL, 0, 7, 0, NULL, NULL, NULL},
+    {3, "send", "(value: T) -> SendResult<T>", 32, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND, native_sender_parameters_2, 1, 60, 0, NULL, NULL, NULL},
+    {4, "trySend", "(value: T) -> TrySendResult<T>", 34, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_SEND, native_sender_parameters_3, 1, 61, 0, NULL, NULL, NULL},
+    {5, "sendTimeout", "(value: T, timeout: i64) -> TrySendResult<T>", 36, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND_TIMEOUT, native_sender_parameters_4, 2, 61, 0, NULL, NULL, NULL},
+    {6, "close", "()", 38, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_CLOSE, NULL, 0, 9, 0, NULL, NULL, NULL},
 };
 static const char *const native_sender_type_parameters[] = {"T"};
 static const XrNativeParameter native_receiver_parameters_3[] = {
@@ -590,13 +591,13 @@ static const XrNativeParameter native_receiver_parameters_5[] = {
     {"timeout", 1, false, false},
 };
 static const XrNativeMemberDeclaration native_receiver_members[] = {
-    {1, "capacity", ": i64", 37, 5, XR_NATIVE_RECEIVER_READ, false, false, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, NULL, 0, 1, 0, NULL, NULL, NULL},
-    {2, "isClosed", "() -> bool", 39, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED, NULL, 0, 7, 0, NULL, NULL, NULL},
-    {3, "recv", "() -> Recv<T>", 41, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV, NULL, 0, 61, 0, NULL, NULL, NULL},
-    {4, "recvOr", "(default: T) -> T", 43, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV_OR, native_receiver_parameters_3, 1, 2, 0, NULL, NULL, NULL},
-    {5, "tryRecv", "() -> Recv<T>", 45, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_RECV, NULL, 0, 61, 0, NULL, NULL, NULL},
-    {6, "recvTimeout", "(timeout: i64) -> Recv<T>", 47, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV_TIMEOUT, native_receiver_parameters_5, 1, 61, 0, NULL, NULL, NULL},
-    {7, "close", "()", 49, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_CLOSE, NULL, 0, 9, 0, NULL, NULL, NULL},
+    {1, "capacity", ": i64", 44, 5, XR_NATIVE_RECEIVER_READ, false, false, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, NULL, 0, 1, 0, NULL, NULL, NULL},
+    {2, "isClosed", "() -> bool", 46, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED, NULL, 0, 7, 0, NULL, NULL, NULL},
+    {3, "recv", "() -> Recv<T>", 48, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV, NULL, 0, 62, 0, NULL, NULL, NULL},
+    {4, "recvOr", "(default: T) -> T", 50, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV_OR, native_receiver_parameters_3, 1, 2, 0, NULL, NULL, NULL},
+    {5, "tryRecv", "() -> Recv<T>", 52, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_RECV, NULL, 0, 62, 0, NULL, NULL, NULL},
+    {6, "recvTimeout", "(timeout: i64) -> Recv<T>", 54, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_RECV_TIMEOUT, native_receiver_parameters_5, 1, 62, 0, NULL, NULL, NULL},
+    {7, "close", "()", 56, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_CLOSE, NULL, 0, 9, 0, NULL, NULL, NULL},
 };
 static const char *const native_receiver_type_parameters[] = {"T"};
 static const XrNativeMemberDeclaration native_thread_members[] = {
@@ -621,12 +622,14 @@ static const XrNativeMemberDeclaration native_recv_members[] = {
     {4, "Closed", "Closed", 219, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
 };
 static const char *const native_recv_type_parameters[] = {"T"};
+static const XrNativeParameter native_send_result_parameters_1[] = {
+    {"value", 2, false, false},
+};
 static const XrNativeMemberDeclaration native_send_result_members[] = {
     {1, "Sent", "Sent", 222, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
-    {2, "Full", "Full", 223, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
-    {3, "Timeout", "Timeout", 224, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
-    {4, "Closed", "Closed", 225, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
+    {2, "Closed", "Closed", 223, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_send_result_parameters_1, 1, 0, 0, NULL, NULL, NULL},
 };
+static const char *const native_send_result_type_parameters[] = {"T"};
 static const XrNativeMemberDeclaration native_utf8_error_members[] = {
     {1, "InvalidUtf8", "InvalidUtf8", 190, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
 };
@@ -640,11 +643,23 @@ static const XrNativeParameter native_task_result_parameters_1[] = {
     {"error", 34, false, false},
 };
 static const XrNativeMemberDeclaration native_task_result_members[] = {
-    {1, "Success", "Success", 228, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_task_result_parameters_0, 1, 0, 0, NULL, NULL, NULL},
-    {2, "Error", "Error", 229, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_task_result_parameters_1, 1, 0, 0, NULL, NULL, NULL},
-    {3, "Cancelled", "Cancelled", 230, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
+    {1, "Success", "Success", 231, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_task_result_parameters_0, 1, 0, 0, NULL, NULL, NULL},
+    {2, "Error", "Error", 232, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_task_result_parameters_1, 1, 0, 0, NULL, NULL, NULL},
+    {3, "Cancelled", "Cancelled", 233, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
 };
 static const char *const native_task_result_type_parameters[] = {"T", "E"};
+static const XrNativeParameter native_try_send_result_parameters_1[] = {
+    {"value", 2, false, false},
+};
+static const XrNativeParameter native_try_send_result_parameters_2[] = {
+    {"value", 2, false, false},
+};
+static const XrNativeMemberDeclaration native_try_send_result_members[] = {
+    {1, "Sent", "Sent", 226, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
+    {2, "Closed", "Closed", 227, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_try_send_result_parameters_1, 1, 0, 0, NULL, NULL, NULL},
+    {3, "Full", "Full", 228, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_try_send_result_parameters_2, 1, 0, 0, NULL, NULL, NULL},
+};
+static const char *const native_try_send_result_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration native_types[] = {
     [1] = {1, XR_NATIVE_DECLARATION_VALUE, "Array", native_array_type_parameters, 1,
         "stdlib/types/array.xr", "xray-native:prelude/Array", {{226, 4, 51, 92, 135, 240, 111, 1, 87, 173, 170, 77, 206, 144, 57, 16, 62, 9, 171, 52, 23, 30, 201, 199, 23, 87, 46, 15, 86, 230, 107, 47}},
@@ -659,8 +674,8 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{90, 193, 2, 189, 177, 231, 23, 232, 49, 239, 6, 227, 230, 30, 84, 50, 193, 207, 72, 198, 202, 47, 123, 1, 197, 250, 50, 88, 233, 10, 84, 44}},
         9, 7, native_task_members, 12},
     [6] = {6, XR_NATIVE_DECLARATION_VALUE, "Channel", native_channel_type_parameters, 1,
-        "stdlib/types/channel.xr", "xray-native:prelude/Channel", {{112, 70, 214, 182, 146, 192, 32, 191, 50, 166, 65, 47, 21, 117, 63, 161, 231, 226, 123, 193, 122, 244, 226, 169, 161, 5, 144, 118, 92, 172, 172, 13}},
-        16, 4, NULL, 0},
+        "stdlib/types/channel.xr", "xray-native:prelude/Channel", {{214, 140, 32, 80, 116, 215, 84, 131, 134, 30, 203, 194, 223, 130, 127, 242, 33, 61, 141, 69, 246, 73, 37, 18, 129, 59, 63, 61, 102, 76, 170, 159}},
+        23, 4, NULL, 0},
     [9] = {9, XR_NATIVE_DECLARATION_VALUE, "Iterator", native_iterator_type_parameters, 2,
         "stdlib/types/iterator.xr", "xray-native:prelude/Iterator", {{20, 113, 93, 164, 209, 180, 23, 160, 133, 66, 150, 125, 88, 83, 137, 64, 67, 125, 41, 65, 227, 132, 105, 113, 69, 220, 49, 102, 129, 190, 146, 8}},
         4, 7, native_iterator_members, 5},
@@ -683,32 +698,35 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/rune.xr", "xray-native:prelude/rune", {{231, 99, 59, 232, 54, 220, 79, 209, 193, 94, 78, 182, 152, 147, 242, 71, 9, 18, 120, 46, 235, 17, 51, 220, 64, 58, 237, 38, 52, 30, 246, 146}},
         3, 7, native_rune_members, 6},
     [25] = {25, XR_NATIVE_DECLARATION_VALUE, "Sender", native_sender_type_parameters, 1,
-        "stdlib/types/channel.xr", "xray-native:prelude/Sender", {{112, 70, 214, 182, 146, 192, 32, 191, 50, 166, 65, 47, 21, 117, 63, 161, 231, 226, 123, 193, 122, 244, 226, 169, 161, 5, 144, 118, 92, 172, 172, 13}},
-        19, 7, native_sender_members, 6},
+        "stdlib/types/channel.xr", "xray-native:prelude/Sender", {{214, 140, 32, 80, 116, 215, 84, 131, 134, 30, 203, 194, 223, 130, 127, 242, 33, 61, 141, 69, 246, 73, 37, 18, 129, 59, 63, 61, 102, 76, 170, 159}},
+        26, 7, native_sender_members, 6},
     [26] = {26, XR_NATIVE_DECLARATION_VALUE, "Receiver", native_receiver_type_parameters, 1,
-        "stdlib/types/channel.xr", "xray-native:prelude/Receiver", {{112, 70, 214, 182, 146, 192, 32, 191, 50, 166, 65, 47, 21, 117, 63, 161, 231, 226, 123, 193, 122, 244, 226, 169, 161, 5, 144, 118, 92, 172, 172, 13}},
-        35, 7, native_receiver_members, 7},
+        "stdlib/types/channel.xr", "xray-native:prelude/Receiver", {{214, 140, 32, 80, 116, 215, 84, 131, 134, 30, 203, 194, 223, 130, 127, 242, 33, 61, 141, 69, 246, 73, 37, 18, 129, 59, 63, 61, 102, 76, 170, 159}},
+        42, 7, native_receiver_members, 7},
     [27] = {27, XR_NATIVE_DECLARATION_VALUE, "Thread", native_thread_type_parameters, 1,
         "stdlib/types/thread.xr", "xray-native:prelude/Thread", {{113, 84, 151, 94, 186, 108, 74, 69, 128, 164, 52, 31, 161, 103, 30, 171, 237, 148, 249, 114, 29, 23, 41, 193, 253, 66, 21, 157, 145, 119, 118, 121}},
         7, 7, native_thread_members, 2},
     [4] = {4, XR_NATIVE_DECLARATION_VALUE, "Ordering", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{98, 37, 223, 187, 67, 243, 114, 169, 62, 1, 202, 67, 153, 142, 12, 222, 192, 91, 172, 193, 145, 153, 108, 65, 133, 24, 125, 156, 104, 4, 97, 140}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Ordering", {{149, 145, 83, 15, 0, 61, 25, 231, 113, 9, 50, 142, 39, 4, 146, 152, 12, 4, 22, 69, 133, 192, 17, 154, 3, 116, 99, 231, 82, 143, 190, 116}},
         182, 18, native_ordering_members, 5},
     [7] = {7, XR_NATIVE_DECLARATION_VALUE, "Recv", native_recv_type_parameters, 1,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Recv", {{98, 37, 223, 187, 67, 243, 114, 169, 62, 1, 202, 67, 153, 142, 12, 222, 192, 91, 172, 193, 145, 153, 108, 65, 133, 24, 125, 156, 104, 4, 97, 140}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Recv", {{149, 145, 83, 15, 0, 61, 25, 231, 113, 9, 50, 142, 39, 4, 146, 152, 12, 4, 22, 69, 133, 192, 17, 154, 3, 116, 99, 231, 82, 143, 190, 116}},
         215, 18, native_recv_members, 4},
-    [8] = {8, XR_NATIVE_DECLARATION_VALUE, "SendResult", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/SendResult", {{98, 37, 223, 187, 67, 243, 114, 169, 62, 1, 202, 67, 153, 142, 12, 222, 192, 91, 172, 193, 145, 153, 108, 65, 133, 24, 125, 156, 104, 4, 97, 140}},
-        221, 18, native_send_result_members, 4},
+    [8] = {8, XR_NATIVE_DECLARATION_VALUE, "SendResult", native_send_result_type_parameters, 1,
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/SendResult", {{149, 145, 83, 15, 0, 61, 25, 231, 113, 9, 50, 142, 39, 4, 146, 152, 12, 4, 22, 69, 133, 192, 17, 154, 3, 116, 99, 231, 82, 143, 190, 116}},
+        221, 18, native_send_result_members, 2},
     [17] = {17, XR_NATIVE_DECLARATION_VALUE, "Utf8Error", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Utf8Error", {{98, 37, 223, 187, 67, 243, 114, 169, 62, 1, 202, 67, 153, 142, 12, 222, 192, 91, 172, 193, 145, 153, 108, 65, 133, 24, 125, 156, 104, 4, 97, 140}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Utf8Error", {{149, 145, 83, 15, 0, 61, 25, 231, 113, 9, 50, 142, 39, 4, 146, 152, 12, 4, 22, 69, 133, 192, 17, 154, 3, 116, 99, 231, 82, 143, 190, 116}},
         189, 18, native_utf8_error_members, 1},
     [18] = {18, XR_NATIVE_DECLARATION_VALUE, "Cancelled", NULL, 0,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Cancelled", {{98, 37, 223, 187, 67, 243, 114, 169, 62, 1, 202, 67, 153, 142, 12, 222, 192, 91, 172, 193, 145, 153, 108, 65, 133, 24, 125, 156, 104, 4, 97, 140}},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/Cancelled", {{149, 145, 83, 15, 0, 61, 25, 231, 113, 9, 50, 142, 39, 4, 146, 152, 12, 4, 22, 69, 133, 192, 17, 154, 3, 116, 99, 231, 82, 143, 190, 116}},
         192, 18, native_cancelled_members, 1},
     [19] = {19, XR_NATIVE_DECLARATION_VALUE, "TaskResult", native_task_result_type_parameters, 2,
-        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TaskResult", {{98, 37, 223, 187, 67, 243, 114, 169, 62, 1, 202, 67, 153, 142, 12, 222, 192, 91, 172, 193, 145, 153, 108, 65, 133, 24, 125, 156, 104, 4, 97, 140}},
-        227, 18, native_task_result_members, 3},
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TaskResult", {{149, 145, 83, 15, 0, 61, 25, 231, 113, 9, 50, 142, 39, 4, 146, 152, 12, 4, 22, 69, 133, 192, 17, 154, 3, 116, 99, 231, 82, 143, 190, 116}},
+        230, 18, native_task_result_members, 3},
+    [32] = {32, XR_NATIVE_DECLARATION_VALUE, "TrySendResult", native_try_send_result_type_parameters, 1,
+        "stdlib/prelude/builtin_symbols.def", "xray-native:prelude/TrySendResult", {{149, 145, 83, 15, 0, 61, 25, 231, 113, 9, 50, 142, 39, 4, 146, 152, 12, 4, 22, 69, 133, 192, 17, 154, 3, 116, 99, 231, 82, 143, 190, 116}},
+        225, 18, native_try_send_result_members, 3},
     [XR_NATIVE_DECLARATION_NET_CONN_STORAGE] = {XR_NATIVE_DECLARATION_NET_CONN_STORAGE, XR_NATIVE_DECLARATION_STORAGE, "__NetConnStorage", NULL, 0,
         "stdlib/defs/core.def", "xray.native-type.v1/net/__NetConnStorage", {{17, 216, 129, 251, 194, 111, 51, 139, 83, 221, 118, 62, 224, 54, 90, 0, 23, 153, 0, 154, 221, 152, 147, 119, 70, 49, 13, 36, 226, 156, 28, 90}},
         0, 0, NULL, 0},

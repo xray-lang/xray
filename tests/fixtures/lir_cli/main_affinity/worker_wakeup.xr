@@ -1,14 +1,14 @@
 fn worker(start: Receiver<i64>, data: Sender<i64>) -> i64 {
     const wasMain = Task.isMain()
     const value = match (start.recv()) { Recv.Value {value: n} => n, _ => -1 }
-    data.send(value + 41)
+    _ = data.send(value + 41)
     if (wasMain || Task.isMain()) { return 1 }
     return 0
 }
 
 fn openGate(start: Sender<i64>) {
     assert(Task.isMain())
-    start.send(1)
+    _ = start.send(1)
 }
 
 fn waiter(start: Sender<i64>, data: Receiver<i64>) -> i64 {

@@ -26,11 +26,11 @@ fn state(rx: Receiver<i64>) -> string {
 
 fn worker(rx: Receiver<i64>, tx: move Sender<i64>, next: Sender<i64>, first: i64) {
     defer { print("defer sees", state(rx)) }
-    next.send(0)
+    _ = next.send(0)
     time.sleep(first)
     var list: Array<Holder> = []
     keep(ref list, Holder(move tx))
-    next.send(1)
+    _ = next.send(1)
     time.sleep(HOLD)
     print("not reached", len(list))
 }

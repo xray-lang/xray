@@ -554,7 +554,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_construct(XrXirTypedBody *body,con
             info.kind==XR_XIR_NOMINAL_ENUM?"enum payload type mismatch":"struct field type mismatch");
     }
     if(info.kind==XR_XIR_NOMINAL_ENUM&&count==1&&input->values[0].type==XR_XIR_UNIT) {
-        XrXirTaskResultType result={0};bool unit=xr_xir_nominal_native_recv(body->types,info.type,XR_XIR_UNIT)||
+        XrXirTaskResultType result={0};bool unit=xr_xir_nominal_channel_unit(body->types,info.type)||
             (xr_xir_task_result_type_info(body->types,info.type,&result)&&input->variant==XR_XIR_TASK_RESULT_SUCCESS&&result.element==XR_XIR_UNIT);
         if (!unit)
             return body_nominal_failure(reason, XR_XIR_BAD_TYPE,

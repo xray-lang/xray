@@ -14,7 +14,7 @@
 const ITERATIONS = 3000
 
 fn worker(acquire: Sender<i64>, release: Receiver<i64>, inside: Atomic<i64>, collisions: Atomic<i64>) {
-    acquire.send(1)
+    _ = acquire.send(1)
     if (inside.fetchAdd(1, Ordering.SeqCst) != 0) {
         collisions.add(1, Ordering.SeqCst)
     }

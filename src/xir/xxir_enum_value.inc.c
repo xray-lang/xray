@@ -33,7 +33,7 @@ static XrXirValueStatus xr_xir_enum_new_graph_operation(XrXirType type, uint32_t
     uint32_t begin = identity->variants[variant].field_begin;
     for (uint32_t i = 0; i < count; ++i) {
         if (node->nominal.fields[begin+i]==XR_XIR_UNIT) {
-            if ((!xr_xir_nominal_native_recv(types,type,XR_XIR_UNIT) &&
+            if ((!xr_xir_nominal_channel_unit(types,type) &&
                 !(task_result && variant==XR_XIR_TASK_RESULT_SUCCESS && outcome.element==XR_XIR_UNIT)) ||
                 !unit_value(&fields[i]))
                 return XR_XIR_VALUE_BAD_ARGUMENT;

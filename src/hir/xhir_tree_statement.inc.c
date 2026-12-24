@@ -435,6 +435,7 @@ static XrHirId build_statement(HirBuilder *b, const AstNode *syntax) {
     switch (syntax->type) {
     case AST_BLOCK: return build_block(b, syntax);
     case AST_EXPR_STMT: return build_unary(b, XR_HIR_NODE_EVALUATE, syntax, syntax->as.expr_stmt);
+    case AST_DISCARD_STMT: return build_unary(b, XR_HIR_NODE_DISCARD, syntax, syntax->as.expr_stmt);
     case AST_VAR_DECL: case AST_CONST_DECL: return build_binding(b, syntax);
     case AST_DESTRUCTURE_DECL: case AST_DESTRUCTURE_ASSIGN: return build_destructure(b, syntax);
     case AST_IF_STMT: return build_if(b, syntax);

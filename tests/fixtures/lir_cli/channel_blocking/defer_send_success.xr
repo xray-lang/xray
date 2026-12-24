@@ -2,7 +2,7 @@ fn send(tx: Sender<string>) -> i64 {
     defer { print("outer") }
     defer { print("inner") }
     print("sending")
-    tx.send("owned payload")
+    _ = tx.send("owned payload")
     return 9
 }
 fn main() {

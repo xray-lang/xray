@@ -2,7 +2,7 @@ fn closedLater(tx: Sender<i64>) -> i64 { tx.close(); return 7 }
 fn fallback(n: i64) -> i64 { print(n); return n }
 fn example() {
     const (tx, rx) = Channel<i64>(1)
-    tx.send(-7000000000)
+    _ = tx.send(-7000000000)
     print(rx.recvOr(fallback(10)))
     const closer = go closedLater(tx)
     print(rx.recvOr(fallback(9000000000)))

@@ -1,8 +1,8 @@
 fn recv_timeout_until_close(rx: Receiver<i64>, ready: Sender<i64>, done: Sender<i64>, timeout_ms: i64) {
-    ready.send(1)
+    _ = ready.send(1)
     match (rx.recvTimeout(timeout_ms)) {
-        Recv.Value { value } => done.send(value),
-        _ => done.send(-1),
+        Recv.Value { value } => _ = done.send(value),
+        _ => _ = done.send(-1),
     }
 }
 

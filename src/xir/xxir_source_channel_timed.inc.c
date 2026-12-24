@@ -14,10 +14,12 @@ static bool source_channel_timed_call(SourceContext *ctx,SourceNode *node,Source
     if (!member->is_public || !member->is_method || member->is_static ||
         call.arg_count!=(int)count || call.type_arg_count || !call.arguments)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this channel method does not take these arguments");
-    for (uint32_t a=0;a<count;++a) if (call.arg_accesses && call.arg_accesses[a]!=XR_CALL_ARG_PLAIN)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"timed Channel arguments require ordinary value access");
+    if ((send && !source_channel_message_access(&call)) ||
+        (call.arg_accesses && call.arg_accesses[count-1]!=XR_CALL_ARG_PLAIN))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this channel method does not take these arguments");
     XrXirType element=xr_xir_channel_element(&ctx->types,receiver.type),result=XR_XIR_UNIT;
-    if (send ? !source_channel_send_type(ctx,&result) : !source_channel_recv_type(ctx,element,&result)) return false;
+    if (!source_channel_result_type(ctx,send ? XR_NATIVE_DECLARATION_TRY_SEND_RESULT : XR_NATIVE_DECLARATION_RECV,
+        element,&result)) return false;
     SourceValue operands[3]={receiver},message={0};uint32_t physical=1;
     if (send) {
         if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false},&message)) return false;

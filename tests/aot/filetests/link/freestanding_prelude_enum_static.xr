@@ -1,7 +1,7 @@
 fn probe_send_result_ordinal(flag: i64) -> i64 {
-    var e = SendResult.Sent
+    var e = SendResult<i64>.Sent
     if (flag != 0) {
-        e = SendResult.Closed
+        e = SendResult<i64>.Closed { value: flag }
     }
     return e.ordinal
 }

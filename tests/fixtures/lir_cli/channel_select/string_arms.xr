@@ -1,13 +1,13 @@
 import time
 fn writer(tx: Sender<string>, msg: string, delay: i64) {
     time.sleep(delay)
-    tx.send(msg)
+    _ = tx.send(msg)
 }
 fn stripe() {
     const (tx, rx) = Channel<string>(1)
     select { s from rx => { print(s) } _ => { print("empty") } }
     const n = 7
-    select { "data-${n}" to tx => { print("sent") } _ => { print("bad") } }
+    select { "data-${n}" to tx => { print("sent") } closed tx => { print("bad") } _ => { print("bad") } }
     select { s from rx => { print(s) } after 1 => { print("bad") } }
     const job = go writer(tx,"wake",1)
     select { s from rx => { print(s) } after 500 => { print("late") } }

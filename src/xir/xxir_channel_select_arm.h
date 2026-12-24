@@ -4,14 +4,15 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_channel_select_arm.h - Typed receive handles and owned send pairs
+ * xxir_channel_select_arm.h - The operand of each arm of a channel selection
  */
 #ifndef XXIR_CHANNEL_SELECT_ARM_H
 #define XXIR_CHANNEL_SELECT_ARM_H
 #include "../types/xty_pool.h"
 
-/* Bare Receiver<T>, (Sender<T>, T), and (Receiver<T>,) are distinct
- * checked operands. Their shape survives serialization without source ASTs. */
+/* A bare Receiver<T> receives, (Sender<T>, T) sends, and either end alone in a
+ * tuple waits until its channel closed. The shape survives serialization
+ * without source ASTs. */
 typedef enum XirChannelSelectOperandKind {
     XIR_SELECT_OPERAND_RECEIVE,
     XIR_SELECT_OPERAND_SEND,
@@ -30,7 +31,7 @@ static inline XrXirType xir_channel_select_operand_type(const XrXirTypes *types,
     const XrXirCallableParameter *fields = tuple->parameters;
     if (fields[0].mode != XR_PARAM_READ || fields[0].escaping) return XR_XIR_UNIT;
     XrXirType endpoint = fields[0].type;
-    if (tuple->parameter_count == 1 && xr_xir_type_is_receiver(types, endpoint)) {
+    if (tuple->parameter_count == 1 && xr_xir_type_is_channel(types, endpoint)) {
         *kind = XIR_SELECT_OPERAND_CLOSED;
         return endpoint;
     }

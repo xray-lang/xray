@@ -36,7 +36,7 @@ fn test_panic_after_suspend() {
 }
 
 fn blocked_inside_try(ready: Sender<i64>, blocked: Receiver<i64>) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     try {
         match (blocked.recv()) {
             Recv.Value { value } => { return value },

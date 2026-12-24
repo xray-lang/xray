@@ -7,7 +7,7 @@ fn boom(ready: Receiver<i64>, n: i64) -> i64 {
 // The gate never opens, so this member can only end by the scope's cancellation.
 fn waiting(ready: Sender<i64>, gate: Receiver<i64>) -> i64 {
     defer { print("waiting cleanup") }
-    ready.send(1)
+    _ = ready.send(1)
     return match (gate.recv()) { Recv.Value { value: n } => n, _ => -1 }
 }
 

@@ -35,7 +35,7 @@ fn writeText(conn: NetConn, data: string) {
 fn capture_request_line(lst: NetListener, lines: Sender<string>) {
     var conn = net.accept(lst)
     if (conn == null) {
-        lines.send("")
+        _ = lines.send("")
         net.close(lst)
         return
     }
@@ -44,7 +44,7 @@ fn capture_request_line(lst: NetListener, lines: Sender<string>) {
     var end = raw.indexOf("\r\n")
     var line = raw
     if (end >= 0) { line = raw.slice(0, end) }
-    lines.send(line)
+    _ = lines.send(line)
 
     writeText(conn!, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
     net.close(conn!)
@@ -54,13 +54,13 @@ fn capture_request_line(lst: NetListener, lines: Sender<string>) {
 fn capture_request_raw(lst: NetListener, requests: Sender<string>) {
     var conn = net.accept(lst)
     if (conn == null) {
-        requests.send("")
+        _ = requests.send("")
         net.close(lst)
         return
     }
 
     var raw = readText(conn!, 4096)
-    requests.send(raw)
+    _ = requests.send(raw)
 
     writeText(conn!, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
     net.close(conn!)

@@ -1,5 +1,5 @@
 fn waiter(a: Receiver<i64>, b: Receiver<i64>, ready: Sender<i64>) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     var got = -1
     select { n from a => { got = n } m from b => { got = m } }
     return got
@@ -13,7 +13,7 @@ fn round(i: i64) {
     var job = go waiter(ra, rb, ready)
     started.recv()
     if (i > 0) { job.cancel() }
-    const sent = match (ta.trySend(i)) { SendResult.Sent => true, _ => false }
+    const sent = match (ta.trySend(i)) { TrySendResult.Sent => true, _ => false }
     // Both arms have closed by the time the waiter resumes. A cancellation
     // that lost the race to the wake is delivered before the waiter polls
     // again; only a value the send handed over wins against it.

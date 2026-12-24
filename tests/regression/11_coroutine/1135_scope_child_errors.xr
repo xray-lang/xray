@@ -6,12 +6,12 @@ import time
 enum SvErr { Msg { message: string } }
 
 fn ok_report(ch: Sender<i64>, value: i64) -> i64 {
-    ch.send(value)
+    _ = ch.send(value)
     return value
 }
 
 fn fail_report(ch: Sender<i64>, value: i64) throws(SvErr) -> i64 {
-    ch.send(value)
+    _ = ch.send(value)
     throw SvErr.Msg { message: "error_" + string(value) }
     return 0
 }

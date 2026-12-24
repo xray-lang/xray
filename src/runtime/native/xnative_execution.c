@@ -2319,7 +2319,7 @@ XR_FUNC XR_NORET void xrt_fatal_static(XrtExec *exec, uint32_t code, const char 
     XrtExecutionBinding *binding = exec_binding(exec);
     XR_CHECK(binding && source_id <= binding->map.count &&
         (code == 420 || code == 421 || code == 422 || code == 431 || code == XR_ERR_ITERATOR_EXHAUSTED ||
-         code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_CHANNEL_CLOSED || code == XR_ERR_CORO_DEADLOCK ||
+         code == XR_ERR_STRING_SLICE_RANGE || code == XR_ERR_CORO_DEADLOCK ||
          code == XR_ERR_MOD_UNINITIALIZED ||
          (message && (code == XR_ERR_INDEX_OUT_OF_BOUNDS || code == XR_ERR_ASSERTION_FAILED))),
         "Typed panic requires an active execution, admitted code and source id");

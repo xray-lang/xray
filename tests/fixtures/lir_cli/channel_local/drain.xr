@@ -1,7 +1,7 @@
 fn example() {
     const (tx, rx) = Channel<i64>(2)
-    tx.trySend(0)
-    tx.trySend(-8)
+    _ = tx.trySend(0)
+    _ = tx.trySend(-8)
     tx.close()
     print(match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 99 })
     print(match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => 99 })

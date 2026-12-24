@@ -225,29 +225,54 @@ const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型
 
 | 方法 | 签名 | 行为 |
 |--|--|--|
-| `send(v)` | `(T) -> ()` | 阻塞发送；满则等待消费者；发送端已显式关闭时 panic（`E0702`）；接收端全部消失时取消发送任务 |
+| `send(v)` | `(T) -> SendResult<T>` | 阻塞发送；满则等待消费者；送出返回 `Sent`，通道已关闭返回 `Closed`，其中带回消息 |
 | `recv()` | `() -> Recv<T>` | 阻塞接收；关闭且缓冲为空时返回 `Recv.Closed` |
 | `recvOr(default)` | `(T) -> T` | 阻塞接收；收到值时直接返回 `T`，关闭且缓冲为空时返回 `default`，不分配 `Recv<T>` 包装 |
-| `trySend(v)` | `(T) -> SendResult` | 非阻塞发送；返回 `Sent` / `Full` / `Closed` |
+| `trySend(v)` | `(T) -> TrySendResult<T>` | 非阻塞发送；返回 `Sent` / `Closed` / `Full`，后两者带回消息 |
 | `tryRecv()` | `() -> Recv<T>` | 非阻塞接收；空时返回 `Recv.Empty` |
-| `sendTimeout(v, ms)` | `(T, i64) -> SendResult` | 带超时发送；超时返回 `SendResult.Timeout` |
+| `sendTimeout(v, ms)` | `(T, i64) -> TrySendResult<T>` | 带超时发送；到期仍没有空位时返回 `TrySendResult.Full`，带回消息 |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | 带超时接收；超时返回 `Recv.Timeout` |
 | `close()` | `() -> ()` | 关闭本端；同一端的别名可见；幂等 |
 | `isClosed()` | `() -> bool` | 两端均支持；结果只作提示 |
 | `capacity` | `i64`（属性） | 两端均可读取容量 |
 
-**超时语义**：`ms` 是 `i64` 毫秒。零或负数表示已经到期，只尝试一次队列操作，因此可以直接传入剩余时间。时长没有上限，超出单调时钟范围的按它能表示的最长时长等待。`Task.timeout`、`select` 的 `after` 和 `time.sleep` 对时长采用同一规则；已经到期的 `after` 是一个就绪分支，与其他就绪分支一起随机选择（§10.6）。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `SendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
+**超时语义**：`ms` 是 `i64` 毫秒。零或负数表示已经到期，只尝试一次队列操作，因此可以直接传入剩余时间。时长没有上限，超出单调时钟范围的按它能表示的最长时长等待。`Task.timeout`、`select` 的 `after` 和 `time.sleep` 对时长采用同一规则；已经到期的 `after` 是一个就绪分支，与其他就绪分支一起随机选择（§10.6）。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `TrySendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
 
 完整类型及操作族的当前实现资格见 §17。
 
-**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。`send(move x)` 交出 `x` 本身，不复制内容，此后 `x` 不可用；发送没有完成时（发送端已关闭、接收端全部消失或发送任务被取消），已交出的值随这次发送释放。`trySend`、`sendTimeout` 和 `select` 的发送分支不接受 `move`。
+**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。`send(move x)`、`trySend(move x)` 和 `sendTimeout(move x, ms)` 交出 `x` 本身，不复制内容，此后 `x` 不可用；没有送出的消息由返回值带回。发送任务在等待中被取消时，撤销这次登记，消息随之释放一次。`select` 的发送分支见 §10.6。
 
 函数参数、字段和返回类型写 `Sender<T>` 或 `Receiver<T>`。发送方法仅属于发送端，接收方法及迭代仅属于接收端。
+
+**发送的结果**：发送要么恰好交接一次，要么把消息还给调用者。`send` 返回 `enum SendResult<T> { Sent, Closed { value: T } }`；`trySend` 和 `sendTimeout` 返回 `enum TrySendResult<T> { Sent, Closed { value: T }, Full { value: T } }`，到期与没有空位都是 `Full`。发送端已关闭、接收端已关闭或全部释放时，返回的都是 `Closed`；通道关闭不引发 panic，不取消发送任务，也不抛业务错误。正在等待的发送遇到关闭时，同样以 `Closed` 带回消息。
+
+这个结果必须处理：检查它，返回它，或者用 `_ =` 写明丢弃（§4.1）。单独一句 `tx.send(v)` 报 `E0706`。
+
+<!-- xr-source:example channel-send-closed -->
+```xray @id=channel-send-closed @run
+fn deliver(tx: Sender<string>, text: string) -> string {
+    return match (tx.send(text)) {
+        SendResult.Sent => "sent",
+        SendResult.Closed { value } => "kept " + value,
+    }
+}
+
+const (tx, rx) = Channel<string>(1)
+print(deliver(tx, "first"))
+rx.close()
+print(deliver(tx, "second"))
+_ = tx.send("third")        // 明确丢弃：不关心是否送达
+```
+```output
+sent
+kept second
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
 ```xray @id=channel-param-type
 fn producer(tx: Sender<i64>) {
-    tx.send(42)
+    _ = tx.send(42)
 }
 ```
 <!-- /xr-source -->
@@ -256,12 +281,12 @@ fn producer(tx: Sender<i64>) {
 - **MPMC**（多生产者多消费者）。
 - 有缓冲 ch：满则发送方挂起，空则接收方挂起。
 - 无缓冲 ch：发送/接收必须同时握手（rendezvous）。
-- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。发送端已显式关闭后再调用 `send` 产生 `E0702` panic。接收端全部消失后，`send` 令发送任务进入不可捕获的取消展开，执行已登记的 `defer`。`trySend` 和 `sendTimeout` 遇到关闭返回 `SendResult.Closed`，不取消任务。
+- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。任一端关闭后，三种发送都返回 `Closed` 并带回消息，发送任务继续执行；接收端关闭前已进入缓冲的消息随通道释放。
 - 所有发送端释放或关闭后，`recv` 返回剩余 buffered value 的 `Recv.Value { value: v }`，取完后返回 `Recv.Closed`；`recvOr(default)` 返回剩余 buffered value，取完后返回 `default`；`tryRecv` 在空且未关闭时返回 `Recv.Empty`。
 - `for (msg in rx)` 等价于阻塞接收直到 channel 关闭且 drained；循环变量类型为 `T`。接收端不支持 key-value 迭代。
 - 局部绑定持有引用直到作用域结束，已交出的引用除外（§16.8）。若 `go producer(tx)` 是 `tx` 的最后一次使用，调用者不再持有它；若调用者保留发送端并等待流结束，死锁诊断指出该持有者。模块级常量终身持有端点，退出时的死锁诊断提示需要显式 `close()`。
 
-单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵在 `send` 处取消并关闭迭代器。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
+单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵的发送得到 `Closed`，随即关闭迭代器并结束。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
 
 <!-- xr-source:example coro-produce-worker-pool -->
 ```xray @id=coro-produce-worker-pool @fragment
@@ -304,6 +329,7 @@ select {
     msg from rx2 => { print("got from rx2:", msg) }      // 接收分支
     100  to   tx1 => { print("sent 100 to tx1") }        // 发送分支
     closed rx1 => { print("rx1 closed") }
+    closed tx1 => { print("tx1 closed") }
     _ => { print("no channel ready") }                   // 默认分支（非阻塞）
 }
 ```
@@ -311,8 +337,10 @@ select {
 
 **语义**：
 - 接收分支 `name from rx => body` 要求 `Receiver<T>`，收到数据时将载荷绑定到 `name`。通道关闭且缓冲排空后，此分支不再就绪。
-- `closed rx => body` 要求 `Receiver<T>`，仅在通道已关闭且缓冲已排空时就绪，不绑定载荷。`closed` 在此为上下文标记，可在其他位置用作标识符。
-- 发送分支 `value to tx => body` 要求 `Sender<T>`。被选中时遵循 `send` 的就绪、关闭及取消语义（§10.5）。可复制的 Sendable 值保留逻辑副本，身份类型保持身份，`move` 保证不复制。
+- `closed rx => body` 在通道已关闭且缓冲已排空时就绪；`closed tx => body` 在这个发送端已不能再送出时就绪，即任一端已关闭或接收端全部释放。两者都不绑定载荷。`closed` 在此为上下文标记，可在其他位置用作标识符。
+- 发送分支 `value to tx => body` 要求 `Sender<T>`，只在消息能够送出时就绪；通道关闭后不再就绪。
+- 每个发送目标都要有 `closed tx => body` 分支，缺少时报 `E0707`；默认分支和 `after` 不能代替它。同一目标的多个发送分支共用一个 `closed` 分支。目标须写成变量或由变量开始的字段路径，使两个分支能指同一个端点；其他表达式先存入 `const`。
+- 可复制的 Sendable 值保留逻辑副本，身份类型保持身份。`move data to tx` 只在这个分支被选中时移走 `data`；其他分支里 `data` 仍可使用。
 - 默认分支 `_ => body` 在没有其他就绪操作时立即执行。省略默认分支时等待就绪操作；若所有分支永久不可能触发，则 panic。
 - 多个分支同时就绪时随机选择一个。
 
@@ -559,7 +587,7 @@ KeyPath ::= Identifier ('.' Identifier)?
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
 const trace = ContextKey<i64>(7)
-fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn report(out: Sender<i64>) { _ = out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
     provide (trace: 10) {
@@ -839,29 +867,54 @@ Capacity defaults to zero. The element type must be known at construction: write
 
 | Method | Signature | Behaviour |
 |--|--|--|
-| `send(v)` | `(T) -> ()` | Blocking send; waits for a consumer when full; panics (`E0702`) after explicit sender closure; losing all receivers cancels the sending task |
+| `send(v)` | `(T) -> SendResult<T>` | Blocking send; waits for a consumer when full; returns `Sent` once handed over, or `Closed` with the message when the channel is closed |
 | `recv()` | `() -> Recv<T>` | Blocking receive; returns `Recv.Closed` when closed and drained |
 | `recvOr(default)` | `(T) -> T` | Blocking receive; returns the payload directly, or `default` when closed and drained, without allocating a `Recv<T>` wrapper |
-| `trySend(v)` | `(T) -> SendResult` | Non-blocking send; returns `Sent` / `Full` / `Closed` |
+| `trySend(v)` | `(T) -> TrySendResult<T>` | Non-blocking send; returns `Sent` / `Closed` / `Full`, the last two with the message |
 | `tryRecv()` | `() -> Recv<T>` | Non-blocking receive; returns `Recv.Empty` when empty |
-| `sendTimeout(v, ms)` | `(T, i64) -> SendResult` | Send with timeout; timeout returns `SendResult.Timeout` |
+| `sendTimeout(v, ms)` | `(T, i64) -> TrySendResult<T>` | Send with timeout; returns `TrySendResult.Full` with the message when no room appeared in time |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | Receive with timeout; timeout returns `Recv.Timeout` |
 | `close()` | `() -> ()` | Close this endpoint for all aliases; idempotent |
 | `isClosed()` | `() -> bool` | Available on both endpoints; advisory only |
 | `capacity` | `i64` (property) | Capacity, readable on either endpoint |
 
-**Timeout semantics**: `ms` is a number of milliseconds in an `i64`. Zero or a negative value is already due and performs one queue attempt, so the time left can be passed as it is. There is no upper limit; a duration beyond the range of the monotonic clock waits for the longest duration it can express. `Task.timeout`, the `after` arm of `select`, and `time.sleep` read a duration the same way; an `after` arm already due is a ready arm and takes part in the random choice among ready arms (§10.6). A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `SendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
+**Timeout semantics**: `ms` is a number of milliseconds in an `i64`. Zero or a negative value is already due and performs one queue attempt, so the time left can be passed as it is. There is no upper limit; a duration beyond the range of the monotonic clock waits for the longest duration it can express. `Task.timeout`, the `after` arm of `select`, and `time.sleep` read a duration the same way; an `after` arm already due is a ready arm and takes part in the random choice among ready arms (§10.6). A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `TrySendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
-**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence. `send(move x)` hands over `x` itself without copying its contents, and `x` is unavailable afterwards; when the send does not complete, because the sender is closed, every receiver is gone or the sending task is cancelled, the value handed over is released with that send. `trySend`, `sendTimeout` and a send arm of `select` do not accept `move`.
+**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence. `send(move x)`, `trySend(move x)` and `sendTimeout(move x, ms)` hand over `x` itself without copying its contents, and `x` is unavailable afterwards; a message that was not sent comes back in the result. When the sending task is cancelled while it waits, the send is withdrawn and the message is released once with it. For a send arm of `select`, see §10.6.
 
 Parameters, fields and return types use `Sender<T>` or `Receiver<T>`. Send methods belong to the sender. Receive methods and iteration belong to the receiver.
+
+**The result of a send**: a send either hands the message over exactly once or gives it back to the caller. `send` returns `enum SendResult<T> { Sent, Closed { value: T } }`; `trySend` and `sendTimeout` return `enum TrySendResult<T> { Sent, Closed { value: T }, Full { value: T } }`, where running out of time and having no room are both `Full`. A closed sender, a closed receiver and the release of every receiver all give `Closed`. A closed channel causes no panic, does not cancel the sending task and throws no business error. A send that is already waiting when the channel closes gets its message back in `Closed` as well.
+
+The result must be used: check it, return it, or discard it explicitly with `_ =` (§4.1). A bare `tx.send(v)` statement is rejected with `E0706`.
+
+<!-- xr-source:example channel-send-closed -->
+```xray @id=channel-send-closed @run
+fn deliver(tx: Sender<string>, text: string) -> string {
+    return match (tx.send(text)) {
+        SendResult.Sent => "sent",
+        SendResult.Closed { value } => "kept " + value,
+    }
+}
+
+const (tx, rx) = Channel<string>(1)
+print(deliver(tx, "first"))
+rx.close()
+print(deliver(tx, "second"))
+_ = tx.send("third")        // dropped on purpose: delivery does not matter
+```
+```output
+sent
+kept second
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
 ```xray @id=channel-param-type
 fn producer(tx: Sender<i64>) {
-    tx.send(42)
+    _ = tx.send(42)
 }
 ```
 <!-- /xr-source -->
@@ -870,12 +923,12 @@ fn producer(tx: Sender<i64>) {
 - **MPMC** (multi-producer, multi-consumer).
 - Buffered channel: senders suspend when full; receivers suspend when empty.
 - Unbuffered channel: send and receive must rendezvous (synchronous handshake).
-- Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Calling `send` after explicitly closing the sender panics with `E0702`. When all receivers disappear, `send` starts uncatchable cancellation of the sending task and runs its registered `defer` blocks. Both `trySend` and `sendTimeout` return `SendResult.Closed` on closure without cancelling the task.
+- Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Once either end is closed, all three sends return `Closed` with the message and the sending task goes on; messages that were buffered before the receiver closed are released with the channel.
 - Once all senders have been released or closed, `recv` returns remaining buffered values as `Recv.Value { value: v }`, then `Recv.Closed`; `recvOr(default)` returns remaining buffered values, then `default`; `tryRecv` returns `Recv.Empty` when empty and not closed.
 - `for (msg in rx)` is equivalent to blocking receive until the channel is closed and drained; the loop variable has type `T`. Receivers do not support key-value iteration.
 - A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Module constants retain endpoints for the lifetime of the module; the exit deadlock diagnostic calls for an explicit `close()`.
 
-Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. Releasing all receivers cancels the pump at `send` and closes the iterator. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
+Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. After every receiver is released, the pump's send gets `Closed`, and the pump closes the iterator and ends. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
 
 <!-- xr-source:example coro-produce-worker-pool -->
 ```xray @id=coro-produce-worker-pool @fragment
@@ -918,6 +971,7 @@ select {
     msg from rx2 => { print("got from rx2:", msg) }      // receive arm
     100  to   tx1 => { print("sent 100 to tx1") }        // send arm
     closed rx1 => { print("rx1 closed") }
+    closed tx1 => { print("tx1 closed") }
     _ => { print("no channel ready") }                   // default arm (non-blocking)
 }
 ```
@@ -925,8 +979,10 @@ select {
 
 **Semantics**:
 - A receive arm `name from rx => body` requires a `Receiver<T>` and binds the received payload to `name`. It can no longer become ready once the channel is closed and drained.
-- A `closed rx => body` arm requires a `Receiver<T>`. It is ready only when the channel is closed and drained and binds no payload. The contextual marker `closed` remains available as an identifier elsewhere.
-- A send arm `value to tx => body` requires a `Sender<T>`. When selected it follows the readiness, closure and cancellation rules of `send` (§10.5). Copyable Sendable values retain logical copies, identity types retain identity, and `move` guarantees transfer without copying.
+- A `closed rx => body` arm is ready when the channel is closed and drained. A `closed tx => body` arm is ready when that sender can no longer hand a message over: either end is closed, or every receiver is released. Neither binds a payload. The contextual marker `closed` remains available as an identifier elsewhere.
+- A send arm `value to tx => body` requires a `Sender<T>` and is ready only when the message can be handed over. It is never ready once the channel is closed.
+- Every send target needs a `closed tx => body` arm; leaving it out is rejected with `E0707`. The default arm and `after` do not replace it. Several send arms on one target share one `closed` arm. Write the target as a variable or as a field path that starts at a variable, so that both arms can name the same endpoint; store any other expression in a `const` first.
+- Copyable Sendable values retain logical copies and identity types retain identity. `move data to tx` moves `data` only when that arm is selected; the other arms can still use `data`.
 - The default arm `_ => body` runs immediately when no other operation is ready. Without a default, selection waits for readiness. If every arm is permanently impossible, selection panics.
 - When multiple arms are ready, one is selected randomly.
 
@@ -1173,7 +1229,7 @@ KeyPath ::= Identifier ('.' Identifier)?
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
 const trace = ContextKey<i64>(7)
-fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn report(out: Sender<i64>) { _ = out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
     provide (trace: 10) {

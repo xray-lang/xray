@@ -85,8 +85,9 @@ XR_FUNC void xrt_channel_select_drop(XrtChannelSelection *selection) {
 static XrtManagedStatus selection_arm_prepare(XrtChannelSelection *s, const XrtChannelArm *input, uint32_t i) {
     ChannelEndpoint *end = channel_endpoint(input->endpoint);
     XRT_PROVEN(end && input->kind >= XRT_CHANNEL_ARM_RECEIVE && input->kind <= XRT_CHANNEL_ARM_CLOSED &&
-        end->sender == (input->kind == XRT_CHANNEL_ARM_SEND) && input->element == end->queue->element &&
-        (end->sender || !input->message) && (!end->sender || !end->queue->stride || input->message),
+        (input->kind == XRT_CHANNEL_ARM_CLOSED || end->sender == (input->kind == XRT_CHANNEL_ARM_SEND)) &&
+        input->element == end->queue->element && (input->kind != XRT_CHANNEL_ARM_SEND ? !input->message :
+            !end->queue->stride || input->message),
         "a select arm matches its endpoint's direction, element plan and message");
     XrtManagedStatus shared = endpoint_share(end);
     if (shared != XRT_MANAGED_OK) return shared;
@@ -159,14 +160,17 @@ XR_FUNC XrtManagedStatus xrt_channel_select_new(XrtBillingOwner *billing, const 
     return XRT_MANAGED_OK;
 }
 
+/* A closed channel takes no message, so only its closed arm is ready. For a
+ * receiver that is once the messages it still holds are read. */
 typedef enum ArmReadiness { ARM_WAITING, ARM_READY, ARM_IMPOSSIBLE } ArmReadiness;
 static ArmReadiness arm_readiness(const OwnedArm *arm, XrtChannelSelection *exclude) {
     ChannelQueue *q = arm->endpoint->queue;
     bool closed = q->sender_closed || q->receiver_closed;
     if (arm->kind == XRT_CHANNEL_ARM_SEND)
-        return closed || channel_peer(&q->receivers, exclude, false) || q->ring.count < q->ring.capacity ? ARM_READY : ARM_WAITING;
+        return closed ? ARM_IMPOSSIBLE : channel_peer(&q->receivers, exclude, false) ||
+            q->ring.count < q->ring.capacity ? ARM_READY : ARM_WAITING;
     if (arm->kind == XRT_CHANNEL_ARM_CLOSED)
-        return closed && !q->ring.count ? ARM_READY : ARM_WAITING;
+        return closed && (arm->endpoint->sender || !q->ring.count) ? ARM_READY : ARM_WAITING;
     return q->ring.count || channel_peer(&q->senders, exclude, false) ? ARM_READY : closed ? ARM_IMPOSSIBLE : ARM_WAITING;
 }
 
@@ -301,7 +305,8 @@ XR_FUNC bool xrt_channel_select_stream_failure(XrtChannelSelection *s, XrtChanne
     if (!s || selection_phase(s) != SELECT_DONE || winner.choice != XRT_CHANNEL_SELECTED || winner.arm >= s->count)
         return false;
     OwnedArm *arm = selection_arms(s) + winner.arm;
-    return arm->kind == XRT_CHANNEL_ARM_CLOSED && channel_stream_failure(arm->endpoint->queue, empty, copied);
+    return arm->kind == XRT_CHANNEL_ARM_CLOSED && !arm->endpoint->sender &&
+        channel_stream_failure(arm->endpoint->queue, empty, copied);
 }
 
 /* A watch is one wait of a selection. A callback watch wakes through its

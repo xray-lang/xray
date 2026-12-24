@@ -1,6 +1,6 @@
 fn writer(tx: Sender<string>) -> i64 {
     const id = 42
-    return match(tx.sendTimeout("item ${id}", 60000)) { SendResult.Sent => 0, _ => -1 }
+    return match(tx.sendTimeout("item ${id}", 60000)) { TrySendResult.Sent => 0, _ => -1 }
 }
 fn timed() {
     const (tx, rx) = Channel<string>(0)

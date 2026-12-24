@@ -37,7 +37,7 @@ nosuspend fn drain() {
 }
 fn waitInCleanup() {
     defer {
-        ready.send(1)
+        _ = ready.send(1)
         input.recvOr(-1)
     }
     print("ready")
@@ -52,7 +52,7 @@ fn example() {
     var task = go worker()
     start.recv()
     task.cancel()
-    gate.send(1)
+    _ = gate.send(1)
     await task
 }
 example()

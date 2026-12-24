@@ -1,4 +1,11 @@
 // A function value takes and returns the handles that tasks share.
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn offers(give: fn(Sender<i64>) -> bool, tx: Sender<i64>) -> bool {
     return give(tx)
 }
@@ -25,7 +32,7 @@ fn run() {
     const (lists, seen) = Channel<Array<i64>>(1)
     const value = 3
     const offer = fn(end: Sender<i64>) -> bool {
-        return end.trySend(value) == SendResult.Sent
+        return answer(end.trySend(value)) == "sent"
     }
     print(offers(offer, tx))
     print(offers(offer, tx))
@@ -38,7 +45,7 @@ fn run() {
         return text
     }))
     print(rows(fn(end: Sender<Array<i64>>, from: Receiver<string>) -> i64 {
-        return from.isClosed() && end.trySend([4, 5]) == SendResult.Sent ? 1 : 0
+        return from.isClosed() && answer(end.trySend([4, 5])) == "sent" ? 1 : 0
     }, lists, text))
     match (seen.recv()) {
         Recv.Value { value } => print(len(value)),

@@ -65,7 +65,7 @@ static bool source_receiver_loop(SourceContext *ctx, SourceNode *node, SourceVal
     if (source_for_in_stmt_form(ctx, node).is_keyvalue)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a `for` over a Receiver gives one value at a time, so it names one variable");
     XrXirType element_type = xr_xir_channel_element(&ctx->types,receiver.type), recv_type;
-    if (!source_channel_recv_type(ctx,element_type,&recv_type)) return false;
+    if (!source_channel_result_type(ctx,XR_NATIVE_DECLARATION_RECV,element_type,&recv_type)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     /* A receiver that is a parameter emits nothing, so the entry block may
      * not exist yet; open it before naming the head after it. */

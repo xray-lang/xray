@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn closeAgain(tx: Sender<string>) {
     defer { tx.close() }
 }
@@ -5,7 +12,7 @@ fn closeAgain(tx: Sender<string>) {
 fn verifyLocalSender() {
     const (tx, rx) = Channel<string>(1)
     const alias = tx
-    if (alias.trySend("drain") == SendResult.Sent) {
+    if (answer(alias.trySend("drain")) == "sent") {
         defer { tx.close() }
     }
     assert(alias.isClosed())
@@ -23,7 +30,7 @@ fn verifyLocalSender() {
 
 fn watch(requests: Receiver<string>, ready: Sender<i64>, control: Receiver<i64>) {
     defer { requests.close() }
-    ready.send(1)
+    _ = ready.send(1)
     control.recv()
     print("unexpected receive")
 }
@@ -43,13 +50,13 @@ fn verifyCancellation() {
     assert(alias.isClosed())
     alias.close()
     resume.close()
-    assert(tx.trySend("late request") == SendResult.Closed)
+    assert(answer(tx.trySend("late request")) == "closed")
     print("receiver closed")
 }
 
 fn deliver(tx: Sender<string>, status: Sender<string>) {
     defer { status.close() }
-    tx.send("published")
+    _ = tx.send("published")
 }
 
 fn verifyDelivery() {

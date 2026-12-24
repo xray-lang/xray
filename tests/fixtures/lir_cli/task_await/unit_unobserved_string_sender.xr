@@ -1,6 +1,9 @@
 fn worker(tx: Sender<string>) {
     tx.close()
-    tx.send("late")
+    match (tx.send("late")) {
+        SendResult.Sent => {},
+        SendResult.Closed { value } => assert(value != "late", "closed"),
+    }
 }
 fn example() {
     const (tx, rx) = Channel<string>(0)

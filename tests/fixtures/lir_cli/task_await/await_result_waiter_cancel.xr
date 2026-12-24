@@ -5,7 +5,7 @@ fn observe(ready: Sender<i64>) -> i64 {
     const (tx, rx) = Channel<i64>(0)
     var t = go slow(rx)
     print(1)
-    ready.send(1)
+    _ = ready.send(1)
     const observed = t.awaitResult()
     print(99)
     tx.close()

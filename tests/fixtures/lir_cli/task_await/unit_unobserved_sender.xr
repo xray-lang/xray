@@ -1,6 +1,9 @@
 fn worker(tx: Sender<i64>) {
     tx.close()
-    tx.send(21)
+    match (tx.send(21)) {
+        SendResult.Sent => {},
+        SendResult.Closed { value } => assert(value != 21, "closed"),
+    }
 }
 fn example() {
     const (tx, rx) = Channel<i64>(0)

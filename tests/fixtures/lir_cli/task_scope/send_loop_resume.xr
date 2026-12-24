@@ -11,7 +11,7 @@ fn member(rx: Receiver<i64>) {
 fn owner(tx: Sender<i64>, rx: Receiver<i64>) {
     scope {
         go member(rx)
-        for (i in 0..3) { tx.send(i + 41) }
+        for (i in 0..3) { _ = tx.send(i + 41) }
     }
     print(0)
 }

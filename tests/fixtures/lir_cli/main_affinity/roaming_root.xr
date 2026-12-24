@@ -27,7 +27,7 @@ fn middle(n: i64) -> i64 {
 fn relay(out: Sender<i64>) {
     time.sleep(1)
     print(trace.get())
-    out.send(1)
+    _ = out.send(1)
 }
 
 fn run() {

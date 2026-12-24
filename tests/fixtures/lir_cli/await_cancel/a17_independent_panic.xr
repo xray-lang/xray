@@ -1,8 +1,6 @@
 enum Failure { Bad }
 fn crash() throws(Failure) -> i64 {
-    const (tx, rx) = Channel<i64>(1)
-    tx.close()
-    tx.send(1)
-    return 42
+    const values: Array<i64> = [42]
+    return values[len(values)]
 }
 { const value = try? crash(); print("unexpected") }

@@ -1050,29 +1050,20 @@ static bool rbc_timeout_poll(XrRbcStack *stack, XrtTaskHandle input,
  * this same bytecode word resumes. Keep only the token in the activation:
  * a result register or typed value home may move between VM calls. */
 static bool rbc_channel_i64_block(XrRbcStack *stack, XrtManagedHeader *endpoint,
-    bool send, int64_t *value, XrtChannelResult *outcome, uint32_t source) {
-    XrtChannelI64Result result;
+    bool send, int64_t message, XrtChannelI64Result *answer, uint32_t source) {
+    XrtExec *exec = xrt_exec_current();
     if (stack->channel_wait.ready) {
-        result = xrt_native_channel_i64_finish_status(&stack->channel_wait, source);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return false;
-    } else {
-        XrtExec *exec = xrt_exec_current();
-        result = xrt_channel_i64_begin(exec, endpoint, send, send ? *value : 0, &stack->channel_wait, source);
-        /* A failed operation leaves its failure pending for the word. */
-        if (exec->status != XRT_STATUS_OK) return false;
-        if (stack->channel_wait.ready) {
-            stack->scheduler = xrt_execution_tasks();
-            stack->task_wait = stack->channel_wait.ready;
-            stack->task_wait_source = source;
-            return false;
-        }
+        *answer = xrt_native_channel_i64_finish_status(&stack->channel_wait, source);
+        return exec->status == XRT_STATUS_OK;
     }
-    if (send) *outcome = XRT_CHANNEL_SENT;
-    else if (result.tag == 0) {
-        *outcome = XRT_CHANNEL_VALUE;
-        *value = result.value;
-    } else *outcome = XRT_CHANNEL_CLOSED;
-    return true;
+    *answer = xrt_channel_i64_begin(exec, endpoint, send, message, &stack->channel_wait, source);
+    /* A failed operation leaves its failure pending for the word. */
+    if (exec->status != XRT_STATUS_OK) return false;
+    if (!stack->channel_wait.ready) return true;
+    stack->scheduler = xrt_execution_tasks();
+    stack->task_wait = stack->channel_wait.ready;
+    stack->task_wait_source = source;
+    return false;
 }
 
 typedef struct {

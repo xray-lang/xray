@@ -22,7 +22,7 @@ fn main() {
     const (release, gate) = Channel<i64>(1)
     var task = go worker(gate)
     show(task.poll())
-    release.send(76)
+    _ = release.send(76)
     print(await task)
     show(task.poll())
     show(bad.awaitResult())

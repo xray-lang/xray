@@ -1,4 +1,4 @@
-fn cell(n: i64, out: Sender<i64>) { out.send(n) }
+fn cell(n: i64, out: Sender<i64>) { _ = out.send(n) }
 fn owner() {
     const (out, cells) = Channel<i64>(2)
     const tasks = [go cell(51, out), go cell(67, out)]

@@ -2,9 +2,9 @@
   "ready_under_any_delay": {"exit": 0, "stdout": "send retired\n41\nreceive retired\n-1\nsend retired\n41\nreceive retired\n-1\nsend retired\n41\nreceive retired\n-1\nsend retired\n41\nreceive retired\n-1\nsend retired\n41\nreceive retired\n-1\n", "stderr": ""},
   "past_due": {"exit": 0, "stdout": "2\ntrue\ntrue\n1\ndue\n2\ntrue\ndue\n2\ntrue\ntrue\n1\ndue\n2\ntrue\ndue\n", "stderr": ""},
   "longest_delay": {"exit": 0, "stdout": "41\nhello\n42\n", "stderr": ""},
-  "string_close_waiting": {"exit": 0, "stdout": "1\n2\n3\n", "stderr": ""},
+  "string_close_waiting": {"exit": 0, "stdout": "1\n2\n1\n", "stderr": ""},
   "defer_string_receive_timeout": {"exit": 0, "stdout": "timed out\nnotification channel closed\ntimed out\nnotification channel closed\ndelivered\nnotification channel closed\nclosed\nnotification channel closed\ncancelled\nnotification channel closed\nalready there\nnotification channel closed\n", "stderr": ""},
-  "string_messages": {"exit": 0, "stdout": "item 42\n0\n2\n2\n2\n3\n0\n2\nbuffer 7\n3\n", "stderr": ""},
+  "string_messages": {"exit": 0, "stdout": "item 42\n0\n2\n2\n2\n1\n0\n2\nbuffer 7\n3\n", "stderr": ""},
   "buffered": {"exit": 0, "stdout": "2\n-7000000000\n100\n0\n2\n-7000000000\n3\n3\n", "stderr": ""},
   "rendezvous": {"exit": 0, "stdout": "9000000000\n0\n2\n2\n3\n", "stderr": ""},
   "closed_while_waiting": {"exit": 0, "stdout": "1\n2\n3\n", "stderr": ""}

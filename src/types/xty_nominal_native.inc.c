@@ -50,10 +50,10 @@ static XrXirStatus nominal_native_verify(
             return XR_XIR_BAD_STRUCTURE;
         return XR_XIR_OK;
     }
+    const XrNativeChannelResult channel=xr_native_channel_result(record->native_id);
     uint32_t arity=0, fields=0, variants=0;
     if (record->native_id==XR_NATIVE_DECLARATION_ORDERING) variants=5;
-    else if (record->native_id==XR_NATIVE_DECLARATION_RECV) { arity=1; fields=1; variants=4; }
-    else if (record->native_id==XR_NATIVE_DECLARATION_SEND_RESULT) variants=4;
+    else if (channel.variants) { arity=1; fields=channel.fields; variants=channel.variants; }
     else if (record->native_id==XR_NATIVE_DECLARATION_TASK_RESULT) { arity=2; fields=2; variants=3; }
     else if (record->native_id==XR_NATIVE_DECLARATION_UTF8_ERROR ||
         record->native_id==XR_NATIVE_DECLARATION_CANCELLED) variants=1;
@@ -73,10 +73,9 @@ static XrXirStatus nominal_native_verify(
     if (status==XR_XIR_OK) status=nominal_native_name(identity->name,native->name);
     /* Raw declaration headers do not yet carry the field-name projection. */
     if (fields && identity->fields) {
-        const char *names[]={"value","error"};
         for(uint32_t f=0;f<fields && status==XR_XIR_OK;++f) {
             if(identity->fields[f].flags)return XR_XIR_BAD_STRUCTURE;
-            status=nominal_native_name(identity->fields[f].name,names[f]);
+            status=nominal_native_name(identity->fields[f].name,!channel.variants && f ? "error" : "value");
         }
     }
     uint32_t begin=0;
@@ -84,7 +83,7 @@ static XrXirStatus nominal_native_verify(
 
         const XrXirNominalVariant *variant=&identity->variants[i];
         uint32_t count=record->native_id==XR_NATIVE_DECLARATION_TASK_RESULT ?
-            (i<2?1u:0u) : fields && !i ? 1u : 0u;
+            (i<2?1u:0u) : channel.carriers>>i&1u;
         if (variant->field_begin!=begin || variant->field_count!=count) return XR_XIR_BAD_STRUCTURE;
         begin+=count;
         status=nominal_native_name(variant->name,native->members[i].name);

@@ -1,5 +1,5 @@
 fn writer(tx: Sender<i64>) -> i64 {
-    return match (tx.sendTimeout(9000000000, 60000)) { SendResult.Sent => 0, _ => -1 }
+    return match (tx.sendTimeout(9000000000, 60000)) { TrySendResult.Sent => 0, _ => -1 }
 }
 fn example() {
     const (tx, rx) = Channel<i64>(0)
@@ -7,8 +7,8 @@ fn example() {
     print(match (rx.recvTimeout(60000)) { Recv.Value { value: n } => n, _ => -1 })
     print(await child)
     print(match (rx.recvTimeout(2)) { Recv.Timeout => 2, _ => -1 })
-    print(match (tx.sendTimeout(8, 2)) { SendResult.Timeout => 2, _ => -1 })
+    print(match (tx.sendTimeout(8, 2)) { TrySendResult.Full { value } => 2, _ => -1 })
     rx.close()
-    print(match (tx.sendTimeout(1, 20)) { SendResult.Closed => 3, _ => -1 })
+    print(match (tx.sendTimeout(1, 20)) { TrySendResult.Closed { value } => 3, _ => -1 })
 }
 example()

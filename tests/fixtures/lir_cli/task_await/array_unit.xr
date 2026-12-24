@@ -1,4 +1,4 @@
-fn worker(n: i64, out: Sender<i64>) { out.send(n) }
+fn worker(n: i64, out: Sender<i64>) { _ = out.send(n) }
 
 fn printResults() {
     const (out, results) = Channel<i64>(2)

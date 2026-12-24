@@ -21,12 +21,12 @@ fn test_main() {
     // 生产者发送数据
     var i = 0
     while (i < 3) {
-        tx.trySend(100 + i)
+        _ = tx.trySend(100 + i)
         i = i + 1
     }
     i = 0
     while (i < 3) {
-        tx.trySend(200 + i)
+        _ = tx.trySend(200 + i)
         i = i + 1
     }
     

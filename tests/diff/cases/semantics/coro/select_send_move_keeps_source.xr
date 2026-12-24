@@ -1,0 +1,14 @@
+// `move` in a send arm takes effect only when that arm is chosen.
+fn offer(tx: Sender<string>, wait: i64) -> string {
+    var data = "payload"
+    select {
+        move data to tx => { return "sent" }
+        closed tx => { return "closed kept " + data }
+        after wait => { return "late kept " + data }
+    }
+}
+const (tx, rx) = Channel<string>(1)
+print(offer(tx, 5))
+print(offer(tx, 5))
+rx.close()
+print(offer(tx, 5))

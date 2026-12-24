@@ -34,7 +34,7 @@ trial()
 print(runtime.liveObjects() == before)
 fn openAfterSignal(name: string, ready: Sender<i64>) -> Reply {
     const label = name
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(10000)
     return Reply(label, 43)
 }

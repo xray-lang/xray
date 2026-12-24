@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn firstByte(receiver: Receiver<Array<u8>>) -> i64 {
     return match (receiver.recv()) {
         Recv.Value { value } => value[0] as i64,
@@ -9,9 +16,9 @@ fn firstByte(receiver: Receiver<Array<u8>>) -> i64 {
 fn verify() {
     const (tx, rx) = Channel<Array<u8>>(2)
     var payload = Array<u8>([0, 255, 127])
-    assert(tx.trySend(copy payload) == SendResult.Sent)
+    assert(answer(tx.trySend(copy payload)) == "sent")
     payload[0] = 37
-    assert(tx.trySend(copy payload) == SendResult.Sent)
+    assert(answer(tx.trySend(copy payload)) == "sent")
     tx.close()
     const first = rx.recv()
     print(firstByte(rx))

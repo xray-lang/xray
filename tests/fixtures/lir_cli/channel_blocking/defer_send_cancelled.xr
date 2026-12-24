@@ -1,7 +1,7 @@
 fn send(tx: Sender<string>, started: Sender<i64>) -> i64 {
-    started.send(1)
+    _ = started.send(1)
     defer { print("cancel cleanup") }
-    tx.send("owned payload")
+    _ = tx.send("owned payload")
     return 99
 }
 fn main() {

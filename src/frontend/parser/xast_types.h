@@ -106,6 +106,7 @@ typedef enum {
 
     // Statement nodes
     AST_EXPR_STMT,  // Expression statement
+    AST_DISCARD_STMT,  // _ = expr
     AST_BLOCK,      // { ... }
 
     // Binding nodes
@@ -202,7 +203,7 @@ typedef enum {
     AST_GO_EXPR,         // go CallExpr
     AST_AWAIT_EXPR,      // await / await all / await any (flags distinguish)
     AST_CHANNEL_NEW,     // Channel() or Channel(10)
-    AST_CHAN_SEND,       // ch.send(value)
+    AST_CHAN_SEND,       // tx.send(value)
     AST_CHAN_RECV,       // ch.recv()
     AST_SELECT_STMT,     // select { case ... }
     AST_SELECT_CASE,     // msg from ch -> ...

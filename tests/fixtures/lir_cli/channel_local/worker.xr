@@ -1,5 +1,5 @@
 fn send(tx: Sender<i64>) -> i64 {
-    return match (tx.trySend(42)) { SendResult.Sent => 1, _ => -1 }
+    return match (tx.trySend(42)) { TrySendResult.Sent => 1, _ => -1 }
 }
 fn receive(rx: Receiver<i64>) -> i64 {
     return match (rx.tryRecv()) { Recv.Value { value: n } => n, _ => -1 }

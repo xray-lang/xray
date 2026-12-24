@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "demos/05-concurrency/channels.xr",
-  "sourceCanonicalSha256": "9fed4dd2047167273f046e2113075ae7c8abd1465126e7bbb830706f9a8bd4ca",
+  "sourceCanonicalSha256": "618ad30b7fa6f3a1e5f9dd3d38b91ac3017248138e9047b124f8c6a692f5b43c",
   "prefix": [
     "recv: 10",
     "recv: 20",

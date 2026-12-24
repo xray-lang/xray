@@ -4,7 +4,7 @@ fn waiting(readyTx: Sender<i64>) -> i64 {
         print("child-cleanup")
         assert(false, "cleanup-cancel")
     }
-    readyTx.send(1)
+    _ = readyTx.send(1)
     time.sleep(10000)
     return 7
 }

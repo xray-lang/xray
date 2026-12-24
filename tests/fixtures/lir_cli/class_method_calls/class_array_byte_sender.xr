@@ -10,7 +10,7 @@ fn exercise() {
     const (second, other) = Channel<Array<u8>>(1)
     var values = [Destination(first)]
     const message: Array<u8> = [17]
-    values[0].notifications.send(message)
+    _ = values[0].notifications.send(message)
     match (inbox.recv()) {
         Recv.Value { value } => print("${value[0] as i64} ${len(message) == 1}"),
         _                    => assert(false),

@@ -11,8 +11,8 @@ fn recv_int(ch: Receiver<i64>) -> i64 {
 }
 
 fn send_twice(ch: Sender<i64>, a: i64, b: i64) -> i64 {
-    ch.send(a)
-    ch.send(b)
+    _ = ch.send(a)
+    _ = ch.send(b)
     return a + b
 }
 

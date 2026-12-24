@@ -1137,6 +1137,7 @@ static bool is_assignment(const AstNode *node) {
         case AST_INDEX_SET:
         case AST_COMPOUND_ASSIGNMENT:
         case AST_DESTRUCTURE_ASSIGN:
+        case AST_DISCARD_STMT:
             return true;
         default:
             return false;
@@ -1158,10 +1159,20 @@ static AstNode *reject_assigned_value(Parser *parser, AstNode *left) {
     return NULL;
 }
 
-// An expression, or an assignment, where nothing takes the value.
+// `_ = expr` drops the value on purpose.
+static AstNode *parse_discard(Parser *parser, Token *start) {
+    xr_parser_consume(parser, TK_ASSIGN, "expected '=' after '_'");
+    if (!xr_parser_healthy(parser)) return NULL;
+    AstNode *value = xr_parse_expression(parser);
+    if (!value || !xr_parser_healthy(parser)) return NULL;
+    return xr_parser_place_node(xr_ast_discard_stmt(parser->compiler_session, value, start->line), start);
+}
+
+// An expression, an assignment or a discard, where nothing takes the value.
 AstNode *xr_parse_unvalued(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     Token start = parser->current;
+    if (xr_parser_match(parser, TK_UNDERSCORE)) return parse_discard(parser, &start);
     AstNode *left = xr_parse_precedence(parser, PREC_TERNARY);
     // A refused operand leaves no target for the operator after it.
     if (!left || !xr_parser_healthy(parser)) return NULL;
@@ -1190,26 +1201,9 @@ AstNode *xr_parse_expr_statement(Parser *parser) {
     // First token of the statement: the E0208 caret belongs on the `!` / `-`
     // that opened the line, not on wherever the expression happened to end.
     Token stmt_start = parser->current;
-    bool discard_task = xr_parser_match(parser, TK_UNDERSCORE);
-    if (discard_task) {
-        xr_parser_consume(parser, TK_ASSIGN, "expected '=' after '_'");
-        if (!xr_parser_healthy(parser)) return NULL;
-        if (!xr_parser_check(parser, TK_GO)) {
-            xr_parser_error_at_current(parser, "explicit task discard requires a go call");
-            return NULL;
-        }
-    }
-
-    AstNode *first_expr = discard_task ? xr_parse_expression(parser) : xr_parse_unvalued(parser);
+    AstNode *first_expr = xr_parse_unvalued(parser);
     if (!xr_parser_healthy(parser)) return NULL;
     if (!first_expr) return NULL;
-    if (discard_task) {
-        if (first_expr->type != AST_GO_EXPR || first_expr->as.go_expr.spawn_kind != XR_SPAWN_COROUTINE) {
-            xr_parser_error(parser, "explicit task discard requires a go call");
-            return NULL;
-        }
-        first_expr->as.go_expr.explicit_discard = true;
-    }
 
     // An assignment is a statement by itself, not an expression in one.
     if (is_assignment(first_expr))

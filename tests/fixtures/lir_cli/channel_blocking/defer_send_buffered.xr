@@ -1,7 +1,7 @@
 fn send(tx: Sender<string>, id: i64) {
     const message = "payload ${id}"
     defer { print("done") }
-    tx.send(message)
+    _ = tx.send(message)
     print(message)
 }
 fn main() {

@@ -131,20 +131,19 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
     case XR_HIR_NODE_EVALUATE: {
         SourceValue value; SourceNode *expr=source_only(ctx, node);
         bool spawn = source_is(expr, XR_HIR_NODE_GO) && !source_go_expr_form(ctx, expr).thread;
-        bool discarded = spawn && source_go_expr_form(ctx, expr).explicit_discard;
-        if (top && node == ctx->repl_tail && !discarded) return source_repl_result(ctx,node);
+        if (top && node == ctx->repl_tail) return source_repl_result(ctx,node);
         if (spawn) {
             if (!expression(ctx,expr,&value)) return false;
             const XrXirTypeNode *task = xr_xir_type_node(&ctx->types,value.type);
-            if (!discarded && !(ctx->task_scope && ctx->task_scope->function == ctx->function) &&
+            if (!(ctx->task_scope && ctx->task_scope->function == ctx->function) &&
                 task && task->kind == XR_XIR_TYPE_TASK && task->result != XR_XIR_NEVER)
                 return source_fail(ctx,node,XR_XIR_BAD_TYPE, "E0705: go task may return an error. "
                     "Bind and await it, use scope, or explicitly discard with '_ = go'");
             return true;
         }
-        SourceExpression whole = {.syntax = expr, .statement = true};
-        return source_expression_in(ctx, &whole, (SourceExpectedType){0}, &value);
+        return source_dropped(ctx, expr, &value);
     }
+    case XR_HIR_NODE_DISCARD: return source_discard(ctx, node);
     case XR_HIR_NODE_THROW: return source_throw(ctx,node);
     case XR_HIR_NODE_YIELD: return source_generator_yield(ctx,node,top);
     case XR_HIR_NODE_RETURN: {
@@ -218,7 +217,7 @@ static bool statement(SourceContext *ctx, SourceNode *node, bool top) {
     bool temporary = node && !ctx->returned &&
         (source_is(node, XR_HIR_NODE_BIND) ||
          source_is(node, XR_HIR_NODE_DESTRUCTURE) ||
-         source_is(node, XR_HIR_NODE_EVALUATE) || source_is_assignment(node) ||
+         source_is(node, XR_HIR_NODE_EVALUATE) || source_is_unvalued(node) ||
          source_is(node, XR_HIR_NODE_RETURN) || source_is(node, XR_HIR_NODE_THROW) || source_is(node, XR_HIR_NODE_YIELD));
     SourceFullExpression parent=ctx->bodies[ctx->function].expression;
     bool ok=(!temporary || source_full_expression(ctx,node,parent,true)) && source_statement_body(ctx,node,top);

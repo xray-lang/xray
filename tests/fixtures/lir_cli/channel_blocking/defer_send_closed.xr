@@ -2,9 +2,8 @@ fn send(tx: Sender<string>, ready: Sender<i64>) -> i64 {
     defer { print("outer") }
     defer { print("inner") }
     print("sending")
-    ready.send(1)
-    tx.send("owned payload")
-    return 9
+    _ = ready.send(1)
+    return match (tx.send("owned payload")) { SendResult.Sent => 9, SendResult.Closed { value } => len(value) }
 }
 fn close(end: Sender<string>, started: Receiver<i64>) -> i64 {
     started.recv()

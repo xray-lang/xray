@@ -15,10 +15,10 @@ fn work(c: bool, next: Sender<i64>, first: i64, second: i64) -> i64 {
     var s = text("first", "value")
     defer { print(s) }
     if (c) { print("go") }
-    next.send(0)
+    _ = next.send(0)
     time.sleep(first)
     s = text("second", "value")
-    next.send(1)
+    _ = next.send(1)
     time.sleep(second)
     return len(s)
 }
@@ -33,7 +33,7 @@ fn rounds(n: i64, next: Sender<i64>, held: i64) -> i64 {
     var s = text("r", "0")
     defer { print(s) }
     for (i in 0..n) {
-        next.send(i)
+        _ = next.send(i)
         time.sleep(pause(i == held))
         s = text("r", "x")
         total += len(s)

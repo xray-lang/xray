@@ -1,6 +1,6 @@
 fn relay(inbox: Receiver<i64>, peer: Sender<i64>) -> i64 {
     const n = match (inbox.recv()) { Recv.Value { value: v } => v, _ => -1 }
-    peer.send(n)
+    _ = peer.send(n)
     return n
 }
 fn run() -> i64 {

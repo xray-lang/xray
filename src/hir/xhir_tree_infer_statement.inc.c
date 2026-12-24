@@ -571,6 +571,7 @@ static void visit(HirTyper *t, XrHirId node) {
         visit_children(t, node, 0);
         break;
     case XR_HIR_NODE_EVALUATE: infer_dropped(t, node, 0); break;
+    case XR_HIR_NODE_DISCARD: (void)infer_child(t, node, 0, HIR_FREE); break;
     case XR_HIR_NODE_ASSIGN: visit_assign(t, node); break;
     case XR_HIR_NODE_UPDATE: visit_update(t, node); break;
     case XR_HIR_NODE_RETURN: visit_return(t, node); break;

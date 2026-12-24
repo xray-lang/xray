@@ -6,7 +6,7 @@ fn receive(input: Receiver<i64>) -> i64 {
 
 fn respond(requests: Receiver<i64>, replies: Sender<i64>, count: i64) {
     for (i in 0..count) {
-        replies.send(receive(requests) + 1)
+        _ = replies.send(receive(requests) + 1)
     }
 }
 
@@ -16,7 +16,7 @@ fn pingPong(count: i64) -> i64 {
     const peer = go respond(requests, replies, count)
     var total: i64 = 0
     for (i in 0..count) {
-        sendRequest.send(i)
+        _ = sendRequest.send(i)
         total += receive(receiveReply)
     }
     await peer

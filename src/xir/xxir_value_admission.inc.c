@@ -150,10 +150,10 @@ static void admission_child(ValueAdmissionFrame *frame, const XrXirTypeArena *ar
         outcome.element==XR_XIR_UNIT && (frame->boxed.inline_storage?frame->packed.begin==0:
             ((const XirNominalValue *)frame->boxed.object)->variant==XR_XIR_TASK_RESULT_SUCCESS);
     if (frame->boxed.inline_storage && span->type==XR_XIR_UNIT &&
-        (unit_nullable || unit_outcome || xr_xir_nominal_native_recv(types,frame->packed.type,XR_XIR_UNIT))) {
+        (unit_nullable || unit_outcome || xr_xir_nominal_channel_unit(types,frame->packed.type))) {
         *value=(XrXirValue){0}; *inlined=false; *tuple_field=true;
     } else if (!frame->boxed.inline_storage && !*inlined && value->type==XR_XIR_UNIT &&
-        (unit_nullable || unit_outcome || xr_xir_nominal_native_recv(types,frame->boxed.object->type,XR_XIR_UNIT))) *tuple_field=true;
+        (unit_nullable || unit_outcome || xr_xir_nominal_channel_unit(types,frame->boxed.object->type))) *tuple_field=true;
 }
 static XrXirValueStatus admission_inline(ValueAdmissionStack *stack,
     StorageSpan span,const XrXirTypeArena *arena,XrXirValueAdmission *admission) {

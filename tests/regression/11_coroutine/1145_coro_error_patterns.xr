@@ -125,7 +125,7 @@ fn watch_error(worker: Task<(), CoroErr>, output: Sender<string>) {
                 CoroErr.Msg { message } => { output.send(message) },
             }
         },
-        _ => { output.send("unexpected result") },
+        _ => { _ = output.send("unexpected result") },
     }
 }
 

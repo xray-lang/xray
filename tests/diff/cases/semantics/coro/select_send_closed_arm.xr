@@ -1,0 +1,37 @@
+// Several sends to one target share its `closed` arm, and a waiting select wakes
+// when the receiver closes.
+fn consumer(rx: Receiver<i64>) {
+    match (rx.recv()) { Recv.Value { value } => print("got one of two", value == 1 || value == 2), _ => print("none") }
+    rx.close()
+}
+const (tx, rx) = Channel<i64>()
+var task = go consumer(rx)
+var sent = 0
+var closed = false
+while (!closed) {
+    select {
+        1 to tx => { sent += 1 }
+        2 to tx => { sent += 10 }
+        closed tx => { closed = true }
+    }
+}
+_ = task.awaitResult()
+print("sent", sent == 1 || sent == 10)
+
+// The two arms name the same field, and `closed` alone waits for the end.
+class Port {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    push(n: i64) -> bool {
+        select {
+            n to this.tx => { return true }
+            closed this.tx => { return false }
+        }
+    }
+}
+const (out, input) = Channel<i64>(1)
+const port = Port(out)
+print(port.push(3))
+input.close()
+print(port.push(4))
+select { closed out => { print("nobody reads") } }
