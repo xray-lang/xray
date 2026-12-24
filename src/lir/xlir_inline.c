@@ -411,6 +411,16 @@ static bool inline_expands_in_loop(Inliner *c, uint32_t function) {
     xr_lir_loop_reads_free(&loops);
     return info->loops == INLINE_LOOPS_EXPAND;
 }
+/* Whether the call takes the borrow of a module's class binding. Only the
+ * call may use it, and right after it is made; a formal passes on freely. */
+static bool inline_takes_class_borrow(const InlineBody *b, const XrLirInstructionView *call) {
+    const XrLirFunctionData *caller = &b->owner->input->functions[b->source - 1];
+    for (uint32_t p = 0; p < call->operand_count; ++p) {
+        const XrLirValueData *value = &caller->values[call->operands[p] - 1];
+        if (!value->parameter && xr_lir_class_ref_payload(b->owner->input, value->type)) return true;
+    }
+    return false;
+}
 /* Managed inlining expands only calls inside a natural loop of the caller.
  * That is where removing a call pays; elsewhere a call runs once per entry,
  * while each expansion copies the callee and threads every surviving owner
@@ -438,6 +448,7 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
             if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
+            if (inline_takes_class_borrow(b, &v)) continue;
             if (b->owner->managed && inline_expands_in_loop(b->owner, v.callee)) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&
