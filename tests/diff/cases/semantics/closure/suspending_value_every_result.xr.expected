@@ -1,0 +1,7 @@
+s0 q!1 s2 q!3 w1*11 w2*12 stop k2 true 1 [false, true]
+q!0 s1 q!2 s3 w1*11 w2*12 stop k2 true 2 [false, false]
+q!0 s1 q!2 s3 w1*11 w2*12 stop k2 true 4 [true, false]
+6
+3
+2 5
+go1
