@@ -65,7 +65,7 @@
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_function_ref": {
-    "diagnostic": ":4:5: COPY is not supported by LIR lowering yet",
+    "diagnostic": ":1:4: function parameter type is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_function_ref.xr",
     "origin": "entry"
   },
