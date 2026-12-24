@@ -1,0 +1,82 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xlir_lower_loans.inc.c - Bindings that lend their storage to one call
+ *
+ * KEY CONCEPT:
+ *   A ref parameter needs the address of its argument, and a promoted binding
+ *   has none. Its owner moves into a physical Cell in front of the call and
+ *   back out on every way behind it, so the rest of the function keeps the
+ *   owner as a plain state. Nothing else can name the binding meanwhile.
+ */
+/* The binding that argument A of OP borrows whole, or UINT32_MAX. */
+static uint32_t lower_lent_binding(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
+    if ((op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INDIRECT && op->op != XR_XIR_INVOKE &&
+        op->op != XR_XIR_INVOKE_INDIRECT) || a >= op->args[1]) return UINT32_MAX;
+    uint32_t argument = f->operands[op->args[0] + a], value = xr_xir_borrowed_binding(f, argument);
+    return value == argument || lower_moved_ref_argument(c, f, op, value) ||
+        xr_xir_type_is_callable(c->source->types, lower_binding_contents(c, f, value)) ? UINT32_MAX : value;
+}
+/* The state whose owner argument A of OP needs in a Cell, or UINT32_MAX. */
+static uint32_t lower_lent_state(const LowerFunction *f, const XrXirInstruction *op, uint32_t a, uint32_t *value) {
+    *value = f->promoted_arrays ? lower_lent_binding(f->owner, f->source, op, a) : UINT32_MAX;
+    return *value != UINT32_MAX && f->promoted_arrays[*value] ? f->cell_for[*value] : UINT32_MAX;
+}
+static bool lower_lends(const LowerFunction *f, const XrXirInstruction *op) {
+    uint32_t value;
+    for (uint32_t a = 0; xr_xir_op_uses_operand_table(op->op) && a < op->args[1]; ++a)
+        if (lower_lent_state(f, op, a, &value) != UINT32_MAX) return true;
+    return false;
+}
+/* A call reads and replaces what it borrows. */
+static void lower_loan_liveness(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
+    uint32_t value;
+    for (uint32_t a = 0; xr_xir_op_uses_operand_table(op->op) && a < op->args[1]; ++a) {
+        uint32_t cell = lower_lent_state(f, op, a, &value);
+        if (cell == UINT32_MAX) continue;
+        size_t at = (size_t)b * f->cell_count + cell;
+        if (!f->define[at]) f->use[at] = 1;
+        f->define[at] = 1;
+    }
+}
+/* Moves the owner of state CELL into a Cell that stands for binding VALUE. */
+static bool lower_loan_open(LowerFunction *f, uint32_t b, uint32_t cell, uint32_t value) {
+    Lower *c = f->owner;
+    XrLirValue owner = f->current[cell];
+    XR_CHECK(owner.id && !f->loans[cell].id, "an exclusive borrow finds the binding with its value");
+    XrLirInstruction make = {.op=XR_LIR_CELL_NEW, .type=lower_cell_type(c, lower_binding_contents(c, f->source, value)),
+        .operands=&owner, .operand_count=1, .source=lower_source(c)};
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &make, &f->loans[cell])) ||
+        !lower_owner_drop(f, b, &owner)) return false;
+    f->values[value] = f->loans[cell];
+    f->current[cell] = (XrLirValue){0};
+    return true;
+}
+static bool lower_loans_open(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
+    uint32_t value;
+    for (uint32_t a = 0; a < op->args[1]; ++a) {
+        uint32_t cell = lower_lent_state(f, op, a, &value);
+        if (cell != UINT32_MAX && !lower_loan_open(f, b, cell, value)) return false;
+    }
+    return true;
+}
+/* BLOCK takes the owner of state CELL back from the Cell it was lent in. */
+static bool lower_loan_take(LowerFunction *f, XrLirBlock block, uint32_t cell, XrLirValue *owner) {
+    const XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=f->cell_types[cell],
+        .operands=&f->loans[cell], .operand_count=1, .source=lower_source(f->owner)};
+    return lower_build(f->owner, xr_lir_emit_value(f->owner->module, block, &take, owner));
+}
+/* Ends the loans of OP. A call that leaves over edges took them back there. */
+static bool lower_loans_close(LowerFunction *f, uint32_t b, const XrXirInstruction *op, bool edges) {
+    uint32_t value;
+    for (uint32_t a = 0; a < op->args[1]; ++a) {
+        uint32_t cell = lower_lent_state(f, op, a, &value);
+        if (cell == UINT32_MAX) continue;
+        if (!edges && !lower_loan_take(f, f->blocks[b], cell, &f->current[cell])) return false;
+        f->loans[cell] = f->values[value] = (XrLirValue){0};
+    }
+    return true;
+}

@@ -1,0 +1,99 @@
+// A call that borrows a binding with ref leaves the binding as fast and as separate as before.
+enum Bad { No }
+fn add(a: ref Array<i64>, v: i64) { a.push(v) }
+fn both(n: i64, seen: Array<i64>, a: ref Array<i64>) -> i64 {
+    a.push(n)
+    a[0] = 100
+    return len(seen) * 1000 + seen[0]
+}
+fn risky(a: ref Array<i64>, v: i64) throws(Bad) -> i64 {
+    a.push(v)
+    if (v == 3) { throw Bad.No }
+    return len(a)
+}
+fn grow(s: ref string, by: string) { s = s + by }
+fn swapped(s: ref string) -> string { const old = s; s = "new"; return old }
+fn put(m: ref Map<string, i64>, k: string, v: i64) { m[k] = v }
+fn alias() -> i64 {
+    var x: Array<i64> = [1, 2]
+    x.push(3)
+    const t = both(9, x, ref x)
+    x.push(4)
+    return t * 1000 + len(x) * 10 + x[0] / 100
+}
+fn caught() -> string {
+    var a: Array<i64> = []
+    var out = ""
+    for (var i = 0; i < 5; i++) {
+        a.push(i * 10)
+        try {
+            const n = risky(ref a, i)
+            out += "${n},"
+        } catch (e) {
+            out += "bad${len(a)},"
+        }
+        a.push(-i)
+    }
+    return out + a.toString()
+}
+fn dead() -> i64 {
+    var a: Array<i64> = [1]
+    a.push(2)
+    try { risky(ref a, 3) } catch (e) { return -1 }
+    return 1
+}
+fn text(n: i64) -> string {
+    var s = "a"
+    for (var i = 0; i < n; i++) {
+        s += "b"
+        grow(ref s, "c")
+        s = s + swapped(ref s)
+    }
+    return s
+}
+fn maps() -> i64 {
+    var m: Map<string, i64> = {}
+    put(ref m, "a", 1)
+    put(ref m, "b", 2)
+    const c = m
+    put(ref m, "a", 5)
+    return m["a"]! * 100 + c["a"]! * 10 + len(m)
+}
+final class Box {
+    n: i64
+    init() { this.n = 3 }
+    fill(a: ref Array<i64>, s: ref string) -> i64 { a.push(this.n); s += "!"; return len(a) }
+}
+fn methods() -> string {
+    var a: Array<i64> = [1]
+    var s = "x"
+    const b = Box()
+    var t = 0
+    for (var i = 0; i < 3; i++) { t += b.fill(ref a, ref s); a.push(0); s += "?" }
+    return "${t} ${a.toString()} ${s}"
+}
+fn maybe(c: bool) -> i64 {
+    var a: Array<i64> = []
+    for (var i = 0; i < 100; i++) { a.push(i) }
+    if (c) { add(ref a, 1) }
+    const v: Slice<i64> = a[:]
+    var t = 0
+    for (var j = 0; j < len(v); j++) { t += v[j] }
+    return t + len(a)
+}
+fn words() -> string {
+    var w: Array<string> = ["a"]
+    w.push("b")
+    pushText(ref w, "c")
+    w.push("d")
+    return w.toString()
+}
+fn pushText(w: ref Array<string>, s: string) { w.push(s + s) }
+print(alias())
+print(caught())
+print(dead())
+print(text(3))
+print(maps())
+print(methods())
+print(maybe(true), maybe(false))
+print(words())

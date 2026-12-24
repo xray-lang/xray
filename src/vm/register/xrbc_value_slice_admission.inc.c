@@ -56,7 +56,7 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     if (!xr_rbc_module_code_owner(module) || access.other ||
         (access.source && (access.index!=XR_LIR_SLICE_OP_NEW ||
             (access.source!=XR_LIR_STATE_REF && access.source!=XR_LIR_STRING_CELL &&
-             access.source!=XR_LIR_STRING))) ||
+             access.source!=XR_LIR_STRING && access.source!=XR_LIR_ARRAY))) ||
         access.index<=XR_LIR_SLICE_OP_NONE ||
         access.index>=XR_LIR_SLICE_OP_COUNT ||
         (access.index>XR_LIR_SLICE_OP_CLEANUP && access.index<XR_LIR_SLICE_OP_STRICT_UTF8)) return false;
@@ -112,6 +112,8 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
     } else if (access.index==XR_LIR_SLICE_OP_NEW) {
         if (access.source==XR_LIR_STRING) {
             if (kind!=XRT_VALUE_SLICE_U8 || !rbc_value_string_borrow_operand(module,code,args[0])) return false;
+        } else if (access.source==XR_LIR_ARRAY) {
+            if (!rbc_value_array(module,code,args[0],false)) return false;
         } else if (access.source==XR_LIR_STRING_CELL) {
             const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
             if (kind!=XRT_VALUE_SLICE_U8 || rbc_value_kind(module,code,args[0])!=XRT_VALUE_STRING ||

@@ -65,6 +65,8 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
             const XrtStringBacking *value = NULL;
             status = rbc_value_string_borrow(activation,args[0],&value);
             backing = (const XrtManagedHeader *)value;
+        } else if (access.source==XR_LIR_ARRAY) {
+            status = rbc_value_borrow_header(origin,rbc_value_home(activation->code,args[0]),&backing);
         } else if (access.source==XR_LIR_STATE_REF) {
             XrRbcRegister *reference=rbc_value_register(stack,origin.activation,origin.value);
             XrtValueKind expected=string ? XRT_VALUE_STRING : xrt_backing_array_value_kind(kind);

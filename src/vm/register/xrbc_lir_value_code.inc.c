@@ -411,7 +411,7 @@ static bool rbc_lir_slice_access(RbcLirCompiler *c, const XrLirInstructionView *
     *access=(XrRbcValueAccess){.operation=XR_RBC_VALUE_SLICE,.result=instruction->result,
         .source=shape.operation==XR_LIR_SLICE_OP_NEW &&
             (shape.binding_type==XR_LIR_STATE_REF || shape.binding_type==XR_LIR_STRING_CELL ||
-             shape.binding_type==XR_LIR_STRING) ? shape.binding_type : 0,
+             shape.binding_type==XR_LIR_STRING || shape.binding_type==XR_LIR_ARRAY) ? shape.binding_type : 0,
         .index=(uint32_t)shape.operation,.count=instruction->operand_count};
     if (!rbc_lir_value_arguments(c,instruction->operands,instruction->operand_count,&access->first)) return false;
     if (xr_lir_slice_role_creates(shape.operation)) {

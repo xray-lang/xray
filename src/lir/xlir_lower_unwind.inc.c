@@ -197,6 +197,7 @@ static bool lower_unwind_landing(LowerFunction *f, uint32_t b, bool terminator, 
 }
 
 static bool lower_owner_empty(LowerFunction *, XrLirBlock, uint32_t, XrLirValue *);
+static bool lower_loan_take(LowerFunction *, XrLirBlock, uint32_t, XrLirValue *);
 
 /* Builds the jump from landing FAILURE into block TARGET of a tree. ORIGINS
  * names, for each owner the landing received after the status, the value it
@@ -219,7 +220,8 @@ static bool lower_unwind_enter(LowerFunction *f, uint32_t target, XrLirBlock fai
         if (!lower_block_state_parameter(f, target, cell)) continue;
         XrLirValue value = f->current[cell];
         if (!value.id) {
-            if (!lower_owner_empty(f, failure, cell, &arguments[position++])) return false;
+            if (f->loans[cell].id ? !lower_loan_take(f, failure, cell, &arguments[position++]) :
+                !lower_owner_empty(f, failure, cell, &arguments[position++])) return false;
             continue;
         }
         const XrLirValueData *data = &c->module->functions[f->function.id - 1].values[value.id - 1];

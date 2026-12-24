@@ -244,13 +244,6 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &length, &f->values[consumer])) &&
             lower_byte_length_end(f, block, &byte_lengths[index], byte_lengths[index].receiver);
     }
-    if (op->op == XR_XIR_RANGE_BORROW && byte_lengths && byte_lengths[index].receiver) {
-        XrLirValue owner = {0};
-        *handled = true;
-        return lower_value(f, byte_lengths[index].receiver - 1, &owner) &&
-            lower_slice_call(f, block, XR_LIR_SLICE_OP_NEW, XR_LIR_U8, &owner, 1, &f->values[result]) &&
-            lower_byte_length_end(f, block, &byte_lengths[index], byte_lengths[index].receiver - 1);
-    }
     if (op->op == XR_XIR_CALL && c->lossy_utf8 && xir_lossy_utf8_callable(c->source, (uint32_t)op->immediate)) {
         XR_CHECK(op->args[1] == 1 && op->args[0] < f->source->operand_count,
             "the admitted lossy decoder reads one Slice");
@@ -288,7 +281,12 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
             if (!lower_full_string_view(f, op, element))
                 return lower_unsupported(c, "readonly Array Slice requires normalized bounds");
         } else count = 3;
-        for (uint32_t a = 0; a < count; ++a)
+        uint32_t state = role == XR_LIR_SLICE_OP_NEW ? lower_receiver_state(f, lower_operand_at(f->source, op, 0)) : UINT32_MAX;
+        if (state != UINT32_MAX) {
+            args[0] = f->current[state];
+            XR_CHECK(args[0].id, "a view is made while its binding holds a value");
+        }
+        for (uint32_t a = state != UINT32_MAX; a < count; ++a)
             if (!lower_slice_source(f, f->source->operands[op->args[0] + a], &args[a])) return false;
         if (role == XR_LIR_SLICE_OP_REBORROW) {
             XrLirInstruction open = {.op=XR_LIR_CONST,.type=XR_LIR_I1,.bits=(uint64_t)op->immediate,.source=lower_source(c)};

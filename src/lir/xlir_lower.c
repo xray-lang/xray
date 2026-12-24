@@ -197,6 +197,23 @@ typedef struct LowerViews {
     size_t cleanup_count, cleanup_capacity, store_count, store_capacity;
 } LowerViews;
 
+/* An exclusive view of a promoted binding. */
+typedef struct LowerViewLoan {
+    uint32_t borrow, binding; /* the values of the first view and of the binding */
+    XrLirValue cell;
+    bool refused; /* the binding stays in a Cell */
+} LowerViewLoan;
+typedef struct LowerViewSpan {
+    uint32_t close; /* the last instruction of the loan in this block plus one, 0 if the loan leaves it */
+    bool held, left; /* the loan is open where the block starts, and where it ends */
+} LowerViewSpan;
+typedef struct LowerViewLoans {
+    LowerViewLoan *rows;
+    uint32_t *origins; /* by value: the loan it carries plus one */
+    LowerViewSpan *spans; /* by block and loan */
+    uint32_t count;
+} LowerViewLoans;
+
 typedef struct LowerTaskPredecessor {
     uint32_t first_forward;
     uint32_t incoming, outgoing; /* the names of Task handles held on every path here, and at the terminator */
@@ -236,6 +253,8 @@ typedef struct LowerFunction {
     XrLirBlock *blocks, *exits;
     XrLirBlock active_entry;
     XrLirValue *values, *states, *current;
+    XrLirValue *loans; /* by state: the Cell that lends its owner now */
+    LowerViewLoans view_loans;
     uint8_t *promoted_arrays, *frame_bindings;
     uint32_t *array_values, *array_places, *value_blocks;
     XrLirValue state;
@@ -3469,6 +3488,10 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->values);
     xr_free(f->states);
     xr_free(f->current);
+    xr_free(f->loans);
+    xr_free(f->view_loans.rows);
+    xr_free(f->view_loans.origins);
+    xr_free(f->view_loans.spans);
     xr_free(f->cell_types);
     xr_free(f->cell_for);
     xr_free(f->slot_cells);
@@ -3561,6 +3584,8 @@ static bool lower_order(LowerFunction *f) {
     return lower_unwind_plan(f);
 }
 
+#include "xlir_lower_loans.inc.c"
+#include "xlir_lower_view_loans.inc.c"
 #include "xlir_lower_array_flow.inc.c"
 #include "xlir_lower_consumed.inc.c"
 #include "xlir_lower_task_owner.inc.c"
@@ -3720,9 +3745,10 @@ static bool lower_liveness(LowerFunction *f) {
     f->live = lower_alloc(c, pairs, 1);
     f->states = lower_alloc(c, pairs, sizeof(*f->states));
     f->current = lower_alloc(c, f->cell_count, sizeof(*f->current));
+    f->loans = lower_alloc(c, f->cell_count, sizeof(*f->loans));
     if (f->unwind.targets) f->unwind.defined = lower_alloc(c, pairs, 1);
     if (f->unwind.targets && f->task_predecessors) f->unwind.tasks = lower_alloc(c, pairs, sizeof(*f->unwind.tasks));
-    if (!f->use || !f->define || !f->live || !f->states || !f->current ||
+    if (!f->use || !f->define || !f->live || !f->states || !f->current || !f->loans ||
         (f->unwind.targets && (!f->unwind.defined || (f->task_predecessors && !f->unwind.tasks))) || !lower_holds(f))
         return false;
     for (uint32_t p = 0; f->array_values && p < source->parameter_count; ++p)
@@ -3733,6 +3759,7 @@ static bool lower_liveness(LowerFunction *f) {
         if (f->reachable[b]) {
             const XrXirBlock *block = &source->blocks[b];
             bool waits = lower_unwind_target(f, b) != 0;
+            lower_view_loan_define(f, b);
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
                 /* Whatever the tree of this block reads is initialized at each
@@ -3745,6 +3772,8 @@ static bool lower_liveness(LowerFunction *f) {
                 }
                 lower_array_flow_liveness(f, b, i);
                 lower_moved_ref_liveness(f, b, op);
+                lower_loan_liveness(f, b, op);
+                lower_view_loan_liveness(f, b, op);
                 if (!lower_buffer_pointer_liveness(f, b, i)) return false;
                 if (lower_buffer_scoped_call(c, op)) {
                     uint32_t cell;
@@ -3887,7 +3916,7 @@ static bool lower_invoke_carries_argument(const LowerFunction *f, const XrXirIns
  * assertion or catch receives the same binding as its error dispatch. An
  * owner that the cleanup of a cancelled call reads crosses with the others. */
 static bool lower_invoke_owner_edges(const LowerFunction *f, uint32_t b, const XrXirInstruction *call) {
-    if (lower_invoke_carries_argument(f, call)) return true;
+    if (lower_invoke_carries_argument(f, call) || lower_leaves_loans(f, b, call)) return true;
     uint32_t tree = lower_unwind_exit(f, b);
     XrLirOp invoke = call->op == XR_XIR_INVOKE_INDIRECT ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
@@ -5580,6 +5609,7 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
     uint32_t position = f->phis[b] + (lower_invoke_parameter(f,b) != XR_LIR_TYPE_INVALID);
     if (f->cell_count)
         memset(f->current, 0, (size_t) f->cell_count * sizeof(*f->current));
+    lower_view_loans_enter(f, b, false);
     for (uint32_t cell = 0; cell < f->cell_count; ++cell)
         if (f->live[(size_t) b * f->cell_count + cell] &&
             !lower_body_cell(f,b,cell,&position))
@@ -5595,8 +5625,14 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
     if (!b && !lower_moved_ref_enter(f)) return false;
     uint32_t first = block->first + f->phis[b] + lower_optional_error_join(c,b);
     for (uint32_t i = first; i < block->first + block->count - 1; ++i) {
+        const XrXirInstruction *op = &f->source->instructions[i];
+        bool lends = lower_lends(f, op);
+        c->instruction = i;
+        if ((lends && !lower_loans_open(f, b, op)) || !lower_view_loan_open(f, b, op)) return false;
         uint32_t made = c->module->functions[f->function.id - 1].value_count;
-        if (!lower_body_instruction(f, b, &i) || !lower_temporaries_end(f, b, made)) return false;
+        if (!lower_body_instruction(f, b, &i) || !lower_temporaries_end(f, b, made) ||
+            (lends && !lower_loans_close(f, b, op, false)) ||
+            !lower_view_loans_close(f, b, (uint32_t)(op - f->source->instructions), i)) return false;
     }
     /* The absent value replaces this error, so no merge behind the landing takes it. */
     if (lower_optional_error_predecessor(c, b) && lower_managed_type(c, lower_invoke_parameter(f, b)) &&
@@ -5775,7 +5811,9 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     uint32_t count = term->args[1] + extra;
     XrLirValue *arguments=lower_alloc(c,count,sizeof(*arguments));
     if (count && !arguments) return false;
-    bool good = !indirect || lower_value(f, callee, &arguments[0]);
+    bool lends = lower_lends(f, term), leaves = lower_leaves_loans(f, b, term);
+    bool good = (!lends || lower_loans_open(f, b, term)) && (!indirect || lower_value(f, callee, &arguments[0]));
+    if (good && lends) memcpy(&f->states[(size_t)b * f->cell_count], f->current, (size_t)f->cell_count * sizeof(*f->current));
     uint32_t parameters = term->args[1] + (method != NULL);
     for (uint32_t a = 0; a < parameters && good; ++a) {
         uint32_t argument = lower_invoke_argument(f->source, term, method, a);
@@ -5817,11 +5855,12 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         call.op=invoke_op;
         call.edge_count=2;
         for (uint32_t e=0; e<2 && good; ++e)
-            good=lower_edge(f,b,term->targets[e],&call.edges[e]);
+            good=lower_edge_arguments(f,b,term->targets[e],&call.edges[e],leaves ? LOWER_EDGE_SPLIT : LOWER_EDGE_WHOLE);
         if (good) good=lower_selected_edges(f,b,&call) &&
             lower_managed_release_block(f,b,&call) &&
             lower_fail_invoke_dispatch(f,b,&call) &&
-            lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],&call));
+            lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],&call)) &&
+            (!lends || lower_loans_close(f,b,term,true));
         for (uint32_t e=0; e<2; ++e) xr_free((void *)call.edges[e].arguments);
         xr_free(arguments);
         return good;
@@ -5842,6 +5881,10 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
          * travels to the success continuation only. */
         if (good && lower_can_cancel(f) && lower_fail_call(f, b, &call, indirect ? UINT32_MAX : callee))
             good = lower_fail_edge_forward(f, b, owned_result ? produced.id : 0, &produced, 1);
+        if (good && leaves) {
+            good = (!lends || lower_loans_close(f, b, term, false)) && lower_view_loans_land(f, b, term->targets[0]);
+            memcpy(&f->states[(size_t)b * f->cell_count], f->current, (size_t)f->cell_count * sizeof(*f->current));
+        }
         normal = f->blocks[b];
     }
     if (good) good=lower_invoke_forward(f,b,term->targets[0],produced,&forward.edges[0]);
@@ -5926,6 +5969,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     if (f->cell_count)
         memcpy(f->current, &f->states[(size_t)b * f->cell_count],
             (size_t)f->cell_count * sizeof(*f->current));
+    lower_view_loans_enter(f, b, true);
     if (f->task_predecessors) f->tasks.held = f->task_predecessors[b].outgoing;
     c->instruction = block->first + block->count - 1;
     const XrXirInstruction *term = lower_term(c, f->source, b);

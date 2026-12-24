@@ -9,6 +9,7 @@
 typedef struct LirBindingForwardUse {
     uint32_t block, last;
     bool local, blocked;
+    bool taken, kept; /* the owner moves out again, and the Cell is read, written or dropped itself */
 } LirBindingForwardUse;
 
 static bool lir_forward_cell(const XrLirFunctionData *f, uint32_t value, XrLirType type) {
@@ -64,8 +65,11 @@ static XrLirStatus lir_plan_binding_forwarding(XrLirOwnershipPlan *plan,
                 uint32_t value=op->operands[a];
                 LirBindingForwardUse *use=&uses[value];
                 lir_forward_use(use,b+1,i+1);
-                if (use->local && !lir_forward_role(m,op,a,f->values[value-1].type))
-                    use->blocked=true;
+                if (!use->local) continue;
+                bool role=lir_forward_role(m,op,a,f->values[value-1].type);
+                use->blocked|=!role;
+                use->taken|=op->op==XR_LIR_CELL_TAKE;
+                use->kept|=role && op->op!=XR_LIR_CELL_TAKE;
             }
             for (uint32_t e=0;e<op->edge_count;++e)
                 for (uint32_t a=0;a<op->edges[e].argument_count;++a) {
@@ -81,7 +85,10 @@ static XrLirStatus lir_plan_binding_forwarding(XrLirOwnershipPlan *plan,
         if ((fact->kind!=XR_LIR_OWNERSHIP_BINDING_NEW && fact->kind!=XR_LIR_OWNERSHIP_BINDING_READ) ||
             !fact->value || !fact->target_value || !fact->block || !fact->instruction) continue;
         const LirBindingForwardUse *binding=&uses[fact->value];
-        if (!binding->local || binding->blocked || binding->block!=fact->block) continue;
+        /* A Cell that only lends its owner and gives it back takes it over at
+         * the start, wherever the loan ends. */
+        bool lent=fact->kind==XR_LIR_OWNERSHIP_BINDING_NEW && binding->taken && !binding->kept;
+        if (!binding->local || (!lent && (binding->blocked || binding->block!=fact->block))) continue;
         bool map=fact->type==XR_LIR_MAP_STRING_I64_CELL;
         if (!xr_lir_identity_free_cell(fact->type,fact->array_element)) continue;
         const XrLirValueData *cell=&f->values[fact->value-1],*value=&f->values[fact->target_value-1];

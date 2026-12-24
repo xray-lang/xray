@@ -9,7 +9,9 @@ def consumed_observer_source(emitted):
                             emitted, re.MULTILINE | re.DOTALL)
     target, = (m for m in functions if 'xrt_native_array_held_update_owner(' in m[1])
     body = target[1]
-    source, = re.findall(r'xrl_enter_payload\([^;]*UINT32_C\((\d+)\)\);', body)
+    # The frame of a binding that a call borrows is entered with the places of its slots.
+    entry, source = re.search(r'xrl_enter_(payload|locations)\([^;]*UINT32_C\((\d+)\)\);', body).groups()
+    assert len(re.findall(r'xrl_enter_\w+\(', body)) == 1
     index, = re.findall(r'if \(\(uint64_t\)(v\d+) >= xrl_hn\d+\)', body)
     assert body.count('xrt_managed_home_take(&p0);') == 1
     assert body.count('xrt_managed_home_take(&p1);') == 1
@@ -32,7 +34,7 @@ def consumed_observer_source(emitted):
     ++adopt_verified;
 ''' + result)
     emitted = emitted[:target.start(1)] + body + emitted[target.end(1):]
-    enter = 'xrt_managed_frame_enter_payload(root, spec, frame, payload);'
+    enter = f'xrt_managed_frame_enter_{entry}(root, spec, ' + ('frame, payload);' if entry == 'payload' else 'locations);')
     assert emitted.count(enter) == 1
     emitted = emitted.replace(enter, f'adopt_mode == 0 && source == UINT32_C({source}) ? XRT_MANAGED_OOM : ' + enter)
     return r'''

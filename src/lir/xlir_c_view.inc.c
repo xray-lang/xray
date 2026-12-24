@@ -220,7 +220,7 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
             c_text(c, ", &borrowed)");
             c_state_require_end(c, source);
             c_text(c, "    memcpy(&owner, borrowed, sizeof(owner));\n");
-        } else if (shape->binding_type == XR_LIR_STRING) {
+        } else if (shape->binding_type == XR_LIR_STRING || shape->binding_type == XR_LIR_ARRAY) {
             c_text(c, "    owner = (const XrtManagedHeader *)");
             c_value(c, v->operands[0]); c_text(c, ";\n");
         } else {

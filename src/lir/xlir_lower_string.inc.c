@@ -12,6 +12,61 @@ enum LowerStringUpdate {
     LOWER_STRING_SKIP
 };
 
+/* A call may rebind the Strings that it borrows. */
+static void lower_string_lent(const LowerFunction *f, const XrXirInstruction *op, uint32_t *last_write, uint32_t at) {
+    uint32_t value;
+    for (uint32_t a = 0; xr_xir_op_uses_operand_table(op->op) && a < op->args[1]; ++a) {
+        uint32_t cell = lower_lent_state(f, op, a, &value);
+        if (cell != UINT32_MAX) last_write[cell] = at;
+    }
+}
+/* Whether OP leaves every place that this function can name as it is. */
+static bool lower_string_still(const XrXirFunction *source, const XrXirInstruction *op) {
+    switch (op->op) {
+    case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_FLOAT: case XR_XIR_CONST_STRING: case XR_XIR_CONST_RUNE:
+    case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT: case XR_XIR_CONVERT_NUMBER:
+    case XR_XIR_CONCAT_STRING: case XR_XIR_STRING_LEN: case XR_XIR_ARRAY_LEN: case XR_XIR_ARRAY_GET:
+    case XR_XIR_SLOT_PLACE: case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_PLACE_READ:
+    case XR_XIR_CLASS_GET: case XR_XIR_STRUCT_GET: case XR_XIR_COPY: case XR_XIR_RELEASE: case XR_XIR_BORROW_END:
+        return true;
+    case XR_XIR_TO_STRING: {
+        XrXirType type = xr_xir_operand_type(source, op->args[0]);
+        return type == XR_XIR_STRING || type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
+    }
+    default: return false;
+    }
+}
+/* Whether two places name one module binding or are one value. */
+static bool lower_string_same_place(const XrXirFunction *source, uint32_t a, uint32_t b) {
+    const XrXirInstruction *left = lower_place_definition(source, a), *right = lower_place_definition(source, b);
+    return a == b || (left && right && left->op == XR_XIR_SLOT_PLACE && right->op == XR_XIR_SLOT_PLACE &&
+        left->immediate == right->immediate);
+}
+/* Whether WRITE stores a text that starts with what READ found in the same
+ * place, and nothing between that read and the concat at AT writes there. A
+ * ref parameter belongs to this call alone, so only a use of its name can. */
+static bool lower_string_updates_place(const LowerFunction *f, uint32_t read, uint32_t at, const XrXirInstruction *write) {
+    const XrXirFunction *source = f->source;
+    const XrXirTypes *types = f->owner->source->types;
+    const XrXirInstruction *left = &source->instructions[read];
+    if (left->type != XR_XIR_STRING) return false;
+    bool formal = false;
+    if (write->op == XR_XIR_CLASS_SET) {
+        if (left->op != XR_XIR_CLASS_GET || left->args[0] != write->args[0] || left->immediate != write->immediate) return false;
+    } else {
+        formal = write->args[0] < source->parameter_count;
+        if (left->op != XR_XIR_PLACE_READ || !lower_string_same_place(source, left->args[0], write->args[0]) ||
+            !(formal ? xr_xir_type_is_cell(types, source->parameters[write->args[0]]) :
+                xr_xir_is_root(types, source, write->args[0]))) return false;
+    }
+    for (uint32_t i = read + 1; i < at; ++i) {
+        const XrXirInstruction *op = &source->instructions[i];
+        if (!formal && !lower_string_still(source, op)) return false;
+        for (uint32_t a = 0, count = formal && op->op != XR_XIR_PLACE_READ ? lower_operand_count(source, op) : 0; a < count; ++a)
+            if (lower_operand_at(source, op, a) == write->args[0]) return false;
+    }
+    return true;
+}
 static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_t *uses,
     uint32_t *last_write) {
     const XrXirFunction *source = f->source;
@@ -19,21 +74,25 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
     uint32_t parameters = source->parameter_count;
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
-        if (op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_STRING_APPEND) continue;
-        uint32_t binding = op->args[0], cell = f->cell_for[binding];
-        if (!f->promoted_arrays[binding] || cell == UINT32_MAX || f->cell_types[cell] != XR_LIR_STRING) continue;
-        uint32_t previous = last_write[cell];
-        last_write[cell] = i + 1;
-        if (op->op != XR_XIR_PLACE_WRITE || op->args[1] < parameters + block->first || op->args[1] >= parameters + i) continue;
+        lower_string_lent(f, op, last_write, i + 1);
+        if (op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_STRING_APPEND && op->op != XR_XIR_CLASS_SET) continue;
+        uint32_t binding = op->args[0], cell = op->op == XR_XIR_CLASS_SET ? UINT32_MAX : f->cell_for[binding], previous = 0;
+        bool state = cell != UINT32_MAX;
+        if (state) {
+            if (!f->promoted_arrays[binding] || f->cell_types[cell] != XR_LIR_STRING) continue;
+            previous = last_write[cell];
+            last_write[cell] = i + 1;
+        }
+        if (op->op == XR_XIR_STRING_APPEND || op->args[1] < parameters + block->first || op->args[1] >= parameters + i) continue;
         uint32_t at = op->args[1] - parameters;
         const XrXirInstruction *concat = &source->instructions[at];
         if (concat->op != XR_XIR_CONCAT_STRING || uses[parameters + at] != 1 || xr_xir_next_operation(source, at + 1) != i ||
             concat->args[0] < parameters + block->first || concat->args[0] >= parameters + at) continue;
         uint32_t read = concat->args[0] - parameters;
         const XrXirInstruction *left = &source->instructions[read];
-        if (left->op != XR_XIR_PLACE_READ || left->args[0] != binding ||
-            uses[concat->args[0]] != 1 || previous > read) continue;
-        /* Promotion proves no other instruction can rebind this String.
+        if (uses[concat->args[0]] != 1 || (state ? left->op != XR_XIR_PLACE_READ || left->args[0] != binding || previous > read :
+            !lower_string_updates_place(f, read, at, op))) continue;
+        /* Nothing rebinds this String between its read and the write.
          * Reuse its owner at the original concat, after the suffix ran. */
         f->string_updates[read] = LOWER_STRING_SKIP;
         f->string_updates[at] = LOWER_STRING_APPEND;
@@ -41,6 +100,7 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
     }
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
+        lower_string_lent(f, op, last_write, 0);
         if (op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_STRING_APPEND) continue;
         uint32_t cell = f->cell_for[op->args[0]];
         if (cell != UINT32_MAX) last_write[cell] = 0;
@@ -48,7 +108,7 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
 }
 
 static bool lower_string_updates(LowerFunction *f) {
-    if (!f->promoted_arrays || !f->cell_count) return true;
+    if (!f->promoted_arrays) return true;
     const XrXirFunction *source = f->source;
     bool concat = false;
     for (uint32_t i = 0; i < source->instruction_count && !concat; ++i)
@@ -56,7 +116,7 @@ static bool lower_string_updates(LowerFunction *f) {
     if (!concat) return true;
     f->string_updates = lower_alloc(f->owner, source->instruction_count, 1);
     uint8_t *uses = lower_alloc(f->owner, f->value_count, 1);
-    uint32_t *last_write = lower_alloc(f->owner, f->cell_count, sizeof(*last_write));
+    uint32_t *last_write = lower_alloc(f->owner, (size_t)f->cell_count + 1, sizeof(*last_write));
     bool ready = f->string_updates && uses && last_write;
     if (ready) {
         for (uint32_t b = 0; b < source->block_count; ++b) if (f->reachable[b]) {
@@ -79,6 +139,42 @@ static bool lower_string_updates(LowerFunction *f) {
     return ready;
 }
 
+/* TEXT grows by SUFFIX. What nobody else holds keeps its bytes in place. */
+static bool lower_string_owner_append(LowerFunction *f, uint32_t b, XrLirValue text, XrLirValue suffix, XrLirValue *output) {
+    Lower *c = f->owner;
+    XrLirSource source = lower_source(c);
+    XrLirValue arguments[2] = {{0}, suffix};
+    XrLirInstruction hold = {.op=XR_LIR_STRING_HOLD,.type=XR_LIR_STRING,.bits=1,
+        .operands=&text,.operand_count=1,.source=source};
+    XrLirInstruction append = {.op=XR_LIR_STRING_HELD_APPEND,.type=XR_LIR_UNIT,
+        .operands=arguments,.operand_count=2,.source=source};
+    XrLirInstruction unhold = {.op=XR_LIR_STRING_UNHOLD,.type=XR_LIR_STRING,
+        .operands=arguments,.operand_count=1,.source=source};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &hold, arguments)) &&
+        lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &append)) &&
+        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, output));
+}
+/* The object gives its text away for the time of the append and holds an
+ * empty one meanwhile. Nothing runs that could see it. */
+static bool lower_string_field_append(LowerFunction *f, uint32_t b, const XrXirInstruction *write, XrLirValue suffix) {
+    Lower *c = f->owner;
+    XrLirSource source = lower_source(c);
+    XrLirLiteral empty = {0};
+    XrLirValue arguments[2] = {{0}}, text = {0}, nothing = {0};
+    if (!lower_value(f, write->args[0], &arguments[0]) || !lower_build(c, xr_lir_add_literal(c->module, "", 0, &empty))) return false;
+    const XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD,.type=XR_LIR_STRING,.operands=arguments,.operand_count=1,
+        .bits=(uint64_t)write->immediate,.source=source};
+    const XrLirInstruction literal = {.op=XR_LIR_STRING_LITERAL,.type=XR_LIR_STRING,.bits=empty.id,.source=source};
+    const XrLirInstruction store = {.op=XR_LIR_CLASS_STRING_WRITE,.type=XR_LIR_UNIT,.operands=arguments,.operand_count=2,
+        .bits=(uint64_t)write->immediate,.source=source};
+    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read, &text)) ||
+        !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &literal, &nothing))) return false;
+    arguments[1] = nothing;
+    if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &store)) || !lower_owner_drop(f, b, &nothing) ||
+        !lower_string_owner_append(f, b, text, suffix, &arguments[1]) ||
+        !lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &store))) return false;
+    return lower_owner_drop(f, b, &arguments[1]);
+}
 static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     const XrXirInstruction *op = &f->source->instructions[i];
     enum LowerStringUpdate update = f->string_updates ? f->string_updates[i] : LOWER_STRING_KEEP;
@@ -101,25 +197,14 @@ static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &format, &arguments[1]))) return false;
         } else if (!lower_display(f, b, arguments[1], &arguments[1])) return false;
     }
-    uint32_t binding = update == LOWER_STRING_APPEND ? 
-        f->source->instructions[xr_xir_next_operation(f->source, i + 1)].args[0] : op->args[0];
-    uint32_t cell = f->cell_for[binding];
+    const XrXirInstruction *write = update == LOWER_STRING_APPEND ?
+        &f->source->instructions[xr_xir_next_operation(f->source, i + 1)] : op;
+    if (write->op == XR_XIR_CLASS_SET) return lower_string_field_append(f, b, write, arguments[1]);
+    uint32_t binding = write->args[0], cell = f->cell_for[binding];
     bool promoted = cell != UINT32_MAX;
     if (promoted) arguments[0] = f->current[cell];
     else if (!lower_value(f, binding, &arguments[0])) return false;
-    if (promoted) {
-        XrLirSource source = lower_source(c);
-        XrLirValue left = arguments[0];
-        XrLirInstruction hold = {.op=XR_LIR_STRING_HOLD,.type=XR_LIR_STRING,.bits=1,
-            .operands=&left,.operand_count=1,.source=source};
-        XrLirInstruction append = {.op=XR_LIR_STRING_HELD_APPEND,.type=XR_LIR_UNIT,
-            .operands=arguments,.operand_count=2,.source=source};
-        XrLirInstruction unhold = {.op=XR_LIR_STRING_UNHOLD,.type=XR_LIR_STRING,
-            .operands=arguments,.operand_count=1,.source=source};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &hold, arguments)) &&
-            lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &append)) &&
-            lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, &f->current[cell]));
-    }
+    if (promoted) return lower_string_owner_append(f, b, arguments[0], arguments[1], &f->current[cell]);
     XrLirType receiver = lower_value_type(f, arguments[0]);
     XrLirStringOperation role = receiver == XR_LIR_STATE_REF ? XR_LIR_STRING_OP_APPEND_STATE :
         receiver == XR_LIR_STRING_REF ? XR_LIR_STRING_OP_APPEND_REF : XR_LIR_STRING_OP_APPEND_CELL;

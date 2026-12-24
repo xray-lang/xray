@@ -19,6 +19,7 @@
  */
 #include "xlir_array_hold.h"
 #include "xlir_array.h"
+#include "xlir_cfg.h"
 #include "xlir_internal.h"
 #include "xlir_string.h"
 #include "xlir_rebuild_internal.h"
@@ -44,6 +45,15 @@ enum {
     HOLD_ROLE_TEXT_LEN  /* the length of a String chain owner */
 };
 
+/* What the uses of a chain say about holding it. */
+enum {
+    HOLD_USED = 1,     /* held operations or round trips exist */
+    HOLD_LOOPED = 2,   /* such a use runs in a loop */
+    HOLD_STEADY = 4,   /* it writes there, or no invoke is in the innermost loop */
+    HOLD_CUT = 8,      /* an invoke sees the unheld owner */
+    HOLD_RETURNED = 16 /* another operation in a loop does */
+};
+
 typedef struct {
     const XrLirModule *input;
     XrLirFunction function;
@@ -53,7 +63,8 @@ typedef struct {
     uint32_t *source;     /* flat: the chain owner a round-trip instruction stands for */
     uint32_t *parent;     /* union-find over values; zero marks a non-chain value */
     uint8_t *borrowed;    /* chains that must keep their ordinary representation */
-    uint8_t *uses;        /* per root: held operations or round trips exist */
+    uint8_t *uses;        /* per root: the facts HOLD_USED to HOLD_RETURNED */
+    uint8_t *looped;      /* blocks in a loop: HOLD_LOOPED, and HOLD_STEADY when the innermost one has no invoke */
     uint8_t *mutated;     /* per root: a round trip mutates the chain */
     uint8_t *implicit;    /* block parameters an edge fills itself, like an invoke result */
     uint8_t *explicit;    /* block parameters some edge passes an argument to */
@@ -74,7 +85,7 @@ static void hold_end(void *context) {
     xr_free(c->first); xr_free(c->role); xr_free(c->source); xr_free(c->parent);
     xr_free(c->borrowed); xr_free(c->uses); xr_free(c->mutated); xr_free(c->unheld);
     xr_free(c->adopted); xr_free(c->implicit); xr_free(c->explicit); xr_free(c->text);
-    xr_free(c->failure);
+    xr_free(c->failure); xr_free(c->looped);
     *c = (Hold){0};
 }
 static XrLirInstructionView hold_view(const Hold *c, uint32_t block, uint32_t ordinal) {
@@ -93,11 +104,60 @@ static void hold_union(Hold *c, uint32_t a, uint32_t b) {
     c->parent[b] = a;
     c->uses[a] |= c->uses[b]; c->mutated[a] |= c->mutated[b]; c->borrowed[a] |= c->borrowed[b];
 }
-/* Whether a root's chain is held. */
+/* Whether a root's chain is held. Whoever sees the unheld owner makes the
+ * chain be held anew behind it. That pays for the writes of a loop, each of
+ * which would hold the owner for itself, but not for reads that run once
+ * between two invokes or once beside a loop that keeps taking the owner. */
 static bool hold_chain(Hold *c, uint32_t value) {
     if (!value || value > c->view.value_count || !c->parent[value]) return false;
     uint32_t root = hold_find(c, value);
-    return c->uses[root] && !c->borrowed[root];
+    uint8_t uses = c->uses[root];
+    return (uses & HOLD_USED) && (!(uses & HOLD_CUT) || (uses & HOLD_STEADY)) &&
+        (!(uses & HOLD_RETURNED) || (uses & HOLD_LOOPED)) && !c->borrowed[root];
+}
+static void hold_use(Hold *c, uint32_t block, uint32_t value, bool write) {
+    uint32_t root = hold_find(c, value);
+    c->uses[root] |= HOLD_USED | c->looped[block] | (write && c->looped[block] ? HOLD_STEADY : 0);
+    c->mutated[root] |= write;
+}
+static void hold_mark(Hold *c, uint32_t value, uint8_t fact) {
+    if (c->parent[value]) c->uses[hold_find(c, value)] |= fact;
+}
+/* Finds the blocks in loops. Headers come in reverse postorder, so an inner
+ * loop renames what its outer one named. */
+static XrLirStatus hold_loops(Hold *c) {
+    uint32_t blocks = c->view.block_count;
+    XrLirCfg g = {0};
+    XrLirStatus status = xr_lir_cfg_build(c->input, c->function, &g);
+    uint32_t *loop = hold_storage((uint64_t)blocks + 1, sizeof(*loop)), *outer = hold_storage((uint64_t)blocks + 1, sizeof(*outer));
+    uint32_t *work = hold_storage((uint64_t)blocks + 1, sizeof(*work));
+    uint8_t *cut = hold_storage((uint64_t)blocks + 1, sizeof(*cut));
+    if (status == XR_LIR_OK && !(loop && outer && work && cut)) status = XR_LIR_OUT_OF_MEMORY;
+    for (uint32_t i = 0; status == XR_LIR_OK && i < g.reachable; ++i) {
+        uint32_t header = g.rpo[i], pending = 0;
+        outer[header] = loop[header];
+        for (uint32_t block = header; block;) {
+            for (uint32_t p = g.pred_first[block]; p < g.pred_first[block + 1]; ++p) {
+                uint32_t from = g.pred[p];
+                if (loop[from] == header || !g.idom[from]) continue;
+                if (block == header && !xr_lir_cfg_dominates(&g, header, from)) continue;
+                loop[from] = loop[header] = header;
+                if (from != header) work[pending++] = from;
+            }
+            block = pending ? work[--pending] : 0;
+        }
+    }
+    for (uint32_t b = 1; status == XR_LIR_OK && b <= blocks; ++b) {
+        XrLirBlockView view;
+        xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, b}, &view);
+        if (!xr_lir_typed_invoke(hold_view(c, b, view.instruction_count - 1).op)) continue;
+        for (uint32_t h = loop[b]; h && !cut[h]; h = outer[h]) cut[h] = 1;
+    }
+    for (uint32_t b = 1; status == XR_LIR_OK && b <= blocks; ++b)
+        if (loop[b]) c->looped[b] = cut[loop[b]] ? HOLD_LOOPED : HOLD_LOOPED | HOLD_STEADY;
+    xr_free(cut); xr_free(work); xr_free(outer); xr_free(loop);
+    xr_lir_cfg_free(&g);
+    return status;
 }
 static int hold_array_operation(const Hold *c, const XrLirInstructionView *v) {
     if (v->op != XR_LIR_CALL_INTRINSIC) return 0;
@@ -119,9 +179,11 @@ static XrLirStatus hold_allocate(Hold *c) {
     c->explicit = hold_storage(values, sizeof(*c->explicit));
     c->failure = hold_storage(values, sizeof(*c->failure));
     c->text = hold_storage(values, sizeof(*c->text));
+    c->looped = hold_storage((uint64_t)c->view.block_count + 1, sizeof(*c->looped));
     if (!c->first || !c->parent || !c->borrowed || !c->uses || !c->mutated || !c->unheld || !c->adopted ||
-        !c->implicit || !c->explicit || !c->failure || !c->text) return XR_LIR_OUT_OF_MEMORY;
+        !c->implicit || !c->explicit || !c->failure || !c->text || !c->looped) return XR_LIR_OUT_OF_MEMORY;
     uint64_t total = 0;
+    bool chains = false;
     for (uint32_t b = 1; b <= c->view.block_count; ++b) {
         XrLirBlockView view;
         xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, b}, &view);
@@ -144,9 +206,10 @@ static XrLirStatus hold_allocate(Hold *c) {
             c->borrowed[v] = xr_lir_internal_module_array_slot(c->input, c->function.id,
                 xr_lir_internal_value_definition(function, v)) != 0;
         }
+        chains |= c->parent[v] != 0;
     }
     for (uint32_t p = 0; p < c->view.parameter_count; ++p) c->borrowed[c->view.parameters[p]] = 1;
-    return XR_LIR_OK;
+    return chains && c->view.block_count > 1 ? hold_loops(c) : XR_LIR_OK;
 }
 
 /* A private round trip: a Cell copied from a chain owner, mutated only by
@@ -207,8 +270,7 @@ static void hold_round_trip(Hold *c, uint32_t block, uint32_t count, uint32_t at
         if (v.operand_count && v.operands[0] == cell) { c->role[base + n] = HOLD_ROLE_MUTATE; c->source[base + n] = owner; }
     }
     hold_union(c, owner, chain_read);
-    uint32_t root = hold_find(c, owner);
-    c->uses[root] = c->mutated[root] = 1;
+    hold_use(c, block, owner, true);
 }
 
 /* An ordinary failure point sees its operands unheld. Their next hold
@@ -238,14 +300,6 @@ static void hold_block(Hold *c, uint32_t block) {
             hold_round_trip(c, block, view.instruction_count, n, &v);
             continue;
         }
-        /* An invoke terminates the block. Its arguments must stay unheld:
-         * the callee takes their owners or the selected edge transfers them. */
-        if (xr_lir_typed_invoke(v.op)) {
-            for (uint32_t a = 0; a < v.operand_count; ++a) {
-                uint32_t value = v.operands[a];
-                if (c->parent[value]) c->borrowed[hold_find(c, value)] = 1;
-            }
-        }
         int operation = hold_array_operation(c, &v);
         if (xr_lir_held_chain_op(v.op)) {
             uint32_t owner = v.operands[0];
@@ -266,10 +320,8 @@ static void hold_block(Hold *c, uint32_t block) {
                 }
             } else {
                 c->role[at] = HOLD_ROLE_VIEW;
-                uint32_t root = hold_find(c, owner);
-                c->uses[root] = 1;
-                if (v.op == XR_LIR_ARRAY_HELD_SET || v.op == XR_LIR_ARRAY_HELD_PUSH ||
-                    v.op == XR_LIR_STRING_HELD_APPEND) c->mutated[root] = 1;
+                hold_use(c, block, owner, v.op == XR_LIR_ARRAY_HELD_SET || v.op == XR_LIR_ARRAY_HELD_PUSH ||
+                    v.op == XR_LIR_STRING_HELD_APPEND);
                 if (v.op == XR_LIR_STRING_HELD_APPEND) c->borrowed[hold_find(c, v.operands[1])] = 1;
             }
             continue;
@@ -283,18 +335,20 @@ static void hold_block(Hold *c, uint32_t block) {
         if ((operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_LEN) && v.operand_count &&
             c->parent[v.operands[0]]) {
             c->role[c->first[block] + n] = operation == XR_LIR_ARRAY_OP_GET ? HOLD_ROLE_GET : HOLD_ROLE_LEN;
-            c->uses[hold_find(c, v.operands[0])] = 1;
+            hold_use(c, block, v.operands[0], false);
         }
         if (xr_lir_string_role(c->input, &v) == XR_LIR_STRING_OP_APPEND_OWNED && v.operand_count == 2 &&
             v.result && c->parent[v.operands[0]] && c->parent[v.result]) {
             c->role[c->first[block] + n] = HOLD_ROLE_APPEND;
             c->source[c->first[block] + n] = v.operands[0];
             hold_union(c, v.operands[0], v.result);
-            uint32_t root = hold_find(c, v.operands[0]);
-            c->uses[root] = c->mutated[root] = 1;
+            hold_use(c, block, v.operands[0], true);
         }
         if (v.op == XR_LIR_STRING_LEN && v.operand_count == 1 && c->parent[v.operands[0]])
             c->role[c->first[block] + n] = HOLD_ROLE_TEXT_LEN;
+        uint8_t seen = xr_lir_typed_invoke(v.op) ? HOLD_CUT : c->looped[block] ? HOLD_RETURNED : 0;
+        for (uint32_t a = 0; a < v.operand_count && !c->role[c->first[block] + n]; ++a)
+            if (!c->text[v.operands[a]] || !xr_lir_string_read_operand(c->input, &v, a)) hold_mark(c, v.operands[a], seen);
         for (uint32_t e = 0; e < v.edge_count; ++e) {
             XrLirBlockView target;
             xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, v.edges[e].target}, &target);
@@ -303,10 +357,16 @@ static void hold_block(Hold *c, uint32_t block) {
             for (uint32_t a = 0; a < v.edges[e].argument_count; ++a) {
                 uint32_t argument = v.edges[e].arguments[a];
                 uint32_t parameter = target.parameters[offset + a];
-                /* Invoke landings transfer or retire ordinary owners. Keep
-                 * forwarded chains unheld so their drops need no unhold. */
-                if (xr_lir_typed_invoke(v.op) && c->parent[argument])
-                    c->borrowed[hold_find(c, argument)] = 1;
+                /* An invoke and its landings see unheld owners, because the
+                 * callee may take or share them. Each landing starts a chain
+                 * of its own, so one that only drops its owner holds nothing. */
+                if (xr_lir_typed_invoke(v.op)) {
+                    hold_mark(c, argument, HOLD_CUT);
+                    hold_mark(c, parameter, HOLD_CUT);
+                    c->implicit[parameter] = 1;
+                    c->failure[parameter] |= 2;
+                    continue;
+                }
                 c->failure[parameter] |= v.op == XR_LIR_FAIL_BR && e ? 1u : 2u;
                 if (v.op == XR_LIR_FAIL_BR && c->parent[argument] && !c->text[argument]) {
                     if (hold_starts(c, block, n, argument)) {
@@ -514,6 +574,29 @@ static XrLirStatus hold_emit(Hold *c, XrLirCopyEmitter *emitter, bool hold, uint
     return xr_lir_copy_emit(emitter, op, text ? XR_LIR_STRING : XR_LIR_ARRAY,
         hold ? c->mutated[hold_find(c, value)] : 0, &value, 1, value);
 }
+/* The current instruction sees the unheld owner VALUE. */
+static XrLirStatus hold_give_back(Hold *c, XrLirCopyEmitter *emitter, uint32_t value) {
+    if (!hold_chain(c, value)) return XR_LIR_OK;
+    for (uint32_t u = 0; u < c->unheld_count; ++u) if (c->unheld[u] == value) return XR_LIR_OK;
+    XrLirStatus status = hold_emit(c, emitter, false, value);
+    if (status == XR_LIR_OK) c->unheld[c->unheld_count++] = value;
+    return status;
+}
+/* Whether an instruction with a role uses a held chain. */
+static bool hold_active(Hold *c, uint32_t block, uint32_t ordinal, const XrLirInstructionView *v) {
+    size_t at = c->first[block] + ordinal;
+    uint8_t role = c->role[at];
+    return role && hold_chain(c, role == HOLD_ROLE_GET || role == HOLD_ROLE_LEN || role == HOLD_ROLE_TEXT_LEN ?
+        v->operands[0] : c->source[at]);
+}
+/* Whether the instruction behind ORDINAL sees the unheld VALUE as well. */
+static bool hold_stays(Hold *c, uint32_t block, uint32_t ordinal, uint32_t value) {
+    XrLirInstructionView v = hold_view(c, block, ordinal + 1);
+    if (hold_active(c, block, ordinal + 1, &v)) return false;
+    for (uint32_t a = 0; a < v.operand_count; ++a)
+        if (v.operands[a] == value && !(c->text[value] && xr_lir_string_read_operand(c->input, &v, a))) return true;
+    return false;
+}
 /* A received owner is held behind the releases that open its block: until
  * then the finished task still shares what it delivered. */
 static bool hold_receives(const Hold *c, uint32_t block, uint32_t ordinal) {
@@ -525,10 +608,10 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
     size_t at = c->first[block] + ordinal;
     XrLirInstructionView v = hold_view(c, block, ordinal);
     uint8_t role = c->role[at];
-    bool active = role && hold_chain(c, role == HOLD_ROLE_GET || role == HOLD_ROLE_LEN || role == HOLD_ROLE_TEXT_LEN ?
-        v.operands[0] : c->source[at]);
+    bool active = hold_active(c, block, ordinal, &v);
     if (!after) {
-        c->unheld_count = 0;
+        /* What a terminator saw unheld left with it. */
+        if (!ordinal) c->unheld_count = 0;
         if (hold_receives(c, block, ordinal)) {
             XrLirBlockView entry;
             xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, block}, &entry);
@@ -543,28 +626,30 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
             return xr_lir_copy_emit(emitter, XR_LIR_STRING_HELD_APPEND, XR_LIR_UNIT, 0, v.operands, 2, 0);
         if (active) return XR_LIR_OK;
         for (uint32_t a = 0; a < v.operand_count; ++a) {
-            uint32_t value = v.operands[a];
-            if (!hold_chain(c, value) || (c->text[value] && xr_lir_string_read_operand(c->input, &v, a))) continue;
-            bool seen = false;
-            for (uint32_t u = 0; u < c->unheld_count; ++u) seen |= c->unheld[u] == value;
-            if (seen) continue;
-            XrLirStatus status = hold_emit(c, emitter, false, value);
+            if (c->text[v.operands[a]] && xr_lir_string_read_operand(c->input, &v, a)) continue;
+            XrLirStatus status = hold_give_back(c, emitter, v.operands[a]);
             if (status != XR_LIR_OK) return status;
-            c->unheld[c->unheld_count++] = value;
         }
+        for (uint32_t e = 0; xr_lir_typed_invoke(v.op) && e < v.edge_count; ++e)
+            for (uint32_t a = 0; a < v.edges[e].argument_count; ++a) {
+                XrLirStatus status = hold_give_back(c, emitter, v.edges[e].arguments[a]);
+                if (status != XR_LIR_OK) return status;
+            }
         return XR_LIR_OK;
     }
     if (hold_split(c, block, ordinal)) {
         c->unheld_count = 0;
         return XR_LIR_OK;
     }
+    uint32_t kept = 0;
     for (uint32_t u = 0; u < c->unheld_count; ++u) {
         uint32_t value = c->unheld[u];
         if (hold_retired_by(c, &v, value)) continue;
+        if (hold_stays(c, block, ordinal, value)) { c->unheld[kept++] = value; continue; }
         XrLirStatus status = hold_emit(c, emitter, true, value);
         if (status != XR_LIR_OK) return status;
     }
-    c->unheld_count = 0;
+    c->unheld_count = kept;
     if (active && role == HOLD_ROLE_RECORD) return hold_emit(c, emitter, true, c->source[at]);
     if (active && role == HOLD_ROLE_FIELD) {
         XR_DCHECK(!ordinal, "the owning field read starts its block");

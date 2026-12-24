@@ -607,7 +607,73 @@ static void module_slot_hands_over(void) {
     }
 }
 
+/* A view, even one that never runs, and a call that borrows the binding leave
+ * the loops around them held. Only the borrow itself uses a Cell. A binding
+ * that loops do nothing but lend stays in one. */
+static void borrowed_bindings_stay_held(void) {
+    Text printed = held_program(
+        "fn add(a: ref Array<i64>, v: i64) { a.push(v) }\n"
+        "fn viewed(n: i64, c: bool) -> i64 {\n"
+        "    var a: Array<i64> = []\n"
+        "    for (var i = 0; i < n; i++) { a.push(i) }\n"
+        "    if (c) { const v: Slice<i64> = a[:]; return v[0] }\n"
+        "    return len(a)\n"
+        "}\n"
+        "fn written(n: i64) -> i64 {\n"
+        "    var a: Array<i64> = []\n"
+        "    for (var i = 0; i < n; i++) { a.push(i) }\n"
+        "    const w: MutSlice<i64> = a[:]\n"
+        "    for (var i = 0; i < n; i++) { w[i] = 1 }\n"
+        "    for (var i = 0; i < n; i++) { a.push(i) }\n"
+        "    return len(a)\n"
+        "}\n"
+        "fn called(n: i64) -> i64 {\n"
+        "    var a: Array<i64> = []\n"
+        "    for (var i = 0; i < n; i++) { a.push(i) }\n"
+        "    add(ref a, 1)\n"
+        "    for (var i = 0; i < n; i++) { a.push(i) }\n"
+        "    return len(a)\n"
+        "}\n"
+        "fn only(n: i64) -> i64 {\n"
+        "    var a: Array<i64> = []\n"
+        "    for (var i = 0; i < n; i++) { add(ref a, i) }\n"
+        "    return len(a)\n"
+        "}\nprint(viewed(3, true), written(3), called(3), only(3))\n");
+    char *viewed = function_text(&printed, "viewed"), *written = function_text(&printed, "written"),
+        *called = function_text(&printed, "called"), *only = function_text(&printed, "only");
+    CHECK(occurrences(viewed, "array_held_push") == 1 && !strstr(viewed, "cell_new"));
+    CHECK(occurrences(written, "array_held_push") == 2 && occurrences(written, "cell_new") == 1 &&
+        occurrences(written, "cell_take") == 1 && !strstr(written, "cell_read"));
+    CHECK(occurrences(called, "array_held_push") == 2 && occurrences(called, "cell_new") == 1 &&
+        occurrences(called, "cell_take") == 1 && !strstr(called, "cell_read"));
+    const char *lent = strstr(only, "call @");
+    CHECK(lent && occurrences(only, "cell_new") == 1 && strstr(only, "cell_new") < strstr(only, "^b1(") &&
+        occurrences(only, "cell_take") == 1 && strstr(lent, "ret ") > strstr(lent, "cell_take") &&
+        strstr(lent, "cell_take") > strstr(lent, "br ^b1("));
+    free(viewed); free(written); free(called); free(only); free(printed.bytes);
+}
+/* A text grows in place wherever it lives, unless something that runs between
+ * its read and its write can change it. */
+static void text_updates_in_place(void) {
+    Text printed = held_program(
+        "final class H { s: string; init() { this.s = \"\" } }\n"
+        "fn next(i: i64) -> string { return i.toString() }\n"
+        "fn change(h: H) -> string { h.s = \"x\"; return \"y\" }\n"
+        "fn formal(s: ref string, i: i64) { s += next(i) }\n"
+        "fn field(h: H, i: i64) { h.s += \"a\" + i.toString() }\n"
+        "fn changed(h: H) { h.s += change(h) }\n"
+        "const h = H()\nvar t = \"\"\nformal(ref t, 1)\nfield(h, 2)\nchanged(h)\nprint(t, h.s)\n");
+    char *formal = function_text(&printed, "formal"), *field = function_text(&printed, "field"),
+        *changed = function_text(&printed, "changed");
+    CHECK(!strstr(formal, "string_concat"));
+    CHECK(occurrences(field, "string_held_append") == 1 && occurrences(field, "class_string_write") == 2);
+    CHECK(strstr(changed, "string_concat") && !strstr(changed, "string_held_append") && occurrences(changed, "class_string_write") == 1);
+    free(formal); free(field); free(changed); free(printed.bytes);
+}
+
 int main(void) {
+    borrowed_bindings_stay_held();
+    text_updates_in_place();
     module_slot_hands_over();
     loop_invariant_values();
     record_push_cases();

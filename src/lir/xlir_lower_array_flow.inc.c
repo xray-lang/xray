@@ -34,14 +34,21 @@ static uint32_t lower_read_count(const XrXirFunction *f, const XrXirInstruction 
 static uint32_t lower_read_at(const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
     return a < lower_operand_count(f, op) ? lower_operand_at(f, op, a) : (uint32_t)op->immediate;
 }
-static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
+/* A readonly view keeps the owner that its binding names at that moment. */
+static bool lower_borrows_owner(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    return op->op == XR_XIR_RANGE_BORROW && !lower_exclusive_view(c, op->type) &&
+        !xr_xir_range_of_view(c->source->types, f, op);
+}
+static bool lower_array_place_consumer(const Lower *c, const XrXirFunction *f, const XrXirInstruction *operation,
+    uint32_t a) {
+    XrXirOp op = operation->op;
     /* Map edits require their original writable binding. Promoting it would
      * rebuild and retire a temporary Cell at each edit. */
     return a == 0 && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN ||
         op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) ||
         op == XR_XIR_PLACE_READ || op == XR_XIR_PLACE_WRITE || op == XR_XIR_MAP_GET ||
         op == XR_XIR_HASH_LEN || op == XR_XIR_HASH_CONTAINS ||
-        op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES);
+        op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES || lower_borrows_owner(c, f, operation));
 }
 
 /* The state that holds what VALUE names, when no physical Cell does. */
@@ -89,8 +96,9 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
         }
     }
     lower_moved_ref_promotions(f);
-    /* Only identity-free uses may remove a Cell. An ordinary call or a Cell
-     * alias keeps the original binding for its synchronous borrower. */
+    if (!lower_view_loan_inventory(f)) return false;
+    /* Only identity-free uses may remove a Cell. A call or an exclusive view
+     * that borrows the binding gets a Cell for that time alone. */
     for (uint32_t b = 0; b < source->block_count; ++b) if (f->reachable[b]) {
         const XrXirBlock *block = &source->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
@@ -101,13 +109,16 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                 uint32_t value = lower_operand_at(source, op, a);
                 if (f->promoted_arrays[value] && !lower_moved_ref_argument(c, source, op, value)) {
                     bool callable = xr_xir_type_is_callable(c->source->types, lower_binding_contents(c, source, value));
+                    if (lower_lent_binding(c, source, op, a) == value || lower_view_loan(f, op)) continue;
                     if (a || (!lower_state_read(source, op) && op->op != XR_XIR_RELEASE &&
-                        (callable || (op->op != XR_XIR_STRING_APPEND && !lower_array_place_consumer(op->op, a)))))
+                        (callable || (op->op != XR_XIR_STRING_APPEND && !lower_array_place_consumer(c, source, op, a)))))
                         f->promoted_arrays[value] = 0;
                 }
             }
         }
     }
+    if (!lower_loans_worth(f)) return false;
+    lower_view_loans_settle(f);
     return true;
 }
 static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType type) {
@@ -285,7 +296,7 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
             f->use[(size_t)block * f->cell_count + cell] = 1;
     }
     /* A read or write of a whole binding follows its state directly. */
-    if (lower_array_place_consumer(op->op, 0) && !xr_xir_op_reads_binding(source, op) &&
+    if (lower_array_place_consumer(f->owner, source, op, 0) && !xr_xir_op_reads_binding(source, op) &&
         !xr_xir_op_writes_binding(source, op)) {
         uint32_t cell = lower_receiver_state(f, lower_operand_at(source, op, 0));
         if (cell == UINT32_MAX) return;

@@ -12,12 +12,15 @@
  */
 
 /* Ends HELD and leaves its slot empty. */
-static bool lower_owner_drop(LowerFunction *f, uint32_t b, XrLirValue *held) {
+static bool lower_block_drop(LowerFunction *f, XrLirBlock block, XrLirValue *held) {
     XrLirInstruction drop = {.op=lower_drop_operation(lower_value_type(f, *held)), .type=XR_LIR_UNIT,
         .operands=held, .operand_count=1, .source=lower_source(f->owner)};
-    bool good = lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &drop));
+    bool good = lower_build(f->owner, xr_lir_emit_effect(f->owner->module, block, &drop));
     *held = (XrLirValue){0};
     return good;
+}
+static bool lower_owner_drop(LowerFunction *f, uint32_t b, XrLirValue *held) {
+    return lower_block_drop(f, f->blocks[b], held);
 }
 
 /* What an edge carries for a cell that this way gave up: an owner that holds

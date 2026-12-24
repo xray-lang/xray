@@ -1,0 +1,68 @@
+// Appending to a string keeps every other holder of the old text as it was, whatever holds the string that grows.
+final class H {
+    s: string
+    n: i64
+    init(s: string) { this.s = s; this.n = 1 }
+    add(t: string) -> string { this.s += t + this.n.toString(); return this.s }
+    own() { this.s += this.s }
+    nested() { this.s += this.add("n") }
+}
+final class Pair {
+    left: H
+    right: H
+    init() { this.left = H("l"); this.right = H("r") }
+}
+fn bump(h: H) -> string { h.s += "!"; return "<" + h.s + ">" }
+fn field() {
+    const h = H("a")
+    const old = h.s
+    h.s += "b" + 3.toString()
+    const mid = h.s
+    h.s += h.s
+    h.s = h.s + "c"
+    print(old, mid, h.s)
+    h.s += bump(h)
+    print(h.s)
+    print(h.add("z"), h.s)
+    h.own()
+    print(h.s)
+    h.nested()
+    print(h.s)
+    const p = Pair()
+    p.left.s += p.right.s + p.left.s
+    p.right.s += p.left.s
+    const q = p.left
+    q.s += p.left.s
+    p.left.s += q.s
+    print(p.left.s, p.right.s)
+}
+fn twice(s: ref string) -> string { s += "T"; return s + s }
+fn formal(s: ref string, xs: Array<string>) -> string {
+    const old = s
+    s += "1" + len(xs).toString()
+    s += xs[0]
+    s += s
+    s = s + twice(ref s)
+    for (var i = 0; i < 3; i++) { s += xs[i % 2] + i.toString(); s = s + "," }
+    return old
+}
+var g = "g"
+fn touch() -> string { g += "T"; return "t" }
+fn slots() {
+    const old = g
+    g += old + 1.toString()
+    g += touch()
+    g = g + touch()
+    g += g
+    print(old, g)
+}
+fn unicode(s: ref string) { s += "é" + "漢"; s += "\u{1F600}" + 1.5.toString() + true.toString() }
+field()
+var x = "x"
+print(formal(ref x, ["p", "q"]), x)
+slots()
+for (var i = 0; i < 4; i++) { g += i.toString() + ";" }
+print(g)
+var u = ""
+unicode(ref u)
+print(u, len(u))

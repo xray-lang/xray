@@ -54,7 +54,7 @@ typedef struct XrLirSliceIntrinsic {
      * State reads require the exact slot payload and element, not write access.
      * Both Buffer constructors require the governed private storage handle.
      * Other roles consume a Slice and require TYPE_INVALID here. */
-    XrLirType binding_type;
+    XrLirType binding_type; /* the source of a new window: a binding, or an owner that is read as a value */
     bool state_string;
 } XrLirSliceIntrinsic;
 /* NEW(binding,start,limit) receives Source-normalized Array bounds.

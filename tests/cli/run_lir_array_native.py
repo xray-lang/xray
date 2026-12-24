@@ -426,7 +426,8 @@ def main() -> None:
             assert sorted(re.findall(r"xrt_managed_home_clear\(&xrl_owner(\d+)\)", read)) == ["0", "1"]
             change, = (body for body in bodies if "xrt_native_array_held_update_owner(" in body)
             assert "xrl_pending" not in change and change.count("if (!xrl_frame)") == 1
-            assert change.index("xrl_enter_payload(") < change.index("xrt_managed_home_take(&p0)")
+            entered, = re.finditer(r"xrl_enter_(?:payload|locations)\(", change)
+            assert entered.start() < change.index("xrt_managed_home_take(&p0)")
             assert "xrt_managed_drop(p" not in change and "xrt_managed_home_clear(&p" not in change
             assert change.count("xrt_managed_frame_leave(") == 1
             assert change.index("xrt_managed_home_take(&p1)") < change.index("xrt_managed_frame_leave(")

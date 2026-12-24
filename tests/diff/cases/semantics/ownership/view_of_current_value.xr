@@ -1,0 +1,57 @@
+// A readonly view shows the value that its binding holds when the view is made.
+fn after(n: i64) -> i64 {
+    var a: Array<i64> = []
+    for (var i = 0; i < n; i++) { a.push(i) }
+    const v: Slice<i64> = a[1:4]
+    const seen = v[0] * 1000 + len(v) * 100
+    a.push(100)
+    a[1] = 50
+    return seen + a[1] + len(a)
+}
+fn never(c: bool) -> i64 {
+    var a: Array<i64> = []
+    for (var i = 0; i < 10; i++) { a.push(i) }
+    if (c) {
+        const v: Slice<i64> = a[:]
+        return v[9]
+    }
+    a.push(7)
+    return len(a) * 10 + a[10]
+}
+fn each(n: i64) -> i64 {
+    var a: Array<i64> = []
+    var total = 0
+    for (var i = 0; i < n; i++) {
+        a.push(i)
+        const v: Slice<i64> = a[:]
+        total += v[0] + len(v)
+        a[0] = 9
+    }
+    return total
+}
+fn text() -> string {
+    var s = ""
+    const w = ["ab", "c"]
+    for (var i = 0; i < 5; i++) { s += w[i & 1] }
+    const b = s.bytes()
+    const last = b[4]
+    s += "z"
+    return "${last} ${s}"
+}
+fn pick(c: bool) -> i64 {
+    var a: Array<i64> = [1, 2]
+    var b: Array<i64> = [3]
+    a.push(4)
+    b.push(5)
+    if (c) {
+        const v: Slice<i64> = b[:]
+        return v[1] * 10 + len(v)
+    }
+    const v: Slice<i64> = a[:]
+    return v[2] * 10 + len(v)
+}
+print(after(6))
+print(never(true), never(false))
+print(each(4))
+print(text())
+print(pick(true), pick(false))

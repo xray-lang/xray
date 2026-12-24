@@ -418,7 +418,7 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
             uint32_t input = v->operands[0];
             if (role.operation == XR_LIR_SLICE_OP_MUT_MOVE) flow->scratch[flow->values[input] - 1] = 1;
             if (role.operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || role.operation == XR_LIR_SLICE_OP_BUFFER_NEW ||
-                role.binding_type == XR_LIR_STRING)
+                role.binding_type == XR_LIR_STRING || role.binding_type == XR_LIR_ARRAY)
                 flow->roots[row] = (LirSliceRoot){LIR_SLICE_ROOT_LOCAL,input};
             else if (role.operation != XR_LIR_SLICE_OP_NEW && role.operation != XR_LIR_SLICE_OP_MUT_NEW)
                 flow->roots[row] = flow->roots[flow->values[input] - 1];

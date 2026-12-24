@@ -404,7 +404,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
                 XrtValueKind kind=rbc_value_kind(state->module,code,access.result);
                 binding=rbc_value_flow_reference(state,code,args[0],
                     string ? XRT_VALUE_STRING : kind==XRT_VALUE_SLICE_I64 ? XRT_VALUE_ARRAY_I64 : XRT_VALUE_ARRAY_U8,false);
-            } else if (access.source==XR_LIR_STRING) {
+            } else if (access.source==XR_LIR_STRING || access.source==XR_LIR_ARRAY) {
                 binding=rbc_value_flow_read(state,code,args[0],&incoming);
             } else binding=rbc_value_flow_binding(state,code,args[0],false);
             if (!binding || (!string &&

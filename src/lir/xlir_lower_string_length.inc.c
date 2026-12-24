@@ -99,7 +99,7 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
             uint32_t view = shape.at[3];
             bool temporary = root->op == XR_XIR_LOCAL_NEW;
             bool length = next->op == XR_XIR_ARRAY_LEN && next->args[0] == f->parameter_count + view;
-            if (!length && (!temporary || !b)) continue;
+            if (!length) continue;
             if (!plan) {
                 if (!c->byte_lengths) c->byte_lengths = lower_alloc(c, c->source->function_count,
                     sizeof(*c->byte_lengths));
@@ -111,20 +111,7 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
             }
             if (temporary && plan[at].uses != 1) continue;
             bool first = plan[shape.at[1]].uses == 1, second = plan[shape.at[2]].uses == 1;
-            if (!length || plan[view].uses != 1) {
-                if (temporary && b) {
-                    /* This Cell is only the checked view's synthetic root.
-                     * The immutable String can supply the same keeper inside
-                     * the block without creating a frame-owned Cell. */
-                    plan[at].omit = true;
-                    plan[shape.at[1]].omit = first;
-                    plan[shape.at[2]].omit = second;
-                    plan[view].receiver = root->args[0] + 1; /* Zero means no direct receiver. */
-                    plan[view].ends = true;
-                    lower_byte_length_receiver(f, plan, &shape, view, root->args[0]);
-                }
-                continue;
-            }
+            if (plan[view].uses != 1) continue;
             /* The temporary's input is alive where the temporary is made.
              * An existing binding keeps the snapshot that was read from it. */
             uint32_t anchor = temporary ? at : view;
@@ -145,12 +132,11 @@ static const LowerByteLength *lower_byte_length_plan(const Lower *c) {
     return c->byte_lengths ? c->byte_lengths[c->function] : NULL;
 }
 
-/* Whether VALUE is the Cell under a view that reads the String itself. */
+/* Whether VALUE is the binding under a view whose length reads the String itself. */
 static bool lower_byte_length_elided_root(const LowerByteLength *plan, const XrXirFunction *f, uint32_t value) {
     if (!plan || value < f->parameter_count) return false;
     uint32_t at = value - f->parameter_count;
-    return at < f->instruction_count && f->instructions[at].op == XR_XIR_LOCAL_NEW &&
-        (plan[at].omit || plan[at].consumer);
+    return at < f->instruction_count && f->instructions[at].op == XR_XIR_LOCAL_NEW && plan[at].consumer;
 }
 
 static bool lower_byte_length_elided_view(const LowerByteLength *plan, const XrXirFunction *f, uint32_t value) {

@@ -1,0 +1,105 @@
+// An exclusive view borrows its binding only until the last use of the view, on every way through the function.
+enum Bad { No }
+fn plain(n: i64) throws(Bad) -> i64 { if (n > 100) { throw Bad.No }; return n }
+fn loopIn() -> string {
+    var b: Array<i64> = []
+    for (var i = 0; i < 5; i++) { b.push(i) }
+    const w: MutSlice<i64> = b[:]
+    for (var i = 0; i < len(w); i++) { w[i] = w[i] * 10 }
+    b.push(99)
+    return b.toString()
+}
+fn loopAround(n: i64) -> string {
+    var b: Array<i64> = [0]
+    for (var i = 0; i < n; i++) {
+        b.push(i)
+        const w: MutSlice<i64> = b[:]
+        if (i % 2 == 0) { w[i] = -1 } else { w[0] = w[0] + 1 }
+        b.push(0)
+    }
+    return b.toString()
+}
+fn branch(c: bool) -> i64 {
+    var b: Array<i64> = [1, 2, 3]
+    const w: MutSlice<i64> = b[:]
+    if (c) { return len(b) * 100 }
+    w[1] = 20
+    return b[1] + len(b)
+}
+fn early(n: i64) -> i64 {
+    var b: Array<i64> = [5, 6]
+    b.push(7)
+    const w: MutSlice<i64> = b[:]
+    for (var i = 0; i < n; i++) {
+        if (w[i] == 6) { break }
+        w[i] = 0
+    }
+    b.push(1)
+    return b[0] * 1000 + b[1] * 100 + b[2] * 10 + len(b)
+}
+fn across() -> string {
+    var b: Array<i64> = [0, 0]
+    b.push(1)
+    const w: MutSlice<i64> = b[:]
+    var out = ""
+    try { w[0] = plain(5); w[1] = plain(500) } catch (e) { out = "caught " }
+    b.push(2)
+    return out + b.toString()
+}
+fn acrossUsed() -> string {
+    var b: Array<i64> = [0, 0]
+    b.push(1)
+    const w: MutSlice<i64> = b[:]
+    var out = ""
+    try { w[0] = plain(5); w[1] = plain(500) } catch (e) { w[1] = 8; out = "caught " }
+    w[2] = 9
+    b.push(2)
+    return out + b.toString()
+}
+fn moved() -> string {
+    var b: Array<u8> = [1, 2, 3]
+    const w: MutSlice<u8> = b[:]
+    w[0] = 9
+    w[1] = 8
+    b.push(4)
+    return b.toString()
+}
+fn unused() -> i64 {
+    var b: Array<i64> = [1]
+    b.push(2)
+    const w: MutSlice<i64> = b[:]
+    b.push(3)
+    return len(b)
+}
+fn shared() -> string {
+    var b: Array<i64> = [1, 2]
+    b.push(3)
+    const keep = b
+    const w: MutSlice<i64> = b[:]
+    w[0] = 100
+    const after = b
+    return "${keep.toString()} ${after.toString()}"
+}
+fn twice() -> string {
+    var a: Array<i64> = [1]
+    var b: Array<i64> = [2]
+    const x: MutSlice<i64> = a[:]
+    const y: MutSlice<i64> = b[:]
+    x[0] = y[0]
+    y[0] = 7
+    a.push(3)
+    b.push(4)
+    const z: MutSlice<i64> = a[:]
+    z[1] = 5
+    return a.toString() + b.toString()
+}
+print(loopIn())
+print(loopAround(6))
+print(branch(true), branch(false))
+print(early(2), early(1))
+print(across())
+print(acrossUsed())
+print(moved())
+print(unused())
+print(shared())
+print(twice())
