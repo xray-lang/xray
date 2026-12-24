@@ -147,10 +147,16 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         c_format(c,"    v%" PRIu32 " = (int64_t)((const XrtArrayBacking *)",v->result);
         c_value(c,v->operands[0]); c_text(c,")->capacity;\n"); return;
     }
-    if (shape->operation == XR_LIR_ARRAY_OP_NEW) {
+    if (shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY) {
         c_values_ensure(c,source);
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_frame_home_store(c,home->first_owner);
+        if (shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY) {
+            c_format(c,"xrt_native_array_inline_with_capacity(&xrl_value_image, UINT32_C(%" PRIu32 "), ",home->type);
+            c_value(c,v->operands[0]);
+            c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
+            return;
+        }
         c_format(c,"xrt_native_array_inline_create(&xrl_value_image, UINT32_C(%" PRIu32 "), ",home->type);
         if (!v->operand_count) c_text(c,"NULL");
         else {

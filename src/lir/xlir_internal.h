@@ -149,6 +149,14 @@ typedef struct XrLirLiteralData {
 } XrLirLiteralData;
 XrLirStatus xr_lir_error_literal(XrLirModule *, XrLirType, XrLirLiteral *);
 bool xr_lir_error_literal_matches(const XrLirModule *, XrLirType, uint32_t literal);
+/* The inline catalog stores NEW through PUSH and then the operations that only
+ * some programs use. Repeat and display have no slot in this compact index. */
+enum {
+    XR_LIR_INLINE_ARRAY_CAPACITY_SLOT = XR_LIR_ARRAY_OP_PUSH,
+    XR_LIR_INLINE_ARRAY_WITH_CAPACITY_SLOT,
+    XR_LIR_INLINE_ARRAY_VACATE_SLOT,
+    XR_LIR_INLINE_ARRAY_SLOTS
+};
 typedef struct XrLirTypeData {
     XrLirTypeView shape;
     uint32_t inline_array_ordinal;
@@ -159,11 +167,12 @@ typedef struct XrLirTypeData {
     const XrLirRecordField *fields;
     const XrLirSumVariant *variants;
     uint32_t variant_count;
-    bool needs_inline_capacity; /* Install the exact reader only for a queried row. */
+    /* The rows of an inline Array that only a program using them installs. */
+    bool needs_inline_capacity, needs_inline_with_capacity;
     bool needs_inline_vacate; /* A part of a row is edited or lent. */
     XrLirRecordIdentity record;
     uint32_t *record_names, record_name_capacity;
-    uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH + 2];
+    uint32_t inline_array_operations[XR_LIR_INLINE_ARRAY_SLOTS];
     bool inline_display;
     bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
@@ -171,12 +180,13 @@ typedef struct XrLirTypeData {
     bool callback_arm; /* At least one variant stores a persistent closure. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
-/* The inline catalog stores NEW through PUSH, a single capacity reader and the
- * operation that empties a row. Repeat and display have no slot in this
- * compact index. */
 static inline uint32_t xr_lir_inline_array_slot(XrLirArrayOperation operation) {
-    if (operation == XR_LIR_ARRAY_OP_VACATE) return XR_LIR_ARRAY_OP_PUSH + 1;
-    return operation == XR_LIR_ARRAY_OP_CAPACITY ? XR_LIR_ARRAY_OP_PUSH : (uint32_t)operation - 1;
+    switch (operation) {
+    case XR_LIR_ARRAY_OP_CAPACITY: return XR_LIR_INLINE_ARRAY_CAPACITY_SLOT;
+    case XR_LIR_ARRAY_OP_WITH_CAPACITY: return XR_LIR_INLINE_ARRAY_WITH_CAPACITY_SLOT;
+    case XR_LIR_ARRAY_OP_VACATE: return XR_LIR_INLINE_ARRAY_VACATE_SLOT;
+    default: return (uint32_t)operation - 1;
+    }
 }
 typedef struct XrLirDeclarationIndex {
     uint32_t *slots;

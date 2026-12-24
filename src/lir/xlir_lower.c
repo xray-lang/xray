@@ -2794,6 +2794,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         XrLirType element = lower_array_element(c, xr_xir_place_type(c->source->types, f, op->args[0]));
         if (xr_lir_inline_array_ordinal(c->module, element))
             c->module->types[element - XR_LIR_TYPE_COUNT].needs_inline_capacity = true;
+    } else if (op->op == XR_XIR_ARRAY_WITH_CAPACITY) {
+        XrLirType element = lower_array_element(c, op->type);
+        if (xr_lir_inline_array_ordinal(c->module, element))
+            c->module->types[element - XR_LIR_TYPE_COUNT].needs_inline_with_capacity = true;
     }
     c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload) ||
         lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);

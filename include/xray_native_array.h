@@ -165,6 +165,8 @@ XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *, int64_t
  * before the first append. A negative or oversized capacity is a failure, not
  * an empty Array. */
 XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_inline_with_capacity(const XrtValueImage *, uint32_t type,
+    int64_t capacity, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_string_copy_bytes(const XrtStringBacking *, uint32_t source_id);
 XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingArrayKind, uint32_t source_id);
 /* Return the complete candidate. The caller publishes it to the checked place

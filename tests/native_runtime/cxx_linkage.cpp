@@ -28,6 +28,7 @@ int main() {
     every = linked(xrt_native_parallel_map_into_scalar) && every;
     every = linked(xrt_native_array_create) && every;
     every = linked(xrt_native_array_inline_create) && every;
+    every = linked(xrt_native_array_inline_with_capacity) && every;
     every = linked(xrt_native_array_inline_class_append) && every;
     every = linked(xrt_native_array_inline_aggregate_append) && every;
     every = linked(xrt_native_array_json_append) && every;

@@ -3,14 +3,14 @@
 // the receiver has when the call starts.
 
 export fn map<T, U>(xs: Array<T>, callback: fn(item: T, index: i64) -> U) -> Array<U> {
-    var out: Array<U> = []
+    var out = Array<U>.withCapacity(len(xs))
     for (i in 0..len(xs)) { out.push(callback(xs[i], i)) }
     return out
 }
 
 // @brief map
 export fn mapItems<T, U>(xs: Array<T>, callback: fn(item: T) -> U) -> Array<U> {
-    var out: Array<U> = []
+    var out = Array<U>.withCapacity(len(xs))
     for (i in 0..len(xs)) { out.push(callback(xs[i])) }
     return out
 }
@@ -98,7 +98,7 @@ export fn contains<T: Equal>(xs: Array<T>, value: T) -> bool {
 }
 
 export fn entries<T>(xs: Array<T>) -> Array<(i64, T)> {
-    var out: Array<(i64, T)> = []
+    var out = Array<(i64, T)>.withCapacity(len(xs))
     for (i in 0..len(xs)) { out.push((i, xs[i])) }
     return out
 }

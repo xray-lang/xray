@@ -1,0 +1,4 @@
+struct Row { text: string }
+fn make(capacity: i64) -> Array<Row> { return Array<Row>.withCapacity(capacity) }
+print(len(make(2)))
+print(len(make(-1)))

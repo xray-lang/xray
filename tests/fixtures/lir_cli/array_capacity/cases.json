@@ -12,7 +12,9 @@
     "exit": 0,
     "stdout": "1 0 true\n2 0 owned\ntrue 3\n",
     "stderr": "",
-    "c_count": {"xrt_native_array_with_capacity(": 3}
+    "c_count": {
+      "xrt_native_array_with_capacity(": 3
+    }
   },
   "capacity_context_negative": {
     "exit": 1,
@@ -23,7 +25,9 @@
     "exit": 0,
     "stdout": "[42]\n",
     "stderr": "",
-    "c_count": {"xrt_native_array_with_capacity(": 0}
+    "c_count": {
+      "xrt_native_array_with_capacity(": 0
+    }
   },
   "capacity_no_owner": {
     "source_error": ":1:14: error: E0357: this generic type needs its type arguments here"
@@ -73,7 +77,18 @@
     "stderr": ""
   },
   "capacity_inline_element": {
-    "lowering_error": ":7:5: Array.withCapacity for an inline element is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "0 true\n5 4\npoints 0 true\n1 4 true\nrows 0 true\nab\nlabels 0 true\ntrue\nshapes 0 true\ntext\npairs 0 true\n7 seven\nnested 0 true\ninner\nmaps 0 true\n9\nmaybe 0 true\ntrue 4\n0\n13 13\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_array_with_capacity(": 0,
+      "xrt_native_array_inline_with_capacity(": 11
+    }
+  },
+  "capacity_inline_negative": {
+    "exit": 1,
+    "stdout": "0\n",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "capacity_inline_read": {
     "exit": 0,

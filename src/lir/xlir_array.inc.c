@@ -237,7 +237,7 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
             entry->parameters[0] == XR_LIR_ARRAY_CELL && entry->parameters[1] == XR_LIR_I64 &&
             entry->result == XR_LIR_UNIT;
     if (xr_lir_inline_array_ordinal(m, element) && !inline_mutation && shape->operation != XR_LIR_ARRAY_OP_CAPACITY &&
-        (shape->operation < XR_LIR_ARRAY_OP_NEW || shape->operation > XR_LIR_ARRAY_OP_GET))
+        shape->operation != XR_LIR_ARRAY_OP_WITH_CAPACITY && (shape->operation < XR_LIR_ARRAY_OP_NEW || shape->operation > XR_LIR_ARRAY_OP_GET))
         return false;
     if (shape->operation == XR_LIR_ARRAY_OP_NEW)
         return shape->variadic && entry->result == XR_LIR_ARRAY && entry->parameter_count == 1 &&
@@ -348,7 +348,7 @@ XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *m, XrLirType eleme
         if (element == XR_LIR_STRING) *id = m->array_string_vacate;
     } else if (family == UINT32_MAX) {
         if (operation > XR_LIR_ARRAY_OP_GET && operation != XR_LIR_ARRAY_OP_CAPACITY &&
-            operation != XR_LIR_ARRAY_OP_VACATE &&
+            operation != XR_LIR_ARRAY_OP_WITH_CAPACITY && operation != XR_LIR_ARRAY_OP_VACATE &&
             !xr_lir_inline_array_mutation_element(m, element, operation))
             return XR_LIR_UNSUPPORTED;
         uint32_t index = m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[xr_lir_inline_array_slot(operation)];
@@ -487,7 +487,8 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
     for (uint32_t t = 0; t < m->type_count; ++t) {
         XrLirType element = XR_LIR_TYPE_COUNT + t;
         inline_rows += lir_inline_array_operation_count(m, element) + xr_lir_inline_array_row_append(m, element) +
-            (m->types[t].inline_array_ordinal && m->types[t].needs_inline_capacity) + m->types[t].needs_inline_vacate;
+            (m->types[t].inline_array_ordinal && m->types[t].needs_inline_capacity) +
+            m->types[t].needs_inline_with_capacity + m->types[t].needs_inline_vacate;
     }
     if (inline_rows > UINT32_MAX - catalog - 1 - count) return XR_LIR_INVALID_ARGUMENT;
     uint32_t rows = catalog + (uint32_t)inline_rows;
@@ -590,8 +591,9 @@ static XrLirStatus lir_array_catalog(XrLirModule *m, const XrLirRegistry *extra)
     }
     for (uint32_t t = 0; t < m->type_count; ++t) {
         XrLirType element = XR_LIR_TYPE_COUNT + t;
-        const XrLirArrayOperation last[] = {XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_VACATE};
-        const bool wanted[] = {xr_lir_inline_array_row_append(m, element), m->types[t].needs_inline_vacate};
+        const XrLirArrayOperation last[] = {XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_WITH_CAPACITY, XR_LIR_ARRAY_OP_VACATE};
+        const bool wanted[] = {xr_lir_inline_array_row_append(m, element), m->types[t].needs_inline_with_capacity,
+            m->types[t].needs_inline_vacate};
         for (uint32_t op = 0; op < sizeof(wanted) / sizeof(*wanted); ++op) {
             if (!wanted[op]) continue;
             while (used[next]) ++next;
