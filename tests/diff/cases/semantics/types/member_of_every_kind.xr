@@ -1,0 +1,138 @@
+// A struct, a class, a tuple and a variant keep the same values as members:
+// enums with a payload, and Arrays of whatever an Array holds.
+struct Point {
+    x: i64
+    name: string?
+}
+class Item {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+enum Token {
+    End,
+    Word { text: string },
+    Number { value: i64 }
+}
+
+struct Row {
+    token: Token
+    maybe: Token?
+    points: Array<Point>
+    gaps: Array<Point?>
+    items: Array<Item?>
+    pairs: Array<(i64, string)>
+    grid: Array<Array<bool>>
+    calls: Array<(fn(i64) -> i64)?>
+    places: Map<string, Point>
+}
+
+class Page {
+    row: Row
+    token: Token
+    history: Array<Token>
+    grid: Array<Array<string>>
+    places: Map<string, Point>
+    init(row: Row) {
+        this.row = row
+        this.token = row.token
+        this.history = []
+        this.grid = [["a"], []]
+        this.places = {}
+    }
+    turn(token: Token) {
+        this.history.push(this.token)
+        this.token = token
+    }
+}
+
+enum Part {
+    None,
+    Rows { rows: Array<Row>, label: string },
+    Tokens { tokens: Array<Token?>, grid: Array<Array<(i64, string)>> },
+    Places { places: Map<string, Point> }
+}
+
+fn text(token: Token?) -> string {
+    if (token == null) { return "-" }
+    return match (token) {
+        Token.End => "end",
+        Token.Word { text } => text,
+        Token.Number { value } => string(value)
+    }
+}
+
+fn row(n: i64) -> Row {
+    return Row{
+        token: Token.Number { value: n },
+        maybe: n > 1 ? Token.Word { text: "w" + string(n) } : null,
+        points: [Point{ x: n, name: null }],
+        gaps: [null, Point{ x: n, name: "g" + string(n) }],
+        items: [Item(n), null],
+        pairs: [(n, "p" + string(n))],
+        grid: [[true, false], [n > 1]],
+        calls: [null, (x: i64) => x * n],
+        places: { "at": Point{ x: n, name: "m" + string(n) } }
+    }
+}
+
+fn show(value: Row) {
+    print(text(value.token), text(value.maybe), value.points[0].x, value.gaps[0] == null, value.gaps[1]?.name ?? "?",
+        value.items[0]?.n ?? -1, value.pairs[0][1], value.grid[1][0], value.calls[1]?.(10) ?? -1, len(value.places))
+}
+
+fn structs() {
+    var first = row(1)
+    const before = first
+    first.token = Token.Word { text: "new" }
+    first.maybe = Token.End
+    first.points[0].x = 50
+    first.gaps[1] = null
+    first.items[0] = null
+    first.pairs[0] = (9, "z")
+    first.grid[1][0] = true
+    first.calls[1] = null
+    show(before)
+    show(first)
+}
+
+fn objects() {
+    const page = Page(row(2))
+    page.turn(Token.End)
+    page.turn(Token.Word { text: "last" })
+    page.row.token = Token.Number { value: 77 }
+    page.grid[1].push("b")
+    page.places = page.row.places
+    print(text(page.token), len(page.history), text(page.history[0]), text(page.history[1]))
+    print(page.grid[1][0], len(page.places), text(page.row.token))
+    show(page.row)
+}
+
+fn describe(part: Part) -> string {
+    return match (part) {
+        Part.None => "none",
+        Part.Rows { rows, label } => label + string(len(rows)) + text(rows[0].token),
+        Part.Tokens { tokens, grid } => text(tokens[0]) + text(tokens[1]) + grid[0][0][1],
+        Part.Places { places } => "places " + string(len(places))
+    }
+}
+
+fn variants() {
+    const parts = [
+        Part.None,
+        Part.Rows { rows: [row(3), row(4)], label: "rows " },
+        Part.Tokens { tokens: [null, Token.Number { value: 6 }], grid: [[(1, "cell")]] },
+        Part.Places { places: row(5).places }
+    ]
+    for (part in parts) { print(describe(part)) }
+}
+
+fn tuples() {
+    const pair = (Token.Word { text: "t" }, [Point{ x: 8, name: "e" }], [[1, 2], [3]], row(1).maybe)
+    const (token, points, grid, missing) = pair
+    print(text(token), points[0].name ?? "?", len(grid[0]) + len(grid[1]), text(missing), text(pair[0]))
+}
+
+structs()
+objects()
+variants()
+tuples()

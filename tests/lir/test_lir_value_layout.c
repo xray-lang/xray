@@ -583,8 +583,10 @@ static void inline_array_layouts(void) {
     LIR(xr_lir_array_operation(module,integers,XR_LIR_ARRAY_OP_NEW,&integer_new));
     LIR(xr_lir_array_operation(module,floats,XR_LIR_ARRAY_OP_NEW,&float_new));
     CHECK(integer_new != float_new);
-    uint32_t write = 0;
-    CHECK(xr_lir_array_operation(module,integers,XR_LIR_ARRAY_OP_SET,&write) == XR_LIR_UNSUPPORTED && !write);
+    uint32_t integer_set = 0, float_set = 0;
+    LIR(xr_lir_array_operation(module,integers,XR_LIR_ARRAY_OP_SET,&integer_set));
+    LIR(xr_lir_array_operation(module,floats,XR_LIR_ARRAY_OP_SET,&float_set));
+    CHECK(integer_set != float_set);
     LIR(xr_lir_module_finish(module,NULL));
 
     Owner owner; owner_new(&owner,SIZE_MAX);

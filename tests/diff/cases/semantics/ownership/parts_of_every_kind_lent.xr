@@ -1,0 +1,114 @@
+// The parts of values in fields and elements are lent, whatever kind they have.
+enum Mark {
+    None,
+    Named { name: string, call: fn(i64) -> i64 },
+    Listed { names: Array<string> }
+}
+
+struct Part {
+    name: string
+    maybe: string?
+    mark: Mark
+    pair: (string, i64)
+    call: (fn(i64) -> i64)?
+    grid: Array<Array<i64>>
+    counts: Map<string, i64>
+    marks: Array<Mark>
+}
+
+class Box {
+    part: Part
+    parts: Array<Part>
+    maybe: Part?
+    mark: Mark
+    pair: (string, i64)
+    init() {
+        this.part = part("a")
+        this.parts = [part("b"), part("c")]
+        this.maybe = part("d")
+        this.mark = Mark.None
+        this.pair = ("p", 1)
+    }
+}
+
+fn part(name: string) -> Part {
+    return Part{name: name, maybe: null, mark: Mark.None, pair: ("${name}p", 1), call: null, grid: [[1]], counts: {},
+        marks: [Mark.None]}
+}
+
+fn grow(text: ref string) { text += "+" }
+fn choose(text: ref string?) { text = "chosen ${text ?? "none"}" }
+fn mark(value: ref Mark, name: string) {
+    value = match (value) {
+        Mark.None => Mark.Named{name: name, call: fn(n: i64) -> i64 { return n + len(name) }},
+        Mark.Named{name, call} => Mark.Listed{names: [name, "l"]},
+        Mark.Listed{names} => Mark.None
+    }
+}
+fn second(pair: ref (string, i64)) { pair = ("${pair[0]}!", pair[1] + 1) }
+fn install(call: ref (fn(i64) -> i64)?, by: i64) { call = fn(n: i64) -> i64 { return n * by } }
+fn deepen(grid: ref Array<Array<i64>>) { grid.push([len(grid), 7]) }
+fn count(counts: ref Map<string, i64>, key: string) { counts[key] = (counts.get(key) ?? 0) + 1 }
+fn more(marks: ref Array<Mark>) { marks.push(Mark.Listed{names: ["m"]}) }
+
+fn every(part: ref Part, step: i64) {
+    grow(ref part.name)
+    choose(ref part.maybe)
+    mark(ref part.mark, part.name)
+    second(ref part.pair)
+    install(ref part.call, step)
+    deepen(ref part.grid)
+    count(ref part.counts, "k")
+    more(ref part.marks)
+}
+
+fn text(value: Mark) -> string {
+    return match (value) {
+        Mark.None => "none",
+        Mark.Named{name, call} => "${name}:${call(10)}",
+        Mark.Listed{names} => names.join("/")
+    }
+}
+
+fn show(part: Part) {
+    var called = -1
+    if (part.call != null) { called = part.call!(5) }
+    print(part.name, part.maybe ?? "-", text(part.mark), part.pair[0], part.pair[1], called, len(part.grid),
+        part.grid[len(part.grid) - 1], part.counts.get("k") ?? 0, len(part.marks))
+}
+
+fn run() {
+    const box = Box()
+    grow(ref box.part.name)
+    choose(ref box.part.maybe)
+    mark(ref box.part.mark, "x")
+    second(ref box.part.pair)
+    install(ref box.part.call, 3)
+    deepen(ref box.part.grid)
+    count(ref box.part.counts, "k")
+    more(ref box.part.marks)
+    show(box.part)
+    every(ref box.part, 4)
+    show(box.part)
+    grow(ref box.parts[1].name)
+    choose(ref box.parts[1].maybe)
+    mark(ref box.parts[1].mark, "y")
+    second(ref box.parts[1].pair)
+    install(ref box.parts[1].call, 5)
+    deepen(ref box.parts[1].grid)
+    count(ref box.parts[1].counts, "k")
+    more(ref box.parts[1].marks)
+    show(box.parts[0])
+    show(box.parts[1])
+    every(ref box.parts[1], 6)
+    show(box.parts[1])
+    mark(ref box.mark, "z")
+    second(ref box.pair)
+    print(text(box.mark), box.pair[0], box.pair[1])
+    var local = part("l")
+    every(ref local, 2)
+    every(ref local, 3)
+    show(local)
+}
+
+run()

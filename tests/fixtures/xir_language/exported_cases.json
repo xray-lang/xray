@@ -8,7 +8,7 @@
     "negativeReserve": {"call": "negativeReserve()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"}
   },
   "xir_array_entries/matrix7/root.xr": {
-    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": "", "lowering_refusal": "root.xr:20:11: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet"},
+    "checkPayload": {"call": "checkPayload()", "stdout": "", "stderr": ""},
     "fatalDivide": {"call": "fatalDivide()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"}
   },
   "xir_array_resize/matrix7/root.xr": {

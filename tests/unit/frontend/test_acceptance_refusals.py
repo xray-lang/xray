@@ -117,9 +117,9 @@ class RefusalTests(unittest.TestCase):
                     refusals.verify_emission(item, generated, root, compiler(root))
 
     def test_reviewed_inventory_and_exact_four_commands_on_both_compilers(self):
-        self.assertEqual(len(refusals.RULES), 18)
+        self.assertEqual(len(refusals.RULES), 17)
         self.assertEqual(Counter(": error:" in r["current"] for r in refusals.RULES.values()),
-                         {True: 15, False: 3})
+                         {True: 15, False: 2})
         self.assertEqual(refusals.RULES[SOURCE]["prior"],
                          ":1:44: error: E0352: this value has another type than this place needs")
         self.assertEqual(refusals.RULES[SOURCE]["current"],
@@ -152,7 +152,7 @@ class RefusalTests(unittest.TestCase):
         after = gate.runner.summarize(rows)
         self.assertEqual((before["programs"], before["check"]), (0, 0))
         self.assertCountEqual(before["supplemental"], refusals.RULES)
-        self.assertEqual((after["programs"], after["check"]), (18, 3))
+        self.assertEqual((after["programs"], after["check"]), (17, 2))
         self.assertEqual(after["supplemental"], [])
         for totals in (before, after):
             for name in ("vm", "build", "native", "agreement", "equal", "semantic_pairs"):

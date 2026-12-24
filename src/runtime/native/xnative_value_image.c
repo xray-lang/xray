@@ -134,7 +134,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             return false;
         uint32_t record_flags = type->flags &
             (XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS | XRT_VALUE_RECORD_ARRAY_ROWS |
-                XRT_VALUE_RECORD_ENUM_TAGS);
+                XRT_VALUE_RECORD_ENUM_FIELDS);
         if (record_flags && (type->kind != XRT_VALUE_RECORD || type->flags != record_flags))
             return false;
         if ((type->flags & XRT_VALUE_INLINE_DISPLAY) && !xrt_value_image_inline_display_shape(image, i))
@@ -203,7 +203,7 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
         .signature={type->parameter_count ? scratch->parameters : NULL, type->parameter_count,
             image_dependency(set, type->result), type->flags & ~(uint32_t)(XRT_VALUE_INLINE_DISPLAY |
                 XRT_VALUE_NET_HANDLE | XRT_VALUE_TASK_LOCAL_KEY | XRT_VALUE_RECORD_SCALAR_OPTIONALS | XRT_VALUE_RECORD_JSON_FIELDS |
-                XRT_VALUE_RECORD_ARRAY_ROWS | XRT_VALUE_RECORD_ENUM_TAGS |
+                XRT_VALUE_RECORD_ARRAY_ROWS | XRT_VALUE_RECORD_ENUM_FIELDS |
                 XRT_VALUE_CONTEXT_SNAPSHOT),
             type->throws != 0},
         .entry={type->entry_ordinal, image_dependency(set, type->entry_signature)},
@@ -214,7 +214,7 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
         .record_scalar_optionals=(type->flags & XRT_VALUE_RECORD_SCALAR_OPTIONALS)!=0,
         .record_json_fields=(type->flags & XRT_VALUE_RECORD_JSON_FIELDS)!=0,
         .record_array_rows=(type->flags & XRT_VALUE_RECORD_ARRAY_ROWS)!=0,
-        .record_enum_tags=(type->flags & XRT_VALUE_RECORD_ENUM_TAGS)!=0,
+        .record_enum_fields=(type->flags & XRT_VALUE_RECORD_ENUM_FIELDS)!=0,
         .json_scalar=xrt_value_image_json_scalar(type)};
     if (type->kind == XRT_VALUE_FUNCTION || type->kind == XRT_VALUE_ENVIRONMENT) spec.code = code;
     return spec;
