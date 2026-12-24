@@ -59,3 +59,9 @@ FieldCountMismatch 5 line 2
 FieldLimitExceeded 1048576
 plain," blank","tab~"|"a""b""","é,ü",""""""|,"line|break","BOMmark"|"^",#,x y|
 true true
+2 false
+2 false
+2 true
+1 true
+1 true
+; D,\ 2
