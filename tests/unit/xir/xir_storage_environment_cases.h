@@ -70,11 +70,12 @@ static void storage_environment_guard_case(const char *name, XrXirType captured,
         {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_CONSTRUCTED_TYPE_BASE, .element=XR_XIR_NEVER,
             .flags=XR_XIR_CALLABLE_ROOT_UNRESOLVED},
         {.kind=XR_XIR_TYPE_CALLABLE, .result=XR_XIR_UNIT, .element=XR_XIR_NEVER,
-            .flags=XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_C_ABI}
+            .flags=XR_XIR_CALLABLE_ROOT_NONE | XR_XIR_CALLABLE_NO_SUSPEND | XR_XIR_CALLABLE_C_ABI},
+        {.kind=XR_XIR_TYPE_CELL, .element=XR_XIR_CONSTRUCTED_TYPE_BASE}
     };
     XrXirCallableParameter tuple = {.type=XR_XIR_CONSTRUCTED_TYPE_BASE + 1};
     nodes[3].parameters = &tuple; nodes[3].parameter_count = 1;
-    XrXirTypes types = {.nodes=nodes, .count=7};
+    XrXirTypes types = {.nodes=nodes, .count=8};
     XrXirType outer_type = kind == STORAGE_ENVIRONMENT_OPAQUE ? callable + 5 : captured;
     uint32_t outer_arguments[] = {0, 1}, forwarded = 0;
     XrXirInstruction outer[] = {
@@ -178,11 +179,12 @@ static void storage_environment_guard_case(const char *name, XrXirType captured,
 
 static void storage_environment_guard_cases(void) {
     const XrXirType captures[] = {XR_XIR_UNIT, XR_XIR_BOOL, XR_XIR_RUNE, XR_XIR_I64, XR_XIR_F64, XR_XIR_STRING,
-        XR_XIR_CONSTRUCTED_TYPE_BASE + 6};
+        XR_XIR_CONSTRUCTED_TYPE_BASE + 6, XR_XIR_CONSTRUCTED_TYPE_BASE + 4 /* Cell<i64> */};
     for (uint32_t n = 0; n < sizeof(captures) / sizeof(captures[0]); ++n)
         storage_environment_guard_case("closed", captures[n], STORAGE_ENVIRONMENT_CAPTURE, 0);
     const XrXirType rejected[] = {XR_XIR_CONSTRUCTED_TYPE_BASE + 1, XR_XIR_CONSTRUCTED_TYPE_BASE + 2,
-        XR_XIR_CONSTRUCTED_TYPE_BASE + 3, XR_XIR_TYPE_PARAMETER_BASE, XR_XIR_CONSTRUCTED_TYPE_BASE + 4};
+        XR_XIR_CONSTRUCTED_TYPE_BASE + 3, XR_XIR_TYPE_PARAMETER_BASE,
+        XR_XIR_CONSTRUCTED_TYPE_BASE + 7 /* A Cell of a callable. */};
     for (uint32_t n = 0; n < sizeof(rejected) / sizeof(rejected[0]); ++n)
         storage_environment_guard_case("borrowed-or-generic", rejected[n], STORAGE_ENVIRONMENT_CAPTURE,
             XIR_EXECUTION_REMAINDER_OPAQUE);

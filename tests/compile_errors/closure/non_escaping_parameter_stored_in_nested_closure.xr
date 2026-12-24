@@ -1,0 +1,13 @@
+// Storing the outer closure lets the borrowed parameter leave just the same.
+var kept = fn() { print("nothing") }
+fn keep(body: fn()) {
+    var calls = 0
+    const run = fn() {
+        calls += 1
+        body()
+    }
+    const outer = fn() { run() }
+    kept = outer
+}
+keep(fn() { print("run") })
+kept()

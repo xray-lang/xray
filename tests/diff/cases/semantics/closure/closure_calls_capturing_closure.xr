@@ -1,0 +1,96 @@
+// anchor: closure-calls-capturing-closure
+// A closure can call another local closure that reads or writes a variable of
+// the function around both. All of them share the one variable, however deep
+// the calls are nested and whether or not the outer closure is kept.
+
+fn apply(times: i64, body: fn(i64) -> i64) -> i64 {
+    var sum = 0
+    for (i in 0..times) { sum += body(i) }
+    return sum
+}
+
+fn writes(base: i64) -> i64 {
+    var calls = 0
+    const add = fn(x: i64) -> i64 {
+        calls += 1
+        return x + base
+    }
+    const twice = fn(x: i64) -> i64 { return add(x) + add(x + 1) }
+    const first = twice(10)
+    return first * 10 + calls
+}
+
+fn reads(base: i64) -> i64 {
+    var offset = 0
+    const shifted = fn(x: i64) -> i64 { return x + base + offset }
+    const outer = fn(x: i64) -> i64 { return shifted(x) * 10 }
+    offset = 3
+    const before = outer(2)
+    offset = 4
+    return before * 1000 + outer(2)
+}
+
+fn threeDeep() -> i64 {
+    var n = 1
+    const double = fn() { n = n * 2 }
+    const doubleAndOne = fn() {
+        double()
+        n += 1
+    }
+    const all = fn() {
+        doubleAndOne()
+        double()
+    }
+    all()
+    n += 100
+    all()
+    return n
+}
+
+fn passedOn(limit: i64) -> i64 {
+    var seen = 0
+    const note = fn(x: i64) -> i64 {
+        seen += x
+        return seen
+    }
+    const total = apply(limit, fn(x: i64) -> i64 { return note(x) })
+    const mapped = [10, 20].map((x) => note(x))
+    return total * 1000000 + mapped[0] * 1000 + mapped[1] + seen
+}
+
+fn eachRound() {
+    var keep = fn() -> i64 { return 0 }
+    for (i in 0..3) {
+        var round = i * 10
+        const next = fn() -> i64 {
+            round += 1
+            return round
+        }
+        const both = fn() -> i64 { return next() * 1000 + next() }
+        print(both(), round)
+        keep = both
+    }
+    print(keep(), keep())
+}
+
+fn afterDefer() {
+    var n = 5
+    const add = fn() { n += 1 }
+    const outer = fn() { add() }
+    defer {
+        outer()
+        print("deferred", n)
+    }
+    outer()
+    print("body", n)
+}
+
+fn main() {
+    print(writes(5))
+    print(reads(5))
+    print(threeDeep())
+    print(passedOn(4))
+    eachRound()
+    afterDefer()
+}
+main()

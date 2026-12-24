@@ -1,0 +1,21 @@
+// A closure that calls a closure still reaches the variable that the inner one
+// writes, so the variable cannot be lent for writing at the same time.
+
+fn both(x: ref i64, body: fn()) {
+    x += 1
+    body()
+    x += 1
+}
+
+fn main() {
+    var n = 0
+    const add = fn() { n += 1 }
+    const again = fn() { add() }
+    const twice = fn() {
+        again()
+        again()
+    }
+    both(ref n, twice)
+    print(n)
+}
+main()

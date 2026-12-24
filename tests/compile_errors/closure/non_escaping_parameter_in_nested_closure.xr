@@ -1,0 +1,13 @@
+// A closure that calls another closure holds everything that one captured. A
+// borrowed parameter in there may not leave its invocation through the outer
+// closure, also when the inner one writes a variable of its own.
+fn counted(body: fn()) -> fn() {
+    var calls = 0
+    const run = fn() {
+        calls += 1
+        body()
+    }
+    const outer = fn() { run() }
+    return outer
+}
+counted(fn() { print("run") })()

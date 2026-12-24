@@ -11,8 +11,9 @@
  *   Callable origins come from the execution owner. A hidden callable can
  *   transport explicit environment inputs after every known binding has a
  *   closed dependency. An unbound ordinary callable formal is a caller-held
- *   loan contract, not an empty environment. Mutable Cells and unresolved
- *   recursive dependencies stay opaque.
+ *   loan contract, not an empty environment. A captured Cell adds its identity
+ *   and nothing else while its contents have no environment. Cells of other
+ *   contents and unresolved recursive dependencies stay opaque.
  */
 
 typedef enum StorageEnvironmentKind {
@@ -91,6 +92,12 @@ static bool storage_environment_push(StorageEnvironmentProof *proof, StorageEnvi
     return true;
 }
 
+/* Values of these types hold neither a callable nor a borrow. */
+static bool storage_environment_free(XrXirType type) {
+    return type == XR_XIR_UNIT || type == XR_XIR_BOOL || type == XR_XIR_RUNE || type == XR_XIR_STRING ||
+        xr_xir_type_is_number(type);
+}
+
 static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSite *site) {
     StorageEnvironmentProof *proof = opaque;
     XirStorageFlow *flow = proof->flow;
@@ -126,20 +133,22 @@ static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSit
         XrXirStatus status = xir_execution_argument(flow->execution, site, p, &actual);
         if (status == XR_XIR_UNRESOLVED) { proof->remainder |= XIR_EXECUTION_REMAINDER_STORAGE; continue; }
         if (status != XR_XIR_OK) return status;
+        const XrXirTypes *types = xir_execution_types(flow->execution);
         if (actual.cell) {
-            if (!proof->restriction_contract || !site->storable_environment)
+            /* Every application binds the footprint of the hidden callable to
+             * the Cells that its environment holds in the calling frame, so
+             * the identity of a Cell needs no proof here. */
+            if (!proof->restriction_contract || (!site->storable_environment &&
+                !storage_environment_free(xr_xir_cell_element(types, actual.type))))
                 proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
             continue;
         }
-        const XrXirTypes *types = xir_execution_types(flow->execution);
         if (xr_xir_type_is_c_callable(types, actual.type)) continue;
         if (!xr_xir_type_is_callable(types, actual.type)) {
             /* This bounded proof admits only capture identities whose complete
              * value has no borrowed or opaque environment. Composite values
              * and unsubstituted binders require the general loan summary. */
-            if (actual.type != XR_XIR_UNIT && actual.type != XR_XIR_BOOL &&
-                actual.type != XR_XIR_RUNE && !xr_xir_type_is_number(actual.type) &&
-                actual.type != XR_XIR_STRING) proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
+            if (!storage_environment_free(actual.type)) proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
             continue;
         }
         if (!storage_environment_push(proof, (StorageEnvironmentNode){
