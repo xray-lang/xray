@@ -16,7 +16,8 @@ static bool source_class_field_defaults(SourceContext *,uint32_t);
 typedef struct SourceConstructorScan {
     SourceContext *ctx;
     uint32_t depth;
-    bool cleanup, shared;
+    bool cleanup;
+    SourceNode *shared; /* The first this in a cleanup. */
 } SourceConstructorScan;
 static bool source_constructor_scan(SourceNode *node, void *pointer) {
     SourceConstructorScan *scan = pointer;
@@ -26,7 +27,7 @@ static bool source_constructor_scan(SourceNode *node, void *pointer) {
     if (source_is(node, XR_HIR_NODE_CLOSURE) && !scan->cleanup) return true;
     if (scan->cleanup && (source_is(node, XR_HIR_NODE_THIS) ||
         (source_is_name(node) && source_text_same(scan->ctx, node, source_variable_form(scan->ctx, node).name, "this")))) {
-        scan->shared = true; return true;
+        scan->shared = node; return true;
     }
     bool cleanup = scan->cleanup;
     scan->cleanup |= source_is(node, XR_HIR_NODE_DEFER);
@@ -400,10 +401,10 @@ static bool source_constructor_body(SourceContext *ctx) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     SourceMethodDeclForm method = source_method_decl_form(ctx, body->node);
     if(body->constructor_stage)return source_class_stage_wrapper(ctx);
-    SourceConstructorScan scan = {ctx, 0, false, false};
+    SourceConstructorScan scan = {.ctx = ctx};
     if (!source_constructor_scan(method.body, &scan)) return false;
     if (scan.shared && xr_xir_type_is_class(&ctx->types,ctx->nominal_sources[ctx->identities[ctx->function].nominal_owner-1]->type))
-        return source_fail(ctx,body->node,XR_XIR_BAD_TYPE,"class constructor cleanup cannot capture unpublished this");
+        return source_fail(ctx,scan.shared,XR_XIR_BAD_TYPE,"class constructor cleanup cannot capture unpublished this");
     uint32_t owner = ctx->identities[ctx->function].nominal_owner - 1;
     XrXirNominalDeclaration declaration=ctx->nominals.declarations[owner];
     const XrXirNominalDeclaration *decl=&declaration;

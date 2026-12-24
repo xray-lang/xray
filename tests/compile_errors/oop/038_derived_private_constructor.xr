@@ -1,0 +1,10 @@
+// The refusal names the constructor, not its super() call.
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Item extends Base {
+    private init(n: i64) { super(n) }
+    static make() -> Item { return Item(1) }
+}
+print(Item.make().n)

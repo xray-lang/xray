@@ -1,0 +1,9 @@
+// The child cannot become Sendable on top of an ordinary parent.
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Item extends Base implements Sendable {
+    init(n: i64) { super(n) }
+}
+print(Item(1).n)

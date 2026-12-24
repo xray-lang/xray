@@ -1,0 +1,10 @@
+// The refusal names the field, not the super() call.
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Item extends Base {
+    private secret: i64 = 1
+    init(n: i64) { super(n) }
+}
+print(Item(1).n)

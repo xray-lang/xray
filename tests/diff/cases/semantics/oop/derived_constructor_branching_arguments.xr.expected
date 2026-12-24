@@ -1,0 +1,29 @@
+base 10
+base 20
+10 20
+say true
+say true
+true
+say true
+say false
+say false
+false
+say false
+say true
+true
+base 3
+base 7
+3 7
+base 1
+1 1
+base 4
+4 4
+base 5
+5 50
+base 6
+6
+base 8
+base -1
+8 -1
+cat 1 3
+cats 2 7

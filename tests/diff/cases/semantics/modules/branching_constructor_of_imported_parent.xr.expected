@@ -1,0 +1,14 @@
+reading 1
+1 m
+reading 4
+4 none false 1
+reading 10
+10 max true 3
+reading 10
+10 max true 4
+reading 7
+7 probe false 1
+reading 10
+10 probe of max true 3
+reading 20
+20 probe of max true 2

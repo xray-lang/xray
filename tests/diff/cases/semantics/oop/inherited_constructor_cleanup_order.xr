@@ -1,0 +1,86 @@
+// anchor: inherited-constructor-cleanup-order
+// A constructor runs its deferred work before it hands its fields on. So the
+// deferred work of a parent runs when super(...) returns: before the default
+// values of the child's fields and before the rest of the child's body.
+
+enum Fault { Large }
+
+fn say(text: string) -> i64 {
+    print(text)
+    return 1
+}
+
+fn checked(value: i64) throws(Fault) -> i64 {
+    if (value > 10) { throw Fault.Large }
+    return value
+}
+
+class Journal {
+    text: string = "base"
+    add(line: string) { this.text = this.text + "|" + line }
+}
+
+class Base {
+    first: i64 = say("base default")
+    log: Journal
+    n: i64
+    init(n: i64) {
+        const log = Journal()
+        this.log = log
+        defer {
+            print("base cleanup", n)
+            log.add("base cleanup")
+        }
+        this.n = n
+        if (n == 0) {
+            print("base returns early")
+            return
+        }
+        this.n = try! checked(n)
+        print("base ends", n)
+    }
+}
+
+class Middle extends Base {
+    second: i64 = say("middle default")
+    seen: string
+    init(n: i64) {
+        super(n + say("middle argument") - 1)
+        this.seen = this.log.text
+        const log = this.log
+        defer {
+            print("middle cleanup", n)
+            log.add("middle cleanup")
+        }
+        defer { print("middle cleanup runs last in, first out") }
+        if (n == 0) { return }
+        for (i in 0..2) {
+            defer { print("middle turn", i) }
+            this.n += i
+        }
+        print("middle ends")
+    }
+}
+
+class Leaf extends Middle {
+    third: i64 = say("leaf default")
+    init(n: i64) {
+        super(n)
+        defer { print("leaf cleanup") }
+        var got = 0
+        try { got = checked(this.n * 5) } catch (error) { got = -1 }
+        this.third = got
+        print("leaf ends", this.seen, this.log.text)
+    }
+}
+
+fn main() {
+    const early = Middle(0)
+    print(early.n, early.seen, early.log.text)
+    print("--")
+    const whole = Leaf(1)
+    print(whole.n, whole.third, whole.log.text)
+    print("--")
+    print(Leaf(4).third)
+}
+main()

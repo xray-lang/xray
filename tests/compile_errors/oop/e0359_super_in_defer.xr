@@ -1,0 +1,12 @@
+// Deferred work runs too late to build the parent.
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Item extends Base {
+    init(n: i64) {
+        super(n)
+        defer { super(n + 1) }
+    }
+}
+print(Item(1).n)

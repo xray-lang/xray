@@ -1,0 +1,26 @@
+// anchor: branching-constructor-of-imported-parent
+// Both sides of the module border branch in their constructors. The parent of
+// the other module still runs once for each instance.
+import { Reading, Clamped } from "./_branching_constructor_lib"
+
+class Named extends Clamped {
+    name: string
+    init(name: string, value: i64) {
+        super(value, value % 2 == 0 ? 10 : 20)
+        if (this.clipped) { this.name = name + " of " + this.unit } else { this.name = name }
+    }
+}
+
+fn main() {
+    const plain = Reading(1, "m")
+    print(plain.value, plain.unit)
+    for (value in [4, 12, 22]) {
+        const clamped = Clamped(value, 10)
+        print(clamped.value, clamped.unit, clamped.clipped, len(clamped.history))
+    }
+    for (value in [7, 12, 21]) {
+        const named = Named("probe", value)
+        print(named.value, named.name, named.clipped, len(named.history))
+    }
+}
+main()

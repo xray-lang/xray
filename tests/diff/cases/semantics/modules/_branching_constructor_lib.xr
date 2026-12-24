@@ -1,0 +1,29 @@
+// Library module whose classes branch in their constructors, the derived one
+// after its super call.
+export class Reading {
+    value: i64
+    unit: string
+    init(value: i64, unit: string?) {
+        print("reading", value)
+        this.value = value
+        if (unit == null) { this.unit = "none" } else { this.unit = unit! }
+    }
+}
+
+export class Clamped extends Reading {
+    clipped: bool
+    history: Array<i64>
+    init(value: i64, limit: i64) {
+        super(value > limit ? limit : value, value > limit ? "max" : null)
+        this.history = [value]
+        if (value <= limit) {
+            this.clipped = false
+            return
+        }
+        this.clipped = true
+        for (i in 0..3) {
+            if (value - i <= limit) { break }
+            this.history.push(value - i)
+        }
+    }
+}

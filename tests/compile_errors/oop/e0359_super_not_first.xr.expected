@@ -1,3 +1,2 @@
---> 10:1 E0359
-misplaced 10:9
+--> 10:9 E0359
 super() must be the first statement

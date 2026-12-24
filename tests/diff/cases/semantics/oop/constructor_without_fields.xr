@@ -1,0 +1,49 @@
+// anchor: constructor-without-fields
+// A class without fields may still take parameters, alone and in a chain.
+
+class Greeter {
+    init(name: string, times: i64) {
+        for (i in 0..times) { print("hello", name, i) }
+        if (times == 0) { return }
+        defer { print("bye", name) }
+        print("done")
+    }
+    answer() -> i64 { return 42 }
+}
+
+class Loud extends Greeter {
+    init(name: string) { super(name + "!", len(name) - 1) }
+}
+
+class Counted extends Loud {
+    size: i64
+    init(name: string) {
+        super(name)
+        this.size = len(name)
+    }
+}
+
+class Quiet {
+    init() { }
+    level() -> i64 { return 0 }
+}
+
+class Spoken extends Quiet {
+    init(word: string) {
+        super()
+        print("word", word)
+    }
+    override level() -> i64 { return 1 }
+}
+
+fn main() {
+    const greeter = Greeter("ann", 0)
+    print(greeter.answer())
+    const loud = Loud("bo")
+    print(loud.answer())
+    const counted = Counted("cyd")
+    print(counted.size, counted.answer())
+    const quiet: Quiet = Spoken("hi")
+    print(quiet.level())
+}
+main()

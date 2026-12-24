@@ -10,53 +10,40 @@
  * KEY CONCEPT:
  *   Parent initialization produces fields, never a second class object.
  */
-typedef struct SourceClassStageScan {
-    SourceContext *ctx;SourceNode *parent;uint32_t depth;bool eligible;
-} SourceClassStageScan;
-static bool source_class_stage_scan(SourceNode *node,void *pointer) {
-    SourceClassStageScan *scan=pointer;
-    if(!node || !scan->eligible)return true;
-    if(scan->depth==128)return source_fail(scan->ctx,node,XR_XIR_BUDGET,"constructor field transaction depth exhausted");
-    if(source_is(node, XR_HIR_NODE_CLOSURE) || source_is(node, XR_HIR_NODE_DEFER)) {scan->eligible=false;return true;}
-    if(source_is(node, XR_HIR_NODE_THIS) || (source_is_name(node) &&
-        source_text_same(scan->ctx,node,source_variable_form(scan->ctx, node).name,"this"))) {
-        if(!scan->parent || !((source_is_member(scan->ctx, scan->parent) && source_member_access_form(scan->ctx, scan->parent).object==node) ||
-                (source_is_member_assignment(scan->ctx, scan->parent) && source_member_set_form(scan->ctx, scan->parent).object==node)))
-            scan->eligible=false;
-        return true;
-    }
-    if(source_is_member(scan->ctx, node) && scan->parent && source_is_call(scan->ctx, scan->parent) &&
-        source_call_expr_form(scan->ctx, scan->parent).callee==node &&
-        (source_is(source_member_access_form(scan->ctx, node).object, XR_HIR_NODE_THIS) ||
-        (source_is_name(source_member_access_form(scan->ctx, node).object) &&
-            source_text_same(scan->ctx,node,source_variable_form(scan->ctx, source_member_access_form(scan->ctx, node).object).name,"this")))) {
-        scan->eligible=false;return true;
-    }
-    SourceNode *parent=scan->parent;scan->parent=node;++scan->depth;
-    bool ok=source_each_child(scan->ctx, node,source_class_stage_scan,scan);
-    --scan->depth;scan->parent=parent;return ok;
+static SourceNode *source_class_constructor(SourceContext *ctx,const SourceClassDeclForm *type) {
+    for(int m=0;m<type->method_count;++m)
+        if(source_is_method(ctx, type->methods[m]) && source_method_decl_form(ctx, type->methods[m]).is_constructor)
+            return type->methods[m];
+    return NULL;
 }
-static bool source_class_stage_layout(SourceContext *ctx,SourceNode *node) {
-    if(!node || source_item(ctx, node) != XR_HIR_DEF_CLASS)return false;
-    SourceClassDeclForm type = source_class_decl_form(ctx, node);
-    if(type.type_param_count || type.explicit_final)return false;
-    for(int i=0;i<type.interface_count;++i)if(source_sendable_marker(ctx,type.interfaces[i]))return false;
+/* Tell from the declaration alone why a class cannot take part in a field
+ * transaction, and which NODE of it says so. Only a derived class needs one. */
+static const char *source_class_stage_refusal(SourceContext *ctx,SourceNode **node) {
+    SourceClassDeclForm type = source_class_decl_form(ctx, *node);
+    if(type.type_param_count)return "a generic class cannot extend another class yet";
+    if(type.explicit_final)return "a final class cannot extend another class yet";
+    for(int i=0;i<type.interface_count;++i)
+        if(source_sendable_marker(ctx,type.interfaces[i]))return "a Sendable class cannot extend another class yet";
     for(int f=0;f<type.field_count;++f)
         if(source_item(ctx, type.fields[f]) != XR_HIR_DEF_FIELD || source_field_decl_form(ctx, type.fields[f]).is_private ||
-            source_field_decl_form(ctx, type.fields[f]).is_protected)return false;
-    return true;
+            source_field_decl_form(ctx, type.fields[f]).is_protected) {
+            *node=type.fields[f];return "a derived class cannot have non-public fields yet";
+        }
+    SourceNode *constructor=source_class_constructor(ctx,&type);
+    if(!constructor)return NULL;
+    SourceMethodDeclForm method = source_method_decl_form(ctx, constructor);
+    if(method.is_private || method.is_protected) {
+        *node=constructor;return "a derived class cannot have a non-public constructor yet";
+    }
+    if(method.throws_clause.syntax!=XR_THROWS_OMITTED) {
+        *node=constructor;return "a derived constructor cannot declare errors yet";
+    }
+    return NULL;
 }
 static bool source_class_stage_eligible(SourceContext *ctx,SourceNode *node) {
-    if(!source_class_stage_layout(ctx,node))return false;
+    if(!node || source_item(ctx, node) != XR_HIR_DEF_CLASS)return false;
     SourceClassDeclForm type = source_class_decl_form(ctx, node);
-    for(int m=0;m<type.method_count;++m) {
-        if(!source_is_method(ctx, type.methods[m]) || !source_method_decl_form(ctx, type.methods[m]).is_constructor)continue;
-        SourceMethodDeclForm method = source_method_decl_form(ctx, type.methods[m]);
-        if(method.is_private || method.is_protected || method.throws_clause.syntax!=XR_THROWS_OMITTED)return false;
-        SourceClassStageScan scan={ctx,NULL,0,true};
-        return source_class_stage_scan(method.body,&scan) && scan.eligible;
-    }
-    return false;
+    return source_class_constructor(ctx,&type) && !source_class_stage_refusal(ctx,&node);
 }
 static bool source_class_stage_declare(SourceContext *ctx,SourceName *owner,
     uint32_t constructor,uint32_t index,bool implicit) {
@@ -89,7 +76,14 @@ static bool source_class_stage_declare(SourceContext *ctx,SourceName *owner,
 static bool source_class_stage_declarations(SourceContext *ctx,uint32_t *next) {
     for(uint32_t d=0;d<ctx->nominals.count;++d) {
         SourceName *owner=ctx->nominal_sources[d];
-        if(owner->checked_library || !source_class_stage_eligible(ctx,owner->node))continue;
+        if(owner->checked_library || !owner->node)continue;
+        if(ctx->nominals.declarations[d].parent) {
+            SourceNode *node=owner->node;
+            const char *refusal=source_class_stage_refusal(ctx,&node);
+            ctx->module=owner->module;
+            if(refusal)return source_fail(ctx,node,XR_XIR_UNSUPPORTED,refusal);
+        }
+        if(!source_class_stage_eligible(ctx,owner->node))continue;
         if(!source_request_poll(ctx,owner->node))return false;
         uint32_t constructor=source_hir_nominal_defaults(ctx,d).constructor;
         if(!constructor || *next>=ctx->first_closure)return source_fail(ctx,owner->node,XR_XIR_BAD_STRUCTURE,"class field helper has no constructor owner");
@@ -100,8 +94,14 @@ static bool source_class_stage_declarations(SourceContext *ctx,uint32_t *next) {
 static bool source_class_stage_result(SourceContext *ctx,SourceNode *node,SourceValue *value) {
     uint32_t owner=ctx->identities[ctx->function].nominal_owner-1;
     uint32_t count=ctx->nominals.declarations[owner].field_count;
-    if(ctx->nominals.declarations[owner].parent && !ctx->bodies[ctx->function].constructor_super)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"derived construction requires one initial super call");
+    uint32_t parent=ctx->nominals.declarations[owner].parent;
+    if(parent && !ctx->bodies[ctx->function].constructor_super) {
+        XrXirLiteral name=ctx->nominals.declarations[parent-1].name;char message[256];
+        if(source_format(ctx,message,sizeof(message),"E0361: Constructor must call super() because '%.*s' is its parent class",
+            (int)name.length,(const char *)name.bytes)!=XR_DIAG_OK)
+            return source_fail(ctx,node,XR_XIR_BUDGET,"class name size exhausted");
+        return source_fail(ctx,ctx->bodies[ctx->function].node,XR_XIR_BAD_TYPE,message);
+    }
     SourceValue *fields=count?source_alloc(ctx,count,sizeof(*fields)):NULL;if(count&&!fields)return false;
     for(uint32_t f=0;f<count;++f)if(!source_constructor_read(ctx,f,&fields[f]))return false;
     return source_tuple_construct(ctx,node,ctx->functions[ctx->function].result,fields,count,NULL,value);
@@ -187,7 +187,11 @@ static bool source_class_parent_stage(SourceContext *ctx,SourceNode *node,uint32
         ctx->identities[stage-1].nominal_owner!=parent ||
         ctx->identities[stage-1].module!=ctx->identities[*constructor].module ||
         ctx->identities[stage-1].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS)
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"parent constructor has no owned field transaction");
+        /* Errors are the only thing that keeps a source constructor from having
+         * a stage here. A library emits none for an implicit constructor. */
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,ctx->functions[*constructor].error_type!=XR_XIR_NEVER?
+            "a constructor that declares errors cannot be inherited yet":
+            "a class of a compiled library needs an explicit constructor to be extended");
     *helper=stage-1;
     return true;
 }
@@ -215,15 +219,20 @@ static bool source_class_implicit_derived(SourceContext *ctx,SourceName *owner,u
         source_class_accept_prefix(ctx,node,parent,tuple) && source_constructor_return(ctx,node);
 }
 static bool source_class_super(SourceContext *ctx,SourceNode *node,SourceValue *value) {
-    SourceFunction *body=&ctx->bodies[ctx->function];
-    if(ctx->identities[ctx->function].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS ||
-        !body->node || !source_is_method(ctx, body->node) || body->constructor_super || source_super_call_form(ctx, node).method_name)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"super requires the initial parent field transaction");
-    SourceNode *block=source_method_decl_form(ctx, body->node).body;
+    if(source_super_call_form(ctx, node).method_name)
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"super.method() is not supported yet");
+    const XrXirFunctionIdentity *identity=&ctx->identities[ctx->function];
+    uint32_t parent=identity->nominal_owner?ctx->nominals.declarations[identity->nominal_owner-1].parent:0;
+    if(!parent)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0362: super() can only be called in a class that extends another class");
+    /* Only the body of the constructor has a first statement, so a call from a
+     * method or from a closure in the body never is one. */
+    SourceNode *block=identity->method_kind==XR_XIR_CONSTRUCTOR_FIELDS?
+        source_method_decl_form(ctx, ctx->bodies[ctx->function].node).body:NULL;
     SourceNode *first=block && source_is_block(block) && source_block_form(ctx, block).count?source_block_form(ctx, block).statements[0]:NULL;
     if(first && source_is(first, XR_HIR_NODE_EVALUATE))first=source_only(ctx, first);
-    uint32_t owner=ctx->identities[ctx->function].nominal_owner-1,parent=ctx->nominals.declarations[owner].parent;
-    if(!parent || first!=node)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"super must be the first derived constructor statement");
+    if(first!=node)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0359: super() must be the first statement in constructor 'init'");
     uint32_t constructor,helper;
     if(!source_class_parent_stage(ctx,node,parent,&constructor,&helper))return false;
     SourceCallSyntax syntax;

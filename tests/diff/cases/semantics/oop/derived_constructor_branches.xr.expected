@@ -1,0 +1,59 @@
+base 4
+base -4
+1 2
+base 2
+2 5
+base 3
+30 31
+base 0
+0 0
+base 1
+2 0
+base 4
+7 5
+base 9
+13 9
+base 6
+1 8
+base 0
+0 0
+base 10
+10 3
+base 100
+100 -1
+base 7
+7 0 none
+base 7
+7 1 one
+base 7
+7 12 many
+base 4
+4
+base 5
+base -5
+5 -1
+base 6
+base -6
+7 -2
+base 0
+0 2 down 0
+base 2
+2 1 up 3
+base 3
+3 30 9
+a! 1 start a 0 -
+  a
+b! 3 start b+ 2 note b
+  fresh
+  b.
+  b?
+   b?
+   b0
+changed c 3 start c c!++ 4 -
+  c
+  c
+  start c c!
+   c
+   start c c!
+   c0
+   c1

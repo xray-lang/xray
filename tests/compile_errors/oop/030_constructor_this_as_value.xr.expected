@@ -1,0 +1,2 @@
+--> 6:20
+class this cannot escape before constructor completion

@@ -148,7 +148,6 @@ wrong-diagnostic oop/001_private_field_external.xr
 wrong-diagnostic oop/002_protected_field_external.xr
 wrong-diagnostic oop/003_private_method_external.xr
 wrong-diagnostic oop/004_const_field_reassign.xr
-wrong-diagnostic oop/013_extends_final_class_rejected.xr
 accepted oop/014_override_default_arg_rejected.xr
 wrong-diagnostic oop/015_inherited_field_hiding_rejected.xr
 wrong-diagnostic oop/016_struct_literal_unknown_field.xr
@@ -156,10 +155,7 @@ wrong-diagnostic oop/017_struct_literal_missing_field.xr
 wrong-diagnostic oop/018_struct_member_read_undeclared.xr
 wrong-diagnostic oop/019_class_literal_unknown_field.xr
 wrong-diagnostic oop/020_enum_implements_rejected.xr
-wrong-diagnostic oop/e0359_super_not_first.xr
 wrong-diagnostic oop/e0360_this_before_super.xr
-wrong-diagnostic oop/e0361_super_required.xr
-wrong-diagnostic oop/e0362_super_without_parent.xr
 wrong-diagnostic ownership/004_shared_move_alias.xr
 wrong-diagnostic ownership/005_in_array_mutator.xr
 wrong-diagnostic ownership/006_in_index_set.xr

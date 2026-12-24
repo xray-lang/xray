@@ -79,47 +79,56 @@ static XrXirStatus class_stage_wrapper(const XrXirModule *module,ClassStagePair 
     }
     if((at=xr_xir_next_operation(body,at+1))>=last || xr_xir_next_operation(body,at+1)!=last)return XR_XIR_BAD_STRUCTURE;
     const XrXirInstruction *construct=&body->instructions[at],*end=&body->instructions[last];
-    if(construct->op!=XR_XIR_CLASS_NEW || construct->type!=body->result || construct->args[0]!=parameters ||
+    if(construct->op!=XR_XIR_CLASS_NEW || construct->type!=body->result || construct->args[0]!=(fields?parameters:0) ||
         construct->args[1]!=fields || construct->immediate || !class_stage_plain(construct) ||
         end->op!=XR_XIR_RETURN || end->type!=XR_XIR_UNIT || end->args[0]!=(uint64_t)parameters+at ||
         end->args[1] || end->immediate || !class_stage_plain(end))return XR_XIR_BAD_STRUCTURE;
     return XR_XIR_OK;
 }
-static XrXirStatus class_stage_prefix(const XrXirModule *module,ClassStagePair child,
-    ClassStagePair parent,uint32_t call,XrCompileRequestControl *control) {
+/* The places of the child's fields are the first bindings of the entry block,
+ * which every other block can see. END is the operation behind the last one. */
+static XrXirStatus class_stage_places(const XrXirModule *module,ClassStagePair child,uint32_t call,
+    uint32_t *end,XrCompileRequestControl *control) {
     const XrXirFunction *body=&module->functions[child.helper];
     const XrXirTypeNode *derived=xr_xir_type_node(module->types,module->functions[child.constructor].result);
-    const XrXirTypeNode *base=xr_xir_type_node(module->types,module->functions[parent.constructor].result);
-    uint32_t fields=base->nominal.field_count,slots=0,steps=0;
-    if(!fields)return XR_XIR_OK;
-    if(fields>derived->nominal.field_count || (uint64_t)call+1+2*(uint64_t)fields>=body->instruction_count)
-        return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table=module->types->nominals;
     uint32_t declared=table->declarations?table->declarations[child.owner].field_count:
         table->identities[child.owner].field_count;
     if(declared!=derived->nominal.field_count || (declared && !(table->declarations?
         (const void *)table->declarations[child.owner].fields:(const void *)table->identities[child.owner].fields)))
         return XR_XIR_BAD_STRUCTURE;
-    for(uint32_t i=0;i<call;++i) {
+    uint32_t at=0,steps=0;
+    for(uint32_t slots=0;slots<declared;++at) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-        const XrXirInstruction *op=&body->instructions[i];
+        if(at==call || at>=body->blocks[0].count || at>=body->instruction_count)return XR_XIR_BAD_STRUCTURE;
+        const XrXirInstruction *op=&body->instructions[at];
         if(op->op!=XR_XIR_LOCAL_UNINIT)continue;
-        if(slots>=derived->nominal.field_count)return XR_XIR_UNSUPPORTED;
         uint32_t flags=table->declarations?table->declarations[child.owner].fields[slots].flags:
             table->identities[child.owner].fields[slots].flags;
         if(op->type!=derived->nominal.fields[slots] || op->immediate!=((flags&XR_XIR_FIELD_MUTABLE)?0:1))
             return XR_XIR_BAD_STRUCTURE;
         ++slots;
     }
-    if(slots!=derived->nominal.field_count)return XR_XIR_BAD_STRUCTURE;
+    *end=at;return XR_XIR_OK;
+}
+/* No terminator stands between the call and the last of these writes, so they
+ * all run in the block of the call, whichever block that is. */
+static XrXirStatus class_stage_prefix(const XrXirModule *module,ClassStagePair child,
+    ClassStagePair parent,uint32_t call,uint32_t places,XrCompileRequestControl *control) {
+    const XrXirFunction *body=&module->functions[child.helper];
+    const XrXirTypeNode *derived=xr_xir_type_node(module->types,module->functions[child.constructor].result);
+    const XrXirTypeNode *base=xr_xir_type_node(module->types,module->functions[parent.constructor].result);
+    uint32_t fields=base->nominal.field_count,steps=0;
+    if(fields>derived->nominal.field_count || (uint64_t)call+1+2*(uint64_t)fields>=body->instruction_count)
+        return XR_XIR_BAD_STRUCTURE;
     uint32_t place=0,at=call;
     for(uint32_t f=0;f<fields;++f) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
-        while(place<call && body->instructions[place].op!=XR_XIR_LOCAL_UNINIT) {
+        while(place<places && body->instructions[place].op!=XR_XIR_LOCAL_UNINIT) {
             status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
             ++place;
         }
-        if(place>=call || base->nominal.fields[f]!=derived->nominal.fields[f])return XR_XIR_BAD_TYPE;
+        if(place>=places || base->nominal.fields[f]!=derived->nominal.fields[f])return XR_XIR_BAD_TYPE;
         uint32_t projection=xr_xir_next_operation(body,at+1);
         if((at=xr_xir_next_operation(body,projection+1))>=body->instruction_count)return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *field=&body->instructions[projection],*write=&body->instructions[at];
@@ -133,33 +142,97 @@ static XrXirStatus class_stage_prefix(const XrXirModule *module,ClassStagePair c
     }
     return XR_XIR_OK;
 }
-/* A single block makes the parent call's exactly-once normal-path property
- * explicit. More involved field transactions need their own CFG proof. */
-static XrXirStatus class_stage_parent_body(const XrXirModule *module,ClassStagePair pair,
-    ClassStagePair parent,XrCompileRequestControl *control) {
+typedef struct ClassStageWalk {
+    const XrXirFunction *body;XrCompileRequestControl *control;
+    uint32_t *pending;uint8_t *seen;
+    uint32_t count,steps;
+} ClassStageWalk;
+static XrXirStatus class_stage_edge(void *opaque,const XirInstructionFlowEdge *edge) {
+    ClassStageWalk *walk=opaque;
+    const XrXirBlock *block=&walk->body->blocks[edge->target_block];
+    if(edge->kind==XIR_INSTRUCTION_FLOW_NEXT)
+        return edge->target-block->first<block->count?XR_XIR_OK:XR_XIR_BAD_STRUCTURE;
+    if(!walk->seen[edge->target_block]) {
+        walk->seen[edge->target_block]=1;walk->pending[walk->count++]=edge->target_block;
+    }
+    return XR_XIR_OK;
+}
+/* Walk one block from AT to its end, or to STOP, and note the blocks behind it.
+ * STOP is the parent call. A wait that is cancelled inside of it has not given
+ * the child its fields, so the unwind tree of the call is reached before it. */
+static XrXirStatus class_stage_block(ClassStageWalk *walk,uint32_t block,uint32_t at,uint32_t stop,uint32_t places) {
+    const XrXirFunction *body=walk->body;const XrXirBlock *range=&body->blocks[block];
+    if(!range->count)return XR_XIR_BAD_STRUCTURE;
+    for(;at-range->first<range->count;++at) {
+        XrXirStatus status=xir_receive_step(walk->control,&walk->steps);
+        if(status==XR_XIR_OK)status=xr_xir_instruction_flow_visit(body,at,block,
+            at==stop?XIR_INSTRUCTION_FLOW_UNWIND:XIR_INSTRUCTION_FLOW_ANY,class_stage_edge,walk);
+        if(status!=XR_XIR_OK || at==stop)return status;
+        if(stop==UINT32_MAX)continue;
+        const XrXirInstruction *op=&body->instructions[at];
+        if(op->op==XR_XIR_RETURN)return XR_XIR_BAD_TYPE;
+        uint32_t place=op->args[0]-body->parameter_count;
+        if(xr_xir_op_writes_local(body,op) && place<places && body->instructions[place].op==XR_XIR_LOCAL_UNINIT)
+            return XR_XIR_UNSUPPORTED;
+    }
+    return XR_XIR_OK;
+}
+/* Every way that returns makes the parent call exactly once, and no way writes
+ * a field of the child in front of it. The first walk follows what can run
+ * before the call: it finds neither a return nor such a write. The second one
+ * follows what runs behind the call: it never comes back to it. */
+static XrXirStatus class_stage_paths(const XrXirCompileContext *context,const XrXirFunction *body,
+    uint32_t call,uint32_t places,XrCompileRequestControl *control) {
+    uint32_t calling=0;
+    while(calling<body->block_count && call-body->blocks[calling].first>=body->blocks[calling].count)++calling;
+    if(calling==body->block_count)return XR_XIR_BAD_STRUCTURE;
+    XrXirStatus status=XR_XIR_OK;
+    ClassStageWalk walk={.body=body,.control=control};
+    walk.pending=(uint64_t)body->block_count*sizeof(*walk.pending)>SIZE_MAX?NULL:
+        xir_compile_alloc(context,(size_t)body->block_count*sizeof(*walk.pending),&status);
+    walk.seen=walk.pending?xir_compile_calloc(context,body->block_count,sizeof(*walk.seen),&status):NULL;
+    if(!walk.seen) {
+        xr_compile_resources_free(walk.pending);
+        return status==XR_XIR_OK?XR_XIR_BUDGET:status;
+    }
+    walk.seen[0]=1;walk.pending[walk.count++]=0;
+    while(status==XR_XIR_OK && walk.count) {
+        uint32_t block=walk.pending[--walk.count];
+        status=class_stage_block(&walk,block,body->blocks[block].first,call,places);
+    }
+    if(status==XR_XIR_OK) {
+        memset(walk.seen,0,body->block_count);
+        status=class_stage_block(&walk,calling,call,UINT32_MAX,places);
+    }
+    while(status==XR_XIR_OK && walk.count) {
+        uint32_t block=walk.pending[--walk.count];
+        status=block==calling?XR_XIR_BAD_TYPE:
+            class_stage_block(&walk,block,body->blocks[block].first,UINT32_MAX,places);
+    }
+    xr_compile_resources_free(walk.seen);xr_compile_resources_free(walk.pending);
+    return status;
+}
+static XrXirStatus class_stage_parent_body(const XrXirCompileContext *context,const XrXirModule *module,
+    ClassStagePair pair,ClassStagePair parent,XrCompileRequestControl *control) {
     const XrXirFunction *body=&module->functions[pair.helper];
-    if(body->block_count!=1 || !body->blocks || body->blocks[0].first ||
-        body->blocks[0].count!=body->instruction_count || body->blocks[0].unwind)
-        return XR_XIR_UNSUPPORTED;
-    if(!body->instruction_count || !body->instructions)return XR_XIR_BAD_STRUCTURE;
+    if(!body->block_count || !body->blocks || body->blocks[0].first ||
+        !body->instruction_count || !body->instructions)return XR_XIR_BAD_STRUCTURE;
     if((uint64_t)body->parameter_count+body->instruction_count>UINT32_MAX)return XR_XIR_BUDGET;
-    uint32_t calls=0,call=0,steps=0;
+    uint32_t calls=0,call=0,places=0,steps=0;
     for(uint32_t i=0;i<body->instruction_count;++i) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         const XrXirInstruction *op=&body->instructions[i];
-        if(op->op==XR_XIR_JUMP || op->op==XR_XIR_BRANCH || op->op==XR_XIR_INVOKE ||
-            op->op==XR_XIR_INVOKE_INDIRECT)return XR_XIR_UNSUPPORTED;
-        if(op->op==XR_XIR_RETURN && (i+1!=body->instruction_count || calls!=1))return XR_XIR_BAD_TYPE;
-        if(!calls && xr_xir_op_writes_local(body,op) &&
-            body->instructions[op->args[0]-body->parameter_count].op==XR_XIR_LOCAL_UNINIT)return XR_XIR_UNSUPPORTED;
-        if(xr_xir_op_references_function(op->op) && op->immediate==parent.helper) {
-            if(op->op!=XR_XIR_CALL || ++calls!=1)return XR_XIR_BAD_TYPE;
-            call=i;
-        }
+        if(!xr_xir_op_references_function(op->op) || op->immediate!=parent.helper)continue;
+        if(op->op!=XR_XIR_CALL || ++calls!=1)return XR_XIR_BAD_TYPE;
+        call=i;
     }
-    if(calls!=1 || body->instructions[body->instruction_count-1].op!=XR_XIR_RETURN)return XR_XIR_BAD_TYPE;
-    return class_stage_prefix(module,pair,parent,call,control);
+    if(calls!=1)return XR_XIR_BAD_TYPE;
+    XrXirStatus status=class_stage_places(module,pair,call,&places,control);
+    if(status==XR_XIR_OK)status=class_stage_paths(context,body,call,places,control);
+    return status==XR_XIR_OK?class_stage_prefix(module,pair,parent,call,places,control):status;
 }
+/* Another block may define an argument, before or behind the call in the list
+ * of instructions. The body verifier proves that the definition dominates it. */
 static XrXirStatus class_stage_arguments(const XrXirModule *module,uint32_t caller,
     uint32_t instruction,uint32_t helper,XrCompileRequestControl *control) {
     const XrXirFunction *body=&module->functions[caller],*target=&module->functions[helper];
@@ -171,13 +244,13 @@ static XrXirStatus class_stage_arguments(const XrXirModule *module,uint32_t call
     for(uint32_t p=0;p<op->args[1];++p) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         uint32_t value=body->operands[op->args[0]+p];
-        if(value>=(uint64_t)body->parameter_count+instruction)return XR_XIR_BAD_STRUCTURE;
+        if(value>=(uint64_t)body->parameter_count+body->instruction_count)return XR_XIR_BAD_STRUCTURE;
         if(xr_xir_operand_type(body,value)!=target->parameters[p])return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
 }
-static XrXirStatus class_stage_use(const XrXirModule *module,const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,
-    XrCompileRequestControl *control) {
+static XrXirStatus class_stage_use(const XrXirCompileContext *context,const XrXirModule *module,
+    const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XrCompileRequestControl *control) {
     if(!module || !module->declarations || !module->declarations->functions || !module->functions ||
         caller>=module->function_count)return XR_XIR_BAD_STRUCTURE;
     const XrXirFunction *body=&module->functions[caller];
@@ -202,7 +275,7 @@ static XrXirStatus class_stage_use(const XrXirModule *module,const XirClassMetho
     uint32_t from=identity->module,to=d->functions[target.constructor].module;
     if(!xr_xir_imports_type(d,from,to,XR_XIR_BIND_NOMINAL,target.owner) || (!xr_xir_module_same_scope(d,from,to) &&
         !d->functions[target.constructor].exported))return XR_XIR_BAD_TYPE;
-    return class_stage_parent_body(module,child,target,control);
+    return class_stage_parent_body(context,module,child,target,control);
 }
 static XrXirStatus class_stage_exposed(const XrXirModule *module,uint32_t helper,
     XrCompileRequestControl *control) {
@@ -233,8 +306,8 @@ static XrXirStatus class_stage_exposed(const XrXirModule *module,uint32_t helper
     }
     return XR_XIR_OK;
 }
-static XrXirStatus class_stage_derived(const XrXirModule *module,const XirClassMethodIndex *index,uint32_t owner,
-    XrCompileRequestControl *control) {
+static XrXirStatus class_stage_derived(const XrXirCompileContext *context,const XrXirModule *module,
+    const XirClassMethodIndex *index,uint32_t owner,XrCompileRequestControl *control) {
     const XrXirNominalTable *table=module->types->nominals;uint32_t parent=class_stage_parent(table,owner),steps=0;
     for(uint32_t depth=0,ancestor=parent;ancestor;++depth) {
         XrXirStatus status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
@@ -247,10 +320,10 @@ static XrXirStatus class_stage_derived(const XrXirModule *module,const XirClassM
     ClassStagePair pair={0},base={0};
     if(status==XR_XIR_OK)status=class_stage_pair(module,index,helper,&pair,control);
     if(status==XR_XIR_OK)status=class_stage_pair(module,index,parent_helper,&base,control);
-    if(status==XR_XIR_OK)status=class_stage_parent_body(module,pair,base,control);
+    if(status==XR_XIR_OK)status=class_stage_parent_body(context,module,pair,base,control);
     return status;
 }
-XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirModule *module,
+XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirCompileContext *context,const XrXirModule *module,
     const XirClassMethodIndex *index,XrCompileRequestControl *control) {
     XrXirStatus status=xir_receive_poll(control);if(status!=XR_XIR_OK)return status;
     if(!class_method_index_covers(index,module))return XR_XIR_BAD_STRUCTURE;
@@ -260,7 +333,7 @@ XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirModule *module,
     for(uint32_t n=0;table && n<table->count;++n) {
         status=xir_receive_step(control,&steps);if(status!=XR_XIR_OK)return status;
         if(class_stage_parent(table,n)) {
-            status=class_stage_derived(module,index,n,control);if(status!=XR_XIR_OK)return status;
+            status=class_stage_derived(context,module,index,n,control);if(status!=XR_XIR_OK)return status;
         }
     }
     const XrXirDeclarations *d=module->declarations;
@@ -282,13 +355,13 @@ XR_FUNC XrXirStatus xir_compile_class_stage_verify(const XrXirModule *module,
             if(!xr_xir_op_references_function(op->op) && op->op!=XR_XIR_CLASS_METHOD_REF)continue;
             if(op->immediate<0 || (uint64_t)op->immediate>=module->function_count)return XR_XIR_BAD_STRUCTURE;
             if(d->functions[op->immediate].method_kind!=XR_XIR_CONSTRUCTOR_FIELDS)continue;
-            status=class_stage_use(module,index,f,i,control);if(status!=XR_XIR_OK)return status;
+            status=class_stage_use(context,module,index,f,i,control);if(status!=XR_XIR_OK)return status;
         }
     }
     return XR_XIR_OK;
 }
-XR_FUNC XrXirStatus xir_compile_class_stage_call(const XrXirModule *module,
+XR_FUNC XrXirStatus xir_compile_class_stage_call(const XrXirCompileContext *context,const XrXirModule *module,
     const XirClassMethodIndex *index,uint32_t caller,uint32_t instruction,XrCompileRequestControl *control) {
     XrXirStatus status=xir_receive_poll(control);
-    return status==XR_XIR_OK?class_stage_use(module,index,caller,instruction,control):status;
+    return status==XR_XIR_OK?class_stage_use(context,module,index,caller,instruction,control):status;
 }

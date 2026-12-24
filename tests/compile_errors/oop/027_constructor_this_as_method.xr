@@ -1,0 +1,10 @@
+// The constructor of a class on its own cannot call a method on the unfinished object.
+class Item {
+    n: i64
+    init(n: i64) {
+        this.n = n
+        this.n = this.get()
+    }
+    get() -> i64 { return this.n }
+}
+print(Item(1).n)

@@ -1,0 +1,32 @@
+// anchor: inherited-constructor-failure-skips-cleanup
+// death: E0446
+// A failed try! ends the process where it stands. Neither the deferred work of
+// the parent nor the body of the child runs after it.
+
+enum Fault { Large }
+
+fn checked(value: i64) throws(Fault) -> i64 {
+    if (value > 10) { throw Fault.Large }
+    return value
+}
+
+class Base {
+    n: i64
+    init(n: i64) {
+        defer { print("base cleanup", n) }
+        print("base starts", n)
+        this.n = try! checked(n)
+        print("base ends", n)
+    }
+}
+
+class Child extends Base {
+    init(n: i64) {
+        super(n)
+        defer { print("child cleanup", n) }
+        print("child", this.n)
+    }
+}
+
+print(Child(1).n)
+print(Child(11).n)

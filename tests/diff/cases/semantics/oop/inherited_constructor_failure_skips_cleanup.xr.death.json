@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "base starts 1\nbase ends 1\nbase cleanup 1\nchild 1\nchild cleanup 1\n1\nbase starts 11\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Large\n"
+}

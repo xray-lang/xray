@@ -819,8 +819,6 @@ static bool source_class_implicit_stages(SourceContext *ctx,uint32_t *begin,uint
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
         if(!own.constructor)
             return source_fail(ctx,child->node,XR_XIR_BAD_TYPE,"derived class has no available constructor");
-        if(own.implicit_initializer && !source_class_stage_layout(ctx,child->node))
-            return source_fail(ctx,child->node,XR_XIR_UNSUPPORTED,"derived initializer requires a supported public field transaction");
         if(!own.implicit_initializer && !ctx->bodies[own.constructor].constructor_stage)continue;
         bool implicit_base=false;
         if(!base->checked_library && !(needed && needed[parent-1])) {
@@ -866,7 +864,7 @@ static bool source_class_implicit_stages_check(SourceContext *ctx,uint32_t begin
         if(!source_request_poll(ctx,ctx->bodies[f].node))return false;
         if(ctx->functions[f].error_type!=XR_XIR_NEVER)
             return source_fail(ctx,ctx->bodies[f].node,XR_XIR_UNSUPPORTED,
-                "implicit class field transaction requires non-throwing initialization");
+                "a field default of a class that extends or is extended cannot throw yet");
     }
     return true;
 }

@@ -1,3 +1,2 @@
---> 5:1 E0362
-misplaced 5:9
+--> 5:9 E0362
 super() can only be called in a class that extends

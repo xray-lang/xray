@@ -1,0 +1,13 @@
+// A closure may run at any time, or never.
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Item extends Base {
+    init(n: i64) {
+        super(n)
+        const again = fn() { super(n + 1) }
+        again()
+    }
+}
+print(Item(1).n)

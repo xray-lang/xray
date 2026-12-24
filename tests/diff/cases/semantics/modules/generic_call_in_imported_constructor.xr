@@ -1,0 +1,22 @@
+// anchor: generic-call-in-imported-constructor
+// Constructors of imported classes call a private generic function of their
+// own module, and a child in this module adds calls of its own.
+
+import { Named, Counted } from "./_generic_call_constructor_lib"
+
+fn same<T>(value: T) -> T { return value }
+
+class Local extends Counted {
+    extra: string
+    init(name: string) {
+        super(same(name), 5)
+        this.extra = same("extra")
+    }
+}
+
+const named = Named("abc")
+print(named.name, named.size)
+const counted = Counted("de", 3)
+print(counted.name, counted.size, counted.items)
+const local = Local("f")
+print(local.name, local.size, local.items, local.extra)

@@ -1,0 +1,16 @@
+// A closure in the constructor of a derived class cannot hold the unfinished object.
+class Base {
+    n: i64
+    init(n: i64) { this.n = n }
+    get() -> i64 { return this.n }
+}
+class Item extends Base {
+    init(n: i64) {
+        super(n)
+        const next = fn() -> i64 {
+            return this.n + 1
+        }
+        this.n = next()
+    }
+}
+print(Item(1).n)

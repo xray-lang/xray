@@ -1,0 +1,12 @@
+// Deferred work in the constructor of a class on its own runs before the object exists.
+class Item {
+    n: i64
+    init(n: i64) {
+        this.n = n
+        defer {
+            print(this.n)
+        }
+    }
+    get() -> i64 { return this.n }
+}
+print(Item(1).n)

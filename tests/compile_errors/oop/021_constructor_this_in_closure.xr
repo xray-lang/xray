@@ -1,0 +1,13 @@
+// A closure in the constructor of a class on its own cannot hold the unfinished object.
+class Item {
+    n: i64
+    init(n: i64) {
+        this.n = n
+        const next = fn() -> i64 {
+            return this.n + 1
+        }
+        this.n = next()
+    }
+    get() -> i64 { return this.n }
+}
+print(Item(1).n)

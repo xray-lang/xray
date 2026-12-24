@@ -1,0 +1,4 @@
+// Only a class can be a parent.
+struct Base { n: i64 }
+class Item extends Base { }
+print(Item().n)
