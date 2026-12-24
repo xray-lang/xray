@@ -3154,6 +3154,10 @@ fn _topicListenerCount(token: i64) -> i64 {
         _topicStateLock.store(false)
         return -1
     }
+    if (_topicSubscriptionCount == 0) {
+        _topicStateLock.store(false)
+        return 0
+    }
     for (var i = 0; i < len(_topicSubscriptions); i++) {
         var subscription = _topicSubscriptions[i]
         if (subscription.runtimeToken != token) {
