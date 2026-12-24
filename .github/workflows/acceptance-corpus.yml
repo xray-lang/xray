@@ -33,13 +33,20 @@ jobs:
           if [[ $GITHUB_REF == refs/heads/main ]]; then
             base="$PREVIOUS"
           else
-            base="$(git rev-parse --verify refs/remotes/origin/main)"
+            # A branch may wait here while main moves on. Compare it with the commit it
+            # started from. A commit that is on main by now is compared by its push there.
+            base="$(git merge-base refs/remotes/origin/main "$GITHUB_SHA")"
+            if [[ $base == "$GITHUB_SHA" ]]; then
+              echo "$GITHUB_SHA is on main already, so there is nothing to compare."
+              exit 0
+            fi
           fi
           [[ $base =~ ^[0-9a-f]{40}$ && $base != "$GITHUB_SHA" ]]
           git merge-base --is-ancestor "$base" "$GITHUB_SHA"
           printf 'baseline=%s\ncandidate=%s\n' "$base" "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Build one toolchain for both checkouts and the final comparison
         id: image
+        if: steps.pair.outputs.baseline != ''
         shell: bash
         run: |
           set -euo pipefail
@@ -67,6 +74,7 @@ jobs:
           docker image inspect -f 'id={{.Id}}' xray-acceptance >> "$GITHUB_OUTPUT"
           docker image save xray-acceptance | gzip -1 > "$RUNNER_TEMP/acceptance-image.tar.gz"
       - uses: actions/upload-artifact@v4
+        if: steps.pair.outputs.baseline != ''
         with:
           name: acceptance-toolchain
           path: ${{ runner.temp }}/acceptance-image.tar.gz
@@ -78,6 +86,7 @@ jobs:
   measure:
     name: Measure both revisions on one runner
     needs: prepare
+    if: needs.prepare.outputs.baseline != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
@@ -190,7 +199,10 @@ jobs:
   compare:
     name: Compare VM and native acceptance
     needs: [prepare, measure]
-    if: always() && github.event.deleted == false
+    # Only a successful preparation may decide that there is nothing to compare.
+    if: >-
+      always() && github.event.deleted == false &&
+      (needs.prepare.result != 'success' || needs.prepare.outputs.baseline != '')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

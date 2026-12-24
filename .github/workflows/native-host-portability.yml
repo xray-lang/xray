@@ -921,7 +921,8 @@ jobs:
           elif [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
             base="$PREVIOUS"
           else
-            base="$(git rev-parse --verify refs/remotes/origin/main)"
+            # Main may have moved on since the branch started.
+            base="$(git merge-base refs/remotes/origin/main HEAD)"
           fi
           [[ $base =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$base" HEAD

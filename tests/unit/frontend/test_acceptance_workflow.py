@@ -61,32 +61,61 @@ class AcceptanceWorkflow(unittest.TestCase):
                     self.assertIn("ref", step["with"])
                 self.assertNotIn("continue-on-error", step)
 
-    def test_candidate_uses_main_and_main_uses_the_push_predecessor(self):
+    def test_comparison_starts_where_the_branch_left_main(self):
         steps = JOBS["prepare"]["steps"]
         self.assertEqual(steps[0]["with"]["fetch-depth"], "0")
         pair = next(s for s in steps if s.get("id") == "pair")
         self.assertEqual(pair["env"]["PREVIOUS"], "${{ github.event.before }}")
-        fake_git = r'''
-git() {
-  case "$*" in
-    "rev-parse HEAD") echo "$GITHUB_SHA";;
-    "rev-parse --verify refs/remotes/origin/main") echo "$MAIN";;
-    "merge-base --is-ancestor $PARENT $GITHUB_SHA") return 0;;
-    *) return 1;;
-  esac
-}
-'''
-        for ref in ("refs/heads/main", "refs/heads/candidate/full/branch"):
-            main = ref == "refs/heads/main"
-            with tempfile.TemporaryDirectory() as work:
-                output = Path(work) / "pair.txt"
-                env = dict(GITHUB_SHA=HEAD, GITHUB_REF=ref, GITHUB_OUTPUT=output.as_posix(), PARENT=BASE,
-                           MAIN=HEAD if main else BASE, PREVIOUS=BASE if main else "0" * 40)
-                shell(fake_git + pair["run"], **env)
-                self.assertEqual(output.read_text(encoding="utf-8").splitlines(),
-                                 ["baseline=" + BASE, "candidate=" + HEAD])
-                env["PARENT"] = "c" * 40
-                self.assertNotEqual(shell(fake_git + pair["run"], check=False, **env).returncode, 0)
+        with tempfile.TemporaryDirectory() as work:
+            def git(*args):
+                return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@localhost", *args], cwd=work,
+                                      check=True, capture_output=True, timeout=10).stdout.decode("ascii").strip()
+
+            def commit(message, *parents):
+                return git("commit-tree", tree, "-m", message, *(arg for p in parents for arg in ("-p", p)))
+
+            git("init", "-q")
+            tree = git("write-tree")
+            start = commit("start")
+            newer = commit("newer main", start)
+            branch = commit("branch", start)
+            merged = commit("merge", newer, branch)
+            unrelated = commit("unrelated")
+            zero = "0" * 40
+            main, candidate = "refs/heads/main", "refs/heads/candidate/full/branch"
+            for name, ref, sha, tip, previous, expected in (
+                    ("main", main, merged, merged, newer, newer),
+                    ("branch from the newest main", candidate, branch, start, zero, start),
+                    ("branch while main moved on", candidate, branch, newer, zero, start),
+                    ("branch that became main", candidate, branch, branch, zero, None),
+                    ("branch that was merged", candidate, branch, merged, zero, None),
+                    ("main without a predecessor", main, start, start, zero, False),
+                    ("main that was rewritten", main, newer, newer, branch, False),
+                    ("branch without shared history", candidate, unrelated, newer, zero, False)):
+                with self.subTest(name):
+                    git("update-ref", "refs/remotes/origin/main", tip)
+                    git("update-ref", "--no-deref", "HEAD", sha)
+                    output = Path(work) / "pair.txt"
+                    output.write_bytes(b"")
+                    result = shell(pair["run"], check=False, cwd=work, GITHUB_SHA=sha, GITHUB_REF=ref,
+                                   GITHUB_OUTPUT=output.as_posix(), PREVIOUS=previous)
+                    self.assertEqual(result.returncode == 0, expected is not False, result.stderr)
+                    self.assertEqual(output.read_text(encoding="utf-8").splitlines(),
+                                     ["baseline=" + expected, "candidate=" + sha] if expected else [])
+
+    def test_only_a_successful_preparation_can_leave_out_the_comparison(self):
+        pinned = "steps.pair.outputs.baseline != ''"
+        steps = JOBS["prepare"]["steps"]
+        after = steps[next(i for i, s in enumerate(steps) if s.get("id") == "pair") + 1:]
+        self.assertEqual([s.get("if") for s in after], [pinned] * len(after))
+        self.assertEqual(JOBS["measure"]["if"], "needs.prepare.outputs.baseline != ''")
+        self.assertEqual(JOBS["compare"]["if"],
+                         "always() && github.event.deleted == false && "
+                         "(needs.prepare.result != 'success' || needs.prepare.outputs.baseline != '')")
+        require = JOBS["compare"]["steps"][0]
+        self.assertEqual(require["if"], "always() && (needs.prepare.result != 'success' || "
+                                        "needs.measure.result != 'success')")
+        self.assertEqual(require["run"], "exit 1")
 
     def test_bash_and_embedded_python_parse(self):
         for body in [SCRIPT] + [s["run"] for job in JOBS.values() for s in job["steps"] if "run" in s]:
