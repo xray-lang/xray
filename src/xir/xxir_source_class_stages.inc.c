@@ -10,32 +10,6 @@
  * KEY CONCEPT:
  *   Parent initialization produces fields, never a second class object.
  */
-typedef struct SourceClassStageScan {
-    SourceContext *ctx;SourceNode *parent;uint32_t depth;bool eligible;
-} SourceClassStageScan;
-static bool source_class_stage_scan(SourceNode *node,void *pointer) {
-    SourceClassStageScan *scan=pointer;
-    if(!node || !scan->eligible)return true;
-    if(scan->depth==128)return source_fail(scan->ctx,node,XR_XIR_BUDGET,"constructor field transaction depth exhausted");
-    if(source_is(node, XR_HIR_NODE_CLOSURE) || source_is(node, XR_HIR_NODE_DEFER)) {scan->eligible=false;return true;}
-    if(source_is(node, XR_HIR_NODE_THIS) || (source_is_name(node) &&
-        source_text_same(scan->ctx,node,source_variable_form(scan->ctx, node).name,"this"))) {
-        if(!scan->parent || !((source_is_member(scan->ctx, scan->parent) && source_member_access_form(scan->ctx, scan->parent).object==node) ||
-                (source_is_member_assignment(scan->ctx, scan->parent) && source_member_set_form(scan->ctx, scan->parent).object==node)))
-            scan->eligible=false;
-        return true;
-    }
-    if(source_is_member(scan->ctx, node) && scan->parent && source_is_call(scan->ctx, scan->parent) &&
-        source_call_expr_form(scan->ctx, scan->parent).callee==node &&
-        (source_is(source_member_access_form(scan->ctx, node).object, XR_HIR_NODE_THIS) ||
-        (source_is_name(source_member_access_form(scan->ctx, node).object) &&
-            source_text_same(scan->ctx,node,source_variable_form(scan->ctx, source_member_access_form(scan->ctx, node).object).name,"this")))) {
-        scan->eligible=false;return true;
-    }
-    SourceNode *parent=scan->parent;scan->parent=node;++scan->depth;
-    bool ok=source_each_child(scan->ctx, node,source_class_stage_scan,scan);
-    --scan->depth;scan->parent=parent;return ok;
-}
 static bool source_class_stage_layout(SourceContext *ctx,SourceNode *node) {
     if(!node || source_item(ctx, node) != XR_HIR_DEF_CLASS)return false;
     SourceClassDeclForm type = source_class_decl_form(ctx, node);
@@ -52,9 +26,7 @@ static bool source_class_stage_eligible(SourceContext *ctx,SourceNode *node) {
     for(int m=0;m<type.method_count;++m) {
         if(!source_is_method(ctx, type.methods[m]) || !source_method_decl_form(ctx, type.methods[m]).is_constructor)continue;
         SourceMethodDeclForm method = source_method_decl_form(ctx, type.methods[m]);
-        if(method.is_private || method.is_protected || method.throws_clause.syntax!=XR_THROWS_OMITTED)return false;
-        SourceClassStageScan scan={ctx,NULL,0,true};
-        return source_class_stage_scan(method.body,&scan) && scan.eligible;
+        return !method.is_private && !method.is_protected && method.throws_clause.syntax==XR_THROWS_OMITTED;
     }
     return false;
 }

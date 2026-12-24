@@ -115,6 +115,8 @@ static void derived_failures(void) {
     derived_library(&compile,"export class Base{n:i64\ninit(){this.n=41}}\n",true);
     derived_library(&compile,"fn keep<T>(value:T)->T{return value}\n"
         "export class Base{n:i64\ninit(){this.n=keep<i64>(41)}}\n",true);
+    derived_library(&compile,"fn note(value:i64)->i64{return value}\n"
+        "export class Base{n:i64\ninit(){const step=fn()->i64{return 40}\ndefer{note(1)}\nthis.n=step()\nthis.n+=1}}\n",true);
     derived_library(&compile,"export class Base{n:i64=41}\n",false);
     xr_compile_resources_release(resources);
     CHECK(!physical_live&&!physical_bytes);

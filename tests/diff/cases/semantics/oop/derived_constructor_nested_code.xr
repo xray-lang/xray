@@ -1,0 +1,132 @@
+// anchor: derived-constructor-nested-code
+// The constructors of a parent and of its child may change a field in place,
+// hold closures and defer work, like the constructor of a class on its own.
+
+fn twice(x: i64) -> i64 {
+    print("twice", x)
+    return x * 2
+}
+
+class Base {
+    n: i64
+    name: string
+    init(n: i64, name: string) {
+        this.n = n
+        this.n += 1
+        this.name = name
+        this.name += "!"
+    }
+}
+
+class Compound extends Base {
+    m: i64
+    rate: f64 = 1.5
+    init(v: i64) {
+        super(v, "c")
+        this.m = 100
+        this.n += v
+        this.n *= 2
+        this.m -= this.n
+        this.rate /= 2.0
+        for (i in 0..3) {
+            if (i == 1) { continue }
+            this.name += "${i}"
+            this.m %= 50
+        }
+    }
+}
+
+// Closures over parameters and locals, one that counts its calls, and one in
+// the arguments of the super call.
+class Closures extends Base {
+    items: Array<i64>
+    count: i64
+    init(v: i64, tags: Array<string>) {
+        super(len([v, 1, 2].filter((x) => x < v)), tags.map((tag) => tag + ",").join(""))
+        const own = len(tags)
+        var calls = 0
+        const add = fn(x: i64) -> i64 {
+            calls += 1
+            return x + v + own
+        }
+        this.items = [1, 2, 3].map((x) => x * v + own)
+        this.items.push(add(10))
+        this.items.push(add(20))
+        fn local(x: i64) -> i64 { return x - v }
+        this.count = calls * 10 + local(v + 4)
+    }
+}
+
+// A parent whose constructor holds closures, and a closure inside of another
+// one and inside of a branch.
+class Folded extends Closures {
+    total: i64
+    init(v: i64) {
+        super(v, ["z"])
+        const outer = fn(x: i64) -> i64 {
+            const inner = fn(y: i64) -> i64 { return y * 2 }
+            return inner(x) + v
+        }
+        if (v > 2) {
+            const less = fn(x: i64) -> i64 { return x - 1 }
+            this.total = less(outer(v))
+        } else {
+            this.total = 0
+        }
+    }
+}
+
+// Work deferred behind the super call runs on every way out, last one first.
+class Deferred extends Base {
+    m: i64
+    init(v: i64) {
+        super(twice(v), "d")
+        defer { print("first", v) }
+        this.m = twice(this.n)
+        if (v > 3) { return }
+        const label = "second ${this.m}"
+        defer {
+            print(label)
+            twice(v)
+        }
+        for (i in 0..2) {
+            defer { print("turn", i) }
+            this.m += i
+            if (i == v) { return }
+        }
+        this.m += twice(0) + 1
+    }
+}
+
+// A parent that defers and holds a closure gives its fields to the child.
+class Leaf extends Deferred {
+    parts: Array<string>
+    init(v: i64) {
+        super(v)
+        defer { print("leaf", v) }
+        this.parts = [this.name].map((part) => part + part)
+        this.m += 1000
+    }
+}
+
+fn main() {
+    const compound = Compound(4)
+    print(compound.n, compound.m, compound.name, compound.rate)
+
+    const closures = Closures(5, ["x", "y"])
+    print(closures.n, closures.name, closures.count)
+    for (item in closures.items) { print(" ", item) }
+
+    for (v in [5, 1]) {
+        const folded = Folded(v)
+        print(folded.n, folded.name, folded.count, folded.total)
+    }
+
+    for (v in [9, 1, 2]) {
+        const deferred = Deferred(v)
+        print(deferred.n, deferred.m, deferred.name)
+    }
+    const leaf = Leaf(4)
+    print(leaf.n, leaf.m, leaf.parts[0])
+}
+main()

@@ -158,16 +158,16 @@ static XrXirStatus class_stage_edge(void *opaque,const XirInstructionFlowEdge *e
     return XR_XIR_OK;
 }
 /* Walk one block from AT to its end, or to STOP, and note the blocks behind it.
- * A cancelled wait could leave from the middle of a block, on either side of
- * the parent call, so no block of a field transaction has an unwind tree. */
+ * STOP is the parent call. A wait that is cancelled inside of it has not given
+ * the child its fields, so the unwind tree of the call is reached before it. */
 static XrXirStatus class_stage_block(ClassStageWalk *walk,uint32_t block,uint32_t at,uint32_t stop,uint32_t places) {
     const XrXirFunction *body=walk->body;const XrXirBlock *range=&body->blocks[block];
-    if(range->unwind)return XR_XIR_UNSUPPORTED;
     if(!range->count)return XR_XIR_BAD_STRUCTURE;
-    for(;at!=stop && at-range->first<range->count;++at) {
+    for(;at-range->first<range->count;++at) {
         XrXirStatus status=xir_receive_step(walk->control,&walk->steps);
-        if(status==XR_XIR_OK)status=xr_xir_instruction_flow_visit(body,at,block,XIR_INSTRUCTION_FLOW_ALL,class_stage_edge,walk);
-        if(status!=XR_XIR_OK)return status;
+        if(status==XR_XIR_OK)status=xr_xir_instruction_flow_visit(body,at,block,
+            at==stop?XIR_INSTRUCTION_FLOW_UNWIND:XIR_INSTRUCTION_FLOW_ANY,class_stage_edge,walk);
+        if(status!=XR_XIR_OK || at==stop)return status;
         if(stop==UINT32_MAX)continue;
         const XrXirInstruction *op=&body->instructions[at];
         if(op->op==XR_XIR_RETURN)return XR_XIR_BAD_TYPE;

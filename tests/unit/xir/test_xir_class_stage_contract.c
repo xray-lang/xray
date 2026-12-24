@@ -364,7 +364,7 @@ static void stage_seal(const StageBody *b) {
     body->blocks=b->f->paths;body->block_count=b->blocks;
     body->instruction_count=b->count;body->operand_count=b->operands;
 }
-enum {STAGE_ARMS,STAGE_RETURNS,STAGE_LOOP,STAGE_ARGUMENT,STAGE_LATER,STAGE_ACCEPTED};
+enum {STAGE_ARMS,STAGE_RETURNS,STAGE_LOOP,STAGE_ARGUMENT,STAGE_LATER,STAGE_CANCELLED,STAGE_ACCEPTED};
 /* The parent call may stand in any block that every way passes once. */
 static void stage_accepted(StageFixture *f,uint32_t kind) {
     StageBody b=stage_body(f);stage_places(&b);
@@ -390,6 +390,10 @@ static void stage_accepted(StageFixture *f,uint32_t kind) {
         stage_set(&b,2,stage_constant(&b));stage_return(&b);
         while(b.count<19)(void)stage_constant(&b);
         CHECK(stage_constant(&b)==20);stage_jump(&b,1);break;
+    /* A wait that is cancelled inside of the call leaves without the fields. */
+    case STAGE_CANCELLED:stage_parent(&b,0);stage_set(&b,2,stage_constant(&b));stage_jump(&b,1);
+        stage_return(&b);stage_leave(&b,(XrXirInstruction){.op=XR_XIR_UNWIND});
+        f->paths[0].unwind=3;break;
     }
     stage_seal(&b);
 }
@@ -398,7 +402,7 @@ static void stage_paths(bool artifacts) {
         StageFixture f;stage_accepted(&f,kind);if(owned)stage_own_fields(&f);
         stage_expect(&f,XR_XIR_OK);if(artifacts)stage_transition(&f);
     }
-    for(uint32_t kind=0;kind<14;++kind) {
+    for(uint32_t kind=0;kind<16;++kind) {
         StageFixture f;StageBody b=stage_body(&f);XrXirStatus expected=XR_XIR_BAD_TYPE;
         if(kind!=11)stage_places(&b);
         switch(kind) {
@@ -430,9 +434,14 @@ static void stage_paths(bool artifacts) {
         case 11:stage_jump(&b,1);stage_places(&b);stage_parent(&b,0);stage_return(&b);
             expected=XR_XIR_BAD_STRUCTURE;break;
         case 12:stage_parent(&b,0);stage_jump(&b,7);stage_return(&b);expected=XR_XIR_BAD_STRUCTURE;break;
-        /* A cancelled wait would leave from inside the block of the call. */
-        case 13:stage_parent(&b,0);stage_jump(&b,1);stage_return(&b);stage_leave(&b,(XrXirInstruction){.op=XR_XIR_UNWIND});
-            f.paths[0].unwind=3;expected=XR_XIR_UNSUPPORTED;break;
+        /* A cancelled wait in front of the call writes a field, or returns. */
+        case 13:case 14:stage_jump(&b,1);stage_parent(&b,0);stage_jump(&b,2);stage_return(&b);
+            if(kind==14)stage_return(&b);
+            else {stage_set(&b,2,stage_constant(&b));stage_leave(&b,(XrXirInstruction){.op=XR_XIR_UNWIND});}
+            f.paths[0].unwind=4;if(kind==13)expected=XR_XIR_UNSUPPORTED;break;
+        /* A cancelled wait behind the call comes back to it. */
+        case 15:stage_jump(&b,1);stage_parent(&b,0);stage_jump(&b,2);stage_return(&b);stage_jump(&b,1);
+            f.paths[2].unwind=4;break;
         }
         stage_seal(&b);stage_expect(&f,expected);
     }

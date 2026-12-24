@@ -37,7 +37,8 @@ def main():
 
         oop = root / "tests/diff/cases/semantics/oop"
         for name in ("class_field_default_initializers", "class_synth_constructor_super",
-                     "derived_constructor_branches", "derived_constructor_branching_arguments"):
+                     "derived_constructor_branches", "derived_constructor_branching_arguments",
+                     "derived_constructor_nested_code"):
             exercise(oop / f"{name}.xr", (oop / f"{name}.xr.expected").read_bytes())
         exercise(oop / "override_checked_valid.xr", b"auto-override-ok\n")
 
@@ -132,6 +133,22 @@ def main():
             source = work / f"branch_{name}.xr"
             source.write_bytes(base + b'class Child extends Base{m:i64\ninit(k:bool){super()\n' + body +
                                b'}}\nprint(Child(true).m)\n')
+            exercise(source, denial=denial)
+
+        # Code inside of the constructor runs behind the super call, and it
+        # cannot hold on to an object that is not complete yet.
+        for name, body, denial in (
+                ("late", b'super()\ndefer{super()}', b'super requires the initial parent field transaction'),
+                ("nested", b'super()\nconst f=fn(){super()}', b'super requires the initial parent field transaction'),
+                ("deferred", b'defer{super()}', b'super must be the first derived constructor statement'),
+                ("cleanup", b'super()\ndefer{print(this.m)}', b'constructor cleanup cannot capture unpublished this'),
+                ("captured", b'super()\nconst f=fn()->i64{return this.m}',
+                 b'captured declaration binding receive failed'),
+                ("method", b'super()\nthis.m=this.two()', b'class this cannot escape before constructor completion'),
+                ("unread", b'super()\nthis.k+=1', b'read requires storage initialized on every incoming path')):
+            source = work / f"code_{name}.xr"
+            source.write_bytes(base + b'class Child extends Base{k:i64\nm:i64=1\ninit(){' + body +
+                               b'}\ntwo()->i64{return 2}}\nprint(Child().m)\n')
             exercise(source, denial=denial)
 
 
