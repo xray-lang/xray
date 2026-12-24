@@ -2357,6 +2357,8 @@ static bool source_arithmetic(SourceContext *ctx, SourceNode *node, SourceValue 
             .operation=source_operator(node) == XR_HIR_NEGATE?XR_XIR_TYPED_UNARY_NEGATE:XR_XIR_TYPED_UNARY_COMPLEMENT,.operand=right.type};
         XrXirTypedUnary typed;const char *reason=NULL;
         XrXirStatus status=xr_xir_typed_unary_check(&ctx->types,&input,ctx->request,&typed,&reason);
+        if (status == XR_XIR_BAD_TYPE && strcmp(reason, XR_XIR_MAY_BE_NULL))
+            return source_fail_types(ctx, node, status, reason, right.type, NULL, right.type);
         if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason);
         if (source_constant_context(ctx) && xr_xir_type_is_number(right.type)) {
             XrXirConstantKey key;
@@ -2678,7 +2680,12 @@ static const char *source_undeclared_name(SourceContext *ctx, SourceNode *node) 
     for (size_t i = 0; source_is_name(node) && i < sizeof(retired) / sizeof(*retired); ++i)
         if (source_text_same(ctx, node, source_variable_form(ctx, node).name, retired[i].name)) return retired[i].message;
     const uint32_t kind = source_is_name(node) ? source_definition(ctx, node)->kind : XR_HIR_DEF_NONE;
+    if (kind == XR_HIR_DEF_BUILTIN_TYPE) {
+        const char *refused = source_builtin_type_refused(ctx, source_written_name(ctx, node));
+        return refused && !strcmp(refused, SOURCE_TYPE_ARGUMENTS_MISSING) ? refused : SOURCE_TYPE_AS_VALUE;
+    }
     return kind == XR_HIR_DEF_ALIAS || kind == XR_HIR_DEF_TYPE_PARAMETER ? SOURCE_TYPE_AS_VALUE :
+        kind == XR_HIR_DEF_BUILTIN_FUNCTION ? "E0366: this built-in function can only be called" :
         "E0351: there is no value with this name here";
 }
 /* The name is declared, but nothing can be read from it where it is used. */
@@ -3879,7 +3886,8 @@ static bool source_closure_self(SourceContext *ctx, SourceNode *node, const Sour
 static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, SourceValue *value) {
     const XrXirTypeNode *context = expected.present ? xr_xir_callable_signature(&ctx->types, expected.type) : NULL;
     if (expected.present && !context)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: this value has another type than this place needs");
+        return source_fail_types(ctx, node, XR_XIR_BAD_TYPE,
+            "E0352: a function cannot be a value of the type that this place needs", expected.type, NULL, expected.type);
     if (context && (context->flags & XR_XIR_CALLABLE_C_ABI))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a CFn value is a function that a module declares, so it captures nothing");
     /* The node pool can grow while parameter annotations and the body are built.

@@ -1,2 +1,2 @@
---> 3:15
-an array literal cannot be a value of the type that this place needs
+--> 3:15 E0352
+an array literal cannot be a value of the type that this place needs: `csv.CsvDocument`

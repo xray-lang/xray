@@ -40,7 +40,9 @@ static bool source_binary_check(SourceContext *ctx,SourceNode *site,uint32_t ope
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request};
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_binary_check(&context,&input,output,&reason);
-    return status==XR_XIR_OK || source_fail(ctx,site,status,reason);
+    if (status == XR_XIR_OK) return true;
+    return reason && !strcmp(reason, "E0324: this operator does not take values of these types") ?
+        source_fail_types(ctx, site, status, reason, left, "and", right) : source_fail(ctx, site, status, reason);
 }
 static bool source_binary_emit(SourceContext *ctx,const XrXirTypedBinary *node,
     SourceValue left,SourceValue right,SourceValue *value) {

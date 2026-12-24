@@ -1,0 +1,7 @@
+// A built-in type without its arguments is not an unknown name.
+fn bare(values: Array) {}
+fn few(values: Map<string>) {}
+fn many(values: Slice<u8, u8>) {}
+fn constraint(value: Comparable) {}
+const show = print
+const values = Array.withCapacity(4)

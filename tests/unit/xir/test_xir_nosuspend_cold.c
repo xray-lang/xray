@@ -265,7 +265,9 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
     static const struct {
         const char *arguments;
         int column;
-    } mismatches[] = {{"actual, expected", 25}, {"expected, actual", 27}, {"1, 1.0", 20}};
+        const char *types;
+    } mismatches[] = {{"actual, expected", 25, "`f64` instead of `i64`"},
+        {"expected, actual", 27, "`i64` instead of `f64`"}, {"1, 1.0", 20, "`f64` instead of `i64`"}};
     for (size_t i = 0; i < sizeof(mismatches) / sizeof(*mismatches); ++i) {
         char text[256];
         int n = snprintf(text, sizeof(text),
@@ -278,7 +280,7 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
             NULL, &result, &diagnostic);
         CHECK(status == XR_XIR_BAD_TYPE && !result.checked && !result.snapshot);
         CHECK(diagnostic.line == 5 && diagnostic.column == mismatches[i].column);
-        CHECK(!strcmp(diagnostic.message, "E0352: this value has another type than this place needs"));
+        CHECK(strstr(diagnostic.message, "E0352: this value has another type than this place needs: ") && strstr(diagnostic.message, mismatches[i].types));
     }
     char entry[2048];
     int length = snprintf(entry, sizeof(entry), "%s/observed.xr", root);

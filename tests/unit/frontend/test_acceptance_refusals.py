@@ -120,9 +120,10 @@ class RefusalTests(unittest.TestCase):
         self.assertEqual(len(refusals.RULES), 20)
         self.assertEqual(Counter(": error:" in r["current"] for r in refusals.RULES.values()),
                          {True: 15, False: 5})
-        self.assertEqual(refusals.RULES[SOURCE]["prior"], ":1:44: error: expression cannot satisfy its declared type")
-        self.assertEqual(refusals.RULES[SOURCE]["current"],
+        self.assertEqual(refusals.RULES[SOURCE]["prior"],
                          ":1:44: error: E0352: this value has another type than this place needs")
+        self.assertEqual(refusals.RULES[SOURCE]["current"],
+                         ":1:44: error: E0352: this value has another type than this place needs: `string` instead of `i64`")
         self.assertEqual(refusals.RULES[LOWERING]["current"],
                          ":9:1: FIELD_PLACE is not supported by LIR lowering yet")
         inputs, probes, rows = [], [], []

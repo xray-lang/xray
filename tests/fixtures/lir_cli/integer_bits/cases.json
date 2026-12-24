@@ -13,7 +13,7 @@
     "stderr": ""
   },
   "invalid_counts_result": {
-    "source_error": ":1:34: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:34: error: E0352: this value has another type than this place needs: `i64` instead of `i16`"
   },
   "invalid_count_argument": {
     "source_error": ":1:33: error: E0355: this integer method does not take these arguments"
@@ -24,10 +24,10 @@
     "stderr": ""
   },
   "invalid_rotation_width": {
-    "source_error": ":1:45: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:45: error: E0352: this value has another type than this place needs: `u32` instead of `i64`"
   },
   "invalid_rotated_result": {
-    "source_error": ":1:33: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:33: error: E0352: this value has another type than this place needs: `u16` instead of `u8`"
   },
   "invalid_byteswap_extra": {
     "source_error": ":1:32: error: E0355: this integer method does not take these arguments"
@@ -38,7 +38,7 @@
     "stderr": ""
   },
   "bool_operand": {
-    "source_error": ":2:18: error: E0324: this operator does not take values of these types"
+    "source_error": ":2:18: error: E0324: this operator does not take values of these types: `bool` and `i64`"
   },
   "hex_success": {
     "exit": 0,
@@ -61,10 +61,10 @@
     "stderr": ""
   },
   "implicit_narrow": {
-    "source_error": ":1:35: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:35: error: E0352: this value has another type than this place needs: `i64` instead of `i8`"
   },
   "implicit_sign": {
-    "source_error": ":1:36: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:36: error: E0352: this value has another type than this place needs: `i64` instead of `u64`"
   },
   "loop_count": {
     "exit": 0,
@@ -145,7 +145,7 @@
     "stderr": ""
   },
   "u8_bool_operand": {
-    "source_error": ":2:20: error: E0324: this operator does not take values of these types"
+    "source_error": ":2:20: error: E0324: this operator does not take values of these types: `u8` and `bool`"
   },
   "u8_wrapping": {
     "exit": 0,

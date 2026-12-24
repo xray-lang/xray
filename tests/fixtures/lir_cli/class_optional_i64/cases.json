@@ -49,10 +49,10 @@
     "stderr": ""
   },
   "mutable_wrong_type": {
-    "source_error": ":9:18: error: E0352: this value has another type than this place needs"
+    "source_error": ":9:18: error: E0352: this value has another type than this place needs: `bool` instead of `i64?`"
   },
   "wrong_type": {
-    "source_error": ":6:25: error: E0352: this value has another type than this place needs"
+    "source_error": ":6:25: error: E0352: this value has another type than this place needs: `bool` instead of `i64?`"
   },
   "ordinary_record": {
     "exit": 0,

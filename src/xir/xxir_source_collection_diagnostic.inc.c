@@ -66,6 +66,19 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
         if(!xr_value_format_text(sink,", ") || !source_type_text(ctx,sink,node.result,depth+1,qualify))return false;
     return xr_value_format_text(sink,">")!=0;
 }
+/* Types too long for a message are left out. */
+static bool source_fail_types(SourceContext *ctx, SourceNode *site, XrXirStatus status, const char *reason,
+    XrXirType found, const char *between, XrXirType other) {
+    char message[sizeof(ctx->diagnostic.message)];
+    SourceCollectionText text = {message, 0, sizeof(message) - 1};
+    XrValueFormatSink sink = {&text, source_collection_write};
+    const bool written = xr_value_format_text(sink, reason) && xr_value_format_text(sink, ": `") &&
+        source_type_text(ctx, sink, found, 0, true) && (!between || (xr_value_format_text(sink, "` ") &&
+        xr_value_format_text(sink, between) && xr_value_format_text(sink, " `") &&
+        source_type_text(ctx, sink, other, 0, true))) && xr_value_format_text(sink, "`");
+    message[text.used] = '\0';
+    return source_fail(ctx, site, status, written ? message : reason);
+}
 static bool source_collection_types_text(SourceContext *ctx,XrValueFormatSink sink,bool map,bool key,bool note,XrXirTypedCollectionError error) {
     const char *part=map?(key?"keys":"values"):"elements";
     if(!note)return xr_value_format_text(sink,"E0326: ") && xr_value_format_text(sink,map?"Map":"Array") &&

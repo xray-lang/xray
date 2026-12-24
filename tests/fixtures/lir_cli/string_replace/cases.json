@@ -5,7 +5,7 @@
     "stderr": ""
   },
   "reject_type": {
-    "source_error": ":2:20: error: E0352: this value has another type than this place needs"
+    "source_error": ":2:20: error: E0352: this value has another type than this place needs: `i64` instead of `string`"
   },
   "replacement": {
     "exit": 0,

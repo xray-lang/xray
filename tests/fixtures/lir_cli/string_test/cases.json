@@ -13,10 +13,10 @@
     "source_error": ":1:19: error: E0327: unknown named argument"
   },
   "join_bad_parts": {
-    "source_error": ":1:20: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:20: error: E0352: this value has another type than this place needs: `i64` instead of `string`"
   },
   "join_bad_separator": {
-    "source_error": ":1:26: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:26: error: E0352: this value has another type than this place needs: `i64` instead of `string`"
   },
   "join_duplicate": {
     "source_error": ":1:26: error: E0327: parameter is supplied more than once"
@@ -25,7 +25,7 @@
     "source_error": ":1:14: error: E0327: required parameter is not supplied"
   },
   "reject_type": {
-    "source_error": ":2:23: error: E0352: this value has another type than this place needs"
+    "source_error": ":2:23: error: E0352: this value has another type than this place needs: `i64` instead of `string`"
   },
   "reject_arity": {
     "source_error": ":2:12: error: this function takes other arguments"

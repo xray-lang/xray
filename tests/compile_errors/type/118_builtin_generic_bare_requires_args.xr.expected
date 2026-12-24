@@ -1,3 +1,2 @@
---> 0:1 E0365
-misplaced 1:9
-generic type 'Array' expects 1 type argument, got 0
+--> 1:9 E0357
+this generic type needs its type arguments here

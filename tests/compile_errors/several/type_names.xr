@@ -1,0 +1,10 @@
+// A refused type is named together with the type that the place needs.
+struct Point { const x: i64 }
+fn text(value: i64) -> string { return value }
+fn same<T>(value: T) -> i64 { return value }
+const wrong: Map<string, i64?> = [1]
+const point: Point = "here"
+const callback: fn(i64) -> string = 1
+const number: i64 = fn() { }
+const sum = "a" * 2
+const minus = -"a"

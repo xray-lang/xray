@@ -22,7 +22,7 @@
     }
   },
   "from_rune_type": {
-    "source_error": ":1:23: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:23: error: E0352: this value has another type than this place needs: `i64` instead of `rune`"
   },
   "from_rune_arity": {
     "source_error": ":1:14: error: string.fromRune requires one rune"
@@ -69,7 +69,7 @@
     "stderr": ""
   },
   "ordering": {
-    "source_error": ":2:17: error: E0324: this operator does not take values of these types"
+    "source_error": ":2:17: error: E0324: this operator does not take values of these types: `rune` and `rune`"
   },
   "print_negative": {
     "exit": 1,

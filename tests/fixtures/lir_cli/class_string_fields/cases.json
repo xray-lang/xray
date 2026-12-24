@@ -29,7 +29,7 @@
     "stderr": ""
   },
   "wrong_type": {
-    "source_error": ":7:12: error: E0352: this value has another type than this place needs"
+    "source_error": ":7:12: error: E0352: this value has another type than this place needs: `i64` instead of `string?`"
   },
   "immutable": {
     "source_error": ":7:1: error: E0377: field access is not permitted"

@@ -177,11 +177,22 @@ static bool source_native_type_shadowed(SourceContext *ctx, const char *name) {
     const XrHirDefinition *definition = &ctx->tree->view.definitions[declared - 1];
     return definition->kind != XR_HIR_DEF_NATIVE && !(definition->flags & XR_HIR_DEF_FORWARD);
 }
+#define SOURCE_INTERFACE_AS_TYPE "an interface cannot be the type of a value yet; use it as a constraint"
+#define SOURCE_TYPE_ARGUMENTS_MISSING "E0357: this generic type needs its type arguments here"
+#define SOURCE_TYPE_ARGUMENTS_COUNT "E0357: this type takes another number of type arguments"
+/* A built-in generic type whose arguments do not fit, or whose name another
+ * declaration took. */
+static bool source_builtin_shape_refused(SourceContext *ctx, SourceTypeRef *ref, int least, int most,
+    const char *taken) {
+    const int count = source_type_ref_form(ctx, ref).nchildren;
+    return source_fail(ctx, NULL, XR_XIR_BAD_TYPE,
+        count < least || count > most ? SOURCE_TYPE_ARGUMENTS_COUNT : taken);
+}
 static bool source_native_array_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
     const XrNativeTypeDeclaration *native = source_native_find(ctx,source_type_ref_form(ctx, ref).name);
     if (!native || native->id != XR_NATIVE_DECLARATION_ARRAY || (source_type_ref_form(ctx, ref).nchildren < 0 || (uint32_t)source_type_ref_form(ctx, ref).nchildren != native->parameter_count) ||
         !source_type_ref_form(ctx, ref).children || source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "this name does not stand for the built-in Array here");
+        return source_builtin_shape_refused(ctx, ref, 1, 1, "this name does not stand for the built-in Array here");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth;
     XrXirType element;

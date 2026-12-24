@@ -215,7 +215,6 @@ wrong-diagnostic type/114_shared_derived_namespace_function_value_mutating_param
 wrong-diagnostic type/115_shared_derived_reexported_function_value_mutating_param_rejected.xr
 wrong-diagnostic type/116_shared_derived_star_reexported_function_value_mutating_param_rejected.xr
 wrong-diagnostic type/117_shared_derived_returned_function_value_mutating_param_rejected.xr
-wrong-diagnostic type/118_builtin_generic_bare_requires_args.xr
 wrong-diagnostic type/119_builtin_generic_arity_rejected.xr
 wrong-diagnostic type/121_interface_param_mode_mismatch.xr
 no-diagnostic type/123_closure_explicit_value_param_mode_mismatch.xr
@@ -243,7 +242,6 @@ wrong-diagnostic type/byte_slice_reinterpret_requires_pod.xr
 wrong-diagnostic type/byte_slice_reinterpret_requires_type_arg.xr
 wrong-diagnostic type/const_byte_slice_index_store.xr
 wrong-diagnostic type/const_byte_slice_mutating_method.xr
-wrong-diagnostic type/e0366_intrinsic_not_a_value.xr
 wrong-diagnostic type/fixed_array_constexpr_length_too_large.xr
 wrong-diagnostic type/fixed_array_mut_ptr_not_exposed.xr
 wrong-diagnostic type/fixed_array_ptr_requires_unsafe.xr

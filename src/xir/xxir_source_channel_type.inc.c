@@ -54,7 +54,8 @@ static bool source_native_channel_type(SourceContext *ctx, SourceTypeRef *ref, X
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint");
     if (!native || (native->id != XR_NATIVE_DECLARATION_SENDER && native->id != XR_NATIVE_DECLARATION_RECEIVER) ||
         source_type_ref_form(ctx, ref).nchildren != 1 || !source_type_ref_form(ctx, ref).children || source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "channel endpoint requires one element type");
+        return source_builtin_shape_refused(ctx, ref, 1, 1,
+            "this name does not stand for the built-in Sender or Receiver here");
     bool sender = native->id == XR_NATIVE_DECLARATION_SENDER;
     SourceChannelDeclaration *owner = sender ? &ctx->sender : &ctx->receiver;
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");

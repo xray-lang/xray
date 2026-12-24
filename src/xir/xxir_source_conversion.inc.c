@@ -23,10 +23,20 @@ static XrXirStatus source_conversion_check_bound(SourceContext *ctx,SourceNode *
     XrXirTypedConversionContext context={&ctx->compile,&ctx->types,&proof,ctx->request};
     return xr_xir_typed_conversion_check(&context,&input,output,reason);
 }
+/* The message of a refused type ends with the types it speaks about. */
+#define SOURCE_TYPE_MISMATCH "E0352: this value has another type than this place needs"
+static bool source_fail_types(SourceContext *ctx, SourceNode *site, XrXirStatus status, const char *reason,
+    XrXirType found, const char *between, XrXirType other);
+static bool source_conversion_fail(SourceContext *ctx, SourceNode *site, XrXirStatus status, const char *reason,
+    XrXirType actual, XrXirType expected) {
+    return reason && !strcmp(reason, SOURCE_TYPE_MISMATCH) ?
+        source_fail_types(ctx, site, status, reason, actual, "instead of", expected) :
+        source_fail(ctx, site, status, reason);
+}
 static bool source_conversion_plan_bound(SourceContext *ctx,SourceNode *site,XrXirType actual,
     SourceExpectedType expected,bool argument_bound,XrXirTypedConversion *output) {
     const char *reason=NULL;XrXirStatus status=source_conversion_check_bound(ctx,site,actual,expected,argument_bound,false,output,&reason);
-    return status==XR_XIR_OK || source_fail(ctx,site,status,reason);
+    return status==XR_XIR_OK || source_conversion_fail(ctx,site,status,reason,actual,expected.type);
 }
 static bool source_conversion_plan(SourceContext *ctx,SourceNode *site,XrXirType actual,
     SourceExpectedType expected,XrXirTypedConversion *output) {

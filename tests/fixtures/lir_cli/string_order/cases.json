@@ -5,6 +5,6 @@
     "stderr": ""
   },
   "reject_type": {
-    "source_error": ":2:12: error: E0324: this operator does not take values of these types"
+    "source_error": ":2:12: error: E0324: this operator does not take values of these types: `string` and `i64`"
   }
 }

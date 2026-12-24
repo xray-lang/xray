@@ -10,7 +10,7 @@
     "stderr": ""
   },
   "reject_type": {
-    "source_error": ":2:26: error: E0352: this value has another type than this place needs"
+    "source_error": ":2:26: error: E0352: this value has another type than this place needs: `f64` instead of `i64`"
   },
   "reject_nullable": {
     "source_error": ":1:25: error: E0352: this value may be null, and this place does not take null"

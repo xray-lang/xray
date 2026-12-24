@@ -1,12 +1,12 @@
 {
   "tests/fixtures/lir_cli/array_capacity/capacity_argument.xr": {
-    "current": ":1:44: error: E0352: this value has another type than this place needs",
-    "prior": ":1:44: error: expression cannot satisfy its declared type",
+    "current": ":1:44: error: E0352: this value has another type than this place needs: `string` instead of `i64`",
+    "prior": ":1:44: error: E0352: this value has another type than this place needs",
     "sha256": "248a87cc0c0cf22819f8a3848402c4272d31b7fa5e07a8fa2c5537d0c2b9c230"
   },
   "tests/fixtures/lir_cli/array_capacity/capacity_collection_hint.xr": {
-    "current": ":1:18: error: E0351: there is no value with this name here: `Array`",
-    "prior": ":1:18: error: name is not an initialized value",
+    "current": ":1:18: error: E0357: this generic type needs its type arguments here",
+    "prior": ":1:18: error: E0351: there is no value with this name here: `Array`",
     "sha256": "2e85204c449ec6e36c50ed52b24c021472103d7034954db5011f37f714f16c05"
   },
   "tests/fixtures/lir_cli/array_capacity/capacity_method_type.xr": {
@@ -15,13 +15,13 @@
     "sha256": "2d1af590e3640c030068a9bb59a4303715fcec4a3c2085b5eb6b03b9104f775f"
   },
   "tests/fixtures/lir_cli/array_capacity/capacity_mismatch.xr": {
-    "current": ":1:36: error: E0352: this value has another type than this place needs",
-    "prior": ":1:36: error: expression cannot satisfy its declared type",
+    "current": ":1:36: error: E0352: this value has another type than this place needs: `Array<i64>` instead of `Array<u8>`",
+    "prior": ":1:36: error: E0352: this value has another type than this place needs",
     "sha256": "19928236b2a01b70235998c907ea3193ea1e512f40b0d54ac1dfe892302d7aab"
   },
   "tests/fixtures/lir_cli/array_capacity/capacity_no_owner.xr": {
-    "current": ":1:14: error: E0351: there is no value with this name here: `Array`",
-    "prior": ":1:14: error: name is not an initialized value",
+    "current": ":1:14: error: E0357: this generic type needs its type arguments here",
+    "prior": ":1:14: error: E0351: there is no value with this name here: `Array`",
     "sha256": "2515369a1695342011ab194a2b0f1ce3ad70ea3bca3518920f92f1d26d2efde4"
   },
   "tests/fixtures/lir_cli/array_capacity/capacity_shadow.xr": {
@@ -30,8 +30,8 @@
     "sha256": "4d6cfd5800db01282c86e5d34b8bd245740bc83955c38063507247f140a91916"
   },
   "tests/fixtures/lir_cli/array_capacity/capacity_wrong_owner.xr": {
-    "current": ":1:19: error: E0351: there is no value with this name here: `Array`",
-    "prior": ":1:19: error: name is not an initialized value",
+    "current": ":1:19: error: E0357: this generic type needs its type arguments here",
+    "prior": ":1:19: error: E0351: there is no value with this name here: `Array`",
     "sha256": "066a57f7b124267d420634d57383017f10ff12b93d43ca83827bd072ad6355e1"
   },
   "tests/fixtures/lir_cli/array_lower/reject_class_plain_payload.xr": {
@@ -40,8 +40,8 @@
     "sha256": "f73ff256f24546a707f54731f699c38ccee472a30039a56196d14196873756e3"
   },
   "tests/fixtures/lir_cli/array_lower/reject_class_recursive_constructor.xr": {
-    "current": ":5:37: error: E0352: this value has another type than this place needs",
-    "prior": ":5:37: error: expression cannot satisfy its declared type",
+    "current": ":5:37: error: E0352: this value has another type than this place needs: `Other` instead of `Node`",
+    "prior": ":5:37: error: E0352: this value has another type than this place needs",
     "sha256": "99366b873fc16d17dc3c1c03cc61c0b56c790aea4226d85309c349e51965ff28"
   },
   "tests/fixtures/lir_cli/array_lower/reject_class_recursive_ref.xr": {
@@ -75,8 +75,8 @@
     "sha256": "34445d3cbccdd6e43889a780d94b9904d5672fc0dab3f2ef7df95c36433347a0"
   },
   "tests/fixtures/lir_cli/array_lower/reject_fixed_field_type.xr": {
-    "current": ":4:16: error: E0352: this value has another type than this place needs",
-    "prior": ":4:16: error: expression cannot satisfy its declared type",
+    "current": ":4:16: error: E0352: this value has another type than this place needs: `i64` instead of `u8`",
+    "prior": ":4:16: error: E0352: this value has another type than this place needs",
     "sha256": "d550d7d9da29971be81e065416ae79279a1bbe84a04603cd2dcebdf85b6eb7be"
   },
   "tests/fixtures/lir_cli/array_lower/reject_string_capture_forward.xr": {

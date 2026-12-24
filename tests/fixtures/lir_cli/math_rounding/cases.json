@@ -73,7 +73,7 @@
     "stderr": ""
   },
   "integer_sqrt_argument": {
-    "source_error": ":3:43: error: E0352: this value has another type than this place needs"
+    "source_error": ":3:43: error: E0352: this value has another type than this place needs: `i64` instead of `f64`"
   },
   "power": {
     "exit": 0,
@@ -81,7 +81,7 @@
     "stderr": ""
   },
   "power_integer_exponent": {
-    "source_error": ":3:50: error: E0352: this value has another type than this place needs"
+    "source_error": ":3:50: error: E0352: this value has another type than this place needs: `i64` instead of `f64`"
   },
   "power_missing_exponent": {
     "source_error": ":3:12: error: E0355: missing required call argument"

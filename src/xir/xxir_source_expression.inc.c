@@ -116,7 +116,8 @@ static bool source_element_convert(SourceContext *ctx, SourceNode *node, SourceE
         &conversion, &reason);
     if (status == XR_XIR_BAD_TYPE && value->type != expected.type)
         conversion = (XrXirTypedConversion){.source = value->type, .target = value->type};
-    else if (status != XR_XIR_OK) return source_fail(ctx, node, status, reason);
+    else if (status != XR_XIR_OK)
+        return source_conversion_fail(ctx, node, status, reason, value->type, expected.type);
     return source_expression_finish(ctx, node, &conversion, value);
 }
 

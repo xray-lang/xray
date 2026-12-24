@@ -293,7 +293,7 @@ def run_cold_scalar_format(args, work, fixtures):
     rejected = work / "rejected.c"
     results = [invoke(work, f"reject-{mode}", [*prefix, consumer / "wrong-type.xr", rejected, mode])
                for mode in ("vm", "native")]
-    mismatch = b"Source status 3 at 3:21: E0352: this value has another type than this place needs\n"
+    mismatch = b"Source status 3 at 3:21: E0352: this value has another type than this place needs: `string` instead of `i64`\n"
     require(results == [(1, b"", mismatch)] * 2, (results, work))
     require(not rejected.exists() and not source.exists(), work)
 

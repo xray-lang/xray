@@ -227,7 +227,8 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
         (literal.count && !literal.elements))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of array literal is not supported");
     if (expected.present && !xr_xir_type_is_array(&ctx->types, expected.type))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "an array literal cannot be a value of the type that this place needs");
+        return source_fail_types(ctx, node, XR_XIR_BAD_TYPE,
+            "E0352: an array literal cannot be a value of the type that this place needs", expected.type, NULL, expected.type);
     for (int i = 0; i < literal.count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (literal.elements[i] && source_is(literal.elements[i], XR_HIR_NODE_SPREAD))

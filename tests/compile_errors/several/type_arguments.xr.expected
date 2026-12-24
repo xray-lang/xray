@@ -1,0 +1,17 @@
+--> 2:17 E0357
+this generic type needs its type arguments here
+
+--> 3:16 E0357
+this type takes another number of type arguments
+
+--> 4:17 E0357
+this type takes another number of type arguments
+
+--> 5:22
+an interface cannot be the type of a value yet; use it as a constraint
+
+--> 6:14 E0366
+this built-in function can only be called
+
+--> 7:16 E0357
+this generic type needs its type arguments here

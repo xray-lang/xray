@@ -16,7 +16,7 @@ static bool source_view_shape(SourceContext *ctx,XrXirType type,uint32_t *kind,X
 }
 static bool source_view_type_ref(SourceContext *ctx,SourceTypeRef *ref,XrXirType *type) {
     if (source_type_ref_form(ctx, ref).nchildren!=1 || !source_type_ref_form(ctx, ref).children || source_native_type_shadowed(ctx,source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"borrowed view annotation requires one unshadowed element type");
+        return source_builtin_shape_refused(ctx, ref, 1, 1, "this name does not stand for the built-in view type here");
     if (ctx->depth>=128) return source_fail(ctx,NULL,XR_XIR_BUDGET,"source type depth exhausted");
     ++ctx->depth;XrXirType element;
     bool valid=source_type(ctx,source_type_ref_form(ctx, ref).children[0],&element);--ctx->depth;

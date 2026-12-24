@@ -49,9 +49,9 @@ def main():
             ('condition', 'fn f(t:i64){var y=t?1:2}', ':1:19: error: E0376: the condition of `?:` must be a bool'),
             ('missing', 'fn f(t:bool){var y=t?null:null}', ':1:22: error: E0352: `null` needs a place whose type can be null'),
             ('narrow', 'fn f(t:bool,a:i8,b:i64)->i8{return t?a:b}',
-             ':1:40: error: E0352: this value has another type than this place needs'),
+             ':1:40: error: E0352: this value has another type than this place needs: `i64` instead of `i8`'),
             ('late', 'fn small()->i8{return 1}\nfn large()->i64{return 2}\n'
-             'fn f(t:bool)->i8{return t?small():large()}', ':3:35: error: E0352: this value has another type than this place needs'),
+             'fn f(t:bool)->i8{return t?small():large()}', ':3:35: error: E0352: this value has another type than this place needs: `i64` instead of `i8`'),
         ]
         for name, text, message in rejected:
             path = folder / f'{name}.xr'

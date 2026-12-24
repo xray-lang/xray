@@ -29,7 +29,7 @@
     "source_error": ":2:7: error: E0352: a value of this type cannot be converted to string"
   },
   "unit_parameter": {
-    "source_error": ":3:6: error: E0352: this value has another type than this place needs"
+    "source_error": ":3:6: error: E0352: this value has another type than this place needs: `()` instead of `string`"
   },
   "unit_local": {
     "exit": 0,
@@ -45,7 +45,7 @@
     "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:10:5\n"
   },
   "unit_wrong": {
-    "source_error": ":4:9: error: E0352: this value has another type than this place needs"
+    "source_error": ":4:9: error: E0352: this value has another type than this place needs: `i64` instead of `()`"
   },
   "unit_immutable": {
     "source_error": ":4:5: error: E0353: only a `var` can be assigned to"
@@ -76,7 +76,7 @@
     "stderr": ""
   },
   "implicit_float_narrow": {
-    "source_error": ":1:35: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:35: error: E0352: this value has another type than this place needs: `f64` instead of `f32`"
   },
   "f64_narrow": {
     "exit": 0,
@@ -89,7 +89,7 @@
     "stderr": ""
   },
   "implicit_int_to_float": {
-    "source_error": ":1:36: error: E0352: this value has another type than this place needs"
+    "source_error": ":1:36: error: E0352: this value has another type than this place needs: `i64` instead of `f32`"
   },
   "f32_compare": {
     "exit": 0,

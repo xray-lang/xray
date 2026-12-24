@@ -102,14 +102,14 @@
     "stdout": "42\nsecond\n",
     "stderr": "[Uncaught Panic] E0445: worker panic\n    at {raw_source}:6:22\n"
   },
-  "typed_wrong_error": {"source_error": ":9:19: error: E0352: this value has another type than this place needs"},
+  "typed_wrong_error": {"source_error": ":9:19: error: E0352: this value has another type than this place needs: `Task<i64, Failure>` instead of `Task<i64, OtherFailure>`"},
   "typed_worker_argument": {"exit": 0, "stdout": "1\n", "stderr": "[Unobserved Error] task #1 (fail), result 1 at {source}:5:11\n"},
   "typed_worker_exit_observation": {
     "exit": 1,
     "stdout": "index-job:completed\ndelivery-job:offline\n",
     "stderr": "[Uncaught Panic] E0445: worker panic\n    at {raw_source}:6:22\n"
   },
-  "typed_worker_wrong_error": {"source_error": ":9:33: error: E0352: this value has another type than this place needs"},
+  "typed_worker_wrong_error": {"source_error": ":9:33: error: E0352: this value has another type than this place needs: `Task<i64, Failure>` instead of `Task<i64, OtherFailure>`"},
   "typed_indirect_argument": {"lowering_error": ":6:11: typed Task formals require a direct call"},
   "unobserved_panic": {
     "exit": 1,

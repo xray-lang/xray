@@ -78,7 +78,9 @@ static bool source_native_hash_type(SourceContext *ctx, SourceTypeRef *ref, XrXi
     const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
     if (!native || (native->id != XR_NATIVE_DECLARATION_MAP && native->id != XR_NATIVE_DECLARATION_SET) ||
         (source_type_ref_form(ctx, ref).nchildren < 0 || (uint32_t)source_type_ref_form(ctx, ref).nchildren != native->parameter_count) || !source_type_ref_form(ctx, ref).children || source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "this name does not stand for the built-in Map or Set here");
+        return source_builtin_shape_refused(ctx, ref, native && native->id == XR_NATIVE_DECLARATION_MAP ? 2 : 1,
+            native && native->id == XR_NATIVE_DECLARATION_MAP ? 2 : 1,
+            "this name does not stand for the built-in Map or Set here");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     XrXirType arguments[2] = {XR_XIR_UNIT, XR_XIR_UNIT};
     ++ctx->depth;

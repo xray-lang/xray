@@ -70,11 +70,11 @@ def main():
         reject("traversal", b'import "std/path/../path/posix" as posix\nprint(posix.sep)\n',
                f"{root / 'traversal.xr'}:1:1: error: E0502: module 'std/path/../path/posix' cannot be imported from here\n".encode())
         reject("mismatch", b'import "std/path/posix" as foreign\nimport path\nprint(path.basename(foreign.from("/tmp/x")))\n',
-               f"{root / 'mismatch.xr'}:3:29: error: E0352: this value has another type than this place needs\n".encode())
+               f"{root / 'mismatch.xr'}:3:29: error: E0352: this value has another type than this place needs: `path.PosixPath` instead of `path.Path`\n".encode())
         reject("private", b'import { LogicalPath } from "std/path/logical"\nprint(LogicalPath("bad").toString())\n',
                f"{root / 'private.xr'}:2:7: error: E0377: this constructor is private to its class\n".encode())
         reject("logical-type", b'import path\nimport "std/path/logical" as logical\nprint(path.basename(logical.from("x")!))\n',
-               f"{root / 'logical-type.xr'}:3:38: error: E0352: this value has another type than this place needs\n".encode())
+               f"{root / 'logical-type.xr'}:3:38: error: E0352: this value has another type than this place needs: `path.LogicalPath` instead of `path.Path`\n".encode())
 
         # Resolve the implicit JSON owners as well as their relative imports.
         for name in ("public_nullable_parse_merge", "public_path_edit", "public_require_path"):

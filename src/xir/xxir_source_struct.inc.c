@@ -77,6 +77,22 @@ static const char *source_undefined_builtin_hint(SourceContext *ctx, const char 
 #undef XR_BUILTIN_UNDEFINED_HINT
     return hint;
 }
+/* What is wrong with a built-in name that alone is not the type of a value. */
+static const char *source_builtin_type_refused(SourceContext *ctx, const char *name) {
+    static const struct { const char *name; uint32_t arity; bool constraint; } builtins[] = {
+        {"MutPtr", 1, false}, {"MutSlice", 1, false}, {"Ptr", 1, false}, {"Receiver", 1, false},
+        {"Sender", 1, false}, {"Task", 2, false}, {"Sendable", 0, true},
+#define XR_BUILTIN_PRELUDE_TYPE(spelling, count, native, prelude) {spelling, count, false},
+#define XR_BUILTIN_IFACE(spelling, count) {spelling, count, true},
+#define XR_BUILTIN_PREDICATE(spelling, count, identity) {spelling, count, true},
+#include "../../stdlib/prelude/builtin_symbols.def"
+    };
+    for (size_t n = 0; n < sizeof(builtins) / sizeof(*builtins); ++n)
+        if (source_text_same(ctx, NULL, name, builtins[n].name))
+            return builtins[n].constraint ? SOURCE_INTERFACE_AS_TYPE :
+                builtins[n].arity ? SOURCE_TYPE_ARGUMENTS_MISSING : NULL;
+    return NULL;
+}
 static bool source_nominal_type(SourceContext *ctx, const char *name, XrXirType *type) {
     SourceName *symbol = source_nominal_name(ctx, name);
     if (!symbol) {
@@ -94,12 +110,13 @@ static bool source_nominal_type(SourceContext *ctx, const char *name, XrXirType 
         }
         const char *hint = source_undefined_builtin_hint(ctx, name);
         const SourceName *other = hint ? NULL : source_type_symbol(ctx, name);
+        if (!hint && !other) hint = source_builtin_type_refused(ctx, name);
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, hint ? hint : !other ? "E0351: there is no type with this name here" :
-            other->kind == SOURCE_INTERFACE ? "an interface cannot be the type of a value yet; use it as a constraint" :
+            other->kind == SOURCE_INTERFACE ? SOURCE_INTERFACE_AS_TYPE :
             "this name is not a type");
     }
     if (ctx->nominals.declarations[symbol->index].parameter_count)
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "E0357: this generic type needs its type arguments here");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, SOURCE_TYPE_ARGUMENTS_MISSING);
     *type = symbol->type; return true;
 }
 static bool source_nominal_apply(SourceContext *ctx, SourceName *symbol, SourceTypeRef **arguments,
@@ -107,7 +124,7 @@ static bool source_nominal_apply(SourceContext *ctx, SourceName *symbol, SourceT
     if (!symbol || symbol->kind != SOURCE_NOMINAL)
         return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "E0351: there is no type with this name here");
     if (count != ctx->nominals.declarations[symbol->index].parameter_count)
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "E0357: this type takes another number of type arguments");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, SOURCE_TYPE_ARGUMENTS_COUNT);
     if (!count) { *type = symbol->type; return true; }
     if (!arguments || ctx->depth >= 128)
         return source_fail(ctx, NULL, XR_XIR_BUDGET, "the type arguments are nested too deeply");

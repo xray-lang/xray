@@ -58,10 +58,10 @@
     "lowering_error": ":2:4: ordered record Map function parameter is not supported by LIR lowering yet"
   },
   "wrong-parameter": {
-    "source_error": ":5:9: error: E0352: this value has another type than this place needs"
+    "source_error": ":5:9: error: E0352: this value has another type than this place needs: `Map<string, Peer>` instead of `Map<string, Entry>`"
   },
   "wrong-nominal": {
-    "source_error": ":4:47: error: E0352: this value has another type than this place needs"
+    "source_error": ":4:47: error: E0352: this value has another type than this place needs: `Peer` instead of `Entry`"
   },
   "mutable": {
     "exit": 0,
@@ -87,6 +87,6 @@
     "lowering_error": ":4:5: record Map mutation other than set is not supported by LIR lowering yet"
   },
   "other-row": {
-    "source_error": ":5:19: error: E0352: this value has another type than this place needs"
+    "source_error": ":5:19: error: E0352: this value has another type than this place needs: `Peer` instead of `Entry`"
   }
 }
