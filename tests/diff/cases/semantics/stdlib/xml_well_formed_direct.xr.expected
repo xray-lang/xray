@@ -43,6 +43,34 @@ InvalidComment 1:8
 <a v="a&#xA;b&#x9;c&#xD;d &quot;e&quot; 'f' &lt;g&gt; &amp; é">x&#xD;y
 z</a>
 true
+InvalidCharacter 1:4
+InvalidCharacter 1:7
+InvalidCharacter 1:8
+InvalidCharacter 1:13
+InvalidCharacter 1:4
+<a>	�😀</a>
+InvalidText 1:5
+<a>x]]&gt;y</a>
+<a>x]] &gt;y]</a>
+<a/>
+<a/>
+InvalidPI 1:3
+InvalidPI 1:3
+InvalidPI 1:3
+InvalidPI 1:4
+InvalidPI 1:3
+<a/>
+<a/>
+InvalidPI 1:4
+InvalidPI 1:6
+InvalidPI 1:6
+InvalidPI 1:15
+InvalidPI 1:19
+InvalidPI 1:15
+InvalidPI 1:28
+InvalidPI 1:33
+InvalidPI 1:46
+InvalidPI 1:38
 refused: a comment must not hold '--' or end with '-'
 refused: a comment must not hold '--' or end with '-'
 <!--a - b-->

@@ -144,6 +144,8 @@ export fn textContent(node: XmlNode) -> string {
 // ===== Diagnostics & errors =====
 
 export enum XmlErrorKind {
+    InvalidCharacter,
+    InvalidText,
     InvalidTag,
     MultipleRoots,
     UnexpectedDocumentText,
@@ -155,6 +157,7 @@ export enum XmlErrorKind {
     InvalidComment,
     UnterminatedComment,
     UnterminatedCData,
+    InvalidPI,
     UnterminatedPI,
     UnterminatedDoctype,
     InvalidEntity,
@@ -264,6 +267,7 @@ fn _isAsciiName(src: Array<u8>) -> bool {
     for (var i = 0; i < len(src); i++) {
         const c = src[i] | 32
         if (c >= 97 && c <= 122) { continue }
+        if (src[i] == 95) { continue }
         if (i == 0 || src[i] < 45 || src[i] > 58 || src[i] == 47) { return false }
     }
     return len(src) > 0
@@ -359,11 +363,16 @@ fn _isForbidden(src: Array<u8>, at: i64) -> bool {
     return c < 32 && c != 9 && c != 10 && c != 13
 }
 
-fn _checkCharacters(value: string, place: string) throws(XmlError) {
+fn _holdsForbidden(value: string) -> bool {
     const src = value.copyBytes()
     for (var at = 0; at < len(src); at++) {
-        if ((src[at] < 32 || src[at] == 0xEF) && _isForbidden(src, at)) { throw _forbidden(place) }
+        if ((src[at] < 32 || src[at] == 0xEF) && _isForbidden(src, at)) { return true }
     }
+    return false
+}
+
+fn _checkCharacters(value: string, place: string) throws(XmlError) {
+    if (_holdsForbidden(value)) { throw _forbidden(place) }
 }
 
 fn _forbidden(place: string) -> XmlError {
@@ -488,6 +497,8 @@ class XmlParser {
     preserveComments: bool
     preserveCData: bool
     validateEntities: bool
+    // Whether some character of the document is one that XML does not allow.
+    const holdsForbidden: bool
     depthExceeded: bool
     errors: Array<XmlDiagnostic>
 
@@ -500,6 +511,7 @@ class XmlParser {
         this.preserveComments = options.preserveComments
         this.preserveCData = options.preserveCData
         this.validateEntities = options.validateEntities
+        this.holdsForbidden = _holdsForbidden(data)
         this.depthExceeded = false
         this.errors = []
     }
@@ -530,6 +542,9 @@ class XmlParser {
     advance() -> string {
         var c = this.peek()
         if (len(c) == 0) { return c }
+        if (this.holdsForbidden && _holdsForbidden(c)) {
+            this.addError(XmlErrorKind.InvalidCharacter, "XML does not allow this character")
+        }
         if (c == "\r" || (c == "\n" && this.peekAt(-1) != "\r")) {
             this.line = this.line + 1
             this.column = 1
@@ -614,14 +629,85 @@ class XmlParser {
         return out + value.slice(start, len(value))
     }
 
+    // Report MESSAGE at the position, then pass over the rest of the instruction.
+    refuseInstruction(message: string) {
+        this.addError(XmlErrorKind.InvalidPI, message)
+        this.skipInstructionData()
+    }
+
+    // The declaration after its '<?xml': a version, then an encoding and a
+    // standalone answer when they are there, in this order.
+    readDeclaration() {
+        const names = ["version", "encoding", "standalone"]
+        var next = 0
+        while (true) {
+            const apart = _isWhitespace(this.peek())
+            this.skipWhitespace()
+            if (this.startsWith("?>")) { break }
+            const name = this.parseName()
+            var found = next
+            while (found < len(names) && names[found] != name) { found++ }
+            if (!apart || found == len(names) || (next == 0 && found > 0)) {
+                this.refuseInstruction("Expected ${next < len(names) ? names[next] : "?>"} in the XML declaration")
+                return
+            }
+            this.skipWhitespace()
+            const assigned = this.peek() == "="
+            if (assigned) {
+                this.advance()
+                this.skipWhitespace()
+            }
+            const quote = this.peek()
+            if (!assigned || (quote != "\"" && quote != "'")) {
+                this.refuseInstruction("Expected = and a quoted value after ${name}")
+                return
+            }
+            this.advance()
+            const start = this.pos
+            while (!this.atEnd() && this.peek() != quote && !this.startsWith("?>")) { this.advance() }
+            const value = this.data.slice(start, this.pos)
+            const valid = match (found) {
+                0 => _isVersion(value),
+                1 => _isEncodingName(value),
+                _ => value == "yes" || value == "no",
+            }
+            if (!valid || this.peek() != quote) {
+                this.refuseInstruction("Invalid ${name} in the XML declaration")
+                return
+            }
+            this.advance()
+            next = found + 1
+        }
+        if (next == 0) { this.addError(XmlErrorKind.InvalidPI, "The XML declaration has no version") }
+        this.consumeMarkup(2)
+    }
+
     skipProcessingInstruction() {
-        if (!this.startsWith("<?")) { return }
-        this.advance()
-        this.advance()
+        // A byte order mark may stand before the declaration.
+        const first = this.pos == 0 || (this.pos == 1 && this.data.startsWith("\u{FEFF}"))
+        this.consumeMarkup(2)
+        const line = this.line
+        const column = this.column
+        const name = this.parseName()
+        if (name == "xml" && first) {
+            this.readDeclaration()
+            return
+        }
+        if (len(name) == 0 || (!_isWhitespace(this.peek()) && !this.startsWith("?>") && !this.atEnd())) {
+            this.refuseInstruction("Expected the target of a processing instruction")
+            return
+        }
+        if (len(name) == 3 && _startsWithAtIgnoreCase(name, 0, "xml")) {
+            this.errors.push(XmlDiagnostic(XmlErrorKind.InvalidPI, line, column,
+                "An XML declaration can only start the document"))
+        }
+        this.skipInstructionData()
+    }
+
+    skipInstructionData() {
         while (!this.atEnd()) {
             if (this.startsWith("?>")) {
-                this.advance()
-                this.advance()
+                this.consumeMarkup(2)
                 return
             }
             this.advance()
@@ -706,7 +792,12 @@ class XmlParser {
         var start = this.pos
         var startLine = this.line
         var startColumn = this.column
-        while (!this.atEnd() && this.peek() != "<") {
+        while (!this.atEnd()) {
+            const c = this.peek()
+            if (c == "<") { break }
+            if (c == "]" && this.startsWith("]]>")) {
+                this.addError(XmlErrorKind.InvalidText, "']]>' is not allowed in text")
+            }
             this.advance()
         }
         if (this.pos == start) { return null }
@@ -1091,6 +1182,15 @@ fn _serializeNode(writer: _XmlWriter, node: XmlNode, spaces: i64) throws(XmlErro
             if (next != null) { frames.push(next!) }
         }
     }
+}
+
+// A VersionNum: '1.' and digits.
+fn _isVersion(text: string) -> bool {
+    const src = text.copyBytes()
+    for (var i = 2; i < len(src); i++) {
+        if (src[i] < 48 || src[i] > 57) { return false }
+    }
+    return len(src) > 2 && src[0] == 49 && src[1] == 46
 }
 
 // An EncName: a letter, then letters, digits, '.', '_' and '-'.
