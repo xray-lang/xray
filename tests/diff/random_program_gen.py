@@ -414,7 +414,8 @@ class Generator:
             if place.narrowed and index < max(self.barrier or 0, self.in_cleanup or 0):
                 continue
             if self.barrier is not None and index < self.barrier:
-                if place.function and (place.ty not in CAPTURED or place.writable and place.ty != "i64"):
+                # A closure cannot read a `ref` parameter of the function around it yet.
+                if place.function and (place.ty not in CAPTURED or place.writable and (place.ty != "i64" or place.parameter)):
                     continue
             found.append(place)
             found += self.fields_of(place, place, ())
