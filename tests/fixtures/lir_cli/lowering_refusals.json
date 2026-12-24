@@ -45,12 +45,12 @@
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_callable_local_array_transport": {
-    "diagnostic": ":11:11: nested or reference callable parameter transport is not supported by LIR lowering yet",
+    "diagnostic": ":7:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_callable_local_array_transport.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_callable_local_byte_transport": {
-    "diagnostic": ":11:11: nested or reference callable parameter transport is not supported by LIR lowering yet",
+    "diagnostic": ":7:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_callable_local_byte_transport.xr",
     "origin": "entry"
   },
