@@ -1,0 +1,2 @@
+--> 4:5 E0383
+borrowed closure capture cannot escape through nullable storage

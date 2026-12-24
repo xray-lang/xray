@@ -88,6 +88,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         !source_recipe_record(ctx,(XrXirInstruction){initialization.operation,initialization.logical,
             {initialization.logical==XR_XIR_UNIT?0:initial.id,0},{0},0,{0}},&initial))return false;
     if(!source_hir_binding_emitted(ctx,&initialization,&initial,before))return false;
+    if(!source_binding_fix_value(ctx,symbol,initial))return false;
     if(initialization.operation!=XR_XIR_INVALID&&decl.type_annotation&&initial.type!=XR_XIR_UNIT)
         ctx->bodies[ctx->function].recipes[initial.id-ctx->functions[ctx->function].parameter_count].root.kind=1;
     symbol->index=initialization.route==XR_XIR_TYPED_BINDING_UNIT?UINT32_MAX:initial.id;

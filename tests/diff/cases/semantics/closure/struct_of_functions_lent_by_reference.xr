@@ -1,0 +1,98 @@
+// A struct that keeps a function is lent whole or in parts. The callee calls the
+// function, replaces it and swaps it, before and after waits and failures.
+import time
+
+struct Rule {
+    name: string
+    apply: fn(i64) -> i64
+    count: i64
+}
+
+struct Pair {
+    left: Rule
+    right: Rule
+}
+
+fn twice(value: i64) -> i64 { return value * 2 }
+
+fn adder(step: i64) -> fn(i64) -> i64 {
+    return fn(value: i64) -> i64 { return value + step }
+}
+
+fn run(rule: ref Rule, value: i64) -> i64 {
+    rule.count += 1
+    return rule.apply(value)
+}
+
+fn change(rule: ref Rule, step: i64) {
+    rule.apply = adder(step)
+    rule.name += "+${step}"
+}
+
+fn whole(rule: ref Rule) {
+    rule = Rule{name: "new", apply: adder(100), count: 0}
+}
+
+fn keep(rule: ref Rule) -> fn(i64) -> i64 {
+    return rule.apply
+}
+
+fn swap(pair: ref Pair) {
+    const held = pair.left
+    pair.left = pair.right
+    pair.right = held
+}
+
+fn all(rules: ref Array<Rule>, by: i64) {
+    for (i in 0..len(rules)) {
+        rules[i].apply = adder(by)
+        rules[i].name += "'"
+    }
+    rules.push(Rule{name: "added", apply: adder(by * 2), count: 0})
+}
+
+fn wait(rule: ref Rule, by: i64) {
+    time.sleep(1)
+    rule.apply = adder(by)
+    time.sleep(1)
+    rule.name = "waited ${rule.apply(1)}"
+}
+
+enum Fault { Large }
+
+fn fails(rule: ref Rule, by: i64) throws(Fault) {
+    rule.apply = adder(by)
+    if (by > 5) { throw Fault.Large }
+    rule.name = "small"
+}
+
+fn lent() {
+    var rule = Rule{name: "twice", apply: twice, count: 0}
+    print(run(ref rule, 4))
+    change(ref rule, 3)
+    print(run(ref rule, 4), rule.name, rule.count)
+    const kept = keep(ref rule)
+    whole(ref rule)
+    print(run(ref rule, 4), rule.name, rule.count, kept(1))
+    var pair = Pair{left: rule, right: Rule{name: "right", apply: adder(7), count: 5}}
+    swap(ref pair)
+    print(pair.left.name, pair.left.apply(1), pair.right.name, pair.right.apply(1))
+    change(ref pair.left, 20)
+    print(run(ref pair.left, 1), pair.left.name, pair.left.count, run(ref pair.right, 1))
+}
+
+fn others() {
+    var rules = [Rule{name: "a", apply: adder(1), count: 0}, Rule{name: "b", apply: adder(2), count: 0}]
+    all(ref rules, 10)
+    for (rule in rules) { print(rule.name, rule.apply(1)) }
+    var rule = Rule{name: "r", apply: adder(0), count: 0}
+    wait(ref rule, 6)
+    print(rule.name, rule.apply(2))
+    try { fails(ref rule, 3) } catch (e) { print("no") }
+    print(rule.name, rule.apply(2))
+    try { fails(ref rule, 30) } catch (e) { print("large") }
+    print(rule.name, rule.apply(2))
+}
+
+lent()
+others()

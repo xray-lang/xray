@@ -1,0 +1,2 @@
+--> 7:11 E0398
+parameter 'body' cannot escape through aggregate or collection storage. Declare 'body: escaping fn(...)'
