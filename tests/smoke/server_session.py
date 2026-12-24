@@ -11,7 +11,6 @@ import http.client
 import json
 import os
 from pathlib import Path
-import signal
 import socket
 import subprocess
 import time
@@ -102,8 +101,11 @@ def run(session: dict, port: int, argv: list, *, cwd: Path, env: dict, timeout: 
     finally:
         ended = server.poll()
         if ended is None:
-            server.kill() if os.name == "nt" else os.killpg(server.pid, signal.SIGKILL)
-        stdout, stderr = server.communicate()
+            # The server may still end by itself before the signal reaches it.
+            with proc.terminate_tree(server) as limit:
+                stdout, stderr = server.communicate(timeout=limit)
+        else:
+            stdout, stderr = server.communicate()
     stdout = stdout.replace(str(port).encode(), str(session["port"]).encode()).replace(b"\r\n", b"\n")
     if fault is None:
         return proc.ProcResult(tuple(argv), 0, stdout, stderr, False)
