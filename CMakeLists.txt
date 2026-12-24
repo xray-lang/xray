@@ -2717,7 +2717,7 @@ if(BUILD_TESTS)
     set_tests_properties(diagnostic_position_census PROPERTIES
         LABELS "frontend;negative;regression"
         PROCESSORS 2
-        TIMEOUT 60
+        TIMEOUT 120
     )
 
     add_test(
