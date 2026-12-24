@@ -426,7 +426,8 @@ static bool source_release_lends(SourceReleases *r, uint32_t recipe) {
     }
     if (count == 2 && op->op == XR_XIR_PLACE_WRITE && source_recipe_is_binding(r->ctx, ids[0]))
         return !r->lent[ids[1]] || source_release_lend(r, ids[1], ids[0]);
-    bool views = source_release_views(r, op->type);
+    /* A place in an element reads the key that leads to it. */
+    bool views = source_release_views(r, op->type) || xr_xir_op_is_projection(op->op) || op->op == XR_XIR_PLACE_BORROW;
     for (uint32_t a = 0; a < count; ++a)
         if ((views || (op->op == XR_XIR_FUNCTION_REF && r->lent[ids[a]])) && !source_release_lend(r, ids[a], result)) return false;
     return true;

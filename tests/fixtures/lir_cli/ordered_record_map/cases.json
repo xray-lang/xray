@@ -55,7 +55,9 @@
     "lowering_error": ":2:7: module slot payload type is not supported by LIR lowering yet"
   },
   "ref-parameter": {
-    "lowering_error": ":2:4: ordered record Map function parameter is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "replacement 0\n",
+    "stderr": ""
   },
   "wrong-parameter": {
     "source_error": ":5:9: error: E0352: this value has another type than this place needs: `Map<string, Peer>` instead of `Map<string, Entry>`"

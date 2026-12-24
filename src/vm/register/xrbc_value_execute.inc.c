@@ -2560,7 +2560,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_map_edit_step(const XrRbcModule *module,
     }
     uint32_t source = rbc_value_source(module, stack, pc);
     XrtManagedStatus status = rbc_value_map_step(module, stack, activation, access, source);
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return XR_RBC_OK;
 }

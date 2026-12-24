@@ -436,17 +436,17 @@ static bool rbc_lir_string_binding_operation(RbcLirCompiler *c,uint32_t role,XrR
 static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
     const XrLirHomeBinding *binding=c->homes && c->homes->bindings ? &c->homes->bindings[value] : NULL;
     const XrtValueImage *image=xr_lir_value_image_view(c->literals->program->value_image);
-    return binding && image && binding->type && binding->type<=image->type_count &&
-        (image->types[binding->type-1].kind==XRT_VALUE_STRING ||
-         image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_I64 ||
-         (binding->kind==XR_LIR_HOME_BINDING_LOCAL &&
-          (image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_RECORD ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_STRING ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_BOOL ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_F64)) ||
-         image->types[binding->type-1].kind==XRT_VALUE_SET_I64 ||
-         image->types[binding->type-1].kind==XRT_VALUE_CLASS);
+    if (!binding || !image || !binding->type || binding->type>image->type_count) return false;
+    switch (image->types[binding->type-1].kind) {
+    case XRT_VALUE_STRING: case XRT_VALUE_MAP_STRING_I64: case XRT_VALUE_SET_I64: case XRT_VALUE_CLASS:
+    case XRT_VALUE_MAP_STRING_RECORD: case XRT_VALUE_MAP_STRING_STRING:
+    case XRT_VALUE_MAP_STRING_BOOL: case XRT_VALUE_MAP_STRING_F64:
+        return true;
+    /* A whole read or write of a module JSON Map has a word of its own. */
+    case XRT_VALUE_MAP_STRING_JSON_SCALAR:
+        return binding->kind!=XR_LIR_HOME_BINDING_STATE_BORROW || binding->source!=value;
+    default: return false;
+    }
 }
 static bool rbc_lir_array_event_metadata(RbcLirCompiler *c,XrRbcValueAccess *access,uint32_t receiver) {
     const XrLirHomeBinding *binding=c->homes->bindings ? &c->homes->bindings[receiver] : NULL;

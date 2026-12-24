@@ -210,11 +210,11 @@ static inline bool xrt_map_lookup_i64(const XrtManagedHeader *owner, const XrtSt
  * changes only after success. */
 XRAY_API void xrt_native_map_update_place(XrtPlace,
     const XrtMapUpdate *, bool *removed, uint32_t source_id);
-XRAY_API void xrt_native_map_string_set_local(XrtPlace,
+XRAY_API void xrt_native_map_string_set_place(XrtPlace,
     const XrtStringBacking *key, const XrtStringBacking *value, uint32_t source_id);
-XRAY_API void xrt_native_map_bool_set_local(XrtPlace,
+XRAY_API void xrt_native_map_bool_set_place(XrtPlace,
     const XrtStringBacking *, bool value, uint32_t source_id);
-XRAY_API void xrt_native_map_f64_set_local(XrtPlace,
+XRAY_API void xrt_native_map_f64_set_place(XrtPlace,
     const XrtStringBacking *, int64_t bits, uint32_t source_id);
 #ifdef __cplusplus
 }

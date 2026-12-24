@@ -34,7 +34,6 @@ typedef enum XrLirTypeKind {
      * and carry the token in their Array shape, never as a value type. */
     XR_LIR_TYPE_ARRAY_ELEMENT,
     XR_LIR_TYPE_RECORD_MAP,
-    XR_LIR_TYPE_LOCAL_MAP_BINDING,
     XR_LIR_TYPE_VALUE_REF,
     /* The two ends of a channel. The element is the message. Channels of
      * integers and of Strings keep their builtin numbers instead. */

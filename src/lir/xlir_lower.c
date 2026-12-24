@@ -257,6 +257,12 @@ typedef struct LowerPathRoot {
     bool lent;
 } LowerPathRoot;
 
+/* What CELL keeps is the key of the Map step STEP. */
+typedef struct LowerKey {
+    const XrXirInstruction *step;
+    XrLirValue cell;
+} LowerKey;
+
 typedef struct LowerFunction {
     Lower *owner;
     const XrXirFunction *source;
@@ -271,6 +277,8 @@ typedef struct LowerFunction {
     XrLirValue *loans; /* by state: the Cell that lends its owner now */
     struct LowerWay *way; /* the binding that the current operation took apart */
     LowerPathRoot *hosts; /* by state: where a call finds the object whose part it borrowed */
+    LowerKey *keys; /* the keys on the way to the parts that the current call borrowed */
+    uint32_t key_count, key_capacity;
     LowerViewLoans view_loans;
     uint8_t *promoted_arrays, *frame_bindings;
     uint32_t *array_values, *array_places, *value_blocks;
@@ -461,9 +469,10 @@ static XrXirType lower_record_map_row(const Lower *c, XrXirType type) {
     XrXirType row = xr_xir_map_element(types, type);
     return xr_xir_type_is_struct(types, row) ? row : XR_XIR_UNIT;
 }
-static bool lower_local_map_type(const Lower *c, XrXirType type) {
+/* A Map whose storage has a type of its own. An i64 Map has built-in ones. */
+static bool lower_ref_map_type(const Lower *c, XrXirType type) {
     return lower_string_map_type(c, type) || lower_bool_map_type(c, type) || lower_f64_map_type(c, type) ||
-        lower_record_map_row(c, type) != XR_XIR_UNIT;
+        lower_json_map_type(c, type) || lower_record_map_row(c, type) != XR_XIR_UNIT;
 }
 static bool lower_set_type(const Lower *c,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
@@ -492,7 +501,6 @@ static XrLirType lower_cell_type(const Lower *c, XrXirType contents) {
     if (id < XR_XIR_CONSTRUCTED_TYPE_BASE && c->plain_cells[id]) return c->plain_cells[id];
     if (lower_set_type(c, contents)) return XR_LIR_SET_I64_CELL;
     if (lower_map_type(c, contents)) return XR_LIR_MAP_STRING_I64_CELL;
-    if (lower_json_map_type(c, contents)) return XR_LIR_MAP_JSON_CELL;
     if (xr_lir_internal_array_element(c->module, lower_array_element(c, contents))) return XR_LIR_ARRAY_CELL;
     return contents == XR_XIR_STRING ? XR_LIR_STRING_CELL :
         contents == XR_XIR_I64 ? XR_LIR_I64_CELL : XR_LIR_TYPE_INVALID;
@@ -988,23 +996,22 @@ static bool lower_receive_buffer_carrier(Lower *c, uint32_t storage, const char 
     return *type || lower_build(c, xr_lir_internal_named_class_type(c->module,
         &identity, NULL, 0, XR_LIR_TYPE_INVALID, type));
 }
-/* The storage of a class value, of an inline value or of an ordered Map has a
- * type for each type of its contents. Any other one stays without. */
+/* The storage of a class value, of an inline value or of a Map has a type for
+ * each type of its contents. Any other one stays without. */
 static bool lower_receive_cell(Lower *c, XrXirType contents) {
     if (lower_cell_type(c, contents)) return true;
     if (!lower_receive_type(c, contents)) return false;
     XrLirType payload = lower_type(c, contents);
     uint32_t id = (uint32_t)contents;
-    bool map = lower_local_map_type(c, contents);
-    if (!map && !xr_xir_type_is_class(c->source->types, contents) && !xr_lir_inline_payload(c->module, payload)) return true;
+    if (!lower_ref_map_type(c, contents) && !xr_xir_type_is_class(c->source->types, contents) &&
+        !xr_lir_inline_payload(c->module, payload)) return true;
     XrLirType *cell = &c->plain_cells[id < XR_XIR_CONSTRUCTED_TYPE_BASE ? id : 0];
     if (id >= XR_XIR_CONSTRUCTED_TYPE_BASE) {
         if (!c->constructed_cells) c->constructed_cells = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_cells));
         if (!c->constructed_cells) return false;
         cell = &c->constructed_cells[id - XR_XIR_CONSTRUCTED_TYPE_BASE];
     }
-    return lower_build(c, map ? xr_lir_local_map_binding_type(c->module, payload, cell) :
-        xr_lir_value_ref_type(c->module, payload, cell));
+    return lower_build(c, xr_lir_value_ref_type(c->module, payload, cell));
 }
 static bool lower_receive_type(Lower *c, XrXirType type) {
     if (lower_extra_catch_union(c, type)) return true;
@@ -1701,8 +1708,8 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
     uint32_t id = lower_named_binding(lower->source, op);
     if (id >= lower->value_count || (lower->promoted_arrays && lower->promoted_arrays[id])) return false;
     XrXirType contents = lower_binding_contents(c, lower->source, id);
-    return lower_array_element(c, contents) || lower_map_type(c, contents) || lower_json_map_type(c, contents) ||
-        lower_local_map_type(c, contents) || lower_set_type(c, contents) || contents == XR_XIR_STRING;
+    return lower_array_element(c, contents) || lower_map_type(c, contents) || lower_ref_map_type(c, contents) ||
+        lower_set_type(c, contents) || contents == XR_XIR_STRING;
 }
 /* Whether OP reads or writes a whole value that a caller lent. The binding is
  * the caller's, so this function has no state of it. */
@@ -2192,7 +2199,9 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         if (!indirect && xr_xir_type_is_cell(c->source->types, type) && !xr_xir_type_is_class(c->source->types,
             xr_xir_cell_element(c->source->types, type))) {
             if (!lower_receive_type(c, type)) return false;
-            if (xr_lir_inline_ref_payload(c->module, lower_type(c, type)) &&
+            XrLirType storage = lower_type(c, type);
+            if ((storage == XR_LIR_MAP_STRING_I64_CELL || storage == XR_LIR_SET_I64_CELL ||
+                (xr_lir_value_ref_payload(c->module, storage) && !xr_lir_class_ref_payload(c->module, storage))) &&
                 xr_xir_operand_type(f, argument) == type) continue;
         }
         /* A moved argument leaves with the call and never needs an edge. */
@@ -2703,7 +2712,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     bool binds = op->op == XR_XIR_LOCAL_NEW;
     XrXirType payload = op->type;
     if (!lower_receive_type(c, payload) || !lower_receive_contents(c, f, op)) return false;
-    if (binds && lower_local_map_type(c, payload) && !lower_receive_cell(c, payload)) return false;
+    if (binds && lower_ref_map_type(c, payload) && !lower_receive_cell(c, payload)) return false;
     if (lower_array_element(c, payload) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;
     if (op->op == XR_XIR_ARRAY_CAPACITY) {
@@ -2986,10 +2995,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->result)) != XR_LIR_TYPE_INVALID;
     bool class_ref = false;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
-        if (lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->parameters[p])) != XR_XIR_UNIT ||
-            (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT &&
-                xr_xir_declared_parameter_mode(c->source->types, f->parameters[p], f->consume_parameters,
-                    f->consume_parameter_count, p) != XR_PARAM_READ))
+        if (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT &&
+            xr_xir_declared_parameter_mode(c->source->types, f->parameters[p], f->consume_parameters,
+                f->consume_parameter_count, p) != XR_PARAM_READ)
             return lower_unsupported(c, "ordered record Map function parameter");
         if (!lower_receive_type(c, f->parameters[p])) return false;
         if (xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]))) {
@@ -3010,7 +3018,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         c->arrays |= lower_type(c, f->parameters[p]) == XR_LIR_ARRAY ||
             lower_type(c, f->parameters[p]) == XR_LIR_ARRAY_CELL;
         c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->parameters[p])) ||
-            lower_type(c, f->parameters[p]) == XR_LIR_MAP_STRING_I64_CELL;
+            xr_lir_map_binding(c->module, lower_type(c, f->parameters[p]));
         c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL ||
             xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]));
         bool lent = xr_lir_inline_ref_payload(c->module, lower_type(c, f->parameters[p])) != XR_LIR_TYPE_INVALID;
@@ -3329,6 +3337,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->current);
     xr_free(f->loans);
     xr_free(f->hosts);
+    xr_free(f->keys);
     lower_way_end(f);
     xr_free(f->view_loans.rows);
     xr_free(f->view_loans.origins);
@@ -4000,7 +4009,7 @@ static XrLirOp lower_operation(const LowerFunction *f, const XrXirInstruction *o
 
 static bool lower_value(LowerFunction *f, uint32_t id, XrLirValue *out) {
     id = xr_xir_borrowed_binding(f->source, id);
-    if (lower_literal(f, id)) return lower_literal_value(f, id, out);
+    if (lower_literal(f, id)) return lower_literal_value(f, f->blocks[f->owner->block], id, out);
     if (id >= f->value_count || !f->values[id].id) {
         lower_error(f->owner, XR_LIR_VERIFY_ERROR,
                     "Checked value is unavailable during SSA construction");
@@ -5586,6 +5595,10 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
         } else if (!indirect && lower_type(c, parameter) == XR_LIR_STRING_CELL) {
             good = lower_value(f, argument, output) && lower_string_borrow(f, b, output);
+        } else if (!indirect && lower_type(c, parameter) == XR_LIR_MAP_STRING_I64_CELL) {
+            good = lower_value(f, argument, output) && lower_map_borrow(f, b, output);
+        } else if (!indirect && lower_type(c, parameter) == XR_LIR_SET_I64_CELL) {
+            good = lower_value(f, argument, output) && lower_set_borrow(f, b, output);
         } else if (!indirect && xr_lir_value_ref_payload(c->module, lower_type(c, parameter))) {
             good = lower_value(f, argument, output) &&
                 lower_value_ref_borrow(f, b, lower_type(c, parameter), output, arguments, a);

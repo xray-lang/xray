@@ -29,6 +29,7 @@ static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *typ
     for (uint32_t p = 0; p < count; ++p)
         if ((xr_lir_word_scalar(types[p]) && types[p] != XR_LIR_I64 && types[p] != XR_LIR_I1) ||
             types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF || types[p] == XR_LIR_SET_I64 ||
+            types[p] == XR_LIR_STRING_REF || xr_lir_collection_ref(c->request->module, types[p]) ||
             xr_lir_inline_ref_payload(c->request->module, types[p]) || xr_lir_map_value_type(c->request->module, types[p]) ||
             c_net_conn_wrapper(c->request->module, types[p]) || c_callable_type(c, types[p], NULL)) return true;
     return false;

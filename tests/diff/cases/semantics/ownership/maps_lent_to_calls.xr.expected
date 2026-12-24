@@ -1,0 +1,12 @@
+2 1 2
+new 1 1
+true
+4 4.0 1.5
+true false {"b":"x"}
+1 5 {"o":6} true 1 ["x", "y"]
+a++ t++ [9, 2, 7, 7] 3
+a t [1, 2] 1
+{"p":1,"added":true} r+.
+{"p":1} r
+{"p":null,"added":true} r+.+. r+.
+0+. 1 {"n":true}

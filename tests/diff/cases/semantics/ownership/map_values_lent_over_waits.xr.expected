@@ -1,0 +1,7 @@
+caught
+caught
+{"k1":"x1","k2":"cd"} {"k1":1,"k2":"two"}
+{"k1":"x1","k2":"cd"} {"k1":1,"k2":"y1"}
+1 2
+ended
+cancelled
