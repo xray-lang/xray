@@ -1,0 +1,75 @@
+// A method receives a struct or an enum like a function does, also when the
+// object decides which method runs, and when the method is a function value.
+
+struct Named {
+    x: i64
+    name: string
+}
+
+struct Pair {
+    x: i64
+    y: f64
+}
+
+enum Mode { Slow, Fast }
+
+enum Item {
+    Number { value: i64 },
+    Text { value: string },
+    Nothing
+}
+
+fn describe(item: Item) -> string {
+    return match (item) {
+        Item.Number { value } => "number ${value}",
+        Item.Text { value } => "text ${value}",
+        Item.Nothing => "nothing",
+    }
+}
+
+class Base {
+    total: i64 = 0
+    names: Array<Named>
+
+    init() {
+        this.names = []
+    }
+
+    take(named: Named) -> i64 {
+        this.total += named.x
+        this.names.push(named)
+        return this.total
+    }
+
+    look(pair: Pair, mode: Mode, item: Item) -> string {
+        return "${pair.x + this.total} ${pair.y} ${mode == Mode.Fast} ${describe(item)}"
+    }
+}
+
+class Sub extends Base {
+    init() {
+        super()
+    }
+
+    override take(named: Named) -> i64 {
+        this.total += named.x * 10 + len(named.name)
+        return this.total
+    }
+
+    override look(pair: Pair, mode: Mode, item: Item) -> string {
+        return "sub ${pair.x} ${mode == Mode.Fast} ${describe(item)}"
+    }
+}
+
+fn use(base: Base) {
+    print(base.take(Named{x: 3, name: "abc"}))
+    print(base.look(Pair{x: 1, y: 2.5}, Mode.Fast, Item.Text{value: "s"}))
+    print(base.look(Pair{x: 1, y: 2.5}, Mode.Slow, Item.Number{value: 4}))
+    print(base.look(Pair{x: 1, y: 2.5}, Mode.Slow, Item.Nothing))
+    const take = base.take
+    const named = Named{x: 1, name: "z"}
+    print(take(named), take(named), named.name, len(base.names))
+}
+
+use(Base())
+use(Sub())

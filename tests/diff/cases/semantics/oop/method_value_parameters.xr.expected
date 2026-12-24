@@ -1,0 +1,10 @@
+3
+4 2.5 true text s
+4 2.5 false number 4
+4 2.5 false nothing
+4 5 z 3
+33
+sub 1 true text s
+sub 1 false number 4
+sub 1 false nothing
+44 55 z 0
