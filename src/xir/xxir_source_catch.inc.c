@@ -344,8 +344,11 @@ static bool source_try(SourceContext *ctx, SourceNode *node) {
             SourceLocalHandler preceding={.types=types,.complete=prefix,.count=(uint32_t)infer_clause};
             XrXirType remaining;
             if (!source_local_escape(ctx,node,local->incoming,&preceding,false,&remaining)) return false;
-            if (xr_xir_type_is_enum(&ctx->types,remaining) &&
-                source_catch_type_proof(ctx,remaining)==XR_XIR_OK) {
+            const XrXirStatus proof = xr_xir_type_is_enum(&ctx->types, remaining) ?
+                source_catch_type_proof(ctx, remaining) : XR_XIR_BAD_TYPE;
+            if (proof == XR_XIR_OUT_OF_MEMORY || proof == XR_XIR_CANCELLED || proof == XR_XIR_BUDGET)
+                return source_fail(ctx, node, proof, "the type of a catch cannot be proved within the limits");
+            if (proof == XR_XIR_OK) {
                 XrXirType *inferred=source_alloc(ctx,attempt.catch_count,sizeof(*inferred));
                 if (!inferred) return false;
                 for (int i=0;i<attempt.catch_count;++i) inferred[i]=types[i];
