@@ -80,6 +80,15 @@ static uint32_t callable_raw_constructor(const CallableRawFixture *raw) {
 static void callable_raw_positive(CallableRawFixture *raw,const XrRbcProgram *program) {
     callable_raw_reset(raw);
     CHECK(!raw->homes.owned_frame_needed && !raw->homes.frame.slot_count);
+    /* Places that arrive with code which no compiler here sealed are never
+     * read. These name memory far outside the payload for every value. */
+    size_t rows=(size_t)raw->code.value_count+1;
+    XrRbcValuePlace *forged=xr_malloc(rows*sizeof(*forged));
+    CHECK(forged);
+    for (size_t v=0;v<rows;++v)
+        forged[v]=(XrRbcValuePlace){.kind=XR_RBC_PLACE_FRAME,.type_kind=XRT_VALUE_FUNCTION,
+            .flags=XR_RBC_PLACE_OWNER | XR_RBC_PLACE_OWNED,.at=UINT32_MAX-7,.slot=UINT32_MAX,.size=8};
+    raw->code.places=forged;
     XrRbcExecution *execution=NULL;
     XrRbcStatus status=xr_rbc_module_prepare(&raw->module,0,NULL,0,xr_rbc_program_locations(program),&execution);
     if (status!=XR_RBC_OK) fprintf(stderr,"raw Frame prepare status=%u functions=%zu environments=%u\n",
@@ -89,6 +98,8 @@ static void callable_raw_positive(CallableRawFixture *raw,const XrRbcProgram *pr
     uint64_t bits=0;
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits==42);
     xr_rbc_outcome_free(&outcome); xr_rbc_execution_free(&execution);
+    raw->code.places=raw->original_code->places;
+    xr_free(forged);
 }
 static void callable_raw_receiving(const XrRbcProgram *program) {
     CallableRawFixture raw=callable_raw_fixture(program);

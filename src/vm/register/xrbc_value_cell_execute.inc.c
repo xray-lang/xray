@@ -41,7 +41,7 @@ static XrtManagedStatus rbc_value_cell_step(const XrRbcModule *module,XrRbcStack
         status=rbc_value_store_owner(activation,result->first_owner,status,made);
     } else {
         const XrtMapBacking *map=NULL;
-        status=rbc_value_map_borrow(module,activation,payload,&map);
+        status=rbc_value_map_borrow(activation,payload,&map);
         if (status==XRT_MANAGED_OK && create) {
             XrtManagedHeader *made=NULL;
             status=xrt_map_cell_create(stack->values->environments[home->type-1],map,&made);

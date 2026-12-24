@@ -14,15 +14,11 @@ static XrtManagedStatus rbc_value_inline_extract(const XrRbcModule *, XrRbcStack
  * leaves, and a module slot keeps its address for the whole execution. */
 static XrtManagedStatus rbc_value_lent_place(XrRbcStack *stack, RbcValueActivation *activation,
     uint32_t reference, uint8_t **address) {
+    *address = rbc_value_bytes(activation, reference);
+    if (XR_LIKELY(*address != NULL)) return XRT_MANAGED_OK;
     RbcValueOrigin origin = rbc_value_origin(activation, reference);
     const XrLirHomeBinding *binding = origin.activation ? rbc_value_binding(origin.activation->code, origin.value) : NULL;
-    if (!binding || !binding->inline_value) return XRT_MANAGED_ARGUMENT;
-    if (XR_LIKELY(binding->kind == XR_LIR_HOME_BINDING_LOCAL)) {
-        if (!origin.activation->payload) return XRT_MANAGED_ARGUMENT;
-        *address = origin.activation->payload + binding->offset;
-        return XRT_MANAGED_OK;
-    }
-    if (binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW) return XRT_MANAGED_ARGUMENT;
+    if (!binding || !binding->inline_value || binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW) return XRT_MANAGED_ARGUMENT;
     XrRbcRegister *reached = rbc_value_register(stack, origin.activation, binding->source);
     const XrtModuleAccess *state = reached ? reached->state_ref : NULL;
     if (!state || state->type != binding->type || !state->is_mutable || !state->payload) return XRT_MANAGED_ARGUMENT;

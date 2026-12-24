@@ -18,7 +18,7 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     }
     const uint32_t *args=rbc_value_arguments(activation->code,access);
     bool construct=xr_lir_slice_role_creates(access.index);
-    XrtValueKind value_kind=rbc_value_kind(module,activation->code,construct ? access.result : args[0]);
+    XrtValueKind value_kind=rbc_value_type_kind(activation, construct ? access.result : args[0]);
     XrtBackingArrayKind kind=xrt_window_backing_kind(value_kind);
     XrtInlineValueHome destination={0};
     XrtManagedStatus status=XRT_MANAGED_OK;
@@ -30,13 +30,11 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     }
     if (access.index == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || access.index == XR_LIR_SLICE_OP_BUFFER_NEW) {
         const XrtManagedHeader *owner = NULL, *pointer = NULL;
-        status = rbc_value_borrow_header(rbc_value_origin(activation, args[0]),
-            rbc_value_home(activation->code, args[0]), &owner);
+        status = rbc_value_header(activation, args[0], &owner);
         if (status != XRT_MANAGED_OK) return status;
         if (access.index == XR_LIR_SLICE_OP_BUFFER_NEW)
             return xrt_buffer_storage_readonly_window(&destination, owner);
-        status = rbc_value_borrow_header(rbc_value_origin(activation, args[1]),
-            rbc_value_home(activation->code, args[1]), &pointer);
+        status = rbc_value_header(activation, args[1], &pointer);
         if (status != XRT_MANAGED_OK) return status;
         int64_t length = xr_rbc_signed(rbc_value_register(stack, activation, args[2])->bits);
         return xrt_buffer_storage_mutable_window(&destination, owner, pointer, length);
@@ -61,12 +59,8 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
          * borrow now reaches allocation-free temporary retention without a gap. */
         const XrtManagedHeader *backing=NULL;
         RbcValueOrigin origin=rbc_value_origin(activation,args[0]);
-        if (access.source==XR_LIR_STRING) {
-            const XrtStringBacking *value = NULL;
-            status = rbc_value_string_borrow(activation,args[0],&value);
-            backing = (const XrtManagedHeader *)value;
-        } else if (access.source==XR_LIR_ARRAY) {
-            status = rbc_value_borrow_header(origin,rbc_value_home(activation->code,args[0]),&backing);
+        if (access.source==XR_LIR_STRING || access.source==XR_LIR_ARRAY) {
+            status = rbc_value_header(activation,args[0],&backing);
         } else if (access.source==XR_LIR_STATE_REF) {
             XrRbcRegister *reference=rbc_value_register(stack,origin.activation,origin.value);
             XrtValueKind expected=string ? XRT_VALUE_STRING : xrt_backing_array_value_kind(kind);

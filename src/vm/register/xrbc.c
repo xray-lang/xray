@@ -203,7 +203,7 @@ typedef struct RbcStack {
     uint8_t *aggregate_result;
     XrRbcValueRuntime *values;
     XrtValueImagePlans *plans;
-    bool worker_plans_ready;
+    bool worker_plans_ready, plans_bound;
     const XrtModuleLayout *layout;
     XrtManagedHeader **value_result;
     XrtFunction *function_result;
@@ -1152,6 +1152,7 @@ static XR_NOINLINE void rbc_print_registers(const XrRbcFunction *function, const
     }
     rbc_print_close(&line, count, source);
 }
+#include "xrbc_value_places.inc.c"
 #include "xrbc_value_execute.inc.c"
 
 /* A cancellation can resume only at the marked operation of the active frame. */
@@ -1670,7 +1671,7 @@ static bool xr_rbc_begin(XrRbcExecution *execution) {
             execution->pending->status = XR_RBC_INVALID;
             return false;
         }
-        activation->borrowed_parameters[0] = rbc_owned_json_bytes(execution->json_input);
+        activation->formals[0] = (RbcFormal){.bytes = (uint8_t *)rbc_owned_json_bytes(execution->json_input)};
     }
     if (execution->task_arguments) {
         RbcValueActivation *activation = execution->stack.values ? execution->stack.values->top : NULL;
@@ -1686,8 +1687,8 @@ static bool xr_rbc_begin(XrRbcExecution *execution) {
         activation->task_arguments = rbc_task_args(execution->task_arguments);
         for (uint32_t p = 0; p < execution->task_arguments->count; ++p) {
             RbcTaskArgument *arg = &activation->task_arguments[p];
-            if (arg->callable) activation->borrowed_parameters[p] = (const uint8_t *)arg->function;
-            else if (arg->owner) activation->borrowed_parameters[p] = (const uint8_t *)&arg->owner;
+            if (arg->callable) activation->formals[p] = (RbcFormal){.bytes = (uint8_t *)arg->function};
+            else if (arg->owner) activation->formals[p] = (RbcFormal){.bytes = (uint8_t *)&arg->owner};
         }
     }
     if (execution->stack.entry_function) {
@@ -2154,7 +2155,7 @@ static XrtManagedStatus rbc_parallel_range(const XrRbcModule *module, XrRbcStack
 
     RbcParallelRange range;
     XrtBackingArrayKind kind = result ?
-        xrt_backing_array_kind_from_value(rbc_value_kind(module, activation->code, result)) : XRT_BACKING_ARRAY_COUNT;
+        xrt_backing_array_kind_from_value(rbc_value_type_kind(activation, result)) : XRT_BACKING_ARRAY_COUNT;
     XrPodScalar scalar = result ? rbc_parallel_map_result(kind) : XR_POD_UNIT;
     bool string_result = kind == XRT_BACKING_ARRAY_STRING;
     status = rbc_parallel_receive_result(module, stack, activation, args[3], 1, XR_POD_I64, scalar,
@@ -2199,7 +2200,7 @@ static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *module, XrRbcSt
     if (status != XRT_MANAGED_OK) return status;
 
     int64_t start = bounds[0], count = bounds[1], workers = bounds[2];
-    XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(rbc_value_kind(module, activation->code, args[4]));
+    XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(rbc_value_type_kind(activation, args[4]));
     RbcParallelRange range = {0};
     if (count) {
         status = rbc_parallel_receive(module, stack, activation, args[3], 1, XR_POD_I64,
@@ -2278,7 +2279,7 @@ static XrtManagedStatus rbc_parallel_plan_receive(const XrRbcModule *module, XrR
     const XrLirValueHome *home = rbc_value_home(activation->code, args[0]);
     const XrtManagedHeader *instance = NULL;
     const XrtValuePlan *plan = NULL;
-    status = rbc_value_borrow_header(rbc_value_origin(activation, args[0]), home, &instance);
+    status = rbc_value_header(activation, args[0], &instance);
     if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
     if (status != XRT_MANAGED_OK) return status;
 
@@ -2334,7 +2335,7 @@ static XrtManagedStatus rbc_parallel_plan_map(const XrRbcModule *module, XrRbcSt
         if (status != XRT_MANAGED_OK) return status;
     }
     uint32_t array = result ? result : args[5];
-    XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(rbc_value_kind(module, activation->code, array));
+    XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(rbc_value_type_kind(activation, array));
     RbcParallelRange range = {0};
     if (dispatch.count) {
         status = rbc_parallel_receive(module, stack, activation, args[4], 2, XR_POD_I64,
@@ -2740,7 +2741,7 @@ static bool rbc_generator_construct(XrRbcStack *stack, RbcValueActivation *activ
     const uint32_t *values = rbc_value_arguments(activation->code, access);
     bool typed = false;
     for (uint32_t p = 0; p < access.count; ++p)
-        typed |= rbc_value_kind(stack->task_owner->module, activation->code, values[p]) == XRT_VALUE_STRING;
+        typed |= rbc_value_type_kind(activation, values[p]) == XRT_VALUE_STRING;
     XrtManagedStatus published = rbc_value_publish_worker_plans(stack->task_owner->module, stack);
     if (published != XRT_MANAGED_OK) xrt_fatal_managed(exec, published, source);
     RbcGenerator *generator = xrt_native_generator_frame_allocate(sizeof(*generator), source);
@@ -2809,7 +2810,7 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
     size_t bytes = sizeof(RbcTaskArguments) + count * sizeof(RbcTaskArgument);
     const uint32_t *values = rbc_value_arguments(activation->code, access);
     for (uint32_t p = 0; p < count; ++p) {
-        if (rbc_value_kind(stack->task_owner->module, activation->code, values[p]) != XRT_VALUE_FUNCTION) continue;
+        if (rbc_value_type_kind(activation, values[p]) != XRT_VALUE_FUNCTION) continue;
         if (bytes > SIZE_MAX - sizeof(XrtFunction)) return XRT_MANAGED_OVERFLOW;
         bytes += sizeof(XrtFunction);
     }
@@ -2829,7 +2830,7 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
         if (rbc_task_argument(args->root->module, activation->code, values[p])) {
             XrtPlace place;
             const XrtManagedHeader *header = NULL;
-            XrtValueKind kind = rbc_value_kind(args->root->module, activation->code, values[p]);
+            XrtValueKind kind = rbc_value_type_kind(activation, values[p]);
             if (kind == XRT_VALUE_FUNCTION) {
                 RbcOwnedFunction received = {0};
                 RbcFunctionCall call = {0};
@@ -2847,14 +2848,8 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                     arg->function = bindings++;
                     arg->callable = true;
                 }
-            } else if (kind == XRT_VALUE_STRING) {
-                const XrtStringBacking *text = NULL;
-                status = rbc_value_string_borrow(activation, values[p], &text);
-                header = (const XrtManagedHeader *)text;
             } else {
-                RbcValueOrigin origin = rbc_value_origin(activation, values[p]);
-                status = rbc_value_borrow_header(origin, origin.activation ?
-                    rbc_value_home(origin.activation->code, origin.value) : NULL, &header);
+                status = rbc_value_header(activation, values[p], &header);
             }
             uint32_t net_storage = kind == XRT_VALUE_CLASS ? xrt_value_image_net_storage(
                 xr_rbc_module_value_image(args->root->module), rbc_value_home(activation->code, values[p])->type) : 0;

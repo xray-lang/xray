@@ -25,7 +25,7 @@ static XrtManagedStatus rbc_value_borrow_stage_owner(const XrRbcModule *module,X
     RbcValueActivation *activation,XrLirHomeTransfer transfer,XrtManagedHeader **output) {
     if (rbc_value_header_stage(activation->code,transfer)) {
         const XrtSetBacking *set=NULL;
-        XrtManagedStatus status=rbc_value_set_borrow(module,activation,transfer.source,&set);
+        XrtManagedStatus status=rbc_value_set_borrow(activation,transfer.source,&set);
         if (status==XRT_MANAGED_OK) *output=(XrtManagedHeader *)set;
         return status;
     }

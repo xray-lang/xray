@@ -10,6 +10,11 @@ static XrtManagedStatus rbc_value_inline_pack(const XrRbcModule *module,XrRbcSta
     RbcValueActivation *activation,uint32_t value,uint32_t type,uint8_t *bytes) {
     const XrtValueImageType *row=&activation->image->types[type-1];
     const XrLirValueHome *home=rbc_value_home(activation->code,value);
+    const uint8_t *address=rbc_value_bytes(activation,value);
+    if (XR_LIKELY(address && activation->places[value].size==row->size)) {
+        if (row->size) memcpy(bytes,address,row->size);
+        return XRT_MANAGED_OK;
+    }
     if (home && home->type) {
         RbcValuePayload input;
         XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,value),&input);
@@ -24,17 +29,11 @@ static XrtManagedStatus rbc_value_inline_pack(const XrRbcModule *module,XrRbcSta
 }
 static XrtManagedStatus rbc_value_inline_extract(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,uint32_t value,uint32_t type,const uint8_t *bytes) {
-    const XrLirValueHome *home=rbc_value_home(activation->code,value);
-    if (home && home->type) return rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,value},bytes);
+    if (activation->places[value].kind!=XR_RBC_PLACE_SCALAR)
+        return rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,value},bytes);
     XrRbcRegister *output=rbc_value_register(stack,activation,value);
-    return output && rbc_state_scalar_load(activation->image->types[type-1].kind,bytes,&output->bits) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
-}
-/* The home of a value that is one owner reference, and nothing else. */
-static XrtManagedHeader **rbc_value_owner_home(RbcValueActivation *activation, uint32_t value) {
-    const XrLirValueHome *home = rbc_value_home(activation->code, value);
-    if (!home || home->parameter || home->value_home || home->owner_count != 1 || home->size != sizeof(XrtManagedHeader *))
-        return NULL;
-    return xrt_managed_frame_local_owner(&activation->frame_locations, home->first_owner);
+    return rbc_state_scalar_load(activation->image->types[type-1].kind,bytes,&output->bits) ?
+        XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
 /* Moves a mutable field into the result's home and leaves the field empty. */
 static XrtManagedStatus rbc_class_field_take(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
@@ -336,7 +335,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
         type=&activation->image->types[type->element-1];
         if (!class_new) {
             const XrtManagedHeader *instance=NULL;
-            status=rbc_value_borrow_header(rbc_value_origin(activation,access.source),home,&instance);
+            status=rbc_value_header(activation, access.source, &instance);
             if (status!=XRT_MANAGED_OK) return status;
             const uint32_t field = activation->image->slots[type->first_field + access.index].type;
             if (class_take) return rbc_class_field_take(module, stack, activation, access, field,
@@ -404,10 +403,8 @@ static XrtManagedStatus rbc_value_task_binding(const XrRbcModule *module, XrRbcS
     XrtScheduler *scheduler = xrt_execution_tasks();
     if (access.operation == XR_RBC_VALUE_TASK_LOCAL_POP) return xrt_sched_binding_pop(scheduler);
     const XrtManagedHeader *key = NULL, *box = NULL;
-    XrtManagedStatus status = rbc_value_borrow_header(rbc_value_origin(activation, access.source),
-        rbc_value_home(activation->code, access.source), &key);
+    XrtManagedStatus status = rbc_value_header(activation, access.source, &key);
     if (status != XRT_MANAGED_OK) return status;
-    if (!key) return XRT_MANAGED_ARGUMENT;
     if (access.operation == XR_RBC_VALUE_CONTEXT_SPREAD) {
         int64_t chain = 0;
         return xrt_class_context_chain(key, &chain) ? xrt_sched_binding_spread(scheduler, chain) : XRT_MANAGED_ARGUMENT;
@@ -416,8 +413,7 @@ static XrtManagedStatus rbc_value_task_binding(const XrRbcModule *module, XrRbcS
         box = xrt_sched_binding_lookup(scheduler, (XrtManagedHeader *)key);
         return rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access.result}, &box);
     }
-    status = rbc_value_borrow_header(rbc_value_origin(activation, access.other),
-        rbc_value_home(activation->code, access.other), &box);
+    status = rbc_value_header(activation, access.other, &box);
     if (status != XRT_MANAGED_OK) return status;
     return xrt_sched_binding_push(scheduler, (XrtManagedHeader *)key, (XrtManagedHeader *)box);
 }
