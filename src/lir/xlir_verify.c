@@ -1413,10 +1413,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (actual->type == XR_LIR_I64) continue;
             if (!mixed_parameters) goto invalid;
             if (xr_lir_task_callable_argument(m, actual->type)) {
-                /* The function check follows the value to its constructors. */
                 XrLirCallableType signature;
                 if (xr_lir_callable_type_view(m, actual->type, &signature) != XR_LIR_OK ||
-                    (signature.flags & XR_LIR_CALLABLE_C_ABI) || (v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
+                    !(signature.flags & XR_LIR_CALLABLE_SENDABLE) || (v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
                     (v->bits & ~((uint64_t)XR_LIR_GO_MAY_SUSPEND))) goto invalid;
                 continue;
             }

@@ -2386,12 +2386,6 @@ static const XrXirInstruction *lower_invoke_origin(Lower *c, const XrXirFunction
 }
 
 
-static bool lower_transferable_formal(const Lower *c, const XrXirFunction *f, uint32_t value) {
-    if (value >= f->parameter_count || !xr_xir_function_parameter_escaping(f, value)) return false;
-    const XrXirTypeNode *type = xr_xir_callable_signature(c->source->types, f->parameters[value]);
-    return type && (type->flags & XR_XIR_CALLABLE_SENDABLE) && !(type->flags & XR_XIR_CALLABLE_C_ABI);
-}
-
 static bool lower_call_target_valid(Lower *c, uint32_t callee, bool invoke, bool checked_target) {
     const XrXirDeclarations *d = c->source->declarations;
     uint32_t owner = d->functions[c->function].module;
@@ -2674,28 +2668,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             XrLirType formal = lower_type(c, worker->parameters[a]);
             if (formal == XR_LIR_I1 && xr_xir_operand_type(f, value) == XR_XIR_BOOL) continue;
             if (xr_lir_task_callable_argument(c->module, formal)) {
-                const XrXirTypeNode *shape = xr_xir_type_node(c->source->types, worker->parameters[a]);
+                /* The type of the value says that any worker may run it. */
+                const XrXirTypeNode *shape = xr_xir_callable_signature(c->source->types, worker->parameters[a]);
                 if ((op->op != XR_XIR_GO && op->op != XR_XIR_SCOPED_GO) || !shape ||
-                    !(shape->flags & XR_XIR_CALLABLE_SENDABLE) ||
+                    !(shape->flags & XR_XIR_CALLABLE_SENDABLE) || (shape->flags & XR_XIR_CALLABLE_C_ABI) ||
                     xr_xir_operand_type(f, value) != worker->parameters[a])
                     return lower_unsupported(c, "worker callable parameter");
-                const XrXirInstruction *origin = lower_place_definition(f, value);
-                while (origin && (origin->op == XR_XIR_COPY || origin->op == XR_XIR_FUNCTION_WEAKEN) &&
-                    origin->args[0] < value) {
-                    value = origin->args[0];
-                    origin = lower_place_definition(f, value);
-                }
-                if (!origin && lower_transferable_formal(c, f, value)) continue;
-                if (!origin || origin->op != XR_XIR_FUNCTION_REF || origin->immediate < 0 ||
-                    (uint64_t)origin->immediate >= c->source->function_count ||
-                    lower_hidden_state(c, (uint32_t)origin->immediate) || origin->args[0] > f->operand_count ||
-                    origin->args[1] > f->operand_count - origin->args[0])
-                    return lower_unsupported(c, "worker callable environment");
-                for (uint32_t capture = 0; capture < origin->args[1]; ++capture) {
-                    uint32_t incoming = f->operands[origin->args[0] + capture];
-                    if (xr_xir_operand_type(f, incoming) != XR_XIR_I64)
-                        return lower_unsupported(c, "worker callable capture type");
-                }
                 continue;
             }
             /* A task holds each handle it receives until it ends. */

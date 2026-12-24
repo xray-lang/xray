@@ -10,7 +10,7 @@
  *   Caches borrow the receiving Layout and State for one execution. Registers
  *   transport scalar bits or owner borrows, never independent owned fields.
  */
-static XrtManagedStatus xr_rbc_state_caches(XrtModuleLayout *layout, XrtModuleState *state,
+static XrtManagedStatus xr_rbc_state_caches(const XrtModuleLayout *layout, XrtModuleState *state,
     XrtModuleAccess **out) {
     if (!state || !out || *out) return XRT_MANAGED_ARGUMENT;
     XrtModuleLayoutView view = {0};

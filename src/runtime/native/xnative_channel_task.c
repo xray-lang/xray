@@ -72,26 +72,24 @@ static XrtManagedHeader *task_argument_owner(const XrtTaskArgument *stored) {
         xrt_task_argument_function(stored)->owner : stored->as.managed;
 }
 
-static bool task_function_matches(const XrtFunction *binding, bool forwarded) {
+/* Any worker may run a function whose signature says so. Its environment then
+ * holds nothing that belongs to one worker, and publication marks every owner
+ * in it as shared. */
+static bool task_function_matches(const XrtFunction *binding) {
     XrtEnvironmentBorrow environment = {0};
     XrtValuePlanSpec shape, signature;
     if (!binding || !binding->entry) return false;
-    /* Without captures there is nothing that the task could share. */
-    if (!binding->owner) return !binding->environment;
+    /* Without captures a function names at most the constants of its modules,
+     * through the view that every worker has of them. */
+    if (!binding->owner) return !binding->environment ||
+        binding->environment == (uintptr_t)xrt_module_worker_view(xrt_native_worker_state());
     if (xrt_environment_borrow_owned(binding->owner, &environment) != XRT_MANAGED_OK ||
         binding->environment != (uintptr_t)environment.payload ||
         !xrt_value_plan_matches_native_entry(environment.plan, binding->entry) ||
         xrt_value_plan_view(environment.plan, &shape) != XRT_MANAGED_OK ||
         shape.kind != XRT_VALUE_ENVIRONMENT ||
-        xrt_value_plan_view(shape.entry.signature, &signature) != XRT_MANAGED_OK ||
-        (signature.signature.flags & XRT_VALUE_C_ABI) ||
-        (forwarded && !(signature.signature.flags & XRT_VALUE_SENDABLE))) return false;
-    for (size_t p = 0; p < shape.capture_count; ++p) {
-        XrtValuePlanSpec capture;
-        if (xrt_value_plan_view(shape.captures[p].type, &capture) != XRT_MANAGED_OK ||
-            capture.kind != XRT_VALUE_I64) return false;
-    }
-    return true;
+        xrt_value_plan_view(shape.entry.signature, &signature) != XRT_MANAGED_OK) return false;
+    return (signature.signature.flags & (XRT_VALUE_C_ABI | XRT_VALUE_SENDABLE)) == XRT_VALUE_SENDABLE;
 }
 
 static void drop_task_arguments(void *context) {
@@ -154,7 +152,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
     size_t bytes = overhead + count * sizeof(XrtTaskArgument);
     for (uint32_t i = 0; i < count; ++i) {
-        if (borrowed[i].kind != XRT_TASK_ARGUMENT_FUNCTION && borrowed[i].kind != XRT_TASK_ARGUMENT_FORWARDED_FUNCTION) continue;
+        if (borrowed[i].kind != XRT_TASK_ARGUMENT_FUNCTION) continue;
         if (bytes > SIZE_MAX - sizeof(XrtFunction)) {
             xrt_fatal_managed(exec, XRT_MANAGED_OVERFLOW, source);
         }
@@ -186,16 +184,14 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
                 drop_task_arguments(values);
                 xrt_fatal_managed(exec, status, source);
             }
-        } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION || value.kind == XRT_TASK_ARGUMENT_FORWARDED_FUNCTION) {
-            if (!task_function_matches(value.as.function, value.kind == XRT_TASK_ARGUMENT_FORWARDED_FUNCTION))
-                status = XRT_MANAGED_ARGUMENT;
+        } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
+            if (!task_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
             else if (!value.moved && value.as.function->owner && !xrt_managed_retain(value.as.function->owner))
                 status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 drop_task_arguments(values);
                 xrt_fatal_managed(exec, status, source);
             }
-            value.kind = XRT_TASK_ARGUMENT_FUNCTION;
             *bindings = *value.as.function;
             value.as.function_offset = (size_t)((unsigned char *)bindings - (unsigned char *)&values[i]);
             ++bindings;
