@@ -557,7 +557,7 @@ static void c_checkpoint(LirC *c, const char *indent, uint32_t site) {
 }
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v);
 /* The value type table is defined with the value helpers below. */
-static const XrtValuePlanSpec *c_value_type_spec(const LirC *c, uint32_t type);
+static const char *c_step_owner_kind(const LirC *, XrLirType type, XrLirType element);
 #include "xlir_c_callable.inc.c"
 static bool c_export_type(XrLirType type) {
     return (type >= XR_LIR_UNIT && type <= XR_LIR_U64) || type == XR_LIR_F64;
@@ -2669,8 +2669,9 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         }
     }
     bool indirect = v->op == XR_LIR_CALL_INDIRECT;
-    bool staged = !indirect && c_step_stages_result(c, v->callee);
-    bool managed = indirect || staged || c_direct_class_result(module, module->functions[v->callee - 1].result);
+    bool staged = indirect ? c_step_staged_call(c, &module->functions[c->function.id - 1], v) :
+        c_step_stages_result(c, v->callee);
+    bool managed = staged || c_direct_class_result(module, indirect ? v->type : module->functions[v->callee - 1].result);
     const uint32_t row = staged && value ? c_step_owning_row(c, value) : 0;
     /* An owned result lands in its real home. Any other outcome waits in
      * storage that one call site shares between its result and its error. */
@@ -2773,39 +2774,35 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
     if (c->task_live) c->leave_edge = c_failure_status(c);
     bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
-    if (c_direct_step_result_call(c, v) ||
-        c_indirect_class_step(c, &c->request->module->functions[c->function.id - 1], v)) {
+    const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
+    XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
+    bool indirect = v->op == XR_LIR_CALL_INDIRECT;
+    /* A function value whose result is no scalar has either a synchronous
+     * entry or one that returns a step. */
+    const bool entries = indirect && c_callable_step_result(c, v->type, element) != LIR_C_STEP_WORD;
+    if (entries) {
+        if (c_values_owned_type(c, v->type)) c_values_ensure(c, site);
+        c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
+        c_format(c, ".entry)->s%" PRIu32 ") {\n", c_value_type(c,v->operands[0]));
+        c_callable_direct_call(c, v, site);
+        c_format(c, "        goto xrl_called%" PRIu32 ";\n    }\n", v->result);
+    }
+    if (c_direct_step_result_call(c, v) || c_indirect_placed_step(c, caller, v)) {
         c_direct_step_result_call_instruction(c, v, site);
+        if (entries) c_format(c, "xrl_called%" PRIu32 ": ;\n", v->result);
         return;
     }
-    const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
     if (c->task_live && c_unit_step_site(c, caller, v)) {
         c_unit_step_call(c, v, site);
         return;
     }
-    XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
     const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
     const bool nullable_bytes = xr_lir_nullable_bytes(c->request->module, v->type);
     if (owner_kind) c_values_ensure(c, site);
-    bool indirect = v->op == XR_LIR_CALL_INDIRECT;
-    if (indirect && nullable_bytes) {
-        c_error(c, XR_LIR_C_UNSUPPORTED, "stored suspending callable with a nullable byte Array result");
-        return;
-    }
-    /* A String callback has either an owned synchronous entry
-     * or a task entry with a checked child result. */
-    bool string_indirect = indirect && v->type == XR_LIR_STRING;
     bool compact = c_compact_task(c, c->function.id);
     bool compact_child = !indirect && compact && v->callee == c->function.id;
     const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
-    if (string_indirect) {
-        c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
-        c_format(c, ".entry)->s%" PRIu32 ") {\n        ",
-            c_value_type(c,v->operands[0]));
-        c_callable_invocation(c, v, site, false);
-        c_format(c, ");\n        goto xrl_string_done%" PRIu32 ";\n    }\n", v->result);
-    }
-    if ((indirect && !string_indirect) || compact_child) {
+    if ((indirect && !entries) || compact_child) {
         if (c->task_live) ++c->task_pc;
         /* A stored callable reports a pending step beside its value. */
         const char *slow = indirect ? "XRL_STEP_SLOW(got, cold)" : "cold.slow";
@@ -2851,7 +2848,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         } else {
             c_text(c, "XrtTaskResult xrl_driven = xrt_native_task_drive_step(");
         }
-        if (string_indirect) c_callable_invocation(c, v, site, true);
+        if (entries) c_callable_invocation(c, v, site, true);
         else {
             c_fresh_step_call(c, v->callee);
             c_step_call_arguments(c, v, false);
@@ -2877,7 +2874,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
                 c_text(c, "\n");
             }
             c_text(c, "    }\n");
-            if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
+            if (entries) c_format(c, "xrl_called%" PRIu32 ": ;\n", v->result);
             return;
         }
         c_text(c, ");\n");
@@ -2925,7 +2922,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         c_word_result(c, v, "dependency.value");
         c_text(c, "\n");
     }
-    if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
+    if (entries) c_format(c, "xrl_called%" PRIu32 ": ;\n", v->result);
     else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
 }
 
