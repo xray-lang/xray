@@ -188,7 +188,7 @@ static void elide_take(Elide *c, XrLirBlock block, uint32_t last, uint32_t n, ui
 }
 static bool elide_retires(XrLirOp op) {
     return op == XR_LIR_STRING_DROP || op == XR_LIR_ARRAY_DROP || op == XR_LIR_MAP_DROP ||
-        op == XR_LIR_SET_DROP || op == XR_LIR_VALUE_DROP;
+        op == XR_LIR_VALUE_DROP;
 }
 
 /* Values never outlive their block as owners, so ends recorded here are only

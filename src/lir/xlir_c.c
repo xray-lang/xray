@@ -126,7 +126,7 @@ typedef struct LirC {
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, f32, f32_arithmetic, f32_narrow;
     bool sum_projection;
-    bool state, arrays, views, displays, tuple_displays, json_displays, maps, sets, i64_refs;
+    bool state, arrays, views, displays, tuple_displays, json_displays, maps, i64_refs;
     bool string_values, inline_values, callables, cells, binding_forwarding;
     /* The failure status a drive or a step call jumped to on a failure,
      * whose FAIL_BR places the label; 0 when none is pending. */
@@ -152,7 +152,7 @@ typedef struct LirC {
     /* The next home edge record a selected edge is looked up from. */
     size_t home_edge_cursor;
     size_t string_event_cursor, set_event_cursor;
-    size_t array_copy_event_cursor, map_copy_event_cursor, set_copy_event_cursor;
+    size_t array_copy_event_cursor, map_copy_event_cursor;
     size_t view_call_cursor, view_event_cursor, landing_call_cursor;
     /* Only a complete, unconditional Array NEW establishes this block fact. */
     uint32_t array_frame_block;
@@ -218,6 +218,8 @@ static void c_held_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_values_call_landing(LirC *, uint32_t, uint32_t);
 static void c_values_replace_begin(LirC *, uint32_t, uint32_t);
 static void c_values_replace_end(LirC *, uint32_t);
+static void c_record_value_copy_begin(LirC *, const XrLirValueHome *);
+static void c_record_value_copy_end(LirC *, const XrLirValueHome *, uint32_t);
 static bool c_values_owned_type(LirC *, XrLirType);
 static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_collection_binding_copy(LirC *, uint32_t, uint32_t, uint32_t);
@@ -314,8 +316,8 @@ static void c_format(LirC *c, const char *format, ...) {
 }
 static bool c_managed_leaf(const LirC *c, XrLirType type) {
     return xr_lir_channel_endpoint(c->request->module, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
-        xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_element(type) ||
-        type == XR_LIR_SET_I64;
+        xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
+        xr_lir_hash_type(c->request->module, type);
 }
 static const char *c_builtin_type(XrLirType type) {
     if (xr_lir_channel_endpoint(NULL, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
@@ -325,11 +327,10 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
     if (type == XR_LIR_RUNE) return "uint64_t";
-    if (type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64) return "XrtManagedHeader *";
+    if (type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
         type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
-        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
-        type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) return "XrtPlace";
+        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF) return "XrtPlace";
     static const char *const types[] = {NULL, "void", "_Bool", "int8_t", "int16_t",
         "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
         "float", "double", "void *", NULL, "XrtManagedHeader *", NULL,
@@ -609,11 +610,11 @@ static bool c_scalar(LirC *c, XrLirType type) {
     c->string_values |= type == XR_LIR_STRING || type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF;
     c->state |= type == XR_LIR_STATE || type == XR_LIR_STATE_REF;
     c->arrays |= type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
-    c->maps |= xr_lir_map_value_type(c->request->module,type) || type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF;
-    c->sets |= type == XR_LIR_SET_I64 || type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF;
+    c->maps |= xr_lir_hash_type(c->request->module, type) || type == XR_LIR_MAP_STRING_I64_CELL ||
+        xr_lir_collection_ref(c->request->module, type);
     c->views |= c_slice_type(c, type);
     c->i64_refs |= type == XR_LIR_I64_REF;
-    c->runtime |= c->string_values || c->state || c->arrays || c->views || c->maps || c->sets || c->i64_refs;
+    c->runtime |= c->string_values || c->state || c->arrays || c->views || c->maps || c->i64_refs;
     return c->status == XR_LIR_C_OK;
 }
 static bool c_runtime_call(LirC *c, const XrLirInstructionView *v) {
@@ -649,8 +650,7 @@ static bool c_status_result_point(LirC *c, XrLirType type) {
             for (uint32_t i = 0; i < count; ++i)
                 if (fields[i].type == XR_LIR_ARRAY) return true;
     }
-    return shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ||
-        xr_lir_record_map_element(module, type) ||
+    return shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_MAP || shape.kind == XR_LIR_TYPE_SET ||
         (shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_invoke_nominal_payload_type(module, shape.element)) ||
         xr_lir_json_scalar_type(module, type) || xr_lir_invoke_owned_sum_type(module, type) ||
         c_values_owned_type(c, type);
@@ -708,7 +708,6 @@ static void c_binding_target(LirC *c, uint32_t binding, uint32_t value) {
 static void c_integer(LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_array_held.inc.c"
 #include "xlir_c_map.inc.c"
-#include "xlir_c_set.inc.c"
 static void c_inline_ref_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 #include "xlir_c_record.inc.c"
 static bool c_sum_point(const XrLirInstructionView *);
@@ -882,14 +881,14 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN ||
         ((v->op == XR_LIR_CELL_NEW || xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE) &&
-            !c_array_point(c, v) && !c_map_point(c, v) && !c_set_point(c,v) && !c_string_binding_point(c, v) &&
+            !c_array_point(c, v) && !c_map_point(c, v) && !c_string_binding_point(c, v) &&
             !c_value_ref_point(c, v))) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "value operation has no bound target C execution interface"); return;
     }
     /* Retiring a String uses the runtime, but neither a local drop nor
      * a frame clear consumes a location. A landing can share this release. */
     if (v->op == XR_LIR_STRING_DROP) c->runtime = true;
-    if (c_string_point(c, v) || c_state_point(v) || c_array_point(c, v) || c_map_point(c, v) || c_set_point(c,v) || c_record_point(v) || c_view_point(c, v) ||
+    if (c_string_point(c, v) || c_state_point(v) || c_array_point(c, v) || c_map_point(c, v) || c_record_point(v) || c_view_point(c, v) ||
         c_nullable_managed_point(c, v) || c_value_ref_point(c, v) ||
         (v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE || v->op == XR_LIR_NULLABLE_UNWRAP)) {
         c->runtime = true;
@@ -934,7 +933,6 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         if (v->op == XR_LIR_MAP_LITERAL_NEW) (void)c_map_literal_admit(c, v);
         return;
     }
-    if (c_set_point(c,v)) {c->sets=true;return;}
     if (string_role) return;
     if (c_view_point(c, v)) return;
     if (c_value_ref_point(c, v)) return;
@@ -1314,7 +1312,7 @@ typedef struct LirCRung {
 enum { C_LADDER_MIN_TAIL = 48 };
 
 static bool c_landing_release(XrLirOp op) {
-    return op == XR_LIR_STRING_DROP || op == XR_LIR_SET_DROP || op == XR_LIR_MAP_DROP || op == XR_LIR_VALUE_DROP;
+    return op == XR_LIR_STRING_DROP || op == XR_LIR_MAP_DROP || op == XR_LIR_VALUE_DROP;
 }
 /* A typed error can reach RETURN_ERROR in a block that only retires owners
  * before it. Such landings share their releases when the error itself waits
@@ -1429,7 +1427,7 @@ static void c_locations(LirC *c) {
             for (uint32_t i = 0; i < view.instruction_count && c->status == XR_LIR_C_OK; ++i) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
-                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !c_task_points(&v) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
+                if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !c_task_points(&v) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_record_point(&v) && !c_view_point(c, &v) &&
                      !c_nullable_managed_point(c, &v) && !c_value_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
@@ -3198,10 +3196,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         c_map_instruction(c, v, source);
         return;
     }
-    if (c_set_point(c,v)) {
-        uint32_t source=c_located(&v->source)?++c->location_cursor:0;
-        c_set_instruction(c,v,source);return;
-    }
     if (c_value_ref_point(c, v)) {
         c_value_ref_instruction(c, v, c_located(&v->source) ? ++c->location_cursor : 0);
         return;
@@ -3646,7 +3640,7 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->callables) c_text(c,"#include \"xray_native_function.h\"\n");
     if (c->runtime || c->runtime_header)
         c_text(c, "#include \"xray_native_runtime.h\"\n\n");
-    if (c->string_values || c->arrays || c->maps || c->sets || c->inline_values || c->views || c->cells)
+    if (c->string_values || c->arrays || c->maps || c->inline_values || c->views || c->cells)
         c_text(c, "#include <string.h>\n#include \"xray_native_values.h\"\n#include \"xray_native_place.h\"\n\n");
     else if (c->atomics || c->tasks || c->task_timeouts || c->iterators || c->sum_projection)
         c_text(c, "#include \"xray_native_values.h\"\n");
@@ -3659,7 +3653,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
     if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n");
     if (c->arrays) c_text(c, "#include \"xray_native_task_array.h\"\n\n");
     if (c->maps) c_text(c, "#include \"xray_native_map.h\"\n\n");
-    if (c->sets) c_text(c,"#include \"xray_native_set.h\"\n\n");
     if (c->displays) c_text(c, "#include \"xray_native_pod.h\"\n\n");
     /* Copies name the library function itself rather than a checked macro
      * form (C11 7.1.4), so the C compiler sees fixed-size copies as loads and

@@ -213,9 +213,6 @@ RBC_VALUE_STEP(map) {
 RBC_VALUE_STEP(map_literal) {
     return rbc_value_step_done(stack, rbc_value_map_literal(module, stack, activation, *access, source), pc, source);
 }
-RBC_VALUE_STEP(set) {
-    return rbc_value_step_done(stack, rbc_value_set_step(module, stack, activation, *access, source), pc, source);
-}
 
 /* Strings. */
 RBC_VALUE_STEP(factory) {

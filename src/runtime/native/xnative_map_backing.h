@@ -45,6 +45,8 @@ XR_FUNC XrtManagedStatus xrt_map_backing_get(const XrtMapBacking *,
  * until the Array commits or aborts. Keys retain their own String references. */
 XR_FUNC XrtManagedStatus xrt_map_backing_snapshot_held(
     const XrtBackingTypes *, const XrtMapBacking *, bool keys, XrtManagedHeader **empty);
+/* The entry at an insertion position below the length. */
+XR_FUNC const XrtMapBackingRow *xrt_map_backing_at(const XrtMapBacking *, size_t ordinal);
 XR_FUNC XrtManagedStatus xrt_map_backing_display_held(
     const XrtBackingTypes *, const XrtMapBacking *, XrtManagedHeader **empty);
 

@@ -167,7 +167,7 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
                     const XrtValueImageType *container = &image->types[input->type-1];
                     if (container->element != home->type ||
                         (a.index == XR_XIR_JSON_ARRAY_ARM ? container->kind != XRT_VALUE_ARRAY_INLINE :
-                        a.index != XR_XIR_JSON_OBJECT_ARM || container->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR))
+                        a.index != XR_XIR_JSON_OBJECT_ARM || container->kind != XRT_VALUE_MAP))
                         return false;
                     field = input->type;
                 }
@@ -188,7 +188,7 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             const XrtValueImageType *container = &image->types[got->type-1];
             if (container->element != home->type ||
                 (a.index == XR_XIR_JSON_ARRAY_ARM - 1 ? container->kind != XRT_VALUE_ARRAY_INLINE :
-                a.index != XR_XIR_JSON_OBJECT_ARM - 1 || container->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR))
+                a.index != XR_XIR_JSON_OBJECT_ARM - 1 || container->kind != XRT_VALUE_MAP))
                 return false;
             return rbc_value_field_borrow(module,code,function,a.result,a.source,got->type);
         }

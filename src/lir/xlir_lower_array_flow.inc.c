@@ -93,7 +93,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             XrXirType payload = op->type;
             XrLirType cell = lower_cell_type(c, payload);
             bool promotable = cell == XR_LIR_ARRAY_CELL || cell == XR_LIR_MAP_STRING_I64_CELL ||
-                lower_string_map_type(c, payload) ||
+                lower_hash_type(c, payload) ||
                 xr_xir_type_is_callable(c->source->types, payload) || payload == XR_XIR_STRING;
             f->promoted_arrays[value] = promotable;
         }

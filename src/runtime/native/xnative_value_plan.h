@@ -91,7 +91,8 @@ typedef struct XrtValuePlanSpec {
     size_t capture_count;
     XrtValueSignatureSpec signature;
     XrtValueEntrySpec entry;
-    const XrtValuePlan *element; /* Cell/class payload, inline Array row or Function error. */
+    const XrtValuePlan *element; /* Cell/class payload, inline Array row, Map value, Set element or Function error. */
+    const XrtValuePlan *key; /* Map key. */
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;
@@ -105,6 +106,14 @@ typedef struct XrtValuePlanSpec {
     bool record_array_rows; /* Inline value row with at least one Array of structs, tuples, enums or objects. */
     bool record_enum_fields; /* Inline value row with at least one enum or optional enum field. */
 } XrtValuePlanSpec;
+
+/* How one row of a Map or Set is laid out. A value that owns nothing is plain
+ * bytes and has no plan here. */
+typedef struct XrtHashLayout {
+    size_t stride, value_size;
+    const XrtValuePlan *value;
+    XrtValueKind key; /* String, a scalar kind, or XRT_VALUE_SUM for an enum without payloads. */
+} XrtHashLayout;
 
 /* A zero owned_count alone does not mean plain bytes: a dynamic plan reports
  * zero static owners. Every byte-copy or POD decision asks this instead. */
@@ -175,6 +184,8 @@ XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);
 XR_FUNC bool xrt_value_plan_bind_native_entry(XrtValuePlan *, const void *);
 XR_FUNC bool xrt_value_plan_matches_native_entry(const XrtValuePlan *, const void *);
 XR_FUNC XrtManagedStatus xrt_value_plan_view(const XrtValuePlan *, XrtValuePlanSpec *);
+/* The row layout of a Map or Set type. */
+XR_FUNC const XrtHashLayout *xrt_value_plan_hash_layout(const XrtValuePlan *);
 /* Ordinary record plans with fixed ownership may back an immutable row box. */
 XR_FUNC bool xrt_value_plan_fixed_record(const XrtValuePlan *, XrtValuePlanSpec *);
 
@@ -252,6 +263,7 @@ static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape
     if (children[0].kind != XRT_VALUE_STRING) return false;
     if (xrt_value_kind_is_scalar_map(children[1].kind) || xrt_value_json_scalar_array_kind(children[1].kind))
         return !children[1].element;
+    if (children[1].kind == XRT_VALUE_MAP) return true;
     if (children[1].kind == XRT_VALUE_MAP_STRING_RECORD)
         return xrt_value_plan_fixed_record(children[1].element, &item);
     if (children[1].kind != XRT_VALUE_ARRAY_INLINE && children[1].kind != XRT_VALUE_MAP_STRING_JSON_SCALAR)

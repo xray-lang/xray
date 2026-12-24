@@ -29,11 +29,13 @@ typedef enum XrLirTypeKind {
      * fields are flattened in declaration order and each variant owns one
      * contiguous range; every variant payload starts at the same offset. */
     XR_LIR_TYPE_SUM,
-    XR_LIR_TYPE_JSON_SCALAR_MAP,
+    /* The element is the value and the count names the key type. A Map of
+     * String keys and i64 values keeps its builtin number instead. */
+    XR_LIR_TYPE_MAP,
     /* An element identity for Array<Array<T>>. Values still use XR_LIR_ARRAY
      * and carry the token in their Array shape, never as a value type. */
     XR_LIR_TYPE_ARRAY_ELEMENT,
-    XR_LIR_TYPE_RECORD_MAP,
+    XR_LIR_TYPE_SET,
     XR_LIR_TYPE_VALUE_REF,
     /* The two ends of a channel. The element is the message. Channels of
      * integers and of Strings keep their builtin numbers instead. */

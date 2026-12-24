@@ -14,7 +14,7 @@ static bool c_value_ref_point(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_VALUE_REF_STATE || v->op == XR_LIR_VALUE_CELL_DROP) return true;
     if (v->op != XR_LIR_CELL_NEW && !xr_lir_cell_load(v->op) && v->op != XR_LIR_CELL_WRITE) return false;
     XrLirType type = v->op == XR_LIR_CELL_NEW ? v->type : c_value_type(c, v->operands[0]);
-    return xr_lir_value_ref_payload(c->request->module, type) && !xr_lir_map_ref_payload(c->request->module, type);
+    return xr_lir_value_ref_payload(c->request->module, type) && !xr_lir_hash_ref_payload(c->request->module, type);
 }
 
 static void c_value_ref_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {

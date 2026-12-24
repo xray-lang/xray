@@ -68,12 +68,4 @@ XR_FUNC XrtManagedStatus xrt_string_backing_format_prefixed_create(
     const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode, const char *prefix, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_string_backing_format_create(
     const XrtBackingTypes *, XrValueFormatReader, XrValueFormatNode, XrtManagedHeader **empty);
-/* Borrow a display-admitted Tuple from a validated value image. Its bytes
- * and all active String leaves stay live and stable through allocation. */
-XR_FUNC XrtManagedStatus xrt_string_backing_tuple_display_create(
-    const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes, XrtManagedHeader **empty);
-/* Borrow a JSON scalar whose marked image row was validated at reception. */
-XR_FUNC int xrt_inline_format_read(const void *, XrValueFormatNode, XrValueFormatView *);
-XR_FUNC XrtManagedStatus xrt_string_backing_json_display_held(
-    const XrtBackingTypes *, const XrtValueImage *, uint32_t type_id, const void *bytes, XrtManagedHeader **empty);
 #endif // XNATIVE_STRING_BACKING_H

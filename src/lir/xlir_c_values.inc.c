@@ -67,14 +67,13 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     }
     /* Arrays are keyed by their admitted element shape in the separate family
      * bitmap; the bare Array tag cannot name a receiving value layout. */
-    if (type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF) type=XR_LIR_SET_I64;
     XrLirType stored = xr_lir_value_ref_payload(c->request->module, type);
     if (stored) type = stored;
     /* A channel endpoint needs its own row: a stream's receiver arrives
      * without the Channel pair whose layout would otherwise bring it in. */
     if ((type >= XR_LIR_UNIT && type <= XR_LIR_F64) || type == XR_LIR_RUNE || type==XR_LIR_STRING || xr_lir_atomic_handle(type) ||
-        xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(c->request->module, type) || xr_lir_map_element(type) ||
-        xr_lir_failure_snapshot(type) || type==XR_LIR_SET_I64 || type >= XR_LIR_TYPE_COUNT)
+        xr_lir_iterator_handle(type) || xr_lir_channel_endpoint(c->request->module, type) || type == XR_LIR_MAP_STRING_I64 ||
+        xr_lir_failure_snapshot(type) || type >= XR_LIR_TYPE_COUNT)
         needed[type] = 1;
     return true;
 }
@@ -94,7 +93,7 @@ static void c_values_prepare(LirC *c) {
         c_error(c,XR_LIR_C_OVERFLOW,"C value root inventory overflows"); return;
     }
     if (!c_resource(c, xr_compile_resources_calloc(c->request->resources, type_count + arrays + function_count, 1, &flags))) return;
-    uint8_t *needed = flags; bool projected = c->atomics || c->state || c->arrays || c->maps || c->sets;
+    uint8_t *needed = flags; bool projected = c->atomics || c->state || c->arrays || c->maps;
     uint8_t *environments = needed + type_count + arrays;
     for (uint32_t slot = 0; slot < c->state_layout.slot_count && c_request_poll(c); ++slot) {
         XrLirType payload = c->state_layout.slots[slot].payload;
@@ -193,7 +192,7 @@ static void c_values_prepare(LirC *c) {
     for (size_t i = 0; c->value_types->rows && i < c->value_types->count && c_request_poll(c); ++i) {
         XrtValuePlanSpec spec = c->value_types->rows[i].spec;
         dynamic_values |= spec.dynamic_owners;
-        typed_maps |= spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || spec.kind == XRT_VALUE_MAP_STRING_RECORD;
+        typed_maps |= xrt_value_kind_is_hash(spec.kind);
         channels |= spec.kind == XRT_VALUE_SENDER || spec.kind == XRT_VALUE_RECEIVER;
     }
     if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || c->json_displays || class_values ||
@@ -252,7 +251,7 @@ static void c_values_function(LirC *c) {
     c->local_owner_count = 0;
     c->home_edge_cursor = 0;
     c->string_event_cursor = c->set_event_cursor = 0;
-    c->array_copy_event_cursor = c->map_copy_event_cursor = c->set_copy_event_cursor = 0;
+    c->array_copy_event_cursor = c->map_copy_event_cursor = 0;
     c->view_call_cursor = c->view_event_cursor = c->landing_call_cursor = 0;
     c->inline_frame_checks = 0;
     c->array_frame_block = 0;
@@ -520,8 +519,7 @@ static bool c_owner_return(LirC *c, uint32_t id, const XrLirValueHomes *homes) {
     if (!homes || !homes->result_type || !homes->owned_frame_needed || homes->landing_parameter ||
         !(uses & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE)) || (uses & LIR_C_LANDING_REQUIRED) ||
         f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || c_strict_utf8_function(c, id) ||
-        (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && !xr_lir_map_element(f->result) &&
-            f->result != XR_LIR_SET_I64) ||
+        (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && f->result != XR_LIR_MAP_STRING_I64) ||
         id == c->request->entry.id || (c->json_host_reader && id == c->json_host_reader->id) ||
         c_task_step(c, id) || c_compact_task(c, id)) return false;
     const XrtValuePlanSpec *spec = &c->value_types->rows[homes->result_type - 1].spec;
@@ -611,8 +609,7 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
             case XR_LIR_ARRAY_EQUAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
             case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
-            case XR_LIR_SET_NEW: case XR_LIR_SET_RETAIN: case XR_LIR_SET_DROP: case XR_LIR_SET_LEN:
-            case XR_LIR_SET_CONTAINS: case XR_LIR_SET_DISPLAY: case XR_LIR_PRINT:
+            case XR_LIR_PRINT:
             case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE:
                 break;
             /* A Cell that carries an owner in its slot is that slot. */
@@ -631,10 +628,10 @@ static bool c_local_owner_slots(LirC *c) {
                      * one owner. Nullable and composite lookups require
                      * a different result layout. Mutations need a binding. */
                     if (role == XR_LIR_MAP_OP_NEW) {
-                        if (!xr_lir_map_element(v->type)) return false;
+                        if (v->type != XR_LIR_MAP_STRING_I64) return false;
                     } else if (role == XR_LIR_MAP_OP_INDEX || role == XR_LIR_MAP_OP_CONTAINS ||
                             role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(role)) {
-                        if (!xr_lir_map_element(c_value_type(c, v->operands[0]))) return false;
+                        if (c_value_type(c, v->operands[0]) != XR_LIR_MAP_STRING_I64) return false;
                     } else return false;
                     break;
                 }

@@ -88,6 +88,7 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
                 (!rbc_json_capture_type(image,current) || xrt_value_plan_json_capture(&view)) &&
                 rbc_owned_part(image,plans,row->nullable_element,view.nullable.element,current) &&
                 rbc_owned_part(image,plans,row->element,view.element,current) &&
+                rbc_owned_part(image,plans,row->key,view.key,current) &&
                 rbc_owned_part(image,plans,row->class_parent,view.class_parent,current);
             for (uint32_t n=0;valid && n<row->variant_count;++n) {
                 XrtValueImageVariant variant=image->variants[row->first_variant+n];

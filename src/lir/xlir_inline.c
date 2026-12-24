@@ -152,9 +152,8 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
             /* Owners come from the shared block-local protocol, so a family the
              * verifier enforces cannot be split across an inlined call. */
             bool cell_or_ref = type == XR_LIR_STRING_CELL || type == XR_LIR_ARRAY_CELL ||
-                xr_lir_map_binding(c->input, type) || type == XR_LIR_SET_I64_CELL ||
-                type == XR_LIR_STRING_REF || type == XR_LIR_ARRAY_REF ||
-                type == XR_LIR_MAP_STRING_I64_REF || type == XR_LIR_SET_I64_REF;
+                type == XR_LIR_MAP_STRING_I64_CELL || xr_lir_collection_ref(c->input, type) ||
+                type == XR_LIR_STRING_REF || type == XR_LIR_ARRAY_REF;
             info->managed_owners |= xr_lir_block_owner_type(c->input, type) || cell_or_ref;
             info->cells_or_refs |= cell_or_ref;
             info->scalar_refs |= type == XR_LIR_I64_REF;

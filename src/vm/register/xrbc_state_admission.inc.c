@@ -24,8 +24,7 @@ static bool rbc_state_register_kind(uint32_t kind, XrRbcRegisterKind *payload) {
 static bool xr_rbc_state_payload_kind(uint32_t kind) {
     XrRbcRegisterKind payload;
     return xrt_value_kind_has_fields(kind) || kind==XRT_VALUE_NULLABLE || kind==XRT_VALUE_FUNCTION ||
-        kind==XRT_VALUE_MAP_STRING_I64 || kind==XRT_VALUE_MAP_STRING_STRING ||
-        kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_SET_I64 || kind==XRT_VALUE_CLASS ||
+        xrt_value_kind_is_map_or_set((XrtValueKind)kind) || kind==XRT_VALUE_CLASS ||
         xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) ||
         xrt_value_kind_is_channel_endpoint(kind) ||
         rbc_state_register_kind(kind,&payload);
@@ -55,25 +54,18 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             !rbc_state_span(type->first_capture,type->capture_count,image->slot_count) ||
             !rbc_state_span(type->first_parameter,type->parameter_count,image->parameter_count) ||
             type->nullable_element > i || type->result > i || type->entry_signature > i ||
-            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) ||
+            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) || type->key > i ||
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
         if (type->kind == XRT_VALUE_ARRAY_INLINE &&
             (!type->element || !xrt_value_image_inline_array_element(image, type->element - 1))) return false;
-        if (type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
-            !xrt_value_image_json_scalar_map_shape(image,i)) return false;
-        if (type->kind == XRT_VALUE_MAP_STRING_RECORD &&
-            !xrt_value_image_record_map_shape(image, i)) return false;
-        if ((type->kind == XRT_VALUE_MAP_STRING_STRING || type->kind == XRT_VALUE_MAP_STRING_BOOL ||
-             type->kind == XRT_VALUE_MAP_STRING_F64 ||
-             type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || xrt_value_kind_is_atomic(type->kind) || xrt_value_kind_is_channel_endpoint(type->kind) ||
+        if (xrt_value_kind_is_hash(type->kind) ? !type->element || (type->kind == XRT_VALUE_MAP) != (type->key != 0) :
+            type->key != 0) return false;
+        if ((xrt_value_kind_is_hash(type->kind) || xrt_value_kind_is_atomic(type->kind) || xrt_value_kind_is_channel_endpoint(type->kind) ||
              xrt_value_kind_is_iterator(type->kind) || xrt_value_kind_is_task_array(type->kind)) &&
             (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
              type->owned_count != 1 || image->owned_offsets[type->first_owned])) return false;
-        if ((type->kind == XRT_VALUE_MAP_STRING_BOOL || type->kind == XRT_VALUE_MAP_STRING_F64) &&
-            (type->flags || type->element || type->dynamic_owners))
-            return false;
         if (type->kind == XRT_VALUE_CLASS &&
             (!type->element || image->types[type->element-1].kind != XRT_VALUE_RECORD ||
                 type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||

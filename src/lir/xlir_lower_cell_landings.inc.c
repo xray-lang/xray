@@ -16,15 +16,14 @@
  */
 static bool lower_physical_cell(const XrLirModule *m, const XrLirFunctionData *f, uint32_t index) {
     XrLirType type = f->values[index].type;
-    if (type != XR_LIR_ARRAY_CELL && type != XR_LIR_STRING_CELL && type != XR_LIR_SET_I64_CELL &&
+    if (type != XR_LIR_ARRAY_CELL && type != XR_LIR_STRING_CELL &&
         type != XR_LIR_MAP_STRING_I64_CELL && !xr_lir_value_ref_payload(m, type)) return false;
     const XrLirInstructionView *producer = xr_lir_internal_value_definition(f, index + 1);
     return producer && producer->op == XR_LIR_CELL_NEW;
 }
 
 static XrLirOp lower_cell_drop_op(const XrLirModule *m, XrLirType type) {
-    if (xr_lir_map_binding(m, type)) return XR_LIR_MAP_CELL_DROP;
-    return xr_lir_value_ref_payload(m, type) ? XR_LIR_VALUE_CELL_DROP : type == XR_LIR_SET_I64_CELL ? XR_LIR_SET_CELL_DROP :
+    return xr_lir_value_ref_payload(m, type) ? XR_LIR_VALUE_CELL_DROP : type == XR_LIR_MAP_STRING_I64_CELL ? XR_LIR_MAP_CELL_DROP :
         type == XR_LIR_STRING_CELL ? XR_LIR_STRING_CELL_DROP : XR_LIR_ARRAY_CELL_DROP;
 }
 
@@ -184,7 +183,7 @@ static bool lower_cell_landings(LowerFunction *f) {
         if (lower_physical_cell(c->module, l.function, v)) l.cells[v] = ++n;
     for (uint32_t v = 0; good && v < l.function->value_count; ++v) {
         const XrLirInstructionView *made = xr_lir_internal_value_definition(l.function, v + 1);
-        if (made && (made->op == XR_LIR_ARRAY_BORROW || made->op == XR_LIR_MAP_BORROW || made->op == XR_LIR_SET_BORROW ||
+        if (made && (made->op == XR_LIR_ARRAY_BORROW || made->op == XR_LIR_MAP_BORROW ||
             xr_lir_string_role(c->module, made) == XR_LIR_STRING_OP_BORROW_CELL)) l.cells[v] = l.cells[made->operands[0] - 1];
     }
     for (uint32_t b = 0; good && b < l.function->block_count; ++b) {

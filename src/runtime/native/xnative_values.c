@@ -33,6 +33,8 @@
 #include "xnative_host_io.h"
 #include "xnative_execution.h"
 #include "shared/xerror_codes.h"
+#include "xnative_hash_table.h"
+#include "xnative_value_format.h"
 #include "xnative_map_backing.h"
 #include "xnative_set_backing.h"
 #include "xnative_status.h"
@@ -42,6 +44,7 @@
 #include "base/xchecks.h"
 #include "base/xplatform.h"
 #include "shared/xr_atomic_order.h"
+#include <inttypes.h>
 #include <string.h>
 #include "os/os_lock.h"
 #include "os/os_proc.h"
@@ -1889,6 +1892,7 @@ XRAY_API void xrt_native_array_update_field(void *field, const XrtArrayUpdate *u
 }
 
 #include "xnative_map_literal_value.inc.c"
+#include "xnative_values_hash.inc.c"
 XRAY_API XrtManagedHeader *xrt_native_map_create(const XrtMapInput *input, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;
     XRT_PROVEN(input, "generated Map literals pass their input");
@@ -2089,7 +2093,7 @@ static XrtManagedHeader *native_tuple_display_create(XrtExec *exec, const XrtVal
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     XrtManagedHeader *made = NULL;
     if (status == XRT_MANAGED_OK)
-        status = xrt_string_backing_tuple_display_create(types, image, type, bytes, &made);
+        status = xrt_value_format_create(types, image, type, bytes, &made);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source_id);
     return made;
 }
@@ -2129,7 +2133,7 @@ XR_FUNCDEF XrtManagedStatus xrt_json_display_create(const XrtValueImage *image, 
     const XrtBackingTypes *types = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_native_values_backings(owner, &types);
     if (status == XRT_MANAGED_OK)
-        status = xrt_string_backing_json_display_held(types, image, type, snapshot, empty);
+        status = xrt_value_format_create(types, image, type, snapshot, empty);
     xrt_managed_drop(pin);
     return status;
 }

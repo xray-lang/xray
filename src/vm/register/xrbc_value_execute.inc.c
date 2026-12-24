@@ -288,6 +288,32 @@ static XrtManagedStatus rbc_value_runtime(XrRbcStack *stack, uint32_t source) {
     stack->values = runtime;
     return XRT_MANAGED_OK;
 }
+/* Where the staged values of a literal with COUNT items begin. */
+static size_t rbc_hash_values_offset(size_t count, const XrtValueImageType *element) {
+    return (count * sizeof(XrtHashLiteralInput) + element->alignment - 1) & ~((size_t)element->alignment - 1);
+}
+/* What one Map or Set operation keeps in the snapshot area: the items of a
+ * literal and their values, or the one value that an assignment stores. */
+static bool rbc_hash_snapshot(const XrtValueImage *image, const XrRbcValueCode *code, XrRbcValueAccess access,
+    size_t *bytes, size_t *alignment) {
+    const bool literal = access.operation == XR_RBC_VALUE_MAP_LITERAL;
+    const size_t count = access.count;
+    if (count > SIZE_MAX / 2 / sizeof(XrtHashLiteralInput)) return false;
+    if (literal || access.index == XR_LIR_MAP_OP_NEW) *bytes = count * sizeof(XrtMapLiteralInput);
+    if (!literal && access.index != XR_LIR_MAP_OP_SET) return true;
+    const uint32_t receiver = literal ? access.result : code->arguments[access.first];
+    const XrLirHomeBinding *binding = literal ? NULL : rbc_value_binding(code, receiver);
+    const XrLirValueHome *home = rbc_value_home(code, receiver);
+    const uint32_t type = binding ? binding->type : home ? home->type : 0;
+    if (!image || !image->types || !type || type > image->type_count) return false;
+    if (image->types[type - 1].kind != XRT_VALUE_MAP) return true;
+    const XrtValueImageType *element = &image->types[image->types[type - 1].element - 1];
+    if (element->alignment > *alignment) *alignment = element->alignment;
+    const size_t values = literal ? rbc_hash_values_offset(count, element) : 0, rows = literal ? count : 1;
+    if (rows && element->size > (SIZE_MAX - values) / rows) return false;
+    *bytes = values + rows * element->size;
+    return true;
+}
 static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage *image,
     size_t *leaves, size_t *rows, size_t *snapshots, size_t *alignment, bool *guarded_call) {
     *alignment = 8;
@@ -316,14 +342,9 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
             size_t bytes = row->size;
             if (bytes>*snapshots) *snapshots=bytes;
         }
-        if (access.operation == XR_RBC_VALUE_MAP_LITERAL) {
-            size_t count = access.count;
-            size_t stride = sizeof(XrtMapStringLiteralInput) > sizeof(XrtMapLiteralInput) ?
-                sizeof(XrtMapStringLiteralInput) : sizeof(XrtMapLiteralInput);
-            if (sizeof(XrtMapJsonValueInput) > stride) stride = sizeof(XrtMapJsonValueInput);
-            if (sizeof(XrtMapRecordValueInput) > stride) stride = sizeof(XrtMapRecordValueInput);
-            if (count > SIZE_MAX / stride) return false;
-            size_t bytes = count * stride;
+        if (access.operation == XR_RBC_VALUE_MAP_LITERAL || access.operation == XR_RBC_VALUE_MAP) {
+            size_t bytes = 0;
+            if (!rbc_hash_snapshot(image, code, access, &bytes, alignment)) return false;
             if (bytes > *snapshots) *snapshots = bytes;
         }
         if (access.operation==XR_RBC_VALUE_FUNCTION_NEW) {
@@ -746,13 +767,6 @@ static XR_AINLINE XrtManagedStatus rbc_value_map_borrow(const RbcValueActivation
     if (status == XRT_MANAGED_OK) *out = (const XrtMapBacking *)header;
     return status;
 }
-static XR_AINLINE XrtManagedStatus rbc_value_set_borrow(const RbcValueActivation *activation, uint32_t value,
-    const XrtSetBacking **out) {
-    const XrtManagedHeader *header = NULL;
-    XrtManagedStatus status = rbc_value_header(activation, value, &header);
-    if (status == XRT_MANAGED_OK) *out = (const XrtSetBacking *)header;
-    return status;
-}
 static XrtManagedStatus rbc_value_payload(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueOrigin origin, RbcValuePayload *output) {
     if (!origin.activation) return XRT_MANAGED_ARGUMENT;
@@ -850,7 +864,7 @@ static XrtManagedStatus rbc_value_edge_pair(RbcValueEdgeBuilder *builder, uint32
     }
     if (home && home->owner_count) {
         const XrLirHomeWorkspace *stage=loan && loan->borrowed_owner_workspace!=SIZE_MAX ?
-            rbc_value_borrow_stage(code,*loan) : NULL;
+            rbc_value_slice_stage(code,*loan) : NULL;
         if (!source_home || (source_home->parameter && !stage) || builder->owners>activation->edge_capacity ||
             home->owner_count>activation->edge_capacity-builder->owners) return XRT_MANAGED_ARGUMENT;
         for (size_t leaf=0;leaf<home->owner_count;++leaf) {
@@ -893,7 +907,7 @@ static void rbc_value_edge_unstage(RbcValueActivation *activation,const XrLirHom
     while (prepared) {
         XrLirHomeTransfer transfer=activation->code->homes->transfers[edge->first+--prepared];
         if (transfer.borrowed_owner_workspace==SIZE_MAX) continue;
-        const XrLirHomeWorkspace *stage=rbc_value_borrow_stage(activation->code,transfer);
+        const XrLirHomeWorkspace *stage=rbc_value_slice_stage(activation->code,transfer);
         XR_CHECK(stage && xrt_managed_slot_drop(activation->frame,stage->first_owner)==XRT_MANAGED_OK,
             "an edge retires only borrowed owners it staged in real homes");
     }
@@ -903,7 +917,7 @@ static XrtManagedStatus rbc_value_edge_stage(const XrRbcModule *module,XrRbcStac
     for (size_t p=0;p<edge->count;++p) {
         XrLirHomeTransfer transfer=activation->code->homes->transfers[edge->first+p];
         if (transfer.borrowed_owner_workspace!=SIZE_MAX) {
-            const XrLirHomeWorkspace *stage=rbc_value_borrow_stage(activation->code,transfer);
+            const XrLirHomeWorkspace *stage=rbc_value_slice_stage(activation->code,transfer);
             if (!stage) return XRT_MANAGED_ARGUMENT;
             XrtManagedHeader *previous=NULL;
             XrtManagedStatus status=xrt_managed_slot_borrow(activation->frame,stage->first_owner,&previous);
@@ -2077,8 +2091,8 @@ static uint32_t rbc_value_source(const XrRbcModule *module, const XrRbcStack *st
     return function->source_ids ? function->source_ids[pc - 1] : 0;
 }
 
+#include "xrbc_value_hash_execute.inc.c"
 #include "xrbc_value_map_execute.inc.c"
-#include "xrbc_value_set_execute.inc.c"
 #include "xrbc_value_callable_factory.inc.c"
 #include "xrbc_value_callable_state.inc.c"
 static XrtManagedStatus rbc_value_display(const XrRbcModule *module,XrRbcStack *stack,
@@ -2101,7 +2115,7 @@ static XrtManagedStatus rbc_value_display(const XrRbcModule *module,XrRbcStack *
         status = xrt_native_values_backings(xrt_value_root_current(source), &types);
         if (status == XRT_MANAGED_OK) {
             if (row && row->kind == XRT_VALUE_TUPLE)
-                status = xrt_string_backing_tuple_display_create(types, image, home->type, payload.address, &made);
+                status = xrt_value_format_create(types, image, home->type, payload.address, &made);
             else status = xrt_string_backing_pod_display_create(types, &activation->code->displays[access.index],
                 payload.address, &made);
         }

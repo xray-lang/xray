@@ -27,6 +27,8 @@
 #include "base/xmalloc.h"
 #include "base/xsigned_rc.h"
 #include "runtime/native/xnative_values.h"
+#include "runtime/native/xnative_hash_table.h"
+#include "runtime/native/xnative_value_format.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_stack.h"
 #include "runtime/native/xnative_status.h"
@@ -499,8 +501,6 @@ static bool xr_rbc_typed_container_function_valid(const XrRbcModule *module,cons
     XrtValueKind kind=image->types[code->homes->result_type-1].kind;
     if (kind==XRT_VALUE_MAP_STRING_I64) {
         if (function->result_kind!=XR_RBC_MAP_STRING_I64) return false;
-    } else if (kind==XRT_VALUE_SET_I64) {
-        if (function->result_kind!=XR_RBC_SET_I64) return false;
     } else if (!xrt_value_kind_is_scalar_array(kind) ||
         function->result_kind!=xr_rbc_array_kind_at(xrt_backing_array_kind_from_value(kind))) return false;
     /* Only the sealed CodeOwner grants this extension. Keep the raw function
@@ -1839,7 +1839,7 @@ static void rbc_root_run(void *context) {
 static XrtManagedHeader **rbc_root_result(XrRbcExecution *execution) {
     XrRbcOutcome *outcome = execution->pending;
     if (outcome->result_kind == XR_RBC_STRING || outcome->result_kind == XR_RBC_MAP_STRING_I64 ||
-        outcome->result_kind == XR_RBC_SET_I64 || rbc_array_kind(outcome->result_kind))
+        rbc_array_kind(outcome->result_kind))
         return &outcome->value.string;
     return outcome->result_kind == XR_RBC_FUNCTION ? &outcome->function.owner : NULL;
 }
@@ -2814,7 +2814,7 @@ XR_FUNC bool xr_rbc_outcome_free(XrRbcOutcome **outcome) {
     xr_rbc_owned_json_drop(&owned->json_result);
     if (owned->inline_code.owner) owned->inline_code.release(owned->inline_code.owner);
     xrt_managed_drop(owned->worker_owner);
-    if (owned->result_kind == XR_RBC_STRING || owned->result_kind == XR_RBC_MAP_STRING_I64 || owned->result_kind == XR_RBC_SET_I64 ||
+    if (owned->result_kind == XR_RBC_STRING || owned->result_kind == XR_RBC_MAP_STRING_I64 ||
         rbc_array_kind(owned->result_kind)) xrt_managed_drop(owned->value.string);
     xrt_managed_drop(owned->function.owner);
     xrt_locations_release(owned->locations);

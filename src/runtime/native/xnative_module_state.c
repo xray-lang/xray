@@ -16,6 +16,7 @@
 #include "xnative_task_record.h"
 #include "xnative_execution.h"
 #include "xnative_array_backing.h"
+#include "xnative_hash_table.h"
 #include "xnative_map_backing.h"
 #include "xnative_channel.h"
 #include "xnative_capture_backing.h"
@@ -108,6 +109,9 @@ XR_FUNCDEF XrtManagedStatus xrt_module_state_json_map(const XrtModuleState *stat
 XR_FUNCDEF XrtManagedStatus xrt_module_state_record_map(const XrtModuleState *state,
     uint32_t type, XrtBoundRecordMap *empty) {
     return xrt_module_layout_record_map(state ? state->layout : NULL, type, empty);
+}
+XR_FUNCDEF XrtManagedStatus xrt_module_state_hash(const XrtModuleState *state, uint32_t type, XrtManagedOps **empty) {
+    return xrt_module_layout_hash(state ? state->layout : NULL, type, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_module_state_inline_array(const XrtModuleState *state,
     uint32_t type, XrtBoundInlineArray *empty) {
@@ -204,6 +208,7 @@ XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtV
     if (spec->kind == XRT_VALUE_MAP_STRING_STRING) return xrt_map_string_value_matches(module_owner_at(value));
     if (spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR)
         return xrt_map_json_value_matches(module_owner_at(value), spec->element);
+    if (xrt_value_kind_is_hash(spec->kind)) return xrt_hash_matches(module_owner_at(value), plan);
     if (spec->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(module_owner_at(value), spec->element);
     if (xrt_value_kind_is_task_array(spec->kind)) return xrt_task_array_matches(module_owner_at(value), spec->kind);

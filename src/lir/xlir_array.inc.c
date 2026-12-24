@@ -53,6 +53,7 @@ XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType el
 }
 XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_row_append(m, element) && !xr_lir_array_collection_element(m, element) &&
+        !xr_lir_hash_table_type(m, element) &&
         !xr_lir_recursive_array_sum_type(m, element);
 }
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirType element,
@@ -60,7 +61,7 @@ XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirTyp
     if (operation == XR_LIR_ARRAY_OP_PUSH) return xr_lir_inline_array_push_element(m, element);
     return operation == XR_LIR_ARRAY_OP_SET && xr_lir_inline_array_ordinal(m, element) &&
         (lir_inline_array_single_owner(m, element) ||
-            xr_lir_array_collection_backing(m, element) ||
+            xr_lir_array_collection_backing(m, element) || xr_lir_hash_table_type(m, element) ||
             xr_lir_inline_array_row_set(m, element));
 }
 /* An element whose owner can leave it, because a later store fills it again. */
@@ -77,6 +78,7 @@ static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType t
         return data->record.arguments[0].type == XR_LIR_UNIT && data->record.arguments[1].type == XR_LIR_UNIT;
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
         (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
+        kind == XR_LIR_TYPE_MAP || kind == XR_LIR_TYPE_SET ||
         kind == XR_LIR_TYPE_ARRAY_ELEMENT || kind == XR_LIR_TYPE_SUM || xr_lir_function_owner_type(m, type) ||
         (kind == XR_LIR_TYPE_NULLABLE && (xr_lir_record_scalar_optional(m, type) || xr_lir_enum_field(m, type) ||
             xr_lir_inline_aggregate_type(m, type)));
@@ -689,8 +691,11 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         if (index == UINT32_MAX) return XR_LIR_TYPE_INVALID;
         const XrLirIntrinsic *entry = &m->intrinsics[index];
         if (xr_lir_map_is_snapshot(entry->operation) && xr_lir_map_intrinsic_valid(m, entry))
-            return entry->operation == XR_LIR_MAP_OP_KEYS ? XR_LIR_STRING :
-                xr_lir_map_value_type(m,entry->parameters[0]);
+            return entry->operation == XR_LIR_MAP_OP_KEYS ? xr_lir_hash_key_type(m, entry->parameters[0]) :
+                xr_lir_internal_map_value_element(m, entry->parameters[0]);
+        /* A value read out of a Map of Arrays has the element of that Map. */
+        if (v->type == XR_LIR_ARRAY && xr_lir_map_intrinsic_valid(m, entry))
+            return xr_lir_map_value_array(m, entry->parameters[0]);
         return m->array_intrinsics ? m->array_intrinsics[index].result_element : XR_LIR_TYPE_INVALID;
     }
     if (v->op == XR_LIR_OWNER_EMPTY) return (XrLirType)v->bits;

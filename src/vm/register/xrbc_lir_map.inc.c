@@ -18,6 +18,10 @@ static uint32_t rbc_lir_map_role(const XrLirModule *module, const XrLirInstructi
         xr_lir_map_intrinsic_valid(module, &entry) ? entry.operation : 0;
 }
 
+/* The storage of a Map or Set. */
+static bool rbc_lir_map_cell(const XrLirModule *module, XrLirType type) {
+    return type == XR_LIR_MAP_STRING_I64_CELL || xr_lir_hash_ref_payload(module, type);
+}
 static bool rbc_lir_map_point(RbcLirCompiler *c, const XrLirInstructionView *i) {
     if (rbc_lir_captured_cell_point(c->input, c->function, i)) return false;
     if (i->op == XR_LIR_MAP_LITERAL_NEW) return true;
@@ -30,12 +34,11 @@ static bool rbc_lir_map_point(RbcLirCompiler *c, const XrLirInstructionView *i) 
             type == XR_LIR_MAP_STRING_I64;
     }
     if (i->op >= XR_LIR_MAP_RETAIN && i->op <= XR_LIR_MAP_REF_WRITE) return true;
-    if (i->op == XR_LIR_CELL_NEW) return xr_lir_map_binding(c->input, i->type);
+    if (i->op == XR_LIR_CELL_NEW) return rbc_lir_map_cell(c->input, i->type);
     if (xr_lir_cell_load(i->op))
-        return i->type == XR_LIR_MAP_STRING_I64 || xr_lir_json_map_element(c->input, i->type) ||
-            xr_lir_record_map_element(c->input, i->type);
+        return xr_lir_hash_type(c->input, i->type);
     XrLirType type = XR_LIR_TYPE_INVALID;
     return i->op == XR_LIR_CELL_WRITE && xr_lir_value_type(c->input,
         (XrLirValue){c->input, c->function.id, i->operands[0]}, &type) == XR_LIR_OK &&
-        xr_lir_map_binding(c->input, type);
+        rbc_lir_map_cell(c->input, type);
 }

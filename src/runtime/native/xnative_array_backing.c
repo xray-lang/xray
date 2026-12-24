@@ -11,6 +11,7 @@
  *   for the common iterative ownership walker to retire.
  */
 #include "xnative_array_backing.h"
+#include "xnative_hash_table.h"
 #include "xnative_capture_backing.h"
 #include "xnative_place.h"
 #include "xnative_status.h"
@@ -332,16 +333,18 @@ static XrtManagedStatus array_inline_dynamic_create(XrtManagedOps *ops, const Xr
     return array_finish(&pending, count, XRT_MANAGED_OK, empty);
 }
 
-static bool array_inline_collection_row_valid(const XrtValuePlanSpec *shape, const void *row) {
+/* TYPE is the plan of the element, and SHAPE is what it describes. */
+static bool array_inline_collection_row_valid(const XrtValuePlan *type, const XrtValuePlanSpec *shape, const void *row) {
     XrtManagedHeader *owner = NULL;
     memcpy(&owner, row, sizeof(owner));
     if (shape->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(owner, shape->element);
-    return xrt_backing_collection_matches(owner, shape->kind);
+    return xrt_value_kind_is_hash(shape->kind) ? xrt_hash_matches(owner, type) :
+        xrt_backing_collection_matches(owner, shape->kind);
 }
 
 static bool array_inline_collection_row(const XrtValuePlanSpec *shape) {
-    return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_scalar_map(shape->kind);
+    return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_map_or_set(shape->kind);
 }
 
 /* Class rows own the same object under the Array's exact class plan. */
@@ -678,7 +681,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
         const XrtValuePlan *expected = layout->code.context;
         if (shape.class_storage ||
             !xrt_class_backing_assignable(item, expected)) return XRT_MANAGED_ARGUMENT;
-    } else if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(&shape, &item))
+    } else if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(layout->code.context, &shape, &item))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout,
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});

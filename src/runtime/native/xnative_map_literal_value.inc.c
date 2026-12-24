@@ -15,8 +15,11 @@ static int map_literal_message_write(void *context, const void *bytes, size_t co
     message->count += count;
     return 1;
 }
+/* The key word of a table with its type, or a String key without one. */
+typedef struct MapLiteralKey { const XrtValuePlan *type; uint64_t word; const XrtStringBacking *text; } MapLiteralKey;
+static bool hash_key_format(XrValueFormatSink sink, const XrtValuePlan *type, uint64_t key);
 static bool map_literal_message_format(MapLiteralMessage *message, const XrtMapLiteral *literal,
-    const XrtStringBacking *key, XrtMapLiteralDuplicate duplicate) {
+    MapLiteralKey key, XrtMapLiteralDuplicate duplicate) {
     XR_CHECK(duplicate.first < literal->count && duplicate.second < literal->count &&
         !literal->items[duplicate.first].kind && !literal->items[duplicate.second].kind,
         "duplicate ordinals name two explicit Map literal inputs");
@@ -26,7 +29,9 @@ static bool map_literal_message_format(MapLiteralMessage *message, const XrtMapL
     int b = snprintf(right, sizeof(right), "%s%u:%u)", literal->path_length ? ":" : "", second.line, second.column);
     if (a < 0 || (size_t)a >= sizeof(left) || b < 0 || (size_t)b >= sizeof(right)) return false;
     XrValueFormatSink sink = {message, map_literal_message_write};
-    return xr_value_format_text(sink, "duplicate key ") && xr_literal_quote_bytes(sink, key->bytes, key->length) &&
+    return xr_value_format_text(sink, "duplicate key ") &&
+        (key.type ? hash_key_format(sink, key.type, key.word) :
+            xr_literal_quote_bytes(sink, key.text->bytes, key.text->length)) &&
         xr_value_format_text(sink, " in Map literal (entries at ") &&
         xr_value_format_write(sink, literal->path, literal->path_length) &&
         xr_value_format_write(sink, left, (size_t)a) &&
@@ -34,7 +39,7 @@ static bool map_literal_message_format(MapLiteralMessage *message, const XrtMapL
         xr_value_format_write(sink, right, (size_t)b);
 }
 static XrtManagedStatus map_literal_message_create(const XrtBackingTypes *types,
-    const XrtMapLiteral *literal, const XrtStringBacking *key, XrtMapLiteralDuplicate duplicate,
+    const XrtMapLiteral *literal, MapLiteralKey key, XrtMapLiteralDuplicate duplicate,
     XrtManagedHeader **owned) {
     MapLiteralMessage message = {0};
     if (!map_literal_message_format(&message, literal, key, duplicate) ||
@@ -92,7 +97,8 @@ static XrtManagedHeader *native_scalar_map_literal_create(const XrtMapLiteral *l
             floating ? xrt_map_f64_literal_create(ops, literal, inputs, &duplicate, &made) :
             xrt_map_backing_literal_create(types, literal, inputs, &duplicate, &made);
     if (status == XRT_MANAGED_DUPLICATE_KEY)
-        status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
+        status = map_literal_message_create(types, literal,
+            (MapLiteralKey){.text = inputs[duplicate.second].source.key}, duplicate, &message);
     if (held) xrt_map_literal_inputs_drop(literal, inputs);
     xrt_managed_ops_drop(ops);
     return map_literal_deliver(status, made, message, source_id);
@@ -170,7 +176,8 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_literal_create(
     XrtManagedHeader *made = NULL, *message = NULL;
     if (status == XRT_MANAGED_OK) status = xrt_map_string_literal_create(ops, literal, inputs, &duplicate, &made);
     if (status == XRT_MANAGED_DUPLICATE_KEY)
-        status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
+        status = map_literal_message_create(types, literal,
+            (MapLiteralKey){.text = inputs[duplicate.second].source.key}, duplicate, &message);
     xrt_map_string_literal_inputs_drop(literal, inputs);
     xrt_managed_ops_drop(ops);
     return map_literal_deliver(status, made, message, source_id);
@@ -234,7 +241,8 @@ XR_FUNCDEF XrtManagedHeader *xrt_map_json_literal_values_publish(
     if (status == XRT_MANAGED_OK)
         status = xrt_map_json_literal_values_create(&binding, literal, inputs, &duplicate, &made);
     if (status == XRT_MANAGED_DUPLICATE_KEY)
-        status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
+        status = map_literal_message_create(types, literal,
+            (MapLiteralKey){.text = inputs[duplicate.second].source.key}, duplicate, &message);
     if (held) xrt_map_json_literal_values_drop(literal, inputs, NULL);
     return map_literal_deliver(status, made, message, source);
 }
@@ -340,7 +348,8 @@ XR_FUNCDEF XrtManagedHeader *xrt_map_record_literal_values_publish(
     if (status == XRT_MANAGED_OK)
         status = xrt_map_record_literal_values_create(&binding, literal, inputs, &duplicate, &made);
     if (status == XRT_MANAGED_DUPLICATE_KEY)
-        status = map_literal_message_create(types, literal, inputs[duplicate.second].source.key, duplicate, &message);
+        status = map_literal_message_create(types, literal,
+            (MapLiteralKey){.text = inputs[duplicate.second].source.key}, duplicate, &message);
     return map_literal_deliver(status, made, message, source);
 }
 

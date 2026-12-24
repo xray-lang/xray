@@ -149,7 +149,7 @@ typedef struct Lower {
     LowerByteLength **byte_lengths;
     LowerOptionalErrorBlock **optional_errors;
     LowerCatchPlan *catch_errors;
-    XrLirType owned_i64_cell, owned_map_cell, json_scalar, json_map, buffer_storage, buffer_pointer, readonly_pointer;
+    XrLirType owned_i64_cell, owned_map_cell, json_scalar, buffer_storage, buffer_pointer, readonly_pointer;
     XrLirFunction *functions;
     /* Per Checked function: whether its body adopts the formals it declares
      * `move`. Any other function may have a consuming twin, with LOWER_FORMAL_*
@@ -427,7 +427,6 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     }
 }
 
-static bool lower_set_borrow(LowerFunction *,uint32_t,XrLirValue *);
 static bool lower_managed_type(const Lower *c, XrLirType type) {
     return xr_lir_block_owner_type(c->module, type);
 }
@@ -444,47 +443,21 @@ static bool lower_widen_for_text(XrXirType type) {
 }
 static XrLirOp lower_retain_operation(XrLirType type) {
     return type == XR_LIR_STRING ? XR_LIR_STRING_RETAIN : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_RETAIN :
-        xr_lir_map_element(type) ? XR_LIR_MAP_RETAIN : type == XR_LIR_SET_I64 ? XR_LIR_SET_RETAIN : XR_LIR_VALUE_RETAIN;
+        type == XR_LIR_MAP_STRING_I64 ? XR_LIR_MAP_RETAIN : XR_LIR_VALUE_RETAIN;
 }
 static XrLirOp lower_drop_operation(XrLirType type) {
     return type == XR_LIR_STRING ? XR_LIR_STRING_DROP : type == XR_LIR_ARRAY ? XR_LIR_ARRAY_DROP :
-        xr_lir_map_element(type) ? XR_LIR_MAP_DROP : type == XR_LIR_SET_I64 ? XR_LIR_SET_DROP : XR_LIR_VALUE_DROP;
+        type == XR_LIR_MAP_STRING_I64 ? XR_LIR_MAP_DROP : XR_LIR_VALUE_DROP;
 }
 static bool lower_map_type(const Lower *c, XrXirType type) {
     return xr_xir_type_is_map(c->source->types, type) &&
         xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
         xr_xir_map_element(c->source->types, type) == XR_XIR_I64;
 }
-static bool lower_bool_map_type(const Lower *c, XrXirType type) {
-    return xr_xir_json_string_map_type(c->source->types, type, XR_XIR_BOOL);
-}
-static bool lower_f64_map_type(const Lower *c, XrXirType type) {
-    return xr_xir_json_string_map_type(c->source->types, type, XR_XIR_F64);
-}
-static bool lower_string_map_type(const Lower *c, XrXirType type) {
-    return xr_xir_type_is_map(c->source->types, type) &&
-        xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
-        xr_xir_map_element(c->source->types, type) == XR_XIR_STRING;
-}
-static bool lower_json_map_type(const Lower *c, XrXirType type) {
-    return xr_xir_type_is_map(c->source->types, type) &&
-        xr_xir_map_key(c->source->types, type) == XR_XIR_STRING &&
-        xr_xir_map_element(c->source->types, type) == XR_XIR_JSON_VALUE;
-}
-static XrXirType lower_record_map_row(const Lower *c, XrXirType type) {
-    const XrXirTypes *types = c->source->types;
-    if (!xr_xir_type_is_map(types, type) || xr_xir_map_key(types, type) != XR_XIR_STRING) return XR_XIR_UNIT;
-    XrXirType row = xr_xir_map_element(types, type);
-    return xr_xir_type_is_struct(types, row) ? row : XR_XIR_UNIT;
-}
-/* A Map whose storage has a type of its own. An i64 Map has built-in ones. */
-static bool lower_ref_map_type(const Lower *c, XrXirType type) {
-    return lower_string_map_type(c, type) || lower_bool_map_type(c, type) || lower_f64_map_type(c, type) ||
-        lower_json_map_type(c, type) || lower_record_map_row(c, type) != XR_XIR_UNIT;
-}
-static bool lower_set_type(const Lower *c,XrXirType type) {
-    const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
-    return node && node->kind==XR_XIR_TYPE_SET && node->element==XR_XIR_I64 && node->result==XR_XIR_UNIT;
+/* A Map or a Set whose table has a type of its own. The i64 Map has builtin ones. */
+static bool lower_hash_type(const Lower *c, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
+    return node && (node->kind == XR_XIR_TYPE_SET || (node->kind == XR_XIR_TYPE_MAP && !lower_map_type(c, type)));
 }
 static const LowerCatchUnion *lower_extra_catch_union(const Lower *c, XrXirType type) {
     if (!c->catch_union_count) return NULL;
@@ -507,7 +480,6 @@ static XrLirType lower_cell_type(const Lower *c, XrXirType contents) {
         if (owned) return owned;
     }
     if (id < XR_XIR_CONSTRUCTED_TYPE_BASE && c->plain_cells[id]) return c->plain_cells[id];
-    if (lower_set_type(c, contents)) return XR_LIR_SET_I64_CELL;
     if (lower_map_type(c, contents)) return XR_LIR_MAP_STRING_I64_CELL;
     if (xr_lir_internal_array_element(c->module, lower_array_element(c, contents))) return XR_LIR_ARRAY_CELL;
     return contents == XR_XIR_STRING ? XR_LIR_STRING_CELL :
@@ -542,12 +514,7 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
     }
     XrLirType owned = lower_constructed_type(c, type);
     if (owned && !xr_lir_array_collection_element(c->module, owned)) return owned;
-    if (lower_set_type(c,type))return XR_LIR_SET_I64;
     if (lower_map_type(c, type)) return XR_LIR_MAP_STRING_I64;
-    if (lower_string_map_type(c, type)) return XR_LIR_MAP_STRING_STRING;
-    if (lower_bool_map_type(c, type)) return XR_LIR_MAP_STRING_BOOL;
-    if (lower_f64_map_type(c, type)) return XR_LIR_MAP_STRING_F64;
-    if (lower_json_map_type(c, type)) return c->json_map;
     if (lower_array_element(c, type)) return XR_LIR_ARRAY;
     if (type == XR_XIR_UNIT)
         return XR_LIR_UNIT;
@@ -810,18 +777,11 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
     XrLirRecordField *fields = lower_alloc(c, count, sizeof(*fields));
     XrLirSumVariant *variants = lower_alloc(c, count, sizeof(*variants));
     if (!fields || !variants) { xr_free(fields); xr_free(variants); return false; }
-    XrLirType collection = XR_LIR_TYPE_INVALID;
-    if (count == 2 && node->parameters[0].type == XR_XIR_STRING) {
-        XrXirType member = node->parameters[1].type;
-        if (xr_xir_json_scalar_map_element(c->source->types, member) != XR_XIR_UNIT)
-            collection = lower_type(c, member);
-    }
     bool good = true;
     for (uint32_t p = 0; p < count && good; ++p) {
         XrLirType carrier = XR_LIR_TYPE_INVALID, element = XR_LIR_TYPE_INVALID;
         XrXirType member = node->parameters[p].type;
         if (member == XR_XIR_RUNE) carrier = XR_LIR_RUNE;
-        else if (p == 1 && xr_lir_scalar_map_type(collection)) carrier = collection;
         else if (!lower_sum_payload_carrier(c, member, &carrier, &element)) { good = false; break; }
         fields[p] = (XrLirRecordField){.type = carrier, .array_element = element};
         variants[p] = (XrLirSumVariant){.field_begin=p,.field_count=1};
@@ -977,12 +937,6 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
     xr_free(members);
     return good;
 }
-static bool lower_receive_json_map(Lower *c) {
-    c->maps = true;
-    return c->json_map || (lower_receive_type(c, XR_XIR_JSON_VALUE) &&
-        lower_build(c, xr_lir_json_map_type(c->module, c->json_scalar, &c->json_map)));
-}
-
 static bool lower_receive_array_collection(Lower *c, XrXirType inner) {
     if (lower_constructed_type(c, inner)) return true;
     if (!lower_receive_type(c, inner)) return false;
@@ -990,7 +944,7 @@ static bool lower_receive_array_collection(Lower *c, XrXirType inner) {
         c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
     XrLirType *element = &c->constructed_types[(uint32_t)inner - XR_XIR_CONSTRUCTED_TYPE_BASE];
-    XrLirType child = xr_xir_type_is_map(c->source->types, inner) ?
+    XrLirType child = lower_map_type(c, inner) ?
         lower_type(c, inner) : lower_array_element(c, inner);
     if (!child) return lower_unsupported(c, "Array of Arrays with this element");
     return lower_build(c, xr_lir_intern_array_element(c->module, child, element)) &&
@@ -1013,7 +967,7 @@ static bool lower_receive_cell(Lower *c, XrXirType contents) {
     if (!lower_receive_type(c, contents)) return false;
     XrLirType payload = lower_type(c, contents);
     uint32_t id = (uint32_t)contents;
-    if (!lower_ref_map_type(c, contents) && !xr_xir_type_is_class(c->source->types, contents) &&
+    if (!lower_hash_type(c, contents) && !xr_xir_type_is_class(c->source->types, contents) &&
         !xr_lir_inline_payload(c->module, payload)) return true;
     XrLirType *cell = &c->plain_cells[id < XR_XIR_CONSTRUCTED_TYPE_BASE ? id : 0];
     if (id >= XR_XIR_CONSTRUCTED_TYPE_BASE) {
@@ -1036,23 +990,14 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (type == XR_XIR_BUFFER_STORAGE)
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_STORAGE,
             "Storage", &c->buffer_storage);
-    if (lower_json_map_type(c, type)) return lower_receive_json_map(c);
+    if (lower_hash_type(c, type)) return lower_receive_record_shapes(c, type);
     XrXirType nested = lower_nested_array_element(c, type);
     if (nested) return lower_receive_array_collection(c, nested);
-    XrXirType map_item = xir_json_scalar_map_array_element(c->source->types, type);
-    if (map_item) return lower_receive_array_collection(c, map_item);
+    XrXirType map_item = xr_xir_array_element(c->source->types, type);
+    if (lower_map_type(c, map_item)) return lower_receive_array_collection(c, map_item);
     if (xr_xir_type_is_cell(c->source->types, type)) {
         XrXirType contents = xr_xir_cell_element(c->source->types, type);
         if (!xr_xir_type_is_callable(c->source->types, contents)) return lower_receive_cell(c, contents);
-    }
-    XrXirType map_row = lower_record_map_row(c, type);
-    if (map_row != XR_XIR_UNIT) {
-        c->maps = true;
-        if (lower_constructed_type(c, type)) return true;
-        if (!lower_receive_type(c, map_row) || !c->constructed_types)
-            return lower_unsupported(c, "ordered Map requires its exact named record layout");
-        return lower_build(c, xr_lir_record_map_type(c->module, lower_type(c, map_row),
-            &c->constructed_types[type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
     }
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     if (node && node->kind == XR_XIR_TYPE_MUT_PTR && node->element == XR_XIR_U8)
@@ -1715,8 +1660,8 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
     uint32_t id = lower_named_binding(lower->source, op);
     if (id >= lower->value_count || (lower->promoted_arrays && lower->promoted_arrays[id])) return false;
     XrXirType contents = lower_binding_contents(c, lower->source, id);
-    return lower_array_element(c, contents) || lower_map_type(c, contents) || lower_ref_map_type(c, contents) ||
-        lower_set_type(c, contents) || contents == XR_XIR_STRING;
+    return lower_array_element(c, contents) || lower_map_type(c, contents) || lower_hash_type(c, contents) ||
+        contents == XR_XIR_STRING;
 }
 /* Whether OP reads or writes a whole value that a caller lent. The binding is
  * the caller's, so this function has no state of it. */
@@ -2216,7 +2161,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             xr_xir_cell_element(c->source->types, type))) {
             if (!lower_receive_type(c, type)) return false;
             XrLirType storage = lower_type(c, type);
-            if ((storage == XR_LIR_MAP_STRING_I64_CELL || storage == XR_LIR_SET_I64_CELL ||
+            if ((storage == XR_LIR_MAP_STRING_I64_CELL ||
                 (xr_lir_value_ref_payload(c->module, storage) && !xr_lir_class_ref_payload(c->module, storage))) &&
                 xr_xir_operand_type(f, argument) == type) continue;
         }
@@ -2727,7 +2672,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     bool binds = op->op == XR_XIR_LOCAL_NEW;
     XrXirType payload = op->type;
     if (!lower_receive_type(c, payload) || !lower_receive_contents(c, f, op)) return false;
-    if (binds && lower_ref_map_type(c, payload) && !lower_receive_cell(c, payload)) return false;
+    if (binds && lower_hash_type(c, payload) && !lower_receive_cell(c, payload)) return false;
     if (lower_array_element(c, payload) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;
     XrLirArrayOperation request = op->op == XR_XIR_ARRAY_CAPACITY ? XR_LIR_ARRAY_OP_CAPACITY :
@@ -2739,8 +2684,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (xr_lir_inline_array_ordinal(c->module, element))
             c->module->types[element - XR_LIR_TYPE_COUNT].inline_requests |= 1u << request;
     }
-    c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload) ||
-        lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);
+    c->maps |= lower_map_type(c, payload);
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
     if (op->op == XR_XIR_PLACE_BORROW) {
@@ -2779,12 +2723,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return true;
     }
     if (op->op == XR_XIR_TO_STRING &&
-        lower_map_type(c, xr_xir_operand_type(f, op->args[0]))) {
+        xr_lir_hash_type(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0])))) {
         c->maps = true;
         return true;
     }
-    if (op->op == XR_XIR_TO_STRING && lower_set_type(c, xr_xir_operand_type(f, op->args[0])))
-        return true;
     if (op->op == XR_XIR_TO_STRING &&
         xr_lir_display_type(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))))
         c->displays = true;
@@ -2989,22 +2931,16 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         if (!xr_lir_error_carrier(c->module, lower_function_error_type(c, function)))
             return lower_unsupported(c,"typed function error boundary");
     }
-    if (lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->result)) != XR_XIR_UNIT)
-        return lower_unsupported(c, "ordered record Map function result");
     if (!lower_type(c, f->result) || lower_type(c, f->result) == XR_LIR_I64_CELL ||
         lower_type(c, f->result) == XR_LIR_ARRAY_CELL ||
-        lower_type(c, f->result) == XR_LIR_MAP_STRING_I64_CELL)
+        lower_type(c, f->result) == XR_LIR_MAP_STRING_I64_CELL || xr_lir_hash_ref_payload(c->module, lower_type(c, f->result)))
         return lower_unsupported(c, "function result type");
     bool slice_result = xr_lir_internal_slice_type(c->module, lower_type(c, f->result));
     c->views |= slice_result;
     c->arrays |= lower_array_element(c, f->result) != XR_LIR_TYPE_INVALID;
-    c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->result)) != XR_LIR_TYPE_INVALID;
+    c->maps |= xr_lir_hash_type(c->module, lower_type(c, f->result));
     bool class_ref = false;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
-        if (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT &&
-            xr_xir_declared_parameter_mode(c->source->types, f->parameters[p], f->consume_parameters,
-                f->consume_parameter_count, p) != XR_PARAM_READ)
-            return lower_unsupported(c, "ordered record Map function parameter");
         if (!lower_receive_type(c, f->parameters[p])) return false;
         if (xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]))) {
             XrXirFunctionEffects control = {0};
@@ -3023,8 +2959,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         c->string_appends |= lower_type(c, f->parameters[p]) == XR_LIR_STRING_CELL;
         c->arrays |= lower_type(c, f->parameters[p]) == XR_LIR_ARRAY ||
             lower_type(c, f->parameters[p]) == XR_LIR_ARRAY_CELL;
-        c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->parameters[p])) ||
-            xr_lir_map_binding(c->module, lower_type(c, f->parameters[p]));
+        c->maps |= xr_lir_hash_type(c->module, lower_type(c, f->parameters[p])) ||
+            lower_type(c, f->parameters[p]) == XR_LIR_MAP_STRING_I64_CELL ||
+            xr_lir_hash_ref_payload(c->module, lower_type(c, f->parameters[p]));
         c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL ||
             xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]));
         bool lent = xr_lir_inline_ref_payload(c->module, lower_type(c, f->parameters[p])) != XR_LIR_TYPE_INVALID;
@@ -3180,7 +3117,6 @@ static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFun
             }
             parameters[p] = XR_LIR_ARRAY_REF;
         }
-        if (parameters[p] == XR_LIR_SET_I64_CELL) parameters[p] = XR_LIR_SET_I64_REF;
         if (parameters[p] == XR_LIR_MAP_STRING_I64_CELL) parameters[p] = XR_LIR_MAP_STRING_I64_REF;
         if (parameters[p] == XR_LIR_STRING_CELL) { parameters[p] = XR_LIR_STRING_REF; c->string_appends = true; }
         XrLirCallableType callable;
@@ -4764,16 +4700,6 @@ static bool lower_map_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) {
     *value = output; return true;
 }
 
-static bool lower_set_borrow(LowerFunction *f, uint32_t b, XrLirValue *value) {
-    Lower *c = f->owner;
-    XrLirType type = c->module->functions[f->function.id - 1].values[value->id - 1].type;
-    if (type == XR_LIR_SET_I64_REF) return true;
-    XrLirInstruction borrow = {.op=XR_LIR_SET_BORROW, .type=XR_LIR_SET_I64_REF,
-        .operands=value, .operand_count=1, .source=lower_source(c)};
-    XrLirValue output = {0};
-    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &borrow, &output))) return false;
-    *value = output; return true;
-}
 /* A function of no parameters whose whole body returns one String literal,
  * which is the shape of a literal parameter default. Its result is a fresh
  * owner of that literal, exactly what the literal itself produces. */
@@ -4902,8 +4828,6 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         for (uint32_t a = 0; a < parameters && good; ++a)
             if (callee->parameter_types[a] == XR_LIR_ARRAY_REF)
                 good = lower_array_borrow(f, b, &arguments[a]);
-            else if(callee->parameter_types[a]==XR_LIR_SET_I64_REF)
-                good=lower_set_borrow(f,b,&arguments[a]);
             else if (callee->parameter_types[a] == XR_LIR_MAP_STRING_I64_REF)
                 good = lower_map_borrow(f, b, &arguments[a]);
             else if (callee->parameter_types[a] == XR_LIR_STRING_REF)
@@ -5072,8 +4996,6 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
             instruction.op = read ? XR_LIR_ARRAY_REF_READ : XR_LIR_ARRAY_REF_WRITE;
         if (c->module->functions[f->function.id - 1].values[args[0].id - 1].type == XR_LIR_MAP_STRING_I64_REF)
             instruction.op = read ? XR_LIR_MAP_REF_READ : XR_LIR_MAP_REF_WRITE;
-        if(c->module->functions[f->function.id-1].values[args[0].id-1].type==XR_LIR_SET_I64_REF)
-            instruction.op=read?XR_LIR_SET_REF_READ:XR_LIR_SET_REF_WRITE;
         if (c->module->functions[f->function.id - 1].values[args[0].id - 1].type == XR_LIR_STRING_REF) {
             instruction.op = XR_LIR_CALL_INTRINSIC;
             if (!lower_build(c, xr_lir_string_operation(c->module, read ?
@@ -5093,7 +5015,6 @@ static bool lower_fail_runtime_forward(LowerFunction *, uint32_t, XrLirValue *, 
 #include "xlir_lower_release.inc.c"
 #include "xlir_lower_array.inc.c"
 #include "xlir_lower_map.inc.c"
-#include "xlir_lower_set.inc.c"
 #include "xlir_lower_thread.inc.c"
 #include "xlir_lower_paths.inc.c"
 #include "xlir_lower_view.inc.c"
@@ -5256,7 +5177,6 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
     if (!handled && !lower_buffer_pointer_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_view_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_module_operation(f, b, i, &handled)) return false;
-    if (!handled && !lower_set_instruction(f,b,i,&handled))return false;
     if (!handled && !lower_path_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_object_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_map_instruction(f, b, i, &handled)) return false;
@@ -5629,8 +5549,6 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
             good = lower_value(f, argument, output) && lower_string_borrow(f, b, output);
         } else if (!indirect && lower_type(c, parameter) == XR_LIR_MAP_STRING_I64_CELL) {
             good = lower_value(f, argument, output) && lower_map_borrow(f, b, output);
-        } else if (!indirect && lower_type(c, parameter) == XR_LIR_SET_I64_CELL) {
-            good = lower_value(f, argument, output) && lower_set_borrow(f, b, output);
         } else if (!indirect && xr_lir_value_ref_payload(c->module, lower_type(c, parameter))) {
             good = lower_value(f, argument, output) &&
                 lower_value_ref_borrow(f, b, lower_type(c, parameter), output, arguments, a);
@@ -6042,15 +5960,6 @@ static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
         !declared || declared->field_count != tuple->parameter_count || (tuple->parameter_count && !declared->fields)) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked class constructor field owner");
         return false;
-    }
-    /* Implicit construction already admits readonly projections of legacy
-     * nullable Bool Map slots. The new staged constructor requires const. */
-    for (uint32_t field = 0; field < tuple->parameter_count; ++field) {
-        const uint32_t flags = projected ? projected->fields[field].flags : declared->fields[field].flags;
-        const XrXirTypeNode *type = xr_xir_type_node(types, tuple->parameters[field].type);
-        if ((flags & XR_XIR_FIELD_MUTABLE) && type && type->kind == XR_XIR_TYPE_NULLABLE &&
-            xr_xir_map_key(types, type->element) == XR_XIR_STRING && xr_xir_map_element(types, type->element) == XR_XIR_BOOL)
-            return lower_unsupported(c, "constructor staging for a writable optional Bool Map field");
     }
     return true;
 }
@@ -6840,7 +6749,13 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         good = lower_local_pure(&c, selected);
     for (uint32_t s = 0; s < c.state_layout.slot_count; ++s) {
         c.arrays |= c.state_layout.slots[s].payload == XR_LIR_ARRAY;
-        c.maps |= c.state_layout.slots[s].payload == XR_LIR_MAP_STRING_I64;
+        const XrLirType payload = c.state_layout.slots[s].payload;
+        c.maps |= xr_lir_hash_type(c.module, payload);
+        /* A change goes through a reference to the slot, and the catalog has a
+         * row only for a reference type that exists when it is installed. */
+        XrLirType reference = XR_LIR_TYPE_INVALID;
+        if (good && xr_lir_hash_table_type(c.module, payload))
+            good = lower_build(&c, xr_lir_value_ref_type(c.module, payload, &reference));
     }
     /* A selected aggregate can receive an inline Array field even when no
      * instruction in the program performs an Array operation. */

@@ -388,7 +388,7 @@ XR_FUNC bool xr_lir_external_signature(XrLirExternKind kind, uint32_t native_ent
 }
 
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType type) {
-    if (type == XR_LIR_RUNE || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_map_value_type(m, type) ||
+    if (type == XR_LIR_RUNE || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
         xr_lir_json_scalar_type(m, type) || xr_lir_invoke_owned_sum_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type))) return true;
     XrLirTypeView result = {0};
@@ -439,7 +439,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->result == XR_LIR_ARRAY_REF || spec->result == XR_LIR_VIEW_FRAME ||
         xr_lir_value_ref_payload(m, spec->result) ||
         spec->result == XR_LIR_VIEW_CELL || spec->result == XR_LIR_MAP_STRING_I64_CELL ||
-        spec->result == XR_LIR_MAP_STRING_I64_REF || spec->result==XR_LIR_SET_I64_CELL || spec->result==XR_LIR_SET_I64_REF)
+        spec->result == XR_LIR_MAP_STRING_I64_REF)
         return false;
     if (spec->error && (spec->kind != XR_LIR_FUNCTION_DEFINITION || !xr_lir_internal_invoke_result_type(m, spec->result) ||
         !xr_lir_error_carrier(m, spec->error))) return false;
@@ -795,7 +795,7 @@ static XrLirStatus lir_emit(XrLirModule *m, XrLirBlock handle, const XrLirInstru
      * prefix. The completed CFG proves that prefix in lir_array_cells. */
     if (input->op == XR_LIR_CELL_NEW && handle.id != f->entry && !xr_lir_value_ref_payload(m, input->type) &&
         input->type != XR_LIR_I64_CELL && input->type != XR_LIR_ARRAY_CELL &&
-        input->type != XR_LIR_STRING_CELL && input->type != XR_LIR_MAP_STRING_I64_CELL && input->type != XR_LIR_SET_I64_CELL &&
+        input->type != XR_LIR_STRING_CELL && input->type != XR_LIR_MAP_STRING_I64_CELL &&
         !xr_lir_cell_value_type(m, input->type, NULL))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirBlockData *block = &f->blocks[handle.id - 1];

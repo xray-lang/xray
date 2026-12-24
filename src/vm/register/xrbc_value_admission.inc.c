@@ -133,24 +133,14 @@ static bool rbc_value_module_array(const XrRbcModule *module, const XrRbcValueCo
 static bool rbc_value_map(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
     XrtValueKind kind = rbc_value_kind(module,code,value);
-    return home && (kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || ((kind == XRT_VALUE_MAP_STRING_RECORD ||
-            kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64) &&
-            xr_rbc_module_code_owner(module))) && home->owner_count==1 &&
+    return home && (kind == XRT_VALUE_MAP_STRING_I64 ||
+            (xrt_value_kind_is_hash(kind) && xr_rbc_module_code_owner(module))) && home->owner_count==1 &&
         home->size==sizeof(XrtManagedHeader *) && code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
         (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             home->first_owner<code->homes->frame.slot_count));
 }
-static bool rbc_value_set(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
-    const XrLirValueHome *home=rbc_value_home(code,value);
-    return xr_rbc_module_code_owner(module) && home && rbc_value_kind(module,code,value)==XRT_VALUE_SET_I64 &&
-        home->owner_count==1 && home->size==sizeof(XrtManagedHeader *) &&
-        code->locations[value].kind==XR_RBC_VALUE_NOWHERE &&
-        (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
-            home->first_owner<code->homes->frame.slot_count));
-}
 static bool rbc_value_container(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
-    return rbc_value_array(module,code,value,destination) || rbc_value_map(module,code,value,destination) || rbc_value_set(module,code,value,destination);
+    return rbc_value_array(module,code,value,destination) || rbc_value_map(module,code,value,destination);
 }
 static bool rbc_value_function(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     const XrLirValueHome *home=rbc_value_home(code,value);
@@ -251,8 +241,8 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     if (type->dynamic_owners) return rbc_value_dynamic(code,home,type,destination);
     return (xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_NULLABLE ||
         xrt_value_kind_is_atomic(type->kind) || type->kind==XRT_VALUE_ERASED_ERROR ||
-        xrt_value_kind_is_iterator(type->kind) || type->kind==XRT_VALUE_CLASS || type->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-        type->kind==XRT_VALUE_MAP_STRING_RECORD || xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
+        xrt_value_kind_is_iterator(type->kind) || type->kind==XRT_VALUE_CLASS || xrt_value_kind_is_hash(type->kind) ||
+        xrt_value_kind_is_channel_endpoint(type->kind) || type->kind==XRT_VALUE_SUM) && home->size==type->size &&
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || home->first_owner<code->homes->frame.slot_count)));
 }
@@ -616,30 +606,7 @@ static bool rbc_value_inline_operand(const XrRbcModule *, const XrRbcValueCode *
 #include "xrbc_value_lent_admission.inc.c"
 #include "xrbc_value_array_admission.inc.c"
 #include "xrbc_value_map_admission.inc.c"
-#include "xrbc_value_set_admission.inc.c"
 #include "xrbc_value_slice_admission.inc.c"
-static const XrLirHomeWorkspace *rbc_value_header_stage(const XrRbcValueCode *code,XrLirHomeTransfer transfer) {
-    const XrLirValueHomes *homes=code ? code->homes : NULL;
-    if (!homes || !homes->workspaces || transfer.borrowed_owner_workspace>=homes->workspace_count) return NULL;
-    const XrLirHomeWorkspace *workspace=&homes->workspaces[transfer.borrowed_owner_workspace];
-    const XrLirValueHome *source=rbc_value_home(code,transfer.source),*target=rbc_value_home(code,transfer.target);
-    if (!source || !target || !source->parameter || source->view_storage ||
-        source->owner_count!=1 || source->offset!=SIZE_MAX || source->first_owner!=SIZE_MAX ||
-        target->parameter || target->view_storage || target->owner_count!=1 ||
-        source->type!=target->type || target->offset==SIZE_MAX ||
-        transfer.transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_COPY ||
-        transfer.hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE ||
-        transfer.source_storage!=XR_LIR_SLICE_STORAGE_NONE || transfer.source_workspace || transfer.target_workspace ||
-        workspace->kind!=XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE || workspace->type!=source->type ||
-        workspace->value!=transfer.source || !workspace->block || !workspace->instruction ||
-        !homes->frame.owned_offsets || workspace->first_owner>=homes->frame.slot_count ||
-        target->first_owner>=homes->frame.slot_count ||
-        workspace->first_owner==target->first_owner ||
-        workspace->offset%_Alignof(XrtManagedHeader *) || workspace->offset>homes->frame.payload_size ||
-        sizeof(XrtManagedHeader *)>homes->frame.payload_size-workspace->offset ||
-        homes->frame.owned_offsets[workspace->first_owner]!=workspace->offset) return NULL;
-    return workspace;
-}
 static bool rbc_value_edge_valid(const XrRbcModule *module,const XrRbcValueCode *code, XrRbcValueAccess access) {
     if (access.first > code->argument_count || access.count > (code->argument_count - access.first) / 2 ||
         (access.count && !code->arguments)) return false;
@@ -668,12 +635,6 @@ static bool rbc_value_edge_valid(const XrRbcModule *module,const XrRbcValueCode 
                     transfer.hold_transfer_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE || transfer.source_workspace ||
                     transfer.target_workspace || transfer.transfer_mode!=(from->value_home ?
                         XR_LIR_OWNERSHIP_TRANSFER_MOVE : XR_LIR_OWNERSHIP_TRANSFER_COPY)) return false;
-                continue;
-            }
-            if (from->parameter && rbc_value_set(module,code,target,true)) {
-                if (!rbc_value_set(module,code,source,false)) return false;
-                const XrLirHomeWorkspace *stage=rbc_value_header_stage(code,transfer);
-                if (!stage || stage->block!=edge->block) return false;
                 continue;
             }
             if (rbc_value_slice(module,code,target)) {
@@ -924,8 +885,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     }
     if (!aggregate && kind==XRT_VALUE_RECORD)
         return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
-    if (!aggregate && (kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_MAP_STRING_STRING ||
-        kind==XRT_VALUE_MAP_STRING_BOOL || kind==XRT_VALUE_MAP_STRING_F64 || kind==XRT_VALUE_MAP_STRING_RECORD))
+    if (!aggregate && xrt_value_kind_is_hash(kind))
         return rbc_value_map(module,code,result,true) && rbc_value_home(code,result)->type==rbc_result_value_type(callee);
     if (!aggregate && kind==XRT_VALUE_SUM)
         return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
@@ -949,10 +909,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
                 rbc_value_dynamic_home(module,code,result,true);
         if (!type->owned_count) return rbc_value_exact_home(module,code,result,home->type,true);
         if (type->owned_count!=1) return false;
-        if (element->kind==XRT_VALUE_MAP_STRING_RECORD)
-            return xrt_value_image_record_map_shape(image,type->nullable_element-1) &&
-                rbc_value_host_nullable_backing(module,code,result,XRT_VALUE_MAP_STRING_RECORD);
-        if (element->kind == XRT_VALUE_MAP_STRING_BOOL || element->kind == XRT_VALUE_MAP_STRING_F64)
+        if (xrt_value_kind_is_hash(element->kind))
             return rbc_value_host_nullable_backing(module,code,result,element->kind);
         /* These exact backings use the same tag and distinct landing owners as host results. */
         if (xrt_value_kind_is_scalar_array(element->kind))
@@ -962,10 +919,9 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         if (element->kind==XRT_VALUE_ARRAY_INLINE && !json_row)
             return row && row<type->nullable_element && xrt_value_image_inline_array_element(image,row-1) &&
                 rbc_value_host_nullable_backing(module,code,result,XRT_VALUE_ARRAY_INLINE);
-        const bool json_collection=json_row && (element->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-            element->kind==XRT_VALUE_ARRAY_INLINE);
+        const bool json_collection=json_row && element->kind==XRT_VALUE_ARRAY_INLINE;
         return (element->kind==XRT_VALUE_STRING || element->kind==XRT_VALUE_MAP_STRING_I64 ||
-                element->kind==XRT_VALUE_MAP_STRING_STRING || json_collection) &&
+                json_collection) &&
             rbc_value_inline(module,code,result,true);
     }
     if (!aggregate) return rbc_value_scalar(code,caller,result,XR_RBC_BITS);
@@ -1164,7 +1120,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     if (op != XR_RBC_VALUE_ACCESS && !owned && !fallback) return false;
     if (a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_INVOKE &&
         a.operation!=XR_RBC_VALUE_INVOKE_INDIRECT && a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY &&
-        a.operation!=XR_RBC_VALUE_MAP && a.operation!=XR_RBC_VALUE_SET && a.operation!=XR_RBC_VALUE_MAP_LITERAL && a.operation!=XR_RBC_VALUE_RECORD_NEW && a.operation!=XR_RBC_VALUE_CLASS_NEW &&
+        a.operation!=XR_RBC_VALUE_MAP && a.operation!=XR_RBC_VALUE_MAP_LITERAL && a.operation!=XR_RBC_VALUE_RECORD_NEW && a.operation!=XR_RBC_VALUE_CLASS_NEW &&
         a.operation!=XR_RBC_VALUE_BINDING_NEW && a.operation!=XR_RBC_VALUE_BINDING_WRITE &&
         a.operation!=XR_RBC_VALUE_STRING_APPEND_BINDING &&
         a.operation!=XR_RBC_VALUE_FUNCTION_NEW && a.operation!=XR_RBC_VALUE_FUNCTION_CALL &&
@@ -1697,8 +1653,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         XrtValueKind result_kind = rbc_value_kind(module,code,a.result);
         if (xr_rbc_homed_array_kind(result_kind))
             return rbc_invoke_result_home(module,function,code,target,callee,a.result);
-        if (result_kind == XRT_VALUE_MAP_STRING_STRING || result_kind == XRT_VALUE_MAP_STRING_BOOL ||
-            result_kind == XRT_VALUE_MAP_STRING_F64)
+        if (xrt_value_kind_is_hash(result_kind))
             return rbc_value_map(module,code,a.result,true) && rbc_value_home(code,a.result)->type==result_type;
         if (callee && rbc_value_inline(module,code,a.result,true))
             return result_type==rbc_value_home(code,a.result)->type;
@@ -1808,7 +1763,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (rbc_value_inline(module,code,a.source,false))
             return result_type == rbc_value_home(code,a.source)->type;
         if (result_type && image && image->types && result_type <= image->type_count &&
-            image->types[result_type - 1].kind == XRT_VALUE_MAP_STRING_STRING)
+            xrt_value_kind_is_hash(image->types[result_type - 1].kind))
             return rbc_value_map(module,code,a.source,false) && rbc_value_home(code,a.source)->type==result_type;
         if (result_type && image && image->types && result_type <= image->type_count &&
             xr_rbc_homed_array_kind(image->types[result_type - 1].kind))
@@ -1818,7 +1773,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_VALUE_ARRAY: return rbc_value_array_access_valid(module,code,function,a);
     case XR_RBC_VALUE_MAP: return rbc_value_map_access_valid(module,code,function,a);
-    case XR_RBC_VALUE_SET: return rbc_value_set_access_valid(module,code,function,a);
     case XR_RBC_VALUE_MAP_LITERAL: return rbc_value_map_literal_valid(module,code,function,a);
     case XR_RBC_VALUE_DISPLAY: return rbc_value_display_valid(module,code,function,a);
     case XR_RBC_VALUE_BINDING_NEW: case XR_RBC_VALUE_BINDING_READ:
