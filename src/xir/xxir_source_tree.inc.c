@@ -302,16 +302,7 @@ static void source_walk_kind(SourceWalk *walk, const SourceNode *node) {
     const SourceContext *ctx = walk->ctx;
     const uint32_t count = node->row.count;
     switch ((XrHirNodeKind)source_kind(node)) {
-    case XR_HIR_NODE_OPTIONAL_SCOPE: source_walk_kind(walk, source_child(ctx, node, 0)); return;
     case XR_HIR_NODE_CALL: case XR_HIR_NODE_TYPE_NAME: source_walk_call(walk, node); return;
-    case XR_HIR_NODE_REFERENCE: case XR_HIR_NODE_FIELD: case XR_HIR_NODE_INDEX:
-        if (count && source_is_link(ctx, node)) {
-            const SourceOptionalChainForm link = source_optional_chain_form(ctx, node);
-            source_walk_node(walk, link.object);
-            source_walk_node(walk, link.index);
-            return;
-        }
-        break;
     case XR_HIR_NODE_CLOSURE: node = source_child(ctx, node, 0); /* fallthrough */
     case XR_HIR_NODE_FUNCTION: source_walk_callable(walk, node); return;
     case XR_HIR_NODE_CAST: case XR_HIR_NODE_TYPE_TEST: case XR_HIR_NODE_TYPE_SHAPE:

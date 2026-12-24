@@ -1,0 +1,124 @@
+// A chain that starts with `?.` goes through members, elements and calls. A null
+// receiver leaves the whole chain, so what stands behind it is not evaluated.
+import time
+
+enum Fault { Closed }
+
+struct Point {
+    x: i64
+    name: string
+    label(add: i64) -> string { return "${this.name}:${this.x + add}" }
+}
+
+class Leaf {
+    value: i64
+    init(value: i64) { this.value = value }
+    twice() -> i64 { return this.value * 2 }
+    add(x: i64) { this.value += x }
+    adder() -> fn(i64) -> i64 {
+        const own = this.value
+        return fn(x: i64) -> i64 { return x + own }
+    }
+}
+
+class Tree {
+    value: i64
+    leaf: Leaf
+    next: Leaf?
+    at: Point
+    names: Array<string>
+    run: (fn(i64) -> i64)?
+    init(value: i64) {
+        this.value = value
+        this.leaf = Leaf(value * 10)
+        this.next = null
+        this.at = Point{x: value, name: "p"}
+        this.names = ["a", "b", "c"]
+        this.run = null
+    }
+    me() -> Tree { return this }
+    step() -> Leaf? { return this.next }
+    keep(names: move Array<string>) -> i64 {
+        this.names = move names
+        return len(this.names)
+    }
+    open(ok: bool) throws(Fault) -> i64 {
+        if (!ok) { throw Fault.Closed }
+        return this.value
+    }
+    size<T>(show: fn(i64) -> T) -> T { return show(len(this.names)) }
+    slow(x: i64) -> string {
+        time.sleep(1)
+        return "slow ${this.value + x}"
+    }
+}
+
+var hits = 0
+fn arg(x: i64) -> i64 {
+    hits += 1
+    return x
+}
+
+fn opened(tree: Tree?, ok: bool) throws(Fault) -> i64 {
+    return tree?.me().open(ok) ?? -1
+}
+
+fn element<T>(items: Array<T>?, index: i64) -> T? { return items?[index] }
+
+fn elements() {
+    var items: Array<i64>? = [1, 2, 3]
+    var none: Array<i64>? = null
+    print(items?[arg(1)], none?[arg(1)], hits)
+    print(element([1, 2], 1), element(["x", "y"], 0))
+    var points: Array<Point>? = [Point{x: 1, name: "a"}, Point{x: 2, name: "b"}]
+    print(points?[1].label(2), points?[0].name)
+    const names: Map<string, i64>? = {"a": 7}
+    print(names?["a"])
+}
+
+fn methods(empty: Tree?) {
+    var tree: Tree? = Tree(5)
+    print(tree?.next?.twice(), tree?.next?.value, tree?.leaf.twice(), empty?.leaf.twice())
+    print(tree?.me().value, empty?.me().me().value)
+    print(tree?.me().names[arg(1)], empty?.me().names[arg(1)], hits)
+    print(tree?.leaf.adder()(arg(3)), empty?.leaf.adder()(arg(3)), hits)
+    print(tree?.step()?.value, tree?.me().step() == null)
+    tree!.next = Leaf(7)
+    print(tree?.step()?.value, tree?.me().step()?.twice(), tree?.step()?.adder()(1))
+    tree?.leaf.add(arg(4))
+    empty?.leaf.add(arg(4))
+    print(tree?.leaf.value, hits)
+    print(tree?.at.label(3), tree?.at.x, empty?.at.label(arg(1)))
+    print(tree?.size(fn(n: i64) -> string { return "n${n}" }), empty?.size(fn(n: i64) -> i64 { return n }))
+    print(tree?.slow(1), empty?.slow(1))
+}
+
+fn functions(empty: Tree?) {
+    var tree: Tree? = Tree(1)
+    print(tree?.run?.(arg(1)), hits)
+    tree!.run = fn(x: i64) -> i64 { return x + 100 }
+    print(tree?.run?.(arg(1)), empty?.run?.(arg(1)), hits)
+    const later: (fn(i64) -> i64)? = fn(x: i64) -> i64 {
+        time.sleep(1)
+        return x * 3
+    }
+    print(later?.(3))
+}
+
+fn moved(empty: Tree?) {
+    var tree: Tree? = Tree(2)
+    var kept = ["d", "e"]
+    var dropped = ["f"]
+    print(tree?.keep(move kept), empty?.keep(move dropped))
+    print(tree!.names)
+}
+
+elements()
+methods(null)
+functions(null)
+moved(null)
+print(try? opened(Tree(3), true), try? opened(null, false), try? opened(Tree(3), false))
+const text: string? = "hello"
+print(text?.slice(0, 3), text?.slice(0, 3).contains("el"))
+const whole: Tree? = Tree(4)
+print((whole?.names) == null, whole?.names[2] ?? "none")
