@@ -138,7 +138,7 @@ static XrXirStatus view_root_local(ViewRootQuery *q,ViewOriginPair site,const Xr
     for (uint32_t i=0;i<body->instruction_count && status==XR_XIR_OK;++i) {
 
         const XrXirInstruction *write=&body->instructions[i];
-        if ((write->op==XR_XIR_LOCAL_WRITE || write->op==XR_XIR_PLACE_WRITE) && write->args[0]==site.second)
+        if (write->op==XR_XIR_PLACE_WRITE && write->args[0]==site.second)
             status=view_root_push(q,site.first,write->args[1],context.first,context.second);
     }
     return status;

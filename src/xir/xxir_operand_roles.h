@@ -93,12 +93,18 @@ static inline XrXirPlaceKind xr_xir_place_kind(const XrXirFunction *function, ui
     return xr_xir_place_op_kind(function->instructions[value - function->parameter_count].op);
 }
 
-/* A read names a place of this function, or a Cell whose contents it reads. */
+/* A read or write names a place of this function, or a Cell whose contents it takes. */
 static inline bool xr_xir_op_reads_cell(const XrXirFunction *function, const XrXirInstruction *op) {
     return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE;
 }
 static inline bool xr_xir_op_reads_local(const XrXirFunction *function, const XrXirInstruction *op) {
     return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
+}
+static inline bool xr_xir_op_writes_cell(const XrXirFunction *function, const XrXirInstruction *op) {
+    return op->op == XR_XIR_PLACE_WRITE && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE;
+}
+static inline bool xr_xir_op_writes_local(const XrXirFunction *function, const XrXirInstruction *op) {
+    return op->op == XR_XIR_PLACE_WRITE && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
 }
 
 static inline bool xr_xir_op_json_materialized_decode(XrXirOp op) {

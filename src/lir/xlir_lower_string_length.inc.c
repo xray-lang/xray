@@ -54,7 +54,7 @@ static LowerXirReads lower_xir_reads(const Lower *c, const XrXirFunction *f, con
         .count = group ? op->args[1] : arity[op->op], .first = op->op == XR_XIR_PHI ? 1u : 0u};
     reads.step = reads.first + 1;
     if (op->op == XR_XIR_RETURN) reads.count = f->result != XR_XIR_UNIT;
-    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_WRITE ||
+    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_PLACE_WRITE ||
         op->op == XR_XIR_CELL_LOCAL_WRITE) {
         XrXirType type = xr_xir_op_makes_cell(op->op) ? op->type : xr_xir_operand_type(f, reads.args[0]);
         reads.count = xr_xir_cell_payload_operands(c->source->types, type, op->op);

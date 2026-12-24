@@ -63,7 +63,7 @@ static XrXirArtifact *struct_set_checked(const XrXirCompileContext *context, uns
         {XR_XIR_CONST_STRING,XR_XIR_STRING,{0},{0},1, {0}},
         {XR_XIR_STRUCT_NEW,pair,{0,2},{0},0, {0}},
         {XR_XIR_SLOT_LOAD,cell,{0},{0},0, {0}},
-        {XR_XIR_CELL_WRITE,XR_XIR_UNIT,{3,2},{0},0, {0}},
+        {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{3,2},{0},0, {0}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{5},{0},0, {0}}};
     uint32_t init_values[] = {1,0}, replace_values[] = {0,1};

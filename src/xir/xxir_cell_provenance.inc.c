@@ -770,7 +770,7 @@ static bool cell_proof_edge_row(CellProofBuild *build,uint32_t f,uint32_t i,
                 if (!cell_proof_edge(build,source,formal,true)) return false;
             }
         }
-        if (op->op == XR_XIR_LOCAL_WRITE && a == 1) {
+        if (op->op == XR_XIR_PLACE_WRITE && a == 1 && cell_proof_tracking(proof,f,value) == 1) {
             uint32_t destination = begin+op->args[0];
             if (op->args[0] >= proof->functions[f].count)
                 return cell_proof_error(build,f,i,XR_XIR_BAD_STRUCTURE);
@@ -799,7 +799,7 @@ static bool cell_proof_zero_operands(CellProofBuild *build,uint32_t f,
     if (!build->body->range || run->varying&UINT32_C(1)) return true;
     const XrXirInstruction *op=&run->operation;
     if (!((build)->status == XR_XIR_OK)) return false;
-    if (xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_CELL_WRITE ||
+    if (xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_PLACE_WRITE ||
         op->op==XR_XIR_CELL_LOCAL_WRITE || op->op==XR_XIR_SLOT_INIT || op->op==XR_XIR_SLOT_STORE)
         return true;
     if (xr_xir_op_uses_operand_table(op->op) && run->varying&UINT32_C(8)) return true;
@@ -954,9 +954,8 @@ static bool cell_proof_sink(CellProofBuild *build, uint32_t f, uint32_t i,
         return !(origin & XR_XIR_CELL_ORIGIN_SCOPED) || cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
     if((op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_RELEASE)&&!ordinal)
         return origin==XR_XIR_CELL_ORIGIN_OWNED||cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
-    if ((op->op == XR_XIR_CELL_WRITE ||
-        op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_CELL_LOCAL_WRITE) && !ordinal) return true;
-    if (op->op == XR_XIR_LOCAL_WRITE) return true;
+    if ((op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_CELL_LOCAL_WRITE) && !ordinal) return true;
+    if (op->op == XR_XIR_PLACE_WRITE && (!ordinal || cell_proof_tracking(proof,f,op->args[0]) == 1)) return true;
     if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
         op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW) {
         uint32_t target = (uint32_t)op->immediate;

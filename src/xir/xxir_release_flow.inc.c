@@ -28,12 +28,12 @@ static bool release_is_gone(const ReleaseFlow *flow, uint32_t value, uint32_t bl
         return state == RELEASE_GONE || block != (value < parameters ? 0 : flow->owner[value - parameters]);
     return state && (flow->now[(state - 1) / 64] >> ((state - 1) % 64) & 1);
 }
-static bool release_fills(const XrXirInstruction *op) {
-    return op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE;
+static bool release_fills(const XrXirFunction *function, const XrXirInstruction *op) {
+    return xr_xir_op_writes_cell(function, op) || op->op == XR_XIR_CELL_LOCAL_WRITE;
 }
 static void release_step(ReleaseFlow *flow, uint32_t instruction) {
     const XrXirInstruction *op = &flow->function->instructions[instruction];
-    uint32_t defined = flow->states[release_fills(op) ? op->args[0] : flow->function->parameter_count + instruction];
+    uint32_t defined = flow->states[release_fills(flow->function, op) ? op->args[0] : flow->function->parameter_count + instruction];
     if (defined && defined < RELEASE_HELD) flow->now[(defined - 1) / 64] &= ~(UINT64_C(1) << ((defined - 1) % 64));
     uint32_t state = op->op == XR_XIR_RELEASE ? flow->states[op->args[0]] : 0;
     if (state && state < RELEASE_HELD) flow->now[(state - 1) / 64] |= UINT64_C(1) << ((state - 1) % 64);
@@ -74,7 +74,7 @@ static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *co
         context->location.instruction = i;
         /* A release of what is perhaps held asks nothing of the ways to it. */
         if (op->op == XR_XIR_RELEASE && op->immediate) count = 0;
-        for (uint32_t a = release_fills(op); a < count; ++a)
+        for (uint32_t a = release_fills(function, op); a < count; ++a)
             if (release_is_gone(flow, xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0] + a] :
                     op->args[a], b)) return XR_XIR_BAD_VALUE;
         if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) &&

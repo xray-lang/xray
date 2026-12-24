@@ -141,7 +141,7 @@ static void array_stage_attacks(void) {
             xr_xir_compile_artifact_free(valid);
             f.ops[14].args[0] = 13;
         }
-        if (attack == 22) f.ops[11] = (XrXirInstruction) {XR_XIR_CELL_WRITE, XR_XIR_UNIT, {4, 5}, {0}, 0, {0}};
+        if (attack == 22) f.ops[11] = (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {4, 5}, {0}, 0, {0}};
         if (attack == 23) f.ops[11] = (XrXirInstruction) {XR_XIR_LOCAL_NEW, array, {7}, {0}, 0, {0}};
         if (attack == 24 || attack == 25) {
             f.functions[1].operand_count = 6; f.operands[5] = 5;

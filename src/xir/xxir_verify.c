@@ -121,7 +121,7 @@ static uint32_t operand_count_metadata(const XrXirTypes *types,const XrXirDeclar
     if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE)
         return declarations ? xr_xir_slot_payload_operands(declarations->slots,
             declarations->slot_count,op) : 1u;
-    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
+    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
         return xr_xir_cell_payload_operands(types,xr_xir_op_makes_cell(op->op) ? op->type : cell,op->op);
     if (xr_xir_op_uses_operand_table(op->op)) return op->args[1];
     if (op->op==XR_XIR_GENERATOR_YIELD) return xr_xir_iterator_element(types,result)!=XR_XIR_UNIT;
@@ -130,7 +130,7 @@ static uint32_t operand_count_metadata(const XrXirTypes *types,const XrXirDeclar
 static uint32_t operand_count(const XrXirFunction *function,const XrXirInstruction *op,
     const XrXirModule *module) {
     XrXirType cell=XR_XIR_UNIT;
-    if (op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
+    if (op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
         cell=xr_xir_operand_type(function,op->args[0]);
     return operand_count_metadata(module->types,module->declarations,function->result,cell,
         xr_xir_function_is_generator(module,(uint32_t)(function-module->functions)),op);
@@ -938,21 +938,15 @@ static XrXirStatus value_use(const XrXirFunction *function, const Graph *graph,
     return (bits & (UINT64_C(1) << (from % 64))) ? XR_XIR_OK : XR_XIR_BAD_DOMINANCE;
 }
 
-static bool local_access(XrXirOp op) {
-    return op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_LOCAL_WRITE;
-}
-static bool local_write(XrXirOp op) {
-    return op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_LOCAL_WRITE;
-}
 static XrXirStatus local_operand(const XrXirTypes *types, const XrXirFunction *function, const XrXirInstruction *op,
                                   uint32_t id, uint32_t operand) {
     XrXirPlaceKind place = xr_xir_place_kind(function, id);
-    bool local = operand == 0 && local_access(op->op);
+    bool local = operand == 0 && op->op == XR_XIR_CELL_LOCAL_WRITE;
     if (op->op == XR_XIR_RELEASE && place == XR_XIR_PLACE_LOCAL) return XR_XIR_OK;
     if (local ? place != XR_XIR_PLACE_LOCAL : place != XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
     if (local) {
         XrXirType type = function->instructions[id - function->parameter_count].type;
-        if (op->op == XR_XIR_CELL_LOCAL_WRITE && !xr_xir_type_is_cell(types, type)) return XR_XIR_BAD_TYPE;
+        if (!xr_xir_type_is_cell(types, type)) return XR_XIR_BAD_TYPE;
     }
     return XR_XIR_OK;
 }
@@ -1489,10 +1483,6 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
                 expected != XR_XIR_ERROR && !xr_xir_type_is_parameter(expected) &&
                 !xr_xir_type_is_owned(context->module->types, expected))) return XR_XIR_BAD_TYPE;
     }
-    if (op->op == XR_XIR_CELL_WRITE) {
-        expected = xr_xir_operand_type(function, op->args[0]);
-        if (!xr_xir_type_is_cell(context->module->types, expected)) return XR_XIR_BAD_TYPE;
-    }
     if (op->op == XR_XIR_CELL_STRING_APPEND) {
         expected = xr_xir_operand_type(function, op->args[0]);
         if (!xr_xir_type_is_cell(context->module->types, expected) ||
@@ -1522,7 +1512,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
         XrXirType expected;
         XrXirStatus typed=graph_expected_type(function,context,i,&expected);
         if (typed!=XR_XIR_OK) return typed;
-        if (local_write(op->op)) {
+        if (op->op == XR_XIR_CELL_LOCAL_WRITE) {
             if (op->args[0] < function->parameter_count ||
                 op->args[0] - function->parameter_count >= function->instruction_count) return XR_XIR_BAD_VALUE;
             expected = function->instructions[op->args[0] - function->parameter_count].type;
@@ -1585,7 +1575,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 if (status != XR_XIR_OK) return status;
             }
             if (op->op == XR_XIR_ASSERT_CONDITION) operand_type = a ? XR_XIR_STRING : XR_XIR_BOOL;
-            if ((op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE) && a == 1) operand_type = xr_xir_cell_element(context->module->types, expected);
+            if (op->op == XR_XIR_CELL_LOCAL_WRITE && a == 1) operand_type = xr_xir_cell_element(context->module->types, expected);
             if (op->op == XR_XIR_CELL_STRING_APPEND && a == 1) {
                 operand_type = XR_XIR_STRING;
                 if (op->immediate) {

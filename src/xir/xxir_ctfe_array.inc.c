@@ -180,7 +180,7 @@ static bool ctfe_array_opcode(const XrXirFunction *function,const XrXirInstructi
     return op==XR_XIR_CELL_PROJECT || op==XR_XIR_RANGE_CHECK || op==XR_XIR_ARRAY_NEW || op==XR_XIR_ARRAY_REPEAT || op==XR_XIR_ARRAY_GET || op==XR_XIR_ARRAY_LEN ||
         op==XR_XIR_ARRAY_SET || op==XR_XIR_ARRAY_PUSH || op==XR_XIR_ARRAY_CAPACITY ||
         op==XR_XIR_ARRAY_WITH_CAPACITY || op==XR_XIR_ARRAY_RESERVE || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_CELL_PLACE || op==XR_XIR_INDEX_PLACE || op==XR_XIR_FIELD_PLACE ||
-        op==XR_XIR_PLACE_WRITE || (op==XR_XIR_PLACE_READ && !ctfe_reads_binding(function,instruction));
+        ((op==XR_XIR_PLACE_READ || op==XR_XIR_PLACE_WRITE) && !ctfe_names_binding(function,instruction));
 }
 static XrXirValue ctfe_array_operand(const ScalarRun *run,uint32_t id) {
     return (XrXirValue){(uint32_t)xr_xir_operand_type(run->function,id),0,xr_xir_scalar_load(run->frame,run->layout->offsets[id])};

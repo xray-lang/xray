@@ -94,7 +94,7 @@ static bool lower_record_last_projection(LowerFunction *f, uint32_t block, uint3
     for (uint32_t i = index + 1; i < source->first + source->count; ++i) {
         const XrXirInstruction *op = &f->source->instructions[i];
         if (op->op == XR_XIR_JUMP) return true;
-        if (lower_state_read(f->source, op) || lower_state_write(op->op)) {
+        if (lower_state_read(f->source, op) || lower_state_write(f->source, op)) {
             if (f->cell_for[op->args[0]] == UINT32_MAX ||
                 f->cell_types[f->cell_for[op->args[0]]] != XR_LIR_I64) return false;
         } else if (op->op != XR_XIR_CONST_INT && op->op != XR_XIR_ADD_INT && op->op != XR_XIR_SUB_INT)

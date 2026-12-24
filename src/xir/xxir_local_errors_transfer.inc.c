@@ -23,12 +23,15 @@ static void local_error_assign(LocalErrorCfg *cfg,uint64_t *row,uint32_t target,
         if (cfg->roots[v]==cfg->roots[target]) memcpy(local_error_value(cfg,row,v),value,(size_t)cfg->words*sizeof(*value));
     }
 }
+static XrXirPlaceKind local_error_place(const LocalErrorCfg *cfg,uint32_t value) {
+    uint32_t first=cfg->head.parameter_count;
+    return value<first || value-first>=cfg->head.instruction_count ? XR_XIR_PLACE_NONE :
+        xr_xir_place_op_kind(cfg->operations[value-first].op);
+}
 /* The value read is the whole content of a binding or a Cell. */
 static bool local_error_reads_binding(const LocalErrorCfg *cfg,const XrXirInstruction *op) {
     if (op->op!=XR_XIR_PLACE_READ) return false;
-    uint32_t first=cfg->head.parameter_count,value=op->args[0];
-    if (value<first || value-first>=cfg->head.instruction_count) return true;
-    XrXirPlaceKind kind=xr_xir_place_op_kind(cfg->operations[value-first].op);
+    XrXirPlaceKind kind=local_error_place(cfg,op->args[0]);
     return kind==XR_XIR_PLACE_NONE || kind==XR_XIR_PLACE_LOCAL;
 }
 static bool local_error_boundary(XrXirOp op) {
@@ -84,11 +87,11 @@ static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
             if (status!=XR_XIR_OK) return status;
         }
     }
-    if (op->op==XR_XIR_LOCAL_WRITE) {
-        if (op->args[0]>=cfg->values) return XR_XIR_BAD_STRUCTURE;
+    XrXirPlaceKind written=op->op==XR_XIR_PLACE_WRITE ? local_error_place(cfg,op->args[0]) : XR_XIR_PLACE_SLOT;
+    if (written==XR_XIR_PLACE_LOCAL) {
         memcpy(cfg->temporary,local_error_read(cfg,cfg->row,op->args[1]),(size_t)cfg->words*sizeof(uint64_t));
         local_error_assign(cfg,cfg->row,op->args[0],cfg->temporary);
-    } else if (op->op==XR_XIR_CELL_WRITE) {
+    } else if (written==XR_XIR_PLACE_NONE) {
         memcpy(cfg->temporary,local_error_read(cfg,cfg->row,op->args[1]),(size_t)cfg->words*sizeof(uint64_t));
         local_error_cells(cfg,cfg->row,op->args[0],cfg->temporary);
     }

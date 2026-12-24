@@ -45,7 +45,7 @@ static bool json_array_reader_loop(const XrXirFunction *body, uint32_t head, uin
     const XrXirInstruction *step = json_array_reader_block(body, loop->step, 4);
     return step && step[0].op == XR_XIR_CONST_INT && step[0].type == XR_XIR_I64 && step[0].immediate == 1 &&
         step[1].op == XR_XIR_ADD_INT && step[1].args[0] == loop->index && step[1].args[1] == json_array_reader_id(body, step) &&
-        step[2].op == XR_XIR_CELL_WRITE && step[2].args[0] == cursor && step[2].args[1] == json_array_reader_id(body, step + 1) &&
+        step[2].op == XR_XIR_PLACE_WRITE && step[2].args[0] == cursor && step[2].args[1] == json_array_reader_id(body, step + 1) &&
         step[3].op == XR_XIR_JUMP && step[3].targets[0] == head;
 }
 

@@ -98,7 +98,7 @@ static void cell_checked_cases(void) {
         XrXirInstruction ops[] = {
             {XR_XIR_CELL_NEW, (XrXirType)256, {1}, {0}, 0, {0}},
             {XR_XIR_PLACE_READ, XR_XIR_STRING, {2}, {0}, 0, {0}},
-            {XR_XIR_CELL_WRITE, XR_XIR_UNIT, {2, 3}, {0}, 0, {0}},
+            {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {2, 3}, {0}, 0, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}
         };
         XrXirBlock block = {.count=4};

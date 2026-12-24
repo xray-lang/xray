@@ -86,9 +86,9 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
         op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_OWNED_RETAIN;
     if (op->type==XR_XIR_ERROR) return op->op==XR_XIR_ERROR_ERASE || op->op==XR_XIR_INVOKE_ERROR || op->op==XR_XIR_CALL ||
         op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_LOCAL_NEW ||
-        ctfe_reads_binding(body,op) || op->op==XR_XIR_OWNED_RETAIN ||
+        (op->op==XR_XIR_PLACE_READ && ctfe_names_binding(body,op)) || op->op==XR_XIR_OWNED_RETAIN ||
         op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ARRAY_GET;
-    if (xr_xir_op_reads_cell(body,op) || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
+    if (xr_xir_op_reads_cell(body,op) || xr_xir_op_writes_cell(body,op) || op->op==XR_XIR_CELL_LOCAL_WRITE)
         return ctfe_cell_type(module->types,xr_xir_operand_type(body,op->args[0]));
     if (ctfe_scalar_type(op->type) || op->type==XR_XIR_UNIT) return true;
     if (xr_xir_type_is_fixed_array(module->types,op->type))
@@ -106,7 +106,7 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP ||
         op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ARRAY_GET ||
         op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_LOCAL_NEW ||
-        xr_xir_op_reads_local(body,op) || op->op==XR_XIR_LOCAL_WRITE || op->op==XR_XIR_OWNED_RETAIN;
+        xr_xir_op_reads_local(body,op) || op->op==XR_XIR_OWNED_RETAIN;
     if (ctfe_composite_node(module->types,op->type)) return op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_ERROR_NARROW || op->op==XR_XIR_STRUCT_NEW || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_NEW || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_TUPLE_NEW ||
         op->op==XR_XIR_NULLABLE_NONE || op->op==XR_XIR_NULLABLE_SOME || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_ARRAY_NEW || op->op==XR_XIR_ARRAY_REPEAT || op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_I64_TRY_PARSE || op->op==XR_XIR_F64_TRY_PARSE || op->op==XR_XIR_BOOL_TRY_PARSE ||
         op->op==XR_XIR_ARRAY_WITH_CAPACITY || op->op==XR_XIR_ARRAY_RESERVE || op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_CELL_PLACE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_PLACE_READ ||
@@ -148,7 +148,8 @@ static void ctfe_owned_frame_clear(const ScalarRun *run) {
 }
 static bool ctfe_cell_opcode(const XrXirFunction *function,const XrXirInstruction *instruction) {
     XrXirOp op=instruction->op;
-    return xr_xir_op_makes_cell(op) || xr_xir_op_reads_cell(function,instruction) || op==XR_XIR_CELL_WRITE || op==XR_XIR_CELL_LOCAL_WRITE || op==XR_XIR_CELL_STRING_APPEND;
+    return xr_xir_op_makes_cell(op) || xr_xir_op_reads_cell(function,instruction) ||
+        xr_xir_op_writes_cell(function,instruction) || op==XR_XIR_CELL_LOCAL_WRITE || op==XR_XIR_CELL_STRING_APPEND;
 }
 static XrXirCtfeStatus ctfe_cell_string_append_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedState *state);
 static XrXirCtfeStatus ctfe_value_type_admit(ScalarRun *run,CtfeOwnedState *state,XrXirType type);

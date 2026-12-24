@@ -1326,7 +1326,7 @@ static void uninitialized_packet(void) {
     const XrXirType parameter = XR_XIR_I64;
     const XrXirInstruction ops[] = {
         {XR_XIR_LOCAL_UNINIT, XR_XIR_I64, {0}, {0}, 0, {0}},
-        {XR_XIR_LOCAL_WRITE, XR_XIR_UNIT, {1, 0}, {0}, 0, {0}},
+        {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {1, 0}, {0}, 0, {0}},
         {XR_XIR_PLACE_READ, XR_XIR_I64, {1}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {3}, {0}, 0, {0}}
     };
@@ -1341,12 +1341,12 @@ static void uninitialized_packet(void) {
     CheckedPacketFunction row=packet_function(&packet,0);
     CHECK(row.instruction_count==4);
     const size_t instruction=row.instructions;
-    CHECK(packet32(&packet,instruction)==XR_XIR_LOCAL_UNINIT && packet32(&packet,instruction+40)==XR_XIR_LOCAL_WRITE);
+    CHECK(packet32(&packet,instruction)==XR_XIR_LOCAL_UNINIT && packet32(&packet,instruction+40)==XR_XIR_PLACE_WRITE);
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
     uint8_t *original=xr_malloc(packet.length);CHECK(original);memcpy(original,packet.bytes,packet.length);
     /* A second write is valid for mutable storage, but not initialize-once. */
-    put32(packet.bytes+instruction+80,XR_XIR_LOCAL_WRITE);put32(packet.bytes+instruction+84,XR_XIR_UNIT);
+    put32(packet.bytes+instruction+80,XR_XIR_PLACE_WRITE);put32(packet.bytes+instruction+84,XR_XIR_UNIT);
     put32(packet.bytes+instruction+92,0);put32(packet.bytes+instruction+128,0);digest_packet(&packet);
     decoded = NULL;
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);

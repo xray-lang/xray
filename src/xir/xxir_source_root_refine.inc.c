@@ -107,7 +107,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     const XrXirFunction *body = &ctx->functions[f];
     XrXirInstruction *op = (XrXirInstruction *)body->instructions + i;
     SourceRootValue *flow = &ctx->bodies[f].root_values[i];
-    if (op->op == XR_XIR_CELL_WRITE) return source_root_cell_write(ctx,f,i,changed);
+    if (xr_xir_op_writes_cell(body, op)) return source_root_cell_write(ctx,f,i,changed);
     if (flow->kind == 3 || flow->kind == 4) return true;
     if (!source_root_type(ctx,flow->declared)) return ctx->diagnostic.status == XR_XIR_OK;
     if (op->op == XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLASS_METHOD_REF) return source_root_reference(ctx,f,i,effects,changed);

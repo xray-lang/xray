@@ -193,7 +193,7 @@ static XrXirStatus view_access_root_local(ViewAccess *a,uint32_t local,bool *unc
     for (uint32_t i=0;i<a->body->instruction_count;++i) {
 
         const XrXirInstruction *op=a->body->instructions+i;
-        if (op->op==XR_XIR_LOCAL_WRITE && op->args[0]==local) *unchanged=false;
+        if (op->op==XR_XIR_PLACE_WRITE && op->args[0]==local) *unchanged=false;
     }
     return XR_XIR_OK;
 }

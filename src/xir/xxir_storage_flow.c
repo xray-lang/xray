@@ -469,8 +469,7 @@ static bool storage_copy(XrXirOp op) {
 }
 
 static bool storage_write(XrXirOp op) {
-    return op == XR_XIR_LOCAL_WRITE || op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_LOCAL_WRITE ||
-        op == XR_XIR_PLACE_WRITE;
+    return op == XR_XIR_PLACE_WRITE || op == XR_XIR_CELL_LOCAL_WRITE;
 }
 
 static bool storage_execution(XrXirOp op) {
@@ -1682,7 +1681,7 @@ static bool storage_leaf_operation(const StorageFunction *row, const XrXirInstru
         return xr_xir_float_bits(op->type) != 0;
     case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_UNINIT:
         return storage_leaf_scalar(op->type);
-    case XR_XIR_PLACE_READ: case XR_XIR_LOCAL_WRITE: {
+    case XR_XIR_PLACE_READ: case XR_XIR_PLACE_WRITE: {
         if (op->args[0] < row->body->parameter_count) return false;
         uint32_t local = op->args[0] - row->body->parameter_count;
         if (local >= row->observed) return false;

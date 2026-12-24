@@ -36,7 +36,7 @@ static bool lower_released_place(const LowerFunction *f, uint32_t value) {
  * there, so it has to reach that write. */
 static bool lower_replaces(const LowerFunction *f, const XrXirInstruction *op) {
     bool place = op->op == XR_XIR_PLACE_WRITE && f->array_places && f->array_places[op->args[0]] != UINT32_MAX;
-    if (!place && (!lower_state_write(op->op) || f->cell_for[op->args[0]] == UINT32_MAX)) return false;
+    if (!place && (!lower_state_write(f->source, op) || f->cell_for[op->args[0]] == UINT32_MAX)) return false;
     const XrXirTypes *types = f->owner->source->types;
     XrXirType type = xr_xir_operand_type(f->source, op->args[0]);
     return lower_released_type(f->owner, xr_xir_type_is_cell(types, type) ? xr_xir_cell_element(types, type) : type);

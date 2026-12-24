@@ -125,7 +125,7 @@ static XrXirStatus class_stage_prefix(const XrXirModule *module,ClassStagePair c
         const XrXirInstruction *field=&body->instructions[projection],*write=&body->instructions[at];
         if(field->op!=XR_XIR_TUPLE_FIELD || field->type!=base->nominal.fields[f] ||
             field->args[0]!=(uint64_t)body->parameter_count+call || field->args[1] ||
-            field->immediate!=f || !class_stage_plain(field) || write->op!=XR_XIR_LOCAL_WRITE ||
+            field->immediate!=f || !class_stage_plain(field) || write->op!=XR_XIR_PLACE_WRITE ||
             write->type!=XR_XIR_UNIT || write->args[0]!=(uint64_t)body->parameter_count+place ||
             write->args[1]!=(uint64_t)body->parameter_count+projection || write->immediate ||
             !class_stage_plain(write))return XR_XIR_BAD_STRUCTURE;
@@ -150,7 +150,7 @@ static XrXirStatus class_stage_parent_body(const XrXirModule *module,ClassStageP
         if(op->op==XR_XIR_JUMP || op->op==XR_XIR_BRANCH || op->op==XR_XIR_INVOKE ||
             op->op==XR_XIR_INVOKE_INDIRECT)return XR_XIR_UNSUPPORTED;
         if(op->op==XR_XIR_RETURN && (i+1!=body->instruction_count || calls!=1))return XR_XIR_BAD_TYPE;
-        if(!calls && (op->op==XR_XIR_LOCAL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE))return XR_XIR_UNSUPPORTED;
+        if(!calls && (xr_xir_op_writes_local(body,op) || op->op==XR_XIR_CELL_LOCAL_WRITE))return XR_XIR_UNSUPPORTED;
         if(xr_xir_op_references_function(op->op) && op->immediate==parent.helper) {
             if(op->op!=XR_XIR_CALL || ++calls!=1)return XR_XIR_BAD_TYPE;
             call=i;

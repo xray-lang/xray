@@ -221,7 +221,7 @@ static bool source_array_remove_call(SourceContext *ctx, SourceNode *node, Sourc
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_GET, element_type,
             {array.id, recipe == SOURCE_ARRAY_POP ? last.id : zero.id}, {0}, 0, {0}}, &removed) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_NULLABLE_SOME, result_type, {removed.id}, {0}, 0, {0}}, &some) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_WRITE, XR_XIR_UNIT, {result_store.id, some.id}, {0}, 0, {0}}, NULL))
+        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {result_store.id, some.id}, {0}, 0, {0}}, NULL))
         return false;
     SourceCounter counter;
     SourceValue first = recipe == SOURCE_ARRAY_POP ? zero : one;
@@ -271,7 +271,7 @@ static bool source_array_resize_call(SourceContext *ctx, SourceNode *node, Sourc
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, count_cell, {length.id}, {0}, 0, {0}}, &bound_store) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LT_INT, XR_XIR_BOOL, {old_length.id, length.id}, {0}, 0, {0}}, &shorter) ||
         !source_guard_open(ctx, shorter, false, &limit) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_WRITE, XR_XIR_UNIT, {bound_store.id, old_length.id}, {0}, 0, {0}}, NULL) ||
+        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {bound_store.id, old_length.id}, {0}, 0, {0}}, NULL) ||
         !source_guard_close(ctx, &limit) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, XR_XIR_I64, {bound_store.id}, {0}, 0, {0}}, &bound)) return false;
     SourceCounter counter;

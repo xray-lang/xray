@@ -23,8 +23,8 @@ static bool lower_set_read(LowerFunction *f,uint32_t block,XrLirValue receiver,X
 static bool lower_set_instruction(LowerFunction *f,uint32_t block,uint32_t index,bool *handled) {
     Lower *c=f->owner;const XrXirInstruction *op=&f->source->instructions[index];
     uint32_t result=f->source->parameter_count+index;*handled=false;
-    if(op->op==XR_XIR_CELL_PLACE || op->op==XR_XIR_PLACE_WRITE ||
-        (op->op==XR_XIR_PLACE_READ && !lower_state_read(f->source,op))) {
+    if(op->op==XR_XIR_CELL_PLACE || ((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) &&
+        !lower_state_read(f->source,op) && !lower_state_write(f->source,op))) {
         XrXirType type=op->op==XR_XIR_PLACE_WRITE?xr_xir_operand_type(f->source,op->args[0]):op->type;
         if(!lower_set_type(c,type))return true;
         *handled=true;

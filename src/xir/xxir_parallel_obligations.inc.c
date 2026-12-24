@@ -50,7 +50,8 @@ static bool xir_parallel_pure_scalar(const XrXirFunction *function, const XrXirI
         XrXirType type = xr_xir_operand_type(function, op->args[0]);
         return type == XR_XIR_BOOL || type == XR_XIR_RUNE || xr_xir_type_is_number(type);
     }
-    case XR_XIR_PLACE_READ: return xr_xir_op_reads_local(function, op);
+    case XR_XIR_PLACE_READ: case XR_XIR_PLACE_WRITE:
+        return xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_FLOAT:
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_CONVERT_NUMBER:
     case XR_XIR_NEG_FLOAT:
@@ -64,7 +65,7 @@ static bool xir_parallel_pure_scalar(const XrXirFunction *function, const XrXirI
     case XR_XIR_AND_INT: case XR_XIR_OR_INT: case XR_XIR_XOR_INT:
     case XR_XIR_SHL_INT: case XR_XIR_SHR_INT:
     case XR_XIR_PHI: case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_RETURN:
-    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_WRITE:
+    case XR_XIR_LOCAL_NEW:
         return true;
     default: return false;
     }

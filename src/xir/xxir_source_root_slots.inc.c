@@ -55,7 +55,7 @@ static bool source_root_slots_prepare(SourceContext *ctx) {
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             const XrXirInstruction *op = &ctx->functions[f].instructions[i];
-            if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_CELL_WRITE) ++count;
+            if (op->op == XR_XIR_SLOT_INIT || xr_xir_op_writes_cell(&ctx->functions[f], op)) ++count;
             else if (op->op == XR_XIR_SLOT_GROUP_INIT) count += op->args[1];
         }
     if (count > UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BUDGET,"slot value flow count exhausted");
@@ -89,7 +89,7 @@ static bool source_root_slots_prepare(SourceContext *ctx) {
                 uint32_t value;
                 if (!source_root_slot_initial(ctx,f,slot,op->args[0],&value) ||
                     !source_root_slot_link(ctx,flow,f,slot,value,&at)) return false;
-            } else if (op->op == XR_XIR_CELL_WRITE) {
+            } else if (xr_xir_op_writes_cell(body, op)) {
                 uint32_t slot = source_root_slot_owner(ctx,f,op->args[0]);
                 if (ctx->diagnostic.status != XR_XIR_OK) return false;
                 if (slot == UINT32_MAX) continue;

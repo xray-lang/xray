@@ -939,7 +939,7 @@ static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t targe
         const XrXirInstruction *op = &f->instructions[i];
         if (op->type != XR_XIR_I64 && op->type != XR_XIR_BOOL && op->type != XR_XIR_UNIT) return false;
         switch (op->op) {
-        case XR_XIR_PLACE_READ: case XR_XIR_CELL_WRITE:
+        case XR_XIR_PLACE_READ: case XR_XIR_PLACE_WRITE:
             if (op->args[0] != 0) return false;
             break;
         case XR_XIR_BRANCH: case XR_XIR_JUMP:
@@ -1427,8 +1427,6 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         return effect_check_alias(build, row.contents + array,
             effect_check_value(build, f, function->operands[op->args[0] + 2]));
     }
-    case XR_XIR_LOCAL_WRITE:
-        return effect_check_copy(build, f, effect_check_value(build, f, op->args[0]), op->args[1]);
     case XR_XIR_PHI:
         if (op->args[0] > function->operand_count || op->args[1] > function->operand_count - op->args[0] ||
             op->args[1] % 2) return false;
@@ -1445,9 +1443,9 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         return input != UINT32_MAX && effect_check_alias(build,
             row.contents + function->parameter_count + i, input);
     }
-    case XR_XIR_CELL_WRITE: case XR_XIR_CELL_STRING_APPEND:
-    case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_PLACE_WRITE:
-    {
+    case XR_XIR_CELL_STRING_APPEND: case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_PLACE_WRITE: {
+        if (xr_xir_op_writes_local(function, op))
+            return effect_check_copy(build, f, effect_check_value(build, f, op->args[0]), op->args[1]);
         uint32_t cell = effect_check_value(build, f, op->args[0]);
         uint32_t input = effect_check_value(build, f, op->args[1]);
         return cell != UINT32_MAX && input != UINT32_MAX &&

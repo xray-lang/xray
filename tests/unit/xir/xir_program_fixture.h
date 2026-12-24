@@ -67,7 +67,7 @@ static XrXirArtifact *program_fixture_checked(const XrXirCompileContext *context
         {XR_XIR_PLACE_READ, XR_XIR_STRING, {6}, {0}, 0, {0}},
         {XR_XIR_OUTPUT, XR_XIR_UNIT, {7}, {0}, 1, {0}},
         {XR_XIR_CONST_STRING, XR_XIR_STRING, {0}, {0}, 3, {0}},
-        {XR_XIR_CELL_WRITE, XR_XIR_UNIT, {6,9}, {0}, 0, {0}},
+        {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {6,9}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {2}, {0}, 0, {0}}
     };
     XrXirInstruction get_string[] = {

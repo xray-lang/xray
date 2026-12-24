@@ -95,13 +95,13 @@ static void stage_fixture(StageFixture *f) {
     for(uint32_t i=0;i<3;++i)ops[i]=(XrXirInstruction){.op=XR_XIR_LOCAL_UNINIT,.type=XR_XIR_I64};
     ops[3]=(XrXirInstruction){.op=XR_XIR_CALL,.type=(XrXirType)STAGE_BASE_TUPLE,.args={0,1},.immediate=BASE_HELPER};
     ops[4]=(XrXirInstruction){.op=XR_XIR_TUPLE_FIELD,.type=XR_XIR_I64,.args={4}};
-    ops[5]=(XrXirInstruction){.op=XR_XIR_LOCAL_WRITE,.args={1,5}};
+    ops[5]=(XrXirInstruction){.op=XR_XIR_PLACE_WRITE,.args={1,5}};
     ops[6]=(XrXirInstruction){.op=XR_XIR_TUPLE_FIELD,.type=XR_XIR_I64,.args={4},.immediate=1};
-    ops[7]=(XrXirInstruction){.op=XR_XIR_LOCAL_WRITE,.args={2,7}};
+    ops[7]=(XrXirInstruction){.op=XR_XIR_PLACE_WRITE,.args={2,7}};
     ops[8]=(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7};
-    ops[9]=(XrXirInstruction){.op=XR_XIR_LOCAL_WRITE,.args={1,9}};
+    ops[9]=(XrXirInstruction){.op=XR_XIR_PLACE_WRITE,.args={1,9}};
     ops[10]=(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=35};
-    ops[11]=(XrXirInstruction){.op=XR_XIR_LOCAL_WRITE,.args={3,11}};
+    ops[11]=(XrXirInstruction){.op=XR_XIR_PLACE_WRITE,.args={3,11}};
     for(uint32_t i=0;i<3;++i)ops[12+i]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={i+1}};
     ops[15]=(XrXirInstruction){.op=XR_XIR_TUPLE_NEW,.type=(XrXirType)STAGE_CHILD_TUPLE,.args={1,3}};
     ops[16]=(XrXirInstruction){.op=XR_XIR_RETURN,.args={16}};
@@ -275,7 +275,7 @@ static void stage_transition(StageFixture *f) {
         if(!(table->declarations?table->declarations[owner].parent:table->identities[owner].parent))continue;
         XrXirInstruction *ops=(XrXirInstruction *)module->functions[fn].instructions;
         for(uint32_t i=0;i<module->functions[fn].instruction_count;++i)
-            if(ops[i].op==XR_XIR_LOCAL_WRITE) {
+            if(ops[i].op==XR_XIR_PLACE_WRITE) {
                 XrXirOp original=ops[i].op;ops[i].op=XR_XIR_CELL_LOCAL_WRITE;
                 CHECK(stage_verify(module,NULL)==XR_XIR_BAD_STRUCTURE);
                 ops[i].op=original;attacked=true;break;

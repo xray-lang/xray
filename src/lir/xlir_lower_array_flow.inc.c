@@ -95,7 +95,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                     XrXirType payload = xr_xir_cell_element(c->source->types, xr_xir_operand_type(source, value));
                     bool callable = xr_xir_type_is_callable(c->source->types, payload);
                     if (a || (!lower_cell_read(source, op) && op->op != XR_XIR_RELEASE &&
-                        (callable || (!lower_cell_write(op->op) &&
+                        (callable || (!xr_xir_op_writes_cell(source, op) &&
                             op->op != XR_XIR_CELL_STRING_APPEND && op->op != XR_XIR_CELL_PLACE))))
                         f->promoted_arrays[value] = 0;
                 }

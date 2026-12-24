@@ -73,7 +73,7 @@ static void array_checked_cases(void) {
             put32(packet.bytes + entry + 12 * 40 + 12, 0);
         }
         if (attack == 13) {
-            put32(packet.bytes + entry + 12 * 40, XR_XIR_CELL_WRITE);
+            put32(packet.bytes + entry + 12 * 40, XR_XIR_PLACE_WRITE);
             put32(packet.bytes + entry + 12 * 40 + 4, XR_XIR_UNIT);
             put32(packet.bytes + entry + 12 * 40 + 8, 4);
             put32(packet.bytes + entry + 12 * 40 + 12, 5);

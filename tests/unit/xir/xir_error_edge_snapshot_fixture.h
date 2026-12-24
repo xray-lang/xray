@@ -33,7 +33,7 @@ typedef struct EdgeFixture {
 /* A cleanup runs in its own block between the exit and its continuation. */
 static void ee_cleanup_fixture(EdgeFixture *f, bool snapshot) {
     f->subject[5]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
-    f->subject[6]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={3,7}};
+    f->subject[6]=(XrXirInstruction){.op=XR_XIR_PLACE_WRITE,.args={3,7}};
     f->subject[7]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={2}};
     f->subject[8]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=(XrXirType)EE_ENUM,.args={3}};
     f->subject[9]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:10u}};
@@ -48,7 +48,7 @@ static void ee_cleanup_error_fixture(EdgeFixture *f, bool snapshot) {
     f->subject[6]=(XrXirInstruction){.op=XR_XIR_INVOKE_ERROR,.type=XR_XIR_ERROR,.immediate=4};
     f->subject[7]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={3}};
     f->subject[8]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
-    f->subject[9]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={3,10}};
+    f->subject[9]=(XrXirInstruction){.op=XR_XIR_PLACE_WRITE,.args={3,10}};
     f->subject[10]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={4}};
     f->subject[11]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=(XrXirType)EE_ENUM,.args={3}};
     f->subject[12]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?8u:13u}};
@@ -151,7 +151,7 @@ static void ee_fixture(EdgeFixture *f, EdgeCase mode, bool snapshot) {
         f->functions[2]=f->functions[0];f->functions[2].name="pure";
         f->subject[5]=(XrXirInstruction){.op=XR_XIR_CALL,.immediate=2};
         f->subject[6]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
-        f->subject[7]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={4,8}};
+        f->subject[7]=(XrXirInstruction){.op=XR_XIR_PLACE_WRITE,.args={4,8}};
         f->subject[8]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=(XrXirType)EE_ENUM,.args={3}};
         f->subject[9]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:10u}};
         f->blocks[1].count=5;f->functions[1].instruction_count=10;

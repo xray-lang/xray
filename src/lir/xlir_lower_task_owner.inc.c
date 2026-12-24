@@ -185,8 +185,8 @@ static bool lower_task_step(LowerFunction *f, uint32_t b, uint32_t i, uint32_t *
         if (f->owner->source->declarations->slots[op->immediate].mutable) return true;
     } else if (op->op == XR_XIR_LOCAL_UNINIT) {
         return true;
-    } else if (lower_state_new(op->op) || lower_state_write(op->op)) {
-        bool write = lower_state_write(op->op);
+    } else if (lower_state_new(op->op) || lower_state_write(f->source, op)) {
+        bool write = lower_state_write(f->source, op);
         uint32_t stored = op->args[write ? 1 : 0], cell = write ? op->args[0] : result, before = 0;
         if ((made = tasks->made[stored]) == 0) return true;
         if (lower_store_takes(op->op) && !lower_task_unname(f, held, stored, &before)) return false;

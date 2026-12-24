@@ -52,7 +52,7 @@ static bool source_binding_accessor(SourceContext *ctx,const SourceName *symbol,
     } else if(write) {
         SourceValue cell={0};XrXirType physical=ctx->slots[symbol->index].type;
         if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SLOT_LOAD,physical,{0},{0},symbol->index,{0}},&cell) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_WRITE,XR_XIR_UNIT,{cell.id,0},{0},0,{0}},NULL) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{cell.id,0},{0},0,{0}},NULL) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;
         ctx->returned=true;if(!finish_body(ctx))return false;
     } else if(!source_binding_reader_body(ctx,symbol))return false;

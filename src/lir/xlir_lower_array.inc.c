@@ -211,7 +211,8 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         return true;
     if (op->op == XR_XIR_CELL_PLACE)
         return lower_value(f, op->args[0], &f->values[result]);
-    if (op->op == XR_XIR_PLACE_WRITE || (op->op == XR_XIR_PLACE_READ && !lower_state_read(f->source, op))) {
+    if ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
+        !lower_state_read(f->source, op) && !lower_state_write(f->source, op)) {
         XrLirValue args[2] = {{0}};
         uint32_t cell = f->array_places ? f->array_places[op->args[0]] : UINT32_MAX;
         if (cell != UINT32_MAX) {

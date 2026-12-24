@@ -131,7 +131,7 @@ static uint32_t source_recipe_value_count(SourceContext *ctx, const XrXirInstruc
     if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE)
         return xr_xir_slot_payload_operands(ctx->slots, ctx->slot_count, op);
     if (xr_xir_op_makes_cell(op->op)) return xr_xir_cell_payload_operands(&ctx->types, op->type, op->op);
-    if (op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE) {
+    if (op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE) {
         const SourceFunction *body = &ctx->bodies[ctx->function];
         const XrXirFunction *function = &ctx->functions[ctx->function];
         uint32_t cell = op->args[0], recipe = cell - function->parameter_count;
@@ -409,7 +409,8 @@ static bool source_release_lends(SourceReleases *r, uint32_t recipe) {
             if (!source_release_lend(r, r->body->operands[op->args[0] + a], result)) return false;
         return true;
     }
-    if (count == 2 && (op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_LOCAL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE))
+    if (count == 2 && (op->op == XR_XIR_CELL_LOCAL_WRITE || (op->op == XR_XIR_PLACE_WRITE &&
+            source_recipe_place_kind(r->ctx, ids[0]) <= XR_XIR_PLACE_LOCAL)))
         return !r->lent[ids[1]] || source_release_lend(r, ids[1], ids[0]);
     bool views = source_release_views(r, op->type);
     for (uint32_t a = 0; a < count; ++a)
@@ -465,8 +466,8 @@ static uint32_t source_release_bit(const SourceReleases *r, const SourceOwner *v
 }
 
 static bool source_release_fills(const SourceOwner *value, const XrXirInstruction *op) {
-    return value && value->cell && (op->op == XR_XIR_CELL_WRITE ||
-        op->op == XR_XIR_CELL_LOCAL_WRITE || op->op == XR_XIR_LOCAL_WRITE) && op->args[0] == value->id;
+    return value && value->cell && (op->op == XR_XIR_PLACE_WRITE ||
+        op->op == XR_XIR_CELL_LOCAL_WRITE) && op->args[0] == value->id;
 }
 
 /* Whether block B can stop at a wait while it holds VALUE from recipe FROM on

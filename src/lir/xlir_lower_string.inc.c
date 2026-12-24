@@ -19,12 +19,12 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
     uint32_t parameters = source->parameter_count;
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
-        if (op->op != XR_XIR_CELL_WRITE && op->op != XR_XIR_CELL_STRING_APPEND) continue;
+        if (op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_CELL_STRING_APPEND) continue;
         uint32_t binding = op->args[0], cell = f->cell_for[binding];
         if (!f->promoted_arrays[binding] || cell == UINT32_MAX || f->cell_types[cell] != XR_LIR_STRING) continue;
         uint32_t previous = last_write[cell];
         last_write[cell] = i + 1;
-        if (op->op != XR_XIR_CELL_WRITE || op->args[1] < parameters + block->first || op->args[1] >= parameters + i) continue;
+        if (op->op != XR_XIR_PLACE_WRITE || op->args[1] < parameters + block->first || op->args[1] >= parameters + i) continue;
         uint32_t at = op->args[1] - parameters;
         const XrXirInstruction *concat = &source->instructions[at];
         if (concat->op != XR_XIR_CONCAT_STRING || uses[parameters + at] != 1 || xr_xir_next_operation(source, at + 1) != i ||
@@ -41,7 +41,7 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
     }
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
-        if (op->op != XR_XIR_CELL_WRITE && op->op != XR_XIR_CELL_STRING_APPEND) continue;
+        if (op->op != XR_XIR_PLACE_WRITE && op->op != XR_XIR_CELL_STRING_APPEND) continue;
         uint32_t cell = f->cell_for[op->args[0]];
         if (cell != UINT32_MAX) last_write[cell] = 0;
     }

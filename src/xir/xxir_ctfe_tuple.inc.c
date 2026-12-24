@@ -32,7 +32,7 @@ static XrXirCtfeStatus ctfe_value_type_admit(ScalarRun *run,CtfeOwnedState *stat
 }
 static bool ctfe_tuple_opcode(XrXirOp op) { return op==XR_XIR_TUPLE_NEW || op==XR_XIR_TUPLE_FIELD; }
 static XrXirCtfeStatus ctfe_tuple_flow_admit(ScalarRun *run,const XrXirInstruction *op,CtfeOwnedState *state) {
-    if (op->op==XR_XIR_LOCAL_WRITE)
+    if (xr_xir_op_writes_local(run->function,op))
         return ctfe_value_type_admit(run,state,xr_xir_operand_type(run->function,op->args[0]));
     if (op->op!=XR_XIR_JUMP && op->op!=XR_XIR_BRANCH) return XR_XIR_CTFE_OK;
     uint32_t edge=op->op==XR_XIR_BRANCH && !xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]])?1u:0u;

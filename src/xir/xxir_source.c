@@ -477,6 +477,7 @@ static bool source_union_member_value(SourceContext *,SourceValue,XrXirType,Sour
 static bool source_path_prelude_type(SourceContext *,XrXirType *);
 static bool source_hir_binding_receive(SourceContext *,const SourceName *,XrXirTypedBodyBinding *);
 static bool source_hir_binding_register(SourceContext *,SourceName *,XrXirTypedBodyBinding *);
+static XrXirPlaceKind source_recipe_place_kind(const SourceContext *,uint32_t);
 static bool source_recipe_record(SourceContext *,XrXirInstruction,SourceValue *);
 static bool source_recipe_group(SourceContext *,XrXirInstruction,const SourceValue *,uint32_t,SourceValue *);
 static XrXirTypedBodyStorage source_hir_storage(const SourceName *symbol) {
@@ -1139,6 +1140,13 @@ static bool begin_block(SourceContext *ctx) {
     --ctx->remaining_blocks; ctx->returned = false; return true;
 }
 #include "xxir_source_debug_bindings.inc.c"
+/* The kind of the place that a value of the current body names. */
+static XrXirPlaceKind source_recipe_place_kind(const SourceContext *ctx, uint32_t value) {
+    uint32_t parameters = ctx->functions[ctx->function].parameter_count;
+    const SourceFunction *body = &ctx->bodies[ctx->function];
+    return value < parameters || value - parameters >= body->count ? XR_XIR_PLACE_NONE :
+        xr_xir_place_op_kind(body->recipes[value - parameters].instruction.op);
+}
 static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, SourceValue *result) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     XrXirTypedBodyScope lexical_scope = {0};
@@ -1186,7 +1194,8 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
             if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
                 body->recipes[input - parameters].root.peer = own;
         }
-    } else if (xr_xir_op_makes_cell(op.op) || op.op == XR_XIR_CELL_WRITE) {
+    } else if (xr_xir_op_makes_cell(op.op) ||
+        (op.op == XR_XIR_PLACE_WRITE && source_recipe_place_kind(ctx, op.args[0]) == XR_XIR_PLACE_NONE)) {
         bool construct=xr_xir_op_makes_cell(op.op);
         uint32_t input = op.args[construct?0:1], parameters = ctx->functions[ctx->function].parameter_count;
         if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
@@ -2629,7 +2638,7 @@ static bool source_logic(SourceContext *ctx, SourceNode *node, SourceValue *valu
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {left.id, 0}, {0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
     if (!expression(ctx, form.right, &right)) return false;
     if (!source_boolean_check(ctx,node,typed.operation,&right,&typed)) return false;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LOCAL_WRITE, XR_XIR_UNIT, {place.id, right.id}, {0}, 0, {0}}, NULL)) return false;
+    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {place.id, right.id}, {0}, 0, {0}}, NULL)) return false;
     uint32_t join = body->block_count;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {join, 0}, 0, {0}}, NULL) || !begin_block(ctx)) return false;
     bool conjunction = source_operator(node) == XR_HIR_AND;

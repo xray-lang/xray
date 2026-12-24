@@ -114,7 +114,7 @@ static bool source_root_cell(SourceContext *ctx, uint32_t f, uint32_t i, bool *c
     for (uint32_t a = 0; a < body->instruction_count; ++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirInstruction *write = &body->instructions[a];
-        if (write->op == XR_XIR_CELL_WRITE && write->args[0] == id &&
+        if (write->op == XR_XIR_PLACE_WRITE && write->args[0] == id &&
             !source_root_join_type(ctx,common,source_root_operand(ctx,f,
                 source_root_join_origin(ctx,f,write->args[1])),&common)) return false;
     }
@@ -123,7 +123,7 @@ static bool source_root_cell(SourceContext *ctx, uint32_t f, uint32_t i, bool *c
     for (uint32_t a = 0; a < body->instruction_count; ++a) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirInstruction *write = &body->instructions[a];
-        if (write->op == XR_XIR_CELL_WRITE && write->args[0] == id &&
+        if (write->op == XR_XIR_PLACE_WRITE && write->args[0] == id &&
             !source_root_copy_bound(ctx,f,write->args[1],common,changed))
             return source_fail(ctx,NULL,ctx->diagnostic.status == XR_XIR_OK ? XR_XIR_BAD_TYPE : ctx->diagnostic.status,
                 "inferred cell write cannot share its bound");

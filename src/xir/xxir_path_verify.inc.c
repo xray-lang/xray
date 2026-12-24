@@ -31,6 +31,12 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
             xr_xir_cell_element(context->module->types, parent) != op->type) return XR_XIR_BAD_TYPE;
         return value_use(function, graph, index, op->args[0], parent);
     }
+    if (xr_xir_op_writes_cell(function, op)) {
+        if (!xr_xir_type_is_cell(context->module->types, parent)) return XR_XIR_BAD_TYPE;
+        XrXirStatus status = value_use(function, graph, index, op->args[0], parent);
+        return status != XR_XIR_OK || xr_xir_cell_is_unit(context->module->types, parent) ? status :
+            role_operand(function, graph, context, index, 1, xr_xir_cell_element(context->module->types, parent));
+    }
     if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
     XrXirStatus status = role_operand(function, graph, context, index, 0, parent);
     if (status != XR_XIR_OK) return status;

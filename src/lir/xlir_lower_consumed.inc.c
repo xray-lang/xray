@@ -76,7 +76,7 @@ static bool lower_consumed_use(const Lower *c, uint32_t function, uint32_t instr
     const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
     switch (op->op) {
     case XR_XIR_CELL_NEW: return a == 0;
-    case XR_XIR_CELL_WRITE: return a == 1;
+    case XR_XIR_PLACE_WRITE: return a == 1 && xr_xir_op_writes_cell(&c->source->functions[function], op);
     case XR_XIR_RETURN: case XR_XIR_PHI: return true;
     case XR_XIR_CALL: {
         if (!lower_direct_call(c, function, instruction)) return false;

@@ -130,7 +130,6 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_STRUCT_SET:
     case XR_XIR_COPY:
     case XR_XIR_LOCAL_NEW:
-    case XR_XIR_LOCAL_WRITE:
     case XR_XIR_LOCAL_UNINIT:
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
     case XR_XIR_VIEW_LEN: case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_END:
@@ -139,7 +138,6 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_CELL_NEW_TAKE:
     case XR_XIR_CELL_TAKE:
     case XR_XIR_VALUE_TAKE:
-    case XR_XIR_CELL_WRITE:
     case XR_XIR_CELL_LOCAL_WRITE:
     case XR_XIR_CELL_PLACE:
     case XR_XIR_CELL_PROJECT:

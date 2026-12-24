@@ -236,7 +236,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         if(decl.direct_borrowed)return body_binding_failure(reason,"direct borrowed local cannot be reassigned");
         if(input->value!=decl.logical)return body_binding_failure(reason,input->type_failure?input->type_failure:"binding write changes its logical type");
         if(!decl.rebindable||decl.construction||(!local&&!slot))return body_binding_failure(reason,"mutable Cell owner required");
-        action.operation=XR_XIR_CELL_WRITE;break;
+        action.operation=XR_XIR_PLACE_WRITE;break;
     case XR_XIR_TYPED_BINDING_CELL:
         if(decl.direct_borrowed)return body_binding_failure(reason,"direct borrowed local cannot expose a Cell");
         if(!decl.rebindable||decl.construction)return body_binding_failure(reason,"mutable Cell owner required");
@@ -288,7 +288,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     if(!record->foreign_slot&&(action.operation==XR_XIR_SLOT_LOAD||action.operation==XR_XIR_SLOT_INIT)) {
         record->has_immediate=true;record->expected_immediate=owned.location;
     }
-    if(!slot&&(action.operation==XR_XIR_PLACE_READ||action.operation==XR_XIR_CELL_WRITE||
+    if(!slot&&(action.operation==XR_XIR_PLACE_READ||action.operation==XR_XIR_PLACE_WRITE||
         action.operation==XR_XIR_CELL_TAKE||action.operation==XR_XIR_VALUE_TAKE)) {
         record->has_operand=true;record->source_operand=owned.location;
     }

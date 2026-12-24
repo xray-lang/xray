@@ -118,7 +118,7 @@ static bool source_constructor_store(SourceContext *ctx, uint32_t field, SourceV
     XrXirType receiver, storage;
     if (!source_constructor_field_owner(ctx, &receiver) || !source_constructor_storage_type(ctx, receiver, field, &storage)) return false;
     XrXirOp op = xr_xir_type_is_cell(&ctx->types, storage) ?
-        (body->constructor_captured ? XR_XIR_CELL_WRITE : XR_XIR_CELL_LOCAL_WRITE) : XR_XIR_LOCAL_WRITE;
+        (body->constructor_captured ? XR_XIR_PLACE_WRITE : XR_XIR_CELL_LOCAL_WRITE) : XR_XIR_PLACE_WRITE;
     return source_recipe_record(ctx, (XrXirInstruction) {op, XR_XIR_UNIT, {body->constructor_places[field], value.id}, {0}, 0, {0}}, NULL);
 }
 static bool source_constructor_field(SourceContext *ctx, SourceNode *node, const char *name,

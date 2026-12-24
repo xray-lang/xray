@@ -52,7 +52,7 @@ static void path_array_checked_cases(void) {
     XrXirTypes types = {nodes,2,NULL, NULL}; XrXirType parameter = (XrXirType)257;
     const XrXirInstruction original[] = {
         {XR_XIR_LOCAL_UNINIT,(XrXirType)257,{0},{0},0,{0}},
-        {XR_XIR_LOCAL_WRITE,XR_XIR_UNIT,{1,0},{0},0,{0}},
+        {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{1,0},{0},0,{0}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},
         {XR_XIR_INDEX_PLACE,(XrXirType)256,{1,3},{0},0,{0}},
         {XR_XIR_INDEX_PLACE,XR_XIR_I64,{4,3},{0},0,{0}},

@@ -777,7 +777,8 @@ static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
             const XrXirInstruction *op=&body->instructions[i];
             if (op->op==XR_XIR_RUNE_TO_INTEGER && op->type==XR_XIR_I64) ++keys;
             if (op->op==XR_XIR_ARRAY_SET) ++swaps;
-            if (op->op==XR_XIR_PLACE_WRITE) ++publications;
+            if (op->op==XR_XIR_PLACE_WRITE &&
+                xr_xir_type_is_array(module->types,xr_xir_operand_type(body,op->args[1]))) ++publications;
         }
     }
     CHECK(keys==2 && swaps==2 && publications==1);
