@@ -334,7 +334,17 @@ static XrXirStatus storage_capture_collect(StorageCaptureWalk *walk, const XirSt
         XirStorageValuePoint use = *point;
         use.reference = item.reference;
         XirStorageReference proxy;
+        uint32_t saved_remainder = flow->request_remainder;
         XrXirStatus status = xir_storage_flow_point_value(flow, &use, &proxy);
+        if (status == XR_XIR_UNRESOLVED && item.storable) {
+            /* A stored closure keeps a function value of a call that has ended.
+             * What published the closure has checked that value too. */
+            flow->request_remainder = saved_remainder;
+            status = storage_capture_external(walk, (XirStorageReference){
+                point->function,item.proxy,XIR_EXECUTION_CURRENT_ENVIRONMENT});
+            if (status != XR_XIR_OK) return status;
+            continue;
+        }
         if (status != XR_XIR_OK) return status;
         walk->current_proxy = proxy;
         walk->current_reference = item.reference;
