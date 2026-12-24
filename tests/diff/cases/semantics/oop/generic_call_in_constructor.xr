@@ -1,0 +1,165 @@
+// anchor: generic-call-in-constructor
+// A constructor body may call generic functions like any other body. The type
+// arguments of those calls belong to the body and do not make the constructor
+// itself generic.
+
+enum Fault { Negative }
+
+fn same<T>(value: T) -> T { return value }
+
+fn second<A, B>(first: A, value: B) -> B {
+    print("second")
+    return value
+}
+
+fn checked<T>(value: T, ok: bool) throws(Fault) -> T {
+    if (!ok) { throw Fault.Negative }
+    return value
+}
+
+// Explicit and inferred type arguments, with and without a default value.
+class Explicit {
+    n: i64
+    init() { this.n = same<i64>(1) }
+}
+
+class Inferred {
+    n: i64 = 0
+    init(value: i64) { this.n = same(value) }
+}
+
+class ThroughLocal {
+    n: i64
+    init(value: i64) {
+        const kept = same(value)
+        this.n = kept
+    }
+}
+
+// Several calls in one body, with different type arguments and owned results.
+class Several {
+    n: i64
+    name: string
+    items: Array<i64>
+    init(n: i64, name: string) {
+        this.n = same(n) + same<i64>(1)
+        this.name = second<i64, string>(n, name) + same("!")
+        this.items = second(name, same([n, n + 1]))
+    }
+}
+
+class Branches {
+    n: i64
+    init(value: i64) {
+        if (value < 0) { this.n = same(0 - value) } else { this.n = same(value) }
+    }
+}
+
+// A default field value and a default parameter call the function as well.
+class Defaults {
+    n: i64 = same<i64>(6)
+    k: i64
+    init(k: i64 = same<i64>(7)) { this.k = same(k) }
+}
+
+// The parent, the child, and a class between them each make their own calls.
+class Root {
+    n: i64
+    init(value: i64) { this.n = same(value) }
+}
+
+class Middle extends Root {
+    m: i64
+    init(value: i64) {
+        super(same(value + 1))
+        this.m = same(value)
+    }
+}
+
+class Leaf extends Middle {
+    label: string
+    init(value: i64) {
+        super(value)
+        this.label = second(value, "leaf")
+    }
+}
+
+class PlainChild extends Root {
+    m: i64
+    init(value: i64) {
+        super(value)
+        this.m = value * 2
+    }
+}
+
+class GenericChild extends PlainChild {
+    tail: Array<string>
+    init(value: i64) {
+        super(value)
+        this.tail = same(["a", "b"])
+    }
+}
+
+// A generic function that can throw.
+class Tried {
+    n: i64
+    name: string
+    init(value: i64, name: string) {
+        this.n = try! checked(value, value >= 0)
+        this.name = try! checked<string>(name, true)
+    }
+}
+
+// The constructor of a generic class, and a constructor that builds one.
+class Box<T> {
+    value: T
+    init(value: T) { this.value = same<T>(value) }
+}
+
+class Holder {
+    n: i64
+    name: string
+    init(n: i64, name: string) {
+        this.n = Box<i64>(n).value
+        this.name = Box(name).value
+    }
+}
+
+class Picker {
+    base: i64
+    init() { this.base = 0 }
+    pick<T>(value: T) -> T { return value }
+}
+
+class Picked {
+    n: i64
+    init(value: i64) { this.n = Picker().pick<i64>(value) }
+}
+
+fn main() {
+    print(Explicit().n, Inferred(2).n, ThroughLocal(3).n)
+
+    const several = Several(4, "four")
+    print(several.n, several.name, several.items)
+    print(Branches(-5).n, Branches(5).n)
+
+    const defaults = Defaults()
+    print(defaults.n, defaults.k, Defaults(8).k)
+
+    const middle = Middle(10)
+    print(middle.n, middle.m)
+    const leaf = Leaf(20)
+    print(leaf.n, leaf.m, leaf.label)
+    const child = GenericChild(30)
+    print(child.n, child.m, child.tail)
+
+    const tried = Tried(40, "forty")
+    print(tried.n, tried.name)
+
+    print(Box<i64>(50).value, Box("fifty").value)
+    const holder = Holder(60, "sixty")
+    print(holder.n, holder.name)
+    print(Picked(70).n)
+}
+
+main()

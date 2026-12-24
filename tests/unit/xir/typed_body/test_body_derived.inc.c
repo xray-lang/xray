@@ -73,9 +73,7 @@ static DerivedProbe derived_attempt(const XrXirCompileContext *compile,size_t po
 }
 /* The producer is retired before two consumers share its relocated helper.
  * A library that never emitted a stage cannot acquire one by re-import. */
-static void derived_library(const XrXirCompileContext *compile,bool staged) {
-    const char *owner=staged?"export class Base{n:i64\ninit(){this.n=41}}\n":
-        "export class Base{n:i64=41}\n";
+static void derived_library(const XrXirCompileContext *compile,const char *owner,bool staged) {
     static const char consumer[]="import { Base } from \"./derived-base\"\n"
         "class Left extends Base{a:i64=1}\nclass Right extends Base{b:i64=2}\n"
         "print(Left().n,Right().n)\n";
@@ -114,8 +112,10 @@ static void derived_failures(void) {
     for(size_t point=0;point<probe.allocations;++point)(void)derived_attempt(&compile,point,0,false);
     for(size_t n=1;n<=32;++n)(void)derived_attempt(&compile,SIZE_MAX,n*probe.polls/32,false);
     (void)derived_attempt(&compile,SIZE_MAX,0,true);
-    derived_library(&compile,true);
-    derived_library(&compile,false);
+    derived_library(&compile,"export class Base{n:i64\ninit(){this.n=41}}\n",true);
+    derived_library(&compile,"fn keep<T>(value:T)->T{return value}\n"
+        "export class Base{n:i64\ninit(){this.n=keep<i64>(41)}}\n",true);
+    derived_library(&compile,"export class Base{n:i64=41}\n",false);
     xr_compile_resources_release(resources);
     CHECK(!physical_live&&!physical_bytes);
     printf("Implicit derived constructors: %zu allocation failures, 32 cancellations, retry PASS\n",probe.allocations);

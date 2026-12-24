@@ -1,0 +1,21 @@
+// Fixture module: exported classes whose constructors call a generic function
+// that this module keeps to itself.
+
+fn keep<T>(value: T) -> T { return value }
+
+export class Named {
+    name: string
+    size: i64
+    init(name: string) {
+        this.name = keep(name)
+        this.size = keep<i64>(len(name))
+    }
+}
+
+export class Counted extends Named {
+    items: Array<i64>
+    init(name: string, count: i64) {
+        super(keep(name))
+        this.items = keep([count, count + 1])
+    }
+}

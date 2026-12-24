@@ -36,7 +36,10 @@ XR_FUNC XrXirStatus xir_compile_class_stage_signature(const XrXirModule *module,
         a->consume_parameter_count!=b->consume_parameter_count || a->error_type!=b->error_type ||
         (a->parameter_count && (!a->parameters || !b->parameters)) ||
         (a->consume_parameter_count && (!a->consume_parameters || !b->consume_parameters)) ||
-        (module->generics && (module->generics[helper].parameter_count || module->generics[helper].argument_count ||
+        /* Type arguments belong to the calls a body makes. The helper holds the
+         * source constructor's body and may make generic calls; the wrapper
+         * makes one plain call and has none. Neither is itself generic. */
+        (module->generics && (module->generics[helper].parameter_count ||
             module->generics[constructor].parameter_count || module->generics[constructor].argument_count)))return XR_XIR_BAD_TYPE;
     for(uint32_t p=0;p<a->parameter_count;++p)
         if(a->parameters[p]!=b->parameters[p] || xr_xir_type_is_cell(module->types,a->parameters[p]))return XR_XIR_BAD_TYPE;

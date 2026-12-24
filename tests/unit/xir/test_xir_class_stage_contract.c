@@ -34,6 +34,7 @@ typedef struct StageFixture {
     XrXirDefaultBinding default_record;XrXirDefaultTable defaults;
     XrXirImplementationBinding witness;XrXirImplementation implementation;
     XrXirImplementationTable implementations;
+    XrXirGeneric generics[9];XrXirConstraint constraint;
 } StageFixture;
 static void stage_function(StageFixture *f,uint32_t index,uint32_t count) {
     static const char *const names[]={"baseModule","childModule","BaseInit","BaseFields",
@@ -187,6 +188,20 @@ static void stage_refusals(void) {
         f.functions[STAGE_OTHER].instruction_count=f.blocks[STAGE_OTHER].count=2;
         f.functions[STAGE_OTHER].operand_count=1;stage_expect(&f,XR_XIR_BAD_TYPE);
         CHECK(stage_call(&f.module,STAGE_OTHER,0)==XR_XIR_BAD_TYPE);
+    }
+}
+/* The type arguments of a function belong to the calls in its body. A field
+ * helper may make generic calls, but nothing in the pair is itself generic. */
+static void stage_generic_calls(void) {
+    for(uint32_t fn=BASE_CTOR;fn<=CHILD_HELPER;++fn) {
+        bool helper=fn==BASE_HELPER || fn==CHILD_HELPER;
+        StageFixture f;stage_fixture(&f);f.module.generics=f.generics;
+        stage_expect(&f,XR_XIR_OK);
+        f.generics[fn].arguments=&f.parameter;f.generics[fn].argument_count=1;
+        stage_expect(&f,helper?XR_XIR_OK:XR_XIR_BAD_TYPE);
+        if(helper)CHECK(stage_call(&f.module,fn-1,0)==XR_XIR_OK);
+        f.generics[fn]=(XrXirGeneric){.constraints=&f.constraint,.parameter_count=1};
+        stage_expect(&f,XR_XIR_BAD_TYPE);
     }
 }
 typedef struct StageCancel {uint32_t polls;} StageCancel;
@@ -430,7 +445,7 @@ int main(int argc,char **argv) {
     StageCancel cancel={0};XrCompileRequestControl control={0};XrCompileRequestOptions options={stage_cancel,&cancel,XR_COMPILE_DEADLINE_NONE,0};
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(stage_verify(&f.module,&control)==XR_XIR_CANCELLED && cancel.polls==3);
-    stage_expect(&f,XR_XIR_OK);stage_refusals();stage_empty_and_root();
+    stage_expect(&f,XR_XIR_OK);stage_refusals();stage_generic_calls();stage_empty_and_root();
     f.instructions[CHILD_HELPER][5].op=XR_XIR_PLACE_INIT;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
     stage_fixture(&f);if(argc==1)stage_transition(&f);
     stage_owned_fixture(&f);stage_expect(&f,XR_XIR_OK);
