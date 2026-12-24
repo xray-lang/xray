@@ -38,6 +38,7 @@
 #include "lir/xlir_state_projection.h"
 #include "lir/xlir_value_image.h"
 #include "lir/xlir_internal.h"
+#include "lir/xlir_scope_error.h"
 #include "base/xmalloc.h"
 #include "base/xchecks.h"
 #include <string.h>
@@ -1675,7 +1676,8 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         ++spawn.operands;
         --spawn.operand_count;
         return rbc_lir_instruction(c, &spawn) &&
-            rbc_lir_emit(c, XR_RBC_SCOPE_MEMBER, c->slots[i->operands[0]], result, 0, 0);
+            rbc_lir_emit(c, XR_RBC_SCOPE_MEMBER, c->slots[i->operands[0]], result,
+                xr_lir_scope_member_error(c->input, &c->input->functions[c->function.id - 1], i), 0);
     }
     case XR_LIR_GO: {
         bool main = (i->bits & XR_LIR_GO_MAIN) != 0;

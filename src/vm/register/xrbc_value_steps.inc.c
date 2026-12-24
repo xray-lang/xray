@@ -467,6 +467,13 @@ RBC_VALUE_STEP(stored_error) {
     const XrRbcLiteral *metadata = &module->literals[access->index];
     size_t required = test ? 0 :
         activation->image->types[rbc_value_home(activation->code, access->result)->type - 1].size;
+    if (access->operation == XR_RBC_VALUE_TASK_ERROR_EXACT) {
+        xrt_native_task_error_read(owner, activation->image, (const uint8_t *)metadata->bytes, metadata->length,
+            activation->snapshots, required, source);
+        status = rbc_value_inline_replace(module, stack, rbc_value_origin(activation, access->result),
+            activation->snapshots);
+        return rbc_value_step_done(stack, status, pc, source);
+    }
     const void *saved = xrt_native_error_payload(owner, (const uint8_t *)metadata->bytes, metadata->length, required,
         source);
     if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
@@ -478,10 +485,10 @@ RBC_VALUE_STEP(stored_error) {
     return rbc_value_step_done(stack, status, pc, source);
 }
 RBC_VALUE_STEP(task_error) {
-    return rbc_value_step_done(stack, rbc_value_task_error(module, stack, activation, *access), pc, source);
+    return rbc_value_step_done(stack, rbc_value_task_error(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(scope_error) {
-    return rbc_value_step_done(stack, rbc_value_scope_error(module, stack, activation, *access), pc, source);
+    return rbc_value_step_done(stack, rbc_value_scope_error(module, stack, activation, *access, source), pc, source);
 }
 
 /* Tasks and task-local values. */

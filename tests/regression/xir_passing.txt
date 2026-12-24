@@ -1503,6 +1503,8 @@
 10_stdlib/1433_net_loopback.xr::test_loopback_echo
 10_stdlib/1433_net_loopback.xr::test_native_copy_loopback
 10_stdlib/1433_net_loopback.xr::test_native_copy_self_loopback
+10_stdlib/1436_net_halfclose_bidi.xr::test_copy_bidirectional_proxy_echo
+10_stdlib/1436_net_halfclose_bidi.xr::test_shutdown_write_allows_response
 10_stdlib/1500_http_url.xr::test_url_decode_space
 10_stdlib/1500_http_url.xr::test_url_decode_unicode
 10_stdlib/1500_http_url.xr::test_url_encode_empty
@@ -1557,6 +1559,8 @@
 11_coroutine/1136_task_link.xr::test_task_link
 11_coroutine/1141_concurrent_producer_consumer.xr::test_main
 11_coroutine/1147_preempt_test.xr::test_preempt_test
+11_coroutine/1148_scope_race_stress.xr::test_linked_first_error_deterministic
+11_coroutine/1148_scope_race_stress.xr::test_scope_all_success
 11_coroutine/1149_module_call_stack_grow.xr::test_invoke_grows_combined_slab
 11_coroutine/1149_module_call_stack_grow.xr::test_invoke_main_coro
 11_coroutine/1149_module_call_stack_grow.xr::test_repeated_go_reuses_slab
