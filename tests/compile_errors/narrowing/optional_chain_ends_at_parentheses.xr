@@ -1,0 +1,11 @@
+// Parentheses end a chain, so what stands behind them is evaluated also when the
+// chain gave null.
+class Leaf {
+    value: i64
+    init() { this.value = 1 }
+    twice() -> i64 { return this.value * 2 }
+}
+
+var leaf: Leaf? = Leaf()
+print(leaf?.twice().toString())
+print((leaf?.twice()).toString())

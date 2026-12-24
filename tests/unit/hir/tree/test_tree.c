@@ -81,6 +81,10 @@ TEST(optional_chain_has_one_scope) {
         "(evaluate (optional-scope (field c (field b (optional-bind (reference a))))))"));
     ASSERT(shape_is("var a = 1\na?.b?.c(1)",
         "(evaluate (optional-scope (call (field c (optional-bind (field b (optional-bind (reference a))))) (int))))"));
+    ASSERT(shape_is("var a = 1\na?.b().c[2]",
+        "(evaluate (optional-scope (index (field c (call (field b (optional-bind (reference a))))) (int))))"));
+    ASSERT(shape_is("var a = 1\n(a?.b()).c",
+        "(evaluate (field c (optional-scope (call (field b (optional-bind (reference a)))))))"));
     ASSERT(shape_is("var a = 1\na ?? 2", "(evaluate (optional-else (reference a) (int)))"));
 }
 
