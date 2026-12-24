@@ -24,7 +24,7 @@ double=run('two-root-labels',[duplicate],1,('two-independent-items.xr:2:7: error
 assert double.stderr.count(b'error: E0302: this name is declared twice')==2 and double.stderr.count(b'note: first declaration is here')==2
 missing=write('missing.xr','import {value} from "./absent"\n')
 run('syntax-missing-import',['--syntax-only',missing],0)
-run('semantic-missing-import',[missing],1,('status=not-found', 'module not found'))
+run('semantic-missing-import',[missing],1,("error: E0501: module './absent' not found",))
 bad=write('bad.xr','var value = missing_symbol\n')
 run('syntax-unresolved',['--syntax-only',bad],0)
 run('semantic-location',[bad],1,('bad.xr:1:13:',))

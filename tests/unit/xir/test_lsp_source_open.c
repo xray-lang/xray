@@ -113,6 +113,9 @@ static int open_run(int argc,char **argv) {
         CHECK(faults||!strcmp(argv[3],"--diagnostic-routing"));
         routing_run(argv[1],argv[2],faults);return 0;
     }
+    /* A program with a mistake is constructed again without it, and that is when
+     * it holds the most. A limit that only the second construction meets leaves
+     * the first answer in place; a lower one ends the request. */
     for(unsigned mode=0;mode<3;++mode) {
         size_t sites=0;XrCompileResourceStats stats={0};
         for(size_t probe=0;probe<=sites;++probe) {
@@ -131,8 +134,10 @@ static int open_run(int argc,char **argv) {
             CHECK(stats.peak_bytes>1&&stats.peak_bytes<INT64_MAX);
             XrCompileResourceLimits exact={.memory_mode=XR_COMPILE_MEMORY_FINITE,
                 .memory_limit=(uint64_t)((int64_t)stats.peak_bytes+delta),.profile_allocations=true};
-            CHECK(open_once(argv[1],argv[2],mode,exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
+            CHECK(open_once(argv[1],argv[2],mode,exact,NULL)==(delta<0&&mode!=2?XR_XIR_MEMORY_LIMIT:XR_XIR_OK));
         }
+        if(mode==2)CHECK(open_once(argv[1],argv[2],mode,(XrCompileResourceLimits){.memory_mode=XR_COMPILE_MEMORY_FINITE,
+            .memory_limit=stats.peak_bytes/2,.profile_allocations=true},NULL)==XR_XIR_MEMORY_LIMIT);
         CHECK(open_once(argv[1],argv[2],mode,limits,NULL)==XR_XIR_OK);
         printf("LSP open mode=%u actual compiler sites=%zu, charged held-memory boundary, producer death, physical=0/0\n",mode,sites);
     }

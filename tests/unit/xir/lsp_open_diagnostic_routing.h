@@ -26,7 +26,7 @@ static void routing_facts(XrJsonValue *params,const char *root_uri,const char *l
     /* The invalid boolean follows 28 ASCII units, a two-unit emoji, four
      * comment-tail units and seven units of "return ". CRLF is one line. */
     CHECK(xjson_get_int(start,"character")==41&&xjson_get_int(end,"character")==41);
-    CHECK(!strcmp(xjson_get_string(diagnostic,"message"),"E0352: this value has another type than this place needs"));
+    CHECK(!strcmp(xjson_get_string(diagnostic,"message"),"E0352: this value has another type than this place needs: `bool` instead of `i64`"));
     CHECK(xjson_get_int(diagnostic,"severity")==1&&!strcmp(xjson_get_string(diagnostic,"source"),"xray"));
     start=xjson_get_object(xjson_get_object(array->as.array.items[1],"range"),"start");
     CHECK(xjson_get_int(start,"line")==2&&xjson_get_int(start,"character")==32);
@@ -112,7 +112,8 @@ static void routing_run(const char *root_uri,const char *lib_uri,bool faults) {
             CHECK(stats.peak_bytes>1&&stats.peak_bytes<INT64_MAX);
             XrCompileResourceLimits exact={.memory_mode=XR_COMPILE_MEMORY_FINITE,
                 .memory_limit=(uint64_t)((int64_t)stats.peak_bytes+delta),.profile_allocations=true};
-            CHECK(routing_once(root_uri,lib_uri,mode,exact,NULL)==(delta<0?XR_XIR_MEMORY_LIMIT:expected));
+            /* The first two have a type mistake, so a second construction holds the most. */
+            CHECK(routing_once(root_uri,lib_uri,mode,exact,NULL)==(delta<0&&mode>1?XR_XIR_MEMORY_LIMIT:expected));
         }
         if(faults)CHECK(routing_once(root_uri,lib_uri,mode,limits,NULL)==expected);
         printf("LSP routed diagnostic mode=%u compiler sites=%zu, owned params, physical=0/0\n",mode,sites);
