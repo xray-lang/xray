@@ -1,0 +1,19 @@
+// A cleanup and a wait check the moves of their function once more, apart from
+// the functions before it.
+fn first() {
+    var a = [0]
+    a.push(1)
+    print(a)
+}
+fn one() -> i64 { return 1 }
+fn run() {
+    defer { print("cleanup") }
+    const x = [1]
+    print(len(x))
+    const y = move x
+    var a = [2]
+    a.push(await go one())
+    print(y, a)
+}
+first()
+run()

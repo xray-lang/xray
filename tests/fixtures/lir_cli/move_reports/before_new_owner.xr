@@ -1,0 +1,10 @@
+// No variable that owns something exists before the move, and one comes
+// between the move and the use.
+fn run() {
+    const x = [1]
+    const y = move x
+    var a = [2]
+    a.push(len(y))
+    print(len(x))
+}
+run()
