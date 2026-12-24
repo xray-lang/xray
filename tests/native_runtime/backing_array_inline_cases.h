@@ -85,6 +85,22 @@ static void inline_array_rows(void) {
     same_bill(fixture.billing, before);
 
     OK(SLOT_INTO(fixture.frame, 2, xrt_array_backing_inline_create(ops, input, 2, 3, &slot_out)));
+    /* A row without its owners leaves a second holder of the Array alone. */
+    const XrtPlace edited = {.frame=fixture.frame, .slot=3, .nulls=XRT_PLACE_NONNULL};
+    XrtManagedHeader *shared = borrow(&fixture, 2);
+    OK(xrt_place_copy_borrowed(edited, shared));
+    const int32_t held_refs = atomic_load(&second->references);
+    CHECK(xrt_array_backing_vacate(edited, ops, 2) == XRT_MANAGED_BOUNDS);
+    CHECK(xrt_array_backing_vacate(edited, ops, -1) == XRT_MANAGED_BOUNDS && borrow(&fixture, 3) == shared);
+    OK(xrt_array_backing_vacate(edited, ops, 1));
+    XrtManagedHeader *separate = borrow(&fixture, 3);
+    CHECK(separate != shared && atomic_load(&second->references) == held_refs);
+    const InlineArrayRow *rows = (const InlineArrayRow *)((const XrtArrayBacking *)separate)->elements;
+    CHECK(rows[0].left == first && rows[0].number == 10 && !rows[1].left && !rows[1].right);
+    CHECK(((const InlineArrayRow *)((const XrtArrayBacking *)shared)->elements)[1].right == second);
+    OK(xrt_array_backing_vacate(edited, ops, 0));
+    CHECK(borrow(&fixture, 3) == separate && !rows[0].left);
+    OK(xrt_managed_slot_drop(fixture.frame, 3));
     XrtManagedHeader *owner = NULL;
     OK(xrt_managed_slot_take(fixture.frame, 2, &owner));
     const XrtArrayBacking *array = (const XrtArrayBacking *)owner;

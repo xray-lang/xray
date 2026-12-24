@@ -45,7 +45,7 @@ static bool lower_array_place_consumer(const Lower *c, const XrXirFunction *f, c
     /* Map edits require their original writable binding. Promoting it would
      * rebuild and retire a temporary Cell at each edit. */
     return a == 0 && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN ||
-        op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) ||
+        op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_INDEX_PLACE ||
         op == XR_XIR_PLACE_READ || op == XR_XIR_PLACE_WRITE || op == XR_XIR_MAP_GET ||
         op == XR_XIR_HASH_LEN || op == XR_XIR_HASH_CONTAINS ||
         op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES || lower_borrows_owner(c, f, operation));
@@ -54,7 +54,8 @@ static bool lower_array_place_consumer(const Lower *c, const XrXirFunction *f, c
 /* The state that holds what VALUE names, when no physical Cell does. */
 static uint32_t lower_receiver_state(const LowerFunction *f, uint32_t value) {
     if (!f->array_places) return UINT32_MAX;
-    return f->promoted_arrays[value] ? f->cell_for[value] : f->array_places[value];
+    uint32_t cell = f->promoted_arrays[value] ? f->cell_for[value] : f->array_places[value];
+    return cell != UINT32_MAX && f->loans && f->loans[cell].id ? UINT32_MAX : cell;
 }
 
 static bool lower_array_flow_inventory(LowerFunction *f) {
@@ -66,7 +67,8 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     for (uint32_t i = 0; !needed && i < source->instruction_count; ++i) {
         XrXirType type = lower_error_operand(c, source, source->parameter_count + i);
         XrXirType element = lower_binding_contents(c, source, source->parameter_count + i);
-        needed = element == XR_XIR_STRING || lower_owned_cell(c, c->function, source->parameter_count + i) ||
+        needed = source->instructions[i].op == XR_XIR_FIELD_PLACE || source->instructions[i].op == XR_XIR_INDEX_PLACE ||
+            element == XR_XIR_STRING || lower_owned_cell(c, c->function, source->parameter_count + i) ||
             (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
             (element != XR_XIR_NEVER && lower_managed_type(c, lower_cell_type(c, element))))) ||
             xr_xir_type_is_callable(c->source->types, element);

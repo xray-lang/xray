@@ -2478,6 +2478,19 @@ XRAY_API void xrt_native_array_update_place(XrtPlace binding, XrtBackingArrayKin
     native_status_failure(status, source_id);
 }
 
+XRAY_API void xrt_native_array_vacate(XrtPlace binding, const XrtValueImage *image, uint32_t type,
+    int64_t index, uint32_t source_id) {
+    const XrtBackingTypes *types = NULL;
+    XrtManagedOps *ops = NULL;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (type) ops = native_inline_array(xrt_exec_current(), image, type, source_id).ops;
+    else status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    if (types) ops = types->arrays[XRT_BACKING_ARRAY_STRING];
+    if (status == XRT_MANAGED_OK) status = xrt_array_backing_vacate(binding, ops, index);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source_id, index);
+    native_status_failure(status, source_id);
+}
+
 XRAY_API XrtManagedStatus xrt_native_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind kind,
     const XrtArrayUpdate *update, uint32_t source_id) {
     const XrtBackingTypes *types = NULL;

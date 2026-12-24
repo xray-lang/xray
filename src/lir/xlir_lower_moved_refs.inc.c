@@ -107,16 +107,18 @@ static void lower_moved_ref_cells(LowerFunction *f) {
     }
 }
 
-/* An Array binding that some call moves is an SSA owner, not a physical Cell
- * whose own reference would force a copy of the backing at every call. */
+/* An Array binding that some call moves, or that some operation takes apart,
+ * is an SSA owner, not a physical Cell whose own reference would force a copy
+ * of the backing each time. */
 static void lower_moved_ref_promotions(LowerFunction *f) {
     const XrXirFunction *source = f->source;
     for (uint32_t p = 0; p < source->parameter_count; ++p)
         f->promoted_arrays[p] = lower_moved_ref_adopted(f->owner, source, p);
     for (uint32_t i = 0; i < source->instruction_count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
-        if (op->op != XR_XIR_CALL || f->value_blocks[source->parameter_count + i] == UINT32_MAX) continue;
-        for (uint32_t a = 0; a < op->args[1]; ++a) {
+        bool apart = op->op == XR_XIR_INDEX_PLACE;
+        if ((op->op != XR_XIR_CALL && !apart) || f->value_blocks[source->parameter_count + i] == UINT32_MAX) continue;
+        for (uint32_t a = 0; a < (apart ? 1 : op->args[1]); ++a) {
             uint32_t value = lower_operand_at(source, op, a);
             const XrXirInstruction *binding = lower_place_definition(source, value);
             if (binding && binding->op == XR_XIR_LOCAL_NEW &&

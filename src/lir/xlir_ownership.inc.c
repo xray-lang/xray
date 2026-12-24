@@ -428,8 +428,8 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                             .type=receiver ? f->values[receiver - 1].type : XR_LIR_TYPE_INVALID,
                             .array_element=constructor ? shape->result_element : shape->parameter_elements[0],
                             .array_operation=shape->operation,.array_result=v->result,
-                            .array_index=shape->operation == XR_LIR_ARRAY_OP_GET || shape->operation == XR_LIR_ARRAY_OP_SET ?
-                                v->operands[1] : 0,
+                            .array_index=shape->operation == XR_LIR_ARRAY_OP_GET || shape->operation == XR_LIR_ARRAY_OP_SET ||
+                                shape->operation == XR_LIR_ARRAY_OP_VACATE ? v->operands[1] : 0,
                             .array_item=shape->operation == XR_LIR_ARRAY_OP_SET ? v->operands[2] :
                                 shape->operation == XR_LIR_ARRAY_OP_PUSH ? v->operands[1] : 0})) return XR_LIR_OUT_OF_MEMORY;
                     }

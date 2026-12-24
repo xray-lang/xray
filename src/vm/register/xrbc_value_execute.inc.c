@@ -1344,8 +1344,15 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
     bool inline_value=rbc_value_inline(module,activation->code,access.other,false);
     XrtManagedStatus status=XRT_MANAGED_OK;
     const XrtManagedHeader *header=NULL;
+    const XrLirValueHome *stored = rbc_value_home(activation->code, access.other);
     if (inline_value) status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.other),&inline_input);
-    else if (rbc_value_map(module,activation->code,access.other,false)) {
+    else if (stored && stored->vacant) {
+        /* An edit empties the slot while it has the value. */
+        XrtPlace vacated;
+        status = rbc_value_place(rbc_value_origin(activation, access.other), 0, &vacated);
+        vacated.nulls = XRT_PLACE_NULLABLE;
+        if (status == XRT_MANAGED_OK) status = xrt_place_borrow(vacated, &header);
+    } else if (rbc_value_map(module,activation->code,access.other,false)) {
         const XrtMapBacking *map=NULL;
         status=rbc_value_map_borrow(module,activation,access.other,&map);
         header=(const XrtManagedHeader *)map;

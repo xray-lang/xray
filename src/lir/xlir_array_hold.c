@@ -32,12 +32,9 @@ enum {
     HOLD_ROLE_LEN,      /* the length of a chain owner */
     HOLD_ROLE_COPY,     /* the Cell a round trip copies a chain owner into */
     HOLD_ROLE_RELEASE,  /* the release of the copied owner */
-    HOLD_ROLE_FIELD,    /* the field owner whose hold waits for the record drop */
-    HOLD_ROLE_RECORD,   /* the record drop replacing an omitted Array drop */
-    HOLD_ROLE_SIBLING,  /* a pure sibling projection already emitted before that drop */
     HOLD_ROLE_MUTATE,   /* a set or push through the round trip's Cell */
     HOLD_ROLE_READ,     /* the read-back that continues the chain */
-    HOLD_ROLE_RETIRE,   /* an eliminated Cell drop or the original record drop */
+    HOLD_ROLE_RETIRE,   /* an eliminated Cell drop */
     HOLD_ROLE_JOIN,     /* the start or end of an already held local mutation */
     HOLD_ROLE_VIEW,     /* an operation on its already held owner */
     HOLD_ROLE_DROP,     /* failure-only retirement of a forwarded view */
@@ -381,76 +378,6 @@ static void hold_block(Hold *c, uint32_t block) {
     }
 }
 
-/* The owning field read and the reconstruction must concern the same
- * record. A sibling may move next to that read only when it is a plain
- * scalar load: no owner, validation, call or fault. The exact ordered
- * projections supply every other operand of the reconstruction. */
-static bool hold_record_rebuild(const Hold *c, uint32_t block, uint32_t count,
-    const XrLirInstructionView *get, XrLirType type, const XrLirRecordField *fields) {
-    /* Six prefix instructions, count - 1 siblings, then the record. */
-    XrLirInstructionView make = hold_view(c, block, 5 + count);
-    if (make.op != XR_LIR_RECORD_NEW || make.type != type || make.operand_count != count ||
-        make.operands[get->bits] != hold_view(c, block, 4).result) return false;
-    for (uint32_t field = 0, n = 6; field < count; ++field) {
-        if (field == get->bits) continue;
-        XrLirType scalar = fields[field].type;
-        if (scalar != XR_LIR_I64 && scalar != XR_LIR_I1 && scalar != XR_LIR_F64) return false;
-        XrLirInstructionView sibling = hold_view(c, block, n++);
-        if (sibling.op != XR_LIR_RECORD_FIELD || sibling.type != scalar || sibling.bits != field ||
-            sibling.operands[0] != get->operands[0] || sibling.result != make.operands[field]) return false;
-    }
-    return true;
-}
-
-/* A block parameter is a local owner. Retire the pure record after the
- * Array read succeeds and its siblings are saved, before testing for
- * sharing. Independent snapshots still count. Only the private Cell
- * round trip and scalar arithmetic may intervene before the plain drop.
- * Check at most one prefix per block, after all edges have been joined. */
-static void hold_record_field(Hold *c, uint32_t block, const XrLirBlockView *view) {
-    size_t at = c->first[block];
-    if (view->instruction_count < 9 || !view->parameter_count || block == c->view.entry ||
-        c->role[at + 1] != HOLD_ROLE_COPY || c->role[at + 2] != HOLD_ROLE_RELEASE ||
-        c->role[at + 3] != HOLD_ROLE_MUTATE || c->role[at + 4] != HOLD_ROLE_READ ||
-        c->role[at + 5] != HOLD_ROLE_RETIRE) return;
-    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-    if (f->error || f->closure.callable || f->generator ||
-        f->initializer_module || f->callable_parameter_count) return;
-    XrLirInstructionView get = hold_view(c, block, 0);
-    if (get.op != XR_LIR_RECORD_FIELD || get.type != XR_LIR_ARRAY || !hold_chain(c, get.result)) return;
-    for (uint32_t n = 1; n <= 5; ++n)
-        if (c->source[at + n] != get.result) return;
-    uint32_t record = get.operands[0];
-    if (!c->explicit[record] || c->implicit[record]) return;
-    uint32_t p = 0;
-    while (p < view->parameter_count && view->parameters[p] != record) ++p;
-    if (p == view->parameter_count) return;
-    XrLirType type = f->values[record - 1].type;
-    const XrLirRecordField *fields = NULL;
-    uint32_t count = 0;
-    if (xr_lir_aggregate_fields(c->input, type, &fields, &count) != XR_LIR_OK ||
-        get.bits >= count || count > view->instruction_count - 8 ||
-        !(fields[get.bits].flags & XR_LIR_RECORD_MUTABLE) || fields[get.bits].type != XR_LIR_ARRAY ||
-        fields[get.bits].array_element != XR_LIR_I64) return;
-    XrLirInstructionView push = hold_view(c, block, 3);
-    if (hold_array_operation(c, &push) != XR_LIR_ARRAY_OP_PUSH ||
-        !hold_record_rebuild(c, block, count, &get, type, fields)) return;
-    for (uint32_t n = 6 + count; n + 1 < view->instruction_count; ++n) {
-        XrLirInstructionView v = hold_view(c, block, n);
-        if (v.type == XR_LIR_I64 && (v.op == XR_LIR_CONST || v.op == XR_LIR_ADD || v.op == XR_LIR_SUB)) continue;
-        if (v.op != XR_LIR_VALUE_DROP || v.operands[0] != record) return;
-        c->role[at] = HOLD_ROLE_FIELD;
-        c->role[at + 2] = HOLD_ROLE_RECORD;
-        c->role[at + n] = HOLD_ROLE_RETIRE;
-        c->source[at] = c->source[at + n] = get.result;
-        for (uint32_t s = 6; s < 5 + count; ++s) {
-            c->role[at + s] = HOLD_ROLE_SIBLING;
-            c->source[at + s] = get.result;
-        }
-        return;
-    }
-}
-
 /* Whether an operation in front of instruction N saw the unheld VALUE, as a
  * cleanup that reads it does. The view that came over the edge ended there. */
 static bool hold_seen(const Hold *c, uint32_t block, uint32_t n, uint32_t value) {
@@ -480,7 +407,6 @@ static XrLirStatus hold_begin(void *context, const XrLirModule *input, XrLirFunc
     for (uint32_t b = 1; b <= c->view.block_count; ++b) {
         XrLirBlockView view;
         xr_lir_block_view(c->input, (XrLirBlock){c->input, c->function.id, b}, &view);
-        hold_record_field(c, b, &view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             size_t at = c->first[b] + n;
             XrLirInstructionView v = hold_view(c, b, n);
@@ -525,16 +451,6 @@ static void hold_project(void *context, uint32_t block, uint32_t ordinal, XrLirI
         v->op = XR_LIR_OP_INVALID; v->intrinsic = 0; break;
     case HOLD_ROLE_COPY: v->op = XR_LIR_OP_INVALID; v->operand_count = 0; break;
     case HOLD_ROLE_RELEASE: v->op = XR_LIR_OP_INVALID; break;
-    case HOLD_ROLE_SIBLING:
-        /* The earlier projection already supplies this exact SSA result. */
-        c->operands[0] = v->result;
-        v->op = XR_LIR_OP_INVALID;
-        v->operands = c->operands;
-        break;
-    case HOLD_ROLE_RECORD:
-        v->op = XR_LIR_VALUE_DROP;
-        v->operands = hold_view(c, block, 0).operands;
-        break;
     case HOLD_ROLE_MUTATE: {
         int operation = hold_array_operation(c, v);
         for (uint32_t a = 0; a < v->operand_count; ++a) c->operands[a] = a ? v->operands[a] : owner;
@@ -553,7 +469,7 @@ static void hold_project(void *context, uint32_t block, uint32_t ordinal, XrLirI
  * owns from then on; SUM_NEW and SUM_WIDEN move each owner
  * operand into their payload. */
 static bool hold_retired_by(const Hold *c, const XrLirInstructionView *v, uint32_t value) {
-    if (v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_STRING_DROP) return true;
+    if (v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_STRING_DROP) return v->operands[0] == value;
     if (v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN) {
         for (uint32_t a = 0; a < v->operand_count; ++a) if (v->operands[a] == value) return true;
         return false;
@@ -589,10 +505,20 @@ static bool hold_active(Hold *c, uint32_t block, uint32_t ordinal, const XrLirIn
     return role && hold_chain(c, role == HOLD_ROLE_GET || role == HOLD_ROLE_LEN || role == HOLD_ROLE_TEXT_LEN ?
         v->operands[0] : c->source[at]);
 }
-/* Whether the instruction behind ORDINAL sees the unheld VALUE as well. */
+/* Whether V takes a record or an Array apart, or releases it. None of these
+ * operations fails. */
+static bool hold_takes_apart(const Hold *c, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_RECORD_FIELD || v->op == XR_LIR_VALUE_DROP || v->op == XR_LIR_ARRAY_DROP ||
+        v->op == XR_LIR_STRING_DROP || v->op == XR_LIR_MAP_DROP || (v->op == XR_LIR_CELL_NEW && v->type == XR_LIR_ARRAY_CELL) ||
+        hold_array_operation(c, v) == XR_LIR_ARRAY_OP_VACATE;
+}
+/* Whether the instruction behind ORDINAL leaves VALUE unheld as well: it uses
+ * the owner, or it may retire what VALUE was read from. Until then both share
+ * the backing, and a hold would find it shared. */
 static bool hold_stays(Hold *c, uint32_t block, uint32_t ordinal, uint32_t value) {
     XrLirInstructionView v = hold_view(c, block, ordinal + 1);
     if (hold_active(c, block, ordinal + 1, &v)) return false;
+    if (hold_takes_apart(c, &v)) return true;
     for (uint32_t a = 0; a < v.operand_count; ++a)
         if (v.operands[a] == value && !(c->text[value] && xr_lir_string_read_operand(c->input, &v, a))) return true;
     return false;
@@ -650,19 +576,6 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
         if (status != XR_LIR_OK) return status;
     }
     c->unheld_count = kept;
-    if (active && role == HOLD_ROLE_RECORD) return hold_emit(c, emitter, true, c->source[at]);
-    if (active && role == HOLD_ROLE_FIELD) {
-        XR_DCHECK(!ordinal, "the owning field read starts its block");
-        const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
-        uint32_t count = f->blocks[block - 1].instruction_count;
-        for (uint32_t n = 6; n < count && c->role[at + n] == HOLD_ROLE_SIBLING; ++n) {
-            XrLirInstructionView sibling = hold_view(c, block, n);
-            XrLirStatus status = xr_lir_copy_emit(emitter, sibling.op, sibling.type, sibling.bits,
-                sibling.operands, 1, sibling.result);
-            if (status != XR_LIR_OK) return status;
-        }
-        return XR_LIR_OK;
-    }
     bool produced = v.result && !(active && (role == HOLD_ROLE_READ || role == HOLD_ROLE_APPEND || role == HOLD_ROLE_JOIN)) &&
         hold_chain(c, v.result);
     /* Adopts stay the entry block's leading run, so a caller's consumed
@@ -681,6 +594,10 @@ static XrLirStatus hold_around(void *context, XrLirCopyEmitter *emitter, uint32_
         if (status != XR_LIR_OK) return status;
     }
     c->adopted_count = 0;
+    if (produced && hold_stays(c, block, ordinal, v.result)) {
+        c->unheld[c->unheld_count++] = v.result;
+        return XR_LIR_OK;
+    }
     return produced ? hold_emit(c, emitter, true, v.result) : XR_LIR_OK;
 }
 

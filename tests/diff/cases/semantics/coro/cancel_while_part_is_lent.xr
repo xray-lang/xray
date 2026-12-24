@@ -1,0 +1,80 @@
+// A cancelled task finds its binding whole again when a call had borrowed parts of it at the wait.
+struct Work { names: Array<string>; sizes: Array<i64>; count: i64 }
+fn fresh() -> Work { return Work{names: ["a"], sizes: [1], count: 7} }
+fn fill(names: ref Array<string>, sizes: ref Array<i64>, ready: Sender<i64>, more: Receiver<i64>) {
+    names.push("in")
+    ready.send(1)
+    more.recv()
+    sizes.push(2)
+    ready.send(2)
+    more.recv()
+    names.push("late")
+}
+fn field(ready: Sender<i64>, more: Receiver<i64>) {
+    var w = fresh()
+    defer { print("field", w.names, w.sizes, w.count) }
+    fill(ref w.names, ref w.sizes, ready, more)
+    w.count += 1
+}
+fn element(ready: Sender<i64>, more: Receiver<i64>) {
+    var all = [fresh(), fresh()]
+    const old = all
+    defer { print("element", all[0].names, all[0].sizes, all[1].names, all[1].sizes, old[1].names) }
+    fill(ref all[1].names, ref all[0].sizes, ready, more)
+    all[1].count += 1
+}
+fn unread(ready: Sender<i64>, more: Receiver<i64>) {
+    var w = fresh()
+    fill(ref w.names, ref w.sizes, ready, more)
+    print("unread", w.names, w.sizes)
+}
+fn unread_element(ready: Sender<i64>, more: Receiver<i64>) {
+    var lists = [["a"], ["b"]]
+    const old = lists
+    var all = [fresh(), fresh()]
+    defer { print("old", old[1]) }
+    fill(ref lists[1], ref all[1].sizes, ready, more)
+    print("unread element", lists[1], all[1].sizes)
+}
+fn stop_field(steps: i64) {
+    const (ready, seen) = Channel<i64>(1)
+    const (more, go_on) = Channel<i64>(1)
+    var task = go field(ready, go_on)
+    seen.recv()
+    for (var i = 0; i < steps; i++) { more.send(i); if (i < 1) { seen.recv() } }
+    if (steps < 2) { task.cancel() }
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+fn stop_element(steps: i64) {
+    const (ready, seen) = Channel<i64>(1)
+    const (more, go_on) = Channel<i64>(1)
+    var task = go element(ready, go_on)
+    seen.recv()
+    for (var i = 0; i < steps; i++) { more.send(i); if (i < 1) { seen.recv() } }
+    if (steps < 2) { task.cancel() }
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+fn stop_unread(steps: i64) {
+    const (ready, seen) = Channel<i64>(1)
+    const (more, go_on) = Channel<i64>(1)
+    var task = go unread(ready, go_on)
+    seen.recv()
+    for (var i = 0; i < steps; i++) { more.send(i); if (i < 1) { seen.recv() } }
+    if (steps < 2) { task.cancel() }
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+fn stop_unread_element(steps: i64) {
+    const (ready, seen) = Channel<i64>(1)
+    const (more, go_on) = Channel<i64>(1)
+    var task = go unread_element(ready, go_on)
+    seen.recv()
+    for (var i = 0; i < steps; i++) { more.send(i); if (i < 1) { seen.recv() } }
+    if (steps < 2) { task.cancel() }
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+for (var steps = 0; steps < 3; steps++) {
+    stop_field(steps)
+    stop_element(steps)
+    stop_unread(steps)
+    stop_unread_element(steps)
+}

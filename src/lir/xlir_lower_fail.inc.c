@@ -125,7 +125,8 @@ static bool lower_fail_landing(LowerFunction *f, uint32_t b, XrLirBlock failure,
         .source=source};
     uint8_t *kept = lower_alloc(c, (size_t)release_count + 1, 1);
     bool good = kept && lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) &&
-        lower_unwind_landing(f, b, terminator, &tree);
+        lower_unwind_landing(f, b, terminator, &tree) &&
+        lower_parts_return(f, failure, &f->source->instructions[c->instruction], UINT32_MAX, NULL);
     if (good && tree)
         good = lower_unwind_enter(f, tree - 1, failure, owners, release_count, delivered, &leave, kept) &&
             lower_edge_owners(f, failure, &leave);
@@ -177,6 +178,7 @@ static bool lower_forward_owners(LowerFunction *f, uint32_t b, XrLirBlock normal
     if (owners->count && f->source) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
         lower_guard_forward(owners, f->current, f->cell_count);
+        lower_way_forward(f, owners);
         /* A point in the terminator splits after the body recorded the
          * states the block's edges pass. */
         if (f->cell_count) lower_guard_forward(owners, &f->states[(size_t)b * f->cell_count], f->cell_count);

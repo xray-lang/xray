@@ -1,0 +1,119 @@
+// A call borrows fields and elements like whole bindings, and each way out of the call puts them back.
+enum Bad { No }
+struct Point { x: i64; y: i64 }
+struct Bag {
+    items: Array<i64>; names: Array<string>; points: Array<Point>; text: string; total: i64
+    ratio: f64; on: bool; seen: Map<string, i64>; best: string?; at: Point
+}
+fn bag() -> Bag {
+    return Bag{items: [], names: [], points: [], text: "", total: 0, ratio: 1.0, on: false, seen: {},
+        best: null, at: Point{x: 1, y: 2}}
+}
+fn set(a: ref i64, b: ref i64) { a = 1; b = 2 }
+fn fill(items: ref Array<i64>, names: ref Array<string>, total: ref i64) -> i64 {
+    items.push(len(items))
+    names.push("n${len(items)}")
+    total += items[len(items) - 1]
+    return len(items)
+}
+fn rest(ratio: ref f64, on: ref bool, seen: ref Map<string, i64>, best: ref string?, text: ref string) {
+    ratio += 0.5
+    on = !on
+    seen["s"] = len(seen)
+    best = "b"
+    text += "t"
+}
+fn move(p: ref Point, all: ref Array<Point>) { p.x += 10; all.push(p); all[0].y = 0 }
+fn risky(items: ref Array<i64>, names: ref Array<string>, v: i64) throws(Bad) -> i64 {
+    items.push(v)
+    if (v == 1) { throw Bad.No }
+    names.push("r${v}")
+    return len(items)
+}
+fn grow(text: ref string, fail: bool) throws(Bad) {
+    text += "+"
+    if (fail) { throw Bad.No }
+    text += "-"
+}
+fn one(items: ref Array<i64>) throws(Bad) { items.push(0); if (len(items) > 1) { throw Bad.No } }
+fn show(b: Bag) -> string {
+    return "${b.items}|${b.names}|${len(b.points)}|${b.text}|${b.total}|${b.ratio}|${b.on}|" +
+        "${len(b.seen)}|${b.best ?? "none"}|${b.at.x},${b.at.y}"
+}
+fn plain() {
+    var b = bag()
+    const old = b
+    for (var i = 0; i < 3; i++) { print(fill(ref b.items, ref b.names, ref b.total)) }
+    rest(ref b.ratio, ref b.on, ref b.seen, ref b.best, ref b.text)
+    move(ref b.at, ref b.points)
+    set(ref b.at.x, ref b.total)
+    print(show(b), b.points[0].x, b.points[0].y)
+    print(show(old))
+}
+fn elements(i: i64, j: i64) {
+    var bags = [bag(), bag()]
+    const old = bags
+    set(ref bags[i].at.x, ref bags[j].at.y)
+    fill(ref bags[i].items, ref bags[j].names, ref bags[i].total)
+    rest(ref bags[j].ratio, ref bags[j].on, ref bags[i].seen, ref bags[j].best, ref bags[j].text)
+    bags[i].points.push(Point{x: 0, y: 0})
+    set(ref bags[i].points[0].x, ref bags[j].points[0].y)
+    print(show(bags[0]), bags[0].points[0].x, bags[0].points[0].y)
+    print(show(bags[1]), show(old[0]) == show(old[1]))
+}
+fn thrown() {
+    var b = bag()
+    const old = b
+    var bags = [b, b]
+    for (var i = 0; i < 3; i++) {
+        try { print(risky(ref b.items, ref b.names, i)) } catch (e) { print("bad", show(b)) }
+        try { print(risky(ref bags[1].items, ref bags[0].names, i)) } catch (e) { print("bad", show(bags[1])) }
+        try { grow(ref bags[0].text, i == 1) } catch (e) { print("bad", bags[0].text) }
+    }
+    print(show(b))
+    print(show(bags[0]), show(bags[1]))
+    print(show(old))
+}
+fn unread() -> string {
+    var b = bag()
+    try { one(ref b.items); one(ref b.items) } catch (e) { return "thrown" }
+    return "none"
+}
+fn unread_elements(at: i64) -> string {
+    var texts = ["a", "b"]
+    var bags = [bag(), bag()]
+    var lists = [["a"], ["b"]]
+    const kept = lists
+    try { one(ref bags[at].items); one(ref bags[at].items) } catch (e) { print("bag") }
+    try { grow(ref texts[at], true) } catch (e) { print("text", kept[at]) }
+    try { more(ref lists[at], true) } catch (e) { return "list" }
+    return "none"
+}
+fn more(list: ref Array<string>, fail: bool) throws(Bad) { list.push("m"); if (fail) { throw Bad.No } }
+fn text_elements() {
+    var texts = ["a", "b"]
+    const old = texts
+    for (var i = 0; i < 4; i++) { try { grow(ref texts[i % 2], i == 2) } catch (e) { print("bad", texts) } }
+    print(texts, old)
+}
+fn outside(at: i64) {
+    var texts = ["a"]
+    grown(ref texts[at])
+    print(texts)
+}
+fn grown(text: ref string) { text += "g" }
+var shared = [bag()]
+fn module() {
+    fill(ref shared[0].items, ref shared[0].names, ref shared[0].total)
+    try { risky(ref shared[0].items, ref shared[0].names, 1) } catch (e) { print("bad", show(shared[0])) }
+}
+plain()
+elements(0, 0)
+elements(0, 0)
+thrown()
+print(unread())
+print(unread_elements(1))
+text_elements()
+outside(0)
+module()
+module()

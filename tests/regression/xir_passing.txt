@@ -442,6 +442,18 @@
 08_oop/0913_struct_param_passing.xr::test_two_in_params
 08_oop/0913_struct_param_passing.xr::test_value_independence
 09_advanced/0900_enum.xr::test_enum
+09_advanced/0913_copy_builtin.xr::test_copy_array_independent
+09_advanced/0913_copy_builtin.xr::test_copy_array_mutate_element
+09_advanced/0913_copy_builtin.xr::test_copy_chain
+09_advanced/0913_copy_builtin.xr::test_copy_const_array_returns_mutable_owned_copy
+09_advanced/0913_copy_builtin.xr::test_copy_const_map_returns_mutable_owned_copy
+09_advanced/0913_copy_builtin.xr::test_copy_does_not_corrupt_source
+09_advanced/0913_copy_builtin.xr::test_copy_in_expression
+09_advanced/0913_copy_builtin.xr::test_copy_int
+09_advanced/0913_copy_builtin.xr::test_copy_map_independent
+09_advanced/0913_copy_builtin.xr::test_copy_nested_array
+09_advanced/0913_copy_builtin.xr::test_copy_range_native_body
+09_advanced/0913_copy_builtin.xr::test_copy_string
 09_advanced/0916_owned_binding.xr::test_copy_owned_return_to_var_binding
 09_advanced/0916_owned_binding.xr::test_owned_copy_initializer
 09_advanced/0916_owned_binding.xr::test_owned_fresh_array
@@ -1556,6 +1568,8 @@
 13_types/1303_json_type_alias.xr::test_spread_adds_static_fields
 13_types/1303_json_type_alias.xr::test_strict_type_alias
 13_types/1303_json_type_alias.xr::test_strict_type_modify_existing
+13_types/1307_json_comprehensive.xr::test_parse_with_rest_transform_and_merge
+13_types/1307_json_comprehensive.xr::test_typed_boundary_rejects_unknown_by_default
 13_types/1312_typeof.xr::test_fn
 13_types/1313_json_static_methods.xr::test_is_valid_and_parse_failure
 13_types/1313_json_static_methods.xr::test_parse_and_stringify

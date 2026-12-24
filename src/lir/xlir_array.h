@@ -26,6 +26,7 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_COPY_STRING_BYTES, XR_LIR_ARRAY_OP_WITH_CAPACITY,
     XR_LIR_ARRAY_OP_TASK_FIRST, XR_LIR_ARRAY_OP_TASK_ALL_I64,
     XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_REPEAT_BYTES,
+    XR_LIR_ARRAY_OP_VACATE, /* Leaves an empty owner in one element. */
     XR_LIR_ARRAY_OP_REPLACE_BATCH /* Ownership event for PARALLEL_MAP_INTO. */
 } XrLirArrayOperation;
 
@@ -46,7 +47,7 @@ static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {
 
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH ||
-        operation == XR_LIR_ARRAY_OP_APPEND_BYTES;
+        operation == XR_LIR_ARRAY_OP_APPEND_BYTES || operation == XR_LIR_ARRAY_OP_VACATE;
 }
 
 typedef struct XrLirArrayIntrinsic {
@@ -79,6 +80,7 @@ XR_FUNC bool xr_lir_inline_array_aggregate_element(const XrLirModule *, XrLirTyp
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *, XrLirType, XrLirArrayOperation);
+XR_FUNC bool xr_lir_array_vacated_element(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_array_operation(const XrLirModule *, XrLirType element,
     XrLirArrayOperation, uint32_t *id);
 /* SET and PUSH have exact ARRAY_CELL and ARRAY_REF receiver signatures.

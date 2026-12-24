@@ -212,6 +212,10 @@ static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *modul
     if (status!=XRT_MANAGED_OK) return status;
     return xrt_native_string_append_place(place,suffix,source);
 }
+static XrtManagedStatus rbc_value_inline_array_plan(XrRbcStack *stack, uint32_t type, XrtBoundInlineArray *array) {
+    return stack->layout ? xrt_module_layout_inline_array(stack->layout, type, array) :
+        xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans, type, array);
+}
 static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, uint32_t source) {
     const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
@@ -242,8 +246,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     XrtBoundInlineArray array = {0};
     if (status == XRT_MANAGED_OK) status = rbc_value_plan_set(module, stack);
     if (status == XRT_MANAGED_OK)
-        status = stack->layout ? xrt_module_layout_inline_array(stack->layout, receiver->type, &array) :
-            xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans, receiver->type, &array);
+        status = rbc_value_inline_array_plan(stack, receiver->type, &array);
     XrtPlace binding = {.frame = activation->frame, .slot = receiver->first_owner, .nulls = XRT_PLACE_NONNULL};
     if (json) {
         xrt_managed_domain_leave(guard);
@@ -545,6 +548,34 @@ static XrtManagedStatus rbc_value_array_borrow(XrRbcStack *stack, RbcValueActiva
         rbc_value_home(origin.activation->code,origin.value) : NULL, header);
 }
 
+static XrtManagedStatus rbc_value_array_vacate(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, const uint32_t *args, bool rows, uint32_t source) {
+    XrtExternalOwner external;
+    XrtPlace binding;
+    XrtManagedOps *ops = NULL;
+    int64_t index;
+    XrRbcRegister *at = rbc_value_register(stack, activation, args[1]);
+    if (!at) return XRT_MANAGED_ARGUMENT;
+    memcpy(&index, &at->bits, sizeof(index));
+    XrtManagedStatus status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[0]),
+        &external, &binding, source);
+    if (status == XRT_MANAGED_OK && rows) {
+        const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
+        XrtBoundInlineArray array = {0};
+        status = rbc_value_plan_set(module, stack);
+        if (status == XRT_MANAGED_OK) status = rbc_value_inline_array_plan(stack, receiver->type, &array);
+        ops = array.ops;
+    } else if (status == XRT_MANAGED_OK) {
+        const XrtBackingTypes *types = NULL;
+        status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+        if (status == XRT_MANAGED_OK) ops = types->arrays[XRT_BACKING_ARRAY_STRING];
+        activation->backings_ready |= status == XRT_MANAGED_OK;
+    }
+    if (status == XRT_MANAGED_OK) status = xrt_array_backing_vacate(binding, ops, index);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source, index);
+    return status;
+}
+
 static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     if (access.operation!=XR_RBC_VALUE_ARRAY) return rbc_value_binding_step(module,stack,activation,access,source);
@@ -553,6 +584,8 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
         access.index==XR_LIR_ARRAY_OP_COPY_STRING_BYTES || access.index==XR_LIR_ARRAY_OP_WITH_CAPACITY;
     XrtValueKind value_kind=rbc_value_kind(module,activation->code,create ? access.result : args[0]);
     if (xrt_value_kind_is_task_array(value_kind)) return rbc_task_array_step(module,stack,activation,access,args,value_kind,source);
+    if (access.index == XR_LIR_ARRAY_OP_VACATE)
+        return rbc_value_array_vacate(module, stack, activation, args, value_kind == XRT_VALUE_ARRAY_INLINE, source);
     if (value_kind == XRT_VALUE_ARRAY_INLINE) {
         if (access.index == XR_LIR_ARRAY_OP_PUSH || access.index == XR_LIR_ARRAY_OP_SET)
             return rbc_value_inline_edit(module, stack, activation, access, args, source);

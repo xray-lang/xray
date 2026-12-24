@@ -470,10 +470,9 @@ static void consumed_string_map_formals(void) {
     free(tag); free(put); free(both); free(main_body); free(printed.bytes);
 }
 
-/* A last read of the sole Array field takes its own reference before
- * retiring the old record. The hold must test sharing after that drop.
- * Keep the original retirement when a sibling field or another operation
- * prevents this local proof. */
+/* An edit of an Array field takes the record apart and retires it before the
+ * hold tests the Array for sharing, whatever the other fields are and whatever
+ * stands behind the edit. Otherwise every push would copy the Array. */
 /* The exit, which reads the field as well, and the failure pads can print
  * before or between the parts of the edit. Read only the actual normal path
  * from the projection the push edits to the backedge. */
@@ -505,7 +504,7 @@ static char *record_edit_path(const char *grow, const char *push) {
     return NULL;
 }
 
-static void record_push_order(const char *text, bool early) {
+static void record_push_order(const char *text) {
     Text printed = held_program(text);
     char *grow = function_text(&printed, "grow");
     const char *push = strstr(grow, "array_held_push");
@@ -515,8 +514,7 @@ static void record_push_order(const char *text, bool early) {
     CHECK(push && field < push);
     const char *hold = strstr(field, "array_hold ");
     const char *drop = strstr(field, "value_drop ");
-    CHECK(hold && hold < push && drop);
-    CHECK(early ? drop < hold : push < drop);
+    CHECK(hold && hold < push && drop && drop < hold);
     free(field);
     free(grow);
     free(printed.bytes);
@@ -525,26 +523,26 @@ static void record_push_order(const char *text, bool early) {
 static void record_push_cases(void) {
     record_push_order("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", true);
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n");
     record_push_order("struct Bag { items: Array<i64>\n    tag: string }\n"
         "fn grow(n:i64) { var b = Bag{items: [], tag: \"kept\"}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.tag) }\ngrow(10)\n", false);
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.tag) }\ngrow(10)\n");
     record_push_order("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); print(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n", false);
+        "while (i < n) { b.items.push(i); print(i); i += 1 }\nprint(len(b.items)) }\ngrow(10)\n");
     record_push_order("struct Bag { id:i64; items:Array<i64>; hot:bool; rate:f64 }\n"
         "fn grow(n:i64) { var b = Bag{id: 9, items: [], hot: true, rate: 2.5}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); i += 1 }\nprint(b.rate, len(b.items), b.hot, b.id) }\ngrow(10)\n", true);
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(b.rate, len(b.items), b.hot, b.id) }\ngrow(10)\n");
     record_push_order("struct Bag { items:Array<i64>; mark:rune }\n"
         "fn grow(n:i64) { var b = Bag{items: [], mark: 'X'}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.mark) }\ngrow(10)\n", false);
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.mark) }\ngrow(10)\n");
     record_push_order("struct Bag { items:Array<i64>; other:Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: [], other: [7]}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.other[0]) }\ngrow(10)\n", false);
-    /* A cleanup is ordinary code behind the loop and keeps the early release. */
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items), b.other[0]) }\ngrow(10)\n");
+    /* A cleanup is ordinary code behind the loop. */
     record_push_order("struct Bag { items: Array<i64> }\n"
         "fn grow(n:i64) { var b = Bag{items: []}\nvar i = 0\n"
-        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n", true);
+        "while (i < n) { b.items.push(i); i += 1 }\nprint(len(b.items))\ndefer { print(n) } }\ngrow(10)\n");
 }
 
 /* How often a type appears in the block heads of one printed body. */

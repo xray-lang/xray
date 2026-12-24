@@ -48,10 +48,12 @@ typedef struct LowerEdgeOwners {
 /* Supplies in BLOCK the owners that this edge has to carry and does not hold.
  * What the operation borrowed returns here, or ends where nothing needs it. */
 static bool lower_edge_empties(LowerFunction *f, uint32_t from, uint32_t ordinal, XrLirBlock block, XrLirEdge *edge) {
-    uint32_t target = lower_term(f->owner, f->source, from)->targets[ordinal], position = f->phis[target];
+    const XrXirInstruction *term = lower_term(f->owner, f->source, from);
+    uint32_t target = term->targets[ordinal], position = f->phis[target];
     XrLirValue *arguments = (XrLirValue *)edge->arguments;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
         XrLirValue owner = {0};
+        if (f->loans[cell].id && lower_part_state(f, term, cell)) continue;
         uint32_t view = f->loans[cell].id ? lower_view_loan_at(f, from, cell, true) : 0;
         if (view && lower_view_span(f, target, view - 1)->held) continue;
         if (f->loans[cell].id && !(view ? lower_view_loan_take(f, block, view - 1, &owner) :
@@ -63,6 +65,34 @@ static bool lower_edge_empties(LowerFunction *f, uint32_t from, uint32_t ordinal
         if (owner.id) arguments[position] = owner;
         if (!arguments[position].id && !lower_owner_empty(f, block, cell, &arguments[position])) return false;
         ++position;
+    }
+    return true;
+}
+
+/* The parts that CALL borrowed return on the edge to TARGET. BLOCK holds the
+ * owners that cross the edge in PARAMETERS. A binding that TARGET does not
+ * read ends in BLOCK, and its parts end there alone. */
+static bool lower_edge_parts(LowerFunction *f, const XrXirInstruction *call, uint32_t target, XrLirBlock block,
+    const LowerEdgeOwners *owners, const XrLirValue *parameters, uint8_t *transferred, XrLirValue *arguments) {
+    uint32_t count = lower_operand_count(f->source, call);
+    for (uint32_t a = 0; a < count; ++a) {
+        LowerPath path;
+        uint32_t part = lower_part(f->owner, f->source, call, a);
+        if (part == UINT32_MAX || !lower_path(f->owner, f->source, part, &path)) continue;
+        uint32_t cell = f->cell_for[path.root], position = f->phis[target];
+        XrLirValue *state = NULL, owner = {0};
+        if (cell != UINT32_MAX && !lower_block_state_parameter(f, target, cell)) {
+            if (!lower_loan_take(f, block, f->cell_for[part], &owner) || !lower_path_drop(f, block, &owner)) return false;
+            continue;
+        }
+        for (uint32_t n = 0; cell != UINT32_MAX && n < cell; ++n) position += lower_block_state_parameter(f, target, n);
+        if (cell != UINT32_MAX) state = &arguments[position];
+        uint32_t crossed = state && state->id <= owners->values_end ? owners->positions[state->id - 1] : 0;
+        if (crossed) {
+            *state = parameters[crossed - 1];
+            transferred[crossed - 1] = 1;
+        }
+        if (!lower_part_return(f, block, part, &path, state)) return false;
     }
     return true;
 }
@@ -124,7 +154,8 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
         }
     }
     if (good && (term->op == XR_LIR_CONDBR || (invoke && lower_leaves_loans(f, from, call))))
-        good = lower_edge_empties(f, from, ordinal, block, edge);
+        good = lower_edge_empties(f, from, ordinal, block, edge) && (!invoke ||
+            lower_edge_parts(f, call, target, block, owners, parameters, transferred, (XrLirValue *)edge->arguments));
     for (uint32_t a = 0; a < edge->argument_count && good; ++a) {
         arguments[a + forwarded] = edge->arguments[a];
         /* A value of this very block came after the inventory. */

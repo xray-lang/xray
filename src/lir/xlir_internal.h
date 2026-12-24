@@ -168,18 +168,21 @@ typedef struct XrLirTypeData {
     const XrLirSumVariant *variants;
     uint32_t variant_count;
     bool needs_inline_capacity; /* Install the exact reader only for a queried row. */
+    bool needs_inline_vacate; /* A part of a row is edited or lent. */
     XrLirRecordIdentity record;
     uint32_t *record_names, record_name_capacity;
-    uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH + 1];
+    uint32_t inline_array_operations[XR_LIR_ARRAY_OP_PUSH + 2];
     bool inline_display;
     bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool callback_arm; /* At least one variant stores a persistent closure. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
-/* The inline catalog stores NEW through PUSH and a single capacity reader.
- * Repeat and display have no slot in this compact index. */
+/* The inline catalog stores NEW through PUSH, a single capacity reader and the
+ * operation that empties a row. Repeat and display have no slot in this
+ * compact index. */
 static inline uint32_t xr_lir_inline_array_slot(XrLirArrayOperation operation) {
+    if (operation == XR_LIR_ARRAY_OP_VACATE) return XR_LIR_ARRAY_OP_PUSH + 1;
     return operation == XR_LIR_ARRAY_OP_CAPACITY ? XR_LIR_ARRAY_OP_PUSH : (uint32_t)operation - 1;
 }
 typedef struct XrLirDeclarationIndex {
@@ -209,7 +212,8 @@ struct XrLirModule {
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
     uint32_t array_u8_repeat_bytes;
     uint32_t array_u8_append_bytes[2]; /* Cell and reference receivers. */
-    bool needs_bool_array, needs_rune_array, needs_u32_array;
+    uint32_t array_string_vacate;
+    bool needs_bool_array, needs_rune_array, needs_u32_array, needs_string_vacate;
     bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
     XrLirStatus failure;
     XrLirDiagnostic failure_diagnostic;

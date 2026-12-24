@@ -2651,7 +2651,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         return lir_status_error(d,XR_LIR_VERIFY_ERROR,"Slice receiving summary is invalid");
     uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_ALL_I64] = {{0}};
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2] = {{0}};
-    uint32_t array_u8_append_bytes[2] = {0}, array_u8_repeat_bytes = 0;
+    uint32_t array_u8_append_bytes[2] = {0}, array_u8_repeat_bytes = 0, array_string_vacate = 0;
     if (m->intrinsic_count && !m->intrinsics)
         return lir_status_error(d, XR_LIR_VERIFY_ERROR, "intrinsic registry is missing");
     for (uint32_t i = 0; i < m->intrinsic_count; ++i) {
@@ -2703,6 +2703,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             bool reference = entry->parameter_count && entry->parameters[0] == XR_LIR_ARRAY_REF;
             uint32_t *id = shape->operation == XR_LIR_ARRAY_OP_APPEND_BYTES ? &array_u8_append_bytes[reference] :
                 shape->operation == XR_LIR_ARRAY_OP_REPEAT_BYTES ? &array_u8_repeat_bytes :
+                shape->operation == XR_LIR_ARRAY_OP_VACATE ? &array_string_vacate :
                 reference ? &array_ref_operations[family][(uint32_t)shape->operation - XR_LIR_ARRAY_OP_SET] :
                 &array_operations[family][(uint32_t)shape->operation - 1];
             if (*id) return lir_status_error(d, XR_LIR_VERIFY_ERROR, "Array operation is duplicated");
@@ -2711,7 +2712,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
     }
     if (array_u8_append_bytes[0] != m->array_u8_append_bytes[0] ||
         array_u8_append_bytes[1] != m->array_u8_append_bytes[1] ||
-        array_u8_repeat_bytes != m->array_u8_repeat_bytes ||
+        array_u8_repeat_bytes != m->array_u8_repeat_bytes || array_string_vacate != m->array_string_vacate ||
         memcmp(array_operations, m->array_operations, sizeof(array_operations)))
         return lir_status_error(d, XR_LIR_VERIFY_ERROR, "Array operation index is invalid");
     if (memcmp(array_ref_operations, m->array_ref_operations, sizeof(array_ref_operations)))

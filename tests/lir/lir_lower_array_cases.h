@@ -199,6 +199,26 @@ static void array_sources(void) {
                                   XR_LIR_ARRAY_OP_APPEND_BYTES, &append) == XR_LIR_UNSUPPORTED && !append);
     }
     xr_lir_lowered_free(&flow);
+    /* Only a program that takes a part of an element apart has the row that
+     * leaves the element empty, one for each such element type. */
+    flow = lower_text("struct Row{names:Array<string>;id:i64}\nfn add(names:ref Array<string>){names.push(\"a\")}\n"
+        "fn both(){var rows=[Row{names:[],id:1}]\nrows[0].names.push(\"b\")\nadd(ref rows[0].names)\n"
+        "rows[0].id=2\nprint(len(rows[0].names))}\nboth()\n");
+    XrLirModule *again = NULL;
+    OK(xr_lir_rebuild(flow.module, &again));
+    xr_lir_lowered_free(&flow);
+    OK(xr_lir_verify(again, NULL));
+    uint32_t vacates = 0;
+    for (uint32_t id = 1; id <= xr_lir_intrinsic_count(again); ++id) {
+        if (xr_lir_array_intrinsic_view(again, id, &array) != XR_LIR_OK || array.operation != XR_LIR_ARRAY_OP_VACATE)
+            continue;
+        OK(xr_lir_intrinsic_view(again, id, &signature));
+        CHECK(signature.parameter_count == 2 && signature.parameters[0] == XR_LIR_ARRAY_CELL &&
+              signature.parameters[1] == XR_LIR_I64 && signature.result == XR_LIR_UNIT);
+        ++vacates;
+    }
+    CHECK(vacates == 1);
+    xr_lir_module_destroy(again);
     char large[8192];
     size_t used = (size_t)snprintf(large, sizeof(large), "const xs=[");
     for (unsigned i = 0; i < 300; ++i) {

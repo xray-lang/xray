@@ -1,0 +1,71 @@
+// A field or an element, at any depth, is edited where it is, and a copy made before keeps its contents.
+struct Row { id: i64; tags: Array<string>; cells: Array<i64>; seen: Map<string, i64>; note: string }
+struct Table { name: string; rows: Array<Row>; grid: Array<Array<i64>>; flags: Array<bool>; bytes: Array<u8> }
+fn row(id: i64) -> Row { return Row{id: id, tags: [], cells: [id], seen: {}, note: "n"} }
+fn show(r: Row) -> string { return "${r.id}:${r.tags}:${r.cells}:${len(r.seen)}:${r.note}" }
+fn cells(grid: Array<Array<i64>>) -> string {
+    var out = ""
+    for (line in grid) { out += "${line}" }
+    return out
+}
+fn fields() {
+    var r = row(1)
+    r.tags.push("a")
+    r.cells[0] = 7
+    r.cells.push(8)
+    r.seen["k"] = 2
+    r.note += "+"
+    const old = r
+    r.tags.push("b")
+    r.cells[1] = 9
+    r.seen["k"] = 3
+    r.seen["l"] = 4
+    r.seen.delete("k")
+    r.note += "+"
+    r.id += 1
+    print(show(old), old.seen.get("k") ?? -1)
+    print(show(r), r.seen.get("k") ?? -1)
+}
+fn elements() {
+    var t = Table{name: "t", rows: [row(1), row(2)], grid: [[1], [2, 3]], flags: [true], bytes: []}
+    const old = t
+    for (var i = 0; i < len(t.rows); i++) {
+        t.rows[i].tags.push("x${i}")
+        t.rows[i].cells.push(i)
+        t.rows[i].seen["r"] = i
+        t.rows[i].note += "${i}"
+        t.grid[i][0] = t.grid[i][0] + 10
+        t.grid[i].push(i)
+    }
+    t.rows.push(t.rows[0])
+    t.rows[2].tags.push("last")
+    t.rows[2].id = 5
+    t.grid[1] = []
+    t.flags[0] = !t.flags[0]
+    t.bytes.push(200 as u8)
+    for (r in t.rows) { print(show(r)) }
+    print(cells(t.grid), t.flags[0], len(t.bytes))
+    for (r in old.rows) { print(show(r)) }
+    print(cells(old.grid), old.flags[0], len(old.bytes))
+}
+var top = [Table{name: "top", rows: [row(3)], grid: [[0]], flags: [], bytes: []}]
+fn module(name: string) {
+    top[0].rows[0].tags.push(name)
+    top[0].name += name
+    top[0].grid[0].push(len(name))
+    const kept = top
+    top[0].rows[0].cells.push(1)
+    print(kept[0].name, show(kept[0].rows[0]), show(top[0].rows[0]), cells(top[0].grid))
+}
+fn formal(rows: ref Array<Row>, k: i64) {
+    rows[k].tags.push("f")
+    rows[k].cells[0] = -1
+}
+fields()
+elements()
+module("a")
+module("bc")
+var rows = [row(4), row(5)]
+const before = rows
+formal(ref rows, 1)
+print(show(rows[0]), show(rows[1]), show(before[1]))

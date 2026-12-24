@@ -301,7 +301,10 @@ static void atomic_record(void) {
     for (size_t i = 0; i < 4; ++i) OK(SLOT_INTO(frame, i, xrt_string_backing_create(&setup,"same",4,0, &slot_out)));
     Pair old = {borrow(frame,0),{1,borrow(frame,1)},17};
     XrtModuleRef *reference = NULL;
-    OK(xrt_module_begin(state,0)); OK(xrt_module_construct(state,0,&old,&reference));
+    OK(xrt_module_begin(state,0));
+    const Pair partial = {NULL,{1,borrow(frame,1)},17};
+    REJECT_PROVEN("compiled code stores admitted values", xrt_module_construct(state,0,&partial,&reference));
+    OK(xrt_module_construct(state,0,&old,&reference));
     OK(xrt_module_publish(reference)); OK(xrt_module_ready(state,0));
     OK(xrt_managed_slot_drop(frame,0)); OK(xrt_managed_slot_drop(frame,1));
     const void *payload = NULL; OK(xrt_module_borrow(reference,&payload));
@@ -323,6 +326,14 @@ static void atomic_record(void) {
     CHECK(atomic_load(&replacement.left->references) == 1);
     OK(xrt_module_replace(reference,payload)); CHECK(atomic_load(&replacement.left->references) == 1);
     CHECK(((const Pair *)payload)->score == 42);
+    /* While a call has the left part, an empty owner stands in its place. */
+    const Pair lent = {NULL,{0,NULL},42};
+    CHECK(xrt_managed_retain(replacement.left));
+    OK(xrt_module_replace(reference,&lent)); OK(xrt_module_copy(reference,&snapshot));
+    CHECK(!snapshot.left && snapshot.score == 42 && atomic_load(&replacement.left->references) == 1);
+    xrt_value_drop(plan,&snapshot);
+    OK(xrt_module_replace(reference,&replacement)); xrt_managed_drop(replacement.left);
+    CHECK(((const Pair *)payload)->left == replacement.left && atomic_load(&replacement.left->references) == 1);
     Pair bad_retain = {replacement.left,{1,borrow(frame,3)},77};
     atomic_store(&bad_retain.right.value->references,INT32_MAX);
     CHECK(xrt_module_replace(reference,&bad_retain) == XRT_MANAGED_REFCOUNT);
@@ -1323,6 +1334,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && rejection_probe(argv[1])) {
         compact_array_state(false,false); compact_array_state(true,false);
         compact_array_state(false,true); compact_array_state(true,true);
+        atomic_record();
         return 1;
     }
 #endif

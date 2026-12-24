@@ -210,6 +210,13 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     }
     c_text(c,"    }\n");
 }
+static void c_array_vacate(LirC *c, const XrLirInstructionView *v, XrLirType element, uint32_t source) {
+    c_values_ensure(c, source);
+    c_text(c, "    xrt_native_array_vacate("); c_value(c, v->operands[0]);
+    if (element == XR_LIR_STRING) c_text(c, ", NULL, 0, ");
+    else c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), ", c->homes->bindings[v->operands[0]].type);
+    c_value(c, v->operands[1]); c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+}
 static void c_task_array_failed(LirC *c, uint32_t source) {
     c_text(c, " if (xrl_status != XRT_MANAGED_OK)");
     c_managed_leave(c, "xrl_status", source);
@@ -282,6 +289,7 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_format(c,"    v%" PRIu32 " = (int64_t)((const XrtArrayBacking *)",v->result);
         c_value(c,v->operands[0]); c_text(c,")->length;\n"); return;
     }
+    if (shape->operation == XR_LIR_ARRAY_OP_VACATE) { c_array_vacate(c, v, element, source); return; }
     if (xr_lir_inline_array_ordinal(c->request->module,element)) {
         c_array_inline(c,v,shape,element,source); return;
     }

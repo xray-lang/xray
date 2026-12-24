@@ -97,7 +97,9 @@ static inline bool lir_module_has_builtin_abi(const XrLirModule *module) {
                 xr_lir_inline_array_ordinal(module,array.parameter_elements[0])) continue;
             if (signature.parameter_count && signature.parameters[0] == XR_LIR_ARRAY_CELL &&
                 array.parameter_count == signature.parameter_count && array.parameter_elements &&
-                xr_lir_inline_array_mutation_element(module, array.parameter_elements[0], array.operation)) continue;
+                (xr_lir_inline_array_mutation_element(module, array.parameter_elements[0], array.operation) ||
+                    (array.operation == XR_LIR_ARRAY_OP_VACATE &&
+                        xr_lir_array_vacated_element(module, array.parameter_elements[0])))) continue;
         }
         return false;
     }

@@ -724,6 +724,41 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_vacate(XrtPlace binding, XrtManagedOps *ops, int64_t index) {
+    XrtPlaceUpdate place = {0};
+    XrtManagedStatus status = xrt_place_update_begin(binding, &place);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtManagedHeader *owner = xrt_place_update_owner(&place);
+    XrtArrayBacking *array = (XrtArrayBacking *)owner;
+    const XrtRuntimeTypeSpec *layout = xrt_managed_ops_producer_spec(ops, array_element_retain, array_element_drop);
+    XRT_PROVEN(layout ? array_inline_spec(owner, layout->code.context) != NULL :
+        xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_STRING), "the Array holds rows of the bound type");
+    if (index < 0 || (uint64_t)index >= array->length) status = XRT_MANAGED_BOUNDS;
+    else if (!xr_signed_rc_unique(&owner->references)) {
+        XrtManagedHeader *made = NULL;
+        XrtBackingTypes types = {0};
+        types.arrays[XRT_BACKING_ARRAY_STRING] = ops;
+        /* No row has this index, so the copy keeps them all. */
+        const InlineArrayEdit copy = {.layout=layout, .source=array, .index=-1, .setting=true};
+        status = layout ? inline_array_edit_create(ops, &copy, &made) :
+            xrt_array_backing_copy_create(&types, XRT_BACKING_ARRAY_STRING, array, array->capacity, &made);
+        if (status == XRT_MANAGED_OK) xrt_place_update_publish(&place, made);
+        array = (XrtArrayBacking *)made;
+    }
+    if (status == XRT_MANAGED_OK && layout) {
+        unsigned char *row = (unsigned char *)array + layout->fixed_size + (size_t)index * layout->stride;
+        xrt_value_drop(layout->code.context, row);
+        memset(row, 0, layout->stride);
+    } else if (status == XRT_MANAGED_OK) {
+        unsigned char *row = array->elements + (size_t)index * sizeof(XrtManagedHeader *);
+        XrtManagedHeader *text = array_child(array, (size_t)index);
+        memset(row, 0, sizeof(text));
+        xrt_managed_drop(text);
+    }
+    xrt_place_update_end(&place);
+    return status;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_json_edit_pinned(XrtPlace binding,
     XrtManagedOps *ops, const XrtJsonArrayInputs *input, bool setting, int64_t index) {
     XrtValuePlanSpec element;

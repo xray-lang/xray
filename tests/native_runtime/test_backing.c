@@ -309,6 +309,14 @@ static void string_arrays(void) {
     CHECK(borrow(&fixture, 3) == &array->managed && array->length == 3);
     XrtArrayBacking *empty = (XrtArrayBacking *)borrow(&fixture, 1);
     CHECK(empty->length == 0 && empty->capacity == 4);
+    XrtManagedOps *ops = fixture.types.arrays[XRT_BACKING_ARRAY_STRING];
+    const XrtPlace edited = {.frame=fixture.frame,.slot=4,.nulls=XRT_PLACE_NONNULL};
+    OK(xrt_place_copy_borrowed(edited, &array->managed));
+    CHECK(xrt_array_backing_vacate(edited, ops, 3) == XRT_MANAGED_BOUNDS);
+    OK(xrt_array_backing_vacate(edited, ops, 1));
+    const XrtArrayBacking *vacated = (const XrtArrayBacking *)borrow(&fixture, 4);
+    CHECK(vacated != array && vacated->length == 3 && !tail(vacated, 1) && tail(vacated, 2) == &string->managed);
+    CHECK(tail(array, 1) == &string->managed);
     fixture_done(&fixture);
 }
 static void array_reserve_preserves_snapshots(void) {

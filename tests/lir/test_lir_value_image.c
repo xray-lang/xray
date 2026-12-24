@@ -20,6 +20,7 @@
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_execution.h"
 #include "xray_native_values.h"
+#include "base/xmax_align.h"
 #include "base/xmalloc.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +49,23 @@ static void reject_transfers(XrtBillingOwner *billing, const XrtValuePlan *plan,
         xrt_value_copy_empty(plan, source, empty));
     REJECT_PROVEN("a move reads a valid value into a separate empty home",
         xrt_value_move_empty(plan, source, empty));
+    REJECT_PROVEN("a published payload is a valid value", xrt_value_publish(plan, source, billing));
+}
+
+/* A value whose part is lent has an empty owner in its place. It still moves
+ * between homes, and only such a value may not leave its thread. */
+static void move_lent_value(XrtBillingOwner *billing, const XrtValuePlan *plan, const void *source, void *empty) {
+    XrtValuePlanSpec shape;
+    MANAGED(xrt_value_plan_view(plan, &shape));
+    _Alignas(XrMaxAlignment) unsigned char held[64];
+    CHECK(shape.size <= sizeof(held));
+    memcpy(held, source, shape.size);
+    MANAGED(xrt_value_copy_empty(plan, source, empty));
+    CHECK(!memcmp(empty, source, shape.size));
+    xrt_value_drop(plan, empty);
+    MANAGED(xrt_value_move_empty(plan, held, empty));
+    CHECK(!memcmp(empty, source, shape.size));
+    xrt_value_drop(plan, empty);
     REJECT_PROVEN("a published payload is a valid value", xrt_value_publish(plan, source, billing));
 }
 
@@ -967,12 +985,15 @@ static void verify_f64_map_record_owners(XrtBillingOwner *billing, const XrtValu
         shape.owned_offsets[0] == offsetof(MapRecord, required) &&
         shape.owned_offsets[1] == offsetof(MapRecord, selected) + offsetof(OptionalMap, payload));
     MapRecord rejected[] = {
-        {wrong, {1, actual}}, {actual, {1, wrong}}, {actual, {0, actual}}, {NULL, {0, NULL}}
+        {wrong, {1, actual}}, {actual, {1, wrong}}, {actual, {0, actual}}
     };
     for (size_t i = 0; i < sizeof(rejected) / sizeof(*rejected); ++i) {
         MapRecord empty = {0};
         reject_transfers(billing, record, &rejected[i], &empty);
     }
+    const MapRecord lent = {NULL, {0, NULL}};
+    MapRecord received = {0};
+    move_lent_value(billing, record, &lent, &received);
     const MapRecord source = {actual, {1, actual}};
     MapRecord target = {0}, moved = {0};
     MANAGED(xrt_value_copy_empty(record, &source, &target));
@@ -1045,7 +1066,9 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     MANAGED(xrt_value_move_empty(plan, &none, &received));
     MANAGED(xrt_value_publish(plan, &received, owner.billing));
     CHECK(!none.tag && !none.payload && !received.tag && !received.payload);
-    OptionalMap rejected[] = {{1, wrong}, {1, other}, {0, actual}, {2, actual}, {1, NULL}};
+    const OptionalMap lent = {1, NULL};
+    move_lent_value(owner.billing, plan, &lent, &received);
+    OptionalMap rejected[] = {{1, wrong}, {1, other}, {0, actual}, {2, actual}};
     for (size_t i = 0; i < sizeof(rejected) / sizeof(*rejected); ++i) {
         OptionalMap output = {0};
         reject_transfers(owner.billing, plan, &rejected[i], &output);
@@ -2248,7 +2271,10 @@ static void wrapped_json_object_keeps_its_value_plan(void) {
     MANAGED(xrt_value_move_empty(plan, &copy, &moved));
     CHECK(!moved.tag && !moved.payload);
 
-    OptionalObject invalid[] = {{1, wrong}, {0, valid.payload}, {2, valid.payload}, {1, NULL}};
+    const OptionalObject lent = {1, NULL};
+    move_lent_value(owner.billing, plan, &lent, &copy);
+    move_lent_value(owner.billing, mixed_plan, &lent, &copy);
+    OptionalObject invalid[] = {{1, wrong}, {0, valid.payload}, {2, valid.payload}};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
         const OptionalObject before = invalid[i];
         reject_transfers(owner.billing, plan, &invalid[i], &copy);
@@ -2464,8 +2490,10 @@ static void nullable_arrays_keep_their_exact_backing(void) {
         CHECK(xr_signed_rc_read(&owners[i]->references) == 2);
         MANAGED(xrt_value_move_empty(plan, &copy, &none)); CHECK(!copy.tag && !copy.payload && none.payload == owners[i]);
         xrt_value_drop(plan, &none); CHECK(xr_signed_rc_read(&owners[i]->references) == 1);
+        const OptionalArray lent = {1,NULL};
+        move_lent_value(owner.billing, plan, &lent, &copy);
         OptionalArray forged[] = {{1,owners[(i+1) % (sizeof(owners)/sizeof(*owners))]},
-            {1,NULL}, {0,owners[i]}, {2,owners[i]}};
+            {0,owners[i]}, {2,owners[i]}};
         for (size_t n = 0; n < sizeof(forged)/sizeof(*forged); ++n) {
             REJECT_PROVEN("a copy reads a valid value into a separate empty home",
                 xrt_value_copy_empty(plan, &forged[n], &copy));
@@ -2542,7 +2570,9 @@ static void class_array_elements_keep_their_exact_backing(void) {
     MANAGED(xrt_value_copy_empty(optional, &some, &copy));
     MANAGED(xrt_value_move_empty(optional, &copy, &held));
     CHECK(held.tag == 1 && held.payload == array && !copy.tag && !copy.payload);
-    OptionalArray forged[] = {{1,wrong_array}, {1,NULL}, {0,array}, {2,array}};
+    const OptionalArray lent = {1,NULL};
+    move_lent_value(owner.billing, optional, &lent, &copy);
+    OptionalArray forged[] = {{1,wrong_array}, {0,array}, {2,array}};
     for (size_t i = 0; i < sizeof(forged)/sizeof(*forged); ++i) {
         REJECT_PROVEN("a copy reads a valid value into a separate empty home",
             xrt_value_copy_empty(optional, &forged[i], &copy));

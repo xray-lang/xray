@@ -11,7 +11,8 @@
  *   ordinary path empties it with an explicit release. A failure edge leaves
  *   the function or enters its cleanup from the middle of a body. Its landing
  *   empties each Cell that can still hold an owner there and that no block
- *   behind the landing uses.
+ *   behind the landing uses. A landing that itself puts a borrowed part back
+ *   into a Cell empties that one at its end.
  */
 static bool lower_physical_cell(const XrLirModule *m, const XrLirFunctionData *f, uint32_t index) {
     XrLirType type = f->values[index].type;
@@ -34,6 +35,10 @@ typedef struct LowerCellLandings {
     uint8_t *current;
     uint32_t count;
 } LowerCellLandings;
+typedef struct LowerCellReleases {
+    XrLirCleanupInsertion *items;
+    size_t count, capacity;
+} LowerCellReleases;
 
 /* The edge that OP takes when it fails, or UINT32_MAX. */
 static uint32_t lower_failure_edge(const XrLirInstructionView *term) {
@@ -100,6 +105,24 @@ static void lower_cell_landing_facts(LowerCellLandings *l) {
     }
 }
 
+/* Lists the releases that LANDING needs in front of ORDINAL, for the Cells
+ * marked in l->current. */
+static bool lower_cell_releases(LowerFunction *f, const LowerCellLandings *l, uint32_t landing, uint32_t ordinal,
+    LowerCellReleases *list) {
+    Lower *c = f->owner;
+    for (uint32_t v = l->function->value_count; v; --v) {
+        uint32_t cell = lower_physical_cell(c->module, l->function, v - 1) ? l->cells[v - 1] : 0;
+        if (!cell || !l->current[cell - 1]) continue;
+        void *grown = lower_view_reserve(c, list->items, list->count, &list->capacity, sizeof(*list->items));
+        if (!grown) return false;
+        list->items = grown;
+        list->items[list->count++] = (XrLirCleanupInsertion){
+            .op=lower_cell_drop_op(c->module, l->function->values[v - 1].type), .ordinal=ordinal,
+            .block={c->module, f->function.id, landing}, .target={c->module, f->function.id, v}};
+    }
+    return true;
+}
+
 static bool lower_cell_landings(LowerFunction *f) {
     Lower *c = f->owner;
     LowerCellLandings l = {.function=&c->module->functions[f->function.id - 1]};
@@ -120,8 +143,7 @@ static bool lower_cell_landings(LowerFunction *f) {
     l.held = lower_alloc(c, pairs, 1);
     l.needed = lower_alloc(c, pairs, 1);
     l.current = lower_alloc(c, l.count, 1);
-    XrLirCleanupInsertion *items = NULL;
-    size_t count = 0, capacity = 0;
+    LowerCellReleases list = {0};
     good = l.cells && l.held && l.needed && l.current;
     for (uint32_t v = 0, n = 0; good && v < l.function->value_count; ++v)
         if (lower_physical_cell(c->module, l.function, v)) l.cells[v] = ++n;
@@ -144,18 +166,24 @@ static bool lower_cell_landings(LowerFunction *f) {
             &block->instructions[block->instruction_count - 3].view : NULL;
         if (term->op == XR_LIR_FAIL_BR && failed && failed->op == XR_LIR_CELL_NEW && l.cells[failed->result - 1])
             l.current[l.cells[failed->result - 1] - 1] = 0;
-        for (uint32_t v = l.function->value_count; good && v; --v) {
-            uint32_t cell = lower_physical_cell(c->module, l.function, v - 1) ? l.cells[v - 1] : 0;
-            if (!cell || !l.current[cell - 1] || l.needed[(size_t)(landing - 1) * l.count + cell - 1]) continue;
-            void *grown = lower_view_reserve(c, items, count, &capacity, sizeof(*items));
-            if (!grown) { good = false; break; }
-            items = grown;
-            items[count++] = (XrLirCleanupInsertion){.op=lower_cell_drop_op(c->module, l.function->values[v - 1].type),
-                .block={c->module, f->function.id, landing}, .target={c->module, f->function.id, v}};
+        const uint8_t *needed = &l.needed[(size_t)(landing - 1) * l.count];
+        for (uint32_t n = 0; n < l.count; ++n) l.current[n] &= !needed[n];
+        good = lower_cell_releases(f, &l, landing, 0, &list);
+        /* What the landing uses itself and nothing behind it does. */
+        const XrLirBlockData *body = &l.function->blocks[landing - 1];
+        const XrLirInstructionView *leave = &body->instructions[body->instruction_count - 1].view;
+        memcpy(l.current, &l.held[(size_t)(landing - 1) * l.count], l.count);
+        lower_cells_held(&l, landing - 1);
+        for (uint32_t n = 0; n < l.count; ++n) {
+            l.current[n] &= needed[n];
+            for (uint32_t e = 0; e < leave->edge_count; ++e)
+                l.current[n] &= !l.needed[(size_t)(leave->edges[e].target - 1) * l.count + n];
         }
+        good = good && lower_cell_releases(f, &l, landing, body->instruction_count - 1, &list);
     }
-    if (good && count) good = lower_build(c, xr_lir_internal_cleanup_batch(c->module, f->function, items, count));
-    xr_free(items);
+    if (good && list.count)
+        good = lower_build(c, xr_lir_internal_cleanup_batch(c->module, f->function, list.items, list.count));
+    xr_free(list.items);
     xr_free(l.cells);
     xr_free(l.held);
     xr_free(l.needed);

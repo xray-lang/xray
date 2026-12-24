@@ -198,6 +198,7 @@ static bool lower_unwind_landing(LowerFunction *f, uint32_t b, bool terminator, 
 
 static bool lower_owner_empty(LowerFunction *, XrLirBlock, uint32_t, XrLirValue *);
 static bool lower_loan_take(LowerFunction *, XrLirBlock, uint32_t, XrLirValue *);
+static bool lower_parts_return(LowerFunction *, XrLirBlock, const XrXirInstruction *, uint32_t, XrLirValue *);
 
 /* Builds the jump from landing FAILURE into block TARGET of a tree. ORIGINS
  * names, for each owner the landing received after the status, the value it
@@ -233,6 +234,7 @@ static bool lower_unwind_enter(LowerFunction *f, uint32_t target, XrLirBlock fai
             kept[slot] = 1;
             if (!lower_build(c, xr_lir_block_parameter(c->module, failure, slot + 1, &value))) return false;
         }
+        if (!lower_parts_return(f, failure, &f->source->instructions[c->instruction], cell, &value)) return false;
         arguments[position++] = value;
     }
     arguments[position++] = status;

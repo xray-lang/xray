@@ -15,8 +15,8 @@ than captured from a run:
   <line>:<col>: error: <msg>  `xray check` rejects the program and that is its
                               only diagnostic, at exactly that position
 
-The cases stop at `check` because these places do not lower to LIR yet; the
-static overlap rule is decided entirely before lowering.
+The cases stop at `check`: the static overlap rule is decided entirely before
+lowering, and references to class fields do not lower to LIR yet.
 
 Cases run concurrently and are reported in sorted order, so the report is the
 same as a serial run.

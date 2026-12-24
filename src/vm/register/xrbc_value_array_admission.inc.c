@@ -363,7 +363,7 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
 static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     if (a.source || a.first>code->argument_count || a.count>code->argument_count-a.first ||
-        (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_REPEAT_BYTES) return false;
+        (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_VACATE) return false;
     for (uint32_t p=0;p<a.count;++p) if (!rbc_value_id(code,code->arguments[a.first+p])) return false;
     const uint32_t *args=rbc_value_arguments(code,a);
     bool create=a.index==XR_LIR_ARRAY_OP_NEW || a.index==XR_LIR_ARRAY_OP_REPEAT ||
@@ -406,6 +406,10 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     if (kind == XRT_VALUE_ARRAY_INLINE) {
         if (a.index == XR_LIR_ARRAY_OP_PUSH || a.index == XR_LIR_ARRAY_OP_SET)
             return rbc_value_inline_edit_valid(module, code, function, a, args);
+        if (a.index == XR_LIR_ARRAY_OP_VACATE)
+            return !a.result && a.count == 2 && rbc_value_binding_valid(module, code, function, args[0]) &&
+                rbc_value_array_local_valid(module, code, function, a, kind) &&
+                rbc_value_scalar(code, function, args[1], XR_RBC_BITS);
         bool extent = a.index == XR_LIR_ARRAY_OP_LEN || a.index == XR_LIR_ARRAY_OP_CAPACITY;
         if (a.other || a.window != UINT32_MAX || (a.index > XR_LIR_ARRAY_OP_GET && !extent) ||
             !rbc_value_array(module,code,array,create)) return false;
@@ -435,6 +439,10 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             rbc_value_array_item_valid(module,code,function,args[a.count-1],kind);
     }
     if (a.other || a.window!=UINT32_MAX) return false;
+    if (a.index == XR_LIR_ARRAY_OP_VACATE)
+        return !a.result && a.count == 2 && kind == XRT_VALUE_ARRAY_STRING &&
+            rbc_value_binding_valid(module, code, function, args[0]) &&
+            rbc_value_scalar(code, function, args[1], XR_RBC_BITS);
     if (a.index==XR_LIR_ARRAY_OP_APPEND_BYTES)
         return !a.result && a.count==2 && kind==XRT_VALUE_ARRAY_U8 &&
             rbc_value_binding_valid(module,code,function,args[0]) &&

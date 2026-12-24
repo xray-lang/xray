@@ -21,6 +21,7 @@
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "xray_native_array_slice.h"
+#include "base/xmax_align.h"
 #include "base/xmalloc.h"
 #include <stdalign.h>
 #include <stdio.h>
@@ -736,6 +737,23 @@ static void reject_map_transfers(Owner *owner, const XrtValuePlan *plan, void *s
     REJECT_PROVEN("a published payload is a valid value", xrt_value_publish(plan, source, owner->billing));
 }
 
+/* A value whose part is lent has an empty owner in its place. It still moves
+ * between homes, and only such a value may not leave its thread. */
+static void move_lent_value(XrtBillingOwner *billing, const XrtValuePlan *plan, const void *source, void *empty) {
+    XrtValuePlanSpec shape;
+    MANAGED(xrt_value_plan_view(plan, &shape));
+    _Alignas(XrMaxAlignment) unsigned char held[64];
+    CHECK(shape.size <= sizeof(held));
+    memcpy(held, source, shape.size);
+    MANAGED(xrt_value_copy_empty(plan, source, empty));
+    CHECK(!memcmp(empty, source, shape.size));
+    xrt_value_drop(plan, empty);
+    MANAGED(xrt_value_move_empty(plan, held, empty));
+    CHECK(!memcmp(empty, source, shape.size));
+    xrt_value_drop(plan, empty);
+    REJECT_PROVEN("a published payload is a valid value", xrt_value_publish(plan, source, billing));
+}
+
 static void record_map_field_owners(Owner *owner, const XrtValuePlan *plan, XrtManagedHeader *exact) {
     const MapOwnerRecord source = {23, exact};
     MapOwnerRecord copy = {0}, moved = {0};
@@ -781,7 +799,11 @@ static void record_map_owners(Owner *owner, const XrtValuePlan *plan, const XrtV
     xrt_value_drop(optional_record, &record_moved);
     MapOwnerRecord peer = {37, maps[1]}, empty = {0};
     reject_map_transfers(owner, record, &peer, &empty);
-    const XrtHostNullableOwner invalid[] = {{1, maps[1]}, {0, maps[0]}, {1, NULL}, {2, maps[0]}};
+    const XrtHostNullableOwner lent = {1, NULL};
+    const OptionalMapOwnerRecord lent_record = {19, lent};
+    move_lent_value(owner->billing, plan, &lent, &copy);
+    move_lent_value(owner->billing, optional_record, &lent_record, &record_copy);
+    const XrtHostNullableOwner invalid[] = {{1, maps[1]}, {0, maps[0]}, {2, maps[0]}};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
         XrtHostNullableOwner input = invalid[i], output = {0};
         OptionalMapOwnerRecord wrapped = {19, input}, destination = {0};

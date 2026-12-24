@@ -214,9 +214,17 @@ XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtV
     if (spec->kind == XRT_VALUE_FUNCTION) return xrt_function_value_valid(spec, value);
     return true;
 }
+/* While a part of a member is edited or lent, the member keeps an empty owner
+ * in its place. The zero bytes are the empty value of every leaf. */
+XR_UNUSED static bool module_leaf_lent(const XrtValuePlanSpec *spec, const uint8_t *value) {
+    for (size_t b = 0; b < spec->size; ++b)
+        if (value[b]) return false;
+    return spec->owned_count != 0;
+}
 /* Traverse retained plans with a bounded, preallocated stack. No recursive
  * callbacks, compiler pool queries or independent physical layout are needed. */
-static void module_validate(XrtModuleState *state, const ModuleType *type, void *value) {
+static void module_validate(XrtModuleState *state, const ModuleType *type, void *value, bool whole) {
+    (void)whole;
     size_t depth = 1;
     state->validation[0] = (ModuleValidation){type->spec, value, 0, type->plan};
     while (depth) {
@@ -250,7 +258,8 @@ static void module_validate(XrtModuleState *state, const ModuleType *type, void 
                 child = field->type;
                 payload = top->value + field->offset;
             }
-        } else XRT_PROVEN(module_leaf_valid(spec, top->plan, top->value), "compiled code stores admitted values");
+        } else XRT_PROVEN((!whole && module_leaf_lent(spec, top->value)) || module_leaf_valid(spec, top->plan, top->value),
+            "compiled code stores admitted values");
         if (child) {
             XR_CHECK(depth < state->layout->depth, "the earlier-row type DAG bounds validation depth");
             ModuleValidation *next = &state->validation[depth++];
@@ -264,13 +273,14 @@ XR_UNUSED static bool module_overlaps(const void *a, size_t as, const void *b, s
     uintptr_t x = (uintptr_t)a, y = (uintptr_t)b;
     return (x <= y ? y - x < as : x - y < bs) && as && bs;
 }
-static XrtManagedStatus module_prepare_copy(XrtModuleState *state, const ModuleType *type, const void *value) {
+static XrtManagedStatus module_prepare_copy(XrtModuleState *state, const ModuleType *type, const void *value,
+    bool whole) {
     const XrtValuePlanSpec *spec = &type->spec;
     XRT_PROVEN((value || !spec->size) && (!value || (uintptr_t)value % spec->alignment == 0) &&
         !module_overlaps(value, spec->size, state->scratch, state->layout->scratch_size),
         "a State write copies an aligned value from outside the scratch row");
     if (spec->size) memcpy(state->scratch, value, spec->size);
-    module_validate(state, type, state->scratch);
+    module_validate(state, type, state->scratch, whole);
     if (!spec->owned_count && !spec->dynamic_owners) return XRT_MANAGED_OK;
     size_t pinned = 0;
     XrtManagedStatus status = xrt_value_pin_owners(type->plan, state->scratch, &pinned);
@@ -315,7 +325,7 @@ XRAY_API XrtModuleStatus xrt_module_replace(XrtModuleRef *reference, const void 
     XrtModuleState *state = reference->state;
     const ModuleType *type = module_slot_type(state, reference->slot);
     state->busy = true;
-    XrtManagedStatus status = module_prepare_copy(state, type, value);
+    XrtManagedStatus status = module_prepare_copy(state, type, value, false);
     if (status == XRT_MANAGED_OK) module_install(state, type, module_payload(state, reference->slot));
     state->busy = false;
     return status;
@@ -455,7 +465,7 @@ XRAY_API XrtModuleStatus xrt_module_ready(XrtModuleState *state, uint32_t module
 static XrtManagedStatus module_initial_copy(XrtModuleState *state, uint32_t slot, const void *value) {
     const ModuleType *type = module_slot_type(state, slot);
     state->busy = true;
-    XrtManagedStatus status = module_prepare_copy(state, type, value);
+    XrtManagedStatus status = module_prepare_copy(state, type, value, true);
     if (status == XRT_MANAGED_OK) {
         if (type->spec.size) memcpy(module_payload(state, slot), state->scratch, type->spec.size);
         xrt_value_zero(type->plan, state->scratch);
@@ -587,7 +597,7 @@ XRAY_API XrtModuleStatus xrt_module_copy(const XrtModuleRef *reference, void *em
      * never changes; copy it in place rather than through shared scratch. */
     if (frozen) return xrt_value_copy_empty(type->plan, module_payload(state, reference->slot), empty);
     state->busy = true;
-    XrtManagedStatus status = module_prepare_copy(state, type, module_payload(state, reference->slot));
+    XrtManagedStatus status = module_prepare_copy(state, type, module_payload(state, reference->slot), false);
     if (status == XRT_MANAGED_OK) {
         if (type->spec.dynamic_owners) {
             status = xrt_value_move_empty(type->plan, state->scratch, empty);

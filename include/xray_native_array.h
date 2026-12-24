@@ -192,6 +192,10 @@ XRAY_API XrtManagedHeader *xrt_native_array_string_read_copy(const XrtManagedHea
     uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, XrtBackingArrayKind,
     uint32_t source_id);
+/* Leaves an empty owner in one row until the next store to that row. TYPE is
+ * the inline Array type in the image, or zero for an Array of Strings. */
+XRAY_API void xrt_native_array_vacate(XrtPlace, const XrtValueImage *, uint32_t type,
+    int64_t index, uint32_t source_id);
 /* binding_kind is supplied independently by the binding's exact descriptor.
  * Its REPLACE guard proves readiness and the caller's existing authority.
  * No source retain forces COW. */

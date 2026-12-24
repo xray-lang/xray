@@ -254,6 +254,7 @@ typedef struct LowerFunction {
     XrLirBlock active_entry;
     XrLirValue *values, *states, *current;
     XrLirValue *loans; /* by state: the Cell that lends its owner now */
+    struct LowerWay *way; /* the binding that the current operation took apart */
     LowerViewLoans view_loans;
     uint8_t *promoted_arrays, *frame_bindings;
     uint32_t *array_values, *array_places, *value_blocks;
@@ -1206,8 +1207,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
             return true;
         case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
         case XR_XIR_CLASS_NEW: case XR_XIR_CLASS_GET:
-        case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_CLASS_SET:
-        case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
+        case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_PLACE_BORROW:
+        case XR_XIR_CLASS_SET: case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
         case XR_XIR_RANGE_CHECK:
         case XR_XIR_ASSERT_CONDITION:
         case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD:
@@ -1984,10 +1985,13 @@ static bool lower_class_reference_place(Lower *c, XrXirType owner, const XrXirIn
 
 static bool lower_receive_container(Lower *, XrXirType);
 static bool lower_receive_contents(Lower *, const XrXirFunction *, const XrXirInstruction *);
-static bool lower_record_path(const Lower *, const XrXirFunction *, const XrXirInstruction *,
-    const XrXirInstruction **, uint32_t *, uint32_t *);
-static bool lower_record_field_place(const Lower *, const XrXirFunction *,
-    const XrXirInstruction *);
+static bool lower_receive_part(Lower *, const XrXirFunction *, const XrXirInstruction *);
+static uint32_t lower_part(const Lower *, const XrXirFunction *, const XrXirInstruction *, uint32_t);
+static void lower_part_cells(LowerFunction *, const XrXirInstruction *);
+static bool lower_edits_in_cell(const Lower *, const XrXirFunction *, const XrXirInstruction *);
+static uint32_t lower_operand_count(const XrXirFunction *, const XrXirInstruction *);
+static void lower_path_liveness(LowerFunction *, uint32_t, const XrXirInstruction *);
+static void lower_way_end(LowerFunction *);
 
 static bool lower_class_reference_clear(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (op->op != XR_XIR_CLASS_SET) return false;
@@ -2109,6 +2113,7 @@ typedef struct LowerGuardOwners {
     uint32_t count, original_count;
 } LowerGuardOwners;
 
+static void lower_way_forward(LowerFunction *, const LowerGuardOwners *);
 static void lower_guard_forward(const LowerGuardOwners *owners, XrLirValue *values, uint32_t count) {
     for (uint32_t i = 0; i < count; ++i) {
         uint32_t id = values[i].id;
@@ -2313,9 +2318,10 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         XrLirType carrier = lower_type(c, type);
         if (carrier == XR_LIR_STRING_CELL) {
             const XrXirInstruction *cell = lower_place_definition(f, xr_xir_borrowed_binding(f, argument));
+            bool part = lower_part(c, f, call, a) != UINT32_MAX;
             XrXirFunctionEffects control = {0};
             if (indirect || method || string_reference || lower_empty_error(error) || call->type != XR_XIR_UNIT ||
-                !cell || cell->op != XR_XIR_LOCAL_NEW || xr_xir_operand_type(f, argument) != type ||
+                (!part && (!cell || cell->op != XR_XIR_LOCAL_NEW)) || xr_xir_operand_type(f, argument) != type ||
                 xr_xir_compile_specialization_control(c->request->closed, (uint32_t)call->immediate,
                     &control) != XR_XIR_OK || control.suspend != XR_XIR_EFFECT_NONE) return false;
             string_reference = true;
@@ -2854,9 +2860,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
     if (op->op == XR_XIR_PLACE_BORROW)
-        return lower_class_i64_projection(c, f, op, NULL) || lower_unsupported(c, "unsupported field reference projection");
+        return lower_class_i64_projection(c, f, op, NULL) || lower_receive_part(c, f, op) ||
+            lower_unsupported(c, "unsupported field reference projection");
+    if (op->op == XR_XIR_INDEX_PLACE)
+        return lower_receive_part(c, f, op) || lower_unsupported(c, "a place in an element of this path");
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_CLASS_SET) {
-        if (op->op == XR_XIR_FIELD_PLACE && lower_record_field_place(c, f, op)) return true;
+        if (op->op == XR_XIR_FIELD_PLACE && lower_receive_part(c, f, op)) return true;
         const XrXirInstruction *intermediate = NULL;
         const XrXirInstruction *root = op->op == XR_XIR_FIELD_PLACE ?
             lower_class_place_root(f, f->parameter_count + (uint32_t)(op - f->instructions), &intermediate) : NULL;
@@ -2879,7 +2888,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     if ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
         !lower_state_read(f, op) && !lower_state_write(f, op)) {
-        if (lower_record_field_place(c, f, lower_place_definition(f, op->args[0]))) return true;
+        if (lower_receive_part(c, f, lower_place_definition(f, op->args[0]))) return true;
         return lower_receive_container(c, op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f, op->args[0]) : op->type);
     }
     if (op->op == XR_XIR_STRING_APPEND) {
@@ -3489,6 +3498,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->states);
     xr_free(f->current);
     xr_free(f->loans);
+    lower_way_end(f);
     xr_free(f->view_loans.rows);
     xr_free(f->view_loans.origins);
     xr_free(f->view_loans.spans);
@@ -3620,8 +3630,8 @@ static bool lower_frame_bindings(LowerFunction *f) {
                 !(value < f->value_count && lower_owned_cell(c, c->function, value))) continue;
             if (indirect && i && value == source->parameter_count + i - 1 &&
                 lower_borrows_contents(source, value)) continue;
-            if (call && lower_class_i64_projection(c, source, lower_place_definition(source, value), NULL))
-                continue;
+            if ((call && lower_class_i64_projection(c, source, lower_place_definition(source, value), NULL)) ||
+                lower_part(c, source, op, p) != UINT32_MAX) continue;
             bool found = false;
             for (uint32_t depth = 0; depth < f->value_count; ++depth) {
                 if (value >= f->value_count) break;
@@ -3715,6 +3725,7 @@ static bool lower_cell_inventory(LowerFunction *f) {
                     f->cell_elements[f->cell_count] = lower_array_element(c, op->type);
                     f->cell_types[f->cell_count++] = lower_type(c, op->type);
                 }
+                lower_part_cells(f, op);
             }
         }
     return lower_script_local_cells(f) && lower_array_flow_values(f);
@@ -3770,6 +3781,7 @@ static bool lower_liveness(LowerFunction *f) {
                     memcpy(&f->unwind.defined[(size_t)b * f->cell_count], &f->define[(size_t)b * f->cell_count],
                         f->cell_count);
                 }
+                lower_path_liveness(f, b, op);
                 lower_array_flow_liveness(f, b, i);
                 lower_moved_ref_liveness(f, b, op);
                 lower_loan_liveness(f, b, op);
@@ -3781,17 +3793,6 @@ static bool lower_liveness(LowerFunction *f) {
                         return false;
                     size_t at = (size_t)b * f->cell_count + cell;
                     if (!f->define[at]) f->use[at] = 1;
-                }
-                /* A field update reads the current record to preserve its siblings,
-                 * even if the updated binding dies immediately after the edit. */
-                if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || xr_xir_op_appends(op->op)) {
-                    const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
-                    uint32_t root = UINT32_MAX;
-                    if (lower_record_path(c, source, place, NULL, NULL, &root) && f->cell_for[root] != UINT32_MAX) {
-                        size_t at = (size_t)b * f->cell_count + f->cell_for[root];
-                        if (!f->define[at]) f->use[at] = 1;
-                        if (op->op != XR_XIR_PLACE_READ) f->define[at] = 1;
-                    }
                 }
                 bool script_define = false;
                 uint32_t script_cell = lower_script_local_cell(f, op, &script_define);
@@ -5321,10 +5322,10 @@ static bool lower_release_owner(LowerFunction *, uint32_t, uint32_t, bool);
 static bool lower_fail_runtime_forward(LowerFunction *, uint32_t, XrLirValue *, uint32_t);
 #include "xlir_lower_release.inc.c"
 #include "xlir_lower_array.inc.c"
-#include "xlir_lower_record_edit.inc.c"
 #include "xlir_lower_map.inc.c"
 #include "xlir_lower_set.inc.c"
 #include "xlir_lower_thread.inc.c"
+#include "xlir_lower_paths.inc.c"
 
 static bool lower_body_cell(LowerFunction *f,uint32_t block,uint32_t cell,uint32_t *position) {
     Lower *c=f->owner;
@@ -5474,7 +5475,7 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
     if (!handled && !lower_view_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_module_operation(f, b, i, &handled)) return false;
     if (!handled && !lower_set_instruction(f,b,i,&handled))return false;
-    if (!handled && !lower_record_edit_instruction(f,b,i,&handled)) return false;
+    if (!handled && !lower_path_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_class_field_instruction(f,b,i,&handled)) return false;
     if (!handled && !lower_map_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_array_instruction(f, b, i, &handled)) return false;
@@ -5628,10 +5629,11 @@ static bool lower_body(LowerFunction *f, uint32_t b) {
         const XrXirInstruction *op = &f->source->instructions[i];
         bool lends = lower_lends(f, op);
         c->instruction = i;
-        if ((lends && !lower_loans_open(f, b, op)) || !lower_view_loan_open(f, b, op)) return false;
+        if (!lower_parts_open(f, b, op) || (lends && !lower_loans_open(f, b, op)) ||
+            !lower_view_loan_open(f, b, op)) return false;
         uint32_t made = c->module->functions[f->function.id - 1].value_count;
         if (!lower_body_instruction(f, b, &i) || !lower_temporaries_end(f, b, made) ||
-            (lends && !lower_loans_close(f, b, op, false)) ||
+            (lends && !lower_loans_close(f, b, op, false)) || !lower_parts_close(f, b, op) ||
             !lower_view_loans_close(f, b, (uint32_t)(op - f->source->instructions), i)) return false;
     }
     /* The absent value replaces this error, so no merge behind the landing takes it. */
@@ -5812,7 +5814,8 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     XrLirValue *arguments=lower_alloc(c,count,sizeof(*arguments));
     if (count && !arguments) return false;
     bool lends = lower_lends(f, term), leaves = lower_leaves_loans(f, b, term);
-    bool good = (!lends || lower_loans_open(f, b, term)) && (!indirect || lower_value(f, callee, &arguments[0]));
+    bool good = (!lends || (lower_parts_open(f, b, term) && lower_loans_open(f, b, term))) &&
+        (!indirect || lower_value(f, callee, &arguments[0]));
     if (good && lends) memcpy(&f->states[(size_t)b * f->cell_count], f->current, (size_t)f->cell_count * sizeof(*f->current));
     uint32_t parameters = term->args[1] + (method != NULL);
     for (uint32_t a = 0; a < parameters && good; ++a) {
@@ -5882,7 +5885,8 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         if (good && lower_can_cancel(f) && lower_fail_call(f, b, &call, indirect ? UINT32_MAX : callee))
             good = lower_fail_edge_forward(f, b, owned_result ? produced.id : 0, &produced, 1);
         if (good && leaves) {
-            good = (!lends || lower_loans_close(f, b, term, false)) && lower_view_loans_land(f, b, term->targets[0]);
+            good = (!lends || (lower_loans_close(f, b, term, false) && lower_parts_close(f, b, term))) &&
+                lower_view_loans_land(f, b, term->targets[0]);
             memcpy(&f->states[(size_t)b * f->cell_count], f->current, (size_t)f->cell_count * sizeof(*f->current));
         }
         normal = f->blocks[b];

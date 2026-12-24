@@ -107,6 +107,9 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, int64_t index, const void *row);
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace,
     XrtManagedOps *, int64_t index, XrtManagedHeader *item);
+/* Leaves an empty owner in one row of an Array that no one else holds then.
+ * Only a store to that row and the release of the Array may follow. */
+XR_FUNC XrtManagedStatus xrt_array_backing_vacate(XrtPlace, XrtManagedOps *, int64_t index);
 XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output);
 
