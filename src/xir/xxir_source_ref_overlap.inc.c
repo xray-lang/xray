@@ -95,10 +95,9 @@ static bool source_ref_classes_related(SourceContext *ctx, XrXirType first, XrXi
 }
 /* Fails when the place of `later` may overlap `earlier`, another ref place of
  * the same call; the diagnostic names the root that starts the later place.
- * Places in class objects reached from different receivers conflict only when
- * both receivers are one object; that needs a run-time identity check, which
- * compiled code cannot perform yet, so such a call is rejected rather than
- * admitted unchecked. */
+ * Places in class objects reached from different receivers are one place when
+ * both receivers are one object. Nothing here proves that they differ, and the
+ * program does not compare them as it runs, so the call is refused. */
 static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, SourceNode *later) {
     SourceRefPath first, second;
     if (!source_ref_path(ctx,earlier,&first) || !source_ref_path(ctx,later,&second)) return false;
@@ -122,9 +121,8 @@ static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, S
             SourceRefOverlap overlap = source_ref_paths_from(ctx,&first,a,&second,b);
             if (ctx->diagnostic.status != XR_XIR_OK) return false;
             if (overlap != SOURCE_REF_DISJOINT)
-                return source_fail(ctx,site,XR_XIR_UNSUPPORTED,
-                    "ref arguments of one call may reach one class field through different objects; "
-                    "the run-time identity check this needs is not supported yet");
+                return source_fail(ctx,site,XR_XIR_BAD_TYPE,
+                    "E0382: ref arguments of one call may be the same class field, because nothing proves that their objects differ");
         }
     }
     return true;

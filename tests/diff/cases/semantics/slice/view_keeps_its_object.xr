@@ -1,0 +1,100 @@
+// A view of a field keeps the object that holds the array. The binding, element or
+// field that the object was read from may change or let the object go meanwhile.
+class Box { items: Array<i64> = [1, 2] }
+
+class Holder {
+    inner: Box = Box()
+    maybe: Box? = null
+}
+
+struct Entry {
+    box: Box?
+    count: i64
+}
+
+fn clear(holder: Holder) { holder.maybe = null }
+fn empty(boxes: ref Array<Box>) { boxes = [] }
+fn same(box: Box) -> Box? { return box }
+
+fn binding() {
+    var box = Box()
+    const view: Slice<i64> = box.items[:]
+    box = Box()
+    const other = [7, 8]
+    print(len(view), view[0], other[0])
+    box.items.push(3)
+    print(box.items)
+}
+
+fn element() {
+    var boxes = [Box(), Box()]
+    const view: Slice<i64> = boxes[0].items[:]
+    boxes = []
+    const other = [7, 8]
+    print(view[0], view[1], other[0], len(boxes))
+}
+
+fn elementLent() {
+    var boxes = [Box()]
+    const view: MutSlice<i64> = boxes[0].items[:]
+    empty(ref boxes)
+    const other = [7, 8]
+    view[0] = 3
+    print(view[0], view[1], other[0], len(boxes))
+}
+
+fn field() {
+    const holder = Holder()
+    const view: MutSlice<i64> = holder.inner.items[:]
+    holder.inner = Box()
+    const other = [7, 8]
+    view[0] = 5
+    print(view[0], view[1], other[0], holder.inner.items)
+}
+
+fn nullableField() {
+    const holder = Holder()
+    holder.maybe = Box()
+    const view: Slice<i64> = holder.maybe!.items[:]
+    clear(holder)
+    const other = [7, 8]
+    print(view[0], view[1], other[0], holder.maybe == null)
+}
+
+fn parameter(input: Box?) {
+    const view: MutSlice<i64> = input!.items[1:]
+    view[0] = 6
+    print(view[0], len(view))
+}
+
+fn readApart() {
+    const box = Box()
+    const got = same(box)
+    const view: Slice<i64> = got!.items[:]
+    print(view[0], len(view))
+    var entries = [Entry{box: box, count: 1}]
+    const part: MutSlice<i64> = entries[0].box!.items[:]
+    entries[0].count = 2
+    part[0] = 8
+    print(entries[0].count)
+    entries = []
+    part[1] = 9
+    print(box.items, len(entries))
+    const pair = (box, 1)
+    const (first, count) = pair
+    const read: Slice<i64> = first.items[:]
+    print(read[1], count)
+}
+
+fn main() {
+    binding()
+    element()
+    elementLent()
+    field()
+    nullableField()
+    const box = Box()
+    parameter(box)
+    print(box.items)
+    readApart()
+}
+main()

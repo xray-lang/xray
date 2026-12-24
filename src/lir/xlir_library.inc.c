@@ -11,8 +11,9 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     if (status != XR_LIR_OK) return status;
     enum { string_count = sizeof(lir_string_signatures) / sizeof(*lir_string_signatures), library_id_base = 512,
         /* Rows per Map type have no fixed number, so their IDs follow every other range. */
-        map_type_id_base = LIR_SLICE_ID_BASE + LIR_BUFFER_SLICE + 1 };
-    XrLirIntrinsic local[string_count + 6 + LIR_SLICE_CATALOG_COUNT + LIR_MUTABLE_SLICE_COUNT] = {{0}};
+        map_type_id_base = LIR_SLICE_ID_BASE + LIR_SLICE_ENCODING_END,
+        mutable_count = LIR_MUTABLE_SLICE_COUNT + LIR_SLICE_ENCODING_END - LIR_PART_SLICE_BASE };
+    XrLirIntrinsic local[string_count + 6 + LIR_SLICE_CATALOG_COUNT + mutable_count] = {{0}};
     XrLirIntrinsic *entries = local;
     XrLirType *record_parameters = NULL;
     if (flags & LIR_LIBRARY_MAP) {
@@ -34,7 +35,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     }
     uint32_t count = 0;
     XrLirType slice_parameters[LIR_SLICE_CATALOG_COUNT][4] = {{0}};
-    XrLirType mutable_parameters[LIR_MUTABLE_SLICE_COUNT][4] = {{0}};
+    XrLirType mutable_parameters[mutable_count][4] = {{0}};
     XrLirType buffer_parameters[3] = {0, 0, XR_LIR_I64};
     if (flags & LIR_LIBRARY_SLICE) {
         uint32_t added = 0;
@@ -68,8 +69,9 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         slice_parameters[added][0] = XR_LIR_STATE_REF;
         entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_SLICE_STATE_STRING_BYTES,
             slice_parameters[added], 1, slice, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STATE_STRING_BYTES};
-        for (uint32_t n = 0; n < LIR_MUTABLE_SLICE_COUNT; ++n) {
-            uint32_t encoded = LIR_MUTABLE_SLICE_BASE + n;
+        for (uint32_t n = 0; n < mutable_count; ++n) {
+            uint32_t encoded = n < LIR_MUTABLE_SLICE_COUNT ? LIR_MUTABLE_SLICE_BASE + n :
+                LIR_PART_SLICE_BASE + n - LIR_MUTABLE_SLICE_COUNT;
             XrLirSliceIntrinsic shape;
             bool decoded = lir_slice_decode(LIR_SLICE_OPERATION_BASE + encoded, &shape);
             XR_CHECK(decoded, "exact mutable window role");

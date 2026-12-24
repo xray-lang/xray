@@ -68,6 +68,8 @@ static bool lir_slice_root_alias(LirSliceRoot a, LirSliceRoot b, bool checked_in
     if (a.kind == LIR_SLICE_ROOT_UNKNOWN || b.kind == LIR_SLICE_ROOT_UNKNOWN) return true;
     if (a.kind == LIR_SLICE_ROOT_LOCAL || b.kind == LIR_SLICE_ROOT_LOCAL)
         return a.kind == b.kind && a.identity == b.identity;
+    /* No call lends one place to two of its ref formals. */
+    if (a.kind == LIR_SLICE_ROOT_FORMAL && b.kind == LIR_SLICE_ROOT_FORMAL) return a.identity == b.identity;
     /* Completed call obligations separate borrowed inputs from State and
      * other input roots. Actual arguments are substituted at every call. */
     if (checked_inputs && (a.kind == LIR_SLICE_ROOT_INPUT || b.kind == LIR_SLICE_ROOT_INPUT))
@@ -294,6 +296,8 @@ static bool lir_slice_call_conflict(const XrLirModule *m, const XrLirInstruction
     for (size_t n = 0; n < callee.write.count; ++n) {
         XrLirSliceEffect term = facts.terms[callee.write.first + n];
         LirSliceRoot root = {LIR_SLICE_ROOT_UNKNOWN,0};
+        /* No window here names the field of an object by its binding. */
+        if (term.kind == XR_LIR_SLICE_EFFECT_FIELD) continue;
         if (term.kind == XR_LIR_SLICE_EFFECT_SLOT) root = (LirSliceRoot){LIR_SLICE_ROOT_STATE,term.identity};
         else if (term.kind == XR_LIR_SLICE_EFFECT_PARAMETER || term.kind == XR_LIR_SLICE_EFFECT_CAPTURE) {
             if (term.identity >= v->operand_count) return true;
@@ -408,9 +412,11 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
         if (role.operation == XR_LIR_SLICE_OP_MUT_NEW && check) {
             uint32_t input = v->operands[0];
             LirSliceRoot binding = flow->bindings[input];
-            if (binding.kind != LIR_SLICE_ROOT_LOCAL || binding.identity != input ||
-                f->values[input - 1].array_element != role.element || lir_slice_write_conflict(flow, binding))
-                return xr_lir_internal_error(d, "exclusive view requires an unborrowed local Array of the same element type",
+            if ((role.binding_type == XR_LIR_ARRAY_REF ? binding.kind != LIR_SLICE_ROOT_FORMAL :
+                    binding.kind != LIR_SLICE_ROOT_LOCAL || binding.identity != input) ||
+                f->values[input - 1].array_element != role.element ||
+                (!role.part && lir_slice_write_conflict(flow, binding)))
+                return xr_lir_internal_error(d, "exclusive view requires an unborrowed Array of the same element type",
                     function, b + 1, i + 1, &v->source);
         }
         if (v->result && flow->values[v->result]) {
@@ -421,6 +427,8 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
             if (role.operation == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || role.operation == XR_LIR_SLICE_OP_BUFFER_NEW ||
                 role.binding_type == XR_LIR_STRING || role.binding_type == XR_LIR_ARRAY)
                 flow->roots[row] = (LirSliceRoot){LIR_SLICE_ROOT_LOCAL,input};
+            /* The Cell gives the part back, so no binding here stands for it. */
+            else if (role.part) flow->roots[row] = (LirSliceRoot){LIR_SLICE_ROOT_LOCAL,v->result};
             else if (role.operation != XR_LIR_SLICE_OP_NEW && role.operation != XR_LIR_SLICE_OP_MUT_NEW)
                 flow->roots[row] = flow->roots[flow->values[input] - 1];
             else flow->roots[row] = flow->bindings[input];

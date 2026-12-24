@@ -582,7 +582,7 @@ main()
 
 ### 5.3 `class` 声明
 
-class 具有身份，赋值与保存参数只复制引用。class 方法不写 `ref` / `move` receiver；经只读参数或 `const` 绑定调用普通方法仍可修改对象，但不能重绑该参数或绑定。class 字段的 `ref` / 视图访问须保活对象并检查动态独占；局部无冲突证明只可消除检查，不能改变权限合同。
+class 具有身份，赋值与保存参数只复制引用。class 方法不写 `ref` / `move` receiver；经只读参数或 `const` 绑定调用普通方法仍可修改对象，但不能重绑该参数或绑定。class 字段的 `ref` / 视图访问须保活对象；冲突在编译期按字段判断（见 §2.4.2），运行时不比较对象身份。
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
@@ -1958,7 +1958,7 @@ main()
 
 ### 5.3 `class` declaration
 
-Classes have identity; assignment and saving a parameter copy references only. Class methods do not declare `ref` / `move` receivers. Ordinary methods invoked through a READ parameter or `const` binding may still mutate the object, but cannot rebind that parameter or binding. A `ref` / view access to a class field must retain the object and check dynamic exclusivity. A local proof of no conflict may eliminate that check, not change the permission contract.
+Classes have identity; assignment and saving a parameter copy references only. Class methods do not declare `ref` / `move` receivers. Ordinary methods invoked through a READ parameter or `const` binding may still mutate the object, but cannot rebind that parameter or binding. A `ref` / view access to a class field must retain the object. Its conflicts are decided by field at compile time (see §2.4.2); objects are not compared at run time.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf

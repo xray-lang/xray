@@ -26,11 +26,13 @@ static XrXirStatus borrow_end_uses(const XrXirFunction *function,VerifyContext *
     }
     xr_compile_resources_free(flags);return status;
 }
-/* The place that a range is taken from, whose elements the result names. */
+/* The place that a range is taken from, whose elements the result names. Each
+ * step of a path to it passed its own check. */
 static bool range_lends(const XrXirTypes *types,const XrXirFunction *function,uint32_t source,
     const XrXirTypeNode *output) {
-    if (!xr_xir_is_root(types,function,source)) return false;
-    XrXirType owner=xr_xir_contents(types,xr_xir_operand_type(function,source));
+    if (!xr_xir_is_root(types,function,source) &&
+        !xr_xir_place_is_projection(xr_xir_place_kind(function,source))) return false;
+    XrXirType owner=xr_xir_place_type(types,function,source);
     if (owner==XR_XIR_STRING) return output->kind==XR_XIR_TYPE_SLICE && output->element==XR_XIR_U8;
     const XrXirTypeNode *array=xr_xir_type_node(types,owner);
     return array && array->kind==XR_XIR_TYPE_ARRAY && array->element==output->element;

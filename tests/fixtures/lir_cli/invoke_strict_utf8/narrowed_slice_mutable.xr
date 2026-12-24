@@ -3,5 +3,8 @@ fn decode(input: Array<u8>?) {
     if (bytes == null) { return }
     var view: MutSlice<u8> = bytes[:]
     view[0] = 66
+    print(bytes)
 }
-decode([65])
+const kept: Array<u8> = [65]
+decode(kept)
+print(kept)

@@ -1,0 +1,46 @@
+// A view borrows from one array. Passing an object on while the view is in use is
+// no conflict, because the object does not hold that array.
+final class Host implements Sendable {
+    const id: i64
+    init(id: i64) { this.id = id }
+}
+
+struct Item { host: Host }
+enum Entry { Used { host: Host }, Free }
+
+final class Holder {
+    host: Host
+    init(host: Host) { this.host = host }
+}
+
+fn serve(host: Host) -> i64 { return host.id }
+fn pass(host: Host) -> Host { return host }
+fn maybe(host: Host) -> Host? { return host }
+
+fn main() {
+    const host = Host(4)
+    const data: Array<u8> = [1, 2]
+    const view: Slice<u8> = data[:]
+    const task = go serve(host)
+    print(await task)
+    print(serve(host), pass(host).id, maybe(host)!.id)
+    print(Item{host: host}.host.id)
+    const entry = Entry.Used{host: host}
+    print(match (entry) { Entry.Used { host } => host.id, Entry.Free => 0 })
+    var hosts = [host]
+    hosts.push(host)
+    hosts[0] = host
+    print(len(hosts), hosts[1].id)
+    const kept: Host? = host
+    if (kept != null) { print(kept.id) }
+    const holder = Holder(host)
+    holder.host = host
+    print(holder.host.id)
+    const read = () => host.id
+    print(read())
+    const chosen = host.id > 5 ? host : Host(3)
+    print(chosen.id)
+    for (each in [host]) { print(each.id) }
+    print(len(view), view[1])
+}
+main()

@@ -1,0 +1,1 @@
+5:5: error: borrow of shared storage may not cross a call or await that can suspend

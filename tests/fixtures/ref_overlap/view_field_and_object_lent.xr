@@ -1,0 +1,7 @@
+class Box { b: Array<u8> = [1] }
+fn two(v: Slice<u8>, b: Box) { b.b.push(1); print(v[0]) }
+fn main() {
+    const box = Box()
+    two(box.b[:], box)
+}
+main()

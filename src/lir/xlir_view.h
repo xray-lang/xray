@@ -50,12 +50,14 @@ typedef struct XrLirSliceIntrinsic {
     XrLirSliceOperation operation;
     XrLirType element;
     /* NEW reads an actual String Cell or Array binding. MUT_NEW requires
-     * the exact owned local byte Array binding.
+     * the exact owned local Array binding, an Array binding that a caller lent,
+     * or a Cell that has a PART of a binding: the window keeps the storage, and
+     * the part goes back while the window is in use.
      * State reads require the exact slot payload and element, not write access.
      * Both Buffer constructors require the governed private storage handle.
      * Other roles consume a Slice and require TYPE_INVALID here. */
     XrLirType binding_type; /* the source of a new window: a binding, or an owner that is read as a value */
-    bool state_string;
+    bool state_string, part;
 } XrLirSliceIntrinsic;
 /* NEW(binding,start,limit) receives Source-normalized Array bounds.
  * NEW(String Cell) borrows the complete code-unit window.
@@ -73,6 +75,8 @@ XR_FUNC XrLirStatus xr_lir_slice_library_catalog_install(XrLirModule *, uint32_t
 XR_FUNC XrLirStatus xr_lir_slice_operation(const XrLirModule *, XrLirSliceOperation,
     XrLirType element, XrLirType binding_type, uint32_t *id);
 XR_FUNC XrLirStatus xr_lir_slice_state_string(const XrLirModule *, uint32_t *id);
+/* The writable window of an Array that is a part of a binding. */
+XR_FUNC XrLirStatus xr_lir_slice_part_window(const XrLirModule *, XrLirType element, uint32_t *id);
 /* This is a cold copied role/element projection. Equality of numeric ids, type
  * rows or Header addresses grants neither a live loan nor a keeper reference. */
 XR_FUNC XrLirStatus xr_lir_slice_intrinsic_view(const XrLirModule *, uint32_t id,

@@ -1,0 +1,113 @@
+// A view may borrow an array inside a struct, an element, a nullable value, a ref
+// parameter or a module variable. Other fields of the same struct stay usable, and
+// a copy taken before a write through the view keeps its contents.
+struct Row {
+    cells: Array<i64>
+    spare: Array<i64>
+    count: i64
+
+    ref bump() {
+        const view: MutSlice<i64> = this.cells[:]
+        this.count += 1
+        view[0] = 9
+    }
+    width() -> i64 {
+        const view: Slice<i64> = this.cells[:]
+        return len(view)
+    }
+}
+
+struct Maybe { cells: Array<i64>? }
+
+struct Box { rows: Array<Row> }
+
+fn fields() {
+    var row = Row{cells: [1, 2, 3], spare: [8], count: 1}
+    const old = row
+    const tail: Slice<i64> = row.cells[1:]
+    print(tail[1], len(tail))
+    const view: MutSlice<i64> = row.cells[:]
+    view[0] = 5
+    row.count = 7
+    row.spare.push(9)
+    view[2] = view[2] + 1
+    print(row.cells, row.spare, row.count)
+    print(old.cells, old.spare, old.count)
+}
+
+fn elements() {
+    var table = [[1, 3], [7]]
+    const old = table
+    const tail: Slice<i64> = table[0][1:]
+    print(tail[0], len(tail))
+    const view: MutSlice<i64> = table[0][:]
+    view[0] = 4
+    table[1].push(8)
+    print(table[0], table[1])
+    print(old[0], old[1])
+}
+
+fn nested() {
+    var box = Box{rows: [Row{cells: [1, 2], spare: [], count: 1}, Row{cells: [5], spare: [], count: 2}]}
+    const view: MutSlice<i64> = box.rows[0].cells[1:]
+    box.rows[1].count = 4
+    view[0] = 6
+    print(box.rows[0].cells, box.rows[1].cells, box.rows[1].count)
+}
+
+fn unwrapped(input: Array<u8>?) {
+    const kept: Slice<u8> = input![:]
+    print(len(kept), kept[0])
+}
+
+fn nullable() {
+    var cells: Array<i64>? = [1, 2]
+    if (cells != null) {
+        const view: MutSlice<i64> = cells[:]
+        view[0] = 7
+        print(cells)
+    }
+    var maybe = Maybe{cells: [1, 2]}
+    const view: MutSlice<i64> = maybe.cells![1:]
+    view[0] = 3
+    print(maybe.cells!)
+    unwrapped([65])
+}
+
+fn edit(row: ref Row) {
+    const view: MutSlice<i64> = row.cells[:]
+    row.count = 1
+    view[0] = 1
+}
+
+fn fill(cells: ref Array<i64>) {
+    const view: MutSlice<i64> = cells[:]
+    view[1] = 6
+}
+
+fn lent() {
+    var row = Row{cells: [1, 2], spare: [], count: 3}
+    row.bump()
+    print(row.cells, row.count, row.width())
+    edit(ref row)
+    fill(ref row.cells)
+    print(row.cells, row.count)
+}
+
+var shared = Row{cells: [1, 2], spare: [], count: 0}
+
+fn module() {
+    const view: MutSlice<i64> = shared.cells[:]
+    shared.spare.push(7)
+    view[0] = 5
+    print(shared.cells, shared.spare)
+    const read: Slice<i64> = shared.cells[1:]
+    print(len(read), read[0])
+}
+
+fields()
+elements()
+nested()
+nullable()
+lent()
+module()

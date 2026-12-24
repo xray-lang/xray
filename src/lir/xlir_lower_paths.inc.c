@@ -188,14 +188,15 @@ static void lower_path_liveness(LowerFunction *f, uint32_t b, const XrXirInstruc
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
     uint8_t *use = f->use + (size_t)b * f->cell_count, *define = f->define + (size_t)b * f->cell_count;
-    bool whole = op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE;
+    bool view = op->op == XR_XIR_RANGE_BORROW;
+    bool whole = view || op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE;
     uint32_t count = whole ? 1 : lower_operand_count(f->owner, source, op);
     for (uint32_t a = 0; a < count; ++a) {
         LowerPath path;
-        uint32_t part = whole ? op->args[0] : lower_part(c, source, op, a);
+        uint32_t part = whole ? lower_operand_at(source, op, 0) : lower_part(c, source, op, a);
         if (part == UINT32_MAX || !lower_path(c, source, part, &path)) continue;
         if (!whole) define[f->cell_for[part]] = 1;
-        bool edits = whole ? op->op == XR_XIR_PLACE_WRITE : lower_edits_part(op);
+        bool edits = view ? lower_exclusive_view(c, op->type) : whole ? op->op == XR_XIR_PLACE_WRITE : lower_edits_part(op);
         uint32_t root = lower_path_cell(f, &path);
         if (root == UINT32_MAX) continue;
         if (!define[root]) use[root] = 1;
@@ -398,7 +399,8 @@ static void lower_way_free(LowerWay *way) {
 static bool lower_way_close(LowerFunction *f, XrLirBlock block, LowerWay *way, const XrLirValue *part) {
     const LowerPath *path = &way->path;
     XrLirValue inner = part ? *part : (XrLirValue){0}, owner = {0};
-    if (!path->depth) return !part || lower_path_object(f, block, path, XR_LIR_CLASS_WRITE, &way->place, &inner);
+    if (!path->depth) return !part || (path->field ? lower_path_object(f, block, path, XR_LIR_CLASS_WRITE, &way->place, &inner) :
+        lower_path_reference_write(f, block, way->place.reference, inner));
     bool good = part || path->steps[0]->op != XR_XIR_FIELD_PLACE || lower_path_empty(f, block, path->steps[0], &inner);
     for (uint32_t n = 0; good && n < path->depth; ++n) {
         good = lower_path_leave(f, block, path->steps[n], &way->nodes[n], inner, &owner) &&

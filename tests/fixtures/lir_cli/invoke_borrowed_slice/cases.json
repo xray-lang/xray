@@ -7,6 +7,6 @@
   "module_storage": {"exit": 0, "stdout": "3\n5\n2\n8\n7\n4\n7\n", "stderr": ""},
   "panic": {"exit": 1, "stdout": "66\n", "stderr": "[Uncaught Panic] E0446: try! failed: Refusal.Empty\n"},
   "write_conflict": {"source_error": ":12:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"},
-  "transitive_write": {"lowering_error": ":14:17: Array binding write conflicts with a live readonly Slice loan"},
+  "transitive_write": {"source_error": ":14:5: error: E0382: the Slice of the module variable `bytes` conflicts with the call of `relay`, which changes it in `mutate`"},
   "transitive_write_after_read": {"exit": 0, "stdout": "66\n10\n90\n-1\n", "stderr": ""}
 }

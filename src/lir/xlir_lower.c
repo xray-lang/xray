@@ -5125,7 +5125,6 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
 static bool lower_release(LowerFunction *, uint32_t, uint32_t);
 static bool lower_release_owner(LowerFunction *, uint32_t, uint32_t, bool);
 #include "xlir_lower_string.inc.c"
-#include "xlir_lower_view.inc.c"
 static bool lower_fail_runtime_forward(LowerFunction *, uint32_t, XrLirValue *, uint32_t);
 #include "xlir_lower_release.inc.c"
 #include "xlir_lower_array.inc.c"
@@ -5133,6 +5132,7 @@ static bool lower_fail_runtime_forward(LowerFunction *, uint32_t, XrLirValue *, 
 #include "xlir_lower_set.inc.c"
 #include "xlir_lower_thread.inc.c"
 #include "xlir_lower_paths.inc.c"
+#include "xlir_lower_view.inc.c"
 
 static bool lower_body_cell(LowerFunction *f,uint32_t block,uint32_t cell,uint32_t *position) {
     Lower *c=f->owner;

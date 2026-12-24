@@ -163,7 +163,7 @@ def main() -> None:
         "reject_view_copy_live_write": b":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
         "reject_view_module_alias": b":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
         "reject_view_module_write": b"E0382: the Slice of the module variable `values` conflicts with the call of `first`, which changes it in `grow`",
-        "reject_view_capture_module_write": b":5:9: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
+        "reject_view_capture_module_write": b":8:5: error: E0382: the Slice of the module variable `values` conflicts with the call of the closure at line 4, which changes it",
         "reject_view_map_capture_write": b":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
         "reject_view_map_capture_creator": b":5:11: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
         "reject_view_map_capture_frame": b":4:11: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",

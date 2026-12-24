@@ -222,6 +222,44 @@ static bool lower_byte_length_end(LowerFunction *f, uint32_t block, const LowerB
         (!plan->ends || lower_release_owner(f, block, receiver, false));
 }
 
+/* Whether the Array that OP lends for writing is a part of a binding, or a
+ * binding of the module, which no window names. */
+static bool lower_view_part(const LowerFunction *f, const XrXirInstruction *op, LowerPath *path) {
+    uint32_t place = lower_operand_at(f->source, op, 0);
+    if (lower_path(f->owner, f->source, place, path)) return true;
+    if (!lower_exclusive_view(f->owner, op->type) || !xr_xir_is_root(f->owner->source->types, f->source, place)) return false;
+    XrLirValue root = f->cell_for[place] == UINT32_MAX ? f->values[place] : (XrLirValue){0};
+    XrLirType type = root.id ? lower_value_type(f, root) : XR_LIR_TYPE_INVALID;
+    return type == XR_LIR_STATE_REF;
+}
+/* A window keeps the storage that it names. A readonly one takes the Array as
+ * a value. For a writable one the part leaves its place, comes into a Cell,
+ * where the window makes it unshared, and goes back at once. */
+static bool lower_part_window(LowerFunction *f, uint32_t b, const XrXirInstruction *op, const LowerPath *path,
+    XrLirType element, XrLirValue *output) {
+    Lower *c = f->owner;
+    XrLirBlock block = f->blocks[b];
+    XrLirValue args[3] = {{0}}, part = {0};
+    const uint32_t *operands = f->source->operands + op->args[0];
+    if (!lower_slice_source(f, operands[1], &args[1]) || !lower_slice_source(f, operands[2], &args[2])) return false;
+    if (!lower_exclusive_view(c, op->type))
+        return lower_path_read(f, b, path, &args[0]) &&
+            lower_slice_call(f, b, XR_LIR_SLICE_OP_NEW, element, args, 3, output) && lower_path_drop(f, block, &args[0]);
+    LowerWay way = {.path=*path};
+    uint32_t window = 0;
+    bool good = lower_path_start(f, path, &way.place) && lower_way_open(f, block, &way, &part) &&
+        lower_path_value(c, block, (XrLirInstruction){.op=XR_LIR_CELL_NEW, .type=XR_LIR_ARRAY_CELL, .operands=&part,
+            .operand_count=1}, &args[0]) && lower_block_drop(f, block, &part) &&
+        lower_build(c, xr_lir_slice_part_window(c->module, element, &window)) &&
+        lower_path_value(c, block, (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, op->type),
+            .intrinsic=window, .operands=args, .operand_count=3}, output) &&
+        lower_path_value(c, block, (XrLirInstruction){.op=XR_LIR_CELL_TAKE, .type=XR_LIR_ARRAY, .operands=&args[0],
+            .operand_count=1}, &part) &&
+        lower_way_close(f, block, &way, &part) && lower_path_drop(f, block, &part);
+    lower_way_free(&way);
+    return good;
+}
+
 static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t index, bool *handled) {
     Lower *c = f->owner; const XrXirInstruction *op = &f->source->instructions[index];
     uint32_t result = f->source->parameter_count + index;
@@ -275,6 +313,11 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
         if (sub && lower_exclusive_view(c,
                 xr_xir_operand_type(f->source, f->source->operands[op->args[0]])))
             return lower_unsupported(c, "reborrow of an exclusive Array view");
+        LowerPath path;
+        if (!sub && !op->immediate && lower_view_part(f, op, &path)) {
+            *handled = true;
+            return lower_part_window(f, block, op, &path, element, &f->values[result]);
+        }
         role = exclusive ? XR_LIR_SLICE_OP_MUT_NEW :
             sub ? XR_LIR_SLICE_OP_REBORROW : XR_LIR_SLICE_OP_NEW;
         if (role == XR_LIR_SLICE_OP_NEW && op->immediate) {

@@ -123,8 +123,8 @@ typedef struct EffectCheckAlias {
 } EffectCheckAlias;
 
 /* FIELD names a class field by its declaring class and ordinal; see
- * effect_module_field_identity. It joins ACCESS sets only for fields some call
- * lends by ref, so unrelated field traffic never grows the sets. */
+ * xir_class_field_identity. It joins ACCESS sets only for fields that some call
+ * lends by ref or some view borrows from, so the other fields never grow them. */
 typedef enum EffectModuleTermKind {
     EFFECT_MODULE_SLOT, EFFECT_MODULE_CALLBACK, EFFECT_MODULE_CAPTURE, EFFECT_MODULE_UNKNOWN,
     EFFECT_MODULE_FIELD, EFFECT_MODULE_PARAMETER

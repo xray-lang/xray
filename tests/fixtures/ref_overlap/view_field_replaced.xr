@@ -1,0 +1,8 @@
+class Box { b: Array<u8> = [1] }
+fn main() {
+    const box = Box()
+    const v: Slice<u8> = box.b[:]
+    box.b = [3]
+    print(len(v))
+}
+main()

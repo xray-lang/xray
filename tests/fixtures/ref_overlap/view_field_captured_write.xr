@@ -1,0 +1,9 @@
+class Box { b: Array<u8> = [1] }
+fn main() {
+    const box = Box()
+    const grow = fn() { box.b.push(1) }
+    const v: Slice<u8> = box.b[:]
+    grow()
+    print(len(v))
+}
+main()

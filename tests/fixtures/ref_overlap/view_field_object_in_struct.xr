@@ -1,0 +1,11 @@
+class Box { b: Array<u8> = [1] }
+struct Holder { box: Box }
+fn grow(h: Holder) { h.box.b.push(1) }
+fn main() {
+    const box = Box()
+    const h = Holder{box: box}
+    const v: Slice<u8> = box.b[:]
+    grow(h)
+    print(len(v))
+}
+main()

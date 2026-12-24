@@ -1,0 +1,8 @@
+class Box { b: Array<u8> = [1] }
+fn main() {
+    const box = Box()
+    const v: MutSlice<u8> = box.b[:]
+    print(box.b)
+    v[0] = 3
+}
+main()

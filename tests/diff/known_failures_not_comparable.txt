@@ -39,8 +39,6 @@ tests/diff/cases/semantics/collections/method_self_return_ownership.xr  # error:
 tests/diff/cases/semantics/collections/range_iterator_shared_core.xr  # error: E0380: there is no field with this name: `iterator`
 tests/diff/cases/semantics/collections/slice_int_arg_shared_core.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)
 tests/diff/cases/semantics/collections/slice_window_shared_core.xr  # error: E0380: a value of this type has no such member: `window`
-tests/diff/cases/semantics/collections/span_active_borrow_disjoint_owner_shared_core.xr  # error: E0384: a view can be taken only of a variable; store the value in one first
-tests/diff/cases/semantics/collections/span_active_borrow_nested_owner_shared_core.xr  # error: E0384: a view can be taken only of a variable; store the value in one first
 tests/diff/cases/semantics/collections/span_compare_pod_shared_core.xr  # error: E0380: a value of this type has no such member: `compare`
 tests/diff/cases/semantics/collections/span_copyfrom_pod_shared_core.xr  # error: E0380: a value of this type has no such member: `copyFrom`
 tests/diff/cases/semantics/collections/span_fill_pod_shared_core.xr  # error: E0380: a value of this type has no such member: `fill`
@@ -189,7 +187,7 @@ tests/diff/cases/semantics/slice/ref_range_place.xr  # error: a ref parameter ca
 tests/diff/cases/semantics/slice/slice_arg_to_tagged_factory.xr  # error: E0322: a range can be taken only of an Array or a view
 tests/diff/cases/semantics/slice/slice_borrow_return_contracts.xr  # error: this form of interface method is not supported
 tests/diff/cases/semantics/slice/slice_reinterpret_value_struct.xr  # error: E0380: a value of this type has no such member: `reinterpret`
-tests/diff/cases/semantics/slice/slice_single_source_return.xr  # error: E0384: a view can be taken only of a variable; store the value in one first
+tests/diff/cases/semantics/slice/slice_single_source_return.xr  # error: E0384: the result is a view, and no parameter is a view or a ref that it can borrow from
 tests/diff/cases/semantics/slice/slice_value_to_string.xr  # error: a value of this type cannot be shown as text
 tests/diff/cases/semantics/slice/string_from_utf8_slice.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Utf8Error`)
 tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr  # error: E0383: a view cannot be stored in another value, because it only borrows its data

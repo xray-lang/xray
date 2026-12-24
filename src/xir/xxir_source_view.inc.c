@@ -48,9 +48,12 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},arguments+i)) return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_RANGE_BORROW,result,{0},{0},1,{0}},arguments,3,value);
 }
+/* What a range is taken from: the view that it narrows, the place of an Array
+ * that may change later, or a binding of its own for one that keeps its value. */
 static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_kind,
     SourceValue *root,bool *reborrow) {
-    if (!node || !source_is_name(node)) {
+    SourceName *binding=node ? source_ref_binding(ctx,node) : NULL;
+    if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT)) {
         SourceNode *location = node;
         if (node && source_is_index(ctx, node) && source_span(ctx, node).column <= 0 &&
                 source_index_get_form(ctx, node).index && source_span(ctx, source_index_get_form(ctx, node).index).line > 0 &&
@@ -58,29 +61,22 @@ static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_
             location = source_index_get_form(ctx, node).index;
         return source_fail(ctx,location,XR_XIR_BAD_TYPE,"E0384: a view can be taken only of a variable; store the value in one first");
     }
-    SourceName *binding=visible_name(ctx,source_variable_form(ctx, node).name);
-    if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"borrowed range requires a stable typed binding");
-    XrXirType read_type=source_read_type(ctx,node,binding);
-    uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
+    XrXirType read_type;uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
+    if (!source_path_type(ctx,node,&read_type)) return false;
     *reborrow=source_view_shape(ctx,read_type,&kind,&element);
     if (*reborrow) return expression(ctx,node,root);
     if (!xr_xir_type_is_array(&ctx->types,read_type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(&ctx->types,read_type) ? XR_XIR_MAY_BE_NULL :
             read_type==XR_XIR_STRING ? SOURCE_STRING_INDEX : "E0322: a range can be taken only of an Array or a view");
-    bool writable=binding->mutable && read_type==binding->type;
-    if (view_kind==XR_XIR_TYPE_MUT_SLICE && !writable)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a mutable view needs an array that can be changed here");
-    if (binding->mutable) {
-        if (!writable)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-                "a `var` may change while the range borrows from it; read the array into a const first");
-        return source_query_reference(ctx,node,binding,binding,XR_XIR_SOURCE_READ) && source_binding_root(ctx,binding,root);
-    }
-    /* An immutable binding keeps the same value through the loan. */
+    SourceNode *steps[128];uint32_t count;SourceName *start;bool settled=false;
+    SourceNode *object=source_path_object(ctx,node);SourceExpectedType from={0};
+    if (!source_path_nodes(ctx,node,object,steps,&count,&start) ||
+        (object && !source_known_type(ctx,object,&from))) return false;
+    if (!source_path_settled(ctx,steps,count,start,object ? from.type : source_read_type(ctx,node,start),&settled)) return false;
+    if (view_kind==XR_XIR_TYPE_MUT_SLICE || !settled)
+        return source_value_place_mode(ctx,node,root,view_kind==XR_XIR_TYPE_MUT_SLICE ? SOURCE_PLACE_EDIT : SOURCE_PLACE_READ);
     SourceValue value={0};
-    return expression(ctx,node,&value) &&
-        source_binding_new(ctx,value,root);
+    return expression(ctx,node,&value) && source_binding_new(ctx,value,root);
 }
 /* Array source ranges normalize only after both explicit bounds were
  * evaluated. The owner length is already selected and never reread here. */

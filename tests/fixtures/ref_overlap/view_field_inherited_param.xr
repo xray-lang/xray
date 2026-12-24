@@ -1,0 +1,10 @@
+class Base { data: Array<i64> = [1, 2] }
+class Derived extends Base { more: Array<i64> = [3] }
+fn main() {
+    const d = Derived()
+    const v: Slice<i64> = d.data[:]
+    up(d)
+    print(len(v))
+}
+fn up(b: Base) { b.data = [] }
+main()

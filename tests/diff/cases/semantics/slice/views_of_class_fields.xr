@@ -1,0 +1,96 @@
+// A view may borrow an array that a field of an object holds. While the view is
+// in use the program may change the other fields of that object, other objects of
+// the same class, and arrays that were taken out of the field before.
+struct Pair {
+    left: Array<i64>
+    right: Array<i64>
+}
+
+class Leaf {
+    data: Array<i64> = [4]
+    count: i64 = 0
+}
+
+class Node {
+    pair: Pair = Pair{left: [1, 2], right: [2]}
+    leaves: Array<Leaf> = []
+    data: Array<i64> = [4]
+    count: i64 = 0
+
+    init(count: i64) {
+        this.data = [4]
+        this.count = count
+    }
+    bump() { this.count += 1 }
+    sum() -> i64 {
+        const view: Slice<i64> = this.data[:]
+        var total = 0
+        for (i in 0..len(view)) { total += view[i] }
+        return total
+    }
+    put(value: i64) {
+        const view: MutSlice<i64> = this.data[:]
+        view[0] = value
+        this.count = 0
+    }
+}
+
+fn first(view: Slice<i64>, node: Node) -> i64 {
+    node.bump()
+    return view[0] + node.count
+}
+
+fn differentFields(node: Node) {
+    const left: MutSlice<i64> = node.pair.left[:]
+    node.pair.right.push(5)
+    left[1] = 9
+    print(node.pair.left, node.pair.right)
+    node.leaves.push(Leaf())
+    const leaf: MutSlice<i64> = node.leaves[0].data[:]
+    node.bump()
+    leaf[0] = 7
+    node.leaves[0].count += 1
+    print(node.leaves[0].data, node.leaves[0].count, node.count)
+}
+
+fn differentObjects(node: Node) {
+    const view: Slice<i64> = node.data[:]
+    const other = Node(3)
+    node.bump()
+    print(len(view), other.count + node.count)
+    print(first(node.data[:], node), node.data)
+}
+
+fn takenBefore(node: Node) {
+    const before = node.data
+    const view: Slice<i64> = before[:]
+    node.data.push(6)
+    print(len(view), node.data, before)
+    node.data = [1, 2, 3]
+    print(view[0], node.sum())
+}
+
+fn afterwards(node: Node) {
+    for (i in 0..3) {
+        const all: MutSlice<i64> = node.data[:]
+        all[i] = i + 3
+        const rest: MutSlice<i64> = node.data[i:]
+        rest[0] = rest[0] + 1
+        const read: Slice<i64> = node.data[:]
+        const made = Node(read[i])
+        node.count += made.count
+    }
+    node.data.push(1)
+    print(node.data, node.count)
+    node.put(8)
+    print(node.data, node.count)
+}
+
+fn main() {
+    const node = Node(0)
+    differentFields(node)
+    differentObjects(node)
+    takenBefore(node)
+    afterwards(node)
+}
+main()
