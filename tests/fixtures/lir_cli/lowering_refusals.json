@@ -133,10 +133,5 @@
     "diagnostic": ":51:4: test-role startup signature or typed errors is not supported by LIR lowering yet",
     "entry": "tests/lir/programs/test-role-startup.xr",
     "origin": "entry"
-  },
-  "test_lir_test_suite_catalog/string-map-indirect": {
-    "diagnostic": ":4:22: String Map callable signature is not supported by LIR lowering yet",
-    "entry": "{work}/demos/07-advanced/testing.xr",
-    "origin": "entry"
   }
 }

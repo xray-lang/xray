@@ -128,6 +128,12 @@ typedef struct XrLirFunctionData {
 } XrLirFunctionData;
 
 /* Whether the function takes the reference of its argument at PARAMETER. */
+/* A function value in the frame names the module state of its creator. One with
+ * an environment of its own can move to another task, so its entry takes the
+ * state of the execution that calls it. */
+static inline bool xr_lir_internal_state_operand(const XrLirFunctionData *target, const XrLirInstructionView *reference) {
+    return target->closure.state_capture && reference->bits == XR_LIR_CLOSURE_FRAME;
+}
 static inline bool xr_lir_internal_consumes(const XrLirFunctionData *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
         if (f->consumed_parameters[i] == parameter) return true;

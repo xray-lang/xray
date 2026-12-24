@@ -39,7 +39,7 @@ static const XrLirInstructionView *lir_slice_constructor(LirSliceCallable *c,uin
     if (target->kind != XR_LIR_FUNCTION_DEFINITION || !target->closure.callable) return NULL;
     *actuals=(LirSliceActuals){.captures=op->operands,
         .capture_count=target->closure.capture_count,.parameter_count=target->parameter_count,
-        .state=target->closure.state_capture ? op->operands[target->closure.capture_count] : 0};
+        .state=xr_lir_internal_state_operand(target, op) ? op->operands[target->closure.capture_count] : 0};
     return op;
 }
 static bool lir_slice_conditional_formal(const LirSliceCallable *c,uint32_t value,uint32_t earlier_than) {

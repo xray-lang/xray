@@ -1,0 +1,18 @@
+5 1
+false -7 7 0.5
+t16pair1
+-7 2.5 k 65535 200 1
+5 true 2.25 z 9 2 -1 false 0.5 - 0 3
+true true 1 false false 2
+b2 t16end1 stop
+none say10-
+1 1.5 s2 42
+8 -1 n1 6 none
+9 7 m 0 o3
+k00-
+k110one
+k220-
+false true 0
+17 2
+27 2 10 7 g1 2 none
+4 0.5 h1 6 37 2
