@@ -1338,8 +1338,9 @@ static bool class_sum_value_valid(const XrtValuePlan *plan, const unsigned char 
     return !xrt_value_spec_payloadless_sum(type) || xrt_payloadless_sum_tag_valid(type, bytes);
 }
 
-/* A field of an instance holds a valid value of its declared type. */
-XR_UNUSED static bool class_field_valid(const XrtValuePlan *plan, const unsigned char *bytes) {
+/* A field of an instance holds a valid value of its declared type. While a
+ * part of a record in a field is lent, that record keeps an empty owner. */
+XR_UNUSED static bool class_field_valid(const XrtValuePlan *plan, const unsigned char *bytes, OwnerCheck check) {
     const XrtValuePlanSpec *member = &plan->view;
     const bool nullable = member->kind == XRT_VALUE_NULLABLE;
     if (member->kind == XRT_VALUE_STRING || (nullable && member->nullable.element->view.kind == XRT_VALUE_STRING))
@@ -1351,12 +1352,13 @@ XR_UNUSED static bool class_field_valid(const XrtValuePlan *plan, const unsigned
             class_sum_value_valid(plan, bytes);
     if (class_function_field(member)) return xrt_function_value_valid(member, bytes);
     return pointer_kind(member->kind) ? class_leaf_matches(plan, payload_child(bytes, 0), true) :
-        aggregate_owners_match(plan, bytes, true, OWNER_CHECK_WHOLE);
+        aggregate_owners_match(plan, bytes, true, check);
 }
 XR_UNUSED static bool class_row_valid(const XrtValuePlan *payload, const void *row) {
     for (size_t i = 0; i < payload->view.field_count; ++i) {
         const XrtValueSlotSpec *field = &payload->view.fields[i];
-        if (!class_field_valid(field->type, (const unsigned char *)row + field->offset)) return false;
+        if (!class_field_valid(field->type, (const unsigned char *)row + field->offset, OWNER_CHECK_WHOLE))
+            return false;
     }
     return true;
 }
@@ -1478,7 +1480,8 @@ XR_FUNCDEF const void *xrt_class_field_borrow(const XrtManagedHeader *owner, con
     size_t index) {
     const XrtValueSlotSpec *slot = class_field_slot(owner, expected, index);
     const unsigned char *bytes = xrt_class_payload(owner) + slot->offset;
-    XRT_PROVEN(class_field_valid(slot->type, bytes), "a stored field holds a value of its declared type");
+    XRT_PROVEN(class_field_valid(slot->type, bytes, OWNER_CHECK_PRESENT),
+        "a stored field holds a value of its declared type");
     return bytes;
 }
 XR_FUNCDEF void xrt_class_field_take(XrtManagedHeader *owner, const XrtValuePlan *expected, size_t index, void *empty) {
@@ -1493,7 +1496,8 @@ XR_FUNCDEF void xrt_class_field_give(XrtManagedHeader *owner, const XrtValuePlan
     const XrtValueSlotSpec *slot = class_field_slot(owner, expected, index);
     XRT_PROVEN((slot->flags & XRT_VALUE_FIELD_MUTABLE) && slot->type->view.size == sizeof(*home) &&
         slot->type->view.owned_count == 1, "only a mutable field of one owner takes a home over");
-    XRT_PROVEN(class_field_valid(slot->type, (const unsigned char *)home), "a field receives a value of its declared type");
+    XRT_PROVEN(class_field_valid(slot->type, (const unsigned char *)home, OWNER_CHECK_WHOLE),
+        "a field receives a value of its declared type");
     xrt_managed_home_store((XrtManagedHeader **)(void *)(xrt_class_payload(owner) + slot->offset),
         xrt_managed_home_take(home));
 }
@@ -1501,7 +1505,8 @@ XR_FUNCDEF XrtManagedStatus xrt_class_field_write(XrtManagedHeader *owner, const
     const void *value) {
     const XrtValueSlotSpec *slot = class_field_slot(owner, expected, index);
     XRT_PROVEN(slot->flags & XRT_VALUE_FIELD_MUTABLE, "only a mutable field is replaced");
-    XRT_PROVEN(class_field_valid(slot->type, value), "a field receives a value of its declared type");
+    XRT_PROVEN(class_field_valid(slot->type, value, OWNER_CHECK_PRESENT),
+        "a field receives a value of its declared type");
     unsigned char *bytes = xrt_class_payload(owner) + slot->offset;
     XRT_PROVEN(value != bytes, "a field receives a value from outside the field");
     size_t pinned = 0;
