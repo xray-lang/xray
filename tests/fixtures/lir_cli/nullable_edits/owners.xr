@@ -1,0 +1,89 @@
+// The path to a nullable part may start at a module binding, an object or a record.
+struct Point { x: i64
+    name: string }
+struct Row { ids: Array<i64>?
+    point: Point?
+    count: i64? }
+final class Leaf { value: i64
+    tags: Array<string>?
+    init(value: i64) {
+        this.value = value
+        this.tags = null
+    }
+}
+final class Box { ids: Array<i64>?
+    point: Point?
+    leaf: Leaf?
+    init() {
+        this.ids = [1]
+        this.point = Point{x: 1, name: "a"}
+        this.leaf = Leaf(5)
+    }
+    fill(n: i64) {
+        this.ids!.push(n)
+        this.point!.x = n
+        this.point!.name += "x"
+        this.leaf!.value += n
+    }
+}
+
+var shared: Array<i64>? = [1]
+var row = Row{ids: [1], point: Point{x: 1, name: "r"}, count: 1}
+
+fn add(target: ref Array<i64>, count: ref i64) {
+    target.push(count)
+    count += 1
+}
+fn grow(target: ref Array<i64>) { target.push(9) }
+fn touch() {
+    shared!.push(2)
+    shared![0] = 5
+    row.ids!.push(3)
+    row.point!.x = 9
+    add(ref row.ids!, ref row.count!)
+}
+
+fn objects() {
+    const box = Box()
+    box.fill(5)
+    box.fill(6)
+    box.ids![0] = 4
+    grow(ref box.ids!)
+    box.leaf!.tags = ["t"]
+    box.leaf!.tags!.push("u")
+    print(box.ids!, box.point!.x, box.point!.name, box.leaf!.value, box.leaf!.tags!)
+    const known: Box? = Box()
+    if (known != null) {
+        known.ids!.push(8)
+        known.leaf = null
+    }
+    known!.point!.x += 1
+    print(known!.ids!, known!.point!.x, known!.leaf == null)
+}
+
+fn nested() {
+    var rows: Array<Point>? = [Point{x: 1, name: "a"}, Point{x: 2, name: "b"}]
+    rows![1].name += "c"
+    if (rows != null) {
+        rows[0].x = 9
+        rows.push(Point{x: 3, name: "z"})
+        rows[2].name = "q"
+    }
+    for (point in rows!) { print(point.x, point.name) }
+    var lists: Array<Array<i64>>? = [[1], [2]]
+    const before = lists
+    lists![1].push(3)
+    grow(ref lists![0])
+    print(lists![0], lists![1], before![0], before![1])
+    var inner = Row{ids: [1], point: null, count: 4}
+    const copy = inner
+    add(ref inner.ids!, ref inner.count!)
+    print(inner.ids!, inner.count!, copy.ids!, copy.count!)
+}
+
+touch()
+grow(ref shared!)
+shared!.push(4)
+print(shared!, row.ids!, row.point!.x, row.count!)
+objects()
+nested()

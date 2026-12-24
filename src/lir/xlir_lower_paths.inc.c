@@ -8,7 +8,7 @@
  *
  * KEY CONCEPT:
  *   A path starts at a binding, or at a field of an object, and goes through
- *   fields and elements to a part of it. An operation that edits the part, or
+ *   fields, elements and optionals to a part of it. An operation that edits the part, or
  *   a call that borrows it, finds it in a state of its own, like the contents
  *   of a whole binding. The part moves there in front of the operation and
  *   back behind it. Every owner on the way moves as well, so an unshared part
@@ -58,6 +58,16 @@ static XrXirType lower_path_class(const Lower *c, const XrXirFunction *f, const 
     return xr_xir_type_is_class(c->source->types, type) ? type : XR_XIR_NEVER;
 }
 
+/* Whether this back end takes the container of STEP apart there. */
+static bool lower_path_step(const Lower *c, const XrXirFunction *f, const XrXirInstruction *step) {
+    if (step->op == XR_XIR_FIELD_PLACE) return lower_path_field(c, f, step);
+    XrXirType container = xr_xir_place_type(c->source->types, f, step->args[0]);
+    if (step->op == XR_XIR_INDEX_PLACE) return lower_array_element(c, container) != XR_LIR_TYPE_INVALID;
+    XrLirTypeView shape;
+    return step->op == XR_XIR_UNWRAP_PLACE && xr_lir_type_view(c->module, lower_type(c, container), &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == lower_type(c, step->type);
+}
+
 /* The binding or object that PLACE, or a reference to PLACE, names a part of. */
 static bool lower_path(const Lower *c, const XrXirFunction *f, uint32_t place, LowerPath *path) {
     const XrXirTypes *types = c->source->types;
@@ -72,9 +82,7 @@ static bool lower_path(const Lower *c, const XrXirFunction *f, uint32_t place, L
             path->root = UINT32_MAX;
             return true;
         }
-        bool element = step->op == XR_XIR_INDEX_PLACE &&
-            lower_array_element(c, xr_xir_place_type(types, f, step->args[0])) != XR_LIR_TYPE_INVALID;
-        if (!element && (step->op != XR_XIR_FIELD_PLACE || !lower_path_field(c, f, step))) return false;
+        if (!lower_path_step(c, f, step)) return false;
         path->steps[path->depth++] = step;
     }
     path->root = place;
@@ -103,12 +111,11 @@ static uint32_t lower_part(const Lower *c, const XrXirFunction *f, const XrXirIn
         op->op == XR_XIR_INVOKE_INDIRECT;
     if (!call && (a || xr_xir_operand_role(op->op, 0) == XR_XIR_OPERAND_VALUE || op->op == XR_XIR_PLACE_READ ||
         op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_PLACE_BORROW || op->op == XR_XIR_RANGE_BORROW ||
-        op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_INDEX_PLACE)) return UINT32_MAX;
+        xr_xir_op_is_projection(op->op))) return UINT32_MAX;
     uint32_t value = lower_operand_at(f, op, a);
     const XrXirInstruction *made = lower_place_definition(f, value);
     LowerPath path;
-    return made && (call ? made->op == XR_XIR_PLACE_BORROW :
-        made->op == XR_XIR_FIELD_PLACE || made->op == XR_XIR_INDEX_PLACE) &&
+    return made && (call ? made->op == XR_XIR_PLACE_BORROW : xr_xir_op_is_projection(made->op)) &&
         lower_path(c, f, value, &path) ? value : UINT32_MAX;
 }
 static XrXirType lower_part_type(const Lower *c, const XrXirFunction *f, uint32_t part) {
@@ -239,6 +246,13 @@ static bool lower_path_empty(LowerFunction *f, XrLirBlock block, const XrXirInst
     return lower_empty_value(c, block, lower_type(c, step->type), lower_array_element(c, step->type), output);
 }
 
+/* What the optional OWNER holds. A null one ends the program, as `!` does. */
+static bool lower_path_unwrap(LowerFunction *f, XrLirBlock block, const XrXirInstruction *step, XrLirValue owner,
+    XrLirValue *part) {
+    return lower_path_value(f->owner, block, (XrLirInstruction){.op=XR_LIR_NULLABLE_UNWRAP,
+        .type=lower_type(f->owner, step->type), .operands=&owner, .operand_count=1}, part);
+}
+
 /* Takes OWNER apart at STEP. PART receives what the step leads to, unless it
  * is NULL. The rest waits in NODE. OWNER is only a snapshot, or nothing, when
  * the node has a lent Array. */
@@ -247,6 +261,8 @@ static bool lower_path_enter(LowerFunction *f, XrLirBlock block, const XrXirInst
     Lower *c = f->owner;
     XrXirType container = xr_xir_place_type(c->source->types, f->source, step->args[0]);
     node->type = lower_type(c, container);
+    if (step->op == XR_XIR_UNWRAP_PLACE)
+        return (!part || lower_path_unwrap(f, block, step, owner, part)) && lower_path_drop(f, block, &owner);
     if (step->op == XR_XIR_INDEX_PLACE) {
         XrLirType element = lower_array_element(c, container);
         if (!lower_value(f, step->args[1], &node->index)) return false;
@@ -274,7 +290,7 @@ static bool lower_path_enter(LowerFunction *f, XrLirBlock block, const XrXirInst
 }
 
 /* Puts PART back where STEP leads and OWNER together again. Without a part an
- * element stays empty. A lent Array never left its place and has no OWNER. */
+ * element stays empty and an optional is null. A lent Array never left its place and has no OWNER. */
 static bool lower_path_leave(LowerFunction *f, XrLirBlock block, const XrXirInstruction *step, LowerPathNode *node,
     XrLirValue part, XrLirValue *owner) {
     Lower *c = f->owner;
@@ -286,6 +302,9 @@ static bool lower_path_leave(LowerFunction *f, XrLirBlock block, const XrXirInst
         return (!part.id || lower_path_array(c, block, element, XR_LIR_ARRAY_OP_SET, lower_value_type(f, node->cell),
             arguments, NULL)) && (node->lent || lower_path_value(c, block, take, owner));
     }
+    if (step->op == XR_XIR_UNWRAP_PLACE)
+        return lower_path_value(c, block, (XrLirInstruction){.op=part.id ? XR_LIR_NULLABLE_SOME : XR_LIR_NULLABLE_NONE,
+            .type=node->type, .operands=part.id ? &part : NULL, .operand_count=part.id ? 1u : 0u}, owner);
     node->fields[step->immediate] = part;
     XrLirInstruction build = {.op=XR_LIR_RECORD_NEW, .type=node->type, .operands=node->fields, .operand_count=node->count};
     bool good = lower_path_value(c, block, build, owner);
@@ -443,6 +462,8 @@ static bool lower_path_peek(LowerFunction *f, uint32_t b, const LowerPath *path,
             XrLirType element = lower_array_element(c, xr_xir_place_type(c->source->types, f->source, step->args[0]));
             if (!lower_value(f, step->args[1], &arguments[1]) || !lower_path_array(c, f->blocks[b], element,
                 XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY, arguments, &part)) return false;
+        } else if (step->op == XR_XIR_UNWRAP_PLACE) {
+            if (!lower_path_unwrap(f, f->blocks[b], step, owner, &part)) return false;
         } else if (!lower_path_value(c, f->blocks[b], (XrLirInstruction){.op=XR_LIR_RECORD_FIELD,
             .type=lower_type(c, step->type), .bits=(uint64_t)step->immediate, .operands=&owner, .operand_count=1}, &part))
             return false;
@@ -464,7 +485,7 @@ static bool lower_path_instruction(LowerFunction *f, uint32_t b, uint32_t i, boo
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
     const XrXirInstruction *op = &source->instructions[i];
-    bool names = op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_INDEX_PLACE || op->op == XR_XIR_PLACE_BORROW;
+    bool names = xr_xir_op_is_projection(op->op) || op->op == XR_XIR_PLACE_BORROW;
     bool whole = op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE;
     *handled = false;
     if (!names && !whole) return true;
@@ -637,5 +658,6 @@ static bool lower_receive_contents(Lower *c, const XrXirFunction *f, const XrXir
     c->arrays |= lower_array_element(c, type) != XR_LIR_TYPE_INVALID;
     c->maps |= lower_map_type(c, type) || lower_string_map_type(c, type) || lower_bool_map_type(c, type) ||
         lower_f64_map_type(c, type);
-    return xr_xir_type_is_struct(c->source->types, type) || lower_receive_container(c, type);
+    return xr_xir_type_is_struct(c->source->types, type) || xr_xir_type_is_nullable(c->source->types, type) ||
+        lower_receive_container(c, type);
 }

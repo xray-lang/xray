@@ -1,0 +1,8 @@
+// The check comes after the argument, like the bounds check of an index.
+fn said(text: string, value: i64) -> i64 {
+    print(text)
+    return value
+}
+var a: Array<i64>? = null
+a!.push(said("argument", 2))
+print("unreachable")

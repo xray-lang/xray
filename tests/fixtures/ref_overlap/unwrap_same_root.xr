@@ -1,0 +1,7 @@
+// What a nullable binding holds is one place, however often it is named.
+fn both(a: ref Array<i64>, b: ref Array<i64>) { a.push(len(b)) }
+fn main() {
+    var list: Array<i64>? = [1]
+    both(ref list!, ref list!)
+}
+main()

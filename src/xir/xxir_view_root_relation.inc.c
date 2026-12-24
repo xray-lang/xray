@@ -121,7 +121,7 @@ static XrXirStatus view_root_path_pair(ViewRootCheck *c,const XrXirViewRootEvent
             ViewRootKey relation=VIEW_ROOT_KEY_UNKNOWN;status=view_root_keys(c,l,r,&relation);
             if (status!=XR_XIR_OK) return status;
             if (relation==VIEW_ROOT_KEY_DISTINCT) {*output=true;return XR_XIR_OK;}
-        } else return XR_XIR_BAD_STRUCTURE;
+        } else if (l->operation!=XR_XIR_UNWRAP_PLACE) return XR_XIR_BAD_STRUCTURE;
     }
     return XR_XIR_OK;
 }

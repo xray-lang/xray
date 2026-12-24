@@ -34,7 +34,7 @@ static bool lower_object_instruction(LowerFunction *f, uint32_t b, uint32_t i, b
     const XrXirInstruction *op = &f->source->instructions[i];
     XrLirValue operands[2] = {{0}};
     *handled = true;
-    if (op->op == XR_XIR_OBJECT_PLACE || op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_PLACE_BORROW) return true;
+    if (op->op == XR_XIR_OBJECT_PLACE || xr_xir_op_is_projection(op->op) || op->op == XR_XIR_PLACE_BORROW) return true;
     if (op->op == XR_XIR_CLASS_SET) {
         if (!lower_value(f, op->args[0], &operands[0]) || !lower_value(f, op->args[1], &operands[1])) return false;
         XrLirInstruction write = {.op=XR_LIR_CLASS_WRITE, .type=XR_LIR_UNIT, .operands=operands, .operand_count=2,

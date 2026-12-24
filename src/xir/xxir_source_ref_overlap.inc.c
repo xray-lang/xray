@@ -21,7 +21,8 @@ typedef enum SourceRefOverlap {
     SOURCE_REF_INDEXED,
 } SourceRefOverlap;
 /* Selectors run root-first; each records the declared type it selects from,
- * UNIT when that type is not known. */
+ * UNIT when that type is not known. What a nullable place holds overlaps the
+ * place, so `!` is no selector. */
 typedef struct SourceRefPath {
     SourceNode *steps[128];
     XrXirType receivers[128];
@@ -37,12 +38,15 @@ static bool source_ref_path(SourceContext *ctx, SourceNode *node, SourceRefPath 
     XrXirType type = path->root->kind == SOURCE_LOCAL || path->root->kind == SOURCE_SLOT ?
         source_read_type(ctx,node,path->root) : XR_XIR_UNIT;
     if (xr_xir_type_is_cell(&ctx->types,type)) type = xr_xir_cell_element(&ctx->types,type);
-    path->count = count;
-    for (uint32_t level = 0; level < count; ++level) {
+    path->count = 0;
+    while (count) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        path->steps[level] = steps[count - 1 - level];
-        path->receivers[level] = type;
-        if (type != XR_XIR_UNIT && !source_path_step_type(ctx,path->steps[level],&type)) return false;
+        SourceNode *step = steps[--count];
+        if (!source_is(step, XR_HIR_NODE_OPTIONAL_FORCE)) {
+            path->steps[path->count] = step;
+            path->receivers[path->count++] = type;
+        }
+        if (type != XR_XIR_UNIT && !source_path_step_type(ctx,step,&type)) return false;
     }
     return ctx->diagnostic.status == XR_XIR_OK;
 }

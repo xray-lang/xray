@@ -1292,6 +1292,7 @@ static bool source_leave(SourceContext *ctx, uint32_t target, uint32_t frontier)
     if (body->frontier != frontier) body->recipes[body->count - 1].leave = frontier + 1;
     return true;
 }
+static bool source_path_root_type(SourceContext *ctx, SourceNode *node, const SourceName *root, XrXirType *type);
 #include "xxir_source_typed_body.inc.c"
 #include "xxir_source_collection_construct.inc.c"
 #include "xxir_source_borrow_call.inc.c"
@@ -1480,16 +1481,22 @@ static bool source_type_arguments(SourceContext *ctx, SourceNode *node, const Xr
     if (count && !source_copy_bytes(ctx, node, (XrXirType *) caller->arguments + caller->argument_count, types, count * sizeof(*types))) return false;
     caller->argument_count = needed; return true;
 }
+/* The place that NODE names a part of, or NULL. `!` names what is inside a
+ * nullable place. */
+static SourceNode *source_path_base(SourceContext *ctx, SourceNode *node) {
+    if (source_is_member(ctx, node)) return source_member_access_form(ctx, node).object;
+    if (source_is_index(ctx, node)) return source_index_get_form(ctx, node).array;
+    return source_is(node, XR_HIR_NODE_OPTIONAL_FORCE) ? source_only(ctx, node) : NULL;
+}
 /* A reference place has one authentic named root. Selectors are evaluated
  * by source_value_place; this finite syntax walk grants no storage authority. */
 static SourceNode *source_ref_root_syntax(SourceContext *ctx, SourceNode *node) {
     uint32_t depth = 0;
-    while (node && (source_is_member(ctx, node) || source_is_index(ctx, node))) {
+    for (SourceNode *base; node && (base = source_path_base(ctx, node)); node = base) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
         if (++depth >= 128 - ctx->depth) {
             source_fail(ctx,node,XR_XIR_BUDGET,"source reference place depth exhausted"); return NULL;
         }
-        node = source_is_member(ctx, node) ? source_member_access_form(ctx, node).object : source_index_get_form(ctx, node).array;
     }
     return node && (source_is_name(node) || source_is(node, XR_HIR_NODE_THIS)) ? node : NULL;
 }
@@ -1497,7 +1504,7 @@ static SourceName *source_ref_binding(SourceContext *ctx, SourceNode *node) {
     SourceNode *root = source_ref_root_syntax(ctx,node);
     return root ? visible_name(ctx,source_is(root, XR_HIR_NODE_THIS) ? "this" : source_variable_form(ctx, root).name) : NULL;
 }
-static bool source_reference_place(SourceContext *ctx, SourceNode *node, SourceValue *cell);
+static bool source_reference_place(SourceContext *ctx, SourceNode *node, bool receiver, SourceValue *cell);
 static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver);
 static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, SourceNode *later);
 #include "xxir_source_flow.inc.c"

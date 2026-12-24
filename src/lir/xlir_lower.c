@@ -1217,7 +1217,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
             return true;
         case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
         case XR_XIR_CLASS_NEW: case XR_XIR_CLASS_GET:
-        case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_PLACE_BORROW:
+        case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE:
+        case XR_XIR_PLACE_BORROW:
         case XR_XIR_CLASS_SET: case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
         case XR_XIR_RANGE_CHECK:
         case XR_XIR_ASSERT_CONDITION:
@@ -2803,7 +2804,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return lower_receive_part(c, f, op) || lower_unsupported(c, "unsupported field reference projection");
     if (op->op == XR_XIR_INDEX_PLACE)
         return lower_receive_part(c, f, op) || lower_unsupported(c, "a place in an element of this path");
-    if (op->op == XR_XIR_FIELD_PLACE)
+    if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_UNWRAP_PLACE)
         return lower_receive_part(c, f, op) || lower_unsupported(c, xr_xir_op_name(op->op));
     if (op->op == XR_XIR_CLASS_SET)
         return lower_receive_class_field(c, xr_xir_operand_type(f, op->args[0]), (uint64_t)op->immediate,

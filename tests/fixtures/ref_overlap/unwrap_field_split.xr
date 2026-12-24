@@ -1,0 +1,26 @@
+// Two fields of the value inside a nullable binding are disjoint, and so are
+// two nullable fields of one record.
+struct Pair {
+    a: Array<i64>
+    b: Array<i64>
+}
+struct Sides {
+    left: Array<i64>?
+    right: Array<i64>?
+}
+fn exchange(a: ref Array<i64>, b: ref Array<i64>) {
+    const kept = a
+    a = b
+    b = kept
+}
+fn main() {
+    var p: Pair? = Pair{a: [1], b: [2, 3]}
+    exchange(ref p!.a, ref p!.b)
+    if (p != null) { exchange(ref p.a, ref p!.b) }
+    exchange(ref p!.a, ref p!.b)
+    print(p!.a, p!.b)
+    var s = Sides{left: [1], right: [2, 3]}
+    exchange(ref s.left!, ref s.right!)
+    print(s.left!, s.right!)
+}
+main()

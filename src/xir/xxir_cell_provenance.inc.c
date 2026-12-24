@@ -115,7 +115,7 @@ static bool cell_proof_holder(const XirMetadataDomain *domain,XrXirType type,XrX
 /* Every physical value is classified before any graph storage is omitted.
  * Place nodes carry access facts even when their logical type is not Cell. */
 static bool cell_proof_place(XrXirOp op) {
-    return op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_OBJECT_PLACE;
+    return xr_xir_op_is_projection(op) || op == XR_XIR_OBJECT_PLACE;
 }
 static uint8_t cell_proof_tracking(const XrXirCellProvenance *proof,
     uint32_t function, uint32_t value) {
@@ -607,7 +607,7 @@ static bool cell_proof_project_root(CellProofBuild *build,uint32_t f,uint32_t va
         if (xr_xir_place_is_binding(kind) || (kind==XR_XIR_PLACE_NONE && cell_proof_cell(&build->body->domain,op->type))) {
             *output=value;return true;
         }
-        if ((op->op!=XR_XIR_FIELD_PLACE && op->op!=XR_XIR_INDEX_PLACE) ||
+        if (!xr_xir_op_is_projection(op->op) ||
             ++depth>function->instruction_count)
             return cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_STRUCTURE);
         value=op->args[0];
@@ -762,7 +762,7 @@ static bool cell_proof_edge_row(CellProofBuild *build,uint32_t f,uint32_t i,
     } else if (cell && !cell_proof_identity_producer(op->op)) {
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_UNKNOWN)) return false;
     }
-    if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_INDEX_PLACE || op->op == XR_XIR_OBJECT_PLACE) {
+    if (cell_proof_place(op->op)) {
         /* Logical place values can carry an access dependency, never own a Cell. */
         proof->tracked[result] = 2;
         if (!cell_proof_edge(build,begin+op->args[0],result,false)) return false;

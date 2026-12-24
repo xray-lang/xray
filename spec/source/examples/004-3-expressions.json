@@ -59,6 +59,18 @@
       }
     }
   },
+  "force-unwrap-place": {
+    "fence": "xray @id=force-unwrap-place @run",
+    "code": "fn extend(target: ref Array<i64>) { target.push(3) }\n\nfn edit() {\n    var items: Array<i64>? = [1]\n    items!.push(2)              // 就地追加\n    extend(ref items!)          // 借出数组，而不是可空的绑定\n    if (items != null) {\n        items[0] = 9            // 收窄之后不需要 `!`\n        print(items)            // [9, 2, 3]\n    }\n}\nedit()",
+    "output": "[9, 2, 3]\n",
+    "trivia": {
+      "en": {
+        "43": "              // appends in place\n    ",
+        "49": "          // lends the array, not the nullable binding\n    ",
+        "62": "            // no `!` after narrowing\n        "
+      }
+    }
+  },
   "004-3-expressions-example-009": {
     "fence": "xray",
     "code": "if (v is User) {\n    // 此分支内 v 窄化为 User\n    print(v.name)\n}",

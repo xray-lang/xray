@@ -173,10 +173,10 @@ static XrXirStatus initialization_reads(const InitializationGraph *graph, uint32
 
         for (uint32_t a=0;a<count;++a) {
             uint32_t id=xr_xir_op_uses_operand_table(op->op) ? node->function->operands[op->args[0]+a] : op->args[a];
-            if (!a && (op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_INDEX_PLACE)) continue;
+            if (!a && xr_xir_op_is_projection(op->op)) continue;
             for (;;) {
                 XrXirPlaceKind kind=xr_xir_place_kind(node->function,id);
-                if (kind!=XR_XIR_PLACE_FIELD && kind!=XR_XIR_PLACE_INDEX) break;
+                if (!xr_xir_place_is_projection(kind)) break;
 
                 id=node->function->instructions[id-node->function->parameter_count].args[0];
             }

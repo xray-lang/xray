@@ -1,0 +1,34 @@
+// A part that a call has returns to its place when the call throws or waits.
+enum Stop { Now }
+struct Row { ids: Array<i64>?
+    count: i64 }
+final class Box { ids: Array<i64>?
+    init() { this.ids = [1] } }
+
+fn work(target: ref Array<i64>, fail: bool) throws(Stop) {
+    target.push(7)
+    if (fail) { throw Stop.Now }
+}
+fn one() -> i64 { return 1 }
+fn waits(target: ref Array<i64>) {
+    target.push(1)
+    const task = go one()
+    target.push(await task)
+    target.push(2)
+}
+
+fn main() {
+    var a: Array<i64>? = [1]
+    try { work(ref a!, true) } catch (e) { print("stopped") }
+    print(a!)
+    try { work(ref a!, false) } catch (e) { print("stopped") }
+    print(a!)
+    const box = Box()
+    try { work(ref box.ids!, true) } catch (e) { print("stopped") }
+    print(box.ids!)
+    var row = Row{ids: [0], count: 1}
+    waits(ref row.ids!)
+    waits(ref a!)
+    print(row.ids!, a!)
+}
+main()

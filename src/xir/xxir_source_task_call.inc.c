@@ -306,7 +306,7 @@ static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceVa
         call.arg_count || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this member of Task takes no arguments");
     SourceValue cell,task;
-    if (!source_reference_root(ctx,source_member_access_form(ctx, callee).object,&cell)) return false;
+    if (!source_reference_root(ctx,source_member_access_form(ctx, callee).object,true,&cell)) return false;
     XrXirType type=xr_xir_contents(&ctx->types,cell.type);
     const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,type);
     if (!shape || shape->kind!=XR_XIR_TYPE_TASK)

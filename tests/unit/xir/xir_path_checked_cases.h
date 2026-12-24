@@ -101,6 +101,54 @@ static void path_array_checked_cases(void) {
         }
     }
 }
+/* What a nullable place holds is a place of its own, and only a nullable place
+ * holds anything that way. */
+static void path_unwrap_checked_cases(void) {
+    const XrXirType array = (XrXirType)256, nullable = (XrXirType)257;
+    XrXirTypeNode nodes[] = {
+        {.kind = XR_XIR_TYPE_ARRAY, .element = XR_XIR_I64},
+        {.kind = XR_XIR_TYPE_NULLABLE, .element = array}};
+    XrXirTypes types = {nodes,2,NULL, NULL}; XrXirType parameter = nullable;
+    const XrXirInstruction original[] = {
+        {XR_XIR_LOCAL_UNINIT,nullable,{0},{0},0,{0}},
+        {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{1,0},{0},0,{0}},
+        {XR_XIR_UNWRAP_PLACE,array,{1},{0},0,{0}},
+        {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},
+        {XR_XIR_INDEX_PLACE,XR_XIR_I64,{3,4},{0},0,{0}},
+        {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},99,{0}},
+        {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{5,6},{0},0,{0}},
+        {XR_XIR_PLACE_READ,XR_XIR_I64,{5},{0},0,{0}},
+        {XR_XIR_RETURN,XR_XIR_UNIT,{8},{0},0,{0}}};
+    XrXirInstruction ops[9]; XrXirBlock block = {.count=9};
+    XrXirFunction function = {"unwrap",6,&parameter,1,XR_XIR_I64,&block,1,ops,9,NULL,0,.error_type=XR_XIR_NEVER};
+    XrXirModule module = {XR_XIR_BUILT,&function,1,NULL,NULL,&types,NULL, XR_XIR_PROGRAM, NULL};
+    for (unsigned mode = 0; mode < 8; ++mode) {
+        memcpy(ops,original,sizeof(ops));
+        if (mode == 1) ops[0].immediate = 1;
+        if (mode == 2) ops[2].type = XR_XIR_I64;
+        if (mode == 3) ops[2].type = nullable;
+        if (mode == 4) ops[2].args[0] = 0;
+        if (mode == 5) ops[2].args[1] = 1;
+        if (mode == 6) ops[2].immediate = 1;
+        if (mode == 7) ops[4] = (XrXirInstruction){XR_XIR_UNWRAP_PLACE,XR_XIR_I64,{3},{0},0,{0}};
+        XrXirArtifact *checked = NULL; XrXirDiagnostic diagnostic = {0};
+        XrXirStatus status = xir_fixture_check(suite_context, &module, &checked, &diagnostic);
+        if (mode) {
+            CHECK(status != XR_XIR_OK && !checked);
+            if (mode == 1) CHECK(diagnostic.reason == XR_XIR_DIAGNOSTIC_READONLY_WRITE && diagnostic.instruction == 6);
+            else CHECK(diagnostic.instruction == (mode == 7 ? 4u : 2u));
+            continue;
+        }
+        CHECK(status == XR_XIR_OK && checked);
+        XrXirCheckedPacket packet = {0}; XrXirArtifact *decoded = NULL, *closed = NULL;
+        CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
+        CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
+        CHECK(xr_xir_compile_specialize(decoded, &closed, NULL, NULL) == XR_XIR_OK);
+        CHECK(xr_xir_compile_artifact_verify(closed, NULL) == XR_XIR_OK);
+        xr_xir_compile_artifact_free(closed); xr_xir_compile_artifact_free(decoded);
+        xr_xir_compile_checked_packet_free(&packet); xr_xir_compile_artifact_free(checked);
+    }
+}
 static void path_field_checked_cases(void) {
     XrXirArtifact *checked = struct_set_checked(suite_context, 0);
     XrXirModule *module = &checked->module;

@@ -1,0 +1,7 @@
+// Nothing is lent out of an empty place.
+fn grow(target: ref Array<i64>) {
+    print("unreachable")
+    target.push(1)
+}
+var a: Array<i64>? = null
+grow(ref a!)

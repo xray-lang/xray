@@ -83,8 +83,7 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             function,i,&storage,&op);
         if (status!=XR_XIR_OK) return status;
         if (!op) return XR_XIR_BAD_STRUCTURE;
-        if (op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_INDEX_PLACE ||
-            xr_xir_operand_role(op->op,0)==XR_XIR_OPERAND_VALUE) continue;
+        if (xr_xir_op_is_projection(op->op) || xr_xir_operand_role(op->op,0)==XR_XIR_OPERAND_VALUE) continue;
         uint32_t id=op->args[0];
         if (xr_xir_op_uses_operand_table(op->op)) {
             if (!head->operands || id>=head->operand_count) return XR_XIR_BAD_VALUE;
@@ -110,7 +109,7 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             if (status!=XR_XIR_OK) return status;
             if (!parent) return XR_XIR_BAD_STRUCTURE;
             XrXirPlaceKind place=xr_xir_place_op_kind(parent->op);
-            if (place!=XR_XIR_PLACE_FIELD && place!=XR_XIR_PLACE_INDEX) {
+            if (!xr_xir_place_is_projection(place)) {
                 if (place==XR_XIR_PLACE_NONE) root=parent->type;
                 binding=xr_xir_place_is_binding(place);
                 break;

@@ -72,7 +72,7 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
         for (;;) {
 
             XrXirPlaceKind kind = xr_xir_place_kind(function, id);
-            if (kind != XR_XIR_PLACE_FIELD && kind != XR_XIR_PLACE_INDEX)
+            if (!xr_xir_place_is_projection(kind))
                 return depth && (kind == XR_XIR_PLACE_OBJECT || xr_xir_is_root(types, function, id)) ?
                     XR_XIR_OK : XR_XIR_BAD_VALUE;
             if (++depth > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
@@ -81,14 +81,19 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
             bool object_root = kind == XR_XIR_PLACE_FIELD &&
                 xr_xir_place_kind(function, step->args[0]) == XR_XIR_PLACE_OBJECT &&
                 xr_xir_type_is_class(types, container);
-            if (kind == XR_XIR_PLACE_FIELD ? (!xr_xir_type_is_struct(types, container) && !object_root) :
-                (!xr_xir_type_is_array(types, container) && !xr_xir_type_is_map(types, container))) return XR_XIR_BAD_TYPE;
-            /* Each producer already passed the same typed field/index checker.
+            bool holds = kind == XR_XIR_PLACE_FIELD ? xr_xir_type_is_struct(types, container) || object_root :
+                kind == XR_XIR_PLACE_UNWRAP ? xr_xir_type_is_nullable(types, container) :
+                xr_xir_type_is_array(types, container) || xr_xir_type_is_map(types, container);
+            if (!holds) return XR_XIR_BAD_TYPE;
+            /* Each producer already passed the same typed projection checker.
              * This walk only restricts descriptor roots and identity boundaries. */
             id = step->args[0];
         }
     }
     if (op->op == XR_XIR_FIELD_PLACE) return path_field_type(op, parent, context);
+    if (op->op == XR_XIR_UNWRAP_PLACE)
+        return xr_xir_type_is_nullable(types, parent) && xr_xir_nullable_element(types, parent) == op->type &&
+            op->type != XR_XIR_UNIT ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_INDEX_PLACE) {
         bool map = xr_xir_type_is_map(types, parent);
         if (!map && !xr_xir_type_is_array(types, parent)) return XR_XIR_BAD_TYPE;

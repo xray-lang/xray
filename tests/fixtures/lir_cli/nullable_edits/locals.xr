@@ -1,0 +1,92 @@
+// What a nullable local holds is edited where it is, behind `!` or a check.
+struct Point { x: i64
+    name: string }
+
+fn grow(target: ref Array<i64>) { target.push(9) }
+fn bump(count: ref i64) { count += 1 }
+fn mark(text: ref string) { text += "!" }
+fn move1(point: ref Point) { point.x += 1 }
+fn both(list: ref Array<i64>?) {
+    list!.push(3)
+    if (list != null) { list.push(4) }
+}
+fn said(text: string, value: i64) -> i64 {
+    print(text)
+    return value
+}
+
+fn arrays() {
+    var a: Array<i64>? = [1, 2, 3]
+    const before = a
+    a!.push(4)
+    a![0] = 5
+    grow(ref a!)
+    if (a != null) {
+        a.push(6)
+        a[1] = 7
+        print(a.pop()!, a.shift()!, a.pop()!)
+        grow(ref a!)
+        a.push(len(a))
+    }
+    both(ref a)
+    print(a!, before!)
+    a![said("index", 0)] = said("value", 8)
+    a!.push(said("item", 10))
+    print(a!)
+}
+
+fn records() {
+    var p: Point? = Point{x: 1, name: "a"}
+    const before = p
+    p!.x = 7
+    p!.name += "b"
+    move1(ref p!)
+    if (p != null) {
+        p.x += 10
+        p.name = "c"
+        move1(ref p!)
+    }
+    print(p!.x, p!.name, before!.x, before!.name)
+}
+
+fn scalars() {
+    var n: i64? = 4
+    bump(ref n!)
+    var s: string? = "a"
+    mark(ref s!)
+    if (s != null) { mark(ref s!) }
+    print(n!, s!)
+}
+
+fn maps() {
+    var m: Map<string, i64>? = {"a": 1}
+    m!["b"] = 2
+    if (m != null) {
+        m["c"] = 3
+        m.set("d", 4)
+        m.delete("a")
+    }
+    print(len(m!), m!["d"])
+}
+
+fn loops() {
+    var a: Array<i64>? = [1]
+    while (a != null) {
+        a.push(len(a))
+        if (len(a) > 4) {
+            print(a)
+            a = null
+        }
+    }
+    var b: Array<i64>? = [1, 2]
+    if (b == null) { return }
+    for (x in b) { b.push(x * 10) }
+    for (i in 0..len(b)) { b![i] = b![i] + (i % 2 == 0 ? 1 : 2) }
+    print(b)
+}
+
+arrays()
+records()
+scalars()
+maps()
+loops()

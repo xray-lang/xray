@@ -996,7 +996,7 @@ fn drain(first: string?) {
 **N-11** 收窄在以下事件失效：
 
 1. **赋值** / 复合赋值 / `++` / `--`：绑定的静态类型重置为被赋值表达式的静态类型；
-2. 作为 `ref` 实参传出：重置为声明类型；
+2. 绑定本身作为 `ref` 实参传出：重置为声明类型。`ref x!`、`ref x.f`、`ref x[i]` 只借出其中一部分，不使 `x` 的收窄失效；
 3. 成功消费 `x` 之后：绑定不可用（见 §2.14.5）；
 4. **在任意闭包体内被赋值**的绑定：在整个函数体内不可收窄（闭包何时运行不可知）。该规则与闭包在源码中的位置无关——写在收窄点之后同样生效。诊断会指出该原因，修法是改用不被写入的新绑定；
 5. 普通函数调用**不**使收窄失效——N-1 / N-2 保证可收窄主体不可能被被调用方改写。
@@ -2186,7 +2186,7 @@ fn drain(first: string?) {
 **N-11** Narrowing is invalidated by:
 
 1. **assignment** / compound assignment / `++` / `--`: the static type resets to the static type of the assigned expression;
-2. being passed as a `ref` argument: resets to the declared type;
+2. the binding itself being passed as a `ref` argument: resets to the declared type. `ref x!`, `ref x.f`, and `ref x[i]` lend only a part of `x` and leave its narrowing in place;
 3. after successful consumption of `x`: the binding becomes unusable (§2.14.5);
 4. being **assigned inside any closure body**: the binding does not narrow anywhere in the function body, because when the closure runs is unknowable. The rule does not depend on where the closure appears — one written after the narrowing site suppresses it just the same. The diagnostic names this cause; the fix is a fresh binding that is never written;
 5. an ordinary function call does **not** invalidate narrowing — N-1 / N-2 guarantee a narrowable subject cannot be written by a callee.

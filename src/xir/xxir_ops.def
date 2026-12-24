@@ -292,3 +292,6 @@ XR_XIR_OP(UNWIND,7,UNIT,0,0,1)
 XR_XIR_OP(RELEASE,7,UNIT,1,0,0)
 /* Removes the elements from a start on, as many as a count says. */
 XR_XIR_OP(ARRAY_CUT,7,UNIT,0,0,0)
+/* The value inside a nullable place. The place says where it is; whatever works
+ * on it checks for null, after its other operands, as an index is checked. */
+XR_XIR_OP(UNWRAP_PLACE,7,VALUE,1,0,0)

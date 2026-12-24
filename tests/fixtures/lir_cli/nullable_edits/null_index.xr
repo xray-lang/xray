@@ -1,0 +1,8 @@
+// The check comes after the index and the value.
+fn said(text: string, value: i64) -> i64 {
+    print(text)
+    return value
+}
+var a: Array<i64>? = null
+a![said("index", 0)] = said("value", 2)
+print("unreachable")

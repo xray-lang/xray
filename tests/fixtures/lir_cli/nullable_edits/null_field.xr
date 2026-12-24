@@ -1,0 +1,7 @@
+// A field of nothing cannot be written.
+struct Point { x: i64
+    y: i64 }
+struct Row { point: Point? }
+var row = Row{point: null}
+row.point!.x = 1
+print("unreachable")

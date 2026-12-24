@@ -32,7 +32,7 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
     bool object=stored&&xr_xir_type_is_class(body->types,input->type);
     if(input->reference&&(input->type!=decl.logical||decl.construction||!stored||
         (!xr_xir_type_is_struct(body->types,input->type)&&!xr_xir_type_is_array(body->types,input->type)&&
-        !xr_xir_type_is_map(body->types,input->type)&&!object)))
+        !xr_xir_type_is_map(body->types,input->type)&&!xr_xir_type_is_nullable(body->types,input->type)&&!object)))
         return body_place_failure(input,reason,"E0356: only a variable, or a field or element of one, can be passed by ref");
     const XrXirType present=xr_xir_type_is_nullable(body->types,input->type)?xr_xir_nullable_element(body->types,input->type):XR_XIR_UNIT;
     if(stored&&!decl.rebindable&&xr_xir_type_is_class(body->types,present))return body_place_failure(input,reason,XR_XIR_MAY_BE_NULL);
@@ -119,6 +119,10 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
             row.writable=true;action.operation=XR_XIR_INVALID;
         }
         break;
+    case XR_XIR_TYPED_PLACE_UNWRAP:
+        if(!xr_xir_type_is_nullable(body->types,row.type))return XR_XIR_BAD_STRUCTURE;
+        row.type=xr_xir_nullable_element(body->types,row.type);
+        action.type=row.type;action.location=row.value;action.operation=XR_XIR_UNWRAP_PLACE;break;
     case XR_XIR_TYPED_PLACE_ARRAY_SHAPE:case XR_XIR_TYPED_PLACE_SHAPE:case XR_XIR_TYPED_PLACE_INDEX:case XR_XIR_TYPED_PLACE_INDEX_READ:case XR_XIR_TYPED_PLACE_INDEX_WRITE: {
         const XrXirTypeNode *view=xr_xir_type_node(body->types,row.type);
         if(input->kind==XR_XIR_TYPED_PLACE_INDEX_WRITE&&view&&

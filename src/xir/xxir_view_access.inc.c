@@ -506,7 +506,7 @@ static bool view_access_structural(XrXirOp op) {
         op==XR_XIR_PTR_NULL || op==XR_XIR_PTR_READONLY || op==XR_XIR_PTR_OFFSET ||
         op==XR_XIR_BORROW_END || op==XR_XIR_RELEASE || op==XR_XIR_NULLABLE_NONE || op==XR_XIR_NULLABLE_SOME ||
         op==XR_XIR_NULLABLE_UNWRAP || op==XR_XIR_NULLABLE_IS_SOME || op==XR_XIR_TUPLE_NEW || op==XR_XIR_TUPLE_FIELD ||
-        xr_xir_op_is_binding(op) || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_FIELD_PLACE || op==XR_XIR_INDEX_PLACE;
+        xr_xir_op_is_binding(op) || op==XR_XIR_OBJECT_PLACE || xr_xir_op_is_projection(op);
 }
 static uint32_t view_access_operands(const ViewAccess *a,const XrXirInstruction *op) {
     if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(a->resolver->check.module->types,op->type)) return 0;

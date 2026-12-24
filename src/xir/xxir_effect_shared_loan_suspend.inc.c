@@ -42,8 +42,8 @@ static uint32_t effect_loan_root(const XrXirFunction *body, uint32_t value) {
     for (uint32_t steps = 0; steps < body->instruction_count && value >= body->parameter_count; ++steps) {
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
         switch (op->op) {
-        case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_RANGE_BORROW:
-        case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN:
+        case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE: case XR_XIR_PLACE_BORROW:
+        case XR_XIR_RANGE_BORROW: case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN:
             if (!effect_module_first_operand(body, op, &value)) return value;
             break;
         default: return value;

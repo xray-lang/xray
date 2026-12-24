@@ -20,10 +20,9 @@ static bool is_local_name(uint32_t kind) {
     return kind == XR_HIR_DEF_PARAMETER || kind == XR_HIR_DEF_BINDING;
 }
 
-/* The name at the root of a place such as a.b[0]. */
-static XrHirDefId place_root(HirTyper *t, XrHirId node) {
-    while (node_at(t, node)->kind == XR_HIR_NODE_FIELD || node_at(t, node)->kind == XR_HIR_NODE_INDEX)
-        node = child_of(t, node, 0);
+/* The name that a `ref` argument lends whole, so the call may replace its value.
+ * A call that is lent a part of it cannot make it null or another member. */
+static XrHirDefId lent_name(HirTyper *t, XrHirId node) {
     const XrHirNode *row = node_at(t, node);
     return row->kind == XR_HIR_NODE_REFERENCE && is_local_name(def_at(t, row->data)->kind) ? row->data : 0;
 }
@@ -78,10 +77,10 @@ static void find_writes(HirTyper *t, uint32_t m) {
         } else if (row.kind == XR_HIR_NODE_CALL && row.data) {
             uint32_t first = HIR_ROWS(CALLS, XrHirCall)[row.data - 1].first_argument;
             for (uint32_t a = 0; a + 1 < row.count; ++a) {
-                XrHirDefId root = HIR_ROWS(ARGUMENTS, XrHirArgument)[first + a].access == XR_CALL_ARG_REF ?
-                    place_root(t, child_of(t, node, a + 1)) : 0;
-                if (root)
-                    add_write(t, root, node, region);
+                XrHirDefId name = HIR_ROWS(ARGUMENTS, XrHirArgument)[first + a].access == XR_CALL_ARG_REF ?
+                    lent_name(t, child_of(t, node, a + 1)) : 0;
+                if (name)
+                    add_write(t, name, node, region);
             }
         }
     }

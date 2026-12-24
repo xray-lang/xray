@@ -21,7 +21,7 @@ static bool source_iteration_receiver(SourceContext *ctx,SourceNode *node,Source
             const XrXirFunction *function=&ctx->functions[method->index];
             if(identity->method_kind==XR_XIR_READ_METHOD &&
                 xr_xir_type_is_cell(&ctx->types,function->parameters[0]))
-                return source_reference_place(ctx,collection,receiver);
+                return source_reference_place(ctx,collection,true,receiver);
         }
     }
     return expression(ctx,collection,receiver);

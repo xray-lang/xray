@@ -341,6 +341,28 @@ var v: i64 = nullable_int!      // null 时触发强制解包 panic (E0413)
 
 仅当编译期可确定 `expr` 是可空类型 (`T?`) 时合法；对非空类型 `T` 使用 `!` 是编译错误。
 
+`expr` 是位置时，`expr!` 也是位置，指可空值里面的那个值。它可以就地改写，也可以作 `ref` 实参；是否为 `null` 在改写时检查，晚于下标和其余实参的求值，与下标越界的检查相同。已收窄的名字不必写 `!`：
+
+<!-- xr-source:example force-unwrap-place -->
+```xray @id=force-unwrap-place @run
+fn extend(target: ref Array<i64>) { target.push(3) }
+
+fn edit() {
+    var items: Array<i64>? = [1]
+    items!.push(2)              // 就地追加
+    extend(ref items!)          // 借出数组，而不是可空的绑定
+    if (items != null) {
+        items[0] = 9            // 收窄之后不需要 `!`
+        print(items)            // [9, 2, 3]
+    }
+}
+edit()
+```
+```output
+[9, 2, 3]
+```
+<!-- /xr-source -->
+
 ### 3.8 `as` / `is`
 
 #### `is` 运行时类型检查
@@ -1150,6 +1172,28 @@ var v: i64 = nullable_int!      // panics with E0413 when null
 <!-- /xr-source -->
 
 Legal only when `expr` is known to be a nullable type (`T?`) at compile time; using `!` on a non-null `T` is a compile error.
+
+When `expr` is a place, `expr!` is a place too: the value inside the nullable one. It can be changed there and lent as a `ref` argument. The check for `null` happens when the place is changed, after indices and the other arguments are evaluated, like the bounds check of an index. A narrowed name needs no `!`:
+
+<!-- xr-source:example force-unwrap-place -->
+```xray @id=force-unwrap-place @run
+fn extend(target: ref Array<i64>) { target.push(3) }
+
+fn edit() {
+    var items: Array<i64>? = [1]
+    items!.push(2)              // appends in place
+    extend(ref items!)          // lends the array, not the nullable binding
+    if (items != null) {
+        items[0] = 9            // no `!` after narrowing
+        print(items)            // [9, 2, 3]
+    }
+}
+edit()
+```
+```output
+[9, 2, 3]
+```
+<!-- /xr-source -->
 
 ### 3.8 `as` / `is`
 

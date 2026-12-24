@@ -259,7 +259,7 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
 static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver) {
     if (!source_ref_binding(ctx,object))
         return source_fail(ctx,object,XR_XIR_BAD_TYPE,"E0353: only a `var`, or a field or element of one, can be changed here");
-    return source_reference_place(ctx,object,receiver);
+    return source_reference_place(ctx,object,true,receiver);
 }
 static bool source_ref_method_call(SourceContext *ctx, SourceNode *node, SourceNode *object,
     SourceName *method, SourceValue *value) {

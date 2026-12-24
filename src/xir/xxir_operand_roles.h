@@ -62,7 +62,7 @@ static inline bool xr_xir_nullable_is_unit(const XrXirTypes *types,XrXirType typ
 
 typedef enum XrXirPlaceKind {
     XR_XIR_PLACE_NONE, XR_XIR_PLACE_LOCAL, XR_XIR_PLACE_SLOT,
-    XR_XIR_PLACE_FIELD, XR_XIR_PLACE_INDEX, XR_XIR_PLACE_OBJECT
+    XR_XIR_PLACE_FIELD, XR_XIR_PLACE_INDEX, XR_XIR_PLACE_UNWRAP, XR_XIR_PLACE_OBJECT
 } XrXirPlaceKind;
 
 typedef enum XrXirOperandRole {
@@ -75,8 +75,17 @@ static inline XrXirPlaceKind xr_xir_place_op_kind(XrXirOp op) {
     if (op == XR_XIR_SLOT_PLACE) return XR_XIR_PLACE_SLOT;
     if (op == XR_XIR_FIELD_PLACE) return XR_XIR_PLACE_FIELD;
     if (op == XR_XIR_INDEX_PLACE) return XR_XIR_PLACE_INDEX;
+    if (op == XR_XIR_UNWRAP_PLACE) return XR_XIR_PLACE_UNWRAP;
     if (op == XR_XIR_OBJECT_PLACE) return XR_XIR_PLACE_OBJECT;
     return XR_XIR_PLACE_NONE;
+}
+
+/* A part of the place that the first operand names. */
+static inline bool xr_xir_place_is_projection(XrXirPlaceKind kind) {
+    return kind == XR_XIR_PLACE_FIELD || kind == XR_XIR_PLACE_INDEX || kind == XR_XIR_PLACE_UNWRAP;
+}
+static inline bool xr_xir_op_is_projection(XrXirOp op) {
+    return xr_xir_place_is_projection(xr_xir_place_op_kind(op));
 }
 
 /* A whole binding: one of this function or one of a module. */
@@ -222,7 +231,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
     if (!ordinal && (op == XR_XIR_MAP_SET || op == XR_XIR_SET_ADD ||
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
-        op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_RANGE_BORROW)) return XR_XIR_OPERAND_READ;
+        xr_xir_op_is_projection(op) || op == XR_XIR_RANGE_BORROW)) return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_resizes(op) || op == XR_XIR_STRUCT_SET ||
         op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_INIT || op == XR_XIR_PLACE_BORROW || op == XR_XIR_PLACE_TAKE || op == XR_XIR_STRING_APPEND))
         return XR_XIR_OPERAND_WRITE;

@@ -1742,7 +1742,7 @@ fn drain(first: string?) {
 **N-11** Narrowing is invalidated by:
 
 1. **assignment** / compound assignment / `++` / `--`: the static type resets to the static type of the assigned expression;
-2. being passed as a `ref` argument: resets to the declared type;
+2. the binding itself being passed as a `ref` argument: resets to the declared type. `ref x!`, `ref x.f`, and `ref x[i]` lend only a part of `x` and leave its narrowing in place;
 3. after successful consumption of `x`: the binding becomes unusable (§2.14.5);
 4. being **assigned inside any closure body**: the binding does not narrow anywhere in the function body, because when the closure runs is unknowable. The rule does not depend on where the closure appears — one written after the narrowing site suppresses it just the same. The diagnostic names this cause; the fix is a fresh binding that is never written;
 5. an ordinary function call does **not** invalidate narrowing — N-1 / N-2 guarantee a narrowable subject cannot be written by a callee.
@@ -2245,6 +2245,28 @@ var v: i64 = nullable_int!      // panics with E0413 when null
 <!-- /xr-source -->
 
 Legal only when `expr` is known to be a nullable type (`T?`) at compile time; using `!` on a non-null `T` is a compile error.
+
+When `expr` is a place, `expr!` is a place too: the value inside the nullable one. It can be changed there and lent as a `ref` argument. The check for `null` happens when the place is changed, after indices and the other arguments are evaluated, like the bounds check of an index. A narrowed name needs no `!`:
+
+<!-- xr-source:example force-unwrap-place -->
+```xray @run
+fn extend(target: ref Array<i64>) { target.push(3) }
+
+fn edit() {
+    var items: Array<i64>? = [1]
+    items!.push(2)              // appends in place
+    extend(ref items!)          // lends the array, not the nullable binding
+    if (items != null) {
+        items[0] = 9            // no `!` after narrowing
+        print(items)            // [9, 2, 3]
+    }
+}
+edit()
+```
+```output
+[9, 2, 3]
+```
+<!-- /xr-source -->
 
 ### 3.8 `as` / `is`
 

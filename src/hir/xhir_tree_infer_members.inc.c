@@ -553,14 +553,6 @@ static XrHirTypeId call_result(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     return 0;
 }
 
-/* Whether the call may have written the object it was made on. */
-static bool writes_receiver(HirTyper *t, XrHirDefId callable) {
-    for (XrHirDefId at = def_at(t, callable)->first; at; at = def_at(t, at)->next)
-        if (def_at(t, at)->kind == XR_HIR_DEF_RECEIVER)
-            return def_at(t, at)->mode == XR_PARAM_REF;
-    return false;
-}
-
 static XrHirTypeId infer_call(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     XrHirTypeId type = call_result(t, node, wanted), error = t->raised;
     t->raised = 0;
@@ -571,9 +563,7 @@ static XrHirTypeId infer_call(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     const XrHirCall call = HIR_ROWS(CALLS, XrHirCall)[row.data - 1];
     for (uint32_t a = 0; a + 1 < row.count; ++a)
         if (HIR_ROWS(ARGUMENTS, XrHirArgument)[call.first_argument + a].access == XR_CALL_ARG_REF)
-            forget(t, place_root(t, child_of(t, node, a + 1)));
-    if (call.form == XR_HIR_CALL_METHOD && writes_receiver(t, call.callable))
-        forget(t, place_root(t, child_of(t, child_of(t, node, 0), 0)));
+            forget(t, lent_name(t, child_of(t, node, a + 1)));
     if (t->started == node)
         return type;
     throws(t, error);

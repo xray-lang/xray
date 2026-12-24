@@ -273,7 +273,7 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
     XrNameSpan marker = source_is(root, XR_HIR_NODE_THIS) ? source_this_expr_form(ctx, root).access_marker_span :
         source_variable_form(ctx, root).access_marker_span;
     return source_query_ref_argument(ctx,symbol->declaration,marker) &&
-        source_reference_place(ctx,argument,value);
+        source_reference_place(ctx,argument,false,value);
 }
 /* Which arguments lend a place instead of a value. */
 static bool source_call_references(SourceContext *ctx,const SourceCallPlan *plan,

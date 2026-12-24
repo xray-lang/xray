@@ -1,0 +1,7 @@
+// The nullable binding overlaps the value inside it.
+fn both(a: ref Array<i64>?, b: ref Array<i64>) { b.push(1) }
+fn main() {
+    var list: Array<i64>? = [1]
+    both(ref list, ref list!)
+}
+main()

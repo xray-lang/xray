@@ -114,6 +114,7 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_PLACE_BORROW:
     case XR_XIR_FIELD_PLACE:
     case XR_XIR_INDEX_PLACE:
+    case XR_XIR_UNWRAP_PLACE:
     case XR_XIR_PLACE_READ:
     case XR_XIR_PLACE_WRITE: case XR_XIR_PLACE_INIT:
     case XR_XIR_OBJECT_PLACE:

@@ -148,7 +148,7 @@ static XrXirStatus view_access_overlap(ViewAccess *a,const XrXirViewRootEvent *l
         else if (l->operation==XR_XIR_INDEX_PLACE) {
             ViewRootKey relation=VIEW_ROOT_KEY_UNKNOWN;status=view_root_keys(c,l,r,&relation);
             if (status!=XR_XIR_OK || relation!=VIEW_ROOT_KEY_EQUAL) return status;
-        } else return XR_XIR_OK;
+        } else if (l->operation!=XR_XIR_UNWRAP_PLACE) return XR_XIR_OK;
     }
     /* A Class boundary in either suffix denotes another storage identity. */
     for (uint32_t side=0;side<2;++side) {

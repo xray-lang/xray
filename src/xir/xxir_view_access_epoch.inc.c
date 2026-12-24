@@ -201,7 +201,7 @@ static XrXirStatus view_access_root_chain(ViewAccess *a,ViewAccessRootEpoch *q,b
         q->observer=q->value-a->body->parameter_count;
         switch (op->op) {
         case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_PLACE_BORROW:
-        case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:
+        case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:case XR_XIR_UNWRAP_PLACE:
             q->value=op->args[0];break;
         case XR_XIR_RANGE_BORROW:
             q->value=a->body->operands[op->args[0]];break;

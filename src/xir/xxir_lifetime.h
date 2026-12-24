@@ -38,7 +38,7 @@ static inline XrXirLifetime xr_xir_root_lifetime(const XrXirTypes *types, const 
 static inline uint32_t xr_xir_path_root(const XrXirFunction *function, uint32_t place) {
     for (uint32_t steps = 0; steps < function->instruction_count; ++steps) {
         XrXirPlaceKind kind = xr_xir_place_kind(function, place);
-        if (kind != XR_XIR_PLACE_FIELD && kind != XR_XIR_PLACE_INDEX) break;
+        if (!xr_xir_place_is_projection(kind)) break;
         place = function->instructions[place - function->parameter_count].args[0];
     }
     return place;

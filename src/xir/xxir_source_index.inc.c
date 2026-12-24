@@ -129,7 +129,7 @@ static bool source_index_set(SourceContext *ctx, SourceNode *node) {
     if (!source_array_receiver(ctx, source_index_set_form(ctx, node).array, NULL, true, args)) return false;
     XrXirTypedPlaceAction shape,action;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_SHAPE,.parent=args[0].place,
-        .type=args[0].type,.failure=xr_xir_type_is_nullable(&ctx->types,args[0].type)?SOURCE_NULLABLE_PLACE:
+        .type=args[0].type,.failure=xr_xir_type_is_nullable(&ctx->types,args[0].type)?XR_XIR_MAY_BE_NULL:
             "only an element of an Array, a Map or a MutSlice can be assigned to"},&shape)||
         !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count)||
         !source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,shape.key,false},args+1)||

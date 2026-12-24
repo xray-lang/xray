@@ -115,8 +115,7 @@ static bool source_loan_contained(const SourceLoanCheck *check, uint32_t functio
 
 static bool source_loan_alias(XrXirOp op) {
     return op == XR_XIR_COPY || op == XR_XIR_OWNED_RETAIN || op == XR_XIR_FUNCTION_WEAKEN ||
-        op == XR_XIR_VALUE_TAKE || op == XR_XIR_PLACE_BORROW ||
-        op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE;
+        op == XR_XIR_VALUE_TAKE || op == XR_XIR_PLACE_BORROW || xr_xir_op_is_projection(op);
 }
 
 /* Operands bound to the target's leading capture parameters. */

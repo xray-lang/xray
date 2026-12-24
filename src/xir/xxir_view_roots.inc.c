@@ -155,7 +155,7 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
         if (context.second) return XR_XIR_BAD_TYPE;
         if (c->symbolic_parameters) return view_root_symbolic_slot(q,(uint32_t)op->immediate,context);
         return view_root_emit(q,(ViewOriginPair){UINT32_MAX,(uint32_t)op->immediate},context,XR_XIR_VIEW_ROOT_MODULE);
-    case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE: {
+    case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:case XR_XIR_UNWRAP_PLACE: {
         uint32_t location=0,path=0;XrXirStatus status=view_root_intern(c,&q->sites,site,&location);
         if (status==XR_XIR_OK) status=view_root_intern(c,&q->paths,(ViewOriginPair){location,context.first>>1},&path);
         if (status!=XR_XIR_OK) return status;

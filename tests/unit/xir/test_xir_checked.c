@@ -1556,7 +1556,7 @@ int main(int argc,char **argv) {
     consumer_context=consumer_context_default();
     interface_checked_cases();
     consumer_context=consumer_context_default();
-    path_array_checked_cases(); path_field_checked_cases(); path_ancestor_checked_cases();
+    path_array_checked_cases(); path_unwrap_checked_cases(); path_field_checked_cases(); path_ancestor_checked_cases();
     consumer_context=consumer_context_default();
     nested_instance_cases();
     consumer_context=consumer_context_default();

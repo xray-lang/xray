@@ -67,7 +67,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     for (uint32_t i = 0; !needed && i < source->instruction_count; ++i) {
         XrXirType type = lower_error_operand(c, source, source->parameter_count + i);
         XrXirType element = lower_binding_contents(c, source, source->parameter_count + i);
-        needed = source->instructions[i].op == XR_XIR_FIELD_PLACE || source->instructions[i].op == XR_XIR_INDEX_PLACE ||
+        needed = xr_xir_op_is_projection(source->instructions[i].op) ||
             element == XR_XIR_STRING || lower_owned_cell(c, c->function, source->parameter_count + i) ||
             (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
             (element != XR_XIR_NEVER && lower_managed_type(c, lower_cell_type(c, element))))) ||
@@ -131,7 +131,7 @@ static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType ty
 }
 
 static bool lower_names_part(XrXirOp op) {
-    return op == XR_XIR_OBJECT_PLACE || op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_PLACE_BORROW;
+    return op == XR_XIR_OBJECT_PLACE || xr_xir_op_is_projection(op) || op == XR_XIR_PLACE_BORROW;
 }
 /* An operation on a part of an object reads that object, not the place. */
 static uint32_t lower_object_use(const XrXirFunction *source, const XrXirInstruction *op, uint32_t value) {
@@ -263,7 +263,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 if (!lower_managed_type(f->owner, lower_stored_type(f, value, type)) || lower_borrowed_callable(f, value) ||
                     lower_text_binding(c, source, value) || (definition &&
                     (definition->op == XR_XIR_SLOT_PLACE ||
-                     definition->op == XR_XIR_OBJECT_PLACE || definition->op == XR_XIR_FIELD_PLACE ||
+                     definition->op == XR_XIR_OBJECT_PLACE || xr_xir_op_is_projection(definition->op) ||
                      definition->op == XR_XIR_LOCAL_UNINIT ||
                      /* A method that is called at once makes no function value. */
                      definition->op == XR_XIR_CLASS_METHOD_REF))) continue;

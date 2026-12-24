@@ -1,0 +1,8 @@
+// An argument may empty the place that the call then edits.
+fn clear(list: ref Array<i64>?) -> i64 {
+    list = null
+    return 1
+}
+var a: Array<i64>? = [1]
+a!.push(clear(ref a))
+print("unreachable")

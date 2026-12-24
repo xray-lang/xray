@@ -1326,10 +1326,10 @@ AstNode *xr_parse_call_argument_with_access(Parser *parser, XrCallArgAccess *out
         if (!place)
             return NULL;
         AstNode *root = place;
-        while (root && (root->type == AST_MEMBER_ACCESS || root->type == AST_INDEX_GET)) {
-
-            root = root->type == AST_MEMBER_ACCESS ? root->as.member_access.object : root->as.index_get.array;
-        }
+        while (root && (root->type == AST_MEMBER_ACCESS || root->type == AST_INDEX_GET ||
+            root->type == AST_FORCE_UNWRAP))
+            root = root->type == AST_MEMBER_ACCESS ? root->as.member_access.object :
+                root->type == AST_INDEX_GET ? root->as.index_get.array : root->as.unary.operand;
         if (root && root->type == AST_VARIABLE) {
 
             root->as.variable.access_marker_span = marker_span;

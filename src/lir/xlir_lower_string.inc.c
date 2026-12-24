@@ -26,7 +26,8 @@ static bool lower_string_still(const XrXirFunction *source, const XrXirInstructi
     case XR_XIR_CONST_BOOL: case XR_XIR_CONST_INT: case XR_XIR_CONST_FLOAT: case XR_XIR_CONST_STRING: case XR_XIR_CONST_RUNE:
     case XR_XIR_ADD_INT: case XR_XIR_SUB_INT: case XR_XIR_MUL_INT: case XR_XIR_CONVERT_NUMBER:
     case XR_XIR_CONCAT_STRING: case XR_XIR_STRING_LEN: case XR_XIR_ARRAY_LEN: case XR_XIR_ARRAY_GET:
-    case XR_XIR_SLOT_PLACE: case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_PLACE_READ:
+    case XR_XIR_SLOT_PLACE: case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_UNWRAP_PLACE:
+    case XR_XIR_PLACE_READ:
     case XR_XIR_CLASS_GET: case XR_XIR_STRUCT_GET: case XR_XIR_COPY: case XR_XIR_RELEASE: case XR_XIR_BORROW_END:
         return true;
     case XR_XIR_TO_STRING: {

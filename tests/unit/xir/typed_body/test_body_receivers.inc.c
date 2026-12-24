@@ -4,8 +4,9 @@ static void place_receivers(void) {
     XrCompileResources *resources=NULL;XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
     CHECK(xr_compile_resources_new(&limits,&resources)==XR_COMPILE_RESOURCE_OK);
     XrXirType object=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE,nullable=(XrXirType)(object+1);
-    XrXirNominalField fields[]={{{"value",5},XR_XIR_I64,XR_XIR_FIELD_MUTABLE},{{"fixed",5},XR_XIR_I64,0}};
-    XrXirNominalDeclaration nominal={.fields=fields,.field_count=2,.kind=XR_XIR_NOMINAL_CLASS};
+    XrXirNominalField fields[]={{{"value",5},XR_XIR_I64,XR_XIR_FIELD_MUTABLE},{{"fixed",5},XR_XIR_I64,0},
+        {{"next",4},nullable,XR_XIR_FIELD_MUTABLE}};
+    XrXirNominalDeclaration nominal={.fields=fields,.field_count=3,.kind=XR_XIR_NOMINAL_CLASS};
     XrXirNominalTable nominals={.declarations=&nominal,.count=1};
     XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=0}},
         {.kind=XR_XIR_TYPE_NULLABLE,.element=object}};
@@ -62,6 +63,28 @@ static void place_receivers(void) {
         .source_operands={99,0},.has_instruction=true,.has_value=true,.value=52,.source_value=52};
     CHECK(xr_xir_typed_body_project(body,selected.use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
     projection.source_operands[0]=51;CHECK(xr_xir_typed_body_project(body,selected.use,&projection,NULL,NULL)==XR_XIR_OK);
+    /* Only a nullable place holds something behind `!`, and that is a place too. */
+    XrXirTypedPlaceInput unwrap={.types=&types,.scope=scope,.origin={.function=0},.kind=XR_XIR_TYPED_PLACE_UNWRAP,
+        .parent=selected.place};XrXirTypedPlaceAction inside={0};
+    CHECK(xr_xir_typed_body_place(body,&unwrap,NULL,&inside,NULL)==XR_XIR_BAD_STRUCTURE&&!inside.use.owner);
+    unwrap.parent=(XrXirTypedBodyPlace){0};
+    CHECK(xr_xir_typed_body_place(body,&unwrap,NULL,&inside,NULL)==XR_XIR_BAD_STRUCTURE&&!inside.use.owner);
+    field.type=nullable;field.field=2;
+    CHECK(xr_xir_typed_body_place(body,&field,NULL,&selected,NULL)==XR_XIR_OK&&selected.type==nullable);
+    CHECK(xr_xir_typed_body_consume(body,selected.use,&consumed)==XR_XIR_OK);
+    CHECK(xr_xir_typed_body_emit(body,selected.use,nullable,53)==XR_XIR_OK);
+    projection=(XrXirTypedBodyProjection){.function=0,.type=nullable,.operation=XR_XIR_FIELD_PLACE,.immediate=2,
+        .source_operands={51,0},.has_instruction=true,.has_value=true,.value=53,.source_value=53};
+    CHECK(xr_xir_typed_body_project(body,selected.use,&projection,NULL,NULL)==XR_XIR_OK);
+    unwrap.parent=selected.place;
+    CHECK(xr_xir_typed_body_place(body,&unwrap,NULL,&inside,NULL)==XR_XIR_OK&&inside.type==object&&
+        inside.operation==XR_XIR_UNWRAP_PLACE&&inside.location==53);
+    CHECK(xr_xir_typed_body_consume(body,inside.use,&consumed)==XR_XIR_OK&&consumed.operation==XR_XIR_UNWRAP_PLACE);
+    CHECK(xr_xir_typed_body_emit(body,inside.use,object,54)==XR_XIR_OK);
+    projection=(XrXirTypedBodyProjection){.function=0,.type=object,.operation=XR_XIR_UNWRAP_PLACE,
+        .source_operands={52,0},.has_instruction=true,.has_value=true,.value=54,.source_value=54};
+    CHECK(xr_xir_typed_body_project(body,inside.use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    projection.source_operands[0]=53;CHECK(xr_xir_typed_body_project(body,inside.use,&projection,NULL,NULL)==XR_XIR_OK);
     CHECK(xr_xir_typed_body_finish(body,NULL)==XR_XIR_OK);
     xr_xir_typed_body_end(body);xr_xir_typed_body_free(body);xr_compile_resources_release(resources);
     CHECK(!physical_live&&!physical_bytes);

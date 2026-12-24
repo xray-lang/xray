@@ -903,7 +903,7 @@ static XrXirStatus place_write_authority(const XrXirFunction *function,
             if (!d || op->immediate < 0 || (uint64_t)op->immediate >= d->slot_count) return XR_XIR_BAD_STRUCTURE;
             const XrXirSlot *slot = &d->slots[op->immediate];
             return slot->mutable ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
-        } else if (place != XR_XIR_PLACE_INDEX) return XR_XIR_OK;
+        } else if (!xr_xir_place_is_projection(place)) return XR_XIR_OK;
         id = op->args[0];
     }
 }
@@ -1155,7 +1155,8 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     }
     if((op->op>=XR_XIR_FIXED_ARRAY_NEW && op->op<=XR_XIR_FIXED_ARRAY_LEN) || op->op==XR_XIR_FIXED_ARRAY_UPDATE)
         return fixed_array_uses(graph,function,context,i);
-    if ((op->op >= XR_XIR_FIELD_PLACE && op->op <= XR_XIR_PLACE_INIT) || op->op == XR_XIR_PLACE_BORROW) {
+    if ((op->op >= XR_XIR_FIELD_PLACE && op->op <= XR_XIR_PLACE_INIT) || op->op == XR_XIR_PLACE_BORROW ||
+        op->op == XR_XIR_UNWRAP_PLACE) {
         XrXirStatus status = path_uses(graph, function, context, i);
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
