@@ -34,6 +34,7 @@
   "tests/benchmarks/ws/bench_client.xr": {"input": "3ea313e93d23b133983db252c7a71788d17470a78c87b10fe7ce80c12d5ddf65"},
   "tests/builtin_probes/endian.xr": {"removed": "0f010bb25611810f32c4619f61d71d3557c7ed2abebba60f8063b64b0cabb7ed"},
   "tests/compile_errors/control/unreachable_loop_step_is_checked.xr": {"input": "5aaae53feaf34f5d555b9d802b53dae34de55e12697efedb10e151c5838aecab"},
+  "tests/compile_errors/generics/e0388_mono_breadth_budget.xr": {"input": "b96460980b2a5b01f86a3973e2473d7643bdf31b5f619bf77e008c001ed88654"},
   "tests/compile_errors/generics/endless_calls.xr": {"input": "597ab5827d1d0081b507f5ee9e51333f6fc64603c1ac2148dc0c6af279274b74"},
   "tests/compile_errors/generics/endless_types.xr": {"input": "ec91ec6a2999cc586370ed9274da299b482e0bc9470b69abfd5d126ce5f1ceed"},
   "tests/compile_errors/generics/error_type_bound.xr": {"input": "0cfcdaa879f0fd7ea4b349645db96dc6ad2e2270559dddcffd17e08feb410b38"},
