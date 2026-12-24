@@ -105,6 +105,9 @@ export class URL {
     hash: string
     username: string
     password: string
+    // Whether an '@' ends a userinfo, which can be empty: http://@h/ and
+    // http://:@h/ have one, and href leaves such a one out.
+    hasUserinfo: bool
     host: string
     origin: string
     href: string
@@ -118,6 +121,7 @@ export class URL {
         hash: string,
         username: string,
         password: string,
+        hasUserinfo: bool,
         host: string,
         origin: string,
         href: string
@@ -130,6 +134,7 @@ export class URL {
         this.hash = hash
         this.username = username
         this.password = password
+        this.hasUserinfo = hasUserinfo
         this.host = host
         this.origin = origin
         this.href = href
@@ -389,6 +394,7 @@ final class UrlParts {
     hasAuthority: bool
     username: string
     password: string
+    hasUserinfo: bool
     hostname: string
     port: string
     path: string
@@ -400,6 +406,7 @@ final class UrlParts {
         this.hasAuthority = false
         this.username = ""
         this.password = ""
+        this.hasUserinfo = false
         this.hostname = ""
         this.port = ""
         this.path = ""
@@ -455,6 +462,7 @@ fn splitReference(text: string) throws(UrlError) -> UrlParts {
         at = findEither(src, 63, 35, start, findEither(src, 47, 47, start, n))
 
         const mark = findLast(src, 64, start, at)
+        out.hasUserinfo = mark >= 0
         if (mark >= 0) {
             const colon = findEither(src, 58, 58, start, mark)
             out.username = textOf(src, start, colon)
@@ -496,7 +504,7 @@ export fn parse(url: string) throws(UrlError) -> URL {
     var origin = ""
     if (parts.hasAuthority) { origin = len(parts.scheme) > 0 ? parts.scheme + "//" + host : host }
     return URL(parts.scheme, parts.hostname, parts.port, parts.path, parts.search, parts.hash,
-        parts.username, parts.password, host, origin, parts.text())
+        parts.username, parts.password, parts.hasUserinfo, host, origin, parts.text())
 }
 
 // format - Build URL text from a URL handle.
