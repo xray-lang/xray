@@ -209,7 +209,7 @@ static XrXirStatus view_access_root_chain(ViewAccess *a,ViewAccessRootEpoch *q,b
         const XrXirInstruction *op=a->body->instructions+q->value-a->body->parameter_count;
         q->observer=q->value-a->body->parameter_count;
         switch (op->op) {
-        case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_CELL_PROJECT:case XR_XIR_CELL_PLACE:
+        case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_PLACE_BORROW:case XR_XIR_CELL_PLACE:
         case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:
             q->value=op->args[0];break;
         case XR_XIR_PLACE_READ:

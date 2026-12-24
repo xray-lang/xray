@@ -40,7 +40,7 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
     if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
     XrXirStatus status = role_operand(function, graph, context, index, 0, parent);
     if (status != XR_XIR_OK) return status;
-    if (op->op == XR_XIR_CELL_PROJECT) {
+    if (op->op == XR_XIR_PLACE_BORROW) {
         const XrXirTypes *types = context->module->types;
         if (!xr_xir_type_is_cell(types, op->type) || xr_xir_cell_element(types, op->type) != parent ||
             parent == XR_XIR_UNIT || xr_xir_type_is_class(types, parent) ||

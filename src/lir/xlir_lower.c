@@ -1172,7 +1172,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
         case XR_XIR_PROTECTED_SLOT_NEW: case XR_XIR_PROTECTED_SLOT_READ: case XR_XIR_PROTECTED_SLOT_REF:
         case XR_XIR_CLASS_NEW: case XR_XIR_CLASS_GET:
-        case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_CELL_PROJECT: case XR_XIR_CLASS_SET:
+        case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_CLASS_SET:
         case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
         case XR_XIR_RANGE_CHECK:
         case XR_XIR_ASSERT_CONDITION:
@@ -1205,7 +1205,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_PLACE_WRITE:
         case XR_XIR_SLOT_INIT:
         case XR_XIR_SLOT_LOAD:
-        case XR_XIR_CELL_STRING_APPEND:
+        case XR_XIR_STRING_APPEND:
         case XR_XIR_CONST_STRING:
         case XR_XIR_CONST_BOOL:
         case XR_XIR_CONST_INT:
@@ -1272,7 +1272,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_PRINT:
         case XR_XIR_PHI:
         case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE:
-        case XR_XIR_CELL_TAKE: case XR_XIR_VALUE_TAKE:
+        case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE:
         case XR_XIR_LOCAL_NEW:
         case XR_XIR_LOCAL_UNINIT:
         case XR_XIR_DATA_UNION_INJECT:
@@ -1765,7 +1765,7 @@ static bool lower_local_pure(Lower *c, uint32_t selected) {
 /* A take is the same access to its Cell. It differs only in that the owner
  * goes with the value instead of being shared. */
 static bool lower_cell_read(const XrXirFunction *f, const XrXirInstruction *op) {
-    return xr_xir_op_reads_cell(f, op) || op->op == XR_XIR_CELL_TAKE;
+    return xr_xir_op_reads_cell(f, op) || op->op == XR_XIR_PLACE_TAKE;
 }
 /* Compiler-only locals, including short-circuit results, obey the same SSA
  * state equations as nonescaping Cells but have no heap identity. */
@@ -1793,7 +1793,7 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
     if (lower->promoted_arrays && id < lower->value_count && lower->promoted_arrays[id]) return false;
     XrXirType type;
     if (xr_xir_op_makes_cell(op->op)) type = op->type;
-    else if (lower_cell_read(f, op) || xr_xir_op_writes_cell(f, op) || op->op == XR_XIR_CELL_STRING_APPEND)
+    else if (lower_cell_read(f, op) || xr_xir_op_writes_cell(f, op) || op->op == XR_XIR_STRING_APPEND)
         type = xr_xir_operand_type(f, op->args[0]);
     else return false;
     return xr_xir_type_is_cell(c->source->types, type) &&
@@ -2090,7 +2090,7 @@ static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index,
  * No raw address becomes an SSA value or a local binding. */
 static const XrXirInstruction *lower_class_i64_projection(Lower *c, const XrXirFunction *f,
     const XrXirInstruction *project, const XrXirInstruction **field_out) {
-    if (!project || project->op != XR_XIR_CELL_PROJECT ||
+    if (!project || project->op != XR_XIR_PLACE_BORROW ||
         !xr_xir_type_is_cell(c->source->types, project->type) ||
         xr_xir_cell_element(c->source->types, project->type) != XR_XIR_I64) return NULL;
     const XrXirInstruction *field = lower_place_definition(f, project->args[0]);
@@ -2943,7 +2943,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
-    if (op->op == XR_XIR_CELL_PROJECT)
+    if (op->op == XR_XIR_PLACE_BORROW)
         return lower_class_i64_projection(c, f, op, NULL) || lower_unsupported(c, "unsupported field reference projection");
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_CLASS_SET) {
         if (op->op == XR_XIR_FIELD_PLACE && lower_record_field_place(c, f, op)) return true;
@@ -2975,7 +2975,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (!lower_array_element(c, type) && !xr_lir_map_value_type(c->module, lower_type(c, type)) && !lower_set_type(c,type)) return lower_unsupported(c, "non-container place");
         return true;
     }
-    if (op->op == XR_XIR_CELL_STRING_APPEND) {
+    if (op->op == XR_XIR_STRING_APPEND) {
         c->string_appends = true;
         if (op->immediate && !lower_widen_for_text(xr_xir_operand_type(f, op->args[1]))) {
             XrLirType type = lower_type(c, xr_xir_operand_type(f, op->args[1]));
@@ -3798,7 +3798,7 @@ static bool lower_cell_inventory(LowerFunction *f) {
                 const XrXirInstruction *op = &source->instructions[i];
                 uint32_t id = source->parameter_count + i;
                 if (lower_text_binding(c, source, id)) continue;
-                if (op->op == XR_XIR_CELL_TAKE && lower_shared_binding(f, op)) {
+                if (op->op == XR_XIR_PLACE_TAKE && lower_shared_binding(f, op)) {
                     c->block = b;
                     c->instruction = i;
                     return lower_unsupported(c, "move out of a binding with another owner");
@@ -3908,7 +3908,7 @@ static bool lower_liveness(LowerFunction *f) {
                 bool released = op->op == XR_XIR_RELEASE && lower_released_place(f, op->args[0]) &&
                     f->cell_for[op->args[0]] != UINT32_MAX;
                 if (!lower_state_new(op->op) && !lower_state_read(source, op) && !released &&
-                    !lower_state_write(source, op) && op->op != XR_XIR_CELL_STRING_APPEND)
+                    !lower_state_write(source, op) && op->op != XR_XIR_STRING_APPEND)
                     continue;
                 if (lower_unit_cell_access(c, source, op) ||
                     lower_text_binding(c, source, source->parameter_count + i)) continue;
@@ -3920,11 +3920,11 @@ static bool lower_liveness(LowerFunction *f) {
                         &cell))
                     return false;
                 size_t at = (size_t) b * f->cell_count + cell;
-                if (lower_state_read(source, op) || released || op->op == XR_XIR_CELL_STRING_APPEND) {
+                if (lower_state_read(source, op) || released || op->op == XR_XIR_STRING_APPEND) {
                     if (!f->define[at])
                         f->use[at] = 1;
                     /* A take reads the incoming owner and kills the binding on this path. */
-                    if (op->op == XR_XIR_CELL_STRING_APPEND || released || op->op == XR_XIR_CELL_TAKE)
+                    if (op->op == XR_XIR_STRING_APPEND || released || op->op == XR_XIR_PLACE_TAKE)
                         f->define[at] = 1;
                 } else {
                     if (!f->define[at] && f->holds && f->holds[at] && lower_replaces(f, op)) f->use[at] = 1;

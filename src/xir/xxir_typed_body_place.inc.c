@@ -155,7 +155,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         }
         if(input->kind==XR_XIR_TYPED_PLACE_REF_LEAF){action.type=row.type;break;}
         if(!xr_xir_type_is_cell(body->types,input->type)||xr_xir_cell_element(body->types,input->type)!=row.type)return XR_XIR_BAD_STRUCTURE;
-        action.type=input->type;action.operation=XR_XIR_CELL_PROJECT;break;
+        action.type=input->type;action.operation=XR_XIR_PLACE_BORROW;break;
     default:return XR_XIR_BAD_STRUCTURE;
     }
     if(status!=XR_XIR_OK)return status;

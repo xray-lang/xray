@@ -115,7 +115,7 @@ static bool source_loan_contained(const SourceLoanCheck *check, uint32_t functio
 
 static bool source_loan_alias(XrXirOp op) {
     return op == XR_XIR_COPY || op == XR_XIR_OWNED_RETAIN || op == XR_XIR_FUNCTION_WEAKEN ||
-        op == XR_XIR_VALUE_TAKE || op == XR_XIR_CELL_PROJECT || op == XR_XIR_CELL_PLACE ||
+        op == XR_XIR_VALUE_TAKE || op == XR_XIR_PLACE_BORROW || op == XR_XIR_CELL_PLACE ||
         op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE;
 }
 
@@ -340,7 +340,7 @@ static bool source_loan_projected(const SourceLoanCheck *check, uint32_t functio
     const XrXirFunction *body = &check->module.functions[function];
     while (value >= body->parameter_count) {
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
-        if (op->op == XR_XIR_CELL_PROJECT) return true;
+        if (op->op == XR_XIR_PLACE_BORROW) return true;
         if (op->op != XR_XIR_COPY && op->op != XR_XIR_OWNED_RETAIN && op->op != XR_XIR_FUNCTION_WEAKEN) return false;
         if (op->args[0] >= value) return false;
         value = op->args[0];

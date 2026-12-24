@@ -647,7 +647,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
 static const char *source_moved_name(SourceContext *ctx, uint32_t function, uint32_t instruction) {
     const SourceFunction *body = &ctx->bodies[function];
     const XrXirInstruction *op = &ctx->functions[function].instructions[instruction];
-    if (op->op != XR_XIR_CELL_TAKE || !body->debug_points) return NULL;
+    if (op->op != XR_XIR_PLACE_TAKE || !body->debug_points) return NULL;
     uint32_t binding = body->debug_points[instruction].environment;
     for (uint32_t depth = 0; binding && binding <= body->debug_binding_count && depth < body->debug_binding_count; ++depth) {
         const XrXirSourceDebugBinding *entry = &body->debug_bindings[binding - 1];

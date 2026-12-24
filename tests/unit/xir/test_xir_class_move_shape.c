@@ -209,7 +209,7 @@ static void class_move_case_init(const ClassMoveFixture *fixture,ClassMoveKind k
     } else if(kind==CLASS_CELL_TAKE_COPY) {
         output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_CELL_NEW,
             .type=fixture->cell,.args={0}};
-        output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_CELL_TAKE,
+        output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_PLACE_TAKE,
             .type=fixture->dog,.args={1}};
         source=2;
     }

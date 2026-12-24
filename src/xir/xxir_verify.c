@@ -349,7 +349,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     const XrXirBlock *block=&function->blocks[context->location.block];
     if((op->op==XR_XIR_CONTEXT_CAPTURE || (op->op==XR_XIR_CLASS_NEW && xir_context_type(module->types,op->type))) &&
         !function_in_prelude(module,context->location.function)) return XR_XIR_BAD_STRUCTURE;
-    if(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE) {
+    if(op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE) {
         if(op->immediate||op->targets[0]||op->targets[1]||op->type_arguments[0]||op->type_arguments[1])
             return XR_XIR_BAD_STRUCTURE;
         if(op->op==XR_XIR_CELL_NEW_TAKE&&!xr_xir_type_is_cell(module->types,op->type))return XR_XIR_BAD_TYPE;
@@ -452,7 +452,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         XrXirStatus status = requirement_shape(function, op, module, remaining);
         if (status != XR_XIR_OK) return status;
     }
-    if ((xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_PROJECT) &&
+    if ((xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_PLACE_BORROW) &&
         (!module->declarations || !xr_xir_type_is_cell(module->types, op->type))) return XR_XIR_BAD_TYPE;
     if (xr_xir_op_reads_cell(function, op) && xr_xir_type_is_cell(module->types, op->type)) return XR_XIR_BAD_TYPE;
     if ((op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME) &&
@@ -529,7 +529,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if (op->immediate != 1 && op->immediate != 2) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
         if (op->immediate!=0 && op->immediate!=1) return XR_XIR_BAD_STRUCTURE;
-    } else if (op->op == XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||
+    } else if (op->op == XR_XIR_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||
                op->op == XR_XIR_RELEASE || op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
         if (op->immediate != 0 && op->immediate != 1) return XR_XIR_BAD_STRUCTURE;
     } else if (xr_xir_op_can_overflow(op->op)) {
@@ -1235,7 +1235,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     }
     if((op->op>=XR_XIR_FIXED_ARRAY_NEW && op->op<=XR_XIR_FIXED_ARRAY_LEN) || op->op==XR_XIR_FIXED_ARRAY_UPDATE)
         return fixed_array_uses(graph,function,context,i);
-    if ((op->op >= XR_XIR_FIELD_PLACE && op->op <= XR_XIR_PLACE_WRITE) || op->op == XR_XIR_CELL_PROJECT) {
+    if ((op->op >= XR_XIR_FIELD_PLACE && op->op <= XR_XIR_PLACE_WRITE) || op->op == XR_XIR_PLACE_BORROW) {
         XrXirStatus status = path_uses(graph, function, context, i);
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
@@ -1463,7 +1463,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (display!=XR_XIR_OK) return display;
     }
     if (xr_xir_op_makes_cell(op->op)) expected = xr_xir_cell_element(context->module->types, op->type);
-    if (op->op == XR_XIR_CELL_TAKE) {
+    if (op->op == XR_XIR_PLACE_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);
         if (!xr_xir_type_is_cell(context->module->types, expected) ||
             xr_xir_cell_element(context->module->types, expected) != op->type) return XR_XIR_BAD_TYPE;
@@ -1483,7 +1483,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
                 expected != XR_XIR_ERROR && !xr_xir_type_is_parameter(expected) &&
                 !xr_xir_type_is_owned(context->module->types, expected))) return XR_XIR_BAD_TYPE;
     }
-    if (op->op == XR_XIR_CELL_STRING_APPEND) {
+    if (op->op == XR_XIR_STRING_APPEND) {
         expected = xr_xir_operand_type(function, op->args[0]);
         if (!xr_xir_type_is_cell(context->module->types, expected) ||
             xr_xir_cell_element(context->module->types, expected) != XR_XIR_STRING)
@@ -1576,7 +1576,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
             }
             if (op->op == XR_XIR_ASSERT_CONDITION) operand_type = a ? XR_XIR_STRING : XR_XIR_BOOL;
             if (op->op == XR_XIR_CELL_LOCAL_WRITE && a == 1) operand_type = xr_xir_cell_element(context->module->types, expected);
-            if (op->op == XR_XIR_CELL_STRING_APPEND && a == 1) {
+            if (op->op == XR_XIR_STRING_APPEND && a == 1) {
                 operand_type = XR_XIR_STRING;
                 if (op->immediate) {
                     operand_type = xr_xir_operand_type(function, op->args[1]);

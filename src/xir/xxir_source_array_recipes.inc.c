@@ -108,9 +108,9 @@ static bool source_array_join_values(SourceContext *ctx, SourceNode *node,
         source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_GET, element_type, {array.id, counter.index.id}, {0}, 0, {0}}, &element) &&
         source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LT_INT, XR_XIR_BOOL, {zero.id, counter.index.id}, {0}, 0, {0}}, &later) &&
         source_guard_open(ctx, later, false, &guard) &&
-        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT, {store.id, argument.id}, {0}, 0, {0}}, NULL) &&
+        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_STRING_APPEND, XR_XIR_UNIT, {store.id, argument.id}, {0}, 0, {0}}, NULL) &&
         source_guard_close(ctx, &guard) && source_array_join_piece(ctx, node, element, &piece) &&
-        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT, {store.id, piece.id}, {0}, 0, {0}}, NULL) &&
+        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_STRING_APPEND, XR_XIR_UNIT, {store.id, piece.id}, {0}, 0, {0}}, NULL) &&
         source_counter_close(ctx, &counter) &&
         source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, XR_XIR_STRING, {store.id, 0}, {0}, 0, {0}}, value);
 }

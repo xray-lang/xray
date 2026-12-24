@@ -163,13 +163,13 @@ static bool lower_task_step(LowerFunction *f, uint32_t b, uint32_t i, uint32_t *
         if (!lower_task_unname(f, held, op->args[0], &made)) return false;
     } else if (lower_state_read(f->source, op)) {
         if (!tasks->made[op->args[0]]) return true;
-        if (op->op == XR_XIR_CELL_TAKE && tasks->stays[op->args[0]]) {
+        if (op->op == XR_XIR_PLACE_TAKE && tasks->stays[op->args[0]]) {
             for (uint32_t n = *held; n && !made; n = tasks->names[n - 1].below)
                 if (tasks->names[n - 1].name == op->args[0]) made = tasks->names[n - 1].made + 1;
             tasks->made[result] = made;
             return true;
         }
-        if (op->op == XR_XIR_CELL_TAKE) {
+        if (op->op == XR_XIR_PLACE_TAKE) {
             if (!lower_task_unname(f, held, op->args[0], &made)) return false;
         } else {
             const XrXirInstruction *binding = lower_place_definition(f->source, op->args[0]);

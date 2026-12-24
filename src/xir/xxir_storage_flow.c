@@ -460,7 +460,7 @@ static bool storage_new_place(XrXirOp op) {
 }
 
 static bool storage_read(XrXirOp op) {
-    return op == XR_XIR_PLACE_READ || op == XR_XIR_CELL_TAKE;
+    return op == XR_XIR_PLACE_READ || op == XR_XIR_PLACE_TAKE;
 }
 
 static bool storage_copy(XrXirOp op) {
@@ -493,7 +493,7 @@ static bool storage_observe_identity(XirStorageFlow *flow, uint32_t function, ui
     uint32_t value = body->parameter_count + i;
     if (storage_new_place(op->op) && !storage_allocation(flow, function, value)) return false;
     if (!storage_is_handle(flow, function, value)) return true;
-    if (storage_copy(op->op) || op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_CELL_PROJECT) {
+    if (storage_copy(op->op) || op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_PLACE_BORROW) {
         if (!storage_identity(flow, function, op->args[0], value)) return false;
     } else if (op->op == XR_XIR_PHI) {
         if (op->args[0] > body->operand_count || op->args[1] > body->operand_count - op->args[0] ||
@@ -796,7 +796,7 @@ static bool storage_transfer(XirStorageFlow *flow, uint32_t function, StorageSta
             break;
         }
     } else if (bank == XIR_STORAGE_CONTENTS && storage_completes(edge.kind) &&
-        (op->op == XR_XIR_CELL_TAKE || op->op == XR_XIR_VALUE_TAKE) &&
+        (op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_VALUE_TAKE) &&
         storage_is_handle(flow, function, op->destination)) {
         StorageAddress address;
         if (!storage_address(flow, function, op->destination, &address)) return false;
@@ -1746,7 +1746,7 @@ XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t func
     if (op->op == XR_XIR_CONST_BOOL) record.truth = op->immediate ? STORAGE_TRUTH_TRUE : STORAGE_TRUTH_FALSE;
     if (storage_write(op->op)) { record.destination = op->args[0]; record.source = op->args[1]; }
     if (storage_new_place(op->op)) record.destination = value;
-    if (op->op == XR_XIR_CELL_TAKE || op->op == XR_XIR_VALUE_TAKE) record.destination = op->args[0];
+    if (op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_VALUE_TAKE) record.destination = op->args[0];
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) {
         if (op->immediate < 0 || (uint64_t)op->immediate >= flow->view.functions[function].physical_values)
             return flow->status = XR_XIR_BAD_STRUCTURE;

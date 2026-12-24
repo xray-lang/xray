@@ -77,8 +77,8 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     case XR_XIR_LOCAL_NEW: return true;
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
     case XR_XIR_VIEW_GET: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE: return true;
-    case XR_XIR_CELL_PROJECT: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE:
-    case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_CELL_STRING_APPEND: return true;
+    case XR_XIR_PLACE_BORROW: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE:
+    case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_STRING_APPEND: return true;
     case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
     case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
     case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_GET: case XR_XIR_ARRAY_LEN:
@@ -122,7 +122,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
 static bool ctfe_unit_result(XrXirOp op) {
     return op == XR_XIR_CLEANUP_EXIT || op == XR_XIR_CLEANUP_ABANDON || op == XR_XIR_UNWIND ||
         op == XR_XIR_VIEW_END || op == XR_XIR_VIEW_CLEANUP || op == XR_XIR_RELEASE || op == XR_XIR_CLASS_SET || op == XR_XIR_ASSERT_CONDITION || op == XR_XIR_PANIC_ERROR || op == XR_XIR_MATCH_FAIL || op == XR_XIR_THROW || op == XR_XIR_INVOKE_DISCARD || op == XR_XIR_STRUCT_SET || op == XR_XIR_RANGE_CHECK || op == XR_XIR_INDEX_CHECK || op == XR_XIR_PLACE_WRITE || op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_JUMP || op == XR_XIR_BRANCH || op == XR_XIR_RETURN ||
-        op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_CELL_STRING_APPEND;
+        op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_STRING_APPEND;
 }
 static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t selected) {
     const XrXirModule *module = &artifact->module;
@@ -152,7 +152,7 @@ static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t select
 
         const XrXirInstruction *op = &body->instructions[i];
         if (op->op == XR_XIR_CALL_INTRINSIC && !xr_xir_intrinsic(op->immediate)) return XR_XIR_CTFE_NOT_LEAF;
-        if (ctfe_class_operation(op->op) || ctfe_error_operation(op->op) || ctfe_panic_operation(op->op) || op->op==XR_XIR_CELL_PROJECT || op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_FUNCTION_WEAKEN || op->op==XR_XIR_CALL_INDIRECT ||
+        if (ctfe_class_operation(op->op) || ctfe_error_operation(op->op) || ctfe_panic_operation(op->op) || op->op==XR_XIR_PLACE_BORROW || op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_FUNCTION_WEAKEN || op->op==XR_XIR_CALL_INDIRECT ||
             !ctfe_opcode_admitted(op->op) || ctfe_view_opcode(op->op)) return XR_XIR_CTFE_NOT_LEAF;
         admitted=ctfe_tuple_instruction_admit(artifact,body,op,NULL);
         if (admitted!=XR_XIR_CTFE_OK) return admitted==XR_XIR_CTFE_NOT_SUPPORTED?XR_XIR_CTFE_NOT_LEAF:admitted;

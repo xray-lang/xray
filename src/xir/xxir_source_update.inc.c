@@ -194,14 +194,14 @@ static bool source_string_append_statement(SourceContext *ctx, SourceNode *node,
     if (scalar) {
         if (!expression(ctx, scalar, &suffix)) return false;
         if (suffix.type == XR_XIR_BOOL || suffix.type == XR_XIR_RUNE || xr_xir_type_is_number(suffix.type))
-            return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT,
+            return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_STRING_APPEND, XR_XIR_UNIT,
                 {cell.id, suffix.id}, {0}, 1, {0}}, NULL) &&
                 source_string_append_scalar_query(ctx, right) &&
                 (!concat || source_query_expression(ctx, concat, XR_XIR_STRING)) &&
                 source_query_expression(ctx, node, XR_XIR_STRING);
     }
     return source_expression(ctx, right, (SourceExpectedType){true, XR_XIR_STRING, false}, &suffix) &&
-        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT,
+        source_recipe_record(ctx, (XrXirInstruction){XR_XIR_STRING_APPEND, XR_XIR_UNIT,
             {cell.id, suffix.id}, {0}, 0, {0}}, NULL) &&
         (!concat || source_query_expression(ctx, concat, XR_XIR_STRING)) &&
         source_query_expression(ctx, node, XR_XIR_STRING);

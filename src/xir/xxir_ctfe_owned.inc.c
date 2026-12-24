@@ -118,7 +118,7 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP ||
         op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT ||
         op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_OWNED_RETAIN;
-    return (op->op==XR_XIR_CELL_PROJECT || xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_PHI) &&
+    return (op->op==XR_XIR_PLACE_BORROW || xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_PHI) &&
         ctfe_cell_type(module->types,op->type);
 }
 static void ctfe_owned_free(CtfeOwnedState *state) {
@@ -149,7 +149,7 @@ static void ctfe_owned_frame_clear(const ScalarRun *run) {
 static bool ctfe_cell_opcode(const XrXirFunction *function,const XrXirInstruction *instruction) {
     XrXirOp op=instruction->op;
     return xr_xir_op_makes_cell(op) || xr_xir_op_reads_cell(function,instruction) ||
-        xr_xir_op_writes_cell(function,instruction) || op==XR_XIR_CELL_LOCAL_WRITE || op==XR_XIR_CELL_STRING_APPEND;
+        xr_xir_op_writes_cell(function,instruction) || op==XR_XIR_CELL_LOCAL_WRITE || op==XR_XIR_STRING_APPEND;
 }
 static XrXirCtfeStatus ctfe_cell_string_append_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedState *state);
 static XrXirCtfeStatus ctfe_value_type_admit(ScalarRun *run,CtfeOwnedState *state,XrXirType type);
@@ -159,7 +159,7 @@ static XrXirCtfeStatus ctfe_value_graph_admit(ScalarRun *run,CtfeOwnedState *sta
 static XrXirCtfeStatus ctfe_array_elements_admit(ScalarRun *run,CtfeOwnedState *state,XrXirType element);
 static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedState *state) {
     const XrXirInstruction *op=&run->function->instructions[*cursor];
-    if(op->op==XR_XIR_CELL_STRING_APPEND) return ctfe_cell_string_append_step(run,cursor,state);
+    if(op->op==XR_XIR_STRING_APPEND) return ctfe_cell_string_append_step(run,cursor,state);
     uint32_t destination=run->function->parameter_count+*cursor;
     XrXirType type=xr_xir_op_makes_cell(op->op)?op->type:xr_xir_operand_type(run->function,op->args[0]);
     XrXirValue cell={0},value={0},result={0};

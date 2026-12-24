@@ -974,8 +974,8 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
                 publish_class=array && array->kind==XR_XIR_TYPE_ARRAY && array->element==type &&
                     !view_flags_at(types,flags,op->type);
             }
-            bool write=publish_class || (call && !(receiver_read && p==0)) || op->op==XR_XIR_CELL_TAKE || xr_xir_op_writes_cell(a->body,op) || op->op==XR_XIR_CELL_LOCAL_WRITE ||
-                op->op==XR_XIR_CELL_STRING_APPEND || op->op==XR_XIR_CLASS_SET || role==XR_XIR_OPERAND_WRITE;
+            bool write=publish_class || (call && !(receiver_read && p==0)) || op->op==XR_XIR_PLACE_TAKE || xr_xir_op_writes_cell(a->body,op) || op->op==XR_XIR_CELL_LOCAL_WRITE ||
+                op->op==XR_XIR_STRING_APPEND || op->op==XR_XIR_CLASS_SET || role==XR_XIR_OPERAND_WRITE;
             if (!read && !write) return XR_XIR_UNRESOLVED;
             bool blocked=false;XrXirStatus status=view_access_use(a,&event->before,value,write,false,&blocked);
             if (place==XR_XIR_PLACE_LOCAL && (status==XR_XIR_BAD_TYPE || (status==XR_XIR_BAD_VALUE && !blocked)))

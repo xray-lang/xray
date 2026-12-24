@@ -129,7 +129,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
         op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE)) return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
-        op == XR_XIR_PLACE_WRITE || op == XR_XIR_CELL_PROJECT)) return XR_XIR_OPERAND_WRITE;
+        op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_BORROW)) return XR_XIR_OPERAND_WRITE;
     return XR_XIR_OPERAND_VALUE;
 }
 

@@ -90,7 +90,7 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     const XrXirInstruction *op = &f->source->instructions[i];
     *handled = true;
     if (op->op == XR_XIR_OBJECT_PLACE || op->op == XR_XIR_FIELD_PLACE) return true;
-    if (op->op == XR_XIR_CELL_PROJECT)
+    if (op->op == XR_XIR_PLACE_BORROW)
         return lower_class_i64_projection(c, f->source, op, NULL) != NULL;
     if (op->op == XR_XIR_ARRAY_SET) {
         if (!xr_xir_operand_table_range_valid(f->source, op)) {

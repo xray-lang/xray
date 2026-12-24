@@ -653,7 +653,7 @@ static bool source_cleanup_exit(SourceCleanupExpansion *x, uint32_t b) {
 static bool source_cleanup_may_share(const SourceFunction *body) {
     for (uint32_t i = 0; i < body->count; ++i) {
         XrXirOp op = body->recipes[i].instruction.op;
-        if (op == XR_XIR_CELL_TAKE || op == XR_XIR_VALUE_TAKE) return false;
+        if (op == XR_XIR_PLACE_TAKE || op == XR_XIR_VALUE_TAKE) return false;
     }
     return true;
 }

@@ -177,7 +177,7 @@ static bool ctfe_array_opcode(const XrXirFunction *function,const XrXirInstructi
     XrXirOp op=instruction->op;
     if (op==XR_XIR_FIXED_ARRAY_NEW || op==XR_XIR_FIXED_ARRAY_GET ||
         op==XR_XIR_FIXED_ARRAY_LEN || op==XR_XIR_FIXED_ARRAY_UPDATE) return true;
-    return op==XR_XIR_CELL_PROJECT || op==XR_XIR_RANGE_CHECK || op==XR_XIR_ARRAY_NEW || op==XR_XIR_ARRAY_REPEAT || op==XR_XIR_ARRAY_GET || op==XR_XIR_ARRAY_LEN ||
+    return op==XR_XIR_PLACE_BORROW || op==XR_XIR_RANGE_CHECK || op==XR_XIR_ARRAY_NEW || op==XR_XIR_ARRAY_REPEAT || op==XR_XIR_ARRAY_GET || op==XR_XIR_ARRAY_LEN ||
         op==XR_XIR_ARRAY_SET || op==XR_XIR_ARRAY_PUSH || op==XR_XIR_ARRAY_CAPACITY ||
         op==XR_XIR_ARRAY_WITH_CAPACITY || op==XR_XIR_ARRAY_RESERVE || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_CELL_PLACE || op==XR_XIR_INDEX_PLACE || op==XR_XIR_FIELD_PLACE ||
         ((op==XR_XIR_PLACE_READ || op==XR_XIR_PLACE_WRITE) && !ctfe_names_binding(function,instruction));
@@ -200,7 +200,7 @@ static XrXirCtfeStatus ctfe_array_incoming_admit(ScalarRun *run,CtfeOwnedState *
 }
 static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState *state) {
     const XrXirInstruction *op=&run->function->instructions[vm->instruction];
-    if (op->op==XR_XIR_CELL_PROJECT) return ctfe_projection_step(run,vm,state);
+    if (op->op==XR_XIR_PLACE_BORROW) return ctfe_projection_step(run,vm,state);
     if (op->op==XR_XIR_RANGE_CHECK) {
         const uint32_t *range=&run->function->operands[op->args[0]];
         if (!xr_range_valid(ctfe_array_operand(run,range[0]).payload,

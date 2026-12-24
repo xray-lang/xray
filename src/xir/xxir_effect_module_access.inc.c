@@ -182,7 +182,7 @@ static bool effect_module_lent_field(const XrXirTypes *types, const XrXirFunctio
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
         if (effect_module_field_access(types, body, op, field)) return op->op == XR_XIR_FIELD_PLACE;
         switch (op->op) {
-        case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_CELL_PROJECT:
+        case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_PLACE_BORROW:
         case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN:
             value = op->args[0];
             break;
@@ -292,7 +292,7 @@ XR_FUNC bool xir_module_slot_root(const XrXirModule *module, const XrXirFunction
                 xr_xir_type_is_class(module->types, xr_xir_operand_type(body, op->args[0]))) return false;
             value = op->args[0];
             break;
-        case XR_XIR_CELL_PLACE: case XR_XIR_CELL_PROJECT: case XR_XIR_INDEX_PLACE:
+        case XR_XIR_CELL_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_INDEX_PLACE:
         case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
             if (!effect_module_first_operand(body, op, &value)) return false;
             break;
@@ -322,7 +322,7 @@ static bool effect_module_storage_read_only(XrXirOp op) {
     case XR_XIR_HASH_VALUES: case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_LEN: case XR_XIR_HASH_KEY_AT:
     case XR_XIR_VIEW_LEN: case XR_XIR_VIEW_GET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END:
     case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE:
-    case XR_XIR_CELL_PLACE: case XR_XIR_CELL_PROJECT: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE:
+    case XR_XIR_CELL_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE:
     case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
         return true;
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
@@ -563,7 +563,7 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
         !effect_module_seed(build, function.root, EFFECT_MODULE_ACCESS, EFFECT_MODULE_FIELD, field, i))
         return false;
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_INDEX_PLACE || op->op == XR_XIR_OBJECT_PLACE ||
-        op->op == XR_XIR_CELL_TAKE ||
+        op->op == XR_XIR_PLACE_TAKE ||
         (op->op == XR_XIR_PLACE_READ && !xr_xir_op_reads_local(&build->module->functions[f], op))) {
         uint32_t source = effect_check_value(build, f, op->args[0]);
         if (source == UINT32_MAX || !effect_check_alias(build, value, source)) return false;

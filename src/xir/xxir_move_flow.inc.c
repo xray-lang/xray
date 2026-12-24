@@ -38,7 +38,7 @@ static bool move_releases_cell(const XrXirModule *module,const XrXirFunction *fu
 }
 static bool move_consumes(const XrXirModule *module,const XrXirFunction *function,
     const XrXirInstruction *op,uint32_t argument) {
-    return (!argument&&(op->op==XR_XIR_CELL_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE||
+    return (!argument&&(op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE||
             move_releases_cell(module,function,op)))||
         move_call_parameter(module,function,op,argument);
 }
@@ -96,7 +96,7 @@ static void move_aliases(const XrXirModule *module,const XrXirFunction *function
             }
             if(xr_xir_place_kind(function,destination)!=XR_XIR_PLACE_NONE)bits=bits?1u:0u;
             else if(op->type==XR_XIR_UNIT||op->type==XR_XIR_STRING||scalar(op->type))bits=0;
-            else if(xr_xir_op_reads_cell(function,op)||op->op==XR_XIR_CELL_TAKE)bits&=2u;
+            else if(xr_xir_op_reads_cell(function,op)||op->op==XR_XIR_PLACE_TAKE)bits&=2u;
             else if(op->op!=XR_XIR_COPY&&op->op!=XR_XIR_OWNED_RETAIN&&op->op!=XR_XIR_VALUE_TAKE&&
                 op->op!=XR_XIR_PHI&&bits)bits=2;
             if((aliases[destination]|bits)!=aliases[destination]){aliases[destination]|=bits;changed=true;}
@@ -265,7 +265,7 @@ static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits
         for(uint32_t a=0;a<count&&status==XR_XIR_OK;++a) {
             if(!move_consumes(context->module,function,op,a)||op->op==XR_XIR_RELEASE)continue;
             uint32_t value=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
-            bool cell=op->op==XR_XIR_CELL_TAKE;
+            bool cell=op->op==XR_XIR_PLACE_TAKE;
             status=move_source(function,value,cell,context);
             if(status==XR_XIR_OK&&!uses)uses=move_uses(function,context,&status);
             if(status!=XR_XIR_OK)break;

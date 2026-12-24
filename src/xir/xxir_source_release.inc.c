@@ -174,7 +174,7 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
     SourceContext *ctx = r->ctx;
     switch (op->op) {
     case XR_XIR_RETURN: case XR_XIR_THROW: case XR_XIR_GENERATOR_YIELD: case XR_XIR_VALUE_TAKE: case XR_XIR_CELL_NEW_TAKE:
-    case XR_XIR_CELL_TAKE:
+    case XR_XIR_PLACE_TAKE:
         return !argument;
     default: break;
     }
@@ -440,7 +440,7 @@ static void source_release_names(SourceReleases *r, uint32_t recipe) {
     uint32_t count = source_release_operands(r, op, &ids);
     if (!count) return;
     SourceOwner *source = source_release_owner(r, ids[0]);
-    if (xr_xir_place_op_kind(op->op) != XR_XIR_PLACE_NONE || op->op == XR_XIR_CELL_PROJECT || op->op == XR_XIR_CLASS_METHOD_REF) {
+    if (xr_xir_place_op_kind(op->op) != XR_XIR_PLACE_NONE || op->op == XR_XIR_PLACE_BORROW || op->op == XR_XIR_CLASS_METHOD_REF) {
         if (source) r->owner[r->parameters + recipe] = r->owner[ids[0]];
         return;
     }

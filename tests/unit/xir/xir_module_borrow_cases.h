@@ -138,7 +138,7 @@ static void module_borrow_projected_capture(void) {
             {.op=XR_XIR_CELL_PLACE,.type=array,.args={0}},
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},
             {.op=XR_XIR_INDEX_PLACE,.type=XR_XIR_I64,.args={1,2}},
-            {.op=XR_XIR_CELL_PROJECT,.type=cell,.args={3}},
+            {.op=XR_XIR_PLACE_BORROW,.type=cell,.args={3}},
             {.op=XR_XIR_FUNCTION_REF,.type=fn,.args={0,1},.immediate=3},
             {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=5},
             {.op=XR_XIR_RETURN,.args={6}}};

@@ -227,7 +227,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         if(!local||decl.construction||decl.direct_borrowed||
             (decl.is_parameter&&decl.mode!=XR_PARAM_MOVE))
             return body_binding_failure(reason,"move requires a whole owned local binding");
-        action.operation=decl.rebindable?XR_XIR_CELL_TAKE:XR_XIR_VALUE_TAKE;
+        action.operation=decl.rebindable?XR_XIR_PLACE_TAKE:XR_XIR_VALUE_TAKE;
         break;
     case XR_XIR_TYPED_BINDING_ASSIGN:
         if(!decl.rebindable||(!local&&!slot))return body_binding_failure(reason,"assignment requires a mutable binding");
@@ -289,7 +289,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         record->has_immediate=true;record->expected_immediate=owned.location;
     }
     if(!slot&&(action.operation==XR_XIR_PLACE_READ||action.operation==XR_XIR_PLACE_WRITE||
-        action.operation==XR_XIR_CELL_TAKE||action.operation==XR_XIR_VALUE_TAKE)) {
+        action.operation==XR_XIR_PLACE_TAKE||action.operation==XR_XIR_VALUE_TAKE)) {
         record->has_operand=true;record->source_operand=owned.location;
     }
     if(input->kind==XR_XIR_TYPED_BINDING_WRITE) {

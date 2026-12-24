@@ -794,7 +794,7 @@ static void enum_join_facts(const XrXirSourceResult *result,const char *path) {
             const XrXirInstruction *op=&body->instructions[i];
             if (op->op==XR_XIR_ARRAY_GET && xr_xir_type_is_enum(module->types,op->type)) ++reads;
             if (op->op==XR_XIR_CALL && op->type==XR_XIR_STRING) ++texts;
-            if (op->op==XR_XIR_CELL_STRING_APPEND) ++appends;
+            if (op->op==XR_XIR_STRING_APPEND) ++appends;
         }
     }
     CHECK(reads==1 && texts==1 && appends==2);
