@@ -369,7 +369,7 @@ static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceI
     input.capture = NULL;
     input.entry_sha256 = NULL;
     input.module_interface = NULL;
-    input.binding_readers = NULL;
+    input.binding_readers = false;
     for (uint32_t c = 1; mistakes.again && c < SOURCE_MISTAKE_CONSTRUCTIONS; ++c) {
         XrXirSourceResult unused = {0};
         XrXirSourceFailure repeated = {0};
