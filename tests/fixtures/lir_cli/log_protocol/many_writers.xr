@@ -1,0 +1,28 @@
+// Records of many tasks never mix within a line.
+import io
+import log
+import { LogFormat } from log
+
+fn work(id: i64) {
+    for (n in 0..200) { log.info("a record long enough to be cut in two", {"task": id, "n": n}) }
+}
+
+fn run() {
+    const file = try! io.createTempFile()
+    provide (log.sink: log.Sink.file(file), log.format: LogFormat.JSON) {
+        scope { for (id in 0..8) { go work(id) } }
+    }
+    const text = try! io.readFile(file)
+    const lines = try! text.split("\n")
+    var whole = 0
+    var sum = 0
+    for (line in lines) {
+        if (line == "") { continue }
+        const fields = try! JSON.parseObject(line)
+        sum += JSON.get<i64>(fields, ["n"])!
+        whole += 1
+    }
+    print(whole, sum)
+    try! io.remove(file)
+}
+run()

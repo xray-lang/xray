@@ -10,8 +10,9 @@ fn write() {
         "up": infinity, "down": -infinity, "none": infinity - infinity, "nested": JSON.value(nested), "ok": 2.5,
     }
     log.info("text", fields)
-    log.setFormat(LogFormat.JSON)
-    log.info("json", fields)
-    log.child(fields).info("child")
+    provide (log.format: LogFormat.JSON) {
+        log.info("json", fields)
+        log.child(fields).info("child")
+    }
 }
 write()

@@ -1,0 +1,42 @@
+// The settings belong to the block that provides them and to the tasks that
+// start in it. Nothing outside sees them, and a running task keeps its own.
+import log
+import { LogFormat, LogLevel } from log
+
+enum Stop { Now }
+
+fn work(name: string, started: Sender<bool>, go_on: Receiver<bool>) {
+    log.debug("begins", {"task": name})
+    _ = started.send(true)
+    go_on.recv()
+    log.debug("ends", {"task": name})
+}
+
+fn fails() throws(Stop) {
+    provide (log.level: LogLevel.Error) {
+        log.warn("not written")
+        throw Stop.Now
+    }
+}
+
+fn run() {
+    const (started, ready) = Channel<bool>(1)
+    const (release, go_on) = Channel<bool>(1)
+    log.debug("hidden by the default level")
+    provide (log.level: LogLevel.Debug, log.sink: log.Sink.stdout()) {
+        const job = go work("a", started, go_on)
+        ready.recv()
+        provide (log.level: LogLevel.Fatal, log.format: LogFormat.JSON) {
+            log.error("hidden here")
+            print(log.enabled(LogLevel.Error), log.enabled(LogLevel.Fatal))
+            _ = release.send(true)
+            await job
+        }
+        try { fails() } catch (e: Stop) { log.debug("the old level is back") }
+        const kept = log.child({"id": 1})
+        provide (log.level: LogLevel.Fatal) { kept.info("a logger keeps what it was made with") }
+    }
+    log.info("on the error stream again")
+    print(log.enabled(LogLevel.Debug), log.enabled(LogLevel.Info))
+}
+run()

@@ -2,7 +2,6 @@ import log
 import { LogFormat } from log
 
 fn verify() {
-    log.setFormat(LogFormat.JSON)
     const infinity = f64.tryParse("1e400")!
     log.info("not finite", {"value": infinity})
     log.info("\"quoted\" 红", {"count": 4})
@@ -14,4 +13,4 @@ fn verify() {
     assert(JSON.get<i64>(values, ["elapsed"]) == 2)
 }
 
-verify()
+provide (log.format: LogFormat.JSON) { verify() }

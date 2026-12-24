@@ -8005,7 +8005,7 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 
 | Module | Key APIs |
 |--|--|
-| `log` | `debug` / `info` / `warn` / `error` / `fatal` / `child()`, source-position toggles, async write mode |
+| `log` | `debug` / `info` / `warn` / `error` / `fatal`, `enabled(level)`, `child(fields)`; the context keys `log.level` (default `LogLevel.Info`), `log.format` (default `LogFormat.Text`) and `log.sink` (default `log.Sink.stderr()`, with `Sink.stdout()` and `Sink.file(path)`), set by `provide` for a block and the tasks that start in it (§10.13); each record is written synchronously as one line, and the module has no global setting to change; a `Logger` from `child` keeps the settings it was made with |
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
 | `mem` | `Buffer(size, align = 0)` owns bytes that start at zero, bytes added by `resize(size)` are zero too, and a negative `size` panics; `pageAlloc()` / `pageFree()`; `copy()` / `move()` / `set()` / `compare()` are `unsafe fn`, because the caller guarantees that `count` bytes are valid; `volatileLoad()` / `volatileStore()`; `fence()` |
 | `sync` | coroutine-domain synchronization: `Mutex.lock(fn(ref T))` / `tryLock(fn(ref T))`, `RwLock.read(fn(T))` / `write(fn(ref T))`, `Once` `Barrier` `Condvar` `CachePadded` `fence()`, with explicit `import sync`, with lock callbacks, unlock publication and qualification specified in §10.9 and §17 |

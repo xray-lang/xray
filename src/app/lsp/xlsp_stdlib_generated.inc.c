@@ -341,24 +341,22 @@ static const XlspSymbolInfo g_xlsp_stdlib_io_symbols[] = {
 
 // log module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_log_symbols[] = {
+    {"enabled", XLSP_SYM_FUNCTION, "fn(at: LogLevel): bool", "", NULL, 0},
     {"debug", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
     {"info", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
     {"warn", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
     {"error", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
     {"fatal", XLSP_SYM_FUNCTION, "fn(message: string, fields?: JSON.Object): ()", "", NULL, 0},
-    {"setLevel", XLSP_SYM_FUNCTION, "fn(level: LogLevel): ()", "", NULL, 0},
-    {"setFormat", XLSP_SYM_FUNCTION, "fn(format: LogFormat): ()", "", NULL, 0},
-    {"setOutput", XLSP_SYM_FUNCTION, "fn(path: Path): ()", "", NULL, 0},
-    {"isEnabled", XLSP_SYM_FUNCTION, "fn(level: LogLevel): bool", "", NULL, 0},
-    {"enableSource", XLSP_SYM_FUNCTION, "fn(enabled?: bool): ()", "", NULL, 0},
-    {"enableAsync", XLSP_SYM_FUNCTION, "fn(enabled?: bool): ()", "", NULL, 0},
-    {"flush", XLSP_SYM_FUNCTION, "fn(): ()", "", NULL, 0},
     {"child", XLSP_SYM_FUNCTION, "fn(fields: JSON.Object): Logger", "", NULL, 0},
+    {"level", XLSP_SYM_CONSTANT, "ContextKey<LogLevel>", "", NULL, 0},
+    {"format", XLSP_SYM_CONSTANT, "ContextKey<LogFormat>", "", NULL, 0},
+    {"sink", XLSP_SYM_CONSTANT, "ContextKey<Sink>", "", NULL, 0},
     {"LogLevel", XLSP_SYM_CLASS, "type LogLevel", "Enum type", NULL, 0},
     {"LogFormat", XLSP_SYM_CLASS, "type LogFormat", "Enum type", NULL, 0},
+    {"Sink", XLSP_SYM_CLASS, "type Sink", "Class type", NULL, 0},
     {"Logger", XLSP_SYM_CLASS, "type Logger", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_LOG_SYMBOL_COUNT 16
+#define GEN_XLSP_STDLIB_LOG_SYMBOL_COUNT 14
 
 // math module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_math_symbols[] = {

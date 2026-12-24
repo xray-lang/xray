@@ -7955,7 +7955,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 关键 API |
 |--|--|
-| `log` | `debug` / `info` / `warn` / `error` / `fatal` / `child()`、source 位置开关、异步写入模式 |
+| `log` | `debug` / `info` / `warn` / `error` / `fatal`、`enabled(level)`、`child(fields)`；上下文键 `log.level`（默认 `LogLevel.Info`）、`log.format`（默认 `LogFormat.Text`）、`log.sink`（默认 `log.Sink.stderr()`，另有 `Sink.stdout()` 与 `Sink.file(path)`），用 `provide` 为一个块和其中启动的任务设定，见 §10.13；一条记录同步写成一行，模块没有可改的全局设置；`child` 得到的 `Logger` 保持创建时的设置 |
 | `runtime` | `liveBytes()` `liveObjects()` `liveHandles()` `sharedBytes()` |
 | `mem` | `Buffer(size, align = 0)` 拥有一段从零开始的字节，`resize(size)` 新增的部分同样为零，`size` 为负时 panic；`pageAlloc()` / `pageFree()`；`unsafe fn` 形式的 `copy()` / `move()` / `set()` / `compare()`，`count` 个字节的有效性由调用者保证；`volatileLoad()` / `volatileStore()`；`fence()` |
 | `sync` | 协程域同步：`Mutex.lock(fn(ref T))` / `tryLock(fn(ref T))`、`RwLock.read(fn(T))` / `write(fn(ref T))`、`Once` `Barrier` `Condvar` `CachePadded` `fence()` 等，需显式 `import sync`；锁回调、解锁发布与实现资格见 §10.9、§17 |

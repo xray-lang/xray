@@ -1,15 +1,18 @@
-// log - pure-Xray structured logging surface.
+// log - structured records of what a program does.
 //
-// The C side only anchors `import log`. Logger state, formatting, child context,
-// level filtering, file output, and fatal exit semantics live here.
+// The level, the format and the destination are three context keys. `provide`
+// sets one for a block and for the tasks that start in it, and a task that is
+// already running keeps what it started with. The module itself holds no
+// setting that could change.
 //
-// A record is one line in both formats, whatever its message and fields hold,
-// and a field never takes the place of what the record says itself. Logging
-// reports no error to the caller.
+// A record is one line and one write in both formats, whatever its message and
+// fields hold, and a field never takes the place of what the record says
+// itself. Logging reports no error to the caller.
 
 import io
 import { IoError } from io
 import os
+import { Path } from path
 
 export enum LogLevel {
     Debug,
@@ -24,15 +27,33 @@ export enum LogFormat {
     JSON
 }
 
-const _QUEUE_LIMIT = 256
+// Where records go.
+export final class Sink implements Sendable {
+    private const stream: i64
+    private const path: string
 
-var _level = LogLevel.Info
-var _format = LogFormat.Text
-var _output: Path? = null
-var _source = false
-var _async = false
-var _asyncQueue: Array<string> = []
-var _dropped = 0
+    private init(stream: i64, path: string) {
+        this.stream = stream
+        this.path = path
+    }
+
+    static stderr() -> Sink { return Sink(2, "") }
+    static stdout() -> Sink { return Sink(1, "") }
+    static file(path: Path) -> Sink { return Sink(0, path.toString()) }
+
+    // Writes one record. A program keeps running when its log cannot be written.
+    write(record: string) {
+        try {
+            if (this.stream == 0) { io.appendFile(Path(this.path), record) }
+            else if (this.stream == 1) { io.File.stdout().writeString(record) }
+            else { io.writeStderr(record) }
+        } catch (e: IoError) { }
+    }
+}
+
+export const level: ContextKey<LogLevel> = ContextKey<LogLevel>(LogLevel.Info)
+export const format: ContextKey<LogFormat> = ContextKey<LogFormat>(LogFormat.Text)
+export const sink: ContextKey<Sink> = ContextKey<Sink>(Sink.stderr())
 
 fn _levelValue(level: LogLevel) -> i64 {
     return match (level) {
@@ -58,13 +79,13 @@ fn _levelName(level: LogLevel) -> string {
 
 const _FIELD_PREFIX = "fields."
 
-// A record states its own level, msg and source. A field under one of these
+// A record states its own level and msg. A field under one of these
 // names is written as fields.level, and a field that would then share its name
 // gets the prefix once more, so no two names ever become the same.
 fn _fieldName(name: string) -> string {
     var base = name
     while (base.startsWith(_FIELD_PREFIX)) { base = base.slice(len(_FIELD_PREFIX), len(base)) }
-    if (base == "level" || base == "msg" || base == "source") { return _FIELD_PREFIX + name }
+    if (base == "level" || base == "msg") { return _FIELD_PREFIX + name }
     return name
 }
 
@@ -203,93 +224,48 @@ fn _formatLine(logger: Logger, level: LogLevel, message: string, fields: JSON.Ob
     const members = _withFields(logger.context, fields)
     if (logger.format == LogFormat.JSON) {
         var out = "{\"level\":" + _json(_levelName(level)) + ",\"msg\":" + _json(message)
-        if (logger.source) { out += ",\"source\":true" }
         for (name, value in members) { out += "," + _json(_fieldName(name)) + ":" + _json(value) }
-        return out + "}"
+        return out + "}\n"
     }
 
     var out = _levelName(level)
-    if (logger.source) { out += " [source]" }
     if (len(message) > 0) { out += " " + (_messageNeedsQuote(message) ? _quote(message) : message) }
     for (name, value in members) {
         out += " " + _textToken(_fieldName(name)) + "=" + _textToken(_textValue(value))
     }
-    return out
-}
-
-fn _writeRaw(output: Path?, line: string) {
-    if (output == null) {
-        print(line)
-    } else {
-        // A program keeps running when its log cannot be written.
-        try { io.appendFile(output!, line + "\n") } catch (e: IoError) { }
-    }
-}
-
-fn _queueLine(line: string) {
-    if (len(_asyncQueue) >= _QUEUE_LIMIT) {
-        _dropped = _dropped + 1
-        return
-    }
-    _asyncQueue.push(line)
-}
-
-fn _emit(logger: Logger, line: string) {
-    if (logger.asyncMode) {
-        _queueLine(line)
-    } else {
-        _writeRaw(logger.output, line)
-    }
+    return out + "\n"
 }
 
 fn _logAt(logger: Logger, level: LogLevel, message: string, fields: JSON.Object) {
     if (_levelValue(level) < _levelValue(logger.level)) { return }
-    _emit(logger, _formatLine(logger, level, message, fields))
+    logger.sink.write(_formatLine(logger, level, message, fields))
 }
 
 fn _fatalAt(logger: Logger, message: string, fields: JSON.Object) {
     _logAt(logger, LogLevel.Fatal, message, fields)
-    flush()
     os.exit(1)
 }
 
-fn _rootLogger() -> Logger {
-    return Logger(_level, _format, _output, _source, _async)
+fn _currentLogger() -> Logger {
+    return Logger(level.get(), format.get(), sink.get())
 }
 
-fn _makeChild(parent: Logger, fields: JSON.Object) -> Logger {
-    return Logger(
-        parent.level,
-        parent.format,
-        parent.output,
-        parent.source,
-        parent.asyncMode,
-        _withFields(parent.context, fields)
-    )
-}
-
+// Keeps the settings it was made with and states its fields in every record.
 export final class Logger {
     level: LogLevel
     format: LogFormat
-    output: Path?
-    source: bool
-    asyncMode: bool
-    // Stated by every record of this logger.
+    sink: Sink
     context: JSON.Object
 
     init(
         level: LogLevel = LogLevel.Info,
         format: LogFormat = LogFormat.Text,
-        output: Path? = null,
-        source: bool = false,
-        asyncMode: bool = false,
+        sink: Sink = Sink.stderr(),
         context: JSON.Object = {}
     ) {
         this.level = level
         this.format = format
-        this.output = output
-        this.source = source
-        this.asyncMode = asyncMode
+        this.sink = sink
         this.context = copy context
     }
 
@@ -314,67 +290,37 @@ export final class Logger {
     }
 
     child(fields: JSON.Object) -> Logger {
-        return _makeChild(this, fields)
+        return Logger(this.level, this.format, this.sink, _withFields(this.context, fields))
     }
+}
+
+// Whether a record of this level is written here. Ask first when only the
+// record needs an expensive value.
+export fn enabled(at: LogLevel) -> bool {
+    return _levelValue(at) >= _levelValue(level.get())
 }
 
 export fn debug(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Debug, message, fields)
+    if (enabled(LogLevel.Debug)) { _logAt(_currentLogger(), LogLevel.Debug, message, fields) }
 }
 
 export fn info(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Info, message, fields)
+    if (enabled(LogLevel.Info)) { _logAt(_currentLogger(), LogLevel.Info, message, fields) }
 }
 
 export fn warn(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Warn, message, fields)
+    if (enabled(LogLevel.Warn)) { _logAt(_currentLogger(), LogLevel.Warn, message, fields) }
 }
 
 export fn error(message: string, fields: JSON.Object = {}) {
-    _logAt(_rootLogger(), LogLevel.Error, message, fields)
+    if (enabled(LogLevel.Error)) { _logAt(_currentLogger(), LogLevel.Error, message, fields) }
 }
 
 export fn fatal(message: string, fields: JSON.Object = {}) {
-    _fatalAt(_rootLogger(), message, fields)
+    _fatalAt(_currentLogger(), message, fields)
 }
 
-export fn setLevel(level: LogLevel) {
-    _level = level
-}
-
-export fn setFormat(format: LogFormat) {
-    _format = format
-}
-
-export fn setOutput(path: Path) {
-    flush()
-    _output = path
-}
-
-export fn isEnabled(level: LogLevel) -> bool {
-    return _levelValue(level) >= _levelValue(_level)
-}
-
-export fn enableSource(enabled: bool = true) {
-    _source = enabled
-}
-
-export fn enableAsync(enabled: bool = true) {
-    if (!enabled && _async) { flush() }
-    _async = enabled
-}
-
-export fn flush() {
-    while (len(_asyncQueue) > 0) {
-        var line = _asyncQueue.shift() ?? ""
-        _writeRaw(_output, line)
-    }
-    if (_dropped > 0) {
-        _writeRaw(_output, "[log] dropped=" + string(_dropped))
-        _dropped = 0
-    }
-}
-
+// A logger with the settings in force here.
 export fn child(fields: JSON.Object) -> Logger {
-    return _makeChild(_rootLogger(), fields)
+    return _currentLogger().child(fields)
 }

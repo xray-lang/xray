@@ -1,10 +1,8 @@
-// A record says its own level, msg and source, and says every name once.
+// A record says its own level and msg, and says every name once.
 import log
 import { LogFormat, LogLevel } from log
 
 fn write() {
-    log.setLevel(LogLevel.Debug)
-    log.setFormat(LogFormat.JSON)
     log.error("lost\n\"db\" \u{1b}红", {"code": 500})
     log.info("claims", {"level": "DEBUG", "msg": "other", "source": false, "time": 1})
     log.info("claims with the prefix", {"level": 1, "fields.level": 2, "fields.fields.level": 3, "fields.other": 4})
@@ -13,7 +11,5 @@ fn write() {
     http.child({"module": "tls"}).warn("two children")
     // The fields of a child are not changed by a call.
     http.debug("again")
-    log.enableSource(true)
-    log.info("source", {"source": "mine"})
 }
-write()
+provide (log.level: LogLevel.Debug, log.format: LogFormat.JSON) { write() }

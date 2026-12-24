@@ -1,0 +1,14 @@
+--> 3:21 E0352
+this value has another type than this place needs: `i64` instead of `log.LogLevel`
+
+--> 4:22 E0352
+this value has another type than this place needs: `string` instead of `log.LogFormat`
+
+--> 5:20 E0352
+this value has another type than this place needs: `string` instead of `log.Sink`
+
+--> 6:25 E0503
+the module exports nothing with the name `DEBUG`
+
+--> 7:5 E0503
+the module exports nothing with the name `setLevel`

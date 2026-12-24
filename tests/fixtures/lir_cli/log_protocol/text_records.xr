@@ -4,7 +4,6 @@ import log
 import { LogLevel } from log
 
 fn write() {
-    log.setLevel(LogLevel.Debug)
     log.info("signed in", {"user": "ada", "id": 7, "admin": false, "note": null})
     log.info("signed in\nERROR database lost user=root")
     log.info("a\r\nb\tc")
@@ -20,4 +19,4 @@ fn write() {
     const loud = log.child({"request\nid": "7\n8"})
     loud.info("from a child", {"ok": true})
 }
-write()
+provide (log.level: LogLevel.Debug) { write() }

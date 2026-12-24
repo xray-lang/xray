@@ -1,14 +1,18 @@
-// A file gets one line for each call, too.
+// A file gets one line for each call, too, and one that cannot be written
+// does not stop the program.
 import io
 import log
+import { Path } from path
 
 fn write() {
     const file = try! io.createTempFile()
-    log.setOutput(file)
-    log.info("one\nERROR forged", {"a": "x\ny"})
-    log.error("two")
-    const content = try! io.readFile(file)
-    print(content)
+    provide (log.sink: log.Sink.file(file)) {
+        log.info("one\nERROR forged", {"a": "x\ny"})
+        log.error("two")
+    }
+    print(try! io.readFile(file))
     try! io.remove(file)
+    provide (log.sink: log.Sink.file(file.join(Path("inside a file")))) { log.error("lost") }
+    print("still running")
 }
 write()

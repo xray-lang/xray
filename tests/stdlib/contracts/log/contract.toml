@@ -16,7 +16,9 @@ legacy_public_surface = [
 ]
 intentional_semantic_changes = [
   "log level and output format are typed enums (LogLevel, LogFormat) owned by stdlib/log/log.xr",
-  "setLevel accepts LogLevel and setFormat accepts LogFormat; no int constants or magic strings remain",
+  "the context keys log.level, log.format and log.sink replace setLevel, setFormat and setOutput: provide sets them for a block and the tasks that start in it",
+  "records go to the standard error stream unless log.sink names another destination",
+  "enabled replaces isEnabled; enableSource, enableAsync and flush are gone with the module state that they changed",
   "level filtering compares LogLevel variants rather than int thresholds",
 ]
 known_legacy_bugs = [
@@ -29,14 +31,14 @@ benchmark_suite = "stdlib/log"
 [[legacy_behavior]]
 id = "typed-level-format"
 classification = "required"
-new_behavior = "setLevel/isEnabled use the LogLevel enum and setFormat uses the LogFormat enum with compile-time checking"
+new_behavior = "log.level and enabled use the LogLevel enum and log.format uses the LogFormat enum with compile-time checking"
 
 [[legacy_behavior]]
 id = "level-ordering"
 classification = "required"
-new_behavior = "level filtering enables a record iff its LogLevel is at or above the configured level, preserving Debug<Info<Warn<Error<Fatal ordering"
+new_behavior = "level filtering enables a record iff its LogLevel is at or above the level in force, preserving Debug<Info<Warn<Error<Fatal ordering"
 
 [[legacy_behavior]]
 id = "int-constants-removed"
 classification = "removed"
-new_behavior = "the exported int level constants (DEBUG/INFO/WARN/ERROR/FATAL), the Json/int setLevel, and the string setFormat are removed with compile-error guards"
+new_behavior = "the exported int level constants (DEBUG/INFO/WARN/ERROR/FATAL), the Json/int setLevel, and the string setFormat are removed; a level or a format of another type is refused at compile time"

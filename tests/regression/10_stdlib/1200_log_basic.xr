@@ -7,40 +7,37 @@ import { LogFormat, LogLevel } from log
 
 @test
 fn test_log_level_ordering() {
-    expectEqual(log.isEnabled(LogLevel.Fatal), true)
+    expectEqual(log.enabled(LogLevel.Fatal), true)
     expectEqual(LogLevel.Debug == LogLevel.Debug, true)
     expectEqual(LogLevel.Debug == LogLevel.Info, false)
 }
 
-// ===== isEnabled =====
+// ===== enabled =====
 
 @test
-fn test_is_enabled_default() {
+fn test_enabled_default() {
     // Default level is Info
-    expectEqual(log.isEnabled(LogLevel.Info), true)
-    expectEqual(log.isEnabled(LogLevel.Error), true)
-    expectEqual(log.isEnabled(LogLevel.Debug), false)
+    expectEqual(log.enabled(LogLevel.Info), true)
+    expectEqual(log.enabled(LogLevel.Error), true)
+    expectEqual(log.enabled(LogLevel.Debug), false)
 }
 
 @test
-fn test_set_level() {
-    log.setLevel(LogLevel.Debug)
-    expectEqual(log.isEnabled(LogLevel.Debug), true)
-    // Restore default
-    log.setLevel(LogLevel.Info)
-    expectEqual(log.isEnabled(LogLevel.Debug), false)
+fn test_provide_level() {
+    provide (log.level: LogLevel.Debug) { expectEqual(log.enabled(LogLevel.Debug), true) }
+    expectEqual(log.enabled(LogLevel.Debug), false)
 }
 
 // ===== Log output (should not crash) =====
 
 @test
 fn test_log_functions() {
-    log.setLevel(LogLevel.Debug)
-    log.debug("debug message")
-    log.info("info message")
-    log.warn("warning message")
-    log.error("error message")
-    log.setLevel(LogLevel.Info)
+    provide (log.level: LogLevel.Debug) {
+        log.debug("debug message")
+        log.info("info message")
+        log.warn("warning message")
+        log.error("error message")
+    }
 }
 
 @test
@@ -52,7 +49,5 @@ fn test_log_with_attrs() {
 
 @test
 fn test_log_json_format() {
-    log.setFormat(LogFormat.JSON)
-    log.info("json format test", {"key": "value"})
-    log.setFormat(LogFormat.Text)
+    provide (log.format: LogFormat.JSON) { log.info("json format test", {"key": "value"}) }
 }

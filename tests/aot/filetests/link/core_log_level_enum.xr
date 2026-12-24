@@ -1,12 +1,14 @@
 import log
 import { LogLevel } from log
 
-log.setLevel(LogLevel.Debug)
-print(log.isEnabled(LogLevel.Debug))
-print(log.isEnabled(LogLevel.Fatal))
-log.setLevel(LogLevel.Error)
-print(log.isEnabled(LogLevel.Warn))
-print(log.isEnabled(LogLevel.Error))
+provide (log.level: LogLevel.Debug) {
+    print(log.enabled(LogLevel.Debug))
+    print(log.enabled(LogLevel.Fatal))
+}
+provide (log.level: LogLevel.Error) {
+    print(log.enabled(LogLevel.Warn))
+    print(log.enabled(LogLevel.Error))
+}
 print(LogLevel.Debug)
 print(LogLevel.Fatal)
 print(LogLevel.Debug == LogLevel.Fatal)

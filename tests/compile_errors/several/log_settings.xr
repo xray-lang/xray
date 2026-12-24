@@ -1,0 +1,7 @@
+import log
+
+provide (log.level: 10) { log.info("x") }
+provide (log.format: "json") { log.info("x") }
+provide (log.sink: "app.log") { log.info("x") }
+provide (log.level: log.DEBUG) { log.info("x") }
+log.setLevel(log.LogLevel.Debug)

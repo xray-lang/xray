@@ -5,29 +5,25 @@ import { LogFormat, LogLevel } from log
 
 @test
 fn test_child_logger_creation() {
-    log.setLevel(LogLevel.Debug)
-    var httpLog = log.child({"module": "http", "version": "1.0"})
+    const httpLog = log.child({"module": "http", "version": "1.0"})
     expectEqual(typeName(httpLog), "Logger")
 }
 
 @test
 fn test_child_logger_methods() {
-    log.setLevel(LogLevel.Debug)
-    log.setFormat(LogFormat.JSON)
-    var httpLog = log.child({"module": "http"})
-    httpLog.debug("debug from child")
-    httpLog.info("request received", {"path": "/api"})
-    httpLog.warn("slow response")
-    httpLog.error("connection failed")
-    log.setFormat(LogFormat.Text)
-    expect(true)
+    provide (log.level: LogLevel.Debug, log.format: LogFormat.JSON) {
+        const httpLog = log.child({"module": "http"})
+        httpLog.debug("debug from child")
+        httpLog.info("request received", {"path": "/api"})
+        httpLog.warn("slow response")
+        httpLog.error("connection failed")
+    }
 }
 
 @test
 fn test_nested_child_logger() {
-    log.setLevel(LogLevel.Debug)
-    var httpLog = log.child({"module": "http"})
-    var dbLog = httpLog.child({"component": "database"})
+    const httpLog = log.child({"module": "http"})
+    const dbLog = httpLog.child({"component": "database"})
     expectEqual(typeName(dbLog), "Logger")
     dbLog.info("query executed", {"table": "users"})
 }
