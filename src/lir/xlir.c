@@ -437,7 +437,7 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->result == XR_LIR_STRING_REF || spec->result == XR_LIR_STRING_CELL || spec->result == XR_LIR_STATE ||
         spec->result == XR_LIR_STATE_REF || spec->result == XR_LIR_ARRAY_CELL ||
         spec->result == XR_LIR_ARRAY_REF || spec->result == XR_LIR_VIEW_FRAME ||
-        xr_lir_class_ref_payload(m, spec->result) ||
+        xr_lir_value_ref_payload(m, spec->result) ||
         spec->result == XR_LIR_VIEW_CELL || xr_lir_map_local_cell(m, spec->result) ||
         spec->result == XR_LIR_MAP_STRING_I64_REF || spec->result==XR_LIR_SET_I64_CELL || spec->result==XR_LIR_SET_I64_REF)
         return false;
@@ -462,9 +462,9 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
     for (uint32_t p = 0; p < spec->parameter_count; ++p)
         if (spec->parameters[p] == XR_LIR_VIEW_FRAME || spec->parameters[p] == XR_LIR_STATE_REF ||
             spec->parameters[p] == XR_LIR_MAP_JSON_CELL ||
-            (xr_lir_class_ref_payload(m, spec->parameters[p]) &&
-                (spec->kind != XR_LIR_FUNCTION_DEFINITION || spec->error || spec->generator ||
-                 spec->initializer_module)) ||
+            (xr_lir_value_ref_payload(m, spec->parameters[p]) &&
+                (spec->kind != XR_LIR_FUNCTION_DEFINITION || spec->generator || spec->initializer_module ||
+                 (spec->error && xr_lir_class_ref_payload(m, spec->parameters[p])))) ||
             xr_lir_local_map_binding_payload(m, spec->parameters[p]) || (spec->parameters[p] == XR_LIR_STATE &&
             (spec->kind != XR_LIR_FUNCTION_DEFINITION || p != spec->parameter_count - 1))) return false;
     if (spec->kind == XR_LIR_FUNCTION_DEFINITION)
@@ -793,9 +793,9 @@ static XrLirStatus lir_emit(XrLirModule *m, XrLirBlock handle, const XrLirInstru
     XrLirFunctionData *f = lir_block_function(m, handle);
     if (!f || !input)
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    /* A Class Cell may follow the status checks in the activation
+    /* A value Cell may follow the status checks in the activation
      * prefix. The completed CFG proves that prefix in lir_array_cells. */
-    if (input->op == XR_LIR_CELL_NEW && handle.id != f->entry && !xr_lir_class_ref_payload(m, input->type) &&
+    if (input->op == XR_LIR_CELL_NEW && handle.id != f->entry && !xr_lir_value_ref_payload(m, input->type) &&
         input->type != XR_LIR_I64_CELL && input->type != XR_LIR_ARRAY_CELL &&
         input->type != XR_LIR_STRING_CELL && !xr_lir_map_local_cell(m, input->type) && input->type != XR_LIR_SET_I64_CELL &&
         !xr_lir_cell_value_type(m, input->type, NULL))

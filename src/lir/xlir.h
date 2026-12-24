@@ -205,6 +205,11 @@ typedef enum XrLirOp {
 #undef XR_LIR_OP
     XR_LIR_OP_COUNT
 } XrLirOp;
+/* Reads, empties or replaces one field where it is, in an object or in a
+ * record that a reference names. */
+static inline bool xr_lir_field_access(XrLirOp op) {
+    return op == XR_LIR_CLASS_FIELD || op == XR_LIR_CLASS_TAKE || op == XR_LIR_CLASS_WRITE;
+}
 /* The two operations whose result is the owner a Cell held. */
 static inline bool xr_lir_cell_load(XrLirOp op) {
     return op == XR_LIR_CELL_READ || op == XR_LIR_CELL_TAKE;

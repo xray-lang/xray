@@ -447,6 +447,8 @@
 08_oop/0913_struct_param_passing.xr::test_ref_then_in
 08_oop/0913_struct_param_passing.xr::test_two_in_params
 08_oop/0913_struct_param_passing.xr::test_value_independence
+08_oop/0915_ref_exclusivity_legal_boundaries.xr::test_nested_read_before_call_is_legal
+08_oop/0915_ref_exclusivity_legal_boundaries.xr::test_ref_to_receiver_subplace_is_legal
 09_advanced/0900_enum.xr::test_enum
 09_advanced/0913_copy_builtin.xr::test_copy_array_independent
 09_advanced/0913_copy_builtin.xr::test_copy_array_mutate_element

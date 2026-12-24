@@ -150,7 +150,7 @@ static bool lower_consumed_inventory(Lower *c) {
             const XrXirFunction *body = &c->source->functions[f];
             for (uint32_t i = 0; i < body->instruction_count; ++i) {
                 const XrXirInstruction *op = &body->instructions[i];
-                uint32_t operands = lower_operand_count(body, op);
+                uint32_t operands = lower_operand_count(c, body, op);
                 for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < operands; a += op->op == XR_XIR_PHI ? 2u : 1u) {
                     uint32_t value = lower_operand_at(body, op, a);
                     if (value >= body->parameter_count || c->consumed[f][value] != LOWER_FORMAL_CONSUMABLE ||
@@ -289,8 +289,7 @@ static bool lower_consuming_call(LowerFunction *f, uint32_t b, const XrXirInstru
     if (twin) *selected = c->consuming[call->immediate];
     for (uint32_t p = 0; p < call->args[1] + (method != NULL); ++p) {
         uint32_t operand = lower_invoke_argument(f->source, call, method, p);
-        if (lower_moved_ref_argument(c, f->source, call, operand) ||
-            !(twin ? lower_formal_adopted(c, (uint32_t)call->immediate, true, p) :
+        if (!(twin ? lower_formal_adopted(c, (uint32_t)call->immediate, true, p) :
                 lower_call_consumes(c, f->source, call, method, p))) continue;
         XrLirValue *argument = &arguments[p + indirect];
         /* A Task handle keeps the value of its constructor under every name. */

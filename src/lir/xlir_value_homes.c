@@ -27,6 +27,7 @@ typedef struct LirHomeBuilder {
     XrLirValueHomes *homes;
     LirHomeVector owners, bytes, events, edges, transfers, calls, arguments, workspaces, value_rows, value_types;
     uint32_t landing_cell, landing_owner; /* a landing Map's Cell and adopted owner, zero for none */
+    bool inline_cells; /* an inline value is lent from this activation */
 } LirHomeBuilder;
 
 XR_FUNCDEF void xr_lir_value_homes_destroy(XrLirValueHomes *homes) {
@@ -195,7 +196,7 @@ static bool lir_home_state_binding(LirHomeCompiler *c, uint32_t value, XrLirType
 }
 static bool lir_home_binding_type(LirHomeCompiler *c, uint32_t value, XrLirType type) {
     return type == XR_LIR_I64_REF || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
-        xr_lir_class_ref_payload(c->input, type) ||
+        xr_lir_value_ref_payload(c->input, type) ||
         xr_lir_map_local_cell(c->input, type) || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF ||
         xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,value}) || lir_home_state_binding(c,value,type);
@@ -213,6 +214,20 @@ static bool lir_home_binding_spec(LirHomeBuilder *b, uint32_t type, XrtValuePlan
          !(spec->kind == XRT_VALUE_ARRAY_INLINE && key.type == XR_LIR_ARRAY &&
             xr_lir_inline_array_push_element(b->compiler.input, key.array_element))))
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding lost its exact Header payload plan");
+    return true;
+}
+/* An inline value fills its binding. Its owners retire through fixed slots, or
+ * through the plan where a tag selects them. */
+static bool lir_home_inline_binding(LirHomeBuilder *b, XrLirHomeBinding *row) {
+    const XrtValuePlan *plan = NULL; XrLirValueLayoutKey key; XrtValuePlanSpec spec;
+    if (xr_lir_value_layouts_at(b->layouts, row->type - 1, &key, &plan) != XR_LIR_VALUE_LAYOUT_OK ||
+        xrt_value_plan_view(plan, &spec) != XRT_MANAGED_OK)
+        return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "inline binding lost its payload plan");
+    uint32_t home = 0; size_t first = SIZE_MAX;
+    b->inline_cells = true;
+    if (spec.dynamic_owners ? !lir_home_reserve_value(b, row->type, &row->offset, &home) :
+        !lir_home_reserve(b, &spec, &row->offset, &first)) return false;
+    row->first_owner = spec.owned_count && !spec.dynamic_owners ? first : SIZE_MAX;
     return true;
 }
 static bool lir_home_bindings(LirHomeBuilder *b) {
@@ -240,7 +255,7 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
         if (!lir_home_binding_type(c,v,type)) continue;
         XrLirValueLayoutKey key = {XR_LIR_MAP_STRING_I64,0,0};
         XrLirType record_map = xr_lir_local_map_binding_payload(c->input, type);
-        XrLirType class = xr_lir_class_ref_payload(c->input, type);
+        XrLirType stored = xr_lir_value_ref_payload(c->input, type);
         if (type == XR_LIR_I64_REF) {
             key = (XrLirValueLayoutKey){XR_LIR_I64,0,0};
         } else if (xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v})) {
@@ -260,8 +275,8 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
             if (!definition || definition->op != XR_LIR_CELL_NEW || definition->operand_count != 1)
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "JSON Map binding has no local constructor");
             key = (XrLirValueLayoutKey){function->values[definition->operands[0] - 1].type,0,0};
-        } else if (class) {
-            key = (XrLirValueLayoutKey){class,0,0};
+        } else if (stored) {
+            key = (XrLirValueLayoutKey){stored,0,0};
         } else if (record_map) {
             key = (XrLirValueLayoutKey){record_map,0,0};
         } else if (type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) {
@@ -277,9 +292,15 @@ static bool lir_home_bindings(LirHomeBuilder *b) {
         XrtValuePlanSpec spec; uint32_t ordinal;
         if (!lir_home_spec(b,key,&spec,&ordinal)) return false;
         bindings[v].type = ordinal + 1;
-        if (type != XR_LIR_I64_REF && !lir_home_binding_spec(b,bindings[v].type,&spec)) return false;
+        bindings[v].inline_value = xr_lir_inline_ref_payload(c->input, type) != XR_LIR_TYPE_INVALID;
+        if (type != XR_LIR_I64_REF && !bindings[v].inline_value && !lir_home_binding_spec(b,bindings[v].type,&spec)) return false;
     }
     return true;
+}
+/* VALUE is what the binding of ROW holds. A scalar has no row of its own. */
+static bool lir_home_binding_value(const LirHomeBuilder *b, const XrLirHomeBinding *row, uint32_t value) {
+    uint32_t type = value ? b->homes->values[value].type : 0;
+    return value && (type == row->type || (row->inline_value && !type));
 }
 static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     if (fact.kind < XR_LIR_OWNERSHIP_BINDING_NEW || fact.kind > XR_LIR_OWNERSHIP_BINDING_WRITE) return true;
@@ -289,7 +310,7 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     if (!row->type || fact.target_value > b->homes->value_count)
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding event lost its payload identity");
     if (fact.kind == XR_LIR_OWNERSHIP_BINDING_NEW) {
-        if (row->kind || !fact.target_value || b->homes->values[fact.target_value].type != row->type)
+        if (row->kind || !lir_home_binding_value(b, row, fact.target_value))
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding constructor lost its initializer");
         /* The landing Map Cell is bound to the caller's landing itself. */
         if (fact.value == b->landing_cell) {
@@ -306,6 +327,7 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
             row->offset = slot->offset; row->first_owner = slot->first_owner;
             return true;
         }
+        if (row->inline_value) return lir_home_inline_binding(b, row);
         XrtValuePlanSpec spec;
         if (!lir_home_binding_spec(b,row->type,&spec) || !lir_home_reserve(b,&spec,&row->offset,&row->first_owner)) return false;
     } else if (fact.kind == XR_LIR_OWNERSHIP_BINDING_BORROW) {
@@ -326,7 +348,7 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
     } else if (fact.kind == XR_LIR_OWNERSHIP_BINDING_RELEASE) {
         if (row->parameter || fact.target_value)
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"incoming binding borrow cannot be retired");
-    } else if (!fact.target_value || b->homes->values[fact.target_value].type != row->type)
+    } else if (!lir_home_binding_value(b, row, fact.target_value))
         return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding read or replacement lost its snapshot");
     return true;
 }
@@ -348,6 +370,7 @@ static bool lir_home_binding_input(LirHomeBuilder *b, XrLirOwnershipFact fact) {
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"String append lost its borrowed binding or suffix");
         return true;
     }
+    if (b->homes->bindings[fact.value].inline_value) return true;
     XrtValuePlanSpec spec;
     if (!lir_home_binding_spec(b,type,&spec)) return false;
     if (spec.kind != XRT_VALUE_STRING && spec.kind != XRT_VALUE_MAP_STRING_I64 &&
@@ -1604,7 +1627,7 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHome
     b.homes->frame.value_homes = b.value_rows.data; b.homes->frame.value_home_count = b.value_rows.count;
     b.homes->frame.value_drop = b.value_rows.count ? xrt_value_home_drop : NULL;
     b.homes->value_home_types = b.value_types.data;
-    b.homes->owned_frame_needed = b.owners.count != 0 || b.value_rows.count != 0;
+    b.homes->owned_frame_needed = b.owners.count != 0 || b.value_rows.count != 0 || b.inline_cells;
     b.homes->bytes = b.bytes.data; b.homes->byte_count = b.bytes.count;
     b.homes->events = b.events.data; b.homes->event_count = b.events.count;
     b.homes->edges = b.edges.data; b.homes->edge_count = b.edges.count;

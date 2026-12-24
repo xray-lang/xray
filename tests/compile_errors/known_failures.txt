@@ -119,7 +119,7 @@ wrong-diagnostic ownership/181_move_rejects_map_stored_root.xr
 wrong-diagnostic ownership/183_mutptr_rejected_across_go.xr
 wrong-diagnostic ownership/184_mutptr_rejected_in_struct_literal.xr
 no-diagnostic ownership/185_move_rejects_escaping_closure_capture.xr
-no-diagnostic ownership/189_ref_rejects_receiver_overlap.xr
+accepted ownership/189_ref_rejects_receiver_overlap.xr
 wrong-diagnostic ownership/190_channel_send_bare_tuple_rejected.xr
 wrong-diagnostic ownership/closure_capture_blocks_rebind.xr
 wrong-diagnostic ownership/read_existential_mutating_receiver.xr

@@ -1,0 +1,234 @@
+// A value that a variable, a field or an element holds in place is lent whole
+// or in parts. The call edits that place, and no copy goes in or comes out.
+struct Part {
+    count: i64
+    ids: Array<i64>
+}
+
+struct Whole {
+    name: string
+    part: Part
+    size: Size
+    ratio: f64
+}
+
+struct Size {
+    width: i64
+    height: f64
+}
+
+enum Shape {
+    None,
+    Square { side: i64 },
+    Named { name: string }
+}
+
+enum Level {
+    Low,
+    High
+}
+
+fn whole(name: string) -> Whole {
+    return Whole{name: name, part: Part{count: 0, ids: []}, size: Size{width: 0, height: 0.5}, ratio: 1.0}
+}
+
+fn grow(part: ref Part, by: i64) {
+    part.count += by
+    part.ids.push(part.count)
+}
+
+fn widen(size: ref Size) {
+    size.width += 1
+}
+
+fn halve(ratio: ref f64) {
+    ratio = ratio / 2.0
+}
+
+fn both(part: ref Part, size: ref Size) {
+    grow(ref part, 2)
+    widen(ref size)
+    grow(ref part, size.width)
+}
+
+fn through(value: ref Whole) {
+    both(ref value.part, ref value.size)
+    halve(ref value.ratio)
+    value.name += "."
+}
+
+fn swap(a: ref Whole, b: ref Whole) {
+    const held = a
+    a = b
+    b = held
+}
+
+fn next(shape: ref Shape) {
+    match (shape) {
+        Shape.None => { shape = Shape.Square{side: 4} },
+        Shape.Square{side} => { shape = Shape.Named{name: "side ${side}"} },
+        Shape.Named{name} => { shape = Shape.None }
+    }
+}
+
+fn text(shape: Shape) -> string {
+    return match (shape) {
+        Shape.None => "none",
+        Shape.Square{side} => "square",
+        Shape.Named{name} => name
+    }
+}
+
+fn raise(level: ref Level) {
+    level = Level.High
+}
+
+fn fill(slot: ref Part?, count: i64) {
+    slot = Part{count: count, ids: [count, count]}
+}
+
+fn clear(slot: ref Part?) {
+    slot = null
+}
+
+fn turn(word: ref string?) {
+    if (word != null) { word = null } else { word = "word" }
+}
+
+fn rename(pair: ref (i64, string)) {
+    pair = (2, "two")
+}
+
+fn bump(cells: ref [i64; 3], at: i64) -> i64 {
+    const before = cells[at]
+    cells[at] = before + at + 1
+    return before
+}
+
+fn scalars(flag: ref bool, ratio: ref f64, small: ref i32, byte: ref u8, letter: ref rune, count: ref i64) {
+    flag = !flag
+    ratio = ratio * 2.0
+    small += 1
+    byte += 1
+    letter = 'z'
+    count += 1
+}
+
+class Box {
+    whole: Whole
+
+    init(name: string) {
+        this.whole = whole(name)
+        both(ref this.whole.part, ref this.whole.size)
+    }
+
+    again() {
+        both(ref this.whole.part, ref this.whole.size)
+    }
+
+    add(part: ref Part) -> i64 {
+        part.ids.push(9)
+        return len(part.ids)
+    }
+}
+
+class Wide extends Box {
+    init() {
+        super("wide")
+    }
+
+    override add(part: ref Part) -> i64 {
+        part.count += 100
+        return part.count
+    }
+}
+
+fn add(box: Box, part: ref Part) -> i64 {
+    return box.add(ref part)
+}
+
+var top = whole("top")
+var topSize = Size{width: 7, height: 1.5}
+var topRatio = 3.0
+var topMaybe: Part? = null
+
+fn locals() {
+    var a = whole("a")
+    var b = whole("b")
+    through(ref a)
+    through(ref a)
+    swap(ref a, ref b)
+    print(a.name, a.part.count, b.name, b.part.count, b.part.ids, b.size.width, b.ratio)
+    swap(ref a, ref b)
+    const kept = a
+    through(ref a)
+    print(kept.name, kept.part.ids, a.name, len(a.part.ids))
+
+    var shape = Shape.None
+    for (i in 0..3) {
+        next(ref shape)
+        print(text(shape))
+    }
+    var level = Level.Low
+    raise(ref level)
+    print(level == Level.High)
+
+    var slot: Part? = null
+    fill(ref slot, 3)
+    print(slot!.count, slot!.ids)
+    clear(ref slot)
+    print(slot == null)
+    var word: string? = null
+    turn(ref word)
+    print(word)
+    turn(ref word)
+    print(word)
+
+    var pair = (1, "one")
+    rename(ref pair)
+    const (number, name) = pair
+    print(number, name)
+
+    var cells: [i64; 3] = [1, 2, 3]
+    const other = cells
+    print(bump(ref cells, 1), bump(ref cells, 2), bump(ref cells, 1), cells[0], cells[1], cells[2], other[1])
+
+    var flag = false
+    var ratio = 1.25
+    var small: i32 = 7
+    var byte: u8 = 255
+    var letter = 'a'
+    var count = 1
+    scalars(ref flag, ref ratio, ref small, ref byte, ref letter, ref count)
+    print(flag, ratio, small, byte, letter, count)
+}
+
+fn elements() {
+    var parts = [Part{count: 1, ids: []}, Part{count: 2, ids: [4]}]
+    var sizes = [Size{width: 1, height: 1.0}, Size{width: 2, height: 2.0}]
+    const before = parts
+    both(ref parts[1], ref sizes[0])
+    both(ref parts[0], ref sizes[0])
+    print(parts[0].ids, parts[1].ids, sizes[0].width, sizes[1].width, before[1].ids)
+    var ratios = [1.0, 2.0]
+    halve(ref ratios[1])
+    print(ratios)
+}
+
+fn objects() {
+    const box = Box("box")
+    box.again()
+    both(ref box.whole.part, ref box.whole.size)
+    print(box.whole.part.ids, box.whole.size.width)
+    var part = Part{count: 5, ids: []}
+    print(add(box, ref part), add(Wide(), ref part), part.count, part.ids)
+}
+
+locals()
+elements()
+objects()
+through(ref top)
+widen(ref topSize)
+halve(ref topRatio)
+fill(ref topMaybe, 6)
+print(top.name, top.part.ids, topSize.width, topRatio, topMaybe!.ids)

@@ -369,6 +369,11 @@ static void c_local_owner_name(LirC *c, size_t slot) {
     XR_CHECK(!c->local_owner_count || slot < c->local_owner_count, "a local owner belongs to its array");
     c_format(c, c->local_owner_count ? "xrl_owner[%zu]" : "xrl_owner%zu", slot);
 }
+static const XrLirHomeBinding *c_inline_binding(const LirC *, uint32_t);
+static bool c_inline_cell(const LirC *, uint32_t);
+static void c_inline_cell_name(LirC *, uint32_t);
+static bool c_plain_value(const LirC *, uint32_t);
+static void c_inline_cell_declarations(LirC *);
 static void c_value(LirC *c, uint32_t id) {
     XR_DCHECK(id && id <= c->view.value_count, "operand belongs to this function");
     if (c->aliases && c->aliases[id]) id = c->aliases[id];
@@ -402,7 +407,8 @@ static void c_value(LirC *c, uint32_t id) {
         /* Project only the consumed home; rebuilding every address at each
          * acquisition point makes generated code quadratic in owned values. */
         c_format(c, "(*(XrlValue_%" PRIu32 " *)((unsigned char *)xrl_payload + %zu))", home->type, home->offset);
-    } else if (c->homes && c->homes->bindings && c->homes->bindings[id].kind == XR_LIR_HOME_BINDING_LOCAL)
+    } else if (c_inline_cell(c, id)) c_inline_cell_name(c, id);
+    else if (c->homes && c->homes->bindings && c->homes->bindings[id].kind == XR_LIR_HOME_BINDING_LOCAL)
         c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NONNULL}", c->homes->bindings[id].first_owner);
     else if (c->homes && c->homes->bindings && c->homes->bindings[id].kind == XR_LIR_HOME_BINDING_LANDING)
         c_text(c, "(XrtPlace){.frame=xrl_result.frame, .slot=xrl_result.first_owner, .nulls=XRT_PLACE_NONNULL}");
@@ -687,6 +693,7 @@ static void c_integer(LirC *c, const XrLirInstructionView *v);
 #include "xlir_c_array_held.inc.c"
 #include "xlir_c_map.inc.c"
 #include "xlir_c_set.inc.c"
+static void c_inline_ref_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 #include "xlir_c_record.inc.c"
 static bool c_sum_point(const XrLirInstructionView *);
 static bool c_sum_location_point(LirC *, const XrLirInstructionView *);
@@ -859,14 +866,14 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_FUNCTION_REF || v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_FUNCTION_WEAKEN ||
         ((v->op == XR_LIR_CELL_NEW || xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE) &&
             !c_array_point(c, v) && !c_map_point(c, v) && !c_set_point(c,v) && !c_string_binding_point(c, v) &&
-            !c_class_ref_point(c, v))) {
+            !c_value_ref_point(c, v))) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "value operation has no bound target C execution interface"); return;
     }
     /* Retiring a String uses the runtime, but neither a local drop nor
      * a frame clear consumes a location. A landing can share this release. */
     if (v->op == XR_LIR_STRING_DROP) c->runtime = true;
     if (c_string_point(c, v) || c_state_point(v) || c_array_point(c, v) || c_map_point(c, v) || c_set_point(c,v) || c_record_point(v) || c_view_point(c, v) ||
-        c_nullable_managed_point(c, v) || c_class_ref_point(c, v) ||
+        c_nullable_managed_point(c, v) || c_value_ref_point(c, v) ||
         (v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE || v->op == XR_LIR_NULLABLE_UNWRAP)) {
         c->runtime = true;
         if (c_located(&v->source)) {
@@ -913,7 +920,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_set_point(c,v)) {c->sets=true;return;}
     if (string_role) return;
     if (c_view_point(c, v)) return;
-    if (c_class_ref_point(c, v)) return;
+    if (c_value_ref_point(c, v)) return;
     switch (v->op) {
         case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
         case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
@@ -1406,7 +1413,7 @@ static void c_locations(LirC *c) {
                 XrLirInstructionView v;
                 xr_lir_instruction_view(c->request->module, block, i, &v);
                 if ((!xr_lir_atomic_op(v.op) && (v.op < XR_LIR_CHANNEL_NEW || v.op > XR_LIR_CHANNEL_CLOSE) && !xr_lir_channel_stream(v.op) && !c_task_points(&v) && !xr_lir_generator_op(v.op) && !c_task_call_site(c, &v) && !c_runtime_call(c, &v) && !c_string_point(c, &v) && !c_cell_point(c,&v) && !c_callable_point(c,&v) && !c_state_point(&v) && !c_array_point(c, &v) && !c_map_point(c, &v) && !c_set_point(c,&v) && !c_record_point(&v) && !c_view_point(c, &v) &&
-                     !c_nullable_managed_point(c, &v) && !c_class_ref_point(c, &v) &&
+                     !c_nullable_managed_point(c, &v) && !c_value_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
                      v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
@@ -1668,6 +1675,7 @@ static void c_literal_set_declaration(LirC *c) {
 static void c_declarations(LirC *c) {
     c_values_declarations(c);
     c_callable_declarations(c);
+    c_inline_cell_declarations(c);
     c_held_declarations(c);
     c_loop_reads_declarations(c);
     c_literal_set_declaration(c);
@@ -3178,8 +3186,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         uint32_t source=c_located(&v->source)?++c->location_cursor:0;
         c_set_instruction(c,v,source);return;
     }
-    if (c_class_ref_point(c, v)) {
-        c_class_ref_instruction(c, v, c_located(&v->source) ? ++c->location_cursor : 0);
+    if (c_value_ref_point(c, v)) {
+        c_value_ref_instruction(c, v, c_located(&v->source) ? ++c->location_cursor : 0);
         return;
     }
     uint32_t value_source = (c_string_point(c, v) || xr_lir_buffer_pointer_op(v->op)) &&
@@ -3888,6 +3896,7 @@ static void c_verify_text(LirC *c) {
 }
 #include "xlir_c_value_types.inc.c"
 #include "xlir_c_value_drop.inc.c"
+#include "xlir_c_value_refs.inc.c"
 #include "xlir_c_cell.inc.c"
 #include "xlir_c_value_transfers.inc.c"
 #include "xlir_c_binding_forwarding.inc.c"

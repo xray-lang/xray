@@ -19,13 +19,13 @@ static bool lir_cfg_cell(const XrLirModule *m, XrLirType type) {
         type == XR_LIR_SET_I64_CELL;
 }
 static bool lir_cfg_cell_value(const XrLirModule *m, const XrLirFunctionData *f, const XrLirValueData *value) {
-    const XrLirInstructionView *producer = xr_lir_class_ref_payload(m, value->type) ?
+    const XrLirInstructionView *producer = xr_lir_value_ref_payload(m, value->type) ?
         xr_lir_internal_value_definition(f, (uint32_t)(value - f->values) + 1) : NULL;
     return lir_cfg_cell(m, value->type) || (producer && producer->op == XR_LIR_CELL_NEW);
 }
 static bool lir_cfg_reference(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_REF || type == XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_REF ||
-        xr_lir_class_ref_payload(m, type);
+        xr_lir_value_ref_payload(m, type);
 }
 typedef struct LirArrayCellFlow {
     const XrLirModule *module;
@@ -94,9 +94,11 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
     XrLirType type = value->type;
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF)
         return lir_cfg_string_use(m, v, argument, type);
-    if (xr_lir_class_ref_payload(m, type))
-        return v->op == XR_LIR_CALL || (v->op == XR_LIR_CALL_INDIRECT && argument > 0) || (argument == 0 &&
-            (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CLASS_CELL_DROP));
+    if (xr_lir_value_ref_payload(m, type))
+        return v->op == XR_LIR_CALL || (v->op == XR_LIR_CALL_INDIRECT && argument > 0) ||
+            (v->op == XR_LIR_INVOKE && xr_lir_inline_ref_payload(m, type)) || (argument == 0 &&
+            (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_VALUE_CELL_DROP ||
+                xr_lir_field_access(v->op) || v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE));
     if (lir_cfg_reference(m, type))
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE || v->op == XR_LIR_ARRAY_CUT ||
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
@@ -127,7 +129,7 @@ static bool lir_class_borrow_adjacent(const LirArrayCellFlow *flow, uint32_t id,
     const XrLirInstructionView *borrow = &source->instructions[count - 3].view;
     const XrLirInstructionView *status = &source->instructions[count - 2].view;
     const XrLirInstructionView *branch = &source->instructions[count - 1].view;
-    return borrow->op == XR_LIR_CLASS_REF_STATE && borrow->result == id &&
+    return borrow->op == XR_LIR_VALUE_REF_STATE && borrow->result == id &&
         status->op == XR_LIR_FAIL_STATUS && branch->op == XR_LIR_FAIL_BR &&
         branch->operands[0] == status->result && branch->edges[0].target == block + 1;
 }
@@ -220,7 +222,7 @@ static XrLirStatus lir_array_cells(const XrLirModule *m, const XrLirFunctionData
             ++count;
         } else if (lir_cfg_reference(m, f->values[v].type) && definition &&
             (definition->op == XR_LIR_ARRAY_BORROW || definition->op == XR_LIR_MAP_BORROW ||
-             definition->op == XR_LIR_SET_BORROW || definition->op == XR_LIR_CLASS_REF_STATE))
+             definition->op == XR_LIR_SET_BORROW || definition->op == XR_LIR_VALUE_REF_STATE))
             continue;
         else if (!f->values[v].parameter || f->values[v].block)
             return xr_lir_internal_error(d, "Managed Cell requires a real constructor or incoming borrow",

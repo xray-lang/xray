@@ -28,7 +28,7 @@ static bool c_net_conn_wrapper(const XrLirModule *module, XrLirType type) {
 static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *types) {
     for (uint32_t p = 0; p < count; ++p)
         if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF || types[p] == XR_LIR_SET_I64 ||
-            xr_lir_map_value_type(c->request->module, types[p]) ||
+            xr_lir_inline_ref_payload(c->request->module, types[p]) || xr_lir_map_value_type(c->request->module, types[p]) ||
             c_net_conn_wrapper(c->request->module, types[p]) || c_callable_type(c, types[p], NULL)) return true;
     return false;
 }
@@ -68,7 +68,7 @@ static bool c_class_callback_target(const LirC *c, uint32_t function) {
 
 static const char *c_callable_parameter_type(LirC *c, XrLirCallableParameter parameter) {
     if (parameter.mode != XR_PARAM_REF) return c_type(c, parameter.type);
-    if (xr_lir_class_ref_payload(c->request->module, parameter.type)) return "XrtPlace";
+    if (xr_lir_value_ref_payload(c->request->module, parameter.type)) return c_type(c, parameter.type);
     if (parameter.type == XR_LIR_I64_REF) return "XrlI64Ref";
     if (parameter.type == XR_LIR_ARRAY || parameter.type == XR_LIR_MAP_STRING_I64 || parameter.type == XR_LIR_SET_I64) return "XrtPlace";
     return NULL;

@@ -52,7 +52,7 @@ static LowerXirReads lower_xir_reads(const Lower *c, const XrXirFunction *f, con
     LowerXirReads reads = {.args = group ? f->operands + op->args[0] : op->args,
         .count = group ? op->args[1] : arity[op->op], .first = op->op == XR_XIR_PHI ? 1u : 0u};
     reads.step = reads.first + 1;
-    if (op->op == XR_XIR_RETURN) reads.count = f->result != XR_XIR_UNIT;
+    if (op->op == XR_XIR_RETURN) reads.count = xr_xir_return_operands(c->source, f);
     if (xr_xir_op_stores_contents(op->op)) {
         reads.count = xr_xir_stored_contents_operands(c->source->types, f, op);
     } else if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types, op->type)) {

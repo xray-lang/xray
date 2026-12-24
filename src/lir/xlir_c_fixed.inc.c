@@ -15,6 +15,7 @@ static const char *c_type(const LirC *c, XrLirType type) {
     if (type < XR_LIR_TYPE_COUNT) return c_builtin_type(type);
     if (xr_lir_local_map_binding_payload(c->request->module, type) ||
         xr_lir_class_ref_payload(c->request->module, type)) return "XrtPlace";
+    if (xr_lir_inline_ref_payload(c->request->module, type)) return "void *";
     uint32_t index = type - XR_LIR_TYPE_COUNT;
     return index < c->constructed_count ? c->constructed_types[index].name : NULL;
 }
@@ -64,7 +65,8 @@ static void c_fixed_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "}};\n");
         return;
     }
-    XrLirType type = c_value_type(c, v->operands[0]);
+    XrLirType type = c_value_type(c, v->operands[0]), lent = xr_lir_inline_ref_payload(c->request->module, type);
+    if (lent) type = lent;
     const LirCConstructedType *fixed = &c->constructed_types[type - XR_LIR_TYPE_COUNT];
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     c_text(c, "    {\n    int64_t xrl_index = ");
@@ -78,6 +80,20 @@ static void c_fixed_instruction(LirC *c, const XrLirInstructionView *v) {
     c_format(c, "        xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), xrl_index, UINT64_C(%" PRIu32 "));\n",
         c_exec(c), source, fixed->shape.count);
     c_text(c, "    }\n");
+    if (lent) {
+        const char *element = c_type(c, fixed->shape.element);
+        const bool update = v->op == XR_LIR_FIXED_ARRAY_UPDATE;
+        if (update) {
+            c_format(c, "    const %s xrl_element = ", element); c_value(c, v->operands[2]); c_text(c, ";\n");
+        }
+        c_text(c, update ? "    memcpy((unsigned char *)" : "    memcpy(&");
+        c_value(c, update ? v->operands[0] : v->result);
+        c_format(c, update ? " + (size_t)xrl_index * sizeof(%s), &" : ", (const unsigned char *)", element);
+        if (update) c_text(c, "xrl_element"); else c_value(c, v->operands[0]);
+        if (!update) c_format(c, " + (size_t)xrl_index * sizeof(%s)", element);
+        c_format(c, ", sizeof(%s));\n    }\n", element);
+        return;
+    }
     c_format(c, "    v%" PRIu32 " = ", v->result);
     c_value(c, v->operands[0]);
     if (v->op == XR_LIR_FIXED_ARRAY_UPDATE) {
