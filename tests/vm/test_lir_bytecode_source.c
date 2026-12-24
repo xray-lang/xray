@@ -646,12 +646,19 @@ static void local_string_words(void) {
     xr_rbc_program_destroy(program);
 }
 
-/* Direct calls whose arguments are plain scalars and plain local owners, and
- * scalar or local owner returns to a receiving caller, use their own words;
- * forwarding a formal keeps the generic call. Admission rejects any other
- * choice. */
+/* Direct calls whose arguments are plain scalars, plain local owners and
+ * forwarded formals, and scalar or local owner returns to a receiving caller,
+ * use their own words; a value held inline, here a struct, keeps the generic
+ * call. Admission rejects any other choice. */
 static void owner_calls(void) {
     XrRbcProgram *program = callable(
+        "struct Pair {\n"
+        "    name:string\n"
+        "    value:i64\n"
+        "}\n"
+        "fn total(p:Pair)->i64 {\n"
+        "    return p.value+len(p.name)\n"
+        "}\n"
         "fn mix(x:i64,s:string,y:i64)->i64 {\n"
         "    return x*10+y+len(s)\n"
         "}\n"
@@ -670,7 +677,7 @@ static void owner_calls(void) {
         "        i=i+1\n"
         "    }\n"
         "    const t=twice(a)\n"
-        "    return c+outer(a)+len(t)\n"
+        "    return c+outer(a)+len(t)+total(Pair{name:a,value:n})\n"
         "}\ncalls(5)\n");
     const XrRbcModule *module = xr_rbc_program_view(program);
     size_t calls = 0, returns = 0, generic_calls = 0;
@@ -684,7 +691,7 @@ static void owner_calls(void) {
                 code->accesses[word >> 16].operation == XR_RBC_VALUE_CALL;
         }
     }
-    CHECK(calls == 3 && returns == 4 && generic_calls == 1);
+    CHECK(calls == 4 && returns == 5 && generic_calls == 1);
     uint64_t argument = 5;
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
@@ -708,7 +715,62 @@ static void owner_calls(void) {
             words[pc] = original;
         }
     }
-    CHECK(run(program, 5) == 60 && run(program, 200) == 72);
+    CHECK(run(program, 5) == 60 + 7 && run(program, 200) == 72 + 204);
+    xr_rbc_program_destroy(program);
+}
+
+/* Every value of one Header has the direct call word, as a local owner and as
+ * a formal passed on: a class receiver, an Array, a String and each Map kind.
+ * The deepest callee reads through the owner that the first call lent. */
+static void owner_call_kinds(void) {
+    XrRbcProgram *program = callable(
+        "final class Counter {\n"
+        "    count:i64\n"
+        "    init() { this.count=0 }\n"
+        "    add(i:i64)->i64 {\n"
+        "        this.count+=i\n"
+        "        return this.count\n"
+        "    }\n"
+        "    more(i:i64)->i64 { return this.add(i)+1 }\n"
+        "}\n"
+        "fn through(c:Counter,i:i64)->i64 { return c.more(i) }\n"
+        "fn farther(c:Counter,i:i64)->i64 { return through(c,i) }\n"
+        "fn first(a:Array<i64>,s:string)->i64 { return a[0]*100+len(a)*10+len(s) }\n"
+        "fn second(a:Array<i64>,s:string)->i64 { return first(a,s) }\n"
+        "fn third(a:Array<i64>,s:string)->i64 { return second(a,s) }\n"
+        "fn ints(m:Map<string,i64>)->i64 { return len(m) }\n"
+        "fn floats(m:Map<string,f64>)->i64 { return len(m) }\n"
+        "fn flags(m:Map<string,bool>)->i64 { return len(m) }\n"
+        "fn texts(m:Map<string,string>)->i64 { return len(m) }\n"
+        "fn sizes(a:Map<string,i64>,b:Map<string,f64>,c:Map<string,bool>,d:Map<string,string>)->i64 {\n"
+        "    return ints(a)*1000+floats(b)*100+flags(c)*10+texts(d)\n"
+        "}\n"
+        "fn run(n:i64)->i64 {\n"
+        "    const c=Counter()\n"
+        "    var sum=c.add(n)+farther(c,n)\n"
+        "    const a:Array<i64>=[n,2,3]\n"
+        "    const s=string(n)\n"
+        "    sum+=third(a,s)\n"
+        "    const i:Map<string,i64>={\"a\":1}\n"
+        "    const f:Map<string,f64>={\"a\":1.0,\"b\":2.0}\n"
+        "    const g:Map<string,bool>={\"a\":true,\"b\":false,\"c\":true}\n"
+        "    const d:Map<string,string>={\"a\":s,\"b\":s,\"c\":s,\"d\":s}\n"
+        "    return sum*10000+sizes(i,f,g,d)\n"
+        "}\nrun(3)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t direct = 0, planned = 0;
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        for (size_t pc = 0; code && pc < module->functions[f].code_count; ++pc) {
+            uint32_t word = module->functions[f].code[pc], op = xr_rbc_word_op(word), index = word >> 16;
+            CHECK(op != XR_RBC_VALUE_ACCESS || code->accesses[index].operation != XR_RBC_VALUE_CALL);
+            if (op != XR_RBC_OWNER_CALL) continue;
+            ++direct;
+            planned += code->call_plans && code->call_plans[index].callee;
+        }
+    }
+    CHECK(direct == 14 && planned == direct);
+    CHECK(run(program, 3) == 3411234 && run(program, 12) == 12691234);
     xr_rbc_program_destroy(program);
 }
 
@@ -719,10 +781,9 @@ static void owner_calls(void) {
  * the completion with its held write. */
 /* Owner words across calls: a consumed formal adopts its caller's owner, a
  * held Array whose owner stays in one slot only loads its view, an owner
- * result moves into the caller's slot, and borrowed formals read the caller's
- * owner field. A callee entered by the generic call, here through a
- * forwarded formal, takes the generic step for the same reads. touch also
- * passes its Array to another call, so its formal is not a landing formal. */
+ * result moves into the caller's slot, and borrowed formals, forwarded ones
+ * included, read the owner field of the activation that owns the value. touch
+ * also passes its Array to another call, so its formal is not a landing formal. */
 static void owner_transfers(void) {
     XrRbcProgram *program = callable(
         "fn touch(a:Array<i64>,i:i64)->Array<i64> {\n"
@@ -2237,6 +2298,7 @@ int main(int argc, char **argv) {
     local_owner_array_words();
     local_string_words();
     owner_calls();
+    owner_call_kinds();
     owner_transfers();
     held_view_register_pressure();
     held_view_parallel_copy();

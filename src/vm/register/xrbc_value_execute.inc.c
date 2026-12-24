@@ -37,8 +37,9 @@ typedef struct RbcValuePublication {
 typedef struct RbcMapParameter {
     const uint8_t *address; /* Actual owner field, never a cached backing. */
 } RbcMapParameter;
-/* The caller's owner field behind a borrowed formal, recorded by an owner
- * call; empty for an activation entered any other way. */
+/* The owner field behind a borrowed formal, in the Frame of the activation
+ * that owns the value, which stays below the borrowing one. Every call records
+ * it; empty when no Frame slot holds the owner, as for a task's own argument. */
 typedef struct RbcFormalOwner {
     const XrtManagedFrameLocations *locations;
     size_t slot;
@@ -1381,6 +1382,23 @@ static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *, XrRbcStack *,
     const uint32_t *args, uint32_t source);
 static XrtManagedStatus rbc_parallel_reduce(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
     const uint32_t *args, uint32_t result, XrPodScalar scalar, uint32_t source);
+/* The slot of a plain local owner in an owned activation's own Frame view,
+ * or SIZE_MAX. Calls and owner words use it for a value that lives in another
+ * activation, such as a caller's argument or call destination, whose code
+ * was admitted separately. */
+static inline size_t rbc_value_local_slot(const RbcValueActivation *activation, uint32_t value) {
+    if (!activation || !activation->owned_code || !activation->frame) return SIZE_MAX;
+    const XrLirValueHomes *homes = activation->code->homes;
+    const XrtManagedFrameLocations *locations = &activation->frame_locations;
+    if (!homes || !value || value > homes->value_count || (homes->bindings && homes->bindings[value].type) ||
+        locations->frame != activation->frame) return SIZE_MAX;
+    const XrLirValueHome *home = &homes->values[value];
+    if (home->parameter || home->borrow_source || home->owner_count != 1 || home->byte_count ||
+        home->size != sizeof(XrtManagedHeader *) || home->offset == SIZE_MAX ||
+        home->first_owner >= locations->slot_count || locations->slots[home->first_owner].owner_offset != home->offset)
+        return SIZE_MAX;
+    return home->first_owner;
+}
 /* Every typed call enters its callee the same way once its arguments are
  * captured: the caller resumes at pc, and the callee frame, banks and
  * activation are created at base. */
@@ -1627,6 +1645,9 @@ static XrRbcStatus rbc_value_call(const XrRbcModule *module, XrRbcStack *stack,
                     RbcValueOrigin origin = parameter + 1 == landing ? (RbcValueOrigin){caller, access.result} :
                         rbc_value_origin(caller, from);
                     child->parameters[parameter] = origin;
+                    size_t owned = rbc_value_local_slot(origin.activation, origin.value);
+                    if (owned != SIZE_MAX)
+                        child->formal_owners[parameter] = (RbcFormalOwner){&origin.activation->frame_locations, owned};
                     if (receiving->map_formal_reads && child->owned_code && formal->owner_count &&
                         child->image->types[formal->type - 1].kind == XRT_VALUE_MAP_STRING_I64)
                         child->map_parameters[parameter] = rbc_map_parameter_source(module, origin);
@@ -3532,23 +3553,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_get_step(const XrRbcModule *module, 
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, rbc_value_source(module, stack, pc));
     return XR_RBC_OK;
 }
-/* The slot of a plain local owner in an owned activation's own Frame view,
- * or SIZE_MAX. Owner words use it for a value that lives in another
- * activation, such as a caller's argument or call destination, whose code
- * was admitted separately. */
-static inline size_t rbc_value_local_slot(const RbcValueActivation *activation, uint32_t value) {
-    if (!activation || !activation->owned_code || !activation->frame) return SIZE_MAX;
-    const XrLirValueHomes *homes = activation->code->homes;
-    const XrtManagedFrameLocations *locations = &activation->frame_locations;
-    if (!homes || !value || value > homes->value_count || (homes->bindings && homes->bindings[value].type) ||
-        locations->frame != activation->frame) return SIZE_MAX;
-    const XrLirValueHome *home = &homes->values[value];
-    if (home->parameter || home->borrow_source || home->owner_count != 1 || home->byte_count ||
-        home->size != sizeof(XrtManagedHeader *) || home->offset == SIZE_MAX ||
-        home->first_owner >= locations->slot_count || locations->slots[home->first_owner].owner_offset != home->offset)
-        return SIZE_MAX;
-    return home->first_owner;
-}
 /* A consumed formal whose actual is a plain local owner of its caller moves
  * that one Header into this activation's home. */
 static XR_NOINLINE XrRbcStatus xr_rbc_owner_adopt_step(const XrRbcModule *module, XrRbcStack *stack,
@@ -3722,6 +3726,23 @@ static XR_NOINLINE XrRbcStatus xr_rbc_binding_move_step(const XrRbcModule *modul
     stack->frames[stack->depth - 1].pc = forwarded ? pc + 1 : pc;
     return XR_RBC_OK;
 }
+/* Lends the caller's VALUE to owner formal P of its callee: the caller's own
+ * slot SLOT, or for a formal that the caller borrows itself, the owner that
+ * formal already names. */
+static XR_AINLINE void rbc_value_lend_formal(RbcValueActivation *caller, RbcValueActivation *child, uint32_t p,
+    uint32_t value, size_t slot) {
+    uint32_t formal = caller->code->homes->values[value].parameter;
+    child->borrowed_parameters[p] = NULL;
+    child->map_parameters[p] = (RbcMapParameter){0};
+    if (formal && !caller->borrowed_parameters[formal - 1]) {
+        child->parameters[p] = caller->parameters[formal - 1];
+        child->formal_owners[p] = caller->formal_owners[formal - 1];
+        return;
+    }
+    child->parameters[p] = (RbcValueOrigin){caller, value};
+    child->formal_owners[p] = !formal && caller->frame_locations.frame ?
+        (RbcFormalOwner){&caller->frame_locations, slot} : (RbcFormalOwner){0};
+}
 /* A planned owner call copies its scalar formals register to register and
  * fills its owner formals from the caller values and slots resolved at
  * emission, then enters its callee like any owner call. */
@@ -3753,18 +3774,14 @@ static XR_NOINLINE XrRbcStatus rbc_value_planned_call(const XrRbcModule *module,
     for (uint32_t p = 0; p < access.count; ++p) {
         const XrRbcCallFormal formal = plan->formals[p];
         if (formal.to != UINT32_MAX) { to[formal.to].bits = bits[p]; continue; }
-        child->parameters[p] = (RbcValueOrigin){caller, formal.from};
-        child->borrowed_parameters[p] = NULL;
-        child->map_parameters[p] = (RbcMapParameter){0};
-        child->formal_owners[p] = caller->frame_locations.frame ?
-            (RbcFormalOwner){&caller->frame_locations, formal.slot} : (RbcFormalOwner){0};
+        rbc_value_lend_formal(caller, child, p, formal.from, formal.slot);
     }
     return XR_RBC_OK;
 }
 /* The selected call passes plain scalars by value and lends plain local
- * owners to owner formals, exactly as the generic call does for these kinds.
- * Scalars are snapshotted first: reserve may move the banks and the callee
- * window may overlap the caller's argument registers. */
+ * owners and borrowed formals to owner formals, exactly as the generic call
+ * does for these kinds. Scalars are snapshotted first: reserve may move the
+ * banks and the callee window may overlap the caller's argument registers. */
 static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_resolved(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc) {
     uint32_t source = rbc_value_source(module, stack, pc);
@@ -3805,11 +3822,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_owner_call_resolved(const XrRbcModule *mod
          * formal has no typed home, so nothing reads its parts. */
         if (!rbc_value_scalar_formal(receiving, p)) {
             uint32_t actual = p + 1 == landing ? access.result : arguments[p];
-            child->parameters[p] = (RbcValueOrigin){caller, actual};
-            child->borrowed_parameters[p] = NULL;
-            child->map_parameters[p] = (RbcMapParameter){0};
-            child->formal_owners[p] = caller->frame_locations.frame ? (RbcFormalOwner){&caller->frame_locations,
-                caller->code->homes->values[actual].first_owner} : (RbcFormalOwner){0};
+            rbc_value_lend_formal(caller, child, p, actual, caller->code->homes->values[actual].first_owner);
             continue;
         }
         XrRbcRegister *output = rbc_value_register(stack, child, to);
