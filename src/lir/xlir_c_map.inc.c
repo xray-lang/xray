@@ -578,6 +578,7 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         c_value(c,v->operands[1]); c_format(c,", UINT32_C(%" PRIu32 "));\n",source);
         return;
     }
+    if (c_carried(c,v)) return;
     bool forwarded_drop=(v->op==XR_LIR_MAP_DROP || v->op==XR_LIR_MAP_CELL_DROP) && c_binding_forward_drop(c,v);
     if (!forwarded_drop && v->op != XR_LIR_MAP_DROP && v->op != XR_LIR_MAP_BORROW) c_values_ensure(c, source);
     if (v->op == XR_LIR_MAP_BORROW) {

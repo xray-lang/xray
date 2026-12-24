@@ -1488,6 +1488,15 @@ XR_FUNCDEF void xrt_class_field_take(XrtManagedHeader *owner, const XrtValuePlan
     memcpy(empty, bytes, slot->type->view.size);
     memset(bytes, 0, slot->type->view.size);
 }
+XR_FUNCDEF void xrt_class_field_give(XrtManagedHeader *owner, const XrtValuePlan *expected, size_t index,
+    XrtManagedHeader **home) {
+    const XrtValueSlotSpec *slot = class_field_slot(owner, expected, index);
+    XRT_PROVEN((slot->flags & XRT_VALUE_FIELD_MUTABLE) && slot->type->view.size == sizeof(*home) &&
+        slot->type->view.owned_count == 1, "only a mutable field of one owner takes a home over");
+    XRT_PROVEN(class_field_valid(slot->type, (const unsigned char *)home), "a field receives a value of its declared type");
+    xrt_managed_home_store((XrtManagedHeader **)(void *)(xrt_class_payload(owner) + slot->offset),
+        xrt_managed_home_take(home));
+}
 XR_FUNCDEF XrtManagedStatus xrt_class_field_write(XrtManagedHeader *owner, const XrtValuePlan *expected, size_t index,
     const void *value) {
     const XrtValueSlotSpec *slot = class_field_slot(owner, expected, index);

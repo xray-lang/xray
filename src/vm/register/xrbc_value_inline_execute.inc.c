@@ -63,6 +63,12 @@ static XrtManagedStatus rbc_class_field_write(const XrRbcModule *module, XrRbcSt
     XrRbcValueAccess access, uint32_t type, XrtManagedHeader *instance, const XrtValuePlan *class_plan) {
     const XrtValueImageType *row = &activation->image->types[type - 1];
     XrtManagedStatus status;
+    if (access.window) {
+        XrtManagedHeader **home = rbc_value_owner_home(activation, access.other);
+        if (!home) return XRT_MANAGED_ARGUMENT;
+        xrt_class_field_give(instance, class_plan, access.index, home);
+        return XRT_MANAGED_OK;
+    }
     if (row->kind == XRT_VALUE_STRING) {
         const XrtStringBacking *string = NULL;
         status = rbc_value_string_borrow(activation, access.other, &string);

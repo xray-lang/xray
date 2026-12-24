@@ -359,10 +359,29 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         if (!binding->type) {
             c_error(c,XR_LIR_C_INVALID_LIR,"Array mutation lost its exact binding type"); return;
         }
+        bool setting = shape->operation == XR_LIR_ARRAY_OP_SET;
+        if (c->homes->values[v->operands[0]].stationary_owner) {
+            /* Only this activation reaches an owner that a Cell carries. */
+            c_text(c, "    { XrtManagedHeader **xrl_carried = "); c_frame_owner(c, binding->first_owner);
+            c_format(c, ";\n      XrtManagedStatus status = xrt_native_array_held_update_owner(xrl_carried, %s, "
+                "&(XrtArrayUpdate){%s, ", kind, setting ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
+            if (setting) c_value(c, v->operands[1]); else c_text(c, "0");
+            c_text(c, ", "); c_array_item(c, element, v->operands[v->operand_count - 1]);
+            c_format(c, "}, UINT32_C(%" PRIu32 "));\n", source);
+            if (setting) {
+                c_format(c, "      if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(%s, UINT32_C(%" PRIu32 "), ",
+                    c_exec(c), source);
+                c_value(c, v->operands[1]);
+                c_text(c, ", ((const XrtArrayBacking *)*xrl_carried)->length);\n");
+            }
+            c_text(c, "      if (status != XRT_MANAGED_OK)"); c_managed_leave(c, "status", source);
+            c_text(c, "    }\n");
+            return;
+        }
         c_text(c,"    xrt_native_array_update_place("); c_value(c,v->operands[0]);
         c_format(c,", %s, &(XrtArrayUpdate){%s, ",kind,
-            shape->operation==XR_LIR_ARRAY_OP_SET ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
-        if (shape->operation==XR_LIR_ARRAY_OP_SET) c_value(c,v->operands[1]); else c_text(c,"0");
+            setting ? "XRT_ARRAY_UPDATE_SET" : "XRT_ARRAY_UPDATE_PUSH");
+        if (setting) c_value(c,v->operands[1]); else c_text(c,"0");
         c_text(c,", "); c_array_item(c,element,v->operands[v->operand_count-1]);
         c_format(c,"}, UINT32_C(%" PRIu32 "));\n",source);
         return;
@@ -426,6 +445,7 @@ static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
     /* The landing formal is already where its chain lives. */
     if (v->op==XR_LIR_PARAMETER_ADOPT && c_landing(c,v->result)) return;
     if (v->op == XR_LIR_ARRAY_DROP && c->homes->values[v->operands[0]].module_array_slot) return;
+    if (c_carried(c,v)) return;
     bool forwarded_drop=(v->op==XR_LIR_ARRAY_DROP || v->op==XR_LIR_ARRAY_CELL_DROP) && c_binding_forward_drop(c,v);
     if (!forwarded_drop && v->op != XR_LIR_ARRAY_DROP && v->op != XR_LIR_ARRAY_BORROW) c_values_ensure(c,source);
     if (v->op==XR_LIR_ARRAY_BORROW) {

@@ -228,6 +228,8 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
         if (!field->type || field->type > image->type_count) return false;
         const bool string = image->types[field->type - 1].kind == XRT_VALUE_STRING;
         if ((class_take || class_write) && field->flags != XRT_VALUE_FIELD_MUTABLE) return false;
+        if (class_write && a.window > (rbc_value_moved_owner(code, a.other) && rbc_value_home(code, a.other)->owner_count == 1))
+            return false;
         if (class_write) return !a.result && (string ? rbc_value_string_borrow_operand(module, code, a.other) :
             rbc_value_inline_operand(module, code, function, a.other, field->type, false));
         if (a.other || (class_take && xrt_value_image_type_owner_free(&image->types[field->type - 1]))) return false;

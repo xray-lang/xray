@@ -40,9 +40,10 @@ XR_FUNC XrtManagedStatus xrt_array_backing_update_create(
  * replacement hold the binding's actual domain until return. */
 XR_FUNC XrtManagedStatus xrt_array_update_place(XrtPlace, XrtBackingArrayKind binding_kind,
     const XrtBackingTypes *, const XrtArrayUpdate *);
-/* The same update for a held Array of fixed scalar elements. A push into a
- * full unique backing grows it in place, so the allocation may move: the
- * caller holds no other borrow of it and reloads its view afterwards. */
+/* The same update for an Array that only its caller reaches. A push into a
+ * full unique backing of fixed scalar elements grows it in place, so the
+ * allocation may move: the caller holds no other borrow of it and reloads its
+ * view afterwards. */
 XR_FUNC XrtManagedStatus xrt_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind binding_kind,
     const XrtBackingTypes *, const XrtArrayUpdate *);
 

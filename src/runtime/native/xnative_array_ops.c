@@ -250,7 +250,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_update_place(XrtPlace binding, XrtBackingA
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind kind,
     const XrtBackingTypes *types, const XrtArrayUpdate *update) {
-    if (!owner || !*owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT || kind == XRT_BACKING_ARRAY_STRING ||
+    if (!owner || !*owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT ||
         !types || !types->arrays[kind] || !update || kind != update->item.kind || !xrt_backing_array_matches(*owner, kind))
         return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *made = NULL;

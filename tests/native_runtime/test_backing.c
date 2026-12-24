@@ -705,6 +705,40 @@ static void held_local_receiver(void) {
     same_bill(fixture.billing, empty);
     fixture_done(&fixture);
 }
+/* An Array of owners never grows in place: a push into a full backing leaves
+ * the old one to its last alias and holds each String once more. */
+static void held_local_strings(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    XrtBillingStats empty = xrt_billing_owner_stats(fixture.billing);
+    XrtStringBacking *first = NULL, *second = NULL;
+    OK(xrt_string_backing_create(&fixture.types, "one", 3, 3, (XrtManagedHeader **)(void *)&first));
+    OK(xrt_string_backing_create(&fixture.types, "two", 3, 3, (XrtManagedHeader **)(void *)&second));
+    XrtManagedHeader *owner = NULL;
+    OK(xrt_array_backing_string_create(&fixture.types, &first, 1, 1, &owner));
+    XrtManagedHeader *snapshot = owner;
+    CHECK(xrt_managed_retain(snapshot));
+    XrtArrayUpdate edit = {.operation=XRT_ARRAY_UPDATE_PUSH,
+        .item={.kind=XRT_BACKING_ARRAY_STRING, .value.string=second}};
+    OK(xrt_array_held_update_owner(&owner, XRT_BACKING_ARRAY_STRING, &fixture.types, &edit));
+    CHECK(owner != snapshot && xr_signed_rc_read(&snapshot->references) == 1);
+    CHECK(((XrtArrayBacking *)owner)->length == 2 && ((XrtArrayBacking *)snapshot)->length == 1);
+    CHECK(xr_signed_rc_read(&first->managed.references) == 3 && xr_signed_rc_read(&second->managed.references) == 2);
+    XrtManagedHeader *held = owner;
+    edit.operation = XRT_ARRAY_UPDATE_SET;
+    OK(xrt_array_held_update_owner(&owner, XRT_BACKING_ARRAY_STRING, &fixture.types, &edit));
+    CHECK(owner == held && xr_signed_rc_read(&first->managed.references) == 2 &&
+        xr_signed_rc_read(&second->managed.references) == 3);
+    edit.index = 2;
+    CHECK(xrt_array_held_update_owner(&owner, XRT_BACKING_ARRAY_STRING, &fixture.types, &edit) == XRT_MANAGED_BOUNDS);
+    CHECK(owner == held);
+    xrt_managed_drop(snapshot);
+    xrt_managed_home_clear(&owner);
+    xrt_managed_drop(&first->managed);
+    xrt_managed_drop(&second->managed);
+    same_bill(fixture.billing, empty);
+    fixture_done(&fixture);
+}
 static void held_scalar_growth(void) {
     size_t full_bytes = 0;
     const size_t old_extent = sizeof(XrtArrayBacking) + 4 * sizeof(int64_t);
@@ -1954,6 +1988,7 @@ int main(int argc, char **argv) {
     bool_array_checked_replacement();
     held_scalar_growth();
     held_local_receiver();
+    held_local_strings();
     string_updates();
     sole_child_updates();
     repeat_and_get();

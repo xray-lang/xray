@@ -412,9 +412,12 @@ XR_FUNC unsigned char *xrt_class_payload(const XrtManagedHeader *instance);
  * is next taken or written. A take moves the value out and leaves zero bytes,
  * which own nothing; the checker keeps every other way to the field out until
  * it is written again. A write copies its borrowed value, which lies outside
- * the field, and releases what the field held. */
+ * the field, and releases what the field held. A give moves the one owner in a
+ * home into the field instead, and leaves the home empty. */
 XR_FUNC const void *xrt_class_field_borrow(const XrtManagedHeader *, const XrtValuePlan *expected, size_t index);
 XR_FUNC void xrt_class_field_take(XrtManagedHeader *, const XrtValuePlan *expected, size_t index, void *empty);
+XR_FUNC void xrt_class_field_give(XrtManagedHeader *, const XrtValuePlan *expected, size_t index,
+    XrtManagedHeader **home);
 XR_FUNC XrtManagedStatus xrt_class_field_write(XrtManagedHeader *, const XrtValuePlan *expected, size_t index,
     const void *value);
 

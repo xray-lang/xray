@@ -614,6 +614,14 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
             case XR_LIR_SET_NEW: case XR_LIR_SET_RETAIN: case XR_LIR_SET_DROP: case XR_LIR_SET_LEN:
             case XR_LIR_SET_CONTAINS: case XR_LIR_SET_DISPLAY: case XR_LIR_PRINT:
+            case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE:
+                break;
+            /* A Cell that carries an owner in its slot is that slot. */
+            case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: case XR_LIR_ARRAY_CELL_DROP:
+                if (!c->homes->values[v->op == XR_LIR_CELL_NEW ? v->result : v->operands[0]].stationary_owner ||
+                    c_value_type(c, v->op == XR_LIR_CELL_NEW ? v->result : v->operands[0]) != XR_LIR_ARRAY_CELL ||
+                    (v->op != XR_LIR_CELL_NEW && v->op != XR_LIR_ARRAY_CELL_DROP &&
+                        !xr_lir_home_stationary_edge(c->homes, v->operands[0], v->result))) return false;
                 break;
             case XR_LIR_CALL_INTRINSIC: {
                 XrLirArrayIntrinsic shape = {0};
@@ -632,6 +640,8 @@ static bool c_local_owner_slots(LirC *c) {
                     break;
                 }
                 if (!c_array_kind(xr_lir_array_intrinsic_element(&shape))) return false;
+                if ((shape.operation == XR_LIR_ARRAY_OP_SET || shape.operation == XR_LIR_ARRAY_OP_PUSH) &&
+                    c->homes->values[v->operands[0]].stationary_owner) break;
                 if (shape.operation != XR_LIR_ARRAY_OP_LEN && shape.operation != XR_LIR_ARRAY_OP_NEW &&
                     shape.operation != XR_LIR_ARRAY_OP_REPEAT && shape.operation != XR_LIR_ARRAY_OP_WITH_CAPACITY &&
                     shape.operation != XR_LIR_ARRAY_OP_GET) return false;

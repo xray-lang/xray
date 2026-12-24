@@ -144,7 +144,11 @@ static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t sourc
         "    { unsigned char *xrl_field = xrt_native_class_fields(");
     c_value(c, v->operands[0]);
     c_format(c, "%s + %zu;\n", row_offset ? "" : ")", row_offset + slot->offset);
-    if (write && pointer) {
+    if (write && pointer && c_given(c, v)) {
+        c_text(c, "      xrt_managed_home_store((XrtManagedHeader **)(void *)xrl_field, xrt_managed_home_take(");
+        c_frame_owner(c, c->homes->values[v->operands[1]].first_owner);
+        c_text(c, "));\n    }\n");
+    } else if (write && pointer) {
         c_text(c, "      XrtManagedHeader *owner = (XrtManagedHeader *)");
         c_value(c, v->operands[1]);
         c_text(c, ";\n      if (!xrt_managed_retain(owner))");
@@ -218,6 +222,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     bool owned = c->homes && c->homes->values[destination].owner_count;
     if (v->op == XR_LIR_VALUE_DROP) {
+        if (c_carried(c, v)) return;
         /* DROP consumes an existing owner. With one leaf there is no
          * replacement to prepare and no retain that could fail. */
         if (owned && result_home->owner_count == 1)

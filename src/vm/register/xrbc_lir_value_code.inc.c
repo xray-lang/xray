@@ -488,6 +488,9 @@ static uint32_t rbc_lir_binding_event(RbcLirCompiler *c,uint32_t kind,uint32_t r
         const XrLirHomeEvent *event=&c->homes->events[n];
         if (event->kind<XR_LIR_OWNERSHIP_BINDING_NEW || event->kind>XR_LIR_OWNERSHIP_BINDING_WRITE ||
             event->kind==XR_LIR_OWNERSHIP_BINDING_BORROW || !event->source || !rbc_lir_fixed_binding(c,event->source)) continue;
+        /* Handoffs that move nothing have no word. */
+        if (event->block<c->diagnostic->block || (event->block==c->diagnostic->block &&
+                event->instruction<c->diagnostic->instruction)) continue;
         return event->kind==kind && event->block==c->diagnostic->block &&
             event->instruction==c->diagnostic->instruction && event->source==receiver && n<UINT32_MAX ? (uint32_t)n+1 : 0;
     }
@@ -567,6 +570,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     if (*handled) return true;
     XrRbcValueAccess access = {.result=i->result,.source=i->operand_count ? i->operands[0] : 0,
         .other=i->operand_count > 1 ? i->operands[1] : 0};
+    XrLirInstructionView previous = {0};
+    bool follows = c->diagnostic->instruction > 1 && xr_lir_instruction_view(c->input,
+        (XrLirBlock){c->input,c->function.id,c->diagnostic->block},c->diagnostic->instruction-2,&previous) == XR_LIR_OK;
+    if (xr_lir_home_carries(c->homes, i, follows ? &previous : NULL) ||
+        (follows && xr_lir_home_gives(c->homes, &previous, i))) { *handled = true; return true; }
     /* The landing formal already lives where its chain does: no adopt word,
      * and a String hold or unhold on that chain has nothing to move. */
     if ((i->op == XR_LIR_PARAMETER_ADOPT || i->op == XR_LIR_STRING_HOLD || i->op == XR_LIR_STRING_UNHOLD) &&
@@ -1047,6 +1055,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             i->op == XR_LIR_CLASS_FIELD ? XR_RBC_VALUE_CLASS_FIELD :
             i->op == XR_LIR_CLASS_TAKE ? XR_RBC_VALUE_CLASS_TAKE : XR_RBC_VALUE_CLASS_WRITE;
         access.index = (uint32_t)i->bits;
+        if (i->op == XR_LIR_CLASS_WRITE) {
+            XrLirInstructionView next;
+            access.window = xr_lir_instruction_view(c->input, (XrLirBlock){c->input,c->function.id,c->diagnostic->block},
+                c->diagnostic->instruction, &next) == XR_LIR_OK && xr_lir_home_gives(c->homes, i, &next);
+        }
         break;
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP: {

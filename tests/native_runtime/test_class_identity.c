@@ -258,6 +258,16 @@ static void string_field_transactions(void) {
     audit.watched = retired; audit.published = &backing->row.plain;
     OK(field_write(&plain, &second));
     CHECK(audit.observed == 1 && !audit.watched && field_owner(&plain) == second);
+    /* A home gives its owner to the field, and only the replaced one is released. */
+    XrtManagedHeader *home = second;
+    CHECK(xrt_managed_retain(second));
+    const int32_t held = xr_signed_rc_read(&second->references);
+    REJECT_PROVEN("only a mutable field of one owner takes a home over",
+        (xrt_class_field_give(&backing->header, class_plan, 1, &home), 0));
+    REJECT_PROVEN("only a mutable field of one owner takes a home over",
+        (xrt_class_field_give(&backing->header, class_plan, 2, &home), 0));
+    xrt_class_field_give(&backing->header, class_plan, 0, &home);
+    CHECK(!home && field_owner(&plain) == second && xr_signed_rc_read(&second->references) == held - 1);
     OK(xrt_managed_root_destroy(&producer));
     XrtManagedSlotLocation destination;
     OK(xrt_managed_slot_location(frame, INSTANCE_SLOT, &destination));
