@@ -262,6 +262,11 @@ static inline bool xr_xir_function_is_generator(const XrXirModule *module,uint32
 static inline XrXirType xr_xir_function_completion(const XrXirModule *module,uint32_t function) {
     return xr_xir_function_is_generator(module,function) ? XR_XIR_UNIT : module->functions[function].result;
 }
+/* The values that a return of FUNCTION reads. The end of a generator reads none,
+ * whatever its Iterator yields. */
+static inline uint32_t xr_xir_return_operands(const XrXirModule *module, const XrXirFunction *function) {
+    return xr_xir_function_completion(module, (uint32_t) (function - module->functions)) != XR_XIR_UNIT;
+}
 /* Prior module/declaration verification is required; roles do not grant access. */
 static inline bool xr_xir_function_has_go_role(const XrXirModule *module, uint32_t function) {
     const XrXirDeclarations *d = module->declarations;

@@ -133,7 +133,9 @@ static XrXirType source_recipe_type(const SourceContext *ctx, uint32_t value) {
 
 /* How many of the inline operands of an operation are values. */
 static uint32_t source_recipe_value_count(SourceContext *ctx, const XrXirInstruction *op, XrXirType result) {
-    if (op->op == XR_XIR_RETURN) return result != XR_XIR_UNIT;
+    /* The end of a generator returns nothing, whatever its Iterator yields. */
+    if (op->op == XR_XIR_RETURN)
+        return result != XR_XIR_UNIT && !(ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR);
     if (op->op == XR_XIR_GENERATOR_YIELD) return xr_xir_iterator_element(&ctx->types, result) != XR_XIR_UNIT;
     if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(&ctx->types, op->type)) return 0;
     if (op->op == XR_XIR_LOCAL_NEW) return xr_xir_contents_operands(op->type, op->op);

@@ -41,7 +41,8 @@ static bool source_root_lock(SourceContext *ctx, uint32_t f) {
             const XrXirInstruction *op = &body->instructions[i];
             bool table = xr_xir_op_uses_operand_table(op->op);
             uint32_t count = table ? op->args[1] : source_recipe_roles[op->op].values;
-            if (op->op == XR_XIR_RETURN) count = body->result != XR_XIR_UNIT;
+            if (op->op == XR_XIR_RETURN)
+                count = body->result != XR_XIR_UNIT && !(ctx->identities[f].promises & XR_XIR_FUNCTION_GENERATOR);
             for (uint32_t a = 0; a < count; ++a) {
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
                 if (op->op == XR_XIR_PHI && !(a % 2)) continue;
