@@ -486,10 +486,9 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         spec->dynamic_owners |= child.dynamic_owners;
         spec->record_scalar_optionals |= value_record && xr_lir_record_scalar_optional(module, fields[f].type);
         spec->record_json_fields |= value_record && xr_lir_json_scalar_type(module, fields[f].type);
-        spec->record_enum_tags |= value_record && (xr_lir_record_tag_enum(module, fields[f].type) ||
-            xr_lir_record_optional_tag_enum(module, fields[f].type));
+        spec->record_enum_fields |= value_record && xr_lir_enum_field(module, fields[f].type);
         spec->record_array_rows |= value_record && fields[f].type == XR_LIR_ARRAY &&
-            xr_lir_inline_record_array_element(module, fields[f].array_element);
+            xr_lir_array_of_rows(module, fields[f].array_element);
         if (child.alignment > spec->alignment) spec->alignment = child.alignment;
         if (!align_size(&spec->size, child.alignment) || !extent_add(&spec->size, child.size, 1) ||
             !extent_add(&spec->owned_count, child.owned_count, 1)) return XR_LIR_VALUE_LAYOUT_OVERFLOW;

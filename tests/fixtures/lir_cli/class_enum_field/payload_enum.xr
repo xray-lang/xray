@@ -3,5 +3,14 @@ final class State {
     token: Token
     init() { this.token = Token.Empty }
 }
-fn probe() { const state = State(); print(91) }
+fn code(token: Token) -> i64 {
+    return match (token) { Token.Value { code } => code, Token.Empty => -1 }
+}
+fn probe() {
+    const state = State()
+    const before = state.token
+    state.token = Token.Value { code: 91 }
+    print(code(before))
+    print(code(state.token))
+}
 probe()

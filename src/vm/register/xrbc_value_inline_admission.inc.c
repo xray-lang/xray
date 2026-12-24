@@ -155,10 +155,10 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
                 uint32_t operand = code->arguments[a.first+p];
                 if (!field || field > image->type_count) return false;
                 if (image->types[field-1].kind == XRT_VALUE_FUNCTION) {
-                    return a.count == 1 && type->dynamic_owners &&
-                        (image->types[field-1].flags & (XRT_VALUE_SENDABLE | XRT_VALUE_C_ABI)) == XRT_VALUE_SENDABLE &&
-                        xr_rbc_module_code_owner(module) && rbc_value_function(module,code,operand,false) &&
-                        rbc_value_home(code,operand)->type==field && rbc_value_moved_owner(code,operand);
+                    if (!type->dynamic_owners || !xrt_value_image_function(&image->types[field-1]) ||
+                        !xr_rbc_module_code_owner(module) || !rbc_value_function(module,code,operand,false) ||
+                        rbc_value_home(code,operand)->type!=field || !rbc_value_moved_owner(code,operand)) return false;
+                    continue;
                 }
                 if (image->types[field-1].kind == XRT_VALUE_JSON_CONTAINER) {
                     const XrLirValueHome *input = rbc_value_home(code, operand);

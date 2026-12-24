@@ -1,0 +1,8 @@
+struct R { items: Array<Array<JSON.Value>> }
+
+const row: Array<JSON.Value> = [JSON.value(1), JSON.value("two")]
+const items: Array<JSON.Value> = [JSON.value<Array<JSON.Value>>(row), JSON.value<Array<JSON.Value>>([])]
+const input: JSON.Object = {"items": JSON.value(items)}
+const value = JSON.decodeObject<R>(input)!
+print(len(value.items), len(value.items[0]), len(value.items[1]))
+print(try! JSON.stringify(value.items[0][0]), try! JSON.stringify(value.items[0][1]))

@@ -201,18 +201,15 @@ static inline uint32_t xrt_array_equal_depth(const XrtValueImage *image, uint32_
     }
 }
 
+/* A row that is itself an Array. The type of that Array admits its elements. */
 static inline bool xrt_value_image_nested_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
-    for (;;) {
-        const XrtValueImageType *row = &image->types[index];
-        if (row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
-            row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
-            row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
-        if (xrt_value_kind_is_nested_array_leaf(row->kind)) return !row->element;
-        if (row->kind != XRT_VALUE_ARRAY_INLINE || !row->element || row->element > index) return false;
-        index = row->element - 1;
-        if (xrt_value_image_nullable_array_element(image, index)) return true;
-    }
+    const XrtValueImageType *row = &image->types[index];
+    if (row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
+        row->dynamic_owners || row->owned_count != 1 || !image->owned_offsets ||
+        row->first_owned >= image->owned_count || image->owned_offsets[row->first_owned]) return false;
+    return row->kind == XRT_VALUE_ARRAY_INLINE ? row->element && row->element <= image->type_count :
+        xrt_value_kind_is_scalar_array(row->kind) && !row->element;
 }
 
 static inline bool xrt_value_image_collection_union(const XrtValueImage *image, uint32_t index) {
@@ -276,37 +273,6 @@ static inline bool xrt_value_image_record_union(const XrtValueImage *image, uint
     return scalar && record;
 }
 
-static inline bool xrt_value_image_path_segment(const XrtValueImage *image, uint32_t index) {
-    const XrtValueImageType *row = &image->types[index];
-    const size_t alignment = _Alignof(int64_t) > _Alignof(XrtManagedHeader *) ?
-        _Alignof(int64_t) : _Alignof(XrtManagedHeader *);
-    const size_t extent = sizeof(int64_t) > sizeof(XrtManagedHeader *) ?
-        sizeof(int64_t) : sizeof(XrtManagedHeader *);
-    if (row->kind != XRT_VALUE_SUM || row->flags || row->field_count != 2 || row->variant_count != 2 ||
-        row->sum_tag || row->sum_tag_size != 1 || row->sum_payload != alignment ||
-        row->alignment != alignment || row->size != xrt_value_sum_size(alignment + extent, alignment) ||
-        row->owned_count || row->dynamic_owners != 1 ||
-        !image->slots || !image->variants || row->first_field > image->slot_count ||
-        row->field_count > image->slot_count - row->first_field || row->first_variant > image->variant_count ||
-        row->variant_count > image->variant_count - row->first_variant) return false;
-    const XrtValueImageType *children[2];
-    for (uint32_t i = 0; i < 2; ++i) {
-        const XrtValueImageSlot *field = &image->slots[row->first_field + i];
-        const XrtValueImageVariant *variant = &image->variants[row->first_variant + i];
-        if (variant->first_field != i || variant->field_count != 1 || field->offset != alignment ||
-            !field->type || field->type > index || field->name_offset || field->name_length || field->flags)
-            return false;
-        children[i] = &image->types[field->type - 1];
-    }
-    const XrtValueImageType *integer = children[0], *string = children[1];
-    return xrt_value_path_segment_kinds(integer->kind, string->kind) &&
-        integer->size == sizeof(int64_t) && integer->alignment == _Alignof(int64_t) &&
-        xrt_value_image_type_owner_free(integer) &&
-        string->size == sizeof(XrtManagedHeader *) && string->alignment == _Alignof(XrtManagedHeader *) &&
-        !string->dynamic_owners && string->owned_count == 1 && image->owned_offsets &&
-        string->first_owned < image->owned_count && !image->owned_offsets[string->first_owned];
-}
-
 static inline bool xrt_value_image_payloadless_sum(const XrtValueImageType *row) {
     return row->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(row) &&
         !row->field_count && !row->sum_tag && row->sum_payload == row->sum_tag_size &&
@@ -349,95 +315,28 @@ static inline bool xrt_value_image_shared_class(const XrtValueImage *image, uint
     return true;
 }
 
-static inline bool xrt_value_image_sum_fields(const XrtValueImage *image, uint32_t index, bool array_row) {
-    if (!image || !image->types || index >= image->type_count) return false;
-    const XrtValueImageType *row = &image->types[index];
-    if (row->kind != XRT_VALUE_SUM || row->owned_count || !row->field_count ||
-        !image->slots || row->first_field > image->slot_count ||
-        row->field_count > image->slot_count - row->first_field) return false;
-    bool dynamic = false;
-    bool paired = index && xrt_value_image_recursive_array_pair(image, index - 1);
-    for (uint32_t f = 0; f < row->field_count; ++f) {
-        uint32_t type = image->slots[row->first_field + f].type;
-        if (!type || type > index) return false;
-        const XrtValueImageType *field = &image->types[type - 1];
-        bool handle = field->size == sizeof(XrtManagedHeader *) && field->alignment == _Alignof(XrtManagedHeader *);
-        bool backedge = paired && type == index && handle;
-        bool class_leaf = (paired || array_row) && xrt_value_image_ordinary_class(image, type);
-        bool class_array = paired && handle && field->kind == XRT_VALUE_ARRAY_INLINE &&
-            field->element && field->element < type && xrt_value_image_ordinary_class(image, field->element);
-        bool owned = backedge || class_leaf || class_array || field->kind == XRT_VALUE_STRING ||
-            xrt_value_kind_is_scalar_array(field->kind);
-        if ((!owned && !xrt_value_array_sum_field(field->kind)) || field->dynamic_owners ||
-            field->owned_count != (uint32_t)owned) return false;
-        dynamic |= owned;
-    }
-    return row->dynamic_owners == (uint32_t)dynamic;
-}
-
-static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, uint32_t index) {
-    return xrt_value_image_sum_fields(image, index, true);
-}
-
 /* A C function is an entry without an owner, so no other value keeps one. */
 static inline bool xrt_value_image_function(const XrtValueImageType *row) {
     return row->kind == XRT_VALUE_FUNCTION && !(row->flags & XRT_VALUE_C_ABI);
 }
 
+/* A row that an assignment replaces by its bytes. The Array of an enum that
+ * names itself is one group with that enum, and its rows stay. */
 static inline bool xrt_value_image_array_row_set(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
-    if (row->kind == XRT_VALUE_RECORD || xrt_value_image_function(row)) return true;
     if (row->kind == XRT_VALUE_CLASS) return xrt_value_image_ordinary_class(image, index + 1);
-    if (!row->flags && xrt_value_image_payloadless_sum(row)) return true;
-    return !row->flags && xrt_value_image_array_sum_shape(image, index) &&
-        (!index || !xrt_value_image_recursive_array_pair(image, index - 1));
-}
-
-static inline bool xrt_value_image_class_optional_enum(const XrtValueImage *image, const XrtValueImageType *type) {
-    if (type->kind != XRT_VALUE_NULLABLE || type->owned_count ||
-        type->nullable_tag || !type->nullable_element ||
-        type->nullable_element > (size_t)(type - image->types)) return false;
-    uint32_t index = type->nullable_element - 1;
-    const XrtValueImageType *child = &image->types[index];
-    return (xrt_value_image_payloadless_sum(child) || xrt_value_image_sum_fields(image, index, false)) &&
-        type->dynamic_owners == child->dynamic_owners && type->nullable_payload == child->alignment &&
-        type->alignment == child->alignment && type->nullable_payload <= type->size &&
-        type->size - type->nullable_payload == child->size;
-}
-
-static inline bool xrt_value_image_unit_result(const XrtValueImage *image, uint32_t index) {
-    const XrtValueImageType *row = &image->types[index];
-    if (row->kind != XRT_VALUE_SUM || row->flags || row->owned_count || row->dynamic_owners != 1 ||
-        row->field_count != 1 || !image->slots || row->first_field >= image->slot_count ||
-        row->variant_count != XR_XIR_TASK_RESULT_COUNT || !image->variants ||
-        row->first_variant > image->variant_count || image->variant_count - row->first_variant < row->variant_count)
-        return false;
-    const XrtValueImageSlot *slot = &image->slots[row->first_field];
-    if (slot->flags || slot->name_length || slot->offset != row->sum_payload || !slot->type || slot->type > index)
-        return false;
-    const XrtValueImageType *child = &image->types[slot->type - 1];
-    if (child->kind != XRT_VALUE_ERASED_ERROR || child->size != sizeof(XrtManagedHeader *) ||
-        child->alignment != _Alignof(XrtManagedHeader *) || child->owned_count != 1 || child->dynamic_owners)
-        return false;
-    XrtValueSumVariantSpec variants[XR_XIR_TASK_RESULT_COUNT];
-    for (unsigned n = 0; n < XR_XIR_TASK_RESULT_COUNT; ++n) {
-        XrtValueImageVariant v = image->variants[row->first_variant + n];
-        variants[n] = (XrtValueSumVariantSpec){v.first_field, v.field_count};
-    }
-    return xrt_value_unit_result_layout(row->size, row->alignment, row->sum_tag, row->sum_tag_size,
-        row->sum_payload, variants);
+    if (row->kind == XRT_VALUE_SUM)
+        return !row->flags && (!index || !xrt_value_image_recursive_array_pair(image, index - 1));
+    return xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_NULLABLE || xrt_value_image_function(row);
 }
 
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
-    return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
-        xrt_value_image_function(row) ||
-        xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
-        xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, index) ||
-        xrt_value_image_unit_result(image, index) ||
-        xrt_value_image_nested_array_element(image, index) || xrt_value_image_nullable_array_element(image, index);
+    return xrt_value_inline_array_element_supported(row->kind, row->class_storage) || row->kind == XRT_VALUE_SUM ||
+        row->kind == XRT_VALUE_NULLABLE || xrt_value_image_function(row) ||
+        xrt_value_image_nested_array_element(image, index);
 }
 
 static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {

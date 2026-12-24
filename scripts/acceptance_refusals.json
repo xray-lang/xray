@@ -34,11 +34,6 @@
     "prior": ":1:19: error: E0351: there is no value with this name here: `Array`",
     "sha256": "066a57f7b124267d420634d57383017f10ff12b93d43ca83827bd072ad6355e1"
   },
-  "tests/fixtures/lir_cli/array_lower/reject_class_plain_payload.xr": {
-    "current": ":7:7: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet",
-    "prior": ":7:7: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet",
-    "sha256": "f73ff256f24546a707f54731f699c38ccee472a30039a56196d14196873756e3"
-  },
   "tests/fixtures/lir_cli/array_lower/reject_class_recursive_constructor.xr": {
     "current": ":5:37: error: E0352: this value has another type than this place needs: `Other` instead of `Node`",
     "prior": ":5:37: error: E0352: this value has another type than this place needs",
