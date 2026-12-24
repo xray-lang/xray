@@ -1,0 +1,76 @@
+// A variant holds function values like any other payload: next to other fields,
+// several at once, in an Array, and as a value that may be null.
+enum Step {
+    Stop,
+    Call { f: fn(i64) -> i64 },
+    Named { name: string, f: fn(i64) -> i64, g: fn(i64) -> i64 },
+    Many { fs: Array<fn(i64) -> i64> },
+    Maybe { f: (fn(i64) -> i64)? }
+}
+
+fn make(n: i64) -> Step {
+    const text = "n${n}"
+    return match (n % 5) {
+        0 => Step.Stop,
+        1 => Step.Call { f: (x: i64) => x + n },
+        2 => Step.Named { name: text, f: (x: i64) => x + len(text), g: (x: i64) => x * n },
+        3 => Step.Many { fs: [(x: i64) => x - n, (x: i64) => x * x] },
+        _ => Step.Maybe { f: n > 5 ? ((x: i64) => x * 100) : null }
+    }
+}
+
+fn run(step: Step, x: i64) -> i64 {
+    return match (step) {
+        Step.Stop => -1,
+        Step.Call { f } => f(x),
+        Step.Named { name, f, g } => f(g(x)) + len(name),
+        Step.Many { fs } => fs[1](fs[0](x)),
+        Step.Maybe { f } => f?.(x) ?? -9
+    }
+}
+
+struct Holder {
+    step: Step
+    label: string
+}
+
+class Box {
+    step: Step
+    last: Step?
+    init(step: Step) {
+        this.step = step
+        this.last = null
+    }
+    next(step: Step) {
+        this.last = this.step
+        this.step = step
+    }
+}
+
+fn inArray() {
+    var all: Array<Step> = []
+    for (i in 0..10) { all.push(make(i)) }
+    for (step in all) { print(run(step, 7)) }
+    const before = all
+    all[0] = make(6)
+    all[7] = Step.Stop
+    print(run(before[0], 7), run(all[0], 7), run(before[7], 7), run(all[7], 7))
+}
+
+fn inFields() {
+    var holder = Holder{ step: make(1), label: "h" }
+    const copy = holder
+    holder.step = make(2)
+    print(run(copy.step, 1), run(holder.step, 1))
+    const box = Box(make(3))
+    print(box.last == null)
+    box.next(make(6))
+    print(run(box.step, 5))
+    const last = box.last
+    if (last != null) { print(run(last, 5)) }
+    const pair = (make(2), 4)
+    print(run(pair[0], pair[1]))
+}
+
+inArray()
+inFields()

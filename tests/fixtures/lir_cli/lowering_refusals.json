@@ -1,9 +1,4 @@
 {
-  "lir_payloaded_enum_tuple_reject/payloaded-enum-tuple-reject": {
-    "diagnostic": ":7:7: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet",
-    "entry": "tests/lir/programs/payloaded-enum-tuple-reject.xr",
-    "origin": "entry"
-  },
   "lir_recursive_array_class_backedge/recursive-array-class-backedge": {
     "diagnostic": ":10:7: class without a proven acyclic allocation layout is not supported by LIR lowering yet",
     "entry": "tests/lir/programs/recursive-array-class-backedge.xr",
@@ -42,11 +37,6 @@
   "test_lir_cli_array_native/reject_callable_local_byte_transport": {
     "diagnostic": ":11:11: nested or reference callable parameter transport is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_callable_local_byte_transport.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_array_native/reject_class_plain_payload": {
-    "diagnostic": ":7:7: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_class_plain_payload.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_function_alias": {
