@@ -49,7 +49,7 @@ class AcceptanceWorkflow(unittest.TestCase):
                 shell(r"printf '\377'" + redirect)
 
     def test_push_scope_and_read_only_credentials(self):
-        self.assertEqual(WORKFLOW["on"], {"push": {"branches": ["main", "candidate/**"]}})
+        self.assertEqual(WORKFLOW["on"], {"push": {"branches": ["main"]}, "workflow_dispatch": ""})
         self.assertEqual(WORKFLOW["permissions"], {"contents": "read"})
         self.assertIn("github.event.deleted == false", JOBS["prepare"]["if"])
         for job in JOBS.values():

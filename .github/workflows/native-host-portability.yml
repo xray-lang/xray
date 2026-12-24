@@ -38,10 +38,17 @@ on:
         type: boolean
         default: false
 
+# A push to candidate/** builds and tests x64 Linux, runs the clang 18 UBSan
+# shards and the checks that take under a minute. The other jobs run for main,
+# for pull requests, on schedule and on request. To request them for a branch:
+#   gh workflow run native-host-portability.yml --ref candidate/<name>
 jobs:
   current:
     if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
-    name: ${{ matrix.name }}
+    name: >-
+      ${{ matrix.os == 'windows-2022' && 'Native Windows (MSVC x64)'
+      || startsWith(matrix.os, 'macos-') && 'Native macOS (Ninja Release)'
+      || format('Native Linux ({0})', matrix.os) }}
     runs-on: ${{ matrix.os }}
     # Both hosts collect executable receipts before running the full native gates.
     timeout-minutes: ${{ inputs.stdlib_receipts && (matrix.os == 'windows-2022' || startsWith(matrix.os, 'macos-')) && 150 || (matrix.os == 'windows-2022' && 120 || 90) }}
@@ -51,15 +58,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: windows-2022
-            name: Native Windows (MSVC x64)
-          - os: ${{ inputs.stdlib_receipts && inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest' }}
-            name: Native macOS (Ninja Release)
-          - os: ubuntu-24.04
-            name: Native Linux (ubuntu-24.04)
-          - os: ubuntu-24.04-arm
-            name: Native Linux (ubuntu-24.04-arm)
+        os: >-
+          ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/heads/candidate/')
+          && fromJSON('["ubuntu-24.04"]')
+          || fromJSON(format('["windows-2022", "{0}", "ubuntu-24.04", "ubuntu-24.04-arm"]',
+          inputs.stdlib_receipts && inputs.intel_macos_receipts && 'macos-15-intel' || 'macos-latest')) }}
     env:
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'
@@ -577,7 +580,9 @@ jobs:
           if-no-files-found: warn
 
   windows-string-shard:
-    if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
+    if: >-
+      (github.event_name != 'workflow_dispatch' || !inputs.scalar_performance) &&
+      (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/candidate/'))
     name: Windows String shard ${{ matrix.shard }}
     runs-on: windows-2022
     timeout-minutes: 45
@@ -642,7 +647,9 @@ jobs:
 
   windows-string-gate:
     name: Windows String gate
-    if: ${{ always() && (github.event_name != 'workflow_dispatch' || !inputs.scalar_performance) }}
+    if: >-
+      always() && (github.event_name != 'workflow_dispatch' || !inputs.scalar_performance) &&
+      (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/candidate/'))
     needs: windows-string-shard
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -666,7 +673,9 @@ jobs:
           path: build/string-evidence/*.json
 
   managed-layout:
-    if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
+    if: >-
+      (github.event_name != 'workflow_dispatch' || !inputs.scalar_performance) &&
+      (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/candidate/'))
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -880,7 +889,9 @@ jobs:
           python3 scripts/check_commit_messages.py "$range"
 
   msvc-generated-c:
-    if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
+    if: >-
+      (github.event_name != 'workflow_dispatch' || !inputs.scalar_performance) &&
+      (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/candidate/'))
     name: MSVC generated C11
     runs-on: windows-2022
     steps:
@@ -993,7 +1004,9 @@ jobs:
         python3 -m unittest discover -s . -p 'test_*.py' -v
 
   sanitizers:
-    if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
+    if: >-
+      (github.event_name != 'workflow_dispatch' || !inputs.scalar_performance) &&
+      (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/candidate/'))
     name: Registered tests (ASan + UBSan + paranoid, ${{ matrix.shard }}/5)
     runs-on: ubuntu-24.04
     # All registered tests take 88 to 108 minutes of test time on a fast
@@ -1114,7 +1127,9 @@ jobs:
           if-no-files-found: error
 
   thread-sanitizer:
-    if: github.event_name != 'workflow_dispatch' || !inputs.scalar_performance
+    if: >-
+      (github.event_name != 'workflow_dispatch' || !inputs.scalar_performance) &&
+      (github.event_name != 'push' || !startsWith(github.ref, 'refs/heads/candidate/'))
     name: Thread kernels (TSan)
     runs-on: ubuntu-24.04
     # Under TSan the concurrency and native-runtime labels take about ten
