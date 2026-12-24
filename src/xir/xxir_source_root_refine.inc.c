@@ -11,6 +11,42 @@
  *   stays fixed, and no unclosed graph fact is published as permission.
  */
 #include "xxir_source_root_types.inc.c"
+/* Whether VALUE comes out of a call through a function value, up to the next
+ * copy of a function. The callee decides the type of such a result. */
+static bool source_root_from_call(SourceContext *ctx, const XrXirFunction *body, uint32_t value) {
+    for (uint32_t step = 0; step < body->instruction_count; ++step) {
+        if (value < body->parameter_count || value - body->parameter_count >= body->instruction_count) return false;
+        const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
+        switch (op->op) {
+        case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: return true;
+        case XR_XIR_INVOKE_RESULT: value = body->parameter_count + (uint32_t)op->immediate; break;
+        case XR_XIR_COPY:
+            if (xr_xir_callable_signature(&ctx->types,op->type)) return false;
+            value = op->args[0]; break;
+        case XR_XIR_TUPLE_FIELD: case XR_XIR_VALUE_TAKE: case XR_XIR_NULLABLE_UNWRAP: value = op->args[0]; break;
+        default: return false;
+        }
+    }
+    return false;
+}
+/* Fixes what INPUT brings into a fixed value. A capture then keeps its type
+ * too, which binds the function that made the closure. What a call returned
+ * cannot be fixed here, so its copy weakens it instead. */
+static bool source_root_lock_input(SourceContext *ctx, uint32_t f, uint32_t input) {
+    const XrXirFunction *body = &ctx->functions[f];
+    SourceFunction *source = &ctx->bodies[f];
+    if (input < body->parameter_count) {
+        if (input < source->root_capture_count) source->root_captures[input] = false;
+        return false;
+    }
+    input -= body->parameter_count;
+    if (input >= body->instruction_count || source->root_values[input].kind == 3) return false;
+    const XrXirInstruction *op = &body->instructions[input];
+    const bool weakens = op->op == XR_XIR_COPY && xr_xir_callable_signature(&ctx->types,op->type) &&
+        source_root_from_call(ctx,body,op->args[0]);
+    source->root_values[input].kind = weakens ? 1 : 3;
+    return !weakens;
+}
 /* Nested identities cannot weaken. A fixed composite freezes its construction
  * dependencies; independent direct reference sites can still retain precision. */
 static bool source_root_lock(SourceContext *ctx, uint32_t f) {
@@ -27,9 +63,8 @@ static bool source_root_lock(SourceContext *ctx, uint32_t f) {
             uint32_t count = table ? op->args[1] : 2;
             for (uint32_t a = 0; a < count; ++a) {
                 uint32_t input = table ? body->operands[op->args[0] + a] : op->args[a];
-                if (input >= body->parameter_count && input - body->parameter_count < body->instruction_count &&
-                    source_root_type(ctx,source_root_operand(ctx,f,input)))
-                    flow[input - body->parameter_count].kind = 3;
+                if (input < body->parameter_count + body->instruction_count &&
+                    source_root_type(ctx,source_root_operand(ctx,f,input))) source_root_lock_input(ctx,f,input);
             }
         }
     }
@@ -45,11 +80,7 @@ static bool source_root_lock(SourceContext *ctx, uint32_t f) {
             for (uint32_t a = 0; a < count; ++a) {
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
                 if (op->op == XR_XIR_PHI && !(a % 2)) continue;
-                uint32_t input = table ? body->operands[op->args[0] + a] : op->args[a];
-                if (input >= body->parameter_count && input - body->parameter_count < body->instruction_count &&
-                    flow[input - body->parameter_count].kind != 3) {
-                    flow[input - body->parameter_count].kind = 3; changed = true;
-                }
+                changed |= source_root_lock_input(ctx,f,table ? body->operands[op->args[0] + a] : op->args[a]);
             }
         }
     }
@@ -195,6 +226,7 @@ struct SourceRootFlow {
     uint32_t *slot_heads;
     SourceRootSlotEdge *slots;
     SourceName **slot_names;
+    bool *slot_fixed; /* Lent somewhere, so it keeps its declared type. */
 };
 #include "xxir_source_root_slots.inc.c"
 static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i) {
@@ -214,6 +246,45 @@ static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i)
     default: return true;
     }
 }
+/* A captured binding is one place in all functions that reach it, and a captured
+ * value has one type on both sides. When one of the functions keeps the type of
+ * the declaration, because it lends the binding or puts the value in one that is
+ * lent, the function that made it and every other closure of it do the same. */
+static bool source_root_fix_capture(SourceContext *ctx, const SourceRootFlow *flow,
+    uint32_t target, uint32_t parameter, bool *changed) {
+    SourceFunction *closure = &ctx->bodies[target];
+    for (uint32_t e = flow->capture_heads[target]; e != UINT32_MAX; e = flow->captures[e].next) {
+        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+        SourceRootCaptureEdge edge = flow->captures[e];
+        const XrXirFunction *caller = &ctx->functions[edge.function];
+        SourceFunction *owner = &ctx->bodies[edge.function];
+        const uint32_t binding = xr_xir_borrowed_binding(caller,
+            caller->operands[caller->instructions[edge.instruction].args[0] + parameter]);
+        const bool fixed = source_root_cell_fixed(ctx,edge.function,binding);
+        if (fixed == !closure->root_captures[parameter]) continue;
+        *changed = true;
+        if (fixed) closure->root_captures[parameter] = false;
+        else if (binding < caller->parameter_count) owner->root_captures[binding] = false;
+        else {
+            owner->root_values[binding - caller->parameter_count].kind = 3;
+            if (!source_root_lock(ctx,edge.function)) return false;
+        }
+    }
+    return true;
+}
+static bool source_root_fix_captures(SourceContext *ctx, const SourceRootFlow *flow) {
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t target = 0; target < ctx->function_count; ++target)
+            for (uint32_t p = 0; p < ctx->bodies[target].root_capture_count; ++p) {
+                XrXirType held = ctx->functions[target].parameters[p];
+                if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+                if (source_root_type(ctx,held) &&
+                    !source_root_fix_capture(ctx,flow,target,p,&changed)) return false;
+            }
+    }
+    return true;
+}
 static bool source_root_prepare(SourceContext *ctx) {
     if (ctx->root_flow) return true;
     SourceRootFlow *flow = source_alloc(ctx,1,sizeof(*flow));
@@ -223,7 +294,6 @@ static bool source_root_prepare(SourceContext *ctx) {
         if (ctx->bodies[f].root_values && !source_root_lock(ctx,f)) return false;
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-            if (ctx->bodies[f].root_values && !source_root_value_bottom(ctx,f,i)) return false;
             const XrXirInstruction *op = &ctx->functions[f].instructions[i];
             if (op->op == XR_XIR_FUNCTION_REF && op->args[1]) {
                 if (count == UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BUDGET,"capture flow count exhausted");
@@ -234,13 +304,7 @@ static bool source_root_prepare(SourceContext *ctx) {
     flow->capture_heads = source_alloc(ctx,ctx->function_count,sizeof(*flow->capture_heads));
     flow->captures = count ? source_alloc(ctx,count,sizeof(*flow->captures)) : NULL;
     if (!flow->capture_heads || (count && !flow->captures)) return false;
-    for (uint32_t f = 0; f < ctx->function_count; ++f) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        flow->capture_heads[f] = UINT32_MAX;
-        XrXirType *parameters = (XrXirType *)ctx->functions[f].parameters;
-        for (uint32_t p = 0; p < ctx->bodies[f].root_capture_count; ++p)
-            if (ctx->bodies[f].root_captures[p] && !source_root_bottom_type(ctx,parameters[p],0,&parameters[p])) return false;
-    }
+    for (uint32_t f = 0; f < ctx->function_count; ++f) flow->capture_heads[f] = UINT32_MAX;
     uint32_t at = 0;
     for (uint32_t f = 0; f < ctx->function_count; ++f)
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
@@ -253,6 +317,14 @@ static bool source_root_prepare(SourceContext *ctx) {
             flow->captures[at] = (SourceRootCaptureEdge){f,i,flow->capture_heads[target]};
             flow->capture_heads[target] = at++;
         }
+    if (!source_root_fix_captures(ctx,flow) || !source_root_fix_slots(ctx,flow)) return false;
+    for (uint32_t f = 0; f < ctx->function_count; ++f) {
+        for (uint32_t i = 0; ctx->bodies[f].root_values && i < ctx->functions[f].instruction_count; ++i)
+            if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_root_value_bottom(ctx,f,i)) return false;
+        XrXirType *parameters = (XrXirType *)ctx->functions[f].parameters;
+        for (uint32_t p = 0; p < ctx->bodies[f].root_capture_count; ++p)
+            if (ctx->bodies[f].root_captures[p] && !source_root_bottom_type(ctx,parameters[p],0,&parameters[p])) return false;
+    }
     ctx->root_flow = flow; return source_root_slots_prepare(ctx);
 }
 static bool source_root_captures(SourceContext *ctx, bool *changed) {

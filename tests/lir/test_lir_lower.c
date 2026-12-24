@@ -337,6 +337,10 @@ static void unsupported(void) {
              "fn tie(keep:fn(Own, escaping fn()->i64), own:Own){keep(own, fn()->i64{return own.n})}\n"
              "tie(fn(own:Own, run:escaping fn()->i64){own.run=run}, Own(fn()->i64{return 0}))\n",
              "proven acyclic allocation layout");
+    rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
+             "fn put(slot:ref fn()->i64, own:Own){slot=fn()->i64{return own.n}}\n"
+             "fn tie(){const own=Own(fn()->i64{return 0})\nvar run=fn()->i64{return 1}\nput(ref run, own)\nown.run=run}\ntie()\n",
+             "proven acyclic allocation layout");
     rejected("class Loop{edges:Array<Link>;init(){this.edges=[]}}\nstruct Link{target:Loop?}\n"
              "const root=Loop()\n", "proven acyclic allocation layout");
 }

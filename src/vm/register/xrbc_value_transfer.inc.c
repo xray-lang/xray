@@ -637,8 +637,13 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         }
         return true;
     case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_CLASS_NEW: case XR_RBC_VALUE_SUM_NEW:
-        for (uint32_t p=0;p<access.count;++p)
-            if (!rbc_value_flow_kept(state,code,code->arguments[access.first+p])) return false;
+        for (uint32_t p=0;p<access.count;++p) {
+            uint32_t field=code->arguments[access.first+p];
+            /* A record has an empty function in a field that is lent out. A
+             * call of it fails at run time. */
+            if (access.operation==XR_RBC_VALUE_RECORD_NEW && rbc_value_flow_empty(state,code,field)) continue;
+            if (!rbc_value_flow_kept(state,code,field)) return false;
+        }
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET: case XR_RBC_VALUE_SUM_TAKE: case XR_RBC_VALUE_SUM_WIDEN:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&

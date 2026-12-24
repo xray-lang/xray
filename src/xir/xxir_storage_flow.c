@@ -1268,7 +1268,8 @@ static bool storage_apply_known(XirStorageFlow *flow, uint32_t site_index, uint3
         uint32_t exit = callee->instruction_count + (uint32_t)outcome;
         uint32_t source = storage_bank_state(flow, site.declaration, exit, p, bank);
         if (source == UINT32_MAX || !storage_cross(flow, (XirStorageCrossFlow){
-            site.declaration, source, function, state.value, record.applications[outcome], bank})) return false;
+            site.declaration, source, function, state.value, record.applications[outcome], bank,
+            bank == XIR_STORAGE_CONTENTS && p >= site.capture_count})) return false;
     }
     return affected && exact ? true : storage_state_relation(flow, function, state, input);
 }
@@ -1306,7 +1307,7 @@ static XrXirStatus storage_opaque_capture(void *opaque, const XirExecutionSite *
             if (actual.environment != UINT32_MAX && actual.environment >= flow->view.application_count)
                 return flow->status = XR_XIR_UNRESOLVED;
             if (!storage_cross(flow, (XirStorageCrossFlow){actual.function, actual.value,
-                query->use.function, query->target, actual.environment, XIR_STORAGE_CONTENTS})) return flow->status;
+                query->use.function, query->target, actual.environment, XIR_STORAGE_CONTENTS, false})) return flow->status;
         }
     }
     return flow->status;

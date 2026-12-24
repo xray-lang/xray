@@ -194,7 +194,7 @@ static XrXirStatus callback_origin_rebind(EffectCheckedRoots *roots) {
     if (status == XR_XIR_OK) CHECK(application != UINT32_MAX);
     /* A grounded numeric cycle retains an application edge on the constructor
      * value while its target visitor extends the application bank. */
-    XirStorageCrossFlow edge = {2, 0, 0, 3, application, XIR_STORAGE_CONTENTS};
+    XirStorageCrossFlow edge = {2, 0, 0, 3, application, XIR_STORAGE_CONTENTS, false};
     view.crossflows = &edge; view.crossflow_count = 1;
     if (status == XR_XIR_OK) status = execution_origins_receive(&effect_context, roots, &view);
     CallbackGrowOracle oracle = {roots, pending, 0};

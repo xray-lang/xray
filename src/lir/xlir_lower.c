@@ -3301,11 +3301,12 @@ static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFun
         XrLirCallableType callable;
         if (parameters[p] < XR_LIR_TYPE_COUNT ||
             xr_lir_callable_type_view(c->module, parameters[p], &callable) != XR_LIR_OK) continue;
-        /* A captured value has no contract of its own: its environment decides. */
+        /* A captured value has no contract of its own: its environment decides.
+         * What a lent variable holds may be kept, so the callee can hand it back. */
         contracts[contract++] = (XrLirFunctionCallableParameter){.parameter=p,
             .contract={.type=parameters[p], .mode=XR_PARAM_READ,
                 .escaping=p < identity->capture_count ? !lower_closure_fact(c, index, p, LOWER_FORMAL_BOUNDED) :
-                    xr_xir_function_parameter_escaping(f, p)}};
+                    lower_moved_ref_formal(c, f, p) || xr_xir_function_parameter_escaping(f, p)}};
     }
     XrLirFunctionSpec spec = {.name = name,
                               .name_length = full_length,

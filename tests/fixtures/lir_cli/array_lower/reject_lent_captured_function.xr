@@ -1,0 +1,9 @@
+fn pure()->i64 { return 7 }
+fn swap(f: ref fn()->i64) { f = pure }
+fn turned(seed:i64)->i64 {
+    var callback = fn()->i64 { return seed }
+    const turn = fn() { swap(ref callback) }
+    turn()
+    return callback()
+}
+print(turned(42))

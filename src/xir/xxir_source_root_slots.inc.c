@@ -36,6 +36,28 @@ static bool source_root_slot_link(SourceContext *ctx, SourceRootFlow *flow,
         ctx->bodies[function].root_values[value - body->parameter_count].kind = 4;
     return true;
 }
+/* A variable of a module that is lent somewhere keeps its declared type, and so
+ * does every place that names it. */
+static bool source_root_fix_slots(SourceContext *ctx, SourceRootFlow *flow) {
+    if (!ctx->slot_count) return true;
+    flow->slot_fixed = source_alloc(ctx,ctx->slot_count,sizeof(*flow->slot_fixed));
+    if (!flow->slot_fixed) return false;
+    for (uint32_t pass = 0; pass < 2; ++pass)
+        for (uint32_t f = 0; f < ctx->function_count; ++f) {
+            const XrXirFunction *body = &ctx->functions[f];
+            SourceRootValue *values = ctx->bodies[f].root_values;
+            if (ctx->bodies[f].checked_library || !values) continue;
+            for (uint32_t i = 0; i < body->instruction_count; ++i) {
+                if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+                const XrXirInstruction *op = &body->instructions[i];
+                if (op->op != XR_XIR_SLOT_PLACE || op->immediate < 0 || (uint64_t)op->immediate >= ctx->slot_count) continue;
+                if (pass && flow->slot_fixed[op->immediate]) values[i].kind = 1;
+                else if (!pass && source_root_cell_fixed(ctx,f,body->parameter_count + i))
+                    flow->slot_fixed[op->immediate] = true;
+            }
+        }
+    return true;
+}
 static bool source_root_slots_prepare(SourceContext *ctx) {
     SourceRootFlow *flow = ctx->root_flow;
     if (!ctx->slot_count) return true;
@@ -89,8 +111,8 @@ static bool source_root_slots(SourceContext *ctx, bool *changed) {
         SourceName *name = flow->slot_names[slot];
         if (!name || !name->inferred || !source_root_type(ctx,name->type) ||
             source_binding_type_fixed(ctx,name,name->type)) continue;
-        XrXirType common = XR_XIR_UNIT;
-        for (uint32_t e = flow->slot_heads[slot]; e != UINT32_MAX; e = flow->slots[e].next) {
+        XrXirType common = flow->slot_fixed[slot] ? name->type : XR_XIR_UNIT;
+        for (uint32_t e = flow->slot_fixed[slot] ? UINT32_MAX : flow->slot_heads[slot]; e != UINT32_MAX; e = flow->slots[e].next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             SourceRootSlotEdge edge = flow->slots[e];
             XrXirType type = source_root_operand(ctx,edge.function,source_root_join_origin(ctx,edge.function,edge.value));

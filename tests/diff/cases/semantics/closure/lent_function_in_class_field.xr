@@ -1,0 +1,104 @@
+// A function in a field of an object can be lent. The callee writes the field,
+// and every other holder of the object sees the function that it leaves there.
+type Op = nosuspend fn(i64) -> i64
+
+fn scaled(k: i64) -> nosuspend fn(i64) -> i64 {
+    return fn(x: i64) -> i64 {
+        return x * k
+    }
+}
+
+fn put(slot: ref nosuspend fn(i64) -> i64, k: i64) {
+    slot = scaled(k)
+}
+
+fn wrap(slot: ref nosuspend fn(i64) -> i64) {
+    const old = slot
+    slot = fn(x: i64) -> i64 {
+        return old(x) + 1
+    }
+}
+
+fn step(slot: ref nosuspend fn(i64) -> i64, n: ref i64) -> i64 {
+    n += 14
+    slot = scaled(n)
+    return n + 100
+}
+
+class Base {
+    f: nosuspend fn(i64) -> i64
+
+    init(f: escaping nosuspend fn(i64) -> i64) {
+        this.f = f
+    }
+
+    grow() {
+        wrap(ref this.f)
+    }
+}
+
+class Sub extends Base {
+    name: string
+    n: i64
+    g: (nosuspend fn(i64) -> i64)?
+
+    init(name: string) {
+        super(scaled(2))
+        this.name = name
+        this.n = 0
+        this.g = null
+    }
+}
+
+class Holder {
+    list: Array<nosuspend fn(i64) -> i64>
+
+    init() {
+        this.list = [scaled(1), scaled(2)]
+    }
+}
+
+fn flip(slot: ref (nosuspend fn(i64) -> i64)?, k: i64) {
+    if (slot == null) {
+        slot = scaled(k)
+    } else {
+        slot = null
+    }
+}
+
+nosuspend fn plain(x: i64) -> i64 {
+    return x
+}
+
+fn fields() {
+    const s = Sub("s")
+    s.grow()
+    s.grow()
+    print((s.f)(5), s.name)
+    put(ref s.f, 7)
+    print((s.f)(5))
+    print(step(ref s.f, ref s.n), s.n, (s.f)(2))
+    put(ref s.f, 7)
+    for (i in 0..3) {
+        wrap(ref s.f)
+    }
+    print((s.f)(1))
+    const same = s
+    s.f = plain
+    wrap(ref s.f)
+    print((s.f)(1), (same.f)(4))
+    flip(ref s.g, 4)
+    const g = s.g ?? scaled(0)
+    print(g(2), s.g == null)
+    flip(ref s.g, 4)
+    print(s.g == null)
+}
+
+fn parts() {
+    const h = Holder()
+    put(ref h.list[1], 9)
+    print(h.list[0](1), h.list[1](1))
+}
+
+fields()
+parts()

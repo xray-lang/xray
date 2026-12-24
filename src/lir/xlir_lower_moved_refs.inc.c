@@ -25,7 +25,7 @@ static XrLirType lower_moved_contents(const Lower *c, XrXirType contents) {
     XrLirType payload = lower_type(c, contents);
     XrLirTypeView shape;
     if (lir_inline_scalar(payload) || xr_lir_internal_fixed_array_type(c->module, payload) ||
-        xr_lir_inline_aggregate_type(c->module, payload)) return payload;
+        xr_lir_inline_aggregate_type(c->module, payload) || xr_lir_function_owner_type(c->module, payload)) return payload;
     return xr_lir_type_view(c->module, payload, &shape) == XR_LIR_OK && (shape.kind == XR_LIR_TYPE_SUM ||
         (shape.kind == XR_LIR_TYPE_NULLABLE && !lower_managed_type(c, payload))) ? payload : XR_LIR_TYPE_INVALID;
 }
