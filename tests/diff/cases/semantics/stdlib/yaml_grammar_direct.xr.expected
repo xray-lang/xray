@@ -53,6 +53,7 @@ rejected InvalidSyntax 1:23
 [null, null, null, null, "nULL"]
 [true, true, false, "yes", "tRUE"]
 [123, 5, 0, 31, 15, "1_0"]
+["0X1F", "0O17", "+0x1F", "-0x1F", "-0o17", "0b1"]
 [1.0, 0.5, -1500.0, 1000.0, "1e", "1.2.3", "2024-01-02"]
 [.inf, -.inf, .inf, ".nAN", "+.nan"]
 "9223372036854775808"
@@ -67,6 +68,12 @@ document "third"
 document null
 document null
 rejected
+{"a": {"b": [1, 2]}, "c": {"b": [1, 2]}, "d": [{"b": [1, 2]}, {"b": [1, 2]}]}
+accepted
+MaxDepthExceeded 256:14 maximum nesting depth exceeded
+accepted
+AliasLimitExceeded 6:45 aliases repeat more than 1000000 nodes
+accepted
 {"a": [1, 2], "b": null, "c": "x", "d": 4}
 InvalidSyntax 1:4
 UndefinedAlias 2:4

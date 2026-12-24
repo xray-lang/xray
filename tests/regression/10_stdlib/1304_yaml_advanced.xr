@@ -130,26 +130,31 @@ fn test_octal_numbers() throws(YamlError) {
 
 @test
 fn test_prefixed_integer_bounds() throws(YamlError) {
-    const values = yaml.parse("maxHex: +0x7FFFFFFFFFFFFFFF\nminHex: -0X8000000000000000\n" +
-        "maxOctal: 0o777777777777777777777\nminOctal: -0O1000000000000000000000")
+    const values = yaml.parse("maxHex: 0x7FFFFFFFFFFFFFFF\nmaxOctal: 0o777777777777777777777")
     const max = 9223372036854775807
-    const min = -max - 1
     expectEqual(getInt(values, "maxHex"), max)
-    expectEqual(getInt(values, "minHex"), min)
     expectEqual(getInt(values, "maxOctal"), max)
-    expectEqual(getInt(values, "minOctal"), min)
+}
+
+// The core schema has neither a sign nor an upper-case marker here.
+@test
+fn test_other_prefixed_scalars_are_text() throws(YamlError) {
+    const values = yaml.parse("plus: +0x1F\nminus: -0x1F\nupperHex: 0X1F\nupperOctal: 0O17")
+    expectEqual(getStr(values, "plus"), "+0x1F")
+    expectEqual(getStr(values, "minus"), "-0x1F")
+    expectEqual(getStr(values, "upperHex"), "0X1F")
+    expectEqual(getStr(values, "upperOctal"), "0O17")
 }
 
 @test
 fn test_non_integer_prefixed_scalars_keep_their_text() throws(YamlError) {
     const values = yaml.parse("badHex: 0x1g\nbadOctal: 0o078\nnoDigits: 0x\n" +
-        "unicode: 0x1春\ntooHigh: 0x8000000000000000\ntooLow: -0o1000000000000000000001")
+        "unicode: 0x1春\ntooHigh: 0x8000000000000000")
     expectEqual(getStr(values, "badHex"), "0x1g")
     expectEqual(getStr(values, "badOctal"), "0o078")
     expectEqual(getStr(values, "noDigits"), "0x")
     expectEqual(getStr(values, "unicode"), "0x1春")
     expectEqual(getStr(values, "tooHigh"), "0x8000000000000000")
-    expectEqual(getStr(values, "tooLow"), "-0o1000000000000000000001")
 }
 
 // ===== String that looks like hex but is not =====

@@ -24,6 +24,7 @@ fn dump(value: YamlValue) -> string {
 
 fn kindName(kind: YamlErrorKind) -> string {
     return match (kind) {
+        YamlErrorKind.AliasLimitExceeded => "AliasLimitExceeded",
         YamlErrorKind.InvalidMapping => "InvalidMapping",
         YamlErrorKind.InvalidScalar => "InvalidScalar",
         YamlErrorKind.InvalidSyntax => "InvalidSyntax",
@@ -117,6 +118,7 @@ show("[null, Null, NULL, ~, , ]")
 show("[null, Null, NULL, ~, nULL]")
 show("[true, True, FALSE, yes, tRUE]")
 show("[0123, +5, -0, 0x1F, 0o17, 1_0]")
+show("[0X1F, 0O17, +0x1F, -0x1F, -0o17, 0b1]")
 show("[1., .5, -1.5e3, 1e3, 1e, 1.2.3, 2024-01-02]")
 show("[.inf, -.INF, +.Inf, .nAN, +.nan]")
 show("9223372036854775808")
@@ -138,6 +140,31 @@ showAll("---\na: |\n  x\n  ---\n  y\n---\n- 2\n...\n# note\nthird")
 showAll("---\n---\n")
 showAll("--- &a 1\n--- *a\n")
 showAll("")
+
+// An alias stands for the whole value, so it counts against the depth of the
+// document, and all of them against the number of nodes they may add.
+fn chain(first: string, links: i64, width: i64) -> string {
+    var text = "a0: &a0 ${first}\n"
+    for (var i = 1; i <= links; i++) {
+        text += "a${i}: &a${i} [" + "*a${i - 1}, ".repeat(width - 1) + "*a${i - 1}]\n"
+    }
+    return text
+}
+fn showFirstMistake(text: string) {
+    const read = yaml.parseReport(text)
+    if (len(read.diagnostics) == 0) {
+        print("accepted")
+        return
+    }
+    const first = read.diagnostics[0]
+    print("${kindName(first.kind)} ${first.line}:${first.column} ${first.message}")
+}
+show("a: &x {b: [1, 2]}\nc: *x\nd: [*x, *x]\n")
+showFirstMistake(chain("[1]", 254, 1))
+showFirstMistake(chain("[1]", 255, 1))
+showFirstMistake(chain("[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", 4, 10))
+showFirstMistake(chain("[1, 1, 1, 1, 1, 1, 1, 1, 1, 1]", 20, 10))
+showFirstMistake("- &x a\n" + "- *x\n".repeat(3000))
 
 // parseReport reads on after a mistake.
 const report = yaml.parseReport("a: [1, 2\nb: *none\nc:\n  \"x\" y\n  z: 1\nd: 4\n")

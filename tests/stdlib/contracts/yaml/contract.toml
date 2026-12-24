@@ -17,6 +17,8 @@ intentional_semantic_changes = [
   "the value domain is the typed YamlValue enum (null/bool/int/float/string/binary/sequence/mapping/tagged/alias), wider than JSON",
   "parse failures raise typed YamlError; unsupported features are typed errors, never silently coerced to string/Json",
   "parse is always strict; the strict parameter and parseStrict are gone, and any node can be the document",
+  "hexadecimal and octal integers are written 0x and 0o without a sign, as in the core schema of YAML 1.2",
+  "the aliases of a document may add at most a million nodes and no depth beyond the limit; the excess is AliasLimitExceeded or MaxDepthExceeded",
   "stringify raises YamlError for a value nested deeper than parse accepts and for a mapping with unequal keys and values",
   "JSON interop is an explicit, fallible conversion rather than an implicit lossy projection",
 ]
