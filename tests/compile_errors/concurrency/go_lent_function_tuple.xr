@@ -1,0 +1,16 @@
+// The task would change a variable of the main program: the callee puts a
+// function that does so into the tuple that it borrows.
+var counter = 0
+fn count() -> i64 {
+    counter += 1
+    return counter
+}
+fn ready() -> i64 { return 7 }
+fn replace(pair: ref (fn() -> i64, i64)) { pair = (count, 2) }
+fn work() -> i64 {
+    var pair = (ready, 1)
+    replace(ref pair)
+    const (run, _) = pair
+    return run()
+}
+go work()
