@@ -43,6 +43,7 @@ typedef struct {
     /* Managed inlining still excludes Cell and Ref storage, Slice loans and an
      * entry block with parameters. */
     bool cells_or_refs, slices, entry_parameters;
+    enum { INLINE_LOOPS_UNKNOWN, INLINE_LOOPS_KEEP, INLINE_LOOPS_EXPAND } loops;
 } InlineFunction;
 typedef struct { uint32_t function; size_t next; } InlineGraphFrame;
 typedef struct {
@@ -387,6 +388,29 @@ static bool inline_block_in_loop(const XrLirLoopReads *loops, uint32_t block) {
         if (loops->inside[(size_t)l * (loops->block_count + 1) + block]) return true;
     return false;
 }
+/* Whether a loop of the function has a call that this pass expands. A copy of
+ * the function would have that call as it was before, and would pay for it in
+ * every round of the loop to save the one call of the function. */
+static bool inline_expands_in_loop(Inliner *c, uint32_t function) {
+    InlineFunction *info = &c->info[function];
+    if (info->loops != INLINE_LOOPS_UNKNOWN) return info->loops == INLINE_LOOPS_EXPAND;
+    info->loops = INLINE_LOOPS_KEEP;
+    bool calls = false;
+    for (size_t e = info->first; e < info->first + info->count; ++e) calls |= c->info[c->edges[e]].eligible;
+    XrLirLoopReads loops = {0};
+    if (!calls || inline_caller_blocked(c, info) ||
+        xr_lir_loop_reads(c->input, (XrLirFunction){c->input, function}, &loops) != XR_LIR_OK) loops.loop_count = 0;
+    for (uint32_t block = 0; loops.loop_count && block < info->view.block_count; ++block) {
+        if (!inline_block_in_loop(&loops, block + 1)) continue;
+        const XrLirBlockView view = inline_block_view(c, function, block + 1);
+        for (uint32_t n = 0; n < view.instruction_count; ++n) {
+            const XrLirInstructionView v = inline_view(c, function, block + 1, n);
+            if (v.op == XR_LIR_CALL && c->info[v.callee].eligible) info->loops = INLINE_LOOPS_EXPAND;
+        }
+    }
+    xr_lir_loop_reads_free(&loops);
+    return info->loops == INLINE_LOOPS_EXPAND;
+}
 /* Managed inlining expands only calls inside a natural loop of the caller.
  * That is where removing a call pays; elsewhere a call runs once per entry,
  * while each expansion copies the callee and threads every surviving owner
@@ -414,6 +438,7 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
             if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
+            if (b->owner->managed && inline_expands_in_loop(b->owner, v.callee)) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&
                 inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS) {

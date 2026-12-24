@@ -213,6 +213,37 @@ static void test_structure(void) {
     m = inline_and_retire(make_twice(2)); XrLirModule *folded = NULL; OK(xr_lir_sccp(m, &folded)); xr_lir_module_destroy(m);
     CHECK(run_function(folded, 0, NULL, 0) == 31);
 }
+/* Counts to three through `step`, starting at zero. */
+static void counted_calls(XrLirModule *m, XrLirFunction f, XrLirFunction step) {
+    XrLirType type = XR_LIR_I64;
+    XrLirBlock entry = test_block(m, f, NULL, 0), loop = test_block(m, f, &type, 1);
+    XrLirBlock body = test_block(m, f, NULL, 0), done = test_block(m, f, NULL, 0);
+    OK(xr_lir_set_entry(m, f, entry));
+    XrLirValue zero = test_constant(m, entry, type, 0), limit = test_constant(m, entry, type, 3), i;
+    test_branch(m, entry, loop, &zero, 1); OK(xr_lir_block_parameter(m, loop, 0, &i));
+    XrLirValue more = test_binary(m, loop, XR_LIR_ICMP, i, limit, XR_LIR_LT);
+    conditional(m, loop, more, (XrLirEdge){body, NULL, 0}, (XrLirEdge){done, NULL, 0});
+    XrLirValue next = call_value(m, body, step, i);
+    test_branch(m, body, loop, &next, 1);
+    test_return(m, done, i);
+}
+/* The calls of an inner loop go away before those of a loop around it: a copy
+ * of `inner` in the loop of `outer` would still call `step` in every round. */
+static void test_managed_inner_loop_first(void) {
+    XrLirModule *m = NULL, *out = NULL; OK(xr_lir_module_create(NULL, &m)); XrLirType type = XR_LIR_I64;
+    XrLirFunction outer = test_function(m, "outer", NULL, 0, type), inner = test_function(m, "inner", &type, 1, type);
+    XrLirFunction step = test_function(m, "step", &type, 1, type);
+    counted_calls(m, outer, inner); counted_calls(m, inner, step);
+    XrLirBlock b = test_block(m, step, NULL, 0); OK(xr_lir_set_entry(m, step, b));
+    XrLirValue n; OK(xr_lir_function_parameter(m, step, 0, &n));
+    test_return(m, b, test_binary(m, b, XR_LIR_ADD, n, test_constant(m, b, type, 1), XR_LIR_PREDICATE_NONE));
+    OK(xr_lir_module_finish(m, NULL));
+    OK(xr_lir_inline_managed(m, &out));
+    CHECK(out && calls_to(out, 0, 2) == 1 && calls_to(out, 0, 3) == 0 && calls_to(out, 1, 3) == 0);
+    xr_lir_module_destroy(m);
+    OK(xr_lir_verify(out, NULL));
+    CHECK(run_function(out, 0, NULL, 0) == 3);
+}
 static void test_managed_candidates(void) {
     XrLirModule *m = make_twice(2), *out = NULL;
     OK(xr_lir_inline_managed(m, &out));
@@ -319,7 +350,7 @@ static void emit_c(XrLirModule *m, const char *path) {
 }
 int main(int argc, char **argv) {
     if (argc == 1) {
-        test_structure(); test_managed_candidates(); test_noreturn_and_api(); test_owned_metadata();
+        test_structure(); test_managed_candidates(); test_managed_inner_loop_first(); test_noreturn_and_api(); test_owned_metadata();
         const char *names[] = {"twice", "growth", "later", "nested", "mutual", "oversized"};
         const uint64_t answers[] = {31, 440, 47, 12, 6, 41};
         for (size_t i = 0; i < 6; ++i) {
