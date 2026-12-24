@@ -408,6 +408,74 @@ static void accept_pair(XrtManagedHeader *listener, XrtBoundClass connection,
     }
 }
 
+/* Listens on one address of one family, as an unrelated process would. A port
+ * that another socket already has answers an invalid socket. */
+typedef enum OccupantAddress { OCCUPANT_LOOPBACK, OCCUPANT_WILDCARD, OCCUPANT_LOOPBACK_V6 } OccupantAddress;
+
+static xr_socket_t occupy_port(OccupantAddress where, uint16_t port) {
+    const bool ipv6 = where == OCCUPANT_LOOPBACK_V6;
+    struct sockaddr_in address4 = {.sin_family=AF_INET,.sin_port=htons(port),
+        .sin_addr.s_addr=htonl(where == OCCUPANT_WILDCARD ? INADDR_ANY : INADDR_LOOPBACK)};
+    struct sockaddr_in6 address6 = {.sin6_family=AF_INET6,.sin6_port=htons(port)};
+    CHECK(inet_pton(AF_INET6, "::1", &address6.sin6_addr) == 1);
+    CHECK(xr_winsock_init() == 0);
+    xr_socket_t occupant = socket(ipv6 ? AF_INET6 : AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    CHECK(occupant != XR_INVALID_SOCKET);
+    const struct sockaddr *address = ipv6 ? (const struct sockaddr *)&address6 : (const struct sockaddr *)&address4;
+    if (bind(occupant, address, (ListenerLength)(ipv6 ? sizeof(address6) : sizeof(address4))) != 0 ||
+        listen(occupant, 8) != 0) xr_os_connect_close(&occupant);
+    return occupant;
+}
+
+/* A listener that asks for any port receives one that nobody else listens on,
+ * in either family. Otherwise the older listener takes the connections made to
+ * its address, and an accept waits forever. Systems that hand ports out in
+ * order reach the occupants, which sit just after the port given last. */
+static void ephemeral_port_is_unshared(OccupantAddress where) {
+    enum { OCCUPANTS = 16, LISTENERS = 2 * OCCUPANTS, ROUNDS = 4 };
+    unsigned occupied = 0;
+    for (unsigned round = 0; round < ROUNDS; ++round) {
+        xr_socket_t occupants[OCCUPANTS], listeners[LISTENERS];
+        uint16_t ports[OCCUPANTS] = {0}, last = 0;
+        xr_socket_t probe = XR_INVALID_SOCKET;
+        CHECK(xr_os_listener_open(0, 8, false, &probe, &last) && last);
+        xr_os_connect_close(&probe);
+        for (unsigned i = 0; i < OCCUPANTS; ++i) {
+            const unsigned port = last + 1u + i;
+            occupants[i] = port > UINT16_MAX ? XR_INVALID_SOCKET : occupy_port(where, (uint16_t)port);
+            if (occupants[i] == XR_INVALID_SOCKET) continue;
+            ports[i] = (uint16_t)port;
+            ++occupied;
+        }
+        for (unsigned i = 0; i < LISTENERS; ++i) {
+            uint16_t port = 0;
+            listeners[i] = XR_INVALID_SOCKET;
+            CHECK(xr_os_listener_open(0, 8, false, &listeners[i], &port) && port);
+            for (unsigned held = 0; held < OCCUPANTS; ++held) CHECK(port != ports[held]);
+        }
+        for (unsigned i = 0; i < LISTENERS; ++i) xr_os_connect_close(&listeners[i]);
+        for (unsigned i = 0; i < OCCUPANTS; ++i) xr_os_connect_close(&occupants[i]);
+    }
+    CHECK(occupied);
+}
+
+/* A requested port that an IPv4 listener has is refused. Both families of a
+ * dual-stack listener are claimed together, or it receives nothing by IPv4. */
+static void requested_port_is_unshared(void) {
+    xr_socket_t probe = XR_INVALID_SOCKET, occupant = XR_INVALID_SOCKET, second = XR_INVALID_SOCKET;
+    uint16_t port = 0, bound = 0;
+    for (unsigned round = 0; round < 16 && occupant == XR_INVALID_SOCKET; ++round) {
+        CHECK(xr_os_listener_open(0, 8, true, &probe, &port) && port);
+        xr_os_connect_close(&probe);
+        occupant = occupy_port(OCCUPANT_WILDCARD, port);
+    }
+    CHECK(occupant != XR_INVALID_SOCKET);
+    CHECK(!xr_os_listener_open(port, 8, false, &second, &bound) && second == XR_INVALID_SOCKET && !bound);
+    xr_os_connect_close(&occupant);
+    CHECK(xr_os_listener_open(port, 8, false, &second, &bound) && bound == port);
+    xr_os_connect_close(&second);
+}
+
 static void accept_run(void *context) {
     (void)context;
     XrtBillingOwner *billing = NULL;
@@ -875,6 +943,12 @@ XR_FUNC void test_published_listener(const XrtLocationOwner *locations) {
 }
 
 XR_FUNC void test_native_listener(const XrtLocationOwner *locations) {
+    ephemeral_port_is_unshared(OCCUPANT_LOOPBACK);
+    ephemeral_port_is_unshared(OCCUPANT_WILDCARD);
+    if (ipv6_available()) {
+        ephemeral_port_is_unshared(OCCUPANT_LOOPBACK_V6);
+        requested_port_is_unshared();
+    }
     for (unsigned stop_at = 0; stop_at <= 1; ++stop_at)
         listener_run_probe(locations, stop_at);
     XrtExecutionFailure failure = {0};

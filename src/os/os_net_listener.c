@@ -39,23 +39,69 @@ static xr_socket_t listener_dual_socket(void) {
     return XR_INVALID_SOCKET;
 }
 
-static bool listener_bind(xr_socket_t descriptor, bool dual, uint16_t requested_port,
-    int backlog, uint16_t *bound_port) {
-    struct sockaddr_in ipv4 = {.sin_family=AF_INET,.sin_port=htons(requested_port)};
-    struct sockaddr_in6 ipv6 = {.sin6_family=AF_INET6,.sin6_port=htons(requested_port)};
+static bool listener_bind_port(xr_socket_t descriptor, bool dual, uint16_t port) {
+    struct sockaddr_in ipv4 = {.sin_family=AF_INET,.sin_port=htons(port)};
+    struct sockaddr_in6 ipv6 = {.sin6_family=AF_INET6,.sin6_port=htons(port)};
     const struct sockaddr *address = dual ? (const struct sockaddr *)&ipv6 : (const struct sockaddr *)&ipv4;
     XrListenerAddressLength length = (XrListenerAddressLength)(dual ? sizeof(ipv6) : sizeof(ipv4));
-    if (xr_socket_set_nonblocking(descriptor) != 0 ||
-        bind(descriptor, address, length) != 0 || listen(descriptor, backlog) != 0) return false;
+    return bind(descriptor, address, length) == 0;
+}
+
+/* The port a bound socket holds, or 0 when the system does not name one. */
+static uint16_t listener_bound_port(xr_socket_t descriptor, bool dual) {
     struct sockaddr_storage bound = {0};
-    length = (XrListenerAddressLength)sizeof(bound);
-    if (getsockname(descriptor, (struct sockaddr *)&bound, &length) != 0) return false;
-    uint16_t port;
-    if (dual && bound.ss_family == AF_INET6 && (size_t)length >= sizeof(ipv6))
-        port = ntohs(((const struct sockaddr_in6 *)&bound)->sin6_port);
-    else if (!dual && bound.ss_family == AF_INET && (size_t)length >= sizeof(ipv4))
-        port = ntohs(((const struct sockaddr_in *)&bound)->sin_port);
-    else return false;
+    XrListenerAddressLength length = (XrListenerAddressLength)sizeof(bound);
+    if (getsockname(descriptor, (struct sockaddr *)&bound, &length) != 0) return 0;
+    if (dual && bound.ss_family == AF_INET6 && (size_t)length >= sizeof(struct sockaddr_in6))
+        return ntohs(((const struct sockaddr_in6 *)&bound)->sin6_port);
+    if (!dual && bound.ss_family == AF_INET && (size_t)length >= sizeof(struct sockaddr_in))
+        return ntohs(((const struct sockaddr_in *)&bound)->sin_port);
+    return 0;
+}
+
+#ifdef XR_OS_MACOS
+/* macOS gives a dual-stack socket a port without looking at IPv4 listeners.
+ * Another process on 127.0.0.1 or on the IPv4 wildcard can already have the
+ * port, and it then takes the connections made to 127.0.0.1 while an accept
+ * here waits forever. An IPv4 socket never receives such a port, so one claims
+ * the port first and holds it until the dual-stack socket has it as well. */
+static bool listener_bind_dual(xr_socket_t descriptor, uint16_t requested_port) {
+    enum { PORT_ATTEMPTS = 1024 };
+    /* A port chosen here must be free on ::1 too, which SO_REUSEADDR ignores.
+     * A requested port keeps it, so a server can restart on its own port. */
+    if (!requested_port && xr_socket_set_reuseaddr(descriptor, false) != 0) return false;
+    for (int attempt = 0; attempt < PORT_ATTEMPTS; ++attempt) {
+        xr_socket_t claim = listener_socket(AF_INET);
+        if (claim == XR_INVALID_SOCKET) return false;
+        const uint16_t port = listener_bind_port(claim, false, requested_port) ? listener_bound_port(claim, false) : 0;
+        const bool bound = port && listener_bind_port(descriptor, true, port);
+        const int error = errno;
+        (void)xr_closesocket(claim);
+        if (bound) return true;
+        if (requested_port || !port || error != EADDRINUSE) return false;
+        /* Ports go out in order, and ended IPv6 connections can keep thousands
+         * in a row. An IPv6 socket receives the first one after them, so the
+         * next claim starts there. */
+        xr_socket_t skip = xr_os_exec_stream_socket(AF_INET6);
+        if (skip == XR_INVALID_SOCKET) return false;
+        (void)listener_bind_port(skip, true, 0);
+        (void)xr_closesocket(skip);
+    }
+    return false;
+}
+#endif
+
+static bool listener_bind(xr_socket_t descriptor, bool dual, uint16_t requested_port,
+    int backlog, uint16_t *bound_port) {
+    if (xr_socket_set_nonblocking(descriptor) != 0) return false;
+#ifdef XR_OS_MACOS
+    const bool bound = dual ? listener_bind_dual(descriptor, requested_port) :
+        listener_bind_port(descriptor, false, requested_port);
+#else
+    const bool bound = listener_bind_port(descriptor, dual, requested_port);
+#endif
+    if (!bound || listen(descriptor, backlog) != 0) return false;
+    const uint16_t port = listener_bound_port(descriptor, dual);
     if (!port || (requested_port && requested_port != port)) return false;
     *bound_port = port;
     return true;
