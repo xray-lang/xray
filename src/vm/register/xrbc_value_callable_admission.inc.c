@@ -187,6 +187,8 @@ static bool rbc_value_function_new_valid(const XrRbcModule *module,const XrRbcVa
         receiver->parameter_count != callee->parameter_count + callee->aggregate_parameter_count ||
         access.count!=callee->capture_count+(callee->state_capture && !environment) ||
         !rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),callee->callable)) return false;
+    if (rbc_sendable_signature(module,rbc_value_signature(module,code,access.result)) &&
+        !rbc_worker_callback_entry(module,entry)) return false;
     const uint32_t *values=rbc_value_arguments(code,access);
     for (uint32_t p=0;p<callee->capture_count;++p)
         if (!rbc_value_capture_valid(module,code,function,values[p],callee->captures[p],environment,p)) return false;

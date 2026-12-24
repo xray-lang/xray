@@ -636,8 +636,13 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         }
         c_format(c,"    v%" PRIu32 " = (XrtFunction){&xrl_entry_%" PRIu32 ", ",v->result,v->callee);
         if (state_context) {
-            c_text(c, "(uintptr_t)");
+            /* A function that any worker may run reads constants only, through
+             * the view of the modules that all workers have. */
+            XrLirCallableType signature;
+            const bool sendable = c_callable_type(c, v->type, &signature) && (signature.flags & XR_LIR_CALLABLE_SENDABLE);
+            c_text(c, sendable ? "(uintptr_t)xrt_module_worker_view(" : "(uintptr_t)(");
             c_value(c, v->operands[0]);
+            c_text(c, ")");
         } else if (v->operand_count) c_format(c, "(uintptr_t)&xrl_env_%" PRIu32, v->result);
         else c_text(c, "0");
         c_text(c,", NULL};\n");
