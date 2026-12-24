@@ -256,15 +256,22 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
         !type->dynamic_owners && home->owner_count==type->owned_count && (!destination || (!home->parameter && home->offset!=SIZE_MAX &&
             (!home->owner_count || home->first_owner<code->homes->frame.slot_count)));
 }
+static uint32_t rbc_value_signature(const XrRbcModule *,const XrRbcValueCode *,uint32_t);
+static bool rbc_sendable_signature(const XrRbcModule *module, uint32_t signature) {
+    return signature && signature <= module->callable_type_count &&
+        (module->callable_types[signature - 1].flags & (XRT_VALUE_C_ABI | XRT_VALUE_SENDABLE)) == XRT_VALUE_SENDABLE;
+}
+/* Any worker may run a sendable function value, so it shares neither a
+ * mutable variable nor a function that is tied to its own worker. */
 static bool rbc_worker_callback_entry(const XrRbcModule *module, const XrRbcCallableEntry *entry) {
     if (!entry || entry->kind != XR_RBC_CALLABLE_ENTRY_CODE || entry->physical_function >= module->function_count)
         return false;
     const XrRbcFunction *target = &module->functions[entry->physical_function];
-    if (target->state_capture || !target->callable || target->callable > module->callable_type_count ||
-        (module->callable_types[target->callable - 1].flags & XR_LIR_CALLABLE_C_ABI)) return false;
+    if (!rbc_sendable_signature(module, target->callable)) return false;
     for (uint32_t p = 0; p < target->capture_count; ++p)
-        if (target->captures[p].kind != XR_RBC_CALLABLE_SCALAR || target->captures[p].type != XR_POD_I64)
-            return false;
+        if (target->captures[p].kind == XR_RBC_CALLABLE_BINDING ||
+            (target->captures[p].kind == XR_RBC_CALLABLE_FUNCTION &&
+             !rbc_sendable_signature(module, target->captures[p].type + 1u))) return false;
     return true;
 }
 
@@ -390,7 +397,8 @@ static bool rbc_generator_new_valid(const XrRbcModule *module, const XrRbcValueC
 static bool rbc_task_captures_valid(const XrRbcFunction *worker) {
     for (uint32_t p = 0; p < worker->capture_count; ++p)
         if (worker->captures[p].kind != XR_RBC_CALLABLE_SCALAR && worker->captures[p].kind != XR_RBC_CALLABLE_HOME &&
-            worker->captures[p].kind != XR_RBC_CALLABLE_REFERENCE) return false;
+            worker->captures[p].kind != XR_RBC_CALLABLE_REFERENCE && worker->captures[p].kind != XR_RBC_CALLABLE_FUNCTION)
+            return false;
     return true;
 }
 static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode *caller,
@@ -441,16 +449,8 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         XrtValueKind kind = rbc_value_kind(module, callee, param);
         if (kind == XRT_VALUE_FUNCTION) {
             const XrLirValueHome *incoming = rbc_value_home(caller, args[p]);
-            if (a.window || !incoming || incoming->type != home->type) return false;
-            if (incoming->parameter) {
-                const XrtValueImage *image = xr_rbc_module_value_image(module);
-                if (incoming->parameter > caller->parameter_count || !caller->parameters ||
-                    caller->parameters[incoming->parameter - 1] != args[p] ||
-                    incoming->parameter - 1 < function->capture_count ||
-                    !rbc_callable_parameter_owned(module, function, incoming->parameter - 1) ||
-                    !image || !image->types || !home->type || home->type > image->type_count ||
-                    !(image->types[home->type - 1].flags & XRT_VALUE_SENDABLE)) return false;
-            }
+            if (a.window || !incoming || incoming->type != home->type ||
+                !rbc_sendable_signature(module, rbc_value_signature(module, callee, param))) return false;
         }
         if (kind == XRT_VALUE_CLASS && (a.window & ~(uint32_t)XR_RBC_SPAWN_MAIN) &&
             xrt_value_image_net_storage(xr_rbc_module_value_image(module), home->type)) return false;

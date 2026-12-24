@@ -82,7 +82,10 @@ static XrtManagedStatus rbc_value_function_new(const XrRbcModule *module,XrRbcSt
         } else if (access.count) {
             const XrRbcRegister *state=rbc_value_register(stack,activation,activation->code->arguments[access.first]);
             if (!state || !state->state) return XRT_MANAGED_ARGUMENT;
-            binding.environment=(uintptr_t)state->state;
+            /* A function that any worker may run reads constants only, through
+             * the view of the modules that all workers have. */
+            binding.environment=(uintptr_t)(rbc_sendable_signature(module,rbc_value_signature(module,activation->code,
+                access.result)) ? xrt_module_worker_view(state->state) : state->state);
         }
         return rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.result},&binding);
     }

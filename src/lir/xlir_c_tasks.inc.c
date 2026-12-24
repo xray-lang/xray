@@ -1561,28 +1561,16 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     c_text(c, step ? "}};\n}\n" : "};\n}\n");
 }
 
-/* A function value that this function did not construct. Only its own
- * signature says whether another worker may run it. */
-static bool c_task_forwarded_function(const LirC *c, uint32_t value) {
-    const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    const XrLirInstructionView *made;
-    while ((made = xr_lir_internal_value_definition(f, value)) &&
-        (made->op == XR_LIR_FUNCTION_WEAKEN || made->op == XR_LIR_VALUE_RETAIN)) value = made->operands[0];
-    return !made || made->op != XR_LIR_FUNCTION_REF;
-}
-
 /* The tagged arguments of V, whose operands from FIRST on have TYPES. */
 static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint32_t first, uint32_t count,
     const XrLirType *types) {
     c_text(c, "(const XrtTaskArgument[]){");
     const XrLirModule *module = c->request->module;
     for (uint32_t a = 0; a < count; ++a) {
-        const uint32_t operand = v->operands[first + a];
         XrLirType sent = xr_lir_channel_element(module, types[a], true), received = xr_lir_channel_element(module, types[a], false);
         if (a) c_text(c, ", ");
         if (xr_lir_task_callable_argument(c->request->module, types[a])) {
-            c_format(c, "{.kind=%s, %s.as.function=(const XrtFunction[]){", c_task_forwarded_function(c, operand) ?
-                "XRT_TASK_ARGUMENT_FORWARDED_FUNCTION" : "XRT_TASK_ARGUMENT_FUNCTION",
+            c_format(c, "{.kind=XRT_TASK_ARGUMENT_FUNCTION, %s.as.function=(const XrtFunction[]){",
                 c_argument_consumed(c, v, first + a) ? ".moved=true, " : "");
             c_passed_argument(c, v, types[a], first + a);
             c_text(c, "}}");

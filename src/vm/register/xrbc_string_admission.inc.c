@@ -24,7 +24,6 @@ typedef struct RbcValueEdgeState {
     RbcSpillState value;
     /* For a function value, who keeps its environment. */
     uint8_t storage;
-    bool worker_function;
     uint64_t environments;
 } RbcValueEdgeState;
 typedef struct RbcStringAdmission {
@@ -540,11 +539,8 @@ static bool rbc_string_merge(RbcStringAdmission *to, const RbcStringAdmission *f
     const XrRbcValueCode *typed=xr_rbc_module_value_code(from->module,(uint32_t)(from->function-from->module->functions));
     for (uint32_t v=1;to_functions && v<=typed->value_count;++v) {
         RbcFunctionFlow a=to_functions[v],b=from_functions[v],merged={0};
-        if (a.storage && b.storage) {
-            merged.storage=a.storage>b.storage ? a.storage : b.storage;
-            merged.worker_function = a.worker_function && b.worker_function;
-        }
-        if (merged.storage!=a.storage || merged.worker_function!=a.worker_function) { to_functions[v]=merged; *changed=true; }
+        if (a.storage && b.storage) merged.storage=a.storage>b.storage ? a.storage : b.storage;
+        if (merged.storage!=a.storage) { to_functions[v]=merged; *changed=true; }
         uint64_t mask = rbc_environment_value(to, v), joined = mask | rbc_environment_value(from, v);
         if (merged.storage && joined != mask) { rbc_environment_value_define(to, v, joined); *changed = true; }
     }
@@ -815,14 +811,9 @@ static XrRbcStatus rbc_string_graph_build(RbcStringGraph *g) {
     for (uint32_t p=0;functions && p<typed->parameter_count;++p) {
         uint32_t value=typed->parameters[p];
         if (rbc_value_function(g->work.module,typed,value,false)) {
-            uint32_t signature = rbc_value_signature(g->work.module, typed, value);
             bool owned = rbc_callable_parameter_owned(g->work.module, f, p) ||
                 rbc_value_c_function(g->work.module, typed, value);
-            bool transferable = p >= f->capture_count && owned &&
-                signature && signature <= g->work.module->callable_type_count &&
-                (g->work.module->callable_types[signature - 1].flags & XRT_VALUE_SENDABLE);
-            functions[value] = (RbcFunctionFlow){
-                .storage=owned ? RBC_CLOSURE_OWNED : RBC_CLOSURE_BORROWED, .worker_function=transferable};
+            functions[value] = (RbcFunctionFlow){.storage=owned ? RBC_CLOSURE_OWNED : RBC_CLOSURE_BORROWED};
         }
     }
     bool split = rbc_callable_split_formals(g->work.module, f);
