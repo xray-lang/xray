@@ -2792,6 +2792,7 @@ static XrXirStatus effect_check_component(EffectCheckBuild *build, const uint32_
         roots->node[node].queued = false;
         bool changed = effect_check_evaluate(roots, node);
         changed |= effect_module_evaluate(build, node);
+        if (build->status != XR_XIR_OK) return build->status;
         changed |= effect_callback_loans_evaluate(build,node);
         if (build->status != XR_XIR_OK) return build->status;
         if (!changed) continue;
