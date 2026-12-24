@@ -1,0 +1,2 @@
+--> 16:1
+`go` cannot start this function: what it runs is not known, and it may use variables of the main program
