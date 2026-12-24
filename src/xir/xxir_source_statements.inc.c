@@ -115,8 +115,7 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
         if (!source_loop_label_allowed(ctx,node,ctx->loop,source_while_stmt_form(ctx, node).label)) return false;
         return source_loop(ctx, node, source_while_stmt_form(ctx, node).condition, source_while_stmt_form(ctx, node).body, NULL);
     case XR_HIR_NODE_FOR_IN: return source_for_in(ctx, node);
-    case XR_HIR_NODE_UPDATE:
-        return source_is_step(node) ? source_increment(ctx, node) : source_fail_syntax(ctx, node, "statement");
+    case XR_HIR_NODE_ASSIGN: case XR_HIR_NODE_UPDATE: return source_assignment(ctx, node);
     case XR_HIR_NODE_BREAK: case XR_HIR_NODE_CONTINUE: return source_loop_exit(ctx, node);
     case XR_HIR_NODE_FUNCTION: return top ? source_repl_function_binding(ctx,node) : source_nested_function(ctx,node);
     case XR_HIR_NODE_TYPE:
@@ -128,7 +127,7 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
     case XR_HIR_NODE_BIND: return source_binding(ctx, node, top);
     case XR_HIR_NODE_DESTRUCTURE:
         return source_is_destructure_binding(node) ? source_destructure_binding(ctx,node,top) :
-            source_tuple_assignment(ctx,node);
+            source_assignment(ctx,node);
     case XR_HIR_NODE_EVALUATE: {
         SourceValue value; SourceNode *expr=source_only(ctx, node);
         bool spawn = source_is(expr, XR_HIR_NODE_GO) && !source_go_expr_form(ctx, expr).thread;
@@ -143,12 +142,8 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
                     "Bind and await it, use scope, or explicitly discard with '_ = go'");
             return true;
         }
-        bool appended = false;
-        if (!source_string_append_statement(ctx, expr, &appended)) return false;
-        if (appended) return true;
-        if (!source_is(expr, XR_HIR_NODE_MATCH)) return expression(ctx,expr,&value);
-        SourceExpression match = {.syntax = expr, .statement = true};
-        return source_expression_in(ctx, &match, (SourceExpectedType){0}, &value);
+        SourceExpression whole = {.syntax = expr, .statement = true};
+        return source_expression_in(ctx, &whole, (SourceExpectedType){0}, &value);
     }
     case XR_HIR_NODE_THROW: return source_throw(ctx,node);
     case XR_HIR_NODE_YIELD: return source_generator_yield(ctx,node,top);
@@ -223,7 +218,7 @@ static bool statement(SourceContext *ctx, SourceNode *node, bool top) {
     bool temporary = node && !ctx->returned &&
         (source_is(node, XR_HIR_NODE_BIND) ||
          source_is(node, XR_HIR_NODE_DESTRUCTURE) ||
-         source_is(node, XR_HIR_NODE_EVALUATE) || source_is_step(node) ||
+         source_is(node, XR_HIR_NODE_EVALUATE) || source_is_assignment(node) ||
          source_is(node, XR_HIR_NODE_RETURN) || source_is(node, XR_HIR_NODE_THROW) || source_is(node, XR_HIR_NODE_YIELD));
     SourceFullExpression parent=ctx->bodies[ctx->function].expression;
     bool ok=(!temporary || source_full_expression(ctx,node,parent,true)) && source_statement_body(ctx,node,top);

@@ -1,0 +1,26 @@
+--> 5:1 E0207
+prefix ++/-- not supported, use postfix form (x++, x--)
+
+--> 6:1 E0207
+prefix ++/-- not supported, use postfix form (x++, x--)
+
+--> 7:16 E0207
+prefix ++/-- not supported, use postfix form (x++, x--)
+
+--> 8:14 E0207
+postfix ++/-- can only be used as a standalone statement or for-step
+
+--> 9:8 E0207
+postfix ++/-- can only be used as a standalone statement or for-step
+
+--> 10:8 E0207
+postfix ++/-- can only be used as a standalone statement or for-step
+
+--> 11:26 E0207
+prefix ++/-- not supported, use postfix form (x++, x--)
+
+--> 12:26 E0207
+postfix ++/-- can only be used as a standalone statement or for-step
+
+--> 15:13 E0207
+postfix ++/-- can only be used as a standalone statement or for-step

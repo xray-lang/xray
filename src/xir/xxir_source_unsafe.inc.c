@@ -33,6 +33,7 @@ static bool source_unsafe_value(SourceContext *ctx,SourceNode *node,uint32_t fun
 static bool source_unsafe_expression(SourceContext *ctx,SourceNode *node,
     SourceExpectedType expected,SourceValue *value) {
     SourceNode *block=source_only(ctx, node);
+    const bool dropped=ctx->active_expression->statement;
     if (!block || !source_is_block(block))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"unsafe requires a lexical block");
     if (ctx->depth>=128 || ctx->bodies[ctx->function].unsafe_depth==UINT32_MAX)
@@ -46,7 +47,10 @@ static bool source_unsafe_expression(SourceContext *ctx,SourceNode *node,
     for (int i=0;ok && i<source_block_form(ctx, block).count;++i) {
         SourceNode *part=source_block_form(ctx, block).statements[i];
         bool tail=i+1==source_block_form(ctx, block).count && source_is(part, XR_HIR_NODE_EVALUATE);
-        ok=tail?source_expression(ctx,source_only(ctx, part),expected,value):statement(ctx,part,false);
+        if (tail) {
+            SourceExpression last={.syntax=source_only(ctx, part),.statement=dropped};
+            ok=source_expression_in(ctx,&last,expected,value);
+        } else ok=statement(ctx,part,false);
     }
     --ctx->bodies[function].unsafe_depth;--ctx->bodies[function].lexical_depth;--ctx->depth;
     ctx->locals=locals;ctx->scope=scope;

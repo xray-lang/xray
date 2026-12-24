@@ -190,10 +190,8 @@ static XrHirTypeId known_type(HirTyper *t, XrHirTypeId declared, HirKnown known)
 /* The layers of a value that its own conversions made. */
 static uint32_t present_layers(HirTyper *t, XrHirId node) {
     uint32_t layers = 0;
-    for (;; node = child_of(t, node, node_at(t, node)->kind == XR_HIR_NODE_ASSIGN)) {
+    for (;; node = child_of(t, node, 0)) {
         const XrHirNode *row = node_at(t, node);
-        if (row->kind == XR_HIR_NODE_ASSIGN)
-            continue;
         if (row->kind != XR_HIR_NODE_CONVERT || !xr_hir_pool_is(t->tree, row->type, XR_XIR_TYPE_NULLABLE))
             return layers;
         ++layers;

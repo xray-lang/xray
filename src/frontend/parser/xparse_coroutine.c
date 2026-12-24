@@ -588,7 +588,7 @@ static AstNode *parse_select_arm(Parser *parser) {
         xr_parser_error_at_current(parser, arrow_error);
         return NULL;
     }
-    AstNode *body = xr_parser_match(parser, TK_LBRACE) ? xr_parse_block(parser) : xr_parse_expression(parser);
+    AstNode *body = xr_parser_match(parser, TK_LBRACE) ? xr_parse_block(parser) : xr_parse_unvalued(parser);
     if (!body || !xr_parser_healthy(parser)) return NULL;
     AstNode *arm = xr_ast_select_case(parser->compiler_session, name, channel, value, body, kind, line);
     if (arm) arm->column = column;

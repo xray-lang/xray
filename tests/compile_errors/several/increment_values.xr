@@ -1,0 +1,16 @@
+// `++` and `--` follow a name, and only as a statement or as the whole step
+// of a `for`.
+var i = 0
+var items = [1, 2, 3]
+++i
+--i
+var before = ++i
+var after = i++
+print(i--)
+items[i++] = 4
+for (var n = 0; n < 3; ++n) { print(n) }
+for (var n = 0; n < 3; (n++)) { print(n) }
+fn returned() -> i64 {
+    var n = 0
+    return n++
+}

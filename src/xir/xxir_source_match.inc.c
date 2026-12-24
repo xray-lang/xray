@@ -158,6 +158,12 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
 /* The arms of a match that stands as a statement are statements as well. */
 static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpectedType expected, bool result_required,
     SourceValue *value) {
+    if (source_is_assignment(node) || (source_is(node, XR_HIR_NODE_POISON) && !result_required)) {
+        *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}};
+        if (result_required)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0207: an assignment gives no value, and this arm of the `match` needs one");
+        return statement(ctx,node,false);
+    }
     if (!source_is_block(node)) {
         SourceExpression self={.syntax=node,.statement=!result_required};
         if (!source_expression_in(ctx, &self, expected, value)) return false;

@@ -194,8 +194,8 @@ XR_FUNC AstNode *xr_parse_unary(Parser *parser);
 XR_FUNC AstNode *xr_parse_binary(Parser *parser, AstNode *left);
 XR_FUNC AstNode *xr_parse_variable(Parser *parser);
 XR_FUNC AstNode *xr_parse_bare_lambda(Parser *parser, AstNode *parameter);
-XR_FUNC AstNode *xr_parse_assignment(Parser *parser, AstNode *left);
-XR_FUNC AstNode *xr_parse_compound_assignment(Parser *parser, AstNode *left);
+/* An expression, or an assignment, where nothing takes the value. */
+XR_FUNC AstNode *xr_parse_unvalued(Parser *parser);
 XR_FUNC AstNode *xr_parse_call_expr(Parser *parser, AstNode *callee);
 XR_FUNC AstNode *xr_parse_call_with_types(Parser *, AstNode *, XrTypeRef **, int);
 XR_FUNC AstNode *xr_parse_call_argument(Parser *parser);

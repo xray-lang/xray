@@ -81,6 +81,7 @@ export fn update(value: i64, up: bool) -> i64 {
     return copy
 }
 
+fn replaceHits(value:i64)->i64 { hits = value; return value }
 export fn calculate(kind:i64, left:i64, right:i64) throws(Error)->i64 {
     if (kind == 32) { return alpha.failEvent<string>("error"+" payload") }
     if (kind == 33) {
@@ -130,13 +131,16 @@ export fn calculate(kind:i64, left:i64, right:i64) throws(Error)->i64 {
     if (kind == 17) { return ~left }
     if (kind == 18) {
         hits = left
-        hits /= (hits = right)
+        hits /= replaceHits(right)
         return hits
     }
     return hits
 }
 fn operand()->i64 { hits++; return hits }
 print(operand() - operand(), hits, calculate(3, -7, 3), calculate(4, -7, 3), -(-7))
+
+fn replaced(value:ref i64, next:i64)->i64 { value = next; return next }
+fn replacedText(value:ref string, next:string)->string { value = next; return next }
 
 fn bitControl()->i64 {
     var bits = 85
@@ -146,7 +150,8 @@ fn bitControl()->i64 {
     bits <<= 1
     bits >>= 2
     var order = 8
-    const returned = (order <<= (order = 1))
+    order <<= replaced(ref order, 1)
+    const returned = order
     var arith = 40
     arith += 2
     arith -= 7
@@ -158,7 +163,7 @@ fn bitControl()->i64 {
 fn compoundText()->string {
     var text = "a"
     const before = text
-    text += (text = "b")
+    text += replacedText(ref text, "b")
     text += text
     return before + text
 }
@@ -166,7 +171,7 @@ print(operand() << operand(), hits, ~0, -7 >> 1, 1 << 64, bitControl(), compound
 
 fn conditionalText(flag:bool)->string {
     var text = "a"
-    const selected = flag ? (text = "b") : (false ? "bad" : (text = "c"))
+    const selected = flag ? replacedText(ref text, "b") : (false ? "bad" : replacedText(ref text, "c"))
     return text + selected
 }
 fn conditionalBump() { hits++ }
@@ -408,7 +413,8 @@ fn replacePair()->i64 {
     return 41
 }
 pair.value=replacePair()
-const assigned=(pair.label="assigned")
+pair.label="assigned"
+const assigned=pair.label
 var structTrace=0
 fn structField(n:i64)->i64 { structTrace=structTrace*10+n; return n }
 struct Ordered { first:i64; second:i64 }

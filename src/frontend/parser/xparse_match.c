@@ -548,9 +548,9 @@ static AstNode *parse_match_arm(Parser *parser) {
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
     } else {
-        // The separating comma terminates an expression body.
+        // The separating comma terminates a body without braces.
         do {
-            body = xr_parse_expression(parser);
+            body = xr_parse_unvalued(parser);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
     }

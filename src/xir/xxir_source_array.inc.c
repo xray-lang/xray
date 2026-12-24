@@ -347,15 +347,14 @@ static bool source_array_get(SourceContext *ctx, SourceNode *node, SourceNode *r
         source_array_get_values(ctx,node,array,at,member,value);
 }
 static bool source_array_set_values(SourceContext *ctx,SourceNode *node,SourceValue *args,
-    const XrXirTypedPlaceAction *action,SourceValue *value) {
+    const XrXirTypedPlaceAction *action) {
     const XrNativeMemberDeclaration *member=source_array_member(ctx,node,"set");
     if(!member||member->operation!=XR_NATIVE_OPERATION_ARRAY_SET)return false;
     uint32_t before=ctx->bodies[ctx->function].count;
-    if(!source_recipe_group(ctx,(XrXirInstruction){action->operation,action->type,{0},{0},0,{0}},args,3,NULL)||
-        !source_hir_place_emitted(ctx,action,NULL,before)||!source_array_member_reference(ctx,node,member)||
-        !source_array_call_signature(ctx,node,&(SourceNativeCallShape){args[0].type,
-            (XrXirType[]){args[1].type,args[2].type},2},XR_XIR_UNIT))return false;
-    *value=args[2];return true;
+    return source_recipe_group(ctx,(XrXirInstruction){action->operation,action->type,{0},{0},0,{0}},args,3,NULL)&&
+        source_hir_place_emitted(ctx,action,NULL,before)&&source_array_member_reference(ctx,node,member)&&
+        source_array_call_signature(ctx,node,&(SourceNativeCallShape){args[0].type,
+            (XrXirType[]){args[1].type,args[2].type},2},XR_XIR_UNIT);
 }
 #include "xxir_source_byte_array.inc.c"
 #include "xxir_source_library_members.inc.c"

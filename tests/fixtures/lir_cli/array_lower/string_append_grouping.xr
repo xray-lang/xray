@@ -53,15 +53,10 @@ fn call_suffix() -> string {
     return text
 }
 
-fn rebound() -> string {
-    var text = "before"
-    text = (text + (text = "again"))
-    return text
-}
-
 fn used_result() -> string {
     var text = "before"
-    const result = (text = (text + "after"))
+    text = (text + "after")
+    const result = text
     print(result)
     return text
 }
@@ -71,5 +66,4 @@ print(assignment(4))
 print(grouped_assignment(4))
 print(observed_length(4))
 print(call_suffix())
-print(rebound())
 print(used_result())

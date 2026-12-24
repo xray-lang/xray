@@ -182,6 +182,11 @@ static bool source_is_constant(const SourceContext *ctx, const SourceNode *node)
 static bool source_is_destructure_binding(const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_DESTRUCTURE) && node->row.flags & XR_HIR_FLAG_DECLARES;
 }
+/* What stores to a place and gives no value. */
+static bool source_is_assignment(const SourceNode *node) {
+    return source_is(node, XR_HIR_NODE_ASSIGN) || source_is(node, XR_HIR_NODE_UPDATE) ||
+        (source_is(node, XR_HIR_NODE_DESTRUCTURE) && !source_is_destructure_binding(node));
+}
 static bool source_is_variant_pattern(const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_VARIANT_SHAPE) && !(node->row.flags & XR_HIR_FLAG_PATH);
 }

@@ -17,7 +17,7 @@ receiver
 delta
 -- increment is compound assignment --
 0
--- chained assignment is right associative --
-chain
+-- two names take one value that is made once --
+shared
 9
 9

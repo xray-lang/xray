@@ -1931,7 +1931,7 @@ This is a requirement rather than a conservative preference. Differential testin
 
 **E4 (short-circuit points)**: `&&`, `||`, `??`, `?:`, `?.` and `?[` are **all** of the language's short-circuit points. No other operand is ever conditionally skipped.
 
-**E5 (assignment)**: `place = rhs` evaluates the place's location subexpressions (receiver, or array expression → index expression) → `rhs` → the store. Place before value, as in C# and Java, and unlike Rust.
+**E5 (assignment)**: `place = rhs` evaluates the place's location subexpressions (receiver, or array expression → index expression) → `rhs` → the store. Place before value, as in C# and Java, and unlike Rust. An assignment is a statement and gives no value (§3.4).
 
 **Array value and writable receivers**: reading `a[index]` or read-only `a.get(index)` first takes a logical value snapshot of the receiver, then evaluates index, then checks bounds against that snapshot and copies the element. A call inside index may rebind a without changing this read's snapshot. A `ref` method or index assignment instead binds the root place once, without reading its Array value or establishing exclusive access yet. After every argument, or index and RHS, has been evaluated, exclusive access is established to the binding's **current value**. If an argument or the RHS rebinds the same root, mutation applies to the new value and bounds use its new length.
 
@@ -1997,7 +1997,6 @@ Full precedence table (highest → lowest; operators at the same level share ass
 | 4 | `\|\|` | left | logical OR (short-circuit) |
 | 3 | `??` | left | null coalescing |
 | 2 | `? :` | right | ternary |
-| 1 | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` | right | assignment and compound assignment |
 | 0 | `,` (only in `match` multi-value arms, argument lists, etc.) | — | not a real operator |
 
 
@@ -2159,9 +2158,10 @@ var v = nullable_expr ?? default_value
 
 <!-- xr-source:grammar 004-3-expressions-grammar-03 -->
 ```ebnf
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
+Assignment ::= AssignLValue '=' Expression
+            |  CompoundLValue CompoundOp Expression
+            |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 AssignLValue ::= Identifier | MemberAccess | IndexAccess
-TupleAssignStmt ::= '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 TupleAssignTarget ::= Identifier | '_'
 CompoundLValue ::= Identifier | MemberAccess
 CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
@@ -2170,7 +2170,8 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 <!-- /xr-source -->
 
 **Semantics**:
-- Assignment is an **expression**; its result is the assigned value (chainable: `a = b = 0`). Array assignment saves a logical copy. The destination and expression result each retain their value obligations; the result must not borrow an element slot that can later be overwritten. An implementation may reuse the already owned right-hand result. All fallible ownership acquisition precedes the store commit; the replaced value is released afterwards. Failure does not undo earlier right-hand side effects.
+- **A1 (an assignment is a statement)** An assignment or compound assignment stores once and gives no value; parentheses do not make it an expression. It may stand by itself, be the initializer or the step of a `for`, or be the body of a `match` arm when the value of that `match` is not used. Every other position is a compile error (`E0207`): the chain `a = b = c`, the initial value `var n = (a += 3)`, `return (a = b)`, the condition `if (ok = true)`, the argument `f((n = 1))`, the returned expression of a closure `(x) => n = x`, and an arm that has to give the value of its `match`. Two names take one value in two statements: `b = make()`, then `a = b`.
+- **A2 (order of the store)** An Array assignment saves a logical copy. All fallible ownership acquisition precedes the store commit; the replaced value is released afterwards. Failure does not undo earlier right-hand side effects.
 - `x op= y` is equivalent to `x = x op y`, but each subexpression of `x` is evaluated exactly once (important: `obj.f += 1` does not call `f`'s getter twice, and `mk().f += 1` calls `mk()` once). For the full ordering see §3.0 E6.
 - **Compound assignment does not accept an index target**: `a[i] += v` is a compile error; write `a[i] = a[i] + v`. Plain assignment `a[i] = v` is unaffected.
 - Cannot assign to a `const` (compile error `E0303`).
@@ -2612,7 +2613,8 @@ var identity = fn<T>(x: T) -> T { return x }     // generic
 <!-- xr-source:grammar 004-3-expressions-grammar-15 -->
 ```ebnf
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ```
 <!-- /xr-source -->
 
@@ -2632,7 +2634,7 @@ var result = match (x) {
 
 **Semantics**:
 - Matches top-down, taking the first successful arm.
-- All arm expressions must yield the same type (or a union).
+- All arm expressions must yield the same type (or a union). When the value of the `match` is not used, its arms give no value, and an arm body may also be an assignment (§3.4 A1).
 - **Exhaustiveness**: for enum scrutinees (ADT and simple enums), the compiler enforces exhaustiveness. Otherwise it is not enforced, and an unmatched value at runtime throws a fatal panic (`E0442`).
 - Once unguarded patterns cover all possible values, no further arm is allowed. The sole exception is a final unguarded `_` on its own after explicit variant patterns alone cover a named enum. This arm still undergoes name resolution, type, ownership and effect checks. If variants are added later, values unmatched by earlier arms reach this arm.
 - For pattern details see [§6](#6-patterns).
@@ -2728,6 +2730,7 @@ Xray statements are separated by `\n` or `;`; the trailing `;` is optional in mo
 <!-- xr-source:grammar 005-4-statements-grammar-01 -->
 ```ebnf
 ExprStmt ::= Expression (';' | LineBreak)
+AssignStmt ::= Assignment (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 ```
@@ -2736,7 +2739,7 @@ Block    ::= '{' Statement* '}'
 <!-- xr-source:example 005-4-statements-example-001 -->
 ```xray
 foo()                  // expression statement
-x = 1                  // assignment expression as a statement
+x = 1                  // assignment statement; produces no value
 x++                    // increment statement; produces no expression value
 {                      // block
     var y = 2
@@ -2805,8 +2808,8 @@ There is no `do-while` form.
 <!-- xr-source:grammar 005-4-statements-grammar-04 -->
 ```ebnf
 ForStmt ::= LoopLabel? 'for' '(' ForInit? ';' Expression? ';' ForStep? ')' Block
-ForInit ::= VarDecl | Expression
-ForStep ::= Expression | Identifier ('++' | '--')
+ForInit ::= VarDecl | Assignment | Expression
+ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 ```
 <!-- /xr-source -->
 
@@ -2917,7 +2920,8 @@ The body cannot access the container through another path or change its length. 
 <!-- xr-source:grammar 005-4-statements-grammar-08 -->
 ```ebnf
 MatchStmt ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ```
 <!-- /xr-source -->
 
@@ -2941,7 +2945,7 @@ match (action) {
 ```
 <!-- /xr-source -->
 
-`match` may serve as either a statement or an expression (see §3.13); when used as an expression, the arm body must be a single expression or end with one as the last expression of a block.
+`match` may serve as either a statement or an expression (see §3.13); when used as an expression, the arm body must be a single expression or end with one as the last expression of a block. As a statement, its arm body may also be an assignment, such as `1 => n = 2` (§3.4 A1).
 
 For pattern details see [§6](#6-patterns).
 
@@ -5077,7 +5081,7 @@ Waiting on a child that ended `Cancelled` makes the waiter itself enter cancella
 
 Ordinary calls propagate business errors by default. `try? expr` converts a business error to `null`. `try! expr` raises a panic carrying the original error. The expressions act on business errors.
 
-Each expression covers the entire following non-assignment expression, bounded by parentheses, argument separators and statement endings. Combine `try?` with `??` as `(try? expr) ?? fallback`.
+Each expression covers the entire following expression, bounded by parentheses, argument separators and statement endings. Combine `try?` with `??` as `(try? expr) ?? fallback`.
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run
@@ -7018,7 +7022,7 @@ Strings do not support integer indexing or the slice operator; use `s.runes().nt
 
 `Array<T>` is a growable value type whose element type is copyable and storable. Assignment, saved parameters, index reads and returns preserve logical copies; shared backing does not permit mutation of other copies. Storage alone does not require comparison, hashing or string conversion; each corresponding method has its own admission contract.
 
-The first owned-array execution subset freezes `len(array: Array<T>) -> i64`, read-only `get(index: i64) -> T`, `ref set(index: i64, value: T) -> ()`, `ref push(value: T) -> ()`, array literals and the index expressions in §3.4/§3.11. The set method returns unit; an index-assignment expression returns the converted right-hand T. len itself does not allocate; reads/copies can reach retention limits; construction and mutation can fail for budget, allocation or retention limits. Both set and push can relocate element storage when detaching shared backing.
+The first owned-array execution subset freezes `len(array: Array<T>) -> i64`, read-only `get(index: i64) -> T`, `ref set(index: i64, value: T) -> ()`, `ref push(value: T) -> ()`, array literals and the index expressions in §3.4/§3.11. The set method returns unit; an index assignment gives no value. len itself does not allocate; reads/copies can reach retention limits; construction and mutation can fail for budget, allocation or retention limits. Both set and push can relocate element storage when detaching shared backing.
 
 Read-only get and indexing follow the value-receiver snapshot rule in §3.0: take the Array logical snapshot before evaluating index; an index that rebinds the variable cannot cause a late read of its current value. Ref set/push instead bind the root place once. Only after all arguments finish do they establish exclusive access to the binding's current value, check bounds, detach, mutate and write back. If an argument rebinds that root, the operation applies to the new value; set checks its new length. `a.push(a[0])` is valid and independently owns its element result before push. Failure publishes no partial array and preserves the pre-commit logical value; earlier argument effects and rebinding are not rolled back.
 
@@ -8216,7 +8220,7 @@ The dead-argument transfer of §7.3 currently covers Array parameters whose elem
 
 A cross-allocation-domain write must not plant the current execution domain’s sensitive identities in a foreign copyable container. The existing budgeted admission traversal summarizes actual Cell, Function, Class and Task identities during the same visits, without an uncharged type walk or a second value walk; Error follows its actual enum backing and active payload. For an identity-bearing write, Array SET/PUSH, standalone struct SET and every foreign copyable ancestor on a field/index path obtain storage owned by the current admission domain, even for unique backing with spare capacity. Cell/Class retain identity semantics and their original domain authority. Pure scalar/String aggregates keep their available in-place paths; a pure String write into unique foreign spare storage still allocates nothing. Preparation, copying, peak storage and cumulative costs use the existing ledgers; failure preserves old values and aliases. Unique SET relocation transfers the prepared replacement slot, publishes the complete new value, then runs old-slot release callbacks; cleanup allocates nothing. This protects the covered sensitive write edges, without establishing complete cross-domain Task closure, arbitrary Source graph reachability or universal cycle handling.
 
-GET and index reads return independently owned elements and preserve the receiver value selected before evaluating the index. SET, index writes and PUSH first bind a supported root, evaluate arguments in order, then resolve that binding's current Array; an RHS that rebinds the root changes the target value. `a.push(a[0])` is valid. Bounds strictly require `0 <= index < len`; failure produces E0430 with the signed index and observed length, including the existing sticky initialization-failure behavior. Set/push return unit. An index-assignment expression returns an independent logical copy of its converted RHS, with fallible result retention completed before commit. Failure does not commit the mutation or undo earlier argument effects. Len borrows the receiver and reads length with bounded constant work, without allocation or element traversal. GET's transitive admission of nested function elements can allocate bounded scratch.
+GET and index reads return independently owned elements and preserve the receiver value selected before evaluating the index. SET, index writes and PUSH first bind a supported root, evaluate arguments in order, then resolve that binding's current Array; an RHS that rebinds the root changes the target value. `a.push(a[0])` is valid. Bounds strictly require `0 <= index < len`; failure produces E0430 with the signed index and observed length, including the existing sticky initialization-failure behavior. Set/push return unit, and an index assignment gives no value. Failure does not commit the mutation or undo earlier argument effects. Len borrows the receiver and reads length with bounded constant work, without allocation or element traversal. GET's transitive admission of nested function elements can allocate bounded scratch.
 
 An escaped Array owns the TypeArena and backing lifetime needed for reading, copying and release after the originating call, Instance and Program host handles are gone. Pure arrays do not retain Program code merely for type metadata. Pure arrays may pass by value between Instances of one Program; different arenas reject even matching numeric type IDs. Function elements still require their real live execution gate; wrapping them in Array grants no call authority. New detach/growth storage is charged to the receiving Instance's current physical allocation domain; existing storage remains charged to its original domain. Admission, element relocation and call work obey cumulative budgets. Final release returns physical storage to its actual owner without recursive destruction proportional to nesting depth.
 
@@ -9013,7 +9017,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0204` | `XR_ERR_SYN_UNCLOSED_PAREN` | unclosed parenthesis |
 | `E0205` | `XR_ERR_SYN_UNCLOSED_BRACE` | unclosed brace |
 | `E0206` | `XR_ERR_SYN_UNCLOSED_BRACKET` | unclosed bracket |
-| `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | invalid assignment target or form |
+| `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | invalid assignment target or form, or an assignment used as a value |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | expression statement has no effect; its result is discarded (see §1.2.1) |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
 
@@ -9270,10 +9274,7 @@ TypeList    ::= Type (',' Type)*
 
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-03 -->
 ```ebnf
-Expression ::= AssignExpr
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
-AssignOp   ::= '=' | '+=' | '-=' | '*=' | '/=' | '%='
-            |  '&=' | '|=' | '^=' | '<<=' | '>>='
+Expression ::= TernaryExpr
 TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 NullCoalesceExpr ::= LogicOrExpr ('??' LogicOrExpr)*
 LogicOrExpr ::= LogicAndExpr ('||' LogicAndExpr)*
@@ -9336,7 +9337,8 @@ FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ReturnType?
 // use `fn(p: T) -> R { ... }` or annotate the binding (`var f: fn(T) -> R = ...`) instead.
 ComptimeExpr ::= 'comptime' (Expression | Block)
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ArgList ::= CallArg (',' CallArg)* ','?
 CallArg ::= NamedCallArg | PositionalCallArg | '...' Expression | '_'
 NamedCallArg ::= Identifier ':' ArgumentValue
@@ -9384,6 +9386,7 @@ ArrayPatternItem ::= Identifier | '_' | '..' Identifier?
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-05 -->
 ```ebnf
 Statement ::= ExprStmt
+           |  AssignStmt
            |  IncDecStmt
            |  VarDecl
            |  ConstDecl
@@ -9422,6 +9425,7 @@ Statement ::= ExprStmt
 // expression + the new line's first token can begin one + not inside '(' / '[')
 // is normative; see §1.2.1 for the full definition.
 ExprStmt ::= Expression (';' | LineBreak)
+AssignStmt ::= Assignment (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 IfStmt    ::= 'if' '(' Expression ')' Block ('else' 'if' '(' Expression ')' Block)* ('else' Block)?

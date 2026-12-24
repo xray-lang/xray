@@ -25,6 +25,11 @@ fn argument(document: Document, reject: bool) throws(Fault) -> string {
     return "target"
 }
 
+fn replace(state: ref State, next: Document) -> string {
+    state = State(next)
+    return state.document.headers[0]
+}
+
 fn exercise() {
     const old = Document(["old"])
     const next = Document(["next"])
@@ -38,7 +43,7 @@ fn exercise() {
     } catch (Fault.Rejected) {
         print("caught")
     }
-    state.document.headers.push((state = State(next)).document.headers[0])
+    state.document.headers.push(replace(ref state, next))
     state.document.headers.push("new target")
     print(len(prior))
     print(len(alias.headers))

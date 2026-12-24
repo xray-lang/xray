@@ -4,11 +4,13 @@ fn sum(a: i64, b: i64) -> i64 { return a + b }
 fn clear(y: ref i64?) -> i64 { y = null; return 0 }
 fn binary() -> i64 {
     var y: i64? = null
-    return (y = mark())! + y
+    y = mark()
+    return y! + y
 }
 fn ordered() -> i64 {
     var y: i64? = null
-    return sum((y = mark())!, y)
+    y = mark()
+    return sum(y!, y)
 }
 fn saved() -> i64 {
     var y: i64? = 7

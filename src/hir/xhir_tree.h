@@ -84,8 +84,6 @@ typedef enum XrHirNodeClass {
     X(SPREAD, EXPRESSION, "spread")                  /* value */ \
     X(AGGREGATE, EXPRESSION, "aggregate")            /* type, field values; first member row */ \
     X(VARIANT, EXPRESSION, "variant")                /* variant, field values; first member row */ \
-    X(ASSIGN, EXPRESSION, "assign")                  /* place, value */ \
-    X(UPDATE, EXPRESSION, "update")                  /* place, value built from HELD */ \
     X(HELD, EXPRESSION, "held")                      /* the node that evaluated the value once */ \
     X(PROJECT, EXPRESSION, "project")                /* value; element ordinal */ \
     X(MATCH, EXPRESSION, "match")                    /* value, arms */ \
@@ -100,6 +98,8 @@ typedef enum XrHirNodeClass {
     X(TRY, EXPRESSION, "try")                        /* value */ \
     X(BLOCK, STATEMENT, "block")                     /* statements */ \
     X(EVALUATE, STATEMENT, "evaluate")               /* value */ \
+    X(ASSIGN, STATEMENT, "assign")                   /* place, value */ \
+    X(UPDATE, STATEMENT, "update")                   /* place, value built from HELD */ \
     X(BIND, STATEMENT, "bind")                       /* [initial value]; definition */ \
     X(DESTRUCTURE, STATEMENT, "destructure")         /* value, then a BIND, ASSIGN, DESTRUCTURE or zero for each element */ \
     X(IF, STATEMENT, "if")                           /* condition, then, [else] */ \

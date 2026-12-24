@@ -86,12 +86,7 @@ TypeArgs    ::= '<' Type (',' Type)* '>'
 
 TypeList    ::= Type (',' Type)*
 
-Expression ::= AssignExpr
-
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
-
-AssignOp   ::= '=' | '+=' | '-=' | '*=' | '/=' | '%='
-            |  '&=' | '|=' | '^=' | '<<=' | '>>='
+Expression ::= TernaryExpr
 
 TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 
@@ -187,7 +182,8 @@ ComptimeExpr ::= 'comptime' (Expression | Block)
 
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
 
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 
 ArgList ::= CallArg (',' CallArg)* ','?
 
@@ -238,6 +234,7 @@ ArrayPattern ::= '[' (ArrayPatternItem (',' ArrayPatternItem)* ','?)? ']'
 ArrayPatternItem ::= Identifier | '_' | '..' Identifier?
 
 Statement ::= ExprStmt
+           |  AssignStmt
            |  IncDecStmt
            |  VarDecl
            |  ConstDecl
@@ -277,6 +274,8 @@ Statement ::= ExprStmt
 // is normative; see §1.2.1 for the full definition.
 
 ExprStmt ::= Expression (';' | LineBreak)
+
+AssignStmt ::= Assignment (';' | LineBreak)
 
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 
@@ -475,9 +474,11 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
        | '&&' | '||'
        | '??'
 
-AssignLValue ::= Identifier | MemberAccess | IndexAccess
+Assignment ::= AssignLValue '=' Expression
+            |  CompoundLValue CompoundOp Expression
+            |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 
-TupleAssignStmt ::= '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
+AssignLValue ::= Identifier | MemberAccess | IndexAccess
 
 TupleAssignTarget ::= Identifier | '_'
 
@@ -509,9 +510,9 @@ ElseIfChain ::= ('else' 'if' '(' Expression ')' Block)+
 
 ElseClause  ::= 'else' Block
 
-ForInit ::= VarDecl | Expression
+ForInit ::= VarDecl | Assignment | Expression
 
-ForStep ::= Expression | Identifier ('++' | '--')
+ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 
 ForInTupleStmt ::= LoopLabel? 'for' '(' '(' Identifier ',' Identifier ')' 'in' Expression ')' Block
 

@@ -46,8 +46,6 @@
   ],
   "020-appendix-a-ebnf-grammar-03": [
     "Expression",
-    "AssignExpr",
-    "AssignOp",
     "TernaryExpr",
     "NullCoalesceExpr",
     "LogicOrExpr",
@@ -108,6 +106,7 @@
   "020-appendix-a-ebnf-grammar-05": [
     "Statement",
     "ExprStmt",
+    "AssignStmt",
     "IncDecStmt",
     "Block",
     "IfStmt",
@@ -238,9 +237,8 @@
     "BinOp"
   ],
   "004-3-expressions-grammar-03": [
-    "AssignExpr",
+    "Assignment",
     "AssignLValue",
-    "TupleAssignStmt",
     "TupleAssignTarget",
     "CompoundLValue",
     "CompoundOp"
@@ -300,6 +298,7 @@
   ],
   "005-4-statements-grammar-01": [
     "ExprStmt",
+    "AssignStmt",
     "IncDecStmt",
     "Block"
   ],

@@ -26,7 +26,7 @@ xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）
 
 **E4（短路点）**：`&&`、`||`、`??`、`?:`、`?.`、`?[` 是语言中**全部**的短路点。除此之外没有任何操作数会被条件性跳过求值。
 
-**E5（赋值）**：`place = rhs` 依次求值 place 的位置子表达式（receiver 或数组表达式 → 索引表达式）→ `rhs` → 执行存储。位置子表达式先于右值，与 C# / Java 一致，与 Rust 相反。
+**E5（赋值）**：`place = rhs` 依次求值 place 的位置子表达式（receiver 或数组表达式 → 索引表达式）→ `rhs` → 执行存储。位置子表达式先于右值，与 C# / Java 一致，与 Rust 相反。赋值是语句，不产生值（§3.4）。
 
 **Array 的值 receiver 与可写 receiver**：读取 `a[index]` 或只读 `a.get(index)` 时，先取得 receiver 的逻辑值快照，再求值 index，最后针对该快照检查边界并复制元素。index 中的调用即使改绑 a，也不改变此次读取的快照。`ref` 方法和下标赋值则先绑定根 place 一次，不提前读取其 Array 值或建立独占访问；全部实参或 index/RHS 求值完成后，才对该 binding 的**当前值**建立独占访问。若实参或 RHS 改绑同一根变量，修改作用于新值，并按新长度检查边界。
 
@@ -92,7 +92,6 @@ mk("receiver").hits += t("delta", 1)                   // receiver, delta
 | 4 | `\|\|` | 左 | 逻辑或（短路） |
 | 3 | `??` | 左 | 空值合并 |
 | 2 | `? :` | 右 | 三元 |
-| 1 | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` | 右 | 赋值与复合赋值 |
 | 0 | `,`（仅 `match` 多值、参数列表等特定位置）| — | 不是真正运算符 |
 
 
@@ -254,9 +253,10 @@ var v = nullable_expr ?? default_value
 
 <!-- xr-source:grammar 004-3-expressions-grammar-03 -->
 ```ebnf
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
+Assignment ::= AssignLValue '=' Expression
+            |  CompoundLValue CompoundOp Expression
+            |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 AssignLValue ::= Identifier | MemberAccess | IndexAccess
-TupleAssignStmt ::= '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 TupleAssignTarget ::= Identifier | '_'
 CompoundLValue ::= Identifier | MemberAccess
 CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
@@ -265,7 +265,8 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 <!-- /xr-source -->
 
 **语义**：
-- 赋值是**表达式**，结果是赋值后的值（可链式：`a = b = 0`）。Array 赋值保存逻辑副本；目标与表达式结果各自保有值责任，不能让结果借用一个随后可被覆盖的元素槽。实现可复用已持有的右侧结果，所有可能失败的持有工作必须先于存储提交，提交后再释放被替换的旧值。失败不回滚此前完成的右侧副作用。
+- **A1（赋值是语句）** 赋值与复合赋值只执行一次存储，不产生值；加括号不能使它成为表达式。它可以独立成句，可以作 `for` 的初始化或步进项，也可以作 `match` 分支体，条件是该 `match` 的值不被使用。其他位置都是编译错误（`E0207`），包括链式 `a = b = c`、初始值 `var n = (a += 3)`、`return (a = b)`、条件 `if (ok = true)`、实参 `f((n = 1))`、闭包的返回表达式 `(x) => n = x`，以及需要给出值的 `match` 分支。两个名字取同一个值时写两条语句：先 `b = make()`，再 `a = b`。
+- **A2（存储顺序）** Array 赋值保存逻辑副本。所有可能失败的持有工作先于存储提交，提交后再释放被替换的旧值。失败不回滚此前完成的右侧副作用。
 - `x op= y` 等价于 `x = x op y`，但 `x` 的每个子表达式只求值一次（重要：`obj.f += 1` 不会调用 `f` 的 getter 两次；`mk().f += 1` 只调用 `mk()` 一次）。完整时序见 §3.0 E6。
 - **复合赋值的目标不含索引**：`a[i] += v` 是编译错误，写作 `a[i] = a[i] + v`。简单赋值 `a[i] = v` 不受此限。
 - 不能赋值给 `const`（编译错误 `E0303`）。
@@ -707,7 +708,8 @@ var identity = fn<T>(x: T) -> T { return x }     // 泛型
 <!-- xr-source:grammar 004-3-expressions-grammar-15 -->
 ```ebnf
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ```
 <!-- /xr-source -->
 
@@ -727,7 +729,7 @@ var result = match (x) {
 
 **语义**：
 - 自上而下匹配第一个成功的分支。
-- 所有分支表达式必须返回相同类型（或 union）。
+- 所有分支表达式必须返回相同类型（或 union）。`match` 的值不被使用时，分支不给出值，分支体也可以是赋值（§3.4 A1）。
 - **穷举性**：对 enum 变量（ADT 与简单枚举）编译器强制穷举。对其他表达式不强制，运行时无匹配触发致命 panic（`E0442`）。
 - 无守卫模式已覆盖全部可能值后，不得再写分支。唯一例外是对具名枚举，仅用显式变体模式完成覆盖后，可以保留最后一个无守卫的单独 `_` 分支。该分支仍须通过名称解析、类型、所有权和效果检查。若以后新增变体，未被前面分支匹配的值将进入该分支。
 - 模式详见 [§6](#6-模式-patterns)。
@@ -834,7 +836,7 @@ This is a requirement rather than a conservative preference. Differential testin
 
 **E4 (short-circuit points)**: `&&`, `||`, `??`, `?:`, `?.` and `?[` are **all** of the language's short-circuit points. No other operand is ever conditionally skipped.
 
-**E5 (assignment)**: `place = rhs` evaluates the place's location subexpressions (receiver, or array expression → index expression) → `rhs` → the store. Place before value, as in C# and Java, and unlike Rust.
+**E5 (assignment)**: `place = rhs` evaluates the place's location subexpressions (receiver, or array expression → index expression) → `rhs` → the store. Place before value, as in C# and Java, and unlike Rust. An assignment is a statement and gives no value (§3.4).
 
 **Array value and writable receivers**: reading `a[index]` or read-only `a.get(index)` first takes a logical value snapshot of the receiver, then evaluates index, then checks bounds against that snapshot and copies the element. A call inside index may rebind a without changing this read's snapshot. A `ref` method or index assignment instead binds the root place once, without reading its Array value or establishing exclusive access yet. After every argument, or index and RHS, has been evaluated, exclusive access is established to the binding's **current value**. If an argument or the RHS rebinds the same root, mutation applies to the new value and bounds use its new length.
 
@@ -900,7 +902,6 @@ Full precedence table (highest → lowest; operators at the same level share ass
 | 4 | `\|\|` | left | logical OR (short-circuit) |
 | 3 | `??` | left | null coalescing |
 | 2 | `? :` | right | ternary |
-| 1 | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` | right | assignment and compound assignment |
 | 0 | `,` (only in `match` multi-value arms, argument lists, etc.) | — | not a real operator |
 
 
@@ -1062,9 +1063,10 @@ var v = nullable_expr ?? default_value
 
 <!-- xr-source:grammar 004-3-expressions-grammar-03 -->
 ```ebnf
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
+Assignment ::= AssignLValue '=' Expression
+            |  CompoundLValue CompoundOp Expression
+            |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 AssignLValue ::= Identifier | MemberAccess | IndexAccess
-TupleAssignStmt ::= '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 TupleAssignTarget ::= Identifier | '_'
 CompoundLValue ::= Identifier | MemberAccess
 CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
@@ -1073,7 +1075,8 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 <!-- /xr-source -->
 
 **Semantics**:
-- Assignment is an **expression**; its result is the assigned value (chainable: `a = b = 0`). Array assignment saves a logical copy. The destination and expression result each retain their value obligations; the result must not borrow an element slot that can later be overwritten. An implementation may reuse the already owned right-hand result. All fallible ownership acquisition precedes the store commit; the replaced value is released afterwards. Failure does not undo earlier right-hand side effects.
+- **A1 (an assignment is a statement)** An assignment or compound assignment stores once and gives no value; parentheses do not make it an expression. It may stand by itself, be the initializer or the step of a `for`, or be the body of a `match` arm when the value of that `match` is not used. Every other position is a compile error (`E0207`): the chain `a = b = c`, the initial value `var n = (a += 3)`, `return (a = b)`, the condition `if (ok = true)`, the argument `f((n = 1))`, the returned expression of a closure `(x) => n = x`, and an arm that has to give the value of its `match`. Two names take one value in two statements: `b = make()`, then `a = b`.
+- **A2 (order of the store)** An Array assignment saves a logical copy. All fallible ownership acquisition precedes the store commit; the replaced value is released afterwards. Failure does not undo earlier right-hand side effects.
 - `x op= y` is equivalent to `x = x op y`, but each subexpression of `x` is evaluated exactly once (important: `obj.f += 1` does not call `f`'s getter twice, and `mk().f += 1` calls `mk()` once). For the full ordering see §3.0 E6.
 - **Compound assignment does not accept an index target**: `a[i] += v` is a compile error; write `a[i] = a[i] + v`. Plain assignment `a[i] = v` is unaffected.
 - Cannot assign to a `const` (compile error `E0303`).
@@ -1515,7 +1518,8 @@ var identity = fn<T>(x: T) -> T { return x }     // generic
 <!-- xr-source:grammar 004-3-expressions-grammar-15 -->
 ```ebnf
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ```
 <!-- /xr-source -->
 
@@ -1535,7 +1539,7 @@ var result = match (x) {
 
 **Semantics**:
 - Matches top-down, taking the first successful arm.
-- All arm expressions must yield the same type (or a union).
+- All arm expressions must yield the same type (or a union). When the value of the `match` is not used, its arms give no value, and an arm body may also be an assignment (§3.4 A1).
 - **Exhaustiveness**: for enum scrutinees (ADT and simple enums), the compiler enforces exhaustiveness. Otherwise it is not enforced, and an unmatched value at runtime throws a fatal panic (`E0442`).
 - Once unguarded patterns cover all possible values, no further arm is allowed. The sole exception is a final unguarded `_` on its own after explicit variant patterns alone cover a named enum. This arm still undergoes name resolution, type, ownership and effect checks. If variants are added later, values unmatched by earlier arms reach this arm.
 - For pattern details see [§6](#6-patterns).

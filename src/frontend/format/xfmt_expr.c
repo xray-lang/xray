@@ -362,7 +362,7 @@ static void fmt_match_expr(XrFmtContext *ctx, AstNode *node) {
         if (ma->body->type == AST_BLOCK) {
             xfmt_emit_block(ctx, ma->body);
         } else {
-            xfmt_emit_expression(ctx, ma->body);
+            xfmt_emit_unvalued(ctx, ma->body);
         }
         xfmt_write_char(ctx, ',');
         xfmt_write_newline(ctx);
@@ -747,44 +747,6 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
             xfmt_emit_expression(ctx, node->as.is_expr.expr);
             xfmt_write_str(ctx, " is ");
             xfmt_emit_type(ctx, node->as.is_expr.type);
-            break;
-
-        // Assignment
-        case AST_ASSIGNMENT:
-            xfmt_write_indent(ctx);
-            xfmt_write_str(ctx, node->as.assignment.name);
-            xfmt_write_str(ctx, " = ");
-            xfmt_emit_expression(ctx, node->as.assignment.value);
-            break;
-
-        // Compound assignment
-        case AST_COMPOUND_ASSIGNMENT: {
-            xfmt_write_indent(ctx);
-            CompoundAssignmentNode *ca = &node->as.compound_assignment;
-            if (ca->object) {
-                xfmt_emit_expression(ctx, ca->object);
-                xfmt_write_char(ctx, '.');
-            }
-            xfmt_write_str(ctx, ca->name);
-            xfmt_write_space(ctx);
-            xfmt_write_str(ctx, xfmt_compound_op(ca->op));
-            xfmt_write_space(ctx);
-            xfmt_emit_expression(ctx, ca->value);
-            break;
-        }
-
-        // Increment
-        case AST_INC:
-            xfmt_write_indent(ctx);
-            xfmt_write_str(ctx, node->as.inc.name);
-            xfmt_write_str(ctx, "++");
-            break;
-
-        // Decrement
-        case AST_DEC:
-            xfmt_write_indent(ctx);
-            xfmt_write_str(ctx, node->as.dec.name);
-            xfmt_write_str(ctx, "--");
             break;
 
         // Function expression — emit arrow syntax when possible:

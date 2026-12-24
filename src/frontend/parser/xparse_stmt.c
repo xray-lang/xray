@@ -344,7 +344,7 @@ AstNode *xr_parse_for_statement(Parser *parser) {
         } while (0);
         if (!increment)
             do {
-                increment = xr_parse_expression(parser);
+                increment = xr_parse_unvalued(parser);
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
     }

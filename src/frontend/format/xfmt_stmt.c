@@ -65,6 +65,60 @@ static void fmt_while_stmt(XrFmtContext *ctx, AstNode *node) {
     xfmt_write_newline(ctx);
 }
 
+void xfmt_emit_unvalued(XrFmtContext *ctx, AstNode *node) {
+    if (!xfmt_healthy(ctx)) return;
+    switch (node->type) {
+        case AST_ASSIGNMENT:
+            xfmt_write_str(ctx, node->as.assignment.name);
+            xfmt_write_str(ctx, " = ");
+            xfmt_emit_expression(ctx, node->as.assignment.value);
+            break;
+        case AST_MEMBER_SET:
+            xfmt_emit_expression(ctx, node->as.member_set.object);
+            xfmt_write_char(ctx, '.');
+            xfmt_write_str(ctx, node->as.member_set.member);
+            xfmt_write_str(ctx, " = ");
+            xfmt_emit_expression(ctx, node->as.member_set.value);
+            break;
+        case AST_INDEX_SET:
+            xfmt_emit_expression(ctx, node->as.index_set.array);
+            xfmt_write_char(ctx, '[');
+            xfmt_emit_expression(ctx, node->as.index_set.index);
+            xfmt_write_str(ctx, "] = ");
+            xfmt_emit_expression(ctx, node->as.index_set.value);
+            break;
+        case AST_COMPOUND_ASSIGNMENT: {
+            const CompoundAssignmentNode *compound = &node->as.compound_assignment;
+            if (compound->object) {
+                xfmt_emit_expression(ctx, compound->object);
+                xfmt_write_char(ctx, '.');
+            }
+            xfmt_write_str(ctx, compound->name);
+            xfmt_write_space(ctx);
+            xfmt_write_str(ctx, xfmt_compound_op(compound->op));
+            xfmt_write_space(ctx);
+            xfmt_emit_expression(ctx, compound->value);
+            break;
+        }
+        case AST_DESTRUCTURE_ASSIGN:
+            xfmt_emit_pattern(ctx, node->as.destructure_assign.pattern);
+            xfmt_write_str(ctx, " = ");
+            xfmt_emit_expression(ctx, node->as.destructure_assign.value);
+            break;
+        case AST_INC:
+            xfmt_write_str(ctx, node->as.inc.name);
+            xfmt_write_str(ctx, "++");
+            break;
+        case AST_DEC:
+            xfmt_write_str(ctx, node->as.dec.name);
+            xfmt_write_str(ctx, "--");
+            break;
+        default:
+            xfmt_emit_expression(ctx, node);
+            break;
+    }
+}
+
 static void fmt_for_stmt(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     fmt_loop_prefix(ctx, node->as.for_stmt.label);
@@ -84,7 +138,7 @@ static void fmt_for_stmt(XrFmtContext *ctx, AstNode *node) {
                 xfmt_emit_expression(ctx, decl->initializer);
             }
         } else {
-            xfmt_emit_expression(ctx, f->initializer);
+            xfmt_emit_unvalued(ctx, f->initializer);
         }
         ctx->line_start = old_line_start;
     }
@@ -94,7 +148,7 @@ static void fmt_for_stmt(XrFmtContext *ctx, AstNode *node) {
     }
     xfmt_write_str(ctx, "; ");
     if (f->increment) {
-        xfmt_emit_expression(ctx, f->increment);
+        xfmt_emit_unvalued(ctx, f->increment);
     }
     xfmt_write_str(ctx, ") ");
     xfmt_emit_block(ctx, f->body);
@@ -255,7 +309,7 @@ static void fmt_select_stmt(XrFmtContext *ctx, AstNode *node) {
         if (sc->body->type == AST_BLOCK) {
             xfmt_emit_block(ctx, sc->body);
         } else {
-            xfmt_emit_expression(ctx, sc->body);
+            xfmt_emit_unvalued(ctx, sc->body);
         }
         xfmt_write_newline(ctx);
     }
@@ -325,9 +379,7 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
 
         case AST_DESTRUCTURE_ASSIGN:
             xfmt_write_indent(ctx);
-            xfmt_emit_pattern(ctx, node->as.destructure_assign.pattern);
-            xfmt_write_str(ctx, " = ");
-            xfmt_emit_expression(ctx, node->as.destructure_assign.value);
+            xfmt_emit_unvalued(ctx, node);
             xfmt_write_char(ctx, ';');
             xfmt_write_newline(ctx);
             break;
@@ -591,60 +643,13 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             break;
 
         case AST_ASSIGNMENT:
-            xfmt_write_indent(ctx);
-            xfmt_write_str(ctx, node->as.assignment.name);
-            xfmt_write_str(ctx, " = ");
-            xfmt_emit_expression(ctx, node->as.assignment.value);
-            xfmt_write_newline(ctx);
-            break;
-
         case AST_MEMBER_SET:
-            xfmt_write_indent(ctx);
-            xfmt_emit_expression(ctx, node->as.member_set.object);
-            xfmt_write_char(ctx, '.');
-            xfmt_write_str(ctx, node->as.member_set.member);
-            xfmt_write_str(ctx, " = ");
-            xfmt_emit_expression(ctx, node->as.member_set.value);
-            xfmt_write_newline(ctx);
-            break;
-
         case AST_INDEX_SET:
-            xfmt_write_indent(ctx);
-            xfmt_emit_expression(ctx, node->as.index_set.array);
-            xfmt_write_char(ctx, '[');
-            xfmt_emit_expression(ctx, node->as.index_set.index);
-            xfmt_write_str(ctx, "] = ");
-            xfmt_emit_expression(ctx, node->as.index_set.value);
-            xfmt_write_newline(ctx);
-            break;
-
-        case AST_COMPOUND_ASSIGNMENT: {
-            xfmt_write_indent(ctx);
-            CompoundAssignmentNode *ca = &node->as.compound_assignment;
-            if (ca->object) {
-                xfmt_emit_expression(ctx, ca->object);
-                xfmt_write_char(ctx, '.');
-            }
-            xfmt_write_str(ctx, ca->name);
-            xfmt_write_space(ctx);
-            xfmt_write_str(ctx, xfmt_compound_op(ca->op));
-            xfmt_write_space(ctx);
-            xfmt_emit_expression(ctx, ca->value);
-            xfmt_write_newline(ctx);
-            break;
-        }
-
+        case AST_COMPOUND_ASSIGNMENT:
         case AST_INC:
-            xfmt_write_indent(ctx);
-            xfmt_write_str(ctx, node->as.inc.name);
-            xfmt_write_str(ctx, "++");
-            xfmt_write_newline(ctx);
-            break;
-
         case AST_DEC:
             xfmt_write_indent(ctx);
-            xfmt_write_str(ctx, node->as.dec.name);
-            xfmt_write_str(ctx, "--");
+            xfmt_emit_unvalued(ctx, node);
             xfmt_write_newline(ctx);
             break;
 

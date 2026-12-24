@@ -6,7 +6,7 @@
 
 - 匹配的 `BindingPattern` 与声明解构的 `DeclarationPattern` 分开命名，避免一个名称承载两套定义。
 - `ForInPairStmt` 表达两个循环绑定；`ForInTupleStmt` 表达单个元组解构绑定。`ref` 形式保留为已接受目标，不声称当前已实现。
-- `ForInit` 使用变量声明或表达式；循环分隔分号由 `ForStmt` 定义，避免通过 `ExprStmt` 重复要求分号。
+- `ForInit` 使用变量声明、赋值或表达式；循环分隔分号由 `ForStmt` 定义，避免通过 `ExprStmt` 重复要求分号。
 - 统一标识符、数字、表达式和类型参数产生式的别名；补齐正文已经引用的 `StaticBlock`。
 - 前导小数点浮点形式保留 §1.6 的既有目标；`GoOption` 保留任务 335 已接受的调度选项；参数类型保留任务 340 的 `escaping` 目标及其函数类型限制。
 

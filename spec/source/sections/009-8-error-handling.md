@@ -227,7 +227,7 @@ var outcome = task.awaitResult()
 
 普通调用默认传播业务错误。`try? expr` 将业务错误转成 `null`，`try! expr` 将业务错误升级为携带原值的 panic。两种表达式都只转换业务错误。
 
-`try?` 和 `try!` 覆盖右侧整个非赋值表达式。括号、参数分隔符和语句结束限定范围。`try?` 与 `??` 连用须写 `(try? expr) ?? fallback`。
+`try?` 和 `try!` 覆盖右侧整个表达式。括号、参数分隔符和语句结束限定范围。`try?` 与 `??` 连用须写 `(try? expr) ?? fallback`。
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run
@@ -893,7 +893,7 @@ Waiting on a child that ended `Cancelled` makes the waiter itself enter cancella
 
 Ordinary calls propagate business errors by default. `try? expr` converts a business error to `null`. `try! expr` raises a panic carrying the original error. The expressions act on business errors.
 
-Each expression covers the entire following non-assignment expression, bounded by parentheses, argument separators and statement endings. Combine `try?` with `??` as `(try? expr) ?? fallback`.
+Each expression covers the entire following expression, bounded by parentheses, argument separators and statement endings. Combine `try?` with `??` as `(try? expr) ?? fallback`.
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run

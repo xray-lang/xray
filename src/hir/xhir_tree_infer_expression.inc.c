@@ -404,7 +404,15 @@ static XrHirTypeId infer_place(HirTyper *t, XrHirId node, uint32_t at) {
     return infer_child(t, node, at, HIR_FREE);
 }
 
-static XrHirTypeId infer_update(HirTyper *t, XrHirId node) {
+static void visit_assign(HirTyper *t, XrHirId node) {
+    XrHirTypeId type = infer_place(t, node, 0);
+    XrHirId place = child_of(t, node, 0);
+    (void)infer_child(t, node, 1, type);
+    if (node_at(t, place)->kind == XR_HIR_NODE_REFERENCE)
+        know_value(t, node_at(t, place)->data, child_of(t, node, 1));
+}
+
+static void visit_update(HirTyper *t, XrHirId node) {
     XrHirTypeId type = infer_place(t, node, 0);
     XrHirId combined = child_of(t, node, 1);
     uint32_t op = node_at(t, combined)->data;
@@ -415,7 +423,6 @@ static XrHirTypeId infer_update(HirTyper *t, XrHirId node) {
     if (!is_shift(op))
         bring_operand(t, combined, 1, value, works);
     (void)set_type(t, combined, works);
-    return type;
 }
 
 /* A started call gives a task of what the call returns and throws. */
@@ -595,15 +602,6 @@ static XrHirTypeId infer_kind(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     case XR_HIR_NODE_TUPLE: return infer_tuple(t, node, wanted);
     case XR_HIR_NODE_MAP: return infer_map(t, node, wanted);
     case XR_HIR_NODE_AGGREGATE: case XR_HIR_NODE_VARIANT: return infer_fields(t, node, wanted);
-    case XR_HIR_NODE_ASSIGN: {
-        XrHirTypeId type = infer_place(t, node, 0);
-        XrHirId place = child_of(t, node, 0);
-        XrHirTypeId value = infer_child(t, node, 1, type);
-        if (node_at(t, place)->kind == XR_HIR_NODE_REFERENCE)
-            know_value(t, node_at(t, place)->data, child_of(t, node, 1));
-        return value ? type : 0;
-    }
-    case XR_HIR_NODE_UPDATE: return infer_update(t, node);
     case XR_HIR_NODE_SLICE: return infer_slice(t, node, wanted);
     case XR_HIR_NODE_COPY: return infer_copy(t, node, wanted);
     case XR_HIR_NODE_GO: return infer_go(t, node, wanted);

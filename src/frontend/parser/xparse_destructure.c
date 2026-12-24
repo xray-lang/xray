@@ -256,6 +256,20 @@ AstNode *xr_parse_destructure_declaration(Parser *parser, bool is_const) {
 
 // ========== Destructuring assignment helpers ==========
 
+/* One name of an assignment target, or `_`, which takes nothing. */
+static XrDestructurePattern *assigned_name(Parser *parser, const AstNode *element) {
+    if (!xr_parser_healthy(parser) || !element || element->type != AST_VARIABLE) return NULL;
+    const char *name = element->as.variable.name;
+    XrDestructurePattern *pattern = strcmp(name, "_") ?
+        xr_pattern_identifier(parser->compiler_session, name, NULL) : xr_pattern_skip(parser->compiler_session);
+    if (!xr_parser_healthy(parser)) return NULL;
+    pattern->line = element->line;
+    pattern->column = element->column;
+    pattern->end_line = element->end_line;
+    pattern->end_column = element->end_column;
+    return pattern;
+}
+
 /*
  * Convert array literal to destructure pattern (for destructuring assignment)
  * [a, b, c] -> destructure pattern
@@ -276,19 +290,8 @@ XrDestructurePattern *convert_array_literal_to_pattern(Parser *parser,
     if (!xr_parser_healthy(parser)) return NULL;
 
     for (int i = 0; xr_parser_healthy(parser) && (i < count); i++) {
-        AstNode *element = array_literal->as.array_literal.elements[i];
-
-        // Check if element is variable reference
-        if (element->type == AST_VARIABLE) {
-            // Create identifier pattern
-            do {
-                elements[i] = xr_pattern_identifier(parser->compiler_session, element->as.variable.name, NULL);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-        } else {
-            // Not a variable reference, cannot convert to destructure pattern
-            return NULL;
-        }
+        elements[i] = assigned_name(parser, array_literal->as.array_literal.elements[i]);
+        if (!elements[i]) return NULL;
     }
 
     return xr_pattern_array(parser->compiler_session, elements, count);
@@ -315,16 +318,8 @@ XrDestructurePattern *convert_tuple_literal_to_pattern(Parser *parser,
     if (!xr_parser_healthy(parser)) return NULL;
 
     for (int i = 0; xr_parser_healthy(parser) && (i < count); i++) {
-        AstNode *element = tuple_literal->as.tuple_literal.elements[i];
-        if (!element) return NULL;
-        if (element->type == AST_VARIABLE) {
-            do {
-                elements[i] = xr_pattern_identifier(parser->compiler_session, element->as.variable.name, NULL);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-        } else {
-            return NULL;
-        }
+        elements[i] = assigned_name(parser, tuple_literal->as.tuple_literal.elements[i]);
+        if (!elements[i]) return NULL;
     }
 
     return xr_pattern_tuple(parser->compiler_session, elements, count);

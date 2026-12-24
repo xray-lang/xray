@@ -1903,7 +1903,7 @@ xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）
 
 **E4（短路点）**：`&&`、`||`、`??`、`?:`、`?.`、`?[` 是语言中**全部**的短路点。除此之外没有任何操作数会被条件性跳过求值。
 
-**E5（赋值）**：`place = rhs` 依次求值 place 的位置子表达式（receiver 或数组表达式 → 索引表达式）→ `rhs` → 执行存储。位置子表达式先于右值，与 C# / Java 一致，与 Rust 相反。
+**E5（赋值）**：`place = rhs` 依次求值 place 的位置子表达式（receiver 或数组表达式 → 索引表达式）→ `rhs` → 执行存储。位置子表达式先于右值，与 C# / Java 一致，与 Rust 相反。赋值是语句，不产生值（§3.4）。
 
 **Array 的值 receiver 与可写 receiver**：读取 `a[index]` 或只读 `a.get(index)` 时，先取得 receiver 的逻辑值快照，再求值 index，最后针对该快照检查边界并复制元素。index 中的调用即使改绑 a，也不改变此次读取的快照。`ref` 方法和下标赋值则先绑定根 place 一次，不提前读取其 Array 值或建立独占访问；全部实参或 index/RHS 求值完成后，才对该 binding 的**当前值**建立独占访问。若实参或 RHS 改绑同一根变量，修改作用于新值，并按新长度检查边界。
 
@@ -1969,7 +1969,6 @@ mk("receiver").hits += t("delta", 1)                   // receiver, delta
 | 4 | `\|\|` | 左 | 逻辑或（短路） |
 | 3 | `??` | 左 | 空值合并 |
 | 2 | `? :` | 右 | 三元 |
-| 1 | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` | 右 | 赋值与复合赋值 |
 | 0 | `,`（仅 `match` 多值、参数列表等特定位置）| — | 不是真正运算符 |
 
 
@@ -2131,9 +2130,10 @@ var v = nullable_expr ?? default_value
 
 <!-- xr-source:grammar 004-3-expressions-grammar-03 -->
 ```ebnf
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
+Assignment ::= AssignLValue '=' Expression
+            |  CompoundLValue CompoundOp Expression
+            |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 AssignLValue ::= Identifier | MemberAccess | IndexAccess
-TupleAssignStmt ::= '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 TupleAssignTarget ::= Identifier | '_'
 CompoundLValue ::= Identifier | MemberAccess
 CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
@@ -2142,7 +2142,8 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 <!-- /xr-source -->
 
 **语义**：
-- 赋值是**表达式**，结果是赋值后的值（可链式：`a = b = 0`）。Array 赋值保存逻辑副本；目标与表达式结果各自保有值责任，不能让结果借用一个随后可被覆盖的元素槽。实现可复用已持有的右侧结果，所有可能失败的持有工作必须先于存储提交，提交后再释放被替换的旧值。失败不回滚此前完成的右侧副作用。
+- **A1（赋值是语句）** 赋值与复合赋值只执行一次存储，不产生值；加括号不能使它成为表达式。它可以独立成句，可以作 `for` 的初始化或步进项，也可以作 `match` 分支体，条件是该 `match` 的值不被使用。其他位置都是编译错误（`E0207`），包括链式 `a = b = c`、初始值 `var n = (a += 3)`、`return (a = b)`、条件 `if (ok = true)`、实参 `f((n = 1))`、闭包的返回表达式 `(x) => n = x`，以及需要给出值的 `match` 分支。两个名字取同一个值时写两条语句：先 `b = make()`，再 `a = b`。
+- **A2（存储顺序）** Array 赋值保存逻辑副本。所有可能失败的持有工作先于存储提交，提交后再释放被替换的旧值。失败不回滚此前完成的右侧副作用。
 - `x op= y` 等价于 `x = x op y`，但 `x` 的每个子表达式只求值一次（重要：`obj.f += 1` 不会调用 `f` 的 getter 两次；`mk().f += 1` 只调用 `mk()` 一次）。完整时序见 §3.0 E6。
 - **复合赋值的目标不含索引**：`a[i] += v` 是编译错误，写作 `a[i] = a[i] + v`。简单赋值 `a[i] = v` 不受此限。
 - 不能赋值给 `const`（编译错误 `E0303`）。
@@ -2584,7 +2585,8 @@ var identity = fn<T>(x: T) -> T { return x }     // 泛型
 <!-- xr-source:grammar 004-3-expressions-grammar-15 -->
 ```ebnf
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ```
 <!-- /xr-source -->
 
@@ -2604,7 +2606,7 @@ var result = match (x) {
 
 **语义**：
 - 自上而下匹配第一个成功的分支。
-- 所有分支表达式必须返回相同类型（或 union）。
+- 所有分支表达式必须返回相同类型（或 union）。`match` 的值不被使用时，分支不给出值，分支体也可以是赋值（§3.4 A1）。
 - **穷举性**：对 enum 变量（ADT 与简单枚举）编译器强制穷举。对其他表达式不强制，运行时无匹配触发致命 panic（`E0442`）。
 - 无守卫模式已覆盖全部可能值后，不得再写分支。唯一例外是对具名枚举，仅用显式变体模式完成覆盖后，可以保留最后一个无守卫的单独 `_` 分支。该分支仍须通过名称解析、类型、所有权和效果检查。若以后新增变体，未被前面分支匹配的值将进入该分支。
 - 模式详见 [§6](#6-模式-patterns)。
@@ -2700,6 +2702,7 @@ Xray 语句以 `\n` 或 `;` 分隔；语句末尾的 `;` 在大多数位置可�
 <!-- xr-source:grammar 005-4-statements-grammar-01 -->
 ```ebnf
 ExprStmt ::= Expression (';' | LineBreak)
+AssignStmt ::= Assignment (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 ```
@@ -2708,7 +2711,7 @@ Block    ::= '{' Statement* '}'
 <!-- xr-source:example 005-4-statements-example-001 -->
 ```xray
 foo()                  // 表达式语句
-x = 1                  // 赋值表达式作为语句
+x = 1                  // 赋值语句；不产生值
 x++                    // 自增语句；不产生表达式值
 {                      // 块
     var y = 2
@@ -2777,8 +2780,8 @@ while (i < 10) {
 <!-- xr-source:grammar 005-4-statements-grammar-04 -->
 ```ebnf
 ForStmt ::= LoopLabel? 'for' '(' ForInit? ';' Expression? ';' ForStep? ')' Block
-ForInit ::= VarDecl | Expression
-ForStep ::= Expression | Identifier ('++' | '--')
+ForInit ::= VarDecl | Assignment | Expression
+ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 ```
 <!-- /xr-source -->
 
@@ -2889,7 +2892,8 @@ ForRefStmt ::= LoopLabel? 'for' '(' 'ref' Identifier 'in' Expression ')' Block
 <!-- xr-source:grammar 005-4-statements-grammar-08 -->
 ```ebnf
 MatchStmt ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ```
 <!-- /xr-source -->
 
@@ -2913,7 +2917,7 @@ match (action) {
 ```
 <!-- /xr-source -->
 
-`match` 既可作语句也可作表达式（详见 §3.13）；当作表达式时分支体必须是单一表达式或块的最后一个表达式。
+`match` 既可作语句也可作表达式（详见 §3.13）；当作表达式时分支体必须是单一表达式或块的最后一个表达式。作语句时，分支体还可以直接写赋值，例如 `1 => n = 2`（§3.4 A1）。
 
 模式细节见 [§6](#6-模式-patterns)。
 
@@ -5052,7 +5056,7 @@ var outcome = task.awaitResult()
 
 普通调用默认传播业务错误。`try? expr` 将业务错误转成 `null`，`try! expr` 将业务错误升级为携带原值的 panic。两种表达式都只转换业务错误。
 
-`try?` 和 `try!` 覆盖右侧整个非赋值表达式。括号、参数分隔符和语句结束限定范围。`try?` 与 `??` 连用须写 `(try? expr) ?? fallback`。
+`try?` 和 `try!` 覆盖右侧整个表达式。括号、参数分隔符和语句结束限定范围。`try?` 与 `??` 连用须写 `(try? expr) ?? fallback`。
 
 <!-- xr-source:example 009-8-error-handling-example-009 -->
 ```xray @run
@@ -6964,7 +6968,7 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 
 `Array<T>` 是可增长值类型，T 必须可复制且可保存。普通赋值、保存参数、索引读和返回遵循逻辑副本语义；共享 backing 不授予修改其他副本的权限。容器存储本身不要求 T 可比较、可哈希或可字符串化，相关方法另按各自合同准入。
 
-首个拥有式数组执行子集冻结以下接口：`len(array: Array<T>) -> i64`、只读 `get(index: i64) -> T`、`ref set(index: i64, value: T) -> ()`、`ref push(value: T) -> ()`，以及数组字面量和 §3.4/§3.11 的索引表达式。`set` 方法返回 unit；索引赋值表达式返回右侧转换后的 T。len 自身不分配；读取/复制可能遇到持有计数限制；构造和写入可能因预算、分配或持有限制失败。set 和 push 都可能因 COW 分离而迁移元素存储。
+首个拥有式数组执行子集冻结以下接口：`len(array: Array<T>) -> i64`、只读 `get(index: i64) -> T`、`ref set(index: i64, value: T) -> ()`、`ref push(value: T) -> ()`，以及数组字面量和 §3.4/§3.11 的索引表达式。`set` 方法返回 unit；索引赋值不产生值。len 自身不分配；读取/复制可能遇到持有计数限制；构造和写入可能因预算、分配或持有限制失败。set 和 push 都可能因 COW 分离而迁移元素存储。
 
 只读 get 与索引读取遵循 §3.0 的值 receiver 快照规则：先取得 Array 逻辑快照，再求 index；不能因 index 中的改绑而晚读当前值。ref set/push 则先绑定根 place 一次，全部实参求值完成后才对 binding 的当前值建立独占访问，执行边界检查、分离、写入和回写。实参改绑同一 root 时，操作作用于新值；set 按新长度检查。`a.push(a[0])` 合法，元素结果必须在 push 前独立持有。失败不发布部分数组或改变提交前的逻辑值；已经完成的实参副作用和改绑不回滚。
 
@@ -8006,7 +8010,7 @@ Array复制保留独立逻辑值，无需显式`copy`或`move`。共享backing�
 
 已准入的可复制 struct/enum 可作为 Array 元素，元素及嵌套值字段按封存的唯一布局 inline 保存；只有 enum 活动载荷持有所有权，不以逐元素 boxed 指针替代聚合步幅。共享存储分离直接复制字段并保留叶子所有权；独占重定位转移已有所有权。读取在既有值边界物化独立拥有的结果，需要接收分配域时按该域计费；失败释放已完成字段和未发布父对象。零大小聚合仍有类型化 backing 与 i64 范围内的逻辑长度/容量，数据区零分配。最终释放使用预留遍历空间和迭代释放工作链，不依赖临时分配。此准入不授予额外可见性、构造、回调或写权限，也不表示嵌套字段/索引地点写回已准入。
 
-GET及索引读返回独立拥有的元素，并保留索引求值前选定的接收者值。SET、索引写及PUSH先确定支持的根绑定，再按序求值实参，最后读取该绑定当前的Array；RHS重绑根后，写入针对新值。`a.push(a[0])`有效。越界严格要求`0 <= index < len`，否则产生E0430并保留有符号index与实际length；初始化期间的失败保持原有粘滞语义。set/push返回unit，索引赋值表达式返回已转换RHS的独立逻辑值，其可能失败的结果retain在提交前完成。失败不提交本次修改，但不撤销此前实参求值的副作用。len只借用接收者，以有界常数工作量读取长度，不分配或遍历元素；GET对嵌套函数元素的传递准入可能分配有界scratch。
+GET及索引读返回独立拥有的元素，并保留索引求值前选定的接收者值。SET、索引写及PUSH先确定支持的根绑定，再按序求值实参，最后读取该绑定当前的Array；RHS重绑根后，写入针对新值。`a.push(a[0])`有效。越界严格要求`0 <= index < len`，否则产生E0430并保留有符号index与实际length；初始化期间的失败保持原有粘滞语义。set/push返回unit，索引赋值不产生值。失败不提交本次修改，但不撤销此前实参求值的副作用。len只借用接收者，以有界常数工作量读取长度，不分配或遍历元素；GET对嵌套函数元素的传递准入可能分配有界scratch。
 
 返回的Array拥有所需TypeArena与backing寿命，可在原调用、Instance和Program宿主句柄释放后继续读取、复制和释放；纯Array不为类型元数据反向保留Program代码。同Program的纯Array可在Instance间按值传递；不同arena即使数字类型ID相同也拒绝。函数元素仍须通过真实存活的执行gate，Array包装不增加调用权限。新分离或增长存储计入当前接收Instance的物理分配域，已有存储仍由原域记账；准入、元素搬移及调用工作遵守累计预算。最终释放按实际owner归还物理存储，不按嵌套深度递归销毁。
 
@@ -8796,7 +8800,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0204` | `XR_ERR_SYN_UNCLOSED_PAREN` | 圆括号未闭合 |
 | `E0205` | `XR_ERR_SYN_UNCLOSED_BRACE` | 花括号未闭合 |
 | `E0206` | `XR_ERR_SYN_UNCLOSED_BRACKET` | 方括号未闭合 |
-| `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | 非法赋值目标或形式 |
+| `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | 非法赋值目标或形式，或把赋值当作值使用 |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | 表达式语句没有任何效果，结果被丢弃（见 §1.2.1） |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
 
@@ -9053,10 +9057,7 @@ TypeList    ::= Type (',' Type)*
 
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-03 -->
 ```ebnf
-Expression ::= AssignExpr
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
-AssignOp   ::= '=' | '+=' | '-=' | '*=' | '/=' | '%='
-            |  '&=' | '|=' | '^=' | '<<=' | '>>='
+Expression ::= TernaryExpr
 TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 NullCoalesceExpr ::= LogicOrExpr ('??' LogicOrExpr)*
 LogicOrExpr ::= LogicAndExpr ('||' LogicAndExpr)*
@@ -9119,7 +9120,8 @@ FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ReturnType?
 // use `fn(p: T) -> R { ... }` or annotate the binding (`var f: fn(T) -> R = ...`) instead.
 ComptimeExpr ::= 'comptime' (Expression | Block)
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ArgList ::= CallArg (',' CallArg)* ','?
 CallArg ::= NamedCallArg | PositionalCallArg | '...' Expression | '_'
 NamedCallArg ::= Identifier ':' ArgumentValue
@@ -9167,6 +9169,7 @@ ArrayPatternItem ::= Identifier | '_' | '..' Identifier?
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-05 -->
 ```ebnf
 Statement ::= ExprStmt
+           |  AssignStmt
            |  IncDecStmt
            |  VarDecl
            |  ConstDecl
@@ -9205,6 +9208,7 @@ Statement ::= ExprStmt
 // expression + the new line's first token can begin one + not inside '(' / '[')
 // is normative; see §1.2.1 for the full definition.
 ExprStmt ::= Expression (';' | LineBreak)
+AssignStmt ::= Assignment (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 IfStmt    ::= 'if' '(' Expression ')' Block ('else' 'if' '(' Expression ')' Block)* ('else' Block)?

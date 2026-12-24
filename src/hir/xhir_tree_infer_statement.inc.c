@@ -453,8 +453,17 @@ static void visit_select(HirTyper *t, XrHirId node) {
     t->here.ended = ended;
 }
 
+/* The value of this expression goes nowhere. A match then has none. */
+static void infer_dropped(HirTyper *t, XrHirId parent, uint32_t index) {
+    const uint32_t kind = node_at(t, child_of(t, parent, index))->kind;
+    t->dropped = kind == XR_HIR_NODE_MATCH || kind == XR_HIR_NODE_UNSAFE;
+    (void)infer_child(t, parent, index, HIR_FREE);
+}
+
 /* Reads a block whose last statement gives its value, or a plain value. */
 static XrHirTypeId infer_tail(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeId wanted) {
+    const bool dropped = t->dropped;
+    t->dropped = false;
     XrHirId body = child_of(t, node, at);
     if (node_at(t, body)->kind != XR_HIR_NODE_BLOCK)
         return infer_child(t, node, at, wanted);
@@ -468,7 +477,9 @@ static XrHirTypeId infer_tail(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeI
     }
     t->here.ended = false;
     XrHirTypeId type = scalar(XR_XIR_UNIT);
-    if (node_at(t, last)->kind == XR_HIR_NODE_EVALUATE)
+    if (node_at(t, last)->kind == XR_HIR_NODE_EVALUATE && dropped)
+        infer_dropped(t, last, 0);
+    else if (node_at(t, last)->kind == XR_HIR_NODE_EVALUATE)
         type = infer_child(t, last, 0, wanted);
     else
         visit(t, last);
@@ -477,12 +488,6 @@ static XrHirTypeId infer_tail(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeI
 }
 
 /* An arm whose only pattern is a type test knows the value it tests. */
-/* The value of this expression goes nowhere. A match then has none. */
-static void infer_dropped(HirTyper *t, XrHirId parent, uint32_t index) {
-    t->dropped = node_at(t, child_of(t, parent, index))->kind == XR_HIR_NODE_MATCH;
-    (void)infer_child(t, parent, index, HIR_FREE);
-}
-
 static XrHirTypeId infer_match(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     const bool dropped = t->dropped;
     t->dropped = false;
@@ -566,6 +571,8 @@ static void visit(HirTyper *t, XrHirId node) {
         visit_children(t, node, 0);
         break;
     case XR_HIR_NODE_EVALUATE: infer_dropped(t, node, 0); break;
+    case XR_HIR_NODE_ASSIGN: visit_assign(t, node); break;
+    case XR_HIR_NODE_UPDATE: visit_update(t, node); break;
     case XR_HIR_NODE_RETURN: visit_return(t, node); break;
     case XR_HIR_NODE_THROW:
         throws(t, infer_child(t, node, 0, HIR_FREE));

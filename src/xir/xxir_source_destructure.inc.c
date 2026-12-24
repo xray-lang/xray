@@ -34,8 +34,7 @@ static bool source_destructure_collect(SourceContext *ctx,SourceNode *node,
     if (source_takes_name(pattern)) {
         size_t length=0;
         if (source_destructure_form(ctx, pattern).as.identifier.type || !source_destructure_form(ctx, pattern).as.identifier.name ||
-            !source_text_length(ctx,node,source_destructure_form(ctx, pattern).as.identifier.name,&length) || !length ||
-            source_text_same(ctx,node,source_destructure_form(ctx, pattern).as.identifier.name,"_"))
+            !source_text_length(ctx,node,source_destructure_form(ctx, pattern).as.identifier.name,&length) || !length)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding needs an identifier or discard");
         for (uint32_t i=0;i<plan->count;++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

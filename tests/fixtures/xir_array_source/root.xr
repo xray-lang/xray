@@ -23,11 +23,12 @@ export fn methodSnapshot() -> string { a = ["before"]; return a.get(index()) }
 fn shorten() -> string { a = ["only"]; return "rhs" }
 export fn reboundFault() { a = ["old", "two"]; a[1] = shorten() }
 export fn current() -> string { return a[0] }
-export fn assignResult() -> string {
+export fn storedElement() -> string {
     var b = ["x"]
-    const rhs = (b[0] = "result")
+    b[0] = "result"
+    const stored = b[0]
     b[0] = "later"
-    return rhs
+    return stored
 }
 export fn local() -> i64 {
     var values: Array<i64> = []

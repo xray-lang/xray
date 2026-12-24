@@ -4,9 +4,10 @@ fn local()->string {
     text+="b"
     print(old)
     print(text)
-    const expression=(text+="!")
+    text+="!"
+    const between=text
     text+="?"
-    print(expression)
+    print(between)
     print(text)
     var repeated="ab"
     repeated+=repeated
@@ -31,3 +32,15 @@ fn scalars()->string {
     return scalar
 }
 print(scalars())
+// The value before the write is the left operand, whatever the right one writes.
+fn replace(text: ref string, next: string) -> string {
+    text = next
+    return next
+}
+
+fn rebound() -> string {
+    var text = "before"
+    text = (text + replace(ref text, "again"))
+    return text
+}
+print(rebound())

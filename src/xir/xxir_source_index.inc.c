@@ -55,7 +55,7 @@ static bool source_index_get(SourceContext *ctx, SourceNode *node, SourceValue *
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{container.id,key.id},{0},0,{0}},value)&&
         source_hir_place_emitted(ctx,&action,value,before)&&source_index_map_reference(ctx,node,container.type);
 }
-static bool source_view_index_set(SourceContext *ctx,SourceNode *node,SourceValue *value) {
+static bool source_view_index_set(SourceContext *ctx,SourceNode *node) {
     SourceValue args[3]={{0}};uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     if(!expression(ctx,source_index_set_form(ctx, node).array,args))return false;
     if(!source_view_shape(ctx,args[0].type,&kind,&element)||kind!=XR_XIR_TYPE_MUT_SLICE||
@@ -68,12 +68,11 @@ static bool source_view_index_set(SourceContext *ctx,SourceNode *node,SourceValu
         .type=args[0].type,.base=args[0].id,.key=args[1].type,.selector=args[1].id,
         .value=args[2].type,.value_id=args[2].id},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
-    if(!source_recipe_group(ctx,(XrXirInstruction){.op=action.operation,.type=action.type},args,3,NULL)||
-        !source_hir_place_emitted(ctx,&action,NULL,before))return false;
-    *value=args[2];return true;
+    return source_recipe_group(ctx,(XrXirInstruction){.op=action.operation,.type=action.type},args,3,NULL)&&
+        source_hir_place_emitted(ctx,&action,NULL,before);
 }
 static bool source_fixed_index_set(SourceContext *ctx, SourceNode *node, SourceNode *receiver,
-    XrXirType type, SourceValue *value) {
+    XrXirType type) {
     bool field = source_is_member(ctx, receiver);
     SourceNode *root = field ? source_member_access_form(ctx, receiver).object : receiver;
     SourceName *symbol = root && source_is_name(root) ? visible_name(ctx,source_variable_form(ctx, root).name) :
@@ -104,14 +103,12 @@ static bool source_fixed_index_set(SourceContext *ctx, SourceNode *node, SourceN
         return false;
     /* The RHS may rebind the same storage. Update the current value only
      * after both expressions finish, and publish only after bounds checking. */
-    if (!(field ? source_member_read(ctx,&member,args) : source_binding_read(ctx,&binding,args)) ||
-        !source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_FIXED_ARRAY_UPDATE,.type=type},args,3,&updated) ||
-        !(field ? source_member_store(ctx,&member,updated,"fixed array field assignment type mismatch") :
-            source_binding_assign(ctx,node,&binding,updated))) return false;
-    *value = args[2];
-    return true;
+    return (field ? source_member_read(ctx,&member,args) : source_binding_read(ctx,&binding,args)) &&
+        source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_FIXED_ARRAY_UPDATE,.type=type},args,3,&updated) &&
+        (field ? source_member_store(ctx,&member,updated,"fixed array field assignment type mismatch") :
+            source_binding_assign(ctx,node,&binding,updated));
 }
-static bool source_index_set(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+static bool source_index_set(SourceContext *ctx, SourceNode *node) {
     SourceValue args[3] = {{0}};
     SourceExpectedType receiver={0};
     SourceNode *target=source_index_set_form(ctx, node).array;
@@ -119,16 +116,15 @@ static bool source_index_set(SourceContext *ctx, SourceNode *node, SourceValue *
     if (receiver.present && xr_xir_typed_tuple_kind(&ctx->types, receiver.type) == XR_XIR_TYPED_TUPLE_ORDERED)
         return source_fail(ctx, target, XR_XIR_BAD_TYPE, "E0373: Tuple fields are immutable");
     if (receiver.present && xr_xir_type_is_fixed_array(&ctx->types,receiver.type))
-        return source_fixed_index_set(ctx,node,target,receiver.type,value);
+        return source_fixed_index_set(ctx,node,target,receiver.type);
     uint32_t view_kind=0;XrXirType view_element=XR_XIR_UNIT;
     if(receiver.present&&source_view_shape(ctx,receiver.type,&view_kind,&view_element))
-        return source_view_index_set(ctx,node,value);
+        return source_view_index_set(ctx,node);
     if (receiver.present && xr_xir_type_is_pointer(&ctx->types,receiver.type)) {
-        if (!source_pointer_access(ctx,node,receiver.type,true) || !expression(ctx,source_index_set_form(ctx, node).array,args) ||
-            !source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,XR_XIR_I64,false},args+1) ||
-            !source_expression(ctx,source_index_set_form(ctx, node).value,(SourceExpectedType){true,XR_XIR_U8,false},args+2) ||
-            !source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_PTR_STORE},args,3,NULL)) return false;
-        *value=args[2];return true;
+        return source_pointer_access(ctx,node,receiver.type,true) && expression(ctx,source_index_set_form(ctx, node).array,args) &&
+            source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,XR_XIR_I64,false},args+1) &&
+            source_expression(ctx,source_index_set_form(ctx, node).value,(SourceExpectedType){true,XR_XIR_U8,false},args+2) &&
+            source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_PTR_STORE},args,3,NULL);
     }
     if (!source_array_receiver(ctx, source_index_set_form(ctx, node).array, NULL, true, args)) return false;
     XrXirTypedPlaceAction shape,action;
@@ -141,9 +137,8 @@ static bool source_index_set(SourceContext *ctx, SourceNode *node, SourceValue *
         !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX_WRITE,.parent=args[0].place,
             .key=args[1].type,.selector=args[1].id,.value=args[2].type,.value_id=args[2].id,
             .failure="E0352: the index or the value has another type than the container takes"},&action))return false;
-    if(action.operation==XR_XIR_ARRAY_SET)return source_array_set_values(ctx,node,args,&action,value);
+    if(action.operation==XR_XIR_ARRAY_SET)return source_array_set_values(ctx,node,args,&action);
     uint32_t before=ctx->bodies[ctx->function].count;
-    if(!source_recipe_group(ctx,(XrXirInstruction){action.operation,action.type,{0},{0},0,{0}},args,3,NULL)||
-        !source_hir_place_emitted(ctx,&action,NULL,before)||!source_index_map_reference(ctx,node,args[0].type))return false;
-    *value=args[2];return true;
+    return source_recipe_group(ctx,(XrXirInstruction){action.operation,action.type,{0},{0},0,{0}},args,3,NULL)&&
+        source_hir_place_emitted(ctx,&action,NULL,before)&&source_index_map_reference(ctx,node,args[0].type);
 }

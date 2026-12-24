@@ -28,6 +28,7 @@
 /* ========== Forward Declarations ========== */
 
 // Declarations now in xparse_internal.h; definitions in xparse_expr.c and xparse_decl.c
+static AstNode *reject_assigned_value(Parser *parser, AstNode *left);
 
 /* ========== Parse Rules Table ========== */
 
@@ -96,17 +97,17 @@ static ParseRule rules[] = {
     [TK_QUESTION_LBRACKET] = {NULL, xr_parse_optional_index, PREC_CALL},
 
     // Assignment
-    [TK_ASSIGN] = {NULL, xr_parse_assignment, PREC_ASSIGNMENT},
-    [TK_PLUS_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_MINUS_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_MUL_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_DIV_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_MOD_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_AND_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_OR_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_XOR_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_LSHIFT_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
-    [TK_RSHIFT_ASSIGN] = {NULL, xr_parse_compound_assignment, PREC_ASSIGNMENT},
+    [TK_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_PLUS_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_MINUS_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_MUL_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_DIV_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_MOD_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_AND_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_OR_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_XOR_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_LSHIFT_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
+    [TK_RSHIFT_ASSIGN] = {NULL, reject_assigned_value, PREC_ASSIGNMENT},
 
     // Keywords
     [TK_VAR] = {NULL, NULL, PREC_NONE},
@@ -1004,6 +1005,7 @@ XR_FUNC AstNode *xr_parser_place_node(AstNode *node, const Token *token) {
 // Pratt parser core: parse expression by precedence.
 // Inner implementation; the public xr_parse_precedence wraps this with the
 // recursion-depth guard.
+static AstNode *parse_infix(Parser *parser, AstNode *left, Precedence precedence);
 static AstNode *parse_precedence_inner(Parser *parser, Precedence precedence) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_precedence: NULL parser");
@@ -1038,11 +1040,12 @@ static AstNode *parse_precedence_inner(Parser *parser, Precedence precedence) {
     if (!xr_parser_healthy(parser)) return NULL;
     (void)xr_parser_place_node(left, &rule_token);
 
-    if (left == NULL) {
-        return NULL;
-    }
+    return left ? parse_infix(parser, left, precedence) : NULL;
+}
 
-    // Process infix expressions by precedence
+// Extend an operand by the operators after it that bind at least as tightly.
+static AstNode *parse_infix(Parser *parser, AstNode *left, Precedence precedence) {
+    Token rule_token;
     for (; xr_parser_healthy(parser) && (true);) {
         // L-04 statement boundary: a line break ends the expression when the
         // new line could just as well start a statement. Checked before the
@@ -1118,12 +1121,65 @@ AstNode *xr_parse_expression(Parser *parser) {
     return xr_parse_precedence(parser, PREC_ASSIGNMENT);  // Start from lowest precedence
 }
 
+/* ---- Assignment ---- */
+
+static AstNode *parse_assignment(Parser *parser, AstNode *left);
+static AstNode *parse_compound_assignment(Parser *parser, AstNode *left);
+
+static bool assignment_operator(XrTokenType type) {
+    return type >= TK_ASSIGN && type <= TK_RSHIFT_ASSIGN;
+}
+
+static bool is_assignment(const AstNode *node) {
+    switch (node->type) {
+        case AST_ASSIGNMENT:
+        case AST_MEMBER_SET:
+        case AST_INDEX_SET:
+        case AST_COMPOUND_ASSIGNMENT:
+        case AST_DESTRUCTURE_ASSIGN:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// An assignment inside an expression. It gives no value to take part with.
+static AstNode *reject_assigned_value(Parser *parser, AstNode *left) {
+    if (!xr_parser_healthy(parser)) return NULL;
+    (void) left;
+    Token token = parser->previous;
+    xr_parser_error_coded_note(parser, &token, XR_ERR_SYN_INVALID_ASSIGN,
+                               token.type == TK_ASSIGN
+                                   ? "an assignment is a statement and gives no value; write it as a "
+                                     "statement of its own, or `==` to compare"
+                                   : "an assignment is a statement and gives no value; write it as a "
+                                     "statement of its own",
+                               NULL);
+    return NULL;
+}
+
+// An expression, or an assignment, where nothing takes the value.
+AstNode *xr_parse_unvalued(Parser *parser) {
+    if (!xr_parser_healthy(parser)) return NULL;
+    Token start = parser->current;
+    AstNode *left = xr_parse_precedence(parser, PREC_TERNARY);
+    // A refused operand leaves no target for the operator after it.
+    if (!left || !xr_parser_healthy(parser)) return NULL;
+    if (!assignment_operator(parser->current.type))
+        return parse_infix(parser, left, PREC_ASSIGNMENT);
+    xr_parser_advance(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    AstNode *assignment = parser->previous.type == TK_ASSIGN ? parse_assignment(parser, left)
+                                                             : parse_compound_assignment(parser, left);
+    return xr_parser_healthy(parser) ? xr_parser_place_node(assignment, &start) : NULL;
+}
+
 /* ========== Statement Parsing ========== */
 
 // Parse expression statement.
 // Multi-value forms (a, b = b, a) are no longer accepted: tuple
 // destructure-assignment `(a, b) = (b, a)` is the canonical form and
-// is handled by xr_parse_assignment via the AST_TUPLE_LITERAL branch.
+// is handled by parse_assignment via the AST_TUPLE_LITERAL branch.
 AstNode *xr_parse_expr_statement(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     AstNode *inc_dec = xr_parse_standalone_inc_dec(parser, false);
@@ -1144,14 +1200,8 @@ AstNode *xr_parse_expr_statement(Parser *parser) {
         }
     }
 
-    // Use PREC_TERNARY to avoid parsing assignment
-    AstNode *first_expr = xr_parse_precedence(parser, PREC_TERNARY);
+    AstNode *first_expr = discard_task ? xr_parse_expression(parser) : xr_parse_unvalued(parser);
     if (!xr_parser_healthy(parser)) return NULL;
-
-    // Recoverable parsing may reject the prefix expression while leaving an
-    // assignment-like token (for example the malformed `= >` arm delimiter)
-    // as the current token. Do not dispatch an infix rule with a NULL left
-    // operand; the outer recoverable loop will synchronize at the error.
     if (!first_expr) return NULL;
     if (discard_task) {
         if (first_expr->type != AST_GO_EXPR || first_expr->as.go_expr.spawn_kind != XR_SPAWN_COROUTINE) {
@@ -1160,6 +1210,10 @@ AstNode *xr_parse_expr_statement(Parser *parser) {
         }
         first_expr->as.go_expr.explicit_discard = true;
     }
+
+    // An assignment is a statement by itself, not an expression in one.
+    if (is_assignment(first_expr))
+        return first_expr;
 
     // Bare comma at statement position is the obsolete multi-value
     // form. Point users at the tuple destructure equivalent instead
@@ -1171,36 +1225,6 @@ AstNode *xr_parse_expr_statement(Parser *parser) {
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         return NULL;
-    }
-
-    // Regular expression statement, check for assignment operators
-    if (xr_get_rule(parser->current.type)->precedence == PREC_ASSIGNMENT) {
-        while (xr_parser_healthy(parser) && xr_get_rule(parser->current.type)->precedence >= PREC_ASSIGNMENT) {
-            do {
-                xr_parser_advance(parser);
-                if (!xr_parser_healthy(parser)) return NULL;
-            } while (0);
-            InfixParseFn infix_rule = xr_get_rule(parser->previous.type)->infix;
-            if (!xr_parser_healthy(parser)) return NULL;
-            if (infix_rule) {
-                do {
-                    first_expr = infix_rule(parser, first_expr);
-                    if (!xr_parser_healthy(parser)) return NULL;
-                } while (0);
-                // As above: a rejected assignment has no operand for the next one.
-                if (!first_expr) return NULL;
-                (void)xr_parser_place_node(first_expr, &stmt_start);
-            }
-        }
-    }
-
-    // Destructure-assign is a statement, not an expression: it
-    // produces no value and must dispatch through xi_lower_stmt's
-    // dedicated case. Wrapping it in AST_EXPR_STMT routes it through
-    // xi_lower_expr which has no matching case, fails silently in
-    // release builds, and yields a NULL IR.
-    if (first_expr && first_expr->type == AST_DESTRUCTURE_ASSIGN) {
-        return first_expr;
     }
 
     // L-04's loud half: an expression that cannot do anything is never a
@@ -1247,7 +1271,7 @@ AstNode *xr_parse_standalone_inc_dec(Parser *parser, bool for_step) {
         if (!xr_parser_check(parser, TK_RPAREN)) {
             do {
                 xr_parser_error_at_current(parser,
-                                       "postfix ++/-- for-step must be the entire step expression");
+                                       "E0207: postfix ++/-- for-step must be the entire step expression");
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
         }
@@ -1255,7 +1279,7 @@ AstNode *xr_parse_standalone_inc_dec(Parser *parser, bool for_step) {
                !xr_parser_check(parser, TK_EOF) && parser->current.line == op_token.line &&
                !xr_parser_check_asi_hint(parser)) {
         do {
-            xr_parser_error_at_current(parser, "postfix ++/-- must be a complete standalone statement");
+            xr_parser_error_at_current(parser, "E0207: postfix ++/-- must be a complete standalone statement");
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
     }
@@ -1548,7 +1572,7 @@ static AstNode *parse_statement_body(Parser *parser) {
     if (parser->current.type == TK_INC || parser->current.type == TK_DEC) {
         do {
             xr_parser_error_at_current(parser,
-                                   "prefix ++/-- not supported, use postfix form (x++, x--)");
+                                   "E0207: prefix ++/-- not supported, use postfix form (x++, x--)");
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         do {
@@ -1830,7 +1854,7 @@ AstNode *xr_parse_variable(Parser *parser) {
 }
 
 // Parse assignment: x = expression
-AstNode *xr_parse_assignment(Parser *parser, AstNode *left) {
+static AstNode *parse_assignment(Parser *parser, AstNode *left) {
     if (!xr_parser_healthy(parser)) return NULL;
     int line = left->line;
     int column = left->column;
@@ -1919,7 +1943,7 @@ AstNode *xr_parse_assignment(Parser *parser, AstNode *left) {
 }
 
 // Parse compound assignment: x += 10, x -= 5, this.field += 10, etc.
-AstNode *xr_parse_compound_assignment(Parser *parser, AstNode *left) {
+static AstNode *parse_compound_assignment(Parser *parser, AstNode *left) {
     if (!xr_parser_healthy(parser)) return NULL;
     int line = left->line;
     XrTokenType op_token = parser->previous.type;
@@ -1964,7 +1988,7 @@ AstNode *xr_parse_compound_assignment(Parser *parser, AstNode *left) {
 AstNode *xr_parse_inc_dec(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     do {
-        xr_parser_error(parser, "prefix ++/-- not supported, use postfix form (x++, x--)");
+        xr_parser_error(parser, "E0207: prefix ++/-- not supported, use postfix form (x++, x--)");
         if (!xr_parser_healthy(parser)) return NULL;
     } while (0);
     do {
@@ -1985,7 +2009,7 @@ AstNode *xr_parse_postfix_inc_dec(Parser *parser, AstNode *left) {
 
     if (left->type != AST_VARIABLE) {
         do {
-            xr_parser_error(parser, "++/-- only for variables");
+            xr_parser_error(parser, "E0207: ++/-- only for variables");
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         return NULL;
@@ -1993,7 +2017,7 @@ AstNode *xr_parse_postfix_inc_dec(Parser *parser, AstNode *left) {
 
     do {
         xr_parser_error_at_previous(
-        parser, "postfix ++/-- can only be used as a standalone statement or for-step");
+        parser, "E0207: postfix ++/-- can only be used as a standalone statement or for-step");
         if (!xr_parser_healthy(parser)) return NULL;
     } while (0);
     return NULL;

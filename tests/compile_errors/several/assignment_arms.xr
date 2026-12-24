@@ -1,0 +1,13 @@
+// The arms of a match whose value is read each give a value, which an
+// assignment does not have.
+var a = 1
+const value = match (a) { 1 => a = 2, _ => 3 }
+fn chosen(n: i64) -> i64 {
+    var m = n
+    return match (n) {
+        1 => 4,
+        _ => m += 5,
+    }
+}
+print(match (a) { _ => a = 6 })
+print(chosen(1), value)

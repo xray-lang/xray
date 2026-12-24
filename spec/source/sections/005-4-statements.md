@@ -17,6 +17,7 @@ Xray 语句以 `\n` 或 `;` 分隔；语句末尾的 `;` 在大多数位置可�
 <!-- xr-source:grammar 005-4-statements-grammar-01 -->
 ```ebnf
 ExprStmt ::= Expression (';' | LineBreak)
+AssignStmt ::= Assignment (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 ```
@@ -25,7 +26,7 @@ Block    ::= '{' Statement* '}'
 <!-- xr-source:example 005-4-statements-example-001 -->
 ```xray
 foo()                  // 表达式语句
-x = 1                  // 赋值表达式作为语句
+x = 1                  // 赋值语句；不产生值
 x++                    // 自增语句；不产生表达式值
 {                      // 块
     var y = 2
@@ -94,8 +95,8 @@ while (i < 10) {
 <!-- xr-source:grammar 005-4-statements-grammar-04 -->
 ```ebnf
 ForStmt ::= LoopLabel? 'for' '(' ForInit? ';' Expression? ';' ForStep? ')' Block
-ForInit ::= VarDecl | Expression
-ForStep ::= Expression | Identifier ('++' | '--')
+ForInit ::= VarDecl | Assignment | Expression
+ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 ```
 <!-- /xr-source -->
 
@@ -206,7 +207,8 @@ ForRefStmt ::= LoopLabel? 'for' '(' 'ref' Identifier 'in' Expression ')' Block
 <!-- xr-source:grammar 005-4-statements-grammar-08 -->
 ```ebnf
 MatchStmt ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ```
 <!-- /xr-source -->
 
@@ -230,7 +232,7 @@ match (action) {
 ```
 <!-- /xr-source -->
 
-`match` 既可作语句也可作表达式（详见 §3.13）；当作表达式时分支体必须是单一表达式或块的最后一个表达式。
+`match` 既可作语句也可作表达式（详见 §3.13）；当作表达式时分支体必须是单一表达式或块的最后一个表达式。作语句时，分支体还可以直接写赋值，例如 `1 => n = 2`（§3.4 A1）。
 
 模式细节见 [§6](#6-模式-patterns)。
 
@@ -450,6 +452,7 @@ Xray statements are separated by `\n` or `;`; the trailing `;` is optional in mo
 <!-- xr-source:grammar 005-4-statements-grammar-01 -->
 ```ebnf
 ExprStmt ::= Expression (';' | LineBreak)
+AssignStmt ::= Assignment (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 ```
@@ -458,7 +461,7 @@ Block    ::= '{' Statement* '}'
 <!-- xr-source:example 005-4-statements-example-001 -->
 ```xray
 foo()                  // expression statement
-x = 1                  // assignment expression as a statement
+x = 1                  // assignment statement; produces no value
 x++                    // increment statement; produces no expression value
 {                      // block
     var y = 2
@@ -527,8 +530,8 @@ There is no `do-while` form.
 <!-- xr-source:grammar 005-4-statements-grammar-04 -->
 ```ebnf
 ForStmt ::= LoopLabel? 'for' '(' ForInit? ';' Expression? ';' ForStep? ')' Block
-ForInit ::= VarDecl | Expression
-ForStep ::= Expression | Identifier ('++' | '--')
+ForInit ::= VarDecl | Assignment | Expression
+ForStep ::= Assignment | Expression | Identifier ('++' | '--')
 ```
 <!-- /xr-source -->
 
@@ -639,7 +642,8 @@ The body cannot access the container through another path or change its length. 
 <!-- xr-source:grammar 005-4-statements-grammar-08 -->
 ```ebnf
 MatchStmt ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ```
 <!-- /xr-source -->
 
@@ -663,7 +667,7 @@ match (action) {
 ```
 <!-- /xr-source -->
 
-`match` may serve as either a statement or an expression (see §3.13); when used as an expression, the arm body must be a single expression or end with one as the last expression of a block.
+`match` may serve as either a statement or an expression (see §3.13); when used as an expression, the arm body must be a single expression or end with one as the last expression of a block. As a statement, its arm body may also be an assignment, such as `1 => n = 2` (§3.4 A1).
 
 For pattern details see [§6](#6-patterns).
 

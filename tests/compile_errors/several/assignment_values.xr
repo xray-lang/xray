@@ -1,0 +1,33 @@
+// An assignment stores and gives no value, so it is refused wherever a value
+// is read. Each statement holds one such place.
+struct Point {
+    x: i64
+}
+var a = 1
+var b = 2
+var ok = false
+var items = [1, 2, 3]
+fn take(value: i64) -> i64 { return value }
+a = b = 3
+items[0] = items[1] = 4
+a += b = 5
+(a, b) = (b, a) = (1, 2)
+var first = a = 6
+var second = (a += 7)
+var third = ((a, b) = (8, 9))
+if (ok = true) { print(1) }
+while (ok = false) { print(2) }
+print(take(a = 10))
+print(take((a = 11)))
+print((a = 12) + 1)
+print(ok ? (a = 13) : a)
+print("${a = 14}")
+const list = [a = 15]
+const point = Point{ x: (a = 16) }
+const bare = (n: i64) => a = n
+const grouped = (n: i64) => (a = n)
+fn returned() -> i64 {
+    var n = 0
+    return (n = 17)
+}
+(a = 18)

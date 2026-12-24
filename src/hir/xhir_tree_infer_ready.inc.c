@@ -150,8 +150,6 @@ static bool is_ready(HirTyper *t, XrHirId node) {
         return ready;
     case XR_HIR_NODE_OPTIONAL_FORCE: case XR_HIR_NODE_TRY: return is_ready(t, first);
     case XR_HIR_NODE_CONDITIONAL: return is_ready(t, second) && is_ready(t, child_of(t, node, 2));
-    case XR_HIR_NODE_ASSIGN:
-        return node_at(t, first)->kind == XR_HIR_NODE_REFERENCE && (is_ready(t, second) || digits_of(t, second));
     case XR_HIR_NODE_MATCH:
         for (uint32_t i = 1; i < row.count; ++i)
             if (!is_ready(t, child_of(t, child_of(t, node, i), 2)))

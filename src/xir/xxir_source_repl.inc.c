@@ -24,8 +24,7 @@ static bool source_repl_select_tail(SourceContext *ctx) {
         ctx->repl_tail=tail;return true;
     }
     if(!tail || !source_is(tail, XR_HIR_NODE_EVALUATE) || !source_only(ctx, tail))return true;
-    const SourceNode *shown=source_only(ctx, tail);
-    if(!source_is_name_assignment(ctx,shown) && !source_is(shown, XR_HIR_NODE_UPDATE))ctx->repl_tail=tail;
+    ctx->repl_tail=tail;
     return true;
 }
 static bool source_repl_result(SourceContext *ctx,SourceNode *tail) {

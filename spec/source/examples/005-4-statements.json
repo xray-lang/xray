@@ -1,11 +1,11 @@
 {
   "005-4-statements-example-001": {
     "fence": "xray",
-    "code": "foo()                  // 表达式语句\nx = 1                  // 赋值表达式作为语句\nx++                    // 自增语句；不产生表达式值\n{                      // 块\n    var y = 2\n    y + 1              // 表达式但结果被丢弃\n}",
+    "code": "foo()                  // 表达式语句\nx = 1                  // 赋值语句；不产生值\nx++                    // 自增语句；不产生表达式值\n{                      // 块\n    var y = 2\n    y + 1              // 表达式但结果被丢弃\n}",
     "trivia": {
       "en": {
         "3": "                  // expression statement\n",
-        "6": "                  // assignment expression as a statement\n",
+        "6": "                  // assignment statement; produces no value\n",
         "9": "                    // increment statement; produces no expression value\n",
         "10": "                      // block\n    ",
         "17": "              // expression with discarded result\n"

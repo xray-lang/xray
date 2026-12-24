@@ -1,0 +1,8 @@
+--> 4:32 E0207
+an assignment gives no value, and this arm of the `match` needs one
+
+--> 9:14 E0207
+an assignment gives no value, and this arm of the `match` needs one
+
+--> 12:24 E0207
+an assignment gives no value, and this arm of the `match` needs one

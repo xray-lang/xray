@@ -553,10 +553,8 @@ static void this_position_facts(const AstNode *program) {
         method->as.method_decl.receiver_mode==XR_PARAM_REF);
     const AstNode *body=method->as.method_decl.body;
     CHECK(body && body->type==AST_BLOCK && body->as.block.count==2);
-    const AstNode *statement=body->as.block.statements[0],*returned=body->as.block.statements[1];
-    CHECK(statement && statement->type==AST_EXPR_STMT && statement->as.expr_stmt);
-    const AstNode *update=statement->as.expr_stmt;
-    CHECK(update->type==AST_COMPOUND_ASSIGNMENT && update->as.compound_assignment.object);
+    const AstNode *update=body->as.block.statements[0],*returned=body->as.block.statements[1];
+    CHECK(update && update->type==AST_COMPOUND_ASSIGNMENT && update->as.compound_assignment.object);
     CHECK(returned && returned->type==AST_RETURN_STMT && returned->as.return_stmt.value_count==1);
     const AstNode *member=returned->as.return_stmt.values[0];
     CHECK(member && member->type==AST_MEMBER_ACCESS && member->as.member_access.object);

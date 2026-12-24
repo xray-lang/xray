@@ -126,6 +126,8 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node);
 
 // xfmt_stmt.c
 XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node);
+/* An expression, or an assignment, where nothing takes the value. */
+XR_FUNC void xfmt_emit_unvalued(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_block(XrFmtContext *ctx, AstNode *node);
 XR_FUNC void xfmt_emit_program(XrFmtContext *ctx, AstNode *node);
 

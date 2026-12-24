@@ -75,10 +75,7 @@ TypeList    ::= Type (',' Type)*
 
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-03 -->
 ```ebnf
-Expression ::= AssignExpr
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
-AssignOp   ::= '=' | '+=' | '-=' | '*=' | '/=' | '%='
-            |  '&=' | '|=' | '^=' | '<<=' | '>>='
+Expression ::= TernaryExpr
 TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 NullCoalesceExpr ::= LogicOrExpr ('??' LogicOrExpr)*
 LogicOrExpr ::= LogicAndExpr ('||' LogicAndExpr)*
@@ -141,7 +138,8 @@ FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ReturnType?
 // use `fn(p: T) -> R { ... }` or annotate the binding (`var f: fn(T) -> R = ...`) instead.
 ComptimeExpr ::= 'comptime' (Expression | Block)
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ArgList ::= CallArg (',' CallArg)* ','?
 CallArg ::= NamedCallArg | PositionalCallArg | '...' Expression | '_'
 NamedCallArg ::= Identifier ':' ArgumentValue
@@ -189,6 +187,7 @@ ArrayPatternItem ::= Identifier | '_' | '..' Identifier?
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-05 -->
 ```ebnf
 Statement ::= ExprStmt
+           |  AssignStmt
            |  IncDecStmt
            |  VarDecl
            |  ConstDecl
@@ -227,6 +226,7 @@ Statement ::= ExprStmt
 // expression + the new line's first token can begin one + not inside '(' / '[')
 // is normative; see §1.2.1 for the full definition.
 ExprStmt ::= Expression (';' | LineBreak)
+AssignStmt ::= Assignment (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 IfStmt    ::= 'if' '(' Expression ')' Block ('else' 'if' '(' Expression ')' Block)* ('else' Block)?
@@ -418,10 +418,7 @@ TypeList    ::= Type (',' Type)*
 
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-03 -->
 ```ebnf
-Expression ::= AssignExpr
-AssignExpr ::= TernaryExpr (AssignOp Expression)?
-AssignOp   ::= '=' | '+=' | '-=' | '*=' | '/=' | '%='
-            |  '&=' | '|=' | '^=' | '<<=' | '>>='
+Expression ::= TernaryExpr
 TernaryExpr ::= NullCoalesceExpr ('?' Expression ':' Expression)?
 NullCoalesceExpr ::= LogicOrExpr ('??' LogicOrExpr)*
 LogicOrExpr ::= LogicAndExpr ('||' LogicAndExpr)*
@@ -484,7 +481,8 @@ FnExpression ::= 'fn' TypeParams? '(' ArrowParams? ')' ThrowsClause? ReturnType?
 // use `fn(p: T) -> R { ... }` or annotate the binding (`var f: fn(T) -> R = ...`) instead.
 ComptimeExpr ::= 'comptime' (Expression | Block)
 MatchExpr ::= 'match' '(' Expression ')' '{' MatchArm (',' MatchArm)* ','? '}'
-MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block)
+MatchArm  ::= Pattern ('if' '(' Expression ')')? '=>' (Expression | Block | Assignment)
+// An Assignment is an arm only of a match whose value is not used.
 ArgList ::= CallArg (',' CallArg)* ','?
 CallArg ::= NamedCallArg | PositionalCallArg | '...' Expression | '_'
 NamedCallArg ::= Identifier ':' ArgumentValue
@@ -532,6 +530,7 @@ ArrayPatternItem ::= Identifier | '_' | '..' Identifier?
 <!-- xr-source:grammar 020-appendix-a-ebnf-grammar-05 -->
 ```ebnf
 Statement ::= ExprStmt
+           |  AssignStmt
            |  IncDecStmt
            |  VarDecl
            |  ConstDecl
@@ -570,6 +569,7 @@ Statement ::= ExprStmt
 // expression + the new line's first token can begin one + not inside '(' / '[')
 // is normative; see §1.2.1 for the full definition.
 ExprStmt ::= Expression (';' | LineBreak)
+AssignStmt ::= Assignment (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 IfStmt    ::= 'if' '(' Expression ')' Block ('else' 'if' '(' Expression ')' Block)* ('else' Block)?

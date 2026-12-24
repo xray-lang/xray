@@ -97,10 +97,7 @@ static bool source_json_edit_store_index(SourceContext *ctx, const SourceJsonEdi
         .key=root->key.type,.selector=root->key.id,.value=updated.type,.value_id=updated.id};
     if (!source_hir_place_check(ctx, root->syntax, input, &action)) return false;
     SourceValue values[] = {root->container, root->key, updated};
-    if (action.operation == XR_XIR_ARRAY_SET) {
-        SourceValue assignment;
-        return source_array_set_values(ctx, root->syntax, values, &action, &assignment);
-    }
+    if (action.operation == XR_XIR_ARRAY_SET) return source_array_set_values(ctx, root->syntax, values, &action);
     uint32_t before = ctx->bodies[ctx->function].count;
     return source_recipe_group(ctx, (XrXirInstruction){.op=action.operation,.type=action.type}, values, 3, NULL) &&
         source_hir_place_emitted(ctx, &action, NULL, before);

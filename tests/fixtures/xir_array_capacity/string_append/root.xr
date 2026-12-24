@@ -11,9 +11,10 @@ export fn scenario()->i64{
     const letter="Ω"
     text+=letter
     assert(text=="abΩ")
-    const expression=(text+="!")
+    text+="!"
+    const between=text
     text+="?"
-    assert(expression=="abΩ!" && text=="abΩ!?")
+    assert(between=="abΩ!" && text=="abΩ!?")
     var self="ab"
     self+=self
     assert(self=="abab")

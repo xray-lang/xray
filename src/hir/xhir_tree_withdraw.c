@@ -68,14 +68,16 @@ static bool gives_value(const Withdrawal *w, XrHirId statement) {
     }
 }
 
-/* A statement of a block, what a module declares, or a method of a type. */
+/* A statement of a block or an arm, what a module declares, or a method of a type. */
 static bool stands_alone(const Withdrawal *w, XrHirId node) {
     XrHirId parent = w->parents[node - 1];
     if (!parent)
         return false;
-    uint32_t around = node_at(w, parent)->kind;
+    uint32_t around = node_at(w, parent)->kind, kind = node_at(w, node)->kind;
     if (around == XR_HIR_NODE_BLOCK)
         return !gives_value(w, node);
+    if (around == XR_HIR_NODE_ARM)
+        return kind == XR_HIR_NODE_ASSIGN || kind == XR_HIR_NODE_UPDATE || kind == XR_HIR_NODE_DESTRUCTURE;
     return around == XR_HIR_NODE_MODULE ||
         (around == XR_HIR_NODE_TYPE && node_at(w, node)->kind == XR_HIR_NODE_FUNCTION);
 }

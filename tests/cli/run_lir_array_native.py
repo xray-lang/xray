@@ -519,9 +519,9 @@ def main() -> None:
         if name.startswith("string_append_"):
             assert "xrt_native_string_append_window(" not in generated_text, name
             held, dynamic = {
-                "string_append_assignment": (4, 0), "string_append_grouping": (5, 0),
+                "string_append_assignment": (4, 0), "string_append_grouping": (6, 0),
                 "string_append_invariant": (12, 0), "string_append_carried_literal": (7, 0),
-                "string_append_loop": (3, 0), "string_append_values": (5, 1),
+                "string_append_loop": (3, 0), "string_append_values": (6, 1),
             }[name]
             assert generated_text.count("xrt_native_string_append_place(") == dynamic
             if dynamic:
@@ -538,7 +538,7 @@ def main() -> None:
         if name == "string_append_assignment":
             assert generated_text.count("xrt_native_string_concat_create(") == 1
         if name == "string_append_grouping":
-            assert generated_text.count("xrt_native_string_concat_create(") == 2
+            assert "xrt_native_string_concat_create(" not in generated_text
         if name == "string_append_carried_literal":
             # The two-byte literals passed to the calls expanded into main's
             # loop append their constant bytes. A suffix that is a parameter,

@@ -38,10 +38,11 @@ fn main() {
     i--
     print(i)
 
-    print("-- chained assignment is right associative --")
+    print("-- two names take one value that is made once --")
     var x = 0
     var y = 0
-    x = y = t("chain", 9)
+    y = t("shared", 9)
+    x = y
     print(x)
     print(y)
 }

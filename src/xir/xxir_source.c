@@ -150,7 +150,7 @@ typedef struct SourceExpression {
     const struct SourceExpression *parent;
     SourceNode *syntax;
     uint32_t owner;
-    bool statement; /* A match whose arms give no value. */
+    bool statement; /* Nothing takes the value. The arms of a match then give none. */
     const struct SourceTuplePrefix *tuple_prefix; /* What a spread Tuple literal is to supply. */
     const struct SourceCallProjection *projection; /* The field that a spread supplies. */
 } SourceExpression;
@@ -2740,7 +2740,7 @@ static bool source_name_value(SourceContext *ctx, SourceNode *node, SourceExpect
     const SourceNarrowing known = source_narrowing(ctx, node, symbol);
     return source_binding_read(ctx, symbol, value) && source_narrow_value(ctx, node, known, value);
 }
-static bool source_name_assignment(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+static bool source_name_assignment(SourceContext *ctx, SourceNode *node) {
     SourceName *symbol = visible_name(ctx, source_assignment_form(ctx, node).name);
     SourceValue assigned;
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0351: there is no value with this name here");
@@ -2752,11 +2752,7 @@ static bool source_name_assignment(SourceContext *ctx, SourceNode *node, SourceV
         (SourceExpectedType){true, symbol->type, symbol->inferred}, &assigned)) return false;
     if(symbol->kind==SOURCE_SLOT &&
         !source_module_union_storage(ctx,node,symbol->type,assigned.static_type)) return false;
-    if (symbol->kind == SOURCE_UNIT_LOCAL) {
-        *value = (SourceValue){.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}}; return true;
-    }
-    if (!source_binding_assign(ctx,node,symbol,assigned)) return false;
-    *value = assigned; return true;
+    return symbol->kind == SOURCE_UNIT_LOCAL || source_binding_assign(ctx,node,symbol,assigned);
 }
 static bool expression_structural_body(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value) {
     switch (source_kind(node)) {
@@ -2821,12 +2817,6 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
         return source_is_link(ctx, node) ? source_optional_chain(ctx, node, value) :
             source_member_expression(ctx, node, context, value);
     case XR_HIR_NODE_THIS: case XR_HIR_NODE_NAME: return source_name_value(ctx, node, context, value);
-    case XR_HIR_NODE_UPDATE:
-        return source_is_step(node) ? source_fail_syntax(ctx, node, "expression") : source_compound(ctx, node, value);
-    case XR_HIR_NODE_ASSIGN:
-        if (source_is_name_assignment(ctx, node)) return source_name_assignment(ctx, node, value);
-        return source_is_index_assignment(ctx, node) ? source_index_set(ctx, node, value) :
-            source_struct_set(ctx, node, value);
     default: return source_fail_syntax(ctx, node, "expression");
     }
 }
@@ -2859,7 +2849,7 @@ static bool source_tuple_assignment_targets(SourceContext *ctx,SourceNode *node,
             (source_takes_name(field) && (!source_destructure_form(ctx, field).as.identifier.name || source_destructure_form(ctx, field).as.identifier.type)))
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"an assignment to a tuple pattern takes only names and `_` inside the parentheses");
         plan->fields[i].pattern=field;
-        if (source_takes_nothing(field) || source_text_same(ctx,node,source_destructure_form(ctx, field).as.identifier.name,"_")) continue;
+        if (source_takes_nothing(field)) continue;
         for (uint32_t j=0;j<i;++j) {
             if (!(j%64u) && !source_request_poll(ctx,node)) return false;
             const SourceName *prior=plan->fields[j].symbol;
@@ -2971,14 +2961,31 @@ static bool source_increment(SourceContext *ctx, SourceNode *node) {
         !source_recipe_record(ctx, (XrXirInstruction) {source_child(ctx, node, 1)->row.data == XR_HIR_ADD ? XR_XIR_ADD_INT : XR_XIR_SUB_INT, qualification.logical, {old.id, one.id}, {0}, XR_XIR_WRITTEN_OPERATOR, {0}}, &result)) return false;
     return source_binding_write(ctx, symbol, result);
 }
+/* Stores once and gives no value. The frame tells the code for the value which
+ * assignment it belongs to. */
+static bool source_assignment(SourceContext *ctx, SourceNode *node) {
+    if (source_is(node, XR_HIR_NODE_DESTRUCTURE)) return source_tuple_assignment(ctx, node);
+    if (source_is_step(node)) return source_increment(ctx, node);
+    bool appended = false;
+    if (!source_string_append_statement(ctx, node, &appended)) return false;
+    if (appended) return true;
+    const SourceExpression *outer = ctx->active_expression;
+    const SourceExpression self = {.syntax = node, .owner = ctx->function, .statement = true,
+        .parent = outer && outer->owner == ctx->function ? outer : NULL};
+    ctx->active_expression = &self;
+    const bool stored = source_is_compound(node) ? source_compound(ctx, node) :
+        source_is_name_assignment(ctx, node) ? source_name_assignment(ctx, node) :
+        source_is_index_assignment(ctx, node) ? source_index_set(ctx, node) : source_struct_set(ctx, node);
+    ctx->active_expression = outer;
+    return stored;
+}
 static bool source_step(SourceContext *ctx, SourceNode *node) {
     if (!node) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     SourceFullExpression enclosing=ctx->bodies[ctx->function].expression;
     if (!source_full_expression(ctx,node,enclosing,true)) return false;
     SourceValue ignored;
-    bool ok=source_is_step(node) ?
-        source_increment(ctx,node) : expression(ctx,node,&ignored);
+    bool ok=source_is_assignment(node) ? source_assignment(ctx,node) : expression(ctx,node,&ignored);
     return ok && source_full_expression(ctx,node,enclosing,false);
 }
 /* What a function had before code that is built only to be checked. */
@@ -3706,7 +3713,7 @@ static bool capture_assigned(SourceCaptureScan *scan, SourceNode *node) {
         if (!field || (!source_takes_name(field) && !source_takes_nothing(field)) ||
             (source_takes_name(field) && (!source_destructure_form(scan->ctx, field).as.identifier.name || source_destructure_form(scan->ctx, field).as.identifier.type)))
             return source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"capture needs assignment names or discards");
-        if (source_takes_name(field) && !source_text_same(scan->ctx,node,source_destructure_form(scan->ctx, field).as.identifier.name,"_") &&
+        if (source_takes_name(field) &&
             !capture_name(scan,source_destructure_form(scan->ctx, field).as.identifier.name,node)) return false;
     }
     return true;

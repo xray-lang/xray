@@ -63,17 +63,17 @@ static bool shape_is(const char *text, const char *expected) {
 }
 
 TEST(updates_prepare_their_place_once) {
-    ASSERT(shape_is("var a = 1\na += 2", "(evaluate (update (reference a) (binary + (held) (int))))"));
+    ASSERT(shape_is("var a = 1\na += 2", "(update (reference a) (binary + (held) (int)))"));
     ASSERT(shape_is("var a = 1\na++", "(update (reference a) (binary + (held) (int)))"));
     ASSERT(shape_is("var a = 1\na--", "(update (reference a) (binary - (held) (int)))"));
     ASSERT(shape_is("fn f() -> i64 { return 1 }\nf().x -= 2",
-        "(evaluate (update (field x (call (reference f))) (binary - (held) (int))))"));
+        "(update (field x (call (reference f))) (binary - (held) (int)))"));
 }
 
 TEST(assignment_names_a_place) {
-    ASSERT(shape_is("var a = [1]\na[0] = 2", "(evaluate (assign (index (reference a) (int)) (int)))"));
-    ASSERT(shape_is("var a = 1\na.b = 2", "(evaluate (assign (field b (reference a)) (int)))"));
-    ASSERT(shape_is("var a = 1\na = 2", "(evaluate (assign (reference a) (int)))"));
+    ASSERT(shape_is("var a = [1]\na[0] = 2", "(assign (index (reference a) (int)) (int))"));
+    ASSERT(shape_is("var a = 1\na.b = 2", "(assign (field b (reference a)) (int))"));
+    ASSERT(shape_is("var a = 1\na = 2", "(assign (reference a) (int))"));
 }
 
 TEST(optional_chain_has_one_scope) {
@@ -107,8 +107,8 @@ TEST(counted_loop_owns_its_variable) {
 
 TEST(branches_keep_their_order) {
     ASSERT(shape_is("var a = 1\nif (true) { a = 2 } else { a = 3.0 }",
-        "(if (bool) (block (evaluate (assign (reference a) (int)))) "
-        "(block (evaluate (assign (reference a) (float)))))"));
+        "(if (bool) (block (assign (reference a) (int))) "
+        "(block (assign (reference a) (float))))"));
     ASSERT(shape_is("if (true) { print(1) }", "(if (bool) (block (evaluate (call (reference print) (int)))) -)"));
     ASSERT(shape_is("const a = true ? 1 : 2.0", "(bind a (conditional (bool) (int) (float)))"));
     ASSERT(shape_is("const a = match (1) { n if (n > 0) => 2.0, 3..5 => null, _ => 'c' }",
@@ -228,12 +228,15 @@ TEST(declarations_hold_their_parts) {
     ASSERT(shape_is("class A { init(v: i64) { } }\n"
         "class B extends A {\n x: i64 = 3\n init() { super(4)\n this.x = 5 }\n}",
         "(type (member (int)) (function (block (evaluate (call (super) (int))) "
-        "(evaluate (assign (field x (this)) (int)))) -))"));
+        "(assign (field x (this)) (int))) -))"));
 }
 
 TEST(destructuring_evaluates_once) {
     ASSERT(shape_is("const (a, _, b) = (1, 2, 3)",
         "(destructure (tuple (int) (int) (int)) (bind a (project (held))) - (bind b (project (held))))"));
+    ASSERT(shape_is("var a = 1\nvar b = 2\n(a, _, b) = (3, 4, 5)",
+        "(destructure (tuple (int) (int) (int)) (assign (reference a) (project (held))) - "
+        "(assign (reference b) (project (held))))"));
 }
 
 TEST(alternatives_bind_one_name) {
