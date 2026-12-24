@@ -65,6 +65,8 @@
   "tests/compile_errors/several/two_syntax.xr": {"input": "e497e5d2436c557373c2f7883ae33352815ebbddf715c6086f447e5a71ecd506"},
   "tests/compile_errors/several/two_syntax_first.xr": {"input": "e3ebb84d1d08aa4168fc3cf6d29e18666b1482bcb0cbdd8c16f8c6124ed14b30"},
   "tests/compile_errors/several/two_syntax_second.xr": {"input": "ebc1d5e41a4ccce90e70f0f99112f69edc7e5776f60f741950f35c48fd3dc51c"},
+  "tests/compile_errors/several/type_arguments.xr": {"input": "d1e97b4525775f5da300181c35a4ac3a1c20e2de5dcf07677a4b01e56c1eacda"},
+  "tests/compile_errors/several/type_names.xr": {"input": "d0b151ac8a9c28fca40934aacc097bdb5f7baba1efc94d1def5bd9c9cf49df85"},
   "tests/compile_errors/type/044_narrow_integer_literal_overflow.xr": {"input": "a5101c30939766c1235fd4af67318441aa51b3200727979a55f7f40539a9be17"},
   "tests/compile_errors/type/assert_equal_same_type_required.xr": {"removed": "e1d34693a209312d17d9d631ae924079defe203b603b92fdf8bbb783672ab913"},
   "tests/compile_errors/type/byte_method_generic_union_matrix.xr": {"input": "a56c6952bbe66de88ceafd3cbb38cc0be157c74a34a3850810f518e2e4a3f9f6"},
