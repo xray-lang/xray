@@ -1,0 +1,16 @@
+// The callee can put any function into a variable that it borrows, so the task
+// can run one that changes a variable of the main program. The variable keeps
+// its declared type although the two functions here promise different things.
+var counter = 0
+fn count() -> i64 {
+    counter += 1
+    return counter
+}
+fn ready() -> i64 { return 7 }
+fn replace(run: ref fn() -> i64) { run = ready }
+fn work() -> i64 {
+    var run = count
+    replace(ref run)
+    return run()
+}
+go work()
