@@ -1,8 +1,11 @@
 name: Acceptance corpus
 
+# Both measurements take about two hours, so a branch is compared on request:
+#   gh workflow run acceptance-corpus.yml --ref candidate/<name>
 on:
   push:
-    branches: [main, 'candidate/**']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
