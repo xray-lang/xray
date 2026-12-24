@@ -65,7 +65,7 @@ static bool lir_array_intrinsic_signature(const XrLirModule *m, const XrLirFunct
         XrLirType parameters[3];
         const bool borrowed = v->operand_count && f->values[v->operands[0] - 1].type == XR_LIR_ARRAY_REF &&
             xr_lir_array_binding_update(shape->operation) &&
-            xr_lir_array_shared_row(m, xr_lir_array_intrinsic_element(shape));
+            xr_lir_array_shared_row(m, xr_lir_array_intrinsic_element(shape), shape->operation);
         for (uint32_t p = 0; borrowed && p < entry->parameter_count; ++p)
             parameters[p] = p ? entry->parameters[p] : XR_LIR_ARRAY_REF;
         return lir_signature_matches(m, f, v, borrowed ? parameters : entry->parameters, entry->parameter_count,

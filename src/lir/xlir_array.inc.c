@@ -370,12 +370,9 @@ XR_FUNC XrLirStatus xr_lir_array_mutator(const XrLirModule *m, XrLirType element
         return *id ? XR_LIR_OK : XR_LIR_UNSUPPORTED;
     }
     /* A cut names no row. It fits every binding and every element but a task. */
-    const bool cut = operation == XR_LIR_ARRAY_OP_CUT;
-    const bool shared = receiver == XR_LIR_ARRAY_CELL || xr_lir_array_shared_row(m, element);
-    if (cut ? xr_lir_task_handle(element) : operation == XR_LIR_ARRAY_OP_VACATE && !shared)
-        return XR_LIR_UNSUPPORTED;
-    if (cut) return XR_LIR_OK;
-    if (shared) return xr_lir_array_operation(m, element, operation, id);
+    if (operation == XR_LIR_ARRAY_OP_CUT) return xr_lir_task_handle(element) ? XR_LIR_UNSUPPORTED : XR_LIR_OK;
+    if (receiver == XR_LIR_ARRAY_CELL || xr_lir_array_shared_row(m, element, operation))
+        return xr_lir_array_operation(m, element, operation, id);
     *id = m->array_ref_operations[xr_lir_internal_array_family(element)][(uint32_t)operation - XR_LIR_ARRAY_OP_SET];
     return *id ? XR_LIR_OK : XR_LIR_UNSUPPORTED;
 }

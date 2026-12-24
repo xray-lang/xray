@@ -569,10 +569,10 @@ XR_FUNC uint32_t xr_lir_internal_array_family(XrLirType);
 static inline bool xr_lir_internal_array_type(XrLirType type) {
     return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
 }
-/* These elements keep one intrinsic row per operation. Its receiver is the
- * place of the Array, so a Cell and a borrowed Array name the same row. */
-static inline bool xr_lir_array_shared_row(const XrLirModule *m, XrLirType element) {
-    return xr_lir_inline_array_ordinal(m, element) != 0 || xr_lir_task_handle(element);
+/* These operations have one intrinsic row. Its receiver is the place of the
+ * Array, so a Cell and a borrowed Array name the same row. */
+static inline bool xr_lir_array_shared_row(const XrLirModule *m, XrLirType element, XrLirArrayOperation operation) {
+    return operation == XR_LIR_ARRAY_OP_VACATE || xr_lir_inline_array_ordinal(m, element) || xr_lir_task_handle(element);
 }
 static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType type, XrLirType element) {
     if (!xr_lir_internal_array_element(m, element)) return false;
