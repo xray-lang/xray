@@ -1081,12 +1081,13 @@ static void c_task_frame(LirC *c) {
     bool result_calls = false, staged_calls = false, bytes_await = false;
     c->task_parks_aggregates = false;
     if (!(c->seen[c->function.id - 1] & LIR_C_TASK_BODY)) return;
-    bool accepts_array_ref = !f->generator &&
+    bool accepts_ref = !f->generator &&
         !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER));
     bool direct_read = c_direct_read_step(c, c->function.id);
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 && f->parameter_types[p] != XR_LIR_I1 &&
-            !(accepts_array_ref && f->parameter_types[p] == XR_LIR_ARRAY_REF) && !c_task_local_class_ref(c, f->parameters[p]) &&
+            !(accepts_ref && (f->parameter_types[p] == XR_LIR_ARRAY_REF ||
+                xr_lir_inline_ref_payload(c->request->module, f->parameter_types[p]))) && !c_task_local_class_ref(c, f->parameters[p]) &&
             !(direct_read && c_step_value_formal(c, f->parameter_types[p])) &&
             !c_task_callable_parameter(c, f->parameters[p]) && !xr_lir_internal_consumes(f, p) &&
             !c_task_borrowed_parameter(c, f->parameters[p]) && !xr_lir_task_handle(f->parameter_types[p]) &&
@@ -1209,7 +1210,7 @@ static void c_task_frame(LirC *c) {
             (!c->task_live[id].spilled && (c_timeout_enum(c,type) || xr_lir_timeout_union(c->request->module,type,NULL)));
         bool local_only = !c->task_live[id].spilled && definition &&
             (type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_STATE_REF ||
-             plain_local || definition->op == XR_LIR_CLASS_REF_STATE);
+             plain_local || definition->op == XR_LIR_VALUE_REF_STATE);
         bool static_callable = c_task_static_callable(c, f, definition);
         bool managed_leaf = c_task_managed_leaf(c,id) && (!c->task_live[id].spilled ||
             c_task_borrowed_parameter(c, id) || c_task_owned_leaf(c, id) || (c->homes && c->homes->values[id].literal_borrow));
@@ -1219,6 +1220,8 @@ static void c_task_frame(LirC *c) {
             c->task_live[id].cell_use && !(c->task_live[id].cell_use & C_TASK_CELL_OTHER_ADDRESS_USE);
         bool optional_i64 = xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
             shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
+        /* A value without owners is saved and reloaded whole, as a scalar is. */
+        bool plain_row = c_plain_value(c, id) && !c->homes->values[id].parameter;
         bool channel_result = definition && (definition->op == XR_LIR_CHANNEL_RECV ||
             definition->op == XR_LIR_CHANNEL_SEND_TIMEOUT || definition->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
             definition->op == XR_LIR_CHANNEL_TRY_RECV || definition->op == XR_LIR_CHANNEL_TRY_SEND ||
@@ -1240,7 +1243,9 @@ static void c_task_frame(LirC *c) {
         bool local_cell = (type == XR_LIR_ARRAY_CELL || type == XR_LIR_STRING_CELL ||
             type == XR_LIR_SET_I64_CELL || xr_lir_map_local_cell(c->request->module, type)) &&
             binding == XR_LIR_HOME_BINDING_LOCAL;
-        bool local_class_cell = binding == XR_LIR_HOME_BINDING_LOCAL && xr_lir_class_ref_payload(c->request->module, type);
+        bool local_value_cell = binding == XR_LIR_HOME_BINDING_LOCAL && xr_lir_value_ref_payload(c->request->module, type);
+        /* The place it names stays at its address while its owner is parked. */
+        bool inline_ref = binding != XR_LIR_HOME_BINDING_LOCAL && xr_lir_inline_ref_payload(c->request->module, type);
         bool aggregate_home = aggregate && !owners && c->homes &&
             (c->homes->values[id].owner_count || c->homes->values[id].value_home) &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing && c->homes->values[id].offset != SIZE_MAX;
@@ -1253,7 +1258,7 @@ static void c_task_frame(LirC *c) {
             if (c->task_live[id].spilled) c_format(c, "    XrtScopedFrameSlot v%u;\n", id);
             continue;
         }
-        if (c->task_live[id].spilled && (local_cell || local_class_cell || aggregate_home || local_view ||
+        if (c->task_live[id].spilled && (local_cell || local_value_cell || aggregate_home || local_view ||
             c_task_local_borrow(c, id, type))) {
             c->task_live[id].parked_aggregate = true;
             c->task_parks_aggregates = true;
@@ -1284,11 +1289,11 @@ static void c_task_frame(LirC *c) {
         /* A field borrowed from a sum is read in this step from the home of
          * the sum, which the step keeps. */
         bool sum_field = !c->task_live[id].spilled && c->homes && c->homes->values[id].borrow_source;
-        if (!c_task_callable_parameter(c,id) && !local_class_cell && !local_cell && !local_home && !local_row && !optional_i64 && !sum_field &&
+        if (!c_task_callable_parameter(c,id) && !local_value_cell && !local_cell && !local_home && !local_row && !optional_i64 && !plain_row && !sum_field &&
             !c_step_i64_pair(c->request->module,type) &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only && !static_callable &&
             !error_value && !state && !managed_leaf && !active_ref && !entry_value && type != XR_LIR_TASK_GROUP &&
-            !xr_lir_task_handle(type) && !scalar && !turn_cell && !local_view) {
+            !xr_lir_task_handle(type) && !scalar && !inline_ref && !turn_cell && !local_view) {
             c_error(c, XR_LIR_C_UNSUPPORTED, "task continuation with managed or borrowed local storage");
             return;
         }

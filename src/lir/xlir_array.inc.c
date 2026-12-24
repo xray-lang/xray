@@ -710,8 +710,8 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         XrLirType row = input->type;
         const XrLirRecordField *fields = NULL;
         uint32_t count = 0;
-        if (v->op != XR_LIR_RECORD_FIELD && !xr_lir_class_payload(m, row, &row)) return XR_LIR_TYPE_INVALID;
-        if (xr_lir_aggregate_fields(m, row, &fields, &count) != XR_LIR_OK || v->bits >= count)
+        if (v->op != XR_LIR_RECORD_FIELD) row = xr_lir_field_host(m, row);
+        if (!row || xr_lir_aggregate_fields(m, row, &fields, &count) != XR_LIR_OK || v->bits >= count)
             return XR_LIR_TYPE_INVALID;
         return fields[v->bits].array_element;
     }

@@ -87,9 +87,7 @@ def run_refusal(args, source, message):
         groups = {"sum-no-carrier": "lir_sum_carrier_gate",
                   "recursive-array-class-backedge": "lir_recursive_array_class_backedge",
                   "payloaded-enum-tuple-reject": "lir_payloaded_enum_tuple_reject",
-                  "value-ref-capture-reject": "lir_value_ref_capture_reject",
-                  "value-ref-suspends-reject": "lir_value_ref_suspends_reject",
-                  "value-ref-throws-reject": "lir_value_ref_throws_reject"}
+                  "value-ref-capture-reject": "lir_value_ref_capture_reject"}
         key = groups[source.stem] + "/" + source.stem
         require_refusal(args.vm_driver, key, source, message, results, (generated,), text_mode=True)
     assert not generated.exists(), (folder, "refused program published C")

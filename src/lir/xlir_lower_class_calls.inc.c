@@ -127,8 +127,10 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
             callee->consume_parameters, callee->consume_parameter_count, p + 1);
         if (expected != signature->parameters[p].type || (uint32_t) mode != signature->parameters[p].mode ||
             expected != xr_xir_operand_type(body, body->operands[call->args[0] + p])) return false;
-        /* The method owns a moved argument, as a function does. */
-        if (mode == XR_PARAM_MOVE || (call->op == XR_XIR_INVOKE_INDIRECT && lower_invoke_array_ref(c, expected)))
+        /* A method takes a moved argument, or the place a caller lends, as a
+         * function does. */
+        if (mode == XR_PARAM_MOVE || mode == XR_PARAM_REF ||
+            (call->op == XR_XIR_INVOKE_INDIRECT && lower_invoke_array_ref(c, expected)))
             continue;
         if (mode != XR_PARAM_READ) return false;
         bool read_json_object = call->op == XR_XIR_INVOKE_INDIRECT &&

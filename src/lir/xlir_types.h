@@ -35,7 +35,7 @@ typedef enum XrLirTypeKind {
     XR_LIR_TYPE_ARRAY_ELEMENT,
     XR_LIR_TYPE_RECORD_MAP,
     XR_LIR_TYPE_LOCAL_MAP_BINDING,
-    XR_LIR_TYPE_CLASS_REF,
+    XR_LIR_TYPE_VALUE_REF,
     /* The two ends of a channel. The element is the message. Channels of
      * integers and of Strings keep their builtin numbers instead. */
     XR_LIR_TYPE_SENDER,
@@ -191,9 +191,18 @@ static inline bool xr_lir_tuple_scalar_array_element(XrLirType element) {
 }
 XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
-/* A synchronous capability over the caller's original Class binding. */
-XR_FUNC XrLirStatus xr_lir_class_ref_type(XrLirModule *, XrLirType, XrLirType *);
+/* The storage of a class value or of an inline value, and the capability of a
+ * call over the storage of its caller. Integers, Strings, Arrays, Maps and Sets
+ * have carriers of their own. */
+XR_FUNC bool xr_lir_inline_payload(const XrLirModule *, XrLirType);
+XR_FUNC XrLirStatus xr_lir_value_ref_type(XrLirModule *, XrLirType payload, XrLirType *);
+XR_FUNC XrLirType xr_lir_value_ref_payload(const XrLirModule *, XrLirType);
+/* The payload only if it is a class value, which is one counted reference. */
 XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *, XrLirType);
+/* The payload only if it lies in the storage itself. */
+XR_FUNC XrLirType xr_lir_inline_ref_payload(const XrLirModule *, XrLirType);
+/* The row of fields behind an object, or behind a reference to a record. */
+XR_FUNC XrLirType xr_lir_field_host(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *, XrLirType receiver, uint64_t field);
 /* Zero means a root class. This fact grants no implicit upcast or dispatch. */

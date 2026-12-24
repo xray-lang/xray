@@ -13,7 +13,7 @@
  *   that leaves the last use behind takes it back on the way. A view whose
  *   uses cannot all be followed keeps its binding in a Cell for good.
  */
-static uint32_t lower_operand_count(const XrXirFunction *, const XrXirInstruction *);
+static uint32_t lower_operand_count(const Lower *, const XrXirFunction *, const XrXirInstruction *);
 static XrLirType lower_slice_element(const Lower *, XrXirType);
 static bool lower_exclusive_view(const Lower *, XrXirType);
 
@@ -41,7 +41,7 @@ static void lower_view_origins(LowerFunction *f) {
         for (uint32_t b = 0; b < source->block_count; ++b) for (uint32_t n = 0; f->reachable[b] && n < source->blocks[b].count; ++n) {
             uint32_t i = source->blocks[b].first + n, value = source->parameter_count + i;
             const XrXirInstruction *op = &source->instructions[i];
-            uint32_t count = lower_operand_count(source, op);
+            uint32_t count = lower_operand_count(f->owner, source, op);
             bool views = lower_slice_element(f->owner, op->type) != XR_LIR_TYPE_INVALID;
             for (uint32_t a = op->op == XR_XIR_PHI; a < count; a += op->op == XR_XIR_PHI ? 2u : 1u) {
                 uint32_t loan = loans->origins[lower_operand_at(source, op, a)];
@@ -66,7 +66,7 @@ static uint32_t lower_view_last_use(const LowerFunction *f, uint32_t b, uint32_t
     for (uint32_t i = block->first; i < block->first + block->count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
         bool uses = source->parameter_count + i == f->view_loans.rows[loan].borrow;
-        for (uint32_t a = 0, count = op->op == XR_XIR_PHI ? 0 : lower_operand_count(source, op); a < count; ++a)
+        for (uint32_t a = 0, count = op->op == XR_XIR_PHI ? 0 : lower_operand_count(f->owner, source, op); a < count; ++a)
             uses |= f->view_loans.origins[lower_operand_at(source, op, a)] == loan + 1;
         if (uses && i + 1 == block->first + block->count) *leaves = true;
         else if (uses) last = i + 1;
@@ -181,7 +181,7 @@ static bool lower_loans_worth(LowerFunction *f) {
             for (uint32_t i = source->blocks[b].first; i < source->blocks[b].first + source->blocks[b].count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
                 if (op->op == XR_XIR_PHI || op->op == XR_XIR_PLACE_BORROW || op->op == XR_XIR_RELEASE || op->op == XR_XIR_BORROW_END) continue;
-                for (uint32_t a = 0, count = lower_operand_count(source, op); a < count; ++a) {
+                for (uint32_t a = 0, count = lower_operand_count(f->owner, source, op); a < count; ++a) {
                     uint32_t value = lower_operand_at(source, op, a);
                     if (value < source->parameter_count || !f->promoted_arrays[value]) continue;
                     bool lent = lower_lent_binding(f->owner, source, op, a) == value || lower_view_loan(f, op);

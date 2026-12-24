@@ -346,6 +346,18 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
     *output = (XrLirTypeLayout){size, (uint32_t)alignment, 0, managed};
     return true;
 }
+/* A value whose bytes are the whole storage that a reference to it names. */
+XR_FUNC bool xr_lir_inline_payload(const XrLirModule *m, XrLirType type) {
+    if (type < XR_LIR_TYPE_COUNT) return type != XR_LIR_I64 && lir_inline_scalar(type);
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    if (!row) return false;
+    switch (row->shape.kind) {
+        case XR_LIR_TYPE_RECORD: return !row->class_payload_only;
+        case XR_LIR_TYPE_TUPLE: case XR_LIR_TYPE_NULLABLE: case XR_LIR_TYPE_SUM: case XR_LIR_TYPE_FIXED_ARRAY: return true;
+        default: return false;
+    }
+}
+
 static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     const XrLirSumVariant *variants, uint32_t ordinal, bool recursive_array, XrLirTypeLayout *output,
     bool *callback_arm) {
@@ -424,9 +436,9 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         *output = (XrLirTypeLayout){0, 1, 0, true};
         return true;
     }
-    if (shape.kind == XR_LIR_TYPE_CLASS_REF) {
+    if (shape.kind == XR_LIR_TYPE_VALUE_REF) {
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            !xr_lir_class_payload(m, shape.element, NULL)) return false;
+            (!xr_lir_class_payload(m, shape.element, NULL) && !xr_lir_inline_payload(m, shape.element))) return false;
         *output = (XrLirTypeLayout){0, 1, 0, false};
         return true;
     }
@@ -1357,14 +1369,28 @@ XR_FUNC XrLirStatus xr_lir_cell_type(XrLirModule *m, XrLirCellType cell, XrLirTy
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_CELL, cell.payload, 0}, NULL, cell.array_element, 0, NULL, (LirNominalType){0}, NULL, output);
 }
 
-XR_FUNC XrLirStatus xr_lir_class_ref_type(XrLirModule *m, XrLirType payload, XrLirType *output) {
-    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_CLASS_REF, payload, 0}, NULL,
+XR_FUNC XrLirStatus xr_lir_value_ref_type(XrLirModule *m, XrLirType payload, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_VALUE_REF, payload, 0}, NULL,
         0, 0, NULL, (LirNominalType){0}, NULL, output);
 }
 
-XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *m, XrLirType type) {
+XR_FUNC XrLirType xr_lir_value_ref_payload(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && row->shape.kind == XR_LIR_TYPE_CLASS_REF ? row->shape.element : XR_LIR_TYPE_INVALID;
+    return row && row->shape.kind == XR_LIR_TYPE_VALUE_REF ? row->shape.element : XR_LIR_TYPE_INVALID;
+}
+XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *m, XrLirType type) {
+    XrLirType payload = xr_lir_value_ref_payload(m, type);
+    return payload && xr_lir_class_payload(m, payload, NULL) ? payload : XR_LIR_TYPE_INVALID;
+}
+XR_FUNC XrLirType xr_lir_inline_ref_payload(const XrLirModule *m, XrLirType type) {
+    XrLirType payload = xr_lir_value_ref_payload(m, type);
+    return payload && !xr_lir_class_payload(m, payload, NULL) ? payload : XR_LIR_TYPE_INVALID;
+}
+XR_FUNC XrLirType xr_lir_field_host(const XrLirModule *m, XrLirType type) {
+    XrLirType row;
+    if (xr_lir_class_payload(m, type, &row)) return row;
+    const XrLirTypeData *lent = xr_lir_internal_constructed_data(m, xr_lir_inline_ref_payload(m, type));
+    return lent && lent->shape.kind == XR_LIR_TYPE_RECORD ? xr_lir_inline_ref_payload(m, type) : XR_LIR_TYPE_INVALID;
 }
 
 XR_FUNC XrLirStatus xr_lir_cell_type_view(const XrLirModule *m, XrLirType type, XrLirCellType *output) {

@@ -154,7 +154,10 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_PROTECTED_SLOT_NEW, XR_RBC_VALUE_PROTECTED_SLOT_READ,
     XR_RBC_VALUE_PROTECTED_I64_CALL,
     /* Bind every key of the Context in source as one group; TASK_LOCAL_POP removes it. */
-    XR_RBC_VALUE_CONTEXT_SPREAD
+    XR_RBC_VALUE_CONTEXT_SPREAD,
+    /* One scalar element of the fixed array lent through source, at the index
+     * in other. GET reads it into result and SET stores window. */
+    XR_RBC_VALUE_FIXED_GET, XR_RBC_VALUE_FIXED_SET
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -176,7 +179,10 @@ typedef struct XrRbcValueAccess {
      * for type-zero transport absent from common typed homes. Its index is
      * UINT32_MAX when there is no common typed edge, never ambiguous edge zero.
      * A sealed Array capacity ENTRY or LATCH uses a one-based window.
-     * CLASS_WRITE has window one when it takes over the one owner of other. */
+     * CLASS_WRITE has window one when it takes over the one owner of other.
+     * CLASS_FIELD, CLASS_TAKE and CLASS_WRITE also name a field of the record
+     * lent through source. A BINDING_NEW or BINDING_WRITE of a lent inline
+     * value has window one when it takes over what the value owns. */
     /* ARRAY/MAP index is the verified catalog role, first/count its complete
      * SSA operands. Mutations operate directly on their binding.
      * Keyed Map reads also project source/other to local Frame owner slots

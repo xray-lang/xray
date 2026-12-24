@@ -122,6 +122,9 @@ typedef enum XrLirHomeBindingKind {
 typedef struct XrLirHomeBinding {
     XrLirHomeBindingKind kind;
     uint32_t type, parameter, source;
+    /* A LOCAL inline value lies at OFFSET whole. FIRST_OWNER is SIZE_MAX if no
+     * fixed slot retires what it owns. */
+    bool inline_value;
     size_t offset, first_owner;
 } XrLirHomeBinding;
 typedef enum XrLirHomeWorkspaceKind {
@@ -220,13 +223,14 @@ static inline bool xr_lir_home_stationary_edge(const XrLirValueHomes *homes,
 /* The local Cells that can carry a chain's owner, and the instructions that
  * release such an owner and such a Cell. */
 static inline bool xr_lir_home_carrier_type(const XrLirModule *module, XrLirType type) {
-    return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(module, type);
+    return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(module, type) ||
+        xr_lir_inline_ref_payload(module, type) != XR_LIR_TYPE_INVALID;
 }
 static inline bool xr_lir_home_release(XrLirOp op) {
     return op == XR_LIR_ARRAY_DROP || op == XR_LIR_MAP_DROP || op == XR_LIR_VALUE_DROP;
 }
 static inline bool xr_lir_home_carrier_release(XrLirOp op) {
-    return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP;
+    return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP || op == XR_LIR_VALUE_CELL_DROP;
 }
 /* Whether v only hands an owner to or from a Cell that keeps it in the same
  * slot, so that no backend emits anything for it: the Cell takes the owner
@@ -255,6 +259,20 @@ static inline bool xr_lir_home_gives(const XrLirValueHomes *homes, const XrLirIn
     return home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) && !home->byte_count &&
         !home->parameter && !home->borrow_source && !home->literal_borrow && !home->module_array_slot &&
         !home->value_home && !home->view_workspace && !home->vacant && home->first_owner != SIZE_MAX;
+}
+
+/* The same for an inline value that a lent place takes over. The value leaves
+ * its own home empty, and nothing is emitted for the release. */
+static inline bool xr_lir_home_moves(const XrLirValueHomes *homes, const XrLirInstructionView *write,
+    const XrLirInstructionView *release) {
+    if (!homes || !homes->values || !homes->bindings || !xr_lir_home_release(release->op)) return false;
+    const bool create = write->op == XR_LIR_CELL_NEW;
+    if (!create && write->op != XR_LIR_CELL_WRITE) return false;
+    const uint32_t place = create ? write->result : write->operands[0], value = write->operands[create ? 0 : 1];
+    const XrLirValueHome *home = &homes->values[value];
+    return homes->bindings[place].inline_value && !homes->values[place].stationary_owner &&
+        release->operands[0] == value && (home->owner_count || home->value_home) && !home->parameter &&
+        !home->borrow_source && !home->literal_borrow && !home->landing;
 }
 
 /* A consumed Array or String formal whose owner the body only moves along

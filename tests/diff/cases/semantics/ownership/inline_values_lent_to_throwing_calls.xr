@@ -1,0 +1,134 @@
+// What a call changed through a reference before it left with an error is
+// there for the handler and after it.
+struct Part {
+    count: i64
+    ids: Array<i64>
+}
+
+struct Whole {
+    name: string
+    part: Part
+    ids: Array<i64>
+}
+
+struct Size {
+    width: i64
+    height: f64
+}
+
+enum Fault {
+    Plain,
+    Sized { size: i64 }
+}
+
+fn whole() -> Whole {
+    return Whole{name: "", part: Part{count: 0, ids: []}, ids: []}
+}
+
+fn add(value: ref Whole, size: ref Size, n: i64) throws(Fault) -> bool {
+    value.ids.push(n)
+    size.width += n
+    if (n % 3 == 0) { throw Fault.Sized{size: size.width} }
+    return n % 2 == 0
+}
+
+fn loops() {
+    var value = whole()
+    var size = Size{width: 0, height: 0.5}
+    var caught = 0
+    for (n in 0..10) {
+        try {
+            if (add(ref value, ref size, n)) { continue }
+            value.name += "o"
+        } catch (e) {
+            caught += 1
+            value.name += "!"
+            if (n == 9) { break }
+        }
+        size.width += 100
+    }
+    print(value.ids, value.name, size.width, caught)
+}
+
+fn parts(ids: ref Array<i64>, part: ref Part) throws(Fault) {
+    ids.push(1)
+    part.count += 5
+    part.ids.push(9)
+    if (len(ids) == 2) { throw Fault.Plain }
+}
+
+fn fields() {
+    var value = whole()
+    try {
+        parts(ref value.ids, ref value.part)
+        parts(ref value.ids, ref value.part)
+    } catch (e) { value.name = "caught" }
+    print(value.ids, value.part.count, value.part.ids, value.name)
+}
+
+fn descend(value: ref Whole, n: i64) throws(Fault) {
+    if (n == 0) { throw Fault.Sized{size: value.part.count} }
+    value.part.count += n
+    value.name += "a"
+    descend(ref value, n - 1)
+}
+
+fn recursion() {
+    var value = whole()
+    try { descend(ref value, 4) } catch (e) {
+        match (e) {
+            Fault.Plain => print("plain"),
+            Fault.Sized{size} => print("sized", size)
+        }
+    }
+    print(value.part.count, value.name)
+}
+
+fn fail(value: ref Whole) throws(Fault) {
+    value.part.count += 1
+    throw Fault.Plain
+}
+
+fn passes(value: ref Whole) throws(Fault) {
+    defer { value.part.count += 100 }
+    fail(ref value)
+    value.part.count += 1000
+}
+
+fn deferred() {
+    var value = whole()
+    defer { print("leaving", value.part.count) }
+    try { passes(ref value) } catch (e) { value.name = "caught" }
+    print(value.part.count, value.name)
+}
+
+class Counter {
+    calls: i64
+
+    init() {
+        this.calls = 0
+    }
+
+    count(size: ref Size, slot: ref i64?) throws(Fault) -> i64 {
+        this.calls += 1
+        size.width += this.calls
+        slot = size.width
+        if (this.calls == 2) { throw Fault.Plain }
+        return size.width
+    }
+}
+
+fn methods() {
+    const counter = Counter()
+    var size = Size{width: 10, height: 0.5}
+    var slot: i64? = null
+    for (i in 0..3) {
+        try { print(counter.count(ref size, ref slot)) } catch (e) { print("caught", size.width, slot) }
+    }
+}
+
+loops()
+fields()
+recursion()
+deferred()
+methods()

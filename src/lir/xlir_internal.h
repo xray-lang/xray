@@ -305,7 +305,7 @@ static inline bool xr_lir_internal_cell_fills(const XrLirFunctionData *f, const 
 }
 static inline bool xr_lir_internal_cell_release(XrLirOp op) {
     return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP || op == XR_LIR_SET_CELL_DROP ||
-        op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_CLASS_CELL_DROP;
+        op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_VALUE_CELL_DROP;
 }
 /* A task parameter borrows its caller's owner, or the spawn arguments that
  * retain the handle for a worker, for the whole activation. */

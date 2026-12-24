@@ -203,6 +203,8 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
     bool create=class_new || access.operation==XR_RBC_VALUE_RECORD_NEW ||
         access.operation==XR_RBC_VALUE_SUM_NEW || access.operation==XR_RBC_VALUE_SUM_WIDEN ||
         access.operation==XR_RBC_VALUE_NULLABLE_NONE || access.operation==XR_RBC_VALUE_NULLABLE_SOME;
+    if ((class_field || class_take || class_write) && rbc_value_binding(activation->code, access.source))
+        return rbc_value_lent_field(module, stack, activation, access);
     const XrLirValueHome *home=rbc_value_home(activation->code,create ? access.result : access.source);
     const XrtValueImageType *type=&activation->image->types[home->type-1];
     if (access.operation>=XR_RBC_VALUE_SUM_NEW && access.operation<=XR_RBC_VALUE_SUM_WIDEN) {
