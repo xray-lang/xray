@@ -1,0 +1,381 @@
+// A class may hold a function whose signature names the class itself. The
+// function is then called with the object that holds it, or with another one.
+// The walk of the types can start at the function type or at the class.
+fn twice(f: fn(Item) -> i64, item: Item) -> i64 {
+    return f(item) + f(item)
+}
+
+class Item {
+    run: fn(Item) -> i64
+    n: i64
+
+    init(run: escaping fn(Item) -> i64, n: i64) {
+        this.run = run
+        this.n = n
+    }
+}
+
+fn next(item: Item) -> i64 {
+    item.n = item.n + 1
+    return item.n
+}
+
+fn items() {
+    const item = Item(next, 3)
+    print(twice(item.run, item), item.n)
+    print(item.run(item))
+}
+
+class Button {
+    press: (fn(Button) -> i64)?
+    presses: i64
+    label: string
+
+    init(label: string) {
+        this.press = null
+        this.presses = 0
+        this.label = label
+    }
+
+    click() -> i64 {
+        const call = this.press
+        if (call != null) {
+            return call(this)
+        }
+        return -1
+    }
+}
+
+fn count(button: Button) -> i64 {
+    button.presses = button.presses + 1
+    return button.presses * 10
+}
+
+fn steps(step: i64) -> fn(Button) -> i64 {
+    return fn(button: Button) -> i64 {
+        button.presses = button.presses + step
+        return button.presses
+    }
+}
+
+fn buttons() {
+    const ok = Button("ok")
+    print(ok.click())
+    ok.press = count
+    print(ok.click(), ok.click())
+    ok.press = steps(5)
+    print(ok.click(), ok.presses, ok.label)
+    const other = Button("other")
+    other.press = ok.press
+    print(other.click(), other.click(), ok.presses)
+    ok.press = null
+    print(ok.click(), other.click())
+}
+
+// The result names the class too, and a list holds such functions.
+class Node {
+    next: (fn(Node, i64) -> Node)?
+    all: Array<fn(Node) -> i64>
+    n: i64
+
+    init(n: i64) {
+        this.next = null
+        this.all = []
+        this.n = n
+    }
+}
+
+fn grow(node: Node, by: i64) -> Node {
+    const made = Node(node.n + by)
+    made.next = node.next
+    return made
+}
+
+fn walk(start: Node, steps: i64) -> i64 {
+    var at = start
+    for (i in 0..steps) {
+        const step = at.next
+        if (step != null) {
+            at = step(at, i)
+        }
+    }
+    return at.n
+}
+
+fn nodes() {
+    const first = Node(1)
+    first.next = grow
+    print(walk(first, 4))
+    first.all.push(fn(node: Node) -> i64 {
+        return node.n
+    })
+    first.all.push(fn(node: Node) -> i64 {
+        return node.n * 3
+    })
+    var sum = 0
+    for (f in first.all) {
+        sum += f(first)
+    }
+    print(sum, len(first.all))
+    const second = grow(first, 6)
+    print(second.n, first.all[1](second))
+}
+
+// The function is lent the variable that holds the object.
+class Turn {
+    swap: (fn(ref Turn))?
+    n: i64
+
+    init(n: i64) {
+        this.swap = null
+        this.n = n
+    }
+}
+
+fn replace(turn: ref Turn) {
+    turn = Turn(turn.n + 1)
+}
+
+fn turns() {
+    var turn = Turn(1)
+    turn.swap = replace
+    const swap = turn.swap
+    if (swap != null) {
+        swap(ref turn)
+        print(turn.n, turn.swap == null)
+    }
+}
+
+// Three classes name each other.
+class A {
+    f: (fn(B) -> C)?
+    n: i64
+
+    init(n: i64) {
+        this.f = null
+        this.n = n
+    }
+}
+
+class B {
+    f: (fn(C) -> A)?
+    n: i64
+
+    init(n: i64) {
+        this.f = null
+        this.n = n
+    }
+}
+
+class C {
+    f: (fn(A, B, C) -> i64)?
+    n: i64
+
+    init(n: i64) {
+        this.f = null
+        this.n = n
+    }
+}
+
+fn three() {
+    const a = A(1)
+    const b = B(2)
+    const c = C(3)
+    a.f = fn(b: B) -> C {
+        return C(b.n * 10)
+    }
+    b.f = fn(c: C) -> A {
+        return A(c.n * 100)
+    }
+    c.f = fn(a: A, b: B, c: C) -> i64 {
+        return a.n + b.n * 10 + c.n * 100
+    }
+    const x = a.f
+    const y = b.f
+    const z = c.f
+    if (x != null && y != null && z != null) {
+        print(x(b).n, y(c).n, z(a, b, c), z(y(c), b, x(b)))
+    }
+}
+
+// The signature names the class inside another function type.
+class Maker {
+    make: (fn(fn(Maker) -> i64) -> fn(Maker) -> Maker)?
+    n: i64
+
+    init(n: i64) {
+        this.make = null
+        this.n = n
+    }
+}
+
+fn add(f: fn(Maker) -> i64) -> fn(Maker) -> Maker {
+    const n = f(Maker(5))
+    return fn(x: Maker) -> Maker {
+        return Maker(x.n + n)
+    }
+}
+
+fn makers() {
+    const maker = Maker(3)
+    maker.make = add
+    const make = maker.make
+    if (make != null) {
+        const f = make(fn(x: Maker) -> i64 {
+            return x.n * 2
+        })
+        print(f(maker).n)
+    }
+}
+
+// A derived class inherits the field and passes itself.
+class Base {
+    hook: (fn(Base) -> string)?
+    name: string
+
+    init(name: string) {
+        this.hook = null
+        this.name = name
+    }
+
+    weight() -> i64 {
+        return 0
+    }
+
+    fire() -> string {
+        const f = this.hook
+        if (f != null) {
+            return f(this)
+        }
+        return "none"
+    }
+}
+
+class Derived extends Base {
+    size: i64
+
+    init(name: string, size: i64) {
+        super(name)
+        this.size = size
+    }
+
+    override weight() -> i64 {
+        return this.size
+    }
+}
+
+fn derived() {
+    const d = Derived("d", 7)
+    print(d.fire())
+    d.hook = fn(b: Base) -> string {
+        return "hi ${b.name} ${b.weight()}"
+    }
+    print(d.fire(), d.size)
+    const all: Array<Base> = [Base("a"), d]
+    for (b in all) {
+        print(b.fire())
+    }
+}
+
+// Other values hold the class and the function next to each other.
+struct Slot {
+    base: Base
+    weigh: fn(Base) -> i64
+}
+
+class Holder {
+    call: fn(Button) -> i64
+    button: Button
+    maybe: Button?
+    list: Array<Button>
+
+    init(button: Button) {
+        this.call = fn(b: Button) -> i64 {
+            return len(b.label)
+        }
+        this.button = button
+        this.maybe = null
+        this.list = [button, Button("four")]
+    }
+}
+
+fn holders() {
+    const weigh = fn(b: Base) -> i64 {
+        return b.weight()
+    }
+    const slots = [Slot{base: Base("s"), weigh: weigh}, Slot{base: Derived("t", 4), weigh: weigh}]
+    for (slot in slots) {
+        print(slot.base.name, slot.weigh(slot.base))
+    }
+    const h = Holder(Button("b"))
+    print(h.call(h.button), h.call(h.list[1]))
+    h.button.press = h.call
+    h.maybe = h.button
+    const maybe = h.maybe
+    if (maybe != null) {
+        print(maybe.click(), h.button.label)
+    }
+    const pair = (slots[1].base, weigh)
+    const (base, f) = pair
+    print(f(base))
+}
+
+// Generic classes name themselves with their own arguments.
+class Box<T> {
+    map: (fn(Box<T>) -> T)?
+    v: T
+
+    init(v: T) {
+        this.map = null
+        this.v = v
+    }
+}
+
+fn double(b: Box<i64>) -> i64 {
+    return b.v * 2
+}
+
+class Boxed {
+    open: (fn(Box<Boxed>) -> i64)?
+    n: i64
+
+    init(n: i64) {
+        this.open = null
+        this.n = n
+    }
+}
+
+fn boxes() {
+    const number = Box<i64>(21)
+    number.map = double
+    const f = number.map
+    if (f != null) {
+        print(f(number))
+    }
+    const text = Box<string>("x")
+    text.map = fn(b: Box<string>) -> string {
+        return b.v + "!"
+    }
+    const g = text.map
+    if (g != null) {
+        print(g(text))
+    }
+    const boxed = Boxed(6)
+    boxed.open = fn(b: Box<Boxed>) -> i64 {
+        return b.v.n * 7
+    }
+    const h = boxed.open
+    if (h != null) {
+        print(h(Box<Boxed>(boxed)))
+    }
+}
+
+items()
+buttons()
+nodes()
+turns()
+three()
+makers()
+derived()
+holders()
+boxes()

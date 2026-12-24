@@ -1,0 +1,7 @@
+class Button {
+    press: (fn(Button?)->i64)?
+    init() { this.press = null }
+}
+const button = Button()
+button.press = fn(other: Button?)->i64 { return other == null ? 0 : 1 }
+print(button.press == null)

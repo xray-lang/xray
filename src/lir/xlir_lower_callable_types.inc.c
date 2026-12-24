@@ -6,6 +6,8 @@
  *
  * xlir_lower_callable_types.inc.c - Receive existing exact callable contracts
  */
+static const char LOWER_HOLDER_IN_SIGNATURE[] = "function signature with the type that holds it, other than a plain class,";
+
 static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode *node) {
     if (!c->constructed_types) {
         c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
@@ -71,6 +73,10 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         shape.throws = true;
         shape.error_type = lower_type(c, node->element);
     }
+    bool open = xr_lir_internal_class_is_open(c->module, shape.result_element);
+    for (uint32_t p = 0; p < node->parameter_count && good; ++p)
+        open |= xr_lir_internal_class_is_open(c->module, parameters[p].array_element);
+    if (good && open) good = lower_unsupported(c, LOWER_HOLDER_IN_SIGNATURE);
     if (good && xr_lir_class_storage(c->module, shape.result))
         good = lower_unsupported(c, "native handle as a callable result");
     if (good && (!shape.result || shape.result == XR_LIR_U32 || shape.result_element == XR_LIR_RUNE))

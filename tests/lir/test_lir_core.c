@@ -2211,6 +2211,7 @@ static void frame_string_cells(void) {
 #include "lir_display_cases.h"
 #include "lir_callable_type_cases.h"
 #include "lir_owned_cell_type_cases.h"
+#include "lir_open_class_type_cases.h"
 #include "lir_string_cases.h"
 #include "lir_range_cases.h"
 
@@ -3185,6 +3186,7 @@ int main(void) {
     nullable_instruction_rejections();
     owned_cell_type_receivers();
     owned_cell_type_rejections();
+    open_class_type_cases();
     fixed_array_operations();
     fixed_array_operation_rejections();
     type_pool_queries_and_receivers();

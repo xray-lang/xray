@@ -37,6 +37,8 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
     for (uint32_t n = count; n-- > 0;) {
         if (!needed[n]) continue;
         const XrLirTypeData *data = &source->types[n];
+        /* A class before its own fields has a dependency after its user. */
+        if (lir_class_ready(data, n) != n) { status = lir_fail(target, XR_LIR_INVALID_ARGUMENT); goto done; }
         lir_import_dependency(needed, data->shape.element);
         if (lir_array_payload_shape(data->shape)) lir_import_dependency(needed, data->cell_element);
         lir_import_dependency(needed, data->class_parent);

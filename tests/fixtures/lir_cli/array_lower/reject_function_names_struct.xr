@@ -1,0 +1,6 @@
+struct Row {
+    f: (fn(Row)->i64)?
+    n: i64
+}
+const row = Row{f: null, n: 4}
+print(row.n)

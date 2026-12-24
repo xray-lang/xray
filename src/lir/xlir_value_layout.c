@@ -26,14 +26,21 @@ typedef struct LayoutRow {
     uint32_t id;
     bool needed;
 } LayoutRow;
+/* A signature position whose class holds such a function. */
+typedef struct LayoutObject {
+    XrLirType callable;
+    uint32_t position;
+    XrLirType type;
+} LayoutObject;
 #if defined(_MSC_VER)
 #pragma warning(push)
 #pragma warning(disable : 4200) /* C11 flexible array member */
 #endif
 struct XrLirValueLayouts {
     XrtBillingOwner *billing;
-    size_t bytes, rows, count, constructed, array_rows, functions;
+    size_t bytes, rows, count, constructed, array_rows, functions, object_count;
     LayoutRow **ordered;
+    LayoutObject *objects;
     XrLirOwnershipTypeFact *types;
     uint32_t type_count;
     LayoutRow values[];
@@ -43,8 +50,9 @@ struct XrLirValueLayouts {
 #endif
 _Static_assert(sizeof(XrLirValueLayouts) % alignof(LayoutRow) == 0, "layout rows follow an aligned fixed prefix");
 _Static_assert(sizeof(LayoutRow) % alignof(LayoutRow *) == 0 &&
-    sizeof(LayoutRow *) % alignof(XrLirOwnershipTypeFact) == 0,
-    "ordered rows and ownership facts remain aligned in the same billed block");
+    sizeof(LayoutRow *) % alignof(XrLirOwnershipTypeFact) == 0 &&
+    sizeof(XrLirOwnershipTypeFact) % alignof(LayoutObject) == 0,
+    "ordered rows, ownership facts and named classes remain aligned in the same billed block");
 
 static XrLirValueLayoutStatus memory_status(XrtManagedStatus status) {
     switch (status) {
@@ -119,6 +127,22 @@ static XrLirValueLayoutStatus need_shaped_type(XrLirValueLayouts *set,
     }
     return status;
 }
+/* A class whose fields come after the class itself is only complete with them. */
+static XrLirType late_fields(const XrLirModule *module, XrLirType type) {
+    XrLirType payload;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_class_payload(module, type, &payload) && payload > type ?
+        payload : XR_LIR_TYPE_INVALID;
+}
+/* The pass over the types runs down, so what it marks further up needs AGAIN. */
+static XrLirValueLayoutStatus need_signature_type(const XrLirModule *module, XrLirValueLayouts *set, XrLirType callable,
+    XrLirType type, XrLirType element, bool *again) {
+    XrLirType object = xr_lir_internal_signature_object(module, callable, type);
+    if (!object) return need_shaped_type(set, type, element, callable);
+    *again |= !set->values[object].needed || !set->values[late_fields(module, object)].needed;
+    set->values[object].needed = set->values[late_fields(module, object)].needed = true;
+    return XR_LIR_VALUE_LAYOUT_OK;
+}
+static XrLirValueLayoutStatus mark_types(const XrLirModule *module, XrLirValueLayouts *set, bool *again);
 static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLirValueLayouts *set) {
     size_t first_inline = XR_LIR_TYPE_COUNT + set->constructed + XR_LIR_ARRAY_FAMILY_COUNT;
     size_t environments = XR_LIR_TYPE_COUNT + set->constructed + set->array_rows;
@@ -136,6 +160,15 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
             status = need_shaped_type(set, target->parameter_types[p], target->values[p].array_element, limit);
         if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
     }
+    bool again;
+    XrLirValueLayoutStatus status;
+    do {
+        again = false;
+        status = mark_types(module, set, &again);
+    } while (status == XR_LIR_VALUE_LAYOUT_OK && again);
+    return status;
+}
+static XrLirValueLayoutStatus mark_types(const XrLirModule *module, XrLirValueLayouts *set, bool *again) {
     for (size_t row = XR_LIR_TYPE_COUNT + set->constructed; row-- > XR_LIR_TYPE_COUNT;) {
         if (!set->values[row].needed) continue;
         XrLirType type = (XrLirType)row;
@@ -158,9 +191,12 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
                 xr_lir_channel_array_element(module, type), type);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_CLASS) {
-            XrLirValueLayoutStatus status = need_type(set, shape.element, type);
+            XrLirType late = late_fields(module, type), ready = late ? late + 1 : type;
+            *again |= late && !set->values[late].needed;
+            XrLirValueLayoutStatus status = need_type(set, shape.element, ready);
             XrLirType parent = xr_lir_class_parent(module, type);
-            if (status == XR_LIR_VALUE_LAYOUT_OK && parent) status = need_type(set, parent, type);
+            *again |= parent > type && !set->values[parent].needed;
+            if (status == XR_LIR_VALUE_LAYOUT_OK && parent) status = need_type(set, parent, ready);
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_CELL) {
             XrLirCellType cell;
@@ -192,13 +228,15 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
             if (xr_lir_callable_type_view(module, type, &signature) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
             if (signature.throws && !xr_lir_internal_throwing_callable_abi(module, &signature))
                 return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
-            XrLirValueLayoutStatus status = need_shaped_type(set, signature.result, signature.result_element, type);
+            XrLirValueLayoutStatus status = need_signature_type(module, set, type, signature.result,
+                signature.result_element, again);
             if (status == XR_LIR_VALUE_LAYOUT_OK && signature.throws)
                 status = need_type(set, signature.error_type, type);
             for (uint32_t p = 0; p < signature.parameter_count && status == XR_LIR_VALUE_LAYOUT_OK; ++p) {
                 XrLirCallableParameter parameter = signature.parameters[p];
                 XrLirType payload = parameter.type == XR_LIR_I64_REF ? XR_LIR_I64 : xr_lir_class_ref_payload(module, parameter.type);
-                status = need_shaped_type(set, payload ? payload : parameter.type, parameter.array_element, type);
+                status = need_signature_type(module, set, type, payload ? payload : parameter.type,
+                    parameter.array_element, again);
             }
             if (status != XR_LIR_VALUE_LAYOUT_OK) return status;
         } else if (shape.kind == XR_LIR_TYPE_FIXED_ARRAY) {
@@ -382,8 +420,9 @@ static XrLirValueLayoutStatus composite_spec(const XrLirModule *module, XrLirVal
         spec->kind = XRT_VALUE_FUNCTION; spec->size = sizeof(XrtFunction); spec->alignment = alignof(XrtFunction);
         spec->owned_count = 1;
         if (signature.throws) spec->element = dependency(set, signature.error_type);
-        spec->signature = (XrtValueSignatureSpec){.parameter_count=signature.parameter_count,
-            .result=shaped_dependency(set, signature.result, signature.result_element),
+        bool object = xr_lir_internal_signature_object(module, type, signature.result) != XR_LIR_TYPE_INVALID;
+        spec->signature = (XrtValueSignatureSpec){.parameter_count=signature.parameter_count, .object_result=object,
+            .result=object ? NULL : shaped_dependency(set, signature.result, signature.result_element),
             .flags=((signature.flags & XR_LIR_CALLABLE_NO_SUSPEND) ? XRT_VALUE_NO_SUSPEND : 0u) |
                 ((signature.flags & XR_LIR_CALLABLE_C_ABI) ? XRT_VALUE_C_ABI : 0u) |
                 ((signature.flags & XR_LIR_CALLABLE_SENDABLE) ? XRT_VALUE_SENDABLE : 0u), .throws=signature.throws};
@@ -527,8 +566,10 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
         for (uint32_t p = 0; p < signature.parameter_count; ++p) {
             XrLirCallableParameter parameter = signature.parameters[p];
             XrLirType payload = parameter.type == XR_LIR_I64_REF ? XR_LIR_I64 : xr_lir_class_ref_payload(module, parameter.type);
-            parameters[p] = (XrtValueParameterSpec){.type=shaped_dependency(set, payload ? payload : parameter.type, parameter.array_element),
-                .mode=parameter.mode, .escaping=parameter.escaping};
+            bool object = xr_lir_internal_signature_object(module, type, parameter.type) != XR_LIR_TYPE_INVALID;
+            parameters[p] = (XrtValueParameterSpec){.type=object ? NULL :
+                shaped_dependency(set, payload ? payload : parameter.type, parameter.array_element),
+                .mode=parameter.mode, .escaping=parameter.escaping, .object=object};
         }
         return;
     }
@@ -581,7 +622,7 @@ static void fill_composite(const XrLirModule *module, const XrLirValueLayouts *s
         XrtValuePlanSpec child;
         XR_CHECK(xrt_value_plan_view(plan, &child) == XRT_MANAGED_OK && align_size(&offset, child.alignment),
             "record offsets were checked before scratch allocation");
-        uint32_t flags = row->class_row && (fields[f].flags & XR_LIR_RECORD_MUTABLE) ? XRT_VALUE_FIELD_MUTABLE : 0;
+        uint32_t flags = row->class_type && (fields[f].flags & XR_LIR_RECORD_MUTABLE) ? XRT_VALUE_FIELD_MUTABLE : 0;
         slots[f] = (XrtValueSlotSpec){plan, offset, fields[f].name, fields[f].name_length, flags};
         for (size_t i = 0; i < child.owned_count; ++i) owned[leaves++] = offset + child.owned_offsets[i];
         offset += child.size;
@@ -650,6 +691,36 @@ static XrLirValueLayoutStatus build_row(const XrLirModule *module, XrLirValueLay
     if (status == XR_LIR_VALUE_LAYOUT_OK) order_row(set, row);
     return status;
 }
+/* Row I of the types and the Array of such elements. */
+static XrLirValueLayoutStatus build_type(const XrLirModule *module, XrLirValueLayouts *set, size_t i) {
+    XrLirValueLayoutStatus status = XR_LIR_VALUE_LAYOUT_OK;
+    uint32_t ordinal = set->values[i].inline_array_ordinal;
+    size_t array = XR_LIR_TYPE_COUNT + set->constructed + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;
+    if (set->values[i].needed && xr_lir_recursive_array_sum_type(module, (XrLirType)i))
+        return ordinal && set->values[array].needed ? build_recursive_array_sum(module, set, i, array) :
+            XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    if (set->values[i].needed && !xr_lir_array_collection_element(module, (XrLirType)i))
+        status = build_row(module, set, i);
+    return ordinal && status == XR_LIR_VALUE_LAYOUT_OK && set->values[array].needed ? build_row(module, set, array) : status;
+}
+/* The positions of all signatures whose class comes after its signature, in
+ * the order of the types. Without an output it only counts them. */
+static size_t collect_objects(const XrLirModule *module, LayoutObject *output) {
+    size_t count = 0;
+    for (uint32_t t = 0; t < module->type_count; ++t) {
+        XrLirType type = XR_LIR_TYPE_COUNT + t;
+        XrLirCallableType signature;
+        if (xr_lir_callable_type_view(module, type, &signature) != XR_LIR_OK) continue;
+        for (uint32_t position = 0; position <= signature.parameter_count; ++position) {
+            XrLirType object = xr_lir_internal_signature_object(module, type,
+                position ? signature.parameters[position - 1].type : signature.result);
+            if (!object) continue;
+            if (output) output[count] = (LayoutObject){type, position, object};
+            ++count;
+        }
+    }
+    return count;
+}
 XR_FUNCDEF void xr_lir_value_layouts_destroy(XrLirValueLayouts *set) {
     if (!set) return;
     XrtBillingOwner *billing = set->billing;
@@ -663,10 +734,12 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
         return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     size_t rows = XR_LIR_TYPE_COUNT + (size_t)module->type_count, bytes = sizeof(XrLirValueLayouts);
     size_t array_rows = (size_t)XR_LIR_ARRAY_FAMILY_COUNT + module->inline_array_count;
+    size_t objects = collect_objects(module, NULL);
     if (!extent_add(&rows, array_rows, 1) || !extent_add(&rows,module->function_count,1) ||
         !extent_add(&bytes, rows, sizeof(LayoutRow)) ||
         !extent_add(&bytes, rows, sizeof(LayoutRow *)) ||
-        !extent_add(&bytes, module->type_count, sizeof(XrLirOwnershipTypeFact)))
+        !extent_add(&bytes, module->type_count, sizeof(XrLirOwnershipTypeFact)) ||
+        !extent_add(&bytes, objects, sizeof(LayoutObject)))
         return XR_LIR_VALUE_LAYOUT_OVERFLOW;
     if (!xrt_billing_owner_retain(billing)) return XR_LIR_VALUE_LAYOUT_REFCOUNT;
     void *memory = NULL;
@@ -677,6 +750,8 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
         .constructed=module->type_count,.array_rows=array_rows,.functions=module->function_count};
     set->ordered = (LayoutRow **)(set->values + rows);
     set->types = (XrLirOwnershipTypeFact *)(set->ordered + rows);
+    set->objects = (LayoutObject *)(set->types + module->type_count);
+    set->object_count = collect_objects(module, set->objects);
     for (size_t i = 0; i < rows; ++i) set->values[i] = (LayoutRow){.key={(XrLirType)i, 0, 0}};
     size_t arrays = XR_LIR_TYPE_COUNT + set->constructed, environments = arrays + array_rows;
     for (size_t i = 0; i < XR_LIR_ARRAY_FAMILY_COUNT; ++i)
@@ -700,19 +775,10 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_create(const XrLirModule 
     for (size_t i = arrays; i < arrays + XR_LIR_ARRAY_FAMILY_COUNT && status == XR_LIR_VALUE_LAYOUT_OK; ++i)
         if (set->values[i].needed) status = build_row(module, set, i);
     for (size_t i = 1; i < arrays && status == XR_LIR_VALUE_LAYOUT_OK; ++i) {
-        uint32_t ordinal = set->values[i].inline_array_ordinal;
-        if (set->values[i].needed && xr_lir_recursive_array_sum_type(module, (XrLirType)i)) {
-            size_t row = arrays + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;
-            if (!ordinal || !set->values[row].needed) status = XR_LIR_VALUE_LAYOUT_ARGUMENT;
-            else status = build_recursive_array_sum(module, set, i, row);
-            continue;
-        }
-        if (set->values[i].needed && !xr_lir_array_collection_element(module, (XrLirType)i))
-            status = build_row(module, set, i);
-        if (ordinal && status == XR_LIR_VALUE_LAYOUT_OK) {
-            size_t row = arrays + XR_LIR_ARRAY_FAMILY_COUNT + ordinal - 1;
-            if (set->values[row].needed) status = build_row(module, set, row);
-        }
+        if (!late_fields(module, (XrLirType)i)) status = build_type(module, set, i);
+        /* The class that waited for these fields. */
+        XrLirType owner = i < XR_LIR_TYPE_COUNT ? XR_LIR_TYPE_INVALID : module->types[i - XR_LIR_TYPE_COUNT].class_type;
+        if (status == XR_LIR_VALUE_LAYOUT_OK && owner && owner < i) status = build_type(module, set, owner);
     }
     for (size_t i = environments; i < rows && status == XR_LIR_VALUE_LAYOUT_OK; ++i)
         if (set->values[i].needed) status = build_row(module,set,i);
@@ -755,6 +821,22 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_lookup(const XrLirValueLa
     *output = set->values[index].plan;
     *id = set->values[index].id;
     return XR_LIR_VALUE_LAYOUT_OK;
+}
+XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_object(const XrLirValueLayouts *set, XrLirType callable,
+    uint32_t position, uint32_t *id) {
+    if (!set || !id) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    size_t low = 0, high = set->object_count;
+    while (low < high) {
+        size_t middle = low + (high - low) / 2;
+        const LayoutObject *object = &set->objects[middle];
+        if (object->callable == callable && object->position == position) {
+            const XrtValuePlan *plan = NULL;
+            return xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){object->type, 0, 0}, &plan, id);
+        }
+        if (object->callable < callable || (object->callable == callable && object->position < position)) low = middle + 1;
+        else high = middle;
+    }
+    return XR_LIR_VALUE_LAYOUT_ARGUMENT;
 }
 XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_layouts_at(const XrLirValueLayouts *set, size_t ordinal,
     XrLirValueLayoutKey *key, const XrtValuePlan **output) {
