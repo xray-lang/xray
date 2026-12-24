@@ -1,0 +1,8 @@
+class Box { b: Array<i64> = [1] }
+fn use(v: Slice<i64>, f: fn()) { f(); print(v[0]) }
+fn main() {
+    const box = Box()
+    const f = fn() { box.b.push(1) }
+    use(box.b[:], f)
+}
+main()

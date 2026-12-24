@@ -159,7 +159,7 @@ static void state_class_ref(void) {
             identity.name_length = 5;
             OK(xr_lir_internal_named_class_type(m, &identity, &field, 1, XR_LIR_TYPE_INVALID, &expected));
         }
-        OK(xr_lir_class_ref_type(m, expected, &reference));
+        OK(xr_lir_value_ref_type(m, expected, &reference));
         const XrLirStateModule module = {0};
         const XrLirStateSlot slot = {.payload=holder, .mutable=scenario != IMMUTABLE,
             .size=sizeof(void *), .alignment=_Alignof(void *)};
@@ -183,7 +183,7 @@ static void state_class_ref(void) {
         if (scenario == DROP_BORROW) {
             XrLirValue incoming;
             OK(xr_lir_function_parameter(m, target, 0, &incoming));
-            OK(xr_lir_emit_effect(m, callee, &(XrLirInstruction){.op=XR_LIR_CLASS_CELL_DROP,
+            OK(xr_lir_emit_effect(m, callee, &(XrLirInstruction){.op=XR_LIR_VALUE_CELL_DROP,
                 .type=XR_LIR_UNIT, .operands=&incoming, .operand_count=1}));
         }
         OK(xr_lir_set_terminator(m, callee, &ret));
@@ -192,7 +192,7 @@ static void state_class_ref(void) {
         const XrLirInstruction get = {.op=XR_LIR_STATE_REFERENCE, .type=XR_LIR_STATE_REF,
             .operands=&state, .operand_count=1};
         OK(xr_lir_emit_value(m, caller, &get, &original));
-        const XrLirInstruction borrow = {.op=XR_LIR_CLASS_REF_STATE, .type=reference,
+        const XrLirInstruction borrow = {.op=XR_LIR_VALUE_REF_STATE, .type=reference,
             .operands=&original, .operand_count=1};
         if (scenario == IMMUTABLE || scenario == WRONG_CLASS) {
             CHECK(xr_lir_emit_value(m, caller, &borrow, &borrowed) == XR_LIR_VERIFY_ERROR && !borrowed.id);
@@ -227,7 +227,7 @@ static void class_cell_after_branch(void) {
     XrLirRecordIdentity identity = {.module="state", .module_length=5, .name="Holder", .name_length=6};
     XrLirType holder, reference;
     OK(xr_lir_internal_named_class_type(m, &identity, &field, 1, XR_LIR_TYPE_INVALID, &holder));
-    OK(xr_lir_class_ref_type(m, holder, &reference));
+    OK(xr_lir_value_ref_type(m, holder, &reference));
     XrLirBlock entry, body;
     XrLirFunction root = class_ref_test_function(m, "root", holder, &entry);
     OK(xr_lir_add_block(m, root, NULL, 0, &body));
@@ -237,7 +237,7 @@ static void class_cell_after_branch(void) {
         .edges={{.target=body}}, .edge_count=1}));
     OK(xr_lir_emit_value(m, body, &(XrLirInstruction){.op=XR_LIR_CELL_NEW, .type=reference,
         .operands=&initial, .operand_count=1}, &binding));
-    OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_CLASS_CELL_DROP,
+    OK(xr_lir_emit_effect(m, body, &(XrLirInstruction){.op=XR_LIR_VALUE_CELL_DROP,
         .type=XR_LIR_UNIT, .operands=&binding, .operand_count=1}));
     OK(xr_lir_set_terminator(m, body, &(XrLirInstruction){.op=XR_LIR_RET, .type=XR_LIR_UNIT}));
     XrLirDiagnostic failure = {0};
@@ -254,7 +254,7 @@ static void local_class_callable_signature(void) {
         XrLirRecordIdentity identity = {.module="state", .module_length=5, .name="Local", .name_length=5};
         XrLirType payload, reference, signature = XR_LIR_TYPE_INVALID;
         OK(xr_lir_internal_named_class_type(m, &identity, NULL, 0, XR_LIR_TYPE_INVALID, &payload));
-        OK(xr_lir_class_ref_type(m, payload, &reference));
+        OK(xr_lir_value_ref_type(m, payload, &reference));
         XrLirCallableParameter argument = {.type=scenario == ORDINARY_CLASS ? payload : reference,
             .mode=scenario == READ_REFERENCE ? XR_PARAM_READ : XR_PARAM_REF};
         XrLirCallableType shape = {.parameters=&argument, .parameter_count=1, .result=XR_LIR_UNIT};

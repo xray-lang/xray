@@ -1,0 +1,24 @@
+struct Point { x: i64; y: i64 }
+struct Row { points: Array<Point> }
+final class Doc {
+    row: Row
+    const fixed: Array<i64>
+    init() {
+        this.row = Row{points: []}
+        this.fixed = []
+    }
+}
+struct Holder { rows: Array<Row>; doc: Doc }
+
+fn push(points: ref Array<Point>) { points.push(Point{x: 1, y: 1}) }
+
+fn change(holder: Holder, docs: Array<Doc>) {
+    docs[0].row.points.push(Point{x: 1, y: 2})
+    holder.doc.row.points[0] = Point{x: 3, y: 4}
+    holder.rows[0].points.push(Point{x: 1, y: 2})
+    push(ref holder.rows[0].points)
+    docs[0].fixed.push(1)
+    docs.push(Doc())
+}
+
+change(Holder{rows: [], doc: Doc()}, [])

@@ -43,6 +43,15 @@ typedef struct XirModuleBorrowConflict {
 } XirModuleBorrowConflict;
 XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *, const XrXirEffects *,
     const XrXirModule *, uint32_t, uint32_t, XirModuleBorrowConflict *);
+/* What a view borrows from. known is false when a part of the answer is
+ * missing; object says that a field of some object has the storage, and field
+ * that the field asked for may be the one. */
+typedef struct XirViewOrigin { bool known, object, field; } XirViewOrigin;
+XR_FUNC XrXirStatus xir_effects_view_origin(const XrXirCompileContext *, const XrXirEffects *,
+    const XrXirModule *, uint32_t function, uint32_t value, uint32_t field, XirViewOrigin *);
+/* Whether the code that one call runs conflicts with a view that stays in use. */
+XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *, const XrXirEffects *,
+    const XrXirModule *, uint32_t function, uint32_t instruction, uint32_t value, XirModuleBorrowConflict *);
 XR_FUNC XrXirStatus xir_effects_module_borrows_verify_input(const XrXirCompileContext *,
     XirEffectInput, const XrXirEffects *, XrXirDiagnostic *);
 

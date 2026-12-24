@@ -59,24 +59,29 @@ static XrXirStatus view_root_emit(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
     XR_CHECK(c->reserved>=bytes,"borrowed root callback scratch belongs to its finite owner");
     c->reserved-=bytes;xr_compile_resources_free(storage);return status;
 }
-static XrXirStatus view_root_parameter(ViewRootQuery *q,ViewOriginPair site,ViewOriginPair context) {
-    ViewRootCheck *c=q->check;const XrXirFunction *body=&c->module->functions[site.first];
-    XrXirType type=body->parameters[site.second],selected_type=type;
+/* The type of the part that the selections of `context` take from a value of
+ * `type`, or unit where the value has no such part. */
+static XrXirType view_root_selected_type(ViewRootQuery *q,XrXirType type,ViewOriginPair context) {
     for (uint32_t p=context.second;p;p=q->selections.pairs[p-1u].second) {
-
         uint32_t field=q->selections.pairs[p-1u].first;
-        const XrXirTypeNode *n=xr_xir_type_node(c->module->types,selected_type);
-        if (!n) return XR_XIR_BAD_TYPE;
+        const XrXirTypeNode *n=xr_xir_type_node(q->check->module->types,type);
+        if (!n) return XR_XIR_UNIT;
         if (field==UINT32_MAX) {
-            if (n->kind != XR_XIR_TYPE_NULLABLE)
-                return XR_XIR_BAD_TYPE;
-            selected_type = n->element;
+            if (n->kind != XR_XIR_TYPE_NULLABLE) return XR_XIR_UNIT;
+            type = n->element;
         } else {
-            if (n->kind!=XR_XIR_TYPE_TUPLE || field>=n->parameter_count) return XR_XIR_BAD_TYPE;
-            selected_type=n->parameters[field].type;
+            if (n->kind!=XR_XIR_TYPE_TUPLE || field>=n->parameter_count) return XR_XIR_UNIT;
+            type=n->parameters[field].type;
         }
     }
-    bool cell=xr_xir_type_is_cell(c->module->types,type),object=type==XR_XIR_BUFFER_STORAGE || xr_xir_type_is_class(c->module->types,type);
+    return type;
+}
+static XrXirStatus view_root_parameter(ViewRootQuery *q,ViewOriginPair site,ViewOriginPair context) {
+    ViewRootCheck *c=q->check;const XrXirFunction *body=&c->module->functions[site.first];
+    XrXirType type=body->parameters[site.second],selected_type=view_root_selected_type(q,type,context);
+    if (selected_type==XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
+    bool cell=xr_xir_type_is_cell(c->module->types,type);
+    bool object=type==XR_XIR_BUFFER_STORAGE || xr_xir_type_is_class(c->module->types,selected_type);
     if (!cell && !object && !view_flags_at(c->module->types,c->flags,selected_type)) return XR_XIR_BAD_TYPE;
     XrXirStatus status=view_root_emit(q,site,context,cell ? XR_XIR_VIEW_ROOT_PARAMETER :
         object ? XR_XIR_VIEW_ROOT_OBJECT : XR_XIR_VIEW_ROOT_BORROWED_PARAMETER);
@@ -98,7 +103,7 @@ static XrXirStatus view_root_tuple(ViewRootQuery *q,ViewOriginPair site,const Xr
 
         XrXirType type=tuple->parameters[p].type;if (type==XR_XIR_UNIT) continue;
         uint32_t value=body->operands[op->args[0]+operand++];
-        if (!view_flags_at(c->module->types,c->flags,type) || (context.second && selection.first!=p)) continue;
+        if (context.second ? selection.first!=p : !view_flags_at(c->module->types,c->flags,type)) continue;
         XrXirStatus status=view_root_push(q,site.first,value,context.first,context.second ? selection.second : 0);
         if (status!=XR_XIR_OK) return status;
     }
@@ -187,14 +192,14 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
             XrXirStatus status=xir_native_callable_verify(c->module,(uint32_t)op->immediate);
             return status!=XR_XIR_OK?status:view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_OBJECT);
         }
-        return view_root_call(q,site,op,context);
-    case XR_XIR_CALL_INDIRECT:case XR_XIR_CALL_DEFAULT:case XR_XIR_CALL_REQUIREMENT:
-        return view_root_call(q,site,op,context);
-    case XR_XIR_INVOKE_RESULT:
-        return view_root_call(q,site,&body->instructions[op->immediate],context);
+        /* fallthrough */
+    case XR_XIR_CALL_INDIRECT:case XR_XIR_CALL_DEFAULT:case XR_XIR_CALL_REQUIREMENT:case XR_XIR_INVOKE_RESULT:
+        /* The object that a call gives has an identity, but no call says which. */
+        if (xr_xir_type_is_class(c->module->types,view_root_selected_type(q,op->type,context))) break;
+        return view_root_call(q,site,op->op==XR_XIR_INVOKE_RESULT ? &body->instructions[op->immediate] : op,context);
     default:break;
     }
-    if (xr_xir_type_is_class(c->module->types,xr_xir_operand_type(body,site.second)))
+    if (xr_xir_type_is_class(c->module->types,view_root_selected_type(q,xr_xir_operand_type(body,site.second),context)))
         return view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_OBJECT);
     return XR_XIR_BAD_VALUE;
 }

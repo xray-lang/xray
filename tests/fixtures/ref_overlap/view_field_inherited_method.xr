@@ -1,0 +1,12 @@
+class Base { data: Array<i64> = [1, 2] }
+class Derived extends Base { more: Array<i64> = [3]
+    grow() { this.data.push(4) }
+    other() { this.more.push(5) } }
+fn main() {
+    const d = Derived()
+    const v: Slice<i64> = d.data[:]
+    d.other()
+    d.grow()
+    print(len(v))
+}
+main()

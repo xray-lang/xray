@@ -19,16 +19,6 @@
     "entry": "tests/lir/programs/value-ref-capture-reject.xr",
     "origin": "entry"
   },
-  "lir_value_ref_suspends_reject/value-ref-suspends-reject": {
-    "diagnostic": ":5:4: by-value ref parameter of a function that may be cancelled is not supported by LIR lowering yet",
-    "entry": "tests/lir/programs/value-ref-suspends-reject.xr",
-    "origin": "entry"
-  },
-  "lir_value_ref_throws_reject/value-ref-throws-reject": {
-    "diagnostic": ":12:11: INVOKE is not supported by LIR lowering yet",
-    "entry": "tests/lir/programs/value-ref-throws-reject.xr",
-    "origin": "entry"
-  },
   "set_i64_source_products/captured": {
     "diagnostic": ":3:11: FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
     "entry": "tests/fixtures/set_i64_physical/unsupported/captured.xr",
@@ -65,7 +55,7 @@
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_function_ref": {
-    "diagnostic": ":4:5: COPY is not supported by LIR lowering yet",
+    "diagnostic": ":1:4: function parameter type is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_function_ref.xr",
     "origin": "entry"
   },

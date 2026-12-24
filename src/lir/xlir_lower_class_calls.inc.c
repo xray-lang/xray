@@ -5,6 +5,11 @@
  * Licensed under the MIT License.
  *
  * xlir_lower_class_calls.inc.c - Direct calls to authenticated class methods
+ *
+ * KEY CONCEPT:
+ *   The row of a method that the next instruction calls stands at that call.
+ *   Any other method reference is a function value, and its row stands at the
+ *   reference.
  */
 
 static const LowerClassCall *lower_class_call(const Lower *c, uint32_t function, uint32_t consumer) {
@@ -47,11 +52,20 @@ static void lower_class_instruction_uses(const Lower *c, const XrXirFunction *bo
     }
 }
 
+/* A block never ends with a method reference. */
 static bool lower_class_immediate_call(const XrXirFunction *body, uint32_t producer) {
-    const XrXirInstruction *call = &body->instructions[producer + 1];
-    return body->instructions[producer].op == XR_XIR_CLASS_METHOD_REF &&
-        (call->op == XR_XIR_CALL_INDIRECT || call->op == XR_XIR_INVOKE_INDIRECT) &&
-        call->immediate == (int64_t)body->parameter_count + producer;
+    const XrXirInstruction *op = &body->instructions[producer];
+    return op->op == XR_XIR_CLASS_METHOD_REF && xir_class_method_called(op, op + 1, body->parameter_count + producer);
+}
+/* The checked call that the reference at PRODUCER is a part of. */
+static const LowerClassCall *lower_class_direct(const Lower *c, uint32_t function, uint32_t producer) {
+    return lower_class_immediate_call(&c->source->functions[function], producer) ?
+        lower_class_call(c, function, producer + 1) : NULL;
+}
+/* The number of arguments after the receiver at a row of the plan. */
+static uint32_t lower_class_arguments(const Lower *c, const XrXirInstruction *op) {
+    return op->op == XR_XIR_CLASS_METHOD_REF ?
+        xr_xir_callable_signature(c->source->types, op->type)->parameter_count : op->args[1];
 }
 
 typedef struct LowerClassCandidate {
@@ -94,31 +108,25 @@ static int lower_class_deepest_first(const void *left, const void *right) {
     return (a->target.function > b->target.function) - (a->target.function < b->target.function);
 }
 
-/* A direct synchronous call can transport the exact nominal tag by value. */
-static bool lower_class_payloadless_read(const Lower *c, uint32_t target, uint32_t parameter, XrXirType type) {
-    if (!xr_xir_type_is_enum(c->source->types, type) ||
-        xr_xir_function_parameter_escaping(&c->source->functions[target], parameter)) return false;
-    XrXirTypeDescription description = {0};
-    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
-    XrXirFunctionEffects control = {0};
-    return xr_xir_compile_type_description(context, c->source->types, type, &description) == XR_XIR_OK &&
-        description.instance && !description.instance->argument_count && description.variant_count &&
-        !description.field_count &&
-        xr_xir_compile_specialization_control(c->request->closed, target, &control) == XR_XIR_OK &&
-        control.suspend == XR_XIR_EFFECT_NONE;
+/* Contextual callback effects can produce different types on a verified call. */
+static bool lower_argument_fits(const Lower *c, XrXirType actual, XrXirType formal) {
+    return actual == formal || xr_xir_compile_callable_weakening(xr_xir_compile_artifact_context(c->request->closed),
+        c->source->types, actual, formal) == XR_XIR_OK;
 }
 
-static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
-    const XrXirInstruction *ref, const XirClassMethodTarget *target, bool exact) {
-    const XrXirInstruction *call = ref + 1;
+/* CALL is absent for a function value, whose signature stands for the call. */
+static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body, const XrXirInstruction *ref,
+    const XrXirInstruction *call, const XirClassMethodTarget *target, bool exact) {
+    bool invoke = call && call->op == XR_XIR_INVOKE_INDIRECT;
     const XrXirFunction *callee = &c->source->functions[target->function];
     const XrXirTypeNode *signature = xr_xir_callable_signature(c->source->types, ref->type);
-    if (!signature || (call->op == XR_XIR_INVOKE_INDIRECT ?
+    if (!signature || (invoke ?
         (lower_empty_error(callee->error_type) || signature->element != callee->error_type) :
         (!lower_empty_error(signature->element) || !lower_empty_error(callee->error_type))) ||
-        signature->parameter_count != call->args[1] || signature->parameter_count == UINT32_MAX ||
+        signature->parameter_count != lower_class_arguments(c, call ? call : ref) || signature->parameter_count == UINT32_MAX ||
         callee->parameter_count != signature->parameter_count + 1 ||
-        callee->parameters[0] != target->receiver_type || call->type != callee->result ||
+        callee->parameters[0] != target->receiver_type || signature->result != callee->result ||
+        (call && call->type != callee->result) ||
         xr_xir_declared_parameter_mode(c->source->types, target->receiver_type,
             callee->consume_parameters, callee->consume_parameter_count, 0) != XR_PARAM_READ) return false;
     for (uint32_t p = 0; p < signature->parameter_count; ++p) {
@@ -126,23 +134,20 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body,
         XrParamMode mode = xr_xir_declared_parameter_mode(c->source->types, expected,
             callee->consume_parameters, callee->consume_parameter_count, p + 1);
         if (expected != signature->parameters[p].type || (uint32_t) mode != signature->parameters[p].mode ||
-            expected != xr_xir_operand_type(body, body->operands[call->args[0] + p])) return false;
-        /* The method owns a moved argument, as a function does. */
-        if (mode == XR_PARAM_MOVE || (call->op == XR_XIR_INVOKE_INDIRECT && lower_invoke_array_ref(c, expected)))
-            continue;
+            (call && !lower_argument_fits(c, xr_xir_operand_type(body, body->operands[call->args[0] + p]), expected)))
+            return false;
+        /* A method takes a moved argument, or the place a caller lends, as a
+         * function does. */
+        if (mode == XR_PARAM_MOVE || mode == XR_PARAM_REF || (invoke && lower_invoke_array_ref(c, expected))) continue;
         if (mode != XR_PARAM_READ) return false;
-        bool read_json_object = call->op == XR_XIR_INVOKE_INDIRECT &&
-            xr_xir_json_object_type(c->source->types, expected);
-        /* The checked call itself decides which struct and enum values it can
+        /* A call that cannot throw passes what a call of a function does. The
+         * checked call itself decides which struct and enum values it can
          * borrow, after their physical types are received. */
-        bool read_value = exact && call->op == XR_XIR_INVOKE_INDIRECT &&
-            (xr_xir_type_is_enum(c->source->types, expected) || xr_xir_type_is_struct(c->source->types, expected));
-        bool read_array = call->op != XR_XIR_INVOKE_INDIRECT &&
-            xr_xir_type_is_array(c->source->types, expected);
-        if (expected != XR_XIR_I64 && expected != XR_XIR_BOOL && expected != XR_XIR_STRING &&
-            !xr_xir_type_is_class(c->source->types, expected) && !read_json_object && !read_array && !read_value &&
-            !(exact && call->op == XR_XIR_CALL_INDIRECT &&
-                lower_class_payloadless_read(c, target->function, p + 1, expected))) return false;
+        if (invoke && expected != XR_XIR_I64 && expected != XR_XIR_BOOL && expected != XR_XIR_STRING &&
+            !xr_xir_type_is_class(c->source->types, expected) && !xr_xir_type_is_callable(c->source->types, expected) &&
+            !xr_xir_json_object_type(c->source->types, expected) &&
+            !(exact && (xr_xir_type_is_enum(c->source->types, expected) ||
+                xr_xir_type_is_struct(c->source->types, expected)))) return false;
     }
     return true;
 }
@@ -196,23 +201,23 @@ static void lower_class_prepare_family(Lower *c, const XrXirArtifact *closed,
 }
 
 static bool lower_class_target_index_fits(const Lower *c, const XrXirFunction *body,
-    const XrXirInstruction *ref, uint32_t function) {
+    const XrXirInstruction *ref, const XrXirInstruction *call, uint32_t function) {
     XirClassMethodTarget target = {function, c->source->functions[function].parameters[0]};
-    return lower_class_target_fits(c, body, ref, &target, false);
+    return lower_class_target_fits(c, body, ref, call, &target, false);
 }
 
 static XrXirStatus lower_class_call_site(Lower *c, const XrXirArtifact *closed,
-    const XrXirFunction *body, uint32_t function, uint32_t instruction, LowerClassCall *output) {
-    const XrXirInstruction *ref = &body->instructions[instruction];
+    const XrXirFunction *body, uint32_t function, uint32_t instruction, bool value, LowerClassCall *output) {
+    const XrXirInstruction *ref = &body->instructions[instruction], *call = value ? NULL : ref + 1;
     XirClassMethodTarget exact = {0};
     XrXirStatus status = xir_compile_class_method_index_target(xr_xir_compile_artifact_module(closed), &c->class_methods,
         function, instruction, &exact, NULL);
     if (status == XR_XIR_OK) {
-        if (lower_class_target_fits(c, body, ref, &exact, true))
+        if (lower_class_target_fits(c, body, ref, call, &exact, true))
             *output = (LowerClassCall){.callee=exact.function + 1,.receiver=ref->args[0]};
         return XR_XIR_OK;
     }
-    if (status == XR_XIR_UNRESOLVED && ref[1].op == XR_XIR_INVOKE_INDIRECT) return XR_XIR_OK;
+    if (status == XR_XIR_UNRESOLVED && call && call->op == XR_XIR_INVOKE_INDIRECT) return XR_XIR_OK;
     if (status != XR_XIR_UNRESOLVED)
         return status == XR_XIR_BAD_TYPE || status == XR_XIR_BAD_STRUCTURE ? XR_XIR_OK : status;
     /* The index authenticated this site before returning UNRESOLVED. A method
@@ -229,11 +234,11 @@ static XrXirStatus lower_class_call_site(Lower *c, const XrXirArtifact *closed,
         family->receiver = receiver;
         ++c->class_family_count;
     }
-    const LowerClassCall *call = &family->call;
-    if (!call->callee || !lower_class_target_index_fits(c, body, ref, call->callee - 1)) return XR_XIR_OK;
-    for (uint32_t i = 0; i < call->override_count; ++i)
-        if (!lower_class_target_index_fits(c, body, ref, call->overrides[i])) return XR_XIR_OK;
-    *output = *call;
+    const LowerClassCall *targets = &family->call;
+    if (!targets->callee || !lower_class_target_index_fits(c, body, ref, call, targets->callee - 1)) return XR_XIR_OK;
+    for (uint32_t i = 0; i < targets->override_count; ++i)
+        if (!lower_class_target_index_fits(c, body, ref, call, targets->overrides[i])) return XR_XIR_OK;
+    *output = *targets;
     output->receiver = ref->args[0];
     return XR_XIR_OK;
 }
@@ -260,9 +265,8 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
     bool has_site = false;
     for (uint32_t b = 0; b < body->block_count && !has_site; ++b) {
         const XrXirBlock *block = &body->blocks[b];
-        if (block->count < 2) continue;
-        for (uint32_t i = block->first; i < block->first + block->count - 1 && !has_site; ++i)
-            has_site = lower_class_immediate_call(body,i);
+        for (uint32_t i = block->first; i < block->first + block->count && !has_site; ++i)
+            has_site = body->instructions[i].op == XR_XIR_CLASS_METHOD_REF;
     }
     if (!has_site) return true;
 
@@ -281,15 +285,17 @@ static bool lower_class_calls_plan(Lower *c, uint32_t function) {
         const XrXirBlock *block = &body->blocks[b];
         if (block->count < 2) continue;
         for (uint32_t i = block->first; i < block->first + block->count - 1 && status == XR_XIR_OK; ++i) {
-            if (uses[i] != 1 || !lower_class_immediate_call(body,i)) continue;
+            if (body->instructions[i].op != XR_XIR_CLASS_METHOD_REF) continue;
+            bool value = !lower_class_immediate_call(body,i);
+            if (!value && uses[i] != 1) continue;
             status = xir_compile_class_method_index_prepare(context,xr_xir_compile_artifact_module(closed),&c->class_methods,NULL);
             if (status != XR_XIR_OK) break;
             LowerClassCall call = {0};
-            status = lower_class_call_site(c, closed, body, function, i, &call);
+            status = lower_class_call_site(c, closed, body, function, i, value, &call);
             if (status != XR_XIR_OK || !call.callee) continue;
             if (!plan->calls)
                 plan->calls = xir_compile_calloc(context,body->instruction_count,sizeof(*plan->calls),&status);
-            if (status == XR_XIR_OK) plan->calls[i + 1] = call;
+            if (status == XR_XIR_OK) plan->calls[i + !value] = call;
         }
     }
     xr_compile_resources_free(uses);

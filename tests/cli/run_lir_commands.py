@@ -158,25 +158,25 @@ def main() -> None:
                            "default_class_borrowed_input.xr", "default_class_unknown.xr",
                            "default_class_opaque.xr", "default_class_native.xr",
                            "imported_ordinary/root.xr", "imported_receiver/root.xr",
-                           "nominal_equality.xr", "string_equality.xr")
+                           "nominal_equality.xr", "string_equality.xr",
+                           # Only a caller can lend a view of the object that it also passes.
+                           "bound_method_owner_parameter.xr", "imported_receiver_slot/root.xr")
         for name in accepted_access:
             checked = run("access-" + name.replace("/", "-") + "-check",
                           [binary, "check", access / name], 0)
             assert not checked.stdout and not checked.stderr, name
         rejected_access = (
-            ("bound_method_owner_conflict.xr", b":2:49: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
-            ("default_class_existing_alias.xr", b":4:44: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
+            ("default_class_existing_alias.xr", b":5:48: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("default_class_existing_alias_read.xr", b":5:48: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("default_class_wrong_type.xr", b"E0352: this value has another type than this place needs"),
             ("imported_slot/root.xr", b":2:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
-            ("imported_receiver_slot/root.xr", b":2:70: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("cleanup_hidden.xr", b":5:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("mutable_scalar.xr", b":4:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("immutable_reference.xr", b":4:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("aggregate_equality.xr", b":4:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
             ("generic_equality.xr", b":5:82: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
-            ("access_before_nosuspend.xr", b":4:44: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
-            ("access_before_root.xr", b":4:44: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
+            ("access_before_nosuspend.xr", b":5:48: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
+            ("access_before_root.xr", b":5:48: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
         )
         for name, diagnostic in rejected_access:
             for command in ("check", "run", "build"):

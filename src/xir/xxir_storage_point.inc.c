@@ -167,10 +167,11 @@ XR_FUNC XrXirStatus xir_storage_flow_point_value(XirStorageFlow *flow, const Xir
             XIR_EXECUTION_CURRENT_ENVIRONMENT};
         return XR_XIR_OK;
     }
-    if (flow->exposure_started) return XR_XIR_BAD_STRUCTURE;
+    /* A reference that the function cannot name has no point in any phase. */
     XirStorageReference source;
     XrXirStatus status = storage_local_reference(flow, point->function, point->reference, false, &source);
     if (status != XR_XIR_OK) return status;
+    if (flow->exposure_started) return XR_XIR_BAD_STRUCTURE;
     if (!flow->point_index_capacity || flow->view.point_value_count >= flow->point_index_capacity / 2)
         if (!storage_point_index_grow(flow)) return flow->status;
     void *points = (void *)flow->view.point_values;

@@ -1,0 +1,9 @@
+class Box { b: Array<i64> = [1] }
+fn run(f: fn()) { f() }
+fn main() {
+    const box = Box()
+    const v: Slice<i64> = box.b[:]
+    run(fn() { box.b.push(2) })
+    print(len(v))
+}
+main()

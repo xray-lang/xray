@@ -1,0 +1,180 @@
+// A method that is read without a call is a function value. It keeps the
+// receiver of a class and a copy of a struct, and it calls the method that the
+// object of the receiver has.
+
+class Animal {
+    name: string
+    count: i64 = 0
+
+    init(name: string) {
+        this.name = name
+    }
+
+    speak(times: i64) -> string {
+        this.count += times
+        return "${this.name}:${times}"
+    }
+
+    each(change: fn(i64) -> i64) -> i64 {
+        return change(this.count)
+    }
+
+    keep(change: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
+        return change
+    }
+
+    tag() -> string {
+        return "animal"
+    }
+}
+
+class Dog extends Animal {
+    init(name: string) {
+        super(name)
+    }
+
+    override speak(times: i64) -> string {
+        this.count += times * 10
+        return "dog ${this.name}:${times}"
+    }
+
+    override each(change: fn(i64) -> i64) -> i64 {
+        return change(this.count) * 2
+    }
+
+    override keep(change: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
+        return fn(x: i64) -> i64 { return change(x) + 1 }
+    }
+}
+
+class Puppy extends Dog {
+    init(name: string) {
+        super(name)
+    }
+
+    override tag() -> string {
+        return "puppy"
+    }
+}
+
+class Meter {
+    total: i64 = 0
+
+    add(a: i64, b: i64) -> i64 {
+        this.total += a * b
+        return this.total
+    }
+}
+
+class Desk {
+    on: fn(i64, i64) -> i64
+
+    init(on: escaping fn(i64, i64) -> i64) {
+        this.on = on
+    }
+}
+
+struct Line {
+    name: string
+    from: i64
+    to: i64
+
+    width() -> i64 {
+        return this.to - this.from
+    }
+
+    label(prefix: string) -> string {
+        return "${prefix}${this.name}:${this.width()}"
+    }
+}
+
+struct Rule {
+    marks: Array<i64>
+    test: fn(i64) -> bool
+
+    passes(value: i64) -> bool {
+        return this.test(value)
+    }
+
+    count() -> i64 {
+        return len(this.marks)
+    }
+}
+
+fn speaker(animal: Animal) -> fn(i64) -> string {
+    return animal.speak
+}
+
+fn twice(change: fn(i64, i64) -> i64) -> i64 {
+    change(2, 3)
+    return change(1, 1)
+}
+
+fn over(limit: i64) -> Rule {
+    return Rule{marks: [1, 2, 3], test: fn(value: i64) -> bool { return value > limit }}
+}
+
+// The function value is the only owner of the object once this returns.
+fn metered(start: i64) -> fn(i64, i64) -> i64 {
+    const meter = Meter()
+    meter.total = start
+    return meter.add
+}
+
+fn virtual_methods() {
+    const list: Array<Animal> = [Animal("a"), Dog("d"), Puppy("p")]
+    for (animal in list) {
+        const say = speaker(animal)
+        const tag = animal.tag
+        print(say(2), animal.count, tag())
+        print(animal.each(fn(n: i64) -> i64 { return n + 100 }))
+        print(animal.keep(fn(n: i64) -> i64 { return n * 3 })(5))
+    }
+    const puppy = Puppy("own")
+    const speak = puppy.speak
+    print(speak(1), speak(2), puppy.count)
+}
+
+fn kept_methods() {
+    const one = Meter()
+    const two = Meter()
+    const desk = Desk(one.add)
+    print(desk.on(4, 5), desk.on(1, 1), one.total)
+    desk.on = two.add
+    print(desk.on(7, 2), one.total, two.total)
+    print(twice(one.add), one.total)
+    const (add, n) = (two.add, 3)
+    print(add(n, n), two.total)
+    var adds: Array<fn(i64, i64) -> i64> = []
+    for (i in 0..3) {
+        adds.push(metered(i * 100))
+    }
+    for (each in adds) {
+        print(each(2, 5), each(1, 1))
+    }
+}
+
+fn struct_methods() {
+    var line = Line{name: "l", from: 1, to: 8}
+    const label = line.label
+    const width = line.width
+    line.name = "changed"
+    line.to = 100
+    print(label(">"), width(), line.label("<"))
+    const rule = over(10)
+    const passes = rule.passes
+    print(passes(10), passes(11), rule.count())
+    const list: Array<fn() -> i64> = [line.width, rule.count]
+    for (each in list) {
+        print(each())
+    }
+}
+
+virtual_methods()
+kept_methods()
+struct_methods()
+
+const shared = Meter()
+const add_shared = shared.add
+add_shared(6, 7)
+print(shared.total, add_shared(1, 0))

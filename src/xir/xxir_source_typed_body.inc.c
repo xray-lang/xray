@@ -154,10 +154,8 @@ static bool source_hir_reference(SourceContext *ctx,SourceNode *node,SourceName 
     if(symbol->construction&&projected)return true;
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,node,symbol,&binding))return false;
     XrXirTypedBodyScope use_scope={0};if(!source_hir_current_scope(ctx,&use_scope))return false;
-    XrXirType root_type=XR_XIR_UNIT;
-    if(!source_path_root_type(ctx,node,symbol,&root_type))return false;
     XrXirTypedBindingUseInput input={.types=&ctx->types,.scope=use_scope,.origin=source_hir_origin(ctx,node,symbol->declaration),
-        .kind=XR_XIR_TYPED_BINDING_REFERENCE,.root_type=root_type,.projected=projected,.type_failure=failure};
+        .kind=XR_XIR_TYPED_BINDING_REFERENCE,.type_failure=failure};
     XrXirTypedBindingAction action;const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_body_binding_use(ctx->typed_body,binding,&input,ctx->request,&action,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,reason?reason:failure);

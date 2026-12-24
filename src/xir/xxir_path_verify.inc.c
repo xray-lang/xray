@@ -68,29 +68,20 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
         if (xr_xir_place_is_binding(xr_xir_place_kind(function, op->args[0]))) return XR_XIR_OK;
         if (xr_xir_place_is_contents(function, op->args[0])) return path_lends_contents(graph, function, types, index);
         if (parent == XR_XIR_UNIT || xr_xir_type_is_class(types, parent)) return XR_XIR_BAD_TYPE;
+        /* Each step passed its own check, so only the root is left to find. */
         uint32_t id = op->args[0], depth = 0;
-        for (;;) {
-
-            XrXirPlaceKind kind = xr_xir_place_kind(function, id);
-            if (!xr_xir_place_is_projection(kind))
-                return depth && (kind == XR_XIR_PLACE_OBJECT || xr_xir_is_root(types, function, id)) ?
-                    XR_XIR_OK : XR_XIR_BAD_VALUE;
+        for (; xr_xir_place_is_projection(xr_xir_place_kind(function, id));
+            id = function->instructions[id - function->parameter_count].args[0])
             if (++depth > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
-            const XrXirInstruction *step = &function->instructions[id-function->parameter_count];
-            XrXirType container = xr_xir_place_type(types, function, step->args[0]);
-            bool object_root = kind == XR_XIR_PLACE_FIELD &&
-                xr_xir_place_kind(function, step->args[0]) == XR_XIR_PLACE_OBJECT &&
-                xr_xir_type_is_class(types, container);
-            bool holds = kind == XR_XIR_PLACE_FIELD ? xr_xir_type_is_struct(types, container) || object_root :
-                kind == XR_XIR_PLACE_UNWRAP ? xr_xir_type_is_nullable(types, container) :
-                xr_xir_type_is_array(types, container) || xr_xir_type_is_map(types, container);
-            if (!holds) return XR_XIR_BAD_TYPE;
-            /* Each producer already passed the same typed projection checker.
-             * This walk only restricts descriptor roots and identity boundaries. */
-            id = step->args[0];
-        }
+        return depth && (xr_xir_place_kind(function, id) == XR_XIR_PLACE_OBJECT || xr_xir_is_root(types, function, id)) ?
+            XR_XIR_OK : XR_XIR_BAD_VALUE;
     }
-    if (op->op == XR_XIR_FIELD_PLACE) return path_field_type(op, parent, context);
+    if (op->op == XR_XIR_FIELD_PLACE) {
+        /* An object keeps its identity, so a path to its fields starts at the object that was read. */
+        if (xr_xir_type_is_class(types, parent) && xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_OBJECT)
+            return XR_XIR_BAD_VALUE;
+        return path_field_type(op, parent, context);
+    }
     if (op->op == XR_XIR_UNWRAP_PLACE)
         return xr_xir_type_is_nullable(types, parent) && xr_xir_nullable_element(types, parent) == op->type &&
             op->type != XR_XIR_UNIT ? XR_XIR_OK : XR_XIR_BAD_TYPE;

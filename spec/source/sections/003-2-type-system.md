@@ -362,7 +362,9 @@ var c: Array<string> = []         // 显式空数组
 
 `len(view)` 读取长度，`view[i]` 读取元素；只有 `MutSlice<T>` 允许 `view[i] = value`，写入对应 owner 的逻辑值。视图不提供成员方法或 `.length`。从 `const` owner 派生的视图只能只读；类型位置不接受 `const T`；只读视图使用 `Slice<T>`，可写视图使用 `MutSlice<T>`。
 
-owner 必须是可证明存活的具名局部 place、参数或 receiver 字段路径，不能借用临时值。嵌套投影保护所属根及必要路径。class 字段借用须保活对象并动态检查独占；只有局部无冲突证明才可省去动态检查。
+owner 必须是可证明存活的具名局部 place、参数或 receiver 字段路径，以及由它们经字段、下标或 `!` 到达的位置，不能借用临时值。嵌套投影保护所属根及必要路径。两个下标或键不证明两个元素不同，因此一个元素被借用时，同一数组的其他元素也不能修改。
+
+路径经过 class 对象时，借用从离数组最近的对象起算，并在存活期间保活该对象；读取该对象所经过的绑定、元素或字段此后可以改变。冲突在编译期按字段判断：经任何可能是同一对象的路径访问被借用的字段都被拒绝（`E0382`），被调用的代码可能访问该字段也算访问。不同字段互不冲突。运行时不比较两个对象是否相同。
 
 `MutSlice<T>` 赋值转移借用，普通调用暂时重借用。`MutSlice<T>` 到 `Slice<T>` 是共享重借用；派生的只读视图存活期间，原可写视图不能写入。子切片也必须遵守同一借用权限。
 
@@ -1034,7 +1036,7 @@ Array / Map / Set / string、可复制 struct、enum、tuple 和匿名记录按�
 
 class 实例和同步对象具有身份。复制其引用仍指向同一个对象；递归复制聚合时在这个身份边界停止。因而复制含 class 元素的 Array 不复制 class 对象，修改对象状态可经其他引用观察到；替换某个 Array 元素则仅影响该数组的逻辑值。
 
-`const` 固定绑定及其值语义部分，不冻结整个可达图。`const xs = [Counter()]` 禁止经 `xs` 改写或追加数组元素，但不冻结 Counter 的身份状态；对象方法与同步 API 仍受各自合同控制。是否能跨执行共享由完整类型的 Sendable 性质决定，不能由 `const` 或底层原子引用计数推导。
+`const` 固定绑定及其值语义部分，不冻结整个可达图。`const xs = [Counter()]` 禁止经 `xs` 改写或追加数组元素，但不冻结 Counter 的身份状态。写入或 `ref` 的路径经过对象时，是否可写从该对象的字段开始判断，因此 `xs[0].log.push(x)` 合法。对象方法与同步 API 仍受各自合同控制。是否能跨执行共享由完整类型的 Sendable 性质决定，不能由 `const` 或底层原子引用计数推导。
 
 #### 2.14.2 初始化、权限与借用事实
 
@@ -1077,7 +1079,7 @@ print(len(a))               // 4
 
 `for (ref …)` 在整个循环期间独占借用容器，循环体不得经其他路径访问容器或改变其长度。普通 `for-in` 保持快照语义。重叠及冲突访问使用 `E0382`，完整路径检查、运行时别名检查与引用迭代的实现资格见 §17。
 
-`Slice` 共享借用与 `MutSlice` 独占借用遵循 §2.4.2；class 字段借用还须保活对象并检查动态独占。底层 backing 共享不能成为取消这些检查的理由。反过来，普通 Array 逻辑副本不因共享 backing 自动成为借用。
+`Slice` 共享借用与 `MutSlice` 独占借用遵循 §2.4.2；class 字段借用还须保活对象，并在编译期按字段判断冲突。底层 backing 共享不能成为取消这些规则的理由。反过来，普通 Array 逻辑副本不因共享 backing 自动成为借用。
 
 普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量不能产生视图。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
 
@@ -1536,7 +1538,9 @@ Slicing uses an explicit target view type. `array[start:end]` and `fixedArray[st
 
 `len(view)` reads the length and `view[i]` reads an element. Only `MutSlice<T>` permits `view[i] = value`, which updates the owner's logical value. Views have no member methods or `.length`. A view derived from a `const` owner is read-only; type positions reject `const T`: read-only views use `Slice<T>` and writable views use `MutSlice<T>`.
 
-An owner must be a named local place, parameter, or receiver field path with a proven lifetime; a temporary cannot be borrowed. Nested projections protect their root and the necessary access path. Borrowing a class field must retain the object and check exclusive access dynamically. A local proof of no conflict may eliminate that dynamic check.
+An owner must be a named local place, parameter, or receiver field path with a proven lifetime, or a place reached from one through fields, indexes, or `!`; a temporary cannot be borrowed. Nested projections protect their root and the necessary access path. Two indexes or keys do not prove that two elements differ, so while one element is borrowed the other elements of the same array cannot be modified either.
+
+When the path passes through a class object, the borrow starts at the object nearest to the array and retains that object while it is live. The binding, element, or field that the object was read from may change afterwards. Conflicts are decided at compile time and by field: an access to the borrowed field through any path that may reach the same object is rejected (`E0382`), and a call counts as an access when the called code may use that field. Different fields never conflict. The program does not compare objects at run time.
 
 Assignment of a `MutSlice<T>` transfers its borrow; ordinary calls temporarily reborrow it. Conversion from `MutSlice<T>` to `Slice<T>` is a shared reborrow. The original writable view cannot write while the derived read-only view is live. Subslices obey the same borrow permissions.
 
@@ -2224,7 +2228,7 @@ Array / Map / Set / string, copyable structs, enums, tuples, and anonymous recor
 
 Class instances and synchronized objects have identity. A copied reference still names the same object; recursive aggregate copying stops at that boundary. Copying an Array of class elements therefore does not copy the class objects. Object-state mutation may be visible through other references, while replacing an Array element affects only that array's logical value.
 
-`const` fixes the binding and its value-semantic components, not the entire reachable graph. `const xs = [Counter()]` prevents replacing or appending array elements through `xs` but does not freeze Counter's identity state. Object methods and synchronized APIs retain their own contracts. Sharing across execution boundaries depends on the complete type's Sendable property; neither `const` nor atomic reference counting proves it.
+`const` fixes the binding and its value-semantic components, not the entire reachable graph. `const xs = [Counter()]` prevents replacing or appending array elements through `xs` but does not freeze Counter's identity state. When the path of a write or a `ref` goes through an object, whether it may change is decided from that object's field on, so `xs[0].log.push(x)` is allowed. Object methods and synchronized APIs retain their own contracts. Sharing across execution boundaries depends on the complete type's Sendable property; neither `const` nor atomic reference counting proves it.
 
 #### 2.14.2 Initialization, permissions, and borrow facts
 
@@ -2267,7 +2271,7 @@ Every `ref` argument and `ref` receiver in one call must be pairwise non-overlap
 
 `for (ref …)` exclusively borrows its container for the entire loop. The body cannot access the container through another path or change its length. Ordinary `for-in` preserves snapshot semantics. Overlap and conflicting access use `E0382`. Qualification of complete path checks, runtime alias checks and reference iteration is specified in §17.
 
-Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object and check dynamic exclusivity. Sharing a backing store cannot remove these checks. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
+Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object, and their conflicts are decided by field at compile time. Sharing a backing store cannot remove these rules. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
 
 Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value. Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
 

@@ -334,6 +334,7 @@ source_failure:
 
 /* The numeric effects belong to this exact relocated SSA generation. Access
  * still runs before declaration obligations and before any Checked publication. */
+static void source_effect_explain(void *,const XrXirModule *,const XrXirEffects *,const XrXirDiagnostic *);
 static XrXirStatus source_view_admit(void *owner,const XrXirModule *module,
     const XrXirEffects *effects,XrXirDiagnostic *diagnostic) {
     SourceContext *ctx=owner;
@@ -344,6 +345,10 @@ static XrXirStatus source_view_admit(void *owner,const XrXirModule *module,
     }
     XrXirStatus status=xir_compile_view_cell_access_verified_input(&ctx->compile,
         (XirEffectInput){module,ctx->construction,ctx->request},effects,diagnostic);
+    if (status==XR_XIR_BAD_VALUE && diagnostic->reason!=XR_XIR_DIAGNOSTIC_NONE && diagnostic->function<module->function_count) {
+        source_effect_explain(ctx,module,effects,diagnostic);
+        if (ctx->diagnostic.status!=XR_XIR_OK) return ctx->diagnostic.status;
+    }
     if (status!=XR_XIR_OK) status=source_view_failure(ctx,diagnostic,status);
     return status;
 }

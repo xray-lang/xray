@@ -20,7 +20,7 @@
     "stderr": ""
   },
   "narrowed_slice_rebind": {
-    "source_error": ":4:28: error: a `var` may change while the range borrows from it; read the array into a const first"
+    "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
   "window": {
     "exit": 0,
@@ -43,7 +43,9 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: Utf8Error.InvalidUtf8\n"
   },
   "narrowed_slice_mutable": {
-    "source_error": ":4:30: error: a mutable view needs an array that can be changed here"
+    "exit": 0,
+    "stdout": "[66]\n[65]\n",
+    "stderr": ""
   },
   "narrowed_slice_reassignment": {
     "source_error": ":5:33: error: E0379: this value may be null: check it for null or unwrap it with ! first"
@@ -91,7 +93,9 @@
     "source_error": ":2:39: error: strict UTF-8 conversion requires Slice<u8>"
   },
   "unwrapped_stored_view": {
-    "source_error": ":2:35: error: E0384: a view can be taken only of a variable; store the value in one first"
+    "exit": 0,
+    "stdout": "1\n",
+    "stderr": ""
   },
   "unwrapped_null": {
     "exit": 1,

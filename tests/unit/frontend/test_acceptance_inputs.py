@@ -69,6 +69,7 @@ class SmallCatalog(unittest.TestCase):
         folder = "tests/fixtures/lir_cli/small"
         ordinary = {"exit": 1, "stdout": "ok\n", "stderr": "error\n"}
         cases = {"ordinary": dict(ordinary, set_env={"XRAY_WORKERS": "2"}),
+                 "whole": dict(ordinary, whole_module=True),
                  "other": dict(ordinary, set_env={"OTHER": "value"}),
                  "location": dict(ordinary, stderr="{raw_source}:1"),
                  "rejected": dict(ordinary, source_error="bad token")}
@@ -78,6 +79,7 @@ class SmallCatalog(unittest.TestCase):
         result = inputs._fixtures(self.root)
         self.assertEqual(result[f"{folder}/ordinary.xr"],
                          {"oracle": inputs._oracle(1, b"ok\n", b"error\n"), "workers": 2})
+        self.assertEqual(result[f"{folder}/whole.xr"], {"oracle": inputs._oracle(1, b"ok\n", b"error\n")})
         for name in ("other", "location", "rejected"):
             self.assertFalse(result.get(f"{folder}/{name}.xr"))
 

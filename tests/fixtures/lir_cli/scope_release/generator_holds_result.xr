@@ -1,0 +1,42 @@
+// A generator keeps what a call gave it over its yields. The end of its body
+// releases that, and so does a consumer that leaves early.
+import runtime
+
+// Each Token keeps one channel alive, so the shared storage counts live tokens.
+final class Token {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    size() -> i64 { return this.tx.capacity }
+}
+struct Named {
+    name: string
+    count: i64
+}
+fn token() -> Token {
+    const (tx, rx) = Channel<i64>(1)
+    return Token(tx)
+}
+fn named(count: i64) -> Named { return Named{name: "n${count}", count: count} }
+
+fn ends() -> Iterator<i64> {
+    const t = token()
+    yield t.size()
+    print("end")
+}
+fn turns(n: i64) -> Iterator<i64> {
+    var held = named(1)
+    for (i in 0..n) {
+        held.count += i
+        held.name += "."
+        yield held.count * 10 + len(held.name)
+    }
+}
+fn run() {
+    const base = runtime.sharedBytes()
+    for (n in ends()) { print("item ${n} ${runtime.sharedBytes() > base}") }
+    print("after ${runtime.sharedBytes() - base}")
+    for (n in ends()) { break }
+    print("left ${runtime.sharedBytes() - base}")
+    for (n in turns(3)) { print(n) }
+}
+run()

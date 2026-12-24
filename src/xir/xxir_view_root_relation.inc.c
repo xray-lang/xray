@@ -114,14 +114,19 @@ static XrXirStatus view_root_path_pair(ViewRootCheck *c,const XrXirViewRootEvent
     while (a<left->step_count && b<right->step_count) {
 
         const XrXirViewRootStep *l=left->steps+a++,*r=right->steps+b++;
-        if (l->operation!=r->operation || l->container!=r->container) return XR_XIR_OK;
+        /* Two classes of one hierarchy name an inherited field in the same way. */
+        bool object=xr_xir_type_is_class(c->module->types,l->container) && xr_xir_type_is_class(c->module->types,r->container);
+        if (l->operation!=r->operation || (!object && l->container!=r->container)) return XR_XIR_OK;
         if (l->operation==XR_XIR_FIELD_PLACE) {
-            if (l->selector!=r->selector) {*output=true;return XR_XIR_OK;}
-        } else if (l->operation==XR_XIR_INDEX_PLACE) {
-            ViewRootKey relation=VIEW_ROOT_KEY_UNKNOWN;status=view_root_keys(c,l,r,&relation);
-            if (status!=XR_XIR_OK) return status;
-            if (relation==VIEW_ROOT_KEY_DISTINCT) {*output=true;return XR_XIR_OK;}
-        } else if (l->operation!=XR_XIR_UNWRAP_PLACE) return XR_XIR_BAD_STRUCTURE;
+            uint32_t lf=l->selector,rf=r->selector;
+            if (object) {
+                lf=xir_class_field_identity(c->module->types,l->container,lf);
+                rf=xir_class_field_identity(c->module->types,r->container,rf);
+                if (lf==XIR_CLASS_FIELD_ANY || rf==XIR_CLASS_FIELD_ANY) return XR_XIR_OK;
+            }
+            if (lf!=rf) {*output=true;return XR_XIR_OK;}
+        /* Two keys do not prove two elements: a path is compared by its fields. */
+        } else if (l->operation!=XR_XIR_INDEX_PLACE && l->operation!=XR_XIR_UNWRAP_PLACE) return XR_XIR_BAD_STRUCTURE;
     }
     return XR_XIR_OK;
 }

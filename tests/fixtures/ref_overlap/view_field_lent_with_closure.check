@@ -1,0 +1,1 @@
+6:5: error: E0382: the Slice of the class field `Box.b` conflicts with the call of `use`, which may change that field of the same object in the closure at line 5

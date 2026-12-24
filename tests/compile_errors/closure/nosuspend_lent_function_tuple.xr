@@ -1,0 +1,15 @@
+// The callee can put any function into a tuple that it borrows, so what the
+// tuple held before the call says nothing about the function that runs after.
+fn ready() -> i64 { return 7 }
+fn pausing() -> i64 {
+    Coro.yield()
+    return 9
+}
+fn replace(pair: ref (fn() -> i64, i64)) { pair = (pausing, 2) }
+nosuspend fn probe() {
+    var pair = (ready, 1)
+    replace(ref pair)
+    const (run, _) = pair
+    run()
+}
+probe()

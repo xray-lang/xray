@@ -172,7 +172,7 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
                 info->returns |= v.op == XR_LIR_RET;
                 info->error_edges |= xr_lir_typed_invoke(v.op) || v.op == XR_LIR_PANIC_ERROR || v.op == XR_LIR_UNCAUGHT_ERROR;
                 info->failure_edges |= v.op == XR_LIR_FAIL_RETURN;
-                info->cell_storage |= v.op == XR_LIR_CELL_NEW;
+                info->cell_storage |= v.op == XR_LIR_CELL_NEW && !xr_lir_inline_ref_payload(c->input, v.type);
                 info->borrow_scope |= v.op == XR_LIR_SLICE_FORMAL_CLEANUP;
                 if (v.op != XR_LIR_CALL) continue;
                 if (c->edge_count == SIZE_MAX) return XR_LIR_OUT_OF_MEMORY;

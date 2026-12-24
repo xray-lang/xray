@@ -1,0 +1,73 @@
+// A view may borrow the whole Array of a ref parameter. The call lent different
+// places to different ref parameters, so views of two of them may be in use at once.
+fn double(xs: ref Array<i64>) -> i64 {
+    var n = 0
+    for (i in 0..len(xs)) {
+        const w: MutSlice<i64> = xs[i:]
+        w[0] = w[0] * 2
+        n += 1
+    }
+    return n
+}
+fn reverse(xs: ref Array<i64>) {
+    const w: MutSlice<i64> = xs[:]
+    var i = 0
+    while (i < len(w) / 2) {
+        const t = w[i]
+        w[i] = w[len(w) - 1 - i]
+        w[len(w) - 1 - i] = t
+        i += 1
+    }
+    xs.push(9)
+}
+fn cross(a: ref Array<i64>, b: ref Array<i64>) {
+    const x: MutSlice<i64> = a[:]
+    const y: MutSlice<i64> = b[:]
+    for (i in 0..len(x)) {
+        const t = x[i]
+        x[i] = y[len(y) - 1 - i]
+        y[len(y) - 1 - i] = t
+    }
+}
+fn readBeside(a: ref Array<i64>, b: ref Array<i64>) {
+    const view: Slice<i64> = a[:]
+    b.push(9)
+    print(view[0], b)
+}
+fn zero(xs: ref Array<i64>) {
+    const w: MutSlice<i64> = xs[:]
+    for (i in 0..len(w)) { w[i] = 0 }
+}
+fn both(xs: ref Array<i64>) {
+    zero(ref xs)
+    const r: Slice<i64> = xs[:]
+    print(xs, r[0])
+    const w: MutSlice<i64> = xs[:]
+    w[0] = 7
+}
+var kept = [1, 2]
+fn last(xs: ref Array<i64>) {
+    const w: MutSlice<i64> = xs[1:]
+    w[0] = 5
+}
+fn main() {
+    var xs = [1, 2, 3]
+    const n = double(ref xs)
+    print(xs, n)
+    reverse(ref xs)
+    print(xs)
+    var a = [1, 2]
+    var b = [3, 4]
+    const olda = a
+    const oldb = b
+    cross(ref a, ref b)
+    print(olda, oldb)
+    print(a, b)
+    readBeside(ref a, ref b)
+    var z = [1, 2, 3]
+    both(ref z)
+    print(z)
+    last(ref kept)
+    print(kept)
+}
+main()

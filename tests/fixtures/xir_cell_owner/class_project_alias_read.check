@@ -1,1 +1,1 @@
-8:26: error: while the ref to class field `Holder.value` is lent, `illegal` may reach the same field in another way, in `read`; the check at run time that this needs is not supported yet
+8:26: error: E0382: the ref to the class field `Holder.value` conflicts with the call of `illegal`, which may use that field of the same object in `read`

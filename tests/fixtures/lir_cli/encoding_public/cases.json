@@ -3,7 +3,7 @@
     "source_error": ":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
   "reject_module_call_write": {
-    "lowering_error": ":5:5: Array binding write conflicts with a live readonly Slice loan"
+    "source_error": ":5:5: error: E0382: the Slice of the module variable `moduleText` conflicts with the call of `mutate`, which changes it"
   },
   "vectors": {
     "exit": 0,

@@ -8,8 +8,11 @@ class State {
     init(document: Document) { this.document = document }
 }
 
+// A field that never changes still names an object whose own fields can change.
 fn append(state: State) {
-    state.document.headers.push("denied")
+    state.document.headers.push("added")
 }
 
-append(State(Document()))
+const document = Document()
+append(State(document))
+print(document.headers)

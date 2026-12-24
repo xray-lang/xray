@@ -11,6 +11,7 @@
  *   for the common iterative ownership walker to retire.
  */
 #include "xnative_array_backing.h"
+#include "xnative_capture_backing.h"
 #include "xnative_place.h"
 #include "xnative_status.h"
 #include "base/xchecks.h"
@@ -689,13 +690,15 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
         (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape, true) ||
             xrt_value_plan_is_recursive_array_sum(element));
     XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&shape);
-    XRT_PROVEN(row && layout->code.context == element && (xrt_value_kind_has_fields(shape.kind) ||
+    bool function = xrt_value_spec_function(&shape);
+    XRT_PROVEN(row && layout->code.context == element && (xrt_value_kind_has_fields(shape.kind) || function ||
         array_inline_collection_row(&shape) || enumeration || nullable != XRT_VALUE_KIND_COUNT) &&
+        (!function || xrt_function_value_valid(&shape, row)) &&
         (!enumeration || xrt_array_backing_sum_row_valid(&shape, row)) &&
         (nullable == XRT_VALUE_KIND_COUNT || array_inline_nullable_row_valid(&shape, nullable, row)) &&
         (!array_inline_collection_row(&shape) || array_inline_collection_row_valid(&shape, row)),
         "an aggregate append names an admitted row of the Array's element");
-    (void)nullable;
+    (void)function; (void)nullable;
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }
 
@@ -707,7 +710,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace bind
     /* The producer retained an admitted immutable element plan. Validate only
      * the selected arm here, independent of the number of other variants. */
     bool tag_only = xrt_value_spec_payloadless_sum(&shape);
-    if (shape.kind != XRT_VALUE_RECORD && (shape.kind != XRT_VALUE_SUM || (!shape.field_count && !tag_only) ||
+    if (shape.kind != XRT_VALUE_RECORD && !xrt_value_spec_function(&shape) && (shape.kind != XRT_VALUE_SUM || (!shape.field_count && !tag_only) ||
         shape.json_scalar || xrt_value_plan_is_recursive_array_sum(element) ||
         !xrt_array_backing_sum_row_valid(&shape, row))) return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, ops,

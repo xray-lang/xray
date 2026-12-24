@@ -17,6 +17,7 @@ static bool view_access_scalar_storage(XrXirType);
 #include "xxir_view_types_internal.h"
 #include "xxir_map.h"
 #include "xxir_view_loan_internal.h"
+#include "xxir_internal.h"
 static XrXirStatus view_access_buffer_alias(ViewAccess *a,uint32_t *value) {
     uint32_t progress=0;
     while (*value>=a->body->parameter_count) {
@@ -358,8 +359,22 @@ static bool view_access_owner_unreachable(const ViewAccess *a, uint32_t value, u
         if (!view_reach_type_apart(&reach, node->parameters[p].type, 0)) return false;
     return true;
 }
+/* What the closed effects know of the storage that a view borrows from. */
+static XrXirStatus view_access_view_origin(ViewAccess *a,uint32_t view,uint32_t field,XirViewOrigin *origin) {
+    *origin=(XirViewOrigin){0};
+    return !a->cells || !a->cells->effects ? XR_XIR_OK : xir_effects_view_origin(a->resolver->check.context,
+        a->cells->effects,a->resolver->check.module,a->function,view,field,origin);
+}
 static XrXirStatus view_access_owner(ViewAccess *a,uint32_t value,uint32_t owner,bool writable,bool view) {
     if (!view && view_access_owner_unreachable(a,value,owner)) return XR_XIR_OK;
+    uint32_t field=XIR_CLASS_FIELD_NONE;
+    if (!view && xir_class_field_root(a->resolver->check.module->types,a->body,value,&field)) {
+        /* The caller lends no view of a class field to code that may touch that
+         * field, so a view that comes in is apart from the fields of objects. */
+        XirViewOrigin origin;
+        XrXirStatus known=view_access_view_origin(a,owner,field,&origin);
+        if (known!=XR_XIR_OK || (origin.known && !origin.field)) return known;
+    }
     if (view && value==owner && view_leaves_at(a->resolver->check.module->types,a->resolver->check.flags,
         xr_xir_operand_type(a->body,value))==1) return XR_XIR_OK;
     /* Shared owners never block a read; aggregate input identities do not
@@ -456,19 +471,61 @@ static XrXirStatus view_access_owner(ViewAccess *a,uint32_t value,uint32_t owner
     XrXirStatus result=!any || all_safe?XR_XIR_OK:all_blocked?XR_XIR_BAD_VALUE:XR_XIR_UNRESOLVED;
     return result;
 }
+static bool view_access_live(const ViewAccess *a,const XrXirViewOwnerSet *owners,uint32_t p) {
+    if (!(owners->bits[p/64]&(UINT64_C(1)<<(p%64)))) return false;
+    uint32_t raw=a->cache[owners->values[p]].raw_index;
+    return !raw || (a->raw_live[(size_t)a->instruction*a->raw_words+(raw-1u)/64u]&(UINT64_C(1)<<((raw-1u)%64u)))!=0;
+}
 static XrXirStatus view_access_use(ViewAccess *a,const XrXirViewOwnerSet *owners,uint32_t value,bool writable,bool view) {
     for (uint32_t p=0;p<owners->count;++p) {
-
-        if (!(owners->bits[p/64]&(UINT64_C(1)<<(p%64)))) continue;
-        uint32_t raw=a->cache[owners->values[p]].raw_index;
-        if (raw && !(a->raw_live[(size_t)a->instruction*a->raw_words+(raw-1u)/64u]&
-            (UINT64_C(1)<<((raw-1u)%64u)))) continue;
+        if (!view_access_live(a,owners,p)) continue;
         XrXirStatus status=view_access_owner(a,value,owners->values[p],writable,view);
         if (status!=XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
 }
-static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value) {
+/* An object is a handle, and a field of it is storage of its own. To read or
+ * write one FIELD touches the views that borrow from that field, in this
+ * object or in another one. To use the handle alone (NONE) touches no view,
+ * and to hand the object to another task (ANY) touches all its fields. When it
+ * is not known what a view borrows from, the use counts for the whole object. */
+static XrXirStatus view_access_object(ViewAccess *a,const XrXirViewOwnerSet *owners,uint32_t object,
+    uint32_t field,bool writable) {
+    for (uint32_t p=0;p<owners->count;++p) {
+        if (!view_access_live(a,owners,p)) continue;
+        uint32_t view=owners->values[p];XirViewOrigin origin;
+        XrXirStatus status=view_access_view_origin(a,view,field,&origin);
+        if (status!=XR_XIR_OK) return status;
+        if (!origin.known) status=view_access_owner(a,object,view,writable,false);
+        else if (origin.field && (writable || !view_access_shared(a,xr_xir_operand_type(a->body,view))) &&
+            !view_access_owner_unreachable(a,object,view)) status=XR_XIR_BAD_VALUE;
+        if (status!=XR_XIR_OK) return status;
+    }
+    return XR_XIR_OK;
+}
+/* The code that a call runs must leave alone what the views in use borrow from.
+ * The views that the call receives are checked with its arguments. */
+static XrXirStatus view_access_call(ViewAccess *a,const XrXirViewOwnerSet *owners,const XrXirInstruction *op) {
+    if (!a->cells || !a->cells->effects) return XR_XIR_OK;
+    for (uint32_t p=0;p<owners->count;++p) {
+        if (!view_access_live(a,owners,p)) continue;
+        uint32_t view=owners->values[p];bool received=false;
+        for (uint32_t n=0;n<op->args[1];++n) received|=a->body->operands[op->args[0]+n]==view;
+        if (received) continue;
+        XirModuleBorrowConflict conflict={0};
+        XrXirStatus status=xir_effects_view_call(a->resolver->check.context,a->cells->effects,
+            a->resolver->check.module,a->function,a->instruction,view,&conflict);
+        if (status!=XR_XIR_OK) return status;
+        bool field=conflict.field!=XIR_CLASS_FIELD_NONE;
+        if (!field && conflict.slot==UINT32_MAX) continue;
+        a->resolver->check.location.reason=field ? XR_XIR_DIAGNOSTIC_FIELD_BORROW : conflict.unknown ?
+            XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN : XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS;
+        a->resolver->check.location.related=view+1u;
+        return XR_XIR_BAD_VALUE;
+    }
+    return XR_XIR_OK;
+}
+static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value,uint32_t result) {
     uint32_t receiver=0;bool buffer=false;
     XrXirStatus status=view_access_buffer_source(a,value,&receiver,&buffer);
     if (status!=XR_XIR_OK) return status;
@@ -488,11 +545,17 @@ static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value) {
         if (stable) return XR_XIR_OK;
     }
     ViewRootComparison roots={a->resolver,NULL,false};XirViewRootRequest request={a->function,value,a->instruction,NULL,0};
-    status=xir_compile_view_root_resolver_query(a->resolver,&request,view_root_save,&roots,NULL,a->cells?a->cells->control:NULL);
+    XirViewOrigin origin={0};
+    status=view_access_view_origin(a,result,XIR_CLASS_FIELD_NONE,&origin);
+    if (status==XR_XIR_OK)
+        status=xir_compile_view_root_resolver_query(a->resolver,&request,view_root_save,&roots,NULL,a->cells?a->cells->control:NULL);
     bool unresolved=!roots.left;
     for (ViewRootSaved *p=roots.left;p && status==XR_XIR_OK;p=p->next) {
         const XrXirViewRootEvent *event=&p->event;
-        unresolved|=event->opaque_suffix || event->dynamic_identity || event->kind==XR_XIR_VIEW_ROOT_UNRESOLVED || event->kind==XR_XIR_VIEW_ROOT_MODULE;
+        unresolved|=event->opaque_suffix || event->kind==XR_XIR_VIEW_ROOT_UNRESOLVED || event->kind==XR_XIR_VIEW_ROOT_MODULE;
+        /* The field that has the storage is enough, whichever object it is in. */
+        if (origin.known) continue;
+        unresolved|=event->dynamic_identity;
         for (uint32_t i=0;i<event->step_count;++i) {
 
             unresolved|=xr_xir_type_is_class(a->resolver->check.module->types,event->steps[i].container);
@@ -745,7 +808,7 @@ static XrXirStatus view_access_callable_captures(ViewAccess *a,const XrXirViewOw
     }
     const XrXirInstruction *binding=&a->body->instructions[producer];
     if(binding->op==XR_XIR_CLASS_METHOD_REF)
-        return view_access_use(a,&event->before,binding->args[0],true,false);
+        return view_access_object(a,&event->before,binding->args[0],XIR_CLASS_FIELD_NONE,true);
     const XrXirTypes *types=a->resolver->check.module->types;
     for(uint32_t p=0;p<binding->args[1];++p) {
         uint32_t value=a->body->operands[binding->args[0]+p];XrXirType type=xr_xir_operand_type(a->body,value);
@@ -756,6 +819,8 @@ static XrXirStatus view_access_callable_captures(ViewAccess *a,const XrXirViewOw
             bool write=(borrowed&XR_XIR_VIEW_MUTABLE)!=0 || (node && node->kind==XR_XIR_TYPE_MUT_PTR);
             status=view_access_use(a,&event->before,value,write,true);
         }
+        else if(xr_xir_type_is_class(types,type) && !xr_xir_place_is_binding(xr_xir_place_kind(a->body,value)))
+            status=view_access_object(a,&event->before,value,XIR_CLASS_FIELD_NONE,true);
         else if(xr_xir_type_is_class(types,type) || xr_xir_type_is_cell(types,type) || type==XR_XIR_BUFFER_STORAGE)
             status=view_access_use(a,&event->before,value,true,false);
         else {
@@ -793,6 +858,11 @@ static XrXirStatus view_access_callback_actual(void *context,const XirCallbackLo
         (loan->element!=XR_XIR_I64 && loan->element!=XR_XIR_U8)) return XR_XIR_UNRESOLVED;
     return view_access_callable_captures(a,walk->event,actual->callback);
 }
+/* Another task may use the object while a view of one of its fields is in use. */
+static bool view_access_hands_over(XrXirOp op) {
+    return xr_xir_op_is_spawn(op) || op==XR_XIR_CHANNEL_SEND || op==XR_XIR_CHANNEL_TRY_SEND ||
+        op==XR_XIR_CHANNEL_SEND_TIMEOUT || op==XR_XIR_CHANNEL_SELECT || op==XR_XIR_CHANNEL_PRODUCE;
+}
 static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEvent *event) {
     const XrXirInstruction *op=a->body->instructions+event->instruction;
     const XrXirTypes *types=a->resolver->check.module->types;const uint8_t *flags=a->resolver->check.flags;
@@ -807,7 +877,7 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         if (xr_xir_type_is_class(types,type) && type==op->type &&
             xr_xir_declared_parameter_mode(types,type,a->body->consume_parameters,
                 a->body->consume_parameter_count,parameter)==XR_PARAM_MOVE)
-            return view_access_use(a,&event->before,parameter,true,false);
+            return view_access_object(a,&event->before,parameter,XIR_CLASS_FIELD_NONE,true);
     }
     /* Taking a view moves its loan, which stays the same loan. */
     if (view_access_structural(op->op) || (op->op==XR_XIR_VALUE_TAKE && xr_xir_type_is_view(types,op->type)))
@@ -815,11 +885,11 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
     /* A Class-only union publishes an alias of its payload. Check the
      * incoming instance against current loans before handing it on. */
     if (op->op == XR_XIR_DATA_UNION_INJECT && xr_xir_data_union_all_classes(types, op->type))
-        return view_access_use(a, &event->before, op->args[0], true, false);
+        return view_access_object(a, &event->before, op->args[0], XIR_CLASS_FIELD_NONE, true);
     if (op->op==XR_XIR_RANGE_BORROW) {
         uint32_t source=xr_xir_borrowed_binding(a->body,a->body->operands[op->args[0]]);
         bool sub=xr_xir_range_of_view(types,a->body,op);
-        XrXirStatus status=sub?XR_XIR_OK:view_access_constructor(a,source);
+        XrXirStatus status=sub?XR_XIR_OK:view_access_constructor(a,source,result);
         return status==XR_XIR_OK?view_access_use(a,&event->before,source,view_access_mutable(a,op->type),sub):status;
     }
     uint32_t view=0;
@@ -831,6 +901,9 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
     bool live_call=false;
     if (contract_call) for (uint32_t p=0;p<event->before.count;++p)
         live_call|=(event->before.bits[p/64u]&(UINT64_C(1)<<(p%64u)))!=0;
+    if (live_call && (call || op->op==XR_XIR_CALL_REQUIREMENT)) {
+        XrXirStatus status=view_access_call(a,&event->before,op);if (status!=XR_XIR_OK) return status;
+    }
     if (live_call && a->cells && a->cells->effects) {
         ViewCallbackApplication application={a,event};
         XrXirStatus status=xir_effects_callback_loan_applications(a->resolver->check.context,
@@ -868,7 +941,7 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
     }
     if (op->op==XR_XIR_CALL_REQUIREMENT) return XR_XIR_UNRESOLVED;
     if (((op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT) || op->op==XR_XIR_INVOKE_RESULT) && view_flags_at(types,flags,op->type)) {
-        XrXirStatus status=view_access_constructor(a,result);if (status!=XR_XIR_OK) return status;
+        XrXirStatus status=view_access_constructor(a,result,result);if (status!=XR_XIR_OK) return status;
     }
     for (uint32_t p=0;p<view_access_operands(a,op);++p) {
 
@@ -897,10 +970,19 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         } else if (!binding && xr_xir_data_union_all_classes(types, type)) {
             /* A tag test observes identity. Other uses can pass on an alias of
              * the member, including a call after a new view was borrowed. */
-            XrXirStatus status = view_access_use(a, &event->before, value,
-                op->op != XR_XIR_DATA_UNION_IS, false);
+            XrXirStatus status = view_access_object(a, &event->before, value,
+                view_access_hands_over(op->op) ? XIR_CLASS_FIELD_ANY : XIR_CLASS_FIELD_NONE,
+                op->op != XR_XIR_DATA_UNION_IS);
             if (status != XR_XIR_OK) return status;
-        } else if (cell || object || type==XR_XIR_BUFFER_STORAGE || place!=XR_XIR_PLACE_NONE) {
+        } else if (object) {
+            uint32_t field=view_access_hands_over(op->op) ? XIR_CLASS_FIELD_ANY : XIR_CLASS_FIELD_NONE;
+            bool read=op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_CLASS_METHOD_REF ||
+                role==XR_XIR_OPERAND_READ || (receiver_read && p==0);
+            if (op->op==XR_XIR_CLASS_GET || (op->op==XR_XIR_CLASS_SET && !p))
+                (void)xir_class_field_access(types,a->body,op,&field);
+            XrXirStatus status=view_access_object(a,&event->before,value,field,!read);
+            if (status!=XR_XIR_OK) return status;
+        } else if (cell || type==XR_XIR_BUFFER_STORAGE || place!=XR_XIR_PLACE_NONE) {
             /* Binding observes and retains identity; invocation has its own access obligations. */
             if (op->op==XR_XIR_FUNCTION_REF && cell) {
                 XrXirType payload=xr_xir_contents(types,type);
@@ -908,20 +990,9 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
                 if (role==XR_XIR_OPERAND_VALUE && (binding || place==XR_XIR_PLACE_NONE))
                     return view_access_map_capture(a,op,value,payload);
             }
-            bool read=op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_CLASS_METHOD_REF ||
-                role==XR_XIR_OPERAND_READ || (receiver_read && p==0);
-            /* Storing a class handle makes its fields accessible through the array
-             * or module binding. Check publication against live loans on the stored
-             * object as a write. */
-            bool publish_class=object && ((op->op==XR_XIR_ARRAY_PUSH && p==1) ||
-                op->op==XR_XIR_PLACE_INIT);
-            if (object && op->op==XR_XIR_ARRAY_NEW && place==XR_XIR_PLACE_NONE && role==XR_XIR_OPERAND_VALUE) {
-                const XrXirTypeNode *array=xr_xir_type_node(types,op->type);
-                publish_class=array && array->kind==XR_XIR_TYPE_ARRAY && array->element==type &&
-                    !view_flags_at(types,flags,op->type);
-            }
-            bool write=publish_class || (call && !(receiver_read && p==0)) || op->op==XR_XIR_PLACE_TAKE || xr_xir_op_writes_binding(a->body,op) ||
-                op->op==XR_XIR_STRING_APPEND || op->op==XR_XIR_CLASS_SET || role==XR_XIR_OPERAND_WRITE;
+            bool read=role==XR_XIR_OPERAND_READ || (receiver_read && p==0);
+            bool write=(call && !(receiver_read && p==0)) || op->op==XR_XIR_PLACE_TAKE || xr_xir_op_writes_binding(a->body,op) ||
+                op->op==XR_XIR_STRING_APPEND || role==XR_XIR_OPERAND_WRITE;
             if (!read && !write) return XR_XIR_UNRESOLVED;
             XrXirStatus status=view_access_use(a,&event->before,value,write,false);
             if (status!=XR_XIR_OK) return status;
@@ -987,6 +1058,11 @@ static XrXirStatus view_access_check(const XrXirCompileContext *context,
     if (status==XR_XIR_UNRESOLVED && diagnostic &&
         c->location.reason==XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED)
         diagnostic->reason=c->location.reason;
+    if (status==XR_XIR_BAD_VALUE && diagnostic && (c->location.reason==XR_XIR_DIAGNOSTIC_FIELD_BORROW ||
+        c->location.reason==XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS || c->location.reason==XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN)) {
+        diagnostic->reason=c->location.reason;
+        diagnostic->related=c->location.related;
+    }
     XR_CHECK(c->reserved>=fixed,"access checking retires its receiver after every borrowed callback");
     c->reserved-=fixed;xir_compile_view_root_resolver_free(resolver);return status;
 }

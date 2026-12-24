@@ -1,0 +1,13 @@
+// The callee can put any function into a variable that it borrows.
+fn ready() -> i64 { return 7 }
+fn pausing() -> i64 {
+    Coro.yield()
+    return 9
+}
+fn replace(run: ref fn() -> i64) { run = pausing }
+nosuspend fn probe() {
+    var run = ready
+    replace(ref run)
+    run()
+}
+probe()

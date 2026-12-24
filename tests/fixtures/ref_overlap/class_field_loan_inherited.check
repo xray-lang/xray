@@ -1,1 +1,1 @@
-17:5: error: while the ref to class field `Base.value` is lent, `bump` may reach the same field in another way; the check at run time that this needs is not supported yet
+17:5: error: E0382: the ref to the class field `Base.value` conflicts with the call of `bump`, which may use that field of the same object

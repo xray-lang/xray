@@ -194,6 +194,7 @@ fill使用严格半开区间 `[start,end)`，必须 `0≤start≤end≤L`；不�
 | `concat(...arrays)` | 只读 receiver，产生拼接结果 |
 | `indexOf(x)` / `contains(x)` | 只读查询 |
 | `join(sep?)` | 只读 receiver，拼接为字符串 |
+| `ref swap(i, j)` | 交换两个元素 |
 | `ref reverse()` / `ref sort(cmp?)` | 修改 receiver 的排列 |
 | `map(fn)` / `filter(fn)` / `reduce(fn, init)` | 只读快照；map/filter 的元素回调可带 index，reduce 为 `fn(move U, T) -> U` |
 | `forEach(fn)` / `find(fn)` / `findIndex(fn)` / `every(fn)` / `some(fn)` | 只读快照；forEach 可带 index，其余为 `fn(T)->bool` 的短路查询 |
@@ -208,7 +209,7 @@ Array for-in 的集合表达式求值一次并持有拥有式逻辑值快照。�
 
 Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[start:end]` 产生借用的 `Slice<T>`，必须有显式目标类型并遵守 §2.4.2 的借用规则；需要独立数据时使用 `copy arr[start:end]`。
 
-`Array.swap(i, j)` 在同一数组内交换两个实际元素，先完成索引检查，再执行交换。它不建立两个可能重叠的 `ref` 实参。该方法的当前实现资格见 §17。
+`Array.swap(i, j)` 在同一数组内交换两个实际元素，先完成索引检查，再执行交换。任一索引越界时以 E0430 结束程序，此时数组未变。它不建立两个可能重叠的 `ref` 实参。
 
 ### 14.8 `Map<K, V>` 方法
 
@@ -587,6 +588,7 @@ Qualification is allocation=may_heap, failures=allocation,retain,limit and owner
 | `concat(...arrays)` | read-only receiver; produces a concatenated result |
 | `indexOf(x)` / `contains(x)` | read-only query |
 | `join(sep?)` | read-only receiver; concatenates into a string |
+| `ref swap(i, j)` | exchanges two elements |
 | `ref reverse()` / `ref sort(cmp?)` | changes the receiver's ordering |
 | `map(fn)` / `filter(fn)` / `reduce(fn, init)` | read snapshot; map/filter callbacks may take an index; reduce uses `fn(move U, T) -> U` |
 | `forEach(fn)` / `find(fn)` / `findIndex(fn)` / `every(fn)` / `some(fn)` | read snapshot; forEach may take an index; the others short-circuit with `fn(T)->bool` |
@@ -601,7 +603,7 @@ Array for-in evaluates its collection expression once and owns a logical value s
 
 Array has no `slice()` / `splice()` / `flat()` / `copyWithin()` methods. `arr[start:end]` produces a borrowed `Slice<T>` whose target type must be explicit and whose lifetime follows the borrow rules in §2.4.2; use `copy arr[start:end]` for independent data.
 
-`Array.swap(i, j)` exchanges two actual elements of one array, checking both indices before exchange. It avoids constructing two potentially overlapping `ref` arguments. Current method qualification is specified in §17.
+`Array.swap(i, j)` exchanges two actual elements of one array, checking both indices before exchange. An index out of range ends the program with E0430 while the array is unchanged. It avoids constructing two potentially overlapping `ref` arguments.
 
 ### 14.8 `Map<K, V>` Methods
 

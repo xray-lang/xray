@@ -1,0 +1,10 @@
+struct Pair { left: Array<i64>; right: Array<i64> }
+class Box { p: Pair = Pair{left: [1], right: [2]} }
+fn main() {
+    const box = Box()
+    const v: Slice<i64> = box.p.left[:]
+    box.p.right.push(5)
+    box.p = Pair{left: [], right: []}
+    print(len(v))
+}
+main()

@@ -424,11 +424,20 @@ static bool source_field_name(const XrXirModule *module, uint32_t field, XrXirLi
     return true;
 }
 
+/* The conflict of a call with what it borrows, or with the view that LOCATION
+ * relates, which stays in use across the call. */
+static XrXirStatus source_borrow_conflict(SourceContext *ctx, const XrXirModule *module,
+    const XrXirEffects *effects, const XrXirDiagnostic *location, XirModuleBorrowConflict *conflict) {
+    return location->related ?
+        xir_effects_view_call(&ctx->compile, effects, module, location->function, location->instruction,
+            location->related - 1u, conflict) :
+        xir_effects_module_borrow_site(&ctx->compile, effects, module, location->function, location->instruction, conflict);
+}
+
 static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *module,
     const XrXirEffects *effects, const XrXirDiagnostic *location) {
     XirModuleBorrowConflict conflict = {0};
-    XrXirStatus status = xir_effects_module_borrow_site(&ctx->compile, effects, module,
-        location->function, location->instruction, &conflict);
+    XrXirStatus status = source_borrow_conflict(ctx, module, effects, location, &conflict);
     if (status != XR_XIR_OK || conflict.field == UINT32_MAX) {
         source_fail(ctx, NULL, status != XR_XIR_OK ? status : XR_XIR_BAD_STRUCTURE,
             "invalid class field access cause");
@@ -446,19 +455,20 @@ static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *m
     const SourceFunctionLabel access = source_function_label(ctx, conflict.access_function);
     const bool inside = conflict.access_function < module->function_count && conflict.access_function != conflict.callee;
     char message[512];
+    const char *loan = conflict.view == 1 ? "Slice of" : conflict.view == 2 ? "MutSlice of" : "ref to";
+    const char *use = conflict.view == 1 ? "change" : "use";
     if (status == XR_XIR_OK && conflict.unknown)
         status = source_format(ctx, message, sizeof(message),
-            "the ref to %s is lent to %s, which may run unknown code that reaches it too; "
-            "the check at run time that this needs is not supported yet",
-            subject, callee.text) == XR_DIAG_OK ? XR_XIR_UNSUPPORTED : XR_XIR_BUDGET;
+            "E0382: the %s the %s conflicts with the call of %s, which runs code that may %s that field too",
+            loan, subject, callee.text, use) == XR_DIAG_OK ? XR_XIR_BAD_TYPE : XR_XIR_BUDGET;
     else if (status == XR_XIR_OK)
         status = source_format(ctx, message, sizeof(message),
-            "while the ref to %s is lent, %s may reach the same field in another way%s%s; "
-            "the check at run time that this needs is not supported yet",
-            subject, callee.text, inside ? ", in " : "", inside ? access.text : "") == XR_DIAG_OK ? XR_XIR_UNSUPPORTED : XR_XIR_BUDGET;
+            "E0382: the %s the %s conflicts with the call of %s, which may %s that field of the same object%s%s",
+            loan, subject, callee.text, use, inside ? " in " : "", inside ? access.text : "") == XR_DIAG_OK ?
+                XR_XIR_BAD_TYPE : XR_XIR_BUDGET;
     uint32_t f = location->function;
     ctx->module = ctx->bodies[f].module;
-    source_fail(ctx, ctx->bodies[f].node, status, status == XR_XIR_UNSUPPORTED ? message : "class field access diagnostic exhausted");
+    source_fail(ctx, ctx->bodies[f].node, status, status == XR_XIR_BAD_TYPE ? message : "class field access diagnostic exhausted");
     if (location->instruction < ctx->functions[f].instruction_count && ctx->bodies[f].debug_points) {
         XrXirSourceRange range = ctx->bodies[f].debug_points[location->instruction].range;
         if (range.line > 0) {
@@ -526,8 +536,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
             location->reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN) &&
         location->function < module->function_count) {
         XirModuleBorrowConflict conflict = {0};
-        XrXirStatus status = xir_effects_module_borrow_site(&ctx->compile, effects, module,
-            location->function, location->instruction, &conflict);
+        XrXirStatus status = source_borrow_conflict(ctx, module, effects, location, &conflict);
         if (status == XR_XIR_OK && conflict.unknown_owner) {
             uint32_t f = location->function;
             ctx->module = ctx->bodies[f].module;
@@ -738,8 +747,7 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_CAPTURED_ARRAY_VIEW ?
         "borrowing the elements of a captured array is not supported yet" :
         location.reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW ?
-        "ref of a class field may be reached through another path while it is lent; "
-        "the run-time identity check this needs is not supported yet" :
+        "E0382: the view or ref of a class field conflicts with a call that may use the same field" :
         source_check_cause(ctx, location, status);
     source_fail(ctx, site, status, cause);
     if (location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED) source_mistake_doubt(ctx);

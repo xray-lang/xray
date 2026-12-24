@@ -52,7 +52,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
     def test_exact_member_set_includes_ref_methods(self) -> None:
         expected = {
             "withCapacity", "capacity", "push", "get", "set", "ptr", "mutPtr",
-            "pop", "shift", "unshift", "clear", "reserve", "resize", "concat",
+            "pop", "shift", "swap", "unshift", "clear", "reserve", "resize", "concat",
             "indexOf", "contains", "join", "reverse", "sort", "map", "filter",
             "reduce", "forEach", "find", "findIndex", "every", "some", "fill",
             "toString", "iterator", "entriesIterator", "entries", "appendFrom", "repeatFrom",
@@ -90,6 +90,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("push", "ARRAY_PUSH", "ref"),
             ("pop", "NONE", "ref"),
             ("shift", "NONE", "ref"),
+            ("swap", "NONE", "ref"),
             ("resize", "ARRAY_RESIZE", "ref"),
             ("entries", "NONE", "read"),
             ("fill", "ARRAY_FILL", "ref"),
@@ -147,7 +148,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual(13, actual["concat"]["native_member_id"])
         self.assertEqual(15, actual["sort"]["native_member_id"])
         self.assertEqual("(compareFn?: fn(a: T, b: T) -> i64): Array<T>", actual["sort"]["signature"])
-        self.assertEqual(34, actual["entries"]["native_member_id"])
+        self.assertEqual(35, actual["entries"]["native_member_id"])
         for name, identity, result in (("ptr", 6, "Ptr<T>"), ("mutPtr", 7, "MutPtr<T>")):
             with self.subTest(name=name):
                 self.assertEqual(identity, actual[name]["native_member_id"])

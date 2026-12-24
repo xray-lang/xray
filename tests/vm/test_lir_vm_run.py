@@ -227,35 +227,39 @@ resume("root")
             assert result.stdout == b'1\n2\n99\n3\n3\n' * (2 if '--twice' in options else 1), \
                 (options, result.stdout)
             assert path.read_bytes() == original_cell
-        # A forwarded Slice argument and an object that cannot reach Array<u8> storage
-        # share a call. Objects that can reach it stay refused, including through a
-        # descendant field or a callable member; the refusal wording is the current one.
+        # A forwarded Slice argument and an object share a call. The callee can change an
+        # array of the object, which matters only to a caller whose view comes from there.
+        # A function value that the callee calls can change anything.
         reach_head = 'fn code(data: Slice<u8>, h: H) -> i64 {\nreturn q(data, h)\n}\n'
         run('view-reach-scalar-object', 'class H {\nn: i64\ninit() { this.n = 4 }\n}\n'
             'fn q(data: Slice<u8>, h: H) -> i64 {\nreturn len(data) + h.n\n}\n' + reach_head +
             'fn run() -> i64 {\nconst a: Array<u8> = [1, 2, 3, 4]\nreturn code(a[:], H())\n}\nprint(run())\n',
             stdout=b'8\n')
-        for name, members in (('array-field', 'buf: Array<u8>\ninit() { this.buf = [] }\n'),
-                              ('callable-field', 'run: fn() -> i64\ninit() { this.run = fn() -> i64 { return one() } }\n')):
-            run('view-reach-' + name, 'fn one() -> i64 { return 1 }\nclass H {\n' + members + '}\n'
-                'fn q(data: Slice<u8>, h: H) -> i64 {\nreturn len(data)\n}\n' + reach_head +
-                'fn run() -> i64 {\nconst a: Array<u8> = [1, 2, 3, 4]\nreturn code(a[:], H())\n}\nprint(run())\n',
-                1, b'E0382: this use conflicts with a view, a reference or a capture that is still in use', located=False)
-        run('view-reach-descendant-field', 'class H {\nn: i64\ninit() { this.n = 0 }\n}\n'
-            'class D extends H {\nbuf: Array<u8>\ninit() {\nsuper()\nthis.buf = []\n}\n}\n'
-            'fn q(data: Slice<u8>, h: H) -> i64 {\nreturn len(data)\n}\n' + reach_head +
-            'fn run() -> i64 {\nconst a: Array<u8> = [1, 2, 3, 4]\nreturn code(a[:], H())\n}\nprint(run())\n',
-            1, b'E0382: this use conflicts with a view, a reference or a capture that is still in use', located=False)
+        unrelated = 'const a: Array<u8> = [1, 2, 3, 4]\nreturn code(a[:], H())\n'
+        array_field = 'class H {\nbuf: Array<u8>\ninit() { this.buf = [] }\n}\n'
+        callable_field = ('fn one() -> i64 { return 1 }\n'
+            'class H {\nrun: fn() -> i64\ninit() { this.run = fn() -> i64 { return one() } }\n}\n')
+        descendant = ('class H {\nn: i64\ninit() { this.n = 0 }\ntouch() { this.n = 1 }\n}\n'
+            'class D extends H {\nbuf: Array<u8>\ninit() {\nsuper()\nthis.buf = []\n}\n'
+            'override touch() { this.buf.push(1) }\n}\n')
+        for name, declared, change, body, refused in (
+                ('array-field', array_field, '', unrelated, False),
+                ('array-field-changed', array_field, 'h.buf.push(1)\n', unrelated, False),
+                ('array-field-same', array_field, '', 'const h = H()\nh.buf.push(1)\nreturn code(h.buf[:], h) + 3\n', False),
+                ('array-field-same-changed', array_field, 'h.buf.push(1)\n', 'const h = H()\nreturn code(h.buf[:], h)\n', True),
+                ('callable-field', callable_field, '', unrelated, False),
+                ('callable-field-called', callable_field, 'h.run()\n', unrelated, True),
+                ('descendant-field', descendant, 'h.touch()\n', unrelated.replace('H()', 'D()'), False),
+                ('descendant-field-same', descendant, 'h.touch()\n', 'const h = D()\nreturn code(h.buf[:], h)\n', True)):
+            run('view-reach-' + name, declared + 'fn q(data: Slice<u8>, h: H) -> i64 {\n' + change +
+                'return len(data)\n}\n' + reach_head + 'fn run() -> i64 {\n' + body + '}\nprint(run())\n',
+                *((1, b'E0382: ') if refused else ()), stdout=b'' if refused else b'4\n', located=False)
         for depth in (1, 12):
             aliases = 'type Level0 = i64\n' + ''.join(
                 f'type Level{n} = (Array<Level{n - 1}>, Array<Level{n - 1}>)\n' for n in range(1, depth + 1))
             composed = (aliases + f'class H {{\ncells: Array<Level{depth}>\ninit() {{ this.cells = [] }}\n}}\n'
-                'fn q(data: Slice<u8>, h: H) -> i64 { return len(data) }\n' + reach_head + 'print(8)\n')
-            name = f'view-reach-composite-{depth}'
-            if depth == 1:
-                run(name, composed, stdout=b'8\n')
-            else:
-                run(name, composed, 1, b'E0382: this use conflicts with a view, a reference or a capture that is still in use', located=False)
+                'fn q(data: Slice<u8>, h: H) -> i64 {\nh.cells = []\nreturn len(data)\n}\n' + reach_head + 'print(8)\n')
+            run(f'view-reach-composite-{depth}', composed, stdout=b'8\n')
         run('literal-zero', 'const n=0\nprint(n)\n', stdout=b'0\n')
         run('printing-closure', 'fn leaf(x:i64)->i64{print(x)\nreturn x}\n'
             'fn call(x:i64)->i64{return leaf(x)}\nprint(call(7))\n', stdout=b'7\n7\n')

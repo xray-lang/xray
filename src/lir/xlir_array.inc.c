@@ -60,8 +60,9 @@ XR_FUNC bool xr_lir_class_enum_payload(const XrLirModule *m, XrLirType type) {
     return row && !xr_lir_json_scalar_type(m, type) && lir_inline_sum_element(row, NULL);
 }
 
-XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType type) {
+XR_FUNC bool xr_lir_class_row_array_element(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
+    if (xr_lir_function_array_element(m, type)) return true;
     if (!row || row->shape.kind != XR_LIR_TYPE_RECORD || row->class_payload_only ||
         !xr_lir_inline_array_ordinal(m, type)) return false;
     const XrLirRecordField *fields;
@@ -71,7 +72,7 @@ XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *m, XrLirType t
         XrLirRecordField field = fields[i];
         if (field.type == XR_LIR_ARRAY && xr_lir_internal_array_family(field.array_element) < XR_LIR_ARRAY_VALUE_FAMILIES)
             continue;
-        if (xr_lir_record_callback_enum(m, field.type)) continue;
+        if (xr_lir_record_callback_enum(m, field.type) || xr_lir_function_owner_type(m, field.type)) continue;
         if (field.type != XR_LIR_STRING && lir_pod_scalar(field.type) >= XR_POD_SCALAR_COUNT) return false;
     }
     return true;
@@ -91,7 +92,8 @@ static bool lir_inline_array_single_owner(const XrLirModule *m, XrLirType elemen
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *m, XrLirType element) {
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     return xr_lir_inline_array_aggregate_element(m, element) || (xr_lir_inline_array_ordinal(m, element) &&
-        (xr_lir_array_collection_element(m, element) || lir_inline_sum_element(row, m) || xr_lir_nullable_array_row(m, element)));
+        (xr_lir_array_collection_element(m, element) || lir_inline_sum_element(row, m) || xr_lir_nullable_array_row(m, element) ||
+            xr_lir_function_array_element(m, element)));
 }
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType element) {
     return lir_inline_array_single_owner(m, element) || xr_lir_inline_array_row_append(m, element);
@@ -100,6 +102,7 @@ XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *m, XrLirType element
     if (!xr_lir_inline_array_ordinal(m, element)) return false;
     const XrLirTypeData *row = &m->types[element - XR_LIR_TYPE_COUNT];
     if (row->shape.kind == XR_LIR_TYPE_RECORD) return !row->class_payload_only;
+    if (xr_lir_function_array_element(m, element)) return true;
     return (!row->record.flags || row->record.flags == LIR_SUM_PAYLOADLESS_ENUM) && lir_inline_sum_element(row, m);
 }
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirType element,
@@ -132,7 +135,7 @@ static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType t
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
         (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
         kind == XR_LIR_TYPE_ARRAY_ELEMENT || xr_lir_json_scalar_type(m, type) || lir_json_path_segment(data) ||
-        lir_inline_sum_element(data, m) || xr_lir_nullable_array_row(m, type);
+        lir_inline_sum_element(data, m) || xr_lir_nullable_array_row(m, type) || xr_lir_function_owner_type(m, type);
 }
 XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_array_family(type) != UINT32_MAX ||
@@ -710,8 +713,8 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         XrLirType row = input->type;
         const XrLirRecordField *fields = NULL;
         uint32_t count = 0;
-        if (v->op != XR_LIR_RECORD_FIELD && !xr_lir_class_payload(m, row, &row)) return XR_LIR_TYPE_INVALID;
-        if (xr_lir_aggregate_fields(m, row, &fields, &count) != XR_LIR_OK || v->bits >= count)
+        if (v->op != XR_LIR_RECORD_FIELD) row = xr_lir_field_host(m, row);
+        if (!row || xr_lir_aggregate_fields(m, row, &fields, &count) != XR_LIR_OK || v->bits >= count)
             return XR_LIR_TYPE_INVALID;
         return fields[v->bits].array_element;
     }

@@ -1,4 +1,5 @@
-// A cancelled await would lose the edits made before it.
+// A ref parameter names the caller's place, so an edit before a wait is there
+// after it.
 struct Point { x: i64 }
 fn read() -> i64 { return 1 }
 

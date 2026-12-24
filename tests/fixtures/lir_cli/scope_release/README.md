@@ -20,6 +20,7 @@ A local that can reach an identity, here a class object that keeps a channel ali
 | `sender_held_over_branch`, `held_over_wait` | a name keeps its value over a branch and a wait |
 | `scope_body_sender`, `scope_outer_owner` | the body of a `scope` ends before the scope waits, what is outside of it after |
 | `generator_left_early` | a consumer that leaves early releases the locals of the generator |
+| `generator_holds_result` | a generator keeps what a call returned over its yields and releases it at its end |
 | `snapshot_kept` | a copy that is read later is a real second owner |
 | `cancelled_waits`, `cancelled_kinds` | a cancelled wait runs the cleanups with the bindings that it held and releases them after |
 | `rewritten_before_wait` | a cleanup reads what its variable holds at the call that stops, not what the block replaced before it |

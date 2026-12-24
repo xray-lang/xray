@@ -1,1 +1,1 @@
-12:5: error: while the ref to class field `Holder.left` is lent, `apply` may reach the same field in another way, in the closure at line 12; the check at run time that this needs is not supported yet
+12:5: error: E0382: the ref to the class field `Holder.left` conflicts with the call of `apply`, which may use that field of the same object in the closure at line 12

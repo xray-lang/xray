@@ -1,0 +1,10 @@
+class Box { b: Array<i64> = [1] }
+fn main() {
+    const box = Box()
+    const other = box
+    const w: MutSlice<i64> = box.b[:]
+    const u: MutSlice<i64> = other.b[:]
+    u[0] = 1
+    w[0] = 3
+}
+main()

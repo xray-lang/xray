@@ -305,7 +305,7 @@ static inline bool xr_lir_internal_cell_fills(const XrLirFunctionData *f, const 
 }
 static inline bool xr_lir_internal_cell_release(XrLirOp op) {
     return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP || op == XR_LIR_SET_CELL_DROP ||
-        op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_CLASS_CELL_DROP;
+        op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_VALUE_CELL_DROP;
 }
 /* A task parameter borrows its caller's owner, or the spawn arguments that
  * retain the handle for a worker, for the whole activation. */
@@ -461,8 +461,7 @@ static inline bool xr_lir_record_optional_tag_enum(const XrLirModule *m, XrLirTy
 }
 static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
-        xr_lir_class_optional_enum(m, type) || xr_lir_record_tag_enum(m, type) ||
-        xr_lir_function_owner_type(m, type);
+        xr_lir_class_optional_enum(m, type) || xr_lir_record_tag_enum(m, type);
 }
 XR_FUNC bool xr_lir_internal_map_literals_valid(const XrLirModule *);
 XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *, const XrLirCallableType *);
@@ -535,9 +534,14 @@ static inline bool xr_lir_optional_class_reference(const XrLirModule *m, XrLirTy
 static inline bool xr_lir_recursive_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_recursive_array_sum_type(m, element) && xr_lir_inline_array_ordinal(m, element);
 }
-XR_FUNC bool xr_lir_class_record_array_element(const XrLirModule *, XrLirType);
+/* An element that is a function value fills one inline row. */
+static inline bool xr_lir_function_array_element(const XrLirModule *m, XrLirType element) {
+    return xr_lir_inline_array_ordinal(m, element) && xr_lir_function_owner_type(m, element);
+}
+/* A row that a class field appends or replaces by its bytes. */
+XR_FUNC bool xr_lir_class_row_array_element(const XrLirModule *, XrLirType);
 static inline bool xr_lir_class_replaceable_inline_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_class_reference_array_element(m, element) || xr_lir_class_record_array_element(m, element);
+    return xr_lir_class_reference_array_element(m, element) || xr_lir_class_row_array_element(m, element);
 }
 static inline bool xr_lir_class_inline_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_class_string_matrix_element(m, element) || xr_lir_class_replaceable_inline_element(m, element) ||
@@ -546,7 +550,7 @@ static inline bool xr_lir_class_inline_array_element(const XrLirModule *m, XrLir
 static inline bool xr_lir_record_array_element_supported(const XrLirModule *module, XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
         xr_lir_json_scalar_type(module, element) ||
-        xr_lir_array_collection_backing(module, element) ||
+        xr_lir_array_collection_backing(module, element) || xr_lir_function_array_element(module, element) ||
         (xr_lir_inline_array_ordinal(module, element) && xr_lir_nullable_array_row(module, element));
 }
 static inline bool xr_lir_inline_record_array_element(const XrLirModule *m, XrLirType element) {

@@ -1,0 +1,8 @@
+fn main() {
+    var a = [[1], [2]]
+    const i = 1
+    const v: Slice<i64> = a[0][:]
+    a[i].push(2)
+    print(len(v))
+}
+main()

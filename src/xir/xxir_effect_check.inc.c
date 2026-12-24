@@ -123,8 +123,8 @@ typedef struct EffectCheckAlias {
 } EffectCheckAlias;
 
 /* FIELD names a class field by its declaring class and ordinal; see
- * effect_module_field_identity. It joins ACCESS sets only for fields some call
- * lends by ref, so unrelated field traffic never grows the sets. */
+ * xir_class_field_identity. It joins ACCESS sets only for fields that some call
+ * lends by ref or some view borrows from, so the other fields never grow them. */
 typedef enum EffectModuleTermKind {
     EFFECT_MODULE_SLOT, EFFECT_MODULE_CALLBACK, EFFECT_MODULE_CAPTURE, EFFECT_MODULE_UNKNOWN,
     EFFECT_MODULE_FIELD, EFFECT_MODULE_PARAMETER
@@ -510,6 +510,30 @@ static uint32_t effect_check_type_mask(const XrXirTypes *types, XrXirType type) 
     return effect_root_node_mask(callable->flags);
 }
 
+static bool effect_check_tuple(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && node->kind == XR_XIR_TYPE_TUPLE;
+}
+
+/* INSTRUCTION lends the binding behind OPERAND to code that may write it. A
+ * function in it is then any function of its declared type. What an Array or
+ * an object holds is never known better than that. */
+static bool effect_check_lend(EffectCheckBuild *build, uint32_t function, uint32_t operand, uint32_t instruction) {
+    const XrXirTypes *types = build->module->types;
+    XrXirType held = xr_xir_cell_element(types, xr_xir_operand_type(&build->module->functions[function], operand));
+    const XrXirTypeNode *signature = xr_xir_callable_signature(types, held);
+    if (!signature && !effect_check_tuple(types, held)) return true;
+    uint32_t contents = effect_check_contents(build, function, operand);
+    if (contents == UINT32_MAX) return false;
+    build->roots->node[contents].callable_opaque = true;
+    if (!signature) return true;
+    effect_check_seed(build->roots, contents, effect_check_type_mask(types, held),
+        (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, instruction, UINT32_MAX, UINT32_MAX, 0});
+    if (!(signature->flags & XR_XIR_CALLABLE_NO_SUSPEND))
+        effect_check_suspend_seed(build->roots, contents, 1, instruction);
+    return true;
+}
+
 static EffectCheckNode effect_check_empty_node(uint32_t function) {
     return (EffectCheckNode){.function = function, .dependencies = UINT32_MAX,
         .consumers = UINT32_MAX, .aliases = UINT32_MAX, .calls = UINT32_MAX, .last_call = UINT32_MAX,
@@ -757,6 +781,7 @@ static bool effect_check_pending(EffectCheckBuild *build, uint32_t function,
             effect_check_class_ref_argument(effect_check_types_read(build), pending.receiver_type) &&
             !effect_check_alias(build, node, value)) return false;
         effect_check_array_bound(build, function, arguments[a], xr_xir_operand_type(body, arguments[a]), instruction);
+        if (kind != EFFECT_CHECK_CLASS_DISPATCH && !effect_check_lend(build, function, arguments[a], instruction)) return false;
         if (roots->arguments == roots->argument_capacity) {
             uint32_t *values = xir_compile_array_grow(build->memory, roots->argument,
                 roots->arguments, sizeof(*values), &roots->argument_capacity, &build->status);
@@ -975,7 +1000,7 @@ static bool effect_check_call(EffectCheckBuild *build, uint32_t output,
     for (uint32_t p = 0; p < argument_count; ++p) {
         uint32_t operand = function->operands[operand_first + p];
         uint32_t value = effect_check_value(build, caller, operand);
-        if (value == UINT32_MAX) return false;
+        if (value == UINT32_MAX || (protocol == 2 && !effect_check_lend(build, caller, operand, instruction))) return false;
         XrXirType formal = build->module->functions[target].parameters[p];
         /* A generic value or element transports its actual contents. Written
          * callable element types retain their advertised storage bound. */
@@ -2174,8 +2199,11 @@ static bool effect_check_capture_bindings(EffectCheckBuild *build) {
             if (!effect_check_binding(build, target, source)) return false;
             if (!roots->node[target].cell_parameter) continue;
             EffectCheckFunction caller = roots->function[roots->node[source].function];
-            uint32_t contents = callee.contents + p;
-            if (!effect_check_binding(build, contents, caller.contents + source - caller.first)) return false;
+            uint32_t contents = callee.contents + p, captured = caller.contents + source - caller.first;
+            if (!effect_check_binding(build, contents, captured)) return false;
+            /* The fields of a captured Tuple change through every holder. */
+            if (effect_check_tuple(effect_check_types_read(build), roots->node[target].payload))
+                roots->node[contents].callable_opaque = roots->node[captured].callable_opaque = true;
             roots->node[contents].capture_contents = true;
             effect_check_bits(roots, contents)[0] &= ~(uint64_t)EFFECT_ROOT_MASK;
             roots->node[contents].root_seed = 0;
@@ -2332,7 +2360,7 @@ static bool effect_check_link_tuple(EffectCheckBuild *build, EffectCheckPending 
             if (!field) { build->status = XR_XIR_BAD_STRUCTURE; return false; }
             continue;
         }
-        if (row->aliases == UINT32_MAX) complete = false;
+        if (row->aliases == UINT32_MAX || row->callable_opaque) complete = false;
         for (uint32_t a = row->aliases; a != UINT32_MAX; a = roots->alias[a].next) {
             if (!roots->alias[a].root) continue;
             uint32_t source = roots->alias[a].source;
@@ -2342,9 +2370,11 @@ static bool effect_check_link_tuple(EffectCheckBuild *build, EffectCheckPending 
             stack[depth++] = source;
         }
     }
-    if (!complete || !found)
+    if (!complete || !found) {
+        roots->node[pending->node].callable_opaque = true;
         effect_check_seed(roots, pending->node, effect_check_type_mask(effect_check_types_read(build), pending->result_type),
             (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, pending->instruction, UINT32_MAX, UINT32_MAX, 0});
+    }
     pending->linked = true;
     return true;
 }

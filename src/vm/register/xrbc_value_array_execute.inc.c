@@ -165,6 +165,8 @@ static XrtManagedStatus rbc_value_i64_ref_step(const XrRbcModule *module,XrRbcSt
 static XrtManagedStatus rbc_value_binding_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     uint32_t binding=access.operation==XR_RBC_VALUE_BINDING_NEW ? access.result : access.source;
+    if (rbc_value_binding(activation->code, binding)->inline_value)
+        return rbc_value_lent_step(module, stack, activation, access);
     RbcValueOrigin origin=rbc_value_origin(activation,binding);
     if (rbc_value_i64_ref(module,activation->code,binding))
         return rbc_value_i64_ref_step(module,stack,activation,origin,access);
@@ -256,7 +258,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
         return status;
     }
     if (status != XRT_MANAGED_OK) return status;
-    if (setting && (row->kind == XRT_VALUE_RECORD || row->kind == XRT_VALUE_SUM)) {
+    if (setting && (row->kind == XRT_VALUE_RECORD || row->kind == XRT_VALUE_SUM || row->kind == XRT_VALUE_FUNCTION)) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[2], element, activation->snapshots);
         if (status != XRT_MANAGED_OK) return status;
@@ -266,7 +268,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     }
     if (!setting && (xrt_value_kind_has_fields(row->kind) || xrt_value_kind_is_scalar_map(row->kind) ||
         xrt_value_image_nested_array_element(activation->image, element - 1) ||
-        row->kind == XRT_VALUE_SUM || row->kind == XRT_VALUE_NULLABLE)) {
+        row->kind == XRT_VALUE_SUM || row->kind == XRT_VALUE_NULLABLE || row->kind == XRT_VALUE_FUNCTION)) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[1], element, activation->snapshots);
         if (status != XRT_MANAGED_OK) return status;

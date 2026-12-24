@@ -1,0 +1,10 @@
+class Box { b: Array<i64> = [1]
+    grow() { this.b.push(2) } }
+fn main() {
+    const box = Box()
+    const f = box.grow
+    const v: Slice<i64> = box.b[:]
+    f()
+    print(len(v))
+}
+main()

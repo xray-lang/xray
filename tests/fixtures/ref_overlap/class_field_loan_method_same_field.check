@@ -1,1 +1,1 @@
-9:20: error: while the ref to class field `Buf.items` is lent, `fill` may reach the same field in another way; the check at run time that this needs is not supported yet
+9:20: error: E0382: the ref to the class field `Buf.items` conflicts with the call of `fill`, which may use that field of the same object

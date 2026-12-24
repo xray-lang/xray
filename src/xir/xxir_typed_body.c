@@ -70,8 +70,8 @@ typedef struct HirBodyPlace {
     XrXirTypedBodyScope scope;
     XrXirTypedBodyOrigin origin;
     XrXirType type,key;
-    uint32_t selector,field,depth;
-    bool reference,object_root,materialized,terminal,writable,identity,constructor,field_mutable,initializing,has_field;
+    uint32_t selector,field;
+    bool object_root,materialized,terminal,writable,identity,constructor,field_mutable,initializing,has_field;
     uint32_t value;
 } HirBodyPlace;
 typedef struct HirBodySignature {

@@ -732,7 +732,7 @@ static void callback_cycle_facts(const char *stdlib_path) {
         if (!i) {
             type = cycle_test_type(closed, "WithoutProducer", XR_XIR_UNIT, XR_XIR_UNIT, false);
             XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
-            CHECK(kind == XR_XIR_CLASS_CYCLE_UNKNOWN);
+            CHECK(kind == XR_XIR_CLASS_CYCLE_ACYCLIC);
         }
         xr_xir_class_cycles_free(cycles);
         xr_xir_compile_artifact_free(closed);

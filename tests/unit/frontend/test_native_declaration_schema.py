@@ -44,7 +44,7 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual((ROOT / name).read_text(encoding='utf-8'), text)
 
     def test_every_type_declares_its_number_and_its_members(self):
-        expected = {'Array': (1, ('T',), 35), 'string': (2, (), 19), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
+        expected = {'Array': (1, ('T',), 36), 'string': (2, (), 19), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
                     'Channel': (6, ('T',), 0), 'Iterator': (9, ('T', 'E'), 5), 'Map': (10, ('K', 'V'), 13),
                     'Set': (11, ('T',), 15), 'i64': (12, (), 29), 'f64': (13, (), 4), 'bool': (14, (), 3),
                     'rune': (15, (), 6), 'Sender': (25, ('T',), 6), 'Receiver': (26, ('T',), 7), 'Thread': (27, ('T',), 2)}

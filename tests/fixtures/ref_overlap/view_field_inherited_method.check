@@ -1,0 +1,1 @@
+9:5: error: E0382: the Slice of the class field `Base.data` conflicts with the call of `grow`, which may change that field of the same object

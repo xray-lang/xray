@@ -237,13 +237,10 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         if(!decl.rebindable||decl.construction)return body_binding_failure(reason,"mutable Cell owner required");
         if(!local&&!slot)return body_binding_failure(reason,"binding has no stored Cell owner");
         action.operation=slot?XR_XIR_SLOT_PLACE:XR_XIR_INVALID;break;
-    case XR_XIR_TYPED_BINDING_REFERENCE: {
-        XrXirStatus status=body_narrowing(body,decl.logical,input->root_type,control);if(status!=XR_XIR_OK)return status;
-        bool object=input->projected&&xr_xir_type_is_class(body->types,input->root_type);
-        if((!decl.rebindable&&!object)||decl.construction||(!local&&!slot))
+    case XR_XIR_TYPED_BINDING_REFERENCE:
+        if(!decl.rebindable||decl.construction||(!local&&!slot))
             return body_binding_failure(reason,input->type_failure?input->type_failure:"E0356: ref requires a mutable stored binding");
         break;
-    }
     case XR_XIR_TYPED_BINDING_COMPOUND:
         if(!decl.rebindable||(!local&&!slot)||(slot&&decl.logical==XR_XIR_UNIT))
             return body_binding_failure(reason,"E0353: only a `var` can be assigned to");

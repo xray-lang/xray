@@ -1,0 +1,10 @@
+["changed"] 4 t 1
+["array of structs", "lent"] ["array", "both"] !
+["built", "own", "outside"] 2 ["built too", "lent"]
+["field", "checked", "forced", "lent"] 4
+["x", "x"] x
+["result", "element"] 5
+bad
+["may", "may"]
+iv ["old"] 0 7
+5 ["may", "may", "each", "closure"]

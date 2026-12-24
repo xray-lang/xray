@@ -127,7 +127,8 @@ def main() -> None:
     for source, variants in by_source.items():
         label = source.stem
         first_name, first_case = variants[0]
-        ordinary = MODULE_BUILD_SECONDS if "stdlib_module" in first_case else PRODUCT_SECONDS
+        whole_module = "stdlib_module" in first_case or first_case.get("whole_module", False)
+        ordinary = MODULE_BUILD_SECONDS if whole_module else PRODUCT_SECONDS
         build_seconds = native_build_seconds(binary, ordinary)
         if "stdlib_module" in first_case:
             # A same-module fixture exercises private transitions without exposing a test API.

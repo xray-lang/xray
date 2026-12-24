@@ -1,0 +1,137 @@
+// A path that goes through an object starts at that object, so what holds the object may be read-only.
+enum Bad { No }
+final class Doc {
+    lines: Array<string>
+    n: i64
+    title: string
+    marks: Map<string, i64>
+    init(n: i64) {
+        this.lines = []
+        this.n = n
+        this.title = ""
+        this.marks = {}
+    }
+}
+struct Slot { const doc: Doc; k: i64 }
+struct Maybe { doc: Doc? }
+class Shelf {
+    const first: Doc
+    last: Doc
+    init() {
+        this.first = Doc(1)
+        this.last = Doc(2)
+        this.first.lines.push("built")
+        add(ref this.last.lines, "built too")
+    }
+    work() {
+        this.first.lines.push("own")
+        this.first.n += 1
+        add(ref this.last.lines, "lent")
+    }
+}
+class Desk {
+    shelf: Shelf?
+    init(shelf: Shelf?) { this.shelf = shelf }
+}
+final class Keep<T> {
+    value: T
+    list: Array<T>
+    init(value: T) { this.value = value; this.list = [] }
+}
+struct Two<T> { keep: Keep<T>; n: i64 }
+const kept = Doc(9)
+const docs: Array<Doc> = [Doc(1), Doc(2)]
+var log = ""
+
+fn add(lines: ref Array<string>, text: string) { lines.push(text) }
+fn both(lines: ref Array<string>, title: ref string) {
+    lines.push("both")
+    title += "!"
+}
+fn may(lines: ref Array<string>, bad: bool) throws(Bad) {
+    lines.push("may")
+    if (bad) { throw Bad.No }
+}
+fn append<T>(xs: ref Array<T>, x: T) { xs.push(x) }
+fn all() -> Array<Doc> { return [kept] }
+fn one() -> Doc { return kept }
+
+fn parameters(slot: Slot, held: Array<Slot>, read: Array<Doc>) {
+    slot.doc.lines.push("struct")
+    slot.doc.lines[0] = "changed"
+    slot.doc.n += 1
+    slot.doc.title += "t"
+    slot.doc.marks["a"] = 1
+    held[0].doc.lines.push("array of structs")
+    add(ref held[len(held) - 1].doc.lines, "lent")
+    read[0].lines.push("array")
+    both(ref read[0].lines, ref read[0].title)
+}
+fn optional(maybe: Maybe, doc: Doc?, desk: Desk) {
+    if (maybe.doc != null) { maybe.doc!.lines.push("field") }
+    if (doc != null) { doc.lines.push("checked") }
+    doc!.lines.push("forced")
+    add(ref doc!.lines, "lent")
+    desk.shelf!.first.lines.push("deep")
+}
+fn generic<T>(twos: Array<Two<T>>, x: T) {
+    twos[0].keep.list.push(x)
+    twos[len(twos) - 1].keep.value = x
+    append(ref twos[0].keep.list, x)
+}
+fn thrown(read: Array<Doc>) throws(Bad) {
+    may(ref read[1].lines, false)
+    may(ref read[1].lines, true)
+}
+fn at(i: i64) -> i64 { log += "i"; return i }
+fn next(xs: ref Array<Doc>) -> string {
+    log += "v"
+    xs[0] = Doc(7)
+    return "old"
+}
+
+fn values() {
+    const doc = Doc(3)
+    const slots = [Slot{doc: Doc(4), k: 1}]
+    parameters(Slot{doc: doc, k: 1}, slots, docs)
+    print(doc.lines, doc.n, doc.title, len(doc.marks))
+    print(slots[0].doc.lines, docs[0].lines, docs[0].title)
+}
+fn objects() {
+    const shelf = Shelf()
+    shelf.work()
+    shelf.first.lines.push("outside")
+    print(shelf.first.lines, shelf.first.n, shelf.last.lines)
+    const doc = Doc(5)
+    optional(Maybe{doc: doc}, doc, Desk(shelf))
+    print(doc.lines, len(shelf.first.lines))
+    const twos = [Two<string>{keep: Keep<string>("a"), n: 1}, Two<string>{keep: Keep<string>("b"), n: 2}]
+    generic(twos, "x")
+    print(twos[0].keep.list, twos[1].keep.value)
+}
+fn results() {
+    one().lines.push("result")
+    all()[0].lines.push("element")
+    all()[0].n = 5
+    print(kept.lines, kept.n)
+    try { thrown(docs) } catch (e) { print("bad") }
+    print(docs[1].lines)
+}
+fn order() {
+    var xs = [Doc(1)]
+    const old = xs[0]
+    xs[at(0)].lines.push(next(ref xs))
+    print(log, old.lines, len(xs[0].lines), xs[0].n)
+    for (doc in docs) {
+        doc.lines.push("each")
+        docs[0].lines.push("first")
+    }
+    const append = () => { docs[1].lines.push("closure") }
+    append()
+    print(len(docs[0].lines), docs[1].lines)
+}
+
+values()
+objects()
+results()
+order()

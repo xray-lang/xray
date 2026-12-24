@@ -34,6 +34,11 @@
     "stdout": "item 1 true\nitem 2 true\nafter 0\n",
     "stderr": ""
   },
+  "generator_holds_result": {
+    "exit": 0,
+    "stdout": "item 1 true\nend\nafter 0\nleft 0\n13\n24\n45\n",
+    "stderr": ""
+  },
   "held_over_wait": {
     "exit": 0,
     "stdout": "before 1\nwaited 1\nafter 0\n",

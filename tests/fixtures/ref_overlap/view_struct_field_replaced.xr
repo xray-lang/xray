@@ -1,0 +1,8 @@
+struct P { xs: Array<i64> }
+fn main() {
+    var p = P{xs: [1]}
+    const v: Slice<i64> = p.xs[:]
+    p = P{xs: [2]}
+    print(len(v))
+}
+main()

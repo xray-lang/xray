@@ -16,15 +16,16 @@ fn disjointField() {
     print(box.right[0])
 }
 
+// Two indexes do not prove two elements, so the view ends before the other one changes.
 fn disjointIndex() {
     var chunks: Array<Array<u8>> = [Array<u8>(0), Array<u8>(0)]
     chunks[0].push(3)
     chunks[1].push(7)
     var view: Slice<u8> = chunks[0][:]
-    chunks[1] = Array<u8>(0)
-    chunks[1].push(8)
     print(len(view))
     print(view[0])
+    chunks[1] = Array<u8>(0)
+    chunks[1].push(8)
     print(len(chunks[1]))
     print(chunks[1][0])
 }

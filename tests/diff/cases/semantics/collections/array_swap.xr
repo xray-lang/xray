@@ -1,0 +1,93 @@
+// swap exchanges two elements of any type where the Array is, and no copy of the Array sees it.
+struct Pair { name: string; n: i64 }
+enum Shape { Dot, Named { text: string } }
+class Node {
+    v: i64
+    init(v: i64) { this.v = v }
+}
+class Deck {
+    cards: Array<string>
+    init(cards: Array<string>) { this.cards = cards }
+    turn() { this.cards.swap(0, len(this.cards) - 1) }
+}
+struct Table { deck: Deck; rows: Array<Array<i64>> }
+var kept: Array<string> = ["g0", "g1", "g2"]
+
+fn exchange<T>(xs: ref Array<T>, i: i64, j: i64) { xs.swap(i, j) }
+fn quicksort<T>(xs: ref Array<T>, low: i64, high: i64, less: fn(T, T) -> bool) {
+    if (low >= high) { return }
+    var end = low
+    for (i in low..high) {
+        if (less(xs[i], xs[high])) {
+            xs.swap(i, end)
+            end += 1
+        }
+    }
+    xs.swap(end, high)
+    quicksort(ref xs, low, end - 1, less)
+    quicksort(ref xs, end + 1, high, less)
+}
+fn text(s: Shape) -> string {
+    return match (s) {
+        Shape.Dot => "dot",
+        Shape.Named{text} => text,
+    }
+}
+fn scalars() {
+    var ints = [1, 2, 3, 4]
+    const old = ints
+    ints.swap(0, 3)
+    ints.swap(1, 1)
+    print(ints, old)
+    var bytes: Array<u8> = [1, 2, 3]
+    bytes.swap(2, 0)
+    print(bytes)
+    var ratios = [1.5, 2.5]
+    ratios.swap(0, 1)
+    print(ratios)
+    var flags: Array<bool> = [true, false]
+    flags.swap(0, 1)
+    print(flags)
+}
+fn owners() {
+    var words = ["a", "b", "c"]
+    const old = words
+    words.swap(0, 2)
+    print(words, old)
+    var pairs = [Pair{name: "x", n: 1}, Pair{name: "y", n: 2}]
+    exchange(ref pairs, 0, 1)
+    print(pairs[0].name, pairs[0].n, pairs[1].name, pairs[1].n)
+    var shapes = [Shape.Dot, Shape.Named{text: "t"}]
+    shapes.swap(0, 1)
+    print(text(shapes[0]), text(shapes[1]))
+    const first = Node(1)
+    var nodes = [first, Node(2)]
+    nodes.swap(0, 1)
+    first.v = 7
+    print(nodes[0].v, nodes[1].v)
+    var rows = [[1, 2], [3]]
+    rows.swap(0, 1)
+    rows[1].swap(0, 1)
+    print(len(rows[0]), rows[1][0], rows[1][1])
+}
+fn places() {
+    kept.swap(0, 2)
+    print(kept)
+    var table = Table{deck: Deck(["k", "q", "j"]), rows: [[1, 2], [3, 4]]}
+    table.deck.turn()
+    table.deck.cards.swap(0, 1)
+    table.rows[1].swap(0, 1)
+    print(table.deck.cards, table.rows[1][0])
+}
+fn sorted() {
+    var words = ["pear", "fig", "apple", "kiwi"]
+    quicksort(ref words, 0, len(words) - 1, (a, b) => a < b)
+    var pairs = [Pair{name: "c", n: 3}, Pair{name: "a", n: 1}, Pair{name: "b", n: 2}]
+    quicksort(ref pairs, 0, len(pairs) - 1, (a, b) => a.n < b.n)
+    print(words, pairs[0].name, pairs[1].name, pairs[2].name)
+}
+
+scalars()
+owners()
+places()
+sorted()

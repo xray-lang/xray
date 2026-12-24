@@ -12,19 +12,20 @@ typedef struct LirCBindingForward {
 
 /* Nothing is left to do for the current instruction: it passes an owner to
  * or from a Cell that keeps it in the same slot, or releases a value that the
- * field write before it took over. */
+ * write before it took over. */
 static bool c_carried(LirC *c, const XrLirInstructionView *op) {
     XrLirInstructionView previous={0};
     bool follows=c->instruction>1 && xr_lir_instruction_view(c->request->module,
         (XrLirBlock){c->request->module,c->function.id,c->block},c->instruction-2,&previous)==XR_LIR_OK;
     return xr_lir_home_carries(c->homes,op,follows ? &previous : NULL) ||
-        (follows && xr_lir_home_gives(c->homes,&previous,op));
+        (follows && (xr_lir_home_gives(c->homes,&previous,op) || xr_lir_home_moves(c->homes,&previous,op)));
 }
-/* The next instruction releases what this field write stores. */
+/* The next instruction releases what this write stores. */
 static bool c_given(LirC *c, const XrLirInstructionView *write) {
     XrLirInstructionView next={0};
     return xr_lir_instruction_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,c->block},
-        c->instruction,&next)==XR_LIR_OK && xr_lir_home_gives(c->homes,write,&next);
+        c->instruction,&next)==XR_LIR_OK && (xr_lir_home_gives(c->homes,write,&next) ||
+            xr_lir_home_moves(c->homes,write,&next));
 }
 static XrLirOp c_binding_forward_release(LirC *c, const XrLirHomeEvent *event) {
     bool create=event->kind==XR_LIR_OWNERSHIP_BINDING_NEW;

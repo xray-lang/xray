@@ -135,7 +135,7 @@ static bool source_constructor_field(SourceContext *ctx, SourceNode *node, const
 /* Constructor fields already have local storage. A path through one starts at
  * that storage while the Class identity is still unpublished. */
 static bool source_constructor_place(SourceContext *ctx, SourceNode *node,
-    XrXirType receiver, bool reference, SourceValue *place) {
+    XrXirType receiver, SourceValue *place) {
     uint32_t field;
     XrXirType type;
     if (!source_struct_field(ctx, node, receiver, source_member_access_form(ctx, node).name, 3, &field, &type))
@@ -145,7 +145,7 @@ static bool source_constructor_place(SourceContext *ctx, SourceNode *node,
     uint32_t storage = body->constructor_places[field];
     XrXirTypedPlaceAction selected;
     if (!source_hir_place_check(ctx, node, (XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_CONSTRUCTOR,
-            .value=receiver, .type=type, .field=field, .access=3, .base=storage, .reference=reference}, &selected) ||
+            .value=receiver, .type=type, .field=field, .access=3, .base=storage}, &selected) ||
         !source_hir_place_emitted(ctx, &selected, NULL, body->count))
         return false;
     *place = (SourceValue){.id=storage, .type=selected.type, .place=selected.place};

@@ -89,7 +89,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
     for (uint32_t v = 1; v <= c->view.value_count; ++v)
         if (xr_lir_failure_snapshot(rbc_lir_value_type(c, v)) ||
             xr_lir_string_binding(c->input,(XrLirValue){c->input,c->function.id,v}) ||
-            xr_lir_class_ref_payload(c->input, rbc_lir_value_type(c, v)) ||
+            xr_lir_value_ref_payload(c->input, rbc_lir_value_type(c, v)) ||
             rbc_lir_captured_cell(c->input,rbc_lir_value_type(c,v)) || rbc_lir_slice_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_callable_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_inline_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_STRING || rbc_lir_value_type(c,v) == XR_LIR_ARRAY ||
             rbc_lir_value_type(c,v) == XR_LIR_ARRAY_CELL || rbc_lir_value_type(c,v) == XR_LIR_ARRAY_REF ||
             xr_lir_atomic_handle(rbc_lir_value_type(c,v)) || xr_lir_iterator_handle(rbc_lir_value_type(c,v)) || xr_lir_channel_endpoint(c->input, rbc_lir_value_type(c,v)) || xr_lir_map_value_type(c->input,rbc_lir_value_type(c,v)) || rbc_lir_value_type(c,v) == XR_LIR_MAP_STRING_I64_CELL ||
@@ -573,7 +573,9 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     bool follows = c->diagnostic->instruction > 1 && xr_lir_instruction_view(c->input,
         (XrLirBlock){c->input,c->function.id,c->diagnostic->block},c->diagnostic->instruction-2,&previous) == XR_LIR_OK;
     if (xr_lir_home_carries(c->homes, i, follows ? &previous : NULL) ||
-        (follows && xr_lir_home_gives(c->homes, &previous, i))) { *handled = true; return true; }
+        (follows && (xr_lir_home_gives(c->homes, &previous, i) || xr_lir_home_moves(c->homes, &previous, i)))) {
+        *handled = true; return true;
+    }
     /* The landing formal already lives where its chain does: no adopt word,
      * and a String hold or unhold on that chain has nothing to move. */
     if ((i->op == XR_LIR_PARAMETER_ADOPT || i->op == XR_LIR_STRING_HOLD || i->op == XR_LIR_STRING_UNHOLD) &&
@@ -933,8 +935,8 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_BOOL_TRY_PARSE: access.operation = XR_RBC_VALUE_BOOL_TRY_PARSE; break;
     case XR_LIR_F64_TRY_PARSE: access.operation = XR_RBC_VALUE_F64_TRY_PARSE; break;
     case XR_LIR_SET_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_ARRAY_BORROW: *handled=true; return true;
-    case XR_LIR_CLASS_REF_STATE: *handled=true; return true;
-    case XR_LIR_CLASS_CELL_DROP:
+    case XR_LIR_VALUE_REF_STATE: *handled=true; return true;
+    case XR_LIR_VALUE_CELL_DROP:
     case XR_LIR_SET_CELL_DROP: case XR_LIR_MAP_CELL_DROP: case XR_LIR_ARRAY_CELL_DROP: case XR_LIR_STRING_CELL_DROP:
         access.operation=XR_RBC_VALUE_BINDING_DROP; break;
     case XR_LIR_SET_REF_READ: case XR_LIR_MAP_REF_READ: case XR_LIR_ARRAY_REF_READ: access.operation=XR_RBC_VALUE_BINDING_READ; break;
@@ -944,8 +946,15 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         if (!c->homes || !c->homes->bindings || !c->homes->bindings[binding].type) return true;
         access.operation=i->op==XR_LIR_CELL_NEW ? XR_RBC_VALUE_BINDING_NEW :
             xr_lir_cell_load(i->op) ? XR_RBC_VALUE_BINDING_READ : XR_RBC_VALUE_BINDING_WRITE;
+        access.window=xr_lir_instruction_view(c->input,(XrLirBlock){c->input,c->function.id,c->diagnostic->block},
+            c->diagnostic->instruction,&previous)==XR_LIR_OK && xr_lir_home_moves(c->homes,i,&previous);
         break;
     }
+    case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_FIXED_ARRAY_UPDATE:
+        if (!xr_lir_inline_ref_payload(c->input,rbc_lir_value_type(c,access.source))) return true;
+        access.operation=i->op==XR_LIR_FIXED_ARRAY_GET ? XR_RBC_VALUE_FIXED_GET : XR_RBC_VALUE_FIXED_SET;
+        if (i->op==XR_LIR_FIXED_ARRAY_UPDATE) access.window=i->operands[2];
+        break;
     case XR_LIR_CALL_INTRINSIC: {
         uint32_t string_role=xr_lir_string_role(c->input,i);
         if (string_role && string_role!=XR_LIR_STRING_OP_APPEND_OWNED) {

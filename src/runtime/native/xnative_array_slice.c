@@ -151,8 +151,9 @@ XRAY_API XrtManagedStatus xrt_window_read_bits(const XrtReadonlyWindow *slice,
 }
 XRAY_API XrtManagedStatus xrt_mutable_window_bind(const XrtInlineValueHome *home,
     XrtBackingArrayKind kind, XrtPlace binding, int64_t start, int64_t limit, uint32_t source) {
-    XRT_PROVEN(array_window_kind(kind) && home && home->frame && binding.frame == home->frame && !binding.external &&
-        binding.slot != home->first_owner, "a mutable window binds a frame Array beside its own home");
+    XRT_PROVEN(array_window_kind(kind) && home && home->frame &&
+        (binding.external || binding.frame != home->frame || binding.slot != home->first_owner),
+        "a mutable window binds an Array beside its own home");
     if (start < 0 || limit < start) return XRT_MANAGED_BOUNDS;
     const XrtBackingTypes *types = NULL;
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);

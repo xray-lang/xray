@@ -106,7 +106,7 @@ static bool rbc_value_slice_access_valid(const XrRbcModule *module,const XrRbcVa
         }
     } else if (access.index==XR_LIR_SLICE_OP_MUT_NEW) {
         const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
-        if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL ||
+        if (!binding || (binding->kind!=XR_LIR_HOME_BINDING_LOCAL && binding->kind!=XR_LIR_HOME_BINDING_PARAMETER) ||
             rbc_value_kind(module,code,args[0])!=array_kind ||
             !rbc_value_binding_valid(module,code,function,args[0])) return false;
     } else if (access.index==XR_LIR_SLICE_OP_NEW) {

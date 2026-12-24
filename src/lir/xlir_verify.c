@@ -484,7 +484,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return true;
         }
         case XR_LIR_RECORD_FIELD: case XR_LIR_CLASS_FIELD: {
-            if (v->op == XR_LIR_CLASS_FIELD && !xr_lir_class_payload(m, a, &a)) return false;
+            if (v->op == XR_LIR_CLASS_FIELD) a = xr_lir_field_host(m, a);
+            if (!a) return false;
             const XrLirRecordField *fields;
             uint32_t count;
             return xr_lir_aggregate_fields(m, a, &fields, &count) == XR_LIR_OK &&
@@ -493,7 +494,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE: {
             const XrLirRecordField *fields;
             uint32_t count;
-            if (!xr_lir_class_payload(m, a, &a) || xr_lir_aggregate_fields(m, a, &fields, &count) != XR_LIR_OK ||
+            a = xr_lir_field_host(m, a);
+            if (!a || xr_lir_aggregate_fields(m, a, &fields, &count) != XR_LIR_OK ||
                 v->bits >= count || !(fields[v->bits].flags & XR_LIR_RECORD_MUTABLE)) return false;
             const XrLirRecordField *field = &fields[v->bits];
             if (v->op == XR_LIR_CLASS_TAKE)
@@ -511,11 +513,13 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return true;
         }
         case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_FIXED_ARRAY_UPDATE: {
+            /* Behind a reference the element is read or replaced in place. */
+            XrLirType lent = xr_lir_inline_ref_payload(m, a);
             XrLirTypeView shape;
-            if (b != XR_LIR_I64 || xr_lir_type_view(m, a, &shape) != XR_LIR_OK ||
+            if (b != XR_LIR_I64 || xr_lir_type_view(m, lent ? lent : a, &shape) != XR_LIR_OK ||
                 shape.kind != XR_LIR_TYPE_FIXED_ARRAY) return false;
             if (v->op == XR_LIR_FIXED_ARRAY_GET) return v->type == shape.element;
-            return v->type == a && f->values[v->operands[2] - 1].type == shape.element;
+            return v->type == (lent ? XR_LIR_UNIT : a) && f->values[v->operands[2] - 1].type == shape.element;
         }
         case XR_LIR_SUM_NEW: {
             const XrLirRecordField *fields = NULL; uint32_t field_count = 0;
@@ -596,11 +600,11 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_lir_type_view(m, a, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_NULLABLE &&
                 v->type == (v->op == XR_LIR_NULLABLE_IS_SOME ? XR_LIR_I1 : shape.element);
         }
-        case XR_LIR_CLASS_CELL_DROP:
-            return v->type == XR_LIR_UNIT && xr_lir_class_ref_payload(m, a);
+        case XR_LIR_VALUE_CELL_DROP:
+            return v->type == XR_LIR_UNIT && xr_lir_value_ref_payload(m, a);
         case XR_LIR_CELL_NEW: {
-            if (xr_lir_class_ref_payload(m, v->type))
-                return a == xr_lir_class_ref_payload(m, v->type);
+            if (xr_lir_value_ref_payload(m, v->type))
+                return a == xr_lir_value_ref_payload(m, v->type);
             XrLirCellType cell;
             if (xr_lir_cell_type_view(m, v->type, &cell) == XR_LIR_OK)
                 return (cell.payload == XR_LIR_I64 || cell.payload == XR_LIR_MAP_STRING_I64) && a == cell.payload;
@@ -613,13 +617,13 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (v->type == XR_LIR_ARRAY_CELL && a == XR_LIR_ARRAY);
         }
         case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: {
-            if (v->op == XR_LIR_CELL_TAKE && !lir_cfg_cell(m, a) && !xr_lir_class_ref_payload(m, a)) return false;
+            if (v->op == XR_LIR_CELL_TAKE && !lir_cfg_cell(m, a) && !xr_lir_value_ref_payload(m, a)) return false;
             if (v->bits > 1) return false;
             XrLirCellType cell;
             if (xr_lir_cell_type_view(m, a, &cell) == XR_LIR_OK)
                 return (cell.payload == XR_LIR_I64 || cell.payload == XR_LIR_MAP_STRING_I64) && v->type == cell.payload;
-            XrLirType class = xr_lir_class_ref_payload(m, a);
-            if (class) return v->type == class;
+            XrLirType stored = xr_lir_value_ref_payload(m, a);
+            if (stored) return v->type == stored;
             return (v->type == XR_LIR_I64 && (a == XR_LIR_I64_CELL || a == XR_LIR_I64_REF)) ||
                 (v->type == XR_LIR_STRING && a == XR_LIR_STRING_CELL) ||
                 (v->type == XR_LIR_MAP_STRING_I64 && a == XR_LIR_MAP_STRING_I64_CELL) ||
@@ -633,9 +637,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             if (xr_lir_cell_type_view(m, a, &cell) == XR_LIR_OK)
                 return (cell.payload == XR_LIR_I64 || cell.payload == XR_LIR_MAP_STRING_I64) &&
                     b == cell.payload && v->type == XR_LIR_UNIT;
-            XrLirType class = xr_lir_class_ref_payload(m, a);
-            if (class) return b == class && v->type == XR_LIR_UNIT &&
-                (!f->values[v->operands[1] - 1].parameter || f->values[v->operands[1] - 1].block);
+            XrLirType stored = xr_lir_value_ref_payload(m, a);
+            if (stored) return b == stored && v->type == XR_LIR_UNIT && (!xr_lir_class_ref_payload(m, a) ||
+                !f->values[v->operands[1] - 1].parameter || f->values[v->operands[1] - 1].block);
             return v->type == XR_LIR_UNIT && (((a == XR_LIR_I64_CELL || a == XR_LIR_I64_REF) && b == XR_LIR_I64) ||
                 (a == XR_LIR_STRING_CELL && b == XR_LIR_STRING) ||
                 (a == XR_LIR_MAP_STRING_I64_CELL && b == XR_LIR_MAP_STRING_I64) ||
@@ -644,10 +648,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 (a == XR_LIR_SET_I64_CELL && b == XR_LIR_SET_I64) ||
                 (a == XR_LIR_ARRAY_CELL && b == XR_LIR_ARRAY));
         }
-        case XR_LIR_CLASS_REF_STATE: {
-            XrLirType class = xr_lir_class_ref_payload(m, v->type);
-            return class && a == XR_LIR_STATE_REF && f->values[v->operands[0] - 1].state_reference.mutable &&
-                f->values[v->operands[0] - 1].state_reference.payload == class;
+        case XR_LIR_VALUE_REF_STATE: {
+            XrLirType stored = xr_lir_value_ref_payload(m, v->type);
+            return stored && a == XR_LIR_STATE_REF && f->values[v->operands[0] - 1].state_reference.mutable &&
+                f->values[v->operands[0] - 1].state_reference.payload == stored;
         }
         case XR_LIR_SET_NEW:return v->type==XR_LIR_SET_I64;
         case XR_LIR_SET_LEN:return v->type==XR_LIR_I64 && a==XR_LIR_SET_I64;
@@ -1611,7 +1615,7 @@ static XrLirStatus lir_definitions(const XrLirModule *m, uint32_t index, uint8_t
         }
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
-            if (v->op == XR_LIR_CELL_NEW && b + 1 != f->entry && !xr_lir_class_ref_payload(m, v->type) &&
+            if (v->op == XR_LIR_CELL_NEW && b + 1 != f->entry && !xr_lir_value_ref_payload(m, v->type) &&
                 v->type != XR_LIR_I64_CELL && v->type != XR_LIR_ARRAY_CELL &&
                 v->type != XR_LIR_STRING_CELL && !xr_lir_map_local_cell(m, v->type) && v->type != XR_LIR_SET_I64_CELL &&
                 !xr_lir_cell_value_type(m,v->type,NULL))
@@ -2123,7 +2127,7 @@ static bool lir_test_deadline_paths(const XrLirFunctionData *f, const LirGraph *
 }
 
 static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f) {
-    if (xr_lir_class_ref_payload(m, f->result) ||
+    if (xr_lir_value_ref_payload(m, f->result) ||
         xr_lir_map_local_cell(m, f->result) ||
         f->result == XR_LIR_MAP_STRING_I64_REF || f->result == XR_LIR_SET_I64_CELL || f->result == XR_LIR_SET_I64_REF) return false;
     if (!f->name || !f->name_length || !xr_lir_internal_type_valid(m, f->result, true) ||
@@ -2173,6 +2177,8 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
             type == XR_LIR_MAP_JSON_CELL || xr_lir_local_map_binding_payload(m, type) ||
             (type == XR_LIR_I64_REF && f->kind != XR_LIR_FUNCTION_DEFINITION))
             return false;
+        if (xr_lir_inline_ref_payload(m, type) && (f->kind != XR_LIR_FUNCTION_DEFINITION ||
+            f->generator || f->initializer_module || m->state_entry == function)) return false;
         if (xr_lir_class_ref_payload(m, type) &&
             (++class_refs > 1 || f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
              f->generator || f->initializer_module || m->state_entry == function)) return false;

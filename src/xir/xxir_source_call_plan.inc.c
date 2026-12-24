@@ -263,7 +263,7 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
         return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"E0356: a ref argument must name a variable, a field or an element");
     SourceName *symbol=source_ref_binding(ctx,argument);
     if (!symbol) return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"E0356: ref argument does not name a binding");
-    if(!source_hir_reference(ctx,argument,symbol,root!=argument,"E0356: a ref argument must be a `var`, or a field or element of one"))return false;
+    if(!source_path_object(ctx,argument)&&!source_hir_reference(ctx,argument,symbol,root!=argument,"E0356: a ref argument must be a `var`, or a field or element of one"))return false;
     if (call->reference_receiver && !source_reference_disjoint(ctx,call->reference_receiver,argument)) return false;
     for (uint32_t earlier=0;earlier<index;++earlier) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

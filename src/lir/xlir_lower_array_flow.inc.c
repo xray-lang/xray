@@ -13,7 +13,7 @@
 static bool lower_grouped_operands(XrXirOp op) {
     return xr_xir_op_uses_operand_table(op);
 }
-static uint32_t lower_operand_count(const XrXirFunction *f, const XrXirInstruction *op) {
+static uint32_t lower_operand_count(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     static const uint8_t arity[] = {0,
 #define XR_XIR_OP(name, stages, rule, operands, edges, terminal) operands,
 #include "../xir/xxir_ops.def"
@@ -21,18 +21,18 @@ static uint32_t lower_operand_count(const XrXirFunction *f, const XrXirInstructi
     };
     if (op->op == XR_XIR_BORROW_END || xr_xir_op_borrows_binding(f, op)) return 0;
     return lower_grouped_operands(op->op) ? op->args[1] :
-        op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
+        op->op == XR_XIR_RETURN ? xr_xir_return_operands(c->source, f) : arity[op->op];
 }
 /* A reference to a whole binding names the binding. */
 static uint32_t lower_operand_at(const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
     return xr_xir_borrowed_binding(f, lower_grouped_operands(op->op) ? f->operands[op->args[0] + a] : op->args[a]);
 }
 /* An indirect call reads its function value as well as its operands. */
-static uint32_t lower_read_count(const XrXirFunction *f, const XrXirInstruction *op) {
-    return lower_operand_count(f, op) + (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT);
+static uint32_t lower_read_count(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    return lower_operand_count(c, f, op) + (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT);
 }
-static uint32_t lower_read_at(const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
-    return a < lower_operand_count(f, op) ? lower_operand_at(f, op, a) : (uint32_t)op->immediate;
+static uint32_t lower_read_at(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
+    return a < lower_operand_count(c, f, op) ? lower_operand_at(f, op, a) : (uint32_t)op->immediate;
 }
 /* A readonly view keeps the owner that its binding names at that moment. */
 static bool lower_borrows_owner(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
@@ -105,11 +105,11 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
         const XrXirBlock *block = &source->blocks[b];
         for (uint32_t i = block->first; i < block->first + block->count; ++i) {
             const XrXirInstruction *op = &source->instructions[i];
-            uint32_t count = lower_operand_count(source, op);
+            uint32_t count = lower_operand_count(f->owner, source, op);
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
                 uint32_t value = lower_operand_at(source, op, a);
-                if (f->promoted_arrays[value] && !lower_moved_ref_argument(c, source, op, value)) {
+                if (f->promoted_arrays[value]) {
                     bool callable = xr_xir_type_is_callable(c->source->types, lower_binding_contents(c, source, value));
                     if (lower_lent_binding(c, source, op, a) == value || lower_view_loan(f, op)) continue;
                     if (a || (!lower_state_read(source, op) && op->op != XR_XIR_RELEASE &&
@@ -203,7 +203,7 @@ static bool lower_buffer_pointer_liveness(LowerFunction *f, uint32_t block, uint
     if (!c->buffer_pointer || f->source->block_count <= 1) return true;
     const XrXirInstruction *op = &f->source->instructions[instruction];
     if (op->op == XR_XIR_PHI) return true;
-    for (uint32_t a = 0, count = lower_operand_count(f->source, op); a < count; ++a) {
+    for (uint32_t a = 0, count = lower_operand_count(f->owner, f->source, op); a < count; ++a) {
         uint32_t value = lower_operand_at(f->source, op, a);
         XrXirType type = xr_xir_operand_type(f->source, value);
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
@@ -246,10 +246,10 @@ static bool lower_array_flow_values(LowerFunction *f) {
             lower_buffer_pointer_inventory(f, op);
             if (op->op == XR_XIR_LOCAL_UNINIT && lower_array_element(c, op->type))
                 f->array_places[result] = f->cell_for[result];
-            uint32_t count = lower_read_count(source, op);
+            uint32_t count = lower_read_count(f->owner, source, op);
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
-                uint32_t value = lower_object_use(source, op, lower_read_at(source, op, a));
+                uint32_t value = lower_object_use(source, op, lower_read_at(f->owner, source, op, a));
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
                 if (f->value_blocks[value] == use_block || (parameter && !use_block)) continue;
@@ -267,7 +267,8 @@ static bool lower_array_flow_values(LowerFunction *f) {
                      definition->op == XR_XIR_OBJECT_PLACE || xr_xir_op_is_projection(definition->op) ||
                      definition->op == XR_XIR_LOCAL_UNINIT ||
                      /* A method that is called at once makes no function value. */
-                     definition->op == XR_XIR_CLASS_METHOD_REF))) continue;
+                     (definition->op == XR_XIR_CLASS_METHOD_REF &&
+                        !lower_class_call(c, c->function, value - source->parameter_count))))) continue;
                 bool cell = lower_owned_cell(c, c->function, value);
                 uint32_t root = cell ? lower_captured_cell(source, value) : value;
                 if (cell && root < source->parameter_count) continue;
@@ -293,10 +294,10 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     uint32_t result = source->parameter_count + i;
     if (f->array_values[result] != UINT32_MAX)
         f->define[(size_t)b * f->cell_count + f->array_values[result]] = 1;
-    uint32_t count = lower_read_count(source, op);
+    uint32_t count = lower_read_count(f->owner, source, op);
     for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
          a += op->op == XR_XIR_PHI ? 2u : 1u) {
-        uint32_t value = lower_object_use(source, op, lower_read_at(source, op, a));
+        uint32_t value = lower_object_use(source, op, lower_read_at(f->owner, source, op, a));
         uint32_t block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
         uint32_t cell = f->array_values[value];
         if (cell != UINT32_MAX && f->value_blocks[value] != block)

@@ -9,6 +9,7 @@
 static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value) {
     const XrLirHomeBinding *binding=rbc_value_binding(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
+    if (binding && binding->inline_value) return rbc_value_lent_valid(module, code, function, value);
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
     bool record_map = kind == XRT_VALUE_MAP_STRING_RECORD;
     bool leaf_map = kind == XRT_VALUE_MAP_STRING_STRING ||
@@ -230,6 +231,7 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
         return a.operation==XR_RBC_VALUE_BINDING_WRITE && !a.result &&
             rbc_value_scalar(code,function,a.other,XR_RBC_BITS);
     }
+    if (binding && binding->inline_value) return rbc_value_lent_access_valid(module, code, function, a);
     if (!rbc_value_binding_valid(module,code,function,value)) return false;
     XrtValueKind type = rbc_value_kind(module,code,value);
     bool string = type == XRT_VALUE_STRING;
@@ -335,7 +337,7 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     XrtValueKind kind = row->kind;
     bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1) ||
         xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, element - 1) ||
-        xrt_value_image_nullable_array_element(image, element - 1);
+        xrt_value_image_nullable_array_element(image, element - 1) || xrt_value_image_function(row);
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     bool scalar_map = xrt_value_kind_is_scalar_map(kind);
     bool nested = xrt_value_image_nested_array_element(image, element - 1);

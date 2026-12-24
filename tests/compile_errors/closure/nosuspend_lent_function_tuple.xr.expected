@@ -1,0 +1,2 @@
+--> 13:5
+a nosuspend function must not suspend: `probe`, which calls a function value that may suspend

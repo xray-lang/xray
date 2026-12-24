@@ -64,6 +64,14 @@ export fn shift<T>(xs: ref Array<T>) -> T? {
     return first
 }
 
+// Both indices are checked before either element changes.
+export fn swap<T>(xs: ref Array<T>, i: i64, j: i64) -> () {
+    const first = xs[i]
+    const second = xs[j]
+    xs[i] = second
+    xs[j] = first
+}
+
 export fn find<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> T? {
     for (i in 0..len(xs)) {
         const item = xs[i]

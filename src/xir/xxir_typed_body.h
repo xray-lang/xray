@@ -84,9 +84,8 @@ typedef struct XrXirTypedBindingUseInput {
     XrXirTypedBodyScope scope;
     XrXirTypedBodyOrigin origin;
     XrXirTypedBindingUseKind kind;
-    XrXirType value,root_type;
+    XrXirType value;
     uint32_t value_id;
-    bool projected;
     const char *type_failure;
 } XrXirTypedBindingUseInput;
 typedef enum XrXirTypedBindingRoute {
@@ -128,7 +127,7 @@ typedef struct XrXirTypedBodyDeclarations {
     XrHirItems *const *items;
 } XrXirTypedBodyDeclarations;
 typedef enum XrXirTypedPlaceKind {
-    XR_XIR_TYPED_PLACE_ROOT,XR_XIR_TYPED_PLACE_BORROW_ROOT,XR_XIR_TYPED_PLACE_TEMPORARY,XR_XIR_TYPED_PLACE_MEMBER,XR_XIR_TYPED_PLACE_CONSTRUCTOR,
+    XR_XIR_TYPED_PLACE_ROOT,XR_XIR_TYPED_PLACE_OBJECT,XR_XIR_TYPED_PLACE_BORROW_ROOT,XR_XIR_TYPED_PLACE_TEMPORARY,XR_XIR_TYPED_PLACE_MEMBER,XR_XIR_TYPED_PLACE_CONSTRUCTOR,
     XR_XIR_TYPED_PLACE_ROUTE,XR_XIR_TYPED_PLACE_FIELD,XR_XIR_TYPED_PLACE_UNWRAP,XR_XIR_TYPED_PLACE_INDEX,XR_XIR_TYPED_PLACE_INDEX_READ,XR_XIR_TYPED_PLACE_INDEX_WRITE,XR_XIR_TYPED_PLACE_SHAPE,XR_XIR_TYPED_PLACE_ARRAY_SHAPE,XR_XIR_TYPED_PLACE_FIELD_BASE,XR_XIR_TYPED_PLACE_REF_LEAF,
     XR_XIR_TYPED_PLACE_SELECT,XR_XIR_TYPED_PLACE_RESOLVED_FIELD,XR_XIR_TYPED_PLACE_READ,XR_XIR_TYPED_PLACE_WRITE,XR_XIR_TYPED_PLACE_REFERENCE
 } XrXirTypedPlaceKind;
@@ -141,7 +140,7 @@ typedef struct XrXirTypedPlaceInput {
     XrXirTypedPlaceKind kind;
     XrXirType type,key,value;
     uint32_t field,access,selector,base,value_id;
-    bool reference,narrowed,projected;
+    bool reference;
     const char *failure;
 } XrXirTypedPlaceInput;
 typedef struct XrXirTypedPlaceAction {

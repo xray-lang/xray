@@ -1,0 +1,11 @@
+class Box { b: Array<i64> = [1] }
+fn main() {
+    const boxes = [Box(), Box()]
+    for (i in 0..2) {
+        const v: Slice<i64> = boxes[i].b[:]
+        const j = 1 - i
+        boxes[j].b.push(3)
+        print(len(v))
+    }
+}
+main()
