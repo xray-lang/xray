@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -112,6 +113,29 @@ XRAY_API void *xrt_native_wait_spill(size_t frame_size, XrtNativeWait *, uint32_
  * out-of-range value. Conversion back to uint64_t recovers the same number. */
 static inline int64_t xrt_task_scalar_from_u64(uint64_t value) {
     return value <= INT64_MAX ? (int64_t)value : -1 - (int64_t)(UINT64_MAX - value);
+}
+/* A step result and a channel message carry any scalar as one word. A real
+ * travels as its bits. */
+static inline int64_t xrt_task_f64_word(double value) {
+    int64_t word;
+    memcpy(&word, &value, sizeof(word));
+    return word;
+}
+static inline double xrt_task_word_f64(int64_t word) {
+    double value;
+    memcpy(&value, &word, sizeof(value));
+    return value;
+}
+static inline int64_t xrt_task_f32_word(float value) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return (int64_t)bits;
+}
+static inline float xrt_task_word_f32(int64_t word) {
+    uint32_t bits = (uint32_t)word;
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
 }
 typedef struct XrtTaskScope XrtTaskScope;
 /* How the body left. Only a normal exit lets its members run to their end;
