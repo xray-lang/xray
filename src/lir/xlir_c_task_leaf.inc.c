@@ -58,6 +58,7 @@ static void c_compact_leaf_value(LirC *c, uint32_t id) {
 static void c_compact_leaf_scalar(LirC *c, const XrLirInstructionView *v, int indent) {
     c_format(c, "%*s%s v%" PRIu32 " = ", indent, "", c_type(c, v->type), v->result);
     if (v->op == XR_LIR_CONST) c_integer_literal(c, v->type, v->bits);
+    else if (v->op == XR_LIR_ICMP && v->operands[0] == v->operands[1]) c_text(c, c_itself(v));
     else if (v->op == XR_LIR_ICMP) {
         c_compact_leaf_value(c, v->operands[0]);
         c_format(c, " %s ", c_predicates[v->predicate]);

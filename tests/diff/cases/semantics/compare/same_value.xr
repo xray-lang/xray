@@ -1,0 +1,42 @@
+// A value compared with itself. Only a NaN differs from itself.
+fn whole(n: i64) -> string {
+    if (n != n) { return "no" }
+    var kinds = 0
+    if (n <= n) { kinds += 1 }
+    if (n >= n) { kinds += 1 }
+    if (n < n || n > n) { kinds += 10 }
+    return "${n == n} ${kinds}"
+}
+fn narrow(n: u8, flag: bool) -> bool {
+    const m = n
+    return m == n && !(m < n) && flag == flag
+}
+fn fraction(x: f64) -> string { return "${x == x} ${x != x} ${x <= x}" }
+fn small(x: f32) -> bool { return x == x }
+fn text(s: string) -> bool {
+    const t = s
+    return t == s
+}
+fn step(n: i64) -> i64 {
+    if (n == n) { return n + 1 }
+    return 0
+}
+fn leaf(n: i64) -> i64 { return n > n ? 0 : n * 2 }
+fn loops(n: i64) -> i64 {
+    var i = 0
+    while (i == i) {
+        i += 1
+        if (i >= n) { break }
+    }
+    return i
+}
+
+print(whole(4), narrow(200, false), text("a"))
+print(fraction(1.5), fraction(0.0 / 0.0), small(2.5))
+print([1, 2, 3].map(step), [3, 1].map(n => n != n ? 9 : n), loops(3))
+const job = go leaf(21)
+print(await job)
+var top = 7
+print(top == top, top < top)
+top += 1
+if (top >= top) { print("same") }

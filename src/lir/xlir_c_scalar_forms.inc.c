@@ -39,6 +39,25 @@ static uint32_t c_alias_root(const uint32_t *aliases, uint32_t id) {
     while (aliases[id]) id = aliases[id];
     return id;
 }
+/* Whether an integer comparison names one value twice, whose result is then
+ * known. C compilers refuse to compare a variable with itself. */
+static bool c_compares_itself(const LirC *c, const XrLirInstructionView *compare) {
+    const uint32_t *aliases = c->aliases;
+    const uint32_t left = compare->operands[0], right = compare->operands[1];
+    return (aliases && aliases[left] ? aliases[left] : left) == (aliases && aliases[right] ? aliases[right] : right);
+}
+static const char *c_itself(const XrLirInstructionView *compare) {
+    return compare->predicate == XR_LIR_EQ || compare->predicate == XR_LIR_LE || compare->predicate == XR_LIR_GE ? "1" : "0";
+}
+static void c_comparison(LirC *c, const XrLirInstructionView *compare) {
+    if (c_compares_itself(c, compare)) {
+        c_text(c, c_itself(compare));
+        return;
+    }
+    c_value(c, compare->operands[0]);
+    c_format(c, " %s ", c_predicates[compare->predicate]);
+    c_value(c, compare->operands[1]);
+}
 /* An edge that moves an owner runs as one runtime transaction, which
  * publishes the scalar parameters of its target itself. */
 static void c_scalar_forms_owned_entries(LirC *c, uint8_t *never) {
@@ -165,7 +184,7 @@ static bool c_scalar_forms(LirC *c) {
         xr_lir_instruction_view(c->request->module, at, view.instruction_count - 2, &compare);
         xr_lir_instruction_view(c->request->module, at, view.instruction_count - 1, &branch);
         if (branch.op != XR_LIR_CONDBR || compare.op != XR_LIR_ICMP || branch.operands[0] != compare.result ||
-            scan.uses[compare.result] != 1 || !c_plain_integer(c, compare.result) ||
+            scan.uses[compare.result] != 1 || c_compares_itself(c, &compare) || !c_plain_integer(c, compare.result) ||
             !c_plain_integer(c, compare.operands[0]) || !c_plain_integer(c, compare.operands[1])) continue;
         XR_DCHECK(compare.predicate >= XR_LIR_EQ &&
             (size_t)compare.predicate < sizeof(c_predicates) / sizeof(c_predicates[0]) && c_predicates[compare.predicate],
@@ -188,9 +207,7 @@ static void c_condition(LirC *c, uint32_t id, bool negate) {
         xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], id);
     XR_CHECK(compare && compare->op == XR_LIR_ICMP, "a branch test names its comparison");
     if (negate) c_text(c, "(");
-    c_value(c, compare->operands[0]);
-    c_format(c, " %s ", c_predicates[compare->predicate]);
-    c_value(c, compare->operands[1]);
+    c_comparison(c, compare);
     if (negate) c_text(c, ")");
 }
 /* An integer constant written as itself, reconstructed here so the host
