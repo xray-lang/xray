@@ -588,6 +588,11 @@ static XrtArrayItem scalar_item(XrtBackingArrayKind kind, uint64_t bits) {
     else if (kind == XRT_BACKING_ARRAY_U32) item.value.u32 = (uint32_t)bits;
     else if (kind == XRT_BACKING_ARRAY_F64) memcpy(&item.value.f64, &bits, sizeof(bits));
     else if (kind == XRT_BACKING_ARRAY_RUNE) item.value.rune = bits;
+    else if (kind == XRT_BACKING_ARRAY_I8) item.value.i8 = (int8_t)bits;
+    else if (kind == XRT_BACKING_ARRAY_I16) item.value.i16 = (int16_t)bits;
+    else if (kind == XRT_BACKING_ARRAY_U16) item.value.u16 = (uint16_t)bits;
+    else if (kind == XRT_BACKING_ARRAY_I32) item.value.i32 = (int32_t)bits;
+    else if (kind == XRT_BACKING_ARRAY_F32) item.value.f32 = (float)(int64_t)bits;
     else item.value.u64 = bits;
     return item;
 }
@@ -952,6 +957,11 @@ static void repeat_and_get(void) {
             else if (kind == XRT_BACKING_ARRAY_BOOL) CHECK(item.value.u8 == 1);
             else if (kind == XRT_BACKING_ARRAY_F64) CHECK(!memcmp(&item.value.f64, &fill.value.f64, sizeof(double)));
             else if (kind == XRT_BACKING_ARRAY_RUNE) CHECK(item.value.rune == fill.value.rune);
+            else if (kind == XRT_BACKING_ARRAY_I8) CHECK(item.value.i8 == -1);
+            else if (kind == XRT_BACKING_ARRAY_I16) CHECK(item.value.i16 == -1);
+            else if (kind == XRT_BACKING_ARRAY_U16) CHECK(item.value.u16 == UINT16_MAX);
+            else if (kind == XRT_BACKING_ARRAY_I32) CHECK(item.value.i32 == -1);
+            else if (kind == XRT_BACKING_ARRAY_F32) CHECK(item.value.f32 == -1.0f);
             else CHECK(item.value.u64 == UINT64_MAX);
         }
         XrtArrayItem unchanged = scalar_item(XRT_BACKING_ARRAY_U64, 37);
@@ -993,7 +1003,19 @@ static void array_displays(void) {
         "[\"a\"b\\c\n\", \"\344\275\240\345\245\275\360\237\214\215\"]",
         "[0, 255]", "[9223372036854775808, 18446744073709551615]", "[-0.0, 2.25]", "[false, true]",
         [XRT_BACKING_ARRAY_U32] = "[2147483648, 4294967295]",
-        [XRT_BACKING_ARRAY_RUNE] = NULL
+        [XRT_BACKING_ARRAY_RUNE] = NULL,
+        [XRT_BACKING_ARRAY_I8] = "[-128, 127]", [XRT_BACKING_ARRAY_I16] = "[-32768, 32767]",
+        [XRT_BACKING_ARRAY_U16] = "[0, 65535]", [XRT_BACKING_ARRAY_I32] = "[-2147483648, 2147483647]",
+        [XRT_BACKING_ARRAY_F32] = "[-0.0, 0.1]"
+    };
+    static const int8_t bytes[] = {INT8_MIN, INT8_MAX};
+    static const int16_t shorts[] = {INT16_MIN, INT16_MAX};
+    static const uint16_t unsigned_shorts[] = {0, UINT16_MAX};
+    static const int32_t words[] = {INT32_MIN, INT32_MAX};
+    static const float singles[] = {-0.0f, 0.1f};
+    static const void *const narrow[] = {
+        [XRT_BACKING_ARRAY_I8] = bytes, [XRT_BACKING_ARRAY_I16] = shorts, [XRT_BACKING_ARRAY_U16] = unsigned_shorts,
+        [XRT_BACKING_ARRAY_I32] = words, [XRT_BACKING_ARRAY_F32] = singles
     };
     _Static_assert(sizeof(expected) / sizeof(*expected) == XRT_BACKING_ARRAY_COUNT,
         "cover all scalar Array backing families");
@@ -1023,6 +1045,8 @@ static void array_displays(void) {
         } else if (kind == XRT_BACKING_ARRAY_BOOL) {
             const uint8_t values[] = {0, 1};
             OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_bool_create(&fixture.types, values, 2, 2, &slot_out)));
+        } else if (narrow[family]) {
+            OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_values_create(&fixture.types, kind, narrow[family], 2, &slot_out)));
         } else {
             const uint64_t values[] = {UINT64_C(1) << 63, UINT64_MAX};
             OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_u64_create(&fixture.types, values, 2, 2, &slot_out)));

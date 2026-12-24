@@ -1,0 +1,56 @@
+// An Array of narrow numbers that may be missing, and one whose elements may be.
+struct Holder {
+    rows: Array<i16>?
+    weights: Array<f32>?
+}
+fn rowsOf(kind: i64) -> Array<i32>? {
+    if (kind == 0) { return null }
+    return [kind as i32, -7]
+}
+fn size(rows: Array<i32>?) -> i64 { return rows == null ? -1 : len(rows) }
+fn letters(text: string) -> Array<rune>? {
+    var out: Array<rune> = []
+    for (letter in text.runes()) { out.push(letter) }
+    return len(out) == 0 ? null : out
+}
+fn pair(kind: i64) -> (Array<i8>, Array<u32>?) { return ([kind as i8, -1], kind == 0 ? null : [kind as u32]) }
+
+fn optionalArrays() {
+    print(size(rowsOf(0)), size(rowsOf(4)), (rowsOf(4) ?? [])[1], len(rowsOf(0) ?? [1, 2, 3]))
+    var holder = Holder{ rows: null, weights: [0.5] }
+    print(holder.rows == null, len(holder.weights ?? []))
+    const first = holder
+    holder.rows = [3, 4]
+    holder.weights = null
+    print((holder.rows ?? [])[1], holder.weights == null, first.rows == null, (first.weights ?? [])[0])
+    const some = letters("añ")
+    if (some != null) { print(len(some), some[1], some[0]) }
+    print(letters("") == null)
+    const (left, right) = pair(0)
+    const (_, other) = pair(9)
+    print(left, right == null, (other ?? [])[0])
+    var all: Array<Array<u16>?> = [null, [1, 2]]
+    all[0] = [60000]
+    all[1] = null
+    print((all[0] ?? [])[0], all[1] == null)
+}
+
+fn optionalElements() {
+    var rows: Array<i32?> = [1, null]
+    rows[0] = null
+    rows[1] = -9
+    rows.push(8)
+    print(rows[0] == null, rows[1] ?? 0, rows[2] ?? 0, len(rows))
+    var rates: Array<f32?> = [null, 2.5]
+    rates[0] = -0.5
+    print(rates[0] ?? 0.0, rates[1] ?? 0.0)
+    var small: Array<i8?> = [null, -128]
+    var marks: Array<rune?> = ['x', null]
+    print(small[0] ?? 1, small[1] ?? 1, marks[0] ?? 'n', marks[1] ?? 'n')
+    const again: Array<i32?> = [null, -9, 8]
+    const letters: Array<rune?> = ['x', 'n']
+    print(rows == again, marks == letters, small != small)
+}
+
+optionalArrays()
+optionalElements()

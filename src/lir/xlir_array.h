@@ -31,15 +31,25 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_FILL /* What PARALLEL_FILL does. No intrinsic does it. */
 } XrLirArrayOperation;
 
-/* Compact Bool and Rune elements keep their exact type through scalar accesses. */
+/* Compact elements keep their exact type through scalar accesses. */
+static inline bool xr_lir_compact_array_element(XrLirType element) {
+    return element == XR_LIR_I1 || element == XR_LIR_RUNE || element == XR_LIR_I8 || element == XR_LIR_I16 ||
+        element == XR_LIR_U16 || element == XR_LIR_I32 || element == XR_LIR_F32;
+}
 static inline bool xr_lir_compact_array_operation(XrLirType element, XrLirArrayOperation operation) {
-    if (element != XR_LIR_I1 && element != XR_LIR_RUNE) return false;
-    if (operation == XR_LIR_ARRAY_OP_DISPLAY) return element == XR_LIR_I1;
+    if (!xr_lir_compact_array_element(element)) return false;
+    if (operation == XR_LIR_ARRAY_OP_DISPLAY) return element != XR_LIR_RUNE;
     return operation == XR_LIR_ARRAY_OP_NEW || operation == XR_LIR_ARRAY_OP_LEN ||
         operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_SET ||
         operation == XR_LIR_ARRAY_OP_PUSH || operation == XR_LIR_ARRAY_OP_REPEAT ||
         operation == XR_LIR_ARRAY_OP_CAPACITY || operation == XR_LIR_ARRAY_OP_RESERVE ||
         operation == XR_LIR_ARRAY_OP_WITH_CAPACITY || operation == XR_LIR_ARRAY_OP_CUT;
+}
+
+/* An inline element has rows for these operations only where the source uses them. */
+static inline bool xr_lir_inline_array_requested(XrLirArrayOperation operation) {
+    return operation == XR_LIR_ARRAY_OP_REPEAT || operation == XR_LIR_ARRAY_OP_CAPACITY ||
+        operation == XR_LIR_ARRAY_OP_RESERVE || operation == XR_LIR_ARRAY_OP_WITH_CAPACITY;
 }
 
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {

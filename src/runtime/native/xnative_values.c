@@ -1709,19 +1709,8 @@ static XR_AINLINE XrtManagedStatus native_array_create(const XrtArrayInput *inpu
     XRT_PROVEN(input, "generated Array literals pass their input");
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id),&types);
     XrtManagedHeader *made = NULL;
-    if (status == XRT_MANAGED_OK) {
-        switch (input->kind) {
-        case XRT_BACKING_ARRAY_I64: status=xrt_array_backing_i64_create(types,input->values,input->count,input->count,&made); break;
-        case XRT_BACKING_ARRAY_STRING: status=xrt_array_backing_string_create(types,input->values,input->count,input->count,&made); break;
-        case XRT_BACKING_ARRAY_U8: status=xrt_array_backing_u8_create(types,input->values,input->count,input->count,&made); break;
-        case XRT_BACKING_ARRAY_U64: status=xrt_array_backing_u64_create(types,input->values,input->count,input->count,&made); break;
-        case XRT_BACKING_ARRAY_U32: status=xrt_array_backing_u32_create(types,input->values,input->count,input->count,&made); break;
-        case XRT_BACKING_ARRAY_F64: status=xrt_array_backing_f64_create(types,input->values,input->count,input->count,&made); break;
-        case XRT_BACKING_ARRAY_BOOL: status=xrt_array_backing_bool_create(types,input->values,input->count,input->count,&made); break;
-        case XRT_BACKING_ARRAY_RUNE: status=xrt_array_backing_rune_create(types,input->values,input->count,input->count,&made); break;
-        default: XRT_PROVEN(false, "an Array literal names a scalar backing family"); XR_UNREACHABLE();
-        }
-    }
+    if (status == XRT_MANAGED_OK)
+        status = xrt_array_backing_values_create(types, input->kind, input->values, input->count, &made);
     *out = made;
     return status;
 }
@@ -1745,6 +1734,30 @@ XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *item, int
     native_status_failure(native_array_repeat(item, length, source_id, &made), source_id);
     return made;
 }
+XRAY_API XrtManagedHeader *xrt_native_array_inline_repeat(const XrtValueImage *image, uint32_t type,
+    const void *row, int64_t length, uint32_t source) {
+    native_status_length(length, source);
+    XrtManagedHeader *made = NULL;
+    native_status_failure(xrt_array_backing_inline_repeat_create(
+        native_inline_array(xrt_exec_current(), image, type, source).ops, row, length, &made), source);
+    return made;
+}
+XRAY_API XrtManagedHeader *xrt_native_array_inline_with_capacity(const XrtValueImage *image, uint32_t type,
+    int64_t capacity, uint32_t source) {
+    native_status_length(capacity, source);
+    XrtManagedHeader *made = NULL;
+    native_status_failure((uint64_t)capacity > SIZE_MAX ? XRT_MANAGED_OVERFLOW : xrt_array_backing_inline_create(
+        native_inline_array(xrt_exec_current(), image, type, source).ops, NULL, 0, (size_t)capacity, &made), source);
+    return made;
+}
+XRAY_API XrtManagedHeader *xrt_native_array_inline_reserve(const XrtValueImage *image, uint32_t type,
+    const XrtManagedHeader *array, int64_t capacity, uint32_t source) {
+    native_status_length(capacity, source);
+    XrtManagedHeader *made = NULL;
+    native_status_failure(xrt_array_backing_inline_reserve_create(
+        native_inline_array(xrt_exec_current(), image, type, source).ops, array, capacity, &made), source);
+    return made;
+}
 static XR_AINLINE XrtManagedStatus native_array_with_capacity(XrtBackingArrayKind kind, int64_t capacity,
     uint32_t source_id, XrtManagedHeader **made) {
     const XrtBackingTypes *types = NULL;
@@ -1758,15 +1771,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind ki
     XrtManagedHeader *made = NULL;
     native_status_length(capacity, source_id);
     native_status_failure(native_array_with_capacity(kind, capacity, source_id, &made), source_id);
-    return made;
-}
-XRAY_API XrtManagedHeader *xrt_native_array_inline_with_capacity(const XrtValueImage *image, uint32_t type,
-    int64_t capacity, uint32_t source_id) {
-    XrtManagedHeader *made = NULL;
-    native_status_length(capacity, source_id);
-    XrtBoundInlineArray binding = native_inline_array(xrt_exec_current(), image, type, source_id);
-    native_status_failure((uint64_t)capacity > SIZE_MAX ? XRT_MANAGED_OVERFLOW :
-        xrt_array_backing_inline_create(binding.ops, NULL, 0, (size_t)capacity, &made), source_id);
     return made;
 }
 XRAY_API XrtManagedHeader *xrt_native_string_copy_bytes(const XrtStringBacking *string, uint32_t source_id) {

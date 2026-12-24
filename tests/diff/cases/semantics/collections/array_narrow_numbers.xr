@@ -1,0 +1,124 @@
+// An Array of a narrow number type stores each element in that width. Reads
+// give back the sign and the value, and every member works as for i64.
+struct Sample {
+    rows: Array<i16>
+    weights: Array<f32>
+}
+class Track {
+    points: Array<i32>
+    init(points: Array<i32>) { this.points = points }
+    sum() -> i64 {
+        var total = 0
+        for (point in this.points) { total += point }
+        return total
+    }
+}
+
+fn signed() {
+    var small: Array<i8> = [-128, 0, 127]
+    small.push(-1)
+    small[1] = small[0] + 72
+    print(small, small[0], small[1], small[3], len(small))
+    var middle: Array<i16> = [-32768, 32767]
+    middle[1] = -2
+    print(middle, middle.contains(-2), middle.indexOf(-2))
+    var wide: Array<i32> = [-2147483648, 2147483647]
+    wide.push(5)
+    var total = 0
+    for (value in wide) { total += value }
+    print(wide, total)
+}
+
+fn unsigned() {
+    var ports: Array<u16> = [0, 65535]
+    ports.push(40000)
+    const before = ports
+    ports[0] = 1
+    print(ports, before, ports[1] as i64 + 1)
+    print(ports == before, before != ports)
+}
+
+fn floats() {
+    var weights: Array<f32> = [0.1, 1.5]
+    weights.push(-2.25)
+    print(weights, weights[0] as f64 == 0.1, weights[2])
+    const nan = 0.0 / 0.0
+    const odd: Array<f32> = [nan as f32]
+    const zero: Array<f32> = [0.0]
+    const minus: Array<f32> = [-0.0]
+    print(odd == odd, zero == minus, minus)
+}
+
+fn members() {
+    var all: Array<i32> = [5, -3, 9, 1]
+    all.sort()
+    print(all, all.map((value) => value * 2), all.filter((value) => value > 0))
+    all.reverse()
+    print(all.reduce((sum, value) => sum + value, 0 as i32), all.pop(), all.shift(), all)
+    all.unshift(7)
+    all.fill(4, 1, 2)
+    print(all, all.concat([8]), all.join("+"))
+    var room = Array<i16>.withCapacity(10)
+    room.push(3)
+    room.reserve(100)
+    print(room, room.capacity >= 100)
+    print(Array<i8>(3, -7), Array<u16>(2, 60000), Array<f32>(2, 0.5), Array<i32>(0, 1))
+}
+
+fn parts() {
+    var sample = Sample{ rows: [1, -1], weights: [] }
+    const first = sample
+    sample.rows.push(-300)
+    sample.weights.push(0.25)
+    print(sample.rows, sample.weights, first.rows, len(first.weights))
+    const track = Track([10, -20])
+    track.points.push(30)
+    track.points[0] = 11
+    print(track.sum(), track.points)
+    var grid: Array<Array<i16>> = [[1], [2, -3]]
+    grid[0].push(-4)
+    grid[1][1] = 6
+    const same: Array<i16> = [1, -4]
+    print(grid[0], grid[1], grid[0] == same, grid[1] == same)
+}
+
+fn raise(rows: ref Array<i32>, by: i32) {
+    for (i in 0..len(rows)) { rows[i] = rows[i] + by }
+    rows.push(by)
+}
+fn made(count: i64) -> Array<f32> {
+    var out: Array<f32> = []
+    for (i in 0..count) { out.push(i as f32 / 2.0) }
+    return out
+}
+fn work(rows: Array<i16>) -> Array<i16> {
+    var out = rows
+    out.push(len(rows) as i16)
+    return out
+}
+
+fn total(rows: Array<i16>) -> i64 {
+    var sum = 0
+    for (row in rows) { sum += row }
+    return sum
+}
+
+fn passing() {
+    var rows: Array<i32> = [1, 2]
+    raise(ref rows, -5)
+    print(rows, made(3))
+    const apply: fn(Array<i16>) -> Array<i16> = (rows: Array<i16>) => work(rows)
+    print(apply([4, -4]))
+    const task = go total([9, -20])
+    print(await task)
+    const kept: Array<i32> = [3, -3]
+    const pick = (at: i64) => kept[at]
+    print(pick(0), pick(1))
+}
+
+signed()
+unsigned()
+floats()
+members()
+parts()
+passing()

@@ -687,24 +687,11 @@ static bool error_leaf(const XrtErrorWalk *walk,const XrtValueImageType *type,co
     return xr_value_format_value((XrValueFormatReader){&view,error_view_read,NULL},(XrValueFormatNode){0},walk->sink,1);
 }
 
-static XrtValueKind error_array_leaf(XrtValueKind kind) {
-    switch (kind) {
-    case XRT_VALUE_ARRAY_I64: return XRT_VALUE_I64;
-    case XRT_VALUE_ARRAY_STRING: return XRT_VALUE_STRING;
-    case XRT_VALUE_ARRAY_U8: return XRT_VALUE_U8;
-    case XRT_VALUE_ARRAY_U64: return XRT_VALUE_U64;
-    case XRT_VALUE_ARRAY_F64: return XRT_VALUE_F64;
-    case XRT_VALUE_ARRAY_BOOL: return XRT_VALUE_BOOL;
-    case XRT_VALUE_ARRAY_RUNE: return XRT_VALUE_RUNE;
-    case XRT_VALUE_ARRAY_U32: return XRT_VALUE_U32;
-    default: return XRT_VALUE_KIND_COUNT;
-    }
-}
-
 /* Each element shown reads the names of the element type again. */
 static bool error_array(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t id,const uint8_t *value,int depth) {
     const XrtValueImageType *row=&walk->image->types[id-1];
-    XrtValueImageType leaf={.kind=error_array_leaf(row->kind)};
+    const XrtBackingArrayKind packed=xrt_backing_array_kind_from_value(row->kind);
+    XrtValueImageType leaf={.kind=xrt_backing_array_element_kind(packed)};
     XrPodLayout layout={.size=sizeof(XrtStringBacking *)};
     if (row->kind==XRT_VALUE_ARRAY_INLINE) {
         if (!row->element || row->element>=id) return false;
@@ -713,11 +700,14 @@ static bool error_array(XrtErrorCursor *cursor,const XrtErrorWalk *walk,uint32_t
     const XrtArrayBacking *array=NULL;
     if (value) memcpy(&array,value,sizeof(array));
     int64_t count=array ? (int64_t)array->length : 0,shown=xr_value_format_limit_count(count);
-    const size_t stride=row->kind==XRT_VALUE_ARRAY_INLINE ? walk->image->types[row->element-1].size : leaf.size;
+    const size_t stride=row->kind==XRT_VALUE_ARRAY_INLINE ? walk->image->types[row->element-1].size :
+        xrt_backing_array_stride(packed);
     const XrtErrorCursor names=*cursor;
     if (value && !xr_value_format_text(walk->sink,"[")) return false;
     for (int64_t n=0;n<shown;++n) {
         const uint8_t *at=array->elements+(size_t)n*stride;
+        uint64_t rune;
+        if (packed==XRT_BACKING_ARRAY_RUNE) { rune=error_scalar_bits(at,(uint32_t)stride); at=(const uint8_t *)&rune; }
         *cursor=names;
         if ((n && !xr_value_format_text(walk->sink,", ")) || !(row->kind==XRT_VALUE_ARRAY_INLINE ?
                 error_value(cursor,walk,row->element,at,depth+1) : error_leaf(walk,&leaf,at))) return false;

@@ -335,7 +335,8 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
                 if (environment->size>*snapshots) *snapshots=environment->size;
             }
         }
-        if ((access.operation==XR_RBC_VALUE_ARRAY && access.index==XR_LIR_ARRAY_OP_NEW) ||
+        if ((access.operation==XR_RBC_VALUE_ARRAY &&
+                (access.index==XR_LIR_ARRAY_OP_NEW || access.index==XR_LIR_ARRAY_OP_REPEAT)) ||
             (access.operation==XR_RBC_VALUE_MAP && access.index==XR_LIR_MAP_OP_NEW)) {
             size_t count=access.count, stride=8;
             const XrLirValueHome *home=rbc_value_home(code,access.result);
@@ -2684,10 +2685,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_array_get_step(const XrRbcModule *module, 
     } else if (status == XRT_MANAGED_OK) {
         XrRbcRegister *output = rbc_value_register(stack, activation, access->result);
         if (!output) status = XRT_MANAGED_ARGUMENT;
-        else if (kind == XRT_BACKING_ARRAY_F64) memcpy(&output->bits, &item.value.f64, sizeof(item.value.f64));
-        else if (kind == XRT_BACKING_ARRAY_BOOL || kind == XRT_BACKING_ARRAY_U8) output->bits = item.value.u8;
-        else if (kind == XRT_BACKING_ARRAY_U32) output->bits = item.value.u32;
-        else output->bits = kind == XRT_BACKING_ARRAY_U64 ? item.value.u64 : (uint64_t)item.value.i64;
+        else output->bits = xrt_array_item_lane(&item);
     }
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, rbc_value_source(module, stack, pc));
     return XR_RBC_OK;

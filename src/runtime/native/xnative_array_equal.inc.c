@@ -17,6 +17,12 @@ typedef struct ArrayEqualFrame {
 } ArrayEqualFrame;
 
 static bool array_equal_atom(XrtValueKind kind, const unsigned char *left, const unsigned char *right) {
+    if (kind == XRT_VALUE_F32) {
+        float a, b;
+        memcpy(&a, left, sizeof a);
+        memcpy(&b, right, sizeof b);
+        return a == b;
+    }
     if (kind == XRT_VALUE_F64) {
         double a, b;
         memcpy(&a, left, sizeof a);
@@ -29,7 +35,7 @@ static bool array_equal_atom(XrtValueKind kind, const unsigned char *left, const
         memcpy(&b, right, sizeof b);
         return a->length == b->length && !memcmp(a->bytes, b->bytes, a->length);
     }
-    return !memcmp(left, right, kind == XRT_VALUE_BOOL ? sizeof(uint8_t) : sizeof(int64_t));
+    return !memcmp(left, right, xrt_value_scalar_size(kind));
 }
 
 static bool array_equal_row_matches(const XrtValueImage *image, const XrtValueImageType *row,
@@ -55,8 +61,9 @@ static XrtManagedStatus array_equal_walk(const XrtValueImage *image, ArrayEqualF
                 return XRT_MANAGED_ARGUMENT;
             if (a->length != b->length) return XRT_MANAGED_OK;
             size_t stride = xrt_backing_array_stride(kind);
-            if (kind == XRT_BACKING_ARRAY_F64 || kind == XRT_BACKING_ARRAY_STRING) {
-                XrtValueKind atom = kind == XRT_BACKING_ARRAY_F64 ? XRT_VALUE_F64 : XRT_VALUE_STRING;
+            if (kind == XRT_BACKING_ARRAY_F64 || kind == XRT_BACKING_ARRAY_F32 || kind == XRT_BACKING_ARRAY_STRING) {
+                XrtValueKind atom = kind == XRT_BACKING_ARRAY_F64 ? XRT_VALUE_F64 :
+                    kind == XRT_BACKING_ARRAY_F32 ? XRT_VALUE_F32 : XRT_VALUE_STRING;
                 for (size_t i = 0; i < a->length; ++i)
                     if (!array_equal_atom(atom, a->elements + i * stride, b->elements + i * stride))
                         return XRT_MANAGED_OK;

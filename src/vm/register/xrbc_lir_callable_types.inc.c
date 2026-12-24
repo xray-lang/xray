@@ -51,7 +51,7 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
         (type >= XR_LIR_TYPE_COUNT && xr_lir_nullable_array_element(input, type))) {
         const XrtValuePlan *plan = NULL;
         uint32_t id = 0;
-        if ((inline_array && !xr_lir_inline_array_ordinal(input, element)) ||
+        if ((inline_array && !xr_lir_inline_array_ordinal(input, element) && !xr_lir_compact_array_element(element)) ||
             xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){type, element, 0}, &plan, &id) !=
                 XR_LIR_VALUE_LAYOUT_OK || !id) return false;
         *output = (XrRbcCallableValue){XR_RBC_CALLABLE_HOME, id};

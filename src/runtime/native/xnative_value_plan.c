@@ -111,25 +111,12 @@ static bool pointer_kind(XrtValueKind kind) {
         kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
-    switch (kind) {
-        case XRT_VALUE_UNIT: *size = 0; *alignment = 1; return true;
-        case XRT_VALUE_BOOL: case XRT_VALUE_I8: case XRT_VALUE_U8: *size = *alignment = 1; return true;
-        case XRT_VALUE_I16: case XRT_VALUE_U16: *size = *alignment = 2; return true;
-        case XRT_VALUE_I32: case XRT_VALUE_U32: case XRT_VALUE_F32: *size = *alignment = 4; return true;
-        case XRT_VALUE_RUNE: case XRT_VALUE_I64: case XRT_VALUE_U64: case XRT_VALUE_F64:
-            *size = *alignment = 8; return true;
-        default: return false;
-    }
+    *size = xrt_value_scalar_size(kind);
+    *alignment = *size ? *size : 1;
+    return *size || kind == XRT_VALUE_UNIT;
 }
 static XrtBackingArrayKind array_backing_kind(XrtValueKind kind) {
-    switch (kind) {
-    case XRT_VALUE_ARRAY_I64: return XRT_BACKING_ARRAY_I64;
-    case XRT_VALUE_ARRAY_STRING: return XRT_BACKING_ARRAY_STRING;
-    case XRT_VALUE_ARRAY_U8: return XRT_BACKING_ARRAY_U8;
-    case XRT_VALUE_ARRAY_F64: return XRT_BACKING_ARRAY_F64;
-    case XRT_VALUE_ARRAY_BOOL: return XRT_BACKING_ARRAY_BOOL;
-    default: return XRT_BACKING_ARRAY_COUNT;
-    }
+    return xrt_value_kind_is_scalar_array(kind) ? xrt_backing_array_kind_from_value(kind) : XRT_BACKING_ARRAY_COUNT;
 }
 
 static bool nullable_array_kind(XrtValueKind kind) {
@@ -230,8 +217,7 @@ static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
 static bool scalar_optional(const XrtValuePlan *plan) {
     if (plan->view.kind != XRT_VALUE_NULLABLE) return false;
     plan = nullable_leaf(plan);
-    return plan->view.kind == XRT_VALUE_I64 || plan->view.kind == XRT_VALUE_BOOL ||
-        plan->view.kind == XRT_VALUE_F64;
+    return xrt_value_kind_is_scalar(plan->view.kind);
 }
 
 /* An enum or an optional enum. Its active arm says what it owns. */

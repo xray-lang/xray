@@ -1,0 +1,10 @@
+struct Pair {
+    key: i64
+    name: string
+}
+fn grow(items: ref Array<Pair>, n: i64) {
+    items.reserve(n)
+}
+var items = [Pair{ key: 1, name: "one" }]
+grow(ref items, -1)
+print(len(items))

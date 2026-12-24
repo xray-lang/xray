@@ -54,6 +54,7 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_U32, XRT_VALUE_SLICE_U32, XRT_VALUE_MUTABLE_WINDOW_U32,
     XRT_VALUE_SENDER, XRT_VALUE_RECEIVER,
     XRT_VALUE_MUTABLE_WINDOW_I64,
+    XRT_VALUE_ARRAY_I8, XRT_VALUE_ARRAY_I16, XRT_VALUE_ARRAY_U16, XRT_VALUE_ARRAY_I32, XRT_VALUE_ARRAY_F32,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
 static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
@@ -105,6 +106,20 @@ static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, ui
     return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_scalar_map(kind) ||
         (kind == XRT_VALUE_CLASS && !class_storage);
 }
+/* A number, a bool or a rune. */
+static inline int xrt_value_kind_is_scalar(XrtValueKind kind) {
+    return kind >= XRT_VALUE_BOOL && kind <= XRT_VALUE_F64;
+}
+/* The bytes of a scalar in a plan, or zero for any other kind. */
+static inline size_t xrt_value_scalar_size(XrtValueKind kind) {
+    switch (kind) {
+    case XRT_VALUE_BOOL: case XRT_VALUE_I8: case XRT_VALUE_U8: return 1;
+    case XRT_VALUE_I16: case XRT_VALUE_U16: return 2;
+    case XRT_VALUE_I32: case XRT_VALUE_U32: case XRT_VALUE_F32: return 4;
+    case XRT_VALUE_RUNE: case XRT_VALUE_I64: case XRT_VALUE_U64: case XRT_VALUE_F64: return 8;
+    default: return 0;
+    }
+}
 /* Narrow lanes are unsigned. A full-width lane preserves all signed or unsigned bits. */
 static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
     return kind == XRT_VALUE_U8 || kind == XRT_VALUE_U32 || kind == XRT_VALUE_U64 || kind == XRT_VALUE_I64;
@@ -112,7 +127,13 @@ static inline int xrt_value_kind_is_fixed_element(XrtValueKind kind) {
 static inline int xrt_value_kind_is_scalar_array(XrtValueKind kind) {
     return (kind >= XRT_VALUE_ARRAY_I64 && kind <= XRT_VALUE_ARRAY_U64) ||
         kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_BOOL ||
-        kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_U32;
+        kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_U32 ||
+        (kind >= XRT_VALUE_ARRAY_I8 && kind <= XRT_VALUE_ARRAY_F32);
+}
+/* The families whose elements only exact scalar accesses may read. */
+static inline int xrt_value_kind_is_compact_array(XrtValueKind kind) {
+    return kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE ||
+        (kind >= XRT_VALUE_ARRAY_I8 && kind <= XRT_VALUE_ARRAY_F32);
 }
 static inline int xrt_value_kind_is_task_array(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_TASK_I64 || kind == XRT_VALUE_ARRAY_TASK_UNIT || kind == XRT_VALUE_ARRAY_TASK_STRING;

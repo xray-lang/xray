@@ -1,0 +1,140 @@
+// Repetition, withCapacity and reserve for elements that are not plain numbers.
+
+struct Cell {
+    name: string
+    marks: Array<i64>
+}
+
+class Counter {
+    count: i64
+
+    init(count: i64) {
+        this.count = count
+    }
+
+    bump() {
+        this.count = this.count + 1
+    }
+}
+
+enum Shape {
+    Empty,
+    Square { side: i64 },
+    Named { name: string },
+}
+
+enum Color {
+    Red,
+    Green,
+}
+
+fn describe(shape: Shape) -> string {
+    return match (shape) {
+        Shape.Empty => "empty",
+        Shape.Square { side } => "square ${side}",
+        Shape.Named { name } => "named ${name}"
+    }
+}
+
+fn doubled(x: i64) -> i64 {
+    return x * 2
+}
+
+fn structs() {
+    var cells = Array<Cell>(3, Cell{ name: "blank", marks: [1, 2] })
+    cells[1] = Cell{ name: "first", marks: [7] }
+    cells[2].marks.push(3)
+    for (cell in cells) {
+        print(cell.name, cell.marks)
+    }
+    print(len(Array<Cell>(0, Cell{ name: "none", marks: [] })))
+}
+
+fn objects() {
+    const shared = Counter(5)
+    const counters = Array<Counter>(3, shared)
+    counters[0].bump()
+    counters[2].bump()
+    print(shared.count, counters[1].count, len(counters))
+}
+
+fn enums() {
+    var shapes = Array<Shape>(2, Shape.Named { name: "dot" })
+    shapes[0] = Shape.Square { side: 4 }
+    shapes.push(Shape.Empty)
+    for (shape in shapes) {
+        print(describe(shape))
+    }
+    var colors = Array<Color>(3, Color.Red)
+    colors[1] = Color.Green
+    print(colors[0] == Color.Red, colors[1] == Color.Red, colors[2] == Color.Red)
+}
+
+fn functions() {
+    const step = 10
+    var steps = Array<fn(i64) -> i64>(2, (x: i64) => x + step)
+    steps[1] = doubled
+    print(steps[0](1), steps[1](4))
+}
+
+fn rows() {
+    var grid = Array<Array<i64>>(3, Array<i64>(2, 0))
+    grid[0][1] = 8
+    grid[2].push(9)
+    print(grid[0], grid[1], grid[2])
+    var words = Array<Array<string>>(2, ["a", "b"])
+    words[1][0] = "z"
+    print(words[0], words[1])
+    var tables = Array<Map<string, i64>>(2, {"one": 1})
+    tables[1]["two"] = 2
+    print(len(tables[0]), len(tables[1]))
+}
+
+fn optional() {
+    var names = Array<string?>(3, null)
+    names[1] = "mid"
+    for (name in names) {
+        print(name ?? "-")
+    }
+    var cells = Array<Cell?>(2, null)
+    cells[0] = Cell{ name: "only", marks: [] }
+    print(cells[0]?.name ?? "none", cells[1]?.name ?? "none")
+    const numbers = Array<i64?>(2, 6)
+    print((numbers[0] ?? 0) + (numbers[1] ?? 0))
+}
+
+fn pairs() {
+    var pairs = Array<(i64, string)>(2, (1, "x"))
+    pairs[1] = (2, "y")
+    for (pair in pairs) {
+        print(pair[0], pair[1])
+    }
+}
+
+fn room() {
+    var cells = Array<Cell>.withCapacity(4)
+    print(len(cells), cells.capacity >= 4)
+    for (i in 0..3) {
+        cells.push(Cell{ name: "n${i}", marks: [i] })
+    }
+    const before = cells
+    cells.reserve(50)
+    cells[0] = Cell{ name: "changed", marks: [] }
+    print(len(cells), cells.capacity >= 50, cells[0].name, cells[2].name)
+    print(len(before), before[0].name, before[2].marks)
+    cells.reserve(2)
+    print(cells.capacity >= 50)
+    var shapes = Array<Shape>.withCapacity(2)
+    shapes.push(Shape.Square { side: 1 })
+    shapes.reserve(8)
+    print(len(shapes), describe(shapes[0]))
+}
+
+structs()
+objects()
+enums()
+functions()
+rows()
+optional()
+pairs()
+room()

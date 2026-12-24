@@ -417,6 +417,11 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     case XR_XIR_U64: return XR_LIR_U64;
     case XR_XIR_F64: return XR_LIR_F64;
     case XR_XIR_RUNE: return XR_LIR_RUNE;
+    case XR_XIR_I8: return XR_LIR_I8;
+    case XR_XIR_I16: return XR_LIR_I16;
+    case XR_XIR_U16: return XR_LIR_U16;
+    case XR_XIR_I32: return XR_LIR_I32;
+    case XR_XIR_F32: return XR_LIR_F32;
     default: return XR_LIR_TYPE_INVALID;
     }
 }
@@ -1020,13 +1025,11 @@ static bool lower_receive_cell(Lower *c, XrXirType contents) {
 static bool lower_receive_type(Lower *c, XrXirType type) {
     if (lower_extra_catch_union(c, type)) return true;
     XrLirType array_element = lower_array_element(c, type);
-    c->module->needs_bool_array |= array_element == XR_LIR_I1;
-    c->module->needs_rune_array |= array_element == XR_LIR_RUNE;
-    c->module->needs_u32_array |= array_element == XR_LIR_U32;
-    if (xr_lir_task_handle(array_element)) {
-        uint32_t family = xr_lir_internal_array_family(array_element);
+    uint32_t family = xr_lir_internal_array_family(array_element);
+    if (xr_lir_task_handle(array_element))
         c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
-    }
+    else if (family != UINT32_MAX && family >= XR_LIR_ARRAY_FIRST_REQUESTED)
+        c->module->requested_arrays[family - XR_LIR_ARRAY_FIRST_REQUESTED] = true;
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
     if (type == XR_XIR_BUFFER_STORAGE)
@@ -2724,14 +2727,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (binds && lower_ref_map_type(c, payload) && !lower_receive_cell(c, payload)) return false;
     if (lower_array_element(c, payload) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;
-    if (op->op == XR_XIR_ARRAY_CAPACITY) {
-        XrLirType element = lower_array_element(c, xr_xir_place_type(c->source->types, f, op->args[0]));
+    XrLirArrayOperation request = op->op == XR_XIR_ARRAY_CAPACITY ? XR_LIR_ARRAY_OP_CAPACITY :
+        op->op == XR_XIR_ARRAY_RESERVE ? XR_LIR_ARRAY_OP_RESERVE : op->op == XR_XIR_ARRAY_REPEAT ? XR_LIR_ARRAY_OP_REPEAT :
+        op->op == XR_XIR_ARRAY_WITH_CAPACITY ? XR_LIR_ARRAY_OP_WITH_CAPACITY : 0;
+    if (request) {
+        XrLirType element = lower_array_element(c, request == XR_LIR_ARRAY_OP_CAPACITY ?
+            xr_xir_place_type(c->source->types, f, op->args[0]) : op->type);
         if (xr_lir_inline_array_ordinal(c->module, element))
-            c->module->types[element - XR_LIR_TYPE_COUNT].needs_inline_capacity = true;
-    } else if (op->op == XR_XIR_ARRAY_WITH_CAPACITY) {
-        XrLirType element = lower_array_element(c, op->type);
-        if (xr_lir_inline_array_ordinal(c->module, element))
-            c->module->types[element - XR_LIR_TYPE_COUNT].needs_inline_with_capacity = true;
+            c->module->types[element - XR_LIR_TYPE_COUNT].inline_requests |= 1u << request;
     }
     c->maps |= lower_map_type(c, payload) || lower_string_map_type(c, payload) ||
         lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);

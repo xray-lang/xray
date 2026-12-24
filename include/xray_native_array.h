@@ -20,7 +20,9 @@
 typedef enum XrtBackingArrayKind {
     XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING,
     XRT_BACKING_ARRAY_U8, XRT_BACKING_ARRAY_U64, XRT_BACKING_ARRAY_F64,
-    XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_U32, XRT_BACKING_ARRAY_RUNE, XRT_BACKING_ARRAY_COUNT
+    XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_U32, XRT_BACKING_ARRAY_RUNE,
+    XRT_BACKING_ARRAY_I8, XRT_BACKING_ARRAY_I16, XRT_BACKING_ARRAY_U16, XRT_BACKING_ARRAY_I32, XRT_BACKING_ARRAY_F32,
+    XRT_BACKING_ARRAY_COUNT
 } XrtBackingArrayKind;
 
 static inline XrtBackingArrayKind xrt_backing_array_kind_from_value(XrtValueKind kind) {
@@ -28,6 +30,8 @@ static inline XrtBackingArrayKind xrt_backing_array_kind_from_value(XrtValueKind
     if (kind == XRT_VALUE_ARRAY_BOOL) return XRT_BACKING_ARRAY_BOOL;
     if (kind == XRT_VALUE_ARRAY_RUNE) return XRT_BACKING_ARRAY_RUNE;
     if (kind == XRT_VALUE_ARRAY_U32) return XRT_BACKING_ARRAY_U32;
+    if (kind >= XRT_VALUE_ARRAY_I8 && kind <= XRT_VALUE_ARRAY_F32)
+        return (XrtBackingArrayKind)(XRT_BACKING_ARRAY_I8 + (kind - XRT_VALUE_ARRAY_I8));
     return xrt_value_kind_is_scalar_array(kind) ? (XrtBackingArrayKind)(kind - XRT_VALUE_ARRAY_I64) :
         XRT_BACKING_ARRAY_COUNT;
 }
@@ -36,12 +40,34 @@ static inline XrtValueKind xrt_backing_array_value_kind(XrtBackingArrayKind kind
     if (kind == XRT_BACKING_ARRAY_BOOL) return XRT_VALUE_ARRAY_BOOL;
     if (kind == XRT_BACKING_ARRAY_RUNE) return XRT_VALUE_ARRAY_RUNE;
     if (kind == XRT_BACKING_ARRAY_U32) return XRT_VALUE_ARRAY_U32;
+    if (kind >= XRT_BACKING_ARRAY_I8 && kind <= XRT_BACKING_ARRAY_F32)
+        return (XrtValueKind)(XRT_VALUE_ARRAY_I8 + (kind - XRT_BACKING_ARRAY_I8));
     return (unsigned)kind < XRT_BACKING_ARRAY_COUNT ? (XrtValueKind)(XRT_VALUE_ARRAY_I64 + kind) : XRT_VALUE_UNIT;
+}
+/* The kind of one element. An Array keeps a rune in 32 bits. */
+static inline XrtValueKind xrt_backing_array_element_kind(XrtBackingArrayKind kind) {
+    switch (kind) {
+    case XRT_BACKING_ARRAY_I64: return XRT_VALUE_I64;
+    case XRT_BACKING_ARRAY_STRING: return XRT_VALUE_STRING;
+    case XRT_BACKING_ARRAY_U8: return XRT_VALUE_U8;
+    case XRT_BACKING_ARRAY_U64: return XRT_VALUE_U64;
+    case XRT_BACKING_ARRAY_F64: return XRT_VALUE_F64;
+    case XRT_BACKING_ARRAY_BOOL: return XRT_VALUE_BOOL;
+    case XRT_BACKING_ARRAY_U32: return XRT_VALUE_U32;
+    case XRT_BACKING_ARRAY_RUNE: return XRT_VALUE_RUNE;
+    case XRT_BACKING_ARRAY_I8: return XRT_VALUE_I8;
+    case XRT_BACKING_ARRAY_I16: return XRT_VALUE_I16;
+    case XRT_BACKING_ARRAY_U16: return XRT_VALUE_U16;
+    case XRT_BACKING_ARRAY_I32: return XRT_VALUE_I32;
+    case XRT_BACKING_ARRAY_F32: return XRT_VALUE_F32;
+    default: return XRT_VALUE_UNIT;
+    }
 }
 typedef struct XrtArrayItem {
     XrtBackingArrayKind kind;
     /* Bool and u8 share the byte lane. Only 0 and 1 are Bool values. */
-    union { int64_t i64; XrtStringBacking *string; const XrtManagedHeader *bytes; uint8_t u8; uint32_t u32; uint64_t u64, rune; double f64; } value;
+    union { int64_t i64; XrtStringBacking *string; const XrtManagedHeader *bytes; uint8_t u8; uint32_t u32; uint64_t u64, rune; double f64;
+        int8_t i8; int16_t i16; uint16_t u16; int32_t i32; float f32; } value;
 } XrtArrayItem;
 typedef enum XrtArrayUpdateKind {
     XRT_ARRAY_UPDATE_SET, XRT_ARRAY_UPDATE_PUSH,
@@ -114,6 +140,14 @@ XRAY_API XrtManagedHeader *xrt_native_array_create(const XrtArrayInput *, uint32
  * A successful read borrows the row while the caller keeps the Array live. */
 XRAY_API XrtManagedHeader *xrt_native_array_inline_create(const XrtValueImage *, uint32_t type,
     const void *rows, size_t count, uint32_t source_id);
+/* `length` copies of one row, and an empty Array with room for `capacity` rows.
+ * Reserve returns the Array itself when it already has the room. */
+XRAY_API XrtManagedHeader *xrt_native_array_inline_repeat(const XrtValueImage *, uint32_t type,
+    const void *row, int64_t length, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_inline_with_capacity(const XrtValueImage *, uint32_t type,
+    int64_t capacity, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_array_inline_reserve(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, int64_t capacity, uint32_t source_id);
 /* Append through a verified local binding in the active execution frame. */
 XRAY_API void xrt_native_array_inline_class_append(XrtPlace,
     const XrtValueImage *, uint32_t type, XrtManagedHeader *item, uint32_t source_id);
@@ -136,8 +170,6 @@ XRAY_API XrtManagedHeader *xrt_native_array_repeat(const XrtArrayItem *, int64_t
  * before the first append. A negative or oversized capacity is a failure, not
  * an empty Array. */
 XRAY_API XrtManagedHeader *xrt_native_array_with_capacity(XrtBackingArrayKind, int64_t capacity, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_array_inline_with_capacity(const XrtValueImage *, uint32_t type,
-    int64_t capacity, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_string_copy_bytes(const XrtStringBacking *, uint32_t source_id);
 XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingArrayKind, uint32_t source_id);
 /* Return the complete candidate. The caller publishes it to the checked place

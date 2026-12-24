@@ -102,9 +102,9 @@ int main(void) {
 
     total += check_allocation_failures("const[a,b]=[true,false]\nprint(a)\n");
 
-    /* Keep ARRAY_NEW as the failure site. At module scope narrow destructuring
-     * would instead fail during slot admission, before the array is lowered. */
-    fixture = source_fixture("fn run(){const[a,b]=[1 as i16,2 as i16]\nprint(a)}\nrun()\n");
+    /* Keep ARRAY_NEW as the failure site. A module slot of this type would
+     * instead fail during slot admission, before the array is lowered. */
+    fixture = source_fixture("fn run(){const[a,b]=[b\"ab\",b\"cd\"]\nprint(a[0])}\nrun()\n");
     attempts = 0;
     CHECK(run(&fixture) == XR_LIR_UNSUPPORTED);
     size_t rejected_attempts = attempts;

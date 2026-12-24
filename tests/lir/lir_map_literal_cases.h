@@ -172,7 +172,7 @@ static void map_vector_products(bool floating, bool rewrite, const char *path) {
     XrLirType element = floating ? XR_LIR_F64 : XR_LIR_I1;
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    m->needs_bool_array = !floating;
+    m->requested_arrays[xr_lir_internal_array_family(XR_LIR_I1) - XR_LIR_ARRAY_FIRST_REQUESTED] = !floating;
     OK(xr_lir_map_catalog_install(m, false, true, false, false, false));
     XrLirFunction root = function(m, "ordered_vectors", NULL, 0, XR_LIR_I64);
     XrLirBlock entry = block(m,root,NULL,0), check = block(m,root,NULL,0),

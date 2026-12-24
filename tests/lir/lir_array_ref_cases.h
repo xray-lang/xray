@@ -47,8 +47,8 @@ static void array_bool_formal_rejected(bool finish_plan) {
 static void array_compact_borrow(XrLirType element) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    m->needs_bool_array = element == XR_LIR_I1;
-    m->needs_rune_array = element == XR_LIR_RUNE;
+    m->requested_arrays[xr_lir_internal_array_family(XR_LIR_I1) - XR_LIR_ARRAY_FIRST_REQUESTED] = element == XR_LIR_I1;
+    m->requested_arrays[xr_lir_internal_array_family(XR_LIR_RUNE) - XR_LIR_ARRAY_FIRST_REQUESTED] = element == XR_LIR_RUNE;
     OK(xr_lir_array_catalog_install(m));
     uint32_t create;
     OK(xr_lir_array_operation(m, element, XR_LIR_ARRAY_OP_NEW, &create));

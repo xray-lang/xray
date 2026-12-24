@@ -195,9 +195,6 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
          * lowered block instead would diagnose a missing terminator. */
         if (query == XR_LIR_UNSUPPORTED)
             good = lower_unsupported(c, element == XR_LIR_RUNE ? "Array<rune> operation" :
-                operation == XR_LIR_ARRAY_OP_WITH_CAPACITY ? "Array.withCapacity for this element" :
-                operation == XR_LIR_ARRAY_OP_REPEAT ? "Array repetition for this element" :
-                operation == XR_LIR_ARRAY_OP_RESERVE ? "Array.reserve for this element" :
                 operation == XR_LIR_ARRAY_OP_SET ? "indexed assignment for this Array element" :
                 "this Array operation for this element");
         else good = lower_build(c, query);

@@ -1,0 +1,40 @@
+// An error keeps and shows an Array of every kind of element, whether a
+// function or a task threw it.
+enum Bad {
+    Every {
+        a: Array<i8>, b: Array<i16>, c: Array<i32>, d: Array<i64>,
+        e: Array<u8>, f: Array<u16>, g: Array<u32>, h: Array<u64>,
+        i: Array<f32>, j: Array<f64>, k: Array<bool>, l: Array<rune>, m: Array<string>
+    }
+}
+fn now(n: i64) throws(Bad) -> i64 {
+    if (n > 0) {
+        throw Bad.Every {
+            a: [-1, 2], b: [-300, 4], c: [-70000], d: [n],
+            e: [255], f: [65535, 1], g: [4000000000], h: [7],
+            i: [0.1, 2.5], j: [0.5], k: [true, false], l: ['a', '\u{4e2d}', 'b'], m: ["s"]
+        }
+    }
+    return n
+}
+fn later(n: i64) throws(Bad) -> i64 {
+    Task.yieldNow()
+    return now(n)
+}
+fn show(error: Bad) {
+    match (error) {
+        Bad.Every { a, b, c, d, e, f, g, h, i, j, k, l, m } => {
+            print(a, b, c, d)
+            print(e, f, g, h)
+            print(i, j, k, l, m)
+        }
+    }
+}
+fn caught(n: i64) {
+    try { print(now(n)) } catch (e) { show(e) }
+    try { print(await go later(n)) } catch (e) { show(e) }
+}
+caught(0)
+caught(1)
+var last = go later(2)
+print(await last)

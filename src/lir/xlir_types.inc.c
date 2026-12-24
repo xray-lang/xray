@@ -166,10 +166,6 @@ static bool lir_cell_payload_valid(const XrLirModule *m, XrLirType payload,
 
 static bool lir_type_element_valid(const XrLirModule *m, XrLirTypeView shape, XrLirType element, uint32_t ordinal) {
     if (shape.kind == XR_LIR_TYPE_CELL) return lir_cell_payload_valid(m, shape.element, element, ordinal);
-    if (lir_nullable_array_shape(shape)) return element == XR_LIR_I1 || element == XR_LIR_U8 || element == XR_LIR_I64 ||
-        element == XR_LIR_STRING || element == XR_LIR_F64 ||
-        (element >= XR_LIR_TYPE_COUNT && element - XR_LIR_TYPE_COUNT < ordinal &&
-            xr_lir_internal_array_element(m, element));
     if (lir_array_payload_shape(shape)) return element < XR_LIR_TYPE_COUNT + ordinal &&
         !xr_lir_task_handle(element) && xr_lir_internal_array_element(m, element);
     return element == XR_LIR_TYPE_INVALID;
@@ -476,7 +472,7 @@ XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *m, XrLirType type)
         type = shape.element;
     } while (type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE);
-    return type == XR_LIR_I64 || type == XR_LIR_I1 || type == XR_LIR_F64;
+    return type == XR_LIR_RUNE || lir_inline_scalar(type);
 }
 
 static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField *fields,
