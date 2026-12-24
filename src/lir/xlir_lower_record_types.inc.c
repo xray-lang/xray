@@ -81,7 +81,7 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
         xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_STRING) &&
         xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_I64)) return array->element;
     XrXirTypeDescription description = {0};
-    if (row && (row->kind == XR_XIR_TYPE_TUPLE ||
+    if (row && (row->kind == XR_XIR_TYPE_TUPLE || row->kind == XR_XIR_TYPE_CALLABLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, array->element) ||
             lower_record_description(c, array->element, &description) ||
             lower_inline_array_enum(c, array->element, LOWER_ENUM_ARRAY_ROW))))) return array->element;
@@ -156,6 +156,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
             xr_lir_class_payload(c->module, field, NULL) && !xr_lir_class_storage(c->module, field);
         if (good && !(field == XR_LIR_STRING || lir_inline_scalar(field) ||
             field == XR_LIR_RUNE || xr_lir_channel_endpoint(c->module, field) ||
+            xr_lir_function_owner_type(c->module, field) ||
             (!class_type && (xr_lir_map_value_type(c->module, field) ||
                 xr_lir_record_scalar_optional(c->module, field) || xr_lir_json_scalar_type(c->module, field) ||
                 owned_class || xr_lir_internal_fixed_array_type(c->module, field) ||
@@ -307,7 +308,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                     lower_inline_array_enum(c, element, LOWER_ENUM_RECURSIVE_GROUP);
                 XrXirTypeDescription value_row = {0};
                 bool record_element = (record_field || tuple) && element && lower_record_description(c, element, &value_row);
-                if (class_element || recursive_element || record_element) {
+                bool function_element = (record_field || tuple) && element && xr_xir_type_is_callable(c->source->types, element);
+                if (class_element || recursive_element || record_element || function_element) {
                     XrLirType physical = lower_constructed_type(c, element);
                     if (physical) {
                         if (!xr_lir_class_storage(c->module, physical)) {
@@ -425,9 +427,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 array_element == XR_LIR_STRING || array_element == XR_LIR_F64 ||
                 xr_lir_array_collection_element(c->module, array_element))
                 good = lower_build(c, xr_lir_nullable_array_type(c->module, array_element, output));
-            else if (!element || element == XR_LIR_ARRAY || xr_xir_callable_signature(c->source->types, node->element))
-                good = lower_unsupported(c, element && element != XR_LIR_ARRAY ? "Nullable function value" :
-                    "Nullable payload has no inline POD layout");
+            else if (!element || element == XR_LIR_ARRAY)
+                good = lower_unsupported(c, "Nullable payload has no inline POD layout");
             else good = lower_build(c, xr_lir_nullable_type(c->module, element, output));
         }
         --depth;

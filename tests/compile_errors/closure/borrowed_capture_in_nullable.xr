@@ -1,0 +1,8 @@
+// A closure over a borrowed argument lives as long as the borrow. A nullable
+// result would carry it out of the call that lent the variable.
+fn counter(data: ref Array<i64>) -> (fn() -> i64)? {
+    return fn() -> i64 { return len(data) }
+}
+var data = [1, 2]
+const count = counter(ref data)
+if (count != null) { print(count()) }

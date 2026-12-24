@@ -356,11 +356,12 @@ static uint32_t rbc_environment_capture_type(const XrtValueImage *image, uint32_
     uint32_t type = image->slots[row->first_capture + parameter].type;
     return type <= image->type_count ? type : 0;
 }
-/* A captured value with owners that no register kind names. */
+/* A captured value that no register kind names. */
 static bool rbc_captured_home_type(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     XrtValueKind kind = image->types[type - 1].kind;
-    return kind == XRT_VALUE_CLASS || xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) ||
+    return kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD || kind == XRT_VALUE_NULLABLE ||
+        xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) ||
         xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_MAP_STRING_STRING ||
         kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
         kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD ||
