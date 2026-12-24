@@ -199,7 +199,12 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
         XrXirType element = boolean ? XR_XIR_BOOL : floating ? XR_XIR_F64 : XR_XIR_JSON_VALUE;
         if (op->op == XR_XIR_HASH_VALUES)
             return (boolean || floating) && xr_xir_array_element(module->types, op->type) == element;
-        if (!boolean && !floating && !xr_xir_json_object_type(module->types, receiver)) return false;
+        const XrXirTypeNode *map = xr_xir_type_node(module->types, receiver);
+        /* A generic body names its value type by a binder that the importer keeps. */
+        const bool generic = map && map->kind == XR_XIR_TYPE_MAP && map->element == XR_XIR_STRING &&
+            (uint32_t)map->result - XR_XIR_TYPE_PARAMETER_BASE < XR_XIR_TYPE_PARAMETER_LIMIT - XR_XIR_TYPE_PARAMETER_BASE;
+        if (generic) element = map->result;
+        else if (!boolean && !floating && !xr_xir_json_object_type(module->types, receiver)) return false;
         return op->op == XR_XIR_MAP_INDEX ? op->type == element :
             xr_xir_array_element(module->types, op->type) == XR_XIR_STRING;
     }
@@ -349,7 +354,7 @@ static XrXirStatus library_catalog_closed_types(const XrXirModule *m) {
     return XR_XIR_OK;
 }
 static bool library_catalog_type(const XrXirModule *module, const XrXirGeneric *generic, XrXirType type) {
-    if (library_catalog_builtin(type) || type==XR_XIR_U8 || type==XR_XIR_BUFFER_STORAGE) return true;
+    if (library_catalog_builtin(type) || xr_xir_type_is_number(type) || type==XR_XIR_BUFFER_STORAGE) return true;
     if (xr_xir_type_node(module->types,type)) return true;
     uint32_t ordinal = (uint32_t)type - XR_XIR_TYPE_PARAMETER_BASE;
     return generic && (uint32_t)type >= XR_XIR_TYPE_PARAMETER_BASE &&

@@ -28,6 +28,7 @@ static bool source_hir_nominal_imports(SourceContext *ctx,XrXirTypedNominalImpor
             if (!source_request_poll(ctx, NULL))
                 return false;
             uint32_t target = unit->nominals[n];
+            if (target == UINT32_MAX) continue;
             if(target>=count||inputs[target].construction)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library nominal owner mapping changed");
             inputs[target]=(XrXirTypedNominalImport){unit->library->types,unit->construction,n};
         }
@@ -112,9 +113,10 @@ static bool source_library_reserve(SourceContext *ctx, uint32_t module) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirNominalDeclaration *in=&nt->declarations[n];
         uint32_t m=source_library_declaration_module(ctx,unit,in->module);
-        /* This bounded slice requires the unit's declaration closure to lie in
-         * actually reached module views. It adds no initialization edges. */
-        if (m==UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"library nominal declaration is outside selected module closure");
+        /* A module that this program does not reach brings no types into it. A
+         * reached module reaches the owner of every type that it names. */
+        unit->nominals[n]=UINT32_MAX;
+        if (m==UINT32_MAX) continue;
         ctx->module=m;
         char *name=source_library_name(ctx,in->name);
         if (!name) return false;
@@ -138,7 +140,8 @@ static bool source_library_reserve(SourceContext *ctx, uint32_t module) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirInterfaceDeclaration *in=&it->declarations[i];
         uint32_t m=source_library_declaration_module(ctx,unit,in->module);
-        if (m==UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BAD_STAGE,"library interface declaration is outside selected module closure");
+        unit->interfaces[i]=UINT32_MAX;
+        if (m==UINT32_MAX) continue;
         ctx->module=m;
         char *name=source_library_name(ctx,in->name);
         if (!name) return false;
@@ -188,6 +191,8 @@ static bool source_library_applications(SourceContext *ctx,const SourceLibraryUn
         if (input[a].declaration>=unit->library->types->interfaces->count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library interface application is not mapped");
         applications[a].declaration=unit->interfaces[input[a].declaration];
+        if (applications[a].declaration==UINT32_MAX)
+            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library interface declaration is outside selected module closure");
         applications[a].argument_count=input[a].argument_count;
         if (!source_library_type_arguments(ctx,unit,input[a].arguments,input[a].argument_count,
             &applications[a].arguments)) return false;
@@ -213,11 +218,30 @@ static void source_library_query_type(SourceContext *ctx,uint32_t declaration,
     XrXirSourceDeclaration *record=(XrXirSourceDeclaration *)&ctx->query.declarations[declaration-1];
     record->type=(XrXirSourceType){type,xr_xir_type_span(&ctx->types,type) ? owner : 0,true};
 }
+static bool source_library_type_reached(const SourceLibraryUnit *unit,XrXirType type) {
+    const uint32_t t=(uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE;
+    return t>=unit->type_count || (uint32_t)unit->types[t]!=UINT32_MAX;
+}
+/* A type is reached when every type that it is made of is. Those come first. */
+static bool source_library_node_reached(const SourceLibraryUnit *unit,const XrXirTypeNode *node) {
+    if (node->kind==XR_XIR_TYPE_NOMINAL) {
+        const XrXirNominalTable *nominals=unit->library->types->nominals;
+        if (nominals && node->nominal.declaration<nominals->count &&
+            unit->nominals[node->nominal.declaration]==UINT32_MAX) return false;
+        for (uint32_t a=0; node->nominal.arguments && a<node->nominal.argument_count; ++a)
+            if (!source_library_type_reached(unit,node->nominal.arguments[a])) return false;
+        return true;
+    }
+    for (uint32_t p=0; node->parameters && p<node->parameter_count; ++p)
+        if (!source_library_type_reached(unit,node->parameters[p].type)) return false;
+    return source_library_type_reached(unit,node->element) && source_library_type_reached(unit,node->result);
+}
 static bool source_library_intern_types(SourceContext *ctx, SourceLibraryUnit *unit) {
     const XrXirTypes *pool=unit->library->types;
     for (uint32_t t=0; t<unit->type_count; ++t) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirTypeNode *in=&pool->nodes[t]; XrXirTypeNode out=*in;
+        if (!source_library_node_reached(unit,in)) continue;
         out.parameters=NULL;out.nominal.arguments=NULL;out.nominal.fields=NULL;
         out.nominal.field_count=0;
         if (in->kind==XR_XIR_TYPE_NOMINAL) {
@@ -257,6 +281,7 @@ static bool source_library_declaration_constraints(SourceContext *ctx,SourceLibr
     for (uint32_t n=0; nominals && n<nominals->count; ++n) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         uint32_t target=unit->nominals[n];
+        if (target==UINT32_MAX) continue;
         XrXirNominalDeclaration *to=(XrXirNominalDeclaration *)&ctx->nominals.declarations[target];
         const XrXirNominalDeclaration *from=&nominals->declarations[n];
         if(from->parent>nominals->count)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library parent declaration is outside its owned table");
@@ -268,6 +293,7 @@ static bool source_library_declaration_constraints(SourceContext *ctx,SourceLibr
     for (uint32_t i=0; interfaces && i<interfaces->count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         uint32_t target=unit->interfaces[i];
+        if (target==UINT32_MAX) continue;
         XrXirInterfaceDeclaration *to=(XrXirInterfaceDeclaration *)&ctx->interfaces.declarations[target];
         const XrXirInterfaceDeclaration *from=&interfaces->declarations[i];
         if (!source_library_constraints(ctx,unit,from->constraints,from->parameter_count,&to->constraints) ||
@@ -327,7 +353,9 @@ static bool source_library_fields(SourceContext *ctx, SourceLibraryUnit *unit) {
     const XrXirNominalTable *table=unit->library->types->nominals;
     for (uint32_t n=0; table && n<table->count; ++n) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        uint32_t target=unit->nominals[n];SourceName *symbol=ctx->nominal_sources[target];
+        uint32_t target=unit->nominals[n];
+        if (target==UINT32_MAX) continue;
+        SourceName *symbol=ctx->nominal_sources[target];
         ctx->module=symbol->module;ctx->function=symbol->module;
         const XrXirNominalDeclaration *in=&table->declarations[n];
         XrXirNominalDeclaration *out=(XrXirNominalDeclaration *)&ctx->nominals.declarations[target];
@@ -388,7 +416,9 @@ static bool source_library_interfaces(SourceContext *ctx, SourceLibraryUnit *uni
     const XrXirInterfaceTable *table=unit->library->types->interfaces;
     for (uint32_t i=0; table && i<table->count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        uint32_t target=unit->interfaces[i];SourceName *owner=ctx->interface_sources[target];
+        uint32_t target=unit->interfaces[i];
+        if (target==UINT32_MAX) continue;
+        SourceName *owner=ctx->interface_sources[target];
         ctx->module=owner->module;ctx->function=owner->module;
         const XrXirInterfaceDeclaration *in=&table->declarations[i];
         XrXirInterfaceDeclaration *out=(XrXirInterfaceDeclaration *)&ctx->interfaces.declarations[target];

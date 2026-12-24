@@ -209,11 +209,12 @@ typedef struct SourceLibraryMap {
     uint32_t next_function;
     uint32_t *slots, slot_count, next_slot;
     uint32_t literal_begin, literal_count;
-    uint32_t map_literal_begin,map_literal_count;
+    /* The Map literals of a module that is not reached have no number here. */
+    uint32_t *map_literals, map_literal_count;
 } SourceLibraryMap;
 static void source_library_map_free(SourceLibraryMap *map) {
     xr_compile_resources_free(map->modules); xr_compile_resources_free(map->functions);
-    xr_compile_resources_free(map->slots);
+    xr_compile_resources_free(map->slots); xr_compile_resources_free(map->map_literals);
     *map = (SourceLibraryMap){0};
 }
 #include "xxir_source_library_slots.inc.c"
@@ -235,10 +236,11 @@ static bool source_library_map(SourceContext *ctx, const XrXirModule *library,
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library declaration map is missing");
     map.module_count = d->module_count; map.function_count = library->function_count;
     map.literal_begin = ctx->literal_count; map.literal_count = d->literal_count;
-    map.map_literal_begin=ctx->map_literal_count;map.map_literal_count=d->map_literal_count;
+    map.map_literal_count=d->map_literal_count;
     map.modules = source_scratch(ctx,d->module_count,sizeof(*map.modules),false);
     map.functions = source_scratch(ctx,library->function_count,sizeof(*map.functions),false);
-    if (!map.modules || !map.functions) goto failed;
+    if (map.map_literal_count) map.map_literals = source_scratch(ctx,map.map_literal_count,sizeof(*map.map_literals),false);
+    if (!map.modules || !map.functions || (map.map_literal_count && !map.map_literals)) goto failed;
     for (uint32_t m = 0; m < map.module_count; ++m) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto failed;
         map.modules[m] = UINT32_MAX;
@@ -316,9 +318,9 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
         break;
     case XR_XIR_MAP_LITERAL:
         if(result.immediate<0 || (uint64_t)result.immediate>=map->map_literal_count ||
-            (uint64_t)result.immediate>UINT32_MAX-map->map_literal_begin)
+            map->map_literals[result.immediate]==UINT32_MAX)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library Map provenance identity is invalid");
-        result.immediate+=map->map_literal_begin;break;
+        result.immediate=map->map_literals[result.immediate];break;
     case XR_XIR_ERROR_IS: {
         XrXirType tested;
         if (original->immediate < 0 || (uint64_t)original->immediate > UINT32_MAX)
@@ -661,11 +663,12 @@ static bool source_library_literals(SourceContext *ctx, const XrXirModule *libra
     }
     for(uint32_t n=0;n<map->map_literal_count;++n) {
         XrXirMapLiteral literal=declarations->map_literals[n];
-        if(literal.module>=map->module_count || map->modules[literal.module]==UINT32_MAX)
+        if(literal.module>=map->module_count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library Map provenance module is not mapped");
-        literal.module=map->modules[literal.module];uint32_t ordinal=0;
-        if(!source_map_literal_append(ctx,NULL,&literal,&ordinal))return false;
-        if(ordinal!=map->map_literal_begin+n)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library Map provenance interval is inconsistent");
+        map->map_literals[n]=UINT32_MAX;
+        if(map->modules[literal.module]==UINT32_MAX)continue;
+        literal.module=map->modules[literal.module];
+        if(!source_map_literal_append(ctx,NULL,&literal,&map->map_literals[n]))return false;
     }
     return true;
 }
@@ -678,6 +681,7 @@ static bool source_library_initializers(SourceContext *ctx, const XrXirModule *l
     for (uint32_t n=0; table && n<table->count; ++n) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         uint32_t target=map->unit->nominals[n];
+        if (target==UINT32_MAX) continue;
         XrXirStatus status=xr_xir_typed_body_nominal_import_bind(ctx->typed_body,target,map->functions,map->function_count,ctx->request);
         if(!source_hir_nominal_status(ctx,NULL,status,"library construction helper mapping is inconsistent"))return false;
     }
@@ -692,12 +696,14 @@ static bool source_library_implementations(SourceContext *ctx,const XrXirModule 
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library witness unit is missing or already installed");
     XrXirImplementation *records=source_alloc(ctx,input->count,sizeof(*records));
     if (!records) return false;
+    uint32_t count=0;
     for (uint32_t i=0; i<input->count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirImplementation *from=&input->records[i];
         if (!library->types->nominals || from->nominal_declaration>=library->types->nominals->count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library implementation owner is not mapped");
-        XrXirImplementation *to=&records[i];
+        if (map->unit->nominals[from->nominal_declaration]==UINT32_MAX) continue;
+        XrXirImplementation *to=&records[count++];
         to->nominal_declaration=map->unit->nominals[from->nominal_declaration];
         const XrXirInterfaceApplication *application=NULL;
         if (!source_library_applications(ctx,map->unit,&from->application,1,&application)) return false;
@@ -718,7 +724,7 @@ static bool source_library_implementations(SourceContext *ctx,const XrXirModule 
             bindings[b].member=binding->member;bindings[b].function=map->functions[binding->function];
         }
     }
-    map->unit->implementations=(XrXirImplementationTable){records,input->count};
+    map->unit->implementations=(XrXirImplementationTable){records,count};
     return true;
 }
 
