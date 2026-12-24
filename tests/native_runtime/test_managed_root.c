@@ -9,6 +9,7 @@
  * KEY CONCEPT:
  *   A failed callee leaves the frame chain available for the caller to drain.
  */
+#include "runtime/native/xnative_managed_frame.h"
 #include "runtime/native/xnative_managed_root.h"
 #include "slot_support.h"
 #include "runtime/native/xnative_execution.h"
@@ -589,6 +590,36 @@ static void parked_frame_layouts(void) {
     fixture_finish(&fixture);
     puts("parked frames: same layout clears its payload, another layout initializes anew, billing returns PASS");
 }
+/* More shapes than the list holds pass through one Root first. The frame that
+ * parked first makes room, so the shape in use still finds its own memory. */
+static void parked_frame_eviction(void) {
+    Fixture fixture;
+    fixture_init(&fixture);
+    XrtManagedRoot *root = NULL;
+    OK(xrt_managed_root_new(fixture.billing, &root));
+    XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
+    XrtManagedFrame *frame = NULL, *used = NULL;
+    void *memory = NULL;
+    for (size_t shape = 1; shape <= XRT_ROOT_PARKED_FRAMES + 4; ++shape) {
+        XrtManagedFrameSpec spec = {.payload_size=shape * 64, .payload_alignment=alignof(XrMaxAlignment)};
+        used = NULL;
+        for (int entry = 0; entry < 3; ++entry) {
+            frame = NULL; memory = NULL;
+            OK(xrt_managed_frame_enter_payload(root, &spec, &frame, &memory));
+            CHECK(!entry || frame == used);
+            for (size_t i = 0; i < spec.payload_size; ++i) CHECK(!((unsigned char *)memory)[i]);
+            memset(memory, 0x5a, spec.payload_size);
+            used = frame;
+            OK(xrt_managed_frame_leave(root, frame));
+            same_storage(baseline, xrt_billing_owner_stats(fixture.billing));
+            size_t kept = shape < XRT_ROOT_PARKED_FRAMES ? shape : XRT_ROOT_PARKED_FRAMES;
+            CHECK(root->parked_count == kept && root->parked[kept - 1] == used);
+        }
+    }
+    OK(xrt_managed_root_destroy(&root));
+    fixture_finish(&fixture);
+    puts("parked frames: a full list frees its oldest frame and keeps the shape in use PASS");
+}
 static void combined_frame_boundary(void) {
     Fixture fixture;
     fixture_init(&fixture);
@@ -1085,6 +1116,7 @@ int main(int argc, char **argv) {
     scalar_and_closed();
     inline_payload_homes();
     parked_frame_layouts();
+    parked_frame_eviction();
     value_home_lifetimes();
     stopped_frame_chains();
     combined_frame_boundary();

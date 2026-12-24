@@ -9,8 +9,10 @@
  * KEY CONCEPT:
  *   Heap frames live until their owner releases them.
  *   A frame that leaves while only its chain refers to it releases its owners
- *   and parks its memory in a short per-Root stack, billed as released; the
+ *   and parks its memory in a short per-Root list, billed as released; the
  *   next frame of the same extent is charged again and reuses that memory.
+ *   A full list frees the frame that parked first, so the shapes a program
+ *   used early do not keep a later loop from reusing its own.
  */
 #include "xnative_managed_frame.h"
 #include "xnative_status.h"
@@ -328,10 +330,15 @@ static bool frame_layout_same(XrtManagedFrame *frame, const XrtManagedFrameSpec 
     }
     return true;
 }
-static XrtManagedStatus frame_unpark(XrtManagedRoot *root, size_t p, XrtManagedFrame **output) {
+/* The list keeps the order in which its frames parked. */
+static XrtManagedFrame *frame_parked_take(XrtManagedRoot *root, size_t p) {
     XrtManagedFrame *frame = root->parked[p];
+    for (--root->parked_count; p < root->parked_count; ++p) root->parked[p] = root->parked[p + 1];
+    return frame;
+}
+static XrtManagedStatus frame_unpark(XrtManagedRoot *root, size_t p, XrtManagedFrame **output) {
+    XrtManagedFrame *frame = frame_parked_take(root, p);
     size_t bytes = frame_bytes(frame);
-    root->parked[p] = root->parked[--root->parked_count];
     XrtManagedStatus status = xrt_managed_unpark(&frame->header, bytes);
     if (status != XRT_MANAGED_OK) {
         xrt_managed_parked_free(&frame->header, bytes);
@@ -482,7 +489,11 @@ XRAY_API XrtManagedStatus xrt_managed_frame_leave(XrtManagedRoot *root, XrtManag
     root->top = frame->previous;
     frame->root = NULL;
     frame->previous = NULL;
-    if (frame->header.ops == root->frame_ops && root->parked_count < XRT_ROOT_PARKED_FRAMES && xr_signed_rc_unique(&frame->header.references)) {
+    if (frame->header.ops == root->frame_ops && xr_signed_rc_unique(&frame->header.references)) {
+        if (root->parked_count == XRT_ROOT_PARKED_FRAMES) {
+            XrtManagedFrame *oldest = frame_parked_take(root, 0);
+            xrt_managed_parked_free(&oldest->header, frame_bytes(oldest));
+        }
         frame_dispose(&frame->header, NULL);
         xrt_managed_park(&frame->header, frame_bytes(frame));
         root->parked[root->parked_count++] = frame;
