@@ -1,0 +1,21 @@
+class Entry {
+    label: string
+    init(label: string) { this.label = label }
+}
+struct Row { entry: Entry }
+class Table {
+    rows: Array<Row>
+    init() { this.rows = [] }
+}
+fn run() {
+    const table = Table()
+    const entry = Entry("kept")
+    table.rows.push(Row{ entry: entry })
+    table.rows.push(Row{ entry: Entry("second") })
+    const saved = table.rows
+    entry.label = "changed"
+    table.rows[1] = Row{ entry: entry }
+    print(len(table.rows))
+    print(table.rows[0].entry.label, table.rows[1].entry.label, saved[1].entry.label)
+}
+run()

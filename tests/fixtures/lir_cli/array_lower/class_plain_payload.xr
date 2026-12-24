@@ -1,0 +1,12 @@
+enum Node { Leaf { value: i64 }, Empty }
+class Tree {
+    root: Node
+    init(node: Node) { this.root = node }
+}
+
+fn value(node: Node) -> i64 { return match (node) { Node.Leaf { value } => value, Node.Empty => -1 } }
+
+const tree = Tree(Node.Leaf { value: 1 })
+print(value(tree.root))
+tree.root = Node.Empty
+print(value(tree.root))

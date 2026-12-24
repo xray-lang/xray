@@ -903,15 +903,8 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     if (!aggregate && (kind==XRT_VALUE_MAP_STRING_JSON_SCALAR || kind==XRT_VALUE_MAP_STRING_STRING ||
         kind==XRT_VALUE_MAP_STRING_BOOL || kind==XRT_VALUE_MAP_STRING_F64 || kind==XRT_VALUE_MAP_STRING_RECORD))
         return rbc_value_map(module,code,result,true) && rbc_value_home(code,result)->type==rbc_result_value_type(callee);
-    if (!aggregate && kind==XRT_VALUE_SUM) {
-        const XrtValueImage *image=xr_rbc_module_value_image(module);
-        const uint32_t type=rbc_result_value_type(callee);
-        if (!rbc_value_exact_home(module,code,result,type,true)) return false;
-        const XrtValueImageType *sum=&image->types[type-1];
-        /* A type that owns nothing is a plain value, whatever its payload. */
-        return (!sum->owned_count && !sum->dynamic_owners) || xrt_value_image_json_scalar(sum) ||
-            xrt_value_image_sum_fields(image,type-1,false);
-    }
+    if (!aggregate && kind==XRT_VALUE_SUM)
+        return rbc_value_exact_home(module,code,result,rbc_result_value_type(callee),true);
     if (!aggregate && kind==XRT_VALUE_NULLABLE) {
         const XrLirValueHome *home=rbc_value_home(code,result);
         const XrtValueImage *image=xr_rbc_module_value_image(module);

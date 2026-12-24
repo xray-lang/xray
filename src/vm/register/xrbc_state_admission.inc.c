@@ -111,17 +111,9 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
     }
     return true;
 }
-/* The image walk has already bounded every field and its dependency. */
 static bool rbc_state_scalar_sum(const XrtValueImage *image, uint32_t index) {
     const XrtValueImageType *row = &image->types[index];
-    if (row->kind != XRT_VALUE_SUM || row->flags || !row->field_count ||
-        !xrt_value_image_type_owner_free(row)) return false;
-    for (uint32_t i = 0; i < row->field_count; ++i) {
-        const XrtValueImageType *field = &image->types[image->slots[row->first_field + i].type - 1];
-        if (field->kind < XRT_VALUE_BOOL || field->kind > XRT_VALUE_F64 ||
-            !xrt_value_image_type_owner_free(field)) return false;
-    }
-    return true;
+    return row->kind == XRT_VALUE_SUM && !row->flags && row->field_count && xrt_value_image_type_owner_free(row);
 }
 static bool rbc_state_owned_sum(const XrtValueImage *image, uint32_t index) {
     if (index && xrt_value_image_recursive_array_pair(image, index - 1)) return true;

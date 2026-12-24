@@ -127,6 +127,7 @@ typedef struct Lower {
     XrLirType *constructed_cells; /* By the type of the contents. */
     XrLirType plain_cells[XR_XIR_CONSTRUCTED_TYPE_BASE];
     uint8_t *error_types; /* LowerErrorKind per constructed type */
+    bool *receiving_enums; /* By type: its payloads are being received. */
     LowerRecordFrame *constructed_frames;
     uint32_t constructed_depth;
     LowerCatchUnion *catch_unions;
@@ -752,8 +753,8 @@ static bool lower_receive_type(Lower *, XrXirType);
 static bool lower_receive_enum_sum(Lower *, XrXirType);
 #include "xlir_lower_callable_types.inc.c"
 static XrXirType lower_nested_array_element(const Lower *c, XrXirType type) {
-    XrXirType inner = xir_json_nested_scalar_array_element(c->source->types, type);
-    return inner ? inner : xr_xir_nested_array_element_for_leaf(c->source->types, type, XR_XIR_U8);
+    const XrXirType inner = xr_xir_array_element(c->source->types, type);
+    return xr_xir_type_is_array(c->source->types, inner) ? inner : XR_XIR_UNIT;
 }
 /* The declared types the runtime itself acts on. */
 static XrLirTypeRole lower_type_role(const Lower *c, XrXirType type) {
@@ -765,81 +766,14 @@ static XrLirTypeRole lower_type_role(const Lower *c, XrXirType type) {
 }
 #include "xlir_lower_record_types.inc.c"
 
-/* A missing Array carrier can have a finite source type but no value plan:
- * trace the checked Array<Enum> edges to distinguish an indirect cycle.
- * This walk runs only after physical admission failed and never interns types. */
-static bool lower_missing_sum_field(Lower *c, XrXirType owner, XrXirType field) {
-    const XrXirTypes *types = c->source->types;
-    XrXirType first = xr_xir_array_element(types, field);
-    if (!xr_xir_type_is_enum(types, owner) || !xr_xir_type_is_enum(types, first))
-        return lower_unsupported(c, "enum payload field type");
-    XrXirType *pending = lower_alloc(c, types->count, sizeof(*pending));
-    bool *visited = lower_alloc(c, types->count, sizeof(*visited));
-    if (!pending || !visited) { xr_free(pending); xr_free(visited); return false; }
-    uint32_t count = 1;
-    pending[0] = first;
-    visited[(uint32_t)first - XR_XIR_CONSTRUCTED_TYPE_BASE] = true;
-    bool backedge = false;
-    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
-    for (uint32_t i = 0; i < count && !backedge; ++i) {
-        XrXirTypeDescription description = {0};
-        if (xr_xir_compile_type_description(context, types, pending[i], &description) != XR_XIR_OK)
-            break;
-        for (uint32_t f = 0; f < description.field_count; ++f) {
-            XrXirFieldDescription member = {0};
-            if (!lower_record_member(c, &description, f, &member)) {
-                xr_free(visited); xr_free(pending); return false;
-            }
-            XrXirType target = xr_xir_array_element(types, member.type);
-            if (target == owner) { backedge = true; break; }
-            if (!xr_xir_type_is_enum(types, target)) continue;
-            uint32_t index = (uint32_t)target - XR_XIR_CONSTRUCTED_TYPE_BASE;
-            if (!visited[index]) { visited[index] = true; pending[count++] = target; }
-        }
-    }
-    xr_free(visited);
-    xr_free(pending);
-    return lower_unsupported(c, backedge ? "recursive enum payload requires an indirect value plan" :
-        "enum payload field type");
-}
 /* The active variant selects the owner walk. Ordinary block owners move
  * into the payload. Persistent functions keep an independent code lease. */
-static bool lower_sum_payload_carrier(Lower *c, XrXirType owner, XrXirType type, XrLirType *output, XrLirType *element) {
+static bool lower_sum_payload_carrier(Lower *c, XrXirType type, XrLirType *output, XrLirType *element) {
     if (!lower_receive_type(c, type)) return false;
     XrLirType carrier = lower_type(c, type);
-    if (!carrier) return lower_missing_sum_field(c, owner, type);
-    *element = XR_LIR_TYPE_INVALID;
-    if (carrier >= XR_LIR_TYPE_COUNT) {
-        XrLirTypeView shape;
-        if (xr_lir_type_view(c->module, carrier, &shape) != XR_LIR_OK || shape.kind == XR_LIR_TYPE_SLICE ||
-            shape.kind == XR_LIR_TYPE_CELL ||
-            shape.kind == XR_LIR_TYPE_FIXED_ARRAY)
-            return lower_unsupported(c, "enum payload field without an inline value plan");
-        if (shape.kind == XR_LIR_TYPE_CALLABLE) {
-            XrLirCallableType signature;
-            if (!xr_xir_type_is_enum(c->source->types, owner) ||
-                xr_lir_callable_type_view(c->module, carrier, &signature) != XR_LIR_OK ||
-                !(signature.flags & XR_LIR_CALLABLE_SENDABLE) || (signature.flags & XR_LIR_CALLABLE_C_ABI))
-                return lower_unsupported(c, "enum callback requires a Sendable function");
-        }
-        /* An optional Array keeps its element owner apart from a plain value plan. */
-        if (shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_ARRAY)
-            return lower_unsupported(c, "enum payload field of an optional Array");
-        *output = carrier; return true;
-    }
-    switch (carrier) {
-    case XR_LIR_I1: case XR_LIR_I8: case XR_LIR_I16: case XR_LIR_I32: case XR_LIR_I64:
-    case XR_LIR_U8: case XR_LIR_U16: case XR_LIR_U32: case XR_LIR_U64:
-    case XR_LIR_F32: case XR_LIR_F64: case XR_LIR_RUNE:
-    case XR_LIR_STRING: case XR_LIR_MAP_STRING_I64: case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
-    case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64: case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING:
-        *output = carrier; return true;
-    case XR_LIR_ARRAY:
-        *element = lower_array_element(c, type);
-        if (!*element) return lower_unsupported(c, "enum payload Array has no exact element");
-        *output = carrier; return true;
-    default: return lower_unsupported(c, "enum payload field of a non-scalar type");
-    }
+    *element = carrier == XR_LIR_ARRAY ? lower_array_element(c, type) : XR_LIR_TYPE_INVALID;
+    *output = carrier;
+    return xr_lir_sum_field_type(c->module, carrier, *element) || lower_unsupported(c, "enum payload field type");
 }
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
 /* A data union is a compiler-synthesized enum: its canonical member ordinals are
@@ -872,7 +806,7 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
         XrXirType member = node->parameters[p].type;
         if (member == XR_XIR_RUNE) carrier = XR_LIR_RUNE;
         else if (p == 1 && xr_lir_scalar_map_type(collection)) carrier = collection;
-        else if (!lower_sum_payload_carrier(c, type, member, &carrier, &element)) { good = false; break; }
+        else if (!lower_sum_payload_carrier(c, member, &carrier, &element)) { good = false; break; }
         fields[p] = (XrLirRecordField){.type = carrier, .array_element = element};
         variants[p] = (XrLirSumVariant){.field_begin=p,.field_count=1};
     }
@@ -883,11 +817,7 @@ static bool lower_receive_data_union_sum(Lower *c, XrXirType type) {
 }
 /* A nominal enum becomes one tagged-sum LIR type. Construction, tag reads and
  * payload reads lower to SUM_NEW, SUM_TAG and SUM_GET. */
-static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
-    if (!c->constructed_types) c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
-    if (!c->constructed_types) return false;
-    uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-    if (c->constructed_types[index]) return true;
+static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
     XrXirTypeDescription description = {0};
     if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
         c->source->types, type, &description) != XR_XIR_OK ||
@@ -910,7 +840,7 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
         if (xr_xir_type_is_array(c->source->types, member.type) &&
             xr_xir_array_element(c->source->types, member.type) == type) recursive_array = true;
     }
-    if (recursive_array && (!lower_inline_array_enum(c, type, LOWER_ENUM_RECURSIVE_GROUP) ||
+    if (recursive_array && (!lower_recursive_enum(c, type) ||
         error || description.instance->argument_count)) {
         xr_free(fields); xr_free(variants);
         return lower_unsupported(c, "enum payload field type");
@@ -936,12 +866,7 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
             if (observation && member.type == XR_XIR_ERROR) carrier = XR_LIR_ERASED_ERROR;
             else if (recursive_array && xr_xir_type_is_array(c->source->types, member.type) &&
                 xr_xir_array_element(c->source->types, member.type) == type) carrier = XR_LIR_ARRAY;
-            else if (!lower_sum_payload_carrier(c, type, member.type, &carrier, &element)) { good = false; break; }
-            XrLirCallableType signature;
-            if (stored != 1 && carrier >= XR_LIR_TYPE_COUNT &&
-                xr_lir_callable_type_view(c->module, carrier, &signature) == XR_LIR_OK) {
-                good = lower_unsupported(c, "enum callback sharing a variant with other fields"); break;
-            }
+            else if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
             if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT &&
                 !(kind == LOWER_ERROR_STRUCTURED && (xr_lir_class_payload(c->module,carrier,NULL) ||
                     lower_is_fieldless_nominal_enum(c,member.type)))) {
@@ -999,6 +924,19 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
     xr_free(fields); xr_free(variants);
     return good;
 }
+static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
+    const uint32_t count = c->source->types->count, index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (!c->constructed_types) c->constructed_types = lower_alloc(c, count, sizeof(*c->constructed_types));
+    if (!c->receiving_enums) c->receiving_enums = lower_alloc(c, count, sizeof(*c->receiving_enums));
+    if (!c->constructed_types || !c->receiving_enums) return false;
+    if (c->constructed_types[index]) return true;
+    /* A payload led back here through another type. */
+    if (c->receiving_enums[index]) return lower_unsupported(c, "recursive enum payload requires an indirect value plan");
+    c->receiving_enums[index] = true;
+    bool good = lower_enum_sum_finish(c, type, index);
+    c->receiving_enums[index] = false;
+    return good;
+}
 /* An error union bound becomes the LIR error union of its member enums, in
  * the canonical member order, so a member's variant is its ordinal. */
 static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeNode *node) {
@@ -1036,6 +974,7 @@ static bool lower_receive_array_collection(Lower *c, XrXirType inner) {
     XrLirType *element = &c->constructed_types[(uint32_t)inner - XR_XIR_CONSTRUCTED_TYPE_BASE];
     XrLirType child = xr_xir_type_is_map(c->source->types, inner) ?
         lower_type(c, inner) : lower_array_element(c, inner);
+    if (!child) return lower_unsupported(c, "Array of Arrays with this element");
     return lower_build(c, xr_lir_intern_array_element(c->module, child, element)) &&
         lower_build(c, xr_lir_require_inline_array_element(c->module, *element));
 }
@@ -1485,6 +1424,7 @@ static void lower_modules_free(Lower *c) {
     xr_free(c->constructed_types);
     xr_free(c->constructed_cells);
     xr_free(c->constructed_frames);
+    xr_free(c->receiving_enums);
     xr_free(c->slot_places);
     xr_free(c->state_slots);
     xr_free(c->script_locals);
