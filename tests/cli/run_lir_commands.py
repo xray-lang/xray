@@ -16,6 +16,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 from xraytest.lir_refusal import lowering_exit, require_refusal
 from xraytest.artifacts import complete_native_artifacts
+from xraytest.proc import scaled_timeout
 from xraytest.toolchain import install_native_runtime
 
 
@@ -43,7 +44,8 @@ def main() -> None:
     def run(name, command, expected):
         argv = list(map(str, command))
         started = time.perf_counter()
-        child = subprocess.run(argv, cwd=work, env=environment, capture_output=True, timeout=30)
+        child = subprocess.run(argv, cwd=work, env=environment, capture_output=True,
+                               timeout=scaled_timeout(30))
         record = {"name": name, "command": argv, "exit": child.returncode,
                   "seconds": time.perf_counter() - started}
         for stream, data in (("stdout", child.stdout), ("stderr", child.stderr)):
