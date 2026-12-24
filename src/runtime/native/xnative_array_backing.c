@@ -353,7 +353,7 @@ static XrtManagedStatus array_inline_dynamic_create(XrtManagedOps *ops, const Xr
     return array_finish(&pending, count, XRT_MANAGED_OK, empty);
 }
 
-XR_UNUSED static bool array_inline_collection_row_valid(const XrtValuePlanSpec *shape, const void *row) {
+static bool array_inline_collection_row_valid(const XrtValuePlanSpec *shape, const void *row) {
     XrtManagedHeader *owner = NULL;
     memcpy(&owner, row, sizeof(owner));
     if (shape->kind == XRT_VALUE_ARRAY_INLINE)
@@ -363,42 +363,6 @@ XR_UNUSED static bool array_inline_collection_row_valid(const XrtValuePlanSpec *
 
 static bool array_inline_collection_row(const XrtValuePlanSpec *shape) {
     return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_scalar_map(shape->kind);
-}
-
-XR_UNUSED static bool array_inline_nullable_row_valid(const XrtValuePlanSpec *shape, XrtValueKind kind,
-    const unsigned char *row) {
-    uint8_t present = row[shape->nullable.tag_offset];
-    if (present > 1) return false;
-    const unsigned char *payload = row + shape->nullable.payload_offset;
-    if (kind == XRT_VALUE_BOOL) return !present || *payload <= 1;
-    if (kind != XRT_VALUE_STRING) return true;
-    const XrtManagedHeader *owner = NULL;
-    memcpy(&owner, payload, sizeof(owner));
-    return present ? xrt_backing_string_matches(owner) : !owner;
-}
-
-XR_FUNCDEF bool xrt_array_backing_sum_row_valid(const XrtValuePlanSpec *shape, const unsigned char *row) {
-    if (!shape || !row || shape->kind != XRT_VALUE_SUM) return false;
-    uint32_t tag = xrt_value_sum_tag(shape, row);
-    if (tag >= shape->sum.variant_count) return false;
-    XrtValueSumVariantSpec variant = shape->sum.variants[tag];
-    for (size_t f = 0; f < variant.field_count; ++f) {
-        const XrtValueSlotSpec *field = &shape->fields[variant.field_begin + f];
-        XrtValuePlanSpec child;
-        if (xrt_value_plan_view(field->type, &child) != XRT_MANAGED_OK ||
-            (child.kind == XRT_VALUE_BOOL && row[field->offset] > 1)) return false;
-        if (child.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar_array(child.kind) ||
-            child.kind == XRT_VALUE_ARRAY_INLINE || child.kind == XRT_VALUE_CLASS) {
-            const XrtManagedHeader *owner;
-            memcpy(&owner, row + field->offset, sizeof(owner));
-            bool matches = child.kind == XRT_VALUE_STRING ? xrt_backing_string_matches(owner) :
-                child.kind == XRT_VALUE_ARRAY_INLINE ? xrt_array_backing_inline_matches(owner, child.element) :
-                child.kind == XRT_VALUE_CLASS ? xrt_class_backing_assignable(owner, field->type) :
-                xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(child.kind));
-            if (!matches) return false;
-        }
-    }
-    return true;
 }
 
 /* Class rows own the same object under the Array's exact class plan. */
@@ -430,24 +394,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(
         xrt_array_json_inputs_drop(&inputs);
         return status;
     }
-    if (element.kind == XRT_VALUE_SUM && !element.json_scalar) {
-        for (size_t row = 0; row < count; ++row)
-            XRT_PROVEN(xrt_array_backing_sum_row_valid(&element, (const unsigned char *)rows + row * spec->stride),
-                "enum rows carry a declared variant of the element");
-    }
+    for (size_t row = 0; row < count; ++row)
+        XRT_PROVEN(xrt_value_row_valid(spec->code.context, (const unsigned char *)rows + row * spec->stride, false),
+            "inline Array rows are values of the element");
     if (element.dynamic_owners)
         return array_inline_dynamic_create(ops, spec, rows, count, capacity, bytes, empty);
-    if (array_inline_collection_row(&element)) {
-        for (size_t row = 0; row < count; ++row)
-            XRT_PROVEN(array_inline_collection_row_valid(&element, (const unsigned char *)rows + row * spec->stride),
-                "collection rows are Arrays or Maps of the row family");
-    }
-    XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&element);
-    if (nullable != XRT_VALUE_KIND_COUNT) {
-        for (size_t row = 0; row < count; ++row)
-            XRT_PROVEN(array_inline_nullable_row_valid(&element, nullable, (const unsigned char *)rows + row * spec->stride),
-                "nullable rows hold a value of the payload kind or None");
-    }
     XrtManagedPending pending = {0};
     status = array_prepare(ops, bytes, capacity, &pending);
     if (status != XRT_MANAGED_OK) return status;
@@ -686,19 +637,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace b
     XrtManagedOps *ops, const XrtValuePlan *element, const void *row) {
     XrtValuePlanSpec shape;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
-    bool enumeration = shape.kind == XRT_VALUE_SUM && !shape.json_scalar &&
-        (xrt_value_spec_payloadless_sum(&shape) || xrt_value_plan_array_sum(&shape, true) ||
-            xrt_value_plan_is_recursive_array_sum(element));
-    XrtValueKind nullable = xrt_value_plan_nullable_array_payload(&shape);
-    bool function = xrt_value_spec_function(&shape);
-    XRT_PROVEN(row && layout->code.context == element && (xrt_value_kind_has_fields(shape.kind) || function ||
-        array_inline_collection_row(&shape) || enumeration || nullable != XRT_VALUE_KIND_COUNT) &&
-        (!function || xrt_function_value_valid(&shape, row)) &&
-        (!enumeration || xrt_array_backing_sum_row_valid(&shape, row)) &&
-        (nullable == XRT_VALUE_KIND_COUNT || array_inline_nullable_row_valid(&shape, nullable, row)) &&
-        (!array_inline_collection_row(&shape) || array_inline_collection_row_valid(&shape, row)),
-        "an aggregate append names an admitted row of the Array's element");
-    (void)function; (void)nullable;
+    XRT_PROVEN(row && layout->code.context == element && !shape.json_scalar && shape.kind != XRT_VALUE_CLASS &&
+        xrt_value_row_valid(element, row, false), "an aggregate append names an admitted row of the Array's element");
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout, .row=row, .aggregate=true});
 }
 
@@ -706,13 +646,12 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace bind
     XrtManagedOps *ops, const XrtValuePlan *element, int64_t index, const void *row) {
     XrtValuePlanSpec shape;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
-    if (!row || layout->code.context != element || (uintptr_t)row % shape.alignment) return XRT_MANAGED_ARGUMENT;
-    /* The producer retained an admitted immutable element plan. Validate only
-     * the selected arm here, independent of the number of other variants. */
-    bool tag_only = xrt_value_spec_payloadless_sum(&shape);
-    if (shape.kind != XRT_VALUE_RECORD && !xrt_value_spec_function(&shape) && (shape.kind != XRT_VALUE_SUM || (!shape.field_count && !tag_only) ||
-        shape.json_scalar || xrt_value_plan_is_recursive_array_sum(element) ||
-        !xrt_array_backing_sum_row_valid(&shape, row))) return XRT_MANAGED_ARGUMENT;
+    if (!row || layout->code.context != element || (uintptr_t)row % shape.alignment || shape.json_scalar ||
+        shape.kind == XRT_VALUE_CLASS || array_inline_collection_row(&shape) || xrt_value_plan_is_recursive_array_sum(element))
+        return XRT_MANAGED_ARGUMENT;
+    if (shape.kind == XRT_VALUE_SUM && !xrt_value_row_valid(element, row, true)) return XRT_MANAGED_ARGUMENT;
+    XRT_PROVEN(xrt_value_row_valid(element, row, true), "an aggregate replacement is a value of the Array's element");
+    const bool tag_only = xrt_value_spec_payloadless_sum(&shape);
     return inline_array_edit(binding, ops,
         (InlineArrayEdit){.layout=layout,.row=row,.index=index,.setting=true,.aggregate=true,.tag_only=tag_only});
 }

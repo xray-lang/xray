@@ -65,11 +65,6 @@ static inline XrXirType xir_json_scalar_tree_leaf(const XrXirTypes *types, XrXir
     if (leaf != XR_XIR_UNIT) return leaf;
     return xr_xir_nested_i64_array_element(types, type) ? XR_XIR_I64 : XR_XIR_UNIT;
 }
-static inline XrXirType xir_json_nested_scalar_array_element(const XrXirTypes *types, XrXirType type) {
-    XrXirType element = xir_json_array_element(types, type);
-    return xr_xir_type_is_array(types, element) &&
-        xir_json_scalar_tree_leaf(types, type) != XR_XIR_UNIT ? element : XR_XIR_UNIT;
-}
 static inline XrXirType xir_json_scalar_map_array_element(const XrXirTypes *types, XrXirType type) {
     XrXirType element = xir_json_array_element(types, type);
     return xr_xir_json_scalar_map_element(types, element) ? element : XR_XIR_UNIT;

@@ -41,6 +41,8 @@
     "stderr": ""
   },
   "matrix_field_bool": {
-    "lowering_error": ":10:11: record field has no canonical physical carrier is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
   }
 }

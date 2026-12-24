@@ -40,7 +40,9 @@
   "source_error": ":3:5: error: E0398: parameter 'cb' cannot escape through aggregate or collection storage. Declare 'cb: escaping fn(...)'"
  },
  "callback_pair": {
-  "lowering_error": ":5:18: enum callback sharing a variant with other fields is not supported by LIR lowering yet"
+  "exit": 0,
+  "stdout": "step 4 30 14 15\nstep 7 9 17 7\nstep 4 30 14 15\n15\n",
+  "stderr": ""
  },
  "text_payload": {
   "exit": 0,

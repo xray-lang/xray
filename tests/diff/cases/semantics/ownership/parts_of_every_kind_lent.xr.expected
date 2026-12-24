@@ -1,0 +1,7 @@
+a+ chosen none x:11 ap! 2 15 2 [1, 7] 1 2
+a++ chosen chosen none x/l ap!! 3 20 3 [2, 7] 2 3
+b - none bp 1 -1 1 [1] 0 1
+c+ chosen none y:11 cp! 2 25 2 [1, 7] 1 2
+c++ chosen chosen none y/l cp!! 3 30 3 [2, 7] 2 3
+z:11 p! 2
+l++ chosen chosen none l+/l lp!! 3 15 3 [2, 7] 2 3
