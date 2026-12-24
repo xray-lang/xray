@@ -255,7 +255,7 @@ class Acceptance(unittest.TestCase):
 
     def test_fast_watched_emission_is_distinct_from_native_build(self):
         self.results["build"] = (1, b"", b"some error")
-        key = "tests/compile_errors/generics/e0388_mono_breadth_budget.xr"
+        key = "bench/native/coro/call_abi/product_stored.xr"
         with patch.object(runner, "run_child", side_effect=self.launch), \
                 patch.object(usage, "interval", return_value={"usage_usec": 100}), \
                 patch.object(sys, "stderr", io.StringIO()) as log:

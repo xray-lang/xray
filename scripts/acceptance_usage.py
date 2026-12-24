@@ -12,7 +12,6 @@ COUNTERS = ("usage_usec", "nr_periods", "nr_throttled", "throttled_usec")
 WATCH = {
     "bench/native/coro/call_abi/product_stored.xr",
     "tests/benchmarks/aot_c90/runtime/string_eq_hash.xr",
-    "tests/compile_errors/generics/e0388_mono_breadth_budget.xr",
 }
 
 
