@@ -2846,13 +2846,14 @@ static XrtManagedStatus rbc_capture_arguments(XrRbcStack *stack, RbcValueActivat
                 RbcOwnedFunction received = {0};
                 RbcFunctionCall call = {0};
                 status = rbc_value_function_read(args->root->module, stack, activation, values[p], bindings);
-                /* Without an owner only a function that is its entry alone may
-                 * leave this frame for another worker. */
+                /* Without an owner only a function that is its entry, with at
+                 * most the constants of its modules, may leave this frame. */
                 if (status == XRT_MANAGED_OK && bindings->owner) status = rbc_owned_function_borrow(bindings, &received);
                 if (status == XRT_MANAGED_OK) status = rbc_value_function_target(args->root->module, stack,
                     bindings, rbc_value_signature(args->root->module, worker, worker->parameters[p]), &call);
                 if (status == XRT_MANAGED_OK && ((bindings->owner ? call.entry != received.entry :
-                        bindings->environment != 0) ||
+                        bindings->environment && bindings->environment !=
+                            (uintptr_t)xrt_module_worker_view(args->root->task_state)) ||
                     !rbc_worker_callback_entry(args->root->module, call.entry))) status = XRT_MANAGED_ARGUMENT;
                 if (status == XRT_MANAGED_OK) {
                     header = bindings->owner;
