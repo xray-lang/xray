@@ -84,7 +84,7 @@ static bool is_nominal_kind(uint32_t kind) {
 
 /* A type that a library module declares for every program. */
 static XrHirTypeId prelude_type(HirTyper *t, const char *name, const XrHirTypeId *arguments, uint32_t count) {
-    XrHirDefId found = library_definition(t, 0, name);
+    XrHirDefId found = library_definition(t, name);
     return found ? nominal_type(t, found, arguments, count) : 0;
 }
 

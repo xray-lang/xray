@@ -54,15 +54,16 @@ class NativeDeclarations(unittest.TestCase):
         self.assertEqual({path.stem for path, _, _ in found}, set(FILES))
         for _, source, native in found:
             rows = source.splitlines()
-            library = (ROOT / 'stdlib' / native.library).read_text(encoding='utf-8').splitlines() if native.library else []
+            files = {None: rows, **{name: (ROOT / 'stdlib' / name).read_text(encoding='utf-8').splitlines()
+                                    for name in native.libraries}}
             with self.subTest(type=native.name):
                 self.assertTrue(rows[native.line - 1][native.column - 1:].startswith(native.name))
                 self.assertEqual({member.name for member in native.members
                                   if member.operation == 'NONE' and not member.function},
                                  WITHOUT_OPERATION.get(native.name, set()))
-                self.assertEqual(bool(library), any(member.function for member in native.members))
+                self.assertEqual(set(native.libraries), {member.library for member in native.members if member.function})
                 for member in native.members:
-                    line = (library if member.function else rows)[member.line - 1]
+                    line = files[member.library][member.line - 1]
                     self.assertTrue(line[member.column - 1:].startswith(member.name), member.name)
                     self.assertIn('XR_NATIVE_OPERATION_' + member.operation, operations)
 
@@ -121,7 +122,7 @@ class NativeDeclarations(unittest.TestCase):
 
     def test_a_library_function_makes_a_member(self):
         native = schema.parse_source('// @native-type id=1 library=prelude/sample.xr\nstruct Sample<T> {\n}\n')[0]
-        self.assertEqual((native.library, native.members), ('prelude/sample.xr', []))
+        self.assertEqual((native.libraries, native.members), (('prelude/sample.xr',), []))
         source = ('// Members of Sample.\nexport fn each<T, U>(xs: Sample<T>, run: fn(item: T, index: i64) -> U) -> U? {\n'
                   '    return null\n}\n\n// @brief each\n'
                   'export fn eachItem<T, U>(xs: Sample<T>, run: fn(item: T) -> U) -> U? {\n    return null\n}\n\n'
@@ -196,9 +197,9 @@ class NativeDeclarations(unittest.TestCase):
                              'stdlib/types/i64.xr', 'stdlib/types/f64.xr', 'stdlib/types/bool.xr',
                              'stdlib/types/rune.xr', 'stdlib/types/map.xr', 'stdlib/types/set.xr',
                              'stdlib/types/thread.xr',
-                             'stdlib/prelude/array.xr', 'stdlib/prelude/bool.xr', 'stdlib/prelude/f64.xr',
-                             'stdlib/prelude/i64.xr', 'stdlib/prelude/map.xr',
-                             'stdlib/prelude/set.xr', 'stdlib/prelude/string.xr', 'stdlib/prelude/text.xr',
+                             'stdlib/prelude/array.xr', 'stdlib/prelude/array_text.xr',
+                             'stdlib/prelude/bool.xr', 'stdlib/prelude/f64.xr', 'stdlib/prelude/i64.xr',
+                             'stdlib/prelude/map.xr', 'stdlib/prelude/set.xr', 'stdlib/prelude/string.xr', 'stdlib/prelude/text.xr',
                              'stdlib/json/types.xr', 'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
                              'stdlib/prelude/context_key.xr', 'stdlib/prelude/test_failure.xr',
                              'stdlib/prelude/builtin_symbols.def', 'src/xir/xcore_declarations.xr',

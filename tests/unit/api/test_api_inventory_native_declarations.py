@@ -100,7 +100,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("unshift", "ARRAY_UNSHIFT", "ref"),
             ("contains", "NONE", "read"),
             ("indexOf", "NONE", "read"),
-            ("join", "ARRAY_JOIN", "read"),
+            ("join", "NONE", "read"),
             ("toString", "ARRAY_TO_STRING", "read"),
             ("map", "NONE", "read"),
             ("filter", "NONE", "read"),
@@ -133,7 +133,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual(member_id, entry["native_member_id"])
                 self.assertEqual(member.line, entry["line"])
                 self.assertEqual(member.column, entry["column"])
-                self.assertEqual("stdlib/prelude/array.xr" if member.function else "stdlib/types/array.xr",
+                self.assertEqual("stdlib/" + (member.library or "types/array.xr"),
                                  entry["source"])
                 self.assertEqual(None if member.static else member.receiver.lower(), entry.get("receiver"))
         self.assertEqual("(index: i64, value: T): ()", actual["set"]["signature"])
@@ -142,9 +142,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual("(): Array<(i64, T)>", actual["entries"]["signature"])
         self.assertEqual("(...arrays: Array<T>): Array<T>", actual["concat"]["signature"])
         self.assertEqual(14, actual["concat"]["native_member_id"])
-        self.assertEqual(17, actual["sort"]["native_member_id"])
+        self.assertEqual(16, actual["sort"]["native_member_id"])
         self.assertEqual("(compareFn?: fn(a: T, b: T) -> i64): Array<T>", actual["sort"]["signature"])
-        self.assertEqual(34, actual["entries"]["native_member_id"])
+        self.assertEqual(33, actual["entries"]["native_member_id"])
         for name, identity, result in (("ptr", 6, "Ptr<T>"), ("mutPtr", 7, "MutPtr<T>")):
             with self.subTest(name=name):
                 self.assertEqual(identity, actual[name]["native_member_id"])

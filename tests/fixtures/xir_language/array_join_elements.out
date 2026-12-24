@@ -1,0 +1,10 @@
+receiver
+separator
+a--c
+é漢 only [] []
+123 -1, 0, 1
+0 255 0 4294967295 0 18446744073709551615
+0.5 -2.0 1e+300
+true/false x+漢
+Color.Red,Color.Green
+1 2||3

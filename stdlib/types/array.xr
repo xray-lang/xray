@@ -1,4 +1,4 @@
-// @native-type id=1 library=prelude/array.xr
+// @native-type id=1 library=prelude/array.xr,prelude/array_text.xr
 struct Array<T> {
     @native("array_with_capacity", builtin)
     static withCapacity(capacity: i64) -> Array<T>
@@ -28,8 +28,6 @@ struct Array<T> {
     ref resize(length: i64, fill: T) -> Array<T>
     @native("array_concat", builtin)
     concat(...arrays: Array<T>) -> Array<T>
-    @native("array_join", builtin)
-    join(separator?: string) -> string
     @native("array_reverse", builtin)
     ref reverse() -> Array<T>
     @native("array_sort", builtin)

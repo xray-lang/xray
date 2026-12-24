@@ -224,10 +224,8 @@ static uint32_t source_tree_library(void *pointer, uint32_t module, const char *
         source_json_history_shadow(ctx, module)) return 0;
     const uint32_t outer = ctx->module;
     ctx->module = module;
-    const XrNativeTypeDeclaration *native = space ? xr_native_declaration_by_name(space) : NULL;
     const uint32_t found = !space ? source_language_name(ctx, module, name) :
         strchr(space, '/') ? source_library_file(ctx, module, space) :
-        native && native->library ? source_library_file(ctx, module, native->library) :
         source_text_same(ctx, NULL, space, "JSON") ? source_json_name(ctx, module, name) : 0;
     if (!source_tree_modules(ctx, modules, count)) return 0;
     ctx->module = outer;

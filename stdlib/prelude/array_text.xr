@@ -1,0 +1,27 @@
+// The member of an array that needs the text of its elements. A program that does
+// not call it does not load those functions.
+
+import {textOf} from "./text"
+
+// The compiler has checked that every element is one that has a text.
+@by_type
+export nosuspend fn join<T>(xs: Array<T>, separator: string = "") -> string {
+    var out = ""
+    for (i in 0..len(xs)) {
+        if (i > 0) { out += separator }
+        const piece = textOf(xs[i])
+        out += piece
+    }
+    return out
+}
+
+// A string is its own text, so nothing is made for an element.
+@by_type(join, string)
+nosuspend fn joinStrings(xs: Array<string>, separator: string) -> string {
+    var out = ""
+    for (i in 0..len(xs)) {
+        if (i > 0) { out += separator }
+        out += xs[i]
+    }
+    return out
+}

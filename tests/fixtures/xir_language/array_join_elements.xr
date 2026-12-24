@@ -1,0 +1,30 @@
+// The kinds of element that `join` accepts, with and without a separator.
+enum Color { Red, Green }
+
+fn separator() -> string { print("separator"); return "-" }
+fn words() -> Array<string> { print("receiver"); return ["a", "", "c"] }
+
+nosuspend fn row(cells: Array<i64>) -> string { return cells.join(" ") }
+
+fn lines(rows: Array<Array<i64>>) -> string {
+    var out: Array<string> = []
+    for (cells in rows) { out.push(row(cells)) }
+    return out.join("|")
+}
+
+fn run() {
+    const bytes: Array<u8> = [0, 255]
+    const small: Array<u32> = [0, 4294967295]
+    const wide: Array<u64> = [0, 18446744073709551615]
+    const none: Array<string> = []
+    const empty: Array<i64> = []
+    print(words().join(separator()))
+    print(["é", "漢"].join(), ["only"].join(","), "[${none.join(",")}]", "[${empty.join(",")}]")
+    print([1, 2, 3].join(), [-1, 0, 1].join(", "))
+    print(bytes.join(" "), small.join(" "), wide.join(" "))
+    print([0.5, -2.0, 1e300].join(" "))
+    print([true, false].join("/"), ['x', '漢'].join("+"))
+    print([Color.Red, Color.Green].join(","))
+    print(lines([[1, 2], [], [3]]))
+}
+run()

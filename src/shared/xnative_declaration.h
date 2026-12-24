@@ -104,10 +104,10 @@ typedef struct XrNativeMemberDeclaration {
     uint32_t parameter_count;
     uint32_t result;
     uint32_t error; /* zero for a member that does not throw */
-    /* The function of the library file that the member runs, with the receiver
-     * as its first argument, and the one for a callback that leaves out its
-     * last parameter. NULL where there is none. */
-    const char *function, *brief;
+    /* The function that the member runs, with the receiver as its first
+     * argument, the one for a callback that leaves out its last parameter, and
+     * the logical path of the file with both. NULL where there is none. */
+    const char *function, *brief, *library;
 } XrNativeMemberDeclaration;
 /* Internal storage classes are named only by the standard module that owns
  * them. A buffer carrier names the distinguished buffer type; a nominal carrier
@@ -133,7 +133,6 @@ typedef struct XrNativeTypeDeclaration {
     uint32_t line, column;
     const XrNativeMemberDeclaration *members;
     uint32_t member_count;
-    const char *library; /* logical path of the file with those functions, or NULL */
 } XrNativeTypeDeclaration;
 
 XR_FUNC const XrNativeTypeDeclaration *xr_native_declaration_by_id(uint32_t id);

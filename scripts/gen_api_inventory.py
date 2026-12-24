@@ -1013,7 +1013,7 @@ def native_type_items(root: Path, path: Path, text: str, native: gen_native_decl
             kind = "static-method" if member.static else "method"
         entry = item(category="native-type", namespace=native.name, name=member.name, kind=kind,
                      signature=signature, line=member.line, **doc,
-                     source=f"stdlib/{native.library}" if member.function else rel(root, path))
+                     source=f"stdlib/{member.library}" if member.function else rel(root, path))
         entry.update(native_type_id=native.number, native_member_id=member_id, column=member.column,
                      operation=member.operation, xir_admitted=member.operation != "NONE" or bool(member.function))
         if not member.static:

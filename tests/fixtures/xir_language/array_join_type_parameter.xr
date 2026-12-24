@@ -1,0 +1,2 @@
+fn text<T>(xs: Array<T>) -> string { return xs.join(",") }
+print(text([1, 2]))

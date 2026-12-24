@@ -783,21 +783,24 @@ static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
     }
     CHECK(keys==2 && swaps==2 && publications==1);
 }
+/* The caller of `join` hands the receiver to a library function. That one makes
+ * the text of an element first and appends it and the separator in place. */
 static void enum_join_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
-    unsigned reads=0,texts=0,appends=0;
+    unsigned calls=0,renders=0,texts=0,appends=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
-        if (body->name_length!=6 || memcmp(body->name,"render",6)) continue;
+        bool render=body->name_length==6 && !memcmp(body->name,"render",6);
+        if (!render && (body->name_length!=4 || memcmp(body->name,"join",4))) continue;
+        renders+=render;
         for (uint32_t i=0;i<body->instruction_count;++i) {
             const XrXirInstruction *op=&body->instructions[i];
-            if (op->op==XR_XIR_ARRAY_GET && xr_xir_type_is_enum(module->types,op->type)) ++reads;
-            if (op->op==XR_XIR_CALL && op->type==XR_XIR_STRING) ++texts;
-            if (op->op==XR_XIR_STRING_APPEND) ++appends;
+            if (op->op==XR_XIR_CALL && op->type==XR_XIR_STRING) ++*(render ? &calls : &texts);
+            if (op->op==XR_XIR_STRING_APPEND) { CHECK(!render); ++appends; }
         }
     }
-    CHECK(reads==1 && texts==1 && appends==2);
+    CHECK(renders==1 && calls==1 && texts==1 && appends==2);
 }
 static void map_capture_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);

@@ -1,6 +1,7 @@
 // What the compiler calls to show a value as text. Each function has one
 // implementation for each type. Those for the enums of a program are written by
-// the compiler, and most other types have an instruction for it.
+// the compiler. A place that knows the type is a number, a bool or a rune uses
+// an instruction instead.
 
 // The compiler calls these functions only for types that have an implementation.
 // If it ever fails to, the program stops here and shows no wrong text.
@@ -14,6 +15,42 @@ nosuspend fn missing() -> string {
 export nosuspend fn textOf<T>(value: T) -> string {
     return missing()
 }
+
+@by_type(textOf, bool)
+nosuspend fn boolText(value: bool) -> string { return "${value}" }
+
+@by_type(textOf, rune)
+nosuspend fn runeText(value: rune) -> string { return "${value}" }
+
+@by_type(textOf, i8)
+nosuspend fn i8Text(value: i8) -> string { return "${value}" }
+
+@by_type(textOf, i16)
+nosuspend fn i16Text(value: i16) -> string { return "${value}" }
+
+@by_type(textOf, i32)
+nosuspend fn i32Text(value: i32) -> string { return "${value}" }
+
+@by_type(textOf, i64)
+nosuspend fn i64Text(value: i64) -> string { return "${value}" }
+
+@by_type(textOf, u8)
+nosuspend fn u8Text(value: u8) -> string { return "${value}" }
+
+@by_type(textOf, u16)
+nosuspend fn u16Text(value: u16) -> string { return "${value}" }
+
+@by_type(textOf, u32)
+nosuspend fn u32Text(value: u32) -> string { return "${value}" }
+
+@by_type(textOf, u64)
+nosuspend fn u64Text(value: u64) -> string { return "${value}" }
+
+@by_type(textOf, f32)
+nosuspend fn f32Text(value: f32) -> string { return "${value}" }
+
+@by_type(textOf, f64)
+nosuspend fn f64Text(value: f64) -> string { return "${value}" }
 
 @by_type(textOf, string?)
 nosuspend fn optionalString(value: string?) -> string {

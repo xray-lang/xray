@@ -219,9 +219,7 @@ static void runs_function(HirTyper *t, XrHirId node, const XrNativeMemberDeclara
     XrHirId callee = child_of(t, node, 0);
     if (!member->function || !healthy(t))
         return;
-    const char *type = xr_native_declaration_by_id(member_row(t, callee)->native_type)->name;
-    XrHirDefId space = xr_hir_tree_name_find(t->tree, 0, xr_hir_tree_intern(t->tree, type, strlen(type)));
-    XrHirDefId found = library_definition(t, space, brief && member->brief ? member->brief : member->function);
+    XrHirDefId found = library_file(t, member->library, brief && member->brief ? member->brief : member->function);
     member_row(t, callee)->target = found;
     const XrXirTypeNode *made = xr_hir_pool_node(t->tree, self);
     HirBinder binder = {{made ? xr_hir_type_id(made->element) : 0}, own_parameters(t, found)};
@@ -284,8 +282,8 @@ static XrHirTypeId call_native(HirTyper *t, XrHirId node, XrHirTypeId self, cons
     }
     (void)read_listed(t, node, &listed, 0);
     runs_function(t, node, member, false, self, 0);
-    if (member->operation == XR_NATIVE_OPERATION_ARRAY_JOIN)
-        shows(t, xr_hir_pool_element(t->tree, self));
+    if (xr_hir_pool_is(t->tree, self, XR_XIR_TYPE_ARRAY) && !strcmp(member->name, "join"))
+        uses_library(t, XR_HIR_LIBRARY_TEXT, xr_hir_pool_element(t->tree, self));
     return gives(t, declared_type(t, self, 0, member->result), native_error(t, self, member));
 }
 

@@ -293,8 +293,8 @@ static void receive_modules(HirTyper *t) {
 }
 
 /* A definition of a name that every program can use, in the module being read. */
-static XrHirDefId library_definition(HirTyper *t, XrHirDefId space, const char *name) {
-    XrHirDefId found = xr_hir_tree_library(t->tree, t->here.module, space,
+static XrHirDefId library_definition(HirTyper *t, const char *name) {
+    XrHirDefId found = xr_hir_tree_library(t->tree, t->here.module, 0,
         xr_hir_tree_intern(t->tree, name, strlen(name)), true);
     receive_modules(t);
     return found;

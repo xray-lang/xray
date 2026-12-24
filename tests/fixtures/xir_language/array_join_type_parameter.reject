@@ -1,0 +1,1 @@
+join requires string, number, bool, rune or plain enum elements

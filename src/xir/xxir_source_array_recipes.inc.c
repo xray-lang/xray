@@ -8,7 +8,6 @@
  */
 static SourceArrayRecipe source_array_recipe(XrNativeOperation operation) {
     switch (operation) {
-    case XR_NATIVE_OPERATION_ARRAY_JOIN: return SOURCE_ARRAY_JOIN;
     case XR_NATIVE_OPERATION_ARRAY_CLEAR: return SOURCE_ARRAY_CLEAR;
     case XR_NATIVE_OPERATION_ARRAY_REVERSE: return SOURCE_ARRAY_REVERSE;
     case XR_NATIVE_OPERATION_ARRAY_UNSHIFT: return SOURCE_ARRAY_UNSHIFT;
@@ -44,74 +43,23 @@ static bool source_guard_close(SourceContext *ctx, SourceGuard *guard) {
 static bool source_array_append_snapshot(SourceContext *ctx,
     SourceValue candidate, SourceValue array, SourceValue zero);
 
-/* Join uses the same declaration-bound spelling as print for plain enums.
- * The display check excludes payloads, generic instances and interface tags. */
-static bool source_array_join_piece(SourceContext *ctx, SourceNode *node, SourceValue element, SourceValue *piece) {
-    if (element.type == XR_XIR_STRING) { *piece = element; return true; }
-    if (xr_xir_type_is_enum(&ctx->types, element.type))
-        return source_enum_display(ctx, node, element, piece);
-    if (element.type == XR_XIR_BOOL || element.type == XR_XIR_RUNE || xr_xir_type_is_number(element.type))
-        return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_TO_STRING, XR_XIR_STRING, {element.id, 0}, {0}, 0, {0}}, piece);
-    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool, rune or plain enum elements");
-}
-static bool source_array_join_values(SourceContext *, SourceNode *, SourceValue, SourceValue, SourceValue *);
-/* join walks the snapshot; clear rebinds the named root to an empty Array. */
-static bool source_array_query_call(SourceContext *ctx, SourceNode *node, SourceArrayRecipe recipe,
-    const SourceValue *evaluated, SourceValue *value, SourceNativeCallShape *shape) {
-    SourceCallExprForm call = source_call_expr_form(ctx, node);
-    SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
-    if (recipe == SOURCE_ARRAY_CLEAR) {
-        SourceValue place, empty;uint32_t supplied;
-        if (!source_value_place(ctx, access.object, &place)) return false;
-        if (!xr_xir_type_is_array(&ctx->types, place.type))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "clear requires an Array place");
-        if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=NULL,.minimum=0,.maximum=0,
-        .values=NULL,.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
-        if (!source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_NEW, place.type, {0}, {0}, 0, {0}}, NULL, 0, &empty) ||
-            !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {place.id, empty.id}, {0}, 0, {0}}, NULL))
-            return false;
-        if(!source_native_call_shape(ctx,shape,place.type,NULL,0))return false;
-        *value = (SourceValue) {.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}};
-        return true;
-    }
-    SourceValue array;
-    if (evaluated) array = *evaluated;
-    else if (!expression(ctx, access.object, &array)) return false;
-    if (!xr_xir_type_is_array(&ctx->types, array.type))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array method receiver is not an Array");
-    SourceValue argument = {0};
-    XrXirType parameter=XR_XIR_STRING;
+/* `clear` gives the named place an empty Array. */
+static bool source_array_clear_call(SourceContext *ctx, SourceNode *node, SourceValue *value,
+    SourceNativeCallShape *shape) {
+    const SourceMemberAccessForm access = source_member_access_form(ctx, source_call_expr_form(ctx, node).callee);
+    SourceValue place, empty;
     uint32_t supplied;
-    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=0,.maximum=1,
-        .values=&argument,.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
-    if (supplied) {
-        if (argument.type != XR_XIR_STRING) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join separator must be a string");
-    } else if (!source_string_literal(ctx, node, "", 0, &argument)) return false;
-    return source_native_call_shape(ctx,shape,array.type,&argument.type,1) &&
-        source_array_join_values(ctx,node,array,argument,value);
-}
-static bool source_array_join_values(SourceContext *ctx, SourceNode *node,
-    SourceValue array, SourceValue argument, SourceValue *value) {
-    XrXirType element_type = xr_xir_array_element(&ctx->types, array.type);
-    SourceValue seed, store;
-    if (!source_string_literal(ctx, node, "", 0, &seed) ||
-        !source_binding_new(ctx, seed, &store)) return false;
-    SourceValue length, zero;
-    if (!source_native_array_declaration(ctx) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {array.id}, {0}, 0, {0}}, &length) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero)) return false;
-    SourceCounter counter;
-    SourceValue element, later, piece;
-    SourceGuard guard;
-    return source_counter_open(ctx, zero, length, false, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_GET, element_type, {array.id, counter.index.id}, {0}, 0, {0}}, &element) &&
-        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LT_INT, XR_XIR_BOOL, {zero.id, counter.index.id}, {0}, 0, {0}}, &later) &&
-        source_guard_open(ctx, later, false, &guard) &&
-        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_STRING_APPEND, XR_XIR_UNIT, {store.id, argument.id}, {0}, 0, {0}}, NULL) &&
-        source_guard_close(ctx, &guard) && source_array_join_piece(ctx, node, element, &piece) &&
-        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_STRING_APPEND, XR_XIR_UNIT, {store.id, piece.id}, {0}, 0, {0}}, NULL) &&
-        source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, XR_XIR_STRING, {store.id, 0}, {0}, 0, {0}}, value);
+    if (!source_value_place(ctx, access.object, &place)) return false;
+    if (!xr_xir_type_is_array(&ctx->types, place.type))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "clear requires an Array place");
+    if (!source_native_read_arguments(ctx, node, &(SourceNativeReadInput){.supplied = &supplied,
+            .diagnostic = "Array method requires its declared arguments", .native_owner = XR_NATIVE_DECLARATION_ARRAY}) ||
+        !source_recipe_group(ctx, (XrXirInstruction){.op = XR_XIR_ARRAY_NEW, .type = place.type}, NULL, 0, &empty) ||
+        !source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_PLACE_WRITE, .type = XR_XIR_UNIT,
+            .args = {place.id, empty.id}}, NULL) ||
+        !source_native_call_shape(ctx, shape, place.type, NULL, 0)) return false;
+    *value = (SourceValue){.id = UINT32_MAX, .type = XR_XIR_UNIT};
+    return true;
 }
 /* REF recipes prepare an owned replacement before publishing the current root once. */
 static bool source_array_reorder_call(SourceContext *ctx, SourceNode *node, SourceArrayRecipe recipe,
@@ -480,7 +428,7 @@ static bool source_array_recipe_call(SourceContext *ctx, SourceNode *node, Sourc
     case SOURCE_ARRAY_FILL:ok=source_array_fill_call(ctx,node,value,&shape);break;
     case SOURCE_ARRAY_POP:case SOURCE_ARRAY_SHIFT:ok=source_array_remove_call(ctx,node,recipe,value,&shape);break;
     case SOURCE_ARRAY_REVERSE:case SOURCE_ARRAY_UNSHIFT:ok=source_array_reorder_call(ctx,node,recipe,value,&shape);break;
-    default:ok=source_array_query_call(ctx,node,recipe,evaluated,value,&shape);break;
+    default:ok=source_array_clear_call(ctx,node,value,&shape);break;
     }
     return ok&&source_array_call_signature(ctx,node,&shape,value->type);
 }

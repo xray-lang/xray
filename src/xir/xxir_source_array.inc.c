@@ -354,6 +354,18 @@ static bool source_array_set_values(SourceContext *ctx,SourceNode *node,SourceVa
 }
 #include "xxir_source_byte_array.inc.c"
 #include "xxir_source_library_members.inc.c"
+/* The text of an element is what `print` shows, for the types without parts. */
+static bool source_array_joins(SourceContext *ctx, SourceNode *node, XrXirType element) {
+    XrXirTypeDescription enumeration = {0};
+    if (element == XR_XIR_STRING || element == XR_XIR_BOOL || element == XR_XIR_RUNE || xr_xir_type_is_number(element))
+        return true;
+    if (xr_xir_type_is_enum(&ctx->types, element) && !source_interface_value(ctx, element)) {
+        const XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types, element, &enumeration);
+        if (status != XR_XIR_OK) return source_fail(ctx, node, status, "enum identity requires a declared enum type");
+        if (!enumeration.field_count && !enumeration.instance->argument_count) return true;
+    }
+    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool, rune or plain enum elements");
+}
 static bool source_array_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
     SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
@@ -367,7 +379,8 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         if (evaluated) array = *evaluated;
         else if (!expression(ctx, access.object, &array)) return false;
         const XrXirType element = xr_xir_array_element(&ctx->types, array.type);
-        return source_library_member_call(ctx, node, &array, (SourceSubstitution){&element, 1}, value);
+        return (!source_text_same(ctx, node, member->name, "join") || source_array_joins(ctx, node, element)) &&
+            source_library_member_call(ctx, node, &array, (SourceSubstitution){&element, 1}, value);
     }
     SourceArrayRecipe recipe = source_array_recipe(member->operation);
     if (recipe != SOURCE_ARRAY_NONE)

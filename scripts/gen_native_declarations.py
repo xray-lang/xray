@@ -8,13 +8,13 @@ from pathlib import Path
 import re
 
 
-TYPE_MARKER = re.compile(r'^// @native-type id=([1-9][0-9]*)(?: library=([a-z]+/[a-z0-9_]+\.xr))?$', re.M)
+TYPE_MARKER = re.compile(r'^// @native-type id=([1-9][0-9]*)(?: library=([a-z0-9_/.]+(?:,[a-z0-9_/.]+)*))?$', re.M)
 # A function makes values of a type that has no members of its own.
 TYPE_HEADER = re.compile(r'(?:(?:struct|class) (\w+)(?:<([\w: ,&=]+)>)? \{|fn (\w+)<([\w, ]+)>\(.*\) -> .+)')
 # The operation of the member below. `builtin`: the compiler expands it. `unimplemented`: no back end has it.
 NATIVE_MEMBER = re.compile(r'@native\("([a-z][a-z0-9_]*)", (builtin|unimplemented)\)')
 # A function of the library file of a type, on one line. Its first parameter is the receiver, unless it is static.
-LIBRARY_FUNCTION = re.compile(r'export fn (\w+)(?:<([^()]+)>)?\((\w+): (.*) \{')
+LIBRARY_FUNCTION = re.compile(r'export (?:nosuspend )?fn (\w+)(?:<([^()]+)>)?\((\w+): (.*) \{')
 # The function below runs when the callback of this member leaves out its last parameter.
 BRIEF_MARKER = re.compile(r'// @brief (\w+)')
 # The function below is a member of the type itself, so it has no receiver.
@@ -146,8 +146,9 @@ class Member:
     result: tuple
     error: tuple = None
     operation: str = 'NONE'
-    function: str = None  # of the library file, for a member that is written in the language
+    function: str = None  # of a library file, for a member that is written in the language
     brief: str = None     # the function for a callback without its last parameter
+    library: str = None   # the file with the function
 
 
 @dataclass
@@ -158,7 +159,7 @@ class NativeType:
     line: int
     column: int
     members: list
-    library: str = None  # the file with the members that are written in the language
+    libraries: tuple = ()  # the files with the members that are written in the language
 
 
 class TypeRows:
@@ -248,7 +249,7 @@ def member_rows(stem, members, binder, types):
             str(member.public).lower(), 'XR_NATIVE_OPERATION_' + member.operation,
             f'native_{stem}_parameters_{index}' if member.parameters else 'NULL', str(len(member.parameters)),
             str(types.number(member.result, binder, own) if member.result else 0), str(error),
-            *(c_string(name) if name else 'NULL' for name in (member.function, member.brief))]) + '},')
+            *(c_string(name) if name else 'NULL' for name in (member.function, member.brief, member.library))]) + '},')
     return lines + ['};']
 
 
@@ -289,14 +290,14 @@ def member_of(number, raw, operation='NONE'):
 def parse_source(source):
     """The types that a file declares. The line above such a type gives its number, and the one above a member its
     operation. An enum has no number: it names errors or answers of the members, and the prelude declares it."""
-    found, number, library, current, operation, companion = [], None, None, None, None, False
+    found, number, libraries, current, operation, companion = [], None, (), None, None, False
     for row, raw in enumerate(source.splitlines(), 1):
         line = raw.strip()
         mark = TYPE_MARKER.match(line)
         if mark:
             if number or current or companion:
                 raise ValueError('misplaced type number: ' + line)
-            number, library = int(mark[1]), mark[2]
+            number, libraries = int(mark[1]), tuple(mark[2].split(',')) if mark[2] else ()
         elif not line or line.startswith('//'):
             continue
         elif companion or not current and not number and re.fullmatch(r'enum \w+(<[\w: ,]+>)? \{', line):
@@ -307,7 +308,7 @@ def parse_source(source):
                 raise ValueError('expected a type with a number: ' + line)
             name, binder = match[1] or match[3], match[2] or match[4]
             current = NativeType(number, name, tuple(part.split(':')[0].strip() for part in binder.split(','))
-                                 if binder else (), row, len(raw[:raw.index(name)].encode('utf-8')) + 1, [], library)
+                                 if binder else (), row, len(raw[:raw.index(name)].encode('utf-8')) + 1, [], libraries)
             found.append(current)
             number, current = None, current if match[1] else None
         elif line == '}':
@@ -338,7 +339,7 @@ def optional_defaults(parameters):
 
 
 def library_members(source, native):
-    """The members of a type that the functions of its library file make: `xs.map(f)` runs `map(xs, f)`."""
+    """The members of a type that the functions of a library file make: `xs.map(f)` runs `map(xs, f)`."""
     receiver, found = native.name + (f'<{", ".join(native.binder)}>' if native.binder else ''), []
     brief, static = None, False
     for row, raw in enumerate(source.splitlines(), 1):
@@ -355,7 +356,7 @@ def library_members(source, native):
             if brief or native.binder or match[2]:
                 raise ValueError('a static function of a library is not generic and has no brief form: ' + raw)
             member = member_of(row, f'static {match[1]}(' + optional_defaults(f'{match[3]}: {match[4]}'))
-            member.column, member.function, static = len('export fn ') + 1, match[1], False
+            member.column, member.function, static = match.start(1) + 1, match[1], False
             found.append(member)
             continue
         parameters = [part.split(':')[0].strip() for part in (match[2] or '').split(',') if part]
@@ -364,7 +365,7 @@ def library_members(source, native):
             raise ValueError(f'the first parameter of a library function is the receiver {receiver}: ' + raw)
         rest = optional_defaults(rest[len(receiver):].removeprefix(', '))
         member = member_of(row, mode + match[1] + '(' + rest)
-        member.column, member.function = len('export fn ') + 1, match[1]
+        member.column, member.function = match.start(1) + 1, match[1]
         if brief:
             whole = next((other for other in found if other.name == brief), None)
             if not whole or whole.brief or brief_signature(whole) != (member.parameters, member.result, member.receiver):
@@ -392,9 +393,11 @@ def read_types(root, path):
         raise ValueError(f'{path.name}: a malformed @native-type line')
     types = parse_source(source)
     for native in types:
-        if native.library:
-            native.members += library_members((root / 'stdlib' / native.library).read_text(encoding='utf-8')
-                                              .replace('\r\n', '\n'), native)
+        for library in native.libraries:
+            members = library_members((root / 'stdlib' / library).read_text(encoding='utf-8').replace('\r\n', '\n'), native)
+            for member in members:
+                member.library = library
+            native.members += members
         if len({member.name for member in native.members}) != len(native.members):
             raise ValueError('duplicate member of ' + native.name)
     return types
@@ -424,8 +427,7 @@ def type_row(native, kind, source, identity, text, types):
         (f'native_{stem}_type_parameters' if native.binder else 'NULL') + f', {len(native.binder)},',
         f'        {c_string(source)}, {c_string(identity)}, {{{{{digest}}}}},',
         f'        {native.line}, {native.column}, ' +
-        (f'native_{stem}_members' if native.members else 'NULL') + f', {len(native.members)}, ' +
-        (c_string(native.library) if native.library else 'NULL') + '},']
+        (f'native_{stem}_members' if native.members else 'NULL') + f', {len(native.members)}}},']
 
 
 def render_types(root):

@@ -911,6 +911,7 @@ if("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/cluster.xr" IN_LIST XRAY_STDLIB_S
 endif()
 list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/array.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/array_text.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/bool.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/f64.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/i64.xr"
