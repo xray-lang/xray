@@ -12,7 +12,9 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
-enum { TX = XR_XIR_CONSTRUCTED_TYPE_BASE, RX, CLOSED, SEND, NULLABLE, RESULT };
+#define CONSTRUCTED(index) ((XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + (index)))
+static const XrXirType TX = CONSTRUCTED(0), RX = CONSTRUCTED(1), CLOSED = CONSTRUCTED(2), SEND = CONSTRUCTED(3),
+    NULLABLE = CONSTRUCTED(4), RESULT = CONSTRUCTED(5);
 typedef enum SelectCase { VALID, RECV_ON_TX, SEND_ON_RX, CLOSED_ON_TX, WRONG_MESSAGE, LEGACY } SelectCase;
 
 static void check_case(XrXirCompileContext *context, SelectCase variant) {
