@@ -21,15 +21,6 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     if (throws && node->result != XR_XIR_UNIT &&
         !xr_lir_fieldless_error(c->module, lower_type(c, node->element), NULL))
         return lower_unsupported(c, "throwing callable requires a fieldless nominal error");
-    const XrXirTypeNode *result = xr_xir_type_node(c->source->types, node->result);
-    if (result && result->kind == XR_XIR_TYPE_CALLABLE)
-        return lower_unsupported(c, "owned callable result transport");
-    bool class_pair = !throws && !(node->flags & XR_XIR_CALLABLE_C_ABI) &&
-        xr_xir_type_is_class(c->source->types, node->result) && node->parameter_count == 1 &&
-        node->parameters[0].mode == XR_PARAM_READ &&
-        xr_xir_type_is_class(c->source->types, node->parameters[0].type);
-    if (xr_xir_type_is_class(c->source->types, node->result) && !class_pair)
-        return lower_unsupported(c, "class callable result transport");
     if (!lower_receive_type(c, node->result)) return false;
     bool c_abi = (node->flags & XR_XIR_CALLABLE_C_ABI) != 0;
     XrLirType result_type = lower_type(c, node->result);
@@ -44,18 +35,13 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     bool good = true;
     for (uint32_t p = 0; p < node->parameter_count && good; ++p) {
         XrXirCallableParameter source = node->parameters[p];
-        const XrXirTypeNode *parameter = xr_xir_type_node(c->source->types, source.type);
         bool class_ref = source.mode == XR_PARAM_REF && !c_abi &&
             xr_xir_type_is_class(c->source->types, xr_xir_cell_element(c->source->types, source.type));
         bool integer_ref = source.mode == XR_PARAM_REF && !source.escaping && !c_abi && !throws &&
             node->parameter_count == 1 && (node->result == XR_XIR_I64 || node->result == XR_XIR_BOOL) &&
             xr_xir_cell_element(c->source->types, source.type) == XR_XIR_I64;
-        if ((source.mode == XR_PARAM_REF && !class_ref && !integer_ref) || (parameter && parameter->kind == XR_XIR_TYPE_CALLABLE)) {
-            good = lower_unsupported(c, "nested or reference callable parameter transport");
-            break;
-        }
-        if (xr_xir_type_is_class(c->source->types, source.type) && !class_pair) {
-            good = lower_unsupported(c, "class callable parameter transport");
+        if (source.mode == XR_PARAM_REF && !class_ref && !integer_ref) {
+            good = lower_unsupported(c, "reference callable parameter transport");
             break;
         }
         good = lower_receive_type(c, source.type);
@@ -66,7 +52,9 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         if (source.mode == XR_PARAM_MOVE && !xr_lir_block_owner_type(c->module, parameters[p].type))
             parameters[p].mode = XR_PARAM_READ;
         bool nullable_array = xr_lir_nullable_array_element(c->module, parameters[p].type) != XR_LIR_TYPE_INVALID;
-        if (!parameters[p].type || parameters[p].type == XR_LIR_U32 || parameters[p].array_element == XR_LIR_RUNE)
+        if (xr_lir_class_storage(c->module, parameters[p].type))
+            good = lower_unsupported(c, "native handle as a callable parameter");
+        else if (!parameters[p].type || parameters[p].type == XR_LIR_U32 || parameters[p].array_element == XR_LIR_RUNE)
             good = lower_unsupported(c, "callable parameter physical type");
         else if (c_abi && (nullable_array || parameters[p].mode == XR_PARAM_MOVE))
             good = lower_unsupported(c, nullable_array ? "nullable Array callable requires the Xray ABI" :
@@ -83,6 +71,8 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         shape.throws = true;
         shape.error_type = lower_type(c, node->element);
     }
+    if (good && xr_lir_class_storage(c->module, shape.result))
+        good = lower_unsupported(c, "native handle as a callable result");
     if (good && (!shape.result || shape.result == XR_LIR_U32 || shape.result_element == XR_LIR_RUNE))
         good = lower_unsupported(c, "callable result physical type");
     if (good && throws && !xr_lir_internal_throwing_callable_abi(c->module, &shape)) {

@@ -57,6 +57,13 @@ XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *m, const XrLirFun
     return true;
 }
 
+/* A signature carries an object as one counted reference. The runtime governs
+ * the storage of a native handle, which has no such carrier. */
+static bool lir_callable_class_shape(const XrLirModule *m, XrLirType type) {
+    return type < XR_LIR_TYPE_COUNT || m->types[type - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_CLASS ||
+        !xr_lir_class_storage(m, type);
+}
+
 static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallableType *type,
     uint32_t ordinal) {
     if (!type || type->parameter_count > 65536 ||
@@ -65,8 +72,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         !xr_lir_internal_type_valid(m, type->result, true) || type->result == XR_LIR_I64_REF ||
         xr_lir_local_map_binding_payload(m, type->result) ||
         type->result >= XR_LIR_TYPE_COUNT + ordinal ||
-        (type->result >= XR_LIR_TYPE_COUNT && m->types[type->result - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS &&
-            !xr_lir_class_callback_signature(m, type)) ||
+        !lir_callable_class_shape(m, type->result) ||
         !lir_callable_array_shape(m, type->result, type->result_element, ordinal)) return false;
     if (type->throws != (type->error_type != XR_LIR_TYPE_INVALID) ||
         (type->throws && (type->error_type >= XR_LIR_TYPE_COUNT + ordinal ||
@@ -83,8 +89,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         if (!xr_lir_internal_type_valid(m, parameter.type, false) ||
             xr_lir_local_map_binding_payload(m, parameter.type) ||
             parameter.type >= XR_LIR_TYPE_COUNT + ordinal ||
-            (parameter.type >= XR_LIR_TYPE_COUNT && m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS &&
-                !xr_lir_class_callback_signature(m, type)) ||
+            !lir_callable_class_shape(m, parameter.type) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             ((c_abi || parameter.mode == XR_PARAM_REF) && (xr_lir_inline_array_ordinal(m, parameter.array_element) ||
                 xr_lir_nullable_array_element(m, parameter.type))) ||
