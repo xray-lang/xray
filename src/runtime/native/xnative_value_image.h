@@ -379,10 +379,15 @@ static inline bool xrt_value_image_array_sum_shape(const XrtValueImage *image, u
     return xrt_value_image_sum_fields(image, index, true);
 }
 
+/* A C function is an entry without an owner, so no other value keeps one. */
+static inline bool xrt_value_image_function(const XrtValueImageType *row) {
+    return row->kind == XRT_VALUE_FUNCTION && !(row->flags & XRT_VALUE_C_ABI);
+}
+
 static inline bool xrt_value_image_array_row_set(const XrtValueImage *image, uint32_t index) {
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
-    if (row->kind == XRT_VALUE_RECORD) return true;
+    if (row->kind == XRT_VALUE_RECORD || xrt_value_image_function(row)) return true;
     if (row->kind == XRT_VALUE_CLASS) return xrt_value_image_ordinary_class(image, index + 1);
     if (!row->flags && xrt_value_image_payloadless_sum(row)) return true;
     return !row->flags && xrt_value_image_array_sum_shape(image, index) &&
@@ -428,6 +433,7 @@ static inline bool xrt_value_image_inline_array_element(const XrtValueImage *ima
     if (!image || !image->types || index >= image->type_count) return false;
     const XrtValueImageType *row = &image->types[index];
     return xrt_value_inline_array_element_supported(row->kind, row->class_storage) ||
+        xrt_value_image_function(row) ||
         xrt_value_image_json_scalar_shape(image, index) || xrt_value_image_path_segment(image, index) ||
         xrt_value_image_payloadless_sum(row) || xrt_value_image_array_sum_shape(image, index) ||
         xrt_value_image_unit_result(image, index) ||

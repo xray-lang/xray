@@ -1,0 +1,15 @@
+// A nullable value keeps the function in it. A borrowed parameter may not leave
+// its invocation as one, neither returned nor stored in a field.
+class Button {
+    on: (fn(i64) -> i64)?
+
+    init() {
+        this.on = null
+    }
+
+    bind(change: fn(i64) -> i64) {
+        this.on = change
+    }
+}
+const button = Button()
+button.bind(fn(x: i64) -> i64 { return x })

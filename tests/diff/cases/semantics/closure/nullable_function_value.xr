@@ -1,0 +1,141 @@
+// A nullable function value tells a function that captured nothing from no
+// function at all. It owns the closure in it like any other place.
+
+type Change = fn(i64) -> i64
+
+class Button {
+    on: Change?
+
+    init(on: Change?) {
+        this.on = on
+    }
+
+    press(x: i64) -> i64 {
+        const on = this.on
+        if (on != null) { return on(x) }
+        return -1
+    }
+
+    bind(on: escaping fn(i64) -> i64) {
+        this.on = on
+    }
+}
+
+struct Entry {
+    base: i64
+    change: Change?
+}
+
+fn double(x: i64) -> i64 {
+    return x * 2
+}
+
+fn scaled(k: i64) -> Change {
+    return fn(x: i64) -> i64 { return x * k }
+}
+
+fn pick(name: string, k: i64) -> Change? {
+    if (name == "scale") { return scaled(k) }
+    if (name == "negate") { return fn(x: i64) -> i64 { return -x } }
+    if (name == "double") { return double }
+    return null
+}
+
+fn show(change: Change?) {
+    if (change == null) { print("none") } else { print(change(10)) }
+}
+
+fn apply(entry: Entry, x: i64) -> i64 {
+    const change = entry.change
+    if (change != null) { return entry.base + change(x) }
+    return entry.base
+}
+
+fn or_zero(change: Change?) -> Change {
+    return fn(x: i64) -> i64 {
+        if (change != null) { return change(x) }
+        return 0
+    }
+}
+
+fn results() {
+    show(pick("scale", 7))
+    show(pick("negate", 7))
+    show(pick("double", 7))
+    show(pick("", 7))
+    show(null)
+    print((pick("scale", 3) ?? double)(5), (pick("", 3) ?? double)(5))
+}
+
+fn fields() {
+    const button = Button(null)
+    print(button.press(3), button.on == null)
+    button.bind(scaled(5))
+    print(button.press(3), button.on == null)
+    button.on = double
+    print(button.press(3))
+    button.on = pick("", 0)
+    print(button.press(3))
+    const other = Button(scaled(9))
+    button.on = other.on
+    other.on = null
+    print(button.press(2), other.press(2))
+    print((button.on ?? double)(4), (other.on ?? double)(4))
+}
+
+fn structs() {
+    var entry = Entry{base: 1, change: null}
+    print(apply(entry, 5))
+    entry.change = scaled(4)
+    const copy = entry
+    entry.change = null
+    print(apply(entry, 5), apply(copy, 5))
+}
+
+fn locals() {
+    var held = pick("scale", 2)
+    if (held != null) { print(held(21)) }
+    const k = 4
+    held = fn(x: i64) -> i64 { return x + k }
+    print(held(1))
+    held = null
+    print(held == null)
+    held = double
+    print(held(8))
+}
+
+fn captured() {
+    print(or_zero(null)(3), or_zero(scaled(8))(3), or_zero(double)(3))
+}
+
+fn many() {
+    const button = Button(null)
+    var total = 0
+    for (i in 0..1000) {
+        total += button.press(1)
+        button.on = pick(i % 2 == 0 ? "scale" : "", i)
+    }
+    print(total)
+}
+
+results()
+fields()
+structs()
+locals()
+captured()
+many()
+
+// A module variable takes every one of them in turn.
+var active = pick("scale", 2)
+
+fn change(name: string) {
+    active = pick(name, 9)
+}
+
+show(active)
+active = fn(x: i64) -> i64 { return x + 1 }
+show(active)
+change("scale")
+show(active)
+change("")
+show(active)
