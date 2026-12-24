@@ -187,12 +187,10 @@ static inline XrtManagedStatus xrt_managed_frame_local_drop(const XrtManagedFram
     xrt_managed_drop(old);
     return XRT_MANAGED_OK;
 }
-/* The views may belong to two active Frames of one Root, such as a caller
- * and its callee. */
-static inline XrtManagedStatus xrt_managed_frame_local_transfer(const XrtManagedFrameLocations *to_locations,
-    size_t destination, const XrtManagedFrameLocations *from_locations, size_t source, bool copy) {
-    XrtManagedHeader **to = xrt_managed_frame_local_owner(to_locations, destination);
-    XrtManagedHeader **from = xrt_managed_frame_local_owner(from_locations, source);
+static inline XrtManagedStatus xrt_managed_frame_local_replace(const XrtManagedFrameLocations *locations,
+    size_t destination, size_t source, bool copy) {
+    XrtManagedHeader **to = xrt_managed_frame_local_owner(locations, destination);
+    XrtManagedHeader **from = xrt_managed_frame_local_owner(locations, source);
     if (!to || !from || !*from) return XRT_MANAGED_ARGUMENT;
     if (to == from) return XRT_MANAGED_OK;
     XrtManagedHeader *value = *from;
@@ -202,10 +200,6 @@ static inline XrtManagedStatus xrt_managed_frame_local_transfer(const XrtManaged
     if (!copy) *from = NULL;
     xrt_managed_drop(old);
     return XRT_MANAGED_OK;
-}
-static inline XrtManagedStatus xrt_managed_frame_local_replace(const XrtManagedFrameLocations *locations,
-    size_t destination, size_t source, bool copy) {
-    return xrt_managed_frame_local_transfer(locations, destination, locations, source, copy);
 }
 /* Retains a borrowed Header, such as a container element, into one slot and
  * retires the slot's previous owner. */

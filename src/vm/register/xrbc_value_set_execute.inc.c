@@ -43,7 +43,7 @@ static XrtManagedStatus rbc_value_set_step(const XrRbcModule *module,XrRbcStack 
         return status;
     }
     const XrtSetBacking *set=NULL;
-    XrtManagedStatus status=rbc_value_set_borrow(module,activation,args[0],&set);
+    XrtManagedStatus status=rbc_value_set_borrow(activation,args[0],&set);
     if (status!=XRT_MANAGED_OK) return status;
     if (access.index==XR_LIR_SET_DISPLAY) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);

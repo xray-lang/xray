@@ -1073,6 +1073,71 @@ static void landing_formals(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* Every value of a sealed function has one place, and it restates the home,
+ * binding or location that the value was given. */
+static void value_places(void) {
+    XrRbcProgram *program = callable(
+        "fn last(a:Array<i64>,m:Map<string,i64>,s:string)->i64 {\n"
+        "    return a[len(a)-1]+m[\"k\"]+len(s)\n"
+        "}\n"
+        "fn lend(a:Array<i64>,m:Map<string,i64>,s:string)->i64 {\n"
+        "    return last(a,m,s)*10+last(a,m,\"literal\")\n"
+        "}\n"
+        "fn append(a:ref Array<i64>,v:i64) { a.push(v) }\n"
+        "fn run(n:i64)->i64 {\n"
+        "    var a=[1,2,3]\n"
+        "    var m={\"k\":0}\n"
+        "    var r=0\n"
+        "    var t=0\n"
+        "    while (r<n) {\n"
+        "        append(ref a,r)\n"
+        "        m.set(\"k\",r)\n"
+        "        t=t+lend(a,m,\"n${r}\")+len(a)\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    return t\n"
+        "}\nrun(3)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t kinds[XR_RBC_PLACE_BINDING + 1] = {0}, aliases = 0;
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        if (!code) continue;
+        CHECK(code->places && code->places[0].kind == XR_RBC_PLACE_NONE && !code->places[0].flags);
+        for (uint32_t v = 1; v <= code->value_count; ++v) {
+            const XrRbcValuePlace place = code->places[v];
+            const XrLirHomeBinding *binding = code->homes && code->homes->bindings && code->homes->bindings[v].type ?
+                &code->homes->bindings[v] : NULL;
+            if (place.flags & XR_RBC_PLACE_ALIAS) {
+                CHECK(binding && binding->kind == XR_LIR_HOME_BINDING_CELL_BORROW);
+                const XrRbcValuePlace source = code->places[binding->source];
+                CHECK(place.kind == source.kind && place.at == source.at && place.slot == source.slot);
+                ++aliases;
+                continue;
+            }
+            CHECK(place.kind <= XR_RBC_PLACE_BINDING);
+            ++kinds[place.kind];
+            const XrLirValueHome *home = code->homes ? &code->homes->values[v] : NULL;
+            const XrRbcValueLocation location = code->locations[v];
+            if (place.kind == XR_RBC_PLACE_SCALAR)
+                CHECK(location.kind == XR_RBC_VALUE_REGISTER || location.kind == XR_RBC_VALUE_SPILL);
+            if (place.kind == XR_RBC_PLACE_FRAME)
+                CHECK(home && place.at == home->offset && place.size == home->size &&
+                    (!home->owner_count || place.slot == home->first_owner));
+            if (place.kind == XR_RBC_PLACE_FORMAL)
+                CHECK(place.at < code->parameter_count && code->parameters[place.at] == v);
+            if (place.kind == XR_RBC_PLACE_BANK) CHECK(location.kind == XR_RBC_VALUE_AGGREGATE);
+            if (place.kind == XR_RBC_PLACE_LITERAL) CHECK(place.at == code->literals[v] - 1);
+            if (place.kind == XR_RBC_PLACE_CELL)
+                CHECK(binding && binding->kind == XR_LIR_HOME_BINDING_LOCAL && place.slot == binding->first_owner);
+        }
+    }
+    CHECK(kinds[XR_RBC_PLACE_SCALAR] && kinds[XR_RBC_PLACE_FRAME] && kinds[XR_RBC_PLACE_FORMAL] &&
+        kinds[XR_RBC_PLACE_LITERAL] && kinds[XR_RBC_PLACE_CELL] && aliases);
+    /* Turn i adds (2i+2)*10 + (2i+7) + (4+i): 31, 54, 77. */
+    CHECK(run(program, 3) == 31 + 54 + 77);
+    xr_rbc_program_destroy(program);
+}
+
 /* Borrowed literals read the execution's literal table: a literal key pairs
  * with its keyed read and an in-place edit names it by literal index, and a
  * function whose only managed values are a borrowed Map formal and literal
@@ -1102,22 +1167,23 @@ static void literal_table_reads(void) {
             const XrLirValueHome *home = &code->homes->values[v];
             if (!home->literal_borrow) continue;
             CHECK(code->literals && code->literals[v] && home->first_owner == SIZE_MAX);
+            CHECK(code->places[v].kind == XR_RBC_PLACE_LITERAL && code->places[v].at == code->literals[v] - 1);
             ++borrowed;
         }
         bool literal = false;
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
             uint32_t word = module->functions[f].code[pc], op = xr_rbc_word_op(word);
             literal |= op == XR_RBC_STRING_LITERAL_BORROW || op == XR_RBC_STRING_LITERAL_MAP_READ;
-            if (op == XR_RBC_MAP_EDIT) literal_keys += (code->accesses[word >> 16].other & XR_RBC_LITERAL_OPERAND) != 0;
+            if (op == XR_RBC_MAP_EDIT)
+                literal_keys += code->places[code->arguments[code->accesses[word >> 16].first + 1]].kind ==
+                    XR_RBC_PLACE_LITERAL;
             if (op != XR_RBC_STRING_LITERAL_MAP_READ) continue;
             /* The read the literal pairs with names that literal for its key. */
             CHECK(pc + 1 < module->functions[f].code_count);
             uint32_t read = module->functions[f].code[pc + 1];
-            if (xr_rbc_word_op(read) == XR_RBC_MAP_READ)
-                CHECK(code->accesses[read >> 16].other & XR_RBC_LITERAL_OPERAND);
-            else
-                CHECK(xr_rbc_word_op(read) == XR_RBC_OWNER_MAP_INDEX &&
-                    code->owner_plans[read >> 16].operands[1].offset == XR_RBC_OWNER_LITERAL);
+            CHECK(xr_rbc_word_op(read) == XR_RBC_MAP_READ || xr_rbc_word_op(read) == XR_RBC_OWNER_MAP_INDEX);
+            uint32_t key = code->arguments[code->accesses[read >> 16].first + 1];
+            CHECK(key == code->accesses[word >> 16].result && code->places[key].kind == XR_RBC_PLACE_LITERAL);
             ++paired;
         }
         frameless += literal && !code->homes->owned_frame_needed;
@@ -2303,6 +2369,7 @@ int main(int argc, char **argv) {
     held_view_register_pressure();
     held_view_parallel_copy();
     landing_formals();
+    value_places();
     literal_table_reads();
     dispatch_replicas();
     owner_call_reuse();

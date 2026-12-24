@@ -105,7 +105,7 @@ static void header_edge_case_begin(HeaderEdgeCase *c,unsigned kind) {
     XrtManagedFrame *frame=locations.frame;
     c->activation=(RbcValueActivation){.code=code,.image=xr_rbc_module_value_image(c->module),
         .frame=frame,.payload=locations.payload,.frame_locations=locations,
-        .owned_code=xr_rbc_module_code_owner(c->module)!=NULL,
+        .owned_code=xr_rbc_module_code_owner(c->module)!=NULL,.places=code->places,
         .edges=c->edges,.edge_capacity=2,.publications=c->publications,
         .publication_capacity=2,.snapshots=c->snapshots,.snapshot_capacity=sizeof(c->snapshots)};
     const XrLirValueHome *source=&code->homes->values[c->transfer.source],*target=&code->homes->values[c->transfer.target];
@@ -167,9 +167,8 @@ static void header_only_edge_failures(void) {
     CHECK(xrt_managed_slot_location(c.activation.frame,source->first_owner,&from)==XRT_MANAGED_OK);
     CHECK(xrt_managed_slot_location(c.activation.frame,target->first_owner,&to)==XRT_MANAGED_OK);
     XrtManagedHeader *old=*to.owner,*value=*from.owner;
-    RbcValueOrigin origin={&c.activation,c.transfer.source};
     const XrtManagedHeader *borrowed=NULL;
-    CHECK(c.activation.owned_code && rbc_value_borrow_header(origin,source,&borrowed)==XRT_MANAGED_OK && borrowed==value);
+    CHECK(rbc_value_header(&c.activation,c.transfer.source,&borrowed)==XRT_MANAGED_OK && borrowed==value);
     atomic_store(&value->references,INT32_MAX);
     CHECK(header_edge_apply(&c,XR_LIR_OWNERSHIP_TRANSFER_COPY)==XRT_MANAGED_REFCOUNT);
     CHECK(*from.owner==value && *to.owner==old);
@@ -177,6 +176,8 @@ static void header_only_edge_failures(void) {
     borrowed=NULL;
     CHECK(xrt_managed_slot_drop(c.activation.frame,source->first_owner)==XRT_MANAGED_OK);
     CHECK(!*from.owner && *to.owner==old);
+    /* The place stays, and an empty slot is refused instead of read as a value. */
+    CHECK(rbc_value_header(&c.activation,c.transfer.source,&borrowed)==XRT_MANAGED_ARGUMENT && !borrowed);
     CHECK(SLOT_INTO(c.activation.frame, source->first_owner, xrt_string_backing_create(&c.types,"next",4,0, &slot_out))==XRT_MANAGED_OK);
     value=*from.owner;
     CHECK(header_edge_apply(&c,XR_LIR_OWNERSHIP_TRANSFER_MOVE)==XRT_MANAGED_OK);

@@ -67,7 +67,7 @@ RBC_VALUE_STEP(move) {
         (RbcValueOrigin){activation, access->result}, rbc_value_origin(activation, access->source), false), pc, source);
 }
 RBC_VALUE_STEP(drop) {
-    XrtManagedStatus status = rbc_value_inline(module, activation->code, access->source, false) ?
+    XrtManagedStatus status = (activation->places[access->source].flags & XR_RBC_PLACE_INLINE) ?
         rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access->source}, NULL) :
         xrt_managed_slot_drop(activation->frame, rbc_value_home(activation->code, access->source)->first_owner);
     return rbc_value_step_done(stack, status, pc, source);
@@ -112,9 +112,7 @@ RBC_VALUE_STEP(class_adopt) {
     /* Retaining retag: the destination acquires a new reference to the same
      * nominal handle, so later DROP on either side stays balanced. */
     const XrtManagedHeader *header = NULL;
-    XrtManagedStatus status = rbc_value_borrow_header(rbc_value_origin(activation, access->source),
-        rbc_value_home(activation->code, access->source), &header);
-    if (status == XRT_MANAGED_OK && !header) status = XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = rbc_value_header(activation, access->source, &header);
     if (status == XRT_MANAGED_OK)
         status = rbc_value_inline_replace(module, stack, (RbcValueOrigin){activation, access->result}, &header);
     return rbc_value_step_done(stack, status, pc, source);
@@ -149,8 +147,7 @@ static XrtManagedStatus rbc_value_class_is(XrRbcStack *stack, const XrtValueImag
 RBC_VALUE_STEP(class_is) {
     const XrtManagedHeader *header = NULL;
     bool matched = false;
-    XrtManagedStatus status = rbc_value_borrow_header(rbc_value_origin(activation, access->source),
-        rbc_value_home(activation->code, access->source), &header);
+    XrtManagedStatus status = rbc_value_header(activation, access->source, &header);
     if (status == XRT_MANAGED_OK)
         status = rbc_value_class_is(stack, activation->image, access->index, header, &matched);
     XrRbcRegister *output = status == XRT_MANAGED_OK ? rbc_value_register(stack, activation, access->result) : NULL;
@@ -457,8 +454,7 @@ RBC_VALUE_STEP(error_snapshot) {
  * two read the payload of that type. */
 RBC_VALUE_STEP(stored_error) {
     const XrtManagedHeader *owner = NULL;
-    XrtManagedStatus status = rbc_value_borrow_header(rbc_value_origin(activation, access->source),
-        rbc_value_home(activation->code, access->source), &owner);
+    XrtManagedStatus status = rbc_value_header(activation, access->source, &owner);
     if (status != XRT_MANAGED_OK) return rbc_value_step_done(stack, status, pc, source);
     if (access->operation == XR_RBC_VALUE_TASK_ERROR_EXACT && !access->other) {
         status = rbc_value_task_error_ordinal(module, stack, activation, *access, owner, source);
@@ -610,13 +606,10 @@ RBC_VALUE_STEP(atomic) {
     return rbc_value_step_done(stack, rbc_value_atomic(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(protected_slot_read) {
-    RbcValueOrigin origin = rbc_value_origin(activation, access->source);
-    if (!origin.activation) return XR_RBC_INVALID;
     const XrtManagedHeader *owner = NULL;
-    XrtManagedStatus status = rbc_value_borrow_header(origin,
-        rbc_value_home(origin.activation->code, origin.value), &owner);
+    XrtManagedStatus status = rbc_value_header(activation, access->source, &owner);
     if (status != XRT_MANAGED_OK) return rbc_value_step_done(stack, status, pc, source);
-    XrtValueKind kind = rbc_value_kind(module, activation->code, access->result);
+    XrtValueKind kind = rbc_value_type_kind(activation, access->result);
     if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
         XrtManagedHeader *made = NULL;
         status = xrt_protected_owner_snapshot((XrtManagedHeader *)owner, kind, &made);
@@ -638,7 +631,7 @@ RBC_VALUE_STEP(protected_slot_new) {
     XrtManagedStatus status = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
         xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
     if (status != XRT_MANAGED_OK) return rbc_value_step_done(stack, status, pc, source);
-    XrtValueKind kind = rbc_value_kind(module, activation->code, access->source);
+    XrtValueKind kind = rbc_value_type_kind(activation, access->source);
     XrtManagedHeader *made = NULL;
     if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64) {
         const XrtManagedHeader *initial = NULL;
@@ -661,8 +654,7 @@ RBC_VALUE_STEP(protected_slot_new) {
 static XrtManagedStatus rbc_value_buffer_pointer(XrRbcStack *stack, RbcValueActivation *activation,
     const XrRbcValueAccess *access, const XrtManagedHeader **pointer, int64_t *offset) {
     *offset = access->other ? xr_rbc_signed(rbc_value_register(stack, activation, access->other)->bits) : 0;
-    return rbc_value_borrow_header(rbc_value_origin(activation, access->source),
-        rbc_value_home(activation->code, access->source), pointer);
+    return rbc_value_header(activation, access->source, pointer);
 }
 RBC_VALUE_STEP(buffer_pointer_make) {
     const XrtManagedHeader *pointer = NULL;
@@ -702,10 +694,8 @@ RBC_VALUE_STEP(buffer_pointer_store) {
 }
 RBC_VALUE_STEP(buffer_pointer_copy) {
     const XrtManagedHeader *writer = NULL, *reader = NULL;
-    XrtManagedStatus status = rbc_value_borrow_header(rbc_value_origin(activation, access->source),
-        rbc_value_home(activation->code, access->source), &writer);
-    if (status == XRT_MANAGED_OK) status = rbc_value_borrow_header(rbc_value_origin(activation, access->other),
-        rbc_value_home(activation->code, access->other), &reader);
+    XrtManagedStatus status = rbc_value_header(activation, access->source, &writer);
+    if (status == XRT_MANAGED_OK) status = rbc_value_header(activation, access->other, &reader);
     if (status == XRT_MANAGED_OK) status = xrt_buffer_pointer_copy(writer, reader,
         xr_rbc_signed(rbc_value_register(stack, activation, access->window)->bits), false);
     return rbc_value_step_done(stack, status, pc, source);

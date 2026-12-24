@@ -1,0 +1,6 @@
+{
+  "backends": [
+    "vm"
+  ],
+  "aot_reject": "task continuation with managed or borrowed local storage"
+}

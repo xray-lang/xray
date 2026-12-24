@@ -59,11 +59,8 @@ typedef struct XrRbcValueAccess {
      * CLASS_WRITE has window one when it takes over the one owner of other. */
     /* ARRAY/MAP index is the verified catalog role, first/count its complete
      * SSA operands. Mutations operate directly on their binding.
-     * Keyed Map reads also project source/other to local Frame owner slots
-     * (one-based, zero for a borrowed Map or String origin). For a Map
-     * formal, window is its zero-based parameter, otherwise UINT32_MAX.
-     * Local keyed edits project source to the writable binding slot and
-     * other to the borrowed key slot. */
+     * A keyed edit of a local integer Map projects source to the one-based
+     * Frame slot of its writable binding. */
     /* SET index is the dedicated LIR operation and other its one-based common
      * SET_OPERATION event. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
@@ -92,32 +89,46 @@ typedef struct XrRbcValueAccess {
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
 enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
 
-/* A read operand of an owner word, resolved once at emission: the payload
- * offset and Frame slot of a plain local owner; with offset UINT32_MAX, the
- * zero-based ordinal of a borrowed formal; with offset XR_RBC_OWNER_LITERAL,
- * the zero-based module literal index of a borrowed String literal, read
- * from the execution's literal table. */
-typedef struct XrRbcOwnerOperand {
-    uint32_t offset, slot;
-} XrRbcOwnerOperand;
-#define XR_RBC_OWNER_LITERAL (UINT32_MAX - 1u)
-/* A Map word's key operand names a one-based local slot, or with this bit a
- * zero-based module literal index read from the execution's literal table. */
-#define XR_RBC_LITERAL_OPERAND UINT32_C(0x80000000)
-#define XR_RBC_OWNER_OPERANDS 2u
-/* An owner read word's operands and, for a Map index whose result is a plain
- * register, that register; UINT32_MAX otherwise. */
-typedef struct XrRbcOwnerPlan {
-    XrRbcOwnerOperand operands[XR_RBC_OWNER_OPERANDS];
-    uint32_t result;
-} XrRbcOwnerPlan;
+/* Where one value of a function is read, derived once per function from its
+ * sealed homes, bindings, locations and image. The table is process-local
+ * execution data: it is never part of the compiled form, and a table that
+ * arrives with code nobody here compiled is not read. Every fact is an
+ * offset or an ordinal, because one table serves all activations. */
+typedef enum XrRbcPlaceKind {
+    XR_RBC_PLACE_NONE,
+    XR_RBC_PLACE_SCALAR,  /* a movable register or spill, named by its location */
+    XR_RBC_PLACE_FRAME,   /* at is the offset in the activation's payload */
+    XR_RBC_PLACE_FORMAL,  /* at is the zero-based ordinal of the formal */
+    XR_RBC_PLACE_FIELD,   /* a register holds the address of a field in its sum */
+    XR_RBC_PLACE_BANK,    /* a movable aggregate, named by its location */
+    XR_RBC_PLACE_LITERAL, /* at is the zero-based module literal of a borrowed String */
+    XR_RBC_PLACE_CELL,    /* a local binding: slot is its Frame owner slot */
+    XR_RBC_PLACE_BINDING  /* a binding of State, a cell payload or a landing */
+} XrRbcPlaceKind;
+enum {
+    XR_RBC_PLACE_BOUND = 1u,    /* read through a binding */
+    XR_RBC_PLACE_ALIAS = 2u,    /* the row of the binding that this one borrows */
+    XR_RBC_PLACE_INLINE = 4u,
+    XR_RBC_PLACE_FUNCTION = 8u,
+    XR_RBC_PLACE_SLICE = 16u,
+    XR_RBC_PLACE_I64_REF = 32u,
+    XR_RBC_PLACE_NONNULL = 64u, /* the owner slot is never empty while the value is live */
+    XR_RBC_PLACE_OWNED = 128u,  /* the value has owner slots */
+    XR_RBC_PLACE_OWNER = 256u   /* the value is one owner reference and nothing else */
+};
+typedef struct XrRbcValuePlace {
+    uint8_t kind;      /* XrRbcPlaceKind */
+    uint8_t type_kind; /* XrtValueKind of the binding's or value's type */
+    uint16_t flags;
+    uint32_t at, slot, size;
+} XrRbcValuePlace;
+XR_STATIC_ASSERT(sizeof(XrRbcValuePlace) == 16, "a value place occupies sixteen bytes");
+XR_STATIC_ASSERT(XRT_VALUE_KIND_COUNT <= UINT8_MAX, "a value place holds every value kind in one byte");
 /* One formal of a planned owner call: a plain scalar copied from caller
  * register from to callee register to, or, with to UINT32_MAX, an owner
- * formal naming caller value from (the call's result for a landing formal)
- * and that value's caller Frame slot. */
+ * formal naming caller value from (the call's result for a landing formal). */
 typedef struct XrRbcCallFormal {
     uint32_t from, to;
-    size_t slot;
 } XrRbcCallFormal;
 #define XR_RBC_CALL_PLAN_FORMALS 8u
 /* A selected owner call resolved once at emission, compiler-owned code only.
@@ -130,6 +141,9 @@ typedef struct XrRbcCallPlan {
 } XrRbcCallPlan;
 typedef struct XrRbcValueCode {
     const XrLirValueHomes *homes;
+    /* value_count + 1 rows with an unused zero, derived when the compiler
+     * seals its own code; NULL in every other description. */
+    const XrRbcValuePlace *places;
     const XrRbcValueLocation *locations; /* SSA indexed, including unused zero. */
     uint32_t value_count;
     const uint32_t *parameters; /* Logical LIR parameter SSA ids, in order. */
@@ -154,15 +168,11 @@ typedef struct XrRbcValueCode {
      * The compiler projects this bit once; ordinary scalar functions never
      * acquire a typed activation or execute a new dispatch path. */
     bool string_binding_setup;
-    bool map_formal_reads; /* Prepare borrowed Map addresses only for keyed formal reads. */
     /* Value -> one-based module literal index of a borrowed String literal,
      * zero otherwise; NULL when the function borrows none. */
     const uint32_t *literals;
     const XrRbcValueAccess *accesses;
     size_t access_count;
-    /* One per access, filled only for owner read words of compiler-owned
-     * code; NULL when the function has none. */
-    const XrRbcOwnerPlan *owner_plans;
     /* One per access, filled only for planned owner calls of compiler-owned
      * code, with call_formals holding their rows; NULL when there are none. */
     const XrRbcCallPlan *call_plans;
@@ -182,13 +192,6 @@ static inline bool rbc_value_boolean(const XrRbcValueCode *code, uint32_t value)
 static inline uint32_t rbc_value_literal_index(const XrRbcValueCode *code, uint32_t value) {
     return code->literals && value && value <= code->value_count ? code->literals[value] : 0;
 }
-/* A Map word's key or source operand: the literal flag with a borrowed
- * literal's index, a one-based local slot, or zero to resolve dynamically. */
-static inline uint32_t rbc_local_borrow_operand(const XrRbcValueCode *code, uint32_t value) {
-    uint32_t literal = rbc_value_literal_index(code, value);
-    return literal ? XR_RBC_LITERAL_OPERAND | (literal - 1) : rbc_local_borrow_slot(code->homes, value);
-}
-
 /* The start of an access's operand span in its function's argument table.
  * A function whose accesses name no operand never allocates that table, and
  * offsetting a null pointer is undefined even by zero, so an access without
@@ -562,18 +565,14 @@ static inline bool rbc_literal_map_pair(const XrRbcValueCode *code, uint32_t fir
     return rbc_value_access_opcode(NULL, code, first >> 16, NULL) == XR_RBC_STRING_LITERAL_BORROW &&
         (read_op == XR_RBC_MAP_READ ? rbc_value_access_opcode(NULL, code, second >> 16, NULL) == XR_RBC_MAP_READ :
             read.operation == XR_RBC_VALUE_MAP && read.index == XR_LIR_MAP_OP_INDEX) &&
-        read.other && read.other == rbc_local_borrow_operand(code, literal.result) &&
-        read.count == 2 && code->arguments && read.first <= code->argument_count &&
-        code->argument_count - read.first >= 2 && code->arguments[(size_t)read.first + 1] == literal.result;
+        rbc_value_literal_index(code, literal.result) && read.count == 2 &&
+        code->arguments && read.first <= code->argument_count && code->argument_count - read.first >= 2 &&
+        code->arguments[(size_t)read.first + 1] == literal.result;
 }
 
-static inline uint32_t rbc_map_formal(const XrRbcValueCode *code, uint32_t value) {
-    if (!code->homes || !value || value > code->homes->value_count) return UINT32_MAX;
-    const XrLirValueHome *home = &code->homes->values[value];
-    uint32_t parameter = home->parameter - 1;
-    return parameter < code->parameter_count && code->parameters && code->parameters[parameter] == value ?
-        parameter : UINT32_MAX;
-}
+/* Fills one row per value of an admitted function, and the unused row zero.
+ * It fails only when a Frame offset or slot does not fit its row. */
+XR_FUNC bool xr_rbc_value_places(const XrRbcModule *, uint32_t function, XrRbcValuePlace *rows);
 
 typedef struct XrRbcValueRuntime XrRbcValueRuntime;
 #endif // XRBC_VALUE_CODE_H
