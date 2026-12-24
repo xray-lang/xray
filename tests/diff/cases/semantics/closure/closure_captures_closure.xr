@@ -1,0 +1,79 @@
+// A closure owns the closures that it captures. It keeps them when it leaves
+// the function that made both, and so does whatever stores it.
+
+class Holder {
+    run: fn(i64) -> i64
+
+    init(run: escaping fn(i64) -> i64) {
+        this.run = run
+    }
+}
+
+class Tally {
+    sum: i64 = 0
+
+    add(x: i64) -> i64 {
+        this.sum += x
+        return this.sum
+    }
+}
+
+fn counter(step: i64) -> fn() -> i64 {
+    var total = 0
+    const bump = fn() -> i64 {
+        total += step
+        return total
+    }
+    return fn() -> i64 {
+        bump()
+        return bump() * 10
+    }
+}
+
+fn nested(name: string) -> fn(i64) -> string {
+    const one = fn(x: i64) -> string { return "${name}${x}" }
+    const two = fn(x: i64) -> string { return "${one(x)}-${one(x + 1)}" }
+    const three = fn(x: i64) -> string { return "<${two(x)}>" }
+    return three
+}
+
+fn compose(first: escaping fn(i64) -> i64, second: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
+    const both = fn(x: i64) -> i64 { return second(first(x)) }
+    return fn(x: i64) -> i64 { return both(x) + 1 }
+}
+
+fn chain(count: i64) -> Array<fn(i64) -> i64> {
+    var made: Array<fn(i64) -> i64> = []
+    for (i in 0..count) {
+        const plus = fn(x: i64) -> i64 { return x + i }
+        made.push(fn(x: i64) -> i64 { return plus(x) * 2 })
+    }
+    return made
+}
+
+fn held(k: i64) -> Holder {
+    const inner = fn(x: i64) -> i64 { return x * k }
+    const outer = fn(x: i64) -> i64 { return inner(x) - 1 }
+    return Holder(outer)
+}
+
+fn tallied() -> fn(i64) -> i64 {
+    const tally = Tally()
+    const add = tally.add
+    return fn(x: i64) -> i64 { return add(x) + add(x) }
+}
+
+const one = counter(3)
+const two = counter(5)
+print(one(), one(), two())
+print(nested("n")(4))
+print(compose(fn(x: i64) -> i64 { return x + 2 }, fn(x: i64) -> i64 { return x * 5 })(1))
+for (run in chain(4)) {
+    print(run(10))
+}
+const holder = held(6)
+print(holder.run(7))
+holder.run = compose(holder.run, holder.run)
+print(holder.run(2))
+const tally = tallied()
+print(tally(2), tally(3))
