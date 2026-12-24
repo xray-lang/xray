@@ -128,6 +128,7 @@ typedef struct Lower {
     XrLirType *constructed_cells; /* By the type of the contents. */
     uint8_t *error_types; /* LowerErrorKind per constructed type */
     LowerRecordFrame *constructed_frames;
+    uint32_t constructed_depth;
     LowerCatchUnion *catch_unions;
     uint32_t catch_union_count, catch_union_capacity;
     XrXirClassCycles *class_cycles;

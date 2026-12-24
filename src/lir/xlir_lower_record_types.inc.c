@@ -243,12 +243,18 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
     if (!c->constructed_types) return false;
     if (c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]) return true;
     if (!c->constructed_frames) c->constructed_frames = lower_alloc(c, capacity, sizeof(*c->constructed_frames));
-    LowerRecordFrame *frames = c->constructed_frames;
-    if (!frames) return false;
+    if (!c->constructed_frames) return false;
+    /* A field such as Array<Array<T?>> enters this walk again for T?. That
+     * walk stacks its frames above the ones that wait for it. */
+    uint32_t start = c->constructed_depth;
+    if (start >= capacity) return lower_unsupported(c, "cyclic canonical record dependency");
+    LowerRecordFrame *frames = c->constructed_frames + start;
+    capacity -= start;
     uint32_t depth = 1;
     frames[0] = (LowerRecordFrame){type, 0};
     bool good = true;
     while (depth && good) {
+        c->constructed_depth = start + depth;
         LowerRecordFrame *frame = &frames[depth - 1];
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types, frame->type);
         XrXirType map_row = lower_record_map_row(c, frame->type);
@@ -257,7 +263,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         bool class_type = node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_class(c->source->types, frame->type);
         bool record = node && node->kind == XR_XIR_TYPE_NOMINAL &&
             (class_type ? lower_class_description(c, frame->type, &description, &base) : lower_record_description(c, frame->type, &description));
-        if (class_type && !record) return false;
+        if (class_type && !record) { good = false; break; }
         bool enumeration = node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_enum(c->source->types, frame->type);
         if (enumeration && xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
             c->source->types, frame->type, &description) != XR_XIR_OK) {
@@ -427,5 +433,6 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         }
         --depth;
     }
+    c->constructed_depth = start;
     return good;
 }

@@ -1,0 +1,26 @@
+// A struct whose fields hold arrays of arrays of optional elements.
+enum Fault { Low }
+struct Inner { rows: Array<Array<f64?>>; tail: string? }
+struct Outer { words: Array<Array<string?>>; inner: Inner; flags: Array<Array<bool?>>; n: i64 }
+
+fn plain(n: i64) -> Outer {
+    return Outer{words: [["x", null], []], inner: Inner{rows: [[1.5, null]], tail: "t"}, flags: [[true, null]], n: n}
+}
+
+fn thrown(n: i64) throws(Fault) -> Outer {
+    if (n < 0) { throw Fault.Low }
+    return plain(n)
+}
+
+fn verify() {
+    const p = plain(3)
+    print(p.words[0][0] ?? "none", p.words[0][1] ?? "none", len(p.words[1]))
+    print(p.inner.rows[0][0] ?? 0.0, p.inner.tail ?? "none", p.flags[0][1] == null)
+    const q = try! thrown(4)
+    print(q.n + len(q.inner.rows) + len(q.words))
+    print((try? thrown(-1)) == null)
+}
+
+verify()
+const kept = plain(9)
+print(kept.words[0][0]!)
