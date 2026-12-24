@@ -2840,7 +2840,7 @@ static bool source_tuple_assignment_targets(SourceContext *ctx,SourceNode *node,
     const SourceDestructure *pattern=source_destructure_assign_form(ctx, node).pattern;
     if (!pattern || !source_takes_tuple(pattern) || source_destructure_form(ctx, pattern).as.array.element_count<=0 ||
         (source_destructure_form(ctx, pattern).as.array.element_count && !source_destructure_form(ctx, pattern).as.array.elements))
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"assignment requires a flat Tuple pattern");
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"only a tuple pattern can stand on the left side of an assignment: (a, b) = value");
     plan->count=(uint32_t)source_destructure_form(ctx, pattern).as.array.element_count;
     plan->fields=plan->count?source_alloc(ctx,plan->count,sizeof(*plan->fields)):NULL;
     if (plan->count && !plan->fields) return false;
@@ -2849,7 +2849,7 @@ static bool source_tuple_assignment_targets(SourceContext *ctx,SourceNode *node,
         const SourceDestructure *field=source_destructure_form(ctx, pattern).as.array.elements[i];
         if (!field || (!source_takes_name(field) && !source_takes_nothing(field)) ||
             (source_takes_name(field) && (!source_destructure_form(ctx, field).as.identifier.name || source_destructure_form(ctx, field).as.identifier.type)))
-            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Tuple assignment requires names or discards");
+            return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"an assignment to a tuple pattern takes only names and `_` inside the parentheses");
         plan->fields[i].pattern=field;
         if (source_takes_nothing(field) || source_text_same(ctx,node,source_destructure_form(ctx, field).as.identifier.name,"_")) continue;
         for (uint32_t j=0;j<i;++j) {
@@ -2860,9 +2860,14 @@ static bool source_tuple_assignment_targets(SourceContext *ctx,SourceNode *node,
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"one assignment cannot write the same variable twice");
         }
         SourceName *symbol=visible_name(ctx,source_destructure_form(ctx, field).as.identifier.name);
-        if (!symbol || !symbol->mutable || symbol->construction ||
-            (symbol->kind!=SOURCE_LOCAL && symbol->kind!=SOURCE_SLOT))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Tuple assignment requires existing mutable bindings");
+        if (!symbol) {
+            char message[160];
+            snprintf(message,sizeof(message),"E0351: there is no value with this name here: `%.80s`",
+                source_destructure_form(ctx, field).as.identifier.name);
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
+        }
+        if (!symbol->mutable || symbol->construction || (symbol->kind!=SOURCE_LOCAL && symbol->kind!=SOURCE_SLOT))
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0353: only a `var` can be changed here");
         plan->fields[i].symbol=symbol;
         XrXirTypedBindingAction preparation;
         if (!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_ASSIGN,(SourceValue){0},&preparation) ||
@@ -2874,7 +2879,7 @@ static bool source_tuple_assignment_targets(SourceContext *ctx,SourceNode *node,
 static bool source_tuple_assignment_types(SourceContext *ctx,SourceNode *node,
     XrXirType tuple,const SourceDestructurePlan *plan) {
     XrXirStatus status=xr_xir_typed_tuple_arity(&ctx->types,tuple,plan->count,ctx->request,NULL);
-    if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"E0352: the tuple has another number of elements than the places given here");
+    if (status!=XR_XIR_OK) return source_tuple_refused(ctx,node,status,tuple);
     for (uint32_t i=0;i<plan->count;++i) {
         if (!source_request_poll(ctx,node)) return false;
         XrXirType field;const char *reason=NULL;

@@ -1,0 +1,26 @@
+--> 7:7 E0352
+only a tuple can be taken apart into these names
+
+--> 8:7 E0352
+the tuple has another number of elements than the names given here
+
+--> 9:7 E0351
+there is no value with this name here: `missing`
+
+--> 10:7 E0353
+only a `var` can be changed here
+
+--> 11:7
+only a tuple pattern can stand on the left side of an assignment: (a, b) = value
+
+--> 15:5 E0352
+only a tuple can be taken apart into these names
+
+--> 16:5 E0352
+the tuple has another number of elements than the names given here
+
+--> 17:5 E0352
+an array pattern needs an array
+
+--> 20:12 E0352
+an array pattern needs an array

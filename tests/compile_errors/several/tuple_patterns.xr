@@ -1,0 +1,20 @@
+// A tuple or array pattern that its value does not fill.
+var a = 1
+var b = 2
+const fixed = 3
+
+fn assign() {
+    { (a, b) = 3 }
+    { (a, b) = (1, 2, 3) }
+    { (a, missing) = (1, 2) }
+    { (a, fixed) = (1, 2) }
+    { [a, b] = [1, 2] }
+}
+
+fn declare() {
+    const (c, d) = 4
+    const (e, f) = (1, 2, 3)
+    const [g, h] = 5
+}
+
+fn receive([x]: i64) -> i64 { return x }

@@ -1196,6 +1196,8 @@ AstNode *xr_parse_function_declaration(Parser *parser) {
             AstNode *destructure_decl = xr_ast_destructure_decl(
                 parser->compiler_session, params[i]->pattern, param_var, false, line);
             if (!xr_parser_healthy(parser)) return NULL;
+            param_var->line = destructure_decl->line = params[i]->line;
+            param_var->column = destructure_decl->column = params[i]->column;
             // Don't free pattern here, it's now owned by destructure_decl
             params[i]->pattern = NULL;
 

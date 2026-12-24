@@ -16,6 +16,13 @@ typedef struct SourceDestructurePlan {
     SourceDestructureField *fields;
     uint32_t count,capacity,next;
 } SourceDestructurePlan;
+/* Why the value does not fill the names of a tuple pattern. */
+static bool source_tuple_refused(SourceContext *ctx,SourceNode *node,XrXirStatus status,XrXirType type) {
+    const XrXirTypeNode *row=xr_xir_type_node(&ctx->types,type);
+    return source_fail(ctx,node,status,status==XR_XIR_BAD_TYPE&&(!row||row->kind!=XR_XIR_TYPE_TUPLE)?
+        "E0352: only a tuple can be taken apart into these names":
+        "E0352: the tuple has another number of elements than the names given here");
+}
 static bool source_destructure_collect(SourceContext *ctx,SourceNode *node,
     const SourceDestructure *pattern,SourceDestructurePlan *plan,uint32_t depth) {
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -69,7 +76,7 @@ static XrXirSourceRange source_destructure_range(SourceContext *ctx,const Source
 static bool source_destructure_array_length(SourceContext *ctx,SourceNode *node,
     SourceValue initial,uint32_t count) {
     if (!xr_xir_type_is_array(&ctx->types,initial.type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"an array pattern needs an array");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: an array pattern needs an array");
     SourceValue length,expected,condition,message;
     static const char text[]="Array binding length must match its pattern";
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,
@@ -114,10 +121,8 @@ static bool source_destructure_project(SourceContext *ctx,SourceNode *node,
     uint32_t count=(uint32_t)source_destructure_form(ctx, pattern).as.array.element_count;
     if (tuple) {
         XrXirStatus status=xr_xir_typed_tuple_arity(&ctx->types,initial.type,count,ctx->request,NULL);
-        const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,initial.type);
-        if(status!=XR_XIR_OK)return source_fail(ctx,node,status,!count?"empty binding requires Unit":
-            status==XR_XIR_BAD_TYPE&&(!type||type->kind!=XR_XIR_TYPE_TUPLE)?"E0352: only a tuple can be taken apart into these names":
-            "E0352: the tuple has another number of elements than the names given here");
+        if(status!=XR_XIR_OK)return count?source_tuple_refused(ctx,node,status,initial.type):
+            source_fail(ctx,node,status,"E0352: an empty pattern takes only the value ()");
     } else if (array) {
         /* The exact count check dominates every read and binding initialization. */
         if (!source_destructure_array_length(ctx,node,initial,count)) return false;
