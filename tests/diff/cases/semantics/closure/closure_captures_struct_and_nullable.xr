@@ -1,0 +1,80 @@
+// A closure owns a copy of a struct that it captures and whatever a nullable
+// value of its scope holds.
+
+enum Side { Left, Right }
+
+struct Point {
+    x: i64
+    y: i64
+}
+
+struct Flags {
+    on: bool
+    level: u8
+    ratio: f64
+}
+
+struct Named {
+    name: string
+    at: Point
+    tags: Array<string>
+}
+
+class Counter {
+    n: i64
+
+    init(n: i64) {
+        this.n = n
+    }
+}
+
+fn reader(flags: Flags, point: Point) -> fn() -> string {
+    return fn() -> string { return "${flags.on} ${flags.level} ${flags.ratio} ${point.x + point.y}" }
+}
+
+fn describer(value: Named) -> fn(string) -> string {
+    return fn(prefix: string) -> string {
+        return "${prefix}${value.name} ${value.at.x},${value.at.y} ${len(value.tags)}"
+    }
+}
+
+fn side(value: Side?) -> fn() -> string {
+    return fn() -> string {
+        if (value == null) { return "no side" }
+        return value == Side.Left ? "left" : "right"
+    }
+}
+
+fn text(value: string?) -> fn() -> string {
+    return fn() -> string { return value ?? "no text" }
+}
+
+fn length(value: Named?) -> fn() -> i64 {
+    return fn() -> i64 {
+        if (value != null) { return value.at.x + len(value.name) }
+        return -1
+    }
+}
+
+fn next(counter: Counter?) -> fn() -> i64 {
+    return fn() -> i64 {
+        if (counter != null) { return counter.n + 1 }
+        return -1
+    }
+}
+
+print(reader(Flags{on: true, level: 7, ratio: 2.5}, Point{x: 20, y: 22})())
+var named = Named{name: "first", at: Point{x: 3, y: 4}, tags: ["a", "b"]}
+const describe = describer(named)
+named.name = "second"
+named.tags = []
+print(describe("> "), named.name, len(named.tags))
+
+print(side(Side.Left)(), side(Side.Right)(), side(null)())
+print(text("some")(), text(null)())
+print(length(named)(), length(null)())
+const counter = Counter(10)
+const after = next(counter)
+print(after())
+counter.n = 20
+print(after(), next(null)())
