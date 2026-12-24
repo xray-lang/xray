@@ -1,8 +1,20 @@
 // A function literal started by `go` can capture values, take arguments and
 // read the constants of its module at the same time.
+import time
+
 const base = 10
 const words = ["zero", "one", "two"]
 const seen = Atomic<i64>(0)
+
+// A parameter is captured by value, so the task reads the array that the call
+// received while the variable of the caller goes on changing.
+fn launch(data: Array<i64>) -> i64 {
+    const task = go fn() -> i64 {
+        time.sleep(1)
+        return data[0] + len(data)
+    }()
+    return await task
+}
 
 fn main() {
     const k = 3
@@ -30,6 +42,12 @@ fn main() {
         go fn(x: i64) { seen.fetchAdd(x + len(name) + base) }(20)
     }
     print(seen.load())
+
+    var values = [1, 2, 3]
+    const first = go launch(values)
+    values[0] = 100
+    values.push(4)
+    print(await first, launch(values))
 }
 
 main()
