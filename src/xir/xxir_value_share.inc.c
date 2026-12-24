@@ -41,9 +41,7 @@ static bool object_share_edge(const XrXirValue *value, void *payload, void *cont
 }
 static XrXirValueStatus object_share_finish(ObjectShare *share) {
     for (XirObject *object = share->first; share->status == XR_XIR_VALUE_OK && object; object = object->release_next) {
-        /* Each Channel independently publishes its queued payloads. Its
-         * synchronized identity needs no concurrent queue traversal here. */
-        if (object->kind != XR_XIR_TYPE_CHANNEL && !graph_edges(object, object_share_edge, share) &&
+        if (!graph_edges(object, object_share_edge, share) &&
             share->status == XR_XIR_VALUE_OK) share->status = XR_XIR_VALUE_BAD_ARGUMENT;
     }
     for (XirObject *object = share->first; share->status == XR_XIR_VALUE_OK && object; object = object->release_next)

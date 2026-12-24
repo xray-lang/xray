@@ -6,7 +6,6 @@
  *
  * xxir_source_channel_blocking.inc.c - Owned blocking Channel results
  */
-#include "xxir_channel_rendezvous_internal.h"
 static bool source_channel_blocking_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);

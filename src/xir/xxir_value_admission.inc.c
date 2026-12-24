@@ -260,8 +260,7 @@ static XrXirValueStatus value_admit_summary(const XrXirValue *value, XrXirType t
                         object->type, admission, &needed);
                     if (status != XR_XIR_VALUE_OK) break;
                     if (needed) count = map->length * (object->kind == XR_XIR_TYPE_MAP ? 2u : 1u);
-                } else if (object->kind == XR_XIR_TYPE_ATOMIC || object->kind == XR_XIR_TYPE_CHANNEL) {
-
+                } else if (object->kind == XR_XIR_TYPE_ATOMIC) {
                     if (!admission->domain) { status = XR_XIR_VALUE_BAD_ARGUMENT; break; }
                 } else if (object->kind) {
                     if (object->domain != admission->domain) { status = XR_XIR_VALUE_BAD_ARGUMENT; break; }
