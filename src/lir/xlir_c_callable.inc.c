@@ -27,7 +27,8 @@ static bool c_net_conn_wrapper(const XrLirModule *module, XrLirType type) {
 }
 static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *types) {
     for (uint32_t p = 0; p < count; ++p)
-        if (types[p] == XR_LIR_U64 || types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF || types[p] == XR_LIR_SET_I64 ||
+        if ((xr_lir_word_scalar(types[p]) && types[p] != XR_LIR_I64 && types[p] != XR_LIR_I1) ||
+            types[p] == XR_LIR_ARRAY || types[p] == XR_LIR_ARRAY_REF || types[p] == XR_LIR_SET_I64 ||
             xr_lir_inline_ref_payload(c->request->module, types[p]) || xr_lir_map_value_type(c->request->module, types[p]) ||
             c_net_conn_wrapper(c->request->module, types[p]) || c_callable_type(c, types[p], NULL)) return true;
     return false;
@@ -567,11 +568,13 @@ static void c_callable_entries(LirC *c) {
         else if (step_type) {
             c_format(c, "static XrlStepValue xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
             c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)cold;\n    ");
-            if (signature.result == XR_LIR_U64) c_text(c, "return XRL_STEP_READY(xrt_task_scalar_from_u64(");
-            else if (signature.result != XR_LIR_UNIT) c_text(c, "return XRL_STEP_READY((int64_t)");
+            if (signature.result != XR_LIR_UNIT) {
+                c_text(c, "return XRL_STEP_READY(");
+                c_word_open(c, signature.result);
+            }
             c_format(c, "xrl_thunk_%" PRIu32 "(context", function.id);
             for (uint32_t p = 0; p < signature.parameter_count; ++p) c_format(c,", a%" PRIu32,p);
-            c_text(c, signature.result == XR_LIR_U64 ? ")));\n" : signature.result == XR_LIR_UNIT ? ");\n" : "));\n");
+            c_text(c, signature.result == XR_LIR_UNIT ? ");\n" : ")));\n");
             if (signature.result == XR_LIR_UNIT) c_text(c, "    return XRL_STEP_READY(0);\n");
             c_text(c, "}\n");
         }
