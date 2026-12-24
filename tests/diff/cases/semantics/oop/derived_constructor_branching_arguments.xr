@@ -1,0 +1,92 @@
+// anchor: derived-constructor-branching-arguments
+// The arguments of a super call may branch as well. The parent still runs once,
+// after all of them, whichever way they took.
+
+enum Fault { Empty }
+enum Shape { Dot, Line { size: i64 } }
+
+fn checked(value: i64) throws(Fault) -> i64 {
+    if (value < 0) { throw Fault.Empty }
+    return value
+}
+fn say(value: bool) -> bool {
+    print("say", value)
+    return value
+}
+
+class Base {
+    n: i64
+    init(n: i64) {
+        print("base", n)
+        this.n = n
+    }
+}
+class Flag {
+    on: bool
+    init(on: bool) { this.on = on }
+}
+class Named {
+    name: string
+    tags: Array<string>
+    init(name: string, tags: Array<string>) {
+        this.name = name
+        this.tags = tags
+    }
+}
+
+class Ternary extends Base {
+    m: i64
+    init(v: i64) {
+        super(v > 0 ? 10 : 20)
+        this.m = v
+    }
+}
+class ShortCircuit extends Flag {
+    init(a: bool, b: bool) { super(say(a) && say(b) || say(!a)) }
+}
+class Coalesced extends Base {
+    init(v: i64?) { super(v ?? 7) }
+}
+class Matched extends Base {
+    m: i64
+    init(shape: Shape) {
+        super(match (shape) {
+            Shape.Dot => 1,
+            Shape.Line { size } => size > 5 ? 5 : size,
+        })
+        if (this.n == 5) { this.m = 50 } else { this.m = this.n }
+    }
+}
+class Tried extends Base {
+    init(v: i64) { super(try! checked(v)) }
+}
+class Recovered extends Base {
+    init(v: i64) { super((try? checked(v)) ?? -1) }
+}
+class Labelled extends Named {
+    size: i64
+    init(name: string, count: i64) {
+        super(count > 1 ? name + "s" : name, count > 1 ? [name, name + "s"] : [name])
+        this.size = 0
+        for (tag in this.tags) { this.size = this.size + len(tag) }
+    }
+}
+
+fn main() {
+    print(Ternary(4).n, Ternary(-4).n)
+    print(ShortCircuit(true, true).on)
+    print(ShortCircuit(true, false).on)
+    print(ShortCircuit(false, true).on)
+    print(Coalesced(3).n, Coalesced(null).n)
+    for (shape in [Shape.Dot, Shape.Line { size: 4 }, Shape.Line { size: 40 }]) {
+        const matched = Matched(shape)
+        print(matched.n, matched.m)
+    }
+    print(Tried(6).n)
+    print(Recovered(8).n, Recovered(-8).n)
+    for (count in [1, 2]) {
+        const labelled = Labelled("cat", count)
+        print(labelled.name, len(labelled.tags), labelled.size)
+    }
+}
+main()

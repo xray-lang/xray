@@ -36,7 +36,8 @@ def main():
                 raise AssertionError(f"unexpected native artifact for {source}")
 
         oop = root / "tests/diff/cases/semantics/oop"
-        for name in ("class_field_default_initializers", "class_synth_constructor_super"):
+        for name in ("class_field_default_initializers", "class_synth_constructor_super",
+                     "derived_constructor_branches", "derived_constructor_branching_arguments"):
             exercise(oop / f"{name}.xr", (oop / f"{name}.xr.expected").read_bytes())
         exercise(oop / "override_checked_valid.xr", b"auto-override-ok\n")
 
@@ -121,6 +122,17 @@ def main():
         source = work / "missing_super.xr"
         source.write_bytes(b'class Base{}\nclass Child extends Base{init(){}}\n')
         exercise(source, denial=b'derived construction requires one initial super call')
+
+        # A branch behind it keeps to the rules of any constructor.
+        base = b'class Base{const n:i64\ninit(){this.n=1}}\n'
+        for name, body, denial in (
+                ("unset", b'if(k){this.m=2}', b'read requires storage initialized on every incoming path'),
+                ("early", b'if(k){return}\nthis.m=2', b'read requires storage initialized on every incoming path'),
+                ("twice", b'this.m=2\nif(k){this.n=3}', b'write may overwrite already initialized const storage')):
+            source = work / f"branch_{name}.xr"
+            source.write_bytes(base + b'class Child extends Base{m:i64\ninit(k:bool){super()\n' + body +
+                               b'}}\nprint(Child(true).m)\n')
+            exercise(source, denial=denial)
 
 
 if __name__ == "__main__":

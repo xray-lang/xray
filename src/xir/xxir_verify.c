@@ -200,7 +200,7 @@ static XrXirStatus instruction_direct_call_shape(const XrXirFunction *function,
     bool class_stage_authorized=false;
     if(module->declarations && module->declarations->functions[op->immediate].method_kind==XR_XIR_CONSTRUCTOR_FIELDS) {
         XrXirStatus status=xir_compile_class_method_index_prepare(remaining,module,&context->class_methods,context->control);
-        if(status==XR_XIR_OK)status=xir_compile_class_stage_call(module,&context->class_methods,caller_id,
+        if(status==XR_XIR_OK)status=xir_compile_class_stage_call(remaining,module,&context->class_methods,caller_id,
             (uint32_t)(op-function->instructions),context->control);
         if(status!=XR_XIR_OK)return status;
         class_stage_authorized=true;
@@ -1749,7 +1749,7 @@ static XrXirStatus structure_verify_ordinary(VerifyContext *context,
                 break;
         }
     }
-    if(status==XR_XIR_OK)status=xir_compile_class_stage_verify(module,&context->class_methods,context->control);
+    if(status==XR_XIR_OK)status=xir_compile_class_stage_verify(&context->remaining,module,&context->class_methods,context->control);
     return status;
 }
 XR_FUNC XrXirStatus xir_compile_view_prepare_ordinary(const XrXirCompileContext *compile_context,

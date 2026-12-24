@@ -29,7 +29,7 @@ typedef struct StageFixture {
     XrXirTypeNode nodes[4];XrXirType field_types[3],parameter;
     XrXirCallableParameter tuple[3];XrXirSourceModule modules[2];uint32_t dependency;
     XrXirFunctionIdentity declarations[9];XrXirDeclarations scope;
-    XrXirFunction functions[9];XrXirBlock blocks[9];
+    XrXirFunction functions[9];XrXirBlock blocks[9],paths[4];
     XrXirInstruction instructions[9][24];uint32_t operands[9][8];
     XrXirDefaultBinding default_record;XrXirDefaultTable defaults;
     XrXirImplementationBinding witness;XrXirImplementation implementation;
@@ -126,20 +126,21 @@ static XrXirCompileContext stage_context(void) {
 static XrXirStatus stage_verify(const XrXirModule *module,XrCompileRequestControl *control) {
     XrXirCompileContext context=stage_context();XirClassMethodIndex index={0};
     CHECK(xir_compile_class_method_index_prepare(&context,module,&index,NULL)==XR_XIR_OK);
-    XrXirStatus status=xir_compile_class_stage_verify(module,&index,control);
+    XrXirStatus status=xir_compile_class_stage_verify(&context,module,&index,control);
     xir_compile_class_method_index_free(&index);xr_compile_resources_release(context.resources);
     return status;
 }
 static XrXirStatus stage_call(const XrXirModule *module,uint32_t caller,uint32_t instruction) {
     XrXirCompileContext context=stage_context();XirClassMethodIndex index={0};
     CHECK(xir_compile_class_method_index_prepare(&context,module,&index,NULL)==XR_XIR_OK);
-    XrXirStatus status=xir_compile_class_stage_call(module,&index,caller,instruction,NULL);
+    XrXirStatus status=xir_compile_class_stage_call(&context,module,&index,caller,instruction,NULL);
     xir_compile_class_method_index_free(&index);xr_compile_resources_release(context.resources);
     return status;
 }
 static void stage_expect(StageFixture *f,XrXirStatus expected) {
     unsigned char before[sizeof(*f)];memcpy(before,f,sizeof(*f));
     XrXirStatus status=stage_verify(&f->module,NULL);
+    if(status!=expected)fprintf(stderr,"class stage status %u, expected %u\n",(unsigned)status,(unsigned)expected);
     CHECK(status==expected && !memcmp(before,f,sizeof(*f)));
 }
 static void stage_refusals(void) {
@@ -164,7 +165,8 @@ static void stage_refusals(void) {
         case 12:f.instructions[CHILD_HELPER][17]=f.instructions[CHILD_HELPER][16];
             f.instructions[CHILD_HELPER][16]=f.instructions[CHILD_HELPER][3];
             f.functions[CHILD_HELPER].instruction_count=18;f.blocks[CHILD_HELPER].count=18;expected=XR_XIR_BAD_TYPE;break;
-        case 13:f.blocks[CHILD_HELPER].count=16;f.functions[CHILD_HELPER].block_count=2;expected=XR_XIR_UNSUPPORTED;break;
+        /* The first of the two blocks ends without a terminator. */
+        case 13:f.blocks[CHILD_HELPER].count=16;f.functions[CHILD_HELPER].block_count=2;break;
         case 14:f.declarations[BASE_CTOR].member_access=XR_XIR_MEMBER_PRIVATE;expected=XR_XIR_BAD_TYPE;break;
         case 15:f.modules[1].dependency_count=0;expected=XR_XIR_BAD_TYPE;break;
         case 16:f.scope.entry_function=BASE_HELPER;expected=XR_XIR_BAD_TYPE;break;
@@ -189,8 +191,8 @@ static void stage_refusals(void) {
 }
 typedef struct StageCancel {uint32_t polls;} StageCancel;
 static bool stage_cancel(const void *opaque) {return ++((StageCancel *)opaque)->polls==3;}
-static void stage_owned_fixture(StageFixture *f) {
-    stage_fixture(f);f->parameter=XR_XIR_STRING;
+static void stage_own_fields(StageFixture *f) {
+    f->parameter=XR_XIR_STRING;
     static const XrXirLiteral literal={"field",5};f->scope.literals=&literal;f->scope.literal_count=1;
     for(uint32_t i=0;i<3;++i) {f->field_types[i]=XR_XIR_STRING;f->tuple[i].type=XR_XIR_STRING;}
     for(uint32_t fn=0;fn<f->module.function_count;++fn)
@@ -204,6 +206,7 @@ static void stage_owned_fixture(StageFixture *f) {
     f->instructions[STAGE_ENTRY][4]=(XrXirInstruction){.op=XR_XIR_RETURN,.args={3}};
     f->functions[STAGE_ENTRY].instruction_count=f->blocks[STAGE_ENTRY].count=5;
 }
+static void stage_owned_fixture(StageFixture *f) {stage_fixture(f);stage_own_fields(f);}
 static void stage_empty_and_root(void) {
     StageFixture f;stage_fixture(&f);f.module.linkage_kind=XR_XIR_LIBRARY;
     f.module.function_count=4;f.types.count=f.nominals.count=1;f.scope.entry_function=UINT32_MAX;
@@ -286,6 +289,139 @@ static void stage_transition(StageFixture *f) {
     CHECK(xr_compile_resources_stats(context.resources,&after)==XR_COMPILE_RESOURCE_OK && before.held_bytes==after.held_bytes);
     xr_compile_resources_release(context.resources);
 }
+/* A body of the child helper made of several blocks. The helper has a single
+ * parameter, so a value is the index of its operation plus one. */
+typedef struct StageBody {StageFixture *f;uint32_t count,operands,blocks;} StageBody;
+static uint32_t stage_emit(StageBody *b,XrXirInstruction op) {
+    CHECK(b->count<sizeof(b->f->instructions[0])/sizeof(op));
+    b->f->instructions[CHILD_HELPER][b->count]=op;return ++b->count;
+}
+static uint32_t stage_operand(StageBody *b,uint32_t value) {
+    CHECK(b->operands<sizeof(b->f->operands[0])/sizeof(value));
+    b->f->operands[CHILD_HELPER][b->operands]=value;return b->operands++;
+}
+static void stage_leave(StageBody *b,XrXirInstruction end) {
+    CHECK(b->blocks<sizeof(b->f->paths)/sizeof(*b->f->paths));
+    const XrXirBlock *last=b->blocks?&b->f->paths[b->blocks-1]:NULL;
+    uint32_t first=last?last->first+last->count:0;(void)stage_emit(b,end);
+    b->f->paths[b->blocks++]=(XrXirBlock){.first=first,.count=b->count-first};
+}
+static void stage_jump(StageBody *b,uint32_t target) {
+    stage_leave(b,(XrXirInstruction){.op=XR_XIR_JUMP,.targets={target}});
+}
+static void stage_branch(StageBody *b,uint32_t yes,uint32_t no) {
+    uint32_t choice=stage_emit(b,(XrXirInstruction){.op=XR_XIR_CONST_BOOL,.type=XR_XIR_BOOL,.immediate=1});
+    stage_leave(b,(XrXirInstruction){.op=XR_XIR_BRANCH,.args={choice},.targets={yes,no}});
+}
+static uint32_t stage_constant(StageBody *b) {
+    return stage_emit(b,(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=35});
+}
+static void stage_set(StageBody *b,uint32_t field,uint32_t value) {
+    (void)stage_emit(b,(XrXirInstruction){.op=XR_XIR_PLACE_WRITE,.args={field+1,value}});
+}
+static void stage_places(StageBody *b) {
+    for(uint32_t i=0;i<3;++i)(void)stage_emit(b,(XrXirInstruction){.op=XR_XIR_LOCAL_UNINIT,.type=XR_XIR_I64});
+}
+static uint32_t stage_super(StageBody *b,uint32_t argument) {
+    return stage_emit(b,(XrXirInstruction){.op=XR_XIR_CALL,.type=(XrXirType)STAGE_BASE_TUPLE,
+        .args={stage_operand(b,argument),1},.immediate=BASE_HELPER});
+}
+static void stage_accept(StageBody *b,uint32_t tuple,uint32_t field) {
+    stage_set(b,field,stage_emit(b,(XrXirInstruction){.op=XR_XIR_TUPLE_FIELD,.type=XR_XIR_I64,.args={tuple},.immediate=field}));
+}
+static void stage_parent(StageBody *b,uint32_t argument) {
+    uint32_t tuple=stage_super(b,argument);stage_accept(b,tuple,0);stage_accept(b,tuple,1);
+}
+static void stage_return(StageBody *b) {
+    uint32_t first=b->operands;
+    for(uint32_t i=0;i<3;++i)(void)stage_operand(b,
+        stage_emit(b,(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={i+1}}));
+    uint32_t tuple=stage_emit(b,(XrXirInstruction){.op=XR_XIR_TUPLE_NEW,.type=(XrXirType)STAGE_CHILD_TUPLE,.args={first,3}});
+    stage_leave(b,(XrXirInstruction){.op=XR_XIR_RETURN,.args={tuple}});
+}
+static StageBody stage_body(StageFixture *f) {
+    stage_fixture(f);memset(f->instructions[CHILD_HELPER],0,sizeof(f->instructions[CHILD_HELPER]));
+    memset(f->operands[CHILD_HELPER],0,sizeof(f->operands[CHILD_HELPER]));
+    return (StageBody){.f=f};
+}
+static void stage_seal(const StageBody *b) {
+    XrXirFunction *body=&b->f->functions[CHILD_HELPER];
+    body->blocks=b->f->paths;body->block_count=b->blocks;
+    body->instruction_count=b->count;body->operand_count=b->operands;
+}
+enum {STAGE_ARMS,STAGE_RETURNS,STAGE_LOOP,STAGE_ARGUMENT,STAGE_LATER,STAGE_ACCEPTED};
+/* The parent call may stand in any block that every way passes once. */
+static void stage_accepted(StageFixture *f,uint32_t kind) {
+    StageBody b=stage_body(f);stage_places(&b);
+    switch(kind) {
+    case STAGE_ARMS:stage_parent(&b,0);stage_branch(&b,1,2);
+        stage_set(&b,2,stage_constant(&b));stage_jump(&b,3);
+        stage_set(&b,2,stage_constant(&b));stage_jump(&b,3);
+        stage_return(&b);break;
+    case STAGE_RETURNS:stage_parent(&b,0);stage_set(&b,2,stage_constant(&b));stage_branch(&b,1,2);
+        stage_return(&b);stage_return(&b);break;
+    case STAGE_LOOP:stage_parent(&b,0);stage_set(&b,2,stage_constant(&b));stage_jump(&b,1);
+        stage_set(&b,0,stage_constant(&b));stage_branch(&b,1,2);
+        stage_return(&b);break;
+    case STAGE_ARGUMENT: {stage_branch(&b,1,2);
+        uint32_t yes=stage_constant(&b);stage_jump(&b,3);
+        uint32_t no=stage_constant(&b);stage_jump(&b,3);
+        uint32_t first=stage_operand(&b,1);(void)stage_operand(&b,yes);
+        (void)stage_operand(&b,2);(void)stage_operand(&b,no);
+        stage_parent(&b,stage_emit(&b,(XrXirInstruction){.op=XR_XIR_PHI,.type=XR_XIR_I64,.args={first,4}}));
+        stage_set(&b,2,stage_constant(&b));stage_return(&b);break;}
+    /* The block that defines the argument runs first and is listed last. */
+    case STAGE_LATER:stage_jump(&b,2);stage_parent(&b,20);
+        stage_set(&b,2,stage_constant(&b));stage_return(&b);
+        while(b.count<19)(void)stage_constant(&b);
+        CHECK(stage_constant(&b)==20);stage_jump(&b,1);break;
+    }
+    stage_seal(&b);
+}
+static void stage_paths(bool artifacts) {
+    for(uint32_t kind=0;kind<STAGE_ACCEPTED;++kind)for(uint32_t owned=0;owned<2;++owned) {
+        StageFixture f;stage_accepted(&f,kind);if(owned)stage_own_fields(&f);
+        stage_expect(&f,XR_XIR_OK);if(artifacts)stage_transition(&f);
+    }
+    for(uint32_t kind=0;kind<14;++kind) {
+        StageFixture f;StageBody b=stage_body(&f);XrXirStatus expected=XR_XIR_BAD_TYPE;
+        if(kind!=11)stage_places(&b);
+        switch(kind) {
+        /* One arm calls the parent, and the other goes past the call. */
+        case 0:stage_branch(&b,1,2);stage_parent(&b,0);stage_set(&b,2,stage_constant(&b));
+            stage_jump(&b,2);stage_return(&b);break;
+        /* Each arm has a call of its own. */
+        case 1:stage_branch(&b,1,2);stage_parent(&b,0);stage_jump(&b,3);
+            stage_parent(&b,0);stage_jump(&b,3);stage_return(&b);break;
+        /* The call is the body of a loop, whole or behind its header. */
+        case 2:stage_jump(&b,1);stage_parent(&b,0);stage_branch(&b,1,2);stage_return(&b);break;
+        case 3:stage_jump(&b,1);stage_branch(&b,2,3);stage_parent(&b,0);stage_jump(&b,1);stage_return(&b);break;
+        case 4:stage_parent(&b,0);stage_branch(&b,0,1);stage_return(&b);break;
+        /* Straight on, but twice. */
+        case 5:stage_parent(&b,0);stage_jump(&b,1);stage_parent(&b,0);stage_jump(&b,2);stage_return(&b);break;
+        /* A return in front of the call. */
+        case 6:stage_branch(&b,1,2);stage_return(&b);stage_parent(&b,0);stage_jump(&b,3);stage_return(&b);break;
+        /* No call at all. */
+        case 7:stage_jump(&b,1);stage_return(&b);break;
+        /* A write of a field in front of the call, in its block or before it. */
+        case 8:stage_jump(&b,1);stage_set(&b,2,stage_constant(&b));stage_parent(&b,0);stage_jump(&b,2);
+            stage_return(&b);expected=XR_XIR_UNSUPPORTED;break;
+        case 9:stage_branch(&b,1,2);stage_set(&b,0,stage_constant(&b));stage_jump(&b,2);stage_parent(&b,0);
+            stage_return(&b);expected=XR_XIR_UNSUPPORTED;break;
+        /* The fields of the parent arrive in one block, behind the call. */
+        case 10: {uint32_t tuple=stage_super(&b,0);stage_accept(&b,tuple,0);stage_jump(&b,1);
+            stage_accept(&b,tuple,1);stage_return(&b);expected=XR_XIR_BAD_STRUCTURE;break;}
+        /* The places of the fields belong to the entry block. */
+        case 11:stage_jump(&b,1);stage_places(&b);stage_parent(&b,0);stage_return(&b);
+            expected=XR_XIR_BAD_STRUCTURE;break;
+        case 12:stage_parent(&b,0);stage_jump(&b,7);stage_return(&b);expected=XR_XIR_BAD_STRUCTURE;break;
+        /* A cancelled wait would leave from inside the block of the call. */
+        case 13:stage_parent(&b,0);stage_jump(&b,1);stage_return(&b);stage_leave(&b,(XrXirInstruction){.op=XR_XIR_UNWIND});
+            f.paths[0].unwind=3;expected=XR_XIR_UNSUPPORTED;break;
+        }
+        stage_seal(&b);stage_expect(&f,expected);
+    }
+}
 int main(int argc,char **argv) {
     CHECK(argc==1 || (argc==2 && !strcmp(argv[1],"--raw-only")));
     StageFixture f;stage_fixture(&f);stage_expect(&f,XR_XIR_OK);
@@ -300,6 +436,7 @@ int main(int argc,char **argv) {
     stage_owned_fixture(&f);stage_expect(&f,XR_XIR_OK);
     f.instructions[CHILD_HELPER][5].op=XR_XIR_PLACE_INIT;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
     stage_owned_fixture(&f);if(argc==1)stage_transition(&f);
+    stage_paths(argc==1);
     puts(argc==1?"Class field transactions: raw controls and real Check/Specialize/Lower PASS":
         "Class field transactions: raw-only controls PASS; artifact transitions NOT_RUN");
     return 0;
