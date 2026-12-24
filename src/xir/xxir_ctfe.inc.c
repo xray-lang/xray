@@ -74,8 +74,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     case XR_XIR_RUNE_IS_NUMBER:
     case XR_XIR_RUNE_IS_ALPHANUMERIC:
     case XR_XIR_RUNE_IS_WHITESPACE: case XR_XIR_RUNE_TO_INTEGER: case XR_XIR_INTEGER_TO_RUNE:
-    case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_READ:
-    case XR_XIR_SCALAR_LOCAL_WRITE: return true;
+    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: return true;
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
     case XR_XIR_VIEW_GET: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE: return true;
     case XR_XIR_CELL_PROJECT: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE:
@@ -98,8 +97,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     case XR_XIR_LT_STRING: case XR_XIR_LE_STRING: case XR_XIR_GT_STRING: case XR_XIR_GE_STRING:
     case XR_XIR_CALL_INTRINSIC:
     case XR_XIR_STRING_INDEX_OF: case XR_XIR_STRING_LAST_INDEX_OF: return true;
-    case XR_XIR_OWNED_LOCAL_NEW: case XR_XIR_OWNED_LOCAL_READ: case XR_XIR_OWNED_RETAIN:
-    case XR_XIR_OWNED_LOCAL_WRITE: return true;
+    case XR_XIR_OWNED_RETAIN: return true;
     case XR_XIR_LOCAL_UNINIT: return true;
     case XR_XIR_NEG_FLOAT: return true;
     case XR_XIR_EQ_FLOAT: case XR_XIR_NE_FLOAT: case XR_XIR_LT_FLOAT: case XR_XIR_LE_FLOAT:
@@ -124,7 +122,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
 static bool ctfe_unit_result(XrXirOp op) {
     return op == XR_XIR_CLEANUP_EXIT || op == XR_XIR_CLEANUP_ABANDON || op == XR_XIR_UNWIND ||
         op == XR_XIR_VIEW_END || op == XR_XIR_VIEW_CLEANUP || op == XR_XIR_RELEASE || op == XR_XIR_CLASS_SET || op == XR_XIR_ASSERT_CONDITION || op == XR_XIR_PANIC_ERROR || op == XR_XIR_MATCH_FAIL || op == XR_XIR_THROW || op == XR_XIR_INVOKE_DISCARD || op == XR_XIR_STRUCT_SET || op == XR_XIR_RANGE_CHECK || op == XR_XIR_INDEX_CHECK || op == XR_XIR_PLACE_WRITE || op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_JUMP || op == XR_XIR_BRANCH || op == XR_XIR_RETURN ||
-        op == XR_XIR_SCALAR_LOCAL_WRITE || op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_CELL_STRING_APPEND || op == XR_XIR_OWNED_LOCAL_WRITE;
+        op == XR_XIR_LOCAL_WRITE || op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_CELL_STRING_APPEND;
 }
 static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t selected) {
     const XrXirModule *module = &artifact->module;

@@ -30,10 +30,10 @@ static XrXirStatus view_root_local_scan(ViewRootLocal *l,uint32_t block,uint32_t
         const XrXirInstruction *op=l->body->instructions+i;uint32_t value=UINT32_MAX;
         bool initialized=true;
         if (l->body->parameter_count+i==l->slot) {
-            if (op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_NEW) value=op->args[0];
+            if (op->op==XR_XIR_LOCAL_NEW) value=op->args[0];
             else if (op->op==XR_XIR_LOCAL_UNINIT) initialized=false;
             else return XR_XIR_BAD_STRUCTURE;
-        } else if ((op->op==XR_XIR_LOCAL_WRITE || op->op==XR_XIR_OWNED_LOCAL_WRITE || op->op==XR_XIR_PLACE_WRITE) &&
+        } else if ((op->op==XR_XIR_LOCAL_WRITE || op->op==XR_XIR_PLACE_WRITE) &&
             op->args[0]==l->slot) value=op->args[1];
         else continue;
         XrXirStatus status=initialized?view_root_push(l->query,l->function,value,l->context.first,l->context.second):

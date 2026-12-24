@@ -456,13 +456,11 @@ static bool storage_is_handle(const XirStorageFlow *flow, uint32_t function, uin
 }
 
 static bool storage_new_place(XrXirOp op) {
-    return op == XR_XIR_LOCAL_NEW || op == XR_XIR_SCALAR_LOCAL_NEW || op == XR_XIR_OWNED_LOCAL_NEW ||
-        op == XR_XIR_LOCAL_UNINIT || xr_xir_op_makes_cell(op);
+    return op == XR_XIR_LOCAL_NEW || op == XR_XIR_LOCAL_UNINIT || xr_xir_op_makes_cell(op);
 }
 
 static bool storage_read(XrXirOp op) {
-    return op == XR_XIR_LOCAL_READ || op == XR_XIR_SCALAR_LOCAL_READ || op == XR_XIR_OWNED_LOCAL_READ ||
-        op == XR_XIR_CELL_READ || op == XR_XIR_CELL_TAKE || op == XR_XIR_PLACE_READ;
+    return op == XR_XIR_LOCAL_READ || op == XR_XIR_CELL_READ || op == XR_XIR_CELL_TAKE || op == XR_XIR_PLACE_READ;
 }
 
 static bool storage_copy(XrXirOp op) {
@@ -471,8 +469,7 @@ static bool storage_copy(XrXirOp op) {
 }
 
 static bool storage_write(XrXirOp op) {
-    return op == XR_XIR_LOCAL_WRITE || op == XR_XIR_SCALAR_LOCAL_WRITE || op == XR_XIR_OWNED_LOCAL_WRITE ||
-        op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_LOCAL_WRITE ||
+    return op == XR_XIR_LOCAL_WRITE || op == XR_XIR_CELL_WRITE || op == XR_XIR_CELL_LOCAL_WRITE ||
         op == XR_XIR_PLACE_WRITE;
 }
 
@@ -1683,15 +1680,14 @@ static bool storage_leaf_operation(const StorageFunction *row, const XrXirInstru
         return xr_xir_type_is_integer(op->type);
     case XR_XIR_ADD_FLOAT: case XR_XIR_SUB_FLOAT: case XR_XIR_MUL_FLOAT:
         return xr_xir_float_bits(op->type) != 0;
-    case XR_XIR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_LOCAL_UNINIT:
+    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_UNINIT:
         return storage_leaf_scalar(op->type);
-    case XR_XIR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_READ:
-    case XR_XIR_LOCAL_WRITE: case XR_XIR_SCALAR_LOCAL_WRITE: {
+    case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: {
         if (op->args[0] < row->body->parameter_count) return false;
         uint32_t local = op->args[0] - row->body->parameter_count;
         if (local >= row->observed) return false;
         XrXirOp origin = row->operations[local].op;
-        return origin == XR_XIR_LOCAL_NEW || origin == XR_XIR_SCALAR_LOCAL_NEW || origin == XR_XIR_LOCAL_UNINIT;
+        return origin == XR_XIR_LOCAL_NEW || origin == XR_XIR_LOCAL_UNINIT;
     }
     default: return false;
     }
@@ -1720,7 +1716,7 @@ static bool storage_preserves_entry_environment(XrXirOp op) {
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
     case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_FUNCTION_REF:
     case XR_XIR_CELL_READ: case XR_XIR_PLACE_READ:
-    case XR_XIR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_READ: case XR_XIR_OWNED_LOCAL_READ:
+    case XR_XIR_LOCAL_READ:
     case XR_XIR_RETURN:
         return true;
     default:

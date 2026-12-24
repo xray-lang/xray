@@ -28,8 +28,8 @@ typedef struct XirScalarCoreAction { XirScalarCoreActionKind kind;XrXirValue val
 static inline bool xir_scalar_core_opcode(XrXirOp op) {
     switch (op) {
     case XR_XIR_CONST_RUNE:case XR_XIR_CONST_BOOL:case XR_XIR_CONST_FLOAT:case XR_XIR_CONST_INT:
-    case XR_XIR_LOCAL_UNINIT:case XR_XIR_SCALAR_LOCAL_NEW:case XR_XIR_SCALAR_LOCAL_READ:
-    case XR_XIR_SCALAR_COPY:case XR_XIR_SCALAR_LOCAL_WRITE:case XR_XIR_OWNED_LOCAL_WRITE:
+    case XR_XIR_LOCAL_UNINIT:case XR_XIR_LOCAL_NEW:case XR_XIR_LOCAL_READ:
+    case XR_XIR_SCALAR_COPY:case XR_XIR_LOCAL_WRITE:
     case XR_XIR_ADD_INT:case XR_XIR_SUB_INT:case XR_XIR_MUL_INT:case XR_XIR_DIV_INT:case XR_XIR_REM_INT:
     case XR_XIR_AND_INT:case XR_XIR_OR_INT:case XR_XIR_XOR_INT:case XR_XIR_SHL_INT:case XR_XIR_SHR_INT:
     case XR_XIR_EQ_INT:case XR_XIR_NE_INT:case XR_XIR_LT_INT:case XR_XIR_LE_INT:case XR_XIR_GT_INT:case XR_XIR_GE_INT:

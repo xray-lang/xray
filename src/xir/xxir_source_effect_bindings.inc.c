@@ -43,8 +43,7 @@ static uint32_t source_effect_value_mode(const XrXirInstruction *op,
     if (op->op == XR_XIR_COPY && root && root->kind == 5) return XR_XIR_EFFECT_VALUE_CALL_BIND;
     switch (op->op) {
     case XR_XIR_COPY: case XR_XIR_PHI: case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ:
-    case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_SCALAR_LOCAL_NEW:
-    case XR_XIR_SCALAR_LOCAL_READ: case XR_XIR_OWNED_LOCAL_NEW: case XR_XIR_OWNED_LOCAL_READ:
+    case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
         return XR_XIR_EFFECT_VALUE_PROPAGATE;
     default: return 0;
     }

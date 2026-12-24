@@ -43,9 +43,7 @@ static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
     if (out) {
         memset(out,0,(size_t)cfg->words*sizeof(*out));
         if (local_error_copy(op->op) || xr_xir_op_makes_cell(op->op) ||
-            op->op==XR_XIR_CELL_READ || op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ ||
-            op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ ||
-            op->op==XR_XIR_SCALAR_LOCAL_NEW || op->op==XR_XIR_SCALAR_LOCAL_READ) {
+            op->op==XR_XIR_CELL_READ || op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ) {
             memcpy(out,local_error_read(cfg,cfg->row,op->args[0]),(size_t)cfg->words*sizeof(*out));
             if (op->op==XR_XIR_ERROR_NARROW) {
                 if (out[0]&1) local_error_type(cfg,op->type,out);
@@ -78,7 +76,7 @@ static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
             if (status!=XR_XIR_OK) return status;
         }
     }
-    if (op->op==XR_XIR_LOCAL_WRITE || op->op==XR_XIR_OWNED_LOCAL_WRITE || op->op==XR_XIR_SCALAR_LOCAL_WRITE) {
+    if (op->op==XR_XIR_LOCAL_WRITE) {
         if (op->args[0]>=cfg->values) return XR_XIR_BAD_STRUCTURE;
         memcpy(cfg->temporary,local_error_read(cfg,cfg->row,op->args[1]),(size_t)cfg->words*sizeof(uint64_t));
         local_error_assign(cfg,cfg->row,op->args[0],cfg->temporary);

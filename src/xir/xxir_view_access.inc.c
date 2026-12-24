@@ -522,10 +522,7 @@ static uint32_t view_access_operands(const ViewAccess *a,const XrXirInstruction 
 }
 static XrXirStatus view_access_binding(ViewAccess *a,const XrXirInstruction *op,bool *handled) {
     *handled=op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_LOCAL_WRITE ||
-        op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_OWNED_LOCAL_NEW || op->op==XR_XIR_OWNED_LOCAL_READ ||
-        op->op==XR_XIR_OWNED_LOCAL_WRITE || op->op==XR_XIR_SCALAR_LOCAL_NEW ||
-        op->op==XR_XIR_SCALAR_LOCAL_READ || op->op==XR_XIR_SCALAR_LOCAL_WRITE ||
-        ((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) &&
+        op->op==XR_XIR_LOCAL_UNINIT || ((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) &&
         xr_xir_place_kind(a->body,op->args[0])==XR_XIR_PLACE_LOCAL);
     if (!*handled) return XR_XIR_OK;
     ViewRootCheck *c=&a->resolver->check;

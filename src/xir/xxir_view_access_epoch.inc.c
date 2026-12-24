@@ -193,7 +193,7 @@ static XrXirStatus view_access_root_local(ViewAccess *a,uint32_t local,bool *unc
     for (uint32_t i=0;i<a->body->instruction_count;++i) {
 
         const XrXirInstruction *op=a->body->instructions+i;
-        if ((op->op==XR_XIR_LOCAL_WRITE || op->op==XR_XIR_OWNED_LOCAL_WRITE) && op->args[0]==local) *unchanged=false;
+        if (op->op==XR_XIR_LOCAL_WRITE && op->args[0]==local) *unchanged=false;
     }
     return XR_XIR_OK;
 }
@@ -210,9 +210,9 @@ static XrXirStatus view_access_root_chain(ViewAccess *a,ViewAccessRootEpoch *q,b
         q->observer=q->value-a->body->parameter_count;
         switch (op->op) {
         case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_CELL_PROJECT:case XR_XIR_CELL_PLACE:
-        case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:case XR_XIR_LOCAL_READ:case XR_XIR_OWNED_LOCAL_READ:
+        case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:case XR_XIR_LOCAL_READ:
             q->value=op->args[0];break;
-        case XR_XIR_LOCAL_NEW:case XR_XIR_OWNED_LOCAL_NEW: {
+        case XR_XIR_LOCAL_NEW: {
             bool unchanged=false;status=view_access_root_local(a,q->value,&unchanged);
             q->value=op->args[0];if (!unchanged) q->remaining=0;break;
         }

@@ -64,7 +64,6 @@ static bool xir_parallel_pure_scalar(const XrXirFunction *function, const XrXirI
     case XR_XIR_SHL_INT: case XR_XIR_SHR_INT:
     case XR_XIR_PHI: case XR_XIR_JUMP: case XR_XIR_BRANCH: case XR_XIR_RETURN:
     case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE:
-    case XR_XIR_SCALAR_LOCAL_NEW: case XR_XIR_SCALAR_LOCAL_READ: case XR_XIR_SCALAR_LOCAL_WRITE:
         return true;
     default: return false;
     }

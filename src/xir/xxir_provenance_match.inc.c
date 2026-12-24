@@ -270,21 +270,9 @@ static XrXirStatus provenance_name(const XrXirOrigin *origin,
     return at == to->name_length ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
 
-static XrXirOp provenance_lowered_op(const XrXirTypes *types, const XrXirFunction *function,
-    XrXirOp source, const XrXirInstruction *output) {
+static XrXirOp provenance_lowered_op(const XrXirTypes *types, XrXirOp source, const XrXirInstruction *output) {
     if (source == XR_XIR_COPY)
         return xr_xir_type_is_owned(types, output->type) ? XR_XIR_OWNED_RETAIN : XR_XIR_SCALAR_COPY;
-    if (source >= XR_XIR_LOCAL_NEW && source <= XR_XIR_LOCAL_WRITE) {
-        XrXirType type = output->type;
-        if (source == XR_XIR_LOCAL_WRITE) {
-            uint32_t receiver = output->args[0];
-            if (receiver < function->parameter_count || receiver - function->parameter_count >= function->instruction_count)
-                return XR_XIR_OP_COUNT;
-            type = function->instructions[receiver - function->parameter_count].type;
-        }
-        return (XrXirOp)((xr_xir_type_is_owned(types, type) ? XR_XIR_OWNED_LOCAL_NEW : XR_XIR_SCALAR_LOCAL_NEW) +
-            source - XR_XIR_LOCAL_NEW);
-    }
     return source;
 }
 
@@ -446,7 +434,7 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
                 a = &invocation;
             }
             XrXirOp expected = (a->op == XR_XIR_CALL_REQUIREMENT || a->op == XR_XIR_CALL_DEFAULT) ? XR_XIR_CALL : a->op == XR_XIR_INVOKE_DEFAULT ? XR_XIR_INVOKE : c->destination->stage == XR_XIR_LOWERED ?
-                provenance_lowered_op(c->destination->types, to, a->op, b) : a->op;
+                provenance_lowered_op(c->destination->types, a->op, b) : a->op;
             if (expected != b->op || (a->op != XR_XIR_INVOKE_DEFAULT &&
                     (a->args[0] != b->args[0] || a->args[1] != b->args[1])) ||
                 (a->op != XR_XIR_CALL_REQUIREMENT && a->op != XR_XIR_CALL_DEFAULT &&

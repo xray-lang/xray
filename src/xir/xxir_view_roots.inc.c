@@ -138,8 +138,7 @@ static XrXirStatus view_root_local(ViewRootQuery *q,ViewOriginPair site,const Xr
     for (uint32_t i=0;i<body->instruction_count && status==XR_XIR_OK;++i) {
 
         const XrXirInstruction *write=&body->instructions[i];
-        if ((write->op==XR_XIR_LOCAL_WRITE || write->op==XR_XIR_OWNED_LOCAL_WRITE ||
-            write->op==XR_XIR_PLACE_WRITE) && write->args[0]==site.second)
+        if ((write->op==XR_XIR_LOCAL_WRITE || write->op==XR_XIR_PLACE_WRITE) && write->args[0]==site.second)
             status=view_root_push(q,site.first,write->args[1],context.first,context.second);
     }
     return status;
@@ -183,11 +182,11 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
     case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VIEW_MOVE:case XR_XIR_CELL_PROJECT:case XR_XIR_CELL_PLACE:
     case XR_XIR_OBJECT_PLACE:
         return view_root_push(q,site.first,op->args[0],context.first,context.second);
-    case XR_XIR_LOCAL_READ:case XR_XIR_OWNED_LOCAL_READ:return view_root_local_read(q,site,op,context);
+    case XR_XIR_LOCAL_READ:return view_root_local_read(q,site,op,context);
     case XR_XIR_PLACE_READ:
         if (xr_xir_place_kind(body,op->args[0])==XR_XIR_PLACE_LOCAL) return view_root_local_read(q,site,op,context);
         break;
-    case XR_XIR_LOCAL_NEW:case XR_XIR_OWNED_LOCAL_NEW:return view_root_local(q,site,op,context);
+    case XR_XIR_LOCAL_NEW:return view_root_local(q,site,op,context);
     case XR_XIR_VIEW_NEW:case XR_XIR_VIEW_REBORROW:
         if (context.second || op->args[1]!=3) return XR_XIR_BAD_STRUCTURE;
         return view_root_push(q,site.first,body->operands[op->args[0]],context.first,0);

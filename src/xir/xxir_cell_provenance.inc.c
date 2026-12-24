@@ -573,8 +573,7 @@ static bool cell_proof_scope_storage(CellProofBuild *build) {
 
 static bool cell_proof_identity_producer(XrXirOp op) {
     return op == XR_XIR_COPY || op == XR_XIR_OWNED_RETAIN || op == XR_XIR_PHI ||
-        op == XR_XIR_LOCAL_NEW || op == XR_XIR_OWNED_LOCAL_NEW ||
-        op == XR_XIR_LOCAL_READ || op == XR_XIR_OWNED_LOCAL_READ;
+        op == XR_XIR_LOCAL_NEW || op == XR_XIR_LOCAL_READ;
 }
 /* One finite path walker names the real root place. Class facts describe
  * its actual SSA subject; they do not grant a borrow or execution permission. */
@@ -771,7 +770,7 @@ static bool cell_proof_edge_row(CellProofBuild *build,uint32_t f,uint32_t i,
                 if (!cell_proof_edge(build,source,formal,true)) return false;
             }
         }
-        if ((op->op == XR_XIR_LOCAL_WRITE || op->op == XR_XIR_OWNED_LOCAL_WRITE) && a == 1) {
+        if (op->op == XR_XIR_LOCAL_WRITE && a == 1) {
             uint32_t destination = begin+op->args[0];
             if (op->args[0] >= proof->functions[f].count)
                 return cell_proof_error(build,f,i,XR_XIR_BAD_STRUCTURE);
@@ -957,7 +956,7 @@ static bool cell_proof_sink(CellProofBuild *build, uint32_t f, uint32_t i,
         return origin==XR_XIR_CELL_ORIGIN_OWNED||cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
     if ((op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_WRITE ||
         op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_CELL_LOCAL_WRITE) && !ordinal) return true;
-    if (op->op == XR_XIR_LOCAL_WRITE || op->op == XR_XIR_OWNED_LOCAL_WRITE) return true;
+    if (op->op == XR_XIR_LOCAL_WRITE) return true;
     if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
         op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW) {
         uint32_t target = (uint32_t)op->immediate;

@@ -76,7 +76,7 @@ static void array_stage_layout(void) {
         }
     }
     CHECK(owned_values == layout->owned_count && owned_values);
-    CHECK(xr_xir_compile_artifact_module(lowered)->functions[1].instructions[3].op == XR_XIR_OWNED_LOCAL_NEW);
+    CHECK(xr_xir_compile_artifact_module(lowered)->functions[1].instructions[3].op == XR_XIR_LOCAL_NEW);
     uint32_t *offsets = (uint32_t *) layout->offsets;
     uint32_t saved_place = offsets[5], saved_owned = layout->owned_offsets[0];
     offsets[5] = offsets[0];
