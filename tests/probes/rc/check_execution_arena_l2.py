@@ -4,85 +4,13 @@
 from __future__ import annotations
 
 import argparse
-import ctypes
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
-import time
 
-
-def _windows_peak_rss(proc: subprocess.Popen[bytes]) -> int:
-    from ctypes import wintypes
-
-    class Counters(ctypes.Structure):
-        _fields_ = [
-            ("cb", wintypes.DWORD),
-            ("PageFaultCount", wintypes.DWORD),
-            ("PeakWorkingSetSize", ctypes.c_size_t),
-            ("WorkingSetSize", ctypes.c_size_t),
-            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
-            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
-            ("PagefileUsage", ctypes.c_size_t),
-            ("PeakPagefileUsage", ctypes.c_size_t),
-            ("PrivateUsage", ctypes.c_size_t),
-        ]
-
-    counters = Counters()
-    counters.cb = ctypes.sizeof(counters)
-    ok = ctypes.windll.psapi.GetProcessMemoryInfo(
-        wintypes.HANDLE(int(proc._handle)),  # type: ignore[attr-defined]
-        ctypes.byref(counters),
-        counters.cb,
-    )
-    return int(counters.PeakWorkingSetSize) if ok else 0
-
-
-def _unix_rss(pid: int) -> int:
-    status = Path(f"/proc/{pid}/status")
-    if status.is_file():
-        try:
-            for line in status.read_text(encoding="ascii").splitlines():
-                if line.startswith(("VmHWM:", "VmRSS:")):
-                    return int(line.split()[1]) * 1024
-        except (OSError, ValueError, IndexError):
-            return 0
-    try:
-        result = subprocess.run(
-            ["ps", "-o", "rss=", "-p", str(pid)],
-            text=True,
-            encoding="ascii",
-            errors="strict",
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        return int(result.stdout.strip() or "0") * 1024
-    except (OSError, ValueError):
-        return 0
-
-
-def run_measured(command: list[str], cwd: Path) -> tuple[int, bytes, int]:
-    proc = subprocess.Popen(
-        command,
-        cwd=cwd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    peak = 0
-    while proc.poll() is None:
-        if os.name == "nt":
-            peak = max(peak, _windows_peak_rss(proc))
-        else:
-            peak = max(peak, _unix_rss(proc.pid))
-        time.sleep(0.01)
-    if os.name == "nt":
-        peak = max(peak, _windows_peak_rss(proc))
-    output = proc.stdout.read() if proc.stdout else b""
-    return proc.returncode, output, peak
+from peak_rss import run_measured
 
 
 def assert_bound(
