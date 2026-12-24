@@ -10,6 +10,7 @@
 #include "lir/xlir_view.h"
 #include "lir/xlir_verify.h"
 #include "lir_slice_state_read_fixture.h"
+#include "lir_view_end.h"
 static XrLirValue slice_role(CArrayFixture *c, XrLirBlock block, XrLirSliceOperation role,
     XrLirType result, const XrLirValue *args, uint32_t count) {
     uint32_t id = 0;
@@ -18,8 +19,7 @@ static XrLirValue slice_role(CArrayFixture *c, XrLirBlock block, XrLirSliceOpera
     OK(xr_lir_slice_operation(c->module, role, c->element, binding, &id));
     XrLirInstruction op = {.op=XR_LIR_CALL_INTRINSIC,.type=result,.intrinsic=id,.operands=args,.operand_count=count};
     XrLirValue value = {0};
-    if (result == XR_LIR_UNIT) OK(xr_lir_emit_effect(c->module, block, &op));
-    else OK(xr_lir_emit_value(c->module, block, &op, &value));
+    OK(xr_lir_emit_value(c->module, block, &op, &value));
     return value;
 }
 static void slice_write(CArrayFixture *c, XrLirBlock block, XrLirValue binding, bool alias) {
@@ -49,7 +49,7 @@ static XrLirModule *slice_fixture(XrLirType element, uint32_t invalid) {
     XrLirValue left = {0}, right = {0}; OK(xr_lir_block_parameter(c.module, join, 0, &left));
     OK(xr_lir_block_parameter(c.module, join, 1, &right));
     (void)slice_role(&c, join, XR_LIR_SLICE_OP_LEN, XR_LIR_I64, &original, 1);
-    (void)slice_role(&c, join, XR_LIR_SLICE_OP_END, XR_LIR_UNIT, &original, 1);
+    OK(lir_view_end(join, original));
     XrLirValue bound = slice_role(&c, join, XR_LIR_SLICE_OP_BIND, slice, &left, 1);
     if (invalid == 2 || invalid == 3) slice_write(&c, join, binding, invalid == 3);
     if (invalid == 5) {
@@ -58,9 +58,9 @@ static XrLirModule *slice_fixture(XrLirType element, uint32_t invalid) {
     }
     XrLirValue length = slice_role(&c, join, XR_LIR_SLICE_OP_LEN, XR_LIR_I64, invalid == 1 ? &original : &bound, 1);
     if (invalid != 4) {
-        (void)slice_role(&c, join, XR_LIR_SLICE_OP_END, XR_LIR_UNIT, &left, 1);
-        (void)slice_role(&c, join, XR_LIR_SLICE_OP_END, XR_LIR_UNIT, &right, 1);
-        (void)slice_role(&c, join, XR_LIR_SLICE_OP_END, XR_LIR_UNIT, &bound, 1);
+        OK(lir_view_end(join, left));
+        OK(lir_view_end(join, right));
+        OK(lir_view_end(join, bound));
     }
     ca_return(&c, join, length);
     return c.module;
@@ -83,11 +83,11 @@ static XrLirModule *slice_state_fixture(XrLirType element, uint32_t mode) {
     XrLirValue args[] = {binding, ca_constant(&c, block, 0), ca_constant(&c, block, 3)};
     XrLirValue value = slice_role(&c, block, XR_LIR_SLICE_OP_NEW, slice, args, 3);
     XrLirValue length = slice_role(&c, block, XR_LIR_SLICE_OP_LEN, XR_LIR_I64, &value, 1);
-    if (mode == 2) (void)slice_role(&c, block, XR_LIR_SLICE_OP_END, XR_LIR_UNIT, &value, 1);
+    if (mode == 2) OK(lir_view_end(block, value));
     ref.bits = mode == 0 ? 1 : 0; OK(xr_lir_emit_value(c.module, block, &ref, &reference));
     binding = ca_value(&c, block, XR_LIR_ARRAY_BORROW, XR_LIR_ARRAY_REF, &reference, 1);
     slice_write(&c, block, binding, false);
-    if (mode != 2) (void)slice_role(&c, block, XR_LIR_SLICE_OP_END, XR_LIR_UNIT, &value, 1);
+    if (mode != 2) OK(lir_view_end(block, value));
     ca_return(&c, block, length); return c.module;
 }
 static void slice_conditional_cleanup(XrLirType element, bool malformed) {

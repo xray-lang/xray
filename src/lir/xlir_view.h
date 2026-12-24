@@ -20,7 +20,6 @@ typedef enum XrLirSliceOperation {
     XR_LIR_SLICE_OP_LEN,
     XR_LIR_SLICE_OP_GET,
     XR_LIR_SLICE_OP_COPY,
-    XR_LIR_SLICE_OP_END,
     /* Resource cleanup is a zero-operand LIR effect, never a callable role. */
     XR_LIR_SLICE_OP_CLEANUP,
     XR_LIR_SLICE_OP_FORMAL_CLEANUP,
@@ -34,7 +33,6 @@ typedef enum XrLirSliceOperation {
     XR_LIR_SLICE_OP_MUT_GET,
     XR_LIR_SLICE_OP_MUT_SET,
     XR_LIR_SLICE_OP_MUT_MOVE,
-    XR_LIR_SLICE_OP_MUT_END,
     XR_LIR_SLICE_OP_BUFFER_MUT_NEW,
     XR_LIR_SLICE_OP_BUFFER_NEW,
     XR_LIR_SLICE_OP_COUNT
@@ -46,9 +44,6 @@ static inline bool xr_lir_slice_role_creates(XrLirSliceOperation role) {
 }
 static inline bool xr_lir_slice_role_exclusive(XrLirSliceOperation role) {
     return role >= XR_LIR_SLICE_OP_MUT_NEW && role <= XR_LIR_SLICE_OP_BUFFER_MUT_NEW;
-}
-static inline bool xr_lir_slice_role_ends(XrLirSliceOperation role) {
-    return role == XR_LIR_SLICE_OP_END || role == XR_LIR_SLICE_OP_MUT_END;
 }
 typedef struct XrLirSliceIntrinsic {
     uint32_t id;
@@ -65,8 +60,9 @@ typedef struct XrLirSliceIntrinsic {
 /* NEW(binding,start,limit) receives Source-normalized Array bounds.
  * NEW(String Cell) borrows the complete code-unit window.
  * REBORROW(parent,start,limit,open) keeps strict View-window semantics.
- * BIND(parent), LEN(view), GET(view,index), COPY(view), END(view) have their
- * natural typed signatures. No explicit slot is a language operand. */
+ * BIND(parent), LEN(view), GET(view,index) and COPY(view) have their natural
+ * typed signatures. No explicit slot is a language operand, and no role ends a
+ * loan: SLICE_CLEANUP does. */
 XR_FUNC XrLirStatus xr_lir_slice_catalog_install(XrLirModule *);
 enum XrLirSliceLibraryFlags {
     XR_LIR_SLICE_LIBRARY_DISPLAY = 1u, XR_LIR_SLICE_LIBRARY_STRING = 2u,
@@ -85,8 +81,7 @@ XR_FUNC XrLirStatus xr_lir_slice_intrinsic_view(const XrLirModule *, uint32_t id
  * local Slice value in the same function, solely as a keeper target. The
  * target may be unconstructed, non-dominating or already ended on this path.
  * Finish validates its producer and home; cleanup never reads its natural
- * bytes and leaves it logically dead. Strict END and reads still require a
- * live loan. A not-yet-allocated Frame has no published keeper to retire. */
+ * bytes and leaves it logically dead. A read still requires a live loan. A not-yet-allocated Frame has no published keeper to retire. */
 /* SLICE_FORMAL_CLEANUP is a separate Unit/zero-operand/zero-edge effect whose
  * bits name one READ Slice formal in this function. It only ends that formal's
  * logical loan, including conditional or repeated cleanup. Its physical action

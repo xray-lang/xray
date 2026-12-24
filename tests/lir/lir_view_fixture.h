@@ -11,6 +11,7 @@
 #include "lir/xlir_view.h"
 #include "lir/xlir_array.h"
 #include "lir/xlir_internal.h"
+#include "lir_view_end.h"
 #define VIEW_TRY(call) do { status = (call); if (status != XR_LIR_OK) goto failed; } while (0)
 static XrLirStatus view_fixture_call(XrLirModule *m, XrLirBlock block,
     XrLirSliceOperation role, const XrLirValue *args, uint32_t count, XrLirValue *result) {
@@ -22,7 +23,7 @@ static XrLirStatus view_fixture_call(XrLirModule *m, XrLirBlock block,
     if (!signature) return XR_LIR_INVALID_STATE;
     XrLirType type = signature->result;
     XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC,.type=type,.intrinsic=id,.operands=args,.operand_count=count};
-    return type == XR_LIR_UNIT ? xr_lir_emit_effect(m, block, &call) : xr_lir_emit_value(m, block, &call, result);
+    return xr_lir_emit_value(m, block, &call, result);
 }
 static XrLirStatus view_fixture_create(XrLirModule **output) {
     XrLirModule *m = NULL; XrLirStatus status;
@@ -49,9 +50,9 @@ static XrLirStatus view_fixture_create(XrLirModule **output) {
     VIEW_TRY(view_fixture_call(m, block, XR_LIR_SLICE_OP_REBORROW, reborrow, 4, &child));
     VIEW_TRY(view_fixture_call(m, block, XR_LIR_SLICE_OP_BIND, &child, 1, &bound));
     XrLirValue read[] = {bound,start}; VIEW_TRY(view_fixture_call(m, block, XR_LIR_SLICE_OP_GET, read, 2, &answer));
-    VIEW_TRY(view_fixture_call(m, block, XR_LIR_SLICE_OP_END, &bound, 1, NULL));
-    VIEW_TRY(view_fixture_call(m, block, XR_LIR_SLICE_OP_END, &child, 1, NULL));
-    VIEW_TRY(view_fixture_call(m, block, XR_LIR_SLICE_OP_END, &slice, 1, NULL));
+    VIEW_TRY(lir_view_end(block, bound));
+    VIEW_TRY(lir_view_end(block, child));
+    VIEW_TRY(lir_view_end(block, slice));
     instruction = (XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,.operands=&cell,.operand_count=1};
     VIEW_TRY(xr_lir_emit_effect(m, block, &instruction));
     instruction = (XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&answer,.operand_count=1};

@@ -122,7 +122,7 @@ XR_FUNC XrXirStatus xir_borrow_return_describe(const XrXirCompileContext *contex
         }
         case XR_XIR_CALL:
             status=borrow_return_value(m,f,body->parameter_count+i,&leaf,control);break;
-        case XR_XIR_VIEW_CLEANUP:
+        case XR_XIR_BORROW_END:
             /* Normalization may protect the future returned Slice. These
              * local scope ends neither mutate storage nor install a grant. */
             if ((op->args[1] && (!result || result->kind!=XR_XIR_TYPE_SLICE)) ||

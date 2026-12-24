@@ -36,7 +36,7 @@ static bool lower_receive_container(Lower *c, XrXirType type) {
 /* The contents of a binding that an operation works on take the same families
  * as a value of their type. */
 static bool lower_receive_contents(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    if (xr_xir_operand_role(op->op, 0) == XR_XIR_OPERAND_VALUE || op->op == XR_XIR_VIEW_NEW ||
+    if (xr_xir_operand_role(op->op, 0) == XR_XIR_OPERAND_VALUE || op->op == XR_XIR_RANGE_BORROW ||
         lower_named_binding(f, op) != UINT32_MAX) return true;
     uint32_t receiver = lower_operand_at(f, op, 0);
     XrXirType type = lower_binding_contents(c, f, receiver);

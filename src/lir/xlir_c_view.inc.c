@@ -108,8 +108,7 @@ static void c_view_home(LirC *c, const XrLirHomeWorkspace *workspace) {
 static const XrLirHomeEvent *c_view_event(LirC *c, const XrLirInstructionView *v, XrLirSliceOperation operation,
     uint32_t value, uint32_t workspace, uint32_t target) {
     (void)v;
-    bool ending = xr_lir_slice_role_ends(operation) || operation == XR_LIR_SLICE_OP_CLEANUP ||
-        operation == XR_LIR_SLICE_OP_FORMAL_CLEANUP;
+    bool ending = operation == XR_LIR_SLICE_OP_CLEANUP || operation == XR_LIR_SLICE_OP_FORMAL_CLEANUP;
     while (c->view_event_cursor < c->homes->event_count && c_request_poll(c)) {
         const XrLirHomeEvent *event = &c->homes->events[c->view_event_cursor];
         /* Callable and Cell passes can precede earlier ordinary operations.
@@ -264,13 +263,10 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
     const XrLirValueHome *home = &c->homes->values[value];
     const XrLirHomeWorkspace *workspace = home->view_workspace ?
         c_view_workspace(c, c->homes, home->view_workspace) : NULL;
-    if (binding || xr_lir_slice_role_ends(shape.operation)) {
-        if (!c_view_event(c, v, shape.operation, value, c->homes->values[value].view_workspace,
-            binding ? v->operands[0] : 0)) return;
-        if (binding) { c_view_bind(c, v, &shape, workspace, source); return; }
-        if (home->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) return;
-        c_text(c, "    { XrtManagedStatus status = xrt_array_slice_clear("); c_view_home_parts(c, workspace);
-        c_text(c, ");\n"); c_view_require(c, source); c_text(c, "    }\n"); return;
+    if (binding) {
+        if (c_view_event(c, v, shape.operation, value, home->view_workspace, v->operands[0]))
+            c_view_bind(c, v, &shape, workspace, source);
+        return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_MUT_SET) {
         c_text(c, "    { XrtManagedStatus status = xrt_mutable_window_write_bits(&");

@@ -29,9 +29,8 @@ static bool source_byte_array_call(SourceContext *ctx,SourceNode *node,
         SourceValue zero,borrow[3],temporary,snapshot;
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero))return false;
         borrow[0]=args[0];borrow[1]=borrow[2]=zero;
-        if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_REBORROW,view_type,{0},{0},1,{0}},borrow,3,&temporary) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,root.type,{temporary.id},{0},0,{0}},&snapshot) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_END,XR_XIR_UNIT,{temporary.id},{0},0,{0}},NULL))return false;
+        if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_RANGE_BORROW,view_type,{0},{0},1,{0}},borrow,3,&temporary) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RANGE_COPY,root.type,{temporary.id},{0},0,{0}},&snapshot))return false;
         args[0]=snapshot;
     }
     if (repeat) {

@@ -7,7 +7,7 @@
  * xxir_view_affine.c - Borrowed owner availability and affine SSA transfers
  *
  * KEY CONCEPT:
- *   Explicit END kills Shared and Mut owners; affine transfers kill sources.
+ *   The end of a loan kills Shared and Mut owners; affine transfers kill sources.
  *   Copyable Shared values keep their independent owners. This grants no
  *   root lifetime, reborrow permission or executable move implementation.
  */
@@ -173,7 +173,7 @@ static XrXirStatus affine_instruction(AffineCheck *a,uint32_t i,bool check,XrXir
     if (poll!=XR_XIR_OK) return poll;
     const XrXirFunction *f=a->function;const XrXirInstruction *op=&f->instructions[i];
     uint32_t result=affine_index(a,f->parameter_count+i);a->location.instruction=i;
-    if (op->op==XR_XIR_VIEW_CLEANUP) {
+    if (op->op==XR_XIR_BORROW_END) {
         for (uint32_t p=0;p<op->args[1];++p) {
 
             uint32_t id=affine_index(a,f->operands[op->args[0]+p]);
@@ -184,12 +184,12 @@ static XrXirStatus affine_instruction(AffineCheck *a,uint32_t i,bool check,XrXir
     }
     bool call=affine_call(op->op),capture=op->op==XR_XIR_FUNCTION_REF;
     bool aggregate=op->op==XR_XIR_NULLABLE_SOME || op->op==XR_XIR_TUPLE_NEW;
-    bool consume=op->op==XR_XIR_RETURN || op->op==XR_XIR_VIEW_END || op->op==XR_XIR_VIEW_MOVE;
+    bool consume=op->op==XR_XIR_RETURN || op->op==XR_XIR_VALUE_TAKE;
     bool shared_copy=op->op==XR_XIR_COPY || op->op==XR_XIR_OWNED_RETAIN ||
         op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP;
     bool definition=op->op==XR_XIR_NULLABLE_NONE || op->op==XR_XIR_NULLABLE_SOME ||
         op->op==XR_XIR_TUPLE_NEW || op->op==XR_XIR_PHI || call || op->op==XR_XIR_INVOKE_RESULT ||
-        op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW || op->op==XR_XIR_VIEW_MOVE ||
+        op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_VALUE_TAKE ||
         (shared_copy && !affine_mutable(a,f->parameter_count+i));
     if (check && result!=UINT32_MAX && !definition) return XR_XIR_BAD_VALUE;
     if (call || capture) {
@@ -199,7 +199,8 @@ static XrXirStatus affine_instruction(AffineCheck *a,uint32_t i,bool check,XrXir
     if (op->op!=XR_XIR_PHI) for (uint32_t p=0;p<affine_operands(a,op);++p) {
         uint32_t v=xr_xir_op_uses_operand_table(op->op) ? f->operands[op->args[0]+p] : op->args[p];
         bool mutable=affine_mutable(a,v),take=consume || (aggregate && mutable);
-        bool view_read=op->op>=XR_XIR_VIEW_REBORROW && op->op<=XR_XIR_VIEW_COPY;
+        bool view_read=op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_RANGE_COPY || op->op==XR_XIR_ARRAY_LEN ||
+            op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_SET;
         bool copy=!mutable && (shared_copy || aggregate);
         if (check && affine_index(a,v)!=UINT32_MAX && !take && !call && !capture && !copy && !view_read && op->op!=XR_XIR_NULLABLE_IS_SOME)
             return XR_XIR_BAD_VALUE;

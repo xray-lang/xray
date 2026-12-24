@@ -60,23 +60,20 @@ static bool source_copy_range(SourceContext *ctx,SourceNode *node,SourceNode *sl
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires an i64, u8, u32 or u64 element");
         if (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=element},&owned) ||
             !source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_SLICE,.element=element},&readonly) ||
-            !source_slice(ctx,slice,(SourceExpectedType){true,readonly,false},&view) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,owned,{view.id},{0},0,{0}},value))return false;
-        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_END,XR_XIR_UNIT,{view.id},{0},0,{0}},NULL);
+            !source_slice(ctx,slice,(SourceExpectedType){true,readonly,false},&view))return false;
+        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RANGE_COPY,owned,{view.id},{0},0,{0}},value);
     }
     if (ctx->diagnostic.status!=XR_XIR_OK)return false;
     XrXirType owned=binding->type,view_type;SourceValue snapshot,length,raw[2],args[3],view={0};
     /* Retain the selected logical value before bounds may rebind the caller's
      * root. The private Cell owns this snapshot, not a borrowed caller handle. */
-    if (!source_copy_range_type(ctx,node,owned,&view_type) || !expression(ctx,root,&snapshot) ||
-        !source_slice_raw_bounds(ctx,slice,raw) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{snapshot.id},{0},0,{0}},&length) ||
-        !source_binding_new(ctx,snapshot,args) ||
-        !source_slice_bounds(ctx,slice,length,raw,args+1) ||
-        !source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_NEW,view_type,{0},{0},0,{0}},args,3,&view) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,owned,{view.id},{0},0,{0}},value)) return false;
-    /* Materialization owns its elements before ending this temporary loan. */
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_END,XR_XIR_UNIT,{view.id},{0},0,{0}},NULL);
+    return source_copy_range_type(ctx,node,owned,&view_type) && expression(ctx,root,&snapshot) &&
+        source_slice_raw_bounds(ctx,slice,raw) &&
+        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{snapshot.id},{0},0,{0}},&length) &&
+        source_binding_new(ctx,snapshot,args) &&
+        source_slice_bounds(ctx,slice,length,raw,args+1) &&
+        source_recipe_group(ctx,(XrXirInstruction){XR_XIR_RANGE_BORROW,view_type,{0},{0},0,{0}},args,3,&view) &&
+        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RANGE_COPY,owned,{view.id},{0},0,{0}},value);
 }
 static bool source_copy(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,SourceValue *value) {
     SourceNode *position=source_only(ctx, node);SourceValue input;
@@ -89,7 +86,7 @@ static bool source_copy(SourceContext *ctx,SourceNode *node,SourceExpectedType e
     if (!source_expression(ctx,position,expected,&input) ||
         !source_copy_result_type(ctx,input.type,&result) || !source_copy_type(ctx,node,result)) return false;
     if (result!=input.type)
-        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,result,{input.id},{0},0,{0}},value);
+        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RANGE_COPY,result,{input.id},{0},0,{0}},value);
     if(input.type==XR_XIR_UNIT){*value=input;return true;}
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,input.type,{input.id},{0},0,{0}},value);
 }

@@ -60,10 +60,9 @@ static void view_reject_exclusive_owner_access(void) {
     XrLirValue zero, array, cell, window, snapshot;
     XrLirInstruction op = {.op=XR_LIR_CONST, .type=XR_LIR_I64};
     OK(xr_lir_emit_value(module, block, &op, &zero));
-    uint32_t construct, begin, end;
+    uint32_t construct, begin;
     OK(xr_lir_array_operation(module, XR_LIR_U8, XR_LIR_ARRAY_OP_NEW, &construct));
     OK(xr_lir_slice_operation(module, XR_LIR_SLICE_OP_MUT_NEW, XR_LIR_U8, XR_LIR_ARRAY_CELL, &begin));
-    OK(xr_lir_slice_operation(module, XR_LIR_SLICE_OP_MUT_END, XR_LIR_U8, XR_LIR_TYPE_INVALID, &end));
     op = (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_ARRAY, .intrinsic=construct};
     OK(xr_lir_emit_value(module, block, &op, &array));
     op = (XrLirInstruction){.op=XR_LIR_CELL_NEW, .type=XR_LIR_ARRAY_CELL, .operands=&array, .operand_count=1};
@@ -78,8 +77,7 @@ static void view_reject_exclusive_owner_access(void) {
     OK(xr_lir_emit_value(module, block, &op, &snapshot));
     op = (XrLirInstruction){.op=XR_LIR_ARRAY_DROP, .type=XR_LIR_UNIT, .operands=&snapshot, .operand_count=1};
     OK(xr_lir_emit_effect(module, block, &op));
-    op = (XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC, .type=XR_LIR_UNIT, .intrinsic=end, .operands=&window, .operand_count=1};
-    OK(xr_lir_emit_effect(module, block, &op));
+    OK(lir_view_end(block, window));
     op = (XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP, .type=XR_LIR_UNIT, .operands=&cell, .operand_count=1};
     OK(xr_lir_emit_effect(module, block, &op));
     op = (XrLirInstruction){.op=XR_LIR_RET, .type=XR_LIR_UNIT};

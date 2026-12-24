@@ -10,12 +10,14 @@
 #define LIR_SLICE_BOUNDARY_FIXTURE_H
 #include "lir/xlir_internal.h"
 #include "lir/xlir_array.h"
+#include "lir_view_end.h"
 
 typedef struct SliceBoundaryFixture {
     XrLirModule *module;
     XrLirType slice, element;
     XrLirFunction leaf, relay, fanout, read;
     XrLirValue formal, call_result;
+    XrLirBlock call_block;
 } SliceBoundaryFixture;
 
 static XrLirValue slice_boundary_value(SliceBoundaryFixture *c, XrLirBlock block, XrLirInstruction op) {
@@ -25,7 +27,6 @@ static XrLirValue slice_boundary_role(SliceBoundaryFixture *c, XrLirBlock block,
     XrLirSliceOperation role, XrLirType type, XrLirValue input) {
     uint32_t id = 0; OK(xr_lir_slice_operation(c->module,role,c->element,0,&id));
     XrLirInstruction op = {.op=XR_LIR_CALL_INTRINSIC,.type=type,.intrinsic=id,.operands=&input,.operand_count=1};
-    if (type == XR_LIR_UNIT) { OK(xr_lir_emit_effect(c->module,block,&op)); return (XrLirValue){0}; }
     return slice_boundary_value(c,block,op);
 }
 static void slice_boundary_return(SliceBoundaryFixture *c, XrLirBlock block, XrLirValue input) {
@@ -66,6 +67,8 @@ static void slice_boundary_contracts_for_root(SliceBoundaryFixture *c, XrLirFunc
     if (root.id) rows[root.id]=(XrLirSliceFunctionFact){.function=root.id,.result_parameter=UINT32_MAX,.available=true};
     OK(xr_lir_internal_slice_effects_set(c->module,(XrLirSliceFactsView){.functions=rows,
         .function_count=root.id ? 5u : 4u,.terms=terms,.term_count=4}));
+    /* Only the contract of the callee says that its result is a loan to end. */
+    OK(xr_lir_internal_slice_cleanup_insert(c->module,c->call_block,3,c->call_result,NULL));
 }
 static SliceBoundaryFixture slice_boundary_fixture_body(XrLirType element, bool read_after_cleanup) {
     SliceBoundaryFixture c = {.element=element}; OK(xr_lir_module_create(NULL,&c.module));
@@ -89,7 +92,7 @@ static SliceBoundaryFixture slice_boundary_fixture_body(XrLirType element, bool 
     c.call_result = slice_boundary_value(&c,block,(XrLirInstruction){.op=XR_LIR_CALL,.type=c.slice,
         .callee=c.relay,.operands=args,.operand_count=2});
     (void)slice_boundary_role(&c,block,XR_LIR_SLICE_OP_LEN,XR_LIR_I64,c.formal);
-    (void)slice_boundary_role(&c,block,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,c.call_result);
+    c.call_block = block;
     XrLirType pair[] = {c.slice,c.slice}; XrLirBlock join = {0};
     OK(xr_lir_add_block(c.module,c.fanout,pair,2,&join)); XrLirValue copies[] = {c.formal,c.formal};
     XrLirInstruction branch = {.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.edges={{join,copies,2}}};
@@ -98,7 +101,7 @@ static SliceBoundaryFixture slice_boundary_fixture_body(XrLirType element, bool 
     slice_boundary_cleanup(&c,join,c.formal); slice_boundary_cleanup(&c,join,c.formal);
     for (uint32_t p = 0; p < 2; ++p) {
         XrLirValue value = {0}; OK(xr_lir_block_parameter(c.module,join,p,&value));
-        (void)slice_boundary_role(&c,join,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,value);
+        OK(lir_view_end(join,value));
     }
     slice_boundary_return(&c,join,answer);
     block = slice_boundary_function(&c,&c.read,&c.slice,1,XR_LIR_I64);

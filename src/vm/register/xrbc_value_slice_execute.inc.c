@@ -22,15 +22,12 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     XrtBackingArrayKind kind=xrt_window_backing_kind(value_kind);
     XrtInlineValueHome destination={0};
     XrtManagedStatus status=XRT_MANAGED_OK;
-    if (construct || xr_lir_slice_role_ends(access.index)) {
+    if (construct) {
         const XrLirHomeEvent *event=&activation->code->homes->events[access.window-1];
-        if (event->view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL)
-            return xr_lir_slice_role_ends(access.index) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
+        if (event->view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) return XRT_MANAGED_ARGUMENT;
         status=rbc_value_slice_storage(activation,event->view_workspace,&destination);
         if (status!=XRT_MANAGED_OK) return status;
     }
-    if (xr_lir_slice_role_ends(access.index))
-        return xrt_array_slice_clear(destination.frame,destination.value,destination.first_owner);
     if (access.index == XR_LIR_SLICE_OP_BUFFER_MUT_NEW || access.index == XR_LIR_SLICE_OP_BUFFER_NEW) {
         const XrtManagedHeader *owner = NULL, *pointer = NULL;
         status = rbc_value_borrow_header(rbc_value_origin(activation, args[0]),

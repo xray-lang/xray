@@ -502,9 +502,9 @@ static XrXirStatus view_access_constructor(ViewAccess *a,uint32_t value) {
 }
 static bool view_access_structural(XrXirOp op) {
     return op==XR_XIR_PHI || op==XR_XIR_COPY || op==XR_XIR_OWNED_RETAIN ||
-        op==XR_XIR_VIEW_MOVE || op==XR_XIR_RETURN ||
+        op==XR_XIR_RETURN ||
         op==XR_XIR_PTR_NULL || op==XR_XIR_PTR_READONLY || op==XR_XIR_PTR_OFFSET ||
-        op==XR_XIR_VIEW_END || op==XR_XIR_VIEW_CLEANUP || op==XR_XIR_RELEASE || op==XR_XIR_NULLABLE_NONE || op==XR_XIR_NULLABLE_SOME ||
+        op==XR_XIR_BORROW_END || op==XR_XIR_RELEASE || op==XR_XIR_NULLABLE_NONE || op==XR_XIR_NULLABLE_SOME ||
         op==XR_XIR_NULLABLE_UNWRAP || op==XR_XIR_NULLABLE_IS_SOME || op==XR_XIR_TUPLE_NEW || op==XR_XIR_TUPLE_FIELD ||
         xr_xir_op_is_binding(op) || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_FIELD_PLACE || op==XR_XIR_INDEX_PLACE;
 }
@@ -809,21 +809,22 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
                 a->body->consume_parameter_count,parameter)==XR_PARAM_MOVE)
             return view_access_use(a,&event->before,parameter,true,false);
     }
-    if (view_access_structural(op->op)) return XR_XIR_OK;
+    /* Taking a view moves its loan, which stays the same loan. */
+    if (view_access_structural(op->op) || (op->op==XR_XIR_VALUE_TAKE && xr_xir_type_is_view(types,op->type)))
+        return XR_XIR_OK;
     /* A Class-only union publishes an alias of its payload. Check the
      * incoming instance against current loans before handing it on. */
     if (op->op == XR_XIR_DATA_UNION_INJECT && xr_xir_data_union_all_classes(types, op->type))
         return view_access_use(a, &event->before, op->args[0], true, false);
-    if (op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
+    if (op->op==XR_XIR_RANGE_BORROW) {
         uint32_t source=xr_xir_borrowed_binding(a->body,a->body->operands[op->args[0]]);
-        bool sub=op->op==XR_XIR_VIEW_REBORROW;
+        bool sub=xr_xir_range_of_view(types,a->body,op);
         XrXirStatus status=sub?XR_XIR_OK:view_access_constructor(a,source);
         return status==XR_XIR_OK?view_access_use(a,&event->before,source,view_access_mutable(a,op->type),sub):status;
     }
-    if (op->op==XR_XIR_VIEW_LEN || op->op==XR_XIR_VIEW_GET || op->op==XR_XIR_VIEW_SET || op->op==XR_XIR_VIEW_COPY) {
-        uint32_t source=op->op==XR_XIR_VIEW_SET?a->body->operands[op->args[0]]:op->args[0];
-        return view_access_use(a,&event->before,source,op->op==XR_XIR_VIEW_SET,true);
-    }
+    uint32_t view=0;
+    if (xr_xir_op_accesses_view(types,a->body,op,&view))
+        return view_access_use(a,&event->before,view,op->op==XR_XIR_ARRAY_SET,true);
     bool call=op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT;
     bool contract_call=call || xr_xir_op_is_call_invoke(op->op) ||
         op->op==XR_XIR_CALL_DEFAULT || op->op==XR_XIR_CALL_REQUIREMENT;

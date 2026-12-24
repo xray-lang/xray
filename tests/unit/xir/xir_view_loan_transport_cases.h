@@ -142,12 +142,12 @@ static void view_loan_affine_availability(ViewLoanAffineCase kind) {
     uint32_t arguments[] = {0,0};
     XrXirInstruction instructions[] = {
         {.op=XR_XIR_FUNCTION_REF, .type=callable, .args={0,1}, .immediate=1},
-        {.op=XR_XIR_VIEW_LEN, .type=XR_XIR_I64},
+        {.op=XR_XIR_ARRAY_LEN, .type=XR_XIR_I64},
         {.op=XR_XIR_CALL_INDIRECT, .immediate=1},
         {.op=XR_XIR_RETURN}
     };
-    if (kind == VIEW_LOAN_AFFINE_ENDED || no_points) instructions[1] = (XrXirInstruction){.op=XR_XIR_VIEW_END};
-    if (no_points) instructions[2] = (XrXirInstruction){.op=XR_XIR_VIEW_LEN, .type=XR_XIR_I64};
+    if (kind == VIEW_LOAN_AFFINE_ENDED || no_points) instructions[1] = (XrXirInstruction){.op=XR_XIR_BORROW_END, .args={0,1}};
+    if (no_points) instructions[2] = (XrXirInstruction){.op=XR_XIR_ARRAY_LEN, .type=XR_XIR_I64};
     if (duplicate) instructions[2].args[0] = instructions[2].args[1] = 1;
     XrXirInstruction returned = {.op=XR_XIR_RETURN};
     XrXirBlock blocks[] = {{.count=4}, {.count=1}};
@@ -194,7 +194,7 @@ static void view_loan_affine_availability(ViewLoanAffineCase kind) {
         ((XirRestrictionFormulaRow *)roots->restrictions.view.formulas)[5].incomplete=true;
         CHECK(xir_compile_view_affine_loans_verified(&effect_context,&module,&effects,NULL,
             &diagnostic)==XR_XIR_UNRESOLVED);
-        instructions[1]=(XrXirInstruction){.op=XR_XIR_VIEW_END};
+        instructions[1]=(XrXirInstruction){.op=XR_XIR_BORROW_END, .args={0,1}};
         CHECK(xir_compile_view_affine_loans_verified(&effect_context,&module,&effects,NULL,
             &diagnostic)==XR_XIR_BAD_VALUE);
         CHECK(diagnostic.function==0 && diagnostic.instruction==2);

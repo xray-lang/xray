@@ -33,7 +33,7 @@ static void lower_view_lifetime(const XrLirModule *m, const XrLirFunctionData *f
             bool ends = (op->op == XR_LIR_SLICE_CLEANUP || op->op == XR_LIR_SLICE_FORMAL_CLEANUP) && op->bits == id;
             if (op->op == XR_LIR_CALL_INTRINSIC && op->operand_count && op->operands[0] == id &&
                 xr_lir_slice_intrinsic_view(m, op->intrinsic, &role) == XR_LIR_OK)
-                ends |= xr_lir_slice_role_ends(role.operation) || role.operation == XR_LIR_SLICE_OP_MUT_MOVE;
+                ends |= role.operation == XR_LIR_SLICE_OP_MUT_MOVE;
             if (op->result == id || ends) {
                 life[b].changes = true;
                 life[b].live_out = !ends;

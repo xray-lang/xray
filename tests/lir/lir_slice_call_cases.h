@@ -9,6 +9,7 @@
 #include "lir/xlir_internal.h"
 #include "lir/xlir_callable.h"
 #include "lir/xlir_view.h"
+#include "lir_view_end.h"
 static XrLirFunction slice_state_callback(CArrayFixture *c, XrLirType callable) {
     XrLirType parameter = XR_LIR_STATE; XrLirFunction target = {0};
     XrLirFunctionSpec signature = {.name="mutate",.name_length=6,.parameters=&parameter,.parameter_count=1,.result=XR_LIR_I64};
@@ -61,10 +62,10 @@ static XrLirModule *slice_callback_fixture(XrLirType element, bool ended, XrLirF
     XrLirValue range[] = {binding,ca_constant(&c,block,0),ca_constant(&c,block,1)};
     XrLirValue view = slice_role(&c, block, XR_LIR_SLICE_OP_NEW, slice, range, 3);
     XrLirValue length = slice_role(&c, block, XR_LIR_SLICE_OP_LEN, XR_LIR_I64, &view, 1);
-    if (ended) (void)slice_role(&c, block, XR_LIR_SLICE_OP_END, XR_LIR_UNIT, &view, 1);
+    if (ended) OK(lir_view_end(block, view));
     XrLirInstruction call = {.op=XR_LIR_CALL,.type=XR_LIR_I64,.callee=wrapper,.operands=&callback,.operand_count=1};
     XrLirValue result = {0}; OK(xr_lir_emit_value(c.module, block, &call, &result));
-    if (!ended) (void)slice_role(&c, block, XR_LIR_SLICE_OP_END, XR_LIR_UNIT, &view, 1);
+    if (!ended) OK(lir_view_end(block, view));
     ca_return(&c, block, length); return c.module;
 }
 static void slice_callback_frontier(void) {

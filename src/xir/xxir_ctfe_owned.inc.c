@@ -81,7 +81,7 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
     const XrXirInstruction *op) {
     if (xr_xir_op_is_binding(op->op)) return ctfe_contents_type(module->types,op->type);
     if (ctfe_slice_u8_type(module->types,op->type))
-        return op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW;
+        return op->op==XR_XIR_RANGE_BORROW;
     if (op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT || op->op==XR_XIR_INVOKE_RESULT) return true;
     if (xr_xir_type_is_class(module->types,op->type)) return op->op==XR_XIR_CLASS_NEW || op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_OBJECT_PLACE ||
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_ARRAY_GET ||

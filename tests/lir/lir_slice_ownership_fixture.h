@@ -8,6 +8,7 @@
  */
 #include "lir/xlir_view.h"
 #include "lir/xlir_array.h"
+#include "lir_view_end.h"
 #define SLICE_OWN_TRY(expression) do { status = (expression); if (status != XR_LIR_OK) goto failed; } while (0)
 static XrLirStatus slice_ownership_fixture(XrLirType element, XrLirModule **output) {
     XrLirModule *m = NULL; XrLirStatus status; XrLirType slice = 0, parameter = XR_LIR_ARRAY_CELL;
@@ -30,9 +31,7 @@ static XrLirStatus slice_ownership_fixture(XrLirType element, XrLirModule **outp
     SLICE_OWN_TRY(xr_lir_emit_value(m, block, &call, &child));
     SLICE_OWN_TRY(xr_lir_slice_operation(m, XR_LIR_SLICE_OP_LEN, element, 0, &call.intrinsic));
     call.operands = &child; call.type = XR_LIR_I64; SLICE_OWN_TRY(xr_lir_emit_value(m, block, &call, &length));
-    SLICE_OWN_TRY(xr_lir_slice_operation(m, XR_LIR_SLICE_OP_END, element, 0, &call.intrinsic));
-    call.type = XR_LIR_UNIT; call.operands = &first; SLICE_OWN_TRY(xr_lir_emit_effect(m, block, &call));
-    call.operands = &child; SLICE_OWN_TRY(xr_lir_emit_effect(m, block, &call));
+    SLICE_OWN_TRY(lir_view_end(block, first)); SLICE_OWN_TRY(lir_view_end(block, child));
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&length,.operand_count=1};
     SLICE_OWN_TRY(xr_lir_set_terminator(m, block, &ret)); SLICE_OWN_TRY(xr_lir_module_finish(m, NULL));
     *output = m; return XR_LIR_OK;

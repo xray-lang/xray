@@ -97,8 +97,8 @@ static XrXirStatus layout_outgoing(const LayoutInputRequest *request,
          * when it is read normally and needs no speculative read here. */
         if (op->op!=XR_XIR_PHI) { phi_count=0;borrowed_phi=false; }
         else if (borrowed_phi && phi_count>outgoing) outgoing=phi_count;
-        if (op->op==XR_XIR_VIEW_CLEANUP) count=op->args[1];
-        else if (op->op>=XR_XIR_VIEW_NEW && op->op<=XR_XIR_VIEW_END && count<2) count=2;
+        if (op->op==XR_XIR_BORROW_END) count=op->args[1];
+        else if ((op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_ARRAY_LEN || op->op==XR_XIR_ARRAY_GET) && count<2) count=2;
         if (count > outgoing) outgoing = count;
     }
     *output=outgoing;return XR_XIR_OK;

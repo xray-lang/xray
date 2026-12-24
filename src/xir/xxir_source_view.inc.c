@@ -46,7 +46,7 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
     } else if (!source_binding_new(ctx,receiver,arguments)) return false;
     for (uint32_t i=1;i<3;++i)
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},arguments+i)) return false;
-    return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_NEW,result,{0},{0},1,{0}},arguments,3,value);
+    return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_RANGE_BORROW,result,{0},{0},1,{0}},arguments,3,value);
 }
 static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_kind,
     SourceValue *root,bool *reborrow) {
@@ -155,13 +155,13 @@ static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType 
     if (!source_slice_raw_bounds(ctx,node,raw)) return false;
     if (reborrow) {
         args[1]=raw[0];args[2]=raw[1];
-        return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_REBORROW,target,{0},{0},
+        return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_RANGE_BORROW,target,{0},{0},
             source_slice_expr_form(ctx, node).end?0:1,{0}},args,3,value);
     }
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,
         xr_xir_contents(&ctx->types,args[0].type),{args[0].id},{0},0,{0}},&current) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{current.id},{0},0,{0}},&length)) return false;
     return source_slice_bounds(ctx,node,length,raw,args+1) &&
-        source_recipe_group(ctx,(XrXirInstruction){reborrow?XR_XIR_VIEW_REBORROW:XR_XIR_VIEW_NEW,
+        source_recipe_group(ctx,(XrXirInstruction){XR_XIR_RANGE_BORROW,
             target,{0},{0},0,{0}},args,3,value);
 }

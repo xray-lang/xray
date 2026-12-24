@@ -649,11 +649,13 @@ static bool source_cleanup_exit(SourceCleanupExpansion *x, uint32_t b) {
 
 /* Two exits may reach one copy only when every binding has the same state on
  * both. A function that never moves a binding away satisfies that everywhere;
- * otherwise each exit keeps its own copy and the checker decides on it. */
-static bool source_cleanup_may_share(const SourceFunction *body) {
+ * otherwise each exit keeps its own copy and the checker decides on it. A view
+ * that changes hands leaves no binding empty. */
+static bool source_cleanup_may_share(const SourceContext *ctx, const SourceFunction *body) {
     for (uint32_t i = 0; i < body->count; ++i) {
-        XrXirOp op = body->recipes[i].instruction.op;
-        if (op == XR_XIR_PLACE_TAKE || op == XR_XIR_VALUE_TAKE) return false;
+        const XrXirInstruction *op = &body->recipes[i].instruction;
+        if (op->op == XR_XIR_PLACE_TAKE ||
+            (op->op == XR_XIR_VALUE_TAKE && !xr_xir_type_is_view(&ctx->types, op->type))) return false;
     }
     return true;
 }
@@ -721,7 +723,7 @@ static bool source_cleanup_expand(SourceContext *ctx, bool seal) {
     bool returned = ctx->returned;
     SourceCleanupExpansion x = {.ctx = ctx, .body = body,
         .parameters = ctx->functions[ctx->function].parameter_count,
-        .share = source_cleanup_may_share(body), .facts = seal, .root = UINT32_MAX,
+        .share = source_cleanup_may_share(ctx, body), .facts = seal, .root = UINT32_MAX,
         .timed = ctx->identities[ctx->function].test_timeout_milliseconds != 0};
     for (SourceCleanup *cleanup = body->cleanups; cleanup; cleanup = cleanup->next)
         cleanup->copy_block = cleanup->copy_first = cleanup->unit_return = cleanup->unwind = UINT32_MAX;

@@ -19,7 +19,7 @@ static uint32_t lower_operand_count(const XrXirFunction *f, const XrXirInstructi
 #include "../xir/xxir_ops.def"
 #undef XR_XIR_OP
     };
-    if (op->op == XR_XIR_VIEW_CLEANUP || xr_xir_op_borrows_binding(f, op)) return 0;
+    if (op->op == XR_XIR_BORROW_END || xr_xir_op_borrows_binding(f, op)) return 0;
     return lower_grouped_operands(op->op) ? op->args[1] :
         op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
 }

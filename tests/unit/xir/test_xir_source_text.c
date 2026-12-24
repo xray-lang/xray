@@ -810,7 +810,7 @@ static void map_capture_facts(const XrXirSourceResult *result,const char *path) 
         const XrXirFunction *body=&module->functions[f];
         for (uint32_t i=0;i<body->instruction_count;++i) {
             const XrXirInstruction *op=&body->instructions[i];
-            if (op->op==XR_XIR_VIEW_NEW) ++views;
+            if (op->op==XR_XIR_RANGE_BORROW) ++views;
             if (op->op!=XR_XIR_FUNCTION_REF || !op->args[1]) continue;
             CHECK(op->args[1]==1 && op->args[0]<body->operand_count && (uint64_t)op->immediate<module->function_count);
             uint32_t cell=body->operands[op->args[0]];
@@ -1290,7 +1290,7 @@ static XrXirStatus method_root_row(void *owner,const XrXirCompileContext *contex
     MethodRootRows *rows=owner;
     if(event->kind!=XR_XIR_VIEW_ROOT_CELL)return XR_XIR_OK;
     const XrXirFunction *method=&rows->module->functions[event->function];
-    if(method->instructions[event->instruction].op!=XR_XIR_VIEW_REBORROW)return XR_XIR_OK;
+    if(!xr_xir_range_of_view(rows->module->types,method,&method->instructions[event->instruction]))return XR_XIR_OK;
     const XrXirFunction *caller=&rows->module->functions[event->root_function];
     CHECK(caller->name_length==6 && !memcmp(caller->name,"sample",6));
     uint32_t i=0;

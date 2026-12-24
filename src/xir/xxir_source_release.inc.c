@@ -211,10 +211,10 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
             callee->consume_parameter_count, argument - prefix) == XR_PARAM_MOVE;
 }
 
-/* The operands of one operation. A PHI reads its operands on the edges, and a
- * cleanup retires views without reading them. */
+/* The operands of one operation. A PHI reads its operands on the edges, and the
+ * end of a loan retires views without reading them. */
 static uint32_t source_release_operands(const SourceReleases *r, const XrXirInstruction *op, const uint32_t **ids) {
-    if (op->op == XR_XIR_PHI || op->op == XR_XIR_VIEW_CLEANUP) return 0;
+    if (op->op == XR_XIR_PHI || op->op == XR_XIR_BORROW_END) return 0;
     if (!xr_xir_op_uses_operand_table(op->op)) {
         *ids = op->args;
         return source_recipe_value_count(r->ctx, op, r->result);

@@ -128,7 +128,7 @@ static void slice_boundary_write(XrLirType element, uint32_t slot, bool by_param
     XrLirInstruction call = {.op=XR_LIR_CALL,.type=XR_LIR_I64,.callee=writer,.operands=&actual,.operand_count=1};
     XrLirValue ignored = {0}; OK(xr_lir_emit_value(c.module,block,&call,&ignored));
     (void)slice_role(&c,block,XR_LIR_SLICE_OP_LEN,XR_LIR_I64,&value,1);
-    (void)slice_role(&c,block,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&value,1);
+    OK(lir_view_end(block,value));
     ca_return(&c,block,ca_constant(&c,block,42));
     XrLirSliceFunctionFact rows[3] = {{0}};
     rows[writer.id] = (XrLirSliceFunctionFact){.function=writer.id,.parameter_count=1,

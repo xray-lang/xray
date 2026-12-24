@@ -26,7 +26,7 @@ static bool source_from_utf8_argument(SourceContext *ctx, SourceNode *node,
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}}, operands+1) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{array.id},{0},0,{0}}, operands+2))
         return false;
-    return source_recipe_group(ctx, (XrXirInstruction){XR_XIR_VIEW_NEW,slice,{0},{0},0,{0}}, operands,3,argument);
+    return source_recipe_group(ctx, (XrXirInstruction){XR_XIR_RANGE_BORROW,slice,{0},{0},0,{0}}, operands,3,argument);
 }
 static bool source_from_utf8_call(SourceContext *ctx,SourceNode *node,SourceValue *output) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);

@@ -108,9 +108,7 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_COPY:
     case XR_XIR_LOCAL_NEW:
     case XR_XIR_LOCAL_UNINIT:
-    case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
-    case XR_XIR_VIEW_LEN: case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_END:
-    case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE: case XR_XIR_RELEASE:
+    case XR_XIR_RANGE_BORROW: case XR_XIR_BORROW_END: case XR_XIR_RELEASE:
     case XR_XIR_PLACE_TAKE:
     case XR_XIR_VALUE_TAKE:
     case XR_XIR_PLACE_BORROW:

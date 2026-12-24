@@ -207,7 +207,7 @@ static XrXirStatus view_normalize_drop(ViewDropPlan *plan,
     XirViewNormalizedFunction *row,uint32_t *instructions,uint32_t *operands) {
     if (!plan) return XR_XIR_OK;
 
-    row->instructions[(*instructions)++]=(XrXirInstruction){.op=XR_XIR_VIEW_CLEANUP,.args={*operands,plan->count}};
+    row->instructions[(*instructions)++]=(XrXirInstruction){.op=XR_XIR_BORROW_END,.args={*operands,plan->count}};
     memcpy(row->operands+*operands,plan->values,(size_t)plan->count*sizeof(*plan->values));*operands+=plan->count;
     return XR_XIR_OK;
 }
@@ -250,7 +250,7 @@ static XrXirStatus view_normalize_verified(const XrXirCompileContext *context,
         if (status!=XR_XIR_OK) return status;
         for (uint32_t i=0;i<module->functions[f].instruction_count;++i) {
 
-            if (!preserved && module->functions[f].instructions[i].op==XR_XIR_VIEW_CLEANUP)
+            if (!preserved && module->functions[f].instructions[i].op==XR_XIR_BORROW_END)
                 return XR_XIR_BAD_STAGE;
         }
     }

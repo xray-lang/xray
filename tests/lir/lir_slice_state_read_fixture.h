@@ -11,6 +11,7 @@
 #include "lir/xlir_array.h"
 #include "lir/xlir_state.h"
 #include "lir/xlir_view.h"
+#include "lir_view_end.h"
 typedef struct SliceStateReadFixture {
     XrLirModule *module;
     XrLirFunction root;
@@ -87,9 +88,7 @@ static SliceStateReadFixture slice_state_read_fixture_phase(XrLirType element, b
         .type=element,.intrinsic=id,.operands=read,.operand_count=2});
     if (element == XR_LIR_U8) item = slice_state_read_value(&c,(XrLirInstruction){.op=XR_LIR_INTCAST,
         .type=XR_LIR_I64,.operands=&item,.operand_count=1});
-    OK(xr_lir_slice_operation(c.module,XR_LIR_SLICE_OP_END,element,0,&id));
-    slice_state_read_effect(&c,(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_UNIT,
-        .intrinsic=id,.operands=&c.view,.operand_count=1});
+    OK(lir_view_end(c.block,c.view));
     XrLirValue parts[] = {length,item};
     XrLirValue total = slice_state_read_value(&c,(XrLirInstruction){.op=XR_LIR_ADD,.type=XR_LIR_I64,
         .operands=parts,.operand_count=2});

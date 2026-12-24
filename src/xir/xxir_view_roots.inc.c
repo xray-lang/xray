@@ -162,10 +162,10 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
         if (path>=UINT32_MAX/2u) return XR_XIR_BUDGET;
         return view_root_push(q,site.first,op->args[0],((path+1u)<<1)|(context.first&1u),context.second);
     }
-    case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VIEW_MOVE:case XR_XIR_PLACE_BORROW:
+    case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VALUE_TAKE:case XR_XIR_PLACE_BORROW:
     case XR_XIR_OBJECT_PLACE:
         return view_root_push(q,site.first,op->args[0],context.first,context.second);
-    case XR_XIR_VIEW_NEW:case XR_XIR_VIEW_REBORROW:
+    case XR_XIR_RANGE_BORROW:
         if (context.second || op->args[1]!=3) return XR_XIR_BAD_STRUCTURE;
         return view_root_push(q,site.first,body->operands[op->args[0]],context.first,0);
     case XR_XIR_PHI:
@@ -229,7 +229,7 @@ static XrXirStatus view_root_walk(ViewRootCheck *c,bool captures,XrCompileReques
                     if (status==XR_XIR_OK) status=view_root_query(c,f,value,true,control);
                     if (status!=XR_XIR_OK) return status;
                 }
-            } else if (op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
+            } else if (op->op==XR_XIR_RANGE_BORROW) {
                 XrXirStatus status=view_root_query(c,f,body->parameter_count+i,false,control);if (status!=XR_XIR_OK) return status;
             }
         }
@@ -257,7 +257,7 @@ static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffect
             status=xir_receive_step(input.control,&progress);
             if (status!=XR_XIR_OK) return status;
             const XrXirInstruction *op=body->instructions+i;
-            if (op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW || view_pointer_result(module->types,op->type)) {
+            if (op->op==XR_XIR_RANGE_BORROW || view_pointer_result(module->types,op->type)) {
                 needed=true;
                 break;
             }

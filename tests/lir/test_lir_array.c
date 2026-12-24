@@ -936,7 +936,7 @@ static XrLirSliceCleanupMode cleanup_proof_mode(SliceCleanupFixture c) {
             CHECK(!found);found=true;mode=fact.view_cleanup;
         }
     }
-    CHECK(found==(c.cleanup.id!=0) && formal==(c.reader.id?2u:0u));xr_lir_ownership_plan_destroy(plan);return mode;
+    CHECK(found && formal==(c.reader.id?2u:0u));xr_lir_ownership_plan_destroy(plan);return mode;
 }
 static void slice_cleanup_proofs(void) {
     const XrLirType elements[]={XR_LIR_I64,XR_LIR_U8};
@@ -944,7 +944,7 @@ static void slice_cleanup_proofs(void) {
         SliceCleanupFixture c=slice_cleanup_fixture(elements[e],(SliceCleanupCase)shape,false);
         OK(xr_lir_module_finish(c.module,NULL));
         CHECK(!c.module->functions[c.root.id-1].block_cleanup_rank);
-        CHECK((c.module->functions[c.worker.id-1].block_cleanup_rank!=NULL)==(shape!=SLICE_CLEANUP_STRICT_END));
+        CHECK(c.module->functions[c.worker.id-1].block_cleanup_rank);
         CHECK(cleanup_proof_mode(c)==(c.unconstructed?XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED:XR_LIR_SLICE_CLEANUP_CLEAR));
         if (shape==SLICE_CLEANUP_REACHABLE) {
             const uint32_t *rank=c.module->functions[c.worker.id-1].block_cleanup_rank;

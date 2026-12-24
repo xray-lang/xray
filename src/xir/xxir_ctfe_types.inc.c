@@ -17,9 +17,9 @@ static bool ctfe_slice_u8_type(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && node->kind==XR_XIR_TYPE_SLICE && node->element==XR_XIR_U8;
 }
-static bool ctfe_view_opcode(XrXirOp op) {
-    return op==XR_XIR_VIEW_NEW || op==XR_XIR_VIEW_REBORROW || op==XR_XIR_VIEW_LEN ||
-        op==XR_XIR_VIEW_GET || op==XR_XIR_VIEW_END || op==XR_XIR_VIEW_CLEANUP;
+static bool ctfe_view_instruction(const XrXirTypes *types,const XrXirFunction *body,const XrXirInstruction *op) {
+    uint32_t view=0;
+    return op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_BORROW_END || xr_xir_op_accesses_view(types,body,op,&view);
 }
 typedef struct CtfeTypeInfo { bool dynamic,pure_arrays,admitted; } CtfeTypeInfo;
 typedef struct CtfeTypeFrame { uint32_t index,next;bool dynamic,pure_arrays; } CtfeTypeFrame;
@@ -281,7 +281,8 @@ static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifac
     bool array_receiver=op->op==XR_XIR_PLACE_BORROW || op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_LEN || op->op==XR_XIR_ARRAY_CAPACITY ||
         op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_PUSH || op->op==XR_XIR_ARRAY_RESERVE ||
         ((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) && !ctfe_names_binding(body,op)) || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_STRUCT_SET;
-    if (array_receiver) {
+    uint32_t view=0;
+    if (array_receiver && !xr_xir_op_accesses_view(artifact->module.types,body,op,&view)) {
         const uint32_t *ids=op->op==XR_XIR_ARRAY_SET?&body->operands[op->args[0]]:op->args;
         const XrXirTypes *types=artifact->module.types;
         XrXirPlaceKind kind=xr_xir_place_kind(body,ids[0]);
@@ -315,8 +316,8 @@ static XrXirCtfeStatus ctfe_tuple_scratch(const XrXirArtifact *artifact,uint32_t
     const XrXirFunction *body=&artifact->module.functions[function];uint32_t count=0;
     for (uint32_t i=0;i<body->instruction_count;++i) {
 
-        if (ctfe_view_opcode(body->instructions[i].op)) {
-            if (body->instructions[i].op != XR_XIR_VIEW_CLEANUP && count < 2)
+        if (ctfe_view_instruction(artifact->module.types,body,&body->instructions[i])) {
+            if (body->instructions[i].op != XR_XIR_BORROW_END && count < 2)
                 count = 2;
             continue;
         }

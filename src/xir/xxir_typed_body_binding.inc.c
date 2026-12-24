@@ -207,7 +207,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         if(input->value!=decl.logical)return body_binding_failure(reason,input->type_failure?input->type_failure:"binding annotation mismatch");
         const XrXirTypeNode *type=xr_xir_type_node(body->types,decl.logical);
         if (action.route==XR_XIR_TYPED_BINDING_DIRECT && type && type->kind==XR_XIR_TYPE_MUT_SLICE)
-            action.operation=XR_XIR_VIEW_MOVE;
+            action.operation=XR_XIR_VALUE_TAKE;
         else if (action.route==XR_XIR_TYPED_BINDING_LOCAL_ROOT)
             action.operation=XR_XIR_LOCAL_NEW;
         break;
@@ -287,7 +287,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     if(input->kind==XR_XIR_TYPED_BINDING_WRITE||input->kind==XR_XIR_TYPED_BINDING_PUBLISH) {
         record->has_second_operand=!record->foreign_slot;record->second_operand=decl.logical==XR_XIR_UNIT?0:input->value_id;
     }
-    if(initialization&&(action.operation==XR_XIR_LOCAL_NEW||action.operation==XR_XIR_VIEW_MOVE)) {
+    if(initialization&&(action.operation==XR_XIR_LOCAL_NEW||action.operation==XR_XIR_VALUE_TAKE)) {
         record->has_operand=true;record->source_operand=decl.logical==XR_XIR_UNIT?0:input->value_id;
     }
     if(input->kind==XR_XIR_TYPED_BINDING_READ&&action.route==XR_XIR_TYPED_BINDING_DIRECT) {

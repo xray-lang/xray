@@ -115,13 +115,13 @@ static XrXirStatus buffer_scoped_target(const XrXirModule *module,const XrXirFun
         signature->result!=XR_XIR_UNIT || (signature->flags&XR_XIR_CALLABLE_REST))return XR_XIR_BAD_TYPE;
     *reference=value;return XR_XIR_OK;
 }
-/* A normal END is required here. Exceptional disposal remains independently
- * checked by the complete affine, CFG and scope-cleanup passes. */
+/* The window has no other use than the call that receives it, so the loan ends
+ * behind that call on every edge. */
 static XrXirStatus buffer_scoped_view_uses(const XrXirModule *module,const XrXirFunction *body,
     uint32_t view,XrCompileRequestControl *control,uint32_t *progress) {
     XrXirStatus status=buffer_scoped_alias(body,&view,control,progress);
     if(status!=XR_XIR_OK)return status;
-    bool ended=false,called=false;
+    bool called=false;
     for(uint32_t i=0;i<body->instruction_count;++i) {
         status=xir_receive_step(control,progress);if(status!=XR_XIR_OK)return status;
         const XrXirInstruction *op=body->instructions+i;
@@ -137,7 +137,6 @@ static XrXirStatus buffer_scoped_view_uses(const XrXirModule *module,const XrXir
             status=buffer_scoped_alias(body,&value,control,progress);if(status!=XR_XIR_OK)return status;
             if(value!=view)continue;
             if(!table && !p && (op->op==XR_XIR_COPY || op->op==XR_XIR_OWNED_RETAIN))continue;
-            if(!table && !p && op->op==XR_XIR_VIEW_END){ended=true;continue;}
             if(table && !p && count==1 && (op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT)) {
                 uint32_t reference=0;
                 status=buffer_scoped_target(module,body,op,control,progress,&reference);
@@ -147,7 +146,7 @@ static XrXirStatus buffer_scoped_view_uses(const XrXirModule *module,const XrXir
             return XR_XIR_BAD_TYPE;
         }
     }
-    return ended&&called?XR_XIR_OK:XR_XIR_BAD_TYPE;
+    return called?XR_XIR_OK:XR_XIR_BAD_TYPE;
 }
 static XrXirStatus buffer_scoped_reference(const XrXirModule *module,const XrXirFunction *body,
     uint32_t reference,XrCompileRequestControl *control,bool *called) {

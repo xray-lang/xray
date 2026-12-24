@@ -186,7 +186,7 @@ static XrXirStatus view_live_instruction(ViewLive *a,uint32_t i) {
     const XrXirInstruction *op=&a->function->instructions[i];a->location.instruction=i;
     XrXirStatus status=view_live_value(a,a->current,a->function->parameter_count+i,false);
     if (status!=XR_XIR_OK || op->op==XR_XIR_PHI) return status;
-    if (op->op==XR_XIR_VIEW_CLEANUP) {
+    if (op->op==XR_XIR_BORROW_END) {
         for (uint32_t p=0;p<op->args[1] && status==XR_XIR_OK;++p)
             status=view_live_value(a,a->current,a->function->operands[op->args[0]+p],false);
         return status;

@@ -139,9 +139,8 @@ static bool lower_view_local(LowerFunction *f, uint32_t block, uint32_t index, b
          * neither duplicate the exclusive keeper nor start a new loan. */
         if (write) return lower_unsupported(f->owner, "reassignment of an exclusive Array view");
         if (read) { f->values[result] = input; return input.id != 0; }
-        uint32_t seed = op->args[0];
-        if (seed < f->source->parameter_count ||
-            f->source->instructions[seed - f->source->parameter_count].op != XR_XIR_VIEW_NEW)
+        const XrXirInstruction *seed = lower_place_definition(f->source, op->args[0]);
+        if (!seed || seed->op != XR_XIR_RANGE_BORROW)
             return lower_unsupported(f->owner, "exclusive view initializer requires a new local Array loan");
         f->current[cell] = input;
         return lower_view_store(f, cell, input);
@@ -245,7 +244,7 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &length, &f->values[consumer])) &&
             lower_byte_length_end(f, block, &byte_lengths[index], byte_lengths[index].receiver);
     }
-    if (op->op == XR_XIR_VIEW_NEW && byte_lengths && byte_lengths[index].receiver) {
+    if (op->op == XR_XIR_RANGE_BORROW && byte_lengths && byte_lengths[index].receiver) {
         XrLirValue owner = {0};
         *handled = true;
         return lower_value(f, byte_lengths[index].receiver - 1, &owner) &&
@@ -260,10 +259,10 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
         return lower_slice_source(f, f->source->operands[op->args[0]], &bytes) &&
             lower_slice_call(f, block, XR_LIR_SLICE_OP_LOSSY_UTF8, XR_LIR_U8, &bytes, 1, &f->values[result]);
     }
-    if (op->op == XR_XIR_VIEW_CLEANUP) { *handled = true; return lower_view_cleanup(f, block, op); }
+    if (op->op == XR_XIR_BORROW_END) { *handled = true; return lower_view_cleanup(f, block, op); }
     if (!lower_view_local(f, block, index, handled)) return false;
     if (*handled) return true;
-    if (op->op == XR_XIR_VIEW_MOVE) {
+    if (op->op == XR_XIR_VALUE_TAKE && xr_xir_type_is_view(c->source->types, op->type)) {
         *handled = true;
         if (!lower_exclusive_view(c, op->type))
             return lower_unsupported(c, "move requires an exclusive view");
@@ -274,16 +273,17 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
     }
     XrLirValue args[4] = {{0}}; uint32_t count = 1;
     XrLirSliceOperation role; XrLirType element;
-    if (op->op == XR_XIR_VIEW_NEW || op->op == XR_XIR_VIEW_REBORROW) {
+    uint32_t view = 0;
+    if (op->op == XR_XIR_RANGE_BORROW) {
         element = lower_slice_element(c, op->type);
-        bool exclusive = lower_exclusive_view(c, op->type);
-        if (exclusive && (op->op != XR_XIR_VIEW_NEW || op->immediate || !xr_lir_array_window_element(element)))
+        bool exclusive = lower_exclusive_view(c, op->type), sub = xr_xir_range_of_view(c->source->types, f->source, op);
+        if (exclusive && (sub || op->immediate || !xr_lir_array_window_element(element)))
             return lower_unsupported(c, "exclusive view requires an owned Array root");
-        if (op->op == XR_XIR_VIEW_REBORROW && lower_exclusive_view(c,
+        if (sub && lower_exclusive_view(c,
                 xr_xir_operand_type(f->source, f->source->operands[op->args[0]])))
             return lower_unsupported(c, "reborrow of an exclusive Array view");
         role = exclusive ? XR_LIR_SLICE_OP_MUT_NEW :
-            op->op == XR_XIR_VIEW_NEW ? XR_LIR_SLICE_OP_NEW : XR_LIR_SLICE_OP_REBORROW;
+            sub ? XR_LIR_SLICE_OP_REBORROW : XR_LIR_SLICE_OP_NEW;
         if (role == XR_LIR_SLICE_OP_NEW && op->immediate) {
             if (!lower_full_string_view(f, op, element))
                 return lower_unsupported(c, "readonly Array Slice requires normalized bounds");
@@ -294,27 +294,21 @@ static bool lower_view_instruction(LowerFunction *f, uint32_t block, uint32_t in
             XrLirInstruction open = {.op=XR_LIR_CONST,.type=XR_LIR_I1,.bits=(uint64_t)op->immediate,.source=lower_source(c)};
             if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &open, &args[count++]))) return false;
         }
-    } else if (op->op == XR_XIR_VIEW_SET) {
-        role = XR_LIR_SLICE_OP_MUT_SET;
-        count = 3;
-        const uint32_t *operands = f->source->operands + op->args[0];
-        element = lower_slice_element(c, xr_xir_operand_type(f->source, operands[0]));
-        if (!lower_slice_source(f, operands[0], &args[0]) ||
-            !lower_value(f, operands[1], &args[1]) || !lower_value(f, operands[2], &args[2])) return false;
-    } else if (op->op == XR_XIR_VIEW_LEN || op->op == XR_XIR_VIEW_GET || op->op == XR_XIR_VIEW_COPY || op->op == XR_XIR_VIEW_END) {
-        XrXirType type = xr_xir_operand_type(f->source, op->args[0]);
+    } else if (xr_xir_op_accesses_view(c->source->types, f->source, op, &view)) {
+        XrXirType type = xr_xir_operand_type(f->source, view);
+        const uint32_t *operands = op->op == XR_XIR_ARRAY_SET ? f->source->operands + op->args[0] : op->args;
+        bool exclusive = lower_exclusive_view(c, type);
         element = lower_slice_element(c, type);
-        if (!lower_slice_source(f, op->args[0], &args[0])) return false;
-        role = op->op == XR_XIR_VIEW_LEN ? XR_LIR_SLICE_OP_LEN : op->op == XR_XIR_VIEW_GET ? XR_LIR_SLICE_OP_GET :
-            op->op == XR_XIR_VIEW_COPY ? XR_LIR_SLICE_OP_COPY : XR_LIR_SLICE_OP_END;
-        if (lower_exclusive_view(c, type)) {
-            if (op->op == XR_XIR_VIEW_COPY) return lower_unsupported(c, "copy of an exclusive Array view");
-            role = op->op == XR_XIR_VIEW_LEN ? XR_LIR_SLICE_OP_MUT_LEN :
-                op->op == XR_XIR_VIEW_GET ? XR_LIR_SLICE_OP_MUT_GET : XR_LIR_SLICE_OP_MUT_END;
+        if (!lower_slice_source(f, view, &args[0])) return false;
+        switch (op->op) {
+        case XR_XIR_ARRAY_LEN: role = exclusive ? XR_LIR_SLICE_OP_MUT_LEN : XR_LIR_SLICE_OP_LEN; break;
+        case XR_XIR_ARRAY_GET: role = exclusive ? XR_LIR_SLICE_OP_MUT_GET : XR_LIR_SLICE_OP_GET; count = 2; break;
+        case XR_XIR_ARRAY_SET: role = XR_LIR_SLICE_OP_MUT_SET; count = 3; break;
+        default:
+            if (exclusive) return lower_unsupported(c, "copy of an exclusive Array view");
+            role = XR_LIR_SLICE_OP_COPY; break;
         }
-        if (op->op == XR_XIR_VIEW_GET) {
-            if (!lower_value(f, op->args[1], &args[count++])) return false;
-        }
+        for (uint32_t a = 1; a < count; ++a) if (!lower_value(f, operands[a], &args[a])) return false;
     } else if (op->op == XR_XIR_COPY && (element = lower_slice_element(c, op->type)) != 0) {
         if (lower_exclusive_view(c, op->type)) return lower_unsupported(c, "copy of an exclusive Array view");
         role = XR_LIR_SLICE_OP_BIND;

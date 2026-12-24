@@ -9,6 +9,7 @@
 #ifndef LIR_SLICE_CALLABLE_FIXTURE_H
 #define LIR_SLICE_CALLABLE_FIXTURE_H
 #include "lir/xlir_internal.h"
+#include "lir_view_end.h"
 typedef enum SliceCallableCase {
     SLICE_CALLABLE_DIRECT, SLICE_CALLABLE_INDIRECT, SLICE_CALLABLE_OPAQUE,
     SLICE_CALLABLE_STATE_WRITE, SLICE_CALLABLE_UNAVAILABLE, SLICE_CALLABLE_FORMAL,
@@ -157,7 +158,7 @@ static XrLirModule *slice_callable_fixture(SliceCallableCase shape) {
     if (shape==SLICE_CALLABLE_PHI) slice_callable_effect(body,(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
         .type=XR_LIR_UNIT,.operands=&callback,.operand_count=1});
     XrLirValue length=slice_callable_role(m,body,XR_LIR_SLICE_OP_LEN,XR_LIR_I64,&view,1);
-    (void)slice_callable_role(m,body,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&view,1);
+    OK(lir_view_end(body,view));
     if (!state_capture) slice_callable_effect(body,(XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP,
         .type=XR_LIR_UNIT,.operands=&cell,.operand_count=1});
     XrLirValue sum[]={result,length};result=slice_callable_value(body,(XrLirInstruction){

@@ -42,12 +42,22 @@ static void array_free(void *memory) {
     --live; live_bytes -= allocation->bytes;
     xr_free(allocation);
 }
+static void *array_reallocate(void *memory, size_t bytes) {
+    void *moved = array_allocate(bytes);
+    if (!moved || !memory) return moved;
+    size_t kept = ((ArrayAllocation *)memory - 1)->bytes;
+    memcpy(moved, memory, kept < bytes ? kept : bytes);
+    array_free(memory);
+    return moved;
+}
 
 #undef xr_malloc
 #undef xr_calloc
+#undef xr_realloc
 #undef xr_free
 #define xr_malloc(bytes) array_allocate(bytes)
 #define xr_calloc(count, size) array_callocate(count, size)
+#define xr_realloc(memory, bytes) array_reallocate(memory, bytes)
 #define xr_free(memory) array_free(memory)
 #include "lir/xlir.c"
 #include "lir/xlir_rebuild.c"

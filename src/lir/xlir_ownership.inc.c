@@ -408,20 +408,15 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                 if (v->op == XR_LIR_CALL_INTRINSIC) {
                     XrLirSliceIntrinsic slice;
                     if (xr_lir_slice_intrinsic_view(m, v->intrinsic, &slice) == XR_LIR_OK &&
-                        (xr_lir_slice_role_creates(slice.operation) || xr_lir_slice_role_ends(slice.operation))) {
-                        bool end = xr_lir_slice_role_ends(slice.operation);
-                        uint32_t value = end ? v->operands[0] : v->result;
-                        if (!lir_plan_add(plan,(XrLirOwnershipFact){.kind=end ? XR_LIR_OWNERSHIP_VIEW_END : XR_LIR_OWNERSHIP_VIEW_VALUE,
-                            .function=function,.block=b + 1,.instruction=i + 1,.value=value,
-                            .target_value=end ? 0 : v->operands[0],.type=f->values[value - 1].type,
+                        xr_lir_slice_role_creates(slice.operation) &&
+                        !lir_plan_add(plan,(XrLirOwnershipFact){.kind=XR_LIR_OWNERSHIP_VIEW_VALUE,
+                            .function=function,.block=b + 1,.instruction=i + 1,.value=v->result,
+                            .target_value=v->operands[0],.type=f->values[v->result - 1].type,
                             .array_element=slice.element,.view_operation=slice.operation,
-                            .view_storage=lir_plan_slice_storage(f,value),
-                            .view_parameter=f->values[value - 1].parameter && !f->values[value - 1].block ?
-                                f->values[value - 1].instruction : UINT32_MAX,
-                            .transfer_mode=end ? XR_LIR_OWNERSHIP_TRANSFER_NONE : XR_LIR_OWNERSHIP_TRANSFER_BORROW,
-                            .hold_transfer_mode=end ? XR_LIR_OWNERSHIP_TRANSFER_NONE : XR_LIR_OWNERSHIP_TRANSFER_COPY}))
-                            return XR_LIR_OUT_OF_MEMORY;
-                    }
+                            .view_storage=lir_plan_slice_storage(f,v->result),.view_parameter=UINT32_MAX,
+                            .transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_BORROW,
+                            .hold_transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_COPY}))
+                        return XR_LIR_OUT_OF_MEMORY;
                     const XrLirArrayIntrinsic *shape = xr_lir_internal_array_intrinsic(m,v->intrinsic);
                     if (shape) {
                         bool constructor = shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_REPEAT ||

@@ -414,10 +414,8 @@ static bool rbc_lir_slice_access(RbcLirCompiler *c, const XrLirInstructionView *
              shape.binding_type==XR_LIR_STRING) ? shape.binding_type : 0,
         .index=(uint32_t)shape.operation,.count=instruction->operand_count};
     if (!rbc_lir_value_arguments(c,instruction->operands,instruction->operand_count,&access->first)) return false;
-    bool construct=xr_lir_slice_role_creates(shape.operation);
-    if (construct || xr_lir_slice_role_ends(shape.operation)) {
-        uint32_t value=construct ? instruction->result : instruction->operands[0];
-        access->window=rbc_lir_callable_event(c,construct ? XR_LIR_OWNERSHIP_VIEW_VALUE : XR_LIR_OWNERSHIP_VIEW_END,value);
+    if (xr_lir_slice_role_creates(shape.operation)) {
+        access->window=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_VIEW_VALUE,instruction->result);
         if (!access->window) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Slice operation lost its common loan event");
     }
     return true;

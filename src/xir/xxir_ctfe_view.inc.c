@@ -117,7 +117,7 @@ static XrXirCtfeStatus ctfe_view_create(CtfeViewAccessContext *context,
     int64_t start=range.start,end=range.end;
     CtfeOwnedState *state=&context->execution->owned;
     XrXirViewAccess access={context->admission,ctfe_view_authorize,context};
-    bool reborrow=op->op==XR_XIR_VIEW_REBORROW;int64_t length=0;
+    bool reborrow=xr_xir_range_of_view(context->frame->run.module->types,context->frame->run.function,op);int64_t length=0;
     XrXirCtfeStatus status=XR_XIR_CTFE_OK;
     if (reborrow) status=ctfe_value_status(xr_xir_view_len(root,&access,&length));
     else status=ctfe_view_root_length(context,root,&length);
@@ -211,16 +211,16 @@ static XrXirCtfeStatus ctfe_view_step(CtfeCallExecution *execution) {
     XrXirValueAdmission admission=ctfe_value_admission(state);
     CtfeViewAccessContext context={execution,frame,&admission,XR_XIR_CTFE_OK};
     if (!ctfe_view_current(&context)) return XR_XIR_CTFE_BAD_ARTIFACT;
-    if (op->op==XR_XIR_VIEW_CLEANUP) return ctfe_view_cleanup(execution,op);
+    if (op->op==XR_XIR_BORROW_END) return ctfe_view_cleanup(execution,op);
     if (!frame->state.arguments) return XR_XIR_CTFE_BAD_ARTIFACT;
     bool group=xr_xir_op_uses_operand_table(op->op);
     const uint32_t *args=group?run->function->operands+op->args[0]:op->args;
     XrXirValue root=ctfe_nominal_operand(run,args[0]);XrXirValue *scratch=frame->state.arguments;
     scratch[0]=scratch[1]=(XrXirValue){0};
     XrXirViewAccess access={&admission,ctfe_view_authorize,&context};XrXirFaultDetail fault={0};
-    if (op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
+    if (op->op==XR_XIR_RANGE_BORROW) {
         if (!ctfe_slice_u8_type(run->module->types,op->type)) return XR_XIR_CTFE_NOT_SUPPORTED;
-        if (op->op==XR_XIR_VIEW_NEW) {
+        if (!xr_xir_range_of_view(run->module->types,run->function,op)) {
             status=ctfe_value_status(xr_xir_value_copy(&root,scratch));
             if (status!=XR_XIR_CTFE_OK) return status;
             root=*scratch;
@@ -229,17 +229,14 @@ static XrXirCtfeStatus ctfe_view_step(CtfeCallExecution *execution) {
         int64_t end=xr_xir_scalar_load(run->frame,run->layout->offsets[args[2]]);
         status=ctfe_view_create(&context,op,&root,(CtfeViewRange){start,end,op->immediate!=0},scratch+1);
     } else if (!ctfe_slice_u8_type(run->module->types,(XrXirType)root.type)) status=XR_XIR_CTFE_NOT_SUPPORTED;
-    else if (op->op==XR_XIR_VIEW_GET) {
+    else if (op->op==XR_XIR_ARRAY_GET) {
         int64_t index=xr_xir_scalar_load(run->frame,run->layout->offsets[args[1]]);
         XrXirValueStatus got=xr_xir_view_get(&root,index,&access,scratch+1,&fault);
         status=got==XR_XIR_VALUE_BOUNDS?ctfe_bounds_fault(fault):ctfe_value_status(got);
-    } else {
+    } else if (op->op==XR_XIR_ARRAY_LEN) {
         int64_t length=0;status=ctfe_value_status(xr_xir_view_len(&root,&access,&length));
-        if (status==XR_XIR_CTFE_OK && op->op==XR_XIR_VIEW_LEN) scratch[1]=(XrXirValue){XR_XIR_I64,0,length};
-        else if (status==XR_XIR_CTFE_OK && op->op==XR_XIR_VIEW_END) {
-            *scratch=root;xr_xir_scalar_store(run->frame,run->layout->offsets[args[0]],0);
-        }
-    }
+        if (status==XR_XIR_CTFE_OK) scratch[1]=(XrXirValue){XR_XIR_I64,0,length};
+    } else status=XR_XIR_CTFE_NOT_SUPPORTED;
     if (context.failure!=XR_XIR_CTFE_OK) status=context.failure;
     xr_xir_value_drop(scratch);
     if (status==XR_XIR_CTFE_OK && op->type!=XR_XIR_UNIT) {

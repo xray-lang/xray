@@ -145,14 +145,11 @@ static XrLirStatus lir_buffer_scope_uses(const XrLirModule *m, const XrLirFuncti
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t i = 0; i < block->instruction_count && status == XR_LIR_OK; ++i) {
             const XrLirInstructionView *op = &block->instructions[i].view;
+            if (op->op == XR_LIR_SLICE_CLEANUP && op->bits <= f->value_count && uses[op->bits]) uses[op->bits] |= BUFFER_END;
             for (uint32_t a = 0; a < op->operand_count && status == XR_LIR_OK; ++a) {
                 uint8_t *use = &uses[op->operands[a]];
                 if (!*use) continue;
-                XrLirSliceIntrinsic role;
                 if (a == 1 && !(*use & BUFFER_CALL) && lir_buffer_scoped_indirect(m, f, op)) *use |= BUFFER_CALL;
-                else if (a == 0 && op->op == XR_LIR_CALL_INTRINSIC &&
-                    xr_lir_slice_intrinsic_view(m, op->intrinsic, &role) == XR_LIR_OK &&
-                    role.operation == XR_LIR_SLICE_OP_MUT_END) *use |= BUFFER_END;
                 else status = xr_lir_internal_error(diagnostic, "Buffer loan escaped its callback",
                     function, b + 1, i + 1, &op->source);
             }
@@ -165,7 +162,7 @@ static XrLirStatus lir_buffer_scope_uses(const XrLirModule *m, const XrLirFuncti
     }
     for (uint32_t i = 0; i < f->value_count && status == XR_LIR_OK; ++i)
         if (uses[i + 1] && uses[i + 1] != (BUFFER_SCOPE | BUFFER_CALL | BUFFER_END))
-            status = xr_lir_internal_error(diagnostic, "Buffer loan requires one callback and an explicit end",
+            status = xr_lir_internal_error(diagnostic, "Buffer loan requires one callback and an end",
                 function, 0, 0, NULL);
     xr_free(uses);
     return status;
@@ -415,8 +412,7 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
                 return xr_lir_internal_error(d, "exclusive view requires an unborrowed local Array of the same element type",
                     function, b + 1, i + 1, &v->source);
         }
-        if (xr_lir_slice_role_ends(role.operation)) flow->scratch[flow->values[v->operands[0]] - 1] = 1;
-        else if (v->result && flow->values[v->result]) {
+        if (v->result && flow->values[v->result]) {
             uint32_t row = flow->values[v->result] - 1;
             flow->scratch[row] = 2;
             uint32_t input = v->operands[0];

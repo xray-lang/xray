@@ -1,13 +1,13 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License. */
 #ifndef LIR_SLICE_CLEANUP_FIXTURE_H
 #define LIR_SLICE_CLEANUP_FIXTURE_H
-#include "lir/xlir_internal.h"
+#include "lir_view_end.h"
 
 typedef enum SliceCleanupCase {
     SLICE_CLEANUP_BRANCH, SLICE_CLEANUP_BEFORE, SLICE_CLEANUP_REACHABLE,
     SLICE_CLEANUP_SAME_BEFORE, SLICE_CLEANUP_SAME_AFTER, SLICE_CLEANUP_LOOP,
     SLICE_CLEANUP_PHI, SLICE_CLEANUP_BIND, SLICE_CLEANUP_REBORROW,
-    SLICE_CLEANUP_STRICT_END, SLICE_CLEANUP_CALL_BEFORE, SLICE_CLEANUP_CALL_AFTER,
+    SLICE_CLEANUP_CALL_BEFORE, SLICE_CLEANUP_CALL_AFTER,
     SLICE_CLEANUP_CASE_COUNT
 } SliceCleanupCase;
 typedef struct SliceCleanupFixture {
@@ -37,12 +37,9 @@ static XrLirValue cleanup_role(XrLirBlock block,XrLirType element,XrLirSliceOper
     uint32_t id=0;OK(xr_lir_slice_operation((XrLirModule *)block.module,role,element,
         role==XR_LIR_SLICE_OP_NEW?XR_LIR_ARRAY_CELL:0,&id));
     XrLirInstruction op={.op=XR_LIR_CALL_INTRINSIC,.type=type,.intrinsic=id,.operands=args,.operand_count=count};
-    if (type!=XR_LIR_UNIT) return cleanup_value(block,op);
-    cleanup_effect(block,op);return (XrLirValue){0};
+    return cleanup_value(block,op);
 }
-static void cleanup_end(XrLirBlock block,XrLirValue target) {
-    cleanup_effect(block,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=target.id});
-}
+static void cleanup_end(XrLirBlock block,XrLirValue target) { OK(lir_view_end(block,target)); }
 static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupCase shape,bool take_definition) {
     SliceCleanupFixture c={0};XrLirModule *m=NULL;XrLirType slice=0;
     OK(xr_lir_module_create(NULL,&m));c.module=m;OK(xr_lir_slice_catalog_install(m));
@@ -123,13 +120,9 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
         c.cleanup=other;c.cleanup_instruction=1;
         cleanup_branch(c.definition,other,NULL,0);cleanup_end(other,c.target);cleanup_branch(other,done,&length,1);
     } else {
-        if (shape==SLICE_CLEANUP_STRICT_END)
-            (void)cleanup_role(c.definition,element,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&c.target,1);
-        else {
-            c.cleanup=c.definition;
-            c.cleanup_instruction=m->functions[c.worker.id-1].blocks[c.definition.id-1].instruction_count+1;
-            cleanup_end(c.definition,c.target);
-        }
+        c.cleanup=c.definition;
+        c.cleanup_instruction=m->functions[c.worker.id-1].blocks[c.definition.id-1].instruction_count+1;
+        cleanup_end(c.definition,c.target);
         if (derived || call) cleanup_end(c.definition,original);
         if (shape==SLICE_CLEANUP_LOOP) {
             OK(xr_lir_set_terminator(m,c.definition,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,

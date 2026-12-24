@@ -292,7 +292,7 @@ XR_FUNC bool xir_module_slot_root(const XrXirModule *module, const XrXirFunction
             value = op->args[0];
             break;
         case XR_XIR_PLACE_BORROW: case XR_XIR_INDEX_PLACE:
-        case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
+        case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
             if (!effect_module_first_operand(body, op, &value)) return false;
             break;
         default:
@@ -319,10 +319,9 @@ static bool effect_module_storage_read_only(XrXirOp op) {
     case XR_XIR_FIXED_ARRAY_UPDATE:
     case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX: case XR_XIR_MAP_ENTRIES: case XR_XIR_HASH_KEYS:
     case XR_XIR_HASH_VALUES: case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_LEN: case XR_XIR_HASH_KEY_AT:
-    case XR_XIR_VIEW_LEN: case XR_XIR_VIEW_GET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END:
-    case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE:
+    case XR_XIR_RANGE_COPY: case XR_XIR_BORROW_END: case XR_XIR_RELEASE:
     case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE:
-    case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
+    case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
         return true;
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
     case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET:
@@ -538,7 +537,7 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
             !effect_module_seed(build, value, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_SLOT, slot, i)) return false;
     }
     if (!effect_module_write_seeds(build, f, i)) return false;
-    if (op->op == XR_XIR_VIEW_NEW || op->op == XR_XIR_VIEW_REBORROW) {
+    if (op->op == XR_XIR_RANGE_BORROW) {
         const XrXirFunction *body = &build->module->functions[f];
         if (!op->args[1] || op->args[0] >= body->operand_count) {
             build->status = XR_XIR_BAD_STRUCTURE;

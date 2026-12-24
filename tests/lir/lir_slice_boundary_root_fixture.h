@@ -51,11 +51,12 @@ static SliceBoundaryFixture slice_boundary_root_fixture(XrLirType element, XrLir
         XrLirValue add[]={sum,totals[n]};
         sum=slice_boundary_value(&c,block,(XrLirInstruction){.op=XR_LIR_ADD,.type=XR_LIR_I64,.operands=add,.operand_count=2});
     }
-    (void)slice_boundary_role(&c,block,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,result);
-    (void)slice_boundary_role(&c,block,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,view);
+    uint32_t result_end=entry->blocks[block.id-1].instruction_count;
+    OK(lir_view_end(block,view));
     XrLirInstruction drop={.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,.operands=&cell,.operand_count=1};
     OK(xr_lir_emit_effect(c.module,block,&drop)); drop.op=XR_LIR_ARRAY_DROP; drop.operands=&array;
     OK(xr_lir_emit_effect(c.module,block,&drop)); slice_boundary_return(&c,block,sum);
-    slice_boundary_contracts_for_root(&c,*root); return c;
+    slice_boundary_contracts_for_root(&c,*root);
+    OK(xr_lir_internal_slice_cleanup_insert(c.module,block,result_end,result,NULL)); return c;
 }
 #endif // LIR_SLICE_BOUNDARY_ROOT_FIXTURE_H

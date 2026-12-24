@@ -29,7 +29,7 @@ typedef struct XirViewRelocation {
     const uint32_t *values,*boundaries;
 } XirViewRelocation;
 /* Complete ordinary type, SSA and return-origin admission are required on
- * this immutable producer generation. Input contains no VIEW_CLEANUP yet.
+ * this immutable producer generation. Input contains no BORROW_END yet.
  * Only instructions, blocks, operands and maps are owned; other fields borrow
  * the source. No Artifact, root access or complete admission is published.
  * Consumers copy all output into their receiving owner and relocate every

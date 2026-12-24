@@ -20,7 +20,7 @@ static bool source_handler_cleanup_shape(const XrXirFunction *body,const XrXirIn
         op->targets[0] || op->targets[1] || op->type_arguments[0] || op->type_arguments[1]) return false;
     if (op->op==XR_XIR_RELEASE)
         return op->args[0]<(uint64_t)body->parameter_count+body->instruction_count && !op->args[1];
-    if (op->op!=XR_XIR_VIEW_CLEANUP || !op->args[1] || !body->operands || op->args[0]>body->operand_count ||
+    if (op->op!=XR_XIR_BORROW_END || !op->args[1] || !body->operands || op->args[0]>body->operand_count ||
         op->args[1]>body->operand_count-op->args[0]) return false;
     for (uint32_t a=0;a<op->args[1];++a) {
         uint32_t value=body->operands[op->args[0]+a];
@@ -37,7 +37,7 @@ static XrXirStatus source_selector_edge(
     if (destination->first>body->instruction_count || !destination->count ||
         destination->count>body->instruction_count-destination->first) return XR_XIR_BAD_STRUCTURE;
     uint32_t target=destination->first,end=target+destination->count;
-    while (target<end && (body->instructions[target].op==XR_XIR_VIEW_CLEANUP ||
+    while (target<end && (body->instructions[target].op==XR_XIR_BORROW_END ||
         body->instructions[target].op==XR_XIR_RELEASE)) {
         const XrXirInstruction *cleanup=body->instructions+target;
         if (!source_handler_cleanup_shape(body,cleanup) || function->points[target].statement ||
@@ -53,7 +53,7 @@ static XrXirStatus source_selector_validate(
     for (uint32_t i=selector->first;i<selector->accepted;++i) {
         const XrXirInstruction *op=&body->instructions[i];uint32_t values=0;
         switch (op->op) {
-        case XR_XIR_VIEW_CLEANUP:case XR_XIR_RELEASE:
+        case XR_XIR_BORROW_END:case XR_XIR_RELEASE:
             if (!source_handler_cleanup_shape(body,op) || function->points[i].statement ||
                 function->points[i].flags) return XR_XIR_BAD_STRUCTURE;
             break;

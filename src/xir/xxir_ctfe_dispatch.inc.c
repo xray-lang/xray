@@ -18,7 +18,7 @@ static XrXirCtfeStatus ctfe_call_step(CtfeCallExecution *execution,XirScalarCore
     }
     if (!ctfe_opcode_admitted(op->op)) return XR_XIR_CTFE_NOT_SUPPORTED;
     XrXirCtfeStatus flow=ctfe_tuple_flow_admit(run,op,&execution->owned);if (flow!=XR_XIR_CTFE_OK) return flow;
-    if (ctfe_view_opcode(op->op)) return ctfe_view_step(execution);
+    if (ctfe_view_instruction(run->module->types,run->function,op)) return ctfe_view_step(execution);
     if (op->op==XR_XIR_INDEX_CHECK) {
         int64_t index=xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]]);
         int64_t length=xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[1]]);

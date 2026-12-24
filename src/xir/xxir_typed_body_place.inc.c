@@ -77,7 +77,7 @@ static XrXirStatus body_place_view_write(XrXirTypedBody *body,const XrXirTypedPl
         input->key!=XR_XIR_I64||input->value!=view->element)
         return body_place_failure(input,reason,"view assignment requires an actual mutable view and exact index and element types");
     action->key=XR_XIR_I64;action->declared=view->element;
-    action->type=XR_XIR_UNIT;action->operation=XR_XIR_VIEW_SET;return XR_XIR_OK;
+    action->type=XR_XIR_UNIT;action->operation=XR_XIR_ARRAY_SET;return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirTypedPlaceInput *input,
     XrCompileRequestControl *control,XrXirTypedPlaceAction *output,const char **reason) {

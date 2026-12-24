@@ -41,7 +41,7 @@ typedef struct XirViewLiveRequest {
  * PHI operands occur on their own predecessor edge. Borrowed arrays live
  * only during the callback; no pointer or permission is published. The visitor
  * must not mutate the module and discards all partial output on later failure.
- * Root aliases, transfers and physical END insertion
+ * Root aliases, transfers and the insertion of ends
  * remain separate obligations even when a value is absent from a live set. */
 XR_FUNC XrXirStatus xir_compile_view_liveness_verified(const XrXirCompileContext *context,
     const XrXirModule *module,XrXirViewLiveVisitor visitor,void *user,XrXirDiagnostic *diagnostic);

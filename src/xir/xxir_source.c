@@ -2182,7 +2182,7 @@ static bool source_scalar_text(SourceContext *ctx,SourceNode *node,SourceValue i
         XrXirType owned;
         if (!source_copy_result_type(ctx,input.type,&owned)) return false;
         if (owned!=input.type &&
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_COPY,owned,{input.id},{0},0,{0}},&input))
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RANGE_COPY,owned,{input.id},{0},0,{0}},&input))
             return false;
         XrXirStatus status=xir_display_type(&ctx->compile,&ctx->types,input.type,ctx->request);
         if (status!=XR_XIR_OK) {

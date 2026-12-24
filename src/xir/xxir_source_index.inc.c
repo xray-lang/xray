@@ -39,7 +39,7 @@ static bool source_index_get(SourceContext *ctx, SourceNode *node, SourceValue *
     if (source_view_shape(ctx,container.type,&view_kind,&view_element)) {
         if (!source_expression(ctx,index,(SourceExpectedType){true,XR_XIR_I64,false},&key)) return false;
         if (key.type!=XR_XIR_I64) return source_fail(ctx,index,XR_XIR_BAD_TYPE,"view index requires exact i64");
-        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_VIEW_GET,view_element,
+        return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_GET,view_element,
             {container.id,key.id},{0},0,{0}},value);
     }
     if (!xr_xir_type_is_map(&ctx->types, container.type))

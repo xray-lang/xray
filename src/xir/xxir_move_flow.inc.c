@@ -59,9 +59,11 @@ static bool move_binds(VerifyContext *context,const XrXirFunction *function,cons
     }
     return kind==XR_XIR_OWNER_STORAGE||kind==XR_XIR_OWNER_IDENTITY;
 }
+/* The rules of loans decide who holds a view and until when. */
 static bool move_consumes(VerifyContext *context,const XrXirFunction *function,
     const XrXirInstruction *op,uint32_t argument) {
-    return (!argument&&(op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_VALUE_TAKE||
+    return (!argument&&(op->op==XR_XIR_PLACE_TAKE||
+            (op->op==XR_XIR_VALUE_TAKE&&!xr_xir_type_is_view(context->module->types,op->type))||
             move_releases_binding(context->module,function,op)))||move_binds(context,function,op,argument)||
         move_call_parameter(context->module,function,op,argument);
 }

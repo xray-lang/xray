@@ -177,6 +177,28 @@ static inline bool xr_xir_op_appends(XrXirOp op) {
     return op == XR_XIR_ARRAY_PUSH || op == XR_XIR_BYTE_ARRAY_APPEND;
 }
 
+/* A view is a loan that a value carries. Whoever holds the value may use it. */
+static inline bool xr_xir_type_is_view(const XrXirTypes *types, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    return node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE);
+}
+/* A range is taken from a place that holds the elements, or from a view. A
+ * range of a view is a part of the loan that the view carries already. */
+static inline bool xr_xir_range_of_view(const XrXirTypes *types, const XrXirFunction *function,
+    const XrXirInstruction *op) {
+    return op->op == XR_XIR_RANGE_BORROW &&
+        xr_xir_type_is_view(types, xr_xir_operand_type(function, function->operands[op->args[0]]));
+}
+/* The view whose elements an operation counts, reads or writes. An Array
+ * operation has the same meaning on a view as on the Array it was taken from. */
+static inline bool xr_xir_op_accesses_view(const XrXirTypes *types, const XrXirFunction *function,
+    const XrXirInstruction *op, uint32_t *view) {
+    if (op->op != XR_XIR_ARRAY_LEN && op->op != XR_XIR_ARRAY_GET && op->op != XR_XIR_ARRAY_SET &&
+        op->op != XR_XIR_RANGE_COPY) return false;
+    *view = op->op == XR_XIR_ARRAY_SET ? function->operands[op->args[0]] : op->args[0];
+    return xr_xir_type_is_view(types, xr_xir_operand_type(function, *view));
+}
+
 /* Ordinals describe expanded semantic operands, including ARRAY_SET's table. */
 static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal) {
     if (!ordinal && (op == XR_XIR_MAP_GET || op == XR_XIR_MAP_INDEX || op == XR_XIR_HASH_KEYS ||
@@ -186,7 +208,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
     if (!ordinal && (op == XR_XIR_MAP_SET || op == XR_XIR_SET_ADD ||
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
-        op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_VIEW_NEW)) return XR_XIR_OPERAND_READ;
+        op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_RANGE_BORROW)) return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
         op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_INIT || op == XR_XIR_PLACE_BORROW || op == XR_XIR_PLACE_TAKE || op == XR_XIR_STRING_APPEND))
         return XR_XIR_OPERAND_WRITE;
@@ -283,7 +305,7 @@ static inline bool xr_xir_op_uses_operand_table(XrXirOp op) {
         op==XR_XIR_CHANNEL_SEND || op==XR_XIR_CHANNEL_RECV_OR || op==XR_XIR_CHANNEL_MERGE ||
         op==XR_XIR_CHANNEL_SEND_TIMEOUT || op==XR_XIR_CHANNEL_RECV_TIMEOUT ||
         op == XR_XIR_MAP_NEW || op == XR_XIR_MAP_LITERAL || op == XR_XIR_SET_NEW || op == XR_XIR_MAP_SET ||
-        op == XR_XIR_VIEW_NEW || op == XR_XIR_VIEW_REBORROW || op == XR_XIR_VIEW_SET || op == XR_XIR_VIEW_CLEANUP ||
+        op == XR_XIR_RANGE_BORROW || op == XR_XIR_BORROW_END ||
         (xr_xir_op_is_atomic(op) && op != XR_XIR_ATOMIC_NEW);
 }
 /* Table offsets are meaningful only for a nonempty range. Validate the
@@ -303,7 +325,7 @@ static inline bool xr_xir_operand_table_range_valid(const XrXirFunction *functio
 
 /* These are physical owned-slot identities, not SSA reads or place accesses.
  * Their bounds and types require independent verification. */
-static inline bool xr_xir_op_uses_owner_slots(XrXirOp op) { return op==XR_XIR_VIEW_CLEANUP; }
+static inline bool xr_xir_op_uses_owner_slots(XrXirOp op) { return op==XR_XIR_BORROW_END; }
 static inline bool xr_xir_op_uses_type_arguments(XrXirOp op) {
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_INVOKE_DEFAULT;
 }

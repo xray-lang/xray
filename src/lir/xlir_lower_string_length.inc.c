@@ -23,7 +23,7 @@ static bool lower_byte_view_shape(const Lower *c, const XrXirFunction *f, uint32
     }
     const XrXirInstruction *view = &f->instructions[shape->at[3]];
     uint32_t value = f->parameter_count + shape->at[0];
-    if (view->op != XR_XIR_VIEW_NEW || view->immediate != 1 || view->args[1] != 3 ||
+    if (view->op != XR_XIR_RANGE_BORROW || view->immediate != 1 || view->args[1] != 3 ||
         !lower_byte_length_zero(&f->instructions[shape->at[1]]) ||
         !lower_byte_length_zero(&f->instructions[shape->at[2]])) return false;
     const XrXirTypeNode *slice = xr_xir_type_node(c->source->types, view->type);
@@ -65,7 +65,7 @@ static void lower_byte_length_uses(const Lower *c, const XrXirFunction *f, Lower
     for (uint32_t i = 0; i < f->instruction_count; ++i) {
         const XrXirInstruction *op = &f->instructions[i];
         /* Cleanup entries retire owners. They never consume a readable view. */
-        if (op->op == XR_XIR_VIEW_CLEANUP || op->op == XR_XIR_RELEASE) continue;
+        if (op->op == XR_XIR_BORROW_END || op->op == XR_XIR_RELEASE) continue;
         LowerXirReads reads = lower_xir_reads(c, f, op);
         for (uint32_t p = reads.first; p < reads.count; p += reads.step) {
             uint32_t value = reads.args[p];
@@ -98,7 +98,7 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
             const XrXirInstruction *root = &f->instructions[at], *next = &f->instructions[shape.at[4]];
             uint32_t view = shape.at[3];
             bool temporary = root->op == XR_XIR_LOCAL_NEW;
-            bool length = next->op == XR_XIR_VIEW_LEN && next->args[0] == f->parameter_count + view;
+            bool length = next->op == XR_XIR_ARRAY_LEN && next->args[0] == f->parameter_count + view;
             if (!length && (!temporary || !b)) continue;
             if (!plan) {
                 if (!c->byte_lengths) c->byte_lengths = lower_alloc(c, c->source->function_count,
@@ -156,6 +156,6 @@ static bool lower_byte_length_elided_root(const LowerByteLength *plan, const XrX
 static bool lower_byte_length_elided_view(const LowerByteLength *plan, const XrXirFunction *f, uint32_t value) {
     if (!plan || value < f->parameter_count) return false;
     uint32_t at = value - f->parameter_count;
-    return at < f->instruction_count && f->instructions[at].op == XR_XIR_VIEW_NEW &&
+    return at < f->instruction_count && f->instructions[at].op == XR_XIR_RANGE_BORROW &&
         (plan[at].omit || plan[at].consumer);
 }

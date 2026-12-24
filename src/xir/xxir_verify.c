@@ -338,6 +338,9 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if(op->immediate||op->targets[0]||op->targets[1]||op->type_arguments[0]||op->type_arguments[1])
             return XR_XIR_BAD_STRUCTURE;
         if(xr_xir_type_is_cell(module->types,op->type))return XR_XIR_BAD_TYPE;
+        /* A readonly view is copied. Only the exclusive one has a single holder. */
+        if(op->op==XR_XIR_VALUE_TAKE&&xr_xir_type_is_view(module->types,op->type)&&
+            xr_xir_type_node(module->types,op->type)->kind!=XR_XIR_TYPE_MUT_SLICE)return XR_XIR_BAD_TYPE;
     }
     if (op->op>=XR_XIR_PTR_NULL && op->op<=XR_XIR_PTR_EQ &&
         (op->targets[0] || op->targets[1] || op->type_arguments[0] || op->type_arguments[1] ||
@@ -503,7 +506,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         if (!xr_xir_float_constant_payload_valid(op->type, op->immediate)) return XR_XIR_BAD_TYPE;
     } else if (op->op == XR_XIR_OUTPUT) {
         if (op->immediate != 1 && op->immediate != 2) return XR_XIR_BAD_STRUCTURE;
-    } else if (op->op == XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW) {
+    } else if (op->op == XR_XIR_RANGE_BORROW) {
         if (op->immediate!=0 && op->immediate!=1) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||
                op->op == XR_XIR_RELEASE || op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
@@ -1014,12 +1017,18 @@ static XrXirStatus array_uses(const Graph *graph, const XrXirFunction *function,
     const XrXirInstruction *op = &function->instructions[instruction];
     const XrXirTypes *types = context->module->types;
     XrXirType array = op->type;
+    uint32_t view = UINT32_MAX;
     if (op->op != XR_XIR_ARRAY_NEW && op->op != XR_XIR_ARRAY_REPEAT && op->op != XR_XIR_ARRAY_WITH_CAPACITY) {
         uint32_t receiver = op->op == XR_XIR_ARRAY_SET ? function->operands[op->args[0]] : op->args[0];
         array = xr_xir_place_type(types, function, receiver);
-        if (!xr_xir_type_is_array(types, array)) return XR_XIR_BAD_TYPE;
+        if (!xr_xir_op_accesses_view(types, function, op, &view)) {
+            view = UINT32_MAX;
+            if (!xr_xir_type_is_array(types, array)) return XR_XIR_BAD_TYPE;
+        } else if (xr_xir_place_kind(function, view) != XR_XIR_PLACE_NONE ||
+            (op->op == XR_XIR_ARRAY_SET && xr_xir_type_node(types, array)->kind != XR_XIR_TYPE_MUT_SLICE))
+            return XR_XIR_BAD_TYPE;
     }
-    XrXirType element = xr_xir_array_element(types, array);
+    XrXirType element = view != UINT32_MAX ? xr_xir_type_node(types, array)->element : xr_xir_array_element(types, array);
     XrXirStatus status = xir_effect_evidence_is_closed(context->module) || context->literal_type_names ?
         xr_xir_compile_type_constraints(&context->remaining, context->module, context->location.function, element, (XrXirConstraint){0}) :
         xr_xir_compile_type_satisfies(&context->remaining, context->module, context->location.function, element, (XrXirConstraint){0});
@@ -1040,7 +1049,8 @@ static XrXirStatus array_uses(const Graph *graph, const XrXirFunction *function,
         if (op->op == XR_XIR_ARRAY_REPEAT) expected = a ? element : XR_XIR_I64;
         if (op->op == XR_XIR_ARRAY_WITH_CAPACITY || (op->op == XR_XIR_ARRAY_RESERVE && a == 1)) expected = XR_XIR_I64;
         if ((op->op == XR_XIR_ARRAY_GET || op->op == XR_XIR_ARRAY_SET) && a == 1) expected = XR_XIR_I64;
-        status = role_operand(function, graph, context, instruction, a, expected);
+        status = !a && view != UINT32_MAX ? value_use(function, graph, instruction, view, expected) :
+            role_operand(function, graph, context, instruction, a, expected);
         if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
@@ -1227,7 +1237,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
     }
-    if ((op->op >= XR_XIR_VIEW_NEW && op->op <= XR_XIR_VIEW_CLEANUP) || op->op == XR_XIR_VIEW_MOVE) {
+    if (op->op >= XR_XIR_RANGE_BORROW && op->op <= XR_XIR_BORROW_END) {
         XrXirStatus status=view_uses(graph,function,context,i);
         if (status!=XR_XIR_OK) return status;
         return XR_XIR_OK;

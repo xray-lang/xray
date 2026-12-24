@@ -6,6 +6,7 @@
  *
  * lir_slice_bytecode_cases.h - Natural windows, duplicate keeper edges and retirement
  */
+#include "../lir/lir_view_end.h"
 typedef struct SliceBytecodeFixture {
     XrLirModule *module;
     XrLirBlock block;
@@ -17,8 +18,7 @@ static XrLirValue slice_bytecode_role(SliceBytecodeFixture *c,XrLirSliceOperatio
     OK(xr_lir_slice_operation(c->module,role,c->element,role==XR_LIR_SLICE_OP_NEW ? XR_LIR_ARRAY_CELL : 0,&id));
     XrLirInstruction instruction={.op=XR_LIR_CALL_INTRINSIC,.type=result,.intrinsic=id,.operands=arguments,.operand_count=count};
     XrLirValue output={0};
-    if (result==XR_LIR_UNIT) OK(xr_lir_emit_effect(c->module,c->block,&instruction));
-    else OK(xr_lir_emit_value(c->module,c->block,&instruction,&output));
+    OK(xr_lir_emit_value(c->module,c->block,&instruction,&output));
     return output;
 }
 static XrLirValue slice_bytecode_array(SliceBytecodeFixture *c,XrLirArrayOperation role,
@@ -86,12 +86,12 @@ static XrLirModule *slice_bytecode_fixture(XrLirType element,bool edges,bool sta
     // The original edge source remains a live loan after both keeper copies.
     XrLirValue still_live=slice_bytecode_role(&c,XR_LIR_SLICE_OP_LEN,XR_LIR_I64,&bound,1);
     if (edges) {
-        (void)slice_bytecode_role(&c,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&left,1);
-        (void)slice_bytecode_role(&c,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&right,1);
+        OK(lir_view_end(c.block,left));
+        OK(lir_view_end(c.block,right));
     }
-    (void)slice_bytecode_role(&c,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&bound,1);
-    (void)slice_bytecode_role(&c,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&child,1);
-    (void)slice_bytecode_role(&c,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&original,1);
+    OK(lir_view_end(c.block,bound));
+    OK(lir_view_end(c.block,child));
+    OK(lir_view_end(c.block,original));
     managed_state_effect(c.module,c.block,XR_LIR_ARRAY_CELL_DROP,&cell,1,0);
     XrLirValue tail_args[]={copied,one};
     XrLirValue last=slice_bytecode_array(&c,XR_LIR_ARRAY_OP_GET,element,tail_args,2);
@@ -133,7 +133,7 @@ static void slice_bytecode_retirement(void) {
         const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
         uint32_t roles=0; size_t borrowed=0;
         for (size_t n=0;n<code->access_count;++n)
-            if (code->accesses[n].operation==XR_RBC_VALUE_SLICE && code->accesses[n].index<=XR_LIR_SLICE_OP_END)
+            if (code->accesses[n].operation==XR_RBC_VALUE_SLICE && code->accesses[n].index<=XR_LIR_SLICE_OP_CLEANUP)
                 roles|=1u<<code->accesses[n].index;
         for (uint32_t v=1;v<=code->value_count;++v) {
             const XrLirValueHome *home=&code->homes->values[v];
@@ -142,7 +142,7 @@ static void slice_bytecode_retirement(void) {
                 code->locations[v].kind==XR_RBC_VALUE_NOWHERE);
             ++borrowed;
         }
-        CHECK(roles==((1u<<(XR_LIR_SLICE_OP_END+1))-2u) && borrowed==(edges ? 5u : 3u));
+        CHECK(roles==((1u<<(XR_LIR_SLICE_OP_CLEANUP+1))-2u) && borrowed==(edges ? 5u : 3u));
         // A real lease on copied function descriptors is still an external raw input.
         XrRbcFunction function=module->functions[0]; XrRbcModule raw=*module; raw.functions=&function;
         CHECK(module->function_count==1); XrRbcExecution *invalid=NULL;
@@ -181,7 +181,7 @@ static void slice_bytecode_lossy_utf8(void) {
     XrLirValue decoded={0};
     OK(xr_lir_emit_value(c.module,c.block,&(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_STRING,
         .intrinsic=id,.operands=&window,.operand_count=1,.source={path,sizeof(path)-1,3,5,3,12}},&decoded));
-    (void)slice_bytecode_role(&c,XR_LIR_SLICE_OP_END,XR_LIR_UNIT,&window,1);
+    OK(lir_view_end(c.block,window));
     managed_state_effect(c.module,c.block,XR_LIR_ARRAY_CELL_DROP,&cell,1,0);
     OK(xr_lir_set_terminator(c.module,c.block,&(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
         .operands=&decoded,.operand_count=1}));

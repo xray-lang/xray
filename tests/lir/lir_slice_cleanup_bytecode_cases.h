@@ -21,8 +21,7 @@ static void slice_cleanup_bytecode(void) {
                 if (event->view_operation==XR_LIR_SLICE_OP_FORMAL_CLEANUP) {
                     CHECK(event->view_cleanup==XR_LIR_SLICE_CLEANUP_CLEAR && !event->view_workspace);++formal;continue;
                 }
-                if (event->view_operation!=XR_LIR_SLICE_OP_CLEANUP) continue;
-                CHECK(event->view_cleanup<=XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED);
+                CHECK(event->view_operation==XR_LIR_SLICE_OP_CLEANUP && event->view_cleanup<=XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED);
                 size_t consumers=0;
                 for (size_t a=0;a<code->access_count;++a) {
                     const XrRbcValueAccess *access=&code->accesses[a];
@@ -43,7 +42,7 @@ static void slice_cleanup_bytecode(void) {
             }
             CHECK(physical==retained);
         }
-        CHECK(target==(shape!=SLICE_CLEANUP_STRICT_END));
+        CHECK(target);
         CHECK(formal==((shape==SLICE_CLEANUP_CALL_BEFORE || shape==SLICE_CLEANUP_CALL_AFTER)?2u:0u));
         XrRbcModule foreign=*module;foreign.code_lease=(XrRbcCodeLease){0};XrRbcExecution *execution=NULL;
         CHECK(xr_rbc_module_prepare(&foreign,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);

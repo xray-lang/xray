@@ -1184,9 +1184,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_RANGE_CHECK:
         case XR_XIR_ASSERT_CONDITION:
         case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD:
-        case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
-        case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END:
-        case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE:
+        case XR_XIR_RANGE_BORROW: case XR_XIR_RANGE_COPY: case XR_XIR_BORROW_END:
         case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
         case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
         case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
@@ -2018,7 +2016,7 @@ static const XrXirInstruction *lower_invoke_landing_exit(const XrXirFunction *f,
     const XrXirInstruction *first = &f->instructions[landing->first];
     const XrXirInstruction *exit = first + landing->count - 1;
     for (const XrXirInstruction *cleanup = first + 1; cleanup < exit; ++cleanup)
-        if (cleanup->op != XR_XIR_VIEW_CLEANUP && cleanup->op != XR_XIR_RELEASE) return NULL;
+        if (cleanup->op != XR_XIR_BORROW_END && cleanup->op != XR_XIR_RELEASE) return NULL;
     return exit;
 }
 
@@ -2793,7 +2791,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     const XrXirTypeNode *view = xr_xir_type_node(c->source->types, op->type);
     if (view && (view->kind == XR_XIR_TYPE_SLICE || view->kind == XR_XIR_TYPE_MUT_SLICE))
         c->views = c->arrays = true;
-    if (op->op == XR_XIR_VIEW_CLEANUP)
+    if (op->op == XR_XIR_BORROW_END)
         for (uint32_t p = 0; p < op->args[1]; ++p)
             if (!lower_byte_length_elided_view(byte_lengths, f, f->operands[op->args[0] + p]))
                 c->views = c->arrays = true;
