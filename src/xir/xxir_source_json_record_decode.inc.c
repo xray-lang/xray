@@ -290,13 +290,12 @@ static bool source_json_decode_scalar_map_row(SourceContext *ctx, SourceNode *no
 static bool source_json_decode_array(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
     XrXirType cell;
-    SourceValue values, seed, store, place, zero, length;
+    SourceValue values, seed, store, zero, length;
     XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=type,.has_expected=true};
     SourceCounter counter;
     if (!source_json_decode_array_input(ctx, decode, input, &values) || !source_cell_type(ctx, type, &cell) ||
         !source_collection_construct(ctx, node, &literal, type, NULL, 0, 0, &seed) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_PLACE,.type=type,.args={store.id}}, &place) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={values.id}}, &length) ||
         !source_counter_open(ctx, zero, length, false, &counter)) return false;
@@ -307,7 +306,7 @@ static bool source_json_decode_array(SourceContext *ctx, SourceNode *node, Sourc
             source_json_decode_scalar_map_row(ctx, node, decode, element, item, &value) :
             source_json_decode_value(ctx, node, decode, element, item, depth, &value, NULL)) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
-            .args={place.id,value.id}}, NULL) &&
+            .args={store.id,value.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=type,.args={store.id}}, output);
 }
@@ -373,14 +372,13 @@ static bool source_json_decode_i64_map(SourceContext *ctx, SourceNode *node, Sou
     XrXirType key_array, cell;
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, type);
     uint32_t declaration;
-    SourceValue object, keys, seed, store, place, zero, length;
+    SourceValue object, keys, seed, store, zero, length;
     SourceCounter counter;
     if (!native || !source_native_hash_declaration(ctx, native, &declaration) ||
         !source_json_decode_map_keys(ctx, decode, input, &key_array, &object, &keys) ||
         !source_cell_type(ctx, type, &cell) ||
         !source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_NEW,.type=type}, NULL, 0, &seed) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_PLACE,.type=type,.args={store.id}}, &place) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={keys.id}}, &length) ||
         !source_counter_open(ctx, zero, length, false, &counter)) return false;
@@ -389,7 +387,7 @@ static bool source_json_decode_i64_map(SourceContext *ctx, SourceNode *node, Sou
     if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_GET,.type=XR_XIR_STRING,
             .args={keys.id,counter.index.id}}, &key) ||
         !source_json_decode_member(ctx, node, decode, XR_XIR_I64, object, key, depth, &value, NULL)) return false;
-    const SourceValue operands[] = {place, key, value};
+    const SourceValue operands[] = {store, key, value};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_SET,.type=XR_XIR_UNIT}, operands, 3, NULL) &&
         source_counter_close(ctx, &counter) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=type,.args={store.id}}, output);
@@ -400,7 +398,7 @@ static bool source_json_decode_i64_map(SourceContext *ctx, SourceNode *node, Sou
 static bool source_json_decode_scalar_map(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
     XrXirType key_array, array, cell;
-    SourceValue object, keys, seed, store, place, zero, length;
+    SourceValue object, keys, seed, store, zero, length;
     SourceCounter counter;
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, type);
     uint32_t declaration;
@@ -412,7 +410,6 @@ static bool source_json_decode_scalar_map(SourceContext *ctx, SourceNode *node, 
     XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
     if (!source_collection_construct(ctx, node, &literal, array, NULL, 0, 0, &seed) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_PLACE,.type=array,.args={store.id}}, &place) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={keys.id}}, &length) ||
         !source_counter_open(ctx, zero, length, false, &counter)) return false;
@@ -422,7 +419,7 @@ static bool source_json_decode_scalar_map(SourceContext *ctx, SourceNode *node, 
             .args={keys.id,counter.index.id}}, &key) ||
         !source_json_decode_member(ctx, node, decode, element, object, key, depth, &value, NULL) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
-            .args={place.id,value.id}}, NULL) ||
+            .args={store.id,value.id}}, NULL) ||
         !source_counter_close(ctx, &counter) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=array,.args={store.id}}, &values))
         return false;

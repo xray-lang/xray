@@ -39,8 +39,7 @@ static bool source_comptime_array_begin(SourceContext *ctx,SourceComptimeTupleFr
     if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_cell_type(ctx,frame->target,&cell) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},frame->capacity,{0}},&capacity) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_WITH_CAPACITY,frame->target,{capacity.id},{0},0,{0}},&empty) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell,{empty.id},{0},0,{0}},&frame->store) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_PLACE,frame->target,{frame->store.id},{0},0,{0}},&frame->place)) return false;
+        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell,{empty.id},{0},0,{0}},&frame->store)) return false;
     return true;
 }
 static bool source_comptime_array_get(SourceContext *ctx,SourceNode *node,SourceComptimeTupleFrame *frame,

@@ -150,8 +150,8 @@ static XrXirStatus function_layout(const LayoutInputRequest *request,uint32_t in
         XrXirStatus reading=layout_read_slot(request,function,index,slot,&field);
         if (reading!=XR_XIR_OK) return reading;
         XrXirPlaceKind place=field.place;
-        if (place == XR_XIR_PLACE_CELL || place == XR_XIR_PLACE_SLOT ||
-            place == XR_XIR_PLACE_FIELD || place == XR_XIR_PLACE_INDEX || place == XR_XIR_PLACE_OBJECT) {
+        if (place == XR_XIR_PLACE_SLOT || place == XR_XIR_PLACE_FIELD || place == XR_XIR_PLACE_INDEX ||
+            place == XR_XIR_PLACE_OBJECT) {
             if (create) ((uint32_t *) layout->offsets)[slot] = UINT32_MAX;
             else if (layout->offsets[slot] != UINT32_MAX) return XR_XIR_BAD_LAYOUT;
             continue;

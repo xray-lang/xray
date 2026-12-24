@@ -111,8 +111,8 @@ static bool cell_proof_cell(const XirMetadataDomain *domain,XrXirType type) {
 /* Every physical value is classified before any graph storage is omitted.
  * Place nodes carry access facts even when their logical type is not Cell. */
 static bool cell_proof_place(XrXirOp op) {
-    return op == XR_XIR_SLOT_PLACE || op == XR_XIR_CELL_PLACE ||
-        op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_OBJECT_PLACE;
+    return op == XR_XIR_SLOT_PLACE || op == XR_XIR_FIELD_PLACE ||
+        op == XR_XIR_INDEX_PLACE || op == XR_XIR_OBJECT_PLACE;
 }
 static uint8_t cell_proof_tracking(const XrXirCellProvenance *proof,
     uint32_t function, uint32_t value) {
@@ -583,15 +583,23 @@ static bool cell_proof_project_root(CellProofBuild *build,uint32_t f,uint32_t va
     const XrXirCellProofBodyHead *function=&head;uint32_t depth=0;
     for (;;) {
         if (!((build)->status == XR_XIR_OK)) return false;
-        if (value<function->parameter_count || value-function->parameter_count>=function->instruction_count)
+        if (value<function->parameter_count) {
+            if (!cell_proof_cell(&build->body->domain,cell_proof_type(build,f,value)))
+                return cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_STRUCTURE);
+            *output=value;return true;
+        }
+        if (value-function->parameter_count>=function->instruction_count)
             return cell_proof_error(build,f,UINT32_MAX,XR_XIR_BAD_STRUCTURE);
         XrXirInstruction operation={0};const XrXirInstruction *op=cell_proof_instruction(build,f,value-function->parameter_count,&operation);
         if (!op) return false;
-        if (op->op==XR_XIR_OBJECT_PLACE || op->op==XR_XIR_CELL_PLACE) {
-            if (op->op==XR_XIR_OBJECT_PLACE && (op->args[0]>=build->proof->functions[f].count ||
+        if (op->op==XR_XIR_OBJECT_PLACE) {
+            if (op->args[0]>=build->proof->functions[f].count ||
                 !xr_xir_type_is_class(build->body->domain.types,cell_proof_type(build,f,op->args[0])) ||
-                op->type!=cell_proof_type(build,f,op->args[0])))
+                op->type!=cell_proof_type(build,f,op->args[0]))
                 return cell_proof_error(build,f,value-function->parameter_count,XR_XIR_BAD_TYPE);
+            *output=value;return true;
+        }
+        if (xr_xir_place_op_kind(op->op)==XR_XIR_PLACE_NONE && cell_proof_cell(&build->body->domain,op->type)) {
             *output=value;return true;
         }
         if ((op->op!=XR_XIR_FIELD_PLACE && op->op!=XR_XIR_INDEX_PLACE) ||
@@ -615,6 +623,7 @@ static bool cell_proof_class_collect(CellProofBuild *build) {
             if (op->op!=XR_XIR_PLACE_BORROW) continue;
             uint32_t root=0;
             if (!cell_proof_project_root(build,f,op->args[0],&root)) return false;
+            if (root<function->parameter_count) continue;
             XrXirInstruction root_operation={0};const XrXirInstruction *root_op=
                 cell_proof_instruction(build,f,root-function->parameter_count,&root_operation);
             if (!root_op) return false;
@@ -701,6 +710,7 @@ static bool cell_proof_project_identity(CellProofBuild *build,uint32_t f,uint32_
     if (!cell_proof_project_root(build,f,value,&root)) return false;
     XrXirCellProofBodyHead head={0};if (!cell_proof_head(build,f,&head)) return false;
     const XrXirCellProofBodyHead *function=&head;
+    if (root<function->parameter_count) return true;
     XrXirInstruction operation={0};const XrXirInstruction *op=
         cell_proof_instruction(build,f,root-function->parameter_count,&operation);
     if (!op) return false;
@@ -740,8 +750,7 @@ static bool cell_proof_edge_row(CellProofBuild *build,uint32_t f,uint32_t i,
     if (op->op == XR_XIR_SLOT_PLACE) {
         proof->tracked[result] = 2;
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_MODULE)) return false;
-    } else if (op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_FIELD_PLACE ||
-        op->op == XR_XIR_INDEX_PLACE || op->op == XR_XIR_OBJECT_PLACE) {
+    } else if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_INDEX_PLACE || op->op == XR_XIR_OBJECT_PLACE) {
         /* Logical place values can carry an access dependency, never own a Cell. */
         proof->tracked[result] = 2;
         if (!cell_proof_edge(build,begin+op->args[0],result,false)) return false;
@@ -954,8 +963,10 @@ static bool cell_proof_sink(CellProofBuild *build, uint32_t f, uint32_t i,
         return !(origin & XR_XIR_CELL_ORIGIN_SCOPED) || cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
     if((op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_RELEASE)&&!ordinal)
         return origin==XR_XIR_CELL_ORIGIN_OWNED||cell_proof_error(build,f,i,XR_XIR_BAD_VALUE);
-    if ((op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_CELL_LOCAL_WRITE) && !ordinal) return true;
-    if (op->op == XR_XIR_PLACE_WRITE && (!ordinal || cell_proof_tracking(proof,f,op->args[0]) == 1)) return true;
+    /* Reading or writing the contents grants no other holder. */
+    if ((op->op == XR_XIR_CELL_LOCAL_WRITE && !ordinal) ||
+        xr_xir_operand_role(op->op,ordinal) != XR_XIR_OPERAND_VALUE) return true;
+    if (op->op == XR_XIR_PLACE_WRITE && cell_proof_tracking(proof,f,op->args[0]) == 1) return true;
     if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
         op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_GENERATOR_NEW) {
         uint32_t target = (uint32_t)op->immediate;

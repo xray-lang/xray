@@ -24,8 +24,7 @@ static bool json_array_reader_cell(const XrXirTypes *types, const XrXirFunction 
 
 static bool json_collection_reader_place(const XrXirTypes *types, const XrXirFunction *body,
     const XrXirInstruction *ops, XrXirOp build) {
-    return ops[0].op == build && !ops[0].args[1] && json_array_reader_cell(types, body, ops + 1, ops) &&
-        ops[2].op == XR_XIR_CELL_PLACE && ops[2].type == ops[0].type && ops[2].args[0] == json_array_reader_id(body, ops + 1);
+    return ops[0].op == build && !ops[0].args[1] && json_array_reader_cell(types, body, ops + 1, ops);
 }
 
 static bool json_array_reader_place(const XrXirTypes *types, const XrXirFunction *body,
@@ -58,13 +57,13 @@ static bool json_array_reader_arguments(const XrXirFunction *body, const XrXirIn
 
 static const XrXirInstruction *json_array_reader_seed(const XrXirTypes *types, const XrXirFunction *body,
     const XrXirInstruction *scan) {
-    const XrXirInstruction *stage = json_array_reader_block(body, scan->targets[0], 8);
+    const XrXirInstruction *stage = json_array_reader_block(body, scan->targets[0], 7);
     return stage && stage[0].op == XR_XIR_INVOKE_RESULT && stage[0].type == scan->type &&
         stage[0].immediate == (uint32_t)(scan - body->instructions) && json_array_reader_place(types, body, stage + 1) &&
-        stage[4].op == XR_XIR_CONST_INT && stage[4].type == XR_XIR_I64 && !stage[4].immediate &&
-        stage[5].op == XR_XIR_ARRAY_LEN && stage[5].type == XR_XIR_I64 && stage[5].args[0] == json_array_reader_id(body, stage) &&
-        json_array_reader_cell(types, body, stage + 6, stage + 4) && stage[7].op == XR_XIR_JUMP &&
-        stage[7].targets[0] == scan->targets[0] + 1 ? stage : NULL;
+        stage[3].op == XR_XIR_CONST_INT && stage[3].type == XR_XIR_I64 && !stage[3].immediate &&
+        stage[4].op == XR_XIR_ARRAY_LEN && stage[4].type == XR_XIR_I64 && stage[4].args[0] == json_array_reader_id(body, stage) &&
+        json_array_reader_cell(types, body, stage + 5, stage + 3) && stage[6].op == XR_XIR_JUMP &&
+        stage[6].targets[0] == scan->targets[0] + 1 ? stage : NULL;
 }
 
 static XrXirType json_array_reader_bound_type(const XrXirTypeNode *node, XrXirType type) {
@@ -199,8 +198,8 @@ static XrXirStatus json_array_reader_scalar_tree(const XrXirTypes *types, const 
         return XR_XIR_BAD_TYPE;
     XrXirType element = xir_json_array_element(types, matrix);
     JsonRecordArrayLoop loop;
-    if (element == XR_XIR_UNIT || !json_array_reader_loop(body, stage[7].targets[0],
-            json_array_reader_id(body, stage + 6), json_array_reader_id(body, stage + 5), &loop) || loop.done >= limit)
+    if (element == XR_XIR_UNIT || !json_array_reader_loop(body, stage[6].targets[0],
+            json_array_reader_id(body, stage + 5), json_array_reader_id(body, stage + 4), &loop) || loop.done >= limit)
         return XR_XIR_BAD_TYPE;
 
     const XrXirInstruction *row = json_array_reader_block(body, loop.row, 2);
@@ -225,7 +224,7 @@ static XrXirStatus json_array_reader_scalar_tree(const XrXirTypes *types, const 
     const XrXirInstruction *append = json_array_reader_block(body, child, 3);
     if (!append || child + 1 != loop.step || append[0].type != element ||
         (leaf && (append[0].op != XR_XIR_INVOKE_RESULT || append[0].immediate != (uint32_t)(row + 1 - body->instructions))) ||
-        append[1].op != XR_XIR_ARRAY_PUSH || append[1].args[0] != json_array_reader_id(body, stage + 3) ||
+        append[1].op != XR_XIR_ARRAY_PUSH || append[1].args[0] != json_array_reader_id(body, stage + 2) ||
         append[1].args[1] != json_array_reader_id(body, append) || append[2].op != XR_XIR_JUMP || append[2].targets[0] != loop.step)
         return XR_XIR_BAD_TYPE;
     const XrXirInstruction *result = &body->instructions[body->blocks[loop.done].first];
@@ -539,27 +538,27 @@ static XrXirStatus json_record_collection_reader_verify(const XrXirCompileContex
     const XrXirInstruction *stage = json_array_reader_seed(types, body, outer);
     if (!stage) return XR_XIR_BAD_TYPE;
     XrXirType tuple = xir_json_array_element(types, stage[1].type);
-    uint32_t length = json_array_reader_id(body, stage + 5);
+    uint32_t length = json_array_reader_id(body, stage + 4);
     JsonRecordArrayLoop prepare, publish;
     if (!xr_xir_tuple_signature(types, tuple) ||
-        !json_array_reader_loop(body, first + 3, json_array_reader_id(body, stage + 6), length, &prepare) ||
+        !json_array_reader_loop(body, first + 3, json_array_reader_id(body, stage + 5), length, &prepare) ||
         !json_record_reader_scan_input(module, site, body, prepare.row,
             body->parameter_count + body->blocks[prepare.row].first + (map ? 1 : 0))) return XR_XIR_BAD_TYPE;
     XrXirStatus status = json_array_reader_fields(module, construction, body, json_class_reader_end(body, prepare.row), 1, schema, control);
     if (status != XR_XIR_OK) return status;
     const XrXirInstruction *array_scanner = map ? NULL : outer, *map_entries = map ? stage : NULL;
     status = json_array_reader_rows(context, module, construction, site, body, prepare, array_scanner, map_entries,
-        json_array_reader_id(body, stage), json_array_reader_id(body, stage + 3), item, tuple, schema, false, control);
+        json_array_reader_id(body, stage), json_array_reader_id(body, stage + 2), item, tuple, schema, false, control);
     if (status != XR_XIR_OK) return status;
 
-    const XrXirInstruction *output = json_array_reader_block(body, prepare.done, 6);
+    const XrXirInstruction *output = json_array_reader_block(body, prepare.done, 5);
     if (!output || output[0].op != XR_XIR_PLACE_READ || output[0].type != stage[1].type ||
         output[0].args[0] != json_array_reader_id(body, stage + 2) ||
         output[1].type != payload ||
         !json_collection_reader_place(types, body, output + 1, map ? XR_XIR_MAP_NEW : XR_XIR_ARRAY_NEW) ||
-        !json_array_reader_cell(types, body, output + 4, stage + 4) ||
-        output[5].op != XR_XIR_JUMP || output[5].targets[0] != prepare.done + 1 ||
-        !json_array_reader_loop(body, prepare.done + 1, json_array_reader_id(body, output + 4), length, &publish) ||
+        !json_array_reader_cell(types, body, output + 3, stage + 3) ||
+        output[4].op != XR_XIR_JUMP || output[4].targets[0] != prepare.done + 1 ||
+        !json_array_reader_loop(body, prepare.done + 1, json_array_reader_id(body, output + 3), length, &publish) ||
         publish.done != join - 1) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *finish = json_array_reader_block(body, publish.done, optional ? 3 : 2);
     if (!finish || finish[0].op != XR_XIR_PLACE_READ || finish[0].type != payload ||
@@ -567,7 +566,7 @@ static XrXirStatus json_record_collection_reader_verify(const XrXirCompileContex
     if (optional ? !json_collection_reader_nullable_return(body, payload, publish.done, join) :
         (finish[1].op != XR_XIR_RETURN || finish[1].args[0] != json_array_reader_id(body, finish))) return XR_XIR_BAD_TYPE;
     status = json_array_reader_rows(context, module, construction, site, body, publish, array_scanner, map_entries,
-        json_array_reader_id(body, output), json_array_reader_id(body, output + 3), tuple, schema, schema, true, control);
+        json_array_reader_id(body, output), json_array_reader_id(body, output + 2), tuple, schema, schema, true, control);
     if (status != XR_XIR_OK || !xr_xir_type_is_class(types, schema)) return status;
     return json_class_array_reader_verify(context, proof, construction, body, schema, prepare, publish, control);
 }

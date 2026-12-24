@@ -89,9 +89,9 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
         if (known.member)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a place rooted at a narrowed union member is not admitted yet");
         SourceValue cell = {0};
-        if (!source_binding_cell(ctx, &saved, &cell) ||
-            !source_recipe_record(ctx,(XrXirInstruction){root_action.operation,
-                root_action.type,{cell.id,0},{0},0,{0}},place)) return false;
+        if (!source_binding_cell(ctx, &saved, &cell)) return false;
+        *place = (SourceValue){.id=cell.id,.type=root_action.type};
+        root_before=ctx->bodies[ctx->function].count;
     }
     if(!source_hir_place_emitted(ctx,&root_action,place,root_before))return false;
     place->place=root_action.place;

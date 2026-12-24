@@ -207,10 +207,6 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     const XrXirInstruction *op = &f->source->instructions[i];
     uint32_t result = f->source->parameter_count + i;
     *handled = true;
-    if (op->op == XR_XIR_CELL_PLACE && f->array_places && f->array_places[result] != UINT32_MAX)
-        return true;
-    if (op->op == XR_XIR_CELL_PLACE)
-        return lower_value(f, op->args[0], &f->values[result]);
     if ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
         !lower_state_read(f->source, op) && !lower_state_write(f->source, op)) {
         XrLirValue args[2] = {{0}};
@@ -267,14 +263,14 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         operation == XR_LIR_ARRAY_OP_COPY_STRING_BYTES || operation == XR_LIR_ARRAY_OP_WITH_CAPACITY;
     uint32_t receiver = constructor ? UINT32_MAX :
         grouped ? f->source->operands[op->args[0]] : op->args[0];
-    uint32_t cell = f->array_places && receiver != UINT32_MAX ? f->array_places[receiver] : UINT32_MAX;
+    uint32_t cell = receiver != UINT32_MAX ? lower_receiver_state(f, receiver) : UINT32_MAX;
     for (uint32_t a = 0; a < count && good; ++a) {
         if (!a && cell != UINT32_MAX) args[a] = f->current[cell];
         else good = lower_value(f, grouped ? f->source->operands[op->args[0] + a] : op->args[a], &args[a]);
     }
     XrXirType array = op->type;
     if (!constructor)
-        array = xr_xir_operand_type(f->source, grouped ? f->source->operands[op->args[0]] : op->args[0]);
+        array = xr_xir_place_type(c->source->types, f->source, receiver);
     uint32_t intrinsic = 0;
     bool mutation = xr_lir_array_binding_update(operation);
     XrLirType element = lower_array_element(c, array);

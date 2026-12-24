@@ -119,7 +119,7 @@ static void module_borrow_projected_capture(void) {
             {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_I64},
             {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_REQUIRED}};
         XrXirTypes types={.nodes=nodes,.count=4};
-        uint32_t initial=0,capture=4,forward=0;
+        uint32_t initial=0,capture=3,forward=0;
         XrXirInstruction init[]={
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
             {.op=XR_XIR_ARRAY_NEW,.type=array,.args={0,1}},
@@ -135,23 +135,22 @@ static void module_borrow_projected_capture(void) {
             {.op=XR_XIR_RETURN,.args={3}}};
         XrXirInstruction invoke[]={
             {.op=XR_XIR_SLOT_LOAD,.type=cell_array,.immediate=conflict?0:1},
-            {.op=XR_XIR_CELL_PLACE,.type=array,.args={0}},
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},
-            {.op=XR_XIR_INDEX_PLACE,.type=XR_XIR_I64,.args={1,2}},
-            {.op=XR_XIR_PLACE_BORROW,.type=cell,.args={3}},
+            {.op=XR_XIR_INDEX_PLACE,.type=XR_XIR_I64,.args={0,1}},
+            {.op=XR_XIR_PLACE_BORROW,.type=cell,.args={2}},
             {.op=XR_XIR_FUNCTION_REF,.type=fn,.args={0,1},.immediate=3},
-            {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=5},
-            {.op=XR_XIR_RETURN,.args={6}}};
+            {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=4},
+            {.op=XR_XIR_RETURN,.args={5}}};
         XrXirInstruction captured[]={
             {.op=XR_XIR_CALL,.type=XR_XIR_I64,.args={0,1},.immediate=1},
             {.op=XR_XIR_RETURN,.args={1}}};
-        XrXirBlock blocks[]={{.count=7},{.count=4},{.count=8},{.count=2}};
+        XrXirBlock blocks[]={{.count=7},{.count=4},{.count=7},{.count=2}};
         XrXirFunction functions[]={
             {.name="init",.name_length=4,.error_type=XR_XIR_NEVER,.instructions=init,.instruction_count=7,
                 .blocks=blocks,.block_count=1,.operands=&initial,.operand_count=1},
             {.name="read",.name_length=4,.error_type=XR_XIR_NEVER,.result=XR_XIR_I64,.parameters=&cell,.parameter_count=1,
                 .instructions=read,.instruction_count=4,.blocks=blocks+1,.block_count=1},
-            {.name="invoke",.name_length=6,.error_type=XR_XIR_NEVER,.result=XR_XIR_I64,.instructions=invoke,.instruction_count=8,
+            {.name="invoke",.name_length=6,.error_type=XR_XIR_NEVER,.result=XR_XIR_I64,.instructions=invoke,.instruction_count=7,
                 .blocks=blocks+2,.block_count=1,.operands=&capture,.operand_count=1},
             {.name="captured",.name_length=8,.error_type=XR_XIR_NEVER,.result=XR_XIR_I64,.parameters=&cell,.parameter_count=1,
                 .instructions=captured,.instruction_count=2,.blocks=blocks+3,.block_count=1,.operands=&forward,.operand_count=1}};
@@ -168,7 +167,7 @@ static void module_borrow_projected_capture(void) {
         CHECK(xir_fixture_module_construction(&effect_context,&module,&construction)==XR_XIR_OK);
         XrXirStatus status=xr_xir_compile_check_v2(&effect_context,&module,construction,&artifact,&diagnostic);
         CHECK(status==XR_XIR_BAD_VALUE && !artifact);
-        CHECK(diagnostic.function==2 && diagnostic.instruction==5);
+        CHECK(diagnostic.function==2 && diagnostic.instruction==4);
         xr_xir_compile_artifact_free(artifact);
         xr_xir_compile_construction_free(construction);
     }

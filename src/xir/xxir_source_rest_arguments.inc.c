@@ -40,12 +40,11 @@ static bool source_call_rest_pack(SourceContext *ctx,SourceNode *node,const Sour
     if(plan->rest_array!=UINT32_MAX) {
         if(plan->rest_array+1!=count)
             return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"an Array expansion must be last");
-        XrXirType cell;SourceValue store,place,zero;
+        XrXirType cell;SourceValue store,zero;
         if(!source_cell_type(ctx,array,&cell)||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell,{packed.id},{0},0,{0}},&store)||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_PLACE,array,{store.id},{0},0,{0}},&place)||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero)||
-            !source_array_append_snapshot(ctx,place,plan->values[plan->rest_array],zero)||
+            !source_array_append_snapshot(ctx,store,plan->values[plan->rest_array],zero)||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,array,{store.id},{0},0,{0}},&packed))return false;
     }
     if(!source_hir_call_use(ctx,node,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_ACCESS,

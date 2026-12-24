@@ -179,7 +179,7 @@ static bool ctfe_array_opcode(const XrXirFunction *function,const XrXirInstructi
         op==XR_XIR_FIXED_ARRAY_LEN || op==XR_XIR_FIXED_ARRAY_UPDATE) return true;
     return op==XR_XIR_PLACE_BORROW || op==XR_XIR_RANGE_CHECK || op==XR_XIR_ARRAY_NEW || op==XR_XIR_ARRAY_REPEAT || op==XR_XIR_ARRAY_GET || op==XR_XIR_ARRAY_LEN ||
         op==XR_XIR_ARRAY_SET || op==XR_XIR_ARRAY_PUSH || op==XR_XIR_ARRAY_CAPACITY ||
-        op==XR_XIR_ARRAY_WITH_CAPACITY || op==XR_XIR_ARRAY_RESERVE || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_CELL_PLACE || op==XR_XIR_INDEX_PLACE || op==XR_XIR_FIELD_PLACE ||
+        op==XR_XIR_ARRAY_WITH_CAPACITY || op==XR_XIR_ARRAY_RESERVE || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_INDEX_PLACE || op==XR_XIR_FIELD_PLACE ||
         ((op==XR_XIR_PLACE_READ || op==XR_XIR_PLACE_WRITE) && !ctfe_names_binding(function,instruction));
 }
 static XrXirValue ctfe_array_operand(const ScalarRun *run,uint32_t id) {
@@ -207,7 +207,7 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
                 ctfe_array_operand(run,range[1]).payload,ctfe_array_operand(run,range[2]).payload)) return XR_XIR_CTFE_NUMERIC_RANGE;
         ++vm->instruction;return XR_XIR_CTFE_OK;
     }
-    if (op->op==XR_XIR_OBJECT_PLACE || op->op==XR_XIR_CELL_PLACE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE) { ++vm->instruction;return XR_XIR_CTFE_OK; }
+    if (op->op==XR_XIR_OBJECT_PLACE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE) { ++vm->instruction;return XR_XIR_CTFE_OK; }
     XrXirValueAdmission admission=ctfe_value_admission(state);
     XrXirValue result={0},receiver={0},receiver_cell={0};XrXirValuePlace place={0};XrXirFaultDetail fault={0};
     XrXirCtfeStatus status=XR_XIR_CTFE_OK;XrXirValueStatus value_status=XR_XIR_VALUE_OK;
@@ -218,9 +218,8 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
     if (!create && (xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_OBJECT || xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_INDEX || xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_FIELD))
         return ctfe_index_path_step(run,vm,state);
     if (!create) {
-        if (xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_CELL) {
-            const XrXirInstruction *root=&run->function->instructions[ids[0]-run->function->parameter_count];
-            XrXirValue cell=ctfe_array_operand(run,root->args[0]);
+        if (xr_xir_is_cell_root(run->module->types,run->function,ids[0])) {
+            XrXirValue cell=ctfe_array_operand(run,ids[0]);
             receiver_cell=cell;
             if (xr_xir_cell_is_projection(&cell)) return ctfe_index_path_step(run,vm,state);
             if (!xr_xir_cell_in_domain(&cell,state->domain)) return XR_XIR_CTFE_BAD_ARTIFACT;
@@ -273,15 +272,6 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
                 return status;
             value_status = xr_xir_array_repeat(op->type, count, &fill, &admission, &result);
         }
-    } else if (op->op==XR_XIR_PLACE_READ) value_status=xr_xir_value_copy(&receiver,&result);
-    else if (op->op==XR_XIR_PLACE_WRITE) {
-        if (!place.payload) return XR_XIR_CTFE_NOT_SUPPORTED;
-        XrXirValue value=ctfe_array_operand(run,ids[1]);status=ctfe_array_incoming_admit(run,state,&receiver_cell,&value);
-        if (status != XR_XIR_CTFE_OK)
-            return status;
-        admission = ctfe_value_admission(state);
-        XrXirValuePath path = {0};
-        value_status=xr_xir_value_path_write(&place,&path,&value,&admission,&fault);
     } else if (op->op==XR_XIR_ARRAY_GET) value_status=xr_xir_array_get(&receiver,ctfe_array_operand(run,ids[1]).payload,&admission,&result,&fault);
     else if (op->op==XR_XIR_ARRAY_LEN || op->op==XR_XIR_ARRAY_CAPACITY) {
         int64_t number=0;value_status=op->op==XR_XIR_ARRAY_LEN?xr_xir_array_len(&receiver,&admission,&number):xr_xir_array_capacity(&receiver,&admission,&number);

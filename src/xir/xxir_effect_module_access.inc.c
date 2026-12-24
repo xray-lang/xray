@@ -164,7 +164,7 @@ static bool effect_module_field_access(const XrXirTypes *types, const XrXirFunct
     if (op->op != XR_XIR_CLASS_GET && op->op != XR_XIR_CLASS_SET && op->op != XR_XIR_FIELD_PLACE) return false;
     if (op->args[0] >= (uint64_t)body->parameter_count + body->instruction_count || op->immediate < 0)
         return false;
-    XrXirType container = xr_xir_operand_type(body, op->args[0]);
+    XrXirType container = xr_xir_place_type(types, body, op->args[0]);
     if (!xr_xir_type_is_class(types, container)) return false;
     *field = op->immediate > UINT32_MAX ? EFFECT_MODULE_FIELD_ANY :
         effect_module_field_identity(types, container, (uint32_t)op->immediate);
@@ -289,10 +289,10 @@ XR_FUNC bool xir_module_slot_root(const XrXirModule *module, const XrXirFunction
             return true;
         case XR_XIR_FIELD_PLACE:
             if (op->args[0] >= (uint64_t)body->parameter_count + body->instruction_count ||
-                xr_xir_type_is_class(module->types, xr_xir_operand_type(body, op->args[0]))) return false;
+                xr_xir_type_is_class(module->types, xr_xir_place_type(module->types, body, op->args[0]))) return false;
             value = op->args[0];
             break;
-        case XR_XIR_CELL_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_INDEX_PLACE:
+        case XR_XIR_PLACE_BORROW: case XR_XIR_INDEX_PLACE:
         case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
             if (!effect_module_first_operand(body, op, &value)) return false;
             break;
@@ -322,7 +322,7 @@ static bool effect_module_storage_read_only(XrXirOp op) {
     case XR_XIR_HASH_VALUES: case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_LEN: case XR_XIR_HASH_KEY_AT:
     case XR_XIR_VIEW_LEN: case XR_XIR_VIEW_GET: case XR_XIR_VIEW_COPY: case XR_XIR_VIEW_END:
     case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE:
-    case XR_XIR_CELL_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE:
+    case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE:
     case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
         return true;
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:

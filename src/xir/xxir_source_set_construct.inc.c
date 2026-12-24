@@ -60,16 +60,15 @@ static bool source_set_construct(SourceContext *ctx, SourceNode *node,
         return false;
     if (!call.arg_count) { *value = seed; return true; }
     XrXirType cell;
-    SourceValue store, place, length, zero, entry;
+    SourceValue store, length, zero, entry;
     if (!source_cell_type(ctx, type, &cell) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_NEW,cell,{seed.id},{0},0,{0}}, &store) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_PLACE,type,{store.id},{0},0,{0}}, &place) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{array.id},{0},0,{0}}, &length) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}}, &zero)) return false;
     SourceCounter counter = {0};
     if (!source_counter_open(ctx, zero, length, false, &counter) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ARRAY_GET,element,{array.id,counter.index.id},{0},0,{0}}, &entry) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_SET_ADD,XR_XIR_UNIT,{place.id,entry.id},{0},0,{0}}, NULL) ||
+        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_SET_ADD,XR_XIR_UNIT,{store.id,entry.id},{0},0,{0}}, NULL) ||
         !source_counter_close(ctx, &counter)) return false;
     return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_PLACE_READ,type,{store.id},{0},0,{0}}, value);
 }

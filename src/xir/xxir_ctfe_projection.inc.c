@@ -25,14 +25,14 @@ static XrXirCtfeStatus ctfe_projection_step(ScalarRun *run,VmState *vm,CtfeOwned
     if (status!=XR_XIR_CTFE_OK) return status;
     if (!path.count) { xr_compile_resources_free((void *)path.steps);return XR_XIR_CTFE_NOT_SUPPORTED; }
     CtfeOwnedState bounded=*state;bounded.frame_spare-=(uint64_t)path.count*sizeof(*path.steps);
-    const XrXirInstruction *root=&run->function->instructions[root_id-run->function->parameter_count];
-    XrXirValue cell=ctfe_array_operand(run,root->args[0]),result={0};
+    bool object=xr_xir_place_kind(run->function,root_id)==XR_XIR_PLACE_OBJECT;
+    XrXirValue cell=ctfe_root_operand(run,root_id),result={0};
     status=ctfe_value_type_admit(run,&bounded,op->type);
 
-    if (status==XR_XIR_CTFE_OK && root->op==XR_XIR_OBJECT_PLACE) status=ctfe_value_graph_admit(run,&bounded,&cell);
+    if (status==XR_XIR_CTFE_OK && object) status=ctfe_value_graph_admit(run,&bounded,&cell);
     else if (status==XR_XIR_CTFE_OK && (!xr_xir_cell_in_domain(&cell,state->domain) || xr_xir_cell_module_storage(&cell))) status=XR_XIR_CTFE_NOT_SUPPORTED;
     uint64_t span=0;
-    if (status==XR_XIR_CTFE_OK && root->op!=XR_XIR_OBJECT_PLACE)
+    if (status==XR_XIR_CTFE_OK && !object)
         status=ctfe_projection_path_admit(&bounded,&cell,path.count,&span);
     if (status==XR_XIR_CTFE_OK) {
         XrXirValueAdmission admission=ctfe_value_admission(&bounded);

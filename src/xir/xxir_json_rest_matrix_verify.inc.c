@@ -190,13 +190,13 @@ static bool json_rest_array_stage(const XrXirTypes *types, const XrXirFunction *
     uint32_t block = json_class_reader_block(body, first);
     if (block >= body->block_count) return false;
     const XrXirInstruction *end = json_class_reader_end(body, block);
-    if (!end || end - scan != 7) return false;
+    if (!end || end - scan != 6) return false;
     const XrXirInstruction *seed = scan + 1;
     return seed->type == type && json_array_reader_place(types, body, seed) &&
-        seed[3].op == XR_XIR_CONST_INT && seed[3].type == XR_XIR_I64 && !seed[3].immediate &&
-        seed[4].op == XR_XIR_ARRAY_LEN && seed[4].type == XR_XIR_I64 && seed[4].args[0] == json_array_reader_id(body, scan) &&
-        json_array_reader_cell(types, body, seed + 5, seed + 3) && end->op == XR_XIR_JUMP && end->targets[0] == block + 1 &&
-        json_array_reader_loop(body, block + 1, json_array_reader_id(body, seed + 5), json_array_reader_id(body, seed + 4), loop) &&
+        seed[2].op == XR_XIR_CONST_INT && seed[2].type == XR_XIR_I64 && !seed[2].immediate &&
+        seed[3].op == XR_XIR_ARRAY_LEN && seed[3].type == XR_XIR_I64 && seed[3].args[0] == json_array_reader_id(body, scan) &&
+        json_array_reader_cell(types, body, seed + 4, seed + 2) && end->op == XR_XIR_JUMP && end->targets[0] == block + 1 &&
+        json_array_reader_loop(body, block + 1, json_array_reader_id(body, seed + 4), json_array_reader_id(body, seed + 3), loop) &&
         loop->row < loop->step;
 }
 
@@ -269,7 +269,7 @@ static XrXirStatus json_rest_array_stage_flow(JsonRestMatrixProof *proof, const 
     uint32_t start = (uint32_t)(seed - body->instructions);
     const XrXirInstruction *head = &body->instructions[body->blocks[loop.row - 1].first];
     uint32_t cursor = head->args[0] - body->parameter_count;
-    if (proof->uses[start] != 1 || proof->uses[start + 1] != 2 || proof->uses[start + 2] != 1 ||
+    if (proof->uses[start] != 1 || proof->uses[start + 1] != 2 ||
         cursor >= body->instruction_count || proof->uses[cursor] != 2) return XR_XIR_BAD_TYPE;
     JsonRestArrayFlow flow = {loop,json_class_reader_block(body, start)};
     return json_rest_matrix_flow(proof, json_rest_array_stage_edge, &flow);
@@ -321,7 +321,7 @@ static XrXirStatus json_rest_matrix_rows(JsonRestMatrixProof *proof, const XrXir
     if (status != XR_XIR_OK) return status;
     const XrXirInstruction *end = json_class_reader_end(body, loop.step - 1);
     if (!end || end - item != 2 || end[-1].op != XR_XIR_ARRAY_PUSH ||
-        end[-1].args[0] != json_array_reader_id(body, seed + 2) ||
+        end[-1].args[0] != json_array_reader_id(body, seed + 1) ||
         end[-1].args[1] != json_array_reader_id(body, item) || end->op != XR_XIR_JUMP || end->targets[0] != loop.step)
         return XR_XIR_BAD_TYPE;
     status = json_rest_array_stage_flow(proof, seed, loop);

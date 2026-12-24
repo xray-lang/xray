@@ -25,23 +25,14 @@ static XrXirStatus path_field_type(const XrXirInstruction *op,
 static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
     VerifyContext *context, uint32_t index) {
     const XrXirInstruction *op = &function->instructions[index];
-    XrXirType parent = xr_xir_operand_type(function, op->args[0]);
-    if (xr_xir_op_reads_cell(function, op)) {
-        if (!xr_xir_type_is_cell(context->module->types, parent) ||
-            xr_xir_cell_element(context->module->types, parent) != op->type) return XR_XIR_BAD_TYPE;
-        return value_use(function, graph, index, op->args[0], parent);
-    }
-    if (xr_xir_op_writes_cell(function, op)) {
-        if (!xr_xir_type_is_cell(context->module->types, parent)) return XR_XIR_BAD_TYPE;
-        XrXirStatus status = value_use(function, graph, index, op->args[0], parent);
-        return status != XR_XIR_OK || xr_xir_cell_is_unit(context->module->types, parent) ? status :
-            role_operand(function, graph, context, index, 1, xr_xir_cell_element(context->module->types, parent));
-    }
-    if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
+    const XrXirTypes *types = context->module->types;
+    XrXirType parent = xr_xir_place_type(types, function, op->args[0]);
+    if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE &&
+        !xr_xir_is_cell_root(types, function, op->args[0]))
+        return op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE ? XR_XIR_BAD_TYPE : XR_XIR_BAD_VALUE;
     XrXirStatus status = role_operand(function, graph, context, index, 0, parent);
     if (status != XR_XIR_OK) return status;
     if (op->op == XR_XIR_PLACE_BORROW) {
-        const XrXirTypes *types = context->module->types;
         if (!xr_xir_type_is_cell(types, op->type) || xr_xir_cell_element(types, op->type) != parent ||
             parent == XR_XIR_UNIT || xr_xir_type_is_class(types, parent) ||
             xr_xir_type_is_cell(types, parent)) return XR_XIR_BAD_TYPE;
@@ -50,11 +41,11 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
 
             XrXirPlaceKind kind = xr_xir_place_kind(function, id);
             if (kind != XR_XIR_PLACE_FIELD && kind != XR_XIR_PLACE_INDEX)
-                return depth && (kind == XR_XIR_PLACE_CELL || kind == XR_XIR_PLACE_OBJECT) ?
+                return depth && (kind == XR_XIR_PLACE_OBJECT || xr_xir_is_cell_root(types, function, id)) ?
                     XR_XIR_OK : XR_XIR_BAD_VALUE;
             if (++depth > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
             const XrXirInstruction *step = &function->instructions[id-function->parameter_count];
-            XrXirType container = xr_xir_operand_type(function, step->args[0]);
+            XrXirType container = xr_xir_place_type(types, function, step->args[0]);
             bool object_root = kind == XR_XIR_PLACE_FIELD &&
                 xr_xir_place_kind(function, step->args[0]) == XR_XIR_PLACE_OBJECT &&
                 xr_xir_type_is_class(types, container);
@@ -67,7 +58,6 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
     }
     if (op->op == XR_XIR_FIELD_PLACE) return path_field_type(op, parent, context);
     if (op->op == XR_XIR_INDEX_PLACE) {
-        const XrXirTypes *types = context->module->types;
         bool map = xr_xir_type_is_map(types, parent);
         if (!map && !xr_xir_type_is_array(types, parent)) return XR_XIR_BAD_TYPE;
         XrXirType element = map ? xr_xir_map_element(types, parent) : xr_xir_array_element(types, parent);
@@ -75,5 +65,6 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
         return role_operand(function, graph, context, index, 1, map ? xr_xir_map_key(types, parent) : XR_XIR_I64);
     }
     if (op->op == XR_XIR_PLACE_READ) return op->type == parent ? XR_XIR_OK : XR_XIR_BAD_TYPE;
-    return role_operand(function, graph, context, index, 1, parent);
+    return operand_count(function, op, context->module) == 1 ? XR_XIR_OK :
+        role_operand(function, graph, context, index, 1, parent);
 }

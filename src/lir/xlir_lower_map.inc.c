@@ -58,15 +58,11 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         if(good)good=lower_build(c,xr_lir_emit_value(c->module,f->blocks[block],&literal,&f->values[result]));
         xr_free(args);return good;
     }
-    if (op->op == XR_XIR_CELL_PLACE || ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
-        !lower_state_read(f->source, op) && !lower_state_write(f->source, op))) {
+    if ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
+        !lower_state_read(f->source, op) && !lower_state_write(f->source, op)) {
         XrXirType type = op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f->source, op->args[0]) : op->type;
         if (!xr_lir_map_value_type(c->module, lower_type(c, type))) return true;
         *handled = true;
-        if (op->op == XR_XIR_CELL_PLACE) {
-            if (f->array_places && f->array_places[result] != UINT32_MAX) return true;
-            return lower_value(f, op->args[0], &f->values[result]);
-        }
         uint32_t cell = f->array_places ? f->array_places[op->args[0]] : UINT32_MAX;
         if (cell != UINT32_MAX) {
             if (op->op == XR_XIR_PLACE_READ) return lower_managed_copy(f, block, f->current[cell], &f->values[result]);
@@ -108,7 +104,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     bool grouped = op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_SET;
     uint32_t count = grouped ? op->args[1] : lower_operand_count(f->source, op);
     uint32_t source = construct ? UINT32_MAX : lower_operand_at(f->source, op, 0);
-    XrXirType type = construct ? op->type : xr_xir_operand_type(f->source, source);
+    XrXirType type = construct ? op->type : xr_xir_place_type(c->source->types, f->source, source);
     XrLirType family = lower_type(c, type);
     bool json = xr_lir_json_map_element(c->module, family) != XR_LIR_TYPE_INVALID;
     if (!xr_lir_map_value_type(c->module, family) ||
@@ -134,7 +130,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     }
     XrLirValue *args = lower_alloc(c, count, sizeof(*args));
     if (count && !args) return false;
-    uint32_t cell = !construct && f->array_places ? f->array_places[source] : UINT32_MAX;
+    uint32_t cell = construct ? UINT32_MAX : lower_receiver_state(f, source);
     bool good = true;
     for (uint32_t n = 0; n < count && good; ++n)
         if (!n && cell != UINT32_MAX) args[n] = f->current[cell];

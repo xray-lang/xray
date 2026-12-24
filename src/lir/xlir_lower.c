@@ -1199,7 +1199,6 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_ARRAY_SET:
         case XR_XIR_CLASS_ARRAY_SHIFT:
         case XR_XIR_ARRAY_PUSH:
-        case XR_XIR_CELL_PLACE:
         case XR_XIR_SLOT_PLACE:
         case XR_XIR_PLACE_READ:
         case XR_XIR_PLACE_WRITE:
@@ -2058,8 +2057,11 @@ static bool lower_class_reference_place(Lower *c, XrXirType owner, const XrXirIn
     return declared->type == child && (declared->flags & XR_LIR_RECORD_MUTABLE);
 }
 
-static bool lower_record_place(const Lower *, const XrXirFunction *, const XrXirInstruction *);
-static const XrXirInstruction *lower_record_field_place(const Lower *, const XrXirFunction *,
+static bool lower_receive_container(Lower *, XrXirType);
+static bool lower_receive_contents(Lower *, const XrXirFunction *, const XrXirInstruction *);
+static bool lower_record_path(const Lower *, const XrXirFunction *, const XrXirInstruction *,
+    const XrXirInstruction **, uint32_t *, uint32_t *);
+static bool lower_record_field_place(const Lower *, const XrXirFunction *,
     const XrXirInstruction *);
 
 static bool lower_class_reference_clear(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
@@ -2929,13 +2931,13 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     }
     XrXirType payload = xr_xir_op_makes_cell(op->op) ?
         xr_xir_cell_element(c->source->types, op->type) : op->type;
-    if (!lower_receive_type(c, payload)) return false;
+    if (!lower_receive_type(c, payload) || !lower_receive_contents(c, f, op)) return false;
     if (xr_xir_op_makes_cell(op->op) && lower_local_map_type(c, payload) &&
         !lower_receive_type(c, op->type)) return false;
     if (lower_array_element(c, op->type) || lower_type(c, op->type) == XR_LIR_ARRAY_CELL)
         c->arrays = true;
     if (op->op == XR_XIR_ARRAY_CAPACITY) {
-        XrLirType element = lower_array_element(c, xr_xir_operand_type(f, op->args[0]));
+        XrLirType element = lower_array_element(c, xr_xir_place_type(c->source->types, f, op->args[0]));
         if (xr_lir_inline_array_ordinal(c->module, element))
             c->module->types[element - XR_LIR_TYPE_COUNT].needs_inline_capacity = true;
     }
@@ -2967,13 +2969,10 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             lower_writable_class_field(c,type,(uint64_t)op->immediate,op->op == XR_XIR_CLASS_SET) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
     }
-    if (op->op == XR_XIR_CELL_PLACE || ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
-        !lower_state_read(f, op) && !lower_state_write(f, op))) {
-        if (op->op == XR_XIR_CELL_PLACE ? lower_record_place(c, f, op) :
-            lower_record_field_place(c, f, lower_place_definition(f, op->args[0])) != NULL) return true;
-        XrXirType type = op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f, op->args[0]) : op->type;
-        if (!lower_array_element(c, type) && !xr_lir_map_value_type(c->module, lower_type(c, type)) && !lower_set_type(c,type)) return lower_unsupported(c, "non-container place");
-        return true;
+    if ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
+        !lower_state_read(f, op) && !lower_state_write(f, op)) {
+        if (lower_record_field_place(c, f, lower_place_definition(f, op->args[0]))) return true;
+        return lower_receive_container(c, op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f, op->args[0]) : op->type);
     }
     if (op->op == XR_XIR_STRING_APPEND) {
         c->string_appends = true;
@@ -3881,9 +3880,9 @@ static bool lower_liveness(LowerFunction *f) {
                  * even if the updated binding dies immediately after the edit. */
                 if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || xr_xir_op_appends(op->op)) {
                     const XrXirInstruction *place = lower_place_definition(source, op->args[0]);
-                    const XrXirInstruction *root = lower_record_field_place(c, source, place);
-                    if (root && f->cell_for[root->args[0]] != UINT32_MAX) {
-                        size_t at = (size_t)b * f->cell_count + f->cell_for[root->args[0]];
+                    uint32_t root = UINT32_MAX;
+                    if (lower_record_path(c, source, place, NULL, NULL, &root) && f->cell_for[root] != UINT32_MAX) {
+                        size_t at = (size_t)b * f->cell_count + f->cell_for[root];
                         if (!f->define[at]) f->use[at] = 1;
                         if (op->op != XR_XIR_PLACE_READ) f->define[at] = 1;
                     }

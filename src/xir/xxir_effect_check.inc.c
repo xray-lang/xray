@@ -1377,7 +1377,7 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         return effect_check_copy(build, f, value, function->parameter_count + (uint32_t)op->immediate);
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
     case XR_XIR_LOCAL_NEW:
-    case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_PLACE_BORROW: case XR_XIR_CELL_PLACE: case XR_XIR_VALUE_TAKE:
+    case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_PLACE_BORROW: case XR_XIR_VALUE_TAKE:
         return effect_check_copy(build, f, value, op->args[0]);
     case XR_XIR_PLACE_TAKE: case XR_XIR_PLACE_READ: {
         if (xr_xir_op_reads_local(function, op)) return effect_check_copy(build, f, value, op->args[0]);
@@ -1409,7 +1409,15 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     }
     case XR_XIR_ARRAY_GET:
         if (op->args[0] >= row.values) return false;
-        return !callable || effect_check_alias(build, value, row.contents + op->args[0]);
+        if (!callable) return true;
+        /* A Cell's contents change through every holder. What a read of one
+         * member returns is bounded by the element type, which every stored value met. */
+        if (xr_xir_is_cell_root(build->module->types, function, op->args[0])) {
+            build->roots->node[value].value_upper = true;
+            effect_check_seed(build->roots, value, effect_check_type_mask(build->module->types, op->type),
+                (XrXirRootEffectWitness){XR_XIR_ROOT_CAUSE_INDIRECT, i, UINT32_MAX, UINT32_MAX, 0});
+        }
+        return effect_check_alias(build, value, row.contents + op->args[0]);
     case XR_XIR_TUPLE_FIELD:
         return !callable || effect_check_pending(build, f, i, value, EFFECT_CHECK_TUPLE_FIELD);
     case XR_XIR_ARRAY_RESERVE:
@@ -1419,13 +1427,14 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
             effect_check_value(build, f, op->args[1]));
     case XR_XIR_ARRAY_PUSH:
         if (op->args[0] >= row.values) return false;
-        return effect_check_alias(build, row.contents + op->args[0], effect_check_value(build, f, op->args[1]));
+        return xr_xir_is_cell_root(build->module->types, function, op->args[0]) ||
+            effect_check_alias(build, row.contents + op->args[0], effect_check_value(build, f, op->args[1]));
     case XR_XIR_ARRAY_SET: {
         if (op->args[0] > function->operand_count || function->operand_count - op->args[0] < 3) return false;
         uint32_t array = function->operands[op->args[0]];
         if (array >= row.values) return false;
-        return effect_check_alias(build, row.contents + array,
-            effect_check_value(build, f, function->operands[op->args[0] + 2]));
+        return xr_xir_is_cell_root(build->module->types, function, array) ||
+            effect_check_alias(build, row.contents + array, effect_check_value(build, f, function->operands[op->args[0] + 2]));
     }
     case XR_XIR_PHI:
         if (op->args[0] > function->operand_count || op->args[1] > function->operand_count - op->args[0] ||

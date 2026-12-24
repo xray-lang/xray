@@ -14,7 +14,7 @@ static XrXirStatus hash_uses(const Graph *graph, const XrXirFunction *function,
     bool constructing = op->op == XR_XIR_MAP_NEW || literal || op->op == XR_XIR_SET_NEW;
     uint32_t receiver = xr_xir_op_uses_operand_table(op->op) && !constructing ?
         function->operands[op->args[0]] : op->args[0];
-    XrXirType container = constructing ? op->type : xr_xir_operand_type(function, receiver);
+    XrXirType container = constructing ? op->type : xr_xir_place_type(types, function, receiver);
     const XrXirTypeNode *node = xr_xir_type_node(types, container);
     if (!node || (node->kind != XR_XIR_TYPE_MAP && node->kind != XR_XIR_TYPE_SET)) return XR_XIR_BAD_TYPE;
     bool map = node->kind == XR_XIR_TYPE_MAP;

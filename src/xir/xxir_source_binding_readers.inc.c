@@ -43,10 +43,9 @@ static bool source_binding_accessor(SourceContext *ctx,const SourceName *symbol,
     ctx->bodies[function].module=root;ctx->bodies[function].refines_result=true;
     ctx->identities[function]=(XrXirFunctionIdentity){.module=root,.exported=1,.promises=XR_XIR_FUNCTION_NO_SUSPEND};
     if(push) {
-        SourceValue cell={0},place={0};XrXirType physical=ctx->slots[symbol->index].type;
+        SourceValue cell={0};XrXirType physical=ctx->slots[symbol->index].type;
         if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SLOT_LOAD,physical,{0},{0},symbol->index,{0}},&cell) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_PLACE,symbol->type,{cell.id},{0},0,{0}},&place) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,{place.id,0},{0},0,{0}},NULL) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,{cell.id,0},{0},0,{0}},NULL) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;
         ctx->returned=true;if(!finish_body(ctx))return false;
     } else if(write) {

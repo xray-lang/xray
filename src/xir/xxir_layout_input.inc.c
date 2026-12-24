@@ -91,7 +91,7 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             id=head->operands[id];
         }
         uint32_t depth=0;
-        bool cell_root=false;
+        XrXirType root=XR_XIR_UNIT;
         for (;;) {
             if (request->control && !(depth&255u)) {
                 XrXirStatus controlled=layout_control_poll(request->control);
@@ -99,6 +99,7 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             }
             if (id<head->parameter_count) {
                 if (!head->parameters) return XR_XIR_BAD_STRUCTURE;
+                root=head->parameters[id];
                 break;
             }
             /* Classify the projection and read its parent from the same
@@ -110,7 +111,7 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             if (!parent) return XR_XIR_BAD_STRUCTURE;
             XrXirPlaceKind place=xr_xir_place_op_kind(parent->op);
             if (place!=XR_XIR_PLACE_FIELD && place!=XR_XIR_PLACE_INDEX) {
-                cell_root=place==XR_XIR_PLACE_CELL;
+                if (place==XR_XIR_PLACE_NONE) root=parent->type;
                 break;
             }
             if (depth==head->instruction_count) return XR_XIR_BAD_VALUE;
@@ -118,7 +119,7 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             id=parent->args[0];
         }
         /* A direct Cell uses the same implicit selector as a nested place. */
-        if ((depth || cell_root) && (op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_STRUCT_SET)) {
+        if ((depth || xr_xir_type_is_cell(request->input->domain.types,root)) && (op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_STRUCT_SET)) {
             if (depth==UINT32_MAX) return XR_XIR_BUDGET;
             ++depth;
         }

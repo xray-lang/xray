@@ -134,8 +134,9 @@ static bool source_array_read_place(SourceContext *ctx, SourceNode *node, Source
     if(action.operation==XR_XIR_SLOT_PLACE)
         ok=source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{0},{0},action.immediate,{0}},place);
     else {
-        SourceValue cell={0};ok=source_binding_cell(ctx,root,&cell)&&
-            source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{cell.id,0},{0},0,{0}},place);
+        SourceValue cell={0};ok=source_binding_cell(ctx,root,&cell);
+        *place=(SourceValue){.id=cell.id,.type=action.type};
+        before=ctx->bodies[ctx->function].count;
     }
     if(!ok||!source_hir_place_emitted(ctx,&action,place,before))return false;
     place->place=action.place;return true;

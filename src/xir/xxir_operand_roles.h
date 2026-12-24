@@ -67,7 +67,7 @@ static inline bool xr_xir_nullable_is_unit(const XrXirTypes *types,XrXirType typ
 }
 
 typedef enum XrXirPlaceKind {
-    XR_XIR_PLACE_NONE, XR_XIR_PLACE_LOCAL, XR_XIR_PLACE_CELL, XR_XIR_PLACE_SLOT,
+    XR_XIR_PLACE_NONE, XR_XIR_PLACE_LOCAL, XR_XIR_PLACE_SLOT,
     XR_XIR_PLACE_FIELD, XR_XIR_PLACE_INDEX, XR_XIR_PLACE_OBJECT
 } XrXirPlaceKind;
 
@@ -79,7 +79,6 @@ typedef enum XrXirOperandRole {
 static inline XrXirPlaceKind xr_xir_place_op_kind(XrXirOp op) {
     if (op == XR_XIR_LOCAL_UNINIT || op == XR_XIR_LOCAL_NEW)
         return XR_XIR_PLACE_LOCAL;
-    if (op == XR_XIR_CELL_PLACE) return XR_XIR_PLACE_CELL;
     if (op == XR_XIR_SLOT_PLACE) return XR_XIR_PLACE_SLOT;
     if (op == XR_XIR_FIELD_PLACE) return XR_XIR_PLACE_FIELD;
     if (op == XR_XIR_INDEX_PLACE) return XR_XIR_PLACE_INDEX;
@@ -91,6 +90,18 @@ static inline XrXirPlaceKind xr_xir_place_kind(const XrXirFunction *function, ui
     if (!function || !function->instructions || value < function->parameter_count ||
         value - function->parameter_count >= function->instruction_count) return XR_XIR_PLACE_NONE;
     return xr_xir_place_op_kind(function->instructions[value - function->parameter_count].op);
+}
+
+/* A Cell value is itself the root of the places in its contents. */
+static inline bool xr_xir_is_cell_root(const XrXirTypes *types, const XrXirFunction *function, uint32_t value) {
+    return xr_xir_place_kind(function, value) == XR_XIR_PLACE_NONE &&
+        xr_xir_type_is_cell(types, xr_xir_operand_type(function, value));
+}
+
+/* The type of what an operation reads or writes through its receiver. */
+static inline XrXirType xr_xir_place_type(const XrXirTypes *types, const XrXirFunction *function, uint32_t value) {
+    XrXirType type = xr_xir_operand_type(function, value);
+    return xr_xir_is_cell_root(types, function, value) ? xr_xir_cell_element(types, type) : type;
 }
 
 /* A read or write names a place of this function, or a Cell whose contents it takes. */

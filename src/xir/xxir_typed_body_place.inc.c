@@ -26,7 +26,7 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
             return body_place_failure(input,reason,"Array read requires a stored root");
         row->root=input->root;row->type=decl.logical;row->writable=decl.rebindable;
         action->type=decl.logical;action->location=body->bindings[input->root.index].location;
-        action->operation=decl.rebindable?XR_XIR_CELL_PLACE:XR_XIR_SLOT_PLACE;action->immediate=decl.rebindable?0:action->location;return XR_XIR_OK;
+        action->operation=decl.rebindable?XR_XIR_INVALID:XR_XIR_SLOT_PLACE;action->immediate=decl.rebindable?0:action->location;return XR_XIR_OK;
     }
     bool object=stored&&xr_xir_type_is_class(body->types,input->type);
     if(input->reference&&(input->type!=decl.logical||decl.construction||!stored||
@@ -36,7 +36,7 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
     if(!stored||(!decl.rebindable&&!object))return body_place_failure(input,reason,"value mutation requires a mutable named root");
     if(object&&decl.construction)return body_place_failure(input,reason,"class constructor field mutation is not implemented in XIR");
     row->root=input->root;row->type=input->type;row->object_root=object;row->reference=input->reference;row->writable=true;
-    action->type=row->type;action->object_root=object;action->operation=object?XR_XIR_OBJECT_PLACE:XR_XIR_CELL_PLACE;
+    action->type=row->type;action->object_root=object;action->operation=object?XR_XIR_OBJECT_PLACE:XR_XIR_INVALID;
     return XR_XIR_OK;
 }
 static XrXirStatus body_place_field(XrXirTypedBody *body,const XrXirTypedPlaceInput *input,HirBodyPlace *row,
@@ -168,11 +168,13 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         .action={.source=input->value,.target=action.type,.operation=action.operation}};
     action.use=(XrXirTypedBodyUse){body,body->count++};
     HirBodyUse *record=&body->uses[action.use.index];record->action.operation=action.operation;
-    if(input->kind==XR_XIR_TYPED_PLACE_ROOT||input->kind==XR_XIR_TYPED_PLACE_BORROW_ROOT) {
+    bool root=input->kind==XR_XIR_TYPED_PLACE_ROOT||input->kind==XR_XIR_TYPED_PLACE_BORROW_ROOT;
+    if(root) {
         record->binding=input->root;
         HirBodyBinding binding=body->bindings[input->root.index];
-        if(action.operation==XR_XIR_CELL_PLACE&&binding.declaration.storage==XR_XIR_TYPED_BODY_LOCAL) {
-            record->has_operand=true;record->source_operand=binding.location;
+        /* The storage of a rebindable binding is the root itself. */
+        if(action.operation==XR_XIR_INVALID&&binding.declaration.storage==XR_XIR_TYPED_BODY_LOCAL) {
+            record->has_source=true;record->source_value=binding.location;
         } else if(action.operation==XR_XIR_SLOT_PLACE) {
             record->has_immediate=true;record->expected_immediate=binding.location;
         }
@@ -191,7 +193,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
     row.depth+=input->parent.owner?1u:0u;
     ((HirBodyPlace *)body->places.items)[body->places.count]=row;
     action.place=(XrXirTypedBodyPlace){body,body->places.count++};
-    if (record->required_instruction)
+    if (record->required_instruction || root)
         record->place = action.place;
     if (input->kind != XR_XIR_TYPED_PLACE_ROUTE)
         action.object_root = row.object_root;

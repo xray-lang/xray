@@ -284,21 +284,21 @@ static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifac
         ((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) && !ctfe_names_binding(body,op)) || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_STRUCT_SET;
     if (array_receiver) {
         const uint32_t *ids=op->op==XR_XIR_ARRAY_SET?&body->operands[op->args[0]]:op->args;
+        const XrXirTypes *types=artifact->module.types;
         XrXirPlaceKind kind=xr_xir_place_kind(body,ids[0]);
         if ((op->op==XR_XIR_PLACE_BORROW || op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_STRUCT_SET) &&
-            kind!=XR_XIR_PLACE_OBJECT && kind!=XR_XIR_PLACE_CELL && kind!=XR_XIR_PLACE_INDEX && kind!=XR_XIR_PLACE_FIELD) return XR_XIR_CTFE_NOT_SUPPORTED;
-        if (kind!=XR_XIR_PLACE_NONE && kind!=XR_XIR_PLACE_OBJECT && kind!=XR_XIR_PLACE_CELL && kind!=XR_XIR_PLACE_INDEX && kind!=XR_XIR_PLACE_FIELD) return XR_XIR_CTFE_NOT_SUPPORTED;
+            kind!=XR_XIR_PLACE_OBJECT && !xr_xir_is_cell_root(types,body,ids[0]) && kind!=XR_XIR_PLACE_INDEX && kind!=XR_XIR_PLACE_FIELD) return XR_XIR_CTFE_NOT_SUPPORTED;
+        if (kind!=XR_XIR_PLACE_NONE && kind!=XR_XIR_PLACE_OBJECT && kind!=XR_XIR_PLACE_INDEX && kind!=XR_XIR_PLACE_FIELD) return XR_XIR_CTFE_NOT_SUPPORTED;
         uint32_t root=ids[0],depth=0;
         while (xr_xir_place_kind(body,root)==XR_XIR_PLACE_INDEX || xr_xir_place_kind(body,root)==XR_XIR_PLACE_FIELD) {
 
             if (++depth>body->instruction_count) return XR_XIR_CTFE_BAD_ARTIFACT;
             root=body->instructions[root-body->parameter_count].args[0];
         }
-        if (depth && xr_xir_place_kind(body,root)!=XR_XIR_PLACE_CELL && xr_xir_place_kind(body,root)!=XR_XIR_PLACE_OBJECT) return XR_XIR_CTFE_NOT_SUPPORTED;
-        XrXirCtfeStatus receiver=ctfe_body_type_admit(artifact,xr_xir_operand_type(body,ids[0]),false,summaries);
+        if (depth && !xr_xir_is_cell_root(types,body,root) && xr_xir_place_kind(body,root)!=XR_XIR_PLACE_OBJECT) return XR_XIR_CTFE_NOT_SUPPORTED;
+        XrXirCtfeStatus receiver=ctfe_body_type_admit(artifact,xr_xir_place_type(types,body,ids[0]),false,summaries);
         if (receiver!=XR_XIR_CTFE_OK) return receiver;
     }
-    if (op->op==XR_XIR_CELL_PLACE && !xr_xir_type_is_cell(artifact->module.types,xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
     if (op->op==XR_XIR_OBJECT_PLACE && !xr_xir_type_is_class(artifact->module.types,xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
     XrXirType type=op->type;
     if (xr_xir_op_reads_cell(body,op) || xr_xir_op_writes_cell(body,op) || op->op==XR_XIR_CELL_LOCAL_WRITE)

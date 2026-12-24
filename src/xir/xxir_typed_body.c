@@ -578,7 +578,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
             uint32_t count=row->binding_kind==XR_XIR_TYPED_BINDING_WRITE&&binding.declaration.logical!=XR_XIR_UNIT?1u:0u;
             if(projection->source_argument_count!=count||(count&&(!projection->source_arguments||
                 projection->source_arguments[0]!=row->second_operand)))return body_projection_failure(reason,"typed history projection changed its stored value");
-        } else if(slot&&(row->action.operation==XR_XIR_PLACE_READ||row->action.operation==XR_XIR_PLACE_WRITE||row->action.operation==XR_XIR_CELL_PLACE)) {
+        } else if(slot&&(row->action.operation==XR_XIR_PLACE_READ||row->action.operation==XR_XIR_PLACE_WRITE)) {
             if(projection->operand_operation!=XR_XIR_SLOT_LOAD||projection->operand_immediate!=binding.location||
                 projection->operand_type!=binding.declaration.physical)return body_projection_failure(reason,"typed Cell projection lost its actual slot producer");
         }

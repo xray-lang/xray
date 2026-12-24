@@ -235,7 +235,7 @@ static bool storage_occurrence_definition(StorageOccurrenceQuery *query, Storage
         return true;
     }
     XrXirOp op = row->operations[value.value - row->body->parameter_count].op;
-    if (storage_copy(op) || op == XR_XIR_CELL_PLACE || op == XR_XIR_PLACE_BORROW) {
+    if (storage_copy(op) || op == XR_XIR_PLACE_BORROW) {
         uint32_t instruction = value.value - row->body->parameter_count;
         return storage_occurrence_source(query,
                                          (StorageRead) {row->operations[instruction].source, 0,

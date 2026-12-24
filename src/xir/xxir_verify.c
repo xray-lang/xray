@@ -988,10 +988,11 @@ static XrXirStatus place_write_authority(const XrXirFunction *function,
     for (;;) {
 
         XrXirPlaceKind place = xr_xir_place_kind(function, id);
-        if (place == XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
+        if (place == XR_XIR_PLACE_NONE)
+            return xr_xir_is_cell_root(context->module->types, function, id) ? XR_XIR_OK : XR_XIR_BAD_VALUE;
         const XrXirInstruction *op = &function->instructions[id - function->parameter_count];
         if (place == XR_XIR_PLACE_FIELD) {
-            XrXirType type = xr_xir_operand_type(function, op->args[0]);
+            XrXirType type = xr_xir_place_type(context->module->types, function, op->args[0]);
             const XrXirTypeNode *node = xr_xir_type_node(context->module->types, type);
             if (!node || (!xr_xir_type_is_struct(context->module->types, type) && !xr_xir_type_is_class(context->module->types, type)) ||
                 op->immediate < 0 || (uint64_t)op->immediate > UINT32_MAX) return XR_XIR_BAD_TYPE;
@@ -1014,12 +1015,19 @@ static XrXirStatus role_operand(const XrXirFunction *function, const Graph *grap
         function->operands[op->args[0] + ordinal] : op->args[ordinal];
     XrXirPlaceKind place = xr_xir_place_kind(function, id);
     XrXirOperandRole role = xr_xir_operand_role(op->op, ordinal);
+    const XrXirTypes *types = context->module->types;
+    bool cell = role != XR_XIR_OPERAND_VALUE && xr_xir_is_cell_root(types, function, id);
     /* An object place only starts a path; the identity itself cannot be assigned. */
     if ((role == XR_XIR_OPERAND_VALUE && place != XR_XIR_PLACE_NONE) ||
-        (role == XR_XIR_OPERAND_WRITE && (place == XR_XIR_PLACE_NONE || place == XR_XIR_PLACE_OBJECT))) return XR_XIR_BAD_VALUE;
+        (role == XR_XIR_OPERAND_WRITE && ((place == XR_XIR_PLACE_NONE && !cell) || place == XR_XIR_PLACE_OBJECT)))
+        return XR_XIR_BAD_VALUE;
     if (role == XR_XIR_OPERAND_WRITE) {
         XrXirStatus status = place_write_authority(function, context, id);
         if (status != XR_XIR_OK) return status;
+    }
+    if (cell) {
+        if (xr_xir_place_type(types, function, id) != expected) return XR_XIR_BAD_TYPE;
+        expected = xr_xir_operand_type(function, id);
     }
     return value_use(function, graph, instruction, id, expected);
 }
@@ -1033,19 +1041,12 @@ static XrXirStatus array_uses(const Graph *graph, const XrXirFunction *function,
     const XrXirInstruction *op = &function->instructions[instruction];
     if (op->op == XR_XIR_SLOT_PLACE) return XR_XIR_OK;
     const XrXirTypes *types = context->module->types;
-    XrXirType array = op->type, cell = XR_XIR_UNIT;
-    if (op->op == XR_XIR_CELL_PLACE) {
-        cell = xr_xir_operand_type(function, op->args[0]);
-        if (!xr_xir_type_is_cell(types, cell) || xr_xir_cell_element(types, cell) != array)
-            return XR_XIR_BAD_TYPE;
-    } else if (op->op != XR_XIR_ARRAY_NEW && op->op != XR_XIR_ARRAY_REPEAT && op->op != XR_XIR_ARRAY_WITH_CAPACITY) {
+    XrXirType array = op->type;
+    if (op->op != XR_XIR_ARRAY_NEW && op->op != XR_XIR_ARRAY_REPEAT && op->op != XR_XIR_ARRAY_WITH_CAPACITY) {
         uint32_t receiver = op->op == XR_XIR_ARRAY_SET ? function->operands[op->args[0]] : op->args[0];
-        array = xr_xir_operand_type(function, receiver);
+        array = xr_xir_place_type(types, function, receiver);
         if (!xr_xir_type_is_array(types, array)) return XR_XIR_BAD_TYPE;
     }
-    if (op->op == XR_XIR_CELL_PLACE && (xr_xir_type_is_nominal(types, array) ||
-        xr_xir_type_is_map(types, array) || xr_xir_type_is_set(types, array)))
-        return role_operand(function, graph, context, instruction, 0, cell);
     XrXirType element = xr_xir_array_element(types, array);
     XrXirStatus status = xir_effect_evidence_is_closed(context->module) || context->literal_type_names ?
         xr_xir_compile_type_constraints(&context->remaining, context->module, context->location.function, element, (XrXirConstraint){0}) :
@@ -1063,7 +1064,6 @@ static XrXirStatus array_uses(const Graph *graph, const XrXirFunction *function,
 
     for (uint32_t a = 0; a < count; ++a) {
         XrXirType expected = a ? element : array;
-        if (op->op == XR_XIR_CELL_PLACE) expected = cell;
         if (op->op == XR_XIR_ARRAY_NEW) expected = element;
         if (op->op == XR_XIR_ARRAY_REPEAT) expected = a ? element : XR_XIR_I64;
         if (op->op == XR_XIR_ARRAY_WITH_CAPACITY || (op->op == XR_XIR_ARRAY_RESERVE && a == 1)) expected = XR_XIR_I64;
@@ -1078,8 +1078,9 @@ static XrXirStatus struct_uses(const Graph *graph, const XrXirFunction *function
                               VerifyContext *context, uint32_t instruction) {
     const XrXirInstruction *op = &function->instructions[instruction];
     bool construct = op->op == XR_XIR_STRUCT_NEW, write = op->op == XR_XIR_STRUCT_SET;
-    XrXirType type = construct ? op->type : xr_xir_operand_type(function, op->args[0]);
     const XrXirTypes *types = context->module->types;
+    XrXirType type = construct ? op->type : write ? xr_xir_place_type(types, function, op->args[0]) :
+        xr_xir_operand_type(function, op->args[0]);
     XrXirTypeDescription description = {0};
     XrXirStatus status = xr_xir_compile_type_description(&context->remaining, types, type, &description);
     if (status != XR_XIR_OK) return status;
@@ -1279,7 +1280,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     }
     if (op->op==XR_XIR_BYTE_ARRAY_APPEND || op->op==XR_XIR_BYTE_ARRAY_REPEAT)
         return byte_array_uses(graph,function,context,i);
-    if ((op->op >= XR_XIR_CELL_PLACE && op->op <= XR_XIR_ARRAY_LEN) || op->op == XR_XIR_ARRAY_REPEAT ||
+    if ((op->op >= XR_XIR_SLOT_PLACE && op->op <= XR_XIR_ARRAY_LEN) || op->op == XR_XIR_ARRAY_REPEAT ||
         op->op == XR_XIR_CLASS_ARRAY_SHIFT || (op->op >= XR_XIR_ARRAY_CAPACITY && op->op <= XR_XIR_ARRAY_RESERVE)) {
         XrXirStatus status = array_uses(graph, function, context, i);
         if (status != XR_XIR_OK) return status;

@@ -24,20 +24,20 @@ static XrXirStatus json_map_array_reader_rows(const XrXirModule *module, uint32_
         scan->targets[0] != first + 2 || scan->targets[1] != first + 1 ||
         !json_class_reader_error_exit(body, first, scan)) return XR_XIR_BAD_TYPE;
 
-    const XrXirInstruction *seed = json_array_reader_block(body, first + 2, 9);
+    const XrXirInstruction *seed = json_array_reader_block(body, first + 2, 8);
     if (!seed || seed[0].op != XR_XIR_INVOKE_RESULT || seed[0].type != scan->type ||
         seed[0].immediate != (uint32_t)(scan - body->instructions) ||
         seed[1].op != XR_XIR_CALL || seed[1].type != scan->type ||
         !json_map_array_index_call(module, owner, body, seed + 1, scan->type, XR_XIR_NEVER,
             json_array_reader_id(body, seed), "jsonScalarMapArrayRows") ||
         seed[2].type != array || !json_array_reader_place(types, body, seed + 2) ||
-        seed[5].op != XR_XIR_CONST_INT || seed[5].type != XR_XIR_I64 || seed[5].immediate ||
-        seed[6].op != XR_XIR_ARRAY_LEN || seed[6].type != XR_XIR_I64 || seed[6].args[0] != json_array_reader_id(body, seed + 1) ||
-        !json_array_reader_cell(types, body, seed + 7, seed + 5) ||
-        seed[8].op != XR_XIR_JUMP || seed[8].targets[0] != first + 3) return XR_XIR_BAD_TYPE;
+        seed[4].op != XR_XIR_CONST_INT || seed[4].type != XR_XIR_I64 || seed[4].immediate ||
+        seed[5].op != XR_XIR_ARRAY_LEN || seed[5].type != XR_XIR_I64 || seed[5].args[0] != json_array_reader_id(body, seed + 1) ||
+        !json_array_reader_cell(types, body, seed + 6, seed + 4) ||
+        seed[7].op != XR_XIR_JUMP || seed[7].targets[0] != first + 3) return XR_XIR_BAD_TYPE;
     JsonRecordArrayLoop loop;
-    if (!json_array_reader_loop(body, first + 3, json_array_reader_id(body, seed + 7),
-            json_array_reader_id(body, seed + 6), &loop) || loop.done >= limit) return XR_XIR_BAD_TYPE;
+    if (!json_array_reader_loop(body, first + 3, json_array_reader_id(body, seed + 6),
+            json_array_reader_id(body, seed + 5), &loop) || loop.done >= limit) return XR_XIR_BAD_TYPE;
 
     const XrXirInstruction *row = json_array_reader_block(body, loop.row, 2);
     const char *name = xir_json_indexed_scalar_map_reader_name(types, map);
@@ -61,7 +61,7 @@ static XrXirStatus json_map_array_reader_rows(const XrXirModule *module, uint32_
     const XrXirInstruction *append = json_array_reader_block(body, child, 3);
     if (!append || child + 1 != loop.step || append[0].type != map || append[0].op != XR_XIR_INVOKE_RESULT ||
         append[0].immediate != (uint32_t)(row + 1 - body->instructions) || append[1].op != XR_XIR_ARRAY_PUSH ||
-        append[1].args[0] != json_array_reader_id(body, seed + 4) || append[1].args[1] != json_array_reader_id(body, append) ||
+        append[1].args[0] != json_array_reader_id(body, seed + 3) || append[1].args[1] != json_array_reader_id(body, append) ||
         append[2].op != XR_XIR_JUMP || append[2].targets[0] != loop.step) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *result = &body->instructions[body->blocks[loop.done].first];
     if (result->op != XR_XIR_PLACE_READ || result->type != array ||

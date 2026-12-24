@@ -44,7 +44,7 @@ static XrXirStatus view_root_emit(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
         const XrXirFunction *body=&c->module->functions[location.first];
         const XrXirInstruction *op=&body->instructions[location.second-body->parameter_count];
         steps[count++]=(XrXirViewRootStep){location.first,location.second,op->op,
-            xr_xir_operand_type(body,op->args[0]),op->op==XR_XIR_FIELD_PLACE ? (uint32_t)op->immediate : op->args[1]};
+            xr_xir_place_type(c->module->types,body,op->args[0]),op->op==XR_XIR_FIELD_PLACE ? (uint32_t)op->immediate : op->args[1]};
     }
     count=0;
     for (uint32_t p=context.second;status==XR_XIR_OK && p;p=q->selections.pairs[p-1u].second) {
@@ -179,7 +179,7 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
         if (path>=UINT32_MAX/2u) return XR_XIR_BUDGET;
         return view_root_push(q,site.first,op->args[0],((path+1u)<<1)|(context.first&1u),context.second);
     }
-    case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VIEW_MOVE:case XR_XIR_PLACE_BORROW:case XR_XIR_CELL_PLACE:
+    case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VIEW_MOVE:case XR_XIR_PLACE_BORROW:
     case XR_XIR_OBJECT_PLACE:
         return view_root_push(q,site.first,op->args[0],context.first,context.second);
     case XR_XIR_PLACE_READ:

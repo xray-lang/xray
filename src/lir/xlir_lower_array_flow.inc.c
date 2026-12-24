@@ -43,6 +43,12 @@ static bool lower_array_place_consumer(XrXirOp op, uint32_t a) {
         op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES);
 }
 
+/* The state that holds what VALUE names, when no physical Cell does. */
+static uint32_t lower_receiver_state(const LowerFunction *f, uint32_t value) {
+    if (!f->array_places) return UINT32_MAX;
+    return f->promoted_arrays[value] ? f->cell_for[value] : f->array_places[value];
+}
+
 static bool lower_array_flow_inventory(LowerFunction *f) {
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
@@ -95,14 +101,9 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                     XrXirType payload = xr_xir_cell_element(c->source->types, xr_xir_operand_type(source, value));
                     bool callable = xr_xir_type_is_callable(c->source->types, payload);
                     if (a || (!lower_cell_read(source, op) && op->op != XR_XIR_RELEASE &&
-                        (callable || (!xr_xir_op_writes_cell(source, op) &&
-                            op->op != XR_XIR_STRING_APPEND && op->op != XR_XIR_CELL_PLACE))))
+                        (callable || (op->op != XR_XIR_STRING_APPEND && !lower_array_place_consumer(op->op, a)))))
                         f->promoted_arrays[value] = 0;
                 }
-                if (value < source->parameter_count) continue;
-                const XrXirInstruction *definition = &source->instructions[value - source->parameter_count];
-                if (definition->op == XR_XIR_CELL_PLACE && !lower_array_place_consumer(op->op, a))
-                    f->promoted_arrays[definition->args[0]] = 0;
             }
         }
     }
@@ -224,9 +225,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
             const XrXirInstruction *op = &source->instructions[i];
             uint32_t result = source->parameter_count + i;
             lower_buffer_pointer_inventory(f, op);
-            if (op->op == XR_XIR_CELL_PLACE && f->promoted_arrays[op->args[0]])
-                f->array_places[result] = f->cell_for[op->args[0]];
-            else if (op->op == XR_XIR_LOCAL_UNINIT && lower_array_element(c, op->type))
+            if (op->op == XR_XIR_LOCAL_UNINIT && lower_array_element(c, op->type))
                 f->array_places[result] = f->cell_for[result];
             uint32_t count = lower_read_count(source, op);
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
@@ -245,7 +244,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                 XrXirType type = parameter ? source->parameters[value] : lower_error_operand(c, source, value);
                 if (!lower_managed_type(f->owner, lower_stored_type(f, value, type)) || lower_borrowed_callable(f, value) ||
                     lower_text_binding(c, source, value) || (definition &&
-                    (definition->op == XR_XIR_CELL_PLACE || definition->op == XR_XIR_SLOT_PLACE ||
+                    (definition->op == XR_XIR_SLOT_PLACE ||
                      definition->op == XR_XIR_OBJECT_PLACE || definition->op == XR_XIR_FIELD_PLACE ||
                      definition->op == XR_XIR_LOCAL_NEW || definition->op == XR_XIR_LOCAL_UNINIT ||
                      /* A method that is called at once makes no function value. */
@@ -284,9 +283,10 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
         if (cell != UINT32_MAX && f->value_blocks[value] != block)
             f->use[(size_t)block * f->cell_count + cell] = 1;
     }
-    if (lower_array_place_consumer(op->op, 0)) {
-        uint32_t receiver = lower_operand_at(source, op, 0);
-        uint32_t cell = f->array_places[receiver];
+    /* A read or write of a whole Cell follows its state directly. */
+    if (lower_array_place_consumer(op->op, 0) && !xr_xir_op_reads_cell(source, op) &&
+        !xr_xir_op_writes_cell(source, op)) {
+        uint32_t cell = lower_receiver_state(f, lower_operand_at(source, op, 0));
         if (cell == UINT32_MAX) return;
         size_t at = (size_t)b * f->cell_count + cell;
         bool replaces = op->op == XR_XIR_PLACE_WRITE && (!f->holds || !f->holds[at] || !lower_replaces(f, op));

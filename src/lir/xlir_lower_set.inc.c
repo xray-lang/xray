@@ -23,15 +23,11 @@ static bool lower_set_read(LowerFunction *f,uint32_t block,XrLirValue receiver,X
 static bool lower_set_instruction(LowerFunction *f,uint32_t block,uint32_t index,bool *handled) {
     Lower *c=f->owner;const XrXirInstruction *op=&f->source->instructions[index];
     uint32_t result=f->source->parameter_count+index;*handled=false;
-    if(op->op==XR_XIR_CELL_PLACE || ((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) &&
-        !lower_state_read(f->source,op) && !lower_state_write(f->source,op))) {
+    if((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) &&
+        !lower_state_read(f->source,op) && !lower_state_write(f->source,op)) {
         XrXirType type=op->op==XR_XIR_PLACE_WRITE?xr_xir_operand_type(f->source,op->args[0]):op->type;
         if(!lower_set_type(c,type))return true;
         *handled=true;
-        if(op->op==XR_XIR_CELL_PLACE) {
-            if(f->array_places && f->array_places[result]!=UINT32_MAX)return true;
-            return lower_value(f,op->args[0],&f->values[result]);
-        }
         uint32_t cell=f->array_places?f->array_places[op->args[0]]:UINT32_MAX;
         if(cell!=UINT32_MAX) {
             if(op->op==XR_XIR_PLACE_READ)return lower_managed_copy(f,block,f->current[cell],&f->values[result]);
@@ -60,9 +56,9 @@ static bool lower_set_instruction(LowerFunction *f,uint32_t block,uint32_t index
     case XR_XIR_TO_STRING:operation=XR_LIR_SET_DISPLAY;count=1;break;
     default:return true;
     }
-    if(count && !lower_set_type(c,xr_xir_operand_type(f->source,op->args[0])))return true;
+    if(count && !lower_set_type(c,xr_xir_place_type(c->source->types,f->source,op->args[0])))return true;
     *handled=true;XrLirValue args[2]={{0}},binding={0};bool good=true;
-    uint32_t cell=count && f->array_places?f->array_places[op->args[0]]:UINT32_MAX;
+    uint32_t cell=count?lower_receiver_state(f,op->args[0]):UINT32_MAX;
     bool mutation=operation==XR_LIR_SET_ADD || operation==XR_LIR_SET_REMOVE || operation==XR_LIR_SET_CLEAR;
     if(count) {
         if(mutation && cell!=UINT32_MAX) {

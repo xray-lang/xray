@@ -38,11 +38,8 @@ static bool library_catalog_map_local_set(const XrXirTypes *types, const XrXirFu
     const XrXirInstruction *op, uint32_t receiver) {
     if (op->op != XR_XIR_MAP_SET || receiver < function->parameter_count ||
         receiver - function->parameter_count >= function->instruction_count) return false;
-    const XrXirInstruction *place = &function->instructions[receiver - function->parameter_count];
-    if (place->op != XR_XIR_CELL_PLACE || place->args[0] < function->parameter_count ||
-        place->args[0] - function->parameter_count >= function->instruction_count) return false;
-    const XrXirInstruction *cell = &function->instructions[place->args[0] - function->parameter_count];
-    return xr_xir_op_makes_cell(cell->op) && xr_xir_cell_element(types, cell->type) == place->type;
+    const XrXirInstruction *cell = &function->instructions[receiver - function->parameter_count];
+    return xr_xir_op_makes_cell(cell->op) && xr_xir_type_is_map(types, xr_xir_cell_element(types, cell->type));
 }
 
 static bool library_catalog_record_map(const XrXirTypes *types, const XrXirFunction *function,
@@ -139,7 +136,6 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_PLACE_TAKE:
     case XR_XIR_VALUE_TAKE:
     case XR_XIR_CELL_LOCAL_WRITE:
-    case XR_XIR_CELL_PLACE:
     case XR_XIR_PLACE_BORROW:
     case XR_XIR_FIELD_PLACE:
     case XR_XIR_INDEX_PLACE:
@@ -189,7 +185,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_JSON_DECODE_OBJECT: case XR_XIR_JSON_DECODE_VALUE: case XR_XIR_JSON_PARSE_WITH_REST:
         return true;
     case XR_XIR_HASH_LEN: {
-        XrXirType receiver = xr_xir_operand_type(function, op->args[0]);
+        XrXirType receiver = xr_xir_place_type(module->types, function, op->args[0]);
         return module->linkage_kind == XR_XIR_LIBRARY && op->type == XR_XIR_I64 &&
             (xr_xir_json_object_type(module->types, receiver) ||
              xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL) ||
@@ -197,7 +193,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     }
     case XR_XIR_MAP_INDEX: case XR_XIR_HASH_KEYS: case XR_XIR_HASH_VALUES: {
         if (module->linkage_kind != XR_XIR_LIBRARY) return false;
-        XrXirType receiver = xr_xir_operand_type(function, op->args[0]);
+        XrXirType receiver = xr_xir_place_type(module->types, function, op->args[0]);
         bool boolean = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL);
         bool floating = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_F64);
         XrXirType element = boolean ? XR_XIR_BOOL : floating ? XR_XIR_F64 : XR_XIR_JSON_VALUE;
@@ -216,7 +212,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
         uint32_t id = 0;
         if (op->op != XR_XIR_MAP_NEW) {
             id = op->op == XR_XIR_MAP_SET ? function->operands[op->args[0]] : op->args[0];
-            receiver = xr_xir_operand_type(function, id);
+            receiver = xr_xir_place_type(module->types, function, id);
         }
         bool boolean = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_BOOL);
         bool floating = xr_xir_json_string_map_type(module->types, receiver, XR_XIR_F64);

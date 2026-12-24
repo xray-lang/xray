@@ -21,25 +21,28 @@ static void array_stage_immutable_slot(XirArrayMetadataFixture *f) {
     f->init[1] = (XrXirInstruction){XR_XIR_SLOT_INIT, XR_XIR_UNIT, {0}, {0}, 0, {0}};
     f->init[2] = (XrXirInstruction){XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}};
     f->blocks[0].count = 3; f->functions[0].instruction_count = 3;
-    f->ops[6] = (XrXirInstruction){XR_XIR_SLOT_PLACE, array, {0}, {0}, 0, {0}};
-    f->ops[7] = (XrXirInstruction){XR_XIR_PLACE_READ, array, {6}, {0}, 0, {0}};
+    f->ops[5] = (XrXirInstruction){XR_XIR_SLOT_PLACE, array, {0}, {0}, 0, {0}};
+    f->ops[10] = (XrXirInstruction){XR_XIR_PLACE_READ, array, {5}, {0}, 0, {0}};
 }
 
 static void array_stage_slot_place(void) {
     XirArrayMetadataFixture f; xir_array_metadata_init(&f); array_stage_immutable_slot(&f);
     XrXirCompileContext context = stage_context_default();
     CHECK(xir_fixture_verify(&context, &f.module, NULL) == XR_XIR_OK);
-    CHECK(xr_xir_place_kind(&f.functions[1], 6) == XR_XIR_PLACE_SLOT);
-    CHECK(xr_xir_place_kind(&f.functions[1], 7) == XR_XIR_PLACE_NONE);
+    CHECK(xr_xir_place_kind(&f.functions[1], 5) == XR_XIR_PLACE_SLOT);
+    CHECK(xr_xir_place_kind(&f.functions[1], 10) == XR_XIR_PLACE_NONE);
 }
 
 static void array_stage_layout(void) {
     XirArrayMetadataFixture f; xir_array_metadata_init(&f);
     CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
     CHECK(xr_xir_place_kind(&f.functions[1], 3) == XR_XIR_PLACE_LOCAL);
-    CHECK(xr_xir_place_kind(&f.functions[1], 5) == XR_XIR_PLACE_CELL);
-    CHECK(xr_xir_place_kind(&f.functions[1], 6) == XR_XIR_PLACE_NONE);
-    CHECK(xr_xir_place_kind(&f.functions[1], 7) == XR_XIR_PLACE_CELL);
+    for (uint32_t cell = 4; cell <= 5; ++cell) {
+        CHECK(xr_xir_place_kind(&f.functions[1], cell) == XR_XIR_PLACE_NONE);
+        CHECK(xr_xir_is_cell_root(&f.types, &f.functions[1], cell));
+        CHECK(xr_xir_place_type(&f.types, &f.functions[1], cell) == (XrXirType) 256);
+    }
+    CHECK(!xr_xir_is_cell_root(&f.types, &f.functions[1], 3));
     array_stage_slot_place();
     CHECK(xr_xir_place_kind(&f.functions[1], UINT32_MAX) == XR_XIR_PLACE_NONE);
     CHECK(xr_xir_place_kind(&f.functions[2], 0) == XR_XIR_PLACE_NONE);
@@ -112,44 +115,44 @@ static void array_stage_attacks(void) {
         XirArrayMetadataFixture f; xir_array_metadata_init(&f);
         XrXirType array = (XrXirType) 256;
         if (attack == 0) f.ops[2].type = XR_XIR_STRING;
-        if (attack == 1) f.ops[5].type = (XrXirType) 257;
-        if (attack == 2) f.ops[5].args[0] = 2;
-        if (attack == 3) f.ops[6].immediate = 1;
-        if (attack == 4) f.ops[6].type = (XrXirType) 258;
-        if (attack == 5) f.ops[9].args[1] = 2;
+        if (attack == 1) f.ops[4].type = array;
+        if (attack == 2) f.ops[4].args[0] = 3;
+        if (attack == 3) f.ops[5].immediate = 1;
+        if (attack == 4) f.ops[5].type = (XrXirType) 258;
+        if (attack == 5) f.ops[7].args[1] = 2;
         if (attack == 6) f.ops[2].args[0] = 1;
-        if (attack == 7) f.ops[9].args[0] = 1;
+        if (attack == 7) f.ops[7].args[0] = 1;
         if (attack == 8) f.functions[1].operand_count = 6;
         if (attack == 9) f.operands[2] = 2;
         if (attack == 10) f.operands[0] = 5;
-        if (attack == 11) f.ops[11].args[0] = 2;
-        if (attack == 12) f.ops[7] = (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 0, {0}};
-        if (attack == 13) f.ops[8].type = XR_XIR_BOOL;
+        if (attack == 11) f.ops[9].args[0] = 2;
+        if (attack == 12) f.ops[5] = (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 0, {0}};
+        if (attack == 13) f.ops[6].type = XR_XIR_BOOL;
         if (attack == 14) f.operands[4] = 2;
         if (attack == 15) f.ops[5].targets[0] = 1;
-        if (attack == 16) f.ops[13].args[1] = 1;
-        if (attack == 17) { array_stage_immutable_slot(&f); f.operands[2] = 6; }
-        if (attack == 18) f.ops[11] = (XrXirInstruction) {XR_XIR_COPY, array, {5}, {0}, 0, {0}};
-        if (attack == 19) f.ops[11] = (XrXirInstruction) {XR_XIR_PLACE_READ, array, {2}, {0}, 0, {0}};
-        if (attack == 20) f.ops[11] = (XrXirInstruction) {XR_XIR_SLOT_STORE, XR_XIR_UNIT, {6}, {0}, 0, {0}};
+        if (attack == 16) f.ops[11].args[1] = 1;
+        if (attack == 17) { array_stage_immutable_slot(&f); f.operands[2] = 5; }
+        if (attack == 18) f.ops[9] = (XrXirInstruction) {XR_XIR_COPY, array, {3}, {0}, 0, {0}};
+        if (attack == 19) f.ops[9] = (XrXirInstruction) {XR_XIR_PLACE_READ, array, {2}, {0}, 0, {0}};
+        if (attack == 20) f.ops[9] = (XrXirInstruction) {XR_XIR_SLOT_STORE, XR_XIR_UNIT, {5}, {0}, 0, {0}};
         if (attack == 21) {
-            f.ops[13] = (XrXirInstruction) {XR_XIR_LOCAL_NEW, XR_XIR_I64, {0}, {0}, 0, {0}};
-            f.ops[14].args[0] = 0;
+            f.ops[11] = (XrXirInstruction) {XR_XIR_LOCAL_NEW, XR_XIR_I64, {0}, {0}, 0, {0}};
+            f.ops[12].args[0] = 0;
             XrXirArtifact *valid = NULL;
             CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
             CHECK(xir_fixture_check(&stage_context, &f.module, &valid, NULL) == XR_XIR_OK && valid);
             xr_xir_compile_artifact_free(valid);
-            f.ops[14].args[0] = 13;
+            f.ops[12].args[0] = 11;
         }
-        if (attack == 22) f.ops[11] = (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {4, 5}, {0}, 0, {0}};
-        if (attack == 23) f.ops[11] = (XrXirInstruction) {XR_XIR_LOCAL_NEW, array, {7}, {0}, 0, {0}};
+        if (attack == 22) f.ops[9] = (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {4, 3}, {0}, 0, {0}};
+        if (attack == 23) f.ops[9] = (XrXirInstruction) {XR_XIR_LOCAL_NEW, array, {3}, {0}, 0, {0}};
         if (attack == 24 || attack == 25) {
-            f.functions[1].operand_count = 6; f.operands[5] = 5;
-            f.ops[11] = (XrXirInstruction) {attack == 24 ? XR_XIR_CALL : XR_XIR_FUNCTION_REF,
+            f.functions[1].operand_count = 6; f.operands[5] = 3;
+            f.ops[9] = (XrXirInstruction) {attack == 24 ? XR_XIR_CALL : XR_XIR_FUNCTION_REF,
                 attack == 24 ? XR_XIR_I64 : (XrXirType) 258, {5, 1}, {0}, 2, {0}};
         }
-        if (attack == 26) f.operands[4] = 12;
-        if (attack == 27) f.ops[8].args[1] = UINT32_MAX;
+        if (attack == 26) f.operands[4] = 10;
+        if (attack == 27) f.ops[6].args[1] = UINT32_MAX;
         if (attack == 28) f.ops[2].immediate = 1;
         if (attack == 29) f.init[0].args[0] = 1;
         XrXirStatus status = xir_fixture_verify(&stage_context, &f.module, NULL);
@@ -159,9 +162,9 @@ static void array_stage_attacks(void) {
         CHECK(xir_fixture_check(&stage_context, &f.module, &artifact, NULL) != XR_XIR_OK && !artifact);
     }
     XirArrayMetadataFixture f; xir_array_metadata_init(&f);
-    f.operands[2] = 7; /* The shared Cell projection remains a writable receiver. */
+    f.operands[2] = 5; /* The Cell of the slot is a writable receiver itself. */
     CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
-    f.ops[9].args[0] = 2; /* Ordinary values remain readable snapshots. */
+    f.ops[7].args[0] = 2; /* Ordinary values remain readable snapshots. */
     CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
     array_stage_immutable_slot(&f); f.operands[2] = 3;
     CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
@@ -169,22 +172,21 @@ static void array_stage_attacks(void) {
 
 static void array_phi_place_rejection(void) {
     XirArrayMetadataFixture f; xir_array_metadata_init(&f);
-    XrXirBlock blocks[] = {{.count=5}, {.first=5,.count=1}, {.first=6,.count=1}, {.first=7,.count=3}};
+    XrXirBlock blocks[] = {{.count=4}, {.first=4,.count=1}, {.first=5,.count=1}, {.first=6,.count=3}};
     f.ops[0] = (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 1, {0}};
     f.ops[1] = (XrXirInstruction) {XR_XIR_ARRAY_NEW, (XrXirType) 256, {0}, {0}, 0, {0}};
-    f.ops[2] = (XrXirInstruction) {XR_XIR_CELL_NEW, (XrXirType) 257, {1}, {0}, 0, {0}};
-    f.ops[3] = (XrXirInstruction) {XR_XIR_CELL_PLACE, (XrXirType) 256, {2}, {0}, 0, {0}};
-    f.ops[4] = (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {0}, {1, 2}, 0, {0}};
-    f.ops[5] = (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {3}, 0, {0}};
-    f.ops[6] = f.ops[5];
-    f.ops[7] = (XrXirInstruction) {XR_XIR_PHI, (XrXirType) 256, {0, 4}, {0}, 0, {0}};
-    f.ops[8] = (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {7}, {0}, 0, {0}};
-    f.ops[9] = (XrXirInstruction) {XR_XIR_RETURN, XR_XIR_UNIT, {8}, {0}, 0, {0}};
+    f.ops[2] = (XrXirInstruction) {XR_XIR_LOCAL_NEW, (XrXirType) 256, {1}, {0}, 0, {0}};
+    f.ops[3] = (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {0}, {1, 2}, 0, {0}};
+    f.ops[4] = (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {3}, 0, {0}};
+    f.ops[5] = f.ops[4];
+    f.ops[6] = (XrXirInstruction) {XR_XIR_PHI, (XrXirType) 256, {0, 4}, {0}, 0, {0}};
+    f.ops[7] = (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {6}, {0}, 0, {0}};
+    f.ops[8] = (XrXirInstruction) {XR_XIR_RETURN, XR_XIR_UNIT, {7}, {0}, 0, {0}};
     f.functions[1].blocks = blocks; f.functions[1].block_count = 4;
-    f.functions[1].instruction_count = 10; f.functions[1].operand_count = 4;
+    f.functions[1].instruction_count = 9; f.functions[1].operand_count = 4;
     f.operands[0] = 1; f.operands[1] = 1; f.operands[2] = 2; f.operands[3] = 1;
     CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
-    f.operands[1] = 3;
+    f.operands[1] = 2;
     CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_BAD_VALUE);
 }
 

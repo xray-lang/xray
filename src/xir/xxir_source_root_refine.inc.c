@@ -128,7 +128,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: return source_root_cell(ctx,f,i,changed);
     case XR_XIR_VALUE_TAKE:
         type = source_root_operand(ctx,f,op->args[0]); break;
-    case XR_XIR_PLACE_TAKE: case XR_XIR_CELL_PLACE:
+    case XR_XIR_PLACE_TAKE:
         type = xr_xir_cell_element(&ctx->types,source_root_operand(ctx,f,op->args[0])); break;
     case XR_XIR_NULLABLE_SOME: {
         XrXirTypeNode nullable = *xr_xir_type_node(&ctx->types,op->type);
@@ -149,7 +149,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     case XR_XIR_ARRAY_RESERVE:
         type = source_root_operand(ctx,f,op->args[0]); break;
     case XR_XIR_ARRAY_GET:
-        type = xr_xir_array_element(&ctx->types,source_root_operand(ctx,f,op->args[0])); break;
+        type = xr_xir_array_element(&ctx->types,xr_xir_place_type(&ctx->types,body,op->args[0])); break;
     case XR_XIR_TUPLE_NEW: return source_root_tuple(ctx,f,i,changed);
     case XR_XIR_TUPLE_FIELD: {
         XrXirStatus status=op->immediate<0||op->immediate>UINT32_MAX?XR_XIR_BAD_STRUCTURE:
@@ -201,7 +201,7 @@ static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i)
     XrXirInstruction *op = (XrXirInstruction *)ctx->functions[f].instructions + i;
     switch (op->op) {
     case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF: case XR_XIR_COPY: case XR_XIR_FUNCTION_WEAKEN:
-    case XR_XIR_PHI: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: case XR_XIR_CELL_PLACE:
+    case XR_XIR_PHI: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE:
     case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_UNWRAP:
     case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_GET:
     case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE: case XR_XIR_ARRAY_RESERVE:

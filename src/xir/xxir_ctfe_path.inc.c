@@ -19,7 +19,7 @@ static XrXirCtfeStatus ctfe_index_path_build(ScalarRun *run,const XrXirInstructi
         if (count>=run->layout->path_count) return XR_XIR_CTFE_BAD_ARTIFACT;
         ++count;id=run->function->instructions[id-run->function->parameter_count].args[0];
     }
-    if (xr_xir_place_kind(run->function,id)!=XR_XIR_PLACE_CELL && xr_xir_place_kind(run->function,id)!=XR_XIR_PLACE_OBJECT) return XR_XIR_CTFE_NOT_SUPPORTED;
+    if (!xr_xir_is_cell_root(run->module->types,run->function,id) && xr_xir_place_kind(run->function,id)!=XR_XIR_PLACE_OBJECT) return XR_XIR_CTFE_NOT_SUPPORTED;
     if (!count) { *root=id;*path=(XrXirValuePath){0};return XR_XIR_CTFE_OK; }
     uint64_t bytes=(uint64_t)count*sizeof(XrXirValuePathStep);
     if (bytes>SIZE_MAX || bytes>ctfe_frame_spare(state)) return XR_XIR_CTFE_FRAME_LIMIT;
@@ -28,14 +28,19 @@ static XrXirCtfeStatus ctfe_index_path_build(ScalarRun *run,const XrXirInstructi
     if (status!=XR_XIR_CTFE_OK) return status;
     XrXirValuePathStep *steps=memory;uint32_t next=count;*root=id;id=ids[0];
     if (final) steps[--next]=(XrXirValuePathStep){op->op==XR_XIR_STRUCT_SET?XR_XIR_PATH_FIELD:XR_XIR_PATH_INDEX,
-        xr_xir_operand_type(run->function,id),op->op==XR_XIR_STRUCT_SET?op->immediate:ctfe_array_operand(run,ids[1]).payload};
+        xr_xir_place_type(run->module->types,run->function,id),op->op==XR_XIR_STRUCT_SET?op->immediate:ctfe_array_operand(run,ids[1]).payload};
     while (next) {
         const XrXirInstruction *projection=&run->function->instructions[id-run->function->parameter_count];
         steps[--next]=(XrXirValuePathStep){projection->op==XR_XIR_FIELD_PLACE?XR_XIR_PATH_FIELD:XR_XIR_PATH_INDEX,
-            xr_xir_operand_type(run->function,projection->args[0]),projection->op==XR_XIR_FIELD_PLACE?projection->immediate:ctfe_array_operand(run,projection->args[1]).payload};
+            xr_xir_place_type(run->module->types,run->function,projection->args[0]),projection->op==XR_XIR_FIELD_PLACE?projection->immediate:ctfe_array_operand(run,projection->args[1]).payload};
         id=projection->args[0];
     }
     *path=(XrXirValuePath){steps,count};return XR_XIR_CTFE_OK;
+}
+/* The object of an object place, or the Cell that a path starts from. */
+static XrXirValue ctfe_root_operand(const ScalarRun *run,uint32_t root) {
+    return ctfe_array_operand(run,xr_xir_place_kind(run->function,root)==XR_XIR_PLACE_OBJECT ?
+        run->function->instructions[root-run->function->parameter_count].args[0] : root);
 }
 static XrXirCtfeStatus ctfe_index_path_preflight(ScalarRun *run,CtfeOwnedState *state,
     const XrXirValue *root,const XrXirValuePath *path,bool mutate,XrXirValue *target) {
@@ -87,13 +92,13 @@ static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwned
     if (status!=XR_XIR_CTFE_OK) return status;
     CtfeOwnedState bounded=*state;bounded.frame_spare-=(uint64_t)path.count*sizeof(*path.steps);
     XrXirValueAdmission admission=ctfe_value_admission(&bounded);
-    const XrXirInstruction *root_op=&run->function->instructions[root_id-run->function->parameter_count];
-    XrXirValue cell=ctfe_array_operand(run,root_op->args[0]),root={0},target={0},result={0};
+    bool object=xr_xir_place_kind(run->function,root_id)==XR_XIR_PLACE_OBJECT;
+    XrXirValue cell=ctfe_root_operand(run,root_id),root={0},target={0},result={0};
     XrXirValuePlace place={0};XrXirFaultDetail fault={0};XrXirCellLoan object_loan={0};bool held=false;
     bool mutate=op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_PUSH || op->op==XR_XIR_PLACE_WRITE || op->op==XR_XIR_STRUCT_SET;
-    bool object=root_op->op==XR_XIR_OBJECT_PLACE,projected=!object && xr_xir_cell_is_projection(&cell);
+    bool projected=!object && xr_xir_cell_is_projection(&cell);
     if (!object && !xr_xir_cell_in_domain(&cell,state->domain)) { status=XR_XIR_CTFE_BAD_ARTIFACT;goto done; }
-    status=ctfe_value_type_admit(run,&bounded,root_op->type);if (status!=XR_XIR_CTFE_OK) goto done;
+    status=ctfe_value_type_admit(run,&bounded,xr_xir_place_type(run->module->types,run->function,root_id));if (status!=XR_XIR_CTFE_OK) goto done;
     if (object) root=cell;
     else if (projected) {
         status=ctfe_projection_access_admit(&bounded,&cell,path.count);if (status!=XR_XIR_CTFE_OK) goto done;

@@ -86,7 +86,7 @@ typedef struct SourceComptimeTupleFrame {
     bool owned;
     bool nullable,array;
     int64_t capacity;
-    SourceValue store,place;
+    SourceValue store;
     bool nominal,enumeration;
     uint32_t variant;
 } SourceComptimeTupleFrame;
@@ -196,7 +196,7 @@ static bool source_comptime_constant(SourceContext *ctx,SourceNode *node,
                 if(status!=XR_XIR_OK) {ok=source_fail(ctx,node,status,"comptime Tuple shape receiving failed");break;}
                 if(!source_copy_bytes(ctx,node,fields,shape.fields,(size_t)count*sizeof(*fields))) {ok=false;break;}
             }
-            stack[depth++]=(SourceComptimeTupleFrame){current,target,fields,payloads,count,0,0,current_owned,nullable,array,reserved,{0},{0},nominal,enumeration,variant};
+            stack[depth++]=(SourceComptimeTupleFrame){current,target,fields,payloads,count,0,0,current_owned,nullable,array,reserved,{0},nominal,enumeration,variant};
             current=(XrXirValue){0};current_owned=false;
             if (array && !source_comptime_array_begin(ctx,&stack[depth-1])) { ok=false;break; }
         } else {
@@ -212,7 +212,7 @@ receive_parent:
             SourceComptimeTupleFrame *frame=&stack[depth-1];
             if (frame->next) {
                 if (frame->array) {
-                    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,{frame->place.id,result.id},{0},0,{0}},NULL)) { ok=false;goto done; }
+                    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,{frame->store.id,result.id},{0},0,{0}},NULL)) { ok=false;goto done; }
                 } else if (frame->nominal) frame->payloads[frame->payload++]=result;
                 else frame->payloads[frame->next-1]=result;
             }

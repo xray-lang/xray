@@ -15,7 +15,7 @@ static XrXirStatus byte_array_uses(const Graph *graph,const XrXirFunction *funct
     const XrXirTypes *types=context->module->types;
     bool repeat=op->op==XR_XIR_BYTE_ARRAY_REPEAT;
     /* An append edits its receiver place. A repeat produces a new value. */
-    XrXirType array=repeat ? op->type : xr_xir_operand_type(function,op->args[0]);
+    XrXirType array=repeat ? op->type : xr_xir_place_type(types,function,op->args[0]);
     if (!xr_xir_type_is_array(types,array) || xr_xir_array_element(types,array)!=XR_XIR_U8 ||
         (!repeat && op->type!=XR_XIR_UNIT)) return XR_XIR_BAD_TYPE;
     if (op->immediate || op->targets[0] || op->targets[1] ||

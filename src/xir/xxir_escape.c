@@ -216,7 +216,7 @@ static bool escape_alias(XirEscape *owner, uint32_t f, uint32_t i, const XrXirIn
     uint32_t result = body->parameter_count + i;
     switch (op->op) {
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_FUNCTION_WEAKEN:
-    case XR_XIR_VALUE_TAKE: case XR_XIR_CELL_PLACE:
+    case XR_XIR_VALUE_TAKE:
         return escape_value_edge(owner, f, op->args[0], result);
     case XR_XIR_PHI:
         for (uint32_t a = 1; a < op->args[1]; a += 2)

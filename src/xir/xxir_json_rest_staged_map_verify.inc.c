@@ -118,14 +118,14 @@ static XrXirStatus json_rest_indexed_map_fields(JsonRestMatrixProof *proof, cons
     uint32_t start = json_class_reader_block(body, seed_point);
     if (start >= body->block_count) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *jump = json_class_reader_end(body, start);
-    if (!jump || jump - seed != 4 || seed->type != output->type ||
+    if (!jump || jump - seed != 3 || seed->type != output->type ||
         !json_collection_reader_place(types, body, seed, XR_XIR_MAP_NEW) ||
         zero->op != XR_XIR_CONST_INT || zero->type != XR_XIR_I64 || zero->immediate ||
         length->op != XR_XIR_ARRAY_LEN || length->type != XR_XIR_I64 ||
-        !json_array_reader_cell(types, body, seed + 3, zero) || jump->op != XR_XIR_JUMP || jump->targets[0] != start + 1)
+        !json_array_reader_cell(types, body, seed + 2, zero) || jump->op != XR_XIR_JUMP || jump->targets[0] != start + 1)
         return XR_XIR_BAD_TYPE;
     JsonRecordArrayLoop publish;
-    if (!json_array_reader_loop(body, start + 1, json_array_reader_id(body, seed + 3),
+    if (!json_array_reader_loop(body, start + 1, json_array_reader_id(body, seed + 2),
             json_array_reader_id(body, length), &publish) || publish.row >= publish.step ||
         body->blocks[publish.done].first != point) return XR_XIR_BAD_TYPE;
     const XrXirBlock *row = &body->blocks[publish.row];
@@ -165,7 +165,7 @@ static XrXirStatus json_rest_indexed_map_fields(JsonRestMatrixProof *proof, cons
     const XrXirInstruction *capture = prepare_end - 2;
     if (capture->op != XR_XIR_TUPLE_NEW || capture->type != replay->type ||
         !json_array_reader_arguments(body, capture, tuple->parameter_count) || prepare_end[-1].op != XR_XIR_ARRAY_PUSH ||
-        prepare_end[-1].args[0] != json_array_reader_id(body, staging + 1) ||
+        prepare_end[-1].args[0] != json_array_reader_id(body, staging) ||
         prepare_end[-1].args[1] != json_array_reader_id(body, capture) ||
         prepare_end->op != XR_XIR_JUMP || prepare_end->targets[0] != prepare.step) return XR_XIR_BAD_TYPE;
 
@@ -173,7 +173,7 @@ static XrXirStatus json_rest_indexed_map_fields(JsonRestMatrixProof *proof, cons
     if (!publish_end || publish_end - body->instructions < 4) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *record = publish_end - 4;
     if (record->op != XR_XIR_STRUCT_NEW || record->type != schema ||
-        !json_map_reader_publish(types, body, record, published_keys, publish.index, json_array_reader_id(body, seed + 2)) ||
+        !json_map_reader_publish(types, body, record, published_keys, publish.index, json_array_reader_id(body, seed + 1)) ||
         publish_end->op != XR_XIR_JUMP || publish_end->targets[0] != publish.step) return XR_XIR_BAD_TYPE;
 
     status = json_rest_array_stage_flow(proof, entries + 1, prepare);
