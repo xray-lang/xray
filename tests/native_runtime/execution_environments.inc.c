@@ -109,11 +109,11 @@ static void environment_submit_swapped(void *context) {
     ++call->after;
 }
 
-/* A genuine owner and entry still need a Sendable signature when an opaque
- * formal is forwarded. A plain function returned by a host is insufficient. */
+/* A genuine owner and entry still need a Sendable signature. A plain function
+ * returned by a host is insufficient. */
 static void environment_forward_plain(void *context) {
     EnvironmentCall *call = context;
-    const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FORWARDED_FUNCTION, .as.function=&call->escaped[1]};
+    const XrtTaskArgument argument = {.kind=XRT_TASK_ARGUMENT_FUNCTION, .as.function=&call->escaped[1]};
     if (!xrt_native_task_spawn_arguments_status(unexpected_worker, &argument, 1, 1, NULL, 0)) return;
     ++call->after;
 }
