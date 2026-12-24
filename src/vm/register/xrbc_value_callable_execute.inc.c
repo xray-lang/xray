@@ -147,8 +147,8 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
         child->formals[p]=(RbcFormal){.bytes=(uint8_t *)bytes};
     }
     if (target->state_capture) {
-        if (environment || !target->parameter_count) return XRT_MANAGED_ARGUMENT;
-        XrRbcRegister *output=rbc_value_register(stack,child,child->code->parameters[target->parameter_count-1]);
+        if (environment || !child->code->parameter_count) return XRT_MANAGED_ARGUMENT;
+        XrRbcRegister *output=rbc_value_register(stack,child,child->code->parameters[child->code->parameter_count-1]);
         if (!output) return XRT_MANAGED_ARGUMENT;
         output->state=rbc_value_function_module_state(target,call);
         if (!output->state) return XRT_MANAGED_ARGUMENT;
