@@ -205,16 +205,16 @@ RBC_VALUE_STEP(array_equal) {
 RBC_VALUE_STEP(slice) {
     return rbc_value_step_done(stack, rbc_value_slice_step(module, stack, activation, *access, source), pc, source);
 }
+/* A Map that fails ends the program. A cancelled wait puts a lent value back
+ * here while its own status is still pending. */
 RBC_VALUE_STEP(map) {
-    return rbc_value_step_checked(stack, rbc_value_map_step(module, stack, activation, *access, source), pc, source);
+    return rbc_value_step_done(stack, rbc_value_map_step(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(map_literal) {
-    return rbc_value_step_checked(stack, rbc_value_map_literal(module, stack, activation, *access, source), pc, source);
+    return rbc_value_step_done(stack, rbc_value_map_literal(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(set) {
-    XrtManagedStatus status = rbc_value_set_step(module, stack, activation, *access, source);
-    return access->index == XR_LIR_SET_DISPLAY ? rbc_value_step_checked(stack, status, pc, source) :
-        rbc_value_step_done(stack, status, pc, source);
+    return rbc_value_step_done(stack, rbc_value_set_step(module, stack, activation, *access, source), pc, source);
 }
 
 /* Strings. */

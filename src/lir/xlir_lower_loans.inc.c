@@ -88,5 +88,6 @@ static bool lower_loans_close(LowerFunction *f, uint32_t b, const XrXirInstructi
         if (edges) f->hosts[cell] = (LowerPathRoot){0};
         f->loans[cell] = f->values[value] = (XrLirValue){0};
     }
+    if (edges) f->key_count = 0;
     return true;
 }

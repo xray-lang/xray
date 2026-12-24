@@ -18,7 +18,7 @@ static bool lower_literal(const LowerFunction *f, uint32_t id) {
         f->source->instructions[id - f->source->parameter_count].op == XR_XIR_CONST_STRING;
 }
 
-static bool lower_literal_value(LowerFunction *f, uint32_t id, XrLirValue *out) {
+static bool lower_literal_value(LowerFunction *f, XrLirBlock block, uint32_t id, XrLirValue *out) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[id - f->source->parameter_count];
     const XrXirLiteral *input = &c->source->declarations->literals[op->immediate];
@@ -26,7 +26,7 @@ static bool lower_literal_value(LowerFunction *f, uint32_t id, XrLirValue *out) 
     if (!lower_build(c, xr_lir_add_literal(c->module, input->bytes, input->length, &literal))) return false;
     const XrLirInstruction owned = {.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING, .bits=literal.id,
         .source=lower_source(c)};
-    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[c->block], &owned, out));
+    return lower_build(c, xr_lir_emit_value(c->module, block, &owned, out));
 }
 
 /* Whether a Checked value or a state of this block stands for ID. */

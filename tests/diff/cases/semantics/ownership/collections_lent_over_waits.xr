@@ -1,0 +1,78 @@
+// A call that waits keeps what it took by reference in the place of its caller,
+// also when the task ends before the call does.
+import time
+
+fn number(rows: ref Map<string, i64>, key: string) -> () {
+    time.sleep(1)
+    rows[key] = 1
+    time.sleep(1)
+    rows[key + "2"] = 2
+}
+fn text(rows: ref Map<string, string>, key: string) -> () {
+    time.sleep(1)
+    rows[key] = key
+    time.sleep(1)
+    rows[key + "2"] = key + "."
+}
+fn json(rows: ref JSON.Object, key: string) -> () {
+    time.sleep(1)
+    rows[key] = key
+    time.sleep(1)
+    rows[key + "2"] = key
+}
+fn item(items: ref Set<i64>, value: i64) -> () {
+    time.sleep(1)
+    items.add(value)
+    time.sleep(1)
+    items.add(value + 1)
+}
+fn word(value: ref string) -> () {
+    time.sleep(1)
+    value = value + "x"
+    time.sleep(1)
+    value = value + "y"
+}
+fn both(texts: ref Map<string, string>, object: ref JSON.Object) -> () {
+    texts["both"] = "1"
+    object["both"] = "1"
+    text(ref texts, "in")
+    json(ref object, "in")
+}
+fn forever(texts: ref Map<string, string>, object: ref JSON.Object) -> () {
+    defer { print("left", len(texts) > 0, len(object) > 0) }
+    for (i in 0..1000000) {
+        texts["k${i % 7}"] = "v${i}"
+        object["k${i % 5}"] = "v${i}"
+        time.sleep(1)
+    }
+}
+fn holds() -> () {
+    var texts: Map<string, string> = {}
+    var object: JSON.Object = {}
+    defer { print("ended", len(texts) > 0, len(object) > 0) }
+    forever(ref texts, ref object)
+}
+
+fn main() -> () {
+    var counts: Map<string, i64> = {}
+    number(ref counts, "a")
+    print(len(counts), counts["a2"])
+    var items: Set<i64> = Set([1])
+    item(ref items, 5)
+    print(len(items), items.contains(6))
+    var value = "t"
+    word(ref value)
+    print(value)
+    var texts: Map<string, string> = {}
+    var object: JSON.Object = {}
+    text(ref texts, "a")
+    json(ref object, "a")
+    const before = texts
+    both(ref texts, ref object)
+    print(len(texts), texts["in2"], len(before), try! JSON.stringify(object))
+    var task = go holds()
+    time.sleep(20)
+    task.cancel()
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+main()

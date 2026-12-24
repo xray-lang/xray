@@ -1,0 +1,77 @@
+// A call that throws leaves a Map that it took by reference as it was edited.
+enum Full { Full }
+
+struct Row {
+    name: string
+    count: i64
+}
+
+fn putJson(rows: ref JSON.Object, key: string, value: JSON.Value) throws(Full) -> i64 {
+    rows[key] = value
+    if (len(rows) > 2) { throw Full.Full }
+    return len(rows)
+}
+fn putText(rows: ref Map<string, string>, key: string) throws(Full) -> () {
+    rows[key] = key + "!"
+    if (len(rows) > 2) { throw Full.Full }
+}
+fn putCount(rows: ref Map<string, i64>, key: string) throws(Full) -> () {
+    rows[key] = len(rows)
+    if (len(rows) > 2) { throw Full.Full }
+}
+fn putRow(rows: ref Map<string, Row>, key: string, count: i64) throws(Full) -> Row {
+    rows[key] = Row{name: key, count: count}
+    if (count > 2) { throw Full.Full }
+    return rows[key]
+}
+fn add(items: ref Set<i64>, item: i64) throws(Full) -> () {
+    items.add(item)
+    if (len(items) > 2) { throw Full.Full }
+}
+
+class Holder {
+    object: JSON.Object
+    init(object: JSON.Object) { this.object = object }
+}
+var moduleObject: JSON.Object = {"m": 1}
+
+fn main() -> () {
+    var object: JSON.Object = {}
+    try {
+        print(putJson(ref object, "a", 1))
+        print(putJson(ref object, "b", 2))
+        print(putJson(ref object, "c", 3))
+    } catch (e: Full) { print("full", len(object)) }
+    print(try! JSON.stringify(object))
+
+    var texts: Map<string, string> = {}
+    try {
+        for (i in 0..5) { putText(ref texts, "k${i}") }
+    } catch (e: Full) { print("full", len(texts), texts["k2"]) }
+
+    var counts: Map<string, i64> = {}
+    try {
+        for (i in 0..5) { putCount(ref counts, "k${i}") }
+    } catch (e: Full) { print("full", len(counts), counts["k2"]) }
+
+    var items: Set<i64> = Set([4])
+    try {
+        for (i in 0..5) { add(ref items, i) }
+    } catch (e: Full) { print("full", len(items), items.contains(1)) }
+
+    var rows: Map<string, Row> = {}
+    print(try! putRow(ref rows, "w", 1).name)
+    const before = rows
+    try {
+        print(putRow(ref rows, "x", 3).name)
+    } catch (e: Full) { print("full", len(rows), rows["x"].count, len(before)) }
+
+    const holder = Holder({"z": 0})
+    try {
+        putJson(ref holder.object, "a", 1)
+        putJson(ref moduleObject, "a", 1)
+        putJson(ref moduleObject, "b", 1)
+    } catch (e: Full) { print("full") }
+    print(try! JSON.stringify(holder.object), try! JSON.stringify(moduleObject))
+}
+main()

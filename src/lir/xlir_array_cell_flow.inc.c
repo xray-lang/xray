@@ -14,14 +14,14 @@
  *   expects it.
  */
 enum { LIR_ARRAY_CELL_EMPTY = 1, LIR_ARRAY_CELL_OWNED = 2 };
-static bool lir_cfg_cell(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_STRING_CELL || type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(m, type) ||
+static bool lir_cfg_cell(XrLirType type) {
+    return type == XR_LIR_STRING_CELL || type == XR_LIR_ARRAY_CELL || type == XR_LIR_MAP_STRING_I64_CELL ||
         type == XR_LIR_SET_I64_CELL;
 }
 static bool lir_cfg_cell_value(const XrLirModule *m, const XrLirFunctionData *f, const XrLirValueData *value) {
     const XrLirInstructionView *producer = xr_lir_value_ref_payload(m, value->type) ?
         xr_lir_internal_value_definition(f, (uint32_t)(value - f->values) + 1) : NULL;
-    return lir_cfg_cell(m, value->type) || (producer && producer->op == XR_LIR_CELL_NEW);
+    return lir_cfg_cell(value->type) || (producer && producer->op == XR_LIR_CELL_NEW);
 }
 static bool lir_cfg_reference(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_ARRAY_REF || type == XR_LIR_MAP_STRING_I64_REF || type==XR_LIR_SET_I64_REF ||
@@ -96,8 +96,9 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
         return lir_cfg_string_use(m, v, argument, type);
     if (xr_lir_value_ref_payload(m, type))
         return v->op == XR_LIR_CALL || (v->op == XR_LIR_CALL_INDIRECT && argument > 0) ||
-            (v->op == XR_LIR_INVOKE && xr_lir_inline_ref_payload(m, type)) || (argument == 0 &&
+            (v->op == XR_LIR_INVOKE && !xr_lir_class_ref_payload(m, type)) || (argument == 0 &&
             (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_VALUE_CELL_DROP ||
+                (xr_lir_map_ref_payload(m, type) && (v->op == XR_LIR_MAP_CELL_DROP || xr_lir_internal_map_role(m, v))) ||
                 xr_lir_field_access(v->op) || v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE));
     if (lir_cfg_reference(m, type))
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE || v->op == XR_LIR_ARRAY_CUT ||
@@ -105,8 +106,8 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
             v->op == XR_LIR_SET_REF_READ || v->op == XR_LIR_SET_REF_WRITE ||
             v->op == XR_LIR_SET_ADD || v->op == XR_LIR_SET_REMOVE || v->op == XR_LIR_SET_CLEAR ||
             (xr_lir_parallel_map_into(v->op) && argument + 1 == v->operand_count && type == XR_LIR_ARRAY_REF) ||
-            (v->op == XR_LIR_INVOKE && type == XR_LIR_ARRAY_REF &&
-                xr_lir_invoke_array_ref_element(m, value->array_element)) ||
+            (v->op == XR_LIR_INVOKE && (type != XR_LIR_ARRAY_REF ||
+                xr_lir_invoke_array_ref_element(m, value->array_element))) ||
             v->op == XR_LIR_CALL || v->op == XR_LIR_CALL_INTRINSIC;
     return xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_CALL ||
         v->op == XR_LIR_CALL_INTRINSIC || v->op == XR_LIR_ARRAY_CELL_DROP || v->op == XR_LIR_ARRAY_BORROW ||

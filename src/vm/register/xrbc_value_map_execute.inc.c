@@ -249,7 +249,6 @@ static XrtManagedStatus rbc_value_record_map_set(const XrRbcModule *module, XrRb
     RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, uint32_t source) {
     if (access.index != XR_LIR_MAP_OP_SET) return XRT_MANAGED_ARGUMENT;
     const XrLirHomeBinding *binding = rbc_value_binding(activation->code, args[0]);
-    if (binding->kind != XR_LIR_HOME_BINDING_LOCAL) return XRT_MANAGED_ARGUMENT;
     XrtExternalOwner external;
     XrtPlace place;
     XrtManagedStatus status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[0]), &external, &place, source);
@@ -295,7 +294,7 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
             const XrtStringBacking *value = NULL;
             status = rbc_value_string_borrow(activation, args[2], &value);
             if (status == XRT_MANAGED_OK)
-                xrt_native_map_string_set_local(place, key, value, source);
+                xrt_native_map_string_set_place(place, key, value, source);
             return status;
         }
         XrRbcRegister *value = rbc_value_register(stack, activation, args[2]);
@@ -303,9 +302,9 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         if (floating) {
             int64_t bits;
             memcpy(&bits, &value->bits, sizeof(bits));
-            xrt_native_map_f64_set_local(place, key, bits, source);
+            xrt_native_map_f64_set_place(place, key, bits, source);
         } else
-            xrt_native_map_bool_set_local(place, key, value->bits == 1, source);
+            xrt_native_map_bool_set_place(place, key, value->bits == 1, source);
         return XRT_MANAGED_OK;
     }
     const XrtBackingTypes *types=NULL;

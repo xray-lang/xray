@@ -228,8 +228,8 @@ static inline bool xr_lir_home_stationary_edge(const XrLirValueHomes *homes,
 /* The local Cells that can carry a chain's owner, and the instructions that
  * release such an owner and such a Cell. */
 static inline bool xr_lir_home_carrier_type(const XrLirModule *module, XrLirType type) {
-    return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(module, type) ||
-        xr_lir_inline_ref_payload(module, type) != XR_LIR_TYPE_INVALID;
+    return type == XR_LIR_ARRAY_CELL || type == XR_LIR_MAP_STRING_I64_CELL ||
+        (xr_lir_value_ref_payload(module, type) && !xr_lir_class_ref_payload(module, type));
 }
 static inline bool xr_lir_home_release(XrLirOp op) {
     return op == XR_LIR_ARRAY_DROP || op == XR_LIR_MAP_DROP || op == XR_LIR_VALUE_DROP;

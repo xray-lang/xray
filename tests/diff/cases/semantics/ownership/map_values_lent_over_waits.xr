@@ -1,0 +1,56 @@
+// A value lent out of a Map returns to it when the call that waits returns,
+// throws or is cancelled. A cancelled task still runs its deferred blocks.
+import time
+
+enum Bad { No }
+
+fn key(i: i64) -> string { return "k${i}" }
+fn slow(value: ref JSON.Value, bad: bool) throws(Bad) -> () {
+    value = JSON.value("a" + "b")
+    time.sleep(1)
+    if (bad) { throw Bad.No }
+    value = JSON.value("c" + "d")
+}
+fn both(left: ref JSON.Value, right: ref JSON.Value, bad: bool) throws(Bad) -> () {
+    left = JSON.value("x" + "1")
+    if (bad) { throw Bad.No }
+    right = JSON.value("y" + "1")
+}
+fn quick(value: ref JSON.Value, bad: bool) throws(Bad) -> () {
+    value = JSON.value("q" + "1")
+    if (bad) { throw Bad.No }
+}
+class Holder {
+    object: JSON.Object
+    init() { this.object = {"k1": 1, "k2": "two"} }
+}
+fn leaves(bad: bool) -> i64 {
+    var object: JSON.Object = {"k1": 1, "k2": "two"}
+    try { slow(ref object[key(2)], bad) } catch (e: Bad) { return 1 }
+    return 2
+}
+fn busy() -> () {
+    const holder = Holder()
+    var object: JSON.Object = {"k1": 1, "k2": "two"}
+    defer { print("ended") }
+    for (i in 0..1000000) {
+        try { slow(ref object[key(1)], i % 2 == 0) } catch (e: Bad) { object["k2"] = JSON.value(i) }
+        try { quick(ref holder.object[key(2)], i % 2 == 0) } catch (e: Bad) { object["k2"] = JSON.value(i) }
+    }
+}
+fn main() -> () {
+    var first: JSON.Object = {"k1": 1, "k2": "two"}
+    var second: JSON.Object = {"k1": 1, "k2": "two"}
+    try { slow(ref first[key(1)], true) } catch (e: Bad) { print("caught") }
+    try { slow(ref first[key(2)], false) } catch (e: Bad) { print("caught") }
+    try { both(ref first[key(1)], ref second[key(2)], true) } catch (e: Bad) { print("caught") }
+    print(try! JSON.stringify(first), try! JSON.stringify(second))
+    try { both(ref first[key(1)], ref second[key(2)], false) } catch (e: Bad) { print("caught") }
+    print(try! JSON.stringify(first), try! JSON.stringify(second))
+    print(leaves(true), leaves(false))
+    var task = go busy()
+    time.sleep(20)
+    task.cancel()
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+main()

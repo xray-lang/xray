@@ -413,17 +413,10 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
-    if (shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING) {
-        if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            (shape.element != XR_LIR_MAP_STRING_STRING && shape.element != XR_LIR_MAP_STRING_BOOL &&
-                shape.element != XR_LIR_MAP_STRING_F64 &&
-                !xr_lir_record_map_element(m, shape.element))) return false;
-        *output = (XrLirTypeLayout){0, 1, 0, true};
-        return true;
-    }
     if (shape.kind == XR_LIR_TYPE_VALUE_REF) {
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            (!xr_lir_class_payload(m, shape.element, NULL) && !xr_lir_inline_payload(m, shape.element))) return false;
+            (!xr_lir_class_payload(m, shape.element, NULL) && !xr_lir_inline_payload(m, shape.element) &&
+                (shape.element == XR_LIR_MAP_STRING_I64 || !xr_lir_map_value_type(m, shape.element)))) return false;
         *output = (XrLirTypeLayout){0, 1, 0, false};
         return true;
     }
@@ -1229,10 +1222,6 @@ XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *m, XrLirType element, Xr
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_RECORD_MAP, element, 0}, NULL, 0, 0,
         NULL, (LirNominalType){0}, NULL, output);
 }
-XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *m, XrLirType map, XrLirType *output) {
-    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_LOCAL_MAP_BINDING, map, 0}, NULL, 0, 0,
-        NULL, (LirNominalType){0}, NULL, output);
-}
 
 static XrLirType lir_class_fixed_field(const XrLirModule *m, XrLirType type, uint32_t index) {
     XrLirType payload;
@@ -1351,7 +1340,8 @@ XR_FUNC XrLirType xr_lir_class_ref_payload(const XrLirModule *m, XrLirType type)
 }
 XR_FUNC XrLirType xr_lir_inline_ref_payload(const XrLirModule *m, XrLirType type) {
     XrLirType payload = xr_lir_value_ref_payload(m, type);
-    return payload && !xr_lir_class_payload(m, payload, NULL) ? payload : XR_LIR_TYPE_INVALID;
+    return payload && !xr_lir_class_payload(m, payload, NULL) && !xr_lir_map_value_type(m, payload) ?
+        payload : XR_LIR_TYPE_INVALID;
 }
 XR_FUNC XrLirType xr_lir_field_host(const XrLirModule *m, XrLirType type) {
     XrLirType row;

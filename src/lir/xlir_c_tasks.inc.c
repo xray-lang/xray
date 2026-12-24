@@ -1093,7 +1093,8 @@ static void c_task_frame(LirC *c) {
     bool direct_read = c_direct_read_step(c, c->function.id);
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (!xr_lir_word_scalar(f->parameter_types[p]) &&
-            !(accepts_ref && (f->parameter_types[p] == XR_LIR_ARRAY_REF ||
+            !(accepts_ref && (f->parameter_types[p] == XR_LIR_ARRAY_REF || f->parameter_types[p] == XR_LIR_STRING_REF ||
+                xr_lir_collection_ref(c->request->module, f->parameter_types[p]) ||
                 xr_lir_inline_ref_payload(c->request->module, f->parameter_types[p]))) && !c_task_local_class_ref(c, f->parameters[p]) &&
             !(direct_read && c_step_value_formal(c, f->parameter_types[p])) &&
             !c_task_callable_parameter(c, f->parameters[p]) && !xr_lir_internal_consumes(f, p) &&
@@ -1252,7 +1253,7 @@ static void c_task_frame(LirC *c) {
         /* A local cell has a real slot in this activation, which can be
          * reconstructed from the same frame after reattaching it. */
         bool local_cell = (type == XR_LIR_ARRAY_CELL || type == XR_LIR_STRING_CELL ||
-            type == XR_LIR_SET_I64_CELL || xr_lir_map_local_cell(c->request->module, type)) &&
+            type == XR_LIR_SET_I64_CELL || type == XR_LIR_MAP_STRING_I64_CELL) &&
             binding == XR_LIR_HOME_BINDING_LOCAL;
         bool local_value_cell = binding == XR_LIR_HOME_BINDING_LOCAL && xr_lir_value_ref_payload(c->request->module, type);
         /* The place it names stays at its address while its owner is parked. */
@@ -1282,9 +1283,11 @@ static void c_task_frame(LirC *c) {
         bool local_row = !c->task_live[id].spilled && !definition && f->values[id - 1].parameter &&
             c_step_value_formal(c, type) && c->homes &&
             !c->homes->values[id].parameter && !c->homes->values[id].landing;
-        /* An incoming Array place names a slot of a caller's activation,
-         * which stays parked at the same address until this step ends. */
-        bool caller_place = type == XR_LIR_ARRAY_REF && binding == XR_LIR_HOME_BINDING_PARAMETER;
+        /* An incoming place of a String, an Array, a Map or a Set names a slot
+         * of a caller's activation, which stays parked at the same address
+         * until this step ends. */
+        bool caller_place = binding == XR_LIR_HOME_BINDING_PARAMETER &&
+            (type == XR_LIR_STRING_REF || type == XR_LIR_ARRAY_REF || xr_lir_collection_ref(c->request->module, type));
         /* A continuation reconstructs every other place from its own frame. */
         bool active_ref = caller_place || (!c->task_live[id].spilled &&
             (((type == XR_LIR_ARRAY_REF || type == XR_LIR_STRING_REF) &&

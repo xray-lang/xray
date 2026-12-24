@@ -1,0 +1,116 @@
+// A call that takes a Map by reference edits the Map where it is, whatever its
+// values are and wherever it is kept. A copy made before keeps what it had.
+struct Inner {
+    text: string
+    items: Array<i64>
+}
+
+struct Row {
+    name: string
+    inner: Inner
+    count: i64
+}
+
+fn put<T>(place: ref T, value: T) -> () { place = value }
+fn append(text: ref string) -> () { text = text + "+" }
+fn grow(items: ref Array<i64>, value: i64) -> () { items.push(value) }
+
+fn putText(rows: ref Map<string, string>, key: string, value: string) -> () { rows[key] = value }
+fn putFlag(rows: ref Map<string, bool>, key: string, value: bool) -> () { rows[key] = value }
+fn putNumber(rows: ref Map<string, f64>, key: string, value: f64) -> () { rows[key] = value }
+fn putJson(rows: ref JSON.Object, key: string, value: JSON.Value) -> () { rows[key] = value }
+fn drop(rows: ref JSON.Object, key: string) -> bool { return rows.delete(key) }
+fn passOn(rows: ref Map<string, f64>, times: i64) -> i64 {
+    for (i in 0..times) { putNumber(ref rows, "n${i % 3}", i as f64) }
+    return len(rows)
+}
+
+fn putAll(texts: ref Map<string, string>, counts: ref Map<string, i64>, object: ref JSON.Object, items: ref Set<i64>,
+    words: ref Array<string>, text: Map<string, string>, count: Map<string, i64>, value: JSON.Object, item: Set<i64>,
+    word: Array<string>) -> () {
+    words = word
+    counts = count
+    object = value
+    texts = text
+    items = item
+    counts = count
+}
+
+fn everyKind() -> () {
+    var texts: Map<string, string> = {"a": "1"}
+    const before = texts
+    putText(ref texts, "b", "2")
+    print(texts["b"], len(before), len(texts))
+    put(ref texts, {"whole": "new"})
+    print(texts["whole"], len(texts), before["a"])
+    var flags: Map<string, bool> = {"a": false}
+    putFlag(ref flags, "a", true)
+    print(flags["a"])
+    var numbers: Map<string, f64> = {"a": 1.5}
+    print(passOn(ref numbers, 5), numbers["n1"], numbers["a"])
+    var object: JSON.Object = {"a": 1}
+    putJson(ref object, "b", "x")
+    print(drop(ref object, "a"), drop(ref object, "a"), try! JSON.stringify(object))
+    var counts: Map<string, i64> = {}
+    var items: Set<i64> = Set([1, 2])
+    var words = ["w"]
+    putAll(ref texts, ref counts, ref object, ref items, ref words, before, {"n": 5}, {"o": 6}, Set([7]), ["x", "y"])
+    print(texts["a"], counts["n"], try! JSON.stringify(object), items.contains(7), len(items), words)
+}
+
+// Parts of what the Map holds are edited in the Map of the caller.
+fn edit(rows: ref Map<string, Row>, key: string) -> () {
+    rows[key].count += 1
+    append(ref rows[key].name)
+    append(ref rows[key].inner.text)
+    grow(ref rows[key].inner.items, 7)
+    rows[key].inner.items[0] = 9
+}
+fn show(row: Row) -> string { return "${row.name} ${row.inner.text} ${row.inner.items} ${row.count}" }
+fn parts() -> () {
+    var rows: Map<string, Row> = {"x": Row{name: "a", inner: Inner{text: "t", items: [1, 2]}, count: 1}}
+    const before = rows
+    edit(ref rows, "x")
+    edit(ref rows, "x")
+    print(show(rows["x"]))
+    print(show(before["x"]))
+}
+fn texts(rows: ref Map<string, string>, key: string) -> () {
+    append(ref rows[key])
+    rows[key] = rows[key] + "."
+}
+
+struct Pair {
+    left: JSON.Object
+    right: Map<string, string>
+}
+class Holder {
+    pair: Pair
+    init(pair: Pair) { this.pair = pair }
+}
+fn inPlaces() -> () {
+    var pair = Pair{left: {"p": 1}, right: {"q": "r"}}
+    const before = pair
+    putJson(ref pair.left, "added", true)
+    texts(ref pair.right, "q")
+    print(try! JSON.stringify(pair.left), pair.right["q"])
+    print(try! JSON.stringify(before.left), before.right["q"])
+    const holder = Holder(pair)
+    putJson(ref holder.pair.left, "p", null)
+    texts(ref holder.pair.right, "q")
+    print(try! JSON.stringify(holder.pair.left), holder.pair.right["q"], pair.right["q"])
+}
+
+var moduleTexts: Map<string, string> = {"m": "0"}
+var moduleObject: JSON.Object = {}
+fn inModule() -> () {
+    putText(ref moduleTexts, "n", "1")
+    texts(ref moduleTexts, "m")
+    putJson(ref moduleObject, "n", true)
+    print(moduleTexts["m"], moduleTexts["n"], try! JSON.stringify(moduleObject))
+}
+
+everyKind()
+parts()
+inPlaces()
+inModule()
