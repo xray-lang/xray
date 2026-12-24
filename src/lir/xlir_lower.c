@@ -1152,11 +1152,6 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
                 xr_lir_slice_type(c->module, element, &c->constructed_types[index]));
     }
     if (node && node->kind == XR_XIR_TYPE_CALLABLE) {
-        if (lower_string_map_type(c, node->result))
-            return lower_unsupported(c, "String Map callable signature");
-        for (uint32_t p = 0; p < node->parameter_count; ++p)
-            if (lower_string_map_type(c, node->parameters[p].type))
-                return lower_unsupported(c, "String Map callable signature");
         return lower_receive_callable(c, type, node);
     }
     if (node && node->kind == XR_XIR_TYPE_NULLABLE) {

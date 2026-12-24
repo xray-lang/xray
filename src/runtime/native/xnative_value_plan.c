@@ -437,7 +437,7 @@ static bool signature_payload_valid(const XrtValuePlan *plan) {
     while (plan->view.kind == XRT_VALUE_NULLABLE)
         plan = plan->view.nullable.element;
     return plan->view.kind != XRT_VALUE_MAP_STRING_RECORD &&
-        (!plan->view.dynamic_owners || plan->view.json_scalar || xrt_value_kind_has_fields(plan->view.kind));
+        (!plan->view.dynamic_owners || plan->view.kind == XRT_VALUE_SUM || xrt_value_kind_has_fields(plan->view.kind));
 }
 static bool signature_fieldless(const XrtValuePlan *plan) {
     return plan && plan->view.kind == XRT_VALUE_SUM && !plan->view.field_count &&
