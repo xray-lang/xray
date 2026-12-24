@@ -177,8 +177,6 @@ static void hir_scope_index_controls(void) {
 static void declared_closure_receivers(void) {
     hir_scope_index_controls();
     declared_capture_projection_receivers();
-    native_named_source_case("fn outer()->i64{const base=7;fn add(a:i64,b:i64=2)->i64{return base+a*10+b};return add(a:3)}\nprint(outer())\n");
-    native_named_source_case("fn outer()->i64{const base=7;fn add(a:i64,b:i64)->i64{return base+a*10+b};return add(b:2,a:3)}\nprint(outer())\n");
     const char *positive[]={
         "fn outer()->i64{const base=7;fn add(a:i64,b:i64)->i64{return base+a*10+b};const relay=()=>add(b:2,a:3);return relay()};print(outer())",
         "fn outer(){const base=7;fn values(n:i64=2)->Iterator<i64>{yield base+n};const values_now=values()};outer()",

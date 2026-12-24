@@ -22,6 +22,17 @@ foreach(target test_xir_typed_body  test_xir_typed_tuple_control test_xir_typed_
 endforeach()
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/empty-stdlib")
 add_test(NAME xir_typed_body COMMAND test_xir_typed_body)
+set_tests_properties(xir_typed_body PROPERTIES TIMEOUT 120
+    WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" LABELS "unit;xir;types;ownership;sdk")
+# Some thousand compilations, one for each allocation and cancellation point.
+set(XRAY_NAMED_SOURCE_PARTS 4)
+math(EXPR XRAY_NAMED_SOURCE_LAST "${XRAY_NAMED_SOURCE_PARTS} - 1")
+foreach(part RANGE ${XRAY_NAMED_SOURCE_LAST})
+    add_test(NAME xir_typed_named_sources_${part}
+        COMMAND test_xir_typed_body --named-sources ${part} ${XRAY_NAMED_SOURCE_PARTS})
+    set_tests_properties(xir_typed_named_sources_${part} PROPERTIES TIMEOUT 120
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" LABELS "unit;xir;types;source;ownership;resources")
+endforeach()
 add_test(NAME xir_typed_derived_allocations COMMAND test_xir_typed_body --derived-allocations)
 set_tests_properties(xir_typed_derived_allocations PROPERTIES TIMEOUT 120
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" LABELS "unit;xir;source;ownership;resources")
@@ -38,16 +49,6 @@ set_tests_properties(xir_typed_nominal_source_control PROPERTIES TIMEOUT 120 LAB
 add_test(NAME test_nullable_struct_field COMMAND ${XRAY_PYTHON} -B -X utf8
     "${PROJECT_SOURCE_DIR}/tests/unit/xir/nullable_field/verify.py" "$<TARGET_FILE:xray>" "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_nullable_struct_field PROPERTIES TIMEOUT 120 LABELS "unit;xir;vm;native")
-set_tests_properties(xir_typed_body PROPERTIES FIXTURES_SETUP xir_typed_body_inputs WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
-
-
-
-
-
-
-
-set_tests_properties(xir_typed_body
-    PROPERTIES TIMEOUT 240 LABELS "unit;xir;types;ownership;sdk")
 
 xray_stage_windows_asan_runtime("${CMAKE_CURRENT_BINARY_DIR}")
 xray_prepend_windows_asan_runtime_to_directory_tests()
