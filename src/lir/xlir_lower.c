@@ -176,10 +176,14 @@ typedef struct Lower {
     bool strict_utf8, lossy_utf8;
 } Lower;
 
+/* One more arm of a helper. Its suspension depends on the callbacks as long as
+ * that of every suspending arm does. */
 static void lower_merge_control(const Lower *c, uint32_t function, XrLirFunctionSpec *spec) {
     XrXirFunctionEffects effects = {0};
-    spec->may_suspend |= xr_xir_compile_specialization_control(c->request->closed, function, &effects) != XR_XIR_OK ||
-        effects.suspend != XR_XIR_EFFECT_NONE;
+    if (xr_xir_compile_specialization_control(c->request->closed, function, &effects) == XR_XIR_OK &&
+        effects.suspend == XR_XIR_EFFECT_NONE) return;
+    spec->suspend_conditional = effects.suspend_conditional && (!spec->may_suspend || spec->suspend_conditional);
+    spec->may_suspend = true;
 }
 static bool lower_may_cancel(const Lower *, uint32_t);
 typedef struct LowerViewCleanup {
@@ -1340,6 +1344,13 @@ static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
 
 typedef struct LowerStorageCall { uint32_t caller; size_t next; } LowerStorageCall;
 
+/* The leading formals that a function value supplies: the captures of a
+ * closure, or the receiver of a method. */
+static uint32_t lower_capture_prefix(const Lower *c, uint32_t function) {
+    const XrXirFunctionIdentity *identity = &c->source->declarations->functions[function];
+    return identity->method_kind == XR_XIR_READ_METHOD ? 1 : identity->capture_count;
+}
+
 static bool lower_storage_call(const Lower *c, const XrXirFunction *f,
     const XrXirInstruction *op, uint32_t *target) {
     if ((f->parameter_count && !f->parameters) ||
@@ -1349,17 +1360,14 @@ static bool lower_storage_call(const Lower *c, const XrXirFunction *f,
     uint32_t callee = (uint32_t)op->immediate;
     const XrXirFunction *to = &c->source->functions[callee];
     bool reference = op->op == XR_XIR_FUNCTION_REF;
-    uint32_t count = reference ? c->source->declarations->functions[callee].capture_count : to->parameter_count;
+    uint32_t count = reference ? lower_capture_prefix(c, callee) : to->parameter_count;
     if (c->initializer_owner[callee] != UINT32_MAX || (!reference && op->type != to->result) ||
         op->args[1] != count || count > to->parameter_count || (to->parameter_count && !to->parameters)) return false;
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         uint32_t value = f->operands[op->args[0] + a];
         if ((uint64_t)value >= (uint64_t)f->parameter_count + f->instruction_count) return false;
-        XrXirType actual = xr_xir_operand_type(f, value), formal = to->parameters[a];
-        /* Contextual callback effects can produce different IDs on a verified call.
-         * That weakening does not change which declaration needs module state. */
-        if (actual != formal && xr_xir_compile_callable_weakening(xr_xir_compile_artifact_context(c->request->closed),
-                c->source->types, actual, formal) != XR_XIR_OK) return false;
+        /* The weakening does not change which declaration needs module state. */
+        if (!lower_argument_fits(c, xr_xir_operand_type(f, value), to->parameters[a])) return false;
     }
     *target = callee;
     return true;
@@ -2590,6 +2598,36 @@ static bool lower_private_payload(Lower *c, XrXirType storage, XrXirType payload
     return (payload == XR_XIR_I64 || payload == XR_XIR_STRING || lower_array_element(c, payload) == XR_LIR_I64) &&
         xr_lir_class_storage(c->module, lower_type(c, storage)) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
 }
+/* The one signature that the references of CALLEE share. */
+static bool lower_closure_type(Lower *c, uint32_t callee, XrLirType type) {
+    if (!c->closure_types) {
+        c->closure_types = lower_alloc(c, c->source->function_count, sizeof(*c->closure_types));
+        if (!c->closure_types) return false;
+    }
+    XrLirType *shared = &c->closure_types[callee];
+    if (!*shared || xr_lir_callable_accepts(c->module, *shared, type)) *shared = type;
+    else if (!xr_lir_callable_accepts(c->module, type, *shared))
+        return lower_unsupported(c, "function reference signature conversion");
+    return true;
+}
+/* A function value that owns its captures cannot name the module state of a call. */
+static bool lower_owned_target(Lower *c, uint32_t callee) {
+    return !lower_hidden_state(c, callee) ||
+        lower_unsupported(c, "escaping State captures require an admitted acyclic lifetime");
+}
+static bool lower_method_value_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
+    const LowerClassCall *method) {
+    XrXirType receiver = xr_xir_operand_type(f, method->receiver);
+    if (!lower_receive_type(c, receiver) || !lower_receive_type(c, op->type)) return false;
+    for (uint32_t j = 0; j <= method->override_count; ++j) {
+        uint32_t target = j ? method->overrides[j - 1] : method->callee - 1;
+        if (!lower_owned_target(c, target) || !lower_call_target_valid(c, target, false, true) ||
+            !lower_mark(c, target)) return false;
+    }
+    /* Any other shape is the target of its helper. */
+    return method->override_count || receiver != c->source->functions[method->callee - 1].parameters[0] ||
+        lower_closure_type(c, method->callee - 1, lower_type(c, op->type));
+}
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     bool *unit_cells_checked) {
     if (op->op == XR_XIR_RELEASE) return true;
@@ -2612,7 +2650,9 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
         /* Checked authorized the static slot. A selected override need not be
          * imported by the module that defines the base class. */
-        const LowerClassCall *method = lower_class_call(c,c->function,c->instruction + 1);
+        const LowerClassCall *method = lower_class_call(c, c->function, c->instruction);
+        if (method) return lower_method_value_admit(c, f, op, method);
+        method = lower_class_direct(c, c->function, c->instruction);
         if (!method) return lower_unsupported(c,xr_xir_op_name(op->op));
         if (lower_buffer_receiver_call(c, f, op + 1, XR_NATIVE_VALUE_BYTE_VIEW, &buffer_receiver))
             return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op[1].type);
@@ -2915,18 +2955,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 if (type == XR_LIR_STRING_CELL) return lower_unsupported(c, reason);
             }
         }
-        XrLirType type = lower_type(c, op->type);
-        if (!c->closure_types) {
-            c->closure_types = lower_alloc(c, c->source->function_count, sizeof(*c->closure_types));
-            if (!c->closure_types) return false;
-        }
-        if (c->closure_types[callee] && c->closure_types[callee] != type) {
-            if (xr_lir_callable_accepts(c->module, c->closure_types[callee], type))
-                c->closure_types[callee] = type;
-            else if (!xr_lir_callable_accepts(c->module, type, c->closure_types[callee]))
-                return lower_unsupported(c, "function reference signature conversion");
-        } else c->closure_types[callee] = type;
-        return lower_mark(c, callee);
+        return lower_closure_type(c, callee, lower_type(c, op->type)) && lower_mark(c, callee);
     }
     if (op->op == XR_XIR_FUNCTION_WEAKEN) {
         if (!lower_receive_type(c, xr_xir_operand_type(f, op->args[0]))) return false;
@@ -3348,7 +3377,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFun
     }
     if (good && !twin && c->closure_types && c->closure_types[index]) {
         XrLirClosureTarget closure = {.callable=c->closure_types[index],
-            .capture_count=identity->capture_count, .state_capture=hidden != 0};
+            .capture_count=lower_capture_prefix(c, index), .state_capture=hidden != 0};
         XrLirCallableType signature;
         if (xr_lir_callable_type_view(c->module, closure.callable, &signature) == XR_LIR_OK)
             for (uint32_t p = 0; p < signature.parameter_count && good; ++p)
@@ -5301,6 +5330,19 @@ static bool lower_emit_text_call(LowerFunction *f, uint32_t b, uint32_t origin, 
     return !lower_fail_call(f, b, &call, (uint32_t)ref->immediate) || lower_fail_edge(f, b, result->id);
 }
 
+/* `object.method` without a call: a closure that keeps the object. */
+static bool lower_method_value(LowerFunction *f, uint32_t b, uint32_t i, uint32_t result) {
+    Lower *c = f->owner;
+    const XrXirInstruction *op = &f->source->instructions[i];
+    LowerClassCall *method = &c->class_calls[c->function].calls[i];
+    XrLirFunction selected = c->functions[method->callee - 1];
+    uint32_t hidden = 0;
+    XrLirValue receiver = {0};
+    if (!lower_class_dispatch(f, method, op, &selected, &hidden) || !lower_value(f, method->receiver, &receiver)) return false;
+    XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=lower_type(c, op->type), .callee=selected,
+        .operands=&receiver, .operand_count=1, .bits=XR_LIR_CLOSURE_OWNED, .source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
+}
 /* Lowers instruction *AT of block B, or a run of them that forms one
  * operation; *AT is then the last one. */
 static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
@@ -5329,11 +5371,9 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
                 lower_generator_yield(f, b, op))) return false;
         return true;
     }
-    if (op->op == XR_XIR_CLASS_METHOD_REF) {
-        if (!lower_class_call(c,c->function,i + 1))
-            return lower_unsupported(c,xr_xir_op_name(op->op));
-        return true;
-    }
+    if (op->op == XR_XIR_CLASS_METHOD_REF)
+        return lower_class_call(c, c->function, i) ? lower_method_value(f, b, i, result) :
+            lower_class_direct(c, c->function, i) || lower_unsupported(c,xr_xir_op_name(op->op));
     if (op->op == XR_XIR_INVOKE_RESULT || op->op == XR_XIR_INVOKE_ERROR || op->op == XR_XIR_INVOKE_DISCARD) {
         bool discarded = lower_discard_received(f,b);
         if (discarded) {

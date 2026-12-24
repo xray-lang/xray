@@ -377,7 +377,9 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
     if (!source_unsafe_value(ctx, node, method->index)) return false;
     if(source_class_virtual_method(ctx,method)) {
         if(type_arguments->count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a method that can be overridden takes no type arguments");
-        return source_class_method_reference(ctx,node,receiver,method,value);
+        /* The copy stands between the value and a call that follows it. */
+        return source_class_method_reference(ctx,node,receiver,method,value) &&
+            source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_COPY,.type=value->type,.args={value->id}},value);
     }
     const XrXirFunction *function = &ctx->functions[method->index];
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, receiver.type);

@@ -59,11 +59,13 @@ static bool lower_class_dispatch_receive(Lower *c, XrLirBlock block, const Lower
     return good;
 }
 
-/* One call site has one helper. A body can be lowered twice, for example when
- * it rewrites a parameter, and both copies call the helper of the site. */
+/* One site has one helper. A body can be lowered twice, for example when it
+ * rewrites a parameter, and both copies use the helper of the site. The helper
+ * of a function value is the target of a closure that captures the receiver. */
 static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
     const XrXirInstruction *op, XrLirFunction *selected, uint32_t *hidden) {
     Lower *c = f->owner;
+    uint32_t explicit_count = lower_class_arguments(c, op);
     const XrLirFunctionData *base = &c->module->functions[selected->id - 1];
     const XrXirFunction *signature = &c->source->functions[method->callee - 1];
     XrLirType receiver = lower_type(c, xr_xir_operand_type(f->source, method->receiver));
@@ -79,9 +81,9 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
     for (uint32_t i = 0; i < method->override_count; ++i)
         uniform &= !signature->consume_parameter_count ||
             c->adopting[method->overrides[i]] == c->adopting[method->callee - 1];
-    if (!uniform || op->args[1] >= UINT32_MAX - *hidden)
+    if (!uniform || explicit_count >= UINT32_MAX - *hidden)
         return lower_unsupported(c, "class dispatch parameter count or ownership");
-    uint32_t parameters = op->args[1] + 1, count = parameters + *hidden;
+    uint32_t parameters = explicit_count + 1, count = parameters + *hidden;
     XrLirType *types = lower_alloc(c, count, sizeof(*types));
     XrLirValue *arguments = lower_alloc(c, count, sizeof(*arguments));
     uint32_t *formals = NULL;
@@ -105,7 +107,10 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
         int length = snprintf(name, sizeof(name), "class_dispatch_%u_%u", c->function, c->instruction);
         XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameters=types,
             .parameter_count=count,.result=result,.kind=XR_LIR_FUNCTION_DEFINITION,.may_suspend=base->may_suspend,
-            .consumed_parameters=formals,.consumed_parameter_count=owners.count};
+            .suspend_conditional=base->suspend_conditional,
+            .consumed_parameters=formals,.consumed_parameter_count=owners.count,
+            .callable_parameters=base->callable_parameters,
+            .callable_parameter_count=base->callable_parameter_count};
         for (uint32_t i = 0; i < method->override_count; ++i)
             lower_merge_control(c, method->overrides[i], &spec);
         *selected = (XrLirFunction){0};
@@ -152,6 +157,9 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
     }
     if (good)
         good = lower_class_dispatch_return(c, next, arguments, receiver, method->callee - 1, parameters, result, source);
+    if (good && op->op == XR_XIR_CLASS_METHOD_REF)
+        good = lower_build(c, xr_lir_set_closure_target(c->module, *selected, (XrLirClosureTarget){
+            .callable=lower_type(c, op->type), .capture_count=1, .state_capture=*hidden != 0}));
     xr_free(owners.values);
     xr_free(owners.types);
     xr_free(formals);
@@ -187,9 +195,9 @@ static bool lower_prepare_class_dispatch(Lower *c) {
         LowerFunction caller = {.owner=c,.source=body};
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             LowerClassCall *method = &calls[i];
-            if (!method->callee || body->instructions[i].op != XR_XIR_CALL_INDIRECT) continue;
+            if (!method->callee || body->instructions[i].op == XR_XIR_INVOKE_INDIRECT) continue;
             c->function = n; c->instruction = i;
-            uint32_t explicit_count = body->instructions[i].args[1];
+            uint32_t explicit_count = lower_class_arguments(c, &body->instructions[i]);
             if (explicit_count == UINT32_MAX || method->override_count == UINT32_MAX ||
                 (method->override_count && !method->overrides) ||
                 !lower_class_dispatch_arm_fits(c,method->callee - 1,explicit_count + 1))
