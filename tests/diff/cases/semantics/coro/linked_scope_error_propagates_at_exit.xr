@@ -1,13 +1,10 @@
 // anchor: coro-linked-scope-error-timing
-// A `linked scope` re-raises its first failed child at the block's exit, in the
-// enclosing frame -- so the statements after the block must not run, and the
-// caller's `catch (e)` must see it (task 248). Both backends let execution
-// continue past the block: errorset did not count `linked scope` as fallible,
-// so no caller emitted the check that would have caught the error, and the
-// program printed a stale return value before the error surfaced at top level.
+// A `scope` throws the error of its first failed member where the block ends, in
+// the function that contains it. The statements after the block do not run, and
+// the `catch` of a caller sees the error.
 enum E { Boom }
 
-fn failing() -> i64 {
+fn failing() throws(E) -> i64 {
     throw E.Boom
 }
 
@@ -16,8 +13,8 @@ fn ok() -> i64 {
 }
 
 // Failure inside the block: nothing after the block runs.
-fn scope_fails() -> i64 {
-    linked scope {
+fn scope_fails() throws(E) -> i64 {
+    scope {
         go failing()
     }
     print("unreachable: after failing scope")
@@ -27,18 +24,18 @@ fn scope_fails() -> i64 {
 // The same shape catching in its own frame.
 fn scope_caught_here() {
     try {
-        linked scope {
+        scope {
             go failing()
         }
         print("unreachable: after caught scope")
     } catch (e) {
-        print("caught in scope frame: " + e.toString())
+        print("caught in scope frame: ${e}")
     }
 }
 
-// A linked scope whose children all succeed runs to completion.
+// A scope whose members all succeed runs to completion.
 fn scope_succeeds() -> i64 {
-    linked scope {
+    scope {
         go ok()
         go ok()
     }
@@ -50,7 +47,7 @@ scope_caught_here()
 try {
     print(scope_fails())
 } catch (e) {
-    print("caught from caller: " + e.toString())
+    print("caught from caller: ${e}")
 }
 
 print(scope_succeeds())

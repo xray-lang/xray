@@ -17,6 +17,7 @@
 #include "xlir_c.h"
 #include "xlir_verify.h"
 #include "xlir_internal.h"
+#include "xlir_scope_error.h"
 #include "xlir_cfg.h"
 #include "xlir_builtin_admission.h"
 #include "xlir_state.h"
@@ -1130,6 +1131,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 v->op == XR_LIR_ERROR_SNAPSHOT || (v->op == XR_LIR_TASK_ERROR_EXACT && v->bits)) {
                 c->error_metadata = true;
                 c->used_literals[(uint32_t)v->bits - 1] |= C_LITERAL_ERROR_METADATA;
+            }
+            if (v->op == XR_LIR_SCOPE_JOIN && xr_lir_scope_error_literal(v)) {
+                c->error_metadata = true;
+                c->used_literals[xr_lir_scope_error_literal(v) - 1] |= C_LITERAL_ERROR_METADATA;
             }
             if (xr_lir_task_timeout(v->op)) c->task_timeouts = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
@@ -2453,7 +2458,7 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
             c_result_check(c, "    ", "dependency.kind != XRT_TASK_ERROR && "
                 "(dependency.kind != XRT_TASK_VALUE || dependency.failure)", "dependency", site);
         c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
-        c_task_restore_as(c, site, dispatch);
+        c_task_restore_as(c, site, "dependency", dispatch);
         if (nullable_bytes) {
             c->array_frame_block = 0;
             c_values_ensure(c, site);
@@ -2794,7 +2799,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     if (invoke) c_direct_error_edge(c, v, "child.result", "xrl_immediate", site);
     c_direct_step_result_receive(c, value, staged, "xrl_immediate", site);
     c_format(c, "    }\n    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
-    c_task_restore_as(c, site, dispatch);
+    c_task_restore_as(c, site, "dependency", dispatch);
     if (landing || row || (payload_error && c_step_owning_row(c, error))) {
         c->array_frame_block = 0;
         c_values_ensure(c, site);

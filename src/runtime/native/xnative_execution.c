@@ -856,6 +856,49 @@ static bool error_record(XrtErrorCursor *cursor,const XrtValueImage *image,const
     return true;
 }
 
+static void error_tag_write(uint8_t *error,size_t width,uint32_t tag) {
+    const uint8_t narrow=(uint8_t)tag;
+    const uint16_t half=(uint16_t)tag;
+    if (width) memcpy(error,width==1 ? (const void *)&narrow : width==2 ? (const void *)&half : (const void *)&tag,width);
+}
+
+/* Rebuilds the error of a finished task or scope in ERROR, whose declared type
+ * METADATA describes. A saved error is found by the enum it holds. Without one
+ * VALUE names a variant in its lower half and the member of a union above it. */
+static bool error_receive(const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,
+    const XrtErrorSnapshot *saved,uint64_t value,uint8_t *error,size_t error_size) {
+    XrtErrorCursor cursor={metadata,metadata_size},members={0};
+    const XrtValueImageType *row=NULL;
+    uint32_t kind=0,count=1;
+    if (!error_header(&cursor,&kind)) return false;
+    if (kind==XR_ERROR_METADATA_UNION) {
+        row=error_sum(&cursor,image,0);
+        if (!row || row->size!=error_size || row->variant_count>cursor.remaining/8) return false;
+        members=cursor;
+        count=row->variant_count;
+        cursor.next+=(size_t)count*8;
+        cursor.remaining-=(size_t)count*8;
+    } else if (kind!=XR_ERROR_METADATA_ENUM) return false;
+    for (uint32_t n=0;n<count;++n) {
+        uint32_t id=0,at=0,inner=0;
+        if (row && (!error_u32(&members,&id) || !id || id>image->type_count || !error_u32(&members,&at) ||
+                at>error_size || !error_header(&cursor,&inner) || inner!=XR_ERROR_METADATA_ENUM)) return false;
+        XrtErrorEnum member={0};
+        if (!error_enum(&cursor,image,NULL,0,id,&member) || member.value_size>error_size-at) return false;
+        if (saved ? saved->nominal_size!=member.nominal_size ||
+                memcmp(saved->nominal,member.nominal,member.nominal_size) : n!=value>>32) continue;
+        const XrtValueImageType *type=&image->types[member.type-1];
+        if (saved ? !saved->payload || saved->payload_size!=type->size : (uint32_t)value>=type->variant_count)
+            return false;
+        memset(error,0,error_size);
+        if (saved) memcpy(error+at,saved->payload,type->size);
+        else error_tag_write(error+at,type->sum_tag_size,(uint32_t)value);
+        if (row) error_tag_write(error,row->sum_tag_size,n);
+        return true;
+    }
+    return false;
+}
+
 static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSourceLocation *location,
     const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,
     const XrtErrorClassPlans *plans, bool preserve, size_t *selected_offset, XrtErrorSnapshot **output) {
@@ -1225,11 +1268,31 @@ XRAY_API uint32_t xrt_native_task_error_ordinal(const XrtManagedHeader *owner, u
     return (uint32_t)selected;
 }
 
+static const XrtErrorSnapshot *task_result_error_saved(const XrtTaskResult *result) {
+    return result && result->kind == XRT_TASK_ERROR && result->failure &&
+        result->failure->kind == XRT_FAILURE_UNCAUGHT_ERROR ? result->failure->detail.error : NULL;
+}
+XRAY_API bool xrt_native_task_error_receive(XrtTaskResult result, const XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source) {
+    const XrtErrorSnapshot *saved = task_result_error_saved(&result);
+    if (result.kind != XRT_TASK_ERROR || (result.failure && !saved)) return false;
+    if (!error_receive(image, metadata, metadata_size, saved, (uint64_t)result.value, error, error_size))
+        xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_UNSUPPORTED, source);
+    return true;
+}
+XRAY_API void xrt_native_task_error_read(const XrtManagedHeader *owner, const XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source) {
+    const XrtErrorSnapshot *saved = task_result_error_saved(xrt_task_failure_snapshot_borrow(owner));
+    if (!saved || !error_receive(image, metadata, metadata_size, saved, 0, error, error_size))
+        xrt_fatal_status(xrt_exec_current(), XR_XIR_VALUE_UNSUPPORTED, source);
+}
+XRAY_API XrtTaskResult xrt_native_task_error_taken(XrtTaskResult result) {
+    return result.kind == XRT_TASK_ERROR && (!result.failure || task_result_error_saved(&result)) ?
+        (XrtTaskResult){.kind=XRT_TASK_VALUE} : result;
+}
 XRAY_API const void *xrt_native_error_payload(const XrtManagedHeader *owner, const uint8_t *metadata,
     size_t metadata_size, size_t required_size, uint32_t source) {
-    const XrtTaskResult *result = xrt_task_failure_snapshot_borrow(owner);
-    const XrtErrorSnapshot *saved = result && result->kind == XRT_TASK_ERROR && result->failure &&
-        result->failure->kind == XRT_FAILURE_UNCAUGHT_ERROR ? result->failure->detail.error : NULL;
+    const XrtErrorSnapshot *saved = task_result_error_saved(xrt_task_failure_snapshot_borrow(owner));
     /* The sealed enum description includes the module, type arguments,
      * variant and field names, and resolved offsets. A union carries its
      * selected enum's description, independent of the outer union. */

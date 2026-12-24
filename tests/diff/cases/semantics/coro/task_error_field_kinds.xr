@@ -1,0 +1,38 @@
+// The fields of a task error can be scalars, enums, Strings and Sendable objects.
+class Detail implements Sendable {
+    const name: string
+    const code: i64
+    init(name: string, code: i64) {
+        this.name = name
+        this.code = code
+    }
+}
+enum Kind { One, Two }
+enum Missing { Nothing, Part { detail: Detail } }
+enum Wrong { Value { kind: Kind, ratio: f64, on: bool } }
+
+fn missing(n: i64) throws(Missing) { throw Missing.Part { detail: Detail("part ${n}", n) } }
+fn wrong() throws(Wrong) { throw Wrong.Value { kind: Kind.Two, ratio: 1.5, on: true } }
+fn run(n: i64) throws(Missing | Wrong) {
+    scope { if (n > 0) { go missing(n) } else { go wrong() } }
+}
+fn show_missing(e: Missing) {
+    match (e) {
+        Missing.Nothing => print("nothing"),
+        Missing.Part { detail } => print(detail.name, detail.code)
+    }
+}
+fn show(n: i64) {
+    try { run(n) }
+    catch (e: Missing) { show_missing(e) }
+    catch (e: Wrong) { match (e) { Wrong.Value { kind, ratio, on } => print(kind, ratio, on) } }
+}
+
+show(0)
+show(4)
+var task = go missing(9)
+match (task.awaitResult()) {
+    TaskResult.Success { value } => print("done"),
+    TaskResult.Error { error } => { try { throw error } catch (e) { show_missing(e) } },
+    TaskResult.Cancelled => print("cancelled")
+}

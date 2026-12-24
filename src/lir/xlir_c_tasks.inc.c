@@ -1739,17 +1739,17 @@ static void c_task_restore_values(LirC *c, uint32_t site) {
 }
 
 /* With STATUS a failed dependency is left in the execution's status. */
-static void c_task_restore_as(LirC *c, uint32_t site, bool status) {
+static void c_task_restore_as(LirC *c, uint32_t site, const char *result, bool status) {
     c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
     /* A failed child can enter a caller-local cleanup block. Its drops
      * require the caller's homes even when there is no result to publish. */
     if (c->leave_edge) c_task_restore_values(c, site);
-    if (status) c_format(c, "    (void)xrt_native_task_result_status(dependency, %" PRIu32 ");\n", site);
-    else c_result_check(c, "    ", NULL, "dependency", site);
+    if (status) c_format(c, "    (void)xrt_native_task_result_status(%s, %" PRIu32 ");\n", result, site);
+    else c_result_check(c, "    ", NULL, result, site);
     if (!c->leave_edge) c_task_restore_values(c, site);
 }
 static void c_task_restore(LirC *c, uint32_t site) {
-    c_task_restore_as(c, site, false);
+    c_task_restore_as(c, site, "dependency", false);
 }
 
 /* A generator body yields through the step ABI: the element travels as the
@@ -2191,7 +2191,7 @@ static bool c_scalar_worker(const XrLirFunctionData *f, bool atomic) {
     }
     return true;
 }
-static void c_task_error_edge(LirC *, const XrLirEdgeView *, const char *, uint32_t);
+static void c_scope_end(LirC *, const XrLirInstructionView *, uint32_t);
 
 static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     if (v->op == XR_LIR_SCOPE_BEGIN) {
@@ -2210,6 +2210,9 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         ++worker.operands;
         --worker.operand_count;
         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
+        uint32_t member = xr_lir_scope_member_error(c->request->module,
+            &c->request->module->functions[c->function.id - 1], v);
+        if (member) c_format(c, "    xrt_native_scope_member_error(v%" PRIu32 ", %" PRIu32 ");\n", group, member);
         if (xr_lir_task_mixed_parameters(c->request->module, worker.operand_count,target->parameter_types)) {
             c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
                 v->result,affinity,group,v->callee);
@@ -2230,7 +2233,7 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     ++c->task_pc;
-    bool waits = v->op == XR_LIR_SCOPE_WAIT, cancelled = v->bits == XR_LIR_AWAIT_CANCELLED;
+    bool waits = v->op == XR_LIR_SCOPE_WAIT, cancelled = (v->bits & XR_LIR_AWAIT_CANCELLED) != 0;
     /* The wait of a join is masked: the group ends only after all its members. */
     c_format(c, "    { void *scope_frame = frame; XrtTaskHandle wait = xrt_native_scope_poll(v%" PRIu32
         ", %s, &scope_frame, &dependency, %" PRIu32 ");\n      if (wait) { frame = scope_frame;\n", group,
@@ -2257,17 +2260,12 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
          * that case it has dropped the cancellation and passes on the error
          * of the member that failed. */
         c_format(c, "if (!xrt_native_scope_unwinds(v%" PRIu32 ")) {\n", group);
-        if (v->edge_count == 2) {
-            c_format(c, "    (void)xrt_native_scope_finish_status(v%" PRIu32 ", dependency, %" PRIu32 ");\n", group, site);
-            c_task_error_edge(c, &v->edges[1], "dependency", site);
-        }
+        if (v->edge_count == 2) c_scope_end(c, v, site);
         c_text(c, "    abort();\n    }\n");
         c_edge(c, &v->edges[0], 1, site, 0);
         return;
     }
-    c_format(c, "(void)xrt_native_scope_finish_status(v%" PRIu32 ", dependency, %" PRIu32 ");\n", group, site);
-    /* The finished group passed on its first member business error. */
-    if (v->edge_count == 2) c_task_error_edge(c, &v->edges[1], "dependency", site);
+    c_scope_end(c, v, site);
     c_edge(c, &v->edges[0], 1, site, 0);
 }
 
@@ -2314,6 +2312,63 @@ static void c_task_error_edge(LirC *c, const XrLirEdgeView *edge, const char *re
     }
     c_edge(c, edge, 2, site, 1);
     c_text(c, "    }\n");
+}
+
+static void c_scope_finish(LirC *c, uint32_t group, const char *result, uint32_t site) {
+    c_format(c, "    (void)xrt_native_scope_finish_status(v%" PRIu32 ", %s, %" PRIu32 ");\n", group, result, site);
+}
+/* Copies the local `error`, whose owners belong to the task that threw it. */
+static void c_received_error(LirC *c, uint32_t value, uint32_t site) {
+    const XrLirValueHome *home = c->homes ? &c->homes->values[value] : NULL;
+    if (home && home->value_home) {
+        c_values_ensure(c, site);
+        c_record_value_copy_begin(c, home);
+        c_text(c, "&error");
+        c_record_value_copy_end(c, home, site);
+        return;
+    }
+    c_text(c, "    ");
+    c_value(c, value);
+    c_text(c, " = error;\n");
+}
+/* An error with fields travels as a snapshot that the finished task owns.
+ * Copy it into the first formal of the error edge of V and leave through that
+ * edge. Other results fall through. The members of a group own what it passes
+ * on, so the group ends behind the copy. */
+static void c_task_payload_edge(LirC *c, const XrLirInstructionView *v, uint32_t literal, uint32_t site) {
+    const XrLirEdgeView *edge = &v->edges[1];
+    XrLirBlockView failed;
+    xr_lir_block_view(c->request->module, (XrLirBlock){c->request->module, c->function.id, edge->target}, &failed);
+    uint32_t formal = failed.parameters[0];
+    const bool pending = c_status_handler(c, edge->target);
+    /* The handler of a pending failure reads the same home. A value without
+     * owners is assigned there as well, as zero, because a C compiler has to
+     * see that every path to the handler gives it one. */
+    const bool home = pending && c->homes && c->homes->values[formal].value_home;
+    c_format(c, "    { %s error%s;\n    bool received = ", c_type(c, c_value_type(c, formal)), pending ? " = {0}" : "");
+    if (pending) c_format(c, "%s->status == XRT_STATUS_OK && ", c_exec(c));
+    c_format(c, "xrt_native_task_error_receive(dependency, &xrl_value_image, xrl_error_metadata%" PRIu32 ", "
+        "sizeof(xrl_error_metadata%" PRIu32 "), &error, sizeof(error), %" PRIu32 ");\n    if (", literal, literal, site);
+    if (pending) c_format(c, "%s->status != XRT_STATUS_OK || ", c_exec(c));
+    c_text(c, "received) {\n");
+    if (home) {
+        c_values_ensure(c, site);
+        c_text(c, "    if (received) {\n");
+    }
+    c_received_error(c, formal, site);
+    if (home) c_text(c, "    }\n");
+    if (v->op == XR_LIR_SCOPE_JOIN) c_scope_finish(c, v->operands[0], "xrt_native_task_error_taken(dependency)", site);
+    c_edge(c, edge, 2, site, 1);
+    c_text(c, "    } }\n");
+}
+/* Ends the group that V joins. It leaves through the error edge with the first
+ * error of a member. */
+static void c_scope_end(LirC *c, const XrLirInstructionView *v, uint32_t site) {
+    uint32_t literal = xr_lir_received_error_literal(c->request->module,
+        &c->request->module->functions[c->function.id - 1], v);
+    if (literal) c_task_payload_edge(c, v, literal, site);
+    c_scope_finish(c, v->operands[0], "dependency", site);
+    if (v->edge_count == 2 && !literal) c_task_error_edge(c, &v->edges[1], "dependency", site);
 }
 
 static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
@@ -2520,8 +2575,17 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "), UINT32_C(%u)));\n", site);
         return;
     }
-    if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW ||
-        (v->op == XR_LIR_TASK_ERROR_EXACT && v->bits)) {
+    if (v->op == XR_LIR_TASK_ERROR_EXACT && v->bits) {
+        uint32_t literal = (uint32_t)v->bits;
+        c_format(c, "    { %s error;\n      xrt_native_task_error_read(", c_type(c, v->type));
+        c_value(c, arg);
+        c_format(c, ", &xrl_value_image, xrl_error_metadata%" PRIu32 ", sizeof(xrl_error_metadata%" PRIu32
+            "), &error, sizeof(error), UINT32_C(%" PRIu32 "));\n", literal, literal, site);
+        c_received_error(c, v->result, site);
+        c_text(c, "    }\n");
+        return;
+    }
+    if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW) {
         bool test = v->op == XR_LIR_ERROR_IS;
         uint32_t literal = (uint32_t)v->bits;
         const XrLirValueHome *home = test ? NULL : &c->homes->values[v->result];
@@ -2612,6 +2676,11 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     bool observing = v->op == XR_LIR_TASK_WAIT_RESULT;
     bool landed = xr_lir_await_landed(v);
     bool bytes = v->op == XR_LIR_TASK_AWAIT && xr_lir_nullable_bytes(c->request->module, v->type);
+    uint32_t literal = v->op == XR_LIR_TASK_AWAIT ?
+        xr_lir_received_error_literal(c->request->module, f, v) : 0;
+    /* The error edge receives an error with fields. The rest of a result can
+     * still be a failure that leaves the function. */
+    const char *outcome = literal ? "xrt_native_task_error_taken(dependency)" : "dependency";
     CTaskName handle = c_task_name(c, arg);
     c_format(c, "    { bool ready = false;\n"
         "      XrtManagedStatus probe = xrt_native_task_probe(%s, %s, &ready, &dependency, %u);\n",
@@ -2632,7 +2701,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         observing ? ", .completion_only=true" : "", site);
     /* A result that was ready at once leaves with its failure here; a
      * resumed one does where it is restored. */
-    if (!landed && !dispatch && !observing) c_result_check(c, "    ", NULL, "dependency", site);
+    if (!landed && !dispatch && !observing) c_result_check(c, "    ", NULL, outcome, site);
     c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
     if (bytes) {
         c_format(c, "xrl_resume%u: ;\n", c->task_pc);
@@ -2642,12 +2711,13 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
         c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
         c_task_restore_values(c, site);
         if (observing) c_await_failure(c, v, site, "dependency");
-    } else c_task_restore(c, site);
+    } else c_task_restore_as(c, site, outcome, false);
     uint32_t target = v->edges[0].target;
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
-    if (landed && !observing) c_await_failure(c, v, site, "dependency");
-    if (dispatch) c_format(c, "    (void)xrt_native_task_result_status(dependency, %u);\n", site);
-    if (v->op == XR_LIR_TASK_AWAIT && v->edge_count - landed == 2)
+    if (landed && !observing) c_await_failure(c, v, site, outcome);
+    if (dispatch) c_format(c, "    (void)xrt_native_task_result_status(%s, %u);\n", outcome, site);
+    if (literal) c_task_payload_edge(c, v, literal, site);
+    else if (v->op == XR_LIR_TASK_AWAIT && v->edge_count - landed == 2)
         c_task_error_edge(c, &v->edges[1], "dependency", site);
     uint32_t produced = xr_lir_edge_parameter_offset(v, 0);
     if (bytes) {

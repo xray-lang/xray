@@ -854,6 +854,15 @@ static bool rbc_error_home(const XrRbcModule *module,const XrRbcValueCode *code,
             image->types[type-1].dynamic_owners) && rbc_value_inline(module,code,value,output);
 }
 
+/* The error edge of an await or a join receives the variant alone, or an error
+ * with fields that the description in the access names. */
+static bool rbc_received_error(const XrRbcModule *module, const XrRbcValueCode *code, XrRbcValueAccess a,
+    uint32_t type) {
+    return rbc_task_error_row(module, type) && rbc_error_home(module, code, a.result, type, true) &&
+        (xr_rbc_module_value_image(module)->types[type - 1].field_count ?
+            rbc_error_literal_type(module, a.index, a.other, true) == type : !a.other && !a.index);
+}
+
 static bool rbc_full_json_value_shape(const XrtValueImage *image, uint32_t type) {
     return type && type<=image->type_count && image->types[type-1].variant_count==XR_XIR_JSON_ARM_COUNT &&
         xrt_value_image_json_scalar_shape(image,type-1);
@@ -1238,7 +1247,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             uint32_t type = rbc_task_value_error(code, a.source);
             if (!rbc_task_error_row(module, type) || !rbc_error_home(module, code, a.result, type, true)) return false;
             return xr_rbc_module_value_image(module)->types[type - 1].field_count ?
-                rbc_error_literal_type(module, a.index, a.other, false) == type : !a.other && !a.index;
+                rbc_error_literal_type(module, a.index, a.other, true) == type : !a.other && !a.index;
         }
         uint32_t type = rbc_error_literal_type(module, a.index, a.other, false);
         return type && (a.operation == XR_RBC_VALUE_ERROR_IS ? rbc_value_scalar(code, function, a.result, XR_RBC_BITS) :
@@ -1246,32 +1255,29 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_VALUE_SCOPE_ERROR: {
         /* A finished group's first member business error. The join word just
-         * before it left the variant ordinal plus one, or zero, in the window. */
+         * before it left whether there is one in the window. */
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrLirValueHome *home = rbc_value_home(code, a.result);
         uint32_t prior = pc ? function->code[pc - 1] : 0;
-        if (!xr_rbc_module_code_owner(module) || a.source || a.first || a.count || a.other || !image || !home ||
+        if (!xr_rbc_module_code_owner(module) || a.source || a.first || a.count || !image || !home ||
             a.window >= function->register_count ||
             (rbc_register_kind(function, a.window) != XR_RBC_BITS &&
              rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW) ||
             xr_rbc_word_op(prior) != XR_RBC_SCOPE_JOIN_ERROR || ((prior >> 16) & 255u) != a.window) return false;
-        return rbc_error_home(module, code, a.result, home->type, true) &&
-            rbc_callable_payloadless_sum_signature(&image->types[home->type - 1]);
+        return rbc_received_error(module, code, a, home->type);
     }
     case XR_RBC_VALUE_TASK_ERROR: {
-        /* A finished task's business error, rebuilt from its variant ordinal
-         * into the error edge's home; the window says whether there is one. */
+        /* A finished task's business error, rebuilt in the error edge's
+         * home; the window says whether there is one. */
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrLirValueHome *home = rbc_value_home(code, a.result);
-        if (!xr_rbc_module_code_owner(module) || a.first || a.count || a.other || !image || !home ||
+        if (!xr_rbc_module_code_owner(module) || a.first || a.count || !image || !home ||
             !rbc_value_id(code, a.source) || a.window >= function->register_count ||
             (rbc_register_kind(function, a.window) != XR_RBC_BITS &&
              rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW)) return false;
         XrRbcValueLocation task = code->locations[a.source];
         return task.kind == XR_RBC_VALUE_REGISTER && rbc_value_location_valid(function, task) &&
-            xr_rbc_task_kind(rbc_register_kind(function, task.index)) &&
-            rbc_error_home(module, code, a.result, home->type, true) &&
-            rbc_callable_payloadless_sum_signature(&image->types[home->type - 1]);
+            xr_rbc_task_kind(rbc_register_kind(function, task.index)) && rbc_received_error(module, code, a, home->type);
     }
     case XR_RBC_VALUE_TASK_TIMEOUT_ERROR:
         return xr_rbc_module_code_owner(module) && !a.first && !a.count && !a.window &&

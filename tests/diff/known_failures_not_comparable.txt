@@ -65,7 +65,6 @@ tests/diff/cases/semantics/coro/cycle_leak_bounded_by_coroutine_heap.xr  # class
 tests/diff/cases/semantics/coro/defer_runs_on_cancel.xr  # error: E0368: Tuple fields require a compile-time integer subscript
 tests/diff/cases/semantics/coro/inline_match_try_recv_heap.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/lazy_string_boundary.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-tests/diff/cases/semantics/coro/linked_scope_error_propagates_at_exit.xr  # error: linked concurrency syntax was removed; use scope or scope(isolated)
 tests/diff/cases/semantics/coro/scope_child_failure_isolation.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/select_send_transfer.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/suspended_frame_release.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint

@@ -1,0 +1,96 @@
+// An error with fields arrives whole on every way out of a `scope`, and is
+// dropped when another way out was decided first.
+import time
+
+enum Rejected { Row { index: i64, reason: string }, Closed }
+enum Busy { Now }
+
+fn reject(index: i64) throws(Rejected) { throw Rejected.Row { index: index, reason: "row ${index}" } }
+fn busy(delay: i64) throws(Busy) {
+    if (delay > 0) { time.sleep(delay) }
+    throw Busy.Now
+}
+fn idle() -> i64 {
+    time.sleep(5000)
+    return 1
+}
+fn show(label: string, e: Rejected) {
+    match (e) {
+        Rejected.Row { index, reason } => print(label, index, reason),
+        Rejected.Closed => print(label, "closed")
+    }
+}
+
+// The body waits for a member that the failure of another one stops.
+fn waiting() throws(Rejected) {
+    scope {
+        const sibling = go idle()
+        go reject(1)
+        print("idle", await sibling)
+    }
+}
+// The body takes the error of a member itself, and the scope passes it on.
+fn observed() throws(Rejected) {
+    scope {
+        const member = go reject(2)
+        try { await member } catch (e) { show("observed", e) }
+        print("body goes on")
+    }
+}
+// The body leaves before the scope can pass on the error of a member.
+fn leaves(index: i64) throws(Rejected) -> i64 {
+    for (n in 0..3) {
+        scope {
+            go reject(index)
+            if (n < 2) { continue }
+            return n
+        }
+    }
+    return -1
+}
+// Both members fail, and the first one decides.
+fn first() throws(Rejected | Busy) {
+    scope {
+        go busy(200)
+        go reject(3)
+    }
+}
+// The parent is stopped while members with errors of their own still run.
+fn stopped() throws(Rejected | Busy) {
+    defer { print("stopped cleans up") }
+    scope {
+        go busy(5000)
+        go idle()
+        time.sleep(5000)
+    }
+}
+// An error with fields passes through a cleanup and a second scope.
+fn nested() throws(Rejected | Busy) {
+    scope {
+        go idle()
+        defer { print("inner is done") }
+        scope { go reject(4) }
+        print("unreachable")
+    }
+}
+
+fn exits() {
+    try { waiting() } catch (e) { show("waiting", e) }
+    try { observed() } catch (e) { show("scope", e) }
+    try { print("left", leaves(5)) } catch (e) { show("left", e) }
+    try { first() }
+    catch (e: Rejected) { show("first", e) }
+    catch (e: Busy) { print("first busy") }
+    var task = go stopped()
+    time.sleep(5)
+    task.cancel()
+    print(match (task.awaitResult()) {
+        TaskResult.Success { value } => "success",
+        TaskResult.Error { error } => "error",
+        TaskResult.Cancelled => "cancelled"
+    })
+    try { nested() }
+    catch (e: Rejected) { show("nested", e) }
+    catch (e: Busy) { print("nested busy") }
+}
+exits()

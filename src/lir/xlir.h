@@ -188,8 +188,11 @@ enum {
  * members that still run before it waits. One marked CANCELLED does the same for the cancellation set aside before it,
  * which goes on over the first edge. The second edge, of a group whose members
  * throw, is taken when the group itself had cancelled the member its body
- * waited for: that cancellation ends here and the group's error leaves. */
+ * waited for: that cancellation ends here and the group's error leaves. The
+ * upper half of a SCOPE_JOIN's bits names the literal that describes the error
+ * of that edge, unless the ordinal of a variant is all of it. */
 enum { XR_LIR_AWAIT_LANDED = 1, XR_LIR_AWAIT_ABANDON = 2, XR_LIR_AWAIT_CANCELLED = 4 };
+enum { XR_LIR_SCOPE_ERROR_LIMIT = 256 }; /* The enums in the union that a group passes on. */
 /* TASK_RELEASE bits: only the wait that has just ended ever named the
  * handle, so the delivered value goes with it and its receiver owns it alone. */
 enum { XR_LIR_RELEASE_DELIVERED = 1 };
@@ -417,7 +420,10 @@ static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
  * its second edge dispatches on the pending status before reading E. */
 static inline bool xr_lir_await_error(const XrLirInstructionView *term) {
     return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_SCOPE_JOIN) &&
-        term->edge_count == 2 && !(term->bits & ~(uint64_t)(XR_LIR_AWAIT_ABANDON | XR_LIR_AWAIT_CANCELLED));
+        term->edge_count == 2 && !((uint32_t)term->bits & ~(uint32_t)(XR_LIR_AWAIT_ABANDON | XR_LIR_AWAIT_CANCELLED));
+}
+static inline uint32_t xr_lir_scope_error_literal(const XrLirInstructionView *join) {
+    return (uint32_t)(join->bits >> 32);
 }
 /* A terminator whose last edge is its failure landing: a landed await, or a
  * try assertion with an edge of its own. The landing's first parameter

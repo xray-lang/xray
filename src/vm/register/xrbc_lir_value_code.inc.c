@@ -340,22 +340,29 @@ static bool rbc_lir_thread(RbcLirCompiler *c, const XrLirInstructionView *i, uin
 /* A worker that may return its business error is awaited to completion
  * first. Its error, when it returned one, takes the second edge; the value
  * path that follows finds the task done. */
+static bool rbc_lir_error_probe(RbcLirCompiler *c, const XrLirInstructionView *i, XrRbcValueAccess *probe) {
+    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
+    uint32_t literal = xr_lir_received_error_literal(c->input, f, i);
+    if (literal) probe->other = rbc_lir_value_type(c, probe->result);
+    return !literal || rbc_lir_error_literal(c, literal, &probe->index);
+}
 static bool rbc_lir_task_error_edge(RbcLirCompiler *c, const XrLirInstructionView *i) {
     XrLirBlockView failed;
     xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&failed);
     bool forwards = i->edges[1].argument_count != 0;
     XrRbcValueAccess probe = {.operation=XR_RBC_VALUE_TASK_ERROR,.source=i->operands[0],
         .result=failed.parameters[0],.window=c->register_count-1};
-    return rbc_lir_emit(c,XR_RBC_TASK_AWAIT,0,c->slots[i->operands[0]],XR_RBC_AWAIT_COMPLETION,0) &&
+    return rbc_lir_error_probe(c,i,&probe) &&
+        rbc_lir_emit(c,XR_RBC_TASK_AWAIT,0,c->slots[i->operands[0]],XR_RBC_AWAIT_COMPLETION,0) &&
         rbc_lir_value_append(c,probe) &&
         rbc_lir_emit(c,XR_RBC_EQI,probe.window,0,0,0) &&
         rbc_lir_emit(c,XR_RBC_JMP,0,0,0,1 + forwards) &&
         (!forwards || rbc_lir_value_edge(c,i->edges[1],2,1,false)) &&
         rbc_lir_jump(c,i->edges[1].target);
 }
-/* A group whose members may throw: the join word leaves the first business
- * error's ordinal plus one in the window, the probe rebuilds the error into
- * the error edge's home, and the branch follows it. */
+/* A group whose members may throw: the join word leaves in the window whether
+ * one returned a business error, the probe rebuilds the error in the error
+ * edge's home, and the branch follows it. */
 static uint32_t rbc_lir_scope_exit(const XrLirInstructionView *i) {
     return i->bits & XR_LIR_AWAIT_CANCELLED ? XR_RBC_EXIT_CANCELLED :
         i->bits & XR_LIR_AWAIT_ABANDON ? XR_RBC_EXIT_EARLY : XR_RBC_EXIT_NORMAL;
@@ -366,7 +373,8 @@ static bool rbc_lir_scope_error_join(RbcLirCompiler *c, const XrLirInstructionVi
     bool forwards = i->edges[1].argument_count != 0;
     XrRbcValueAccess probe = {.operation=XR_RBC_VALUE_SCOPE_ERROR,
         .result=failed.parameters[0],.window=c->register_count-1};
-    return rbc_lir_emit(c,XR_RBC_SCOPE_JOIN_ERROR,c->slots[i->operands[0]],probe.window,
+    return rbc_lir_error_probe(c,i,&probe) &&
+        rbc_lir_emit(c,XR_RBC_SCOPE_JOIN_ERROR,c->slots[i->operands[0]],probe.window,
             rbc_lir_scope_exit(i),0) &&
         rbc_lir_value_append(c,probe) &&
         rbc_lir_emit(c,XR_RBC_EQI,probe.window,0,0,0) &&

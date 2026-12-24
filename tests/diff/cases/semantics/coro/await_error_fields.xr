@@ -1,0 +1,62 @@
+// `await` and `awaitResult` deliver the error of a task with its fields, also when
+// the task throws one of several enums. A handle can deliver it more than once.
+import time
+
+enum Rejected { Row { index: i64, reason: string }, Closed }
+enum Busy { Now, Later }
+
+fn work(kind: i64) throws(Rejected | Busy) -> string {
+    if (kind > 1) { time.sleep(1) }
+    if (kind == 0) { throw Busy.Later }
+    if (kind == 1) { throw Rejected.Closed }
+    if (kind == 2) { throw Rejected.Row { index: kind, reason: "row ${kind}" } }
+    return "done ${kind}"
+}
+fn row(index: i64) throws(Rejected) -> i64 {
+    if (index % 2 == 1) { throw Rejected.Row { index: index, reason: "odd" } }
+    return index * 10
+}
+fn show_rejected(label: string, e: Rejected) {
+    match (e) {
+        Rejected.Row { index, reason } => print(label, index, reason),
+        Rejected.Closed => print(label, "closed")
+    }
+}
+fn show_busy(label: string, e: Busy) {
+    match (e) { Busy.Now => print(label, "now"), Busy.Later => print(label, "later") }
+}
+fn show(kind: i64) {
+    const task = go work(kind)
+    try { print(await task) }
+    catch (e: Rejected) { show_rejected("task", e) }
+    catch (e: Busy) { show_busy("task", e) }
+}
+fn outcome(kind: i64) {
+    var task = go work(kind)
+    match (task.awaitResult()) {
+        TaskResult.Success { value } => print("outcome", value),
+        TaskResult.Error { error } => {
+            try { throw error }
+            catch (e: Rejected) { show_rejected("outcome", e) }
+            catch (e: Busy) { show_busy("outcome", e) }
+        },
+        TaskResult.Cancelled => print("outcome cancelled")
+    }
+}
+fn twice() throws(Rejected) -> i64 {
+    const task = go row(5)
+    try { await task } catch (e) {
+        show_rejected("first", e)
+    }
+    return await task
+}
+
+for (kind in 0..4) { show(kind) }
+for (kind in 0..4) { outcome(kind) }
+for (index in 0..4) {
+    const task = go row(index)
+    try { print(await task) } catch (e) { show_rejected("row", e) }
+}
+try { print(twice()) } catch (e) {
+    show_rejected("second", e)
+}

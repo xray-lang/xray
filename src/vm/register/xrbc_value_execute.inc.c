@@ -1691,51 +1691,68 @@ static void rbc_task_error_tag(uint8_t *address,size_t width,uint32_t ordinal) {
         memcpy(address,&tag,sizeof(tag));
     } else if (width==4) memcpy(address,&ordinal,sizeof(ordinal));
 }
+/* Puts the business error in RESULT into the error edge's home. False when
+ * RESULT is no business error. The access names what describes an error that
+ * is more than the ordinal of a variant. */
+static bool rbc_value_received_error(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
+    XrRbcValueAccess access, XrtTaskResult result, uint32_t source, XrtManagedStatus *status) {
+    const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
+    const XrtValueImageType *error = &activation->image->types[home->type - 1];
+    if (access.other) {
+        const XrRbcLiteral *metadata = &module->literals[access.index];
+        XR_DCHECK(error->size <= activation->snapshot_capacity, "the snapshot region holds every home");
+        if (!xrt_native_task_error_receive(result, activation->image, (const uint8_t *)metadata->bytes,
+                metadata->length, activation->snapshots, error->size, source)) return false;
+        *status = rbc_value_inline_replace(module, stack, rbc_value_origin(activation, access.result),
+            activation->snapshots);
+        return true;
+    }
+    if (result.kind != XRT_TASK_ERROR || result.failure) return false;
+    RbcValuePayload output = {0};
+    *status = result.value < 0 || (uint64_t)result.value >= error->variant_count ? XRT_MANAGED_ARGUMENT :
+        rbc_value_payload(module, stack, rbc_value_origin(activation, access.result), &output);
+    if (*status != XRT_MANAGED_OK) return true;
+    if (!output.address || output.lanes || output.size != error->size) {
+        *status = XRT_MANAGED_ARGUMENT;
+        return true;
+    }
+    memset(output.address, 0, output.size);
+    rbc_task_error_tag(output.address, error->sum_tag_size, (uint32_t)result.value);
+    return true;
+}
 /* The awaited task is done. A business error it returned goes to the error
- * edge's home as its variant's tag, and the window tells the branch. */
+ * edge's home, and the window tells the branch. */
 static XrtManagedStatus rbc_value_task_error(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,XrRbcValueAccess access) {
+    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     XrRbcRegister *handle=rbc_value_register(stack,activation,access.source);
     if (!handle) return XRT_MANAGED_ARGUMENT;
     XrtTaskResult result={0};
     bool ready=false;
     XrtManagedStatus status=xrt_sched_poll(stack->scheduler,xr_rbc_task(handle->bits),&ready,&result);
     if (status!=XRT_MANAGED_OK || !ready) return status!=XRT_MANAGED_OK ? status : XRT_MANAGED_ARGUMENT;
-    bool failed=result.kind==XRT_TASK_ERROR && !result.failure;
+    bool failed=rbc_value_received_error(module,stack,activation,access,result,source,&status);
     stack->slots[stack->frames[activation->depth-1].base+access.window].bits=failed;
-    if (!failed) return XRT_MANAGED_OK;
     /* The business arm completes the await here. Only the other arm will
      * execute a second TASK_AWAIT to fetch the value. */
-    stack->frames[activation->depth-1].landing=0;
-    const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-    const XrtValueImageType *error=home ? &activation->image->types[home->type-1] : NULL;
-    if (!error || result.value<0 || (uint64_t)result.value>=error->variant_count) return XRT_MANAGED_ARGUMENT;
-    RbcValuePayload output={0};
-    status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&output);
-    if (status!=XRT_MANAGED_OK) return status;
-    if (!output.address || output.lanes || output.size!=error->size) return XRT_MANAGED_ARGUMENT;
-    memset(output.address,0,output.size);
-    rbc_task_error_tag(output.address,error->sum_tag_size,(uint32_t)result.value);
-    return XRT_MANAGED_OK;
+    if (failed) stack->frames[activation->depth-1].landing=0;
+    return status;
 }
-/* The join left the first member business error's ordinal plus one, or
- * zero, in the window. Rebuild the error and leave whether there is one. */
+/* The join left one in the window when a member had returned a business error.
+ * The error belongs to the group, which ends behind the copy. */
 static XrtManagedStatus rbc_value_scope_error(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,XrRbcValueAccess access) {
-    XrRbcRegister *window=&stack->slots[stack->frames[activation->depth-1].base+access.window];
-    uint64_t reported=window->bits;
-    if (!reported) return XRT_MANAGED_OK;
-    window->bits=1;
-    const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-    const XrtValueImageType *error=home ? &activation->image->types[home->type-1] : NULL;
-    if (!error || reported-1u>=error->variant_count) return XRT_MANAGED_ARGUMENT;
-    RbcValuePayload output={0};
-    XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&output);
-    if (status!=XRT_MANAGED_OK) return status;
-    if (!output.address || output.lanes || output.size!=error->size) return XRT_MANAGED_ARGUMENT;
-    memset(output.address,0,output.size);
-    rbc_task_error_tag(output.address,error->sum_tag_size,(uint32_t)(reported-1u));
-    return XRT_MANAGED_OK;
+    RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
+    if (!stack->slots[stack->frames[activation->depth-1].base+access.window].bits) return XRT_MANAGED_OK;
+    XrtTaskScope *group=stack->failed_group;
+    XrtTaskResult result={0};
+    XrtManagedStatus status=XRT_MANAGED_OK;
+    bool ready=false;
+    stack->failed_group=NULL;
+    rbc_check_task(xrt_sched_poll(stack->scheduler,
+        xrt_native_scope_join_handle(group,XRT_SCOPE_TRANSFER,source),&ready,&result),source);
+    XR_CHECK(ready && rbc_value_received_error(module,stack,activation,access,result,source,&status),
+        "a failed group holds the error of a member");
+    (void)xrt_native_scope_finish_status(group,xrt_native_task_error_taken(result),source);
+    return status;
 }
 /* Rebuild the fieldless error an observed TaskResult Error field holds. */
 static XrtManagedStatus rbc_value_task_error_ordinal(const XrRbcModule *module, XrRbcStack *stack,
