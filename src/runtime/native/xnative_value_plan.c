@@ -1242,6 +1242,12 @@ typedef enum OwnerCheck { OWNER_CHECK_TAGS, OWNER_CHECK_PRESENT, OWNER_CHECK_WHO
 XR_UNUSED static bool owner_lent(const XrtManagedHeader *owner, OwnerCheck check) {
     return !owner && check == OWNER_CHECK_PRESENT;
 }
+/* A function without an entry is the empty one that a lent function leaves. */
+XR_UNUSED static bool function_lent(const unsigned char *bytes, OwnerCheck check) {
+    XrtFunction function;
+    memcpy(&function, bytes, sizeof(function));
+    return !function.entry && owner_lent(function.owner, check);
+}
 /* The plan's leaves are already ordered in physical address order. Follow
  * each leaf's containing fields without walking or stacking owner-free
  * subtrees. An inactive Nullable consumes its entire null-owner range.
@@ -1278,7 +1284,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
                 if (payload_child(bytes, shape->owned_offsets[i])) return false;
             leaf += shape->owned_count;
         } else if (xrt_value_spec_function(shape)) {
-            if (class_field && !xrt_function_value_valid(shape, bytes)) return false;
+            if (class_field && !function_lent(bytes, check) && !xrt_function_value_valid(shape, bytes)) return false;
             ++leaf;
         } else {
             if ((check_leaf || record_map_kind(shape->kind) || record_checked_array_owner(shape) ||

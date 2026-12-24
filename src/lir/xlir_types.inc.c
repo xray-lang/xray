@@ -354,6 +354,7 @@ XR_FUNC bool xr_lir_inline_payload(const XrLirModule *m, XrLirType type) {
     switch (row->shape.kind) {
         case XR_LIR_TYPE_RECORD: return !row->class_payload_only;
         case XR_LIR_TYPE_TUPLE: case XR_LIR_TYPE_NULLABLE: case XR_LIR_TYPE_SUM: case XR_LIR_TYPE_FIXED_ARRAY: return true;
+        case XR_LIR_TYPE_CALLABLE: return xr_lir_function_owner_type(m, type);
         default: return false;
     }
 }

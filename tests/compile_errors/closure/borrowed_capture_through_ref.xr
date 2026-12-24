@@ -1,0 +1,8 @@
+// A closure that borrows a parameter may not stay behind a `ref` parameter.
+fn put(slot: ref fn(i64) -> i64, text: ref string) {
+    text += "x"
+    slot = fn(x: i64) -> i64 { return x + len(text) }
+}
+var f = fn(x: i64) -> i64 { return x }
+var text = ""
+put(ref f, ref text)

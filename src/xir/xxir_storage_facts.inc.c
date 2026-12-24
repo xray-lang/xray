@@ -187,13 +187,14 @@ static bool storage_unknown(XirStorageFlow *flow, uint32_t function, uint32_t va
 
 static uint32_t storage_cross_hash(XirStorageCrossFlow edge) {
     uint32_t fields[] = {edge.source_function, edge.source, edge.target_function, edge.target,
-        edge.application, (uint32_t)edge.bank};
+        edge.application, (uint32_t)edge.bank, edge.storable};
     return xr_hash_bytes(fields, sizeof(fields));
 }
 
 static bool storage_same_cross(XirStorageCrossFlow a, XirStorageCrossFlow b) {
     return a.source_function == b.source_function && a.source == b.source &&
-        a.target_function == b.target_function && a.target == b.target && a.application == b.application && a.bank == b.bank;
+        a.target_function == b.target_function && a.target == b.target && a.application == b.application && a.bank == b.bank &&
+        a.storable == b.storable;
 }
 
 static bool storage_cross_index_grow(XirStorageFlow *flow) {

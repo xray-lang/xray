@@ -1,0 +1,173 @@
+// A call may be lent a variable that holds a function. What the callee leaves
+// in it is what the caller calls afterwards.
+
+type Op = nosuspend fn(i64) -> i64
+
+class Counter {
+    n: i64
+
+    init(n: i64) {
+        this.n = n
+    }
+}
+
+fn scaled(k: i64) -> Op {
+    return fn(x: i64) -> i64 { return x * k }
+}
+
+fn put(slot: ref Op, k: i64) {
+    slot = scaled(k)
+}
+
+fn store(slot: ref Op, next: escaping nosuspend fn(i64) -> i64) {
+    slot = next
+}
+
+// Lends on what it was lent.
+fn relay(slot: ref Op, k: i64) {
+    put(ref slot, k)
+}
+
+fn swap(slot: ref Op, next: escaping nosuspend fn(i64) -> i64) -> Op {
+    const old = slot
+    slot = next
+    return old
+}
+
+// The new function owns the one that the variable held.
+fn wrap(slot: ref Op) {
+    const old = slot
+    slot = fn(x: i64) -> i64 { return old(x) + 1 }
+}
+
+fn both(a: ref Op, b: ref Op) {
+    wrap(ref a)
+    wrap(ref b)
+    wrap(ref a)
+}
+
+fn read(slot: ref Op, x: i64) -> i64 {
+    return slot(x)
+}
+
+fn locals() {
+    var f = scaled(1)
+    put(ref f, 3)
+    print(f(2))
+    relay(ref f, 4)
+    print(f(2))
+    const first = swap(ref f, scaled(10))
+    print(first(3), f(3))
+    wrap(ref f)
+    wrap(ref f)
+    print(f(3), read(ref f, 1))
+    var g: Op = fn(x: i64) -> i64 { return x }
+    both(ref f, ref g)
+    print(f(3), g(3))
+    var n = 0
+    store(ref g, fn(x: i64) -> i64 {
+        n += x
+        return n
+    })
+    print(g(3) + n + g(1))
+}
+
+// References to other variables, and a result, travel beside the function.
+fn step(slot: ref Op, n: ref i64, text: ref string) -> string {
+    n += slot(1)
+    text += "."
+    slot = scaled(n)
+    return "n${n}${text}"
+}
+
+fn beside() {
+    var f = scaled(2)
+    var n = 0
+    var text = "t"
+    for (i in 0..3) { print(step(ref f, ref n, ref text)) }
+    print(f(1), n, text)
+}
+
+fn change(slot: ref Op, on: bool) -> bool {
+    if (!on) { return false }
+    slot = scaled(5)
+    return true
+}
+
+fn search(slot: ref Op, n: i64) -> i64 {
+    for (i in 0..10) {
+        if (i == n) { return slot(i) }
+        slot = scaled(i + 1)
+    }
+    return -1
+}
+
+fn finish(slot: ref Op) {
+    defer { slot = scaled(100) }
+    slot = scaled(50)
+    print(slot(1))
+}
+
+fn exits() {
+    var f = scaled(1)
+    print(change(ref f, false), f(2))
+    print(change(ref f, true), f(2))
+    print(search(ref f, 3), f(1))
+    print(search(ref f, 20), f(1))
+    finish(ref f)
+    print(f(1))
+}
+
+fn name(slot: ref fn(string, i64) -> string) {
+    slot = fn(s: string, n: i64) -> string { return "${s}/${n}" }
+}
+
+fn next(slot: ref fn(Counter) -> Counter) {
+    slot = fn(c: Counter) -> Counter { return Counter(c.n + 1) }
+}
+
+fn tens(slot: ref fn(), counter: Counter) {
+    slot = fn() { counter.n += 10 }
+}
+
+fn flip(slot: ref Op?, k: i64) {
+    if (slot == null) { slot = scaled(k) } else { slot = null }
+}
+
+fn types() {
+    var s = fn(a: string, n: i64) -> string { return a }
+    print(s("a", 1))
+    name(ref s)
+    print(s("a", 1))
+    var c = fn(c: Counter) -> Counter { return c }
+    next(ref c)
+    print(c(Counter(4)).n)
+    const counter = Counter(1)
+    var u = fn() { print("none") }
+    u()
+    tens(ref u, counter)
+    u()
+    u()
+    print(counter.n)
+    var maybe: Op? = null
+    flip(ref maybe, 3)
+    const f = maybe ?? scaled(100)
+    print(maybe == null, f(2))
+    flip(ref maybe, 3)
+    print(maybe == null)
+}
+
+var top = scaled(9)
+
+fn module() {
+    put(ref top, 13)
+    print(top(2))
+}
+
+locals()
+beside()
+exits()
+types()
+module()
+put(ref top, 14)
+print(top(2))
