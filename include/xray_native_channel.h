@@ -5,7 +5,6 @@
  */
 #ifndef XRAY_NATIVE_CHANNEL_H
 #define XRAY_NATIVE_CHANNEL_H
-#include <string.h>
 #include "xray_native_managed_root.h"
 #include "xray_native_task.h"
 #include "xray_native_value_image.h"
@@ -35,28 +34,6 @@ typedef struct XrtChannelI64Wait {
     /* Cancellation mask of the step that parks on this token. */
     bool masked;
 } XrtChannelI64Wait;
-/* A channel of any scalar carries words; a real travels as its bits. */
-static inline int64_t xrt_channel_f64_word(double value) {
-    int64_t word;
-    memcpy(&word, &value, sizeof(word));
-    return word;
-}
-static inline double xrt_channel_word_f64(int64_t word) {
-    double value;
-    memcpy(&value, &word, sizeof(value));
-    return value;
-}
-static inline int64_t xrt_channel_f32_word(float value) {
-    uint32_t bits;
-    memcpy(&bits, &value, sizeof(bits));
-    return (int64_t)bits;
-}
-static inline float xrt_channel_word_f32(int64_t word) {
-    uint32_t bits = (uint32_t)word;
-    float value;
-    memcpy(&value, &bits, sizeof(value));
-    return value;
-}
 /* Both members fill a register, so a result passes through calls unchanged. */
 typedef struct XrtChannelI64Result {
     uint64_t tag;

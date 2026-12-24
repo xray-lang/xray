@@ -205,8 +205,9 @@ static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static uint32_t c_failure_status(const LirC *);
 static bool c_channel_i64_answer(LirC *, const XrLirInstructionView *);
-static void c_channel_word(LirC *, XrLirType, uint32_t);
-static void c_channel_from_word(LirC *, XrLirType, const char *);
+static void c_word_open(LirC *, XrLirType);
+static void c_word(LirC *, XrLirType, uint32_t);
+static void c_from_word(LirC *, XrLirType, const char *);
 static void c_leave_pending(LirC *c, const char *indent);
 static void c_managed_leave(LirC *, const char *, uint32_t);
 static const char *c_exec(LirC *);
@@ -2102,14 +2103,19 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
 }
 
 /* The word that carries scalar message VALUE of TYPE, and the way back. */
-static void c_channel_word(LirC *c, XrLirType type, uint32_t value) {
-    c_text(c, type == XR_LIR_F64 ? "xrt_channel_f64_word(" : type == XR_LIR_F32 ? "xrt_channel_f32_word(" :
-        type == XR_LIR_I64 ? "(" : "(int64_t)(");
+/* What makes a word of a scalar of TYPE, up to the scalar. A closing
+ * parenthesis follows it. */
+static void c_word_open(LirC *c, XrLirType type) {
+    c_text(c, type == XR_LIR_F64 ? "xrt_task_f64_word(" : type == XR_LIR_F32 ? "xrt_task_f32_word(" :
+        type == XR_LIR_U64 ? "xrt_task_scalar_from_u64(" : type == XR_LIR_I64 ? "(" : "(int64_t)(");
+}
+static void c_word(LirC *c, XrLirType type, uint32_t value) {
+    c_word_open(c, type);
     c_value(c, value);
     c_text(c, ")");
 }
-static void c_channel_from_word(LirC *c, XrLirType type, const char *word) {
-    if (type == XR_LIR_F64 || type == XR_LIR_F32) c_format(c, "xrt_channel_word_%s(%s)", type == XR_LIR_F32 ? "f32" : "f64", word);
+static void c_from_word(LirC *c, XrLirType type, const char *word) {
+    if (type == XR_LIR_F64 || type == XR_LIR_F32) c_format(c, "xrt_task_word_%s(%s)", type == XR_LIR_F32 ? "f32" : "f64", word);
     else if (type == XR_LIR_I1) c_format(c, "%s != 0", word);
     else if (type == XR_LIR_I64) c_text(c, word);
     else c_format(c, "(%s)%s", c_type(c, type), word);
@@ -2167,14 +2173,14 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
         c_text(c, ", ");
         if (!send && word) c_text(c, "&xrl_word");
         else if (!send) { c_text(c, "&"); c_value(c, v->result); c_text(c, ".payload.variant0.f0"); }
-        else if (scalar) c_channel_word(c, message, v->operands[1]);
+        else if (scalar) c_word(c, message, v->operands[1]);
         else c_passed_argument(c, v, message, 1);
         c_format(c, ", %" PRIu32 ");\n", source);
         if (word) {
             c_text(c, "    ");
             c_value(c, v->result);
             c_text(c, ".payload.variant0.f0 = ");
-            c_channel_from_word(c, message, "xrl_word");
+            c_from_word(c, message, "xrl_word");
             c_text(c, "; }\n");
         }
         c_consumed_arguments_end(c, moved);
@@ -2446,7 +2452,11 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         if (produced) {
             c_text(c, "    ");
             c_value(c, normal.parameters[0]);
-            c_format(c, " = (%s)%s.value;\n", c_type(c, c_value_type(c, normal.parameters[0])), result);
+            c_text(c, " = ");
+            char word[32];
+            snprintf(word, sizeof(word), "%s.value", result);
+            c_from_word(c, c_value_type(c, normal.parameters[0]), word);
+            c_text(c, ";\n");
         }
     }
     c_edge(c, &v->edges[0], 1, site, produced);
@@ -2759,6 +2769,15 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     if (invoke) c_edge(c, &v->edges[0], 1, site, produced);
 }
 
+/* Reads the scalar result of a step call from its word. */
+static void c_word_result(LirC *c, const XrLirInstructionView *v, const char *word) {
+    if (v->result) {
+        c_format(c, "v%" PRIu32 " = ", v->result);
+        c_from_word(c, v->type, word);
+    } else c_format(c, "(void)%s", word);
+    c_text(c, ";");
+}
+
 /* A call of a step body, direct or through a function value, whose outcome
  * needs no error edge of its own. */
 static void c_task_call(LirC *c, const XrLirInstructionView *v) {
@@ -2823,15 +2842,16 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
                     slow, site);
                 c_root_driven(c, "        ");
                 c_text(c, "      }\n");
-                if (v->result) c_format(c, "      v%" PRIu32 " = value;\n", v->result);
-                else c_text(c, "      (void)value;\n");
+                c_text(c, "      ");
+                c_word_result(c, v, "value");
+                c_text(c, "\n");
             }
             c_text(c, "    }\n");
             return;
         }
         c_format(c, indirect ? "      if (XRL_STEP_EXPECT(!%s, 1)) { " : "      if (!%s) { ", slow);
-        if (v->result) c_format(c,"v%" PRIu32 " = value; ",v->result);
-        else c_text(c, "(void)value; ");
+        c_word_result(c, v, "value");
+        c_text(c, " ");
         c_format(c, "goto %s%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", scalar_done, c->task_pc);
     } else {
         bool driven = !c->task_live && !forward;
@@ -2866,9 +2886,8 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
                 c_format(c, "xrt_native_task_take_managed(xrl_driven, %s, %u));\n", owner_kind, site);
             } else {
                 c_text(c, "    ");
-                if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
-                else c_text(c, "(void)");
-                c_text(c, "xrl_driven.value;\n");
+                c_word_result(c, v, "xrl_driven.value");
+                c_text(c, "\n");
             }
             c_text(c, "    }\n");
             if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
@@ -2914,7 +2933,11 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         }
     }
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
-    if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
+    if (v->result && !owner_kind) {
+        c_text(c, "    ");
+        c_word_result(c, v, "dependency.value");
+        c_text(c, "\n");
+    }
     if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
     else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
 }
@@ -3145,10 +3168,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE");
         if (v->operand_count) {
-            bool wide = c->view.result == XR_LIR_U64;
-            c_text(c, wide ? ", .value=xrt_task_scalar_from_u64(" : ", .value=");
-            c_value(c, v->operands[0]);
-            if (wide) c_text(c, ")");
+            c_text(c, ", .value=");
+            c_word(c, c->view.result, v->operands[0]);
         }
         c_text(c, "}};\n"); return;
     }
@@ -3458,13 +3479,21 @@ static void c_standalone_root(LirC *c, XrLirType result) {
     }
     c_text(c, "static void xrl_invoke(void *context) {\n");
     c_root_unpin(c);
+    const bool step = c_task_step(c, c->request->entry.id);
     if (result == XR_LIR_UNIT)
         c_text(c, "    (void)context;\n    ");
+    else if (step)
+        c_text(c, "    const int64_t xrl_word = ");
     else
         c_format(c, "    %s xrl_result = ", type);
-    if (c_task_step(c, c->request->entry.id)) {
+    if (step) {
         c_text(c, "xrt_native_task_drive_step("); c_fresh_step_call(c, c->request->entry.id);
         c_text(c, "), 0).value;\n");
+        if (result != XR_LIR_UNIT) {
+            c_format(c, "    const %s xrl_result = ", type);
+            c_from_word(c, result, "xrl_word");
+            c_text(c, ";\n");
+        }
     } else {
         c_function_name(c, c->request->entry.id);
         c_text(c, "();\n");
