@@ -1,2 +1,2 @@
 --> 18:5 E0382
-ref argument conflicts with a callable capture of the same mutable root
+this ref argument conflicts with a closure that captures the same variable

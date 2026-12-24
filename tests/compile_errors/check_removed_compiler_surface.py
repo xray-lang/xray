@@ -53,7 +53,7 @@ CASES = (
     ),
     Case(
         "tests/compile_errors/type/expect_equal_same_type_required.xr",
-        ("E0352: this value has another type than this place needs",) * 2,
+        ("E0352: this value has another type than this place needs: `f64` instead of `i64`",) * 2,
     ),
     Case(
         "tests/fixtures/removed_compiler_surface/strconv_module_removed.xr",
