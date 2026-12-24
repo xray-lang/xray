@@ -15,7 +15,7 @@ fn member(rx: Receiver<i64>, ready: Sender<i64>) {
         Recv.Value { value: n } => print(n),
         _ => print(-1),
     }
-    ready.send(1)
+    _ = ready.send(1)
     finishCleanup()
     // The pending scope cancellation must prevent this day-long wait.
     time.sleep(86400000)
@@ -25,7 +25,7 @@ fn member(rx: Receiver<i64>, ready: Sender<i64>) {
 fn owner(tx: Sender<i64>, rx: Receiver<i64>, ready: Sender<i64>) {
     scope {
         go member(rx, ready)
-        for (i in 0..3) { tx.send(i + 41) }
+        for (i in 0..3) { _ = tx.send(i + 41) }
     }
     print(-3)
 }

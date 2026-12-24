@@ -285,7 +285,7 @@ typedef struct SourceTypeAliasForm {
 typedef struct SourceGoExprForm {
     SourceNode *expr;
     const char *name;
-    bool linked, thread, explicit_discard, main_domain, background, pinned;
+    bool linked, thread, main_domain, background, pinned;
 } SourceGoExprForm;
 typedef struct SourceAwaitExprForm {
     SourceNode *expr, *timeout, *into;

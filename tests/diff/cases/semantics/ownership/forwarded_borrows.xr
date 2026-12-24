@@ -63,7 +63,7 @@ fn totalFar(ints: Map<string, i64>, floats: Map<string, f64>, flags: Map<string,
 }
 
 fn sendAll(out: Sender<string>, items: Array<string>) {
-    for (item in items) { out.send(item) }
+    for (item in items) { _ = out.send(item) }
 }
 fn feed(out: Sender<string>, items: Array<string>) {
     sendAll(out, items)

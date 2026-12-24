@@ -1,8 +1,8 @@
 fn write(tx: Sender<i64>, ready: Sender<i64>) -> i64 {
     defer { print("cleanup") }
     print("waiting")
-    ready.send(1)
-    select { 42 to tx => { print("sent") } }
+    _ = ready.send(1)
+    select { 42 to tx => { print("sent") } closed tx => { print("closed") } }
     return 1
 }
 fn close(rx: Receiver<i64>, started: Receiver<i64>) {
@@ -16,6 +16,6 @@ fn main() {
     var job = go write(tx, ready)
     const peer = go close(rx, started)
     await peer
-    print(job.awaitResult().ordinal)
+    print(await job)
 }
 main()

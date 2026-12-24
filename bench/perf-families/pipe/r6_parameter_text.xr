@@ -8,7 +8,7 @@ fn block() -> string {
 
 fn produce(tx: Sender<string>, text: string, n: i64) {
     for (i in 0..n) {
-        tx.send(text)
+        _ = tx.send(text)
     }
     tx.close()
 }

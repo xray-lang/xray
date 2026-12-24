@@ -17,7 +17,7 @@ fn step(ready: Sender<i64>, n: i64) -> i64 {
         Task.checkpoint()
         print("resumed", name)
     }
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(10000)
     return 7
 }

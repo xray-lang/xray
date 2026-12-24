@@ -2,7 +2,7 @@ import time
 
 fn pending(ready: Sender<i64>) -> Array<u8>? {
     const result: Array<u8>? = Array<u8>([0, 128, 255])
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(86400000)
     return result
 }

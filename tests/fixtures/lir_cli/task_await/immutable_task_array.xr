@@ -16,7 +16,7 @@ fn observe(task: Task<i64, Never>, generation: i64) -> i64 {
 fn readBoth() {
     const first = go observe(original[0], 0)
     const second = go observe(watch.tasks[0], watch.generation)
-    release.send(7)
+    _ = release.send(7)
     print(await first)
     print(await second)
 }

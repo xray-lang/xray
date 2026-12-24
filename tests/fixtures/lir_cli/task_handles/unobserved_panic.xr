@@ -8,5 +8,5 @@ fn ignore(task: Task<i64>) -> i64 { return 1 }
     const (release, ready) = Channel<i64>(1)
     var task = go boom(ready)
     print(ignore(task))
-    release.send(1)
+    _ = release.send(1)
 }

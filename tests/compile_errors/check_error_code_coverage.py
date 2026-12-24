@@ -92,7 +92,6 @@ EXEMPT = {
     "E0204": "dead: xr_parser_error_at() hard-codes code 0 for all generic parser errors",
     "E0205": "dead: xr_parser_error_at() hard-codes code 0 for all generic parser errors",
     "E0206": "dead: xr_parser_error_at() hard-codes code 0 for all generic parser errors",
-    "E0207": "dead: xr_parser_error_at() hard-codes code 0 for all generic parser errors",
     # -- Compiler stage.
     "E0301": "dead: undefined names are reported by the analyzer as E0351",
     "E0303": "runtime: VM byte-slice read-only writes (src/vm/xvm_dispatch_collection.inc.c:75) "
@@ -156,7 +155,6 @@ EXEMPT = {
     "E0604": "dead: no IO emission point anywhere in the repository",
     # -- Coroutine (E07xx): the whole section is unused.
     "E0701": "dead: coroutine failures report E0400/E0460/E0461 instead",
-    "E0702": "dead: coroutine failures report E0400/E0460/E0461 instead",
     "E0703": "dead: coroutine failures report E0400/E0460/E0461 instead",
     "E0704": "runtime-only: covered by native_sched_task_exit and test_lir_cli_host_blocking",
     # -- Removed syntax (E08xx). The parser really does reject each of these

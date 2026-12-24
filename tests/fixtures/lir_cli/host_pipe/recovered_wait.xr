@@ -4,7 +4,7 @@ import time
 fn consume(reader: os.PipeReader, ready: Sender<i64>) {
     const first = reader.read(1)
     assert(len(first) == 1 && first[0] == 255)
-    ready.send(1)
+    _ = ready.send(1)
     reader.read(1)
     assert(false, "cancelled read returned")
 }

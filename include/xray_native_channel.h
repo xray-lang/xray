@@ -21,10 +21,17 @@ XRAY_API void xrt_native_channel_new(int64_t capacity, XrtValueKind element, Xrt
  * describes. */
 XRAY_API void xrt_native_channel_owner_new(int64_t capacity, const XrtValueImage *, uint32_t element,
     XrtManagedHeader **sender, XrtManagedHeader **receiver, uint32_t source);
+/* What an operation answers, in the order in which the language declares the
+ * variants of SendResult, TrySendResult and Recv. A send that no receiver and
+ * no queue took over answers Closed or Full with its message; a blocking send
+ * is never Full. */
+typedef enum XrtSendAnswer { XRT_SEND_SENT, XRT_SEND_CLOSED, XRT_SEND_FULL } XrtSendAnswer;
+typedef enum XrtRecvAnswer { XRT_RECV_VALUE, XRT_RECV_EMPTY, XRT_RECV_TIMEOUT, XRT_RECV_CLOSED } XrtRecvAnswer;
 /* The owner forms carry one counted reference: a String, an Array, a Map or
- * any other value that is one. A send takes the reference over whatever comes
- * of it, and a receive that completes hands one to the caller. */
-XRAY_API uint32_t xrt_native_channel_owner_try_send(XrtManagedHeader *, XrtManagedHeader *owned, uint32_t source);
+ * any other value that is one. A send takes the reference over, and an answer
+ * that carries a message or a received value hands one to the caller. The
+ * nonblocking send empties the place of the reference only when it is sent. */
+XRAY_API uint32_t xrt_native_channel_owner_try_send(XrtManagedHeader *, XrtManagedHeader **owned, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_owner_try_recv(XrtManagedHeader *, XrtManagedHeader **empty, uint32_t source);
 XRAY_API uint32_t xrt_native_channel_i64_try_send(XrtManagedHeader *, int64_t value, uint32_t source_id);
 XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *, int64_t *value, uint32_t source_id);
@@ -56,14 +63,13 @@ XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_send_timeout_begin_statu
     XrtManagedHeader *owned, int64_t ms, XrtChannelI64Wait *, uint32_t source);
 XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_recv_timeout_begin_status(XrtManagedHeader *, int64_t ms,
     XrtChannelI64Wait *, uint32_t source);
-XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_timed_finish_status(XrtChannelI64Wait *, uint32_t source);
 /* A begin is a cancellation checkpoint: a pending cancellation of the running
  * task is delivered before the operation is attempted. The scheduler is the
  * one xrt_native_task_scheduler returns. A zero-initialized
  * token stays empty when the operation completes inline. Otherwise it owns
  * one registration and records the step's cancellation mask. Move the token to
  * the task frame and await its borrowed ready ID before taking the result.
- * Drop it on unwind. The result has tag 0 (Sent/Value) or 3 (Recv.Closed). */
+ * Drop it on unwind, which also ends the message of a send. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_begin_status(XrtScheduler *, XrtManagedHeader *,
     int64_t value, XrtChannelI64Wait *empty, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_begin_status(XrtScheduler *, XrtManagedHeader *,
@@ -76,20 +82,19 @@ XRAY_API XrtChannelI64Result xrt_native_channel_i64_finish_status(XrtChannelI64W
  * the wait and leaves the failure pending after the frame is linked. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_resume_status(XrtChannelI64Wait *, XrtTaskResult dependency,
     XrtManagedRoot *root, XrtManagedFrame **parked, XrtManagedFrameLocations *homes, uint32_t source_id);
-/* Timed operations report Timeout (2) or Closed (3) as regular outcomes.
- * Failure stays pending on the execution. */
+/* A timed operation whose time ran out answers Full or Timeout. Failure stays
+ * pending on the execution. */
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin_status(XrtManagedHeader *, int64_t value,
     int64_t ms, XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_recv_timeout_begin_status(XrtManagedHeader *,
     int64_t ms, XrtChannelI64Wait *, uint32_t source_id);
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish_status(XrtChannelI64Wait *, uint32_t source_id);
 XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *);
 /* A stream is a receiver fed by pump tasks; the creator holds only the
  * receiver. produce moves an unstarted Iterator into one pump that sends its
  * elements into a stream of the given capacity and closes it once the
  * Iterator is exhausted. merge starts one forwarder per source receiver into
  * an unbuffered stream that closes once every source has closed. Releasing
- * every receiver cancels the pumps at their next send, which releases their
+ * every receiver ends the pumps at their next send, which releases their
  * sources. A pump's panic is raised by the receive that reads the end of the
  * stream and counts as observed. The result goes to the frame slot. A merge
  * has at least one and at most XRT_STREAM_SOURCES sources. */

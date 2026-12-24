@@ -3,10 +3,17 @@
 // channel that still stores it. An accumulator ends in the call that replaces it.
 import time
 
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn delivered() {
     const (tx, seen) = Channel<i64>(1)
     const (out, inbox) = Channel<Sender<i64>>(1)
-    out.send(move tx)
+    _ = out.send(move tx)
     print(seen.isClosed())
     if (true) {
         match (inbox.recv()) {
@@ -21,7 +28,7 @@ fn stored() {
     const (tx, seen) = Channel<i64>(1)
     if (true) {
         const (out, inbox) = Channel<Sender<i64>>(1)
-        out.send(move tx)
+        _ = out.send(move tx)
         print(seen.isClosed())
         print(inbox.isClosed())
     }
@@ -29,7 +36,7 @@ fn stored() {
 }
 
 fn waits(out: move Sender<Sender<i64>>, tx: move Sender<i64>) {
-    out.send(move tx)
+    _ = out.send(move tx)
     print("not reached")
 }
 
@@ -48,11 +55,11 @@ fn abandoned() {
 fn full() {
     const (ta, first) = Channel<i64>(1)
     const (out, inbox) = Channel<Sender<i64>>(1)
-    out.send(move ta)
+    _ = out.send(move ta)
     const (tb, second) = Channel<i64>(1)
     if (true) {
         const kept = move tb
-        print(out.trySend(kept) == SendResult.Full)
+        print(answer(out.trySend(kept)) == "full")
         print(second.isClosed())
     }
     print(second.isClosed())
@@ -64,7 +71,7 @@ fn on_one_path(give: bool) {
     const (tx, seen) = Channel<i64>(1)
     const (out, inbox) = Channel<Sender<i64>>(1)
     if (give) {
-        out.send(move tx)
+        _ = out.send(move tx)
     } else {
         tx.close()
     }

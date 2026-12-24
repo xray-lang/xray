@@ -25,7 +25,7 @@ fn yieldsHandles() -> Iterator<i64> {
 fn opens(file: string, ready: Sender<i64>, resume: Receiver<i64>) {
     const mine = opened(file)
     print("task, after its own open:", runtime.liveHandles())
-    ready.send(1)
+    _ = ready.send(1)
     resume.recv()
     print("task still holds it:", len(try! mine.read(1)))
 }
@@ -58,7 +58,7 @@ fn crossed(file: string) {
     const worker = go opens(file, ready, resumeRx)
     readyRx.recv()
     print("entry sees the task's file:", runtime.liveHandles())
-    resume.send(1)
+    _ = resume.send(1)
     await worker
     print("after the task:", runtime.liveHandles())
 }

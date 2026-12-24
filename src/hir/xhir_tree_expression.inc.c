@@ -628,7 +628,7 @@ static XrHirId build_go(HirBuilder *b, const AstNode *syntax) {
     XrHirTextId name = text_of(b, go->name);
     node_at(b, node)->data = name;
     node_at(b, node)->flags |= (go->spawn_kind == XR_SPAWN_THREAD ? XR_HIR_FLAG_THREAD : 0u) |
-        (go->explicit_discard ? XR_HIR_FLAG_DISCARD : 0u) | (go->main_domain ? XR_HIR_FLAG_MAIN : 0u) |
+        (go->main_domain ? XR_HIR_FLAG_MAIN : 0u) |
         (go->background ? XR_HIR_FLAG_BACKGROUND : 0u) | (go->pinned ? XR_HIR_FLAG_PINNED : 0u) |
         (go->link_mode == XR_LINK_LINKED ? XR_HIR_FLAG_LINKED : 0u);
     return close_node(b, node, build(b, go->expr), 0, 0, 1);

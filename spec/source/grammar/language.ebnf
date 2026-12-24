@@ -235,6 +235,7 @@ ArrayPatternItem ::= Identifier | '_' | '..' Identifier?
 
 Statement ::= ExprStmt
            |  AssignStmt
+           |  DiscardStmt
            |  IncDecStmt
            |  VarDecl
            |  ConstDecl
@@ -276,6 +277,8 @@ Statement ::= ExprStmt
 ExprStmt ::= Expression (';' | LineBreak)
 
 AssignStmt ::= Assignment (';' | LineBreak)
+
+DiscardStmt ::= '_' '=' Expression (';' | LineBreak)
 
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 

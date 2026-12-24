@@ -109,7 +109,8 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `CryptoError` | `InvalidLength` |
 | `StringPatternError` | `EmptyPattern` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
-| `SendResult` | `Sent` \| `Full` \| `Timeout` \| `Closed` |
+| `SendResult<T>` | `Sent` \| `Closed` |
+| `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
 | `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
 | `TestFailure` | `Failed` |
 
@@ -1272,7 +1273,8 @@ This table lists names available without an import. It is generated from `stdlib
 | `CryptoError` | `InvalidLength` |
 | `StringPatternError` | `EmptyPattern` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
-| `SendResult` | `Sent` \| `Full` \| `Timeout` \| `Closed` |
+| `SendResult<T>` | `Sent` \| `Closed` |
+| `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
 | `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
 | `TestFailure` | `Failed` |
 

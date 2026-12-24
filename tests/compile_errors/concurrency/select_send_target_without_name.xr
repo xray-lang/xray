@@ -1,0 +1,9 @@
+// The send arm and its `closed` arm have to name one endpoint.
+fn make() -> Sender<i64> {
+    const (tx, rx) = Channel<i64>(1)
+    return tx
+}
+select {
+    1 to make() => { print("sent") }
+    closed make() => { print("closed") }
+}

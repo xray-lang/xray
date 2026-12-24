@@ -316,7 +316,7 @@
   "unit_discard": {"exit": 0, "stdout": "3\n5\n", "stderr": ""},
   "unit_send": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "unit_sync_owned": {"exit": 0, "stdout": "9\n", "stderr": ""},
-  "unit_cancel": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:1:28-1:28\n"},
+  "unit_cancel": {"exit": 1, "stdout": "", "stderr": "[Uncaught Cancellation] at {source}:10:5-10:5\n"},
   "unit_panic": {"exit": 1, "stdout": "7\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
   "unwind_unobserved_error_business": {
     "exit": 0,
@@ -341,7 +341,7 @@
   "unit_unobserved_sender": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "stderr": "[Uncaught Panic] E0445: closed\n    at {raw_source}:3:5\n"
   },
   "unit_unobserved_string_sender_closed": {
     "exit": 0,
@@ -351,7 +351,7 @@
   "unit_unobserved_string_sender": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "stderr": "[Uncaught Panic] E0445: closed\n    at {raw_source}:3:5\n"
   },
   "cancel_before_start": {"exit": 0, "stdout": "1\n", "stderr": ""},
   "cancel_terminal": {"exit": 0, "stdout": "17\n17\n", "stderr": ""},

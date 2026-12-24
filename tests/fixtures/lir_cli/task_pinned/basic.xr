@@ -14,7 +14,7 @@ fn job(n: i64) -> i64 {
 
 fn relay(sender: Sender<i64>, n: i64) {
     for (i in 0..n) {
-        sender.send(i * 2)
+        _ = sender.send(i * 2)
     }
 }
 

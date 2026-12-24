@@ -2,9 +2,9 @@
 // Expected: prints "ok"
 // Basic Channel<T> type annotation
 
-fn sent(r: SendResult) -> bool {
+fn sent<T>(r: TrySendResult<T>) -> bool {
     return match (r) {
-        SendResult.Sent => true,
+        TrySendResult.Sent => true,
         _ => false,
     }
 }

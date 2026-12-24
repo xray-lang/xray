@@ -1,5 +1,5 @@
 fn send(tx: Sender<string>) {
-    tx.send("hello")
+    _ = tx.send("hello")
 }
 fn take(rx: Receiver<string>) {
     print(match (rx.recv()) { Recv.Value { value: msg } => msg, _ => "closed" })
@@ -10,7 +10,7 @@ fn example() {
     take(rx)
     await writer
     const reader = go take(rx)
-    tx.send("another")
+    _ = tx.send("another")
     await reader
     tx.close()
     take(rx)

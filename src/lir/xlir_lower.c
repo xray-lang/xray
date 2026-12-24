@@ -4303,9 +4303,11 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         /* The channel takes a reference over: the one that ends here, or one more. */
         if (xr_lir_channel_send(channel) && xr_lir_channel_owner_message(c->module, endpoint, true) &&
             !lower_ends_here(f, b, i, inputs[1], args[1]) && !lower_managed_copy(f, b, args[1], &args[1])) return false;
-        XrLirInstruction call = {.op=channel, .type=lower_type(c, op->type),
+        bool dropped = false;
+        if (xr_lir_channel_send(channel) && !lower_result_dropped(f, b, i, &dropped)) return false;
+        XrLirInstruction call = {.op=channel, .type=dropped ? XR_LIR_UNIT : lower_type(c, op->type),
             .operands=args, .operand_count=count, .source=lower_source(c)};
-        if (channel == XR_LIR_CHANNEL_CLOSE)
+        if (channel == XR_LIR_CHANNEL_CLOSE || dropped)
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
             &f->values[f->source->parameter_count + i]));

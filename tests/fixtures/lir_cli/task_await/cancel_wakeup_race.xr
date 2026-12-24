@@ -12,11 +12,11 @@ fn round(value: i64) -> i64 {
     const (tx, rx) = Channel<i64>(1)
     var task = go receiver(rx)
     if (value % 2 == 0) {
-        tx.send(value)
+        _ = tx.send(value)
         task.cancel()
     } else {
         task.cancel()
-        tx.send(value)
+        _ = tx.send(value)
     }
     // Values are never negative: -1 marks a cancelled task, or a channel
     // with no value left, which reports closed once the sender is gone; -2

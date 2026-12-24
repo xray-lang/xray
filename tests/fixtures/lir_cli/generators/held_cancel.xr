@@ -23,7 +23,7 @@ fn items(k: i64) -> Iterator<i64> {
 fn work(ready: Sender<i64>) -> i64 {
     defer { print("work cleanup") }
     for (n in items(4)) {
-        ready.send(n)
+        _ = ready.send(n)
         time.sleep(60000)
         print("unreachable")
     }

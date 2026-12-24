@@ -1,5 +1,5 @@
-fn sent(result: SendResult) -> i64 {
-    return match(result) { SendResult.Sent => 1, SendResult.Full => -1, SendResult.Timeout => -2, SendResult.Closed => -3, }
+fn sent<T>(result: TrySendResult<T>) -> i64 {
+    return match(result) { TrySendResult.Sent => 1, TrySendResult.Full { value } => -1, TrySendResult.Closed { value } => -3, }
 }
 fn received(result: Recv<i64>) -> i64 {
     return match(result) { Recv.Value { value: item } => item, Recv.Empty => -1, Recv.Timeout => -2, Recv.Closed => -3, }

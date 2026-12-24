@@ -7,33 +7,35 @@ fn unpack(result: Recv<i64>) -> i64 {
     }
 }
 fn sendWorker(channel: Sender<i64>, value: i64) -> i64 {
-    channel.send(value)
+    _ = channel.send(value)
     return value + 1
 }
 fn recvWorker(channel: Receiver<i64>) -> i64 { return unpack(channel.recv()) }
-fn failSend(channel: Sender<i64>) -> i64 { channel.send(88); return -99 }
-export fn fatalSend(channel: Sender<i64>) -> i64 { return failSend(channel) }
+fn kept(result: SendResult<i64>) -> i64 {
+    return match (result) { SendResult.Sent => -99, SendResult.Closed { value } => value }
+}
+fn refusedSend(channel: Sender<i64>) -> i64 { return kept(channel.send(88)) }
+export fn closedSend(channel: Sender<i64>) -> i64 { return refusedSend(channel) }
 fn tick(counter: Atomic<i64>) { counter.add(1) }
 fn sendUnitWorker(channel: Sender<()>, counter: Atomic<i64>) -> i64 {
-    channel.send(tick(counter))
+    _ = channel.send(tick(counter))
     return counter.load()
 }
 export fn directSend(channel: Sender<i64>, counter: Atomic<i64>) -> i64 {
     defer { tick(counter); print(counter.load()) }
-    channel.send(88)
-    return -99
+    return kept(channel.send(88))
 }
-fn rethrowSend(channel: Sender<i64>) -> i64 { return failSend(channel) }
-export fn forwardedSend(channel: Sender<i64>) -> i64 { return rethrowSend(channel) }
+fn relaySend(channel: Sender<i64>) -> i64 { return refusedSend(channel) }
+export fn forwardedSend(channel: Sender<i64>) -> i64 { return relaySend(channel) }
 fn genericRecv<T: Sendable>(channel: Receiver<T>) -> Recv<T> { return channel.recv() }
-export fn escapedTaskError(channel: Sender<i64>) -> i64 {
-    const failing = go failSend(channel)
-    return await failing
+export fn taskSend(channel: Sender<i64>) -> i64 {
+    const refused = go refusedSend(channel)
+    return await refused
 }
 export fn newBlockingUnit() -> (Sender<()>, Receiver<()>) { return Channel<()>(0) }
 export fn blockingUnitSend(channel: Sender<()>) -> i64 {
     const counter = Atomic<i64>(0)
-    channel.send(tick(counter))
+    _ = channel.send(tick(counter))
     return counter.load()
 }
 export fn blockingUnitRecv(channel: Receiver<()>) -> i64 {
@@ -52,8 +54,8 @@ export fn blockingUnitDefault(channel: Receiver<()>) -> i64 {
 export fn blockingClose(channel: Sender<()>) -> i64 { channel.close(); return 7 }
 export fn main() -> i64 {
     const (channelTx, channel) = Channel<i64>(2)
-    channelTx.send(42)
-    channelTx.send(7)
+    _ = channelTx.send(42)
+    _ = channelTx.send(7)
     channelTx.close()
     print(unpack(channel.recv()), channel.recvOr(-1), unpack(channel.recv()), channel.recvOr(-5))
     const (zeroSendTx, zeroSend) = Channel<i64>(0)
@@ -61,13 +63,13 @@ export fn main() -> i64 {
     print(unpack(zeroSend.recv()), await sender)
     const (zeroRecvTx, zeroRecv) = Channel<i64>(0)
     const receiver = go recvWorker(zeroRecv)
-    zeroRecvTx.send(211)
+    _ = zeroRecvTx.send(211)
     print(await receiver)
     const (closedTx, closed) = Channel<i64>(0)
     closedTx.close()
     const counter = Atomic<i64>(0)
     const (unitsTx, units) = Channel<()>(1)
-    unitsTx.send(tick(counter))
+    _ = unitsTx.send(tick(counter))
     units.recvOr(tick(counter))
     unitsTx.close()
     units.recvOr(tick(counter))
@@ -96,15 +98,15 @@ export fn main() -> i64 {
     print(unitValue, await unitWrappedSender, counter.load())
     const (arraysTx, arrays) = Channel<Array<i64>>(1)
     var payload = [17, 19]
-    arraysTx.send(payload)
+    _ = arraysTx.send(payload)
     payload[0] = 95
     const original = arrays.recvOr([0])
     print(original[0], payload[0])
     const (innerTx, inner) = Channel<i64>(1)
     const (nestedTx, nested) = Channel<Sender<i64>>(1)
-    nestedTx.send(innerTx)
+    _ = nestedTx.send(innerTx)
     const alias = nested.recvOr(innerTx)
-    alias.send(451)
+    _ = alias.send(451)
     print(inner.recvOr(-1))
     return 99
 }

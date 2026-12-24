@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "source": "demos/05-concurrency/shared_data.xr",
-  "sourceCanonicalSha256": "27ece2430376f52ba0b5ef9c7101a20e3fdf7f3d58668edac693c523d4bc56f0",
+  "sourceCanonicalSha256": "cf985e7a9bc95fc749c16e2ee5c49a2f498e6d1d769ee3cd5307c2fa9c64ec13",
   "traces": [
     "worker-1: host=localhost, port=8080\nworker-2: host=localhost, port=8080\nworker-3: host=localhost, port=8080\nreceived via channel: 42\nchild sees: [1, 2, 3, 999]\nparent still has: [1, 2, 3]\n\nAll concurrency rules demonstrated safely!\n",
     "worker-1: host=localhost, port=8080\nworker-3: host=localhost, port=8080\nworker-2: host=localhost, port=8080\nreceived via channel: 42\nchild sees: [1, 2, 3, 999]\nparent still has: [1, 2, 3]\n\nAll concurrency rules demonstrated safely!\n",

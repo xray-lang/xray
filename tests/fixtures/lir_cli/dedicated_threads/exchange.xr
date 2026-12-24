@@ -15,7 +15,7 @@ fn compute(done: Atomic<i64>) -> i64 {
 
 fn echo(requests: Receiver<string>, replies: Sender<string>) {
     for (text in requests) {
-        replies.send(text + "!")
+        _ = replies.send(text + "!")
     }
     replies.close()
 }
@@ -24,7 +24,7 @@ fn talk(requests: Sender<string>, replies: Receiver<string>, done: Atomic<i64>) 
     var total = 0
     var text = "a"
     for (_ in 0..200) {
-        requests.send(text)
+        _ = requests.send(text)
         text = match (replies.recv()) {
             Recv.Value { value } => value,
             _ => "closed",

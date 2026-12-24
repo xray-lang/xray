@@ -1,0 +1,22 @@
+// Nothing reads these answers; every message that comes back still ends once.
+const (tx, rx) = Channel<string>(1)
+_ = tx.trySend("a${1}")
+_ = tx.trySend("b${2}")
+_ = tx.sendTimeout("c${3}", 1)
+match (rx.recv()) { Recv.Value { value } => print(value), _ => print("none") }
+rx.close()
+_ = tx.send("d${4}")
+_ = tx.trySend("e${5}")
+const (ntx, nrx) = Channel<bool>(1)
+_ = ntx.trySend(true)
+_ = ntx.trySend(false)
+_ = ntx.sendTimeout(false, 1)
+nrx.close()
+_ = ntx.send(true)
+fn answer(tx: Sender<i64>) -> SendResult<i64> { return tx.send(4) }
+fn unused(tx: Sender<i64>) { const kept = tx.send(4) }
+const (itx, irx) = Channel<i64>(3)
+_ = answer(itx)
+unused(itx)
+print(irx.recvOr(0), irx.recvOr(0))
+print("done")

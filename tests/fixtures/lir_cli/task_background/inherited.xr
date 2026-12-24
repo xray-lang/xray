@@ -3,7 +3,7 @@
 import time
 fn spin(ready: Sender<i64>) {
     defer { print("child cleanup") }
-    ready.send(1)
+    _ = ready.send(1)
     while (true) { time.sleep(1) }
 }
 fn parent(ready: Sender<i64>, gate: Receiver<i64>) {

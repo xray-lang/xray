@@ -1,0 +1,23 @@
+// The default arm, `after`, and the `closed` arm of another end do not say what
+// happens when the receiver is gone.
+class Port {
+    tx: Sender<i64>
+    init(tx: Sender<i64>) { this.tx = tx }
+    push(n: i64) {
+        select {
+            n to this.tx => { print("sent") }
+            _ => { print("full") }
+        }
+    }
+}
+
+const (tx, rx) = Channel<i64>(1)
+const (other, unused) = Channel<i64>(1)
+select {
+    7 to tx => { print("sent") }
+    after 5 => { print("late") }
+}
+select {
+    8 to tx => { print("sent") }
+    closed other => { print("closed") }
+}

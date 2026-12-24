@@ -1,7 +1,7 @@
 fn worker(tx: Sender<i64>, ready: Sender<i64>) -> i64 {
     print(1)
-    ready.send(1)
-    tx.send(41)
+    _ = ready.send(1)
+    _ = tx.send(41)
     print(99)
     return 99
 }

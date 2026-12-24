@@ -1,6 +1,6 @@
 fn sendAll(out: Sender<i64>, count: i64) -> i64 {
     for (i in 0..count) {
-        out.send(11 + i)
+        _ = out.send(11 + i)
     }
     out.close()
     return count

@@ -55,7 +55,7 @@ def main():
             formals[ordinal] = f"v{ordinal}: {direction}<i64>"
             actuals[ordinal] = actual
         run("wide-channel-worker", f"fn worker({', '.join(formals)}) -> i64 {{\n"
-            "    v64.send(v65)\n    v63.send(v0)\n"
+            "    _ = v64.send(v65)\n    _ = v63.send(v0)\n"
             "    return v66.recvOr(-1) + v1.recvOr(-1)\n}\n"
             "fn example() {\n    const (tx, rx) = Channel<i64>(2)\n"
             f"    const job = go worker({', '.join(actuals)})\n"

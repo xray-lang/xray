@@ -15,7 +15,7 @@ fn main() {
     var task = go worker(xs, rx)
     xs[0] = 100
     xs.push(4)
-    tx.send(10)
+    _ = tx.send(10)
     print(await task)
     print(xs)
 }

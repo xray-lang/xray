@@ -17,7 +17,7 @@ fn source(n: i64) {
         var task = go worker(n, gate)
         // The worker cannot finish before the gate opens.
         show(task.poll())
-        release.send(1)
+        _ = release.send(1)
         print(await task)
         saved = task.poll()
         show(task.poll())

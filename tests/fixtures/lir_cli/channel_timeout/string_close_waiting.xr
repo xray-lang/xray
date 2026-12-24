@@ -1,7 +1,7 @@
 fn writer(tx: Sender<string>, ready: Sender<i64>) -> i64 {
     const n = 51
     print(1)
-    ready.send(1)
+    _ = ready.send(1)
     return tx.sendTimeout("waiting ${n}", 60000).ordinal
 }
 fn example() {

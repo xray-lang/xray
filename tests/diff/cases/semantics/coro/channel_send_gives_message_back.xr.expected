@@ -1,0 +1,22 @@
+bool sent
+bool full true
+bool full false
+bool closed false
+bool closed true
+f64 sent
+f64 full 2.5
+f64 closed 3.5
+f64 closed 4.5
+string sent
+string full b2
+string full c3
+string closed d4
+string closed e5
+array sent
+array full 2
+array full 3
+array closed 4
+map sent
+map full 2
+map closed 3
+moved closed [4, 5]

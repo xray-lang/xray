@@ -98,6 +98,7 @@ typedef enum XrHirNodeClass {
     X(TRY, EXPRESSION, "try")                        /* value */ \
     X(BLOCK, STATEMENT, "block")                     /* statements */ \
     X(EVALUATE, STATEMENT, "evaluate")               /* value */ \
+    X(DISCARD, STATEMENT, "discard")                 /* value; written _ = value */ \
     X(ASSIGN, STATEMENT, "assign")                   /* place, value */ \
     X(UPDATE, STATEMENT, "update")                   /* place, value built from HELD */ \
     X(BIND, STATEMENT, "bind")                       /* [initial value]; definition */ \
@@ -169,7 +170,6 @@ enum {
     XR_HIR_FLAG_ANY = 1u << 12,          /* AWAIT */
     XR_HIR_FLAG_ANY_SUCCESS = 1u << 13,  /* AWAIT */
     XR_HIR_FLAG_THREAD = 1u << 14,       /* GO */
-    XR_HIR_FLAG_DISCARD = 1u << 15,      /* GO: written _ = go */
     XR_HIR_FLAG_MAIN = 1u << 16,         /* GO */
     XR_HIR_FLAG_BACKGROUND = 1u << 17,   /* GO */
     XR_HIR_FLAG_PINNED = 1u << 18,       /* GO */

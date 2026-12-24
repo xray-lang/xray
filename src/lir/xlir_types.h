@@ -341,8 +341,10 @@ static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *modul
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
         shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK)
         return XR_LIR_SELECT_INVALID;
-    if (count == 1 && fields[0].type == XR_LIR_RECEIVER_I64) return XR_LIR_SELECT_CLOSED;
-    if (count == 1 && fields[0].type == XR_LIR_RECEIVER_STRING) return XR_LIR_SELECT_STRING_CLOSED;
+    if (count == 1 && (fields[0].type == XR_LIR_RECEIVER_I64 || fields[0].type == XR_LIR_SENDER_I64))
+        return XR_LIR_SELECT_CLOSED;
+    if (count == 1 && (fields[0].type == XR_LIR_RECEIVER_STRING || fields[0].type == XR_LIR_SENDER_STRING))
+        return XR_LIR_SELECT_STRING_CLOSED;
     if (count == 2 && fields[0].type == XR_LIR_SENDER_STRING && fields[1].type == XR_LIR_STRING)
         return XR_LIR_SELECT_STRING_SEND;
     if (count == 2 && fields[0].type == XR_LIR_SENDER_I64 && fields[1].type == XR_LIR_I64)

@@ -205,6 +205,7 @@ static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static uint32_t c_failure_status(const LirC *);
 static bool c_channel_i64_answer(LirC *, const XrLirInstructionView *);
+static void c_channel_sent(LirC *, const XrLirInstructionView *, XrLirType, const char *, const char *, bool);
 static void c_word_open(LirC *, XrLirType);
 static void c_word(LirC *, XrLirType, uint32_t);
 static void c_from_word(LirC *, XrLirType, const char *);
@@ -2153,6 +2154,43 @@ static void c_channel_new(LirC *c, const XrLirInstructionView *v, uint32_t sourc
     c_frame_home_store(c, home->first_owner + 1);
     c_text(c, "xrl_receiver); }\n");
 }
+/* The answer of a send. TAG and VALUE are C expressions without effects, and
+ * a word VALUE still has to be read as the message type. Without a result, a
+ * message that came back ends here. */
+static void c_channel_sent(LirC *c, const XrLirInstructionView *v, XrLirType message, const char *tag,
+                           const char *value, bool word) {
+    const uint32_t variants = v->op == XR_LIR_CHANNEL_SEND ? 2 : 3;
+    if (!v->result) {
+        if (!word) c_format(c, "      if (%s != XRT_SEND_SENT) xrt_managed_drop(%s);\n", tag, value);
+        else if (v->op == XR_LIR_CHANNEL_TRY_SEND) c_format(c, "      (void)%s;\n", tag);
+        return;
+    }
+    c_text(c, "      ");
+    c_value(c, v->result);
+    c_format(c, " = (%s){0};\n      ", c_type(c, v->type));
+    c_value(c, v->result);
+    c_format(c, ".tag = (uint8_t)%s;\n", tag);
+    for (uint32_t n = 1; n < variants; ++n) {
+        c_format(c, "      if (%s == %s) ", tag, n == 1 ? "XRT_SEND_CLOSED" : "XRT_SEND_FULL");
+        c_value(c, v->result);
+        c_format(c, ".payload.variant%" PRIu32 ".f%" PRIu32 " = ", n, n - 1);
+        if (word) c_from_word(c, message, value);
+        else c_text(c, value);
+        c_text(c, ";\n");
+    }
+}
+static void c_channel_try_send(LirC *c, const XrLirInstructionView *v, XrLirType message, uint32_t source) {
+    const bool scalar = xr_lir_channel_scalar(message), moved = c_consumed_arguments_begin(c, v);
+    c_format(c, "    { %s xrl_message = ", scalar ? "int64_t" : "XrtManagedHeader *");
+    if (scalar) c_word(c, message, v->operands[1]);
+    else c_passed_argument(c, v, message, 1);
+    c_format(c, ";\n      const uint32_t xrl_tag = xrt_native_channel_%s_try_send(", scalar ? "i64" : "owner");
+    c_value(c, v->operands[0]);
+    c_format(c, ", %sxrl_message, %" PRIu32 ");\n", scalar ? "" : "&", source);
+    c_channel_sent(c, v, message, "xrl_tag", "xrl_message", scalar);
+    c_text(c, "    }\n");
+    c_consumed_arguments_end(c, moved);
+}
 static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_CHANNEL_NEW) { c_channel_new(c, v, source); return; }
@@ -2160,21 +2198,19 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
         XrLirType message = xr_lir_channel_element(c->request->module, c_value_type(c, v->operands[0]), send);
         if (!message) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for operation"); return; }
-        bool scalar = xr_lir_channel_scalar(message), word = scalar && message != XR_LIR_I64 && !send;
+        bool scalar = xr_lir_channel_scalar(message), word = scalar && message != XR_LIR_I64;
         const char *family = scalar ? "i64" : "owner";
-        if (!scalar && !send) c_values_ensure(c, source);
-        const bool moved = c_consumed_arguments_begin(c, v);
+        if (!scalar) c_values_ensure(c, source);
+        if (send) { c_channel_try_send(c, v, message, source); return; }
         c_text(c, "    ");
         c_value(c, v->result);
         c_format(c, " = (%s){0};\n    %s", c_type(c, v->type), word ? "{ int64_t xrl_word = 0;\n    " : "");
         c_value(c, v->result);
-        c_format(c, ".tag = (uint8_t)xrt_native_channel_%s_try_%s(", family, send ? "send" : "recv");
+        c_format(c, ".tag = (uint8_t)xrt_native_channel_%s_try_recv(", family);
         c_value(c, v->operands[0]);
         c_text(c, ", ");
-        if (!send && word) c_text(c, "&xrl_word");
-        else if (!send) { c_text(c, "&"); c_value(c, v->result); c_text(c, ".payload.variant0.f0"); }
-        else if (scalar) c_word(c, message, v->operands[1]);
-        else c_passed_argument(c, v, message, 1);
+        if (word) c_text(c, "&xrl_word");
+        else { c_text(c, "&"); c_value(c, v->result); c_text(c, ".payload.variant0.f0"); }
         c_format(c, ", %" PRIu32 ");\n", source);
         if (word) {
             c_text(c, "    ");
@@ -2183,7 +2219,6 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
             c_from_word(c, message, "xrl_word");
             c_text(c, "; }\n");
         }
-        c_consumed_arguments_end(c, moved);
         return;
     }
     c_text(c, "    ");

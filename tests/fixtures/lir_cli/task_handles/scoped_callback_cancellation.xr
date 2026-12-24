@@ -1,7 +1,7 @@
 import runtime
 import time
 fn call(ready: Sender<i64>, cb: escaping sendable fn() -> i64) {
-    ready.send(1)
+    _ = ready.send(1)
     print(cb())
 }
 fn group(ready: Sender<i64>, value: i64) {

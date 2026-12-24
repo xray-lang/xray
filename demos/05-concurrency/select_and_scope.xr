@@ -11,7 +11,7 @@ const (send2, recv2) = Channel<string>(1)
 
 fn publishAfter(trigger: Receiver<i64>, out: Sender<string>) {
     trigger.recv()
-    out.send("from ch2")
+    _ = out.send("from ch2")
 }
 
 fn printFirst(first: Receiver<string>, second: Receiver<string>) {
@@ -26,9 +26,9 @@ fn waitForMessages() {
     const (next, trigger) = Channel<i64>(1)
     const second = go publishAfter(trigger, send2)
     // The first input is ready. Release the second producer after selection.
-    send1.send("from ch1")
+    _ = send1.send("from ch1")
     printFirst(recv1, recv2)
-    next.send(1)
+    _ = next.send(1)
     await second
     match (recv2.recv()) {
         Recv.Value { value: message } => { assert(message == "from ch2") },
@@ -57,7 +57,7 @@ print("\n--- scope demo ---")
 fn taskA(done: Sender<i64>) {
     time.sleep(30)
     print("  task A done")
-    done.send(1)
+    _ = done.send(1)
 }
 fn taskB(afterA: Receiver<i64>) {
     time.sleep(10)
@@ -80,7 +80,7 @@ const (publish, results) = Channel<string>(3)
 
 fn fetchData(id: i64, out: Sender<string>) {
     time.sleep(10)
-    out.send("data-${id}")
+    _ = out.send("data-${id}")
 }
 
 scope {

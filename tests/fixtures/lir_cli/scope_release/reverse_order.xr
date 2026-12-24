@@ -3,7 +3,7 @@
 import time
 fn wait(rx: Receiver<i64>, turn: Atomic<i64>, out: Sender<i64>) {
     rx.recvOr(-1)
-    out.send(turn.fetchAdd(1))
+    _ = out.send(turn.fetchAdd(1))
 }
 fn start(mode: i64, turn: Atomic<i64>, first: Sender<i64>, second: Sender<i64>) {
     const (a, ra) = Channel<i64>(1)

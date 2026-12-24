@@ -28,9 +28,9 @@ fn limit(ok: bool, first: bool) throws(Limit) {
 }
 fn channels(n: i64) throws(Limit) -> i64 {
     var (tx, rx) = Channel<i64>(capacity: 4)
-    tx.send(n)
+    _ = tx.send(n)
     limit(n < 3, true)
-    tx.send(n + 1)
+    _ = tx.send(n + 1)
     limit(n < 2, false)
     return match (rx.tryRecv()) { Recv.Value { value: v } => v, _ => -1 }
 }

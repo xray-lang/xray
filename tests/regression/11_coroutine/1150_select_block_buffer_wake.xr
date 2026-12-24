@@ -3,7 +3,7 @@
 
 fn produce(tx: Sender<i64>, count: i64) {
     for (var i = 0; i < count; i++) {
-        tx.send(i)
+        _ = tx.send(i)
     }
     tx.close()
 }

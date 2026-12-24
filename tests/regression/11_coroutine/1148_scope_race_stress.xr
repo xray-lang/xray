@@ -22,7 +22,7 @@ fn make_ok_report(ch: Sender<i64>, id: i64) -> i64 {
     for (var k = 0; k < 50; k++) {
         x = x + k
     }
-    ch.send(1)
+    _ = ch.send(1)
     return x + id
 }
 

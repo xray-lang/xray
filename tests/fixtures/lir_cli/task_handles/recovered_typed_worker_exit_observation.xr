@@ -10,17 +10,17 @@ fn diagnosticWorker(ready: Receiver<i64>, mode: i64) throws(Failure) -> i64 {
 fn diagnosticWatcher(name: string, job: Task<i64, Failure>, notices: Sender<string>) {
     var handle = job
     match (handle.awaitResult()) {
-        TaskResult.Success { value: _ } => { notices.send(name + ":completed") },
+        TaskResult.Success { value: _ } => { _ = notices.send(name + ":completed") },
         TaskResult.Error { error } => {
             try { throw error }
             catch (failure: Failure) {
                 match (failure) {
-                    Failure.Bad => { notices.send(name + ":bad") },
-                    Failure.Offline => { notices.send(name + ":offline") },
+                    Failure.Bad => { _ = notices.send(name + ":bad") },
+                    Failure.Offline => { _ = notices.send(name + ":offline") },
                 }
             }
         },
-        TaskResult.Cancelled => { notices.send(name + ":cancelled") },
+        TaskResult.Cancelled => { _ = notices.send(name + ":cancelled") },
     }
 }
 
@@ -34,7 +34,7 @@ fn observe(prefix: string, mode: i64) {
     const (start, ready) = Channel<i64>(1)
     const (notices, reports) = Channel<string>(1)
     launch(prefix, ready, mode, notices)
-    if (mode != 3) { start.send(1) }
+    if (mode != 3) { _ = start.send(1) }
     match (reports.recv()) {
         Recv.Value { value } => { print(value) },
         _ => { print("missing report") },

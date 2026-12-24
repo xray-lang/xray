@@ -11,7 +11,7 @@ fn recv_int(ch: Receiver<i64>) -> i64 {
 }
 
 fn producer(ch: Sender<i64>) {
-    ch.send(42)
+    _ = ch.send(42)
 }
 
 fn spin_until_value(ch: Receiver<i64>, out: Sender<i64>) {
@@ -19,7 +19,7 @@ fn spin_until_value(ch: Receiver<i64>, out: Sender<i64>) {
     while (got < 0) {
         got = recv_int(ch)
     }
-    out.send(got)
+    _ = out.send(got)
 }
 
 const (dataTx, dataRx) = Channel<i64>(0)

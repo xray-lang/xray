@@ -6,7 +6,7 @@ fn child(n: i64) -> i64 {
 }
 
 fn waiting(ready: Sender<i64>) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     defer {
         print("cleanup")
         const task = go child(40)

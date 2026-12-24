@@ -1,5 +1,5 @@
 const trace = ContextKey<i64>(7)
-fn worker(out: Sender<i64>) { out.send(trace.get()) }
+fn worker(out: Sender<i64>) { _ = out.send(trace.get()) }
 fn launch() {
     const (outerTx, outerRx) = Channel<i64>(1)
     const (innerTx, innerRx) = Channel<i64>(1)

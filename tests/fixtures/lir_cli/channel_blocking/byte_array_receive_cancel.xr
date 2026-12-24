@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn receiveLength(receiver: Receiver<Array<u8>>) -> i64 {
     return match (receiver.recv()) {
         Recv.Value { value } => len(value),
@@ -7,7 +14,7 @@ fn receiveLength(receiver: Receiver<Array<u8>>) -> i64 {
 
 fn worker(ready: Sender<i64>) -> i64 {
     const (sender, receiver) = Channel<Array<u8>>(0)
-    assert(ready.trySend(1) == SendResult.Sent)
+    assert(answer(ready.trySend(1)) == "sent")
     const length = receiveLength(receiver)
     sender.close()
     return length

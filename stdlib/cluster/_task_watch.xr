@@ -18,7 +18,7 @@ export final class Watch {
     isLive() -> bool {
         if (this.state.load() != LIVE) { return false }
         const ticket = this.requested.fetchAdd(1) + 1
-        if (!this.wake.isClosed()) { this.wake.trySend(1) }
+        if (!this.wake.isClosed()) { _ = this.wake.trySend(1) }
         while (this.checked.load() - ticket < 0 && this.state.load() == LIVE) {
             if (this.wake.isClosed()) {
                 this.state.compareExchange(LIVE, RETIRED)
@@ -31,7 +31,7 @@ export final class Watch {
 
     retire() {
         this.state.compareExchange(LIVE, RETIRED)
-        if (!this.wake.isClosed()) { this.wake.trySend(1) }
+        if (!this.wake.isClosed()) { _ = this.wake.trySend(1) }
     }
 
     static start<T: Sendable, E: Error & Sendable>(name: string, task: Task<T, E>) -> Watch? {
@@ -68,7 +68,7 @@ fn _publishExit<T: Sendable, E: Error & Sendable>(task: Task<T, E>, state: Atomi
     var handle = task
     const terminal = handle.awaitResult()
     state.compareExchange(LIVE, _terminalStatus(terminal))
-    if (!wake.isClosed()) { wake.trySend(1) }
+    if (!wake.isClosed()) { _ = wake.trySend(1) }
 }
 
 // Sleep until a query, retirement or Task completion. Every caller's ticket

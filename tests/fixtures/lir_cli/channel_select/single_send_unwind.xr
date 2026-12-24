@@ -1,11 +1,11 @@
 fn payload(n: i64) -> string { return "packet-${n}" }
 fn send(tx: Sender<string>, n: i64, ready: Sender<i64>) -> i64 {
     defer { print("sender-cleanup") }
-    ready.send(1)
+    _ = ready.send(1)
     select { payload(n) to tx => {
         print("sent")
         return n
-    } }
+    } closed tx => { return -n } }
 }
 fn deliver() {
     const (tx, rx) = Channel<string>(0)

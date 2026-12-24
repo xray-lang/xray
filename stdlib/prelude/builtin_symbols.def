@@ -218,11 +218,14 @@ XR_BUILTIN_ENUM("Recv", 1, RECV,
                 XR_BUILTIN_ENUM_VARIANT("Timeout", NONE)
                 XR_BUILTIN_ENUM_VARIANT("Closed", NONE))
 
-XR_BUILTIN_ENUM("SendResult", 0, SEND_RESULT,
+XR_BUILTIN_ENUM("SendResult", 1, SEND_RESULT,
                 XR_BUILTIN_ENUM_VARIANT("Sent", NONE)
-                XR_BUILTIN_ENUM_VARIANT("Full", NONE)
-                XR_BUILTIN_ENUM_VARIANT("Timeout", NONE)
-                XR_BUILTIN_ENUM_VARIANT("Closed", NONE))
+                XR_BUILTIN_ENUM_VARIANT("Closed", TYPE_PARAM_0))
+
+XR_BUILTIN_ENUM("TrySendResult", 1, TRY_SEND_RESULT,
+                XR_BUILTIN_ENUM_VARIANT("Sent", NONE)
+                XR_BUILTIN_ENUM_VARIANT("Closed", TYPE_PARAM_0)
+                XR_BUILTIN_ENUM_VARIANT("Full", TYPE_PARAM_0))
 
 XR_BUILTIN_ENUM("TaskResult", 2, TASK_RESULT,
                 XR_BUILTIN_ENUM_VARIANT("Success", TYPE_PARAM_0)

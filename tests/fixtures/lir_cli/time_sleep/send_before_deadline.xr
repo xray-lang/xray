@@ -2,7 +2,7 @@ import time
 
 fn deliver(tx: Sender<i64>) -> i64 {
     time.sleep(5)
-    tx.send(12345678901)
+    _ = tx.send(12345678901)
     return 7
 }
 

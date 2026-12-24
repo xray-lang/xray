@@ -1,9 +1,9 @@
 // anchor: coro-channel-nonblocking-prelude-enums
 // Nonblocking channel APIs return prelude enums. Standalone AOT must materialize
 // SendResult/Recv builtin globals without requiring a coroutine isolate.
-fn is_sent(r: SendResult) -> bool {
+fn is_sent<T>(r: TrySendResult<T>) -> bool {
     return match (r) {
-        SendResult.Sent => true,
+        TrySendResult.Sent => true,
         _ => false,
     }
 }

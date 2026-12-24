@@ -9,7 +9,7 @@ fn block() -> string {
 fn produce(tx: Sender<string>, n: i64) {
     const text = block()
     for (i in 0..n) {
-        tx.send(text)
+        _ = tx.send(text)
     }
     tx.close()
 }

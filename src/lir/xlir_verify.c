@@ -373,22 +373,26 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_RECV_OR:
             return xr_lir_channel_scalar(b) && xr_lir_channel_element(m, a, false) == b && v->type == b;
-        case XR_LIR_CHANNEL_SEND:
-            return v->type == XR_LIR_I64 && lir_channel_message(m, f, a, v->operands[1]);
-        case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
+        case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV: {
-            bool send = v->op == XR_LIR_CHANNEL_TRY_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
+            bool send = xr_lir_channel_send(v->op);
             if (v->op == XR_LIR_CHANNEL_SEND_TIMEOUT && f->values[v->operands[2] - 1].type != XR_LIR_I64) return false;
             if (v->op == XR_LIR_CHANNEL_RECV_TIMEOUT && b != XR_LIR_I64) return false;
             const XrLirRecordField *fields = NULL;
             const XrLirSumVariant *variants = NULL;
             uint32_t count = 0, variant_count = 0;
             XrLirType element = xr_lir_channel_element(m, a, send);
-            if (!element || (send && !lir_channel_message(m, f, a, v->operands[1])) ||
-                !xr_lir_sum_variants(m, v->type, &fields, &count, &variants, &variant_count) ||
-                variant_count != 4 || count != (send ? 0u : 1u)) return false;
-            return send || (fields[0].type == element && fields[0].array_element == xr_lir_channel_array_element(m, a) &&
-                variants[0].field_count == 1);
+            const XrNativeChannelResult answer = xr_native_channel_result(!send ? XR_NATIVE_DECLARATION_RECV :
+                v->op == XR_LIR_CHANNEL_SEND ? XR_NATIVE_DECLARATION_SEND_RESULT : XR_NATIVE_DECLARATION_TRY_SEND_RESULT);
+            if (!element || (send && !lir_channel_message(m, f, a, v->operands[1]))) return false;
+            if (send && v->type == XR_LIR_UNIT) return true;
+            if (!xr_lir_sum_variants(m, v->type, &fields, &count, &variants, &variant_count) ||
+                variant_count != answer.variants || count != answer.fields) return false;
+            for (uint32_t n = 0; n < variant_count; ++n)
+                if (variants[n].field_count != (answer.carriers >> n & 1u)) return false;
+            for (uint32_t n = 0; n < count; ++n)
+                if (fields[n].type != element || fields[n].array_element != xr_lir_channel_array_element(m, a)) return false;
+            return true;
         }
         case XR_LIR_SLEEP: return v->type == XR_LIR_UNIT && !v->operand_count && v->bits <= 1;
         case XR_LIR_BUFFER_PTR_READONLY: case XR_LIR_BUFFER_PTR_OFFSET:

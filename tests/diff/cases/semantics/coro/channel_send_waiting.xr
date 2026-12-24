@@ -1,0 +1,38 @@
+// A waiting send gets its message back when the channel closes or time runs out;
+// a cancelled one ends the message.
+import time
+
+fn parked(tx: Sender<string>, text: string) -> string {
+    match (tx.send(text)) {
+        SendResult.Sent => { return "sent" },
+        SendResult.Closed { value } => { return "back " + value },
+    }
+}
+fn timed(tx: Sender<Array<i64>>, wait: i64) -> i64 {
+    match (tx.sendTimeout([1, 2, 3], wait)) {
+        TrySendResult.Sent => { return 0 },
+        TrySendResult.Closed { value } => { return -len(value) },
+        TrySendResult.Full { value } => { return len(value) },
+    }
+}
+const (tx, rx) = Channel<string>()
+var a = go parked(tx, "one${1}")
+time.sleep(3)
+var b = go parked(tx, "two${2}")
+time.sleep(3)
+match (rx.recv()) { Recv.Value { value } => print("got", value), _ => print("none") }
+rx.close()
+print(await a)
+print(await b)
+const (atx, arx) = Channel<Array<i64>>()
+var c = go timed(atx, 5)
+print(await c)
+var d = go timed(atx, 5000)
+time.sleep(3)
+arx.close()
+print(await d)
+const (ctx, crx) = Channel<string>()
+var e = go parked(ctx, "never${3}")
+time.sleep(3)
+e.cancel()
+match (e.awaitResult()) { TaskResult.Cancelled => print("cancelled"), _ => print("other") }

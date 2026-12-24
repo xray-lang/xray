@@ -510,7 +510,7 @@ TEST(select_closed_missing_receiver_keeps_following_declaration) {
     ASSERT_NOT_NULL(ast);
     ASSERT_TRUE(sink.count >= 1);
     ASSERT_EQ_INT(sink.records[0].line, 2);
-    ASSERT_TRUE(strstr(sink.records[0].message, "expected receiver expression after 'closed'") != NULL);
+    ASSERT_TRUE(strstr(sink.records[0].message, "expected a channel after 'closed'") != NULL);
     ASSERT_TRUE(program_decl_count(ast) >= 1);
     AstNode *after = ast->as.program.statements[ast->as.program.count - 1];
     ASSERT_EQ_INT(after->type, AST_VAR_DECL);

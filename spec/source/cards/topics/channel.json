@@ -24,9 +24,20 @@
       "markdown": "Complete operation-family admission is specified separately in spec §17."
     },
     {
+      "heading": "Results of a send",
+      "bullets": [
+        "`send` returns `SendResult<T>`: `Sent` or `Closed { value }`. `trySend` and `sendTimeout` return `TrySendResult<T>`: `Sent`, `Closed { value }` or `Full { value }`. A message that was not sent is in the result.",
+        "The result must be used: match it, return it, or write `_ = tx.send(v)` to drop it on purpose. A bare `tx.send(v)` is error E0706.",
+        "In `select`, every send target needs a `closed tx => { ... }` arm (E0707). `move data to tx` moves `data` only when that arm is selected."
+      ],
+      "fences": [
+        "channel-send-closed"
+      ]
+    },
+    {
       "heading": "Timed operations",
       "bullets": [
-        "`sendTimeout(value, milliseconds)` returns SendResult; `recvTimeout(milliseconds)` returns Recv<T>. Closed results remain distinct from Timeout.",
+        "`sendTimeout(value, milliseconds)` returns TrySendResult<T>, with the message in `Full { value }` when time runs out; `recvTimeout(milliseconds)` returns Recv<T>. Closed results remain distinct from Full and Timeout.",
         "The duration is i64 milliseconds with no upper limit. Zero or a negative value is already due and performs one queue attempt.",
         "A positive duration uses one monotonic deadline. The host supplies the clock; failed, zero or backward readings raise HostError rather than Timeout. Repeated waits never restart the deadline.",
         "Evaluate receiver, message and duration once in source order, including Unit message side effects. Pending polls reuse those values; committed peer delivery wins over later withdrawal.",

@@ -13,7 +13,7 @@ fn recv_int(ch: Receiver<i64>) -> i64 {
 
 fn send_after(ch: Sender<i64>, id: i64, delay_ms: i64) {
     time.sleep(delay_ms)
-    ch.send(id)
+    _ = ch.send(id)
 }
 
 const (tx, rx) = Channel<i64>(3)

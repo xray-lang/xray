@@ -7,16 +7,16 @@ fn sender(tx: Sender<string>) -> Sender<string> { return tx }
 
 fn finish(n: i64) -> Receiver<i64> {
     const (tx, rx) = Channel<i64>(1)
-    tx.trySend(n)
+    _ = tx.trySend(n)
     tx.close()
     return rx
 }
 
 fn example(n: i64) {
     const (tx, rx) = Channel<string>(4)
-    tx.send("skip-${n}")
-    sender(tx).send("keep-${n}")
-    tx.send("after-${n}")
+    _ = tx.send("skip-${n}")
+    _ = sender(tx).send("keep-${n}")
+    _ = tx.send("after-${n}")
     tx.close()
     for (value in once(rx)) {
         if (value == "skip-17") {

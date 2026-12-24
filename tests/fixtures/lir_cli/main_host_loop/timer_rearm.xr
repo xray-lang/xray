@@ -4,7 +4,7 @@ import time
 
 fn longDelay(started: Sender<i64>) -> i64 {
     assert(Task.isMain())
-    started.send(1)
+    _ = started.send(1)
     defer { print("late timer cancelled") }
     time.sleep(86400000)
     print("late timer fired")

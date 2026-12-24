@@ -3,7 +3,7 @@
 import time
 fn ticker(ready: Sender<i64>) {
     defer { print("ticker cleanup") }
-    ready.send(1)
+    _ = ready.send(1)
     while (true) { time.sleep(1) }
 }
 fn ordinary(gate: Receiver<i64>) {
@@ -17,4 +17,4 @@ go(background) ticker(ready)
 started.recv()
 go ordinary(rx)
 print("root done")
-tx.send(1)
+_ = tx.send(1)

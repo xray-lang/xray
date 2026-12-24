@@ -15,7 +15,7 @@ fn work(rounds: i64, seed: i64) -> i64 {
 fn light(released: i64, rounds: i64, seed: i64, samples: Sender<i64>) {
     const wait = (time.nanos() - released) / 1000
     const result = work(rounds, seed) % 1000000
-    samples.send(wait * 1000000 + result)
+    _ = samples.send(wait * 1000000 + result)
 }
 
 fn blocked(rounds: i64, seed: i64, delay: i64, samples: Sender<i64>) {

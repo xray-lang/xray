@@ -12,7 +12,7 @@ fn run() throws(Failure) {
         go late(rx)
         go early(1)
     }
-    tx.send(1)
+    _ = tx.send(1)
 }
 fn main() {
     try { run(); print("joined") } catch (e: Failure) {

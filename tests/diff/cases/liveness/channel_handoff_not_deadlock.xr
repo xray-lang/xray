@@ -6,7 +6,7 @@ fn echo(requests: Receiver<i64>, replies: Sender<i64>) {
     while (true) {
         match (requests.recv()) {
             Recv.Value { value } if (value < 0) => { return },
-            Recv.Value { value } => { replies.send(value) },
+            Recv.Value { value } => { _ = replies.send(value) },
             _ => { return },
         }
     }
@@ -18,14 +18,14 @@ var service = go echo(incoming, outgoing)
 var checksum = 0
 for (var round = 0; round < 4; round++) {
     for (var value = 0; value < 96000; value++) {
-        requests.send(value)
+        _ = requests.send(value)
         match (replies.recv()) {
             Recv.Value { value: reply } => { checksum = checksum + reply },
             _ => { checksum = -1 },
         }
     }
 }
-requests.send(-1)
+_ = requests.send(-1)
 await service
 requests.close()
 print(checksum)

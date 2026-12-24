@@ -3,7 +3,7 @@ enum Failure { Bad }
 fn fail() throws(Failure) { throw Failure.Bad }
 fn waiting(readyTx: Sender<i64>) -> i64 {
     defer { print("child-cleanup") }
-    readyTx.send(1)
+    _ = readyTx.send(1)
     time.sleep(10000)
     return 7
 }

@@ -18,6 +18,7 @@ Xray 语句以 `\n` 或 `;` 分隔；语句末尾的 `;` 在大多数位置可�
 ```ebnf
 ExprStmt ::= Expression (';' | LineBreak)
 AssignStmt ::= Assignment (';' | LineBreak)
+DiscardStmt ::= '_' '=' Expression (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 ```
@@ -36,6 +37,8 @@ x++                    // 自增语句；不产生表达式值
 <!-- /xr-source -->
 
 `++` / `--` 是纯语句或 `for` 步进项，只能写作 `name++` / `name--`。它们等价于 `name = name + 1` / `name = name - 1`，没有返回值；`var y = x++`、`f(x++)`、`a[i++]`、`return x++` 等表达式位置均编译失败。
+
+`_ = expr` 求值 `expr` 并丢弃结果，结果照常释放。它用于写明有意忽略一个必须处理的结果，例如没有送出的 channel 消息（§10.5）。`_` 不是变量，不能读取。
 
 **注**：块**不是表达式**——它没有值。如果需要从块求值，用 `match` 或包装成立即调用函数。
 
@@ -453,6 +456,7 @@ Xray statements are separated by `\n` or `;`; the trailing `;` is optional in mo
 ```ebnf
 ExprStmt ::= Expression (';' | LineBreak)
 AssignStmt ::= Assignment (';' | LineBreak)
+DiscardStmt ::= '_' '=' Expression (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 ```
@@ -471,6 +475,8 @@ x++                    // increment statement; produces no expression value
 <!-- /xr-source -->
 
 `++` / `--` are pure statements or `for` step items, and can only be written as `name++` / `name--`. They are equivalent to `name = name + 1` / `name = name - 1` and produce no value; expression-position uses such as `var y = x++`, `f(x++)`, `a[i++]`, and `return x++` are compile errors.
+
+`_ = expr` evaluates `expr` and discards the result, which is released as usual. It states that a result that must be used is ignored on purpose, such as a channel message that was not sent (§10.5). `_` is not a variable and cannot be read.
 
 **Note**: a block is **not an expression** — it has no value. To get a value out of a block, use `match` or wrap it in an immediately-invoked function.
 

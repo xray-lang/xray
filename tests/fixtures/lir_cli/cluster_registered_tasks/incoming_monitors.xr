@@ -49,7 +49,7 @@ fn _checkIncomingMonitors(client: NetConn, server: NetConn) {
     incoming = encodeCoroMonitor("job")!
     assert(_receiveMonitor(client, server, incoming))
     assert(_receiveMonitor(client, server, incoming))
-    finish.send(7)
+    _ = finish.send(7)
     task.awaitResult()
     var received = 0
     const deadline = time.monotonic() + 3000

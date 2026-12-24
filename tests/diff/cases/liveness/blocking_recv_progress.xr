@@ -3,7 +3,7 @@
 fn producer(tx: Sender<i64>, n: i64) {
     var i = 0
     while (i < n) {
-        tx.send(i)
+        _ = tx.send(i)
         i = i + 1
     }
     tx.close()

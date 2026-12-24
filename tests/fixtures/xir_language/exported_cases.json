@@ -45,12 +45,12 @@
     "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": "", "native_refusal": "class_project_lifecycle.xr:0:0: task continuation with managed or borrowed local storage"}
   },
   "xir_channel_blocking/root.xr": {
-    "synchronous": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nfatalSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-    "worker": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nawait go fatalSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-    "direct": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\ndirectSend(tx, Atomic<i64>(0))", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-    "forwarded": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nforwardedSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-    "escaped": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nescapedTaskError(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
-    "main": {"call": "print(main())", "stdout": "42 7 -3 -5\n113 114\n211\n3 31 -3\n317 318\n5 5\n41 6 6\n17 95\n451\n99\n", "stderr": "", "lowering_refusal": "root.xr:69:5: channel message type is not supported by LIR lowering yet"}
+    "synchronous": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nprint(closedSend(tx))", "stdout": "88\n", "stderr": ""},
+    "worker": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nprint(await go closedSend(tx))", "stdout": "88\n", "stderr": ""},
+    "direct": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nprint(directSend(tx, Atomic<i64>(0)))", "stdout": "1\n88\n", "stderr": ""},
+    "forwarded": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nprint(forwardedSend(tx))", "stdout": "88\n", "stderr": ""},
+    "escaped": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nprint(taskSend(tx))", "stdout": "88\n", "stderr": ""},
+    "main": {"call": "print(main())", "stdout": "42 7 -3 -5\n113 114\n211\n3 31 -3\n317 318\n5 5\n41 6 6\n17 95\n451\n99\n", "stderr": "", "lowering_refusal": "root.xr:71:5: channel message type is not supported by LIR lowering yet"}
   },
   "xir_cleanup_source/root.xr": {
     "panic": {"call": "panic()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},

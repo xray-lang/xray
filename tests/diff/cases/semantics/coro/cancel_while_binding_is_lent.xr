@@ -6,11 +6,11 @@ fn viewed(ready: Sender<i64>, go_on: Receiver<i64>) {
     defer { print("viewed", a.toString()) }
     const w: MutSlice<i64> = a[:]
     w[0] = 10
-    ready.send(1)
+    _ = ready.send(1)
     go_on.recv()
     w[1] = 20
     a.push(4)
-    ready.send(2)
+    _ = ready.send(2)
     go_on.recv()
     a.push(5)
 }
@@ -20,7 +20,7 @@ fn looped(ready: Sender<i64>, go_on: Receiver<i64>) {
     const w: MutSlice<i64> = a[:]
     for (var i = 0; i < 3; i++) {
         w[i] = 10 + i
-        ready.send(i)
+        _ = ready.send(i)
         go_on.recv()
     }
     print("looped", a.toString())
@@ -30,7 +30,7 @@ fn stop_viewed(steps: i64) {
     const (more, go_on) = Channel<i64>(1)
     var task = go viewed(ready, go_on)
     seen.recv()
-    for (var i = 0; i < steps; i++) { more.send(i); seen.recv() }
+    for (var i = 0; i < steps; i++) { _ = more.send(i); seen.recv() }
     task.cancel()
     print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
 }
@@ -39,7 +39,7 @@ fn stop_looped(steps: i64) {
     const (more, go_on) = Channel<i64>(1)
     var task = go looped(ready, go_on)
     seen.recv()
-    for (var i = 0; i < steps; i++) { more.send(i); if (i < 2) { seen.recv() } }
+    for (var i = 0; i < steps; i++) { _ = more.send(i); if (i < 2) { seen.recv() } }
     if (steps < 3) { task.cancel() }
     print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
 }

@@ -1,7 +1,7 @@
 import time
 fn waiting(ready: Sender<i64>) {
     defer { print("child-cleanup") }
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(10000)
 }
 fn done() { time.sleep(1) }

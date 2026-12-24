@@ -29,9 +29,9 @@ fn recvTimeoutValue(ch, timeout_ms) {
     }
 }
 
-fn isSent(r: SendResult) -> bool {
+fn isSent<T>(r: TrySendResult<T>) -> bool {
     return match (r) {
-        SendResult.Sent => true,
+        TrySendResult.Sent => true,
         _ => false,
     }
 }

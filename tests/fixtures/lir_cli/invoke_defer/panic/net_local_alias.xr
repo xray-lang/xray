@@ -2,7 +2,7 @@ import time
 import net
 fn closeListener(listener: net.NetListener, done: Sender<i64>) {
     net.close(listener)
-    done.send(41)
+    _ = done.send(41)
 }
 fn queue(listener: net.NetListener, done: Sender<i64>) {
     var live = listener
@@ -13,7 +13,7 @@ fn writeConn(conn: net.NetConn, done: Sender<i64>) {
     const bytes: Array<u8> = [73]
     assert(net.writeBytes(conn, bytes) == 1)
     net.close(conn)
-    done.send(1)
+    _ = done.send(1)
 }
 fn queueConn(first: net.NetConn, second: net.NetConn, done: Sender<i64>) {
     var live = first

@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 struct Senders {
     sole: Sender<string>
     aliased: Sender<string>
@@ -38,11 +45,11 @@ fn verify() {
         // A missing drop leaves the sole receiver open. A second drop
         // would also close the receiver still held by the alias.
         assert(len(peers) == 1)
-        assert(peers[0].sole.trySend("late") == SendResult.Closed)
-        assert(peers[0].aliased.trySend("alias alive") == SendResult.Sent)
+        assert(answer(peers[0].sole.trySend("late")) == "closed")
+        assert(answer(peers[0].aliased.trySend("alias alive")) == "sent")
         readAlias()
         aliases = []
-        assert(peers[0].aliased.trySend("late") == SendResult.Closed)
+        assert(answer(peers[0].aliased.trySend("late")) == "closed")
         print("last receiver released")
     }
 }

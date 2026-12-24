@@ -1,11 +1,11 @@
 {
   "guarded_channel_fault": {"exit": 0, "stdout": "cleanup\n0\n", "stderr": ""},
-  "guarded_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "guarded_closed": {"exit": 0, "stdout": "closed\nselect-cleanup\n", "stderr": ""},
   "guarded_capacity": {"exit": 1, "stdout": "allocated\ncleanup\n", "stderr": "[Uncaught Panic] E0430: channel capacity out of range\n"},
-  "single_send_sender_closed": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},
+  "single_send_sender_closed": {"exit": 0, "stdout": "closed\nselect-cleanup\n", "stderr": ""},
   "single_send_receiver_closed": {
     "exit": 0,
-    "stdout": "waiting\nclosing\ncleanup\n2\n",
+    "stdout": "waiting\nclosing\nclosed\ncleanup\n1\n",
     "stderr": ""
   },
   "single_send_unwind": {
@@ -37,9 +37,9 @@
     "stderr": "[Uncaught Panic] E0701: no select arm can become ready\n"
   },
   "closed_send": {
-    "exit": 1,
-    "stdout": "",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "exit": 0,
+    "stdout": "3\n",
+    "stderr": ""
   },
   "arms_nine": {
     "exit": 0,

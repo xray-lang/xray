@@ -10,7 +10,7 @@ fn stop(n: i64) {
 }
 const (tx, rx) = Channel<i64>(0)
 const (ready, started) = Channel<i64>(1)
-fn signal() { ready.send(1) }
+fn signal() { _ = ready.send(1) }
 fn take() -> i64 { return rx.recvOr(-3) }
 fn receive() {
     // Cleanup runs with cancellation masked: the request the root makes
@@ -33,7 +33,7 @@ fn example() {
     started.recv()
     print(2)
     task.cancel()
-    tx.send(3)
+    _ = tx.send(3)
     await task
 }
 stop(8)

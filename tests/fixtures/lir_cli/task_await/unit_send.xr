@@ -1,4 +1,4 @@
-fn sendAnswer(tx: Sender<i64>) { tx.send(42) }
+fn sendAnswer(tx: Sender<i64>) { _ = tx.send(42) }
 fn example() {
     const (tx, rx) = Channel<i64>(0)
     go sendAnswer(tx)

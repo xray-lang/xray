@@ -1,11 +1,18 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn sample(wait: i64) {
     const (tx, rx) = Channel<i64>(1)
     {
         defer { print("send retired") }
-        tx.sendTimeout(42, wait)
+        _ = tx.sendTimeout(42, wait)
     }
     assert(rx.recvOr(-1) == 42)
-    assert(tx.trySend(41) == SendResult.Sent)
+    assert(answer(tx.trySend(41)) == "sent")
     {
         defer { print("receive retired") }
         match (rx.recvTimeout(wait)) {

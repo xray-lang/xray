@@ -6,7 +6,7 @@ fn run(n: i64) {
     const (tx, rx) = Channel<Array<u8>>(n)
     for (var i = 0; i < n; i++) {
         var bytes: Array<u8> = [1, 2, 3]
-        tx.trySend(bytes)
+        _ = tx.trySend(bytes)
     }
     const probe = go(main) observe()
     var sum = 0

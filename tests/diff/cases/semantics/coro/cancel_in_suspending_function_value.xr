@@ -8,11 +8,11 @@ fn run(ready: Sender<i64>, go_on: Receiver<i64>, word: string) {
     const box = Box("${word}!")
     const list = ["${word}a"]
     const f = fn(s: string, xs: Array<string>, own: move Array<string>) -> i64 {
-        ready.send(1)
+        _ = ready.send(1)
         go_on.recv()
         own.push(s)
         print(box.name, s, xs[0], own)
-        ready.send(2)
+        _ = ready.send(2)
         go_on.recv()
         print(list[0], s, xs[0], len(own))
         return 1
@@ -26,7 +26,7 @@ fn stop(steps: i64) {
     var task = go run(ready, go_on, "one")
     seen.recv()
     for (var i = 0; i < steps; i++) {
-        more.send(i)
+        _ = more.send(i)
         if (i == 0) { seen.recv() }
     }
     if (steps < 2) { task.cancel() }

@@ -107,6 +107,7 @@
     "Statement",
     "ExprStmt",
     "AssignStmt",
+    "DiscardStmt",
     "IncDecStmt",
     "Block",
     "IfStmt",
@@ -299,6 +300,7 @@
   "005-4-statements-grammar-01": [
     "ExprStmt",
     "AssignStmt",
+    "DiscardStmt",
     "IncDecStmt",
     "Block"
   ],

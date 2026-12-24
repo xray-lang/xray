@@ -8,16 +8,90 @@
  *
  * KEY CONCEPT:
  *   The winner tag selects one lexical branch. Every payload keeps its actual
- *   Channel element type, including an additional outer Nullable layer.
+ *   Channel element type, including an additional outer Nullable layer. Arms
+ *   that write the same channel share the one value that it had. A message
+ *   written `move data` stays in its variable until its arm runs.
  */
+/* A channel that arms name, as they wrote it and as it was read once. */
+typedef struct SourceSelectEndpoint {
+    SourceNode *written;
+    SourceValue value;
+    bool sends, closes;
+} SourceSelectEndpoint;
 typedef struct SourceSelectArm {SourceNode *node;uint32_t tag;} SourceSelectArm;
 typedef struct SourceSelectPlan {
     SourceSelectArm *arms;
     SourceValue *operands;
-    bool single_send;
-    uint32_t count,channels,mode;
+    SourceSelectEndpoint *endpoints;
+    uint32_t count,channels,mode,endpoint_count;
     XrXirType result;
 } SourceSelectPlan;
+/* Whether two expressions name one variable, or one field reached from it by
+ * the same path. Nothing else is known to be the same channel. */
+static bool source_same_channel(SourceContext *ctx,const SourceNode *a,const SourceNode *b) {
+    for(;;) {
+        if(source_kind(a)!=source_kind(b))return false;
+        if(source_is(a,XR_HIR_NODE_THIS))return true;
+        if(source_is(a,XR_HIR_NODE_REFERENCE))return a->row.data && a->row.data==b->row.data;
+        if(!source_is_member(ctx,a) || !source_is_member(ctx,b))return false;
+        const char *first=source_written_member(ctx,a),*second=source_written_member(ctx,b);
+        if(!first || !second || strcmp(first,second))return false;
+        a=source_child(ctx,a,0);b=source_child(ctx,b,0);
+        if(!a || !b)return false;
+    }
+}
+/* The channel as the program writes it, or false when it is no such name. */
+static bool source_channel_text(SourceContext *ctx,const SourceNode *node,char *text,size_t capacity) {
+    if(source_is(node,XR_HIR_NODE_THIS))return source_format(ctx,text,capacity,"this")==XR_DIAG_OK;
+    if(source_is_member(ctx,node)) {
+        const char *member=source_written_member(ctx,node);
+        const SourceNode *object=source_child(ctx,node,0);
+        if(!member || !object || !source_channel_text(ctx,object,text,capacity))return false;
+        const size_t length=strlen(text);
+        return source_format(ctx,text+length,capacity-length,".%s",member)==XR_DIAG_OK;
+    }
+    const char *name=source_is_name(node) ? source_written_name(ctx,node) : NULL;
+    return name && source_format(ctx,text,capacity,"%s",name)==XR_DIAG_OK;
+}
+/* Every channel that takes a message can close instead, and only an arm of its
+ * own can say what happens then. */
+static bool source_select_closes(SourceContext *ctx,const SourceSelectPlan *plan) {
+    for(uint32_t e=0;e<plan->endpoint_count;++e) {
+        const SourceSelectEndpoint *end=plan->endpoints+e;
+        if(!end->sends || end->closes)continue;
+        char text[96],message[256];
+        if(!source_channel_text(ctx,end->written,text,sizeof(text)) || source_format(ctx,message,sizeof(message),
+            "E0707: `%s` can close before it takes the message, and this `select` does not say what happens then; "
+            "add an arm `closed %s => { ... }`",text,text)!=XR_DIAG_OK)
+            return source_fail(ctx,end->written,XR_XIR_BAD_TYPE,"E0707: no `closed` arm can name this channel; "
+                "store it in a `const` first, and add an arm `closed` for that name");
+        return source_fail(ctx,end->written,XR_XIR_BAD_TYPE,message);
+    }
+    return true;
+}
+/* Reads a channel at the first arm that names it. */
+static bool source_select_endpoint(SourceContext *ctx,SourceSelectPlan *plan,SourceNode *written,uint32_t kind,
+    SourceValue *value) {
+    SourceSelectEndpoint *end=NULL;
+    for(uint32_t e=0;!end && e<plan->endpoint_count;++e)
+        if(source_same_channel(ctx,plan->endpoints[e].written,written))end=plan->endpoints+e;
+    if(!end) {
+        end=plan->endpoints+plan->endpoint_count;
+        *end=(SourceSelectEndpoint){.written=written};
+        if(!expression(ctx,written,&end->value))return false;
+        ++plan->endpoint_count;
+    }
+    const bool sender=xr_xir_type_is_sender(&ctx->types,end->value.type);
+    if(kind==XR_SELECT_SEND && !sender)
+        return source_fail(ctx,written,XR_XIR_BAD_TYPE,"a sending arm of `select` needs a Sender");
+    if(kind==XR_SELECT_RECV && !xr_xir_type_is_receiver(&ctx->types,end->value.type))
+        return source_fail(ctx,written,XR_XIR_BAD_TYPE,"a receiving arm of `select` needs a Receiver");
+    if(kind==XR_SELECT_CLOSED && !xr_xir_type_is_channel(&ctx->types,end->value.type))
+        return source_fail(ctx,written,XR_XIR_BAD_TYPE,"`closed` in a `select` needs a Sender or a Receiver");
+    end->sends|=kind==XR_SELECT_SEND;
+    end->closes|=kind==XR_SELECT_CLOSED;
+    *value=end->value;return true;
+}
 static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSelectPlan *plan) {
     SourceSelectStmtForm syntax = source_select_stmt_form(ctx, node);
     if(syntax.case_count<=0||syntax.case_count>65536||!syntax.cases)
@@ -48,8 +122,9 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
     if(!plan->channels||plan->channels>=65536u)
         return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"select requires at least one channel arm");
     plan->operands=source_alloc(ctx,plan->channels+1,sizeof(*plan->operands));
+    plan->endpoints=source_alloc(ctx,plan->channels,sizeof(*plan->endpoints));
     XrXirCallableParameter *fields=source_alloc(ctx,plan->channels+1,sizeof(*fields));
-    if(!plan->operands||!fields)return false;
+    if(!plan->operands||!plan->endpoints||!fields)return false;
     fields[0]=(XrXirCallableParameter){XR_XIR_I64,XR_PARAM_READ,0};
     uint32_t channel=0;
     for(uint32_t a=0;a<plan->count;++a) {
@@ -63,14 +138,7 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
                 return source_fail(ctx,arm.value,XR_XIR_BAD_TYPE,"select timeout requires i64 milliseconds");
         } else {
             SourceValue *value=plan->operands+channel;
-            if(!expression(ctx,arm.channel,value))return false;
-            if (arm.kind == XR_SELECT_SEND) {
-                if (!xr_xir_type_is_sender(&ctx->types, value->type))
-                    return source_fail(ctx,arm.channel,XR_XIR_BAD_TYPE,"a sending arm of `select` needs a Sender");
-            } else if (!xr_xir_type_is_receiver(&ctx->types, value->type)) {
-                return source_fail(ctx,arm.channel,XR_XIR_BAD_TYPE,arm.kind == XR_SELECT_CLOSED ?
-                    "`closed` in a select needs a Receiver" : "a receiving arm of `select` needs a Receiver");
-            }
+            if(!source_select_endpoint(ctx,plan,arm.channel,arm.kind,value))return false;
             XrXirType element=xr_xir_channel_element(&ctx->types,value->type),nullable;
             if(!source_nullable_type(ctx,element,&nullable))return false;
             if (arm.kind != XR_SELECT_RECV) {
@@ -79,16 +147,10 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
                     {value->type, XR_PARAM_READ, 0}, {element, XR_PARAM_READ, 0}
                 };
                 uint32_t count = arm.kind == XR_SELECT_SEND ? 2u : 1u;
-                if (arm.kind == XR_SELECT_SEND && !source_expression(ctx,arm.value,
+                SourceNode *message=arm.value;
+                if (message && source_is(message,XR_HIR_NODE_MOVE)) message=source_only(ctx,message);
+                if (arm.kind == XR_SELECT_SEND && !source_expression(ctx,message,
                     (SourceExpectedType){true,element,false},payload+1)) return false;
-                if (plan->count == 1 && arm.kind == XR_SELECT_SEND &&
-                    (element == XR_XIR_I64 || element == XR_XIR_STRING)) {
-                    if (payload[1].type != element)
-                        return source_fail(ctx, arm.value, XR_XIR_BAD_TYPE, "select send payload differs from its channel element");
-                    plan->single_send = true;
-                    plan->operands[1] = payload[1];
-                    return true;
-                }
                 XrXirType tuple;
                 if (!source_hir_tuple_type(ctx,members,count,&tuple) ||
                     !source_tuple_construct(ctx,plan->arms[a].node,tuple,payload,count,NULL,value)) return false;
@@ -97,7 +159,7 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
             plan->arms[a].tag=channel++;
         }
     }
-    return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TUPLE,
+    return source_select_closes(ctx,plan) && source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_TUPLE,
         .parameters=fields,.parameter_count=plan->channels+1},&plan->result);
 }
 static bool source_select_arm(SourceContext *ctx,const SourceSelectArm *planned,SourceValue result) {
@@ -120,19 +182,13 @@ static bool source_select_arm(SourceContext *ctx,const SourceSelectArm *planned,
             if(ok){binding->next=ctx->locals;ctx->locals=binding;source_query_binding_type(ctx,binding);}
         }
     }
+    if(ok && arm.kind==XR_SELECT_SEND && source_is(arm.value,XR_HIR_NODE_MOVE))ok=source_step(ctx,arm.value);
     if(ok)ok=statement(ctx,arm.body,false);
     ctx->locals=saved;ctx->scope=saved_scope;source_hir_scope_leave(ctx,typed);return ok;
 }
 static bool source_select(SourceContext *ctx,SourceNode *node) {
     SourceSelectPlan plan;SourceValue result,tag;
     if (!source_select_prepare(ctx,node,&plan)) return false;
-    if (plan.single_send) {
-        /* One send with no fallback has no alternate winner. The send must
-         * complete before the arm runs, including when it parks or unwinds. */
-        XrXirInstruction send = {.op=XR_XIR_CHANNEL_SEND, .type=XR_XIR_I64};
-        return source_recipe_group(ctx,send,plan.operands,2,NULL) &&
-            source_select_arm(ctx,plan.arms,(SourceValue){0});
-    }
     if(!source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_SELECT,.type=plan.result,
             .immediate=plan.mode},plan.operands,plan.channels+(plan.mode==2?1u:0u),&result)||
         !source_tuple_projection(ctx,node,result,0,&tag))return false;

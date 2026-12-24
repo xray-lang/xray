@@ -12,7 +12,7 @@ fn example() {
     const (tx, rx) = Channel<i64>(0)
     scope {
         go receive(rx)
-        for (n in 0..3) { tx.send(n + 1) }
+        for (n in 0..3) { _ = tx.send(n + 1) }
         tx.close()
     }
     print(80)

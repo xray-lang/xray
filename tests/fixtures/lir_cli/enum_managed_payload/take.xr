@@ -68,7 +68,7 @@ fn relay(limit: i64) -> string {
             _ => "",
         }
         if (len(text.bytes()) > 0) {
-            tx.send(text)
+            _ = tx.send(text)
             sent = sent + 1
         }
         i = i + 1

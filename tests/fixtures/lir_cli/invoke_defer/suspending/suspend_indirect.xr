@@ -9,5 +9,5 @@ fn body(receiver: Receiver<i64>) -> i64 {
 
 const (tx, rx) = Channel<i64>()
 const task = go body(rx)
-tx.send(7)
+_ = tx.send(7)
 print(await task)

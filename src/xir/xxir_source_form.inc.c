@@ -174,6 +174,10 @@ static bool source_is_assignment(const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_ASSIGN) || source_is(node, XR_HIR_NODE_UPDATE) ||
         (source_is(node, XR_HIR_NODE_DESTRUCTURE) && !source_is_destructure_binding(node));
 }
+/* A statement that may stand where a value is expected and has none. */
+static bool source_is_unvalued(const SourceNode *node) {
+    return source_is_assignment(node) || source_is(node, XR_HIR_NODE_DISCARD);
+}
 static bool source_is_variant_pattern(const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_VARIANT_SHAPE) && !(node->row.flags & XR_HIR_FLAG_PATH);
 }
@@ -492,7 +496,7 @@ static SourceGoExprForm source_go_expr_form(const SourceContext *ctx, const Sour
     return (SourceGoExprForm){.expr = source_only(ctx, node), .name = source_tree_text(ctx, node->row.data),
         .linked = flags & XR_HIR_FLAG_LINKED,
         .thread = flags & XR_HIR_FLAG_THREAD,
-        .explicit_discard = flags & XR_HIR_FLAG_DISCARD, .main_domain = flags & XR_HIR_FLAG_MAIN,
+        .main_domain = flags & XR_HIR_FLAG_MAIN,
         .background = flags & XR_HIR_FLAG_BACKGROUND, .pinned = flags & XR_HIR_FLAG_PINNED};
 }
 static SourceAwaitExprForm source_await_expr_form(const SourceContext *ctx, const SourceNode *node) {

@@ -1,6 +1,6 @@
 fn volunteer(started: Sender<i64>) {
     defer { print("cleanup") }
-    started.send(1)
+    _ = started.send(1)
     Task.yieldNow()
     print("unexpected")
 }

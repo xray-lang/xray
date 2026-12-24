@@ -1,8 +1,8 @@
 import time
 
 fn worker(tx: Sender<i64>, progress: Sender<i64>) {
-    tx.send(41)
-    progress.send(4)
+    _ = tx.send(41)
+    _ = progress.send(4)
     time.sleep(86400000)
     print(99)
 }

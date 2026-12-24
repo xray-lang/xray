@@ -18,6 +18,7 @@
 static bool lower_managed_copy(LowerFunction *, uint32_t, XrLirValue, XrLirValue *);
 static bool lower_reads_binding(const LowerFunction *, uint32_t, uint32_t);
 static bool lower_ends_behind(const LowerFunction *, uint32_t, uint32_t, uint32_t);
+static bool lower_released_type(const Lower *, XrXirType);
 
 enum { LOWER_FORMAL_BORROWED, LOWER_FORMAL_CONSUMABLE, LOWER_FORMAL_CONSUMED };
 
@@ -264,6 +265,14 @@ static bool lower_ends_here(LowerFunction *f, uint32_t b, uint32_t i, uint32_t v
     if (!lower_managed_type(f->owner, lower_value_type(f, owner)) || !lower_owner_leaves(f, value, owner) ||
         (!lower_literal(f, value) && !lower_ends_behind(f, b, i, value))) return false;
     *lower_owner_slot(f, value) = (XrLirValue){0};
+    return true;
+}
+
+/* Whether nothing reads what the operation at I makes, and it ends at once. */
+static bool lower_result_dropped(LowerFunction *f, uint32_t b, uint32_t i, bool *dropped) {
+    if (!lower_reference_uses(f->owner, f->source, &f->reference_uses)) return false;
+    *dropped = !f->reference_uses[i] && (!lower_released_type(f->owner, f->source->instructions[i].type) ||
+        lower_ends_behind(f, b, i, f->source->parameter_count + i));
     return true;
 }
 

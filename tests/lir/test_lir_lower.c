@@ -1011,7 +1011,7 @@ static void inlining_follows_callback_suspension(void) {
         "fn run(n: i64) -> i64 {\n"
         "    var total = 0\n"
         "    for (i in 0..n) { total = total + apply(10, (x: i64) => {\n"
-        "        sender.send(x)\n"
+        "        _ = sender.send(x)\n"
         "        return x + 1\n"
         "    }) }\n"
         "    return total\n"
@@ -2119,7 +2119,7 @@ static void task_scope_exits(void) {
         {"fn child(){}\nfn run(){scope{go child();return}}\nrun()", 0, 1, 0},
         {"fn child(){}\nfn run(flag:bool){scope{go child();if(flag){return}};print(5)}\nrun(true)", 1, 1, 0},
         {"fn child(rx: Receiver<i64>) { rx.recv() }\nfn run(){ const (tx,rx)=Channel<i64>(0); scope {go child(rx);"
-         "for(i in 0..2){tx.send(i+1)};tx.close()} }\nrun()", 1, 0, 1},
+         "for(i in 0..2){_ = tx.send(i+1)};tx.close()} }\nrun()", 1, 0, 1},
         /* The join carries the first member error as the variant's ordinal. */
         {"enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
          "fn run() throws(Failure){scope{go child()}}\ntry! run()", 1, 0, 0}

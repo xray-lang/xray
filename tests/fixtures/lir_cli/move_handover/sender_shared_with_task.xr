@@ -1,7 +1,7 @@
 // A task given a sender holds a reference of its own. The caller keeps the
 // named one until its scope ends, so the channel stays open.
 fn producer(out: Sender<i64>) {
-    out.send(7)
+    _ = out.send(7)
 }
 
 fn consume() {

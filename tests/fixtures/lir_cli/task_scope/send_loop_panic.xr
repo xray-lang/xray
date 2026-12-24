@@ -28,8 +28,11 @@ fn owner() {
     scope {
         go receive(rx)
         for (i in 0..3) {
-            tx.send(i + 41)
-            tx.send(0)
+            match (tx.send(i + 41)) {
+                SendResult.Sent => {},
+                SendResult.Closed { value } => assert(false, "closed at ${value}"),
+            }
+            _ = tx.send(0)
             tx.close()
         }
     }

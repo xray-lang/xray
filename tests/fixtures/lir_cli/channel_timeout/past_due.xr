@@ -1,9 +1,16 @@
 // A delay already past is due now: nothing waits, and nothing is refused.
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn numbers(wait: i64) {
     const (tx, rx) = Channel<i64>(1)
     print(rx.recvTimeout(wait).ordinal)
-    print(tx.sendTimeout(1, wait) == SendResult.Sent)
-    print(tx.sendTimeout(2, wait) == SendResult.Timeout)
+    print(answer(tx.sendTimeout(1, wait)) == "sent")
+    print(answer(tx.sendTimeout(2, wait)) == "full")
     print(rx.recvOr(0))
     select {
         value from rx => { print(value) }
@@ -14,7 +21,7 @@ fn numbers(wait: i64) {
 fn texts(wait: i64) {
     const (tx, rx) = Channel<string>(0)
     print(rx.recvTimeout(wait).ordinal)
-    print(tx.sendTimeout("unsent", wait) == SendResult.Timeout)
+    print(answer(tx.sendTimeout("unsent", wait)) == "full")
     select {
         value from rx => { print(value) }
         after wait => { print("due") }

@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn guard(receiver: Receiver<Array<u8>>) {
     defer {
         print("byte receive cleanup")
@@ -8,9 +15,9 @@ fn guard(receiver: Receiver<Array<u8>>) {
 fn verify() {
     const (sender, receiver) = Channel<Array<u8>>(1)
     const payload: Array<u8> = [17, 255]
-    assert(sender.trySend(copy payload) == SendResult.Sent)
+    assert(answer(sender.trySend(copy payload)) == "sent")
     guard(receiver)
-    assert(sender.trySend(copy payload) == SendResult.Sent)
+    assert(answer(sender.trySend(copy payload)) == "sent")
     sender.close()
 }
 

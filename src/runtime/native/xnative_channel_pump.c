@@ -11,8 +11,8 @@
  *   its source and one reference to the stream's sender, so the stream closes
  *   once every pump has finished. A pump that fails leaves a copy of its
  *   failure on the stream before it lets go of the sender, and the consumer
- *   that reads the end raises it. Releasing every receiver cancels a pump at
- *   its next send, which releases its source without running more of it.
+ *   that reads the end raises it. Releasing every receiver ends a pump at its
+ *   next send, which releases its source without running more of it.
  */
 #include "xnative_channel.h"
 #include "xnative_task.h"
@@ -94,15 +94,14 @@ static void pump_turn(void *context) {
         if (xrt_native_task_result_status(turn->dependency, pump->source_id)) return;
         XrtChannelI64Result answer = xrt_native_channel_i64_finish_status(&pump->wait, pump->source_id);
         if (xrt_exec_current()->status != XRT_STATUS_OK) return;
-        if (pump->receiving) {
-            pump->receiving = false;
-            if (answer.tag) {
-                turn->step = pump_done(pump);
-                return;
-            }
-            pump->element = answer.value;
-            pump->holding = true;
-        } else pump->holding = false;
+        /* A source that ended or a stream nobody reads ends the pump. */
+        if (answer.tag) {
+            turn->step = pump_done(pump);
+            return;
+        }
+        pump->holding = pump->receiving;
+        if (pump->receiving) pump->element = answer.value;
+        pump->receiving = false;
     }
     for (;;) {
         if (!pump->holding) {
@@ -132,11 +131,15 @@ static void pump_turn(void *context) {
             }
             pump->holding = true;
         }
-        (void)xrt_native_channel_i64_send_begin_status(scheduler, pump->sender, pump->element, &pump->wait,
-            pump->source_id);
+        XrtChannelI64Result sent = xrt_native_channel_i64_send_begin_status(scheduler, pump->sender, pump->element,
+            &pump->wait, pump->source_id);
         if (xrt_exec_current()->status != XRT_STATUS_OK) return;
         if (pump->wait.ready) {
             turn->step = pump_park(pump);
+            return;
+        }
+        if (sent.tag) {
+            turn->step = pump_done(pump);
             return;
         }
         pump->holding = false;

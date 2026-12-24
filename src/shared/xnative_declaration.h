@@ -47,7 +47,23 @@ typedef enum XrNativeDeclarationId { XR_NATIVE_DECLARATION_ARRAY = 1, XR_NATIVE_
     XR_NATIVE_DECLARATION_BUFFER_STORAGE = 28,
     XR_NATIVE_DECLARATION_BUFFER_MUT_PTR = 29,
     XR_NATIVE_DECLARATION_BUFFER_PTR = 30,
-    XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE = 31 } XrNativeDeclarationId;
+    XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE = 31,
+    XR_NATIVE_DECLARATION_TRY_SEND_RESULT = 32 } XrNativeDeclarationId;
+/* The answer to a channel operation has one type parameter, the message type.
+ * Each of its variants carries one message or nothing. */
+typedef struct XrNativeChannelResult {
+    uint32_t variants, fields;
+    uint32_t carriers; /* one bit for each variant that carries a message */
+} XrNativeChannelResult;
+/* No variants for a declaration that is not such an answer. */
+static inline XrNativeChannelResult xr_native_channel_result(uint32_t id) {
+    switch (id) {
+    case XR_NATIVE_DECLARATION_RECV: return (XrNativeChannelResult){4, 1, 1u << 0};
+    case XR_NATIVE_DECLARATION_SEND_RESULT: return (XrNativeChannelResult){2, 1, 1u << 1};
+    case XR_NATIVE_DECLARATION_TRY_SEND_RESULT: return (XrNativeChannelResult){3, 2, 1u << 1 | 1u << 2};
+    default: return (XrNativeChannelResult){0};
+    }
+}
 #define XR_NATIVE_PROTECTED_SLOT_MODULE "stdlib-module-v1:module=4:sync:path=12:sync/sync.xr"
 #define XR_NATIVE_PROTECTED_SLOT_NAME "__ProtectedSlotStorage"
 /* A type as a declaration writes it. */

@@ -30,10 +30,15 @@ typedef struct ByteReceiveProbe {
 static const uint8_t bytes[] = {0, 255, 128, 37};
 static XrtValuePlan *byte_plan;
 
-/* A send takes the reference it is given, so each one gets its own. */
+/* A send empties the place of a reference only when it takes it, so each one
+ * gets its own and what is left ends here. */
 static uint32_t try_send(XrtManagedHeader *sender, XrtManagedHeader *message) {
     CHECK(xrt_managed_retain(message));
-    return xrt_native_channel_owner_try_send(sender, message, 1);
+    XrtManagedHeader *held = message;
+    uint32_t answer = xrt_native_channel_owner_try_send(sender, &held, 1);
+    CHECK(held == (answer == XRT_SEND_SENT ? NULL : message));
+    if (held) xrt_managed_drop(held);
+    return answer;
 }
 static XrtChannelOwnerResult begin_receive(XrtScheduler *scheduler, ByteReceiveProbe *probe) {
     return xrt_channel_owner_begin(xrt_exec_current(), scheduler, probe->endpoints.receiver, false, NULL, &probe->wait, 1);
@@ -73,21 +78,21 @@ static void immediate_and_rollback(XrtScheduler *scheduler, XrtManagedFrame *fra
     XrtManagedHeader *message) {
     ByteReceiveProbe probe = {.message=message};
     make_endpoints(frame, 1, &probe);
-    CHECK(try_send(probe.endpoints.sender, message) == 0);
+    CHECK(try_send(probe.endpoints.sender, message) == XRT_SEND_SENT);
     /* A full channel keeps nothing of the message that it refused. */
-    CHECK(try_send(probe.endpoints.sender, message) == 1 && xr_signed_rc_read(&message->references) == -2);
+    CHECK(try_send(probe.endpoints.sender, message) == XRT_SEND_FULL && xr_signed_rc_read(&message->references) == -2);
     OK(xrt_channel_close(probe.endpoints.sender));
     xrt_billing_owner_fail_after(scheduler->billing, 0);
     XrtChannelOwnerResult answer = begin_receive(scheduler, &probe);
     CHECK(!probe.wait.operation && !probe.wait.ready && !answer.tag);
     check_value(&probe, answer.value);
     answer = begin_receive(scheduler, &probe);
-    CHECK(!probe.wait.operation && !probe.wait.ready && answer.tag == 3 && !answer.value);
+    CHECK(!probe.wait.operation && !probe.wait.ready && answer.tag == XRT_RECV_CLOSED && !answer.value);
     xrt_billing_owner_fail_after(scheduler->billing, SIZE_MAX);
     retire_endpoints(&probe);
 
     make_endpoints(frame, 0, &probe);
-    CHECK(try_send(probe.endpoints.sender, message) == 1 && xr_signed_rc_read(&message->references) == -1);
+    CHECK(try_send(probe.endpoints.sender, message) == XRT_SEND_FULL && xr_signed_rc_read(&message->references) == -1);
     /* The root keeps the waiter of its first parked operation. */
     CHECK(!begin_receive(scheduler, &probe).value && probe.wait.operation && probe.wait.ready == XRT_TASK_PARKED);
     CHECK(xrt_channel_wait_cancel(probe.wait.operation));
@@ -101,7 +106,7 @@ static void immediate_and_rollback(XrtScheduler *scheduler, XrtManagedFrame *fra
     CHECK(probe.wait.ready == XRT_TASK_PARKED && probe.wait.operation);
     xrt_native_channel_i64_wait_drop(&probe.wait);
     CHECK(!probe.wait.operation && !probe.wait.ready);
-    CHECK(try_send(probe.endpoints.sender, message) == 1);
+    CHECK(try_send(probe.endpoints.sender, message) == XRT_SEND_FULL);
     XrtBillingStats after = xrt_billing_owner_stats(scheduler->billing);
     CHECK(before.blocks == after.blocks && before.bytes == after.bytes);
     retire_endpoints(&probe);
@@ -123,7 +128,7 @@ static XrtTaskStep continue_receive(void *context, XrtTaskResult dependency) {
     else {
         XrtChannelOwnerResult answer = xrt_native_channel_owner_finish_status(&probe->wait, 1);
         CHECK(!probe->wait.operation && !probe->wait.ready);
-        if (probe->mode == BYTE_CLOSE) CHECK(!answer.value && answer.tag == 3);
+        if (probe->mode == BYTE_CLOSE) CHECK(!answer.value && answer.tag == XRT_RECV_CLOSED);
         else {
             CHECK(!answer.tag);
             check_value(probe, answer.value);
@@ -144,7 +149,7 @@ static XrtTaskStep run_task(void *context, uint32_t role, const int64_t *args, u
         probe->stage = 1;
         if (probe->mode == BYTE_EARLY) {
             CHECK(xrt_park_phase(atomic_load_explicit(&probe->task->park, memory_order_acquire)) == XRT_PARK_ARMED);
-            CHECK(try_send(probe->endpoints.sender, probe->message) == 0);
+            CHECK(try_send(probe->endpoints.sender, probe->message) == XRT_SEND_SENT);
             CHECK(xrt_park_phase(atomic_load_explicit(&probe->task->park, memory_order_acquire)) == XRT_PARK_WOKEN);
             probe->stage = 2;
         }
@@ -158,7 +163,7 @@ static XrtTaskStep run_task(void *context, uint32_t role, const int64_t *args, u
     } else if (probe->mode == BYTE_CLOSE) {
         OK(xrt_channel_close(probe->endpoints.sender));
     } else {
-        CHECK(try_send(probe->endpoints.sender, probe->message) == 0);
+        CHECK(try_send(probe->endpoints.sender, probe->message) == XRT_SEND_SENT);
     }
     CHECK(probe->stage == 1);
     probe->stage = 2;
@@ -200,7 +205,7 @@ static void run_probes(void *context) {
         CHECK(xrt_sched_suspensions(scheduler) == prior + 1);
         CHECK(xr_signed_rc_read(&message->references) == -1);
         if (mode == BYTE_CANCEL)
-            CHECK(try_send(probe.endpoints.sender, message) == 1);
+            CHECK(try_send(probe.endpoints.sender, message) == XRT_SEND_FULL);
         if (provider) OK(xrt_sched_release(scheduler, provider));
         OK(xrt_sched_release(scheduler, probe.task));
         retire_endpoints(&probe);

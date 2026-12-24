@@ -1,8 +1,13 @@
-fn send(tx: Sender<i64>) { tx.send(9) }
+fn send(ready: Sender<i64>, tx: Sender<i64>) {
+    _ = ready.send(1)
+    _ = tx.send(9)
+}
 fn example() {
+    const (ready, started) = Channel<i64>(1)
     const (tx, rx) = Channel<i64>(0)
-    const t = go send(tx)
-    rx.close()
+    var t = go send(ready, tx)
+    started.recv()
+    t.cancel()
     await t
     print(7)
 }

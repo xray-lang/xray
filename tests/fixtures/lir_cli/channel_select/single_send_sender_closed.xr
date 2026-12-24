@@ -1,6 +1,6 @@
 fn send(tx: Sender<string>) {
     defer { print("select-cleanup") }
-    select { "payload" to tx => { print("unreachable") } }
+    select { "payload" to tx => { print("unreachable") } closed tx => { print("closed") } }
 }
 fn run() {
     const (tx, rx) = Channel<string>()

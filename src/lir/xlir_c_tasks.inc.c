@@ -1235,9 +1235,8 @@ static void c_task_frame(LirC *c) {
         /* A value without owners is saved and reloaded whole, as a scalar is. */
         bool plain_row = c_plain_value(c, id) && !c->homes->values[id].parameter;
         bool channel_result = definition && (definition->op == XR_LIR_CHANNEL_RECV ||
-            definition->op == XR_LIR_CHANNEL_SEND_TIMEOUT || definition->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
-            definition->op == XR_LIR_CHANNEL_TRY_RECV || definition->op == XR_LIR_CHANNEL_TRY_SEND ||
-            definition->op == XR_LIR_CHANNEL_SELECT);
+            definition->op == XR_LIR_CHANNEL_RECV_TIMEOUT || definition->op == XR_LIR_CHANNEL_TRY_RECV ||
+            xr_lir_channel_send(definition->op) || definition->op == XR_LIR_CHANNEL_SELECT);
         uint32_t owners = c_task_channel_owners(c, type);
         bool channel_record = owners && c->homes && c->homes->values[id].owner_count == owners &&
             !c->homes->values[id].parameter;
@@ -2079,7 +2078,7 @@ static void c_channel_leave_failed(LirC *c, bool scalar) {
     c_text(c, "      }\n");
 }
 static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
-    bool send = v->op == XR_LIR_CHANNEL_SEND || v->op == XR_LIR_CHANNEL_SEND_TIMEOUT;
+    bool send = xr_lir_channel_send(v->op);
     bool timed = v->op == XR_LIR_CHANNEL_SEND_TIMEOUT || v->op == XR_LIR_CHANNEL_RECV_TIMEOUT;
     ++c->task_pc;
     XrLirType message = xr_lir_channel_element(c->request->module, c_value_type(c, v->operands[0]), send);
@@ -2089,7 +2088,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
      * it, and without one the step leaves with it. A scalar answer names the
      * failure, so the common case needs no execution context. */
     uint32_t failure = c_failure_status(c);
-    if (owned && !send) c_values_ensure(c, site);
+    if (owned) c_values_ensure(c, site);
     c_text(c, "    { xrl_channel_pending = (XrtChannelI64Wait){0};\n");
     if (!timed) c_text(c, "      if (!xrl_tasks) xrl_tasks = xrt_native_task_scheduler();\n");
     c_format(c, "      xrl_%s_answer = xrt_native_channel_%s_%s%s_begin_status(%s", family, family, send ? "send" : "recv",
@@ -2111,25 +2110,23 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
         if (!failure) c_channel_leave_failed(c, scalar);
     } else {
         c_task_restore_wait(c, site, c->task_parks_frame, "xrt_native_channel_i64_wait_drop(&frame->wait);");
-        c_format(c, "      xrl_%s_answer = xrt_native_channel_%s_%sfinish_status(&frame->wait, %" PRIu32 ");\n",
-            family, family, timed ? "timed_" : "", site);
+        c_format(c, "      xrl_%s_answer = xrt_native_channel_%s_finish_status(&frame->wait, %" PRIu32 ");\n",
+            family, family, site);
         if (!failure) c_channel_leave_failed(c, scalar);
     }
     c_format(c, "xrl_channel_ready%" PRIu32 ": ;\n", c->task_pc);
     if (scalar && failure)
         c_format(c, "      v%" PRIu32 " = xrl_i64_answer.tag == XRT_CHANNEL_ANSWER_FAILED ? %s->status : 0;\n", failure, c_exec(c));
     if (v->op == XR_LIR_CHANNEL_RECV_OR) {
-        c_format(c, "      v%" PRIu32 " = xrl_i64_answer.tag == 3 ? ", v->result);
+        c_format(c, "      v%" PRIu32 " = xrl_i64_answer.tag == XRT_RECV_CLOSED ? ", v->result);
         c_value(c, v->operands[1]);
         c_text(c, " : ");
         c_from_word(c, message, "xrl_i64_answer.value");
         c_text(c, ";\n");
-    } else if (send && timed) {
-        c_format(c, "      v%" PRIu32 " = (%s){0}; v%" PRIu32 ".tag = (uint8_t)xrl_%s_answer.tag;\n",
-            v->result, c_type(c, v->type), v->result, family);
-    } else if (send && owned) c_format(c, "      (void)xrl_owner_answer; v%" PRIu32 " = 0;\n", v->result);
-    else if (send) c_format(c, "      v%" PRIu32 " = xrl_i64_answer.value;\n", v->result);
-    else {
+    } else if (send) {
+        c_channel_sent(c, v, message, owned ? "xrl_owner_answer.tag" : "xrl_i64_answer.tag",
+            owned ? "xrl_owner_answer.value" : "xrl_i64_answer.value", !owned);
+    } else {
         c_text(c, "      "); c_value(c, v->result);
         c_format(c, " = (%s){0};\n      ", c_type(c, v->type)); c_value(c, v->result);
         c_format(c, ".tag = (uint8_t)xrl_%s_answer.tag;\n      ", family); c_value(c, v->result);

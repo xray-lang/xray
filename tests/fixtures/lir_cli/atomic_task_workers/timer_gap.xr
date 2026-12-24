@@ -14,7 +14,7 @@ fn waitForReply(started: Atomic<i64>, reply: Atomic<i64>, limit: i64) -> i64 {
 
 fn signalAfterTimer(sender: Sender<i64>) {
     time.sleep(20)
-    sender.send(1)
+    _ = sender.send(1)
 }
 
 fn run() {

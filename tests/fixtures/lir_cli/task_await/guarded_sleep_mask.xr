@@ -5,7 +5,7 @@ fn waiting(ready: Sender<i64>) -> i64 {
         Task.checkpoint()
         print("masked")
     }
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(10000)
     return 7
 }

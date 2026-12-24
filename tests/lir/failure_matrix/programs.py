@@ -48,7 +48,7 @@ fn observe(item: Payload) -> i64 {
 }
 """, 'const resource = Payload.Held { text: "v=${n}" }', "observe(resource)"),
     "task": Owner("fn value(n: i64) -> i64 { return n + 3 }\n", "const resource = go value(n)", "await resource"),
-    "channel": Owner("", "const (tx, resource) = Channel<i64>(1)\n    tx.send(n + 3)", "resource.recvOr(-1)"),
+    "channel": Owner("", "const (tx, resource) = Channel<i64>(1)\n    _ = tx.send(n + 3)", "resource.recvOr(-1)"),
 }
 
 
@@ -94,7 +94,7 @@ def resource_for(site, owner):
 }
 """, RESOURCE[owner].create, "inspect(resource)")
     if site == "host_callback" and owner == "channel":
-        return Owner("", "const (tx, resource) = Channel<i64>(1)\n    assert(tx.trySend(n + 3) == SendResult.Sent)",
+        return Owner("", "const (tx, resource) = Channel<i64>(1)\n    assert(tx.trySend(n + 3).ordinal == 0)",
                      "match (resource.tryRecv()) { Recv.Value { value: v } => v, _ => -1 }")
     return RESOURCE[owner]
 

@@ -67,7 +67,7 @@ struct AstNode {
         BinaryNode binary;
         UnaryNode unary;
         AstNode *grouping;
-        AstNode *expr_stmt;
+        AstNode *expr_stmt;  // Also the value of `_ = expr`
         BlockNode block;
         VarDeclNode var_decl;
         VariableNode variable;
