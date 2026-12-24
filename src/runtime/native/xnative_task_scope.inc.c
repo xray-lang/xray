@@ -14,20 +14,27 @@ struct XrtTaskScope {
     XrtTask *members;
     XrtTaskHandle join;
     void *reserved_frame;
-    bool enclosing_mask; /* of the code around the scope */
-    uint32_t pending, cancel_source;
+    /* The unwind count of the code that opened the scope, which also ends it,
+     * and the count, the mask and the delivery of a cancellation that it had
+     * then. */
+    _Atomic(uint16_t) *unwinds;
+    uint16_t enclosing_unwinds;
+    bool enclosing_mask, enclosing_delivered;
+    /* A cancellation was already unwinding the body when the first member
+     * failed, so the error is not the reason the scope ends. */
+    bool error_late;
     bool cancelling, closed, abandoned;
+    uint32_t pending, cancel_source;
     XrtScopeExit exit;
     XrtTaskResult body, error;
     XrtExecutionFailure body_failure;
 };
 
-static void request_cancel(XrtScheduler *s, XrtTask *task, uint32_t source, XrtTaskHandle issuer) {
+static void request_cancel(XrtScheduler *s, XrtTask *task, uint32_t source) {
     if (task->state == TASK_DONE || task->cancel_requested) return;
     /* A runner may test the request without the lock: publish its details
      * first. */
     task->cancel_source = source;
-    task->cancel_scope = issuer;
     task->cancel_requested = true;
     sched_cancel_watch(s,task);
     /* The task's park word decides between its wakeup and the request. */
@@ -38,7 +45,7 @@ XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *s, XrtTaskHandle id, uin
     xrt_sched_lock(s);
     XrtTask *task = task_of(s,id);
     XRT_PROVEN(task && task->owners && task->state != TASK_PROMISE, "a cancellation names a held language task");
-    request_cancel(s,task,source,0);
+    request_cancel(s,task,source);
     xrt_sched_unlock(s);
     return XRT_MANAGED_OK;
 }
@@ -101,7 +108,7 @@ XRAY_API bool xrt_native_task_take_cancel(uint32_t source, XrtTaskResult *out) {
          * unwinds. */
         task->cancel_delivered = true;
         task->unwinding_cancel = true;
-        *out = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=task->cancel_source ? task->cancel_source : source, .cancel_scope=task->cancel_scope};
+        *out = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=task->cancel_source ? task->cancel_source : source};
         /* The unwinding task's result names this delivery. */
         task->cancel_source = out->source_id;
     }
@@ -130,13 +137,17 @@ static void scope_cancel_members(XrtTaskScope *scope, uint32_t source) {
     scope->cancelling = true;
     scope->cancel_source = source;
     for (XrtTask *task = scope->members; task; task = scope_member(task)->member_next)
-        request_cancel(scope->scheduler,task,source,scope->join);
+        request_cancel(scope->scheduler,task,source);
 }
 
 static void scope_record(XrtTaskScope *scope, XrtTaskResult result) {
-    if (result.kind == XRT_TASK_ERROR && scope->error.kind != XRT_TASK_ERROR) scope->error = result;
-    if (result.kind == XRT_TASK_ERROR)
-        scope_cancel_members(scope,result.source_id);
+    if (result.kind != XRT_TASK_ERROR) return;
+    if (scope->error.kind != XRT_TASK_ERROR) {
+        scope->error = result;
+        scope->error_late = !scope->abandoned &&
+            atomic_load_explicit(scope->unwinds, memory_order_relaxed) != scope->enclosing_unwinds;
+    }
+    scope_cancel_members(scope,result.source_id);
 }
 
 static void scope_destroy(XrtTaskScope *scope) {
@@ -196,8 +207,12 @@ XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t size, uint32_t sour
         xrt_fatal_managed(xrt_exec_current(),status,source);
     }
     XrtTaskScope *scope = block;
+    const XrtTask *owner = xrt_task_current(s);
     *scope = (XrtTaskScope){.scheduler=s, .join=join, .next=s->scopes, .link=&s->scopes, .reserved_frame=frame,
-        .enclosing_mask=xrt_sched_cancel_masked(s)};
+        .unwinds=xrt_sched_unwind_count(s), .enclosing_mask=xrt_sched_cancel_masked(s),
+        .enclosing_delivered=owner && owner->cancel_delivered};
+    XR_CHECK(scope->unwinds, "a task or the root opens a scope");
+    scope->enclosing_unwinds = atomic_load_explicit(scope->unwinds, memory_order_relaxed);
     if (scope->next) scope->next->link = &scope->next;
     s->scopes = scope;
     /* A scope's primary result always has its lexical consumer. It must
@@ -227,14 +242,15 @@ static void scope_admit(XrtScheduler *s, XrtTaskScope *scope, XrtTask *task) {
     if (member->member_next) scope_member(member->member_next)->member_link = &member->member_next;
     scope->members = task;
     ++scope->pending;
-    if (scope->cancelling) request_cancel(s,task,scope->cancel_source,scope->join);
+    if (scope->cancelling) request_cancel(s,task,scope->cancel_source);
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *scope, XrtScopeExit exit,
     XrtTaskResult body, uint32_t source) {
-    XRT_PROVEN(scope && scope->scheduler == xrt_execution_tasks() && !scope->closed &&
+    XRT_PROVEN(scope && scope->scheduler == xrt_execution_tasks() &&
+        (!scope->closed || (scope->exit == XRT_SCOPE_NORMAL && exit == XRT_SCOPE_PARENT_CANCEL)) &&
         (unsigned)exit <= XRT_SCOPE_MEMBER_CANCEL && (unsigned)body.kind <= XRT_TASK_CANCELLED,
-        "a scope leaves once, on its own scheduler, with a declared exit and result kind");
+        "a scope leaves once, or again when a cancellation ends the wait at its end");
     /* The body owns this payload until leave commits. A failed copy can
      * neither leave the scheduler locked nor publish a partial exit. */
     if (body.failure && body.failure != &scope->body_failure) {
@@ -246,19 +262,20 @@ XRAY_API XrtTaskHandle xrt_native_scope_leave(XrtTaskScope *scope, XrtScopeExit 
     xrt_sched_lock(scope->scheduler);
     if (exit == XRT_SCOPE_PARENT_CANCEL && body.kind != XRT_TASK_CANCELLED)
         body = (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=source};
-    /* A body awaiting a sibling cancelled by this same scope unwinds
-     * only to this boundary. All other cancellation carries on outwards.
-     * An open scope cancels its members only after one of them failed. */
+    /* What ends a scope is decided once. A cancellation that begins to unwind
+     * the body after a member has failed goes no further than this boundary,
+     * whether it was requested of the task or came with a sibling that the
+     * scope stopped. Any other carries on outwards. */
     if (body.kind == XRT_TASK_CANCELLED)
-        exit = scope->error.kind == XRT_TASK_ERROR && body.cancel_scope == scope->join ?
-            XRT_SCOPE_MEMBER_CANCEL : XRT_SCOPE_PARENT_CANCEL;
+        exit = scope->error.kind == XRT_TASK_ERROR && !scope->error_late ? XRT_SCOPE_MEMBER_CANCEL : XRT_SCOPE_PARENT_CANCEL;
+    bool finished = scope->closed && !scope->pending;
     scope->body = body;
     scope->exit = exit;
     scope->closed = true;
     scope_record(scope,body);
     if (exit != XRT_SCOPE_NORMAL || body.kind == XRT_TASK_CANCELLED)
         scope_cancel_members(scope,source);
-    scope_finish(scope);
+    if (!finished) scope_finish(scope);
     XrtTaskHandle join = scope->join;
     xrt_sched_unlock(scope->scheduler);
     return join;
@@ -304,7 +321,7 @@ XRAY_API XrtTaskHandle xrt_native_scope_submit_scalar(XrtTaskScope *scope, XrtNa
 
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *scope, XrtScopeExit exit, uint32_t source) {
     /* Only the scope's own task reads or closes it here; leave locks. */
-    if (scope->closed) return scope->join;
+    if (scope->closed && (exit != XRT_SCOPE_PARENT_CANCEL || scope->exit != XRT_SCOPE_NORMAL)) return scope->join;
     XrtTaskResult body = {.kind=XRT_TASK_VALUE};
     if (exit == XRT_SCOPE_PARENT_CANCEL) {
         body = xrt_task_failure_result(xrt_unwind_failure(xrt_exec_current()));
@@ -328,12 +345,15 @@ XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *scope, XrtScopeExit e
 }
 
 XRAY_API bool xrt_native_scope_unwinds(XrtTaskScope *scope) {
-    if (scope->exit == XRT_SCOPE_MEMBER_CANCEL) {
-        xrt_unwind_drop(xrt_exec_current());
-        return false;
+    if (scope->exit != XRT_SCOPE_MEMBER_CANCEL) {
+        xrt_native_scope_drop(scope);
+        return true;
     }
-    xrt_native_scope_drop(scope);
-    return true;
+    atomic_store_explicit(scope->unwinds, scope->enclosing_unwinds, memory_order_relaxed);
+    XrtTask *owner = xrt_task_current(scope->scheduler);
+    if (owner && !scope->enclosing_delivered) owner->cancel_delivered = owner->unwinding_cancel = false;
+    xrt_unwind_drop(xrt_exec_current());
+    return false;
 }
 
 XRAY_API uint8_t xrt_native_scope_finish_status(XrtTaskScope *scope, XrtTaskResult result, uint32_t source) {

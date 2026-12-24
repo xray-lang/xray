@@ -105,7 +105,6 @@ typedef struct RbcTaskGroup {
     struct RbcTaskGroup *parent;
     size_t depth;
     uint32_t slot;
-    XrtTaskHandle join;
 } RbcTaskGroup;
 typedef union {
     RbcTaskGroup *group;
@@ -259,7 +258,7 @@ struct XrRbcExecution {
     _Atomic(XrRbcExecution *) retired_tasks;
     XrRbcExecution *retired_next;
     struct RbcTaskArguments *task_arguments;
-    XrtExecutionFailure scope_failure;
+    XrtExecutionFailure root_error;
     XrtModuleState *task_state; /* Borrow from the owner of this invocation. */
     XrRbcCodeLease code_lease;
     XrtFunction owned_function;
@@ -701,10 +700,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             c <= (function->may_cancel ? XR_RBC_EXIT_CANCELLED : XR_RBC_EXIT_EARLY) &&
             rbc_register_kind(function,a) == XR_RBC_TASK_GROUP &&
             (rbc_register_kind(function,b) == XR_RBC_BITS || rbc_register_kind(function,b) == XR_RBC_CALL_WINDOW);
-    case XR_RBC_SCOPE_BEGIN: case XR_RBC_SCOPE_JOIN: case XR_RBC_SCOPE_MEMBER:
+    case XR_RBC_SCOPE_BEGIN: case XR_RBC_SCOPE_WAIT: case XR_RBC_SCOPE_JOIN: case XR_RBC_SCOPE_MEMBER:
         if (a >= registers || rbc_register_kind(function, a) != XR_RBC_TASK_GROUP || c)
             return false;
-        if (op == XR_RBC_SCOPE_BEGIN) return !b;
+        if (op == XR_RBC_SCOPE_BEGIN || op == XR_RBC_SCOPE_WAIT) return !b;
         if (op == XR_RBC_SCOPE_JOIN) return b <= (function->may_cancel ? XR_RBC_EXIT_CANCELLED : XR_RBC_EXIT_EARLY);
         /* A scope member is never spelled background. */
         return b < registers && xr_rbc_task_kind(rbc_register_kind(function, b)) &&
@@ -1793,8 +1792,8 @@ static XrtTaskStep rbc_root_resume(void *frame, XrtTaskResult dependency) {
          * ends the root on the driving thread, never a guest worker task.
          * Keep the snapshot private until the scheduler returns the root. */
         if (failure.kind == XRT_FAILURE_UNCAUGHT_ERROR) {
-            XR_CHECK(!resume.execution->scope_failure.kind, "one resumed root owns its failure");
-            resume.execution->scope_failure = failure;
+            XR_CHECK(!resume.execution->root_error.kind, "one resumed root owns its failure");
+            resume.execution->root_error = failure;
             return (XrtTaskStep){.result.kind=XRT_TASK_VALUE};
         }
         (void)xrt_fail_rethrow_take(xrt_exec_current(), &failure);
@@ -1814,22 +1813,11 @@ static void rbc_root_run(void *context) {
     /* A failure, here or in the drive, stays pending for the root. */
     if (step.wait_for && xrt_exec_current()->status == XRT_STATUS_OK) {
         (void)xrt_sched_drive_root(step, step.wait_source, false);
-        if (execution->scope_failure.kind) {
+        if (execution->root_error.kind) {
             XrtExec *exec = xrt_exec_current();
-            if (exec->status == XRT_STATUS_OK) (void)xrt_fail_rethrow_take(exec, &execution->scope_failure);
-            else xrt_execution_failure_drop(&execution->scope_failure);
+            if (exec->status == XRT_STATUS_OK) (void)xrt_fail_rethrow_take(exec, &execution->root_error);
+            else xrt_execution_failure_drop(&execution->root_error);
         }
-    }
-}
-static void rbc_root_unwind_groups(void *context) {
-    XrRbcExecution *execution = context;
-    for (;;) {
-        rbc_scope_unwind(execution);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
-        XrtTaskResult done = {0};
-        XrtManagedStatus status = xrt_sched_await(execution->stack.scheduler, execution->stack.task_wait, &done);
-        if (xrt_exec_current()->status != XRT_STATUS_OK) return;
-        rbc_check_task(status, execution->stack.task_wait_source);
     }
 }
 /* The outcome's managed result outlives the execution; the runner guards it
@@ -1859,11 +1847,7 @@ static void xr_rbc_root(void *context) {
     XrtExecutionFailure failure = {0};
     bool completed = xrt_execution_task_guard(rbc_root_run, execution, &failure);
     rbc_drop_waits(&execution->stack);
-    if (!completed && execution->stack.group) {
-        execution->scope_failure = failure;
-        failure = (XrtExecutionFailure){0};
-        completed = xrt_execution_task_guard(rbc_root_unwind_groups, execution, &failure);
-    }
+    XR_CHECK(completed || !execution->stack.group, "a failure lands in every scope that it leaves");
     while (execution->stack.group) rbc_scope_pop(&execution->stack);
     rbc_value_unwind_guarded_calls(&execution->stack);
     rbc_drop_frame_tasks_after(&execution->stack, 0);
@@ -2538,10 +2522,6 @@ typedef struct RbcWorkerDispatch {
 static void rbc_worker_dispatch(void *context) {
     RbcWorkerDispatch *dispatch = context;
     XrRbcExecution *child = dispatch->child;
-    if (child->scope_failure.kind) {
-        rbc_scope_unwind(child);
-        return;
-    }
     if (child->stack.guarded_wait && dispatch->dependency) child->stack.guarded_dependency = *dispatch->dependency;
     else if (!child->stack.group_wait && dispatch->dependency && dispatch->dependency->kind == XRT_TASK_CANCELLED)
         if (rbc_deliver_cancel_landed(child, *dispatch->dependency, child->stack.task_wait_source)) return;
@@ -2563,12 +2543,7 @@ static XrtTaskStep rbc_worker_step(XrRbcExecution *child, const XrtTaskResult *d
     XrtExecutionFailure failure = {0};
     RbcWorkerDispatch dispatch = {child, dependency};
     bool ok = xrt_execution_task_step(&child->values, rbc_worker_dispatch, &dispatch, &failure);
-    if (!ok && child->stack.group && !child->scope_failure.kind) {
-        rbc_drop_waits(&child->stack);
-        child->scope_failure = failure;
-        failure = (XrtExecutionFailure){0};
-        ok = xrt_execution_task_step(&child->values, rbc_scope_unwind, child, &failure);
-    }
+    XR_CHECK(ok || !child->stack.group, "a failure lands in every scope that it leaves");
     XrRbcStatus status = child->pending->status;
     if (ok && status == XR_RBC_OK && child->stack.task_wait)
         return (XrtTaskStep){.wait_for=child->stack.task_wait, .frame=child,
@@ -3109,7 +3084,7 @@ static XrOsIoStatus rbc_execution_free(XrRbcExecution **execution, XrtMetadataCl
     xr_free(owned->entries);
     xr_rbc_outcome_free(&owned->pending);
     xrt_module_layout_drop(&owned->layout);
-    xrt_execution_failure_drop(&owned->scope_failure);
+    xrt_execution_failure_drop(&owned->root_error);
     xrt_managed_drop(owned->owned_function.owner);
     xr_rbc_owned_json_drop(&owned->json_input);
     if (owned->code_lease.owner) owned->code_lease.release(owned->code_lease.owner);

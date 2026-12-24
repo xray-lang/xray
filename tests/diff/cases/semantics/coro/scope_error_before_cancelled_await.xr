@@ -1,0 +1,32 @@
+// A member failed before the job that the body awaits was cancelled.
+import time
+
+enum Broken { Now }
+
+fn failing(tell: Sender<i64>) throws(Broken) {
+    defer { _ = tell.trySend(1) }
+    throw Broken.Now
+}
+fn endless() { time.sleep(5000) }
+
+fn owner(other: Task<(), Never>, tell: Sender<i64>) throws(Broken) {
+    scope {
+        go failing(tell)
+        await other
+    }
+}
+
+fn example() {
+    const (tell, told) = Channel<i64>(1)
+    var other = go endless()
+    var job = go owner(other, tell)
+    _ = told.recv()
+    time.sleep(10)
+    other.cancel()
+    match (job.awaitResult()) {
+        TaskResult.Error { error: _ } => { print("failed") },
+        TaskResult.Cancelled => { print("cancelled") },
+        _ => { print("finished") },
+    }
+}
+example()

@@ -10,13 +10,15 @@
 #define XIR_TASK_SCOPE_EXIT_CASES_H
 #include "xir_construction_fixture.h"
 typedef enum TaskScopeExit {
-    TASK_SCOPE_JOINED, TASK_SCOPE_JOINED_WITHOUT_WAIT, TASK_SCOPE_RETURNS_OPEN, TASK_SCOPE_REPEATS_OPEN,
-    TASK_SCOPE_JOINS_TWICE, TASK_SCOPE_WAITS_WITHOUT_TREE, TASK_SCOPE_TREE_WITHOUT_WAIT, TASK_SCOPE_UNWINDS_OPEN,
+    TASK_SCOPE_JOINED, TASK_SCOPE_JOIN_WAITS, TASK_SCOPE_RETURNS_OPEN, TASK_SCOPE_REPEATS_OPEN,
+    TASK_SCOPE_JOINS_TWICE, TASK_SCOPE_WAITS_WITHOUT_TREE, TASK_SCOPE_JOINS_WITHOUT_TREE,
+    TASK_SCOPE_TREE_WITHOUT_WAIT, TASK_SCOPE_UNWINDS_OPEN,
     TASK_SCOPE_EXITS
 } TaskScopeExit;
 /* One arm waits and then joins the children, and the other abandons them. A
  * cancelled wait joins them on its own path, which ends cancelled or with their
- * error. The join itself is no such wait. */
+ * error. The join of the first arm is such a wait by itself, and the join that
+ * abandons them is none. */
 static XrXirStatus task_scope_exit_check(TaskScopeExit mode, XrXirArtifact **checked, XrXirDiagnostic *diagnostic) {
     const XrXirType group = (XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE, parameter = XR_XIR_BOOL;
     XrXirTypeNode node = {.kind = XR_XIR_TYPE_TASK, .element = XR_XIR_UNIT, .result = XR_XIR_NEVER};
@@ -55,9 +57,10 @@ static XrXirStatus task_scope_exit_check(TaskScopeExit mode, XrXirArtifact **che
         ops[15] = (XrXirInstruction){.op = XR_XIR_COPY, .type = XR_XIR_BOOL, .args = {0}};
         ops[16].targets[0] = 12;
     }
-    if (mode == TASK_SCOPE_JOINED_WITHOUT_WAIT || mode == TASK_SCOPE_TREE_WITHOUT_WAIT)
+    if (mode == TASK_SCOPE_JOIN_WAITS || mode == TASK_SCOPE_JOINS_WITHOUT_TREE)
         ops[3] = (XrXirInstruction){.op = XR_XIR_COPY, .type = XR_XIR_BOOL, .args = {0}};
-    bool tree = mode != TASK_SCOPE_WAITS_WITHOUT_TREE && mode != TASK_SCOPE_JOINED_WITHOUT_WAIT;
+    if (mode == TASK_SCOPE_TREE_WITHOUT_WAIT) blocks[3].unwind = 10;
+    bool tree = mode != TASK_SCOPE_WAITS_WITHOUT_TREE && mode != TASK_SCOPE_JOINS_WITHOUT_TREE;
     if (!tree) blocks[2].unwind = 0;
     XrXirFunction function = {.name = "scoped", .name_length = 6, .parameters = &parameter,
         .parameter_count = 1, .result = XR_XIR_UNIT, .blocks = blocks, .block_count = tree ? 13 : 9,
@@ -72,7 +75,8 @@ static void task_scope_exit_cases(void) {
         [TASK_SCOPE_REPEATS_OPEN] = {XR_XIR_BAD_TYPE, 1},
         [TASK_SCOPE_JOINS_TWICE] = {XR_XIR_BAD_VALUE, 5},
         [TASK_SCOPE_WAITS_WITHOUT_TREE] = {XR_XIR_BAD_TYPE, 3},
-        [TASK_SCOPE_TREE_WITHOUT_WAIT] = {XR_XIR_BAD_STRUCTURE, 4},
+        [TASK_SCOPE_JOINS_WITHOUT_TREE] = {XR_XIR_BAD_TYPE, 4},
+        [TASK_SCOPE_TREE_WITHOUT_WAIT] = {XR_XIR_BAD_STRUCTURE, 5},
         [TASK_SCOPE_UNWINDS_OPEN] = {XR_XIR_BAD_TYPE, 17}};
     XrXirArtifact *checked = NULL, *decoded = NULL, *closed = NULL, *lowered = NULL;
     XrXirDiagnostic diagnostic = {0};
@@ -82,7 +86,7 @@ static void task_scope_exit_cases(void) {
             fprintf(stderr, "scope exit %u status%u i%u\n", (unsigned)mode, (unsigned)status, diagnostic.instruction);
         CHECK(status == refused[mode].status && !checked && diagnostic.instruction == refused[mode].instruction);
     }
-    CHECK(task_scope_exit_check(TASK_SCOPE_JOINED_WITHOUT_WAIT, &checked, &diagnostic) == XR_XIR_OK);
+    CHECK(task_scope_exit_check(TASK_SCOPE_JOIN_WAITS, &checked, &diagnostic) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);
     checked = NULL;
     CHECK(task_scope_exit_check(TASK_SCOPE_JOINED, &checked, &diagnostic) == XR_XIR_OK);

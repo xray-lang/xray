@@ -270,6 +270,9 @@ XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *, XrLirTy
 XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *, const XrLirFunctionData *, uint32_t);
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *business_arm);
+/* Whether a TASK_TIMEOUT hands over an I64 value. Its typed form instead takes
+ * the error of the one GO that made its task. */
+XR_FUNC bool xr_lir_timeout_value(const XrLirModule *, const XrLirInstructionView *);
 XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunctionData *,
     const XrLirInstructionView *, uint32_t *business_arm);
 
@@ -280,7 +283,7 @@ bool xr_lir_internal_native_call(const XrLirModule *, const XrLirFunctionData *,
 /* An operation that can park the current physical activation by itself. The
  * instruction decides, because a native operation declares it. */
 static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
-    return op == XR_LIR_TASK_YIELD || op == XR_LIR_SCOPE_JOIN ||
+    return op == XR_LIR_TASK_YIELD || op == XR_LIR_SCOPE_WAIT || op == XR_LIR_SCOPE_JOIN ||
         op == XR_LIR_GENERATOR_YIELD || op == XR_LIR_CHANNEL_SEND ||
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP ||

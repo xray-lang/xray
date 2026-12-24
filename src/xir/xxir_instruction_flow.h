@@ -56,8 +56,9 @@ static inline uint32_t xr_xir_next_operation(const XrXirFunction *function, uint
 }
 
 /* A cancelled task stops only at these operations. A call stops where its
- * callee does. The join of a task group is a wait that a cancellation never
- * ends: the request stays with the task until its next operation of these. */
+ * callee does. The join at the end of a scope's body is a wait like the others.
+ * The joins of the other ways out drain a group whose end is already decided,
+ * so no cancellation ends them. */
 static inline bool xr_xir_instruction_may_cancel(const XrXirInstruction *op) {
     switch (op->op) {
     case XR_XIR_CALL: case XR_XIR_CALL_DEFAULT: case XR_XIR_CALL_REQUIREMENT: case XR_XIR_CALL_INDIRECT:
@@ -68,6 +69,7 @@ static inline bool xr_xir_instruction_may_cancel(const XrXirInstruction *op) {
     case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_RECV: case XR_XIR_CHANNEL_RECV_OR:
     case XR_XIR_CHANNEL_SEND_TIMEOUT: case XR_XIR_CHANNEL_RECV_TIMEOUT: case XR_XIR_CHANNEL_SELECT:
         return true;
+    case XR_XIR_SCOPE_JOIN: return op->immediate == 0;
     default: return false;
     }
 }

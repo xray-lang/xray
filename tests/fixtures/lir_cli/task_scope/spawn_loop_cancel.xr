@@ -1,12 +1,10 @@
 import time
 
-fn child() { time.sleep(30); print(5) }
+fn child() { time.sleep(86400000); print(-1) }
 fn owner(ready: Sender<i64>) {
     _ = ready.send(1)
     scope { for (i in 0..3) { go child() } }
-    print(3)
-    time.sleep(86400000)
-    print(-1)
+    print(-2)
 }
 fn run() {
     const (ready, started) = Channel<i64>(1)

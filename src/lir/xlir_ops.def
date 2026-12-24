@@ -220,6 +220,10 @@ XR_LIR_OP(CHANNEL_RECV_TIMEOUT, "channel_recv_timeout", 2)
  * JOIN consumes the lexical group after its single drain (including failures). */
 XR_LIR_OP(SCOPE_BEGIN, "scope_begin", 0)
 XR_LIR_OP(SCOPED_GO, "scoped_go", -1)
+/* The wait at the end of a scope's body. It closes the group and ends once
+ * every member has, or with a cancellation that the join of the unwinding path
+ * then carries to the members. It leaves the group to a SCOPE_JOIN. */
+XR_LIR_OP(SCOPE_WAIT, "scope_wait", 1)
 XR_LIR_OP(SCOPE_JOIN, "scope_join", 1)
 XR_LIR_OP(TASK_WAIT_RESULT, "task_wait_result", 1)
 XR_LIR_OP(TASK_ERROR_EXACT, "task_error_exact", 1)
@@ -241,9 +245,10 @@ XR_LIR_OP(TASK_LOCAL_LOOKUP, "task_local_lookup", 1)
 XR_LIR_OP(TASK_LOCAL_PUSH, "task_local_push", 2)
 XR_LIR_OP(TASK_LOCAL_POP, "task_local_pop", 0)
 XR_LIR_OP(TASK_QUERY, "task_query", 0)
-XR_LIR_OP(TASK_TIMEOUT_UNIT, "task_timeout_unit", 2)
-XR_LIR_OP(TASK_TIMEOUT_I64, "task_timeout_i64", 2)
-XR_LIR_OP(TASK_TIMEOUT_ERROR, "task_timeout_error", 2)
+/* Wait for a task, at most so many milliseconds. The result says whether the
+ * time ran out: an I1 alone, or a tuple that carries the I64 value of the task
+ * or the union of its error and the expiry in front of it. */
+XR_LIR_OP(TASK_TIMEOUT, "task_timeout", 2)
 /* A generator's Iterator owns the suspended producer. GENERATOR_NEW binds the
  * callee generator body to its arguments without running it. GENERATOR_YIELD
  * hands one element to the driver and parks the body; its I1 result is true

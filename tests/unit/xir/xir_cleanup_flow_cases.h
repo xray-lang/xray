@@ -48,8 +48,8 @@ static void cleanup_sibling_trees(const XrXirArtifact *artifact) {
     }
     CHECK(ends==1 && leaves==2);
 }
-/* No cancellation ends the join of a task scope. A scope joins once more for a
- * cancelled wait only when it or a scope in it has a wait. */
+/* The join at the end of a scope is a wait. A cancelled wait joins the scope
+ * once more, and so does every scope around it. */
 static void cleanup_scope_joins(const XrXirArtifact *artifact) {
     const XrXirModule *module=xr_xir_compile_artifact_module(artifact);
     const XrXirFunction *function=&module->functions[root_find(module,"cleanupMembers")];
@@ -59,7 +59,7 @@ static void cleanup_scope_joins(const XrXirArtifact *artifact) {
         bool waits=false;
         for (uint32_t i=block->first;i<block->first+block->count;++i) {
             const XrXirInstruction *op=&function->instructions[i];
-            waits|=op->op==XR_XIR_SUSPEND;
+            waits|=op->op==XR_XIR_SUSPEND || (op->op==XR_XIR_SCOPE_JOIN && !op->immediate);
             begins+=op->op==XR_XIR_SCOPE_BEGIN;
             if (op->op==XR_XIR_SCOPE_JOIN) ++joins[op->immediate];
         }
@@ -69,7 +69,7 @@ static void cleanup_scope_joins(const XrXirArtifact *artifact) {
         CHECK(join->op==XR_XIR_SCOPE_JOIN && join->immediate==2);
         ++covered;
     }
-    CHECK(begins==3 && joins[0]==3 && joins[2]==2 && covered==1);
+    CHECK(begins==3 && joins[0]==3 && joins[2]==3 && covered==4);
 }
 static void cleanup_flow_expectations(const XrXirArtifact *artifact) {
     cleanup_exits(artifact);

@@ -1,0 +1,35 @@
+// A request that came too late for one scope ends the wait of the next one.
+import time
+
+enum Broken { Now }
+
+fn failing(tell: Sender<i64>) throws(Broken) {
+    defer { _ = tell.trySend(1) }
+    throw Broken.Now
+}
+fn slow() {
+    defer { time.sleep(30) }
+    time.sleep(5000)
+}
+
+fn owner(tell: Sender<i64>) {
+    defer { print("owner cleaned") }
+    try {
+        scope { go slow(); go failing(tell) }
+    } catch (e) { print("caught", e) }
+    scope { go slow() }
+    print("not reached")
+}
+
+fn example() {
+    const (tell, told) = Channel<i64>(1)
+    var job = go owner(tell)
+    _ = told.recv()
+    time.sleep(10)
+    job.cancel()
+    match (job.awaitResult()) {
+        TaskResult.Cancelled => { print("cancelled") },
+        _ => { print("finished") },
+    }
+}
+example()

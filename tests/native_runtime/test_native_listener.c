@@ -600,7 +600,7 @@ static XrtTaskStep accept_task_resume(void *context, XrtTaskResult ready) {
     CHECK(!probe->owned && locations.frame == probe->frame);
     XrtHostNullableOwner *result = accept_task_row(probe->frame);
     if (probe->mode == ACCEPT_TASK_CANCEL) {
-        CHECK(ready.kind == XRT_TASK_CANCELLED && ready.source_id == 1 && !ready.cancel_scope);
+        CHECK(ready.kind == XRT_TASK_CANCELLED && ready.source_id == 1);
         CHECK(result->present == 1 && result->owner == probe->sentinel && probe->wait.request);
         return (XrtTaskStep){.result=ready};
     }

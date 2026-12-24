@@ -1,0 +1,27 @@
+// A cancellation ends the wait at the end of a scope. The scope stops its
+// members, waits for their cleanup, and the task goes no further.
+import time
+fn child(ready: Sender<i64>) {
+    defer {
+        time.sleep(5)
+        print("child cleaned")
+    }
+    _ = ready.trySend(1)
+    time.sleep(5000)
+    print("child finished")
+}
+fn owner(ready: Sender<i64>) {
+    scope { go child(ready) }
+    print("after")
+}
+fn example() {
+    const (ready, started) = Channel<i64>(1)
+    var job = go owner(ready)
+    match (started.recv()) { Recv.Value { value: v } => { print(v) }, _ => { print(0) } }
+    job.cancel()
+    match (job.awaitResult()) {
+        TaskResult.Cancelled => { print("cancelled") },
+        _ => { print("finished") },
+    }
+}
+example()

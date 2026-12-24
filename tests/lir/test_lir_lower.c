@@ -2108,30 +2108,32 @@ static void task_scope_raw_ownership(void) {
     xr_lir_lowered_free(&output);
 }
 
-/* A scope holds ordinary code and may be left in several ways. Its end joins
- * the group, and every earlier exit abandons the group before it leaves. A
- * wait of the body that is cancelled leaves through a join of its own. */
+/* A scope holds ordinary code and may be left in several ways. Its end waits
+ * for the group and joins it, and every earlier exit abandons the group before
+ * it leaves. A cancelled wait of the body or of its end leaves through a join
+ * of its own. */
 static void task_scope_exits(void) {
     static const struct { const char *text; unsigned joined, abandoned, cancelled; } cases[] = {
-        {"fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", 1, 0, 0},
-        {"fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()", 1, 0, 0},
-        {"fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)", 1, 0, 0},
+        {"fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", 1, 0, 1},
+        {"fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()", 1, 0, 1},
+        {"fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)", 1, 0, 1},
         {"fn child(){}\nfn run(){scope{go child();return}}\nrun()", 0, 1, 0},
-        {"fn child(){}\nfn run(flag:bool){scope{go child();if(flag){return}};print(5)}\nrun(true)", 1, 1, 0},
+        {"fn child(){}\nfn run(flag:bool){scope{go child();if(flag){return}};print(5)}\nrun(true)", 1, 1, 1},
         {"fn child(rx: Receiver<i64>) { rx.recv() }\nfn run(){ const (tx,rx)=Channel<i64>(0); scope {go child(rx);"
          "for(i in 0..2){_ = tx.send(i+1)};tx.close()} }\nrun()", 1, 0, 1},
         /* The join carries the first member error as the variant's ordinal. */
         {"enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
-         "fn run() throws(Failure){scope{go child()}}\ntry! run()", 1, 0, 0}
+         "fn run() throws(Failure){scope{go child()}}\ntry! run()", 1, 0, 1}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         XrLirLowered output = lower_text(cases[i].text);
-        unsigned joined = 0, abandoned = 0, cancelled = 0;
+        unsigned joined = 0, abandoned = 0, cancelled = 0, waits = 0;
         for (uint32_t f = 0; f < output.module->function_count; ++f) {
             const XrLirFunctionData *body = &output.module->functions[f];
             for (uint32_t b = 0; b < body->block_count; ++b)
                 for (uint32_t n = 0; n < body->blocks[b].instruction_count; ++n) {
                     const XrLirInstructionView *op = &body->blocks[b].instructions[n].view;
+                    waits += op->op == XR_LIR_SCOPE_WAIT;
                     if (op->op != XR_LIR_SCOPE_JOIN) continue;
                     CHECK(!(op->bits & XR_LIR_AWAIT_LANDED));
                     ++*(op->bits & XR_LIR_AWAIT_ABANDON ? &abandoned : op->bits & XR_LIR_AWAIT_CANCELLED ? &cancelled : &joined);
@@ -2146,11 +2148,12 @@ static void task_scope_exits(void) {
                     printed += block->instructions[n].view.op == XR_LIR_PRINT;
                 term = &block->instructions[block->instruction_count - 1].view;
                 if (term->op == XR_LIR_SCOPE_JOIN) break;
-                CHECK(term->op == XR_LIR_BR);
+                CHECK(term->op == XR_LIR_BR || term->op == XR_LIR_FAIL_BR);
             }
             CHECK(term->op == XR_LIR_SCOPE_JOIN && printed == 1);
             break;
         }
+        CHECK(waits == joined);
         if (joined != cases[i].joined || abandoned != cases[i].abandoned || cancelled < cases[i].cancelled)
             fprintf(stderr, "task scope %zu: %u joined, %u abandoned, %u cancelled\n", i, joined, abandoned, cancelled);
         CHECK(joined == cases[i].joined && abandoned == cases[i].abandoned && cancelled >= cases[i].cancelled);
@@ -2160,6 +2163,13 @@ static void task_scope_exits(void) {
         "fn run() throws(Failure){scope{go child()}}\ntry! run()", "task scope whose error carries fields");
 }
 
+/* Whether the block of this instruction has a way out for a cancelled wait. */
+static bool instruction_unwinds(const XrXirFunction *f, uint32_t instruction) {
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        if (instruction >= f->blocks[b].first && instruction - f->blocks[b].first < f->blocks[b].count)
+            return f->blocks[b].unwind != 0;
+    return false;
+}
 static void cold_task_scope(void) {
     const char *text = "fn child(n:i64)->i64 {print(n);return n}\n"
         "fn example(){\n scope {go child(1); go child(2)}\n print(3)\n}\nexample()";
@@ -2194,13 +2204,14 @@ static void cold_task_scope(void) {
                 const XrXirFunction *worker = &module->functions[op->immediate];
                 CHECK(worker->name_length == 5 && !memcmp(worker->name, "child", 5));
             } else if (op->op == XR_XIR_SCOPE_JOIN) {
-                /* No exit leaves this scope early and its body has no wait that
-                 * a cancellation could end, so only its end joins it. */
-                CHECK(op->args[0] == group && !op->immediate && op->targets[0] != op->targets[1]);
-                ++joins;
+                /* No exit leaves this scope early. Its end joins it, and so
+                 * does a cancellation that ends the wait there. */
+                CHECK(op->args[0] == group && (!op->immediate || op->immediate == 2) && op->targets[0] != op->targets[1]);
+                CHECK(op->immediate == 2 || instruction_unwinds(f, n));
+                joins += op->immediate ? 10 : 1;
             }
         }
-        CHECK(group == UINT32_MAX ? !previous && !joins : previous == 2 && joins == 1);
+        CHECK(group == UINT32_MAX ? !previous && !joins : previous == 2 && joins == 11);
     }
     CHECK(scopes == 1);
     XrLirLowerRequest request = {closed, fixture.source.snapshot, false, false};
@@ -2214,7 +2225,8 @@ static void cold_task_scope(void) {
     const char *first = open ? strstr(open, "scoped_go ") : NULL;
     const char *drop = first ? strstr(first, "task_release ") : NULL;
     const char *second = drop ? strstr(drop, "scoped_go ") : NULL;
-    const char *join = second ? strstr(second, "scope_join ") : NULL;
+    const char *wait = second ? strstr(second, "scope_wait ") : NULL;
+    const char *join = wait ? strstr(wait, "scope_join ") : NULL;
     CHECK(join && strstr(join, " resume ") && !strstr(printed.bytes, "scope_join abandon"));
     CHECK(!strstr(printed.bytes, "task_await "));
     xr_lir_lowered_free(&output);
