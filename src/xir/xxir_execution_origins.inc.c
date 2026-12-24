@@ -379,6 +379,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
     ExecutionOriginQuery query = request.kind;
     bool observe_environment = query == EXECUTION_ORIGINS_ENVIRONMENT ||
         query == EXECUTION_ORIGINS_ENVIRONMENT_INPUTS || query == EXECUTION_ORIGINS_FOOTPRINT;
+    bool observe_storable = query == EXECUTION_ORIGINS_ENVIRONMENT || query == EXECUTION_ORIGINS_FOOTPRINT;
     XirStorageFlowView storage = {0};
     if (roots->storage) {
         XrXirStatus status = xir_storage_flow_view(roots->storage, &storage);
@@ -447,8 +448,8 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                     if (walk.footprint) unresolved |= XIR_EXECUTION_REMAINDER_STORABLE_ENVIRONMENT;
                     continue;
                 }
-                if (walk.footprint) origin.storable = true;
-                else predecessor = true;
+                if (observe_storable) origin.storable = true;
+                if (!walk.footprint) predecessor = true;
             } else if (node->callable_opaque || lent) unresolved |= origin.storable ?
                 XIR_EXECUTION_REMAINDER_STORABLE_ENVIRONMENT : XIR_EXECUTION_REMAINDER_OPAQUE;
             for (uint32_t c = node->calls; c != UINT32_MAX && walk.status == XR_XIR_OK; c = roots->call[c].next) {

@@ -1,0 +1,151 @@
+// A function value may take functions and give one back. The caller owns the
+// function that a call returns, and lends the ones it passes.
+
+fn adder(k: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 { return x + k }
+}
+
+fn compose(f: escaping fn(i64) -> i64, g: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 { return g(f(x)) }
+}
+
+fn twice(f: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 { return f(f(x)) }
+}
+
+fn make(factory: fn(i64) -> fn(i64) -> i64, k: i64) -> fn(i64) -> i64 {
+    return factory(k)
+}
+
+// The function that a call returns was made during that call.
+fn results() {
+    const add = adder
+    print(add(3)(4))
+    const f = make(adder, 10)
+    print(f(1), f(2))
+    const both = compose
+    print(both(adder(1), adder(2))(10))
+    const wrap = twice
+    const g = wrap(f)
+    print(g(1), wrap(wrap(g))(0))
+    var total = 0
+    for (i in 0..5) {
+        const h = make(fn(k: i64) -> fn(i64) -> i64 { return twice(adder(k)) }, i)
+        total += h(100)
+    }
+    print(total)
+    make(adder, 4)
+}
+
+fn joined(s: string) -> fn(string) -> string {
+    return fn(t: string) -> string { return s + t }
+}
+
+fn counter() -> fn() -> i64 {
+    var n = 0
+    return fn() -> i64 {
+        n += 1
+        return n
+    }
+}
+
+fn choose(on: bool, pick: fn(bool) -> fn(i64) -> i64) -> i64 {
+    const f = pick(on)
+    return f(6)
+}
+
+fn captures() {
+    const join = joined
+    print(join("a" + "b")("c"), join("x")(join("y")("z")))
+    join("dropped")
+    const start = counter
+    const first = start()
+    const second = start()
+    print(first(), first(), second(), first())
+    const pick = fn(on: bool) -> fn(i64) -> i64 {
+        if (on) { return fn(x: i64) -> i64 { return x * 2 } }
+        const base = first()
+        return fn(x: i64) -> i64 { return x + base }
+    }
+    print(choose(true, pick), choose(false, pick))
+}
+
+// The function that is lent writes a variable of its maker.
+fn apply(use: fn(fn(i64) -> i64) -> i64) -> i64 {
+    var n = 5
+    const r = use(fn(x: i64) -> i64 {
+        n += x
+        return n
+    })
+    return r * 100 + n
+}
+
+fn product(f: fn(fn(i64) -> i64, fn(i64) -> i64) -> i64) -> i64 {
+    var a = 1
+    const p = f(fn(x: i64) -> i64 {
+        a *= x
+        return a
+    }, fn(x: i64) -> i64 { return a + x })
+    return p + a
+}
+
+fn outer(use: fn(fn(fn(i64) -> i64) -> i64) -> i64) -> i64 {
+    return use(fn(g: fn(i64) -> i64) -> i64 { return g(2) + g(3) })
+}
+
+fn parameters() {
+    const run = fn(f: fn() -> i64) -> i64 { return f() }
+    print(run(fn() -> i64 { return 5 }))
+    print(apply(fn(f: fn(i64) -> i64) -> i64 { return f(1) + f(2) }))
+    print(product(fn(p: fn(i64) -> i64, q: fn(i64) -> i64) -> i64 { return p(3) * q(4) }))
+    print(outer(fn(w: fn(fn(i64) -> i64) -> i64) -> i64 {
+        var seen = 0
+        const r = w(fn(x: i64) -> i64 {
+            seen += 1
+            return x * 10
+        })
+        return r + seen
+    }))
+}
+
+// Whoever is called through the signature may keep an escaping function.
+class Holder {
+    f: fn(i64) -> i64
+
+    init(f: escaping fn(i64) -> i64) {
+        this.f = f
+    }
+
+    set(f: escaping fn(i64) -> i64) {
+        this.f = f
+    }
+}
+
+fn give(sink: fn(escaping fn(i64) -> i64), k: i64) {
+    sink(fn(x: i64) -> i64 { return x + k })
+}
+
+fn collect(put: fn(escaping fn() -> string) -> i64, s: string) -> i64 {
+    return put(fn() -> string { return s + "!" })
+}
+
+var list: Array<fn() -> string> = []
+
+fn kept() {
+    const holder = Holder(fn(x: i64) -> i64 { return x })
+    give(holder.set, 7)
+    print((holder.f)(1))
+    give(fn(f: escaping fn(i64) -> i64) { holder.set(twice(f)) }, 9)
+    print((holder.f)(1))
+    const put = fn(f: escaping fn() -> string) -> i64 {
+        list.push(f)
+        return len(list)
+    }
+    print(collect(put, "a"), collect(put, "b" + "c"))
+    for (f in list) { print(f()) }
+}
+
+results()
+captures()
+parameters()
+kept()
