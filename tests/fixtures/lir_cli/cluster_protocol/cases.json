@@ -37,6 +37,7 @@
     "stderr": ""
   },
   "start_errors": {
+    "whole_module": true,
     "exit": 0,
     "stdout": "name: InvalidName\nport: InvalidPort\ntimeout below the interval: InvalidHeartbeat\nno checks: InvalidHeartbeat\nsecret of 64 bytes: InvalidSecret\nsecret with a zero byte: InvalidSecret\ncertificate without a key: InvalidTlsOptions\nno certificate: InvalidTlsOptions\nmissing certificate files: TlsFailed\nport in use: ListenFailed\nvalid: started\nsecond: AlreadyStarted\nhops: InvalidHopLimit\nnegative hops: InvalidHopLimit\ntopic: InvalidTopic\nafter stop: started\n",
     "stderr": ""

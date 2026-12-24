@@ -152,7 +152,8 @@ def _fixtures(root: Path) -> dict[str, dict]:
                 spec = dict(exit=spec["exit"], stdout=spec["stdout_utf8"], stderr=spec["stderr_utf8"],
                             set_env=spec["set_env"])
             fields = {"exit", "stdout", "stderr"}
-            if not isinstance(spec, dict) or not fields <= spec.keys() <= fields | {"c_count", "set_env", "trace"}:
+            optional = {"c_count", "set_env", "trace", "whole_module"}
+            if not isinstance(spec, dict) or not fields <= spec.keys() <= fields | optional:
                 continue
             env = spec.get("set_env", {})
             if set(env) - {"XRAY_WORKERS"}:
