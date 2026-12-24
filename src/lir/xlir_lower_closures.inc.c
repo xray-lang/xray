@@ -283,8 +283,7 @@ static bool lower_closure_admit(Lower *c, const LowerClosure *row) {
     const XrXirFunction *body = &c->source->functions[row->function];
     const XrXirInstruction *reference = &body->instructions[row->instruction];
     bool heap = lower_heap_closure(c, row->function, row->instruction);
-    if (heap && lower_hidden_state(c, (uint32_t)reference->immediate))
-        return lower_unsupported(c, "escaping State captures require an admitted acyclic lifetime");
+    if (heap && !lower_owned_target(c, (uint32_t)reference->immediate)) return false;
     if (heap && c->closure_trial && xr_xir_callable_error(c->source->types, reference->type) != XR_XIR_NEVER) {
         c->closure_refused = true;
         return false;
