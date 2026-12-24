@@ -1,0 +1,13 @@
+// One of the two tuples that can be in the variable came from the caller.
+fn ready() -> i64 { return 7 }
+fn pausing() -> i64 {
+    Coro.yield()
+    return 9
+}
+nosuspend fn probe(given: (fn() -> i64, i64), take: bool) {
+    var pair = (ready, 1)
+    if (take) { pair = given }
+    const (run, _) = pair
+    run()
+}
+probe((pausing, 2), true)

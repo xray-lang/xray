@@ -360,6 +360,17 @@ static bool execution_origin_input(ExecutionOriginWalk *walk, const EffectChecke
     return false;
 }
 
+/* Whether NODE reads a binding that was lent to a callee. The writes that reach
+ * a read are known, except those of the callee, and it can only have stored a
+ * function that may be stored. */
+static bool execution_origin_lent(const EffectCheckedRoots *roots, const EffectCheckNode *node) {
+    for (uint32_t a = node->aliases; a != UINT32_MAX; a = roots->alias[a].next) {
+        const EffectCheckNode *source = &roots->node[roots->alias[a].source];
+        if (source->contents_value && source->callable_opaque) return true;
+    }
+    return false;
+}
+
 static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
     uint32_t function_id, uint32_t value, uint32_t environment, XirExecutionVisitor visit, void *context,
     bool *complete, uint32_t *remainder, ExecutionOriginRequest request) {
@@ -417,7 +428,8 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 unresolved |= XIR_EXECUTION_REMAINDER_OPAQUE;
                 continue;
             }
-            if (observe_environment && (xr_xir_type_is_parameter(node->type) || (node->storable_value &&
+            bool lent = execution_origin_lent(roots, node);
+            if (observe_environment && (xr_xir_type_is_parameter(node->type) || ((node->storable_value || lent) &&
                 xr_xir_type_is_callable(xir_execution_types(roots), node->type)))) {
                 XirExecutionSite stored = {.kind = XIR_EXECUTION_STORABLE, .index = origin.value,
                     .function = function.declaration, .instruction = origin.value >= function.parameters ?
@@ -437,7 +449,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 }
                 if (walk.footprint) origin.storable = true;
                 else predecessor = true;
-            } else if (node->callable_opaque) unresolved |= origin.storable ?
+            } else if (node->callable_opaque || lent) unresolved |= origin.storable ?
                 XIR_EXECUTION_REMAINDER_STORABLE_ENVIRONMENT : XIR_EXECUTION_REMAINDER_OPAQUE;
             for (uint32_t c = node->calls; c != UINT32_MAX && walk.status == XR_XIR_OK; c = roots->call[c].next) {
                 EffectCheckCall call = roots->call[c];
