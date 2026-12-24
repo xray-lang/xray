@@ -92,31 +92,6 @@ static bool storage_environment_push(StorageEnvironmentProof *proof, StorageEnvi
     return true;
 }
 
-/* Values of these types hold neither a callable nor a borrow. */
-static bool storage_environment_free(XrXirType type) {
-    return type == XR_XIR_UNIT || type == XR_XIR_BOOL || type == XR_XIR_RUNE || type == XR_XIR_STRING ||
-        xr_xir_type_is_number(type);
-}
-
-/* Whether a value of TYPE lends nothing. The type rules keep views out of
- * collections and declared types, and a function that a collection or a field
- * holds met the contract of a stored value when it was put there. */
-static bool storage_environment_owned(const XrXirTypes *types, XrXirType type) {
-    if (storage_environment_free(type) || type == XR_XIR_JSON_VALUE) return true;
-    const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    if (!node || node->parameter_span) return false;
-    switch (node->kind) {
-    case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_SET:
-    case XR_XIR_TYPE_NOMINAL: case XR_XIR_TYPE_DATA_UNION: return true;
-    case XR_XIR_TYPE_NULLABLE: return storage_environment_owned(types, node->element);
-    case XR_XIR_TYPE_TUPLE:
-        for (uint32_t p = 0; p < node->parameter_count; ++p)
-            if (!storage_environment_owned(types, node->parameters[p].type)) return false;
-        return true;
-    default: return false;
-    }
-}
-
 static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSite *site) {
     StorageEnvironmentProof *proof = opaque;
     XirStorageFlow *flow = proof->flow;
@@ -158,7 +133,7 @@ static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSit
              * the Cells that its environment holds in the calling frame, so
              * the identity of a Cell needs no proof here. */
             if (!proof->restriction_contract || (!site->storable_environment &&
-                !storage_environment_owned(types, xr_xir_cell_element(types, actual.type))))
+                !xir_type_lends_nothing(types, xr_xir_cell_element(types, actual.type))))
                 proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
             continue;
         }
@@ -167,8 +142,8 @@ static XrXirStatus storage_environment_visit(void *opaque, const XirExecutionSit
             /* A closed value has no environment at all, and a composite can
              * hold functions. The restriction asks only what is lent. Views and
              * unsubstituted binders require the general loan summary. */
-            if (proof->restriction_contract ? !storage_environment_owned(types, actual.type) :
-                !storage_environment_free(actual.type)) proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
+            if (proof->restriction_contract ? !xir_type_lends_nothing(types, actual.type) :
+                !xir_type_plain(actual.type)) proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
             continue;
         }
         if (!storage_environment_push(proof, (StorageEnvironmentNode){

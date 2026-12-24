@@ -10,7 +10,8 @@
  *   The equations join every function that a Cell ever holds. A cleanup reads
  *   the variables it shares with its function at one exit, and calls only what
  *   they hold there. A read whose reaching functions are all known therefore
- *   suspends as these do; any other read keeps the join.
+ *   suspends as these do, and as what a closure that captured the variable
+ *   leaves there. Any other read keeps the join.
  */
 typedef struct EffectCellRead {
     EffectCheckBuild *build;
@@ -39,6 +40,22 @@ static XrXirStatus effect_cell_read_origin(void *opaque, const XirExecutionSite 
     return XR_XIR_OK;
 }
 
+/* The writes to VARIABLE that reach the read are known. A closure that captured
+ * the variable may be stored, and then a call that does not name it can run it
+ * after those writes. The read stands for what such a closure leaves there too. */
+static XrXirStatus effect_cell_read_variable(void *opaque, uint32_t variable) {
+    EffectCellRead *read = opaque;
+    const EffectCheckedRoots *roots = read->build->roots;
+    if (roots->node[variable].function != roots->node[read->node].function) {
+        read->complete = false;
+        return XR_XIR_OK;
+    }
+    for (uint32_t w = roots->node[variable].captured_writes; w != UINT32_MAX; w = roots->captured_write[w].next)
+        if (!effect_check_add_captured_write(read->build, read->node, roots->captured_write[w]))
+            return read->build->status;
+    return XR_XIR_OK;
+}
+
 static XrXirStatus effect_cell_reads_project(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     if (!roots->storage) return XR_XIR_OK;
@@ -56,7 +73,7 @@ static XrXirStatus effect_cell_reads_project(EffectCheckBuild *build) {
             bool complete = false;
             XrXirStatus status = execution_visit_origins(roots, f, value, XIR_EXECUTION_CURRENT_ENVIRONMENT,
                 effect_cell_read_origin, &read, &complete, &remainder,
-                (ExecutionOriginRequest){.kind = EXECUTION_ORIGINS_EFFECTS});
+                (ExecutionOriginRequest){.kind = EXECUTION_ORIGINS_EFFECTS, .variable = effect_cell_read_variable});
             if (status != XR_XIR_OK) return status;
             if (!complete || !read.complete) continue;
             for (uint32_t a = roots->node[read.node].aliases; a != UINT32_MAX; a = roots->alias[a].next)

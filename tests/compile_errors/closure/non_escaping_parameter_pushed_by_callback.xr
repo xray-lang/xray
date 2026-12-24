@@ -1,0 +1,8 @@
+// An array that a callback fills keeps the function longer than the call.
+fn run(f: fn()) { f() }
+fn outer(callback: fn()) {
+    var list: Array<fn()> = []
+    run(fn() { list.push(callback) })
+    print(len(list))
+}
+outer(fn() { print("run") })

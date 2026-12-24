@@ -255,6 +255,8 @@ typedef struct ExecutionOriginRequest {
     ExecutionOriginQuery kind;
     ExecutionEntryIndex *entries;
     bool allow_bottom;
+    /* Gets the contents node of every binding that a function is read from. */
+    XrXirStatus (*variable)(void *, uint32_t);
 } ExecutionOriginRequest;
 
 static bool execution_origin_incoming(ExecutionOriginWalk *walk, const EffectCheckedRoots *roots,
@@ -374,6 +376,16 @@ static bool execution_origin_lent(const EffectCheckedRoots *roots, const EffectC
     return false;
 }
 
+/* Names the bindings that NODE reads. */
+static XrXirStatus execution_origin_variables(const EffectCheckedRoots *roots, const EffectCheckNode *node,
+    ExecutionOriginRequest request, void *context) {
+    XrXirStatus status = XR_XIR_OK;
+    for (uint32_t a = node->aliases; status == XR_XIR_OK && a != UINT32_MAX; a = roots->alias[a].next)
+        if (roots->node[roots->alias[a].source].contents_value)
+            status = request.variable(context, roots->alias[a].source);
+    return status;
+}
+
 /* Whether the frame of ENVIRONMENT runs inside a closure that a call may run.
  * What the closure left in a captured place is what it and its callees wrote.
  * Its unresolved callees reach the place only through another closure that
@@ -445,6 +457,8 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 unresolved |= XIR_EXECUTION_REMAINDER_OPAQUE;
                 continue;
             }
+            if (request.variable) walk.status = execution_origin_variables(roots, node, request, context);
+            if (walk.status != XR_XIR_OK) break;
             bool lent = execution_origin_lent(roots, node);
             if (observe_environment && (xr_xir_type_is_parameter(node->type) || ((node->storable_value || lent) &&
                 xr_xir_type_is_callable(xir_execution_types(roots), node->type)))) {

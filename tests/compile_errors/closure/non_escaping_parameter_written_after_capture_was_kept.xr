@@ -1,0 +1,13 @@
+// The closure keeps a function that it captured, and that function still reads
+// the variable after the call.
+var kept: Array<fn()> = []
+fn leaf() {}
+fn retain(f: escaping fn()) { kept.push(f) }
+fn probe(callback: fn()) {
+    var slot: fn() = leaf
+    const reads = fn() { slot() }
+    const keeps = fn() { retain(reads) }
+    keeps()
+    slot = callback
+}
+probe(leaf)

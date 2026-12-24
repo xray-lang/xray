@@ -1,0 +1,11 @@
+// The variable holds the closure that keeps what the variable holds.
+var kept: Array<fn()> = []
+fn leaf() {}
+fn retain(f: escaping fn()) { kept.push(f) }
+fn probe(callback: fn()) {
+    var slot: fn() = leaf
+    slot = fn() { retain(slot) }
+    slot()
+    slot = callback
+}
+probe(leaf)

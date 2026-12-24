@@ -29,7 +29,7 @@ static void entry_suspend_parameter_ownership(void) {
     EffectCheckNode nodes[4] = {0};
     for (uint32_t n = 0; n < 4; ++n) {
         nodes[n].function = n / 2;
-        nodes[n].aliases = nodes[n].calls = UINT32_MAX;
+        nodes[n].aliases = nodes[n].calls = nodes[n].captured_writes = UINT32_MAX;
     }
     nodes[1].calls = 0;
     uint32_t argument = 0;

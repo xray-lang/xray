@@ -1,0 +1,13 @@
+// The callback can put any function into a variable that it shares.
+fn ready() -> i64 { return 7 }
+fn pausing() -> i64 {
+    Coro.yield()
+    return 9
+}
+nosuspend fn apply(f: nosuspend fn()) { f() }
+nosuspend fn probe() {
+    var run = ready
+    apply(fn() { run = pausing })
+    run()
+}
+probe()

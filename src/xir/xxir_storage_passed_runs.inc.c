@@ -256,6 +256,28 @@ static uint32_t storage_passed_footprint(XirStorageFlow *flow, const XirExecutio
                : UINT32_MAX;
 }
 
+/* A closure that a call may run finds in the environment of a captured function
+ * what the call finds there. */
+static bool storage_bind_entry_footprint(XirStorageFlow *flow, const XirExecutionSite *site,
+                                         uint32_t p, XirExecutionArgument actual,
+                                         uint32_t contents) {
+    const StorageFunction *closure = &flow->rows[site->declaration];
+    if (closure->footprint_heads[p] == UINT32_MAX)
+        return true;
+    uint32_t footprint = storage_passed_footprint(flow, site, actual, contents);
+    if (footprint == UINT32_MAX)
+        return false;
+    for (uint32_t l = closure->footprint_heads[p]; l != UINT32_MAX && storage_step(flow);
+         l = closure->footprint_inputs[l].next) {
+        uint32_t formal = flow->view.inputs[closure->footprint_inputs[l].input].value;
+        if (!storage_binding(flow, (XirStorageBinding) {site->declaration, formal, site->function,
+                                                        footprint,
+                                                        XIR_EXECUTION_CURRENT_ENVIRONMENT}))
+            return false;
+    }
+    return flow->status == XR_XIR_OK;
+}
+
 static bool storage_bind_passed_run(XirStorageFlow *flow, uint32_t site_index) {
     XirExecutionSite site = flow->sites[site_index].site;
     const StorageFunction *closure = &flow->rows[site.declaration];
@@ -291,19 +313,8 @@ static bool storage_bind_passed_run(XirStorageFlow *flow, uint32_t site_index) {
                                                       XIR_EXECUTION_CURRENT_ENVIRONMENT}))
                 return false;
         }
-        if (closure->footprint_heads[p] == UINT32_MAX)
-            continue;
-        uint32_t footprint = storage_passed_footprint(flow, &site, actual, contents);
-        if (footprint == UINT32_MAX)
+        if (!storage_bind_entry_footprint(flow, &site, p, actual, contents))
             return false;
-        for (uint32_t l = closure->footprint_heads[p]; l != UINT32_MAX && storage_step(flow);
-             l = closure->footprint_inputs[l].next) {
-            uint32_t formal = flow->view.inputs[closure->footprint_inputs[l].input].value;
-            if (!storage_binding(flow, (XirStorageBinding) {site.declaration, formal, site.function,
-                                                            footprint,
-                                                            XIR_EXECUTION_CURRENT_ENVIRONMENT}))
-                return false;
-        }
     }
     if (flow->status != XR_XIR_OK ||
         !storage_replace_bindings(flow, flow->sites[site_index].applications[0], first))

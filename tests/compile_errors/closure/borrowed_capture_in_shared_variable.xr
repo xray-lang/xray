@@ -1,0 +1,12 @@
+// A closure that borrows a parameter ends with the call. A callback may put one
+// into a variable of this function, but the variable then holds it too.
+var kept: Array<fn() -> i64> = []
+fn run(f: fn()) { f() }
+fn retain(f: escaping fn() -> i64) { kept.push(f) }
+fn outer(text: ref string) {
+    var show = fn() -> i64 { return 0 }
+    run(fn() { show = fn() -> i64 { return len(text) } })
+    retain(show)
+}
+var text = "ab"
+outer(ref text)

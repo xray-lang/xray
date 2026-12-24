@@ -1,0 +1,12 @@
+// One argument keeps the captured function, and another one of the same call
+// writes the variable that the function reads.
+var kept: Array<fn()> = []
+fn leaf() {}
+fn both(f: fn(), g: fn()) { f(); g(); f() }
+fn retain(f: escaping fn()) { kept.push(f) }
+fn probe(callback: fn()) {
+    var slot: fn() = leaf
+    const reads = fn() { slot() }
+    both(fn() { retain(reads) }, fn() { slot = callback })
+}
+probe(leaf)

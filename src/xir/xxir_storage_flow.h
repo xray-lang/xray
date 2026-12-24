@@ -259,6 +259,10 @@ XR_FUNC XrXirStatus xir_storage_flow_expose_value(XirStorageFlow *, const XirSto
  * when the store completes. Condition names the destination's prior exposure. */
 XR_FUNC XrXirStatus xir_storage_flow_expose_value_when(XirStorageFlow *, const XirStorageValuePoint *,
     const XirStorageObservation *condition);
+/* Publishes at every call what the closure that it runs keeps of its captured
+ * functions. It follows the requests above in each round. If something is not
+ * resolved yet, PENDING names the first such call. */
+XR_FUNC XrXirStatus xir_storage_flow_expose_kept_captures(XirStorageFlow *, XirStorageValuePoint *pending);
 /* Read immediately after an unresolved qualified query. STORAGE can await the
  * next shared receiving round. PARAMETER and OPAQUE require a semantic bound. */
 XR_FUNC uint32_t xir_storage_flow_remainder(const XirStorageFlow *);

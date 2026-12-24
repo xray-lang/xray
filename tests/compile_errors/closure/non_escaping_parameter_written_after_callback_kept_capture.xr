@@ -1,0 +1,12 @@
+// An unknown function runs the closure that keeps the captured one.
+var kept: Array<fn()> = []
+fn leaf() {}
+fn run(f: fn()) { f() }
+fn retain(f: escaping fn()) { kept.push(f) }
+fn probe(callback: fn()) {
+    var slot: fn() = leaf
+    const reads = fn() { slot() }
+    run(fn() { retain(reads) })
+    slot = callback
+}
+probe(leaf)

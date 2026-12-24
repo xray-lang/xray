@@ -439,43 +439,63 @@ XR_FUNC XrXirStatus xir_storage_flow_visit_value_captures(XirStorageFlow *flow, 
     return status;
 }
 
+/* The function that WALK reached came to the closure FUNCTION from its caller. */
+static bool storage_capture_is_kept(const XirStorageFlow *flow, uint32_t function, StorageCaptureItem item) {
+    return (item.kind == STORAGE_CARRIER_HIDDEN || item.kind == STORAGE_CARRIER_CONTENTS) &&
+        item.reference.function == function && item.reference.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT &&
+        item.reference.value < flow->rows[function].body->parameter_count;
+}
+
+/* Records that the value at POINT outlives the call under the condition that
+ * EVENT names. */
 static XrXirStatus storage_publish_value(XirStorageFlow *flow, const XirStorageValuePoint *point,
-    const XirStorageObservation *condition) {
-    if (!point || !storage_valid_point(flow, point->function, point->instruction, point->point) ||
-        flow->exposure_started) return XR_XIR_BAD_STRUCTURE;
-    if (flow->status != XR_XIR_OK) return flow->status;
-    flow->request_remainder = 0;
-    XirStorageReference destination = {0};
-    if (condition) {
-        if (condition->function != point->function || !storage_valid_point(flow,
-            condition->function, condition->instruction, condition->point)) return XR_XIR_BAD_STRUCTURE;
-        XrXirStatus status = storage_current_reference(flow, condition->function, condition->reference, &destination);
-        if (status != XR_XIR_OK) return status;
-    }
+    StoragePublication event) {
     StorageCaptureWalk walk = {.flow=flow, .complete=true};
     XrXirStatus status = storage_capture_collect(&walk, point);
     flow->request_remainder |= walk.remainder;
+    event.point = point->instruction;
+    event.kind = point->point;
     for (uint32_t n = 0; status == XR_XIR_OK && n < walk.count; ++n) {
-        if (walk.items[n].kind != STORAGE_CARRIER_CELL || walk.items[n].retained) continue;
-        if (!storage_record_publication(flow, point->function, (StoragePublication){
-            .point=point->instruction, .handle=walk.items[n].reference.value, .kind=point->point,
-            .condition_point=condition ? condition->instruction : 0, .condition_handle=destination.value,
-            .condition_kind=condition ? condition->point : XIR_STORAGE_BEFORE, .conditional=condition != NULL,
-            .historical=walk.items[n].age == XIR_STORAGE_HISTORICAL}))
+        StorageCaptureItem item = walk.items[n];
+        event.kept = storage_capture_is_kept(flow, point->function, item);
+        if (!event.kept && (item.kind != STORAGE_CARRIER_CELL || item.retained)) continue;
+        event.handle = event.kept ? storage_kept_capture(flow, point->function, item.reference.value,
+            item.kind == STORAGE_CARRIER_CONTENTS) : item.reference.value;
+        event.historical = !event.kept && item.age == XIR_STORAGE_HISTORICAL;
+        if (event.handle == UINT32_MAX || !storage_record_publication(flow, point->function, event))
             status = flow->status;
     }
     storage_capture_clear(&walk);
     return status;
 }
 
+static XrXirStatus storage_publish_request(const XirStorageFlow *flow, const XirStorageValuePoint *point) {
+    if (!point || !storage_valid_point(flow, point->function, point->instruction, point->point) ||
+        flow->exposure_started) return XR_XIR_BAD_STRUCTURE;
+    return flow->status;
+}
+
 XR_FUNC XrXirStatus xir_storage_flow_expose_value(XirStorageFlow *flow, const XirStorageValuePoint *point) {
-    return storage_publish_value(flow, point, NULL);
+    XrXirStatus status = storage_publish_request(flow, point);
+    if (status != XR_XIR_OK) return status;
+    flow->request_remainder = 0;
+    return storage_publish_value(flow, point, (StoragePublication){.condition=STORAGE_ALWAYS});
 }
 
 XR_FUNC XrXirStatus xir_storage_flow_expose_value_when(XirStorageFlow *flow, const XirStorageValuePoint *point,
     const XirStorageObservation *condition) {
     if (!condition) return XR_XIR_BAD_STRUCTURE;
-    return storage_publish_value(flow, point, condition);
+    XrXirStatus status = storage_publish_request(flow, point);
+    if (status != XR_XIR_OK) return status;
+    if (condition->function != point->function || !storage_valid_point(flow,
+        condition->function, condition->instruction, condition->point)) return XR_XIR_BAD_STRUCTURE;
+    flow->request_remainder = 0;
+    XirStorageReference destination = {0};
+    status = storage_current_reference(flow, condition->function, condition->reference, &destination);
+    if (status != XR_XIR_OK) return status;
+    return storage_publish_value(flow, point, (StoragePublication){.condition=STORAGE_WHEN_EXPOSED,
+        .condition_point=condition->instruction, .condition_handle=destination.value,
+        .condition_kind=condition->point});
 }
 
 typedef struct StorageCallFootprint {

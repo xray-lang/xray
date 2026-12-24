@@ -1,0 +1,11 @@
+// A callee that only hands the callback on to an unknown function still lets
+// it run, so what the callback writes reaches the caller.
+fn show(x: i64) { print(x) }
+fn retain(f: escaping fn(i64)) { f(3) }
+fn forward(exec: fn(fn(i64)), f: fn(i64)) { exec(f) }
+fn outer(callback: fn(i64)) {
+    var slot = show
+    forward(fn(g: fn(i64)) { g(1) }, fn(x: i64) { slot = callback })
+    retain(slot)
+}
+outer(show)

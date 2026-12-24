@@ -1,0 +1,12 @@
+// A closure may leave a function that suspends in the variable that is passed on
+// after it ran.
+fn leaf() {}
+fn pausing() { Coro.yield() }
+fn run(f: fn()) { f() }
+nosuspend fn probe() {
+    var slot = leaf
+    const change = fn() { slot = pausing }
+    change()
+    run(slot)
+}
+probe()

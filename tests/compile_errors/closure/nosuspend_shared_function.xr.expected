@@ -1,0 +1,2 @@
+--> 11:5
+a nosuspend function must not suspend: `probe` -> `pausing`, which may suspend

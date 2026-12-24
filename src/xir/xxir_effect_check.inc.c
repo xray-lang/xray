@@ -75,7 +75,7 @@ typedef enum EffectCheckConversionKind {
 } EffectCheckConversionKind;
 
 typedef struct EffectCheckNode {
-    uint32_t function, dependencies, consumers, aliases, calls, last_call, bindings, elements;
+    uint32_t function, dependencies, consumers, aliases, calls, last_call, bindings, captured_writes, elements;
     uint32_t component, reason[EFFECT_ROOT_FACTS], parameter_seed, suspend_parameter_seed, suspend_seed_instruction[2];
     uint32_t package_dispatch_seed, package_dispatch;
     XrXirType type, payload; /* PAYLOAD is what a CELL node holds. A binding has no value type of its own. */
@@ -144,6 +144,10 @@ typedef struct EffectCheckBinding {
     uint32_t source, next;
 } EffectCheckBinding;
 
+/* What a closure holds in a variable that it captured, for the variable of the
+ * function that built the closure with CALL. */
+typedef struct EffectCheckCapturedWrite { uint32_t source, call, next; } EffectCheckCapturedWrite;
+
 typedef struct EffectCheckElement {
     uint32_t source, field, next;
 } EffectCheckElement;
@@ -196,7 +200,7 @@ typedef struct EffectCheckedRoots {
     uint32_t *dispatch_index;
     uint32_t dispatch_index_capacity;
     uint32_t templates, function_capacity, node_capacity, terminal_capacity;
-    uint32_t bindings, binding_capacity;
+    uint32_t bindings, binding_capacity, captured_writes, captured_write_capacity;
     uint32_t elements, element_capacity;
     uint32_t stringable_interface, stringable_integer, stringable_string;
     EffectCheckFunction *function;
@@ -204,6 +208,7 @@ typedef struct EffectCheckedRoots {
     EffectCheckDependency *dependency;
     EffectCheckAlias *alias;
     EffectCheckBinding *binding;
+    EffectCheckCapturedWrite *captured_write;
     EffectCheckElement *element;
     EffectCheckCall *call;
     uint32_t *argument;
@@ -295,6 +300,7 @@ static void effect_checked_roots_free(EffectCheckedRoots *roots) {
     xr_compile_resources_free(roots->dependency);
     xr_compile_resources_free(roots->alias);
     xr_compile_resources_free(roots->binding);
+    xr_compile_resources_free(roots->captured_write);
     xr_compile_resources_free(roots->element);
     xr_compile_resources_free(roots->call);
     xr_compile_resources_free(roots->argument);
@@ -537,7 +543,7 @@ static bool effect_check_lend(EffectCheckBuild *build, uint32_t function, uint32
 static EffectCheckNode effect_check_empty_node(uint32_t function) {
     return (EffectCheckNode){.function = function, .dependencies = UINT32_MAX,
         .consumers = UINT32_MAX, .aliases = UINT32_MAX, .calls = UINT32_MAX, .last_call = UINT32_MAX,
-        .bindings = UINT32_MAX, .elements = UINT32_MAX, .component = UINT32_MAX,
+        .bindings = UINT32_MAX, .captured_writes = UINT32_MAX, .elements = UINT32_MAX, .component = UINT32_MAX,
         .reason = {UINT32_MAX, UINT32_MAX, UINT32_MAX}, .block = UINT32_MAX,
         .suspend_reason = {UINT32_MAX, UINT32_MAX}, .suspend_call = {UINT32_MAX, UINT32_MAX},
         .suspend_parameter = {UINT32_MAX, UINT32_MAX}, .suspend_instruction = {UINT32_MAX, UINT32_MAX},
@@ -1881,6 +1887,7 @@ static uint32_t effect_check_instance(EffectCheckBuild *build,
             if (n < source.parameters) node.escaping = true;
         }
         node.dependencies = node.consumers = node.aliases = node.calls = node.last_call = node.bindings = node.elements = UINT32_MAX;
+        node.captured_writes = UINT32_MAX;
         node.module_seeds = node.module_sets[0] = node.module_sets[1] = node.module_sets[2] = UINT32_MAX;
         for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit)
             if (node.reason[bit] != UINT32_MAX) node.reason[bit] = row.first + n;
@@ -2186,6 +2193,45 @@ static bool effect_check_binding(EffectCheckBuild *build, uint32_t target, uint3
     return effect_check_dependency(build, source, target);
 }
 
+/* NODE also stands for whatever the closure that WRITE names leaves in its
+ * variable. */
+static bool effect_check_add_captured_write(EffectCheckBuild *build, uint32_t node, EffectCheckCapturedWrite write) {
+    EffectCheckedRoots *roots = build->roots;
+    for (uint32_t w = roots->node[node].captured_writes; w != UINT32_MAX; w = roots->captured_write[w].next)
+        if (roots->captured_write[w].source == write.source && roots->captured_write[w].call == write.call) return true;
+    if (roots->captured_writes == roots->captured_write_capacity) {
+        EffectCheckCapturedWrite *values = xir_compile_array_grow(build->memory, roots->captured_write,
+            roots->captured_writes, sizeof(*values), &roots->captured_write_capacity, &build->status);
+        if (!values) return false;
+        roots->captured_write = values;
+    }
+    uint32_t index = roots->captured_writes++;
+    write.next = roots->node[node].captured_writes;
+    roots->captured_write[index] = write;
+    roots->node[node].captured_writes = index;
+    if (!effect_check_dependency(build, write.source, node)) return false;
+    /* The closure may store another function that it captured. */
+    EffectCheckCall call = roots->call[write.call];
+    for (uint32_t p = 0; p < call.count; ++p) {
+        uint32_t argument = roots->argument[call.first + p];
+        if (roots->node[argument].cell) argument = effect_check_actual_contents(roots, argument);
+        if (argument != node && !effect_check_dependency(build, argument, node)) return false;
+    }
+    return true;
+}
+
+/* The variable CAPTURED holds whatever the closure that CALL builds leaves in
+ * CONTENTS, its name for the variable. */
+static bool effect_check_captured_write(EffectCheckBuild *build, uint32_t captured, uint32_t contents,
+    uint32_t call) {
+    const EffectCheckedRoots *roots = build->roots;
+    const XrXirTypes *types = effect_check_types_read(build);
+    const EffectCheckFunction *row = &roots->function[roots->node[captured].function];
+    XrXirType held = roots->node[row->first + captured - row->contents].payload;
+    if (!xr_xir_type_is_callable(types, held) || xr_xir_type_is_c_callable(types, held)) return true;
+    return effect_check_add_captured_write(build, captured, (EffectCheckCapturedWrite){.source=contents, .call=call});
+}
+
 static bool effect_check_capture_bindings(EffectCheckBuild *build) {
     EffectCheckedRoots *roots = build->roots;
     for (uint32_t c = 0; c < roots->calls; ++c) {
@@ -2205,6 +2251,7 @@ static bool effect_check_capture_bindings(EffectCheckBuild *build) {
             if (effect_check_tuple(effect_check_types_read(build), roots->node[target].payload))
                 roots->node[contents].callable_opaque = roots->node[captured].callable_opaque = true;
             roots->node[contents].capture_contents = true;
+            if (!effect_check_captured_write(build, captured, contents, c)) return false;
             effect_check_bits(roots, contents)[0] &= ~(uint64_t)EFFECT_ROOT_MASK;
             roots->node[contents].root_seed = 0;
             for (uint32_t bit = 0; bit < EFFECT_ROOT_FACTS; ++bit) roots->node[contents].reason[bit] = UINT32_MAX;
@@ -2697,14 +2744,24 @@ static bool effect_check_suspend_merge(EffectCheckedRoots *roots, uint32_t targe
     return changed;
 }
 
+static bool effect_check_suspend_substitute(EffectCheckedRoots *, uint32_t, uint32_t, uint32_t);
 static bool effect_check_suspend_apply(EffectCheckedRoots *roots, uint32_t output, uint32_t index) {
     EffectCheckCall call = roots->call[index];
     const EffectCheckFunction *callee = &roots->function[roots->node[call.target].function];
     if (call.protocol == EFFECT_CALL_WORKER_SPAWN || call.protocol == EFFECT_CALL_MAIN_SPAWN ||
         (call.target == callee->result && !call.default_result)) return false;
     if (call.fixed_effects) return effect_check_control_merge(roots, output, call.target);
-    bool changed = effect_check_suspend_merge(roots, output, call.target, index, UINT32_MAX, UINT32_MAX, false);
-    const uint64_t *from = effect_check_suspend_bits(roots, call.target);
+    return effect_check_suspend_substitute(roots, output, index, call.target);
+}
+
+/* Joins the functions that VALUE of the callee stands for, in terms of the
+ * arguments of the call INDEX, into OUTPUT of the caller. */
+static bool effect_check_suspend_substitute(EffectCheckedRoots *roots, uint32_t output, uint32_t index,
+    uint32_t value) {
+    EffectCheckCall call = roots->call[index];
+    const EffectCheckFunction *callee = &roots->function[roots->node[value].function];
+    bool changed = effect_check_suspend_merge(roots, output, value, index, UINT32_MAX, UINT32_MAX, false);
+    const uint64_t *from = effect_check_suspend_bits(roots, value);
     for (uint32_t w = 0; w < callee->words; ++w) {
         uint64_t terms = from[w];
         if (!w) terms &= ~UINT64_C(3);
@@ -2751,6 +2808,9 @@ static bool effect_check_evaluate(EffectCheckedRoots *roots, uint32_t node) {
     }
     for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
         changed |= effect_check_suspend_apply(roots, node, c);
+    for (uint32_t w = roots->node[node].captured_writes; w != UINT32_MAX; w = roots->captured_write[w].next)
+        changed |= effect_check_suspend_substitute(roots, node, roots->captured_write[w].call,
+            roots->captured_write[w].source);
     for (uint32_t e = roots->node[node].aliases; e != UINT32_MAX; e = roots->alias[e].next)
         if (roots->alias[e].root) changed |= effect_check_merge(roots, node, roots->alias[e].source);
     for (uint32_t c = roots->node[node].calls; c != UINT32_MAX; c = roots->call[c].next)
