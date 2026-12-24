@@ -121,7 +121,9 @@
     "stderr": ""
   },
   "enum_throwing_result": {
-    "lowering_error": ":10:11: INVOKE is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": ";\n",
+    "stderr": ""
   },
   "rune_default_result": {
     "exit": 0,

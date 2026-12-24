@@ -1,0 +1,68 @@
+// A function that can throw returns an enum, an optional one, one with plain
+// payloads and an optional array of any element.
+enum Level { Low, Mid, High }
+enum Fault { Bad, Worse }
+enum Point { At { x: i64, y: f64 }, None }
+struct Plan { level: Level; other: Level }
+struct Row { id: i64; name: string }
+
+fn pick(n: i64) throws(Fault) -> Level {
+    if (n > 3) { throw Fault.Bad }
+    return n > 1 ? Level.High : Level.Low
+}
+
+fn maybe(n: i64) throws(Fault) -> Level? {
+    if (n > 3) { throw Fault.Worse }
+    if (n == 0) { return null }
+    return Level.Mid
+}
+
+fn spot(n: i64) throws(Fault) -> Point {
+    if (n > 3) { throw Fault.Bad }
+    return n == 0 ? Point.None : Point.At{x: n, y: 0.5}
+}
+
+fn plan(n: i64) throws(Fault) -> Plan { return Plan{level: pick(n), other: pick(n - 1)} }
+
+fn levels(n: i64) throws(Fault) -> Array<Level>? {
+    if (n > 3) { throw Fault.Bad }
+    if (n == 0) { return null }
+    return [Level.Low, pick(n)]
+}
+
+fn some<T>(n: i64, first: T, second: T) throws(Fault) -> Array<T>? {
+    if (n > 3) { throw Fault.Bad }
+    if (n == 0) { return null }
+    return [first, second]
+}
+
+fn drop(n: i64) throws(Fault) {
+    pick(n)
+    maybe(n)
+}
+
+fn word(point: Point) -> string {
+    return match (point) {
+        Point.At{x, y} => "at ${x} ${y}",
+        Point.None => "none",
+    }
+}
+
+fn verify(n: i64) {
+    const level = try? pick(n)
+    print(n, level == null, level == Level.High, (try? maybe(n)) == null)
+    try {
+        print(word(spot(n)))
+        const both = plan(n)
+        print(both.level, both.other)
+        const own = levels(n)
+        print(own == null ? -1 : len(own!))
+        const rows = some(n, Row{id: n, name: "r"}, Row{id: n + 1, name: "s"})
+        print(rows == null ? -1 : rows![1].id)
+        drop(n)
+    } catch (error) {
+        print(error)
+    }
+}
+
+for (n in 0..5) { verify(n) }

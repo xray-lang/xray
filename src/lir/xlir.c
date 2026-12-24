@@ -412,10 +412,11 @@ XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *m, XrLirType 
     while (lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT) {
         XrLirTypeView shape = {0};
         XrLirTypeLayout layout = {0};
-        if (xr_lir_type_view(m, type, &shape) != XR_LIR_OK || shape.kind != XR_LIR_TYPE_NULLABLE ||
-            shape.element >= type || xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
-            !layout.size)
-            return false;
+        if (xr_lir_type_view(m, type, &shape) != XR_LIR_OK || xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
+            !layout.size) return false;
+        /* A sum that owns nothing is a plain value. */
+        if (shape.kind == XR_LIR_TYPE_SUM && !layout.managed) return true;
+        if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
         if (layout.managed) return xr_lir_invoke_managed_nullable(m, type, shape.element) ||
             xr_lir_invoke_nominal_payload_type(m, shape.element);
         type = shape.element;

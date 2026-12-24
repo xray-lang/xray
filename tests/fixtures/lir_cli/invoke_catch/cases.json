@@ -96,7 +96,9 @@
     "stderr": ""
   },
   "nominal_enum_throwing_result": {
-    "lowering_error": ":11:15: INVOKE is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "ignore\nbad\n",
+    "stderr": ""
   },
   "owned_enum_success": {
     "exit": 0,

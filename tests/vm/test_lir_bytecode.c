@@ -564,7 +564,7 @@ static void test_exact_aggregate_invoke_result(bool recursive, bool wrong_plan) 
     xr_rbc_program_destroy(program);
 }
 
-static void test_unsupported_nullable_invoke_result(bool managed) {
+static void test_nullable_invoke_admission(bool managed) {
     XrLirModule *m=NULL;
     OK(xr_lir_module_create(NULL,&m));
     XrLirLiteral metadata={0};
@@ -580,7 +580,9 @@ static void test_unsupported_nullable_invoke_result(bool managed) {
     CHECK(layout.size && layout.managed==managed);
     XrLirFunction function={0};
     XrLirFunctionSpec spec={.name="leaf",.name_length=4,.result=optional,.error=error_type};
-    CHECK(xr_lir_declare_function(m,&spec,&function)==XR_LIR_INVALID_ARGUMENT && !function.id);
+    /* Two presence layers over an owner have no home in the caller. */
+    CHECK(xr_lir_declare_function(m,&spec,&function)==(managed ? XR_LIR_INVALID_ARGUMENT : XR_LIR_OK));
+    CHECK(managed==!function.id);
     xr_lir_module_destroy(m);
 }
 
@@ -2807,8 +2809,8 @@ int main(int argc, char **argv) {
     test_owned_try_assert();
     test_nullable_invoke_result();
     test_exact_aggregate_invoke_result(false,false);
-    test_unsupported_nullable_invoke_result(false);
-    test_unsupported_nullable_invoke_result(true);
+    test_nullable_invoke_admission(false);
+    test_nullable_invoke_admission(true);
     test_owned_array_invoke(false);
     test_owned_array_invoke(true);
     test_owned_string_invoke_drop();

@@ -1,0 +1,22 @@
+0 false false true
+none
+Level.Low Level.Low
+-1
+-1
+1 false false false
+at 1 0.5
+Level.Low Level.Low
+2
+2
+2 false true false
+at 2 0.5
+Level.High Level.Low
+2
+3
+3 false true false
+at 3 0.5
+Level.High Level.High
+2
+4
+4 true false true
+Fault.Bad

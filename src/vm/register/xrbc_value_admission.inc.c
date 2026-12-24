@@ -904,9 +904,11 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
     if (!aggregate && kind==XRT_VALUE_SUM) {
         const XrtValueImage *image=xr_rbc_module_value_image(module);
         const uint32_t type=rbc_result_value_type(callee);
-        return rbc_value_exact_home(module,code,result,type,true) &&
-            (xrt_value_image_json_scalar(&image->types[type-1]) ||
-             (image->types[type-1].dynamic_owners && xrt_value_image_sum_fields(image,type-1,false)));
+        if (!rbc_value_exact_home(module,code,result,type,true)) return false;
+        const XrtValueImageType *sum=&image->types[type-1];
+        /* A type that owns nothing is a plain value, whatever its payload. */
+        return (!sum->owned_count && !sum->dynamic_owners) || xrt_value_image_json_scalar(sum) ||
+            xrt_value_image_sum_fields(image,type-1,false);
     }
     if (!aggregate && kind==XRT_VALUE_NULLABLE) {
         const XrLirValueHome *home=rbc_value_home(code,result);
@@ -926,6 +928,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         if (type->dynamic_owners)
             return !type->owned_count && rbc_full_json_value_shape(image,type->nullable_element) &&
                 rbc_value_dynamic_home(module,code,result,true);
+        if (!type->owned_count) return rbc_value_exact_home(module,code,result,home->type,true);
         if (type->owned_count!=1) return false;
         if (element->kind==XRT_VALUE_MAP_STRING_RECORD)
             return xrt_value_image_record_map_shape(image,type->nullable_element-1) &&
@@ -937,17 +940,13 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
             element->kind==XRT_VALUE_ARRAY_U8 || element->kind==XRT_VALUE_ARRAY_F64 ||
             element->kind==XRT_VALUE_ARRAY_STRING)
             return rbc_value_host_nullable_backing(module,code,result,element->kind);
-        if (element->kind==XRT_VALUE_ARRAY_INLINE && element->element && element->element<type->nullable_element &&
-            ((image->types[element->element-1].kind==XRT_VALUE_RECORD &&
-                xrt_value_image_inline_array_element(image,element->element-1)) ||
-             xrt_value_kind_is_scalar_map(image->types[element->element-1].kind) ||
-             xrt_value_image_nested_array_element(image,element->element-1) ||
-             xrt_value_image_nullable_array_element(image,element->element-1)))
-            return rbc_value_host_nullable_backing(module,code,result,XRT_VALUE_ARRAY_INLINE);
-        const uint32_t json=element->element;
-        const bool json_collection=(element->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-            element->kind==XRT_VALUE_ARRAY_INLINE) && json<type->nullable_element &&
-            rbc_full_json_value_shape(image,json);
+        const uint32_t row=element->element;
+        const bool json_row=row && row<type->nullable_element && rbc_full_json_value_shape(image,row);
+        if (element->kind==XRT_VALUE_ARRAY_INLINE && !json_row)
+            return row && row<type->nullable_element && xrt_value_image_inline_array_element(image,row-1) &&
+                rbc_value_host_nullable_backing(module,code,result,XRT_VALUE_ARRAY_INLINE);
+        const bool json_collection=json_row && (element->kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
+            element->kind==XRT_VALUE_ARRAY_INLINE);
         return (element->kind==XRT_VALUE_STRING || element->kind==XRT_VALUE_MAP_STRING_I64 ||
                 element->kind==XRT_VALUE_MAP_STRING_STRING || json_collection) &&
             rbc_value_inline(module,code,result,true);

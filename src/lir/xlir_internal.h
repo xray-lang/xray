@@ -622,13 +622,6 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint3
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *, XrLirType);
-static inline bool xr_lir_invoke_array_owner_element(const XrLirModule *m, XrLirType element) {
-    return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_F64 ||
-        element == XR_LIR_STRING || xr_lir_json_scalar_type(m, element) ||
-        (xr_lir_inline_array_ordinal(m, element) &&
-            (xr_lir_array_collection_element(m, element) || xr_lir_nullable_array_row(m, element))) ||
-        xr_lir_inline_record_array_element(m, element);
-}
 static inline bool xr_lir_invoke_nominal_payload_type(const XrLirModule *m, XrLirType type) {
     XrLirTypeView shape = {0};
     return xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
@@ -639,7 +632,7 @@ static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
     XrLirType type, XrLirType element) {
     return element == XR_LIR_STRING || xr_lir_map_value_type(m, element) ||
         xr_lir_json_scalar_type(m, element) ||
-        (element == XR_LIR_ARRAY && xr_lir_invoke_array_owner_element(m, xr_lir_nullable_array_element(m, type)));
+        (element == XR_LIR_ARRAY && xr_lir_internal_array_element(m, xr_lir_nullable_array_element(m, type)));
 }
 static inline bool xr_lir_invoke_array_ref_element(XrLirType element) {
     return xr_lir_internal_array_family(element) < XR_LIR_ARRAY_VALUE_FAMILIES;
@@ -812,14 +805,8 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
         wrapper = element;
         element = payload.element;
     }
-    if (element == XR_LIR_ARRAY) {
-        XrLirType row = xr_lir_nullable_array_element(m, wrapper);
-        /* An existing inline class backing can cross a synchronous edge
-         * in this activation under its exact element plan. */
-        return xr_lir_invoke_array_owner_element(m, row) ||
-            (wrapper == type && xr_lir_inline_array_ordinal(m, row) && xr_lir_class_payload(m, row, NULL) &&
-                !xr_lir_class_storage(m, row));
-    }
+    if (element == XR_LIR_ARRAY)
+        return xr_lir_internal_array_element(m, xr_lir_nullable_array_element(m, wrapper));
     return element == XR_LIR_STRING || xr_lir_map_value_type(m, element) ||
         xr_lir_json_scalar_type(m, element) ||
         xr_lir_invoke_nominal_payload_type(m, element);

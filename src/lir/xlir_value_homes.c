@@ -640,7 +640,7 @@ static bool lir_home_chain_type(const LirHomeBuilder *builder, const XrLirValueD
     XrLirType type = value->type;
     if (xr_lir_identity_free_owner(type, value->array_element) || xr_lir_channel_endpoint(module, type) ||
         xr_lir_iterator_handle(type) || xr_lir_map_value_type(module, type)) return true;
-    if (type == XR_LIR_ARRAY) return xr_lir_invoke_array_owner_element(module, value->array_element);
+    if (type == XR_LIR_ARRAY) return xr_lir_internal_array_element(module, value->array_element);
     XrLirTypeView shape;
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
         (shape.kind != XR_LIR_TYPE_NULLABLE && shape.kind != XR_LIR_TYPE_RECORD &&
