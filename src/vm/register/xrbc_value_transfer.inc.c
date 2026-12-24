@@ -32,8 +32,7 @@ static bool rbc_value_flow_read(RbcStringAdmission *state, const XrRbcValueCode 
         if (!live.storage || (home->borrow_source &&
                 state->state[code->locations[value].index]!=RBC_BITS)) return false;
         *output=(RbcValueEdgeState){.value={rbc_value_signature(state->module,code,value),RBC_FUNCTION},
-            .storage=live.storage, .worker_function=live.worker_function,
-            .environments=rbc_environment_value(state,value)};
+            .storage=live.storage, .environments=rbc_environment_value(state,value)};
         return true;
     }
     const XrLirHomeBinding *binding=rbc_value_binding(code,value);
@@ -78,7 +77,7 @@ static bool rbc_value_flow_write(RbcStringAdmission *state, const XrRbcValueCode
             if (!rbc_bits_destination(state,index)) return false;
             state->state[index]=RBC_BITS; state->origin[index]=0;
         }
-        functions[value]=(RbcFunctionFlow){.storage=incoming.storage, .worker_function=incoming.worker_function};
+        functions[value]=(RbcFunctionFlow){.storage=incoming.storage};
         rbc_environment_value_define(state,value,incoming.environments);
         return true;
     }
@@ -348,7 +347,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (rbc_task_argument(state->module, code, args[p])) {
                 if (!rbc_value_flow_read(state, code, args[p], &incoming) ||
                     (rbc_value_kind(state->module, code, args[p]) == XRT_VALUE_FUNCTION &&
-                     !incoming.worker_function)) return false;
+                     incoming.storage!=RBC_CLOSURE_OWNED)) return false;
             } else if (code->locations[args[p]].kind == XR_RBC_VALUE_REGISTER &&
                 xr_rbc_task_handle(rbc_register_kind(state->function, code->locations[args[p]].index))) {
                 if (!rbc_task_error_matches(state, code->locations[args[p]].index,
@@ -449,11 +448,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (!rbc_environment_build(state,access.window,environments)) return false;
             environments|=rbc_environment_bit(access.window);
         }
-        const XrRbcCallableEntry *entries = xr_rbc_module_callable_entries(state->module);
-        bool worker_function = !access.window && rbc_worker_callback_entry(state->module, &entries[access.index]);
         return rbc_value_flow_write(state, code, access.result,
             (RbcValueEdgeState){.storage=access.window ? RBC_CLOSURE_FRAME : RBC_CLOSURE_OWNED,
-                .worker_function=worker_function, .environments=environments});
+                .environments=environments});
     }
     case XR_RBC_VALUE_FUNCTION_ALIAS:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&

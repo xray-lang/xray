@@ -9,7 +9,7 @@
  * further than this call that borrowed it, or no further than this frame,
  * which holds its environment. */
 enum { RBC_CLOSURE_OWNED = 1, RBC_CLOSURE_BORROWED, RBC_CLOSURE_FRAME };
-typedef struct RbcFunctionFlow { uint8_t storage; bool worker_function; } RbcFunctionFlow;
+typedef struct RbcFunctionFlow { uint8_t storage; } RbcFunctionFlow;
 static size_t rbc_flow_function_offset(const XrRbcFunction *function) {
     size_t homes = function->aggregate_value_count + function->environment_count;
     return homes < function->aggregate_value_count ? SIZE_MAX : homes;

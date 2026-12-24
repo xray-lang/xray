@@ -1,0 +1,86 @@
+// anchor: sendable-value-captures
+// A sendable function value goes to a task whatever it captured and wherever
+// it was kept: text, arrays, structs, enums, other functions and the constants
+// of its module. The sender may go on using the same value.
+import time
+
+enum Shape { Named { s: string }, Many { items: Array<string> }, None }
+struct Pair {
+    a: string
+    b: i64
+}
+const base = "abcd"
+const table = {"x": 7}
+type Work = sendable fn(i64) -> string
+type Count = sendable fn(i64) -> i64
+
+class Jobs {
+    work: Work
+    init(work: escaping sendable fn(i64) -> string) { this.work = work }
+}
+
+fn run(f: Work, x: i64) -> string { return f(x) }
+fn later(f: Work, x: i64) -> string {
+    time.sleep(1)
+    return f(x) + "!"
+}
+fn plain(n: i64) -> string { return "${base}${n}" }
+fn build(tag: string, xs: Array<i64>, p: Pair, s: Shape, o: string?) -> Work {
+    return fn(n: i64) -> string {
+        const shown = match (s) { Shape.Named{s} => s, Shape.Many{items} => items[0], Shape.None => "-" }
+        return "${tag}${xs[1] + n}${p.a}${p.b}${shown}${o ?? "none"}${table["x"]}${len(base)}"
+    }
+}
+
+fn wait(f: Count, x: i64) -> i64 {
+    time.sleep(1)
+    return f(x)
+}
+fn measure(f: Work, x: i64) -> i64 {
+    var total = 0
+    for (i in 0..50) { total += len(f(x + i)) }
+    return total
+}
+fn repeated(tag: string, k: i64) -> Work {
+    return fn(n: i64) -> string {
+        var s = ""
+        for (i in 0..k) { s += "${tag}${i + n}," }
+        return s
+    }
+}
+
+fn main() {
+    const works: Array<Work> = [plain, build("t", [1, 2, 3], Pair{a: "p", b: 9}, Shape.Many{items: ["m", "k"]}, "o"),
+        build("u", [4, 5], Pair{a: "q", b: 8}, Shape.Named{s: "named"}, null)]
+    for (w in works) { print(await go run(w, 10)) }
+    const ts = [go later(works[0], 1), go later(works[1], 2), go later(works[2], 3)]
+    for (t in ts) { print(await t) }
+
+    const inner = works[1]
+    const outer: Work = fn(n: i64) -> string { return inner(n) + plain(n) }
+    print(await go run(outer, 5))
+    print(outer(6), works[0](2))
+    print(await go run(Jobs(outer).work, 7))
+
+    const pause: Count = fn(n: i64) -> i64 {
+        time.sleep(1)
+        return n + len(base)
+    }
+    const both: Count = fn(n: i64) -> i64 { return pause(n) * table["x"] }
+    const a = go wait(pause, 1)
+    const b = go wait(both, 2)
+    const c = go fn(x: i64) -> i64 { return both(x) + 1 }(3)
+    print(await a, await b, await c)
+
+    // Many tasks and the sender share one environment.
+    const parts: Array<Work> = [repeated("a", 3), repeated("bcd", 5), repeated("", 2)]
+    var total = 0
+    for (round in 0..20) {
+        const each = [go measure(parts[0], round), go measure(parts[1], round), go measure(parts[2], round),
+            go measure(parts[1], 7)]
+        for (t in each) { total += await t }
+        total += len(parts[1](round))
+    }
+    print(total)
+}
+main()

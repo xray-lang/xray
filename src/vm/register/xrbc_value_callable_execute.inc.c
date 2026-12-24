@@ -175,6 +175,12 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
         if (!output) return XRT_MANAGED_ARGUMENT;
         output->state=rbc_value_function_module_state(stack,target,call);
         if (!output->state) return XRT_MANAGED_ARGUMENT;
+        /* The entry of a task may use no module of its own, and then receive
+         * a function that does. */
+        if (!stack->module_accesses) {
+            XrtManagedStatus status=xr_rbc_state_caches(stack->layout,output->state,&stack->module_accesses);
+            if (status!=XRT_MANAGED_OK) return status;
+        }
     }
     return XRT_MANAGED_OK;
 }

@@ -11,45 +11,29 @@
  *   end no later than the call. An environment in the frame of its function is
  *   written again whenever its constructor runs, so nothing but the constructor
  *   may name it: it reaches no edge, no other owner and no heap environment.
- *   Apart from its extent, a worker takes only a function whose constructors
- *   are known to copy no owner.
  */
 typedef enum LirCallableBound {
     LIR_CALLABLE_FREE,  /* Anything may keep it. */
     LIR_CALLABLE_CALL,  /* It lives as long as this call. */
-    LIR_CALLABLE_FRAME, /* It names an environment in this frame. */
-    LIR_CALLABLE_EXTENT = 3,
-    LIR_CALLABLE_LOCAL = 4 /* No worker can take it. */
+    LIR_CALLABLE_FRAME  /* It names an environment in this frame. */
 } LirCallableBound;
-
-static bool lir_callable_formal_sendable(const XrLirModule *m, const XrLirFunctionData *f, uint32_t parameter) {
-    XrLirCallableType signature;
-    return parameter >= f->closure.capture_count && lir_callable_parameter_escapes(f, parameter) &&
-        xr_lir_callable_type_view(m, f->parameter_types[parameter], &signature) == XR_LIR_OK &&
-        (signature.flags & XR_LIR_CALLABLE_SENDABLE);
-}
 
 static uint8_t lir_callable_bound(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, const uint8_t *bounds) {
     if (lir_callable_alias(v->op)) return bounds[v->operands[0] - 1];
-    if (v->op != XR_LIR_FUNCTION_REF) return LIR_CALLABLE_LOCAL;
+    if (v->op != XR_LIR_FUNCTION_REF) return LIR_CALLABLE_FREE;
     uint32_t captures = m->functions[v->callee - 1].closure.capture_count;
     if (captures && v->bits == XR_LIR_CLOSURE_FRAME) return LIR_CALLABLE_FRAME;
     uint8_t bound = LIR_CALLABLE_FREE;
     for (uint32_t p = 0; p < captures; ++p) {
-        XrLirType type = f->values[v->operands[p] - 1].type;
-        if (type != XR_LIR_I64) bound |= LIR_CALLABLE_LOCAL;
-        if (xr_lir_function_owner_type(m, type) && (bounds[v->operands[p] - 1] & LIR_CALLABLE_EXTENT))
-            bound |= LIR_CALLABLE_CALL;
+        if (xr_lir_function_owner_type(m, f->values[v->operands[p] - 1].type) && bounds[v->operands[p] - 1])
+            bound = LIR_CALLABLE_CALL;
     }
     return bound;
 }
 
 static bool lir_callable_bound_use(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, uint32_t operand, uint8_t bound) {
-    bool worker = v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO;
-    if (!(bound & LIR_CALLABLE_EXTENT)) return !worker || !(bound & LIR_CALLABLE_LOCAL);
-    bound &= LIR_CALLABLE_EXTENT;
     switch (v->op) {
     case XR_LIR_CALL: case XR_LIR_INVOKE:
         return !lir_callable_parameter_escapes(&m->functions[v->callee - 1], operand);
@@ -83,8 +67,7 @@ static XrLirStatus lir_callable_bounds(const XrLirModule *m, const XrLirFunction
     if (!any) return XR_LIR_OK;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
         if (xr_lir_function_owner_type(m, f->parameter_types[p]))
-            bounds[f->parameters[p] - 1] = (lir_callable_parameter_escapes(f, p) ? LIR_CALLABLE_FREE : LIR_CALLABLE_CALL) |
-                (lir_callable_formal_sendable(m, f, p) ? 0 : LIR_CALLABLE_LOCAL);
+            bounds[f->parameters[p] - 1] = lir_callable_parameter_escapes(f, p) ? LIR_CALLABLE_FREE : LIR_CALLABLE_CALL;
     for (bool changed = true; changed;) {
         changed = false;
         for (uint32_t b = 0; b < f->block_count; ++b) {
@@ -100,13 +83,6 @@ static XrLirStatus lir_callable_bounds(const XrLirModule *m, const XrLirFunction
             for (uint32_t e = 0; e < term->edge_count; ++e) {
                 uint32_t first = xr_lir_edge_parameter_offset(term, e);
                 const uint32_t *formals = f->blocks[term->edges[e].target - 1].parameters;
-                /* The outcome of a failing call arrives before the arguments. */
-                for (uint32_t a = 0; a < first; ++a) {
-                    uint8_t *known = &bounds[formals[a] - 1];
-                    if (!xr_lir_function_owner_type(m, f->values[formals[a] - 1].type)) continue;
-                    changed |= !(*known & LIR_CALLABLE_LOCAL);
-                    *known |= LIR_CALLABLE_LOCAL;
-                }
                 for (uint32_t a = 0; a < term->edges[e].argument_count; ++a) {
                     uint32_t value = term->edges[e].arguments[a];
                     if (!xr_lir_function_owner_type(m, f->values[value - 1].type)) continue;
