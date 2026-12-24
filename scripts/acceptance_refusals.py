@@ -33,7 +33,7 @@ def _catalog():
         _require((": error:" in spec["prior"]) == (": error:" in spec["current"]),
                  key, "changed refusal category")
         counts["source" if ": error:" in spec["current"] else "lowering"] += 1
-    _require(counts == {"source": 15, "lowering": 3}, "catalog", "incomplete refusal coverage")
+    _require(counts == {"source": 15, "lowering": 2}, "catalog", "incomplete refusal coverage")
     return records
 
 

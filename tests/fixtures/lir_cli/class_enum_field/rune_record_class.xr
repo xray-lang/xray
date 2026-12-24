@@ -5,9 +5,19 @@ final class State {
     init() { this.delimiter = CsvDelimiter.Auto }
 }
 
+fn show(value: CsvDelimiter) {
+    match (value) {
+        CsvDelimiter.Exact { delimiter: point } => { print(string(point)) },
+        CsvDelimiter.Auto => { print("auto") }
+    }
+}
+
 fn exercise() {
     const state = State()
-    print(91)
+    const before = state.delimiter
+    state.delimiter = CsvDelimiter.Exact { delimiter: rune(0x1f642) }
+    show(before)
+    show(state.delimiter)
 }
 
 exercise()

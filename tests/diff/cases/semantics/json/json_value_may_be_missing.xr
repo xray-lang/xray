@@ -1,0 +1,35 @@
+// A JSON value that may be missing is a member and an element like any other.
+struct S {
+    k: i64
+    extra: JSON.Value?
+}
+class K {
+    extra: JSON.Value?
+    init(extra: JSON.Value?) { this.extra = extra }
+}
+enum E { None, Has { extra: JSON.Value?, n: i64 } }
+fn text(value: JSON.Value?) -> string {
+    if (value == null) { return "none" }
+    return "n" + string(JSON.get<i64>(value, [0]) ?? -1)
+}
+fn run() throws(JSON.ParseError) {
+    var s = S{ k: 1, extra: null }
+    const before = s
+    s.extra = JSON.parseValue("[1,\"a\"]")
+    print(text(before.extra), text(s.extra))
+    const k = K(s.extra)
+    print(text(k.extra))
+    k.extra = null
+    print(text(k.extra))
+    const t = (s.extra, 4)
+    print(text(t[0]), t[1])
+    const e = E.Has { extra: s.extra, n: 2 }
+    print(match (e) { E.None => "-", E.Has { extra, n } => text(extra) })
+    var all: Array<JSON.Value?> = [null, s.extra]
+    all[0] = all[1]
+    all[1] = null
+    print(text(all[0]), text(all[1]))
+    const rows = [s, before]
+    print(text(rows[0].extra), text(rows[1].extra))
+}
+try { run() } catch (e) { print("failed") }

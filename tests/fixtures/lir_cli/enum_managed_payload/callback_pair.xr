@@ -1,6 +1,20 @@
-enum Both { Pair { f: sendable fn(i64) -> i64, g: sendable fn(i64) -> i64 } }
-fn bad(cb: escaping sendable fn(i64) -> i64) -> Both {
-    return Both.Pair { f: cb, g: cb }
+enum Both { Pair { f: sendable fn(i64) -> i64, label: string, g: sendable fn(i64) -> i64 }, One { f: fn(i64) -> i64 } }
+fn both(cb: escaping sendable fn(i64) -> i64, step: i64) -> Both {
+    return Both.Pair { f: cb, label: "step " + string(step), g: (x: i64) => x + step }
 }
-fn run() { const value = bad(fn(x: i64) -> i64 { return x }) }
+fn show(value: Both) {
+    match (value) {
+        Both.Pair { f, label, g } => { print(label, f(10), g(10), f(g(1))) },
+        Both.One { f } => { print(f(10)) }
+    }
+}
+fn run() {
+    const pair = both((x: i64) => x * 3, 4)
+    const copy = pair
+    show(pair)
+    show(both((x: i64) => x - 1, 7))
+    show(copy)
+    const kept = 5
+    show(Both.One { f: (x: i64) => x + kept })
+}
 run()

@@ -161,7 +161,7 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
     if (spec->record_scalar_optionals) row->flags |= XRT_VALUE_RECORD_SCALAR_OPTIONALS;
     if (spec->record_json_fields) row->flags |= XRT_VALUE_RECORD_JSON_FIELDS;
     if (spec->record_array_rows) row->flags |= XRT_VALUE_RECORD_ARRAY_ROWS;
-    if (spec->record_enum_tags) row->flags |= XRT_VALUE_RECORD_ENUM_TAGS;
+    if (spec->record_enum_fields) row->flags |= XRT_VALUE_RECORD_ENUM_FIELDS;
     if (spec->json_scalar) {
         row->flags |= XRT_VALUE_INLINE_DISPLAY;
         return xrt_value_image_inline_display_shape(&view, id - 1);
