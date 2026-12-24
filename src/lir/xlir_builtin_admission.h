@@ -69,8 +69,8 @@ static inline bool lir_definition_cell_captures(const XrLirModule *module,
 }
 
 static inline bool lir_definition_array_element(const XrLirModule *module, XrLirType type, XrLirType element) {
-    return element < XR_LIR_TYPE_COUNT || (type == XR_LIR_ARRAY && xr_lir_inline_array_ordinal(module, element)) ||
-        (type == XR_LIR_ARRAY_CELL && xr_lir_inline_array_push_element(module, element));
+    return element < XR_LIR_TYPE_COUNT || ((type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL ||
+        type == XR_LIR_ARRAY_REF) && xr_lir_inline_array_ordinal(module, element));
 }
 
 /* Definitions and State use the owned Fixed projection. Intrinsic and external

@@ -317,6 +317,32 @@ static void string_arrays(void) {
     const XrtArrayBacking *vacated = (const XrtArrayBacking *)borrow(&fixture, 4);
     CHECK(vacated != array && vacated->length == 3 && !tail(vacated, 1) && tail(vacated, 2) == &string->managed);
     CHECK(tail(array, 1) == &string->managed);
+    OK(xrt_place_copy_borrowed(edited, &array->managed));
+    const int32_t held = xr_signed_rc_read(&string->managed.references);
+    CHECK(xrt_array_backing_cut(edited, ops, XRT_BACKING_ARRAY_STRING, 2, 2) == XRT_MANAGED_BOUNDS);
+    OK(xrt_array_backing_cut(edited, ops, XRT_BACKING_ARRAY_STRING, 2, 1));
+    const XrtArrayBacking *rest = (const XrtArrayBacking *)borrow(&fixture, 4);
+    CHECK(rest != array && rest->length == 2 && rest->capacity == 7 && !tail(rest, 2) && array->length == 3);
+    CHECK(xr_signed_rc_read(&string->managed.references) == held + 2);
+    OK(xrt_array_backing_cut(edited, ops, XRT_BACKING_ARRAY_STRING, 0, 2));
+    CHECK((const XrtArrayBacking *)borrow(&fixture, 4) == rest && !rest->length && !tail(rest, 0) && !tail(rest, 1));
+    CHECK(xr_signed_rc_read(&string->managed.references) == held);
+    fixture_done(&fixture);
+}
+static void array_cut_moves_scalars_down(void) {
+    Fixture fixture;
+    fixture_init(&fixture, SIZE_MAX);
+    const int64_t values[] = {1, 2, 3, 4, 5};
+    OK(SLOT_INTO(fixture.frame, 0, xrt_array_backing_i64_create(&fixture.types, values, 5, 8, &slot_out)));
+    XrtManagedOps *ops = fixture.types.arrays[XRT_BACKING_ARRAY_I64];
+    const XrtPlace edited = {.frame=fixture.frame,.slot=0,.nulls=XRT_PLACE_NONNULL};
+    const XrtArrayBacking *array = (const XrtArrayBacking *)borrow(&fixture, 0);
+    CHECK(xrt_array_backing_cut(edited, ops, XRT_BACKING_ARRAY_I64, 0, INT64_MAX) == XRT_MANAGED_BOUNDS);
+    OK(xrt_array_backing_cut(edited, ops, XRT_BACKING_ARRAY_I64, 5, 0));
+    OK(xrt_array_backing_cut(edited, ops, XRT_BACKING_ARRAY_I64, 1, 2));
+    const int64_t kept[] = {1, 4, 5};
+    CHECK((const XrtArrayBacking *)borrow(&fixture, 0) == array && array->length == 3 && array->capacity == 8);
+    CHECK(!memcmp(array->elements, kept, sizeof(kept)));
     fixture_done(&fixture);
 }
 static void array_reserve_preserves_snapshots(void) {
@@ -1978,6 +2004,7 @@ int main(int argc, char **argv) {
     string_arrays();
     inline_array_rows();
     construction_failures();
+    array_cut_moves_scalars_down();
     array_reserve_preserves_snapshots();
     byte_append_place_preserves_snapshots();
     byte_repeat_place_preserves_snapshots();

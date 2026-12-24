@@ -26,9 +26,10 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
             type->owned_count != 1 || type->first_owned >= image->owned_count || !image->owned_offsets ||
             image->owned_offsets[type->first_owned]) return false;
         if (inline_array || record_map || leaf_map) {
+            /* Only the Maps still need a binding of their own. */
             size_t ordinal = (size_t)(function - module->functions);
             bool recursive = inline_array && xrt_value_image_recursive_array_pair(image, binding->type - 1);
-            if (binding->kind != XR_LIR_HOME_BINDING_LOCAL ||
+            if ((!inline_array && binding->kind != XR_LIR_HOME_BINDING_LOCAL) ||
                 (leaf_map ? type->element != 0 : !type->element || (type->element >= binding->type && !recursive)) ||
                 ordinal >= owner->function_count || !owner->value_homes || !owner->value_codes ||
                 owner->value_homes[ordinal] != code->homes || owner->value_codes[ordinal] != code ||
@@ -287,7 +288,7 @@ static bool rbc_value_array_item_valid(const XrRbcModule *module,const XrRbcValu
     const XrRbcFunction *function,uint32_t value,XrtValueKind kind) {
     return kind==XRT_VALUE_ARRAY_STRING ? rbc_value_string(module,code,value,false) : rbc_value_scalar(code,function,value,XR_RBC_BITS);
 }
-static bool rbc_value_array_local_valid(const XrRbcModule *module,const XrRbcValueCode *code,
+static bool rbc_value_array_event_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess access,XrtValueKind kind) {
     const XrRbcCodeOwner *owner=xr_rbc_module_code_owner(module);
     const XrLirValueHomes *homes=code->homes;
@@ -295,24 +296,25 @@ static bool rbc_value_array_local_valid(const XrRbcModule *module,const XrRbcVal
     if (!owner || ordinal>=owner->function_count || !owner->value_homes || !owner->value_codes ||
         owner->value_homes[ordinal]!=homes || owner->value_codes[ordinal]!=code ||
         !homes || !homes->events || !access.other || access.other>homes->event_count ||
-        !homes->owned_frame_needed || access.window!=UINT32_MAX) return false;
+        access.window!=UINT32_MAX) return false;
     const uint32_t *args=rbc_value_arguments(code,access);
     const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
     const XrLirHomeEvent *event=&homes->events[access.other-1];
     const XrtValueImage *image=xr_rbc_module_value_image(module);
-    if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL || binding->parameter || binding->source ||
-        !image || owner->values!=image || !image->types || !binding->type || binding->type>image->type_count ||
-        code->locations[args[0]].kind!=XR_RBC_VALUE_NOWHERE) return false;
+    if (!binding || !image || owner->values!=image || !image->types || !binding->type ||
+        binding->type>image->type_count || code->locations[args[0]].kind!=XR_RBC_VALUE_NOWHERE) return false;
+    const bool local=binding->kind==XR_LIR_HOME_BINDING_LOCAL;
+    if (local && (binding->parameter || binding->source || !homes->owned_frame_needed)) return false;
     const XrtValueImageType *type=&image->types[binding->type-1];
     if (type->kind!=kind || type->size!=sizeof(XrtManagedHeader *) ||
         type->alignment!=_Alignof(XrtManagedHeader *) || type->owned_count!=1 ||
         type->first_owned>=image->owned_count || !image->owned_offsets || image->owned_offsets[type->first_owned]) return false;
     const XrtManagedFrameSpec *frame=&homes->frame;
-    if (!frame->owned_offsets || frame->payload_alignment<_Alignof(XrtManagedHeader *) ||
+    if (local && (!frame->owned_offsets || frame->payload_alignment<_Alignof(XrtManagedHeader *) ||
         (frame->payload_alignment & (frame->payload_alignment-1)) ||
         binding->first_owner>=frame->slot_count || binding->offset%_Alignof(XrtManagedHeader *) ||
         binding->offset>frame->payload_size || sizeof(XrtManagedHeader *)>frame->payload_size-binding->offset ||
-        frame->owned_offsets[binding->first_owner]!=binding->offset) return false;
+        frame->owned_offsets[binding->first_owner]!=binding->offset)) return false;
     XrLirHomeEvent plain=*event; plain.operation=0;
     return event->kind==XR_LIR_OWNERSHIP_ARRAY_OPERATION && event->source==args[0] && !event->target &&
         event->block && event->instruction && event->operation==access.index &&
@@ -325,7 +327,7 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     uint32_t item_arg = setting ? 2 : 1;
     if (access.result || access.count != item_arg + 1 ||
         !rbc_value_binding_valid(module, code, function, args[0]) ||
-        !rbc_value_array_local_valid(module, code, function, access, XRT_VALUE_ARRAY_INLINE)) return false;
+        !rbc_value_array_event_valid(module, code, function, access, XRT_VALUE_ARRAY_INLINE)) return false;
     const XrLirHomeBinding *binding = rbc_value_binding(code, args[0]);
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     uint32_t element = image->types[binding->type - 1].element;
@@ -363,7 +365,7 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
 static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     if (a.source || a.first>code->argument_count || a.count>code->argument_count-a.first ||
-        (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_VACATE) return false;
+        (a.count && !code->arguments) || a.index<XR_LIR_ARRAY_OP_NEW || a.index>XR_LIR_ARRAY_OP_CUT) return false;
     for (uint32_t p=0;p<a.count;++p) if (!rbc_value_id(code,code->arguments[a.first+p])) return false;
     const uint32_t *args=rbc_value_arguments(code,a);
     bool create=a.index==XR_LIR_ARRAY_OP_NEW || a.index==XR_LIR_ARRAY_OP_REPEAT ||
@@ -383,13 +385,17 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         if (a.index == XR_LIR_ARRAY_OP_LEN || a.index == XR_LIR_ARRAY_OP_CAPACITY) return a.count == 1;
         return a.index == XR_LIR_ARRAY_OP_GET && a.count == 2 && rbc_value_scalar(code,function,args[1],XR_RBC_BITS);
     }
+    if (a.index == XR_LIR_ARRAY_OP_CUT)
+        return !xrt_value_kind_is_task_array(kind) && !a.result && !a.other && a.window == UINT32_MAX && a.count == 3 &&
+            rbc_value_binding_valid(module, code, function, args[0]) &&
+            rbc_value_scalar(code, function, args[1], XR_RBC_BITS) && rbc_value_scalar(code, function, args[2], XR_RBC_BITS);
     if (xrt_value_kind_is_task_array(kind)) {
         if (!xr_rbc_module_code_owner(module)) return false;
         XrRbcRegisterKind task = kind == XRT_VALUE_ARRAY_TASK_STRING ? XR_RBC_TASK_STRING :
             kind == XRT_VALUE_ARRAY_TASK_UNIT ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64;
         if (a.index==XR_LIR_ARRAY_OP_PUSH)
             return a.count==2 && !a.result && rbc_value_binding_valid(module,code,function,args[0]) &&
-                rbc_value_array_local_valid(module,code,function,a,kind) && rbc_value_scalar(code,function,args[1],task);
+                rbc_value_array_event_valid(module,code,function,a,kind) && rbc_value_scalar(code,function,args[1],task);
         if (a.other || a.window!=UINT32_MAX || !rbc_value_array(module,code,array,create)) return false;
         if (a.index==XR_LIR_ARRAY_OP_NEW) {
             for (uint32_t p=0; p<a.count; ++p) if (!rbc_value_scalar(code,function,args[p],task)) return false;
@@ -408,7 +414,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             return rbc_value_inline_edit_valid(module, code, function, a, args);
         if (a.index == XR_LIR_ARRAY_OP_VACATE)
             return !a.result && a.count == 2 && rbc_value_binding_valid(module, code, function, args[0]) &&
-                rbc_value_array_local_valid(module, code, function, a, kind) &&
+                rbc_value_array_event_valid(module, code, function, a, kind) &&
                 rbc_value_scalar(code, function, args[1], XR_RBC_BITS);
         bool extent = a.index == XR_LIR_ARRAY_OP_LEN || a.index == XR_LIR_ARRAY_OP_CAPACITY;
         if (a.other || a.window != UINT32_MAX || (a.index > XR_LIR_ARRAY_OP_GET && !extent) ||

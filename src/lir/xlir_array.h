@@ -27,6 +27,7 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_TASK_FIRST, XR_LIR_ARRAY_OP_TASK_ALL_I64,
     XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_REPEAT_BYTES,
     XR_LIR_ARRAY_OP_VACATE, /* Leaves an empty owner in one element. */
+    XR_LIR_ARRAY_OP_CUT, /* What ARRAY_CUT does. No intrinsic does it. */
     XR_LIR_ARRAY_OP_REPLACE_BATCH /* Ownership event for PARALLEL_MAP_INTO. */
 } XrLirArrayOperation;
 
@@ -38,13 +39,13 @@ static inline bool xr_lir_compact_array_operation(XrLirType element, XrLirArrayO
         operation == XR_LIR_ARRAY_OP_GET || operation == XR_LIR_ARRAY_OP_SET ||
         operation == XR_LIR_ARRAY_OP_PUSH || operation == XR_LIR_ARRAY_OP_REPEAT ||
         operation == XR_LIR_ARRAY_OP_CAPACITY || operation == XR_LIR_ARRAY_OP_RESERVE ||
-        operation == XR_LIR_ARRAY_OP_WITH_CAPACITY;
+        operation == XR_LIR_ARRAY_OP_WITH_CAPACITY || operation == XR_LIR_ARRAY_OP_CUT;
 }
 
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH ||
         operation == XR_LIR_ARRAY_OP_APPEND_BYTES || operation == XR_LIR_ARRAY_OP_REPEAT_BYTES ||
-        operation == XR_LIR_ARRAY_OP_VACATE;
+        operation == XR_LIR_ARRAY_OP_VACATE || operation == XR_LIR_ARRAY_OP_CUT;
 }
 
 typedef struct XrLirArrayIntrinsic {

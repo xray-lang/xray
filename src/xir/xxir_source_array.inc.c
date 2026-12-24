@@ -15,7 +15,10 @@ static const XrNativeMemberDeclaration *source_array_member(SourceContext *ctx,
     const XrNativeTypeDeclaration *array = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_ARRAY);
     const XrNativeMemberDeclaration *member = source_native_member(ctx,array,name);
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
-    if (!member || !member->is_public || (member->operation == XR_NATIVE_OPERATION_NONE && !member->function)) {
+    /* Only the library uses a private member. */
+    const bool visible = member && (member->is_public ||
+        ctx->graph->specs[ctx->module].authority.kind == XR_MODULE_IDENTITY_STDLIB);
+    if (!visible || (member->operation == XR_NATIVE_OPERATION_NONE && !member->function)) {
         source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: an Array has no such member");
         return NULL;
     }
@@ -378,9 +381,11 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array call requires an instance method");
     if (member->function) {
         SourceValue array;
-        if (evaluated) array = *evaluated;
+        if (member->receiver == XR_NATIVE_RECEIVER_REF) {
+            if (!source_lent_receiver(ctx, access.object, &array)) return false;
+        } else if (evaluated) array = *evaluated;
         else if (!expression(ctx, access.object, &array)) return false;
-        const XrXirType element = xr_xir_array_element(&ctx->types, array.type);
+        const XrXirType element = xr_xir_array_element(&ctx->types, xr_xir_contents(&ctx->types, array.type));
         return (!source_text_same(ctx, node, member->name, "join") || source_array_joins(ctx, node, element)) &&
             source_library_member_call(ctx, node, &array, (SourceSubstitution){&element, 1}, value);
     }
@@ -404,6 +409,17 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
     }
     case XR_NATIVE_OPERATION_ARRAY_BYTE_APPEND: case XR_NATIVE_OPERATION_ARRAY_BYTE_REPEAT:
         return source_byte_array_call(ctx,node,member,value);
+    case XR_NATIVE_OPERATION_ARRAY_CUT: {
+        SourceValue args[3]; uint32_t supplied;
+        const XrXirType parameters[] = {XR_XIR_I64, XR_XIR_I64};
+        return source_value_place(ctx, access.object, &args[0]) &&
+            source_native_read_arguments(ctx, node, &(SourceNativeReadInput){.parameters = parameters, .minimum = 2,
+                .maximum = 2, .values = &args[1], .supplied = &supplied,
+                .diagnostic = "this Array method takes other arguments", .native_owner = XR_NATIVE_DECLARATION_ARRAY}) &&
+            source_recipe_group(ctx, (XrXirInstruction){XR_XIR_ARRAY_CUT, XR_XIR_UNIT, {0}, {0}, 0, {0}}, args, 3, value) &&
+            source_array_member_reference(ctx, node, member) &&
+            source_array_call_signature(ctx, node, &(SourceNativeCallShape){args[0].type, parameters, 2}, value->type);
+    }
     case XR_NATIVE_OPERATION_ARRAY_RESERVE: {
         SourceValue root, capacity, current, candidate;XrXirType parameter=XR_XIR_I64;uint32_t supplied;
         if (!source_value_place(ctx, access.object, &root) ||

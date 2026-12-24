@@ -569,6 +569,11 @@ XR_FUNC uint32_t xr_lir_internal_array_family(XrLirType);
 static inline bool xr_lir_internal_array_type(XrLirType type) {
     return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
 }
+/* These elements keep one intrinsic row per operation. Its receiver is the
+ * place of the Array, so a Cell and a borrowed Array name the same row. */
+static inline bool xr_lir_array_shared_row(const XrLirModule *m, XrLirType element) {
+    return xr_lir_inline_array_ordinal(m, element) != 0 || xr_lir_task_handle(element);
+}
 static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType type, XrLirType element) {
     if (!xr_lir_internal_array_element(m, element)) return false;
     if (type != XR_LIR_ARRAY_REF) return true;
@@ -579,7 +584,7 @@ static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType
         return m && family < XR_LIR_ARRAY_FAMILY_COUNT &&
             m->array_ref_operations[family][0] && m->array_ref_operations[family][1];
     }
-    return !xr_lir_array_collection_element(m, element) && !xr_lir_nullable_array_row(m, element);
+    return true;
 }
 static inline bool xr_lir_internal_fixed_array_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
@@ -611,8 +616,9 @@ static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
         xr_lir_json_scalar_type(m, element) ||
         (element == XR_LIR_ARRAY && xr_lir_internal_array_element(m, xr_lir_nullable_array_element(m, type)));
 }
-static inline bool xr_lir_invoke_array_ref_element(XrLirType element) {
-    return xr_lir_internal_array_family(element) < XR_LIR_ARRAY_VALUE_FAMILIES;
+static inline bool xr_lir_invoke_array_ref_element(const XrLirModule *m, XrLirType element) {
+    return xr_lir_internal_array_family(element) < XR_LIR_ARRAY_VALUE_FAMILIES ||
+        (xr_lir_inline_array_ordinal(m, element) && xr_lir_internal_array_element(m, element));
 }
 /* Whether a failure of OP reaches its caller as the execution context's
  * status, so lowering may end its block with a failure edge. The result is

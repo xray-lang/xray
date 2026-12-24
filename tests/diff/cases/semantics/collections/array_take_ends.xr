@@ -1,0 +1,90 @@
+// pop and shift give up an element of any type, and no copy of the Array sees them leave.
+struct Pair { name: string; n: i64 }
+struct Flat { a: i64; b: f64 }
+struct Holder { words: Array<string>; pairs: Array<Pair> }
+enum Color { Red, Green, Blue }
+enum Shape { Dot, Named { text: string } }
+class Node {
+    v: i64
+    init(v: i64) { this.v = v }
+}
+class Queue {
+    waiting: Array<string>
+    init(waiting: Array<string>) { this.waiting = waiting }
+    next() -> string { return this.waiting.shift() ?? "nobody" }
+}
+var kept: Array<string> = ["g0", "g1", "g2"]
+
+fn first<T>(xs: ref Array<T>) -> T? { return xs.shift() }
+fn last<T>(xs: ref Array<T>) -> T? { return xs.pop() }
+fn drain<T>(xs: Array<T>) -> i64 {
+    var left = xs
+    var taken = 0
+    while (len(left) > 0) {
+        if (taken % 2 == 0) { left.shift() } else { left.pop() }
+        taken += 1
+    }
+    return taken * 100 + len(xs)
+}
+fn scalars() {
+    var ints = [1, 2, 3, 4]
+    const old = ints
+    print(ints.pop(), ints.shift(), ints, old)
+    var bytes: Array<u8> = [1, 2, 3]
+    print(bytes.shift(), bytes.pop(), bytes)
+    var ratios = [1.5, 2.5]
+    print(ratios.shift(), ratios)
+    var flags: Array<bool> = [true, false, true]
+    print(flags.pop(), flags.shift(), flags)
+    var runes: Array<rune> = ['a', 'b']
+    print(runes.pop() == 'b', len(runes))
+    var none: Array<i64> = []
+    print(none.pop() == null, none.shift() == null, len(none))
+}
+fn owners() {
+    var words = ["x", "y", "z"]
+    const old = words
+    print(words.shift(), words.pop(), words, old)
+    var rows = [[1, 2], [3]]
+    print(rows[0].shift(), len(rows.pop()!), rows[0], len(rows))
+    var nodes = [Node(4), Node(5)]
+    const node = nodes.shift()!
+    node.v += 10
+    print(node.v, nodes[0].v, len(nodes))
+    var maps: Array<Map<string, i64>> = [{"a": 1}, {"b": 2, "c": 3}]
+    print(len(maps.pop()!), len(maps))
+}
+fn aggregates() {
+    var pairs = [Pair{name: "one", n: 1}, Pair{name: "two", n: 2}, Pair{name: "three", n: 3}]
+    const old = pairs
+    print(pairs.pop()!.name, pairs.shift()!.n, pairs[0].name, len(pairs), len(old), old[2].name)
+    var flats = [Flat{a: 1, b: 0.5}, Flat{a: 2, b: 1.5}]
+    print(flats.shift()!.b, flats[0].a)
+    var colors = [Color.Red, Color.Blue]
+    print(colors.pop()! == Color.Blue, colors[0] == Color.Red)
+    var shapes = [Shape.Dot, Shape.Named{text: "s"}]
+    match (shapes.pop()!) {
+        Shape.Named { text } => print(text, len(shapes)),
+        Shape.Dot => print("dot"),
+    }
+    var tuples = [(1, "a"), (2, "b")]
+    const (n, s) = tuples.shift()!
+    print(n, s, len(tuples))
+    var maybe: Array<string?> = ["m", null]
+    print(maybe.pop() == null, maybe.pop() ?? "none", maybe.pop() == null, len(maybe))
+}
+fn places() {
+    var holder = Holder{words: ["k", "l"], pairs: [Pair{name: "m", n: 5}, Pair{name: "n", n: 6}]}
+    const before = holder
+    print(holder.words.pop(), holder.pairs.shift()!.n, len(holder.pairs), len(before.pairs), before.words)
+    print(first(ref holder.words), last(ref holder.pairs)!.name, len(holder.words), len(holder.pairs))
+    const queue = Queue(["p", "q"])
+    print(queue.next(), queue.next(), queue.next(), len(queue.waiting))
+    const copy = kept
+    print(kept.shift(), last(ref kept), kept, copy)
+}
+scalars()
+owners()
+aggregates()
+places()
+print(drain([1, 2, 3]), drain(["a", "b"]), drain([Pair{name: "a", n: 1}]), drain([[1], [2], [3]]), drain([Node(1)]))

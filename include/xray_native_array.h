@@ -188,6 +188,10 @@ XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, Xr
  * the inline Array type in the image, or zero for an Array of Strings. */
 XRAY_API void xrt_native_array_vacate(XrtPlace, const XrtValueImage *, uint32_t type,
     int64_t index, uint32_t source_id);
+/* Removes `count` rows from `start` on, which the Array has. TYPE is the
+ * inline Array type in the image, or zero for an Array of the given kind. */
+XRAY_API void xrt_native_array_cut(XrtPlace, XrtBackingArrayKind, const XrtValueImage *, uint32_t type,
+    int64_t start, int64_t count, uint32_t source_id);
 /* binding_kind is supplied independently by the binding's exact descriptor.
  * Its REPLACE guard proves readiness and the caller's existing authority.
  * No source retain forces COW. */

@@ -24,7 +24,6 @@ enum { LOWER_FORMAL_BORROWED, LOWER_FORMAL_CONSUMABLE, LOWER_FORMAL_CONSUMED };
 /* Whether the entry of this body, or of its twin, takes the owner of formal P. */
 static bool lower_formal_adopted(const Lower *c, uint32_t index, bool twin, uint32_t p) {
     const XrXirFunction *f = &c->source->functions[index];
-    if (lower_moved_ref_adopted(c, f, p)) return true;
     if (twin) return c->consumed[index][p] == LOWER_FORMAL_CONSUMED;
     if (!c->adopting || !c->adopting[index]) return false;
     for (uint32_t i = 0; i < f->consume_parameter_count; ++i)

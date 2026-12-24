@@ -14,10 +14,10 @@ struct Array<T> {
     ptr() -> Ptr<T>
     @native("array_mut_ptr", unimplemented)
     mutPtr() -> MutPtr<T>
-    @native("array_pop", builtin)
-    ref pop() -> T?
-    @native("array_shift", builtin)
-    ref shift() -> T?
+    // Removes `count` elements from `start` on. Only the library calls it, with
+    // a range that lies inside the array.
+    @native("array_cut", builtin)
+    private ref cut(start: i64, count: i64)
     @native("array_unshift", builtin)
     ref unshift(value: T)
     @native("array_clear", builtin)

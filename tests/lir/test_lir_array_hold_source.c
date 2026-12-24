@@ -586,10 +586,9 @@ static void loop_invariant_values(void) {
     free(work); free(printed.bytes);
 }
 
-/* A write to a module Array whose element has no mutator through a borrowed
- * slot goes through a local binding. The slot hands its reference over first:
- * keeping it would make every push copy the whole Array. */
-static void module_slot_hands_over(void) {
+/* A push edits a module Array where it is, whatever its elements are. A
+ * reference taken out of the slot would make every push copy the Array. */
+static void module_slot_edited_in_place(void) {
     static const char *const programs[] = {
         "struct Pair {\n    a: i64\n    b: string\n}\nvar rows: Array<Pair> = []\n"
         "fn work(n: i64) { rows.push(Pair{a: n, b: \"x\"}) }\nwork(1)\n",
@@ -598,9 +597,8 @@ static void module_slot_hands_over(void) {
     for (size_t n = 0; n < sizeof(programs) / sizeof(*programs); ++n) {
         Text printed = held_program(programs[n]);
         char *work = function_text(&printed, "work(");
-        const char *read = strstr(work, "state_read"), *empty = read ? strstr(read, "state_write") : NULL;
-        const char *update = empty ? strstr(empty + 1, "state_write") : NULL;
-        CHECK(update && !strstr(update + 1, "state_write"));
+        CHECK(strstr(work, "array_borrow") && !strstr(work, "state_read") && !strstr(work, "state_write"));
+        CHECK(!strstr(work, "array_ref_read") && !strstr(work, "array_ref_write"));
         free(work); free(printed.bytes);
     }
 }
@@ -674,7 +672,7 @@ static void text_updates_in_place(void) {
 int main(void) {
     borrowed_bindings_stay_held();
     text_updates_in_place();
-    module_slot_hands_over();
+    module_slot_edited_in_place();
     loop_invariant_values();
     record_push_cases();
     consumed_string_map_formals();

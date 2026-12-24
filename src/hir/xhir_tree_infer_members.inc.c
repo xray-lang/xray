@@ -37,12 +37,13 @@ static const XrNativeTypeDeclaration *native_of(HirTyper *t, XrHirTypeId type) {
     return id ? xr_native_declaration_by_id(id) : NULL;
 }
 
-/* The member of a value of a built-in type, which `member` then names. */
+/* The member of a value of a built-in type, which `member` then names. Only
+ * the library uses a private one. */
 static const XrNativeMemberDeclaration *native_member(HirTyper *t, XrHirTypeId type, XrHirMemberName *member) {
     const XrNativeTypeDeclaration *native = native_of(t, type);
     const XrNativeMemberDeclaration *found =
         native ? xr_native_declaration_member(native, text_at(t, member->name)) : NULL;
-    if (!found || !found->is_public || found->is_static)
+    if (!found || found->is_static || (!found->is_public && !t->tree->input.modules[t->here.module].library))
         return NULL;
     member->native_type = native->id;
     member->native = found->id;

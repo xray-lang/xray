@@ -46,6 +46,7 @@ int main() {
     every = linked(xrt_native_array_display) && every;
     every = linked(xrt_native_array_update_place) && every;
     every = linked(xrt_native_array_vacate) && every;
+    every = linked(xrt_native_array_cut) && every;
     every = linked(xrt_native_array_held_update_owner) && every;
 
     // xray_native_overflow.h

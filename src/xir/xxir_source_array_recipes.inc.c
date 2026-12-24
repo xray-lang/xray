@@ -11,8 +11,6 @@ static SourceArrayRecipe source_array_recipe(XrNativeOperation operation) {
     case XR_NATIVE_OPERATION_ARRAY_CLEAR: return SOURCE_ARRAY_CLEAR;
     case XR_NATIVE_OPERATION_ARRAY_REVERSE: return SOURCE_ARRAY_REVERSE;
     case XR_NATIVE_OPERATION_ARRAY_UNSHIFT: return SOURCE_ARRAY_UNSHIFT;
-    case XR_NATIVE_OPERATION_ARRAY_POP: return SOURCE_ARRAY_POP;
-    case XR_NATIVE_OPERATION_ARRAY_SHIFT: return SOURCE_ARRAY_SHIFT;
     case XR_NATIVE_OPERATION_ARRAY_RESIZE: return SOURCE_ARRAY_RESIZE;
     case XR_NATIVE_OPERATION_ARRAY_FILL: return SOURCE_ARRAY_FILL;
     case XR_NATIVE_OPERATION_ARRAY_CONCAT: return SOURCE_ARRAY_CONCAT;
@@ -108,66 +106,6 @@ static bool source_array_reorder_call(SourceContext *ctx, SourceNode *node, Sour
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {root.id, result.id}, {0}, 0, {0}}, NULL))
         return false;
     *value = recipe == SOURCE_ARRAY_REVERSE ? result : (SourceValue) {.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}};
-    return true;
-}
-
-/* Every result and replacement read precedes the only conditional publication. */
-static bool source_array_remove_call(SourceContext *ctx, SourceNode *node, SourceArrayRecipe recipe,
-    SourceValue *value, SourceNativeCallShape *shape) {
-    SourceCallExprForm call = source_call_expr_form(ctx, node);
-    SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
-    SourceValue root, array, length, zero, one, nonempty, empty, candidate;
-    SourceValue none, result_store;
-    XrXirType element_type, result_type;
-    if (!source_value_place(ctx, access.object, &root)) return false;
-    if (!xr_xir_type_is_array(&ctx->types, root.type))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this method needs an array that can be written");
-    uint32_t supplied;
-    if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=NULL,.minimum=0,.maximum=0,
-        .values=NULL,.supplied=&supplied,.diagnostic="removing the last or first element of an Array takes no arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
-    if(!source_native_call_shape(ctx,shape,root.type,NULL,0))return false;
-    element_type = xr_xir_array_element(&ctx->types, root.type);
-    if (!source_nullable_type(ctx, element_type, &result_type)) return false;
-    uint32_t parameters = ctx->functions[ctx->function].parameter_count;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {root.id}, {0}, 0, {0}}, &array) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {array.id}, {0}, 0, {0}}, &length) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 1, {0}}, &one) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_GT_INT, XR_XIR_BOOL, {length.id, zero.id}, {0}, 0, {0}}, &nonempty) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_NULLABLE_NONE, result_type, {0}, {0}, 0, {0}}, &none) ||
-        !source_binding_new(ctx, none, &result_store) ||
-        !source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_NEW, root.type, {0}, {0}, 0, {0}}, NULL, 0, &empty) ||
-        !source_binding_new(ctx, empty, &candidate))
-        return false;
-    /* Native temporaries retain the checked receiver element type. They are
-     * declared storage bounds, rather than inferred user cells. */
-    ctx->bodies[ctx->function].recipes[result_store.id-parameters].root.kind=1;
-    ctx->bodies[ctx->function].recipes[candidate.id-parameters].root.kind=1;
-    SourceGuard prepare;
-    SourceValue last, removed, some;
-    if (!source_guard_open(ctx, nonempty, false, &prepare) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_SUB_INT, XR_XIR_I64, {length.id, one.id}, {0}, 0, {0}}, &last) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_GET, element_type,
-            {array.id, recipe == SOURCE_ARRAY_POP ? last.id : zero.id}, {0}, 0, {0}}, &removed) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_NULLABLE_SOME, result_type, {removed.id}, {0}, 0, {0}}, &some) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {result_store.id, some.id}, {0}, 0, {0}}, NULL))
-        return false;
-    SourceCounter counter;
-    SourceValue first = recipe == SOURCE_ARRAY_POP ? zero : one;
-    SourceValue bound = recipe == SOURCE_ARRAY_POP ? last : length;
-    SourceValue element;
-    if (!source_counter_open(ctx, first, bound, false, &counter) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_GET, element_type, {array.id, counter.index.id}, {0}, 0, {0}}, &element) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_PUSH, XR_XIR_UNIT, {candidate.id, element.id}, {0}, 0, {0}}, NULL) ||
-        !source_counter_close(ctx, &counter) || !source_guard_close(ctx, &prepare)) return false;
-    SourceValue result, replacement;
-    SourceGuard publish;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, result_type, {result_store.id}, {0}, 0, {0}}, &result) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {candidate.id}, {0}, 0, {0}}, &replacement) ||
-        !source_guard_open(ctx, nonempty, false, &publish) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {root.id, replacement.id}, {0}, 0, {0}}, NULL) ||
-        !source_guard_close(ctx, &publish)) return false;
-    *value = result;
     return true;
 }
 
@@ -412,7 +350,6 @@ static bool source_array_recipe_call(SourceContext *ctx, SourceNode *node, Sourc
     case SOURCE_ARRAY_CONCAT:ok=source_array_concat_call(ctx,node,evaluated,value,&shape);break;
     case SOURCE_ARRAY_RESIZE:ok=source_array_resize_call(ctx,node,value,&shape);break;
     case SOURCE_ARRAY_FILL:ok=source_array_fill_call(ctx,node,value,&shape);break;
-    case SOURCE_ARRAY_POP:case SOURCE_ARRAY_SHIFT:ok=source_array_remove_call(ctx,node,recipe,value,&shape);break;
     case SOURCE_ARRAY_REVERSE:case SOURCE_ARRAY_UNSHIFT:ok=source_array_reorder_call(ctx,node,recipe,value,&shape);break;
     default:ok=source_array_clear_call(ctx,node,value,&shape);break;
     }

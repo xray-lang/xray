@@ -178,7 +178,7 @@ static bool ctfe_array_opcode(const XrXirFunction *function,const XrXirInstructi
     if (op==XR_XIR_FIXED_ARRAY_NEW || op==XR_XIR_FIXED_ARRAY_GET ||
         op==XR_XIR_FIXED_ARRAY_LEN || op==XR_XIR_FIXED_ARRAY_UPDATE) return true;
     return op==XR_XIR_PLACE_BORROW || op==XR_XIR_RANGE_CHECK || op==XR_XIR_ARRAY_NEW || op==XR_XIR_ARRAY_REPEAT || op==XR_XIR_ARRAY_GET || op==XR_XIR_ARRAY_LEN ||
-        op==XR_XIR_ARRAY_SET || op==XR_XIR_ARRAY_PUSH || op==XR_XIR_ARRAY_CAPACITY ||
+        op==XR_XIR_ARRAY_SET || op==XR_XIR_ARRAY_PUSH || op==XR_XIR_ARRAY_CUT || op==XR_XIR_ARRAY_CAPACITY ||
         op==XR_XIR_ARRAY_WITH_CAPACITY || op==XR_XIR_ARRAY_RESERVE || op==XR_XIR_OBJECT_PLACE || op==XR_XIR_INDEX_PLACE || op==XR_XIR_FIELD_PLACE ||
         ((op==XR_XIR_PLACE_READ || op==XR_XIR_PLACE_WRITE) && !ctfe_names_binding(function,instruction));
 }
@@ -208,6 +208,7 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
         ++vm->instruction;return XR_XIR_CTFE_OK;
     }
     if (op->op==XR_XIR_OBJECT_PLACE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE) { ++vm->instruction;return XR_XIR_CTFE_OK; }
+    if (op->op==XR_XIR_ARRAY_CUT) return ctfe_index_path_step(run,vm,state);
     XrXirValueAdmission admission=ctfe_value_admission(state);
     XrXirValue result={0},receiver={0},receiver_cell={0};XrXirValuePlace place={0};XrXirFaultDetail fault={0};
     XrXirCtfeStatus status=XR_XIR_CTFE_OK;XrXirValueStatus value_status=XR_XIR_VALUE_OK;

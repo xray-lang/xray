@@ -544,17 +544,22 @@ static XrtBoundInlineArray native_inline_array(XrtExec *exec, const XrtValueImag
     return binding;
 }
 
-/* A frame-taking entry runs only inside the receiving activation. A root
- * that holds a failed host handle refuses the work; any other mismatch is a
- * runtime bug. */
-static XrtValueRoot *native_frame_execution(XrtManagedFrame *frame, uint32_t source) {
+/* A place is a slot in a frame of the active root or of a caller that waits
+ * for this step, which no root holds meanwhile, or a field outside frames. */
+static void native_place_check(XrtPlace place) {
+    XRT_PROVEN(!xrt_managed_frame_root(place.frame) || xrt_managed_frame_root(place.frame) ==
+        xrt_native_values_existing_root(xrt_value_root_active()), "a frame belongs to the active root");
+    (void)place;
+}
+/* An entry that takes a place runs only inside the receiving activation. A
+ * root that holds a failed host handle refuses the work; any other mismatch
+ * is a runtime bug. */
+static XrtValueRoot *native_place_execution(XrtPlace place, uint32_t source) {
     XrtValueRoot *owner = xrt_value_root_active();
     XRT_PROVEN(owner && !owner->implicit, "frame values run inside an owned execution");
     XrtManagedStatus admitted = native_values_admit(owner);
     if (admitted != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), admitted, source);
-    XRT_PROVEN(xrt_native_values_existing_root(owner) &&
-        xrt_managed_frame_root(frame) == xrt_native_values_existing_root(owner), "a frame belongs to the active root");
-    (void)frame;
+    native_place_check(place);
     return owner;
 }
 /* The same admission as a status for an entry that reports one: NULL when the
@@ -917,24 +922,21 @@ XRAY_API XrtManagedHeader *xrt_native_array_inline_create(const XrtValueImage *i
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(exec, status, source);
     return made;
 }
+static XrtBoundInlineArray native_inline_place(XrtPlace place, const XrtValueImage *image, uint32_t type,
+    uint32_t source) {
+    native_place_check(place);
+    return native_inline_array(xrt_exec_current(), image, type, source);
+}
 XRAY_API void xrt_native_array_inline_class_append(XrtPlace place,
     const XrtValueImage *image, uint32_t type, XrtManagedHeader *item, uint32_t source) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
-    XRT_PROVEN(root && xrt_managed_frame_root(place.frame) == root, "a place belongs to the active root");
-    (void)root;
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundInlineArray binding = native_inline_array(exec, image, type, source);
+    XrtBoundInlineArray binding = native_inline_place(place, image, type, source);
     XrtManagedStatus status = xrt_array_backing_inline_class_append(place,
         binding.ops, binding.element, item);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 XRAY_API void xrt_native_array_inline_aggregate_append(XrtPlace place,
     const XrtValueImage *image, uint32_t type, const void *row, uint32_t source) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
-    XRT_PROVEN(root && xrt_managed_frame_root(place.frame) == root, "a place belongs to the active root");
-    (void)root;
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundInlineArray binding = native_inline_array(exec, image, type, source);
+    XrtBoundInlineArray binding = native_inline_place(place, image, type, source);
     XrtManagedStatus status = xrt_array_backing_inline_aggregate_append(place,
         binding.ops, binding.element, row);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
@@ -949,22 +951,14 @@ XR_FUNC XR_NORET void xrt_fatal_place_index(const XrtPlace *place, uint32_t sour
 }
 XRAY_API void xrt_native_array_inline_aggregate_set(XrtPlace place,
     const XrtValueImage *image, uint32_t type, int64_t index, const void *row, uint32_t source) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
-    XRT_PROVEN(root && xrt_managed_frame_root(place.frame) == root, "a place belongs to the active root");
-    (void)root;
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundInlineArray binding = native_inline_array(exec, image, type, source);
+    XrtBoundInlineArray binding = native_inline_place(place, image, type, source);
     XrtManagedStatus status = xrt_array_backing_inline_aggregate_set(place, binding.ops, binding.element, index, row);
     if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&place, source, index);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
 XRAY_API void xrt_native_array_inline_nested_set(XrtPlace place,
     const XrtValueImage *image, uint32_t type, int64_t index, XrtManagedHeader *item, uint32_t source) {
-    XrtManagedRoot *root = xrt_native_values_existing_root(xrt_value_root_current(source));
-    XRT_PROVEN(root && xrt_managed_frame_root(place.frame) == root, "a place belongs to the active root");
-    (void)root;
-    XrtExec *exec = xrt_exec_current();
-    XrtBoundInlineArray binding = native_inline_array(exec, image, type, source);
+    XrtBoundInlineArray binding = native_inline_place(place, image, type, source);
     XrtManagedStatus status = xrt_array_backing_inline_nested_set(place, binding.ops, index, item);
     if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&place, source, index);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
@@ -972,7 +966,7 @@ XRAY_API void xrt_native_array_inline_nested_set(XrtPlace place,
 
 static void native_array_json_edit(XrtPlace place, const XrtValueImage *image,
     uint32_t type, const void *row, bool setting, int64_t index, uint32_t source) {
-    XrtValueRoot *owner = native_frame_execution(place.frame, source);
+    XrtValueRoot *owner = native_place_execution(place, source);
     const XrtValueImageType *element = native_image_element(image, type, XRT_VALUE_ARRAY_INLINE);
     XRT_PROVEN(row && element && xrt_value_image_json_scalar_shape(image, (uint32_t)(element - image->types)),
         "a JSON Array edit names a JSON scalar Array type and its row");
@@ -2207,14 +2201,31 @@ XRAY_API void xrt_native_array_update_place(XrtPlace binding, XrtBackingArrayKin
     native_status_failure(status, source_id);
 }
 
+/* What makes an Array of the inline type, or without one of the kind. */
+static XrtManagedStatus native_array_ops(XrtBackingArrayKind kind, const XrtValueImage *image, uint32_t type,
+    uint32_t source_id, XrtManagedOps **ops) {
+    if (type) {
+        *ops = native_inline_array(xrt_exec_current(), image, type, source_id).ops;
+        return XRT_MANAGED_OK;
+    }
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    if (status == XRT_MANAGED_OK) *ops = types->arrays[kind];
+    return status;
+}
+
+XRAY_API void xrt_native_array_cut(XrtPlace binding, XrtBackingArrayKind kind, const XrtValueImage *image,
+    uint32_t type, int64_t start, int64_t count, uint32_t source_id) {
+    XrtManagedOps *ops = NULL;
+    XrtManagedStatus status = native_array_ops(kind, image, type, source_id, &ops);
+    if (status == XRT_MANAGED_OK) status = xrt_array_backing_cut(binding, ops, kind, start, count);
+    native_status_failure(status, source_id);
+}
+
 XRAY_API void xrt_native_array_vacate(XrtPlace binding, const XrtValueImage *image, uint32_t type,
     int64_t index, uint32_t source_id) {
-    const XrtBackingTypes *types = NULL;
     XrtManagedOps *ops = NULL;
-    XrtManagedStatus status = XRT_MANAGED_OK;
-    if (type) ops = native_inline_array(xrt_exec_current(), image, type, source_id).ops;
-    else status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
-    if (types) ops = types->arrays[XRT_BACKING_ARRAY_STRING];
+    XrtManagedStatus status = native_array_ops(XRT_BACKING_ARRAY_STRING, image, type, source_id, &ops);
     if (status == XRT_MANAGED_OK) status = xrt_array_backing_vacate(binding, ops, index);
     if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source_id, index);
     native_status_failure(status, source_id);

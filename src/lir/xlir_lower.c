@@ -480,7 +480,7 @@ static XrLirType lower_cell_type(const Lower *c, XrXirType contents) {
     if (lower_set_type(c, contents)) return XR_LIR_SET_I64_CELL;
     if (lower_map_type(c, contents)) return XR_LIR_MAP_STRING_I64_CELL;
     if (lower_json_map_type(c, contents)) return XR_LIR_MAP_JSON_CELL;
-    if (xr_lir_internal_array_family(lower_array_element(c, contents)) != UINT32_MAX) return XR_LIR_ARRAY_CELL;
+    if (xr_lir_internal_array_element(c->module, lower_array_element(c, contents))) return XR_LIR_ARRAY_CELL;
     return contents == XR_XIR_STRING ? XR_LIR_STRING_CELL :
         contents == XR_XIR_I64 ? XR_LIR_I64_CELL : XR_LIR_TYPE_INVALID;
 }
@@ -1229,7 +1229,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
         case XR_XIR_FIXED_ARRAY_UPDATE:
         case XR_XIR_ARRAY_NEW: case XR_XIR_STRING_COPY_BYTES:
-        case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT:
+        case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_ARRAY_CUT:
         case XR_XIR_SET_NEW: case XR_XIR_SET_ADD:
         case XR_XIR_MAP_NEW: case XR_XIR_MAP_LITERAL: case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX: case XR_XIR_MAP_SET:
         case XR_XIR_HASH_LEN: case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_DELETE: case XR_XIR_HASH_CLEAR:
@@ -1326,7 +1326,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
 static bool lower_empty_error(XrXirType);
 static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
     return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
-        xr_lir_invoke_array_ref_element(lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
+        xr_lir_invoke_array_ref_element(c->module,
+            lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
 }
 
 #include "xlir_lower_class_calls.inc.c"
@@ -3098,8 +3099,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         c->views |= slice_parameter;
         c->string_appends |= lower_type(c, f->parameters[p]) == XR_LIR_STRING_CELL;
         c->arrays |= lower_type(c, f->parameters[p]) == XR_LIR_ARRAY ||
-            lower_type(c, f->parameters[p]) == XR_LIR_ARRAY_CELL ||
-            lower_moved_ref(c, f->parameters[p]) == XR_LIR_ARRAY;
+            lower_type(c, f->parameters[p]) == XR_LIR_ARRAY_CELL;
         c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->parameters[p])) ||
             lower_type(c, f->parameters[p]) == XR_LIR_MAP_STRING_I64_CELL;
         c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL ||

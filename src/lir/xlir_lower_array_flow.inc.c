@@ -45,7 +45,7 @@ static bool lower_array_place_consumer(const Lower *c, const XrXirFunction *f, c
     /* Map edits require their original writable binding. Promoting it would
      * rebuild and retire a temporary Cell at each edit. */
     return a == 0 && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN ||
-        op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_INDEX_PLACE ||
+        op == XR_XIR_ARRAY_SET || xr_xir_op_resizes(op) || op == XR_XIR_INDEX_PLACE ||
         op == XR_XIR_PLACE_READ || op == XR_XIR_PLACE_WRITE || op == XR_XIR_MAP_GET ||
         op == XR_XIR_HASH_LEN || op == XR_XIR_HASH_CONTAINS ||
         op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES || lower_borrows_owner(c, f, operation));
@@ -97,7 +97,6 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             f->promoted_arrays[value] = promotable;
         }
     }
-    lower_moved_ref_promotions(f);
     if (!lower_view_loan_inventory(f)) return false;
     /* Only identity-free uses may remove a Cell. A call or an exclusive view
      * that borrows the binding gets a Cell for that time alone. */
@@ -310,7 +309,7 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
         size_t at = (size_t)b * f->cell_count + cell;
         bool replaces = op->op == XR_XIR_PLACE_WRITE && (!f->holds || !f->holds[at] || !lower_replaces(f, op));
         if (!replaces && !f->define[at]) f->use[at] = 1;
-        if (op->op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op->op) || op->op == XR_XIR_PLACE_WRITE)
+        if (op->op == XR_XIR_ARRAY_SET || xr_xir_op_resizes(op->op) || op->op == XR_XIR_PLACE_WRITE)
             f->define[at] = 1;
     }
 }

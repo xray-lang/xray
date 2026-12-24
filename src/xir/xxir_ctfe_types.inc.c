@@ -279,11 +279,11 @@ static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifac
     }
     if (op->op==XR_XIR_TO_STRING && !ctfe_scalar_type(xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
     bool array_receiver=op->op==XR_XIR_PLACE_BORROW || op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_LEN || op->op==XR_XIR_ARRAY_CAPACITY ||
-        op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_PUSH || op->op==XR_XIR_ARRAY_RESERVE ||
+        op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_PUSH || op->op==XR_XIR_ARRAY_CUT || op->op==XR_XIR_ARRAY_RESERVE ||
         ((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) && !ctfe_names_binding(body,op)) || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_STRUCT_SET;
     uint32_t view=0;
     if (array_receiver && !xr_xir_op_accesses_view(artifact->module.types,body,op,&view)) {
-        const uint32_t *ids=op->op==XR_XIR_ARRAY_SET?&body->operands[op->args[0]]:op->args;
+        const uint32_t *ids=op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_CUT?&body->operands[op->args[0]]:op->args;
         const XrXirTypes *types=artifact->module.types;
         XrXirPlaceKind kind=xr_xir_place_kind(body,ids[0]);
         if ((op->op==XR_XIR_PLACE_BORROW || op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_STRUCT_SET) &&

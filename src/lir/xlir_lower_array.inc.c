@@ -7,8 +7,8 @@
  * xlir_lower_array.inc.c - Closed Array values and binding-preserving mutations
  *
  * KEY CONCEPT:
- *   A place keeps its real binding through argument evaluation. Module writes
- *   use a temporary Cell only at the mutation point, then replace that binding.
+ *   A place keeps its real binding through argument evaluation. An edit goes
+ *   through that binding, also when it belongs to a module or to a caller.
  */
 static XrLirType lower_value_type(const LowerFunction *f, XrLirValue value) {
     return f->owner->module->functions[f->function.id - 1].values[value.id - 1].type;
@@ -26,23 +26,6 @@ static bool lower_array_read(LowerFunction *f, uint32_t b, XrLirValue receiver,
         .source = lower_source(f->owner)};
     *output = (XrLirValue){0};
     return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[b], &read, output));
-}
-
-/* The module slot gives up ARRAY, a snapshot just read from it, so a write
- * through a binding of that snapshot owns the storage alone instead of
- * copying it. The caller stores the result back before any other code runs. */
-static bool lower_array_state_vacate(LowerFunction *f, uint32_t b, XrLirValue state, XrLirType element) {
-    Lower *c = f->owner;
-    XrLirInstruction empty = {.op = XR_LIR_CALL_INTRINSIC, .type = XR_LIR_ARRAY, .source = lower_source(c)};
-    XrLirValue args[2] = {state, {0}};
-    XrLirInstruction write = {.op = XR_LIR_STATE_WRITE, .type = XR_LIR_UNIT,
-        .operands = args, .operand_count = 2, .source = lower_source(c)};
-    XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
-        .operands = &args[1], .operand_count = 1, .source = lower_source(c)};
-    return lower_build(c, xr_lir_array_operation(c->module, element, XR_LIR_ARRAY_OP_NEW, &empty.intrinsic)) &&
-        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &empty, &args[1])) &&
-        lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write)) &&
-        lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
 }
 
 /* A place names a part of an object. What works on the part finds it. */
@@ -134,6 +117,7 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         case XR_XIR_ARRAY_RESERVE: operation = XR_LIR_ARRAY_OP_RESERVE; break;
         case XR_XIR_BYTE_ARRAY_APPEND: operation = XR_LIR_ARRAY_OP_APPEND_BYTES; break;
         case XR_XIR_BYTE_ARRAY_REPEAT: operation = XR_LIR_ARRAY_OP_REPEAT_BYTES; break;
+        case XR_XIR_ARRAY_CUT: operation = XR_LIR_ARRAY_OP_CUT; break;
         case XR_XIR_STRING_COPY_BYTES: operation = XR_LIR_ARRAY_OP_COPY_STRING_BYTES; break;
         case XR_XIR_ARRAY_GET: operation = XR_LIR_ARRAY_OP_GET; break;
         case XR_XIR_ARRAY_SET: operation = XR_LIR_ARRAY_OP_SET; break;
@@ -147,7 +131,8 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
             break;
         default: *handled = false; return true;
     }
-    bool grouped = op->op == XR_XIR_ARRAY_NEW || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_BYTE_ARRAY_REPEAT;
+    bool grouped = op->op == XR_XIR_ARRAY_NEW || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_BYTE_ARRAY_REPEAT ||
+        op->op == XR_XIR_ARRAY_CUT;
     if (grouped && !xr_xir_operand_table_range_valid(f->source, op)) {
         lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked Array operands");
         return false;
@@ -174,20 +159,15 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     uint32_t intrinsic = 0;
     bool mutation = xr_lir_array_binding_update(operation);
     XrLirType element = lower_array_element(c, array);
-    XrLirValue state = {0}, binding = count ? args[0] : (XrLirValue){0};
+    const bool cut = operation == XR_LIR_ARRAY_OP_CUT;
+    XrLirValue binding = count ? args[0] : (XrLirValue){0};
     if (good && !constructor) {
         XrLirType type = lower_value_type(f, args[0]);
-        /* An element without a mutator through a borrowed slot is written in
-         * a local binding whose Array then replaces the slot. */
-        if (type == XR_LIR_STATE_REF && mutation &&
-            xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_REF, operation, &intrinsic) == XR_LIR_UNSUPPORTED &&
-            xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL, operation, &intrinsic) == XR_LIR_OK)
-            state = args[0];
         if (!mutation) good = lower_array_read(f, b, args[0], &args[0]);
-        else if (type == XR_LIR_STATE_REF && !state.id) good = lower_array_borrow(f, b, &args[0]);
-        else if (cell != UINT32_MAX || state.id) {
-            if (type == XR_LIR_ARRAY && cell != UINT32_MAX && xr_lir_array_holdable(element) &&
-                operation != XR_LIR_ARRAY_OP_APPEND_BYTES && operation != XR_LIR_ARRAY_OP_REPEAT_BYTES) {
+        else if (type == XR_LIR_STATE_REF) good = lower_array_borrow(f, b, &args[0]);
+        else if (cell != UINT32_MAX) {
+            if (type == XR_LIR_ARRAY && xr_lir_array_holdable(element) &&
+                operation != XR_LIR_ARRAY_OP_APPEND_BYTES && operation != XR_LIR_ARRAY_OP_REPEAT_BYTES && !cut) {
                 good = lower_array_held_write(f, b, args, count, operation == XR_LIR_ARRAY_OP_PUSH,
                     &f->current[cell]);
                 xr_free(args);
@@ -198,12 +178,11 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
                 .operands = args, .operand_count = 1, .source = lower_source(c)};
             XrLirValue local = {0};
             if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &construct, &local));
-            if (good && (type == XR_LIR_ARRAY || state.id)) {
+            if (good && type == XR_LIR_ARRAY) {
                 XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
                     .operands = args, .operand_count = 1, .source = lower_source(c)};
                 good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
             }
-            if (good && state.id) good = lower_array_state_vacate(f, b, state, element);
             args[0] = local;
         } else if (type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF)
             good = lower_unsupported(c, "Array mutation without a mutable binding");
@@ -223,26 +202,16 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
                 "this Array operation for this element");
         else good = lower_build(c, query);
     }
-    XrLirInstruction call = {.op = XR_LIR_CALL_INTRINSIC, .type = lower_type(c, op->type),
+    XrLirInstruction call = {.op = cut ? XR_LIR_ARRAY_CUT : XR_LIR_CALL_INTRINSIC, .type = lower_type(c, op->type),
         .intrinsic = intrinsic, .operands = args, .operand_count = count, .source = lower_source(c)};
     if (good) good = lower_build(c, call.type == XR_LIR_UNIT
         ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
         : xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
     if (good && !constructor && !mutation) good = lower_snapshot_end(f, b, binding, args[0]);
-    if (good && mutation && (cell != UINT32_MAX || state.id)) {
+    if (good && mutation && cell != UINT32_MAX) {
         XrLirValue updated = {0};
         good = lower_array_read(f, b, args[0], &updated);
-        if (good && state.id) {
-            XrLirValue write_args[] = {state, updated};
-            XrLirInstruction write = {.op = XR_LIR_STATE_WRITE, .type = XR_LIR_UNIT,
-                .operands = write_args, .operand_count = 2, .source = lower_source(c)};
-            good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write));
-            XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
-                .operands = &updated, .operand_count = 1, .source = lower_source(c)};
-            if (good) good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
-        } else if (good) {
-            f->current[cell] = updated;
-        }
+        if (good) f->current[cell] = updated;
         XrLirInstruction drop = {.op = XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
             .operands = args, .operand_count = 1, .source = lower_source(c)};
         if (good) good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));

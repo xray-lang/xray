@@ -185,9 +185,10 @@ static inline uint32_t xr_xir_stored_contents_operands(const XrXirTypes *types, 
         xr_xir_written_contents(types, function, op), op->op);
 }
 
-/* These operations extend the Array their first operand's place names. */
-static inline bool xr_xir_op_appends(XrXirOp op) {
-    return op == XR_XIR_ARRAY_PUSH || op == XR_XIR_BYTE_ARRAY_APPEND || op == XR_XIR_BYTE_ARRAY_REPEAT;
+/* These operations change the length of the Array their first operand's place names. */
+static inline bool xr_xir_op_resizes(XrXirOp op) {
+    return op == XR_XIR_ARRAY_PUSH || op == XR_XIR_BYTE_ARRAY_APPEND || op == XR_XIR_BYTE_ARRAY_REPEAT ||
+        op == XR_XIR_ARRAY_CUT;
 }
 
 /* A view is a loan that a value carries. Whoever holds the value may use it. */
@@ -222,7 +223,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
         op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_RANGE_BORROW)) return XR_XIR_OPERAND_READ;
-    if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_STRUCT_SET ||
+    if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_resizes(op) || op == XR_XIR_STRUCT_SET ||
         op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_INIT || op == XR_XIR_PLACE_BORROW || op == XR_XIR_PLACE_TAKE || op == XR_XIR_STRING_APPEND))
         return XR_XIR_OPERAND_WRITE;
     return XR_XIR_OPERAND_VALUE;
@@ -309,7 +310,7 @@ XR_FUNC uint32_t xir_instruction_operand_count(const XrXirFunction *, const XrXi
 
 static inline bool xr_xir_op_uses_operand_table(XrXirOp op) {
     if (op==XR_XIR_PTR_STORE || op==XR_XIR_PTR_COPY || op==XR_XIR_BYTE_ARRAY_REPEAT ||
-        op==XR_XIR_FIXED_ARRAY_UPDATE) return true;
+        op==XR_XIR_ARRAY_CUT || op==XR_XIR_FIXED_ARRAY_UPDATE) return true;
     if (op == XR_XIR_CALL_INTRINSIC) return true;
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT ||
         op == XR_XIR_PRINT || op == XR_XIR_PHI || op == XR_XIR_CHANNEL_SELECT || op == XR_XIR_FIXED_ARRAY_NEW || op == XR_XIR_ARRAY_NEW || op == XR_XIR_ARRAY_SET ||
@@ -330,7 +331,7 @@ static inline bool xr_xir_operand_table_range_valid(const XrXirFunction *functio
         count > function->operand_count - first || (count ? !function->operands : first != 0)) return false;
     switch (op->op) {
     case XR_XIR_MAP_SET: case XR_XIR_ARRAY_SET: case XR_XIR_STRING_INDEX_OF:
-    case XR_XIR_STRING_REPLACE: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_RANGE_CHECK:
+    case XR_XIR_STRING_REPLACE: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_ARRAY_CUT: case XR_XIR_RANGE_CHECK:
         return count == 3;
     default: return true;
     }

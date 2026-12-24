@@ -176,8 +176,7 @@ XR_FUNC XrLirStatus xr_lir_set_array_shape(XrLirModule *m, XrLirValue value,
     if (!value.id || value.id > f->value_count) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirValueData *v = &f->values[value.id - 1];
     if (!v->parameter || !xr_lir_internal_array_type(v->type) || v->array_element ||
-        !xr_lir_internal_array_carrier(m, v->type, shape->element) ||
-        (v->type != XR_LIR_ARRAY && xr_lir_inline_array_ordinal(m, shape->element)))
+        !xr_lir_internal_array_carrier(m, v->type, shape->element))
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     v->array_element = shape->element;
     return XR_LIR_OK;
@@ -370,8 +369,13 @@ XR_FUNC XrLirStatus xr_lir_array_mutator(const XrLirModule *m, XrLirType element
         *id = append ? m->array_u8_append_bytes[1] : m->array_u8_repeat_bytes[1];
         return *id ? XR_LIR_OK : XR_LIR_UNSUPPORTED;
     }
-    if (receiver == XR_LIR_ARRAY_CELL) return xr_lir_array_operation(m, element, operation, id);
-    if (operation == XR_LIR_ARRAY_OP_VACATE || xr_lir_inline_array_ordinal(m, element)) return XR_LIR_UNSUPPORTED;
+    /* A cut names no row. It fits every binding and every element but a task. */
+    const bool cut = operation == XR_LIR_ARRAY_OP_CUT;
+    const bool shared = receiver == XR_LIR_ARRAY_CELL || xr_lir_array_shared_row(m, element);
+    if (cut ? xr_lir_task_handle(element) : operation == XR_LIR_ARRAY_OP_VACATE && !shared)
+        return XR_LIR_UNSUPPORTED;
+    if (cut) return XR_LIR_OK;
+    if (shared) return xr_lir_array_operation(m, element, operation, id);
     *id = m->array_ref_operations[xr_lir_internal_array_family(element)][(uint32_t)operation - XR_LIR_ARRAY_OP_SET];
     return *id ? XR_LIR_OK : XR_LIR_UNSUPPORTED;
 }

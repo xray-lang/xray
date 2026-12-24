@@ -687,6 +687,10 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_ARRAY_REF_READ: return v->type == XR_LIR_ARRAY && a == XR_LIR_ARRAY_REF;
         case XR_LIR_ARRAY_REF_WRITE:
             return v->type == XR_LIR_UNIT && a == XR_LIR_ARRAY_REF && b == XR_LIR_ARRAY;
+        case XR_LIR_ARRAY_CUT:
+            return v->type == XR_LIR_UNIT && (a == XR_LIR_ARRAY_CELL || a == XR_LIR_ARRAY_REF) && b == XR_LIR_I64 &&
+                f->values[v->operands[2] - 1].type == XR_LIR_I64 &&
+                !xr_lir_task_handle(f->values[v->operands[0] - 1].array_element);
         case XR_LIR_STRING_I64:
             return v->type == XR_LIR_STRING && a == XR_LIR_I64;
         case XR_LIR_STRING_F64:

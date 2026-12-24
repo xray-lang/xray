@@ -49,6 +49,21 @@ export fn reduce<T, U>(xs: Array<T>, callback: fn(acc: move U, item: T) -> U, in
     return acc
 }
 
+export fn pop<T>(xs: ref Array<T>) -> T? {
+    const count = len(xs)
+    if (count == 0) { return null }
+    const last = xs[count - 1]
+    xs.cut(count - 1, 1)
+    return last
+}
+
+export fn shift<T>(xs: ref Array<T>) -> T? {
+    if (len(xs) == 0) { return null }
+    const first = xs[0]
+    xs.cut(0, 1)
+    return first
+}
+
 export fn find<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> T? {
     for (i in 0..len(xs)) {
         const item = xs[i]

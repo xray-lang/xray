@@ -50,7 +50,7 @@ NEGATIVE = [
  ('type','var xs:Array<i8>=[1]\nxs.resize(...(2,"bad"))\n',b'E0352: this value has another type than this place needs'),
  ('readonly','const xs:Array<i64>=[1]\nxs.reverse(...())\n',b'E0353: only a `var`, or a field or element of one, can be changed here'),
  ('ref','var xs:Array<i64>=[1]\nvar n:i64=2\nxs.unshift(ref n)\n',b'E0356: this parameter only reads its argument: pass it without `ref` or `move`'),
- ('unit','var xs:Array<i64>=[1]\nxs.pop(())\n',b'removing the last or first element of an Array takes no arguments'),
+ ('unit','var xs:Array<i64>=[1]\nxs.pop(())\n',b'E0355: too many call arguments'),
  ('entries-arity','const xs:Array<i64>=[1]\nprint(xs.entries(...(1,)))\n',b'E0355: too many call arguments'),
  ('io','fn empty()->(){print(7);return ()}\nfn answer()->i64{var xs:Array<i64>=[1,2];'
   'xs.reverse(...empty());return xs[0]}\nprint(comptime answer())\n',b'`comptime` cannot run this: it only computes from values known while compiling')]
