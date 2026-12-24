@@ -178,7 +178,7 @@
     },
     "stdout": "",
     "stderr": "[Uncaught Panic] E0445: scoped member\n    at {raw_source}:63:5\n",
-    "native_lowering_error": ":19:5: suspending callable requires scalar captures and parameters"
+    "native_lowering_error": ":19:5: suspending callable cannot keep this capture or parameter"
   },
   "wait_release_fatal": {
     "exit": 1,
@@ -187,7 +187,7 @@
     },
     "stdout": "scoped member\nfalse\n",
     "stderr": "[Uncaught Panic] E0445: callback-17-界\n    at {raw_source}:23:13\n",
-    "native_lowering_error": ":19:5: suspending callable requires scalar captures and parameters"
+    "native_lowering_error": ":19:5: suspending callable cannot keep this capture or parameter"
   },
   "wait_release": {
     "exit": 0,
@@ -196,7 +196,7 @@
     },
     "stdout": "scoped member\nfalse\nfalse\nfalse\n1\nfalse\ntrue\n29\nfalse\n",
     "stderr": "",
-    "native_lowering_error": ":19:5: suspending callable requires scalar captures and parameters"
+    "native_lowering_error": ":19:5: suspending callable cannot keep this capture or parameter"
   },
   "sync_once_contends": {
     "exit": 0,
