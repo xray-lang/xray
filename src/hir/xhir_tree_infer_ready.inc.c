@@ -80,7 +80,8 @@ static bool is_grounded(HirTyper *t, XrHirId node) {
         return is_local_name(named->kind) ||
             (named->kind == XR_HIR_DEF_FUNCTION && def_at(t, named->parent)->kind != XR_HIR_DEF_MODULE);
     }
-    case XR_HIR_NODE_OPTIONAL_FORCE: case XR_HIR_NODE_COPY: case XR_HIR_NODE_MOVE: return is_grounded(t, first);
+    case XR_HIR_NODE_OPTIONAL_FORCE: case XR_HIR_NODE_OPTIONAL_SCOPE: case XR_HIR_NODE_OPTIONAL_BIND:
+    case XR_HIR_NODE_COPY: case XR_HIR_NODE_MOVE: return is_grounded(t, first);
     case XR_HIR_NODE_AWAIT:
         return is_grounded(t, first) && xr_hir_pool_is(t->tree, node_at(t, first)->type, XR_XIR_TYPE_TASK);
     case XR_HIR_NODE_UNSAFE: {

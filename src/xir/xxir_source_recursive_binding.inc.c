@@ -47,7 +47,7 @@ static bool source_recursive_binding_scan(SourceNode *node,void *opaque) {
             if(source_text_same(scan->ctx,node,source_parameter_form(scan->ctx, decl.params[i]).name,scan->name))scan->readonly=false;
         break;
     }
-    case XR_HIR_NODE_CALL:case XR_HIR_NODE_OPTIONAL_SCOPE:
+    case XR_HIR_NODE_CALL:
         if(!source_is_call(scan->ctx, node))break;
         for(int i=0;i<source_call_expr_form(scan->ctx, node).arg_count;++i)
             if(source_call_expr_form(scan->ctx, node).arg_accesses && source_call_expr_form(scan->ctx, node).arg_accesses[i]!=XR_CALL_ARG_PLAIN)

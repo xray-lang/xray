@@ -1,0 +1,15 @@
+// An optional call may move its argument, so the argument is gone afterwards also
+// when the receiver was null.
+class Box {
+    names: Array<string>
+    init() { this.names = [] }
+    keep(names: move Array<string>) { this.names = move names }
+}
+
+fn main() {
+    var box: Box? = null
+    var names = ["a"]
+    box?.keep(move names)
+    print(names)
+}
+main()

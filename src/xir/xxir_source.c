@@ -188,6 +188,16 @@ typedef struct SourceLocalHandler {
     XrXirType incoming;
 } SourceLocalHandler;
 
+/* The branches that leave an optional chain because a receiver is null. */
+typedef struct SourceOptionalExit {
+    struct SourceOptionalExit *next;
+    uint32_t branch;
+} SourceOptionalExit;
+typedef struct SourceOptionalScope {
+    struct SourceOptionalScope *outer;
+    SourceOptionalExit *exits;
+} SourceOptionalScope;
+
 typedef struct SourceTryRegion {
     struct SourceTryRegion *parent,*next;
     SourceNode *node;
@@ -329,6 +339,7 @@ typedef struct SourceFunction {
     SourceNode *default_expression;
     SourceErrorContext *error_context;
     SourceLocalHandler *local_handler, *catch_inference_boundary;
+    SourceOptionalScope *optional_scope;
     SourceTryRegion *active_try,*try_regions;
     bool infer_errors, infer_initializer;
     uint32_t unsafe_depth;
@@ -445,7 +456,7 @@ static const char *source_unknown_name(const SourceContext *ctx, const SourceNod
     const XrHirTypeSyntax *written, bool member) {
     if (written) return member ? NULL : source_tree_text(ctx, written->name);
     while (node && (source_is(node, XR_HIR_NODE_CALL) || source_is(node, XR_HIR_NODE_ASSIGN) ||
-            source_is(node, XR_HIR_NODE_UPDATE) || source_is(node, XR_HIR_NODE_OPTIONAL_SCOPE) ||
+            source_is(node, XR_HIR_NODE_UPDATE) ||
             source_is(node, XR_HIR_NODE_AGGREGATE))) node = source_child(ctx, node, 0);
     if (!node) return NULL;
     if (source_is_member(ctx, node)) return source_written_member(ctx, node);
@@ -2783,7 +2794,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
             context.type=xr_xir_nullable_element(&ctx->types,context.type);
         return source_tuple_literal(ctx,node,context,value);
     case XR_HIR_NODE_INDEX:
-        return source_is_link(ctx, node) ? source_optional_chain(ctx, node, value) : source_index_get(ctx, node, value);
+        return source_index_get(ctx, node, value);
     case XR_HIR_NODE_SLICE: return source_slice(ctx,node,context,value);
     case XR_HIR_NODE_RANGE: return source_range_value(ctx,node,value);
     case XR_HIR_NODE_BOOL: case XR_HIR_NODE_STRING: case XR_HIR_NODE_RUNE:
@@ -2804,9 +2815,8 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
         if (source_is_super_call(ctx, node)) return source_class_super(ctx, node, value);
         if (source_is_construction(ctx, node)) return source_construction(ctx, node, context, value);
         return source_call(ctx, node, context, value);
-    case XR_HIR_NODE_OPTIONAL_BIND: return source_optional_chain(ctx, node, value);
-    case XR_HIR_NODE_OPTIONAL_SCOPE:
-        return source_is_call(ctx, node) ? source_call(ctx, node, context, value) : source_optional_chain(ctx, node, value);
+    case XR_HIR_NODE_OPTIONAL_BIND: return source_optional_bind(ctx, node, value);
+    case XR_HIR_NODE_OPTIONAL_SCOPE: return source_optional_scope(ctx, node, value);
     case XR_HIR_NODE_GO: return source_go_call(ctx, node, value);
     case XR_HIR_NODE_AWAIT: return source_task_await(ctx, node, value);
     case XR_HIR_NODE_SPECIALIZE: return source_explicit_reference(ctx, node, context, value);
@@ -2821,8 +2831,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
     case XR_HIR_NODE_OPTIONAL_FORCE: return source_force_unwrap(ctx, node, value);
     case XR_HIR_NODE_FIELD: case XR_HIR_NODE_REFERENCE:
         if (source_is_name(node)) return source_name_value(ctx, node, context, value);
-        return source_is_link(ctx, node) ? source_optional_chain(ctx, node, value) :
-            source_member_expression(ctx, node, context, value);
+        return source_member_expression(ctx, node, context, value);
     case XR_HIR_NODE_THIS: case XR_HIR_NODE_NAME: return source_name_value(ctx, node, context, value);
     default: return source_fail_syntax(ctx, node, "expression");
     }
