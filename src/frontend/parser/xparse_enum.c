@@ -105,7 +105,7 @@ static void parse_enum_variant_fields(Parser *parser, char ***out_names,
     *out_count = count;
 }
 
-static bool enum_name_starts_method(Parser *parser) {
+static bool enum_name_heads_method(Parser *parser) {
     if (!xr_parser_healthy(parser)) return false;
     if (!parser || !xr_parser_check(parser, TK_NAME))
         return false;
@@ -149,6 +149,16 @@ static bool enum_name_starts_method(Parser *parser) {
         xr_parser_stream_restore(parser, &saved);
         if (!xr_parser_healthy(parser)) return false;
     } while (0);
+    return is_method;
+}
+
+/* The tokens looked at here are read again. A mistake in them is reported then, and
+ * must not start a recovery while the parser still stands before them. */
+static bool enum_name_starts_method(Parser *parser) {
+    int panic_mode = parser->panic_mode;
+    parser->panic_mode = 1;
+    bool is_method = enum_name_heads_method(parser);
+    parser->panic_mode = panic_mode;
     return is_method;
 }
 

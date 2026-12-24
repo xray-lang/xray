@@ -766,6 +766,33 @@ TEST(rejected_operator_ends_its_expression) {
     teardown();
 }
 
+TEST(enum_lookahead_leaves_a_lexical_error_to_the_reader) {
+    // The name before the bad token was looked at again and again from the same place.
+    static const char *const sources[] = {
+        "enum C { A, ) x` }\nvar after = 2\n",
+        "enum C { A, B, x` }\nvar after = 2\n",
+    };
+    setup();
+    for (size_t i = 0; i < sizeof(sources) / sizeof(sources[0]); ++i) {
+        Parser parser;
+        DiagSink sink;
+        XrArena *arena = NULL;
+        AstNode *ast = parse_recoverable(sources[i], &parser, &sink, 0, &arena);
+        ASSERT_NOT_NULL(ast);
+        ASSERT_EQ_INT(parser.had_error, 1);
+        ASSERT_TRUE(sink.count <= 2);
+        int lexical = 0;
+        for (int r = 0; r < sink.count; ++r)
+            lexical += strstr(sink.records[r].message, "Backtick") != NULL;
+        ASSERT_EQ_INT(lexical, 1);
+        AstNode *after = ast->as.program.statements[ast->as.program.count - 1];
+        ASSERT_EQ_INT(after->type, AST_VAR_DECL);
+        ASSERT_STR_EQ(after->as.var_decl.name, "after");
+        release_arena(arena);
+    }
+    teardown();
+}
+
 TEST(null_parser_returns_null_safely) {
     // NULL-safety: xr_parse_recoverable with NULL parser must NOT
     // crash. Callers (e.g. fuzz harness) rely on this for early-
@@ -802,5 +829,6 @@ RUN_TEST(removed_oop_member_modifier_drops_invalid_member);
 RUN_TEST(removed_top_level_oop_modifier_drops_invalid_class);
 RUN_TEST(malformed_namespace_struct_literal_does_not_invent_field_or_hide_sibling);
 RUN_TEST(rejected_operator_ends_its_expression);
+RUN_TEST(enum_lookahead_leaves_a_lexical_error_to_the_reader);
 RUN_TEST(null_parser_returns_null_safely);
 TEST_MAIN_END()
