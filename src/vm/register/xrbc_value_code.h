@@ -326,9 +326,9 @@ static inline const uint32_t *rbc_value_arguments(const XrRbcValueCode *code,
     return access.count ? code->arguments + access.first : NULL;
 }
 
-/* A plain local owner of one Header: a String or container value in its own
- * Frame home, reached directly rather than through a binding, formal, borrow,
- * literal cache or view. The generic path re-derives
+/* A plain local owner of one Header: a String, container, class or channel
+ * endpoint in its own Frame home, reached directly rather than through a
+ * binding, formal, borrow, literal cache or view. The generic path re-derives
  * exactly these facts on every execution; a specialized word relies on them. */
 static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHomes *homes = code->homes;
@@ -344,8 +344,10 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
         code->locations[value].kind != XR_RBC_VALUE_NOWHERE || (homes->bindings && homes->bindings[value].type))
         return false;
     XrtValueKind kind = image->types[home->type - 1].kind;
-    return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_SET_I64;
+    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_SET_I64 ||
+        xrt_value_kind_is_array(kind) || xrt_value_kind_is_scalar_map(kind) ||
+        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD ||
+        xrt_value_kind_is_channel_endpoint(kind);
 }
 /* A member of the landing chain: one Array, String or Map Header that stays
  * in the caller's result landing for the whole call. Owner words reach it through the landing
@@ -363,9 +365,9 @@ static inline bool rbc_value_landing_owner(const XrtValueImage *image, const XrR
             image->types[home->type - 1].kind == XRT_VALUE_STRING ||
             image->types[home->type - 1].kind == XRT_VALUE_MAP_STRING_I64);
 }
-/* A borrowed formal that an owner call fills from a plain local owner of its
- * caller: owner reads use the caller's owner field while this activation
- * runs, and an activation entered any other way takes the generic step. */
+/* A borrowed formal of one Header. A call records the owner field behind it
+ * when some activation's Frame holds that field, and owner reads use the field
+ * while this activation runs; without one the read takes the generic step. */
 static inline bool rbc_value_header_formal(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHomes *homes = code->homes;
     if (!image || !image->types || !homes || !homes->values || !code->locations || !code->parameters || !value ||
@@ -584,9 +586,11 @@ static inline bool rbc_value_scalar_formal(const XrRbcValueCode *code, uint32_t 
 static inline bool rbc_value_adopted_formal(const XrRbcValueCode *code, uint32_t p) {
     return code->adopted_formals && p < code->parameter_count && code->adopted_formals[p];
 }
-/* A direct call whose every argument is a plain scalar for a scalar formal or
- * a plain local owner its callee borrows through an owner formal of the same
- * type. Its callee description is the only fact outside the caller's code. */
+/* A direct call whose every argument is a plain scalar for a scalar formal, or
+ * for an owner formal of the same type that its callee borrows, a plain local
+ * owner or a borrowed formal of the caller. A landing formal takes over its
+ * argument, which a borrowed formal cannot give. Its callee description is the
+ * only fact outside the caller's code. */
 static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcValueCode *code,
     const XrRbcValueCode *callee, XrRbcValueAccess access) {
     if (access.operation != XR_RBC_VALUE_CALL || access.source || access.other || !callee || !callee->locations ||
@@ -604,9 +608,10 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
         if (!formals || !formals->values || to > formals->value_count ||
             (formals->bindings && formals->bindings[to].type)) return false;
         const XrLirValueHome *formal = &formals->values[to];
-        if (!rbc_value_header_owner(image, code, from) || !formal->type || formal->type != code->homes->values[from].type ||
-            formal->parameter != p + 1 || !formal->owner_count || formal->borrow_source)
-            return false;
+        if (!rbc_value_header_owner(image, code, from) &&
+            (formals->landing_parameter == p + 1 || !rbc_value_header_formal(image, code, from))) return false;
+        if (!formal->type || formal->type != code->homes->values[from].type ||
+            formal->parameter != p + 1 || !formal->owner_count || formal->borrow_source) return false;
     }
     return true;
 }
