@@ -1,0 +1,38 @@
+// A call borrows a part of a record or an Array that a class field holds, and each way out puts it back.
+enum Bad { No }
+struct Point { x: i64; y: i64 }
+struct Head { names: Array<string>; name: string; n: i64; best: string? }
+struct Body { points: Array<Point>; head: Head; rows: Array<Head>; seen: Map<string, i64> }
+fn head() -> Head { return Head{names: ["a"], name: "n", n: 1, best: null} }
+fn body() -> Body { return Body{points: [Point{x: 1, y: 2}], head: head(), rows: [head()], seen: {}} }
+class Box {
+    head: Head
+    body: Body
+    init() { this.head = head(); this.body = body() }
+    inside() { grow(ref this.head.name); move(ref this.body.points) }
+}
+fn grow(s: ref string) { s += "x" }
+fn add(a: ref Array<string>) { a.push("b") }
+fn move(a: ref Array<Point>) { a.push(Point{x: 3, y: 4}) }
+fn choose(s: ref string?) { s = "o" }
+fn put(m: ref Map<string, i64>) { m["k"] = 1 }
+fn both(s: ref string, a: ref Array<string>) { s += "y"; a.push("c") }
+fn mix(s: ref string, n: ref i64) { s += "m"; n += 5 }
+fn fail(s: ref string) throws(Bad) { s += "+"; throw Bad.No }
+fn thrown(b: Box) { try { fail(ref b.head.name) } catch (e) { print("bad", b.head.name) } }
+
+const b = Box()
+const old = b.head
+grow(ref b.head.name)
+add(ref b.head.names)
+both(ref b.head.name, ref b.head.names)
+mix(ref b.head.name, ref b.head.n)
+choose(ref b.head.best)
+grow(ref b.body.head.name)
+grow(ref b.body.rows[0].name)
+put(ref b.body.seen)
+b.inside()
+thrown(b)
+print(b.head.name, b.head.names, b.head.n, b.head.best ?? "none")
+print(b.body.head.name, b.body.rows[0].name, len(b.body.seen), len(b.body.points))
+print(old.name, old.names, old.n)
