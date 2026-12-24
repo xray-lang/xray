@@ -397,7 +397,7 @@ static bool view_loan_terminal(XirViewLoanTransport *a, uint32_t id, const XirVi
     if (reference.value >= physical) {a->status=XR_XIR_UNRESOLVED;return false;}
     XrXirType type=xr_xir_operand_type(function,reference.value);
     /* A binding is storage, not a value of the type it holds. */
-    bool binding=xr_xir_place_kind(function,reference.value)==XR_XIR_PLACE_LOCAL;
+    bool binding=xr_xir_place_is_binding(xr_xir_place_kind(function,reference.value));
     bool borrowed=view_loan_borrowed(a,type),callable=!binding && xr_xir_type_is_callable(a->module->types,type);
     if (borrowed &&
         (reference.function != demand->function || reference.environment != XIR_EXECUTION_CURRENT_ENVIRONMENT)) {

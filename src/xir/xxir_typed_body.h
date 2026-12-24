@@ -91,7 +91,7 @@ typedef struct XrXirTypedBindingUseInput {
 } XrXirTypedBindingUseInput;
 typedef enum XrXirTypedBindingRoute {
     XR_XIR_TYPED_BINDING_DIRECT,XR_XIR_TYPED_BINDING_UNIT,XR_XIR_TYPED_BINDING_LOCAL_ROOT,
-    XR_XIR_TYPED_BINDING_SLOT_VALUE,XR_XIR_TYPED_BINDING_SLOT_CELL
+    XR_XIR_TYPED_BINDING_SLOT_ROOT
 } XrXirTypedBindingRoute;
 typedef struct XrXirTypedBindingAction {
     XrXirTypedBodyUse use;

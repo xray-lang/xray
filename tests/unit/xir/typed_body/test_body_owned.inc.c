@@ -52,7 +52,7 @@ static void declaration_owners(void) {
     XrXirTypedBodyAction action;CHECK(xr_xir_typed_body_consume(body,initialization.use,&action)==XR_XIR_OK&&action.target==XR_XIR_I64);
     CHECK(xr_xir_typed_body_emit(body,initialization.use,XR_XIR_I64,20)==XR_XIR_OK);
     XrXirTypedBodyProjection projection={.function=0,.instruction=0,.block=0,.value=20,.source_value=20,.type=XR_XIR_I64,
-        .operation=XR_XIR_SLOT_LOAD,.has_instruction=true,.has_value=true};
+        .operation=XR_XIR_SLOT_PLACE,.has_instruction=true,.has_value=true};
     CHECK(xr_xir_typed_body_project(body,initialization.use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
     projection.operation=XR_XIR_LOCAL_NEW;CHECK(xr_xir_typed_body_project(body,initialization.use,&projection,NULL,NULL)==XR_XIR_OK);
     use.kind=XR_XIR_TYPED_BINDING_READ;use.value=XR_XIR_UNIT;use.scope=sibling;

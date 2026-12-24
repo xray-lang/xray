@@ -9,10 +9,7 @@
 static bool source_binding_reader_body(SourceContext *ctx,const SourceName *symbol) {
     SourceValue value={.id=UINT32_MAX,.type=XR_XIR_UNIT,.place={0}};
     if(symbol->kind!=SOURCE_UNIT_SLOT || symbol->mutable) {
-        XrXirType physical=ctx->slots[symbol->index].type;
-        if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SLOT_LOAD,physical,{0},{0},symbol->index,{0}},&value))return false;
-        if(symbol->mutable && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,symbol->type,
-            {value.id,0},{0},0,{0}},&value))return false;
+        if(!source_slot_read(ctx,symbol->index,&value))return false;
     }
     if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,
         {value.type==XR_XIR_UNIT ? 0 : value.id,0},{0},0,{0}},NULL))return false;
@@ -43,15 +40,15 @@ static bool source_binding_accessor(SourceContext *ctx,const SourceName *symbol,
     ctx->bodies[function].module=root;ctx->bodies[function].refines_result=true;
     ctx->identities[function]=(XrXirFunctionIdentity){.module=root,.exported=1,.promises=XR_XIR_FUNCTION_NO_SUSPEND};
     if(push) {
-        SourceValue cell={0};XrXirType physical=ctx->slots[symbol->index].type;
-        if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SLOT_LOAD,physical,{0},{0},symbol->index,{0}},&cell) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,{cell.id,0},{0},0,{0}},NULL) ||
+        SourceValue binding={0};
+        if(!source_slot_root(ctx,symbol->index,&binding) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,{binding.id,0},{0},0,{0}},NULL) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;
         ctx->returned=true;if(!finish_body(ctx))return false;
     } else if(write) {
-        SourceValue cell={0};XrXirType physical=ctx->slots[symbol->index].type;
-        if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SLOT_LOAD,physical,{0},{0},symbol->index,{0}},&cell) ||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{cell.id,0},{0},0,{0}},NULL) ||
+        SourceValue binding={0};
+        if(!source_slot_root(ctx,symbol->index,&binding) ||
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{binding.id,0},{0},0,{0}},NULL) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;
         ctx->returned=true;if(!finish_body(ctx))return false;
     } else if(!source_binding_reader_body(ctx,symbol))return false;

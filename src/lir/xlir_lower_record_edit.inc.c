@@ -13,7 +13,7 @@ static XrXirType lower_record_binding(const Lower *c, const XrXirFunction *f, ui
     if (!xr_xir_type_is_struct(types, type)) return XR_XIR_UNIT;
     if (lower_moved_ref_formal(c, f, value)) return type;
     const XrXirInstruction *binding = lower_place_definition(f, value);
-    return binding && (binding->op == XR_XIR_LOCAL_NEW || binding->op == XR_XIR_SLOT_LOAD) ? type : XR_XIR_UNIT;
+    return binding && (binding->op == XR_XIR_LOCAL_NEW || binding->op == XR_XIR_SLOT_PLACE) ? type : XR_XIR_UNIT;
 }
 
 static bool lower_record_place(const Lower *c, const XrXirFunction *f, uint32_t value) {
@@ -88,7 +88,7 @@ static bool lower_record_edit_read(LowerFunction *f, uint32_t block, uint32_t ro
         *record = f->current[cell];
         return record->id || lower_unsupported(c, "uninitialized record binding");
     }
-    if (lower_module_cell(c, c->function, root) == UINT32_MAX)
+    if (lower_module_slot(c, c->function, root) == UINT32_MAX)
         return lower_unsupported(c, "record field requires a local or module binding");
     if (!lower_value(f, root, reference)) return false;
     XrLirInstruction read = {.op=XR_LIR_STATE_READ,.type=lower_type(c,xr_xir_place_type(c->source->types,f->source,root)),

@@ -72,8 +72,8 @@ static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instru
 /* The copy at I stands right in front of the new binding that keeps it. */
 static bool lower_copies_into_binding(const XrXirFunction *f, uint32_t i) {
     const XrXirInstruction *op = &f->instructions[i];
-    return op->op == XR_XIR_COPY && i + 1 < f->instruction_count && op[1].op == XR_XIR_LOCAL_NEW &&
-        op[1].args[0] == f->parameter_count + i && op->type == xr_xir_operand_type(f, op->args[0]);
+    return op->op == XR_XIR_COPY && i + 1 < f->instruction_count && xr_xir_op_starts_binding(op[1].op) &&
+        op[1].args[op[1].op == XR_XIR_PLACE_INIT] == f->parameter_count + i && op->type == xr_xir_operand_type(f, op->args[0]);
 }
 /* Owner elision joins such a copy with its binding when the owner has no
  * identity. For any other owner the two are one store here, which holds a
@@ -190,7 +190,7 @@ static bool lower_declare_consuming(Lower *c, uint32_t index) {
 
 static bool lower_store_takes(const LowerFunction *f, const XrXirInstruction *op) {
     uint32_t at = (uint32_t)(op - f->source->instructions);
-    return op->op == XR_XIR_LOCAL_NEW && !(at && lower_stores_copy(f->owner, f->source, at - 1));
+    return xr_xir_op_starts_binding(op->op) && !(at && lower_stores_copy(f->owner, f->source, at - 1));
 }
 
 /* Where the owner of VALUE stands: its own name, or the state that carries it
@@ -200,6 +200,11 @@ static bool lower_store_takes(const LowerFunction *f, const XrXirInstruction *op
 static XrLirValue *lower_owner_slot(LowerFunction *f, uint32_t value) {
     uint32_t state = f->array_values ? f->array_values[value] : UINT32_MAX;
     return state == UINT32_MAX ? &f->values[value] : &f->current[state];
+}
+
+/* No owner stands behind a function value of static storage or of a caller. */
+static bool lower_unowned_function(const LowerFunction *f, XrLirValue value) {
+    return xr_lir_function_owner_type(f->owner->module, lower_value_type(f, value)) && lower_unowned_value(f, value);
 }
 
 /* VALUE leaves its binding, and the owner goes with it. Renaming emits
@@ -212,7 +217,7 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
     if (!lower_value(f, value, &source)) return false;
     *owner = source;
     if (!lower_managed_type(c, lower_value_type(f, source))) return true;
-    if (xr_lir_function_owner_type(c->module, lower_value_type(f, source)) && lower_unowned_value(f, source))
+    if (lower_unowned_function(f, source))
         return lower_frame_closure(f, source) ||
             (lower_managed_copy(f, b, source, owner) && lower_fail_runtime_forward(f, b, owner, 1));
     /* A Task handle keeps the value of its constructor under every name. */
@@ -232,12 +237,14 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
  * reference of its own, so a taken owner is released right after the store. */
 static bool lower_stored_owner(LowerFunction *f, uint32_t b, const XrXirInstruction *op, uint32_t a,
     XrLirValue *value) {
-    return lower_store_takes(f, op) ? lower_taken_owner(f, b, op->args[a], value) :
-        lower_value(f, op->args[a], value);
+    if (!lower_value(f, op->args[a], value)) return false;
+    return !lower_store_takes(f, op) || lower_unowned_function(f, *value) ||
+        lower_taken_owner(f, b, op->args[a], value);
 }
 static bool lower_stored_release(LowerFunction *f, uint32_t b, const XrXirInstruction *op, XrLirValue value) {
     Lower *c = f->owner;
-    if (!lower_store_takes(f, op) || !value.id || !lower_managed_type(c, lower_value_type(f, value))) return true;
+    if (!lower_store_takes(f, op) || !value.id || !lower_managed_type(c, lower_value_type(f, value)) ||
+        lower_unowned_function(f, value)) return true;
     XrLirInstruction drop = {.op = lower_drop_operation(lower_value_type(f, value)), .type = XR_LIR_UNIT,
         .operands = &value, .operand_count = 1, .source = lower_source(c)};
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
@@ -266,7 +273,7 @@ static bool lower_ends_here(LowerFunction *f, uint32_t b, uint32_t i, uint32_t v
 static bool lower_same_value(LowerFunction *f, uint32_t b, uint32_t i, uint32_t value, XrLirValue owner, uint32_t result) {
     XrLirType type = lower_value_type(f, owner);
     if (!lower_ends_here(f, b, i, value, owner) && lower_managed_type(f->owner, type) &&
-        !(xr_lir_function_owner_type(f->owner->module, type) && lower_unowned_value(f, owner))) return false;
+        !lower_unowned_function(f, owner)) return false;
     f->values[result] = owner;
     return true;
 }

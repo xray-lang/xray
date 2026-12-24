@@ -1102,9 +1102,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = i->op == XR_LIR_STATE_READ ? XR_RBC_VALUE_STATE_READ : XR_RBC_VALUE_STATE_WRITE;
         break;
     }
-    case XR_LIR_STATE_GROUP_INITIALIZE:
-        access.operation = XR_RBC_VALUE_STATE_GROUP_INITIALIZE; access.index = (uint32_t)i->bits;
-        break;
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_INITIALIZE:
         if (!rbc_lir_value_string_slot(c,i->bits)) return true;
         access.operation = i->op == XR_LIR_STATE_CONSTRUCT ? XR_RBC_VALUE_STATE_CONSTRUCT : XR_RBC_VALUE_STATE_INITIALIZE;

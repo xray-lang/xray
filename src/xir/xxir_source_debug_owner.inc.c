@@ -55,8 +55,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_debug_copy(XrXirSourceSnapsho
         if (declaration->kind!=XR_XIR_SOURCE_BINDING || declaration->parent || !declaration->type.known ||
             declaration->range.module>=snapshot->view.module_count || slot->module>=module->declarations->module_count ||
             slot->mutable>1 || declaration->mutable!=!!slot->mutable ||
-            declaration->type.type!=(slot->mutable ? xr_xir_cell_element(module->types,slot->type) : slot->type) ||
-            (slot->mutable && !xr_xir_type_is_cell(module->types,slot->type))) return XR_XIR_BAD_STRUCTURE;
+            declaration->type.type!=slot->type) return XR_XIR_BAD_STRUCTURE;
         const XrXirSourceModule *owner=&module->declarations->modules[slot->module];
         const char *identity=snapshot->view.modules[declaration->range.module].identity;
         size_t bytes=query_length(&copy,identity);

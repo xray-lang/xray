@@ -140,8 +140,7 @@ static uint64_t mix_instruction(MeaningDump *d, uint64_t hash, uint32_t function
         }
         break;
     }
-    case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_INIT: case XR_XIR_SLOT_STORE: case XR_XIR_SLOT_PLACE:
-    case XR_XIR_SLOT_GROUP_INIT:
+    case XR_XIR_SLOT_PLACE:
         hash = mix_slot(d, hash, (uint32_t)op->immediate);
         numbered = false;
         break;

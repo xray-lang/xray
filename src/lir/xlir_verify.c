@@ -1107,7 +1107,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_CLASS_SCALAR_WRITE && v->op != XR_LIR_CLASS_STRING_WRITE &&
         v->op != XR_LIR_CLASS_ARRAY_SHIFT_I64 && v->op != XR_LIR_CLASS_ARRAY_WRITE && v->op != XR_LIR_CLASS_ARRAY_PUSH && v->op != XR_LIR_CLASS_ARRAY_REPEAT_BYTES &&
         v->op != XR_LIR_CLASS_ARRAY_SET &&
-        v->op != XR_LIR_STATE_GROUP_INITIALIZE && v->op != XR_LIR_SLICE_CLEANUP &&
+        v->op != XR_LIR_SLICE_CLEANUP &&
         v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE && v->op != XR_LIR_TASK_POLL &&
@@ -1591,8 +1591,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             d->status = XR_LIR_UNSUPPORTED;
         return XR_LIR_UNSUPPORTED;
     }
-    if (((v->op >= XR_LIR_MODULE_BEGIN && v->op <= XR_LIR_STATE_WRITE) ||
-         v->op == XR_LIR_STATE_GROUP_INITIALIZE) ? !lir_state_instruction_types(m, f, v) :
+    if (v->op >= XR_LIR_MODULE_BEGIN && v->op <= XR_LIR_STATE_WRITE ? !lir_state_instruction_types(m, f, v) :
         !lir_scalar_instruction_types(m, f, v))
         goto invalid;
     if (!xr_lir_internal_array_instruction(m, f, v)) goto invalid;

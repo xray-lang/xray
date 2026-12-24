@@ -36,10 +36,6 @@ static bool move_call_parameter(const XrXirModule *module,const XrXirFunction *f
 static bool move_releases_binding(const XrXirModule *module,const XrXirFunction *function,const XrXirInstruction *op) {
     return op->op==XR_XIR_RELEASE&&xr_xir_is_root(module->types,function,op->args[0]);
 }
-/* A reference to a whole binding counts where it is used, not where it is made. */
-static bool move_borrows(const XrXirFunction *function,const XrXirInstruction *op) {
-    return op->op==XR_XIR_PLACE_BORROW&&xr_xir_place_kind(function,op->args[0])==XR_XIR_PLACE_LOCAL;
-}
 /* What a value of this type owns. The answers last as long as the context. */
 static XrXirStatus move_kinds(VerifyContext *context) {
     XrXirStatus status=XR_XIR_OK;uint32_t count=context->module->types?context->module->types->count:0;
@@ -50,22 +46,23 @@ static XrXirStatus move_kinds(VerifyContext *context) {
 }
 /* A new binding takes the owner that it starts with. A scalar has none, and a
  * view leaves it where it is. */
-static bool move_binds(VerifyContext *context,const XrXirInstruction *op) {
-    if(op->op!=XR_XIR_LOCAL_NEW)return false;
+static bool move_binds(VerifyContext *context,const XrXirFunction *function,const XrXirInstruction *op,uint32_t argument) {
+    if(!xr_xir_op_starts_binding(op->op)||argument!=(op->op==XR_XIR_PLACE_INIT?1u:0u))return false;
     const XrXirTypes *types=context->module->types;XrXirOwnerKind kind;
-    if(!context->owner_work||!xr_xir_type_node(types,op->type))kind=xr_xir_type_owner_kind(types,op->type,context->owner_work);
+    XrXirType type=xr_xir_operand_type(function,op->args[argument]);
+    if(!context->owner_work||!xr_xir_type_node(types,type))kind=xr_xir_type_owner_kind(types,type,context->owner_work);
     else {
         uint8_t *known=(uint8_t *)(context->owner_work+(size_t)3*types->count)+
-            ((uint32_t)op->type-XR_XIR_CONSTRUCTED_TYPE_BASE);
-        if(!*known)*known=(uint8_t)(1+xr_xir_type_owner_kind(types,op->type,context->owner_work));
+            ((uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE);
+        if(!*known)*known=(uint8_t)(1+xr_xir_type_owner_kind(types,type,context->owner_work));
         kind=(XrXirOwnerKind)(*known-1);
     }
     return kind==XR_XIR_OWNER_STORAGE||kind==XR_XIR_OWNER_IDENTITY;
 }
 static bool move_consumes(VerifyContext *context,const XrXirFunction *function,
     const XrXirInstruction *op,uint32_t argument) {
-    return (!argument&&(op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_VALUE_TAKE||move_binds(context,op)||
-            move_releases_binding(context->module,function,op)))||
+    return (!argument&&(op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_VALUE_TAKE||
+            move_releases_binding(context->module,function,op)))||move_binds(context,function,op,argument)||
         move_call_parameter(context->module,function,op,argument);
 }
 static uint8_t move_after(const InitializationNode *node,uint32_t value,bool cell,
@@ -120,10 +117,10 @@ static void move_aliases(const XrXirModule *module,const XrXirFunction *function
                 if((aliases[owner]|stored)!=aliases[owner]){aliases[owner]|=stored;changed=true;}
             }
             XrXirPlaceKind place=xr_xir_place_kind(function,destination);
-            if(place!=XR_XIR_PLACE_NONE&&place!=XR_XIR_PLACE_LOCAL)bits=bits?1u:0u;
+            if(place!=XR_XIR_PLACE_NONE&&!xr_xir_place_is_binding(place))bits=bits?1u:0u;
             else if(op->type==XR_XIR_UNIT||op->type==XR_XIR_STRING||scalar(op->type))bits=0;
             else if(xr_xir_op_reads_binding(function,op)||op->op==XR_XIR_PLACE_TAKE)bits&=2u;
-            else if(!move_borrows(function,op)&&op->op!=XR_XIR_COPY&&op->op!=XR_XIR_OWNED_RETAIN&&op->op!=XR_XIR_VALUE_TAKE&&
+            else if(!xr_xir_op_borrows_binding(function,op)&&op->op!=XR_XIR_COPY&&op->op!=XR_XIR_OWNED_RETAIN&&op->op!=XR_XIR_VALUE_TAKE&&
                 op->op!=XR_XIR_PHI&&bits)bits=2;
             if((aliases[destination]|bits)!=aliases[destination]){aliases[destination]|=bits;changed=true;}
         }
@@ -221,7 +218,7 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
     for(uint32_t n=0;n<graph->node_count;++n) {
         const InitializationNode *node=&graph->nodes[n];const XrXirInstruction *op=node->op;
         /* A release of what is perhaps held asks nothing of the ways to it. */
-        if(!op||(op->op==XR_XIR_RELEASE&&op->immediate)||move_borrows(function,op))continue;
+        if(!op||(op->op==XR_XIR_RELEASE&&op->immediate)||xr_xir_op_borrows_binding(function,op))continue;
         context->location.instruction=node->instruction;context->location.block=node->block;
         bool write=cell&&xr_xir_op_writes_binding(function,op);
         bool executing=op->op==XR_XIR_CALL||op->op==XR_XIR_INVOKE||op->op==XR_XIR_CALL_INDIRECT||
@@ -288,7 +285,7 @@ static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits
         while(i-function->blocks[block].first>=function->blocks[block].count)++block;
         const XrXirInstruction *op=&function->instructions[i];uint32_t count=operand_count(function,op,context->module);
         for(uint32_t a=0;a<count&&status==XR_XIR_OK;++a) {
-            if(op->op==XR_XIR_LOCAL_NEW&&(status=move_kinds(context))!=XR_XIR_OK)break;
+            if(xr_xir_op_starts_binding(op->op)&&(status=move_kinds(context))!=XR_XIR_OK)break;
             if(!move_consumes(context,function,op,a)||op->op==XR_XIR_RELEASE)continue;
             uint32_t value=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
             bool cell=op->op==XR_XIR_PLACE_TAKE;

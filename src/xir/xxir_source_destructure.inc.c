@@ -148,21 +148,15 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
     if (!source_destructure_project(ctx,node,source_destructure_decl_form(ctx, node).pattern,initial,&plan,0)) return false;
     if (plan.next!=plan.count)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding inventory is incomplete");
-    uint32_t first_slot=0,payloads=0;
-    SourceValue *compact=top && plan.count ? source_recipe_storage(ctx,plan.count,sizeof(*compact)) : NULL;
-    if (top && plan.count && !compact) return false;
     for (uint32_t i=0;i<plan.count;++i) {
         SourceDestructureField *field=&plan.fields[i];
         if (top) {
             field->symbol=find_name(ctx,ctx->names[ctx->module],source_destructure_form(ctx, field->pattern).as.identifier.name);
-            if (!field->symbol || field->symbol->kind!=SOURCE_SLOT || field->symbol->node!=node ||
-                (i && field->symbol->index!=first_slot+i))
+            if (!field->symbol || field->symbol->kind!=SOURCE_SLOT || field->symbol->node!=node)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"module product binding slot inventory mismatch");
-            if (!i) first_slot=field->symbol->index;
             field->symbol->inferred=true;
             if (!source_root_join_record(ctx,&field->value) ||
-                !source_binding_prepare(ctx,field->symbol,&field->value)) return false;
-            if (field->value.type!=XR_XIR_UNIT) compact[payloads++]=field->value;
+                !source_binding_initialize(ctx,field->symbol,&field->value)) return false;
             continue;
         }
         field->symbol=source_alloc(ctx,1,sizeof(*field->symbol));
@@ -185,12 +179,7 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         if(!source_hir_binding_emitted(ctx,&initialization,&field->value,before))return false;
         field->symbol->index=initialization.route==XR_XIR_TYPED_BINDING_UNIT?UINT32_MAX:field->value.id;
     }
-    if (top) {
-        if (!plan.count) return true;
-        uint64_t packed=((uint64_t)first_slot<<32)|plan.count;
-        return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_SLOT_GROUP_INIT,XR_XIR_UNIT,
-            {0},{0},(int64_t)packed,{0}},compact,payloads,NULL);
-    }
+    if (top) return true;
     for (uint32_t i=0;i<plan.count;++i) {
         SourceDestructureField *field=&plan.fields[i];
         field->symbol->next=ctx->locals;ctx->locals=field->symbol;

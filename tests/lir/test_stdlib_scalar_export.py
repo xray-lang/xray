@@ -281,15 +281,17 @@ static const char *type_name(XrXirType type) {
 }
 
 static void check_initializer(const XrXirBuiltinStdlibModule *module) {
-    assert(module->slot_count == 14 && module->initializer_count == 35);
+    assert(module->slot_count == 14 && module->initializer_count == 49);
     assert(module->initializer_error == XR_XIR_ERROR &&
            module->initializer[module->initializer_count - 1].op == XR_XIR_RETURN);
     bool initialized[14] = {false};
     for (uint32_t i = 0; i < module->initializer_count; ++i) {
         const XrXirInstruction *op = module->initializer + i;
-        if (op->op != XR_XIR_SLOT_INIT) continue;
-        assert(op->immediate >= 0 && op->immediate < module->slot_count && op->args[0] < i);
-        uint32_t slot = (uint32_t)op->immediate;
+        if (op->op != XR_XIR_PLACE_INIT) continue;
+        assert(op->args[0] < i && op->args[1] < i);
+        const XrXirInstruction *place = module->initializer + op->args[0];
+        assert(place->op == XR_XIR_SLOT_PLACE && place->immediate >= 0 && place->immediate < module->slot_count);
+        uint32_t slot = (uint32_t)place->immediate;
         assert(!initialized[slot]);
         initialized[slot] = true;
     }

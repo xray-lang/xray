@@ -435,7 +435,9 @@ XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *co
             continue;
         }
         if (!effect_module_loan_operand(module->types, body, operand)) continue;
-        for (uint32_t m = roots->node[row.first + operand].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;) {
+        /* A reference to a whole binding has the origin of the binding. */
+        uint32_t lent = row.first + xr_xir_borrowed_binding(body, operand);
+        for (uint32_t m = roots->node[lent].module_sets[EFFECT_MODULE_ORIGIN]; m != UINT32_MAX;) {
             EffectModuleMember origin = roots->module_member[m];
             m = origin.next;
             if (origin.kind != EFFECT_MODULE_SLOT) continue;

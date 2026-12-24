@@ -43,8 +43,7 @@ static bool lower_text_call_target(Lower *c, const XrXirFunction *f, const XrXir
     if (target->parameters[0] != XR_XIR_STRING &&
         (xr_xir_cell_element(c->source->types,target->parameters[0]) != XR_XIR_STRING ||
         captured < f->parameter_count || captured - f->parameter_count >= f->instruction_count ||
-        f->instructions[captured - f->parameter_count].op != XR_XIR_LOCAL_NEW ||
-        lower_module_cell(c,c->function,captured) != UINT32_MAX)) return false;
+        f->instructions[captured - f->parameter_count].op != XR_XIR_LOCAL_NEW)) return false;
     XirClosureStorage storage;
     XrXirFunctionEffects effects;
     return xr_xir_compile_closure_placement(c->request->closed,c->function,

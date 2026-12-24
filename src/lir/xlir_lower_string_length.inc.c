@@ -31,8 +31,7 @@ static bool lower_byte_view_shape(const Lower *c, const XrXirFunction *f, uint32
     const uint32_t *operands = f->operands + view->args[0];
     if (operands[1] != f->parameter_count + shape->at[1] || operands[2] != f->parameter_count + shape->at[2]) return false;
     if (root->op == XR_XIR_LOCAL_NEW)
-        return operands[0] == value && lower_module_cell(c, c->function, value) == UINT32_MAX &&
-            lower_binding_contents(c, f, value) == XR_XIR_STRING;
+        return operands[0] == value && lower_binding_contents(c, f, value) == XR_XIR_STRING;
     return root->op == XR_XIR_PLACE_READ && root->type == XR_XIR_STRING && operands[0] == root->args[0];
 }
 
@@ -58,9 +57,6 @@ static LowerXirReads lower_xir_reads(const Lower *c, const XrXirFunction *f, con
         reads.count = xr_xir_stored_contents_operands(c->source->types, f, op);
     } else if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types, op->type)) {
         reads.count = 0;
-    } else if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE) {
-        const XrXirDeclarations *d = c->source->declarations;
-        reads.count = xr_xir_slot_payload_operands(d->slots, d->slot_count, op);
     }
     return reads;
 }

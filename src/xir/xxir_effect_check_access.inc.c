@@ -90,7 +90,7 @@ static bool effect_default_access_value(const XrXirTypes *types, const XrXirFunc
 static bool effect_default_access_scalar_slot(const XrXirModule *module,uint32_t function,
     const XrXirInstruction *op) {
     const XrXirDeclarations *d=module->declarations;
-    if(op->op!=XR_XIR_SLOT_LOAD || !d || !d->functions || !d->slots ||
+    if(op->op!=XR_XIR_SLOT_PLACE || !d || !d->functions || !d->slots ||
         function>=module->function_count || op->immediate<0 || (uint64_t)op->immediate>=d->slot_count)
         return false;
     const XrXirSlot *slot=&d->slots[op->immediate];

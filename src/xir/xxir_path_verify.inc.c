@@ -22,6 +22,14 @@ static XrXirStatus path_field_type(const XrXirInstruction *op,
     }
     return field < node->nominal.field_count && node->nominal.fields[field] == op->type ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
+/* A module binding starts in the initializer of its own module and nowhere else. */
+static XrXirStatus path_initializes(const XrXirFunction *function, const VerifyContext *context, uint32_t root) {
+    const XrXirDeclarations *d = context->module->declarations;
+    if (!d || xr_xir_place_kind(function, root) != XR_XIR_PLACE_SLOT) return XR_XIR_BAD_VALUE;
+    int64_t slot = function->instructions[root - function->parameter_count].immediate;
+    if (slot < 0 || (uint64_t)slot >= d->slot_count) return XR_XIR_BAD_STRUCTURE;
+    return d->modules[d->slots[slot].module].initializer == context->location.function ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+}
 static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
     VerifyContext *context, uint32_t index) {
     const XrXirInstruction *op = &function->instructions[index];
@@ -29,14 +37,18 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
     XrXirType parent = xr_xir_place_type(types, function, op->args[0]);
     if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE &&
         !xr_xir_is_cell_root(types, function, op->args[0]))
-        return op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE ? XR_XIR_BAD_TYPE : XR_XIR_BAD_VALUE;
+        return op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_PLACE_INIT ? XR_XIR_BAD_TYPE : XR_XIR_BAD_VALUE;
+    if (op->op == XR_XIR_PLACE_INIT) {
+        XrXirStatus authority = path_initializes(function, context, op->args[0]);
+        if (authority != XR_XIR_OK) return authority;
+    }
     XrXirStatus status = role_operand(function, graph, context, index, 0, parent);
     if (status != XR_XIR_OK) return status;
     if (op->op == XR_XIR_PLACE_BORROW) {
         if (!xr_xir_type_is_cell(types, op->type) || xr_xir_cell_element(types, op->type) != parent ||
             xr_xir_type_is_cell(types, parent)) return XR_XIR_BAD_TYPE;
         /* A binding lends itself whole, so a capture and a `ref` argument name it. */
-        if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL) return XR_XIR_OK;
+        if (xr_xir_place_is_binding(xr_xir_place_kind(function, op->args[0]))) return XR_XIR_OK;
         if (parent == XR_XIR_UNIT || xr_xir_type_is_class(types, parent)) return XR_XIR_BAD_TYPE;
         uint32_t id = op->args[0], depth = 0;
         for (;;) {

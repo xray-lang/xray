@@ -918,7 +918,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_MODULE_BEGIN: case XR_LIR_MODULE_READY:
         case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_PUBLISH:
         case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_REFERENCE:
-        case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE: case XR_LIR_STATE_GROUP_INITIALIZE:
+        case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE:
             c->state = true;
             break;
         case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: case XR_LIR_CELL_TAKE:

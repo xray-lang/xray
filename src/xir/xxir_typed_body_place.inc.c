@@ -26,7 +26,8 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
             return body_place_failure(input,reason,"Array read requires a stored root");
         row->root=input->root;row->type=decl.logical;row->writable=decl.rebindable;
         action->type=decl.logical;action->location=body->bindings[input->root.index].location;
-        action->operation=decl.rebindable?XR_XIR_INVALID:XR_XIR_SLOT_PLACE;action->immediate=decl.rebindable?0:action->location;return XR_XIR_OK;
+        bool slot=decl.storage==XR_XIR_TYPED_BODY_SLOT;
+        action->operation=slot?XR_XIR_SLOT_PLACE:XR_XIR_INVALID;action->immediate=slot?action->location:0;return XR_XIR_OK;
     }
     bool object=stored&&xr_xir_type_is_class(body->types,input->type);
     if(input->reference&&(input->type!=decl.logical||decl.construction||!stored||

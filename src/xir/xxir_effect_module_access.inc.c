@@ -281,10 +281,9 @@ XR_FUNC bool xir_module_slot_root(const XrXirModule *module, const XrXirFunction
             return false;
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
         switch (op->op) {
-        case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE:
+        case XR_XIR_SLOT_PLACE:
             if (op->immediate < 0 || (uint64_t)op->immediate >= declarations->slot_count ||
-                !declarations->slots[op->immediate].mutable ||
-                (op->op == XR_XIR_SLOT_LOAD && !xr_xir_type_is_cell(module->types, op->type))) return false;
+                !declarations->slots[op->immediate].mutable) return false;
             *slot = (uint32_t)op->immediate;
             return true;
         case XR_XIR_FIELD_PLACE:
@@ -527,7 +526,7 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
     const XrXirInstruction *op = &build->module->functions[f].instructions[i];
     EffectCheckFunction function = roots->function[f];
     uint32_t value = function.first + function.parameters + i;
-    if (op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_SLOT_PLACE || op->op == XR_XIR_SLOT_STORE) {
+    if (op->op == XR_XIR_SLOT_PLACE) {
         const XrXirDeclarations *declarations = build->module->declarations;
         if (op->immediate < 0 || (uint64_t)op->immediate >= declarations->slot_count) {
             build->status = XR_XIR_BAD_STRUCTURE;
@@ -535,10 +534,7 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
         }
         uint32_t slot = (uint32_t)op->immediate;
         if (!declarations->slots[slot].mutable) return true;
-        if (!effect_module_seed(build, function.root, EFFECT_MODULE_ACCESS, EFFECT_MODULE_SLOT, slot, i)) return false;
-        if (op->op == XR_XIR_SLOT_STORE &&
-            !effect_module_seed(build, function.root, EFFECT_MODULE_WRITE, EFFECT_MODULE_SLOT, slot, i)) return false;
-        if (op->op != XR_XIR_SLOT_STORE &&
+        if (!effect_module_seed(build, function.root, EFFECT_MODULE_ACCESS, EFFECT_MODULE_SLOT, slot, i) ||
             !effect_module_seed(build, value, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_SLOT, slot, i)) return false;
     }
     if (!effect_module_write_seeds(build, f, i)) return false;

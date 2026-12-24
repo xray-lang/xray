@@ -8,7 +8,8 @@
  */
 /* A call can change these, and so can a write through any reference. */
 static bool local_error_shared(const LocalErrorCfg *cfg,uint32_t value) {
-    return xr_xir_type_is_cell(&cfg->terms.types,cfg->types[value]) || local_error_producer(cfg,value)==XR_XIR_LOCAL_NEW;
+    XrXirOp producer=local_error_producer(cfg,value);
+    return xr_xir_type_is_cell(&cfg->terms.types,cfg->types[value]) || producer==XR_XIR_LOCAL_NEW || producer==XR_XIR_SLOT_PLACE;
 }
 static void local_error_cells(LocalErrorCfg *cfg,uint64_t *row,uint32_t target,const uint64_t *value) {
     for (uint32_t s=0;s<cfg->active;++s) {
@@ -31,7 +32,7 @@ static void local_error_assign(LocalErrorCfg *cfg,uint64_t *row,uint32_t target,
 static bool local_error_reads_binding(const LocalErrorCfg *cfg,const XrXirInstruction *op) {
     if (op->op!=XR_XIR_PLACE_READ) return false;
     XrXirPlaceKind kind=xr_xir_place_op_kind(local_error_producer(cfg,op->args[0]));
-    return kind==XR_XIR_PLACE_NONE || kind==XR_XIR_PLACE_LOCAL;
+    return kind==XR_XIR_PLACE_NONE || xr_xir_place_is_binding(kind);
 }
 static bool local_error_boundary(XrXirOp op) {
     return op==XR_XIR_SCOPE_JOIN || op==XR_XIR_CALL || op==XR_XIR_CALL_DEFAULT || op==XR_XIR_CALL_INDIRECT || op==XR_XIR_CALL_REQUIREMENT ||
@@ -86,11 +87,11 @@ static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
         }
     }
     XrXirPlaceKind written=op->op==XR_XIR_PLACE_WRITE ?
-        xr_xir_place_op_kind(local_error_producer(cfg,op->args[0])) : XR_XIR_PLACE_SLOT;
+        xr_xir_place_op_kind(local_error_producer(cfg,op->args[0])) : XR_XIR_PLACE_FIELD;
     if (written==XR_XIR_PLACE_LOCAL && !local_error_shared(cfg,op->args[0])) {
         memcpy(cfg->temporary,local_error_read(cfg,cfg->row,op->args[1]),(size_t)cfg->words*sizeof(uint64_t));
         local_error_assign(cfg,cfg->row,op->args[0],cfg->temporary);
-    } else if (written==XR_XIR_PLACE_NONE || written==XR_XIR_PLACE_LOCAL) {
+    } else if (written==XR_XIR_PLACE_NONE || xr_xir_place_is_binding(written)) {
         memcpy(cfg->temporary,local_error_read(cfg,cfg->row,op->args[1]),(size_t)cfg->words*sizeof(uint64_t));
         local_error_cells(cfg,cfg->row,op->args[0],cfg->temporary);
     }

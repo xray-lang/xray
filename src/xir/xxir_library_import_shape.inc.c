@@ -137,7 +137,7 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_FIELD_PLACE:
     case XR_XIR_INDEX_PLACE:
     case XR_XIR_PLACE_READ:
-    case XR_XIR_PLACE_WRITE:
+    case XR_XIR_PLACE_WRITE: case XR_XIR_PLACE_INIT:
     case XR_XIR_OBJECT_PLACE:
     case XR_XIR_ARRAY_NEW:
     case XR_XIR_ARRAY_GET:
@@ -473,9 +473,8 @@ static XrXirStatus library_catalog_shape(const XrXirModule *m,
                 op->op!=XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && op->op!=XR_XIR_GENERATOR_NEW &&
                 op->op!=XR_XIR_CALL_REQUIREMENT && op->op!=XR_XIR_CALL_DEFAULT &&
                 op->op!=XR_XIR_INVOKE_DEFAULT && op->op!=XR_XIR_ERROR_IS &&
-                op->op!=XR_XIR_CONST_STRING && op->op!=XR_XIR_MAP_LITERAL && op->op!=XR_XIR_SLOT_LOAD &&
-                op->op!=XR_XIR_SLOT_INIT && op->op!=XR_XIR_SLOT_STORE &&
-                op->op!=XR_XIR_SLOT_PLACE && op->op!=XR_XIR_SLOT_GROUP_INIT)
+                op->op!=XR_XIR_CONST_STRING && op->op!=XR_XIR_MAP_LITERAL &&
+                op->op!=XR_XIR_SLOT_PLACE)
                 return XR_XIR_BAD_STAGE;
         }
     }

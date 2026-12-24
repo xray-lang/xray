@@ -107,7 +107,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     const XrXirFunction *body = &ctx->functions[f];
     XrXirInstruction *op = (XrXirInstruction *)body->instructions + i;
     SourceRootValue *flow = &ctx->bodies[f].root_values[i];
-    if (xr_xir_op_writes_cell(body, op) || xr_xir_op_writes_local(body, op)) return source_root_cell_write(ctx,f,i,changed);
+    if (op->op == XR_XIR_PLACE_WRITE && xr_xir_op_writes_binding(body, op)) return source_root_cell_write(ctx,f,i,changed);
     if (flow->kind == 3 || flow->kind == 4) return true;
     if (!source_root_type(ctx,flow->declared)) return ctx->diagnostic.status == XR_XIR_OK;
     if (op->op == XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLASS_METHOD_REF) return source_root_reference(ctx,f,i,effects,changed);
@@ -143,7 +143,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     }
     case XR_XIR_NULLABLE_UNWRAP:
         type = xr_xir_nullable_element(&ctx->types,source_root_operand(ctx,f,op->args[0])); break;
-    case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE:
+    case XR_XIR_SLOT_PLACE:
         type = ctx->slots[op->immediate].type; break;
     case XR_XIR_PLACE_READ:
         type = source_root_operand(ctx,f,op->args[0]);
@@ -207,7 +207,7 @@ static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i)
     case XR_XIR_PHI: case XR_XIR_LOCAL_NEW:
     case XR_XIR_PLACE_READ: case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_UNWRAP:
     case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_GET:
-    case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE: case XR_XIR_ARRAY_RESERVE:
+    case XR_XIR_SLOT_PLACE: case XR_XIR_ARRAY_RESERVE:
         return source_root_bottom_type(ctx,flow->declared,0,&op->type);
     case XR_XIR_PLACE_BORROW:
         return !xr_xir_op_borrows_binding(&ctx->functions[f], op) || source_root_bottom_type(ctx,flow->declared,0,&op->type);

@@ -40,15 +40,6 @@ static inline bool xr_xir_op_creates_task(XrXirOp op) {
     return xr_xir_op_is_spawn(op) || op == XR_XIR_TASK_TIMEOUT || op == XR_XIR_CHANNEL_PRODUCE ||
         op == XR_XIR_CHANNEL_MERGE;
 }
-static inline bool xr_xir_slot_is_unit(const XrXirSlot *slots, uint32_t count,
-                                      const XrXirInstruction *op) {
-    return slots && op && op->immediate >= 0 && (uint64_t)op->immediate < count &&
-        slots[op->immediate].type == XR_XIR_UNIT;
-}
-static inline uint32_t xr_xir_slot_payload_operands(const XrXirSlot *slots, uint32_t count,
-                                                  const XrXirInstruction *op) {
-    return xr_xir_slot_is_unit(slots,count,op) ? 0u : 1u;
-}
 
 /* Cell<Unit> stores initialization and ownership without an SSA payload. */
 static inline bool xr_xir_cell_is_unit(const XrXirTypes *types, XrXirType cell) {
@@ -88,6 +79,11 @@ static inline XrXirPlaceKind xr_xir_place_op_kind(XrXirOp op) {
     return XR_XIR_PLACE_NONE;
 }
 
+/* A whole binding: one of this function or one of a module. */
+static inline bool xr_xir_place_is_binding(XrXirPlaceKind kind) {
+    return kind == XR_XIR_PLACE_LOCAL || kind == XR_XIR_PLACE_SLOT;
+}
+
 static inline XrXirPlaceKind xr_xir_place_kind(const XrXirFunction *function, uint32_t value) {
     if (!function || !function->instructions || value < function->parameter_count ||
         value - function->parameter_count >= function->instruction_count) return XR_XIR_PLACE_NONE;
@@ -99,13 +95,13 @@ static inline bool xr_xir_is_cell_root(const XrXirTypes *types, const XrXirFunct
     return xr_xir_place_kind(function, value) == XR_XIR_PLACE_NONE &&
         xr_xir_type_is_cell(types, xr_xir_operand_type(function, value));
 }
-/* A place path starts at a binding of this function or at a Cell that refers to one. */
+/* A place path starts at a binding or at a Cell that refers to one. */
 static inline bool xr_xir_is_root(const XrXirTypes *types, const XrXirFunction *function, uint32_t value) {
-    return xr_xir_place_kind(function, value) == XR_XIR_PLACE_LOCAL || xr_xir_is_cell_root(types, function, value);
+    return xr_xir_place_is_binding(xr_xir_place_kind(function, value)) || xr_xir_is_cell_root(types, function, value);
 }
 /* A reference to a whole binding touches nothing. Its uses name the binding. */
 static inline bool xr_xir_op_borrows_binding(const XrXirFunction *function, const XrXirInstruction *op) {
-    return op->op == XR_XIR_PLACE_BORROW && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
+    return op->op == XR_XIR_PLACE_BORROW && xr_xir_place_is_binding(xr_xir_place_kind(function, op->args[0]));
 }
 /* The binding that VALUE is a reference to, or VALUE itself. */
 static inline uint32_t xr_xir_borrowed_binding(const XrXirFunction *function, uint32_t value) {
@@ -121,12 +117,22 @@ static inline XrXirType xr_xir_place_type(const XrXirTypes *types, const XrXirFu
     return xr_xir_is_cell_root(types, function, value) ? xr_xir_cell_element(types, type) : type;
 }
 
-/* A read or write names a place of this function, or a Cell whose contents it takes. */
+/* A read or write names a place, or a Cell whose contents it takes. */
 static inline bool xr_xir_op_reads_cell(const XrXirFunction *function, const XrXirInstruction *op) {
     return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE;
 }
 static inline bool xr_xir_op_reads_local(const XrXirFunction *function, const XrXirInstruction *op) {
     return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
+}
+static inline bool xr_xir_op_reads_slot(const XrXirFunction *function, const XrXirInstruction *op) {
+    return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_SLOT;
+}
+/* A read of a module constant. The binding got its one value from the
+ * initializer of its module, so nothing can write it or lend it for writing. */
+static inline bool xr_xir_op_reads_constant(const XrXirDeclarations *declarations, const XrXirFunction *function,
+    const XrXirInstruction *op) {
+    return xr_xir_op_reads_slot(function, op) &&
+        !declarations->slots[function->instructions[op->args[0] - function->parameter_count].immediate].mutable;
 }
 static inline bool xr_xir_op_writes_cell(const XrXirFunction *function, const XrXirInstruction *op) {
     return op->op == XR_XIR_PLACE_WRITE && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE;
@@ -134,12 +140,16 @@ static inline bool xr_xir_op_writes_cell(const XrXirFunction *function, const Xr
 static inline bool xr_xir_op_writes_local(const XrXirFunction *function, const XrXirInstruction *op) {
     return op->op == XR_XIR_PLACE_WRITE && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
 }
+static inline bool xr_xir_op_writes_slot(const XrXirFunction *function, const XrXirInstruction *op) {
+    return (op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_PLACE_INIT) &&
+        xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_SLOT;
+}
 /* A read or write of a whole binding, by its name or through a reference to it. */
 static inline bool xr_xir_op_reads_binding(const XrXirFunction *function, const XrXirInstruction *op) {
-    return xr_xir_op_reads_cell(function, op) || xr_xir_op_reads_local(function, op);
+    return xr_xir_op_reads_cell(function, op) || xr_xir_op_reads_local(function, op) || xr_xir_op_reads_slot(function, op);
 }
 static inline bool xr_xir_op_writes_binding(const XrXirFunction *function, const XrXirInstruction *op) {
-    return xr_xir_op_writes_cell(function, op) || xr_xir_op_writes_local(function, op);
+    return xr_xir_op_writes_cell(function, op) || xr_xir_op_writes_local(function, op) || xr_xir_op_writes_slot(function, op);
 }
 
 /* What a whole write stores. Only a binding or a Cell can drop a Unit payload. */
@@ -148,8 +158,12 @@ static inline XrXirType xr_xir_written_contents(const XrXirTypes *types, const X
     return xr_xir_is_root(types, function, op->args[0]) ?
         xr_xir_contents(types, xr_xir_operand_type(function, op->args[0])) : XR_XIR_NEVER;
 }
+/* These give a binding its first value and take over the owner of that value. */
+static inline bool xr_xir_op_starts_binding(XrXirOp op) {
+    return op == XR_XIR_LOCAL_NEW || op == XR_XIR_PLACE_INIT;
+}
 static inline bool xr_xir_op_stores_contents(XrXirOp op) {
-    return op == XR_XIR_LOCAL_NEW || op == XR_XIR_PLACE_WRITE;
+    return op == XR_XIR_LOCAL_NEW || op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_INIT;
 }
 /* The operands of an operation that stores the whole contents of a binding or a place. */
 static inline uint32_t xr_xir_stored_contents_operands(const XrXirTypes *types, const XrXirFunction *function,
@@ -180,7 +194,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
         op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_VIEW_NEW)) return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
-        op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_BORROW || op == XR_XIR_PLACE_TAKE || op == XR_XIR_STRING_APPEND))
+        op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_INIT || op == XR_XIR_PLACE_BORROW || op == XR_XIR_PLACE_TAKE || op == XR_XIR_STRING_APPEND))
         return XR_XIR_OPERAND_WRITE;
     return XR_XIR_OPERAND_VALUE;
 }
@@ -273,7 +287,7 @@ static inline bool xr_xir_op_uses_operand_table(XrXirOp op) {
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_INDIRECT || op == XR_XIR_INVOKE_INDIRECT ||
         op == XR_XIR_PRINT || op == XR_XIR_PHI || op == XR_XIR_CHANNEL_SELECT || op == XR_XIR_FIXED_ARRAY_NEW || op == XR_XIR_ARRAY_NEW || op == XR_XIR_ARRAY_SET ||
         op == XR_XIR_STRUCT_NEW || op == XR_XIR_ENUM_NEW || op == XR_XIR_CLASS_NEW || op == XR_XIR_STRING_INDEX_OF || op == XR_XIR_STRING_REPLACE ||
-        op == XR_XIR_TUPLE_NEW || op == XR_XIR_SLOT_GROUP_INIT || op == XR_XIR_RANGE_CHECK || op==XR_XIR_CHANNEL_TRY_SEND ||
+        op == XR_XIR_TUPLE_NEW || op == XR_XIR_RANGE_CHECK || op==XR_XIR_CHANNEL_TRY_SEND ||
         op==XR_XIR_CHANNEL_SEND || op==XR_XIR_CHANNEL_RECV_OR || op==XR_XIR_CHANNEL_MERGE ||
         op==XR_XIR_CHANNEL_SEND_TIMEOUT || op==XR_XIR_CHANNEL_RECV_TIMEOUT ||
         op == XR_XIR_MAP_NEW || op == XR_XIR_MAP_LITERAL || op == XR_XIR_SET_NEW || op == XR_XIR_MAP_SET ||

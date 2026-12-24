@@ -415,8 +415,7 @@ static void literal_output_source_facts(void) {
     XIR_OK(xr_xir_compile_specialize(source.checked, &closed, NULL, NULL));
     const XrXirModule *module = xr_xir_compile_artifact_module(closed);
     const XrXirDeclarations *d = module->declarations;
-    CHECK(d->slot_count == 1 && d->slots[0].mutable &&
-        xr_xir_cell_element(module->types, d->slots[0].type) == XR_XIR_I64);
+    CHECK(d->slot_count == 1 && d->slots[0].mutable && d->slots[0].type == XR_XIR_I64);
     const unsigned char expected[] = {'A', 0, 0xc3, 0xa9};
     bool bytes = false, empty = false;
     for (uint32_t i = 0; i < d->literal_count; ++i) {
@@ -445,7 +444,7 @@ static void reject_boolean_packet(const XrXirCompileContext *context, uint8_t *b
     CHECK(status == reason && !decoded);
 }
 static void checked_boolean_opcodes(void) {
-    _Static_assert(XR_XIR_DATA_UNION_IS == 209 && XR_XIR_BOOL_TRY_PARSE == 210,
+    _Static_assert(XR_XIR_DATA_UNION_IS == 206 && XR_XIR_BOOL_TRY_PARSE == 207,
         "published Checked instruction ordinals must remain stable");
     XrXirSourceResult source = compile_text(
         "final class A {}\nfinal class B {}\n"

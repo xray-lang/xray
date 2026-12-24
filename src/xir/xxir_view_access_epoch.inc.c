@@ -281,7 +281,10 @@ static XrXirStatus view_access_root_epoch(ViewAccess *a,const XrXirViewRootEvent
     if (root->kind!=XR_XIR_VIEW_ROOT_CELL || root->root_function!=a->function ||
         root->root_value<a->body->parameter_count ||
         root->root_value-a->body->parameter_count>=a->body->instruction_count) return XR_XIR_OK;
-    if (!xr_xir_op_is_binding(a->body->instructions[root->root_value-a->body->parameter_count].op)) return XR_XIR_BAD_STRUCTURE;
+    XrXirPlaceKind place=xr_xir_place_kind(a->body,root->root_value);
+    if (!xr_xir_place_is_binding(place)) return XR_XIR_BAD_STRUCTURE;
+    /* A module binding has one instance for the whole run. */
+    if (place==XR_XIR_PLACE_SLOT) {*current=true;return XR_XIR_OK;}
     ViewRootCheck *c=&a->resolver->check;uint64_t before=c->reserved,fixed=2u*sizeof(ViewAccessRootEpoch);
     if (before>c->context->limits.frame_bytes || fixed>c->context->limits.frame_bytes-before) return XR_XIR_BUDGET;
 

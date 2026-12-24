@@ -112,7 +112,7 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             XrXirPlaceKind place=xr_xir_place_op_kind(parent->op);
             if (place!=XR_XIR_PLACE_FIELD && place!=XR_XIR_PLACE_INDEX) {
                 if (place==XR_XIR_PLACE_NONE) root=parent->type;
-                binding=place==XR_XIR_PLACE_LOCAL;
+                binding=xr_xir_place_is_binding(place);
                 break;
             }
             if (depth==head->instruction_count) return XR_XIR_BAD_VALUE;

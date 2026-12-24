@@ -37,7 +37,7 @@ static void reject_changed_producers(XrXirArtifact *artifact) {
             const XrXirInstruction *op=&body->instructions[identity->instruction];
             if(op->op!=XR_XIR_COPY || op->args[0]<body->parameter_count)continue;
             uint32_t input=op->args[0]-body->parameter_count;
-            if(input>=body->instruction_count || body->instructions[input].op!=XR_XIR_SLOT_LOAD)continue;
+            if(input>=body->instruction_count || body->instructions[input].op!=XR_XIR_PLACE_READ)continue;
             for(uint32_t i=0;i<input;++i) {
                 if(body->instructions[i].op==XR_XIR_FUNCTION_REF && body->instructions[i].type==op->type) {
                     caller=f;record=v;reference=body->parameter_count+i;

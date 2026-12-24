@@ -62,7 +62,6 @@ basic/range_owner	compiler-gap	INDEX_CHECK is not supported by LIR lowering yet
 basic/script_info	stale-source	name is not an initialized value
 basic/sort_and_typed_fast_paths	compiler-gap	sort currently requires exact Array<i64>, Array<string> or Array<rune> and no comparator
 basic/span_static_surface	stale-source	for-in requires an iterator method returning Iterator
-basic/string_byte_rune_surface	compiler-gap	constructed XIR failed checking during view lifetime normalization at function 0 block 0 instruction 23 (SLOT_
 basic/string_content_equality	compiler-gap	module slot payload type is not supported by LIR lowering yet
 basic/string_utf8_conversion	stale-source	string operation pattern declaration is inconsistent
 basic/try_catch	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `AppErr`)

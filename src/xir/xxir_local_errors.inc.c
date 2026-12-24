@@ -81,7 +81,7 @@ static XrXirOp local_error_producer(const LocalErrorCfg *cfg,uint32_t value) {
 /* A reference to a whole binding holds what the binding holds. */
 static bool local_error_borrows(const LocalErrorCfg *cfg,const XrXirInstruction *op) {
     return op->op==XR_XIR_PLACE_BORROW &&
-        xr_xir_place_op_kind(local_error_producer(cfg,op->args[0]))==XR_XIR_PLACE_LOCAL;
+        xr_xir_place_is_binding(xr_xir_place_op_kind(local_error_producer(cfg,op->args[0])));
 }
 static uint64_t *local_error_value(LocalErrorCfg *cfg,uint64_t *row,uint32_t value) {
     return value<cfg->values && cfg->slots[value]!=UINT32_MAX ?

@@ -247,12 +247,13 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         for (uint32_t row=releases.count?releases.first[i]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=releases.rows[row].next) {
             const SourceReleaseRow *here=&releases.rows[row];
             uint32_t value;
+            XrXirType type=here->copy?source_recipe_type(ctx,here->value):XR_XIR_UNIT;
             if (!source_region_value(map,value_count,here->value,&value,seal)) goto invalid;
-            if (root_values) root_values[emitted]=(SourceRootValue){0,here->copy?op.type:XR_XIR_UNIT,UINT32_MAX};
+            if (root_values) root_values[emitted]=(SourceRootValue){0,type,UINT32_MAX};
             if (here->copy) {
                 /* The initializer starts with it. */
                 views.points[emitted]=point;point.flags=0;copied=true;
-                instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_COPY,.type=op.type,.args={value}};
+                instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_COPY,.type=type,.args={value}};
                 continue;
             }
             /* No source text wrote a release, so its debug point stays empty. */
@@ -279,7 +280,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
                 if (!source_region_value(map,value_count,op.args[a],&op.args[a],seal)) goto invalid;
             }
-            if (copied) op.args[0]=parameters+emitted-1;
+            if (copied) op.args[count-1]=parameters+emitted-1;
         }
         for (uint32_t e=0;e<role.edges;++e) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;

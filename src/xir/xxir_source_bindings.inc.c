@@ -60,13 +60,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         symbol->static_integer=integer.value;
         symbol->inferred=!decl.type_annotation;symbol->annotation=annotation;symbol->has_annotation=decl.type_annotation!=NULL;
         if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
-        if (!source_binding_prepare(ctx, symbol, &initial)) return false;
-        XrXirTypedBindingAction publication;
-        if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_PUBLISH,initial,&publication))return false;
-        uint32_t before=ctx->bodies[ctx->function].count;
-        return source_recipe_record(ctx,(XrXirInstruction){publication.operation,XR_XIR_UNIT,
-            {publication.physical==XR_XIR_UNIT?0:initial.id},{0},publication.location,{0}},NULL)&&
-            source_hir_binding_emitted(ctx,&publication,NULL,before);
+        return source_binding_initialize(ctx, symbol, &initial);
     }
     for (SourceName *p = ctx->locals; p != ctx->scope; p = p->next) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

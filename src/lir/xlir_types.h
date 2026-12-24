@@ -336,13 +336,6 @@ static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *modul
     return XR_LIR_SELECT_INVALID;
 }
 
-static inline XrLirType xr_lir_channel_element_for_pair(const XrLirModule *module, XrLirType sender,
-    XrLirType receiver) {
-    XrLirType element = xr_lir_channel_element(module, sender, true);
-    return element == xr_lir_channel_element(module, receiver, false) &&
-        xr_lir_channel_array_element(module, sender) == xr_lir_channel_array_element(module, receiver) ?
-        element : XR_LIR_TYPE_INVALID;
-}
 static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, XrLirType type) {
     const XrLirRecordField *fields = NULL;
     uint32_t count = 0;
@@ -350,7 +343,10 @@ static inline XrLirType xr_lir_channel_pair_element(const XrLirModule *module, X
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
         shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK ||
         count != 2) return XR_LIR_TYPE_INVALID;
-    return xr_lir_channel_element_for_pair(module, fields[0].type, fields[1].type);
+    XrLirType sender = fields[0].type, receiver = fields[1].type, element = xr_lir_channel_element(module, sender, true);
+    return element == xr_lir_channel_element(module, receiver, false) &&
+        xr_lir_channel_array_element(module, sender) == xr_lir_channel_array_element(module, receiver) ?
+        element : XR_LIR_TYPE_INVALID;
 }
 static inline bool xr_lir_channel_pair(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_pair_element(module, type) != XR_LIR_TYPE_INVALID;

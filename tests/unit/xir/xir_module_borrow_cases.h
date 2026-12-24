@@ -15,7 +15,7 @@ typedef struct ModuleBorrowFixture {
     XrXirType parameter;
     XrXirType callback_type;
     XrXirCallableParameter callback_parameter;
-    XrXirInstruction init[8], read[3], call[3];
+    XrXirInstruction init[6], read[3], call[4];
     XrXirBlock blocks[3];
     XrXirFunction functions[3];
     XrXirFunctionIdentity identities[3];
@@ -34,36 +34,37 @@ static void module_borrow_fixture(ModuleBorrowFixture *fixture, bool conflict) {
     XrXirType cell = fixture->parameter;
     XrXirInstruction init[] = {
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
-        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_I64,.args={0}},
-        {.op=XR_XIR_PLACE_BORROW,.type=cell,.args={1}},
-        {.op=XR_XIR_SLOT_INIT,.args={2}},
-        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_I64,.args={0}},
-        {.op=XR_XIR_PLACE_BORROW,.type=cell,.args={4}},
-        {.op=XR_XIR_SLOT_INIT,.args={5},.immediate=1},
+        {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64},
+        {.op=XR_XIR_PLACE_INIT,.args={1,0}},
+        {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64,.immediate=1},
+        {.op=XR_XIR_PLACE_INIT,.args={3,0}},
         {.op=XR_XIR_RETURN}};
     XrXirInstruction read[] = {
-        {.op=XR_XIR_SLOT_LOAD,.type=cell,.immediate=conflict?0:1},
+        {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64,.immediate=conflict?0:1},
         {.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={1}},
         {.op=XR_XIR_RETURN,.args={2}}};
     XrXirInstruction call[] = {
-        {.op=XR_XIR_SLOT_LOAD,.type=cell},
+        {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64},
+        {.op=XR_XIR_PLACE_BORROW,.type=cell},
         {.op=XR_XIR_CALL,.type=XR_XIR_I64,.args={0,1},.immediate=1},
-        {.op=XR_XIR_RETURN,.args={1}}};
+        {.op=XR_XIR_RETURN,.args={2}}};
+    fixture->actual=1;
     memcpy(fixture->init,init,sizeof(init));
     memcpy(fixture->read,read,sizeof(read));
     memcpy(fixture->call,call,sizeof(call));
-    fixture->blocks[0].count=8;
-    fixture->blocks[1].count=fixture->blocks[2].count=3;
+    fixture->blocks[0].count=6;
+    fixture->blocks[1].count=3;
+    fixture->blocks[2].count=4;
     fixture->functions[0]=(XrXirFunction){.name="init",.name_length=4,.error_type=XR_XIR_NEVER,
-        .blocks=fixture->blocks,.block_count=1,.instructions=fixture->init,.instruction_count=8};
+        .blocks=fixture->blocks,.block_count=1,.instructions=fixture->init,.instruction_count=6};
     fixture->functions[1]=(XrXirFunction){.name="read",.name_length=4,.result=XR_XIR_I64,
         .parameters=&fixture->parameter,.parameter_count=1,.error_type=XR_XIR_NEVER,
         .blocks=fixture->blocks+1,.block_count=1,.instructions=fixture->read,.instruction_count=3};
     fixture->functions[2]=(XrXirFunction){.name="call",.name_length=4,.result=XR_XIR_I64,.error_type=XR_XIR_NEVER,
-        .blocks=fixture->blocks+2,.block_count=1,.instructions=fixture->call,.instruction_count=3,
+        .blocks=fixture->blocks+2,.block_count=1,.instructions=fixture->call,.instruction_count=4,
         .operands=&fixture->actual,.operand_count=1};
     fixture->source=(XrXirSourceModule){.name="module",.name_length=6};
-    fixture->slots[0]=fixture->slots[1]=(XrXirSlot){.type=cell,.mutable=1};
+    fixture->slots[0]=fixture->slots[1]=(XrXirSlot){.type=XR_XIR_I64,.mutable=1};
     fixture->declarations=(XrXirDeclarations){.modules=&fixture->source,.module_count=1,
         .functions=fixture->identities,.slots=fixture->slots,.slot_count=2,.entry_function=2};
     fixture->module=(XrXirModule){.stage=XR_XIR_BUILT,.linkage_kind=XR_XIR_PROGRAM,
@@ -78,23 +79,24 @@ static void module_borrow_captured_origin(void) {
         fixture.nodes[1]=(XrXirTypeNode){.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,
             .result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_REQUIRED};
         fixture.types.count=2;
-        uint32_t capture_actual=0;
+        uint32_t forward=0,capture_actual=1;
         XrXirInstruction captured[]={
             {.op=XR_XIR_CALL,.type=XR_XIR_I64,.args={0,1},.immediate=1},
             {.op=XR_XIR_RETURN,.args={1}}};
         XrXirInstruction invoke[]={
-            {.op=XR_XIR_SLOT_LOAD,.type=fixture.parameter,.immediate=conflict?0:1},
+            {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64,.immediate=conflict?0:1},
+            {.op=XR_XIR_PLACE_BORROW,.type=fixture.parameter},
             {.op=XR_XIR_FUNCTION_REF,.type=fn,.args={0,1},.immediate=3},
-            {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1},
-            {.op=XR_XIR_RETURN,.args={2}}};
-        XrXirBlock blocks[]={{.count=2},{.count=4}};
+            {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=2},
+            {.op=XR_XIR_RETURN,.args={3}}};
+        XrXirBlock blocks[]={{.count=2},{.count=5}};
         XrXirFunction functions[4]={fixture.functions[0],fixture.functions[1],
             {.name="invoke",.name_length=6,.result=XR_XIR_I64,.error_type=XR_XIR_NEVER,
-                .instructions=invoke,.instruction_count=4,.blocks=blocks+1,.block_count=1,
+                .instructions=invoke,.instruction_count=5,.blocks=blocks+1,.block_count=1,
                 .operands=&capture_actual,.operand_count=1},
             {.name="captured",.name_length=8,.parameters=&fixture.parameter,.parameter_count=1,
                 .result=XR_XIR_I64,.error_type=XR_XIR_NEVER,.instructions=captured,.instruction_count=2,
-                .blocks=blocks,.block_count=1,.operands=&capture_actual,.operand_count=1}};
+                .blocks=blocks,.block_count=1,.operands=&forward,.operand_count=1}};
         XrXirFunctionIdentity identities[4]={{0},{0},{0},{.capture_owner=3,.capture_count=1}};
         fixture.declarations.functions=identities;
         fixture.declarations.entry_function=2;
@@ -106,7 +108,7 @@ static void module_borrow_captured_origin(void) {
         CHECK(xir_fixture_module_construction(&effect_context,&fixture.module,&construction)==XR_XIR_OK);
         XrXirStatus status=xr_xir_compile_check_v2(&effect_context,&fixture.module,construction,&artifact,&diagnostic);
         CHECK(status==XR_XIR_BAD_VALUE && !artifact);
-        CHECK(diagnostic.function==2 && diagnostic.instruction==1);
+        CHECK(diagnostic.function==2 && diagnostic.instruction==2);
         xr_xir_compile_artifact_free(artifact);
         xr_xir_compile_construction_free(construction);
     }
@@ -114,32 +116,29 @@ static void module_borrow_captured_origin(void) {
 
 static void module_borrow_projected_capture(void) {
     for (uint32_t conflict=0;conflict<2;++conflict) {
-        XrXirType array=XR_XIR_CONSTRUCTED_TYPE_BASE,cell_array=array+1,cell=array+2,fn=array+3;
+        XrXirType array=XR_XIR_CONSTRUCTED_TYPE_BASE,cell=array+1,fn=array+2;
         XrXirTypeNode nodes[]={
             {.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_I64},
-            {.kind=XR_XIR_TYPE_CELL,.element=array},
             {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_I64},
             {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_REQUIRED}};
-        XrXirTypes types={.nodes=nodes,.count=4};
+        XrXirTypes types={.nodes=nodes,.count=3};
         uint32_t initial=0,capture=3,forward=0;
         XrXirInstruction init[]={
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
             {.op=XR_XIR_ARRAY_NEW,.type=array,.args={0,1}},
             {.op=XR_XIR_COPY,.type=array,.args={1}},
-            {.op=XR_XIR_LOCAL_NEW,.type=array,.args={2}},
-            {.op=XR_XIR_PLACE_BORROW,.type=cell_array,.args={3}},
-            {.op=XR_XIR_SLOT_INIT,.args={4}},
-            {.op=XR_XIR_LOCAL_NEW,.type=array,.args={1}},
-            {.op=XR_XIR_PLACE_BORROW,.type=cell_array,.args={6}},
-            {.op=XR_XIR_SLOT_INIT,.args={7},.immediate=1},
+            {.op=XR_XIR_SLOT_PLACE,.type=array},
+            {.op=XR_XIR_PLACE_INIT,.args={3,2}},
+            {.op=XR_XIR_SLOT_PLACE,.type=array,.immediate=1},
+            {.op=XR_XIR_PLACE_INIT,.args={5,1}},
             {.op=XR_XIR_RETURN}};
         XrXirInstruction read[]={
-            {.op=XR_XIR_SLOT_LOAD,.type=cell_array},
+            {.op=XR_XIR_SLOT_PLACE,.type=array},
             {.op=XR_XIR_PLACE_READ,.type=array,.args={1}},
             {.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={2}},
             {.op=XR_XIR_RETURN,.args={3}}};
         XrXirInstruction invoke[]={
-            {.op=XR_XIR_SLOT_LOAD,.type=cell_array,.immediate=conflict?0:1},
+            {.op=XR_XIR_SLOT_PLACE,.type=array,.immediate=conflict?0:1},
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},
             {.op=XR_XIR_INDEX_PLACE,.type=XR_XIR_I64,.args={0,1}},
             {.op=XR_XIR_PLACE_BORROW,.type=cell,.args={2}},
@@ -149,9 +148,9 @@ static void module_borrow_projected_capture(void) {
         XrXirInstruction captured[]={
             {.op=XR_XIR_CALL,.type=XR_XIR_I64,.args={0,1},.immediate=1},
             {.op=XR_XIR_RETURN,.args={1}}};
-        XrXirBlock blocks[]={{.count=10},{.count=4},{.count=7},{.count=2}};
+        XrXirBlock blocks[]={{.count=8},{.count=4},{.count=7},{.count=2}};
         XrXirFunction functions[]={
-            {.name="init",.name_length=4,.error_type=XR_XIR_NEVER,.instructions=init,.instruction_count=10,
+            {.name="init",.name_length=4,.error_type=XR_XIR_NEVER,.instructions=init,.instruction_count=8,
                 .blocks=blocks,.block_count=1,.operands=&initial,.operand_count=1},
             {.name="read",.name_length=4,.error_type=XR_XIR_NEVER,.result=XR_XIR_I64,.parameters=&cell,.parameter_count=1,
                 .instructions=read,.instruction_count=4,.blocks=blocks+1,.block_count=1},
@@ -161,7 +160,7 @@ static void module_borrow_projected_capture(void) {
                 .instructions=captured,.instruction_count=2,.blocks=blocks+3,.block_count=1,.operands=&forward,.operand_count=1}};
         XrXirFunctionIdentity identities[4]={{0},{0},{0},{.capture_owner=3,.capture_count=1}};
         XrXirSourceModule source={.name="module",.name_length=6};
-        XrXirSlot slots[]={{.type=cell_array,.mutable=1},{.type=cell_array,.mutable=1}};
+        XrXirSlot slots[]={{.type=array,.mutable=1},{.type=array,.mutable=1}};
         XrXirDeclarations declarations={.modules=&source,.module_count=1,.functions=identities,.slots=slots,
             .slot_count=2,.entry_function=2};
         XrXirModule module={.stage=XR_XIR_BUILT,.linkage_kind=XR_XIR_PROGRAM,.types=&types,
@@ -182,19 +181,20 @@ static void module_borrow_cleanup_access(void) {
     for (uint32_t conflict=0;conflict<2;++conflict) {
         ModuleBorrowFixture fixture;
         module_borrow_fixture(&fixture,true);
-        uint32_t actual=0;
+        uint32_t actual=1;
         /* The cleanup copy between the body and its return reads module binding zero. */
         XrXirInstruction invoke[]={
-            {.op=XR_XIR_SLOT_LOAD,.type=fixture.parameter,.immediate=conflict?0:1},
+            {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64,.immediate=conflict?0:1},
+            {.op=XR_XIR_PLACE_BORROW,.type=fixture.parameter},
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
             {.op=XR_XIR_JUMP,.targets={1}},
             {.op=XR_XIR_CALL,.type=XR_XIR_I64,.args={0,1},.immediate=1},
             {.op=XR_XIR_JUMP,.targets={2}},
-            {.op=XR_XIR_RETURN,.args={1}}};
-        XrXirBlock blocks[]={{.count=3},{.first=3,.count=2},{.first=5,.count=1}};
+            {.op=XR_XIR_RETURN,.args={2}}};
+        XrXirBlock blocks[]={{.count=4},{.first=4,.count=2},{.first=6,.count=1}};
         XrXirFunction functions[]={fixture.functions[0],fixture.functions[1],
             {.name="invoke",.name_length=6,.error_type=XR_XIR_NEVER,.result=XR_XIR_I64,
-                .instructions=invoke,.instruction_count=6,.blocks=blocks,.block_count=3,.operands=&actual,.operand_count=1}};
+                .instructions=invoke,.instruction_count=7,.blocks=blocks,.block_count=3,.operands=&actual,.operand_count=1}};
         XrXirFunctionIdentity identities[3]={{0}};
         fixture.declarations.functions=identities;
         fixture.module.functions=functions;
@@ -209,7 +209,7 @@ static void module_borrow_cleanup_access(void) {
                 diagnostic.reason,diagnostic.function,diagnostic.instruction);
         CHECK(status==(conflict?XR_XIR_BAD_TYPE:XR_XIR_OK));
         if (conflict) CHECK(!artifact && diagnostic.reason==XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS &&
-            diagnostic.function==2 && diagnostic.instruction==3);
+            diagnostic.function==2 && diagnostic.instruction==4);
         else CHECK(artifact);
         xr_xir_compile_artifact_free(artifact);
         xr_xir_compile_construction_free(construction);
@@ -222,7 +222,7 @@ static void module_borrow_sparse_growth(void) {
     XrXirInstruction instructions[97];
     for (uint32_t s=0;s<count;++s) {
         slots[s]=(XrXirSlot){.type=XR_XIR_I64,.mutable=1};
-        instructions[s]=(XrXirInstruction){.op=XR_XIR_SLOT_LOAD,.type=XR_XIR_I64,.immediate=s};
+        instructions[s]=(XrXirInstruction){.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64,.immediate=s};
     }
     instructions[count]=(XrXirInstruction){.op=XR_XIR_RETURN};
     XrXirBlock block={.count=count+1};
@@ -265,7 +265,7 @@ static void module_borrow_owner_cases(void) {
     size_t sites=attempts;
     XrXirEffects effects={.resources=effect_context.resources,.count=3,.checked_roots=roots};
     XirModuleBorrowConflict conflict={0};
-    CHECK(xir_effects_module_borrow_site(&effect_context,&effects,&fixture.module,2,1,&conflict)==XR_XIR_OK);
+    CHECK(xir_effects_module_borrow_site(&effect_context,&effects,&fixture.module,2,2,&conflict)==XR_XIR_OK);
     CHECK(conflict.slot==0 && conflict.callee==1 && conflict.access_function==1 && !conflict.unknown);
     uint32_t members=roots->module_members;
     EffectCheckBuild build={.memory=&effect_context,.module=&fixture.module,.roots=roots};
@@ -301,7 +301,7 @@ static void module_borrow_owner_cases(void) {
                 fprintf(stderr,"module borrower raw status%u reason%u f%u b%u i%u\n",status,diagnostic.reason,
                     diagnostic.function,diagnostic.block,diagnostic.instruction);
             CHECK(status==XR_XIR_BAD_TYPE && diagnostic.reason==XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS && !artifact);
-            CHECK(diagnostic.function==2 && diagnostic.instruction==1);
+            CHECK(diagnostic.function==2 && diagnostic.instruction==2);
         } else {
             if (status!=XR_XIR_OK) fprintf(stderr,"module borrower positive status%u reason%u f%u b%u i%u\n",
                 status,diagnostic.reason,diagnostic.function,diagnostic.block,diagnostic.instruction);
@@ -333,10 +333,11 @@ static void module_borrow_owner_cases(void) {
         fixture.read[1].args[0]=0;
         fixture.read[2].args[0]=1;
         fixture.declarations.entry_function=1;
-        fixture.actual=1;
-        fixture.call[1].op=XR_XIR_CALL_INDIRECT;
-        fixture.call[1].immediate=0;
-        fixture.call[2].args[0]=2;
+        fixture.actual=2;
+        fixture.call[1].args[0]=1;
+        fixture.call[2].op=XR_XIR_CALL_INDIRECT;
+        fixture.call[2].immediate=0;
+        fixture.call[3].args[0]=3;
         XrXirConstruction *construction=NULL;
         XrXirArtifact *artifact=NULL;
         XrXirDiagnostic diagnostic={0};

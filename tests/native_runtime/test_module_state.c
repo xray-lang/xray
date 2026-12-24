@@ -58,8 +58,6 @@ static const XrtValueImageType types[] = {
 static const XrtValueImage image = {types,sizeof(types)/sizeof(types[0]),fields,5,NULL,0,owned,13,"leftrightscore",14,NULL,0};
 typedef struct Audit {
     size_t leases, bytes, blocks, calls, observed, fail_at;
-    void (*before_allocate)(void *);
-    void *allocate_context;
     void *watched[2];
     const Pair *payload;
     Pair expected;
@@ -80,7 +78,6 @@ static void provider_drop(void *context) { CHECK(((Audit *)context)->leases); --
 static void *provider_allocate(void *context, size_t bytes) {
     Audit *a = context;
     if (++a->calls == a->fail_at) return NULL;
-    if (a->before_allocate) a->before_allocate(a->allocate_context);
     void *memory = xr_malloc(bytes);
     if (memory) { a->bytes += bytes; ++a->blocks; }
     return memory;
@@ -140,7 +137,7 @@ static XrtManagedHeader *borrow(XrtManagedFrame *frame, size_t slot) {
 static bool empty_slot(XrtManagedFrame *frame, size_t slot) {
     XrtManagedHeader *value=NULL; OK(xrt_managed_slot_borrow(frame,slot,&value)); return !value;
 }
-static void atomic_channel_pair(void) {
+static void channel_endpoint_members(void) {
     Audit audit = {0};
     XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
     XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){18,19}, 2, false);
@@ -155,7 +152,8 @@ static void atomic_channel_pair(void) {
     OK(xrt_module_begin(state, 0));
     XrtManagedHeader *values[] = {pair.sender, pair.receiver};
     XrtModuleRef *tx = NULL, *rx = NULL;
-    OK(xrt_module_initialize_channel_pair(state, 0, values, sizeof(values)));
+    OK(xrt_module_initialize(state, 0, &values[0]));
+    OK(xrt_module_initialize(state, 1, &values[1]));
     OK(xrt_module_ready(state, 0));
     xrt_managed_drop(pair.sender);
     xrt_managed_drop(pair.receiver);
@@ -189,24 +187,13 @@ static void *external_busy_of(void *context) {
     return NULL;
 }
 
-typedef struct GroupRead {
+typedef struct MemberReader {
     XrtModuleState *view;
-    _Atomic(bool) preparing;
-    _Atomic(unsigned) checked;
-} GroupRead;
+    _Atomic(unsigned) *checked;
+    unsigned slot;
+} MemberReader;
 
-typedef struct GroupReader {
-    GroupRead *read;
-    unsigned first_slot;
-} GroupReader;
-
-static void expose_pending_group(void *context) {
-    GroupRead *read = context;
-    atomic_store_explicit(&read->preparing, true, memory_order_release);
-    while (atomic_load_explicit(&read->checked, memory_order_acquire) != 2) xr_thread_yield();
-}
-
-static void check_pending_group(const XrtModuleState *state, XrtModuleAccess slots[2]) {
+static void check_pending_members(XrtModuleState *state, XrtModuleAccess slots[2]) {
     for (unsigned i = 0; i < 2; ++i) {
         OK(xrt_module_access(state, i, slots + i));
         CHECK(slots[i].reference && !xrt_module_reference_ready(slots[i].reference));
@@ -214,90 +201,58 @@ static void check_pending_group(const XrtModuleState *state, XrtModuleAccess slo
     CHECK(slots[0].reference != slots[1].reference);
 }
 
-static void *read_published_group(void *context) {
-    GroupReader *reader = context;
-    GroupRead *read = reader->read;
-    while (!atomic_load_explicit(&read->preparing, memory_order_acquire)) xr_thread_yield();
+static void *read_published_member(void *context) {
+    MemberReader *reader = context;
     XrtModuleAccess slots[2];
-    check_pending_group(read->view, slots);
-
+    check_pending_members(reader->view, slots);
     XrtModuleRef *prior = NULL;
     const void *payload = NULL;
-    OK(xrt_module_reference(read->view, 2, &prior));
+    OK(xrt_module_reference(reader->view, 2, &prior));
     OK(xrt_module_borrow(prior, &payload));
     CHECK(*(const int64_t *)payload == 37);
-    atomic_fetch_add_explicit(&read->checked, 1, memory_order_release);
+    atomic_fetch_add_explicit(reader->checked, 1, memory_order_release);
 
-    while (!xrt_module_reference_ready(slots[reader->first_slot].reference)) xr_thread_yield();
-    CHECK(xrt_module_reference_ready(slots[1 - reader->first_slot].reference));
-    CHECK(*(const int64_t *)slots[0].payload == 42 && *(const int64_t *)slots[1].payload == -17);
+    while (!xrt_module_reference_ready(slots[reader->slot].reference)) xr_thread_yield();
+    CHECK(*(const int64_t *)slots[reader->slot].payload == (reader->slot ? -17 : 42));
     return NULL;
 }
 
-static void atomic_i64_group_span(void) {
+static void worker_reads_published_members(void) {
     Audit audit = {0};
     XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
     XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){2, 2, 2}, 3, false);
     XrtModuleState *state = NULL;
     OK(xrt_module_state_new(layout, billing, &state));
     OK(xrt_module_begin(state, 0));
-    const int64_t sentinel = 37;
+    const int64_t sentinel = 37, values[] = {42, -17};
     OK(xrt_module_initialize(state, 2, &sentinel));
-    struct Group { int64_t first, second; } group = {42, -17};
-    _Static_assert(sizeof(group) == 2 * sizeof(int64_t), "I64 group has contiguous object bytes");
-    _Static_assert(offsetof(struct Group, second) == sizeof(int64_t), "the second field follows the first");
-    XrtBillingStats before = xrt_billing_owner_stats(billing);
-    /* A short span truncates the second field before the final size check. */
-    REJECT_PROVEN("a compiled scalar group packs admitted values",
-        xrt_module_initialize_i64_group(state, 0, 2, &group, sizeof(group) - 1));
-    REJECT_PROVEN("a compiled scalar group has its exact packed size",
-        xrt_module_initialize_i64_group(state, 0, 2, &group, sizeof(group) + 1));
     XrtModuleAccess slots[2];
-    check_pending_group(state, slots);
-    same_bill(billing, before);
+    check_pending_members(state, slots);
 
-    audit.fail_at = audit.calls + 1;
-    CHECK(xrt_module_initialize_i64_group(state, 0, 2, &group, sizeof(group)) == XRT_MANAGED_OOM);
-    CHECK(audit.calls == audit.fail_at);
-    same_bill(billing, before);
-    CHECK(xrt_billing_owner_stats(billing).allocations == before.allocations);
-    check_pending_group(state, slots);
-    XrtModuleRef *published = NULL;
-    int64_t observed = 0;
-    OK(xrt_module_reference(state, 2, &published));
-    OK(xrt_module_copy(published, &observed));
-    CHECK(observed == sentinel);
-
-    GroupRead read = {.view=xrt_module_worker_view(state)};
-    atomic_init(&read.preparing, false);
-    atomic_init(&read.checked, 0);
-    audit.before_allocate = expose_pending_group;
-    audit.allocate_context = &read;
+    XrtModuleState *view = xrt_module_worker_view(state);
+    CHECK(view && view != state && xrt_module_worker_view(view) == view);
+    _Atomic(unsigned) checked;
+    atomic_init(&checked, 0);
     xr_thread_t workers[2];
-    GroupReader readers[] = {{&read, 0}, {&read, 1}};
-    for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_create(workers + i, read_published_group, readers + i));
-    OK(xrt_module_initialize_i64_group(state, 0, 2, &group, sizeof(group)));
+    MemberReader readers[] = {{view, &checked, 0}, {view, &checked, 1}};
+    for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_create(workers + i, read_published_member, readers + i));
+    while (atomic_load_explicit(&checked, memory_order_acquire) != 2) xr_thread_yield();
+    for (unsigned i = 0; i < 2; ++i) OK(xrt_module_initialize(state, i, &values[i]));
     for (unsigned i = 0; i < 2; ++i) CHECK(xr_thread_join(workers[i], NULL) == 0);
-    audit.before_allocate = NULL;
     OK(xrt_module_ready(state, 0));
-    XrtModuleRef *first = NULL, *second = NULL;
+
+    XrtModuleRef *first = NULL, *second = NULL, *borrowed = NULL;
     OK(xrt_module_reference(state, 0, &first));
     OK(xrt_module_reference(state, 1, &second));
     CHECK(first == slots[0].reference && second == slots[1].reference);
-    int64_t first_value = 0, second_value = 0;
-    OK(xrt_module_copy(first, &first_value));
-    OK(xrt_module_copy(second, &second_value));
-    CHECK(first_value == group.first && second_value == group.second);
-    XrtModuleState *view = xrt_module_worker_view(state);
-    CHECK(view && view != state && xrt_module_worker_view(view) == view);
-    XrtModuleRef *borrowed = NULL;
+    int64_t observed = 0;
     OK(xrt_module_reference(view, 0, &borrowed));
     CHECK(borrowed == first);
     xrt_module_state_clear(view);
     xrt_module_state_drop(&view);
     CHECK(view && xrt_module_state_read_only(view));
-    OK(xrt_module_copy(borrowed, &first_value));
-    CHECK(first_value == group.first);
+    OK(xrt_module_copy(borrowed, &observed));
+    CHECK(observed == values[0]);
     xrt_module_state_clear(state);
     CHECK(!xrt_module_reference_ready(first) && !xrt_module_reference_ready(second));
     xrt_module_state_drop(&state);
@@ -305,65 +260,29 @@ static void atomic_i64_group_span(void) {
     CHECK(audit.blocks == 1);
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.bytes && !audit.blocks);
-    puts("I64 State group staging allocation failure left no publication and allowed retry");
 }
-static void mixed_scalar_group(void) {
-    Audit audit = {0};
-    XrtBillingOwner *billing = billing_new(&audit,SIZE_MAX);
-    XrtModuleLayout *layout = layout_new(billing,(uint32_t[]){3,2,3},3,false);
-    XrtModuleState *state = NULL;
-    OK(xrt_module_state_new(layout,billing,&state));
-    OK(xrt_module_begin(state,0));
-    struct { uint8_t flag; int64_t number; uint8_t last; } tuple = {1,INT64_MIN,0};
-    audit.fail_at = audit.calls + 1;
-    CHECK(xrt_module_initialize_scalar_group(state,0,3,&tuple,sizeof(tuple)) == XRT_MANAGED_OOM);
-    XrtModuleRef *ref = NULL;
-    OK(xrt_module_initialize_scalar_group(state,0,3,&tuple,sizeof(tuple)));
-    OK(xrt_module_ready(state,0));
-    uint8_t bit = 0;
-    int64_t number = 0;
-    OK(xrt_module_reference(state,0,&ref)); OK(xrt_module_copy(ref,&bit)); CHECK(bit == 1);
-    ref = NULL;
-    OK(xrt_module_reference(state,1,&ref)); OK(xrt_module_copy(ref,&number)); CHECK(number == INT64_MIN);
-    ref = NULL;
-    OK(xrt_module_reference(state,2,&ref)); OK(xrt_module_copy(ref,&bit)); CHECK(bit == 0);
-    xrt_module_state_drop(&state);
-    xrt_module_layout_drop(&layout);
-    xrt_billing_owner_drop(billing);
-    CHECK(!audit.bytes && !audit.blocks && !audit.leases);
-}
-static void optional_scalar_group(void) {
+static void optional_scalar_members(void) {
     typedef struct MaybeI64 { uint8_t tag; int64_t value; } MaybeI64;
-    struct { uint8_t flag; MaybeI64 present, absent; } tuple = {1,{1,INT64_MIN},{2,17}};
+    const MaybeI64 inputs[] = {{1, INT64_MIN}, {0, 17}};
     Audit audit = {0};
     XrtBillingOwner *billing = billing_new(&audit, SIZE_MAX);
-    XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){3,20,20}, 3, false);
+    XrtModuleLayout *layout = layout_new(billing, (uint32_t[]){20, 20}, 2, false);
     XrtModuleState *state = NULL;
     OK(xrt_module_state_new(layout, billing, &state));
     OK(xrt_module_begin(state, 0));
-    XrtBillingStats prior = xrt_billing_owner_stats(billing);
-    tuple.absent.tag = 0;
-    audit.fail_at = audit.calls + 1;
-    CHECK(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)) == XRT_MANAGED_OOM);
-    same_bill(billing, prior);
-    XrtModuleRef *ref = NULL;
-    OK(xrt_module_initialize_scalar_group(state, 0, 3, &tuple, sizeof(tuple)));
+    for (uint32_t n = 0; n < 2; ++n) OK(xrt_module_initialize(state, n, &inputs[n]));
     OK(xrt_module_ready(state, 0));
-    uint8_t flag = 0;
-    MaybeI64 present = {0}, absent = {1,-1};
-    OK(xrt_module_reference(state, 0, &ref));
-    OK(xrt_module_copy(ref, &flag));
-    ref = NULL;
-    OK(xrt_module_reference(state, 1, &ref));
-    OK(xrt_module_copy(ref, &present));
-    ref = NULL;
-    OK(xrt_module_reference(state, 2, &ref));
-    OK(xrt_module_copy(ref, &absent));
-    CHECK(flag == 1 && present.tag == 1 && present.value == INT64_MIN && !absent.tag && !absent.value);
+    MaybeI64 outputs[] = {{0}, {1, -1}};
+    for (uint32_t n = 0; n < 2; ++n) {
+        XrtModuleRef *ref = NULL;
+        OK(xrt_module_reference(state, n, &ref));
+        OK(xrt_module_copy(ref, &outputs[n]));
+    }
+    CHECK(outputs[0].tag == 1 && outputs[0].value == INT64_MIN && !outputs[1].tag);
     xrt_module_state_drop(&state);
     xrt_module_layout_drop(&layout);
     xrt_billing_owner_drop(billing);
-    CHECK(!audit.bytes && !audit.blocks && !audit.leases);
+    CHECK(!audit.leases && !audit.bytes && !audit.blocks);
 }
 static void atomic_record(void) {
     Audit meta = {0}, values = {0};
@@ -1404,15 +1323,14 @@ int main(int argc, char **argv) {
     if (argc == 2 && rejection_probe(argv[1])) {
         compact_array_state(false,false); compact_array_state(true,false);
         compact_array_state(false,true); compact_array_state(true,true);
-        atomic_i64_group_span();
         return 1;
     }
 #endif
     (void)argv;
     CHECK(argc == 1);
     recursive_sum_state_identity(); tagged_string_state(); wide_string_state(); payloadless_sum_state();
-    mixed_scalar_group(); optional_scalar_group();
-    atomic_channel_pair(); atomic_i64_group_span(); atomic_record(); family_borrows(); array_state_guards();
+    optional_scalar_members(); worker_reads_published_members();
+    channel_endpoint_members(); atomic_record(); family_borrows(); array_state_guards();
     compact_array_state(false,false); compact_array_state(true,false);
     compact_array_state(false,true); compact_array_state(true,true);
     inline_array_state(); local_byte_sender_array_state();

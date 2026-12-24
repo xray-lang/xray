@@ -14,18 +14,9 @@
 #include "xir_construction_fixture.h"
 #include "xir_array_metadata_fixture.h"
 
-static void array_checked_const_slot(XrXirCheckedPacket *packet, size_t entry, size_t slot) {
-    /* A valid const Array slot must precede the hostile write; a Cell with
-     * mutable=0 would fail declaration admission before testing authority. */
-    size_t init=packet_function(packet,0).instructions;
-    for (size_t row = init + 40; row <= init + 80; row += 40) {
-        put32(packet->bytes + row, XR_XIR_COPY);
-        put32(packet->bytes + row + 4, 256);
-    }
-    put32(packet->bytes + slot + 4, 256);
+static void array_checked_const_slot(XrXirCheckedPacket *packet, size_t slot) {
+    /* A valid const Array slot must precede the hostile write. */
     put32(packet->bytes + slot + 8, 0);
-    put32(packet->bytes + entry + 5 * 40, XR_XIR_SLOT_PLACE);
-    put32(packet->bytes + entry + 5 * 40 + 4, 256);
     digest_packet(packet);
     XrXirCompileContext probe = consumer_context_ephemeral(
         (XrCompileResourceLimits){XR_COMPILE_MEMORY_ORDINARY,0,true});
@@ -45,11 +36,11 @@ static void array_checked_cases(void) {
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL; memset(&f, 0xCC, sizeof(f));
     CheckedPacketFunction init_row=packet_function(&packet,0),entry_row=packet_function(&packet,1);
-    CHECK(init_row.instruction_count==5 && entry_row.instruction_count==13 && entry_row.operand_count==5);
+    CHECK(init_row.instruction_count==4 && entry_row.instruction_count==13 && entry_row.operand_count==5);
     const size_t init=init_row.instructions,entry=entry_row.instructions,operands=entry_row.operands,slot=packet_slots(&packet);
-    CHECK(packet.bytes[entry] == XR_XIR_CONST_INT && packet.bytes[init + 40] == XR_XIR_LOCAL_NEW &&
+    CHECK(packet.bytes[entry] == XR_XIR_CONST_INT && packet.bytes[init + 40] == XR_XIR_SLOT_PLACE &&
         packet.bytes[entry + 2 * 40] == XR_XIR_ARRAY_NEW && packet.bytes[operands + 8] == 3);
-    CHECK(packet.bytes[entry + 5 * 40] == XR_XIR_SLOT_LOAD && packet32(&packet, slot + 4) == 257);
+    CHECK(packet.bytes[entry + 5 * 40] == XR_XIR_SLOT_PLACE && packet32(&packet, slot + 4) == 256);
     uint8_t *original=xr_malloc(packet.length);CHECK(original);memcpy(original,packet.bytes,packet.length);
     for (uint32_t attack = 0; attack < 19; ++attack) {
         if (attack == 0) put32(packet.bytes + entry + 2 * 40, XR_XIR_OP_COUNT);
@@ -79,7 +70,7 @@ static void array_checked_cases(void) {
         if (attack == 14) put32(packet.bytes + entry + 12 * 40 + 8, 5);
         if (attack == 15) put32(packet.bytes + slot + 8, 257);
         if (attack == 16) {
-            array_checked_const_slot(&packet, entry, slot);
+            array_checked_const_slot(&packet, slot);
             put32(packet.bytes + operands + 8, 5);
         }
         if (attack == 17) put32(packet.bytes + entry + 5 * 40 + 8, 1);
@@ -98,7 +89,7 @@ static void array_checked_cases(void) {
     xr_xir_compile_artifact_free(closed);closed=NULL;
     xr_xir_compile_artifact_free(decoded);decoded=NULL;
     const XrXirFunctionLayout *layout = xr_xir_compile_artifact_layout(lowered, 1);
-    CHECK(layout->offsets[5] != UINT32_MAX && layout->owned_count == 4 && layout->outgoing_count == 2);
+    CHECK(layout->offsets[5] == UINT32_MAX && layout->owned_count == 3 && layout->outgoing_count == 2);
     xr_xir_compile_artifact_free(lowered);lowered=NULL;
 }
 #endif // XIR_ARRAY_CHECKED_CASES_H

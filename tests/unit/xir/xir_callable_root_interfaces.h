@@ -13,31 +13,28 @@
 static XrXirStatus bound_implementation(const XrXirCompileContext *context,
     uint32_t flags,bool rooted,XrXirArtifact **output,XrXirDiagnostic *diagnostic) {
     XrXirType receiver=XR_XIR_CONSTRUCTED_TYPE_BASE;
-    const XrXirType cell_type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2);
     XrXirTypeNode nodes[]={{.kind=XR_XIR_TYPE_NOMINAL},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=flags},
-        {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_I64}};
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=flags}};
     XrXirNominalDeclaration nominal={{"alpha",5},{"Meter",5},1,NULL,0,NULL,0,XR_XIR_NOMINAL_STRUCT,NULL,0,0,{0},.parent=0};
     XrXirNominalTable nominals={&nominal,1,NULL};
     XrXirInterfaceMethod method={{"measure",7},(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1),0,0,NULL};
     XrXirInterfaceDeclaration interface={{"alpha",5},{"Measure",7},1,NULL,0,NULL,0,&method,1};
-    XrXirInterfaceTable interfaces={&interface,1};XrXirTypes types={nodes,3,&nominals,&interfaces};
+    XrXirInterfaceTable interfaces={&interface,1};XrXirTypes types={nodes,2,&nominals,&interfaces};
     XrXirInstruction init[]={
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
-        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_I64,.args={0,0}},
-        {.op=XR_XIR_PLACE_BORROW,.type=cell_type,.args={1,0}},
-        {.op=XR_XIR_SLOT_INIT,.args={2,0}}, {.op=XR_XIR_RETURN}};
+        {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64},
+        {.op=XR_XIR_PLACE_INIT,.args={1,0}}, {.op=XR_XIR_RETURN}};
     XrXirInstruction answer[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41}, {.op=XR_XIR_RETURN,.args={0,0}}};
     XrXirInstruction measure[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41},
         {.op=XR_XIR_RETURN,.args={1,0}}, {.op=XR_XIR_RETURN,.args={2,0}}};
     if(rooted) {
-        measure[0]=(XrXirInstruction){.op=XR_XIR_SLOT_LOAD,.type=cell_type};
+        measure[0]=(XrXirInstruction){.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64};
         measure[1]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={1,0}};
     }
-    XrXirBlock two={.count=2},five={.count=5},method_block={.count=rooted?3u:2u};
+    XrXirBlock two={.count=2},four={.count=4},method_block={.count=rooted?3u:2u};
     XrXirFunction functions[]={
         {.name="entry",.name_length=5,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=answer,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
-        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&five,.block_count=1,.instructions=init,.instruction_count=5,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
+        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&four,.block_count=1,.instructions=init,.instruction_count=4,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="measure",.name_length=7,.parameters=&receiver,.parameter_count=1,.result=XR_XIR_I64,.blocks=&method_block,.block_count=1,.instructions=measure,.instruction_count=rooted?3u:2u,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER}};
     XrXirSourceModule source={"alpha",5,NULL,0,1, 0,XR_XIR_MODULE_FRESH_STORAGE};
     XrXirFunctionIdentity identities[3]={{0}};
@@ -45,7 +42,7 @@ static XrXirStatus bound_implementation(const XrXirCompileContext *context,
     if(flags&1)identities[2].promises=XR_XIR_FUNCTION_NO_SUSPEND;
     XrXirImplementationBinding binding={{0,NULL,0},0,2};
     XrXirImplementation implementation={0,{0,NULL,0},&binding,1};XrXirImplementationTable table={&implementation,1};
-    XrXirSlot slot={0,cell_type,1};
+    XrXirSlot slot={0,XR_XIR_I64,1};
     XrXirDeclarations declarations={.modules=&source,.module_count=1,.functions=identities,
         .slots=&slot,.slot_count=1,.entry_function=0,.implementations=&table};
     XrXirModule module={XR_XIR_BUILT,functions,3,&declarations,NULL,&types,NULL,XR_XIR_PROGRAM,NULL};

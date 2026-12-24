@@ -245,7 +245,7 @@ static XrXirStatus view_access_scalar_cell_apart(ViewAccess *a,uint32_t left,uin
         if (index>=a->body->instruction_count) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op=a->body->instructions+index;
         const XrXirTypeNode *array=xr_xir_type_node(types,op->type);
-        if (!xr_xir_op_is_binding(op->op) || !array || array->kind!=XR_XIR_TYPE_ARRAY ||
+        if (!xr_xir_place_is_binding(xr_xir_place_op_kind(op->op)) || !array || array->kind!=XR_XIR_TYPE_ARRAY ||
             array->element!=view->element) return XR_XIR_OK;
     }
     *apart=true;return XR_XIR_OK;

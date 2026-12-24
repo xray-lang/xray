@@ -14,16 +14,14 @@
 static XrXirStatus bound_fixture_build(const XrXirCompileContext *context, uint32_t advertised,
     uint32_t referenced, bool weak_root, XrXirArtifact **output, XrXirDiagnostic *diagnostic) {
     XrXirInstruction unit={.op=XR_XIR_RETURN};
-    const XrXirType cell_type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+5);
     XrXirInstruction init[]={
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
-        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_I64,.args={0,0}},
-        {.op=XR_XIR_PLACE_BORROW,.type=cell_type,.args={1,0}},
-        {.op=XR_XIR_SLOT_INIT,.args={2,0}},unit};
+        {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64},
+        {.op=XR_XIR_PLACE_INIT,.args={1,0}},unit};
     XrXirInstruction pure[]={
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=3}, {.op=XR_XIR_RETURN,.args={0,0}}};
     XrXirInstruction root[]={
-        {.op=XR_XIR_SLOT_LOAD,.type=cell_type},
+        {.op=XR_XIR_SLOT_PLACE,.type=XR_XIR_I64},
         {.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={0,0}}, {.op=XR_XIR_RETURN,.args={1,0}}};
     XrXirInstruction reference[]={
         {.op=XR_XIR_FUNCTION_REF,.type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+advertised),.immediate=referenced},unit};
@@ -37,14 +35,14 @@ static XrXirStatus bound_fixture_build(const XrXirCompileContext *context, uint3
         {.op=XR_XIR_FUNCTION_REF,.type=XR_XIR_CONSTRUCTED_TYPE_BASE+(weak_root?1u:0u),.immediate=weak_root?2:3},
         {.op=XR_XIR_FUNCTION_WEAKEN,.type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2),.args={0,0}},
         {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1}, {.op=XR_XIR_RETURN,.args={2,0}}};
-    XrXirBlock two={.count=2},three={.count=3},four={.count=4},five={.count=5};
+    XrXirBlock two={.count=2},three={.count=3},four={.count=4};
     XrXirType parameter[]={
         XR_XIR_CONSTRUCTED_TYPE_BASE,(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1),
         (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2),(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+3),
         (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+4)};
     uint32_t operand=0;
     XrXirFunction functions[]={
-        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&five,.block_count=1,.instructions=init,.instruction_count=5,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
+        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&four,.block_count=1,.instructions=init,.instruction_count=4,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="main",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=pure,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="root",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&three,.block_count=1,.instructions=root,.instruction_count=3,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="pure",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=pure,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
@@ -62,13 +60,12 @@ static XrXirStatus bound_fixture_build(const XrXirCompileContext *context, uint3
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=4},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=8},
         {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=12},
-        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=9},
-        {.kind=XR_XIR_TYPE_CELL,.element=XR_XIR_I64}};
-    XrXirTypes types={nodes,6,NULL,NULL};
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=XR_XIR_NEVER,.result=XR_XIR_I64,.flags=9}};
+    XrXirTypes types={nodes,5,NULL,NULL};
     XrXirFunctionIdentity identities[13]={{0}};
     identities[12].promises=XR_XIR_FUNCTION_NO_SUSPEND;
     XrXirSourceModule source={"root",4,NULL,0,0, 0,XR_XIR_MODULE_FRESH_STORAGE};
-    XrXirSlot slot={0,(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+5),1};
+    XrXirSlot slot={0,XR_XIR_I64,1};
     XrXirDeclarations declarations={.modules=&source,.module_count=1,.functions=identities,
         .slots=&slot,.slot_count=1,.entry_function=1};
     XrXirModule built={XR_XIR_BUILT,functions,13,&declarations,NULL,&types,NULL,XR_XIR_PROGRAM,NULL};

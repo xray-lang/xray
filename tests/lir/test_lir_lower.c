@@ -220,21 +220,13 @@ static void rejected(const char *text, const char *message) {
     xr_lir_lower_failure_free(&failure);
     CHECK(!failure.owned_path && !failure.diagnostic.source.path);
 }
-/* Synchronous reads and tuple construction stay in the assertion block.
- * Match the exact publication instruction, including two groups in one block. */
-static uint32_t group_after_assert(const XrLirLowered *out, XrLirBlock block, uint32_t at, uint32_t count) {
-    for (; at < count; ++at) {
-        XrLirInstructionView op;
-        OK(xr_lir_instruction_view(out->module, block, at, &op));
-        CHECK(op.op != XR_LIR_ASSERT_CONDITION && op.op != XR_LIR_FAIL_STATUS);
-        if (op.op == XR_LIR_STATE_GROUP_INITIALIZE) return at;
-    }
-    return UINT32_MAX;
-}
-static void module_i64_groups(void) {
+/* Each destructured module binding publishes on its own, after the length
+ * check of its own declaration and before the next declaration starts. */
+static void module_destructured_slots(void) {
     XrLirLowered output = lower_text("var[a,_,b]=[1,2,3]\nconst[c]=[4]\nprint(a+b+c)\n");
-    unsigned groups = 0, assertions = 0;
-    uint32_t checked[2] = {0}, published[2] = {0}, blocks[2] = {0};
+    char trace[16] = {0};
+    size_t length = 0;
+    uint32_t slot = 0;
     for (uint32_t n = 0; n < xr_lir_function_count(output.module); ++n) {
         XrLirFunction function;
         XrLirFunctionView view;
@@ -246,28 +238,19 @@ static void module_i64_groups(void) {
             OK(xr_lir_block_at(output.module, function, b, &block));
             OK(xr_lir_block_view(output.module, block, &body));
             for (uint32_t i = 0; i < body.instruction_count; ++i) {
-                XrLirInstructionView instruction;
-                OK(xr_lir_instruction_view(output.module, block, i, &instruction));
-                if (instruction.op == XR_LIR_ASSERT_CONDITION) {
-                    CHECK(assertions < 2);
-                    blocks[assertions] = block.id;
-                    checked[assertions++] = group_after_assert(&output, block, i + 1, body.instruction_count);
-                }
-                if (instruction.op != XR_LIR_STATE_GROUP_INITIALIZE) continue;
-                CHECK(groups < 2 && i);
-                CHECK(groups < assertions && blocks[groups] == block.id);
-                published[groups] = i;
-                XrLirInstructionView tuple;
-                OK(xr_lir_instruction_view(output.module, block, i - 1, &tuple));
-                CHECK(tuple.op == XR_LIR_RECORD_NEW && tuple.result == instruction.operands[1]);
-                CHECK(tuple.operand_count == (instruction.bits ? 1u : 2u));
-                CHECK(tuple.source.line == instruction.source.line && tuple.source.column == instruction.source.column);
-                ++groups;
+                XrLirInstructionView op;
+                OK(xr_lir_instruction_view(output.module, block, i, &op));
+                char mark = op.op == XR_LIR_ASSERT_CONDITION ? 'a' : op.op == XR_LIR_STATE_CONSTRUCT ? 'c' :
+                    op.op == XR_LIR_STATE_PUBLISH ? 'p' : op.op == XR_LIR_STATE_INITIALIZE ? 'i' : 0;
+                if (!mark) continue;
+                CHECK(length + 1 < sizeof(trace));
+                trace[length++] = mark;
+                if (mark == 'c' || mark == 'i') CHECK(op.bits == slot++);
             }
         }
     }
-    CHECK(groups == 2 && assertions == 2 && blocks[0] == blocks[1] && checked[0] < checked[1]);
-    CHECK(checked[0] == published[0] && checked[1] == published[1]);
+    if (strcmp(trace, "acpcpai")) fprintf(stderr, "destructured publication order: %s\n", trace);
+    CHECK(!strcmp(trace, "acpcpai"));
     xr_lir_lowered_free(&output);
     output = lower_text("var[a,b]=[1,2]\nconst[c]=[3]\nprint(17)\n");
     XrLirFunctionView entry;
@@ -276,8 +259,8 @@ static void module_i64_groups(void) {
     xr_lir_lowered_free(&output);
     output = lower_text("fn readRune() { const [a,b]=['a','b']; print(string(a)) }\nreadRune()\n");
     xr_lir_lowered_free(&output);
-    rejected("var value:f64?=1.0\nconst(a,b)=(value,true)\nprint(a)\n",
-        "module group requires scalar or channel pair slot payloads");
+    output = lower_text("const(a,b)=(\"text\",true)\nprint(a)\n");
+    xr_lir_lowered_free(&output);
 }
 static void floating_conversion_source(void) {
     SourceFixture fixture = source_fixture(
@@ -550,7 +533,7 @@ static void fixed_division_source(const char *text, bool slot_frontier) {
         const XrXirFunction *function = &closed->functions[f];
         for (uint32_t i = 0; i < function->instruction_count; ++i) {
             const XrXirInstruction *v = &function->instructions[i];
-            if (v->op == XR_XIR_SLOT_LOAD || v->op == XR_XIR_SLOT_INIT || v->op == XR_XIR_SLOT_STORE)
+            if (v->op == XR_XIR_SLOT_PLACE || v->op == XR_XIR_PLACE_INIT)
                 printf("Closed f%u instruction%u %s type=%u args=(%u,%u) immediate=%lld\n",
                        f, i, xr_xir_op_name(v->op), (unsigned)v->type,
                        v->args[0], v->args[1], (long long)v->immediate);
@@ -1139,9 +1122,9 @@ static void literal_sources(void) {
     memcpy(path, borrowed, path_length + 1);
     unsigned loads = 0, inits = 0;
     for (uint32_t i = 0; i < init->instruction_count; ++i) {
-        loads += init->instructions[i].op == XR_XIR_SLOT_LOAD;
-        inits += init->instructions[i].op == XR_XIR_SLOT_INIT;
-        if (init->instructions[i].op == XR_XIR_SLOT_LOAD) {
+        loads += init->instructions[i].op == XR_XIR_PLACE_READ;
+        inits += init->instructions[i].op == XR_XIR_PLACE_INIT;
+        if (init->instructions[i].op == XR_XIR_PLACE_READ) {
             XrXirSourceRange range = debug->functions[origin].points[i].range;
             CHECK(range.line == 2 || range.line == 3);
             expected[range.line] = range;
@@ -1204,7 +1187,7 @@ static void literal_sources(void) {
     output = lower_text("const n=7\nif(true){print(n)}\n");
     xr_lir_lowered_free(&output);
 }
-static void module_cells_source(const char *directory) {
+static void module_binding_source(const char *directory) {
     char *text = read_file(directory,
         "../../diff/cases/semantics/default_params/default_evaluated_per_call", "xr");
     SourceFixture fixture = source_fixture(text);
@@ -1212,8 +1195,7 @@ static void module_cells_source(const char *directory) {
     const XrXirModule *source = xr_xir_compile_artifact_module(fixture.closed);
     const XrXirDeclarations *d = source->declarations;
     CHECK(d->module_count == 1 && d->slot_count == 1 && d->slots[0].module == 0 &&
-        d->slots[0].mutable && xr_xir_type_is_cell(source->types,d->slots[0].type) &&
-        xr_xir_cell_element(source->types,d->slots[0].type) == XR_XIR_I64);
+        d->slots[0].mutable && d->slots[0].type == XR_XIR_I64);
     CHECK(d->functions[d->modules[0].initializer].module == 0);
     XrLirLowerRequest request = {fixture.closed,fixture.source.snapshot,false, false};
     XrLirLowered out = {0};
@@ -2343,7 +2325,7 @@ int main(int argc, char **argv) {
     test_role_inventory(argv[1]);
     test_selected_role_timeout(argv[1]);
     inherited_class_layout_sources();
-    module_i64_groups();
+    module_destructured_slots();
     view_cold_checked_sources(argv[1]);
     fixed_sources();
     array_sources();
@@ -2367,7 +2349,7 @@ int main(int argc, char **argv) {
     unsupported_terminators(argv[1]);
     argument_validation();
     literal_sources();
-    module_cells_source(argv[1]);
+    module_binding_source(argv[1]);
     module_call_closures();
     frame_cells_source(argv[1]);
     local_boundaries();

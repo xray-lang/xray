@@ -1150,9 +1150,10 @@ static XrXirPlaceKind source_recipe_place_kind(const SourceContext *ctx, uint32_
     return value < parameters || value - parameters >= body->count ? XR_XIR_PLACE_NONE :
         xr_xir_place_op_kind(body->recipes[value - parameters].instruction.op);
 }
-/* A write names a binding of this body, or a Cell that refers to one, and not a part of it. */
+/* A write names a binding, or a Cell that refers to one, and not a part of it. */
 static bool source_recipe_is_binding(const SourceContext *ctx, uint32_t value) {
-    return source_recipe_place_kind(ctx, value) <= XR_XIR_PLACE_LOCAL;
+    XrXirPlaceKind kind = source_recipe_place_kind(ctx, value);
+    return kind == XR_XIR_PLACE_NONE || xr_xir_place_is_binding(kind);
 }
 /* The binding that a value of the current body refers to as a whole, or the value itself. */
 static uint32_t source_recipe_borrowed(const SourceContext *ctx, uint32_t value) {
@@ -1160,7 +1161,7 @@ static uint32_t source_recipe_borrowed(const SourceContext *ctx, uint32_t value)
     const SourceFunction *body = &ctx->bodies[ctx->function];
     if (value < parameters || value - parameters >= body->count) return value;
     const XrXirInstruction *op = &body->recipes[value - parameters].instruction;
-    return op->op == XR_XIR_PLACE_BORROW && source_recipe_place_kind(ctx, op->args[0]) == XR_XIR_PLACE_LOCAL ?
+    return op->op == XR_XIR_PLACE_BORROW && xr_xir_place_is_binding(source_recipe_place_kind(ctx, op->args[0])) ?
         op->args[0] : value;
 }
 static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, SourceValue *result) {
@@ -1210,7 +1211,7 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
             if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
                 body->recipes[input - parameters].root.peer = own;
         }
-    } else if (op.op == XR_XIR_LOCAL_NEW || (op.op == XR_XIR_PLACE_WRITE && source_recipe_is_binding(ctx, op.args[0]))) {
+    } else if (xr_xir_op_starts_binding(op.op) || (op.op == XR_XIR_PLACE_WRITE && source_recipe_is_binding(ctx, op.args[0]))) {
         bool construct=op.op == XR_XIR_LOCAL_NEW;
         uint32_t input = op.args[construct?0:1], parameters = ctx->functions[ctx->function].parameter_count;
         if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)

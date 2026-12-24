@@ -69,7 +69,7 @@ typedef struct XrXirSourceGenerationDefinition {
     uint64_t generation;
     XrXirSourceDefinitionKind kind;
     uint32_t module, ordinal, dependency, reader, writer;
-    XrXirType logical_type, stored_type;
+    XrXirType logical_type;
     bool mutable;
     const char *name, *imported;
     const XrXirArtifact *checked;
@@ -91,7 +91,7 @@ XR_FUNC void xr_xir_compile_source_generations_free(XrXirSourceGenerations *owne
 XR_FUNC XrXirStatus xr_xir_compile_source_generation_prepare(XrXirSourceGenerations *owner,
     const XrXirSourceText *text, uint64_t *serial, XrXirSourceDiagnostic *diagnostic);
 /* Adds ordinary root-slot reader functions to this real input before complete
- * Built checking. Each reader performs actual SLOT_LOAD/Cell read/return under
+ * Built checking. Each reader performs actual SLOT_PLACE/PLACE_READ/RETURN under
  * its authentic module and is checked for no suspension. Reader ordinals are
  * exact Checked observations, not runtime authority or historical receiving. */
 XR_FUNC XrXirStatus xr_xir_compile_source_generation_prepare_bindings(XrXirSourceGenerations *owner,

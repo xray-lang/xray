@@ -339,7 +339,7 @@ static uint32_t storage_before(const uint32_t *points, uint32_t first, uint32_t 
 
 static bool storage_leaf_scalar(XrXirType type);
 
-/* An entry-block SLOT_LOAD produces a new handle, not a new Cell. Before
+/* An entry-block SLOT_PLACE produces a new handle, not a new binding. Before
  * this instruction the handle cannot be written or passed to another call.
  * For plain scalar contents the initial upper bound is still typed unknown.
  * Do not infer anything about aliasing, publication or historical contents. */
@@ -348,8 +348,7 @@ static bool storage_entry_scalar_load(const XirStorageFlow *flow, uint32_t funct
     if (row->cyclic || handle < row->body->parameter_count) return false;
     uint32_t load = handle - row->body->parameter_count;
     return load < row->observed && row->blocks[load] == 0 &&
-        row->operations[load].op == XR_XIR_SLOT_LOAD &&
-        xr_xir_type_is_cell(flow->module->types, row->types[handle]) &&
+        row->operations[load].op == XR_XIR_SLOT_PLACE &&
         storage_leaf_scalar(storage_payload(flow, function, handle));
 }
 
@@ -464,7 +463,7 @@ static bool storage_copy(XrXirOp op) {
 }
 
 static bool storage_write(XrXirOp op) {
-    return op == XR_XIR_PLACE_WRITE;
+    return op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_INIT;
 }
 
 static bool storage_execution(XrXirOp op) {
@@ -762,7 +761,7 @@ static bool storage_transfer(XirStorageFlow *flow, uint32_t function, StorageSta
     if (state.kind & STORAGE_HISTORY_KIND) return storage_history_transfer(flow,function,state,edge);
     const XrXirFunction *body = flow->rows[function].body;
     const StorageOperation *op = &flow->rows[function].operations[edge.source];
-    if (!state.kind && edge.kind == XIR_INSTRUCTION_FLOW_NEXT && op->op == XR_XIR_SLOT_LOAD &&
+    if (!state.kind && edge.kind == XIR_INSTRUCTION_FLOW_NEXT && op->op == XR_XIR_SLOT_PLACE &&
         state.handle == body->parameter_count + edge.source && storage_entry_scalar_load(flow, function, state.handle))
         return storage_unknown(flow, function, state.value, storage_payload(flow, function, state.handle));
     XirStorageFlowBank bank = storage_bank(state);

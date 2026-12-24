@@ -72,7 +72,7 @@ static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *co
         /* A release of what is perhaps held asks nothing of the ways to it. */
         if (op->op == XR_XIR_RELEASE && op->immediate) count = 0;
         /* A reference to a whole binding counts where it is used, not where it is made. */
-        if (op->op == XR_XIR_PLACE_BORROW && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL) count = 0;
+        if (xr_xir_op_borrows_binding(function, op)) count = 0;
         for (uint32_t a = xr_xir_op_writes_binding(function, op); a < count; ++a)
             if (release_is_gone(flow, xr_xir_borrowed_binding(function, xr_xir_op_uses_operand_table(op->op) ?
                     function->operands[op->args[0] + a] : op->args[a]), b)) return XR_XIR_BAD_VALUE;

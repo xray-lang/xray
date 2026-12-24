@@ -49,7 +49,8 @@ static uint32_t storage_anchor_work(uint32_t pairs, const char *pair, bool write
         "fn nested()->i64{const action=writer;return action()}\n"
         "fn through(v:ref i64)->i64{v=22;return 1}\n"
         "fn relay(v:ref i64)->i64{return through(ref v)}\n"
-        "var sum:i64=0\n";
+        "var sum:i64=0\n"
+        "{var kept:i64=1\nkept+=1\nsum+=kept}\n";
     size_t pair_size = strlen(pair);
     static const char tail[] =
         "sum+=writer()\nsum+=reader()\nsum+=nested()\nsum+=through(ref state)\nsum+=relay(ref state)\n"
@@ -81,10 +82,11 @@ static uint32_t storage_anchor_work(uint32_t pairs, const char *pair, bool write
     const XrXirDeclarations *d = module->declarations;
     uint32_t owner = d->modules[d->root_module].initializer;
     const XrXirFunction *body = &module->functions[owner];
-    uint32_t calls = 0, handle = UINT32_MAX, last = UINT32_MAX;
+    uint32_t calls = 0, handle = UINT32_MAX, kept = UINT32_MAX, last = UINT32_MAX;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
-        if (op->op == XR_XIR_PLACE_BORROW && handle == UINT32_MAX) handle = body->parameter_count + i;
+        if (op->op == XR_XIR_SLOT_PLACE && handle == UINT32_MAX) handle = body->parameter_count + i;
+        if (op->op == XR_XIR_LOCAL_NEW && kept == UINT32_MAX) kept = body->parameter_count + i;
         if (op->op != XR_XIR_CALL) continue;
         CHECK(handle != UINT32_MAX && i + 1 < body->instruction_count);
         uint32_t before, after;
@@ -98,8 +100,9 @@ static uint32_t storage_anchor_work(uint32_t pairs, const char *pair, bool write
         if (calls == last_barrier + 2) CHECK(before != last); /* next block */
         last = after;
         if (!calls) {
+            CHECK(kept != UINT32_MAX);
             XirStorageObservation old = {owner, i, XIR_STORAGE_BEFORE,
-                {owner, handle, XIR_EXECUTION_CURRENT_ENVIRONMENT}, XIR_STORAGE_HISTORICAL};
+                {owner, kept, XIR_EXECUTION_CURRENT_ENVIRONMENT}, XIR_STORAGE_HISTORICAL};
             uint32_t old_before, old_after, exposed_before, exposed_after;
             CHECK(xir_storage_flow_reference(storage, &old, &old_before, &exposed_before) == XR_XIR_OK);
             ++old.instruction;

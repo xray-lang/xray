@@ -305,8 +305,7 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
         *default_owner = map->functions[*default_owner];
         break;
     }
-    case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_INIT: case XR_XIR_SLOT_STORE:
-    case XR_XIR_SLOT_PLACE: case XR_XIR_SLOT_GROUP_INIT:
+    case XR_XIR_SLOT_PLACE:
         if (!source_library_slot_instruction(ctx,map,&result)) return false;
         break;
     case XR_XIR_CONST_STRING:

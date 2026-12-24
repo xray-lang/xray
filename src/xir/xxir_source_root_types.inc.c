@@ -106,7 +106,7 @@ static bool source_root_group(SourceContext *ctx, uint32_t f, uint32_t i, bool *
 /* The type of the binding or Cell VALUE when it holds CONTENTS. */
 static bool source_root_holder_type(SourceContext *ctx, uint32_t f, uint32_t value, XrXirType contents, XrXirType *output) {
     const XrXirFunction *body = &ctx->functions[f];
-    if (xr_xir_place_kind(body, value) != XR_XIR_PLACE_LOCAL || xr_xir_type_is_cell(&ctx->types, xr_xir_operand_type(body, value)))
+    if (!xr_xir_place_is_binding(xr_xir_place_kind(body, value)))
         return source_cell_type(ctx, contents, output);
     *output = contents; return true;
 }

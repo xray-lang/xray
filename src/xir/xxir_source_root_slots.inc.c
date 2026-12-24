@@ -13,27 +13,16 @@ static uint32_t source_root_slot_owner(SourceContext *ctx, uint32_t function, ui
         if (value < body->parameter_count || value - body->parameter_count >= body->instruction_count)
             return UINT32_MAX;
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
-        if (op->op == XR_XIR_SLOT_LOAD && op->immediate >= 0 && (uint64_t)op->immediate < ctx->slot_count)
+        if (op->op == XR_XIR_SLOT_PLACE && op->immediate >= 0 && (uint64_t)op->immediate < ctx->slot_count)
             return (uint32_t)op->immediate;
-        if (op->op != XR_XIR_COPY) return UINT32_MAX;
+        if (op->op != XR_XIR_COPY && !xr_xir_op_borrows_binding(body, op)) return UINT32_MAX;
         value = op->args[0];
     }
     return UINT32_MAX;
 }
-static bool source_root_slot_initial(SourceContext *ctx, uint32_t function,
-    uint32_t slot, uint32_t owner, uint32_t *value) {
-    *value = owner;
-    if (!ctx->slots[slot].mutable) return true;
-    const XrXirFunction *body = &ctx->functions[function];
-    for (uint32_t step = 0; step < body->instruction_count; ++step) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (owner < body->parameter_count || owner - body->parameter_count >= body->instruction_count) break;
-        const XrXirInstruction *op = &body->instructions[owner - body->parameter_count];
-        if (op->op == XR_XIR_LOCAL_NEW) { *value = op->args[0]; return true; }
-        if (op->op != XR_XIR_COPY && op->op != XR_XIR_PLACE_BORROW) break;
-        owner = op->args[0];
-    }
-    return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred module binding lost its Cell initializer");
+/* An operation that stores a whole binding, which can be one of a module. */
+static bool source_root_slot_stores(const XrXirFunction *body, const XrXirInstruction *op) {
+    return xr_xir_op_writes_cell(body, op) || xr_xir_op_writes_slot(body, op);
 }
 static bool source_root_slot_link(SourceContext *ctx, SourceRootFlow *flow,
     uint32_t function, uint32_t slot, uint32_t value, uint32_t *at) {
@@ -55,8 +44,7 @@ static bool source_root_slots_prepare(SourceContext *ctx) {
         for (uint32_t i = 0; i < ctx->functions[f].instruction_count; ++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             const XrXirInstruction *op = &ctx->functions[f].instructions[i];
-            if (op->op == XR_XIR_SLOT_INIT || xr_xir_op_writes_cell(&ctx->functions[f], op)) ++count;
-            else if (op->op == XR_XIR_SLOT_GROUP_INIT) count += op->args[1];
+            if (source_root_slot_stores(&ctx->functions[f], op)) ++count;
         }
     if (count > UINT32_MAX) return source_fail(ctx,NULL,XR_XIR_BUDGET,"slot value flow count exhausted");
     flow->slot_heads = source_alloc(ctx,ctx->slot_count,sizeof(*flow->slot_heads));
@@ -82,33 +70,13 @@ static bool source_root_slots_prepare(SourceContext *ctx) {
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             const XrXirInstruction *op = &body->instructions[i];
-            if (op->op == XR_XIR_SLOT_INIT) {
-                uint32_t slot = (uint32_t)op->immediate;
-                SourceName *name = flow->slot_names[slot];
-                if (!name || !name->inferred || !source_root_type(ctx,name->type)) continue;
-                uint32_t value;
-                if (!source_root_slot_initial(ctx,f,slot,op->args[0],&value) ||
-                    !source_root_slot_link(ctx,flow,f,slot,value,&at)) return false;
-            } else if (xr_xir_op_writes_cell(body, op)) {
-                uint32_t slot = source_root_slot_owner(ctx,f,op->args[0]);
-                if (ctx->diagnostic.status != XR_XIR_OK) return false;
-                if (slot == UINT32_MAX) continue;
-                SourceName *name = flow->slot_names[slot];
-                if (name && name->inferred && source_root_type(ctx,name->type) &&
-                    !source_root_slot_link(ctx,flow,f,slot,op->args[1],&at)) return false;
-            } else if (op->op == XR_XIR_SLOT_GROUP_INIT) {
-                uint32_t slot = (uint32_t)((uint64_t)op->immediate >> 32), payload = 0;
-                uint32_t bindings = (uint32_t)op->immediate;
-                for (uint32_t s = 0; s < bindings; ++s) {
-                    if (ctx->slots[slot + s].type == XR_XIR_UNIT) continue;
-                    uint32_t owner = body->operands[op->args[0] + payload++];
-                    SourceName *name = flow->slot_names[slot + s];
-                    if (!name || !name->inferred || !source_root_type(ctx,name->type)) continue;
-                    uint32_t value;
-                    if (!source_root_slot_initial(ctx,f,slot + s,owner,&value) ||
-                        !source_root_slot_link(ctx,flow,f,slot + s,value,&at)) return false;
-                }
-            }
+            if (!source_root_slot_stores(body, op)) continue;
+            uint32_t slot = source_root_slot_owner(ctx,f,op->args[0]);
+            if (ctx->diagnostic.status != XR_XIR_OK) return false;
+            if (slot == UINT32_MAX) continue;
+            SourceName *name = flow->slot_names[slot];
+            if (name && name->inferred && source_root_type(ctx,name->type) &&
+                !source_root_slot_link(ctx,flow,f,slot,op->args[1],&at)) return false;
         }
     }
     return true;
@@ -134,10 +102,8 @@ static bool source_root_slots(SourceContext *ctx, bool *changed) {
             if (!source_root_copy_bound(ctx,edge.function,edge.value,common,changed))
                 return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"slot input cannot share its inferred bound");
         }
-        XrXirType physical = common;
-        if (ctx->slots[slot].mutable && !source_cell_type(ctx,common,&physical)) return false;
-        if (ctx->slots[slot].type != physical || name->type != common) {
-            ctx->slots[slot].type = physical; name->type = common; *changed = true;
+        if (ctx->slots[slot].type != common || name->type != common) {
+            ctx->slots[slot].type = common; name->type = common; *changed = true;
         }
         if (name->declaration)
             ((XrXirSourceDeclaration *)ctx->query.declarations)[name->declaration - 1].type = source_query_type(ctx,common);

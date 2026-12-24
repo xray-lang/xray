@@ -123,65 +123,6 @@ static void tuple_root_result(void) {
     }
 }
 
-static void tuple_group_admission(void) {
-    CArrayFixture c = {0};
-    OK(xr_lir_module_create(NULL, &c.module));
-    XrLirType tuple = 0;
-    OK(xr_lir_tuple_i64_type(c.module, 2, &tuple));
-    XrLirStateModule owner = {0};
-    XrLirStateSlot slots[] = {
-        {.payload=XR_LIR_I64, .mutable=true, .size=8, .alignment=8},
-        {.payload=XR_LIR_I64, .mutable=true, .offset=8, .size=8, .alignment=8}};
-    XrLirStateLayout layout = {.modules=&owner, .module_count=1, .slots=slots,
-        .slot_count=2, .payload_size=16, .payload_alignment=8};
-    OK(xr_lir_set_state_layout(c.module, &layout));
-    XrLirType state_type = XR_LIR_STATE;
-    XrLirFunction root = {0};
-    XrLirFunctionSpec spec = {.name="group", .name_length=5, .parameters=&state_type,
-        .parameter_count=1, .result=XR_LIR_I64};
-    OK(xr_lir_declare_function(c.module, &spec, &root));
-    OK(xr_lir_define_function(c.module, root));
-    XrLirBlock block = {0};
-    OK(xr_lir_add_block(c.module, root, NULL, 0, &block));
-    OK(xr_lir_set_entry(c.module, root, block));
-    OK(xr_lir_set_state_entry(c.module, root));
-    XrLirValue state = {0};
-    OK(xr_lir_function_parameter(c.module, root, 0, &state));
-    ca_effect(&c, block, XR_LIR_MODULE_BEGIN, state);
-    XrLirValue values[] = {ca_constant(&c, block, 42), ca_constant(&c, block, 17)};
-    XrLirValue value = ca_value(&c, block, XR_LIR_RECORD_NEW, tuple, values, 2), refs[2] = {{0}};
-    for (uint32_t n = 0; n < 2; ++n) {
-        XrLirValue args[] = {state, values[n]};
-        XrLirInstruction create = {.op=XR_LIR_STATE_CONSTRUCT, .type=XR_LIR_STATE_REF,
-            .operands=args, .operand_count=2, .bits=n};
-        OK(xr_lir_emit_value(c.module, block, &create, &refs[n]));
-    }
-    XrLirValue write_args[] = {refs[0], ca_constant(&c, block, 99)};
-    XrLirInstruction write = {.op=XR_LIR_STATE_WRITE, .type=XR_LIR_UNIT,
-        .operands=write_args, .operand_count=2};
-    OK(xr_lir_emit_effect(c.module, block, &write));
-    XrLirValue args[] = {state, value};
-    XrLirInstruction publish = {.op=XR_LIR_STATE_GROUP_INITIALIZE, .type=XR_LIR_UNIT,
-        .operands=args, .operand_count=2};
-    OK(xr_lir_emit_effect(c.module, block, &publish));
-    ca_effect(&c, block, XR_LIR_MODULE_READY, state);
-    ca_return(&c, block, ca_value(&c, block, XR_LIR_STATE_READ, XR_LIR_I64, refs, 1));
-    OK(xr_lir_module_finish(c.module, NULL));
-    XrRbcProgram *program = NULL;
-    XrRbcCompileDiagnostic diagnostic = {0};
-    CHECK(xr_rbc_compile(c.module, root, &program, &diagnostic) == XR_RBC_COMPILE_OK);
-    xr_lir_module_destroy(c.module);
-    tuple_reject_corrupt_access(program, XR_RBC_VALUE_STATE_GROUP_INITIALIZE, 1);
-    XrRbcExecution *execution = NULL;
-    CHECK(xr_rbc_program_prepare(program, NULL, 0, &execution) == XR_RBC_OK);
-    XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-    uint64_t bits = 0;
-    CHECK(xr_rbc_outcome_bits(outcome, &bits) && bits == 99);
-    xr_rbc_outcome_free(&outcome);
-    xr_rbc_execution_free(&execution);
-    xr_rbc_program_destroy(program);
-}
-
 /* An owner-free record carried around a loop and passed to itself on the back
  * edge takes the byte edge. It has no reference to copy or release. Owned
  * code must carry exactly that word; raw code may carry it or the generic

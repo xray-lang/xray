@@ -370,12 +370,9 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
     case XR_XIR_JSON_VALUE_INJECT: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "JSON value storage");
     case XR_XIR_DATA_UNION_INJECT: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "data-union storage");
     case XR_XIR_NULLABLE_SOME: return escape_use(owner, f, i, op->args[0], UINT32_MAX, "nullable storage");
-    case XR_XIR_SLOT_INIT: case XR_XIR_SLOT_STORE: {
-        if (!owner->module->declarations) return XR_XIR_BAD_STRUCTURE;
-        if (xr_xir_slot_is_unit(owner->module->declarations->slots,
-            owner->module->declarations->slot_count, op)) return XR_XIR_OK;
-        return escape_stored_use(owner, f, i, op->args[0], "module storage");
-    }
+    case XR_XIR_PLACE_INIT:
+        if (xr_xir_operand_type(body, op->args[0]) == XR_XIR_UNIT) return XR_XIR_OK;
+        return escape_use(owner, f, i, op->args[1], UINT32_MAX, "module storage");
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_SEND_TIMEOUT:
     case XR_XIR_CHANNEL_RECV_OR: {
         uint32_t channel = body->operands[op->args[0]];
@@ -400,14 +397,13 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
         xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW;
     bool store = op->op == XR_XIR_ARRAY_NEW || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_LITERAL ||
         op->op == XR_XIR_MAP_SET || op->op == XR_XIR_SET_NEW || op->op == XR_XIR_STRUCT_NEW ||
-        op->op == XR_XIR_CLASS_NEW || op->op == XR_XIR_TUPLE_NEW || op->op == XR_XIR_ENUM_NEW ||
-        op->op == XR_XIR_SLOT_GROUP_INIT;
+        op->op == XR_XIR_CLASS_NEW || op->op == XR_XIR_TUPLE_NEW || op->op == XR_XIR_ENUM_NEW;
     if (!call && !store) return XR_XIR_OK;
     for (uint32_t a = 0; a < op->args[1]; ++a) {
         if (!escape_poll(owner)) return owner->status;
         if (xr_xir_op_is_scoped_spawn(op->op) && !a) continue;
         const char *reason = call ? escape_argument_reason(owner, f, op, a) : "aggregate or collection storage";
-        bool stores = xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_SLOT_GROUP_INIT;
+        bool stores = xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW;
         uint32_t value = body->operands[op->args[0] + a];
         XrXirStatus status = stores ? escape_stored_use(owner, f, i, value, reason) :
             escape_use(owner, f, i, value, UINT32_MAX, reason);
@@ -548,7 +544,7 @@ XR_FUNC XrXirStatus xr_xir_escape_builder_observe(XrXirEscapeBuilder *builder,
     uint32_t use_first = owner->use_count;
     XirEscapeNode *node = &owner->nodes[owner->offsets[function] + owner->functions[function].parameters + instruction];
     node->type = op->type;
-    node->binding = xr_xir_place_op_kind(op->op) == XR_XIR_PLACE_LOCAL;
+    node->binding = xr_xir_place_is_binding(xr_xir_place_op_kind(op->op));
     if (escape_alias(owner, function, instruction, op) && escape_record_captures(owner, function, instruction, op))
         owner->status = escape_record_uses(owner, function, instruction, op);
     if (owner->status == XR_XIR_OK) escape_observe_points(builder, function, instruction, op, use_first);

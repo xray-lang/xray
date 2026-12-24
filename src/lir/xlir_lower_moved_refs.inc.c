@@ -121,7 +121,7 @@ static void lower_moved_ref_promotions(LowerFunction *f) {
             const XrXirInstruction *binding = lower_place_definition(source, value);
             if (binding && binding->op == XR_XIR_LOCAL_NEW &&
                 lower_moved_contents(f->owner, lower_binding_contents(f->owner, source, value)) == XR_LIR_ARRAY)
-                f->promoted_arrays[value] = lower_module_cell(f->owner, f->owner->function, value) == UINT32_MAX;
+                f->promoted_arrays[value] = 1;
         }
     }
 }

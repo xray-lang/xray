@@ -75,11 +75,11 @@ static bool interface_initializer(CheckedMathInterface *view) {
             case XR_XIR_CONST_FLOAT: case XR_XIR_DIV_FLOAT:
                 if (operation->type != XR_XIR_F64) return false;
                 break;
-            case XR_XIR_SLOT_INIT:
+            case XR_XIR_SLOT_PLACE:
                 if (operation->immediate < 0 || (uint64_t)operation->immediate >= declarations->slot_count ||
                     declarations->slots[operation->immediate].module != view->root) return false;
                 break;
-            case XR_XIR_RETURN:
+            case XR_XIR_PLACE_INIT: case XR_XIR_RETURN:
                 break;
             default:
                 return false;

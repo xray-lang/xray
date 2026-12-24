@@ -145,14 +145,13 @@ static XrXirStatus interface_state_set(ModuleInterface *interface, XirModuleEffe
         const XrXirSlotFact *name = &interface->slots->rows[term->identity];
         if (slot->module >= declarations->module_count || !name->name_length ||
             !name->name || name->slot != term->identity) { status = XR_XIR_BAD_STRUCTURE; break; }
-        XrXirType type = slot->mutable ? xr_xir_cell_element(interface->checked->module.types, slot->type) : slot->type;
-        if (!interface_builtin(type)) { status = XR_XIR_UNSUPPORTED; break; }
+        if (!interface_builtin(slot->type)) { status = XR_XIR_UNSUPPORTED; break; }
         const XrXirSourceModule *owner = &declarations->modules[slot->module];
         XrSHA256Context entry;
         xr_sha256_init(&entry);
         interface_text(&entry, owner->name, owner->name_length);
         interface_text(&entry, name->name, name->name_length);
-        interface_integer(&entry, type);
+        interface_integer(&entry, slot->type);
         interface_integer(&entry, slot->mutable);
         xr_sha256_final(&entry, entries[i].bytes);
     }

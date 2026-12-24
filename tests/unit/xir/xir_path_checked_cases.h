@@ -106,7 +106,7 @@ static void path_field_checked_cases(void) {
     XrXirModule *module = &checked->module;
     XrXirInstruction *ops = (XrXirInstruction *)module->functions[1].instructions;
     /* Each binding keeps a copy of its own of what the slot holds. */
-    CHECK(module->functions[1].parameter_count == 0 && module->functions[1].instruction_count == 29 &&
+    CHECK(module->functions[1].parameter_count == 0 && module->functions[1].instruction_count == 30 &&
         ops[3].op == XR_XIR_LOCAL_NEW && ops[5].op == XR_XIR_LOCAL_NEW &&
         ops[6].op == XR_XIR_CONST_INT && ops[6].immediate == 23);
     ops[7] = (XrXirInstruction){XR_XIR_FIELD_PLACE,XR_XIR_I64,{3},{0},0,{0}};

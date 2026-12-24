@@ -495,20 +495,16 @@ XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *state, uint32_t sl
     *out = &state->initializers[slot];
     return XRT_MANAGED_OK;
 }
-/* Owner-only bookkeeping precedes one release for all immutable members. */
-static void module_commit_slots(XrtModuleState *state, uint32_t first, uint32_t count, uint32_t module) {
-    XR_CHECK(count <= state->layout->view.slot_count - state->publication_count,
+/* Owner-only bookkeeping precedes the release that a worker acquires. */
+static void module_commit_slot(XrtModuleState *state, uint32_t slot, uint32_t module) {
+    XR_CHECK(state->publication_count < state->layout->view.slot_count,
         "each admitted slot publishes once between clears");
-    uint32_t ticket = state->publication_count + count;
-    for (uint32_t n = 0; n < count; ++n) {
-        uint32_t slot = first + n;
-        state->flags[slot] = SLOT_CONSTRUCTED | SLOT_PUBLISHED;
-        state->publication[state->publication_count++] = slot;
-        if (!module_slot_mutable(state, slot))
-            atomic_store_explicit(&state->published_at[slot], ticket, memory_order_relaxed);
-    }
-    state->remaining[module] -= count;
-    atomic_store_explicit(&state->committed_publications, ticket, memory_order_release);
+    state->flags[slot] = SLOT_CONSTRUCTED | SLOT_PUBLISHED;
+    state->publication[state->publication_count++] = slot;
+    if (!module_slot_mutable(state, slot))
+        atomic_store_explicit(&state->published_at[slot], state->publication_count, memory_order_relaxed);
+    --state->remaining[module];
+    atomic_store_explicit(&state->committed_publications, state->publication_count, memory_order_release);
 }
 
 XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *reference) {
@@ -519,7 +515,7 @@ XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *reference) {
     const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
     XRT_PROVEN(state->flags[slot] == SLOT_CONSTRUCTED && state->modules[spec->module] == MODULE_INITIALIZING,
         "its initializer publishes a member once");
-    module_commit_slots(state, slot, 1, spec->module);
+    module_commit_slot(state, slot, spec->module);
     return XRT_MANAGED_OK;
 }
 static XrtManagedStatus module_immortal_reserve(XrtModuleState *state, size_t extra) {
@@ -572,112 +568,7 @@ XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *state, uint32_t s
         state->busy = false;
         return status;
     }
-    module_commit_slots(state, slot, 1, spec->module);
-    return XRT_MANAGED_OK;
-}
-static XrtModuleStatus module_initialize_scalar_group(XrtModuleState *state, uint32_t first,
-    uint32_t count, const void *values, size_t value_size, bool i64_only) {
-    XRT_PROVEN(state && state->owner == state && !state->busy && count && values &&
-        first < state->layout->view.slot_count && count <= state->layout->view.slot_count - first,
-        "a scalar group names owned State slots and values");
-    size_t bytes = 0, alignment = 1;
-    uint32_t module = state->layout->view.slots[first].module;
-    XRT_PROVEN(state->modules[module] == MODULE_INITIALIZING, "its initializer sets a scalar group");
-    bool initialize = false;
-    for (uint32_t n = 0; n < count; ++n) {
-        uint32_t slot = first + n;
-        const XrtModuleSlotSpec *spec = &state->layout->view.slots[slot];
-        uint8_t required = spec->flags & XRT_MODULE_SLOT_MUTABLE ? SLOT_CONSTRUCTED : 0;
-        const XrtValuePlanSpec *type = &module_slot_type(state, slot)->spec;
-        XrtValueKind kind = type->kind;
-        bool optional_i64 = !i64_only && xrt_value_spec_optional_i64(type);
-        XRT_PROVEN(spec->module == module && state->flags[slot] == required &&
-            (kind == XRT_VALUE_I64 ||
-                (!i64_only && (kind == XRT_VALUE_BOOL || kind == XRT_VALUE_F64 || optional_i64))),
-            "a compiled scalar group covers scalar members of one module");
-        (void)required;
-        if (!module_align(&bytes, spec->alignment)) return XRT_MANAGED_OVERFLOW;
-        const unsigned char *field = (const unsigned char *)values + bytes;
-        XRT_PROVEN(bytes <= value_size && spec->size <= value_size - bytes &&
-            (kind != XRT_VALUE_BOOL || field[0] <= 1) && (!optional_i64 || field[type->nullable.tag_offset] <= 1),
-            "a compiled scalar group packs admitted values");
-        (void)kind; (void)optional_i64; (void)field;
-        bytes += spec->size;
-        if (alignment < spec->alignment) alignment = spec->alignment;
-        initialize |= !(spec->flags & XRT_MODULE_SLOT_MUTABLE);
-    }
-    if (!module_align(&bytes, alignment)) return XRT_MANAGED_OVERFLOW;
-    XRT_PROVEN(value_size == bytes, "a compiled scalar group has its exact packed size");
-    /* Sources may alias any mutable binding: snapshot the entire group before
-     * publishing an immutable member. Reservation failure changes no slot. */
-    state->busy = true;
-    void *prepared = NULL;
-    XrtManagedStatus status = initialize ? xrt_managed_metadata_allocate(state->billing, bytes, &prepared) : XRT_MANAGED_OK;
-    if (status == XRT_MANAGED_OK) {
-        if (initialize) memcpy(prepared, values, bytes);
-        size_t offset = 0;
-        for (uint32_t n = 0; n < count; ++n) {
-            const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
-            (void)module_align(&offset, slot->alignment); /* proved in preflight */
-            if (!(slot->flags & XRT_MODULE_SLOT_MUTABLE)) {
-                void *destination = module_payload(state, first + n);
-                const unsigned char *field = (const unsigned char *)prepared + offset;
-                const XrtValuePlanSpec *type = &module_slot_type(state, first + n)->spec;
-                if (type->kind == XRT_VALUE_NULLABLE && !field[type->nullable.tag_offset])
-                    memset(destination, 0, slot->size);
-                else memcpy(destination, field, slot->size);
-            }
-            offset += slot->size;
-        }
-        module_commit_slots(state, first, count, module);
-        if (initialize) xrt_managed_metadata_free(state->billing, prepared, bytes);
-    }
-    state->busy = false;
-    return status;
-}
-XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *state, uint32_t first,
-    uint32_t count, const void *values, size_t value_size) {
-    return module_initialize_scalar_group(state, first, count, values, value_size, true);
-}
-XRAY_API XrtModuleStatus xrt_module_initialize_scalar_group(XrtModuleState *state, uint32_t first,
-    uint32_t count, const void *values, size_t value_size) {
-    return module_initialize_scalar_group(state, first, count, values, value_size, false);
-}
-XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *state, uint32_t first,
-    const void *values, size_t value_size) {
-    XrtManagedHeader *owners[2];
-    XRT_PROVEN(state && state->owner == state && !state->busy && values && value_size == sizeof(owners) &&
-        first < state->layout->view.slot_count && state->layout->view.slot_count - first >= 2,
-        "a channel pair names two owned State slots");
-    uint32_t module = state->layout->view.slots[first].module;
-    XRT_PROVEN(state->modules[module] == MODULE_INITIALIZING, "its initializer sets a channel pair");
-    memcpy(owners, values, sizeof(owners));
-    for (uint32_t n = 0; n < 2; ++n) {
-        const XrtModuleSlotSpec *slot = &state->layout->view.slots[first + n];
-        XrtValueKind kind = module_slot_type(state, first + n)->spec.kind;
-        XRT_PROVEN(slot->module == module && !slot->flags && !state->flags[first + n] &&
-            (n ? xrt_value_kind_is_receiver(kind) : xrt_value_kind_is_sender(kind)) &&
-            xrt_channel_endpoint_matches(owners[n], kind), "a channel pair holds its two endpoints");
-        (void)slot; (void)kind;
-    }
-    if (!xrt_managed_retain(owners[0])) return XRT_MANAGED_REFCOUNT;
-    if (!xrt_managed_retain(owners[1])) {
-        xrt_managed_drop(owners[0]);
-        return XRT_MANAGED_REFCOUNT;
-    }
-    /* Workers copy these endpoints too. Channels keep ordinary counts, so
-     * both switch to the shared band; a failure leaves both owned here. */
-    XrtManagedStatus status = xrt_managed_publish(state->billing, owners[0]);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_publish(state->billing, owners[1]);
-    if (status != XRT_MANAGED_OK) {
-        xrt_managed_drop(owners[1]);
-        xrt_managed_drop(owners[0]);
-        return status;
-    }
-    for (uint32_t n = 0; n < 2; ++n) {
-        memcpy(module_payload(state, first + n), &owners[n], sizeof(owners[n]));
-    }
-    module_commit_slots(state, first, 2, module);
+    module_commit_slot(state, slot, spec->module);
     return XRT_MANAGED_OK;
 }
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *state, uint32_t slot, XrtModuleRef **out) {

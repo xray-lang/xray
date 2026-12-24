@@ -38,7 +38,6 @@ typedef struct SourceOwner {
     bool empty;         /* A field of an object under construction, which its first write fills. */
     bool taken;         /* The last use takes it over. */
     bool shared;        /* A place owned the same object when this one was read. */
-    bool untracked;     /* The program keeps it. */
     bool reader;        /* It keeps storage that another value owns, and lends nothing. */
 } SourceOwner;
 
@@ -125,22 +124,27 @@ static XrXirOwnerKind source_owner_kind(SourceContext *ctx, XrXirType type) {
     return (XrXirOwnerKind) (ctx->owner_kinds[index] - 1);
 }
 
+/* The type of a parameter or of a recipe of the current body. */
+static XrXirType source_recipe_type(const SourceContext *ctx, uint32_t value) {
+    const XrXirFunction *function = &ctx->functions[ctx->function];
+    return value < function->parameter_count ? function->parameters[value] :
+        ctx->bodies[ctx->function].recipes[value - function->parameter_count].instruction.type;
+}
+
 /* How many of the inline operands of an operation are values. */
 static uint32_t source_recipe_value_count(SourceContext *ctx, const XrXirInstruction *op, XrXirType result) {
     if (op->op == XR_XIR_RETURN) return result != XR_XIR_UNIT;
     if (op->op == XR_XIR_GENERATOR_YIELD) return xr_xir_iterator_element(&ctx->types, result) != XR_XIR_UNIT;
     if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(&ctx->types, op->type)) return 0;
-    if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE)
-        return xr_xir_slot_payload_operands(ctx->slots, ctx->slot_count, op);
     if (op->op == XR_XIR_LOCAL_NEW) return xr_xir_contents_operands(op->type, op->op);
-    if (op->op == XR_XIR_PLACE_WRITE) {
+    if (op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_PLACE_INIT) {
         const SourceFunction *body = &ctx->bodies[ctx->function];
         const XrXirFunction *function = &ctx->functions[ctx->function];
         uint32_t root = op->args[0], recipe = root - function->parameter_count;
         if (root < function->parameter_count || recipe < body->count) {
-            XrXirType type = root < function->parameter_count ? function->parameters[root] : body->recipes[recipe].instruction.type;
+            XrXirType type = source_recipe_type(ctx, root);
             return xr_xir_contents_operands(xr_xir_type_is_cell(&ctx->types, type) ||
-                source_recipe_place_kind(ctx, root) == XR_XIR_PLACE_LOCAL ?
+                xr_xir_place_is_binding(source_recipe_place_kind(ctx, root)) ?
                 xr_xir_contents(&ctx->types, type) : XR_XIR_NEVER, op->op);
         }
     }
@@ -150,7 +154,7 @@ static uint32_t source_recipe_value_count(SourceContext *ctx, const XrXirInstruc
 /* The operation reads a value out of a place that keeps it. */
 static bool source_release_reads_place(XrXirOp op) {
     switch (op) {
-    case XR_XIR_PLACE_READ: case XR_XIR_SLOT_LOAD:
+    case XR_XIR_PLACE_READ:
     case XR_XIR_ARRAY_GET: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX:
     case XR_XIR_STRUCT_GET: case XR_XIR_CLASS_GET: case XR_XIR_TUPLE_FIELD: case XR_XIR_ENUM_GET:
     case XR_XIR_DATA_UNION_GET: case XR_XIR_NULLABLE_UNWRAP: case XR_XIR_COPY: return true;
@@ -189,11 +193,9 @@ static bool source_release_takes(const SourceReleases *r, const XrXirInstruction
     case XR_XIR_LOCAL_NEW: return source_release_moved(r, op->args[0]);
     default: break;
     }
-    const XrXirFunction *function = &ctx->functions[ctx->function];
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) {
         uint32_t callee = (uint32_t) op->immediate;
-        const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types, callee < r->parameters ?
-            function->parameters[callee] : r->body->recipes[callee - r->parameters].instruction.type);
+        const XrXirTypeNode *signature = xr_xir_callable_signature(&ctx->types, source_recipe_type(ctx, callee));
         return signature && argument < signature->parameter_count && signature->parameters[argument].mode == XR_PARAM_MOVE;
     }
     if (op->op == XR_XIR_CALL_REQUIREMENT) {
@@ -441,8 +443,7 @@ static bool source_release_loans(SourceReleases *r) {
     return true;
 }
 
-/* A place and a method of a receiver keep the owner they name. A module variable
- * is the Cell that starts it, and a destructuring starts several at once. */
+/* A place and a method of a receiver keep the owner they name. */
 static void source_release_names(SourceReleases *r, uint32_t recipe) {
     const XrXirInstruction *op = &r->body->recipes[recipe].instruction;
     const uint32_t *ids = NULL;
@@ -454,11 +455,6 @@ static void source_release_names(SourceReleases *r, uint32_t recipe) {
         if (source) r->owner[r->parameters + recipe] = r->owner[ids[0]];
         return;
     }
-    if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_GROUP_INIT)
-        for (uint32_t a = 0; a < count; ++a) {
-            SourceOwner *variable = source_release_owner(r, ids[a]);
-            if (variable && variable->cell) variable->untracked = true;
-        }
     SourceOwner *value = source_release_owner(r, r->parameters + recipe);
     if (value && value->shared && source && !source->named) {
         value->since = source->shared ? source->since : value->since;
@@ -472,7 +468,7 @@ static void source_release_put(uint64_t *set, uint32_t bit) { set[bit / 64] |= U
 
 /* The bit of a value that needs the flow, or none. */
 static uint32_t source_release_bit(const SourceReleases *r, const SourceOwner *value) {
-    return value && !value->untracked && r->words ? value->bit : SOURCE_RELEASE_NONE;
+    return value && r->words ? value->bit : SOURCE_RELEASE_NONE;
 }
 
 static bool source_release_fills(const SourceOwner *value, const XrXirInstruction *op) {
@@ -575,7 +571,7 @@ static uint32_t source_release_point(const SourceReleases *r, uint32_t b, const 
     if (value->last > from && value->last <= end) {
         /* The value lives on in the copy or in the binding made of it. */
         XrXirOp use = r->body->recipes[value->last - 1].instruction.op;
-        kept = use == XR_XIR_COPY || use == XR_XIR_LOCAL_NEW;
+        kept = use == XR_XIR_COPY || xr_xir_op_starts_binding(use);
         from = value->last;
     }
     if (value->extent == SOURCE_EXTENT_SCOPE) {
@@ -636,7 +632,7 @@ static void source_release_runs(SourceReleases *r, uint32_t b) {
 static bool source_release_own(SourceReleases *r, uint32_t b, SourceOwner *value) {
     const XrXirBlock *block = &r->body->blocks[b].block;
     uint32_t from = value->id < r->parameters ? block->first : value->id - r->parameters + 1;
-    if (value->untracked || value->bit != SOURCE_RELEASE_NONE) return true;
+    if (value->bit != SOURCE_RELEASE_NONE) return true;
     bool used = value->last > from;
     if (value->empty && !used) return true;
     if (used && value->taken) {
@@ -836,7 +832,7 @@ static bool source_release_flow(SourceReleases *r) {
     SourceContext *ctx = r->ctx;
     uint32_t blocks = r->body->block_count;
     for (uint32_t v = 0; v < r->value_count; ++v)
-        if (r->values[v].bit != SOURCE_RELEASE_NONE && !r->values[v].untracked) {
+        if (r->values[v].bit != SOURCE_RELEASE_NONE) {
             r->values[v].bit = r->bit_count;
             r->bits[r->bit_count++] = v;
         }
@@ -889,11 +885,15 @@ static bool source_release_hand_over(SourceReleases *r, uint32_t b) {
     const XrXirBlock *block = &r->body->blocks[b].block;
     for (uint32_t i = block->first; i + 1 < block->first + block->count; ++i) {
         const XrXirInstruction *op = &r->body->recipes[i].instruction;
-        if (op->op != XR_XIR_LOCAL_NEW || source_release_moved(r, op->args[0])) continue;
-        XrXirOwnerKind kind = op->type == XR_XIR_UNIT ? XR_XIR_OWNER_NONE : source_owner_kind(r->ctx, op->type);
+        if (!xr_xir_op_starts_binding(op->op)) continue;
+        uint32_t values = source_recipe_value_count(r->ctx, op, XR_XIR_UNIT);
+        uint32_t value = values ? op->args[values - 1] : 0;
+        /* The last operand is the value, unless the binding is a Unit one. */
+        if (values != (op->op == XR_XIR_LOCAL_NEW ? 1u : 2u) || source_release_moved(r, value)) continue;
+        XrXirOwnerKind kind = source_owner_kind(r->ctx, source_recipe_type(r->ctx, value));
         if (kind != XR_XIR_OWNER_STORAGE && kind != XR_XIR_OWNER_IDENTITY) continue;
         uint32_t *link = &r->rows_at[i + 1];
-        while (*link != SOURCE_RELEASE_NONE && (r->rows[*link].copy || r->rows[*link].value != op->args[0])) link = &r->rows[*link].next;
+        while (*link != SOURCE_RELEASE_NONE && (r->rows[*link].copy || r->rows[*link].value != value)) link = &r->rows[*link].next;
         if (*link != SOURCE_RELEASE_NONE) {
             *link = r->rows[*link].next;
             --r->planned;
@@ -901,7 +901,7 @@ static bool source_release_hand_over(SourceReleases *r, uint32_t b) {
         }
         if (!source_release_reserve(r)) return false;
         for (link = &r->rows_at[i]; *link != SOURCE_RELEASE_NONE;) link = &r->rows[*link].next;
-        r->rows[r->row_count] = (SourceReleaseRow) {.next = SOURCE_RELEASE_NONE, .value = op->args[0], .copy = true};
+        r->rows[r->row_count] = (SourceReleaseRow) {.next = SOURCE_RELEASE_NONE, .value = value, .copy = true};
         *link = r->row_count++;
         ++r->planned;
     }

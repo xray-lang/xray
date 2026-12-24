@@ -88,25 +88,9 @@ XRAY_API XrtModuleStatus xrt_module_construct(XrtModuleState *, uint32_t slot,
     const void *value, XrtModuleRef **);
 XRAY_API XrtModuleStatus xrt_module_publish(XrtModuleRef *);
 XRAY_API XrtModuleStatus xrt_module_initialize(XrtModuleState *, uint32_t slot, const void *value);
-/* Validate the complete contiguous I64 group before publishing any slot.
- * Mutable members must already be constructed by this initializer. The call
- * preserves their current payloads, including writes before publication.
- * Immutable members receive contiguous I64 object bytes through budgeted
- * scratch before the whole publication commits. The span must cover exactly
- * count values. Failure preserves prior construction. */
-XRAY_API XrtModuleStatus xrt_module_initialize_i64_group(XrtModuleState *, uint32_t first,
-    uint32_t count, const void *values, size_t value_size);
-/* Publish a tuple of i64, f64, bool and i64? slots with natural field and
- * trailing alignment. Every nullable tag is checked before any publication. */
-XRAY_API XrtModuleStatus xrt_module_initialize_scalar_group(XrtModuleState *, uint32_t first,
-    uint32_t count, const void *values, size_t value_size);
-/* Snapshot the two endpoint owners and publish both immutable slots together.
- * The receiving slot types determine the required endpoint element type. */
-XRAY_API XrtModuleStatus xrt_module_initialize_channel_pair(XrtModuleState *, uint32_t first,
-    const void *values, size_t value_size);
 XRAY_API XrtModuleStatus xrt_module_reference(XrtModuleState *, uint32_t slot, XrtModuleRef **);
 /* A worker may test immutable reference readiness while the owner initializes
- * other bindings. A successful check acquires the whole group. Mutable
+ * other bindings. A successful check acquires the member. Mutable
  * references remain exclusive to the state owner. */
 XRAY_API bool xrt_module_reference_ready(const XrtModuleRef *);
 XRAY_API XrtModuleStatus xrt_module_borrow(const XrtModuleRef *, const void **value);

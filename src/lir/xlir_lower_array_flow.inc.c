@@ -85,7 +85,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             bool promotable = cell == XR_LIR_ARRAY_CELL || cell == XR_LIR_MAP_STRING_I64_CELL ||
                 lower_string_map_type(c, payload) ||
                 xr_xir_type_is_callable(c->source->types, payload) || payload == XR_XIR_STRING;
-            f->promoted_arrays[value] = promotable && lower_module_cell(c, c->function, value) == UINT32_MAX;
+            f->promoted_arrays[value] = promotable;
         }
     }
     lower_moved_ref_promotions(f);

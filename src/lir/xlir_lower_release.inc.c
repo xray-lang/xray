@@ -71,8 +71,7 @@ static bool lower_reads_binding(const LowerFunction *f, uint32_t value, uint32_t
  * follows its last use, and a later write fills it again. */
 static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value, XrXirType element, bool perhaps) {
     XrLirValue cell = {0}, held = {0};
-    if (!lower_released_type(f->owner, element) || lower_module_cell(f->owner, f->owner->function, value) != UINT32_MAX)
-        return true;
+    if (!lower_released_type(f->owner, element)) return true;
     if (!lower_value(f, value, &cell)) return false;
     XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=lower_type(f->owner, element), .bits=perhaps,
         .operands=&cell, .operand_count=1, .source=lower_source(f->owner)};
@@ -108,8 +107,7 @@ static bool lower_early_storage(LowerFunction *f) {
             uint32_t value = op->args[0];
             const XrXirInstruction *made = &source->instructions[value - source->parameter_count];
             XrLirType type = lower_storage_type(f, made);
-            if (!type || f->values[value].id || lower_owned_cell(c, c->function, value) ||
-                lower_module_cell(c, c->function, value) != UINT32_MAX) continue;
+            if (!type || f->values[value].id || lower_owned_cell(c, c->function, value)) continue;
             XrXirType element = lower_binding_contents(c, source, value);
             bool before = false;
             if (!lower_released_type(c, element)) continue;

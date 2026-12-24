@@ -137,15 +137,12 @@ static bool lower_task_passes(const LowerFunction *f, const XrXirInstruction *op
             callee->consume_parameter_count, argument - prefix) == XR_PARAM_MOVE;
 }
 
-/* A module binding of the root script keeps its handle until the script ends.
- * Its load names the published handle, or the Cell of a mutable one. */
-static uint32_t lower_task_published(const LowerFunction *f, const XrXirInstruction *load) {
+/* A module binding of the root script keeps its handle until the script ends,
+ * and its place names the published handle. */
+static uint32_t lower_task_published(const LowerFunction *f, const XrXirInstruction *place) {
     const uint32_t *locals = f->owner->script_locals;
-    if (load->op != XR_XIR_SLOT_LOAD || !locals || !locals[load->immediate]) return 0;
-    uint32_t published = locals[load->immediate] - 1;
-    if (f->owner->source->declarations->slots[load->immediate].mutable)
-        published = lower_operand_at(f->source, &f->source->instructions[published - f->source->parameter_count], 0);
-    return f->tasks.made[published];
+    if (place->op != XR_XIR_SLOT_PLACE || !locals || !locals[place->immediate]) return 0;
+    return f->tasks.made[locals[place->immediate] - 1];
 }
 
 /* What operation I of block B does to the names HELD before it. */
@@ -177,12 +174,13 @@ static bool lower_task_step(LowerFunction *f, uint32_t b, uint32_t i, uint32_t *
             for (uint32_t n = *held; n && !made; n = tasks->names[n - 1].below)
                 if (tasks->names[n - 1].name == op->args[0]) made = tasks->names[n - 1].made + 1;
         }
-    } else if (op->op == XR_XIR_SLOT_INIT) {
-        if (!f->owner->source->declarations->slots[op->immediate].mutable) made = tasks->made[op->args[0]];
-    } else if (op->op == XR_XIR_SLOT_LOAD) {
-        made = lower_task_published(f, op);
-        tasks->made[result] = made;
-        if (f->owner->source->declarations->slots[op->immediate].mutable) return true;
+    } else if (op->op == XR_XIR_PLACE_INIT) {
+        uint32_t before = 0;
+        if (xr_xir_operand_type(f->source, op->args[0]) != XR_XIR_UNIT) made = tasks->made[op->args[1]];
+        if (made && lower_store_takes(f, op) && !lower_task_unname(f, held, op->args[1], &before)) return false;
+    } else if (op->op == XR_XIR_SLOT_PLACE) {
+        tasks->made[result] = lower_task_published(f, op);
+        return true;
     } else if (op->op == XR_XIR_LOCAL_UNINIT) {
         return true;
     } else if (xr_xir_op_is_binding(op->op) || lower_state_write(f->source, op)) {

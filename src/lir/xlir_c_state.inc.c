@@ -11,8 +11,7 @@
  *   only at the actual read or write, inside its original control-flow path.
  */
 static bool c_state_point(const XrLirInstructionView *v) {
-    return (v->op >= XR_LIR_MODULE_BEGIN && v->op <= XR_LIR_STATE_WRITE) ||
-        v->op == XR_LIR_STATE_GROUP_INITIALIZE;
+    return v->op >= XR_LIR_MODULE_BEGIN && v->op <= XR_LIR_STATE_WRITE;
 }
 
 #include "xlir_c_value_image.inc.c"
@@ -178,23 +177,6 @@ static void c_state_access(LirC *c, const XrLirInstructionView *v, uint32_t sour
 }
 
 static void c_state_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    if (v->op == XR_LIR_STATE_GROUP_INITIALIZE) {
-        XrLirType type = c_value_type(c, v->operands[1]);
-        uint32_t count = c->constructed_types[type - XR_LIR_TYPE_COUNT].shape.count;
-        bool pair = xr_lir_channel_pair(c->request->module, type);
-        c_state_require(c);
-        c_text(c, pair ? "xrt_module_initialize_channel_pair(" : "xrt_module_initialize_scalar_group(");
-        c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu64 ")", v->bits);
-        if (!pair) c_format(c, ", UINT32_C(%" PRIu32 ")", count);
-        c_text(c, ", &");
-        c_value(c, v->operands[1]);
-        c_text(c, ", sizeof(");
-        c_value(c, v->operands[1]);
-        c_text(c, "))");
-        c_state_require_end(c, source);
-        return;
-    }
     if (v->op == XR_LIR_STATE_READ || v->op == XR_LIR_STATE_WRITE) {
         c_state_access(c, v, source);
         return;

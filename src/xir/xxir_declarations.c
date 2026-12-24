@@ -461,11 +461,9 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
     for (uint32_t i = 0; i < d->slot_count; ++i) {
         const XrXirSlot *slot = &d->slots[i];
         if (slot->module >= d->module_count || slot->mutable > 1) return XR_XIR_BAD_STRUCTURE;
-        bool cell = xr_xir_type_is_cell(types, slot->type);
-        XrXirType logical = cell ? xr_xir_cell_element(types, slot->type) : slot->type;
-        if (cell != !!slot->mutable || (logical != XR_XIR_UNIT && logical != XR_XIR_BOOL &&
-            logical != XR_XIR_RUNE && !xr_xir_type_is_number(logical) &&
-            !xr_xir_type_is_owned(types, logical))) return XR_XIR_BAD_TYPE;
+        if (slot->type != XR_XIR_UNIT && slot->type != XR_XIR_BOOL && slot->type != XR_XIR_RUNE &&
+            !xr_xir_type_is_number(slot->type) &&
+            (xr_xir_type_is_cell(types, slot->type) || !xr_xir_type_is_owned(types, slot->type))) return XR_XIR_BAD_TYPE;
         if (xr_xir_type_span(types, slot->type)) return XR_XIR_BAD_TYPE;
         XrXirModule scope = {XR_XIR_BUILT, bodies, functions, d, NULL, types, NULL, kind, NULL};
         XirTypeScratch scratch = {.resources=budget->resources};

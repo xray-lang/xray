@@ -39,9 +39,6 @@ static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8
             count=xr_xir_iterator_element(c->source->types,f->result)!=XR_XIR_UNIT;
         } else if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types,op->type)) {
             count=0;
-        } else if (op->op==XR_XIR_SLOT_INIT || op->op==XR_XIR_SLOT_STORE) {
-            const XrXirDeclarations *d=c->source->declarations;
-            count=xr_xir_slot_payload_operands(d->slots,d->slot_count,op);
         } else if (xr_xir_op_stores_contents(op->op)) {
             count=xr_xir_stored_contents_operands(c->source->types,f,op);
         }

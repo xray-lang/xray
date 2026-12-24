@@ -41,24 +41,10 @@ static bool source_library_slot_map(SourceContext *ctx,const XrXirModule *librar
 }
 static bool source_library_slot_instruction(SourceContext *ctx,const SourceLibraryMap *map,
     XrXirInstruction *op) {
-    if (op->op!=XR_XIR_SLOT_GROUP_INIT) {
-        if (op->immediate<0 || (uint64_t)op->immediate>=map->slot_count ||
-            !map->slots || map->slots[(uint32_t)op->immediate]==UINT32_MAX)
-            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library slot identity is invalid");
-        op->immediate=map->slots[(uint32_t)op->immediate];return true;
-    }
-    uint64_t packed=(uint64_t)op->immediate;
-    uint32_t first=(uint32_t)(packed>>32),count=(uint32_t)packed;
-    if (!count || first>map->slot_count || count>map->slot_count-first ||
-        !map->slots || map->slots[first]==UINT32_MAX)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library slot group is invalid");
-    uint32_t target=map->slots[first];
-    for (uint32_t i=0; i<count; ++i) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (i>UINT32_MAX-target || map->slots[first+i]!=target+i)
-            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library slot group is not contiguous");
-    }
-    op->immediate=(int64_t)(((uint64_t)target<<32)|count);return true;
+    if (op->immediate<0 || (uint64_t)op->immediate>=map->slot_count ||
+        !map->slots || map->slots[(uint32_t)op->immediate]==UINT32_MAX)
+        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library slot identity is invalid");
+    op->immediate=map->slots[(uint32_t)op->immediate];return true;
 }
 static bool source_library_public_slot(SourceContext *ctx,const XrXirModule *library,
     const SourceLibraryMap *map,const XrXirSlotFacts *facts,uint32_t slot,uint32_t target) {

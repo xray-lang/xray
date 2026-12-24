@@ -124,11 +124,6 @@ static bool initialization_names(const InitializationNode *node, uint32_t id, ui
     return id<node->function->parameter_count+node->function->instruction_count && node->region->values[id]==place;
 }
 /* A write to the whole place starts it. */
-/* A reference to a whole place counts where it is used, not where it is made. */
-static bool initialization_borrows(const InitializationNode *node) {
-    return node->op->op==XR_XIR_PLACE_BORROW &&
-        xr_xir_place_kind(node->function,node->op->args[0])==XR_XIR_PLACE_LOCAL;
-}
 static bool initialization_writes(XrXirOp op) {
     return op==XR_XIR_PLACE_WRITE;
 }
@@ -173,7 +168,7 @@ static XrXirStatus initialization_reads(const InitializationGraph *graph, uint32
             }
             continue;
         }
-        if (op->op==XR_XIR_PHI || (op->op==XR_XIR_RELEASE && op->immediate) || initialization_borrows(node)) continue;
+        if (op->op==XR_XIR_PHI || (op->op==XR_XIR_RELEASE && op->immediate) || xr_xir_op_borrows_binding(node->function,node->op)) continue;
         uint32_t count=operand_count(node->function,op,context->module);
 
         for (uint32_t a=0;a<count;++a) {

@@ -191,15 +191,15 @@ static XrXirType cell_proof_type(CellProofBuild *build,uint32_t f,uint32_t value
 static uint32_t cell_proof_operand_count(CellProofBuild *build,uint32_t f,
     const XrXirCellProofBodyHead *head,const XrXirInstruction *op) {
     XrXirType written=XR_XIR_NEVER;
-    if (op->op==XR_XIR_PLACE_WRITE) {
+    if (op->op==XR_XIR_PLACE_WRITE || op->op==XR_XIR_PLACE_INIT) {
         XrXirCellProofInstructionShape place={XR_XIR_INVALID,XR_XIR_UNIT};
         if (op->args[0]<head->parameter_count) place.type=cell_proof_type(build,f,op->args[0]);
         else if (!cell_proof_shape(build,f,op->args[0]-head->parameter_count,&place)) return 0;
         XrXirPlaceKind kind=xr_xir_place_op_kind(place.op);
-        if (kind==XR_XIR_PLACE_NONE || kind==XR_XIR_PLACE_LOCAL)
+        if (kind==XR_XIR_PLACE_NONE || xr_xir_place_is_binding(kind))
             written=xr_xir_contents(build->body->domain.types,place.type);
     }
-    return operand_count_metadata(build->body->domain.types,build->body->domain.declarations,head->result,written,
+    return operand_count_metadata(build->body->domain.types,head->result,written,
         build->body->domain.declarations &&
         (build->body->domain.declarations->functions[f].promises & XR_XIR_FUNCTION_GENERATOR)!=0,op);
 }

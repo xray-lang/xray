@@ -42,5 +42,5 @@ static bool source_imported_value(SourceContext *ctx,SourceNode *node,SourceName
         return source_function_value(ctx,node,binding,target,expected,value);
     XrXirType type=XR_XIR_UNIT;
     if(!source_imported_slot_type(ctx,node,target,&type) || !source_query_reference(ctx,node,binding,target,XR_XIR_SOURCE_READ))return false;
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SLOT_LOAD,type,{0},{0},target->index,{0}},value);
+    return source_slot_read(ctx,target->index,value);
 }

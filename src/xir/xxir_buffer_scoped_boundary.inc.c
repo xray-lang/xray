@@ -81,8 +81,6 @@ static uint32_t buffer_scoped_use_count(const XrXirModule *module,const XrXirFun
     const XrXirInstruction *op) {
     if(op->op==XR_XIR_RETURN)return body->result!=XR_XIR_UNIT;
     if(op->op==XR_XIR_NULLABLE_SOME&&xr_xir_nullable_is_unit(module->types,op->type))return 0;
-    if(op->op==XR_XIR_SLOT_INIT||op->op==XR_XIR_SLOT_STORE)
-        return xr_xir_slot_payload_operands(module->declarations->slots,module->declarations->slot_count,op);
     if(xr_xir_op_stores_contents(op->op))return xr_xir_stored_contents_operands(module->types,body,op);
     return xr_xir_op_uses_operand_table(op->op)?op->args[1]:buffer_scoped_operands[op->op];
 }

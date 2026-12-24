@@ -3,7 +3,7 @@ expectEqual(len(text), 3)
 expectEqual(len(text.bytes()), 8)
 
 var bytes = b"A中"
-expectEqual(typeName(bytes), "[byte; 4]")
+expectEqual(typeName(bytes), "[u8; 4]")
 expectEqual(len(bytes), 4)
 expectEqual(bytes[0], 65)
 

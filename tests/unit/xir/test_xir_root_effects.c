@@ -341,7 +341,7 @@ static void direct_root_equations(void) {
         {.op = XR_XIR_CALL_INDIRECT, .type = XR_XIR_I64, .immediate = 0},
         {.op = XR_XIR_RETURN, .args = {1}}
     };
-    XrXirInstruction leaf[] = {{.op = XR_XIR_SLOT_INIT}, {.op = XR_XIR_RETURN}};
+    XrXirInstruction leaf[] = {{.op = XR_XIR_PLACE_INIT}, {.op = XR_XIR_RETURN}};
     XrXirInstruction call[] = {
         {.op = XR_XIR_FUNCTION_REF, .type = fn, .immediate = 1},
         {.op = XR_XIR_CALL, .type = XR_XIR_I64, .args = {0, 1}, .immediate = 0},
@@ -644,7 +644,7 @@ static void module_interface_lifetime(void) {
     XrXirGeneric generics[4] = {{.arguments = &scalar_argument, .argument_count = 1}, {.parameter_count = 1}};
     const XrXirInstruction original[4][2] = {
         {{.op = XR_XIR_CALL, .immediate = 1, .type_arguments = {0, 1}}, {.op = XR_XIR_RETURN}},
-        {{.op = XR_XIR_SLOT_INIT}, {.op = XR_XIR_RETURN}},
+        {{.op = XR_XIR_PLACE_INIT}, {.op = XR_XIR_RETURN}},
         {{.op = XR_XIR_RETURN}}, {{.op = XR_XIR_RETURN}}
     };
     XrXirInstruction rows[4][2];

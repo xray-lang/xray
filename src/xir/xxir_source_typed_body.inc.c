@@ -101,8 +101,7 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
     SourceFunction *function=&ctx->bodies[ctx->function];
     if(binding_function!=UINT32_MAX&&!source_hir_scope_root(ctx))return false;
     XrXirType physical=symbol->type;
-    bool refers=symbol->captured||(symbol->is_parameter&&symbol->declared_mode==XR_PARAM_REF)||
-        symbol->kind==SOURCE_SLOT||symbol->kind==SOURCE_UNIT_SLOT;
+    bool refers=symbol->captured||(symbol->is_parameter&&symbol->declared_mode==XR_PARAM_REF);
     if(refers&&symbol->mutable&&!symbol->direct_borrowed&&!source_cell_type(ctx,symbol->type,&physical))return false;
     size_t length=source_text_size(ctx,symbol->name);if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     XrXirTypedBodyOrigin definition=source_hir_origin(ctx,symbol->node,symbol->declaration);definition.module=symbol->module;

@@ -1306,17 +1306,6 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
     XrRbcValueAccess access) {
     XrRbcRegister *operand=rbc_value_register(stack,activation,access.source);
     if (!operand) return XRT_MANAGED_ARGUMENT;
-    if (access.operation==XR_RBC_VALUE_STATE_GROUP_INITIALIZE) {
-        RbcValuePayload payload;
-        XrtManagedStatus status = rbc_value_payload(module,stack,rbc_value_origin(activation,access.other),&payload);
-        if (status != XRT_MANAGED_OK) return status;
-        const XrLirValueHome *home = rbc_value_home(activation->code,access.other);
-        const XrtValueImageType *type = &activation->image->types[home->type - 1];
-        if (type->owned_count)
-            return xrt_module_initialize_channel_pair(operand->state, access.index, payload.address, payload.size);
-        return xrt_module_initialize_scalar_group(operand->state,access.index,(uint32_t)type->field_count,
-            payload.address,payload.size);
-    }
     if (access.operation==XR_RBC_VALUE_STATE_READ || access.operation==XR_RBC_VALUE_STATE_WRITE) {
         uint32_t value=access.operation==XR_RBC_VALUE_STATE_READ ? access.result : access.other;
         const XrLirValueHome *home=rbc_value_home(activation->code,value);
@@ -2846,8 +2835,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     /* The ranges below name every member; growing one must extend its case list. */
     _Static_assert(XR_RBC_VALUE_STRING_LITERAL == 0 && XR_RBC_VALUE_STRING_CONCAT == 3,
         "the String factory operations are the first four");
-    _Static_assert(XR_RBC_VALUE_STATE_GROUP_INITIALIZE - XR_RBC_VALUE_STATE_READ == 4,
-        "the module state operations are five consecutive members");
+    _Static_assert(XR_RBC_VALUE_STATE_INITIALIZE - XR_RBC_VALUE_STATE_READ == 3,
+        "the module state operations are four consecutive members");
     _Static_assert(XR_RBC_VALUE_BINDING_DROP - XR_RBC_VALUE_ARRAY == 4,
         "the Array and binding operations are five consecutive members");
     _Static_assert(XR_RBC_VALUE_NULLABLE_UNWRAP - XR_RBC_VALUE_RECORD_NEW == 7,
@@ -3311,7 +3300,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_STATE_WRITE:
     case XR_RBC_VALUE_STATE_CONSTRUCT:
     case XR_RBC_VALUE_STATE_INITIALIZE:
-    case XR_RBC_VALUE_STATE_GROUP_INITIALIZE:
         status=rbc_value_state(module,stack,activation,access);
         break;
     case XR_RBC_VALUE_EDGE:

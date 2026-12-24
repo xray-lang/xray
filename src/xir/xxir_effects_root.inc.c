@@ -207,15 +207,12 @@ static XrXirStatus effect_root_seed_output(const EffectRootSeedRecord *request,X
         facts->requires_root = true;
         effect_root_terminal(required,XR_XIR_ROOT_CAUSE_MAIN_SPAWN,i,UINT32_MAX);
         return XR_XIR_OK;
-    case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE: case XR_XIR_SLOT_STORE:
+    case XR_XIR_SLOT_PLACE:
         return effect_root_slot(request,facts,required,work,memory);
-    case XR_XIR_SLOT_INIT: case XR_XIR_SLOT_GROUP_INIT: {
-        uint32_t slot = op->op == XR_XIR_SLOT_GROUP_INIT ?
-            (uint32_t)((uint64_t)op->immediate >> 32) : (uint32_t)op->immediate;
-        (*facts).requires_root = true;
-        effect_root_terminal(required,XR_XIR_ROOT_CAUSE_INITIALIZER,i,slot);
+    case XR_XIR_PLACE_INIT:
+        facts->requires_root = true;
+        effect_root_terminal(required,XR_XIR_ROOT_CAUSE_INITIALIZER,i,UINT32_MAX);
         return XR_XIR_OK;
-    }
     case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT:
         return effect_root_callable(request,facts,required,unresolved,pinned);
     default: return XR_XIR_BAD_STRUCTURE;
