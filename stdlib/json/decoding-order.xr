@@ -24,3 +24,5 @@ nosuspend fn absentOptional<E: JSON.Decodable>() throws(JSON.ParseError) -> E? {
 // null for a type that takes all of them.
 @by_type
 export nosuspend fn jsonOwnNames<T: JSON.Decodable>() -> Array<string>? { return null }
+@by_type(jsonOwnNames, E?)
+nosuspend fn optionalOwnNames<E: JSON.Decodable>() -> Array<string>? { return jsonOwnNames<E>() }
