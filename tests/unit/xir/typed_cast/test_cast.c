@@ -47,11 +47,11 @@ static void relations(void) {
         XrXirTypedCastTarget qualified;memset(&qualified,0xa5,sizeof(qualified));XrXirTypedCastTarget before=qualified;const char *reason=NULL;
         if(invalid[i]!=XR_XIR_STRING) {
             CHECK(xr_xir_typed_cast_target_check(&types,&input,NULL,&qualified,&reason)==XR_XIR_BAD_TYPE);
-            CHECK(reason && !strcmp(reason,"numeric cast requires a concrete nonnullable numeric target") && !memcmp(&qualified,&before,sizeof(qualified)));
+            CHECK(reason && !strcmp(reason,"E0352: `as` converts only to a number type that is not nullable, or to string") && !memcmp(&qualified,&before,sizeof(qualified)));
         }
         qualified=target(XR_XIR_TYPED_CAST_EXPLICIT,XR_XIR_I64);XrXirTypedCast node;memset(&node,0xa5,sizeof(node));XrXirTypedCast original=node;
         CHECK(xr_xir_typed_cast_check(&types,&qualified,invalid[i],NULL,&node,&reason)==XR_XIR_BAD_TYPE);
-        CHECK(reason && !strcmp(reason,"numeric cast requires a concrete numeric operand") && !memcmp(&node,&original,sizeof(node)));
+        CHECK(reason && !strcmp(reason,"E0352: only a number can be converted to a number type") && !memcmp(&node,&original,sizeof(node)));
     }
     for(int role=XR_XIR_TYPED_CAST_EXPLICIT;role<=XR_XIR_TYPED_CAST_INTERPOLATION;++role) {
         XrXirTypedCastTarget qualified=target((XrXirTypedCastRole)role,XR_XIR_STRING);
@@ -66,7 +66,7 @@ static void relations(void) {
         for(size_t i=0;i<sizeof(rejected)/sizeof(rejected[0]);++i) {
             XrXirTypedCast node;memset(&node,0xa5,sizeof(node));XrXirTypedCast before=node;const char *reason=NULL;
             CHECK(xr_xir_typed_cast_check(&types,&qualified,rejected[i],NULL,&node,&reason)==XR_XIR_BAD_TYPE && !memcmp(&node,&before,sizeof(node)));
-            CHECK(reason && !strcmp(reason,role==XR_XIR_TYPED_CAST_INTERPOLATION?"interpolated value has no admitted string conversion":"value has no admitted string conversion"));
+            CHECK(reason && !strcmp(reason,role==XR_XIR_TYPED_CAST_INTERPOLATION?"a value of this type cannot be put into a template string":"E0352: a value of this type cannot be converted to string"));
         }
     }
     XrXirTypedCastTargetInput safe={.role=XR_XIR_TYPED_CAST_EXPLICIT,.target=XR_XIR_I64,.safe=true};XrXirTypedCastTarget qualified;

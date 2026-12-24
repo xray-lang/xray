@@ -1,3 +1,2 @@
---> 2:1 E0352
-misplaced 2:5
-`yield` is only valid inside a generator function declared `-> Iterator<T>`
+--> 2:5
+yield requires its own Iterator-result generator body

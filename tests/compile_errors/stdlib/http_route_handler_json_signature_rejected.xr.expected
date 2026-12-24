@@ -1,2 +1,2 @@
---> 8:37
-type 'fn(JSON.Value) -> JSON.Value' is not assignable to parameter type 'fn(HttpRequest) -> HttpResponse'
+--> 8:37 E0352
+a parameter of the function has another type than this place gives it

@@ -1,2 +1,2 @@
---> 6:5 E0352
-Type 'Color' is not assignable to type 'Suit'
+--> 6:25 E0352
+this value has another type than this place needs

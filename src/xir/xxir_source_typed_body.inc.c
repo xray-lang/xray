@@ -133,15 +133,15 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
     if(status==XR_XIR_OK){symbol->binding_function=binding_function;symbol->typed_binding=*out;}
     return status==XR_XIR_OK||source_fail(ctx,symbol->node,status,reason?reason:"typed binding receive failed");
 }
-static bool source_hir_binding_receive(SourceContext *ctx,const SourceName *symbol,XrXirTypedBodyBinding *out) {
+static bool source_hir_binding_receive(SourceContext *ctx,SourceNode *node,const SourceName *symbol,XrXirTypedBodyBinding *out) {
     if(!symbol)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"typed binding has no declaration");
     if(symbol->typed_binding.owner!=ctx->typed_body)
-        return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"typed binding was not registered by its declaration producer");
+        return source_fail(ctx,node?node:symbol->node,XR_XIR_BAD_STRUCTURE,"E0353: this name is not a variable");
     *out=symbol->typed_binding;return true;
 }
 static bool source_hir_binding_use(SourceContext *ctx,SourceNode *node,const SourceName *symbol,
     XrXirTypedBindingUseKind kind,SourceValue value,XrXirTypedBindingAction *out) {
-    XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,symbol,&binding))return false;
+    XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,node,symbol,&binding))return false;
     XrXirTypedBodyScope use_scope={0};if(!source_hir_current_scope(ctx,&use_scope))return false;
     XrXirTypedBindingUseInput input={.types=&ctx->types,.scope=use_scope,.origin=source_hir_origin(ctx,node,symbol->declaration),.kind=kind,.value=value.type,.value_id=value.id};const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_body_binding_use(ctx->typed_body,binding,&input,ctx->request,out,&reason);
@@ -150,7 +150,7 @@ static bool source_hir_binding_use(SourceContext *ctx,SourceNode *node,const Sou
 static bool source_hir_binding_emitted(SourceContext *,const XrXirTypedBindingAction *,const SourceValue *,uint32_t);
 static bool source_hir_reference(SourceContext *ctx,SourceNode *node,SourceName *symbol,bool projected,const char *failure) {
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,failure);
-    XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,symbol,&binding))return false;
+    XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,node,symbol,&binding))return false;
     XrXirTypedBodyScope use_scope={0};if(!source_hir_current_scope(ctx,&use_scope))return false;
     XrXirTypedBindingUseInput input={.types=&ctx->types,.scope=use_scope,.origin=source_hir_origin(ctx,node,symbol->declaration),
         .kind=XR_XIR_TYPED_BINDING_REFERENCE,.root_type=source_read_type(ctx,node,symbol),.projected=projected,.type_failure=failure};

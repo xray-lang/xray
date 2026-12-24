@@ -1,2 +1,2 @@
 --> 6:12 E0352
-comptime block return value must be evaluable at compile time: function calls are not consteval-safe in this phase
+this value has another type than this place needs

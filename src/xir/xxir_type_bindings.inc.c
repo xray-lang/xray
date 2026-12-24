@@ -38,6 +38,25 @@ static bool binding_source_visible(const XrXirDeclarations *d,const XrXirTypes *
         binding_text_same(name,d->literals[row->selector]);
 }
 
+/* One allowance for the whole table. */
+typedef struct BindingWork {
+    XrCompileRequestControl *control;
+    uint32_t remaining, rows;
+} BindingWork;
+static XrXirStatus binding_step(BindingWork *work) {
+    if (!work->remaining) return XR_XIR_BUDGET;
+    --work->remaining;
+    return xir_receive_step(work->control, &work->rows);
+}
+static XrXirStatus binding_import(BindingWork *work, const XrXirSourceModule *source, uint32_t target) {
+    if (source->dependency_count && !source->dependencies) return XR_XIR_BAD_STRUCTURE;
+    for (uint32_t i = 0; i < source->dependency_count; ++i) {
+        XrXirStatus status = binding_step(work);
+        if (status != XR_XIR_OK) return status;
+        if (source->dependencies[i] == target) return XR_XIR_OK;
+    }
+    return XR_XIR_BAD_TYPE;
+}
 /* One namespace can expose several selectors under one lexical name.
  * Its source module must stay fixed, and each selector occurs only once. */
 typedef struct BindingKey {
@@ -46,13 +65,13 @@ typedef struct BindingKey {
 } BindingKey;
 
 static XrXirStatus binding_key_insert(const XrXirDeclarations *d,const XrXirTypeBinding *row,
-    BindingKey *keys,uint32_t capacity,bool qualified,XirResultAccess *search) {
+    BindingKey *keys,uint32_t capacity,bool qualified,BindingWork *work) {
     XrXirLiteral name=d->literals[row->name],selector=d->literals[row->selector];
     uint32_t hash=xr_hash_bytes_update(xr_hash_bytes(&row->module,sizeof(row->module)),name.bytes,name.length);
     if (qualified) hash=xr_hash_bytes_update(hash,selector.bytes,selector.length);
     uint32_t at=hash%capacity;
     while (keys[at].row) {
-        XrXirStatus status=result_access_step(search);
+        XrXirStatus status=binding_step(work);
         if (status!=XR_XIR_OK) return status;
         const XrXirTypeBinding *other=keys[at].row;
         if (keys[at].qualified==qualified && row->module==other->module &&
@@ -80,7 +99,7 @@ static XrXirStatus declaration_type_bindings_verify(const XrXirCompileContext *c
     if (count>context->limits.instructions || count>UINT32_MAX/4 ||
         count*4*sizeof(BindingKey)>SIZE_MAX || count*sizeof(XrXirTypeBinding)>SIZE_MAX) return XR_XIR_BUDGET;
     uint32_t capacity=(uint32_t)count*4;
-    XirResultAccess search={.control=control,.remaining=context->limits.instructions};
+    BindingWork work={.control=control,.remaining=context->limits.instructions};
     uint64_t bytes=context->limits.frame_bytes;
     XrXirStatus status=XR_XIR_OK;
     BindingKey *keys=xir_compile_calloc(context,capacity,sizeof(*keys),&status);
@@ -97,7 +116,7 @@ static XrXirStatus declaration_type_bindings_verify(const XrXirCompileContext *c
                     (row->role==XR_XIR_TYPE_FORWARD || row->module<table->rows[i-1].module))) {
                 status=XR_XIR_BAD_STRUCTURE;break;
             }
-            status=result_import_edge(&search,&d->modules[row->module],row->from);
+            status=binding_import(&work,&d->modules[row->module],row->from);
             if (status==XR_XIR_BAD_TYPE) status=XR_XIR_BAD_STRUCTURE;
             if (status!=XR_XIR_OK) break;
             XrXirLiteral name=d->literals[row->name],selector=d->literals[row->selector];
@@ -118,9 +137,9 @@ static XrXirStatus declaration_type_bindings_verify(const XrXirCompileContext *c
                     up->owner!=row->owner || up->declaration!=row->declaration ||
                     !binding_text_same(selector,d->literals[up->name])) {status=XR_XIR_BAD_STRUCTURE;break;}
             }
-            status=binding_key_insert(d,row,keys,capacity,false,&search);
+            status=binding_key_insert(d,row,keys,capacity,false,&work);
             if (status==XR_XIR_OK && row->role==XR_XIR_TYPE_QUALIFY)
-                status=binding_key_insert(d,row,keys,capacity,true,&search);
+                status=binding_key_insert(d,row,keys,capacity,true,&work);
             if (status!=XR_XIR_OK) break;
         }
     }

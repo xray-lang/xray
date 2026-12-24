@@ -26,7 +26,7 @@ def main():
                     raise RuntimeError((name, vm, native))
             elif (vm.timed_out or build.timed_out or vm.returncode != 1 or build.returncode != 1 or
                   vm.stdout or build.stdout or vm.stderr != build.stderr or
-                  b"omitted field requires an accessible declaration default" not in vm.stderr or image.exists()):
+                  b"E0381: this literal must also give the fields that have no default value" not in vm.stderr or image.exists()):
                 raise RuntimeError((name, vm, build))
 
 

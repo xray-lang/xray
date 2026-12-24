@@ -1,2 +1,2 @@
 --> 3:1 E0306
-'return' outside of a function body
+return belongs in a function and gives at most one value

@@ -66,12 +66,17 @@ static bool source_interface_application(SourceContext *ctx, SourceNode *node,
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface application requires an explicit named interface");
     uint32_t binding = 0;
     SourceName *symbol = source_interface_name(ctx, node, source_type_ref_form(ctx, ref).name, &binding);
-    if (!symbol) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constraint name does not resolve to an interface");
+    if (!symbol) {
+        char message[160];
+        snprintf(message, sizeof(message), "E0351: there is no interface with this name here: `%.80s`",
+            source_type_ref_form(ctx, ref).name);
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, message);
+    }
     const XrXirInterfaceDeclaration *declaration = &ctx->interfaces.declarations[symbol->index];
     uint32_t index = symbol->index, target = symbol->declaration;
     uint32_t count = source_type_ref_form(ctx, ref).nchildren;
     if (count != declaration->parameter_count)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface application requires its exact explicit arguments");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0357: this interface takes another number of type arguments");
     XrXirType *arguments = count ? source_alloc(ctx, count, sizeof(*arguments)) : NULL;
     if (count && !arguments) return false;
     if (count && !declaration->constraints) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"interface type binder is missing");
@@ -84,7 +89,7 @@ static bool source_interface_application(SourceContext *ctx, SourceNode *node,
             source_error_type_ref(ctx,source_type_ref_form(ctx, ref).children[a],&arguments[a]) : source_type(ctx,source_type_ref_form(ctx, ref).children[a],&arguments[a]);
         if (!ok) return false;
         if (arguments[a]==XR_XIR_UNIT || xr_xir_type_is_cell(&ctx->types,arguments[a]))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface argument must be an admitted value type");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this type cannot be a type argument of an interface");
     }
     source_retire_array(ctx,markers);
     *output = (XrXirInterfaceApplication){index, arguments, count};
@@ -136,7 +141,7 @@ static bool source_written_constraints(SourceContext *ctx, SourceNode *node, Sou
     XrXirConstraint *output) {
     if (!parameter.name || !*parameter.name || source_text_same(ctx, NULL, parameter.name, "Sendable") ||
         source_text_same(ctx, NULL, parameter.name, "Error") || parameter.constraint_count > 65536)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "generic parameter contract is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of type parameter is not supported");
     XrXirConstraint result = {0};
     XrXirInterfaceApplication *applications = parameter.constraint_count ?
         source_alloc(ctx, (uint32_t)parameter.constraint_count, sizeof(*applications)) : NULL;

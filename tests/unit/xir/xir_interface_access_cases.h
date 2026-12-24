@@ -59,7 +59,9 @@ static void interface_access_cases(void) {
             nominal.module = interfaces[0].module; interfaces[1].module = interfaces[0].module;
             interfaces[1].exported = 0;
         }
-        XrXirStatus expected = attack == 0 || attack == 8 ? XR_XIR_OK :
+        /* A signature may mention an exported type of a module that is not
+         * imported; a parent is a name, so its module must be. */
+        XrXirStatus expected = attack == 0 || attack == 8 || attack == 9 ? XR_XIR_OK :
             attack == 1 || attack == 2 ? XR_XIR_BAD_STRUCTURE : XR_XIR_BAD_TYPE;
         XrXirArtifact *checked = NULL;
         XrXirStatus status = xir_fixture_check(interface_context_pointer_default(), &module, &checked, NULL);

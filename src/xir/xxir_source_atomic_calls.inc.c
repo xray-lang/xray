@@ -19,7 +19,7 @@ static bool source_atomic_prove(SourceContext *ctx, SourceNode *node, XrXirType 
 static bool source_atomic_construct(SourceContext *ctx,SourceNode *node,SourceNode *input,
     SourceExpectedType expected,SourceValue *value) {
     if (!input || source_native_type_shadowed(ctx,"Atomic"))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"constructor does not bind the governed Atomic declaration");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this name does not stand for the built-in Atomic here");
     const XrNativeTypeDeclaration *native=source_native_find(ctx,"Atomic");
     if (!native || native->id!=XR_NATIVE_DECLARATION_ATOMIC || !source_native_atomic_declaration(ctx))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic declaration authority is not admitted");
@@ -106,7 +106,7 @@ static bool source_atomic_call(SourceContext *ctx,SourceNode *node,SourceValue r
     const XrNativeMemberDeclaration *member=source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     XrXirOp operation=member ? source_atomic_operation(member->operation) : XR_XIR_INVALID;
     if (!member || !member->is_public || operation==XR_XIR_INVALID)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic member has no admitted operation contract");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: an Atomic has no such member");
     uint32_t required=xr_xir_atomic_required_operands(operation)-1;
     uint32_t maximum=operation==XR_XIR_ATOMIC_TO_STRING ? required : required+1;
     if (call.arg_count<0 || (uint32_t)call.arg_count<required || (uint32_t)call.arg_count>maximum ||
@@ -122,7 +122,7 @@ static bool source_atomic_call(SourceContext *ctx,SourceNode *node,SourceValue r
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic method operands are ordinary values");
         if (p<required) {
             if (!source_expression(ctx,call.arguments[p],(SourceExpectedType){true,element, false},&operands[p+1])) return false;
-            if (operands[p+1].type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Atomic method operand must have the exact element type");
+            if (operands[p+1].type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: the value has another type than the Atomic");
         } else {
             XrXirType expected=XR_XIR_UNIT;
             if (!source_ordering_type(ctx,&expected) || !source_nullable_type(ctx,expected,&expected) ||

@@ -1,0 +1,11 @@
+fn first() -> i64 { return "a" }
+fn second(flag: bool) -> i64 {
+    if (flag) { return 1 }
+}
+class Counter {
+    value: i64
+    init(value: i64) { this.value = value }
+    read() -> i64 { return this.vale }
+    write() { this.value = 1.5 }
+}
+print(Counter(1).read())

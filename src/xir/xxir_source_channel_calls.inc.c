@@ -9,7 +9,7 @@
 static bool source_channel_construct(SourceContext *ctx,SourceNode *node,XrXirType element,
     SourceNode *capacity,SourceValue *value) {
     if (source_native_type_shadowed(ctx,"Channel"))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"constructor does not bind the governed Channel declaration");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this name does not stand for the built-in Channel here");
     const XrNativeTypeDeclaration *native=source_native_find(ctx,"Channel");
     if (!native || native->id!=XR_NATIVE_DECLARATION_CHANNEL)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel declaration authority is not admitted");
@@ -42,7 +42,7 @@ static bool source_channel_context_construct(SourceContext *ctx,SourceNode *node
     SourceExpectedType expected,SourceValue *value) {
     XrXirType element;
     if (!source_channel_context_element(ctx, expected, &element))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel construction requires a contextual element type");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0365: the element type of this Channel is not known here: write Channel<T>(...)");
     return source_channel_construct(ctx,node,element,source_only(ctx, node),value);
 }
 static bool source_channel_explicit_construct(SourceContext *ctx,SourceNode *node,SourceValue *value) {
@@ -122,7 +122,7 @@ static bool source_channel_try_call(SourceContext *ctx,SourceNode *node,SourceVa
     if (!member->is_public || !member->is_method || member->is_static ||
         call.arg_count!=(send ? 1 : 0) || call.type_arg_count ||
         (send && (!call.arguments || (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel operation requires its exact ordinary value arguments");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this channel method does not take these arguments");
     XrXirType element=xr_xir_channel_element(&ctx->types,receiver.type),result=XR_XIR_UNIT;
     if (!(send ? source_channel_send_type(ctx,&result) : source_channel_recv_type(ctx,element,&result))) return false;
     if (!send) return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_TRY_RECV,.type=result,.args={receiver.id,0}},value) &&
@@ -145,8 +145,8 @@ static bool source_channel_member(SourceContext *ctx,SourceNode *node,SourceValu
         XrNativeDeclarationId other = sender ? XR_NATIVE_DECLARATION_RECEIVER : XR_NATIVE_DECLARATION_SENDER;
         if (source_native_member(ctx, xr_native_declaration_by_id(other), name))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE, sender ?
-                "receiving requires a Receiver endpoint" : "sending requires a Sender endpoint");
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE, sender ? "unknown Sender member" : "unknown Receiver member");
+                "only a Receiver can be received from" : "only a Sender can be sent to");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE, sender ? "E0380: a Sender has no such member" : "E0380: a Receiver has no such member");
     }
     if (member->is_method != method)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE, member->is_method ?
@@ -163,7 +163,7 @@ static bool source_channel_member(SourceContext *ctx,SourceNode *node,SourceValu
     else if (member->operation==XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED) { operation=XR_XIR_CHANNEL_IS_CLOSED;type=XR_XIR_BOOL; }
     else if (member->operation==XR_NATIVE_OPERATION_CHANNEL_CLOSE) operation=XR_XIR_CHANNEL_CLOSE;
     if (!member->is_public || member->is_static || operation==XR_XIR_INVALID)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel member has no admitted operation contract");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: a channel has no such member");
     if (method && (source_call_expr_form(ctx, node).arg_count || source_call_expr_form(ctx, node).type_arg_count))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"channel endpoint method accepts no arguments");
     return source_recipe_record(ctx,(XrXirInstruction){.op=operation,.type=type,.args={receiver.id,0}},value) &&

@@ -41,7 +41,7 @@ static bool source_pattern_bindings(SourceContext *ctx, SourceMatchPattern *patt
             if (source_text_same(ctx, NULL, symbol->name, name)) break;
         }
         if (!alternative) {
-            if (symbol) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"duplicate pattern binding");
+            if (symbol) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0302: this name is declared twice");
             symbol=source_alloc(ctx,1,sizeof(*symbol));
             if (!symbol) return false;
             *symbol=(SourceName){.next=arm->bindings,.name=name,.imported=NULL,.node=node,.kind=SOURCE_LOCAL,
@@ -54,8 +54,8 @@ static bool source_pattern_bindings(SourceContext *ctx, SourceMatchPattern *patt
             source_query_binding_type(ctx,symbol);
         } else {
             if (!symbol || symbol->type!=pattern->type)
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"alternatives require the same binding names and exact types");
-            if (symbol->index==alternative+1) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"duplicate pattern binding");
+                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"the alternatives of a pattern must bind the same names with the same types");
+            if (symbol->index==alternative+1) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0302: this name is declared twice");
             symbol->index=alternative+1;
             if (!source_query_target_reference(ctx,source_query_range(ctx,node,name),symbol->declaration,XR_XIR_SOURCE_WRITE)) return false;
         }
@@ -98,7 +98,7 @@ static bool source_match_normalize_arms(SourceContext *ctx, SourceNode *node, Xr
         /* A trailing default after named variants is still an ordinary arm.
          * Keep its body in the checked control flow, including moves and effects. */
         if (complete && !(explicit_variants && i+1==count && !arm.guard && source_is(root, XR_HIR_NODE_ANY)))
-            return source_fail(ctx,root,XR_XIR_BAD_STRUCTURE,"unreachable match arm is not admitted");
+            return source_fail(ctx,root,XR_XIR_BAD_STRUCTURE,"this arm can never be reached: the arms before it take every value");
         XrXirTypedBodyScope previous_scope={0};
         if (!source_hir_scope_declare(ctx,match.arms[i],&previous_scope,&arms[i].typed_scope)) return false;
         ctx->bodies[ctx->function].typed_scope=arms[i].typed_scope;
@@ -120,7 +120,7 @@ static bool source_match_normalize_arms(SourceContext *ctx, SourceNode *node, Xr
         ctx->bodies[ctx->function].typed_scope=previous_scope;
     }
     if (!complete && xr_xir_type_is_enum(&ctx->types,type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum match is not exhaustive");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0371: enum match is not exhaustive");
     if (!complete && xr_xir_data_union_shape(&ctx->types,type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"match over a synthesized enum is not exhaustive");
     *output=arms; *exhaustive=complete; return true;

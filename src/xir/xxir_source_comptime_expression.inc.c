@@ -56,7 +56,7 @@ static bool source_comptime_body(SourceContext *ctx,SourceNode *site,SourceExpec
     if (ctx->diagnostic.status!=XR_XIR_OK) return false;
     if (!unit_block && !source_expression(ctx,child,expected,&value)) return false;
     if (!source_comptime_result_type(ctx,child,value.type))
-        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"comptime result must belong to an admitted closed value family");
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"`comptime` cannot give a value of this type");
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     ctx->functions[ctx->function].result=value.type;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{value.type==XR_XIR_UNIT?0:value.id,0},{0},0,{0}},NULL)) return false;

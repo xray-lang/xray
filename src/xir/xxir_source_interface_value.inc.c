@@ -61,7 +61,7 @@ static bool source_interface_array(SourceContext *ctx,SourceNode *node,const XrX
     if(!ctx->implementations_ready || ctx->linkage_kind!=XR_XIR_PROGRAM ||
         ctx->interface_sources[requirement]->module!=ctx->module ||
         ctx->interfaces.declarations[requirement].parent_count)
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"interface array requires a closed local interface");
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"an array cannot hold values of this interface yet");
     if(!ctx->interface_values) {
         ctx->interface_values=source_alloc(ctx,ctx->interfaces.count,sizeof(*ctx->interface_values));
         if(!ctx->interface_values)return false;
@@ -72,7 +72,7 @@ static bool source_interface_array(SourceContext *ctx,SourceNode *node,const XrX
         uint32_t d=xr_xir_type_node(&ctx->types,elements[i].type)->nominal.declaration;
         if(d>=ctx->interface_value_first || ctx->nominal_sources[d]->module!=ctx->module ||
             ctx->nominal_sources[d]->type!=elements[i].type)
-            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"interface array requires closed local classes");
+            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"an array cannot hold values of this class through an interface yet");
     }
     uint32_t used=ctx->nominals.count-ctx->interface_value_first,at=0;
     while(at<used && ctx->interface_values[at].requirement!=requirement)++at;
@@ -92,7 +92,7 @@ static bool source_interface_array(SourceContext *ctx,SourceNode *node,const XrX
             if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"interface witness comparison failed");
         }
         if(view->count!=shared->count || order)
-            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"interface arrays require the same closed witness set");
+            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"the elements of an array of an interface must support the same classes");
     }
     for(uint32_t i=0;i<count;++i) {
         if(!source_request_poll(ctx,node))return false;

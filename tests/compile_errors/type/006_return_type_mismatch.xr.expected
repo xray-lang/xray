@@ -1,2 +1,2 @@
---> 5:1 E0352
-Return type mismatch: expected 'i64', got 'string'
+--> 5:12 E0352
+this value has another type than this place needs

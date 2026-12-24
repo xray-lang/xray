@@ -74,12 +74,12 @@ static bool source_template_part(SourceContext *ctx, SourceNode *node, SourceVal
         XrXirTypeDescription desc = {0};
         XrXirStatus status = xr_xir_compile_type_description(&ctx->compile, &ctx->types, input.type, &desc);
         if (status != XR_XIR_OK || desc.field_count || desc.instance->argument_count || variant >= desc.variant_count)
-            return source_fail(ctx, node, status == XR_XIR_OK ? XR_XIR_BAD_TYPE : status, "value has no admitted builtin display");
+            return source_fail(ctx, node, status == XR_XIR_OK ? XR_XIR_BAD_TYPE : status, "a value of this type cannot be shown as text");
         return source_enum_spelling(ctx, node, &desc, (uint32_t)variant, &part->text);
     }
     if ((object.value || object.is_null) && !xr_xir_type_is_struct(&ctx->types, input.type)) {
         XrXirStatus status = xir_display_type(&ctx->compile, &ctx->types, input.type, ctx->request);
-        if (status != XR_XIR_OK) return source_fail(ctx, node, status, "value has no admitted builtin display");
+        if (status != XR_XIR_OK) return source_fail(ctx, node, status, "a value of this type cannot be shown as text");
         if (object.value) return source_constant_object_text(ctx, node, object.value, &part->text);
         part->text = (XrXirLiteral){"null",4};
         return true;

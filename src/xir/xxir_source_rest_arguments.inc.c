@@ -23,7 +23,7 @@ static bool source_call_rest_pack(SourceContext *ctx,SourceNode *node,const Sour
     else if(!source_substitute(ctx,&plan->substitution,plan->function_parameters[last],0,&array))return false;
     XrXirType element=xr_xir_array_element(&ctx->types,array),validated;
     if(!xr_xir_type_is_array(&ctx->types,array)||!source_array_element_type(ctx,element,&validated)||validated!=array)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"rest elements require an admitted Array value type");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a rest parameter cannot have this element type");
     for(uint32_t a=first;a<count;++a) {
         if(!source_request_poll(ctx,node))return false;
         XrXirType expected=a==plan->rest_array?array:element;

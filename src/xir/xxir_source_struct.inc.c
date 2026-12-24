@@ -39,7 +39,8 @@ static bool source_nominal_declaration(SourceContext *ctx, SourceNode *node, Sou
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"nominal declaration arrays are malformed");
     return true;
 }
-static SourceName *source_nominal_name(SourceContext *ctx, const char *name) {
+/* What a type name stands for, whether it is a type or not. */
+static SourceName *source_type_symbol(SourceContext *ctx, const char *name) {
     if (!name) return NULL;
     const char *dot = source_text_find(ctx, name, '.');
     SourceName *symbol;
@@ -57,6 +58,10 @@ static SourceName *source_nominal_name(SourceContext *ctx, const char *name) {
         if (!symbol) symbol = source_prelude_lookup(ctx, name);
         if (symbol && symbol->kind == SOURCE_IMPORT) symbol = imported_declaration(ctx, symbol, symbol->imported);
     }
+    return symbol;
+}
+static SourceName *source_nominal_name(SourceContext *ctx, const char *name) {
+    SourceName *symbol = source_type_symbol(ctx, name);
     return symbol && symbol->kind == SOURCE_NOMINAL ? symbol : NULL;
 }
 /* The specification prints the hint column of its built-in symbol table as the
@@ -88,22 +93,24 @@ static bool source_nominal_type(SourceContext *ctx, const char *name, XrXirType 
             return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, message);
         }
         const char *hint = source_undefined_builtin_hint(ctx, name);
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE,
-            hint ? hint : "name does not resolve to an admitted nominal type");
+        const SourceName *other = hint ? NULL : source_type_symbol(ctx, name);
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, hint ? hint : !other ? "E0351: there is no type with this name here" :
+            other->kind == SOURCE_INTERFACE ? "an interface cannot be the type of a value yet; use it as a constraint" :
+            "this name is not a type");
     }
     if (ctx->nominals.declarations[symbol->index].parameter_count)
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "nominal type requires explicit arguments");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "E0357: this generic type needs its type arguments here");
     *type = symbol->type; return true;
 }
 static bool source_nominal_apply(SourceContext *ctx, SourceName *symbol, SourceTypeRef **arguments,
     uint32_t count, XrXirType *type) {
     if (!symbol || symbol->kind != SOURCE_NOMINAL)
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "name does not resolve to an admitted nominal type");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "E0351: there is no type with this name here");
     if (count != ctx->nominals.declarations[symbol->index].parameter_count)
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "nominal type requires its exact explicit arguments");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "E0357: this type takes another number of type arguments");
     if (!count) { *type = symbol->type; return true; }
     if (!arguments || ctx->depth >= 128)
-        return source_fail(ctx, NULL, XR_XIR_BUDGET, "nominal type argument depth exhausted");
+        return source_fail(ctx, NULL, XR_XIR_BUDGET, "the type arguments are nested too deeply");
     XrXirType *types = source_alloc(ctx, count, sizeof(*types));
     if (!types) return false;
     uint32_t declaration=symbol->index;
@@ -161,7 +168,7 @@ static bool source_nominal_declare(SourceContext *ctx, SourceNode *node, const c
         for (uint32_t j = 0; j < i; ++j) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (source_text_same(ctx, NULL, source_generic_parameter_form(ctx, parameter).name, source_generic_parameter_form(ctx, parameters[j]).name))
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "duplicate nominal type parameter");
+                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "two type parameters have the same name");
         }
         arguments[i] = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + i);
     }
@@ -292,7 +299,7 @@ static bool source_struct_declare(SourceContext *ctx, SourceNode *node) {
     SourceClassDeclForm decl = source_class_decl_form(ctx, node);
     if (decl.type_param_count < 0 || decl.type_param_count > 65536 || decl.super_name ||
         decl.is_packed || (decl.attr_count && !source_nominal_json_derive(&decl)) || decl.field_count < 0)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "struct declaration contract is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of struct declaration is not supported");
     if (!source_struct_alignment(ctx,node,decl.explicit_align)) return false;
     if (!source_nominal_declare(ctx, node, decl.name, decl.type_params,
         (uint32_t) decl.type_param_count, XR_XIR_NOMINAL_STRUCT)) return false;
@@ -315,7 +322,7 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
         decl.explicit_align || (decl.attr_count && !source_nominal_json_derive(&decl)) || decl.type_param_count < 0 ||
         decl.type_param_count > 65536 || decl.field_count < 0 || decl.interface_count<0 ||
         (decl.interface_count && !decl.interfaces))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"class declaration contract is not admitted");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of class declaration is not supported");
     uint32_t constructors=0;
     for (int i=0;i<decl.method_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -331,7 +338,7 @@ static bool source_class_declare(SourceContext *ctx, SourceNode *node) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (source_sendable_marker(ctx,decl.interfaces[i])) {
             if (flags & XR_XIR_NOMINAL_SENDABLE)
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"duplicate Sendable marker");
+                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"the declaration names Sendable twice");
             flags|=XR_XIR_NOMINAL_SENDABLE;
         }
     }
@@ -442,7 +449,8 @@ static bool source_struct_construct(SourceContext *ctx,SourceNode *node,SourceNo
         else if(!binding)symbol=source_json_nominal(ctx,space,source_member_access_form(ctx, path).name);
     }
     if(!symbol||symbol->kind!=SOURCE_NOMINAL||symbol->index>=ctx->nominals.count||type_arg_count<0||field_count<0)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"struct literal requires an admitted nominal declaration");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,!symbol&&!binding?"E0351: there is no type with this name here":
+            "E0352: a struct literal needs the name of a struct");
     XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};XrXirTypedBodyScope scope={0};
     if(!source_hir_nominal_shape(ctx,node,symbol->type,&shape,&info)||!source_hir_current_scope(ctx,&scope))return false;
     uint32_t explicit_count=0;
@@ -491,6 +499,17 @@ static bool source_struct_get_value(SourceContext *ctx, SourceNode *node, Source
     if (!source_struct_field(ctx, node, receiver.type, source_member_access_form(ctx, node).name, false, &index, &type)) return false;
     return source_hir_nominal_get(ctx,node,receiver,index,0,value);
 }
+static SourceNode *source_obligation_field(const SourceContext *ctx, SourceName *owner, XrXirLiteral name);
+/* What a class can hold. A field that an instance inherits stands in the class itself. */
+static bool source_class_field_fits(SourceContext *ctx,SourceName *owner,XrXirLiteral name,XrXirType type) {
+    if (xr_xir_type_span(&ctx->types,type)) return true;
+    XrXirStatus status=xr_xir_compile_class_field_verify(&ctx->compile,&ctx->types,type);
+    if (status==XR_XIR_OK) return true;
+    SourceNode *field=source_obligation_field(ctx,owner,name);
+    ctx->module=owner->module;
+    return source_fail(ctx,field?field:owner->node,status,status==XR_XIR_BAD_TYPE ?
+        "a class field of this type is not supported yet" : "class field capability budget or allocation failed");
+}
 
 /* This is a target carrier boundary after collection, not a generic premise.
  * Closed applications use their original ordered arguments. Symbolic fields
@@ -511,14 +530,7 @@ static bool source_class_carriers(SourceContext *ctx) {
         for (uint32_t f=0;f<info.count;++f) {
             XrXirTypedNominalField received={0};if(!source_hir_nominal_field(ctx,symbol->node,shape,f,&received))return false;
             XrXirType field=received.type;
-            if (!xr_xir_type_span(&ctx->types,field)) {
-                XrXirStatus status=xr_xir_compile_class_field_verify(&ctx->compile, &ctx->types, field);
-                if (status!=XR_XIR_OK) {
-                    ctx->module=symbol->module;
-                    return source_fail(ctx,symbol->node,status,status==XR_XIR_BAD_TYPE ?
-                        "class field carrier is not implemented" : "class field capability budget or allocation failed");
-                }
-            }
+            if (!source_class_field_fits(ctx,symbol,received.name,field)) return false;
         }
     }
     return true;
@@ -531,10 +543,7 @@ static bool source_class_field_capabilities(SourceContext *ctx) {
         if (decl->kind!=XR_XIR_NOMINAL_CLASS) continue;
         SourceName *owner=ctx->nominal_sources[d];ctx->module=owner->module;
         for (uint32_t f=0;f<decl->field_count;++f) {
-            if (xr_xir_type_span(&ctx->types,decl->fields[f].type)) continue;
-            XrXirStatus status=xr_xir_compile_class_field_verify(&ctx->compile, &ctx->types, decl->fields[f].type);
-            if (status!=XR_XIR_OK) return source_fail(ctx,owner->node,status,
-                status==XR_XIR_BAD_TYPE ? "class field carrier is not implemented" : "class field capability budget or allocation failed");
+            if (!source_class_field_fits(ctx,owner,decl->fields[f].name,decl->fields[f].type)) return false;
         }
     }
     return true;

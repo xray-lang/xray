@@ -1,0 +1,5 @@
+// Every imported file is read before anything is reported.
+import { one } from "./two_syntax_first"
+import { two } from "./two_syntax_second"
+
+print(one() + two())

@@ -1,3 +1,2 @@
---> 2:1 E0352
-misplaced 2:15
-array spread '...' source must be an array
+--> 2:15
+only an array can be spread into an array literal

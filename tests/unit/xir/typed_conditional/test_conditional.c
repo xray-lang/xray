@@ -42,7 +42,7 @@ static void relations(const XrXirTypedConversionContext *context) {
         CHECK(node.yes.kind==(p[0]==p[2]?XR_XIR_TYPED_CONVERSION_IDENTITY:XR_XIR_TYPED_CONVERSION_NUMBER));
         CHECK(node.no.kind==(p[1]==p[2]?XR_XIR_TYPED_CONVERSION_IDENTITY:XR_XIR_TYPED_CONVERSION_NUMBER));
     }
-    const char *common="conditional requires a common admitted type";
+    const char *common="both branches need one type";
     XrXirTypedConditionalInput input={.yes=XR_XIR_I8,.no=XR_XIR_U64};
     refused(context,input,XR_XIR_BAD_TYPE,common);
     input.no=XR_XIR_F64;refused(context,input,XR_XIR_BAD_TYPE,common);
@@ -51,9 +51,9 @@ static void relations(const XrXirTypedConversionContext *context) {
     XrXirTypedConditional node=checked(context,input);
     CHECK(node.result==XR_XIR_I64 && node.yes.kind==XR_XIR_TYPED_CONVERSION_NUMBER && node.no.kind==node.yes.kind);
     input.expected=XR_XIR_I8;
-    refused(context,input,XR_XIR_BAD_TYPE,"expression cannot satisfy its declared type");
+    refused(context,input,XR_XIR_BAD_TYPE,"E0352: this value has another type than this place needs");
     input.expected=XR_XIR_UNIT;
-    refused(context,input,XR_XIR_BAD_TYPE,"expression cannot satisfy its declared type");
+    refused(context,input,XR_XIR_BAD_TYPE,"E0352: this value has another type than this place needs");
     input.yes=input.no=XR_XIR_UNIT;
     CHECK(checked(context,input).result==XR_XIR_UNIT);
     refused(NULL,input,XR_XIR_BAD_STRUCTURE,"conditional input is missing");

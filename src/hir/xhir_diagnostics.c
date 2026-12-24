@@ -118,6 +118,89 @@ XrCompileResourceStatus xr_frontend_report_add(XrFrontendReport *r,uint32_t code
         r->roots[r->count++] = root;
     return s;
 }
+/* ---- One report out of several ---- */
+
+/* A location names its source by the path of that source. */
+static uint32_t report_source_at(const XrFrontendReport *r, const XrFrontendLocation *at) {
+    uint32_t source = 0;
+    while (source < r->source_count && r->sources[source].path != at->path)
+        ++source;
+    return source;
+}
+static XrCompileResourceStatus report_same_source(XrFrontendReport *r, const ReportSource *from, uint32_t *out) {
+    for (uint32_t i = 0; from->path && i < r->source_count; ++i)
+        if (r->sources[i].path && !strcmp(r->sources[i].path, from->path)) {
+            *out = i;
+            return XR_COMPILE_RESOURCE_OK;
+        }
+    return xr_frontend_report_source(r, from->path, from->text, from->length, from->known ? from->revision : NULL, out);
+}
+static XrCompileResourceStatus report_adopt_location(XrFrontendReport *r, const XrFrontendReport *from,
+    XrFrontendLocation *at) {
+    const uint32_t source = report_source_at(from, at);
+    uint32_t own = 0;
+    if (source == from->source_count)
+        return XR_COMPILE_RESOURCE_OK;
+    XrCompileResourceStatus status = report_same_source(r, &from->sources[source], &own);
+    if (status == XR_COMPILE_RESOURCE_OK)
+        at->path = r->sources[own].path;
+    return status;
+}
+static bool report_has(const XrFrontendReport *r, const char *message, const XrFrontendLocation *at) {
+    for (uint32_t i = 0; i < r->count; ++i) {
+        const XrFrontendRoot *root = &r->roots[i].view;
+        if (root->primary.path == at->path && root->primary.line == at->line &&
+            root->primary.column == at->column && !strcmp(root->message, message))
+            return true;
+    }
+    return false;
+}
+/* The roots of `from` that `r` does not have, at most `limit` in one source. */
+XrCompileResourceStatus xr_frontend_report_adopt(XrFrontendReport *r, const XrFrontendReport *from, uint32_t limit) {
+    if (!r || !from || r->state != REPORT_BUILDING)
+        return XR_COMPILE_RESOURCE_BAD_ARGUMENT;
+    XrCompileResourceStatus status = XR_COMPILE_RESOURCE_OK;
+    for (uint32_t i = 0; i < from->count && status == XR_COMPILE_RESOURCE_OK; ++i) {
+        const ReportRoot *root = &from->roots[i];
+        XrFrontendLocation primary = root->view.primary;
+        status = report_adopt_location(r, from, &primary);
+        if (status != XR_COMPILE_RESOURCE_OK || report_has(r, root->view.message, &primary) ||
+            xr_frontend_report_count(r, primary.path) >= limit)
+            continue;
+        XrFrontendLabel *labels = report_alloc(r, root->view.labels, sizeof(*labels), &status);
+        for (uint32_t at = 0; at < root->view.labels && status == XR_COMPILE_RESOURCE_OK; ++at) {
+            labels[at] = root->labels[at];
+            status = report_adopt_location(r, from, &labels[at].location);
+        }
+        if (status == XR_COMPILE_RESOURCE_OK)
+            status = xr_frontend_report_add(r, root->view.code, root->view.message, primary, labels, root->view.labels);
+    }
+    return status;
+}
+uint32_t xr_frontend_report_count(const XrFrontendReport *r, const char *path) {
+    uint32_t count = 0;
+    for (uint32_t i = 0; r && i < r->count; ++i) {
+        const char *own = r->roots[i].view.primary.path;
+        count += own == path || (own && path && !strcmp(own, path));
+    }
+    return count;
+}
+static bool report_root_after(const XrFrontendReport *r, const ReportRoot *left, const ReportRoot *right) {
+    const XrFrontendLocation *a = &left->view.primary, *b = &right->view.primary;
+    const uint32_t from = report_source_at(r, a), to = report_source_at(r, b);
+    if (from != to)
+        return from > to;
+    return a->line != b->line ? a->line > b->line : a->column > b->column;
+}
+void xr_frontend_report_sort(XrFrontendReport *r) {
+    for (uint32_t i = 1; r && r->state == REPORT_BUILDING && i < r->count; ++i) {
+        const ReportRoot root = r->roots[i];
+        uint32_t at = i;
+        for (; at && report_root_after(r, &r->roots[at - 1], &root); --at)
+            r->roots[at] = r->roots[at - 1];
+        r->roots[at] = root;
+    }
+}
 void xr_frontend_report_seal(XrFrontendReport *r,bool complete) {if(r&&r->state==REPORT_BUILDING)r->state=complete?REPORT_COMPLETE:REPORT_INCOMPLETE;}
 bool xr_frontend_report_info(const XrFrontendReport *r,XrFrontendReportInfo *out) {
     if (!r || !out || r->state == REPORT_BUILDING)

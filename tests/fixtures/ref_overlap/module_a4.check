@@ -1,1 +1,1 @@
-8:1: error: E0382: ref of module binding `G` conflicts with access by `work` via `touch`
+8:1: error: E0382: the ref to the module variable `G` conflicts with the call of `work`, which uses it in `touch`

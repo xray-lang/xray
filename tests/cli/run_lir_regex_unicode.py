@@ -58,7 +58,7 @@ def main() -> None:
     register = run("private-register", [binary, "run", private])
     native = run("private-native", [binary, "build", private, "-o", work / "rejected"])
     assert register == native and register[:2] == (1, b""), (register, native)
-    assert b"import requires an exported declaration" in register[2], register
+    assert b"E0503: the module exports nothing with the name" in register[2], register
     env["XRAY_STDLIB_PATH"] = str(root / "stdlib")
     case = json.loads((fixtures / "cases.json").read_text(encoding="utf-8"))["captures"]
     source = fixtures / "captures.xr"

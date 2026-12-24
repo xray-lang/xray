@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Count diagnostics whose position is not a position, and refuse to let it grow.
+"""Every diagnostic names a line and a column.
 
 `xray run` renders diagnostics through xdiag_fmt.h, which clamps an unset
 column to 1 (`if (column <= 0) column = 1;`). That clamp is good for readers
@@ -10,11 +10,6 @@ indistinguishable from one deliberately pointing at the start of a statement.
 What it measures is therefore not "does the caret look plausible" -- the expected
 files and their `misplaced` lines carry that human judgement -- but the strictly
 mechanical question of whether the compiler computed a position at all.
-
-The budget below is a ratchet. Fixing a position-losing emission point makes the
-count fall, and the budget must fall with it; a new emission point that forgets
-to pass a span makes the count rise, and this gate fails. Never raise the budget
-to make a run green.
 
 Usage: check_diagnostic_positions.py [--list]
 Environment:
@@ -51,13 +46,6 @@ PROJECT_DIR = SCRIPT_DIR.parent.parent
 CHECK_LINE_RE = re.compile(
     r"^(?P<file>\S.*?):(?P<line>[0-9]+):(?P<col>[0-9]+): (?:error|warning|note): ",
     re.MULTILINE)
-
-# The original 00f665c5c baseline across 882 cases / 903 diagnostics had 250
-# diagnostics with a line but no column. The current 889-case corpus has 239;
-# keep ratcheting this number down whenever a position-losing site is fixed.
-# The 12 diagnostics with no line at all ratchet the same way.
-NO_COLUMN_BUDGET = 239
-NO_LINE_BUDGET = 12
 
 
 @dataclass(frozen=True)
@@ -119,8 +107,8 @@ def main(argv: list[str]) -> int:
     print(f"cases:              {len(cases)}")
     print(f"diagnostics:        {len(emitted)}")
     print(f"complete positions: {len(emitted) - len(no_line) - len(no_column)}")
-    print(f"line but no column: {len(no_column)}  (budget {NO_COLUMN_BUDGET})")
-    print(f"no line at all:     {len(no_line)}  (budget {NO_LINE_BUDGET})")
+    print(f"line but no column: {len(no_column)}")
+    print(f"no line at all:     {len(no_line)}")
     print(f"cases affected:     {len(degenerate)}")
     print(f"cases timed out:    {len(timed_out)}")
 
@@ -143,32 +131,15 @@ def main(argv: list[str]) -> int:
                 row[0] for row in no_line + no_column).items()):
             print(f"  {name}: {count}")
 
-    over: list[str] = []
-    if len(no_column) > NO_COLUMN_BUDGET:
-        over.append(f"diagnostics with no column rose to {len(no_column)}, "
-                    f"budget is {NO_COLUMN_BUDGET}")
-    if len(no_line) > NO_LINE_BUDGET:
-        over.append(f"diagnostics with no line rose to {len(no_line)}, "
-                    f"budget is {NO_LINE_BUDGET}")
-    if over:
+    if degenerate:
         print("")
-        for line in over:
-            print(f"FAIL: {line}")
-        print("A new emission point is dropping its span. Pass the source "
-              "location through instead of raising the budget.")
-        print("Run with --list to see which cases changed.")
+        print(f"FAIL: {len(no_column)} diagnostics have no column and {len(no_line)} have no line")
+        print("An emission point drops its place in the source. Pass the place through.")
+        print("Run with --list to see which cases are affected.")
         return 1
 
-    slack = ((NO_COLUMN_BUDGET - len(no_column))
-             + (NO_LINE_BUDGET - len(no_line)))
-    if slack:
-        print("")
-        print(f"PASS, but {slack} diagnostic(s) below budget: positions were "
-              "fixed and the budget should be lowered to match.")
-        return 0
-
     print("")
-    print("PASS: no new position losses")
+    print("PASS: every diagnostic names its line and column")
     return 0
 
 

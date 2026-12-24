@@ -47,12 +47,12 @@ CASES = [
 NEGATIVE = [
  ('scalar','const xs:Array<i64>=[1]\nprint(xs.concat(...7))\n',b'call spread requires a statically known Tuple'),
  ('array','const xs:Array<i64>=[1]\nprint(xs.concat(...xs))\n',b'call spread requires a statically known Tuple'),
- ('ref','const xs:Array<i64>=[1]\nvar ys:Array<i64>=[2]\nprint(xs.concat(ref ys))\n',b'direct call arguments must use the declared READ contract'),
- ('type','const xs:Array<i8>=[1]\nprint(xs.concat(...(["bad"],)))\n',b'expression cannot satisfy its declared type'),
+ ('ref','const xs:Array<i64>=[1]\nvar ys:Array<i64>=[2]\nprint(xs.concat(ref ys))\n',b'E0356: this parameter only reads its argument: pass it without `ref` or `move`'),
+ ('type','const xs:Array<i8>=[1]\nprint(xs.concat(...(["bad"],)))\n',b'E0352: this value has another type than this place needs'),
  ('unit','const xs:Array<i8>=[1]\nprint(xs.concat(()))\n',b'this place needs another type'),
- ('type-arguments','const xs:Array<i8>=[1]\nprint(xs.concat<i8>([2]))\n',b'Array concat takes ordinary trailing Array arguments'),
+ ('type-arguments','const xs:Array<i8>=[1]\nprint(xs.concat<i8>([2]))\n',b'concat takes arrays'),
  ('io','fn empty()->(){print(7);return ()}\nfn answer()->i64{const xs:Array<i64>=[1];'
-  'return xs.concat(...empty())[0]}\nprint(comptime answer())\n',b'admitted deterministic closed-value call closure')]
+  'return xs.concat(...empty())[0]}\nprint(comptime answer())\n',b'`comptime` cannot run this: it only computes from values known while compiling')]
 
 SEMANTICS = {name:('ordinary_runtime_zero_width_evaluation' if name=='order-runtime' else 'compiler_constant')
              for name,_,_,_ in CASES}

@@ -120,10 +120,10 @@
   },
   "string_runes_negative": {"exit": 1, "stdout": "", "stderr": "[Uncaught Panic] E0430: Iterator.nth index must be non-negative\n"},
   "string_for_in": {"exit": 0, "stdout": "once\n233\n20013\n128512\n0 233\n2 0\n3 128512\n4 1114111\nchanged\n101\n769\n0\n1\n20013 -1\n", "stderr": ""},
-  "string_for_in_immutable": {"source_error": ":1:27: error: assignment requires a mutable binding"},
+  "string_for_in_immutable": {"source_error": ":1:27: error: E0353: only a `var` can be assigned to"},
   "string_for_in_iterator": {"source_error": ":1:1: error: Iterator for-in binds its single produced value"},
-  "string_runes_wrong_lane": {"source_error": ":4:21: error: expression cannot satisfy its declared type"},
-  "string_runes_cross_task": {"source_error": ":6:11: error: the Task argument `value` must be Sendable: `Iterator<rune, Never>` is an Iterator, which is not Sendable"},
+  "string_runes_wrong_lane": {"source_error": ":4:21: error: E0352: this value has another type than this place needs"},
+  "string_runes_cross_task": {"source_error": ":6:11: error: E0358: the Task argument `value` must be Sendable: `Iterator<rune, Never>` is an Iterator, which is not Sendable"},
   "task_consumer": {"exit": 0, "stdout": "14\n30\n", "stderr": ""},
   "unstarted": {"exit": 0, "stdout": "made\nkept\n", "stderr": ""}
 }

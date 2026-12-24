@@ -50,7 +50,7 @@ static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"move requires a whole local identifier");
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, position).name);
     if(!source_local_name(binding)||binding->binding_function!=ctx->function)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"move requires the current function's owned local");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: move requires the current function's owned local");
     uint32_t flags=0;XrXirStatus status=xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,binding->type,&flags);
     if(status!=XR_XIR_OK||flags||xr_xir_type_is_cell(&ctx->types,binding->type))
         return source_fail(ctx,node,status!=XR_XIR_OK?status:XR_XIR_BAD_TYPE,"move cannot consume a borrowed value");

@@ -50,11 +50,11 @@ XR_FUNC XrXirStatus xr_xir_typed_nullable_prepare(const XrXirTypedNullableContex
     switch(input->role) {
     case XR_XIR_TYPED_NULLABLE_NULL:
         if(!input->has_expected || !xr_xir_type_is_nullable(context->types,input->expected))
-            return nullable_failure(reason,XR_XIR_BAD_TYPE,"null requires an exact nullable context");
+            return nullable_failure(reason,XR_XIR_BAD_TYPE,"E0352: `null` needs a place whose type can be null");
         plan.kind=XR_XIR_TYPED_NULLABLE_NONE;plan.result=input->expected;break;
     case XR_XIR_TYPED_NULLABLE_EQUAL_NULL:case XR_XIR_TYPED_NULLABLE_UNEQUAL_NULL:
         if(!xr_xir_type_is_nullable(context->types,input->source))
-            return nullable_failure(reason,XR_XIR_BAD_TYPE,"comparison with null requires a nullable operand");
+            return nullable_failure(reason,XR_XIR_BAD_TYPE,"E0352: only a nullable value can be compared with null");
         plan.kind=XR_XIR_TYPED_NULLABLE_PRESENCE;plan.result=XR_XIR_BOOL;
         plan.immediate=input->role==XR_XIR_TYPED_NULLABLE_EQUAL_NULL;break;
     case XR_XIR_TYPED_NULLABLE_FORCE:
@@ -63,7 +63,7 @@ XR_FUNC XrXirStatus xr_xir_typed_nullable_prepare(const XrXirTypedNullableContex
         plan.kind=XR_XIR_TYPED_NULLABLE_ELEMENT;plan.result=xr_xir_nullable_element(context->types,input->source);break;
     case XR_XIR_TYPED_NULLABLE_UNWRAP:
         if(!xr_xir_type_is_nullable(context->types,input->source))
-            return nullable_failure(reason,XR_XIR_BAD_TYPE,"unwrap requires a nullable operand");
+            return nullable_failure(reason,XR_XIR_BAD_TYPE,"`!` needs a nullable value");
         plan.kind=XR_XIR_TYPED_NULLABLE_ELEMENT;plan.result=xr_xir_nullable_element(context->types,input->source);break;
     case XR_XIR_TYPED_NULLABLE_COALESCE:
         if(xr_xir_type_is_nullable(context->types,input->source)) {

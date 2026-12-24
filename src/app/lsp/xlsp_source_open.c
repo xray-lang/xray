@@ -137,6 +137,21 @@ static XrXirStatus open_add_diagnostic(XrJsonValue *array,XrLspPosition start,Xr
     if(array->as.array.count!=count+1){xjson_free(diag);return XR_XIR_OUT_OF_MEMORY;}
     return XR_XIR_OK;
 }
+/* Every mistake of the file that the first one is in. The other files have their own list. */
+static XrXirStatus open_add_mistakes(const XlspSourceOpen *o,const char *text,size_t length,XrJsonValue *array) {
+    const XrXirSourceFailure *failure=&o->failure.source;
+    XrFrontendReportInfo info={0};
+    if(!failure->path||!xr_frontend_report_info(failure->report,&info))return XR_XIR_BAD_STRUCTURE;
+    for(uint32_t i=0;i<info.roots;++i) {
+        XrFrontendRoot root={0};XrLspPosition point={0};
+        if(!xr_frontend_report_root(failure->report,i,&root))return XR_XIR_BAD_STRUCTURE;
+        if(!root.primary.path||strcmp(root.primary.path,failure->path))continue;
+        XrXirStatus status=xlsp_source_position(o->resources,text,length,root.primary.line,root.primary.column,&point);
+        if(status==XR_XIR_OK)status=open_add_diagnostic(array,point,point,root.message);
+        if(status!=XR_XIR_OK)return status;
+    }
+    return array->as.array.count?XR_XIR_OK:XR_XIR_BAD_STRUCTURE;
+}
 XrXirStatus xlsp_source_open_diagnostics_json(const XlspSourceOpen *o,const XlspSourceBuffer *buffer,const XlspSyntaxSnapshot *syntax,XrJsonValue **out) {
     if(!o||!buffer||!syntax||!out||*out)return XR_XIR_BAD_STRUCTURE;
     if(xlsp_source_syntax_diagnostics(syntax))return xlsp_source_syntax_diagnostics_json(syntax,out);
@@ -162,10 +177,10 @@ XrXirStatus xlsp_source_open_diagnostics_json(const XlspSourceOpen *o,const Xlsp
                 status=xlsp_source_position(o->resources,text,length,o->failure.diagnostic.line,o->failure.diagnostic.column,&checked);
                 if(status==XR_XIR_OK&&(checked.line!=point.line||checked.character!=point.character))status=XR_XIR_BAD_STRUCTURE;
             }
+            if(status==XR_XIR_OK)status=open_add_diagnostic(array,point,point,o->failure.diagnostic.message);
         }else if(failure->origin==XR_XIR_SOURCE_DIAGNOSTIC_DEFAULT&&!failure->has_utf16_position)
-            status=xlsp_source_position(o->resources,text,length,o->failure.diagnostic.line,o->failure.diagnostic.column,&point);
+            status=open_add_mistakes(o,text,length,array);
         else status=XR_XIR_BAD_STRUCTURE;
-        if(status==XR_XIR_OK)status=open_add_diagnostic(array,point,point,o->failure.diagnostic.message);
         if(status!=XR_XIR_OK)goto done;
     }
     *out=array;array=NULL;

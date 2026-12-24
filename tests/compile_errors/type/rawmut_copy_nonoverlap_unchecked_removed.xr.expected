@@ -1,2 +1,2 @@
---> 3:22 E0354
-MutPtr has no member 'copyFromNonOverlappingUnchecked'
+--> 3:13 E0380
+an Array has no such member

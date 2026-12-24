@@ -109,7 +109,7 @@
     "stderr": "[Uncaught Panic] E0430: array index out of range: -1 (length 4)\n"
   },
   "fixed_index_immutable": {
-    "source_error": ":3:0: error: assignment requires a mutable binding"
+    "source_error": ":3:5: error: E0353: only a `var` can be assigned to"
   },
   "align_comptime": {
     "exit": 0,

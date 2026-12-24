@@ -76,7 +76,7 @@ static void constructor_group_cases(void) {
     target=0;
     CHECK(xir_construction_verify(suite_context,&module,&facts,NULL)==XR_XIR_OK);
     unsigned polls=0;
-    XrCompileRequestOptions options={.cancel_poll=cancel_import_search,.cancel_context=&polls};
+    XrCompileRequestOptions options={.cancel_poll=cancel_second_poll,.cancel_context=&polls};
     XrCompileRequestControl control={0};
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(xir_construction_verify(suite_context,&module,&facts,&control)==XR_XIR_CANCELLED && polls==2);

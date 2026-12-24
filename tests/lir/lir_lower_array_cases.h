@@ -169,7 +169,7 @@ static void array_sources(void) {
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         if (i + 1 == sizeof(cases) / sizeof(cases[0])) {
             source_fixture_rejected(cases[i],
-                "E0382: ref of module binding `values` conflicts with access by `update` via `inspect`");
+                "E0382: the ref to the module variable `values` conflicts with the call of `update`, which uses it in `inspect`");
             continue;
         }
         XrLirLowered output = lower_text(cases[i]);
@@ -227,10 +227,10 @@ static void array_sources(void) {
     xr_lir_module_destroy(rebuilt);
     source_fixture_rejected("const flags:Array<bool>=[true]\n"
         "fn write(flags:ref Array<bool>){flags[0]=false}\nwrite(ref flags)\n",
-        "ref argument requires a mutable stored binding");
+        "E0356: a ref argument must be a `var`, or a field or element of one");
     source_fixture_rejected("var letters:Array<rune>=['A']\n"
         "fn write(values:ref Array<u32>){values[0]=65}\nwrite(ref letters)\n",
-        "expression cannot satisfy its declared type");
+        "E0352: this value has another type than this place needs");
     XrLirLowered nested = lower_text("const xs:Array<Array<i64>>=[[1]]\nprint(xs[0][0])\n");
     xr_lir_lowered_free(&nested);
 }

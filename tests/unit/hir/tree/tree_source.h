@@ -39,7 +39,7 @@ static bool import_library(void *owner, uint32_t module, const char *specifier, 
     return module == 0 && !strcmp(specifier, "./lib");
 }
 
-static XrCompileResourceStatus source_build(Source *source, XrCompileRequestControl *control) {
+static inline XrCompileResourceStatus source_build(Source *source, XrCompileRequestControl *control) {
     XrHirTreeModule modules[] = {{"main", source->program, NULL, NULL, 0}, {"lib", NULL, NULL, source->library, 0}};
     XrHirTreeInput input = {.resources = source->resources, .control = control, .modules = modules,
         .module_count = source->library ? 2 : 1, .import = source->library ? import_library : NULL};
@@ -61,7 +61,7 @@ static void source_close(Source *source) {
     xr_compile_resources_release(source->resources);
 }
 
-static void put(char *out, const char *text) {
+static inline void put(char *out, const char *text) {
     size_t used = strlen(out), length = strlen(text);
     if (used + length < TEXT_LIMIT)
         memcpy(out + used, text, length + 1);

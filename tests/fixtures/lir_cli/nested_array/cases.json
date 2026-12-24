@@ -17,10 +17,10 @@
     }
   },
   "rune_ref_alias": {
-    "source_error": ":7:26: error: ref arguments of one call must not alias"
+    "source_error": ":7:26: error: E0382: ref arguments of one call must not alias"
   },
   "rune_ref_wrong_element": {
-    "source_error": ":6:5: error: expression cannot satisfy its declared type"
+    "source_error": ":6:5: error: E0352: this value has another type than this place needs"
   },
   "peer_queue_writeback": {
     "exit": 0,
@@ -51,7 +51,7 @@
     "stderr": "[Uncaught Panic] E0430: array index out of range: 4 (length 4)\n"
   },
   "rune_array_int": {
-    "source_error": ":2:34: error: expression cannot satisfy its declared type"
+    "source_error": ":2:34: error: E0352: this value has another type than this place needs"
   },
   "rune_array_push": {
     "exit": 0,
@@ -76,6 +76,6 @@
     "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
   },
   "wrong_depth": {
-    "source_error": ":4:15: error: expression cannot satisfy its declared type"
+    "source_error": ":4:15: error: E0352: this value has another type than this place needs"
   }
 }

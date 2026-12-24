@@ -1,1 +1,1 @@
-12:5: error: E0382: Slice of module binding `H` conflicts with write by `r` via `r`
+12:5: error: E0382: the Slice of the module variable `H` conflicts with the call of `r`, which changes it

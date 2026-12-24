@@ -1067,7 +1067,7 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
         if (method) {
             if (method->as.method_decl.is_constructor && receiver_mode != XR_PARAM_READ)
                 do {
-                    xr_parser_error(parser, "constructors cannot declare a receiver mode");
+                    xr_parser_error(parser, "a constructor takes no mark on its receiver");
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
             method->as.method_decl.receiver_mode = receiver_mode;

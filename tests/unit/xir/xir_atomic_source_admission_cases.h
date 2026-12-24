@@ -50,7 +50,7 @@ static XrXirStatus atomic_source_control(const XrXirCompileContext *context,void
     XrXirStatus status=xr_xir_compile_source_check(&request,&source,&diagnostic,NULL);
     if(status==XR_XIR_OK)CHECK(source.checked && source.snapshot);
     else CHECK(!source.checked && !source.snapshot);
-    if(c->query&AS_PRIVATE_PERMISSION)CHECK(status==XR_XIR_BAD_STRUCTURE && strstr(diagnostic.message,"import requires an exported declaration"));
+    if(c->query&AS_PRIVATE_PERMISSION)CHECK(status==XR_XIR_BAD_STRUCTURE && strstr(diagnostic.message,"E0503: the module exports nothing with the name"));
     xr_compile_session_free(session);
     if(status==XR_XIR_OK)atomic_source_query(xr_xir_compile_source_snapshot_view(source.snapshot),c->query);
     if(status==XR_XIR_OK)status=xr_xir_compile_checked_write(source.checked,&packet,NULL);

@@ -546,7 +546,7 @@ export fn emptyPolicyIsAbsent() -> bool { return policyIsAbsent(emptyPolicy()) }
     private.write_text("import { __hasTLS } from net\nprint(__hasTLS())\n", encoding="utf-8", newline="\n")
     rejected = workspace / ("private_has_tls.exe" if os.name == "nt" else "private_has_tls")
     for command in ([xray, "check", private], [xray, "run", private], [xray, "build", private, "-o", rejected]):
-        require_refusal(command, workspace, env, b"import requires an exported declaration")
+        require_refusal(command, workspace, env, b"E0503: the module exports nothing with the name")
     assert not rejected.exists()
 
 
@@ -583,25 +583,25 @@ def main():
         cmd = [xray, "check", source]
         module.write_text(governed.replace("export fn handshake", "export nosuspend fn handshake"),
                           encoding="utf-8", newline="\n")
-        message = require_refusal(cmd, workspace, env, b"declared no_suspend function may suspend")
+        message = require_refusal(cmd, workspace, env, b"a nosuspend function must not suspend: ")
         assert b"__tlsHandshake" in message, message
 
         for wrapper, callee in (("clientPolicy", "__tlsClientHandshakeWithContext"),
                                 ("serverPolicy", "__tlsServerHandshakeWithContext")):
             module.write_text(governed.replace("fn " + wrapper, "nosuspend fn " + wrapper),
                               encoding="utf-8", newline="\n")
-            message = require_refusal(cmd, workspace, env, b"declared no_suspend function may suspend")
+            message = require_refusal(cmd, workspace, env, b"a nosuspend function must not suspend: ")
             assert callee.encode() in message, message
 
         module.write_text(governed.replace("export fn read(", "export nosuspend fn read("),
                           encoding="utf-8", newline="\n")
-        message = require_refusal(cmd, workspace, env, b"declared no_suspend function may suspend")
+        message = require_refusal(cmd, workspace, env, b"a nosuspend function must not suspend: ")
         assert b"__streamRead" in message, message
 
         module.write_text(governed.replace("wire: Array<u8>", "wire: Array<i64>"),
                           encoding="utf-8", newline="\n")
         source.write_text(INPUT.replace("Array<u8>()", "Array<i64>()", 1), encoding="utf-8", newline="\n")
-        message = require_refusal(cmd, workspace, env, b"expression cannot satisfy its declared type")
+        message = require_refusal(cmd, workspace, env, b"E0352: this value has another type than this place needs")
         assert b"net.xr:4:" in message, message
         source.write_text(INPUT, encoding="utf-8", newline="\n")
 
@@ -609,13 +609,13 @@ def main():
         source.write_text(INPUT.replace('net.handshake(conn, "localhost",',
                                    'net.__tlsHandshake(conn, "localhost", 0,'),
                           encoding="utf-8", newline="\n")
-        require_refusal(cmd, workspace, env, b"import requires an exported declaration")
+        require_refusal(cmd, workspace, env, b"E0503: the module exports nothing with the name")
         source.write_text("import net\nnet.__streamRead(net.connect(1), 4)\n",
                           encoding="utf-8", newline="\n")
-        require_refusal(cmd, workspace, env, b"import requires an exported declaration")
+        require_refusal(cmd, workspace, env, b"E0503: the module exports nothing with the name")
         source.write_text("import net\nnet.__connIsTLS(net.connect(1))\n",
                           encoding="utf-8", newline="\n")
-        require_refusal(cmd, workspace, env, b"import requires an exported declaration")
+        require_refusal(cmd, workspace, env, b"E0503: the module exports nothing with the name")
         if identity is not None:
             verify_tls_products(xray, identity, root, module, source, workspace, env)
 

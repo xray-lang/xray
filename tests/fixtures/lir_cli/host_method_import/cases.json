@@ -13,6 +13,6 @@
     "stderr": ""
   },
   "source_name_duplicate": {
-    "source_error": ":4:4: error: duplicate declaration name"
+    "source_error": ":4:4: error: E0302: this name is declared twice"
   }
 }

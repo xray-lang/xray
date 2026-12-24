@@ -18,10 +18,10 @@
     "stderr": ""
   },
   "wrong_class": {
-    "source_error": ":9:12: error: expression cannot satisfy its declared type"
+    "source_error": ":9:12: error: E0352: this value has another type than this place needs"
   },
   "immutable_array": {
-    "source_error": ":4:1: error: value mutation requires a mutable named root"
+    "source_error": ":4:1: error: E0353: only a `var`, or a field or element of one, can be changed here"
   },
   "ref_parameter": {
     "exit": 0,
@@ -57,10 +57,10 @@
     "stderr": ""
   },
   "nested_class_immutable_parent": {
-    "source_error": ":12:11: error: field access is not permitted"
+    "source_error": ":12:11: error: E0377: field access is not permitted"
   },
   "nested_class_cross_task": {
-    "source_error": ":17:11: error: the Task argument `state` must be Sendable: class `State` does not implement Sendable"
+    "source_error": ":17:11: error: E0358: the Task argument `state` must be Sendable: class `State` does not implement Sendable"
   },
   "class_field": {
     "exit": 0,

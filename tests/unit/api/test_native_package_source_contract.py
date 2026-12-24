@@ -63,7 +63,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='xray-native-source-') as directory:
         root = Path(directory)
         check(xray, root, declaration('safe ') + CALL,
-              "foreign declaration requires its owning project's native package")
+              "this foreign function belongs to the native package of another project")
         write_package(root, NATIVE_C)
         check(xray, root, declaration('safe ') + CALL)
         check(xray, root, declaration() + f'unsafe {{ {CALL}}}\n')
@@ -72,7 +72,7 @@ def main():
         check(xray, root, declaration('safe ') + 'go fixture_double(21)\n',
               'foreign declaration requires a direct call')
         check(xray, root, declaration('main safe ') + f'fn work() {{ {CALL}}}\ngo work()\n',
-              'GO target requires the current instance root execution')
+              '`go` cannot start a function that uses module variables only the main program may use')
         check(xray, root, declaration('safe ', FUNCTION + ' blocks') + CALL)
         check(xray, root, declaration('safe ', FUNCTION + ' reenters') + CALL,
               'foreign reentry requires a verified callback bridge')

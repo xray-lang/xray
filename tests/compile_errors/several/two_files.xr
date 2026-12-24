@@ -1,0 +1,5 @@
+// A mistake in an imported module does not hide the ones here.
+import { twice } from "./two_files_other"
+
+const wide: i8 = "text"
+print(twice(true))

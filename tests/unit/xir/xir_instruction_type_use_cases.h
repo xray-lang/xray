@@ -39,12 +39,19 @@ static void instruction_default_enum_use(void) {
         .types=&types,.defaults=&defaults,.stage=XR_XIR_BUILT};
     VerifyContext context={.module=&module,.remaining=*suite_context,
         .scratch={.resources=suite_context->resources},.pending={.resources=suite_context->resources}};
+    /* An exported type is known wherever a value of it arrives; a private one only at home. */
+    nominal.exported=0;
     CHECK(type_use_context(&context,0,choice)==XR_XIR_BAD_TYPE);
+    CHECK(type_use_context(&context,1,choice)==XR_XIR_BAD_TYPE);
+    nominal.exported=1;
+    CHECK(type_use_context(&context,0,choice)==XR_XIR_OK);
     CHECK(type_use_context(&context,1,choice)==XR_XIR_OK);
     CHECK(function_shape(functions,XR_XIR_BUILT,&context,false)==XR_XIR_OK);
     ops[2]=(XrXirInstruction){.op=XR_XIR_COPY,.type=choice,.args={1}};
+    CHECK(function_shape(functions,XR_XIR_BUILT,&context,false)==XR_XIR_OK);
+    nominal.exported=0;
     CHECK(function_shape(functions,XR_XIR_BUILT,&context,false)==XR_XIR_BAD_TYPE);
-    CHECK(context.location.instruction==2);
+    CHECK(context.location.instruction==1);
     xir_type_scratch_free(&context.pending);
     xr_xir_constraint_scratch_free(&context.scratch);
 }

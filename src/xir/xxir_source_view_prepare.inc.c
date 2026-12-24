@@ -52,18 +52,5 @@ static bool source_view_prepare(SourceContext *ctx) {
         status=xir_effects_defer_lifetime(&ctx->compile,ctx->semantic_prepare,&diagnostic);
     }
     if (status==XR_XIR_OK) return true;
-    SourceNode *site=NULL;
-    if (diagnostic.function<ctx->function_count) {
-        site=ctx->bodies[diagnostic.function].node;ctx->module=ctx->bodies[diagnostic.function].module;
-    }
-    char message[256]={0};const char *operation="unknown";
-    if (diagnostic.function<module.function_count &&
-        diagnostic.instruction<module.functions[diagnostic.function].instruction_count)
-        operation=xr_xir_op_name(module.functions[diagnostic.function].instructions[diagnostic.instruction].op);
-    if (!operation) operation="unknown";
-    if (status!=XR_XIR_BUDGET && status!=XR_XIR_OUT_OF_MEMORY && source_format(ctx,message,sizeof(message),
-        "constructed XIR failed checking %s view lifetime normalization at function %u block %u instruction %u (%s)",
-        normalizing?"during":"before",diagnostic.function,diagnostic.block,diagnostic.instruction,operation)!=XR_DIAG_OK)
-        status=XR_XIR_BUDGET;
-    return source_fail(ctx,site,status,message);
+    return source_view_failure(ctx,&diagnostic,status)==XR_XIR_OK;
 }

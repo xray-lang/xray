@@ -92,8 +92,17 @@ static bool source_provide_keys(SourceContext *ctx, SourceNode *node) {
     }
     return true;
 }
+/* A statement that was taken out does nothing. One that left its block still
+ * leaves it: the code after it relies on that. */
+static bool source_statement_reported(SourceContext *ctx, SourceNode *node) {
+    if (ctx->returned || !(node->row.flags & XR_HIR_FLAG_ENDS)) return true;
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_MATCH_FAIL,.type=XR_XIR_UNIT}, NULL) &&
+        (ctx->returned = true);
+}
+#include "xxir_source_skip.inc.c"
 static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top) {
     if (!node || !((ctx)->diagnostic.status == XR_XIR_OK)) return false;
+    if (source_is(node, XR_HIR_NODE_POISON)) return source_statement_reported(ctx, node);
     if (ctx->returned) return source_unreachable_statement(ctx, node);
     switch (source_kind(node)) {
     case XR_HIR_NODE_TASK_SCOPE: return source_task_scope(ctx,node);
@@ -115,7 +124,7 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
         if (source_item(ctx, node) == XR_HIR_DEF_UNION) return source_fail_syntax(ctx, node, "statement");
         /* fallthrough */
     case XR_HIR_NODE_IMPORT: case XR_HIR_NODE_EXPORT:
-        return top || source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "nested declarations are not admitted");
+        return top || source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "this declaration belongs at the top level of a module");
     case XR_HIR_NODE_BIND: return source_binding(ctx, node, top);
     case XR_HIR_NODE_DESTRUCTURE:
         return source_is_destructure_binding(node) ? source_destructure_binding(ctx,node,top) :
@@ -148,7 +157,7 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
             return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0395: defer cannot return from its owning function");
         if (source_constructor_active(ctx)) return source_constructor_return(ctx, node);
         if (top || !ctx->bodies[ctx->function].node || source_return_stmt_form(ctx, node).value_count > 1)
-            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "invalid return placement or arity");
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0306: return belongs in a function and gives at most one value");
         if (source_return_stmt_form(ctx, node).value_count && source_is(source_return_stmt_form(ctx, node).values[0], XR_HIR_NODE_MOVE))
             return source_fail(ctx, source_return_stmt_form(ctx, node).values[0], XR_XIR_BAD_STRUCTURE,
                 "E0356: return move is not allowed; return the value directly");
@@ -191,6 +200,10 @@ static bool source_statement_body(SourceContext *ctx, SourceNode *node, bool top
 }
 static bool statement(SourceContext *ctx, SourceNode *node, bool top) {
     if (!source_request_poll(ctx, node)) return false;
+    const uint32_t outer_statement=ctx->statement;
+    if (node && !(node->row.flags & SOURCE_MADE)) ctx->statement=source_row_ordinal(ctx,node)+1;
+    SourceStatementStart start;
+    source_statement_start(ctx,&start);
     XrXirSourceDebugPoint saved=ctx->debug_point;
     uint32_t function=ctx->debug_function;
     bool entry=ctx->debug_entry,jump_entry=ctx->debug_jump_entry;
@@ -215,7 +228,8 @@ static bool statement(SourceContext *ctx, SourceNode *node, bool top) {
     SourceFullExpression parent=ctx->bodies[ctx->function].expression;
     bool ok=(!temporary || source_full_expression(ctx,node,parent,true)) && source_statement_body(ctx,node,top);
     if (ok && temporary && !ctx->returned) ok=source_full_expression(ctx,node,parent,false);
-    ctx->bodies[ctx->function].expression=parent;
+    if (!ok) ok=source_statement_skip(ctx,node,&start);
+    ctx->bodies[ctx->function].expression=parent;ctx->statement=outer_statement;
     ctx->debug_point=saved;ctx->debug_function=function;
     ctx->debug_entry=entry;ctx->debug_jump_entry=jump_entry;return ok;
 }

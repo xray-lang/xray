@@ -103,9 +103,9 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     if (own && !constraints) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call binder is missing");
     const XrXirConstraint *own_constraints=own ? constraints+prefix : NULL;
     if (call->type_arg_count && ctx->generics[index].parameter_kinds)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"callback result variables require inferred callable evidence");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this type argument follows from the callback and cannot be written");
     if (call->type_arg_count && ((uint32_t)call->type_arg_count != own || !call->type_args))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"call requires its exact explicit type arguments or an omitted list");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0357: give all type arguments of the call or none");
     SourceCallStorage storage={0};
     if (!source_call_storage(ctx,count,function.parameter_count,&storage)) return false;
     XrXirType *types=storage.types;

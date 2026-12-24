@@ -23,7 +23,7 @@ from xraytest.toolchain import add_native_sanitizers
 OPTIMIZED_GROUPS = frozenset(("root", "json_public", "json_public_class_defaults", "json_public_aggregate_encode"))
 
 
-REFUSED = b"type argument does not prove the declared constraint: "
+REFUSED = b"E0358: this type argument does not satisfy the constraint of its parameter: "
 PRIVATE_FIELD = REFUSED + b"JSON decoding does not write private fields"
 PRIVATE_CONSTRUCTOR = REFUSED + b"JSON class decoding requires an accessible public explicit constructor"
 UNDERIVED = REFUSED + b"JSON class decoding requires a concrete @derive(JSON) class without a base class"
@@ -66,7 +66,7 @@ def run_case(args, work, fixtures, binding, root, expected, *, closure=None):
     if closure:
         guest.append(closure)
     if expected is None:
-        mismatch = (1, b"", b"Source status 1 at 0:0: module graph build failed\n")
+        mismatch = (1, b"", b"Source status 1 at 1:1: E0502: module 'std/time/catalog_count' cannot be imported from here\n")
         for mode in ("vm", "native"):
             result = invoke(work, mode, [args.driver, mode, *guest])
             require(result == mismatch, (mode, result, work))
@@ -293,7 +293,7 @@ def run_cold_scalar_format(args, work, fixtures):
     rejected = work / "rejected.c"
     results = [invoke(work, f"reject-{mode}", [*prefix, consumer / "wrong-type.xr", rejected, mode])
                for mode in ("vm", "native")]
-    mismatch = b"Source status 3 at 3:21: expression cannot satisfy its declared type\n"
+    mismatch = b"Source status 3 at 3:21: E0352: this value has another type than this place needs\n"
     require(results == [(1, b"", mismatch)] * 2, (results, work))
     require(not rejected.exists() and not source.exists(), work)
 
@@ -378,24 +378,24 @@ def run_json_public_controls(args, work):
                      b"JSON path editing requires a mutable root binding"),
         "readonly-index": (b'const root: JSON.Object = {"entry": JSON.value<JSON.Object>({"x": 1})}\n'
                            b'try! JSON.set(root["entry"], ["x"], 2)\n',
-                           b"value mutation requires a mutable named root"),
+                           b"E0353: only a `var`, or a field or element of one, can be changed here"),
         "readonly-array-index": (b'const roots: Array<JSON.Value> = [JSON.value<JSON.Object>({"x": 1})]\n'
                                  b'try! JSON.set(roots[0], ["x"], 2)\n',
-                                 b"value mutation requires a mutable named root"),
+                                 b"E0353: only a `var`, or a field or element of one, can be changed here"),
         "readonly-class-field": (b'class Box { const root: JSON.Value; init(root: JSON.Value) { this.root = root } }\n'
                                  b'const box = Box(JSON.value(1))\ntry! JSON.set(box.root, ["x"], 2)\n',
-                                 b"field access is not permitted"),
+                                 b"E0377: field access is not permitted"),
         "private-class-field": (b'class Box { private root: JSON.Value; init(root: JSON.Value) { this.root = root } }\n'
                                 b'const box = Box(JSON.value(1))\ntry! JSON.remove(box.root, ["x"])\n',
-                                b"field access is not permitted"),
+                                b"E0377: field access is not permitted"),
         "readonly-struct-binding": (b'struct Box { root: JSON.Object }\n'
                                     b'const root: JSON.Object = {"x": 1}\nconst box = Box{root: root}\n'
                                     b'try! JSON.remove(box.root, ["x"])\n',
-                                    b"value mutation requires a mutable named root"),
+                                    b"E0353: only a `var`, or a field or element of one, can be changed here"),
         "readonly-struct-field": (b'struct Box { const root: JSON.Object }\n'
                                   b'const root: JSON.Object = {"x": 1}\nvar box = Box{root: root}\n'
                                   b'try! JSON.set(box.root, ["x"], 2)\n',
-                                  b"field access is not permitted"),
+                                  b"E0377: field access is not permitted"),
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
                       b"JSON path editing requires a mutable root binding"),
         "decode-rune": (b'const value = JSON.decode<rune>(JSON.value("A"))\n',
@@ -453,7 +453,7 @@ def run_json_public_controls(args, work):
         "encode-absent-private-field": (b'struct R { private x: i64 }\n'
                                          b'const value: R? = null\n'
                                          b'print(try! JSON.stringify(value))\n',
-                                         b"type argument does not prove the declared constraint: "
+                                         b"E0358: this type argument does not satisfy the constraint of its parameter: "
                                          b"JSON encoding of private fields requires @derive(JSON)"),
         "decode-nested-json-array": (b'struct R { items: Array<Array<JSON.Value>> }\n'
                                      b'const items: Array<JSON.Value> = [JSON.value<Array<JSON.Value>>([1])]\n'
@@ -508,7 +508,7 @@ def run_ctfe_reachable_frames(args, work, fixtures):
     run_cold_pair(args, case / "cold-json", "cold-format", root, packet, digest, reached_json, b"11\n")
 
     negatives = (
-        ("reached_effect", b"Source status 3 at 6:15: comptime requires an admitted deterministic closed-value call closure\n"),
+        ("reached_effect", b"Source status 3 at 6:15: `comptime` cannot run this: it only computes from values known while compiling\n"),
     )
     for name, diagnostic in negatives:
         rejected = case / f"{name}.c"
@@ -815,8 +815,8 @@ def run_cold_stringable(args, work, fixtures):
     run_cold_pair(args, case / "cold", "cold-stringable", root, packet, digest, cold_consumer, expected, env=env)
 
     for name, message in (
-        ("consumer_no_witness", b"value has no admitted builtin display"),
-        ("consumer_nonsuspending", b"narrow -> toString -> sleep -> __sleep (suspending operation)"),
+        ("consumer_no_witness", b"a value of this type cannot be shown as text"),
+        ("consumer_nonsuspending", b"`narrow` -> `toString` -> `sleep` -> `__sleep`, which may suspend"),
     ):
         source = namespace / f"{name}.xr"
         shutil.copyfile(fixtures / source.name, source)
@@ -1163,7 +1163,7 @@ def run_json_lexical_record_third_module(args, work):
                                  denied=((fixtures / f"{case}-private.xr", PRIVATE_FIELD),
                                          (fixtures / f"{case}-lookalike.xr", UNDERIVED),
                                          (fixtures / f"{case}-shadow.xr",
-                                          b"integer member has no admitted value-operation contract")))
+                                          b"E0380: an integer has no such member: `parse`")))
 
 
 def run_json_generic_nested_integer_array(args, work):
@@ -1717,13 +1717,13 @@ def run_json_generic_encode_controls(args, work):
     consumer_directory = root / "json"
     sources = {
         "unbounded": (b"fn invalid<T>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-                      b"print(invalid(21))\n", b"type argument does not prove the declared constraint: "
+                      b"print(invalid(21))\n", b"E0358: this type argument does not satisfy the constraint of its parameter: "
                       b"the type parameter needs the bound JSON.Encodable"),
         "implicit": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return value }\n"
                      b"print(invalid(21))\n", b"JSON composite conversion requires explicit JSON.value"),
         "shadow": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value {\n"
                    b"    const JSON = 0; return JSON.value<T>(value)\n"
-                   b"}\nprint(invalid(21))\n", b"integer member has no admitted value-operation contract"),
+                   b"}\nprint(invalid(21))\n", b"E0380: an integer has no such member: `value`"),
         "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                               b'print(decoded<string | i64>("typed"))\n',
                               UNTAGGED),
@@ -1750,7 +1750,7 @@ def run_json_generic_encode_controls(args, work):
             b"fn encodable<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b"struct Hidden { private label: string }\n"
             b'print(encodable<string | Hidden>("typed"))\n',
-            b"type argument does not prove the declared constraint: JSON encoding of private fields requires @derive(JSON)"),
+            b"E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"),
         "named-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
                                        b"struct Report { label: string; rate: f64 }\n"
                                        b'print(decoded<string | Map<string, Report>>("typed"))\n',
@@ -1911,16 +1911,16 @@ def run_json_generic_record_encoding(args, work):
         "private-read": (
             b'import {makeReport} from "./public_generic_record_encode_provider"\n'
             b'const value = makeReport("label", 7, 0.0)\nprint(value.hidden)\n',
-            b"field access is not permitted"),
+            b"E0377: field access is not permitted"),
         "underived-private": (
             b"struct Hidden { private value: i64; init(value: i64) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-            b"print(box(Hidden(7)))\n", b"type argument does not prove the declared constraint: JSON encoding of private fields requires @derive(JSON)"),
+            b"print(box(Hidden(7)))\n", b"E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"),
         "underived-private-array": (
             b"struct Hidden { private value: string; init(value: string) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
             b'const values: Array<Hidden> = [Hidden("private")]\nprint(box(values))\n',
-            b"type argument does not prove the declared constraint: JSON encoding of private fields requires @derive(JSON)"),
+            b"E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"),
         "underived-private-map": (
             b'import {box} from "./public_generic_encode_provider"\n'
             b'import {makeReport} from "./public_generic_record_encode_provider"\n'
@@ -1929,7 +1929,7 @@ def run_json_generic_record_encoding(args, work):
             b"    assert(reference.zeta.value == 1)\n"
             b'    const values: Map<string, Hidden> = {"a": Hidden("private")}\n'
             b"    print(box(values))\n}\nverify()\n",
-            b"type argument does not prove the declared constraint: JSON encoding of private fields requires @derive(JSON)"),
+            b"E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"),
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)
@@ -1972,17 +1972,17 @@ def run_json_generic_class_encoding(args, work):
         "private-read": (
             b'import {Display} from "./public_generic_class_encode_provider"\n'
             b'const value = Display("label", 0.0, 7)\nprint(value.hidden)\n',
-            b"field access is not permitted"),
+            b"E0377: field access is not permitted"),
         "underived-class": (
             b"class Plain { value: i64; init(value: i64) { this.value = value } }\n"
             b"fn box<T: JSON.Encodable>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
-            b"print(box(Plain(7)))\n", b"type argument does not prove the declared constraint: JSON encoding of a class requires @derive(JSON)"),
+            b"print(box(Plain(7)))\n", b"E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of a class requires @derive(JSON)"),
         "underived-union-member": (
             b'import {box} from "./public_generic_encode_provider"\n'
             b'import {Display} from "./public_generic_class_encode_provider"\n'
             b"class Plain { value: i64; init(value: i64) { this.value = value } }\n"
             b"fn attempt(value: Display | Plain) { print(box(value)) }\n"
-            b"attempt(Plain(7))\n", b"type argument does not prove the declared constraint: JSON encoding of a class requires @derive(JSON)"),
+            b"attempt(Plain(7))\n", b"E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of a class requires @derive(JSON)"),
     }
     for provider in providers:
         shutil.copyfile(fixtures / provider, work / provider)

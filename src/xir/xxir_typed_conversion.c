@@ -66,7 +66,7 @@ static XrXirStatus conversion_interface(const XrXirTypedConversionContext *conte
         !types->nominals->declarations || !target || target->nominal.argument_count || view->type!=node->target ||
         !view->implementations || view->count<2 || !target->nominal.fields || target->nominal.field_count!=view->count ||
         !types->interfaces || !types->interfaces->declarations || view->requirement>=types->interfaces->count)
-        return conversion_failure(reason,XR_XIR_BAD_STRUCTURE,"interface conversion has no closed witness set");
+        return conversion_failure(reason,XR_XIR_BAD_STRUCTURE,"this value cannot be converted to the interface here");
     const XrXirInterfaceDeclaration *owner=&types->interfaces->declarations[view->requirement];
     const XrXirNominalDeclaration *shape=&types->nominals->declarations[target->nominal.declaration];
     if(owner->exported || owner->parameter_count || owner->parent_count || shape->exported ||
@@ -96,25 +96,25 @@ XR_FUNC const char *xr_xir_callable_mismatch(const XrXirTypes *types, XrXirType 
     if (!from) return "a function is required here";
     if (!to) return "a function cannot stand here";
     if (from->parameter_count != to->parameter_count)
-        return "the function takes a different number of parameters than this place gives it";
-    if ((from->flags ^ to->flags) & XR_XIR_CALLABLE_C_ABI) return "a CFn and an ordinary function are different types";
+        return "E0352: the function takes a different number of parameters than this place gives it";
+    if ((from->flags ^ to->flags) & XR_XIR_CALLABLE_C_ABI) return "a CFn and a function are different types";
     if ((from->flags ^ to->flags) & XR_XIR_CALLABLE_REST) return "only one of the two functions takes rest arguments";
     for (uint32_t p = 0; p < from->parameter_count; ++p) {
         const XrXirCallableParameter *has = &from->parameters[p], *needs = &to->parameters[p];
         if (has->mode != needs->mode)
             return needs->mode == XR_PARAM_MOVE ? "a parameter of the function must be declared 'move': this place hands the value over" :
-                needs->mode == XR_PARAM_REF ? "a parameter of the function must be declared 'ref'" :
+                needs->mode == XR_PARAM_REF ? "E0352: a parameter of the function must be declared 'ref'" :
                 "a parameter of the function is declared 'move' or 'ref', but this place only lets it read the value";
-        if (!open && has->type != needs->type) return "a parameter of the function has another type than this place gives it";
+        if (!open && has->type != needs->type) return "E0352: a parameter of the function has another type than this place gives it";
         if (!open && has->escaping != needs->escaping)
             return has->escaping ? "the function keeps a function value that this place only lends to it" :
                 "a function parameter must be declared 'escaping' here";
     }
     if (from->result == XR_XIR_UNIT && to->result != XR_XIR_UNIT) return "the function returns nothing, but this place needs a value";
-    if (!open && from->result != to->result) return "the function returns another type than this place needs";
+    if (!open && from->result != to->result) return "E0352: the function returns another type than this place needs";
     if (!open && !xr_xir_error_bound_accepts(types, from->element, to->element))
         return "the function may throw an error that this place does not accept";
-    if (to->flags & ~from->flags & XR_XIR_CALLABLE_NO_SUSPEND) return "the function may suspend, but this place needs a no_suspend function";
+    if (to->flags & ~from->flags & XR_XIR_CALLABLE_NO_SUSPEND) return "the function may suspend, but this place needs a nosuspend function";
     return "the function does not fit the function type of this place";
 }
 XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionContext *context,
@@ -163,7 +163,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                     return conversion_failure(reason,XR_XIR_BAD_TYPE,
                         "E0329: a union value does not convert to another union implicitly; rebuild it with match, one arm per member");
                 status=xr_xir_data_union_select(context->types,input->actual,expected,&node.selected_member);
-                if(status!=XR_XIR_OK)return conversion_failure(reason,status,"E0352: expression type is not exactly an admitted data-union member");
+                if(status!=XR_XIR_OK)return conversion_failure(reason,status,"E0352: the type of this value is not a member of the union");
                 node.kind=XR_XIR_TYPED_CONVERSION_DATA_UNION;
             } else if(xr_xir_class_is_subtype(context->types,input->actual,expected)) {
                 node.kind=XR_XIR_TYPED_CONVERSION_COPY;node.declared_bound=expected;
@@ -174,7 +174,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                     /* Only a named class ancestor view may precede injection.
                      * Never recurse into a second contextual conversion. */
                     if(!xr_xir_class_is_subtype(context->types,input->actual,element))
-                        return conversion_failure(reason,XR_XIR_BAD_TYPE,"expression cannot satisfy its declared type");
+                        return conversion_failure(reason,XR_XIR_BAD_TYPE,"E0352: this value has another type than this place needs");
                     node.declared_bound=element;
                 } else if(!input->inferred) {
                     status=conversion_contains(context->types,input->actual,context->control,0,&node.copy_nullable_element,reason);
@@ -203,7 +203,10 @@ XR_FUNC XrXirStatus xr_xir_typed_conversion_check(const XrXirTypedConversionCont
                     (!xr_xir_type_is_integer(input->actual) || !xr_xir_type_is_integer(expected) ||
                      xr_xir_integer_signed(input->actual)!=xr_xir_integer_signed(expected) ||
                      xr_xir_integer_bits(input->actual)>xr_xir_integer_bits(expected)))
-                    return conversion_failure(reason,XR_XIR_BAD_TYPE,"expression cannot satisfy its declared type");
+                    return conversion_failure(reason,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(context->types,input->actual) &&
+                        xr_xir_nullable_element(context->types,input->actual)==expected ?
+                        "E0352: this value may be null, and this place does not take null" :
+                        "E0352: this value has another type than this place needs");
                 node.kind=XR_XIR_TYPED_CONVERSION_NUMBER;
             }
         }

@@ -2702,9 +2702,9 @@ if(BUILD_TESTS)
         TIMEOUT 60
     )
 
-    # Ratchet on diagnostics that never computed a position.  It reads raw
-    # spans through `xray check`, because the rendering path clamps an unset
-    # column to 1 and so hides exactly what this gate measures.
+    # Every diagnostic names a line and a column.  This reads raw spans through
+    # `xray check`, because the rendering path clamps an unset column to 1 and so
+    # hides exactly what this gate looks for.
     add_test(
         NAME diagnostic_position_census
         COMMAND ${CMAKE_COMMAND} -E env

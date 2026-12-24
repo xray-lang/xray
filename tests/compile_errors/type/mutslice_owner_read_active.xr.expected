@@ -1,3 +1,2 @@
---> 1:4
-constructed XIR failed checking during view lifetime normalization
-(ARRAY_GET)
+--> 4:5 E0382
+this use conflicts with a view, a reference or a capture that is still in use

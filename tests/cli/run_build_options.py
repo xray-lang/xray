@@ -95,7 +95,7 @@ def main() -> int:
     rejected = invoke("invalid-source-vm", ["run", bad_source], 1)
     invalid_build = invoke("invalid-source-build", ["--verbose", "build", bad_source, "-o", protected], 1)
     assert not rejected.stdout and not invalid_build.stdout
-    assert b"name is not an initialized value" in rejected.stderr
+    assert b"E0351: there is no value with this name here" in rejected.stderr
     assert invalid_build.stderr == rejected.stderr and protected.read_bytes() == sentinel
     invalid = invoke("compiler-with-c-only", ["build", "-c", "--cc", "unused-cl.exe", source, "-o", protected], 1)
     assert b"unsupported build option --cc" in invalid.stderr and protected.read_bytes() == sentinel

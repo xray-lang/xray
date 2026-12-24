@@ -432,7 +432,7 @@ static AstNode *parse_pattern_single(Parser *parser) {
 static AstNode *parse_top_level_pattern(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_pattern: NULL parser");
-    int line = parser->current.line;
+    const Token start = parser->current;
 
     AstNode *first = parse_pattern_single(parser);
     if (!xr_parser_healthy(parser)) return NULL;
@@ -476,7 +476,7 @@ static AstNode *parse_top_level_pattern(Parser *parser) {
         patterns[count++] = next;
     }
 
-    return xr_ast_pattern_multi(parser->compiler_session, patterns, count, line);
+    return xr_parser_place_node(xr_ast_pattern_multi(parser->compiler_session, patterns, count, start.line), &start);
 }
 
 XR_FUNC AstNode *xr_parse_match_pattern(Parser *parser) {
@@ -493,7 +493,7 @@ XR_FUNC AstNode *xr_parse_match_pattern(Parser *parser) {
 static AstNode *parse_match_arm(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
     XR_DCHECK(parser != NULL, "parse_match_arm: NULL parser");
-    int line = parser->current.line;
+    const Token start = parser->current;
 
     // Parse pattern
     AstNode *pattern = xr_parse_match_pattern(parser);
@@ -565,7 +565,7 @@ static AstNode *parse_match_arm(Parser *parser) {
 
     if (parser->match_arm_syntax_callback && !xr_parser_check(parser, TK_COMMA))
         parser->match_arm_syntax_callback(parser->match_arm_syntax_data, &parser->previous);
-    return xr_ast_match_arm(parser->compiler_session, pattern, guard, body, line);
+    return xr_parser_place_node(xr_ast_match_arm(parser->compiler_session, pattern, guard, body, start.line), &start);
 }
 
 /*

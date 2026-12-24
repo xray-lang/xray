@@ -5,13 +5,13 @@
     "stderr": ""
   },
   "runes_invalid_arity": {
-    "source_error": ":2:10: error: Rune producer requires its exact String receiver declaration"
+    "source_error": ":2:10: error: `runes` takes no arguments"
   },
   "runes_out_of_range": {
-    "source_error": ":2:39: error: integer literal is outside its contextual type"
+    "source_error": ":2:39: error: E0352: this number does not fit the type it must have here"
   },
   "runes_mismatched_type": {
-    "source_error": ":3:36: error: equality requires the same declared operand type"
+    "source_error": ":3:36: error: E0352: `==` and `!=` need two values of one type"
   },
   "from_rune": {
     "exit": 0,
@@ -22,16 +22,16 @@
     }
   },
   "from_rune_type": {
-    "source_error": ":1:23: error: expression cannot satisfy its declared type"
+    "source_error": ":1:23: error: E0352: this value has another type than this place needs"
   },
   "from_rune_arity": {
     "source_error": ":1:14: error: string.fromRune requires one rune"
   },
   "from_rune_ref": {
-    "source_error": ":2:14: error: direct call arguments must use the declared READ contract"
+    "source_error": ":2:14: error: E0356: this parameter only reads its argument: pass it without `ref` or `move`"
   },
   "from_rune_instance": {
-    "source_error": ":1:11: error: string member has no admitted value-operation contract"
+    "source_error": ":1:11: error: E0380: a string has no such member: `fromRune`"
   },
   "from_rune_typearg": {
     "source_error": ":1:14: error: string.fromRune requires its declared static signature"
@@ -47,10 +47,10 @@
     "stderr": ""
   },
   "number_arity": {
-    "source_error": ":1:13: error: scalar method requires its exact admitted ordinary declaration"
+    "source_error": ":1:13: error: E0355: this method does not take these arguments"
   },
   "alphanumeric_receiver": {
-    "source_error": ":1:12: error: string member has no admitted value-operation contract"
+    "source_error": ":1:12: error: E0380: a string has no such member: `isAlphanumeric`"
   },
   "number_decimal_nl": {
     "source_error": ":1:8: error: expected ')' after argument list"
@@ -69,7 +69,7 @@
     "stderr": ""
   },
   "ordering": {
-    "source_error": ":2:0: error: operator requires a declared concrete operand contract"
+    "source_error": ":2:17: error: E0324: this operator does not take values of these types"
   },
   "print_negative": {
     "exit": 1,

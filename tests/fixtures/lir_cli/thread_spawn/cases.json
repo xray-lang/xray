@@ -24,7 +24,7 @@
     "stderr": ""
   },
   "cancel": {
-    "source_error": ":8:3: error: unknown Thread member"
+    "source_error": ":8:3: error: E0380: a Thread has no such member: `cancel`"
   },
   "cleanup": {
     "exit": 0,
@@ -95,7 +95,7 @@
     "stderr": ""
   },
   "mutable_capture": {
-    "source_error": ":5:11: error: Cell captures cannot cross a Task boundary"
+    "source_error": ":5:11: error: E0363: a task cannot capture a `var`; pass its value as an argument"
   },
   "nested_continue_join": {
     "exit": 0,

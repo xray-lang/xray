@@ -17,7 +17,7 @@ static bool source_optional_receiver_check(SourceContext *ctx,SourceNode *site,
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"optional index and call chains are not implemented");
     *unwrap=xr_xir_type_is_nullable(&ctx->types,receiver);
     if(*unwrap && link.implicit_link)
-        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"nullable field requires explicit optional access");
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"E0379: nullable field requires explicit optional access");
     return true;
 }
 static bool source_optional_chain(SourceContext *ctx,SourceNode *node,SourceValue *value) {

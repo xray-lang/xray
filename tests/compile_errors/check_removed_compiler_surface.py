@@ -27,41 +27,37 @@ class Case:
 CASES = (
     Case(
         "tests/compile_errors/type/branch_hint_builtins_removed.xr",
-        ("Undeclared variable 'likely'", "Undeclared variable 'unlikely'"),
+        ("E0351: there is no value with this name here: `likely`", "E0351: there is no value with this name here: `unlikely`"),
     ),
     Case(
         "tests/compile_errors/type/retired_scalar_builtins_removed.xr",
         (
-            "Undeclared variable 'int'",
-            "Undeclared variable 'byte'",
-            "Undeclared variable 'float'",
+            "E0351: there is no value with this name here: `int`",
+            "E0351: there is no value with this name here: `byte`",
+            "E0351: there is no value with this name here: `float`",
         ),
     ),
     Case(
         "tests/compile_errors/type/retired_scalar_type_spellings_removed.xr",
-        ("undefined type 'int'", "undefined type 'byte'", "undefined type 'float'"),
+        ("E0351: there is no type with this name here: `int`", "E0351: there is no type with this name here: `byte`", "E0351: there is no type with this name here: `float`"),
     ),
     Case(
         "tests/compile_errors/type/retired_assertion_builtins_removed.xr",
         (
-            "Undeclared variable 'assert_true'",
-            "Undeclared variable 'assert_false'",
-            "Undeclared variable 'assert_eq'",
-            "Undeclared variable 'assert_ne'",
-            "Undeclared variable 'assert_throws'",
+            "E0351: there is no value with this name here: `assert_true`",
+            "E0351: there is no value with this name here: `assert_false`",
+            "E0351: there is no value with this name here: `assert_eq`",
+            "E0351: there is no value with this name here: `assert_ne`",
+            "E0351: there is no value with this name here: `assert_throws`",
         ),
     ),
     Case(
-        "tests/compile_errors/type/assert_equal_same_type_required.xr",
-        (
-            "assertEqual requires both values to have the same type, got 'i64' and 'f64'",
-            "assertEqual requires both values to have the same type, got 'i64' and 'f64'",
-            "assertEqual requires both values to have the same type, got 'f64' and 'i64'",
-        ),
+        "tests/compile_errors/type/expect_equal_same_type_required.xr",
+        ("E0352: this value has another type than this place needs",) * 2,
     ),
     Case(
         "tests/fixtures/removed_compiler_surface/strconv_module_removed.xr",
-        ("module 'strconv' not found in stdlib",),
+        ("E0501: module 'strconv' not found",),
     ),
 )
 

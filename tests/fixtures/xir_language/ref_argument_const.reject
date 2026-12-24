@@ -1,1 +1,1 @@
-ref argument requires a mutable stored binding
+E0356: a ref argument must be a `var`, or a field or element of one

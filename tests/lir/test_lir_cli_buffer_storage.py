@@ -93,13 +93,13 @@ def main():
         pair(scopes / "panic-uncaught.xr", "panic", b"", b"callback panic")
         pair(scopes / "cancel.xr", "cancel", b"2\ntrue\nroot\n", workers=2)
 
-        for name, reason in (("wrong-owner", b"view lifetime normalization"),
+        for name, reason in (("wrong-owner", b":5:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
                              ("suspension", b"Buffer callback may suspend"),
-                             ("live-resize", b"view lifetime normalization"),
-                             ("readonly-write", b"indexed view assignment requires an admitted MutSlice"),
-                             ("live-pointer-resize", b"view lifetime normalization"),
+                             ("live-resize", b":7:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
+                             ("readonly-write", b"E0353: only a MutSlice can be written through an index"),
+                             ("live-pointer-resize", b":8:9: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"),
                              ("readonly-pointer-store", b"readonly pointer cannot write memory"),
-                             ("copy-live-destination", b"view lifetime normalization")):
+                             ("copy-live-destination", b":9:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use")):
             source_path = scopes / (name + ".xr")
             register = proc.run([cli, "run", source_path], cwd=work, env=env, timeout=30)
             native = proc.run([cli, "build", source_path, "-o", work / "rejected"],

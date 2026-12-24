@@ -39,7 +39,7 @@ def main():
     for name in ("rebind_old", "nested_write", "shadow", "borrow", "defer_write", "other_uninitialized"):
         source = args.root / "tests/fixtures/xir_local_recursive_binding" / (name + ".xr")
         code, out, err = run(name, [args.binary, "check", source])
-        assert code == 1 and not out and b"error: name is not an initialized value" in err, (name, code, out, err, output)
+        assert code == 1 and not out and b"error: E0351: there is no value with this name here" in err, (name, code, out, err, output)
     if args.native:
         executable = output / ("functional.exe" if os.name == "nt" else "functional")
         code, out, err = run("build-native", [args.binary, "build", demo, "-o", executable])

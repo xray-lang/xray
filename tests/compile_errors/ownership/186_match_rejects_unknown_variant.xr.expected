@@ -1,2 +1,2 @@
---> 10:15 E0354
-enum 'Color' has no member 'Purple'
+--> 10:9 E0380
+this pattern names no variant, or gives another payload than its variant has

@@ -10,7 +10,7 @@ static bool source_json_edit_capture_member(SourceContext *ctx, SourceNode *site
     SourceMemberAccessForm field = source_member_access_form(ctx, site);
     SourceNode *receiver = field.object;
     if (!receiver || source_constructor_receiver(ctx, receiver))
-        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a writable nominal field");
+        return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "the path must start at a field that can be written");
     XrXirType receiver_type;
     if (source_is_member(ctx, receiver)) {
         SourceNode *steps[128];
@@ -30,11 +30,11 @@ static bool source_json_edit_capture_member(SourceContext *ctx, SourceNode *site
             return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "nested JSON record edits require struct fields");
     } else {
         if (source_ref_root_syntax(ctx, receiver) != receiver && !source_is_call(ctx, receiver))
-            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a writable nominal field");
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "the path must start at a field that can be written");
         if (!source_path_type(ctx, receiver, &receiver_type)) return false;
         if (receiver_type != XR_XIR_UNIT && !xr_xir_type_is_struct(&ctx->types, receiver_type) &&
             !xr_xir_type_is_class(&ctx->types, receiver_type))
-            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "JSON path editing requires a writable nominal field");
+            return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "the path must start at a field that can be written");
     }
     /* Capture the class identity or record binding at the operand's
      * position. The field read waits for the later operands. */

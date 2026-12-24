@@ -1,3 +1,2 @@
---> 10:1 E0352
-misplaced 10:9
-Type 'string' is not assignable to member 'age' (type 'i64')
+--> 10:9 E0352
+this value has another type than this place needs

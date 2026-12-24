@@ -1,0 +1,12 @@
+// What a function throws is an error type, also in the type of a callback.
+struct Point {
+    x: i64
+}
+
+fn twice<X>(work: fn() throws(X)) {
+    print("unreachable")
+}
+
+fn fail() throws(Point) {
+    print("unreachable")
+}

@@ -70,7 +70,7 @@ static bool source_requirement_prove(SourceContext *ctx, SourceNode *node,
         XrXirStatus status = xir_compile_constraints_prove_controlled(&ctx->compile, &context, &use,ctx->request);
         if (status == XR_XIR_OK) status = xr_xir_compile_type_access(&ctx->compile, &module, ctx->function, types[parent+p]);
         if (status != XR_XIR_OK)
-            return source_fail(ctx,node,status,"method type argument does not prove the declared constraint");
+            return source_fail(ctx,node,status,"E0358: this type argument does not satisfy the constraint of its method parameter");
     }
     return source_substitute(ctx,&substitution,method->signature,0,signature);
 }
@@ -86,7 +86,7 @@ static bool source_requirement_select(SourceContext *ctx, SourceNode *node,
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"receiver has no declaration parameter context");
     const XrXirConstraint *constraint = &generic->constraints[parameter];
     if (!constraint->interface_count)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"receiver has no declared interface requirements");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this type parameter has no constraint, so its values have no members");
     XrXirTypes input = ctx->types;
     XrXirInterfaceClosure *closure = NULL;
     XrXirInterfaceClosureRoots roots = {&ctx->interfaces,&input,
@@ -130,7 +130,7 @@ static bool source_requirement_call(SourceContext *ctx, SourceNode *node,
     const XrXirConstraint *own_constraints=method->constraints;
     if (parent > 65536 || own > 65536-parent || call.type_arg_count < 0 ||
         (call.type_arg_count && ((uint32_t)call.type_arg_count != own || !call.type_args))) {
-        source_fail(ctx,node,XR_XIR_BAD_TYPE,"interface method requires its exact explicit type arguments or an omitted list"); goto done;
+        source_fail(ctx,node,XR_XIR_BAD_TYPE,"give all type arguments of the interface method or none"); goto done;
     }
     uint32_t count = parent+own;
     SourceCallStorage storage={0};

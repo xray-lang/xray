@@ -198,7 +198,7 @@ fn writeGlobal() -> i64 { return slotProbe.write(changeGlobal) }
 export fn unsafeWorker() -> i64 { var task = go writeGlobal(); return await task }
 """)
         source.write_text("import { unsafeWorker } from sync\nprint(unsafeWorker())\n", encoding="utf-8")
-        run("check", source, expected=b"GO target requires the current instance root execution")
+        run("check", source, expected=b"`go` cannot start a function that uses module variables only the main program may use")
 
         # A second application to an ordinary ref retains the unscoped bound.
         module.write_bytes(original + PROBE.encode() + b"""
@@ -215,14 +215,14 @@ const mixed = _MixedSlot()
 fn writeMixed() -> i64 { return mixed.run(increase) }
 export fn unsafeWorker() -> i64 { var task = go writeMixed(); return await task }
 """)
-        run("check", source, expected=b"GO target requires the current instance root execution")
+        run("check", source, expected=b"`go` cannot start a function that uses module variables only the main program may use")
 
         # A mutable callable slot keeps its ordinary bound at the same call.
         module.write_bytes(original + PROBE.encode() + b"""
 fn viaUnknown() -> i64 { var cb = increase; return slotProbe.write(cb) }
 export fn unsafeWorker() -> i64 { var task = go viaUnknown(); return await task }
 """)
-        run("check", source, expected=b"GO target requires the current instance root execution")
+        run("check", source, expected=b"`go` cannot start a function that uses module variables only the main program may use")
 
         # Both edges run on a worker. The busy edge must skip the callback.
         module.write_bytes(original + PROBE.encode() + b"""
@@ -297,19 +297,19 @@ export fn tryWorkers() {
 
         # Neither optional nor bool results erase effects or recover fixed identities.
         source.write_text("import { unsafeWorker } from sync\nprint(unsafeWorker())\n", encoding="utf-8")
-        root_only = b"GO target requires the current instance root execution"
+        root_only = b"`go` cannot start a function that uses module variables only the main program may use"
         for body, diagnostic in (
             ("return slotProbe.read(readGlobal) ? 1 : 0", root_only),
             ("const cb: fn(i64) -> bool = testZero; return slotProbe.read(cb) ? 1 : 0",
-             b"GO target lacks proof for worker execution"),
+             b"`go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
             ("return slotProbe.write(changeBool) ? 1 : 0", root_only),
             ("const cb: fn(ref i64) -> bool = isZero; return slotProbe.write(cb) ? 1 : 0",
-             b"GO target lacks proof for worker execution"),
+             b"`go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
             ("return slotProbe.tryWrite(changeGlobal) ?? -1", root_only),
             ("return slotProbe.tryWrite(changeIfNegative) ?? -1", root_only),
             ("var cb = increase; return slotProbe.tryWrite(cb) ?? -1", root_only),
             ("const cb: fn(ref i64) -> i64 = increase; return slotProbe.tryWrite(cb) ?? -1",
-             b"GO target lacks proof for worker execution"),
+             b"`go` cannot start this function: what it runs is not known, and it may use variables of the main program"),
         ):
             module.write_bytes(original + PROBE.encode() + b"""
 var globalCount: i64 = 0
@@ -339,7 +339,7 @@ export fn runSlotProbe() -> i64 {
 }
 """)
         source.write_text("import { runSlotProbe } from sync\nprint(runSlotProbe())\n", encoding="utf-8")
-        run("check", source, expected=b"one exact ref payload callback")
+        run("check", source, expected=b"this method takes one function with one ref parameter that cannot throw")
 
         module.write_bytes(original + b"""
 class _MutableSlotPayload {

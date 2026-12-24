@@ -18,7 +18,7 @@ static bool source_from_utf8_lossy_call(SourceContext *ctx,SourceNode *node,Sour
     if (!native || !source_native_admit(ctx,owner) || call.arg_count!=1 || !call.arguments ||
         call.type_arg_count ||
         (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"lossy UTF-8 conversion requires its canonical static signature");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"`fromUtf8Lossy` takes one Slice<u8>");
     XrXirType slice;
     if (!source_intern_type(ctx,(XrXirTypeNode){XR_XIR_TYPE_SLICE,XR_XIR_U8,NULL,0,XR_XIR_UNIT,0,0,{0}},&slice)) return false;
     SourceValue argument;

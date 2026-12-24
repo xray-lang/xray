@@ -62,7 +62,7 @@ static bool source_native_thread_declaration(SourceContext *ctx) {
 }
 static bool source_thread_type(SourceContext *ctx, SourceNode *node, XrXirType element, XrXirType *type) {
     if (xr_xir_type_is_cell(&ctx->types, element))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Thread element is not admitted in this source slice");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Thread cannot give a value of this type yet");
     return source_native_thread_declaration(ctx) && source_intern_type(ctx,
         (XrXirTypeNode) {.kind = XR_XIR_TYPE_TASK, .element = element, .result = XR_XIR_NEVER,
             .flags = XR_XIR_TASK_THREAD}, type);
@@ -71,7 +71,7 @@ static bool source_native_thread_type(SourceContext *ctx, SourceTypeRef *ref, Xr
     const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
     if (!native || native->id != XR_NATIVE_DECLARATION_THREAD || source_type_ref_form(ctx, ref).nchildren != 1 || !source_type_ref_form(ctx, ref).children ||
         source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind the governed Thread declaration");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "this name does not stand for the built-in Thread here");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth;
     XrXirType element = XR_XIR_UNIT;
@@ -84,7 +84,7 @@ static bool source_native_thread_type(SourceContext *ctx, SourceTypeRef *ref, Xr
 }
 static bool source_thread_member_reference(SourceContext *ctx, SourceNode *node, const XrNativeMemberDeclaration *member) {
     if (!member->id || member->id > sizeof(ctx->thread_members) / sizeof(ctx->thread_members[0]))
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "Thread member identity is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0380: a Thread has no such member");
     uint32_t slot = member->id - 1;
     if (!ctx->thread_members[slot]) {
         XrXirSourceType result;
@@ -112,7 +112,7 @@ static bool source_thread_member(SourceContext *ctx, SourceNode *node, SourceVal
     SourceNode *name_node = method ? source_call_expr_form(ctx, node).callee : node;
     const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_THREAD);
     const XrNativeMemberDeclaration *member = source_native_member(ctx, native, source_member_access_form(ctx, name_node).name);
-    if (!member) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "unknown Thread member");
+    if (!member) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: a Thread has no such member");
     if (member->is_method != method)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, member->is_method ?
             "Thread method must be called with parentheses" : "Thread property cannot be called as a method");

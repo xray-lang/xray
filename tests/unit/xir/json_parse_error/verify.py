@@ -36,11 +36,11 @@ def main():
                 if result.returncode or result.stdout != output or result.stderr:
                     raise RuntimeError(f"{name} expected {output!r}, got {result!r}")
         for name, diagnostic in (
-            ("unqualified", b"name does not resolve to an admitted nominal type"),
-            ("unknown_member", b"unknown enum variant"),
-            ("encode_error_bad_variant", b"unknown enum variant"),
-            ("policy_bad_variant", b"unknown enum variant"),
-            ("policy_unqualified", b"name does not resolve to an admitted nominal type"),
+            ("unqualified", b"E0351: there is no type with this name here"),
+            ("unknown_member", b"E0380: the enum has no such variant"),
+            ("encode_error_bad_variant", b"E0380: the enum has no such variant"),
+            ("policy_bad_variant", b"E0380: the enum has no such variant"),
+            ("policy_unqualified", b"E0351: there is no type with this name here"),
             ("unhandled", b"E0331"),
             ("foreign", b"E0331"),
         ):

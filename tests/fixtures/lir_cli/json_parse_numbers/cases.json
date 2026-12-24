@@ -18,10 +18,10 @@
     "source_error": ":2:17: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)"
   },
   "unproved": {
-    "source_error": ":2:22: error: type argument does not prove the declared constraint: the type parameter needs the bound JSON.Decodable"
+    "source_error": ":2:22: error: E0358: this type argument does not satisfy the constraint of its parameter: the type parameter needs the bound JSON.Decodable"
   },
   "encode_only": {
-    "source_error": ":2:22: error: type argument does not prove the declared constraint: the type parameter needs the bound JSON.Decodable"
+    "source_error": ":2:22: error: E0358: this type argument does not satisfy the constraint of its parameter: the type parameter needs the bound JSON.Decodable"
   },
   "comptime": {
     "exit": 0,

@@ -1,2 +1,2 @@
 --> 8:7
-GO target requires the current instance root execution
+`go` cannot start a function that uses module variables only the main program may use

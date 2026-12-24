@@ -141,7 +141,7 @@ var values = [One(), Two(), One(), Three()]
     command([binary, 'check', str(path)])
     path.write_text(source.replace('Three()]', 'Three(0)]'), encoding='utf-8')
     result = command([binary, 'check', str(path)], False)
-    assert result.stderr.rstrip().endswith(b':5:36: error: too many call arguments'), result
+    assert result.stderr.rstrip().endswith(b':5:36: error: E0355: too many call arguments'), result
     # A complete class context still selects the ordinary virtual method.
     path.write_text('''interface Measure { read() -> i64 }
 class Base implements Measure { init() {} read() -> i64 { return 1 } }

@@ -1,2 +1,2 @@
---> 4:37 E0383
-cannot store Slice view in array literal
+--> 4:16 E0383
+a view cannot be stored in another value, because it only borrows its data

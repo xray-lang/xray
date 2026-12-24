@@ -181,7 +181,7 @@ static bool source_native_array_type(SourceContext *ctx, SourceTypeRef *ref, XrX
     const XrNativeTypeDeclaration *native = source_native_find(ctx,source_type_ref_form(ctx, ref).name);
     if (!native || native->id != XR_NATIVE_DECLARATION_ARRAY || (source_type_ref_form(ctx, ref).nchildren < 0 || (uint32_t)source_type_ref_form(ctx, ref).nchildren != native->parameter_count) ||
         !source_type_ref_form(ctx, ref).children || source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind the governed Array declaration");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "this name does not stand for the built-in Array here");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth;
     XrXirType element;

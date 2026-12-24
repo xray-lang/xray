@@ -832,7 +832,8 @@ static SourceExportStmtForm source_export_stmt_form(const SourceContext *ctx, co
 static SourceImportMember source_import_member(const SourceContext *ctx, const XrHirImport *row, int index) {
     const XrHirDefinition *local = &ctx->tree->view.definitions[row->first_definition - 1 + (uint32_t)index];
     const uint32_t member = row->first_member - 1 + (uint32_t)index;
-    SourceImportMember form = {.name = ctx->tree->names[member], .name_span = ctx->tree->name_spans[member]};
+    SourceImportMember form = {.name = ctx->tree->names[member], .name_span = ctx->tree->name_spans[member],
+        .gone = local->flags & XR_HIR_DEF_GONE};
     if (local->flags & XR_HIR_DEF_RENAMED) {
         form.alias = source_tree_text(ctx, local->name);
         form.alias_span = (XrNameSpan){(int)local->range.line, (int)local->range.column};

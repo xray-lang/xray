@@ -151,7 +151,8 @@ static bool source_bind_reexports(SourceContext *ctx) {
                     !source_declaration_exported(ctx,target) || !target->hir_item ||
                     !source_type_binding(ctx,node,from,target,XR_XIR_TYPE_FORWARD,alias?alias:name,name,upstream,&ordinal) ||
                     !xr_hir_items_bind_reexport(ctx->items,entry->items[i],target->hir_item-1,ordinal))
-                    return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"re-export requires an exported nominal type");
+                    return source_fail_named(ctx, node, XR_XIR_BAD_STRUCTURE,
+                        "E0503: only a type that the other module exports can be exported again, and `%s` is not one", name);
             }
         }
     }
@@ -166,6 +167,7 @@ static bool declare_import(SourceContext *ctx, SourceNode *node) {
     for (int i = 0; i < (decl.member_count ? decl.member_count : 1); ++i) {
         const SourceImportMember member = decl.member_count ? source_import_member(ctx, decl.row, i) : (SourceImportMember){0};
         const char *name = decl.member_count ? (member.alias ? member.alias : member.name) : decl.alias;
+        if (member.gone) continue;
         SourceName *symbol = add_module_name(ctx, ctx->module, name, node);
         if (!symbol) return false;
         symbol->kind = decl.member_count ? SOURCE_IMPORT : SOURCE_MODULE;

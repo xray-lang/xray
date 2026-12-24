@@ -20,8 +20,8 @@
 static void relations(void) {
     const XrXirTypedBooleanOperation roles[]={XR_XIR_TYPED_BOOLEAN_NOT,XR_XIR_TYPED_BOOLEAN_AND,XR_XIR_TYPED_BOOLEAN_OR,
         XR_XIR_TYPED_BOOLEAN_CONDITIONAL,XR_XIR_TYPED_BOOLEAN_IF,XR_XIR_TYPED_BOOLEAN_LOOP};
-    const char *messages[]={"logical operand must be bool","logical operand must be bool","logical operand must be bool",
-        "conditional requires bool","if requires bool","loop condition requires bool"};
+    const char *messages[]={"`!`, `&&` and `||` only take bool values","`!`, `&&` and `||` only take bool values","`!`, `&&` and `||` only take bool values",
+        "E0376: the condition of `?:` must be a bool","E0376: the condition of `if` must be a bool","E0376: the condition of a loop must be a bool"};
     XrXirTypeNode nullable={.kind=XR_XIR_TYPE_NULLABLE,.element=XR_XIR_BOOL};XrXirTypes types={.nodes=&nullable,.count=1};
     const XrXirType invalid[]={XR_XIR_UNIT,XR_XIR_I8,XR_XIR_I16,XR_XIR_I32,XR_XIR_I64,XR_XIR_U8,XR_XIR_U16,
         XR_XIR_U32,XR_XIR_U64,XR_XIR_F32,XR_XIR_F64,XR_XIR_RUNE,XR_XIR_STRING,XR_XIR_ERROR,XR_XIR_NEVER,

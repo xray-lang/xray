@@ -2030,6 +2030,8 @@ AstNode *xr_parse_type_alias_declaration(Parser *parser) {
 
         return NULL;
     }
+    alias_entry->line = alias_token.line;
+    alias_entry->column = alias_token.column;
     if (type_param_count > 0) {
         const char **param_names = (const char **) ast_alloc_array(
             parser->compiler_session, sizeof(const char *), (size_t) type_param_count);
@@ -2075,7 +2077,8 @@ AstNode *xr_parse_type_alias_declaration(Parser *parser) {
             xr_parser_error(parser, "invalid type definition");
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
-
+        /* The definition is on record as a mistake; a use of the name is not another one. */
+        alias_entry->type_ref = xr_tref_error(parser->compiler_session);
         return NULL;
     }
 
@@ -2293,7 +2296,7 @@ AstNode *xr_parse_declaration(Parser *parser) {
     // yield statement: `yield expr` produces a generator value. Bare `yield`
     // (cooperative scheduling) was removed in favor of `Coro.yield()`.
     if (xr_parser_match(parser, TK_YIELD)) {
-        int line = parser->previous.line;
+        int line = parser->previous.line, column = parser->previous.column;
         if (xr_parser_check(parser, TK_SEMICOLON) || xr_parser_check(parser, TK_RBRACE) ||
             xr_parser_check(parser, TK_EOF)) {
             do {
@@ -2308,7 +2311,9 @@ AstNode *xr_parse_declaration(Parser *parser) {
         if (!xr_parser_healthy(parser)) return NULL;
         if (!value)
             return NULL;
-        return xr_ast_yield_stmt(parser->compiler_session, value, line);
+        AstNode *yield = xr_ast_yield_stmt(parser->compiler_session, value, line);
+        if (yield) yield->column = column;
+        return yield;
     }
 
     // Attributed declaration: test hooks, deprecation, and derives.

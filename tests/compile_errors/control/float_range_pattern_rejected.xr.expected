@@ -1,2 +1,2 @@
 --> 5:9 E0352
-range pattern endpoints must be integers
+range pattern requires integer fields

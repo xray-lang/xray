@@ -1,2 +1,2 @@
 --> 2:4
-receiving requires a Receiver endpoint
+only a Receiver can be received from

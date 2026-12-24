@@ -36,7 +36,7 @@ static bool source_native_atomic_type(SourceContext *ctx,SourceTypeRef *ref,XrXi
     const XrNativeTypeDeclaration *native=source_native_find(ctx,source_type_ref_form(ctx, ref).name);
     if (!native || native->id!=XR_NATIVE_DECLARATION_ATOMIC || source_type_ref_form(ctx, ref).nchildren!=1 || !source_type_ref_form(ctx, ref).children ||
         source_native_type_shadowed(ctx,source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"type name does not bind the governed Atomic declaration");
+        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"this name does not stand for the built-in Atomic here");
     if (ctx->depth>=128) return source_fail(ctx,NULL,XR_XIR_BUDGET,"source type depth exhausted");
     ++ctx->depth;XrXirType element;
     bool ok=source_type(ctx,source_type_ref_form(ctx, ref).children[0],&element);--ctx->depth;

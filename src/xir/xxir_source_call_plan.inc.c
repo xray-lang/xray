@@ -39,7 +39,7 @@ static bool source_call_syntax(SourceContext *ctx,SourceNode *node,SourceCallSyn
     if (output->arg_count<0 || output->arg_count>65536 || output->type_arg_count<0 ||
         output->type_arg_count>65536 || (output->arg_count && !output->arguments) ||
         (output->type_arg_count && !output->type_args))
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call arity or type arguments are not admitted");
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"E0355: this call takes another number of arguments or type arguments");
     return true;
 }
 typedef enum SourceCallFamily { SOURCE_CALL_FUNCTION, SOURCE_CALL_REQUIREMENT, SOURCE_CALL_CONSTRUCTOR,
@@ -260,10 +260,10 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
     SourceNode *argument=source_call_argument_syntax(call,index);
     SourceNode *root=source_ref_root_syntax(ctx,argument);
     if (!root || (!source_is_name(root) && !source_is(root, XR_HIR_NODE_THIS)))
-        return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"ref argument requires an authentic named place root");
+        return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"E0356: a ref argument must name a variable, a field or an element");
     SourceName *symbol=source_ref_binding(ctx,argument);
-    if (!symbol) return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"ref argument does not name a binding");
-    if(!source_hir_reference(ctx,argument,symbol,root!=argument,"ref argument requires a mutable stored binding"))return false;
+    if (!symbol) return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"E0356: ref argument does not name a binding");
+    if(!source_hir_reference(ctx,argument,symbol,root!=argument,"E0356: a ref argument must be a `var`, or a field or element of one"))return false;
     if (call->reference_receiver && !source_reference_disjoint(ctx,call->reference_receiver,argument)) return false;
     for (uint32_t earlier=0;earlier<index;++earlier) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -305,8 +305,8 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     uint32_t parameter=source_call_argument_parameter(plan,a);
     XrXirType formal=source_call_argument_type(plan,a);
     SourceNode *access_site=references[a]?source_call_argument_syntax(call,a):node;
-    const char *access_failure=references[a]?"a ref parameter requires a ref argument":requirement?
-        "interface method arguments must use their declared modes":"direct call arguments must use the declared READ contract";
+    const char *access_failure=references[a]?"E0356: a ref parameter requires a ref argument":requirement?
+        "interface method arguments must use their declared modes":"E0356: this parameter only reads its argument: pass it without `ref` or `move`";
     XrXirTypedBodyAction access={0};
     if(source_call_rest_argument(plan,a) && source_call_argument_access(call,a)!=XR_CALL_ARG_PLAIN)
         return source_fail(ctx,access_site,XR_XIR_BAD_TYPE,"rest arguments require READ values");
@@ -378,7 +378,7 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
         return source_fail(ctx,argument.syntax,XR_XIR_BAD_TYPE,xr_xir_callable_mismatch(&ctx->types,value->type,formal,true));
     if (path_root) {
         if (value->type != XR_XIR_JSON_VALUE && !xr_xir_json_object_type(&ctx->types, value->type))
-            return source_fail(ctx, argument.syntax, XR_XIR_BAD_TYPE, "JSON path requires a JSON.Value or JSON.Object root");
+            return source_fail(ctx, argument.syntax, XR_XIR_BAD_TYPE, "a JSON path starts at a JSON.Value or a JSON.Object");
         if (!source_json_carrier(ctx, argument.syntax, value)) return false;
     }
     XrXirTypedBodyAction consuming={0};
@@ -395,7 +395,7 @@ static bool source_call_plan_arguments(SourceContext *ctx, SourceNode *node,
     if (prefix>count) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"call binder prefix exceeds its declaration");
     uint32_t own=count-prefix;
     if (call->type_arg_count && (!own || (uint32_t)call->type_arg_count!=own || !call->type_args))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"call requires its exact own type arguments");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0357: this call takes another number of type arguments");
     XrXirType *types=(XrXirType *)plan->substitution.types;
     bool inferred=own && !call->type_arg_count, ok=false;
     SourceCallSolution solution={0};

@@ -11,7 +11,7 @@ static bool source_enum_declare(SourceContext *ctx, SourceNode *node) {
     if (d.type_param_count < 0 || d.type_param_count > 65536 || d.member_count <= 0 ||
         d.method_count < 0 || (d.method_count && !d.methods) ||
         d.interface_count < 0 || (d.interface_count && !d.interfaces) || d.attr_count)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum declaration contract is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of enum declaration is not supported");
     return source_nominal_declare(ctx, node, d.name, d.type_params,
         (uint32_t)d.type_param_count, XR_XIR_NOMINAL_ENUM);
 }
@@ -30,7 +30,7 @@ static bool source_enum_fields(SourceContext *ctx) {
             SourceNode *member = source.members[v];
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (source_item(ctx, member) == XR_HIR_DEF_VARIANT && source_text_same(ctx, NULL, source_enum_member_form(ctx, member).name, "variants"))
-                return source_fail(ctx,member,XR_XIR_BAD_TYPE,"variant conflicts with enum type metadata member");
+                return source_fail(ctx,member,XR_XIR_BAD_TYPE,"E0352: variant conflicts with enum type metadata member");
             if (source_item(ctx, member) != XR_HIR_DEF_VARIANT || source_enum_member_form(ctx, member).payload_count < 0 ||
                 (uint32_t)source_enum_member_form(ctx, member).payload_count > UINT32_MAX - count)
                 return source_fail(ctx, member, XR_XIR_BAD_TYPE, "invalid enum payload declaration");
@@ -56,8 +56,8 @@ static bool source_enum_fields(SourceContext *ctx) {
                 source_query_range(ctx, node, member.name))) return false;
             source_query_binding_type(ctx, &variant); variant_ids[v] = variant.declaration;
             for (int f = 0; f < member.payload_count; ++f, ++next) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_type(ctx, source_written_type(ctx, member.payload[f].type), &types[next]) || types[next] == XR_XIR_UNIT)
-                    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "enum payload requires an admitted value type");
+                if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_stored_type(ctx, source_written_type(ctx, member.payload[f].type), &types[next]) || types[next] == XR_XIR_UNIT)
+                    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a variant cannot hold a value of this type");
                 XrXirType logical=types[next];
                 if (record->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT && next==1)
                     types[next]=XR_XIR_ERROR;
@@ -147,16 +147,16 @@ static bool source_enum_select(SourceContext *ctx, SourceNode *node, SourceEnumS
         if (!identity) return false;
         if (identity->method_kind == XR_XIR_STATIC_METHOD) return true;
     }
-    return source_fail(ctx,node,XR_XIR_BAD_TYPE,"unknown enum variant or static method");
+    return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: the enum has no such variant or static method");
 }
 static bool source_enum_construct(SourceContext *ctx,SourceNode *node,SourceEnumSelection *selected,
     const SourceEnumFields *provided,SourceValue *value) {
     XrXirTaskResultType outcome={0};
     bool task_result=xr_xir_task_result_type_info(&ctx->types,selected->type,&outcome);
     if(task_result&&selected->variant==XR_XIR_TASK_RESULT_ERROR&&outcome.error==XR_XIR_NEVER)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"TaskResult Error cannot be constructed with Never");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a TaskResult whose error type is Never has no Error");
     int count=provided?provided->count:0;
-    if(count<0)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"enum variant requires exactly its declared named payload");
+    if(count<0)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: the variant takes exactly the named values it declares");
     XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};XrXirTypedBodyScope scope={0};
     if(!source_hir_nominal_shape(ctx,node,selected->type,&shape,&info)||!source_hir_current_scope(ctx,&scope))return false;
     XrXirTypedNominalPlanInput input={.shape=shape,.scope=scope,.origin=source_hir_origin(ctx,node,selected->owner->declaration),

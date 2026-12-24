@@ -43,7 +43,7 @@ static bool source_for_in_body(SourceContext *ctx, SourceNode *node,
  * the governed Value arm before projecting it keeps the owner in the body. */
 static bool source_receiver_loop(SourceContext *ctx, SourceNode *node, SourceValue receiver) {
     if (source_for_in_stmt_form(ctx, node).is_keyvalue)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Receiver for-in binds its single received value");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a `for` over a Receiver gives one value at a time, so it names one variable");
     XrXirType element_type = xr_xir_channel_element(&ctx->types,receiver.type), recv_type;
     if (!source_channel_recv_type(ctx,element_type,&recv_type)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];

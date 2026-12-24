@@ -1,0 +1,7 @@
+fn length(text: string?) -> i64 {
+    var known = text
+    if (known == null) { known = 5 }
+    print(known.length)
+    return text.length
+}
+print(length("a"))

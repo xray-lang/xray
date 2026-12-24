@@ -1,2 +1,2 @@
---> 4:8
-stdlib module 'os' has no member 'clock'
+--> 4:8 E0503
+the module exports nothing with the name `clock`

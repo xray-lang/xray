@@ -1,2 +1,2 @@
---> 5:21 E0356
-mem.addr expects Ptr<T> or MutPtr<T>, got 'i64'
+--> 5:16 E0503
+the module exports nothing with the name `addr`

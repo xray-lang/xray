@@ -41,7 +41,7 @@
     "stderr": ""
   },
   "scope_member": {
-    "source_error": ":5:0: error: go(background) has no effect in a task scope, which waits for every member"
+    "source_error": ":5:9: error: go(background) has no effect in a task scope, which waits for every member"
   },
   "ticker": {
     "exit": 0,

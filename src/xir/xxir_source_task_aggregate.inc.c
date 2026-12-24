@@ -25,10 +25,10 @@ static bool source_task_aggregate_type(SourceContext *ctx,SourceNode *node,Sourc
     if(!task||task->kind!=XR_XIR_TYPE_TASK)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task aggregate requires Array<Task<T,E>>");
     if(xr_xir_type_span(&ctx->types,input.type))
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Task aggregate native specialization requires closed types");
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Task.all and its kind need tasks of known types");
     XrXirType element=task->element,error=task->result;
     if(all&&element==XR_XIR_UNIT)
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Task.all requires the not yet admitted Array<Unit> representation");
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Task.all cannot collect tasks that give no value yet");
     return (!all||source_array_element_type(ctx,element,&element))&&source_task_type(ctx,node,element,error,result);
 }
 static bool source_task_query(const XrNativeMemberDeclaration *member) {

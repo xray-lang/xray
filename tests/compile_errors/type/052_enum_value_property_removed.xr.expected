@@ -1,2 +1,2 @@
---> 5:17 E0354
-has no member 'value'
+--> 5:17 E0380
+a value of this type has no such member

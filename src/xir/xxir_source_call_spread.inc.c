@@ -133,7 +133,7 @@ static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyn
         if (!source_call_binding_item(ctx,node,formal,call,(uint32_t)a,arity,
                 source_is(input, XR_HIR_NODE_SPREAD),&bound_parameter)) goto done;
         if (formal->parameter_offset>parameter_count || arity>parameter_count-formal->parameter_offset-count) {
-            source_fail(ctx,input,XR_XIR_BAD_TYPE,"too many call arguments");goto done;
+            source_fail(ctx,input,XR_XIR_BAD_TYPE,"E0355: too many call arguments");goto done;
         }
         if (variadic && !source_call_expand_reserve(ctx,input,expanded,count,count+arity)) goto done;
         for (uint32_t f=0;f<arity;++f) {

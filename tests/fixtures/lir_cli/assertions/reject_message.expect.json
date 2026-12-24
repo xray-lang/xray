@@ -1,1 +1,1 @@
-{"reject":"expression cannot satisfy its declared type"}
+{"reject":"E0352: this value has another type than this place needs"}

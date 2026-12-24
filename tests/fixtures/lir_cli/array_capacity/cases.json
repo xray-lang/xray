@@ -26,25 +26,25 @@
     "c_count": {"xrt_native_array_with_capacity(": 0}
   },
   "capacity_no_owner": {
-    "source_error": ":1:14: error: name is not an initialized value"
+    "source_error": ":1:14: error: E0351: there is no value with this name here: `Array`"
   },
   "capacity_collection_hint": {
-    "source_error": ":1:18: error: name is not an initialized value"
+    "source_error": ":1:18: error: E0351: there is no value with this name here: `Array`"
   },
   "capacity_wrong_owner": {
-    "source_error": ":1:19: error: name is not an initialized value"
+    "source_error": ":1:19: error: E0351: there is no value with this name here: `Array`"
   },
   "capacity_method_type": {
-    "source_error": ":1:31: error: Array static member requires its declared ordinary arguments"
+    "source_error": ":1:31: error: E0355: this Array function takes other arguments"
   },
   "capacity_shadow": {
-    "source_error": ":3:18: error: integer member has no admitted value-operation contract"
+    "source_error": ":3:18: error: E0380: an integer has no such member: `withCapacity`"
   },
   "capacity_mismatch": {
-    "source_error": ":1:36: error: expression cannot satisfy its declared type"
+    "source_error": ":1:36: error: E0352: this value has another type than this place needs"
   },
   "capacity_argument": {
-    "source_error": ":1:44: error: expression cannot satisfy its declared type"
+    "source_error": ":1:44: error: E0352: this value has another type than this place needs"
   },
   "capacity_rune_bool": {
     "exit": 0,
@@ -97,7 +97,7 @@
     "exit": 1,
     "stdout": "",
     "stderr": "",
-    "source_error": ":1:38: error: expression cannot satisfy its declared type"
+    "source_error": ":1:38: error: E0352: this value has another type than this place needs"
   },
   "capacity_zero": {
     "exit": 0,

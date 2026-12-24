@@ -1,2 +1,2 @@
---> 6:32 E0356
-enum field 'Result.Ok.value' has type 'i64', but value has type 'string'
+--> 6:32 E0352
+this value has another type than this place needs

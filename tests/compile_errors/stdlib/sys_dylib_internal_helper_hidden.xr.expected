@@ -1,2 +1,2 @@
---> 4:11
-stdlib module 'sys' has no member '__dylibOpen'
+--> 4:11 E0503
+the module exports nothing with the name `__dylibOpen`

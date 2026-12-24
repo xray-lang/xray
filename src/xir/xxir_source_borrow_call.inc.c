@@ -381,7 +381,7 @@ static bool source_loan_calls(SourceLoanCheck *check) {
                     ++check->stamp;
                     if (source_loan_reaches(check, source_loan_find(check, source_loan_node(check, f, callable)),
                         variable, 0)) return source_loan_fail(check, f, i, XR_XIR_BAD_TYPE,
-                        "E0382: ref argument conflicts with a callable capture of the same mutable root");
+                        "E0382: this ref argument conflicts with a closure that captures the same variable");
                 }
             }
         }

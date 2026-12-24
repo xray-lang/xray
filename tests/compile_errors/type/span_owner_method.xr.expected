@@ -1,2 +1,2 @@
---> 4:7 E0352
-Slice view has no member 'push'
+--> 4:7 E0380
+a value of this type has no such member

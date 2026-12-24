@@ -1,1 +1,1 @@
-9:20: error: ref of class field `Buf.items` may be reached through another path by `fill` via `fill` while it is lent; the run-time identity check this needs is not supported yet
+9:20: error: while the ref to class field `Buf.items` is lent, `fill` may reach the same field in another way; the check at run time that this needs is not supported yet

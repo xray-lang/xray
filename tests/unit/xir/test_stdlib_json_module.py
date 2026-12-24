@@ -50,7 +50,7 @@ def check_fixtures(fixtures):
             vm = proc.run([BINARY, "run", source], cwd=work, timeout=30)
             build = proc.run([BINARY, "build", "--native", source, "-o", image], cwd=work, timeout=30)
             if (vm.timed_out or build.timed_out or vm.returncode != 1 or build.returncode != 1 or
-                    vm.stdout or build.stdout or b"expression cannot satisfy its declared type" not in vm.stderr or
+                    vm.stdout or build.stdout or b"E0352: this value has another type than this place needs" not in vm.stderr or
                     vm.stderr != build.stderr or image.exists()):
                 raise RuntimeError(f"{source.name}: unexpected rejection: {vm!r}, {build!r}")
 

@@ -32,7 +32,7 @@ static bool source_go_target(SourceContext *ctx, SourceNode *node, SourceName **
     SourceGoExprForm go = source_go_expr_form(ctx, node);
     SourceNode *call = go.expr;
     if (go.name || go.linked || go.thread || !call || !source_is_call(ctx, call))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go requires an ordinary direct function call");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go takes a direct call of a function");
     return source_spawn_target(ctx, call, binding, target);
 }
 /* Resolve the evaluated value, never a callable type or a declaration name.
@@ -60,7 +60,7 @@ static bool source_go_value_arguments(SourceContext *ctx, SourceNode *site, Sour
         id=producer.args[0];
     }
     if (producer.op!=XR_XIR_FUNCTION_REF || producer.immediate<0 || (uint64_t)producer.immediate>=ctx->function_count)
-        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go value requires its actual function reference producer");
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"`go` must be given the function that it runs");
     *target=(uint32_t)producer.immediate;
     XrXirFunction function=ctx->functions[*target];
     const XrXirTypeNode *found=xr_xir_callable_signature(&ctx->types,callee.type);
@@ -75,7 +75,7 @@ static bool source_go_value_arguments(SourceContext *ctx, SourceNode *site, Sour
         producer.type_arguments[1]!=ctx->generics[*target].parameter_count)
         return source_fail(ctx,site,XR_XIR_BAD_STRUCTURE,"go reference environment disagrees with its declaration");
     if (signature.flags&XR_XIR_CALLABLE_REST)
-        return source_fail(ctx,site,XR_XIR_UNSUPPORTED,"go rest function values are not yet admitted");
+        return source_fail(ctx,site,XR_XIR_UNSUPPORTED,"`go` cannot start a function value with a rest parameter yet");
     SourceCallStorage storage={0};
     if (!source_call_storage(ctx,producer.type_arguments[1],count,&storage)) return false;
     SourceSubstitution substitution={storage.types,producer.type_arguments[1]};
@@ -117,7 +117,7 @@ static bool source_go_value_arguments(SourceContext *ctx, SourceNode *site, Sour
     if (call) {
         if (!source_call_syntax(ctx,call,&syntax) || !source_call_expand(ctx,call,&syntax,&plan,count-captures)) return false;
         if ((uint32_t)syntax.arg_count!=count-captures)
-            return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go value requires its exact exposed arguments");
+            return source_fail(ctx,site,XR_XIR_BAD_TYPE,"`go` needs all arguments of the function it starts");
         if (!source_call_plan_arguments(ctx,call,&plan,&syntax,NULL)) return false;
     } else if (count!=captures)
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"sys.Thread.spawn body takes no parameters");
@@ -161,14 +161,14 @@ static bool source_spawn_prove(SourceContext *ctx, SourceNode *call, uint32_t fu
         ctx->functions[function].error_type,XR_XIR_CONSTRAINT_SENDABLE);
     char message[sizeof(ctx->diagnostic.message)];
     if (status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&proof,ctx->functions[function].error_type,
-            XR_XIR_CONSTRAINT_SENDABLE,thread ? "a Thread error must be Sendable" : "a Task error must be Sendable",
+            XR_XIR_CONSTRAINT_SENDABLE,thread ? "E0358: a Thread error must be Sendable" : "E0358: a Task error must be Sendable",
             message,sizeof(message)))
         return source_fail(ctx,call,status,message);
     if (status!=XR_XIR_OK)
         return source_fail(ctx,call,status,"Task worker declared error type must satisfy Sendable");
     XrXirProofContext caller={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     status=xr_xir_compile_type_markers_prove(&ctx->compile,&caller,prepared->result,XR_XIR_CONSTRAINT_SENDABLE);
-    const char *lead=thread ? "a Thread result must be Sendable" : "a Task result must be Sendable";
+    const char *lead=thread ? "E0358: a Thread result must be Sendable" : "E0358: a Task result must be Sendable";
     if (status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&caller,prepared->result,XR_XIR_CONSTRAINT_SENDABLE,
             lead,message,sizeof(message)))
         return source_fail(ctx,call,status,message);
@@ -184,7 +184,7 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
     SourceDirectArguments prepared = {0};
     uint32_t function;
     XrXirType error;
-    if (!source_spawn_arguments(ctx,node,call,target,"go argument access mode is not admitted",&function,&prepared) ||
+    if (!source_spawn_arguments(ctx,node,call,target,"`go` cannot pass this argument by `ref`",&function,&prepared) ||
         !source_spawn_prove(ctx,call,function,&prepared,false,&error)) return false;
     bool main_domain = source_go_expr_form(ctx, node).main_domain;
     bool background = source_go_expr_form(ctx, node).background;
@@ -200,7 +200,7 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,
                 "go(background) has no effect in a task scope, which waits for every member");
         if(error!=XR_XIR_NEVER&&scope->mode==XR_SOURCE_SCOPE_ISOLATED)
-            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"isolated scope child error aggregation is not yet admitted");
+            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"a task that can throw cannot start in an isolated scope yet");
         XrXirCallableParameter errors[2]={{scope->child_error,XR_PARAM_READ,0},{error,XR_PARAM_READ,0}};
         if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,
             .parameters=errors,.parameter_count=2},&scope->child_error))return false;
@@ -243,7 +243,7 @@ static bool source_task_invoke(SourceContext *ctx, SourceNode *node, XrXirInstru
 static bool source_task_await_value(SourceContext *ctx, SourceNode *node, SourceValue task, SourceValue *value) {
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, task.type);
     if (!type || type->kind != XR_XIR_TYPE_TASK)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "await requires an admitted Task value");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0364: `await` needs a Task");
     if (xr_xir_type_is_thread(&ctx->types, task.type))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Thread is waited for with join(), not await");
     if (type->result==XR_XIR_UNIT)
@@ -254,7 +254,7 @@ static bool source_task_await_value(SourceContext *ctx, SourceNode *node, Source
 static bool source_task_await(SourceContext *ctx, SourceNode *node, SourceValue *value) {
     SourceAwaitExprForm await = source_await_expr_form(ctx, node);
     if (!await.expr || await.timeout || await.into || await.is_any || await.is_all || await.is_any_success)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "await requires one Task without aggregation or timeout");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0364: `await` takes one Task");
     SourceValue task;
     return source_expression(ctx, await.expr, (SourceExpectedType){0}, &task) &&
         source_task_await_value(ctx,node,task,value);
@@ -273,7 +273,7 @@ static bool source_task_result_type(SourceContext *ctx,XrXirType element,XrXirTy
 static bool source_task_member_reference(SourceContext *ctx,SourceNode *node,
     const XrNativeMemberDeclaration *member) {
     if (!member->id || member->id>3)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Task member identity is not admitted");
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"E0380: a Task has no such member");
     uint32_t slot=member->id-1;
     if (!ctx->task_members[slot]) {
         XrXirSourceType result;
@@ -304,7 +304,7 @@ static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceVa
         (member->operation!=XR_NATIVE_OPERATION_TASK_CANCEL && member->operation!=XR_NATIVE_OPERATION_TASK_POLL &&
          member->operation!=XR_NATIVE_OPERATION_TASK_AWAIT_RESULT) || member->parameter_count ||
         call.arg_count || call.type_arg_count)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task member requires its admitted zero-argument recipe");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this member of Task takes no arguments");
     SourceValue cell,task;
     if (!source_reference_root(ctx,source_member_access_form(ctx, callee).object,&cell)) return false;
     XrXirType type=xr_xir_contents(&ctx->types,cell.type);

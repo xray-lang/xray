@@ -1,1 +1,1 @@
-10:1: error: E0382: ref of module binding `G` conflicts with access by `apply` via `touch`
+10:1: error: E0382: the ref to the module variable `G` conflicts with the call of `apply`, which uses it in `touch`

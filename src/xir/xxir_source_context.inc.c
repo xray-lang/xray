@@ -99,6 +99,12 @@ struct SourceContext {
      * value as its source. */
     uint32_t fresh_iterator;
     XrXirSourceDiagnostic diagnostic;
+    SourceMistakes *mistakes;  /* Of every construction of this program; NULL when the first failure ends it. */
+    uint32_t statement;        /* Tree node of the innermost statement being built, or zero. */
+    uint32_t failed_statement; /* The one that the diagnostic is about. */
+    uint32_t failed_name;      /* The imported name that it is about, when it is about nothing else. */
+    bool follows_mistake;      /* The diagnostic has a cause that is reported already. */
+    const SourceTypeRef *type_reference; /* The innermost written type being resolved. */
     SourceMemory *memory,*retired_arrays;
     SourceName *name_block;
     uint8_t name_used, name_capacity;

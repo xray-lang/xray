@@ -69,7 +69,7 @@ static bool validate_import_specifier(Parser *parser, const char *path) {
     /* Reject .xr extension */
     if (len >= 3 && xr_parser_compare_string(parser, path + len - 3, ".xr") == 0) {
         do {
-            xr_parser_error(parser, "do not include '.xr' extension in import path");
+            xr_parser_error_at_previous(parser, "do not include '.xr' extension in import path");
             if (!xr_parser_healthy(parser)) return false;
         } while (0);
         return false;
@@ -78,7 +78,7 @@ static bool validate_import_specifier(Parser *parser, const char *path) {
     /* Reject trailing slash */
     if (len > 0 && xr_parser_read_byte(parser, path + len - 1) == '/') {
         do {
-            xr_parser_error(parser, "do not include trailing '/' in import path");
+            xr_parser_error_at_previous(parser, "do not include trailing '/' in import path");
             if (!xr_parser_healthy(parser)) return false;
         } while (0);
         return false;
@@ -87,7 +87,7 @@ static bool validate_import_specifier(Parser *parser, const char *path) {
     /* Reject explicit /index suffix */
     if (len >= 6 && xr_parser_compare_string(parser, path + len - 6, "/index") == 0) {
         do {
-            xr_parser_error(parser, "do not specify 'index' explicitly in import path");
+            xr_parser_error_at_previous(parser, "do not specify 'index' explicitly in import path");
             if (!xr_parser_healthy(parser)) return false;
         } while (0);
         return false;
@@ -98,7 +98,7 @@ static bool validate_import_specifier(Parser *parser, const char *path) {
         (len >= 2 && xr_parser_read_byte(parser, path + 1) == ':') ||
         (len >= 3 && xr_parser_read_byte(parser, path + 2) == ':')) {
         do {
-            xr_parser_error(parser, "absolute paths are not supported in imports");
+            xr_parser_error_at_previous(parser, "absolute paths are not supported in imports");
             if (!xr_parser_healthy(parser)) return false;
         } while (0);
         return false;
@@ -114,7 +114,7 @@ static bool validate_import_specifier(Parser *parser, const char *path) {
                  "('owner/%s'); write a module name without quotes: import %s",
                  path, path, path);
         do {
-            xr_parser_error(parser, msg);
+            xr_parser_error_at_previous(parser, msg);
             if (!xr_parser_healthy(parser)) return false;
         } while (0);
         return false;

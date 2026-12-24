@@ -1,2 +1,2 @@
---> 3:42
-type 'string' is not assignable to parameter type 'Array<u8>'
+--> 3:42 E0352
+this value has another type than this place needs

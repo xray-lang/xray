@@ -1,2 +1,2 @@
---> 2:1 E0353
-Cannot assign through read parameter 'data'
+--> 2:5 E0353
+only a `var`, or a field or element of one, can be changed here

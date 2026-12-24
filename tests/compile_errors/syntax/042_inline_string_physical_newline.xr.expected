@@ -1,2 +1,2 @@
 --> 1:12
-inline quoted literal cannot contain a physical newline
+a quoted string must end on the line where it starts

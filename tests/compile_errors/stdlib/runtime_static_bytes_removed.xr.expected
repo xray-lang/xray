@@ -1,4 +1,3 @@
-# runtime.staticBytes() no longer exists. The frontend rejects an unknown member
-# of a whole-module import at the import itself, hence the import position.
---> 5:1
-import requires an exported declaration
+# runtime.staticBytes() no longer exists.
+--> 7:15 E0503
+the module exports nothing with the name `staticBytes`

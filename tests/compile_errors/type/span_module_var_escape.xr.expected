@@ -1,3 +1,2 @@
---> 2:1 E0383
-misplaced 2:23
+--> 2:23 E0383
 cannot store Slice view in module-level binding

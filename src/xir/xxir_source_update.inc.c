@@ -34,13 +34,15 @@ static bool source_member_place(SourceContext *ctx, SourceNode *node, SourceNode
             .type=member->place.type,.base=member->place.id},&identity)||
             !source_hir_place_emitted(ctx,&identity,&member->place,ctx->bodies[ctx->function].count)||
             !source_struct_field(ctx,node,member->place.type,name,access,&member->field,&member->type)||
+            !source_changed_field_imported(ctx,node,member->place.type)||
             !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_MEMBER,.parent=identity.place,
                 .type=member->type,.field=member->field,.access=access},&field)||
             !source_hir_place_emitted(ctx,&field,NULL,ctx->bodies[ctx->function].count))return false;
         member->typed=field.place;member->type=field.type;return true;
     }
     if (!source_value_place(ctx,object,&member->place) ||
-        !source_struct_field(ctx,node,member->place.type,name,access,&member->field,&member->type)) return false;
+        !source_struct_field(ctx,node,member->place.type,name,access,&member->field,&member->type) ||
+        !source_changed_field_imported(ctx,node,member->place.type)) return false;
     XrXirTypedPlaceAction field;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_FIELD,.parent=member->place.place,
         .type=member->type,.field=member->field,.access=access},&field))return false;
@@ -91,7 +93,7 @@ static bool source_compound(SourceContext *ctx, SourceNode *node, SourceValue *v
     if (!assignment.name) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "compound assignment requires a target");
     if (assignment.object) return source_member_compound(ctx, node, assignment.operation, value);
     SourceName *symbol = visible_name(ctx, assignment.name);
-    if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"compound assignment requires a mutable binding");
+    if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0351: there is no value with this name here");
     XrXirTypedBindingAction qualification;
     if(!source_hir_binding_use(ctx,node,symbol,XR_XIR_TYPED_BINDING_COMPOUND,(SourceValue){0},&qualification)||
         !source_hir_binding_emitted(ctx,&qualification,NULL,ctx->bodies[ctx->function].count))return false;

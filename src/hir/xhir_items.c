@@ -191,7 +191,7 @@ XrCompileResourceStatus xr_hir_items_reserve(XrHirItems *h,const XrHirItemSpec *
         const HirItem *old=&h->items[previous];
         XrFrontendLabel label={"first declaration is here",xr_frontend_report_location(h->report,source,old->line,old->column,spec->name)};
         s=xr_frontend_report_add(h->report,302,spec->kind==XR_HIR_ITEM_PARAMETER?
-            "duplicate parameter name":"duplicate declaration name",
+            "duplicate parameter name":"E0302: this name is declared twice",
             xr_frontend_report_location(h->report,source,spec->line,spec->column,spec->name),&label,1);
         if (s != XR_COMPILE_RESOURCE_OK)
             return s;

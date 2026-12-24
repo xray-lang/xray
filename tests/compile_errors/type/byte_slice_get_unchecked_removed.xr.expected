@@ -1,2 +1,2 @@
---> 2:26 E0352
-Slice view has no member 'getUnchecked'
+--> 2:26 E0380
+a value of this type has no such member

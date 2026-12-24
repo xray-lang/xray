@@ -28,7 +28,7 @@ def main():
         for name, text, reason in fixture_rows(FIXTURE, 'cast_refusals'):
             case.refuse(name, text, reason)
         case.refuse('numeric-as', ROOT/'tests/regression/03_operators/0006_as_numeric_cast.xr',
-                    'numeric cast requires a concrete nonnullable numeric target')
+                    'E0352: `as` converts only to a number type that is not nullable, or to string')
         for name, text in fixture_rows(FIXTURE, 'cast_panics'):
             case.accept('panic-'+name, text, b'', panic=b'E0422: numeric conversion is out of range')
 

@@ -61,14 +61,14 @@ def main():
         }.items():
             source = work / f"{name}.xr"
             source.write_bytes(hierarchy + expression + b'\n')
-            exercise(source, denial=b'expression cannot satisfy its declared type')
+            exercise(source, denial=b'E0352: this value has another type than this place needs')
         source = work / "moving.xr"
         source.write_bytes(hierarchy + b'fn wide(){var x=Leaf()\nx.n=7\nvar y:Root?=move x\nprint(y!.n)}\nwide()\n')
         exercise(source, b"7\n")
         source = work / "interface.xr"
         source.write_bytes(b'interface Marker{bit()->i64}\nclass Leaf implements Marker{bit()->i64{return 1}}\n'
                            b'var bad:Marker?=Leaf()\n')
-        exercise(source, denial=b'name does not resolve to an admitted nominal type')
+        exercise(source, denial=b'an interface cannot be the type of a value yet; use it as a constraint')
 
         # Two children must reuse the same stage and a fresh set of owned
         # fields per instance. The inherited Record has no implicit zero value.
@@ -103,9 +103,9 @@ def main():
             "final_base": (b'final class Base{}', b"class 'Base' is final and cannot be extended"),
             "throwing": (b'enum Failure{Bad}\nclass Base{init() throws(Failure){throw Failure.Bad}}',
                          b'a constructor that declares errors cannot be inherited yet'),
-            "private": (b'class Base{private init(){}}', b'parent constructor is not publicly callable'),
-            "argument": (b'class Base{init(n:i64){}}', b'requires a zero-parameter parent constructor'),
-            "missing": (b'class Item{}\nclass Base{child:Item}', b'no available constructor'),
+            "private": (b'class Base{private init(){}}', b'E0377: the constructor of the base class is not public'),
+            "argument": (b'class Base{init(n:i64){}}', b'the constructor of the base class takes parameters, so this class needs its own constructor'),
+            "missing": (b'class Item{}\nclass Base{child:Item}', b'this class cannot be constructed: a field has no default value'),
             "hidden": (b'class Base{private n:i64=2}', b'a class with non-public fields cannot be extended yet'),
             "fallible": (b'enum Failure{Bad}\nfn fail() throws(Failure)->i64{throw Failure.Bad}\n'
                          b'class Base{n:i64=fail()}', b'a field default of a class that extends or is extended cannot throw yet'),
@@ -128,8 +128,8 @@ def main():
         # A branch behind it keeps to the rules of any constructor.
         base = b'class Base{const n:i64\ninit(){this.n=1}}\n'
         for name, body, denial in (
-                ("unset", b'if(k){this.m=2}', b'read requires storage initialized on every incoming path'),
-                ("early", b'if(k){return}\nthis.m=2', b'read requires storage initialized on every incoming path'),
+                ("unset", b'if(k){this.m=2}', b'this variable may be read before it has a value'),
+                ("early", b'if(k){return}\nthis.m=2', b'this variable may be read before it has a value'),
                 ("twice", b'this.m=2\nif(k){this.n=3}', b'write may overwrite already initialized const storage')):
             source = work / f"branch_{name}.xr"
             source.write_bytes(base + b'class Child extends Base{m:i64\ninit(k:bool){super()\n' + body +
@@ -139,7 +139,7 @@ def main():
         # A compound assignment reads the field that it writes.
         source = work / "unread.xr"
         source.write_bytes(base + b'class Child extends Base{k:i64\ninit(){super()\nthis.k+=1}}\nprint(Child().k)\n')
-        exercise(source, denial=b'read requires storage initialized on every incoming path')
+        exercise(source, denial=b'this variable may be read before it has a value')
 
 
 if __name__ == "__main__":

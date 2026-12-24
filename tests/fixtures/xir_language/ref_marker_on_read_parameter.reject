@@ -1,1 +1,1 @@
-direct call arguments must use the declared READ contract
+E0356: this parameter only reads its argument: pass it without `ref` or `move`

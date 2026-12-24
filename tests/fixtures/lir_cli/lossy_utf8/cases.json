@@ -5,9 +5,9 @@
     "stderr": ""
   },
   "wrong_family": {
-    "source_error": ":3:0: error: view element differs from its exact root element"
+    "source_error": ":3:39: error: the view has another element type than the value it borrows from"
   },
   "wrong_arity": {
-    "source_error": ":1:14: error: lossy UTF-8 conversion requires its canonical static signature"
+    "source_error": ":1:14: error: `fromUtf8Lossy` takes one Slice<u8>"
   }
 }

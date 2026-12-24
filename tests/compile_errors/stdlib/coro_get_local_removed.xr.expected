@@ -1,2 +1,2 @@
---> 1:12 E0350
-stdlib module 'Coro' has no member 'getLocal'
+--> 1:7 E0351
+there is no value with this name here

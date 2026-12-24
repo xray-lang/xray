@@ -1,2 +1,2 @@
---> 2:12 E0354
-union type 'Array<u8> | Array<i64>' has no member 'appendFrom'
+--> 2:12 E0380
+a value of this type has no such member

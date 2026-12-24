@@ -1,2 +1,2 @@
---> 2:12 E0356
-Argument 1: type 'i64' is not assignable to parameter type 'rune'
+--> 2:12 E0352
+this value has another type than this place needs

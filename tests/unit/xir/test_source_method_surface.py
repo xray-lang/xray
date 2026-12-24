@@ -38,7 +38,7 @@ def main():
         exe=out/('methods.exe' if os.name=='nt' else 'methods');r=run('build',[a.binary,'build',source,'-o',exe]);assert r[0]==0 and not r[2] and exe.is_file(),(r,out)
         r=run('native',[exe]);assert r==(0,EXPECTED,b''),(r,out)
     source=out/'no-implicit-call.xr';source.write_bytes(b'class M {init(){} read()->i64{return 7}}\nvar m=M()\nvar result:i64=m.read\n')
-    r=run('no-implicit-call',[a.binary,'check',source]);assert r[0]==1 and not r[1] and b':3:18: error: expression cannot satisfy its declared type' in r[2],(r,out)
+    r=run('no-implicit-call',[a.binary,'check',source]);assert r[0]==1 and not r[1] and b':3:18: error: E0352: this value has another type than this place needs' in r[2],(r,out)
     print('ordinary explicit methods/public fields/no implicit getter'+('/native' if a.native else '')+' PASS '+str(out))
 
 if __name__=='__main__':main()

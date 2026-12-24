@@ -1,0 +1,9 @@
+struct Point { x: i64 }
+fn read() -> i64 {
+    const point = Pont{x: 1}
+    const twice = point.x * 2
+    if (twice > 1) { return twice }
+    return point.x
+}
+fn other() -> string { return 1 }
+print(read())

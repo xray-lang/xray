@@ -53,7 +53,7 @@ static void check_encode_identity(const XrXirSourceRequest *request) {
         NULL, XR_XIR_BAD_TYPE, "E0331");
     check_borrowed_reason(request,
         "fn missing() -> EncodeError { return EncodeError.NonFiniteNumber }\n", NULL,
-        XR_XIR_BAD_TYPE, "name does not resolve to an admitted nominal type");
+        XR_XIR_BAD_TYPE, "E0351: there is no type with this name here");
 }
 
 static const char with_rest_use[] =
@@ -69,17 +69,17 @@ static void check_with_rest_identity(const XrXirSourceRequest *request) {
         "const known: i64 = constructed.value\n", NULL, XR_XIR_OK);
     check_borrowed_reason(request,
         "class JSON {}\nconst wrong = JSON.WithRest<i64>{value: 4, rest: {}}\n",
-        NULL, XR_XIR_BAD_TYPE, "struct literal requires an admitted nominal declaration");
+        NULL, XR_XIR_BAD_TYPE, "E0352: a struct literal needs the name of a struct");
     check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest<i64, string>) {}\n", NULL,
-        XR_XIR_BAD_TYPE, "nominal type requires its exact explicit arguments");
+        XR_XIR_BAD_TYPE, "E0357: this type takes another number of type arguments");
     check_borrowed_reason(request, "fn wrong(parts: JSON.WithRest) {}\n", NULL,
-        XR_XIR_BAD_TYPE, "nominal type requires explicit arguments");
+        XR_XIR_BAD_TYPE, "E0357: this generic type needs its type arguments here");
     check_borrowed_reason(request,
         "struct WithRest<T> { value: T }\n"
         "fn wrong(parts: JSON.WithRest<i64>) -> WithRest<i64> { return parts }\n",
         NULL, XR_XIR_BAD_TYPE, NULL);
     check_borrowed_reason(request, "class JSON {}\nfn wrong(parts: JSON.WithRest<i64>) {}\n",
-        NULL, XR_XIR_BAD_TYPE, "name does not resolve to an admitted nominal type");
+        NULL, XR_XIR_BAD_TYPE, "E0351: there is no type with this name here");
 }
 
 static void check_generation(XrXirSourceGenerations *history, const char *source, XrXirStatus expected) {

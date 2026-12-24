@@ -105,9 +105,6 @@ EXEMPT = {
     "E0311": "dead: bytecode-compiler capacity limit, nothing checks it today",
     # -- Static type errors, superseded wholesale by the analyzer's own codes.
     "E0321": "dead: superseded by the analyzer's E0354",
-    "E0322": "dead: superseded by the analyzer's E0352",
-    "E0323": "dead: superseded by the analyzer's E0352",
-    "E0324": "dead: superseded by the analyzer's E0352/E0356",
     # -- Runtime (E04xx): thrown once the program is already running.
     "E0400": "runtime: src/vm/xvm_parallel_ops.c:274, src/coro/xthread_obj.c:498",
     "E0401": "runtime: src/vm/xvm_props.c:96",
@@ -149,9 +146,6 @@ EXEMPT = {
     "E0476": "dead: no regex emission point anywhere in the repository",
     "E0480": "dead: the HTTP/2 module is source-owned and has no module-specific native binding",
     # -- Module (E05xx).
-    "E0501": "dead: module resolution reports E0502 or E0504 instead",
-    "E0502": "runtime: src/vm/xvm_dispatch_module.inc.c:45",
-    "E0503": "runtime: src/vm/xvm_props.c:118",
     "E0505": "runtime: XR_ERR_MOD_UNINITIALIZED in src/runtime/native/xnative_values.c, reached from generated C and the register VM; pinned on both backends by tests/cli/run_lir_module_state.py",
     # -- IO (E06xx): the whole section is unused, except one misuse.
     "E0601": "runtime: the only emission points are bigint allocation failures in "

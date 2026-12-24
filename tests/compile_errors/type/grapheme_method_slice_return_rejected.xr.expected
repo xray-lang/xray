@@ -1,2 +1,2 @@
---> 8:5 E0384
-method 'graphemes' contains a borrowed Slice in a non-direct return type
+--> 8:20 E0383
+a view cannot be stored in another value, because it only borrows its data

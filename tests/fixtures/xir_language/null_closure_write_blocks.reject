@@ -1,1 +1,1 @@
-receiver may be null
+E0379: this value may be null: check it for null, unwrap it with !, or use ?.

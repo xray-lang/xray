@@ -1,2 +1,2 @@
---> 5:17 E0382
-cannot mutate owner 'bytes' while Slice view 'view' is active (OWN-E-LIVE-LOAN); end its scope before moving the owner
+--> 5:9 E0382
+this use conflicts with a view, a reference or a capture that is still in use

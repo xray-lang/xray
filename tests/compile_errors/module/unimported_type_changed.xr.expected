@@ -1,0 +1,11 @@
+--> 7:1
+changing a field requires importing the module that declares its type
+
+--> 9:1
+changing a field requires importing the module that declares its type
+
+--> 10:15
+method requires importing the module that declares its receiver type
+
+--> 11:14 E0351
+there is no type with this name here

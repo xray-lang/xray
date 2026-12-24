@@ -82,7 +82,7 @@ static SourceName *source_member_name(SourceContext *ctx,SourceName *owner,Sourc
 }
 static SourceName *add_name(SourceContext *ctx, SourceName **head, const char *name, SourceNode *node) {
     if (!name || !*name || find_name(ctx, *head, name)) {
-        source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate or empty declaration name");
+        source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0302: this name is declared twice");
         return NULL;
     }
     return source_name_bind(ctx, head, name, node, 0);
@@ -108,12 +108,13 @@ static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const ch
         source_fail(ctx, node, status == XR_COMPILE_RESOURCE_MEMORY_LIMIT ? XR_XIR_MEMORY_LIMIT :
             status == XR_COMPILE_RESOURCE_OUT_OF_MEMORY ? XR_XIR_OUT_OF_MEMORY :
             status == XR_COMPILE_RESOURCE_OVERFLOW ? XR_XIR_OVERFLOW : XR_XIR_BAD_STRUCTURE,
-            "duplicate or empty declaration name");
+            "E0302: this name is declared twice");
         return NULL;
     }
     return source_name_bind(ctx, head, name, node, item + 1);
 }
 static bool source_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type);
+static bool source_growth_explain(SourceContext *ctx);
 static bool source_nominal_type(SourceContext *ctx, const char *name, XrXirType *type);
 static SourceName *source_nominal_name(SourceContext *ctx, const char *name);
 static bool source_error_type_ref(SourceContext *ctx,SourceTypeRef *ref,XrXirType *output);
@@ -142,6 +143,40 @@ static bool source_type_index(SourceContext *ctx) {
     }
     return true;
 }
+static bool source_type_is_view(const SourceContext *ctx, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
+    if (node && node->kind == XR_XIR_TYPE_NULLABLE) node = xr_xir_type_node(&ctx->types, node->element);
+    return node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE);
+}
+static bool source_type_has_view(const SourceContext *ctx, XrXirType type) {
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
+    if (!node || node->kind != XR_XIR_TYPE_TUPLE) return source_type_is_view(ctx, type);
+    for (uint32_t p = 0; p < node->parameter_count; ++p)
+        if (source_type_is_view(ctx, node->parameters[p].type)) return true;
+    return false;
+}
+#define SOURCE_VIEW_STORED "E0383: a view cannot be stored in another value, because it only borrows its data"
+/* The checker refuses these types without a place. Here the place is known. A
+ * view that hides deeper is still left to it. */
+static bool source_type_keeps_no_view(SourceContext *ctx, const XrXirTypeNode *node) {
+    if (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_NULLABLE || node->kind == XR_XIR_TYPE_SLICE ||
+        node->kind == XR_XIR_TYPE_MUT_SLICE) return true;
+    if (node->kind != XR_XIR_TYPE_CALLABLE) {
+        bool stored = node->kind != XR_XIR_TYPE_NOMINAL &&
+            (source_type_has_view(ctx, node->element) || source_type_has_view(ctx, node->result));
+        for (uint32_t a = 0; !stored && node->kind == XR_XIR_TYPE_NOMINAL && a < node->nominal.argument_count; ++a)
+            stored = source_type_has_view(ctx, node->nominal.arguments[a]);
+        return !stored || source_fail(ctx, NULL, XR_XIR_BAD_TYPE,
+            SOURCE_VIEW_STORED);
+    }
+    if (!source_type_has_view(ctx, node->result)) return true;
+    uint32_t sources = 0;
+    for (uint32_t p = 0; p < node->parameter_count; ++p)
+        if (node->parameters[p].mode == XR_PARAM_REF || source_type_has_view(ctx, node->parameters[p].type)) ++sources;
+    return sources == 1 || source_fail(ctx, NULL, XR_XIR_BAD_TYPE, sources ?
+        "E0384: the result is a view, and more than one parameter can be what it borrows from" :
+        "E0384: the result is a view, and no parameter is a view or a ref that it can borrow from");
+}
 static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXirType *type) {
     uint32_t span = xr_xir_type_span(&ctx->types,
         node.kind == XR_XIR_TYPE_CALLABLE ? node.result : node.element);
@@ -169,9 +204,11 @@ static bool source_intern_type_raw(SourceContext *ctx, XrXirTypeNode node, XrXir
     if (ctx->diagnostic.status != XR_XIR_OK || !source_type_index(ctx)) return false;
     uint32_t known = *source_type_slot(ctx, &node);
     if (known) { *type = (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + known - 1); return true; }
+    if (!source_type_keeps_no_view(ctx, &node)) return false;
     const uint32_t limit = XR_XIR_CONSTRUCTED_TYPE_LIMIT - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (ctx->types.count == limit)
-        return source_fail(ctx, NULL, XR_XIR_BUDGET, "constructed type identity budget exhausted");
+        return !source_growth_explain(ctx) &&
+            source_fail(ctx, NULL, XR_XIR_BUDGET, "the program uses more types than the compiler can keep apart");
     if (ctx->types.count == ctx->type_capacity) {
         uint32_t capacity = ctx->type_capacity ? ctx->type_capacity * 2 : 8;
         if (capacity > limit) capacity = limit;
@@ -212,7 +249,7 @@ static bool source_intern_type(SourceContext *ctx, XrXirTypeNode node, XrXirType
                 message="E0352: data union members have an inheritance relation; declare their common ancestor type instead";
                 break;
             case XR_XIR_DATA_UNION_MEMBER_NOT_CLOSED:
-                message="E0352: a data union member must be a stored value; views, callables, Cells and runtime handles are not admitted as members";
+                message="E0352: a member of a data union must be a stored value; a view, a function value or a handle cannot be one";
                 break;
             default:
                 message="data union normalization failed";
@@ -254,7 +291,7 @@ static bool source_intern_type(SourceContext *ctx, XrXirTypeNode node, XrXirType
 static bool source_signature(SourceContext *ctx, const XrXirCallableParameter *parameters,
     uint32_t count, XrXirType result, XrXirType error_type, XrXirType *type) {
     if (error_type==XR_XIR_UNIT)
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"callable error contract is not ready");
+        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"what this function throws is not known here yet");
     return source_intern_type(ctx, (XrXirTypeNode) {XR_XIR_TYPE_CALLABLE, error_type,
         parameters, count, result, XR_XIR_CALLABLE_ROOT_UNRESOLVED, 0, {0}}, type);
 }
@@ -285,14 +322,14 @@ static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
         if (function >= ctx->first_closure || identity->native_callable || identity->nominal_owner ||
             !ctx->bodies[function].node || source_item(ctx, ctx->bodies[function].node) != XR_HIR_DEF_FUNCTION ||
             source_function_decl_form(ctx, ctx->bodies[function].node).is_extern)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "CFn requires a module-level noncapturing function declaration");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a CFn value is a function that a module declares, so it captures nothing");
         if (!actual || actual->element != XR_XIR_NEVER || actual->result != context->result ||
             actual->parameter_count != context->parameter_count || (actual->flags & XR_XIR_CALLABLE_REST))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "CFn requires an exact nonthrowing function signature");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a CFn needs a function with its signature that cannot throw");
         for (uint32_t p = 0; p < actual->parameter_count; ++p)
             if (actual->parameters[p].type != context->parameters[p].type ||
                 actual->parameters[p].mode != context->parameters[p].mode)
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "CFn requires an exact nonthrowing function signature");
+                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a CFn needs a function with its signature that cannot throw");
         XrXirTypeNode signature = *actual;
         signature.flags = (signature.flags & ~XR_XIR_CALLABLE_ROOT_MASK) |
             XR_XIR_CALLABLE_C_ABI | XR_XIR_CALLABLE_NO_SUSPEND |
@@ -309,7 +346,7 @@ static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
         const uint32_t required = identity->nominal_owner ? XR_XIR_FUNCTION_NO_SUSPEND :
             XR_XIR_FUNCTION_DECLARED_NO_SUSPEND;
         if (!(identity->promises & required))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "qualified reference requires an explicit target promise");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this function does not declare the promise its use here needs");
     }
     return source_authentic_reference_context(ctx, context, no_suspend, type);
 }
@@ -322,7 +359,7 @@ static bool source_ref_parameter_type(SourceContext *ctx, const SourceParameter 
     const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, element);
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
         if (ctx->diagnostic.status == XR_XIR_OK) {
-            source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "ref parameter storage does not support a borrowed slice");
+            source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "a ref parameter cannot be a Slice or a MutSlice");
             ctx->diagnostic.line = source_parameter_form(ctx, parameter).line;
             ctx->diagnostic.column = source_parameter_form(ctx, parameter).column;
         }

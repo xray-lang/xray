@@ -38,7 +38,7 @@ static bool closure_parameters(SourceContext *ctx, SourceNode *node, const Sourc
             /* The call around it told the tree what it passes, though not what it wants back. */
             if (!source_tree_type(ctx, source_definition(ctx, param)->value, 0, &type))
                 return source_fail_at(ctx, source_parameter_form(ctx, param).line, source_parameter_form(ctx, param).column,
-                    XR_XIR_BAD_TYPE, "the program does not tell the type of this parameter; write it");
+                    XR_XIR_BAD_TYPE, "E0365: the program does not tell the type of this parameter; write it");
         } else {
             type = context->parameters[i].type;
             if (by_reference) type = xr_xir_cell_element(&ctx->types, type);

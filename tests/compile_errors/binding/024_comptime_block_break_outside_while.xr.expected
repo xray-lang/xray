@@ -1,2 +1,2 @@
---> 2:1 E0352
-comptime break can only be used inside comptime loop
+--> 2:5 E0304
+there is no loop around this `break`

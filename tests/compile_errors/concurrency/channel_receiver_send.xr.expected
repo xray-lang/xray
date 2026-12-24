@@ -1,2 +1,2 @@
 --> 2:4
-sending requires a Sender endpoint
+only a Sender can be sent to

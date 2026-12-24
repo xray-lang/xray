@@ -1,1 +1,1 @@
-9:26: error: ref of class field `Holder.value` may be reached through another path by `illegal` via `write` while it is lent; the run-time identity check this needs is not supported yet
+9:26: error: while the ref to class field `Holder.value` is lent, `illegal` may reach the same field in another way, in `write`; the check at run time that this needs is not supported yet

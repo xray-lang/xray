@@ -60,8 +60,8 @@ static void relations(void) {
         CHECK(node.kind==XR_XIR_TYPED_NULLABLE_IDENTITY && node.result==nonnull[i]);
         input.role=XR_XIR_TYPED_NULLABLE_COALESCE;node=checked(&context,input,nonnull[i]);CHECK(node.kind==XR_XIR_TYPED_NULLABLE_IDENTITY && node.result==nonnull[i]);
         const XrXirTypedNullableRole rejected[]={XR_XIR_TYPED_NULLABLE_NULL,XR_XIR_TYPED_NULLABLE_EQUAL_NULL,XR_XIR_TYPED_NULLABLE_UNEQUAL_NULL,XR_XIR_TYPED_NULLABLE_UNWRAP};
-        const char *messages[]={"null requires an exact nullable context","comparison with null requires a nullable operand",
-            "comparison with null requires a nullable operand","unwrap requires a nullable operand"};
+        const char *messages[]={"E0352: `null` needs a place whose type can be null","E0352: only a nullable value can be compared with null",
+            "E0352: only a nullable value can be compared with null","`!` needs a nullable value"};
         for(unsigned r=0;r<4;++r) {
             input.role=rejected[r];input.expected=nonnull[i];input.has_expected=true;
             XrXirTypedNullablePlan output;memset(&output,0xa5,sizeof(output));XrXirTypedNullablePlan before=output;const char *reason=NULL;

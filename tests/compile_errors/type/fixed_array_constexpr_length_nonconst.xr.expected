@@ -1,2 +1,2 @@
 --> 2:15 E0352
-fixed array length must be a compile-time integer expression
+fixed array length must be a constant integer from 1 to 65535

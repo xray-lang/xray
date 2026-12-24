@@ -15,7 +15,7 @@ XR_FUNC XrXirStatus xr_xir_typed_nominal_view(const XrXirTypes *types,XrXirType 
     XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);const XrXirNominalTable *table=types->nominals;
     if(!node||node->kind!=XR_XIR_TYPE_NOMINAL||!table||node->nominal.declaration>=table->count)
-        return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"nominal value requires an admitted declaration");
+        return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"a value of this type cannot be built here");
     uint32_t d=node->nominal.declaration;XrXirTypedNominalView view={.owner=types,.type=type,.declaration=d,.argument_count=node->nominal.argument_count};
     uint32_t arity;
     if(table->declarations) {
@@ -544,7 +544,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_construct(XrXirTypedBody *body,con
         body_nominal_origin(body,input->scope,input->origin)!=XR_XIR_OK||(input->count&&!input->values))return XR_XIR_BAD_STRUCTURE;
     uint32_t begin=0,count=0;XrXirStatus status=body_nominal_payload(&info,input->variant,&begin,&count);
     if(status!=XR_XIR_OK)return status;
-    if(count!=input->count)return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"nominal construction requires its complete ordered fields");
+    if(count!=input->count)return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"the number of values differs from the number of fields");
     uint32_t physical=count;
     for(uint32_t f=0;f<count;++f) {
         if(!(f%64)){status=body_poll(control);if(status!=XR_XIR_OK)return status;}
@@ -558,7 +558,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_construct(XrXirTypedBody *body,con
             (xr_xir_task_result_type_info(body->types,info.type,&result)&&input->variant==XR_XIR_TASK_RESULT_SUCCESS&&result.element==XR_XIR_UNIT);
         if (!unit)
             return body_nominal_failure(reason, XR_XIR_BAD_TYPE,
-                                        "Unit payload requires an admitted native value variant");
+                                        "this enum variant cannot carry `()`");
         physical = 0;
     }
     XrXirTypedNominalValue *values=NULL;status=body_nominal_allocate(body,(size_t)physical*sizeof(*values),control,(void **)&values);
@@ -576,7 +576,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_get(XrXirTypedBody *body,const XrX
     XrCompileRequestControl *control,XrXirTypedNominalAction *out,const char **reason) {
     XrXirTypedNominalInfo info={0};
     if(!input||!out||!body_nominal_pool(body,input->pool,control)||!xr_xir_typed_body_nominal_info(body,input->shape,&info)||input->type!=info.type||
-        input->receiver==UINT32_MAX||body_nominal_origin(body,input->scope,input->origin)!=XR_XIR_OK)return XR_XIR_BAD_STRUCTURE;
+        body_nominal_origin(body,input->scope,input->origin)!=XR_XIR_OK)return XR_XIR_BAD_STRUCTURE;
     uint32_t begin=0,count=0;XrXirStatus status=body_nominal_payload(&info,input->variant,&begin,&count);
     if(status!=XR_XIR_OK||input->field>=count)return status!=XR_XIR_OK?status:XR_XIR_BAD_STRUCTURE;
     XrXirTypedNominalField field={0};status=xr_xir_typed_body_nominal_field(body,input->shape,input->pool,begin+input->field,&field,reason);
@@ -612,7 +612,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_helper(XrXirTypedBody *body,const 
     uint32_t function=defaults.fields[input->field];
     uint32_t owner=((HirBodyScope *)body->scopes.items)[input->scope.index].nominal_owner;
     if(owner!=info.declaration+1&&(info.fields[input->field].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))
-        return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"omitted field requires an accessible declaration default");
+        return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0381: this literal must also give the fields that have no default value");
     XrXirTypedNominalField field={0};XrXirStatus status=xr_xir_typed_body_nominal_field(body,input->shape,input->pool,input->field,&field,reason);
     if (status != XR_XIR_OK)
         return status;
@@ -622,7 +622,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_helper(XrXirTypedBody *body,const 
     if (declaration->field_origins[input->field] ||
         (declaration->foreign_fields && declaration->foreign_fields[input->field])) return XR_XIR_BAD_STRUCTURE;
     if (info.kind != XR_XIR_NOMINAL_STRUCT || !xr_xir_type_is_nullable(body->types, field.type))
-        return body_nominal_failure(reason, XR_XIR_BAD_TYPE, "omitted field requires an accessible declaration default");
+        return body_nominal_failure(reason, XR_XIR_BAD_TYPE, "E0381: this literal must also give the fields that have no default value");
 
     /* A missing nullable field produces None at its instantiated field type.
      * Bind that exact producer to the field just like a declaration default. */
@@ -651,7 +651,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_default(XrXirTypedBody *body,const
         XrXirTypedNominalInfo info={0};XrXirTypedNominalDefaults defaults={0};
         if(!xr_xir_typed_body_nominal_info(body,input->shape,&info)||info.type!=type||
             !xr_xir_typed_body_nominal_defaults(body,info.declaration,&defaults)||!defaults.implicit_initializer||!xr_xir_typed_body_nominal_defaultable(body,type))
-            return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"type has no admitted default initializer");
+            return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0352: a value of this type has no default: give the first value");
         XrXirTypedNominalUseInput helper=*input;helper.field=UINT32_MAX;
         return body_nominal_helper_use(body,&helper,defaults.implicit_initializer,type,control,out,reason);
     }
@@ -666,15 +666,14 @@ static XrXirStatus body_nominal_plan_admit(const XrXirTypedBody *body,const XrXi
     if(input->kind!=XR_XIR_TYPED_NOMINAL_STRUCT_LITERAL&&input->kind!=XR_XIR_TYPED_NOMINAL_ENUM_LITERAL)return XR_XIR_BAD_STRUCTURE;
     if(input->kind==XR_XIR_TYPED_NOMINAL_ENUM_LITERAL&&input->application_pending)return XR_XIR_BAD_STRUCTURE;
     if(input->kind==XR_XIR_TYPED_NOMINAL_STRUCT_LITERAL) {
-        if(info->kind!=XR_XIR_NOMINAL_STRUCT)return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"struct literal requires an admitted nominal declaration");
+        if(info->kind!=XR_XIR_NOMINAL_STRUCT)return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0352: a struct literal needs the name of a struct");
         if(input->application_pending)return XR_XIR_OK;
         if((info->flags&XR_XIR_NOMINAL_MODULE_LITERAL)&&input->origin.module!=info->module)
-            return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"struct literal with init is restricted to its declaring module");
-        if(input->count>info->count)return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"struct literal has too many fields");
+            return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"a struct with `init` can only be written as a literal in its own module");
     } else {
         if(info->kind!=XR_XIR_NOMINAL_ENUM||input->variant>=info->variant_count)return XR_XIR_BAD_STRUCTURE;
         uint32_t count=info->variants[input->variant].field_count;
-        if(input->count!=count||(!count&&input->provided))return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"enum variant requires exactly its declared named payload");
+        if(input->count!=count||(!count&&input->provided))return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0355: the variant takes exactly the named values it declares");
     }
     return body_nominal_origin(body,input->scope,input->origin);
 }
@@ -717,7 +716,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_find(const XrXirTypedBody *body,Xr
             return XR_XIR_OK;
         }
     }
-    return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"unknown struct field");
+    return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0380: there is no field with this name");
 }
 #include "xxir_typed_body_nominal_composition.inc.c"
 XR_FUNC XrXirStatus xr_xir_typed_body_nominal_select(XrXirTypedBody *body,XrXirTypedNominalPlan plan,XrXirLiteral name,
@@ -736,11 +735,11 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_select(XrXirTypedBody *body,XrXirT
         if(row.input.kind==XR_XIR_TYPED_NOMINAL_STRUCT_LITERAL&&
             ((HirBodyScope *)body->scopes.items)[row.input.scope.index].nominal_owner!=info.declaration+1&&
             (info.fields[row.begin+f].flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))
-            return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"field access is not permitted");
-        if(row.present[f])return body_nominal_failure(reason,XR_XIR_BAD_TYPE,info.kind==XR_XIR_NOMINAL_ENUM?"unknown or duplicate enum payload field":"duplicate struct literal field");
+            return body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0377: field access is not permitted");
+        if(row.present[f])return body_nominal_failure(reason,XR_XIR_BAD_TYPE,info.kind==XR_XIR_NOMINAL_ENUM?"E0380: the variant has no such field, or it is given twice":"this field is given twice");
         row.present[f]=1;((HirBodyNominalPlan *)body->nominal_plans.items)[plan.index].selected=f;*out=f;return XR_XIR_OK;
     }
-    return body_nominal_failure(reason,XR_XIR_BAD_TYPE,info.kind==XR_XIR_NOMINAL_ENUM?"unknown or duplicate enum payload field":"unknown struct field");
+    return body_nominal_failure(reason,XR_XIR_BAD_TYPE,info.kind==XR_XIR_NOMINAL_ENUM?"E0380: the variant has no such field, or it is given twice":"E0380: there is no field with this name");
 }
 XR_FUNC XrXirStatus xr_xir_typed_body_nominal_supply(XrXirTypedBody *body,XrXirTypedNominalPlan plan,const XrXirTypedNominalPool *pool,
     uint32_t field,XrXirTypedNominalValue value,const char **reason) {

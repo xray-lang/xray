@@ -45,7 +45,7 @@ static bool source_native_task_declaration(SourceContext *ctx) {
 }
 static bool source_task_type(SourceContext *ctx, SourceNode *node, XrXirType element, XrXirType error, XrXirType *type) {
     if (xr_xir_type_is_cell(&ctx->types, element))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Task element is not admitted in this source slice");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Task cannot give a value of this type yet");
     if (!ctx->type_scope.active) {
         XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
         XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
@@ -53,7 +53,7 @@ static bool source_task_type(SourceContext *ctx, SourceNode *node, XrXirType ele
             XR_XIR_CONSTRAINT_ERROR | XR_XIR_CONSTRAINT_SENDABLE);
         char message[sizeof(ctx->diagnostic.message)];
         if (status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&proof,error,XR_XIR_CONSTRAINT_SENDABLE,
-                "a Task error must be Sendable",message,sizeof(message)))
+                "E0358: a Task error must be Sendable",message,sizeof(message)))
             return source_fail(ctx,node,status,message);
         if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"Task error type must satisfy Error and Sendable");
     }
@@ -64,7 +64,7 @@ static bool source_native_task_type(SourceContext *ctx, SourceTypeRef *ref, XrXi
     const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
     if (!native || native->id != XR_NATIVE_DECLARATION_TASK || (source_type_ref_form(ctx, ref).nchildren != 1 && source_type_ref_form(ctx, ref).nchildren != 2) || !source_type_ref_form(ctx, ref).children ||
         source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind the governed Task declaration");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "this name does not stand for the built-in Task here");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth; XrXirType element,error=XR_XIR_NEVER;
     bool ok = true;

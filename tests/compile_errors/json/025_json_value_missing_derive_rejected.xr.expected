@@ -1,2 +1,2 @@
---> 9:24 E0358
-JSON.value() cannot encode type 'PlainUser': MISSING_DERIVE_SIDECAR
+--> 9:18 E0358
+this type argument does not satisfy the constraint of its parameter: JSON encoding of a class requires @derive(JSON)

@@ -1,3 +1,2 @@
 --> 10:5 E0382
-cannot mutate owner 'owner' while Slice view 'view' is active
-incomplete view-invalidation effects
+this use conflicts with a view, a reference or a capture that is still in use

@@ -1,2 +1,2 @@
---> 1:1
-import requires an exported declaration
+--> 3:10 E0503
+the module exports nothing with the name `__pipeOpen`

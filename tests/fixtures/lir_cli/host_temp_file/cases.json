@@ -5,7 +5,7 @@
     "stderr": ""
   },
   "temp_file_not_public": {
-    "source_error": ":5:35: error: name is not an initialized value"
+    "source_error": ":5:35: error: E0351: there is no value with this name here: `__makeTempFile`"
   },
   "temp_file_refused": {
     "exit": 0,

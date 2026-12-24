@@ -383,7 +383,7 @@ def emission_command(source: dict, row: dict, checkout: Path | None) -> tuple[st
                 f"{key}: different source path")
     if reviewed(source):
         require(checkout and checkout.is_absolute(), f"{key}: missing C generation checkout")
-        refusals.verify_emission(source, row, checkout, Path(args[0]))
+        refusals.verify_emission(source, row, checkout, Path(args[0]), earlier=True)
     return args[0], output
 
 

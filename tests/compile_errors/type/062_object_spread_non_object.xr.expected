@@ -1,3 +1,3 @@
---> 2:1 E0352
+--> 2:11
 misplaced 2:16
-object spread '...' source must be a structural object
+a map literal needs one key type and one value type, and can spread only maps

@@ -10,16 +10,19 @@ static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *mo
     const XrXirConstraintSite *site, XrXirStatus status, const char *fallback);
 static bool source_parameter_constraints(SourceContext *ctx, SourceNode *node,
     const SourceGenericParameter *parameter, XrXirConstraint *output);
+#define SOURCE_ERROR_NONE "E0352: an error type is an enum, a union of enums or Error"
+#define SOURCE_ERROR_UNBOUND "E0358: a type parameter can be an error type only with the bound `Error`"
 static bool source_error_prove(SourceContext *ctx,XrXirType type) {
+    const uint32_t id=(uint32_t)type;
+    const bool parameter=id>=XR_XIR_TYPE_PARAMETER_BASE && id<XR_XIR_TYPE_PARAMETER_LIMIT;
     if (ctx->type_scope.active) {
-        uint32_t id=(uint32_t)type;
-        if (id>=XR_XIR_TYPE_PARAMETER_BASE && id<XR_XIR_TYPE_PARAMETER_LIMIT) {
+        if (parameter) {
             uint32_t p=id-XR_XIR_TYPE_PARAMETER_BASE;XrXirConstraint constraint={0};
             if (p>=ctx->type_scope.count || !ctx->type_scope.parameters)
                 return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"error type parameter has no declaration scope");
             if (!source_parameter_constraints(ctx,ctx->type_scope.node,ctx->type_scope.parameters[p],&constraint)) return false;
             if (!(constraint.markers & XR_XIR_CONSTRAINT_ERROR))
-                return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"error type parameter must satisfy Error");
+                return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,SOURCE_ERROR_UNBOUND);
             return true;
         }
         if (type==XR_XIR_NEVER || type==XR_XIR_ERROR || xr_xir_type_is_enum(&ctx->types,type)) return true;
@@ -31,13 +34,13 @@ static bool source_error_prove(SourceContext *ctx,XrXirType type) {
                 if (!source_error_prove(ctx,members[p].type)) return false;
             return true;
         }
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"error type must satisfy Error");
+        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,SOURCE_ERROR_NONE);
     }
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,type,XR_XIR_CONSTRAINT_ERROR);
     if (status==XR_XIR_OK) status=xr_xir_compile_type_access(&ctx->compile,&module,ctx->function,type);
-    return status==XR_XIR_OK || source_fail(ctx,NULL,status,"error type must satisfy Error");
+    return status==XR_XIR_OK || source_fail(ctx,NULL,status,parameter?SOURCE_ERROR_UNBOUND:SOURCE_ERROR_NONE);
 }
 static bool source_error_type_ref(SourceContext *ctx,SourceTypeRef *type,XrXirType *output) {
     if (!type) return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"error type is missing");
@@ -55,8 +58,12 @@ static bool source_error_type_ref(SourceContext *ctx,SourceTypeRef *type,XrXirTy
         return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,
             .parameters=members,.parameter_count=(uint32_t)source_type_ref_form(ctx, type).nchildren},output);
     }
-    if (!source_type(ctx,type,output) || !source_error_prove(ctx,*output)) return false;
-    return true;
+    if (!source_type(ctx,type,output)) return false;
+    const SourceTypeRef *outside=ctx->type_reference;
+    if (type->row.line) ctx->type_reference=type;
+    const bool proved=source_error_prove(ctx,*output);
+    ctx->type_reference=outside;
+    return proved;
 }
 static bool source_error_clause_type(SourceContext *ctx, SourceNode *node,
     const SourceThrowsClause *clause, XrXirType *output) {
@@ -65,7 +72,13 @@ static bool source_error_clause_type(SourceContext *ctx, SourceNode *node,
     else if (clause->syntax==XR_THROWS_TYPED) {
         SourceTypeRef *type=clause->type;
         if (!type) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"throws requires an error type");
-        if (!source_error_type_ref(ctx,type,&error)) return false;
+        if (!source_error_type_ref(ctx,type,&error)) {
+            /* A primitive type does not say where it is written; the clause does. */
+            if (!type->row.line && clause->line>0) {
+                ctx->diagnostic.line=clause->line;ctx->diagnostic.column=clause->column;
+            }
+            return false;
+        }
     } else if (clause->syntax!=XR_THROWS_OMITTED)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"throws clause is malformed");
     if (!source_error_prove(ctx,error)) return false;
@@ -461,12 +474,13 @@ done:
     ctx->function=saved_function;ctx->module=saved_module;return ok;
 }
 static bool source_redundant_try(SourceContext *ctx,SourceNode *node) {
+    source_mistake_doubt(ctx);
     if(node&&source_is(node, XR_HIR_NODE_HANDLE)) {
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-            "E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic");
+            "E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code");
     }
     return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-        "E0336: try expression has no business-error source; remove the marker and preserve the expression");
+        "E0336: this expression cannot throw; remove the `try`");
 }
 static bool source_local_errors_finish(SourceContext *ctx) {
     uint32_t saved_function=ctx->function,saved_module=ctx->module;bool ok=false;

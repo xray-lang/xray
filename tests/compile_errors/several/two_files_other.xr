@@ -1,0 +1,8 @@
+// The module that `two_files` imports.
+export fn twice(value: i64) -> i64 {
+    return value * 2
+}
+
+fn half(value: i64) -> i64 {
+    return value / "2"
+}

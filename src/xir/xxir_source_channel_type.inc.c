@@ -42,7 +42,7 @@ static bool source_channel_declaration(SourceContext *ctx, XrNativeDeclarationId
 }
 static bool source_endpoint_type(SourceContext *ctx, XrXirType element, bool sender, XrXirType *type) {
     if (xr_xir_type_is_cell(&ctx->types, element))
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "channel endpoints require a Sendable element type");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "E0358: channel endpoints require a Sendable element type");
     return source_channel_declaration(ctx, sender ? XR_NATIVE_DECLARATION_SENDER : XR_NATIVE_DECLARATION_RECEIVER,
         sender ? &ctx->sender : &ctx->receiver) && source_intern_type(ctx,
         (XrXirTypeNode) {.kind = sender ? XR_XIR_TYPE_SENDER : XR_XIR_TYPE_RECEIVER, .element = element}, type);

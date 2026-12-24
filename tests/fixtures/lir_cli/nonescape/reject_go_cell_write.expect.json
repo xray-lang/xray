@@ -1,4 +1,4 @@
 {
   "line": 5,
-  "message": "Cell captures cannot cross a Task boundary"
+  "message": "E0363: a task cannot capture a `var`; pass its value as an argument"
 }

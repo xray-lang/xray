@@ -52,11 +52,11 @@ static bool source_default_binding_get(SourceContext *ctx, SourceNode *node,
 static bool source_argument_arity(SourceContext *ctx, SourceNode *node, uint32_t index, uint32_t supplied) {
     uint32_t count = ctx->functions[index].parameter_count;
     if (ctx->identities[index].promises & XR_XIR_FUNCTION_REST) --count;
-    if (supplied > count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "too many call arguments");
+    if (supplied > count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0355: too many call arguments");
     for (uint32_t p = supplied; p < count; ++p) {
         const XrXirDefaultBinding *binding = NULL;
         if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_default_binding_get(ctx, node, index, p, &binding)) return false;
-        if (!binding) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "missing required call argument");
+        if (!binding) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0355: missing required call argument");
     }
     return true;
 }

@@ -71,11 +71,12 @@ def _launch(record):
     return record["start_ns"], record["pid"]
 
 
-def _verify(source, stage, record, checkout, binary):
+def _verify(source, stage, record, checkout, binary, earlier):
     key = _identity(source)
     base = Path(source["probe_root"]) if "probe_root" in source else checkout
     path = str(base / key)
-    suffix = RULES[key]["prior" if "probe_root" in source else "current"]
+    old = "probe_root" in source or (earlier and record.get("first_diagnostic") == key + RULES[key]["prior"])
+    suffix = RULES[key]["prior" if old else "current"]
     accepted_check = stage == "check" and kind(key) == "lowering"
     status = "pass" if accepted_check else "rejected" if kind(key) == "source" else "failure"
     command = {"check": ["check"], "vm": ["run"], "build": ["build"], "emit": ["build", "-c"]}
@@ -110,19 +111,29 @@ def _verify(source, stage, record, checkout, binary):
     _require(raw == {"stdout": b"", "stderr": stderr}, key, f"wrong {stage} diagnostic")
 
 
-def verify_program(row, checkout: Path, binary: Path):
+def verify_program(row, checkout: Path, binary: Path, *, earlier=False):
+    """With `earlier` the compiler may be the one of before the last change of the text."""
     key = _identity(row)
     _require(isinstance(checkout, Path) and isinstance(binary, Path)
              and all(isinstance(row.get(s), dict) for s in STAGES)
              and row.get("native") == {"status": "not_run", "reason": "build failed"},
              key, "missing refusal or unexpected execution")
     for stage in STAGES:
-        _verify(row, stage, row[stage], checkout, binary)
+        _verify(row, stage, row[stage], checkout, binary, earlier)
     _require(len({_launch(row[s]) for s in STAGES}) == len(STAGES), key, "reused refusal execution")
 
 
-def verify_emission(program, record, checkout: Path, binary: Path):
-    _verify(program, "emit", record, checkout, binary)
+def require_current(rows):
+    """The compiler under review has to print the text that its own tree records."""
+    for row in rows:
+        key = row["id"]
+        if key in RULES and row["group"] != "ports" and "probe_root" not in row:
+            texts = {row[stage]["first_diagnostic"] for stage in STAGES} - {""}
+            _require(texts == {key + RULES[key]["current"]}, key, "unrecorded refusal text")
+
+
+def verify_emission(program, record, checkout: Path, binary: Path, *, earlier=False):
+    _verify(program, "emit", record, checkout, binary, earlier)
 
 
 def verify_transition(previous, prior, source, current, *, emission=False):

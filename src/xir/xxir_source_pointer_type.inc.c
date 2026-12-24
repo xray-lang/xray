@@ -19,7 +19,7 @@ static bool source_pointer_type_ref(SourceContext *ctx,SourceTypeRef *ref,XrXirT
     bool ok=source_type(ctx,source_type_ref_form(ctx, ref).children[0],&element);--ctx->depth;
     if (!ok) return false;
     if (element!=XR_XIR_U8)
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"only byte pointer elements are currently executable");
+        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"Ptr and MutPtr support only u8 elements yet");
     uint32_t kind=source_text_same(ctx,NULL,source_type_ref_form(ctx, ref).name,"Ptr")?XR_XIR_TYPE_PTR:XR_XIR_TYPE_MUT_PTR;
     return source_intern_type(ctx,(XrXirTypeNode){.kind=kind,.element=element},output);
 }

@@ -1,4 +1,4 @@
 {
-  "first": ":4:9: error: loop exit label must name an active loop",
+  "first": ":4:9: error: E0305: this label does not name a loop around it",
   "native_refusal": true
 }

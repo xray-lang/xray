@@ -16,7 +16,7 @@ static bool source_library_value_call(SourceContext *ctx, SourceNode *node, XrHi
     const SourceName *target = source_tree_name(ctx, ctx->tree->view.library[library]);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     if (!target || target->kind != SOURCE_FUNCTION)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "value has no admitted builtin display");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a value of this type cannot be shown as text");
     XrXirInstruction call = {.op = XR_XIR_CALL, .type = ctx->functions[target->index].result, .immediate = target->index};
     return source_type_arguments(ctx, node, &input.type, 1, &call) &&
         source_recipe_group(ctx, call, &input, 1, value);
@@ -47,10 +47,10 @@ static bool source_enum_member_call(SourceContext *ctx, SourceNode *node, Source
 static bool source_enum_display(SourceContext *ctx, SourceNode *node, SourceValue input, SourceValue *value) {
     XrXirTypeDescription description = {0};
     if (source_interface_value(ctx, input.type))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "value has no admitted builtin display");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a value of this type cannot be shown as text");
     if (!source_enum_description(ctx, node, input.type, &description)) return false;
     return description.field_count || description.instance->argument_count ?
-        source_fail(ctx, node, XR_XIR_BAD_TYPE, "value has no admitted builtin display") :
+        source_fail(ctx, node, XR_XIR_BAD_TYPE, "a value of this type cannot be shown as text") :
         source_library_value_call(ctx, node, XR_HIR_LIBRARY_TEXT, input, value);
 }
 

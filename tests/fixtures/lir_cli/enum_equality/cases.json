@@ -10,16 +10,16 @@
     "stderr": ""
   },
   "nullable_distinct": {
-    "source_error": ":4:60: error: equality requires the same declared operand type"
+    "source_error": ":4:60: error: E0352: `==` and `!=` need two values of one type"
   },
   "nullable_payload": {
-    "source_error": ":3:62: error: equality requires its declaration predicate"
+    "source_error": ":3:62: error: E0324: values of this type cannot be compared with `==`"
   },
   "distinct_nominal": {
-    "source_error": ":4:17: error: equality requires the same declared operand type"
+    "source_error": ":4:17: error: E0352: `==` and `!=` need two values of one type"
   },
   "payload_enum": {
-    "source_error": ":4:17: error: equality requires its declaration predicate"
+    "source_error": ":4:17: error: E0324: values of this type cannot be compared with `==`"
   },
   "assert_equal": {
     "exit": 0,

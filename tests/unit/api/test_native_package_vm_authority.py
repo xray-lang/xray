@@ -138,7 +138,7 @@ def check_image_admission(xray, root, entry):
         write_image_package(root, HOSTED_C, sdk, audit_mode=mode, unit=unit)
         result = run([xray, 'run', str(entry)])
         assert result.returncode != 0 and not result.stdout, result.stdout + result.stderr
-        assert 'foreign declaration requires its shipping scalar contract' in result.stderr, result.stderr
+        assert 'a foreign declaration of this form is not supported' in result.stderr, result.stderr
 
     include = root / 'undeclared.h'
     include.write_text('#define FACTOR 2\n', encoding='utf-8')

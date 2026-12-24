@@ -225,7 +225,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         action.operation=decl.rebindable?XR_XIR_PLACE_TAKE:XR_XIR_VALUE_TAKE;
         break;
     case XR_XIR_TYPED_BINDING_ASSIGN:
-        if(!decl.rebindable||(!local&&!slot))return body_binding_failure(reason,"assignment requires a mutable binding");
+        if(!decl.rebindable||(!local&&!slot))return body_binding_failure(reason,"E0353: only a `var` can be assigned to");
         break;
     case XR_XIR_TYPED_BINDING_WRITE:
         if(decl.direct_borrowed)return body_binding_failure(reason,"direct borrowed local cannot be reassigned");
@@ -241,12 +241,12 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         XrXirStatus status=body_narrowing(body,decl.logical,input->root_type,control);if(status!=XR_XIR_OK)return status;
         bool object=input->projected&&xr_xir_type_is_class(body->types,input->root_type);
         if((!decl.rebindable&&!object)||decl.construction||(!local&&!slot))
-            return body_binding_failure(reason,input->type_failure?input->type_failure:"ref requires a mutable stored binding");
+            return body_binding_failure(reason,input->type_failure?input->type_failure:"E0356: ref requires a mutable stored binding");
         break;
     }
     case XR_XIR_TYPED_BINDING_COMPOUND:
         if(!decl.rebindable||(!local&&!slot)||(slot&&decl.logical==XR_XIR_UNIT))
-            return body_binding_failure(reason,"compound assignment requires a mutable binding");
+            return body_binding_failure(reason,"E0353: only a `var` can be assigned to");
         break;
     case XR_XIR_TYPED_BINDING_INCREMENT:
         if(!decl.rebindable||!xr_xir_type_is_integer(decl.logical)||(!local&&!slot))

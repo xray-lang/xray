@@ -1,0 +1,5 @@
+--> 6:31 E0358
+an error type only with the bound `Error`
+
+--> 10:18 E0352
+an error type is an enum, a union of enums or Error

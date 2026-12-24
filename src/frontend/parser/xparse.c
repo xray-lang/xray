@@ -470,13 +470,27 @@ bool xr_parser_check_value_arrow(Parser *parser) {
     return xr_parser_check(parser, TK_FAT_ARROW) || xr_parser_check(parser, TK_ARROW);
 }
 
+// Whether to report an error at a token, or to leave it out as a consequence of
+// the one before.
+static bool parser_admits_error(Parser *parser, const Token *token) {
+    if (parser->panic_mode || (parser->max_errors > 0 && parser->error_count >= parser->max_errors))
+        return false;
+    // A left out error still panics: the loops over members and statements skip
+    // tokens only then.
+    parser->panic_mode = 1;
+    if (parser->one_error_each && parser->failed_line)
+        return false;
+    parser->had_error = 1;
+    parser->error_count++;
+    parser->failed_line = token->line;
+    parser->failed_column = token->column;
+    return true;
+}
+
 void xr_parser_arrow_error(Parser *parser, Token *token, bool value_arrow) {
-    if (!xr_parser_healthy(parser) || parser->panic_mode ||
-        (parser->max_errors > 0 && parser->error_count >= parser->max_errors)) return;
+    if (!xr_parser_healthy(parser)) return;
     if (parser->arrow_error_callback) {
-        parser->had_error = 1;
-        parser->panic_mode = 1;
-        ++parser->error_count;
+        if (!parser_admits_error(parser, token)) return;
         parser->arrow_error_callback(parser->arrow_error_data, token, value_arrow);
         return;
     }
@@ -647,14 +661,8 @@ XR_FUNC void xr_parser_set_call_syntax_callback(Parser *parser, XrParseCallSynta
 
 
 // Report error at a specific token (shared implementation)
-static void xr_parser_error_at(Parser *parser, Token *token, const char *message) {
-    if (!xr_parser_healthy(parser)) return;
-    if (parser->panic_mode || (parser->max_errors > 0 && parser->error_count >= parser->max_errors))
-        return;  // Avoid error cascade
-
-    parser->panic_mode = 1;
-    parser->had_error = 1;
-    parser->error_count++;
+void xr_parser_error_at(Parser *parser, Token *token, const char *message) {
+    if (!xr_parser_healthy(parser) || !parser_admits_error(parser, token)) return;
 
     // Call error callback if set (for LSP)
     if (parser->error_callback) {
@@ -710,16 +718,15 @@ void xr_parser_error_coded_note(Parser *parser, Token *token, int code, const ch
     XR_DCHECK(token != NULL, "error_coded_note: NULL token");
     XR_DCHECK(title != NULL, "error_coded_note: NULL title");
 
-    if (parser->panic_mode || (parser->max_errors > 0 && parser->error_count >= parser->max_errors))
-        return;
-
-    parser->panic_mode = 1;
-    parser->had_error = 1;
-    parser->error_count++;
+    if (!parser_admits_error(parser, token)) return;
 
     if (parser->error_callback) {
+        /* The receiver takes one text, so the code leads it as in every other report. */
+        char coded[384];
+        if (code) xr_parser_format(parser, coded, sizeof(coded), "E%04d: %s", code, title);
+        if (!xr_parser_healthy(parser)) return;
         parser->error_callback(parser->error_callback_data, token->line, token->column, token->line,
-                               token->column + token->length, title);
+                               token->column + token->length, code ? coded : title);
         return;
     }
 
@@ -988,6 +995,12 @@ static AstNode *try_generic_suffix(Parser *parser, AstNode *left) {
     return result;
 }
 
+/* A rule that does not say where its node starts gets the token that chose the
+ * rule: the operator of an infix form, the first token of a prefix form. */
+XR_FUNC AstNode *xr_parser_place_node(AstNode *node, const Token *token) {
+    if (node && !node->column && node->line == token->line) node->column = token->column;
+    return node;
+}
 // Pratt parser core: parse expression by precedence.
 // Inner implementation; the public xr_parse_precedence wraps this with the
 // recursion-depth guard.
@@ -1013,15 +1026,17 @@ static AstNode *parse_precedence_inner(Parser *parser, Precedence precedence) {
             skip_invalid_inline_attribute_tail(parser, parser->previous.line);
         } else {
             do {
-                xr_parser_error(parser, "expected expression");
+                xr_parser_error_at_previous(parser, "expected expression");
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);
         }
         return NULL;
     }
 
+    Token rule_token = parser->previous;
     AstNode *left = prefix_rule(parser);
     if (!xr_parser_healthy(parser)) return NULL;
+    (void)xr_parser_place_node(left, &rule_token);
 
     if (left == NULL) {
         return NULL;
@@ -1063,12 +1078,14 @@ static AstNode *parse_precedence_inner(Parser *parser, Precedence precedence) {
             xr_parser_advance(parser);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
+        rule_token = parser->previous;
         do {
             left = rule->infix(parser, left);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         // A rejected operator leaves no operand for the operator after it.
         if (!left) return NULL;
+        (void)xr_parser_place_node(left, &rule_token);
     }
 
     return left;
@@ -1172,6 +1189,7 @@ AstNode *xr_parse_expr_statement(Parser *parser) {
                 } while (0);
                 // As above: a rejected assignment has no operand for the next one.
                 if (!first_expr) return NULL;
+                (void)xr_parser_place_node(first_expr, &stmt_start);
             }
         }
     }
@@ -1242,8 +1260,8 @@ AstNode *xr_parse_standalone_inc_dec(Parser *parser, bool for_step) {
         } while (0);
     }
 
-    return op == TK_INC ? xr_ast_inc(parser->compiler_session, var_name, name.line)
-                        : xr_ast_dec(parser->compiler_session, var_name, name.line);
+    return xr_parser_place_node(op == TK_INC ? xr_ast_inc(parser->compiler_session, var_name, name.line)
+                                             : xr_ast_dec(parser->compiler_session, var_name, name.line), &name);
 }
 
 bool xr_lbrace_starts_destructure_assignment(Parser *parser) {
@@ -2045,6 +2063,7 @@ AstNode *xr_parse_block(Parser *parser) {
     int initial_errors = parser->error_count;
     AstNode *block = xr_ast_block(parser->compiler_session, line);
     if (!xr_parser_healthy(parser)) return NULL;
+    (void)xr_parser_place_node(block, &parser->previous);
 
     while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_RBRACE) && !xr_parser_check(parser, TK_EOF)) {
         // Error recovery to avoid infinite loop

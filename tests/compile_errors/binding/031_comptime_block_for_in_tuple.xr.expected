@@ -1,2 +1,2 @@
---> 3:18 E0352
-tuple values are not iterable in comptime for-in
+--> 3:18 E0323
+`for` cannot go through a value of this type

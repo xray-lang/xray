@@ -33,7 +33,7 @@ static bool source_destructure_collect(SourceContext *ctx,SourceNode *node,
         for (uint32_t i=0;i<plan->count;++i) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (source_text_same(ctx,node,source_destructure_form(ctx, plan->fields[i].pattern).as.identifier.name,source_destructure_form(ctx, pattern).as.identifier.name))
-                return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"duplicate product binding name");
+                return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"E0302: this name is declared twice");
         }
         SourceDestructureField *fields=source_query_append(ctx,plan->fields,&plan->count,
             &plan->capacity,sizeof(*fields));
@@ -69,7 +69,7 @@ static XrXirSourceRange source_destructure_range(SourceContext *ctx,const Source
 static bool source_destructure_array_length(SourceContext *ctx,SourceNode *node,
     SourceValue initial,uint32_t count) {
     if (!xr_xir_type_is_array(&ctx->types,initial.type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Array binding requires an exact Array type");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"an array pattern needs an array");
     SourceValue length,expected,condition,message;
     static const char text[]="Array binding length must match its pattern";
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,
@@ -114,8 +114,10 @@ static bool source_destructure_project(SourceContext *ctx,SourceNode *node,
     uint32_t count=(uint32_t)source_destructure_form(ctx, pattern).as.array.element_count;
     if (tuple) {
         XrXirStatus status=xr_xir_typed_tuple_arity(&ctx->types,initial.type,count,ctx->request,NULL);
-        if(status!=XR_XIR_OK)return source_fail(ctx,node,status,count?
-            "Tuple binding requires its exact ordered arity":"empty binding requires Unit");
+        const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,initial.type);
+        if(status!=XR_XIR_OK)return source_fail(ctx,node,status,!count?"empty binding requires Unit":
+            status==XR_XIR_BAD_TYPE&&(!type||type->kind!=XR_XIR_TYPE_TUPLE)?"E0352: only a tuple can be taken apart into these names":
+            "E0352: the tuple has another number of elements than the names given here");
     } else if (array) {
         /* The exact count check dominates every read and binding initialization. */
         if (!source_destructure_array_length(ctx,node,initial,count)) return false;
@@ -140,7 +142,7 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         for (SourceName *prior=top ? ctx->scope : ctx->locals;prior!=ctx->scope;prior=prior->next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (source_text_same(ctx,node,prior->name,name))
-                return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"duplicate local product binding name");
+                return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"E0302: this name is declared twice");
         }
     }
     SourceValue initial={0};

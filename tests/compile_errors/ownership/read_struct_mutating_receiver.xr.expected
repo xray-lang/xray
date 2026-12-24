@@ -1,2 +1,2 @@
---> 10:13 E0353
-Cannot call mutating method 'bump' on read parameter 'counter' (readonly capability)
+--> 10:5 E0353
+only a `var`, or a field or element of one, can be changed here

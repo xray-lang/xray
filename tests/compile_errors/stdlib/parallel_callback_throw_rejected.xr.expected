@@ -1,2 +1,2 @@
---> 8:5
-parallel.forEach callback cannot throw or suspend; throw is not allowed in a parallel callback
+--> 8:5 E0331
+escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `ParallelErr`)

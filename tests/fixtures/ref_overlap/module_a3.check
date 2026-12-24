@@ -1,1 +1,1 @@
-12:1: error: E0382: ref of module binding `G` conflicts with access by `grow` via `grow`
+12:1: error: E0382: the ref to the module variable `G` conflicts with the call of `grow`, which uses it

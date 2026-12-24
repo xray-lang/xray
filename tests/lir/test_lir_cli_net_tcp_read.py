@@ -212,11 +212,11 @@ def main():
             print(f"{mode} workers={workers} register/native: {register!r}", flush=True)
         for call in ("__streamRead(null, 1)", "__connLastCode(null)"):
             source.write_text(f"import net\nnet.{call}\n", encoding="utf-8", newline="\n")
-            refuse(xray, source, workspace, env, b"import requires an exported declaration")
+            refuse(xray, source, workspace, env, b"E0503: the module exports nothing with the name")
         source.write_text("import net\n", encoding="utf-8", newline="\n")
         module.write_text(shipped_net(root, MODULE.replace("export fn ownedPeek", "export nosuspend fn ownedPeek")),
                           encoding="utf-8", newline="\n")
-        diagnostic = refuse(xray, source, workspace, env, b"declared no_suspend function may suspend")
+        diagnostic = refuse(xray, source, workspace, env, b"a nosuspend function must not suspend: ")
         assert b"__streamRead" in diagnostic, diagnostic
 
         module.write_text(shipped_net(root, MODULE + PUBLIC_READ), encoding="utf-8", newline="\n")

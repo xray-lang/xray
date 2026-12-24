@@ -240,12 +240,12 @@ resume("root")
             run('view-reach-' + name, 'fn one() -> i64 { return 1 }\nclass H {\n' + members + '}\n'
                 'fn q(data: Slice<u8>, h: H) -> i64 {\nreturn len(data)\n}\n' + reach_head +
                 'fn run() -> i64 {\nconst a: Array<u8> = [1, 2, 3, 4]\nreturn code(a[:], H())\n}\nprint(run())\n',
-                1, b'view lifetime normalization', located=False)
+                1, b'E0382: this use conflicts with a view, a reference or a capture that is still in use', located=False)
         run('view-reach-descendant-field', 'class H {\nn: i64\ninit() { this.n = 0 }\n}\n'
             'class D extends H {\nbuf: Array<u8>\ninit() {\nsuper()\nthis.buf = []\n}\n}\n'
             'fn q(data: Slice<u8>, h: H) -> i64 {\nreturn len(data)\n}\n' + reach_head +
             'fn run() -> i64 {\nconst a: Array<u8> = [1, 2, 3, 4]\nreturn code(a[:], H())\n}\nprint(run())\n',
-            1, b'view lifetime normalization', located=False)
+            1, b'E0382: this use conflicts with a view, a reference or a capture that is still in use', located=False)
         for depth in (1, 12):
             aliases = 'type Level0 = i64\n' + ''.join(
                 f'type Level{n} = (Array<Level{n - 1}>, Array<Level{n - 1}>)\n' for n in range(1, depth + 1))
@@ -255,7 +255,7 @@ resume("root")
             if depth == 1:
                 run(name, composed, stdout=b'8\n')
             else:
-                run(name, composed, 1, b'view lifetime normalization', located=False)
+                run(name, composed, 1, b'E0382: this use conflicts with a view, a reference or a capture that is still in use', located=False)
         run('literal-zero', 'const n=0\nprint(n)\n', stdout=b'0\n')
         run('printing-closure', 'fn leaf(x:i64)->i64{print(x)\nreturn x}\n'
             'fn call(x:i64)->i64{return leaf(x)}\nprint(call(7))\n', stdout=b'7\n7\n')

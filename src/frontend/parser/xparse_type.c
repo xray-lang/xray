@@ -127,20 +127,25 @@ static bool reject_removed_source_type_name(Parser *parser, const char *name) {
     return false;
 }
 
-static XrTypeRef *expand_type_alias(Parser *parser, XrTypeAlias *alias, XrTypeRef **type_args,
-                                    int type_arg_count) {
+/* An alias that needs itself. The mistake is in its declaration, wherever the parser is now. */
+static XrTypeRef *alias_never_ends(Parser *parser, const XrTypeAlias *alias) {
+    char msg[256];
+    Token declared = parser->previous;
+    declared.line = alias->line;
+    declared.column = alias->column;
+    xr_parser_format(parser, msg, sizeof(msg), "circular type alias '%s'", alias->name ? alias->name : "?");
+    xr_parser_error_at(parser, &declared, msg);
+    return xr_parser_healthy(parser) ? xr_tref_error(parser->compiler_session) : NULL;
+}
+
+static XrTypeRef *expand_type_alias(Parser *parser, XrTypeAlias *alias, Token used,
+                                    XrTypeRef **type_args, int type_arg_count) {
     if (!xr_parser_healthy(parser)) return NULL;
     if (!alias)
         return xr_tref_error(parser->compiler_session);
 
     if (!alias->type_ref) {
-        char msg[256];
-        xr_parser_format(parser, msg, sizeof(msg), "circular type alias '%s'", alias->name ? alias->name : "?");
-        do {
-            xr_parser_error(parser, msg);
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-        return xr_tref_error(parser->compiler_session);
+        return alias_never_ends(parser, alias);
     }
 
     if (alias->type_param_count != type_arg_count) {
@@ -153,20 +158,14 @@ static XrTypeRef *expand_type_alias(Parser *parser, XrTypeAlias *alias, XrTypeRe
                      alias->name ? alias->name : "?", alias->type_param_count, type_arg_count);
         }
         do {
-            xr_parser_error(parser, msg);
+            xr_parser_error_at(parser, &used, msg);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         return xr_tref_error(parser->compiler_session);
     }
 
     if (alias->is_expanding) {
-        char msg[256];
-        xr_parser_format(parser, msg, sizeof(msg), "circular type alias '%s'", alias->name ? alias->name : "?");
-        do {
-            xr_parser_error(parser, msg);
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-        return xr_tref_error(parser->compiler_session);
+        return alias_never_ends(parser, alias);
     }
 
     alias->is_expanding = true;
@@ -176,44 +175,37 @@ static XrTypeRef *expand_type_alias(Parser *parser, XrTypeAlias *alias, XrTypeRe
     return result;
 }
 
-static XrTypeRef *expand_named_or_clone(Parser *parser, const char *name) {
+static XrTypeRef *expand_named_or_clone(Parser *parser, const char *name, Token used) {
     if (!xr_parser_healthy(parser)) return NULL;
     if (parser->type_scope) {
         XrTypeAlias *alias = xr_type_scope_lookup(parser->type_scope, name);
         if (!xr_parser_healthy(parser)) return NULL;
         if (alias)
-            return expand_type_alias(parser, alias, NULL, 0);
+            return expand_type_alias(parser, alias, used, NULL, 0);
     }
     return xr_tref_named(parser->compiler_session, name);
 }
 
-static XrTypeRef *expand_generic_or_clone(Parser *parser, const char *name, XrTypeRef **args,
-                                          int arg_count) {
+static XrTypeRef *expand_generic_or_clone(Parser *parser, const char *name, Token used,
+                                          XrTypeRef **args, int arg_count) {
     if (!xr_parser_healthy(parser)) return NULL;
     if (parser->type_scope) {
         XrTypeAlias *alias = xr_type_scope_lookup(parser->type_scope, name);
         if (!xr_parser_healthy(parser)) return NULL;
         if (alias)
-            return expand_type_alias(parser, alias, args, arg_count);
+            return expand_type_alias(parser, alias, used, args, arg_count);
     }
     return xr_tref_generic(parser->compiler_session, name, args, arg_count);
 }
 
-XR_FUNC XrTypeRef *xr_parse_type_name_ref(Parser *parser, const char *name) {
-    if (!xr_parser_healthy(parser)) return NULL;
-    XR_DCHECK(parser != NULL, "xr_parse_type_name_ref: NULL parser");
-    if (reject_removed_source_type_name(parser, name))
-        return xr_tref_error(parser->compiler_session);
-    return expand_named_or_clone(parser, name);
-}
-
-XR_FUNC XrTypeRef *xr_parse_generic_type_name_ref(Parser *parser, const char *name,
-                                                  XrTypeRef **args, int arg_count) {
-    if (!xr_parser_healthy(parser)) return NULL;
-    XR_DCHECK(parser != NULL, "xr_parse_generic_type_name_ref: NULL parser");
-    if (reject_removed_source_type_name(parser, name))
-        return xr_tref_error(parser->compiler_session);
-    return expand_generic_or_clone(parser, name, args, arg_count);
+/* Where SRC was written, for a mistake that only its expansion shows. */
+static Token written_name(const Parser *parser, const XrTypeRef *src) {
+    Token name = parser->previous;
+    if (src->name_span.line > 0) {
+        name.line = src->name_span.line;
+        name.column = src->name_span.column;
+    }
+    return name;
 }
 
 static XrTypeRef *clone_subst_type_ref(Parser *parser, const XrTypeRef *src,
@@ -245,7 +237,7 @@ static XrTypeRef *clone_subst_type_ref(Parser *parser, const XrTypeRef *src,
             return xr_tref_type_param(parser->compiler_session, src->name ? src->name : "?");
         }
         case XR_TREF_NAMED:
-            return expand_named_or_clone(parser, src->name ? src->name : "?");
+            return expand_named_or_clone(parser, src->name ? src->name : "?", written_name(parser, src));
         case XR_TREF_GENERIC: {
             XrTypeRef *args[256];
             int count = src->nchildren;
@@ -254,7 +246,7 @@ static XrTypeRef *clone_subst_type_ref(Parser *parser, const XrTypeRef *src,
                     args[i] = clone_subst_type_ref(parser, src->children[i], subst_alias, type_args);
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
-            return expand_generic_or_clone(parser, src->name ? src->name : "?", args, count);
+            return expand_generic_or_clone(parser, src->name ? src->name : "?", written_name(parser, src), args, count);
         }
         case XR_TREF_OPTIONAL: {
             XrTypeRef *inner = src->nchildren > 0 ? clone_subst_type_ref(parser, src->children[0],
@@ -1209,7 +1201,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
                     } while (0);
             } while (xr_parser_healthy(parser) && xr_parser_match(parser, TK_COMMA));
             consume_gt_in_generic(parser);
-            XrTypeRef *result = expand_generic_or_clone(parser, temp_name, type_args, type_arg_count);
+            XrTypeRef *result = expand_generic_or_clone(parser, temp_name, name_token, type_args, type_arg_count);
             if (!xr_parser_healthy(parser)) return NULL;
             if (result && result->name && xr_parser_compare_string(parser, result->name, temp_name) == 0)
                 result->name_span = (XrTypeNameSpan) {selected_token.line, selected_token.column, selected_token.length};
@@ -1221,7 +1213,7 @@ static XrTypeRef *parse_type_annotation_base(Parser *parser) {
             XrTypeAlias *alias = xr_type_scope_lookup(parser->type_scope, temp_name);
             if (!xr_parser_healthy(parser)) return NULL;
             if (alias)
-                return expand_type_alias(parser, alias, NULL, 0);
+                return expand_type_alias(parser, alias, name_token, NULL, 0);
         }
 
         /* Plain named type (class, enum, prelude — resolved in analyzer) */

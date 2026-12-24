@@ -94,7 +94,7 @@ static bool source_binding_write(SourceContext *ctx,const SourceName *symbol,Sou
         source_binding_write_checked(ctx,symbol,value,&action);
 }
 static bool source_binding_write_reason(SourceContext *ctx,SourceNode *node,const SourceName *symbol,SourceValue value,const char *failure) {
-    XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,symbol,&binding))return false;
+    XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,node,symbol,&binding))return false;
     XrXirTypedBindingUseInput input={.types=&ctx->types,.scope=ctx->bodies[ctx->function].typed_scope,.origin=source_hir_origin(ctx,node,symbol->declaration),
         .kind=XR_XIR_TYPED_BINDING_WRITE,
         .value=value.type,.value_id=value.id,.type_failure=failure};
@@ -106,13 +106,19 @@ static bool source_binding_write_reason(SourceContext *ctx,SourceNode *node,cons
 static bool source_binding_assign(SourceContext *ctx,SourceNode *node,const SourceName *symbol,SourceValue value) {
     return source_binding_write_reason(ctx,node,symbol,value,"assignment type mismatch");
 }
+static bool source_type_holds_pointer(const SourceContext *ctx, XrXirType type) {
+    for (const XrXirTypeNode *node; (node = xr_xir_type_node(&ctx->types, type)) &&
+            (node->kind == XR_XIR_TYPE_NULLABLE || node->kind == XR_XIR_TYPE_CELL);) type = node->element;
+    return xr_xir_type_is_pointer(&ctx->types, type);
+}
 /* Give the module binding SYMBOL its first value, which the binding takes over. */
 static bool source_binding_initialize(SourceContext *ctx,SourceName *symbol,SourceValue *initial) {
     uint32_t view_flags = 0;
     XrXirStatus status = xr_xir_compile_view_type_flags(&ctx->compile, &ctx->types, initial->type, &view_flags);
     if (status != XR_XIR_OK)
         return source_fail(ctx, symbol->node, status, "module binding view type flags failed");
-    if (view_flags) {
+    const bool pointer = source_type_holds_pointer(ctx, initial->type);
+    if (view_flags || pointer) {
         SourceNode *origin = symbol->node;
         SourceNode *initializer = NULL;
         if (origin) {
@@ -130,7 +136,9 @@ static bool source_binding_initialize(SourceContext *ctx,SourceName *symbol,Sour
         if (!initializer || source_span(ctx, initializer).line <= 0 || source_span(ctx, initializer).column <= 0)
             initializer = origin;
         const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, initial->type);
-        const char *message = shape && shape->kind == XR_XIR_TYPE_SLICE ?
+        const char *message = pointer ?
+            "E0383: cannot store a pointer in a module-level binding, because nothing keeps its data alive" :
+            shape && shape->kind == XR_XIR_TYPE_SLICE ?
             "E0383: cannot store Slice view in module-level binding" :
             "E0383: cannot store a borrowed view in a module-level binding";
         return source_fail(ctx, initializer, XR_XIR_BAD_TYPE, message);

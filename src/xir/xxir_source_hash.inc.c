@@ -146,7 +146,7 @@ static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceV
             value);
     }
     if (!member || member->operation == XR_NATIVE_OPERATION_NONE || !member->is_method || member->is_static || !member->is_public)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash member has no admitted operation contract");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: a Map or Set has no such member");
     if (call.type_arg_count || call.arg_count < 0 || member->parameter_count>2)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash method requires its declared ordinary arguments");
     SourceValue operands[3] = {{0}};
@@ -215,7 +215,7 @@ static bool source_hash_construct(SourceContext *ctx, SourceNode *node, SourceVa
     if (!native || native->id != XR_NATIVE_DECLARATION_MAP ||
         call.is_type_namespace || call.module_name || call.type_arg_count != (int)native->parameter_count ||
         !call.type_args || call.arg_count < 0 || call.arg_count > 1 || (call.arg_count && !call.arguments))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash construction requires its exact type arguments and optional literal");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Map or Set takes its type arguments and at most one literal to start from");
     SourceTypeRef *reference = source_make_type(ctx, call.class_name, call.type_args, call.type_arg_count, node);
     XrXirType type = XR_XIR_UNIT;
     if (!reference || !source_native_hash_type(ctx, reference, &type)) return false;

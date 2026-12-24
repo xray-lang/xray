@@ -25,7 +25,7 @@
     "stderr": "[Uncaught Panic] E0445: clamp needs low <= high\n    at {stdlib}/math/math.xr\n"
   },
   "removed_method": {
-    "source_error": ":1:13: error: scalar method requires its exact admitted ordinary declaration"
+    "source_error": ":1:13: error: E0355: this method does not take these arguments"
   },
   "upper": {
     "exit": 1,
@@ -73,7 +73,7 @@
     "stderr": ""
   },
   "integer_sqrt_argument": {
-    "source_error": ":3:43: error: expression cannot satisfy its declared type"
+    "source_error": ":3:43: error: E0352: this value has another type than this place needs"
   },
   "power": {
     "exit": 0,
@@ -81,16 +81,16 @@
     "stderr": ""
   },
   "power_integer_exponent": {
-    "source_error": ":3:50: error: expression cannot satisfy its declared type"
+    "source_error": ":3:50: error: E0352: this value has another type than this place needs"
   },
   "power_missing_exponent": {
-    "source_error": ":3:12: error: missing required call argument"
+    "source_error": ":3:12: error: E0355: missing required call argument"
   },
   "private_sqrt": {
-    "source_error": ":1:1: error: import requires an exported declaration"
+    "source_error": ":1:9: error: E0503: the module exports nothing with the name `__sqrt`"
   },
   "private_abs": {
-    "source_error": ":1:1: error: import requires an exported declaration"
+    "source_error": ":2:12: error: E0503: the module exports nothing with the name `__abs`"
   },
   "array_f64": {
     "exit": 0,
@@ -108,7 +108,7 @@
     "stderr": ""
   },
   "private_tan": {
-    "source_error": ":1:1: error: import requires an exported declaration"
+    "source_error": ":1:10: error: E0503: the module exports nothing with the name `__tan`"
   },
   "runtime_random": {
     "exit": 0,
@@ -116,12 +116,12 @@
     "stderr": ""
   },
   "private_random_int": {
-    "source_error": ":1:1: error: import requires an exported declaration"
+    "source_error": ":1:10: error: E0503: the module exports nothing with the name `__randomInt`"
   },
   "reject_random_int_ctfe": {
-    "source_error": ":2:16: error: comptime requires an admitted deterministic closed-value call closure"
+    "source_error": ":2:16: error: `comptime` cannot run this: it only computes from values known while compiling"
   },
   "reject_random_ctfe": {
-    "source_error": ":2:16: error: comptime requires an admitted deterministic closed-value call closure"
+    "source_error": ":2:16: error: `comptime` cannot run this: it only computes from values known while compiling"
   }
 }

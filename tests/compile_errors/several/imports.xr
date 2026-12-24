@@ -1,0 +1,3 @@
+import {absent} from "./no_such_file"
+import {other} from "./no_other_file"
+print(1 + "one")

@@ -1,2 +1,2 @@
---> 12:5 E0352
-not assignable to type 'Box<i64>'
+--> 12:19 E0352
+this value has another type than this place needs

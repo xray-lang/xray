@@ -1,2 +1,2 @@
---> 2:10 E0353
-mutating method 'push' on read parameter 'data'
+--> 2:5 E0353
+only a `var`, or a field or element of one, can be changed here

@@ -71,7 +71,7 @@ static bool source_implementation_applications(SourceContext *ctx) {
             for (uint32_t earlier = first; earlier + 1 < next && ok; ++earlier) {
                 bool same = false;
                 ok = source_constraint_same(ctx,&records[earlier].application,&record->application,&same);
-                if (ok && same) ok = source_fail(ctx,owner->node,XR_XIR_BAD_TYPE,"duplicate explicit implementation");
+                if (ok && same) ok = source_fail(ctx,owner->node,XR_XIR_BAD_TYPE,"the class names the same interface twice");
             }
         }
     }
@@ -141,7 +141,7 @@ static bool source_implementation_bindings(SourceContext *ctx, XrXirImplementati
         if (!name || !((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
         if (!source_copy_bytes(ctx, owner->node, name, requirement->name.bytes, requirement->name.length)) goto done;
         SourceName *method = find_name(ctx,ctx->nominal_methods[owner->index],name);
-        if (!method) { source_fail(ctx,owner->node,XR_XIR_BAD_TYPE,"explicit implementation is missing a method"); goto done; }
+        if (!method) { source_fail(ctx,owner->node,XR_XIR_BAD_TYPE,"E0367: explicit implementation is missing a method"); goto done; }
         if (ctx->identities[method->index].promises & XR_XIR_FUNCTION_UNSAFE) {
             source_unsafe_fail(ctx,method->node,method->index,"unsafe method '%.*s' cannot implement an interface requirement"); goto done;
         }
@@ -256,7 +256,7 @@ static bool source_implementations_bind(SourceContext *ctx) {
     XrXirStatus status = xr_xir_compile_types_structure_verify(&ctx->compile, module.types);
     if (status == XR_XIR_OK) status = xr_xir_compile_generics_structure_verify(&ctx->compile, &module);
     if (status != XR_XIR_OK)
-        return source_structure_failure(ctx,&module,status,"source declaration type structure is invalid");
+        return source_structure_failure(ctx,&module,status,"one of these declarations uses a type in a place that does not allow it");
     if (!source_hashable_prepare(ctx)) return false;
     if (!source_implementation_applications(ctx)) return false;
     XrXirImplementation *records = (XrXirImplementation *)ctx->implementations.records;
@@ -292,7 +292,7 @@ static bool source_implementations_bind(SourceContext *ctx) {
     if(status==XR_XIR_OK)status=xir_compile_class_declarations_verify(&module,&methods,&class_location,ctx->request);
     xir_compile_class_method_index_free(&methods);
     if(status!=XR_XIR_OK)return source_fail(ctx,class_location.function<module.function_count?
-        ctx->bodies[class_location.function].node:NULL,status,"class inheritance declaration contract is not admitted");
+        ctx->bodies[class_location.function].node:NULL,status,"E0374: the class does not fit the class it extends");
     XrXirConstraintSite site = {0};
     status = xr_xir_compile_declaration_value_constraints_verify(&ctx->compile, &module, &site);
     if (status != XR_XIR_OK) return source_declaration_failure(ctx,&module,&site,status,"declaration type obligations failed");

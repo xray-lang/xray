@@ -82,7 +82,7 @@ def scalar_export(args, root, sanitizer_flags, link_flags):
     for command in ([args.binary, 'run', type_error],
                     [args.binary, 'build', '-c', type_error, '-o', root / 'type-error.c']):
         completed = run(command, cwd=root, env=environment, expected_exit=1)
-        assert not completed.stdout and b'expression cannot satisfy its declared type' in completed.stderr
+        assert not completed.stdout and b'E0352: this value has another type than this place needs' in completed.stderr
     assert not (root / 'type-error.c').exists()
 
 

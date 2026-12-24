@@ -43,19 +43,19 @@ static const char boolean_expected[] =
     "6\n";
 typedef struct BooleanRefusal {const char *name,*source,*message;XrSourceStatus status;} BooleanRefusal;
 static const BooleanRefusal boolean_refusals[] = {
-    {"not_integer","fn f(a:i64)->bool{return !a}\n","logical operand must be bool",XR_SOURCE_REJECTED},
-    {"and_left","fn f(a:i64,b:bool)->bool{return a&&b}\n","logical operand must be bool",XR_SOURCE_REJECTED},
-    {"and_right","fn f(a:bool,b:i64)->bool{return a&&b}\n","logical operand must be bool",XR_SOURCE_REJECTED},
-    {"or_left","fn f(a:i64,b:bool)->bool{return a||b}\n","logical operand must be bool",XR_SOURCE_REJECTED},
-    {"or_right","fn f(a:bool,b:i64)->bool{return a||b}\n","logical operand must be bool",XR_SOURCE_REJECTED},
-    {"and_skipped","var answer=false&&1\n","logical operand must be bool",XR_SOURCE_REJECTED},
-    {"or_skipped","var answer=true||1\n","logical operand must be bool",XR_SOURCE_REJECTED},
-    {"if_integer","fn f(a:i64){if(a){}}\n","if requires bool",XR_SOURCE_REJECTED},
-    {"while_integer","fn f(a:i64){while(a){break}}\n","loop condition requires bool",XR_SOURCE_REJECTED},
-    {"for_integer","fn f(a:i64){for(var i=0;a;i++){break}}\n","loop condition requires bool",XR_SOURCE_REJECTED},
-    {"conditional_integer","fn f(a:i64)->i64{return a?1:2}\n","conditional requires bool",XR_SOURCE_REJECTED},
-    {"not_nullable","fn f(a:bool?)->bool{return !a}\n","logical operand must be bool",XR_SOURCE_REJECTED},
-    {"if_nullable","fn f(a:bool?){if(a){}}\n","if requires bool",XR_SOURCE_REJECTED},
-    {"write_invalidates","fn f(a:i64?)->i64{var x=a;if(x!=null){x=null;return x+1};return 0}\n","operator requires a declared concrete operand contract",XR_SOURCE_REJECTED}
+    {"not_integer","fn f(a:i64)->bool{return !a}\n","`!`, `&&` and `||` only take bool values",XR_SOURCE_REJECTED},
+    {"and_left","fn f(a:i64,b:bool)->bool{return a&&b}\n","`!`, `&&` and `||` only take bool values",XR_SOURCE_REJECTED},
+    {"and_right","fn f(a:bool,b:i64)->bool{return a&&b}\n","`!`, `&&` and `||` only take bool values",XR_SOURCE_REJECTED},
+    {"or_left","fn f(a:i64,b:bool)->bool{return a||b}\n","`!`, `&&` and `||` only take bool values",XR_SOURCE_REJECTED},
+    {"or_right","fn f(a:bool,b:i64)->bool{return a||b}\n","`!`, `&&` and `||` only take bool values",XR_SOURCE_REJECTED},
+    {"and_skipped","var answer=false&&1\n","`!`, `&&` and `||` only take bool values",XR_SOURCE_REJECTED},
+    {"or_skipped","var answer=true||1\n","`!`, `&&` and `||` only take bool values",XR_SOURCE_REJECTED},
+    {"if_integer","fn f(a:i64){if(a){}}\n","E0376: the condition of `if` must be a bool",XR_SOURCE_REJECTED},
+    {"while_integer","fn f(a:i64){while(a){break}}\n","E0376: the condition of a loop must be a bool",XR_SOURCE_REJECTED},
+    {"for_integer","fn f(a:i64){for(var i=0;a;i++){break}}\n","E0376: the condition of a loop must be a bool",XR_SOURCE_REJECTED},
+    {"conditional_integer","fn f(a:i64)->i64{return a?1:2}\n","E0376: the condition of `?:` must be a bool",XR_SOURCE_REJECTED},
+    {"not_nullable","fn f(a:bool?)->bool{return !a}\n","`!`, `&&` and `||` only take bool values",XR_SOURCE_REJECTED},
+    {"if_nullable","fn f(a:bool?){if(a){}}\n","E0376: the condition of `if` must be a bool",XR_SOURCE_REJECTED},
+    {"write_invalidates","fn f(a:i64?)->i64{var x=a;if(x!=null){x=null;return x+1};return 0}\n","E0379: this value may be null: check it for null or unwrap it with ! first",XR_SOURCE_REJECTED}
 };
 #endif // HIR_BOOLEAN_FIXTURE_H

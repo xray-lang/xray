@@ -62,7 +62,7 @@ static void analyze_cases(void) {
         for(unsigned i=0;i<2;++i) {
             d=xjson_array_get(xjson_get_array(s,"diagnostics"),(int)i);
             CHECK(d&&xjson_get_int_or(d,"code",-1)==302&&xjson_get_int_or(d,"line",0)==2+2*i);
-            CHECK(!strcmp(xjson_get_string(d,"message"),"duplicate declaration name"));
+            CHECK(!strcmp(xjson_get_string(d,"message"),"E0302: this name is declared twice"));
             XrJsonValue *related=xjson_get_array(d,"related");CHECK(related&&xjson_array_len(related)==1);
             XrJsonValue *label=xjson_array_get(related,0);
             CHECK(label&&xjson_get_int_or(label,"line",0)==1+2*i&&!strcmp(xjson_get_string(label,"message"),"first declaration is here"));

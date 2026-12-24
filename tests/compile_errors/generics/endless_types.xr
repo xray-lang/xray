@@ -1,0 +1,10 @@
+class Deep<T> {
+    value: T
+    next: Deep<Array<T>>?
+    init(value: T) {
+        this.value = value
+        this.next = null
+    }
+}
+const deep = Deep<i64>(1)
+print(deep.value)

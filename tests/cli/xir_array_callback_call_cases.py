@@ -73,15 +73,15 @@ CASES = [
 NEGATIVE = [
  ('scalar','const xs:Array<i64>=[1]\nprint(xs.map(...1))\n',b'call spread requires a statically known Tuple'),
  ('array','const xs:Array<i64>=[1]\nprint(xs.map(...xs))\n',b'call spread requires a statically known Tuple'),
- ('arity','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x){return x},7)))\n',b'too many call arguments'),
- ('ref','const xs:Array<i64>=[1]\nvar f:fn(i64)->i64=fn(x){return x}\nprint(xs.map(ref f))\n',b'direct call arguments must use the declared READ contract'),
- ('parameter','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x:string)->string{return x},)))\n',b'a parameter of the function has another type than this place gives it'),
+ ('arity','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x){return x},7)))\n',b'E0355: too many call arguments'),
+ ('ref','const xs:Array<i64>=[1]\nvar f:fn(i64)->i64=fn(x){return x}\nprint(xs.map(ref f))\n',b'E0356: this parameter only reads its argument: pass it without `ref` or `move`'),
+ ('parameter','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x:string)->string{return x},)))\n',b'E0352: a parameter of the function has another type than this place gives it'),
  ('map-unit','const xs:Array<i64>=[1]\nprint(xs.map(...(fn(x){return ()},)))\n',b'the function returns nothing, but this place needs a value'),
- ('predicate','const xs:Array<i64>=[1]\nprint(xs.some(...(fn(x)->i64{return x},)))\n',b'the function returns another type than this place needs'),
+ ('predicate','const xs:Array<i64>=[1]\nprint(xs.some(...(fn(x)->i64{return x},)))\n',b'E0352: the function returns another type than this place needs'),
  ('unit','const xs:Array<i64>=[1]\nxs.forEach(...(),())\n',b'this place needs another type'),
  ('io','fn args()->(fn(i64)->i64,){print(7);return (fn(x:i64)->i64{return x},)}\n'
   'fn answer()->i64{const xs:Array<i64>=[1];return xs.map(...args())[0]}\nprint(comptime answer())\n',
-  b'admitted deterministic closed-value call closure')]
+  b'`comptime` cannot run this: it only computes from values known while compiling')]
 
 SEMANTICS = {name:('ordinary_runtime_zero_width_evaluation' if name.endswith('runtime') else 'compiler_constant')
              for name,_,_,_ in CASES}

@@ -929,7 +929,7 @@ static bool scan_interpolation_expr(Scanner *scanner) {
 static const char *quoted_scan_error(XrQuotedScanResult result) {
     switch (result) {
         case XR_QUOTED_SCAN_INLINE_NEWLINE:
-            return "inline quoted literal cannot contain a physical newline";
+            return "a quoted string must end on the line where it starts";
         case XR_QUOTED_SCAN_BLOCK_OPEN:
             return "block opening delimiter must be followed immediately by a newline";
         case XR_QUOTED_SCAN_BLOCK_CLOSE_TRAILING:

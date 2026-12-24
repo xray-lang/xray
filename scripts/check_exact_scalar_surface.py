@@ -303,11 +303,11 @@ def _check_fixtures(root: Path, errors: list[str]) -> None:
             "print(float(3.5))",
         ),
         TYPE_NEGATIVE: ("value: int", "value: byte", "value: float"),
-        TYPE_EXPECTED: ("undefined type 'int'", "undefined type 'byte'", "undefined type 'float'"),
+        TYPE_EXPECTED: ("no type with this name here: `int`", "no type with this name here: `byte`", "no type with this name here: `float`"),
         CALL_NEGATIVE: ('int("42")', "byte(7)", 'float("3.5")'),
-        CALL_EXPECTED: ("Undeclared variable 'int'", "Undeclared variable 'byte'", "Undeclared variable 'float'"),
+        CALL_EXPECTED: ("no value with this name here: `int`", "no value with this name here: `byte`", "no value with this name here: `float`"),
         MODULE_NEGATIVE: ("import strconv", "strconv.parseInt"),
-        MODULE_EXPECTED: ("module 'strconv' not found in stdlib",),
+        MODULE_EXPECTED: ("module 'strconv' not found",),
     }
     for rel, needles in expected.items():
         path = root / rel
@@ -581,12 +581,12 @@ def self_test() -> int:
                "fn a(value: int) -> int { return value }\n"
                "fn b(value: byte) -> byte { return value }\n"
                "fn c(value: float) -> float { return value }\n")
-        _write(root / TYPE_EXPECTED, "undefined type 'int'\nundefined type 'byte'\nundefined type 'float'\n")
+        _write(root / TYPE_EXPECTED, "no type with this name here: `int`\nno type with this name here: `byte`\nno type with this name here: `float`\n")
         _write(root / CALL_NEGATIVE, 'int("42")\nbyte(7)\nfloat("3.5")\n')
         _write(root / CALL_EXPECTED,
-               "Undeclared variable 'int'\nUndeclared variable 'byte'\nUndeclared variable 'float'\n")
+               "no value with this name here: `int`\nno value with this name here: `byte`\nno value with this name here: `float`\n")
         _write(root / MODULE_NEGATIVE, 'import strconv\nstrconv.parseInt("42")\n')
-        _write(root / MODULE_EXPECTED, "module 'strconv' not found in stdlib\n")
+        _write(root / MODULE_EXPECTED, "module 'strconv' not found\n")
         for rel in PUBLIC_BINDING_FILES + PUBLIC_TEXT_FILES + SCRIPT_SOURCE_OWNERS:
             _write(root / rel, "exact surface\n")
         _write(root / "src/frontend/parser/xparse_type.c", "exact scalar parser\n")

@@ -1,0 +1,11 @@
+--> 2:20 E0352
+this value has another type than this place needs
+
+--> 4:27 E0352
+this value has another type than this place needs
+
+--> 5:11 E0351
+there is no value with this name here
+
+--> 6:12 E0352
+this value has another type than this place needs

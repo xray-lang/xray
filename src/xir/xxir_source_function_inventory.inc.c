@@ -9,7 +9,6 @@
 typedef struct SourceClosureCount {
     SourceContext *ctx;
     uint32_t count, depth, defaults, helpers, comptime;
-    bool yielded;
     uint32_t nested_defaults;
     SourceLoop *loop;
     bool in_cleanup, validate_loop_labels;
@@ -72,8 +71,7 @@ static bool count_closures(SourceNode *node, void *pointer) {
         return source_fail(scan->ctx,node,XR_XIR_BUDGET,"closure declaration budget exhausted");
     if (closure) ++scan->count;
     bool function=source_is(node, XR_HIR_NODE_CLOSURE) || source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION || source_is_method(scan->ctx, node);
-    bool outer_yield=scan->yielded;if(function) scan->yielded=false;
-    if(source_is(node, XR_HIR_NODE_YIELD)) scan->yielded=true;
+    bool generator=function && source_yields(scan->ctx, node);
     if (source_is(node, XR_HIR_NODE_COMPTIME)) {
         if (scan->comptime==scan->ctx->compile.limits.functions)
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"comptime helper capacity exhausted");
@@ -100,17 +98,16 @@ static bool count_closures(SourceNode *node, void *pointer) {
     ++scan->depth;
     bool ok = count_closure_children(node, scan, function);
     --scan->depth;
-    if(closure && function && scan->yielded) {
+    if(closure && generator) {
         if(scan->count==scan->ctx->compile.limits.functions)
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"generator factory inventory exhausted");
         ++scan->count;
     }
-    if((source_is_method(scan->ctx, node) || (source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION && !closure)) && scan->yielded) {
+    if((source_is_method(scan->ctx, node) || (source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION && !closure)) && generator) {
         if(scan->helpers==UINT32_MAX)
             return source_fail(scan->ctx,node,XR_XIR_BUDGET,"generator method factory inventory exhausted");
         ++scan->helpers;
     }
-    if(function) scan->yielded=outer_yield;
     return ok || source_fail(scan->ctx,node,XR_XIR_BAD_STRUCTURE,"unknown source declaration shape");
 }
 /* Code after return, throw, break or continue never runs and has no control-flow edge, so it is dropped.
@@ -119,7 +116,7 @@ static bool source_unreachable_statement(SourceContext *ctx, SourceNode *node) {
     SourceClosureCount scan = {.ctx=ctx,.depth=2,.loop=ctx->loop,
         .in_cleanup=ctx->bodies[ctx->function].cleanup_depth != 0,.validate_loop_labels=true};
     if (!count_closures(node, &scan)) return false;
-    if (scan.count || scan.comptime) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "closures or comptime in unreachable statements are not admitted");
+    if (scan.count || scan.comptime) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "a function value or `comptime` in a statement that can never run is not supported");
     return true;
 }
 static bool source_comptime_inventory(SourceContext *ctx,uint32_t count,uint32_t *capacity) {

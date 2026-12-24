@@ -200,7 +200,8 @@ def validate(scope: dict, rows: list[dict], checkout: Path, binary: Path | None 
         trace = runner.trace_rule(row)
         reviewed = runner.semantics.reviewed(row)
         if "probe_root" in row or (key in runner.refusals.RULES and row["group"] != "ports"):
-            runner.refusals.verify_program(row, checkout, binary)
+            # `check` knows which of the two reports is the candidate.
+            runner.refusals.verify_program(row, checkout, binary, earlier=True)
         system = sys.platform if target is None else {
             "linux": "linux", "macos": "darwin", "windows": "win32"
         }.get(target.partition("-")[0])
@@ -529,6 +530,7 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
     actual, after = load(candidate)
     for report, groups in ((prior, before), (actual, after)):
         verify_refusal_origins(report["compiler"]["identity"].get("commit"), groups["core"])
+    runner.refusals.require_current(after["core"])
     for field in ("target", "buildProfile"):
         require(prior["compiler"]["identity"][field] == actual["compiler"]["identity"][field],
                 f"cannot compare different {field} values")

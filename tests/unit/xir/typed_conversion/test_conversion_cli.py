@@ -27,9 +27,9 @@ def main():
                     'usize type is not yet supported by the compiler')
         case.refuse('error-proof', 'const value:Error=42\n', 'Error conversion requires an enum proof')
         case.refuse('narrowing', 'fn narrow(value:i64)->i8{return value}\n',
-                    'expression cannot satisfy its declared type')
+                    'E0352: this value has another type than this place needs')
         case.refuse('nullable', 'fn unwrap(value:i64?)->i64{return value}\n',
-                    'expression cannot satisfy its declared type')
+                    'E0352: this value may be null, and this place does not take null')
 
 
 if __name__ == '__main__':

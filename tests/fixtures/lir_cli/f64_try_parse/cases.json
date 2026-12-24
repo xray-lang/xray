@@ -10,10 +10,10 @@
     "stderr": ""
   },
   "reject_type": {
-    "source_error": ":2:0: error: expression cannot satisfy its declared type"
+    "source_error": ":2:26: error: E0352: this value has another type than this place needs"
   },
   "reject_nullable": {
-    "source_error": ":1:25: error: expression cannot satisfy its declared type"
+    "source_error": ":1:25: error: E0352: this value may be null, and this place does not take null"
   },
   "optional_scalar_equality": {
     "exit": 0,
@@ -26,6 +26,6 @@
     "stderr": ""
   },
   "reject_optional_scalar_equality": {
-    "source_error": ":2:17: error: equality requires the same declared operand type"
+    "source_error": ":2:17: error: E0352: `==` and `!=` need two values of one type"
   }
 }

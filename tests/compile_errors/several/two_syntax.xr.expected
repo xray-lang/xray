@@ -1,0 +1,5 @@
+--> two_syntax_first.xr:3:1
+expected expression
+
+--> two_syntax_second.xr:2:11
+expected variable name

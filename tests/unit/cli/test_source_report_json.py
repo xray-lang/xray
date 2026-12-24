@@ -192,14 +192,14 @@ def interface_parameter_cases(args, output, environment):
     child = subprocess.run([str(native)], env=environment, capture_output=True, timeout=90)
     assert child.returncode == 0 and child.stdout == b'9\n' and not child.stderr
     (output/'interface-native.stdout').write_bytes(child.stdout)
-    guards = {'member': ('interface I{f()->i64\nf()->i64}\nprint(9)\n', 'duplicate or empty declaration name'), 'default': ('interface I{f(value:i64=0)->i64}\n', "expected ')'"), 'type': ('interface I{f(value:Missing)->i64}\n', 'name does not resolve to an admitted nominal type'), 'error': ('interface I{f() throws(i64)->i64}\n', 'error type must satisfy Error'), 'generic': ('interface I{f<T,T>(value:T)->T}\n', "duplicate type parameter name 'T'"), 'closure': ('const f=fn(value:i64,value:i64)->i64{return value}\nprint(9)\n', 'duplicate parameter name')}
+    guards = {'member': ('interface I{f()->i64\nf()->i64}\nprint(9)\n', 'E0302: this name is declared twice'), 'default': ('interface I{f(value:i64=0)->i64}\n', "expected ')'"), 'type': ('interface I{f(value:Missing)->i64}\n', 'E0351: there is no type with this name here: `Missing`'), 'error': ('interface I{f() throws(i64)->i64}\n', 'E0352: an error type is an enum, a union of enums or Error'), 'generic': ('interface I{f<T,T>(value:T)->T}\n', "duplicate type parameter name 'T'"), 'closure': ('const f=fn(value:i64,value:i64)->i64{return value}\nprint(9)\n', 'duplicate parameter name')}
     for name, (guard, reason) in guards.items():
         path = output/("interface-guard-"+name+".xr")
         path.write_text(guard, encoding="utf-8")
         child = invoke("guard-"+name, ["check", path])
         assert child.returncode == 1
         if name == 'member':
-            assert child.stderr.count(b'duplicate declaration name') == 1 and child.stderr.count(b'first declaration is here') == 1
+            assert child.stderr.count(b'E0302: this name is declared twice') == 1 and child.stderr.count(b'first declaration is here') == 1
         elif name == 'closure':
             assert child.stderr.count(b'duplicate parameter name') == 1 and child.stderr.count(b'first declaration is here') == 1
         else:
@@ -250,12 +250,12 @@ def interface_member_cases(args, output, environment):
     result = json.loads(report.read_text(encoding='utf-8'))['files'][0]
     assert result['sourceStatus'] == 'source-rejected' and result['sourceStage'] == 4
     path = str(source).replace('\\', '/')
-    rows = ((4, 'error', 'duplicate declaration name'), (3, 'note', 'first declaration is here'),
-            (8, 'error', 'duplicate declaration name'), (7, 'note', 'first declaration is here'))
+    rows = ((4, 'error', 'E0302: this name is declared twice'), (3, 'note', 'first declaration is here'),
+            (8, 'error', 'E0302: this name is declared twice'), (7, 'note', 'first declaration is here'))
     expected = ''.join(f'{path}:{line}:12: {kind}: {message}\n' for line, kind, message in rows)
     assert result['error'].replace('\\', '/') == expected
     child = invoke('check', ['check', source])
-    assert child.returncode == 1 and child.stderr.count(b'duplicate declaration name') == 2
+    assert child.returncode == 1 and child.stderr.count(b'E0302: this name is declared twice') == 2
     assert child.stderr.count(b'first declaration is here') == 2
     source.unlink()
     assert json.loads(report.read_text(encoding='utf-8'))['files'][0]['error'] == result['error']
@@ -317,12 +317,12 @@ def nominal_method_cases(args, output, environment):
     result = json.loads(report.read_text(encoding='utf-8'))['files'][0]
     assert result['sourceStatus'] == 'source-rejected' and result['sourceStage'] == 4
     path = str(source).replace('\\', '/')
-    rows = ((6, 'error', 'duplicate declaration name'), (5, 'note', 'first declaration is here'),
-            (11, 'error', 'duplicate declaration name'), (10, 'note', 'first declaration is here'))
+    rows = ((6, 'error', 'E0302: this name is declared twice'), (5, 'note', 'first declaration is here'),
+            (11, 'error', 'E0302: this name is declared twice'), (10, 'note', 'first declaration is here'))
     expected = ''.join(f'{path}:{line}:12: {kind}: {message}\n' for line, kind, message in rows)
     assert result['error'].replace('\\', '/') == expected
     child = invoke('check', ['check', source])
-    assert child.returncode == 1 and child.stderr.count(b'duplicate declaration name') == 2
+    assert child.returncode == 1 and child.stderr.count(b'E0302: this name is declared twice') == 2
     assert child.stderr.count(b'first declaration is here') == 2
     source.unlink()
     assert json.loads(report.read_text(encoding='utf-8'))['files'][0]['error'] == result['error']
@@ -427,11 +427,11 @@ def closure_parameter_cases(args, output, environment):
         assert child.returncode == 0 and child.stdout == b'9\n' and not child.stderr
     guards = {
         'own-generic': ('const f=fn<T>(value:T)->T{return value}\n', 'generic anonymous function syntax is not yet supported by the compiler'),
-        'const-capture': ('fn outer(){const value=1;const f=fn(){value=2}}\n', 'assignment requires a mutable binding'),
-        'local-name': ('fn outer(){fn local(){};fn local(){}}\n', 'duplicate local name'),
+        'const-capture': ('fn outer(){const value=1;const f=fn(){value=2}}\n', 'E0353: only a `var` can be assigned to'),
+        'local-name': ('fn outer(){fn local(){};fn local(){}}\n', 'E0302: this name is declared twice'),
         'declared-error': ('enum Fault{Bad}\nfn fail() throws(Fault)->i64{throw Fault.Bad}\nconst f:fn() throws(Fault)->i64=fn() throws(Never)->i64{return fail()}\n', 'E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Fault`)'),
-        'context-type': ('const f:fn(i64)->i64=fn(value:string)->i64{return 9}\n', 'a parameter of the function has another type than this place gives it')}
-    guards.update({'self-conflict': ('fn outer(){fn local(local:i64)->i64{return local(0)}}\n', 'indirect call requires its declared signature'), 'this-keyword': ('const f=fn(this:i64)->i64{return this}\n', "'this' is a keyword and cannot be used as an identifier")})
+        'context-type': ('const f:fn(i64)->i64=fn(value:string)->i64{return 9}\n', 'E0352: a parameter of the function has another type than this place gives it')}
+    guards.update({'self-conflict': ('fn outer(){fn local(local:i64)->i64{return local(0)}}\n', 'E0354: only a function can be called'), 'this-keyword': ('const f=fn(this:i64)->i64{return this}\n', "'this' is a keyword and cannot be used as an identifier")})
     for name, (program, reason) in guards.items():
         path = output/('closure-guard-'+name+'.xr')
         path.write_bytes(program.encode('utf-8'))
@@ -485,8 +485,8 @@ def main():
     error = result['error'].replace('\\', '/')
     path = str(source).replace('\\', '/')
     expected = ''.join(f'{path}:{line}:7: {kind}: {message}\n' for line, kind, message in (
-        (2, 'error', 'duplicate declaration name'), (1, 'note', 'first declaration is here'),
-        (4, 'error', 'duplicate declaration name'), (3, 'note', 'first declaration is here')))
+        (2, 'error', 'E0302: this name is declared twice'), (1, 'note', 'first declaration is here'),
+        (4, 'error', 'E0302: this name is declared twice'), (3, 'note', 'first declaration is here')))
     assert len(error) > 512 and error == expected, (len(error), error, expected)
     assert source.resolve().is_relative_to(output)
     source.unlink()  # The producer process closed its source handle and owned report.

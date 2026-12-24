@@ -1,2 +1,2 @@
---> 2:22 E0358
-JSON.stringify() cannot encode type 'fn() -> i64': FUNCTION_FIELD
+--> 2:12 E0358
+this type argument does not satisfy the constraint of its parameter: a function has no JSON form

@@ -25,7 +25,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "redundant": {
-    "source_error": ":5:8: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":5:8: error: E0336: this expression cannot throw; remove the `try`"
   },
   "unparenthesized": {
     "source_error": ":7:29: error: parenthesize try? before combining it with ??"

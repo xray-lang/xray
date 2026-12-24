@@ -46,14 +46,14 @@ CASES = [
 
 NEGATIVE = [
  ('scalar','var xs:Array<i8>=[1]\nxs.unshift(...7)\n',b'call spread requires a statically known Tuple'),
- ('arity','var xs:Array<i8>=[1]\nxs.fill(...(1,0,1,2))\n',b'too many call arguments'),
- ('type','var xs:Array<i8>=[1]\nxs.resize(...(2,"bad"))\n',b'expression cannot satisfy its declared type'),
- ('readonly','const xs:Array<i64>=[1]\nxs.reverse(...())\n',b'value mutation requires a mutable named root'),
- ('ref','var xs:Array<i64>=[1]\nvar n:i64=2\nxs.unshift(ref n)\n',b'direct call arguments must use the declared READ contract'),
- ('unit','var xs:Array<i64>=[1]\nxs.pop(())\n',b'Array removal requires no explicit arguments'),
- ('entries-arity','const xs:Array<i64>=[1]\nprint(xs.entries(...(1,)))\n',b'too many call arguments'),
+ ('arity','var xs:Array<i8>=[1]\nxs.fill(...(1,0,1,2))\n',b'E0355: too many call arguments'),
+ ('type','var xs:Array<i8>=[1]\nxs.resize(...(2,"bad"))\n',b'E0352: this value has another type than this place needs'),
+ ('readonly','const xs:Array<i64>=[1]\nxs.reverse(...())\n',b'E0353: only a `var`, or a field or element of one, can be changed here'),
+ ('ref','var xs:Array<i64>=[1]\nvar n:i64=2\nxs.unshift(ref n)\n',b'E0356: this parameter only reads its argument: pass it without `ref` or `move`'),
+ ('unit','var xs:Array<i64>=[1]\nxs.pop(())\n',b'removing the last or first element of an Array takes no arguments'),
+ ('entries-arity','const xs:Array<i64>=[1]\nprint(xs.entries(...(1,)))\n',b'E0355: too many call arguments'),
  ('io','fn empty()->(){print(7);return ()}\nfn answer()->i64{var xs:Array<i64>=[1,2];'
-  'xs.reverse(...empty());return xs[0]}\nprint(comptime answer())\n',b'admitted deterministic closed-value call closure')]
+  'xs.reverse(...empty());return xs[0]}\nprint(comptime answer())\n',b'`comptime` cannot run this: it only computes from values known while compiling')]
 
 SEMANTICS = {name:('ordinary_runtime_zero_width_evaluation' if name=='order-runtime' else 'compiler_constant')
              for name,_,_,_ in CASES}

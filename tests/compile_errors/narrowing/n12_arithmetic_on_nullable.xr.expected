@@ -1,2 +1,2 @@
---> 4:11 E0379
-arithmetic on a possibly-null value
+--> 4:13 E0379
+this value may be null: check it for null or unwrap it with ! first

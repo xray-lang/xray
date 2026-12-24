@@ -72,7 +72,7 @@
     "stderr": ""
   },
   "inferred_binding_partial": {
-    "source_error": ":13:22: error: expression cannot satisfy its declared type"
+    "source_error": ":13:22: error: E0352: this value has another type than this place needs"
   },
   "nominal_enum_argument": {
     "exit": 0,
@@ -83,7 +83,7 @@
     }
   },
   "nominal_enum_argument_wrong_type": {
-    "source_error": ":10:29: error: expression cannot satisfy its declared type"
+    "source_error": ":10:29: error: E0352: this value has another type than this place needs"
   },
   "checked_ref_arrays": {
     "exit": 0,

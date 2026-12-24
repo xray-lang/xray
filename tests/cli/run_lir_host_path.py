@@ -147,7 +147,7 @@ def check_chmod(work, fixtures, binary, run):
             built = run([binary, "build", source, "-o", output], native_dir, "build")
             if name == "chmod_unrelated":
                 assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (vm, built)
-                assert b"error: expression cannot satisfy its declared type" in vm[2], vm
+                assert b"error: E0352: this value has another type than this place needs" in vm[2], vm
                 continue
             assert built[0] == 0 and not built[2] and output.is_file(), built
             native = run([output], native_dir, "native")
@@ -193,7 +193,7 @@ def check_symlink(work, fixtures, binary, run):
         built = run([binary, "build", source, "-o", output], native_dir, "build")
         if name.startswith("symlink_unrelated"):
             assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (name, vm, built)
-            assert b"error: expression cannot satisfy its declared type" in vm[2], (name, vm)
+            assert b"error: E0352: this value has another type than this place needs" in vm[2], (name, vm)
             continue
         assert built[0] == 0 and not built[2] and output.is_file(), built
         native = run([output], native_dir, "native")
@@ -321,11 +321,11 @@ def main() -> None:
             built = run([binary, "build", source, "-o", output], native_dir, "build")
             if name in chdir_rejections:
                 assert vm == built and vm[0] == 1 and not vm[1] and not output.exists(), (name, vm, built)
-                assert b"error: expression cannot satisfy its declared type" in vm[2], (name, vm)
+                assert b"error: E0352: this value has another type than this place needs" in vm[2], (name, vm)
             elif name == "file_storage_private":
                 assert vm == built, (name, vm, built)
                 assert vm[0] == 1 and not vm[1] and not output.exists(), (name, vm)
-                assert b"import requires an exported declaration" in vm[2], vm
+                assert b"E0503: the module exports nothing with the name" in vm[2], vm
             else:
                 assert built[0] == 0 and not built[2], (name, built)
                 native = run_path_case([output], native_dir, name, limit=limited)

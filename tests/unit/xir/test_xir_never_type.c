@@ -602,7 +602,7 @@ static void check_imported_default(const XrXirCompileContext *work,bool wide) {
         XrXirStatus rejected=xr_xir_compile_source_check_text(&request,&input,&source,&diagnostic,NULL);
         CHECK(rejected==XR_XIR_BAD_TYPE && diagnostic.status==rejected && !source.checked && !source.snapshot);
         CHECK(strncmp(diagnostic.message,"E0336:",6)==0);
-        CHECK(strstr(diagnostic.message,"try expression has no business-error source"));
+        CHECK(strstr(diagnostic.message,"this expression cannot throw"));
         memset(redundant,0xa5,sizeof(redundant));
         xr_xir_compile_source_result_free(&source);xr_compile_session_free(session);session=NULL;
         CHECK(xr_compile_session_new(work->resources,&session)==XR_COMPILE_RESOURCE_OK);request.session=session;
@@ -750,7 +750,7 @@ static void check_catch_binding_names(const XrXirCompileContext *work) {
                 CHECK(!strcmp(diagnostic.message,"E0337: panic cannot be caught"));
             } else if (cases[i].redundant) {
                 CHECK(strncmp(diagnostic.message,"E0336:",6)==0);
-                CHECK(strstr(diagnostic.message,"try body has no business-error source"));
+                CHECK(strstr(diagnostic.message,"nothing in this try body can throw"));
             } else {
                 CHECK(diagnostic.column==34);
                 CHECK(strncmp(diagnostic.message,"E0334:",6)==0);

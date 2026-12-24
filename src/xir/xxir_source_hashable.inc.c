@@ -71,7 +71,7 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         status=xir_compile_type_markers_prove_controlled(&ctx->compile,&proof,rows[i].nominal_type,XR_XIR_CONSTRAINT_HASHABLE,ctx->request);
         if(status==XR_XIR_OK){++i;continue;}
         if(status!=XR_XIR_BAD_TYPE || required[n->nominal.declaration])
-            return source_fail(ctx,ctx->nominal_sources[n->nominal.declaration]->node,status,"Hashable method obligations are not entailed by the nominal declaration");
+            return source_fail(ctx,ctx->nominal_sources[n->nominal.declaration]->node,status,"the type does not have the methods Hashable needs");
         for(uint32_t j=i+1;j<count;++j) {
             if(!attempts--)return source_fail(ctx,NULL,XR_XIR_BUDGET,"Hashable candidate removal budget exhausted");
             status=xir_receive_poll(ctx->request);if(status!=XR_XIR_OK)return source_fail(ctx,NULL,status,"Hashable candidate removal interrupted");
@@ -84,7 +84,7 @@ static bool source_hashable_prepare(SourceContext *ctx) {
         XrXirProofContext proof={&module,{XR_XIR_CONTEXT_NOMINAL,d,0}};
         status=xir_compile_type_markers_prove_controlled(&ctx->compile,&proof,ctx->nominal_sources[d]->type,XR_XIR_CONSTRAINT_HASHABLE,ctx->request);
         if(status!=XR_XIR_OK)return source_fail(ctx,ctx->nominal_sources[d]->node,status,
-            "Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods");
+            "E0375: Hashable requires accessible instance equals(other: Self) -> bool and hash() -> i64 methods");
     }
     return true;
 }

@@ -24,7 +24,7 @@ static bool source_index_get(SourceContext *ctx, SourceNode *node, SourceValue *
     }
     if(xr_xir_type_is_fixed_array(&ctx->types,container.type)) {
         if(!source_expression(ctx,index,(SourceExpectedType){true,XR_XIR_I64,false},&key))return false;
-        if(key.type!=XR_XIR_I64)return source_fail(ctx,index,XR_XIR_BAD_TYPE,"fixed array index requires exact i64");
+        if(key.type!=XR_XIR_I64)return source_fail(ctx,index,XR_XIR_BAD_TYPE,"an index into a fixed array must be i64");
         return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_FIXED_ARRAY_GET,
             .type=xr_xir_fixed_array_element(&ctx->types,container.type),.args={container.id,key.id}},value);
     }
@@ -38,7 +38,7 @@ static bool source_index_get(SourceContext *ctx, SourceNode *node, SourceValue *
     uint32_t view_kind=0;XrXirType view_element=XR_XIR_UNIT;
     if (source_view_shape(ctx,container.type,&view_kind,&view_element)) {
         if (!source_expression(ctx,index,(SourceExpectedType){true,XR_XIR_I64,false},&key)) return false;
-        if (key.type!=XR_XIR_I64) return source_fail(ctx,index,XR_XIR_BAD_TYPE,"view index requires exact i64");
+        if (key.type!=XR_XIR_I64) return source_fail(ctx,index,XR_XIR_BAD_TYPE,"an index into a view must be i64");
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_GET,view_element,
             {container.id,key.id},{0},0,{0}},value);
     }
@@ -60,7 +60,7 @@ static bool source_view_index_set(SourceContext *ctx,SourceNode *node,SourceValu
     if(!expression(ctx,source_index_set_form(ctx, node).array,args))return false;
     if(!source_view_shape(ctx,args[0].type,&kind,&element)||kind!=XR_XIR_TYPE_MUT_SLICE||
         !xr_xir_array_window_element(element))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"indexed view assignment requires an admitted MutSlice");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0353: only a MutSlice can be written through an index");
     if(!source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,XR_XIR_I64,false},args+1)||
         !source_expression(ctx,source_index_set_form(ctx, node).value,(SourceExpectedType){true,element,false},args+2))return false;
     XrXirTypedPlaceAction action;
@@ -79,8 +79,8 @@ static bool source_fixed_index_set(SourceContext *ctx, SourceNode *node, SourceN
     SourceName *symbol = root && source_is_name(root) ? visible_name(ctx,source_variable_form(ctx, root).name) :
         field && root && source_is(root, XR_HIR_NODE_THIS) ? visible_name(ctx,"this") : NULL;
     if (!symbol || (field && (symbol->construction || !xr_xir_type_is_struct(&ctx->types,symbol->type))))
-        return source_fail(ctx,receiver,XR_XIR_BAD_TYPE,symbol ? "fixed array index assignment requires a mutable stored binding" :
-            "value mutation requires a mutable named root");
+        return source_fail(ctx,receiver,XR_XIR_BAD_TYPE,symbol ? "E0353: only a `var`, or a field of one, can hold a fixed array that is changed" :
+            "E0353: only a `var`, or a field or element of one, can be changed here");
     SourceName binding = {0};
     SourceMemberPlace member = {0};
     if (field) {
@@ -133,13 +133,14 @@ static bool source_index_set(SourceContext *ctx, SourceNode *node, SourceValue *
     if (!source_array_receiver(ctx, source_index_set_form(ctx, node).array, NULL, true, args)) return false;
     XrXirTypedPlaceAction shape,action;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_SHAPE,.parent=args[0].place,
-        .type=args[0].type,.failure="indexed writable receiver is not an Array or Map"},&shape)||
+        .type=args[0].type,.failure=xr_xir_type_is_nullable(&ctx->types,args[0].type)?SOURCE_NULLABLE_PLACE:
+            "only an element of an Array, a Map or a MutSlice can be assigned to"},&shape)||
         !source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count)||
         !source_expression(ctx,source_index_set_form(ctx, node).index,(SourceExpectedType){true,shape.key,false},args+1)||
         !source_expression(ctx,source_index_set_form(ctx, node).value,(SourceExpectedType){true,shape.type,false},args+2)||
         !source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_INDEX_WRITE,.parent=args[0].place,
             .key=args[1].type,.selector=args[1].id,.value=args[2].type,.value_id=args[2].id,
-            .failure="indexed assignment requires exact key and element types"},&action))return false;
+            .failure="E0352: the index or the value has another type than the container takes"},&action))return false;
     if(action.operation==XR_XIR_ARRAY_SET)return source_array_set_values(ctx,node,args,&action,value);
     uint32_t before=ctx->bodies[ctx->function].count;
     if(!source_recipe_group(ctx,(XrXirInstruction){action.operation,action.type,{0},{0},0,{0}},args,3,NULL)||

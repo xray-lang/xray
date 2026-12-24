@@ -26,7 +26,7 @@ static void view_cold_checked_sources(const char *programs) {
         char *text = read_file(original_u8 ? demo_directory : directory, names[n], "xr");
         if (!strcmp(names[n],"string_append_ref")) {
             source_fixture_rejected(text,
-                "E0382: ref of module binding `published` conflicts with access by `actual` via `actual`");
+                "E0382: the ref to the module variable `published` conflicts with the call of `actual`, which uses it");
             xr_free(text);
             continue;
         }

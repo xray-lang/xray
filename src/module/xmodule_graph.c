@@ -41,7 +41,8 @@ XR_FUNC void xr_compile_module_graph_free(XrModuleGraph *graph) {
     }
     xr_compile_resources_free(graph->specs); xr_hashmap_owned_free(graph->id_index);
     xr_compile_resources_free(graph->topo_order); xr_compile_resources_free(graph->cycle_desc);
-    xr_compile_resources_free(graph->unresolved_error); xr_compile_resources_free(graph);
+    xr_compile_resources_free(graph->unresolved_error); xr_compile_resources_free(graph->source_diagnostics);
+    xr_compile_resources_free(graph);
 }
 XR_FUNC XrModuleStatus xr_compile_module_graph_new(XrCompileResources *resources,
     XrCompilerSession *session, XrModuleResolver *resolver, XrModuleGraph **output) {
@@ -262,16 +263,6 @@ static void graph_checked_imports(ModuleWork *work, XrModuleGraph *graph, int fr
     }
     if (work->status == XR_MODULE_OK) graph->specs[from].status = XR_MODSPEC_RESOLVED;
 }
-static void graph_imports(ModuleWork *work, XrModuleGraph *graph, int index, AstNode *ast) {
-    if (ast->type != AST_PROGRAM) { module_status(work,XR_MODULE_INVALID); return; }
-    for (int i = 0; i < ast->as.program.count && ((work)->status == XR_MODULE_OK); ++i) {
-        AstNode *statement = ast->as.program.statements[i]; if (!statement) continue;
-        if (statement->type == AST_IMPORT_STMT) graph_resolve_dependency(work,graph,index,statement->as.import_stmt.module_name);
-        else if (statement->type == AST_EXPORT_STMT && statement->as.export_stmt.from_path)
-            graph_resolve_dependency(work,graph,index,statement->as.export_stmt.from_path);
-    }
-    if (work->status == XR_MODULE_OK) graph->specs[index].status = XR_MODSPEC_RESOLVED;
-}
 typedef struct GraphSourceRoot {
     const char *canonical, *logical, *path;
     XrModuleKind kind;
@@ -301,28 +292,33 @@ typedef struct GraphParseCapture {
     uint32_t module;
     const char *text;
 } GraphParseCapture;
-static void graph_source_diagnostic(GraphParseCapture *capture,XrModuleSourceDiagnosticOrigin origin,
-    int line,int column,const char *message) {
-    XrModuleSourceDiagnostic *diagnostic=&capture->graph->source_diagnostic;
-    if(diagnostic->present)return;
-    diagnostic->present=true;diagnostic->origin=origin;diagnostic->module=capture->module;
+enum { GRAPH_SOURCE_DIAGNOSTICS = 20 };
+static XrModuleSourceDiagnostic *graph_source_diagnostic(GraphParseCapture *capture,
+    XrModuleSourceDiagnosticOrigin origin,int line,int column,const char *message) {
+    XrModuleGraph *graph=capture->graph;
+    if(graph->source_diagnostic_count==GRAPH_SOURCE_DIAGNOSTICS)return NULL;
+    if(!graph->source_diagnostics)
+        graph->source_diagnostics=module_calloc(capture->work,GRAPH_SOURCE_DIAGNOSTICS,sizeof(*graph->source_diagnostics));
+    if(!graph->source_diagnostics)return NULL;
+    XrModuleSourceDiagnostic *diagnostic=&graph->source_diagnostics[graph->source_diagnostic_count++];
+    diagnostic->origin=origin;diagnostic->module=capture->module;
     diagnostic->line=line;diagnostic->column=column;
-    if(!message){module_status(capture->work,XR_MODULE_INVALID);return;}
+    if(!message){module_status(capture->work,XR_MODULE_INVALID);return diagnostic;}
     size_t length=0;
     while(length+1<sizeof(diagnostic->message) && ((capture->work)->status == XR_MODULE_OK)) {
         if(!message[length])break;
         ++length;
     }
     if(module_copy(capture->work,diagnostic->message,message,length))diagnostic->message[length]=0;
+    return diagnostic;
 }
 static void graph_parse_diagnostic(void *context,int line,int column,int end_line,int end_column,
     const char *message) {
     (void)end_line;(void)end_column;
     GraphParseCapture *capture=context;
-    if(capture->graph->source_diagnostic.present)return;
-    graph_source_diagnostic(context,XR_MODULE_DIAGNOSTIC_PARSE,line,column,message);
-    XrModuleSourceDiagnostic *diagnostic=&capture->graph->source_diagnostic;
-    if(capture->work->status!=XR_MODULE_OK)return;
+    XrModuleSourceDiagnostic *diagnostic=
+        graph_source_diagnostic(capture,XR_MODULE_DIAGNOSTIC_PARSE,line,column,message);
+    if(!diagnostic||!capture->text||capture->work->status!=XR_MODULE_OK)return;
     size_t source_length=module_length(capture->work,capture->text);
     if(capture->work->status!=XR_MODULE_OK)return;
     XrModuleSourcePosition position={0};
@@ -330,6 +326,51 @@ static void graph_parse_diagnostic(void *context,int line,int column,int end_lin
         capture->text,source_length,line,column,&position);
     if(projected==XR_MODULE_OK){diagnostic->utf16_position=position;diagnostic->has_utf16_position=true;}
     else if(projected!=XR_MODULE_INVALID)module_status(capture->work,projected);
+}
+static const char *graph_import_specifier(const AstNode *statement) {
+    return statement->type == AST_IMPORT_STMT ? statement->as.import_stmt.module_name :
+        statement->type == AST_EXPORT_STMT ? statement->as.export_stmt.from_path : NULL;
+}
+/* A mistake in one module leaves the others readable. It is on record, and the
+ * graph fails with the first such status once every module has been read. */
+static void graph_set_aside(ModuleWork *work, XrModuleStatus *failed) {
+    if (*failed == XR_MODULE_OK) *failed = work->status;
+    work->status = XR_MODULE_OK;
+}
+/* `owner/name` is a package, and only the lock file says which one that is. */
+static const char *graph_import_words(XrModuleStatus status, const char *specifier) {
+    if (status == XR_MODULE_NOT_FOUND) return "E0501: module '%.140s' not found";
+    const bool package = specifier[0] != '.' && specifier[0] != '/' && strchr(specifier,'/') && strncmp(specifier,"std/",4);
+    return package ? "package '%.140s' has no valid entry in the lock file, or its files differ from that entry" :
+        "E0502: module '%.140s' cannot be imported from here";
+}
+static bool graph_import_failure(ModuleWork *work, XrModuleGraph *graph, int importer, const AstNode *statement,
+    XrModuleStatus *failed) {
+    if ((work->status != XR_MODULE_NOT_FOUND && work->status != XR_MODULE_INVALID) || !statement) return false;
+    const char *specifier = graph_import_specifier(statement);
+    char message[sizeof(((XrModuleSourceDiagnostic *)0)->message)];
+    if (!specifier) return false;
+    snprintf(message,sizeof(message),graph_import_words(work->status,specifier),specifier);
+    graph_set_aside(work,failed);
+    const XrModuleSpec *source = &graph->specs[importer];
+    GraphParseCapture capture = {.work=work,.graph=graph,.module=(uint32_t)importer,.text=source->source_text};
+    graph_parse_diagnostic(&capture,statement->line,statement->column,0,0,message);
+    return true;
+}
+static void graph_imports(ModuleWork *work, XrModuleGraph *graph, int index, AstNode *ast, XrModuleStatus *failed) {
+    if (ast->type != AST_PROGRAM) { module_status(work,XR_MODULE_INVALID); return; }
+    for (int i = 0; i < ast->as.program.count && ((work)->status == XR_MODULE_OK); ++i) {
+        const AstNode *statement = ast->as.program.statements[i];
+        if (!statement || (statement->type != AST_IMPORT_STMT && !graph_import_specifier(statement))) continue;
+        int known = graph->spec_count;
+        graph_resolve_dependency(work,graph,index,graph_import_specifier(statement));
+        if (graph->spec_count > known) {
+            graph->specs[known].import = statement;
+            graph->specs[known].importer = index;
+        }
+        (void)graph_import_failure(work,graph,index,statement,failed);
+    }
+    if (work->status == XR_MODULE_OK) graph->specs[index].status = XR_MODSPEC_RESOLVED;
 }
 static XrModuleStatus read_status(XrFileReadStatus status) {
     switch (status) {
@@ -393,6 +434,7 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
     }
     if (graph->entry_index < 0) graph->entry_index = entry;
     XrOsIoPolicy policy = xr_compile_io_policy(graph->resources);
+    XrModuleStatus failed = XR_MODULE_OK;
     for (int index = 0; index < graph->spec_count && ((work)->status == XR_MODULE_OK); ++index) {
         XrModuleSpec *spec = &graph->specs[index];
         if (spec->representation == XR_MODULE_CHECKED_LIBRARY) {
@@ -410,7 +452,7 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             }
             spec->ast = root->ast; spec->ast_borrowed = true;
             spec->status = XR_MODSPEC_PARSED;
-            graph_imports(work,graph,index,root->ast);
+            graph_imports(work,graph,index,root->ast,&failed);
             continue;
         }
         const XrStdlibLogicalSource *embedded = index == entry ? root->embedded : NULL;
@@ -445,16 +487,22 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
                 xr_compile_session_request(graph->compiler_session),bytes.data,bytes.size,XR_SOURCE_INPUT_CHUNK_BYTES,&nul)));
             if(work->status==XR_MODULE_OK&&nul.found) {
                 GraphParseCapture capture={.work=work,.graph=graph,.module=(uint32_t)index,.text=text};
-                graph_source_diagnostic(&capture,XR_MODULE_DIAGNOSTIC_INPUT,nul.line,nul.column,
+                (void)graph_source_diagnostic(&capture,XR_MODULE_DIAGNOSTIC_INPUT,nul.line,nul.column,
                     "source text contains an embedded NUL");
                 module_status(work,XR_MODULE_INVALID);
             }
             text = bytes.data;
         }
+        /* The import names the missing module; its own file has no line to show. */
+        if (!text && graph_import_failure(work,graph,spec->importer,spec->import,&failed)) {
+            spec->status = XR_MODSPEC_RESOLVED;
+            continue;
+        }
+        const uint32_t reported = graph->source_diagnostic_count;
         AstNode *ast = NULL;
         if (work->status == XR_MODULE_OK) {
             GraphParseCapture capture={.work=work,.graph=graph,.module=(uint32_t)index,.text=text};
-            const XrParseDiagnostics diagnostics={graph_parse_diagnostic,&capture,20};
+            const XrParseDiagnostics diagnostics={graph_parse_diagnostic,&capture,GRAPH_SOURCE_DIAGNOSTICS};
             module_status(work,parse_status(xr_compile_parse_with_diagnostics(
                 graph->compiler_session,text,spec->source_path,&diagnostics,&ast)));
         }
@@ -473,10 +521,17 @@ static void graph_expand(ModuleWork *work, XrModuleGraph *graph, const GraphSour
             xr_compile_resources_free(spec->source_text);
             spec->source_text=bytes.data;spec->source_length=bytes.size;bytes.data=NULL;
         }
-        if (work->status != XR_MODULE_OK) { if (ast) xr_program_destroy(ast); break; }
+        if (work->status != XR_MODULE_OK) {
+            if (ast) xr_program_destroy(ast);
+            if (work->status != XR_MODULE_INVALID || graph->source_diagnostic_count == reported) break;
+            graph_set_aside(work,&failed);
+            spec->status = XR_MODSPEC_RESOLVED;
+            continue;
+        }
         spec->ast = ast; spec->status = XR_MODSPEC_PARSED;
-        graph_imports(work,graph,index,ast);
+        graph_imports(work,graph,index,ast,&failed);
     }
+    if (work->status == XR_MODULE_OK) work->status = failed;
 }
 static XrModuleKind authority_kind(const XrModuleIdentityAuthority *authority) {
     return authority->kind == XR_MODULE_IDENTITY_MEMORY ? XR_MOD_MEMORY :

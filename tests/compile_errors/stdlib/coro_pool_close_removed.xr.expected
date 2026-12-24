@@ -1,2 +1,2 @@
---> 1:10 E0350
-stdlib module 'CoroPool' has no member 'close'
+--> 1:1 E0351
+there is no value with this name here

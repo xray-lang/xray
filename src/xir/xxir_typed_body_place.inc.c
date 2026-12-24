@@ -8,7 +8,7 @@ static XrXirStatus body_place_failure(const XrXirTypedPlaceInput *input,const ch
 static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInput *input,HirBodyPlace *row,
     XrXirTypedPlaceAction *action,const char **reason,XrCompileRequestControl *control) {
     if(!input->root.owner)return body_place_failure(input,reason,input->reference?
-        "projected ref requires an actual stored root":"value mutation requires a mutable named root");
+        "E0356: only a variable, or a field or element of one, can be passed by ref":"E0353: only a `var`, or a field or element of one, can be changed here");
     if(input->root.owner!=body||input->root.index>=body->binding_count)return XR_XIR_BAD_STRUCTURE;
     if(!body->bindings[input->root.index].materialized)return XR_XIR_BAD_STRUCTURE;
     XrXirTypedBindingInput decl=body->bindings[input->root.index].declaration;
@@ -33,9 +33,11 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
     if(input->reference&&(input->type!=decl.logical||decl.construction||!stored||
         (!xr_xir_type_is_struct(body->types,input->type)&&!xr_xir_type_is_array(body->types,input->type)&&
         !xr_xir_type_is_map(body->types,input->type)&&!object)))
-        return body_place_failure(input,reason,"projected ref requires an actual stored root");
-    if(!stored||(!decl.rebindable&&!object))return body_place_failure(input,reason,"value mutation requires a mutable named root");
-    if(object&&decl.construction)return body_place_failure(input,reason,"class constructor field mutation is not implemented in XIR");
+        return body_place_failure(input,reason,"E0356: only a variable, or a field or element of one, can be passed by ref");
+    const XrXirType present=xr_xir_type_is_nullable(body->types,input->type)?xr_xir_nullable_element(body->types,input->type):XR_XIR_UNIT;
+    if(stored&&!decl.rebindable&&xr_xir_type_is_class(body->types,present))return body_place_failure(input,reason,XR_XIR_MAY_BE_NULL);
+    if(!stored||(!decl.rebindable&&!object))return body_place_failure(input,reason,"E0353: only a `var`, or a field or element of one, can be changed here");
+    if(object&&decl.construction)return body_place_failure(input,reason,"a constructor cannot change a part of a field in place yet; build the value first and assign it");
     row->root=input->root;row->type=input->type;row->object_root=object;row->reference=input->reference;row->writable=true;
     action->type=row->type;action->object_root=object;action->operation=object?XR_XIR_OBJECT_PLACE:XR_XIR_INVALID;
     return XR_XIR_OK;
@@ -44,9 +46,9 @@ static XrXirStatus body_place_field(XrXirTypedBody *body,const XrXirTypedPlaceIn
     XrXirTypedPlaceAction *action,const char **reason,XrCompileRequestControl *control) {
     const XrXirTypeNode *type=xr_xir_type_node(body->types,row->type);
     if(xr_xir_type_is_nullable(body->types,row->type))return body_place_failure(input,reason,
-        "receiver may be null: check it for null, unwrap it with !, or use ?.");
+        "E0379: this value may be null: check it for null, unwrap it with !, or use ?.");
     if(!type||(!xr_xir_type_is_struct(body->types,row->type)&&!xr_xir_type_is_class(body->types,row->type)))
-        return body_place_failure(input,reason,"member receiver is not a nominal value");
+        return body_place_failure(input,reason,"E0380: a value of this type has no such member");
     if(!body->types->nominals||type->nominal.declaration>=body->types->nominals->count)return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalDeclaration *decl=&body->types->nominals->declarations[type->nominal.declaration];
     if(input->field==UINT32_MAX){action->type=row->type;action->declared=row->type;return XR_XIR_OK;}
@@ -62,9 +64,9 @@ static XrXirStatus body_place_field(XrXirTypedBody *body,const XrXirTypedPlaceIn
     bool own=owner==type->nominal.declaration+1;
     if((!own&&(field.flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))||
         ((input->access==1||input->access==3)&&!(field.flags&XR_XIR_FIELD_MUTABLE))||(input->access==2&&!own))
-        return body_place_failure(input,reason,"field access is not permitted");
+        return body_place_failure(input,reason,"E0377: field access is not permitted");
     if(row->reference&&!xr_xir_type_is_struct(body->types,row->type)&&!(row->object_root&&!row->depth))
-        return body_place_failure(input,reason,"projected ref cannot cross a Class identity");
+        return body_place_failure(input,reason,"a ref cannot reach through a class object");
     row->has_field=true;row->field_mutable=(field.flags&XR_XIR_FIELD_MUTABLE)!=0;row->initializing=input->access==2&&own;
     action->declared=field.type;action->field=input->field;action->immediate=input->field;action->location=row->value;action->type=input->type;
     action->operation=XR_XIR_FIELD_PLACE;row->type=input->type;row->field=input->field;return XR_XIR_OK;
@@ -75,7 +77,7 @@ static XrXirStatus body_place_view_write(XrXirTypedBody *body,const XrXirTypedPl
     if(input->parent.owner||input->root.owner||!view||view->kind!=XR_XIR_TYPE_MUT_SLICE||
         !xr_xir_array_window_element(view->element)||
         input->key!=XR_XIR_I64||input->value!=view->element)
-        return body_place_failure(input,reason,"view assignment requires an actual mutable view and exact index and element types");
+        return body_place_failure(input,reason,"E0353: only a MutSlice can be written through an index, with an i64 index and a value of its element type");
     action->key=XR_XIR_I64;action->declared=view->element;
     action->type=XR_XIR_UNIT;action->operation=XR_XIR_ARRAY_SET;return XR_XIR_OK;
 }
@@ -106,7 +108,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         row.object_root=true;row.writable=true;row.value=input->base;action.object_root=true;break;
     case XR_XIR_TYPED_PLACE_FIELD_BASE:
         if(row.reference&&!xr_xir_type_is_struct(body->types,row.type)&&!(row.object_root&&!row.depth))
-            return body_place_failure(input,reason,"projected ref cannot cross a Class identity");
+            return body_place_failure(input,reason,"a ref cannot reach through a class object");
         action.type=row.type;break;
     case XR_XIR_TYPED_PLACE_FIELD:case XR_XIR_TYPED_PLACE_SELECT:case XR_XIR_TYPED_PLACE_RESOLVED_FIELD:case XR_XIR_TYPED_PLACE_MEMBER:case XR_XIR_TYPED_PLACE_CONSTRUCTOR:
         if(input->kind==XR_XIR_TYPED_PLACE_SELECT||input->kind==XR_XIR_TYPED_PLACE_RESOLVED_FIELD||input->kind==XR_XIR_TYPED_PLACE_CONSTRUCTOR)row.type=input->value;
@@ -125,15 +127,17 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         }
         bool map=xr_xir_type_is_map(body->types,row.type);
         if(input->kind==XR_XIR_TYPED_PLACE_ARRAY_SHAPE&&!xr_xir_type_is_array(body->types,row.type))
-            return body_place_failure(input,reason,"indexed receiver is not an Array");
+            return body_place_failure(input,reason,xr_xir_type_is_nullable(body->types,row.type) ? XR_XIR_MAY_BE_NULL :
+                "E0322: this value takes no index");
         if(!map&&!xr_xir_type_is_array(body->types,row.type)) {
-            status=body_place_failure(input,reason,"indexed place requires an Array or Map");break;
+            status=body_place_failure(input,reason,xr_xir_type_is_nullable(body->types,row.type) ? XR_XIR_MAY_BE_NULL :
+                "E0322: this value takes no index");break;
         }
         action.key=map?xr_xir_map_key(body->types,row.type):XR_XIR_I64;
         action.type=map?xr_xir_map_element(body->types,row.type):xr_xir_array_element(body->types,row.type);
-        if(input->kind!=XR_XIR_TYPED_PLACE_SHAPE&&input->kind!=XR_XIR_TYPED_PLACE_ARRAY_SHAPE&&input->key!=action.key){status=body_place_failure(input,reason,"indexed place requires its exact key type");break;}
+        if(input->kind!=XR_XIR_TYPED_PLACE_SHAPE&&input->kind!=XR_XIR_TYPED_PLACE_ARRAY_SHAPE&&input->key!=action.key){status=body_place_failure(input,reason,"E0352: the index has another type than the container takes");break;}
         if(input->kind==XR_XIR_TYPED_PLACE_INDEX_WRITE&&(!row.writable||input->value!=action.type)) {
-            status=body_place_failure(input,reason,"indexed assignment requires exact key and element types");break;
+            status=body_place_failure(input,reason,"E0352: the index or the value has another type than the container takes");break;
         }
         row.type=action.type;row.key=action.key;row.selector=input->selector;
         action.operation=input->kind==XR_XIR_TYPED_PLACE_INDEX_READ?(map?XR_XIR_MAP_INDEX:XR_XIR_ARRAY_GET):
@@ -145,14 +149,14 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         action.operation=row.constructor?XR_XIR_INVALID:row.identity?XR_XIR_CLASS_GET:XR_XIR_PLACE_READ;break;
     case XR_XIR_TYPED_PLACE_WRITE:
         if(!row.writable||(row.has_field&&!row.field_mutable&&!row.initializing))
-            return body_place_failure(input,reason,"field access is not permitted");
+            return body_place_failure(input,reason,"E0377: field access is not permitted");
         if(input->value!=row.type){status=body_place_failure(input,reason,"field assignment type mismatch");break;}
         action.type=XR_XIR_UNIT;action.field=row.field;action.location=row.value;action.immediate=row.identity?row.field:0;
         action.operation=row.constructor?XR_XIR_INVALID:row.identity?XR_XIR_CLASS_SET:XR_XIR_PLACE_WRITE;break;
     case XR_XIR_TYPED_PLACE_REF_LEAF:case XR_XIR_TYPED_PLACE_REFERENCE:
-        if(row.type==XR_XIR_UNIT){status=body_place_failure(input,reason,"projected ref requires an admitted stored leaf type");break;}
+        if(row.type==XR_XIR_UNIT){status=body_place_failure(input,reason,"a ref cannot name a place of this type");break;}
         if(xr_xir_type_is_class(body->types,row.type)||xr_xir_type_is_cell(body->types,row.type)) {
-            status=body_place_failure(input,reason,"projected Class ref requires its own object borrow owner");break;
+            status=body_place_failure(input,reason,"a ref cannot name a class object inside another value");break;
         }
         if(input->kind==XR_XIR_TYPED_PLACE_REF_LEAF){action.type=row.type;break;}
         if(!xr_xir_type_is_cell(body->types,input->type)||xr_xir_cell_element(body->types,input->type)!=row.type)return XR_XIR_BAD_STRUCTURE;

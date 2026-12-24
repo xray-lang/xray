@@ -141,7 +141,7 @@ static bool source_constructor_array_place(SourceContext *ctx, SourceNode *node,
     if (!source_struct_field(ctx, node, receiver, source_member_access_form(ctx, node).name, 3, &field, &type))
         return false;
     if (!xr_xir_type_is_array(&ctx->types, type))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "class constructor field mutation requires an Array field");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a constructor can change a field in place only if it is an Array");
 
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t storage = body->constructor_places[field];
@@ -161,7 +161,7 @@ static bool source_constructor_declare(SourceContext *ctx, SourceName *owner, So
         method.is_variadic || method.is_operator || method.attr_count || method.type_param_count || method.condition_count ||
         method.borrow_origin_count || method.borrow_origin_syntax || !method.body ||
         method.param_count < 0 || method.param_count > 65536 || (method.is_private && method.is_protected))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor declaration contract is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of constructor is not supported");
     uint32_t index = (*next)++; ctx->function = index;
     XrXirNominalDeclaration *declaration = (XrXirNominalDeclaration *)&ctx->nominals.declarations[owner->index];
     if (declaration->kind == XR_XIR_NOMINAL_STRUCT) declaration->flags |= XR_XIR_NOMINAL_MODULE_LITERAL;
@@ -186,17 +186,17 @@ static bool source_constructor_declare(SourceContext *ctx, SourceName *owner, So
         SourceParameter *param = method.params[p];
         if ((source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE) ||
             source_parameter_form(ctx, param).pattern || source_parameter_form(ctx, param).is_rest || source_text_same(ctx, NULL, source_parameter_form(ctx, param).name, "this"))
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor parameter contract is not admitted");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of constructor parameter is not supported");
         if (source_parameter_form(ctx, param).type) { if (!source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[p])) return false; }
         else {
             XrXirTypedNominalShape shape={0};if(!source_hir_nominal_shape(ctx,node,owner->type,&shape,NULL))return false;
             size_t length=source_text_size(ctx,source_parameter_form(ctx, param).name);if(length>UINT32_MAX)return source_fail(ctx,node,XR_XIR_BUDGET,"field name size exhausted");
             const char *reason=NULL;uint32_t field=0;
             XrXirStatus status=xr_xir_typed_body_nominal_find(ctx->typed_body,shape,(XrXirLiteral){source_parameter_form(ctx, param).name,(uint32_t)length},ctx->request,&field,&reason);
-            if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_BAD_TYPE?"constructor parameter needs a declaration type":reason);
+            if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_BAD_TYPE?"a constructor parameter needs a type":reason);
             XrXirTypedNominalField received={0};if(!source_hir_nominal_field(ctx,node,shape,field,&received))return false;body->parameters[p]=received.type;
         }
-        if (body->parameters[p] == XR_XIR_UNIT) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor parameter needs a declaration type");
+        if (body->parameters[p] == XR_XIR_UNIT) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a constructor parameter needs a type");
     }
     return source_move_parameters(ctx,index,method.params,count,0,NULL)&&
         source_hir_nominal_bind(ctx,node,owner->index,index,XR_XIR_TYPED_NOMINAL_EXPLICIT,UINT32_MAX)&&source_query_parameters(ctx, symbol.declaration);
@@ -278,7 +278,7 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
             source_query_reference(ctx, call->reference, binding, target, XR_XIR_SOURCE_CALL);
     }
     uint32_t index = source_hir_nominal_defaults(ctx,nominal.nominal.declaration).constructor;
-    if (!index) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "type has no admitted constructor");
+    if (!index) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this type has no constructor");
     XrXirFunction function = ctx->functions[index];
     SourceCallSyntax syntax;
     if (!source_call_syntax(ctx,node,&syntax)) return false;
@@ -287,7 +287,7 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
      * same argument worker solve the nominal binders, never a second list. */
     syntax.type_args=NULL;syntax.type_arg_count=0;
     if (ctx->identities[index].member_access && ctx->identities[ctx->function].nominal_owner != ctx->identities[index].nominal_owner)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor arity or authority mismatch");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0377: this constructor is private to its class");
     SourceName called = *target;
     if (ctx->bodies[index].checked_library ||
         (ctx->bodies[index].node && source_is_method(ctx, ctx->bodies[index].node)))
@@ -327,7 +327,7 @@ static bool source_constructor_new(SourceContext *ctx, SourceNode *node, SourceN
     if (syntax.is_type_namespace || syntax.arg_count < 0 || syntax.arg_count > 65536 ||
         syntax.type_arg_count < 0 || syntax.type_arg_count > 65536 ||
         (syntax.arg_count && !syntax.arguments) || !syntax.class_name)
-        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "nominal construction shape is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "this type cannot be constructed this way");
     if (syntax.module_name) {
         if (!target || target->kind != SOURCE_MODULE)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "constructor namespace is not an imported module");
@@ -404,7 +404,7 @@ static bool source_constructor_body(SourceContext *ctx) {
     SourceConstructorScan scan = {.ctx = ctx};
     if (!source_constructor_scan(method.body, &scan)) return false;
     if (scan.shared && xr_xir_type_is_class(&ctx->types,ctx->nominal_sources[ctx->identities[ctx->function].nominal_owner-1]->type))
-        return source_fail(ctx,scan.shared,XR_XIR_BAD_TYPE,"class constructor cleanup cannot capture unpublished this");
+        return source_fail(ctx,scan.shared,XR_XIR_BAD_TYPE,"a `defer` in a constructor cannot use `this`, because the instance may never be complete");
     uint32_t owner = ctx->identities[ctx->function].nominal_owner - 1;
     XrXirNominalDeclaration declaration=ctx->nominals.declarations[owner];
     const XrXirNominalDeclaration *decl=&declaration;

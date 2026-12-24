@@ -146,38 +146,42 @@ static SourceRootQuery *source_view_queries(SourceContext *ctx,const XirViewNorm
     }
     return head;
 }
-static XrXirStatus source_view_access_failure(SourceContext *ctx,const XrXirModule *module,
-    const XrXirDiagnostic *diagnostic,XrXirStatus status) {
-    if (diagnostic->reason==XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED && status==XR_XIR_UNRESOLVED) {
-        SourceNode *site=NULL;XrXirSourceRange range={0};
-        if (diagnostic->function<module->function_count) {
-            uint32_t function=diagnostic->function;site=ctx->bodies[function].node;
-            ctx->module=ctx->bodies[function].module;
-            if (diagnostic->instruction<module->functions[function].instruction_count && ctx->bodies[function].debug_points)
-                range=ctx->bodies[function].debug_points[diagnostic->instruction].range;
-        }
-        source_fail(ctx,site,status,"callback arguments require a completed readonly Slice borrowing contract");
-        if (range.line>0) {ctx->diagnostic.module=range.module;ctx->diagnostic.line=range.line;ctx->diagnostic.column=range.column;}
-        return ctx->diagnostic.status;
+/* Uses that no view or pointer allows, whatever else borrows the same data. */
+static const char *source_view_use_refused(const SourceContext *ctx,const XrXirDiagnostic *diagnostic) {
+    if (diagnostic->function>=ctx->function_count) return NULL;
+    const XrXirFunction *body=ctx->functions+diagnostic->function;
+    if (diagnostic->instruction>=body->instruction_count) return NULL;
+    const XrXirInstruction *op=body->instructions+diagnostic->instruction;
+    if (op->op==XR_XIR_FUNCTION_REF && xr_xir_operand_table_range_valid(body,op))
+        for (uint32_t a=0;a<op->args[1];++a)
+            if (source_type_holds_pointer(ctx,xr_xir_operand_type(body,body->operands[op->args[0]+a])))
+                return "E0383: a closure cannot capture a pointer, because nothing keeps its data alive";
+    if (op->op!=XR_XIR_LOCAL_NEW && op->op!=XR_XIR_PLACE_WRITE) return NULL;
+    const XrXirType stored=xr_xir_operand_type(body,op->args[op->op==XR_XIR_PLACE_WRITE]);
+    uint32_t flags=0;
+    return source_type_holds_pointer(ctx,stored) ||
+        (xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,stored,&flags)==XR_XIR_OK && flags) ?
+        "E0383: a variable that holds a view or a pointer cannot be assigned again" : NULL;
+}
+/* A loan that is still used forbids what the instruction does to its owner. */
+static XrXirStatus source_view_failure(SourceContext *ctx,const XrXirDiagnostic *diagnostic,XrXirStatus status) {
+    SourceNode *site=NULL;XrXirSourceRange range={0};
+    const char *refused=status==XR_XIR_BAD_VALUE || status==XR_XIR_UNRESOLVED ?
+        source_view_use_refused(ctx,diagnostic) : NULL;
+    if (status==XR_XIR_BUDGET && source_growth_explain(ctx)) return ctx->diagnostic.status;
+    if (diagnostic->function<ctx->function_count) {
+        const SourceFunction *body=ctx->bodies+diagnostic->function;
+        site=body->node;ctx->module=body->module;
+        if (body->debug_points && diagnostic->instruction<ctx->functions[diagnostic->function].instruction_count)
+            range=body->debug_points[diagnostic->instruction].range;
     }
-    SourceNode *site=NULL;XrXirOp op=XR_XIR_INVALID;uint32_t block=diagnostic->block;
-    if (diagnostic->function<module->function_count) {
-        const XrXirFunction *function=module->functions+diagnostic->function;
-        site=ctx->bodies[diagnostic->function].node;ctx->module=ctx->bodies[diagnostic->function].module;
-        if (diagnostic->instruction<function->instruction_count) op=function->instructions[diagnostic->instruction].op;
-        if (block==UINT32_MAX && diagnostic->instruction<function->instruction_count) {
-            for (uint32_t p=0;p<function->block_count;++p) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK)) return ctx->diagnostic.status;
-                const XrXirBlock *candidate=function->blocks+p;
-                if (diagnostic->instruction>=candidate->first && diagnostic->instruction-candidate->first<candidate->count) {block=p;break;}
-            }
-        }
-    }
-    char message[192]={0};
-    if (status!=XR_XIR_BUDGET && status!=XR_XIR_OUT_OF_MEMORY && source_format(ctx,message,sizeof(message),
-        "constructed XIR failed checking during view lifetime normalization at function %u block %u instruction %u (%s)",
-        diagnostic->function,block,diagnostic->instruction,xr_xir_op_name(op))!=XR_DIAG_OK) status=XR_XIR_BUDGET;
-    source_fail(ctx,site,status,message);return ctx->diagnostic.status;
+    source_fail(ctx,site,status,status==XR_XIR_BUDGET ? "the program is too large to check" :
+        diagnostic->reason==XR_XIR_DIAGNOSTIC_CALLBACK_LOAN_UNRESOLVED && status==XR_XIR_UNRESOLVED ?
+        "a callback that takes a Slice must be known to only read it" :
+        status==XR_XIR_BAD_STRUCTURE ? "internal compiler error: the loans of this function cannot be read" :
+        refused ? refused : SOURCE_LOAN_CONFLICT);
+    if (range.line>0) {ctx->diagnostic.module=range.module;ctx->diagnostic.line=range.line;ctx->diagnostic.column=range.column;}
+    return ctx->diagnostic.status;
 }
 static XrXirStatus source_view_checked_copy(void *owner,const XrXirModule *module,
     uint32_t function,bool *preserved) {
@@ -340,6 +344,6 @@ static XrXirStatus source_view_admit(void *owner,const XrXirModule *module,
     }
     XrXirStatus status=xir_compile_view_cell_access_verified_input(&ctx->compile,
         (XirEffectInput){module,ctx->construction,ctx->request},effects,diagnostic);
-    if (status!=XR_XIR_OK) status=source_view_access_failure(ctx,module,diagnostic,status);
+    if (status!=XR_XIR_OK) status=source_view_failure(ctx,diagnostic,status);
     return status;
 }

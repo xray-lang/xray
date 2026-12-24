@@ -33,6 +33,7 @@ typedef struct SourceArgumentLabel { const char *name; XrNameSpan span; } Source
 typedef struct SourceImportMember {
     const char *name, *alias;
     XrNameSpan name_span, alias_span;
+    bool gone; /* a mistake: the other module has no such name */
 } SourceImportMember;
 typedef struct SourceProvideBinding { SourceNode *key, *value; } SourceProvideBinding;
 typedef struct SourceLiteralForm {

@@ -46,12 +46,12 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_compose(XrXirTypedBody *body,XrXir
         uint32_t field=0;
         status=xr_xir_typed_body_nominal_find(body,row.input.shape,component.name,pool->control,&field,reason);
         if(status!=XR_XIR_OK)break;
-        if(suppliers[field].kind) {status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"duplicate struct literal field");break;}
+        if(suppliers[field].kind) {status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"this field is given twice");break;}
         XrXirTypedNominalField resolved={0};
         status=xr_xir_typed_body_nominal_field(body,row.input.shape,pool,field,&resolved,reason);
         if(status!=XR_XIR_OK)break;
         if(!body_nominal_composition_access(body,&row,&target,field))
-            status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"field access is not permitted");
+            status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0377: field access is not permitted");
         else if(resolved.type!=component.type)status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"struct field type mismatch");
         else suppliers[field]=(XrXirTypedNominalSupplier){.type=component.type,.component=c,.value=component.value,.kind=component.kind};
     }
@@ -61,7 +61,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_compose(XrXirTypedBody *body,XrXir
         XrXirTypedNominalInfo source={0};
         if(component.name.bytes || component.name.length || !xr_xir_typed_body_nominal_info(body,component.shape,&source) ||
             source.type!=component.type || source.kind!=XR_XIR_NOMINAL_STRUCT) {
-            status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"struct spread source must be a struct value");break;
+            status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"only a struct can be spread into a struct literal");break;
         }
         for(uint32_t f=0;f<source.count && status==XR_XIR_OK;++f) {
             XrXirTypedNominalField from={0},to={0};uint32_t field=0;
@@ -71,7 +71,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_nominal_compose(XrXirTypedBody *body,XrXir
             if(status!=XR_XIR_OK)break;
             if(from.type!=to.type) {status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"struct spread field type does not match the target field");break;}
             if(!body_nominal_composition_access(body,&row,&source,f) || !body_nominal_composition_access(body,&row,&target,field)) {
-                status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"field access is not permitted");break;
+                status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"E0377: field access is not permitted");break;
             }
             if(suppliers[field].kind==XR_XIR_TYPED_NOMINAL_EXPLICIT_VALUE)continue;
             if(suppliers[field].kind) {status=body_nominal_failure(reason,XR_XIR_BAD_TYPE,"struct field has more than one spread source; supply it explicitly");break;}

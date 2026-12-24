@@ -1,2 +1,2 @@
---> 4:12 E0354
-Buffer has no member 'ptrUnchecked'
+--> 4:12 E0380
+there is no field with this name

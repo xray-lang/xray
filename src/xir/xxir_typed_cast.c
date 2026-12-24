@@ -45,7 +45,7 @@ XR_FUNC XrXirStatus xr_xir_typed_cast_target_check(const XrXirTypes *types,const
     }
     if(input->role==XR_XIR_TYPED_CAST_EXPLICIT) {
         if(input->safe || (input->target!=XR_XIR_STRING && !xr_xir_type_is_number(input->target)))
-            return cast_failure(reason,XR_XIR_BAD_TYPE,"numeric cast requires a concrete nonnullable numeric target");
+            return cast_failure(reason,XR_XIR_BAD_TYPE,"E0352: `as` converts only to a number type that is not nullable, or to string");
     } else if(input->safe || input->target!=XR_XIR_STRING)
         return cast_failure(reason,XR_XIR_BAD_STRUCTURE,"text conversion target must be string");
     *output=(XrXirTypedCastTarget){input->origin,input->role,input->target==XR_XIR_STRING?XR_XIR_TYPED_CAST_TO_TEXT:XR_XIR_TYPED_CAST_NUMBER,input->target};
@@ -60,14 +60,14 @@ XR_FUNC XrXirStatus xr_xir_typed_cast_check(const XrXirTypes *types,const XrXirT
     XrXirTypedCast node={target->origin,target->kind,operand,target->type};
     if(target->kind==XR_XIR_TYPED_CAST_JSON_SCALAR_OPTION) {
         if(operand!=XR_XIR_JSON_VALUE)
-            return cast_failure(reason,XR_XIR_BAD_TYPE,"a checked JSON projection requires a JSON.Value operand");
+            return cast_failure(reason,XR_XIR_BAD_TYPE,"only a JSON.Value can be read as this type");
     } else if(target->kind==XR_XIR_TYPED_CAST_NUMBER) {
         if(!xr_xir_type_is_number(operand))
-            return cast_failure(reason,XR_XIR_BAD_TYPE,"numeric cast requires a concrete numeric operand");
+            return cast_failure(reason,XR_XIR_BAD_TYPE,"E0352: only a number can be converted to a number type");
     } else if(operand==XR_XIR_STRING)node.kind=XR_XIR_TYPED_CAST_IDENTITY;
     else if(operand!=XR_XIR_BOOL && operand!=XR_XIR_RUNE && !xr_xir_type_is_number(operand))
         return cast_failure(reason,XR_XIR_BAD_TYPE,target->role==XR_XIR_TYPED_CAST_INTERPOLATION?
-            "interpolated value has no admitted string conversion":"value has no admitted string conversion");
+            "a value of this type cannot be put into a template string":"E0352: a value of this type cannot be converted to string");
     *output=node;return XR_XIR_OK;
 }
 XR_FUNC XrXirTypedCastLiteralContext xr_xir_typed_cast_literal_context(const XrXirTypedCastTarget *target,bool present,bool negative,uint64_t magnitude) {

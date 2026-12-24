@@ -1,0 +1,5 @@
+--> 1:1 E0501
+module './no_such_file' not found
+
+--> 2:1 E0501
+module './no_other_file' not found

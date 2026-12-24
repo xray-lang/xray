@@ -155,6 +155,6 @@
     "stderr": ""
   },
   "unreachable_clause_reads_early": {
-    "source_error": ":9:5: error: read requires storage initialized on every incoming path"
+    "source_error": ":9:5: error: E0372: this variable may be read before it has a value"
   }
 }

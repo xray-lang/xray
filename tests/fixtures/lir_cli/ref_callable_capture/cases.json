@@ -36,7 +36,7 @@
     "source_error": ":5:26: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
   },
   "reject_captured_closure": {
-    "source_error": ":6:5: error: E0382: ref argument conflicts with a callable capture of the same mutable root"
+    "source_error": ":6:5: error: E0382: this ref argument conflicts with a closure that captures the same variable"
   },
   "reject_class_field": {
     "source_error": ":19:3: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
@@ -45,10 +45,10 @@
     "source_error": ":7:22: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
   },
   "reject_closure_parameter": {
-    "source_error": ":4:33: error: E0382: ref argument conflicts with a callable capture of the same mutable root"
+    "source_error": ":4:33: error: E0382: this ref argument conflicts with a closure that captures the same variable"
   },
   "reject_direct": {
-    "source_error": ":12:5: error: E0382: ref argument conflicts with a callable capture of the same mutable root"
+    "source_error": ":12:5: error: E0382: this ref argument conflicts with a closure that captures the same variable"
   },
   "reject_escaping_return": {
     "source_error": ":6:5: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
@@ -81,6 +81,6 @@
     "source_error": ":5:35: error: E0382: ref argument lends a variable captured by a closure that is stored, joined or escapes, so the closure may run during the call"
   },
   "reject_nested_function_parameter": {
-    "source_error": ":5:25: error: E0382: ref argument conflicts with a callable capture of the same mutable root"
+    "source_error": ":5:25: error: E0382: this ref argument conflicts with a closure that captures the same variable"
   }
 }

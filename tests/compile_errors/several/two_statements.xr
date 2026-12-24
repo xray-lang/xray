@@ -1,0 +1,8 @@
+fn total(values: Array<i64>) -> i64 {
+    var sum: i64 = "none"
+    for (value in values) { sum += value }
+    const label: string = 5
+    print(missing)
+    return "done"
+}
+print(total([1, 2]))

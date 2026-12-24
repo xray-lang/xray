@@ -1,0 +1,12 @@
+struct Pair {
+    left: Lft
+    right: i64
+}
+fn use(pair: Pair) -> i64 { return pair.right }
+enum Shape {
+    Circle { radius: Real },
+    Square { side: f64 },
+}
+fn area(shape: Shape) -> f64 { return 1.0 }
+fn wrong(name: strng) -> i64 { return 0 }
+print(1 + "one")

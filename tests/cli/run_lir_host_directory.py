@@ -122,7 +122,7 @@ def main() -> None:
             "cleanup_loop_checked_append_close_failure": append_close,
         }
         rejections = {
-            "private_leaf": f"{fixtures / 'private_leaf.xr'}:1:1: error: import requires an exported declaration\n",
+            "private_leaf": f"{fixtures / 'private_leaf.xr'}:1:10: error: E0503: the module exports nothing with the name `__dirNext`\n",
         }
 
         def execute(index, case):

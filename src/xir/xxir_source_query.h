@@ -22,7 +22,7 @@ typedef struct XrXirSourceDiagnostic {
     XrXirStatus status;
     uint32_t module;
     int line, column;
-    char message[192];
+    char message[384];
 } XrXirSourceDiagnostic;
 /* Immediate producer scratch is not a published diagnostic owner. */
 typedef struct XrXirSourceDiagnosticFact {XrXirStatus status;uint32_t module;} XrXirSourceDiagnosticFact;

@@ -1,2 +1,2 @@
 --> 3:37 E0384
-cannot create Slice view from temporary owner
+store the Buffer in a variable before borrowing from it

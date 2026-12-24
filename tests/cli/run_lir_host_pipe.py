@@ -15,7 +15,7 @@ LIMIT_DESCRIPTORS = (
     "resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))\n"
     "os.execv(sys.argv[1], sys.argv[1:])\n"
 )
-NOSUSPEND = "3:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason "
+NOSUSPEND = "4:5: error: a nosuspend function must not suspend: "
 PRIVATE = ("__pipeOpen", "__pipeRead", "__pipeWrite", "__pipeClose",
            "__processSpawn", "__processPoll", "__processSignal", "__processAbandon")
 
@@ -83,9 +83,9 @@ def main() -> None:
         for private in PRIVATE:
             source = work / f"{private}.xr"
             source.write_text(f"import {{ {private} }} from os\n", encoding="utf-8")
-            reject(source, "1:1: error: import requires an exported declaration")
-        reject(fixtures / "read_nosuspend.xr", NOSUSPEND + "readOnce -> read -> __pipeRead (suspending operation)")
-        reject(fixtures / "write_nosuspend.xr", NOSUSPEND + "writeOnce -> write -> __pipeWrite (suspending operation)")
+            reject(source, f"1:10: error: E0503: the module exports nothing with the name `{private}`")
+        reject(fixtures / "read_nosuspend.xr", NOSUSPEND + "`readOnce` -> `read` -> `__pipeRead`, which may suspend")
+        reject(fixtures / "write_nosuspend.xr", NOSUSPEND + "`writeOnce` -> `write` -> `__pipeWrite`, which may suspend")
 
 
 if __name__ == "__main__":

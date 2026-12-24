@@ -1,1 +1,1 @@
-operator requires a declared concrete operand contract
+E0324: this operator does not take values of these types

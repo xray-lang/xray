@@ -1,2 +1,8 @@
 --> 1:12 E0351
-Undeclared variable 'Bytes'
+there is no value with this name here: `Bytes`
+
+--> 2:16 E0351
+there is no value with this name here: `Bytes`
+
+--> 3:18 E0351
+there is no value with this name here: `Bytes`

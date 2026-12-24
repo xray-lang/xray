@@ -1,1 +1,1 @@
-11:18: error: ref arguments of one call must not alias
+11:18: error: E0382: ref arguments of one call must not alias

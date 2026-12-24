@@ -30,11 +30,11 @@ static XrXirStatus binary_operation(const XrXirTypedConversionContext *context,
         if(left!=right) {
             if(xr_xir_type_is_nullable(context->types,left) && xr_xir_nullable_element(context->types,left)==right)*target=left;
             else if(xr_xir_type_is_nullable(context->types,right) && xr_xir_nullable_element(context->types,right)==left)*target=right;
-            else return binary_failure(reason,XR_XIR_BAD_TYPE,"equality requires the same declared operand type");
+            else return binary_failure(reason,XR_XIR_BAD_TYPE,"E0352: `==` and `!=` need two values of one type");
         }
         if(!context->proof)return binary_failure(reason,XR_XIR_BAD_STRUCTURE,"equality declaration proof is missing");
         XrXirStatus status=xr_xir_compile_type_markers_prove(context->compile,context->proof,*target,XR_XIR_CONSTRAINT_EQUAL);
-        if(status!=XR_XIR_OK)return binary_failure(reason,status,"equality requires its declaration predicate");
+        if(status!=XR_XIR_OK)return binary_failure(reason,status,"E0324: values of this type cannot be compared with `==`");
         node->operation=XR_XIR_EQUAL;node->result=XR_XIR_BOOL;node->immediate=operation==XR_XIR_TYPED_BINARY_NE;
     } else if(left==XR_XIR_STRING && right==XR_XIR_STRING && operation==XR_XIR_TYPED_BINARY_ADD) {
         node->operation=XR_XIR_CONCAT_STRING;node->result=XR_XIR_STRING;
@@ -44,7 +44,7 @@ static XrXirStatus binary_operation(const XrXirTypedConversionContext *context,
         case XR_XIR_TYPED_BINARY_LE:node->operation=XR_XIR_LE_STRING;break;
         case XR_XIR_TYPED_BINARY_GT:node->operation=XR_XIR_GT_STRING;break;
         case XR_XIR_TYPED_BINARY_GE:node->operation=XR_XIR_GE_STRING;break;
-        default:return binary_failure(reason,XR_XIR_BAD_TYPE,"operator is not defined for string operands");
+        default:return binary_failure(reason,XR_XIR_BAD_TYPE,"E0324: operator is not defined for string operands");
         }
         node->result=XR_XIR_BOOL;
     } else if(xr_xir_float_bits(left) && xr_xir_float_bits(right)) {
@@ -58,12 +58,14 @@ static XrXirStatus binary_operation(const XrXirTypedConversionContext *context,
         case XR_XIR_TYPED_BINARY_LE:node->operation=XR_XIR_LE_FLOAT;break;
         case XR_XIR_TYPED_BINARY_GT:node->operation=XR_XIR_GT_FLOAT;break;
         case XR_XIR_TYPED_BINARY_GE:node->operation=XR_XIR_GE_FLOAT;break;
-        default:return binary_failure(reason,XR_XIR_BAD_TYPE,"operator is not defined for floating operands");
+        default:return binary_failure(reason,XR_XIR_BAD_TYPE,"E0324: operator is not defined for floating operands");
         }
         node->result=operation>=XR_XIR_TYPED_BINARY_LT?XR_XIR_BOOL:*target;
     } else {
         if(!xr_xir_type_is_integer(left) || !xr_xir_type_is_integer(right))
-            return binary_failure(reason,XR_XIR_BAD_TYPE,"operator requires a declared concrete operand contract");
+            return binary_failure(reason,XR_XIR_BAD_TYPE,left!=XR_XIR_STRING && right!=XR_XIR_STRING &&
+                (xr_xir_type_is_nullable(context->types,left) || xr_xir_type_is_nullable(context->types,right)) ?
+                XR_XIR_MAY_BE_NULL : "E0324: this operator does not take values of these types");
         bool shift=operation==XR_XIR_TYPED_BINARY_SHL || operation==XR_XIR_TYPED_BINARY_SHR;
         if(!shift) {
             if(xr_xir_integer_signed(left)!=xr_xir_integer_signed(right))

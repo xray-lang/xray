@@ -107,16 +107,16 @@ EXPECTED_STDOUT = (
 # canonical Range identity or an implementation of Stringable.
 REJECTIONS = (
     ('var r = 1..=3\nfor (i, v in r) { print(i, v) }', "a range for-in binds one name"),
-    ('var r = 1..=3\nfor (i in r) { i = 2 }', "assignment requires a mutable binding"),
+    ('var r = 1..=3\nfor (i in r) { i = 2 }', "E0353: only a `var` can be assigned to"),
     ('class Range { start: i64 = 1\nend: i64 = 3\ncontains(value: i64) -> bool { return true } }\n'
-     'for (i in Range()) { print(i) }', "for-in requires an iterator method returning Iterator"),
+     'for (i in Range()) { print(i) }', "E0323: `for` cannot go through a value of this type"),
     ('class Range { toString() -> string { return "fake" } }\nprint(Range())',
-     "value has no admitted builtin display"),
+     "a value of this type cannot be shown as text"),
     ('class Other { toString() -> string { return "fake" } }\nprint(string(Other()))',
-     "value has no admitted builtin display"),
+     "a value of this type cannot be shown as text"),
     ('fn text<T: Stringable>(v: T) -> string { return v.toString() }\nprint(text(1..3))',
-     "type argument does not prove the declared constraint"),
-    ('var r = 1..3\nprint("r=" + r)', "operator requires a declared concrete operand contract"),
+     "E0358: this type argument does not satisfy the constraint of its parameter"),
+    ('var r = 1..3\nprint("r=" + r)', "E0324: this operator does not take values of these types"),
 )
 
 

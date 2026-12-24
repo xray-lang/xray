@@ -1,3 +1,2 @@
 --> 8:14 E0374
-method 'Child.run' conflicts with inherited method 'run'
-Xray does not support method overload or method hiding
+the class does not fit the class it extends

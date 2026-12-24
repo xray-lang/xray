@@ -1,0 +1,2 @@
+--> 3:5 E0389
+this call never ends, because every turn needs a larger type: `first` -> `second` -> `first`

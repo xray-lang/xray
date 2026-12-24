@@ -1,6 +1,2 @@
 --> 1:9 E0365
-Parameter 'value' of anonymous function cannot be inferred
-annotate this lambda parameter
-annotate the binding
-rely on the call-site signature
-use `fn(x: T) -> R { ... }`
+the program does not tell the type of this parameter; write it

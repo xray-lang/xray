@@ -229,7 +229,7 @@ static void map_key_diagnostic_case(const XrXirCompileContext *compile,bool hete
     CHECK(xr_frontend_report_info(failure.report,&info) && info.roots==1);
     CHECK(xr_frontend_report_root(failure.report,0,&root) && root.labels==(heterogeneous?3u:1u));
     if(heterogeneous)CHECK(root.code==XR_ERR_COLLECTION_LITERAL_TYPES);
-    else CHECK(!strcmp(root.message,"name is not an initialized value"));
+    else CHECK(!strncmp(root.message,"E0351: there is no value with this name here: `qqqq",50));
     CHECK(xr_frontend_report_label(failure.report,0,root.labels-1,&label));
     const char prefix[]="if you intended a string key, write \"";
     CHECK(!strncmp(label.message,prefix,sizeof(prefix)-1) &&

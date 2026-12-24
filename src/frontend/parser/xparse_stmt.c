@@ -167,7 +167,8 @@ static char *token_to_ast_string(Parser *parser, Token tok) {
 // Parse if statement
 AstNode *xr_parse_if_statement(Parser *parser) {
     if (!xr_parser_healthy(parser)) return NULL;
-    int line = parser->current.line;
+    const Token start = parser->current;
+    const int line = start.line;
     do {
         xr_parser_advance(parser);
         if (!xr_parser_healthy(parser)) return NULL;
@@ -240,6 +241,7 @@ AstNode *xr_parse_if_statement(Parser *parser) {
     AstNode *stmt =
         xr_ast_if_stmt(parser->compiler_session, condition, then_branch, else_branch, line);
     if (!xr_parser_healthy(parser)) return NULL;
+    (void)xr_parser_place_node(stmt, &start);
     // End span = end of else branch if present, otherwise end of then branch.
     inherit_block_end(stmt, else_branch ? else_branch : then_branch);
     return stmt;
@@ -517,6 +519,7 @@ AstNode *xr_parse_for_in_statement(Parser *parser) {
         AstNode *destructure_decl =
             xr_ast_destructure_decl(parser->compiler_session, tuple_pattern, iter_var, true, line);
         if (!xr_parser_healthy(parser)) return NULL;
+        if (tuple_pattern->line == line) iter_var->column = destructure_decl->column = tuple_pattern->column;
 
         int old_count = body->as.block.count;
         int new_capacity =

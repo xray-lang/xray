@@ -178,18 +178,18 @@ static const NullableFixture nullable_fixtures[]={
 };
 typedef struct NullableRefusal {const char *name,*source,*message;XrSourceStatus status;int line,column;} NullableRefusal;
 static const NullableRefusal nullable_refusals[]={
-    {"uncontexted_null","var value=null\n","null requires an exact nullable context",XR_SOURCE_REJECTED,1,11},
-    {"nonnull_equal","fn f(value:i64)->bool{return value==null}\n","comparison with null requires a nullable operand",XR_SOURCE_REJECTED,1,35},
-    {"nonnull_unequal_left","fn f(value:bool)->bool{return null!=value}\n","comparison with null requires a nullable operand",XR_SOURCE_REJECTED,1,35},
-    {"two_nulls","print(null==null)\n","null requires an exact nullable context",XR_SOURCE_REJECTED,1,7},
-    {"wrong_default","fn f(value:i64\077)->i64{return value\077\077\"bad\"}\n","expression cannot satisfy its declared type",XR_SOURCE_REJECTED,1,37},
-    {"dead_default","fn f(value:i64)->i64{return value\077\077\"bad\"}\n","expression cannot satisfy its declared type",XR_SOURCE_REJECTED,1,36},
-    {"claimed_default","fn f(value:i64\077)->i64{if(value!=null){return value\077\077\"bad\"};return 0}\n","expression cannot satisfy its declared type",XR_SOURCE_REJECTED,1,53},
-    {"nullable_default","fn f(value:i64\077)->i64\077{return value\077\077\"bad\"}\n","expression cannot satisfy its declared type",XR_SOURCE_REJECTED,1,38},
-    {"default_signedness","fn f(value:i64\077,other:u64)->i64{return value\077\077other}\n","expression cannot satisfy its declared type",XR_SOURCE_REJECTED,1,47},
+    {"uncontexted_null","var value=null\n","E0352: `null` needs a place whose type can be null",XR_SOURCE_REJECTED,1,11},
+    {"nonnull_equal","fn f(value:i64)->bool{return value==null}\n","E0352: only a nullable value can be compared with null",XR_SOURCE_REJECTED,1,35},
+    {"nonnull_unequal_left","fn f(value:bool)->bool{return null!=value}\n","E0352: only a nullable value can be compared with null",XR_SOURCE_REJECTED,1,35},
+    {"two_nulls","print(null==null)\n","E0352: `null` needs a place whose type can be null",XR_SOURCE_REJECTED,1,7},
+    {"wrong_default","fn f(value:i64\077)->i64{return value\077\077\"bad\"}\n","E0352: this value has another type than this place needs",XR_SOURCE_REJECTED,1,37},
+    {"dead_default","fn f(value:i64)->i64{return value\077\077\"bad\"}\n","E0352: this value has another type than this place needs",XR_SOURCE_REJECTED,1,36},
+    {"claimed_default","fn f(value:i64\077)->i64{if(value!=null){return value\077\077\"bad\"};return 0}\n","E0352: this value has another type than this place needs",XR_SOURCE_REJECTED,1,53},
+    {"nullable_default","fn f(value:i64\077)->i64\077{return value\077\077\"bad\"}\n","E0352: this value has another type than this place needs",XR_SOURCE_REJECTED,1,38},
+    {"default_signedness","fn f(value:i64\077,other:u64)->i64{return value\077\077other}\n","E0352: this value has another type than this place needs",XR_SOURCE_REJECTED,1,47},
     {"null_ordering","fn f(value:i64\077)->bool{return value<null}\n","null can only be compared with == and !=",XR_SOURCE_REJECTED,1,0},
-    {"nullable_truth","fn f(value:bool\077){if(value){}}\n","if requires bool",XR_SOURCE_REJECTED,1,19},
-    {"assignment_invalidates","fn f(value:i64\077)->i64{var saved=value;if(saved!=null){saved=null;return saved+1};return 0}\n","operator requires a declared concrete operand contract",XR_SOURCE_REJECTED,1,78},
+    {"nullable_truth","fn f(value:bool\077){if(value){}}\n","E0376: the condition of `if` must be a bool",XR_SOURCE_REJECTED,1,19},
+    {"assignment_invalidates","fn f(value:i64\077)->i64{var saved=value;if(saved!=null){saved=null;return saved+1};return 0}\n","E0379: this value may be null",XR_SOURCE_REJECTED,1,78},
 };
 typedef struct NullablePanic {const char *name,*source,*expected;size_t expected_length;} NullablePanic;
 static const char nullable_unwrap_panic_source[]=

@@ -1,2 +1,2 @@
---> 12:1 E0352
-Return type mismatch: expected 'string', got 'string?'
+--> 12:12 E0352
+this value may be null, and this place does not take null

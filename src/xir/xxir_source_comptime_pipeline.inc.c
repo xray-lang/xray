@@ -33,15 +33,17 @@ static bool source_comptime_failure(SourceContext *ctx,SourceNode *node,XrXirCtf
         status==XR_XIR_CTFE_DEADLINE?"comptime compilation deadline exceeded":
         status==XR_XIR_CTFE_CLOCK_FAILURE?"comptime deadline clock failed":
         status==XR_XIR_CTFE_DIVIDE_BY_ZERO?"comptime division by zero":
-        status==XR_XIR_CTFE_NUMERIC_RANGE?"comptime value range violation":
+        status==XR_XIR_CTFE_NUMERIC_RANGE?"a compile-time value is out of the range of its type":
         status==XR_XIR_CTFE_NULL_UNWRAP?"comptime null unwrap":
         status==XR_XIR_CTFE_BOUNDS?"comptime index out of bounds":
         status==XR_XIR_CTFE_UNCAUGHT_ERROR?"comptime uncaught error":
         status==XR_XIR_CTFE_ASSERTION_FAILURE?"comptime assertion failed":
         status==XR_XIR_CTFE_TRY_ASSERT_FAILURE?"comptime forced try raised panic":
         status==XR_XIR_CTFE_MATCH_FAILURE?"comptime non-exhaustive match":
-        "comptime requires an admitted deterministic closed-value call closure";
-    return source_fail(ctx,node,mapped,message);
+        "`comptime` cannot run this: it only computes from values known while compiling";
+    source_fail(ctx,node,mapped,message);
+    if (status==XR_XIR_CTFE_MATCH_FAILURE) source_mistake_doubt(ctx);
+    return false;
 }
 static bool source_comptime_helper(SourceContext *ctx,const XrXirArtifact *closed,
     const SourceComptimeSite *site,uint32_t *output) {

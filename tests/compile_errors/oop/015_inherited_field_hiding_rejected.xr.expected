@@ -1,2 +1,2 @@
---> 6:1 E0374
-conflicts with inherited field
+--> 6:5 E0374
+a derived field cannot hide an inherited member

@@ -107,7 +107,7 @@ static const char *source_json_refusal(SourceContext *ctx, XrXirType type, Sourc
 /* The type argument in this place is not one that the declaration takes. */
 static bool source_constraint_failure(SourceContext *ctx, SourceNode *node, XrXirDeclarationContext callee,
     uint32_t parameter, XrXirType type, XrXirStatus status) {
-    static const char refused[] = "type argument does not prove the declared constraint";
+    static const char refused[] = "E0358: this type argument does not satisfy the constraint of its parameter";
     const XrXirConstraint *constraints = callee.kind == XR_XIR_CONTEXT_FUNCTION ?
         ctx->generics[callee.declaration].constraints : NULL;
     const uint32_t markers = constraints ? constraints[parameter].markers : 0;

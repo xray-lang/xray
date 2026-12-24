@@ -1,0 +1,10 @@
+// The refusal points at the field, in a struct and in a class.
+struct Header {
+    data: Ptr<u8>
+}
+
+class Reader {
+    at: MutPtr<u8>?
+}
+
+print("unreachable")

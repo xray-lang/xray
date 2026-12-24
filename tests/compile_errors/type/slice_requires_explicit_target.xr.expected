@@ -1,2 +1,2 @@
---> 2:1 E0365
-slice result requires an explicit target type
+--> 2:17 E0365
+a range of an Array needs a place whose type is written as Slice or MutSlice

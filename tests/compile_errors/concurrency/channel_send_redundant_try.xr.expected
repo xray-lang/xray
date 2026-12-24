@@ -1,2 +1,2 @@
 --> 2:1 E0336
-try expression has no business-error source
+this expression cannot throw; remove the `try`

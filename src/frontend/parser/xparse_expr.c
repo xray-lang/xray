@@ -517,7 +517,8 @@ AstNode *xr_parse_type_cast(Parser *parser) {
             return NULL;
     }
 
-    int line = parser->previous.line;
+    const Token keyword = parser->previous;
+    const int line = keyword.line;
 
     /* Primitive type keywords also name their native type object for static
      * members (for example string.fromUtf8(...)). A following dot therefore
@@ -553,7 +554,7 @@ AstNode *xr_parse_type_cast(Parser *parser) {
         if (!xr_parser_healthy(parser)) return NULL;
     } while (0);
 
-    AstNode *callee = xr_ast_variable(parser->compiler_session, type_name, line);
+    AstNode *callee = xr_parser_place_node(xr_ast_variable(parser->compiler_session, type_name, line), &keyword);
     if (!xr_parser_healthy(parser)) return NULL;
     AstNode **arguments =
         (AstNode **) ast_alloc_array(parser->compiler_session, sizeof(AstNode *), 1);
@@ -660,7 +661,7 @@ static AstNode *make_template_part(Parser *parser, const char *src, int len, boo
 
     if (node)
         node->as.literal.is_template_chunk = true;
-    return node;
+    return xr_parser_place_node(node, &parser->previous);
 }
 
 static bool template_skip_rune(Parser *parser, const char *src, int len, int *pos) {
@@ -1018,6 +1019,12 @@ AstNode *xr_parse_template_string(Parser *parser) {
 
             if (expr_parser.had_error || !xr_parser_check(&expr_parser, TK_EOF)) {
                 expr_node = NULL;
+                if (parser->one_error_each && expr_parser.had_error) {
+                    parser->panic_mode = parser->had_error = 1;
+                    parser->error_count += expr_parser.error_count;
+                    parser->failed_line = expr_parser.failed_line;
+                    parser->failed_column = expr_parser.failed_column;
+                }
                 do {
                     xr_parser_error(parser, "invalid expression in template string");
                     if (!xr_parser_healthy(parser)) return NULL;
@@ -1374,11 +1381,13 @@ AstNode *xr_parse_arrow_function_body(Parser *parser, XrParamNode **params, int 
         values[0] = expr;
         AstNode *return_stmt = xr_ast_return_stmt(parser->compiler_session, values, 1, expr->line);
         if (!xr_parser_healthy(parser)) return NULL;
+        return_stmt->column = expr->column;
 
         do {
             body = xr_ast_block(parser->compiler_session, line);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
+        if (body->line == expr->line) body->column = expr->column;
         xr_ast_block_add(parser->compiler_session, body, return_stmt);
     }
 

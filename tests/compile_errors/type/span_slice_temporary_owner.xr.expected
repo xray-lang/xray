@@ -1,3 +1,2 @@
---> 9:1 E0384
-misplaced 9:23
-cannot create Slice view from temporary owner
+--> 9:23 E0384
+a view can be taken only of a variable; store the value in one first

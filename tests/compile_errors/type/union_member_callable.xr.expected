@@ -1,2 +1,2 @@
 --> 2:9 E0352
-a data union member must be a stored value
+a member of a data union must be a stored value; a view, a function value or a handle cannot be one

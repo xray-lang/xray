@@ -795,7 +795,7 @@ with tempfile.TemporaryDirectory(prefix="enum-variant-duplicate-") as work:
     assert (vm.returncode, vm.stdout) == (1, b""), vm
     assert (native.returncode, native.stdout) == (1, b""), native
     assert vm.stderr == native.stderr, (vm.stderr, native.stderr)
-    assert b"source declaration type structure is invalid" in vm.stderr, vm.stderr
+    assert b"one of these declarations uses a type in a place that does not allow it" in vm.stderr, vm.stderr
     assert not generated.exists(), generated
 ]=] $<TARGET_FILE:xray> "${CMAKE_CURRENT_SOURCE_DIR}/programs/enum_variant_duplicate.xr"
     "${PROJECT_SOURCE_DIR}/stdlib")

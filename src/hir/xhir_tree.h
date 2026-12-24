@@ -181,7 +181,10 @@ enum {
     XR_HIR_FLAG_MARKED = 1u << 24,       /* REFERENCE, THIS: the root of a place written after ref or move; CATCH: its header */
     XR_HIR_FLAG_COUNTED = 1u << 25,      /* BLOCK, LOOP: written for (a; b; c); the block holds what `a` declares */
     XR_HIR_FLAG_PATH = 1u << 26,         /* VARIANT_SHAPE: written without a list of fields */
-    XR_HIR_FLAG_TYPED = 1u << 27         /* FOR_IN: the first name has a written type */
+    XR_HIR_FLAG_TYPED = 1u << 27,        /* FOR_IN: the first name has a written type */
+    XR_HIR_FLAG_PARTIAL = 1u << 28,      /* something under the node was withdrawn */
+    XR_HIR_FLAG_ENDS = 1u << 29,         /* POISON: control does not go on after what was withdrawn */
+    XR_HIR_FLAG_GONE = 1u << 30          /* withdrawn itself, or with what was around it */
 };
 
 typedef enum XrHirPoison {
@@ -192,6 +195,7 @@ typedef enum XrHirPoison {
     XR_HIR_POISON_UNKNOWN_LOOP,   /* break or continue without a matching loop */
     XR_HIR_POISON_NO_RECEIVER,    /* this outside a method */
     XR_HIR_POISON_BAD_SYNTAX,     /* a shape the parser does not produce */
+    XR_HIR_POISON_REPORTED,       /* withdrawn: a mistake here, or in what it needs, is known */
     XR_HIR_POISON_COUNT
 } XrHirPoison;
 
@@ -275,7 +279,8 @@ enum {
     XR_HIR_DEF_TYPE_INIT = 1u << 24,    /* METHOD: runs once for the type */
     XR_HIR_DEF_LANGUAGE = 1u << 25,     /* a name of the language that no library declares */
     XR_HIR_DEF_OPTIONAL = 1u << 26,     /* PARAMETER: a call may leave it out; FIELD of a checked module: has a default */
-    XR_HIR_DEF_DERIVES_JSON = 1u << 27  /* CLASS, STRUCT */
+    XR_HIR_DEF_DERIVES_JSON = 1u << 27, /* CLASS, STRUCT */
+    XR_HIR_DEF_GONE = 1u << 28          /* IMPORT: withdrawn, the other module has no such name */
 };
 
 /* Whether a JSON document can make an object of a class, and why it cannot.
@@ -617,6 +622,21 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_build(const XrHirTreeInput *input, X
  * that a library module declares can bring that module in. The rows can move,
  * so read the view again. After a failure the tree can only be freed. */
 XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequestControl *control);
+/* A mistake: the statement or declaration around a node, with `body` all that
+ * the function around it does, or with `name` only that name of an import. */
+typedef struct XrHirMistake {
+    XrHirId node;
+    XrHirDefId name;
+    bool body;
+} XrHirMistake;
+/* Take mistakes out of the program, and whatever needs a name that goes with
+ * them. What is left can be checked further. With `whole`, a body that lacks a
+ * statement goes too. `taken` is false when all of it was gone already. */
+XR_FUNC XrCompileResourceStatus xr_hir_tree_withdraw(XrHirTree *tree, const XrHirMistake *mistakes, uint32_t count,
+    bool whole, bool *taken);
+/* The innermost statement or declaration of a module at a position, or zero. */
+XR_FUNC XrCompileResourceStatus xr_hir_tree_at(XrHirTree *tree, uint32_t module, uint32_t line, uint32_t column,
+    XrHirId *statement);
 XR_FUNC void xr_hir_tree_free(XrHirTree *tree);
 XR_FUNC const XrHirTreeView *xr_hir_tree_view(const XrHirTree *tree);
 /* The node a syntax node became, or zero. Parentheses share the node inside. */

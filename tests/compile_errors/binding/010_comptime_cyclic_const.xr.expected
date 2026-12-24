@@ -1,2 +1,2 @@
---> 1:11 E0352
-cyclic const expression
+--> 1:21 E0372
+this name is used before its declaration

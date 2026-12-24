@@ -1,1 +1,1 @@
-:4:18: error: expression cannot satisfy its declared type
+:4:18: error: E0352: this value has another type than this place needs

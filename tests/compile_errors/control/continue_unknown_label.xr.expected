@@ -1,2 +1,2 @@
---> 4:1 E0305
-unknown loop label 'missing' for 'continue'
+--> 4:13 E0305
+this label does not name a loop around it

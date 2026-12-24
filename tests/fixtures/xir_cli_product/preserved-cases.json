@@ -37,7 +37,7 @@
       "source": "preserved_library_state/rejected-entry.xr",
       "stdoutHex": "34300a",
       "stderrHex": "",
-      "originalCarrierRejection": "library mutable or exported state is not admitted",
+      "originalCarrierRejection": "library mutable or a mutable module variable cannot be exported",
       "execution": "Module state is legal on the target architecture; old rejection is not retained as authority.",
       "sourceSHA256": "688042fbbea2c24637d2c424fc9aad4560cc1bddb2f9bc1584f77e7551d344a6"
     }

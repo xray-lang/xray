@@ -1,2 +1,2 @@
 --> 2:5 E0392
-defer may suspend or create a task
+a deferred call must not suspend or start a task

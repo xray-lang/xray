@@ -34,7 +34,7 @@
     "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
   },
   "readonly": {
-    "source_error": ":6:8: error: field access is not permitted"
+    "source_error": ":6:8: error: E0377: field access is not permitted"
   },
   "unadmitted_byte": {
     "lowering_error": ":6:1: indexed assignment requires a writable Class array of i64, f64, string or supported records is not supported by LIR lowering yet"

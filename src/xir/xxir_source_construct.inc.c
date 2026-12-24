@@ -201,6 +201,10 @@ static bool source_closure_parameter_items(SourceNode *node,void *pointer) {
     if(walk->depth==128)
         return source_fail(ctx,node,XR_XIR_BUDGET,"parameter scope depth exhausted");
     uint32_t parent=walk->parent;
+    const int declares=source_item(ctx,node);
+    if(walk->depth&&(declares==XR_HIR_DEF_STRUCT||declares==XR_HIR_DEF_CLASS||declares==XR_HIR_DEF_ENUM||
+        declares==XR_HIR_DEF_INTERFACE||declares==XR_HIR_DEF_UNION))
+        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"this declaration belongs at the top level of a module");
     bool closure=source_is(node, XR_HIR_NODE_CLOSURE)||(source_item(walk->ctx, node) == XR_HIR_DEF_FUNCTION&&walk->depth);
     if(closure) {
         uint32_t item=0;
@@ -225,7 +229,7 @@ static bool source_closure_parameter_items(SourceNode *node,void *pointer) {
 static bool source_reexport_items(SourceContext *ctx,SourceNode *node) {
     SourceExportStmtForm decl = source_export_stmt_form(ctx, node);
     if (decl.is_reexport_all || ctx->interactive || ctx->linkage_kind!=XR_XIR_PROGRAM)
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"only named re-exports in a source program are admitted");
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"only `export { name } from` can export the names of another module");
     if (!decl.from_path || !*decl.from_path || decl.reexport_count<=0)
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"invalid named re-export");
     if (!ctx->reexports) {
@@ -304,7 +308,7 @@ static bool source_items_prepare(SourceContext *ctx) {
         }
     }
     ctx->module=previous_module;
-    return !xr_hir_items_errors(ctx->items)||source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"duplicate declaration name");
+    return !xr_hir_items_errors(ctx->items)||source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"E0302: this name is declared twice");
 }
 /* Source maps numeric parameter ordinals while its own AST is alive. */
 typedef struct SourceSuspendExplanation {
@@ -335,11 +339,31 @@ static const char *source_suspend_parameter_name(SourceContext *ctx, uint32_t fu
     return source_parameter_form(ctx, parameters[parameter - (physical - count)]).name;
 }
 
+/* What a report calls a function: its quoted name, or the line of code that has none. */
+typedef struct SourceFunctionLabel { char text[160]; } SourceFunctionLabel;
+static SourceFunctionLabel source_function_label(const SourceContext *ctx, uint32_t function) {
+    SourceFunctionLabel label = {"a function value"};
+    if (function >= ctx->function_count) return label;
+    const XrXirFunction *body = &ctx->functions[function];
+    SourceNode *node = ctx->bodies[function].node;
+    const int line = node ? source_span(ctx, node).line : 0;
+    /* The body of a generator has a name of its own, which nobody wrote. */
+    const char *written = !node ? NULL : source_item(ctx, node) == XR_HIR_DEF_FUNCTION ? source_function_decl_form(ctx, node).name :
+        source_is_method(ctx, node) ? source_method_decl_form(ctx, node).name : NULL;
+    if (body->name_length && body->name[0] != '$')
+        snprintf(label.text, sizeof(label.text), "`%.*s`", (int)body->name_length, body->name);
+    else if (written && *written)
+        snprintf(label.text, sizeof(label.text), "`%s`", written);
+    else if (line > 0)
+        snprintf(label.text, sizeof(label.text), "the closure at line %d", line);
+    return label;
+}
+#include "xxir_source_generic_growth.inc.c"
 static XrXirStatus source_suspend_explain_step(void *context, const XirSuspendCauseStep *step) {
     SourceSuspendExplanation *walk = context;
     SourceContext *ctx = walk->source;
     if (step->function >= walk->module->function_count) return XR_XIR_BAD_STRUCTURE;
-    const XrXirFunction *body = &walk->module->functions[step->function];
+    const SourceFunctionLabel body = source_function_label(ctx, step->function);
     char *message = ctx->diagnostic.message;
     size_t capacity = sizeof(ctx->diagnostic.message);
     if (walk->truncated) return XR_XIR_OK;
@@ -350,18 +374,16 @@ static XrXirStatus source_suspend_explain_step(void *context, const XirSuspendCa
         return XR_XIR_OK;
     }
     int written;
+    const char *tail = !step->terminal ? " -> " : step->suspending && !step->parameter_dependency ?
+        ", which may suspend" : ", which calls a function value that may suspend";
     if (step->parameter_dependency && step->callee < walk->module->function_count) {
-        const XrXirFunction *callee = &walk->module->functions[step->callee];
+        const SourceFunctionLabel callee = source_function_label(ctx, step->callee);
         const char *name = source_suspend_parameter_name(ctx, step->callee, step->parameter);
-        written = snprintf(segment, sizeof(segment), "%.*s via %.*s parameter `%s`%s",
-            (int)body->name_length, body->name, (int)callee->name_length, callee->name,
-            name ? name : "capture", step->terminal ? " (unqualified callable)" : " -> ");
+        written = snprintf(segment, sizeof(segment), "%s -> %s%s%s of %s%s", body.text, name ? "parameter `" : "a captured value",
+            name ? name : "", name ? "`" : "", callee.text, tail);
         walk->parameter_source = step->function;
     } else {
-        const char *tail = step->terminal ? (step->suspending ?
-            " (suspending operation)" : " (unqualified callable)") : " -> ";
-        written = snprintf(segment, sizeof(segment), "%.*s%s",
-            (int)body->name_length, body->name, tail);
+        written = snprintf(segment, sizeof(segment), "%s%s", body.text, tail);
         walk->parameter_source = UINT32_MAX;
     }
     if (walk->used + 4 > capacity) return XR_XIR_BAD_STRUCTURE;
@@ -420,23 +442,20 @@ static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *m
             XR_XIR_OK : XR_XIR_BUDGET;
     else
         status = source_format(ctx, subject, sizeof(subject), "a class field") == XR_DIAG_OK ? XR_XIR_OK : XR_XIR_BUDGET;
-    const XrXirFunction *callee = conflict.callee < module->function_count ? &module->functions[conflict.callee] : NULL;
-    const XrXirFunction *access = conflict.access_function < module->function_count ?
-        &module->functions[conflict.access_function] : callee;
-    const char *name = callee ? callee->name : "indirect callable";
-    uint32_t length = callee ? callee->name_length : (uint32_t)strlen(name);
+    const SourceFunctionLabel callee = source_function_label(ctx, conflict.callee);
+    const SourceFunctionLabel access = source_function_label(ctx, conflict.access_function);
+    const bool inside = conflict.access_function < module->function_count && conflict.access_function != conflict.callee;
     char message[512];
     if (status == XR_XIR_OK && conflict.unknown)
         status = source_format(ctx, message, sizeof(message),
-            "ref of %s is lent to `%.*s`, which may run unknown code that reaches it; "
-            "the run-time identity check this needs is not supported yet",
-            subject, (int)length, name) == XR_DIAG_OK ? XR_XIR_UNSUPPORTED : XR_XIR_BUDGET;
+            "the ref to %s is lent to %s, which may run unknown code that reaches it too; "
+            "the check at run time that this needs is not supported yet",
+            subject, callee.text) == XR_DIAG_OK ? XR_XIR_UNSUPPORTED : XR_XIR_BUDGET;
     else if (status == XR_XIR_OK)
         status = source_format(ctx, message, sizeof(message),
-            "ref of %s may be reached through another path by `%.*s` via `%.*s` while it is lent; "
-            "the run-time identity check this needs is not supported yet",
-            subject, (int)length, name, access ? (int)access->name_length : (int)length,
-            access ? access->name : name) == XR_DIAG_OK ? XR_XIR_UNSUPPORTED : XR_XIR_BUDGET;
+            "while the ref to %s is lent, %s may reach the same field in another way%s%s; "
+            "the check at run time that this needs is not supported yet",
+            subject, callee.text, inside ? ", in " : "", inside ? access.text : "") == XR_DIAG_OK ? XR_XIR_UNSUPPORTED : XR_XIR_BUDGET;
     uint32_t f = location->function;
     ctx->module = ctx->bodies[f].module;
     source_fail(ctx, ctx->bodies[f].node, status, status == XR_XIR_UNSUPPORTED ? message : "class field access diagnostic exhausted");
@@ -465,24 +484,23 @@ static void source_pinned_explain(SourceContext *ctx, const XrXirModule *module,
     char message[512];
     size_t used = 0;
     bool fits = steps && count &&
-        source_format(ctx, message, sizeof(message), "GO target needs a pinned thread: ") == XR_DIAG_OK;
+        source_format(ctx, message, sizeof(message), "this task needs a thread of its own: ") == XR_DIAG_OK;
     if (fits) used = strlen(message);
     uint32_t previous = UINT32_MAX;
     for (uint32_t s = 0; fits && s < count; ++s) {
         uint32_t f = steps[s].function;
         if (f == previous) continue;
         if (f >= module->function_count) { fits = false; break; }
-        const XrXirFunction *step = &module->functions[f];
-        fits = source_format(ctx, message + used, sizeof(message) - used, "%s`%.*s`",
-            previous == UINT32_MAX ? "" : " -> ", (int)step->name_length, step->name) == XR_DIAG_OK;
+        fits = source_format(ctx, message + used, sizeof(message) - used, "%s%s",
+            previous == UINT32_MAX ? "" : " -> ", source_function_label(ctx, f).text) == XR_DIAG_OK;
         if (fits) used += strlen(message + used);
         previous = f;
     }
     bool native = fits && steps[count - 1].cause == XR_XIR_ROOT_CAUSE_NATIVE;
     if (fits)
         fits = source_format(ctx, message + used, sizeof(message) - used, native ?
-            " is a pinned foreign function; start the task with go(pinned)" :
-            " calls a pinned callable; start the task with go(pinned)") == XR_DIAG_OK;
+            " is a pinned foreign function; start it with go(pinned)" :
+            " calls a pinned function value; start it with go(pinned)") == XR_DIAG_OK;
     xr_xir_compile_root_cause_trace_free(trace);
     if (!fits) return;
     ctx->module = ctx->bodies[location->function].module;
@@ -514,8 +532,8 @@ static void source_effect_explain(void *context, const XrXirModule *module,
             uint32_t f = location->function;
             ctx->module = ctx->bodies[f].module;
             source_fail(ctx, ctx->bodies[f].node, XR_XIR_BAD_TYPE,
-                conflict.view == 1 ? "E0382: unresolved view owner cannot be proven disjoint from callee module write" :
-                    "E0382: unresolved view owner cannot be proven disjoint from callee module access");
+                conflict.view == 1 ? "E0382: the call may change the module variable that this Slice borrows from" :
+                    "E0382: the call may use the module variable that this MutSlice borrows from");
             if (location->instruction < ctx->functions[f].instruction_count && ctx->bodies[f].debug_points) {
                 XrXirSourceRange range = ctx->bodies[f].debug_points[location->instruction].range;
                 if (range.line > 0) {
@@ -533,24 +551,21 @@ static void source_effect_explain(void *context, const XrXirModule *module,
         }
         const XrXirSlotFact *slot = &ctx->slot_facts[conflict.slot];
         char message[512];
-        const XrXirFunction *callee = conflict.callee < module->function_count ?
-            &module->functions[conflict.callee] : NULL;
-        const XrXirFunction *access = conflict.access_function < module->function_count ?
-            &module->functions[conflict.access_function] : callee;
-        const char *name = callee ? callee->name : "indirect callable";
-        uint32_t length = callee ? callee->name_length : (uint32_t)strlen(name);
-        const char *loan = conflict.view == 1 ? "Slice" : conflict.view == 2 ? "MutSlice" : "ref";
-        const char *kind = conflict.view == 1 ? "write" : "access";
+        const SourceFunctionLabel callee = source_function_label(ctx, conflict.callee);
+        const SourceFunctionLabel access = source_function_label(ctx, conflict.access_function);
+        const bool inside = conflict.access_function < module->function_count && conflict.access_function != conflict.callee;
+        const char *loan = conflict.view == 1 ? "Slice of" : conflict.view == 2 ? "MutSlice of" : "ref to";
+        const bool write = conflict.view == 1;
         if (conflict.unknown)
             status = source_format(ctx, message, sizeof(message),
-                "E0382: %s of module binding `%.*s` conflicts with unknown module %s by `%.*s`",
-                loan, (int)slot->name_length, slot->name, kind, (int)length, name) == XR_DIAG_OK ?
+                "E0382: the %s the module variable `%.*s` conflicts with the call of %s, which may %s it too",
+                loan, (int)slot->name_length, slot->name, callee.text, write ? "change" : "use") == XR_DIAG_OK ?
                 XR_XIR_BAD_TYPE : XR_XIR_BUDGET;
         else
             status = source_format(ctx, message, sizeof(message),
-                "E0382: %s of module binding `%.*s` conflicts with %s by `%.*s` via `%.*s`",
-                loan, (int)slot->name_length, slot->name, kind, (int)length, name,
-                access ? (int)access->name_length : (int)length, access ? access->name : name) == XR_DIAG_OK ?
+                "E0382: the %s the module variable `%.*s` conflicts with the call of %s, which %s it%s%s",
+                loan, (int)slot->name_length, slot->name, callee.text, write ? "changes" : "uses",
+                inside ? " in " : "", inside ? access.text : "") == XR_DIAG_OK ?
                     XR_XIR_BAD_TYPE : XR_XIR_BUDGET;
         uint32_t f = location->function;
         ctx->module = ctx->bodies[f].module;
@@ -577,8 +592,8 @@ static void source_effect_explain(void *context, const XrXirModule *module,
     }
     ctx->module = ctx->bodies[function].module;
     source_fail(ctx, ctx->bodies[function].node, location->status, cleanup ?
-        "E0392: defer may suspend or create a task. Reason " :
-        "declared no_suspend function may suspend or call an unqualified callable. Reason ");
+        "E0392: a deferred call must not suspend or start a task: " :
+        "a nosuspend function must not suspend: ");
     uint32_t entered = cleanup ? location->instruction : location->related - 1;
     if (entered != UINT32_MAX && ctx->bodies[function].debug_points) {
         XrXirSourceRange range = ctx->bodies[function].debug_points[entered].range;
@@ -636,57 +651,63 @@ static const char *source_move_cause(SourceContext *ctx, XrXirDiagnostic locatio
     return status == XR_DIAG_OK ? buffer : NULL;
 }
 
+/* What an instruction asks for that the checker states only as a bad type. */
+static const char *source_check_cause(const SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
+    XrXirOp operation = location.function < ctx->function_count &&
+        location.instruction < ctx->functions[location.function].instruction_count ?
+        ctx->functions[location.function].instructions[location.instruction].op : XR_XIR_INVALID;
+    if (status == XR_XIR_BUDGET) return "the program is too large to check";
+    if (status == XR_XIR_UNRESOLVED) return "what this runs is not known well enough to check the borrows around it";
+    if (status == XR_XIR_BAD_VALUE && operation == XR_XIR_RETURN)
+        return "E0383: this view borrows from a value that ends with the function";
+    const char *refused = status == XR_XIR_BAD_VALUE ? source_view_use_refused(ctx, &location) : NULL;
+    if (refused) return refused;
+    if (status == XR_XIR_BAD_VALUE && location.instruction != UINT32_MAX) return SOURCE_LOAN_CONFLICT;
+    return operation == XR_XIR_ATOMIC_LOAD ? "an atomic load cannot use an ordering that releases" :
+        operation == XR_XIR_ATOMIC_STORE ? "an atomic store cannot use an ordering that acquires" :
+        operation == XR_XIR_ENUM_NEW ? "this TaskResult does not list the error that it is given" :
+        "the compiler does not accept this code and cannot say why yet";
+}
 static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
     if (source_type_check_failure(ctx, location, status)) return;
-    char message[128] = {0}, related[192] = {0};
+    if (status == XR_XIR_BUDGET && source_growth_explain(ctx)) return;
+    char related[192] = {0};
     const char *moved = location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE ||
         location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
         source_move_cause(ctx, location, related, sizeof(related)) : NULL;
-    /* A whole-missing set of coordinates told a reader nothing, so name it
-     * plainly and keep the status, which still identifies the check family. */
-    bool located = location.function != UINT32_MAX || location.instruction != UINT32_MAX ||
-        location.block != UINT32_MAX;
-    if (status != XR_XIR_BUDGET && status != XR_XIR_OUT_OF_MEMORY &&
-        (located ? source_format(ctx, message, sizeof(message),
-            "constructed XIR failed checking at function %u block %u instruction %u (status %u)",
-            location.function, location.block, location.instruction, (uint32_t) status) :
-            source_format(ctx, message, sizeof(message),
-                "constructed XIR failed checking without a recorded position (status %u)",
-                (uint32_t) status)) != XR_DIAG_OK)
-        status = XR_XIR_BUDGET;
     SourceNode *site = NULL;
     if (location.function < ctx->function_count) {
         site = ctx->bodies[location.function].node;
         ctx->module = ctx->bodies[location.function].module;
     }
     const char *cause = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ?
-        "GO target requires the current instance root execution" :
+        "`go` cannot start a function that uses module variables only the main program may use" :
         location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ?
-        "GO target lacks proof for worker execution" :
+        "`go` cannot start this function: what it runs is not known, and it may use variables of the main program" :
         location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ?
-        "GO target needs a pinned thread; start the task with go(pinned)" :
+        "this task needs a thread of its own; start it with go(pinned)" :
         location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ?
         "sys.Thread.spawn body may suspend; a thread runs its body to the end without suspending" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT ?
-        "a parallel batch requires a direct call so its callback can be checked" :
+        "a parallel function is called directly, so that its callback can be checked" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ?
-        "a parallel batch requires a known callback declaration" :
+        "parallel must know which function it runs; pass a function by name or write a closure here" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ?
-        "parallel callback must run on an ordinary worker without suspending, throwing or creating tasks" :
+        "a parallel callback must not suspend, throw or start tasks" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ?
-        "parallel callback captures must be immutable and Sendable" :
+        "E0358: parallel callback captures must be immutable and Sendable" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE ?
-        "sendable function captures must be immutable and Sendable" :
+        "E0358: sendable function captures must be immutable and Sendable" :
         location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ?
         "parallel.reduce combine requires a side-effect-free scalar function" :
         location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ?
-        "function body's root execution effect exceeds its declared callable bound" :
+        "this function uses module variables only the main program may use, and the function type here does not allow that" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ?
-        "dispatch may cross a package and requires a nosuspend method declaration" :
+        "another package may override this method, so the method itself must be declared nosuspend" :
         location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND ?
-        "declared no_suspend function may suspend or call an unqualified callable" :
+        "a nosuspend function must not suspend or call one without that promise" :
         location.reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND ?
-        "E0392: defer may suspend or create a task" :
+        "E0392: a deferred call must not suspend or start a task" :
         location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE && moved ? moved :
         location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE ?
         "E0396: value used after move, on at least one path" :
@@ -696,51 +717,33 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
         "E0382: cannot move this variable: a live closure capture still uses it" :
         location.reason == XR_XIR_DIAGNOSTIC_UNINITIALIZED_READ ?
-        "read requires storage initialized on every incoming path" :
+        "E0372: this variable may be read before it has a value" :
         location.reason == XR_XIR_DIAGNOSTIC_READONLY_WRITE ?
         "write may overwrite already initialized const storage" :
         location.reason == XR_XIR_DIAGNOSTIC_TASK_SENDABLE ?
         "Task arguments and captures must satisfy Sendable" :
         location.reason == XR_XIR_DIAGNOSTIC_TASK_CELL_CAPTURE ?
-        "Cell captures cannot cross a Task boundary" :
+        "E0363: a task cannot capture a `var`; pass its value as an argument" :
         location.reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_ACCESS ?
-        "E0382: ref of module binding conflicts with callee module access" :
+        "E0382: the ref to a module variable conflicts with a call that uses it too" :
         location.reason == XR_XIR_DIAGNOSTIC_MODULE_BORROW_UNKNOWN ?
-        "E0382: ref of module binding conflicts with an unknown callee" :
+        "E0382: the ref to a module variable conflicts with a call that may use it too" :
         location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ?
         "borrow of shared storage may not cross a call or await that can suspend" :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE ?
-        "use of a mutable view requires a live exclusive loan on every incoming path" :
+        "this mutable view may already have been given away on a path that leads here" :
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY ?
         "this view type is not supported here yet: parameters, results and local views accept only "
         "Slice<i64>, Slice<u8>, Ptr<u8> and MutPtr<u8>, and local views also MutSlice<i64> and MutSlice<u8>" :
         location.reason == XR_XIR_DIAGNOSTIC_CAPTURED_ARRAY_VIEW ?
-        "borrowing captured Array storage is not implemented yet" :
+        "borrowing the elements of a captured array is not supported yet" :
         location.reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW ?
         "ref of a class field may be reached through another path while it is lent; "
-        "the run-time identity check this needs is not supported yet" : message;
+        "the run-time identity check this needs is not supported yet" :
+        source_check_cause(ctx, location, status);
     source_fail(ctx, site, status, cause);
-    bool task_transfer=location.reason==XR_XIR_DIAGNOSTIC_TASK_SENDABLE ||
-        location.reason==XR_XIR_DIAGNOSTIC_TASK_CELL_CAPTURE;
-    bool callable_location = location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_REQUIRED ||
-        location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED ||
-        location.reason == XR_XIR_DIAGNOSTIC_GO_PINNED_REQUIRED ||
-        location.reason == XR_XIR_DIAGNOSTIC_THREAD_SUSPEND ||
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_DIRECT ||
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CALLBACK ||
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_EFFECT ||
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_CAPTURE ||
-        location.reason == XR_XIR_DIAGNOSTIC_PARALLEL_COMBINE ||
-        location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_CAPTURE ||
-        location.reason == XR_XIR_DIAGNOSTIC_CALLABLE_ROOT_BOUND ||
-        location.reason == XR_XIR_DIAGNOSTIC_SHARED_LOAN_SUSPEND ||
-        location.reason == XR_XIR_DIAGNOSTIC_NO_SUSPEND_DISPATCH ||
-        location.reason == XR_XIR_DIAGNOSTIC_CLEANUP_SUSPEND;
-    bool view_location=location.reason==XR_XIR_DIAGNOSTIC_VIEW_UNAVAILABLE ||
-        location.reason==XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE || location.reason==XR_XIR_DIAGNOSTIC_MOVE_TWICE ||
-        location.reason==XR_XIR_DIAGNOSTIC_MOVE_CAPTURED;
-    if ((task_transfer || callable_location || view_location) &&
-        location.function<ctx->function_count &&
+    if (location.reason == XR_XIR_DIAGNOSTIC_GO_ROOT_UNRESOLVED) source_mistake_doubt(ctx);
+    if (location.function<ctx->function_count &&
         location.instruction<ctx->functions[location.function].instruction_count &&
         ctx->bodies[location.function].debug_points) {
         XrXirSourceRange range=ctx->bodies[location.function].debug_points[location.instruction].range;
@@ -818,7 +821,7 @@ static bool source_class_implicit_stages(SourceContext *ctx,uint32_t *begin,uint
         XrXirTypedNominalDefaults own=source_hir_nominal_defaults(ctx,d);
         if(ctx->diagnostic.status!=XR_XIR_OK)return false;
         if(!own.constructor)
-            return source_fail(ctx,child->node,XR_XIR_BAD_TYPE,"derived class has no available constructor");
+            return source_fail(ctx,child->node,XR_XIR_BAD_TYPE,"this class cannot be constructed: a field has no default value and no constructor gives it one");
         if(!own.implicit_initializer && !ctx->bodies[own.constructor].constructor_stage)continue;
         bool implicit_base=false;
         if(!base->checked_library && !(needed && needed[parent-1])) {

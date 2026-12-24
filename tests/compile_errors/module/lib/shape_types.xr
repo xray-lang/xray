@@ -1,0 +1,9 @@
+// Types that a program reaches only through another module.
+export struct Corner { x: i64; y: i64 }
+export enum Side { Left, Right }
+export struct Frame { corner: Corner; side: Side; name: string }
+export class Counter {
+    total: i64
+    init(total: i64) { this.total = total }
+    grow() -> i64 { this.total += 1; return this.total }
+}

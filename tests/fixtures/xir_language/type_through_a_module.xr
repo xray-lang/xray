@@ -1,0 +1,19 @@
+// A value may have a type that this module does not import. Its public fields
+// can be read, and it can be kept and passed on.
+import { frameAt, describe, counterFrom } from "./lib/shape_maker"
+
+fn keep(value: i64) -> i64 {
+    const frame = frameAt(value)
+    const corner = frame.corner
+    return corner.x * 10 + corner.y
+}
+
+const frame = frameAt(3)
+print(frame.corner.x, frame.corner.y, frame.name)
+print(describe(frame))
+print(keep(4))
+const frames = [frameAt(1), frameAt(2)]
+var sum = 0
+for (each in frames) { sum += each.corner.y }
+print(sum)
+print(counterFrom(7).total)

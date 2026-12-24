@@ -36,7 +36,7 @@ static uint64_t source_pattern_integer_bias(XrXirType type) {
 static bool source_pattern_integer_key(SourceContext *ctx, SourceNode *node, XrXirType type, uint64_t *key) {
     SourceInteger literal; uint64_t bits;
     if (!source_direct_integer(ctx,node,&literal)) return false;
-    if (!literal.present) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range endpoint constant is not admitted");
+    if (!literal.present) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this constant cannot be the end of a range pattern");
     SourceNumericRequest request={&literal,NULL,{true,type,false}};XrXirTypedLiteral checked={0};
     if (!source_hir_literal(ctx, node, &request, &checked))
         return false;
@@ -68,7 +68,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
     out->node=node; out->type=type;
     if (source_is(node, XR_HIR_NODE_INTERVAL)) {
         SourcePatternRangeForm range = source_pattern_range_form(ctx, node);
-        if (!xr_xir_type_is_integer(type)) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"range pattern requires integer fields");
+        if (!xr_xir_type_is_integer(type)) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: range pattern requires integer fields");
         if (!source_pattern_integer_key(ctx,range.start,type,&out->low) ||
             !source_pattern_integer_key(ctx,range.end,type,&out->high) ||
             !source_query_expression(ctx,range.start,type) || !source_query_expression(ctx,range.end,type)) return false;
@@ -115,7 +115,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
     if (source_is_variant_pattern(node)) {shape=source_pattern_adt_form(ctx, node);payload=&shape;path=payload->variant;}
     else if (source_is_value_pattern(node)) path=source_only(ctx, node);
     if (path && (source_is(path, XR_HIR_NODE_BOOL))) {
-        if (type!=XR_XIR_BOOL) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"bool pattern requires bool");
+        if (type!=XR_XIR_BOOL) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"`true` and `false` only match a bool");
         out->boolean=true; out->truth=path->row.data;
         return source_query_expression(ctx,path,type);
     }
@@ -152,7 +152,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
         return source_query_expression(ctx,path,type);
     }
     if (!xr_xir_type_is_enum(&ctx->types,type) || !path || !source_is_member(ctx, path))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"pattern family is not admitted");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of pattern is not supported");
     SourceTypeArguments arguments={0}; SourceName *owner=NULL,*binding=NULL;
     if (!source_nominal_path(ctx,source_member_access_form(ctx, path).object,&arguments,&binding,&owner)) return false;
     uint32_t declaration=xr_xir_type_node(&ctx->types,type)->nominal.declaration;
@@ -169,7 +169,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
             source_span_same(ctx, NULL, source_member_access_form(ctx, path).name, d->variants[v].name.bytes, d->variants[v].name.length)) break;
     }
     if (v==d->variant_count || (payload!=NULL)!=(d->variants[v].field_count!=0))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"pattern variant or payload syntax mismatch");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: this pattern names no variant, or gives another payload than its variant has");
     out->selection=(SourceEnumSelection){owner,binding,source_member_access_form(ctx, path).object,type,v};
     if (!source_query_reference(ctx,out->selection.path,binding,owner,XR_XIR_SOURCE_TYPE_USE) ||
         !source_query_target_token_reference(ctx,path,ctx->nominal_variants[declaration][v],XR_XIR_SOURCE_READ)) return false;
@@ -188,7 +188,7 @@ static bool source_match_pattern(SourceContext *ctx, SourceNode *node, XrXirType
             if (source_text_size(ctx, name)==spelling.length && source_span_same(ctx, NULL, name, spelling.bytes, spelling.length)) break;
         }
         if (field==variant.field_count || out->fields[field])
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"unknown or duplicate pattern field");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field in this pattern does not exist or is named twice");
         XrNameSpan span=payload->field_name_spans[i];
         XrXirSourceRange range={ctx->module,span.line,span.column,span.line,span.column};
         if (span.column>0 && source_text_size(ctx, name)<=(size_t)(INT_MAX-span.column)) range.end_column+=(int)source_text_size(ctx, name);

@@ -1,3 +1,3 @@
---> 6:1 E0358
+--> 6:17 E0358
 misplaced 6:24
-JSON.decode<T>() target is not decodable: MISSING_DERIVE_SIDECAR
+this type argument does not satisfy the constraint of its parameter: JSON class decoding requires a concrete @derive(JSON) class without a base class

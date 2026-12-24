@@ -45,7 +45,7 @@ static bool source_string_member_reference(SourceContext *ctx, SourceNode *node,
     const XrNativeMemberDeclaration *member) {
     uint32_t index = member->id - 1;
     if (index >= sizeof(ctx->string_members) / sizeof(ctx->string_members[0]))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string member identity is not executable");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this member of string cannot be used here");
     if (!ctx->string_members[index]) {
         SourceName symbol = {0}; symbol.name = source_owned_text(ctx, member->name);
         if (!symbol.name) return false;
@@ -165,7 +165,7 @@ static bool source_string_intrinsic_call(SourceContext *ctx, SourceNode *node,
     SourceValue arguments[3] = {receiver, {0}, {0}};
     uint32_t supplied = 0;SourceCallDisplayBinding display={0};
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=1,.maximum=count,
-        .values=&arguments[1],.supplied=&supplied,.diagnostic="intrinsic requires its declared plain arguments",.native_owner=XR_NATIVE_DECLARATION_STRING,.display=&display})) return false;
+        .values=&arguments[1],.supplied=&supplied,.diagnostic="this function takes other arguments",.native_owner=XR_NATIVE_DECLARATION_STRING,.display=&display})) return false;
     for(uint32_t p=0;p<supplied;++p) if(arguments[p+1].type!=parameters[p])
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"intrinsic argument type mismatch");
     if(slice && supplied==1 && !source_recipe_record(ctx,
@@ -205,14 +205,14 @@ static bool source_string_call(SourceContext *ctx, SourceNode *node, SourceValue
         return source_string_to_string_call(ctx,node,receiver,member,value);
     if (!member || !member->is_public || member->is_static || !member->parameter_count ||
         member->receiver != XR_NATIVE_RECEIVER_READ)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string member has no admitted value-operation contract");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: a string has no such member");
     if (xr_xir_intrinsic(member->operation)) return source_string_intrinsic_call(ctx, node, receiver, member, value);
     XrXirOp operation = XR_XIR_INVALID;
     XrXirType result = XR_XIR_BOOL;
     switch (member->operation) {
     case XR_NATIVE_OPERATION_STRING_INDEX_OF: operation = XR_XIR_STRING_INDEX_OF; result = XR_XIR_I64; break;
     case XR_NATIVE_OPERATION_STRING_LAST_INDEX_OF: operation = XR_XIR_STRING_LAST_INDEX_OF; result = XR_XIR_I64; break;
-    default: return source_fail(ctx, node, XR_XIR_BAD_TYPE, "string member identity is not executable");
+    default: return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this member of string cannot be used here");
     }
     bool indexed = operation == XR_XIR_STRING_INDEX_OF;
     SourceValue args[3] = {receiver, {0}, {0}};

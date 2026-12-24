@@ -1,2 +1,2 @@
 --> 4:21
-len receiver family is not admitted
+`len` does not take a value of this type

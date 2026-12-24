@@ -84,8 +84,8 @@
           "path": "@fixture",
           "line": 4,
           "column": 11,
-          "message": "error: name does not resolve to an admitted nominal type",
-          "code": null
+          "message": "error: E0351: there is no type with this name here: `User`",
+          "code": "E0351"
         }
       },
       "receipts": [
@@ -234,8 +234,8 @@
           "path": "@fixture",
           "line": 3,
           "column": 14,
-          "message": "error: null requires an exact nullable context",
-          "code": null
+          "message": "error: E0352: `null` needs a place whose type can be null",
+          "code": "E0352"
         }
       },
       "receipts": [
@@ -685,8 +685,8 @@
           "path": "@fixture",
           "line": 2,
           "column": 5,
-          "message": "error: value mutation requires a mutable named root",
-          "code": null
+          "message": "error: E0353: only a `var`, or a field or element of one, can be changed here",
+          "code": "E0353"
         }
       },
       "receipts": [
@@ -2071,7 +2071,7 @@
           "path": "@fixture",
           "line": 6,
           "column": 11,
-          "message": "error: E0336: try expression has no business-error source; remove the marker and preserve the expression",
+          "message": "error: E0336: this expression cannot throw; remove the `try`",
           "code": "E0336"
         }
       },
@@ -4471,7 +4471,7 @@
         "first_diagnostic": {
           "path": "@fixture",
           "line": 2,
-          "column": 17,
+          "column": 13,
           "message": "error: expected expression",
           "code": null
         }
@@ -4925,7 +4925,7 @@
           "path": "@fixture",
           "line": 6,
           "column": 11,
-          "message": "error: E0336: try expression has no business-error source; remove the marker and preserve the expression",
+          "message": "error: E0336: this expression cannot throw; remove the `try`",
           "code": "E0336"
         }
       },
@@ -6002,7 +6002,7 @@
           "path": "@fixture",
           "line": 11,
           "column": 14,
-          "message": "error: name does not resolve to an admitted nominal type",
+          "message": "error: an interface cannot be the type of a value yet; use it as a constraint",
           "code": null
         }
       },
@@ -6193,8 +6193,8 @@
           "path": "@fixture",
           "line": 7,
           "column": 10,
-          "message": "error: type argument does not prove the declared constraint",
-          "code": null
+          "message": "error: E0358: this type argument does not satisfy the constraint of its parameter",
+          "code": "E0358"
         }
       },
       "receipts": [
@@ -6245,9 +6245,9 @@
         "first_diagnostic": {
           "path": "@fixture",
           "line": 2,
-          "column": 11,
-          "message": "error: struct literal has too many fields",
-          "code": null
+          "column": 31,
+          "message": "error: E0380: there is no field with this name",
+          "code": "E0380"
         }
       },
       "receipts": [
@@ -6276,8 +6276,8 @@
           "path": "@fixture",
           "line": 2,
           "column": 11,
-          "message": "error: omitted field requires an accessible declaration default",
-          "code": null
+          "message": "error: E0381: this literal must also give the fields that have no default value",
+          "code": "E0381"
         }
       },
       "receipts": [
@@ -6306,8 +6306,8 @@
           "path": "@fixture",
           "line": 7,
           "column": 10,
-          "message": "error: type argument does not prove the declared constraint",
-          "code": null
+          "message": "error: E0358: this type argument does not satisfy the constraint of its parameter",
+          "code": "E0358"
         }
       },
       "receipts": [
@@ -6358,9 +6358,9 @@
         "first_diagnostic": {
           "path": "@fixture",
           "line": 2,
-          "column": 11,
-          "message": "error: struct literal has too many fields",
-          "code": null
+          "column": 31,
+          "message": "error: E0380: there is no field with this name",
+          "code": "E0380"
         }
       },
       "receipts": [
@@ -6389,8 +6389,8 @@
           "path": "@fixture",
           "line": 2,
           "column": 11,
-          "message": "error: omitted field requires an accessible declaration default",
-          "code": null
+          "message": "error: E0381: this literal must also give the fields that have no default value",
+          "code": "E0381"
         }
       },
       "receipts": [

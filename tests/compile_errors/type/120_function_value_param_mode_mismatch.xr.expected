@@ -1,2 +1,2 @@
---> 4:5 E0352
-Type 'fn(i64)' is not assignable to type 'fn(ref i64)'
+--> 4:22 E0352
+a parameter of the function must be declared 'ref'

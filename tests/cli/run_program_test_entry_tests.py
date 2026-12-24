@@ -652,7 +652,7 @@ fn isolated() { counter = counter + 1; assert(counter == 1) }
             self.assertEqual([(run.returncode, run.stdout) for run in runs], [(1, b""), (1, b"")])
             self.assertEqual(runs[0].stderr, runs[1].stderr)
             for text in (b'TestFailure.Failed("first failure", 2, 17)', b'TestFailure.Failed("a qualified message", 2, 17)',
-                         b"3-source.xr:2:17: error: name is not an initialized value",
+                         b"3-source.xr:2:17: error: E0351: there is no value with this name here",
                          b"xray test: 0 passed, 3 failed, 0 skipped"):
                 self.assertIn(text, runs[1].stderr)
             if os.name == "nt":
@@ -752,7 +752,7 @@ fn pending() { ordinary_helper() }
         self.assertEqual(self.invoke({"main_test.xr": source + '''
 @test
 fn invalid() { missing() }
-'''}, 1, "--filter", "kept", contains=("name is not an initialized value",)), "")
+'''}, 1, "--filter", "kept", contains=("E0351: there is no value with this name here",)), "")
 
     def test_serial_files_own_state_and_exclude_imported_roles(self):
         source = '''

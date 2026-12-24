@@ -50,6 +50,7 @@ typedef struct XrTypeAlias {
     XrTypeRef *type_ref;
     const char **type_param_names;
     int type_param_count;
+    int line, column;  // where the name is declared, for a report about the alias itself
     bool is_expanding;
     struct XrTypeAlias *next;
 } XrTypeAlias;

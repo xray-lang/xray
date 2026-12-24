@@ -26,7 +26,7 @@ const pair=comptime echo<i8>(7);print(pair[0],pair[1])
 CONSTANTS_OUTPUT = '-2 -3 -2 -3\n2 3 5 7 7532\n7 300 é😀\0\n7 A\0é\n'
 
 INEXACT = 'integer literal is not exactly representable in its floating context'
-OUTSIDE = 'integer literal is outside its contextual type'
+OUTSIDE = 'E0352: this number does not fit the type it must have here'
 
 
 def main():

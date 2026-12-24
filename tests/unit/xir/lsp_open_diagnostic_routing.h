@@ -3,14 +3,16 @@
 #ifndef LSP_OPEN_DIAGNOSTIC_ROUTING_H
 #define LSP_OPEN_DIAGNOSTIC_ROUTING_H
 static const char routing_bad_type[]=
-    "/* \xf0\x9f\x98\x80 */\r\nexport fn value()->i64 { /* \xf0\x9f\x98\x80 */ return true }\r\n";
+    "/* \xf0\x9f\x98\x80 */\r\nexport fn value()->i64 { /* \xf0\x9f\x98\x80 */ return true }\r\n"
+    "export fn other()->i64 { return false }\r\n";
 static void routing_facts(XrJsonValue *params,const char *root_uri,const char *lib_uri,unsigned mode) {
     CHECK(params&&params->type==XR_JSON_OBJECT);
     CHECK(!strcmp(xjson_get_string(params,"uri"),mode==2?root_uri:lib_uri));
     CHECK(xjson_get_int(params,"version")== (mode==2?1:7));
     XrJsonValue *array=xjson_get_array(params,"diagnostics");
     if(mode==2){open_diagnostic_facts(array,1);return;}
-    CHECK(array&&array->type==XR_JSON_ARRAY&&array->as.array.count==1);
+    /* A parser failure ends the reading; the checker lists what the file holds. */
+    CHECK(array&&array->type==XR_JSON_ARRAY&&array->as.array.count==(mode==3?1:2));
     XrJsonValue *diagnostic=array->as.array.items[0],*range=xjson_get_object(diagnostic,"range");
     XrJsonValue *start=xjson_get_object(range,"start"),*end=xjson_get_object(range,"end");
     if(mode==3) {
@@ -24,8 +26,10 @@ static void routing_facts(XrJsonValue *params,const char *root_uri,const char *l
     /* The invalid boolean follows 28 ASCII units, a two-unit emoji, four
      * comment-tail units and seven units of "return ". CRLF is one line. */
     CHECK(xjson_get_int(start,"character")==41&&xjson_get_int(end,"character")==41);
-    CHECK(!strcmp(xjson_get_string(diagnostic,"message"),"expression cannot satisfy its declared type"));
+    CHECK(!strcmp(xjson_get_string(diagnostic,"message"),"E0352: this value has another type than this place needs"));
     CHECK(xjson_get_int(diagnostic,"severity")==1&&!strcmp(xjson_get_string(diagnostic,"source"),"xray"));
+    start=xjson_get_object(xjson_get_object(array->as.array.items[1],"range"),"start");
+    CHECK(xjson_get_int(start,"line")==2&&xjson_get_int(start,"character")==32);
 }
 static XrXirStatus routing_once(const char *root_uri,const char *lib_uri,unsigned mode,
     XrCompileResourceLimits limits,XrCompileResourceStats *stats) {

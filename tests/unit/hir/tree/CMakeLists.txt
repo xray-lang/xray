@@ -1,4 +1,4 @@
-foreach(_hir_tree_test tree types)
+foreach(_hir_tree_test tree types withdraw)
     add_executable(test_hir_${_hir_tree_test} test_${_hir_tree_test}.c)
     target_link_libraries(test_hir_${_hir_tree_test} PRIVATE xray_hir_tree)
     target_include_directories(test_hir_${_hir_tree_test} PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -11,7 +11,8 @@ foreach(_hir_tree_test tree types)
 endforeach()
 add_test(NAME hir_tree COMMAND test_hir_tree)
 add_test(NAME hir_tree_types COMMAND test_hir_types)
-set_tests_properties(hir_tree hir_tree_types PROPERTIES
+add_test(NAME hir_tree_withdraw COMMAND test_hir_withdraw)
+set_tests_properties(hir_tree hir_tree_types hir_tree_withdraw PROPERTIES
     TIMEOUT 120 LABELS "unit;hir;frontend;ownership;resources")
 # Comparing names runs the whole compiler on every program. Its other tests
 # already do that under a sanitizer, and the names do not depend on one.

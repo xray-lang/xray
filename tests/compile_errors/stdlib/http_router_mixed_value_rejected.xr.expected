@@ -1,2 +1,2 @@
---> 7:27
-Argument 3: type 'string' is not assignable to parameter type 'i64'
+--> 7:27 E0352
+this value has another type than this place needs

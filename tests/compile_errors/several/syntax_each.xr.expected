@@ -1,0 +1,8 @@
+--> 1:18
+expected ')' after parameter list
+
+--> 3:18
+expected variable name
+
+--> 4:20
+'i64' is a keyword and cannot be used as an identifier

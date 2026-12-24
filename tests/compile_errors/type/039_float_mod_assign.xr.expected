@@ -1,4 +1,3 @@
---> 2:1 E0352
+--> 2:1 E0324
 misplaced 2:3
-modulo operator '%' requires integer operands
-f64
+operator is not defined for floating operands

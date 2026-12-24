@@ -1,5 +1,5 @@
---> 4:21 E0352
-Slice view has no member 'commonPrefix'
+--> 4:21 E0380
+a value of this type has no such member
 
---> 9:10 E0352
-Slice view has no member 'repeatFrom'
+--> 9:10 E0380
+a value of this type has no such member

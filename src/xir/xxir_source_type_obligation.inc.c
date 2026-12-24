@@ -150,6 +150,16 @@ static bool source_sendable_culprit(SourceContext *ctx, const XrXirProofContext 
     source_obligation_text(sink, reason ? reason : " is not Sendable");
     return true;
 }
+/* Why a key of a Map or a Set is not Hashable. The key type decides, not a part of it. */
+static void source_hashable_culprit(SourceContext *ctx, XrValueFormatSink sink, XrXirType key) {
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, key);
+    const uint32_t id = (uint32_t) key;
+    const bool parameter = id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT;
+    if (parameter) source_obligation_text(sink, "type parameter ");
+    source_obligation_type(ctx, sink, key);
+    source_obligation_text(sink, parameter ? " is not declared Hashable" : node && node->kind == XR_XIR_TYPE_NOMINAL ?
+        " does not have both methods `equals(other: Self) -> bool` and `hash() -> i64`" : " is not Hashable");
+}
 /* Names the requirement a type use breaks and its culprit, at the innermost
  * part whose own use fails while every part inside it is admitted. */
 static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
@@ -161,6 +171,13 @@ static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext 
     for (uint32_t c = 0; c < count; ++c)
         if (xr_xir_type_node(&ctx->types, children[c]) && !source_obligation_use_holds(ctx, proof, children[c]))
             return source_type_use_culprit(ctx, proof, sink, children[c], depth + 1);
+    if ((node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET) &&
+        !source_obligation_holds(ctx, proof, node->element, XR_XIR_CONSTRAINT_HASHABLE)) {
+        source_obligation_type(ctx, sink, type);
+        source_obligation_text(sink, node->kind == XR_XIR_TYPE_MAP ? " needs a Hashable key: " : " needs a Hashable element: ");
+        source_hashable_culprit(ctx, sink, node->element);
+        return true;
+    }
     XrXirType subject = XR_XIR_UNIT;
     const char *need = NULL;
     if (xr_xir_type_kind_is_channel_endpoint(node->kind)) {
@@ -238,7 +255,7 @@ static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *mo
     SourceNode *node = NULL;
     int line = 0, column = 0;
     XrXirProofContext proof = {module, site->owner};
-    const char *lead = site->markers == XR_XIR_CONSTRAINT_SENDABLE ? "a field of a Sendable class must be Sendable" : NULL;
+    const char *lead = site->markers == XR_XIR_CONSTRAINT_SENDABLE ? "E0358: a field of a Sendable class must be Sendable" : NULL;
     if (status != XR_XIR_BAD_TYPE || site->part == XR_XIR_SITE_NONE) return source_fail(ctx, NULL, status, fallback);
     if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count) {
         uint32_t f = site->owner.declaration, count = 0;
@@ -327,7 +344,7 @@ static bool source_slot_failure(SourceContext *ctx, const XrXirModule *module, X
             if (slot != XR_XIR_BAD_TYPE) return false;
             char message[sizeof(ctx->diagnostic.message)];
             XrXirProofContext closed = {module, {XR_XIR_CONTEXT_CLOSED, 0, 0}};
-            const char *lead = markers ? "a module constant another module imports must be Sendable" : NULL;
+            const char *lead = markers ? "E0358: a module constant another module imports must be Sendable" : NULL;
             ctx->module = name->module;
             if (!source_obligation_message(ctx, &closed, ctx->slots[name->index].type, markers, lead, message, sizeof(message)))
                 return false;
@@ -347,10 +364,10 @@ static bool source_transfer_message(SourceContext *ctx, const XrXirModule *modul
     char lead[160];
     XrXirProofContext proof = {module, {XR_XIR_CONTEXT_FUNCTION, callee, 0}};
     if (!source_obligation_holds(ctx, &proof, worker->result, XR_XIR_CONSTRAINT_SENDABLE))
-        return snprintf(lead, sizeof(lead), "a %s result must be Sendable", kind) > 0 &&
+        return snprintf(lead, sizeof(lead), "E0358: a %s result must be Sendable", kind) > 0 &&
             source_obligation_message(ctx, &proof, worker->result, XR_XIR_CONSTRAINT_SENDABLE, lead, message, capacity);
     if (!source_obligation_holds(ctx, &proof, worker->error_type, XR_XIR_CONSTRAINT_SENDABLE))
-        return snprintf(lead, sizeof(lead), "a %s error must be Sendable", kind) > 0 &&
+        return snprintf(lead, sizeof(lead), "E0358: a %s error must be Sendable", kind) > 0 &&
             source_obligation_message(ctx, &proof, worker->error_type, XR_XIR_CONSTRAINT_SENDABLE, lead, message, capacity);
     uint32_t count = 0;
     SourceTypeRef *result = NULL;
@@ -359,8 +376,8 @@ static bool source_transfer_message(SourceContext *ctx, const XrXirModule *modul
     for (uint32_t p = 0; p < worker->parameter_count; ++p) {
         if (source_obligation_holds(ctx, &proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE)) continue;
         const char *name = params && p >= offset ? source_parameter_form(ctx, params[p - offset]).name : NULL;
-        if (name) snprintf(lead, sizeof(lead), "the %s argument `%s` must be Sendable", kind, name);
-        else snprintf(lead, sizeof(lead), "a value the %s captures must be Sendable", kind);
+        if (name) snprintf(lead, sizeof(lead), "E0358: the %s argument `%s` must be Sendable", kind, name);
+        else snprintf(lead, sizeof(lead), "E0358: a value the %s captures must be Sendable", kind);
         return source_obligation_message(ctx, &proof, worker->parameters[p], XR_XIR_CONSTRAINT_SENDABLE,
             lead, message, capacity);
     }

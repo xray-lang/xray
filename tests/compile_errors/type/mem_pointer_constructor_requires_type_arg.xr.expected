@@ -1,2 +1,2 @@
---> 3:13 E0357
-mem.ptr<T>() expects exactly one type argument
+--> 3:13 E0503
+the module exports nothing with the name `ptr`

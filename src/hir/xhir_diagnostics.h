@@ -36,6 +36,12 @@ XR_FUNC XrFrontendLocation xr_frontend_report_location(const XrFrontendReport *,
 /* Each add publishes its root only after its message and labels are ready. */
 XR_FUNC XrCompileResourceStatus xr_frontend_report_add(XrFrontendReport *,uint32_t,
     const char *,XrFrontendLocation,const XrFrontendLabel *,uint32_t);
+/* Take over the roots of another report that this one does not have, up to so many of one source. */
+XR_FUNC XrCompileResourceStatus xr_frontend_report_adopt(XrFrontendReport *,const XrFrontendReport *,uint32_t);
+/* How many roots have their place in the source of a path. */
+XR_FUNC uint32_t xr_frontend_report_count(const XrFrontendReport *,const char *);
+/* Put the roots in the order in which a reader meets them. */
+XR_FUNC void xr_frontend_report_sort(XrFrontendReport *);
 XR_FUNC void xr_frontend_report_seal(XrFrontendReport *,bool);
 XR_FUNC bool xr_frontend_report_info(const XrFrontendReport *,XrFrontendReportInfo *);
 XR_FUNC bool xr_frontend_report_root(const XrFrontendReport *,uint32_t,XrFrontendRoot *);

@@ -282,7 +282,7 @@ static bool source_try(SourceContext *ctx, SourceNode *node) {
         if (source_catch_clause_form(ctx, clause).pattern) {
             if (!source_catch_pattern(ctx,source_catch_clause_form(ctx, clause).pattern,&types[i],&patterns[i])) return false;
         } else if (source_catch_clause_form(ctx, clause).type && (!source_type(ctx,source_catch_clause_form(ctx, clause).type,&types[i]) || !xr_xir_type_is_enum(&ctx->types,types[i])))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"typed catch requires a concrete enum type");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a catch clause names one enum type");
         if (types[i]==XR_XIR_ERROR && source_catch_clause_form(ctx, clause).var_name && infer_clause<0) infer_clause=i;
         if (types[i] != XR_XIR_ERROR) {
             XrXirStatus status = source_catch_type_proof(ctx,types[i]);

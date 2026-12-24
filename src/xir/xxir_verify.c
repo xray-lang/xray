@@ -14,8 +14,8 @@
  */
 
 #include "xxir_escape.h"
+#include "xxir_nominal_access.h"
 #include "xxir_internal.h"
-#include "xxir_result_access_internal.h"
 #include "xxir_intrinsic.h"
 #include "xxir_source_replay_internal.h"
 #include "xxir_map.h"
@@ -85,7 +85,6 @@ typedef struct VerifyContext {
     const XrXirConstruction *construction;
     XrCompileRequestControl *control; /* Borrowed by this synchronous verification. */
     XirEffectIndirectBindings indirect_bindings;
-    XirResultAccess result_access;
     XirClassMethodIndex class_methods; /* Prepared by the first question about a class. */
     uint32_t *owner_work; /* What each type owns. Prepared by the first binding. */
 } VerifyContext;
@@ -502,47 +501,7 @@ static XrXirStatus type_use_context(VerifyContext *context, uint32_t function, X
     if (status!=XR_XIR_OK) return status;
     if (type==XR_XIR_BUFFER_STORAGE && !xir_buffer_storage_scope(context->module->declarations,function)) return XR_XIR_BAD_TYPE;
     if (xir_effect_evidence_is_closed(context->module) || context->literal_type_names) return status;
-    return xir_type_result_access(&context->remaining, context->module, function, type, &context->pending, &context->result_access);
-}
-
-/* An implicit default can carry a public enum named in the owning signature.
- * This checks the actual binding and its substitution without adding an
- * import or giving ordinary instructions access to the declaration. */
-static XrXirStatus instruction_type_use_context(VerifyContext *context, const XrXirFunction *body,
-    uint32_t function, const XrXirInstruction *op) {
-    XrXirStatus status = type_use_context(context, function, op->type);
-    if (status != XR_XIR_BAD_TYPE ||
-        (op->op != XR_XIR_CALL_DEFAULT && op->op != XR_XIR_INVOKE_DEFAULT && op->op != XR_XIR_INVOKE_RESULT))
-        return status;
-
-    const XrXirModule *module = context->module;
-    const XrXirTypes *types = module->types;
-    if (!xr_xir_type_is_enum(types, op->type) || !types->nominals->declarations) return status;
-    const XrXirTypeNode *type = xr_xir_type_node(types, op->type);
-    const XrXirNominalDeclaration *nominal = &types->nominals->declarations[type->nominal.declaration];
-    if (!nominal->exported || nominal->parameter_count || nominal->field_count || nominal->native.native_id)
-        return status;
-
-    const XrXirInstruction *call = op;
-    if (op->op == XR_XIR_INVOKE_RESULT) {
-        uint32_t block = context->location.block;
-        if (op->immediate < 0 || (uint64_t)op->immediate >= context->location.instruction ||
-            context->location.instruction != body->blocks[block].first) return status;
-        call = &body->instructions[op->immediate];
-        if (call->op != XR_XIR_INVOKE_DEFAULT || call->type != op->type || call->targets[0] != block)
-            return status;
-    }
-
-    status = xir_compile_default_call_verify(&context->remaining, module, function, call);
-    if (status != XR_XIR_OK) return status;
-    const uint32_t *identity = xr_xir_default_identity(call);
-    if (module->functions[identity[0]].parameters[identity[1]] != op->type) return XR_XIR_BAD_TYPE;
-    for (uint32_t i = 0; i < call->type_arguments[1]; ++i) {
-        XrXirType argument = module->generics[function].arguments[call->type_arguments[0] + i];
-        status = type_use_context(context, function, argument);
-        if (status != XR_XIR_OK) return status;
-    }
-    return type_use_context(context, identity[0], op->type);
+    return xr_xir_compile_type_access_scratch(&context->remaining, context->module, function, type, &context->pending);
 }
 
 /* The module declaration pass proves signatures in their function contexts.
@@ -553,8 +512,8 @@ static XrXirStatus signature_type_use_context(VerifyContext *context, uint32_t f
     if (!constraints_proved) return type_use_context(context, function, type);
     if (type==XR_XIR_BUFFER_STORAGE && !xir_buffer_storage_scope(context->module->declarations,function)) return XR_XIR_BAD_TYPE;
     if (xir_effect_evidence_is_closed(context->module) || context->literal_type_names) return XR_XIR_OK;
-    return xir_type_result_access(&context->remaining, context->module,
-        function, type, &context->pending, &context->result_access);
+    return xr_xir_compile_type_access_scratch(&context->remaining, context->module,
+        function, type, &context->pending);
 }
 static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stage,
                                  VerifyContext *context, bool signature_constraints_proved) {
@@ -659,7 +618,7 @@ static XrXirStatus function_shape(const XrXirFunction *function, XrXirStage stag
             uint32_t id = (uint32_t)op->type;
             uint32_t bit = id < 32u ? UINT32_C(1) << id : 0;
             if (!(proved_builtins & bit)) {
-                visibility = instruction_type_use_context(context, function, function_id, op);
+                visibility = type_use_context(context, context->location.function, op->type);
                 if (visibility != XR_XIR_OK) return visibility;
                 proved_builtins |= bit;
             }
@@ -937,7 +896,7 @@ static XrXirStatus place_write_authority(const XrXirFunction *function,
             const XrXirTypeNode *node = xr_xir_type_node(context->module->types, type);
             if (!node || (!xr_xir_type_is_struct(context->module->types, type) && !xr_xir_type_is_class(context->module->types, type)) ||
                 op->immediate < 0 || (uint64_t)op->immediate > UINT32_MAX) return XR_XIR_BAD_TYPE;
-            XrXirStatus status = xir_nominal_result_access(&context->remaining, context->module, context->location.function, type, (uint32_t)op->immediate, XR_XIR_NOMINAL_WRITE, &context->result_access);
+            XrXirStatus status = xr_xir_compile_nominal_access(&context->remaining, context->module, context->location.function, type, (uint32_t)op->immediate, XR_XIR_NOMINAL_WRITE);
             if (status != XR_XIR_OK) return status;
         } else if (place == XR_XIR_PLACE_SLOT) {
             const XrXirDeclarations *d = context->module->declarations;
@@ -1041,7 +1000,7 @@ static XrXirStatus struct_uses(const Graph *graph, const XrXirFunction *function
     uint32_t fields = description.field_count;
     if (construct ? op->args[1] != fields : op->immediate < 0 || (uint64_t) op->immediate >= fields)
         return XR_XIR_BAD_STRUCTURE;
-    status = xir_nominal_result_access(&context->remaining, context->module, context->location.function, type, construct ? 0 : (uint32_t) op->immediate, construct ? XR_XIR_NOMINAL_CONSTRUCT : write ? XR_XIR_NOMINAL_WRITE : XR_XIR_NOMINAL_READ, &context->result_access);
+    status = xr_xir_compile_nominal_access(&context->remaining, context->module, context->location.function, type, construct ? 0 : (uint32_t) op->immediate, construct ? XR_XIR_NOMINAL_CONSTRUCT : write ? XR_XIR_NOMINAL_WRITE : XR_XIR_NOMINAL_READ);
     if (status != XR_XIR_OK) return status;
     if (write) {
         status = role_operand(function, graph, context, instruction, 0, type);
@@ -1108,7 +1067,7 @@ static XrXirStatus class_uses(const Graph *graph, const XrXirFunction *function,
     uint32_t fields = description.field_count;
     if (construct ? op->args[1] != fields : op->immediate < 0 || (uint64_t) op->immediate >= fields)
         return XR_XIR_BAD_STRUCTURE;
-    status = xir_nominal_result_access(&context->remaining, context->module, context->location.function, type, construct ? 0 : (uint32_t) op->immediate, construct ? XR_XIR_NOMINAL_CONSTRUCT : write ? XR_XIR_NOMINAL_WRITE : XR_XIR_NOMINAL_READ, &context->result_access);
+    status = xr_xir_compile_nominal_access(&context->remaining, context->module, context->location.function, type, construct ? 0 : (uint32_t) op->immediate, construct ? XR_XIR_NOMINAL_CONSTRUCT : write ? XR_XIR_NOMINAL_WRITE : XR_XIR_NOMINAL_READ);
     if (status != XR_XIR_OK) return status;
     if (!construct) {
         status = local_operand(function, op, op->args[0], 0);
@@ -1758,7 +1717,7 @@ XR_FUNC XrXirStatus xir_compile_view_prepare_ordinary(const XrXirCompileContext 
     VerifyContext context={*compile_context,
         {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},input.module,
         {compile_context->resources,NULL},{compile_context->resources,NULL,0},NULL,0,false,input.construction,input.control,{0},
-        {.control=input.control,.remaining=compile_context->limits.instructions},{0},NULL};
+        {0},NULL};
     XrXirStatus status=xir_receive_poll(input.control);
     if(status==XR_XIR_OK)status=structure_verify_ordinary(&context,input.construction,NULL);
     xr_compile_resources_free(context.graph_storage);
@@ -1816,7 +1775,7 @@ static XrXirStatus structure_verify_scope(const XrXirCompileContext *compile_con
         return XR_XIR_BAD_STRUCTURE;
     }
     VerifyContext context = {*remaining,
-                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0}, {.control=control,.remaining=remaining->limits.instructions},{0},NULL};
+                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0},{0},NULL};
     XrXirStatus status=structure_verify_ordinary(&context,construction,physical_scope);
     xr_compile_resources_free(context.graph_storage);
     context.graph_storage = NULL; context.graph_capacity = 0;

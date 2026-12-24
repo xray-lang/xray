@@ -1,3 +1,2 @@
 --> 7:14 E0374
-method 'Child.write' conflicts with inherited method 'write'
-Xray does not support method overload or method hiding
+the class does not fit the class it extends

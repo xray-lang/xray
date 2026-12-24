@@ -63,7 +63,7 @@ static bool source_pattern_product(SourceContext *ctx,SourceNode *node,XrXirType
     if (count<0 || (count && !patterns))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"tuple pattern children are missing");
     XrXirStatus status=xr_xir_typed_tuple_arity(&ctx->types,type,(uint32_t)count,ctx->request,NULL);
-    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Tuple pattern requires its exact ordered arity");
+    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"E0352: the tuple has another number of elements than the pattern");
     if (!source_pattern_product_description(ctx,type,&out->product)) return false;
     SourcePatternProduct *product=out->product;out->count=product->count;
     out->fields=out->count ? source_alloc(ctx,out->count,sizeof(*out->fields)) : NULL;

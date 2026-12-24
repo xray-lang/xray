@@ -45,11 +45,11 @@ CASES = [
 
 NEGATIVE = [
  ('scalar', 'print(7.wrappingAdd(...1))\n', b'call spread requires a statically known Tuple'),
- ('arity', 'print(7.wrappingAdd(...(1,2)))\n', b'too many call arguments'),
- ('ref', 'var x:i64=1\nprint(7.wrappingAdd(ref x))\n', b'direct call arguments must use the declared READ contract'),
- ('unit', 'print(7.abs(()))\n', b'integer operation requires its exact ordinary declaration'),
+ ('arity', 'print(7.wrappingAdd(...(1,2)))\n', b'E0355: too many call arguments'),
+ ('ref', 'var x:i64=1\nprint(7.wrappingAdd(ref x))\n', b'E0356: this parameter only reads its argument: pass it without `ref` or `move`'),
+ ('unit', 'print(7.abs(()))\n', b'E0355: this integer method does not take these arguments'),
  ('io', 'fn arguments()->(i64,){print(7);return (1,)}\nfn answer()->i64{return 7.wrappingAdd(...arguments())}\n'
-  'print(comptime answer())\n', b'admitted deterministic closed-value call closure')]
+  'print(comptime answer())\n', b'`comptime` cannot run this: it only computes from values known while compiling')]
 
 SEMANTICS = {name:('ordinary_runtime_zero_width_evaluation' if name=='order-runtime' else 'compiler_constant')
              for name,_,_,_ in CASES}

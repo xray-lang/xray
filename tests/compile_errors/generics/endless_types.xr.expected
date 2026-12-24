@@ -1,0 +1,2 @@
+--> 1:7 E0389
+this type never ends, because every level needs a larger type: `Deep` -> `Deep`

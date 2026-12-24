@@ -1,2 +1,2 @@
---> 4:15
-type 'JSON.Object' is not assignable to parameter type 'ClusterConfig'
+--> 4:15 E0352
+this value has another type than this place needs

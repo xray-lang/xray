@@ -44,13 +44,13 @@ static bool source_static_select(SourceContext *ctx, SourceNode *node, SourceNam
     if (!owner || owner->kind != SOURCE_NOMINAL) return true;
     SourceName *method = find_name(ctx, ctx->nominal_methods[owner->index], member.name);
     if (!method)
-        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "only a static method can be called on a type");
     const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
     if (!identity) return false;
     if (identity->method_kind != XR_XIR_STATIC_METHOD)
-        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "type-qualified access requires a static method");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "only a static method can be called on a type");
     if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
-        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method requires its declaration owner");
+        return ground_only || source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0377: only the class that declares this static method can call it");
     if (ground_only) {
         /* A concrete result needs no argument completion or use-site reference. */
         if (!arguments.count && !ctx->nominals.declarations[owner->index].parameter_count &&
@@ -168,6 +168,17 @@ static bool source_nominal_declaration_imported(SourceContext *ctx, SourceNode *
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, missing_import);
     return true;
 }
+/* Any module that holds a value may read its public fields. To change one, a
+ * module imports the declaration. */
+static bool source_changed_field_imported(SourceContext *ctx, SourceNode *node, XrXirType type) {
+    if (xr_xir_type_is_cell(&ctx->types, type)) type = xr_xir_cell_element(&ctx->types, type);
+    const XrXirTypeNode *owner = xr_xir_type_node(&ctx->types, type);
+    if (!owner || owner->kind != XR_XIR_TYPE_NOMINAL || !ctx->nominals.declarations ||
+        owner->nominal.declaration >= ctx->nominals.count) return true;
+    return source_nominal_declaration_imported(ctx, node, owner->nominal.declaration,
+        "changing a field requires importing the module that declares its type",
+        "the type of this value is not exported from its declaring module");
+}
 /* An inherited method keeps the declaration that owns it, so its module is
  * required in addition to the receiver type's module. */
 static bool source_method_receiver_imported(SourceContext *ctx, SourceNode *node, XrXirType type,
@@ -195,11 +206,11 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
     if (!identity) return false;
     if (!source_method_receiver_imported(ctx, node, receiver.type, identity)) return false;
     if (identity->method_kind == XR_XIR_STATIC_METHOD)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method requires type-qualified access");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a static method is called on its type, not on a value");
     if(source_class_virtual_method(ctx,method)) {
-        if(source_call_expr_form(ctx, node).type_arg_count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"virtual class method requires a closed declaration");
+        if(source_call_expr_form(ctx, node).type_arg_count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a method that can be overridden takes no type arguments");
         if(identity->member_access && ctx->identities[ctx->function].nominal_owner!=identity->nominal_owner)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"method requires its declaration owner");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0377: only the class that declares this method can call it");
         SourceDirectRequest direct={.function=method->index,.receiver=&receiver,
             .reference_receiver=reference_receiver};
         SourceDirectArguments prepared={0};SourceValue bound;
@@ -222,10 +233,10 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
         SourceNode *object=source_member_access_form(ctx, call.callee).object;
         SourceName *binding=object && (source_is_name(object) || source_is(object, XR_HIR_NODE_THIS))?source_ref_binding(ctx,object):NULL;
         if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT) || binding->construction)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Buffer borrowing requires one stable receiver binding");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0384: store the Buffer in a variable before borrowing from it");
     }
     if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "method requires its declaration owner");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0377: only the class that declares this method can call it");
     XrXirType receiver_type = xr_xir_type_is_cell(&ctx->types,receiver.type) ?
         xr_xir_cell_element(&ctx->types,receiver.type) : receiver.type;
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types,receiver_type);
@@ -248,7 +259,7 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
 static bool source_ref_method_call(SourceContext *ctx, SourceNode *node, SourceNode *object,
     SourceName *method, SourceValue *value) {
     SourceName *symbol=source_ref_binding(ctx,object);
-    if (!symbol) return source_fail(ctx,object,XR_XIR_BAD_TYPE,"ref receiver does not name a binding");
+    if (!symbol) return source_fail(ctx,object,XR_XIR_BAD_TYPE,"a ref method needs a variable that it can change");
     SourceValue receiver;
     if (!source_reference_place(ctx,object,&receiver)) return false;
     return source_method_call(ctx,node,receiver,object,method,value);
@@ -326,7 +337,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array property has no method type arguments");
         const XrNativeMemberDeclaration *member = source_array_member(ctx, node, source_member_access_form(ctx, node).name);
         if (!member || member->is_method || member->is_static || member->operation != XR_NATIVE_OPERATION_ARRAY_CAPACITY)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array property requires its governed read contract");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: an Array has no such property");
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_CAPACITY, XR_XIR_I64,
             {receiver.id, 0}, {0}, 0, {0}}, value) && source_array_member_reference(ctx, node, member);
     }
@@ -357,12 +368,12 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
     if (!identity) return false;
     if (!source_method_receiver_imported(ctx, node, receiver.type, identity)) return false;
     if (identity->method_kind == XR_XIR_STATIC_METHOD)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "static method value requires type-qualified access");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a static method is named through its type, not through a value");
     if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "method value requires its declaration owner");
     if (!source_unsafe_value(ctx, node, method->index)) return false;
     if(source_class_virtual_method(ctx,method)) {
-        if(type_arguments->count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"virtual class method requires a closed declaration");
+        if(type_arguments->count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a method that can be overridden takes no type arguments");
         return source_class_method_reference(ctx,node,receiver,method,value);
     }
     const XrXirFunction *function = &ctx->functions[method->index];
@@ -448,7 +459,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 (method.receiver_mode != XR_PARAM_READ && !by_reference) || method.attr_count ||
                 ((method.borrow_origin_count || method.borrow_origin_syntax) && !source_mem_method_contract(ctx,owner,&method)) ||
                 !method.body || method.param_count < 0 || method.param_count >= 65536)
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "method declaration contract is not admitted");
+                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of method declaration is not supported");
             if (enumeration) {
                 if (!source_enum_method_name(ctx,owner,node)) return false;
             } else {
@@ -506,7 +517,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                     source_parameter_form(ctx, param).pattern || source_parameter_form(ctx, param).is_rest || source_text_same(ctx, NULL, source_parameter_form(ctx, param).name, "this") ||
                     !source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[i + offset]) ||
                     (body->parameters[i + offset] == XR_XIR_UNIT && !parameter_reference))
-                    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "method parameter contract is not admitted");
+                    return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of method parameter is not supported");
                 if (parameter_reference && !source_ref_parameter_type(ctx, param, body->parameters[i + offset], &body->parameters[i + offset]))
                     return false;
             }

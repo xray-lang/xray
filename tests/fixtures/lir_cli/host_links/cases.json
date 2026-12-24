@@ -34,6 +34,6 @@
     }
   },
   "private_path": {
-    "source_error": ":1:1: error: import requires an exported declaration"
+    "source_error": ":4:16: error: E0503: the module exports nothing with the name `__isWindows`"
   }
 }

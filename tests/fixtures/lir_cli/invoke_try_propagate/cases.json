@@ -149,10 +149,10 @@
     "lowering_error": ":10:5: INVOKE is not supported by LIR lowering yet"
   },
   "string_ref_alias": {
-    "source_error": ":8:29: error: ref arguments of one call must not alias"
+    "source_error": ":8:29: error: E0382: ref arguments of one call must not alias"
   },
   "string_ref_task": {
-    "source_error": ":5:0: error: go argument access mode is not admitted"
+    "source_error": ":5:18: error: `go` cannot pass this argument by `ref`"
   },
   "rune_throwing_result": {
     "exit": 0,

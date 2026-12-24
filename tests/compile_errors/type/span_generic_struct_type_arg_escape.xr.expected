@@ -1,2 +1,2 @@
 --> 8:16 E0383
-cannot use Slice view as generic class/struct type argument for 'Slot'
+a view cannot be stored in another value, because it only borrows its data

@@ -1,2 +1,2 @@
---> 10:9
-parallel.Plan.reduce combine callback cannot throw or suspend; throw is not allowed in a parallel callback
+--> 10:9 E0331
+escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `parallel.ParallelError`)

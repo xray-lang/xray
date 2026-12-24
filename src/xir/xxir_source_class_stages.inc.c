@@ -171,7 +171,7 @@ static bool source_class_parent_stage(SourceContext *ctx,SourceNode *node,uint32
         ctx->identities[*constructor].nominal_owner!=parent ||
         ctx->identities[*constructor].method_kind!=XR_XIR_CONSTRUCTOR ||
         ctx->identities[*constructor].member_access!=XR_XIR_MEMBER_PUBLIC)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"parent constructor is not publicly callable");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0377: the constructor of the base class is not public");
     /* Source binds one stage at declaration. A Checked constructor wrapper
      * already has a verified first call, relocated with its owner. Neither
      * kind of child needs a search through all imported functions. */
@@ -211,7 +211,7 @@ static bool source_class_implicit_derived(SourceContext *ctx,SourceName *owner,u
     uint32_t constructor,helper;
     if(!source_class_parent_stage(ctx,node,parent,&constructor,&helper))return false;
     if(ctx->functions[constructor].parameter_count)
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"implicit derived construction requires a zero-parameter parent constructor");
+        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"the constructor of the base class takes parameters, so this class needs its own constructor that calls `super(...)`");
     XrXirNominalDeclaration decl=ctx->nominals.declarations[owner->index];
     SourceValue tuple;
     return source_constructor_places(ctx,owner->type,&decl) &&

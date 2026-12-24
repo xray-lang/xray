@@ -1,1 +1,1 @@
-:2:14: error: the call does not tell what every type parameter stands for; write the type arguments
+:2:14: error: E0365: the call does not tell what every type parameter stands for; write the type arguments

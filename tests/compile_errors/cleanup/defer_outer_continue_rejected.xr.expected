@@ -1,2 +1,2 @@
---> 3:1 E0395
-a defer body cannot continue a loop outside the cleanup
+--> 3:17 E0395
+defer cannot exit an enclosing loop outside its body

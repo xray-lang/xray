@@ -1,2 +1,2 @@
 --> 4:5 E0352
-not default-initializable
+a value of this type has no default: give the first value

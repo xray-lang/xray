@@ -1,2 +1,2 @@
---> 3:13 E0352
-comptime expression must be evaluable at compile time
+--> 3:13
+`comptime` cannot run this: it only computes from values known while compiling

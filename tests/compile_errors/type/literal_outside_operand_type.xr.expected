@@ -1,2 +1,2 @@
 --> 2:42
-integer literal is outside its contextual type
+this number does not fit the type it must have here

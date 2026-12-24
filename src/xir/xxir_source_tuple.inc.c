@@ -69,7 +69,7 @@ static bool source_tuple_context(SourceContext *ctx,SourceNode *node,SourceExpec
     XrXirTypedTupleContext context={0};const char *reason=NULL;
     XrXirStatus status=xr_xir_typed_body_tuple_context(ctx->typed_body,&input,ctx->request,&context,&reason);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,status==XR_XIR_BAD_TYPE?
-        "Tuple literal requires an exact ordered arity context":reason?reason:"Tuple context receive failed");
+        "E0352: the tuple has another number of elements than the type here":reason?reason:"Tuple context receive failed");
     uint32_t size=0;if(!xr_xir_typed_body_tuple_context_size(ctx->typed_body,context,&size))return false;
     *out=(SourceTuplePrefix){context,0,size};return true;
 }
@@ -77,7 +77,7 @@ static SourceExpectedType source_tuple_field_context(SourceContext *ctx,SourceNo
     if(!context)return (SourceExpectedType){.inferred=true};
     XrXirTypedTupleExpected expected={0};
     if(index>=context->count||!xr_xir_typed_body_tuple_expected(ctx->typed_body,context->context,context->offset+index,&expected)) {
-        source_fail(ctx,node,XR_XIR_BAD_TYPE,"Tuple literal requires an exact ordered arity context");return (SourceExpectedType){0};
+        source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: the tuple has another number of elements than the type here");return (SourceExpectedType){0};
     }
     return (SourceExpectedType){expected.present,expected.type,expected.inferred};
 }

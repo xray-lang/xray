@@ -33,11 +33,11 @@ def main():
                     raise RuntimeError(f"{name} expected {expected!r}, got {result!r}")
         for name, diagnostic in (
             ("extra", b"E0327: unknown named argument"),
-            ("extra_positional", b"too many call arguments"),
-            ("no_argument", b"missing required call argument"),
-            ("unqualified", b"name is not an initialized value"),
-            ("type_argument", b"call requires its exact explicit type arguments"),
-            ("wrong_type", b"expression cannot satisfy its declared type"),
+            ("extra_positional", b"E0355: too many call arguments"),
+            ("no_argument", b"E0355: missing required call argument"),
+            ("unqualified", b"E0351: there is no value with this name here"),
+            ("type_argument", b"E0357: give all type arguments of the call or none"),
+            ("wrong_type", b"E0352: this value has another type than this place needs"),
         ):
             source = fixtures / f"{name}.xr"
             image = work / f"{name}.exe"

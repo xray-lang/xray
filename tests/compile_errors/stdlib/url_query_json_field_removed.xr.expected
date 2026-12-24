@@ -1,2 +1,2 @@
---> 4:13
-type 'QueryParams' has no member 'a'
+--> 4:13 E0380
+there is no field with this name

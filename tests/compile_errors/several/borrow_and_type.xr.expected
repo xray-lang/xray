@@ -1,0 +1,5 @@
+--> 5:5 E0382
+this use conflicts with a view, a reference or a capture that is still in use
+
+--> 8:28 E0352
+this value has another type than this place needs

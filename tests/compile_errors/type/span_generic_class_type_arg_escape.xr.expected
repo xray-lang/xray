@@ -1,3 +1,2 @@
---> 12:1 E0383
-misplaced 12:15
-cannot use Slice view as generic class/struct type argument for 'Box'
+--> 12:15 E0383
+a view cannot be stored in another value, because it only borrows its data

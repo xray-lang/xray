@@ -53,7 +53,7 @@ print(comptime exercise())
         for command in (("run", source), ("build", "--native", source, "-o", refused)):
             code, stdout, stderr = invoke(binary, *command)
             assert code == 1 and stdout == b"", (command, code, stdout, stderr)
-            assert stderr.rstrip().endswith(b"error: ref arguments of one call must not alias"), stderr
+            assert stderr.rstrip().endswith(b"error: E0382: ref arguments of one call must not alias"), stderr
             assert not refused.exists(), refused
 
 

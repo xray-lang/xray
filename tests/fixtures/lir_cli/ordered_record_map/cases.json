@@ -58,10 +58,10 @@
     "lowering_error": ":2:4: ordered record Map function parameter is not supported by LIR lowering yet"
   },
   "wrong-parameter": {
-    "source_error": ":5:9: error: expression cannot satisfy its declared type"
+    "source_error": ":5:9: error: E0352: this value has another type than this place needs"
   },
   "wrong-nominal": {
-    "source_error": ":4:47: error: expression cannot satisfy its declared type"
+    "source_error": ":4:47: error: E0352: this value has another type than this place needs"
   },
   "mutable": {
     "exit": 0,
@@ -72,7 +72,7 @@
     }
   },
   "immutable-set": {
-    "source_error": ":4:5: error: value mutation requires a mutable named root"
+    "source_error": ":4:5: error: E0353: only a `var`, or a field or element of one, can be changed here"
   },
   "empty-constructor": {
     "exit": 0,
@@ -87,6 +87,6 @@
     "lowering_error": ":4:5: record Map mutation other than set is not supported by LIR lowering yet"
   },
   "other-row": {
-    "source_error": ":5:19: error: expression cannot satisfy its declared type"
+    "source_error": ":5:19: error: E0352: this value has another type than this place needs"
   }
 }

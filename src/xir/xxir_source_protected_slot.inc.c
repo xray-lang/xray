@@ -24,7 +24,7 @@ static bool source_protected_slot_call(SourceContext *ctx, SourceNode *node, Sou
         signature->parameters[0].mode != XR_PARAM_REF || signature->parameters[0].escaping ||
         signature->parameters[0].type != reference || signature->element != XR_XIR_NEVER ||
         (signature->flags & (XR_XIR_CALLABLE_REST | XR_XIR_CALLABLE_C_ABI)))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "private slot write requires one exact ref payload callback");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this method takes one function with one ref parameter that cannot throw");
     XrXirType result = signature->result;
     SourceCallPlan invoke = {.family=SOURCE_CALL_INDIRECT,.function_parameters=&reference,.values=&loan};
     invoke.declaration.callable = callback.type;

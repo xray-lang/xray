@@ -65,7 +65,7 @@ def main():
         preferred.write_bytes(original.replace(b"left + right", b"left+right+2"))
         exercise("shadowed", preferred, b"44\n")
         preferred.write_bytes(b"export fn combine(left:i64)->i64 {return left}\n")
-        diagnostic = f"{adapter}:4:12: error: too many call arguments"
+        diagnostic = f"{adapter}:4:12: error: E0355: too many call arguments"
         error = f"{diagnostic}\n".encode()
         deps_error = (f"xray deps: {diagnostic}\n\nxray deps: dependency analysis failed "
                       f"for '{entry}'\n").replace("\n", os.linesep).encode()

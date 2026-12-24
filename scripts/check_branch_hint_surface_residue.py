@@ -18,10 +18,10 @@ NEGATIVE_EXPECTED = Path(str(NEGATIVE_FIXTURE) + ".expected")
 # rather than silently accepted.
 BRANCH_HINT_ORACLE = (
     "--> 1:11 E0351\n"
-    "Undeclared variable 'likely'\n"
+    "there is no value with this name here: `likely`\n"
     "\n"
     "--> 2:12 E0351\n"
-    "Undeclared variable 'unlikely'\n"
+    "there is no value with this name here: `unlikely`\n"
 )
 
 SEMANTIC_RESIDUE = (

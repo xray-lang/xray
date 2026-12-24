@@ -29,6 +29,10 @@ the position it should report; the run then reports it as a diagnostic-position
 gap instead of a pass, the same way `.expected-runtime` reports a compile-time
 gap. Fixing the compiler makes the gate demand the corrected position.
 
+No diagnostic may use a word of the compiler's own design. A program under
+`several/` holds more than one mistake: its expected file pins all of them, and
+one diagnostic too many fails the case as well.
+
 known_failures.txt lists the cases that do not meet their expectation yet, each
 with what happens instead. The list may only shrink. A failure outside it, a
 listed case that passes and a listed case that fails in another way all fail the
@@ -92,6 +96,16 @@ XR_DIAG_RE = re.compile(
 
 PASS, FAIL, RUNTIME, MISPLACED = "PASS", "FAIL", "RUNTIME", "MISPLACED"
 
+# Words of the compiler's own design. A user has no way to know what they mean.
+INTERNAL_WORDS_RE = re.compile(
+    r"\b(admitted|governed|canonical|nominal|recipe|authority|lower(?:ed|ing)|X?[HL]?IR|witness|carrier"
+    r"|obligation|provenance|materializ(?:ed|ation)|transaction|executable|ordinal|inventory"
+    r"|normalization|denominator|contextual|monomorphi[sz]\w*|binder)\b|\$\w+")
+
+# In this category every mistake of the program is pinned, so a further
+# diagnostic is one that another mistake caused.
+COMPLETE_CATEGORY = "several"
+
 KNOWN_FAILURES = SCRIPT_DIR / "known_failures.txt"
 # How a case fails, from the most to the least serious.
 ACCEPTED, NO_DIAGNOSTIC, WRONG_DIAGNOSTIC = "accepted", "no-diagnostic", "wrong-diagnostic"
@@ -149,7 +163,14 @@ def run_one_case(xray: Path, case: Path, timeout: float | None) -> Result:
             "(a run-time panic is not a compile error)\n"
             f"    Output: {output}\n"), NO_DIAGNOSTIC)
 
-    failures = match_assertions(assertions, parse_diagnostics(output), name)
+    diagnostics = parse_diagnostics(output)
+    failures = match_assertions(assertions, diagnostics, name)
+    for item in diagnostics:
+        words = sorted({found.group(0) for found in INTERNAL_WORDS_RE.finditer(item.text)})
+        if words and item.level != "note":
+            failures.append(f"internal words {', '.join(words)} at {item.position_text(name)}")
+    if category == COMPLETE_CATEGORY and len(diagnostics) != len(assertions):
+        failures.append(f"{len(diagnostics)} diagnostics for {len(assertions)} mistakes")
     if failures:
         listed = "".join(f"\n      - {line}" for line in failures)
         return Result(category, name, FAIL, (

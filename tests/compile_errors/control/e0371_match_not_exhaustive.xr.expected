@@ -1,3 +1,2 @@
---> 7:1 E0371
-misplaced 7:5
-Non-exhaustive match: missing 'Color.Blue'
+--> 7:5 E0371
+enum match is not exhaustive

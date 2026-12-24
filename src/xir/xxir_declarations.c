@@ -12,7 +12,7 @@
  */
 
 #include "../types/xty_pool.h"
-#include "xxir_result_access_internal.h"
+#include "xxir_nominal_access.h"
 #include "xxir_internal.h"
 #include "../types/xty_native_opaque.h"
 #include "../types/xty_class_hierarchy_internal.h"
@@ -354,7 +354,6 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
     XrXirCompileContext *budget = &compile_state;
     if (kind != XR_XIR_PROGRAM && kind != XR_XIR_LIBRARY) return XR_XIR_BAD_STRUCTURE;
     if (!d) return kind == XR_XIR_PROGRAM ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
-    XirResultAccess search = {.control=control, .remaining=budget->limits.instructions};
     if (!budget) return XR_XIR_BAD_STRUCTURE;
     const XrXirCompileContext *work = budget;
     uint64_t fixed = sizeof(*d) + (uint64_t) d->module_count * sizeof(*d->modules) +
@@ -467,8 +466,8 @@ static XrXirStatus declarations_verify(const XrXirCompileContext *compile_contex
         if (xr_xir_type_span(types, slot->type)) return XR_XIR_BAD_TYPE;
         XrXirModule scope = {XR_XIR_BUILT, bodies, functions, d, NULL, types, NULL, kind, NULL};
         XirTypeScratch scratch = {.resources=budget->resources};
-        status = xir_type_result_access(budget, &scope, d->modules[slot->module].initializer,
-            slot->type, &scratch, bodies ? &search : NULL);
+        status = xr_xir_compile_type_access_scratch(budget, &scope, d->modules[slot->module].initializer,
+            slot->type, &scratch);
         xir_type_scratch_free(&scratch);
         if (status != XR_XIR_OK) return status;
     }

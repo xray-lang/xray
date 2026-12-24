@@ -203,7 +203,7 @@ const denied = comptime processExit()
 print(denied)
 """)
     result = stage("ctfe", [binary, "check", const])
-    assert result[0] == 1 and b"comptime requires an admitted deterministic closed-value call closure" in result[2], result
+    assert result[0] == 1 and b"`comptime` cannot run this: it only computes from values known while compiling" in result[2], result
     complete_native_artifacts(work)
 
 

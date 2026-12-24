@@ -89,7 +89,7 @@ def main():
         print(f"TCP EOF then same-connection reply register/native: {register!r}", flush=True)
         source = workspace / "main.xr"
         source.write_text("import net\nnet.__connShutdown(null, 1)\n", encoding="utf-8", newline="\n")
-        refuse(xray, source, workspace, env, b"import requires an exported declaration")
+        refuse(xray, source, workspace, env, b"E0503: the module exports nothing with the name")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,11 @@
+--> 1:9 E0503
+the module exports nothing with the name `nothing`
+
+--> 1:32 E0503
+the module exports nothing with the name `Missing`
+
+--> 5:12 E0352
+this value has another type than this place needs
+
+--> 11:9 E0503
+the module exports nothing with the name `absent`

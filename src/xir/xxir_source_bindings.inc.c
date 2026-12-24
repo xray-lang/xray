@@ -34,7 +34,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         XrXirType first=XR_XIR_UNIT;
         if (source_class_union_first_member(ctx, initial.type, &first))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-                "E0352: module-level union storage requires its first Class member; bind other members inside a function");
+                "E0352: a union at module level starts with a value of its first class member; use the other members inside a function");
     }
 
     XrXirConstantKey constant={0};
@@ -64,7 +64,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     }
     for (SourceName *p = ctx->locals; p != ctx->scope; p = p->next) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (source_text_same(ctx, NULL, p->name, decl.name)) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
+        if (source_text_same(ctx, NULL, p->name, decl.name)) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0302: this name is declared twice");
     }
     symbol = source_name_allocate(ctx);
     if (!symbol) return false;
@@ -104,7 +104,7 @@ static bool source_nested_function(SourceContext *ctx, SourceNode *node) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (p->kind == SOURCE_PENDING && p->node == node) symbol = p;
         else if (source_text_same(ctx, NULL, p->name, decl.name))
-            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
+            return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0302: this name is declared twice");
     }
     SourceValue value;
     if (!source_closure(ctx, node, (SourceExpectedType){false, XR_XIR_UNIT, false}, &value)) return false;
@@ -135,7 +135,7 @@ static bool source_block_functions(SourceContext *ctx, SourceNode *block) {
         for (SourceName *p = ctx->locals; p != ctx->scope; p = p->next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (source_text_same(ctx, NULL, p->name, source_function_decl_form(ctx, node).name))
-                return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "duplicate local name");
+                return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0302: this name is declared twice");
         }
         SourceName *symbol = source_alloc(ctx, 1, sizeof(*symbol));
         if (!symbol) return false;

@@ -1,3 +1,2 @@
---> 1:13 E0352
-modulo operator '%' requires integer operands
-f64
+--> 1:13 E0324
+operator is not defined for floating operands

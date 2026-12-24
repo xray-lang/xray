@@ -1,4 +1,2 @@
-# The frontend rejects an unknown member of a whole-module import at the import
-# itself, hence the import position.
---> 4:1
-import requires an exported declaration
+--> 6:15 E0503
+the module exports nothing with the name `allocZeroed`

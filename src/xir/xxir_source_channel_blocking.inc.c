@@ -15,7 +15,7 @@ static bool source_channel_blocking_call(SourceContext *ctx,SourceNode *node,Sou
         call.arg_count!=(receive ? 0 : 1) || call.type_arg_count ||
         (!receive && (!call.arguments || (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN &&
             (!send || call.arg_accesses[0]!=XR_CALL_ARG_MOVE)))))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"blocking Channel operation requires its exact ordinary value arguments");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this channel method does not take these arguments");
     XrXirType element=xr_xir_channel_element(&ctx->types,receiver.type),result=send ? XR_XIR_I64 : element;
     if (receive && !source_channel_recv_type(ctx,element,&result)) return false;
     SourceValue operands[2]={receiver},completion={0};

@@ -1,2 +1,2 @@
---> 2:1 E0304
-'break' outside of a loop
+--> 2:5 E0304
+there is no loop around this `break`

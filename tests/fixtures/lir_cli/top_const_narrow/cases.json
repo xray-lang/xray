@@ -5,10 +5,10 @@
     "stderr": ""
   },
   "nullable_union_reassigned": {
-    "source_error": ":6:16: error: len receiver family is not admitted"
+    "source_error": ":6:16: error: E0352: `len` does not take a value of this type"
   },
   "nullable_ref_written": {
-    "source_error": ":5:28: error: operator requires a declared concrete operand contract"
+    "source_error": ":5:28: error: E0379: this value may be null: check it for null or unwrap it with ! first"
   },
   "union_short_circuit": {
     "exit": 0,
@@ -16,10 +16,10 @@
     "stderr": ""
   },
   "union_residual": {
-    "source_error": ":3:12: error: len receiver family is not admitted"
+    "source_error": ":3:12: error: E0352: `len` does not take a value of this type"
   },
   "union_closure_write": {
-    "source_error": ":6:16: error: len receiver family is not admitted"
+    "source_error": ":6:16: error: E0352: `len` does not take a value of this type"
   },
   "closure_readonly": {
     "exit": 0,
@@ -27,13 +27,13 @@
     "stderr": ""
   },
   "closure_ref_after": {
-    "source_error": ":5:31: error: operator requires a declared concrete operand contract"
+    "source_error": ":5:31: error: E0379: this value may be null: check it for null or unwrap it with ! first"
   },
   "closure_write_after": {
-    "source_error": ":4:31: error: len receiver family is not admitted"
+    "source_error": ":4:31: error: E0352: `len` does not take a value of this type"
   },
   "closure_shadow": {
-    "source_error": ":3:50: error: operator requires a declared concrete operand contract"
+    "source_error": ":3:50: error: E0379: this value may be null: check it for null or unwrap it with ! first"
   },
   "local_const_still_narrows": {
     "exit": 0,
@@ -46,9 +46,9 @@
     "stderr": ""
   },
   "top_level_var_rejected": {
-    "source_error": ":11:26: error: expression cannot satisfy its declared type"
+    "source_error": ":11:26: error: E0352: this value may be null, and this place does not take null"
   },
   "var_in_function_rejected": {
-    "source_error": ":7:30: error: expression cannot satisfy its declared type"
+    "source_error": ":7:30: error: E0352: this value may be null, and this place does not take null"
   }
 }

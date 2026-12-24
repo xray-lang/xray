@@ -13,6 +13,9 @@
 /* This many optional layers of the declared type hold a value, and when `member`
  * is not Unit the value under them is that one member of its union. */
 typedef struct SourceNarrowing { uint32_t layers; XrXirType member; } SourceNarrowing;
+#define SOURCE_STRING_INDEX "E0322: a string takes no index and no range: use slice() for a part of it, or runes() to go through it"
+#define SOURCE_NULLABLE_PLACE "a part of a nullable variable cannot be changed in place yet, " \
+    "not even after a null check; change a `var` copy and assign it back"
 static bool source_null_syntax(const SourceNode *node);
 static bool source_tree_type(SourceContext *ctx, XrHirTypeId id, uint32_t depth, XrXirType *output);
 static bool source_narrow_value(SourceContext *ctx, SourceNode *node, SourceNarrowing known, SourceValue *value);

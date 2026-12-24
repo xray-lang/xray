@@ -267,7 +267,7 @@ def check_r3(root: Path, registry: builtin_symbols.Registry, xray: Path) -> list
     # Preserve the original source probe for the retired panic type. It must
     # be rejected by the checker and by the VM entry before it can print.
     removed = (probe_dir / "rejected" / "panicinfo.xr").resolve()
-    expected = f"{removed}:1:11: error: name does not resolve to an admitted nominal type\n"
+    expected = f"{removed}:1:11: error: E0351: there is no type with this name here: `PanicInfo`\n"
     for mode in ("check", "run"):
         result = subprocess.run([str(xray), mode, str(removed)], capture_output=True,
                                 text=True, encoding="utf-8", errors="strict", timeout=30)

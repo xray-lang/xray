@@ -1,2 +1,2 @@
---> 3:4
-stdlib module 'ws' has no member 'recvData'
+--> 3:4 E0503
+the module exports nothing with the name `recvData`

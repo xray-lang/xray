@@ -1,2 +1,2 @@
 --> 2:18 E0397
-cannot move const value 'source'
+move requires the current function's owned local

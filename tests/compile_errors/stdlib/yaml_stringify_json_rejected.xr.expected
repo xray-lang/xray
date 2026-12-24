@@ -1,2 +1,2 @@
---> 5:22
-type 'JSON.Value' is not assignable to parameter type 'YamlValue'
+--> 5:22 E0352
+this value has another type than this place needs

@@ -1,2 +1,2 @@
---> 3:18
-stdlib module 'log' has no member 'DEBUG'
+--> 3:18 E0503
+the module exports nothing with the name `DEBUG`

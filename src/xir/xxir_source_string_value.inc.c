@@ -42,7 +42,7 @@ static bool source_string_copy_bytes_call(SourceContext *ctx,SourceNode *node,So
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if(receiver.type!=XR_XIR_STRING || call.type_arg_count || call.arg_count)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"owned string operation requires its exact ordinary declaration");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this string method does not take these arguments");
     XrXirType result;
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=XR_XIR_U8},&result) &&
         source_string_value_reference(ctx,call.callee,member,result) &&

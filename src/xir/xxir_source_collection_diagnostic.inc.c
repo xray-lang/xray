@@ -43,6 +43,7 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
         char text[40];int length=snprintf(text,sizeof(text),"[%s; %u]",element,node.parameter_count);
         return length>0 && (size_t)length<sizeof(text) && xr_value_format_write(sink,text,(size_t)length);
     }
+    if(node.kind==XR_XIR_TYPE_CELL)return xr_value_format_text(sink,"ref ") && source_type_text(ctx,sink,node.element,depth+1,qualify);
     if(node.kind==XR_XIR_TYPE_NULLABLE)return source_type_text(ctx,sink,node.element,depth+1,qualify) && xr_value_format_text(sink,"?");
     if(node.kind==XR_XIR_TYPE_TUPLE || node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION || node.kind==XR_XIR_TYPE_CALLABLE) {
         bool union_type=node.kind==XR_XIR_TYPE_UNION || node.kind==XR_XIR_TYPE_DATA_UNION;
@@ -57,7 +58,7 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
     const char *name=node.kind==XR_XIR_TYPE_ARRAY?"Array":node.kind==XR_XIR_TYPE_MAP?"Map":node.kind==XR_XIR_TYPE_SET?"Set":
         node.kind==XR_XIR_TYPE_SLICE?"Slice":node.kind==XR_XIR_TYPE_MUT_SLICE?"MutSlice":node.kind==XR_XIR_TYPE_ATOMIC?"Atomic":
         node.kind==XR_XIR_TYPE_TASK?((node.flags&XR_XIR_TASK_THREAD)?"Thread":"Task"):node.kind==XR_XIR_TYPE_ITERATOR?"Iterator":node.kind==XR_XIR_TYPE_SENDER?"Sender":node.kind==XR_XIR_TYPE_RECEIVER?"Receiver":
-        node.kind==XR_XIR_TYPE_PTR?"Ptr":node.kind==XR_XIR_TYPE_MUT_PTR?"MutPtr":node.kind==XR_XIR_TYPE_CELL?"Cell":NULL;
+        node.kind==XR_XIR_TYPE_PTR?"Ptr":node.kind==XR_XIR_TYPE_MUT_PTR?"MutPtr":NULL;
     if(!name || !xr_value_format_text(sink,name) || !xr_value_format_text(sink,"<") ||
         !source_type_text(ctx,sink,node.element,depth+1,qualify))return false;
     if(node.kind==XR_XIR_TYPE_MAP || (node.kind==XR_XIR_TYPE_TASK && !(node.flags&XR_XIR_TASK_THREAD)) ||

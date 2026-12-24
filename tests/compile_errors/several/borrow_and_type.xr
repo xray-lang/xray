@@ -1,0 +1,9 @@
+fn change(target: ref i64, seen: i64) { target = seen }
+fn kept() {
+    var numbers = [1, 2, 3]
+    const part: Slice<i64> = numbers[0:2]
+    numbers.push(4)
+    print(part[0])
+}
+fn plain() -> i64 { return true }
+kept()

@@ -5,6 +5,6 @@
     "stderr": ""
   },
   "reject_type": {
-    "source_error": ":2:24: error: expression cannot satisfy its declared type"
+    "source_error": ":2:24: error: E0352: this value has another type than this place needs"
   }
 }

@@ -1,2 +1,2 @@
---> 2:5 E0354
-Fixed array has no member 'push'; use len(value) or indexed access
+--> 2:5 E0380
+a value of this type has no such member

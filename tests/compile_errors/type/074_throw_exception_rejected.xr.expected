@@ -1,2 +1,2 @@
---> 3:1 E0370
-throw expression must be an enum error value; use panic channel for runtime faults
+--> 3:7 E0351
+there is no value with this name here

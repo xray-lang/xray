@@ -1,2 +1,2 @@
---> 12:9
-parallel.reduce combine callback cannot throw or suspend; throw is not allowed in a parallel callback
+--> 12:9 E0331
+escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `ParallelErr`)

@@ -1,3 +1,2 @@
---> 20:1 E0357
-misplaced 20:9
-Generic call to 'id' expects 1 type argument(s), but got 2
+--> 20:9 E0357
+give all type arguments of the call or none

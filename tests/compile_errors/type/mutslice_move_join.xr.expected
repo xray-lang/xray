@@ -1,2 +1,2 @@
 --> 8:5
-use of a mutable view requires a live exclusive loan on every incoming path
+this mutable view may already have been given away on a path that leads here

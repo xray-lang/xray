@@ -1,1 +1,1 @@
-8:1: error: E0382: Slice of module binding `G` conflicts with write by `mid` via `r`
+8:1: error: E0382: the Slice of the module variable `G` conflicts with the call of `mid`, which changes it in `r`

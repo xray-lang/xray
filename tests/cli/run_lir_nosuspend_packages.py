@@ -58,10 +58,10 @@ def install_package(profile, provider, obsolete_manifest):
 
 def diagnostic_matches(reason, stderr, provider, entry):
     if reason == "checksum":
-        return stderr.splitlines()[:1] == [b"error: module graph build failed"]
+        return b"/main.xr:1:1: error: package 'fixture/dispatch' has no valid entry in the lock file" in stderr.splitlines()[0]
     path, marker, expected = {
-        "dispatch": (provider, b"// rejected dispatch", b"requires a nosuspend method declaration"),
-        "override": (entry, b"// rejected override", b"declared no_suspend function may suspend"),
+        "dispatch": (provider, b"// rejected dispatch", b"another package may override this method, so the method itself must be declared nosuspend"),
+        "override": (entry, b"// rejected override", b"a nosuspend function must not suspend: "),
     }[reason]
     line = next(index for index, row in enumerate(path.read_bytes().splitlines(), 1) if marker in row)
     first = stderr.splitlines()[0] if stderr else b""

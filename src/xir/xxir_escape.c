@@ -109,7 +109,7 @@ XR_FUNC XrXirStatus xr_xir_escape_function_match(const XrXirFunction *actual,
     if (actual->parameter_count != required->parameter_count) return XR_XIR_OK;
     for (uint32_t p = 0; p < actual->parameter_count; ++p)
         if (xr_xir_function_parameter_escaping(actual, p) != xr_xir_function_parameter_escaping(required, p)) {
-            if (reason) *reason = "function parameter escaping flags must match the required signature exactly";
+            if (reason) *reason = "whether this function may keep a parameter after the call must be the same as in the required signature";
             return XR_XIR_BAD_TYPE;
         }
     return XR_XIR_OK;
@@ -122,7 +122,7 @@ XR_FUNC XrXirStatus xr_xir_escape_callable_match(const XrXirFunction *actual, ui
     if (actual->parameter_count - offset != required->parameter_count) return XR_XIR_OK;
     for (uint32_t p = 0; p < required->parameter_count; ++p)
         if (xr_xir_function_parameter_escaping(actual, p + offset) != (required->parameters[p].escaping != 0)) {
-            if (reason) *reason = "function parameter escaping flags must match the required signature exactly";
+            if (reason) *reason = "whether this function may keep a parameter after the call must be the same as in the required signature";
             return XR_XIR_BAD_TYPE;
         }
     return XR_XIR_OK;

@@ -1,0 +1,11 @@
+// The type of a value from another module is not imported here. Reading its
+// public fields needs no import; changing it and calling its methods does.
+import { frameAt, counterFrom } from "./lib/shape_maker"
+
+var frame = frameAt(3)
+print(frame.name)
+frame.name = "other"
+const counter = counterFrom(1)
+counter.total = 5
+print(counter.grow())
+const made = Corner{x: 1, y: 2}

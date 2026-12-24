@@ -48,11 +48,11 @@ def main(cases=CASES, negative_cases=None, family='NOMINAL_CTFE', case_semantics
             result=invoke(name+'-source-absent',binary,['run',str(output/(name+'.xr'))],hidden)
             require(name+'-source-absent',(result.returncode,result.stdout,result.stderr)==(0,expected,b''),result)
         negative=negative_cases if negative_cases is not None else [
-            ('class','class Box{value:i8;init(value){this.value=value}}\nfn make()->Box{return Box(7)}\nconst p=comptime make()\nprint(p.value)\n',b'comptime result must belong to an admitted closed value family'),
-            ('io','struct Pair{value:i8}\nfn make()->Pair{print(1);return Pair{value:7}}\nconst p=comptime make()\nprint(p.value)\n',b'admitted deterministic scalar direct-call closure'),
+            ('class','class Box{value:i8;init(value){this.value=value}}\nfn make()->Box{return Box(7)}\nconst p=comptime make()\nprint(p.value)\n',b'`comptime` cannot give a value of this type'),
+            ('io','struct Pair{value:i8}\nfn make()->Pair{print(1);return Pair{value:7}}\nconst p=comptime make()\nprint(p.value)\n',b'`comptime` cannot run this: it only computes from values known while compiling'),
             ('output','struct Pair{word:i64;tag:i8}\nfn make()->Pair{return Pair{word:7,tag:1}}\nconst p=comptime make()\nprint(p.word)\n',b'error: budget'),
-            ('private-read','import {make} from "./private-result-values"\nconst p=make()\nprint(p.value)\n',b'field access is not permitted'),
-            ('private-import','import {Secret} from "./private-inside-values"\nprint(7)\n',b'import requires an exported declaration')]
+            ('private-read','import {make} from "./private-result-values"\nconst p=make()\nprint(p.value)\n',b'E0377: field access is not permitted'),
+            ('private-import','import {Secret} from "./private-inside-values"\nprint(7)\n',b'E0503: the module exports nothing with the name')]
         for name,body,message in negative:
             entry=output/(name+'.xr');entry.write_text(body,encoding='utf-8');result=invoke(name,binary,['run',str(entry)],hidden)
             require(name,result.returncode==1 and not result.stdout and message in result.stderr,result)

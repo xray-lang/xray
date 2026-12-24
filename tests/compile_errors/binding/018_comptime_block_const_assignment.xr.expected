@@ -1,2 +1,2 @@
---> 3:5 E0352
-comptime block assignment target must be a block-local var
+--> 3:5 E0353
+only a `var` can be assigned to

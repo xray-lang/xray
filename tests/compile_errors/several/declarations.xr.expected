@@ -1,0 +1,11 @@
+--> 2:11 E0351
+there is no type with this name here
+
+--> 7:22 E0351
+there is no type with this name here
+
+--> 11:16 E0351
+there is no type with this name here
+
+--> 12:9 E0324
+this operator does not take values of these types

@@ -59,12 +59,12 @@ static bool source_call_solved(SourceContext *ctx, SourceNode *node, const Sourc
         uint32_t borrowed = 0;
         if (!solution->solved[p])
             return source_fail(ctx, node, XR_XIR_BAD_TYPE,
-                "the call does not tell what every type parameter stands for; write the type arguments");
+                "E0365: the call does not tell what every type parameter stands for; write the type arguments");
         if (type == XR_XIR_UNIT && !result)
             return source_fail(ctx, node, XR_XIR_BAD_TYPE, "the function returns nothing, but this place needs a value");
         const XrXirStatus status = xr_xir_compile_view_type_flags(&ctx->compile, &ctx->types, type, &borrowed);
         if (status != XR_XIR_OK) return source_fail(ctx, node, status, "the type of a call argument is not valid");
-        if (borrowed) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a type parameter cannot stand for a borrowed view");
+        if (borrowed) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0383: a type parameter cannot stand for a borrowed view");
     }
     return true;
 }

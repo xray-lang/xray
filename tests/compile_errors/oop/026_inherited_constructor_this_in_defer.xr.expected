@@ -1,2 +1,2 @@
 --> 7:19
-class constructor cleanup cannot capture unpublished this
+a `defer` in a constructor cannot use `this`, because the instance may never be complete

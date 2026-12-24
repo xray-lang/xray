@@ -16,7 +16,7 @@ static const XrNativeMemberDeclaration *source_array_member(SourceContext *ctx,
     const XrNativeMemberDeclaration *member = source_native_member(ctx,array,name);
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
     if (!member || !member->is_public || (member->operation == XR_NATIVE_OPERATION_NONE && !member->function)) {
-        source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array member has no admitted value-operation contract");
+        source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: an Array has no such member");
         return NULL;
     }
     return member;
@@ -106,13 +106,13 @@ static bool source_array_static_call(SourceContext *ctx, SourceNode *node, XrXir
     const XrNativeMemberDeclaration *member = source_array_member(ctx, call.callee, access.name);
     if (!member || member->operation != XR_NATIVE_OPERATION_ARRAY_WITH_CAPACITY ||
         !member->is_static || !member->is_method || call.type_arg_count)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array static member requires its declared ordinary arguments");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0355: this Array function takes other arguments");
     XrXirType type = XR_XIR_UNIT,parameter=XR_XIR_I64; SourceValue capacity;uint32_t supplied;
     if (!source_array_static_type(ctx, access.object, context, &type) ||
         !source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=1,.maximum=1,
-        .values=&capacity,.supplied=&supplied,.diagnostic="Array static member requires its declared ordinary arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
+        .values=&capacity,.supplied=&supplied,.diagnostic="E0355: this Array function takes other arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
     if (capacity.type != XR_XIR_I64)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array capacity must be exact i64");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "the capacity of an array must be i64");
     return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_WITH_CAPACITY, type,
         {capacity.id, 0}, {0}, 0, {0}}, value) && source_array_member_reference(ctx, node, member) &&
         source_array_call_signature(ctx,node,&(SourceNativeCallShape){type,&capacity.type,1},value->type);
@@ -126,7 +126,7 @@ static SourceName *source_array_root(SourceContext *ctx, SourceNode *node) {
 static bool source_array_read_place(SourceContext *ctx, SourceNode *node, SourceName *root, SourceValue *place) {
     if(root&&root->kind==SOURCE_SLOT&&root->module!=ctx->bodies[ctx->function].module&&ctx->history)
         return source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ)&&source_binding_read(ctx,root,place);
-    XrXirTypedBodyBinding binding={0};if(root&&!source_hir_binding_receive(ctx,root,&binding))return false;
+    XrXirTypedBodyBinding binding={0};if(root&&!source_hir_binding_receive(ctx,node,root,&binding))return false;
     XrXirTypedPlaceAction action;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_BORROW_ROOT,.root=binding},&action))return false;
     if(!source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ))return false;
@@ -204,7 +204,7 @@ static bool source_fixed_array_literal(SourceContext *ctx, SourceNode *node,
             .type = expected.type}, elements, length, value);
     }
     if (literal.count < 0 || (literal.count && !literal.elements))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "fixed array literal needs an admitted element list");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of fixed array literal is not supported");
     if ((uint32_t)literal.count != length)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "fixed array literal element count does not match its length");
     SourceValue *elements = source_alloc(ctx, length, sizeof(*elements));
@@ -225,9 +225,9 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
         return source_fixed_array_literal(ctx, node, expected, value);
     if (literal.is_repeat || literal.count < 0 ||
         (literal.count && !literal.elements))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array literal needs an admitted explicit element list");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of array literal is not supported");
     if (expected.present && !xr_xir_type_is_array(&ctx->types, expected.type))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array literal cannot satisfy a non-Array context");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "an array literal cannot be a value of the type that this place needs");
     for (int i = 0; i < literal.count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (literal.elements[i] && source_is(literal.elements[i], XR_HIR_NODE_SPREAD))
@@ -237,7 +237,7 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
     if (expected.present) element.type = xr_xir_array_element(&ctx->types,expected.type);
     else if (!source_array_known_element(ctx, node, &element)) return false;
     if (!literal.count && !element.present)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "empty Array literal needs an element context");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0365: empty Array literal needs an element context");
     SourceValue *elements = literal.count ? source_alloc(ctx, (size_t) literal.count, sizeof(*elements)) : NULL;
     XrXirTypedCollectionEntry *entries=literal.count?source_alloc(ctx,(size_t)literal.count,sizeof(*entries)):NULL;
     if (literal.count && (!elements || !entries)) return false;
@@ -271,7 +271,7 @@ static bool source_array_literal(SourceContext *ctx, SourceNode *node, SourceExp
         }
         if(status==XR_XIR_BAD_TYPE)return source_collection_type_failure(ctx,node,&input,error);
     }
-    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array literal elements require one exact type");
+    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"the elements of an array literal need one type");
     element.type=checked.value;
     XrXirType array = XR_XIR_UNIT;
     if (!source_array_element_type(ctx, element.type, &array) || !source_native_array_declaration(ctx)) return false;
@@ -299,7 +299,7 @@ static bool source_array_construct(SourceContext *ctx, SourceNode *node, SourceV
         !source_native_array_declaration(ctx)) return false;
     if (call.arg_count == 1 && source_is_array(call.arguments[0])) {
         if (!source_array_literal(ctx, call.arguments[0], (SourceExpectedType){true, array, false}, value)) return false;
-        if (value->type != array) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array literal does not match the constructed element type");
+        if (value->type != array) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0352: an element has another type than the array");
         return true;
     }
     bool ok;
@@ -336,6 +336,7 @@ static bool source_array_get(SourceContext *ctx, SourceNode *node, SourceNode *r
     else if (!source_array_receiver(ctx, receiver, index, false, &array)) return false;
     XrXirTypedPlaceAction shape;
     return source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ARRAY_SHAPE,
+            .failure=array.type==XR_XIR_STRING?SOURCE_STRING_INDEX:NULL,
             .parent=array.place,.type=array.type,.base=array.id},&shape) &&
         source_hir_place_emitted(ctx,&shape,NULL,ctx->bodies[ctx->function].count) &&
         source_expression(ctx,index,(SourceExpectedType){true,shape.key,false},&at) &&
@@ -388,7 +389,7 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
             source_array_recipe_call(ctx, node, recipe, evaluated, value);
     if (call.type_arg_count || call.arg_count<0 ||
         (call.arg_count && !call.arguments))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array method requires its declared arguments");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this Array method takes other arguments");
     switch (member->operation) {
     case XR_NATIVE_OPERATION_ARRAY_TO_STRING: {
         if (call.arg_count)
@@ -406,9 +407,9 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         SourceValue root, capacity, current, candidate;XrXirType parameter=XR_XIR_I64;uint32_t supplied;
         if (!source_value_place(ctx, access.object, &root) ||
             !source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=1,.maximum=1,
-        .values=&capacity,.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
+        .values=&capacity,.supplied=&supplied,.diagnostic="this Array method takes other arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
         if (!xr_xir_type_is_array(&ctx->types, root.type) || capacity.type != XR_XIR_I64)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array reserve requires an Array place and exact i64");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "`reserve` takes an i64");
         /* Arguments may rebind the root, so read the current value only after them. */
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type,
                 {root.id, 0}, {0}, 0, {0}}, &current) &&
@@ -435,7 +436,7 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         XrXirType parameters[]={shape.key,shape.type};
         uint32_t count=setting ? 2u : 1u;
         if (member->parameter_count!=count || !source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=count,.maximum=count,
-        .values=&args[1],.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
+        .values=&args[1],.supplied=&supplied,.diagnostic="this Array method takes other arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
         XrXirTypedPlaceAction action;
         if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=setting?XR_XIR_TYPED_PLACE_INDEX_WRITE:XR_XIR_TYPED_PLACE_INDEX_READ,
             .parent=args[0].place,.type=args[0].type,.base=args[0].id,.key=args[1].type,.selector=args[1].id,
@@ -453,13 +454,13 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
             SourceName saved=*root;XrXirType element=xr_xir_array_element(&ctx->types,saved.type);
             return source_query_reference(ctx,access.object,root,root,XR_XIR_SOURCE_READ_WRITE) &&
                 source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&element,.minimum=1,.maximum=1,
-        .values=&input,.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY}) &&
+        .values=&input,.supplied=&supplied,.diagnostic="this Array method takes other arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY}) &&
                 source_history_binding_push(ctx,&saved,input,value) && source_array_member_reference(ctx,node,member);
         }
         if (!source_array_receiver(ctx, access.object, NULL, true, &place)) return false;
         XrXirType parameter=xr_xir_array_element(&ctx->types,place.type);
         if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=1,.maximum=1,
-        .values=&input,.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
+        .values=&input,.supplied=&supplied,.diagnostic="this Array method takes other arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
         return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_PUSH, XR_XIR_UNIT, {place.id, input.id}, {0}, 0, {0}}, value) &&
             source_array_member_reference(ctx, node, member) &&
             source_array_call_signature(ctx,node,&(SourceNativeCallShape){place.type,&input.type,1},value->type);
@@ -473,7 +474,7 @@ static bool source_length(SourceContext *ctx, SourceNode *node,
     if (!descriptor || descriptor->id != XR_CORE_BUILTIN_LEN || !xr_core_intrinsic_descriptor_validate(descriptor) ||
         call.arg_count != 1 || call.type_arg_count ||
         (call.arg_accesses && call.arg_accesses[0] != XR_CALL_ARG_PLAIN))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "len requires one ordinary value operand");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "len takes one value");
     SourceValue array;
     const SourceNode *previous = ctx->byte_length_operand;
     ctx->byte_length_operand = call.arguments[0];

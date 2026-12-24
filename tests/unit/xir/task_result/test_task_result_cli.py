@@ -28,34 +28,34 @@ PROGRAMS = {
 
 REJECTIONS = {
     'never-error': ('enum A{Bad}\nconst r=TaskResult<i64,Never>.Error{error:A.Bad}',
-                    b':2:31: error: TaskResult Error cannot be constructed with Never'),
+                    b':2:31: error: a TaskResult whose error type is Never has no Error'),
     'wrong-error-bound': ('enum A{Bad}\nenum B{Bad}\nconst r=TaskResult<i64,A>.Error{error:B.Bad}',
-                          b'error: constructed XIR failed checking at function 0 block 0 instruction 2 (status 3)'),
+                          b':3:7: error: this TaskResult does not list the error that it is given'),
     'old-arity': ('const r:TaskResult<i64>=TaskResult<i64,Never>.Cancelled',
-                  b':1:9: error: nominal type requires its exact explicit arguments'),
+                  b':1:9: error: E0357: this type takes another number of type arguments'),
     'poll-argument': ('fn value()->i64{return 7}\nvar task=go value()\ntask.poll(1)',
-                      b':3:6: error: Task member requires its admitted zero-argument recipe'),
+                      b':3:6: error: this member of Task takes no arguments'),
     'result-readonly': ('fn value()->i64{return 7}\nconst task=go value()\ntask.awaitResult()',
-                        b':3:1: error: ref requires a mutable stored binding'),
+                        b':3:1: error: E0353: only a `var`, or a field or element of one, can be changed here'),
     'ordinary-null-type': ('enum Ordinary{Value{value:null}}\nconst r=Ordinary.Value{value:()}',
                            b':1:6: error: this type syntax is not yet supported by the compiler'),
     'ctfe': ('fn value()->i64{return 7}\nfn answer()->i64{var t=go value();const r=t.poll();return 0}\n'
              'const r=comptime answer()',
-             b':3:9: error: comptime requires an admitted deterministic closed-value call closure'),
+             b':3:9: error: `comptime` cannot run this: it only computes from values known while compiling'),
     'recursive-error': ('enum Loop { Again { value: TaskResult<i64,Loop> } }\n'
                         'fn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop>.Success { value: 42 } } }\n'
                         'export fn answer()->i64 { var task = go work(); return 42 }\n',
-                        b':3:41: error: a Task result must be Sendable: in field `value` of `Loop`, '
+                        b':3:41: error: E0358: a Task result must be Sendable: in field `value` of `Loop`, '
                         b'`prelude.TaskResult<i64, Loop>` is not Sendable'),
     'recursive-union': ('enum Other { Bad }\nenum Loop { Again { value: TaskResult<i64,Loop|Other> } }\n'
                         'fn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop|Other>.Success { value: 42 } } }\n'
                         'export fn answer()->i64 { var task=go work();return 42 }\n',
-                        b':4:39: error: a Task result must be Sendable: in field `value` of `Loop`, '
+                        b':4:39: error: E0358: a Task result must be Sendable: in field `value` of `Loop`, '
                         b'`prelude.TaskResult<i64, Other | Loop>` is not Sendable'),
     'retired-variant': ('fn old(r:TaskResult<i64,Never>) { match (r) { TaskResult.Panic { info: _ } => {}, _ => {}, } }',
-                        b':1:47: error: pattern variant or payload syntax mismatch'),
+                        b':1:47: error: E0380: this pattern names no variant, or gives another payload than its variant has'),
     'retired-type': ('fn old(info: PanicInfo) {}',
-                     b':1:14: error: name does not resolve to an admitted nominal type'),
+                     b':1:14: error: E0351: there is no type with this name here: `PanicInfo`'),
 }
 
 NESTED = {

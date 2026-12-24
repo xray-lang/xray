@@ -16,7 +16,7 @@ static bool source_interface_declare(SourceContext *ctx, SourceNode *node) {
         declaration.extends_count < 0 || declaration.method_count < 0 || declaration.property_count ||
         (declaration.type_param_count && !declaration.type_params) ||
         (declaration.extends_count && !declaration.extends) || (declaration.method_count && !declaration.methods))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface declaration contract is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of interface declaration is not supported");
     for (int p = 0; p < declaration.type_param_count; ++p) {
         const SourceGenericParameter *parameter = declaration.type_params[p];
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -25,7 +25,7 @@ static bool source_interface_declare(SourceContext *ctx, SourceNode *node) {
         for (int earlier = 0; earlier < p; ++earlier) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (source_text_same(ctx, NULL, source_generic_parameter_form(ctx, parameter).name, source_generic_parameter_form(ctx, declaration.type_params[earlier]).name))
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "duplicate interface type parameter");
+                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0302: this name is declared twice");
         }
     }
     SourceName *symbol = add_module_name(ctx, ctx->module, declaration.name, node);
@@ -136,7 +136,7 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     if (method.receiver_mode != XR_PARAM_READ || method.attr_count ||
         method.borrow_origin_count || method.borrow_origin_syntax || method.param_count < 0 ||
         method.param_count > 65536 || (method.param_count && !method.params))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface method contract is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of interface method is not supported");
     uint32_t parameter_scope=0;
     if(!source_method_parameter_scope(ctx,node,&parameter_scope))return false;
     SourceName *symbol = source_member_name(ctx,owner,&ctx->interface_members[owner->index],node,method.name);
@@ -162,7 +162,7 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
             !source_parameter_form(ctx, parameter).type || source_parameter_form(ctx, parameter).pattern ||
             (source_parameter_form(ctx, parameter).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, parameter).passing_mode != XR_PARAM_MOVE) ||
             source_parameter_form(ctx, parameter).is_rest || source_parameter_form(ctx, parameter).default_value)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "interface method parameter contract is not admitted");
+            return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of interface method parameter is not supported");
         uint32_t item=0;
         if(!source_parameter_item(ctx,node,parameter,parameter_scope,&item))return false;
         if (!source_type(ctx, source_parameter_form(ctx, parameter).type, &parameters[p].type)) return false;

@@ -33,7 +33,7 @@ static bool source_match_prepare(SourceContext *ctx, SourceNode *node, XrXirType
         !xr_xir_data_union_shape(&ctx->types,type) &&
         type!=XR_XIR_BOOL && type!=XR_XIR_RUNE && type!=XR_XIR_STRING &&
         !xr_xir_type_is_number(type) && !xr_xir_type_is_array(&ctx->types,type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"match scrutinee family is not admitted");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"`match` does not take a value of this type");
     *output=(SourceMatchPlan){.count=(uint32_t)match.arm_count,.flat=xr_xir_type_is_enum(&ctx->types,type)};
     if (!source_match_normalize_arms(ctx,node,type,&output->arms,&output->exhaustive)) return false;
     for (uint32_t i=0;i<output->count && output->flat;++i)
@@ -42,7 +42,7 @@ static bool source_match_prepare(SourceContext *ctx, SourceNode *node, XrXirType
 }
 static bool source_match_bind(SourceContext *ctx, SourceName *symbol, SourceValue value) {
     if(!symbol)return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"pattern binding type is inconsistent");
-    XrXirTypedBodyBinding declaration={0};if(!source_hir_binding_receive(ctx,symbol,&declaration))return false;
+    XrXirTypedBodyBinding declaration={0};if(!source_hir_binding_receive(ctx,symbol->node,symbol,&declaration))return false;
     SourceName *binding=source_alloc(ctx,1,sizeof(*binding));if(!binding)return false;
     *binding=*symbol;binding->next=ctx->locals;
     XrXirStatus status=xr_xir_typed_body_binding_instance(ctx->typed_body,declaration,ctx->bodies[ctx->function].typed_scope,
@@ -171,7 +171,7 @@ static bool source_match_body(SourceContext *ctx, SourceNode *node, SourceExpect
             return source_expression(ctx, source_only(ctx, part), expected, value);
         if (!statement(ctx,part,false)) return false;
         if (ctx->returned) {
-            if (i+1!=source_block_form(ctx, node).count) return source_fail(ctx,part,XR_XIR_BAD_STRUCTURE,"unreachable match statements are not admitted");
+            if (i+1!=source_block_form(ctx, node).count) return source_fail(ctx,part,XR_XIR_BAD_STRUCTURE,"the statements after this `match` can never run");
             return true;
         }
     }
@@ -203,7 +203,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
         if (arm.guard) {
             SourceValue condition;
             if (!expression(ctx,arm.guard,&condition)) return false;
-            if (condition.type!=XR_XIR_BOOL) return source_fail(ctx,arm.guard,XR_XIR_BAD_TYPE,"match guard requires bool");
+            if (condition.type!=XR_XIR_BOOL) return source_fail(ctx,arm.guard,XR_XIR_BAD_TYPE,"E0376: the guard of a match arm must be a bool");
             if (!source_match_test(ctx,condition,true,&failures)) return false;
         }
         SourceValue output;
@@ -213,7 +213,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
         } else body->typed_scope=typed_scope;
         if (!ctx->returned) {
             if (!continuing) result=output.type;
-            else if (result!=output.type) return source_fail(ctx,arm.body,XR_XIR_BAD_TYPE,"match arms need the same admitted type");
+            else if (result!=output.type) return source_fail(ctx,arm.body,XR_XIR_BAD_TYPE,"the arms of a `match` that gives a value need one type");
             inputs[continuing*2]=(SourceValue){.id=body->current_block.identity,.type=XR_XIR_UNIT,.place={0}};
             inputs[continuing*2+1]=output; jumps[continuing++]=body->count;
             if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0, {0}},NULL)) return false;
@@ -226,7 +226,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
     if (!exhaustive && (!begin_block(ctx) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_MATCH_FAIL,XR_XIR_UNIT,{0},{0},0, {0}},NULL))) return false;
     if (!continuing) {
-        if (result_required) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"never-valued expression context is not admitted");
+        if (result_required) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"an expression that never gives a value cannot be used here");
         ctx->returned=true; *value=(SourceValue){.id=0,.type=XR_XIR_UNIT,.place={0}}; return true;
     }
     uint32_t join=body->block_count;

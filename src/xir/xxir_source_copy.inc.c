@@ -30,7 +30,7 @@ static bool source_copy_type(SourceContext *ctx,SourceNode *node,XrXirType type)
     XrXirStatus status=xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,type,&borrowed);
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"copy operand type flags failed");
     if(borrowed || xr_xir_type_is_cell(&ctx->types,type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy of a borrowed value requires owned materialization");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a view or a reference cannot be copied with `copy`; copy the values it borrows");
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     status=xr_xir_compile_type_storage_prove(&ctx->compile,&proof,type);
@@ -48,9 +48,9 @@ static bool source_copy_range(SourceContext *ctx,SourceNode *node,SourceNode *sl
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires a stable named Array position");
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, root).name);
     if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires a stable typed Array binding");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copying a range needs a variable that holds an Array");
     if (binding->kind==SOURCE_SLOT && binding->module!=ctx->bodies[ctx->function].module)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copy range requires a receiver-local Array owner");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"copying a range of a variable of another module is not supported");
     uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
     if (source_view_shape(ctx,binding->type,&kind,&element)) {
         XrXirType owned,readonly;SourceValue view;

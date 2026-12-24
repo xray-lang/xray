@@ -27,7 +27,7 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (!source_string_bytes_contract(ctx, node,receiver.type,member))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"bytes requires its exact lowered readonly String declaration");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"`bytes` takes no arguments");
     XrXirType result;
     if (!source_string_bytes_type(ctx,&result) ||
         !source_string_value_reference(ctx,call.callee,member,result)) return false;
@@ -37,7 +37,7 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
         binding->type==XR_XIR_STRING;
     if (!named && ctx->byte_length_operand!=node) {
         const char *message=syntax && (source_is_name(syntax) || source_is_member(ctx, syntax)) ?
-            "String bytes has no admitted stable receiver binding" : "String bytes cannot borrow a temporary receiver";
+            "String bytes has no admitted stable receiver binding" : "E0384: store the string in a variable before borrowing its bytes";
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,message);
     }
     SourceValue arguments[3]={{0}};
@@ -56,7 +56,7 @@ static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_
                 source_index_get_form(ctx, node).index && source_span(ctx, source_index_get_form(ctx, node).index).line > 0 &&
                 source_span(ctx, source_index_get_form(ctx, node).index).column > 0)
             location = source_index_get_form(ctx, node).index;
-        return source_fail(ctx,location,XR_XIR_BAD_TYPE,"projected view root has not completed Source admission");
+        return source_fail(ctx,location,XR_XIR_BAD_TYPE,"E0384: a view can be taken only of a variable; store the value in one first");
     }
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, node).name);
     if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT))
@@ -66,14 +66,15 @@ static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_
     *reborrow=source_view_shape(ctx,read_type,&kind,&element);
     if (*reborrow) return expression(ctx,node,root);
     if (!xr_xir_type_is_array(&ctx->types,read_type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"slice operator requires an Array or borrowed view");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(&ctx->types,read_type) ? XR_XIR_MAY_BE_NULL :
+            read_type==XR_XIR_STRING ? SOURCE_STRING_INDEX : "E0322: a range can be taken only of an Array or a view");
     bool writable=binding->mutable && read_type==binding->type;
     if (view_kind==XR_XIR_TYPE_MUT_SLICE && !writable)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"mutable view requires an exclusively writable owner");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a mutable view needs an array that can be changed here");
     if (binding->mutable) {
         if (!writable)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,
-                "borrowed range requires a stable array owner after narrowing; read into a const binding first");
+                "a `var` may change while the range borrows from it; read the array into a const first");
         return source_query_reference(ctx,node,binding,binding,XR_XIR_SOURCE_READ) && source_binding_root(ctx,binding,root);
     }
     /* An immutable binding keeps the same value through the loan. */
@@ -109,7 +110,7 @@ static bool source_slice_raw_bounds(SourceContext *ctx,SourceNode *node,SourceVa
     for (uint32_t i=0;i<2;++i) {
         if (bounds[i]) {
             if (!source_expression(ctx,bounds[i],(SourceExpectedType){true,XR_XIR_I64,false},raw+i)) return false;
-            if (raw[i].type!=XR_XIR_I64) return source_fail(ctx,bounds[i],XR_XIR_BAD_TYPE,"view bounds require exact i64 values");
+            if (raw[i].type!=XR_XIR_I64) return source_fail(ctx,bounds[i],XR_XIR_BAD_TYPE,"the bounds of a view must be i64");
         } else if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},raw+i)) return false;
     }
     return true;
@@ -134,9 +135,12 @@ static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType 
     XrXirType target=expected.type;
     if (expected.present && xr_xir_type_is_nullable(&ctx->types,target)) target=xr_xir_nullable_element(&ctx->types,target);
     uint32_t kind=0;XrXirType element=XR_XIR_UNIT;
-    if (!expected.present || !source_view_shape(ctx,target,&kind,&element))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"slice expression requires an explicit Slice or MutSlice target type");
     SourceNode *syntax=source_slice_expr_form(ctx, node).source;SourceValue args[3]={{0}};bool reborrow=false;
+    if (!expected.present || !source_view_shape(ctx,target,&kind,&element)) {
+        SourceName *binding=source_is_name(syntax) ? visible_name(ctx,source_variable_form(ctx, syntax).name) : NULL;
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,source_name_ready(binding) && binding->type==XR_XIR_STRING ? SOURCE_STRING_INDEX :
+            "E0365: a range of an Array needs a place whose type is written as Slice or MutSlice");
+    }
     if (!source_slice_root(ctx,syntax,kind,args,&reborrow)) return false;
     XrXirType source_element=XR_XIR_UNIT;uint32_t parent_kind=0;
     if (reborrow) {
@@ -148,7 +152,7 @@ static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType 
         source_element=xr_xir_array_element(&ctx->types,array);
     }
     if (source_element!=element)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"view element differs from its exact root element");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"the view has another element type than the value it borrows from");
     /* Borrowing selects the real binding once. Explicit bounds finish before
      * reading what that same binding holds and establishing a loan. */
     SourceValue raw[2],length,current;

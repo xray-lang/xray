@@ -47,9 +47,15 @@ class FrontendReceipts(unittest.TestCase):
         self.assertEqual(gate.judge(receipt("TRUE_ERROR"), result(1, expected), fixture)[0], "TRUE_ERROR_PASS")
         for changed in (expected.replace(":2:3:", ":3:3:"), expected.replace(":2:3:", ":2:4:"),
                         expected.replace("E0327", "E0326"),
-                        expected.replace("rejected", "different"), expected + expected,
+                        expected.replace("rejected", "different"),
+                        expected.replace(":2:3:", ":1:1:") + expected,
                         expected.replace(str(fixture), str(fixture.with_name("foreign.xr")))):
             self.assertEqual(gate.judge(receipt("TRUE_ERROR"), result(1, changed), fixture)[0], "FIRST_DIAGNOSTIC_FAIL")
+
+    def test_further_diagnostics_do_not_count(self):
+        fixture = self.fixture
+        text = f"{fixture}:2:3: error: E0327: rejected\n{fixture}:4:1: error: E0351: another\n"
+        self.assertEqual(gate.judge(receipt("TRUE_ERROR"), result(1, text), fixture)[0], "TRUE_ERROR_PASS")
 
     def test_no_error_code_is_an_exact_fact(self):
         case = receipt("TRUE_ERROR");case["expected"]["first_diagnostic"].update(code=None, message="error: actual unnumbered diagnostic")

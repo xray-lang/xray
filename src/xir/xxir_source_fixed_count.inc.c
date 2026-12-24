@@ -239,7 +239,7 @@ static bool source_required_integer(SourceContext *ctx, SourceNode *node, Source
 static bool source_fixed_count(SourceContext *ctx, SourceNode *node, uint32_t *out) {
     SourceStaticInteger integer;
     if (!source_required_integer(ctx, node, &integer) || integer.value <= 0 || integer.value > 65535)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "fixed array length must be a constant integer from 1 to 65535");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0352: fixed array length must be a constant integer from 1 to 65535");
     *out = (uint32_t)integer.value;
     return true;
 }

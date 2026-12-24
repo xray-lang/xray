@@ -1,2 +1,2 @@
---> 3:11
-stdlib module 'sys' has no member '__threadLocalAlive'
+--> 3:11 E0503
+the module exports nothing with the name `__threadLocalAlive`

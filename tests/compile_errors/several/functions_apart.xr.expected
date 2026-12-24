@@ -1,0 +1,11 @@
+--> 1:28 E0352
+this value has another type than this place needs
+
+--> 2:4
+not every path through this function returns a value
+
+--> 8:33 E0380
+there is no field with this name
+
+--> 9:28 E0352
+this value has another type than this place needs

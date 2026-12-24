@@ -128,7 +128,7 @@ static void module_export_slice_sources(void) {
     CHECK(view.functions[change].write.count);
     xr_xir_compile_artifact_free(artifact); xir_effects_module_export_free(owned); effect_mark_check(baseline);
     CHECK(!root_source_expect("rejected/slice_callback_alias.xr", XR_XIR_BAD_TYPE,
-        "E0382: Slice of module binding `values` conflicts with write by `invoke` via `change`"));
+        "E0382: the Slice of the module variable `values` conflicts with the call of `invoke`, which changes it in `change`"));
     effect_mark_check(baseline);
 }
 static void module_export_unused_slice(void) {

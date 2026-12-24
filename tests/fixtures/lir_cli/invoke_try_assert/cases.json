@@ -80,7 +80,7 @@
     "stderr": "[Uncaught Panic] E0445: missing error\n    at {raw_source}:10:5\n"
   },
   "assert_throws_explicit": {
-    "source_error": ":2:1: error: callback result variables require inferred callable evidence"
+    "source_error": ":2:1: error: this type argument follows from the callback and cannot be written"
   },
   "closed_send": {
     "exit": 1,
@@ -98,19 +98,19 @@
     "stderr": ""
   },
   "await": {
-    "source_error": ":3:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "send": {
-    "source_error": ":2:1: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":2:1: error: E0336: this expression cannot throw; remove the `try`"
   },
   "a05_mixed_without_error": {
-    "source_error": ":1:1: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
+    "source_error": ":1:1: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "a06_inner_try_send": {
-    "source_error": ":2:1: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":2:1: error: E0336: this expression cannot throw; remove the `try`"
   },
   "a06_inner_try_await": {
-    "source_error": ":3:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "nested_never_string_argument": {
     "exit": 0,
@@ -157,7 +157,7 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "redundant": {
-    "source_error": ":5:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":5:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "markers": {
     "exit": 0,
@@ -175,22 +175,22 @@
     "stderr": ""
   },
   "a10_dead_handler_redundant": {
-    "source_error": ":3:56: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
+    "source_error": ":3:56: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "g11_try": {
-    "source_error": ":2:7: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
+    "source_error": ":2:7: error: E0209: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_optional": {
-    "source_error": ":2:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":2:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "g11_assert": {
-    "source_error": ":2:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":2:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "g11_block": {
-    "source_error": ":1:1: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
+    "source_error": ":1:1: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "g11_nested": {
-    "source_error": ":2:1: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
+    "source_error": ":2:1: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "g11_missing_try": {
     "exit": 1,
@@ -204,25 +204,25 @@
     "source_error": ":3:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"
   },
   "g11_a09_handler_only": {
-    "source_error": ":2:24: error: E0336: try body has no business-error source; remove or revise the ordinary catch boundary, preserving its handler logic"
+    "source_error": ":2:24: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "g11_a11_caller_never": {
-    "source_error": ":3:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "g11_a13_explicit_skips_default": {
-    "source_error": ":4:7: error: E0336: try expression has no business-error source; remove the marker and preserve the expression"
+    "source_error": ":4:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "g11_a14_panic_scope": {
-    "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
+    "source_error": ":1:1: error: E0209: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_a14_cancel_scope": {
-    "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
+    "source_error": ":1:1: error: E0209: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_timeout_grouped_move_task": {
-    "source_error": ":2:69: error: Task.timeout takes ordinary readonly Task and i64 arguments"
+    "source_error": ":2:69: error: Task.timeout takes a Task and an i64 number of milliseconds"
   },
   "g11_timeout_grouped_move_duration": {
-    "source_error": ":2:69: error: Task.timeout takes ordinary readonly Task and i64 arguments"
+    "source_error": ":2:69: error: Task.timeout takes a Task and an i64 number of milliseconds"
   },
   "g11_timeout_ref_task": {
     "source_error": ":2:58: error: Task.timeout requires its Task and i64 duration"
@@ -252,19 +252,19 @@
     "lowering_error": ":14:5: INVOKE is not supported by LIR lowering yet"
   },
   "parallel_module_mutable": {
-    "source_error": ":9:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+    "source_error": ":9:5: error: a parallel callback must not suspend, throw or start tasks"
   },
   "parallel_mutable": {
-    "source_error": ":5:5: error: parallel callback captures must be immutable and Sendable"
+    "source_error": ":5:5: error: E0358: parallel callback captures must be immutable and Sendable"
   },
   "parallel_opaque": {
-    "source_error": ":4:5: error: a parallel batch requires a known callback declaration"
+    "source_error": ":4:5: error: parallel must know which function it runs; pass a function by name or write a closure here"
   },
   "parallel_suspend": {
-    "source_error": ":8:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+    "source_error": ":8:5: error: a parallel callback must not suspend, throw or start tasks"
   },
   "parallel_task": {
-    "source_error": ":7:5: error: parallel callback must run on an ordinary worker without suspending, throwing or creating tasks"
+    "source_error": ":7:5: error: a parallel callback must not suspend, throw or start tasks"
   },
   "parallel_user_shadow": {
     "exit": 0,
@@ -389,7 +389,7 @@
     }
   },
   "parallel_plan_capture": {
-    "source_error": ":6:5: error: parallel callback captures must be immutable and Sendable"
+    "source_error": ":6:5: error: E0358: parallel callback captures must be immutable and Sendable"
   },
   "parallel_plan_reduce_effectful": {
     "source_error": ":5:7: error: parallel.reduce combine requires a side-effect-free scalar function"

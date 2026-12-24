@@ -1,2 +1,2 @@
 --> 11:20
-class constructor closure cannot capture unpublished this
+a closure in a constructor cannot use `this`, because the instance is not complete yet

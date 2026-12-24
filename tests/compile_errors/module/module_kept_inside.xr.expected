@@ -1,0 +1,2 @@
+--> 1:1 E0502
+module 'std/internal' cannot be imported from here

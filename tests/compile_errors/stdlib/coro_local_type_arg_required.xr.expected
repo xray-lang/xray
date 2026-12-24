@@ -1,2 +1,2 @@
---> 1:18 E0357
-Coro.Local<T>() expects exactly one type argument
+--> 1:13 E0351
+there is no value with this name here

@@ -33,7 +33,7 @@ static bool source_pointer_namespace_type(SourceContext *ctx,SourceNode *node,Xr
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"pointer namespace requires one element type");
     if (!source_type(ctx,space.type_args[0],&element)) return false;
     if (element!=XR_XIR_U8)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"only byte pointer elements are currently executable");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Ptr and MutPtr support only u8 elements yet");
     return source_intern_type(ctx,(XrXirTypeNode){.kind=source_text_same(ctx,node,space.class_name,"Ptr")?
         XR_XIR_TYPE_PTR:XR_XIR_TYPE_MUT_PTR,.element=element},type);
 }
@@ -70,5 +70,5 @@ static bool source_pointer_call(SourceContext *ctx,SourceNode *node,SourceValue 
         .values=args+1,.supplied=&count,.diagnostic="pointer copy requires a readonly byte pointer and exact i64 count",.native_owner=0}) &&
             source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_PTR_COPY},args,3,value);
     }
-    return source_fail(ctx,node,XR_XIR_BAD_TYPE,"pointer member is not executable");
+    return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: a pointer has no such member");
 }

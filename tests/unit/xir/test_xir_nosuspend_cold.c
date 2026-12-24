@@ -151,11 +151,10 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
 #define TIMED "fn take(d: move Array<i64>) {}\n@test(timeout: 9)\nfn work() {\n"
 #define PLAIN "fn take(d: move Array<i64>) {}\n\nfn work() {\n"
 #define DATA " var data = [1]\n defer { print(len(data)) }\n"
-#define E0392 "E0392: defer may suspend or create a task"
+#define E0392 "E0392: a deferred call must not suspend or start a task"
 #define E0396 "E0396: 'data' used after move, on at least one path (moved at line 4)"
 #define E0396_TIMED "E0396: 'data' used after move, on at least one path (moved at line 6)"
-#define PROMISE "declared no_suspend function may suspend or call an unqualified callable. " \
-    "Reason probe -> slow (suspending operation)"
+#define PROMISE "a nosuspend function must not suspend: `probe` -> `slow`, which may suspend"
     static const struct {
         const char *text;
         int line, column;
@@ -172,7 +171,7 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
         {CHILD "fn start() { const task = go child() }\n" VALUES " defer { start() }\n yield 1\n}\n", 4, 2, E0392},
         {CHILD RUN VALUES " defer { run(fn() { const task = go child() }) }\n yield 1\n}\n", 4, 2, E0392},
         {RUN VALUES " defer { run(fn() { Coro.yield() }) }\n Coro.yield()\n yield 1\n}\n", 3, 2,
-            E0392 ". Reason $generator_function2 via run parameter `cb` -> $closure3 (suspending operation)"},
+            E0392 ": `values` -> parameter `cb` of `run` -> the closure at line 3, which may suspend"},
         {"fn values(cb: escaping fn()) -> Iterator<i64> {\n defer { cb() }\n yield 1\n}\n", 2, 2, E0392},
         {"fn values(cbs: Array<fn()>) -> Iterator<i64> {\n defer { cbs[0]() }\n yield 1\n}\n", 2, 2, E0392},
         {"interface Closer { close() }\nfn values<T: Closer>(c: T) -> Iterator<i64> {\n defer { c.close() }\n yield 1\n}\n",
@@ -181,7 +180,7 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
         {"fn work(cb: fn(move Array<i64>)) {\n var data = [1]\n defer { print(len(data)) }\n cb(move data)\n"
             " data = [2]\n}\n", 3, 10, E0396},
         {TIMED DATA " take(move data)\n for (i in 0..3) { print(i) }\n data = [2]\n}\n", 5, 10, E0396_TIMED},
-        {KINDS "nosuspend fn probe() {\n var cb = quick\n defer { print(cb()) }\n cb = slow\n}\n", 6, 2, PROMISE},
+        {KINDS "nosuspend fn probe() {\n var cb = quick\n defer { print(cb()) }\n cb = slow\n}\n", 6, 10, PROMISE},
         {KINDS "nosuspend fn probe(flag: bool) {\n var cb = quick\n defer { print(cb()) }\n"
             " defer { if (flag) { cb = slow; assert(false, \"stop\") }; cb = quick }\n}\n", 0, 0, NULL},
         {KINDS "nosuspend fn probe(flag: bool) {\n var cb = quick\n defer { print(call(cb)) }\n"
@@ -279,7 +278,7 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
             NULL, &result, &diagnostic);
         CHECK(status == XR_XIR_BAD_TYPE && !result.checked && !result.snapshot);
         CHECK(diagnostic.line == 5 && diagnostic.column == mismatches[i].column);
-        CHECK(!strcmp(diagnostic.message, "expression cannot satisfy its declared type"));
+        CHECK(!strcmp(diagnostic.message, "E0352: this value has another type than this place needs"));
     }
     char entry[2048];
     int length = snprintf(entry, sizeof(entry), "%s/observed.xr", root);

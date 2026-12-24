@@ -1,2 +1,2 @@
---> 4:5
-Type 'Array<YamlValue>' is not assignable to type 'Array<JSON.Value>'
+--> 4:36 E0352
+this value has another type than this place needs

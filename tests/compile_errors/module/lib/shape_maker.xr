@@ -1,0 +1,8 @@
+// Returns values whose types stand in another module.
+import { Corner, Side, Frame, Counter } from "./shape_types"
+
+export fn frameAt(x: i64) -> Frame {
+    return Frame{corner: Corner{x: x, y: x + 1}, side: Side.Right, name: "frame"}
+}
+export fn describe(frame: Frame) -> string { return frame.name + " " + string(frame.corner.x) }
+export fn counterFrom(total: i64) -> Counter { return Counter(total) }

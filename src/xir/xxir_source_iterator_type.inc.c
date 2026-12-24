@@ -51,7 +51,7 @@ static bool source_native_iterator_type(SourceContext *ctx, SourceTypeRef *ref, 
     const XrNativeTypeDeclaration *native = source_native_find(ctx, source_type_ref_form(ctx, ref).name);
     if (!native || native->id != XR_NATIVE_DECLARATION_ITERATOR || (source_type_ref_form(ctx, ref).nchildren != 1 && source_type_ref_form(ctx, ref).nchildren != 2) || !source_type_ref_form(ctx, ref).children ||
         source_native_type_shadowed(ctx, source_type_ref_form(ctx, ref).name))
-        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "type name does not bind the governed Iterator declaration");
+        return source_fail(ctx, NULL, XR_XIR_BAD_TYPE, "this name does not stand for the built-in Iterator here");
     if (ctx->depth >= 128) return source_fail(ctx, NULL, XR_XIR_BUDGET, "source type depth exhausted");
     ++ctx->depth; XrXirType element,error=XR_XIR_NEVER;
     bool ok = true;
@@ -72,7 +72,7 @@ static const XrNativeMemberDeclaration *source_iterator_member(SourceContext *ct
         member->parameter_count!=(member->operation==XR_NATIVE_OPERATION_ITERATOR_NTH ? 1u : 0u) ||
         (member->operation!=XR_NATIVE_OPERATION_ITERATOR_HAS_NEXT && member->operation!=XR_NATIVE_OPERATION_ITERATOR_NEXT &&
         member->operation!=XR_NATIVE_OPERATION_ITERATOR_NTH)) {
-        source_fail(ctx,node,XR_XIR_BAD_TYPE,"Iterator member has no admitted pull-operation contract");return NULL;
+        source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: an Iterator has no such member");return NULL;
     }
     return member;
 }

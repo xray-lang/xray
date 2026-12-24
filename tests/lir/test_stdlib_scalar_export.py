@@ -79,7 +79,7 @@ def private_dependency(args, root):
 
     leaf.unlink()
     failure = run([args.producer, stdlib, output], cwd=root, expected_exit=1)
-    assert b"module not found" in failure.stderr
+    assert b"E0501: module 'std/math/_private/blend' not found" in failure.stderr
     assert output.read_bytes() == after
     leaf.write_text(updated, encoding="utf-8")
     run([args.producer, stdlib, output], cwd=root)

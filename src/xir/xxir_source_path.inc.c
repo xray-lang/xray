@@ -68,7 +68,7 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
     const SourceNarrowing known=source_narrowing(ctx,node,root);
     XrXirType root_type=source_narrowed_type(ctx,root,known);
     XrXirTypedBodyBinding binding={0};
-    if(root&&!source_hir_binding_receive(ctx,root,&binding))return false;
+    if(root&&!source_hir_binding_receive(ctx,node,root,&binding))return false;
     XrXirTypedPlaceAction root_action;
     if(!source_hir_place_check(ctx,node,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_ROOT,
         .root=binding,.type=root_type,.reference=reference},&root_action))return false;
@@ -85,9 +85,11 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
         if (!source_recipe_record(ctx,(XrXirInstruction){root_action.operation,root_action.type,{handle.id,0},{0},0,{0}},place)) return false;
     } else {
         /* A value root is addressed through its storage, which holds the
-         * whole union; a member-narrowed value root has no such place. */
+         * whole union or optional; a narrowed value root has no such place. */
         if (known.member)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a place rooted at a narrowed union member is not admitted yet");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a place inside a narrowed union value cannot be used here yet");
+        if (root_type != saved.type)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,SOURCE_NULLABLE_PLACE);
         SourceValue storage = {0};
         if (!source_binding_root(ctx, &saved, &storage)) return false;
         *place = (SourceValue){.id=storage.id,.type=root_action.type};
@@ -137,7 +139,7 @@ static bool source_value_place(SourceContext *ctx, SourceNode *node, SourceValue
 static bool source_reference_root(SourceContext *ctx, SourceNode *node, SourceValue *cell) {
     SourceNode *root_node=source_ref_root_syntax(ctx,node);
     SourceName *root=source_ref_binding(ctx,node);
-    if(!source_hir_reference(ctx,node,root,root_node!=node,"ref requires a mutable stored binding"))return false;
+    if(!source_hir_reference(ctx,node,root,root_node!=node,"E0353: only a `var`, or a field or element of one, can be changed here"))return false;
     if (root_node==node) {
         return source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ_WRITE) &&
             source_binding_root(ctx,root,cell);

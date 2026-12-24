@@ -130,6 +130,27 @@ XrParseStatus xr_compile_parser_open(Parser *parser, XrCompilerSession *session,
     return parser_init(parser, session, source, source_file, arena, false);
 }
 
+static bool starts_top_level(const Token *token) {
+    switch (token->type) {
+        case TK_RBRACE: case TK_RPAREN: case TK_RBRACKET: case TK_ERROR: return false;
+        default: return token->column == 1;
+    }
+}
+
+/* Read the failed statement again as mere tokens, and go on where the next one
+ * can begin: at a token at the start of a line. Text that is indented as a
+ * whole has no such line, and then the first error is the only one. */
+static void parser_leave_failed(Parser *parser, const Parser *begin) {
+    const int errors = parser->error_count, line = parser->failed_line;
+    *parser = *begin;
+    parser->error_count = errors;
+    parser->had_error = parser->panic_mode = 1;
+    while (xr_parser_healthy(parser) && !xr_parser_check(parser, TK_EOF) &&
+           (parser->current.line <= line || !starts_top_level(&parser->current)))
+        xr_parser_advance(parser);
+    parser->panic_mode = 0;
+}
+
 static AstNode *parse_body(Parser *parser, bool expression, bool trivia) {
     if (!xr_parser_healthy(parser)) return NULL;
     AstNode *program = xr_ast_program(parser->compiler_session);
@@ -157,6 +178,7 @@ static AstNode *parse_body(Parser *parser, bool expression, bool trivia) {
             xr_parser_synchronize(parser);
             if (!xr_parser_healthy(parser) || xr_parser_check(parser, TK_EOF)) break;
         }
+        const Parser begin = *parser;
         int line = parser->current.line;
         const char *start = parser->current.start;
         XrTrivia *leading = trivia ? parser->current.leading_trivia : NULL;
@@ -171,6 +193,10 @@ static AstNode *parse_body(Parser *parser, bool expression, bool trivia) {
                 xr_parser_error_at_current(parser, "multiple statements on same line must be separated by semicolon");
         }
         if (!xr_parser_healthy(parser)) return NULL;
+        if (parser->one_error_each && parser->failed_line) {
+            parser_leave_failed(parser, &begin);
+            continue;
+        }
         if (declaration) {
             if (trivia && parser->previous.trailing_trivia) {
                 declaration->trailing_comments = parser->previous.trailing_trivia;
@@ -214,6 +240,7 @@ static XrParseStatus parse_owned(XrCompilerSession *session, const char *source,
     parser.max_errors = diagnostics ? diagnostics->max_errors : 20;
     if (diagnostics)
         xr_parser_set_error_callback(&parser, diagnostics->callback, diagnostics->user_data, diagnostics->max_errors);
+    parser.one_error_each = !expression;
     AstNode *program = parse_body(&parser, expression, trivia);
     status = xr_compile_parser_status(&parser);
     if (status == XR_PARSE_OK && !program) status = XR_PARSE_SYNTAX;

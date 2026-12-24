@@ -1,2 +1,2 @@
---> 6:12 E0382
-cannot mutate owner 'buffer' while raw pointer borrow 'ptr' is active
+--> 6:5 E0382
+this use conflicts with a view, a reference or a capture that is still in use

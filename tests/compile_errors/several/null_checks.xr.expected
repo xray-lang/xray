@@ -1,0 +1,5 @@
+--> 3:34 E0352
+this value has another type than this place needs
+
+--> 5:17 E0379
+this value may be null: check it for null, unwrap it with !, or use ?.

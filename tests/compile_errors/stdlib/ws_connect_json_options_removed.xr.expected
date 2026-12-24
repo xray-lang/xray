@@ -1,2 +1,2 @@
---> 4:35
-type 'JSON.Object' is not assignable to parameter type 'WsConnectOptions?'
+--> 4:35 E0352
+this value has another type than this place needs

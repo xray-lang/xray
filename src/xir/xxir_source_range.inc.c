@@ -85,7 +85,7 @@ static bool source_range_index(SourceContext *ctx,SourceNode *node,SourceValue r
     if (!source_range_is(ctx,receiver.type))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"index requires the actual canonical Range declaration");
     if (!source_expression(ctx,index,(SourceExpectedType){true,XR_XIR_I64,false},&key)) return false;
-    if (key.type!=XR_XIR_I64) return source_fail(ctx,index,XR_XIR_BAD_TYPE,"Range index requires exact i64");
+    if (key.type!=XR_XIR_I64) return source_fail(ctx,index,XR_XIR_BAD_TYPE,"an index into a range must be i64");
     uint32_t declaration=xr_xir_type_node(&ctx->types,receiver.type)->nominal.declaration;
     XrXirStatus status=library_range_record(&ctx->nominals.declarations[declaration]);
     if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"canonical Range fields are invalid");

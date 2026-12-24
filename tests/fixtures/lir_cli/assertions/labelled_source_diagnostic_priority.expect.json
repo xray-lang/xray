@@ -1,4 +1,4 @@
 {
-  "first": ":2:11: error: name is not an initialized value",
+  "first": ":2:11: error: E0351: there is no value with this name here: `missingValue`",
   "native_refusal": true
 }

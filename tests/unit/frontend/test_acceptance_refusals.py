@@ -120,9 +120,9 @@ class RefusalTests(unittest.TestCase):
         self.assertEqual(len(refusals.RULES), 20)
         self.assertEqual(Counter(": error:" in r["current"] for r in refusals.RULES.values()),
                          {True: 15, False: 5})
-        self.assertEqual(refusals.RULES[SOURCE]["prior"], ":1:25: error: name is not an initialized value")
+        self.assertEqual(refusals.RULES[SOURCE]["prior"], ":1:44: error: expression cannot satisfy its declared type")
         self.assertEqual(refusals.RULES[SOURCE]["current"],
-                         ":1:44: error: expression cannot satisfy its declared type")
+                         ":1:44: error: E0352: this value has another type than this place needs")
         self.assertEqual(refusals.RULES[LOWERING]["current"],
                          ":9:1: FIELD_PLACE is not supported by LIR lowering yet")
         inputs, probes, rows = [], [], []
@@ -234,18 +234,35 @@ class RefusalTests(unittest.TestCase):
                             refusals.verify_transition(*args, emission=emission)
 
     def test_other_version_diagnostic_is_invalid_even_with_consistent_raw_bytes(self):
-        for key in (SOURCE, LOWERING):
+        for key in (SOURCE, UNCHANGED):
             for name in STAGES:
-                if name == "check" and key == LOWERING:
-                    continue
                 emission = name == "emit"
                 args = pair(key, emission)
                 record = args[3] if emission else args[3][name]
                 wrong = refusals.RULES[key]["prior"]
+                self.assertNotEqual(wrong, refusals.RULES[key]["current"])
                 record["first_diagnostic"] = key + wrong
                 trace_stage(record, b"", (str(ROOT / key) + wrong + "\n").encode())
                 with self.subTest(key=key, stage=name), self.assertRaises(ValueError):
                     refusals.verify_transition(*args, emission=emission)
+
+    def test_only_the_baseline_may_have_the_earlier_text(self):
+        for key in (SOURCE, LOWERING):
+            _, row, generated = capture(key, True)
+            del row["probe_root"]
+            item = program(key, sha256=refusals.RULES[key]["sha256"])
+            changed = refusals.RULES[key]["prior"] != refusals.RULES[key]["current"]
+            here = [gate.ROOT, compiler(OLD)]
+            refusals.verify_program(row, *here, earlier=True)
+            refusals.verify_emission(item, generated, *here, earlier=True)
+            if changed:
+                with self.assertRaises(ValueError):
+                    refusals.require_current([row])
+                with self.assertRaises(ValueError):
+                    refusals.verify_program(row, *here)
+            else:
+                refusals.require_current([row])
+            refusals.require_current([capture(key, False)[1]])
 
     def test_changed_outcome_or_incomplete_call_is_never_a_refusal(self):
         for key in (SOURCE, LOWERING):

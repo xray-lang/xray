@@ -72,6 +72,9 @@ typedef struct XrModuleSpec {
      * for. That module is the first dependency, and the text names dependency N
      * as "module/N". */
     int host;
+    /* The statement that brought this module in, and where it stands. */
+    const struct AstNode *import;
+    int importer;
 
     /* Dependency edges: indices into XrModuleGraph.specs[] */
     int *dep_indices; /* Array of spec indices this module imports from */
@@ -107,11 +110,10 @@ typedef enum XrModuleSourceDiagnosticOrigin {
     XR_MODULE_DIAGNOSTIC_PARSE, XR_MODULE_DIAGNOSTIC_INPUT
 } XrModuleSourceDiagnosticOrigin;
 typedef struct XrModuleSourceDiagnostic {
-    bool present;
     XrModuleSourceDiagnosticOrigin origin;
     uint32_t module;
     int line, column;
-    char message[192];
+    char message[384];
     bool has_utf16_position;
     XrModuleSourcePosition utf16_position;
 } XrModuleSourceDiagnostic;
@@ -154,9 +156,11 @@ typedef struct XrModuleGraph {
     int entry_index;
     /* Failure remains observable even when allocating its diagnostic fails. */
     XrModuleStatus resolution_status;
-    /* First parser or input failure, copied on the original ledger.
-     * Its module selects this graph's independently owned source_path. */
-    XrModuleSourceDiagnostic source_diagnostic;
+    /* What the parser or the input check says about the one source that ended
+     * the graph, copied on the original ledger, in the order it was found. The
+     * module selects this graph's independently owned source_path. */
+    XrModuleSourceDiagnostic *source_diagnostics;
+    uint32_t source_diagnostic_count;
 } XrModuleGraph;
 
 /* ========== API ========== */

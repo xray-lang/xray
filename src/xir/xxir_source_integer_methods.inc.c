@@ -269,7 +269,7 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     const XrNativeMemberDeclaration *member = source_native_member(ctx,native,source_member_access_form(ctx, call.callee).name);
     if (!member || !member->is_public || member->is_static || !member->is_method ||
         member->receiver != XR_NATIVE_RECEIVER_READ)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer member has no admitted value-operation contract");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0380: an integer has no such member");
     if (member->function && receiver.type != XR_XIR_I64)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "only an i64 has this member; convert the value first");
     if (member->function) return source_library_member_call(ctx, node, &receiver, (SourceSubstitution){0}, value);
@@ -292,12 +292,12 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
         ((absolute || extreme || control==SOURCE_INTEGER_OVERFLOW) &&
             receiver.type != XR_XIR_I64) ||
         call.type_arg_count)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation requires its exact ordinary declaration");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this integer method does not take these arguments");
     if (!bits && !own && !source_primitive_member_reference(ctx,call.callee,native,member)) return false;
     XrXirType parameter=own ? receiver.type : XR_XIR_I64;SourceValue other={0};uint32_t supplied;
     SourceCallDisplayBinding display={0};
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&parameter,.minimum=unary ? 0u : 1u,.maximum=unary ? 0u : 1u,
-        .values=&other,.supplied=&supplied,.diagnostic="integer operation requires its exact ordinary declaration",
+        .values=&other,.supplied=&supplied,.diagnostic="E0355: this integer method does not take these arguments",
         .native_owner=native->id,.display=bits || own ? &display : NULL})) return false;
     if (bits) {
         if (rotation && other.type!=XR_XIR_I64)
@@ -309,7 +309,7 @@ static bool source_integer_call(SourceContext *ctx,SourceNode *node,
     if (absolute) return source_integer_abs(ctx,receiver,value);
     if (text) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TO_STRING,XR_XIR_STRING,{receiver.id,0},{0},0,{0}},value);
     if (other.type != parameter)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"integer operation argument does not have the receiver's type");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"the argument must have the same integer type as the value it is called on");
     if (extreme) return source_integer_extreme(ctx,receiver,other,
         member->operation == XR_NATIVE_OPERATION_INTEGER_MAX,value);
     SourceValue computed,overflow;

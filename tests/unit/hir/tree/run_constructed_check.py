@@ -8,8 +8,10 @@
 A build with assertions checks constructed code in more ways than a release
 build does. When such a check fails, the compiler is wrong and not the program,
 but a user only sees a refusal. None of the programs that both backends run may
-be refused that way.
+be refused that way, and none may be refused by the checks of borrows, unless
+the refusal is what the program is there for.
 """
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,7 +21,17 @@ from pathlib import Path
 DIRECTORIES = ("stdlib", "demos", "tests/diff/cases", "tests/fixtures/xir_language")
 PARTS = 4
 LEAST_PROGRAMS = 700
-FAILURE = "constructed XIR failed checking"
+REFUSED = re.compile(r"refused \d+ \d+:\d+ (?P<path>.+?\.xr): ")
+# What the checks of constructed code say. All but the borrow conflicts mean that
+# the compiler does not know what is wrong.
+FAILURES = (
+    "the compiler does not accept this code and cannot say why yet",
+    "is not known well enough to check the borrows around it",
+    "the program is too large to check",
+    "constructed XIR failed checking",
+    "E0382: ",
+    "E0383: ",
+)
 
 
 def main() -> int:
@@ -35,7 +47,14 @@ def main() -> int:
             runs = list(pool.map(part, range(PARTS)))
     lines = [line for run in runs for line in run.stdout.splitlines()]
     checked = sum(line.startswith("packet ") for line in lines)
-    wrong = [line for line in lines if line.startswith("refused ") and FAILURE in line]
+    # Programs that no backend runs yet are listed with the reason.
+    listed = {line.split("  #")[0].strip() for line in
+              (root / "tests/diff/known_failures_not_comparable.txt").read_text(encoding="utf-8").splitlines()}
+
+    def meant(line: str) -> bool:
+        path = Path(REFUSED.match(line)["path"])
+        return path.with_suffix(".reject").exists() or path.relative_to(root).as_posix() in listed
+    wrong = [line for line in lines if REFUSED.match(line) and any(text in line for text in FAILURES) and not meant(line)]
     broken = [run for run in runs if run.returncode]
     for run in broken:
         print(f"hirdump exited with {run.returncode}")

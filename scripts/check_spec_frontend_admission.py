@@ -143,7 +143,7 @@ def judge(case, result, fixture):
         return "LIMITATION_CHANGED" if case["role"] == "KNOWN_LIMITATION" else "FRONTEND_FAIL", first
     if expected["exit"] == 0:
         return (case["role"] + "_PASS" if not result.get("stdout") and not result.get("stderr") else "FRONTEND_FAIL"), first
-    if len(diagnostics) != 1 or first != expected["first_diagnostic"]:
+    if not diagnostics or first != expected["first_diagnostic"]:
         return "FIRST_DIAGNOSTIC_FAIL", first
     return ("KNOWN_LIMITATION_STABLE" if case["role"] == "KNOWN_LIMITATION" else "TRUE_ERROR_PASS"), first
 

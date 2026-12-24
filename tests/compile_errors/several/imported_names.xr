@@ -1,0 +1,11 @@
+import {nothing, sqrt as root, Missing as M} from math
+import math as m
+const a = nothing(1)
+print(a)
+print(root("x"))
+fn f(x: M) -> i64 { return 1 }
+print(f(1))
+struct Holder {
+    value: M
+}
+print(m.absent(1))

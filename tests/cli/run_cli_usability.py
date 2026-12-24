@@ -93,7 +93,7 @@ def main() -> int:
     located = bom / 'located.xr'
     located.write_bytes(BOM + b'var value = missing_symbol\n')
     run('bom-column', [binary, 'run', located], bom, stdlib_env,
-        (1, b'', str(located).encode() + b':1:13: error: name is not an initialized value\n'))
+        (1, b'', str(located).encode() + b':1:13: error: E0351: there is no value with this name here: `missing_symbol`\n'))
     # Only the leading mark is a BOM; U+FEFF later in the file is not skipped.
     interior = bom / 'interior.xr'
     interior.write_bytes(b'print(1)\n' + BOM + b'print(2)\n')
@@ -138,7 +138,7 @@ def main() -> int:
         ('fixed-array', 'var value:[i32;2]=[1,2]\n', 11, 'this fixed array element is not yet supported by the compiler'),
         ('unit-parameter', 'fn consume(value:())->i64{return 41}\n', 4, 'this parameter declaration syntax is not yet supported by the compiler'),
         ('target-scalar', 'var value:usize=0\n', 5, 'usize type is not yet supported by the compiler'),
-        ('target-array', 'var value=Array<usize>()\n', 5, 'usize type is not yet supported by the compiler'),
+        ('target-array', 'var value=Array<usize>()\n', 11, 'usize type is not yet supported by the compiler'),
     )
     for name, text, column, message in refusals:
         source = work / (name + '.xr')

@@ -1,3 +1,2 @@
---> 2:1 E0352
-misplaced 2:12
-Type 'i64' is not assignable to type 'rune'
+--> 2:12 E0352
+this value has another type than this place needs

@@ -1,2 +1,2 @@
---> 3:1 E0352
-unknown loop label 'missing' for 'break'
+--> 3:9 E0304
+this label does not name a loop around it

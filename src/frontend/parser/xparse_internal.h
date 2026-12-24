@@ -168,8 +168,10 @@ XR_FUNC bool xr_parser_match_name(Parser *parser, const char *name);
 /* ========== Error Helpers ========== */
 
 XR_FUNC void xr_parser_error(Parser *parser, const char *message);
+XR_FUNC void xr_parser_error_at(Parser *parser, Token *token, const char *message);
 XR_FUNC void xr_parser_error_at_current(Parser *parser, const char *message);
 XR_FUNC void xr_parser_error_at_previous(Parser *parser, const char *message);
+XR_FUNC AstNode *xr_parser_place_node(AstNode *node, const Token *token);
 // Emit a [Exxx] error anchored at `token`, optionally followed by a note line
 // carrying the suggested fix. `note` may be NULL. Sets panic_mode.
 XR_FUNC void xr_parser_error_coded_note(Parser *parser, Token *token, int code, const char *title,
@@ -321,9 +323,6 @@ XR_FUNC void xr_parse_reject_ref_out_default_param(Parser *parser, const XrParam
 
 // True for built-in heap type names constructed via `T(args)` (Map/Array/...).
 XR_FUNC bool xr_is_construct_only_type_name(Parser *parser, const char *name);
-XR_FUNC XrTypeRef *xr_parse_type_name_ref(Parser *parser, const char *name);
-XR_FUNC XrTypeRef *xr_parse_generic_type_name_ref(Parser *parser, const char *name,
-                                                  XrTypeRef **args, int arg_count);
 
 /* Parse one or more interface constraints separated by '&', e.g.
  *   T: Comparable

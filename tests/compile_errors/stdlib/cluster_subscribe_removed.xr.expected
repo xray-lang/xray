@@ -1,2 +1,2 @@
---> 4:13
-stdlib module 'cluster' has no member 'subscribe'
+--> 4:13 E0503
+the module exports nothing with the name `subscribe`

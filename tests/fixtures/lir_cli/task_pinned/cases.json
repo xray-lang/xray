@@ -5,7 +5,7 @@
     "stderr": ""
   },
   "callable_required": {
-    "source_error": ":15:7: error: GO target needs a pinned thread: `work` -> `call` calls a pinned callable; start the task with go(pinned)"
+    "source_error": ":15:7: error: this task needs a thread of its own: `work` -> `call` calls a pinned function value; start it with go(pinned)"
   },
   "cfn_callback": {
     "source_error": ":2:16: error: CFn callbacks cannot require a pinned thread"
@@ -22,7 +22,7 @@
     "stderr": ""
   },
   "root_state": {
-    "source_error": ":9:7: error: GO target requires the current instance root execution"
+    "source_error": ":9:7: error: `go` cannot start a function that uses module variables only the main program may use"
   },
   "weaken": {
     "source_error": ":7:12: error: a pinned function value requires a pinned or main function type"

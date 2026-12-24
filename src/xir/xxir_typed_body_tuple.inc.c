@@ -66,14 +66,14 @@ XR_FUNC XrXirStatus xr_xir_typed_tuple_field_type(const XrXirTypes *types,XrXirT
     XrCompileRequestControl *control,XrXirType *out,const char **reason) {
     XrXirTypedTupleView view={0};if(!out)return XR_XIR_BAD_STRUCTURE;
     XrXirStatus status=xr_xir_typed_tuple_view(types,type,control,&view,reason);if(status!=XR_XIR_OK)return status;
-    if(field>=view.count)return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple field index exceeds its ordered arity");
+    if(field>=view.count)return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"the Tuple has no field at this position");
     *out=view.fields[field].type;return XR_XIR_OK;
 }
 XR_FUNC XrXirStatus xr_xir_typed_tuple_arity(const XrXirTypes *types,XrXirType type,uint32_t count,
     XrCompileRequestControl *control,const char **reason) {
     XrXirTypedTupleView view={0};XrXirStatus status=xr_xir_typed_tuple_view(types,type,control,&view,reason);
     if(status!=XR_XIR_OK)return status;
-    return view.count==count?XR_XIR_OK:body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple requires its exact ordered arity");
+    return view.count==count?XR_XIR_OK:body_tuple_failure(reason,XR_XIR_BAD_TYPE,"E0352: the tuple type here has another number of elements");
 }
 XR_FUNC bool xr_xir_typed_body_tuple_info(const XrXirTypedBody *body,XrXirTypedTupleShape shape,XrXirTypedTupleInfo *out) {
     if(!body||body->ended||shape.owner!=body||shape.index>=body->tuples.count||!out)return false;
@@ -138,7 +138,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_tuple_context(XrXirTypedBody *body,const X
     if(input->from_type){
         status=xr_xir_typed_tuple_view(body->types,input->type,control,&view,reason);if(status!=XR_XIR_OK)return status;
         if(input->count!=UINT32_MAX&&input->count!=view.count)
-            return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple literal requires an exact ordered arity context");
+            return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"E0352: the tuple has another number of elements than the type here");
         count=view.count;
     }
     else if(count&&!input->fields)return XR_XIR_BAD_STRUCTURE;
@@ -185,7 +185,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_tuple_context_slice(XrXirTypedBody *body,X
 XR_FUNC XrXirStatus xr_xir_typed_body_tuple_arity(const XrXirTypedBody *body,XrXirTypedTupleShape shape,uint32_t count,const char **reason) {
     XrXirTypedTupleInfo tuple={0};
     if(!xr_xir_typed_body_tuple_info(body,shape,&tuple))return XR_XIR_BAD_STRUCTURE;
-    return tuple.count==count?XR_XIR_OK:body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple requires its exact ordered arity");
+    return tuple.count==count?XR_XIR_OK:body_tuple_failure(reason,XR_XIR_BAD_TYPE,"E0352: the tuple type here has another number of elements");
 }
 static XrXirStatus body_tuple_origin(const XrXirTypedBody *body,XrXirTypedBodyScope scope,XrXirTypedBodyOrigin origin) {
     if(scope.owner!=body||scope.index>=body->scopes.count)return XR_XIR_BAD_STRUCTURE;
@@ -199,14 +199,14 @@ XR_FUNC XrXirStatus xr_xir_typed_body_tuple_construct(XrXirTypedBody *body,const
     XrXirTypedTupleInfo tuple={0};
     if(!xr_xir_typed_body_tuple_info(body,input->shape,&tuple)||(input->count&&!input->values)||
         body_tuple_origin(body,input->scope,input->origin)!=XR_XIR_OK)return XR_XIR_BAD_STRUCTURE;
-    if(tuple.count!=input->count)return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple literal requires an exact ordered arity context");
+    if(tuple.count!=input->count)return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"E0352: the tuple has another number of elements than the type here");
     HirBodyTupleContext *context=NULL;
     if(input->context.owner) {
         if(input->context.owner!=body||input->context.index>=body->tuple_contexts.count)return XR_XIR_BAD_STRUCTURE;
         context=&((HirBodyTupleContext *)body->tuple_contexts.items)[input->context.index];
         if(input->context_offset>context->count||input->count>context->count-input->context_offset||
             (context->kind==XR_XIR_TYPED_TUPLE_EXACT&&input->count!=context->count-input->context_offset))
-            return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple literal requires an exact ordered arity context");
+            return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"E0352: the tuple has another number of elements than the type here");
     }
     XrXirStatus status=body_poll(control);
     for(uint32_t p=0;status==XR_XIR_OK&&p<tuple.count;++p) {
@@ -247,7 +247,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_tuple_field(XrXirTypedBody *body,const XrX
     XrXirTypedTupleInfo tuple={0};
     if(!xr_xir_typed_body_tuple_info(body,input->shape,&tuple)||tuple.type!=input->receiver_type||input->receiver==UINT32_MAX||
         body_tuple_origin(body,input->scope,input->origin)!=XR_XIR_OK)return XR_XIR_BAD_STRUCTURE;
-    if(input->field>=tuple.count)return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"Tuple field index exceeds its ordered arity");
+    if(input->field>=tuple.count)return body_tuple_failure(reason,XR_XIR_BAD_TYPE,"the Tuple has no field at this position");
     XrXirTypedBodyInput typed={.origin=input->origin,.rule=XR_XIR_TYPED_BODY_PROJECTION,.source=tuple.type,.target=tuple.fields[input->field].type};
     XrXirTypedBodyUse use={0};XrXirStatus status=xr_xir_typed_body_check(body,body->types,&typed,control,&use,reason);if(status!=XR_XIR_OK)return status;
     HirBodyUse *row=&body->uses[use.index];row->tuple=input->shape;row->action.operation=XR_XIR_TUPLE_FIELD;

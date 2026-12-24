@@ -98,13 +98,13 @@ def main() -> None:
     native = run("module_enum_wrong_type_build",
                  [str(binary), "build", "--native", str(wrong_type), "-o", str(wrong_output)], 1)
     assert vm.stdout == native.stdout == b"" and vm.stderr == native.stderr
-    assert b"expression cannot satisfy its declared type" in vm.stderr, vm.stderr
+    assert b"E0352: this value has another type than this place needs" in vm.stderr, vm.stderr
     assert not wrong_output.exists()
 
     for name, diagnostic in (
-        ("module_state_scalar_enum_wrong_type", b"expression cannot satisfy its declared type"),
-        ("module_initializer_enum_error_wrong_type", b"expression cannot satisfy its declared type"),
-        ("module_state_byte_sender_worker", b"GO target requires the current instance root execution"),
+        ("module_state_scalar_enum_wrong_type", b"E0352: this value has another type than this place needs"),
+        ("module_initializer_enum_error_wrong_type", b"E0352: this value has another type than this place needs"),
+        ("module_state_byte_sender_worker", b"`go` cannot start a function that uses module variables only the main program may use"),
     ):
         source = fixtures / (name + ".xr")
         executable = work / (name + (".exe" if os.name == "nt" else ""))
@@ -156,7 +156,7 @@ def main() -> None:
         if mode == "build":
             argv += ["-o", str(executable)]
         refused = run("module_cycle-" + mode, argv, 1)
-        assert refused.stdout == b"" and b"module graph ordering failed" in refused.stderr, (
+        assert refused.stdout == b"" and b"E0504: circular dependency: " in refused.stderr, (
             mode, refused.stdout, refused.stderr
         )
         assert not executable.exists()

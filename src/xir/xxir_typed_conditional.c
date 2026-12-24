@@ -24,7 +24,7 @@ XR_FUNC XrXirStatus xr_xir_typed_conditional_check(const XrXirTypedConversionCon
             xr_xir_integer_signed(yes)==xr_xir_integer_signed(no)) {
             if(xr_xir_integer_bits(no)>xr_xir_integer_bits(yes))common=no;
         } else {
-            if(reason)*reason="conditional requires a common admitted type";
+            if(reason)*reason="both branches need one type";
             return XR_XIR_BAD_TYPE;
         }
     }

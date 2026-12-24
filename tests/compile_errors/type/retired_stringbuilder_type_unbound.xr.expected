@@ -1,3 +1,2 @@
---> 0:1 E0365
-misplaced 1:22
-undefined type 'StringBuilder'
+--> 1:22 E0351
+there is no type with this name here: `StringBuilder`

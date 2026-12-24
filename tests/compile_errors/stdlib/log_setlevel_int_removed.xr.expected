@@ -1,2 +1,2 @@
---> 3:14
-parameter type 'LogLevel'
+--> 3:14 E0352
+this value has another type than this place needs

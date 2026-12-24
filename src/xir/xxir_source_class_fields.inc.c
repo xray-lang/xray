@@ -28,7 +28,7 @@ static bool source_class_parent_open(SourceContext *ctx,SourceName *symbol,const
             return source_fail(ctx,symbol->node,XR_XIR_BUDGET,"class name size exhausted");
         return source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,message);
     }
-    const char *reason=base->kind!=XR_XIR_NOMINAL_CLASS?"a class can only extend another class":
+    const char *reason=base->kind!=XR_XIR_NOMINAL_CLASS?"E0350: a class can only extend another class":
         base->native.native_id?"a class of the runtime cannot be extended":
         base->parameter_count?"a generic class cannot be extended yet":
         base->flags&XR_XIR_NOMINAL_SENDABLE?"a Sendable class cannot be extended yet":NULL;
@@ -42,7 +42,9 @@ static SourceName *source_class_parent(SourceContext *ctx,SourceName *symbol,Sou
         if(module && module->kind==SOURCE_MODULE)parent=imported_declaration(ctx,module,syntax->super_name);
     } else parent=source_nominal_name(ctx,syntax->super_name);
     if(!parent || parent->kind!=SOURCE_NOMINAL || parent->index>=ctx->nominals.count) {
-        source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,"parent requires an actual visible class declaration");return NULL;
+        char message[256];
+        snprintf(message,sizeof(message),"E0351: there is no class with this name here to extend: `%.80s`",syntax->super_name);
+        source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,message);return NULL;
     }
     const XrXirNominalDeclaration *base=&ctx->nominals.declarations[parent->index];
     return source_class_parent_open(ctx,symbol,base)?parent:NULL;
@@ -54,9 +56,11 @@ static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) 
         if(source_item(ctx, node) != XR_HIR_DEF_FIELD)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"field declaration is missing");
         SourceFieldDeclForm field = source_field_decl_form(ctx, node);
         if(!field.field_type || field.is_static || field.is_final || field.is_flexible || field.is_weak)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"stored field contract is not admitted");
-        if(!source_type(ctx,field.field_type,&build->types[f]) || build->types[f]==XR_XIR_UNIT)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"field requires an admitted value type");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this form of field declaration is not supported");
+        if(!source_stored_type(ctx,field.field_type,&build->types[f]) || build->types[f]==XR_XIR_UNIT)
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field cannot have this type");
+        if(source_type_holds_pointer(ctx,build->types[f]))
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a field that holds a pointer is not supported yet");
         const XrXirNominalDeclaration *record=&ctx->nominals.declarations[symbol->index];
         build->fields[f]=(XrXirNominalField){{field.name,(uint32_t)source_text_size(ctx,field.name)},build->types[f],
             (field.is_private?XR_XIR_FIELD_PRIVATE:0)|(field.is_protected?XR_XIR_FIELD_PROTECTED:0)|
@@ -66,7 +70,7 @@ static bool source_field_build_rows(SourceContext *ctx,SourceFieldBuild *build) 
             if(build->fields[f].name.length==build->fields[prior].name.length &&
                 source_span_same(ctx,node,field.name,build->fields[prior].name.bytes,
                     build->fields[prior].name.length))
-                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a derived field cannot hide an inherited member");
+                return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0374: a derived field cannot hide an inherited member");
         SourceName member={0};member.name=source_owned_text(ctx,field.name);member.node=node;
         if(!member.name)return false;
         member.type=build->types[f];member.mutable=(build->fields[f].flags&XR_XIR_FIELD_MUTABLE)!=0;

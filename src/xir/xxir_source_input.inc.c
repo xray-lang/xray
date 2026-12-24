@@ -88,13 +88,30 @@ static void source_input_nul(SourceContext *ctx,const char *path,size_t line,siz
     ctx->diagnostic.line=(int)line;ctx->diagnostic.column=(int)column;
     if(failure)*failure=(XrXirSourceFailure){.path=owned_path,.origin=XR_XIR_SOURCE_DIAGNOSTIC_INPUT};
 }
+static const XrModuleSourceDiagnostic *source_syntax_failure(const SourceContext *ctx) {
+    return ctx->graph && ctx->graph->source_diagnostic_count ? ctx->graph->source_diagnostics : NULL;
+}
 static bool source_graph_fail(SourceContext *ctx,XrModuleStatus status,const char *message) {
-    const XrModuleSourceDiagnostic *parse=ctx->graph?&ctx->graph->source_diagnostic:NULL;
-    source_module_fail(ctx,NULL,status,parse&&parse->present&&parse->message[0]?parse->message:message);
-    if(parse&&parse->present) {
+    const XrModuleSourceDiagnostic *parse=source_syntax_failure(ctx);
+    source_module_fail(ctx,NULL,status,parse&&parse->message[0]?parse->message:message);
+    if(parse) {
         ctx->diagnostic.module=parse->module;ctx->diagnostic.line=parse->line;ctx->diagnostic.column=parse->column;
     }
     return false;
+}
+/* The parser goes on after a mistake by itself, so one reading has them all. */
+static void source_syntax_collect(SourceContext *ctx) {
+    XrXirSourceDiagnostic last=ctx->diagnostic;
+    for(uint32_t i=0;ctx->mistakes && ctx->graph && i<ctx->graph->source_diagnostic_count;++i) {
+        const XrModuleSourceDiagnostic *row=&ctx->graph->source_diagnostics[i];
+        XrXirSourceFailure single={.has_utf16_position=row->has_utf16_position,
+            .utf16_line=row->utf16_position.line,.utf16_column=row->utf16_position.column};
+        ctx->diagnostic.module=row->module;ctx->diagnostic.line=row->line;ctx->diagnostic.column=row->column;
+        _Static_assert(sizeof(row->message)==sizeof(ctx->diagnostic.message),"one length for every message");
+        memcpy(ctx->diagnostic.message,row->message,sizeof(row->message));
+        if(!source_mistake_record(ctx,ctx->mistakes,&single)) return;
+    }
+    ctx->diagnostic=last;
 }
 static bool source_include_corpus(SourceContext *ctx, SourceInput input, char **error) {
     for (size_t i = 0; i < input.included_count; ++i) {
@@ -117,7 +134,9 @@ static bool source_include_corpus(SourceContext *ctx, SourceInput input, char **
     }
     return true;
 }
-static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceInput input,
+/* One construction of the program, up to its first failure or, with `mistakes`,
+ * past the ones that it can go on after. */
+static XrXirStatus source_check_once(const XrXirSourceRequest *request, SourceInput input, SourceMistakes *mistakes,
     XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
     const SourceInstanceOperation *instances=input.instances;
     const SourceComptimeInstancesOperation *comptime_instances=input.comptime_instances;
@@ -148,6 +167,7 @@ static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceI
     ctx.target = request->target;
     ctx.native_package = input.native_package;
     ctx.compile = *request->context;
+    ctx.mistakes = mistakes;
     ctx.request = xr_compile_session_request(request->session);
     if (!source_request_poll(&ctx, NULL)) goto done;
     ctx.semantic_output=input.capture ? &input.capture->semantic : NULL;
@@ -231,7 +251,7 @@ static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceI
     if (!source_library_open(&ctx)) goto done;
     module_status = xr_compile_module_graph_topological_sort(ctx.graph);
     if (module_status != XR_MODULE_OK) {
-        source_module_fail(&ctx, NULL, module_status, "module graph ordering failed"); goto done;
+        source_module_fail(&ctx, NULL, module_status, ctx.graph->cycle_desc ? ctx.graph->cycle_desc : "module graph ordering failed"); goto done;
     }
     if (ctx.graph->has_cycle || ctx.graph->entry_index < 0) {
         source_fail(&ctx, NULL, XR_XIR_BAD_STRUCTURE, error ? error : "module graph is not an acyclic source closure"); goto done;
@@ -248,6 +268,7 @@ static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceI
         if (ctx.diagnostic.status == XR_XIR_OK) source_check_instance_alignments(&ctx, result.checked);
     }
 done:
+    source_mistake_last(&ctx);
     /* A comptime receiver has already copied the complete final query from its
      * own construction. The original context publishes only its own result. */
     if (input.validation_only) {
@@ -271,13 +292,14 @@ done:
                     capture->canonical, count, capture->dependencies, capture->inputs);
         }
     }
-    const XrModuleSourceDiagnostic *parse=ctx.graph?&ctx.graph->source_diagnostic:NULL;
-    if (failure && (semantic_started||(parse&&parse->present)) && ctx.diagnostic.status != XR_XIR_OK &&
+    const XrModuleSourceDiagnostic *parse=source_syntax_failure(&ctx);
+    if (failure && (semantic_started||parse) && ctx.diagnostic.status != XR_XIR_OK &&
         ctx.diagnostic.line > 0 && ctx.graph &&
         ctx.diagnostic.module < (uint32_t)ctx.graph->spec_count) {
         XrModuleSpec *module = &ctx.graph->specs[ctx.diagnostic.module];
         XrXirSourceFailure owned={.path=module->source_path};
-        if(parse&&parse->present) {
+        if(parse) {
+            source_syntax_collect(&ctx);
             owned.origin=parse->origin==XR_MODULE_DIAGNOSTIC_INPUT?XR_XIR_SOURCE_DIAGNOSTIC_INPUT:XR_XIR_SOURCE_DIAGNOSTIC_PARSE;owned.has_utf16_position=parse->has_utf16_position;
             if(parse->has_utf16_position){owned.utf16_line=parse->utf16_position.line;owned.utf16_column=parse->utf16_position.column;}
         }
@@ -324,6 +346,56 @@ done:
     } else xr_xir_compile_source_result_free(&result);
     if (diagnostic) *diagnostic = ctx.diagnostic;
     return ctx.diagnostic.status;
+}
+
+/* A question about one text, or about a part of the program, ends at the first failure. */
+static bool source_check_collects(const SourceInput *input, const XrXirSourceFailure *failure) {
+    return failure && !input->instances && !input->comptime_instances && !input->type_query && !input->history &&
+        !input->self && !input->interactive;
+}
+/* The request is over, whatever the program is like. A limit of the program is
+ * not among these: what was found before it stays the answer. */
+static bool source_request_ended(XrXirStatus status) {
+    return status == XR_XIR_OUT_OF_MEMORY || status == XR_XIR_CANCELLED || status == XR_XIR_DEADLINE ||
+        status == XR_XIR_CLOCK_FAILURE;
+}
+/* A program with mistakes is constructed again without them until nothing new
+ * comes up. The first failure stays the answer; the report has them all. */
+static XrXirStatus source_check_input(const XrXirSourceRequest *request, SourceInput input,
+    XrXirSourceResult *output, XrXirSourceDiagnostic *diagnostic, XrXirSourceFailure *failure) {
+    SourceMistakes mistakes = {0};
+    XrXirStatus status = source_check_once(request, input, source_check_collects(&input, failure) ? &mistakes : NULL,
+        output, diagnostic, failure);
+    input.capture = NULL;
+    input.entry_sha256 = NULL;
+    input.module_interface = NULL;
+    input.binding_readers = NULL;
+    for (uint32_t c = 1; mistakes.again && c < SOURCE_MISTAKE_CONSTRUCTIONS; ++c) {
+        XrXirSourceResult unused = {0};
+        XrXirSourceFailure repeated = {0};
+        XrXirSourceDiagnostic last = {0};
+        mistakes.again = false;
+        const XrXirStatus next = source_check_once(request, input, &mistakes, &unused, &last, &repeated);
+        xr_xir_compile_source_result_free(&unused);
+        if (source_request_ended(next)) {
+            xr_xir_compile_source_failure_free(failure);
+            *failure = repeated;
+            if (diagnostic) *diagnostic = last;
+            source_mistakes_free(&mistakes);
+            return next;
+        }
+        xr_xir_compile_source_failure_free(&repeated);
+        if (next == XR_XIR_OK || !source_mistake_status(next)) break;
+    }
+    if (status != XR_XIR_OK && mistakes.report) {
+        xr_frontend_report_sort(mistakes.report);
+        xr_frontend_report_seal(mistakes.report, false);
+        xr_frontend_report_free(failure->report);
+        failure->report = mistakes.report;
+        mistakes.report = NULL;
+    }
+    source_mistakes_free(&mistakes);
+    return status;
 }
 
 XrXirStatus xr_xir_compile_source_check(const XrXirSourceRequest *request,

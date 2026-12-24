@@ -1,3 +1,2 @@
---> 14:1 E0356
-misplaced 14:19
-not assignable to parameter type
+--> 14:19 E0352
+the function takes a different number of parameters than this place gives it

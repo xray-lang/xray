@@ -87,7 +87,7 @@ XR_FUNC XrXirStatus xr_xir_typed_literal_check(const XrXirTypes *types,const XrX
         uint64_t limit=sign?(UINT64_C(1)<<(width-1))-(input->negative?0:1):
             (width==64?UINT64_MAX:(UINT64_C(1)<<width)-1);
         if(input->magnitude>limit || (!sign && input->negative && input->magnitude))
-            return literal_failure(reason,XR_XIR_BAD_TYPE,"integer literal is outside its contextual type");
+            return literal_failure(reason,XR_XIR_BAD_TYPE,"E0352: this number does not fit the type it must have here");
         literal.bits=input->negative?UINT64_C(0)-input->magnitude:input->magnitude;
     }
     status=literal_poll(control,reason);if(status!=XR_XIR_OK)return status;

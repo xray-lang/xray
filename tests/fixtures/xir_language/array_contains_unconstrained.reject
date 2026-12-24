@@ -1,1 +1,1 @@
-type argument does not prove the declared constraint
+E0358: this type argument does not satisfy the constraint of its parameter

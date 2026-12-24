@@ -11,7 +11,7 @@ static bool source_pattern_array(SourceContext *ctx,SourceNode *node,XrXirType t
     SourceMatchPattern *out,uint32_t depth) {
     SourcePatternArrayForm array = source_pattern_array_form(ctx, node);
     if (!xr_xir_type_is_array(&ctx->types,type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Array pattern requires an exact Array type");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"an array pattern needs an array");
     if (array.count<0 || (array.count && !array.patterns) ||
         (!array.has_rest && (array.rest_name || array.rest_binding)) ||
         (array.rest_name && (!array.rest_binding || !source_is_name(array.rest_binding))))

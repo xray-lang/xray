@@ -50,10 +50,11 @@ static bool source_iteration_factory(SourceContext *ctx,SourceNode *node,
         XrXirType receiver_type=xr_xir_type_is_cell(&ctx->types,receiver.type) ?
             xr_xir_cell_element(&ctx->types,receiver.type) : receiver.type;
         SourceName *method=source_method_find(ctx,receiver_type,"iterator");
-        if(!method) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"for-in requires an iterator method returning Iterator");
+        if(!method) return source_fail(ctx,source_for_in_stmt_form(ctx, node).collection,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(&ctx->types,receiver_type) ?
+            XR_XIR_MAY_BE_NULL : "E0323: `for` cannot go through a value of this type");
         if(!source_method_call(ctx,call,receiver,NULL,method,iterator)) return false;
     }
     const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,iterator->type);
     return (type && type->kind==XR_XIR_TYPE_ITERATOR) ||
-        source_fail(ctx,node,XR_XIR_BAD_TYPE,"iterator method must return the canonical Iterator type");
+        source_fail(ctx,node,XR_XIR_BAD_TYPE,"an iterator method must return an Iterator");
 }

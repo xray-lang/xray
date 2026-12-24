@@ -1,2 +1,2 @@
---> 5:11 E0354
-string has no member 'nonexistent'
+--> 5:11 E0380
+a string has no such member

@@ -66,27 +66,28 @@ def main():
             assert vm == (b"", diagnostic) and not output.exists()
 
         reject("relative", b'import "./path/posix" as posix\nprint(posix.sep)\n',
-               b"error: module not found\n")
+               f"{root / 'relative.xr'}:1:1: error: E0501: module './path/posix' not found\n".encode())
         reject("traversal", b'import "std/path/../path/posix" as posix\nprint(posix.sep)\n',
-               b"error: module graph build failed\n")
+               f"{root / 'traversal.xr'}:1:1: error: E0502: module 'std/path/../path/posix' cannot be imported from here\n".encode())
         reject("mismatch", b'import "std/path/posix" as foreign\nimport path\nprint(path.basename(foreign.from("/tmp/x")))\n',
-               f"{root / 'mismatch.xr'}:3:29: error: expression cannot satisfy its declared type\n".encode())
+               f"{root / 'mismatch.xr'}:3:29: error: E0352: this value has another type than this place needs\n".encode())
         reject("private", b'import { LogicalPath } from "std/path/logical"\nprint(LogicalPath("bad").toString())\n',
-               f"{root / 'private.xr'}:2:7: error: constructor arity or authority mismatch\n".encode())
+               f"{root / 'private.xr'}:2:7: error: E0377: this constructor is private to its class\n".encode())
         reject("logical-type", b'import path\nimport "std/path/logical" as logical\nprint(path.basename(logical.from("x")!))\n',
-               f"{root / 'logical-type.xr'}:3:38: error: expression cannot satisfy its declared type\n".encode())
+               f"{root / 'logical-type.xr'}:3:38: error: E0352: this value has another type than this place needs\n".encode())
 
         # Resolve the implicit JSON owners as well as their relative imports.
         for name in ("public_nullable_parse_merge", "public_path_edit", "public_require_path"):
             fixture = fixtures.parent / "json_scalar" / (name + ".xr")
             verify(name, empty, fixture, fixture.with_suffix(".out").read_bytes())
         # Embedding a dependency must not grant direct import authority.
-        for name, message in (("missing", b"module not found"), ("private_types", b"module graph build failed")):
+        for name, message in (("missing", "E0501: module 'std/path/missing_embedded_test' not found"),
+                              ("private_types", "E0502: module 'std/json/types' cannot be imported from here")):
             source = fixtures / (name + ".xr")
             rejected = root / (name + suffix)
             vm = run(empty, [binary, "run", source], 1)
             assert run(empty, [binary, "build", source, "-o", rejected], 1) == vm
-            assert vm == (b"", b"error: " + message + b"\n") and not rejected.exists()
+            assert vm == (b"", f"{source}:1:1: error: {message}\n".encode()) and not rejected.exists()
 
 
 if __name__ == "__main__":

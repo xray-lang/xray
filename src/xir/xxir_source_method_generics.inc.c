@@ -79,7 +79,7 @@ static bool source_method_instantiation(SourceContext *ctx, SourceNode *node, ui
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "method enclosing parameter identity mismatch");
     uint32_t own = generic->parameter_count - prefix;
     if (arguments->count != own || (own && !arguments->refs))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"method requires its exact explicit type arguments");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0357: this method takes another number of type arguments");
     XrXirType *types = generic->parameter_count ? source_alloc(ctx,generic->parameter_count,sizeof(*types)) : NULL;
     if (generic->parameter_count && !types) return false;
     if (prefix && !source_copy_bytes(ctx, node, types, enclosing.types, prefix * sizeof(*types))) return false;

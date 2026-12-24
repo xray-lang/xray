@@ -1,3 +1,3 @@
---> 30:1 E0358
+--> 30:9 E0358
 misplaced 30:14
-Type 'Thing' does not satisfy constraint 'Hashable' for type parameter 'T'
+this type argument does not satisfy the constraint of its parameter

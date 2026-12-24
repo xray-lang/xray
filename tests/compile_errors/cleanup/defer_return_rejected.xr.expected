@@ -1,2 +1,2 @@
---> 2:1 E0395
-a defer body cannot return from its owning function
+--> 2:13 E0395
+defer cannot return from its owning function

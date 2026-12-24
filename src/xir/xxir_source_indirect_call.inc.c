@@ -8,7 +8,8 @@
  */
 static bool source_indirect_call(SourceContext *ctx,SourceNode *node,SourceValue callee,SourceValue *value) {
     const XrXirTypeNode *found=xr_xir_callable_signature(&ctx->types,callee.type);
-    if (!found) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"indirect call requires its declared signature");
+    if (!found) return source_fail(ctx,node,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(&ctx->types,callee.type) ?
+        XR_XIR_MAY_BE_NULL : "E0354: only a function can be called");
     XrXirTypeNode signature=*found;uint32_t count=signature.parameter_count;
     XrXirType *parameters=count ? source_alloc(ctx,count,sizeof(*parameters)) : NULL;
     SourceValue *arguments=count ? source_recipe_storage(ctx,count,sizeof(*arguments)) : NULL;
@@ -46,7 +47,7 @@ static bool source_indirect_call(SourceContext *ctx,SourceNode *node,SourceValue
         }
         plan.substitution=(SourceSubstitution){types,generics};plan.prefix=plan.substitution;
     } else if(supplied!=(plan.rest_count?count-1:count))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"indirect call requires its declared signature");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: the arguments do not fit the signature of this function value");
     if(plan.rest_count&&syntax.arg_count) {
         plan.values=source_recipe_storage(ctx,(uint32_t)syntax.arg_count,sizeof(*plan.values));
         if(!plan.values)return false;

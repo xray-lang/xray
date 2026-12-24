@@ -92,7 +92,10 @@ EXCLUDED_SUBTREES = ("tests/fuzz/corpus",)
 # Cases a test driver copies beside a module it writes at run time. Their
 # relative imports resolve only in that working directory, and the driver fails
 # when one does not. An entry with no such import left is stale, and fails.
+# So is one that is refused because the file is missing.
 COMPOSED_CASES = (
+    "tests/compile_errors/module/quoted_path_checked.xr",
+    "tests/compile_errors/several/imports.xr",
     "tests/fixtures/lir_catalog_root/derived_class_forwarder",
     "tests/fixtures/lir_cli/json_scalar",
     "tests/fixtures/xir_library_strings",
@@ -390,7 +393,7 @@ def main(argv: list[str]) -> int:
     dangling = remaining
     stale = [entry for entry in COMPOSED_CASES if entry not in used]
     if stale:
-        red("FAIL: COMPOSED_CASES entries without a run-time import:")
+        red("FAIL: COMPOSED_CASES entries without a missing file:")
         for entry in stale:
             print(f"  {entry}")
         failed = True

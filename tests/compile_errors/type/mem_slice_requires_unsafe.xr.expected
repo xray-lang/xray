@@ -1,3 +1,2 @@
---> 4:1 E0354
-misplaced 4:20
-mem.slice<T>() must be inside an unsafe block
+--> 4:20 E0503
+the module exports nothing with the name `slice`

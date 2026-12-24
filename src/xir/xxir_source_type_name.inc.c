@@ -51,9 +51,9 @@ static bool source_type_name_collect(SourceContext *ctx, SourceNode *node, XrXir
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth > 32) return source_fail(ctx, node, XR_XIR_BUDGET, "type name nesting exhausted");
     if (type == XR_XIR_ERROR)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Error type name is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "`typeName` does not take a value of the general error type");
     if ((uint32_t) type >= XR_XIR_TYPE_PARAMETER_BASE && (uint32_t) type < XR_XIR_TYPE_PARAMETER_LIMIT)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "generic type name is not admitted");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "`typeName` does not take a value whose type is a type parameter");
     const char *scalar = source_scalar_type_name(type);
     if (scalar) { source_type_name_append(name, scalar, strlen(scalar)); return true; }
     const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, type);
@@ -169,7 +169,7 @@ static bool source_type_name_collect(SourceContext *ctx, SourceNode *node, XrXir
         }
         return true;
     }
-    default: return source_fail(ctx, node, XR_XIR_BAD_TYPE, "typeName operand has no admitted type name");
+    default: return source_fail(ctx, node, XR_XIR_BAD_TYPE, "`typeName` does not take a value of this type");
     }
 }
 static bool source_type_name_literal(SourceContext *ctx, SourceNode *node, XrXirType type, SourceValue *value) {

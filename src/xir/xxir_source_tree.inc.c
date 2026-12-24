@@ -147,6 +147,7 @@ static bool source_tree_open(SourceContext *ctx) {
     tree->tree = built;
     tree->view = *xr_hir_tree_view(built);
     ctx->tree = tree;
+    if (!source_mistakes_apply(ctx)) return false;
     return source_tree_fill(ctx, tree);
 }
 /* The program of a module, or what a stage reads of it. A checked module has none. */

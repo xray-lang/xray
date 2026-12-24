@@ -1,2 +1,2 @@
---> 7:1 E0353
-Cannot pass 'values' to both ref parameter 1 and ref parameter 2
+--> 7:29 E0382
+ref arguments of one call must not alias

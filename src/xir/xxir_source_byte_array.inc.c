@@ -18,13 +18,13 @@ static bool source_byte_array_call(SourceContext *ctx,SourceNode *node,
     XrXirType parameters[2]={XR_XIR_I64,XR_XIR_I64},view_type=XR_XIR_UNIT;
     if (!source_value_place(ctx,source_member_access_form(ctx, source_call_expr_form(ctx, node).callee).object,&root)) return false;
     if (!xr_xir_type_is_array(&ctx->types,root.type) || xr_xir_array_element(&ctx->types,root.type)!=XR_XIR_U8)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"byte bulk methods require an exact writable Array<u8>");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this method needs an Array<u8> that can be written");
     if (!repeat) {
         if (!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_SLICE,.element=XR_XIR_U8},&view_type))return false;
         parameters[0]=view_type;
     }
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=count,.maximum=count,
-        .values=args,.supplied=&supplied,.diagnostic="byte bulk method requires its exact declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY}))return false;
+        .values=args,.supplied=&supplied,.diagnostic="E0355: this method does not take these arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY}))return false;
     if (!repeat) {
         SourceValue zero,borrow[3],temporary,snapshot;
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero))return false;

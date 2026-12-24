@@ -1,0 +1,5 @@
+fn broken(a: i64 -> i64 { return a }
+const fine = 1
+fn again() { var = 3 }
+class Half { value i64 }
+print(fine + "a")

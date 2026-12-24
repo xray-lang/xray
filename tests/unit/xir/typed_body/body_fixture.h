@@ -17,8 +17,8 @@ static const char body_handlers[]=
 static const char body_handlers_expected[]="420\n12\n31\n23\n5\n12\n7\n5\n41\n2\n51\n62\n";
 static const char body_handler_bad_type[]="fn bad(){try{}catch panic(p){const value:i64=p}}\nbad()\n";
 static const char body_handler_bad_name[]="enum E{Bad{value:i64}}\nfn bad(){try{}catch(E.Bad{value}){print(missing)}}\nbad()\n";
-static const char body_handler_bad_type_expected[]="9 1 46 expression cannot satisfy its declared type\n";
-static const char body_handler_bad_name_expected[]="9 2 41 name is not an initialized value\n";
+static const char body_handler_bad_type_expected[]="9 1 46 E0352: this value has another type than this place needs\n";
+static const char body_handler_bad_name_expected[]="9 2 41 E0351: there is no value with this name here\n";
 static const char body_generic_comptime[]=
     "fn make<T>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\nexport fn run()->i64{return make<i8>()+make<string>()-42}\n"
     "print(run())\n";
@@ -42,20 +42,20 @@ static const char body_callback_family[]="var calls:i64=0\nfn mark()->i64{calls=
 static const char body_callback_family_expected[]="1\n6\n2\n2\n3\n16\n4\n11\n12\n13\n5\n2\n6\n2\n7\ntrue\n8\ntrue\n8\n";
 typedef struct BodyRefusal {const char *name,*source,*output;} BodyRefusal;
 static const BodyRefusal body_refusals[]={
-{"annotation","var value:i64=\"bad\"\n","9 1 15 expression cannot satisfy its declared type\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"assignment","var value=1\nvalue=\"bad\"\n","9 2 1 expression cannot satisfy its declared type\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"immutable","const value=1\nvalue=2\n","9 2 1 assignment requires a mutable binding\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"annotation","var value:i64=\"bad\"\n","9 1 15 E0352: this value has another type than this place needs\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"assignment","var value=1\nvalue=\"bad\"\n","9 2 1 E0352: this value has another type than this place needs\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"immutable","const value=1\nvalue=2\n","9 2 1 E0353: only a `var` can be assigned to\r\nComplete body original Source and producer/result retirement PASS\r\n"},
 {"index-compound","var data=[1,2]\ndata[0]+=2\n","3 2 10 compound assignment only for variables or member access\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"index-key","var values=[1,2]\nvalues[\"bad\"]=3\n","9 2 8 expression cannot satisfy its declared type\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"index-value","var values=[1,2]\nvalues[0]=\"bad\"\n","9 2 11 expression cannot satisfy its declared type\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"read-access","fn take(value:i64){}\nvar value=1\ntake(ref value)\n","9 3 1 direct call arguments must use the declared READ contract\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"ref-access","fn bump(value:ref i64){value=2}\nvar value=1\nbump(value)\n","9 3 6 a ref parameter requires a ref argument\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"ref-alias","fn both(a:ref i64,b:ref i64){}\nvar value=1\nboth(ref value,ref value)\n","9 3 20 ref arguments of one call must not alias\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"ref-const","fn bump(value:ref i64){}\nconst value=1\nbump(ref value)\n","9 3 10 ref argument requires a mutable stored binding\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"callback-parameter","fn identity<T>(x:T)->T{return x}\nconst values=[1,2]\nconst result=values.map(identity(fn(x:string)->i64{return 1}))\n","9 3 25 a parameter of the function has another type than this place gives it\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"index-key","var values=[1,2]\nvalues[\"bad\"]=3\n","9 2 8 E0352: this value has another type than this place needs\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"index-value","var values=[1,2]\nvalues[0]=\"bad\"\n","9 2 11 E0352: this value has another type than this place needs\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"read-access","fn take(value:i64){}\nvar value=1\ntake(ref value)\n","9 3 1 E0356: this parameter only reads its argument: pass it without `ref` or `move`\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"ref-access","fn bump(value:ref i64){value=2}\nvar value=1\nbump(value)\n","9 3 6 E0356: a ref parameter requires a ref argument\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"ref-alias","fn both(a:ref i64,b:ref i64){}\nvar value=1\nboth(ref value,ref value)\n","9 3 20 E0382: ref arguments of one call must not alias\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"ref-const","fn bump(value:ref i64){}\nconst value=1\nbump(ref value)\n","9 3 10 E0356: a ref argument must be a `var`, or a field or element of one\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"callback-parameter","fn identity<T>(x:T)->T{return x}\nconst values=[1,2]\nconst result=values.map(identity(fn(x:string)->i64{return 1}))\n","9 3 25 E0352: a parameter of the function has another type than this place gives it\r\nComplete body original Source and producer/result retirement PASS\r\n"},
 {"callback-mode","fn add(acc:i64,x:i64)->i64{return acc+x}\nconst values=[1,2]\nconst result=values.reduce(add,0)\n","9 3 28 a parameter of the function must be declared 'move': this place hands the value over\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"callback-result","fn identity<T>(x:T)->T{return x}\nconst values=[1,2]\nconst result=values.filter(identity(fn(x:i64)->i64{return x}))\n","9 3 37 the function returns another type than this place needs\r\nComplete body original Source and producer/result retirement PASS\r\n"},
-{"callback-arity","fn identity<T>(x:T)->T{return x}\nconst values=[1,2]\nconst result=values.map(identity(fn()->i64{return 1}))\n","9 3 21 the function takes a different number of parameters than this place gives it\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"callback-result","fn identity<T>(x:T)->T{return x}\nconst values=[1,2]\nconst result=values.filter(identity(fn(x:i64)->i64{return x}))\n","9 3 37 E0352: the function returns another type than this place needs\r\nComplete body original Source and producer/result retirement PASS\r\n"},
+{"callback-arity","fn identity<T>(x:T)->T{return x}\nconst values=[1,2]\nconst result=values.map(identity(fn()->i64{return 1}))\n","9 3 21 E0352: the function takes a different number of parameters than this place gives it\r\nComplete body original Source and producer/result retirement PASS\r\n"},
 {"callback-noncallable","fn identity<T>(x:T)->T{return x}\nconst values=[1,2]\nconst result=values.map(identity(3))\n","9 3 21 a function is required here\r\nComplete body original Source and producer/result retirement PASS\r\n"}
 };
 #endif // BODY_FIXTURE_H

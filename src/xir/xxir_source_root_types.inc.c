@@ -27,7 +27,7 @@ static bool source_root_join_type(SourceContext *ctx, XrXirType left,
     const XrXirTypeNode *a = xr_xir_callable_signature(&ctx->types,left);
     const XrXirTypeNode *b = xr_xir_callable_signature(&ctx->types,right);
     if (!a || !b || a->result != b->result || a->parameter_count != b->parameter_count)
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"inferred callable flow requires exact nested identities");
+        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"the function values that meet here have different types");
     XrXirTypeNode joined = *a;
     if (!xr_xir_callable_flags_join(a->flags,b->flags,&joined.flags))
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"inferred callable flow has invalid bounds");
@@ -93,7 +93,7 @@ static bool source_root_group(SourceContext *ctx, uint32_t f, uint32_t i, bool *
     for (uint32_t a = first; a < op->args[1]; a += step) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK) || !source_root_copy_bound(ctx,f,body->operands[op->args[0] + a],common,changed))
             return source_fail(ctx,NULL,ctx->diagnostic.status == XR_XIR_OK ? XR_XIR_BAD_TYPE : ctx->diagnostic.status,
-                "joined callable input has no admitted normalization");
+                "the function values that meet here have different types");
     }
     XrXirType result = common;
     if (op->op == XR_XIR_ARRAY_NEW) {

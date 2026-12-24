@@ -26,10 +26,10 @@ XR_FUNC XrXirStatus xr_xir_typed_boolean_check(const XrXirTypes *types,const XrX
     }
     const char *message;
     switch(input->operation) {
-    case XR_XIR_TYPED_BOOLEAN_NOT:case XR_XIR_TYPED_BOOLEAN_AND:case XR_XIR_TYPED_BOOLEAN_OR:message="logical operand must be bool";break;
-    case XR_XIR_TYPED_BOOLEAN_CONDITIONAL:message="conditional requires bool";break;
-    case XR_XIR_TYPED_BOOLEAN_IF:message="if requires bool";break;
-    case XR_XIR_TYPED_BOOLEAN_LOOP:message="loop condition requires bool";break;
+    case XR_XIR_TYPED_BOOLEAN_NOT:case XR_XIR_TYPED_BOOLEAN_AND:case XR_XIR_TYPED_BOOLEAN_OR:message="`!`, `&&` and `||` only take bool values";break;
+    case XR_XIR_TYPED_BOOLEAN_CONDITIONAL:message="E0376: the condition of `?:` must be a bool";break;
+    case XR_XIR_TYPED_BOOLEAN_IF:message="E0376: the condition of `if` must be a bool";break;
+    case XR_XIR_TYPED_BOOLEAN_LOOP:message="E0376: the condition of a loop must be a bool";break;
     default:return boolean_failure(reason,XR_XIR_BAD_STRUCTURE,"unknown boolean operator");
     }
     if(input->operand!=XR_XIR_BOOL)return boolean_failure(reason,XR_XIR_BAD_TYPE,message);

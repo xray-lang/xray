@@ -1,2 +1,2 @@
 --> 6:18
-class this cannot escape before constructor completion
+`this` cannot be stored or passed on before the constructor has finished

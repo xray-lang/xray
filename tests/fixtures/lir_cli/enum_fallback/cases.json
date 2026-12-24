@@ -5,37 +5,37 @@
     "stderr": ""
   },
   "duplicate": {
-    "source_error": ":2:29: error: unreachable match arm is not admitted"
+    "source_error": ":2:29: error: this arm can never be reached: the arms before it take every value"
   },
   "guard": {
-    "source_error": ":2:41: error: unreachable match arm is not admitted"
+    "source_error": ":2:41: error: this arm can never be reached: the arms before it take every value"
   },
   "binding": {
-    "source_error": ":2:33: error: unreachable match arm is not admitted"
+    "source_error": ":2:33: error: this arm can never be reached: the arms before it take every value"
   },
   "variant": {
-    "source_error": ":2:41: error: unreachable match arm is not admitted"
+    "source_error": ":2:41: error: this arm can never be reached: the arms before it take every value"
   },
   "alternative": {
-    "source_error": ":2:0: error: unreachable match arm is not admitted"
+    "source_error": ":2:41: error: this arm can never be reached: the arms before it take every value"
   },
   "extra": {
-    "source_error": ":2:41: error: unreachable match arm is not admitted"
+    "source_error": ":2:41: error: this arm can never be reached: the arms before it take every value"
   },
   "tuple": {
-    "source_error": ":2:59: error: unreachable match arm is not admitted"
+    "source_error": ":2:59: error: this arm can never be reached: the arms before it take every value"
   },
   "boolean": {
-    "source_error": ":1:45: error: unreachable match arm is not admitted"
+    "source_error": ":1:45: error: this arm can never be reached: the arms before it take every value"
   },
   "name": {
-    "source_error": ":2:46: error: name is not an initialized value"
+    "source_error": ":2:46: error: E0351: there is no value with this name here: `missing`"
   },
   "type": {
-    "source_error": ":2:46: error: match arms need the same admitted type"
+    "source_error": ":2:46: error: the arms of a `match` that gives a value need one type"
   },
   "effect": {
-    "source_error": ":7:11: error: GO target requires the current instance root execution"
+    "source_error": ":7:11: error: `go` cannot start a function that uses module variables only the main program may use"
   },
   "consumed": {
     "source_error": ":5:5: error: E0396: 'n' used after move, on at least one path (moved at line 4)"

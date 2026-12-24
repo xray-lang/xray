@@ -229,7 +229,7 @@ def main() -> None:
             vm = run([binary, "run", source], vm_dir, private)
             rejected = native_dir / (f"{private}-rejected.exe" if os.name == "nt" else f"{private}-rejected")
             native = run([binary, "build", source, "-o", rejected], native_dir, private)
-            diagnostic = f"{source}:1:1: error: import requires an exported declaration\n".encode()
+            diagnostic = f"{source}:1:10: error: E0503: the module exports nothing with the name `{private}`\n".encode()
             assert vm == native == (1, b"", diagnostic), (vm, native, diagnostic)
             assert not rejected.exists(), rejected
 

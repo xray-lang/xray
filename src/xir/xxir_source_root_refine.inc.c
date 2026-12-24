@@ -317,7 +317,7 @@ static XrXirStatus source_root_refine(void *opaque, const XrXirEffects *effects,
         if (!source_root_captures(ctx,&again) || !source_root_cell_identities(ctx,effects,&again) ||
             !source_root_slots(ctx,&again)) goto failure;
         XrXirStatus status = xir_effects_construction_close(&ctx->compile,effects,ctx->request);
-        if (status != XR_XIR_OK) {source_fail(ctx,NULL,status,"callable conversion equations did not close"); goto failure;}
+        if (status != XR_XIR_OK) {source_fail(ctx,NULL,status,"the functions these values may call could not be determined"); goto failure;}
         if (again) *changed = true;
     }
     if (!source_effect_sync(ctx,effects,changed) || !source_root_query_sync(ctx)) goto failure;

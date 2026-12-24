@@ -130,7 +130,7 @@ static bool source_requirement_value(SourceContext *ctx, SourceNode *node,
     const XrXirTypeNode *expected = request->expected.present ? xr_xir_callable_signature(&ctx->types,request->expected.type) : NULL;
     if (expected && expected->flags & XR_XIR_CALLABLE_NO_SUSPEND) {
         if (!(callable.flags & XR_XIR_CALLABLE_NO_SUSPEND))
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"qualified reference requires an explicit requirement promise");
+            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"the interface method does not declare the promise its use here needs");
     } else callable.flags &= ~XR_XIR_CALLABLE_NO_SUSPEND;
     XrXirType type;
     if (!source_intern_type(ctx,callable,&type)) return false;

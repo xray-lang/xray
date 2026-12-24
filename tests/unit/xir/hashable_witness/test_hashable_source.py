@@ -16,7 +16,7 @@ def main():
         accepted = not path.name.startswith("reject_")
         assert (checked.returncode == 0) == accepted, (path.name, checked.stdout, checked.stderr)
         if not accepted:
-            assert "constraint name does not resolve to an interface" not in checked.stdout + checked.stderr, (path.name, checked.stdout, checked.stderr)
+            assert "E0351: there is no interface with this name here" not in checked.stdout + checked.stderr, (path.name, checked.stdout, checked.stderr)
         print(path.name, "PASS" if accepted else "REJECTED")
 
 

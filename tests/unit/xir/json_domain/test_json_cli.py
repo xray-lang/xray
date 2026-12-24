@@ -42,7 +42,7 @@ def check_capabilities(binary: Path, work: Path) -> None:
         native = run(binary, "build", "--native", source, "-o", destination)
         for result in (vm, native):
             assert result.returncode == 1 and not result.stdout, result
-            assert b"type argument does not prove the declared constraint" in result.stderr, result
+            assert b"E0358: this type argument does not satisfy the constraint of its parameter" in result.stderr, result
         assert vm.stderr == native.stderr and not destination.exists()
 
     reject(fixtures / "capabilities_reject.xr")
@@ -79,7 +79,7 @@ def check_capabilities(binary: Path, work: Path) -> None:
             program = (f"{declaration}fn require<T>() -> i64 where T: JSON.{marker} {{return 7}}\n"
                        f"print(require<{subject}>())\n")
             diagnostic = check(binary, work / f"{marker}-{index}.xr", program, False)
-            assert b"type argument does not prove the declared constraint" in diagnostic, diagnostic
+            assert b"E0358: this type argument does not satisfy the constraint of its parameter" in diagnostic, diagnostic
 
     for marker in ("Encodable", "Decodable"):
         closure = (
@@ -88,12 +88,12 @@ def check_capabilities(binary: Path, work: Path) -> None:
             "print(admit<fn() -> i64>(answer))\n"
         )
         diagnostic = check(binary, work / f"closure-{marker}.xr", closure, False)
-        assert b"type argument does not prove the declared constraint" in diagnostic, diagnostic
+        assert b"E0358: this type argument does not satisfy the constraint of its parameter" in diagnostic, diagnostic
 
         declaration = f"fn admit<T>() -> i64 where T: JSON.{marker} {{return 1}}\n"
         forward = "fn unbounded<U>() -> i64 {return admit<U>()}\n"
         diagnostic = check(binary, work / f"unbounded-{marker}.xr", declaration + forward, False)
-        assert b"type argument does not prove the declared constraint" in diagnostic, diagnostic
+        assert b"E0358: this type argument does not satisfy the constraint of its parameter" in diagnostic, diagnostic
 
         shadow = f"fn aliased<JSON,T>() -> i64 where T: JSON.{marker} {{return 0}}\n"
         diagnostic = check(binary, work / f"shadow-{marker}.xr", shadow, False)
@@ -109,7 +109,7 @@ def check_capabilities(binary: Path, work: Path) -> None:
     for index, subject in enumerate(("Pair<i64,i64>", "Pair<string,Set<i64>>")):
         diagnostic = check(binary, work / f"invalid-parameter-{index}.xr",
                            projections + f"print(decode<{subject}>())\n", False)
-        assert b"type argument does not prove the declared constraint" in diagnostic, diagnostic
+        assert b"E0358: this type argument does not satisfy the constraint of its parameter" in diagnostic, diagnostic
 
 
 def main() -> int:
@@ -173,7 +173,7 @@ def main() -> int:
             assert b"type alias cannot be used as a namespace in a qualified type name" in diagnostic,diagnostic
         (folder/"library.xr").write_text('export struct Value{name:string}\n',encoding="utf-8")
         diagnostic=check(binary,folder/"import.xr",'import "./library" as JSON\nvar value:JSON.Value=null\n',False)
-        assert b"null requires an exact nullable context" in diagnostic,diagnostic
+        assert b"E0352: `null` needs a place whose type can be null" in diagnostic,diagnostic
     print(f"Folded JSON: {len(positives)} static positives and {len(negatives)+len(alias_refusals)+1} refusals PASS; codec/runtime unaccepted")
     return 0
 

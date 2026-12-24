@@ -32,7 +32,8 @@ XR_FUNC XrXirStatus xr_xir_typed_unary_check(const XrXirTypes *types,const XrXir
         node.operation=XR_XIR_NEG_FLOAT;
     } else {
         if(!xr_xir_type_is_integer(input->operand))
-            return unary_failure(reason,XR_XIR_BAD_TYPE,"unary arithmetic requires an integer");
+            return unary_failure(reason,XR_XIR_BAD_TYPE,xr_xir_type_is_nullable(types,input->operand) ? XR_XIR_MAY_BE_NULL :
+                "E0324: this operator does not take a value of this type");
         node.has_seed=true;
         node.operation=input->operation==XR_XIR_TYPED_UNARY_NEGATE?XR_XIR_SUB_INT:XR_XIR_XOR_INT;
         if(input->operation==XR_XIR_TYPED_UNARY_COMPLEMENT) {

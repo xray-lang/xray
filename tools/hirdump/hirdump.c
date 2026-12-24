@@ -178,8 +178,9 @@ static bool dump_graph(DumpProgram *program) {
         xr_compile_module_graph_find(program->graph, xir_json_types_canonical, &json) == XR_MODULE_OK && json >= 0 &&
         xr_compile_module_graph_find(program->graph, XIR_PRELUDE_CANONICAL, &index) == XR_MODULE_OK && index >= 0;
     if (!loaded && !program->options->quiet) {
-        const XrModuleSourceDiagnostic *parse = program->graph ? &program->graph->source_diagnostic : NULL;
-        if (parse && parse->present)
+        const XrModuleSourceDiagnostic *parse = program->graph && program->graph->source_diagnostic_count ?
+            program->graph->source_diagnostics : NULL;
+        if (parse)
             printf("%s: not parsed: %d:%d: %s\n", program->path, parse->line, parse->column, parse->message);
         else
             printf("%s: read alone: %s\n", program->path, error ? error : "no module graph");
@@ -226,7 +227,7 @@ static bool dump_load(DumpProgram *program) {
     if (!opened && !program->options->quiet)
         printf("%s: read alone: no readable file or package manifest\n", program->path);
     bool loaded = opened && dump_graph(program);
-    bool refused = program->graph && program->graph->source_diagnostic.present;
+    bool refused = program->graph && program->graph->source_diagnostic_count;
     if (!loaded && !refused)
         loaded = dump_alone(program);
     program->totals->parse_ns += xr_time_monotonic_ns() - start;

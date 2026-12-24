@@ -1,2 +1,2 @@
 --> 5:6 E0367
-enum 'Color' cannot declare implements
+explicit implementation is missing a method

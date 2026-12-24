@@ -1,2 +1,2 @@
---> 3:14
-type 'JSON.Object' is not assignable to parameter type 'string'
+--> 3:14 E0352
+this value has another type than this place needs

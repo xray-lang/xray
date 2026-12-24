@@ -1,1 +1,1 @@
-type has no admitted default initializer
+E0352: a value of this type has no default: give the first value

@@ -1,2 +1,2 @@
---> 7:20
-operator requires a declared concrete operand contract
+--> 7:20 E0379
+this value may be null: check it for null or unwrap it with ! first

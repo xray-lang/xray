@@ -264,7 +264,7 @@ XR_FUNC const char *xr_hir_operator_name(uint32_t op) {
 XR_FUNC const char *xr_hir_poison_name(uint32_t reason) {
     static const char *const names[XR_HIR_POISON_COUNT] = {
         "none", "unknown name", "unknown export", "unknown module", "no enclosing loop",
-        "no receiver", "unexpected syntax"
+        "no receiver", "unexpected syntax", "reported"
     };
     return reason < XR_HIR_POISON_COUNT ? names[reason] : "invalid";
 }

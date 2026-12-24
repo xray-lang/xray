@@ -1,14 +1,14 @@
 --> 1:1 E0351
-Undeclared variable 'assert_true'
+there is no value with this name here: `assert_true`
 
 --> 2:1 E0351
-Undeclared variable 'assert_false'
+there is no value with this name here: `assert_false`
 
 --> 3:1 E0351
-Undeclared variable 'assert_eq'
+there is no value with this name here: `assert_eq`
 
 --> 4:1 E0351
-Undeclared variable 'assert_ne'
+there is no value with this name here: `assert_ne`
 
 --> 5:1 E0351
-Undeclared variable 'assert_throws'
+there is no value with this name here: `assert_throws`

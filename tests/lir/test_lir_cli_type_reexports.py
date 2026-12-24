@@ -85,19 +85,19 @@ def main():
 
         entry = work / "negative.xr"
         for source, declarations, diagnostic in (
-            (b'import {Box} from "./bridge"\n', alias, b"import requires an exported declaration"),
-            (b'import {Public} from "./bridge"\n', alias, b"import requires an exported declaration"),
-            (b'import "./bridge" as f\nprint(f.secret())\n', alias, b"import requires an exported declaration"),
-            (b'import {Other} from "./facade"\n', alias, b"import requires an exported declaration"),
+            (b'import {Box} from "./bridge"\n', alias, b"E0503: the module exports nothing with the name"),
+            (b'import {Public} from "./bridge"\n', alias, b"E0503: the module exports nothing with the name"),
+            (b'import "./bridge" as f\nprint(f.secret())\n', alias, b"E0503: the module exports nothing with the name"),
+            (b'import {Other} from "./facade"\n', alias, b"E0503: the module exports nothing with the name"),
             (b'import {Ref} from "./facade"\nprint(Ref(1).hidden())\n',
-             b'export { Cell as Ref } from "./owner"\n', b"method requires its declaration owner"),
-            (direct + indirect, alias + alias, b"duplicate declaration name"),
-            (direct + indirect, alias + b"export struct Public { b:i64 }\n", b"duplicate declaration name"),
-            (direct + indirect + indirect, alias, b"duplicate declaration name"),
-            (direct + indirect, b'export { Private as Public } from "./owner"\n', b"exported nominal type"),
-            (direct + b'import {Other} from "./facade"\n', alias, b"import requires an exported declaration"),
-            (direct + indirect, b'export { Second as Public } from "./bridge"\n', b"module graph ordering failed"),
-            (direct + indirect, alias + b"fn local()->i64{return Public(7).value}\n", b"name is not an initialized value"),
+             b'export { Cell as Ref } from "./owner"\n', b"E0377: only the class that declares this method can call it"),
+            (direct + indirect, alias + alias, b"E0302: this name is declared twice"),
+            (direct + indirect, alias + b"export struct Public { b:i64 }\n", b"E0302: this name is declared twice"),
+            (direct + indirect + indirect, alias, b"E0302: this name is declared twice"),
+            (direct + indirect, b'export { Private as Public } from "./owner"\n', b"E0503: only a type that the other module exports can be exported again, and `Private` is not one"),
+            (direct + b'import {Other} from "./facade"\n', alias, b"E0503: the module exports nothing with the name"),
+            (direct + indirect, b'export { Second as Public } from "./bridge"\n', b"E0504: circular dependency: "),
+            (direct + indirect, alias + b"fn local()->i64{return Public(7).value}\n", b"E0351: there is no value with this name here"),
         ):
             facade.write_bytes(declarations)
             entry.write_bytes(source)

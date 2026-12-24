@@ -1,2 +1,2 @@
---> 6:16
-E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `io.IoError`)
+--> 6:16 E0331
+escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `io.IoError`)

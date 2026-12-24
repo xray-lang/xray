@@ -71,7 +71,8 @@ static void generic_method_access_cases(void) {
             functions[2].instruction_count = 3; functions[2].operands = &operand; functions[2].operand_count = 1;
             if (attack == 6) field.flags = 0;
         }
-        XrXirStatus expected = attack == 0 || attack == 5 || attack == 6 ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+        /* 4: only an exported type of the module that is not imported is mentioned. */
+        XrXirStatus expected = attack == 0 || attack == 4 || attack == 5 || attack == 6 ? XR_XIR_OK : XR_XIR_BAD_TYPE;
         XrXirArtifact *checked = NULL;
         XrXirStatus status = xir_fixture_check(interface_context_pointer_default(), &module, &checked, NULL);
         if (status != expected) fprintf(stderr,"generic method access %u: actual=%u expected=%u\n",attack,status,expected);

@@ -1,2 +1,2 @@
---> 3:5
-stdlib module 'url' has no member 'buildQuery'
+--> 3:5 E0503
+the module exports nothing with the name `buildQuery`

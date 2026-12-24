@@ -166,12 +166,12 @@ def main():
             if mode != "backpressure":
                 assert register == native
         source.write_text("import net\nnet.__writeBytes(null, Array<u8>())\n", encoding="utf-8", newline="\n")
-        refuse(xray, source, workspace, env, b"import requires an exported declaration")
+        refuse(xray, source, workspace, env, b"E0503: the module exports nothing with the name")
 
         source.write_text("import net\n", encoding="utf-8", newline="\n")
         module.write_text(shipped_net(root, MODULE.replace("export fn writeTcp", "export nosuspend fn writeTcp")),
                           encoding="utf-8", newline="\n")
-        message = refuse(xray, source, workspace, env, b"declared no_suspend function may suspend")
+        message = refuse(xray, source, workspace, env, b"a nosuspend function must not suspend: ")
         assert b"__writeBytes" in message, message
 
 

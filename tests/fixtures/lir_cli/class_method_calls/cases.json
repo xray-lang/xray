@@ -29,10 +29,10 @@
     "stderr": ""
   },
   "shadow_enum_missing": {
-    "source_error": ":6:19: error: unknown struct field"
+    "source_error": ":6:19: error: E0380: there is no field with this name: `Ready`"
   },
   "shadow_generic_static": {
-    "source_error": ":9:28: error: static method value requires type-qualified access"
+    "source_error": ":9:28: error: a static method is named through its type, not through a value"
   },
   "shadow_static_owner": {
     "exit": 0,
@@ -40,10 +40,10 @@
     "stderr": ""
   },
   "shadow_static_nonmethod": {
-    "source_error": ":5:20: error: integer member has no admitted value-operation contract"
+    "source_error": ":5:20: error: E0380: an integer has no such member: `value`"
   },
   "instance_through_type": {
-    "source_error": ":4:15: error: type-qualified access requires a static method"
+    "source_error": ":4:15: error: only a static method can be called on a type"
   },
   "match_payload_scope": {
     "exit": 0,
@@ -107,7 +107,7 @@
     "lowering_error": ":13:5: CLASS_METHOD_REF is not supported by LIR lowering yet"
   },
   "payloadless_enum_argument_foreign": {
-    "source_error": ":9:27: error: expression cannot satisfy its declared type"
+    "source_error": ":9:27: error: E0352: this value has another type than this place needs"
   },
   "payloaded_enum_argument": {
     "lowering_error": ":13:5: CLASS_METHOD_REF is not supported by LIR lowering yet"
@@ -123,7 +123,7 @@
     "stderr": ""
   },
   "move_with_live_alias": {
-    "source_error": ":5:4: error: constructed XIR failed checking during view lifetime normalization at function 4 block 0 instruction 5 (CALL)"
+    "source_error": ":8:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
   "class_union_after_loan": {
     "exit": 0,
@@ -131,10 +131,10 @@
     "stderr": ""
   },
   "class_union_active_loan": {
-    "source_error": ":7:4: error: constructed XIR failed checking during view lifetime normalization at function 4 block 0 instruction 5 (DATA_UNION_INJECT)"
+    "source_error": ":10:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
   "class_union_stored_alias": {
-    "source_error": ":7:4: error: constructed XIR failed checking during view lifetime normalization at function 4 block 0 instruction 7 (CALL)"
+    "source_error": ":10:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use"
   },
   "class_union_narrow_live_view": {
     "exit": 0,
@@ -193,7 +193,7 @@
     "stderr": ""
   },
   "exported_nominal_witness_unproved": {
-    "source_error": ":8:7: error: type argument does not prove the declared constraint"
+    "source_error": ":8:7: error: E0358: this type argument does not satisfy the constraint of its parameter"
   },
   "contextual_generic_callback": {
     "exit": 0,
@@ -201,10 +201,10 @@
     "stderr": ""
   },
   "contextual_generic_callback_unknown_input": {
-    "source_error": ":2:17: error: the program does not tell the type of this parameter; write it"
+    "source_error": ":2:17: error: E0365: the program does not tell the type of this parameter; write it"
   },
   "method_type_arg_arity": {
-    "source_error": ":9:14: error: call requires its exact explicit type arguments or an omitted list"
+    "source_error": ":9:14: error: E0357: give all type arguments of the call or none"
   },
   "hir_scope_bad_label": {
     "source_error": ":3:17: error: E0327: unknown named argument"
@@ -306,7 +306,7 @@
     "stderr": ""
   },
   "implicit_base_super_bad_arity": {
-    "source_error": ":4:14: error: too many call arguments"
+    "source_error": ":4:14: error: E0355: too many call arguments"
   },
   "interface_array": {
     "exit": 0,
@@ -324,13 +324,13 @@
     "stderr": ""
   },
   "interface_effect_used": {
-    "source_error": ":11:14: error: declared no_suspend function may suspend or call an unqualified callable. Reason run -> read -> sleep -> __sleep (suspending operation)"
+    "source_error": ":13:5: error: a nosuspend function must not suspend: `run` -> `read` -> `sleep` -> `__sleep`, which may suspend"
   },
   "interface_read_arity": {
     "source_error": ":5:17: error: interface method requires its declared arguments"
   },
   "interface_read_type": {
-    "source_error": ":5:22: error: expression cannot satisfy its declared type"
+    "source_error": ":5:22: error: E0352: this value has another type than this place needs"
   },
   "interface_read_label": {
     "source_error": ":5:17: error: interface dispatch requires positional arguments"
@@ -355,7 +355,7 @@
     "stderr": ""
   },
   "interface_member_enum": {
-    "source_error": ":8:12: error: expression cannot satisfy its declared type"
+    "source_error": ":8:12: error: E0352: this value has another type than this place needs"
   },
   "interface_array_private_tag": {
     "source_error": ":5:17: error: interface value requires a declared method call"
@@ -378,13 +378,13 @@
     "stderr": ""
   },
   "interface_array_private_display": {
-    "source_error": ":5:1: error: value has no admitted builtin display"
+    "source_error": ":5:1: error: a value of this type cannot be shown as text"
   },
   "interface_array_private_match": {
-    "source_error": ":5:0: error: interface value does not expose a variant"
+    "source_error": ":5:1: error: interface value does not expose a variant"
   },
   "interface_array_conflicting_set": {
-    "source_error": ":6:14: error: interface arrays require the same closed witness set"
+    "source_error": ":6:14: error: the elements of an array of an interface must support the same classes"
   },
   "interface_array_references": {
     "exit": 0,
@@ -400,7 +400,7 @@
     }
   },
   "tag_array_set_foreign": {
-    "source_error": ":6:22: error: expression cannot satisfy its declared type"
+    "source_error": ":6:22: error: E0352: this value has another type than this place needs"
   },
   "tag_array_fill": {
     "exit": 0,

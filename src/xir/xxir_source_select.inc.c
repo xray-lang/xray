@@ -34,13 +34,13 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
             return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"select arm requires a real block");
         if(arm.kind == XR_SELECT_DEFAULT || arm.kind == XR_SELECT_TIMEOUT) {
             if(plan->mode||arm.channel||arm.var_name||((arm.value != NULL) != (arm.kind == XR_SELECT_TIMEOUT)))
-                return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"select requires at most one exact fallback");
+                return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"a `select` takes at most one default arm");
             plan->mode=arm.kind == XR_SELECT_TIMEOUT?2u:1u;
         } else {
             if (!arm.channel || (arm.kind != XR_SELECT_SEND && arm.kind != XR_SELECT_RECV &&
                 arm.kind != XR_SELECT_CLOSED) || (arm.value != NULL) != (arm.kind == XR_SELECT_SEND) ||
                 (arm.var_name != NULL) != (arm.kind == XR_SELECT_RECV))
-                return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"select arm requires its channel and exact payload syntax");
+                return source_fail(ctx,arm_node,XR_XIR_BAD_STRUCTURE,"this form of select arm is not supported");
             ++plan->channels;
         }
         plan->arms[a].node=arm_node;
@@ -66,10 +66,10 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
             if(!expression(ctx,arm.channel,value))return false;
             if (arm.kind == XR_SELECT_SEND) {
                 if (!xr_xir_type_is_sender(&ctx->types, value->type))
-                    return source_fail(ctx,arm.channel,XR_XIR_BAD_TYPE,"select send requires Sender<T>");
+                    return source_fail(ctx,arm.channel,XR_XIR_BAD_TYPE,"a sending arm of `select` needs a Sender");
             } else if (!xr_xir_type_is_receiver(&ctx->types, value->type)) {
                 return source_fail(ctx,arm.channel,XR_XIR_BAD_TYPE,arm.kind == XR_SELECT_CLOSED ?
-                    "select closed requires Receiver<T>" : "select receive requires Receiver<T>");
+                    "`closed` in a select needs a Receiver" : "a receiving arm of `select` needs a Receiver");
             }
             XrXirType element=xr_xir_channel_element(&ctx->types,value->type),nullable;
             if(!source_nullable_type(ctx,element,&nullable))return false;

@@ -1,2 +1,2 @@
---> 2:7 E0354
-Array<u8> has no member 'copyWithin'
+--> 2:7 E0380
+an Array has no such member

@@ -154,6 +154,8 @@ static inline uint32_t xr_xir_fixed_array_element_size(XrXirType element) {
 XR_FUNC XrXirType xr_xir_fixed_array_element(const XrXirTypes *types, XrXirType type);
 /* Exact byte extent of the one owner; zero for a type without admitted storage. */
 XR_FUNC uint64_t xr_xir_fixed_array_bytes(const XrXirTypes *types, XrXirType type);
+/* What every use of a value that may still be null is told. */
+#define XR_XIR_MAY_BE_NULL "E0379: this value may be null: check it for null or unwrap it with ! first"
 XR_FUNC bool xr_xir_type_is_nullable(const XrXirTypes *types, XrXirType type);
 XR_FUNC XrXirType xr_xir_nullable_element(const XrXirTypes *types, XrXirType type);
 /* Bounded closed class storage capability; grants no access or generic proof. */

@@ -42,7 +42,7 @@ static void relations(void) {
         XrXirTypedUnaryInput input={.operation=XR_XIR_TYPED_UNARY_NEGATE,.operand=invalid[i]};
         XrXirTypedUnary node;memset(&node,0xa5,sizeof(node));XrXirTypedUnary original=node;const char *reason=NULL;
         CHECK(xr_xir_typed_unary_check(&pool,&input,NULL,&node,&reason)==XR_XIR_BAD_TYPE);
-        CHECK(reason && !strcmp(reason,"unary arithmetic requires an integer") && !memcmp(&node,&original,sizeof(node)));
+        CHECK(reason && !strcmp(reason,"E0324: this operator does not take a value of this type") && !memcmp(&node,&original,sizeof(node)));
     }
     XrXirTypedUnaryInput input={.operation=XR_XIR_TYPED_UNARY_COMPLEMENT,.operand=XR_XIR_F64};
     XrXirTypedUnary node;memset(&node,0xa5,sizeof(node));XrXirTypedUnary original=node;

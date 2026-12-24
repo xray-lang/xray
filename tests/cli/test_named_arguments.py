@@ -91,15 +91,15 @@ def struct_spread_errors(binary: str, root: Path) -> None:
     target = 'struct Target { a:i64 }\n'
     source = 'struct Source { a:i64 }\n'
     cases = [
-        (target+'struct Source { extra:i64 }\nconst value=Target{...Source{extra:1}}\n', 'unknown struct field'),
+        (target+'struct Source { extra:i64 }\nconst value=Target{...Source{extra:1}}\n', 'E0380: there is no field with this name'),
         (target+'struct Source { a:string }\nconst value=Target{...Source{a:"x"}}\n', 'struct spread field type does not match the target field'),
         (target+source+'const value=Target{...Source{a:1},...Source{a:2}}\n', 'struct field has more than one spread source; supply it explicitly'),
         ('struct Target { a:i64=0 }\n'+source+'const value=Target{...Source{a:1},...Source{a:2}}\n', 'struct field has more than one spread source; supply it explicitly'),
-        (target+'const value=Target{...{"a":1}}\n', 'struct spread source must be a struct value'),
-        (target+'const value=Target{...(1,2)}\n', 'struct spread source must be a struct value'),
-        (target+'class Source { a:i64=1 }\nconst value=Target{...Source()}\n', 'struct spread source must be a struct value'),
-        ('struct Target { a:i64; b:i64=0 }\n'+source+'const value=Target{...Source{a:1},a:2,a:3}\n', 'duplicate struct literal field'),
-        (target+'struct Empty {}\nconst value=Target{...Empty{}}\n', 'omitted field requires an accessible declaration default'),
+        (target+'const value=Target{...{"a":1}}\n', 'only a struct can be spread into a struct literal'),
+        (target+'const value=Target{...(1,2)}\n', 'only a struct can be spread into a struct literal'),
+        (target+'class Source { a:i64=1 }\nconst value=Target{...Source()}\n', 'only a struct can be spread into a struct literal'),
+        ('struct Target { a:i64; b:i64=0 }\n'+source+'const value=Target{...Source{a:1},a:2,a:3}\n', 'this field is given twice'),
+        (target+'struct Empty {}\nconst value=Target{...Empty{}}\n', 'E0381: this literal must also give the fields that have no default value'),
     ]
     for index, (text, message) in enumerate(cases):
         path = root / f"struct-spread-error-{index}.xr"

@@ -1,2 +1,2 @@
---> 3:15
-parameter type 'LogFormat'
+--> 3:15 E0352
+this value has another type than this place needs

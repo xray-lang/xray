@@ -1121,9 +1121,9 @@ static void module_interface_fingerprints(const char *stdlib_path) {
         const char *message;
     } reexports[] = {
         {"export { combine as add } from \"./leaf\"\n", XR_XIR_BAD_STRUCTURE,
-            "re-export requires an exported nominal type"},
+            "E0503: only a type that the other module exports can be exported again, and `combine` is not one"},
         {"export * from \"./leaf\"\n", XR_XIR_UNSUPPORTED,
-            "only named re-exports in a source program are admitted"},
+            "only `export { name } from` can export the names of another module"},
     };
     for (size_t i = 0; i < sizeof(reexports) / sizeof(*reexports); ++i) {
         const char *text = reexports[i].text;

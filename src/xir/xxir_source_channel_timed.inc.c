@@ -13,7 +13,7 @@ static bool source_channel_timed_call(SourceContext *ctx,SourceNode *node,Source
     uint32_t count=send ? 2u : 1u;
     if (!member->is_public || !member->is_method || member->is_static ||
         call.arg_count!=(int)count || call.type_arg_count || !call.arguments)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"timed Channel operation requires its exact ordinary value arguments");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this channel method does not take these arguments");
     for (uint32_t a=0;a<count;++a) if (call.arg_accesses && call.arg_accesses[a]!=XR_CALL_ARG_PLAIN)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"timed Channel arguments require ordinary value access");
     XrXirType element=xr_xir_channel_element(&ctx->types,receiver.type),result=XR_XIR_UNIT;

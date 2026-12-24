@@ -136,6 +136,10 @@ struct Parser {
     /* Interpolation children borrow a synchronous reporter for original-file positions. */
     XrParseArrowErrorFn arrow_error_callback;
     void *arrow_error_data;
+    // Report the first error of each top-level statement only. What follows an
+    // error inside one is guesswork, and nobody reads the tree of such a source.
+    bool one_error_each;
+    int failed_line, failed_column;  // that error, while its statement is parsed
     int error_count;  // Number of errors collected
     int max_errors;   // Max errors before stopping (0 = unlimited)
 

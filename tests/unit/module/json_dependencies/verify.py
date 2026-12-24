@@ -60,10 +60,10 @@ def main():
         (disk / "other/syntax.xr").write_text("export fn jsonValid(text:string)->bool {return true}\n", encoding="utf-8")
         (disk / "json/-scan.xr").write_text("export fn value()->i64 {return 7}\n", encoding="utf-8")
         run_case(args, work / "bad-filename", "disk", disk, fixtures / "bad_filename.xr",
-                 diagnostic=b"module graph build failed")
+                 diagnostic=b"E0502: module './-scan' cannot be imported from here")
         for mode, root in (("disk", disk), ("embedded", empty), ("catalog", empty)):
             run_case(args, work / ("run-" + mode), mode, root, fixtures / "validate.xr")
-            run_case(args, work / (mode + "-foreign"), mode, root, fixtures / "foreign.xr", diagnostic=b"module graph build failed")
+            run_case(args, work / (mode + "-foreign"), mode, root, fixtures / "foreign.xr", diagnostic=b"E0502: module '../other/syntax' cannot be imported from here")
         public = args.source_root / "tests/unit/xir/json_isvalid/both_owners.xr"
         run_case(args, work / "public-catalog", "catalog", empty, public, expected=b"true\n")
         public_inspection = args.source_root / "tests/fixtures/lir_cli/json_scalar/public_inspection.xr"
@@ -74,8 +74,8 @@ def main():
         with lexical.open("ab") as stream:
             stream.write((fixtures / "shadowed_members.xr").read_bytes())
         run_case(args, work / "lexical-bindings", "disk", disk, fixtures / "shadowed_entry.xr", expected=b"true\ntrue\n")
-        run_case(args, work / "missing", "disk", empty, fixtures / "validate.xr", diagnostic=b"module not found")
-        for name, diagnostic in (("bare", b"module not found"), ("private", b"module graph build failed")):
+        run_case(args, work / "missing", "disk", empty, fixtures / "validate.xr", diagnostic=b"E0501: module")
+        for name, diagnostic in (("bare", b"E0501: module 'json' not found"), ("private", b"E0502: module 'std/json/number-decoding' cannot be imported from here")):
             fixture = fixtures / (name + ".xr")
             image = work / (name + ".exe")
             vm = invoke(work, name+"-vm", [args.cli, "run", fixture])

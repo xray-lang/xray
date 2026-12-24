@@ -12,7 +12,7 @@ static bool source_throw(SourceContext *ctx,SourceNode *node) {
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext context={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&context,value.type,XR_XIR_CONSTRAINT_ERROR);
-    if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"throw requires a proved enum error value");
+    if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"E0370: only a value of an error enum can be thrown");
     if (!source_local_error(ctx,node,source_local_thrown_type(ctx,value))) return false;
     uint32_t instruction=UINT32_MAX;
     if (ctx->bodies[ctx->function].error_context) {

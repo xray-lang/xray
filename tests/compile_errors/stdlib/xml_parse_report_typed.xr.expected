@@ -1,2 +1,2 @@
---> 4:5
-cannot widen implicitly to JSON.Value; wrap the value with JSON.value(...) explicitly
+--> 4:30
+JSON composite conversion requires explicit JSON.value

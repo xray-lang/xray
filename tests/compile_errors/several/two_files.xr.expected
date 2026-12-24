@@ -1,0 +1,8 @@
+--> 4:18 E0352
+this value has another type
+
+--> 5:13 E0352
+this value has another type
+
+--> two_files_other.xr:7:18 E0324
+this operator does not take values of these types
