@@ -58,6 +58,7 @@
   "tests/compile_errors/several/null_checks.xr": {"input": "835cfe70266255f7e34acdc7546b5744102701b88ca78f279b1ecdb43ceb2673"},
   "tests/compile_errors/several/one_cause.xr": {"input": "60be060fcd3c20bbddb412f8f0a38658ff03194689ac3eb96251556b273a4129"},
   "tests/compile_errors/several/syntax_each.xr": {"input": "1ff89791429ddf842a8ecd135934aa384ae1c7b7e5de8a1447b3549f9d2e1d55"},
+  "tests/compile_errors/several/tuple_patterns.xr": {"input": "d59634c97f725e937b10ce4b27b01f59873755a10382430b1ecee47cbc4b5985"},
   "tests/compile_errors/several/two_files.xr": {"input": "dce156e20233d512e0cc28c8367308471d9eb323140b3e775cbb2bf805971743"},
   "tests/compile_errors/several/two_files_other.xr": {"input": "51eb1975a2c93f20d53e9ab895087b4d83fc51ef0bf005af17bf22ad87a0b429"},
   "tests/compile_errors/several/two_statements.xr": {"input": "717b3d927f2e41788f5dabe909ef4c909b8fa853803720abb715a5dfe85b8f3e"},
