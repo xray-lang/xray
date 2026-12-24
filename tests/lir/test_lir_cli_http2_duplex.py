@@ -11,6 +11,7 @@ from test_lir_cli_http2_request import UPLOAD, finish_response, frame, read_fram
 from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen
+from xraytest.library_probe import library_probe
 
 
 def serve(peer, outcomes):
@@ -49,8 +50,8 @@ def main():
     with TemporaryDirectory(prefix="xray-http2-duplex-") as tmp, socket.socket() as peer:
         workspace = Path(tmp)
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
-        program = workspace / "client.xr"
-        program.write_bytes(module + f"\nconst peerPort = {listen(peer, 30)}\n".encode() + fixture)
+        program = library_probe(workspace, "client", module,
+                                f"const peerPort = {listen(peer, 30)}\n".encode() + fixture)
         exe = workspace / ("client.exe" if os.name == "nt" else "client")
         run_product([cli, "build", "--native", program, "-o", exe], workspace, env)
         confirm_binary(exe)

@@ -1,3 +1,4 @@
-print(read())
+// Only a module that has no statements can still reach a value too early.
+export const early = read()
 const rows: Array<(string, i64)> = [("published later", 42)]
 fn read() -> i64 { return len(rows) }

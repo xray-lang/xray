@@ -20,7 +20,8 @@ var current="m"
 const snapshot=current
 current+="n"
 print(snapshot)
-print(current)
+fn shown()->string { return current }
+print(shown())
 fn scalars()->string {
     var scalar=""
     var number=-17

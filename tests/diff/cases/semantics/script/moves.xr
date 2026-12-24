@@ -1,0 +1,32 @@
+// A binding of the script that no function uses can be handed over, and so can
+// a function value that nothing else shares.
+fn total(data: move Array<i64>) -> i64 {
+    data.push(10)
+    var sum = 0
+    for (n in data) { sum += n }
+    return sum
+}
+var data = [1, 2]
+print(total(move data))
+data = [5]
+print(data)
+
+class Tag {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+fn make(n: i64) -> fn() -> i64 {
+    const tag = Tag(n)
+    return () => tag.n
+}
+fn use(f: move fn() -> i64) -> i64 { return f() }
+fn branch(flag: bool) {
+    var f = make(4)
+    if (flag) { print(use(move f)) } else { print(f() + 1) }
+}
+branch(true)
+branch(false)
+var held = make(6)
+print(use(move held))
+const kept = (make(7), make(8))
+print(kept[0]() + kept[1]())

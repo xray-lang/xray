@@ -1,8 +1,9 @@
 // Liveness: the program waits for a task that outlives the top-level code. When
-// nothing can wake that task, the program ends with a report that names it.
+// nothing can wake that task, here because it holds the last sender itself, the
+// program ends with a report that names it.
 import time
 
-fn child(rx: Receiver<i64>) -> i64 {
+fn child(rx: Receiver<i64>, own: Sender<i64>) -> i64 {
     var got = match (rx.recv()) {
         Recv.Value { value: v } => v,
         _ => -1,
@@ -12,6 +13,6 @@ fn child(rx: Receiver<i64>) -> i64 {
 }
 
 const (tx, rx) = Channel<i64>(0)
-go child(rx)
+go child(rx, tx)
 time.sleep(30)
 print("main exits")

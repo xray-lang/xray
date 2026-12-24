@@ -205,6 +205,10 @@ static bool source_channel_produce(SourceContext *ctx, SourceNode *node, SourceV
     if (made.result != XR_XIR_NEVER)
         return source_fail(ctx, call.arguments[1], XR_XIR_BAD_TYPE,
             "the generator of produce cannot throw; handle its errors inside it");
+    const XrXirInstruction maker = ctx->bodies[ctx->function].recipes[
+        iterator.id - ctx->functions[ctx->function].parameter_count].instruction;
+    if ((maker.op == XR_XIR_CALL || maker.op == XR_XIR_GENERATOR_NEW) &&
+        !source_captures_share(ctx, call.arguments[1], (uint32_t)maker.immediate, "the task of `produce`")) return false;
     XrXirType receiver = XR_XIR_UNIT;
     return source_endpoint_type(ctx, made.element, false, &receiver) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CHANNEL_PRODUCE, .type=receiver,

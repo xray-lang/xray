@@ -10,7 +10,7 @@
     "stderr": ""
   },
   "slice_dispatch_conflict": {
-    "source_error": ":18:5: error: E0382: the Slice of the module variable `data` conflicts with the call of `first`, which changes it"
+    "source_error": ":19:5: error: E0382: the Slice of the module variable `data` conflicts with the call of `first`, which changes it"
   },
   "receiver_class_ref": {
     "source_error": ":4:5: error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)"

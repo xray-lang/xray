@@ -1,3 +1,5 @@
+// A function still uses the binding, so the script cannot hand its value over.
 const source: Array<i64> = [1, 2]
+fn size() -> i64 { return len(source) }
 const snapshot = move source
-print(len(snapshot))
+print(len(snapshot), size())

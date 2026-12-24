@@ -9,6 +9,9 @@ fn show(url: string) {
         }
     }
 }
-show("https://[::1]:8443/path")
-show("https://example.test:oops/path")
-show("https://example.test:1443/again")
+
+export fn probe() {
+    show("https://[::1]:8443/path")
+    show("https://example.test:oops/path")
+    show("https://example.test:1443/again")
+}

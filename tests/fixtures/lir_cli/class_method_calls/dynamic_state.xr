@@ -1,11 +1,13 @@
-var suffix: i64 = 7
+import {offset} from "./shared/offset"
+
+offset.store(7)
 class Base {
     init() {}
     show(arg: i64) -> string { return "base ${arg}" }
 }
 class Child extends Base {
     init() { super() }
-    override show(arg: i64) -> string { return "child ${arg+suffix}" }
+    override show(arg: i64) -> string { return "child ${arg + offset.load()}" }
 }
 class Grandchild extends Child {
     init() { super() }

@@ -12,14 +12,13 @@ fn token() -> Token {
     const (tx, rx) = Channel<i64>(1)
     return Token(tx)
 }
-fn unit() -> i64 {
+// The initializers of a type use nothing of the script, so each count measures a token anew.
+fn live() -> i64 {
     const base = runtime.sharedBytes()
     const t = token()
     const bytes = runtime.sharedBytes() - base
-    return bytes / t.size()
+    return base / (bytes / t.size())
 }
-const UNIT = unit()
-fn live() -> i64 { return runtime.sharedBytes() / UNIT }
 
 fn use(t: Token, n: i64) -> i64 { return t.size() * 10 + n }
 

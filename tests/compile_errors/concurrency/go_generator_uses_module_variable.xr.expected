@@ -1,2 +1,2 @@
---> 21:5
-cannot start a function that uses module variables only the main program may use
+--> 21:17 E0363
+a task cannot capture the `var` `total` (work → counting → total); pass its value as an argument

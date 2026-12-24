@@ -13,3 +13,8 @@ var f = pure
 f = writer
 print(f(ref value))
 print(value)
+fn again() -> i64 {
+    var other = 0
+    return f(ref other)
+}
+print(again())

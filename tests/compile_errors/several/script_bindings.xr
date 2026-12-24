@@ -1,0 +1,36 @@
+// A script runs its statements in order, and what outlives it or runs beside
+// it does not reach its variables.
+import sys
+
+struct Early { at: i64 = first }
+print(Early{})
+show()
+fn show() { print(later) }
+const later = "x"
+var first = 1
+
+var count = 0
+fn increment() -> i64 {
+    count += 1
+    return count
+}
+fn work() -> i64 { return increment() }
+
+class Counter {
+    start: i64 = work()
+    bump() -> i64 { return count + this.start }
+}
+export fn total() -> i64 { return work() + count }
+
+final class Store {
+    items: Array<i64> = []
+}
+const store = Store()
+fn stored() -> i64 { return len(store.items) }
+
+const a = go work()
+const b = go stored()
+const c = sys.Thread.spawn(increment)
+const d: sendable fn() -> i64 = work
+fn fine(n: i64) -> i64 { return n + 1 }
+print(await go fine(count))

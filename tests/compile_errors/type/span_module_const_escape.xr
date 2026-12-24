@@ -1,3 +1,5 @@
+// A function uses the view, so it stands in a place of the module.
 const bytes = Array<u8>(4)
 const view: Slice<u8> = bytes[:]
-print(len(view))
+fn size() -> i64 { return len(view) }
+print(size())

@@ -1,0 +1,16 @@
+--> 5:26 E0363
+a type cannot use a `var` of the script; pass it in or keep it in a field
+--> 7:1 E0372
+this uses `later` before it has a value (show → later); line 9 gives it one
+--> 20:18 E0363
+a type cannot use `count` of the script (work → increment → count); pass it in or keep it in a field
+--> 23:35 E0363
+an exported function cannot use `count` of the script (work → increment → count); pass it as an argument
+--> 31:11 E0363
+a task cannot capture the `var` `count` (work → increment → count); pass its value as an argument
+--> 32:11 E0358
+a task cannot share `store`: class `Store` does not implement Sendable
+--> 33:22 E0363
+a thread cannot capture the `var` `count`; pass its value as an argument
+--> 34:33 E0363
+a `sendable fn` cannot capture the `var` `count` (work → increment → count); pass its value as an argument

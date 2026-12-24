@@ -22,8 +22,8 @@ fn read() { increment(ref later) }
 fn write() { save(ref later) }
 
 sample()
+var later = 5
 read()
 write()
-var later = 5
 read()
 print(later)

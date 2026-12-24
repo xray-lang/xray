@@ -43,15 +43,15 @@ try! expectEqual(payload(Choice.Present{text:"variant"}),"variant")
 try! expectEqual(payload(Choice.Present{text:null}),null)
 try! expectEqual(payload(Choice.Empty),null)
 
-var getCount = 0
 final class Box {
     text:string?
+    getCount:i64 = 0
     init(text:string?) { this.text = text }
-    get()->string? { getCount = getCount + 1; return this.text }
+    get()->string? { this.getCount += 1; return this.text }
     set(text:string?) { this.text = text }
 }
 const box = Box("field")
 try! expectEqual(box.get(),"field")
 box.set(null)
 try! expectEqual(box.get(),null)
-try! expectEqual(getCount,2)
+try! expectEqual(box.getCount,2)

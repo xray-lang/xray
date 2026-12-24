@@ -1,4 +1,4 @@
+// Only a module that has no statements can still reach a value too early.
 fn inspect() -> i64 { return len(later) }
-const measured = inspect()
+export const measured = inspect()
 const later = b"abc"
-print(measured)

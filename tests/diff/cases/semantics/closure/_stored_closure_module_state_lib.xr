@@ -1,0 +1,19 @@
+// Methods that change a variable of their module, for function values that hold them.
+var total = 100
+
+export class Counter {
+    step: i64
+    init(step: i64) { this.step = step }
+    advance(k: i64) -> i64 {
+        total += k * this.step
+        return total
+    }
+}
+
+export class DoubleCounter extends Counter {
+    init(step: i64) { super(step) }
+    override advance(k: i64) -> i64 {
+        total += k * this.step * 2
+        return total
+    }
+}

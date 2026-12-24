@@ -1,0 +1,4 @@
+// A closure takes what it uses where it stands, so the binding comes first.
+const size = () => title.length
+const title = "x"
+print(size())

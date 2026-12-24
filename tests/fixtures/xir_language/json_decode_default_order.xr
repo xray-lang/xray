@@ -1,9 +1,8 @@
 // A read takes the fields that an object has and then the defaults of the
 // others, as a literal does.
 
-var log = ""
 fn mark(name: string) -> string {
-    log = log + name
+    print(name)
     return name
 }
 enum Color { Red, Blue }
@@ -35,8 +34,6 @@ struct Row {
 }
 fn show(row: Row) {
     print("${len(row.table)} ${len(row.list)} ${row.color} ${row.maybe ?? -1} ${row.text} ${row.leaf.name}${row.leaf.size} ${row.tail}")
-    print(log)
-    log = ""
 }
 fn verify() {
     show(try! JSON.parse<Row>("{\"leaf\":{\"size\":1}}"))

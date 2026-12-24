@@ -1,5 +1,5 @@
-print(sum(0))
 const TABLE: Array<i64> = [3, 1, 4, 1]
+print(sum(0))
 var changing: Array<i64> = [2]
 
 fn sum(n: i64) -> i64 {

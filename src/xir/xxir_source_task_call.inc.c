@@ -238,6 +238,8 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
     if (!source_spawn_arguments(ctx,&started) || !source_spawn_prove(ctx,&started,&error)) return false;
     SourceDirectArguments prepared = started.prepared;
     const bool main_domain = go.main_domain, background = go.background, pinned = go.pinned;
+    /* A task of the main domain runs where the script runs. */
+    if (!main_domain && !source_captures_share(ctx, node, started.function, "a task")) return false;
     uint32_t name = 0;
     if (go.name && !source_literal_append(ctx, node, go.name, strlen(go.name), &name)) return false;
     /* The parser refuses main together with pinned. */

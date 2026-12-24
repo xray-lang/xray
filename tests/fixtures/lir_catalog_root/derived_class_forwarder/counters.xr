@@ -1,0 +1,3 @@
+// What the types of a script count with: a type uses none of the bindings of
+// the script itself.
+export const counted = Atomic<i64>(0)

@@ -1,2 +1,2 @@
 --> 9:5 E0383
-borrowed closure capture cannot escape through an escaping parameter
+this function value uses `text`, which is only borrowed here, so it cannot escape through an escaping parameter; let it use a `copy`

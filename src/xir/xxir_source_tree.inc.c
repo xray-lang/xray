@@ -19,6 +19,7 @@ static void source_tree_free(SourceTree *tree) {
     xr_compile_resources_free(tree->labels);
     xr_compile_resources_free(tree->names);
     xr_compile_resources_free(tree->name_spans);
+    xr_hir_captures_free(tree->captures);
     xr_hir_tree_free(tree->tree);
     xr_compile_resources_free(tree);
 }

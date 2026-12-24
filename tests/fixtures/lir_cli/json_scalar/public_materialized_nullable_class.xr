@@ -1,6 +1,5 @@
 import {findDocument} from "./nullable_nominal_invoke_provider"
-
-var constructed = 0
+import {constructed, defaulted} from "./counters"
 
 @derive(JSON)
 final class Parcel {
@@ -8,7 +7,7 @@ final class Parcel {
     sequence: i64
 
     init(sequence: i64, label: string) {
-        constructed += 1
+        constructed.fetchAdd(1)
         this.label = label + "!"
         this.sequence = sequence
     }
@@ -16,10 +15,8 @@ final class Parcel {
 
 struct Envelope { parcel: Parcel }
 
-var defaulted = 0
-
 fn defaultEnvelope() -> Envelope? {
-    defaulted += 1
+    defaulted.fetchAdd(1)
     return Envelope{parcel: Parcel(9, "备用")}
 }
 
@@ -33,7 +30,7 @@ fn probe() {
     const visible = (try! JSON.require<Parcel?>(root, ["ready"]))!
     print(visible.label)
     print(visible.sequence)
-    print(constructed)
+    print(constructed.load())
 
     const absent = JSON.get<Parcel?>(root, ["absent"])
     print(absent == null)
@@ -54,7 +51,7 @@ fn probe() {
     print(JSON.decodeObject<Parcel?>(extra) == null)
     const allowed = JSON.decodeObject<Parcel?>(extra, JSON.UnknownFields.Ignore)
     print(allowed!!.label)
-    print(constructed)
+    print(constructed.load())
     print(visible.label)
 
     const empty = try! findDocument(root, ["null"])
@@ -66,22 +63,22 @@ fn probeNested() {
     const source = try! JSON.parseValue("{\"parcel\":{\"label\":\"松\",\"sequence\":7}}")
     const envelope = JSON.decode<Envelope?>(source)!!
     print(envelope.parcel.label)
-    print(constructed)
+    print(constructed.load())
 
     const denied = try! JSON.parseValue("{\"content\":{\"parcel\":{\"label\":\"弃\",\"sequence\":1}},\"valid\":0}")
     print(JSON.decode<Shipment>(denied) == null)
-    print(constructed)
-    print(defaulted)
+    print(constructed.load())
+    print(defaulted.load())
 
     const nullContent = try! JSON.parseValue("{\"content\":null,\"valid\":true}")
     print(JSON.decode<Shipment>(nullContent)!.content == null)
-    print(defaulted)
+    print(defaulted.load())
 
     const absentContent = try! JSON.parseValue("{\"valid\":true}")
     const shipment = JSON.decode<Shipment>(absentContent)!
     print(shipment.content!.parcel.label)
-    print(defaulted)
-    print(constructed)
+    print(defaulted.load())
+    print(constructed.load())
     print(envelope.parcel.label)
 }
 probeNested()

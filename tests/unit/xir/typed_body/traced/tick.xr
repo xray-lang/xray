@@ -1,0 +1,6 @@
+// The calls of the default values of a type, the last one in the lowest digit.
+export const trace = Atomic<i64>(0)
+export fn tick(n: i64) -> i64 {
+    trace.store(trace.load() * 10 + n)
+    return n
+}

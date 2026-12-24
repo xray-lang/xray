@@ -1,10 +1,10 @@
-var calls = 0
+import {order} from "./counters"
 
 @derive(JSON)
 class Animal {
     age: i64
     init(age: i64) {
-        calls = calls * 10 + age
+        order.store(order.load() * 10 + age)
         this.age = age
     }
 }
@@ -32,15 +32,15 @@ fn verify() {
     reject(badRow)
     reject(badTail)
     assert(JSON.decode<Batch>(try! JSON.parseValue(badTail)) == null)
-    print(calls)
+    print(order.load())
     const saved = try! parse("{\"items\":{\"z\":{\"pet\":{\"age\":5}},\"a\":{\"pet\":{\"age\":6}}},\"tail\":7}")
-    print(saved.items["z"].pet.age, saved.items["a"].pet.age, calls)
+    print(saved.items["z"].pet.age, saved.items["a"].pet.age, order.load())
     const parts = try! JSON.parseWithRest<Batch>("{\"items\":{\"b\":{\"pet\":{\"age\":7}}},\"rest\":false,\"tail\":1}")
-    print(parts.value.items["b"].pet.age, parts.rest.keys()[0], calls)
+    print(parts.value.items["b"].pet.age, parts.rest.keys()[0], order.load())
     const doc = try! JSON.parseValue("{\"items\":{\"x\":{\"pet\":{\"age\":8}}},\"tail\":1}")
     const decoded = JSON.decode<Batch>(doc)!
     reject(badTail)
-    print(decoded.items["x"].pet.age, saved.items["z"].pet.age, calls)
+    print(decoded.items["x"].pet.age, saved.items["z"].pet.age, order.load())
 }
 
 verify()

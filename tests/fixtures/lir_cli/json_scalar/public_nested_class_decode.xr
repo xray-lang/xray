@@ -1,11 +1,11 @@
-var constructionOrder: i64 = 0
+import {order} from "./counters"
 
 @derive(JSON)
 class Ticket {
     title: string
     id: i64
     init(id: i64, title: string) {
-        constructionOrder = constructionOrder * 10 + id
+        order.store(order.load() * 10 + id)
         this.title = title + "!"
         this.id = id + 1
     }
@@ -17,7 +17,7 @@ class Box {
     const second: Ticket
     finish: i64
     init(finish: i64, second: Ticket, first: Ticket) {
-        constructionOrder = constructionOrder * 10 + finish
+        order.store(order.load() * 10 + finish)
         this.first = first
         this.second = second
         this.finish = finish
@@ -44,22 +44,22 @@ fn failed() {
         caught = true
     }
     assert(caught)
-    print(constructionOrder)
+    print(order.load())
 }
 
 fn passed() {
     const raw = try! JSON.parseObject("{\"finish\":4,\"second\":{\"title\":\"猫\",\"id\":3},\"first\":{\"title\":\"雪\",\"id\":2},\"trace\":0}")
     const value = JSON.decodeObject<Box>(raw, JSON.UnknownFields.Ignore)!
-    print(constructionOrder)
+    print(order.load())
     print(value.first.title)
     print(value.second.title)
     print(value.first.id)
     print(value.second.id)
 
     const path = try! JSON.parseValue("{\"row\":{\"finish\":4,\"first\":{\"title\":\"湖\",\"id\":5}}}")
-    constructionOrder = 0
+    order.store(0)
     const record = try! JSON.require<Row>(path, ["row"])
-    print(constructionOrder)
+    print(order.load())
     print(record.first.title)
     print(record.finish)
 }

@@ -14,6 +14,7 @@ static const char global_callable_source[]=
     " try{return fail(error)}catch(e:Failure){return pair[0]+branch+optional!(27)+(lifted!-7)}catch(e){return -1}\r\n"
     "}\r\n"
     "const inferred=fn(value:i64){return value+1}\r\n"
+    "fn used()->i64{return inferred(0)}\r\n"
     "print(answer(),apply(inferred))\r\nprint(\"cv\\0\xe4\xb8\xad\")\r\n";
 static const char global_callable_expected[]="42 42\ncv\0\xe4\xb8\xad\n";
 #endif // XR_TEST_GLOBAL_CALLABLE_FIXTURE_H

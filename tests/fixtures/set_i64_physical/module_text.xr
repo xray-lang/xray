@@ -1,2 +1,3 @@
 var values = Set(["alpha", "beta"])
-print(len(values))
+fn size() -> i64 { return len(values) }
+print(size())

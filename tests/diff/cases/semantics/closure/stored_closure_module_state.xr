@@ -2,6 +2,7 @@
 // module, wherever it is kept: returned, in a module variable, a field or an
 // array, across a wait, and inside a task.
 import time
+import { Counter, DoubleCounter } from "./_stored_closure_module_state_lib"
 
 var total = 5
 var log: Array<string> = []
@@ -51,23 +52,6 @@ class Button {
     press() { this.action(this.label) }
 }
 
-class Counter {
-    step: i64
-    init(step: i64) { this.step = step }
-    advance(k: i64) -> i64 {
-        total += k * this.step
-        return total
-    }
-}
-
-class DoubleCounter extends Counter {
-    init(step: i64) { super(step) }
-    override advance(k: i64) -> i64 {
-        total += k * this.step * 2
-        return total
-    }
-}
-
 fn advancer(c: Counter) -> fn(i64) -> i64 { return c.advance }
 
 fn retry(times: i64, f: fn(i64) -> bool) -> bool {
@@ -102,7 +86,7 @@ fn main() {
     for (b in buttons) { b.press() }
     print(log)
 
-    total = 100
+    total = 126
     const counters: Array<Counter> = [Counter(3), DoubleCounter(5)]
     for (c in counters) { print(advancer(c)(2)) }
 

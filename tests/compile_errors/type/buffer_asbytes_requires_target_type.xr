@@ -1,5 +1,7 @@
+// A function uses the view, so it stands in a place of the module.
 import mem
 
 var buffer = mem.Buffer(8)
 var view = buffer.asBytes()
-print(len(view))
+fn size() -> i64 { return len(view) }
+print(size())

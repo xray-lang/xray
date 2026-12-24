@@ -33,7 +33,7 @@
     "stdout": "32768\nfield\n",
     "stderr": "",
     "c_count": {
-      "UINT64_C(8192)": 1,
+      "UINT64_C(8192)": 0,
       "UINT64_C(32768)": 1
     }
   },
@@ -88,7 +88,7 @@
   },
   "custom_display": {
     "exit": 0,
-    "stdout": "=X\n=X\n2\n",
+    "stdout": "shown\nshown\n=X\n=X\n",
     "stderr": "",
     "c_count": {
       "xrt_native_string_concat_create(": 2

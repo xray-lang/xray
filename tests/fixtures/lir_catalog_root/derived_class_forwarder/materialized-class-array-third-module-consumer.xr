@@ -1,7 +1,6 @@
 import {decode, constructions as providerConstructions} from "./generic-forward"
 import {Parcel, constructed as modelConstructions} from "./class-array-models"
-
-var localConstructions = 0
+import {counted} from "./counters"
 
 @derive(JSON)
 class LocalParcel {
@@ -11,7 +10,7 @@ class LocalParcel {
     init(label: string, count: i64) {
         this.label = label + "?"
         this.count = count
-        localConstructions += 1
+        counted.add(1)
     }
 }
 
@@ -32,7 +31,7 @@ fn verify() {
     print(len(decode<Array<Parcel>>(try! JSON.parseValue("[]"), JSON.UnknownFields.Reject)!))
     print(stored![0].label)
     print(modelConstructions())
-    print(localConstructions)
+    print(counted.load())
     print(providerConstructions())
 }
 verify()

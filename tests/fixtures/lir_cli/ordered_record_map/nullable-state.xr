@@ -1,3 +1,4 @@
 struct Entry { title: string }
 const value: Map<string, Entry>? = null
 print(value == null)
+fn absent() -> bool { return value == null }

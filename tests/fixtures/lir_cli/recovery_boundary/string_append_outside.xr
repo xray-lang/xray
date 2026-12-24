@@ -1,7 +1,7 @@
+// Only a module that has no statements can still reach a value too early.
 fn appendState(suffix: string) {
     label += suffix
 }
 
-appendState("outside")
+export const early = appendState("outside")
 var label = "unreachable"
-print(label)

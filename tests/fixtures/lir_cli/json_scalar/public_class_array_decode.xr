@@ -1,4 +1,4 @@
-var constructors = 0
+import {constructed} from "./counters"
 
 @derive(JSON)
 class Item {
@@ -6,7 +6,7 @@ class Item {
     const enabled: bool
 
     init(enabled: bool, title: string) {
-        constructors += 1
+        constructed.fetchAdd(1)
         print(title)
         this.title = title
         this.enabled = enabled
@@ -29,7 +29,7 @@ fn verify(root: JSON.Value) {
     const retained = decoded!
     print(len(retained))
     print(retained[1].enabled)
-    print(constructors)
+    print(constructed.load())
     print(len(JSON.decode<Array<Item>>(documents["empty"])!))
     print(JSON.decode<Array<Item>>(documents["lateType"]) == null)
     print(JSON.decode<Array<Item>>(documents["lateMissing"]) == null)
@@ -37,8 +37,8 @@ fn verify(root: JSON.Value) {
     print(JSON.decode<Array<Item>>(documents["emptyRow"]) == null)
     print(JSON.decode<Array<Item>>(documents["notArray"]) == null)
     print(retained[0].title)
-    print(constructors)
-    assert(constructors == 2)
+    print(constructed.load())
+    assert(constructed.load() == 2)
 }
 
 verify(try! JSON.parseValue("{\"good\":[{\"title\":\"晨\",\"enabled\":true},{\"title\":\"晚\",\"enabled\":false,\"extra\":0}],\"empty\":[],\"lateType\":[{\"title\":\"first\",\"enabled\":false},{\"title\":\"late\",\"enabled\":0}],\"lateMissing\":[{\"title\":\"first\",\"enabled\":false},{\"title\":\"late\"}],\"emptyRow\":[{\"title\":\"first\",\"enabled\":false},null],\"notArray\":null}"))

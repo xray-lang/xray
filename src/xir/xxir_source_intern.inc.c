@@ -101,12 +101,6 @@ static bool source_module_name_claim(SourceContext *ctx, uint32_t module, const 
     }
     return true;
 }
-/* A place that the top level of the program lends has no module slot: the name
- * is a local of the statements around it. `node` is a binding. */
-static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, const XrHirNode *node) {
-    return ctx->linkage_kind == XR_XIR_PROGRAM && !ctx->binding_readers && module == (uint32_t)ctx->graph->entry_index &&
-        (ctx->tree->view.definitions[node->data - 1].flags & XR_HIR_DEF_BORROWED) != 0;
-}
 /* The declaration's owner supplies the module ordinal directly. */
 static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const char *name, SourceNode *node) {
     if (!ctx->names || module >= ctx->module_count) {
@@ -323,9 +317,14 @@ static bool source_authentic_reference_context(SourceContext *ctx,
     if (no_suspend) signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);
 }
+static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker);
+static bool source_captures_read(SourceContext *ctx);
+static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, const XrHirNode *node);
 static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
     uint32_t function, SourceExpectedType expected, XrXirType *type) {
     const XrXirTypeNode *context = expected.present ? xr_xir_callable_signature(&ctx->types, expected.type) : NULL;
+    if (context && (context->flags & XR_XIR_CALLABLE_SENDABLE) &&
+        !source_captures_share(ctx, node, function, "a `sendable fn`")) return false;
     if (context && (context->flags & XR_XIR_CALLABLE_C_ABI)) {
         const XrXirTypeNode *actual = xr_xir_callable_signature(&ctx->types, *type);
         const XrXirFunctionIdentity *identity = &ctx->identities[function];

@@ -35,7 +35,7 @@
     "source_error": ":2:46: error: the arms of a `match` that gives a value need one type"
   },
   "effect": {
-    "source_error": ":7:11: error: `go` cannot start a function that uses module variables only the main program may use"
+    "source_error": ":7:18: error: E0363: a task cannot capture the `var` `state`; pass its value as an argument"
   },
   "consumed": {
     "source_error": ":5:5: error: E0396: 'n' used after move, on at least one path (moved at line 4)"

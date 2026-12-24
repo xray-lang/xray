@@ -10,4 +10,5 @@ final class Listener {
 }
 var handle: Conn | Listener = Conn(2)
 handle = Listener(3)
-print(handle is Conn)
+fn connected() -> bool { return handle is Conn }
+print(connected())

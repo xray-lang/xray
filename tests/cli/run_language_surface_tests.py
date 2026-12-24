@@ -24,6 +24,7 @@ The expectations are written from the language rules, not captured from a run.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,13 +67,14 @@ class LanguageSurface(unittest.TestCase):
 
     def check_export(self, source, case):
         # Each call starts with fresh module state. Keep sibling imports and
-        # source coordinates intact when adding the top-level invocation.
+        # source coordinates intact when adding the top-level invocation. It
+        # makes a script of the module, which has nobody to export to.
         with tempfile.TemporaryDirectory(prefix="xray-export-") as directory:
             program = Path(directory).resolve() / source.name
             for sibling in source.parent.glob("*.xr"):
                 if sibling != source:
                     shutil.copyfile(sibling, program.parent / sibling.name)
-            body = source.read_text(encoding="utf-8")
+            body = re.sub(r"(?m)^export (?=\w)", " " * len("export "), source.read_text(encoding="utf-8"))
             if "prelude" in case:
                 body = case["prelude"] + "\n" + body
             program.write_text(body + "\n" + case["call"] + "\n", encoding="utf-8")

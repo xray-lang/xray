@@ -13,4 +13,6 @@ fn replaceAndRead(holder: ref Holder, index: i64) -> i64 {
 }
 
 var holder = Holder()
+// A function uses the object, so it stands in a place of the module.
+fn size() -> i64 { return len(holder.items) }
 print(replaceAndRead(ref holder, 3))

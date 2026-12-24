@@ -1,3 +1,5 @@
-print(divide(1))
-const divisor: i64 = 2
+// Only a module that has no statements can still reach a value too early.
+export const early = divide(1)
+const divisor = two()
+fn two() -> i64 { return 2 }
 fn divide(value: i64) -> i64 { return value / divisor }

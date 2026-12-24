@@ -225,15 +225,17 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
             action.route==XR_XIR_TYPED_BINDING_LOAN_ROOT?
             XR_XIR_PLACE_READ:XR_XIR_INVALID;
         break;
-    case XR_XIR_TYPED_BINDING_TAKE:
+    case XR_XIR_TYPED_BINDING_TAKE: {
+        const XrXirTypeNode *type=xr_xir_type_node(body->types,decl.logical);
         if(decl.borrowed)return body_binding_failure(reason,
             "E0397: a name given `ref` owns nothing, so it cannot be moved; move its owner, or use `copy`");
         if(decl.is_parameter&&decl.mode!=XR_PARAM_MOVE&&!decl.construction)return body_binding_failure(reason,
             "E0397: this parameter is only lent to the function, so it cannot be moved; declare it `move`, or use `copy`");
-        if(!local||decl.construction||decl.direct_borrowed)
+        if(!local||decl.construction||(decl.direct_borrowed&&(!type||type->kind!=XR_XIR_TYPE_CALLABLE)))
             return body_binding_failure(reason,"move requires a whole owned local binding");
-        action.operation=decl.rebindable?XR_XIR_PLACE_TAKE:XR_XIR_VALUE_TAKE;
+        action.operation=action.route==XR_XIR_TYPED_BINDING_LOCAL_ROOT?XR_XIR_PLACE_TAKE:XR_XIR_VALUE_TAKE;
         break;
+    }
     case XR_XIR_TYPED_BINDING_ASSIGN:
         if(!decl.rebindable||(!local&&!slot))return body_binding_failure(reason,"E0353: only a `var` can be assigned to");
         break;

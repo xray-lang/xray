@@ -1,11 +1,11 @@
-var constructionOrder: i64 = 0
+import {order} from "./counters"
 
 @derive(JSON)
 class Ticket {
     title: string
     id: i64
     init(id: i64, title: string) {
-        constructionOrder = constructionOrder * 10 + id
+        order.store(order.load() * 10 + id)
         this.title = title + "!"
         this.id = id + 1
     }
@@ -17,7 +17,7 @@ class Box {
     const second: Ticket
     finish: i64
     init(finish: i64, second: Ticket, first: Ticket) {
-        constructionOrder = constructionOrder * 10 + finish
+        order.store(order.load() * 10 + finish)
         this.first = first
         this.second = second
         this.finish = finish
@@ -36,18 +36,18 @@ fn fail() {
     catch (error: JSON.ParseError) { print(error) }
     const ignored = try? JSON.parse<Row>("{\"first\":{\"title\":\"雪\",\"id\":2},\"finish\":4,\"extra\":0}")
     print(ignored == null)
-    print(constructionOrder)
+    print(order.load())
 }
 
 fn finish() {
     const row: Row = try! JSON.parse("{\"finish\":4,\"first\":{\"title\":\"湖\",\"id\":5}}")
-    print(constructionOrder)
+    print(order.load())
     print(row.first.title)
 
-    constructionOrder = 0
+    order.store(0)
     const raw = "{\"finish\":4,\"second\":{\"title\":\"猫\",\"id\":3,\"opaque\":9},\"first\":{\"title\":\"雪\",\"id\":2}}"
     const parts: Box = try! JSON.parse(text: raw, unknown: JSON.UnknownFields.Ignore)
-    print(constructionOrder)
+    print(order.load())
     print(parts.first.title)
     print(parts.second.title)
 }

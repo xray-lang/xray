@@ -1,2 +1,2 @@
---> 16:1
-`go` cannot start this function: what it runs is not known, and it may use variables of the main program
+--> 16:1 E0363
+a task cannot capture the `var` `counter` (work → replace → count → counter); pass its value as an argument

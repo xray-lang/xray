@@ -8,3 +8,8 @@ fn writer(v: ref i64) -> i64 {
 var f = writer
 print(f(ref value))
 print(value)
+fn again() -> i64 {
+    var other = 0
+    return f(ref other)
+}
+print(again())

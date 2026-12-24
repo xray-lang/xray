@@ -1,2 +1,2 @@
 --> 7:5 E0383
-borrowed closure capture cannot escape through field or collection storage
+this function value uses `n`, which is only borrowed here, so it cannot escape through field or collection storage; let it use a `copy`

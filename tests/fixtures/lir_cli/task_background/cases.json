@@ -33,7 +33,7 @@
   "ordinary_deadlock": {
     "exit": 1,
     "stdout": "root done\n",
-    "stderr": "[Fatal] E0701: deadlock: 2 tasks are still waiting after the top-level code ended, and nothing can wake them\n  task 1 (waiter) started at {source}:5:1-5:1: waits at {source}:3:34-3:34 to receive from the channel made at {source}:4:1-4:33\n  task 2 (waiter) started at {source}:6:1-6:1: waits at {source}:3:34-3:34 to receive from the channel made at {source}:4:1-4:33\n"
+    "stderr": "[Fatal] E0701: deadlock: 2 tasks are still waiting after the top-level code ended, and nothing can wake them\n  task 1 (waiter) started at {source}:5:1-5:1: waits at {source}:3:52-3:52 to receive from the channel made at {source}:4:1-4:33\n  task 2 (waiter) started at {source}:6:1-6:1: waits at {source}:3:52-3:52 to receive from the channel made at {source}:4:1-4:33\n"
   },
   "ordinary_first": {
     "exit": 0,

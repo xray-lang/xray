@@ -1,2 +1,2 @@
---> 17:11
-a generator that uses module variables only the main program may use
+--> 17:30 E0363
+the task of `produce` cannot capture the `var` `total` (around → counting → total); pass its value as an argument

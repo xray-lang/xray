@@ -36,7 +36,8 @@ fn exercise(prefix: string) {
 }
 
 var initial = [Item.Numbered { count: Count(17) }, Item.Named { label: Label("module") }]
-for (item in initial) { show(item) }
+fn show_initial() { for (item in initial) { show(item) } }
+show_initial()
 exercise("local")
 
 var current = initial[1]
@@ -44,5 +45,8 @@ const snapshot = current
 current = initial[0]
 show(current)
 current = Item.Empty
-show(snapshot)
-show(current)
+fn show_last() {
+    show(snapshot)
+    show(current)
+}
+show_last()

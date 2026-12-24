@@ -1,10 +1,10 @@
-var constructed: i64 = 0
+import {constructed} from "./counters"
 
 @derive(JSON)
 class Ticket {
     title: string
     init(title: string) {
-        constructed += 1
+        constructed.fetchAdd(1)
         this.title = title + "!"
     }
 }
@@ -21,10 +21,10 @@ fn main() {
     assert(empty.item == null)
     try { JSON.parse<Row>("{\"item\":{\"title\":\"雪\"},\"finish\":false}") }
     catch (error: JSON.ParseError) { print(error) }
-    print(constructed)
+    print(constructed.load())
 
     const present = try! JSON.parse<Row>("{\"finish\":4,\"item\":{\"title\":\"雪\"}}")
     print(present.item!.title)
-    print(constructed)
+    print(constructed.load())
 }
 main()
