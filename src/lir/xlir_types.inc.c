@@ -450,7 +450,8 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         shape.element >= XR_LIR_TYPE_COUNT + ordinal) return false;
     if (shape.element >= XR_LIR_TYPE_COUNT) {
         XrLirTypeData child = m->types[shape.element - XR_LIR_TYPE_COUNT];
-        if (!child.layout.size && xr_lir_inline_aggregate_type(m, shape.element)) {
+        if (!child.layout.size && (xr_lir_inline_aggregate_type(m, shape.element) ||
+                xr_lir_function_owner_type(m, shape.element))) {
             *output = child.layout;
             return true;
         }
@@ -494,7 +495,9 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
     for (uint32_t f = 0; f < count; ++f) {
         XrLirRecordField field = fields[f];
         bool matrix = field.type == XR_LIR_ARRAY && xr_lir_class_string_matrix_element(m, field.array_element);
-        bool replaceable = field.type == XR_LIR_ARRAY && xr_lir_class_replaceable_inline_element(m, field.array_element);
+        bool functions = field.type == XR_LIR_ARRAY && xr_lir_function_array_element(m, field.array_element);
+        bool replaceable = field.type == XR_LIR_ARRAY && !functions &&
+            xr_lir_class_replaceable_inline_element(m, field.array_element);
         bool recursive_array = field.type == XR_LIR_ARRAY &&
             xr_lir_recursive_array_element(m, field.array_element);
         bool guarded_reference = (field.flags & XR_LIR_RECORD_MUTABLE) &&
@@ -511,7 +514,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (!allow_class_fields && xr_lir_class_optional_enum(m, field.type) &&
                 !xr_lir_record_optional_tag_enum(m, field.type)) ||
             (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
-                !(xr_lir_class_array_field_supported(field.array_element) ||
+                !(functions || xr_lir_class_array_field_supported(field.array_element) ||
                     (allow_class_fields && (matrix || replaceable || recursive_array)) ||
                     (!allow_class_fields && xr_lir_record_array_field_supported(m, field.array_element,
                         (field.flags & XR_LIR_RECORD_MUTABLE) != 0))) :
@@ -523,7 +526,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
                         xr_lir_record_rune_enum(m, field.type) ||
                         xr_lir_invoke_string_array_enum(m, field.type) || xr_lir_record_callback_enum(m, field.type))) ||
                     xr_lir_inline_aggregate_type(m, field.type) || xr_lir_class_payload(m, field.type, NULL) ||
-                    class_field))) return false;
+                    xr_lir_function_owner_type(m, field.type) || class_field))) return false;
         *class_payload_only |= class_field;
     }
     return true;
@@ -1290,14 +1293,17 @@ XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
 }
 
 /* What an environment can keep: a scalar word, one counted reference, a
- * function value or a JSON value. */
+ * function value, a struct, a JSON value or an inline nullable value. The
+ * bytecode keeps a nullable scalar in storage that no environment has. */
 XR_FUNC bool xr_lir_environment_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_F64 ||
         type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_SET_I64 || xr_lir_map_value_type(m, type) ||
         xr_lir_channel_endpoint(m, type) || xr_lir_atomic_handle(type) || xr_lir_function_owner_type(m, type) ||
         xr_lir_cell_value_type(m, type, NULL) || xr_lir_json_scalar_type(m, type) ||
-        (data && data->shape.kind == XR_LIR_TYPE_CLASS && !data->class_payload_only);
+        (data && (data->shape.kind == XR_LIR_TYPE_CLASS || data->shape.kind == XR_LIR_TYPE_RECORD ||
+                (data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_inline_aggregate_type(m, type))) &&
+            !data->class_payload_only);
 }
 
 XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *m,

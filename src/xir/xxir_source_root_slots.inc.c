@@ -76,6 +76,7 @@ static bool source_root_slots_prepare(SourceContext *ctx) {
             if (slot == UINT32_MAX) continue;
             SourceName *name = flow->slot_names[slot];
             if (name && name->inferred && source_root_type(ctx,name->type) &&
+                !source_binding_type_fixed(ctx,name,name->type) &&
                 !source_root_slot_link(ctx,flow,f,slot,op->args[1],&at)) return false;
         }
     }
@@ -86,7 +87,8 @@ static bool source_root_slots(SourceContext *ctx, bool *changed) {
     for (uint32_t slot = 0; slot < ctx->slot_count; ++slot) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceName *name = flow->slot_names[slot];
-        if (!name || !name->inferred || !source_root_type(ctx,name->type)) continue;
+        if (!name || !name->inferred || !source_root_type(ctx,name->type) ||
+            source_binding_type_fixed(ctx,name,name->type)) continue;
         XrXirType common = XR_XIR_UNIT;
         for (uint32_t e = flow->slot_heads[slot]; e != UINT32_MAX; e = flow->slots[e].next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;

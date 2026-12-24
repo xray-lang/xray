@@ -330,9 +330,13 @@ static inline bool xrt_value_plan_unit_result(const XrtValuePlanSpec *row) {
         xrt_value_plan_view(slot->type, &child) == XRT_MANAGED_OK && child.kind == XRT_VALUE_ERASED_ERROR;
 }
 
+/* A C function is an entry without an owner, so no other value keeps one. */
+static inline bool xrt_value_spec_function(const XrtValuePlanSpec *shape) {
+    return shape->kind == XRT_VALUE_FUNCTION && !(shape->signature.flags & XRT_VALUE_C_ABI);
+}
 /* The admitted sums have an exact active-arm owner plan. */
 static inline bool xrt_value_plan_inline_array_element(const XrtValuePlanSpec *shape) {
-    return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) ||
+    return xrt_value_inline_array_element_supported(shape->kind, shape->class_storage) || xrt_value_spec_function(shape) ||
         (shape->kind == XRT_VALUE_SUM && (shape->json_scalar || xrt_value_plan_path_segment(shape))) ||
         xrt_value_spec_payloadless_sum(shape) || xrt_value_plan_array_sum(shape, true) || xrt_value_plan_unit_result(shape) ||
         xrt_value_plan_nested_array_element(shape) || xrt_value_plan_nullable_array_payload(shape) != XRT_VALUE_KIND_COUNT;
@@ -342,12 +346,12 @@ static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
         shape->sum.variant_count == XR_XIR_JSON_ARM_COUNT;
 }
 /* What an environment can keep: a scalar word, one counted reference, a
- * function value or a JSON value. */
+ * function value, a struct, a JSON value or a nullable value. */
 static inline bool xrt_value_plan_capture(const XrtValuePlanSpec *shape) {
     switch (shape->kind) {
     case XRT_VALUE_BOOL: case XRT_VALUE_I64: case XRT_VALUE_U8: case XRT_VALUE_U64: case XRT_VALUE_F64:
-    case XRT_VALUE_FUNCTION: return true;
-    case XRT_VALUE_NULLABLE: case XRT_VALUE_ERASED_ERROR: return false;
+    case XRT_VALUE_FUNCTION: case XRT_VALUE_RECORD: case XRT_VALUE_NULLABLE: return true;
+    case XRT_VALUE_ERASED_ERROR: return false;
     default: break;
     }
     if (xrt_value_kind_is_iterator(shape->kind)) return false;
