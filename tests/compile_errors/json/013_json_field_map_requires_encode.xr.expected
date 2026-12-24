@@ -1,3 +1,2 @@
---> 2:5 E0352
-misplaced 2:27
-cannot widen implicitly to JSON.Value; wrap the value with JSON.value(...) explicitly
+--> 2:27 E0352
+a Map literal needs a place whose type is a Map

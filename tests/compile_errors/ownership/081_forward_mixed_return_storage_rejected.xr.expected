@@ -1,3 +1,0 @@
---> 12:1 E0352
-misplaced 12:12
-Return type mismatch: expected 'Array<u8>', got 'const Array<u8>'

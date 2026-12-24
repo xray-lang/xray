@@ -1,8 +1,0 @@
-fn worker(xs: Array<i64>) -> i64 {
-    return len(xs)
-}
-
-var xs = [1, 2, 3]
-var tmp = copy(xs)
-var task = go worker(tmp)
-print(await task)

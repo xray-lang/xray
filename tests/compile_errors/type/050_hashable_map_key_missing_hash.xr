@@ -1,7 +1,7 @@
 class EqOnly {
-    operator==(other: EqOnly) -> bool {
+    equals(other: EqOnly) -> bool {
         return true
     }
 }
 
-var m: Map<EqOnly, i64> = #{}
+var m: Map<EqOnly, i64> = {}

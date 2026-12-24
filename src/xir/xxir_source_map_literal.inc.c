@@ -30,7 +30,7 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
     if(map.count<0 || map.count>65536 || (map.count && (!map.keys || !map.values)))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal has no finite complete entry list");
     if(expected.present && !xr_xir_type_is_map(&ctx->types,expected.type))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a Map literal needs a place whose type is a Map");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0352: a Map literal needs a place whose type is a Map");
     bool known=expected.present;XrXirType key=XR_XIR_UNIT,element=XR_XIR_UNIT;
     if(known) {
         const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,expected.type);key=type->element;element=type->result;
@@ -85,7 +85,9 @@ static bool source_map_literal(SourceContext *ctx,SourceNode *node,SourceExpecte
     if(status==XR_XIR_BAD_TYPE && (!expected.present || expected.inferred) &&
         (error.kind==XR_XIR_TYPED_COLLECTION_KEY_TYPE || error.kind==XR_XIR_TYPED_COLLECTION_VALUE_TYPE))
         return source_collection_type_failure(ctx,node,&input,error);
-    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"a map literal needs one key type and one value type, and can spread only maps");
+    if(status==XR_XIR_BAD_TYPE && !count && !expected.present)
+        return source_fail(ctx,node,status,"E0365: an empty map needs a key type and a value type, given by its place");
+    if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"E0352: a map literal needs one key type and one value type, and can spread only maps");
     if(checked.operands!=used)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"Map literal checked operands changed");
     XrXirType type=XR_XIR_UNIT;
     if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_MAP,.element=checked.key,.result=checked.value},&type))return false;

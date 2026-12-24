@@ -1,3 +1,2 @@
---> 0:1 E0365
-misplaced 1:9
-generic type 'Map' expects 2 type arguments, got 1
+--> 1:9 E0357
+this type takes another number of type arguments

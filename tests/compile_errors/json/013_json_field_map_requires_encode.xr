@@ -1,4 +1,4 @@
-var headers = #{"Accept": "application/json"}
+var headers = {"Accept": "application/json"}
 var payload: JSON.Value = {
     headers: headers
 }

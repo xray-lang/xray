@@ -1,3 +1,2 @@
---> 1:1 E0352
-misplaced 1:10
-cannot infer element type for empty set literal
+--> 1:10 E0365
+an empty Set needs an element type, written here or given by its place

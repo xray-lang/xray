@@ -1,2 +1,2 @@
 --> 3:1 E0353
-Cannot assign through const binding 'xs'
+only a `var`, or a field or element of one, can be changed here

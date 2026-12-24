@@ -1,2 +1,2 @@
---> 11:12
+--> 11:12 E0358
 `Wrap<Box>` needs Sendable type arguments: class `Box` does not implement Sendable

@@ -1,2 +1,2 @@
---> 1:4 E0375
-Type parameter 'K' used as Map key must be constrained as Hashable
+--> 1:20 E0375
+`Map<K, V>` needs a Hashable key: type parameter `K` is not declared Hashable

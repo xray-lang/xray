@@ -29,7 +29,7 @@ def set_construction(binary: str, root: Path) -> None:
         'const value=[Set<i32>([1]),Set([2])]\n',
     ]
     negatives = [
-        ('const value=Set()\n', 'empty Set construction requires an element type or Set context'),
+        ('const value=Set()\n', 'E0365: an empty Set needs an element type, written here or given by its place'),
         ('const value=Set(1)\n', 'Set construction requires an Array value'),
         ('const value=Set([1], [2])\n', 'Set construction takes one ordinary Array argument'),
         ('const value=Set([1,"a"])\n', 'E0326: Array literal elements have different types: i64 and string'),
