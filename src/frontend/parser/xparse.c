@@ -1067,6 +1067,8 @@ static AstNode *parse_precedence_inner(Parser *parser, Precedence precedence) {
             left = rule->infix(parser, left);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
+        // A rejected operator leaves no operand for the operator after it.
+        if (!left) return NULL;
     }
 
     return left;
@@ -1168,6 +1170,8 @@ AstNode *xr_parse_expr_statement(Parser *parser) {
                     first_expr = infix_rule(parser, first_expr);
                     if (!xr_parser_healthy(parser)) return NULL;
                 } while (0);
+                // As above: a rejected assignment has no operand for the next one.
+                if (!first_expr) return NULL;
             }
         }
     }

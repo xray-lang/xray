@@ -732,6 +732,40 @@ TEST(malformed_namespace_struct_literal_does_not_invent_field_or_hide_sibling) {
     teardown();
 }
 
+TEST(rejected_operator_ends_its_expression) {
+    // An operator that is rejected leaves no operand for the operator after it.
+    static const char *const expressions[] = {
+        "1++ ++", "1-- --", "x++ --", "x. ++", "x++ + 1", "x++.b", "x++[0]", "x++(1)",
+        "x++ as i64", "x++ is i64", "x++ ? 1 : 2", "x++ ?? 2", "x++ = 3", "x++ += 3", "x++ .. 3", "x++!",
+        "1 = = 3", "1 += = 3", "f() = += 3", "[1] = = 3",
+    };
+    static const char *const shapes[] = {
+        "var y = %s\nvar after = 2\n",
+        "f(%s)\nvar after = 2\n",
+        "class A {\n  m() {\n    %s\n  }\n}\nvar after = 2\n",
+    };
+    setup();
+    for (size_t s = 0; s < sizeof(shapes) / sizeof(shapes[0]); ++s) {
+        for (size_t i = 0; i < sizeof(expressions) / sizeof(expressions[0]); ++i) {
+            char source[128];
+            snprintf(source, sizeof(source), shapes[s], expressions[i]);
+            Parser parser;
+            DiagSink sink;
+            XrArena *arena = NULL;
+            AstNode *ast = parse_recoverable(source, &parser, &sink, 0, &arena);
+            ASSERT_NOT_NULL(ast);
+            ASSERT_EQ_INT(parser.had_error, 1);
+            ASSERT_TRUE(sink.count >= 1);
+            ASSERT_TRUE(program_decl_count(ast) >= 1);
+            AstNode *after = ast->as.program.statements[ast->as.program.count - 1];
+            ASSERT_EQ_INT(after->type, AST_VAR_DECL);
+            ASSERT_STR_EQ(after->as.var_decl.name, "after");
+            release_arena(arena);
+        }
+    }
+    teardown();
+}
+
 TEST(null_parser_returns_null_safely) {
     // NULL-safety: xr_parse_recoverable with NULL parser must NOT
     // crash. Callers (e.g. fuzz harness) rely on this for early-
@@ -767,5 +801,6 @@ RUN_TEST(override_modifier_has_exact_declaration_scope);
 RUN_TEST(removed_oop_member_modifier_drops_invalid_member);
 RUN_TEST(removed_top_level_oop_modifier_drops_invalid_class);
 RUN_TEST(malformed_namespace_struct_literal_does_not_invent_field_or_hide_sibling);
+RUN_TEST(rejected_operator_ends_its_expression);
 RUN_TEST(null_parser_returns_null_safely);
 TEST_MAIN_END()
