@@ -42,41 +42,17 @@ static SourceName *source_json_nominal(SourceContext *ctx, const char *space, co
         return NULL;
     return source_json_declaration(ctx, ctx->json_types_module, name);
 }
-typedef struct SourceJsonInspector {
-    const char *member;
-    const char *declaration;
-    XrXirType result;
-} SourceJsonInspector;
-
-static const SourceJsonInspector *source_json_inspector(SourceContext *ctx, const char *name) {
-    static const SourceJsonInspector inspectors[] = {
-        {"kindOf", "jsonKindOf", XR_XIR_STRING},
-        {"isNull", "jsonIsNull", XR_XIR_BOOL},
-        {"isBool", "jsonIsBool", XR_XIR_BOOL},
-        {"isInt", "jsonIsInt", XR_XIR_BOOL},
-        {"isFloat", "jsonIsFloat", XR_XIR_BOOL},
-        {"isString", "jsonIsString", XR_XIR_BOOL},
-        {"isArray", "jsonIsArray", XR_XIR_BOOL},
-        {"isObject", "jsonIsObject", XR_XIR_BOOL},
-    };
-    for (size_t i=0; i<sizeof(inspectors)/sizeof(*inspectors); ++i) {
-        if (source_text_same(ctx, NULL, name, inspectors[i].member)) return &inspectors[i];
-    }
-    return NULL;
-}
-static const char *source_json_dynamic_declaration(SourceContext *ctx, const char *name) {
-    if (source_text_same(ctx, NULL, name, "parseValue")) return "jsonParseDynamicValue";
-    if (source_text_same(ctx, NULL, name, "parseObject")) return "jsonParseDynamicObject";
-    return NULL;
-}
-
-static bool source_json_member(SourceContext *ctx, SourceNode *member, const char *name) {
+/* Whether a member is one of the JSON namespace. */
+static bool source_json_space(SourceContext *ctx, SourceNode *member) {
     if (!member || !source_is_member(ctx, member)) return false;
     SourceNode *object = source_member_access_form(ctx, member).object;
     return object && source_is_name(object) &&
         source_text_same(ctx, object, source_variable_form(ctx, object).name, "JSON") &&
-        source_text_same(ctx, member, source_member_access_form(ctx, member).name, name) &&
         source_json_namespace_available(ctx);
+}
+static bool source_json_member(SourceContext *ctx, SourceNode *member, const char *name) {
+    return source_json_space(ctx, member) &&
+        source_text_same(ctx, member, source_member_access_form(ctx, member).name, name);
 }
 static bool source_json_object_type(SourceContext *ctx,XrXirType *output) {
     /* The alias binds the governed constructor at its definition, independently

@@ -21,3 +21,12 @@ export fn jsonString(value: JSON.Value) -> string
 export fn jsonArray(value: JSON.Value) -> Array<JSON.Value>
 @native("json_object", builtin)
 export fn jsonObject(value: JSON.Value) -> JSON.Object
+
+// What a container holds, or null for any other value.
+export fn jsonAsArray(value: JSON.Value) -> Array<JSON.Value>? {
+    return jsonKind(value) == 5 ? jsonArray(value) : null
+}
+
+export fn jsonAsObject(value: JSON.Value) -> JSON.Object? {
+    return jsonKind(value) == 6 ? jsonObject(value) : null
+}

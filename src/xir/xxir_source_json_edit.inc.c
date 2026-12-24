@@ -6,44 +6,6 @@
  *
  * xxir_source_json_edit.inc.c - Publish an ordinary JSON path edit
  */
-static SourceName *source_json_edit_declaration(SourceContext *ctx, SourceNode *member, bool remove) {
-    SourceName *error = source_json_nominal(ctx, "JSON", "PathError");
-    SourceName *target = source_json_declaration(ctx, ctx->json_edit_module,
-        remove ? "jsonRemovePath" : "jsonSetPath");
-    XrXirType path;
-    if (!source_json_path_type(ctx, &path)) return NULL;
-    const uint32_t count = remove ? 2u : 4u;
-    const XrXirType types[] = {XR_XIR_JSON_VALUE, path, XR_XIR_JSON_VALUE, XR_XIR_BOOL};
-    const char *const labels[] = {"root", "path", "value", "createParents"};
-    if (error && target && target->kind == SOURCE_FUNCTION && source_declaration_exported(ctx, target)) {
-        const uint32_t index = target->index;
-        const XrXirFunction *function = &ctx->functions[index];
-        if (function->parameter_count == count && function->result == XR_XIR_JSON_VALUE &&
-            function->error_type == error->type && !function->consume_parameter_count &&
-            !function->escaping_parameter_count && !ctx->generics[index].parameter_count &&
-            !(ctx->identities[index].promises & (XR_XIR_FUNCTION_GENERATOR | XR_XIR_FUNCTION_REST))) {
-            XrXirTypedSignatureInput signature = {.family=XR_XIR_TYPED_CALL_FUNCTION,.function=index,.count=count};
-            XrXirTypedCallDeclarationNames names = {0};
-            XrXirStatus status = source_hir_call_names(ctx, &signature, &names);
-            if (status == XR_XIR_OK && names.count == count && names.parameters) {
-                for (uint32_t p = 0; p < count; ++p) {
-                    const XrXirDefaultBinding *binding = NULL;
-                    if (!source_default_binding_get(ctx, member, index, p, &binding)) return NULL;
-                    uint32_t length = (uint32_t)strlen(labels[p]);
-                    if (types[p] != function->parameters[p] || (binding != NULL) != (p == 3) ||
-                        names.parameters[p].length != length ||
-                        !source_span_same(ctx, member, names.parameters[p].bytes, labels[p], length))
-                        goto mismatch;
-                }
-                return target;
-            }
-        }
-    }
-mismatch:
-    source_fail(ctx, member, XR_XIR_BAD_STRUCTURE, "JSON path editing requires its exported editor");
-    return NULL;
-}
-
 static bool source_json_edit_capture_member(SourceContext *ctx, SourceNode *site, SourceMemberPlace *member) {
     SourceMemberAccessForm field = source_member_access_form(ctx, site);
     SourceNode *receiver = field.object;
@@ -158,10 +120,13 @@ static bool source_json_edit_publish(SourceContext *ctx, const SourceJsonEditRoo
 
 static bool source_json_edit_call(SourceContext *ctx, SourceNode *node, bool remove, SourceValue *value) {
     SourceNode *member = source_call_expr_form(ctx, node).callee;
-    SourceName *editor = source_json_edit_declaration(ctx, member, remove);
+    SourceName *editor = source_library_member(ctx, member);
     SourceJsonEditRoot root = {0};
     SourceDirectArguments prepared;
-    if (!editor || !source_direct_arguments(ctx, node, &(SourceDirectRequest){.function=editor->index,
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (!editor || editor->kind != SOURCE_FUNCTION)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "arguments do not fit the member of a built-in type");
+    if (!source_direct_arguments(ctx, node, &(SourceDirectRequest){.function=editor->index,
             .json_edit_root=&root}, &prepared)) return false;
 
     prepared.result = remove ? XR_XIR_BOOL : XR_XIR_UNIT;

@@ -70,26 +70,10 @@ def main():
         for mode, root in (("disk", disk), ("embedded", empty), ("inspection-catalog", empty)):
             run_case(args, work / ("public-inspection-" + mode), mode, root, public_inspection,
                      expected=public_inspection.with_suffix(".out").read_bytes())
-        inspection_entry = work / "inspect-entry.xr"
-        inspection_entry.write_text("print(JSON.isInt(7))\n", encoding="utf-8")
-        for kind, parameter in (("renamed", "other: JSON.Value"), ("reference", "value: ref JSON.Value")):
-            provider = work / ("inspection-" + kind)
-            (provider / "json").mkdir(parents=True)
-            (provider / "json/inspection.xr").write_text(
-                f"export fn jsonIsInt({parameter}) -> bool {{ return true }}\n", encoding="utf-8")
-            run_case(args, work / ("inspection-" + kind + "-check"), "disk", provider, inspection_entry,
-                     diagnostic=b"JSON inspection requires its exported declaration")
         lexical = disk / "json/lexical-string.xr"
         with lexical.open("ab") as stream:
             stream.write((fixtures / "shadowed_members.xr").read_bytes())
         run_case(args, work / "lexical-bindings", "disk", disk, fixtures / "shadowed_entry.xr", expected=b"true\ntrue\n")
-        for kind, parameter in (("renamed", "other: string"), ("optional", 'text: string = "null"')):
-            provider = work / kind
-            (provider / "json").mkdir(parents=True)
-            (provider / "json/syntax.xr").write_text(
-                f"export fn jsonValid({parameter}) -> bool {{ return true }}\n", encoding="utf-8")
-            run_case(args, work / (kind + "-check"), "disk", provider, fixtures / "public_signature.xr",
-                     diagnostic=b"JSON.isValid requires its exported string validator")
         run_case(args, work / "missing", "disk", empty, fixtures / "validate.xr", diagnostic=b"module not found")
         for name, diagnostic in (("bare", b"module not found"), ("private", b"module graph build failed")):
             fixture = fixtures / (name + ".xr")

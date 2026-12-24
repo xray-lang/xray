@@ -468,16 +468,8 @@ typedef enum XrHirLibrary {
     XR_HIR_LIBRARY_TEXT,        /* what a program shows for a value */
     XR_HIR_LIBRARY_NAME,        /* the name of the variant an enum value holds */
     XR_HIR_LIBRARY_JSON_VALUE,  /* the JSON form of a value */
-    XR_HIR_LIBRARY_JSON_TEXT,   /* the document that holds the JSON form of a value */
-    XR_HIR_LIBRARY_JSON_MERGE,  /* the object of the known and the unknown fields */
     XR_HIR_LIBRARY_JSON_ARRAY,  /* an array of JSON values as one of them */
     XR_HIR_LIBRARY_JSON_OBJECT, /* an object as a JSON value */
-    XR_HIR_LIBRARY_JSON_DECODE,        /* a value of a type from a JSON value, or null */
-    XR_HIR_LIBRARY_JSON_DECODE_OBJECT, /* the same from an object */
-    XR_HIR_LIBRARY_JSON_GET,           /* the same from the value that a path leads to */
-    XR_HIR_LIBRARY_JSON_REQUIRE,
-    XR_HIR_LIBRARY_JSON_PARSE,         /* a value of a type from the text of a document */
-    XR_HIR_LIBRARY_JSON_PARSE_REST,    /* the same and the fields that the type does not have */
     XR_HIR_LIBRARY_JSON_FROM_VALUE,    /* what decoding does for each type */
     XR_HIR_LIBRARY_JSON_CHECK_VALUE,   /* the same without making a value */
     XR_HIR_LIBRARY_JSON_FROM_TEXT,

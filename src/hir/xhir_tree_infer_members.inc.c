@@ -162,7 +162,7 @@ static HirBinder static_binder(HirTyper *t, XrHirId callee, XrHirDefId callable)
 }
 
 static XrHirTypeId function_type(HirTyper *t, XrHirDefId callable);
-static XrHirTypeId json_value(HirTyper *t, XrHirTextId name);
+static XrHirTypeId json_value(HirTyper *t, XrHirId node);
 static XrHirDefId named_builtin(HirTyper *t, XrHirId node);
 
 static XrHirTypeId member_type(HirTyper *t, XrHirDefId member, XrHirTypeId receiver) {
@@ -195,7 +195,7 @@ static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
     XrHirMemberName *member = member_row(t, node);
     XrHirDefId owner = xr_hir_pool_definition(t->tree, object);
     if (member && names(t, def_at(t, named_builtin(t, child_of(t, node, 0)))->name, "JSON"))
-        return json_value(t, member->name);
+        return json_value(t, node);
     if (!object || !member)
         return 0;
     if (!owner) {

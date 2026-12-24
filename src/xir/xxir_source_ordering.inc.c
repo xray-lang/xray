@@ -13,13 +13,6 @@
 #include "xxir_library_json_types.inc.c"
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module);
 static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module);
-enum {
-    SOURCE_JSON_TYPES = 1,
-    SOURCE_JSON_SYNTAX = 2,
-    SOURCE_JSON_INSPECTION = 4,
-    SOURCE_JSON_DYNAMIC = 8,
-    SOURCE_JSON_EDIT = 16
-};
 static bool source_prelude_class_name(SourceContext *ctx,SourceNode *node,const char *name) {
     return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey") ||
         source_text_same(ctx,node,name,"Context");

@@ -12,36 +12,6 @@
  *   with one of its own never gets here. The module that asks depends on the
  *   one it gets; ordinary lookup and declaration proof then grant authority.
  */
-typedef struct SourceJsonOwner {
-    unsigned flag;
-    const char *logical;
-    size_t module; /* place of its number in the context */
-} SourceJsonOwner;
-static const SourceJsonOwner source_json_owners[] = {
-    {SOURCE_JSON_TYPES, xir_json_types_logical, offsetof(SourceContext, json_types_module)},
-    {SOURCE_JSON_DYNAMIC, "json/dynamic-document.xr", offsetof(SourceContext, json_dynamic_module)},
-    {SOURCE_JSON_EDIT, "json/path-editing.xr", offsetof(SourceContext, json_edit_module)},
-    {SOURCE_JSON_SYNTAX, "json/syntax.xr", offsetof(SourceContext, json_syntax_module)},
-    {SOURCE_JSON_INSPECTION, "json/inspection.xr", offsetof(SourceContext, json_inspection_module)},
-};
-enum { SOURCE_JSON_OWNER_COUNT = sizeof(source_json_owners) / sizeof(*source_json_owners) };
-
-static unsigned source_json_member_owners(SourceContext *ctx, const char *name) {
-    static const struct { const char *name; unsigned owners; } members[] = {
-        {"isValid", SOURCE_JSON_SYNTAX}, {"containsPath", SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES},
-        {"set", SOURCE_JSON_EDIT | SOURCE_JSON_TYPES}, {"remove", SOURCE_JSON_EDIT | SOURCE_JSON_TYPES},
-    };
-    for (size_t i = 0; i < sizeof(members) / sizeof(*members); ++i)
-        if (source_text_same(ctx, NULL, name, members[i].name)) return members[i].owners;
-    if (source_json_dynamic_declaration(ctx, name)) return SOURCE_JSON_DYNAMIC | SOURCE_JSON_TYPES;
-    if (source_json_inspector(ctx, name)) return SOURCE_JSON_INSPECTION;
-    return source_json_nominal_name(ctx, name) ? SOURCE_JSON_TYPES : 0;
-}
-
-static uint32_t *source_json_owner_module(SourceContext *ctx, const SourceJsonOwner *owner) {
-    return (uint32_t *)(void *)((char *)ctx + owner->module);
-}
-
 /* Checked history has durable declaration identities outside the resolver's
  * file index, so an owner that is there is found by its name. */
 static bool source_library_find(SourceContext *ctx, const char *canonical, const char *ambiguous, int *index) {
@@ -60,6 +30,37 @@ static bool source_library_use(SourceContext *ctx, uint32_t module, uint32_t tar
     if (module == target || ctx->graph->specs[module].representation == XR_MODULE_CHECKED_LIBRARY) return true;
     const XrModuleStatus status = xr_compile_module_graph_add_dependency(ctx->graph, (int)module, (int)target);
     return status == XR_MODULE_OK || source_module_fail(ctx, NULL, status, failure);
+}
+
+/* ---- Files of the library ---- */
+
+/* A file that holds the members of a built-in type, or other functions that
+ * the compiler calls for the program. */
+static uint32_t source_library_file(SourceContext *ctx, uint32_t module, const char *logical) {
+    char space[16] = {0};
+    const char *end = strchr(logical, '/');
+    XR_DCHECK(end && (size_t)(end - logical) < sizeof(space), "a library file is in a directory");
+    memcpy(space, logical, (size_t)(end - logical));
+    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, space, NULL};
+    char *canonical = NULL, *error = NULL;
+    int index = -1;
+    XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority,
+        logical, &canonical);
+    bool ok = status == XR_MODULE_OK &&
+        source_library_find(ctx, canonical, "library file is ambiguous", &index);
+    if (ok && index < 0) {
+        status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, logical, &index);
+        if (status == XR_MODULE_OK && index < 0)
+            status = xr_compile_module_graph_include_stdlib_source(ctx->graph, authority.namespace_id, logical, &error);
+        if (status == XR_MODULE_OK && index < 0) status = xr_compile_module_graph_find(ctx->graph, canonical, &index);
+    }
+    if (status != XR_MODULE_OK || (ok && index < 0))
+        ok = source_module_fail(ctx, NULL, status == XR_MODULE_OK ? XR_MODULE_INVALID : status,
+            error ? error : "library file is missing");
+    xr_compile_resources_free(error);
+    xr_compile_resources_free(canonical);
+    return ok && source_library_use(ctx, module, (uint32_t)index, "library file cannot be used here") ?
+        (uint32_t)index + 1 : 0;
 }
 
 /* ---- JSON ---- */
@@ -81,45 +82,19 @@ static bool source_json_types_governed(SourceContext *ctx, uint32_t module) {
     return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON types differ from the governed source");
 }
 
-static bool source_json_include(SourceContext *ctx, const SourceJsonOwner *owner, const char *canonical, int *index) {
-    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
-    XrModuleStatus status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, owner->logical, index);
-    if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON namespace owner lookup failed");
-    if (*index >= 0) return true;
-    char *error = NULL;
-    status = xr_compile_module_graph_include_stdlib_source(ctx->graph, authority.namespace_id, owner->logical, &error);
-    if (status != XR_MODULE_OK) source_module_fail(ctx, NULL, status, error ? error : "JSON namespace source discovery failed");
-    xr_compile_resources_free(error);
-    if (status != XR_MODULE_OK) return false;
-    status = xr_compile_module_graph_find(ctx->graph, canonical, index);
-    return (status == XR_MODULE_OK && *index >= 0) ||
-        source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON namespace owner is missing");
-}
-
-static bool source_json_load(SourceContext *ctx, const SourceJsonOwner *owner) {
-    uint32_t *module = source_json_owner_module(ctx, owner);
-    if (*module) return true;
-    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
-    char *canonical = NULL;
-    const XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority,
-        owner->logical, &canonical);
-    if (status != XR_MODULE_OK) return source_module_fail(ctx, NULL, status, "JSON declaration identity failed");
-    int index = -1;
-    const bool ok = source_library_find(ctx, canonical, "JSON namespace owner is ambiguous", &index) &&
-        (index >= 0 || source_json_include(ctx, owner, canonical, &index));
-    xr_compile_resources_free(canonical);
-    if (!ok) return false;
+static bool source_json_types_use(SourceContext *ctx, uint32_t index) {
+    if (ctx->json_types_module) return true;
     const XrModuleSpec *spec = &ctx->graph->specs[index];
     if (spec->representation != XR_MODULE_CHECKED_HISTORY && (spec->authority.kind != XR_MODULE_IDENTITY_STDLIB ||
             !source_text_same(ctx, NULL, spec->authority.namespace_id, "json") ||
-            !source_text_same(ctx, NULL, spec->logical_path, owner->logical)))
-        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON namespace owner has foreign authority");
-    *module = (uint32_t)index + 1;
-    return owner->flag != SOURCE_JSON_TYPES || source_json_types_governed(ctx, (uint32_t)index);
+            !source_text_same(ctx, NULL, spec->logical_path, xir_json_types_logical)))
+        return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "JSON types have foreign authority");
+    ctx->json_types_module = index + 1;
+    return source_json_types_governed(ctx, index);
 }
 
-/* Relocation comes later, so consult only the authenticated visible names.
- * Resolving a name here would create a dependency before normal semantic lookup. */
+/* Whether an earlier generation of an interactive program declares the name
+ * JSON. Relocation comes later, so consult only the authenticated names. */
 static bool source_json_history_shadow(SourceContext *ctx, uint32_t module) {
     if (!ctx->history || module != (uint32_t)ctx->graph->entry_index) return false;
     const SourceSemanticEnvironment *previous = ctx->history->unit->semantic;
@@ -132,14 +107,9 @@ static bool source_json_history_shadow(SourceContext *ctx, uint32_t module) {
 }
 
 static uint32_t source_json_name(SourceContext *ctx, uint32_t module, const char *name) {
-    const unsigned owners = source_json_member_owners(ctx, name);
-    if (!owners || source_json_history_shadow(ctx, module)) return 0;
-    for (size_t i = 0; i < SOURCE_JSON_OWNER_COUNT; ++i) {
-        const SourceJsonOwner *owner = &source_json_owners[i];
-        if (owners & owner->flag && (!source_json_load(ctx, owner) || !source_library_use(ctx, module,
-                *source_json_owner_module(ctx, owner) - 1, "JSON namespace dependency failed"))) return 0;
-    }
-    return source_json_nominal_name(ctx, name) ? ctx->json_types_module : 0;
+    if (!source_json_nominal_name(ctx, name)) return 0;
+    const uint32_t types = source_library_file(ctx, module, xir_json_types_logical);
+    return types && source_json_types_use(ctx, types - 1) ? types : 0;
 }
 
 /* ---- The prelude ---- */
@@ -227,37 +197,6 @@ static bool source_prelude_values(SourceContext *ctx) {
     return source_request_poll(ctx, NULL);
 }
 
-/* ---- Files of the library ---- */
-
-/* A file that holds the members of a built-in type, or other functions that
- * the compiler calls for the program. */
-static uint32_t source_library_file(SourceContext *ctx, uint32_t module, const char *logical) {
-    char space[16] = {0};
-    const char *end = strchr(logical, '/');
-    XR_DCHECK(end && (size_t)(end - logical) < sizeof(space), "a library file is in a directory");
-    memcpy(space, logical, (size_t)(end - logical));
-    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, space, NULL};
-    char *canonical = NULL, *error = NULL;
-    int index = -1;
-    XrModuleStatus status = xr_compile_module_identity_from_logical(ctx->compile.resources, &authority,
-        logical, &canonical);
-    bool ok = status == XR_MODULE_OK &&
-        source_library_find(ctx, canonical, "library file is ambiguous", &index);
-    if (ok && index < 0) {
-        status = xr_compile_module_graph_include_catalog_logical(ctx->graph, &authority, logical, &index);
-        if (status == XR_MODULE_OK && index < 0)
-            status = xr_compile_module_graph_include_stdlib_source(ctx->graph, authority.namespace_id, logical, &error);
-        if (status == XR_MODULE_OK && index < 0) status = xr_compile_module_graph_find(ctx->graph, canonical, &index);
-    }
-    if (status != XR_MODULE_OK || (ok && index < 0))
-        ok = source_module_fail(ctx, NULL, status == XR_MODULE_OK ? XR_MODULE_INVALID : status,
-            error ? error : "library file is missing");
-    xr_compile_resources_free(error);
-    xr_compile_resources_free(canonical);
-    return ok && source_library_use(ctx, module, (uint32_t)index, "library file cannot be used here") ?
-        (uint32_t)index + 1 : 0;
-}
-
 /* ---- What the program tree asks ---- */
 
 static bool source_prelude_declares(SourceContext *ctx, const char *name) {
@@ -281,6 +220,8 @@ static uint32_t source_tree_library(void *pointer, uint32_t module, const char *
     const XrHirTreeModule **modules, uint32_t *count) {
     SourceContext *ctx = pointer;
     if (ctx->diagnostic.status != XR_XIR_OK || ctx->core_factory) return 0;
+    if (space && (source_text_same(ctx, NULL, space, "JSON") || !strncmp(space, "json/", 5)) &&
+        source_json_history_shadow(ctx, module)) return 0;
     const uint32_t outer = ctx->module;
     ctx->module = module;
     const XrNativeTypeDeclaration *native = space ? xr_native_declaration_by_name(space) : NULL;
@@ -312,7 +253,7 @@ static bool source_library_present(SourceContext *ctx) {
     const int count = ctx->graph->spec_count;
     for (int i = 0; i < count; ++i) {
         if (source_text_same(ctx, NULL, ctx->graph->specs[i].canonical, xir_json_types_canonical) &&
-            !source_json_load(ctx, &source_json_owners[0])) return false;
+            !source_json_types_use(ctx, (uint32_t)i)) return false;
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
     }
     return true;

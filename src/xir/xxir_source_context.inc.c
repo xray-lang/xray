@@ -205,9 +205,7 @@ struct SourceContext {
     uint32_t syntax_declaration_capacity, syntax_reference_capacity, syntax_marker_capacity;
     uint32_t declaration_capacity, reference_capacity, expression_capacity;
     uint32_t prelude_module; /* One-based actual graph index, zero when unused. */
-    /* One-based owners of ordinary JSON namespace declarations. */
-    uint32_t json_types_module, json_syntax_module, json_inspection_module;
-    uint32_t json_dynamic_module, json_edit_module;
+    uint32_t json_types_module; /* the same for the enums and structs of JSON */
     uint32_t atomic_module, atomic_declaration, atomic_members[10];
     uint32_t task_module, task_declaration, task_members[3];
     uint32_t thread_module, thread_declaration, thread_members[2];

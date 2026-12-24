@@ -19,17 +19,7 @@ static const char *source_declaration_module_name(SourceContext *ctx,const XrMod
     bool json_types=ctx->json_types_module && ctx->graph &&
         ctx->json_types_module<=(uint32_t)ctx->graph->spec_count &&
         spec==&ctx->graph->specs[ctx->json_types_module-1];
-    bool json_syntax=ctx->json_syntax_module && ctx->graph &&
-        ctx->json_syntax_module<=(uint32_t)ctx->graph->spec_count &&
-        spec==&ctx->graph->specs[ctx->json_syntax_module-1];
-    bool json_inspection=ctx->json_inspection_module && ctx->graph &&
-        ctx->json_inspection_module<=(uint32_t)ctx->graph->spec_count &&
-        spec==&ctx->graph->specs[ctx->json_inspection_module-1];
-    bool json_dynamic=ctx->json_dynamic_module && ctx->graph &&
-        ctx->json_dynamic_module<=(uint32_t)ctx->graph->spec_count &&
-        spec==&ctx->graph->specs[ctx->json_dynamic_module-1];
-    if(!ctx->module_scope || spec->representation==XR_MODULE_CHECKED_HISTORY || prelude ||
-        json_types || json_syntax || json_inspection || json_dynamic)
+    if(!ctx->module_scope || spec->representation==XR_MODULE_CHECKED_HISTORY || prelude || json_types)
         return spec->canonical;
     size_t scope=0,canonical=0;
     if(!source_text_length(ctx,NULL,ctx->module_scope,&scope) ||

@@ -16,16 +16,8 @@ static const struct { const char *file, *function; } library_functions[XR_HIR_LI
     [XR_HIR_LIBRARY_TEXT] = {"prelude/text.xr", "textOf"},
     [XR_HIR_LIBRARY_NAME] = {"prelude/text.xr", "nameOf"},
     [XR_HIR_LIBRARY_JSON_VALUE] = {"json/typed-encoding.xr", "jsonValue"},
-    [XR_HIR_LIBRARY_JSON_TEXT] = {"json/dynamic-encoding.xr", "jsonText"},
-    [XR_HIR_LIBRARY_JSON_MERGE] = {"json/merge-rest.xr", "jsonMerge"},
     [XR_HIR_LIBRARY_JSON_ARRAY] = {"json/value.xr", "jsonOfArray"},
     [XR_HIR_LIBRARY_JSON_OBJECT] = {"json/value.xr", "jsonOfObject"},
-    [XR_HIR_LIBRARY_JSON_DECODE] = {"json/value-reading.xr", "jsonDecode"},
-    [XR_HIR_LIBRARY_JSON_DECODE_OBJECT] = {"json/value-reading.xr", "jsonDecodeObject"},
-    [XR_HIR_LIBRARY_JSON_GET] = {"json/value-reading.xr", "jsonGet"},
-    [XR_HIR_LIBRARY_JSON_REQUIRE] = {"json/value-reading.xr", "jsonRequire"},
-    [XR_HIR_LIBRARY_JSON_PARSE] = {"json/text-reading.xr", "jsonParse"},
-    [XR_HIR_LIBRARY_JSON_PARSE_REST] = {"json/text-reading.xr", "jsonParseWithRest"},
     [XR_HIR_LIBRARY_JSON_FROM_VALUE] = {"json/value-reading.xr", "jsonFromValue"},
     [XR_HIR_LIBRARY_JSON_CHECK_VALUE] = {"json/value-reading.xr", "jsonCheckValue"},
     [XR_HIR_LIBRARY_JSON_FROM_TEXT] = {"json/text-reading.xr", "jsonFromText"},
@@ -42,16 +34,20 @@ static const struct { const char *file, *function; } library_functions[XR_HIR_LI
     [XR_HIR_LIBRARY_JSON_AS_OBJECT] = {"json/value.xr", "jsonObject"},
 };
 
-/* The function, for the module that is being read. */
-static XrHirDefId library_function(HirTyper *t, XrHirLibrary library) {
+/* A function of a library file, for the module that is being read. */
+static XrHirDefId library_file(HirTyper *t, const char *file, const char *function) {
     if (!t->tree->input.library || !healthy(t))
         return 0;
-    const XrHirDefId found = xr_hir_tree_library_file(t->tree, t->here.module, library_functions[library].file,
-        library_functions[library].function);
+    const XrHirDefId found = xr_hir_tree_library_file(t->tree, t->here.module, file, function);
     receive_modules(t);
+    return healthy(t) ? found : 0;
+}
+
+static XrHirDefId library_function(HirTyper *t, XrHirLibrary library) {
+    const XrHirDefId found = library_file(t, library_functions[library].file, library_functions[library].function);
     if (found)
         t->tree->library[library] = found;
-    return healthy(t) ? found : 0;
+    return found;
 }
 
 /* ---- The text of a module ---- */

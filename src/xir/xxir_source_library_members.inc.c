@@ -18,13 +18,13 @@ static SourceName *source_library_member(SourceContext *ctx, const SourceNode *c
     return source_tree_name(ctx, target);
 }
 
-/* The members of JSON that read or write values of any type. */
-static bool source_json_generic_member(SourceContext *ctx, SourceNode *callee) {
-    static const char *const members[] = {"value", "stringify", "merge", "parse", "parseWithRest", "decode",
-        "decodeObject", "get", "require"};
-    for (size_t i = 0; i < sizeof(members) / sizeof(*members); ++i)
-        if (source_json_member(ctx, callee, members[i])) return true;
-    return false;
+/* The function that a member of JSON is where it stands as a value. */
+static SourceName *source_json_function(SourceContext *ctx, SourceNode *member) {
+    if (!source_json_space(ctx, member)) return NULL;
+    SourceName *target = source_library_member(ctx, member);
+    if (!target && ctx->diagnostic.status == XR_XIR_OK)
+        source_fail(ctx, member, XR_XIR_BAD_TYPE, "JSON has no member of this name that can be used as a value");
+    return target;
 }
 
 static bool source_library_member_call(SourceContext *ctx, SourceNode *node, const SourceValue *receiver,
@@ -33,11 +33,12 @@ static bool source_library_member_call(SourceContext *ctx, SourceNode *node, con
     const SourceName *target = source_library_member(ctx, callee);
     if (ctx->diagnostic.status != XR_XIR_OK) return false;
     if (!target || target->kind != SOURCE_FUNCTION)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "arguments do not fit the member of a built-in type");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, source_json_space(ctx, callee) ?
+            "JSON has no member of this name" : "arguments do not fit the member of a built-in type");
     const uint32_t function = target->index, declaration = target->declaration;
     const SourceDirectRequest request = {.function = function, .runs_member = receiver != NULL, .receiver = receiver,
-        .prefix = types, .json_path_root = !receiver &&
-            (source_json_member(ctx, callee, "get") || source_json_member(ctx, callee, "require"))};
+        .prefix = types, .json_path_root = !receiver && (source_json_member(ctx, callee, "get") ||
+            source_json_member(ctx, callee, "require") || source_json_member(ctx, callee, "containsPath"))};
     SourceDirectArguments prepared = {0};
     if (!source_direct_arguments(ctx, node, &request, &prepared)) return false;
     XrXirInstruction call = {.op = XR_XIR_CALL, .type = prepared.result, .immediate = function};

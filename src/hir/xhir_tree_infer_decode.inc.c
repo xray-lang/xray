@@ -559,7 +559,7 @@ static uint32_t sources_read(HirTyper *t) {
     for (uint32_t r = 0; r < sizeof(json_readings) / sizeof(*json_readings); ++r)
         if (t->tree->library[json_readings[r].read] || (given && library_function(t, json_readings[r].read)))
             sources |= 1u << r;
-    return given || t->tree->library[XR_HIR_LIBRARY_JSON_PARSE_REST] ? sources | HIR_READS_REST : sources;
+    return given || t->keeps_rest ? sources | HIR_READS_REST : sources;
 }
 
 /* Write the functions for the types that were noted. A module that comes in

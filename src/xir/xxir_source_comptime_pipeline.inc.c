@@ -198,10 +198,6 @@ static void source_comptime_inherit_module_owners(SourceContext *replay, const S
     replay->prelude_module = source->prelude_module;
     replay->core_factory = source->core_factory;
     replay->json_types_module = source->json_types_module;
-    replay->json_syntax_module = source->json_syntax_module;
-    replay->json_inspection_module = source->json_inspection_module;
-    replay->json_dynamic_module = source->json_dynamic_module;
-    replay->json_edit_module = source->json_edit_module;
 }
 
 #include "xxir_source_comptime_library.inc.c"

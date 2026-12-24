@@ -149,6 +149,7 @@ typedef struct HirTyper {
     uint32_t modules, definitions, types; /* how many the arrays above answer for */
     HirCoded *coded; uint32_t coded_count, coded_capacity, coded_written;
     uint32_t readings;    /* the sources that those were given functions for */
+    bool keeps_rest;      /* the program keeps the fields that a type does not have */
     XrHirId path_root;    /* the argument that a path into a JSON value starts at */
     HirShape *shapes; uint32_t shape_count, shape_capacity;
     uint64_t tuples;      /* the numbers of members that tuples with a JSON form have */
