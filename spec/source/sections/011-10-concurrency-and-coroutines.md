@@ -86,7 +86,7 @@ var task = go fn(x: i64) -> i64 {
 - `go(main)` 任务与 `go(pinned)` 任务只能在各自的线程上运行，因此就绪后不等待普通任务的计算结束或让出：主线程和每条钉住的线程都不占用普通 worker 的名额，反过来也不借给普通任务。
 - 协程内**未捕获**异常存在 `Task` 中，由 `await` 时重抛。
 - 参数、拥有式捕获和结果均按真实类型检查 Sendable；普通泛型在定义处按约束检查，Checked 特化后复验。可复制值按声明保留逻辑副本，复制在 class 与同步身份边界停止；Array 的资格由全部元素决定，const、COW、引用计数或单 worker 不额外授予 Sendable。借用 ref、Slice/MutSlice、Cell 与非 Sendable 值不能跨此边界。不可复制且 Sendable 的资源仅可按消费参数转移，不进入普通可复制捕获或 Task 结果。
-- 普通外层 `var` 禁止被 `go` 闭包捕获，读和写都一样；这条规则不依赖协程数量或调度时序。多个协程的共享可变状态必须通过 `Channel`、`Atomic` 或 `sync` 的受审计句柄传递，直接捕获修改时报编译错误。
+- 普通外层 `var` 禁止被 `go` 运行的闭包或函数使用，读和写都一样，经别的函数间接使用也算（§5.2.8）；这条规则不依赖协程数量或调度时序。多个协程的共享可变状态必须通过 `Channel`、`Atomic` 或 `sync` 的受审计句柄传递，直接捕获修改时报编译错误。
 
 **没有观察者的失败**：作为语句的 `go f()` 丢弃句柄。`E` 不是 `Never` 时这是编译错误 `E0705`，因为业务错误没有观察者；应绑定句柄后等待、在 `scope` 中启动，或写 `_ = go f()` 显式放弃。观察指 `await`、`awaitResult()`，或 `poll()` 返回了终态；取消不是失败，不报告。
 
@@ -259,7 +259,7 @@ fn producer(tx: Sender<i64>) {
 - 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。发送端已显式关闭后再调用 `send` 产生 `E0702` panic。接收端全部消失后，`send` 令发送任务进入不可捕获的取消展开，执行已登记的 `defer`。`trySend` 和 `sendTimeout` 遇到关闭返回 `SendResult.Closed`，不取消任务。
 - 所有发送端释放或关闭后，`recv` 返回剩余 buffered value 的 `Recv.Value { value: v }`，取完后返回 `Recv.Closed`；`recvOr(default)` 返回剩余 buffered value，取完后返回 `default`；`tryRecv` 在空且未关闭时返回 `Recv.Empty`。
 - `for (msg in rx)` 等价于阻塞接收直到 channel 关闭且 drained；循环变量类型为 `T`。接收端不支持 key-value 迭代。
-- 局部绑定持有引用直到作用域结束，已交出的引用除外（§16.8）。若 `go producer(tx)` 是 `tx` 的最后一次使用，调用者不再持有它；若调用者保留发送端并等待流结束，死锁诊断指出该持有者。模块级常量终身持有端点，退出时的死锁诊断提示需要显式 `close()`。
+- 局部绑定持有引用直到作用域结束，已交出的引用除外（§16.8）。若 `go producer(tx)` 是 `tx` 的最后一次使用，调用者不再持有它；若调用者保留发送端并等待流结束，死锁诊断指出该持有者。库模块的常量和入口文件中有函数使用的绑定一直持有端点，退出时的死锁诊断提示需要显式 `close()`。
 
 单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵在 `send` 处取消并关闭迭代器。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
 
@@ -700,7 +700,7 @@ var task = go fn(x: i64) -> i64 {
 - A `go(main)` task and a `go(pinned)` task can run on one thread only, so once ready they never wait for an ordinary task to finish or yield its computation: the main thread and each pinned thread take no ordinary worker's place, and are not lent to ordinary tasks either.
 - Uncaught exceptions are stored in the `Task` and rethrown when `await` is called.
 - Arguments, owned captures and results must satisfy Sendable by their actual types. Ordinary generics are checked by constraints at the definition and reverified after Checked specialization. Copyable values retain declared logical copies, stopping at class and synchronization identities. Array qualification depends on every element; const, COW, reference counts and a single worker grant no additional Sendable authority. Ref, Slice/MutSlice, Cell and non-Sendable values cannot cross this boundary. Noncopyable Sendable resources transfer only through consuming parameters and do not enter ordinary copyable captures or Task results.
-- An ordinary outer `var` may never be captured by a `go` closure, for either reads or writes. This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
+- What `go` runs, a closure or a function, may never use an ordinary outer `var`, for either reads or writes, and a use through another function counts as well (§5.2.8). This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
 
 **Failures with no observer**: `go f()` written as a statement drops its handle. When `E` is not `Never` this is compile error `E0705`, because the business error would have no observer; bind the handle and await it, start the task in a `scope`, or write `_ = go f()` to abandon it explicitly. Observing means `await`, `awaitResult()`, or a `poll()` that returned a terminal state; cancellation is not a failure and is not reported.
 
@@ -873,7 +873,7 @@ fn producer(tx: Sender<i64>) {
 - Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Calling `send` after explicitly closing the sender panics with `E0702`. When all receivers disappear, `send` starts uncatchable cancellation of the sending task and runs its registered `defer` blocks. Both `trySend` and `sendTimeout` return `SendResult.Closed` on closure without cancelling the task.
 - Once all senders have been released or closed, `recv` returns remaining buffered values as `Recv.Value { value: v }`, then `Recv.Closed`; `recvOr(default)` returns remaining buffered values, then `default`; `tryRecv` returns `Recv.Empty` when empty and not closed.
 - `for (msg in rx)` is equivalent to blocking receive until the channel is closed and drained; the loop variable has type `T`. Receivers do not support key-value iteration.
-- A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Module constants retain endpoints for the lifetime of the module; the exit deadlock diagnostic calls for an explicit `close()`.
+- A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Constants of a library module, and bindings of the entry file that a function uses, retain endpoints until the program ends; the exit deadlock diagnostic calls for an explicit `close()`.
 
 Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. Releasing all receivers cancels the pump at `send` and closes the iterator. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
 

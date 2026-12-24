@@ -87,7 +87,7 @@ CASES = (
      "owner_unexported.xr",
      "owner_unexported.xr:3:12: error: method owner type is not exported from its declaring module"),
     ("unexported", {"secret.xr": SECRET, "unexported.xr": UNEXPORTED},
-     "unexported.xr", "unexported.xr:3:12: error: method receiver type is not exported from its declaring module"),
+     "unexported.xr", "unexported.xr:2:7: error: the type of this value is not exported from its declaring module"),
 )
 
 PASSING = (

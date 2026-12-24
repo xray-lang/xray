@@ -1,10 +1,10 @@
-var calls = 0
+import {constructed} from "./counters"
 
 @derive(JSON)
 class Animal {
     age: i64
     init(age: i64) {
-        calls += 1
+        constructed.fetchAdd(1)
         this.age = age
     }
 }
@@ -29,11 +29,11 @@ fn reject(text: string) {
 fn verify() {
     reject("{\"items\":[{\"pet\":{\"age\":3}},{\"pet\":{\"age\":false}}],\"tail\":1}")
     reject("{\"items\":[{\"pet\":{\"age\":4}}],\"tail\":false}")
-    print(calls)
+    print(constructed.load())
     const saved = try! parse("{\"items\":[{\"pet\":{\"age\":5}},{\"pet\":{\"age\":6}}],\"tail\":7}")
-    print(saved.items[0].pet.age, saved.items[1].pet.age, calls)
+    print(saved.items[0].pet.age, saved.items[1].pet.age, constructed.load())
     reject("{\"items\":[{\"pet\":{\"age\":8}}],\"tail\":false}")
-    print(saved.items[0].pet.age, calls)
+    print(saved.items[0].pet.age, constructed.load())
 }
 
 verify()

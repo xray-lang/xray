@@ -1,22 +1,21 @@
-var defaultsRun: i64 = 0
-var constructorsRun: i64 = 0
+import {constructed, defaulted} from "./counters"
 
 @derive(JSON)
 class Item {
     title: string
     init(title: string) {
-        constructorsRun += 1
+        constructed.fetchAdd(1)
         this.title = title + "!"
     }
 }
 
 fn defaultItem() -> Item? {
-    defaultsRun += 1
+    defaulted.fetchAdd(1)
     return Item("雪")
 }
 
 fn defaultLabel() -> string? {
-    defaultsRun += 10
+    defaulted.fetchAdd(10)
     return "label"
 }
 
@@ -36,30 +35,30 @@ fn verify() {
     assert(JSON.get<Row>(path, ["row"]) == null)
     try { JSON.require<Row>(path, ["row"]) }
     catch (error: JSON.PathError) { print(error) }
-    print(defaultsRun)
-    print(constructorsRun)
+    print(defaulted.load())
+    print(constructed.load())
 
     const omitted = JSON.decodeObject<Row>({"finish": 7})!
     print(omitted.item!.title)
     assert(omitted.empty == null)
     assert(omitted.label! == "label")
-    print(defaultsRun)
-    print(constructorsRun)
+    print(defaulted.load())
+    print(constructed.load())
 
     const withNull = JSON.decodeObject<Row>({"item": null, "empty": null, "label": null, "finish":8})!
     assert(withNull.item == null)
     assert(withNull.empty == null)
     assert(withNull.label == null)
-    print(defaultsRun)
-    print(constructorsRun)
+    print(defaulted.load())
+    print(constructed.load())
 
     const doc = try! JSON.parseValue("{\"row\":{\"item\":{\"title\":\"猫\"},\"empty\":{\"title\":\"西\"},\"label\":\"supplied\",\"finish\":3}}")
     const result = try! JSON.require<Row>(doc, ["row"])
     print(result.item!.title)
     print(result.empty!.title)
     assert(result.label! == "supplied")
-    print(defaultsRun)
-    print(constructorsRun)
+    print(defaulted.load())
+    print(constructed.load())
 }
 
 verify()

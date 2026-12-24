@@ -231,6 +231,12 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
         if(cell&&captured_unavailable&&(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)&&
             aliases[(uint32_t)op->immediate])
             return move_captured(graph,move_reaching(graph,n,value,cell,aliases,move,context),node,context);
+        /* What an indirect call runs is not among its operands. */
+        if(!cell&&!available&&(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)&&
+            (uint32_t)op->immediate==value) {
+            context->location.related=move_reaching(graph,n,value,cell,aliases,move,context)+1;
+            return XR_XIR_BAD_VALUE;
+        }
         uint32_t count=operand_count(function,op,context->module);
         for(uint32_t a=0;a<count;++a) {
             if(op->op==XR_XIR_PHI) {

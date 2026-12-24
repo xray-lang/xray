@@ -473,7 +473,7 @@ def run_json_public_controls(args, work):
             ("c", [args.binary, "build", "--c-only", source, "-o", generated]),
         ):
             actual = invoke(work, f"{name}-{mode}", command)
-            refused = (lacks_carrier(args, source, ":2:7: ", actual) if message is NO_CARRIER else
+            refused = (lacks_carrier(args, source, ":4:7: ", actual) if message is NO_CARRIER else
                        actual[:2] == (1, b"") and actual[2].rstrip().endswith(message))
             require(refused and not generated.exists(), (*actual, work))
 
@@ -620,6 +620,8 @@ def run_cold_json_fixtures(args, work, cases, *, sources=()):
     root, packet, digest, env = stage_json_package(args, work / "cold-json-package", sources)
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumers = set()
+    counters = root / "json" / "counters.xr"
+    shutil.copyfile(fixtures / counters.name, counters)
     for name, evidence, *source in cases:
         fixture = fixtures / f"{name}.xr"
         consumer = root / "json" / fixture.name
@@ -627,7 +629,7 @@ def run_cold_json_fixtures(args, work, cases, *, sources=()):
         consumers.add(consumer)
         run_cold_pair(args, work / evidence, "cold-json", root, packet, digest, consumer,
                       fixture.with_suffix(".out").read_bytes(), env=env)
-    require(set(root.rglob("*.xr")) == consumers and not (root / "prelude").exists(), root)
+    require(set(root.rglob("*.xr")) == consumers | {counters} and not (root / "prelude").exists(), root)
 
 
 def run_cold_json_dynamic_document(args, work):
@@ -1050,9 +1052,10 @@ def run_json_lexical_reader_authority(args, work):
                 b"ParseError.TypeMismatch\npqltpqlztqlamztpql\n")
     run_json_class_forwarder_case(args, work / "multi-binder", fixtures / "multi-binder-provider.xr",
                                  fixtures / "multi-binder-consumer.xr", expected)
-    initializer_output = "雪\npld\ntrue\n7\npldl\n湖\nd\npldlpl\n".encode("utf-8")
+    initializer_output = "雪\npld\ntrue\n7\npldl\n湖\n1\npldlpl\n".encode("utf-8")
     run_json_class_forwarder_case(args, work / "initializer", fixtures / "initializer-provider.xr",
                                  fixtures / "initializer-consumer.xr", initializer_output,
+                                 sources=(fixtures / "counters.xr",),
                                  denied=((fixtures / "initializer-private.xr", PRIVATE_FIELD),))
     optional_output = ("true\n1\n0\n雪!\n10\n1\nabsent\nParseError.InvalidSyntax\nParseError.TypeMismatch\n"
                        "ParseError.UnknownField\nParseError.DuplicateField\nParseError.MissingField\n1\n"
@@ -1066,7 +1069,8 @@ def run_json_lexical_reader_authority(args, work):
 def run_json_named_struct_array(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_catalog_root/derived_class_forwarder"
     run_json_class_forwarder_case(args, work / "struct-array", fixtures / "optional-root-provider.xr",
-                                 fixtures / "struct-array-consumer.xr", (fixtures / "struct-array-consumer.out").read_bytes())
+                                 fixtures / "struct-array-consumer.xr", (fixtures / "struct-array-consumer.out").read_bytes(),
+                                 sources=(fixtures / "counters.xr",))
 
 
 def run_json_generic_nullable_lexical(args, work):
@@ -1090,6 +1094,7 @@ def run_json_generic_class_array(args, work):
     consumer = fixtures / "class-array-generic-consumer.xr"
     run_json_class_forwarder_case(args, work / "class-array", fixtures / "class-array-generic-provider.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes(),
+                                 sources=(fixtures / "counters.xr",),
                                  accepted=((fixtures / "class-array-generic-unrelated.xr", b"true\n"),),
                                  denied=((fixtures / "class-array-generic-underived-lookalike.xr", UNDERIVED),
                                          (fixtures / "class-array-generic-private-constructor.xr", PRIVATE_CONSTRUCTOR)))
@@ -1131,7 +1136,7 @@ def run_json_generic_class_array_materialized_third_module(args, work):
     models = fixtures / "class-array-models.xr"
     package = fixtures / "class-array-package.xr"
     run_json_class_forwarder_case(args, work / "three-modules", fixtures / "materialized-class-array-provider.xr",
-                                 consumer, consumer.with_suffix(".out").read_bytes(), sources=(models, package),
+                                 consumer, consumer.with_suffix(".out").read_bytes(), sources=(models, package, fixtures / "counters.xr"),
                                  denied=((private, PRIVATE_CONSTRUCTOR),))
 
 

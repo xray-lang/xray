@@ -263,7 +263,7 @@ def main() -> None:
             "panic_array_move_parameter_bounds": (3, 2, "2:5 8:11 11:1"),
             "panic_array_repeated_affine_bounds": (2, 2, "7:13 14:1"),
             "panic_bounds": (2, 1, "2:1"),
-            "panic_class_state_ref_bounds": (3, 1, "12:5 16:7"),
+            "panic_class_state_ref_bounds": (3, 1, "12:5 18:7"),
             "panic_get_i64_negative": (-1, 2, "3:1"),
             "panic_get_inline_length": (1, 1, "3:7"),
             "panic_get_u64_huge": (9223372036854775807, 2, "3:1"),
@@ -427,7 +427,7 @@ def main() -> None:
             assert re.search(r"->s\d+\(\w+\.environment, \(XrtPlace\)\{\.frame=xrl_frame, \.slot=\d+", generated_text)
             frames = re.findall(r"typedef struct \{ uint32_t pc;([^{}]*)\} XrlTaskFrame\d+;", generated_text)
             assert frames and all("XrtPlace" not in fields for fields in frames)
-        if name in ("class_state_ref", "class_state_ref_edited", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
+        if name in ("class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds"):
             assert re.search(r"\bXrtPlace p\d+\b", generated_text), name
             assert ".external=&xrl_array_binding" in generated_text, name
         if name == "module_compact_arrays":

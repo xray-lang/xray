@@ -1,4 +1,4 @@
-var offset: i64 = 1
+const offset: i64 = 1
 
 class Base {
     init() {}

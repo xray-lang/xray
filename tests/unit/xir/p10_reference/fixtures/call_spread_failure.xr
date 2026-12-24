@@ -14,7 +14,7 @@ fn late() -> i64 {
     return 17
 }
 fn combine(items: Array<i64>, first: i64, middle: i64, last: i64) -> i64 { return items[0] + first + middle + last }
-export fn referenceAnswer() -> i64 {
+fn referenceAnswer() -> i64 {
     trace = 0
     const result = combine(...saved(), failing(), late())
     return result

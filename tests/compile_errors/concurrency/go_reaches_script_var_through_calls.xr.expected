@@ -1,0 +1,2 @@
+--> 9:14 E0363
+a task cannot capture the `var` `count` (work → relay → increment → count); pass its value as an argument

@@ -612,12 +612,12 @@ static void source_effect_explain(void *context, const XrXirModule *module,
 }
 
 #include "xxir_source_escape.inc.c"
-/* The source name of the variable a CELL_TAKE moves, from the lexical
- * bindings visible at that instruction; NULL when none names its Cell. */
+/* The source name of the variable that an instruction moves, from the lexical
+ * bindings visible there; NULL when none names it. */
 static const char *source_moved_name(SourceContext *ctx, uint32_t function, uint32_t instruction) {
     const SourceFunction *body = &ctx->bodies[function];
     const XrXirInstruction *op = &ctx->functions[function].instructions[instruction];
-    if (op->op != XR_XIR_PLACE_TAKE || !body->debug_points) return NULL;
+    if ((op->op != XR_XIR_PLACE_TAKE && op->op != XR_XIR_VALUE_TAKE) || !body->debug_points) return NULL;
     uint32_t binding = body->debug_points[instruction].environment;
     for (uint32_t depth = 0; binding && binding <= body->debug_binding_count && depth < body->debug_binding_count; ++depth) {
         const XrXirSourceDebugBinding *entry = &body->debug_bindings[binding - 1];
@@ -651,8 +651,26 @@ static const char *source_move_cause(SourceContext *ctx, XrXirDiagnostic locatio
     return status == XR_DIAG_OK ? buffer : NULL;
 }
 
+/* Whether an instruction gives a value whose type its own module keeps. */
+static bool source_type_kept(SourceContext *ctx, const XrXirDiagnostic *location) {
+    if (location->function >= ctx->function_count ||
+        location->instruction >= ctx->functions[location->function].instruction_count) return false;
+    const XrXirTypeNode *type = xr_xir_type_node(&ctx->types,
+        ctx->functions[location->function].instructions[location->instruction].type);
+    if (!type || type->kind != XR_XIR_TYPE_NOMINAL || type->nominal.declaration >= ctx->nominals.count) return false;
+    const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[type->nominal.declaration];
+    const uint32_t user = ctx->bodies[location->function].module;
+    XrXirDeclarations declarations;
+    (void)source_module_view(ctx, &declarations);
+    for (uint32_t m = 0; m < ctx->module_count && !declaration->exported; ++m)
+        if (ctx->modules[m].name_length == declaration->module.length &&
+            !memcmp(ctx->modules[m].name, declaration->module.bytes, declaration->module.length))
+            return !xr_xir_module_same_scope(&declarations, user, m);
+    return false;
+}
+
 /* What an instruction asks for that the checker states only as a bad type. */
-static const char *source_check_cause(const SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
+static const char *source_check_cause(SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
     XrXirOp operation = location.function < ctx->function_count &&
         location.instruction < ctx->functions[location.function].instruction_count ?
         ctx->functions[location.function].instructions[location.instruction].op : XR_XIR_INVALID;
@@ -663,6 +681,8 @@ static const char *source_check_cause(const SourceContext *ctx, XrXirDiagnostic 
     const char *refused = status == XR_XIR_BAD_VALUE ? source_view_use_refused(ctx, &location) : NULL;
     if (refused) return refused;
     if (status == XR_XIR_BAD_VALUE && location.instruction != UINT32_MAX) return SOURCE_LOAN_CONFLICT;
+    if (status == XR_XIR_BAD_TYPE && source_type_kept(ctx, &location))
+        return "the type of this value is not exported from its declaring module";
     return operation == XR_XIR_ATOMIC_LOAD ? "an atomic load cannot use an ordering that releases" :
         operation == XR_XIR_ATOMIC_STORE ? "an atomic store cannot use an ordering that acquires" :
         operation == XR_XIR_ENUM_NEW ? "this TaskResult does not list the error that it is given" :

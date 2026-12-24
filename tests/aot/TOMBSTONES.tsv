@@ -33,7 +33,6 @@ basic/constructor_super_ref_out_call_plan	stale-source	this form of constructor 
 basic/defer_block_scope	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `BlockErr`)
 basic/derive_clone_copy_independent	stale-source	this form of class declaration is not supported
 basic/derive_eq_hash_key_parity	stale-source	this form of class declaration is not supported
-basic/dynamic_function_value_ref_out_call_plan	stale-source	E0382: the ref to the module variable `value` conflicts with the call of a function value, which may use it too
 basic/enum_descriptor_erased_boundaries	stale-source	E0351: there is no type with this name here: `EnumVariant`
 basic/enum_descriptor_union_escape	stale-source	E0351: there is no type with this name here: `EnumVariant`
 basic/enum_static_iteration_metadata	stale-source	E0352: this name is a type, not a value

@@ -19,4 +19,4 @@ fn exchange() {
     net.close(conn)
 }
 
-for (i in 0..exchanges) { exchange() }
+export fn probe() { for (i in 0..exchanges) { exchange() } }

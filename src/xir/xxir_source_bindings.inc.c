@@ -7,6 +7,7 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding needs an initializer or explicit mutable type and no attributes");
     SourceValue initial;
     XrXirType annotation = XR_XIR_UNIT;
+    top = top && !source_binding_is_local(ctx, ctx->module, &node->row);
     if (decl.type_annotation && !source_type(ctx, decl.type_annotation, &annotation)) return false;
     if (decl.initializer) {
         SourceNode *saved_initializer=ctx->recursive_initializer;

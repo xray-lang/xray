@@ -1,4 +1,5 @@
 import {Notice, observedDefaults} from "./generic-forward"
+import {counted} from "./counters"
 
 fn verify() {
     const empty = try! JSON.parse<Array<Notice>>("[]")
@@ -25,9 +26,8 @@ fn verify() {
 }
 verify()
 
-var nestedDefaults = 0
 fn textDefault() -> string {
-    nestedDefaults += 1
+    counted.add(1)
     return "leaf"
 }
 struct Child {
@@ -35,7 +35,7 @@ struct Child {
     text: string? = textDefault()
 }
 fn childDefault() -> Child {
-    nestedDefaults += 10
+    counted.add(10)
     return Child{required: 88, text: "fallback"}
 }
 struct Nested {
@@ -52,12 +52,12 @@ fn verifyNested() {
     print(rows[0].maybe == null)
     print(rows[1].maybe?.text ?? "missing")
     print(rows[2].maybe == null)
-    print(nestedDefaults)
+    print(counted.load())
     try { JSON.parse<Array<Nested>>("[{\"id\":1},{\"id\":2,\"child\":{\"required\":false}}]") }
     catch (error: JSON.ParseError) { print(error) }
     try { JSON.parse<Array<Nested>>("[{\"id\":1},{\"id\":2,\"child\":{\"required\":4,\"\\u0072equired\":5}}]", JSON.UnknownFields.Ignore) }
     catch (error: JSON.ParseError) { print(error) }
-    print(nestedDefaults)
+    print(counted.load())
     print(len(try! JSON.parse<Array<Empty>>("[{},{}]")))
 }
 verifyNested()

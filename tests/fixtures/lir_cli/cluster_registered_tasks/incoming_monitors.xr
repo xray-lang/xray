@@ -1,5 +1,5 @@
 fn _awaitSignal(release: Receiver<i64>) -> i64 { release.recv(); return 7 }
-fn _checkMonitorQueue() {
+export fn probe() {
     const listener = try! net.listen(0, 8, true)
     const client = try! net.dial("127.0.0.1", net.port(listener))
     const server = net.accept(listener)!
@@ -63,4 +63,3 @@ fn _checkIncomingMonitors(client: NetConn, server: NetConn) {
     assert(received == 2)
     print("registry")
 }
-_checkMonitorQueue()

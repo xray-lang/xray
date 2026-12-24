@@ -1,3 +1,5 @@
+// A function uses the view, so it stands in a place of the module.
 var text = "ABCD"
 var view = text.bytes()
-print(len(view))
+fn size() -> i64 { return len(view) }
+print(size())

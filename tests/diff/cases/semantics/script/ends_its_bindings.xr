@@ -1,0 +1,11 @@
+// The end of the script releases what it still holds. A task that waits for more
+// from the script's own sender then sees that no more comes and ends.
+fn drain(rx: Receiver<i64>, name: string) {
+    var sum = 0
+    for (n in rx) { sum += n }
+    print("${name} ${sum}")
+}
+const (tx, rx) = Channel<i64>(4)
+go drain(rx, "sum")
+for (n in 1..4) { tx.send(n) }
+print("script done")

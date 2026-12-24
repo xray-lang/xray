@@ -1,41 +1,44 @@
-// Appended to the cluster module, whose message ledger is private.
+// Part of the cluster module, whose message ledger is private.
 fn origin(first: u8) -> Array<u8> {
     var out = Array<u8>(ORIGIN_SIZE)
     out[0] = first
     return out
 }
 
-const seen = _MessageLedger()
-fn arrive(label: string, from: u8, sequence: i64, hops: i64) {
+fn arrive(seen: _MessageLedger, label: string, from: u8, sequence: i64, hops: i64) {
     print(label + ":", seen.admit(origin(from), sequence, hops).name)
 }
-arrive("first copy", 1, 7, 2)
-arrive("same copy", 1, 7, 2)
-arrive("nearer copy", 1, 7, 1)
-arrive("farther copy", 1, 7, 3)
-arrive("farther copy again", 1, 7, 3)
-arrive("earlier message", 1, 6, 0)
-arrive("earlier message again", 1, 6, 0)
-arrive("same number of another node", 2, 7, 0)
-arrive("one window later", 1, 7 + _SEEN_WINDOW, 0)
-arrive("message behind the window", 1, 7, 9)
-arrive("largest number", 1, _SEQUENCE_MAX, 255)
-arrive("largest number again", 1, _SEQUENCE_MAX, 255)
 
-// The least recently heard node is forgotten when there are too many.
-const full = _MessageLedger()
-for (var i = 0; i < _SEEN_ORIGINS; i++) {
-    var id = origin((i % 256) as u8)
-    id[1] = (i / 256) as u8
-    full.admit(id, 1, 0)
+export fn probe() {
+    const seen = _MessageLedger()
+    arrive(seen, "first copy", 1, 7, 2)
+    arrive(seen, "same copy", 1, 7, 2)
+    arrive(seen, "nearer copy", 1, 7, 1)
+    arrive(seen, "farther copy", 1, 7, 3)
+    arrive(seen, "farther copy again", 1, 7, 3)
+    arrive(seen, "earlier message", 1, 6, 0)
+    arrive(seen, "earlier message again", 1, 6, 0)
+    arrive(seen, "same number of another node", 2, 7, 0)
+    arrive(seen, "one window later", 1, 7 + _SEEN_WINDOW, 0)
+    arrive(seen, "message behind the window", 1, 7, 9)
+    arrive(seen, "largest number", 1, _SEQUENCE_MAX, 255)
+    arrive(seen, "largest number again", 1, _SEQUENCE_MAX, 255)
+
+    // The least recently heard node is forgotten when there are too many.
+    const full = _MessageLedger()
+    for (var i = 0; i < _SEEN_ORIGINS; i++) {
+        var id = origin((i % 256) as u8)
+        id[1] = (i / 256) as u8
+        full.admit(id, 1, 0)
+    }
+    full.admit(origin(0), 2, 0)
+    var extra = origin(9)
+    extra[2] = 1
+    full.admit(extra, 1, 0)
+    print("nodes:", len(full.windows))
+    print("heard again:", full.admit(origin(0), 1, 0).name)
+    print("forgotten:", full.admit(origin(1), 1, 0).name)
+    print("nodes:", len(full.windows))
+    seen.clear()
+    arrive(seen, "after a restart", 1, 7, 2)
 }
-full.admit(origin(0), 2, 0)
-var extra = origin(9)
-extra[2] = 1
-full.admit(extra, 1, 0)
-print("nodes:", len(full.windows))
-print("heard again:", full.admit(origin(0), 1, 0).name)
-print("forgotten:", full.admit(origin(1), 1, 0).name)
-print("nodes:", len(full.windows))
-seen.clear()
-arrive("after a restart", 1, 7, 2)

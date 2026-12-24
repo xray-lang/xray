@@ -1,5 +1,6 @@
-// Module storage is laid out as the union's first Class member row, so a
-// sibling member is rejected at compile time instead of failing at startup.
+// A binding that a function uses stands in a place of the module, which is laid
+// out as the union's first Class member. A sibling member is rejected at compile
+// time instead of failing at startup.
 final class Conn {
     fd: i64
     init(fd: i64) { this.fd = fd }
@@ -9,4 +10,5 @@ final class Listener {
     init(fd: i64) { this.fd = fd }
 }
 var handle: Conn | Listener = Listener(2)
-print(handle is Conn)
+fn connected() -> bool { return handle is Conn }
+print(connected())

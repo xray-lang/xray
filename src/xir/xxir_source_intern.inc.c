@@ -87,6 +87,8 @@ static SourceName *add_name(SourceContext *ctx, SourceName **head, const char *n
     }
     return source_name_bind(ctx, head, name, node, 0);
 }
+/* One name stands for one declaration of a module. */
+static bool source_module_name_claim(SourceContext *ctx, uint32_t module, const char *name, SourceNode *node, uint32_t *item);
 /* The declaration's owner supplies the module ordinal directly. */
 static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const char *name, SourceNode *node) {
     if (!ctx->names || module >= ctx->module_count) {
@@ -101,17 +103,20 @@ static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const ch
     SourceName **head = &ctx->names[module];
     if (!ctx->items || !name || !*name) return add_name(ctx, head, name, node);
     uint32_t item = 0;
+    return source_module_name_claim(ctx, module, name, node, &item) ? source_name_bind(ctx, head, name, node, item + 1) : NULL;
+}
+static bool source_module_name_claim(SourceContext *ctx, uint32_t module, const char *name, SourceNode *node, uint32_t *item) {
     XrHirItemSpec spec = {name, module, 0, node ? source_origin(ctx, node) : 0,
         node ? source_span(ctx, node).line : 0, node ? source_span(ctx, node).column : 0, XR_HIR_ITEM_DECLARATION};
-    XrCompileResourceStatus status = xr_hir_items_claim(ctx->items, &spec, &item);
+    XrCompileResourceStatus status = xr_hir_items_claim(ctx->items, &spec, item);
     if (status != XR_COMPILE_RESOURCE_OK || xr_hir_items_errors(ctx->items)) {
         source_fail(ctx, node, status == XR_COMPILE_RESOURCE_MEMORY_LIMIT ? XR_XIR_MEMORY_LIMIT :
             status == XR_COMPILE_RESOURCE_OUT_OF_MEMORY ? XR_XIR_OUT_OF_MEMORY :
             status == XR_COMPILE_RESOURCE_OVERFLOW ? XR_XIR_OVERFLOW : XR_XIR_BAD_STRUCTURE,
             "E0302: this name is declared twice");
-        return NULL;
+        return false;
     }
-    return source_name_bind(ctx, head, name, node, item + 1);
+    return true;
 }
 static bool source_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type);
 static bool source_growth_explain(SourceContext *ctx);
@@ -313,9 +318,14 @@ static bool source_authentic_reference_context(SourceContext *ctx,
     if (no_suspend) signature.flags |= XR_XIR_CALLABLE_NO_SUSPEND;
     return source_intern_type(ctx, signature, type);
 }
+static bool source_captures_share(SourceContext *ctx, SourceNode *site, uint32_t function, const char *worker);
+static bool source_captures_read(SourceContext *ctx);
+static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, const XrHirNode *node);
 static bool source_reference_promise(SourceContext *ctx, SourceNode *node,
     uint32_t function, SourceExpectedType expected, XrXirType *type) {
     const XrXirTypeNode *context = expected.present ? xr_xir_callable_signature(&ctx->types, expected.type) : NULL;
+    if (context && (context->flags & XR_XIR_CALLABLE_SENDABLE) &&
+        !source_captures_share(ctx, node, function, "a `sendable fn`")) return false;
     if (context && (context->flags & XR_XIR_CALLABLE_C_ABI)) {
         const XrXirTypeNode *actual = xr_xir_callable_signature(&ctx->types, *type);
         const XrXirFunctionIdentity *identity = &ctx->identities[function];

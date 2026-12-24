@@ -10,4 +10,5 @@ fn update(holder: ref Holder) {
 }
 
 var holder = Holder()
+fn shown() -> i64 { return holder.edit }
 update(ref holder)

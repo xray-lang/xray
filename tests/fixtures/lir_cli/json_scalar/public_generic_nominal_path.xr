@@ -1,9 +1,8 @@
 import {find, requireValue} from "./generic_nominal_path_reader"
-
-var defaults = 0
+import {defaulted} from "./counters"
 
 fn defaultText() -> string {
-    defaults += 1
+    defaulted.fetchAdd(1)
     return "雪"
 }
 
@@ -34,22 +33,22 @@ fn check(root: JSON.Value) {
     print(held.number)
     print(held.detail.code)
     print(held.note == null)
-    print(defaults)
+    print(defaulted.load())
 
     const selected = try! requireValue<Message, bool>(root, ["a.b", 0], true)
     print(selected.detail.active)
-    print(defaults)
+    print(defaulted.load())
     const object = try! JSON.parseObject("{\"number\":7,\"detail\":{\"active\":true}}")
     const direct = find<Message>(JSON.value(object), [])!
     print(direct.number)
-    print(defaults)
+    print(defaulted.load())
 
     print(find<Message>(root, ["a.b", 1]) == null)
     print(find<Message>(root, ["a.b", -1]) == null)
     print(find<Message>(root, ["a.b", 2]) == null)
     print(find<Message>(root, ["a.b", 3]) == null)
     print(find<Message>(root, ["a.b", 4]) == null)
-    print(defaults)
+    print(defaulted.load())
 
     expectPathError(root, ["a.b", -1], JSON.PathError.NotFound, "negative")
     expectPathError(root, ["a.b", 90], JSON.PathError.NotFound, "bounds")
@@ -60,7 +59,7 @@ fn check(root: JSON.Value) {
     expectPathError(root, ["a.b", 4], JSON.PathError.TypeMismatch, "scalar")
     const absent = try? requireValue<Message, bool>(root, ["missing"], true)
     print(absent == null)
-    print(defaults)
+    print(defaulted.load())
     print(held.title)
     print(selected.title)
 }

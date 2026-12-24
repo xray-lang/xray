@@ -10,7 +10,7 @@ fn refusal(name: string, action: string) -> ReadError {
     return ReadError.Failed { name: name, action: action }
 }
 
-fn fetch(left: i64, size: i64) -> Array<u8>? {
+fn fetch(left: i64, size: i64, rounds: Atomic<i64>) -> Array<u8>? {
     Task.checkpoint()
     rounds.fetchAdd(1)
     if (left < 0) { return null }
@@ -21,14 +21,16 @@ fn fetch(left: i64, size: i64) -> Array<u8>? {
 final class Source {
     private _left: i64
     private _name: string
+    private _rounds: Atomic<i64>
 
-    init(left: i64, name: string) {
+    init(left: i64, name: string, rounds: Atomic<i64>) {
         this._left = left
         this._name = name
+        this._rounds = rounds
     }
 
     read(size: i64 = 2) throws(ReadError) -> Array<u8> {
-        const chunk = fetch(this._left, size)
+        const chunk = fetch(this._left, size, this._rounds)
         if (chunk == null) { throw refusal(this._name, "read") }
         this._left = this._left - 1
         return chunk!
@@ -38,7 +40,7 @@ final class Source {
 // The call is the first statement of an endless loop, so the block its error
 // edge enters is laid out ahead of the call itself.
 fn count(left: i64) throws(ReadError) -> i64 {
-    const input = Source(left, "input")
+    const input = Source(left, "input", rounds)
     var total = 0
     while (true) {
         const chunk = input.read()

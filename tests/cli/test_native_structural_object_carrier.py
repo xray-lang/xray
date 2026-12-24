@@ -16,7 +16,7 @@ from xraytest import proc
 
 cases = {
     "nullable_local": 'struct Row { name: string }\nexport fn probe() -> string { var row: Row? = Row{ name: "a" }; return row!.name }',
-    "nullable_module": 'struct Row { name: string }\nvar row: Row? = null\nexport fn probe() -> string { row = Row{ name: "a" }; return row!.name }',
+    "nullable_module": 'struct Row { name: string }\nvar row: Row? = null\nfn probe() -> string { row = Row{ name: "a" }; return row!.name }',
     "index": '''struct Row { name: string }
 fn read(xs: Array<Row>, index: i64) -> string { return xs[index].name }
 export fn probe(index: i64) -> string {
@@ -87,7 +87,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='xray-nominal-carrier-') as temporary:
         folder=Path(temporary)
         for name,source in selected.items():
-            assert 'export fn probe' in source and 'type Row = {' not in source
+            assert 'fn probe' in source and 'type Row = {' not in source
             path=folder/(name+'.xr');path.write_text(source+'\n'+CALLS[name][0],encoding='utf-8')
             command([binary,'check',str(path)],ROOT)
         products=0

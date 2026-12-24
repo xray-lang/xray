@@ -6,4 +6,4 @@ fn uploadBody() -> Array<u8> {
     return upload
 }
 
-receive("POST", uploadBody())
+export fn probe() { receive("POST", uploadBody()) }

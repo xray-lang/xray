@@ -1,0 +1,2 @@
+// The state that a method of a script can reach stands in a module of its own.
+export const offset = Atomic<i64>(2)

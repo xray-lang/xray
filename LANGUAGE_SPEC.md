@@ -1831,7 +1831,7 @@ Ordinary closures capture outer `var` bindings through shared cells; `const` and
 
 A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. In the default mode, a copyable argument may retain a logical copy for later caller use; explicit `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
 
-Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function. Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
+Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function; a top-level binding of the entry file that no function uses is a local variable as well (§5.2.8). Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
 
 The compiler may move implicitly at the last owning use on every path. Implicit movement and explicit `move` have the same observable result. Binding and temporary release timing is specified in §16.8, with current qualification in §17.
 
@@ -3506,6 +3506,26 @@ greet()                   // must be called explicitly
 - The entry file is the file given directly to `xray run`, `xray build`, and similar commands. Multi-file projects specify the entry file with the `main` field under `[project]` (or `[package]` for a package manifest), for example `main = "src/main.xr"`.
 - **Only the entry file may contain executable top-level statements.** The top level of an imported module may contain only declarations (`import`, `export`, functions, type and interface declarations, `extern "C"` blocks) and module-state declarations with their initializers (`const`, `var`, and their initializer expressions). A standalone expression statement or control-flow statement in an imported module is a compile error. Module state is initialized in the topological order of §11.6.
 - Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors; propagation sites still require marking. An uncaught error prints `[Uncaught Error] <value>` and exits with code 1 (§8).
+- A top-level binding of the entry file belongs to the task that runs the top-level statements, and has a value once its own statement has run. One that no function uses is an ordinary local variable: it may hold a view, it can be handed over with `move`, and what it still holds is released when the top-level statements end, in reverse order of declaration. One that a function uses stays until the program ends.
+- The compiler follows by name which functions use the bindings of the entry file. A use through another named function, a function value, a closure, or a default argument counts as well, and storing a function in a tuple or an Array uses it. Neither inlining nor dead-code elimination changes the result. These checks rest on it:
+  - **A value before its use.** A top-level statement that uses a binding without a value yet, itself or through a function that it uses, is refused with `E0372`; the diagnostic names the functions on the way and the line that gives the value. A function may be declared before the binding, as long as the first statement that uses the function comes after it.
+  - **Functions that run beside the script.** What `go`, `Thread.spawn`, `produce`, and a `sendable fn` run must not use a `var` of the entry file (`E0363`), and a `const` that they use must be Sendable (`E0358`).
+  - **Members of types.** Field defaults, constructors, and methods must not use a binding of the entry file (`E0363`). Pass the value in or keep it in a field.
+  - **Exported functions.** They must not use a binding of the entry file (`E0363`).
+  - A `const` whose value is a scalar, a string, or a unit enum case known at compile time is not a use of a binding: members of types and exported functions can use it wherever it stands.
+- A file whose top level has only declarations and exports at least one of them is a library module. It is treated as one when it is checked or run directly, and the two items above do not apply to it.
+
+The diagnostic names the functions on the way, here `work → increment → count`:
+
+<!-- xr-source:example decl-script-capture -->
+```xray @error=E0363
+var count = 0
+fn increment() { count += 1 }
+fn work() { increment() }
+go work()
+```
+<!-- /xr-source -->
+
 - `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. The entry file can call `main()` directly at top level:
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
@@ -5971,7 +5991,7 @@ var task = go fn(x: i64) -> i64 {
 - A `go(main)` task and a `go(pinned)` task can run on one thread only, so once ready they never wait for an ordinary task to finish or yield its computation: the main thread and each pinned thread take no ordinary worker's place, and are not lent to ordinary tasks either.
 - Uncaught exceptions are stored in the `Task` and rethrown when `await` is called.
 - Arguments, owned captures and results must satisfy Sendable by their actual types. Ordinary generics are checked by constraints at the definition and reverified after Checked specialization. Copyable values retain declared logical copies, stopping at class and synchronization identities. Array qualification depends on every element; const, COW, reference counts and a single worker grant no additional Sendable authority. Ref, Slice/MutSlice, Cell and non-Sendable values cannot cross this boundary. Noncopyable Sendable resources transfer only through consuming parameters and do not enter ordinary copyable captures or Task results.
-- An ordinary outer `var` may never be captured by a `go` closure, for either reads or writes. This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
+- What `go` runs, a closure or a function, may never use an ordinary outer `var`, for either reads or writes, and a use through another function counts as well (§5.2.8). This rule does not depend on coroutine count or scheduling. Mutable state shared across coroutines must flow through audited `Channel`, `Atomic`, or `sync` handles; direct captured mutation is a compile error.
 
 **Failures with no observer**: `go f()` written as a statement drops its handle. When `E` is not `Never` this is compile error `E0705`, because the business error would have no observer; bind the handle and await it, start the task in a `scope`, or write `_ = go f()` to abandon it explicitly. Observing means `await`, `awaitResult()`, or a `poll()` that returned a terminal state; cancellation is not a failure and is not reported.
 
@@ -6144,7 +6164,7 @@ fn producer(tx: Sender<i64>) {
 - Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Calling `send` after explicitly closing the sender panics with `E0702`. When all receivers disappear, `send` starts uncatchable cancellation of the sending task and runs its registered `defer` blocks. Both `trySend` and `sendTimeout` return `SendResult.Closed` on closure without cancelling the task.
 - Once all senders have been released or closed, `recv` returns remaining buffered values as `Recv.Value { value: v }`, then `Recv.Closed`; `recvOr(default)` returns remaining buffered values, then `default`; `tryRecv` returns `Recv.Empty` when empty and not closed.
 - `for (msg in rx)` is equivalent to blocking receive until the channel is closed and drained; the loop variable has type `T`. Receivers do not support key-value iteration.
-- A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Module constants retain endpoints for the lifetime of the module; the exit deadlock diagnostic calls for an explicit `close()`.
+- A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Constants of a library module, and bindings of the entry file that a function uses, retain endpoints until the program ends; the exit deadlock diagnostic calls for an explicit `close()`.
 
 Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. Releasing all receivers cancels the pump at `send` and closes the iterator. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
 
@@ -6649,7 +6669,7 @@ Xray builds a complete **module dependency graph** (DAG) at compile time:
 2. The graph is topologically sorted to determine module initialization order.
 3. If a **circular dependency** is detected (SCC size > 1 or self-loop), compilation fails with `E0504` and reports a concrete cycle path such as `a.xr -> b.xr -> a.xr`.
 4. Modules are initialized in topological order, from leaf modules (no dependencies) to the entry module. An imported module runs only its module-state initializers and contains no other executable top-level statements (§5.2.8); the entry file runs all of its top-level statements last.
-5. The module graph orders modules only. Within one module, initializers run in declaration order, and an earlier initializer can reach a value of the same module that is not yet initialized through a function call. Such a read is a program defect: it panics with `E0505` at the read (§8.2.1) and never yields a zero or stale value.
+5. The module graph orders modules only. Within one module, initializers run in declaration order. In the entry file, a use before the value is refused with `E0372` when it is compiled (§5.2.8). In a library module, an earlier initializer can reach a value of the same module that is not yet initialized through a function call. Such a read is a program defect: it panics with `E0505` at the read (§8.2.1) and never yields a zero or stale value.
 
 Selective imports (`import { foo } from "./m"`) are resolved at compile time to fixed module indices and export slots, resulting in O(1) indexed access at runtime with no string lookup.
 
@@ -9100,7 +9120,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0360` | `XR_ERR_ANALYZE_SUPER_THIS` | `this` accessed before `super(...)` |
 | `E0361` | `XR_ERR_ANALYZE_SUPER_REQUIRED` | derived constructor omits `super(...)` |
 | `E0362` | `XR_ERR_ANALYZE_SUPER_INVALID` | invalid `super` in a non-derived class |
-| `E0363` | `XR_ERR_ANALYZE_CLOSURE_CAPTURE` | unsafe closure capture |
+| `E0363` | `XR_ERR_ANALYZE_CLOSURE_CAPTURE` | a closure, a function that runs beside the script, a member of a type, or an exported function uses an outer binding that it cannot use (§5.2.8, §10.2) |
 | `E0364` | `XR_ERR_ANALYZE_AWAIT_TYPE` | invalid `await` operand type |
 | `E0365` | `XR_ERR_ANALYZE_MISSING_TYPE` | no inferable type or initializer |
 | `E0366` | `XR_ERR_ANALYZE_INTRINSIC_NOT_A_VALUE` | Intrinsic used as an ordinary value |
@@ -9109,7 +9129,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0369` | `XR_ERR_ANALYZE_TUPLE_FIELD_RANGE` | tuple field out of range |
 | `E0370` | `XR_ERR_ANALYZE_THROW_NON_EXCEPTION` | `throw` operand is not an allowed enum error value |
 | `E0371` | `XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE` | non-exhaustive `match` |
-| `E0372` | `XR_ERR_ANALYZE_USED_BEFORE_ASSIGN` | use before assignment |
+| `E0372` | `XR_ERR_ANALYZE_USED_BEFORE_ASSIGN` | use before assignment, including a top-level statement that reaches a binding without a value through a function (§5.2.8) |
 | `E0373` | `XR_ERR_ANALYZE_TUPLE_IMMUTABLE` | mutation of an immutable tuple |
 | `E0374` | `XR_ERR_ANALYZE_OVERRIDE_MISMATCH` | override contract mismatch |
 | `E0375` | `XR_ERR_ANALYZE_HASHABLE_CONTRACT` | Map/Set element lacks hash/equality contract |
@@ -9196,7 +9216,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | module load failed |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | name is not exported |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | circular module dependency |
-| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: in a library module, an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | file not found |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | read failed |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |

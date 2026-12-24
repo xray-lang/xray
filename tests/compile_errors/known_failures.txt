@@ -21,7 +21,6 @@ wrong-diagnostic binding/023_comptime_block_while_body_error.xr
 wrong-diagnostic binding/027_comptime_block_for_condition_call.xr
 wrong-diagnostic cleanup/defer_call_throws.xr
 wrong-diagnostic closure/036_go_lambda_capture_var.xr
-wrong-diagnostic closure/038_go_variable_bound_capture_var.xr
 no-diagnostic concurrency/generator_await_rejected.xr
 no-diagnostic concurrency/generator_coro_yield_rejected.xr
 no-diagnostic concurrency/generator_defer_rejected.xr
@@ -214,7 +213,6 @@ wrong-diagnostic type/143_generic_constraint_forwarding_unsatisfied.xr
 wrong-diagnostic type/144_generic_constraint_forwarding_explicit_unsatisfied.xr
 wrong-diagnostic type/145_generic_constraint_forwarding_method_unsatisfied.xr
 wrong-diagnostic type/array_int_byte_methods_unavailable.xr
-wrong-diagnostic type/buffer_asbytes_requires_target_type.xr
 accepted type/builtin_name_class_redeclared.xr
 accepted type/builtin_name_enum_redeclared.xr
 accepted type/builtin_name_interface_redeclared.xr
@@ -290,6 +288,5 @@ wrong-diagnostic type/span_index_store_escape.xr
 wrong-diagnostic type/span_long_lived_shared_core_rejected.xr
 wrong-diagnostic type/span_return_escape.xr
 wrong-diagnostic type/span_tuple_literal_escape.xr
-wrong-diagnostic type/string_bytes_requires_target_type.xr
 wrong-diagnostic type/string_negative_slice_operator_removed.xr
 wrong-diagnostic type/super_call_errors.xr

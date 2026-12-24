@@ -1,3 +1,4 @@
+// Only a module that has no statements can still reach a value too early.
 fn change(value: string) {
     label = value
 }
@@ -6,10 +7,5 @@ fn show() {
     print(label)
 }
 
-change("early")
+export const early = change("early")
 var label = "ready"
-{
-    show()
-    change("updated")
-    show()
-}

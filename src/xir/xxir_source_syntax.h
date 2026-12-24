@@ -12,6 +12,7 @@
  */
 #ifndef XXIR_SOURCE_SYNTAX_H
 #define XXIR_SOURCE_SYNTAX_H
+#include "../hir/xhir_captures.h"
 #include "../hir/xhir_tree.h"
 #include "../shared/xr_native_type_core.h"
 #include "../shared/xr_param_mode.h"
@@ -363,6 +364,7 @@ typedef struct SourceTree {
     SourceArgumentLabel *labels;
     const char **names;          /* one for each member row */
     XrNameSpan *name_spans;
+    XrHirCaptures *captures;     /* of the script, once its bodies are being built */
 } SourceTree;
 typedef bool (*SourceChildFn)(SourceNode *child, void *owner);
 typedef bool (*SourceTypeRefFn)(const SourceTypeRef *type, void *owner);

@@ -1,3 +1,4 @@
+// Only a module that has no statements can still reach a value too early.
 fn append(text: ref string) { text += "!" }
 fn show(text: ref string) {
     print(text)
@@ -6,10 +7,5 @@ fn show(text: ref string) {
 fn relay() { append(ref label) }
 fn read() { show(ref label) }
 
-read()
+export const early = read()
 var label = "ready"
-{
-    relay()
-    read()
-    print(label)
-}

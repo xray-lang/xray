@@ -1,11 +1,6 @@
+// Only a module that has no statements can still reach a value too early.
 fn edit(values: ref Map<string,i64>) { values.set("x", 2) }
 fn relay() { edit(ref state) }
 fn get() { print(state["x"]) }
-relay()
-get()
+export const early = relay()
 var state = {"x": 1}
-{
-    relay()
-    get()
-    print(state["missing"])
-}

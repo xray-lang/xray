@@ -531,6 +531,21 @@ static bool source_class_field_fits(SourceContext *ctx,SourceName *owner,XrXirLi
 /* This is a target carrier boundary after collection, not a generic premise.
  * Closed applications use their original ordered arguments. Symbolic fields
  * are proved by the ordinary NOMINAL/FUNCTION proof pass in Checked. */
+/* What tasks share needs the declaration's actual field types before the
+ * common Sendable proof checks a closed class. */
+static bool source_shared_class_field_types(SourceContext *ctx, XrXirType type) {
+    const uint32_t d = xr_xir_type_node(&ctx->types, type)->nominal.declaration;
+    const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[d];
+    return !(declaration->flags & XR_XIR_NOMINAL_SENDABLE) || !declaration->parameter_count || declaration->native.native_id ||
+        xr_xir_type_span(&ctx->types, type) || source_closed_nominal_fields(ctx, ctx->nominal_sources[d]->node, type);
+}
+static bool source_shared_class_fields(SourceContext *ctx) {
+    for (uint32_t t = 0; t < ctx->types.count; ++t) {
+        const XrXirType type = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + t);
+        if (xr_xir_type_is_class(&ctx->types, type) && !source_shared_class_field_types(ctx, type)) return false;
+    }
+    return true;
+}
 static bool source_class_carriers(SourceContext *ctx) {
     for (uint32_t t=0;t<ctx->types.count;++t) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -539,11 +554,7 @@ static bool source_class_carriers(SourceContext *ctx) {
         XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};
         if(!source_hir_nominal_shape(ctx,NULL,id,&shape,&info))return false;
         SourceName *symbol=ctx->nominal_sources[info.declaration];
-        /* Worker-visible slots need the declaration's actual field types
-         * before the common Sendable proof checks a closed class. */
-        if ((info.flags & XR_XIR_NOMINAL_SENDABLE) && info.argument_count &&
-            !ctx->nominals.declarations[info.declaration].native.native_id &&
-            !xr_xir_type_span(&ctx->types,id) && !source_closed_nominal_fields(ctx,symbol->node,id)) return false;
+        if (!source_shared_class_field_types(ctx, id)) return false;
         for (uint32_t f=0;f<info.count;++f) {
             XrXirTypedNominalField received={0};if(!source_hir_nominal_field(ctx,symbol->node,shape,f,&received))return false;
             XrXirType field=received.type;

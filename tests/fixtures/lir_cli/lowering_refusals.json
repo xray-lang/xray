@@ -80,7 +80,7 @@
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_nullable_class_union": {
-    "diagnostic": ":19:7: Nullable payload has no inline POD layout is not supported by LIR lowering yet",
+    "diagnostic": ":21:5: Nullable payload has no inline POD layout is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_class_union.xr",
     "origin": "entry"
   },

@@ -1,10 +1,10 @@
-var calls = 0
+import {constructed} from "./counters"
 
 @derive(JSON)
 class Animal {
     age: i64
     init(age: i64) {
-        calls += 1
+        constructed.fetchAdd(1)
         this.age = age
     }
 }
@@ -13,5 +13,5 @@ struct Entry { pet: Animal }
 struct Batch { items: Array<Entry> }
 
 const batch = JSON.parseWithRest<Batch>("{\"items\":[{\"pet\":{\"age\":6}}],\"trace\":null}")
-print(batch.value.items[0].pet.age, calls)
+print(batch.value.items[0].pet.age, constructed.load())
 print(batch.rest.keys()[0])

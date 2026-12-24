@@ -1,12 +1,7 @@
+// Only a module that has no statements can still reach a value too early.
 fn show() {
     print(len(items), items.capacity >= 2)
 }
 
-show()
+export const early = show()
 var items = Array<i64>.withCapacity(2)
-items.push(8)
-{
-    show()
-    print(items[0])
-    print(items[2])
-}

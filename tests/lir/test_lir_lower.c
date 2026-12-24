@@ -220,10 +220,10 @@ static void rejected(const char *text, const char *message) {
     xr_lir_lower_failure_free(&failure);
     CHECK(!failure.owned_path && !failure.diagnostic.source.path);
 }
-/* Each destructured module binding publishes on its own, after the length
- * check of its own declaration and before the next declaration starts. */
+/* Each destructured binding that a function uses publishes on its own, after the
+ * length check of its own declaration and before the next declaration starts. */
 static void module_destructured_slots(void) {
-    XrLirLowered output = lower_text("var[a,_,b]=[1,2,3]\nconst[c]=[4]\nprint(a+b+c)\n");
+    XrLirLowered output = lower_text("var[a,_,b]=[1,2,3]\nconst[c]=[4]\nfn sum()->i64{return a+b+c}\nprint(sum())\n");
     char trace[16] = {0};
     size_t length = 0;
     uint32_t slot = 0;
@@ -252,7 +252,7 @@ static void module_destructured_slots(void) {
     if (strcmp(trace, "acpcpai")) fprintf(stderr, "destructured publication order: %s\n", trace);
     CHECK(!strcmp(trace, "acpcpai"));
     xr_lir_lowered_free(&output);
-    output = lower_text("var[a,b]=[1,2]\nconst[c]=[3]\nprint(17)\n");
+    output = lower_text("var[a,b]=[1,2]\nconst[c]=[3]\nfn sum()->i64{return a+b+c}\nprint(17)\n");
     XrLirFunctionView entry;
     OK(xr_lir_function_view(output.module, output.entry, &entry));
     CHECK(entry.parameter_count == 1 && entry.parameter_types[0] == XR_LIR_STATE);
@@ -385,7 +385,7 @@ static void class_layout_sources(void) {
         "class Box<T>{value:T; init(value:T){this.value=value}}\n"
         "class Pair<A,B>{first:A;second:B;init(a:A,b:B){this.first=a;this.second=b}}\n"
         "var number=Box(42)\nvar word=Box(\"hello\")\nvar pair=Pair(\"year\",2026)\n"
-        "print(number.value)\nprint(word.value)\nprint(pair.first)\nprint(pair.second)\n");
+        "fn show(){print(number.value)\nprint(word.value)\nprint(pair.first)\nprint(pair.second)}\nshow()\n");
     XrLirStateLayout state = {0};
     OK(xr_lir_state_layout_view(output.module, &state));
     CHECK(state.slot_count == 3);
@@ -459,7 +459,7 @@ static void inherited_class_layout_sources(void) {
         "class Animal{name:string;init(name:string){this.name=name}}\n"
         "class Dog extends Animal{age:i64;init(name:string,age:i64){super(name);this.age=age}}\n"
         "var animal=Animal(\"Cat\")\nvar dog=Dog(\"Rex\",7)\n"
-        "print(animal.name)\nprint(dog.name)\nprint(dog.age)\n";
+        "fn show(){print(animal.name)\nprint(dog.name)\nprint(dog.age)}\nshow()\n";
     SourceFixture fixture = source_fixture(text);
     const XrXirModule *closed = xr_xir_compile_artifact_module(fixture.closed);
     const XrXirCompileContext *context = xr_xir_compile_artifact_context(fixture.closed);
@@ -518,7 +518,7 @@ static void inherited_class_layout_sources(void) {
     CHECK(xrt_value_plan_view(child_type.plan, &spec) == XRT_MANAGED_OK && spec.class_parent == parent_type.plan);
     xrt_value_image_drop(&bound); xrt_billing_owner_drop(billing);
 }
-static void fixed_division_source(const char *text, bool slot_frontier) {
+static void fixed_division_source(const char *text, bool script_locals) {
     SourceFixture fixture = source_fixture(text);
     const XrXirModule *closed = xr_xir_compile_artifact_module(fixture.closed);
     const XrXirDeclarations *declarations = closed->declarations;
@@ -553,11 +553,10 @@ static void fixed_division_source(const char *text, bool slot_frontier) {
             ++source_ops;
         }
     }
-    if (slot_frontier) {
+    if (script_locals) {
+        /* What no function uses of a script takes no place in its module. */
         CHECK(declarations->module_count == 1 && declarations->root_module == 0);
-        CHECK(declarations->slot_count == 1 && declarations->slots[0].type == XR_XIR_I64);
-        CHECK(!declarations->slots[0].mutable && !declarations->modules[0].dependency_count);
-        CHECK(declarations->modules[0].storage == XR_XIR_MODULE_FRESH_STORAGE);
+        CHECK(!declarations->slot_count && !declarations->modules[0].dependency_count);
     }
     source_fixture_free(&fixture);
     CHECK(source_ops > 0);
@@ -969,6 +968,7 @@ static void inlining_keeps_scalar_ref_callees(void) {
         "    return twice(value)\n"
         "}\n"
         "var shared = 5\n"
+        "fn peek() -> i64 { return shared }\n"
         "bump(ref shared)\n"
         "var sum = 0\n"
         "var k = 0\n"
@@ -976,7 +976,7 @@ static void inlining_keeps_scalar_ref_callees(void) {
         "    sum = sum + twice(k)\n"
         "    k = k + 1\n"
         "}\n"
-        "print(local() + shared + sum)\n");
+        "print(local() + peek() + sum)\n");
     XrLirLowered output = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     OK(xr_lir_lower_program_checked(&request, &output, NULL));
@@ -1103,7 +1103,7 @@ static void argument_validation(void) {
     xr_compile_resources_release(resources);
 }
 static void literal_sources(void) {
-    const char *text = "const n=7\nprint(n)\nprint(n)\n";
+    const char *text = "const n=seven()\nprint(n)\nprint(n)\nfn seven()->i64{return 7}\nfn read()->i64{return n}\n";
     SourceFixture fixture = source_fixture(text);
     const XrXirModule *original = xr_xir_compile_artifact_module(fixture.closed);
     CHECK(original->declarations->slot_count == 1);
@@ -1183,7 +1183,7 @@ static void literal_sources(void) {
     for (size_t i=0; i<sizeof(constants)/sizeof(constants[0]); ++i) {
         output = lower_text(constants[i]); xr_lir_lowered_free(&output);
     }
-    output = lower_text("print(reader())\nconst n=7\nfn reader()->i64{return n}\n");
+    output = lower_text("const n=7\nprint(reader())\nfn reader()->i64{return n}\n");
     xr_lir_lowered_free(&output);
     output = lower_text("const n=7\nif(true){print(n)}\n");
     xr_lir_lowered_free(&output);
@@ -1235,7 +1235,7 @@ static void module_binding_source(const char *directory) {
     }
     CHECK(cells == 1 && reads >= 2 && writes == 1);
     xr_lir_lowered_free(&out);
-    out = lower_text("fn read()->i64{return n}\nvar first=read()\nvar n=7\nprint(first)\n");
+    out = lower_text("fn read()->i64{return n}\nvar n=7\nvar first=read()\nprint(first)\n");
     xr_lir_lowered_free(&out);
     out = lower_text("if (true) {print(1)}\nvar n=7\nprint(n)\n");
     xr_lir_lowered_free(&out);
@@ -1351,25 +1351,25 @@ static void module_call_closure(const char *text) {
 static void module_call_closures(void) {
     module_call_closure("fn leaf(n:i64)->i64{return n+1}\n"
         "fn middle(n:i64)->i64{return leaf(n)}\nfn top(n:i64)->i64{return middle(n)}\n"
-        "print(top(40))\nvar state=7\nprint(state)\n");
+        "print(top(40))\nvar state=7\nfn readstate()->i64{return state}\nprint(readstate())\n");
     module_call_closure("fn leaf(s:string)->string{return s+\"!\"}\n"
         "fn middle(s:string)->string{return leaf(s)}\nfn top(s:string)->string{return middle(s)}\n"
-        "print(top(\"value\"))\nvar state=7\nprint(state)\n");
+        "print(top(\"value\"))\nvar state=7\nfn readstate()->i64{return state}\nprint(readstate())\n");
     module_call_closure("fn down(n:i64)->i64{if(n==0){return 9}\nreturn down(n-1)}\n"
-        "print(down(4))\nvar state=7\nprint(state)\n");
+        "print(down(4))\nvar state=7\nfn readstate()->i64{return state}\nprint(readstate())\n");
     module_call_closure("fn even(n:i64)->i64{if(n==0){return 1}\nreturn odd(n-1)}\n"
         "fn odd(n:i64)->i64{if(n==0){return 0}\nreturn even(n-1)}\n"
-        "print(even(4))\nprint(odd(4))\nvar state=7\nprint(state)\n");
+        "print(even(4))\nprint(odd(4))\nvar state=7\nfn readstate()->i64{return state}\nprint(readstate())\n");
     module_call_closure("fn leaf(n:i64)->i64{print(n)\nreturn n+1}\n"
         "fn top(n:i64)->i64{return leaf(n)}\nfn unused()->i64{return state}\n"
         "print(top(6))\nvar state=7\nfn readstate()->i64{return state}\nprint(readstate())\n");
     static const char *const deferred_reads[] = {
         "fn leaf()->i64{return state}\nfn middle()->i64{return leaf()}\n"
-        "fn top()->i64{return middle()}\nprint(top())\nvar state=7\n",
+        "fn top()->i64{return middle()}\nvar state=7\nprint(top())\n",
         "fn leaf(flag:bool)->i64{if(flag){return state}\nreturn 1}\n"
-        "fn top()->i64{return leaf(false)}\nprint(top())\nvar state=7\n",
+        "fn top()->i64{return leaf(false)}\nvar state=7\nprint(top())\n",
         "fn first(n:i64)->i64{if(n==0){return state}\nreturn second(n-1)}\n"
-        "fn second(n:i64)->i64{return first(n)}\nprint(second(0))\nvar state=7\n",
+        "fn second(n:i64)->i64{return first(n)}\nvar state=7\nprint(second(0))\n",
         "fn leaf()->i64{var local=1\nreturn local}\n"
         "fn top()->i64{return leaf()}\nprint(top())\nvar state=7\n"
     };
@@ -1414,7 +1414,8 @@ static void frame_cells_source(const char *directory) {
         if(owners) {CHECK(v.block_count>1);++multiple_blocks;}
         total_cells+=owners;total_drops+=drops;
     }
-    CHECK(total_cells==0 && total_drops==0 && multiple_blocks==0 && module_strings==3);
+    /* No function uses a string of the script, so none is kept in the module. */
+    CHECK(total_cells==0 && total_drops==0 && multiple_blocks==0 && module_strings==0);
     xr_lir_lowered_free(&out);
     static const char *const programs[]={
         "var text=\"seed\"\nvar i=0\nwhile(i<3){text=\"v${i}\"\ni=i+1}\nprint(text)\n",
@@ -1439,7 +1440,7 @@ static void local_boundaries(void) {
         "fn selected(x:i64)->i64{print(x)\nreturn x}\nprint(selected(7))\n",
         ("fn leaf(x:i64)->i64{print(x)\nreturn x}\n"
          "fn selected(x:i64)->i64{return leaf(x)}\nprint(selected(7))\n"),
-        "const n=7\nfn selected(x:i64)->i64{return x+1}\nprint(selected(n))\n",
+        "var n=7\nfn other()->i64{return n}\nfn selected(x:i64)->i64{return x+1}\nprint(selected(n))\n",
         "fn selected(x:i64)->i64{return x+1}\nprint(7)\n",
     };
     for (size_t t = 0; t < sizeof(texts) / sizeof(texts[0]); ++t) {
@@ -1521,7 +1522,7 @@ static void clock_sources(const char *programs) {
     }
     CHECK(clocks == 7); xr_lir_lowered_free(&output);
     dynamic_division_source("const divisor=0\nfn f(x:i64)->i64{return x/divisor}\nprint(f(1))\n");
-    output = lower_text("print(f(1))\nconst divisor=2\nfn f(x:i64)->i64{return x/divisor}\n");
+    output = lower_text("const divisor=2\nprint(f(1))\nfn f(x:i64)->i64{return x/divisor}\n");
     xr_lir_lowered_free(&output);
 }
 static void offset_sources(void) {
@@ -1771,10 +1772,11 @@ static void class_method_evaluation_control(void) {
 
 static void class_method_state_control(void) {
     SourceFixture f = source_fixture(
-        "var offset:i64=2\n"
+        /* Only a module that has no statements lets its types use its values. */
+        "fn two()->i64{return 2}\nconst offset=two()\n"
         "class Counter{raw:i64;init(raw:i64){this.raw=raw} total()->i64{return this.raw+offset}}\n"
         "fn project(value:Counter)->i64{return value.total()}\n"
-        "print(project(Counter(40)))\noffset=3\nprint(project(Counter(40)))\n");
+        "export const sum=project(Counter(40))\n");
     XrLirLowerRequest request = {f.closed,f.source.snapshot,false, false};
     XrLirLowered output = {0};
     OK(xr_lir_lower_program_checked(&request,&output,NULL));

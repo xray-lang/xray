@@ -146,9 +146,6 @@ def main():
     cases['original-string-parameter-optimized'] = (original_parameter, original_expected)
     identity['originalStringParameter'] = {'path': str(original_parameter), 'bytes': len(original_bytes),
         'sha256': hashlib.sha256(original_bytes).hexdigest(), 'expectedHex': original_expected.hex()}
-    cases['early-unselected'] = (
-        'fn leaf(flag:bool)->i64{if(flag){return state}\nreturn 1}\n'
-        'fn top()->i64{return leaf(false)}\nprint(top())\nvar state=7\n', b'1\n')
     cases['early-local'] = ('fn leaf()->i64{var local=1\nreturn local}\n'
         'fn top()->i64{return leaf()}\nprint(top())\nvar state=7\n', b'1\n')
     fixtures = Path(__file__).resolve().parents[1] / 'fixtures/lir_cli'

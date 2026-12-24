@@ -93,7 +93,7 @@
   "xir_task_scope_source/scope.xr": {
     "panicBoundary": {"call": "panicBoundary()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:6:15\n"},
     "panicOnJoin": {"call": "panicOnJoin()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:6:15\n"},
-    "panicInBody": {"call": "panicInBody()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:143:49\n"},
+    "panicInBody": {"call": "panicInBody()", "stdout": "", "stderr": "[Uncaught Panic] E0445: \n    at {raw_source}:143:42\n"},
     "assertedBody": {"call": "assertedBody()", "stdout": "", "stderr": "[Uncaught Panic] E0446: try! failed: WorkError.Failed\n"},
     "main": {"call": "print(main())", "stdout": "42\n", "stderr": "", "lowering_refusal": "scope.xr:252:15: go Task result or error type is not supported by LIR lowering yet"}
   },

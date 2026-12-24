@@ -496,6 +496,7 @@ def main():
     frame_programs = {
         'frame-branches': ('var left="é\\0"\nvar right=""\nvar i=0\n'
             'while(i<4){if(i<2){left=left+"!"}else{right=right+"/"}\ni=i+1}\n'
+            'fn both()->string{return left+right}\n'
             'print(left)\nprint(right)\n', b'\xc3\xa9\0!!\n//\n', 0),
         'frame-returns': ('var text="seed"\nfn read(n:i64)->string{if(n<0){return text}\n'
             'if(n>0){text="changed"\nreturn text}\nreturn text}\n'
@@ -543,8 +544,11 @@ def main():
             assert 'xrt_string_append_cursor' not in text
             if mode == 'raw' and name == 'length-over-64':
                 # The initial owned literal dominates all materializations.
-                assert text.count('if (!xrl_frame) {') == 1
-                assert text.count('xrt_native_string_binding_prepare(') == 1
+                body, = (one for one in re.findall(r'^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}', text,
+                                                   re.MULTILINE | re.DOTALL)
+                         if 'xrt_native_string_concat_create(' in one)
+                assert body.count('if (!xrl_frame) {') == 1
+                assert body.count('xrt_native_string_binding_prepare(') == 1
                 # A partial text, or a literal read in its place, ends with
                 # the concat that reads it.
                 assert len(re.findall(r'xrt_native_string_concat_create\(xrl_x, [^;]*xrl_payload \+ (\d+)\)\), [^;]*\);\s+\}\s+'
@@ -586,7 +590,7 @@ def main():
                 assert re.search(r'= \(XrtPlace\)\{\.frame=xrl_frame, \.slot=\d+,', bound)
             if name in ('length-spill-branches', 'length-unicode', 'literal-edges', 'loop-alias',
                         'loop-branches', 'loop-temporary', 'loop-parameter', 'managed-loop', 'phi', 'sequential',
-                        'literal-cache', 'append-owner-snapshot', 'literal-chunks'):
+                        'literal-cache', 'append-owner-snapshot', 'literal-chunks', 'original-parameter', 'hello', 'join'):
                 if name == 'loop-parameter':
                     assert text.count('xrt_native_literal_keep(') == 1
                     assert re.search(r'xrl_f\d+\(xrl_owner0\);\s+xrt_managed_home_clear\(&xrl_owner0\);', text)
@@ -607,7 +611,7 @@ def main():
                         else:
                             assert re.findall(r'if \((xrl_owner\d+)\) xrt_managed_home_clear\(&\1\);', pending) == locals_
             elif 'xrt_native_string_' in text:
-                assert ('xrt_managed_frame_enter_payload(' in text or 'xrt_managed_frame_enter_locations(' in text) and 'XrtManagedHeader *' in text
+                assert ('xrt_managed_frame_enter_payload(' in text or 'xrt_managed_frame_enter_locations(' in text) and 'XrtManagedHeader *' in text, name
             main = folder / 'main.c'
             if name in frame_drops:
                 main.write_text('#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n'

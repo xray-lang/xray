@@ -1,0 +1,23 @@
+// What the constructors and default values of a script count with: a type uses
+// none of the bindings of the script itself.
+export const constructed = Atomic<i64>(0)
+export const defaulted = Atomic<i64>(0)
+// The digits or letters of what ran, the last one in the lowest place.
+export const order = Atomic<i64>(0)
+const letters = ["", "t", "p", "m", "l", "c"]
+
+export fn note(letter: string) {
+    for (i in 1..len(letters)) {
+        if (letters[i] == letter) { order.store(order.load() * 8 + i) }
+    }
+}
+
+export fn noted() -> string {
+    var rest = order.load()
+    var text = ""
+    while (rest > 0) {
+        text = letters[rest % 8] + text
+        rest = rest / 8
+    }
+    return text
+}

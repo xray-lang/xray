@@ -1,7 +1,7 @@
 // The top-level code ends while one task spins and another waits on a
-// channel nobody fills yet. SIGINT lists both, then ends the program the way
+// channel that the first could still fill. SIGINT lists both, then ends the program the way
 // SIGINT would have.
-fn spin(ready: Sender<i64>) {
+fn spin(ready: Sender<i64>, values: Sender<i64>) {
     ready.send(1)
     var n: i64 = 0
     while (true) { n = n + 1 }
@@ -12,7 +12,7 @@ fn waiter(ready: Sender<i64>, values: Receiver<i64>) {
 }
 const (ready, started) = Channel<i64>(2)
 const (values, received) = Channel<i64>(1)
-go spin(ready)
+go spin(ready, values)
 go waiter(ready, received)
 started.recv()
 started.recv()

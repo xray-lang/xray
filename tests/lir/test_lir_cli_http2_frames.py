@@ -12,6 +12,7 @@ from test_lir_cli_net_connect import run_product
 from test_lir_cli_net_tcp_read import confirm_binary
 from test_lir_cli_net_tls_transfer import listen
 from xraytest.build_limits import MODULE_BUILD_SECONDS
+from xraytest.library_probe import library_probe
 
 DATA, HEADERS, RESET, PING, GOAWAY, WINDOW, CONTINUATION = 0, 1, 3, 6, 7, 8, 9
 END, END_HEADERS, PADDED, PRIORITY = 1, 4, 8, 0x20
@@ -141,9 +142,8 @@ def main():
     with TemporaryDirectory(prefix="xray-http2-frames-") as tmp, socket.socket() as peer:
         workspace = Path(tmp)
         env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
-        program = workspace / "client.xr"
-        program.write_bytes(module + f"\nconst peerPort = {listen(peer, 30)}\n"
-                            f"const exchanges = {len(CASES)}\n".encode() + fixture)
+        program = library_probe(workspace, "client", module, f"const peerPort = {listen(peer, 30)}\n"
+                                f"const exchanges = {len(CASES)}\n".encode() + fixture)
         exe = workspace / ("client.exe" if os.name == "nt" else "client")
         run_product([cli, "build", "--native", program, "-o", exe], workspace, env, MODULE_BUILD_SECONDS)
         confirm_binary(exe)

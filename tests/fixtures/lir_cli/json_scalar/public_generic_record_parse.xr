@@ -1,6 +1,7 @@
-var defaults = 0
+import {defaulted} from "./counters"
+
 fn defaultLabel() -> string {
-    defaults = defaults + 1
+    defaulted.fetchAdd(1)
     return "default"
 }
 
@@ -75,7 +76,7 @@ fn verify() {
     try { read<Report>("{\"code\":false,\"label\":\"春\"}", JSON.UnknownFields.Ignore) }
     catch (error: JSON.ParseError) { print(error == JSON.ParseError.TypeMismatch) }
     print(try! read<i64>("17"))
-    print(defaults)
+    print(defaulted.load())
 }
 verify()
 verifyCallback()

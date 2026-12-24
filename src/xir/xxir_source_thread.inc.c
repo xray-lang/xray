@@ -148,6 +148,7 @@ static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceValu
                 "sys.Thread.spawn argument access mode is not admitted", &function, &prepared)) return false;
     } else if (!source_go_value_arguments(ctx, body, body, NULL, &function, &prepared)) return false;
     XrXirType error;
+    if (!source_captures_share(ctx, node, function, "a thread")) return false;
     if (!source_spawn_prove(ctx, body, function, &prepared, true, &error)) return false;
     if (error != XR_XIR_NEVER)
         return source_fail(ctx, body, XR_XIR_BAD_TYPE, "sys.Thread.spawn body cannot throw; handle its errors inside it");

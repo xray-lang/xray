@@ -14,7 +14,8 @@
  *   --packets it prints a digest of the checked code of each program, and with
  *   --functions also of each function in it, so that two builds of the compiler
  *   can be compared. Another digest covers what a check tells editors and
- *   debuggers; --facts prints that in full.
+ *   debuggers; --facts prints that in full. --captures prints which bindings of
+ *   the entry file its functions use.
  */
 #include "hirdump_checked.h"
 #include "api/xsource_authority.h"
@@ -26,6 +27,7 @@
 #include "frontend/parser/xast_api.h"
 #include "frontend/parser/xast_walk.h"
 #include "frontend/parser/xparse.h"
+#include "hir/xhir_captures.h"
 #include "hir/xhir_tree.h"
 #include "module/xmodule_graph.h"
 #include "os/os_time.h"
@@ -60,7 +62,7 @@ typedef struct DumpTotals {
 typedef struct DumpOptions {
     const char *stdlib, *list;
     uint32_t repeat;
-    bool print, names, packets, functions, facts, unresolved, waiting, quiet, kinds;
+    bool print, names, packets, functions, facts, unresolved, waiting, quiet, kinds, captures;
 } DumpOptions;
 
 typedef struct DumpProgram {
@@ -281,6 +283,7 @@ static void dump_release(DumpProgram *program) {
 }
 
 #include "hirdump_print.inc.c"
+#include "hirdump_captures.inc.c"
 #include "hirdump_coverage.inc.c"
 #include "hirdump_types.inc.c"
 #include "hirdump_facts.inc.c"
@@ -302,6 +305,8 @@ static void dump_program(const DumpOptions *options, DumpTotals *totals, const c
             check_names(&program);
         if (options->unresolved)
             print_unresolved(&program);
+        if (options->captures)
+            print_captures(&program);
         if (options->print)
             print_tree(&program);
     }
@@ -354,7 +359,7 @@ static void print_kinds(const DumpTotals *t) {
 
 static int usage(void) {
     fputs("usage: hirdump [--print] [--names] [--packets] [--functions] [--facts] [--unresolved] [--waiting]"
-        " [--kinds] [--quiet] [--repeat N] [--list FILE] [PATH...]\n", stderr);
+        " [--captures] [--kinds] [--quiet] [--repeat N] [--list FILE] [PATH...]\n", stderr);
     return 2;
 }
 
@@ -375,6 +380,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(name, "--waiting")) options.names = options.waiting = true;
         else if (!strcmp(name, "--quiet")) options.quiet = true;
         else if (!strcmp(name, "--kinds")) options.kinds = true;
+        else if (!strcmp(name, "--captures")) options.captures = true;
         else if (!strcmp(name, "--repeat") && first + 1 < argc)
             options.repeat = (uint32_t)strtoul(argv[++first], NULL, 10);
         else if (!strcmp(name, "--list") && first + 1 < argc) options.list = argv[++first];

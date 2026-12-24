@@ -13,7 +13,7 @@ fn late() -> i64 {
     trace = trace * 10 + 3
     return 11
 }
-export fn referenceAnswer() -> i64 {
+fn referenceAnswer() -> i64 {
     trace = 0
     const result = [...saved(), failing(), late()]
     return len(result)

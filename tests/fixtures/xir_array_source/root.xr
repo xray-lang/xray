@@ -12,25 +12,25 @@ a.push(a[0])
 print(a[2])
 print(len(a))
 
-export fn result() -> Array<string> { return a }
-export fn originalFirst() -> string { return original[0] }
-export fn advance() -> i64 { a.push("tail"); return len(a) }
+fn result() -> Array<string> { return a }
+fn originalFirst() -> string { return original[0] }
+fn advance() -> i64 { a.push("tail"); return len(a) }
 fn replace() -> string { a = ["new", "value", "rhs"]; return "changed" }
-export fn rebound() -> string { a[2] = replace(); return a[2] }
+fn rebound() -> string { a[2] = replace(); return a[2] }
 fn index() -> i64 { a = ["after"]; return 0 }
-export fn snapshot() -> string { a = ["before"]; return a[index()] }
-export fn methodSnapshot() -> string { a = ["before"]; return a.get(index()) }
+fn snapshot() -> string { a = ["before"]; return a[index()] }
+fn methodSnapshot() -> string { a = ["before"]; return a.get(index()) }
 fn shorten() -> string { a = ["only"]; return "rhs" }
-export fn reboundFault() { a = ["old", "two"]; a[1] = shorten() }
-export fn current() -> string { return a[0] }
-export fn storedElement() -> string {
+fn reboundFault() { a = ["old", "two"]; a[1] = shorten() }
+fn current() -> string { return a[0] }
+fn storedElement() -> string {
     var b = ["x"]
     b[0] = "result"
     const stored = b[0]
     b[0] = "later"
     return stored
 }
-export fn local() -> i64 {
+fn local() -> i64 {
     var values: Array<i64> = []
     values.push(5)
     const old = values
@@ -38,31 +38,31 @@ export fn local() -> i64 {
     values.push(values.get(0))
     return values[0] + values[1] + old[0]
 }
-export fn captured() -> i64 {
+fn captured() -> i64 {
     var values = [7]
     const append = fn() { values.push(values[0]) }
     append()
     return len(values)
 }
 fn first<T>(values: Array<T>) -> T { return values[0] }
-export fn generic() -> string { return first<string>(["generic"]) }
-export fn nested() -> string { const values = [["nested"]]; return values[0][0] }
-export fn importedLength() -> string { return producer.len("shadow") }
-export fn localLength() -> string {
+fn generic() -> string { return first<string>(["generic"]) }
+fn nested() -> string { const values = [["nested"]]; return values[0][0] }
+fn importedLength() -> string { return producer.len("shadow") }
+fn localLength() -> string {
     const len = fn(value: string) -> string { return value + "?" }
     return len("shadow")
 }
-export fn selfPush() -> Array<string> {
+fn selfPush() -> Array<string> {
     var values = ["seed"]
     for (var i = 0; i < 1024; i++) { values.push(values[0]) }
     return values
 }
 
 var trace = 0
-export fn orderTrace() -> i64 { return trace }
+fn orderTrace() -> i64 { return trace }
 fn orderedIndex() -> i64 { trace = trace * 10 + 1; return 1 }
 fn orderedValue() -> string { trace = trace * 10 + 2; return "ordered" }
-export fn setOrder() -> string {
+fn setOrder() -> string {
     trace = 0
     a = ["left", "right"]
     a[orderedIndex()] = orderedValue()
@@ -75,7 +75,7 @@ fn getSuspendedIndex() -> i64 {
     trace = trace * 10 + 2
     return 0
 }
-export fn suspendedSnapshot() -> string {
+fn suspendedSnapshot() -> string {
     trace = 0
     a = ["oldGet"]
     return a[getSuspendedIndex()]
@@ -91,7 +91,7 @@ fn setSuspendedValue() -> string {
     a = ["newSet", "untouched"]
     return "stored"
 }
-export fn suspendedSet() -> string {
+fn suspendedSet() -> string {
     trace = 0
     a = ["oldSet"]
     a[setSuspendedIndex()] = setSuspendedValue()
@@ -107,14 +107,14 @@ fn pathValue() -> i64 {
     pathItems = [Item{text:"new", values:[73]}]
     return 99
 }
-export fn nestedPath() -> i64 {
+fn nestedPath() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     const original = pathItems
     pathItems[pathIndex()].values[pathInner()] = pathValue()
     return trace * 1000 + pathItems[0].values[0] + original[0].values[0]
 }
-export fn nestedMethodSet() -> i64 {
+fn nestedMethodSet() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     const original = pathItems
@@ -126,7 +126,7 @@ fn pathAppend() -> i64 {
     pathItems = [Item{text:"new", values:[73]}]
     return 61
 }
-export fn nestedMethodPush() -> i64 {
+fn nestedMethodPush() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     pathItems[pathIndex()].values.push(pathAppend())
@@ -137,7 +137,7 @@ fn pathText() -> string {
     pathItems = [Item{text:"new", values:[73]}]
     return "x"
 }
-export fn nestedCompound() -> string {
+fn nestedCompound() -> string {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     const original = pathItems
@@ -152,41 +152,41 @@ fn pathEmpty() -> i64 {
     pathItems = [Item{text:"empty", values:[]}]
     return 99
 }
-export fn nestedWriteFault() -> i64 {
+fn nestedWriteFault() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     pathItems[pathIndex()].values[pathInner()] = pathEmpty()
     return -1
 }
-export fn nestedFieldFault() -> i64 {
+fn nestedFieldFault() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     pathItems[pathBadIndex()].text = pathText()
     return -1
 }
-export fn nestedCompoundFault() -> i64 {
+fn nestedCompoundFault() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     pathItems[pathBadIndex()].text += pathText()
     return -1
 }
-export fn nestedState() -> i64 { return trace * 1000 + len(pathItems[0].values) }
-export fn nestedCaughtFault() -> i64 {
+fn nestedState() -> i64 { return trace * 1000 + len(pathItems[0].values) }
+fn nestedCaughtFault() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     defer { trace = trace * 10 + 4; print(trace) }
     pathItems[pathIndex()].values[pathInner()] = pathEmpty()
     return -1
 }
-export fn nestedSuspended() -> i64 {
+fn nestedSuspended() -> i64 {
     trace = 0
     pathItems = [Item{text:"old", values:[11]}]
     const original = pathItems
     pathItems[pathIndex()].values[pathInner()] = pathSuspendedValue()
     return trace * 1000 + pathItems[0].values[0] + original[0].values[0]
 }
-export fn aggregateResult() -> Array<Item> { return [Item{text:"escaped", values:[41]}] }
-export fn aggregate() -> string {
+fn aggregateResult() -> Array<Item> { return [Item{text:"escaped", values:[41]}] }
+fn aggregate() -> string {
     var items = [Item{text:"before", values:[3]}]
     const original = items
     items[0] = Item{text:"after", values:[7]}
@@ -195,7 +195,7 @@ export fn aggregate() -> string {
     read.text = "local"
     return original[0].text + ":" + items[0].text + ":" + items[1].text + ":" + read.text
 }
-export fn aggregateNested() -> i64 {
+fn aggregateNested() -> i64 {
     var items = [Item{text:"x", values:[3]}]
     const original = items
     items.set(0, Item{text:"y", values:[7]})
@@ -203,7 +203,7 @@ export fn aggregateNested() -> i64 {
     return original[0].values[0] + items[0].values[0] + items[1].values[0]
 }
 struct EmptyItem {}
-export fn emptyAggregate() -> i64 {
+fn emptyAggregate() -> i64 {
     var items: Array<EmptyItem> = []
     for (var i = 0; i < 9; i++) { items.push(EmptyItem{}) }
     const snapshot = items
@@ -211,7 +211,7 @@ export fn emptyAggregate() -> i64 {
     return len(items)
 }
 enum ItemChoice { Empty, Text { text:string } }
-export fn enumAggregate() -> string {
+fn enumAggregate() -> string {
     var items = [ItemChoice.Empty, ItemChoice.Text{text:"enum"}]
     const original = items
     items[0] = items[1]

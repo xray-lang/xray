@@ -631,11 +631,11 @@ int main(void) {
     supported_length();
     callback_loan_lowering_failures();
     all_workspace_failures(
-        "var side=[3,4]\nvar data=[1,2]\n"
+        "var data=[1,2]\n"
         "class Base {value:i64;init(v:i64){this.value=v}\n"
         " first(x:i64)->i64{return this.value+x} second(x:i64)->i64{return this.value+x}}\n"
-        "class Child extends Base {init(v:i64){super(v)}\n"
-        " override first(x:i64)->i64{side[0]=x;return this.value-x}}\n"
+        "class Child extends Base {side:Array<i64>;init(v:i64){super(v);this.side=[3,4]}\n"
+        " override first(x:i64)->i64{this.side[0]=x;return this.value-x}}\n"
         "fn inspect(b:Base,c:Child){var p:Slice<i64>=data[:]\n"
         " print(b.first(p[0]),c.second(p[1]),p[0])}\ninspect(Child(20),Child(30))\n");
     all_workspace_failures(

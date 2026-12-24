@@ -1,10 +1,11 @@
-var offset:i64=2
+import {offset} from "./shared/offset"
+
 class Counter {
     raw:i64
     init(raw:i64) { this.raw=raw }
-    total() -> i64 { return this.raw + offset }
+    total() -> i64 { return this.raw + offset.load() }
 }
 fn project(value:Counter) -> i64 { return value.total() }
 print(project(Counter(40)))
-offset=3
+offset.store(3)
 print(project(Counter(40)))

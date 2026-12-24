@@ -7,3 +7,6 @@ fn forward(a: ref Array<i64>, callback: escaping nosuspend fn() -> i64) -> i64 {
     return apply(ref a, callback)
 }
 print(forward(ref G, fn() -> i64 { return 7 }))
+// A function uses the array, so it stands in a place of the module.
+fn size() -> i64 { return len(G) }
+print(size())

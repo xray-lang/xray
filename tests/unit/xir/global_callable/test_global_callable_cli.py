@@ -21,7 +21,7 @@ ACCEPTED = (
 
 REFUSED = (
     ('root-required', 'var state:i64=1\nfn rooted()->i64{return state}\nconst task=go rooted()\nprint(await task)\n',
-     '`go` cannot start a function that uses module variables only the main program may use'),
+     'E0363: a task cannot capture the `var` `state`; pass its value as an argument'),
     ('nosuspend-reference', 'fn use(callback:nosuspend fn(i64)->i64)->i64{return callback(41)}\n'
      'fn value(x:i64)->i64{return x+1}\nprint(use(value))\n', 'this function does not declare the promise its use here needs'),
     ('nosuspend-lambda', 'import time as Clock\nfn use(callback:nosuspend fn()->i64)->i64{return callback()}\n'

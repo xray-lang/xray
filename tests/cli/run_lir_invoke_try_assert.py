@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from xraytest.library_probe import library_probe
 from xraytest.lir_refusal import paranoid_build, publish_refusal, read_catalogue, valid_lowering_refusal
 from xraytest import proc
 from xraytest.artifacts import complete_native_artifacts
@@ -133,9 +134,7 @@ def main() -> None:
             # A same-module fixture exercises private transitions without exposing a test API.
             module = first_case["stdlib_module"]
             module_source = root / "stdlib" / module / f"{module}.xr"
-            program = module_source.read_bytes() + b"\n" + source.read_bytes()
-            source = work / source.name
-            source.write_bytes(program)
+            source = library_probe(work, label, module_source.read_bytes(), source.read_bytes())
         lowering_error = first_case.get("lowering_error")
         native_lowering_error = first_case.get("native_lowering_error")
         products = work

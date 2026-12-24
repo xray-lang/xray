@@ -337,6 +337,26 @@ greet()                   // 必须显式调用
 - 入口文件是 `xray run`、`xray build` 等命令直接给出的文件。多文件项目的入口文件由 `xray.toml` 的 `[project]`（或 package manifest 的 `[package]`）中的 `main` 字段指定，例如 `main = "src/main.xr"`。
 - **只有入口文件可以包含可执行的顶层语句。** 被导入的模块，顶层只能包含声明（`import`、`export`、函数、类型与接口声明、`extern "C"` 块）以及模块状态的声明与初始化（`const`、`var` 及其初始化表达式）。被导入的模块中出现独立的表达式语句或控制流语句时，编译报错。模块状态按 §11.6 的拓扑序初始化。
 - 入口文件的顶层语句和各模块状态的初始化表达式隐式允许抛任意错误，传播点仍须标记；未捕获时输出 `[Uncaught Error] <值>` 并以退出码 1 结束（§8）。
+- 入口文件的顶层绑定属于执行顶层语句的那个任务，在自己的语句执行后才有值。没有函数使用的顶层绑定就是普通局部变量：可以持有视图，可以用 `move` 交出，仍持有的值在顶层语句结束时按声明的逆序释放。有函数使用的绑定保留到程序结束。
+- 编译器按名字追踪哪些函数使用了入口文件的绑定，经由别的具名函数、函数值、闭包和默认实参的使用同样计入；把函数存进元组或数组也算使用它。结论不依赖内联或死代码消除。据此检查：
+  - **先有值再使用。** 顶层语句直接使用，或经所用的函数使用一个尚未赋值的绑定，报 `E0372`，诊断写出经过的函数和赋值所在的行。函数声明可以写在绑定之前，只要首次使用该函数的语句在绑定之后。
+  - **并行执行的函数。** `go`、`Thread.spawn`、`produce` 和 `sendable fn` 所运行的函数不得使用入口的 `var`（`E0363`），使用的 `const` 须满足 Sendable（`E0358`）。
+  - **类型的成员。** 字段默认值、构造器和方法不得使用入口的绑定（`E0363`）。需要的值由参数传入或存成字段。
+  - **导出的函数。** 不得使用入口的绑定（`E0363`）。
+  - 值在编译期已知的标量、字符串和无载荷枚举 `const` 不算使用绑定：类型成员和导出函数可以用，写在何处都可以。
+- 顶层只有声明且至少导出一项的文件是库模块。直接检查或运行它时按库模块对待，不适用以上两条。
+
+诊断写出经过的函数，这里是 `work → increment → count`：
+
+<!-- xr-source:example decl-script-capture -->
+```xray @id=decl-script-capture @error=E0363
+var count = 0
+fn increment() { count += 1 }
+fn work() { increment() }
+go work()
+```
+<!-- /xr-source -->
+
 - `fn main()` 没有任何特殊含义，和其他具名函数遵守同一规则：省略 `throws` 即不抛错。入口文件顶层可直接调用 `main()`：
 
 <!-- xr-source:example 006-5-declarations-example-015 -->
@@ -1719,6 +1739,26 @@ greet()                   // must be called explicitly
 - The entry file is the file given directly to `xray run`, `xray build`, and similar commands. Multi-file projects specify the entry file with the `main` field under `[project]` (or `[package]` for a package manifest), for example `main = "src/main.xr"`.
 - **Only the entry file may contain executable top-level statements.** The top level of an imported module may contain only declarations (`import`, `export`, functions, type and interface declarations, `extern "C"` blocks) and module-state declarations with their initializers (`const`, `var`, and their initializer expressions). A standalone expression statement or control-flow statement in an imported module is a compile error. Module state is initialized in the topological order of §11.6.
 - Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors; propagation sites still require marking. An uncaught error prints `[Uncaught Error] <value>` and exits with code 1 (§8).
+- A top-level binding of the entry file belongs to the task that runs the top-level statements, and has a value once its own statement has run. One that no function uses is an ordinary local variable: it may hold a view, it can be handed over with `move`, and what it still holds is released when the top-level statements end, in reverse order of declaration. One that a function uses stays until the program ends.
+- The compiler follows by name which functions use the bindings of the entry file. A use through another named function, a function value, a closure, or a default argument counts as well, and storing a function in a tuple or an Array uses it. Neither inlining nor dead-code elimination changes the result. These checks rest on it:
+  - **A value before its use.** A top-level statement that uses a binding without a value yet, itself or through a function that it uses, is refused with `E0372`; the diagnostic names the functions on the way and the line that gives the value. A function may be declared before the binding, as long as the first statement that uses the function comes after it.
+  - **Functions that run beside the script.** What `go`, `Thread.spawn`, `produce`, and a `sendable fn` run must not use a `var` of the entry file (`E0363`), and a `const` that they use must be Sendable (`E0358`).
+  - **Members of types.** Field defaults, constructors, and methods must not use a binding of the entry file (`E0363`). Pass the value in or keep it in a field.
+  - **Exported functions.** They must not use a binding of the entry file (`E0363`).
+  - A `const` whose value is a scalar, a string, or a unit enum case known at compile time is not a use of a binding: members of types and exported functions can use it wherever it stands.
+- A file whose top level has only declarations and exports at least one of them is a library module. It is treated as one when it is checked or run directly, and the two items above do not apply to it.
+
+The diagnostic names the functions on the way, here `work → increment → count`:
+
+<!-- xr-source:example decl-script-capture -->
+```xray @id=decl-script-capture @error=E0363
+var count = 0
+fn increment() { count += 1 }
+fn work() { increment() }
+go work()
+```
+<!-- /xr-source -->
+
 - `fn main()` has no special meaning and follows the same rules as any named function: omitting `throws` means it does not throw. The entry file can call `main()` directly at top level:
 
 <!-- xr-source:example 006-5-declarations-example-015 -->

@@ -30,12 +30,11 @@ struct Sample {
     parts: Array<i64>
 }
 
-var log: Array<string> = ["start"]
-
 class Shape {
     round: bool = true
+    log: Array<string> = ["start"]
     note(n: i64) -> bool {
-        log.push("note ${n}")
+        this.log.push("note ${n}")
         return n > 0
     }
     pick(n: i64) -> bool {
@@ -54,6 +53,6 @@ const settled = runtime.liveBytes()
 round()
 print(runtime.liveBytes() - settled)
 const shape = Shape()
-print(shape.pick(1), shape.pick(0), log.join(","))
+print(shape.pick(1), shape.pick(0), shape.log.join(","))
 fn allRound(xs: Array<i64>) -> bool { return xs.every(x => shape.round && x > 0) }
 print(allRound([1, 2]))

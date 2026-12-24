@@ -1,0 +1,18 @@
+// A call that comes too early is only an error when it reads the value.
+const chosen = print(choose(false))
+const summed = print(sum(0))
+export const TABLE: Array<i64> = [3, 1, 4, 1]
+var value: i64 = 7
+
+fn choose(read: bool) -> i64 {
+    if (read) { return value }
+    return 1
+}
+
+fn sum(n: i64) -> i64 {
+    var total = 0
+    for (i in 0..n) {
+        total = total + TABLE[i & 3]
+    }
+    return total
+}

@@ -187,6 +187,8 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
     if (!source_spawn_arguments(ctx,node,call,target,"`go` cannot pass this argument by `ref`",&function,&prepared) ||
         !source_spawn_prove(ctx,call,function,&prepared,false,&error)) return false;
     bool main_domain = source_go_expr_form(ctx, node).main_domain;
+    /* A task of the main domain runs where the script runs. */
+    if (!main_domain && !source_captures_share(ctx,node,function,"a task")) return false;
     bool background = source_go_expr_form(ctx, node).background;
     bool pinned = source_go_expr_form(ctx, node).pinned;
     /* The parser refuses main together with pinned. */

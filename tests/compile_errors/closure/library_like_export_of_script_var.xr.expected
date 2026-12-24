@@ -1,0 +1,2 @@
+--> 8:5 E0363
+an exported function cannot use `count` of the script (next → count); pass it as an argument

@@ -1,4 +1,4 @@
-var constructors = 0
+import {constructed} from "./counters"
 
 @derive(JSON)
 class Item {
@@ -6,7 +6,7 @@ class Item {
     const rank: i64
 
     init(rank: i64, name: string) {
-        constructors += 1
+        constructed.fetchAdd(1)
         print(name)
         this.name = name
         this.rank = rank
@@ -24,7 +24,7 @@ fn selectedRoot(root: JSON.Value) -> JSON.Value {
 }
 
 fn reject(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
-    const before = constructors
+    const before = constructed.load()
     var caught = false
     try {
         const unexpected = JSON.require<Array<Item>>(root, path)
@@ -35,7 +35,7 @@ fn reject(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {
         caught = true
     }
     assert(caught)
-    assert(constructors == before)
+    assert(constructed.load() == before)
 }
 
 fn verify(root: JSON.Value) {
@@ -57,8 +57,8 @@ fn verify(root: JSON.Value) {
     print(JSON.isNull(try! JSON.require<JSON.Value>(root, ["nil"])))
     print(found![1].name)
     print(required[0].name)
-    print(constructors)
-    assert(constructors == 4)
+    print(constructed.load())
+    assert(constructed.load() == 4)
 }
 
 verify(try! JSON.parseValue("{\"data\":[[{\"name\":\"北\",\"rank\":1},{\"name\":\"南\",\"rank\":2}]],\"empty\":[],\"nil\":null,\"late\":[{\"name\":\"initial\",\"rank\":1},{\"name\":\"bad\",\"rank\":true}],\"unknown\":[{\"name\":\"initial\",\"rank\":1},{\"name\":\"bad\",\"rank\":2,\"other\":true}]}"))
