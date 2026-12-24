@@ -38,7 +38,7 @@ def main():
         oop = root / "tests/diff/cases/semantics/oop"
         for name in ("class_field_default_initializers", "class_synth_constructor_super",
                      "derived_constructor_branches", "derived_constructor_branching_arguments",
-                     "derived_constructor_nested_code"):
+                     "derived_constructor_nested_code", "constructor_without_fields"):
             exercise(oop / f"{name}.xr", (oop / f"{name}.xr.expected").read_bytes())
         exercise(oop / "override_checked_valid.xr", b"auto-override-ok\n")
 

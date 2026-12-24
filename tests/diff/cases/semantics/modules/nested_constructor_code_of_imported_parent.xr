@@ -1,0 +1,39 @@
+// anchor: nested-constructor-code-of-imported-parent
+// The constructor of an imported parent may hold a closure and defer work, and
+// an imported parent may have no fields.
+import { Meter, Announced } from "./_nested_constructor_code_lib"
+
+class Doubled extends Meter {
+    extra: i64
+    init(steps: Array<i64>, extra: i64) {
+        super(steps.map((step) => step + extra), "doubled")
+        defer { print("doubled", extra) }
+        this.total *= 2
+        this.extra = extra
+        this.extra -= 1
+    }
+}
+
+class Named extends Announced {
+    name: string
+    init(name: string) {
+        super(name, 2)
+        this.name = name
+        this.name += "."
+    }
+}
+
+class Silent extends Announced {
+    init() { super("nobody", 0) }
+    level() -> i64 { return 3 }
+}
+
+fn main() {
+    const meter = Meter([1, 2, 3], "plain")
+    print(meter.total, meter.label)
+    const doubled = Doubled([1, 9], 4)
+    print(doubled.total, doubled.label, doubled.extra)
+    print(Named("ann").name)
+    print(Silent().level())
+}
+main()

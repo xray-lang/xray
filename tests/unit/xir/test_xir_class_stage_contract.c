@@ -238,6 +238,12 @@ static void stage_empty_and_root(void) {
     f.instructions[BASE_CTOR][2]=(XrXirInstruction){.op=XR_XIR_RETURN,.args={1}};
     stage_expect(&f,XR_XIR_OK);
     CHECK(stage_call(&f.module,BASE_CTOR,0)==XR_XIR_OK);
+    /* An empty list of fields starts at zero, also behind parameters. */
+    f.functions[BASE_HELPER].parameters=f.functions[BASE_CTOR].parameters=&f.parameter;
+    f.functions[BASE_HELPER].parameter_count=f.functions[BASE_CTOR].parameter_count=1;
+    f.functions[BASE_CTOR].operand_count=1;f.instructions[BASE_CTOR][0].args[1]=1;
+    f.instructions[BASE_CTOR][2].args[0]=2;stage_expect(&f,XR_XIR_OK);
+    f.instructions[BASE_CTOR][1].args[0]=1;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
     stage_fixture(&f);f.identities[1].parent=0;
     f.declarations[CHILD_HELPER]=(XrXirFunctionIdentity){.module=1};stage_function(&f,CHILD_HELPER,1);
     f.instructions[CHILD_HELPER][0]=(XrXirInstruction){.op=XR_XIR_RETURN};

@@ -1,0 +1,29 @@
+// Parents whose constructors change a field in place, hold a closure and defer
+// work, and one parent without fields.
+
+export class Meter {
+    total: i64
+    label: string
+    init(steps: Array<i64>, label: string) {
+        defer { print("metered", label) }
+        const scale = len(steps)
+        const scaled = steps.map((step) => step * scale)
+        this.total = 0
+        for (step in scaled) {
+            if (step > 20) { warn(label) }
+            this.total += step
+        }
+        this.label = label
+        this.label += ":${this.total}"
+    }
+}
+
+fn warn(label: string) {
+    print("large step in", label)
+}
+
+export class Announced {
+    init(name: string, times: i64) {
+        for (i in 0..times) { print("announce", name, i) }
+    }
+}

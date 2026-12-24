@@ -79,7 +79,7 @@ static XrXirStatus class_stage_wrapper(const XrXirModule *module,ClassStagePair 
     }
     if((at=xr_xir_next_operation(body,at+1))>=last || xr_xir_next_operation(body,at+1)!=last)return XR_XIR_BAD_STRUCTURE;
     const XrXirInstruction *construct=&body->instructions[at],*end=&body->instructions[last];
-    if(construct->op!=XR_XIR_CLASS_NEW || construct->type!=body->result || construct->args[0]!=parameters ||
+    if(construct->op!=XR_XIR_CLASS_NEW || construct->type!=body->result || construct->args[0]!=(fields?parameters:0) ||
         construct->args[1]!=fields || construct->immediate || !class_stage_plain(construct) ||
         end->op!=XR_XIR_RETURN || end->type!=XR_XIR_UNIT || end->args[0]!=(uint64_t)parameters+at ||
         end->args[1] || end->immediate || !class_stage_plain(end))return XR_XIR_BAD_STRUCTURE;
