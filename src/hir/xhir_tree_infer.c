@@ -45,6 +45,7 @@ typedef struct HirOperator {
     XrHirTypeId right; /* its type, once `ready` */
     uint32_t after;    /* what is known behind it, once `ready` */
     bool ready;
+    bool ended;        /* control does not pass it, once `ready` */
 } HirOperator;
 
 /* A place that gives a name a value, and the function or deferred block it is
