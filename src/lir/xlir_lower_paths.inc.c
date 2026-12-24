@@ -86,8 +86,7 @@ static bool lower_path(const Lower *c, const XrXirFunction *f, uint32_t place, L
         path->steps[path->depth++] = step;
     }
     path->root = place;
-    step = lower_place_definition(f, place);
-    return path->depth && (!step || step->op != XR_XIR_LOCAL_UNINIT);
+    return path->depth;
 }
 
 /* The binding PLACE as a path without a step. */
@@ -125,7 +124,7 @@ static XrXirType lower_part_type(const Lower *c, const XrXirFunction *f, uint32_
 static bool lower_edits_in_cell(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (op->op != XR_XIR_MAP_SET && op->op != XR_XIR_SET_ADD && op->op != XR_XIR_HASH_DELETE &&
         op->op != XR_XIR_HASH_CLEAR) return false;
-    return lower_part(c, f, op, 0) != UINT32_MAX;
+    return lower_part(c, f, op, 0) != UINT32_MAX || lower_unfinished_field(f, lower_operand_at(f, op, 0));
 }
 static bool lower_edits_part(const XrXirInstruction *op) {
     return op->op == XR_XIR_CALL || op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE ||

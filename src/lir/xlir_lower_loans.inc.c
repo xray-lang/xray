@@ -8,9 +8,10 @@
  *
  * KEY CONCEPT:
  *   A ref parameter needs the address of its argument, and a promoted binding
- *   has none. Its owner moves into a physical Cell in front of the call and
- *   back out on every way behind it, so the rest of the function keeps the
- *   owner as a plain state. Nothing else can name the binding meanwhile.
+ *   or a field of an unfinished object has none. Its owner moves into a
+ *   physical Cell in front of the call and back out on every way behind it, so
+ *   the rest of the function keeps the owner as a plain state. Nothing else can
+ *   name the binding meanwhile.
  */
 /* The binding that argument A of OP borrows whole, or UINT32_MAX. */
 static uint32_t lower_lent_binding(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
@@ -24,7 +25,8 @@ static uint32_t lower_lent_binding(const Lower *c, const XrXirFunction *f, const
 /* The state whose owner argument A of OP needs in a Cell, or UINT32_MAX. */
 static uint32_t lower_lent_state(const LowerFunction *f, const XrXirInstruction *op, uint32_t a, uint32_t *value) {
     *value = f->promoted_arrays ? lower_lent_binding(f->owner, f->source, op, a) : UINT32_MAX;
-    return *value != UINT32_MAX && f->promoted_arrays[*value] ? f->cell_for[*value] : UINT32_MAX;
+    return *value != UINT32_MAX && (f->promoted_arrays[*value] || lower_unfinished_field(f->source, *value)) ?
+        f->cell_for[*value] : UINT32_MAX;
 }
 static bool lower_lends(const LowerFunction *f, const XrXirInstruction *op) {
     uint32_t value;

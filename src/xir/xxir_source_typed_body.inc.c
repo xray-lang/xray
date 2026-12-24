@@ -150,6 +150,8 @@ static bool source_hir_binding_use(SourceContext *ctx,SourceNode *node,const Sou
 static bool source_hir_binding_emitted(SourceContext *,const XrXirTypedBindingAction *,const SourceValue *,uint32_t);
 static bool source_hir_reference(SourceContext *ctx,SourceNode *node,SourceName *symbol,bool projected,const char *failure) {
     if(!symbol)return source_fail(ctx,node,XR_XIR_BAD_TYPE,failure);
+    /* The fields of an object under construction are lent from storage of their own. */
+    if(symbol->construction&&projected)return true;
     XrXirTypedBodyBinding binding={0};if(!source_hir_binding_receive(ctx,node,symbol,&binding))return false;
     XrXirTypedBodyScope use_scope={0};if(!source_hir_current_scope(ctx,&use_scope))return false;
     XrXirType root_type=XR_XIR_UNIT;

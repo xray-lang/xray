@@ -311,6 +311,11 @@ static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, ui
     if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count) return NULL;
     return &f->instructions[value - f->parameter_count];
 }
+/* A field of an object under construction. It has states and no storage. */
+static bool lower_unfinished_field(const XrXirFunction *f, uint32_t value) {
+    const XrXirInstruction *made = lower_place_definition(f, value);
+    return made && made->op == XR_XIR_LOCAL_UNINIT;
+}
 /* A reference that the object lends to the call that follows. */
 static bool lower_borrows_contents(const XrXirFunction *f, uint32_t value) {
     const XrXirInstruction *borrow = lower_place_definition(f, value);
@@ -1970,6 +1975,7 @@ static bool lower_receive_class_field(Lower *, XrXirType, uint64_t, XrXirType);
 static uint32_t lower_part(const Lower *, const XrXirFunction *, const XrXirInstruction *, uint32_t);
 static void lower_part_cells(LowerFunction *, const XrXirInstruction *);
 static bool lower_edits_in_cell(const Lower *, const XrXirFunction *, const XrXirInstruction *);
+static XrLirType lower_moved_contents(const Lower *, XrXirType);
 static uint32_t lower_operand_count(const XrXirFunction *, const XrXirInstruction *);
 static void lower_path_liveness(LowerFunction *, uint32_t, const XrXirInstruction *);
 static void lower_way_end(LowerFunction *);
@@ -2800,8 +2806,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         lower_bool_map_type(c, payload) || lower_f64_map_type(c, payload);
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
-    if (op->op == XR_XIR_PLACE_BORROW)
-        return lower_receive_part(c, f, op) || lower_unsupported(c, "unsupported field reference projection");
+    if (op->op == XR_XIR_PLACE_BORROW) {
+        XrXirType contents = xr_xir_cell_element(c->source->types, op->type);
+        bool good = !lower_unfinished_field(f, op->args[0]) ? lower_receive_part(c, f, op) :
+            lower_moved_contents(c, contents) == XR_LIR_TYPE_INVALID && lower_receive_cell(c, contents);
+        return good || lower_unsupported(c, "unsupported field reference projection");
+    }
     if (op->op == XR_XIR_INDEX_PLACE)
         return lower_receive_part(c, f, op) || lower_unsupported(c, "a place in an element of this path");
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_UNWRAP_PLACE)
@@ -3553,7 +3563,8 @@ static bool lower_frame_bindings(LowerFunction *f) {
                 !(value < f->value_count && lower_owned_cell(c, c->function, value))) continue;
             if (indirect && i && value == source->parameter_count + i - 1 &&
                 lower_borrows_contents(source, value)) continue;
-            if (lower_part(c, source, op, p) != UINT32_MAX) continue;
+            /* A part, or a field of an unfinished object, is lent from a Cell of its own. */
+            if (lower_part(c, source, op, p) != UINT32_MAX || lower_unfinished_field(source, value)) continue;
             bool found = false;
             for (uint32_t depth = 0; depth < f->value_count; ++depth) {
                 if (value >= f->value_count) break;

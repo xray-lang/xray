@@ -1,0 +1,11 @@
+// A field of an object under construction is one place, however often it is named.
+fn both(a: ref Array<i64>, b: ref Array<i64>) { a.push(len(b)) }
+final class Holder {
+    ids: Array<i64>
+    init() {
+        this.ids = [1]
+        both(ref this.ids, ref this.ids)
+    }
+}
+const holder = Holder()
+print(holder.ids)

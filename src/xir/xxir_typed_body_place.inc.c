@@ -98,6 +98,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         status=body_scope_contains(body,row.scope,input->scope,control);if(status!=XR_XIR_OK)return status;
         if(row.terminal||!row.materialized)return XR_XIR_BAD_STRUCTURE;
         row.parent=input->parent;row.origin=input->origin;row.scope=input->scope;
+        /* A part of a constructor's field is an ordinary place in its storage. */
+        row.constructor&=input->kind==XR_XIR_TYPED_PLACE_READ||input->kind==XR_XIR_TYPED_PLACE_WRITE;
     }
     switch(input->kind) {
     case XR_XIR_TYPED_PLACE_ROOT:case XR_XIR_TYPED_PLACE_BORROW_ROOT:status=body_place_root(body,input,&row,&action,reason,control);break;
@@ -116,7 +118,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         if(status==XR_XIR_OK&&(input->kind==XR_XIR_TYPED_PLACE_SELECT||input->kind==XR_XIR_TYPED_PLACE_RESOLVED_FIELD))action.operation=XR_XIR_INVALID;
         if(status==XR_XIR_OK&&(input->kind==XR_XIR_TYPED_PLACE_MEMBER||input->kind==XR_XIR_TYPED_PLACE_CONSTRUCTOR)) {
             row.identity=input->kind==XR_XIR_TYPED_PLACE_MEMBER;row.constructor=input->kind==XR_XIR_TYPED_PLACE_CONSTRUCTOR;
-            row.writable=true;action.operation=XR_XIR_INVALID;
+            row.writable=true;row.reference=input->reference;action.operation=XR_XIR_INVALID;
         }
         break;
     case XR_XIR_TYPED_PLACE_UNWRAP:

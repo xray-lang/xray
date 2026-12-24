@@ -88,16 +88,16 @@ static bool source_unwrap_place(SourceContext *ctx, SourceNode *node, SourceValu
     place->place = action.place;
     return true;
 }
-static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, SourceValue *place, bool reference) {
-    SourceNode *steps[128]; uint32_t count; SourceName *root;
-    if (!source_path_nodes(ctx,node,steps,&count,&root)) return false;
-    if (!reference && count == 1 && root && root->construction &&
-        source_is_member(ctx, steps[0]) && xr_xir_type_is_class(&ctx->types, root->type))
-        return source_constructor_array_place(ctx, steps[0], root->type, place);
+/* The place at the root of a path and what its checks and the first `!` open.
+ * COUNT loses the steps that this covers. */
+static bool source_path_start(SourceContext *ctx, SourceNode *node, SourceNode *const *steps, uint32_t *count,
+    SourceName *root, bool reference, SourceValue *place) {
+    if (root && root->construction && *count && source_is_member(ctx, steps[*count - 1]))
+        return source_constructor_place(ctx, steps[--*count], root->type, reference, place);
     /* An unrebindable class binding still lets its fields change: the identity roots the path. */
     const SourceNarrowing known=source_narrowing(ctx,node,root);
     XrXirType root_type=source_narrowed_type(ctx,root,known),declared=root?root->type:XR_XIR_UNIT;
-    uint32_t inside=count;
+    uint32_t inside=*count;
     const XrXirType opened=source_path_opened(ctx,steps,&inside,root_type);
     const bool identity=xr_xir_type_is_class(&ctx->types,opened);
     /* A place holds the whole optional, and `!` and checks name what is inside. */
@@ -120,8 +120,8 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
         SourceValue handle;
         /* A binding narrowed to hold a value roots the path at that value. */
         if (!source_binding_read(ctx, &saved, &handle) || !source_narrow_value(ctx, node, known, &handle)) return false;
-        for (; count > inside; --count)
-            if (xr_xir_type_is_nullable(&ctx->types, handle.type) && !source_unwrap_value(ctx, steps[count - 1], handle, &handle)) return false;
+        for (; *count > inside; --*count)
+            if (xr_xir_type_is_nullable(&ctx->types, handle.type) && !source_unwrap_value(ctx, steps[*count - 1], handle, &handle)) return false;
         if (!source_recipe_record(ctx,(XrXirInstruction){root_action.operation,root_action.type,{handle.id,0},{0},0,{0}},place)) return false;
     } else {
         SourceValue storage = {0};
@@ -133,6 +133,12 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
     place->place=root_action.place;
     for (uint32_t layer = object_root ? known.layers : 0; layer < known.layers; ++layer)
         if (!source_unwrap_place(ctx, node, place)) return false;
+    return true;
+}
+static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, SourceValue *place, bool reference) {
+    SourceNode *steps[128]; uint32_t count; SourceName *root;
+    if (!source_path_nodes(ctx,node,steps,&count,&root) ||
+        !source_path_start(ctx,node,steps,&count,root,reference,place)) return false;
     while (count) {
         SourceNode *step = steps[--count];
         if (source_is(step, XR_HIR_NODE_OPTIONAL_FORCE)) {

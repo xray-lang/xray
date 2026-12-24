@@ -1,0 +1,153 @@
+// A constructor edits and lends the fields it has filled, like any other place.
+enum Stop { Now }
+struct Point { x: i64
+    ids: Array<i64>
+    name: string }
+final class Leaf { n: i64
+    init(n: i64) { this.n = n } }
+
+fn grow(target: ref Array<i64>) { target.push(9) }
+fn bump(count: ref i64) { count += 1 }
+fn mark(text: ref string) { text += "!" }
+fn put(map: ref Map<string, i64>) { map["k"] = 7 }
+fn exchange(a: ref Array<i64>, b: ref Array<i64>) {
+    const kept = a
+    a = b
+    b = kept
+}
+fn work(target: ref Array<i64>, fail: bool) throws(Stop) {
+    target.push(3)
+    if (fail) { throw Stop.Now }
+}
+
+final class Whole { a: Array<i64>
+    b: Array<i64>
+    n: i64
+    s: string
+    m: Map<string, i64>
+    init(source: Array<i64>) {
+        this.a = source
+        this.b = this.a
+        this.n = 1
+        this.s = "s"
+        this.m = {}
+        grow(ref this.a)
+        print(this.a.pop()!, this.a.shift()!)
+        exchange(ref this.a, ref this.b)
+        bump(ref this.n)
+        mark(ref this.s)
+        this.m["a"] = 1
+        put(ref this.m)
+        this.m.delete("a")
+        try { work(ref this.b, true) } catch (e) { print("stopped") }
+        try { work(ref this.b, false) } catch (e) { print("stopped") }
+    }
+}
+final class Parts { point: Point
+    leaf: Leaf
+    ids: Array<i64>?
+    maybe: Leaf?
+    count: i64?
+    init() {
+        this.point = Point{x: 1, ids: [], name: "p"}
+        this.leaf = Leaf(1)
+        this.ids = [1]
+        this.maybe = Leaf(2)
+        this.count = 3
+        this.point.x += 4
+        this.point.ids.push(2)
+        this.point.ids[0] = 3
+        this.point.name += "q"
+        grow(ref this.point.ids)
+        bump(ref this.point.x)
+        this.leaf.n += 5
+        this.ids!.push(6)
+        grow(ref this.ids!)
+        this.maybe!.n = 7
+        bump(ref this.count!)
+    }
+}
+final class Loop { ids: Array<i64>
+    total: i64
+    init(count: i64) {
+        this.ids = []
+        this.total = 0
+        for (i in 0..count) {
+            if (i % 2 == 0) { grow(ref this.ids) } else { this.ids.push(i) }
+            this.total += len(this.ids)
+        }
+        if (this.total > 5) {
+            this.ids.pop()
+            return
+        }
+        this.ids.push(this.total)
+    }
+}
+// The error leaves the constructor, and the fields go with it.
+final class Failing { ids: Array<i64>
+    names: Array<string>?
+    init(fail: bool) throws(Stop) {
+        this.ids = [1]
+        this.names = ["a"]
+        this.names!.push("b" + string(len(this.ids)))
+        work(ref this.ids, fail)
+        this.ids.push(4)
+    }
+}
+// The fields of a struct are no different.
+struct Row { ids: Array<i64>
+    point: Point
+    count: i64
+    init(count: i64) {
+        this.ids = []
+        this.ids.push(1)
+        grow(ref this.ids)
+        this.count = count
+        bump(ref this.count)
+        this.point = Point{x: count, ids: [], name: "r"}
+        this.point.x += 1
+        grow(ref this.point.ids)
+    }
+}
+class Base { ids: Array<i64>
+    point: Point
+    init() {
+        this.ids = [1]
+        this.point = Point{x: 1, ids: [], name: ""}
+        this.point.ids.push(5)
+    }
+}
+class Derived extends Base { more: Array<i64>
+    init() {
+        super()
+        this.more = [2]
+        grow(ref this.more)
+        this.point.x = 3
+        this.point.ids.push(6)
+        grow(ref this.ids)
+        grow(ref this.point.ids)
+    }
+}
+
+fn main() {
+    const source = [1, 2]
+    const whole = Whole(source)
+    print(whole.a, whole.b, whole.n, whole.s, len(whole.m), whole.m["k"], source)
+    const parts = Parts()
+    print(parts.point.x, parts.point.ids, parts.point.name, parts.leaf.n)
+    print(parts.ids!, parts.maybe!.n, parts.count!)
+    const long = Loop(4)
+    const short = Loop(2)
+    print(long.ids, long.total, short.ids, short.total)
+    for (fail in [true, false]) {
+        try {
+            const made = Failing(fail)
+            print(made.ids, made.names!)
+        } catch (e) { print("not made") }
+    }
+    const row = Row(4)
+    print(row.ids, row.count, row.point.x, row.point.ids)
+    const derived = Derived()
+    print(derived.ids, derived.more, derived.point.x, derived.point.ids)
+}
+main()

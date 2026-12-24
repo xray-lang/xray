@@ -23,5 +23,10 @@
   "exit": 0,
   "stdout": "done [1, 2, 3] abc\ndone [1, 2, 3, 2] abcbc\nstopped\nstopped\n[1, 2, 3, 2, 2] abcbc [1]\n",
   "stderr": ""
+ },
+ "constructor": {
+  "exit": 0,
+  "stdout": "9 1\nstopped\n[1, 2] [2, 3, 3] 2 s! 1 7 [1, 2]\n6 [3, 9] pq 6\n[1, 6, 9] 7 4\n[9, 1, 9] 10 [9, 1, 3] 3\nnot made\n[1, 3, 4] [\"a\", \"b1\"]\n[1, 9] 5 5 [9]\n[1, 9] [2, 9] 3 [5, 6, 9]\n",
+  "stderr": ""
  }
 }

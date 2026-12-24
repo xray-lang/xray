@@ -1,0 +1,16 @@
+// A constructor can lend a field only after it has given the field a value.
+fn grow(target: ref Array<i64>) { target.push(9) }
+class Holder {
+    ids: Array<i64>
+    init() {
+        grow(ref this.ids)
+        this.ids = []
+    }
+}
+
+fn main() {
+    const holder = Holder()
+    print(holder.ids)
+}
+
+main()

@@ -68,6 +68,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
         XrXirType type = lower_error_operand(c, source, source->parameter_count + i);
         XrXirType element = lower_binding_contents(c, source, source->parameter_count + i);
         needed = xr_xir_op_is_projection(source->instructions[i].op) ||
+            (source->instructions[i].op == XR_XIR_PLACE_BORROW && lower_unfinished_field(source, source->instructions[i].args[0])) ||
             element == XR_XIR_STRING || lower_owned_cell(c, c->function, source->parameter_count + i) ||
             (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
             (element != XR_XIR_NEVER && lower_managed_type(c, lower_cell_type(c, element))))) ||

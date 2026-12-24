@@ -152,11 +152,13 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_syntax_copy(XrXirSourceSnapsh
             continue;
         }
         if(marker->role==XR_XIR_SOURCE_MARKER_REF_ARGUMENT) {
-            /* A readonly Class binding may name an exclusive field projection.
+            /* A readonly Class binding may name an exclusive field projection, and
+             * so may the receiver of a constructor, whose fields are still apart.
              * This marker is observational; the checked place still authenticates
              * field mutability and the actual object's runtime loan separately. */
             bool class_root=decl->type.known&&xr_xir_type_is_class(view->types,decl->type.type);
-            if((!decl->mutable&&!class_root)||
+            bool unfinished=fact->role==XR_XIR_SOURCE_SYNTAX_RECEIVER&&decl->kind==XR_XIR_SOURCE_BINDING;
+            if((!decl->mutable&&!class_root&&!unfinished)||
                 (decl->kind!=XR_XIR_SOURCE_BINDING&&decl->kind!=XR_XIR_SOURCE_PARAMETER))return XR_XIR_BAD_STRUCTURE;
         } else if(marker->role==XR_XIR_SOURCE_MARKER_MOVE_VALUE) {
             if(decl->kind!=XR_XIR_SOURCE_BINDING&&decl->kind!=XR_XIR_SOURCE_PARAMETER)return XR_XIR_BAD_STRUCTURE;

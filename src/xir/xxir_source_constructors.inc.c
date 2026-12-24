@@ -132,22 +132,20 @@ static bool source_constructor_field(SourceContext *ctx, SourceNode *node, const
     return source_constructor_store(ctx,action.field,*value)&&source_hir_place_emitted(ctx,&action,NULL,before);
 }
 
-/* Constructor fields already have local storage. An Array edit uses that
- * storage while the Class identity is still unpublished. */
-static bool source_constructor_array_place(SourceContext *ctx, SourceNode *node,
-    XrXirType receiver, SourceValue *place) {
+/* Constructor fields already have local storage. A path through one starts at
+ * that storage while the Class identity is still unpublished. */
+static bool source_constructor_place(SourceContext *ctx, SourceNode *node,
+    XrXirType receiver, bool reference, SourceValue *place) {
     uint32_t field;
     XrXirType type;
     if (!source_struct_field(ctx, node, receiver, source_member_access_form(ctx, node).name, 3, &field, &type))
         return false;
-    if (!xr_xir_type_is_array(&ctx->types, type))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a constructor can change a field in place only if it is an Array");
 
     SourceFunction *body = &ctx->bodies[ctx->function];
     uint32_t storage = body->constructor_places[field];
     XrXirTypedPlaceAction selected;
     if (!source_hir_place_check(ctx, node, (XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_CONSTRUCTOR,
-            .value=receiver, .type=type, .field=field, .access=3, .base=storage}, &selected) ||
+            .value=receiver, .type=type, .field=field, .access=3, .base=storage, .reference=reference}, &selected) ||
         !source_hir_place_emitted(ctx, &selected, NULL, body->count))
         return false;
     *place = (SourceValue){.id=storage, .type=selected.type, .place=selected.place};
