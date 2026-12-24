@@ -1,0 +1,202 @@
+/* Every typed operation with the step that executes it. The enumeration and
+ * the step table both come from this list, so an operation without a step does
+ * not compile. Some tests name a range of neighbours (STATE_READ up to
+ * STATE_INITIALIZE, BINDING_NEW up to BINDING_DROP, SUM_NEW up to SUM_WIDEN,
+ * and everything before FUNCTION_NEW), so a new operation goes at the end. */
+XR_RBC_VALUE_OP(STRING_LITERAL, factory)
+XR_RBC_VALUE_OP(STRING_I64, factory)
+XR_RBC_VALUE_OP(STRING_F64, factory)
+XR_RBC_VALUE_OP(STRING_CONCAT, factory)
+XR_RBC_VALUE_OP(COPY, copy)
+XR_RBC_VALUE_OP(MOVE, move)
+XR_RBC_VALUE_OP(DROP, drop)
+/* PRINT writes one line from its argument span of count operand SSA
+ * ids, then count XrRbcPrintKind values; String operands are borrowed. */
+XR_RBC_VALUE_OP(PRINT, print)
+XR_RBC_VALUE_OP(STRING_LENGTH, string_length)
+XR_RBC_VALUE_OP(STRING_EQUAL, string_equal)
+XR_RBC_VALUE_OP(STRING_NOT_EQUAL, string_equal)
+XR_RBC_VALUE_OP(ARRAY_EQUAL, array_equal)
+XR_RBC_VALUE_OP(STATE_READ, state)
+XR_RBC_VALUE_OP(STATE_WRITE, state)
+XR_RBC_VALUE_OP(STATE_CONSTRUCT, state)
+XR_RBC_VALUE_OP(STATE_INITIALIZE, state)
+XR_RBC_VALUE_OP(CALL, call)
+XR_RBC_VALUE_OP(RETURN, return)
+XR_RBC_VALUE_OP(EDGE, edge)
+XR_RBC_VALUE_OP(ARRAY, array)
+XR_RBC_VALUE_OP(BINDING_NEW, binding_forward)
+XR_RBC_VALUE_OP(BINDING_READ, binding_forward)
+XR_RBC_VALUE_OP(BINDING_WRITE, binding)
+XR_RBC_VALUE_OP(BINDING_DROP, binding)
+XR_RBC_VALUE_OP(MAP, map)
+XR_RBC_VALUE_OP(DISPLAY, display)
+XR_RBC_VALUE_OP(RECORD_NEW, inline)
+XR_RBC_VALUE_OP(RECORD_FIELD, inline)
+XR_RBC_VALUE_OP(CLASS_NEW, inline)
+XR_RBC_VALUE_OP(CLASS_FIELD, inline)
+XR_RBC_VALUE_OP(NULLABLE_NONE, inline)
+XR_RBC_VALUE_OP(NULLABLE_SOME, inline)
+XR_RBC_VALUE_OP(NULLABLE_IS_SOME, inline)
+XR_RBC_VALUE_OP(NULLABLE_UNWRAP, inline_checked)
+XR_RBC_VALUE_OP(FUNCTION_NEW, function_new)
+XR_RBC_VALUE_OP(FUNCTION_CALL, call)
+XR_RBC_VALUE_OP(FUNCTION_ALIAS, function_alias)
+XR_RBC_VALUE_OP(SLICE, slice)
+XR_RBC_VALUE_OP(STRING_APPEND_OWNED, string_append_owned)
+XR_RBC_VALUE_OP(CELL, cell)
+XR_RBC_VALUE_OP(MAP_LITERAL, map_literal)
+XR_RBC_VALUE_OP(STRING_APPEND_BINDING, string_append_binding)
+XR_RBC_VALUE_OP(SET, set)
+XR_RBC_VALUE_OP(ASSERT_CONDITION, assert_condition)
+XR_RBC_VALUE_OP(I64_TRY_PARSE, try_parse)
+XR_RBC_VALUE_OP(F64_TRY_PARSE, try_parse)
+XR_RBC_VALUE_OP(BOOL_TRY_PARSE, try_parse)
+/* TAKE moves the field index of the instance in source into result and
+ * leaves the field empty; WRITE stores a copy of other in the field. */
+XR_RBC_VALUE_OP(CLASS_TAKE, inline)
+XR_RBC_VALUE_OP(CLASS_WRITE, inline)
+/* Class-identity union observation: ADOPT retains a handle under another
+ * nominal class row; IS tests the live handle's nominal identity. */
+XR_RBC_VALUE_OP(CLASS_ADOPT, class_adopt)
+XR_RBC_VALUE_OP(CLASS_IS, class_is)
+/* Tagged sum over one stored tag and one active owner-free variant payload.
+ * SUM_NEW names its variant in index and its fields in the argument span;
+ * SUM_TAG reads the tag; SUM_GET names one flattened payload field;
+ * SUM_TAKE moves a String field into the result's owner and empties it. */
+XR_RBC_VALUE_OP(SUM_NEW, inline_checked)
+XR_RBC_VALUE_OP(SUM_TAG, inline)
+XR_RBC_VALUE_OP(SUM_GET, inline)
+XR_RBC_VALUE_OP(SUM_TAKE, inline)
+XR_RBC_VALUE_OP(SUM_WIDEN, inline)
+XR_RBC_VALUE_OP(STRING_BYTE_LENGTH, string_length)
+XR_RBC_VALUE_OP(STRING_SLICE, string_slice)
+/* STRING_REPLACE borrows source/other/index; first selects all matches. */
+XR_RBC_VALUE_OP(STRING_REPLACE, string_replace)
+XR_RBC_VALUE_OP(STRING_INDEX_OF, string_index_of)
+/* Last occurrence over two String borrows; both operands stay borrowed. */
+XR_RBC_VALUE_OP(STRING_LAST_INDEX_OF, string_last_index_of)
+/* Ordered comparison over two String borrows; index is the LIR predicate. */
+XR_RBC_VALUE_OP(STRING_ORDER, string_order)
+/* One predicate over two String borrows: index is the runtime test ordinal. */
+XR_RBC_VALUE_OP(STRING_TEST, string_test)
+XR_RBC_VALUE_OP(INVOKE, call)
+XR_RBC_VALUE_OP(INVOKE_RESULT, invoke_landing)
+XR_RBC_VALUE_OP(INVOKE_ERROR, invoke_landing)
+XR_RBC_VALUE_OP(RETURN_ERROR, return)
+XR_RBC_VALUE_OP(PANIC_ERROR, raise_error)
+XR_RBC_VALUE_OP(UNCAUGHT_ERROR, raise_error)
+/* Held Arrays. HOLD moves source's owner into result's home and loads
+ * the view register named by window; index 1 marks a chain that writes.
+ * UNHOLD moves source's owner into result's home and ends the view
+ * register named by window. HELD_WRITE completes the held SET or PUSH
+ * word right before it when that word found the owner shared, the index
+ * out of bounds or no spare capacity: it writes through source's home
+ * with the ordinary copy-on-write update, then reloads the view. */
+XR_RBC_VALUE_OP(ARRAY_HOLD, array_held)
+XR_RBC_VALUE_OP(ARRAY_UNHOLD, array_held)
+XR_RBC_VALUE_OP(ARRAY_HELD_WRITE, array_held)
+XR_RBC_VALUE_OP(ARRAY_HELD_DROP, held_drop)
+/* A consumed formal's reference moves from the caller's actual home into
+ * result's home without a reference-count change. */
+XR_RBC_VALUE_OP(PARAMETER_ADOPT, parameter_adopt)
+/* Held Strings. HOLD and UNHOLD move source's owner into result's home.
+ * HELD_APPEND appends other's bytes to source's held owner, in place when
+ * it is unshared with room and otherwise through the ordinary append. */
+XR_RBC_VALUE_OP(STRING_HOLD, string_held)
+XR_RBC_VALUE_OP(STRING_UNHOLD, string_held)
+XR_RBC_VALUE_OP(STRING_HELD_APPEND, string_held)
+XR_RBC_VALUE_OP(TASK_OWNER_SPAWN, task_spawn)
+XR_RBC_VALUE_OP(CHANNEL_NEW, channel)
+XR_RBC_VALUE_OP(CHANNEL_TRY_SEND, channel)
+XR_RBC_VALUE_OP(CHANNEL_TRY_RECV, channel)
+XR_RBC_VALUE_OP(CHANNEL_CAPACITY, channel)
+XR_RBC_VALUE_OP(CHANNEL_IS_CLOSED, channel)
+XR_RBC_VALUE_OP(CHANNEL_CLOSE, channel)
+XR_RBC_VALUE_OP(CHANNEL_SEND, channel_wait)
+XR_RBC_VALUE_OP(CHANNEL_RECV, channel_wait)
+XR_RBC_VALUE_OP(CHANNEL_SELECT, channel_select)
+XR_RBC_VALUE_OP(CHANNEL_RECV_OR, channel_wait)
+XR_RBC_VALUE_OP(CHANNEL_SEND_TIMEOUT, channel_wait)
+XR_RBC_VALUE_OP(CHANNEL_RECV_TIMEOUT, channel_wait)
+XR_RBC_VALUE_OP(ATOMIC_NEW, atomic)
+XR_RBC_VALUE_OP(ATOMIC_LOAD, atomic)
+XR_RBC_VALUE_OP(ATOMIC_STORE, atomic)
+XR_RBC_VALUE_OP(ATOMIC_FETCH_ADD, atomic)
+XR_RBC_VALUE_OP(ATOMIC_FETCH_SUB, atomic)
+XR_RBC_VALUE_OP(ATOMIC_SWAP, atomic)
+XR_RBC_VALUE_OP(ATOMIC_TOGGLE, atomic)
+XR_RBC_VALUE_OP(ATOMIC_COMPARE_EXCHANGE, atomic)
+XR_RBC_VALUE_OP(TASK_STRING_RESULT, task_owner_result)
+XR_RBC_VALUE_OP(TASK_POLL, task_poll)
+XR_RBC_VALUE_OP(TASK_ARRAY_RESULT, task_owner_result)
+XR_RBC_VALUE_OP(TASK_LOCAL_LOOKUP, task_binding)
+XR_RBC_VALUE_OP(TASK_LOCAL_PUSH, task_binding)
+XR_RBC_VALUE_OP(TASK_LOCAL_POP, task_binding)
+XR_RBC_VALUE_OP(TASK_TIMEOUT_I64, task_timeout_i64)
+XR_RBC_VALUE_OP(TASK_TIMEOUT_ERROR, task_timeout_error)
+/* A completed task's business error: result receives the error, window
+ * a nonzero status when there is one. */
+XR_RBC_VALUE_OP(TASK_ERROR, task_error)
+/* The exact error a TaskResult Error field holds erased. */
+XR_RBC_VALUE_OP(TASK_ERROR_EXACT, stored_error)
+XR_RBC_VALUE_OP(ERROR_SNAPSHOT, error_snapshot)
+XR_RBC_VALUE_OP(ERROR_IS, stored_error)
+XR_RBC_VALUE_OP(ERROR_NARROW, stored_error)
+XR_RBC_VALUE_OP(SCOPE_ERROR, scope_error)
+/* GENERATOR_NEW constructs result's Iterator over the generator body in
+ * index, called with the scalar arguments first/count. GENERATOR_YIELD
+ * parks the running body after handing out source's element; result,
+ * its closing flag, reads zero when the body resumes. The pulls borrow
+ * source's Iterator: HAS_NEXT and NEXT write result, CLOSE releases. */
+XR_RBC_VALUE_OP(GENERATOR_NEW, iterator)
+XR_RBC_VALUE_OP(GENERATOR_YIELD, generator_yield)
+XR_RBC_VALUE_OP(ITERATOR_HAS_NEXT, iterator)
+XR_RBC_VALUE_OP(ITERATOR_NEXT, iterator)
+XR_RBC_VALUE_OP(ITERATOR_CLOSE, iterator)
+/* Streams make result's Receiver. PRODUCE reads source's capacity and
+ * borrows other's Iterator; MERGE borrows the receivers first/count. */
+XR_RBC_VALUE_OP(CHANNEL_PRODUCE, stream)
+XR_RBC_VALUE_OP(CHANNEL_MERGE, stream)
+/* NTH reads the signed skip count from other. */
+XR_RBC_VALUE_OP(ITERATOR_NTH, iterator)
+XR_RBC_VALUE_OP(STRING_RUNE, factory)
+XR_RBC_VALUE_OP(INVOKE_INDIRECT, call)
+XR_RBC_VALUE_OP(STRING_RUNES, iterator)
+/* Calls the registry entry that index numbers with count arguments from first. */
+XR_RBC_VALUE_OP(CALL_NATIVE, call_native)
+XR_RBC_VALUE_OP(BUFFER_PTR_READONLY, buffer_pointer_make)
+XR_RBC_VALUE_OP(BUFFER_PTR_OFFSET, buffer_pointer_make)
+XR_RBC_VALUE_OP(BUFFER_PTR_LOAD, buffer_pointer_load)
+XR_RBC_VALUE_OP(BUFFER_PTR_STORE, buffer_pointer_store)
+XR_RBC_VALUE_OP(BUFFER_PTR_COPY, buffer_pointer_copy)
+/* first/count carries start, count, requested workers and a NoSuspend Fn. */
+XR_RBC_VALUE_OP(PARALLEL_RANGE, parallel_range)
+XR_RBC_VALUE_OP(PARALLEL_MAP, parallel_range)
+/* Reduce adds its initial i64 before the body and binary merge callable. */
+XR_RBC_VALUE_OP(PARALLEL_REDUCE, parallel_reduce)
+/* MapInto adds a borrowed Array ref; index names its replacement event. */
+XR_RBC_VALUE_OP(PARALLEL_MAP_INTO, parallel_map_into)
+XR_RBC_VALUE_OP(PARALLEL_PLAN_LIMIT, parallel_plan_limit)
+/* first/count carries Plan, start, count, requested workers, and the lane callback. */
+XR_RBC_VALUE_OP(PARALLEL_PLAN_RANGE, parallel_plan_range)
+/* Insert the initial i64 before the lane mapper and binary combine. */
+XR_RBC_VALUE_OP(PARALLEL_PLAN_REDUCE, parallel_plan_reduce)
+XR_RBC_VALUE_OP(PARALLEL_PLAN_MAP, parallel_plan_map)
+XR_RBC_VALUE_OP(PARALLEL_PLAN_MAP_INTO, parallel_plan_map)
+/* source is the business error whose propagation runs the cleanup code
+ * up to REPLACED_ERROR_LEAVE; index is its error metadata literal. */
+XR_RBC_VALUE_OP(REPLACED_ERROR, replaced_error)
+/* The activation leaves with its failure still pending; the landing
+ * released its owners. */
+XR_RBC_VALUE_OP(FAIL_RETURN, fail_return)
+XR_RBC_VALUE_OP(TASK_BYTES_RESULT, task_bytes_result)
+XR_RBC_VALUE_OP(PROTECTED_SLOT_NEW, protected_slot_new)
+XR_RBC_VALUE_OP(PROTECTED_SLOT_READ, protected_slot_read)
+XR_RBC_VALUE_OP(PROTECTED_I64_CALL, call_i64_reference)
+/* Bind every key of the Context in source as one group; TASK_LOCAL_POP removes it. */
+XR_RBC_VALUE_OP(CONTEXT_SPREAD, task_binding)
+/* One scalar element of the fixed array lent through source, at the index
+ * in other. GET reads it into result and SET stores window. */
+XR_RBC_VALUE_OP(FIXED_GET, lent_item)
+XR_RBC_VALUE_OP(FIXED_SET, lent_item)
