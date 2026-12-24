@@ -465,7 +465,8 @@ static inline bool xr_lir_record_optional_tag_enum(const XrLirModule *m, XrLirTy
 }
 static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
     return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
-        xr_lir_class_optional_enum(m, type) || xr_lir_record_tag_enum(m, type);
+        xr_lir_class_optional_enum(m, type) || xr_lir_record_tag_enum(m, type) ||
+        xr_lir_function_owner_type(m, type);
 }
 static inline bool xr_lir_class_scalar_field_supported(const XrLirModule *m, XrLirType type) {
     return type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_F64 ||

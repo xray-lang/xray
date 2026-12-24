@@ -101,7 +101,7 @@ coro/select_send	stale-source	select send requires Sender<T>
 coro/select_timeout	stale-source	select requires at least one channel arm
 coro/send_timeout_storm	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/shared_const_byte_array_parallel_slice_stress	stale-source	member receiver is not a nominal value
-coro/stored_captured_suspendable_closure	compiler-gap	class without a proven acyclic allocation layout is not supported by LIR lowering yet
+coro/stored_captured_suspendable_closure	compiler-gap	yield requires a direct non-generator activation
 coro/sys_thread_detach	stale-source	unknown Thread member
 coro/task_cancel_status	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/try_recv_close	stale-source	E0368: Tuple fields require a compile-time integer subscript

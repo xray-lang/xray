@@ -645,7 +645,22 @@ static void class_cycle_facts(void) {
         "var callback = Box(fn(v: i64) -> i64 { return v })\n"
         "var circle = ArrayLoop()\n"
         "var map_circle = MapLoop()\n"
-        "var incoming = Holder(circle)\n";
+        "var incoming = Holder(circle)\n"
+        /* A closure of its own object, directly and through another object. */
+        "class Self { n: i64; run: fn() -> string; init(run: escaping fn() -> string) { this.n = 1; this.run = run } }\n"
+        "class Tag { text: string; init(text: string) { this.text = text } }\n"
+        "fn tie() { const own = Self(fn() -> string { return \"\" })\n"
+        "    own.run = fn() -> string { return string(own.n) } }\n"
+        "class Slot<T> { value: T; init(v: T) { this.value = v } }\n"
+        "class Far { near: Slot<fn() -> f64>?; init() { this.near = null } }\n"
+        "fn tie_far() { const far = Far()\n"
+        "    far.near = Slot(fn() -> f64 { if (far.near == null) { return 1.0 }\n        return 2.0 }) }\n"
+        /* What a kept closure captures is no way back, and a lent closure ends with its call. */
+        "class Free { n: i64; run: fn() -> bool; init(run: escaping fn() -> bool) { this.n = 1; this.run = run } }\n"
+        "fn twice(run: fn() -> bool) -> bool { return run() && run() }\n"
+        "fn untied(tag: Tag) { const free = Free(fn() -> bool { return tag.text == \"\" })\n"
+        "    print(twice(fn() -> bool { return free.n == 1 })) }\n"
+        "tie()\ntie_far()\nuntied(Tag(\"\"))\n";
     XrXirSourceResult source = compile_text(text);
     XrXirClassCycles *cycles = NULL;
     CHECK(xr_xir_class_cycles_build(source.checked, &cycles, NULL) == XR_XIR_BAD_STAGE && !cycles);
@@ -657,7 +672,10 @@ static void class_cycle_facts(void) {
         {"Box", XR_XIR_STRING, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_ACYCLIC},
         {"Box", XR_XIR_I64, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_ACYCLIC},
         {"Pair", XR_XIR_STRING, XR_XIR_I64, false, XR_XIR_CLASS_CYCLE_ACYCLIC},
-        {"Box", XR_XIR_UNIT, XR_XIR_UNIT, true, XR_XIR_CLASS_CYCLE_UNKNOWN},
+        {"Box", XR_XIR_UNIT, XR_XIR_UNIT, true, XR_XIR_CLASS_CYCLE_ACYCLIC},
+        {"Self", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_POSSIBLE},
+        {"Far", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_POSSIBLE},
+        {"Free", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_ACYCLIC},
         {"ArrayLoop", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_POSSIBLE},
         {"MapLoop", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_POSSIBLE},
         {"Holder", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_ACYCLIC}
@@ -688,11 +706,11 @@ static void callback_cycle_facts(const char *stdlib_path) {
     XrOsIoPolicy policy = xr_compile_io_policy(resources);
     const struct { const char *path, *name; XrXirClassCycleKind expected; } cases[] = {
         {"../tests/lir/programs/class-callback-empty.xr", "Registry", XR_XIR_CLASS_CYCLE_ACYCLIC},
-        {"../tests/lir/programs/class-callback-captured.xr", "Registry", XR_XIR_CLASS_CYCLE_UNKNOWN},
+        {"../tests/lir/programs/class-callback-captured.xr", "Registry", XR_XIR_CLASS_CYCLE_ACYCLIC},
         {"../tests/fixtures/lir_cli/inline_class_array_push/scalar_route_snapshot.xr", "Routes",
             XR_XIR_CLASS_CYCLE_ACYCLIC},
         {"../tests/fixtures/lir_cli/inline_class_array_push/captured_class_route.xr", "Routes",
-            XR_XIR_CLASS_CYCLE_UNKNOWN}
+            XR_XIR_CLASS_CYCLE_ACYCLIC}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         char *path = NULL;
@@ -711,7 +729,7 @@ static void callback_cycle_facts(const char *stdlib_path) {
         XrXirClassCycleKind kind;
         XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
         CHECK(kind == cases[i].expected);
-        if (kind == XR_XIR_CLASS_CYCLE_ACYCLIC && !strcmp(cases[i].name, "Registry")) {
+        if (!i) {
             type = cycle_test_type(closed, "WithoutProducer", XR_XIR_UNIT, XR_XIR_UNIT, false);
             XIR_OK(xr_xir_class_cycles_query(cycles, closed, type, &kind));
             CHECK(kind == XR_XIR_CLASS_CYCLE_UNKNOWN);

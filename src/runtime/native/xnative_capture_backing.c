@@ -251,6 +251,24 @@ XR_FUNCDEF XrtManagedStatus xrt_environment_borrow_owned(const XrtManagedHeader 
     *empty = (XrtEnvironmentBorrow){owner, plan, owner + 1};
     return XRT_MANAGED_OK;
 }
+/* The caller has admitted the complete typed binding, including its immutable
+ * backend entry and code lifetime. Storage validation cannot authenticate an
+ * opaque foreign entry or infer signature identity from a plan address. */
+XR_FUNCDEF bool xrt_function_value_valid(const XrtValuePlanSpec *spec, const void *value) {
+    XrtFunction function;
+    memcpy(&function, value, sizeof(function));
+    if (!function.entry) return false;
+    /* A function without captures has no environment of its own. One that
+     * reads module state names that state, which outlives its slots. */
+    if (!function.owner) return !(spec->signature.flags & XRT_VALUE_C_ABI) || !function.environment;
+    XrtEnvironmentBorrow environment = {0};
+    if (xrt_environment_borrow_owned(function.owner, &environment) != XRT_MANAGED_OK) return false;
+    XrtValuePlanSpec shape, signature;
+    return function.environment == (uintptr_t)environment.payload &&
+        xrt_value_plan_view(environment.plan, &shape) == XRT_MANAGED_OK &&
+        xrt_value_plan_view(shape.entry.signature, &signature) == XRT_MANAGED_OK &&
+        signature.kind == XRT_VALUE_FUNCTION;
+}
 XR_FUNCDEF XrtManagedStatus xrt_environment_capture_borrow(const XrtEnvironmentBorrow *environment,
     size_t index, const XrtValuePlan **empty_type, const void **empty_payload) {
     XRT_PROVEN(environment && environment->owner && environment->plan && environment->payload &&

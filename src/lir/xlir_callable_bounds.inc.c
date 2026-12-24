@@ -63,7 +63,7 @@ static bool lir_callable_bound_use(const XrLirModule *m, const XrLirFunctionData
     }
     case XR_LIR_VALUE_RETAIN: return bound == LIR_CALLABLE_CALL;
     case XR_LIR_RET: case XR_LIR_SUM_NEW: case XR_LIR_GO: case XR_LIR_SCOPED_GO: case XR_LIR_GENERATOR_NEW:
-    case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: case XR_LIR_CELL_NEW: case XR_LIR_CELL_WRITE:
+    case XR_LIR_RECORD_NEW: case XR_LIR_CLASS_NEW: case XR_LIR_CLASS_SCALAR_WRITE: case XR_LIR_CELL_NEW: case XR_LIR_CELL_WRITE:
     case XR_LIR_STATE_CONSTRUCT: case XR_LIR_STATE_INITIALIZE: case XR_LIR_STATE_WRITE:
         return false;
     default: return true;

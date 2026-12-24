@@ -326,8 +326,9 @@ static void floating_conversion_source(void) {
 static void unsupported(void) {
     rejected(
         "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n", "SET_NEW");
-    rejected("class Box<T>{value:T; init(value:T){this.value=value}}\n"
-             "const opaque=Box(fn(n:i64)->i64{return n})\n", "proven acyclic allocation layout");
+    rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
+             "fn tie(){const own=Own(fn()->i64{return 0})\nown.run=fn()->i64{return own.n}}\ntie()\n",
+             "proven acyclic allocation layout");
     rejected("class Loop{edges:Array<Link>;init(){this.edges=[]}}\nstruct Link{target:Loop?}\n"
              "const root=Loop()\n", "proven acyclic allocation layout");
     rejected("class Box{value:i64; init(value:i64){this.value=value}}\n"

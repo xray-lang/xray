@@ -198,6 +198,7 @@ XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *m, XrLirType type, XrLir
         xr_lir_recursive_array_sum_type(m, type) || xr_lir_map_element(type) ||
         xr_lir_json_scalar_type(m, type) || xr_lir_json_map_element(m, type) || xr_lir_record_map_element(m, type) ||
         type == XR_LIR_STRING || optional_i64 || xr_lir_channel_endpoint(m, type) || xr_lir_inline_aggregate_type(m, type) ||
+        xr_lir_function_owner_type(m, type) ||
         lir_payloadless_nominal_enum(m, type) || xr_lir_timeout_union(m,type,NULL) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
 }
@@ -235,7 +236,8 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
             return false;
         if (!xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
         managed |= xr_lir_channel_endpoint(m, field.type) || field.type == XR_LIR_STRING ||
-            field.type == XR_LIR_ARRAY || xr_lir_map_element(field.type) || xr_lir_boxed_type(m, field.type);
+            field.type == XR_LIR_ARRAY || xr_lir_map_element(field.type) || xr_lir_boxed_type(m, field.type) ||
+            xr_lir_function_owner_type(m, field.type);
     }
     /* Offsets and extent belong to the common inline plan. Ownership is also
      * needed before that plan exists to construct valid LIR edges. */

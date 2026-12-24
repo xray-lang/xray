@@ -104,6 +104,18 @@ static bool rbc_value_flow_write(RbcStringAdmission *state, const XrRbcValueCode
     rbc_environment_register_define(state,index,incoming.environments);
     return true;
 }
+/* A value that another one keeps: a function may name no environment that ends
+ * with this frame or with the call that lent it. */
+static bool rbc_value_flow_kept(RbcStringAdmission *state, const XrRbcValueCode *code, uint32_t value) {
+    RbcValueEdgeState incoming;
+    return rbc_value_flow_read(state,code,value,&incoming) &&
+        (!rbc_value_function(state->module,code,value,false) || incoming.storage==RBC_CLOSURE_OWNED);
+}
+/* A value taken out of one that keeps it. */
+static bool rbc_value_flow_taken(RbcStringAdmission *state, const XrRbcValueCode *code, uint32_t value) {
+    return rbc_value_flow_write(state,code,value,(RbcValueEdgeState){.value={0,RBC_BITS},
+        .storage=rbc_value_function(state->module,code,value,false) ? RBC_CLOSURE_OWNED : 0});
+}
 static bool rbc_value_flow_bits(RbcStringAdmission *state, const XrRbcValueCode *code, uint32_t value) {
     RbcValueEdgeState incoming;
     return rbc_value_flow_read(state,code,value,&incoming) && incoming.value.state==RBC_BITS;
@@ -626,16 +638,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             if (!rbc_value_flow_write(state,code,formal,state->value_edges[p])) return false;
         }
         return true;
-    case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_CLASS_NEW:
+    case XR_RBC_VALUE_RECORD_NEW: case XR_RBC_VALUE_CLASS_NEW: case XR_RBC_VALUE_SUM_NEW:
         for (uint32_t p=0;p<access.count;++p)
-            if (!rbc_value_flow_read(state,code,code->arguments[access.first+p],&incoming)) return false;
-        return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
-    case XR_RBC_VALUE_SUM_NEW:
-        for (uint32_t p=0;p<access.count;++p) {
-            uint32_t value=code->arguments[access.first+p];
-            if (!rbc_value_flow_read(state,code,value,&incoming) ||
-                (rbc_value_function(state->module,code,value,false) && incoming.storage!=RBC_CLOSURE_OWNED)) return false;
-        }
+            if (!rbc_value_flow_kept(state,code,code->arguments[access.first+p])) return false;
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_SUM_TAG: case XR_RBC_VALUE_SUM_GET: case XR_RBC_VALUE_SUM_TAKE: case XR_RBC_VALUE_SUM_WIDEN:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
@@ -647,10 +652,12 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_F64_TRY_PARSE:
     case XR_RBC_VALUE_PROTECTED_SLOT_READ: case XR_RBC_VALUE_PROTECTED_SLOT_NEW:
     case XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64:
-    case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_FIELD: case XR_RBC_VALUE_NULLABLE_SOME:
+    case XR_RBC_VALUE_NULLABLE_SOME:
     case XR_RBC_VALUE_NULLABLE_IS_SOME: case XR_RBC_VALUE_NULLABLE_UNWRAP:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_FIELD:
+        return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_taken(state,code,access.result);
     case XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
             rbc_value_flow_bits(state,code,access.other) &&
@@ -666,7 +673,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return rbc_value_flow_read(state, code, access.source, &incoming);
     case XR_RBC_VALUE_CLASS_SCALAR_WRITE: case XR_RBC_VALUE_CLASS_STRING_WRITE:
     case XR_RBC_VALUE_CLASS_ARRAY_WRITE: case XR_RBC_VALUE_CLASS_ARRAY_PUSH:
-        return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_read(state,code,access.other,&incoming);
+        return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_kept(state,code,access.other);
     case XR_RBC_VALUE_CLASS_ARRAY_SET:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_read(state, code, access.other, &incoming) &&

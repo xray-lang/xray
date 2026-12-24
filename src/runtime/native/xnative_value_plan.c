@@ -28,6 +28,7 @@
 #include "xnative_map_backing.h"
 #include "xnative_array_backing.h"
 #include "xnative_class_array.h"
+#include "xnative_capture_backing.h"
 #include "xray_native_array_slice.h"
 #include "xray_native_function.h"
 #include "base/xchecks.h"
@@ -284,9 +285,13 @@ static bool record_enum_tag_field(const XrtValuePlanSpec *spec) {
     return xrt_value_spec_payloadless_sum(spec) || (spec->kind == XRT_VALUE_NULLABLE && spec->nullable.element &&
         xrt_value_spec_payloadless_sum(&spec->nullable.element->view));
 }
+/* A C function is an entry without an owner, so no field keeps one. */
+static bool class_function_field(const XrtValuePlanSpec *spec) {
+    return spec->kind == XRT_VALUE_FUNCTION && !(spec->signature.flags & XRT_VALUE_C_ABI);
+}
 static bool class_only_field(const XrtValuePlanSpec *spec) {
     return class_optional_enum(spec) || xrt_value_spec_optional_i64(spec) ||
-        xrt_value_spec_payloadless_sum(spec) || spec->json_scalar;
+        xrt_value_spec_payloadless_sum(spec) || spec->json_scalar || class_function_field(spec);
 }
 static bool writable_class_scalar(const XrtValuePlanSpec *spec) {
     return xrt_class_scalar_field_supported(spec->kind) || class_only_field(spec);
@@ -367,7 +372,7 @@ static bool record_field(const XrtValuePlan *plan, bool named, bool scalar_optio
             kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_F64 || kind == XRT_VALUE_ARRAY_STRING ||
             record_nested_array(&plan->view) || record_scalar_map_array(&plan->view) ||
             class_reference_array(&plan->view) || class_record_array(&plan->view) ||
-            xrt_value_spec_payloadless_sum(&plan->view))) ||
+            xrt_value_spec_payloadless_sum(&plan->view) || class_function_field(&plan->view))) ||
         class_recursive_array(&plan->view) || xrt_value_plan_is_recursive_array_sum(plan) ||
         kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_I64 || kind == XRT_VALUE_ARRAY_U8 ||
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
@@ -422,7 +427,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
              * certified by its own flag. Class-only rows remain separate. */
             if ((type->json_scalar && !spec->record_json_fields) ||
                 (xrt_value_spec_optional_i64(type) && !spec->record_scalar_optionals) ||
-                xrt_value_kind_is_atomic(type->kind) ||
+                xrt_value_kind_is_atomic(type->kind) || class_function_field(type) ||
                 (record_enum_tag_field(type) ? !spec->record_enum_tags : class_optional_enum(type)) ||
                 class_reference_array(type) || class_recursive_array(type) ||
                 (inline_record_array(type) && (!snapshot || field.flags)) ||
@@ -1389,7 +1394,8 @@ XR_UNUSED static bool class_row_valid(const XrtValuePlan *payload, const void *r
             if (!class_sum_value_valid(field->type, bytes)) return false;
             continue;
         }
-        bool matched = pointer_kind(member->kind) ? class_leaf_matches(field->type, payload_child(bytes, 0), true) :
+        bool matched = class_function_field(member) ? xrt_function_value_valid(member, bytes) :
+            pointer_kind(member->kind) ? class_leaf_matches(field->type, payload_child(bytes, 0), true) :
             aggregate_owners_match(field->type, bytes, true);
         if (!matched) return false;
     }
@@ -1655,6 +1661,26 @@ static XrtManagedStatus class_map_field_replace(const XrtValueSlotSpec *slot, un
     return status;
 }
 
+/* A function without captures owns nothing, so either side may be empty. */
+static XrtManagedStatus class_function_replace(const XrtValuePlanSpec *type, unsigned char *destination,
+    bool *field_busy, const void *input) {
+    XrtFunction incoming, old;
+    XRT_PROVEN(xrt_function_value_valid(type, input), "a function field receives a callable that may be kept");
+    (void)type;
+    memcpy(&incoming, input, sizeof(incoming));
+    XrtManagedSlotLocation guard = {.busy=field_busy};
+    XrtManagedStatus status = xrt_managed_domain_enter(guard);
+    if (status != XRT_MANAGED_OK) return status;
+    if (incoming.owner && !xrt_managed_retain(incoming.owner)) status = XRT_MANAGED_REFCOUNT;
+    else {
+        memcpy(&old, destination, sizeof(old));
+        memcpy(destination, &incoming, sizeof(incoming));
+        if (old.owner) xrt_managed_drop(old.owner);
+    }
+    xrt_managed_domain_leave(guard);
+    return status;
+}
+
 static XrtManagedStatus class_optional_enum_replace(XrtBillingOwner *billing, const XrtValuePlan *plan,
     unsigned char *destination, const void *input) {
     void *retired = NULL;
@@ -1695,6 +1721,8 @@ XR_FUNCDEF XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *owner
     }
     if (writable_class_map(type))
         return class_map_field_replace(slot, destination, busy, bytes);
+    if (class_function_field(type))
+        return class_function_replace(type, destination, busy, bytes);
     XRT_PROVEN(class_sum_value_valid(slot->type, bytes), "a scalar write stores a valid value of the field's type");
     if (class_optional_enum(type))
         return class_optional_enum_replace(owner->ops->billing, slot->type, destination, bytes);

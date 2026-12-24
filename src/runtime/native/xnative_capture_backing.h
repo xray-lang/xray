@@ -63,6 +63,8 @@ XR_FUNC XrtManagedStatus xrt_environment_borrow(const XrtCaptureType *,
  * proves storage provenance only: the invocation boundary still checks its
  * admitted code identity, entry ordinal and signature independently. */
 XR_FUNC XrtManagedStatus xrt_environment_borrow_owned(const XrtManagedHeader *, XrtEnvironmentBorrow *empty);
+/* A function value that a slot may keep: it owns its environment, or none. */
+XR_FUNC bool xrt_function_value_valid(const XrtValuePlanSpec *, const void *value);
 XR_FUNC XrtManagedStatus xrt_environment_capture_borrow(const XrtEnvironmentBorrow *, size_t,
     const XrtValuePlan **empty_type, const void **empty_payload);
 

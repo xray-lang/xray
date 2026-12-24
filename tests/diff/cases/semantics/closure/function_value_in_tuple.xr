@@ -1,0 +1,52 @@
+// A tuple owns the function values in it, wherever the tuple itself is kept.
+
+class Counter {
+    n: i64 = 0
+}
+
+fn pair(start: i64) -> (fn() -> i64, fn() -> string) {
+    const counter = Counter()
+    counter.n = start
+    const label = "from " + string(start)
+    return (fn() -> i64 {
+        counter.n += 1
+        return counter.n
+    }, fn() -> string { return label + " to " + string(counter.n) })
+}
+
+fn double(x: i64) -> i64 {
+    return x * 2
+}
+
+fn steps(k: i64) -> Array<(fn(i64) -> i64, string)> {
+    var made: Array<(fn(i64) -> i64, string)> = [(double, "double")]
+    made.push((fn(x: i64) -> i64 { return x + k }, "add"))
+    made.push((fn(x: i64) -> i64 { return x * k }, "times"))
+    return made
+}
+
+fn main() {
+    const (next, show) = pair(5)
+    print(next(), next(), show())
+
+    var current = pair(10)
+    const first = current[0]
+    current = pair(20)
+    print(first(), current[0](), first(), current[1]())
+
+    var value = 1
+    for (step in steps(4)) {
+        const (run, name) = step
+        value = run(value)
+        print(name, value)
+    }
+
+    var total = 0
+    for (i in 0..1000) {
+        const made = pair(i)
+        total += made[0]()
+    }
+    print(total)
+}
+
+main()

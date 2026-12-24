@@ -170,24 +170,6 @@ XRAY_API XrtModuleStatus xrt_module_external_owner(const XrtModuleRef *reference
         module_binding_guard, (void *)reference, NULL};
     return XRT_MANAGED_OK;
 }
-/* The caller has admitted the complete typed binding, including its immutable
- * backend entry and code lifetime. Storage validation cannot authenticate an
- * opaque foreign entry or infer signature identity from a plan address. */
-XR_UNUSED static bool module_function_valid(const XrtValuePlanSpec *spec, const void *value) {
-    XrtFunction function;
-    memcpy(&function, value, sizeof(function));
-    if (!function.entry) return false;
-    /* A function without captures has no environment of its own. One that
-     * reads module state names that state, which outlives its slots. */
-    if (!function.owner) return !(spec->signature.flags & XRT_VALUE_C_ABI) || !function.environment;
-    XrtEnvironmentBorrow environment = {0};
-    if (xrt_environment_borrow_owned(function.owner, &environment) != XRT_MANAGED_OK) return false;
-    XrtValuePlanSpec shape, signature;
-    return function.environment == (uintptr_t)environment.payload &&
-        xrt_value_plan_view(environment.plan, &shape) == XRT_MANAGED_OK &&
-        xrt_value_plan_view(shape.entry.signature, &signature) == XRT_MANAGED_OK &&
-        signature.kind == XRT_VALUE_FUNCTION;
-}
 XR_UNUSED static bool module_owners_empty(const XrtValuePlanSpec *spec, const uint8_t *value) {
     for (size_t i = 0; i < spec->owned_count; ++i) {
         XrtManagedHeader *owner;
@@ -229,7 +211,7 @@ XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtV
     if (xrt_value_kind_is_channel_endpoint(spec->kind))
         return xrt_channel_endpoint_matches(module_owner_at(value), spec->kind);
     if (spec->kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(module_owner_at(value), plan);
-    if (spec->kind == XRT_VALUE_FUNCTION) return module_function_valid(spec, value);
+    if (spec->kind == XRT_VALUE_FUNCTION) return xrt_function_value_valid(spec, value);
     return true;
 }
 /* Traverse retained plans with a bounded, preallocated stack. No recursive

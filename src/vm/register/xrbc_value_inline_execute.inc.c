@@ -418,7 +418,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
                     return xrt_class_scalar_field_write(field_access.instance, binding.plan, access.index,
                         input.address, input.size);
                 }
-                uint8_t bytes[2 * sizeof(uint64_t)];
+                uint8_t bytes[sizeof(XrtFunction)];
                 if (field_type->size>sizeof(bytes)) return XRT_MANAGED_ARGUMENT;
                 status=rbc_value_inline_pack(module,stack,activation,access.other,slot.type,bytes);
                 return status==XRT_MANAGED_OK ? xrt_class_scalar_field_write(field_access.instance,

@@ -1,0 +1,161 @@
+// A field of a function type holds a plain function or a closure. The object
+// owns what the closure captured until the field is written or the object ends.
+
+class Counter {
+    n: i64 = 0
+}
+
+class Button {
+    label: string
+    press: fn(i64) -> i64
+    private const undo: fn() -> string
+
+    init(label: string, press: escaping fn(i64) -> i64) {
+        this.label = label
+        this.press = press
+        this.undo = fn() -> string { return "undo " + label }
+    }
+
+    twice(x: i64) -> i64 {
+        return this.press(this.press(x))
+    }
+
+    back() -> string {
+        return this.undo()
+    }
+}
+
+fn double(x: i64) -> i64 {
+    return x * 2
+}
+
+// The closure is the only owner of the counter once this returns.
+fn counting(label: string, step: i64) -> Button {
+    const counter = Counter()
+    return Button(label, fn(x: i64) -> i64 {
+        counter.n += step
+        return x + counter.n
+    })
+}
+
+fn plain_and_captured() {
+    const plain = Button("plain", double)
+    print(plain.press(4), plain.twice(4), plain.back())
+    const counted = counting("counted", 10)
+    print(counted.press(1), counted.press(1), counted.twice(0), counted.back())
+}
+
+// A write drops the old closure. One that was read before stays alive.
+fn replaced() {
+    const button = counting("first", 1)
+    const old = button.press
+    print(button.press(0), old(0))
+    button.press = counting("second", 100).press
+    print(button.press(0), old(0), button.press(0))
+    button.press = double
+    print(button.press(7), old(0))
+}
+
+// The new closure captures the old value of the field, not the object.
+fn wrapped() {
+    const button = Button("wrapped", double)
+    for (i in 1..=3) {
+        const inner = button.press
+        button.press = fn(x: i64) -> i64 { return inner(x) + i }
+    }
+    print(button.press(5))
+}
+
+class Panel {
+    main: Button
+    rest: Array<Button>
+
+    init(main: Button) {
+        this.main = main
+        this.rest = [counting("a", 1), counting("b", 2)]
+    }
+
+    sum(x: i64) -> i64 {
+        var total = this.main.press(x)
+        for (button in this.rest) { total += button.press(x) }
+        return total
+    }
+}
+
+fn nested() {
+    const panel = Panel(counting("main", 5))
+    print(panel.sum(0), panel.sum(0))
+    panel.main.press = panel.rest[1].press
+    print(panel.sum(0), panel.main.label)
+    panel.rest[0].press = panel.main.press
+    print(panel.sum(0))
+}
+
+class Box<T> {
+    value: T
+    init(value: T) { this.value = value }
+    get() -> T { return this.value }
+}
+
+fn generic(offset: i64) {
+    const box = Box(fn(x: i64) -> i64 { return x + offset })
+    print(box.value(1), box.get()(2))
+    box.value = double
+    print(box.get()(21))
+}
+
+class Shape {
+    area: fn(i64) -> i64
+    init(area: escaping fn(i64) -> i64) { this.area = area }
+    show(side: i64) -> string { return "area " + string(this.area(side)) }
+}
+
+class Tile extends Shape {
+    name: fn() -> string
+
+    init(kind: string, scale: i64) {
+        super(fn(side: i64) -> i64 { return side * side * scale })
+        this.name = fn() -> string { return kind + "x" + string(scale) }
+    }
+}
+
+fn inherited() {
+    const tile = Tile("oak", 3)
+    print(tile.show(2), tile.name(), tile.area(10))
+    tile.area = double
+    print(tile.show(2), tile.name())
+}
+
+// A closure lent for the call may capture the object that it calls through.
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
+    return f(x)
+}
+
+fn lent() {
+    const button = counting("lent", 3)
+    print(apply(fn(x: i64) -> i64 { return button.press(x) + button.press(x) }, 1))
+}
+
+fn many() {
+    var total = 0
+    for (i in 0..1000) {
+        const button = counting("n", i)
+        total += button.press(1)
+    }
+    print(total)
+}
+
+plain_and_captured()
+replaced()
+wrapped()
+nested()
+generic(40)
+inherited()
+lent()
+many()
+
+// An object of the module, and a closure that names it there.
+const shared = counting("shared", 2)
+print(shared.press(0), shared.twice(0))
+shared.press = fn(x: i64) -> i64 { return x + len(shared.label) }
+print(shared.press(1))
