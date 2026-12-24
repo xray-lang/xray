@@ -31,6 +31,13 @@ static void tuple_reject_corrupt_access(const XrRbcProgram *program, XrRbcValueO
         if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
             accesses[index].operation != operation) continue;
         CHECK(xr_rbc_value_instruction_valid(&raw, entry, pc));
+        /* Execution looks its step up by the operation, so admission has to
+         * refuse a number that names none. */
+        accesses[index].operation = XR_RBC_VALUE_OPERATION_COUNT;
+        CHECK(!xr_rbc_value_instruction_valid(&raw, entry, pc));
+        accesses[index].operation = (XrRbcValueOperation)INT32_MAX;
+        CHECK(!xr_rbc_value_instruction_valid(&raw, entry, pc));
+        accesses[index].operation = operation;
         accesses[index].index = invalid_index;
         CHECK(!xr_rbc_value_instruction_valid(&raw, entry, pc));
         found = true;

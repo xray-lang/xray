@@ -2721,25 +2721,6 @@ static void rbc_lir_select_calls(XrRbcProgram *p) {
         }
     }
 }
-/* The operands an owner read word resolves on every execution: a local
- * owner's payload offset and slot, a formal ordinal, or a borrowed literal's
- * module literal index. */
-static bool rbc_lir_owner_operand(const XrRbcValueCode *code, uint32_t value, XrRbcOwnerOperand *out) {
-    const XrLirValueHome *home = &code->homes->values[value];
-    if (home->parameter) {
-        *out = (XrRbcOwnerOperand){UINT32_MAX, home->parameter - 1};
-        return true;
-    }
-    uint32_t literal = rbc_value_literal_index(code, value);
-    if (literal) {
-        *out = (XrRbcOwnerOperand){XR_RBC_OWNER_LITERAL, literal - 1};
-        return true;
-    }
-    size_t offset = home->offset, slot = home->first_owner;
-    if (offset >= XR_RBC_OWNER_LITERAL || slot >= UINT32_MAX) return false;
-    *out = (XrRbcOwnerOperand){(uint32_t)offset, (uint32_t)slot};
-    return true;
-}
 /* Records the formals whose owner the body takes over, for a spawn of it. */
 static bool rbc_lir_adopted_formals(XrRbcValueCode *code) {
     uint8_t *adopted = NULL;
@@ -2752,37 +2733,9 @@ static bool rbc_lir_adopted_formals(XrRbcValueCode *code) {
     }
     return true;
 }
-static bool rbc_lir_owner_operands(XrRbcValueCode *code, const XrRbcFunction *function) {
-    XrRbcOwnerPlan *plans = NULL;
-    for (size_t pc = 0; pc < function->code_count; ++pc) {
-        uint32_t word = function->code[pc], op = xr_rbc_word_op(word), index = word >> 16;
-        if (op != XR_RBC_OWNER_ARRAY_GET && op != XR_RBC_OWNER_ARRAY_LEN && op != XR_RBC_OWNER_MAP_INDEX &&
-            op != XR_RBC_OWNER_STRING_EQUAL && op != XR_RBC_OWNER_STRING_LENGTH && op != XR_RBC_OWNER_STRING_APPEND &&
-            op != XR_RBC_OWNER_ARRAY_HOLD && op != XR_RBC_STRING_LITERAL_BORROW) continue;
-        if (index >= code->access_count) return false;
-        if (!plans) {
-            plans = xr_calloc(code->access_count, sizeof(*plans));
-            if (!plans) return false;
-            code->owner_plans = plans;
-        }
-        XrRbcValueAccess access = code->accesses[index];
-        const uint32_t *args = rbc_value_arguments(code, access);
-        uint32_t values[XR_RBC_OWNER_OPERANDS] = {0};
-        if (op == XR_RBC_OWNER_ARRAY_GET || op == XR_RBC_OWNER_ARRAY_LEN) values[0] = args[0];
-        else if (op == XR_RBC_OWNER_MAP_INDEX) { values[0] = args[0]; values[1] = args[1]; }
-        else if (op == XR_RBC_OWNER_ARRAY_HOLD || op == XR_RBC_STRING_LITERAL_BORROW) values[0] = access.result;
-        else { values[0] = access.source; values[1] = op == XR_RBC_OWNER_STRING_LENGTH ? 0 : access.other; }
-        for (uint32_t n = 0; n < XR_RBC_OWNER_OPERANDS; ++n)
-            if (values[n] && !rbc_lir_owner_operand(code, values[n], &plans[index].operands[n])) return false;
-        plans[index].result = UINT32_MAX;
-        if (op == XR_RBC_OWNER_MAP_INDEX && code->locations[access.result].kind == XR_RBC_VALUE_REGISTER)
-            plans[index].result = code->locations[access.result].index;
-    }
-    return true;
-}
 /* Resolves each selected owner call whose scalar arguments and formals all
- * live in registers: the register pairs to copy, the caller values and slots
- * of its owner formals, and the slots a landing argument moves between. */
+ * live in registers: the register pairs to copy, the caller values of its
+ * owner formals, and the slots a landing argument moves between. */
 static bool rbc_lir_call_plans(XrRbcProgram *p, size_t f) {
     XrRbcValueCode *code = p->value_codes[f];
     const XrRbcFunction *function = &p->module.functions[f];
@@ -2816,11 +2769,11 @@ static bool rbc_lir_call_plans(XrRbcProgram *p, size_t f) {
                 XrRbcValueLocation from = code->locations[arguments[n]], to = callee->locations[callee->parameters[n]];
                 planned = from.kind == XR_RBC_VALUE_REGISTER && to.kind == XR_RBC_VALUE_REGISTER &&
                     to.index != UINT32_MAX;
-                row[n] = (XrRbcCallFormal){from.index, to.index, SIZE_MAX};
+                row[n] = (XrRbcCallFormal){from.index, to.index};
                 continue;
             }
             uint32_t actual = n + 1 == landing ? access.result : arguments[n];
-            row[n] = (XrRbcCallFormal){actual, UINT32_MAX, code->homes->values[actual].first_owner};
+            row[n] = (XrRbcCallFormal){actual, UINT32_MAX};
         }
         if (!planned) continue;
         plans[index] = (XrRbcCallPlan){callee, row, SIZE_MAX, SIZE_MAX};
@@ -2831,6 +2784,22 @@ static bool rbc_lir_call_plans(XrRbcProgram *p, size_t f) {
         used += access.count;
     }
     return true;
+}
+/* Derives the place tables of the sealed image before it is published, so an
+ * execution only reads them. A table built by each execution instead would
+ * cost every task and generator its own derivation. */
+static XrRbcCompileStatus rbc_lir_value_places(XrRbcProgram *p, XrRbcCompileDiagnostic *d) {
+    XrRbcValueCode **codes = p->image->value_codes;
+    for (uint32_t f = 0; codes && f < p->module.function_count; ++f) {
+        if (!codes[f]) continue;
+        XrRbcValuePlace *places = xr_calloc((size_t)codes[f]->value_count + 1, sizeof(*places));
+        if (!places)
+            return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot own value places", (XrLirSource){0});
+        codes[f]->places = places;
+        if (!xr_rbc_value_places(&p->module, f, places))
+            return rbc_lir_error(d, XR_RBC_COMPILE_LIMIT, "a Frame offset exceeds its value place", (XrLirSource){0});
+    }
+    return XR_RBC_COMPILE_OK;
 }
 static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t *ids,
     const uint32_t *mapping, XrRbcProgram *p, const XrLirValueLayouts *layouts, XrLirTestDeadlines deadlines,
@@ -2927,9 +2896,8 @@ static XrRbcCompileStatus rbc_lir_build(const XrLirModule *input, const uint32_t
     }
     rbc_lir_select_calls(p);
     for (size_t f = 0; p->value_codes && f < p->module.function_count; ++f)
-        if (p->value_codes[f] && (!rbc_lir_owner_operands(p->value_codes[f], &p->module.functions[f]) ||
-                !rbc_lir_call_plans(p, f)))
-            return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot resolve owner word operands",
+        if (p->value_codes[f] && !rbc_lir_call_plans(p, f))
+            return rbc_lir_error(d, XR_RBC_COMPILE_OUT_OF_MEMORY, "cannot plan owner calls",
                 (XrLirSource){0});
     return XR_RBC_COMPILE_OK;
 }
@@ -3195,6 +3163,8 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
                 (XrLirSource) {0});
             goto done;
         }
+        status = rbc_lir_value_places(p, d);
+        if (status != XR_RBC_COMPILE_OK) goto done;
         *output = p;
         p = NULL;
         *d = (XrRbcCompileDiagnostic) {0};

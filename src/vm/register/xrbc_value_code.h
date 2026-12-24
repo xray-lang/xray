@@ -31,133 +31,10 @@ typedef struct XrRbcValueLocation {
 } XrRbcValueLocation;
 
 typedef enum XrRbcValueOperation {
-    XR_RBC_VALUE_STRING_LITERAL, XR_RBC_VALUE_STRING_I64, XR_RBC_VALUE_STRING_F64,
-    XR_RBC_VALUE_STRING_CONCAT, XR_RBC_VALUE_COPY, XR_RBC_VALUE_MOVE, XR_RBC_VALUE_DROP,
-    /* PRINT writes one line from its argument span of count operand SSA
-     * ids, then count XrRbcPrintKind values; String operands are borrowed. */
-    XR_RBC_VALUE_PRINT, XR_RBC_VALUE_STRING_LENGTH,
-    XR_RBC_VALUE_STRING_EQUAL, XR_RBC_VALUE_STRING_NOT_EQUAL, XR_RBC_VALUE_ARRAY_EQUAL,
-    XR_RBC_VALUE_STATE_READ, XR_RBC_VALUE_STATE_WRITE,
-    XR_RBC_VALUE_STATE_CONSTRUCT, XR_RBC_VALUE_STATE_INITIALIZE,
-    XR_RBC_VALUE_CALL, XR_RBC_VALUE_RETURN, XR_RBC_VALUE_EDGE,
-    XR_RBC_VALUE_ARRAY, XR_RBC_VALUE_BINDING_NEW, XR_RBC_VALUE_BINDING_READ,
-    XR_RBC_VALUE_BINDING_WRITE, XR_RBC_VALUE_BINDING_DROP, XR_RBC_VALUE_MAP, XR_RBC_VALUE_DISPLAY,
-    XR_RBC_VALUE_RECORD_NEW, XR_RBC_VALUE_RECORD_FIELD, XR_RBC_VALUE_CLASS_NEW, XR_RBC_VALUE_CLASS_FIELD,
-    XR_RBC_VALUE_NULLABLE_NONE,
-    XR_RBC_VALUE_NULLABLE_SOME, XR_RBC_VALUE_NULLABLE_IS_SOME, XR_RBC_VALUE_NULLABLE_UNWRAP,
-    XR_RBC_VALUE_FUNCTION_NEW, XR_RBC_VALUE_FUNCTION_CALL, XR_RBC_VALUE_FUNCTION_ALIAS,
-    XR_RBC_VALUE_SLICE, XR_RBC_VALUE_STRING_APPEND_OWNED,
-    XR_RBC_VALUE_CELL, XR_RBC_VALUE_MAP_LITERAL, XR_RBC_VALUE_STRING_APPEND_BINDING,
-    XR_RBC_VALUE_SET,
-    XR_RBC_VALUE_ASSERT_CONDITION, XR_RBC_VALUE_I64_TRY_PARSE, XR_RBC_VALUE_F64_TRY_PARSE,
-    XR_RBC_VALUE_BOOL_TRY_PARSE,
-    /* TAKE moves the field index of the instance in source into result and
-     * leaves the field empty; WRITE stores a copy of other in the field. */
-    XR_RBC_VALUE_CLASS_TAKE, XR_RBC_VALUE_CLASS_WRITE,
-    /* Class-identity union observation: ADOPT retains a handle under another
-     * nominal class row; IS tests the live handle's nominal identity. */
-    XR_RBC_VALUE_CLASS_ADOPT, XR_RBC_VALUE_CLASS_IS,
-    /* Tagged sum over one stored tag and one active owner-free variant payload.
-     * SUM_NEW names its variant in index and its fields in the argument span;
-     * SUM_TAG reads the tag; SUM_GET names one flattened payload field;
-     * SUM_TAKE moves a String field into the result's owner and empties it. */
-    XR_RBC_VALUE_SUM_NEW, XR_RBC_VALUE_SUM_TAG, XR_RBC_VALUE_SUM_GET, XR_RBC_VALUE_SUM_TAKE,
-    XR_RBC_VALUE_SUM_WIDEN,
-    XR_RBC_VALUE_STRING_BYTE_LENGTH,
-    XR_RBC_VALUE_STRING_SLICE,
-    /* STRING_REPLACE borrows source/other/index; first selects all matches. */
-    XR_RBC_VALUE_STRING_REPLACE,
-    XR_RBC_VALUE_STRING_INDEX_OF,
-    /* Last occurrence over two String borrows; both operands stay borrowed. */
-    XR_RBC_VALUE_STRING_LAST_INDEX_OF,
-    /* Ordered comparison over two String borrows; index is the LIR predicate. */
-    XR_RBC_VALUE_STRING_ORDER,
-    /* One predicate over two String borrows: index is the runtime test ordinal. */
-    XR_RBC_VALUE_STRING_TEST,
-    XR_RBC_VALUE_INVOKE, XR_RBC_VALUE_INVOKE_RESULT, XR_RBC_VALUE_INVOKE_ERROR,
-    XR_RBC_VALUE_RETURN_ERROR, XR_RBC_VALUE_PANIC_ERROR, XR_RBC_VALUE_UNCAUGHT_ERROR,
-    /* Held Arrays. HOLD moves source's owner into result's home and loads
-     * the view register named by window; index 1 marks a chain that writes.
-     * UNHOLD moves source's owner into result's home and ends the view
-     * register named by window. HELD_WRITE completes the held SET or PUSH
-     * word right before it when that word found the owner shared, the index
-     * out of bounds or no spare capacity: it writes through source's home
-     * with the ordinary copy-on-write update, then reloads the view. */
-    XR_RBC_VALUE_ARRAY_HOLD, XR_RBC_VALUE_ARRAY_UNHOLD, XR_RBC_VALUE_ARRAY_HELD_WRITE,
-    XR_RBC_VALUE_ARRAY_HELD_DROP,
-    /* A consumed formal's reference moves from the caller's actual home into
-     * result's home without a reference-count change. */
-    XR_RBC_VALUE_PARAMETER_ADOPT,
-    /* Held Strings. HOLD and UNHOLD move source's owner into result's home.
-     * HELD_APPEND appends other's bytes to source's held owner, in place when
-     * it is unshared with room and otherwise through the ordinary append. */
-    XR_RBC_VALUE_STRING_HOLD, XR_RBC_VALUE_STRING_UNHOLD, XR_RBC_VALUE_STRING_HELD_APPEND,
-    XR_RBC_VALUE_TASK_OWNER_SPAWN,
-    XR_RBC_VALUE_CHANNEL_NEW, XR_RBC_VALUE_CHANNEL_TRY_SEND, XR_RBC_VALUE_CHANNEL_TRY_RECV,
-    XR_RBC_VALUE_CHANNEL_CAPACITY, XR_RBC_VALUE_CHANNEL_IS_CLOSED, XR_RBC_VALUE_CHANNEL_CLOSE,
-    XR_RBC_VALUE_CHANNEL_SEND, XR_RBC_VALUE_CHANNEL_RECV, XR_RBC_VALUE_CHANNEL_SELECT, XR_RBC_VALUE_CHANNEL_RECV_OR,
-    XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT, XR_RBC_VALUE_CHANNEL_RECV_TIMEOUT,
-    XR_RBC_VALUE_ATOMIC_NEW, XR_RBC_VALUE_ATOMIC_LOAD, XR_RBC_VALUE_ATOMIC_STORE,
-    XR_RBC_VALUE_ATOMIC_FETCH_ADD, XR_RBC_VALUE_ATOMIC_FETCH_SUB, XR_RBC_VALUE_ATOMIC_SWAP,
-    XR_RBC_VALUE_ATOMIC_TOGGLE, XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE,
-    XR_RBC_VALUE_TASK_STRING_RESULT, XR_RBC_VALUE_TASK_POLL,
-    XR_RBC_VALUE_TASK_ARRAY_RESULT,
-    XR_RBC_VALUE_TASK_LOCAL_LOOKUP, XR_RBC_VALUE_TASK_LOCAL_PUSH, XR_RBC_VALUE_TASK_LOCAL_POP,
-    XR_RBC_VALUE_TASK_TIMEOUT_I64, XR_RBC_VALUE_TASK_TIMEOUT_ERROR,
-    /* A completed task's business error: result receives the error, window
-     * a nonzero status when there is one. */
-    XR_RBC_VALUE_TASK_ERROR,
-    /* The exact error a TaskResult Error field holds erased. */
-    XR_RBC_VALUE_TASK_ERROR_EXACT,
-    XR_RBC_VALUE_ERROR_SNAPSHOT, XR_RBC_VALUE_ERROR_IS, XR_RBC_VALUE_ERROR_NARROW,
-    XR_RBC_VALUE_SCOPE_ERROR,
-    /* GENERATOR_NEW constructs result's Iterator over the generator body in
-     * index, called with the scalar arguments first/count. GENERATOR_YIELD
-     * parks the running body after handing out source's element; result,
-     * its closing flag, reads zero when the body resumes. The pulls borrow
-     * source's Iterator: HAS_NEXT and NEXT write result, CLOSE releases. */
-    XR_RBC_VALUE_GENERATOR_NEW, XR_RBC_VALUE_GENERATOR_YIELD,
-    XR_RBC_VALUE_ITERATOR_HAS_NEXT, XR_RBC_VALUE_ITERATOR_NEXT, XR_RBC_VALUE_ITERATOR_CLOSE,
-    /* Streams make result's Receiver. PRODUCE reads source's capacity and
-     * borrows other's Iterator; MERGE borrows the receivers first/count. */
-    XR_RBC_VALUE_CHANNEL_PRODUCE, XR_RBC_VALUE_CHANNEL_MERGE,
-    /* NTH reads the signed skip count from other. */
-    XR_RBC_VALUE_ITERATOR_NTH,
-    XR_RBC_VALUE_STRING_RUNE,
-    XR_RBC_VALUE_INVOKE_INDIRECT,
-    XR_RBC_VALUE_STRING_RUNES,
-    /* Calls the registry entry that index numbers with count arguments from first. */
-    XR_RBC_VALUE_CALL_NATIVE,
-    XR_RBC_VALUE_BUFFER_PTR_READONLY, XR_RBC_VALUE_BUFFER_PTR_OFFSET,
-    XR_RBC_VALUE_BUFFER_PTR_LOAD, XR_RBC_VALUE_BUFFER_PTR_STORE,
-    XR_RBC_VALUE_BUFFER_PTR_COPY,
-    /* first/count carries start, count, requested workers and a NoSuspend Fn. */
-    XR_RBC_VALUE_PARALLEL_RANGE, XR_RBC_VALUE_PARALLEL_MAP,
-    /* Reduce adds its initial i64 before the body and binary merge callable. */
-    XR_RBC_VALUE_PARALLEL_REDUCE,
-    /* MapInto adds a borrowed Array ref; index names its replacement event. */
-    XR_RBC_VALUE_PARALLEL_MAP_INTO,
-    XR_RBC_VALUE_PARALLEL_PLAN_LIMIT,
-    /* first/count carries Plan, start, count, requested workers, and the lane callback. */
-    XR_RBC_VALUE_PARALLEL_PLAN_RANGE,
-    /* Insert the initial i64 before the lane mapper and binary combine. */
-    XR_RBC_VALUE_PARALLEL_PLAN_REDUCE,
-    XR_RBC_VALUE_PARALLEL_PLAN_MAP,
-    XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO,
-    /* source is the business error whose propagation runs the cleanup code
-     * up to REPLACED_ERROR_LEAVE; index is its error metadata literal. */
-    XR_RBC_VALUE_REPLACED_ERROR,
-    /* The activation leaves with its failure still pending; the landing
-     * released its owners. */
-    XR_RBC_VALUE_FAIL_RETURN,
-    XR_RBC_VALUE_TASK_BYTES_RESULT,
-    XR_RBC_VALUE_PROTECTED_SLOT_NEW, XR_RBC_VALUE_PROTECTED_SLOT_READ,
-    XR_RBC_VALUE_PROTECTED_I64_CALL,
-    /* Bind every key of the Context in source as one group; TASK_LOCAL_POP removes it. */
-    XR_RBC_VALUE_CONTEXT_SPREAD,
-    /* One scalar element of the fixed array lent through source, at the index
-     * in other. GET reads it into result and SET stores window. */
-    XR_RBC_VALUE_FIXED_GET, XR_RBC_VALUE_FIXED_SET
+#define XR_RBC_VALUE_OP(name, step) XR_RBC_VALUE_##name,
+#include "xrbc_value_ops.def"
+#undef XR_RBC_VALUE_OP
+    XR_RBC_VALUE_OPERATION_COUNT
 } XrRbcValueOperation;
 
 typedef struct XrRbcValueAccess {
@@ -185,11 +62,8 @@ typedef struct XrRbcValueAccess {
      * value has window one when it takes over what the value owns. */
     /* ARRAY/MAP index is the verified catalog role, first/count its complete
      * SSA operands. Mutations operate directly on their binding.
-     * Keyed Map reads also project source/other to local Frame owner slots
-     * (one-based, zero for a borrowed Map or String origin). For a Map
-     * formal, window is its zero-based parameter, otherwise UINT32_MAX.
-     * Local keyed edits project source to the writable binding slot and
-     * other to the borrowed key slot. */
+     * A keyed edit of a local integer Map projects source to the one-based
+     * Frame slot of its writable binding. */
     /* SET index is the dedicated LIR operation and other its one-based common
      * SET_OPERATION event. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
@@ -218,32 +92,46 @@ typedef struct XrRbcValueAccess {
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
 enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
 
-/* A read operand of an owner word, resolved once at emission: the payload
- * offset and Frame slot of a plain local owner; with offset UINT32_MAX, the
- * zero-based ordinal of a borrowed formal; with offset XR_RBC_OWNER_LITERAL,
- * the zero-based module literal index of a borrowed String literal, read
- * from the execution's literal table. */
-typedef struct XrRbcOwnerOperand {
-    uint32_t offset, slot;
-} XrRbcOwnerOperand;
-#define XR_RBC_OWNER_LITERAL (UINT32_MAX - 1u)
-/* A Map word's key operand names a one-based local slot, or with this bit a
- * zero-based module literal index read from the execution's literal table. */
-#define XR_RBC_LITERAL_OPERAND UINT32_C(0x80000000)
-#define XR_RBC_OWNER_OPERANDS 2u
-/* An owner read word's operands and, for a Map index whose result is a plain
- * register, that register; UINT32_MAX otherwise. */
-typedef struct XrRbcOwnerPlan {
-    XrRbcOwnerOperand operands[XR_RBC_OWNER_OPERANDS];
-    uint32_t result;
-} XrRbcOwnerPlan;
+/* Where one value of a function is read, derived once per function from its
+ * sealed homes, bindings, locations and image. The table is process-local
+ * execution data: it is never part of the compiled form, and a table that
+ * arrives with code nobody here compiled is not read. Every fact is an
+ * offset or an ordinal, because one table serves all activations. */
+typedef enum XrRbcPlaceKind {
+    XR_RBC_PLACE_NONE,
+    XR_RBC_PLACE_SCALAR,  /* a movable register or spill, named by its location */
+    XR_RBC_PLACE_FRAME,   /* at is the offset in the activation's payload */
+    XR_RBC_PLACE_FORMAL,  /* at is the zero-based ordinal of the formal */
+    XR_RBC_PLACE_FIELD,   /* a register holds the address of a field in its sum */
+    XR_RBC_PLACE_BANK,    /* a movable aggregate, named by its location */
+    XR_RBC_PLACE_LITERAL, /* at is the zero-based module literal of a borrowed String */
+    XR_RBC_PLACE_CELL,    /* a local binding: slot is its Frame owner slot */
+    XR_RBC_PLACE_BINDING  /* a binding of State, a cell payload or a landing */
+} XrRbcPlaceKind;
+enum {
+    XR_RBC_PLACE_BOUND = 1u,    /* read through a binding */
+    XR_RBC_PLACE_ALIAS = 2u,    /* the row of the binding that this one borrows */
+    XR_RBC_PLACE_INLINE = 4u,
+    XR_RBC_PLACE_FUNCTION = 8u,
+    XR_RBC_PLACE_SLICE = 16u,
+    XR_RBC_PLACE_I64_REF = 32u,
+    XR_RBC_PLACE_NONNULL = 64u, /* the owner slot is never empty while the value is live */
+    XR_RBC_PLACE_OWNED = 128u,  /* the value has owner slots */
+    XR_RBC_PLACE_OWNER = 256u   /* the value is one owner reference and nothing else */
+};
+typedef struct XrRbcValuePlace {
+    uint8_t kind;      /* XrRbcPlaceKind */
+    uint8_t type_kind; /* XrtValueKind of the binding's or value's type */
+    uint16_t flags;
+    uint32_t at, slot, size;
+} XrRbcValuePlace;
+XR_STATIC_ASSERT(sizeof(XrRbcValuePlace) == 16, "a value place occupies sixteen bytes");
+XR_STATIC_ASSERT(XRT_VALUE_KIND_COUNT <= UINT8_MAX, "a value place holds every value kind in one byte");
 /* One formal of a planned owner call: a plain scalar copied from caller
  * register from to callee register to, or, with to UINT32_MAX, an owner
- * formal naming caller value from (the call's result for a landing formal)
- * and that value's caller Frame slot. */
+ * formal naming caller value from (the call's result for a landing formal). */
 typedef struct XrRbcCallFormal {
     uint32_t from, to;
-    size_t slot;
 } XrRbcCallFormal;
 #define XR_RBC_CALL_PLAN_FORMALS 8u
 /* A selected owner call resolved once at emission, compiler-owned code only.
@@ -256,6 +144,9 @@ typedef struct XrRbcCallPlan {
 } XrRbcCallPlan;
 typedef struct XrRbcValueCode {
     const XrLirValueHomes *homes;
+    /* value_count + 1 rows with an unused zero, derived when the compiler
+     * seals its own code; NULL in every other description. */
+    const XrRbcValuePlace *places;
     const XrRbcValueLocation *locations; /* SSA indexed, including unused zero. */
     uint32_t value_count;
     const uint32_t *parameters; /* Logical LIR parameter SSA ids, in order. */
@@ -280,15 +171,11 @@ typedef struct XrRbcValueCode {
      * The compiler projects this bit once; ordinary scalar functions never
      * acquire a typed activation or execute a new dispatch path. */
     bool string_binding_setup;
-    bool map_formal_reads; /* Prepare borrowed Map addresses only for keyed formal reads. */
     /* Value -> one-based module literal index of a borrowed String literal,
      * zero otherwise; NULL when the function borrows none. */
     const uint32_t *literals;
     const XrRbcValueAccess *accesses;
     size_t access_count;
-    /* One per access, filled only for owner read words of compiler-owned
-     * code; NULL when the function has none. */
-    const XrRbcOwnerPlan *owner_plans;
     /* One per access, filled only for planned owner calls of compiler-owned
      * code, with call_formals holding their rows; NULL when there are none. */
     const XrRbcCallPlan *call_plans;
@@ -308,13 +195,6 @@ static inline bool rbc_value_boolean(const XrRbcValueCode *code, uint32_t value)
 static inline uint32_t rbc_value_literal_index(const XrRbcValueCode *code, uint32_t value) {
     return code->literals && value && value <= code->value_count ? code->literals[value] : 0;
 }
-/* A Map word's key or source operand: the literal flag with a borrowed
- * literal's index, a one-based local slot, or zero to resolve dynamically. */
-static inline uint32_t rbc_local_borrow_operand(const XrRbcValueCode *code, uint32_t value) {
-    uint32_t literal = rbc_value_literal_index(code, value);
-    return literal ? XR_RBC_LITERAL_OPERAND | (literal - 1) : rbc_local_borrow_slot(code->homes, value);
-}
-
 /* The start of an access's operand span in its function's argument table.
  * A function whose accesses name no operand never allocates that table, and
  * offsetting a null pointer is undefined even by zero, so an access without
@@ -325,9 +205,9 @@ static inline const uint32_t *rbc_value_arguments(const XrRbcValueCode *code,
     return access.count ? code->arguments + access.first : NULL;
 }
 
-/* A plain local owner of one Header: a String or container value in its own
- * Frame home, reached directly rather than through a binding, formal, borrow,
- * literal cache or view. The generic path re-derives
+/* A plain local owner of one Header: a String, container, class or channel
+ * endpoint in its own Frame home, reached directly rather than through a
+ * binding, formal, borrow, literal cache or view. The generic path re-derives
  * exactly these facts on every execution; a specialized word relies on them. */
 static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHomes *homes = code->homes;
@@ -343,8 +223,10 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
         code->locations[value].kind != XR_RBC_VALUE_NOWHERE || (homes->bindings && homes->bindings[value].type))
         return false;
     XrtValueKind kind = image->types[home->type - 1].kind;
-    return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_SET_I64;
+    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_SET_I64 ||
+        xrt_value_kind_is_array(kind) || xrt_value_kind_is_scalar_map(kind) ||
+        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD ||
+        xrt_value_kind_is_channel_endpoint(kind);
 }
 /* A member of the landing chain: one Array, String or Map Header that stays
  * in the caller's result landing for the whole call. Owner words reach it through the landing
@@ -362,9 +244,9 @@ static inline bool rbc_value_landing_owner(const XrtValueImage *image, const XrR
             image->types[home->type - 1].kind == XRT_VALUE_STRING ||
             image->types[home->type - 1].kind == XRT_VALUE_MAP_STRING_I64);
 }
-/* A borrowed formal that an owner call fills from a plain local owner of its
- * caller: owner reads use the caller's owner field while this activation
- * runs, and an activation entered any other way takes the generic step. */
+/* A borrowed formal of one Header. A call records the owner field behind it
+ * when some activation's Frame holds that field, and owner reads use the field
+ * while this activation runs; without one the read takes the generic step. */
 static inline bool rbc_value_header_formal(const XrtValueImage *image, const XrRbcValueCode *code, uint32_t value) {
     const XrLirValueHomes *homes = code->homes;
     if (!image || !image->types || !homes || !homes->values || !code->locations || !code->parameters || !value ||
@@ -583,9 +465,11 @@ static inline bool rbc_value_scalar_formal(const XrRbcValueCode *code, uint32_t 
 static inline bool rbc_value_adopted_formal(const XrRbcValueCode *code, uint32_t p) {
     return code->adopted_formals && p < code->parameter_count && code->adopted_formals[p];
 }
-/* A direct call whose every argument is a plain scalar for a scalar formal or
- * a plain local owner its callee borrows through an owner formal of the same
- * type. Its callee description is the only fact outside the caller's code. */
+/* A direct call whose every argument is a plain scalar for a scalar formal, or
+ * for an owner formal of the same type that its callee borrows, a plain local
+ * owner or a borrowed formal of the caller. A landing formal takes over its
+ * argument, which a borrowed formal cannot give. Its callee description is the
+ * only fact outside the caller's code. */
 static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcValueCode *code,
     const XrRbcValueCode *callee, XrRbcValueAccess access) {
     if (access.operation != XR_RBC_VALUE_CALL || access.source || access.other || !callee || !callee->locations ||
@@ -603,9 +487,10 @@ static inline bool rbc_value_call_word(const XrtValueImage *image, const XrRbcVa
         if (!formals || !formals->values || to > formals->value_count ||
             (formals->bindings && formals->bindings[to].type)) return false;
         const XrLirValueHome *formal = &formals->values[to];
-        if (!rbc_value_header_owner(image, code, from) || !formal->type || formal->type != code->homes->values[from].type ||
-            formal->parameter != p + 1 || !formal->owner_count || formal->borrow_source)
-            return false;
+        if (!rbc_value_header_owner(image, code, from) &&
+            (formals->landing_parameter == p + 1 || !rbc_value_header_formal(image, code, from))) return false;
+        if (!formal->type || formal->type != code->homes->values[from].type ||
+            formal->parameter != p + 1 || !formal->owner_count || formal->borrow_source) return false;
     }
     return true;
 }
@@ -683,18 +568,14 @@ static inline bool rbc_literal_map_pair(const XrRbcValueCode *code, uint32_t fir
     return rbc_value_access_opcode(NULL, code, first >> 16, NULL) == XR_RBC_STRING_LITERAL_BORROW &&
         (read_op == XR_RBC_MAP_READ ? rbc_value_access_opcode(NULL, code, second >> 16, NULL) == XR_RBC_MAP_READ :
             read.operation == XR_RBC_VALUE_MAP && read.index == XR_LIR_MAP_OP_INDEX) &&
-        read.other && read.other == rbc_local_borrow_operand(code, literal.result) &&
-        read.count == 2 && code->arguments && read.first <= code->argument_count &&
-        code->argument_count - read.first >= 2 && code->arguments[(size_t)read.first + 1] == literal.result;
+        rbc_value_literal_index(code, literal.result) && read.count == 2 &&
+        code->arguments && read.first <= code->argument_count && code->argument_count - read.first >= 2 &&
+        code->arguments[(size_t)read.first + 1] == literal.result;
 }
 
-static inline uint32_t rbc_map_formal(const XrRbcValueCode *code, uint32_t value) {
-    if (!code->homes || !value || value > code->homes->value_count) return UINT32_MAX;
-    const XrLirValueHome *home = &code->homes->values[value];
-    uint32_t parameter = home->parameter - 1;
-    return parameter < code->parameter_count && code->parameters && code->parameters[parameter] == value ?
-        parameter : UINT32_MAX;
-}
+/* Fills one row per value of an admitted function, and the unused row zero.
+ * It fails only when a Frame offset or slot does not fit its row. */
+XR_FUNC bool xr_rbc_value_places(const XrRbcModule *, uint32_t function, XrRbcValuePlace *rows);
 
 typedef struct XrRbcValueRuntime XrRbcValueRuntime;
 #endif // XRBC_VALUE_CODE_H
