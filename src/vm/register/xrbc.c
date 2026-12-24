@@ -176,6 +176,7 @@ typedef struct RbcStack {
     XrtSleepWait sleep;
     XrtNativeWait native_wait;
     RbcTaskGroup *group;
+    XrtTaskScope *failed_group; // A joined group until the next access takes its error with fields.
     bool group_wait;
     bool cancel_masked; // The task's cleanup mask where the last dispatch stopped.
     bool resuming_wait;
@@ -695,14 +696,14 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     }
     case XR_RBC_SCOPE_JOIN_ERROR:
         /* The join of a group whose members may throw names the register
-         * that receives the first business error's ordinal plus one. */
+         * that tells whether one returned a business error. */
         return xr_rbc_module_code_owner(module) && a < registers && b < registers &&
             c <= (function->may_cancel ? XR_RBC_EXIT_CANCELLED : XR_RBC_EXIT_EARLY) &&
             rbc_register_kind(function,a) == XR_RBC_TASK_GROUP &&
             (rbc_register_kind(function,b) == XR_RBC_BITS || rbc_register_kind(function,b) == XR_RBC_CALL_WINDOW);
     case XR_RBC_SCOPE_BEGIN: case XR_RBC_SCOPE_WAIT: case XR_RBC_SCOPE_JOIN: case XR_RBC_SCOPE_MEMBER:
-        if (a >= registers || rbc_register_kind(function, a) != XR_RBC_TASK_GROUP || c)
-            return false;
+        if (a >= registers || rbc_register_kind(function, a) != XR_RBC_TASK_GROUP ||
+            (c && op != XR_RBC_SCOPE_MEMBER)) return false;
         if (op == XR_RBC_SCOPE_BEGIN || op == XR_RBC_SCOPE_WAIT) return !b;
         if (op == XR_RBC_SCOPE_JOIN) return b <= (function->may_cancel ? XR_RBC_EXIT_CANCELLED : XR_RBC_EXIT_EARLY);
         /* A scope member is never spelled background. */
@@ -1145,6 +1146,10 @@ static XR_NOINLINE void rbc_print_registers(const XrRbcFunction *function, const
     }
     rbc_print_close(&line, count, source);
 }
+static void rbc_check_task(XrtManagedStatus status, uint32_t source) {
+    if (XR_UNLIKELY(status != XRT_MANAGED_OK)) xrt_fatal_managed(xrt_exec_current(), status, source);
+}
+
 #include "xrbc_value_places.inc.c"
 #include "xrbc_value_execute.inc.c"
 
@@ -1164,10 +1169,6 @@ static bool rbc_fail_resume(const XrRbcModule *module, XrRbcStack *stack) {
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t,
     XrtTaskScope *, XrtTaskHandle *, bool main);
-
-static void rbc_check_task(XrtManagedStatus status, uint32_t source) {
-    if (XR_UNLIKELY(status != XRT_MANAGED_OK)) xrt_fatal_managed(xrt_exec_current(), status, source);
-}
 
 #include "xrbc_task_scope.inc.c"
 

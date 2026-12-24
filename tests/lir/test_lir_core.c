@@ -2380,9 +2380,9 @@ static XrLirFunction group_member(XrLirModule *m) {
     return member;
 }
 
-static XrLirFunction group_throwing_member(XrLirModule *m, XrLirType error) {
+static XrLirFunction group_throwing_member_named(XrLirModule *m, XrLirType error, const char *name) {
     XrLirFunction member = {0};
-    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="member", .name_length=6,
+    OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name=name, .name_length=strlen(name),
         .result=XR_LIR_I64, .error=error}, &member));
     OK(xr_lir_define_function(m, member));
     XrLirBlock body = test_block(m, member, NULL, 0);
@@ -2392,6 +2392,10 @@ static XrLirFunction group_throwing_member(XrLirModule *m, XrLirType error) {
     OK(xr_lir_set_terminator(m, body, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
         .operands=&thrown, .operand_count=1}));
     return member;
+}
+
+static XrLirFunction group_throwing_member(XrLirModule *m, XrLirType error) {
+    return group_throwing_member_named(m, error, "member");
 }
 
 /* A task group belongs to the function that opened it. It is live from its
@@ -2574,6 +2578,49 @@ static void task_group_instruction_shapes(void) {
         built = xr_lir_module_finish(m, &diagnostic);
         if (built != XR_LIR_OK) fprintf(stderr, "task group join %u: %s\n", variant, diagnostic.message);
         CHECK(built == XR_LIR_OK);
+        xr_lir_module_destroy(m);
+    }
+}
+
+/* The members of a group can throw different enums. The join then passes on a
+ * union that covers them all, and names the literal that describes it. */
+static void task_group_error_union(void) {
+    enum { DESCRIBED, UNDESCRIBED, DESCRIBED_AS_A_MEMBER, MEMBER_LEFT_OUT, ORDINAL_DESCRIBED, VARIANTS };
+    for (unsigned variant = DESCRIBED; variant < VARIANTS; ++variant) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType first = callable_fieldless_error(m, "First"), second = callable_fieldless_error(m, "Second");
+        XrLirType third = callable_fieldless_error(m, "Third"), both[] = {first, second}, passed = first;
+        if (variant != ORDINAL_DESCRIBED) OK(xr_lir_error_union_type(m, both, 2, &passed));
+        XrLirFunction members[] = {group_throwing_member(m, first), group_throwing_member_named(m,
+            variant == MEMBER_LEFT_OUT ? third : variant == ORDINAL_DESCRIBED ? first : second, "another")};
+        XrLirFunction root = {0};
+        XrLirLiteral literal = {0};
+        if (variant != UNDESCRIBED)
+            OK(xr_lir_error_literal(m, variant == DESCRIBED_AS_A_MEMBER ? first : passed, &literal));
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="root", .name_length=4, .result=XR_LIR_UNIT,
+            .error=passed, .may_suspend=true}, &root));
+        OK(xr_lir_define_function(m, root));
+        XrLirBlock entry = test_block(m, root, NULL, 0), done = test_block(m, root, NULL, 0);
+        XrLirBlock failed = test_block(m, root, &passed, 1);
+        OK(xr_lir_set_entry(m, root, entry));
+        XrLirValue group = group_open(m, entry), received = {0};
+        for (unsigned n = 0; n < 2; ++n) task_release(m, entry, group_spawn(m, entry, group, members[n]));
+        XrLirStatus built = xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_SCOPE_JOIN, .type=XR_LIR_UNIT,
+            .operands=&group, .operand_count=1, .bits=(uint64_t)literal.id << 32,
+            .edges={{.target=done}, {.target=failed}}, .edge_count=2});
+        CHECK(built == (variant == DESCRIBED ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        if (variant == DESCRIBED) {
+            test_return(m, done, (XrLirValue){0});
+            OK(xr_lir_block_parameter(m, failed, 0, &received));
+            OK(xr_lir_set_terminator(m, failed, &(XrLirInstruction){.op=XR_LIR_RETURN_ERROR,
+                .type=XR_LIR_UNIT, .operands=&received, .operand_count=1}));
+            OK(xr_lir_module_finish(m, NULL));
+            XrLirModule *copy = NULL;
+            OK(xr_lir_rebuild(m, &copy));
+            OK(xr_lir_verify(copy, NULL));
+            xr_lir_module_destroy(copy);
+        }
         xr_lir_module_destroy(m);
     }
 }
@@ -3178,6 +3225,7 @@ int main(void) {
     task_owner_borrowed();
     task_groups_are_joined_once();
     task_group_instruction_shapes();
+    task_group_error_union();
     unwind_release_stays_on_the_failure_path();
     cancellation_set_aside_is_balanced();
     cancel_unmask_reads_a_mask();

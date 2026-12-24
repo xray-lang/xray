@@ -25,6 +25,7 @@ struct XrtTaskScope {
     bool error_late;
     bool cancelling, closed, abandoned;
     uint32_t pending, cancel_source;
+    uint32_t member_error; /* For the next member. */
     XrtScopeExit exit;
     XrtTaskResult body, error;
     XrtExecutionFailure body_failure;
@@ -177,9 +178,11 @@ static void scope_member_finished(XrtScheduler *s, XrtTask *task) {
     XrtTaskScope *scope = task_scope(task);
     XR_CHECK(scope->scheduler == s && scope->pending, "completed task must be a pending scope member");
     --scope->pending;
-    if (task->step.result.kind == XRT_TASK_ERROR)
-        scope_record(scope,task->step.result);
-    else scope_release_member(scope,task);
+    XrtTaskResult result = task->step.result;
+    if (result.kind == XRT_TASK_ERROR) {
+        if (!result.failure) result.value |= (int64_t)((uint64_t)scope_member(task)->member_error << 32);
+        scope_record(scope,result);
+    } else scope_release_member(scope,task);
     scope_finish(scope);
 }
 
@@ -236,6 +239,8 @@ static void scope_admit(XrtScheduler *s, XrtTaskScope *scope, XrtTask *task) {
     XrtTaskCold *member = task_cold_existing(task);
     XR_CHECK(member, "a scoped child's cold block precedes its admission");
     member->scope = scope;
+    member->member_error = scope->member_error;
+    scope->member_error = 0;
     task->observed = true;
     member->member_next = scope->members;
     member->member_link = &scope->members;
@@ -293,6 +298,10 @@ XRAY_API void xrt_native_scope_drop(XrtTaskScope *scope) {
         scope_cancel_members(scope,0);
     } else scope_destroy(scope);
     xrt_sched_unlock(s);
+}
+
+XRAY_API void xrt_native_scope_member_error(XrtTaskScope *scope, uint32_t member) {
+    scope->member_error = member;
 }
 
 static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorker leaf,

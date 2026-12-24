@@ -194,6 +194,10 @@ typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
  * submitting end the program when they fail, so a submission always returns
  * a live handle, which the body owns like that of any other spawn. */
 XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
+/* The members of a scope can throw different enums. MEMBER is the place of the
+ * enum without fields that the next submission can throw in the union of all.
+ * It is zero unless set. */
+XRAY_API void xrt_native_scope_member_error(XrtTaskScope *, uint32_t member);
 XRAY_API XrtTaskHandle xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
     const int64_t *, uint32_t count, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
@@ -381,6 +385,18 @@ XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out
  * a value or a business error returns zero. */
 XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult, uint32_t source_id);
+/* Copies the business error of RESULT, what a finished task or scope passes on,
+ * into ERROR, whose declared type METADATA describes: an enum or a union of
+ * enums. The copy borrows its owners from RESULT. False when RESULT is no
+ * business error. */
+XRAY_API bool xrt_native_task_error_receive(XrtTaskResult result, const struct XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source);
+/* The same for the business error that the snapshot OWNER of a TaskResult holds. */
+XRAY_API void xrt_native_task_error_read(const XrtManagedHeader *owner, const struct XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source);
+/* What is left of RESULT once the waiting code has received its business error:
+ * a completion. Any other result stays as it is. */
+XRAY_API XrtTaskResult xrt_native_task_error_taken(XrtTaskResult result);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
 /* Batches retire all workers before returning the submitting execution's
  * pending status and releasing the borrowed callback environment. */

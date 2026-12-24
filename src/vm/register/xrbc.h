@@ -139,7 +139,7 @@
     X(TASK_UNWIND_RELEASE, A) \
     X(SLEEP, ABC) \
     X(SCOPE_BEGIN, A) \
-    X(SCOPE_MEMBER, AB) \
+    X(SCOPE_MEMBER, ABC) \
     X(SCOPE_WAIT, A) \
     X(SCOPE_JOIN, AB) \
     X(TASK_CANCEL, A) \
@@ -679,12 +679,13 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // UNWIND_BEGIN sets the status aside while cleanup runs, UNWIND_CONTINUE drops
 // a second one that landed there, and UNWIND_END restores the first. They nest.
 // CANCEL_MASK writes the task's mask to A and sets it; CANCEL_UNMASK restores A.
-// SCOPE_BEGIN opens the task group of A, and SCOPE_MEMBER A,B adds the task of
-// the spawn right before it. SCOPE_WAIT A waits for the members at the end of the
+// SCOPE_BEGIN opens the task group of A, and SCOPE_MEMBER A,B,C adds the task of
+// the spawn right before it, whose enum without fields is member C of the union
+// that the group passes on. SCOPE_WAIT A waits for the members at the end of the
 // body, as any other wait does. SCOPE_JOIN A cancels the members unless the exit
 // is normal, waits for them and closes the group, innermost first. SCOPE_JOIN_ERROR
-// also writes to B one plus the variant ordinal of a member's first business
-// error, or zero. After a cancelled exit an error ends the cancellation without
+// also writes to B whether a member returned a business error, which stays in the
+// group until the SCOPE_ERROR access that follows. After a cancelled exit an error ends the cancellation without
 // UNWIND_END.
 // PRINT reserves A as zero and writes one line of scalar registers. Bx selects
 // its shape in the constant pool: the operand count N (at least one), then N

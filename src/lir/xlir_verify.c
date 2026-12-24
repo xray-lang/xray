@@ -12,6 +12,7 @@
  *   definition, including block parameters and values passed along backedges.
  */
 #include "xlir_internal.h"
+#include "xlir_scope_error.h"
 #include "xlir_verify.h"
 #include "xlir_pod.h"
 #include "xlir_ownership.h"
@@ -857,7 +858,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
         if ((v->op == XR_LIR_TASK_AWAIT && (e || v->type != XR_LIR_UNIT)) || (v->op == XR_LIR_SCOPE_JOIN && e)) {
             /* The second edge receives the worker's business error. */
             XrLirType received = !e ? v->type : v->op == XR_LIR_SCOPE_JOIN ?
-                xr_lir_internal_scope_error(m, f, v->operands[0]) : xr_lir_internal_task_error(m, f, v->operands[0]);
+                xr_lir_scope_join_error(f, v) : xr_lir_internal_task_error(m, f, v->operands[0]);
             if (!received || !target->parameter_count || !target->parameters ||
                 edge->argument_count != target->parameter_count - 1 ||
                 (e && edge->target == v->edges[0].target)) return false;
@@ -1186,10 +1187,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
      * that edge. */
     if (xr_lir_await_landed(v)) edges += 1;
     if (v->op == XR_LIR_PANIC_ERROR && v->edge_count == 1) edges = 1;
-    if (v->op == XR_LIR_SCOPE_JOIN) {
-        XrLirType error = v->operand_count == 1 ? xr_lir_internal_scope_error(m, f, v->operands[0]) : UINT32_MAX;
-        edges = error == UINT32_MAX ? UINT32_MAX : 1u + (error != 0);
-    }
+    if (v->op == XR_LIR_SCOPE_JOIN)
+        edges = v->operand_count == 1 ? 1u + xr_lir_scope_throws(m, f, v->operands[0]) : UINT32_MAX;
     if (v->edge_count != edges || !lir_edges_valid(m, f, v)) {
         message = "control flow edge target or parameter signature mismatch";
         goto invalid;
@@ -1358,9 +1357,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_JOIN) {
+        const uint32_t exit = (uint32_t)v->bits;
         if (v->type != XR_LIR_UNIT || f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP ||
-            (v->bits && v->bits != XR_LIR_AWAIT_ABANDON && v->bits != XR_LIR_AWAIT_CANCELLED))
+            (exit && exit != XR_LIR_AWAIT_ABANDON && exit != XR_LIR_AWAIT_CANCELLED) ||
+            !xr_lir_scope_join_described(m, f, v)) goto invalid;
+        if (!xr_lir_scope_join_covers(m, f, v)) {
+            message = "a scope passes on one error type that covers the errors of all its members";
             goto invalid;
+        }
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
@@ -1388,8 +1392,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             (prefix || (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))))) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
         bool mixed_parameters = xr_lir_task_mixed_parameters(m, arguments, worker->parameter_types);
-        if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL) &&
-            (!worker->task_error_literal || v->op == XR_LIR_SCOPED_GO)) goto invalid;
+        if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL) && !worker->task_error_literal) goto invalid;
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module ||
             worker->test_error_boundary || worker->test_deadline_guarded ||
             (!bytes && !aggregate && worker->result != xr_lir_task_payload(v->type)) ||

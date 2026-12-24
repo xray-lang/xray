@@ -352,6 +352,7 @@ static XrXirType lower_binding_contents(const Lower *c, const XrXirFunction *f, 
 static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
 static bool lower_receive_error_union(Lower *, XrXirType, const XrXirTypeNode *);
 static bool lower_is_reportable_error_enum(const Lower *, XrXirType);
+static bool lower_is_reportable_error(const Lower *, XrXirType);
 static bool lower_record_error_bound(Lower *, XrXirType);
 
 /* A nullable byte array crosses a Task as one owner whose absence is its
@@ -367,7 +368,7 @@ static bool lower_task_bytes_result(const Lower *c, XrXirType type) {
 static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
     if (task && task->kind == XR_XIR_TYPE_TASK &&
-        (task->result == XR_XIR_NEVER || lower_is_reportable_error_enum(c,task->result))) {
+        (task->result == XR_XIR_NEVER || lower_is_reportable_error(c,task->result))) {
         if (task->element == XR_XIR_BOOL) return XR_LIR_TASK_BOOL;
         if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
         if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
@@ -386,7 +387,7 @@ static XrXirType lower_task_result_error(const Lower *c, const XrXirFunction *f,
     XrXirTaskResultType outcome = {0};
     if (op->op != XR_XIR_ENUM_GET || op->immediate != XR_XIR_TASK_RESULT_ERROR || op->args[1] ||
         !xr_xir_task_result_type_info(c->source->types, xr_xir_operand_type(f, op->args[0]), &outcome) ||
-        !lower_is_reportable_error_enum(c, outcome.error)) return XR_XIR_UNIT;
+        !lower_is_reportable_error(c, outcome.error)) return XR_XIR_UNIT;
     return outcome.error;
 }
 static XrXirType lower_task_error(const Lower *c, XrXirType type) {
@@ -2586,11 +2587,13 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         return (exact && exact != XR_XIR_NEVER && (op->op == XR_XIR_ERROR_IS || op->type == exact)) ||
             lower_unsupported(c,xr_xir_op_name(op->op));
     }
-    /* The join rebuilds a member error from its variant ordinal. */
+    /* The join passes on what a member threw as the error of the group. */
     if (op->op == XR_XIR_SCOPE_JOIN) {
         XrXirType error = lower_task_error(c, xr_xir_operand_type(f, op->args[0]));
-        return error == XR_XIR_NEVER || lower_is_fieldless_nominal_enum(c, error) ||
-            lower_unsupported(c, "task scope whose error carries fields");
+        const XrXirTypeNode *shape = xr_xir_type_node(c->source->types, error);
+        return error == XR_XIR_NEVER || (lower_is_reportable_error(c, error) && lower_receive_type(c, error) &&
+                (shape->kind != XR_XIR_TYPE_UNION || shape->parameter_count <= XR_LIR_SCOPE_ERROR_LIMIT)) ||
+            lower_unsupported(c, "task scope error type");
     }
     if (xr_xir_op_is_spawn(op->op)) {
         uint32_t first, count;
@@ -2806,7 +2809,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_ENUM_GET && op->type == XR_XIR_ERROR) {
         XrXirType error = lower_task_result_error(c, f, op);
         return (error && lower_receive_type(c, xr_xir_operand_type(f, op->args[0])) && lower_receive_type(c, error)) ||
-            lower_unsupported(c, "TaskResult error read requires a nominal worker error");
+            lower_unsupported(c, "TaskResult error read requires a reportable worker error");
     }
     if (binds) {
         bool empty = lower_type(c, payload) <= XR_LIR_UNIT;
@@ -5747,6 +5750,17 @@ static bool lower_timeout_terminator(LowerFunction *f, uint32_t b, const XrXirIn
     return ok;
 }
 
+/* A join whose error is more than the ordinal of a variant names what describes
+ * the error. */
+static bool lower_scope_error_literal(Lower *c, XrXirType error, uint64_t *bits) {
+    XrLirLiteral metadata = {0};
+    XrLirType type = error == XR_XIR_NEVER ? XR_LIR_TYPE_INVALID : lower_type(c, error);
+    if (!type || xr_lir_fieldless_error(c->module, type, NULL)) return true;
+    if (!lower_build(c, xr_lir_error_literal(c->module, type, &metadata))) return false;
+    *bits |= (uint64_t)metadata.id << 32;
+    return true;
+}
+
 static bool lower_terminator(LowerFunction *f, uint32_t b) {
     Lower *c = f->owner;
     const XrXirBlock *block = &f->source->blocks[b];
@@ -5775,6 +5789,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
          * no cancellation lands from a join. */
         bool cancelled = joining && term->immediate == 2;
         if (joining && term->immediate) await.bits = cancelled ? XR_LIR_AWAIT_CANCELLED : XR_LIR_AWAIT_ABANDON;
+        if (joining && !lower_scope_error_literal(c, lower_task_error(c, handle), &await.bits)) return false;
         XrLirEdge failure = {0};
         bool landed = false;
         bool good = lower_value(f, term->args[0], &task);
@@ -6423,6 +6438,10 @@ static bool lower_is_reportable_error_enum(const Lower *c,XrXirType type) {
     return kind==LOWER_ERROR_PLAIN || kind==LOWER_ERROR_STRUCTURED;
 }
 
+static bool lower_is_reportable_error(const Lower *c,XrXirType type) {
+    return lower_is_reportable_error_enum(c,type) || lower_is_error_union(c,type);
+}
+
 static bool lower_is_fieldless_nominal_enum(const Lower *c,XrXirType type) {
     const XrXirCompileContext *context=xr_xir_compile_artifact_context(c->request->closed);
     XrXirTypeDescription description={0};
@@ -6603,6 +6622,7 @@ static bool lower_error_types(Lower *c) {
             XrXirTaskResultType outcome = {0};
             if (op->op == XR_XIR_ENUM_NEW && xr_xir_task_result_type_info(c->source->types, op->type, &outcome) &&
                 !lower_record_error_bound(c, outcome.error)) return false;
+            if (op->op == XR_XIR_SCOPE_BEGIN && !lower_record_error_bound(c, lower_task_error(c, op->type))) return false;
         }
         if (!dynamic) continue;
         for (uint32_t n = 0; n < body->instruction_count; ++n) {

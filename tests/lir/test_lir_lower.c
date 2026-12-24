@@ -2113,21 +2113,28 @@ static void task_scope_raw_ownership(void) {
  * it leaves. A cancelled wait of the body or of its end leaves through a join
  * of its own. */
 static void task_scope_exits(void) {
-    static const struct { const char *text; unsigned joined, abandoned, cancelled; } cases[] = {
-        {"fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", 1, 0, 1},
-        {"fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()", 1, 0, 1},
-        {"fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)", 1, 0, 1},
-        {"fn child(){}\nfn run(){scope{go child();return}}\nrun()", 0, 1, 0},
-        {"fn child(){}\nfn run(flag:bool){scope{go child();if(flag){return}};print(5)}\nrun(true)", 1, 1, 1},
+    static const struct { const char *text; unsigned joined, abandoned, cancelled, described; } cases[] = {
+        {"fn child(){}\nfn run(){scope(isolated){go child()}}\nrun()", 1, 0, 1, 0},
+        {"fn child(){}\nfn run(){scope{defer {print(7)};go child()}}\nrun()", 1, 0, 1, 0},
+        {"fn child(){}\nfn run(flag:bool){scope{if(flag){go child()}}}\nrun(true)", 1, 0, 1, 0},
+        {"fn child(){}\nfn run(){scope{go child();return}}\nrun()", 0, 1, 0, 0},
+        {"fn child(){}\nfn run(flag:bool){scope{go child();if(flag){return}};print(5)}\nrun(true)", 1, 1, 1, 0},
         {"fn child(rx: Receiver<i64>) { rx.recv() }\nfn run(){ const (tx,rx)=Channel<i64>(0); scope {go child(rx);"
-         "for(i in 0..2){_ = tx.send(i+1)};tx.close()} }\nrun()", 1, 0, 1},
+         "for(i in 0..2){_ = tx.send(i+1)};tx.close()} }\nrun()", 1, 0, 1, 0},
         /* The join carries the first member error as the variant's ordinal. */
         {"enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
-         "fn run() throws(Failure){scope{go child()}}\ntry! run()", 1, 0, 1}
+         "fn run() throws(Failure){scope{go child()}}\ntry! run()", 1, 0, 1, 0},
+        /* The ordinal is not all of an error with fields, nor of a union of
+         * the errors of several members, so each join names its description. */
+        {"enum Failure{Bad{code:i64}}\nfn child() throws(Failure){throw Failure.Bad{code:1}}\n"
+         "fn run() throws(Failure){scope{go child()}}\ntry! run()", 1, 0, 1, 2},
+        {"enum Failure{Bad}\nenum Loss{Gone}\nfn child() throws(Failure){throw Failure.Bad}\n"
+         "fn other() throws(Loss){throw Loss.Gone}\n"
+         "fn run() throws(Failure|Loss){scope{go child();go other()}}\ntry! run()", 1, 0, 1, 2}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         XrLirLowered output = lower_text(cases[i].text);
-        unsigned joined = 0, abandoned = 0, cancelled = 0, waits = 0;
+        unsigned joined = 0, abandoned = 0, cancelled = 0, waits = 0, described = 0;
         for (uint32_t f = 0; f < output.module->function_count; ++f) {
             const XrLirFunctionData *body = &output.module->functions[f];
             for (uint32_t b = 0; b < body->block_count; ++b)
@@ -2136,6 +2143,7 @@ static void task_scope_exits(void) {
                     waits += op->op == XR_LIR_SCOPE_WAIT;
                     if (op->op != XR_LIR_SCOPE_JOIN) continue;
                     CHECK(!(op->bits & XR_LIR_AWAIT_LANDED));
+                    described += xr_lir_scope_error_literal(op) != 0;
                     ++*(op->bits & XR_LIR_AWAIT_ABANDON ? &abandoned : op->bits & XR_LIR_AWAIT_CANCELLED ? &cancelled : &joined);
                 }
             if (i != 1 || !joined) continue;
@@ -2157,10 +2165,9 @@ static void task_scope_exits(void) {
         if (joined != cases[i].joined || abandoned != cases[i].abandoned || cancelled < cases[i].cancelled)
             fprintf(stderr, "task scope %zu: %u joined, %u abandoned, %u cancelled\n", i, joined, abandoned, cancelled);
         CHECK(joined == cases[i].joined && abandoned == cases[i].abandoned && cancelled >= cases[i].cancelled);
+        CHECK(described >= cases[i].described && (cases[i].described || !described));
         xr_lir_lowered_free(&output);
     }
-    rejected("enum Failure{Bad{code:i64}}\nfn child() throws(Failure){throw Failure.Bad{code:1}}\n"
-        "fn run() throws(Failure){scope{go child()}}\ntry! run()", "task scope whose error carries fields");
 }
 
 /* Whether the block of this instruction has a way out for a cancelled wait. */

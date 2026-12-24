@@ -296,8 +296,8 @@ static void find_places(DumpTypes *types) {
     }
 }
 
-/* The compiler keeps the error of a task result as any error, and the enum it
- * is beside it. */
+/* The compiler keeps the error of a task result as any error, and the enum or
+ * the set of enums it is beside it. */
 static bool is_erased(const DumpTypes *types, XrHirId id, XrXirType known, XrHirTypeId found) {
     const XrHirTreeView *view = types->program->view;
     const XrHirNode *node = &view->nodes[id - 1];
@@ -305,7 +305,7 @@ static bool is_erased(const DumpTypes *types, XrHirId id, XrXirType known, XrHir
         id = view->definitions[node->data - 1].node;
     const XrXirTypeNode *own = xr_xir_type_node(view->pool, xr_hir_type_of(found));
     return id && types->roles[id] == DUMP_ROLE_ERASED && known == XR_XIR_ERROR && own &&
-        own->kind == XR_XIR_TYPE_NOMINAL;
+        (own->kind == XR_XIR_TYPE_NOMINAL || own->kind == XR_XIR_TYPE_UNION);
 }
 
 /* An expression over one without a type is not the first to wait. */

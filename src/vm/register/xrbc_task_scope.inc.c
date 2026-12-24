@@ -38,13 +38,15 @@ static XrtManagedStatus rbc_scope_begin(XrRbcStack *stack, uint32_t slot, uint32
     return XRT_MANAGED_OK;
 }
 /* A scoped spawn names its group in the SCOPE_MEMBER word right after it and
- * consumes that word, so the child is a member of the group from birth. */
+ * consumes that word, so the child is a member of the group from birth. The
+ * word also places the member's enum without fields in the group's union. */
 static bool rbc_spawn_group(const XrRbcStack *stack, const XrRbcFunction *function, size_t pc,
     RbcTaskGroup **group) {
     *group = NULL;
     if (pc >= function->code_count || xr_rbc_word_op(function->code[pc]) != XR_RBC_SCOPE_MEMBER) return true;
     RbcTaskGroup *open = stack->group;
     if (!open || open->depth != stack->depth || open->slot != ((function->code[pc] >> 8) & 255u)) return false;
+    xrt_native_scope_member_error(open->handle, function->code[pc] >> 24);
     *group = open;
     return true;
 }
@@ -65,8 +67,8 @@ static bool rbc_scope_drained(XrRbcStack *stack, XrtScopeExit exit, uint32_t sou
 }
 /* Ends the innermost group; any exit but the normal one cancels the members
  * first. False waits for them. The failure of a finished group stays pending.
- * A group whose members may throw reports their first business error in
- * *error, as variant ordinal plus one, or zero. */
+ * *error, for a group whose members may throw, tells whether one returned a
+ * business error. It stays in the group, which the next access ends. */
 static bool rbc_scope_join(XrRbcStack *stack, XrRbcScopeExit exit, uint32_t source, uint64_t *error) {
     XrtTaskResult result = {0};
     if (!rbc_scope_drained(stack, exit == XR_RBC_EXIT_CANCELLED ? XRT_SCOPE_PARENT_CANCEL :
@@ -78,11 +80,11 @@ static bool rbc_scope_join(XrRbcStack *stack, XrRbcScopeExit exit, uint32_t sour
     /* The cancellation goes on outwards and the group is gone, unless the
      * group itself sent it after a member's error, which is then reported. */
     if (exit == XR_RBC_EXIT_CANCELLED && xrt_native_scope_unwinds(handle)) return true;
-    if (result.kind == XRT_TASK_ERROR && !result.failure) {
-        if (!error || result.value < 0 || result.value == INT64_MAX)
-            xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        *error = (uint64_t)result.value + 1u;
-        result = (XrtTaskResult){.kind=XRT_TASK_VALUE};
+    if (result.kind == XRT_TASK_ERROR && xrt_native_task_error_taken(result).kind != XRT_TASK_ERROR) {
+        if (!error) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
+        stack->failed_group = handle;
+        *error = 1;
+        return true;
     }
     (void)xrt_native_scope_finish_status(handle, result, source);
     return true;
