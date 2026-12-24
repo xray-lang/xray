@@ -88,6 +88,14 @@ XR_FUNC bool xr_lir_timeout_union(const XrLirModule *m,XrLirType type,uint32_t *
     return true;
 }
 
+XR_FUNC bool xr_lir_timeout_value(const XrLirModule *m, const XrLirInstructionView *v) {
+    XrLirTypeView shape = {0};
+    const XrLirRecordField *fields = NULL;
+    uint32_t count = 0;
+    return xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_TUPLE &&
+        xr_lir_aggregate_fields(m, v->type, &fields, &count) == XR_LIR_OK && count == 2 &&
+        fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
+}
 XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, uint32_t *business_arm) {
     const XrLirInstructionView *spawn=xr_lir_internal_value_definition(f,v->operands[0]);
@@ -357,19 +365,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_atomic_read_order(v->bits) && xr_lir_atomic_handle(a) && v->type == xr_lir_atomic_payload(a);
         case XR_LIR_ATOMIC_STORE:
             return xr_atomic_write_order(v->bits) && xr_lir_atomic_handle(a) && b == xr_lir_atomic_payload(a) && v->type == XR_LIR_UNIT;
-        case XR_LIR_TASK_TIMEOUT_UNIT: return a == XR_LIR_TASK_UNIT && b == XR_LIR_I64 && v->type == XR_LIR_I1;
-        case XR_LIR_TASK_TIMEOUT_ERROR:
-            return a == XR_LIR_TASK_UNIT && b == XR_LIR_I64 && !v->bits &&
-                xr_lir_typed_timeout_shape(m,f,v,NULL);
-        case XR_LIR_TASK_TIMEOUT_I64: {
-            XrLirTypeView shape = {0};
-            const XrLirRecordField *fields = NULL;
-            uint32_t count = 0;
-            return a == XR_LIR_TASK_I64 && b == XR_LIR_I64 &&
-                xr_lir_type_view(m,v->type,&shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_TUPLE &&
-                xr_lir_aggregate_fields(m,v->type,&fields,&count) == XR_LIR_OK && count == 2 &&
-                fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
-        }
+        case XR_LIR_TASK_TIMEOUT:
+            return b == XR_LIR_I64 && !v->bits && (a == XR_LIR_TASK_I64 ? xr_lir_timeout_value(m, v) :
+                a == XR_LIR_TASK_UNIT && (v->type == XR_LIR_I1 || xr_lir_typed_timeout_shape(m, f, v, NULL)));
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_RECV_OR:
             return xr_lir_channel_scalar(b) && xr_lir_channel_element(m, a, false) == b && v->type == b;
@@ -1200,7 +1198,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v->operands[a]);
         if (f->values[v->operands[a] - 1].type == XR_LIR_TASK_GROUP &&
             (!definition || definition->op != XR_LIR_SCOPE_BEGIN || a ||
-             (v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_JOIN))) goto invalid;
+             (v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_WAIT && v->op != XR_LIR_SCOPE_JOIN))) goto invalid;
     }
     for (uint32_t e = 0; e < v->edge_count; ++e)
         for (uint32_t a = 0; a < v->edges[e].argument_count; ++a) {
@@ -1353,6 +1351,10 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_SCOPE_BEGIN) {
         if (v->type != XR_LIR_TASK_GROUP || v->bits) goto invalid;
+        return XR_LIR_OK;
+    }
+    if (v->op == XR_LIR_SCOPE_WAIT) {
+        if (v->type != XR_LIR_UNIT || f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP || v->bits) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_SCOPE_JOIN) {
@@ -1994,7 +1996,8 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 bool typed = xr_lir_internal_task_error(m, f, id + 1) != 0;
                 if (typed && v->op != XR_LIR_CALL && v->op != XR_LIR_GO && v->op != XR_LIR_TASK_AWAIT &&
                     v->op != XR_LIR_TASK_WAIT_RESULT && v->op != XR_LIR_TASK_POLL &&
-                    v->op != XR_LIR_TASK_TIMEOUT_ERROR && v->op != XR_LIR_TASK_CANCEL && !release)
+                    !(xr_lir_task_timeout(v->op) && xr_lir_typed_timeout_shape(m, f, v, NULL)) &&
+                    v->op != XR_LIR_TASK_CANCEL && !release)
                     error = "typed task requires its verified error receiver";
                 if (!(live[bit / 8] & mask) || (v->op != XR_LIR_TASK_AWAIT &&
                     !xr_lir_task_timeout(v->op) && v->op != XR_LIR_THREAD_JOIN && v->op != XR_LIR_THREAD_DONE &&

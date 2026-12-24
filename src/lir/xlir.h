@@ -182,10 +182,10 @@ enum {
 };
 /* A TASK_AWAIT or TASK_WAIT_RESULT marked LANDED, in a recovered function,
  * lands its failure on one more edge after its ordinary ones, whose target
- * receives the status first. A SCOPE_JOIN
- * never lands: a request that arrives while a group is joined is delivered
- * at the next wait after it. One marked ABANDON cancels the members that still run before it waits. One
- * marked CANCELLED does the same for the cancellation set aside before it,
+ * receives the status first. A SCOPE_JOIN never lands: a request that arrives
+ * while a group is joined is delivered at the next wait after it. A plain one
+ * takes the group that a SCOPE_WAIT has drained. One marked ABANDON cancels the
+ * members that still run before it waits. One marked CANCELLED does the same for the cancellation set aside before it,
  * which goes on over the first edge. The second edge, of a group whose members
  * throw, is taken when the group itself had cancelled the member its body
  * waited for: that cancellation ends here and the group's error leaves. */
@@ -392,7 +392,7 @@ typedef struct XrLirInstructionView {
 } XrLirInstructionView;
 
 static inline bool xr_lir_task_timeout(XrLirOp op) {
-    return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
+    return op == XR_LIR_TASK_TIMEOUT;
 }
 
 /* The operand types PRINT formats itself. Every other printable value is

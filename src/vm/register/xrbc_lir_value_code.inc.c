@@ -769,9 +769,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_TASK_POLL;
         if (i->bits && !rbc_lir_error_row(c, (XrLirType)i->bits, &access.index)) return false;
         break;
-    case XR_LIR_TASK_TIMEOUT_I64: access.operation=XR_RBC_VALUE_TASK_TIMEOUT_I64; break;
-    case XR_LIR_TASK_TIMEOUT_ERROR:
-        access.operation=XR_RBC_VALUE_TASK_TIMEOUT_ERROR;
+    case XR_LIR_TASK_TIMEOUT:
+        if (i->type == XR_LIR_I1) return true; /* A register holds that result. */
+        access.operation = XR_RBC_VALUE_TASK_TIMEOUT_I64;
+        if (xr_lir_timeout_value(c->input, i)) break;
+        access.operation = XR_RBC_VALUE_TASK_TIMEOUT_ERROR;
         if (!xr_lir_typed_timeout_shape(c->input,&c->input->functions[c->function.id-1],i,&access.index)) return false;
         break;
     case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;

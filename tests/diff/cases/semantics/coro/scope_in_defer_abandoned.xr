@@ -1,0 +1,37 @@
+// A cancelled job ends the scope of the cleanup that awaits it.
+import time
+
+fn endless() { time.sleep(5000) }
+fn member() {
+    defer { print("member cleaned") }
+    time.sleep(5000)
+}
+
+fn owner(other: Task<(), Never>, ready: Sender<i64>) {
+    defer { print("outer cleanup") }
+    defer {
+        defer { print("inner cleanup") }
+        scope {
+            go member()
+            time.sleep(5)
+            _ = ready.trySend(1)
+            await other
+        }
+        print("not reached")
+    }
+    print("body")
+}
+
+fn example() {
+    const (ready, started) = Channel<i64>(1)
+    var other = go endless()
+    var job = go owner(other, ready)
+    _ = started.recv()
+    time.sleep(5)
+    other.cancel()
+    match (job.awaitResult()) {
+        TaskResult.Cancelled => { print("cancelled") },
+        _ => { print("finished") },
+    }
+}
+example()

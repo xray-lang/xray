@@ -1,0 +1,38 @@
+// A cleanup can open a scope of its own, on every way out of its block.
+import time
+
+enum Broken { Now }
+fn step(name: string) { time.sleep(5); print(name) }
+fn failing() throws(Broken) { throw Broken.Now }
+fn endless() { time.sleep(5000) }
+
+fn plain() {
+    defer {
+        scope { go step("member"); go step("member") }
+        print("cleaned")
+    }
+    print("body")
+}
+fn fails() {
+    defer {
+        try { scope { go step("x"); go failing() } } catch (e) { print("caught", e) }
+        print("cleaned too")
+    }
+    print("second body")
+}
+fn stopped(started: Sender<i64>) {
+    defer {
+        scope { go step("late") }
+        print("cleaned late")
+    }
+    _ = started.trySend(1)
+    time.sleep(5000)
+}
+plain()
+fails()
+const (ready, started) = Channel<i64>(1)
+var job = go stopped(ready)
+_ = started.recv()
+job.cancel()
+_ = job.awaitResult()
+print("end")

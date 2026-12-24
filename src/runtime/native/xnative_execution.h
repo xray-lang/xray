@@ -93,7 +93,6 @@ XR_FUNC void xrt_execution_replaced_error_enter(const struct XrtValueImage *,
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
-    struct XrtTask *cancel_scope;
 } XrtValueFailure;
 /* What a listed task was doing: waiting in one of the first six ways, queued
  * to run, running guest code, or inside a foreign call. A deadlock lists
@@ -170,11 +169,7 @@ XR_FUNC XR_NORET void xrt_fatal_value(XrtExec *, XrtValueFailure);
 static XR_NORET inline void xrt_fatal_status(XrtExec *exec, XrXirValueStatus status, uint32_t source_id) {
     xrt_fatal_value(exec, (XrtValueFailure){.status=status,.source_id=source_id});
 }
-/* A cancellation may also carry a scope or a directory cleanup witness. */
-XR_FUNC XrtStatus xrt_fail_cancel_value(XrtExec *, XrtValueFailure);
-static inline XrtStatus xrt_fail_cancel(XrtExec *exec, uint32_t source_id) {
-    return xrt_fail_cancel_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,.source_id=source_id});
-}
+XR_FUNC XrtStatus xrt_fail_cancel(XrtExec *, uint32_t source_id);
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */

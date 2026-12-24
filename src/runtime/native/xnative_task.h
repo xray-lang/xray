@@ -129,6 +129,8 @@ struct XrtScheduler {
     uint64_t suspensions;
     uint64_t main_thread;
     bool disposing, root_cancel_mask, root_woken;
+    /* As XrtTask.unwinds, for the root and the task that continues it. */
+    _Atomic(uint16_t) root_unwinds;
     /* The program allows its root to continue on any worker. */
     bool root_roams;
     /* The test runner owns this report through the last worker join. */

@@ -8,9 +8,9 @@
  *
  * KEY CONCEPT:
  *   Every way out of a scope joins its members. The body's end, an exit and an
- *   error each have their own join, and a cancelled wait enters one more. A
- *   cancellation ends none of these joins, so it enters nothing where the body
- *   has no wait of its own.
+ *   error each have their own join, and a cancelled wait enters one more. The
+ *   join at the body's end is itself such a wait. A cancellation ends none of
+ *   the others.
  */
 typedef struct SourceScopeScan {SourceContext *ctx;uint32_t count,depth;} SourceScopeScan;
 static bool source_scope_member(SourceNode *node,void *pointer) {
@@ -49,8 +49,11 @@ typedef enum SourceScopeJoin {
  * open. A join that completes has drained the group, whichever way it ends. */
 static bool source_scope_join(SourceContext *ctx,SourceNode *node,const SourceTaskScope *scope,SourceScopeJoin kind) {
     SourceFunction *body=ctx->bodies+ctx->function;
-    body->frontier=scope->outer;
+    /* A cancellation leaves a wait at the end of the body the way it leaves the
+     * others in the scope. */
+    body->frontier=kind==SOURCE_SCOPE_COMPLETE?scope->frontier:scope->outer;
     if(!begin_block(ctx))return false;
+    body->frontier=scope->outer;
     uint32_t error=body->block_count,origin=body->count;
     if(error==UINT32_MAX)return source_fail(ctx,node,XR_XIR_OVERFLOW,"scope continuation overflow");
     SourceErrorContext *saved=body->error_context;body->error_context=scope->error_context;
@@ -59,7 +62,7 @@ static bool source_scope_join(SourceContext *ctx,SourceNode *node,const SourceTa
         {scope->group.id},{error+1,error},kind,{0}},NULL)&&begin_block(ctx);
     ok=ok&&source_recipe_append(ctx,(XrXirInstruction){XR_XIR_INVOKE_ERROR,XR_XIR_ERROR,{0},{0},origin,{0}},&caught);
     if(ok)ok=body->error_context?(source_error_edge(ctx,caught)&&source_handler_site(ctx,origin,caught.id)):
-        source_recipe_append(ctx,(XrXirInstruction){XR_XIR_THROW,XR_XIR_UNIT,{caught.id},{0},0,{0}},NULL);
+        source_error_leaves(ctx,caught);
     if(ok)body->recipes[origin].instruction.targets[0]=body->block_count;
     ok=ok&&begin_block(ctx);
     body->error_context=saved;return ok;
@@ -83,15 +86,16 @@ static bool source_scope_waits(const SourceContext *ctx,const SourceFunction *bo
         if(xr_xir_instruction_may_cancel(&body->recipes[i].instruction))return true;
     return false;
 }
-/* The join that a cancelled wait of the scope enters. A member that failed is
- * the reason for the cancellation, and then its error leaves the scope like any
- * other member error. Without one the task itself was cancelled: the expansion
- * leads the last block to the cleanup around the scope. */
-static bool source_scope_unwind(SourceContext *ctx,SourceNode *node,const SourceTaskScope *scope) {
+/* The join that a cancelled wait of the scope enters. The wait at the end of
+ * the body is one, so it is there whenever the body can reach that end. A
+ * member that failed before is the reason the scope ends, and its error leaves
+ * the scope like any other member error. Without one the cancellation goes on:
+ * the expansion leads the last block to the cleanup around the scope. */
+static bool source_scope_unwind(SourceContext *ctx,SourceNode *node,const SourceTaskScope *scope,bool completes) {
     SourceFunction *body=ctx->bodies+ctx->function;
     SourceCleanup *cleanup=source_cleanup_at(body,scope->frontier);
     if(!cleanup)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"scope has no cleanup");
-    if(!source_scope_waits(ctx,body,cleanup))return true;
+    if(!completes&&!source_scope_waits(ctx,body,cleanup))return true;
     cleanup->unwind_join=body->block_count;
     if(!source_scope_join(ctx,node,scope,SOURCE_SCOPE_UNWIND))return false;
     cleanup->unwind_jump=body->count;
@@ -100,7 +104,7 @@ static bool source_scope_unwind(SourceContext *ctx,SourceNode *node,const Source
 }
 static bool source_task_scope(SourceContext *ctx,SourceNode *node) {
     SourceScopeBlockForm scope = source_scope_block_form(ctx, node);SourceFunction *body=ctx->bodies+ctx->function;
-    if(!scope.body||!source_is_block(scope.body)||body->cleanup_depth||
+    if(!scope.body||!source_is_block(scope.body)||
         (scope.scope_mode!=XR_SOURCE_SCOPE_NORMAL&&scope.scope_mode!=XR_SOURCE_SCOPE_ISOLATED))
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"scope requires a real lexical block and supported mode");
     SourceScopeScan scan={ctx,0,0};if(!source_scope_member(scope.body,&scan))return false;
@@ -137,7 +141,7 @@ static bool source_task_scope(SourceContext *ctx,SourceNode *node) {
         bool returned=ctx->returned;
         uint32_t end=body->count;
         ctx->task_scope=&group;
-        ok=(returned||source_leave(ctx,body->block_count,group.frontier))&&source_scope_unwind(ctx,node,&group);
+        ok=(returned||source_leave(ctx,body->block_count,group.frontier))&&source_scope_unwind(ctx,node,&group,!returned);
         if(ok&&!returned) {
             body->recipes[end].instruction.targets[0]=body->block_count;
             ok=source_scope_join(ctx,node,&group,SOURCE_SCOPE_COMPLETE);

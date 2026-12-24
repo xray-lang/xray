@@ -2032,6 +2032,13 @@ static bool lower_deadline_check(LowerFunction *f, uint32_t b) {
     XrLirInstruction check = {.op=XR_LIR_TEST_DEADLINE,.type=XR_LIR_UNIT,.source=lower_source(f->owner)};
     return lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &check)) && lower_fail_edge(f, b, 0);
 }
+static bool lower_scope_wait(LowerFunction *f, uint32_t b, uint32_t scope) {
+    XrLirValue group = {0};
+    XrLirInstruction wait = {.op=XR_LIR_SCOPE_WAIT,.type=XR_LIR_UNIT,.operands=&group,.operand_count=1,
+        .source=lower_source(f->owner)};
+    return lower_value(f, scope, &group) &&
+        lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &wait)) && lower_fail_edge(f, b, 0);
+}
 /* Managed operands admitted to checked calls borrow their caller owner,
  * which the selected edges move or retire. */
 static bool lower_invoke_owner_parameter(const Lower *c, XrXirType type) {
@@ -5713,8 +5720,7 @@ static bool lower_timeout_terminator(LowerFunction *f, uint32_t b, const XrXirIn
         const XrLirRecordField fields[] = {{.type=typed ? bound : XR_LIR_I64},{.type=XR_LIR_I1}};
         if (!lower_build(c,xr_lir_tuple_type(c->module,fields,2,&result))) return false;
     }
-    XrLirInstruction probe = {.op=typed ? XR_LIR_TASK_TIMEOUT_ERROR :
-        scalar ? XR_LIR_TASK_TIMEOUT_I64 : XR_LIR_TASK_TIMEOUT_UNIT,.type=result,.source=site,
+    XrLirInstruction probe = {.op=XR_LIR_TASK_TIMEOUT,.type=result,.source=site,
         .operands=operands,.operand_count=2};
     XrLirInstruction branch = {.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,.source=site,
         .operands=&expired,.operand_count=1,.edge_count=2};
@@ -5757,13 +5763,16 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
     if (f->deadline_checks && f->deadline_checks[b] && !lower_deadline_check(f, b)) return false;
     if (term->op == XR_XIR_TASK_AWAIT || term->op == XR_XIR_TASK_AWAIT_RESULT || term->op == XR_XIR_SCOPE_JOIN) {
         bool joining = term->op == XR_XIR_SCOPE_JOIN;
+        /* A body that ends waits for its members where a cancellation can
+         * still arrive. Once they are done the join only takes the group. */
+        if (joining && !term->immediate && !lower_scope_wait(f, b, term->args[0])) return false;
         XrLirValue task = {0};
         XrXirType handle = xr_xir_operand_type(f->source, term->args[0]);
         XrLirInstruction await = {.op = lower_terminator_op(term->op),
             .type = joining || term->op == XR_XIR_TASK_AWAIT_RESULT ? XR_LIR_UNIT : lower_type(c, xr_xir_task_element(c->source->types, handle)), .source = lower_source(c),
             .operands = &task, .operand_count = 1, .edge_count = lower_edge_count(c, f->source, term)};
-        /* A cancellation that unwinds through a group joins it as well. No
-         * join is a wait that a cancellation could land from. */
+        /* A cancellation that unwinds through a group joins it as well, and
+         * no cancellation lands from a join. */
         bool cancelled = joining && term->immediate == 2;
         if (joining && term->immediate) await.bits = cancelled ? XR_LIR_AWAIT_CANCELLED : XR_LIR_AWAIT_ABANDON;
         XrLirEdge failure = {0};

@@ -190,7 +190,7 @@ var outcome = t.awaitResult()
 
 跨 Task 发布和重复观察要求 T、E 可复制且 Sendable；仅把绑定设为只读不满足这个要求。任务保留其终态，每个观察者取得独立逻辑快照；值复制与身份引用各遵守其拥有规则，不能借用已退出的执行器帧。
 
-**取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep 和 IO。被取消的任务执行 `defer` 并展开，`catch` 不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
+**取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep、IO 和 `scope` 末尾对成员的等待（§10.7）。被取消的任务执行 `defer` 并展开，`catch` 不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
 
 `Task.checkpoint()` 是供长计算使用的挂起点，不能在 `nosuspend` 函数中调用。有待处理的取消请求时，它从原请求位置开始取消展开，即使这次并未让出；否则，只有当前任务已连续运行较长时间才让出执行权，其余情况立即返回。让出的时机属于实现。
 
@@ -385,7 +385,11 @@ main()
 
 完整类型及操作族的当前实现资格见 §17。
 
-scope 自身引起的子任务取消不算失败，独立取消的成员也不被包装成业务错误或汇总项。父任务已在合法挂起检查点进入取消展开时，scope 取消并等待子任务，然后继续不可捕获的父取消；成员失败仅作次级诊断。单纯取消请求不直接改变帧、恢复位置或终态。默认 scope 因成员失败而取消其余成员后，主体若在等待其中某个成员时进入取消展开（§10.3），展开止于 scope 边界：scope 照常取消并 drain 其余成员，再按上表传播首个失败；这次取消不越过 scope 向外传播。scope 的隐式等待不引入取消展开。cleanup 逃逸 panic 始终遵守 §8.2.5 的终止规则。需要结果时保留句柄逐个等待或使用 §10.3 的库函数。scope 外的 `go` 是独立任务。
+scope 自身引起的子任务取消不算失败，独立取消的成员也不被包装成业务错误或汇总项。主体正常结束后对成员的等待是挂起点：开始等待时检查取消请求，等待期间也能被取消唤醒。父任务在这里或在主体内进入取消展开时，scope 取消并等待全部成员，然后继续不可捕获的父取消；此后出现的成员失败仅作次级诊断。单纯取消请求不直接改变帧、恢复位置或终态。
+
+默认 scope 以最先确定的退出原因为准。成员失败先被记录时，之后到达主体或等待处的取消展开止于 scope 边界，不论它来自被 scope 取消的兄弟成员、别的已取消任务（§10.3）还是对父任务的请求：scope 照常取消并 drain 其余成员，再按上表传播首个失败。对父任务的请求仍然有效，在 scope 之后的下一个挂起点生效。
+
+因错误、`return`、`break`、`continue` 或取消离开主体时的等待属于清理，屏蔽取消；`defer` 中的 scope 同样等到成员结束。cleanup 逃逸 panic 始终遵守 §8.2.5 的终止规则。需要结果时保留句柄逐个等待或使用 §10.3 的库函数。scope 外的 `go` 是独立任务。
 
 ### 10.8 `move` — 所有权转移
 
@@ -832,7 +836,7 @@ var outcome = t.awaitResult()
 
 Task publication and repeated observation require copyable, Sendable T and E. The task retains its terminal outcome, and each observer receives an independent logical snapshot. Value copies and identity references follow their ownership rules without borrowing a retired executor frame.
 
-**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep and IO. A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
+**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep, IO and the wait for the members at the end of a `scope` (§10.7). A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
 
 `Task.checkpoint()` is a suspension point for long computations and cannot be called in a `nosuspend` function. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
 
@@ -1027,7 +1031,13 @@ main()
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
-Scope-induced child cancellation is not a failure, and independently cancelled members are not wrapped as business errors or aggregate items. Once the parent enters cancellation unwinding at a legal suspension checkpoint, scope cancels and drains members, then continues uncatchable parent cancellation; member failures are secondary diagnostics. A cancellation request alone does not mutate frames, resume positions or terminal state. After a default scope cancels its remaining members because one member failed, a body that enters cancellation unwinding while waiting on one of those members (§10.3) unwinds only to the scope boundary: the scope still cancels and drains the remaining members and then propagates the first failure under the table above; that cancellation never propagates past the scope. Implicit scope waiting starts no cancellation unwinding. Panic escaping cleanup always follows the terminal rule in §8.2.5. Keep handles for individual waits or use §10.3 library functions when values are needed. A `go` outside a scope starts an independent task.
+Scope-induced child cancellation is not a failure, and independently cancelled members are not wrapped as business errors or aggregate items. The wait for the members after a body completes normally is a suspension point: it checks for a cancellation request before it begins, and a cancellation can end it while it lasts. When the parent enters cancellation unwinding there or in the body, the scope cancels and drains all members and then continues the uncatchable parent cancellation; a member failure that appears after that is a secondary diagnostic. A cancellation request alone does not mutate frames, resume positions or terminal state.
+
+A default scope ends for the reason that was established first. Once a member failure is recorded, cancellation unwinding that then reaches the body or the wait goes no further than the scope boundary, whether it came from a sibling that the scope cancelled, from another cancelled task (§10.3) or from a request to the parent: the scope still cancels and drains the remaining members and then propagates the first failure under the table above. A request to the parent stays in force and takes effect at the next suspension point after the scope.
+
+The wait on leaving the body through an error, `return`, `break`, `continue` or a cancellation is cleanup and is shielded from cancellation. A scope inside a `defer` also waits until its members have ended.
+
+Panic escaping cleanup always follows the terminal rule in §8.2.5. Keep handles for individual waits or use §10.3 library functions when values are needed. A `go` outside a scope starts an independent task.
 
 ### 10.8 `move` — Ownership Transfer
 

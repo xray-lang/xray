@@ -6,7 +6,7 @@
 typedef struct ScopeWorker {
     XrtTaskHandle input, cleanup;
     unsigned starts, resumes, cleanups, drops;
-    bool masked, panic;
+    bool masked, panic, fails;
     XrtTaskResult cancellation;
 } ScopeWorker;
 
@@ -56,8 +56,9 @@ static XrtTaskHandle scope_worker_spawn(XrtScheduler *s, XrtTaskScope *scope, Sc
  * a second member can finish or the parent can observe the join. */
 static XrtTaskStep scope_raise_after_cancel(void *memory, XrtTaskResult input) {
     ScopeWorker *worker = memory;
-    CHECK(input.kind == XRT_TASK_CANCELLED && input.cancel_scope);
+    CHECK(input.kind == XRT_TASK_CANCELLED);
     if (worker->panic) xrt_fatal_typed(xrt_exec_current(), 421,1);
+    if (worker->fails) input = (XrtTaskResult){.kind=XRT_TASK_ERROR,.value=457,.source_id=1};
     return (XrtTaskStep){.result=input};
 }
 static XrtTaskStep scope_wait_to_raise(void *memory, uint32_t id, const int64_t *args, uint32_t count) {
@@ -180,15 +181,18 @@ static void scope_open_oom(XrtScheduler *scheduler, size_t allowed) {
     (void)xrt_native_scope_open_reserved(sizeof(int64_t),1);
 }
 
-/* Waits for a join as compiled code does, without leaving the root's step. */
-static XrtTaskResult scope_join(XrtScheduler *s, XrtTaskScope *scope, XrtScopeExit reason) {
-    void *frame = NULL;
+/* Waits for a join as compiled code does, without leaving the root's step.
+ * FRAME is what an earlier poll of the scope took. */
+static XrtTaskResult scope_join_from(XrtScheduler *s, XrtTaskScope *scope, XrtScopeExit reason, void *frame) {
     XrtTaskResult result = {0};
     XrtTaskHandle join = xrt_native_scope_poll(scope,reason,&frame,&result,1);
-    CHECK(!join == !frame);
+    CHECK(!join || frame);
     if (join) CHECK(xrt_sched_await(s,join,&result) == XRT_MANAGED_OK);
     xrt_native_task_frame_free(frame);
     return result;
+}
+static XrtTaskResult scope_join(XrtScheduler *s, XrtTaskScope *scope, XrtScopeExit reason) {
+    return scope_join_from(s,scope,reason,NULL);
 }
 static XrtTaskHandle scope_parked_member(XrtScheduler *s, XrtTaskScope *scope, ScopeWorker *worker) {
     XrtTaskHandle member = 0;
@@ -199,6 +203,15 @@ static XrtTaskHandle scope_parked_member(XrtScheduler *s, XrtTaskScope *scope, S
 }
 static bool scope_cancelled(XrtScheduler *s, XrtTaskHandle member, XrtTaskResult *result) {
     return xrt_sched_await(s,member,result) == XRT_MANAGED_OK && result->kind == XRT_TASK_CANCELLED;
+}
+
+/* Reaches the end of the body and polls the join as compiled code does. */
+static void *scope_wait_begins(XrtScheduler *s, XrtTaskScope *scope, bool ready) {
+    void *frame = NULL;
+    XrtTaskResult result = {0};
+    XrtTaskHandle join = xrt_native_scope_poll(scope,XRT_SCOPE_NORMAL,&frame,&result,1);
+    CHECK(!join == ready && !frame == ready && !xrt_sched_cancel_masked(s));
+    return frame;
 }
 
 static void scope_exits(void *unused) {
@@ -216,7 +229,7 @@ static void scope_exits(void *unused) {
     CHECK(result.kind == XRT_TASK_VALUE && worker.drops == 1);
     CHECK(!xrt_native_task_mask_cleanup());
     CHECK(xrt_native_scope_finish_status(scope,result,1) == XRT_STATUS_OK && !xrt_native_task_cancel_masked());
-    CHECK(scope_cancelled(s,member,&result) && result.cancel_scope);
+    CHECK(scope_cancelled(s,member,&result));
     xrt_native_task_release(member,1);
     xrt_native_task_release(worker.input,1);
     CHECK(!xrt_sched_live(s) && !s->scopes);
@@ -231,11 +244,10 @@ static void scope_exits(void *unused) {
     XrtTaskHandle nested_member = scope_parked_member(s,inner,&nested);
     xrt_native_task_release(xrt_native_scope_submit(scope,error,NULL,NULL,0,1),1);
     CHECK(scope_cancelled(s,member,&result));
-    XrtTaskHandle issuer = result.cancel_scope;
-    CHECK(issuer && xrt_native_task_result_status(result,1) == XRT_STATUS_CANCEL && xrt_unwind_begin(exec));
+    CHECK(xrt_native_task_result_status(result,1) == XRT_STATUS_CANCEL && xrt_unwind_begin(exec));
     CHECK(!nested.drops && scope_join(s,inner,XRT_SCOPE_PARENT_CANCEL).kind == XRT_TASK_CANCELLED && nested.drops == 1);
     CHECK(xrt_native_scope_unwinds(inner) && exec->unwinding && exec->status == XRT_STATUS_OK);
-    CHECK(scope_cancelled(s,nested_member,&result) && result.cancel_scope && result.cancel_scope != issuer);
+    CHECK(scope_cancelled(s,nested_member,&result));
     result = scope_join(s,scope,XRT_SCOPE_PARENT_CANCEL);
     CHECK(result.kind == XRT_TASK_ERROR && result.value == 456);
     CHECK(!xrt_native_scope_unwinds(scope) && !exec->unwinding);
@@ -246,20 +258,51 @@ static void scope_exits(void *unused) {
     xrt_native_task_release(nested.input,1);
     CHECK(!xrt_sched_live(s) && !s->scopes);
 
-    /* Any other cancellation goes on outwards and drops a member's error. */
-    scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
-    xrt_native_task_release(xrt_native_scope_submit(scope,error,NULL,NULL,0,1),1);
-    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
-    CHECK(xrt_fail_cancel(exec,1) == XRT_STATUS_CANCEL && xrt_unwind_begin(exec));
-    CHECK(scope_join(s,scope,XRT_SCOPE_PARENT_CANCEL).kind == XRT_TASK_CANCELLED);
-    CHECK(xrt_native_scope_unwinds(scope) && exec->status == XRT_STATUS_OK);
-    xrt_unwind_end(exec);
-    XrtExecutionFailure pending = {0};
-    CHECK(exec->status == XRT_STATUS_CANCEL && !exec->unwinding);
-    xrt_exec_take(exec,&pending);
-    CHECK(pending.kind == XRT_FAILURE_VALUE && pending.detail.value.source_id == 1 && !pending.detail.value.cancel_scope);
-    xrt_execution_failure_drop(&pending);
-    CHECK(!xrt_sched_live(s) && !s->scopes);
+    /* A cancellation that comes before any error goes on outwards. An error
+     * that a member ends with on being stopped does not replace it. The wait
+     * at the end of the body may have begun, and may even be over. */
+    for (unsigned n = 0; n < 3; ++n) {
+        scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
+        worker = (ScopeWorker){.fails=true};
+        member = n < 2 ? scope_parked_member(s,scope,&worker) : 0;
+        void *frame = n ? scope_wait_begins(s,scope,n == 2) : NULL;
+        CHECK(xrt_fail_cancel(exec,1) == XRT_STATUS_CANCEL && xrt_unwind_begin(exec));
+        CHECK(scope_join_from(s,scope,XRT_SCOPE_PARENT_CANCEL,frame).kind == (n == 2 ? XRT_TASK_VALUE : XRT_TASK_CANCELLED));
+        CHECK(xrt_native_scope_unwinds(scope) && exec->status == XRT_STATUS_OK);
+        xrt_unwind_end(exec);
+        XrtExecutionFailure pending = {0};
+        CHECK(exec->status == XRT_STATUS_CANCEL && !exec->unwinding);
+        xrt_exec_take(exec,&pending);
+        CHECK(pending.kind == XRT_FAILURE_VALUE && pending.detail.value.source_id == 1);
+        xrt_execution_failure_drop(&pending);
+        if (member) {
+            CHECK(xrt_sched_await(s,member,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_ERROR);
+            CHECK(worker.drops == 1);
+            xrt_native_task_release(member,1);
+            xrt_native_task_release(worker.input,1);
+        }
+        CHECK(!xrt_sched_live(s) && !s->scopes);
+    }
+
+    /* An error that came first is the reason the scope ends, even when the
+     * cancellation then arrives in the body or in the wait at its end. */
+    for (unsigned n = 0; n < 3; ++n) {
+        scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
+        worker = (ScopeWorker){0};
+        member = scope_parked_member(s,scope,&worker);
+        xrt_native_task_release(xrt_native_scope_submit(scope,error,NULL,NULL,0,1),1);
+        void *frame = n == 2 ? scope_wait_begins(s,scope,false) : NULL;
+        CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+        if (n == 1) (void)scope_wait_begins(s,scope,true);
+        CHECK(xrt_fail_cancel(exec,1) == XRT_STATUS_CANCEL && xrt_unwind_begin(exec));
+        result = scope_join_from(s,scope,XRT_SCOPE_PARENT_CANCEL,frame);
+        CHECK(result.kind == XRT_TASK_ERROR && result.value == 456);
+        CHECK(!xrt_native_scope_unwinds(scope) && !exec->unwinding && exec->status == XRT_STATUS_OK);
+        CHECK(xrt_native_scope_finish_status(scope,result,1) == XRT_STATUS_OK);
+        xrt_native_task_release(member,1);
+        xrt_native_task_release(worker.input,1);
+        CHECK(!xrt_sched_live(s) && !s->scopes);
+    }
 }
 
 /* A task whose body awaits one member while a second one fails and a third
@@ -306,7 +349,7 @@ static XrtTaskStep scope_body_joined(void *memory, XrtTaskResult result) {
 }
 static XrtTaskStep scope_body_unwind(void *memory, XrtTaskResult dependency) {
     ScopeBody *body = memory;
-    CHECK(dependency.kind == XRT_TASK_CANCELLED && !dependency.cancel_scope == body->cancelled);
+    CHECK(dependency.kind == XRT_TASK_CANCELLED);
     CHECK(xrt_native_task_result_status(dependency,1) == XRT_STATUS_CANCEL && xrt_unwind_begin(xrt_exec_current()));
     void *frame = NULL;
     XrtTaskResult result = {0};
@@ -349,7 +392,7 @@ static void scope_unwinding_task(void *parent) {
     CHECK(xrt_sched_resolve(s,body.slow.cleanup,(XrtTaskResult){.value=19}) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,task,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED);
-    CHECK(result.source_id == 1 && !result.cancel_scope && body.joins == 1 && body.drops == 1);
+    CHECK(result.source_id == 1 && body.joins == 1 && body.drops == 1);
     xrt_native_task_release(task,1);
     xrt_native_task_release(body.member,1);
     for (unsigned i = 0; i < 4; ++i) xrt_native_task_release(*inputs[i],1);
@@ -376,7 +419,7 @@ static void scope_kernel(void *context) {
     ScopeWorker late = {0};
     member = scope_worker_spawn(s,scope,&late);
     xrt_native_task_release(member,1);
-    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK && worker.cancellation.cancel_scope);
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK && worker.cancellation.kind == XRT_TASK_CANCELLED);
     XrtTaskHandle join = xrt_native_scope_leave(scope,XRT_SCOPE_MEMBER_CANCEL,worker.cancellation,1);
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK && !late.starts && worker.resumes == 1 && !worker.drops);
     bool ready = true;
@@ -417,8 +460,8 @@ static void scope_kernel(void *context) {
     xrt_native_scope_drop(scope);
     CHECK(!xrt_sched_live(s) && !s->scopes);
 
-    /* The first business error wins over a later return or body error.
-     * Parent cancellation still takes precedence. */
+    /* The first business error wins over a later return, body error or
+     * cancellation. */
     for (unsigned n = 0; n < 3; ++n) {
         scope = xrt_native_scope_open_reserved(0,1);
         member = xrt_native_scope_submit(scope,error,NULL,NULL,0,1);
@@ -428,8 +471,7 @@ static void scope_kernel(void *context) {
         XrtTaskResult body = n == 1 ? (XrtTaskResult){.kind=XRT_TASK_ERROR,.value=51} : (XrtTaskResult){.value=22};
         join = xrt_native_scope_leave(scope,exit_reason,body,1);
         CHECK(xrt_sched_await(s,join,&result) == XRT_MANAGED_OK);
-        if (n == 2) CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
-        else CHECK(result.kind == XRT_TASK_ERROR && result.value == 456);
+        CHECK(result.kind == XRT_TASK_ERROR && result.value == 456);
         xrt_native_scope_drop(scope);
         CHECK(!xrt_sched_live(s) && !s->scopes);
     }

@@ -397,7 +397,9 @@ XR_FUNCDEF XrtStatus xrt_fail_publish(XrtExec *exec, XrtExecutionFailure owned) 
     XR_CHECK(binding && binding->failure && exec->status == XRT_STATUS_OK,
         "a status receiver has an empty pending record");
     *binding->failure = owned;
-    return exec->status = owned.kind == XRT_FAILURE_UNCAUGHT_ERROR ? XRT_STATUS_ERROR : XRT_STATUS_CANCEL;
+    if (owned.kind == XRT_FAILURE_UNCAUGHT_ERROR) return exec->status = XRT_STATUS_ERROR;
+    xrt_sched_unwinds(binding->tasks);
+    return exec->status = XRT_STATUS_CANCEL;
 }
 
 XRAY_API bool xrt_unwind_begin(XrtExec *exec) {
@@ -458,12 +460,11 @@ XR_FUNC XR_NORET void xrt_fatal_value(XrtExec *exec, XrtValueFailure failure) {
     execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value=failure});
 }
 
-XR_FUNCDEF XrtStatus xrt_fail_cancel_value(XrtExec *exec, XrtValueFailure failure) {
-    XR_CHECK(failure.status == XR_XIR_VALUE_CANCELLED, "only cancellation can unwind a value operation");
+XR_FUNCDEF XrtStatus xrt_fail_cancel(XrtExec *exec, uint32_t source_id) {
     XrtExecutionBinding *binding = exec_binding(exec);
-    XR_CHECK(binding && failure.source_id <= binding->map.count,
-        "cancellation retains its source id");
-    return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,.detail.value=failure});
+    XR_CHECK(binding && source_id <= binding->map.count, "cancellation retains its source id");
+    return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_VALUE,
+        .detail.value={.status=XR_XIR_VALUE_CANCELLED,.source_id=source_id}});
 }
 
 XR_FUNCDEF void xrt_exec_take(XrtExec *exec, XrtExecutionFailure *empty) {

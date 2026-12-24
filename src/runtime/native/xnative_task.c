@@ -187,7 +187,7 @@ static XrtManagedStatus submit_record(XrtScheduler *, TaskStart, const int64_t *
 static XrtManagedStatus sched_pinned_open(XrtScheduler *, struct XrtRunner **);
 static void sched_pinned_bind(XrtScheduler *, struct XrtRunner *, XrtTask *);
 static void sched_pinned_abandon(XrtScheduler *, struct XrtRunner *);
-static void request_cancel(XrtScheduler *, XrtTask *, uint32_t source, XrtTaskHandle issuer);
+static void request_cancel(XrtScheduler *, XrtTask *, uint32_t source);
 /* A scoped child is its scope's member from birth: no runner can claim it,
  * or finish it unwatched, before the scope watches it. */
 XR_UNUSED static bool scope_admits(const XrtScheduler *, const XrtTaskScope *);
@@ -247,7 +247,7 @@ static XrtManagedStatus submit(XrtScheduler *s, TaskStart start, const int64_t *
      * background tasks: one started after it is cancelled at birth. */
     if (status == XRT_MANAGED_OK && start.background) {
         s->background_started = true;
-        if (s->closing_background) request_cancel(s,*empty,0,0);
+        if (s->closing_background) request_cancel(s,*empty,0);
     }
     xrt_sched_unlock(s);
     return status;
@@ -749,7 +749,7 @@ static XrtTaskStep enter(XrtTask *t) {
     t->native_cancel_mask=false;
     if (t->cancel_requested && !t->cancel_delivered) {
         t->cancel_delivered = true;
-        return (XrtTaskStep){.result={.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source, .cancel_scope=t->cancel_scope}};
+        return (XrtTaskStep){.result={.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source}};
     }
     const TaskEntry *e=&t->entry;
     const int64_t *arguments=t->argument_count>XRT_TASK_INLINE_ARGUMENTS ? e->storage.spilled : e->storage.words;
@@ -770,7 +770,7 @@ static XrtTaskStep invoke(XrtTask *t) {
          * unwinds. */
         t->cancel_delivered = true;
         t->unwinding_cancel = true;
-        XrtTaskResult cancellation = {.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source, .cancel_scope=t->cancel_scope};
+        XrtTaskResult cancellation = {.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source};
         if (t->step.resume) return t->step.resume(t->step.frame,cancellation);
         return (XrtTaskStep){.result=cancellation};
     }
@@ -1376,7 +1376,7 @@ XR_FUNC XrtTaskResult xrt_task_failure_result(const XrtExecutionFailure *failure
     XR_CHECK(failure->kind == XRT_FAILURE_VALUE && failure->detail.value.status == XR_XIR_VALUE_CANCELLED,
         "only errors and cancellation can cross a task boundary");
     return (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .failure=failure,
-        .source_id=failure->detail.value.source_id, .cancel_scope=failure->detail.value.cancel_scope};
+        .source_id=failure->detail.value.source_id};
 }
 
 /* A task's last step finishes it without the scheduler lock, unless a
@@ -1777,7 +1777,7 @@ static void cancel_background(XrtScheduler *s, XrtTask *t, void *context) {
     TaskState state = atomic_load_explicit(&t->state, memory_order_acquire);
     if (state == TASK_DONE || state == TASK_PROMISE || state == TASK_RESOLVING || t->private_event ||
         !t->background) return;
-    request_cancel(s,t,0,0);
+    request_cancel(s,t,0);
 }
 
 /* The program-alive watch. While the end of a program waits for its tasks,
@@ -2208,19 +2208,15 @@ XRAY_API void xrt_native_task_unwind_release(XrtTaskHandle id,uint32_t source) {
 XR_FUNCDEF XrtStatus xrt_task_result_fail(XrtExec *exec, XrtTaskResult result, uint32_t source) {
     if (result.kind == XRT_TASK_CANCELLED) {
         XrtTask *t = xrt_task_current(xrt_execution_tasks());
-        if (t && t->unwinding_cancel)
-            result = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source,
-                .cancel_scope=t->cancel_scope};
+        if (t && t->unwinding_cancel) result = (XrtTaskResult){.kind=XRT_TASK_CANCELLED, .source_id=t->cancel_source};
     }
     if (result.failure) {
         XrtExecutionFailure owned={0};
         if (!xrt_execution_failure_copy(result.failure,&owned)) xrt_fatal_managed(exec,XRT_MANAGED_REFCOUNT,source);
         return xrt_fail_publish(exec,owned);
     }
-    if (result.kind==XRT_TASK_CANCELLED)
-        return xrt_fail_cancel_value(exec,(XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
-            .source_id=result.source_id ? result.source_id : source,.cancel_scope=result.cancel_scope});
-    return XRT_STATUS_OK;
+    return result.kind==XRT_TASK_CANCELLED ? xrt_fail_cancel(exec,result.source_id ? result.source_id : source) :
+        XRT_STATUS_OK;
 }
 XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult result,uint32_t source) {
     return (uint8_t)xrt_task_result_fail(xrt_exec_current(),result,source);

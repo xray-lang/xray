@@ -492,7 +492,8 @@ static bool source_cleanup_copy(SourceCleanupExpansion *x, SourceCleanup *cleanu
             .exit = source_cleanup_instruction(&shift, inner->exit),
             .scope = source_cleanup_name(&shift, inner->scope, SOURCE_CLEANUP_SCOPE),
             .copy_block = UINT32_MAX, .copy_first = UINT32_MAX, .unit_return = UINT32_MAX, .within = copy,
-            .unwind_join = UINT32_MAX, .unwind_jump = UINT32_MAX, .unwind = UINT32_MAX};
+            .unwind_join = source_cleanup_block(&shift, inner->unwind_join),
+            .unwind_jump = source_cleanup_instruction(&shift, inner->unwind_jump), .unwind = UINT32_MAX};
         body->cleanups = nested;
     }
     if (cleanup->copy_block == UINT32_MAX) {

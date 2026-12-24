@@ -10,7 +10,7 @@
  * callee path completes on the current activation, including its error path.
  * Unknown callable execution and scheduling have no receipt for this loan. */
 static bool lir_string_loan_boundary(XrLirOp op) {
-    return (op >= XR_LIR_GO && op <= XR_LIR_TASK_TIMEOUT_ERROR) ||
+    return (op >= XR_LIR_GO && op <= XR_LIR_TASK_TIMEOUT) ||
         xr_lir_generator_op(op) || xr_lir_channel_stream(op) || op == XR_LIR_THREAD_JOIN ||
         op == XR_LIR_CALL_INDIRECT || op == XR_LIR_INVOKE_INDIRECT;
 }

@@ -2368,6 +2368,10 @@ static void task_release(XrLirModule *m, XrLirBlock block, XrLirValue task) {
     OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_TASK_RELEASE, .type=XR_LIR_UNIT,
         .operands=&task, .operand_count=1}));
 }
+static void group_wait(XrLirModule *m, XrLirBlock block, XrLirValue group) {
+    OK(xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_SCOPE_WAIT, .type=XR_LIR_UNIT,
+        .operands=&group, .operand_count=1}));
+}
 static XrLirFunction group_member(XrLirModule *m) {
     XrLirFunction member = test_function(m, "member", NULL, 0, XR_LIR_I64);
     XrLirBlock body = test_block(m, member, NULL, 0);
@@ -2395,13 +2399,13 @@ static XrLirFunction group_throwing_member(XrLirModule *m, XrLirType error) {
  * scope. The code in between is ordinary, and a member's handle is an
  * ordinary task owner. */
 static void task_groups_are_joined_once(void) {
-    enum { JOINED, MEMBER_AWAITED, ORDINARY_CODE, NESTED, JOINED_ON_EACH_EXIT, REOPENED, ACCEPTED,
+    enum { JOINED, MEMBER_AWAITED, ORDINARY_CODE, NESTED, JOINED_ON_EACH_EXIT, REOPENED, WAITED, ACCEPTED,
         JOINED_TWICE = ACCEPTED, MEMBER_AFTER_JOIN, RETURNED_LIVE, INNER_LEFT_LIVE, DISAGREE,
-        LIVE_BACKEDGE, MEMBER_LEAKED, VARIANTS };
+        LIVE_BACKEDGE, MEMBER_LEAKED, WAITED_AFTER_JOIN, WAITED_ONLY, VARIANTS };
     static const char *const expected[VARIANTS] = {
         [JOINED_TWICE] = "task group", [MEMBER_AFTER_JOIN] = "task group", [RETURNED_LIVE] = "live",
         [INNER_LEFT_LIVE] = "live", [DISAGREE] = "disagree", [LIVE_BACKEDGE] = "disagree",
-        [MEMBER_LEAKED] = "live"};
+        [MEMBER_LEAKED] = "live", [WAITED_AFTER_JOIN] = "task group", [WAITED_ONLY] = "live"};
     for (unsigned variant = JOINED; variant < VARIANTS; ++variant) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
@@ -2461,12 +2465,21 @@ static void task_groups_are_joined_once(void) {
             group_choose(m, scope, choice, scope, next);
             group_join(m, next, group, done);
             break;
-        case JOINED_TWICE: case MEMBER_AFTER_JOIN: case REOPENED:
+        case WAITED: case WAITED_ONLY:
+            /* A wait for the members does not take the group. */
+            group_wait(m, scope, group);
+            if (variant == WAITED) group_join(m, scope, group, done);
+            else test_branch(m, scope, done, NULL, 0);
+            break;
+        case JOINED_TWICE: case MEMBER_AFTER_JOIN: case REOPENED: case WAITED_AFTER_JOIN:
             next = test_block(m, root, NULL, 0);
             group_join(m, scope, group, next);
             if (variant == JOINED_TWICE) group_join(m, next, group, done);
             else if (variant == REOPENED) group_choose(m, next, choice, scope, done);
-            else {
+            else if (variant == WAITED_AFTER_JOIN) {
+                group_wait(m, next, group);
+                test_branch(m, next, done, NULL, 0);
+            } else {
                 task_release(m, next, group_spawn(m, next, group, member));
                 test_branch(m, next, done, NULL, 0);
             }

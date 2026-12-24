@@ -107,7 +107,8 @@ static bool c_task_points(const XrLirInstructionView *v) {
         op == XR_LIR_TASK_YIELD || op == XR_LIR_TASK_LOCAL_LOOKUP || op == XR_LIR_TASK_LOCAL_PUSH || op == XR_LIR_TASK_LOCAL_POP ||
         op == XR_LIR_CONTEXT_CAPTURE || op == XR_LIR_CONTEXT_SPREAD ||
         op == XR_LIR_ERROR_IS || op == XR_LIR_ERROR_NARROW ||
-        op == XR_LIR_ERROR_SNAPSHOT || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO || op == XR_LIR_SCOPE_JOIN ||
+        op == XR_LIR_ERROR_SNAPSHOT || op == XR_LIR_TASK_ERROR_EXACT || op == XR_LIR_SCOPE_BEGIN || op == XR_LIR_SCOPED_GO ||
+        op == XR_LIR_SCOPE_WAIT || op == XR_LIR_SCOPE_JOIN ||
         c_channel_wait(op) || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_GO || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
         op == XR_LIR_TASK_POLL || op == XR_LIR_TASK_CANCEL || op == XR_LIR_TASK_QUERY ||
@@ -2229,18 +2230,26 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
         return;
     }
     ++c->task_pc;
-    bool cancelled = v->bits == XR_LIR_AWAIT_CANCELLED;
-    /* The wait itself is masked: the group ends only after all its members. */
+    bool waits = v->op == XR_LIR_SCOPE_WAIT, cancelled = v->bits == XR_LIR_AWAIT_CANCELLED;
+    /* The wait of a join is masked: the group ends only after all its members. */
     c_format(c, "    { void *scope_frame = frame; XrtTaskHandle wait = xrt_native_scope_poll(v%" PRIu32
         ", %s, &scope_frame, &dependency, %" PRIu32 ");\n      if (wait) { frame = scope_frame;\n", group,
         cancelled ? "XRT_SCOPE_PARENT_CANCEL" : v->bits & XR_LIR_AWAIT_ABANDON ? "XRT_SCOPE_TRANSFER" :
         "XRT_SCOPE_NORMAL", site);
     c_task_save(c, site);
-    c_task_park(c, "        ", "true");
+    c_task_park(c, "        ", waits ? "xrt_native_task_cancel_masked()" : "true");
     c_format(c, ".wait_for=wait, .resume=%s%" PRIu32
-        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 ", .wait_source=%" PRIu32 "};\n      } }\n"
-        "    goto xrl_ready%" PRIu32 ";\nxrl_resume%" PRIu32 ": ;\n",
-        c_step_resume_symbol(c), c->function.id, c->function.id, site, c->task_pc, c->task_pc);
+        ", .frame=frame, .drop_frame=xrl_task_drop%" PRIu32 "%s, .wait_source=%" PRIu32 "};\n      } }\n"
+        "    goto xrl_ready%" PRIu32 ";\n", c_step_resume_symbol(c), c->function.id, c->function.id,
+        waits ? ", .completion_only=true" : "", site, c->task_pc);
+    if (waits) {
+        /* The join that follows takes the result, so only a cancellation of
+         * this task arrives here. */
+        c_task_restore_wait(c, site, false, "");
+        c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
+        return;
+    }
+    c_format(c, "xrl_resume%" PRIu32 ": ;\n", c->task_pc);
     c_task_restore_values(c, site);
     c_format(c, "xrl_ready%" PRIu32 ": ;\n    if (frame) frame->v%" PRIu32 " = NULL;\n    ", c->task_pc, group);
     if (cancelled) {
@@ -2395,8 +2404,8 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             c_step_resume_symbol(c),c->function.id,c->function.id,site);
         c_format(c,"xrl_resume%u: ;\n"
             "    { XrtTaskHandle timeout_wait = frame->timeout_wait; frame->timeout_wait = 0;\n",c->task_pc);
-        bool scalar = v->op == XR_LIR_TASK_TIMEOUT_I64;
-        bool typed = v->op == XR_LIR_TASK_TIMEOUT_ERROR;
+        bool scalar = xr_lir_timeout_value(c->request->module, v);
+        bool typed = v->type != XR_LIR_I1 && !scalar;
         uint32_t arm=0, variants=0;
         if (typed) {
             uint32_t field_count=0;
@@ -2445,11 +2454,12 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_await_landed(v) || dispatch) {
         if (v->op == XR_LIR_TASK_WAIT_RESULT) c_await_failure(c, v, site, NULL);
     } else if (v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_WAIT_RESULT ||
-        v->op == XR_LIR_SLEEP || v->op == XR_LIR_CHANNEL_SELECT ||
+        v->op == XR_LIR_SLEEP || v->op == XR_LIR_SCOPE_WAIT || v->op == XR_LIR_CHANNEL_SELECT ||
         (c_channel_wait(v->op) && !c_channel_checked(v->op))) {
         c_checkpoint(c, "    ", site);
     }
-    if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_JOIN) {
+    if (v->op == XR_LIR_SCOPE_BEGIN || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_SCOPE_WAIT ||
+        v->op == XR_LIR_SCOPE_JOIN) {
         c_scope_instruction(c, v, site);
         return;
     }

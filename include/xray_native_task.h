@@ -82,9 +82,6 @@ typedef struct XrtTaskResult {
     /* A completing worker transfers one managed result owner to its task. Observing
      * the result borrows that owner while the task handle remains live. */
     union { int64_t value; XrtManagedHeader *string; XrtManagedHeader *managed; };
-    /* Identity of the scope that issued a delivered cancellation, or NULL.
-     * It is compared, never dereferenced. */
-    XrtTaskHandle cancel_scope;
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
@@ -205,20 +202,23 @@ XRAY_API XrtTaskHandle xrt_native_scope_submit_main(XrtTaskScope *, XrtNativeTas
 XRAY_API XrtTaskHandle xrt_native_scope_submit_scalar(XrtTaskScope *, XrtNativeTaskWorker,
     const int64_t *, uint32_t count, uint32_t source_id);
 /* End the scope once on the path that leaves its body and return the join
- * to wait for, masked against cancellation. Poll returns 0 with the ready
- * result instead, and otherwise hands the reserved frame to an empty *frame.
+ * to wait for. Poll returns 0 with the ready result instead, and otherwise
+ * hands the reserved frame to an empty *frame.
  * exit is NORMAL at the end of the body, TRANSFER on an early exit, and
  * PARENT_CANCEL while xrt_unwind_begin holds the cancellation that left the
- * body: the scope then tells by itself whether that was its own. */
+ * body. The wait after NORMAL is an ordinary one, which a cancellation may end;
+ * PARENT_CANCEL then takes the scope over. Every other wait is masked, and
+ * leaving by the same exit again only returns the join. */
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *, XrtScopeExit, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *, XrtScopeExit, void **frame, XrtTaskResult *,
     uint32_t source_id);
 /* After a PARENT_CANCEL join: true drops the scope, and the cancellation set
- * aside goes on outwards through xrt_unwind_end. False means that the scope
- * itself cancelled the member the body awaited, because another member had
- * failed. The cancellation ends here and is dropped, and the caller goes on
- * as after any other join: finish with the result, which is that member's
- * error, without xrt_unwind_end. */
+ * aside goes on outwards through xrt_unwind_end. False means that a member had
+ * failed before the cancellation reached the body, so its error already was the
+ * reason the scope ends. The cancellation ends here and is dropped; one that
+ * was requested of the task is delivered again at its next wait. The caller
+ * goes on as after any other join: finish with the result, which is that
+ * member's error, without xrt_unwind_end. */
 XRAY_API bool xrt_native_scope_unwinds(XrtTaskScope *);
 /* Drop the scope, restore the mask of the code around it and leave the
  * result's failure pending for the caller's landing. */

@@ -140,6 +140,7 @@
     X(SLEEP, ABC) \
     X(SCOPE_BEGIN, A) \
     X(SCOPE_MEMBER, AB) \
+    X(SCOPE_WAIT, A) \
     X(SCOPE_JOIN, AB) \
     X(TASK_CANCEL, A) \
     X(TASK_SPAWN_MAIN, ABX) \
@@ -679,8 +680,9 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // a second one that landed there, and UNWIND_END restores the first. They nest.
 // CANCEL_MASK writes the task's mask to A and sets it; CANCEL_UNMASK restores A.
 // SCOPE_BEGIN opens the task group of A, and SCOPE_MEMBER A,B adds the task of
-// the spawn right before it. SCOPE_JOIN A cancels the members unless the exit is
-// normal, waits for them and closes the group, innermost first. SCOPE_JOIN_ERROR
+// the spawn right before it. SCOPE_WAIT A waits for the members at the end of the
+// body, as any other wait does. SCOPE_JOIN A cancels the members unless the exit
+// is normal, waits for them and closes the group, innermost first. SCOPE_JOIN_ERROR
 // also writes to B one plus the variant ordinal of a member's first business
 // error, or zero. After a cancelled exit an error ends the cancellation without
 // UNWIND_END.
