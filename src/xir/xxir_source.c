@@ -2696,8 +2696,14 @@ static const char *source_undeclared_name(SourceContext *ctx, SourceNode *node) 
         kind == XR_HIR_DEF_BUILTIN_FUNCTION ? "E0366: this built-in function can only be called" :
         "E0351: there is no value with this name here";
 }
-/* The name is declared, but nothing can be read from it where it is used. */
-static const char *source_unready_name(const SourceName *symbol) {
+/* The name is declared, but nothing can be read from it where it is used. A
+ * type reads no variable of the script, wherever the variable stands. */
+static const char *source_unready_name(const SourceContext *ctx, const SourceNode *node, const SourceName *symbol) {
+    const XrHirCaptures *captures = ctx->tree->captures;
+    const XrHirDefinition *definition = captures && source_is_name(node) ? source_definition(ctx, node) : NULL;
+    if (definition && definition->flags & XR_HIR_DEF_MUTABLE &&
+        xr_hir_captures_from_type(captures, (XrHirId)(&node->row - ctx->tree->view.nodes) + 1, node->row.data))
+        return "E0363: a type cannot use a `var` of the script; pass it in or keep it in a field";
     return symbol->kind == SOURCE_NOMINAL || symbol->kind == SOURCE_INTERFACE ? SOURCE_TYPE_AS_VALUE :
         symbol->kind == SOURCE_MODULE ? "E0352: this name is a module, not a value" :
         "E0372: this name is used before its declaration";
@@ -2736,7 +2742,7 @@ static bool source_name_value(SourceContext *ctx, SourceNode *node, SourceExpect
     if (symbol && (symbol->kind == SOURCE_FUNCTION || symbol->kind == SOURCE_IMPORT))
         return source_imported_value(ctx, node, symbol, symbol, context, value);
     if (!source_name_ready(symbol))
-        return source_fail(ctx, node, XR_XIR_BAD_VALUE, symbol ? source_unready_name(symbol) :
+        return source_fail(ctx, node, XR_XIR_BAD_VALUE, symbol ? source_unready_name(ctx, node, symbol) :
             source_undeclared_name(ctx, node));
     if (!source_query_reference(ctx, node, symbol, symbol, XR_XIR_SOURCE_READ)) return false;
     if (symbol->kind == SOURCE_UNIT_LOCAL)return source_binding_read(ctx,symbol,value);
@@ -2744,6 +2750,8 @@ static bool source_name_value(SourceContext *ctx, SourceNode *node, SourceExpect
         if (xr_xir_type_is_class(&ctx->types,symbol->type)) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"`this` cannot be stored or passed on before the constructor has finished");
         return source_constructor_value(ctx,value);
     }
+    if (symbol->kind == SOURCE_SLOT && source_constant_known(symbol))
+        return source_constant_value(ctx, node, symbol, value);
     const SourceNarrowing known = source_narrowing(ctx, node, symbol);
     return source_binding_read(ctx, symbol, value) && source_narrow_value(ctx, node, known, value);
 }
@@ -3388,6 +3396,7 @@ static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
     uint32_t readers = ctx->repl_tail ? 1u : 0u, function_values=0;
     SourceClosureCount closures = {.ctx=ctx};
+    if (!source_captures_read(ctx)) return false;
     for (uint32_t m = 0; m < count; ++m) {
         if (!source_request_poll(ctx, NULL)) return false;
         ctx->module = m;
@@ -3447,7 +3456,7 @@ static bool collect_declarations(SourceContext *ctx) {
                     }
                 }
             }
-            if (source_is(node, XR_HIR_NODE_BIND)) {
+            if (source_is(node, XR_HIR_NODE_BIND) && !source_binding_is_local(ctx, m, &node->row)) {
                 if (slots==UINT32_MAX) return source_fail(ctx,node,XR_XIR_BUDGET,"module binding inventory exhausted");
                 ++slots;
                 if (ctx->diagnostic.status!=XR_XIR_OK) return false;
@@ -3462,7 +3471,7 @@ static bool collect_declarations(SourceContext *ctx) {
                 if (!source_destructure_pattern(ctx,node,&plan)) return false;
                 if (plan.count>UINT32_MAX-slots)
                     return source_fail(ctx,node,XR_XIR_BUDGET,"module binding inventory exhausted");
-                slots+=plan.count;
+                for (uint32_t f=0;f<plan.count;++f) slots+=!source_binding_is_local(ctx,m,&plan.fields[f].pattern->row);
                 if (ctx->binding_readers && m==(uint32_t)ctx->graph->entry_index) {
                     uint32_t added=source_destructure_decl_form(ctx, node).is_const ? 1u : 3u;
                     for (uint32_t f=0;f<plan.count;++f) {
@@ -3548,6 +3557,11 @@ static bool collect_declarations(SourceContext *ctx) {
             else if (source_is(node, XR_HIR_NODE_BIND)) {
                 if (source_is_exported(ctx, node) && !source_exported_const_syntax(ctx,node))
                     return ctx->diagnostic.status==XR_XIR_OK ? source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a mutable module variable cannot be exported") : false;
+                uint32_t item;
+                if (source_binding_is_local(ctx, m, &node->row)) {
+                    if (!source_module_name_claim(ctx, m, source_var_decl_form(ctx, node).name, node, &item)) return false;
+                    continue;
+                }
                 SourceName *symbol = add_module_name(ctx, m, source_var_decl_form(ctx, node).name, node);
                 if (!symbol) return false;
                 symbol->kind = SOURCE_SLOT; symbol->index = slot; symbol->module=m; symbol->mutable = !source_var_decl_form(ctx, node).is_const;
@@ -3560,6 +3574,11 @@ static bool collect_declarations(SourceContext *ctx) {
                     if(!((ctx)->diagnostic.status == XR_XIR_OK))return false;
                     const SourceDestructure *field=plan.fields[f].pattern;
                     if(source_is_exported(ctx, node)) return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a mutable module variable cannot be exported");
+                    uint32_t item;
+                    if(source_binding_is_local(ctx,m,&field->row)) {
+                        if(!source_module_name_claim(ctx,m,source_destructure_form(ctx, field).as.identifier.name,node,&item))return false;
+                        continue;
+                    }
                     SourceName *symbol=add_module_name(ctx,m,source_destructure_form(ctx, field).as.identifier.name,node);
                     if(!symbol)return false;
                     symbol->kind=SOURCE_SLOT;symbol->index=slot;symbol->module=m;symbol->mutable=!source_destructure_decl_form(ctx, node).is_const;
@@ -4158,14 +4177,17 @@ static bool source_function_body(SourceContext *ctx, uint32_t f) {
     } else if (!statement(ctx, decl.body, false) || !finish_body(ctx)) return false;
     return true;
 }
+#include "xxir_source_captures.inc.c"
 static bool build_bodies(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count;
+    if (!source_captures_open(ctx)) return false;
     for (int t = 0; t < ctx->graph->topo_count; ++t) {
         if (!source_request_poll(ctx, NULL)) return false;
         ctx->module = ctx->function = (uint32_t) ctx->graph->topo_order[t];
         if(source_owned_checked(&ctx->graph->specs[ctx->module]))continue;
         if (!source_body_collect(ctx, ctx->module, source_module_body)) return false;
     }
+    if (!source_captures_check(ctx)) return false;
     for (uint32_t f = count; f < ctx->first_closure; ++f) {
         if (!source_request_poll(ctx, ctx->bodies[f].node)) return false;
         if(ctx->bodies[f].checked_library)continue;

@@ -40,6 +40,24 @@ static bool source_constant_tree(SourceContext *ctx, SourceNode *node, unsigned 
     }
 }
 
+/* A binding whose value stands in the code wherever it is read. */
+static bool source_constant_known(const SourceName *symbol) {
+    return !symbol->mutable && (symbol->constant_key.kind != XR_XIR_KEY_DYNAMIC || symbol->has_static_integer);
+}
+
+static bool source_constant_value(SourceContext *ctx, SourceNode *node, const SourceName *symbol, SourceValue *value) {
+    const XrXirConstantKey key = symbol->constant_key;
+    const XrXirType type = symbol->type;
+    if (key.kind == XR_XIR_KEY_STRING)
+        return source_string_literal(ctx, node, key.string.bytes, key.string.length, value);
+    if (key.kind == XR_XIR_KEY_ENUM)
+        return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=type,.immediate=(int64_t)key.bits}, value);
+    const XrXirOp op = xr_xir_float_bits(type) ? XR_XIR_CONST_FLOAT : type == XR_XIR_BOOL ? XR_XIR_CONST_BOOL :
+        type == XR_XIR_RUNE ? XR_XIR_CONST_RUNE : XR_XIR_CONST_INT;
+    return source_recipe_record(ctx, (XrXirInstruction){.op=op,.type=type,
+        .immediate=key.kind ? xr_integer_signed_from_bits(key.bits) : symbol->static_integer}, value);
+}
+
 static bool source_constant_context(const SourceContext *ctx) {
     return ctx->constant_initializer_owner == ctx->function + 1;
 }

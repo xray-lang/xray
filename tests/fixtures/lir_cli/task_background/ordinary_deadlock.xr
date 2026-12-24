@@ -1,7 +1,7 @@
 // An ordinary task that can never finish is still a deadlock, reported with
-// the background task that waits beside it.
-fn waiter(gate: Receiver<i64>) { gate.recv() }
+// the background task that waits beside it. Each holds the sender itself.
+fn waiter(gate: Receiver<i64>, own: Sender<i64>) { gate.recv() }
 const (tx, rx) = Channel<i64>(1)
-go(background) waiter(rx)
-go waiter(rx)
+go(background) waiter(rx, tx)
+go waiter(rx, tx)
 print("root done")

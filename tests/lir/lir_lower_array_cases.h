@@ -235,7 +235,7 @@ static void array_sources(void) {
     CHECK(snprintf(large + used, sizeof(large) - used, "]\nprint(xs[299])\n") > 0);
     XrLirLowered output = lower_text(large);
     xr_lir_lowered_free(&output);
-    XrLirLowered flags = lower_text("const xs:Array<bool>=[true]\nprint(len(xs))\n");
+    XrLirLowered flags = lower_text("const xs:Array<bool>=[true]\nfn size()->i64{return len(xs)}\nprint(size())\n");
     XrLirStateLayout slots = {0};
     OK(xr_lir_state_layout_view(flags.module, &slots));
     CHECK(slots.slot_count == 1 && slots.slots[0].payload == XR_LIR_ARRAY &&

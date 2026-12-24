@@ -218,12 +218,14 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         action.operation=action.route==XR_XIR_TYPED_BINDING_LOCAL_ROOT||action.route==XR_XIR_TYPED_BINDING_SLOT_ROOT?
             XR_XIR_PLACE_READ:XR_XIR_INVALID;
         break;
-    case XR_XIR_TYPED_BINDING_TAKE:
-        if(!local||decl.construction||decl.direct_borrowed||
+    case XR_XIR_TYPED_BINDING_TAKE: {
+        const XrXirTypeNode *type=xr_xir_type_node(body->types,decl.logical);
+        if(!local||decl.construction||(decl.direct_borrowed&&(!type||type->kind!=XR_XIR_TYPE_CALLABLE))||
             (decl.is_parameter&&decl.mode!=XR_PARAM_MOVE))
             return body_binding_failure(reason,"move requires a whole owned local binding");
-        action.operation=decl.rebindable?XR_XIR_PLACE_TAKE:XR_XIR_VALUE_TAKE;
+        action.operation=action.route==XR_XIR_TYPED_BINDING_LOCAL_ROOT?XR_XIR_PLACE_TAKE:XR_XIR_VALUE_TAKE;
         break;
+    }
     case XR_XIR_TYPED_BINDING_ASSIGN:
         if(!decl.rebindable||(!local&&!slot))return body_binding_failure(reason,"E0353: only a `var` can be assigned to");
         break;

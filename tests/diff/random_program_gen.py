@@ -1674,7 +1674,10 @@ class Generator:
                                     [f"{place.p} = {value.p}"]))
         functions = []
         if self.chance(0.4):
+            # A type of a script cannot use the bindings of the script.
+            script, self.places = self.places, []
             functions.append(self.declare_class())
+            self.places = script
             if self.chance(0.5):
                 name = self.classes[0].name
                 place = self.declare(("class", name))

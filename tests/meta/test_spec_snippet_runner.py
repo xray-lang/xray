@@ -187,7 +187,7 @@ class RealCompilerTests(unittest.TestCase):
             folder=Path(temporary)
             row=gate.evaluate_block(block("@run",output="1\n"),REAL_BINARY,folder,ROOT)
             self.assertEqual(row["status"],"RUN_PASS",json.dumps(row,ensure_ascii=False))
-            row=gate.evaluate_block(block("@error=E0383",'var values: Array<i64> = [1]; var view: Slice<i64> = values[:] // error'),REAL_BINARY,folder,ROOT)
+            row=gate.evaluate_block(block("@error=E0383",'var values: Array<i64> = [1]; var view: Slice<i64> = values[:] // error\nfn first() -> i64 { return view[0] }'),REAL_BINARY,folder,ROOT)
             self.assertEqual(row["status"],"ERROR_PASS",json.dumps(row,ensure_ascii=False))
 
 

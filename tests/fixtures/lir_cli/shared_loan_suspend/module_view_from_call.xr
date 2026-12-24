@@ -7,3 +7,4 @@ if (len(buf) == 3) {
     var r = await t
     print(view[0] + r)
 }
+fn size() -> i64 { return len(buf) }

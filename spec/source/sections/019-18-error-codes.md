@@ -91,7 +91,7 @@ order: 019
 | `E0360` | `XR_ERR_ANALYZE_SUPER_THIS` | `super(...)` 前访问 `this` |
 | `E0361` | `XR_ERR_ANALYZE_SUPER_REQUIRED` | 派生构造函数缺少 `super(...)` |
 | `E0362` | `XR_ERR_ANALYZE_SUPER_INVALID` | 非派生类非法使用 `super` |
-| `E0363` | `XR_ERR_ANALYZE_CLOSURE_CAPTURE` | 闭包捕获不安全 |
+| `E0363` | `XR_ERR_ANALYZE_CLOSURE_CAPTURE` | 闭包、并行执行的函数、类型成员或导出函数使用了它不能使用的外层绑定（§5.2.8、§10.2） |
 | `E0364` | `XR_ERR_ANALYZE_AWAIT_TYPE` | `await` 操作数类型非法 |
 | `E0365` | `XR_ERR_ANALYZE_MISSING_TYPE` | 缺少可推断的类型或初始化器 |
 | `E0366` | `XR_ERR_ANALYZE_INTRINSIC_NOT_A_VALUE` | 将 intrinsic 当作普通值使用 |
@@ -100,7 +100,7 @@ order: 019
 | `E0369` | `XR_ERR_ANALYZE_TUPLE_FIELD_RANGE` | tuple 字段越界 |
 | `E0370` | `XR_ERR_ANALYZE_THROW_NON_EXCEPTION` | `throw` 操作数不是允许的 enum 错误值 |
 | `E0371` | `XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE` | `match` 不穷尽 |
-| `E0372` | `XR_ERR_ANALYZE_USED_BEFORE_ASSIGN` | 赋值前使用 |
+| `E0372` | `XR_ERR_ANALYZE_USED_BEFORE_ASSIGN` | 赋值前使用，包括顶层语句经函数使用尚未赋值的绑定（§5.2.8） |
 | `E0373` | `XR_ERR_ANALYZE_TUPLE_IMMUTABLE` | 修改不可变 tuple |
 | `E0374` | `XR_ERR_ANALYZE_OVERRIDE_MISMATCH` | override 契约不匹配 |
 | `E0375` | `XR_ERR_ANALYZE_HASHABLE_CONTRACT` | Map/Set 元素缺少 hash/equality 契约 |
@@ -187,7 +187,7 @@ order: 019
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | 模块加载失败 |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | 名称未导出 |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | 循环模块依赖 |
-| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | 运行时 panic：较早的初始化表达式经调用读到本模块尚未初始化的值（§11.6）；消息为 `module value read before its initializer ran` |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | 运行时 panic：库模块中较早的初始化表达式经调用读到本模块尚未初始化的值（§11.6）；消息为 `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | 文件不存在 |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | 读取失败 |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | 写入失败 |
@@ -306,7 +306,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0360` | `XR_ERR_ANALYZE_SUPER_THIS` | `this` accessed before `super(...)` |
 | `E0361` | `XR_ERR_ANALYZE_SUPER_REQUIRED` | derived constructor omits `super(...)` |
 | `E0362` | `XR_ERR_ANALYZE_SUPER_INVALID` | invalid `super` in a non-derived class |
-| `E0363` | `XR_ERR_ANALYZE_CLOSURE_CAPTURE` | unsafe closure capture |
+| `E0363` | `XR_ERR_ANALYZE_CLOSURE_CAPTURE` | a closure, a function that runs beside the script, a member of a type, or an exported function uses an outer binding that it cannot use (§5.2.8, §10.2) |
 | `E0364` | `XR_ERR_ANALYZE_AWAIT_TYPE` | invalid `await` operand type |
 | `E0365` | `XR_ERR_ANALYZE_MISSING_TYPE` | no inferable type or initializer |
 | `E0366` | `XR_ERR_ANALYZE_INTRINSIC_NOT_A_VALUE` | Intrinsic used as an ordinary value |
@@ -315,7 +315,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0369` | `XR_ERR_ANALYZE_TUPLE_FIELD_RANGE` | tuple field out of range |
 | `E0370` | `XR_ERR_ANALYZE_THROW_NON_EXCEPTION` | `throw` operand is not an allowed enum error value |
 | `E0371` | `XR_ERR_ANALYZE_MATCH_NOT_EXHAUSTIVE` | non-exhaustive `match` |
-| `E0372` | `XR_ERR_ANALYZE_USED_BEFORE_ASSIGN` | use before assignment |
+| `E0372` | `XR_ERR_ANALYZE_USED_BEFORE_ASSIGN` | use before assignment, including a top-level statement that reaches a binding without a value through a function (§5.2.8) |
 | `E0373` | `XR_ERR_ANALYZE_TUPLE_IMMUTABLE` | mutation of an immutable tuple |
 | `E0374` | `XR_ERR_ANALYZE_OVERRIDE_MISMATCH` | override contract mismatch |
 | `E0375` | `XR_ERR_ANALYZE_HASHABLE_CONTRACT` | Map/Set element lacks hash/equality contract |
@@ -402,7 +402,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0502` | `XR_ERR_MOD_LOAD_FAILED` | module load failed |
 | `E0503` | `XR_ERR_MOD_NO_EXPORT` | name is not exported |
 | `E0504` | `XR_ERR_MOD_CIRCULAR` | circular module dependency |
-| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
+| `E0505` | `XR_ERR_MOD_UNINITIALIZED` | runtime panic: in a library module, an earlier initializer reached a value of the same module before its initializer ran (§11.6); the message is `module value read before its initializer ran` |
 | `E0601` | `XR_ERR_IO_FILE_NOT_FOUND` | file not found |
 | `E0602` | `XR_ERR_IO_READ_FAILED` | read failed |
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |

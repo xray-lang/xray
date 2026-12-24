@@ -1,10 +1,10 @@
-var constructionOrder: i64 = 0
+import {order} from "./counters"
 
 @derive(JSON)
 class Note {
     label: string
     init(label: string) {
-        constructionOrder = constructionOrder * 10 + 1
+        order.store(order.load() * 10 + 1)
         this.label = label + "!"
     }
 }
@@ -16,7 +16,7 @@ class Ticket {
     owner: string?
     id: i64
     init(id: i64, owner: string?, note: Note?, title: string) {
-        constructionOrder = constructionOrder * 10 + id
+        order.store(order.load() * 10 + id)
         this.title = title + "!"
         this.note = note
         this.owner = owner
@@ -30,7 +30,7 @@ class Box {
     second: Ticket?
     finish: i64
     init(finish: i64, second: Ticket?, first: Ticket?) {
-        constructionOrder = constructionOrder * 10 + finish
+        order.store(order.load() * 10 + finish)
         this.first = first
         this.second = second
         this.finish = finish
@@ -47,7 +47,7 @@ fn main() {
     const empty = try! JSON.parseObject("{\"item\":null,\"finish\":8}")
     assert(JSON.decodeObject<Row>(no)!.item == null)
     assert(JSON.decodeObject<Row>(empty)!.item == null)
-    print(constructionOrder)
+    print(order.load())
 
     const bad = try! JSON.parseValue("{\"item\":{\"title\":\"雪\",\"note\":{\"label\":\"东\"},\"id\":2},\"finish\":false}")
     assert(JSON.decode<Row>(bad) == null)
@@ -57,11 +57,11 @@ fn main() {
     assert(JSON.get<Row>(wrong, ["row"]) == null)
     try { JSON.require<Row>(wrong, ["row"]) }
     catch (error: JSON.PathError) { print(error == JSON.PathError.TypeMismatch) }
-    print(constructionOrder)
+    print(order.load())
 
     const records = try! JSON.parseValue("{\"box\":{\"finish\":4,\"second\":null,\"first\":{\"title\":\"雪\",\"note\":{\"label\":\"东\"},\"owner\":\"南\",\"id\":2}}}")
     const box = try! JSON.require<Box>(records, ["box"])
-    print(constructionOrder)
+    print(order.load())
     print(box.first!.title)
     print(box.first!.note!.label)
     print(box.first!.owner!)
@@ -72,6 +72,6 @@ fn main() {
     print(got.item!.title)
     assert(got.item!.note == null)
     assert(got.item!.owner == null)
-    print(constructionOrder)
+    print(order.load())
 }
 main()

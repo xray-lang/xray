@@ -1,3 +1,4 @@
+// Only a module that has no statements can still reach a value too early.
 fn read() -> i64 { return value }
-print(read())
+export const early = read()
 var value: i64 = 7

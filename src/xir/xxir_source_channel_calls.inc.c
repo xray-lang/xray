@@ -198,6 +198,10 @@ static bool source_channel_produce(SourceContext *ctx, SourceNode *node, SourceV
             "produce requires a direct call of a generator function as its source");
     if (xr_xir_iterator_element(&ctx->types, iterator.type) != XR_XIR_I64)
         return source_fail(ctx, call.arguments[1], XR_XIR_BAD_TYPE, "produce streams i64 elements");
+    const SourceFunction *caller = &ctx->bodies[ctx->function];
+    const XrXirInstruction made = caller->recipes[iterator.id - ctx->functions[ctx->function].parameter_count].instruction;
+    if ((made.op == XR_XIR_CALL || made.op == XR_XIR_GENERATOR_NEW) &&
+        !source_captures_share(ctx, call.arguments[1], (uint32_t)made.immediate, "the task of `produce`")) return false;
     XrXirType receiver = XR_XIR_UNIT;
     return source_endpoint_type(ctx, XR_XIR_I64, false, &receiver) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CHANNEL_PRODUCE, .type=receiver,

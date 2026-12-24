@@ -7,4 +7,4 @@ struct Box {
     }
 }
 var B = Box{items: [0]}
-print(B.grow())
+export const grown = B.grow()

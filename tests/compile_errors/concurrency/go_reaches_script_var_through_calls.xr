@@ -1,0 +1,10 @@
+// The way from the task to the variable is part of the message.
+var count = 0
+fn increment() { count += 1 }
+fn relay(times: i64) { for (i in 0..times) { increment() } }
+fn work() -> i64 {
+    relay(2)
+    return 1
+}
+const task = go work()
+print(await task)

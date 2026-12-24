@@ -1,1 +1,1 @@
-10:1: error: E0382: the ref to the module variable `B` conflicts with the call of `grow`, which uses it
+10:14: error: E0382: the ref to the module variable `B` conflicts with the call of `grow`, which uses it

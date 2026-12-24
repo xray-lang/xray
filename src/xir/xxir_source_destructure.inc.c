@@ -11,6 +11,7 @@ typedef struct SourceDestructureField {
     SourceValue value;
     SourceName *symbol;
     XrXirType type;
+    bool stored; /* in a place that functions and other modules reach */
 } SourceDestructureField;
 typedef struct SourceDestructurePlan {
     SourceDestructureField *fields;
@@ -143,6 +144,7 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
     if (!source_destructure_pattern(ctx,node,&plan)) return false;
     for (uint32_t i=0;i<plan.count;++i) {
         const char *name=source_destructure_form(ctx, plan.fields[i].pattern).as.identifier.name;
+        plan.fields[i].stored=top && !source_binding_is_local(ctx,ctx->module,&plan.fields[i].pattern->row);
         for (SourceName *prior=top ? ctx->scope : ctx->locals;prior!=ctx->scope;prior=prior->next) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
             if (source_text_same(ctx,node,prior->name,name))
@@ -156,7 +158,7 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"product binding inventory is incomplete");
     for (uint32_t i=0;i<plan.count;++i) {
         SourceDestructureField *field=&plan.fields[i];
-        if (top) {
+        if (field->stored) {
             field->symbol=find_name(ctx,ctx->names[ctx->module],source_destructure_form(ctx, field->pattern).as.identifier.name);
             if (!field->symbol || field->symbol->kind!=SOURCE_SLOT || field->symbol->node!=node)
                 return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"module product binding slot inventory mismatch");
@@ -185,9 +187,9 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         if(!source_hir_binding_emitted(ctx,&initialization,&field->value,before))return false;
         field->symbol->index=initialization.route==XR_XIR_TYPED_BINDING_UNIT?UINT32_MAX:field->value.id;
     }
-    if (top) return true;
     for (uint32_t i=0;i<plan.count;++i) {
         SourceDestructureField *field=&plan.fields[i];
+        if (field->stored) continue;
         field->symbol->next=ctx->locals;ctx->locals=field->symbol;
         source_query_binding_type(ctx,field->symbol);
     }

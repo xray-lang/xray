@@ -22,7 +22,7 @@
     "stderr": ""
   },
   "root_state": {
-    "source_error": ":9:7: error: `go` cannot start a function that uses module variables only the main program may use"
+    "source_error": ":9:11: error: E0363: a task cannot capture the `var` `counter`; pass its value as an argument"
   },
   "weaken": {
     "source_error": ":7:12: error: a pinned function value requires a pinned or main function type"

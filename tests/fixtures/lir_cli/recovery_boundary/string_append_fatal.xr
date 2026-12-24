@@ -1,3 +1,4 @@
+// Only a module that has no statements can still reach a value too early.
 fn appendState(suffix: string) {
     label += suffix
 }
@@ -16,11 +17,5 @@ fn appendLocal(suffix: string) {
     print(old, text)
 }
 
-appendState("early")
+export const early = appendState("early")
 var label = "ready"
-{
-    appendState("!")
-    appendRef(ref label, "?")
-    print(label)
-    appendLocal("+")
-}

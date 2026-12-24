@@ -5,7 +5,7 @@ fn _queued(rx: Receiver<string>) -> string {
     }
 }
 
-fn _checkMonitorDelivery() {
+export fn probe() {
     assert(_activateRuntimeGeneration(41))
     _peerDirectory.push(_PeerDirectoryEntry{
         runtimeToken: 41, generation: 31, name: "left", endpoint: null, flags: 0, state: _PEER_COMMITTED,
@@ -37,4 +37,3 @@ fn _checkMonitorDelivery() {
     assert(_retireRuntimeGeneration(42))
     print("monitor delivery")
 }
-_checkMonitorDelivery()

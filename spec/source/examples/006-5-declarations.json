@@ -363,5 +363,9 @@
         "38": "\n\n// Exports\n"
       }
     }
+  },
+  "decl-script-capture": {
+    "fence": "xray @id=decl-script-capture @error=E0363",
+    "code": "var count = 0\nfn increment() { count += 1 }\nfn work() { increment() }\ngo work()"
   }
 }

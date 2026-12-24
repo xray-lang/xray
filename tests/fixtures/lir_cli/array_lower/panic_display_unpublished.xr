@@ -1,3 +1,4 @@
-inspect()
+// Only a module that has no statements can still reach a value too early.
+export const early = inspect()
 const later:Array<i64>=[7]
 fn inspect(){const unused="${later}"}

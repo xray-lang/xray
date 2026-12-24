@@ -1079,7 +1079,8 @@ static void text_match_complex_arms(const XrXirSourceRequest *request) {
 static void scalar_and_callable_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
-    /* A local that holds a callable ends with the function. */
+    /* A local that holds a callable releases the one that an assignment
+     * replaces and ends the last with the function. */
     unsigned found=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
@@ -1090,7 +1091,7 @@ static void scalar_and_callable_facts(const XrXirSourceResult *result,const char
             locals+=body->instructions[i].op==XR_XIR_LOCAL_NEW;
             releases+=body->instructions[i].op==XR_XIR_RELEASE;
         }
-        CHECK(locals==1 && releases==(keep ? 1u : 0u));
+        CHECK(locals==1 && releases==(keep ? 2u : 0u));
         ++found;
     }
     CHECK(found==2);
@@ -1667,7 +1668,7 @@ int main(int argc,char **argv) {
             "return Array.withCapacity(3)\n}\n";
         static const char mixed[] =
             "fn scalar(x:i64)->i64{var n=x;if(x>0){n=n+1};return n}\n"
-            "fn keep(cb:fn(i64)->i64){var saved=cb}\n";
+            "fn keep(cb:fn(i64)->i64){var saved=cb;saved=cb}\n";
         static const char ordered[] =
             "fn order()->Array<rune>{var values=['z','a'];return values.sort()}\n";
         static const char joined[] =

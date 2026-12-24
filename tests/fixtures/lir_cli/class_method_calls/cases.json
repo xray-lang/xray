@@ -10,7 +10,7 @@
     "stderr": ""
   },
   "slice_dispatch_conflict": {
-    "lowering_error": ":18:13: Array binding write conflicts with a live readonly Slice loan"
+    "lowering_error": ":19:13: Array binding write conflicts with a live readonly Slice loan"
   },
   "receiver_class_ref": {
     "source_error": ":4:5: error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)"
@@ -157,7 +157,7 @@
     "stderr": ""
   },
   "atomic_field_record_denied": {
-    "lowering_error": ":4:7: record field has no canonical physical carrier is not supported by LIR lowering yet"
+    "lowering_error": ":5:7: record field has no canonical physical carrier is not supported by LIR lowering yet"
   },
   "atomic_field_rebind": {
     "exit": 0,

@@ -41,13 +41,13 @@ static void fixed_length_observation(const XrLirModule *m) {
 }
 
 static void fixed_slot_diagnostic(void) {
-    XrLirLowered flags = lower_text("var first=1\nvar later:Array<bool>=[true]\n");
+    XrLirLowered flags = lower_text("var first=1\nvar later:Array<bool>=[true]\nfn use()->i64{return first+len(later)}\n");
     XrLirStateLayout slots = {0};
     OK(xr_lir_state_layout_view(flags.module, &slots));
     CHECK(slots.slot_count == 2 && slots.slots[1].payload == XR_LIR_ARRAY &&
         slots.slots[1].array_element == XR_LIR_I1 && slots.slots[1].mutable);
     xr_lir_lowered_free(&flags);
-    SourceFixture fixture = source_fixture("var first=1\nvar later:Array<i16>=[1]\n");
+    SourceFixture fixture = source_fixture("var first=1\nvar later:Array<i16>=[1]\nfn use()->i64{return first+len(later)}\n");
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
@@ -93,8 +93,8 @@ static void fixed_sources(void) {
         xr_lir_module_destroy(copy);
     }
     XrLirLowered output = lower_text(
-        "fn inspect()->i64{return len(later)}\nconst measured=inspect()\n"
-        "const later=b\"abc\"\nprint(measured)\n");
+        "fn inspect()->i64{return len(bytes)}\nconst bytes=b\"abc\"\n"
+        "const measured=inspect()\nprint(measured)\n");
     XrLirModule *copies[4] = {0};
     OK(xr_lir_rebuild(output.module, &copies[0]));
     OK(xr_lir_inline(output.module, &copies[1]));

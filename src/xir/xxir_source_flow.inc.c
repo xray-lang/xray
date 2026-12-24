@@ -77,6 +77,7 @@ typedef struct SourceWriteScan {
     const char *name;
     uint32_t depth;
     bool inside_closure, found;
+    bool script; /* the region is a module, whose declarations do not see the locals of its statements */
     SourceNode *hidden_body;
 } SourceWriteScan;
 /* Pattern targets are not expression children in the AST walker. Unknown
@@ -100,6 +101,7 @@ static bool source_write_scan(SourceNode *node, void *pointer) {
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (!source_request_poll(scan->ctx,node)) return false;
     if(node==scan->hidden_body)return true;
+    if (scan->script && scan->depth==1 && source_item(scan->ctx,node)!=XR_HIR_DEF_NONE) return true;
     if (scan->depth == 128) return source_fail(scan->ctx, node, XR_XIR_BUDGET, "write scan depth exhausted");
     if (scan->inside_closure && source_is_name(node) &&
         source_text_same(scan->ctx,node,source_variable_form(scan->ctx, node).name,scan->name)) {scan->found=true;return true;}
@@ -162,11 +164,11 @@ static bool source_local_borrowed_storage(SourceContext *ctx,const SourceName *s
     const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,symbol->type);
     if (!shape || (shape->kind!=XR_XIR_TYPE_SLICE && shape->kind!=XR_XIR_TYPE_MUT_SLICE &&
         shape->kind!=XR_XIR_TYPE_TUPLE && shape->kind!=XR_XIR_TYPE_NULLABLE &&
-        shape->kind!=XR_XIR_TYPE_PTR && shape->kind!=XR_XIR_TYPE_MUT_PTR)) return true;
+        shape->kind!=XR_XIR_TYPE_PTR && shape->kind!=XR_XIR_TYPE_MUT_PTR && shape->kind!=XR_XIR_TYPE_CALLABLE)) return true;
     uint32_t flags=0;
     XrXirStatus status=xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,symbol->type,&flags);
     if (status!=XR_XIR_OK) return source_fail(ctx,symbol->node,status,"local borrowed storage type flags failed");
-    if (!flags && !xr_xir_type_is_pointer(&ctx->types,symbol->type)) return true;
+    if (!flags && shape->kind!=XR_XIR_TYPE_CALLABLE && !xr_xir_type_is_pointer(&ctx->types,symbol->type)) return true;
     const SourceFunction *body=&ctx->bodies[ctx->function];SourceNode *region=NULL;
     if (ctx->function<(uint32_t)ctx->graph->spec_count && ctx->function==ctx->module) {
         SourceNode *ast=source_module_root(ctx, ctx->module);
@@ -176,7 +178,7 @@ static bool source_local_borrowed_storage(SourceContext *ctx,const SourceName *s
         if (source_is(owner, XR_HIR_NODE_FUNCTION) || source_is(owner, XR_HIR_NODE_DEFER)) region=source_only(ctx, owner);
     }
     if (!region) return true; /* An incomplete or opaque region grants nothing. */
-    SourceWriteScan scan={.ctx=ctx,.name=symbol->name};
+    SourceWriteScan scan={.ctx=ctx,.name=symbol->name,.script=source_is(region,XR_HIR_NODE_MODULE)};
     if (!source_write_scan(region,&scan)) return false;
     *direct=!scan.found;return true;
 }

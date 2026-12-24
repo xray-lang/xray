@@ -13,7 +13,7 @@ fn consume(values: move Array<i64>) {
     values[0] = 42
     assert(values[0] == 42)
 }
-export fn moveStandalone() -> i64 {
+fn moveStandalone() -> i64 {
     var independent = [41]
     const independentSnapshot = independent
     const task = go consume(move independent)
@@ -21,7 +21,7 @@ export fn moveStandalone() -> i64 {
     assert(independentSnapshot[0] == 41)
     return 42
 }
-export fn moveScoped() -> i64 {
+fn moveScoped() -> i64 {
     var scoped = [41]
     const scopedSnapshot = scoped
     scope { go consume(move scoped) }
@@ -91,7 +91,7 @@ fn childErrors() {
       catch (error: PayloadError) { caught = true }
     assert(caught)
 }
-export fn returnBoundary() -> i64 {
+fn returnBoundary() -> i64 {
     try {
         scope {
             const task = go payloadError()
@@ -100,7 +100,7 @@ export fn returnBoundary() -> i64 {
         }
     } catch (error: PayloadError) { return 42 }
 }
-export fn breakBoundary() -> i64 {
+fn breakBoundary() -> i64 {
     var caught = false
     for (var i = 0; i < 1; i++) {
         try {
@@ -118,7 +118,7 @@ fn deferredWorker(ready: Sender<i64>, waiting: Receiver<i64>) {
     ready.send(1)
     waiting.recv()
 }
-export fn exitOrder() -> i64 {
+fn exitOrder() -> i64 {
     const (notify, ready) = Channel<i64>(1)
     const (release, waiting) = Channel<i64>(1)
     var value = 1
@@ -132,16 +132,16 @@ export fn exitOrder() -> i64 {
         return value
     }
 }
-export fn panicBoundary() -> i64 {
+fn panicBoundary() -> i64 {
     scope {
         const task = go failed()
         await task
         return 1
     }
 }
-export fn panicOnJoin() { scope { go failed() } }
-export fn panicInBody() { scope { go worker(0); assert(false) } }
-export fn childFirstFailure() -> i64 {
+fn panicOnJoin() { scope { go failed() } }
+fn panicInBody() { scope { go worker(0); assert(false) } }
+fn childFirstFailure() -> i64 {
     var caught = 0
     try {
         scope {
@@ -172,7 +172,7 @@ fn bodyFirstFailure() -> i64 {
     } catch (error: WorkError) { caught = 1 }
     return caught
 }
-export fn assertedBody() {
+fn assertedBody() {
     scope { go worker(0); try! businessError() }
 }
 const selectOrder = Atomic(0)
@@ -262,7 +262,7 @@ fn aggregates() {
         assert(caught)
     }
 }
-export fn main() -> i64 {
+fn main() -> i64 {
     aggregates()
     selections()
     assert(bodyFirstFailure() == 42)

@@ -1,0 +1,41 @@
+// What a task, a type and an exported function can use of a script: constants
+// that can be shared, and values that the compiler knows, wherever they stand.
+struct Range {
+    low: i64 = LOW
+    high: i64 = LOW + SPAN
+    name: string = TITLE
+    holds(n: i64) -> bool { return n >= this.low && n < this.high && SPAN > 0 }
+}
+enum Mode { Plain, Wide }
+class Reader {
+    mode: Mode = MODE
+    scale: f64 = SCALE
+    read(n: i64) -> string { return "${TITLE} ${n * SPAN} ${this.scale} ${this.mode}" }
+}
+export fn limit() -> i64 { return LOW + SPAN }
+
+const LOW = 10
+const SPAN: i64 = 4
+const TITLE = "range"
+const SCALE = 0.5
+const MODE = Mode.Wide
+
+const range = Range{}
+print(range.low, range.high, range.name, range.holds(13), range.holds(14))
+print(Reader().read(3), limit())
+
+const table = [2, 3, 5, 7]
+const names = {"two": 2, "seven": 7}
+const calls = Atomic<i64>(0)
+const started = table[0] + names["seven"]!
+fn lookup(i: i64) -> i64 {
+    calls.fetchAdd(1)
+    return table[i] + names["two"]! + started
+}
+fn both(i: i64) -> i64 { return lookup(i) + lookup(i + 1) }
+
+const one = go both(0)
+const two = go both(2)
+print(await one, await two, calls.load())
+const task: sendable fn(i64) -> i64 = both
+print(task(1), calls.load())

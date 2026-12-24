@@ -1,3 +1,4 @@
+// Only a module that has no statements can still reach a value too early.
 fn publish(channel: Sender<i64>) {
     channel.send(42)
 }
@@ -15,8 +16,5 @@ fn run(input: Receiver<i64>) {
 }
 
 const (ready, input) = Channel<i64>(1)
-run(input)
+export const early = run(input)
 const (tx, rx) = Channel<i64>(1)
-ready.send(11)
-run(input)
-print(rx.recvOr(-1))

@@ -1,7 +1,7 @@
 # The program tree reads parsed syntax and the shared type pool. It links no
 # part of XIR, so the compiler can later take the tree as its input without a
 # dependency cycle.
-add_library(xray_hir_tree STATIC xhir_tree.c xhir_tree_build.c xhir_tree_pool.c
+add_library(xray_hir_tree STATIC xhir_tree.c xhir_tree_build.c xhir_tree_pool.c xhir_captures.c
     xhir_tree_infer.c xhir_tree_withdraw.c ../shared/xr_core_intrinsic_registry.c)
 target_link_libraries(xray_hir_tree PUBLIC xray_compiler_parser xray_types)
 target_compile_features(xray_hir_tree PUBLIC c_std_11)

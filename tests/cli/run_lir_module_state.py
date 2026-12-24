@@ -51,7 +51,7 @@ def main() -> None:
                  "module_state_channel_pair", "module_state_optional_group", "module_state_rune", "module_state_unit",
                  "module_state_json_nested_arrays", "module_state_nullable_array_elements",
                  "module_state_byte_sender_array", "module_state_byte_sender_array_push",
-                 "module_state_unrelated_main_slot", "module_state_byte_sender_main_read",
+                 "module_state_unrelated_main_slot", "module_state_byte_sender_main_read", "module_state_early_unread",
                  "module_state_string_sender_array_push", "module_state_string_map",
                  "module_state_unpublished", "module_state_unpublished_cycle",
                  "module_state_unpublished_const", "module_state_unpublished_array"):
@@ -104,7 +104,7 @@ def main() -> None:
     for name, diagnostic in (
         ("module_state_scalar_enum_wrong_type", b"E0352: this value has another type than this place needs"),
         ("module_initializer_enum_error_wrong_type", b"E0352: this value has another type than this place needs"),
-        ("module_state_byte_sender_worker", b"`go` cannot start a function that uses module variables only the main program may use"),
+        ("module_state_byte_sender_worker", b":12:18: error: E0363: a task cannot capture the `var` `subscriptions`; pass its value as an argument"),
     ):
         source = fixtures / (name + ".xr")
         executable = work / (name + (".exe" if os.name == "nt" else ""))

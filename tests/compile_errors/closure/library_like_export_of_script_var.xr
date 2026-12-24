@@ -1,0 +1,11 @@
+// A file with statements is a script, and what it exports reaches no variable.
+var count = 0
+fn next() -> i64 {
+    count += 1
+    return count
+}
+export fn second() -> i64 {
+    next()
+    return next()
+}
+print(second())

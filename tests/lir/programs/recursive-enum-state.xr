@@ -31,6 +31,9 @@ const first = root
 root = branch(root)
 const saved = root
 root = leaf("third")
-show(first)
-show(saved)
-show(root)
+fn show_all() {
+    show(first)
+    show(saved)
+    show(root)
+}
+show_all()

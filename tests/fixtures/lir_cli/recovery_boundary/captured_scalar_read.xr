@@ -1,3 +1,4 @@
+// Only a module that has no statements can still reach a value too early.
 fn update(value: ref i64, divisor: i64) {
     var local = 10
     defer { print("last", value, local) }
@@ -21,9 +22,6 @@ fn save(n: ref i64) { n = 12 }
 fn read() { increment(ref later) }
 fn write() { save(ref later) }
 
-sample()
-read()
-write()
+const sampled = sample()
+export const early = read()
 var later = 5
-read()
-print(later)

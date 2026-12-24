@@ -1,2 +1,2 @@
---> 8:9 E0363
-cannot capture mutable
+--> 10:9 E0363
+a task cannot capture a `var`; pass its value as an argument

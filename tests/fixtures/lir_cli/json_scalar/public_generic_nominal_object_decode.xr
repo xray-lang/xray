@@ -1,9 +1,8 @@
 import {read, withPolicy, readValue, withValuePolicy, restore, restoreValue} from "./generic_nominal_object_reader"
-
-var defaultCalls = 0
+import {defaulted} from "./counters"
 
 fn nextLabel() -> string {
-    defaultCalls += 1
+    defaulted.fetchAdd(1)
     return "雪-default"
 }
 
@@ -26,38 +25,38 @@ fn check() {
     print(decoded.number)
     print(decoded.child.shape)
     print(decoded.note == null)
-    print(defaultCalls)
+    print(defaulted.load())
 
     const extra = try! JSON.parseObject("{\"number\":7,\"child\":{\"active\":true,\"nope\":0}}")
     print(read<Message>(extra) == null)
-    print(defaultCalls)
+    print(defaulted.load())
     const ignored = withPolicy<Message>(extra, JSON.UnknownFields.Ignore)!
     print(ignored.child.active)
-    print(defaultCalls)
+    print(defaulted.load())
 
     const explicitNull = try! JSON.parseObject("{\"label\":null,\"number\":8,\"child\":{\"active\":true}}")
     print(read<Message>(explicitNull) == null)
     const bad = try! JSON.parseObject("{\"number\":\"wrong\",\"child\":{\"active\":true}}")
     print(read<Message>(bad) == null)
-    print(defaultCalls)
+    print(defaulted.load())
     const explicit = try! JSON.parseObject("{\"label\":\"sent\",\"number\":9,\"child\":{\"active\":true},\"note\":null}")
     print(read<Message>(explicit)!.label)
-    print(defaultCalls)
+    print(defaulted.load())
 
     print(readValue<Message>(JSON.value(input))!.label)
-    print(defaultCalls)
+    print(defaulted.load())
     print(readValue<Message>(JSON.value(extra)) == null)
     print(readValue<Message>(JSON.value(9)) == null)
     print(readValue<Message>(null) == null)
-    print(defaultCalls)
+    print(defaulted.load())
     print(withValuePolicy<Message>(JSON.value(extra), JSON.UnknownFields.Ignore)!.child.active)
-    print(defaultCalls)
+    print(defaulted.load())
     print(readValue<i64>(JSON.value(23))!)
     print(withValuePolicy<string>(JSON.value("雪"), JSON.UnknownFields.Ignore)!)
     print(restore<bool, Message>(false, explicit)!.label)
     print(restore<bool, Message>(true, extra) == null)
     print(restoreValue<Message, bool>(JSON.value(input), false)!.label)
-    print(defaultCalls)
+    print(defaulted.load())
     print(restoreValue<string, bool>(JSON.value("tag"), false)!)
     print(decoded.label)
 }

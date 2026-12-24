@@ -31,7 +31,7 @@
   "suspending_class_ref_rebind": {"exit": 0, "stdout": "42\n74\n", "stderr": ""},
   "reject_worker_ref_argument": {"source_error": ":6:23: error: `go` cannot pass this argument by `ref`"},
   "worker_local_class_ref": {"exit": 0, "stdout": "41\n42\n", "stderr": ""},
-  "reject_worker_module_class_ref": {"source_error": ":10:11: error: `go` cannot start a function that uses module variables only the main program may use"},
+  "reject_worker_module_class_ref": {"source_error": ":10:20: error: E0363: a task cannot capture the `var` `moduleBox`; pass its value as an argument"},
   "reject_callback_module_with_class_ref": {"source_error": ":12:11: error: this function uses module variables only the main program may use, and the function type here does not allow that"},
   "owned_class_callbacks": {"exit": 0, "stdout": "42\n43\n40\n", "stderr": ""},
   "cancel_class_callback": {
@@ -55,7 +55,7 @@
     "stderr": ""
   },
   "named_worker_callbacks": {"exit": 0, "stdout": "110\n1001\n101\n42\n", "stderr": ""},
-  "reject_worker_callback_root": {"source_error": ":4:18: error: this function uses module variables only the main program may use, and the function type here does not allow that"},
+  "reject_worker_callback_root": {"source_error": ":4:35: error: E0363: a `sendable fn` cannot capture the `var` `state`; pass its value as an argument"},
   "reject_worker_plain_callback": {"source_error": ":3:18: error: E0358: the Task argument `callback` must be Sendable: `fn() -> i64` is a function value, which is not Sendable"},
   "reject_worker_plain_callback_field": {"source_error": ":7:11: error: E0358: the Task argument `routes` must be Sendable: in field `callback` of `Routes`, `fn() -> i64` is a function value, which is not Sendable"},
   "local_sendable_capture": {"exit": 0, "stdout": "42\n", "stderr": ""},

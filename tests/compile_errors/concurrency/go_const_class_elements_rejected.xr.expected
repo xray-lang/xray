@@ -1,2 +1,2 @@
---> 8:7
-`go` cannot start a function that uses module variables only the main program may use
+--> 8:11 E0358
+a task cannot share `arr`: class `C` does not implement Sendable

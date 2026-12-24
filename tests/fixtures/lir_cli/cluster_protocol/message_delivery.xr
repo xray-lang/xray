@@ -1,4 +1,4 @@
-// Appended to the cluster module. The root execution hands the frames in, as
+// Part of the cluster module. The root execution hands the frames in, as
 // the only one that may read the array of listeners.
 fn wire(first: i64, hops: i64, sequence: i64) -> Array<u8> {
     var id = Array<u8>(ORIGIN_SIZE)
@@ -31,7 +31,7 @@ fn arrive(first: i64, hops: i64, sequence: i64) {
     assert(_dispatchInboundFrame(_runtimeActiveToken.load(), 1, 1000, wire(first, hops, sequence)))
 }
 
-fn deliver() {
+export fn probe() {
     try! start(ClusterConfig{ name: "node", port: 0, secret: null, tls: null })
     const (notifications, inbox) = Channel<Array<u8>>(16)
     var subscriptions: Array<_TopicSubscription> = []
@@ -54,4 +54,3 @@ fn deliver() {
     stop()
     print("closed:", inbox.isClosed())
 }
-deliver()

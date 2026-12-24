@@ -1,3 +1,4 @@
+// A module without statements still has variables that its types can write.
 var side = [3, 4]
 var data = [1, 2]
 class Base {
@@ -17,5 +18,5 @@ fn inspect(b: Base, c: Child) {
     var p: Slice<i64> = data[:]
     print(b.first(p[0]), c.second(p[1]), p[0])
 }
-inspect(Child(20),Child(30))
-print(side[0])
+export const inspected = inspect(Child(20),Child(30))
+export const shown = print(side[0])

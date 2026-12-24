@@ -415,7 +415,7 @@ static void literal_output_source_facts(void) {
     XIR_OK(xr_xir_compile_specialize(source.checked, &closed, NULL, NULL));
     const XrXirModule *module = xr_xir_compile_artifact_module(closed);
     const XrXirDeclarations *d = module->declarations;
-    CHECK(d->slot_count == 1 && d->slots[0].mutable && d->slots[0].type == XR_XIR_I64);
+    CHECK(!d->slot_count);
     const unsigned char expected[] = {'A', 0, 0xc3, 0xa9};
     bool bytes = false, empty = false;
     for (uint32_t i = 0; i < d->literal_count; ++i) {
