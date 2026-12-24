@@ -74,7 +74,7 @@ static void nullable_type_rejections(void) {
         OK(xr_lir_module_create(NULL, &module));
         XrLirType type, output = XR_LIR_I64;
         if (n) OK(xr_lir_cell_type(module, (XrLirCellType){XR_LIR_I64,0}, &type));
-        else { XrLirCallableType shape = {.result=XR_LIR_I64}; OK(xr_lir_callable_type(module, &shape, &type)); }
+        else { XrLirCallableType shape = {.result=XR_LIR_I64, .flags=XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND}; OK(xr_lir_callable_type(module, &shape, &type)); }
         CHECK(xr_lir_nullable_type(module, type, &output) == XR_LIR_INVALID_ARGUMENT && output == XR_LIR_I64);
         xr_lir_module_destroy(module);
     }

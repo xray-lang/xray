@@ -72,8 +72,22 @@ static bool source_binding_read(SourceContext *ctx,const SourceName *symbol,Sour
     }
     return ok&&source_hir_binding_emitted(ctx,&action,value,before);
 }
+/* A function type inside another type cannot be weakened later. A binding that
+ * can change its value keeps such a type as its initializer gives it, and every
+ * value that it receives has that type too. */
+static bool source_binding_type_fixed(SourceContext *ctx,const SourceName *symbol,XrXirType type) {
+    return symbol->mutable&&!xr_xir_type_is_callable(&ctx->types,type)&&source_root_type(ctx,type);
+}
+static bool source_binding_fix_value(SourceContext *ctx,const SourceName *symbol,SourceValue value) {
+    uint32_t parameters=ctx->functions[ctx->function].parameter_count;
+    if(value.id==UINT32_MAX||value.id<parameters||!source_binding_type_fixed(ctx,symbol,value.type))
+        return ctx->diagnostic.status==XR_XIR_OK;
+    ctx->bodies[ctx->function].recipes[value.id-parameters].root.kind=1;
+    return true;
+}
 static bool source_binding_write_checked(SourceContext *ctx,const SourceName *symbol,
     SourceValue value,const XrXirTypedBindingAction *action) {
+    if(!source_binding_fix_value(ctx,symbol,value))return false;
     uint32_t before=ctx->bodies[ctx->function].count;bool ok;
     if(action->route==XR_XIR_TYPED_BINDING_UNIT)ok=true;
     else if(action->history)
@@ -156,7 +170,8 @@ static bool source_binding_initialize(SourceContext *ctx,SourceName *symbol,Sour
     }
     if(action.logical==XR_XIR_UNIT)symbol->kind=SOURCE_UNIT_SLOT;
     source_query_binding_type(ctx,symbol);
-    if(!source_hir_binding_use(ctx,symbol->node,symbol,XR_XIR_TYPED_BINDING_PUBLISH,*initial,&action))return false;
+    if(!source_hir_binding_use(ctx,symbol->node,symbol,XR_XIR_TYPED_BINDING_PUBLISH,*initial,&action)||
+        !source_binding_fix_value(ctx,symbol,*initial))return false;
     SourceValue root={0};uint32_t before=ctx->bodies[ctx->function].count;
     return source_binding_storage(ctx,symbol,&action,&root)&&
         source_recipe_record(ctx,(XrXirInstruction){action.operation,XR_XIR_UNIT,

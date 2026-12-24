@@ -182,7 +182,8 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         if(initialization.operation!=XR_XIR_INVALID&&
             !source_recipe_record(ctx,(XrXirInstruction){initialization.operation,initialization.logical,
                 {initialization.logical==XR_XIR_UNIT?0:field->value.id,0},{0},0,{0}},&field->value))return false;
-        if(!source_hir_binding_emitted(ctx,&initialization,&field->value,before))return false;
+        if(!source_hir_binding_emitted(ctx,&initialization,&field->value,before)||
+            !source_binding_fix_value(ctx,field->symbol,field->value))return false;
         field->symbol->index=initialization.route==XR_XIR_TYPED_BINDING_UNIT?UINT32_MAX:field->value.id;
     }
     if (top) return true;

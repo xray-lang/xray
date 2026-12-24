@@ -654,11 +654,29 @@ static void record_field_frontier(void) {
         XrLirType field = XR_LIR_TYPE_INVALID, output = XR_LIR_I64;
         if (n < sizeof(rejected) / sizeof(*rejected)) field = rejected[n];
         else if (n == sizeof(rejected) / sizeof(*rejected)) {
-            XrLirCallableType signature = {.result=XR_LIR_I64}; OK(xr_lir_callable_type(m, &signature, &field));
+            XrLirCallableType signature = {.result=XR_LIR_I64, .flags=XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND};
+            OK(xr_lir_callable_type(m, &signature, &field));
         } else
             OK(xr_lir_cell_type(m, (XrLirCellType){XR_LIR_I64,0}, &field));
         XrLirRecordField member = {"value",5,field,0, 0};
         CHECK(xr_lir_record_type(m, &(XrLirRecordIdentity){.module="test", .module_length=4, .name="Value", .name_length=5}, &member, 1, &output) == XR_LIR_INVALID_ARGUMENT && output == XR_LIR_I64);
+        xr_lir_module_destroy(m);
+    }
+    {
+        /* A function value owns its captures, which a C function has none of. */
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType function, optional, record;
+        XrLirCallableType signature = {.result=XR_LIR_I64};
+        OK(xr_lir_callable_type(m, &signature, &function));
+        OK(xr_lir_nullable_type(m, function, &optional));
+        const XrLirRecordField members[] = {{"run", 3, function, 0, 0}, {"next", 4, optional, 0, 0}};
+        OK(xr_lir_record_type(m, &(XrLirRecordIdentity){.module="test", .module_length=4, .name="Step", .name_length=4},
+            members, 2, &record));
+        const XrLirRecordField *fields = NULL;
+        uint32_t count = 0;
+        OK(xr_lir_aggregate_fields(m, record, &fields, &count));
+        CHECK(count == 2 && fields[0].type == function && fields[1].type == optional);
         xr_lir_module_destroy(m);
     }
     {

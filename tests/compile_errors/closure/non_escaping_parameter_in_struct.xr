@@ -1,0 +1,11 @@
+// A struct keeps the function in its field, so building one from a borrowed
+// parameter lets the parameter leave, also when only a closure holds the struct.
+struct Step {
+    run: fn(i64) -> i64
+}
+fn keep(body: fn(i64) -> i64) -> fn(i64) -> i64 {
+    const step = Step{run: body}
+    const once = fn(x: i64) -> i64 { return step.run(x) }
+    return fn(x: i64) -> i64 { return once(x) }
+}
+print(keep(fn(x: i64) -> i64 { return x })(1))

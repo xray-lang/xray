@@ -1,0 +1,144 @@
+// A struct or an array owns the function values in it. Every copy of the struct
+// owns them too, and a write drops only the value that was there.
+
+struct Step {
+    name: string
+    run: fn(i64) -> i64
+    weight: i64
+}
+
+class Counter {
+    n: i64 = 0
+
+    bump(by: i64) {
+        this.n += by
+    }
+}
+
+class Bus {
+    private handlers: Array<fn(i64)>
+
+    init() {
+        this.handlers = []
+    }
+
+    on(handler: escaping fn(i64)) {
+        this.handlers.push(handler)
+    }
+
+    replace(at: i64, handler: escaping fn(i64)) {
+        this.handlers[at] = handler
+    }
+
+    send(value: i64) {
+        for (handler in this.handlers) {
+            handler(value)
+        }
+    }
+}
+
+class Plan {
+    first: Step
+    steps: Array<Step>
+
+    init(first: Step) {
+        this.first = first
+        this.steps = [first]
+    }
+
+    add(step: Step) {
+        this.steps.push(step)
+    }
+
+    total(x: i64) -> i64 {
+        var sum = 0
+        for (step in this.steps) {
+            sum += step.run(x) * step.weight
+        }
+        return sum
+    }
+}
+
+fn double(x: i64) -> i64 {
+    return x * 2
+}
+
+fn digits(count: i64) -> Array<fn(i64) -> i64> {
+    var made: Array<fn(i64) -> i64> = []
+    for (i in 0..count) {
+        made.push(fn(x: i64) -> i64 { return x * 10 + i })
+    }
+    return made
+}
+
+fn through(list: Array<fn(i64) -> i64>, start: i64) -> i64 {
+    var value = start
+    for (run in list) {
+        value = run(value)
+    }
+    return value
+}
+
+fn arrays() {
+    const made = digits(3)
+    print(len(made), made[0](1), made[1](1), made[2](1), through(made, 7))
+
+    var list = digits(2)
+    const old = list[1]
+    list[0] = double
+    const tag = "tag"
+    list[1] = fn(x: i64) -> i64 { return x + len(tag) }
+    print(through(list, 5), old(4))
+    list = [old, double]
+    print(through(list, 1))
+    list = []
+    print(len(list), old(6))
+}
+
+fn structs() {
+    const offset = 7
+    var step = Step{name: "offset", run: fn(x: i64) -> i64 { return x + offset }, weight: 2}
+    const copy = step
+    step.run = double
+    step.name = "double"
+    print(step.name, step.run(10), copy.name, copy.run(10))
+
+    var steps = [copy, step]
+    var picked = steps[0]
+    picked.run = digits(5)[4]
+    print(picked.run(1), steps[0].run(1), steps[1].run(1))
+    steps[0] = picked
+    print(steps[0].run(1), copy.run(1))
+}
+
+fn objects() {
+    const counter = Counter()
+    const bus = Bus()
+    bus.on(fn(value: i64) { counter.bump(value) })
+    bus.on(fn(value: i64) { counter.bump(value * 10) })
+    bus.send(3)
+    print(counter.n)
+    bus.replace(1, fn(value: i64) { counter.bump(-value) })
+    bus.send(5)
+    print(counter.n)
+
+    const plan = Plan(Step{name: "a", run: double, weight: 1})
+    const scale = 100
+    plan.add(Step{name: "b", run: fn(x: i64) -> i64 { return x * scale }, weight: 3})
+    print(plan.total(2), plan.first.name, plan.first.run(4), plan.steps[1].run(4))
+}
+
+fn many() {
+    var total = 0
+    for (i in 0..1000) {
+        const made = digits(3)
+        const step = Step{name: "n", run: made[i % 3], weight: 1}
+        total += step.run(0)
+    }
+    print(total)
+}
+
+arrays()
+structs()
+objects()
+many()
