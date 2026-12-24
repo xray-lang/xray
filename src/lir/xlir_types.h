@@ -364,7 +364,9 @@ XR_FUNC XrLirStatus xr_lir_type_layout(const XrLirModule *, XrLirType, XrLirType
 XR_FUNC XrLirStatus xr_lir_type_scalar(const XrLirModule *, XrLirType, uint32_t ordinal,
     XrLirScalarPart *);
 /* Cross-owner transport imports structure into the receiving pool. A numeric
- * ordinal alone does not establish correspondence between two modules. */
+ * ordinal alone does not establish correspondence between two modules. The rows
+ * arrive in the order of their needs, so TYPE must not need a class whose row
+ * comes before its fields. A copy of the complete pool keeps such a class. */
 XR_FUNC XrLirStatus xr_lir_import_type(XrLirModule *target, const XrLirModule *source,
     XrLirType type, XrLirType *output);
 /* Copy a finished module's complete pool into an empty receiving pool before

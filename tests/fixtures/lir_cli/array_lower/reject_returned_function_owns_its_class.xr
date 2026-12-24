@@ -1,0 +1,15 @@
+class Node {
+    wrap: (fn(Node)->fn(Node)->i64)?
+    call: (fn(Node)->i64)?
+    n: i64
+    init(n: i64) { this.wrap = null; this.call = null; this.n = n }
+}
+fn keep(held: Node)->fn(Node)->i64 { return fn(other: Node)->i64 { return held.n + other.n } }
+fn main() {
+    const node = Node(1)
+    node.wrap = keep
+    const wrap = node.wrap
+    if (wrap != null) { node.call = wrap(node) }
+    print(node.n)
+}
+main()

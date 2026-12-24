@@ -23,6 +23,12 @@ static bool rbc_owned_dependency(const XrtValuePlan **plans, uint32_t id,
     plans[id-1]=plan;
     return true;
 }
+/* A signature names a class that holds such a function by its later row only. */
+static bool rbc_owned_signature_type(const XrtValuePlan **plans, const XrtValueImage *image, uint32_t id,
+    const XrtValuePlan *plan, bool object, uint32_t current) {
+    return object ? !plan && xrt_value_image_signature_forward(image, current - 1, id) :
+        rbc_owned_dependency(plans, id, plan, current);
+}
 static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
     const XrtValuePlan *plan, uint32_t id) {
     const XrtValueImage *image=code->values;
@@ -50,13 +56,14 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
         if (row->kind==XRT_VALUE_FUNCTION) {
             valid=view.signature.parameter_count==row->parameter_count && view.signature.flags==row->flags &&
                 view.signature.throws==(row->throws!=0) &&
-                rbc_owned_dependency(plans,row->result,view.signature.result,current) &&
+                rbc_owned_signature_type(plans, image, row->result, view.signature.result,
+                    view.signature.object_result, current) &&
                 (row->element ? rbc_owned_dependency(plans,row->element,view.element,current) : !view.element);
             for (uint32_t n=0;valid && n<row->parameter_count;++n) {
                 XrtValueImageParameter parameter=image->parameters[row->first_parameter+n];
                 XrtValueParameterSpec actual=view.signature.parameters[n];
                 valid=(uint32_t)actual.mode==parameter.mode && actual.escaping==(parameter.escaping!=0) &&
-                    rbc_owned_dependency(plans,parameter.type,actual.type,current);
+                    rbc_owned_signature_type(plans, image, parameter.type, actual.type, actual.object, current);
             }
         } else if (row->kind==XRT_VALUE_ENVIRONMENT) {
             valid=view.entry.ordinal==row->entry_ordinal && view.capture_count==row->capture_count &&

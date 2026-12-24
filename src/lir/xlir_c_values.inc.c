@@ -560,10 +560,16 @@ static void c_values_landing_types(LirC *c) {
     for (size_t i = 0; i < c->value_types->count && c_request_poll(c); ++i) {
         const XrtValuePlanSpec *spec = &c->value_types->rows[i].spec;
         if (spec->kind != XRT_VALUE_FUNCTION) continue;
-        size_t result = c_value_type_row(c->value_types,spec->signature.result);
-        XR_CHECK(result < c->value_types->count,"a callable landing has its receiving result plan");
-        if (!xrt_value_spec_owner_free(&c->value_types->rows[result].spec))
-            c_value_landing_type(c,c->value_types,(uint32_t)result + 1);
+        uint32_t id = 0;
+        if (spec->signature.object_result) {
+            XrLirValueLayoutKey key;
+            const XrtValuePlan *plan = NULL;
+            XR_CHECK(xr_lir_value_layouts_at(c->value_layouts, i, &key, &plan) == XR_LIR_VALUE_LAYOUT_OK &&
+                xr_lir_value_layouts_object(c->value_layouts, key.type, 0, &id) == XR_LIR_VALUE_LAYOUT_OK,
+                "a signature that names a later class has its row");
+        } else id = (uint32_t)c_value_type_row(c->value_types, spec->signature.result) + 1;
+        XR_CHECK(id && id <= c->value_types->count, "a callable landing has its receiving result plan");
+        if (!xrt_value_spec_owner_free(&c->value_types->rows[id - 1].spec)) c_value_landing_type(c, c->value_types, id);
     }
 }
 /* A private owner stays in a C local through holds and control flow.

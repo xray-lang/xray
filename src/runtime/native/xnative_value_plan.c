@@ -68,7 +68,8 @@ static bool lease_valid(XrtManagedLease lease) {
     return (lease.retain && lease.drop) || (!lease.context && !lease.retain && !lease.drop);
 }
 static bool signature_empty(XrtValueSignatureSpec signature) {
-    return !signature.parameters && !signature.parameter_count && !signature.result && !signature.flags && !signature.throws;
+    return !signature.parameters && !signature.parameter_count && !signature.result && !signature.flags && !signature.throws &&
+        !signature.object_result;
 }
 XR_UNUSED static bool name_valid(const char *name, size_t length) { return (name != NULL) == (length != 0); }
 static bool extent_add(size_t *bytes, size_t count, size_t stride) {
@@ -85,13 +86,11 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
         !extent_add(bytes, spec->capture_count, sizeof(XrtValueSlotSpec)) ||
         !extent_add(bytes, spec->signature.parameter_count, sizeof(XrtValueParameterSpec)) ||
         !extent_add(dependencies, spec->field_count, 1) || !extent_add(dependencies, spec->capture_count, 1) ||
-        !extent_add(dependencies, spec->signature.parameter_count, 1) ||
         !extent_add(dependencies, spec->nullable.element != NULL, 1) ||
         !extent_add(dependencies, spec->signature.result != NULL, 1) ||
         !extent_add(dependencies, spec->entry.signature != NULL, 1) ||
         !extent_add(dependencies, spec->element != NULL, 1) ||
-        !extent_add(dependencies, spec->class_parent != NULL, 1) ||
-        !extent_add(bytes, *dependencies, sizeof(XrtValuePlan *))) return XRT_MANAGED_OVERFLOW;
+        !extent_add(dependencies, spec->class_parent != NULL, 1)) return XRT_MANAGED_OVERFLOW;
     for (size_t i = 0; i < spec->field_count + spec->capture_count; ++i) {
         XrtValueSlotSpec slot = i < spec->field_count ? spec->fields[i] : spec->captures[i - spec->field_count];
         XRT_PROVEN(name_valid(slot.name, slot.name_length), "a field or capture names itself");
@@ -100,9 +99,10 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     for (size_t i = 0; i < spec->signature.parameter_count; ++i) {
         XrtValueParameterSpec parameter = spec->signature.parameters[i];
         XRT_PROVEN(name_valid(parameter.name, parameter.name_length), "a parameter names itself");
-        if (!extent_add(bytes, parameter.name_length, 1)) return XRT_MANAGED_OVERFLOW;
+        if (!extent_add(bytes, parameter.name_length, 1) || !extent_add(dependencies, !parameter.object, 1))
+            return XRT_MANAGED_OVERFLOW;
     }
-    return XRT_MANAGED_OK;
+    return extent_add(bytes, *dependencies, sizeof(XrtValuePlan *)) ? XRT_MANAGED_OK : XRT_MANAGED_OVERFLOW;
 }
 static bool pointer_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
@@ -457,17 +457,30 @@ static bool signature_error_valid(const XrtValueSignatureSpec *signature, const 
         if (!xrt_value_plain_error_field(error->view.fields[i].type->view.kind)) return false;
     return true;
 }
+/* The place of an object is lent to a function that takes nothing else. */
+static bool signature_object_reference(const XrtValueSignatureSpec *signature) {
+    return signature->parameter_count == 1 && !(signature->flags & XRT_VALUE_C_ABI) && signature->result &&
+        signature->result->view.kind == XRT_VALUE_UNIT;
+}
 static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
-    if (!signature_payload_valid(signature->result) || signature->throws != (error != NULL) ||
-        (error && !signature_error_valid(signature, error)) ||
+    bool named = !signature->object_result;
+    for (size_t i = 0; i < signature->parameter_count; ++i) named &= !signature->parameters[i].object;
+    if (!(signature->object_result ? !signature->result : signature_payload_valid(signature->result)) ||
+        signature->throws != (error != NULL) || (error && (!named || !signature_error_valid(signature, error))) ||
         (signature->flags & ~(XRT_VALUE_NO_SUSPEND | XRT_VALUE_C_ABI | XRT_VALUE_SENDABLE)) ||
         ((signature->flags & XRT_VALUE_C_ABI) && (!(signature->flags & XRT_VALUE_NO_SUSPEND) ||
             (signature->flags & XRT_VALUE_SENDABLE)))) return false;
     for (size_t i = 0; i < signature->parameter_count; ++i) {
         XrtValueParameterSpec parameter = signature->parameters[i];
+        if (parameter.object) {
+            if (parameter.type || parameter.escaping || !xr_param_mode_is_valid(parameter.mode) ||
+                (parameter.mode == XR_PARAM_REF && !signature_object_reference(signature))) return false;
+            continue;
+        }
         if (!signature_payload_valid(parameter.type)) return false;
         bool scoped_bytes = parameter.type->view.kind == XRT_VALUE_MUTABLE_WINDOW_U8;
-        if ((scoped_bytes && (signature->parameter_count != 1 || signature->result->view.kind != XRT_VALUE_UNIT ||
+        if ((scoped_bytes && (signature->parameter_count != 1 || !signature->result ||
+                signature->result->view.kind != XRT_VALUE_UNIT ||
                 (signature->flags & XRT_VALUE_C_ABI) || parameter.mode != XR_PARAM_READ || parameter.escaping)) ||
             (error && (parameter.mode == XR_PARAM_REF || parameter.escaping ||
                 (parameter.type->view.kind != XRT_VALUE_STRING && parameter.type->view.kind != XRT_VALUE_BOOL &&
@@ -476,10 +489,10 @@ static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtVal
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             (parameter.mode == XR_PARAM_REF && parameter.type->view.kind != XRT_VALUE_CELL &&
-                !(signature->parameter_count == 1 && !error && !(signature->flags & XRT_VALUE_C_ABI) &&
-                    ((parameter.type->view.kind == XRT_VALUE_CLASS && signature->result->view.kind == XRT_VALUE_UNIT) ||
-                     (parameter.type->view.kind == XRT_VALUE_I64 &&
-                        (signature->result->view.kind == XRT_VALUE_I64 || signature->result->view.kind == XRT_VALUE_BOOL))))) ||
+                !(parameter.type->view.kind == XRT_VALUE_CLASS ? !error && signature_object_reference(signature) :
+                    signature->parameter_count == 1 && !error && !(signature->flags & XRT_VALUE_C_ABI) &&
+                     parameter.type->view.kind == XRT_VALUE_I64 && signature->result &&
+                        (signature->result->view.kind == XRT_VALUE_I64 || signature->result->view.kind == XRT_VALUE_BOOL))) ||
             (parameter.type->view.kind == XRT_VALUE_CELL && parameter.mode != XR_PARAM_REF)) return false;
     }
     return true;

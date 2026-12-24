@@ -128,7 +128,10 @@ typedef struct Lower {
     XrLirType plain_cells[XR_XIR_CONSTRUCTED_TYPE_BASE];
     uint8_t *error_types; /* LowerErrorKind per constructed type */
     LowerRecordFrame *constructed_frames;
+    uint32_t *constructed_places; /* One more than the frame of a type that is being received. */
     uint32_t constructed_depth;
+    XrXirType *declared_classes; /* Named by a signature before their fields were there. */
+    uint32_t declared_class_count, defined_class_count;
     LowerCatchUnion *catch_unions;
     uint32_t catch_union_count, catch_union_capacity;
     XrXirClassCycles *class_cycles;
@@ -1488,6 +1491,8 @@ static void lower_modules_free(Lower *c) {
     xr_free(c->constructed_types);
     xr_free(c->constructed_cells);
     xr_free(c->constructed_frames);
+    xr_free(c->constructed_places);
+    xr_free(c->declared_classes);
     xr_free(c->slot_places);
     xr_free(c->state_slots);
     xr_free(c->script_locals);
