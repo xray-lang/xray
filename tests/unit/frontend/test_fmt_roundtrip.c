@@ -936,6 +936,7 @@ TEST(optional_chain_implicit_link_roundtrip) {
     const char *src = "fn probe(b: Branch?, rows: Array<Array<i64>>?) {\n"
                       "    print(b?.leaf.value)\n"
                       "    print(b?.leaf.doubled())\n"
+                      "    print(b?.leaf.twin().value)\n"
                       "    print(b?.maybeLeaf?.value)\n"
                       "    print(rows?[0][1])\n"
                       "}\n";
@@ -943,6 +944,7 @@ TEST(optional_chain_implicit_link_roundtrip) {
     ASSERT_NOT_NULL(fmt1);
     ASSERT_TRUE(contains(fmt1, "b?.leaf.value"));
     ASSERT_TRUE(contains(fmt1, "b?.leaf.doubled()"));
+    ASSERT_TRUE(contains(fmt1, "b?.leaf.twin().value"));
     ASSERT_TRUE(contains(fmt1, "b?.maybeLeaf?.value"));
     ASSERT_TRUE(contains(fmt1, "rows?[0][1]"));
     char *fmt2 = parse_and_format(fmt1, "optional-chain-formatted.xr");

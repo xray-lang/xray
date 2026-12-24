@@ -22,7 +22,6 @@ static bool source_call_solve(SourceContext *ctx, const SourceNode *node, uint32
     XrXirType *types, uint32_t count, SourceCallSolution *output) {
     bool *solved = source_recipe_storage(ctx, count, sizeof(*solved));
     if (!solved) return false;
-    if (source_is(node, XR_HIR_NODE_OPTIONAL_SCOPE)) node = source_only(ctx, node);
     const bool written = source_is(node, XR_HIR_NODE_CALL) && !source_made(node) && node->row.data;
     const XrHirCall call = written ? ctx->tree->view.calls[node->row.data - 1] : (XrHirCall){0};
     for (uint32_t p = 0; p < count; ++p) {

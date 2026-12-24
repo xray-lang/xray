@@ -80,10 +80,12 @@ static bool source_expression_value(SourceContext *ctx, SourceExpression *self, 
 static bool source_expression_finish(SourceContext *ctx, SourceNode *node,
     const XrXirTypedConversion *conversion, SourceValue *value) {
     const XrXirType own = value->type;
-    if (!source_initializer_conversion(ctx, node, conversion, value) ||
-        !source_query_expression(ctx, node, value->type)) return false;
-    if (source_root_type(ctx, value->type) &&
-        !source_root_query_record(ctx, value->id, ctx->query.expression_count - 1, true)) return false;
+    if (!source_initializer_conversion(ctx, node, conversion, value)) return false;
+    /* The written text has one type. A node without syntax of its own, such as
+     * a link inside an optional chain, must not give it a second one. */
+    const bool written = !(node->row.flags & XR_HIR_FLAG_SYNTHESIZED);
+    if (written && (!source_query_expression(ctx, node, value->type) || (source_root_type(ctx, value->type) &&
+            !source_root_query_record(ctx, value->id, ctx->query.expression_count - 1, true)))) return false;
     value->static_type = own;
     return ctx->diagnostic.status == XR_XIR_OK;
 }
