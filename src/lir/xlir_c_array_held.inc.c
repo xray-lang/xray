@@ -212,8 +212,7 @@ static void c_held_header_instruction(LirC *c, const XrLirInstructionView *v, ui
     switch (v->op) {
     case XR_LIR_ICMP:
         if (c_fused(c, v->result)) return;
-        c_format(c, "    v%" PRIu32 " = ", v->result); c_value(c, v->operands[0]);
-        c_format(c, " %s ", c_predicates[v->predicate]); c_value(c, v->operands[1]); c_text(c, ";\n");
+        c_format(c, "    v%" PRIu32 " = ", v->result); c_comparison(c, v); c_text(c, ";\n");
         return;
     case XR_LIR_ARRAY_HELD_LEN:
         c_format(c, "    v%" PRIu32 " = (int64_t)xrl_hn%" PRIu32 ";\n", v->result,

@@ -3276,9 +3276,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_ICMP:
             if (c_fused(c, v->result)) break;
             c_format(c, "    v%" PRIu32 " = ", v->result);
-            c_value(c, v->operands[0]);
-            c_format(c, " %s ", c_predicates[v->predicate]);
-            c_value(c, v->operands[1]);
+            c_comparison(c, v);
             c_text(c, ";\n");
             break;
         case XR_LIR_CALL: {

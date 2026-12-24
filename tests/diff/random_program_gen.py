@@ -714,8 +714,6 @@ class Generator:
             kind, operators = self.rng.choice(plain), ("==", "!=")
         operator = self.rng.choice(operators)
         left, right = self.pair(kind, depth)
-        if kind in INT_BITS and unmarked(left.x).strip("()") == unmarked(right.x).strip("()"):
-            return None  # the C compiler refuses an integer compared with itself
         strength = EQUALITY if operator in ("==", "!=") else RELATION
         text = f"{self.wrap(left, strength + 1)} {operator} {self.wrap(right, strength + 1)}"
         return Expr(text, f"({left.p} {operator} {right.p})", strength)
