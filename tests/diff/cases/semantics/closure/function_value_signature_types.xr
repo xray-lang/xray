@@ -1,0 +1,96 @@
+// A stored function takes and gives every kind of value, in any mix, and may
+// capture others next to them.
+enum Kind { Low, High }
+enum Token {
+    Number { v: i64 },
+    Word { s: string },
+    End
+}
+struct Named {
+    name: string
+    n: i64
+}
+class Counter {
+    n: i64
+    init(n: i64) { this.n = n }
+    at(k: i64?) -> i64? { return k ?? this.n }
+}
+var total = 5
+
+fn show(t: Token) -> string {
+    return match (t) { Token.Number{v} => "number ${v}", Token.Word{s} => "word ${s}", Token.End => "end" }
+}
+
+fn scalars() {
+    const k = 4
+    const plain = fn(n: i64?) -> i64 { return (n ?? -1) + k }
+    print(plain(5), plain(null))
+    const text = "abc${1}"
+    const kept = fn(n: f64?, on: bool?, r: rune?) -> f64 {
+        return (n ?? 0.5) + ((on ?? false) ? 1.0 : 0.0) + (r == null ? 0.0 : 100.0) + (len(text) as f64)
+    }
+    print(kept(2.0, true, 'k'), kept(null, null, null))
+    const mixed = fn(s: string?, n: i64?, xs: Array<i64>, m: u8?) -> i64? {
+        print(s ?? "none", n ?? -1, len(xs), m ?? 0)
+        return n
+    }
+    print(mixed("a${1}", 5, [1, 2], 255), mixed(null, null, [], null))
+    const c = Counter(7)
+    const bound = c.at
+    print(bound(5), bound(null))
+}
+
+fn enums() {
+    const base = 10
+    const kind = fn(k: Kind?, s: string, n: i64?) -> i64 {
+        if (k == null) { return n ?? base }
+        return match (k!) { Kind.Low => len(s), Kind.High => base + (n ?? 0) }
+    }
+    print(kind(null, "a", 1), kind(null, "a", null), kind(Kind.Low, "abc", null), kind(Kind.High, "", 5))
+    const token = fn(t: Token, last: Token?) -> string {
+        return "${show(t)}, ${last == null ? "nothing" : show(last!)}"
+    }
+    print(token(Token.Word{s: "w${1}"}, null))
+    print(token(Token.End, Token.Word{s: "z${2}"}))
+    print(token(Token.Number{v: 3}, Token.End))
+    const next = fn(n: i64) -> Token {
+        if (n > 2) { return Token.End }
+        return n > 1 ? Token.Word{s: "n${n}"} : Token.Number{v: n}
+    }
+    print(show(next(1)), show(next(2)), show(next(3)))
+    const maybe = fn(n: i64) -> Kind? { return n > 0 ? Kind.High : null }
+    print(maybe(1) == null, maybe(0) == null)
+}
+
+fn maps() {
+    const pick = fn(words: Map<string, string>, on: Map<string, bool>, w: Map<string, f64>?, key: string) -> string {
+        const weight = w == null ? 0.0 : w!["k"]
+        return "${words[key]} ${on[key]} ${weight}"
+    }
+    print(pick({"k": "v${1}"}, {"k": true}, {"k": 1.5}, "k"))
+    print(pick({"k": "x"}, {"k": false}, null, "k"))
+    const build = fn(s: string) -> Map<string, string> { return {"it": s} }
+    print(build("m${3}")["it"])
+    const found = fn(n: i64?) -> Map<string, i64>? {
+        if (n == null) { return null }
+        return {"n": n!}
+    }
+    print(found(null) == null, found(4) == null)
+}
+
+fn module_value(n: i64?, s: string) -> i64 {
+    total += 1
+    return (n ?? 0) + len(s) + total
+}
+
+fn state() {
+    const f = module_value
+    print(f(5, "ab"), f(null, ""))
+    const h = fn(n: i64?, who: Named) -> i64 { return (n ?? 0) + total + who.n + len(who.name) }
+    print(h(2, Named{name: "n${1}", n: 100}))
+}
+
+scalars()
+enums()
+maps()
+state()

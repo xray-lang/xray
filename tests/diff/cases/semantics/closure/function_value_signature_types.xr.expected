@@ -1,0 +1,18 @@
+9 3
+107.0 4.5
+a1 5 2 255
+none -1 0 0
+5 null
+5 7
+1 10 3 15
+word w1, nothing
+end, word z2
+number 3, end
+number 1 word n2 end
+false true
+v1 true 1.5
+x false 0.0
+m3
+true false
+13 7
+111

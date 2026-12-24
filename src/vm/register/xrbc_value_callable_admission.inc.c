@@ -77,35 +77,22 @@ static bool rbc_value_callable_pod(const XrRbcModule *module, const XrRbcValueCo
         rbc_value_pod(module, code, function, value, expected.type + 1);
 }
 
-static bool rbc_callable_pod_formals(const XrRbcModule *module, const XrRbcValueCode *code,
-    const XrRbcFunction *function, XrRbcCallableType type) {
-    if (function->capture_count || function->state_capture || function->spill_parameter_count ||
-        function->generator_element || !function->aggregate_parameters ||
-        function->parameter_count > type.parameter_count ||
-        function->aggregate_parameter_count != type.parameter_count - function->parameter_count ||
-        function->aggregate_parameter_count > function->aggregate_value_count ||
-        !code || !code->homes || !code->parameters || code->parameter_count != type.parameter_count ||
-        (type.result.kind == XR_RBC_CALLABLE_SCALAR &&
-            (function->unit_result != (type.result.type == XR_POD_UNIT) ||
-             function->bool_result != (type.result.type == XR_POD_BOOL) ||
-             !rbc_callable_image_value(module, code->homes->result_type, type.result)))) return false;
-    uint32_t aggregates = 0;
-    for (uint32_t p = 0; p < type.parameter_count; ++p) {
-        uint32_t value = code->parameters[p];
-        XrRbcCallableValue expected = type.parameters[p].value;
-        uint32_t slot = rbc_callable_parameter_slot(expected, p, &aggregates);
-        if (expected.kind == XR_RBC_CALLABLE_SCALAR) {
-            if (slot >= function->parameter_count || !rbc_value_scalar(code, function, value, XR_RBC_BITS) ||
-                rbc_value_binding(code, value) || code->locations[value].kind != XR_RBC_VALUE_REGISTER ||
-                code->locations[value].index != slot) return false;
-            continue;
-        }
-        if (slot >= function->aggregate_parameter_count ||
-            !rbc_value_callable_pod(module, code, function, value, expected) ||
-            rbc_value_home(code, value)->parameter != p + 1 ||
-            code->locations[value].index != function->aggregate_parameters[slot]) return false;
-    }
-    return aggregates == function->aggregate_parameter_count;
+/* A body with aggregate formals keeps them in a bank of their own. SLOT is the
+ * place of the formal in its bank; every other formal has a register there. */
+static bool rbc_callable_split_formal(const XrRbcModule *module, const XrRbcValueCode *code,
+    const XrRbcFunction *function, uint32_t formal, uint32_t slot, XrRbcCallableValue expected) {
+    if (!code || !code->homes || !code->parameters || formal >= code->parameter_count ||
+        code->parameter_count != function->parameter_count + function->aggregate_parameter_count) return false;
+    const uint32_t value = code->parameters[formal];
+    if (expected.kind == XR_RBC_CALLABLE_AGGREGATE)
+        return slot < function->aggregate_parameter_count &&
+            rbc_value_callable_pod(module, code, function, value, expected) &&
+            rbc_value_home(code, value)->parameter == formal + 1 &&
+            code->locations[value].index == function->aggregate_parameters[slot];
+    if (slot >= function->parameter_count) return false;
+    return expected.kind != XR_RBC_CALLABLE_SCALAR ||
+        (rbc_value_scalar(code, function, value, XR_RBC_BITS) && !rbc_value_binding(code, value) &&
+         code->locations[value].kind == XR_RBC_VALUE_REGISTER && code->locations[value].index == slot);
 }
 
 static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcValueCode *code,
@@ -137,7 +124,7 @@ static bool rbc_value_callable_argument(const XrRbcModule *module,const XrRbcVal
             }
             return false;
         }
-        return (rbc_value_array(module, code, value, false) || rbc_value_inline(module, code, value, false)) &&
+        return (rbc_value_container(module, code, value, false) || rbc_value_inline(module, code, value, false)) &&
             rbc_callable_image_value(module, rbc_value_home(code, value)->type, expected);
     }
     if (expected.kind==XR_RBC_CALLABLE_REFERENCE) {
