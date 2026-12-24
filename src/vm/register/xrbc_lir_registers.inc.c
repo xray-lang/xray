@@ -200,7 +200,7 @@ static bool rbc_lir_held(RbcLirCompiler *c, uint32_t value) {
 /* Borrowed fields and module Arrays carry addresses even when their
  * source type is managed. Spill the same representation as the register. */
 static bool rbc_lir_reference_spill(RbcLirCompiler *c, uint32_t value, XrLirType type) {
-    if (type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64 && type != XR_LIR_SET_I64)
+    if (type != XR_LIR_STRING && type != XR_LIR_ARRAY && type != XR_LIR_MAP_STRING_I64)
         return false;
     return rbc_lir_register_kind(c, value, type) != XR_RBC_BITS;
 }
@@ -423,7 +423,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
                     if (!rbc_lir_spill_edge_type(c, i.edges[e].arguments[a]) &&
                         !rbc_lir_pin_value(c,i.edges[e].arguments[a],budget)) return false;
             }
-            if ((i.op == XR_LIR_MAP_BORROW || i.op == XR_LIR_SET_BORROW || i.op == XR_LIR_ARRAY_BORROW ||
+            if ((i.op == XR_LIR_MAP_BORROW || i.op == XR_LIR_ARRAY_BORROW ||
                 i.op == XR_LIR_VALUE_REF_STATE ||
                 xr_lir_string_role(c->input, &i) == XR_LIR_STRING_OP_BORROW_STATE ||
                 xr_lir_string_role(c->input, &i) == XR_LIR_STRING_OP_APPEND_STATE) &&
@@ -434,7 +434,7 @@ static bool rbc_lir_spill_slots(RbcLirCompiler *c, uint32_t window) {
     for(uint32_t v=1;v<=c->view.value_count;++v) {
         XrLirType type=rbc_lir_value_type(c,v);
         if(c->slots[v]!=UINT32_MAX ||
-            (!xr_lir_task_handle(type) && type!=XR_LIR_TASK_GROUP && !xr_lir_map_binding(c->input, type) && type!=XR_LIR_MAP_STRING_I64_REF && type!=XR_LIR_SET_I64_CELL && type!=XR_LIR_SET_I64_REF && type!=XR_LIR_STRING_CELL && type!=XR_LIR_ARRAY_CELL && type!=XR_LIR_ARRAY_REF && type!=XR_LIR_STRING_REF &&
+            (!xr_lir_task_handle(type) && type!=XR_LIR_TASK_GROUP && type!=XR_LIR_MAP_STRING_I64_CELL && type!=XR_LIR_MAP_STRING_I64_REF && !xr_lir_hash_ref_payload(c->input, type) && type!=XR_LIR_STRING_CELL && type!=XR_LIR_ARRAY_CELL && type!=XR_LIR_ARRAY_REF && type!=XR_LIR_STRING_REF &&
              type!=XR_LIR_I64_CELL && type!=XR_LIR_STATE && type!=XR_LIR_VIEW_FRAME &&
              type!=XR_LIR_VIEW_CELL && type!=XR_LIR_SLICE_I64 && !rbc_lir_callable_type(c->input, type) &&
              !rbc_lir_captured_cell(c->input, type)))continue;

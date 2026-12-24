@@ -72,8 +72,7 @@ static inline bool xr_lir_function_exit(XrLirOp op) {
  * landings from the same set. */
 static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLirType type) {
     if (type == XR_LIR_STRING) return XR_LIR_STRING_DROP;
-    if (type == XR_LIR_SET_I64) return XR_LIR_SET_DROP;
-    if (xr_lir_map_element(type)) return XR_LIR_MAP_DROP;
+    if (type == XR_LIR_MAP_STRING_I64) return XR_LIR_MAP_DROP;
     if (xr_lir_channel_endpoint(m, type) || xr_lir_iterator_handle(type) || xr_lir_channel_pair(m, type) ||
         xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type))
         return XR_LIR_VALUE_DROP;
@@ -303,7 +302,7 @@ static inline bool xr_lir_internal_cell_fills(const XrLirFunctionData *f, const 
     return !held || held->op != XR_LIR_OWNER_EMPTY;
 }
 static inline bool xr_lir_internal_cell_release(XrLirOp op) {
-    return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP || op == XR_LIR_SET_CELL_DROP ||
+    return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP ||
         op == XR_LIR_STRING_CELL_DROP || op == XR_LIR_VALUE_CELL_DROP;
 }
 /* A task parameter borrows its caller's owner, or the spawn arguments that
@@ -456,11 +455,9 @@ XR_FUNC bool xr_lir_internal_array_element(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_array_layout_family(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_array_element_at(uint32_t family);
 XR_FUNC XrLirStatus xr_lir_require_inline_array_element(XrLirModule *, XrLirType);
+/* The element identity of an Array of a Map's values. */
+XR_FUNC XrLirType xr_lir_internal_map_value_element(const XrLirModule *, XrLirType map);
 XR_FUNC XrLirStatus xr_lir_intern_array_element(XrLirModule *, XrLirType inner, XrLirType *);
-static inline bool xr_lir_scalar_map_type(XrLirType type) {
-    return type == XR_LIR_MAP_STRING_BOOL || type == XR_LIR_MAP_STRING_F64 ||
-        type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_MAP_STRING_STRING;
-}
 
 /* An inline collection row keeps the exact shape of its single backing. */
 static inline XrLirType xr_lir_array_collection_element(const XrLirModule *m, XrLirType type) {
@@ -469,12 +466,12 @@ static inline XrLirType xr_lir_array_collection_element(const XrLirModule *m, Xr
 }
 static inline XrLirType xr_lir_array_inner_element(const XrLirModule *m, XrLirType type) {
     XrLirType element = xr_lir_array_collection_element(m, type);
-    return xr_lir_scalar_map_type(element) ? XR_LIR_TYPE_INVALID : element;
+    return element == XR_LIR_MAP_STRING_I64 ? XR_LIR_TYPE_INVALID : element;
 }
 static inline XrLirType xr_lir_array_item_type(const XrLirModule *m, XrLirType type) {
     XrLirType element = xr_lir_array_collection_element(m, type);
     if (!element) return type;
-    return xr_lir_scalar_map_type(element) ? element : XR_LIR_ARRAY;
+    return element == XR_LIR_MAP_STRING_I64 ? element : XR_LIR_ARRAY;
 }
 static inline bool xr_lir_array_collection_backing(const XrLirModule *m, XrLirType element) {
     return xr_lir_array_collection_element(m, element) && xr_lir_inline_array_ordinal(m, element);
@@ -568,7 +565,7 @@ static inline bool xr_lir_invoke_nominal_payload_type(const XrLirModule *m, XrLi
 }
 static inline bool xr_lir_invoke_managed_nullable(const XrLirModule *m,
     XrLirType type, XrLirType element) {
-    return element == XR_LIR_STRING || xr_lir_map_value_type(m, element) ||
+    return element == XR_LIR_STRING || xr_lir_hash_type(m, element) ||
         xr_lir_json_scalar_type(m, element) ||
         (element == XR_LIR_ARRAY && xr_lir_internal_array_element(m, xr_lir_nullable_array_element(m, type)));
 }
@@ -648,11 +645,10 @@ static inline bool xr_lir_invoke_collection_union(const XrLirModule *m, XrLirTyp
     if (fields[0].type == XR_LIR_I64)
         return fields[1].type == XR_LIR_ARRAY && fields[1].array_element == XR_LIR_F64;
     if (fields[0].type != XR_LIR_STRING) return false;
-    if (xr_lir_scalar_map_type(fields[1].type) || xr_lir_record_map_element(m, fields[1].type) ||
-        xr_lir_json_scalar_type(m, xr_lir_json_map_element(m, fields[1].type)))
+    if (xr_lir_hash_type(m, fields[1].type))
         return !fields[1].array_element;
     return fields[1].type == XR_LIR_ARRAY &&
-        !xr_lir_scalar_map_type(xr_lir_array_collection_element(m, fields[1].array_element)) &&
+        xr_lir_array_collection_element(m, fields[1].array_element) != XR_LIR_MAP_STRING_I64 &&
         xr_lir_record_array_element_supported(m, fields[1].array_element);
 }
 
@@ -707,7 +703,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
     const XrLirRecordField *members = NULL;
     if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_ATOMIC_I64 ||
         xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) ||
-        xr_lir_json_scalar_type(m, type) || xr_lir_map_value_type(m, type) ||
+        xr_lir_json_scalar_type(m, type) || xr_lir_hash_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)) ||
         xr_lir_invoke_owned_sum_type(m, type) || xr_lir_internal_task_result(m, type) ||
         (xr_lir_boxed_type(m, type) && xr_lir_invoke_union_fields(m, type, &members))) return true;
@@ -727,7 +723,7 @@ static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType
     }
     if (element == XR_LIR_ARRAY)
         return xr_lir_internal_array_element(m, xr_lir_nullable_array_element(m, wrapper));
-    return element == XR_LIR_STRING || xr_lir_map_value_type(m, element) ||
+    return element == XR_LIR_STRING || xr_lir_hash_type(m, element) ||
         xr_lir_json_scalar_type(m, element) ||
         xr_lir_invoke_nominal_payload_type(m, element);
 }

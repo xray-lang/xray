@@ -87,7 +87,7 @@ static XrLirStatus lir_string_invoke_reference(const XrLirModule *m, const XrLir
         XrLirType type = callee->parameter_types[a];
         if (type == XR_LIR_STRING_REF) ++references;
         if (type == XR_LIR_I64_REF || type == XR_LIR_ARRAY_REF || type == XR_LIR_MAP_STRING_I64_REF ||
-            type == XR_LIR_SET_I64_REF || type == XR_LIR_STATE_REF) return XR_LIR_VERIFY_ERROR;
+            type == XR_LIR_STATE_REF) return XR_LIR_VERIFY_ERROR;
     }
     return references == 1 ? lir_string_invoke_synchronous(m, call->callee) : XR_LIR_VERIFY_ERROR;
 }

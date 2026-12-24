@@ -42,8 +42,10 @@ static bool lir_array_intrinsic_call(const XrLirModule *m, const XrLirFunctionDa
     const XrLirInstructionView *v) {
     const XrLirArrayIntrinsic *shape = xr_lir_internal_array_intrinsic(m, v->intrinsic);
     if (!shape) {
-        /* The result was checked against its producer above. Only Array
-         * intrinsics may receive Array operands through this verifier. */
+        /* The result was checked against its producer above. A Map or Set
+         * operation checks its own Array operands, and no other intrinsic
+         * outside the Array catalog takes one. */
+        if (xr_lir_internal_map_role(m, v)) return true;
         for (uint32_t p = 0; p < v->operand_count; ++p)
             if (xr_lir_internal_array_type(f->values[v->operands[p] - 1].type)) return false;
         return true;

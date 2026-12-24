@@ -64,8 +64,6 @@ typedef struct XrRbcValueAccess {
      * SSA operands. Mutations operate directly on their binding.
      * A keyed edit of a local integer Map projects source to the one-based
      * Frame slot of its writable binding. */
-    /* SET index is the dedicated LIR operation and other its one-based common
-     * SET_OPERATION event. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
      * Only NEW over a real State reference uses source=XR_LIR_STATE_REF as the
      * received closed READ binding role, not another SSA operand or write cap.
@@ -223,10 +221,8 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
         code->locations[value].kind != XR_RBC_VALUE_NOWHERE || (homes->bindings && homes->bindings[value].type))
         return false;
     XrtValueKind kind = image->types[home->type - 1].kind;
-    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_SET_I64 ||
-        xrt_value_kind_is_array(kind) || xrt_value_kind_is_scalar_map(kind) ||
-        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD ||
-        xrt_value_kind_is_channel_endpoint(kind);
+    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_array(kind) ||
+        xrt_value_kind_is_map_or_set(kind) || xrt_value_kind_is_channel_endpoint(kind);
 }
 /* A member of the landing chain: one Array, String or Map Header that stays
  * in the caller's result landing for the whole call. Owner words reach it through the landing

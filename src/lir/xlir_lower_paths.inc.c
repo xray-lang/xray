@@ -177,7 +177,7 @@ static bool lower_receive_part(Lower *c, const XrXirFunction *f, const XrXirInst
             xr_lir_array_vacated_element(c->module, element);
         else c->module->needs_string_vacate |= element == XR_LIR_STRING;
     }
-    if (lower_ref_map_type(c, contents) && !lower_receive_cell(c, contents)) return false;
+    if (lower_hash_type(c, contents) && !lower_receive_cell(c, contents)) return false;
     return op->op != XR_XIR_PLACE_BORROW || (lower_receive_cell(c, contents) && lower_cell_type(c, contents));
 }
 
@@ -253,8 +253,8 @@ static bool lower_path_map(LowerFunction *f, XrLirBlock block, const XrXirInstru
     XrLirValue arguments[3] = {receiver, key, set ? *part : (XrLirValue){0}};
     XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, step->type), .operands=arguments,
         .operand_count=set ? 3u : 2u};
-    return lower_build(c, xr_lir_map_operation(c->module, operation, lower_value_type(f, receiver), &call.intrinsic)) &&
-        (set ? lower_path_effect(c, block, call) : lower_path_value(c, block, call, part));
+    return lower_build(c, xr_lir_map_operation(c->module, operation, lower_value_type(f, receiver),
+        call.operand_count, &call.intrinsic)) && (set ? lower_path_effect(c, block, call) : lower_path_value(c, block, call, part));
 }
 /* The Cell that keeps the key of STEP through a call with several ways out. */
 static XrLirValue lower_key_cell(const LowerFunction *f, const XrXirInstruction *step) {
@@ -421,7 +421,7 @@ static bool lower_path_root_lend(LowerFunction *f, XrLirBlock block, LowerWay *w
     XrLirType map = lower_type(f->owner, container);
     XrLirInstruction borrow = {.op=XR_LIR_ARRAY_BORROW, .type=XR_LIR_ARRAY_REF, .operands=&state, .operand_count=1};
     if (map == XR_LIR_MAP_STRING_I64) borrow.op = XR_LIR_MAP_BORROW, borrow.type = XR_LIR_MAP_STRING_I64_REF;
-    else if (xr_lir_map_value_type(f->owner->module, map))
+    else if (xr_lir_hash_table_type(f->owner->module, map))
         borrow.op = XR_LIR_VALUE_REF_STATE, borrow.type = lower_cell_type(f->owner, container);
     return lower_path_value(f->owner, block, borrow, &node->cell);
 }
@@ -743,8 +743,8 @@ static bool lower_parts_return(LowerFunction *f, XrLirBlock block, const XrXirIn
 
 /* A place whose contents one operation edits: an Array, a Map or a Set. */
 static bool lower_receive_container(Lower *c, XrXirType type) {
-    return lower_array_element(c, type) || xr_lir_map_value_type(c->module, lower_type(c, type)) ||
-        lower_set_type(c, type) || lower_unsupported(c, "non-container place");
+    return lower_array_element(c, type) || xr_lir_hash_type(c->module, lower_type(c, type)) ||
+        lower_unsupported(c, "non-container place");
 }
 
 /* The contents of a binding that an operation works on take the same families
@@ -757,8 +757,7 @@ static bool lower_receive_contents(Lower *c, const XrXirFunction *f, const XrXir
     if (type == XR_XIR_NEVER) return true;
     if (!lower_receive_type(c, type)) return false;
     c->arrays |= lower_array_element(c, type) != XR_LIR_TYPE_INVALID;
-    c->maps |= lower_map_type(c, type) || lower_string_map_type(c, type) || lower_bool_map_type(c, type) ||
-        lower_f64_map_type(c, type);
+    c->maps |= lower_map_type(c, type);
     return xr_xir_type_is_struct(c->source->types, type) || xr_xir_type_is_nullable(c->source->types, type) ||
         lower_receive_container(c, type);
 }

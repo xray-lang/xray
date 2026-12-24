@@ -23,12 +23,9 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     const XrLirHomeBinding *binding=rbc_value_binding(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
     if (binding && binding->inline_value) return rbc_value_lent_valid(module, code, function, value);
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
-    bool record_map = kind == XRT_VALUE_MAP_STRING_RECORD;
-    bool leaf_map = kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
+    bool table = xrt_value_kind_is_hash(kind);
     bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING ||
-        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || record_map ||
-        leaf_map || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
+        kind == XRT_VALUE_MAP_STRING_I64 || table || kind == XRT_VALUE_CLASS;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
@@ -38,16 +35,14 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         if (type->size != sizeof(XrtManagedHeader *) || type->alignment != _Alignof(XrtManagedHeader *) ||
             type->owned_count != 1 || type->first_owned >= image->owned_count || !image->owned_offsets ||
             image->owned_offsets[type->first_owned]) return false;
-        if (inline_array || record_map || leaf_map) {
+        if (inline_array || table) {
             size_t ordinal = (size_t)(function - module->functions);
             bool recursive = inline_array && xrt_value_image_recursive_array_pair(image, binding->type - 1);
-            if ((leaf_map ? type->element != 0 : !type->element || (type->element >= binding->type && !recursive)) ||
+            if (!type->element || (type->element >= binding->type && !recursive) ||
                 ordinal >= owner->function_count || !owner->value_homes || !owner->value_codes ||
                 owner->value_homes[ordinal] != code->homes || owner->value_codes[ordinal] != code ||
                 owner->values != image) return false;
-            if (inline_array) {
-                if (!xrt_value_image_inline_array_element(image, type->element - 1)) return false;
-            } else if (record_map && !xrt_value_image_record_map_shape(image, binding->type - 1)) return false;
+            if (inline_array && !xrt_value_image_inline_array_element(image, type->element - 1)) return false;
         }
     }
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
@@ -57,12 +52,11 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
          (binding->kind != XR_LIR_HOME_BINDING_PARAMETER && binding->kind != XR_LIR_HOME_BINDING_CELL_BORROW &&
           !(binding->kind == XR_LIR_HOME_BINDING_STATE_BORROW && !state_cap))))
         return false;
-    if (kind == XRT_VALUE_CLASS && (binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
+    if ((table || kind == XRT_VALUE_CLASS) && (binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
         binding->kind != XR_LIR_HOME_BINDING_STATE_BORROW &&
         binding->kind != XR_LIR_HOME_BINDING_PARAMETER)) return false;
     if (state_cap) {
-        if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64 && kind!=XRT_VALUE_MAP_STRING_JSON_SCALAR &&
-            kind!=XRT_VALUE_SET_I64) ||
+        if ((kind!=XRT_VALUE_STRING && kind!=XRT_VALUE_MAP_STRING_I64) ||
             !rbc_value_scalar(code,function,value,XR_RBC_STATE_REF)) return false;
     } else if (code->locations[value].kind!=XR_RBC_VALUE_NOWHERE) return false;
     if (binding->kind==XR_LIR_HOME_BINDING_LOCAL)
@@ -259,9 +253,7 @@ static bool rbc_value_binding_access_valid(const XrRbcModule *module,const XrRbc
             rbc_value_binding_event(module, code, a, value, operand, create ? XR_LIR_OWNERSHIP_BINDING_NEW :
                 read ? XR_LIR_OWNERSHIP_BINDING_READ : XR_LIR_OWNERSHIP_BINDING_WRITE);
     }
-    if (string || type == XRT_VALUE_MAP_STRING_I64 || type == XRT_VALUE_SET_I64 ||
-        type == XRT_VALUE_MAP_STRING_JSON_SCALAR || type == XRT_VALUE_MAP_STRING_RECORD ||
-        type == XRT_VALUE_MAP_STRING_STRING || type == XRT_VALUE_MAP_STRING_BOOL || type == XRT_VALUE_MAP_STRING_F64) {
+    if (string || xrt_value_kind_is_map_or_set(type)) {
         uint32_t target=a.operation==XR_RBC_VALUE_BINDING_DROP ? 0 : a.operation==XR_RBC_VALUE_BINDING_NEW ? a.source :
             a.operation==XR_RBC_VALUE_BINDING_READ ? a.result : a.other;
         XrLirOwnershipFactKind kind=a.operation==XR_RBC_VALUE_BINDING_NEW ? XR_LIR_OWNERSHIP_BINDING_NEW :
@@ -344,17 +336,17 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1) ||
         (kind == XRT_VALUE_SUM && !json) || kind == XRT_VALUE_NULLABLE || xrt_value_image_function(row);
-    bool scalar_map = xrt_value_kind_is_scalar_map(kind);
+    bool table = xrt_value_kind_is_map_or_set(kind);
     bool nested = xrt_value_image_nested_array_element(image, element - 1);
-    if ((setting && ((!json && !nested && !scalar_map && !xrt_value_image_array_row_set(image, element - 1)) ||
+    if ((setting && ((!json && !nested && !table && !xrt_value_image_array_row_set(image, element - 1)) ||
         !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
-        (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !scalar_map)) return false;
+        (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !table)) return false;
     if (aggregate && xrt_value_image_type_owner_free(row))
         return rbc_value_inline_operand(module, code, function, args[item_arg], element, false);
     /* A subclass reference already has the array's static element type here.
      * Its concrete class is checked against the bound plan at replacement. */
     const XrLirValueHome *item = rbc_value_home(code, args[item_arg]);
-    if (scalar_map ? (!item || item->type != element || !rbc_value_map(module, code, args[item_arg], false)) :
+    if (table ? (!item || item->type != element || !rbc_value_map(module, code, args[item_arg], false)) :
         !rbc_value_exact_home(module, code, args[item_arg], element, false)) return false;
     const XrLirValueHomes *homes = code->homes;
     const XrLirHomeEvent *operation = &homes->events[access.other - 1];

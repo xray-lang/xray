@@ -166,6 +166,12 @@ static size_t map_order_entry(const XrtMapBacking *map, size_t ordinal) {
     size_t entry = map->rows[position].order;
     return entry && entry <= map->length ? entry - 1 : SIZE_MAX;
 }
+XR_FUNCDEF const XrtMapBackingRow *xrt_map_backing_at(const XrtMapBacking *map, size_t ordinal) {
+    XRT_PROVEN(map_scalar_shape(map) && ordinal < map->length, "an ordinal of a Map is below its length");
+    const size_t entry = map_order_entry(map, ordinal);
+    XRT_PROVEN(entry != SIZE_MAX, "every ordinal below the length names a live entry");
+    return &map->rows[entry];
+}
 enum MapFormatNode { MAP_FORMAT_ROOT, MAP_FORMAT_KEY, MAP_FORMAT_VALUE };
 
 static int map_format_read(const void *context, XrValueFormatNode node, XrValueFormatView *view) {

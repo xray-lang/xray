@@ -14,7 +14,7 @@ static bool rbc_lir_inline_signature_home_type(const XrLirModule *input, XrLirTy
             (shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_aggregate_type(input, type))) return true;
         if (shape.kind != XR_LIR_TYPE_NULLABLE || shape.element >= type) return false;
         type = shape.element;
-        if (type == XR_LIR_STRING || type == XR_LIR_SET_I64 || xr_lir_map_element(type) ||
+        if (type == XR_LIR_STRING || xr_lir_hash_type(input, type) ||
             xr_lir_class_payload(input, type, NULL)) return true;
     }
     return false;
@@ -45,8 +45,9 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
     XrLirTypeView view;
     bool scoped_bytes = xr_lir_type_view(input, type, &view) == XR_LIR_OK &&
         view.kind == XR_LIR_TYPE_SLICE && view.element == XR_LIR_U8 && view.count == 1;
-    if (scoped_bytes || inline_array || (xr_lir_map_element(type) && type != XR_LIR_MAP_STRING_I64) ||
-        (xr_lir_class_payload(input, type, NULL) && !xr_lir_class_storage(input, type)) || xr_lir_json_map_element(input,type) || rbc_lir_inline_signature_home_type(input, type) ||
+    if (scoped_bytes || inline_array || xr_lir_hash_table_type(input, type) ||
+        (xr_lir_class_payload(input, type, NULL) && !xr_lir_class_storage(input, type)) ||
+        rbc_lir_inline_signature_home_type(input, type) ||
         rbc_lir_nullable_json_scalar(input, type) ||
         (type >= XR_LIR_TYPE_COUNT && xr_lir_nullable_array_element(input, type))) {
         const XrtValuePlan *plan = NULL;
@@ -57,9 +58,8 @@ static bool rbc_lir_callable_value(const XrLirModule *input, const XrRbcProgram 
         *output = (XrRbcCallableValue){XR_RBC_CALLABLE_HOME, id};
         return true;
     }
-    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_SET_I64) {
+    if (type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_MAP_STRING_I64) {
         *output = (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE,
-            type == XR_LIR_SET_I64 ? XR_RBC_SET_I64 :
             type == XR_LIR_MAP_STRING_I64 ? XR_RBC_MAP_STRING_I64 :
             type == XR_LIR_STRING ? XR_RBC_STRING : xr_rbc_array_kind_at(family)};
         return true;

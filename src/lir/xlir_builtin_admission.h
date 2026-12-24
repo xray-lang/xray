@@ -35,7 +35,7 @@ static inline bool lir_builtin_or_fixed_type(const XrLirModule *module, XrLirTyp
 
 static inline bool lir_definition_type(const XrLirModule *module, XrLirType type) {
     if (xr_lir_inline_aggregate_type(module, type) || xr_lir_class_payload(module, type, NULL) ||
-        xr_lir_json_map_element(module,type) || xr_lir_channel_endpoint(module, type)) return true;
+        xr_lir_hash_type(module, type) || xr_lir_channel_endpoint(module, type)) return true;
     if (lir_builtin_or_fixed_type(module, type)) return true;
     /* A sum whose fields own anything is a boxed owner like a managed record. */
     XrLirTypeView sum = {0};
@@ -50,8 +50,7 @@ static inline bool lir_definition_type(const XrLirModule *module, XrLirType type
 /* Internal function definitions can receive natural windows. The common
  * verifier checks their producer and caller facts for the typed backends. */
 static inline bool lir_definition_signature_type(const XrLirModule *module,XrLirType type) {
-    if (lir_definition_type(module,type) || xr_lir_record_map_element(module, type) ||
-        xr_lir_value_ref_payload(module, type)) return true;
+    if (lir_definition_type(module,type) || xr_lir_value_ref_payload(module, type)) return true;
     XrLirTypeView view={0};
     return xr_lir_type_view(module,type,&view)==XR_LIR_OK && view.kind==XR_LIR_TYPE_SLICE;
 }

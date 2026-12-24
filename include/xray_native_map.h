@@ -77,6 +77,30 @@ typedef struct XrtNativeMapJsonUpdate {
     const void *scalar;
 } XrtNativeMapJsonUpdate;
 typedef struct XrtMapLiteralDuplicate { size_t first, second; } XrtMapLiteralDuplicate;
+/* Any Map or Set. A key is one word: a String pointer, a sign- or
+ * zero-extended integer, the bits of a float or the tag of an enum. A value is
+ * read from its own typed home, which stays live and unchanged. A Set has no
+ * values. */
+typedef struct XrtHashLiteralInput {
+    union { uint64_t key; const XrtManagedHeader *spread; } source;
+    const void *value;
+} XrtHashLiteralInput;
+typedef struct XrtHashUpdate {
+    XrtMapUpdateKind operation;
+    uint64_t key;
+    const void *value;
+} XrtHashUpdate;
+/* The value of a Map row follows its row. */
+typedef struct XrtHashRow {
+    size_t bucket, order, rank, entry_order;
+    uint64_t hash;
+    union { XrtStringBacking *text; uint64_t bits; } key;
+} XrtHashRow;
+/* The rows follow the table. */
+typedef struct XrtHashBacking {
+    XrtManagedHeader managed;
+    size_t length, capacity, order_count;
+} XrtHashBacking;
 #ifndef __cplusplus
 struct XrtMapBackingRow {
     XrtStringBacking *key;
@@ -101,6 +125,8 @@ _Static_assert(offsetof(XrtMapBacking, length) == 16 && offsetof(XrtMapBacking, 
     sizeof(XrtMapBacking) == 40 && sizeof(XrtMapBackingRow) == 56 && offsetof(XrtMapBackingRow, key) == 0 &&
     offsetof(XrtMapBackingRow, string_value) == 8 && offsetof(XrtMapBackingRow, value_owner) == 8,
     "Map has a fixed prefix and fixed offsets for each potential row owner");
+_Static_assert(sizeof(XrtHashBacking) == 40 && sizeof(XrtHashRow) == 48 && _Alignof(XrtHashRow) == 8,
+    "a Map or Set has word-aligned rows after a fixed prefix");
 #endif
 #ifdef __cplusplus
 extern "C" {
@@ -163,6 +189,51 @@ XRAY_API XrtManagedHeader *xrt_native_map_string_index(
     const XrtManagedHeader *, const XrtStringBacking *, uint32_t source_id);
 XRAY_API bool xrt_native_map_get(const XrtManagedHeader *, const XrtStringBacking *,
     int64_t *value, uint32_t source_id);
+/* A Map or Set of the type that the image names. A duplicate explicit key
+ * panics with both source positions. */
+XRAY_API XrtManagedHeader *xrt_native_hash_literal_create(const XrtValueImage *, uint32_t type,
+    const XrtMapLiteral *, const XrtHashLiteralInput *, uint32_t source_id);
+/* The values are absent for a Set. */
+XRAY_API XrtManagedHeader *xrt_native_hash_from_arrays(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id);
+/* The value in its row, borrowed until the table next changes or retires.
+ * FIND answers NULL and INDEX panics when the key is missing. */
+XRAY_API const void *xrt_native_hash_find(const XrtManagedHeader *, uint64_t key);
+XRAY_API const void *xrt_native_hash_index(const XrtManagedHeader *, uint64_t key, uint32_t source_id);
+/* The entry at an insertion position. A String key is borrowed. */
+XRAY_API const void *xrt_native_hash_at(const XrtManagedHeader *, int64_t ordinal, uint64_t *key, uint32_t source_id);
+/* What `toString` and an interpolation write. */
+XRAY_API XrtManagedHeader *xrt_native_hash_display(const XrtValueImage *, uint32_t type,
+    const XrtManagedHeader *, uint32_t source_id);
+static inline uint64_t xrt_hash_key_from_f64(double value) {
+    uint64_t key;
+    memcpy(&key, &value, sizeof(key));
+    return key;
+}
+static inline uint64_t xrt_hash_key_from_f32(float value) {
+    uint32_t key;
+    memcpy(&key, &value, sizeof(key));
+    return key;
+}
+static inline double xrt_hash_key_to_f64(uint64_t key) {
+    double value;
+    memcpy(&value, &key, sizeof(value));
+    return value;
+}
+static inline float xrt_hash_key_to_f32(uint64_t key) {
+    float value;
+    const uint32_t bits = (uint32_t)key;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+/* The key and the value at an insertion position of an i64 Map. */
+XRAY_API XrtManagedHeader *xrt_native_map_key_at(const XrtManagedHeader *, int64_t ordinal, uint32_t source_id);
+XRAY_API int64_t xrt_native_map_value_at(const XrtManagedHeader *, int64_t ordinal, uint32_t source_id);
+XRAY_API XrtManagedHeader *xrt_native_hash_column(const XrtValueImage *, uint32_t array_type,
+    const XrtManagedHeader *, bool keys, uint32_t source_id);
+/* Answers whether a key was removed. */
+XRAY_API bool xrt_native_hash_update_place(XrtPlace, const XrtValueImage *, uint32_t type,
+    const XrtHashUpdate *, uint32_t source_id);
 typedef enum XrtMapProjection {
     XRT_MAP_KEYS, XRT_MAP_VALUES, XRT_MAP_DISPLAY,
 } XrtMapProjection;

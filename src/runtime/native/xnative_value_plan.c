@@ -25,6 +25,7 @@
 #include "shared/xnative_declaration.h"
 #include "xnative_managed_root.h"
 #include "xnative_backing_types.h"
+#include "xnative_hash_table.h"
 #include "xnative_map_backing.h"
 #include "xnative_array_backing.h"
 #include "xnative_capture_backing.h"
@@ -50,6 +51,7 @@ struct XrtValuePlan {
     size_t allocation_bytes, dependency_count;
     XrtValuePlan **dependencies;
     XrtValuePlanSpec view;
+    XrtHashLayout hash;
     /* A recursive Array handle borrows its element plan from the group
      * owner. The sum keeps the handle alive with the same reference count. */
     XrtValuePlan *group_owner;
@@ -88,7 +90,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
         !extent_add(dependencies, spec->nullable.element != NULL, 1) ||
         !extent_add(dependencies, spec->signature.result != NULL, 1) ||
         !extent_add(dependencies, spec->entry.signature != NULL, 1) ||
-        !extent_add(dependencies, spec->element != NULL, 1) ||
+        !extent_add(dependencies, spec->element != NULL, 1) || !extent_add(dependencies, spec->key != NULL, 1) ||
         !extent_add(dependencies, spec->class_parent != NULL, 1) ||
         !extent_add(bytes, *dependencies, sizeof(XrtValuePlan *))) return XRT_MANAGED_OVERFLOW;
     for (size_t i = 0; i < spec->field_count + spec->capture_count; ++i) {
@@ -104,7 +106,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
     return XRT_MANAGED_OK;
 }
 static bool pointer_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
+    return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_hash(kind) || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
         xrt_value_kind_is_iterator(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
         kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
         kind == XRT_VALUE_MAP_STRING_RECORD || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
@@ -124,7 +126,7 @@ static bool nullable_array_kind(XrtValueKind kind) {
 }
 
 static bool nullable_map_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
+    return xrt_value_kind_is_hash(kind) || kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
         kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
         kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
 }
@@ -143,9 +145,9 @@ static bool record_nested_array(const XrtValuePlanSpec *spec) {
         xrt_value_plan_nested_array_element(&spec->element->view);
 }
 
-static bool record_scalar_map_array(const XrtValuePlanSpec *spec) {
+static bool record_map_array(const XrtValuePlanSpec *spec) {
     return spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
-        xrt_value_kind_is_scalar_map(spec->element->view.kind);
+        xrt_value_kind_is_map_or_set(spec->element->view.kind);
 }
 
 static bool record_inline_scalar_array(const XrtValuePlanSpec *spec) {
@@ -165,7 +167,7 @@ static bool function_array(const XrtValuePlanSpec *spec) {
 static bool record_checked_array(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_ARRAY_BOOL || spec->kind == XRT_VALUE_ARRAY_F64 ||
         spec->kind == XRT_VALUE_ARRAY_STRING) return true;
-    return record_inline_scalar_array(spec) || record_scalar_map_array(spec) || function_array(spec) ||
+    return record_inline_scalar_array(spec) || record_map_array(spec) || function_array(spec) ||
         (spec->kind == XRT_VALUE_ARRAY_INLINE && spec->element &&
         spec->element->view.json_scalar && spec->element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT);
 }
@@ -182,7 +184,7 @@ static bool record_checked_array_owner(const XrtValuePlanSpec *spec) {
 }
 
 static bool record_map_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
+    return xrt_value_kind_is_hash(kind) || kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
         class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
         kind == XRT_VALUE_MAP_STRING_RECORD;
 }
@@ -197,8 +199,8 @@ static bool managed_nullable(const XrtValuePlan *plan) {
 
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (spec->kind == XRT_VALUE_MAP_STRING_BOOL || spec->kind == XRT_VALUE_MAP_STRING_F64 ||
-        spec->kind == XRT_VALUE_MAP_STRING_I64 ||
-        record_inline_scalar_array(spec) || record_scalar_map_array(spec) ||
+        spec->kind == XRT_VALUE_MAP_STRING_I64 || xrt_value_kind_is_hash(spec->kind) ||
+        record_inline_scalar_array(spec) || record_map_array(spec) ||
         xrt_value_kind_is_atomic(spec->kind) ||
         xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
@@ -252,6 +254,30 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !spec->class_storage)) ||
         (named && (xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_task_array(kind)));
+}
+/* A key is a String, a number, a bool, a rune or an enum without payloads. */
+static bool hash_key_valid(const XrtValuePlan *plan) {
+    return plan && (plan->view.kind == XRT_VALUE_STRING || xrt_value_kind_is_scalar(plan->view.kind) ||
+        xrt_value_spec_payloadless_sum(&plan->view));
+}
+/* A row starts at a word boundary, so a value aligns to at most one word. */
+static bool hash_type_valid(const XrtValuePlanSpec *spec) {
+    if (spec->kind == XRT_VALUE_SET) return !spec->key && hash_key_valid(spec->element);
+    const XrtValuePlan *value = spec->element;
+    return hash_key_valid(spec->key) && value && record_field(value, false) &&
+        value->view.alignment <= _Alignof(XrtHashRow) && value->view.size <= SIZE_MAX / 2;
+}
+static void hash_layout_fill(XrtValuePlan *plan) {
+    const XrtValuePlanSpec *spec = &plan->view;
+    if (!xrt_value_kind_is_hash(spec->kind)) return;
+    const bool map = spec->kind == XRT_VALUE_MAP;
+    const size_t word = _Alignof(XrtHashRow), size = map ? spec->element->view.size : 0;
+    plan->hash = (XrtHashLayout){sizeof(XrtHashRow) + ((size + word - 1) & ~(word - 1)), size,
+        map && !xrt_value_spec_owner_free(&spec->element->view) ? spec->element : NULL,
+        (map ? spec->key : spec->element)->view.kind};
+}
+XR_FUNCDEF const XrtHashLayout *xrt_value_plan_hash_layout(const XrtValuePlan *plan) {
+    return plan && plan->hash.stride ? &plan->hash : NULL;
 }
 /* The task timeout carrier pairs its owner-free error union with a flag.
  * Both arms contain fieldless enums and can be copied as ordinary bytes. */
@@ -573,7 +599,8 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const
             spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT &&
             spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_MAP_STRING_RECORD &&
             spec->kind != XRT_VALUE_FUNCTION && spec->kind != XRT_VALUE_SENDER &&
-            spec->kind != XRT_VALUE_RECEIVER && spec->element) ||
+            spec->kind != XRT_VALUE_RECEIVER && !xrt_value_kind_is_hash(spec->kind) && spec->element) ||
+        (xrt_value_kind_is_hash(spec->kind) ? !hash_type_valid(spec) : spec->key != NULL) ||
         ((spec->kind == XRT_VALUE_SENDER || spec->kind == XRT_VALUE_RECEIVER) &&
             !channel_message_valid(spec->element)) ||
         (spec->kind != XRT_VALUE_CLASS && (spec->class_parent || spec->class_storage)) ||
@@ -647,6 +674,7 @@ static bool copy_dependencies(XrtValuePlan *plan, char *names) {
     }
     return dependency_take(plan, view->nullable.element) && dependency_take(plan, view->signature.result) &&
         dependency_take(plan, view->entry.signature) && dependency_take(plan, view->element) &&
+        dependency_take(plan, view->key) &&
         dependency_take(plan, view->class_parent);
 }
 XR_UNUSED static bool plan_vectors_present(const XrtValuePlanSpec *spec) {
@@ -686,6 +714,7 @@ static XrtManagedStatus plan_allocate(XrtBillingOwner *billing, const XrtValuePl
     plan->allocation_bytes = bytes;
     plan->dependency_count = 0;
     plan->view = *spec;
+    plan->hash = (XrtHashLayout){0};
     plan->retirement_parent = NULL;
     plan->retirement_next = 0;
     unsigned char *next = (unsigned char *)(plan + 1);
@@ -720,6 +749,7 @@ static void plan_facts(XrtValuePlan *plan) {
      * bare row cannot be embedded through a transport that omits that check. */
     plan->class_payload_only = plan_has_class_only_fields(spec);
     plan->owner_depth = spec_owner_depth(spec);
+    hash_layout_fill(plan);
 }
 
 /* Covers the two reciprocal rows of a recursive group as well. Neither
@@ -1093,6 +1123,7 @@ static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader 
     if (xrt_value_kind_is_channel_endpoint(kind)) return xrt_channel_endpoint_matches(owner,kind);
     if (kind == XRT_VALUE_STRING || kind == XRT_VALUE_ERASED_ERROR) return owner != NULL;
     if (kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(owner, plan);
+    if (xrt_value_kind_is_hash(kind)) return xrt_hash_matches(owner, plan);
     if (kind == XRT_VALUE_ARRAY_INLINE)
         return receiving_class && class_reference_array(&plan->view) ?
             xrt_array_backing_inline_exact_class_rows(owner, plan->view.element) :
@@ -1189,6 +1220,13 @@ XR_FUNCDEF bool xrt_sum_tag_valid(const XrtValuePlanSpec *member, const void *by
     return tag < member->sum.variant_count;
 }
 
+/* What the Array or the Map of a JSON value holds. */
+static const XrtValuePlan *json_container_element(uint32_t tag, const XrtManagedHeader *owner) {
+    if (tag == XR_XIR_JSON_ARRAY_ARM) return xrt_array_backing_inline_element(owner);
+    const XrtValuePlan *map = xrt_hash_type(owner);
+    return map && map->view.kind == XRT_VALUE_MAP && map->view.key && map->view.key->view.kind == XRT_VALUE_STRING ?
+        map->view.element : NULL;
+}
 XR_FUNCDEF bool xrt_value_json_input_valid(const XrtValuePlan *plan, const void *input) {
     if (!input || (plan && !plan->view.json_scalar)) return false;
     const unsigned char *bytes = input;
@@ -1199,8 +1237,7 @@ XR_FUNCDEF bool xrt_value_json_input_valid(const XrtValuePlan *plan, const void 
     if (!xrt_value_json_owns(tag)) return true;
     XrtManagedHeader *owner = payload_child(bytes, payload);
     if (tag == XR_XIR_JSON_STRING_ARM) return xrt_backing_string_matches(owner);
-    const XrtValuePlan *element = tag == XR_XIR_JSON_ARRAY_ARM ?
-        xrt_array_backing_inline_element(owner) : xrt_map_json_value_plan(owner);
+    const XrtValuePlan *element = json_container_element(tag, owner);
     return plan ? element == plan : element && element->view.json_scalar &&
         element->view.sum.variant_count == XR_XIR_JSON_ARM_COUNT;
 }

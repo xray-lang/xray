@@ -32,6 +32,8 @@ XR_FUNC XrtManagedStatus xrt_module_state_plan(const XrtModuleState *, uint32_t 
     const XrtValuePlan **empty);
 XR_FUNC XrtManagedStatus xrt_module_layout_json_map(const XrtModuleLayout *, uint32_t type, XrtBoundJsonMap *);
 XR_FUNC XrtManagedStatus xrt_module_layout_record_map(const XrtModuleLayout *, uint32_t type, XrtBoundRecordMap *);
+XR_FUNC XrtManagedStatus xrt_module_layout_hash(const XrtModuleLayout *, uint32_t type, XrtManagedOps **);
+XR_FUNC XrtManagedStatus xrt_module_state_hash(const XrtModuleState *, uint32_t type, XrtManagedOps **);
 XR_FUNC XrtManagedStatus xrt_module_layout_inline_array(const XrtModuleLayout *, uint32_t type,
     XrtBoundInlineArray *empty);
 XR_FUNC XrtManagedStatus xrt_module_state_json_map(const XrtModuleState *, uint32_t type, XrtBoundJsonMap *);

@@ -37,7 +37,6 @@ typedef enum XrLirOwnershipFactKind {
     XR_LIR_OWNERSHIP_VIEW_END,
     XR_LIR_OWNERSHIP_CELL_OPERATION,
     XR_LIR_OWNERSHIP_STRING_OPERATION,
-    XR_LIR_OWNERSHIP_SET_OPERATION,
     XR_LIR_OWNERSHIP_HOLD_TRANSFER,
     /* A direct CALL moves value, the operand at ordinal argument, into the
      * callee's consumed formal. The caller's owner ends there. */
@@ -93,7 +92,6 @@ typedef struct XrLirOwnershipFact {
     XrLirArrayOperation array_operation;
     XrLirMapOperation map_operation;
     /* The existing dedicated SET_* instruction, not an intrinsic or permission. */
-    XrLirOp set_operation;
     XrLirOwnershipTransferMode transfer_mode;
     /* A natural Slice has no owner leaf. This separate mode describes only
      * its private physical keeper; it cannot create or extend a logical loan. */

@@ -8,7 +8,7 @@
  */
 static bool rbc_lir_spill_edge_type(RbcLirCompiler *c, uint32_t value) {
     XrLirType type = rbc_lir_value_type(c, value);
-    return rbc_lir_scalar(type) || type == XR_LIR_MAP_STRING_I64 || type==XR_LIR_SET_I64 || type == XR_LIR_STRING || type == XR_LIR_ARRAY;
+    return rbc_lir_scalar(type) || type == XR_LIR_MAP_STRING_I64 || type == XR_LIR_STRING || type == XR_LIR_ARRAY;
 }
 
 static bool rbc_lir_edge_spill_homes(RbcLirCompiler *c, bool managed) {

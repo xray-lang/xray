@@ -61,11 +61,7 @@ enum XrLirBuiltinType {
     XR_LIR_MAP_STRING_I64,
     XR_LIR_MAP_STRING_I64_CELL,
     XR_LIR_MAP_STRING_I64_REF,
-    XR_LIR_SET_I64,
-    XR_LIR_SET_I64_CELL,
-    XR_LIR_SET_I64_REF,
     XR_LIR_I64_REF,
-    XR_LIR_MAP_STRING_STRING,
     /* Execution-scoped handle to Task<i64, Never>. */
     XR_LIR_TASK_I64,
     XR_LIR_SENDER_I64, XR_LIR_RECEIVER_I64,
@@ -78,8 +74,6 @@ enum XrLirBuiltinType {
     XR_LIR_ITERATOR_I64,
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
     XR_LIR_RUNE,
-    XR_LIR_MAP_STRING_BOOL,
-    XR_LIR_MAP_STRING_F64,
     XR_LIR_ITERATOR_RUNE,
     XR_LIR_TASK_BYTES, /* A Task whose result is a nullable byte Array. */
     XR_LIR_TASK_BOOL,

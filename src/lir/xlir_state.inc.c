@@ -35,18 +35,10 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
         *size = 8; *alignment = 8; return true;
     case XR_LIR_ATOMIC_F64: case XR_LIR_ATOMIC_BOOL: case XR_LIR_ATOMIC_I64: case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING: case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64:
     case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64:
-    case XR_LIR_MAP_STRING_STRING: case XR_LIR_SET_I64:
         *size = sizeof(void *); *alignment = _Alignof(void *); return true;
     default: {
-        XrLirType payload = type;
-        XrLirTypeView optional = {0};
-        while (xr_lir_type_view(m, payload, &optional) == XR_LIR_OK &&
-            optional.kind == XR_LIR_TYPE_NULLABLE && optional.element < payload) {
-            payload = optional.element;
-            if (xr_lir_record_map_element(m, payload)) return false;
-        }
         if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL) ||
-            xr_lir_json_map_element(m,type) || xr_lir_channel_endpoint(m, type)) {
+            xr_lir_hash_type(m, type) || xr_lir_channel_endpoint(m, type)) {
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
         XrLirTypeView view;

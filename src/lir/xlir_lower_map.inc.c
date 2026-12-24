@@ -5,11 +5,12 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xlir_lower_map.inc.c - Map values and actual bindings in the existing SSA graph
+ * xlir_lower_map.inc.c - Map and Set values and their bindings in the SSA graph
  *
  * KEY CONCEPT:
- *   The existing managed flow owns snapshots and selected-edge transfers.
- *   Mutations read the real binding after argument evaluation.
+ *   The managed flow owns snapshots and selected-edge transfers. A change takes
+ *   the real binding, by reference, after its arguments were evaluated. A Set
+ *   is a table of keys, so it uses the operations of a Map without values.
  */
 static bool lower_map_literals(Lower *c) {
     const XrXirDeclarations *declarations=c->source->declarations;
@@ -27,18 +28,38 @@ static bool lower_map_literals(Lower *c) {
 }
 static bool lower_map_read(LowerFunction *f, uint32_t block, XrLirValue receiver,
     XrLirType payload, XrLirValue *output) {
+    const XrLirModule *module = f->owner->module;
     XrLirType type = lower_value_type(f, receiver);
-    if (xr_lir_map_value_type(f->owner->module, type)) { *output = receiver; return true; }
+    if (xr_lir_hash_type(module, type)) { *output = receiver; return true; }
     XrLirCellType cell;
-    bool captured = xr_lir_cell_type_view(f->owner->module, type, &cell) == XR_LIR_OK &&
-        cell.payload == XR_LIR_MAP_STRING_I64;
-    if (!captured && !xr_lir_map_binding(f->owner->module, type) && type != XR_LIR_MAP_STRING_I64_REF && type != XR_LIR_STATE_REF)
+    const bool builtin = type == XR_LIR_MAP_STRING_I64_CELL || (xr_lir_cell_type_view(module, type, &cell) == XR_LIR_OK &&
+        cell.payload == XR_LIR_MAP_STRING_I64);
+    if (!builtin && !xr_lir_collection_ref(module, type) && type != XR_LIR_STATE_REF)
         return lower_unsupported(f->owner, "Map receiver without a typed binding");
-    XrLirInstruction read = {.op=xr_lir_map_binding(f->owner->module, type) || captured ? XR_LIR_CELL_READ :
-        type == XR_LIR_MAP_STRING_I64_REF ? XR_LIR_MAP_REF_READ : XR_LIR_STATE_READ,
-        .type=payload,
+    XrLirInstruction read = {.op=type == XR_LIR_MAP_STRING_I64_REF ? XR_LIR_MAP_REF_READ :
+        type == XR_LIR_STATE_REF ? XR_LIR_STATE_READ : XR_LIR_CELL_READ, .type=payload,
         .operands=&receiver, .operand_count=1, .source=lower_source(f->owner)};
     return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[block], &read, output));
+}
+/* Turns the binding that a change names into the reference its operation takes. */
+static bool lower_map_binding(LowerFunction *f, uint32_t block, XrLirType table, XrLirValue *binding) {
+    Lower *c = f->owner;
+    const XrLirType type = lower_value_type(f, *binding);
+    XrLirCellType cell;
+    if (table != XR_LIR_MAP_STRING_I64) {
+        if (xr_lir_value_ref_payload(c->module, type) == table) return true;
+        XrLirType reference = XR_LIR_TYPE_INVALID;
+        XrLirValue state = *binding;
+        if (type != XR_LIR_STATE_REF) return lower_unsupported(c, "a change of a Map or Set needs its binding");
+        if (!lower_build(c, xr_lir_value_ref_type(c->module, table, &reference))) return false;
+        XrLirInstruction borrow = {.op=XR_LIR_VALUE_REF_STATE, .type=reference, .operands=&state, .operand_count=1,
+            .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &borrow, binding));
+    }
+    if (type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF) return true;
+    if (type == XR_LIR_STATE_REF || (xr_lir_cell_type_view(c->module, type, &cell) == XR_LIR_OK &&
+        cell.payload == XR_LIR_MAP_STRING_I64)) return lower_map_borrow(f, block, binding);
+    return lower_unsupported(c, "a change of a Map or Set needs its binding");
 }
 static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t index, bool *handled) {
     Lower *c = f->owner;
@@ -48,7 +69,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     if(op->op==XR_XIR_MAP_LITERAL) {
         *handled=true;
         XrLirType type = lower_type(c, op->type);
-        if (!xr_lir_map_value_type(f->owner->module, type)) return lower_unsupported(c, "Map literal requires an admitted physical family");
+        if (!xr_lir_map_value_type(c->module, type)) return lower_unsupported(c, "Map literal of this type");
         XrLirValue *args=lower_alloc(c,op->args[1],sizeof(*args));
         if(op->args[1] && !args)return false;
         bool good=true;
@@ -61,7 +82,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     if ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
         !lower_state_read(f->source, op) && !lower_state_write(f->source, op)) {
         XrXirType type = op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f->source, op->args[0]) : op->type;
-        if (!xr_lir_map_value_type(c->module, lower_type(c, type))) return true;
+        if (!xr_lir_hash_type(c->module, lower_type(c, type))) return true;
         *handled = true;
         uint32_t cell = f->array_places ? f->array_places[op->args[0]] : UINT32_MAX;
         if (cell != UINT32_MAX) {
@@ -80,10 +101,10 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     }
     XrLirMapOperation operation;
     switch (op->op) {
-    case XR_XIR_MAP_NEW: operation = XR_LIR_MAP_OP_NEW; break;
+    case XR_XIR_MAP_NEW: case XR_XIR_SET_NEW: operation = XR_LIR_MAP_OP_NEW; break;
     case XR_XIR_MAP_GET: operation = XR_LIR_MAP_OP_GET; break;
     case XR_XIR_MAP_INDEX: operation = XR_LIR_MAP_OP_INDEX; break;
-    case XR_XIR_MAP_SET: operation = XR_LIR_MAP_OP_SET; break;
+    case XR_XIR_MAP_SET: case XR_XIR_SET_ADD: operation = XR_LIR_MAP_OP_SET; break;
     case XR_XIR_HASH_LEN: operation = XR_LIR_MAP_OP_LEN; break;
     case XR_XIR_HASH_CONTAINS: operation = XR_LIR_MAP_OP_CONTAINS; break;
     case XR_XIR_HASH_KEYS: operation = XR_LIR_MAP_OP_KEYS; break;
@@ -91,7 +112,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     case XR_XIR_HASH_KEY_AT: operation = XR_LIR_MAP_OP_KEY_AT; break;
     case XR_XIR_MAP_VALUE_AT: operation = XR_LIR_MAP_OP_VALUE_AT; break;
     case XR_XIR_TO_STRING:
-        if (!lower_map_type(c, xr_xir_operand_type(f->source, op->args[0]))) return true;
+        if (!xr_lir_hash_type(c->module, lower_type(c, xr_xir_operand_type(f->source, op->args[0])))) return true;
         operation = XR_LIR_MAP_OP_DISPLAY;
         break;
     case XR_XIR_HASH_DELETE: operation = XR_LIR_MAP_OP_REMOVE; break;
@@ -99,69 +120,29 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     default: return true;
     }
     *handled = true;
-    bool construct = operation == XR_LIR_MAP_OP_NEW;
-    bool mutation = operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR;
-    bool grouped = op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_SET;
-    uint32_t count = grouped ? op->args[1] : lower_operand_count(f->owner, f->source, op);
-    uint32_t source = construct ? UINT32_MAX : lower_operand_at(f->source, op, 0);
-    XrXirType type = construct ? op->type : xr_xir_place_type(c->source->types, f->source, source);
-    XrLirType family = lower_type(c, type);
-    bool json = xr_lir_json_map_element(c->module, family) != XR_LIR_TYPE_INVALID;
-    if (!xr_lir_map_value_type(c->module, family) ||
-        (xr_lir_map_reads_position(operation) && !json) ||
-        (json && (operation == XR_LIR_MAP_OP_DISPLAY || (construct && count))) ||
-        (family == XR_LIR_MAP_STRING_STRING && operation != XR_LIR_MAP_OP_GET &&
-         operation != XR_LIR_MAP_OP_INDEX && operation != XR_LIR_MAP_OP_LEN &&
-         !xr_lir_map_is_snapshot(operation) && operation != XR_LIR_MAP_OP_SET &&
-         !(construct && (!count || count == 2))))
-        return lower_unsupported(c, "Map operation requires an admitted physical family");
-    if (construct && xr_lir_record_map_element(c->module, family) && count)
-        return lower_unsupported(c, "ordered record Map constructor requires zero arguments");
-    if (construct && !count && (family == XR_LIR_MAP_STRING_STRING ||
-        family == XR_LIR_MAP_STRING_BOOL || family == XR_LIR_MAP_STRING_F64 ||
-        xr_lir_record_map_element(c->module, family))) {
-        /* The empty literal publisher already binds the exact backing. */
-        const XrLirMapLiteral empty = {0};
-        uint32_t literal = 0;
-        if (!lower_build(c, xr_lir_map_literal_add(c->module, &empty, &literal))) return false;
-        const XrLirInstruction value = {.op=XR_LIR_MAP_LITERAL_NEW,.type=family,
-            .bits=literal,.source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &value, &f->values[result]));
-    }
+    const bool construct = operation == XR_LIR_MAP_OP_NEW;
+    const bool mutation = operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR;
+    const bool grouped = op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_SET_NEW || op->op == XR_XIR_MAP_SET;
+    const uint32_t count = grouped ? op->args[1] : lower_operand_count(f->owner, f->source, op);
+    const uint32_t source = construct ? UINT32_MAX : lower_operand_at(f->source, op, 0);
+    const XrLirType table = lower_type(c, construct ? op->type : xr_xir_place_type(c->source->types, f->source, source));
+    /* The values of a Set are its elements, which the table keeps as keys. */
+    if (operation == XR_LIR_MAP_OP_VALUES && !xr_lir_map_value_type(c->module, table)) operation = XR_LIR_MAP_OP_KEYS;
+    if (!xr_lir_hash_type(c->module, table)) return lower_unsupported(c, "an operation on a Map or Set of this type");
     XrLirValue *args = lower_alloc(c, count, sizeof(*args));
     if (count && !args) return false;
-    uint32_t cell = construct ? UINT32_MAX : lower_receiver_state(f, source);
+    const uint32_t cell = construct ? UINT32_MAX : lower_receiver_state(f, source);
     bool good = true;
     for (uint32_t n = 0; n < count && good; ++n)
         if (!n && cell != UINT32_MAX) args[n] = f->current[cell];
         else good = lower_value(f, grouped ? f->source->operands[op->args[0] + n] : op->args[n], &args[n]);
     const XrLirValue binding = count ? args[0] : (XrLirValue){0};
-    if (good && !construct) {
-        XrLirType receiver = lower_value_type(f, args[0]);
-        XrLirCellType captured;
-        bool captured_cell = xr_lir_cell_type_view(c->module, receiver, &captured) == XR_LIR_OK &&
-            captured.payload == XR_LIR_MAP_STRING_I64;
-        if (!mutation) {
-            good = lower_map_read(f, block, args[0], family, &args[0]);
-        } else if (json) {
-            if (receiver != XR_LIR_STATE_REF && xr_lir_map_ref_payload(c->module, receiver) != family)
-                good = lower_unsupported(c, "JSON Map mutation requires an admitted mutable binding");
-        } else if (xr_lir_record_map_element(c->module, family)) {
-            if (operation != XR_LIR_MAP_OP_SET)
-                good = lower_unsupported(c, "record Map mutation other than set");
-            else if (xr_lir_map_ref_payload(c->module, receiver) != family)
-                good = lower_unsupported(c, "record Map set requires its exact binding");
-        } else if (family == XR_LIR_MAP_STRING_STRING ||
-            family == XR_LIR_MAP_STRING_BOOL || family == XR_LIR_MAP_STRING_F64) {
-            if (operation != XR_LIR_MAP_OP_SET || xr_lir_map_ref_payload(c->module, receiver) != family)
-                good = lower_unsupported(c, "Map set requires its exact binding");
-        } else if (receiver == XR_LIR_STATE_REF || captured_cell) good = lower_map_borrow(f, block, &args[0]);
-        else if (receiver != XR_LIR_MAP_STRING_I64_CELL && receiver != XR_LIR_MAP_STRING_I64_REF)
-            good = lower_unsupported(c, "Map mutation requires its actual mutable binding");
-    }
+    if (good && !construct) good = mutation ? lower_map_binding(f, block, table, &args[0]) :
+        lower_map_read(f, block, args[0], table, &args[0]);
     uint32_t intrinsic = 0;
-    if (good) good = lower_build(c, xr_lir_map_operation(c->module, operation,
-        construct ? family : lower_value_type(f, args[0]), &intrinsic));
+    if (good && xr_lir_map_operation(c->module, operation, construct ? table : lower_value_type(f, args[0]),
+            count, &intrinsic) != XR_LIR_OK)
+        good = lower_unsupported(c, "this operation on a Map or Set of this type");
     XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, op->type),
         .intrinsic=intrinsic, .operands=args, .operand_count=count, .source=lower_source(c)};
     if (good) good = lower_build(c, call.type == XR_LIR_UNIT ?

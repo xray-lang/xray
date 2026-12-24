@@ -60,7 +60,7 @@ static XrtManagedStatus module_layout_types(XrtModuleLayout *layout, const XrtVa
         type->depth = 1;
         type->supported = type->spec.kind <= XRT_VALUE_NULLABLE || type->spec.kind == XRT_VALUE_FUNCTION ||
             type->spec.kind == XRT_VALUE_MAP_STRING_STRING || type->spec.kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-            type->spec.kind == XRT_VALUE_SET_I64 || xrt_value_kind_is_array(type->spec.kind) ||
+            type->spec.kind == XRT_VALUE_SET_I64 || xrt_value_kind_is_hash(type->spec.kind) || xrt_value_kind_is_array(type->spec.kind) ||
             xrt_value_kind_is_atomic(type->spec.kind) || xrt_value_kind_is_channel_endpoint(type->spec.kind) || type->spec.kind == XRT_VALUE_CLASS ||
             type->spec.kind == XRT_VALUE_SUM || type->spec.kind == XRT_VALUE_ERASED_ERROR;
         const XrtValueImageType *raw = &image->types[i];
@@ -177,6 +177,9 @@ XR_FUNCDEF XrtManagedStatus xrt_module_layout_json_map(const XrtModuleLayout *la
 XR_FUNCDEF XrtManagedStatus xrt_module_layout_record_map(const XrtModuleLayout *layout,
     uint32_t type, XrtBoundRecordMap *empty) {
     return xrt_value_image_record_map(layout ? layout->plans : NULL, type, empty);
+}
+XR_FUNCDEF XrtManagedStatus xrt_module_layout_hash(const XrtModuleLayout *layout, uint32_t type, XrtManagedOps **empty) {
+    return xrt_value_image_hash(layout ? layout->plans : NULL, type, empty);
 }
 XR_FUNCDEF XrtManagedStatus xrt_module_layout_inline_array(const XrtModuleLayout *layout,
     uint32_t type, XrtBoundInlineArray *empty) {

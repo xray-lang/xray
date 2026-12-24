@@ -14,6 +14,7 @@
 #include "../native_runtime/proven_rejection.h"
 #include "runtime/native/xnative_array_ops.h"
 #include "slot_support.h"
+#include "runtime/native/xnative_hash_table.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_execution.h"
@@ -1374,6 +1375,7 @@ static void map_retirement_and_lifetimes(void) {
 #include "backing_map_json_cases.h"
 #include "backing_map_record_cases.h"
 #include "backing_set_cases.h"
+#include "backing_hash_cases.h"
 static void bool_map_literals_and_owner(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX);
@@ -2007,6 +2009,7 @@ int main(int argc, char **argv) {
 #endif
     (void)argv;
     CHECK(argc == 1);
+    hash_tables();
     record_map_order_and_replacement();
     record_map_box_snapshots_before_allocator();
     record_map_literal_holds_foreign_inputs();

@@ -55,6 +55,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_SENDER, XRT_VALUE_RECEIVER,
     XRT_VALUE_MUTABLE_WINDOW_I64,
     XRT_VALUE_ARRAY_I8, XRT_VALUE_ARRAY_I16, XRT_VALUE_ARRAY_U16, XRT_VALUE_ARRAY_I32, XRT_VALUE_ARRAY_F32,
+    /* The element names the value of a Map or the element of a Set. */
+    XRT_VALUE_MAP, XRT_VALUE_SET,
     XRT_VALUE_KIND_COUNT
 } XrtValueKind;
 static inline int xrt_value_kind_is_iterator(XrtValueKind kind) {
@@ -102,8 +104,14 @@ static inline int xrt_value_kind_is_scalar_map(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
         kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
 }
+static inline int xrt_value_kind_is_hash(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP || kind == XRT_VALUE_SET;
+}
+static inline int xrt_value_kind_is_map_or_set(XrtValueKind kind) {
+    return kind == XRT_VALUE_MAP_STRING_I64 || xrt_value_kind_is_hash(kind);
+}
 static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, uint32_t class_storage) {
-    return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_scalar_map(kind) ||
+    return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_scalar_map(kind) || xrt_value_kind_is_hash(kind) ||
         (kind == XRT_VALUE_CLASS && !class_storage);
 }
 /* A number, a bool or a rune. */
@@ -189,6 +197,7 @@ typedef struct XrtValueImageType {
     uint32_t nullable_element, result, flags, throws;
     size_t nullable_tag, nullable_payload;
     uint32_t entry_ordinal, entry_signature, element; /* Function elements name their typed error. */
+    uint32_t key; /* Map key. */
     uint32_t class_parent; /* Earlier concrete class row, zero for a root. */
     uint32_t class_storage; /* Governed host storage identity, zero for an ordinary class. */
     /* Tagged sum: tag bytes precede one overlapping variant payload. Variant

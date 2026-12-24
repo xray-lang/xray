@@ -13,6 +13,7 @@
 #include "xnative_value_image.h"
 #include "xnative_status.h"
 #include "xnative_array_backing.h"
+#include "xnative_hash_table.h"
 #include "xnative_map_backing.h"
 #include "shared/xnative_declaration.h"
 #include "base/xchecks.h"
@@ -93,6 +94,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
         if (type->kind == XRT_VALUE_MAP_STRING_RECORD &&
             !xrt_value_image_record_map_shape(image, i)) return false;
         *has_backings |= type->kind == XRT_VALUE_ARRAY_INLINE || type->kind == XRT_VALUE_CLASS ||
+            xrt_value_kind_is_hash(type->kind) ||
             type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || type->kind == XRT_VALUE_MAP_STRING_RECORD;
         if ((unsigned)type->kind >= XRT_VALUE_KIND_COUNT || type->throws > 1 || type->dynamic_owners > 1 ||
             !image_span(type->first_owned, type->owned_count, image->owned_count) ||
@@ -101,7 +103,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             !image_span(type->first_parameter, type->parameter_count, image->parameter_count) ||
             !image_span(type->first_variant, type->variant_count, image->variant_count) ||
             type->nullable_element > i || type->result > i || type->entry_signature > i ||
-            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) ||
+            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) || type->key > i ||
             type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
@@ -207,7 +209,7 @@ static XrtValuePlanSpec image_plan(XrtValueImagePlans *set, const XrtValueImage 
                 XRT_VALUE_CONTEXT_SNAPSHOT),
             type->throws != 0},
         .entry={type->entry_ordinal, image_dependency(set, type->entry_signature)},
-        .element=image_dependency(set, type->element), .class_parent=image_dependency(set, type->class_parent),
+        .element=image_dependency(set, type->element), .key=image_dependency(set, type->key), .class_parent=image_dependency(set, type->class_parent),
         .class_storage=type->class_storage, .task_local_key=(type->flags & XRT_VALUE_TASK_LOCAL_KEY)!=0,
         .context_snapshot=(type->flags & XRT_VALUE_CONTEXT_SNAPSHOT)!=0,
         .net_wrapper_storage=xrt_value_image_net_storage(image, index + 1),
@@ -329,6 +331,9 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
                             backing->plan = spec.element;
                             backing->kind = spec.kind;
                         }
+                    } else if (xrt_value_kind_is_hash(spec.kind)) {
+                        status = xrt_hash_ops_bind(billing, plan, &backing->ops);
+                        if (status == XRT_MANAGED_OK) *backing = (ImageBacking){.plan=plan,.ops=backing->ops,.kind=spec.kind};
                     } else if (spec.kind == XRT_VALUE_CLASS) {
                         status = spec.class_storage == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ?
                             xrt_tls_context_bind(billing, plan, &backing->ops) :
@@ -392,6 +397,13 @@ XR_FUNCDEF XrtManagedStatus xrt_value_image_inline_array(const XrtValueImagePlan
         set->backings && set->backings[id - 1].kind == XRT_VALUE_ARRAY_INLINE, "an image id names an inline Array plan");
     ImageBacking backing = set->backings[id - 1];
     *empty = (XrtBoundInlineArray){backing.plan,backing.ops};
+    return XRT_MANAGED_OK;
+}
+XR_FUNCDEF XrtManagedStatus xrt_value_image_hash(const XrtValueImagePlans *set, uint32_t id,
+    XrtManagedOps **empty) {
+    XRT_PROVEN(set && id && id <= set->count && empty && !*empty && set->backings &&
+        xrt_value_kind_is_hash(set->backings[id - 1].kind), "an image id names a Map or Set type");
+    *empty = set->backings[id - 1].ops;
     return XRT_MANAGED_OK;
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_image_class(const XrtValueImagePlans *set, uint32_t id,

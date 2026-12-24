@@ -26,8 +26,8 @@ static bool rbc_callable_inline_signature_home_type(const XrtValueImage *image, 
             return false;
         type = row->nullable_element;
         XrtValueKind payload = image->types[type - 1].kind;
-        if (payload == XRT_VALUE_STRING || payload == XRT_VALUE_CLASS || payload == XRT_VALUE_SET_I64 ||
-            xrt_value_kind_is_scalar_map(payload)) return true;
+        if (payload == XRT_VALUE_STRING || payload == XRT_VALUE_CLASS ||
+            xrt_value_kind_is_map_or_set(payload)) return true;
         if (payload == XRT_VALUE_SUM) return true;
     }
     return false;
@@ -46,8 +46,7 @@ static bool rbc_callable_scoped_bytes(const XrtValueImage *image, uint32_t type)
 static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_t type) {
     return rbc_callable_scoped_bytes(image, type) || rbc_callable_home_type(image, type) || rbc_callable_inline_signature_home_type(image, type) ||
         (image && image->types && type && type <= image->type_count &&
-            (xrt_value_image_json_scalar_map_shape(image,type-1) ||
-             (xrt_value_kind_is_scalar_map(image->types[type - 1].kind) && image->types[type - 1].kind != XRT_VALUE_MAP_STRING_I64) ||
+            (xrt_value_kind_is_hash(image->types[type - 1].kind) ||
              xrt_value_kind_is_atomic(image->types[type - 1].kind) ||
              xrt_value_kind_is_channel_endpoint(image->types[type - 1].kind)));
 }
@@ -63,7 +62,7 @@ static bool rbc_callable_value_valid(const XrRbcModule *m, XrRbcCallableValue va
         return owner && owner->values && value.type < XR_POD_SCALAR_COUNT;
     }
     case XR_RBC_CALLABLE_REFERENCE:
-        return value.type == XR_RBC_STRING || value.type == XR_RBC_MAP_STRING_I64 || value.type == XR_RBC_SET_I64 || rbc_array_kind((XrRbcRegisterKind)value.type);
+        return value.type == XR_RBC_STRING || value.type == XR_RBC_MAP_STRING_I64 || rbc_array_kind((XrRbcRegisterKind)value.type);
     case XR_RBC_CALLABLE_I64_REF: return value.type == XR_POD_I64;
     case XR_RBC_CALLABLE_CLASS_REF: {
         const XrtValueImage *image = xr_rbc_module_value_image(m);
@@ -141,8 +140,7 @@ static bool rbc_callable_image_value(const XrRbcModule *module, uint32_t id, XrR
     if (value.kind == XR_RBC_CALLABLE_HOME)
         return id == value.type && rbc_callable_signature_home_type(image, id);
     if (value.kind==XR_RBC_CALLABLE_REFERENCE)
-        return value.type==XR_RBC_STRING ? kind==XRT_VALUE_STRING : value.type==XR_RBC_SET_I64 ?
-            kind==XRT_VALUE_SET_I64 : value.type==XR_RBC_MAP_STRING_I64 ?
+        return value.type==XR_RBC_STRING ? kind==XRT_VALUE_STRING : value.type==XR_RBC_MAP_STRING_I64 ?
             kind==XRT_VALUE_MAP_STRING_I64 : rbc_array_kind((XrRbcRegisterKind)value.type) &&
             kind==xrt_backing_array_value_kind((XrtBackingArrayKind)xr_rbc_array_family((XrRbcRegisterKind)value.type));
     return false;
@@ -356,9 +354,7 @@ static bool rbc_captured_home_type(const XrtValueImage *image, uint32_t type) {
     XrtValueKind kind = image->types[type - 1].kind;
     return kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD || kind == XRT_VALUE_NULLABLE ||
         kind == XRT_VALUE_TUPLE || kind == XRT_VALUE_SUM || xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) ||
-        xrt_value_kind_is_channel_endpoint(kind) || kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
+        xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_hash(kind);
 }
 static bool rbc_scoped_class_ref_target(const XrRbcModule *module, const XrRbcFunction *target) {
     if (!xr_rbc_module_code_owner(module) || !target->callable || target->callable > module->callable_type_count ||
@@ -627,11 +623,10 @@ static bool rbc_requires_typed_value(const XrtValueImage *image, uint32_t type) 
     for (uint32_t payload = type; rbc_image_value_kind(image, payload) == XRT_VALUE_NULLABLE;) {
         uint32_t element = image->types[payload - 1].nullable_element;
         if (!element || element >= payload) break;
-        if (rbc_image_value_kind(image, element) == XRT_VALUE_MAP_STRING_RECORD) return true;
+        if (xrt_value_kind_is_hash(rbc_image_value_kind(image, element))) return true;
         payload = element;
     }
-    return kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_CLASS || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-        kind == XRT_VALUE_MAP_STRING_RECORD || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
+    return kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_CLASS || xrt_value_kind_is_hash(kind) ||
         xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || rbc_callable_home_type(image, type);
 }
 

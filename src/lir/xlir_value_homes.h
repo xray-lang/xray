@@ -87,8 +87,8 @@ typedef struct XrLirHomeTransfer {
      * remain BORROW; these one-based workspace ordinals describe physical RC. */
     XrLirOwnershipTransferMode hold_transfer_mode;
     uint32_t source_workspace, target_workspace;
-    /* SIZE_MAX is absent. A borrowed Slice/Set formal's logical COPY first
-     * retains into its real VIEW/HEADER_BORROW_STAGE owner. After all
+    /* SIZE_MAX is absent. A borrowed Slice formal's logical COPY first
+     * retains into its real VIEW_BORROW_STAGE owner. After all
      * staging succeeds the edge MOVEs that owner into its destination. The
      * formal never acquires a slot. */
     size_t borrowed_owner_workspace;
@@ -136,10 +136,7 @@ typedef enum XrLirHomeWorkspaceKind {
     XR_LIR_HOME_WORKSPACE_VIEW_HOLD = 1,
     /* One real Header-only slot. Logical formal COPY first retains all
      * sources here before one physical edge MOVE publication. */
-    XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE,
-    /* A READ Set formal has natural Header bytes and no owning Place. Its
-     * selected-edge COPY pins one Header here before the complete edge MOVE. */
-    XR_LIR_HOME_WORKSPACE_HEADER_BORROW_STAGE
+    XR_LIR_HOME_WORKSPACE_VIEW_BORROW_STAGE
 } XrLirHomeWorkspaceKind;
 typedef struct XrLirHomeWorkspace {
     uint32_t block, instruction, type;

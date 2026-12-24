@@ -35,8 +35,8 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
     XrLirType result_type = lower_type(c, node->result);
     if (c_abi && xr_lir_nullable_array_element(c->module, result_type))
         return lower_unsupported(c, "nullable Array callable requires the Xray ABI");
-    if (c_abi && (result_type == XR_LIR_MAP_STRING_BOOL || result_type == XR_LIR_MAP_STRING_F64))
-        return lower_unsupported(c, "Bool Map callable requires the Xray ABI");
+    if (c_abi && xr_lir_hash_table_type(c->module, result_type))
+        return lower_unsupported(c, "Map or Set callable requires the Xray ABI");
     XrLirCallableParameter *parameters = lower_alloc(c, node->parameter_count, sizeof(*parameters));
     if (node->parameter_count && !parameters) return false;
     /* Checked keeps rest types distinct and packs each call's tail into a final read Array.
@@ -71,8 +71,8 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         else if (c_abi && (nullable_array || parameters[p].mode == XR_PARAM_MOVE))
             good = lower_unsupported(c, nullable_array ? "nullable Array callable requires the Xray ABI" :
                 "moved callable parameter requires the Xray ABI");
-        else if (c_abi && (parameters[p].type == XR_LIR_MAP_STRING_BOOL || parameters[p].type == XR_LIR_MAP_STRING_F64))
-            good = lower_unsupported(c, "Bool Map callable requires the Xray ABI");
+        else if (c_abi && xr_lir_hash_table_type(c->module, parameters[p].type))
+            good = lower_unsupported(c, "Map or Set callable requires the Xray ABI");
     }
     XrLirCallableType shape = {.parameters=parameters, .parameter_count=node->parameter_count,
         .result=result_type, .result_element=lower_array_element(c, node->result),

@@ -990,9 +990,8 @@ static bool c_task_kept_formal(LirC *c, uint32_t id) {
     if (value->type == XR_LIR_ARRAY)
         return value->array_element >= XR_LIR_TYPE_COUNT || xr_lir_task_handle(value->array_element) ||
             xr_lir_channel_endpoint(c->request->module, value->array_element);
-    XrLirType element = xr_lir_map_value_type(c->request->module, value->type);
     return xr_lir_channel_endpoint(c->request->module, value->type) || xr_lir_task_class_argument(c->request->module, value->type) ||
-        element >= XR_LIR_TYPE_COUNT;
+        xr_lir_hash_table_type(c->request->module, value->type);
 }
 static bool c_task_leaves(const XrLirBlockData *block, uint32_t instruction) {
     return instruction + 1 == block->instruction_count && !block->instructions[instruction].view.edge_count;
@@ -1084,7 +1083,6 @@ static uint32_t c_task_local_borrow(LirC *c, uint32_t id, XrLirType type) {
     case XR_LIR_STRING_REF: cell = XR_LIR_STRING_CELL; break;
     case XR_LIR_ARRAY_REF: cell = XR_LIR_ARRAY_CELL; break;
     case XR_LIR_MAP_STRING_I64_REF: cell = XR_LIR_MAP_STRING_I64_CELL; break;
-    case XR_LIR_SET_I64_REF: cell = XR_LIR_SET_I64_CELL; break;
     default: return 0;
     }
     return c_value_type(c, source) == cell ? source : 0;
@@ -1261,7 +1259,7 @@ static void c_task_frame(LirC *c) {
         /* A local cell has a real slot in this activation, which can be
          * reconstructed from the same frame after reattaching it. */
         bool local_cell = (type == XR_LIR_ARRAY_CELL || type == XR_LIR_STRING_CELL ||
-            type == XR_LIR_SET_I64_CELL || type == XR_LIR_MAP_STRING_I64_CELL) &&
+            type == XR_LIR_MAP_STRING_I64_CELL) &&
             binding == XR_LIR_HOME_BINDING_LOCAL;
         bool local_value_cell = binding == XR_LIR_HOME_BINDING_LOCAL && xr_lir_value_ref_payload(c->request->module, type);
         /* The place it names stays at its address while its owner is parked. */

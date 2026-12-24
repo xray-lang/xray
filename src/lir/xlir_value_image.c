@@ -146,7 +146,8 @@ static bool image_type(ImageBuilder *builder, const XrtValuePlanSpec *spec, uint
     bool element = image_child(builder, spec->element, id, &row->element);
     if (!element && spec->kind == XRT_VALUE_ARRAY_INLINE && row->element > id && row->element - id == 1 &&
         xrt_value_plan_is_recursive_array_sum(spec->element)) element = true;
-    bool complete = element && image_child(builder, spec->nullable.element, id, &row->nullable_element) &&
+    bool complete = element && image_child(builder, spec->key, id, &row->key) &&
+        image_child(builder, spec->nullable.element, id, &row->nullable_element) &&
         image_child(builder, spec->signature.result, id, &row->result) &&
         image_child(builder, spec->entry.signature, id, &row->entry_signature) &&
         image_child(builder, spec->class_parent, id, &row->class_parent);
