@@ -146,7 +146,15 @@ class DefinedSymbolParsingTest(unittest.TestCase):
         text = "00A 00000000 UNDEF notype () External | xr_aot_spawn trailing\n"
         self.assertIsNone(binary.parse_dumpbin_undefined_symbol_names(text))
 
-    def test_nm_undefined_gnu_and_llvm_rows(self):
+    def test_nm_undefined_gnu_rows(self):
+        blank = " " * 8
+        text = f"__aeabi_f2d U {blank}\nweak_hook w {blank}\nweak_object v {blank}\n"
+        self.assertEqual(
+            binary.parse_nm_undefined_symbol_names(text),
+            ["_aeabi_f2d", "weak_hook", "weak_object"],
+        )
+
+    def test_nm_undefined_llvm_rows(self):
         text = "_memcpy U 0 0\nweak_hook w 0 0\nweak_object v - -\n"
         self.assertEqual(
             binary.parse_nm_undefined_symbol_names(text),
@@ -178,6 +186,7 @@ class DefinedSymbolParsingTest(unittest.TestCase):
         self.assertIsNone(binary.parse_nm_undefined_symbol_names("_missing\n"))
         self.assertIsNone(binary.parse_nm_undefined_symbol_names("00000000 U missing\n"))
         self.assertIsNone(binary.parse_nm_undefined_symbol_names("defined T 0 0\n"))
+        self.assertIsNone(binary.parse_nm_undefined_symbol_names("defined T\n"))
 
     def test_nm_invalid_fields_fail_closed(self):
         for text in (

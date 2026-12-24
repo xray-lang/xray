@@ -179,9 +179,11 @@ def parse_dumpbin_undefined_symbol_names(text: str) -> "Optional[list[str]]":
     return sorted(names)
 
 
+# GNU nm leaves the value and the size of an undefined symbol blank, the others
+# print both. A row with only one of them is cut off.
 _NM_UNDEFINED_SYMBOL = re.compile(
-    r"^(?P<symbol>\S+)\s+(?P<kind>[A-Za-z?])\s+"
-    r"(?P<value>[0-9A-Fa-f]+|-)\s+(?P<size>[0-9A-Fa-f]+|-)\s*$"
+    r"^(?P<symbol>\S+)\s+(?P<kind>[A-Za-z?])"
+    r"(?:\s+(?P<value>[0-9A-Fa-f]+|-)\s+(?P<size>[0-9A-Fa-f]+|-))?\s*$"
 )
 
 
