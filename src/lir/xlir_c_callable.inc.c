@@ -37,6 +37,14 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function);
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;
 }
+static uint32_t c_callable_environment(LirC *, uint32_t);
+/* The module state that the entry of a stored function hands to its body. */
+static void c_callable_state_argument(LirC *c, uint32_t function) {
+    const XrLirClosureTarget closure = c->request->module->functions[function - 1].closure;
+    if (!closure.capture_count) c_text(c, "(XrtModuleState *)context");
+    else if (c_callable_environment(c, function)) c_text(c, "xrt_native_worker_state()");
+    else c_format(c, "env->c%" PRIu32, closure.capture_count);
+}
 /* A checked State-only constructor has no stack-backed capture. The
  * existing root State remains alive until its scheduler activations join. */
 static bool c_callable_state_context(const LirC *c, const XrLirInstructionView *v) {
@@ -428,7 +436,7 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
     }
     /* The step takes the execution's actual State separately from its
      * physical argument vector and saves it through the normal homes. */
-    if (closure.state_capture) c_text(c, ", (XrtModuleState *)context");
+    if (closure.state_capture) { c_text(c, ", "); c_callable_state_argument(c, function.id); }
     c_text(c,");\n    if (step.failed || step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
         "        cold->step = step; return XRL_STEP_PENDING(cold);\n    }\n    return XRL_STEP_READY(step.result.value);\n");
     if (scalar && !outlined) c_text(c,"#endif\n");
@@ -550,10 +558,7 @@ static void c_callable_entries(LirC *c) {
                 if (c_indirect_parameter(c, target.parameter_types[p])) c_text(c, "&");
                 c_format(c,"env->c%" PRIu32,p);
             }
-            else if (closure.state_capture && p + 1 == target.parameter_count) {
-                if (closure.capture_count) c_format(c, "env->c%" PRIu32, closure.capture_count);
-                else c_text(c, "(XrtModuleState *)context");
-            }
+            else if (closure.state_capture && p + 1 == target.parameter_count) c_callable_state_argument(c, function.id);
             else c_format(c,"a%" PRIu32,p-closure.capture_count);
         }
         if (signature.throws) {
@@ -644,7 +649,10 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
     }
     if (v->op == XR_LIR_FUNCTION_REF) {
         const bool state_context = c_callable_state_context(c, v);
-        for (uint32_t p = 0; !state_context && p < v->operand_count; ++p) {
+        /* Beside an environment of the same function the state has no field. */
+        const uint32_t fields = c_callable_environment(c, v->callee) ?
+            c->request->module->functions[v->callee - 1].closure.capture_count : v->operand_count;
+        for (uint32_t p = 0; !state_context && p < fields; ++p) {
             c_format(c,"    xrl_env_%" PRIu32 ".c%" PRIu32 " = ",v->result,p);
             c_value(c,v->operands[p]); c_text(c,";\n");
         }

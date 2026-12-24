@@ -144,7 +144,7 @@ typedef struct {
     uint32_t *slots, *spill_home, *edge_spill;
     uint32_t *aggregate_home, *aggregate_scratch;
     uint32_t *aggregate_parameters, *aggregate_arguments;
-    uint32_t scalar_parameter_count, aggregate_parameter_count;
+    uint32_t scalar_parameter_count, aggregate_parameter_count, capture_aggregate_count;
     /* Scalar parameters received in the spill bank, and the bits temporary a
      * spilled direct-call argument is reloaded through (UINT32_MAX if none). */
     uint32_t spill_parameter_count, argument_scratch;
@@ -268,7 +268,7 @@ static bool rbc_lir_scalar(XrLirType type) {
         type == XR_LIR_F32 || type == XR_LIR_RUNE;
 }
 static bool rbc_lir_captured_scalar(XrLirType type) {
-    return type != XR_LIR_U16 && type != XR_LIR_U32 && rbc_lir_scalar(type);
+    return rbc_lir_scalar(type);
 }
 
 static bool rbc_lir_callable_type(const XrLirModule *module, XrLirType type) {
@@ -705,7 +705,6 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         if (i->bits > XR_LIR_CLOSURE_OWNED || xr_lir_closure_target_view(input, code, &target) != XR_LIR_OK ||
             xr_lir_function_view(input, code, &callee) != XR_LIR_OK ||
             !xr_lir_callable_accepts(input, i->type, target.callable)) return false;
-        if (i->bits==XR_LIR_CLOSURE_OWNED && target.state_capture) return false;
         for (uint32_t p = 0; p < target.capture_count; ++p)
             if (!rbc_lir_captured_type(input, callee.parameter_types[p]) ||
                 (i->bits == XR_LIR_CLOSURE_OWNED && callee.parameter_types[p] == XR_LIR_I64_CELL)) return false;
@@ -2286,6 +2285,11 @@ static bool rbc_lir_capture_kind(RbcLirCompiler *c, uint32_t p, XrRbcCallableVal
             c->literals->program->physical_callables[type - XR_LIR_TYPE_COUNT]};
     } else if (rbc_lir_captured_scalar(type)) {
         *out = (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, lir_pod_scalar(type)};
+    } else if (rbc_lir_aggregate_type(c->input, type)) {
+        uint32_t ordinal = type - XR_LIR_TYPE_COUNT;
+        *out = (XrRbcCallableValue){XR_RBC_CALLABLE_AGGREGATE, c->literals->program->physical_aggregates ?
+            c->literals->program->physical_aggregates[ordinal] : ordinal};
+        ++c->capture_aggregate_count;
     } else {
         if (!c->homes) return false;
         XrRbcRegisterKind kind = rbc_lir_register_kind(c, value, type);
@@ -2460,7 +2464,8 @@ static bool rbc_lir_function(RbcLirCompiler *c, XrRbcFunction *out) {
         .aggregate_arguments=c->aggregate_arguments, .aggregate_argument_count=c->aggregate_argument_count,
         .register_callables=c->register_callables,
         .register_callable_count=c->register_callables ? c->register_count : 0,
-        .captures=c->captures, .capture_count=target.capture_count, .state_capture=target.state_capture, .scoped_class_ref=target.scoped_class_ref,
+        .captures=c->captures, .capture_count=target.capture_count,
+        .capture_aggregate_count=c->capture_aggregate_count, .state_capture=target.state_capture, .scoped_class_ref=target.scoped_class_ref,
         .environments=c->environments, .environment_count=(uint32_t)c->environment_count,
         .environment_size=c->environment_size,
         .unit_result=c->view.result==XR_LIR_UNIT, .bool_result=c->view.result==XR_LIR_I1,

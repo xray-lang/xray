@@ -462,8 +462,7 @@ static void c_task_calls(LirC *c) {
                             c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
                             c->direct_step_results = true;
                         }
-                        bool state_only = target->closure.state_capture && !target->closure.capture_count;
-                        const uint32_t argument_count = target->parameter_count - state_only;
+                        const uint32_t argument_count = target->parameter_count - target->closure.state_capture;
                         bool string_step = c_string_step_target(c, target);
                         if (target->error || (!class_result && !string_step && !xr_lir_word_scalar(target->result) &&
                             target->result != XR_LIR_UNIT)) {

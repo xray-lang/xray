@@ -2567,19 +2567,13 @@ static bool lower_closure_type(Lower *c, uint32_t callee, XrLirType type) {
         return lower_unsupported(c, "function reference signature conversion");
     return true;
 }
-/* A function value that owns its captures cannot name the module state of a call. */
-static bool lower_owned_target(Lower *c, uint32_t callee) {
-    return !lower_hidden_state(c, callee) ||
-        lower_unsupported(c, "escaping State captures require an admitted acyclic lifetime");
-}
 static bool lower_method_value_admit(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     const LowerClassCall *method) {
     XrXirType receiver = xr_xir_operand_type(f, method->receiver);
     if (!lower_receive_type(c, receiver) || !lower_receive_type(c, op->type)) return false;
     for (uint32_t j = 0; j <= method->override_count; ++j) {
         uint32_t target = j ? method->overrides[j - 1] : method->callee - 1;
-        if (!lower_owned_target(c, target) || !lower_call_target_valid(c, target, false, true) ||
-            !lower_mark(c, target)) return false;
+        if (!lower_call_target_valid(c, target, false, true) || !lower_mark(c, target)) return false;
     }
     /* Any other shape is the target of its helper. */
     return method->override_count || receiver != c->source->functions[method->callee - 1].parameters[0] ||
@@ -4618,7 +4612,9 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             if (!lower_reference_uses(c, f->source, &f->reference_uses)) return false;
             if (lower_unused_scope_reference(c, f->source, i, f->reference_uses)) return true;
         }
-        uint32_t callee = (uint32_t)op->immediate, hidden = lower_hidden_state(c, callee);
+        uint32_t callee = (uint32_t)op->immediate;
+        const bool heap = lower_heap_closure(c, c->function, i);
+        const uint32_t hidden = heap ? 0 : lower_hidden_state(c, callee);
         if (op->args[1] > UINT32_MAX - hidden) return lower_unsupported(c, "function capture count");
         uint32_t count = op->args[1] + hidden;
         XrLirValue *captures = lower_alloc(c, count, sizeof(*captures));
@@ -4629,7 +4625,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         if (hidden) captures[op->args[1]] = f->state;
         XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=lower_type(c, op->type),
             .callee=c->functions[callee], .operands=captures, .operand_count=count, .source=lower_source(c)};
-        reference.bits = lower_heap_closure(c, c->function, i) ? XR_LIR_CLOSURE_OWNED : XR_LIR_CLOSURE_FRAME;
+        reference.bits = heap ? XR_LIR_CLOSURE_OWNED : XR_LIR_CLOSURE_FRAME;
         if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
         xr_free(captures);
         return good;

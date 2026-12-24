@@ -483,7 +483,8 @@ typedef struct {
      * trailing physical parameter. Environment homes are immutable after their
      * sole construction and retire with the owning activation's spill bank. */
     const struct XrRbcCallableValue *captures;
-    uint32_t capture_count;
+    /* Aggregate captures have no register; they lead the aggregate formals. */
+    uint32_t capture_count, capture_aggregate_count;
     bool state_capture, scoped_class_ref;
     const XrRbcEnvironment *environments;
     uint32_t environment_count, environment_size;
