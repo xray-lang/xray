@@ -146,6 +146,7 @@
   "tests/diff/cases/semantics/lowering/many_map_value_types_and_slice.xr": {"input": "ed22a8325a12f53b86fa24ec6624d3535c805b12fd5939d091a65e5900aa4440"},
   "tests/diff/cases/semantics/lowering/recursion_bound_wide_constants.xr": {"input": "81c0ac0627913463701c9d377cce630825d50034e31709b3bc486cbd5fa86fe6"},
   "tests/diff/cases/semantics/ownership/array_of_any_element_lent.xr": {"input": "b250b11ca516f895f715ef3c9059b20f1807e5bd29a64f13f91b32c3aabad835"},
+  "tests/diff/cases/semantics/ownership/class_field_part_lent.xr": {"input": "5f9136d9753306a77948bc1ba0ada6bb427a195251e3329829d73f2ad95bb7dd"},
   "tests/diff/cases/semantics/ownership/class_parameter_field_lent.xr": {"input": "aba3ceff2e2e0ea6579c9032dcaaef23294c84d8be9e892f8c1eee7d0bc6462a"},
   "tests/diff/cases/semantics/ownership/escaping_parameter_stored_into_field.xr": {"input": "009ec8bfb258534a51b2aa2b47103804da9b897bb5d72ef41fe0baa76ea8f696"},
   "tests/diff/cases/semantics/ownership/go_array_argument_snapshot.xr": {"input": "a893d31f2927db31e00bdca24db43f0e50b34306cf11351c18c6e21cb69974f3"},
