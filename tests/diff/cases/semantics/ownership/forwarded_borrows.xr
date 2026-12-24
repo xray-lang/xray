@@ -1,0 +1,117 @@
+// A function passes the values that it borrows on to other functions. The
+// owner stays in the first caller, a task or a closure, and every function on
+// the way reads the same value.
+
+class Counter {
+    count: i64
+    init() { this.count = 0 }
+    add(n: i64) -> i64 {
+        this.count += n
+        return this.count
+    }
+    more(n: i64) -> i64 { return this.add(n) + this.add(1) }
+}
+
+class Doubling extends Counter {
+    init() { super() }
+    override add(n: i64) -> i64 {
+        this.count += n * 2
+        return this.count
+    }
+}
+
+struct Name {
+    text: string
+}
+
+struct Point {
+    x: i64
+    y: i64
+}
+
+fn addTo(c: Counter, n: i64) -> i64 { return c.more(n) }
+fn addFar(c: Counter, n: i64) -> i64 {
+    if (n > 4) { return addFar(c, n - 1) }
+    return addTo(c, n)
+}
+
+fn describe(items: Array<string>, title: string) -> string {
+    var line = title
+    for (item in items) { line += " " + item }
+    return line + " (" + string(len(items)) + ")"
+}
+fn describeFar(items: Array<string>, title: string) -> string { return describe(items, title) }
+
+// The callee takes over a copy, so the borrowed Array keeps its elements.
+fn grown(items: Array<string>, extra: string) -> Array<string> {
+    var out = items
+    out.push(extra)
+    return out
+}
+fn grownFar(items: Array<string>, extra: string) -> Array<string> { return grown(items, extra) }
+
+fn nameLength(n: Name) -> i64 { return len(n.text) }
+fn nameLengthFar(n: Name) -> i64 { return nameLength(n) }
+
+fn total(ints: Map<string, i64>, floats: Map<string, f64>, flags: Map<string, bool>, texts: Map<string, string>,
+    points: Map<string, Point>, seen: Set<i64>) -> string {
+    return "${ints["a"]} ${floats["a"]} ${flags["a"]} ${texts["a"]} ${points["a"].y} ${seen.contains(3)}"
+}
+fn totalFar(ints: Map<string, i64>, floats: Map<string, f64>, flags: Map<string, bool>, texts: Map<string, string>,
+    points: Map<string, Point>, seen: Set<i64>) -> string {
+    return total(ints, floats, flags, texts, points, seen)
+}
+
+fn sendAll(out: Sender<string>, items: Array<string>) {
+    for (item in items) { out.send(item) }
+}
+fn feed(out: Sender<string>, items: Array<string>) {
+    sendAll(out, items)
+    out.close()
+}
+fn take(input: Receiver<string>) -> string {
+    match (input.recv()) {
+        Recv.Value { value: v } => { return v },
+        _ => { return "closed" },
+    }
+}
+fn takeTwo(input: Receiver<string>) -> string { return take(input) + "," + take(input) }
+
+fn longest(items: Array<string>, at: i64, best: i64) -> i64 {
+    if (at == len(items)) { return best }
+    const size = len(items[at])
+    return longest(items, at + 1, size > best ? size : best)
+}
+fn measure(items: Array<string>, title: string) -> i64 {
+    return longest(items, 0, 0) * 100 + len(describe(items, title))
+}
+
+fn run(round: i64) {
+    const plain = Counter()
+    const doubling = Doubling()
+    print("${addFar(plain, round + 6)} ${addFar(doubling, round + 6)} ${plain.count} ${doubling.count}")
+
+    const items = ["one", "three", string(round)]
+    print(describeFar(items, "list"))
+    const title = "more"
+    const more = grownFar(items, "extra")
+    print("${len(items)} ${len(more)} ${describeFar(more, title)}")
+    print(nameLengthFar(Name{text: "name" + string(round)}))
+    const points: Map<string, Point> = {"a": Point{x: 1, y: round}}
+    const seen: Set<i64> = Set([1, 3])
+    print(totalFar({"a": round}, {"a": 1.5}, {"a": true}, {"a": "t${round}"}, points, seen))
+
+    const (tx, rx) = Channel<string>(1)
+    const feeding = go feed(tx, items)
+    print(takeTwo(rx) + ";" + takeTwo(rx))
+    await feeding
+
+    const measuring = go measure(items, "task${round}")
+    print(await measuring)
+
+    const label = "closure${round}"
+    const inside = () => describeFar(items, label)
+    print(inside())
+}
+
+for (round in 0..3) { run(round) }
