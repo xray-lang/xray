@@ -47,10 +47,10 @@ CASES = [
 NEGATIVE = [
  ('scalar','const xs:Array<i64>=[1]\nprint(xs.concat(...7))\n',b'call spread requires a statically known Tuple'),
  ('array','const xs:Array<i64>=[1]\nprint(xs.concat(...xs))\n',b'call spread requires a statically known Tuple'),
- ('ref','const xs:Array<i64>=[1]\nvar ys:Array<i64>=[2]\nprint(xs.concat(ref ys))\n',b'E0356: this parameter only reads its argument: pass it without `ref` or `move`'),
+ ('ref','const xs:Array<i64>=[1]\nvar ys:Array<i64>=[2]\nprint(xs.concat(ref ys))\n',b'rest arguments require READ values'),
  ('type','const xs:Array<i8>=[1]\nprint(xs.concat(...(["bad"],)))\n',b'E0352: this value has another type than this place needs'),
  ('unit','const xs:Array<i8>=[1]\nprint(xs.concat(()))\n',b'this place needs another type'),
- ('type-arguments','const xs:Array<i8>=[1]\nprint(xs.concat<i8>([2]))\n',b'concat takes arrays'),
+ ('type-arguments','const xs:Array<i8>=[1]\nprint(xs.concat<i8>([2]))\n',b'E0357: give all type arguments of the call or none'),
  ('io','fn empty()->(){print(7);return ()}\nfn answer()->i64{const xs:Array<i64>=[1];'
   'return xs.concat(...empty())[0]}\nprint(comptime answer())\n',b'`comptime` cannot run this: it only computes from values known while compiling')]
 

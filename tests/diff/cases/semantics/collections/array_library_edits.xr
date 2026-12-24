@@ -1,0 +1,109 @@
+// Members that put many elements in place work for every element type and on
+// every Array that can be changed: a variable, a field or an element.
+struct Point { x: i64; name: string }
+struct Packet { body: Array<i64>; names: Array<string> }
+class Bag {
+    items: Array<string>
+    init() { this.items = ["c", "a", "b"] }
+}
+enum Shape { Dot, Named { text: string } }
+var kept: Array<string> = ["g1", "g0"]
+
+fn text(point: Point) -> string { return "${point.x}${point.name}" }
+fn show(points: Array<Point>) -> () { print(points.map(fn(point: Point) -> string { return text(point) })) }
+fn label(shape: Shape) -> string {
+    return match (shape) { Shape.Named { text } => text, _ => "." }
+}
+
+fn strings() -> () {
+    var words = ["b", "a", "c"]
+    const before = words
+    print(words.sort(), words)
+    print(words.sort(fn(a: string, b: string) -> i64 { return a < b ? 1 : (a == b ? 0 : -1) }))
+    print(words.reverse(), words)
+    words.unshift("z")
+    print(words)
+    print(words.fill("q", 1, 3))
+    print(words.fill("r", 3))
+    print(words.fill("w"), words.fill("v", 2, null))
+    print(words.resize(2, "n"))
+    print(words.resize(5, "m"))
+    print(words.concat(), words.concat(["1"], ["2", "3"]))
+    const more: Array<Array<string>> = [["x"], ["y"]]
+    print(words.concat(...more))
+    words.clear()
+    print(words, len(words), before)
+}
+
+fn structs() -> () {
+    var points = [Point{x: 3, name: "c"}, Point{x: 1, name: "a"}, Point{x: 3, name: "b"}, Point{x: 2, name: "d"}]
+    // Elements that compare equal keep their order.
+    points.sort(fn(a: Point, b: Point) -> i64 { return a.x - b.x })
+    show(points)
+    points.reverse()
+    points.unshift(Point{x: 9, name: "u"})
+    points.resize(6, Point{x: 0, name: "f"})
+    points.fill(Point{x: 7, name: "g"}, 1, 2)
+    show(points)
+    show(points.concat(points.concat()))
+    var shapes = [Shape.Dot, Shape.Named{text: "n"}]
+    shapes.reverse()
+    shapes.unshift(Shape.Named{text: "m"})
+    shapes.resize(4, Shape.Dot)
+    for (shape in shapes) { print(label(shape)) }
+}
+
+fn places() -> () {
+    var packet = Packet{body: [3, 1, 2], names: ["y", "x"]}
+    const before = packet
+    packet.body.sort()
+    packet.names.sort()
+    packet.body.unshift(0)
+    packet.names.reverse()
+    print(packet.body, packet.names, before.body, before.names)
+    packet.body.fill(5, 1, 2)
+    packet.body.resize(6, 8)
+    print(packet.body, packet.body.pop() ?? -1)
+    packet.names.clear()
+    print(packet.names, before.names)
+    const bag = Bag()
+    bag.items.sort()
+    bag.items.unshift("0")
+    print(bag.items, bag.items.reverse())
+    var grid = [[3, 2, 1], [6, 5]]
+    grid[0].sort()
+    grid[1].unshift(1)
+    grid[1].reverse()
+    print(grid[0], grid[1])
+    grid.reverse()
+    print(grid[0], grid[1])
+    kept.sort()
+    kept.unshift("g")
+    print(kept)
+}
+
+fn scalars() -> () {
+    var bytes: Array<u8> = [3 as u8, 200 as u8, 1 as u8]
+    print(bytes.sort(), bytes.reverse())
+    var numbers = [2.5, -1.0, 0.0]
+    print(numbers.sort(), numbers.resize(4, 9.5))
+    var runes = ['c', 'a', 'b']
+    runes.sort(fn(a: rune, b: rune) -> i64 { return i64(b) - i64(a) })
+    print(runes.map(fn(r: rune) -> string { return string(r) }))
+    runes.sort()
+    runes.unshift('z')
+    print(runes.map(fn(r: rune) -> string { return string(r) }))
+    var flags = [true, false]
+    print(flags.reverse(), flags.fill(true))
+    var many: Array<i64> = []
+    for (i in 0..1000) { many.push((i * 7919) % 1000) }
+    many.sort()
+    var ordered = true
+    for (i in 0..1000) { if (many[i] != i) { ordered = false } }
+    print(ordered)
+}
+
+strings()
+structs()
+places()
+scalars()

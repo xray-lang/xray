@@ -154,7 +154,7 @@ typedef struct XrXirTypedPlaceAction {
 } XrXirTypedPlaceAction;
 typedef enum XrXirTypedCallFamily {
     XR_XIR_TYPED_CALL_FUNCTION,XR_XIR_TYPED_CALL_REQUIREMENT,XR_XIR_TYPED_CALL_CONSTRUCTOR,
-    XR_XIR_TYPED_CALL_INDIRECT,XR_XIR_TYPED_CALL_NATIVE,XR_XIR_TYPED_CALL_VARIADIC_READ
+    XR_XIR_TYPED_CALL_INDIRECT,XR_XIR_TYPED_CALL_NATIVE
 } XrXirTypedCallFamily;
 typedef struct XrXirTypedSignatureInput {
     const XrXirTypes *types;

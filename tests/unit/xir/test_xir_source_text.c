@@ -766,22 +766,24 @@ static void fixed_field_facts(const XrXirSourceResult *result,const char *path) 
     }
     CHECK(publications==1);
 }
+/* The caller of `sort` lends the array to a library function. The order of runes
+ * is the one written for them, which compares code points. */
 static void rune_sort_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
-    unsigned keys=0,swaps=0,publications=0;
+    unsigned calls=0,keys=0,writes=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
-        if (body->name_length!=5 || memcmp(body->name,"order",5)) continue;
-        for (uint32_t i=0;i<body->instruction_count;++i) {
+        bool order=body->name_length==5 && !memcmp(body->name,"order",5);
+        bool before=body->name_length==10 && !memcmp(body->name,"runeBefore",10);
+        for (uint32_t i=0;(order || before) && i<body->instruction_count;++i) {
             const XrXirInstruction *op=&body->instructions[i];
-            if (op->op==XR_XIR_RUNE_TO_INTEGER && op->type==XR_XIR_I64) ++keys;
-            if (op->op==XR_XIR_ARRAY_SET) ++swaps;
-            if (op->op==XR_XIR_PLACE_WRITE &&
-                xr_xir_type_is_array(module->types,xr_xir_operand_type(body,op->args[1]))) ++publications;
+            calls+=order && op->op==XR_XIR_CALL;
+            writes+=order && (op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_PLACE_WRITE);
+            keys+=before && op->op==XR_XIR_RUNE_TO_INTEGER && op->type==XR_XIR_I64;
         }
     }
-    CHECK(keys==2 && swaps==2 && publications==1);
+    CHECK(calls==1 && keys==2 && !writes);
 }
 /* The caller of `join` hands the receiver to a library function. That one makes
  * the text of an element first and appends it and the separator in place. */

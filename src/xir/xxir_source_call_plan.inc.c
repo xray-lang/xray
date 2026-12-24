@@ -43,7 +43,7 @@ static bool source_call_syntax(SourceContext *ctx,SourceNode *node,SourceCallSyn
     return true;
 }
 typedef enum SourceCallFamily { SOURCE_CALL_FUNCTION, SOURCE_CALL_REQUIREMENT, SOURCE_CALL_CONSTRUCTOR,
-    SOURCE_CALL_INDIRECT, SOURCE_CALL_NATIVE, SOURCE_CALL_VARIADIC_READ } SourceCallFamily;
+    SOURCE_CALL_INDIRECT, SOURCE_CALL_NATIVE } SourceCallFamily;
 typedef struct SourceCallStorage {
     XrXirType *types;
     SourceValue *values;
@@ -121,28 +121,26 @@ typedef struct SourceCallPlan {
     uint32_t display_argument_count;
     bool display_argument_binding_known;
 } SourceCallPlan;
-/* Variadic READ recipes repeat one already instantiated caller-pool type. */
 static XrXirType source_call_parameter_type(const SourceCallPlan *plan,uint32_t index) {
     if (plan->family==SOURCE_CALL_REQUIREMENT) return plan->requirement_parameters[index].type;
-    return plan->function_parameters[plan->family==SOURCE_CALL_VARIADIC_READ ? 0 : index];
+    return plan->function_parameters[index];
 }
 static uint32_t source_call_argument_parameter(const SourceCallPlan *plan,uint32_t argument) {
     if (plan->named_arguments && plan->binding.argument_formals) return plan->binding.argument_formals[argument];
-    return plan->rest_count && (argument==plan->rest_array || argument>=plan->rest_count-1) ?
-        plan->rest_count-1 : argument+plan->parameter_offset;
+    const uint32_t parameter=argument+plan->parameter_offset;
+    return plan->rest_count && (argument==plan->rest_array || parameter>=plan->rest_count-1) ? plan->rest_count-1 : parameter;
 }
 static bool source_call_rest_argument(const SourceCallPlan *plan,uint32_t argument) {
     if (plan->named_arguments && plan->binding.argument_formals)
         return plan->rest_count && plan->binding.argument_formals[argument] + 1 == plan->rest_count;
-    return plan->rest_count && (argument==plan->rest_array || argument>=plan->rest_count-1);
+    return plan->rest_count && (argument==plan->rest_array || argument+plan->parameter_offset>=plan->rest_count-1);
 }
 static XrXirType source_call_argument_type(const SourceCallPlan *plan,uint32_t argument) {
     if (source_call_rest_argument(plan,argument) && argument!=plan->rest_array) return plan->rest_element;
     return source_call_parameter_type(plan,source_call_argument_parameter(plan,argument));
 }
 static bool source_call_caller_parameters(const SourceCallPlan *plan) {
-    return plan->family==SOURCE_CALL_INDIRECT || plan->family==SOURCE_CALL_NATIVE ||
-        plan->family==SOURCE_CALL_VARIADIC_READ;
+    return plan->family==SOURCE_CALL_INDIRECT || plan->family==SOURCE_CALL_NATIVE;
 }
 static bool source_hir_call_prepare(SourceContext *ctx,SourceNode *node,SourceCallPlan *plan,uint32_t count) {
     if(plan->signature.owner) {
@@ -153,7 +151,7 @@ static bool source_hir_call_prepare(SourceContext *ctx,SourceNode *node,SourceCa
     XrXirTypedSignatureInput declaration=plan->declaration;
     if(!source_hir_current_scope(ctx,&declaration.scope))return false;
     declaration.types=&ctx->types;declaration.origin=source_hir_origin(ctx,node,0);declaration.family=(XrXirTypedCallFamily)plan->family;
-    declaration.count=plan->family==SOURCE_CALL_VARIADIC_READ?1:count;
+    declaration.count=count;
     declaration.receiver_count=plan->value_offset;declaration.parameter_offset=plan->parameter_offset;declaration.native_parameters=plan->function_parameters;
     const char *reason=NULL;XrXirStatus status=xr_xir_typed_body_signature(ctx->typed_body,&declaration,ctx->request,&plan->signature,&reason);
     if(status==XR_XIR_OK)(void)xr_xir_typed_body_call_default_owner(ctx->typed_body,plan->signature,&plan->default_owner);

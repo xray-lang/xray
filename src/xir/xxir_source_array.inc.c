@@ -370,6 +370,12 @@ static bool source_array_joins(SourceContext *ctx, SourceNode *node, XrXirType e
     }
     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "join requires string, number, bool, rune or plain enum elements");
 }
+/* The elements that have an order of their own. */
+static bool source_array_sorts(SourceContext *ctx, SourceNode *node, XrXirType element) {
+    return element == XR_XIR_STRING || element == XR_XIR_BOOL || element == XR_XIR_RUNE || xr_xir_type_is_number(element) ||
+        source_fail(ctx, node, XR_XIR_BAD_TYPE,
+            "`sort` without a comparison function needs string, number, bool or rune elements");
+}
 static bool source_array_call(SourceContext *ctx, SourceNode *node, const SourceValue *evaluated,
     SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
@@ -386,12 +392,10 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
         else if (!expression(ctx, access.object, &array)) return false;
         const XrXirType element = xr_xir_array_element(&ctx->types, xr_xir_contents(&ctx->types, array.type));
         return (!source_text_same(ctx, node, member->name, "join") || source_array_joins(ctx, node, element)) &&
+            (!source_text_same(ctx, node, member->name, "sort") || call.arg_count ||
+                source_array_sorts(ctx, node, element)) &&
             source_library_member_call(ctx, node, &array, (SourceSubstitution){&element, 1}, value);
     }
-    SourceArrayRecipe recipe = source_array_recipe(member->operation);
-    if (recipe != SOURCE_ARRAY_NONE)
-        return source_array_member_reference(ctx, node, member) &&
-            source_array_recipe_call(ctx, node, recipe, evaluated, value);
     if (call.type_arg_count || call.arg_count<0 ||
         (call.arg_count && !call.arguments))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this Array method takes other arguments");
@@ -418,6 +422,19 @@ static bool source_array_call(SourceContext *ctx, SourceNode *node, const Source
             source_recipe_group(ctx, (XrXirInstruction){XR_XIR_ARRAY_CUT, XR_XIR_UNIT, {0}, {0}, 0, {0}}, args, 3, value) &&
             source_array_member_reference(ctx, node, member) &&
             source_array_call_signature(ctx, node, &(SourceNativeCallShape){args[0].type, parameters, 2}, value->type);
+    }
+    case XR_NATIVE_OPERATION_ARRAY_CHECK_RANGE: {
+        SourceValue array, range[3]; uint32_t supplied;
+        const XrXirType parameters[] = {XR_XIR_I64, XR_XIR_I64};
+        return expression(ctx, access.object, &array) &&
+            source_native_read_arguments(ctx, node, &(SourceNativeReadInput){.parameters = parameters, .minimum = 2,
+                .maximum = 2, .values = range, .supplied = &supplied,
+                .diagnostic = "this Array method takes other arguments", .native_owner = XR_NATIVE_DECLARATION_ARRAY}) &&
+            source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_ARRAY_LEN, .type = XR_XIR_I64,
+                .args = {array.id}}, &range[2]) &&
+            source_recipe_group(ctx, (XrXirInstruction){.op = XR_XIR_RANGE_CHECK, .type = XR_XIR_UNIT}, range, 3, value) &&
+            source_array_member_reference(ctx, node, member) &&
+            source_array_call_signature(ctx, node, &(SourceNativeCallShape){array.type, parameters, 2}, value->type);
     }
     case XR_NATIVE_OPERATION_ARRAY_RESERVE: {
         SourceValue root, capacity, current, candidate;XrXirType parameter=XR_XIR_I64;uint32_t supplied;
