@@ -1,0 +1,4 @@
+fn bad() {
+    var document: JSON.Object = {"a": 1}
+    try! JSON.set(ref document, ["a"], 2)
+}

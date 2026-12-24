@@ -50,6 +50,8 @@ static void add_write(HirTyper *t, XrHirDefId definition, XrHirId node, XrHirId 
     t->last_write[definition] = ++t->write_count;
 }
 
+static void lend_json_root(HirTyper *, XrHirId call);
+
 /* Every write of a name in program order, with the function or deferred block
  * it stands in. */
 static void find_writes(HirTyper *t, uint32_t m) {
@@ -76,8 +78,9 @@ static void find_writes(HirTyper *t, uint32_t m) {
             add_write(t, 0, node, region); /* the row of no name keeps where loops are left */
         } else if (row.kind == XR_HIR_NODE_CALL && row.data) {
             uint32_t first = HIR_ROWS(CALLS, XrHirCall)[row.data - 1].first_argument;
+            lend_json_root(t, node);
             for (uint32_t a = 0; a + 1 < row.count; ++a) {
-                XrHirDefId name = HIR_ROWS(ARGUMENTS, XrHirArgument)[first + a].access == XR_CALL_ARG_REF ?
+                XrHirDefId name = xr_call_arg_access_lends(HIR_ROWS(ARGUMENTS, XrHirArgument)[first + a].access) ?
                     lent_name(t, child_of(t, node, a + 1)) : 0;
                 if (name)
                     add_write(t, name, node, region);

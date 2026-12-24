@@ -1,0 +1,4 @@
+fn bad() {
+    var document = "{}"
+    try! JSON.set(document, ["a"], 2)
+}

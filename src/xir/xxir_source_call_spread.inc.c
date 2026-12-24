@@ -37,9 +37,13 @@ typedef struct SourceCallExpansion {
 static SourceNode *source_call_argument_syntax(const SourceCallSyntax *call,uint32_t index) {
     return call->expanded ? call->expanded->entries[index].syntax : call->arguments[index];
 }
-static XrCallArgAccess source_call_argument_access(const SourceCallSyntax *call,uint32_t index) {
+static XrCallArgAccess source_call_written_access(const SourceCallSyntax *call,uint32_t index) {
     return call->expanded ? call->expanded->entries[index].access :
         call->arg_accesses ? call->arg_accesses[index] : XR_CALL_ARG_PLAIN;
+}
+static XrCallArgAccess source_call_argument_access(const SourceCallSyntax *call,uint32_t index) {
+    const XrCallArgAccess access = source_call_written_access(call, index);
+    return access == XR_CALL_ARG_LENT ? XR_CALL_ARG_REF : access;
 }
 /* A spread Array as a whole is the rest argument. */
 static SourceExpression source_call_argument_expression(const SourceContext *ctx,const SourceCallSyntax *call,uint32_t index) {
@@ -148,13 +152,6 @@ static bool source_call_expand(SourceContext *ctx,SourceNode *node,SourceCallSyn
             entry->reference=parameter_action.reference;
             if(source_call_rest_argument(formal,count-1)&&access!=XR_CALL_ARG_PLAIN) {
                 source_fail(ctx,input,XR_XIR_BAD_TYPE,"rest arguments require READ values");goto done;
-            }
-            if (formal->json_edit_root && parameter == 0) {
-                if (spread || array) {
-                    source_fail(ctx,input,XR_XIR_BAD_TYPE,"a spread cannot supply the writable JSON root");
-                    goto done;
-                }
-                continue;
             }
             if (spread) {
                 SourceCallProjection *projection=source_recipe_storage(ctx,1,sizeof(*projection));

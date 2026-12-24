@@ -19,7 +19,6 @@ typedef struct SourceDirectRequest {
     /* The place syntax of a ref receiver, NULL for a value receiver. */
     SourceNode *reference_receiver;
     bool json_path_root;
-    SourceJsonEditRoot *json_edit_root;
 } SourceDirectRequest;
 typedef struct SourceDirectArguments {
     SourceSubstitution substitution;
@@ -120,7 +119,7 @@ static bool source_direct_arguments(SourceContext *ctx, SourceNode *node,
     SourceCallPlan plan = {.family=SOURCE_CALL_FUNCTION,.prefix=request->prefix,.substitution=substitution,.function_parameters=function.parameters,.requirement_parameters=NULL,
         .values=values,.parameter_offset=offset,.value_offset=offset,.parameter_kinds=ctx->generics[index].parameter_kinds,.argument_contexts=NULL,
         .fixed_arguments=request->fixed_generic_values,
-        .json_path_root=request->json_path_root,.json_edit_root=request->json_edit_root};
+        .json_path_root=request->json_path_root};
     plan.declaration.function=index;
     plan.declaration.runs_member=request->runs_member;
     plan.caller_coordinates=expectation;

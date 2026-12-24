@@ -1,0 +1,4 @@
+fn make() -> JSON.Value { return JSON.value(1) }
+fn bad() {
+    try! JSON.set(make(), ["a"], 2)
+}

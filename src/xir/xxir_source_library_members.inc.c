@@ -35,6 +35,10 @@ static bool source_library_member_call(SourceContext *ctx, SourceNode *node, con
     if (!target || target->kind != SOURCE_FUNCTION)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, source_json_space(ctx, callee) ?
             "JSON has no member of this name" : "arguments do not fit the member of a built-in type");
+    const SourceCallExprForm form = source_call_expr_form(ctx, node);
+    for (int a = 0; !receiver && form.arg_accesses && a < form.arg_count; ++a)
+        if (form.arg_accesses[a] == XR_CALL_ARG_REF && source_json_space(ctx, callee))
+            return source_fail(ctx, form.arguments[a], XR_XIR_BAD_TYPE, "E0356: a member of JSON takes its arguments without `ref`");
     const uint32_t function = target->index, declaration = target->declaration;
     const SourceDirectRequest request = {.function = function, .runs_member = receiver != NULL, .receiver = receiver,
         .reference_receiver = receiver && xr_xir_type_is_cell(&ctx->types, receiver->type) ?
