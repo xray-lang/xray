@@ -108,8 +108,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         if (local_set && binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
         uint32_t slot = keyed_edit && xr_rbc_module_code_owner(module) ?
             rbc_local_map_binding_slot(xr_rbc_module_value_image(module), code->homes, args[0]) : 0;
-        if (a.source != slot || a.other != (slot ? rbc_local_borrow_operand(code, args[1]) : 0))
-            return false;
+        if (a.source != slot || a.other) return false;
         bool item_valid = count != 3;
         if (count == 3 && (json || records)) {
             const XrtValueImage *image = xr_rbc_module_value_image(module);
@@ -151,11 +150,8 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
             image->types[rbc_value_home(code,a.result)->type - 1].element ==
                 image->types[rbc_value_home(code,args[0])->type - 1].element;
     }
-    if (!read || a.count!=2 || a.window != rbc_map_formal(code, args[0]) ||
-        (a.window != UINT32_MAX && !code->map_formal_reads) ||
-        !rbc_value_string_borrow_operand(module,code,args[1]) ||
-        a.source != rbc_local_borrow_slot(code->homes, args[0]) ||
-        a.other != rbc_local_borrow_operand(code, args[1])) return false;
+    if (!read || a.count != 2 || a.window != UINT32_MAX || a.source || a.other ||
+        !rbc_value_string_borrow_operand(module,code,args[1])) return false;
     if ((json || records) && a.index != XR_LIR_MAP_OP_CONTAINS) {
         if (!rbc_value_inline(module,code,a.result,true)) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);

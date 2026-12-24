@@ -37,26 +37,15 @@ XR_FUNC XrtManagedStatus xr_rbc_value_homes_enter(const XrLirValueHomes *,
     XrtManagedRoot *, XrtManagedFrame **empty);
 /* These resolve an activation's own home, never a borrowed formal. The address
  * is stable until its real frame retires. Neither operation grants mutation or
- * guest borrowing authority; typed NULL policy remains explicit at each use. */
+ * guest borrowing authority; typed NULL policy remains explicit at each use.
+ * Execution reads the place derived for each value instead; Debug checks that
+ * place against the live Frame through these. */
 XR_FUNC XrtManagedStatus xr_rbc_value_home_address(XrRbcHomeLocation, void **empty);
 XR_FUNC XrtManagedStatus xr_rbc_value_home_place(XrRbcHomeLocation, size_t leaf,
     XrtPlaceNull, XrtPlace *);
-/* Project a typed, admitted operand to its sole physical owner slot. Zero
- * means the origin must be resolved dynamically. A one-based slot still
- * reads the current Frame, never a cached backing pointer. */
-static inline uint32_t rbc_local_borrow_slot(const XrLirValueHomes *homes, uint32_t value) {
-    if (!homes || !homes->values || !value || value > homes->value_count ||
-        (homes->bindings && homes->bindings[value].type)) return 0;
-    const XrLirValueHome *home = &homes->values[value];
-    if (home->parameter || home->borrow_source || home->owner_count != 1 ||
-        home->size != sizeof(XrtManagedHeader *)) return 0;
-    size_t slot = home->first_owner, offset = home->offset;
-    if (home->literal_borrow || offset == SIZE_MAX || slot >= UINT32_MAX || slot >= homes->frame.slot_count ||
-        !homes->frame.owned_offsets || homes->frame.owned_offsets[slot] != offset) return 0;
-    return (uint32_t)slot + 1;
-}
-/* The integer Map edit word reads an i64 register. Other Map families use
- * the general typed binding operation. */
+/* The one-based Frame slot of a local integer Map binding, zero for every other
+ * binding: the integer Map edit word reads an i64 register, and other Map
+ * families use the general typed binding operation. */
 static inline uint32_t rbc_local_map_binding_slot(const XrtValueImage *image,
     const XrLirValueHomes *homes, uint32_t value) {
     if (!image || !image->types || !homes || !homes->bindings || !value || value > homes->value_count)

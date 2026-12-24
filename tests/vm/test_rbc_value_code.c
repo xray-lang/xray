@@ -436,20 +436,27 @@ static void map_outcome_lifetime(void) {
             CHECK(!(word&0xff00u) && (word>>16)<code->access_count);
             XrRbcValueAccess row=code->accesses[word>>16];
             CHECK(row.operation==XR_RBC_VALUE_MAP && row.index==XR_LIR_MAP_OP_GET);
-            const XrLirValueHome *receiver=&code->homes->values[code->arguments[row.first]];
-            const XrLirValueHome *key_home=&code->homes->values[code->arguments[row.first+1]];
-            if (receiver->parameter) {
-                CHECK(key_home->parameter && !row.source && !row.other && row.window==receiver->parameter-1);
-                ++formal_reads;
-            } else {
-                CHECK(!key_home->parameter && !key_home->literal_borrow &&
-                    row.source==receiver->first_owner+1 && row.other==key_home->first_owner+1 &&
-                    row.window==UINT32_MAX);
-                ++local_reads;
+            CHECK(!row.source && !row.other && row.window==UINT32_MAX);
+            /* The place table names both operands: the formals by ordinal, the
+             * locals by their payload offset and Frame slot. */
+            for (uint32_t a=0;a<2;++a) {
+                uint32_t operand=code->arguments[row.first+a];
+                const XrLirValueHome *home=&code->homes->values[operand];
+                const XrRbcValuePlace *place=&code->places[operand];
+                CHECK(place->type_kind==(a ? XRT_VALUE_STRING : XRT_VALUE_MAP_STRING_I64) &&
+                    place->size==sizeof(XrtManagedHeader *) && (place->flags&XR_RBC_PLACE_OWNER) &&
+                    (place->flags&XR_RBC_PLACE_NONNULL));
+                if (home->parameter) {
+                    CHECK(place->kind==XR_RBC_PLACE_FORMAL && place->at==home->parameter-1);
+                    ++formal_reads;
+                } else {
+                    CHECK(place->kind==XR_RBC_PLACE_FRAME && place->at==home->offset && place->slot==home->first_owner);
+                    ++local_reads;
+                }
             }
         }
     }
-    CHECK(local_reads==1 && formal_reads==1);
+    CHECK(local_reads==2 && formal_reads==2);
     XrRbcModule raw=*view; raw.code_lease=(XrRbcCodeLease){0}; XrRbcExecution *execution=NULL;
     CHECK(xr_rbc_module_prepare(&raw,0,NULL,0,xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
     uint32_t word=XR_RBC_RET; XrRbcRegisterKind kind=XR_RBC_MAP_STRING_I64;
