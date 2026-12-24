@@ -133,8 +133,8 @@ enum {
      * network handle marker skips bit 256. */
     XRT_VALUE_NET_HANDLE = 512u,
     XRT_VALUE_RECORD_ARRAY_ROWS = 1024u,
-    /* An inline value record stores at least one fieldless enum as its tag. */
-    XRT_VALUE_RECORD_ENUM_TAGS = 2048u
+    /* An inline value record stores at least one enum or optional enum. */
+    XRT_VALUE_RECORD_ENUM_FIELDS = 2048u
 };
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {

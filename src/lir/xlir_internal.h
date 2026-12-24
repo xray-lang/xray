@@ -36,11 +36,6 @@ enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
 enum { XR_LIR_ARRAY_BYTE_ROWS = 5,
     XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + XR_LIR_ARRAY_BYTE_ROWS };
 
-static inline bool xr_lir_class_array_field_supported(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_F64 || element == XR_LIR_STRING ||
-        element == XR_LIR_I1;
-}
-
 static inline bool xr_lir_held_chain_op(XrLirOp op) {
     return (op >= XR_LIR_ARRAY_HOLD && op <= XR_LIR_ARRAY_HELD_LEN) ||
         (op >= XR_LIR_STRING_HOLD && op <= XR_LIR_STRING_HELD_LEN) || op == XR_LIR_HELD_DROP;
@@ -174,7 +169,6 @@ typedef struct XrLirTypeData {
     bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool class_row; /* The fields of a class instance, which others can assign. */
-    bool callback_arm; /* At least one variant stores a persistent closure. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
 /* The inline catalog stores NEW through PUSH, a single capacity reader and the
@@ -448,26 +442,15 @@ XR_FUNC uint32_t xr_lir_internal_enum_tag_count(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
-XR_FUNC bool xr_lir_class_enum_payload(const XrLirModule *, XrLirType);
-static inline bool xr_lir_class_optional_enum(const XrLirModule *m, XrLirType type) {
+/* An enum or an optional enum, with or without payloads. The active arm says
+ * what the field owns. */
+static inline bool xr_lir_enum_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_class_enum_payload(m, data->shape.element);
-}
-/* A fieldless nominal enum, including one that is also thrown, is stored as
- * its variant tag alone in a class or value record field. */
-static inline bool xr_lir_record_tag_enum(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
-        !data->record.argument_count && !data->fields;
-}
-/* An optional fieldless enum keeps its presence byte beside the tag. */
-static inline bool xr_lir_record_optional_tag_enum(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_record_tag_enum(m, data->shape.element);
-}
-static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
-    return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
-        xr_lir_class_optional_enum(m, type) || xr_lir_record_tag_enum(m, type);
+    if (data && data->shape.kind == XR_LIR_TYPE_NULLABLE) {
+        type = data->shape.element;
+        data = xr_lir_internal_constructed_data(m, type);
+    }
+    return data && data->shape.kind == XR_LIR_TYPE_SUM && !xr_lir_json_scalar_type(m, type);
 }
 XR_FUNC bool xr_lir_internal_map_literals_valid(const XrLirModule *);
 XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *, const XrLirCallableType *);
@@ -521,9 +504,6 @@ static inline bool xr_lir_nullable_array_row(const XrLirModule *m, XrLirType ele
     return payload == XR_LIR_I1 || payload == XR_LIR_I64 ||
         payload == XR_LIR_F64 || payload == XR_LIR_STRING;
 }
-static inline bool xr_lir_class_string_matrix_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_array_inner_element(m, element) == XR_LIR_STRING && xr_lir_inline_array_ordinal(m, element);
-}
 static inline bool xr_lir_class_reference_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_ordinal(m, element) && xr_lir_class_payload(m, element, NULL) &&
         !xr_lir_class_storage(m, element);
@@ -537,21 +517,9 @@ static inline bool xr_lir_optional_class_reference(const XrLirModule *m, XrLirTy
     return xr_lir_type_view(m, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
         xr_lir_class_reference_field_type(m, optional.element);
 }
-static inline bool xr_lir_recursive_array_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_recursive_array_sum_type(m, element) && xr_lir_inline_array_ordinal(m, element);
-}
 /* An element that is a function value fills one inline row. */
 static inline bool xr_lir_function_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_ordinal(m, element) && xr_lir_function_owner_type(m, element);
-}
-/* A row that a class field appends or replaces by its bytes. */
-XR_FUNC bool xr_lir_class_row_array_element(const XrLirModule *, XrLirType);
-static inline bool xr_lir_class_replaceable_inline_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_class_reference_array_element(m, element) || xr_lir_class_row_array_element(m, element);
-}
-static inline bool xr_lir_class_inline_array_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_class_string_matrix_element(m, element) || xr_lir_class_replaceable_inline_element(m, element) ||
-        xr_lir_recursive_array_element(m, element);
 }
 static inline bool xr_lir_record_array_element_supported(const XrLirModule *module, XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
@@ -559,17 +527,14 @@ static inline bool xr_lir_record_array_element_supported(const XrLirModule *modu
         xr_lir_array_collection_backing(module, element) || xr_lir_function_array_element(module, element) ||
         (xr_lir_inline_array_ordinal(module, element) && xr_lir_nullable_array_row(module, element));
 }
-static inline bool xr_lir_inline_record_array_element(const XrLirModule *m, XrLirType element) {
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
-    return row && row->shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_array_aggregate_element(m, element);
+/* The rows of such an Array are structs, tuples, enums or objects. */
+static inline bool xr_lir_array_of_rows(const XrLirModule *m, XrLirType element) {
+    return xr_lir_inline_array_ordinal(m, element) && !xr_lir_record_array_element_supported(m, element);
 }
-/* A record can keep a snapshot of the scheduler-leased Array. The common
- * value plan owns the backing; direct Task registers retain their own path. */
-static inline bool xr_lir_record_array_field_supported(const XrLirModule *m, XrLirType element, bool writable) {
-    return element == XR_LIR_U8 || xr_lir_record_array_element_supported(m, element) ||
-        xr_lir_inline_record_array_element(m, element) ||
-        (!writable && (element == XR_LIR_TASK_I64 || element == XR_LIR_TASK_UNIT || element == XR_LIR_TASK_STRING));
-}
+/* The one answer to what a payload of an enum, a field of a struct or a
+ * field of a class keeps. */
+XR_FUNC bool xr_lir_sum_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
+XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *, bool class_payload);
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *, const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);
@@ -754,25 +719,6 @@ static inline bool xr_lir_invoke_text_enum(const XrLirModule *m, XrLirType type,
 }
 static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirType type) {
     return xr_lir_invoke_text_enum(m, type, true);
-}
-
-/* A callback arm owns one persistent environment. Its enclosing record
- * receives the extent and active owners from the tagged value plan. */
-static inline bool xr_lir_record_callback_enum(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && row->callback_arm && !row->record.name && !row->record.flags;
-}
-
-/* A fixed record field can carry a single Rune payload and fieldless alternatives. */
-static inline bool xr_lir_record_rune_enum(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    if (!row || row->record.name || row->record.flags || !row->layout.size || row->layout.managed)
-        return false;
-    const XrLirRecordField *fields = NULL;
-    const XrLirSumVariant *variants = NULL;
-    uint32_t field_count = 0, variant_count = 0;
-    return xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) &&
-        variant_count > 1 && field_count == 1 && fields[0].type == XR_LIR_RUNE;
 }
 
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {

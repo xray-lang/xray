@@ -60,10 +60,8 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
         bool owned_sum = xr_lir_state_owned_sum(m, type);
         if (view.kind == XR_LIR_TYPE_SUM) {
             const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-            /* Scalar arms use the same inline tag and fields as enum
-             * elements. No owner may be copied by the plain slot read. */
-            bool scalar_sum = !row->record.flags && !row->layout.managed &&
-                xr_lir_class_enum_payload(m, type);
+            /* A plain slot read copies no owner. */
+            bool scalar_sum = !row->record.flags && !row->layout.managed;
             if (!owned_sum && !scalar_sum && row->record.flags != LIR_SUM_PAYLOADLESS_ENUM &&
                 row->record.flags != LIR_SUM_JSON_SCALAR)
                 return false;

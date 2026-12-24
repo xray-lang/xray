@@ -10,7 +10,9 @@
     "stderr": ""
   },
   "payload_enum": {
-    "lowering_error": ":6:20: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "-1\n91\n",
+    "stderr": ""
   },
   "optional_enum": {
     "exit": 0,
@@ -23,7 +25,9 @@
     "stderr": ""
   },
   "rune_record_class": {
-    "lowering_error": ":9:11: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "auto\n\ud83d\ude42\n",
+    "stderr": ""
   },
   "owned_record_enum": {
     "exit": 0,
@@ -31,7 +35,9 @@
     "stderr": ""
   },
   "owned_enum_class": {
-    "lowering_error": ":9:11: class enum field requires a payloadless nominal enum is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "none\nleft+right\nfirst row\n",
+    "stderr": ""
   },
   "wrong_nominal": {
     "source_error": ":8:25: error: E0352: this value has another type than this place needs: `Other` instead of `prelude.NumberParseError`"

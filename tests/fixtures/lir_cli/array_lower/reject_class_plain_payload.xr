@@ -1,7 +1,0 @@
-enum Node { Leaf { value: i64 }, Empty }
-class Tree {
-    root: Node
-    init(node: Node) { this.root = node }
-}
-
-const tree = Tree(Node.Leaf { value: 1 })
