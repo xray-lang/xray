@@ -9,11 +9,10 @@
 static bool rbc_callable_home_type(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     const XrtValueImageType *row = &image->types[type - 1];
-    if (row->kind == XRT_VALUE_ARRAY_INLINE) return true;
+    if (row->kind == XRT_VALUE_ARRAY_INLINE || xr_rbc_homed_array_kind(row->kind)) return true;
     if (row->kind != XRT_VALUE_NULLABLE || !row->nullable_element || row->nullable_element >= type) return false;
     XrtValueKind payload = image->types[row->nullable_element - 1].kind;
-    return payload == XRT_VALUE_ARRAY_U8 || payload == XRT_VALUE_ARRAY_I64 ||
-        payload == XRT_VALUE_ARRAY_STRING || payload == XRT_VALUE_ARRAY_F64 || payload == XRT_VALUE_ARRAY_INLINE;
+    return xrt_value_kind_is_array(payload) && !xrt_value_kind_is_task_array(payload);
 }
 
 /* Only the Array home predicate also gates root results. Other indirect

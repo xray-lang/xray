@@ -6,6 +6,18 @@
  *
  * xrbc_value_array_admission.inc.c - Exact Array operands over authentic common homes
  */
+static XrLirType rbc_compact_array_element(XrtValueKind kind) {
+    switch (kind) {
+    case XRT_VALUE_ARRAY_BOOL: return XR_LIR_I1;
+    case XRT_VALUE_ARRAY_RUNE: return XR_LIR_RUNE;
+    case XRT_VALUE_ARRAY_I8: return XR_LIR_I8;
+    case XRT_VALUE_ARRAY_I16: return XR_LIR_I16;
+    case XRT_VALUE_ARRAY_U16: return XR_LIR_U16;
+    case XRT_VALUE_ARRAY_I32: return XR_LIR_I32;
+    case XRT_VALUE_ARRAY_F32: return XR_LIR_F32;
+    default: return XR_LIR_TYPE_INVALID;
+    }
+}
 static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,uint32_t value) {
     const XrLirHomeBinding *binding=rbc_value_binding(code,value); XrtValueKind kind=rbc_value_kind(module,code,value);
@@ -39,7 +51,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
         }
     }
     bool state_cap=binding->kind==XR_LIR_HOME_BINDING_STATE_BORROW && binding->source==value;
-    if ((kind == XRT_VALUE_ARRAY_BOOL || kind == XRT_VALUE_ARRAY_RUNE) &&
+    if (xrt_value_kind_is_compact_array(kind) &&
         binding->kind != XR_LIR_HOME_BINDING_LOCAL &&
         (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
          (binding->kind != XR_LIR_HOME_BINDING_PARAMETER && binding->kind != XR_LIR_HOME_BINDING_CELL_BORROW &&
@@ -368,11 +380,11 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
     uint32_t array = create ? a.result : a.count ? args[0] : 0;
     XrtValueKind kind=rbc_value_kind(module,code,array);
     if (!xrt_value_kind_is_array(kind)) return false;
-    /* The sealed LIR receipt gives plain register lanes their exact Rune,
-     * Bool or I64 types. Raw container instructions have no such receipt. */
-    if ((kind == XRT_VALUE_ARRAY_RUNE || kind == XRT_VALUE_ARRAY_BOOL) &&
+    /* The sealed LIR receipt gives plain register lanes their exact scalar
+     * types. Raw container instructions have no such receipt. */
+    if (xrt_value_kind_is_compact_array(kind) &&
         (!xr_rbc_module_code_owner(module) || rbc_value_code(module, function) != code ||
-         !xr_lir_compact_array_operation(kind == XRT_VALUE_ARRAY_BOOL ? XR_LIR_I1 : XR_LIR_RUNE,
+         !xr_lir_compact_array_operation(rbc_compact_array_element(kind),
              (XrLirArrayOperation)a.index))) return false;
     if (rbc_value_module_array(module, code, function, array)) {
         if (create || a.other || a.window != UINT32_MAX || !rbc_value_scalar(code,function,a.result,XR_RBC_BITS))
@@ -412,7 +424,8 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
                 rbc_value_array_event_valid(module, code, function, a, kind) &&
                 rbc_value_scalar(code, function, args[1], XR_RBC_BITS);
         bool extent = a.index == XR_LIR_ARRAY_OP_LEN || a.index == XR_LIR_ARRAY_OP_CAPACITY;
-        if (a.other || a.window != UINT32_MAX || (a.index > XR_LIR_ARRAY_OP_GET && !extent && a.index != XR_LIR_ARRAY_OP_WITH_CAPACITY) ||
+        if (a.other || a.window != UINT32_MAX ||
+            (a.index > XR_LIR_ARRAY_OP_GET && !extent && !xr_lir_inline_array_requested((XrLirArrayOperation)a.index)) ||
             !rbc_value_array(module,code,array,create)) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         if (a.index != XR_LIR_ARRAY_OP_LEN && !xr_rbc_module_code_owner(module) &&
@@ -424,8 +437,13 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         if (!element || (element >= home->type && !xrt_value_image_recursive_array_pair(image, home->type - 1)))
             return false;
         if (!xrt_value_image_inline_array_element(image, element - 1)) return false;
-        if (a.index == XR_LIR_ARRAY_OP_WITH_CAPACITY)
-            return a.count == 1 && rbc_value_scalar(code,function,args[0],XR_RBC_BITS);
+        if (a.index == XR_LIR_ARRAY_OP_REPEAT || a.index == XR_LIR_ARRAY_OP_WITH_CAPACITY)
+            return a.count == (a.index == XR_LIR_ARRAY_OP_REPEAT ? 2u : 1u) &&
+                rbc_value_scalar(code, function, args[0], XR_RBC_BITS) &&
+                (a.count == 1 || rbc_value_inline_operand(module, code, function, args[1], element, false));
+        if (a.index == XR_LIR_ARRAY_OP_RESERVE)
+            return a.count == 2 && rbc_value_scalar(code, function, args[1], XR_RBC_BITS) &&
+                rbc_value_array(module, code, a.result, true) && rbc_value_home(code, a.result)->type == home->type;
         if (create) {
             for (uint32_t p = 0; p < a.count; ++p)
                 if (!rbc_value_inline_operand(module,code,function,args[p],element,false)) return false;

@@ -60,7 +60,7 @@ static void owned_cell_type_rejections(void) {
         {XR_LIR_ARRAY_CELL, XR_LIR_I64}, {XR_LIR_ARRAY_REF, XR_LIR_U8},
         {XR_LIR_STRING_CELL, 0}, {XR_LIR_STATE, 0}, {XR_LIR_STATE_REF, 0},
         {XR_LIR_VIEW_FRAME, 0}, {XR_LIR_VIEW_CELL, 0}, {XR_LIR_SLICE_I64, 0},
-        {XR_LIR_ARRAY, 0}, {XR_LIR_ARRAY, XR_LIR_I8}, {XR_LIR_I64, XR_LIR_STRING}};
+        {XR_LIR_ARRAY, 0}, {XR_LIR_ARRAY, XR_LIR_PTR}, {XR_LIR_I64, XR_LIR_STRING}};
     for (unsigned n = 0; n < sizeof(invalid) / sizeof(*invalid); ++n) {
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));

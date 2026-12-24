@@ -133,6 +133,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_string_create(
     const XrtBackingTypes *types, XrtStringBacking *const *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
     return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_STRING, values, NULL, count, capacity}, empty);
 }
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_values_create(const XrtBackingTypes *types,
+    XrtBackingArrayKind kind, const void *values, size_t count, XrtManagedHeader **empty) {
+    if (kind == XRT_BACKING_ARRAY_RUNE && count > SIZE_MAX / sizeof(uint64_t)) return XRT_MANAGED_OVERFLOW;
+    return array_create(types, (ArrayInput){kind, values, NULL, count, count}, empty);
+}
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_u8_create(
     const XrtBackingTypes *types, const uint8_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
     return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_U8, values, NULL, count, capacity}, empty);
@@ -382,6 +387,41 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_create(
         status = xrt_value_copy_empty(spec->code.context, (const unsigned char *)rows + offset, (unsigned char *)array + spec->fixed_size + offset);
     }
     return array_finish(&pending, count, status, empty);
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_repeat_create(XrtManagedOps *ops, const void *row, int64_t count,
+    XrtManagedHeader **empty) {
+    XrtValuePlanSpec element;
+    const XrtRuntimeTypeSpec *spec = array_inline_type(ops, &element);
+    XRT_PROVEN(count >= 0 && row && inline_rows_assignable(spec, &element, row, 1) &&
+        xrt_value_row_valid(spec->code.context, row, false) && empty && !*empty,
+        "callers reject a negative length; the row is a value of the element");
+    size_t length = (size_t)count;
+    size_t bytes = (uint64_t)length == (uint64_t)count ? array_bytes(spec->fixed_size, spec->stride, length) : 0;
+    if (!bytes) return XRT_MANAGED_OVERFLOW;
+    XrtManagedPending pending = {0};
+    XrtManagedStatus status = array_prepare(ops, bytes, length, &pending);
+    if (status != XRT_MANAGED_OK) return status;
+    unsigned char *rows = (unsigned char *)pending.value + spec->fixed_size;
+    for (size_t i = 0; i < length && status == XRT_MANAGED_OK; ++i)
+        status = xrt_value_copy_empty(spec->code.context, row, rows + i * spec->stride);
+    return array_finish(&pending, length, status, empty);
+}
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_reserve_create(XrtManagedOps *ops, const XrtManagedHeader *source,
+    int64_t capacity, XrtManagedHeader **empty) {
+    XrtValuePlanSpec element;
+    const XrtRuntimeTypeSpec *spec = array_inline_type(ops, &element);
+    XRT_PROVEN(capacity >= 0 && xrt_array_backing_inline_matches(source, spec->code.context) && empty && !*empty,
+        "callers reject a negative capacity; the source is an Array of the element");
+    const XrtArrayBacking *array = (const XrtArrayBacking *)source;
+    if ((uint64_t)capacity > SIZE_MAX) return XRT_MANAGED_OVERFLOW;
+    if ((size_t)capacity <= array->capacity) {
+        if (!xrt_managed_retain((XrtManagedHeader *)source)) return XRT_MANAGED_REFCOUNT;
+        *empty = (XrtManagedHeader *)source;
+        return XRT_MANAGED_OK;
+    }
+    return xrt_array_backing_inline_create(ops, (const unsigned char *)array + spec->fixed_size, array->length,
+        (size_t)capacity, empty);
 }
 
 typedef struct JsonArrayConstruction {
@@ -777,8 +817,12 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_read_bits(const XrtArrayBacking *a
         "a scalar read names a live row");
     if (kind == XRT_BACKING_ARRAY_RUNE) return xrt_array_backing_rune_at(array, index, output);
     uint64_t bits = 0;
-    if (kind == XRT_BACKING_ARRAY_U8 || kind == XRT_BACKING_ARRAY_BOOL) bits = array->elements[index];
-    else memcpy(&bits, array->elements + index * stride, sizeof(bits));
+    if (stride == sizeof(bits)) memcpy(&bits, array->elements + index * stride, sizeof(bits));
+    else {
+        XrtArrayItem item = {.kind = kind};
+        memcpy(&item.value, array->elements + index * stride, stride);
+        bits = xrt_array_item_lane(&item);
+    }
     XRT_PROVEN(kind != XRT_BACKING_ARRAY_BOOL || bits <= 1, "a Bool Array holds Bool values");
     *output = bits;
     return XRT_MANAGED_OK;

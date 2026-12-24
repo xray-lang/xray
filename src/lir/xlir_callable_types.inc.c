@@ -12,7 +12,7 @@
  */
 static bool lir_callable_array_shape(const XrLirModule *m, XrLirType type, XrLirType element, uint32_t ordinal) {
     if (!xr_lir_internal_array_type(type)) return !element;
-    return element != XR_LIR_RUNE && element < XR_LIR_TYPE_COUNT + ordinal &&
+    return element < XR_LIR_TYPE_COUNT + ordinal &&
         xr_lir_internal_array_element(m, element) &&
         (type == XR_LIR_ARRAY || !xr_lir_inline_array_ordinal(m, element));
 }

@@ -66,7 +66,7 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         if (source.mode == XR_PARAM_MOVE && !xr_lir_block_owner_type(c->module, parameters[p].type))
             parameters[p].mode = XR_PARAM_READ;
         bool nullable_array = xr_lir_nullable_array_element(c->module, parameters[p].type) != XR_LIR_TYPE_INVALID;
-        if (!parameters[p].type || parameters[p].type == XR_LIR_U32 || parameters[p].array_element == XR_LIR_RUNE)
+        if (!parameters[p].type)
             good = lower_unsupported(c, "callable parameter physical type");
         else if (c_abi && (nullable_array || parameters[p].mode == XR_PARAM_MOVE))
             good = lower_unsupported(c, nullable_array ? "nullable Array callable requires the Xray ABI" :
@@ -83,7 +83,7 @@ static bool lower_receive_callable(Lower *c, XrXirType type, const XrXirTypeNode
         shape.throws = true;
         shape.error_type = lower_type(c, node->element);
     }
-    if (good && (!shape.result || shape.result == XR_LIR_U32 || shape.result_element == XR_LIR_RUNE))
+    if (good && !shape.result)
         good = lower_unsupported(c, "callable result physical type");
     if (good && throws && !xr_lir_internal_throwing_callable_abi(c->module, &shape)) {
         const char *carrier = "throwing callable parameter or success carrier";

@@ -68,8 +68,11 @@ static inline bool xr_rbc_aggregate_return_word(const XrRbcAggregateAccess *acce
 }
 #include "shared/xr_pod_state.h"
 
-/* Rune arrays use typed value homes and have no scalar register kind. */
+/* The compact families after U32 use typed value homes and have no register kind. */
 enum { XR_RBC_ARRAY_FAMILY_COUNT = XRT_BACKING_ARRAY_U32 + 1 };
+static inline bool xr_rbc_homed_array_kind(XrtValueKind kind) {
+    return xrt_value_kind_is_compact_array(kind) && kind != XRT_VALUE_ARRAY_BOOL;
+}
 enum { XR_RBC_AGGREGATE_INLINE_SCALARS = 16 };
 
 /* One fixed element keeps its own natural width inside the aggregate bytes,

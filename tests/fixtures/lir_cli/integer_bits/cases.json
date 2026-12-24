@@ -137,7 +137,9 @@
     "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "rune_ordinal_function_value": {
-    "lowering_error": ":5:11: callable result physical type is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "true\n",
+    "stderr": ""
   },
   "u32_globals": {
     "exit": 0,

@@ -1901,6 +1901,35 @@ static void sum_arrays_keep_active_owners_on_failure_and_copy(bool array_field) 
     xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
     CHECK(xr_signed_rc_read(&first->references) == 1 && xr_signed_rc_read(&wrong->references) == 1);
     CHECK(xrt_billing_owner_stats(owner.billing).bytes == before.bytes);
+    /* Each repeated row holds its own reference, and none stays after a failure. */
+    REJECT_PROVEN("callers reject a negative length",
+        xrt_array_backing_inline_repeat_create(array.ops, &rows[0], -1, &unmade));
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(SLOT_INTO(frame, 1, xrt_array_backing_inline_repeat_create(array.ops, &rows[0], 3, &slot_out)) == XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    CHECK(SLOT_INTO(frame, 1, xrt_array_backing_inline_repeat_create(array.ops, &rows[0], INT64_MAX, &slot_out)) ==
+        XRT_MANAGED_OVERFLOW);
+    atomic_store_explicit(&first->references, INT32_MAX - 2, memory_order_relaxed);
+    CHECK(SLOT_INTO(frame, 1, xrt_array_backing_inline_repeat_create(array.ops, &rows[0], 3, &slot_out)) ==
+        XRT_MANAGED_REFCOUNT);
+    CHECK(xr_signed_rc_read(&first->references) == INT32_MAX - 2);
+    atomic_store_explicit(&first->references, 1, memory_order_relaxed);
+    CHECK(xrt_billing_owner_stats(owner.billing).bytes == before.bytes);
+    MANAGED(SLOT_INTO(frame, 1, xrt_array_backing_inline_repeat_create(array.ops, &rows[0], 3, &slot_out)));
+    CHECK(xr_signed_rc_read(&first->references) == 4);
+    XrtManagedHeader *repeated = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &repeated));
+    CHECK(((const XrtArrayBacking *)repeated)->length == 3);
+    /* An Array that has the room is its own reserved form. */
+    MANAGED(xrt_array_backing_inline_reserve_create(array.ops, repeated, 3, &unmade));
+    CHECK(unmade == repeated && xr_signed_rc_read(&repeated->references) == 2);
+    xrt_managed_drop(unmade); unmade = NULL;
+    MANAGED(SLOT_INTO(frame, 1, xrt_array_backing_inline_reserve_create(array.ops, repeated, 9, &slot_out)));
+    MANAGED(xrt_managed_slot_borrow(frame, 1, &repeated));
+    CHECK(((const XrtArrayBacking *)repeated)->length == 3 && ((const XrtArrayBacking *)repeated)->capacity >= 9 &&
+        xr_signed_rc_read(&first->references) == 4);
+    MANAGED(xrt_managed_slot_drop(frame, 1));
+    CHECK(xr_signed_rc_read(&first->references) == 1);
     MANAGED(SLOT_INTO(frame, 0, xrt_array_backing_inline_create(array.ops, rows, 2, 2, &slot_out)));
     XrtManagedHeader *original = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 0, &original)); CHECK(xrt_managed_retain(original));
@@ -2366,7 +2395,7 @@ static void nullable_arrays_keep_their_exact_backing(void) {
     CHECK(xr_lir_nullable_type(module, XR_LIR_ARRAY, &bytes) == XR_LIR_INVALID_ARGUMENT);
     xr_lir_module_destroy(module); module = NULL;
     LIR(xr_lir_module_create(NULL, &module));
-    CHECK(xr_lir_nullable_array_type(module, XR_LIR_U64, &bytes) == XR_LIR_INVALID_ARGUMENT);
+    CHECK(xr_lir_nullable_array_type(module, XR_LIR_PTR, &bytes) == XR_LIR_INVALID_ARGUMENT);
     xr_lir_module_destroy(module); module = NULL;
 
     LIR(xr_lir_module_create(NULL, &module));

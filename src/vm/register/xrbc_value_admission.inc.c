@@ -900,7 +900,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
             rbc_value_home(code,result)->type==rbc_result_value_type(callee) &&
             (family < XR_RBC_ARRAY_FAMILY_COUNT ? kind==xrt_backing_array_value_kind((XrtBackingArrayKind)family) :
                 target->result_kind==XR_RBC_BITS &&
-                    (kind==XRT_VALUE_ARRAY_INLINE || kind==XRT_VALUE_ARRAY_RUNE));
+                    (kind==XRT_VALUE_ARRAY_INLINE || xr_rbc_homed_array_kind(kind)));
     }
     if (target->result_kind!=XR_RBC_BITS) return false;
     if (callee->error_unit) return !aggregate && !result;
@@ -918,9 +918,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         if (!tuple || !tuple->size || !tuple->field_count) return false;
         for (uint32_t i = 0; i < tuple->field_count; ++i) {
             XrtValueKind field = rbc_image_value_kind(image, image->slots[tuple->first_field + i].type);
-            bool scalar_array = field == XRT_VALUE_ARRAY_I64 || field == XRT_VALUE_ARRAY_U8 ||
-                field == XRT_VALUE_ARRAY_BOOL || field == XRT_VALUE_ARRAY_F64 || field == XRT_VALUE_ARRAY_STRING;
-            if ((field < XRT_VALUE_BOOL || field > XRT_VALUE_F64) && !scalar_array) return false;
+            if ((field < XRT_VALUE_BOOL || field > XRT_VALUE_F64) && !xrt_value_kind_is_scalar_array(field)) return false;
         }
         return true;
     }
@@ -957,9 +955,7 @@ static bool rbc_invoke_result_home(const XrRbcModule *module,const XrRbcFunction
         if (element->kind == XRT_VALUE_MAP_STRING_BOOL || element->kind == XRT_VALUE_MAP_STRING_F64)
             return rbc_value_host_nullable_backing(module,code,result,element->kind);
         /* These exact backings use the same tag and distinct landing owners as host results. */
-        if (element->kind==XRT_VALUE_ARRAY_BOOL || element->kind==XRT_VALUE_ARRAY_I64 ||
-            element->kind==XRT_VALUE_ARRAY_U8 || element->kind==XRT_VALUE_ARRAY_F64 ||
-            element->kind==XRT_VALUE_ARRAY_STRING)
+        if (xrt_value_kind_is_scalar_array(element->kind))
             return rbc_value_host_nullable_backing(module,code,result,element->kind);
         const uint32_t row=element->element;
         const bool json_row=row && row<type->nullable_element && rbc_full_json_value_shape(image,row);
@@ -1651,7 +1647,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 if (!actual || binding->kind!=XR_LIR_HOME_BINDING_PARAMETER || binding->parameter!=p+1 ||
                     binding->type!=actual->type || !rbc_value_binding_valid(module,code,function,source)) return false;
                 XrtValueKind formal_kind = rbc_value_kind(module,callee,callee->parameters[p]);
-                if ((formal_kind == XRT_VALUE_ARRAY_BOOL || formal_kind == XRT_VALUE_ARRAY_RUNE) &&
+                if (xrt_value_kind_is_compact_array(formal_kind) &&
                     (invoke || !rbc_value_binding_valid(module,callee,target,callee->parameters[p]))) return false;
                 if (rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
                     (invoke || (target->scoped_class_ref && actual->kind != XR_LIR_HOME_BINDING_LOCAL))) return false;
@@ -1699,7 +1695,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             return rbc_value_slice_call(module,code,callee,a)!=NULL;
         if (a.other) return false;
         XrtValueKind result_kind = rbc_value_kind(module,code,a.result);
-        if (result_kind == XRT_VALUE_ARRAY_RUNE)
+        if (xr_rbc_homed_array_kind(result_kind))
             return rbc_invoke_result_home(module,function,code,target,callee,a.result);
         if (result_kind == XRT_VALUE_MAP_STRING_STRING || result_kind == XRT_VALUE_MAP_STRING_BOOL ||
             result_kind == XRT_VALUE_MAP_STRING_F64)
@@ -1815,7 +1811,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             image->types[result_type - 1].kind == XRT_VALUE_MAP_STRING_STRING)
             return rbc_value_map(module,code,a.source,false) && rbc_value_home(code,a.source)->type==result_type;
         if (result_type && image && image->types && result_type <= image->type_count &&
-            image->types[result_type - 1].kind == XRT_VALUE_ARRAY_RUNE)
+            xr_rbc_homed_array_kind(image->types[result_type - 1].kind))
             return rbc_value_array(module,code,a.source,false) && rbc_value_home(code,a.source)->type==result_type;
         if (rbc_inline_tuple_result(image, result_type)) return false;
         return !a.source || rbc_value_owner(module,code,a.source,false) || rbc_value_scalar(code,function,a.source,XR_RBC_BITS);

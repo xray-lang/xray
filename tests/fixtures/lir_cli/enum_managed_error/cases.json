@@ -14,6 +14,11 @@
   "stdout": "b [1, 2]\n0\n",
   "stderr": "[Uncaught Panic] E0446: try! failed: ListError.Many([\"a\", \"b\"], [2, 3])\n"
  },
+ "array_number_fields": {
+  "exit": 1,
+  "stdout": "0\n0\n[-1, 2] [-300, 4] [-70000] [1]\n[255] [65535, 1] [4000000000] [7]\n[0.1, 2.5] [0.5] [true, false] ['a', '中', 'b'] [\"s\"]\n[-1, 2] [-300, 4] [-70000] [1]\n[255] [65535, 1] [4000000000] [7]\n[0.1, 2.5] [0.5] [true, false] ['a', '中', 'b'] [\"s\"]\n",
+  "stderr": "[Uncaught Error] Bad.Every([-1, 2], [-300, 4], [-70000], [2], [255], [65535, 1], [4000000000], [7], [0.1, 2.5], [0.5], [true, false], [a, 中, b], [\"s\"])\n"
+ },
  "struct_field": {
   "exit": 1,
   "stdout": "0\n1 a x\n2 b\n7 in\n",

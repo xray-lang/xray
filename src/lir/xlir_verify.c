@@ -795,8 +795,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 if (!inner) break;
                 element = inner;
             }
-            return element == XR_LIR_I1 || element == XR_LIR_I64 || element == XR_LIR_U8 ||
-                element == XR_LIR_U32 || element == XR_LIR_U64 || element == XR_LIR_RUNE ||
+            return xr_lir_compact_array_element(element) || element == XR_LIR_I64 || element == XR_LIR_U8 ||
+                element == XR_LIR_U32 || element == XR_LIR_U64 ||
                 element == XR_LIR_F64 || element == XR_LIR_STRING || xr_lir_nullable_array_row(m, element);
         }
         case XR_LIR_STRING_EQUAL:
@@ -2585,8 +2585,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             XrLirType element = xr_lir_array_intrinsic_element(shape);
             uint32_t family = xr_lir_internal_array_family(element);
             if (family == UINT32_MAX) {
-                uint32_t slot = xr_lir_inline_array_slot(shape->operation);
-                if (m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[slot] != i + 1)
+                if (m->types[element - XR_LIR_TYPE_COUNT].inline_array_operations[shape->operation] != i + 1)
                     return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array operation index is invalid");
                 continue;
             }
@@ -2613,12 +2612,12 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             if (!type->inline_array_ordinal) continue;
             if (type->inline_array_ordinal != ++count || !xr_lir_internal_array_element(m, XR_LIR_TYPE_COUNT + t))
                 return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array element plan is invalid");
-            for (uint32_t op = 0; op < XR_LIR_ARRAY_OP_GET; ++op) {
+            for (uint32_t op = XR_LIR_ARRAY_OP_NEW; op <= XR_LIR_ARRAY_OP_GET; ++op) {
                 uint32_t index = type->inline_array_operations[op];
                 if (!index || index > m->intrinsic_count || !m->array_intrinsics)
                     return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array operation is missing");
                 const XrLirArrayIntrinsic *shape = &m->array_intrinsics[index - 1];
-                if ((uint32_t)shape->operation != op + 1 ||
+                if ((uint32_t)shape->operation != op ||
                     xr_lir_array_intrinsic_element(shape) != XR_LIR_TYPE_COUNT + t)
                     return lir_status_error(d, XR_LIR_VERIFY_ERROR, "inline Array operation disagrees with its element");
             }

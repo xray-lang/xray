@@ -215,8 +215,7 @@ static inline bool xrt_value_json_scalar_array_kind(XrtValueKind kind) {
 }
 
 static inline bool xrt_value_kind_is_nullable_array_payload(XrtValueKind kind) {
-    return kind == XRT_VALUE_I64 || kind == XRT_VALUE_BOOL ||
-        kind == XRT_VALUE_F64 || kind == XRT_VALUE_STRING;
+    return xrt_value_kind_is_scalar(kind) || kind == XRT_VALUE_STRING;
 }
 
 static inline XrtValueKind xrt_value_plan_nullable_array_payload(const XrtValuePlanSpec *shape) {

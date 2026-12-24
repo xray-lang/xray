@@ -25,7 +25,9 @@ int main() {
     // xray_native_array.h
     every = linked(xrt_native_array_create) && every;
     every = linked(xrt_native_array_inline_create) && every;
+    every = linked(xrt_native_array_inline_repeat) && every;
     every = linked(xrt_native_array_inline_with_capacity) && every;
+    every = linked(xrt_native_array_inline_reserve) && every;
     every = linked(xrt_native_array_inline_class_append) && every;
     every = linked(xrt_native_array_inline_aggregate_append) && every;
     every = linked(xrt_native_array_json_append) && every;

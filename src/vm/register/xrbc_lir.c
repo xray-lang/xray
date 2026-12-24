@@ -583,7 +583,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     if (v->result == XR_LIR_ARRAY) {
         XrLirArrayShape shape = {0};
         if (xr_lir_array_result_view(input, f, &shape) != XR_LIR_OK ||
-            (shape.element != XR_LIR_RUNE && rbc_lir_array_family(shape.element) == XR_RBC_ARRAY_FAMILY_COUNT &&
+            (!xr_lir_compact_array_element(shape.element) && rbc_lir_array_family(shape.element) == XR_RBC_ARRAY_FAMILY_COUNT &&
                 !xr_lir_inline_array_ordinal(input, shape.element))) {
             rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "Array result has no bytecode element implementation", (XrLirSource){0});
             return false;
@@ -669,7 +669,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     bool array_operation = i->op == XR_LIR_CALL_INTRINSIC &&
         xr_lir_array_intrinsic_view(input, i->intrinsic, &array) == XR_LIR_OK && array.id;
     bool inline_array_operation = array_operation &&
-        ((array.operation == XR_LIR_ARRAY_OP_NEW && i->type == XR_LIR_ARRAY &&
+        (((array.operation == XR_LIR_ARRAY_OP_NEW || array.operation == XR_LIR_ARRAY_OP_REPEAT) &&
+            i->type == XR_LIR_ARRAY &&
             xr_lir_inline_array_ordinal(input, array.result_element)) ||
          (i->type == XR_LIR_UNIT && i->operand_count &&
             array.parameter_count == i->operand_count && array.parameter_elements &&

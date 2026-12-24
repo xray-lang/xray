@@ -38,6 +38,15 @@ XR_FUNC XrtManagedStatus xrt_array_backing_bool_create(
     const XrtBackingTypes *, const uint8_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_rune_create(
     const XrtBackingTypes *, const uint64_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
+/* The Array of a literal of any family. Runes arrive widened to 64 bits. */
+XR_FUNC XrtManagedStatus xrt_array_backing_values_create(
+    const XrtBackingTypes *, XrtBackingArrayKind, const void *values, size_t count, XrtManagedHeader **empty);
+/* `count` copies of one row of the bound element. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_repeat_create(XrtManagedOps *, const void *row, int64_t count,
+    XrtManagedHeader **empty);
+/* The same rows in an Array with room for `capacity` of them. */
+XR_FUNC XrtManagedStatus xrt_array_backing_inline_reserve_create(XrtManagedOps *, const XrtManagedHeader *source,
+    int64_t capacity, XrtManagedHeader **empty);
 /* An empty Array whose allocated tail holds `capacity` rows. The capacity is
  * language-supplied rather than derived from input, so a negative request is
  * an argument failure and an unrepresentable one is an overflow failure. */

@@ -63,6 +63,11 @@ static const char *c_array_kind(XrLirType element) {
     case XR_LIR_F64: return "XRT_BACKING_ARRAY_F64";
     case XR_LIR_I1: return "XRT_BACKING_ARRAY_BOOL";
     case XR_LIR_RUNE: return "XRT_BACKING_ARRAY_RUNE";
+    case XR_LIR_I8: return "XRT_BACKING_ARRAY_I8";
+    case XR_LIR_I16: return "XRT_BACKING_ARRAY_I16";
+    case XR_LIR_U16: return "XRT_BACKING_ARRAY_U16";
+    case XR_LIR_I32: return "XRT_BACKING_ARRAY_I32";
+    case XR_LIR_F32: return "XRT_BACKING_ARRAY_F32";
     default: return NULL;
     }
 }
@@ -74,6 +79,11 @@ static const char *c_array_member(XrLirType element) {
     case XR_LIR_U64: return "u64";
     case XR_LIR_F64: return "f64";
     case XR_LIR_RUNE: return "rune";
+    case XR_LIR_I8: return "i8";
+    case XR_LIR_I16: return "i16";
+    case XR_LIR_U16: return "u16";
+    case XR_LIR_I32: return "i32";
+    case XR_LIR_F32: return "f32";
     default: return "i64";
     }
 }
@@ -147,16 +157,10 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
         c_format(c,"    v%" PRIu32 " = (int64_t)((const XrtArrayBacking *)",v->result);
         c_value(c,v->operands[0]); c_text(c,")->capacity;\n"); return;
     }
-    if (shape->operation == XR_LIR_ARRAY_OP_NEW || shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY) {
+    if (shape->operation == XR_LIR_ARRAY_OP_NEW) {
         c_values_ensure(c,source);
         const XrLirValueHome *home = &c->homes->values[v->result];
         c_frame_home_store(c,home->first_owner);
-        if (shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY) {
-            c_format(c,"xrt_native_array_inline_with_capacity(&xrl_value_image, UINT32_C(%" PRIu32 "), ",home->type);
-            c_value(c,v->operands[0]);
-            c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
-            return;
-        }
         c_format(c,"xrt_native_array_inline_create(&xrl_value_image, UINT32_C(%" PRIu32 "), ",home->type);
         if (!v->operand_count) c_text(c,"NULL");
         else {
@@ -169,6 +173,26 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
             c_text(c,"}");
         }
         c_format(c,", UINT32_C(%" PRIu32 "), UINT32_C(%" PRIu32 ")));\n",v->operand_count,source);
+        return;
+    }
+    if (shape->operation == XR_LIR_ARRAY_OP_REPEAT || shape->operation == XR_LIR_ARRAY_OP_WITH_CAPACITY ||
+        shape->operation == XR_LIR_ARRAY_OP_RESERVE) {
+        const bool repeat = shape->operation == XR_LIR_ARRAY_OP_REPEAT;
+        c_values_ensure(c, source);
+        const XrLirValueHome *home = &c->homes->values[v->result];
+        c_frame_home_store(c, home->first_owner);
+        c_format(c, "xrt_native_array_inline_%s(&xrl_value_image, UINT32_C(%" PRIu32 "), ", repeat ? "repeat" :
+            shape->operation == XR_LIR_ARRAY_OP_RESERVE ? "reserve" : "with_capacity", home->type);
+        if (repeat) {
+            c_format(c, "(const %s[]){", c_type(c, xr_lir_array_item_type(c->request->module, element)));
+            c_value(c, v->operands[1]);
+            c_text(c, "}, ");
+            c_value(c, v->operands[0]);
+        } else for (uint32_t i = 0; i < v->operand_count; ++i) {
+            if (i) c_text(c, ", ");
+            c_value(c, v->operands[i]);
+        }
+        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         return;
     }
     if (shape->operation == XR_LIR_ARRAY_OP_PUSH || shape->operation == XR_LIR_ARRAY_OP_SET) {

@@ -289,8 +289,8 @@ static void array_corruptions(void) {
 static void compact_array_catalog(void) {
     XrLirModule *m = NULL;
     OK(xr_lir_module_create(NULL, &m));
-    m->needs_rune_array = true;
-    m->needs_bool_array = true;
+    m->requested_arrays[xr_lir_internal_array_family(XR_LIR_RUNE) - XR_LIR_ARRAY_FIRST_REQUESTED] = true;
+    m->requested_arrays[xr_lir_internal_array_family(XR_LIR_I1) - XR_LIR_ARRAY_FIRST_REQUESTED] = true;
     OK(xr_lir_array_catalog_install(m));
     OK(xr_lir_module_finish(m, NULL));
     uint32_t display = 0;
@@ -391,7 +391,9 @@ static void array_catalog(void) {
     OK(xr_lir_array_operation(copy, XR_LIR_F64, XR_LIR_ARRAY_OP_NEW, &id));
     OK(xr_lir_array_intrinsic_view(copy, id, &shape));
     CHECK(shape.variadic && shape.operation == XR_LIR_ARRAY_OP_NEW && shape.result_element == XR_LIR_F64);
-    CHECK(xr_lir_array_operation(copy, XR_LIR_F32, XR_LIR_ARRAY_OP_NEW, &id) == XR_LIR_INVALID_ARGUMENT && !id);
+    /* F32 rows exist only where a program asks for them. A pointer has none. */
+    CHECK(xr_lir_array_operation(copy, XR_LIR_F32, XR_LIR_ARRAY_OP_NEW, &id) == XR_LIR_UNSUPPORTED && !id);
+    CHECK(xr_lir_array_operation(copy, XR_LIR_PTR, XR_LIR_ARRAY_OP_NEW, &id) == XR_LIR_INVALID_ARGUMENT && !id);
     OK(xr_lir_array_mutator(copy, XR_LIR_U64, XR_LIR_ARRAY_REF, XR_LIR_ARRAY_OP_PUSH, &id));
     OK(xr_lir_array_intrinsic_view(copy, id, &shape));
     CHECK(shape.operation == XR_LIR_ARRAY_OP_PUSH && shape.parameter_elements[0] == XR_LIR_U64);
@@ -479,7 +481,7 @@ static void array_shape_rejections(void) {
     OK(xr_lir_declare_function(m, &spec, &f));
     XrLirValue parameter;
     OK(xr_lir_function_parameter(m, f, 0, &parameter));
-    XrLirArrayShape shape = {XR_LIR_F32};
+    XrLirArrayShape shape = {XR_LIR_PTR};
     CHECK(xr_lir_set_array_shape(m, parameter, &shape) == XR_LIR_INVALID_ARGUMENT);
     CHECK(xr_lir_module_finish(m, NULL) == XR_LIR_INVALID_ARGUMENT);
     xr_lir_module_destroy(m);
@@ -515,7 +517,7 @@ static void nested_array_shapes(void) {
     CHECK(row != matrix);
     OK(xr_lir_require_inline_array_element(c.module, row));
     OK(xr_lir_require_inline_array_element(c.module, matrix));
-    c.module->types[matrix - XR_LIR_TYPE_COUNT].needs_inline_capacity = true;
+    c.module->types[matrix - XR_LIR_TYPE_COUNT].inline_requests = 1u << XR_LIR_ARRAY_OP_CAPACITY;
     OK(xr_lir_array_catalog_install(c.module));
 
     uint32_t id;

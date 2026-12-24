@@ -1,14 +1,14 @@
-// Reject a payload with no exact Array element storage at type admission,
-// even when the only constructed variant has an empty payload.
+// Reject a payload that has no stored form at type admission, even when the
+// only constructed variant has an empty payload.
 enum Payload {
     Empty,
-    Buffer { values: Array<u16> },
+    Running { work: Task<i64> },
 }
 
 fn tag(n: Payload) -> i64 {
     return match (n) {
         Payload.Empty => 0,
-        Payload.Buffer { values } => 1,
+        Payload.Running { work } => 1,
     }
 }
 

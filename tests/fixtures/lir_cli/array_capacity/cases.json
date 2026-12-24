@@ -100,7 +100,15 @@
     }
   },
   "repeat_inline_element": {
-    "lowering_error": ":6:5: Array repetition for this element is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": "",
+    "c_count": {"xrt_native_array_inline_repeat(": 1}
+  },
+  "repeat_inline_negative": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "resize_inline_element": {
     "exit": 0,
@@ -108,7 +116,15 @@
     "stderr": ""
   },
   "reserve_inline_element": {
-    "lowering_error": ":4:5: Array.reserve for this element is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "2\n",
+    "stderr": "",
+    "c_count": {"xrt_native_array_inline_reserve(": 1}
+  },
+  "reserve_inline_negative": {
+    "exit": 1,
+    "stdout": "",
+    "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n"
   },
   "capacity_type_error": {
     "exit": 1,

@@ -18,6 +18,7 @@
 #include "xlir_state.h"
 #include "xlir_array.h"
 #include "xlir_types.h"
+#include "xlir_pod.h"
 #include "xlir_view.h"
 #include "xlir_display.h"
 #include "xlir_callable.h"
@@ -29,7 +30,9 @@
 #include "xlir_slice_facts.h"
 
 enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
-    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES + 3 };
+    /* These families have catalog rows only in a module that uses them. */
+    XR_LIR_ARRAY_REQUESTED_FAMILIES = 8, XR_LIR_ARRAY_FIRST_REQUESTED = XR_LIR_ARRAY_VALUE_FAMILIES + XR_LIR_ARRAY_TASK_FAMILIES,
+    XR_LIR_ARRAY_FAMILY_COUNT = XR_LIR_ARRAY_FIRST_REQUESTED + XR_LIR_ARRAY_REQUESTED_FAMILIES };
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
  * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES and REPEAT_BYTES rows and
  * one APPEND_BYTES row for each receiver. */
@@ -150,14 +153,6 @@ typedef struct XrLirLiteralData {
 } XrLirLiteralData;
 XrLirStatus xr_lir_error_literal(XrLirModule *, XrLirType, XrLirLiteral *);
 bool xr_lir_error_literal_matches(const XrLirModule *, XrLirType, uint32_t literal);
-/* The inline catalog stores NEW through PUSH and then the operations that only
- * some programs use. Repeat and display have no slot in this compact index. */
-enum {
-    XR_LIR_INLINE_ARRAY_CAPACITY_SLOT = XR_LIR_ARRAY_OP_PUSH,
-    XR_LIR_INLINE_ARRAY_WITH_CAPACITY_SLOT,
-    XR_LIR_INLINE_ARRAY_VACATE_SLOT,
-    XR_LIR_INLINE_ARRAY_SLOTS
-};
 typedef struct XrLirTypeData {
     XrLirTypeView shape;
     uint32_t inline_array_ordinal;
@@ -168,26 +163,17 @@ typedef struct XrLirTypeData {
     const XrLirRecordField *fields;
     const XrLirSumVariant *variants;
     uint32_t variant_count;
-    /* The rows of an inline Array that only a program using them installs. */
-    bool needs_inline_capacity, needs_inline_with_capacity;
+    uint32_t inline_requests; /* One bit for each requested operation that the source uses. */
     bool needs_inline_vacate; /* A part of a row is edited or lent. */
     XrLirRecordIdentity record;
     uint32_t *record_names, record_name_capacity;
-    uint32_t inline_array_operations[XR_LIR_INLINE_ARRAY_SLOTS];
+    uint32_t inline_array_operations[XR_LIR_ARRAY_OP_VACATE + 1];
     bool inline_display;
     bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool class_row; /* The fields of a class instance, which others can assign. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
-static inline uint32_t xr_lir_inline_array_slot(XrLirArrayOperation operation) {
-    switch (operation) {
-    case XR_LIR_ARRAY_OP_CAPACITY: return XR_LIR_INLINE_ARRAY_CAPACITY_SLOT;
-    case XR_LIR_ARRAY_OP_WITH_CAPACITY: return XR_LIR_INLINE_ARRAY_WITH_CAPACITY_SLOT;
-    case XR_LIR_ARRAY_OP_VACATE: return XR_LIR_INLINE_ARRAY_VACATE_SLOT;
-    default: return (uint32_t)operation - 1;
-    }
-}
 typedef struct XrLirDeclarationIndex {
     uint32_t *slots;
     uint32_t count, capacity;
@@ -215,7 +201,7 @@ struct XrLirModule {
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
     uint32_t array_u8_append_bytes[2], array_u8_repeat_bytes[2]; /* Cell and reference receivers. */
     uint32_t array_string_vacate;
-    bool needs_bool_array, needs_rune_array, needs_u32_array, needs_string_vacate;
+    bool requested_arrays[XR_LIR_ARRAY_REQUESTED_FAMILIES], needs_string_vacate;
     bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
     XrLirStatus failure;
     XrLirDiagnostic failure_diagnostic;
@@ -497,8 +483,7 @@ static inline bool xr_lir_nullable_array_row(const XrLirModule *m, XrLirType ele
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
     if (!row || row->shape.kind != XR_LIR_TYPE_NULLABLE) return false;
     XrLirType payload = row->shape.element;
-    return payload == XR_LIR_I1 || payload == XR_LIR_I64 ||
-        payload == XR_LIR_F64 || payload == XR_LIR_STRING;
+    return payload == XR_LIR_STRING || payload == XR_LIR_RUNE || lir_inline_scalar(payload);
 }
 static inline bool xr_lir_class_reference_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_ordinal(m, element) && xr_lir_class_payload(m, element, NULL) &&
@@ -550,7 +535,7 @@ static inline bool xr_lir_internal_array_carrier(const XrLirModule *m, XrLirType
     if (type != XR_LIR_ARRAY_REF) return true;
     /* A compact reference needs its own verified mutator rows. A plain
      * scalar register or an unrelated byte array does not establish them. */
-    if (element == XR_LIR_I1 || element == XR_LIR_RUNE) {
+    if (xr_lir_compact_array_element(element)) {
         uint32_t family = xr_lir_internal_array_family(element);
         return m && family < XR_LIR_ARRAY_FAMILY_COUNT &&
             m->array_ref_operations[family][0] && m->array_ref_operations[family][1];

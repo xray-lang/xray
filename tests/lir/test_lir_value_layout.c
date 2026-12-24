@@ -259,7 +259,7 @@ static void failures_and_boundaries(void) {
         key.type = unsupported[i];
         CHECK(xr_lir_value_layouts_create(t.module, &key, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_UNSUPPORTED && !set);
     }
-    key = (XrLirValueLayoutKey){XR_LIR_ARRAY, XR_LIR_I32,0};
+    key = (XrLirValueLayoutKey){XR_LIR_ARRAY, XR_LIR_PTR,0};
     CHECK(xr_lir_value_layouts_create(t.module, &key, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_UNSUPPORTED && !set);
     key = (XrLirValueLayoutKey){XR_LIR_I64, XR_LIR_I64,0};
     CHECK(xr_lir_value_layouts_create(t.module, &key, 1, owner.billing, &set) == XR_LIR_VALUE_LAYOUT_ARGUMENT && !set);

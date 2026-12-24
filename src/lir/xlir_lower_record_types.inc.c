@@ -364,9 +364,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 lower_type(c, node->element);
             XrLirType array_element = element == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
             XrLirType *output = &c->constructed_types[(uint32_t)frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE];
-            if (inline_element || array_element == XR_LIR_I1 || array_element == XR_LIR_U8 || array_element == XR_LIR_I64 ||
-                array_element == XR_LIR_STRING || array_element == XR_LIR_F64 ||
-                xr_lir_array_collection_element(c->module, array_element))
+            if (inline_element || (array_element && !xr_lir_task_handle(array_element)))
                 good = lower_build(c, xr_lir_nullable_array_type(c->module, array_element, output));
             else if (!element || element == XR_LIR_ARRAY)
                 good = lower_unsupported(c, "Nullable payload has no inline POD layout");

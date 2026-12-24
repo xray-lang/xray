@@ -88,6 +88,11 @@ static void array_store_scalar(unsigned char *destination, const XrtArrayItem *i
         memcpy(destination, &rune, sizeof(rune));
         break;
     }
+    case XRT_BACKING_ARRAY_I8: memcpy(destination, &item->value.i8, sizeof(item->value.i8)); break;
+    case XRT_BACKING_ARRAY_I16: memcpy(destination, &item->value.i16, sizeof(item->value.i16)); break;
+    case XRT_BACKING_ARRAY_U16: memcpy(destination, &item->value.u16, sizeof(item->value.u16)); break;
+    case XRT_BACKING_ARRAY_I32: memcpy(destination, &item->value.i32, sizeof(item->value.i32)); break;
+    case XRT_BACKING_ARRAY_F32: memcpy(destination, &item->value.f32, sizeof(item->value.f32)); break;
     default: XR_CHECK(false, "only an admitted scalar item reaches scalar storage"); break;
     }
 }
@@ -284,6 +289,11 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *array,
     case XRT_BACKING_ARRAY_U32: memcpy(&item.value.u32, element, sizeof(item.value.u32)); break;
     case XRT_BACKING_ARRAY_U64: memcpy(&item.value.u64, element, sizeof(item.value.u64)); break;
     case XRT_BACKING_ARRAY_F64: memcpy(&item.value.f64, element, sizeof(item.value.f64)); break;
+    case XRT_BACKING_ARRAY_I8: memcpy(&item.value.i8, element, sizeof(item.value.i8)); break;
+    case XRT_BACKING_ARRAY_I16: memcpy(&item.value.i16, element, sizeof(item.value.i16)); break;
+    case XRT_BACKING_ARRAY_U16: memcpy(&item.value.u16, element, sizeof(item.value.u16)); break;
+    case XRT_BACKING_ARRAY_I32: memcpy(&item.value.i32, element, sizeof(item.value.i32)); break;
+    case XRT_BACKING_ARRAY_F32: memcpy(&item.value.f32, element, sizeof(item.value.f32)); break;
     case XRT_BACKING_ARRAY_STRING:
         item.value.string = (XrtStringBacking *)array_owned_child(array, (size_t)index);
         XRT_PROVEN(item.value.string, "a live String row holds a String");
@@ -336,6 +346,21 @@ static int array_format_read(const void *context, XrValueFormatNode node, XrValu
     } else if (node.type == XRT_BACKING_ARRAY_I64) {
         view->kind = XR_VALUE_FORMAT_SIGNED;
         memcpy(&view->signed_value, node.value, sizeof(view->signed_value));
+    } else if (node.type == XRT_BACKING_ARRAY_I8 || node.type == XRT_BACKING_ARRAY_I16 ||
+        node.type == XRT_BACKING_ARRAY_I32) {
+        view->kind = XR_VALUE_FORMAT_SIGNED;
+        int8_t i8;
+        int16_t i16;
+        int32_t i32;
+        if (node.type == XRT_BACKING_ARRAY_I8) { memcpy(&i8, node.value, sizeof(i8)); view->signed_value = i8; }
+        else if (node.type == XRT_BACKING_ARRAY_I16) { memcpy(&i16, node.value, sizeof(i16)); view->signed_value = i16; }
+        else { memcpy(&i32, node.value, sizeof(i32)); view->signed_value = i32; }
+    } else if (node.type == XRT_BACKING_ARRAY_F32) {
+        uint32_t bits;
+        memcpy(&bits, node.value, sizeof(bits));
+        view->kind = XR_VALUE_FORMAT_BYTES;
+        view->bytes = view->scalar_bytes;
+        return xr_float_to_decimal(32, bits, (char *)view->scalar_bytes, sizeof(view->scalar_bytes), &view->size);
     } else if (node.type == XRT_BACKING_ARRAY_F64) {
         uint64_t bits;
         memcpy(&bits, node.value, sizeof(bits));
@@ -353,6 +378,10 @@ static int array_format_read(const void *context, XrValueFormatNode node, XrValu
             uint32_t word;
             memcpy(&word, node.value, sizeof(word));
             view->unsigned_value = word;
+        } else if (node.type == XRT_BACKING_ARRAY_U16) {
+            uint16_t half;
+            memcpy(&half, node.value, sizeof(half));
+            view->unsigned_value = half;
         } else memcpy(&view->unsigned_value, node.value, sizeof(view->unsigned_value));
     }
     return 1;

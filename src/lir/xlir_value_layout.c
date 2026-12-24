@@ -211,6 +211,27 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
     }
     return XR_LIR_VALUE_LAYOUT_OK;
 }
+static XrtValueKind layout_array_kind(XrLirType element) {
+    switch (element) {
+    case XR_LIR_I64: return XRT_VALUE_ARRAY_I64;
+    case XR_LIR_STRING: return XRT_VALUE_ARRAY_STRING;
+    case XR_LIR_U8: return XRT_VALUE_ARRAY_U8;
+    case XR_LIR_U64: return XRT_VALUE_ARRAY_U64;
+    case XR_LIR_F64: return XRT_VALUE_ARRAY_F64;
+    case XR_LIR_I1: return XRT_VALUE_ARRAY_BOOL;
+    case XR_LIR_RUNE: return XRT_VALUE_ARRAY_RUNE;
+    case XR_LIR_U32: return XRT_VALUE_ARRAY_U32;
+    case XR_LIR_I8: return XRT_VALUE_ARRAY_I8;
+    case XR_LIR_I16: return XRT_VALUE_ARRAY_I16;
+    case XR_LIR_U16: return XRT_VALUE_ARRAY_U16;
+    case XR_LIR_I32: return XRT_VALUE_ARRAY_I32;
+    case XR_LIR_F32: return XRT_VALUE_ARRAY_F32;
+    case XR_LIR_TASK_I64: return XRT_VALUE_ARRAY_TASK_I64;
+    case XR_LIR_TASK_UNIT: return XRT_VALUE_ARRAY_TASK_UNIT;
+    case XR_LIR_TASK_STRING: return XRT_VALUE_ARRAY_TASK_STRING;
+    default: return XRT_VALUE_ARRAY_INLINE;
+    }
+}
 static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanSpec *spec) {
     size_t size = 0, alignment = 1;
     XrtValueKind kind;
@@ -246,16 +267,7 @@ static XrLirValueLayoutStatus scalar_spec(XrLirValueLayoutKey key, XrtValuePlanS
     case XR_LIR_MAP_STRING_F64: kind = XRT_VALUE_MAP_STRING_F64; size = alignment = 8; break;
     case XR_LIR_SET_I64: kind = XRT_VALUE_SET_I64; size = alignment = 8; break;
     case XR_LIR_ARRAY:
-        kind = key.array_element == XR_LIR_I64 ? XRT_VALUE_ARRAY_I64 : key.array_element == XR_LIR_STRING ?
-            XRT_VALUE_ARRAY_STRING : key.array_element == XR_LIR_U8 ? XRT_VALUE_ARRAY_U8 :
-            key.array_element == XR_LIR_U64 ? XRT_VALUE_ARRAY_U64 :
-            key.array_element == XR_LIR_U32 ? XRT_VALUE_ARRAY_U32 :
-            key.array_element == XR_LIR_F64 ? XRT_VALUE_ARRAY_F64 :
-            key.array_element == XR_LIR_I1 ? XRT_VALUE_ARRAY_BOOL :
-            key.array_element == XR_LIR_RUNE ? XRT_VALUE_ARRAY_RUNE :
-            key.array_element == XR_LIR_TASK_I64 ? XRT_VALUE_ARRAY_TASK_I64 :
-            key.array_element == XR_LIR_TASK_UNIT ? XRT_VALUE_ARRAY_TASK_UNIT :
-            key.array_element == XR_LIR_TASK_STRING ? XRT_VALUE_ARRAY_TASK_STRING : XRT_VALUE_ARRAY_INLINE;
+        kind = layout_array_kind(key.array_element);
         size = alignment = 8;
         break;
     default: return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
