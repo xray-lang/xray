@@ -73,7 +73,7 @@ def main():
         for name, text, reason in boolean_refusal_sources(root):
             source = directory/(name+'.xr');source.write_text(text, encoding='utf-8')
             run(name, [binary, 'check', source], refusal=reason)
-    print('Boolean HIR: short-circuit effects and nullable facts through CLI VM/C/MSVC with original refusals PASS')
+    print('Boolean HIR: short-circuit effects and nullable facts through CLI VM/C/native with original refusals PASS')
 
 
 if __name__ == '__main__':
