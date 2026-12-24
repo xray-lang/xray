@@ -34,6 +34,19 @@ static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *typ
     return false;
 }
 static bool c_step_struct_arguments(LirC *c, uint32_t function);
+/* The result slot of a step names the element of an Array that it carries.
+ * Only these elements have a name there. */
+static bool c_step_unnamed_array(XrLirType type, XrLirType element) {
+    return type == XR_LIR_ARRAY && element != XR_LIR_I64 && element != XR_LIR_STRING;
+}
+/* How a suspending function value returns to its caller. A scalar takes one
+ * word beside the pending step, a counted reference the result slot of the
+ * step, and any other value the storage that the caller provides. */
+typedef enum LirCStepResult { LIR_C_STEP_WORD, LIR_C_STEP_OWNER, LIR_C_STEP_PLACED } LirCStepResult;
+static LirCStepResult c_callable_step_result(const LirC *c, XrLirType type, XrLirType element) {
+    if (type == XR_LIR_UNIT || xr_lir_word_scalar(type)) return LIR_C_STEP_WORD;
+    return c_step_owner_kind(c, type, element) && !c_step_unnamed_array(type, element) ? LIR_C_STEP_OWNER : LIR_C_STEP_PLACED;
+}
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;
 }
@@ -62,19 +75,6 @@ static bool c_callable_point(LirC *c, const XrLirInstructionView *v) {
         ((v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_WRITE) &&
          c_value_type(c, v->operands[0]) == XR_LIR_I64_CELL) || c_i64_ref_point(c,v);
 }
-static bool c_class_callback_target(const LirC *c, uint32_t function) {
-    const XrLirModule *module = c->request->module;
-    const XrLirFunctionData *body = &module->functions[function - 1];
-    XrLirCallableType signature;
-    if (!body->closure.callable || body->closure.state_capture || body->consumed_parameter_count ||
-        body->parameter_count != body->closure.capture_count + 1 ||
-        xr_lir_callable_type_view(module, body->closure.callable, &signature) != XR_LIR_OK ||
-        !xr_lir_class_callback_signature(module, &signature)) return false;
-    for (uint32_t p = 0; p < body->closure.capture_count; ++p)
-        if (body->parameter_types[p] != XR_LIR_I64) return false;
-    return true;
-}
-
 static const char *c_callable_parameter_type(LirC *c, XrLirCallableParameter parameter) {
     if (parameter.mode != XR_PARAM_REF) return c_type(c, parameter.type);
     if (xr_lir_value_ref_payload(c->request->module, parameter.type)) return c_type(c, parameter.type);
@@ -178,13 +178,6 @@ static void c_callable_error_parameters(LirC *c, XrLirCallableType signature, bo
     c_format(c, ", %s *%s", c_type(c, signature.error_type), names ? "error" : "");
 }
 #include "xlir_c_callable_values.inc.c"
-/* This entry returns a managed task result on completion as well as a full
- * continuation on suspension. Its sole string argument is borrowed on entry. */
-static bool c_string_step_signature(XrLirCallableType signature) {
-    return !signature.throws && signature.result == XR_LIR_STRING && signature.parameter_count == 1 &&
-        signature.parameters[0].type == XR_LIR_STRING && signature.parameters[0].mode == XR_PARAM_READ &&
-        !signature.parameters[0].escaping;
-}
 /* The synchronous i64 loan ABI carries a scalar in one signed word. Keep
  * the actual target typed bool and widen at the thunk, never by casting
  * incompatible function pointers. */
@@ -233,12 +226,12 @@ static void c_callable_types(LirC *c) {
             steps = true;
             XrLirCallableType signature;
             c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
-            bool class_result = xr_lir_class_callback_signature(c->request->module, &signature);
-            bool string_result = c_string_step_signature(signature);
-            c_format(c, "    %s (*k%" PRIu32 ")(uintptr_t", (class_result || string_result) ? "XrtTaskStep" : "XrlStepValue", XR_LIR_TYPE_COUNT + t);
+            const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+            c_format(c, "    %s (*k%" PRIu32 ")(uintptr_t", result == LIR_C_STEP_WORD ? "XrlStepValue" : "XrtTaskStep",
+                XR_LIR_TYPE_COUNT + t);
             c_callable_parameters(c, signature, false);
-            c_text(c, class_result ? ", XrlDirectStepResult *, XrlDirectStepResult ***);\n" :
-                string_result ? ");\n" : ", XrlColdStep *);\n");
+            c_text(c, result == LIR_C_STEP_PLACED ? ", XrlDirectStepResult *, XrlDirectStepResult ***);\n" :
+                result == LIR_C_STEP_OWNER ? ");\n" : ", XrlColdStep *);\n");
         }
         if (steps) c_text(c, "};\n");
         c_text(c, "} XrlFnEntry;\n");
@@ -394,6 +387,28 @@ static bool c_callable_scalar_path(LirC *c, const XrLirFunctionData *f, uint32_t
     return false;
 }
 
+/* Enters the step body of a function value: its captures come from the
+ * environment and its arguments from the entry. The step takes the State of
+ * the execution apart from them and saves it through the normal homes. */
+static void c_callable_step_body_call(LirC *c, uint32_t function, XrLirFunctionView target,
+    XrLirClosureTarget closure, bool placed) {
+    c_format(c,"xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function);
+    const uint32_t non_state = target.parameter_count - closure.state_capture;
+    if (non_state || placed) {
+        if (c_step_struct_arguments(c,function))
+            c_format(c,", &(XrlStepArgs%" PRIu32 "){",function);
+        else c_text(c,", (const int64_t[]){");
+        for (uint32_t p=0; p<non_state; ++p) {
+            if (p) c_text(c,", ");
+            c_callable_step_argument(c,p,closure.capture_count);
+        }
+        if (placed) c_format(c, "%s.result_out=out, .result_pending=pending", non_state ? ", " : "");
+        c_text(c,"}");
+    }
+    if (closure.state_capture) { c_text(c, ", "); c_callable_state_argument(c, function); }
+    c_text(c,");\n");
+}
+
 static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunctionView target,
     XrLirClosureTarget closure, XrLirCallableType signature, LirCCallableGuard guard, bool outlined) {
     const XrLirFunctionData *f=&c->request->module->functions[function.id-1];
@@ -422,76 +437,28 @@ static void c_callable_step_thunk(LirC *c, XrLirFunction function, XrLirFunction
             c_text(c,"#else\n");
         }
     }
-    c_format(c,"    XrtTaskStep step = xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}",function.id);
-    const uint32_t non_state = target.parameter_count - closure.state_capture;
-    if (non_state) {
-        if (c_step_struct_arguments(c,function.id))
-            c_format(c,", &(XrlStepArgs%" PRIu32 "){",function.id);
-        else c_text(c,", (const int64_t[]){");
-        for (uint32_t p=0; p<non_state; ++p) {
-            if (p) c_text(c,", ");
-            c_callable_step_argument(c,p,closure.capture_count);
-        }
-        c_text(c,"}");
-    }
-    /* The step takes the execution's actual State separately from its
-     * physical argument vector and saves it through the normal homes. */
-    if (closure.state_capture) { c_text(c, ", "); c_callable_state_argument(c, function.id); }
-    c_text(c,");\n    if (step.failed || step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
+    c_text(c,"    XrtTaskStep step = ");
+    c_callable_step_body_call(c,function.id,target,closure,false);
+    c_text(c,"    if (step.failed || step.wait_for || step.result.kind != XRT_TASK_VALUE || step.result.failure) {\n"
         "        cold->step = step; return XRL_STEP_PENDING(cold);\n    }\n    return XRL_STEP_READY(step.result.value);\n");
     if (scalar && !outlined) c_text(c,"#endif\n");
     c_text(c,"}\n");
     if (outlined) c_text(c,"#endif\n");
 }
 
-static void c_callable_class_step_thunk(LirC *c, XrLirFunction function, XrLirClosureTarget closure,
-    XrLirCallableType signature) {
-    c_format(c, "static XrtTaskStep xrl_step_thunk_%u(uintptr_t context", function.id);
+/* A step whose result is no scalar returns it as the body does, so its entry
+ * is the body behind the environment. */
+static void c_callable_result_step_thunk(LirC *c, XrLirFunction function, XrLirFunctionView target,
+    XrLirClosureTarget closure, XrLirCallableType signature, bool placed) {
+    c_format(c, "static XrtTaskStep xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
     c_callable_parameters(c, signature, true);
-    c_text(c, ", XrlDirectStepResult *out, XrlDirectStepResult ***pending) {\n    (void)context;\n");
+    if (placed) c_text(c, ", XrlDirectStepResult *out, XrlDirectStepResult ***pending");
+    c_text(c, ") {\n    (void)context;\n");
     if (closure.capture_count)
-        c_format(c, "    const XrlFnEnv_%u *env = (const void *)context;\n", function.id);
-    c_format(c, "    return xrl_step_body%u(NULL, (XrtTaskResult){0}, &(XrlStepArgs%u){", function.id, function.id);
-    for (uint32_t p = 0; p <= closure.capture_count; ++p) {
-        if (p) c_text(c, ", ");
-        c_callable_step_argument(c, p, closure.capture_count);
-    }
-    c_text(c, ", .result_out=out, .result_pending=pending});\n}\n");
-}
-
-/* A non-suspending implementation still has a synchronous entry when called
- * through its original bound. Its step adapter completes into the caller's
- * actual home, or into a temporary owned frame whose payload is the discarded
- * value and whose slots are its owners. */
-static void c_callable_class_ready_thunk(LirC *c, uint32_t function, XrLirCallableType signature) {
-    uint32_t result_type = c_callable_result_type(c, signature);
-    const XrtValuePlanSpec *spec = c_value_type_spec(c, result_type);
-    c_format(c, "static XrtTaskStep xrl_step_thunk_%u(uintptr_t context", function);
-    c_callable_parameters(c, signature, true);
-    c_text(c, ", XrlDirectStepResult *out, XrlDirectStepResult ***pending) {\n"
-        "    (void)pending;\n"
-        "    XrtManagedRoot *root = NULL; XrtManagedFrame *discard = NULL;\n");
-    c_format(c, "    XrlLandingValue_%u landing;\n", result_type);
-    c_text(c, "    if (out->landing) {\n"
-        "        const XrtInlineValueHome *home = out->landing->home;\n");
-    c_format(c, "        landing = (XrlLandingValue_%u){home->frame, home->first_owner, home->value};\n", result_type);
-    c_text(c, "    } else {\n"
-        "        if (!out->discard) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, 0);\n"
-        "        static const size_t owned[] = {");
-    for (size_t i = 0; i < spec->owned_count && c_request_poll(c); ++i) {
-        if (i) c_text(c, ", ");
-        c_format(c, "%zu", spec->owned_offsets[i]);
-    }
-    c_format(c, "};\n        static const XrtManagedFrameSpec spec = {.slot_count=%zu, .payload_size=%zu, "
-        ".payload_alignment=%zu, .owned_offsets=owned};\n", spec->owned_count, spec->size, spec->alignment);
-    c_text(c, "        void *payload = NULL;\n"
-        "        root = xrt_native_managed_root(0);\n"
-        "        XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &discard, &payload);\n"
-        "        if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);\n");
-    c_format(c, "        landing = (XrlLandingValue_%u){discard, 0, payload};\n"
-        "    }\n    xrl_thunk_%u(context, landing, a0);\n", result_type, function);
-    c_text(c, "    if (discard && xrt_managed_frame_leave(root, discard) != XRT_MANAGED_OK) abort();\n"
-        "    out->ready = true;\n    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}};\n}\n");
+        c_format(c, "    const XrlFnEnv_%" PRIu32 " *env = (const void *)context;\n", function.id);
+    c_text(c, "    return ");
+    c_callable_step_body_call(c, function.id, target, closure, placed);
+    c_text(c, "}\n");
 }
 
 static void c_callable_entries(LirC *c) {
@@ -515,14 +482,9 @@ static void c_callable_entries(LirC *c) {
         }
         if (c_task_step(c, function.id)) {
             const XrLirFunctionData *f=&c->request->module->functions[function.id - 1];
-            if (c_class_callback_target(c, function.id)) c_callable_class_step_thunk(c, function, closure, signature);
-            else if (c_string_step_signature(signature)) {
-                c_format(c, "static XrtTaskStep xrl_step_thunk_%" PRIu32 "(uintptr_t context, XrtManagedHeader *arg) {\n"
-                    "    (void)context;\n    return xrl_step_body%" PRIu32 "(NULL, (XrtTaskResult){0}, "
-                    "(const XrtTaskArgument[]){{.kind=XRT_TASK_ARGUMENT_STRING,.as.managed=arg}}",
-                    function.id, function.id);
-                if (closure.state_capture) c_text(c, ", (XrtModuleState *)context");
-                c_text(c, ");\n}\n");
+            const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+            if (result != LIR_C_STEP_WORD) {
+                c_callable_result_step_thunk(c, function, target, closure, signature, result == LIR_C_STEP_PLACED);
             } else {
                 LirCCallableGuard guard = xr_lir_scoped_class_ref_target(c->request->module, f) ?
                     (LirCCallableGuard){0} : c_callable_step_guard(c, f);
@@ -567,10 +529,10 @@ static void c_callable_entries(LirC *c) {
             c_text(c, "error");
         }
         c_text(c, void_result ? ");\n    return;\n}\n" : ");\n}\n");
-        if (c_string_step_signature(signature)) step_type = 0;
-        if (step_type && xr_lir_class_callback_signature(c->request->module, &signature))
-            c_callable_class_ready_thunk(c, function.id, signature);
-        else if (step_type) {
+        /* Only a scalar is worth a second entry. A caller that expects any
+         * other result looks for the synchronous entry first. */
+        if (c_callable_step_result(c, signature.result, signature.result_element) != LIR_C_STEP_WORD) step_type = 0;
+        if (step_type) {
             c_format(c, "static XrlStepValue xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
             c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)cold;\n    ");
             if (signature.result != XR_LIR_UNIT) {
@@ -630,8 +592,19 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     }
     if (xr_lir_callable_invocation_source(&signature))
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
-    if (step && !c_string_step_signature(signature)) c_text(c, xr_lir_class_callback_signature(c->request->module, &signature) ?
-        ", &xrl_immediate, &xrl_pending" : ", &cold");
+    if (!step) return;
+    const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+    if (result != LIR_C_STEP_OWNER)
+        c_text(c, result == LIR_C_STEP_PLACED ? ", &xrl_immediate, &xrl_pending" : ", &cold");
+}
+/* A call of the synchronous entry of a function value. The frame of an owned
+ * result is open, and the consumed arguments have left their homes. */
+static void c_callable_direct_call(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const bool owned = v->result && c_values_owned_type(c,v->type);
+    c_text(c,"    "); if (v->result && !owned) { c_value(c,v->result); c_text(c," = "); }
+    c_callable_invocation(c,v,source,false);
+    c_text(c,");\n");
+    if (c->runtime && !c_failure_status(c) && c_call_may_cancel(c, v)) c_status_leave(c, "    ");
 }
 static void c_state_uninitialized(LirC *, uint32_t);
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
@@ -678,14 +651,10 @@ static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint3
         c_format(c, ".environment, UINT32_C(%" PRIu32 "))%s;\n", source, v->type == XR_LIR_I1 ? " != 0" : "");
         c_status_leave(c, "    ");
     } else if (v->op == XR_LIR_CALL_INDIRECT) {
-        bool owned = v->result && c_values_owned_type(c,v->type);
-        if (owned) c_values_ensure(c,source);
+        if (v->result && c_values_owned_type(c, v->type)) c_values_ensure(c, source);
         const bool moved = c_consumed_arguments_begin(c, v);
-        c_text(c,"    "); if (v->result && !owned) { c_value(c,v->result); c_text(c," = "); }
-        c_callable_invocation(c,v,source,false);
-        c_text(c,");\n");
+        c_callable_direct_call(c, v, source);
         c_consumed_arguments_end(c, moved);
-        if (c->runtime && !c_failure_status(c) && c_call_may_cancel(c, v)) c_status_leave(c, "    ");
     } else if (v->op == XR_LIR_FUNCTION_WEAKEN) {
         if (c->homes && c->homes->values[v->result].owner_count) {
             c_values_replace_begin(c,v->result,source); c_text(c,"&"); c_value(c,v->operands[0]); c_values_replace_end(c,source);
