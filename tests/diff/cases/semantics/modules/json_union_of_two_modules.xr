@@ -1,0 +1,10 @@
+// anchor: json-union-of-two-modules
+// Two modules encode the same union of imported structs, and a third module
+// decodes one of its members.
+import { one } from "./_union_encoder_one"
+import { two } from "./_union_encoder_two"
+import { Left } from "./_union_parts"
+
+print(try! JSON.stringify(one(1)), try! JSON.stringify(one(0)))
+print(try! JSON.stringify(two(2)), try! JSON.stringify(two(0)))
+print((try! JSON.parse<Left>("{\"a\":5}")).a)

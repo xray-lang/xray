@@ -1,0 +1,6 @@
+import { Left, Right } from "./_union_parts"
+
+export fn two(x: i64) -> JSON.Value {
+    const part: Left | Right = x > 0 ? Left{ a: x } : Right{ b: "m" }
+    return JSON.value(part)
+}

@@ -1,0 +1,11 @@
+// anchor: json-of-imported-bound
+// The bound of a type parameter is an interface of another module. The
+// functions that the compiler writes for JSON name the same bound.
+import { Printable, Name } from "./_printable_name"
+
+struct Box<T: Printable> { x: T }
+
+const box = Box<Name>{ x: Name{ n: 3 } }
+print(try! JSON.stringify(box))
+const read = try! JSON.parse<Box<Name>>("{\"x\":{\"n\":4}}")
+print(read.x.show())

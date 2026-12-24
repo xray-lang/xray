@@ -1,0 +1,6 @@
+export interface Printable { show() -> string }
+
+export struct Name implements Printable {
+    n: i64
+    show() -> string { return "n${this.n}" }
+}
