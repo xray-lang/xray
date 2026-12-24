@@ -172,15 +172,13 @@ static bool rbc_value_array_transfer(RbcStringAdmission *state,const XrRbcValueC
     }
     if (xr_lir_array_binding_update((XrLirArrayOperation)access.index)) {
         if (!rbc_value_flow_binding(state,code,args[0],true)) return false;
-        for (uint32_t p=1;p<access.count;++p) {
-            RbcValueEdgeState input; if (!rbc_value_flow_read(state,code,args[p],&input)) return false;
-        }
+        for (uint32_t p=1;p<access.count;++p)
+            if (!rbc_value_flow_kept(state,code,args[p])) return false;
         return true;
     }
-    for (uint32_t p=0;p<access.count;++p) {
-        RbcValueEdgeState input; if (!rbc_value_flow_read(state,code,args[p],&input)) return false;
-    }
-    return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    for (uint32_t p=0;p<access.count;++p)
+        if (!rbc_value_flow_kept(state,code,args[p])) return false;
+    return rbc_value_flow_taken(state,code,access.result);
 }
 static bool rbc_value_map_transfer(RbcStringAdmission *state,const XrRbcValueCode *code,XrRbcValueAccess access) {
     const uint32_t *args=rbc_value_arguments(code,access);
@@ -657,9 +655,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     case XR_RBC_VALUE_I64_TRY_PARSE:
     case XR_RBC_VALUE_F64_TRY_PARSE:
     case XR_RBC_VALUE_PROTECTED_SLOT_READ: case XR_RBC_VALUE_PROTECTED_SLOT_NEW:
-    case XR_RBC_VALUE_NULLABLE_SOME:
-    case XR_RBC_VALUE_NULLABLE_IS_SOME: case XR_RBC_VALUE_NULLABLE_UNWRAP:
+    case XR_RBC_VALUE_NULLABLE_IS_SOME:
         return rbc_value_flow_read(state,code,access.source,&incoming) &&
+            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    case XR_RBC_VALUE_NULLABLE_SOME:
+        return (!access.source || rbc_value_flow_kept(state,code,access.source)) &&
             rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_RECORD_FIELD: case XR_RBC_VALUE_CLASS_FIELD: case XR_RBC_VALUE_CLASS_TAKE:
         return rbc_value_flow_host(state,code,access.source) && rbc_value_flow_taken(state,code,access.result);
@@ -668,6 +668,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             (access.operation == XR_RBC_VALUE_FIXED_GET ?
                 rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}) :
                 rbc_value_flow_bits(state,code,access.window));
+    case XR_RBC_VALUE_NULLABLE_UNWRAP:
+        return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_taken(state,code,access.result);
     case XR_RBC_VALUE_PROTECTED_I64_CALL:
         return rbc_value_flow_read(state, code, access.source, &incoming) &&
             rbc_value_flow_read(state, code, access.other, &incoming) &&

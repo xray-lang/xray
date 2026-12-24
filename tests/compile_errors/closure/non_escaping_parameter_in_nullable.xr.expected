@@ -1,0 +1,2 @@
+--> 11:9 E0398
+parameter 'change' cannot escape through nullable storage. Declare 'change: escaping fn(...)'

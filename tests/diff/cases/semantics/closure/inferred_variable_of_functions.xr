@@ -1,0 +1,81 @@
+// A variable without a written type takes the type of its first value. Another
+// closure with its own captures can stand there later, also inside a value.
+
+type Change = fn(i64) -> i64
+
+fn scaled(k: i64) -> Change {
+    return fn(x: i64) -> i64 { return x * k }
+}
+
+fn list(k: i64) -> Array<Change> {
+    return [scaled(k)]
+}
+
+fn pair(k: i64) -> (i64, Change) {
+    return (k, scaled(k))
+}
+
+fn optional(k: i64) -> Change? {
+    return k > 0 ? scaled(k) : null
+}
+
+fn arrays(k: i64) {
+    var held = list(3)
+    print(held[0](5))
+    held = [fn(x: i64) -> i64 { return x + k }, scaled(7)]
+    print(held[0](5), held[1](5))
+    held[0] = fn(x: i64) -> i64 { return x - k }
+    print(held[0](5))
+}
+
+fn tuples(k: i64) {
+    var held = pair(3)
+    const (a, f) = held
+    print(a, f(5))
+    held = (1, fn(x: i64) -> i64 { return x + k })
+    const (b, g) = held
+    print(b, g(5))
+    var (c, h) = held
+    print(c, h(6))
+    h = fn(x: i64) -> i64 { return x - k }
+    c = 9
+    print(c, h(6))
+}
+
+fn nullables(k: i64) {
+    var held = optional(2)
+    if (held != null) { print(held(21)) }
+    held = fn(x: i64) -> i64 { return x * x + k }
+    print(held(3))
+    held = optional(0)
+    print(held == null)
+}
+
+arrays(4)
+tuples(4)
+nullables(4)
+
+var kept = (1, fn(x: i64) -> i64 { return x + 1 })
+const (a, f) = kept
+print(a, f(1))
+
+fn change(k: i64) {
+    kept = (k, scaled(k))
+}
+
+change(6)
+const (b, g) = kept
+print(b, g(7))
+
+var all = [fn(x: i64) -> i64 { return x }]
+
+fn grow(k: i64) {
+    all.push(fn(x: i64) -> i64 { return x + k })
+    if (k > 1) { all = [all[0], all[1], scaled(k)] }
+}
+
+grow(1)
+grow(5)
+var total = 0
+for (change in all) { total += change(10) }
+print(len(all), total)
