@@ -1,0 +1,96 @@
+// A stored function that suspends keeps what it captured and what it was given
+// until it ends: text, arrays, maps, sets, objects and other functions.
+import time
+
+class Box {
+    name: string
+    init(name: string) { this.name = name }
+    tell(x: i64) -> i64 {
+        time.sleep(1)
+        print(this.name, x)
+        time.sleep(1)
+        return x + len(this.name)
+    }
+}
+struct Point {
+    x: i64
+    y: f64
+}
+
+fn call(f: fn(i64) -> i64, x: i64) -> i64 { return f(x) }
+
+fn made(word: string) -> fn(i64) -> i64 {
+    const box = Box("${word}!")
+    const list = ["${word}a", "${word}b"]
+    return fn(x: i64) -> i64 {
+        time.sleep(1)
+        print(box.name, list[1], word)
+        time.sleep(1)
+        print(len(list), box.name)
+        return x + len(word)
+    }
+}
+
+fn captures() {
+    print(made("one")(1))
+    const f = made("two")
+    print(f(1), call(f, 2))
+    const inner = made("three")
+    print(call(fn(x: i64) -> i64 {
+        time.sleep(1)
+        const got = inner(x)
+        time.sleep(1)
+        return got + inner(x)
+    }, 1))
+    const ages: Map<string, i64> = {"ann": 5}
+    const odd: Set<i64> = Set([1, 3])
+    print(call(fn(x: i64) -> i64 {
+        time.sleep(1)
+        return odd.contains(x) ? ages["ann"] : 0
+    }, 3))
+    print(call(Box("bound${2}").tell, 5))
+}
+
+fn parameters() {
+    const both = fn(s: string, x: i64) -> i64 {
+        time.sleep(1)
+        print(s)
+        return x + len(s)
+    }
+    print(both("abc${1}", 1), both("", 7))
+    const lists = fn(m: Map<string, i64>, xs: Array<string>) -> i64 {
+        time.sleep(1)
+        const first = m["k"]
+        time.sleep(1)
+        return first + len(xs[0])
+    }
+    print(lists({"k": 10}, ["${1}23"]))
+    const maybe = fn(s: string?, n: string?) -> i64 {
+        time.sleep(1)
+        print(s ?? "none", n ?? "none")
+        return len(s ?? "")
+    }
+    print(maybe("a${1}", null), maybe(null, "b${2}"))
+    const at = fn(p: Point) -> f64 {
+        time.sleep(1)
+        return p.y + (p.x as f64)
+    }
+    print(at(Point{x: 3, y: 0.5}))
+}
+
+fn given() {
+    const grow = fn(xs: move Array<i64>, s: string) -> i64 {
+        time.sleep(1)
+        xs.push(7)
+        time.sleep(1)
+        print(xs, s)
+        return len(xs)
+    }
+    var a = [1, 2]
+    print(grow(move a, "s${1}"))
+    print(grow([], "t"))
+}
+
+captures()
+parameters()
+given()
