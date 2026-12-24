@@ -1,0 +1,72 @@
+// Where a message ends, RFC 9112 sections 6 and 7.1. Two readers that see the
+// end in different places let a request hide in the body of another one, so
+// what another reader could take differently is refused.
+import { parseChunkedBody, parseRequestHead, parseResponseHead } from http
+
+fn request(label: string, extra: string, version: string = "HTTP/1.1") {
+    const head = parseRequestHead("POST /p ${version}\r\nHost: a.test\r\n${extra}\r\n")
+    print("${label}: ${head == null ? "refused" : "${head!.contentLength} ${head!.chunked}"}")
+}
+
+request("chunked", "Transfer-Encoding: chunked\r\n")
+request("blanks around", "Transfer-Encoding: \tChunked \r\n")
+request("vertical tab", "Transfer-Encoding: \u{0B}chunked\r\n")
+request("no-break space", "Transfer-Encoding: \u{A0}chunked\r\n")
+request("Kelvin sign", "Transfer-Encoding: chun\u{212A}ed\r\n")
+request("two lines", "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n")
+request("empty line", "Transfer-Encoding:\r\nTransfer-Encoding: chunked\r\n")
+request("two codings", "Transfer-Encoding: gzip, chunked\r\n")
+request("HTTP/1.0", "Transfer-Encoding: chunked\r\n", "HTTP/1.0")
+request("with a length", "Transfer-Encoding: chunked\r\nContent-Length: 5\r\n")
+request("length", "Content-Length: 5\r\n")
+request("length with a sign", "Content-Length: +5\r\n")
+request("length with a no-break space", "Content-Length: \u{A0}5\r\n")
+request("length beyond i64", "Content-Length: 9223372036854775808\r\n")
+
+fn line(label: string, start: string) {
+    const head = parseRequestHead("${start}\r\nHost: a.test\r\n\r\n")
+    print("${label}: ${head == null ? "refused" : head!.method}")
+}
+
+line("method", "get / HTTP/1.1")
+line("tab first", "\tGET / HTTP/1.1")
+line("no-break space first", "\u{A0}GET / HTTP/1.1")
+
+fn lines(label: string, text: string) {
+    const head = parseRequestHead(text)
+    print("${label}: ${head == null ? "refused" : "${head!.contentLength}"}")
+}
+
+lines("CR LF", "GET / HTTP/1.1\r\nHost: a.test\r\nContent-Length: 5\r\n\r\n")
+lines("lone LF", "GET / HTTP/1.1\nHost: a.test\nContent-Length: 5\n\n")
+lines("lone LF after a field", "GET / HTTP/1.1\r\nHost: a.test\nContent-Length: 5\r\n\r\n")
+lines("empty line of a lone LF", "GET / HTTP/1.1\r\nHost: a.test\n\r\nContent-Length: 5\r\n\r\n")
+lines("two CR", "GET / HTTP/1.1\r\nHost: a.test\r\r\nContent-Length: 5\r\n\r\n")
+
+fn chunk(label: string, size: string) {
+    const body = parseChunkedBody("${size}\r\nab\r\n0\r\n\r\n")
+    print("${label}: ${body == null ? "refused" : body!.body}")
+}
+
+chunk("size", "2")
+chunk("zeros", "0002")
+chunk("blank behind", "2 ")
+chunk("blank before", " 2")
+chunk("blank inside", "2 2")
+chunk("no-break space", "2\u{A0}")
+chunk("no size", "")
+chunk("only an extension", ";a")
+chunk("extension", "2;a=b")
+chunk("extension behind blanks", "2 \t; a=\"b c\"")
+chunk("line feed in extension", "2;a\nb")
+chunk("carriage return in extension", "2;a\rb")
+chunk("null in extension", "2;\0")
+chunk("size beyond i64", "ffffffffffffffffff")
+
+fn response(label: string, reason: string) {
+    const head = parseResponseHead("HTTP/1.1 200 ${reason}\r\nContent-Length: 0\r\n\r\n")
+    print("${label}: ${head == null ? "refused" : head!.reason}")
+}
+
+response("reason", "All good")
+response("line feed in reason", "OK\nX: 1")

@@ -14,6 +14,8 @@ show("304", responseText(304))
 show("103", responseText(103))
 show("205", responseText(205))
 
+show("not a status", responseText(1000))
+print(textResponse("", 204).headers.get("Content-Type") == null)
 print(textResponse("hi").headers.get("Content-Type")!)
 var given = Headers()
 given.add("content-type", "text/html")

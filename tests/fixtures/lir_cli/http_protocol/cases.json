@@ -16,12 +16,28 @@
   },
   "response_build": {
     "exit": 0,
-    "stdout": "200: HTTP/1.1 200 OK|Content-Type: text/plain; charset=utf-8|Content-Length: 2|Connection: keep-alive||hi\n204: HTTP/1.1 204 No Content|Connection: keep-alive||\n204 with body: HTTP/1.1 204 No Content|Connection: close||\n304: HTTP/1.1 304 Not Modified|Connection: keep-alive||\n103: HTTP/1.1 103 Early Hints|Connection: keep-alive||\n205: HTTP/1.1 205 Reset Content|Content-Type: text/plain; charset=utf-8|Content-Length: 0|Connection: keep-alive||\ntext/plain; charset=utf-8\ntext/html\ntext/plain; charset=utf-8\nfalse\napplication/json; charset=utf-8\n1\n",
+    "stdout": "200: HTTP/1.1 200 OK|Content-Type: text/plain; charset=utf-8|Content-Length: 2|Connection: keep-alive||hi\n204: HTTP/1.1 204 No Content|Connection: keep-alive||\n204 with body: HTTP/1.1 204 No Content|Connection: close||\n304: HTTP/1.1 304 Not Modified|Connection: keep-alive||\n103: HTTP/1.1 103 Early Hints|Connection: keep-alive||\n205: HTTP/1.1 205 Reset Content|Content-Type: text/plain; charset=utf-8|Content-Length: 0|Connection: keep-alive||\nnot a status: null\ntrue\ntext/plain; charset=utf-8\ntext/html\ntext/plain; charset=utf-8\nfalse\napplication/json; charset=utf-8\n1\n",
     "stderr": ""
   },
   "form_data": {
     "exit": 0,
     "stdout": "true\ntrue\ntrue\ntrue\n12\nfalse\n0\n",
+    "stderr": ""
+  },
+  "message_framing": {
+    "exit": 0,
+    "stdout": "chunked: -1 true\nblanks around: -1 true\nvertical tab: refused\nno-break space: refused\nKelvin sign: refused\ntwo lines: refused\nempty line: refused\ntwo codings: refused\nHTTP/1.0: refused\nwith a length: refused\nlength: 5 false\nlength with a sign: refused\nlength with a no-break space: refused\nlength beyond i64: refused\nmethod: GET\ntab first: refused\nno-break space first: refused\nCR LF: 5\nlone LF: refused\nlone LF after a field: refused\nempty line of a lone LF: refused\ntwo CR: refused\nsize: ab\nzeros: ab\nblank behind: ab\nblank before: refused\nblank inside: refused\nno-break space: refused\nno size: refused\nonly an extension: refused\nextension: ab\nextension behind blanks: ab\nline feed in extension: refused\ncarriage return in extension: refused\nnull in extension: refused\nsize beyond i64: refused\nreason: All good\nline feed in reason: refused\n",
+    "stderr": ""
+  },
+  "cookie_dates": {
+    "exit": 0,
+    "stdout": "Sun, 06 Nov 1994 08:49:37 GMT: 784111777\nSunday, 06-Nov-94 08:49:37 GMT: 784111777\nSun Nov  6 08:49:37 1994: 784111777\n8:49:37 6 november 1994: 784111777\nFri, 01 Jan 69 00:00:00 GMT: 3124224000\nFri, 01 Jan 70 00:00:01 GMT: 1\nFri, 29 Feb 2028 00:00:00 GMT: 1835395200\nFri, 31 Dec 9999 23:59:59 GMT: 253402300799\nFri, 29 Feb 2100 00:00:00 GMT: null\nFri, 31 Apr 2030 00:00:00 GMT: null\nFri, 00 Apr 2030 00:00:00 GMT: null\nFri, 01 Jan 2100 24:00:00 GMT: null\nFri, 01 Jan 2100 00:00:60 GMT: null\nFri, 01 Jan 1600 00:00:00 GMT: null\nSun, 06 Nov 10000 08:49:37 GMT: null\nSun, 06 Nov 9223372036854775807 08:49:37 GMT: null\nSun, 06 Nov 1994: null\n08:49 6 Nov 1994: null\n08:49:37 Nov 1994: null\n",
+    "stderr": ""
+  },
+  "server_head": {
+    "stdlib_module": "http",
+    "exit": 0,
+    "stdout": "own field: HTTP/1.1 200 OK|X-A: 1|Content-Type: text/plain; charset=utf-8|Content-Length: 2|Connection: keep-alive|| true\nown type: HTTP/1.1 200 OK|content-type: text/html|Content-Length: 2|Connection: keep-alive|| false\nlength: refused false\nconnection: refused false\ncoding: refused false\ntrailer: refused false\nno content: HTTP/1.1 204 No Content|X-A: 1|Connection: keep-alive|| true\n",
     "stderr": ""
   }
 }

@@ -1,5 +1,3 @@
-import text
-
 // http - pure-Xray HTTP helpers and HTTP/1.x client/server control plane.
 //
 // Socket/TLS primitives and HTTP/2 data-plane remain native runtime boundaries.
@@ -59,133 +57,136 @@ fn _daysFromCivil(year: i64, month: i64, day: i64) -> i64 {
     return era * 146097 + doe - 719468
 }
 
-fn _timeFromCivil(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> i64 {
-    return _daysFromCivil(year, month, day) * COOKIE_SECONDS_PER_DAY + hour * 3600 +
-           minute * 60 + second
-}
-
-fn _parseIntStrict(s: string, allowSign: bool = true) -> i64? {
-    const t = text.trim(s)
-    const bytes = t.bytes()
+// The value of decimal digits alone, or null. A sign or a blank is no digit.
+fn _decimal(digits: string) -> i64? {
+    const bytes = digits.bytes()
     if (len(bytes) == 0) { return null }
-    const negative = bytes[0] == 45
-    var i = 0
-    if (negative || bytes[0] == 43) {
-        if (!allowSign) { return null }
-        i = 1
-    }
-    if (i == len(bytes)) { return null }
-    // Accumulate below zero so the full signed range is representable.
-    const limit = negative ? (-9223372036854775807 - 1) : -9223372036854775807
-    const cutoff = limit / 10
-    const lastDigit = -(limit % 10)
     var out: i64 = 0
-    while (i < len(bytes)) {
+    for (var i = 0; i < len(bytes); i++) {
         const digit = (bytes[i] as i64) - 48
-        if (digit < 0 || digit > 9 || out < cutoff || (out == cutoff && digit > lastDigit)) { return null }
-        out = out * 10 - digit
-        i = i + 1
-    }
-    return negative ? out : -out
-}
-
-fn _splitWs(s: string) -> Array<string> {
-    const bytes = s.bytes()
-    var out: Array<string> = []
-    var i = 0
-    while (i < len(bytes)) {
-        while (i < len(bytes) && (bytes[i] == 32 || bytes[i] == 9)) { i = i + 1 }
-        const start = i
-        while (i < len(bytes) && bytes[i] != 32 && bytes[i] != 9) { i = i + 1 }
-        // Both ends lie next to ASCII, so the range holds whole characters.
-        if (i > start) { out.push(_byteSlice(s, start, i)!) }
+        if (digit < 0 || digit > 9 || out > (9223372036854775807 - digit) / 10) { return null }
+        out = out * 10 + digit
     }
     return out
 }
 
-fn _monthNumber(raw: string) -> i64 {
-    var m = text.lower(raw)
-    if (m == "jan") { return 1 }
-    if (m == "feb") { return 2 }
-    if (m == "mar") { return 3 }
-    if (m == "apr") { return 4 }
-    if (m == "may") { return 5 }
-    if (m == "jun") { return 6 }
-    if (m == "jul") { return 7 }
-    if (m == "aug") { return 8 }
-    if (m == "sep") { return 9 }
-    if (m == "oct") { return 10 }
-    if (m == "nov") { return 11 }
-    if (m == "dec") { return 12 }
+// The text without the spaces and tabs around it (RFC 9110 section 5.6.3).
+// Another white space is not a blank to the other end, so it stays.
+fn _trimAscii(s: string) -> string {
+    const bytes = s.bytes()
+    var start = 0
+    var end = len(bytes)
+    while (start < end && (bytes[start] == 32 || bytes[start] == 9)) { start++ }
+    while (end > start && (bytes[end - 1] == 32 || bytes[end - 1] == 9)) { end-- }
+    // Both ends lie next to ASCII, so the range holds whole characters.
+    return end - start == len(bytes) ? s : _byteSlice(s, start, end)!
+}
+
+// The text with ASCII letters in lower case. The protocol ignores the case of
+// those alone: a Kelvin sign is not the letter k in a name or a token.
+fn _asciiLower(s: string) -> string {
+    const bytes = s.bytes()
+    var i = 0
+    while (i < len(bytes) && (bytes[i] < 65 || bytes[i] > 90)) { i++ }
+    if (i == len(bytes)) { return s }
+    var out = s.copyBytes()
+    for (; i < len(out); i++) {
+        if (out[i] >= 65 && out[i] <= 90) { out[i] = out[i] + 32 }
+    }
+    return try! string.fromUtf8(out[:])
+}
+
+fn _monthNumber(word: string) -> i64 {
+    const names = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+    const given = _asciiLower(word)
+    for (var i = 0; i < len(names); i++) {
+        if (given.startsWith(names[i])) { return i + 1 }
+    }
     return 0
 }
 
-fn _parseHms(raw: string) -> Array<i64>? {
-    var parts = try! raw.split(":")
-    if (len(parts) < 2 || len(parts) > 3) { return null }
-    var h = _parseIntStrict(parts[0])
-    var m = _parseIntStrict(parts[1])
-    var s = 0
-    if (len(parts) == 3) {
-        var ss = _parseIntStrict(parts[2])
-        if (ss == null) { return null }
-        s = ss!
+// The number that `least` to `most` digits at `start` make when no other digit
+// follows, or -1.
+fn _dateNumber(word: Slice<u8>, start: i64, least: i64, most: i64) -> i64 {
+    var end = start
+    var out = 0
+    while (end < len(word) && word[end] >= 48 && word[end] <= 57) {
+        if (end - start == most) { return -1 }
+        out = out * 10 + (word[end] as i64) - 48
+        end++
     }
-    if (h == null || m == null) { return null }
-    if (h! < 0 || h! > 23 || m! < 0 || m! > 59 || s < 0 || s > 60) { return null }
-    return [h!, m!, s]
+    return end - start < least ? -1 : out
 }
 
-fn _dateTimestamp(year: i64, month: i64, day: i64, hmsRaw: string) -> i64? {
-    var hms = _parseHms(hmsRaw)
-    if (hms == null) { return null }
-    if (year < 1601 || month < 1 || month > 12 || day < 1 || day > 31) { return null }
-    return _timeFromCivil(year, month, day, hms![0], hms![1], hms![2])
+// The second of the day that hours, minutes and seconds name, -1 for a word of
+// another form, or a day and more for a time that does not exist.
+fn _timeOfDay(word: string) -> i64 {
+    const bytes = word.bytes()
+    var fields = [0, 0, 0]
+    var at = 0
+    for (var i = 0; i < 3; i++) {
+        fields[i] = _dateNumber(bytes, at, 1, 2)
+        if (fields[i] < 0) { return -1 }
+        while (at < len(bytes) && bytes[at] >= 48 && bytes[at] <= 57) { at++ }
+        if (i < 2 && (at == len(bytes) || bytes[at] != 58)) { return -1 }
+        at++
+    }
+    if (fields[0] > 23 || fields[1] > 59 || fields[2] > 59) { return COOKIE_SECONDS_PER_DAY }
+    return fields[0] * 3600 + fields[1] * 60 + fields[2]
 }
 
-fn _twoDigitCookieYear(y: i64) -> i64 {
-    if (y >= 0 && y <= 68) { return 2000 + y }
-    if (y >= 69 && y <= 99) { return 1900 + y }
-    return y
+fn _daysInMonth(year: i64, month: i64) -> i64 {
+    if (month == 2) { return year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28 }
+    return month == 4 || month == 6 || month == 9 || month == 11 ? 30 : 31
 }
 
-// Null when the text is not a date, which leaves the attribute without effect.
+// The delimiters of RFC 6265 section 5.1.1. A colon belongs to a time.
+fn _endsDateWord(byte: u8) -> bool {
+    return byte == 9 || (byte >= 0x20 && byte <= 0x2F) || (byte >= 0x3B && byte <= 0x40) ||
+           (byte >= 0x5B && byte <= 0x60) || (byte >= 0x7B && byte <= 0x7E)
+}
+
+// The time a cookie date names (RFC 6265 section 5.1.1): the first words that
+// read as a time, a day, a month and a year count, and others do not. Null for
+// a date that is not whole or not in the calendar, which leaves the attribute
+// without effect.
 fn _parseCookieDate(raw: string) -> i64? {
-    var tokens = _splitWs(text.trim(raw))
-    if (len(tokens) >= 5 && tokens[0].endsWith(",")) {
-        var day = _parseIntStrict(tokens[1])
-        var month = _monthNumber(tokens[2])
-        var year = _parseIntStrict(tokens[3])
-        if (day != null && year != null && month > 0) {
-            var ts = _dateTimestamp(year!, month, day!, tokens[4])
-            if (ts != null) { return ts }
+    const bytes = raw.bytes()
+    var time = -1
+    var day = -1
+    var month = 0
+    var year = -1
+    var i = 0
+    while (i < len(bytes)) {
+        if (_endsDateWord(bytes[i])) {
+            i++
+            continue
         }
-    }
-
-    if (len(tokens) >= 3 && tokens[0].endsWith(",")) {
-        var dateParts = try! tokens[1].split("-")
-        if (len(dateParts) == 3) {
-            var day2 = _parseIntStrict(dateParts[0])
-            var month2 = _monthNumber(dateParts[1])
-            var year2 = _parseIntStrict(dateParts[2])
-            if (day2 != null && year2 != null && month2 > 0) {
-                var ts2 = _dateTimestamp(_twoDigitCookieYear(year2!), month2, day2!, tokens[2])
-                if (ts2 != null) { return ts2 }
-            }
+        const start = i
+        while (i < len(bytes) && !_endsDateWord(bytes[i])) { i++ }
+        // Both ends lie next to ASCII, so the range holds whole characters.
+        const word = _byteSlice(raw, start, i)!
+        if (time < 0) {
+            time = _timeOfDay(word)
+            if (time >= 0) { continue }
         }
-    }
-
-    if (len(tokens) >= 5) {
-        var month3 = _monthNumber(tokens[1])
-        var day3 = _parseIntStrict(tokens[2])
-        var year3 = _parseIntStrict(tokens[4])
-        if (day3 != null && year3 != null && month3 > 0) {
-            var ts3 = _dateTimestamp(year3!, month3, day3!, tokens[3])
-            if (ts3 != null) { return ts3 }
+        if (day < 0) {
+            day = _dateNumber(word.bytes(), 0, 1, 2)
+            if (day >= 0) { continue }
         }
+        if (month == 0) {
+            month = _monthNumber(word)
+            if (month > 0) { continue }
+        }
+        if (year < 0) { year = _dateNumber(word.bytes(), 0, 2, 4) }
     }
-
-    return null
+    if (year >= 70 && year <= 99) { year = year + 1900 }
+    else if (year >= 0 && year <= 69) { year = year + 2000 }
+    if (time < 0 || time >= COOKIE_SECONDS_PER_DAY || month == 0 || year < 1601 ||
+        day < 1 || day > _daysInMonth(year, month)) {
+        return null
+    }
+    return _daysFromCivil(year, month, day) * COOKIE_SECONDS_PER_DAY + time
 }
 
 // The expiry time a Max-Age value sets, or null for one RFC 6265 section 5.2.2
@@ -215,9 +216,9 @@ fn _defaultCookiePath(requestPath: string) -> string {
 
 fn _domainMatches(cookieDomain: string, requestDomain: string) -> bool {
     if (len(cookieDomain) == 0 || len(requestDomain) == 0) { return false }
-    var cd = text.lower(cookieDomain)
+    var cd = _asciiLower(cookieDomain)
     if (cd.startsWith(".")) { cd = cd.slice(1) }
-    var rd = text.lower(requestDomain)
+    var rd = _asciiLower(requestDomain)
     if (cd == rd) { return true }
     return len(rd) > len(cd) + 1 &&
            rd.endsWith("." + cd)
@@ -231,7 +232,7 @@ fn _pathMatches(cookiePath: string, requestPath: string) -> bool {
 
 fn _sameCookie(a: Cookie, b: Cookie) -> bool {
     return a.name == b.name &&
-           text.lower(a.domain) == text.lower(b.domain) &&
+           _asciiLower(a.domain) == _asciiLower(b.domain) &&
            a.path == b.path
 }
 
@@ -282,7 +283,7 @@ export class Cookie {
     matches(domain: string, path: string, isSecure: bool = false, nowSeconds: i64 = 0) -> bool {
         if (this.isExpired(nowSeconds)) { return false }
         if (this.hostOnly) {
-            if (text.lower(this.domain) != text.lower(domain)) { return false }
+            if (_asciiLower(this.domain) != _asciiLower(domain)) { return false }
         } else if (!_domainMatches(this.domain, domain)) {
             return false
         }
@@ -364,11 +365,11 @@ export class CookieJar {
     }
 
     clearDomain(domain: string) {
-        var domainKey = text.lower(domain)
+        var domainKey = _asciiLower(domain)
         var next: Array<Cookie> = []
         for (var i = 0; i < len(this.cookies); i++) {
             var c = this.cookies[i]
-            if (text.lower(c.domain) != domainKey) { next.push(c) }
+            if (_asciiLower(c.domain) != domainKey) { next.push(c) }
         }
         this.cookies = next
     }
@@ -387,8 +388,8 @@ export fn parseSetCookie(header: string, requestDomain: string = "", requestPath
     var first = parts[0]
     var eq = first.indexOf("=")
     if (eq < 0) { return null }
-    var name = text.trim(first.slice(0, eq))
-    var value = text.trim(first.slice(eq + 1))
+    var name = _trimAscii(first.slice(0, eq))
+    var value = _trimAscii(first.slice(eq + 1))
     if (len(name) == 0) { return null }
 
     var domain = requestDomain
@@ -401,16 +402,16 @@ export fn parseSetCookie(header: string, requestDomain: string = "", requestPath
     var hostOnly = true
 
     for (var i = 1; i < len(parts); i++) {
-        var attr = text.trim(parts[i])
+        var attr = _trimAscii(parts[i])
         if (len(attr) == 0) { continue }
         var attrEq = attr.indexOf("=")
         var attrName = attr
         var attrValue = ""
         if (attrEq >= 0) {
-            attrName = text.trim(attr.slice(0, attrEq))
-            attrValue = text.trim(attr.slice(attrEq + 1))
+            attrName = _trimAscii(attr.slice(0, attrEq))
+            attrValue = _trimAscii(attr.slice(attrEq + 1))
         }
-        var key = text.lower(attrName)
+        var key = _asciiLower(attrName)
         if (key == "domain" && len(attrValue) > 0) {
             domain = attrValue
             if (domain.startsWith(".")) { domain = domain.slice(1) }
@@ -427,7 +428,7 @@ export fn parseSetCookie(header: string, requestDomain: string = "", requestPath
         } else if (key == "httponly") {
             httpOnly = true
         } else if (key == "samesite" && len(attrValue) > 0) {
-            var ss = text.lower(attrValue)
+            var ss = _asciiLower(attrValue)
             if (ss == "strict") {
                 sameSite = "Strict"
             } else if (ss == "lax") {
@@ -492,7 +493,7 @@ fn _guessMimeType(filename: string) -> string {
         return "application/octet-stream"
     }
 
-    var ext = text.lower(filename.slice(dot + 1))
+    var ext = _asciiLower(filename.slice(dot + 1))
     if (ext == "txt") { return "text/plain" }
     if (ext == "html" || ext == "htm") { return "text/html" }
     if (ext == "css") { return "text/css" }
@@ -531,7 +532,7 @@ fn _headerParam(s: string) -> string {
 }
 
 fn _routeMethodKey(method: string) -> string {
-    return text.lower(text.trim(method))
+    return _validHttpToken(method) ? _asciiLower(method) : ""
 }
 
 fn _routePathOnly(path: string) -> string {
@@ -832,10 +833,7 @@ fn _serverResponseHead(response: HttpResponse, bodyLength: i64, keepAlive: bool)
     var pairs = response.headers.entries()
     for (var i = 0; i < len(pairs); i++) {
         var name = pairs[i][0]
-        if (_headerKeyEquals(name, "Content-Length") ||
-            _headerKeyEquals(name, "Connection")) {
-            return null
-        }
+        if (_framingHeader(name)) { return null }
         if (_headerKeyEquals(name, "Content-Type")) { hasContentType = true }
         _appendHeader(ref out, name, pairs[i][1])
     }
@@ -1379,9 +1377,12 @@ fn _headersJson(headers: Headers) -> JSON.Object {
 }
 
 fn _requestMethod(method: string) -> string? {
-    const token = text.trim(method)
-    if (!_validHttpToken(token)) { return null }
-    return text.upper(token)
+    if (!_validHttpToken(method)) { return null }
+    var out = method.copyBytes()
+    for (var i = 0; i < len(out); i++) {
+        if (out[i] >= 97 && out[i] <= 122) { out[i] = out[i] - 32 }
+    }
+    return try! string.fromUtf8(out[:])
 }
 
 fn _requestPath(path: string) -> string? {
@@ -1391,26 +1392,14 @@ fn _requestPath(path: string) -> string? {
     return p
 }
 
-fn _requestTarget(raw: string) -> string? {
-    var t = text.trim(raw)
-    if (len(t) == 0 || !_visible(t)) { return null }
-    return t
-}
-
-fn _hostHeaderValue(host: string) -> string? {
-    var h = text.trim(host)
-    if (len(h) == 0 || !_hostValid(h)) { return null }
-    return h
-}
-
 fn _headerKeyEquals(name: string, expectedName: string) -> bool {
-    return text.lower(name) == text.lower(expectedName)
+    return _asciiLower(name) == _asciiLower(expectedName)
 }
 
 // Fields the caller meant for one origin. A redirect to another origin must
 // not carry its credentials there, nor name it as the host.
 fn _originBoundHeader(name: string) -> bool {
-    const n = text.lower(name)
+    const n = _asciiLower(name)
     return n == "authorization" || n == "proxy-authorization" ||
            n == "cookie" || n == "cookie2" || n == "host"
 }
@@ -1418,7 +1407,7 @@ fn _originBoundHeader(name: string) -> bool {
 // Fields that describe the content of a request, which a redirect that turns
 // the request into a GET leaves behind (RFC 9110 section 15.4).
 fn _contentHeader(name: string) -> bool {
-    const n = text.lower(name)
+    const n = _asciiLower(name)
     return n.startsWith("content-") || n == "digest" || n == "last-modified" ||
            n == "trailer" || n == "expect"
 }
@@ -1433,13 +1422,11 @@ fn _withoutContentHeaders(headers: Headers) -> Headers {
     return out
 }
 
-fn _reservedResponseHeader(name: string) -> bool {
-    var n = text.lower(name)
-    return n == "content-length" ||
-           n == "content-type" ||
-           n == "connection" ||
-           n == "transfer-encoding" ||
-           n == "trailer"
+// Fields that tell where a message ends and what follows it. The one who writes
+// the message sets them, so a second set cannot contradict the first.
+fn _framingHeader(name: string) -> bool {
+    const n = _asciiLower(name)
+    return n == "content-length" || n == "connection" || n == "transfer-encoding" || n == "trailer"
 }
 
 fn _appendHeader(out: ref string, name: string, value: string) {
@@ -1447,11 +1434,6 @@ fn _appendHeader(out: ref string, name: string, value: string) {
     out += ": "
     out += value
     out += "\r\n"
-}
-
-fn _trimLineEnd(line: string) -> string {
-    if (line.endsWith("\r")) { return line.slice(0, len(line) - 1) }
-    return line
 }
 
 fn _parseStatusCode(raw: string) -> i64 {
@@ -1474,28 +1456,30 @@ fn _hexValue(byte: u8) -> i64 {
     return -1
 }
 
+// The size that starts a chunk: hexadecimal digits, then blanks or extensions
+// (RFC 9112 section 7.1). The extensions mean nothing here, but a character
+// that ends a line for another reader would let it see another body.
 fn _parseChunkSize(line: string) -> i64? {
-    var semi = line.indexOf(";")
-    var raw = line
-    if (semi >= 0) { raw = line.slice(0, semi) }
-    raw = text.trim(raw)
-    if (len(raw) == 0) { return null }
-
+    const bytes = line.bytes()
     var size = 0
-    const bytes = raw.bytes()
-    for (var i = 0; i < len(bytes); i++) {
-        var v = _hexValue(bytes[i])
-        if (v < 0 || size > (9223372036854775807 - v) / 16) { return null }
+    var i = 0
+    for (; i < len(bytes); i++) {
+        const v = _hexValue(bytes[i])
+        if (v < 0) { break }
+        if (size > (9223372036854775807 - v) / 16) { return null }
         size = size * 16 + v
     }
-    return size
+    if (i == 0) { return null }
+    while (i < len(bytes) && (bytes[i] == 32 || bytes[i] == 9)) { i++ }
+    if (i < len(bytes) && bytes[i] != 59) { return null }
+    return _headerValueValid(line) ? size : null
 }
 
 fn _readHeaderLine(line: string, headers: Headers) -> bool {
     var colon = line.indexOf(":")
     if (colon <= 0) { return false }
     var name = line.slice(0, colon)
-    var value = text.trim(line.slice(colon + 1))
+    var value = _trimAscii(line.slice(colon + 1))
     // A folded line starts with a blank, which no field name contains.
     return _tryAddHeader(headers, name, value)
 }
@@ -1504,7 +1488,7 @@ fn _readHeaderLine(line: string, headers: Headers) -> bool {
 fn _readHeaderLines(lines: Array<string>, maxHeaders: i64) -> Headers? {
     var headers = Headers()
     for (var i = 1; i < len(lines); i++) {
-        const line = _trimLineEnd(lines[i])
+        const line = lines[i]
         if (len(line) == 0) { break }
         if ((maxHeaders > 0 && i > maxHeaders) || !_readHeaderLine(line, headers)) { return null }
     }
@@ -1520,13 +1504,13 @@ fn _hostFieldsValid(version: string, headers: Headers) -> bool {
 }
 
 fn _hasHeaderToken(value: string, token: string) -> bool {
-    var needle = text.lower(token)
+    var needle = _asciiLower(token)
     var start = 0
     while (start <= len(value)) {
         var comma = value.indexOf(",", start)
         var end = len(value)
         if (comma >= 0) { end = comma }
-        if (text.lower(text.trim(value.slice(start, end))) == needle) {
+        if (_asciiLower(_trimAscii(value.slice(start, end))) == needle) {
             return true
         }
         if (comma < 0) { break }
@@ -1535,21 +1519,14 @@ fn _hasHeaderToken(value: string, token: string) -> bool {
     return false
 }
 
-fn _teIsSupportedChunked(value: string) -> bool {
-    var trimmed = text.trim(value)
-    if (len(trimmed) == 0) { return false }
-    return trimmed.indexOf(",") < 0 && text.lower(trimmed) == "chunked"
-}
-
-fn _chunkedFramingFrom(headers: Headers) -> bool? {
-    var pairs = headers.entries()
-    var chunked = false
-    for (var i = 0; i < len(pairs); i++) {
-        if (!_headerKeyEquals(pairs[i][0], "Transfer-Encoding")) { continue }
-        if (!_teIsSupportedChunked(pairs[i][1])) { return null }
-        chunked = true
-    }
-    return chunked
+// Whether the fields announce a chunked body, or null for a coding this module
+// does not read. One field names the coding once: a list of codings, also over
+// several fields, ends in a body that is not only chunked, and HTTP/1.0 has no
+// codings at all (RFC 9112 section 6.1).
+fn _chunkedFramingFrom(version: string, headers: Headers) -> bool? {
+    const codings = headers.getAll("Transfer-Encoding")
+    if (len(codings) == 0) { return false }
+    return len(codings) == 1 && version == "HTTP/1.1" && _asciiLower(codings[0]) == "chunked" ? true : null
 }
 
 fn _contentLengthFrom(headers: Headers) -> i64? {
@@ -1558,8 +1535,8 @@ fn _contentLengthFrom(headers: Headers) -> i64? {
     var length = -1
     for (var i = 0; i < len(pairs); i++) {
         if (!_headerKeyEquals(pairs[i][0], "Content-Length")) { continue }
-        var parsed = _parseIntStrict(pairs[i][1], false)
-        if (parsed == null || parsed! < 0) { return null }
+        var parsed = _decimal(pairs[i][1])
+        if (parsed == null) { return null }
         if (found && parsed! != length) { return null }
         found = true
         length = parsed!
@@ -1574,12 +1551,14 @@ fn _byteSlice(raw: string, start: i64, end: i64) -> string? {
 }
 
 // The head that ends at byte `end` of a message, as text, and the byte count
-// itself. A message is framed in bytes; string indexes count characters.
+// itself. A message is framed in bytes; string indexes count characters. Only
+// CR LF ends a line. A reader that also took a lone LF would see other fields
+// than one that does not, so the checks of each line refuse a stray CR or LF.
 fn _headLines(raw: string) -> (Array<string>, i64) {
     const end = _headEnd(raw.bytes(), 0)
     const none: Array<string> = []
     if (end < 0) { return (none, -1) }
-    return (try! _byteSlice(raw, 0, end)!.split("\n"), end)
+    return (try! _byteSlice(raw, 0, end)!.split("\r\n"), end)
 }
 
 fn _responseAllowsBody(status: i64) -> bool {
@@ -1600,26 +1579,25 @@ fn _keepAlive(version: string, headers: Headers) -> bool {
 fn _httpUrlOk(raw: string) -> bool {
     var p = try? parseUrl(raw)
     if (p == null) { return false }
-    var scheme = text.lower(p!.protocol)
-    return (scheme == "http:" || scheme == "https:") && len(p!.hostname) > 0
+    return (p!.protocol == "http:" || p!.protocol == "https:") && len(p!.hostname) > 0
 }
 
 fn _originPort(p: URL) -> i64 {
     if (len(p.port) > 0) {
-        var port = _parseIntStrict(p.port)
+        var port = _decimal(p.port)
         if (port != null) { return port! }
     }
-    if (text.lower(p.protocol) == "https:") { return 443 }
+    if (p.protocol == "https:") { return 443 }
     return 80
 }
 
-// A URL that does not parse shares an origin with nothing.
+// A URL that does not parse shares an origin with nothing. The parser has put
+// the scheme and the host in lower case.
 fn _sameOrigin(a: string, b: string) -> bool {
     var pa = try? parseUrl(a)
     var pb = try? parseUrl(b)
     if (pa == null || pb == null) { return false }
-    return text.lower(pa!.protocol) == text.lower(pb!.protocol) &&
-           text.lower(pa!.hostname) == text.lower(pb!.hostname) &&
+    return pa!.protocol == pb!.protocol && pa!.hostname == pb!.hostname &&
            _originPort(pa!) == _originPort(pb!)
 }
 
@@ -1750,8 +1728,9 @@ export class HttpResponse {
 }
 
 // The fields of a response under construction. A builder owns its collection
-// and never changes one the caller may reuse for another response.
-fn _responseHeaders(headers: Headers?, contentType: string) -> Headers {
+// and never changes one the caller may reuse for another response. A status
+// without content has no type of its own.
+fn _responseHeaders(status: i64, headers: Headers?, contentType: string) -> Headers {
     var out = Headers()
     const given = headers ?? Headers()
     const pairs = given.entries()
@@ -1759,7 +1738,9 @@ fn _responseHeaders(headers: Headers?, contentType: string) -> Headers {
         // The pairs were validated when the caller added them.
         try! out.add(pairs[i][0], pairs[i][1])
     }
-    if (!out.contains("Content-Type")) { try! out.add("Content-Type", contentType) }
+    if (_responseAllowsBody(status) && !out.contains("Content-Type")) {
+        try! out.add("Content-Type", contentType)
+    }
     return out
 }
 
@@ -1772,7 +1753,7 @@ export fn textResponse(
         HttpVersion.Http1,
         status,
         _statusReason(status),
-        _responseHeaders(headers, "text/plain; charset=utf-8"),
+        _responseHeaders(status, headers, "text/plain; charset=utf-8"),
         body.copyBytes()
     )
 }
@@ -1787,7 +1768,7 @@ export fn jsonResponse<T: JSON.Encodable>(
         HttpVersion.Http1,
         status,
         _statusReason(status),
-        _responseHeaders(headers, "application/json; charset=utf-8"),
+        _responseHeaders(status, headers, "application/json; charset=utf-8"),
         body.copyBytes()
     )
 }
@@ -1799,7 +1780,7 @@ export fn json<T: JSON.Encodable>(value: T, status: i64 = 200) throws(JSON.Encod
 // The parts of an http or https URL a request needs; a URL without a scheme is
 // http. Userinfo is refused rather than dropped.
 fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
-    var raw = text.trim(rawUrl)
+    var raw = rawUrl
     if (!_visible(raw)) { return null }
     const schemeEnd = raw.indexOf("://")
     const pathStart = raw.indexOf("/")
@@ -1808,13 +1789,9 @@ fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
     if (parsed == null) { return null }
     const parts = parsed!
 
-    const protocol = text.lower(parts.protocol)
-    const isHttps = protocol == "https:"
-    if (!isHttps && protocol != "http:") { return null }
-    if (parts.origin != parts.protocol + "//" + parts.host || raw.indexOf("@") == raw.indexOf("//") + 2 ||
-        len(parts.username) > 0 || len(parts.password) > 0) {
-        return null
-    }
+    const isHttps = parts.protocol == "https:"
+    if (!isHttps && parts.protocol != "http:") { return null }
+    if (parts.origin != parts.protocol + "//" + parts.host || parts.hasUserinfo) { return null }
 
     var host = parts.hostname
     const literal = host.startsWith("[")
@@ -1823,7 +1800,7 @@ fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
 
     var port = isHttps ? 443 : 80
     if (len(parts.port) > 0) {
-        port = _parseIntStrict(parts.port, false) ?? 0
+        port = _decimal(parts.port) ?? 0
         if (port <= 0) { return null }
     }
     return _HttpRequestUrl(isHttps ? "https" : "http", host, port, parts.pathname + parts.search, isHttps)
@@ -1905,12 +1882,8 @@ fn _byteArrayCrlfIndex(raw: Array<u8>, start: i64) -> i64 {
 // resume at any position from which the empty line has not been seen.
 fn _headEnd(raw: Slice<u8>, start: i64) -> i64 {
     var pos = start
-    while (pos + 1 < len(raw)) {
-        if (pos + 3 < len(raw) && raw[pos] == 13 && raw[pos + 1] == 10 &&
-            raw[pos + 2] == 13 && raw[pos + 3] == 10) {
-            return pos + 4
-        }
-        if (raw[pos] == 10 && raw[pos + 1] == 10) { return pos + 2 }
+    while (pos + 3 < len(raw)) {
+        if (raw[pos] == 13 && raw[pos + 1] == 10 && raw[pos + 2] == 13 && raw[pos + 3] == 10) { return pos + 4 }
         pos = pos + 1
     }
     return -1
@@ -2488,7 +2461,7 @@ export fn parseRequestHead(raw: string, maxHeaders: i64 = 100) -> RequestHead? {
     const (lines, end) = _headLines(raw)
     if (len(lines) == 0) { return null }
 
-    var requestLine = _trimLineEnd(lines[0])
+    const requestLine = lines[0]
     var firstSpace = requestLine.indexOf(" ")
     if (firstSpace <= 0) { return null }
     var rest = requestLine.slice(firstSpace + 1)
@@ -2496,9 +2469,9 @@ export fn parseRequestHead(raw: string, maxHeaders: i64 = 100) -> RequestHead? {
     if (secondSpace <= 0) { return null }
 
     var method = _requestMethod(requestLine.slice(0, firstSpace))
-    var requestTarget = _requestTarget(rest.slice(0, secondSpace))
+    var requestTarget = rest.slice(0, secondSpace)
     var version = rest.slice(secondSpace + 1)
-    if (method == null || requestTarget == null) { return null }
+    if (method == null || !_visible(requestTarget)) { return null }
     if (version != "HTTP/1.0" && version != "HTTP/1.1") { return null }
 
     const headers = _readHeaderLines(lines, maxHeaders)
@@ -2506,12 +2479,12 @@ export fn parseRequestHead(raw: string, maxHeaders: i64 = 100) -> RequestHead? {
 
     var contentLength = _contentLengthFrom(headers!)
     if (contentLength == null) { return null }
-    var chunked = _chunkedFramingFrom(headers!)
+    var chunked = _chunkedFramingFrom(version, headers!)
     if (chunked == null || (chunked! && contentLength! >= 0)) { return null }
     if (!_hostFieldsValid(version, headers!)) { return null }
     return RequestHead(
         method!,
-        requestTarget!,
+        requestTarget,
         version,
         headers!,
         end,
@@ -2619,7 +2592,7 @@ export fn parseResponseHead(raw: string, maxHeaders: i64 = 100) -> ResponseHead?
     const (lines, end) = _headLines(raw)
     if (len(lines) == 0) { return null }
 
-    var statusLine = _trimLineEnd(lines[0])
+    const statusLine = lines[0]
     var firstSpace = statusLine.indexOf(" ")
     if (firstSpace < 0) { return null }
     var version = statusLine.slice(0, firstSpace)
@@ -2631,8 +2604,9 @@ export fn parseResponseHead(raw: string, maxHeaders: i64 = 100) -> ResponseHead?
     var reason = ""
     if (secondSpace >= 0) {
         statusRaw = rest.slice(0, secondSpace)
-        reason = text.trim(rest.slice(secondSpace + 1))
+        reason = _trimAscii(rest.slice(secondSpace + 1))
     }
+    if (!_headerValueValid(reason)) { return null }
     var status = _parseStatusCode(statusRaw)
     if (status < 100 || status > 999) { return null }
 
@@ -2641,7 +2615,7 @@ export fn parseResponseHead(raw: string, maxHeaders: i64 = 100) -> ResponseHead?
 
     var contentLength = _contentLengthFrom(headers!)
     if (contentLength == null) { return null }
-    var chunked = _chunkedFramingFrom(headers!)
+    var chunked = _chunkedFramingFrom(version, headers!)
     if (chunked == null || (chunked! && contentLength! >= 0)) { return null }
     return ResponseHead(
         version,
@@ -2663,7 +2637,7 @@ export fn isRedirectStatus(status: i64) -> bool {
 
 // redirectTarget - Resolve a Location value against the current URL.
 export fn redirectTarget(currentUrl: string, location: string) -> string? {
-    var loc = text.trim(location)
+    const loc = _trimAscii(location)
     if (len(loc) == 0 || !_headerValueValid(loc)) { return null }
     if (!_httpUrlOk(currentUrl)) { return null }
     var resolved = try? resolveUrl(currentUrl, loc)
@@ -2744,9 +2718,8 @@ export fn requestText(
     }
 
     if (!hasHost) {
-        var h = _hostHeaderValue(host)
-        if (h == null) { return null }
-        _appendHeader(ref out, "Host", h!)
+        if (len(host) == 0 || !_hostValid(host)) { return null }
+        _appendHeader(ref out, "Host", host)
     }
     if (!hasUserAgent) { _appendHeader(ref out, "User-Agent", "xray-http/1.0") }
     if (!hasAccept) { _appendHeader(ref out, "Accept", "*/*") }
@@ -2867,6 +2840,7 @@ fn _staticErrorResponse() -> _StaticResponse {
 }
 
 fn _prepareTextResponse(status: i64, body: string, contentType: string, headers: Headers?) -> _StaticResponse? {
+    if (status < 100 || status > 999) { return null }
     var ct = contentType
     if (len(ct) == 0) { ct = "text/plain; charset=utf-8" }
     if (!_headerValueValid(ct)) { return null }
@@ -2877,9 +2851,7 @@ fn _prepareTextResponse(status: i64, body: string, contentType: string, headers:
         for (var i = 0; i < len(pairs); i++) {
             var name = pairs[i][0]
             var value = pairs[i][1]
-            if (_reservedResponseHeader(name)) {
-                return null
-            }
+            if (_framingHeader(name) || _headerKeyEquals(name, "Content-Type")) { return null }
             custom.push((name, value))
         }
     }
