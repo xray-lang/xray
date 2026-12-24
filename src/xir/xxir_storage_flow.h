@@ -38,6 +38,9 @@ typedef struct XirStorageCrossFlow {
     /* UINT32_MAX denotes an ordinary relation. Other values index applications. */
     uint32_t application;
     XirStorageFlowBank bank;
+    /* A callee left the source behind its `ref` formal, where every write was
+     * checked to be storable. */
+    bool storable;
 } XirStorageCrossFlow;
 
 typedef struct XirStorageBinding {

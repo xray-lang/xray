@@ -1026,10 +1026,8 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     if (nested) return lower_receive_array_collection(c, nested);
     XrXirType map_item = xir_json_scalar_map_array_element(c->source->types, type);
     if (map_item) return lower_receive_array_collection(c, map_item);
-    if (xr_xir_type_is_cell(c->source->types, type)) {
-        XrXirType contents = xr_xir_cell_element(c->source->types, type);
-        if (!xr_xir_type_is_callable(c->source->types, contents)) return lower_receive_cell(c, contents);
-    }
+    if (xr_xir_type_is_cell(c->source->types, type))
+        return lower_receive_cell(c, xr_xir_cell_element(c->source->types, type));
     XrXirType map_row = lower_record_map_row(c, type);
     if (map_row != XR_XIR_UNIT) {
         c->maps = true;

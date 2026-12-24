@@ -89,7 +89,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
         for (uint32_t e = 0; e < function.flow_count; ++e) {
             XrXirValueFlow flow = function.flows[e];
             uint32_t target = next.offsets[f] + flow.target;
-            next.edges[next.count] = (EffectCheckOriginEdge){f, flow.source, UINT32_MAX, next.heads[target], false, false, false};
+            next.edges[next.count] = (EffectCheckOriginEdge){f, flow.source, UINT32_MAX, next.heads[target], false, false, false, false};
             next.heads[target] = next.count++;
         }
     }
@@ -109,7 +109,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
         }
         uint32_t target = next.offsets[flow.target_function] + flow.target;
         next.edges[next.count] = (EffectCheckOriginEdge){flow.source_function, flow.source,
-            flow.application, next.heads[target], false, false, false};
+            flow.application, next.heads[target], false, false, false, flow.storable};
         next.heads[target] = next.count++;
     }
     for (uint32_t i = 0; i < view->input_count; ++i) {
@@ -123,7 +123,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
         }
         uint32_t target = next.offsets[input.function] + input.value;
         next.edges[next.count] = (EffectCheckOriginEdge){input.function, input.handle,
-            UINT32_MAX, next.heads[target], true, false, false};
+            UINT32_MAX, next.heads[target], true, false, false, false};
         next.heads[target] = next.count++;
     }
     for (uint32_t u = 0; u < view->unknown_count; ++u) {
@@ -139,7 +139,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
          * Later opaque writes have different version nodes and remain opaque. */
         if (unknown.application == UINT32_MAX && next.heads[target] != UINT32_MAX &&
             next.edges[next.heads[target]].parameter_contents) continue;
-        next.edges[next.count] = (EffectCheckOriginEdge){UINT32_MAX, 0, unknown.application, next.heads[target], false, false, false};
+        next.edges[next.count] = (EffectCheckOriginEdge){UINT32_MAX, 0, unknown.application, next.heads[target], false, false, false, false};
         next.heads[target] = next.count++;
     }
     for (uint32_t b = 0; b < view->bottom_count; ++b) {
@@ -148,7 +148,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
             bottom.value < view->functions[bottom.function].physical_values ||
             bottom.value >= view->functions[bottom.function].value_count) {status=XR_XIR_BAD_STRUCTURE;goto done;}
         uint32_t target = next.offsets[bottom.function] + bottom.value;
-        next.edges[next.count] = (EffectCheckOriginEdge){UINT32_MAX,0,UINT32_MAX,next.heads[target],false,false,true};
+        next.edges[next.count] = (EffectCheckOriginEdge){UINT32_MAX,0,UINT32_MAX,next.heads[target],false,false,true,false};
         next.heads[target] = next.count++;
     }
     if (results) status = execution_result_edges(memory,roots,view,&next);
@@ -538,7 +538,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                 }
                 uint32_t source_function = !edge.result && edge.function == function.declaration ? origin.function : edge.function;
                 execution_origin_push(&walk, (ExecutionOrigin){source_function, edge.value,
-                    next_environment, edge.result, origin.entry_context, origin.storable});
+                    next_environment, edge.result, origin.entry_context, origin.storable || (edge.storable && observe_storable)});
                 predecessor = true;
             }
         }

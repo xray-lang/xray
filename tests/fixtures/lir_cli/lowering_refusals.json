@@ -40,13 +40,13 @@
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_function_alias": {
-    "diagnostic": ":3:19: function parameter type is not supported by LIR lowering yet",
+    "diagnostic": ":3:19: captured binding without a reference carrier is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_function_alias.xr",
     "origin": "entry"
   },
-  "test_lir_cli_array_native/reject_function_ref": {
-    "diagnostic": ":1:4: function parameter type is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_function_ref.xr",
+  "test_lir_cli_array_native/reject_lent_captured_function": {
+    "diagnostic": ":5:18: captured binding without a reference carrier is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_lent_captured_function.xr",
     "origin": "entry"
   },
   "test_lir_cli_array_native/reject_mutual_array_sum": {
