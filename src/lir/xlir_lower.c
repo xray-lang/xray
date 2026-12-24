@@ -245,11 +245,11 @@ typedef struct LowerUnwind {
 
 /* The start of a path: a state, what a reference names, or a field of OBJECT.
  * Taking the owner leaves an empty one behind the reference or in the field.
- * The object is OWNED when only the path reads it, and LENT while a Cell keeps
- * it through a call with several ways out. */
+ * The object is LENT when a Cell keeps it through a call with several ways
+ * out. The path then owns the object that the Cell gives back. */
 typedef struct LowerPathRoot {
     XrLirValue *state, reference, object;
-    bool owned, lent;
+    bool lent;
 } LowerPathRoot;
 
 typedef struct LowerFunction {

@@ -11,7 +11,7 @@
 static bool source_iteration_receiver(SourceContext *ctx,SourceNode *node,SourceValue *receiver) {
     SourceNode *collection=source_for_in_stmt_form(ctx, node).collection;
     SourceName *binding=source_ref_binding(ctx,collection);
-    if(binding) {
+    if(binding||source_path_object(ctx,collection)) {
         XrXirType type;
         if(!source_path_type(ctx,collection,&type)) return false;
         SourceName *method=source_method_find(ctx,type,"iterator");

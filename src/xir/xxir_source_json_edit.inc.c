@@ -16,7 +16,7 @@ static bool source_json_edit_capture_member(SourceContext *ctx, SourceNode *site
         SourceNode *steps[128];
         uint32_t count;
         SourceName *root;
-        if (!source_path_nodes(ctx, receiver, steps, &count, &root)) return false;
+        if (!source_path_nodes(ctx, receiver, NULL, steps, &count, &root)) return false;
         if (!root || (root->kind != SOURCE_LOCAL && root->kind != SOURCE_SLOT))
             return source_fail(ctx, site, XR_XIR_UNSUPPORTED, "nested JSON record edits require a struct binding");
         receiver_type = source_read_type(ctx, receiver, root);

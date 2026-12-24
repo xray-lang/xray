@@ -59,7 +59,9 @@
     "stderr": ""
   },
   "nested_class_immutable_parent": {
-    "source_error": ":12:11: error: E0377: field access is not permitted"
+    "exit": 0,
+    "stdout": "[\"added\"]\n",
+    "stderr": ""
   },
   "nested_class_cross_task": {
     "source_error": ":17:11: error: E0358: the Task argument `state` must be Sendable: class `State` does not implement Sendable"

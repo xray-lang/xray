@@ -41,16 +41,24 @@ static void place_receivers(void) {
     XrXirTypedPlaceInput input={.types=&types,.scope=scope,.origin={.function=0},.root=binding,
         .kind=XR_XIR_TYPED_PLACE_ROOT,.type=XR_XIR_I64};XrXirTypedPlaceAction place={0};
     CHECK(xr_xir_typed_body_place(body,&input,NULL,&place,NULL)==XR_XIR_BAD_TYPE&&!place.use.owner);
-    input.type=object;input.scope=sibling;
+    input.type=nullable;input.scope=sibling;
     CHECK(xr_xir_typed_body_place(body,&input,NULL,&place,NULL)==XR_XIR_BAD_STRUCTURE);
     input.scope=foreign;input.origin.function=1;
     CHECK(xr_xir_typed_body_place(body,&input,NULL,&place,NULL)==XR_XIR_BAD_STRUCTURE);
     input.scope=scope;input.origin.function=0;
-    CHECK(xr_xir_typed_body_place(body,&input,NULL,&place,NULL)==XR_XIR_OK&&place.object_root);
+    CHECK(xr_xir_typed_body_place(body,&input,NULL,&place,NULL)==XR_XIR_BAD_TYPE&&!place.use.owner);
+    /* An object that was read starts a path, whatever it was read from. */
+    XrXirTypedPlaceInput read={.types=&types,.scope=scope,.origin={.function=0},
+        .kind=XR_XIR_TYPED_PLACE_OBJECT,.type=nullable,.base=50};
+    CHECK(xr_xir_typed_body_place(body,&read,NULL,&place,NULL)==XR_XIR_BAD_STRUCTURE&&!place.use.owner);
+    read.type=object;
+    CHECK(xr_xir_typed_body_place(body,&read,NULL,&place,NULL)==XR_XIR_OK&&place.object_root);
     CHECK(xr_xir_typed_body_consume(body,place.use,&consumed)==XR_XIR_OK&&consumed.operation==XR_XIR_OBJECT_PLACE);
     CHECK(xr_xir_typed_body_emit(body,place.use,object,51)==XR_XIR_OK);
-    CHECK(xr_xir_typed_body_project(body,place.use,&(XrXirTypedBodyProjection){.function=0,.type=object,
-        .operation=XR_XIR_OBJECT_PLACE,.has_instruction=true,.has_value=true,.value=51,.source_value=51},NULL,NULL)==XR_XIR_OK);
+    XrXirTypedBodyProjection started={.function=0,.type=object,.operation=XR_XIR_OBJECT_PLACE,
+        .source_operands={49,0},.has_instruction=true,.has_value=true,.value=51,.source_value=51};
+    CHECK(xr_xir_typed_body_project(body,place.use,&started,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
+    started.source_operands[0]=50;CHECK(xr_xir_typed_body_project(body,place.use,&started,NULL,NULL)==XR_XIR_OK);
     XrXirTypedPlaceInput field={.types=&types,.scope=scope,.origin={.function=0},.kind=XR_XIR_TYPED_PLACE_FIELD,
         .parent=place.place,.field=0,.access=1,.type=XR_XIR_STRING};XrXirTypedPlaceAction selected={0};
     CHECK(xr_xir_typed_body_place(body,&field,NULL,&selected,NULL)==XR_XIR_BAD_TYPE&&!selected.use.owner);

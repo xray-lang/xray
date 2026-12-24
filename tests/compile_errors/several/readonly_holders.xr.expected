@@ -1,0 +1,11 @@
+--> 18:20 E0353
+only a `var`, or a field or element of one, can be changed here
+
+--> 19:29 E0356
+a ref argument must be a `var`, or a field or element of one
+
+--> 20:13 E0377
+field access is not permitted
+
+--> 21:5 E0353
+only a `var`, or a field or element of one, can be changed here

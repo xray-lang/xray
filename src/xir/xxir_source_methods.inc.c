@@ -257,7 +257,7 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
 /* A direct ref receiver uses the same actual owner/path capability as ref
  * arguments. Bound borrowed function captures remain independently closed. */
 static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver) {
-    if (!source_ref_binding(ctx,object))
+    if (!source_path_object(ctx,object) && !source_ref_binding(ctx,object))
         return source_fail(ctx,object,XR_XIR_BAD_TYPE,"E0353: only a `var`, or a field or element of one, can be changed here");
     return source_reference_place(ctx,object,true,receiver);
 }

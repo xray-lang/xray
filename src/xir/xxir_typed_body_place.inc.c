@@ -29,17 +29,16 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
         bool slot=decl.storage==XR_XIR_TYPED_BODY_SLOT;
         action->operation=slot?XR_XIR_SLOT_PLACE:XR_XIR_INVALID;action->immediate=slot?action->location:0;return XR_XIR_OK;
     }
-    bool object=stored&&xr_xir_type_is_class(body->types,input->type);
     if(input->reference&&(input->type!=decl.logical||decl.construction||!stored||
         (!xr_xir_type_is_struct(body->types,input->type)&&!xr_xir_type_is_array(body->types,input->type)&&
-        !xr_xir_type_is_map(body->types,input->type)&&!xr_xir_type_is_nullable(body->types,input->type)&&!object)))
+        !xr_xir_type_is_map(body->types,input->type)&&!xr_xir_type_is_nullable(body->types,input->type))))
         return body_place_failure(input,reason,"E0356: only a variable, or a field or element of one, can be passed by ref");
     const XrXirType present=xr_xir_type_is_nullable(body->types,input->type)?xr_xir_nullable_element(body->types,input->type):XR_XIR_UNIT;
     if(stored&&!decl.rebindable&&xr_xir_type_is_class(body->types,present))return body_place_failure(input,reason,XR_XIR_MAY_BE_NULL);
-    if(!stored||(!decl.rebindable&&!object))return body_place_failure(input,reason,"E0353: only a `var`, or a field or element of one, can be changed here");
-    if(object&&decl.construction)return body_place_failure(input,reason,"a constructor cannot change a part of a field in place yet; build the value first and assign it");
-    row->root=input->root;row->type=input->type;row->object_root=object;row->reference=input->reference;row->writable=true;
-    action->type=row->type;action->object_root=object;action->operation=object?XR_XIR_OBJECT_PLACE:XR_XIR_INVALID;
+    if(!stored||!decl.rebindable||decl.construction)
+        return body_place_failure(input,reason,"E0353: only a `var`, or a field or element of one, can be changed here");
+    row->root=input->root;row->type=input->type;row->writable=true;
+    action->type=row->type;action->operation=XR_XIR_INVALID;
     return XR_XIR_OK;
 }
 static XrXirStatus body_place_field(XrXirTypedBody *body,const XrXirTypedPlaceInput *input,HirBodyPlace *row,
@@ -65,8 +64,6 @@ static XrXirStatus body_place_field(XrXirTypedBody *body,const XrXirTypedPlaceIn
     if((!own&&(field.flags&(XR_XIR_FIELD_PRIVATE|XR_XIR_FIELD_PROTECTED)))||
         ((input->access==1||input->access==3)&&!(field.flags&XR_XIR_FIELD_MUTABLE))||(input->access==2&&!own))
         return body_place_failure(input,reason,"E0377: field access is not permitted");
-    if(row->reference&&!xr_xir_type_is_struct(body->types,row->type)&&!(row->object_root&&!row->depth))
-        return body_place_failure(input,reason,"a ref cannot reach through a class object");
     row->has_field=true;row->field_mutable=(field.flags&XR_XIR_FIELD_MUTABLE)!=0;row->initializing=input->access==2&&own;
     action->declared=field.type;action->field=input->field;action->immediate=input->field;action->location=row->value;action->type=input->type;
     action->operation=XR_XIR_FIELD_PLACE;row->type=input->type;row->field=input->field;return XR_XIR_OK;
@@ -108,9 +105,10 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
     case XR_XIR_TYPED_PLACE_TEMPORARY:
         if(!xr_xir_type_is_class(body->types,input->type))return body_place_failure(input,reason,"temporary member mutation requires a class identity");
         row.object_root=true;row.writable=true;row.value=input->base;action.object_root=true;break;
+    case XR_XIR_TYPED_PLACE_OBJECT:
+        if(!xr_xir_type_is_class(body->types,input->type))return XR_XIR_BAD_STRUCTURE;
+        row.object_root=true;row.writable=true;action.operation=XR_XIR_OBJECT_PLACE;break;
     case XR_XIR_TYPED_PLACE_FIELD_BASE:
-        if(row.reference&&!xr_xir_type_is_struct(body->types,row.type)&&!(row.object_root&&!row.depth))
-            return body_place_failure(input,reason,"a ref cannot reach through a class object");
         action.type=row.type;break;
     case XR_XIR_TYPED_PLACE_FIELD:case XR_XIR_TYPED_PLACE_SELECT:case XR_XIR_TYPED_PLACE_RESOLVED_FIELD:case XR_XIR_TYPED_PLACE_MEMBER:case XR_XIR_TYPED_PLACE_CONSTRUCTOR:
         if(input->kind==XR_XIR_TYPED_PLACE_SELECT||input->kind==XR_XIR_TYPED_PLACE_RESOLVED_FIELD||input->kind==XR_XIR_TYPED_PLACE_CONSTRUCTOR)row.type=input->value;
@@ -118,7 +116,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         if(status==XR_XIR_OK&&(input->kind==XR_XIR_TYPED_PLACE_SELECT||input->kind==XR_XIR_TYPED_PLACE_RESOLVED_FIELD))action.operation=XR_XIR_INVALID;
         if(status==XR_XIR_OK&&(input->kind==XR_XIR_TYPED_PLACE_MEMBER||input->kind==XR_XIR_TYPED_PLACE_CONSTRUCTOR)) {
             row.identity=input->kind==XR_XIR_TYPED_PLACE_MEMBER;row.constructor=input->kind==XR_XIR_TYPED_PLACE_CONSTRUCTOR;
-            row.writable=true;row.reference=input->reference;action.operation=XR_XIR_INVALID;
+            row.writable=true;action.operation=XR_XIR_INVALID;
         }
         break;
     case XR_XIR_TYPED_PLACE_UNWRAP:
@@ -196,12 +194,11 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         record->expected_arguments[0]=parent_value;record->expected_arguments[1]=input->selector;
         record->expected_arguments[2]=input->value_id;
     }
-    if((input->parent.owner||input->kind==XR_XIR_TYPED_PLACE_INDEX_READ)&&record->required_instruction&&!record->index_group) {
+    if((input->parent.owner||input->kind==XR_XIR_TYPED_PLACE_OBJECT||input->kind==XR_XIR_TYPED_PLACE_INDEX_READ)&&record->required_instruction&&!record->index_group) {
         record->has_operand=true;record->source_operand=parent_value;
     }
     record->has_selector=input->kind==XR_XIR_TYPED_PLACE_INDEX||input->kind==XR_XIR_TYPED_PLACE_INDEX_READ;record->selector=input->selector;
     record->has_field=input->kind==XR_XIR_TYPED_PLACE_FIELD||((input->kind==XR_XIR_TYPED_PLACE_READ||input->kind==XR_XIR_TYPED_PLACE_WRITE)&&row.identity);record->field=(input->kind==XR_XIR_TYPED_PLACE_READ||input->kind==XR_XIR_TYPED_PLACE_WRITE)?row.field:input->field;
-    row.depth+=input->parent.owner?1u:0u;
     ((HirBodyPlace *)body->places.items)[body->places.count]=row;
     action.place=(XrXirTypedBodyPlace){body,body->places.count++};
     if (record->required_instruction || root)

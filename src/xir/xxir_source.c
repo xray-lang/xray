@@ -1292,7 +1292,6 @@ static bool source_leave(SourceContext *ctx, uint32_t target, uint32_t frontier)
     if (body->frontier != frontier) body->recipes[body->count - 1].leave = frontier + 1;
     return true;
 }
-static bool source_path_root_type(SourceContext *ctx, SourceNode *node, const SourceName *root, XrXirType *type);
 #include "xxir_source_typed_body.inc.c"
 #include "xxir_source_collection_construct.inc.c"
 #include "xxir_source_borrow_call.inc.c"
@@ -1318,6 +1317,7 @@ static bool source_expression_in(SourceContext *ctx, SourceExpression *self, Sou
 static bool source_expression_value(SourceContext *ctx, SourceExpression *self, SourceExpectedType context, SourceValue *value);
 static bool source_expression_convert(SourceContext *ctx, SourceNode *node, SourceExpectedType context, SourceValue *value);
 static bool source_known_type(SourceContext *ctx, const SourceNode *node, SourceExpectedType *output);
+static SourceNode *source_path_object(SourceContext *ctx, SourceNode *node);
 static bool source_context_or_known(SourceContext *ctx, const SourceNode *node, SourceExpectedType *context);
 static bool source_thread_member(SourceContext *, SourceNode *, SourceValue, bool, SourceValue *);
 static bool source_function_generates(SourceContext *ctx, uint32_t index);
@@ -1613,7 +1613,7 @@ static bool source_literal_append(SourceContext *ctx, SourceNode *node, const ch
 #include "xxir_source_scalar_methods.inc.c"
 static SourceName *source_constructor_receiver(SourceContext *ctx, SourceNode *node);
 static bool source_constructor_field(SourceContext *ctx, SourceNode *node, const char *name, SourceValue *value, SourceNode *incoming);
-static bool source_constructor_place(SourceContext *ctx, SourceNode *node, XrXirType receiver, bool reference, SourceValue *place);
+static bool source_constructor_place(SourceContext *ctx, SourceNode *node, XrXirType receiver, SourceValue *place);
 #include "xxir_source_nominal_contract.inc.c"
 #include "xxir_source_struct.inc.c"
 #include "xxir_source_path_prelude.inc.c"

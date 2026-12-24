@@ -98,12 +98,6 @@ static bool lower_path(const Lower *c, const XrXirFunction *f, uint32_t place, L
     return path->depth;
 }
 
-/* The binding PLACE as a path without a step. */
-static bool lower_path_whole(const Lower *c, const XrXirFunction *f, uint32_t place, LowerPath *path) {
-    *path = (LowerPath){.root=place};
-    return xr_xir_is_root(c->source->types, f, place);
-}
-
 /* The state of the binding that PATH starts at, or UINT32_MAX. */
 static uint32_t lower_path_cell(const LowerFunction *f, const LowerPath *path) {
     return path->field ? UINT32_MAX : f->cell_for[path->root];
@@ -188,15 +182,6 @@ static void lower_part_cells(LowerFunction *f, const XrXirInstruction *op) {
     }
 }
 
-/* The object or reference that PATH starts at, or the PLACE to read it from. */
-static bool lower_path_object_value(const Lower *c, const XrXirFunction *f, const LowerPath *path, uint32_t *place) {
-    uint32_t base = path->field->args[0];
-    const XrXirInstruction *made = lower_place_definition(f, base);
-    bool value = made && made->op == XR_XIR_OBJECT_PLACE;
-    *place = value ? made->args[0] : base;
-    return value || lower_path_class(c, f, path->field) == XR_XIR_NEVER;
-}
-
 /* An operation on a part reads the binding around it, even when the binding
  * dies right behind the operation. */
 static void lower_path_liveness(LowerFunction *f, uint32_t b, const XrXirInstruction *op) {
@@ -211,11 +196,6 @@ static void lower_path_liveness(LowerFunction *f, uint32_t b, const XrXirInstruc
         if (part == UINT32_MAX || !lower_path(c, source, part, &path)) continue;
         if (!whole) define[f->cell_for[part]] = 1;
         bool edits = whole ? op->op == XR_XIR_PLACE_WRITE : lower_edits_part(op);
-        /* The binding that an object is read from stays as it is. */
-        while (path.field && !lower_path_object_value(c, source, &path, &part)) {
-            edits = false;
-            if (!lower_path(c, source, part, &path)) path = (LowerPath){.root=part};
-        }
         uint32_t root = lower_path_cell(f, &path);
         if (root == UINT32_MAX) continue;
         if (!define[root]) use[root] = 1;
@@ -338,12 +318,9 @@ static bool lower_path_object(LowerFunction *f, XrLirBlock block, const LowerPat
     access.operand_count = 2;
     return lower_path_effect(f->owner, block, access);
 }
-/* Ends a path that starts at an object which only the path read. */
+/* Ends a path that starts at an object which a Cell gave back. */
 static bool lower_path_root_end(LowerFunction *f, XrLirBlock block, LowerPathRoot *place) {
-    if (place->owned && place->object.id && !lower_block_drop(f, block, &place->object)) return false;
-    place->object = (XrLirValue){0};
-    place->owned = false;
-    return true;
+    return !place->lent || lower_block_drop(f, block, &place->object);
 }
 static bool lower_path_root_read(LowerFunction *f, XrLirBlock block, const LowerPath *path, LowerPathRoot *place,
     XrLirValue *owner) {
@@ -442,18 +419,14 @@ static bool lower_path_exchange(LowerFunction *f, XrLirBlock block, const LowerP
     return false;
 }
 
-/* Finds the start of PATH. The object of a field is a value, or is read out of
- * its own place once. */
-static bool lower_path_read(LowerFunction *, uint32_t, const LowerPath *, XrLirValue *);
-static bool lower_path_start(LowerFunction *f, uint32_t b, const LowerPath *path, LowerPathRoot *place) {
-    uint32_t cell = lower_path_cell(f, path), base = 0;
+/* Finds the start of PATH. A field belongs to an object that was read, or to
+ * the record that a parameter refers to. */
+static bool lower_path_start(LowerFunction *f, const LowerPath *path, LowerPathRoot *place) {
+    uint32_t cell = lower_path_cell(f, path);
     *place = (LowerPathRoot){.state=cell == UINT32_MAX ? NULL : &f->current[cell]};
     if (!path->field) return true;
-    if (lower_path_object_value(f->owner, f->source, path, &base)) return lower_value(f, base, &place->object);
-    LowerPath outer;
-    place->owned = true;
-    return (lower_path(f->owner, f->source, base, &outer) || lower_path_whole(f->owner, f->source, base, &outer)) &&
-        lower_path_read(f, b, &outer, &place->object);
+    const XrXirInstruction *made = lower_place_definition(f->source, path->field->args[0]);
+    return lower_value(f, made ? made->args[0] : path->field->args[0], &place->object);
 }
 
 /* Reads the part at the end of PATH from PLACE and leaves the binding alone. */
@@ -483,8 +456,7 @@ static bool lower_path_peek(LowerFunction *f, uint32_t b, const LowerPath *path,
 }
 static bool lower_path_read(LowerFunction *f, uint32_t b, const LowerPath *path, XrLirValue *output) {
     LowerPathRoot place;
-    return lower_path_start(f, b, path, &place) && lower_path_peek(f, b, path, &place, output) &&
-        lower_path_root_end(f, f->blocks[b], &place);
+    return lower_path_start(f, path, &place) && lower_path_peek(f, b, path, &place, output);
 }
 
 /* Names a part, reads it whole or replaces it whole. */
@@ -503,8 +475,8 @@ static bool lower_path_instruction(LowerFunction *f, uint32_t b, uint32_t i, boo
     if (op->op == XR_XIR_PLACE_READ) return lower_path_read(f, b, &path, &f->values[source->parameter_count + i]);
     XrLirValue value = {0};
     LowerPathRoot place;
-    return lower_value(f, op->args[1], &value) && lower_path_start(f, b, &path, &place) &&
-        lower_path_exchange(f, f->blocks[b], &path, place, NULL, &value) && lower_path_root_end(f, f->blocks[b], &place);
+    return lower_value(f, op->args[1], &value) && lower_path_start(f, &path, &place) &&
+        lower_path_exchange(f, f->blocks[b], &path, place, NULL, &value);
 }
 
 /* The binding stays apart while an operation of its own edits one part. */
@@ -531,12 +503,12 @@ static void lower_parts_forward(LowerFunction *f, const LowerGuardOwners *owners
 static bool lower_host_lend(LowerFunction *f, uint32_t b, const XrXirInstruction *op, const LowerPath *path,
     LowerPathRoot *place) {
     Lower *c = f->owner;
-    if (!place->object.id || (!place->owned && lower_unowned_value(f, place->object)) ||
+    if (!place->object.id || lower_unowned_value(f, place->object) ||
         !(op->op == XR_XIR_INVOKE || op->op == XR_XIR_INVOKE_INDIRECT || lower_unwinds(c, f->source, op))) return true;
     XrLirValue cell = {0};
     XrLirInstruction make = {.op=XR_LIR_CELL_NEW, .type=lower_cell_type(c, lower_path_class(c, f->source, path->field)),
         .operands=&place->object, .operand_count=1};
-    if (!lower_path_value(c, f->blocks[b], make, &cell) || !lower_path_root_end(f, f->blocks[b], place)) return false;
+    if (!lower_path_value(c, f->blocks[b], make, &cell)) return false;
     *place = (LowerPathRoot){.object=cell, .lent=true};
     return true;
 }
@@ -547,7 +519,6 @@ static bool lower_host_return(LowerFunction *f, XrLirBlock block, const LowerPat
     if (!place->lent) return true;
     XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=lower_type(f->owner, lower_path_class(f->owner, f->source, path->field)),
         .operands=&f->hosts[cell].object, .operand_count=1};
-    *place = (LowerPathRoot){.owned=true};
     return lower_path_value(f->owner, block, take, &place->object);
 }
 
@@ -566,7 +537,7 @@ static bool lower_parts_open(LowerFunction *f, uint32_t b, const XrXirInstructio
             continue;
         }
         LowerPathRoot place;
-        bool good = lower_path_start(f, b, &path, &place);
+        bool good = lower_path_start(f, &path, &place);
         if (good && lower_edits_apart(f, op)) {
             XR_CHECK(!f->way, "an operation edits one part");
             f->way = lower_alloc(c, 1, sizeof(*f->way));
