@@ -1,0 +1,39 @@
+// A tuple with a function and a nullable function are lent to a callee that
+// replaces them. A function that was read before keeps what it captured.
+
+fn scaled(k: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 { return x * k }
+}
+
+fn replace(pair: ref (fn(i64) -> i64, i64), k: i64) {
+    pair = (scaled(k), k)
+}
+
+fn choose(run: ref (fn(i64) -> i64)?, k: i64) {
+    if (k > 0) { run = scaled(k) } else { run = null }
+}
+
+fn tuples() {
+    var pair = (scaled(1), 1)
+    replace(ref pair, 5)
+    const (first, factor) = pair
+    print(first(2), factor)
+    for (i in 1..4) {
+        replace(ref pair, i)
+        const (next, n) = pair
+        print(next(10), n, first(2))
+    }
+}
+
+fn nullables() {
+    var run: (fn(i64) -> i64)? = null
+    choose(ref run, 6)
+    const chosen = run
+    if (chosen != null) { print(chosen(2)) }
+    choose(ref run, 0)
+    print(run == null)
+    if (chosen != null) { print(chosen(3)) }
+}
+
+tuples()
+nullables()
