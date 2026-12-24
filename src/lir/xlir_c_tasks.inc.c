@@ -341,7 +341,7 @@ static bool c_step_invoke_callee(const LirC *c, uint32_t callee) {
     const XrLirFunctionData *f = &c->request->module->functions[callee - 1];
     if (c_typed_class_step(c, callee) || c_typed_pair_step(c,callee) || c_direct_payload_error_step(c, callee)) return true;
     return xr_lir_fieldless_error(c->request->module, f->error, NULL) &&
-        (f->result == XR_LIR_UNIT || f->result == XR_LIR_I64 || f->result == XR_LIR_U64 ||
+        (f->result == XR_LIR_UNIT || xr_lir_word_scalar(f->result) ||
             xr_lir_nullable_array_element(c->request->module, f->result) == XR_LIR_U8);
 }
 
@@ -457,12 +457,12 @@ static void c_task_calls(LirC *c) {
                             !target->closure.capture_count && !target->consumed_parameter_count &&
                             target->parameter_types[0] == XR_LIR_STRING &&
                             c_callable_type(c, target->closure.callable, &signature) && c_string_step_signature(signature);
-                        if (target->error || (!class_result && !string_step && target->result != XR_LIR_I1 &&
-                            target->result != XR_LIR_I64 && target->result != XR_LIR_U64 && target->result != XR_LIR_UNIT)) {
+                        if (target->error || (!class_result && !string_step && !xr_lir_word_scalar(target->result) &&
+                            target->result != XR_LIR_UNIT)) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
                         }
                         for (uint32_t p = 0; p < argument_count; ++p)
-                            if (!string_step && target->parameter_types[p] != XR_LIR_I64 && target->parameter_types[p] != XR_LIR_U64 &&
+                            if (!string_step && !xr_lir_word_scalar(target->parameter_types[p]) &&
                                 !((class_ref || class_result) && p == target->closure.capture_count)) {
                                 c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires scalar captures and parameters"); return;
                             }
@@ -1085,7 +1085,7 @@ static void c_task_frame(LirC *c) {
         !(c->seen[c->function.id - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER));
     bool direct_read = c_direct_read_step(c, c->function.id);
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (f->parameter_types[p] != XR_LIR_I64 && f->parameter_types[p] != XR_LIR_U64 && f->parameter_types[p] != XR_LIR_I1 &&
+        if (!xr_lir_word_scalar(f->parameter_types[p]) &&
             !(accepts_ref && (f->parameter_types[p] == XR_LIR_ARRAY_REF ||
                 xr_lir_inline_ref_payload(c->request->module, f->parameter_types[p]))) && !c_task_local_class_ref(c, f->parameters[p]) &&
             !(direct_read && c_step_value_formal(c, f->parameter_types[p])) &&
@@ -2095,7 +2095,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
     c_value(c, v->operands[0]);
     if (send) c_text(c, ", ");
     if (send && owned) c_passed_argument(c, v, message, 1);
-    else if (send) c_channel_word(c, message, v->operands[1]);
+    else if (send) c_word(c, message, v->operands[1]);
     if (timed) { c_text(c, ", "); c_value(c, v->operands[v->operand_count - 1]); }
     c_format(c, ", &xrl_channel_pending, %" PRIu32 ");\n", site);
     if (!failure) c_channel_leave_failed(c, scalar);
@@ -2120,7 +2120,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
         c_format(c, "      v%" PRIu32 " = xrl_i64_answer.tag == 3 ? ", v->result);
         c_value(c, v->operands[1]);
         c_text(c, " : ");
-        c_channel_from_word(c, message, "xrl_i64_answer.value");
+        c_from_word(c, message, "xrl_i64_answer.value");
         c_text(c, ";\n");
     } else if (send && timed) {
         c_format(c, "      v%" PRIu32 " = (%s){0}; v%" PRIu32 ".tag = (uint8_t)xrl_%s_answer.tag;\n",
@@ -2133,7 +2133,7 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
         c_format(c, ".tag = (uint8_t)xrl_%s_answer.tag;\n      ", family); c_value(c, v->result);
         c_text(c, ".payload.variant0.f0 = ");
         if (owned) c_text(c, "xrl_owner_answer.value");
-        else c_channel_from_word(c, message, "xrl_i64_answer.value");
+        else c_from_word(c, message, "xrl_i64_answer.value");
         c_text(c, ";\n");
     }
     c_text(c, "    }\n");
