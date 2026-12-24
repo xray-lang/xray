@@ -938,7 +938,7 @@ static XrXirStatus role_operand(const XrXirFunction *function, const Graph *grap
 
 #include "xxir_hash_verify.inc.c"
 #include "xxir_view_verify.inc.c"
-#include "xxir_byte_array_verify.inc.c"
+#include "xxir_array_edit_verify.inc.c"
 
 static XrXirStatus array_uses(const Graph *graph, const XrXirFunction *function,
                              VerifyContext *context, uint32_t instruction) {
@@ -963,12 +963,6 @@ static XrXirStatus array_uses(const Graph *graph, const XrXirFunction *function,
     if (status != XR_XIR_OK) return status;
     if (op->op == XR_XIR_ARRAY_GET && op->type != element) return XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_ARRAY_RESERVE && op->type != array) return XR_XIR_BAD_TYPE;
-    if (op->op == XR_XIR_CLASS_ARRAY_SHIFT) {
-        if (!xr_xir_type_is_nullable(types, op->type) || xr_xir_nullable_element(types, op->type) != element ||
-            xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_FIELD) return XR_XIR_BAD_TYPE;
-        const XrXirInstruction *field = &function->instructions[op->args[0] - function->parameter_count];
-        if (xr_xir_place_kind(function, field->args[0]) != XR_XIR_PLACE_OBJECT) return XR_XIR_BAD_TYPE;
-    }
     uint32_t count = operand_count(function, op, context->module);
 
     for (uint32_t a = 0; a < count; ++a) {
@@ -1205,10 +1199,10 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
     }
-    if (op->op==XR_XIR_BYTE_ARRAY_APPEND || op->op==XR_XIR_BYTE_ARRAY_REPEAT)
-        return byte_array_uses(graph,function,context,i);
+    if (op->op==XR_XIR_BYTE_ARRAY_APPEND || op->op==XR_XIR_BYTE_ARRAY_REPEAT || op->op==XR_XIR_ARRAY_CUT)
+        return array_edit_uses(graph,function,context,i);
     if ((op->op >= XR_XIR_ARRAY_NEW && op->op <= XR_XIR_ARRAY_LEN) || op->op == XR_XIR_ARRAY_REPEAT ||
-        op->op == XR_XIR_CLASS_ARRAY_SHIFT || (op->op >= XR_XIR_ARRAY_CAPACITY && op->op <= XR_XIR_ARRAY_RESERVE)) {
+        (op->op >= XR_XIR_ARRAY_CAPACITY && op->op <= XR_XIR_ARRAY_RESERVE)) {
         XrXirStatus status = array_uses(graph, function, context, i);
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
@@ -1474,7 +1468,8 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 op->op == XR_XIR_CALL_REQUIREMENT || op->op == XR_XIR_CALL_INDIRECT ||
                 op->op == XR_XIR_INVOKE_INDIRECT ||
                 op->op == XR_XIR_PRINT || op->op == XR_XIR_STRING_INDEX_OF ||
-                op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT || op->op == XR_XIR_RANGE_CHECK ?
+                op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT ||
+                op->op == XR_XIR_ARRAY_CUT || op->op == XR_XIR_RANGE_CHECK ?
                 function->operands[op->args[0] + a] : op->args[a];
             XrXirStatus status = local_operand(function, op, id, a);
             if (status == XR_XIR_OK) status = value_use(function, graph, i, id, operand_type);

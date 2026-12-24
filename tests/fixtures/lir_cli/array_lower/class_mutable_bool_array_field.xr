@@ -4,4 +4,8 @@ class Reading {
 }
 
 const reading = Reading([true])
-print(reading.items[0])
+const before = reading.items
+reading.items[0] = false
+reading.items.push(true)
+print(before)
+print(reading.items)

@@ -30,6 +30,7 @@ static bool rbc_lir_array_point(RbcLirCompiler *c, const XrLirInstructionView *i
     }
     if (i->op == XR_LIR_ARRAY_RETAIN || i->op == XR_LIR_ARRAY_DROP || i->op == XR_LIR_ARRAY_CELL_DROP ||
         i->op == XR_LIR_ARRAY_BORROW || i->op == XR_LIR_ARRAY_REF_READ || i->op == XR_LIR_ARRAY_REF_WRITE ||
+        i->op == XR_LIR_ARRAY_CUT ||
         ((i->op == XR_LIR_CELL_NEW || xr_lir_cell_load(i->op)) &&
          (i->type == XR_LIR_ARRAY || i->type == XR_LIR_ARRAY_CELL))) return true;
     XrLirType type = XR_LIR_TYPE_INVALID;

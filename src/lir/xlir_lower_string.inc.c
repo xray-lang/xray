@@ -154,26 +154,20 @@ static bool lower_string_owner_append(LowerFunction *f, uint32_t b, XrLirValue t
         lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &append)) &&
         lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &unhold, output));
 }
-/* The object gives its text away for the time of the append and holds an
- * empty one meanwhile. Nothing runs that could see it. */
+/* The object gives its text away for the time of the append. Nothing runs that
+ * could see it. */
 static bool lower_string_field_append(LowerFunction *f, uint32_t b, const XrXirInstruction *write, XrLirValue suffix) {
     Lower *c = f->owner;
     XrLirSource source = lower_source(c);
-    XrLirLiteral empty = {0};
-    XrLirValue arguments[2] = {{0}}, text = {0}, nothing = {0};
-    if (!lower_value(f, write->args[0], &arguments[0]) || !lower_build(c, xr_lir_add_literal(c->module, "", 0, &empty))) return false;
-    const XrLirInstruction read = {.op=XR_LIR_CLASS_FIELD,.type=XR_LIR_STRING,.operands=arguments,.operand_count=1,
+    XrLirValue arguments[2] = {{0}}, text = {0};
+    if (!lower_value(f, write->args[0], &arguments[0])) return false;
+    const XrLirInstruction take = {.op=XR_LIR_CLASS_TAKE,.type=XR_LIR_STRING,.operands=arguments,.operand_count=1,
         .bits=(uint64_t)write->immediate,.source=source};
-    const XrLirInstruction literal = {.op=XR_LIR_STRING_LITERAL,.type=XR_LIR_STRING,.bits=empty.id,.source=source};
-    const XrLirInstruction store = {.op=XR_LIR_CLASS_STRING_WRITE,.type=XR_LIR_UNIT,.operands=arguments,.operand_count=2,
+    const XrLirInstruction store = {.op=XR_LIR_CLASS_WRITE,.type=XR_LIR_UNIT,.operands=arguments,.operand_count=2,
         .bits=(uint64_t)write->immediate,.source=source};
-    if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read, &text)) ||
-        !lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &literal, &nothing))) return false;
-    arguments[1] = nothing;
-    if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &store)) || !lower_owner_drop(f, b, &nothing) ||
-        !lower_string_owner_append(f, b, text, suffix, &arguments[1]) ||
-        !lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &store))) return false;
-    return lower_owner_drop(f, b, &arguments[1]);
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &take, &text)) &&
+        lower_string_owner_append(f, b, text, suffix, &arguments[1]) &&
+        lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &store)) && lower_owner_drop(f, b, &arguments[1]);
 }
 static bool lower_string_append(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     const XrXirInstruction *op = &f->source->instructions[i];

@@ -1,0 +1,19 @@
+// A parameter that is only read does not freeze the object it refers to, so a
+// field of that object can be lent to a call that edits it.
+class Holder {
+    items: Array<i64>
+    names: Array<string>
+    total: i64
+    init() { this.items = []; this.names = []; this.total = 0 }
+}
+fn mutate(items: ref Array<i64>, v: i64) { items.push(v) }
+fn count(names: ref Array<string>, total: ref i64) { names.push("n${total}"); total += 1 }
+fn view(holder: Holder) {
+    mutate(ref holder.items, 7)
+    count(ref holder.names, ref holder.total)
+}
+const holder = Holder()
+const kept = holder.items
+view(holder)
+view(holder)
+print(holder.items, holder.names, holder.total, kept)

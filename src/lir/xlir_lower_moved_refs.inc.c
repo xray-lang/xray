@@ -13,8 +13,7 @@
  *   and returns with the result. The caller then stores it in the original
  *   binding. This holds only when every call returns normally: a callee that
  *   throws or may be cancelled would lose the edits made before that exit.
- *   An Array owner itself moves in and out, so an edit of an unshared backing
- *   stays in place. A record with managed fields is copied field by field.
+ *   A record with managed fields is copied field by field.
  */
 static bool lower_cell_index(LowerFunction *, uint32_t, uint32_t *);
 static uint32_t lower_operand_at(const XrXirFunction *, const XrXirInstruction *, uint32_t);
@@ -25,8 +24,6 @@ static XrLirType lower_moved_contents(const Lower *c, XrXirType contents) {
     if (contents == XR_XIR_NEVER || lower_cell_type(c, contents) != XR_LIR_TYPE_INVALID) return XR_LIR_TYPE_INVALID;
     XrLirType payload = lower_type(c, contents);
     XrLirTypeView shape;
-    if (payload == XR_LIR_ARRAY)
-        return xr_lir_inline_array_ordinal(c->module, lower_array_element(c, contents)) ? payload : XR_LIR_TYPE_INVALID;
     if (lir_inline_scalar(payload) || xr_lir_internal_fixed_array_type(c->module, payload) ||
         xr_lir_inline_aggregate_type(c->module, payload)) return payload;
     return xr_lir_type_view(c->module, payload, &shape) == XR_LIR_OK && (shape.kind == XR_LIR_TYPE_SUM ||
@@ -36,10 +33,6 @@ static XrLirType lower_moved_contents(const Lower *c, XrXirType contents) {
 static XrLirType lower_moved_ref(const Lower *c, XrXirType type) {
     return xr_xir_type_is_cell(c->source->types, type) ?
         lower_moved_contents(c, xr_xir_cell_element(c->source->types, type)) : XR_LIR_TYPE_INVALID;
-}
-
-static XrLirType lower_moved_ref_array(const Lower *c, XrXirType type) {
-    return lower_array_element(c, xr_xir_cell_element(c->source->types, type));
 }
 
 static bool lower_moved_ref_formal(const Lower *c, const XrXirFunction *f, uint32_t value) {
@@ -67,8 +60,7 @@ static const char *lower_moved_ref_refusal(const Lower *c, uint32_t function, ui
     if (lower_function_error(c, function)) return "by-value ref parameter of a throwing function";
     if (lower_may_cancel(c, function)) return "by-value ref parameter of a function that may be cancelled";
     if (f->result == XR_XIR_UNIT && lower_moved_ref_count(c, f) == 1) return NULL;
-    return xr_lir_tuple_field_type(c->module, lower_moved_ref(c, f->parameters[p]),
-            lower_moved_ref_array(c, f->parameters[p])) &&
+    return xr_lir_tuple_field_type(c->module, lower_moved_ref(c, f->parameters[p]), XR_LIR_TYPE_INVALID) &&
         (f->result == XR_XIR_UNIT || xr_lir_tuple_field_type(c->module, lower_type(c, f->result),
             lower_array_element(c, f->result))) ? NULL : "by-value ref parameter beside a result without a tuple slot";
 }
@@ -82,8 +74,7 @@ static bool lower_moved_ref_result(Lower *c, uint32_t function, XrLirType *resul
     XrLirRecordField *fields = lower_alloc(c, count, sizeof(*fields));
     if (!fields) return false;
     for (uint32_t p = 0; p < f->parameter_count; ++p)
-        if (lower_moved_ref_formal(c, f, p)) fields[at++] = (XrLirRecordField){
-            .type=lower_moved_ref(c, f->parameters[p]), .array_element=lower_moved_ref_array(c, f->parameters[p])};
+        if (lower_moved_ref_formal(c, f, p)) fields[at++] = (XrLirRecordField){.type=lower_moved_ref(c, f->parameters[p])};
     if (at < count) fields[at] = (XrLirRecordField){.type=lower_type(c, f->result),
         .array_element=lower_array_element(c, f->result)};
     *result = fields[0].type;
@@ -93,38 +84,12 @@ static bool lower_moved_ref_result(Lower *c, uint32_t function, XrLirType *resul
     return good;
 }
 
-static bool lower_moved_ref_adopted(const Lower *c, const XrXirFunction *f, uint32_t p) {
-    return lower_moved_ref(c, f->parameters[p]) == XR_LIR_ARRAY;
-}
-
 static void lower_moved_ref_cells(LowerFunction *f) {
     for (uint32_t p = 0; p < f->source->parameter_count; ++p) {
         if (!lower_moved_ref_formal(f->owner, f->source, p)) continue;
         XR_DCHECK(f->cell_count < f->value_count, "each moved parameter has one defining value");
         f->cell_for[p] = f->cell_count;
-        f->cell_elements[f->cell_count] = lower_moved_ref_array(f->owner, f->source->parameters[p]);
         f->cell_types[f->cell_count++] = lower_moved_ref(f->owner, f->source->parameters[p]);
-    }
-}
-
-/* An Array binding that some call moves, or that some operation takes apart,
- * is an SSA owner, not a physical Cell whose own reference would force a copy
- * of the backing each time. */
-static void lower_moved_ref_promotions(LowerFunction *f) {
-    const XrXirFunction *source = f->source;
-    for (uint32_t p = 0; p < source->parameter_count; ++p)
-        f->promoted_arrays[p] = lower_moved_ref_adopted(f->owner, source, p);
-    for (uint32_t i = 0; i < source->instruction_count; ++i) {
-        const XrXirInstruction *op = &source->instructions[i];
-        bool apart = op->op == XR_XIR_INDEX_PLACE;
-        if ((op->op != XR_XIR_CALL && !apart) || f->value_blocks[source->parameter_count + i] == UINT32_MAX) continue;
-        for (uint32_t a = 0; a < (apart ? 1 : op->args[1]); ++a) {
-            uint32_t value = lower_operand_at(source, op, a);
-            const XrXirInstruction *binding = lower_place_definition(source, value);
-            if (binding && binding->op == XR_XIR_LOCAL_NEW &&
-                lower_moved_contents(f->owner, lower_binding_contents(f->owner, source, value)) == XR_LIR_ARRAY)
-                f->promoted_arrays[value] = 1;
-        }
     }
 }
 
@@ -152,7 +117,6 @@ static bool lower_moved_ref_enter(LowerFunction *f) {
         XrLirValue *state = &f->current[f->cell_for[p]];
         *state = f->values[p];
         if (lower_managed_type(f->owner, f->cell_types[f->cell_for[p]]) &&
-            !lower_moved_ref_adopted(f->owner, f->source, p) &&
             !lower_managed_copy(f, 0, f->values[p], state)) return false;
     }
     return true;
@@ -191,7 +155,7 @@ static bool lower_moved_ref_binding(LowerFunction *f, uint32_t operand, XrLirVal
         if (!lower_value(f, operand, reference)) return false;
         XrLirType type = f->owner->module->functions[f->function.id - 1].values[reference->id - 1].type;
         *module = type == XR_LIR_STATE_REF;
-        if (*module || type == XR_LIR_ARRAY_CELL) return true;
+        if (*module) return true;
     }
     return lower_cell_index(f, operand, &(uint32_t){0});
 }
@@ -229,8 +193,6 @@ static bool lower_moved_ref_store(LowerFunction *f, uint32_t block, uint32_t ind
         if (packed && !lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &part, &write[1]))) return false;
         ++part.bits;
         if (f->cell_for[operand] != UINT32_MAX) {
-            /* The call took an Array with it and only read any other payload. */
-            if (part.type == XR_LIR_ARRAY) f->current[f->cell_for[operand]] = (XrLirValue){0};
             if (!lower_state_replace(f, block, f->cell_for[operand], contents, write[1])) return false;
             continue;
         }

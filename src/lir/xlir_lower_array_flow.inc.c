@@ -45,7 +45,7 @@ static bool lower_array_place_consumer(const Lower *c, const XrXirFunction *f, c
     /* Map edits require their original writable binding. Promoting it would
      * rebuild and retire a temporary Cell at each edit. */
     return a == 0 && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN ||
-        op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_INDEX_PLACE ||
+        op == XR_XIR_ARRAY_SET || xr_xir_op_resizes(op) || op == XR_XIR_INDEX_PLACE ||
         op == XR_XIR_PLACE_READ || op == XR_XIR_PLACE_WRITE || op == XR_XIR_MAP_GET ||
         op == XR_XIR_HASH_LEN || op == XR_XIR_HASH_CONTAINS ||
         op == XR_XIR_HASH_KEYS || op == XR_XIR_HASH_VALUES || lower_borrows_owner(c, f, operation));
@@ -97,7 +97,6 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             f->promoted_arrays[value] = promotable;
         }
     }
-    lower_moved_ref_promotions(f);
     if (!lower_view_loan_inventory(f)) return false;
     /* Only identity-free uses may remove a Cell. A call or an exclusive view
      * that borrows the binding gets a Cell for that time alone. */
@@ -131,12 +130,17 @@ static void lower_array_flow_cell(LowerFunction *f, uint32_t value, XrXirType ty
     f->cell_elements[cell] = lower_array_element(f->owner, type);
 }
 
-static uint32_t lower_class_place_use(const XrXirFunction *source, const XrXirInstruction *op,
-    uint32_t operand, uint32_t value) {
-    if (operand || (op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && !xr_xir_op_appends(op->op)))
-        return value;
-    const XrXirInstruction *root = lower_class_place_root(source, value, NULL);
-    return root ? root->args[0] : value;
+static bool lower_names_part(XrXirOp op) {
+    return op == XR_XIR_OBJECT_PLACE || op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_PLACE_BORROW;
+}
+/* An operation on a part of an object reads that object, not the place. */
+static uint32_t lower_object_use(const XrXirFunction *source, const XrXirInstruction *op, uint32_t value) {
+    if (lower_names_part(op->op)) return value;
+    const XrXirInstruction *step = lower_place_definition(source, value);
+    if (!step || !lower_names_part(step->op)) return value;
+    while (step && step->op != XR_XIR_OBJECT_PLACE && lower_names_part(step->op))
+        step = lower_place_definition(source, step->args[0]);
+    return step && step->op == XR_XIR_OBJECT_PLACE ? step->args[0] : value;
 }
 
 /* A borrow does not own bytes. The source's actual Buffer Cell or SSA owner
@@ -244,7 +248,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
             uint32_t count = lower_read_count(source, op);
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
-                uint32_t value = lower_class_place_use(source, op, a, lower_read_at(source, op, a));
+                uint32_t value = lower_object_use(source, op, lower_read_at(source, op, a));
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
                 if (f->value_blocks[value] == use_block || (parameter && !use_block)) continue;
@@ -291,7 +295,7 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     uint32_t count = lower_read_count(source, op);
     for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
          a += op->op == XR_XIR_PHI ? 2u : 1u) {
-        uint32_t value = lower_class_place_use(source, op, a, lower_read_at(source, op, a));
+        uint32_t value = lower_object_use(source, op, lower_read_at(source, op, a));
         uint32_t block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
         uint32_t cell = f->array_values[value];
         if (cell != UINT32_MAX && f->value_blocks[value] != block)
@@ -305,7 +309,7 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
         size_t at = (size_t)b * f->cell_count + cell;
         bool replaces = op->op == XR_XIR_PLACE_WRITE && (!f->holds || !f->holds[at] || !lower_replaces(f, op));
         if (!replaces && !f->define[at]) f->use[at] = 1;
-        if (op->op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op->op) || op->op == XR_XIR_PLACE_WRITE)
+        if (op->op == XR_XIR_ARRAY_SET || xr_xir_op_resizes(op->op) || op->op == XR_XIR_PLACE_WRITE)
             f->define[at] = 1;
     }
 }

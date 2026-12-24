@@ -7,4 +7,6 @@ class Slot {
 fn forward(value: ref i64) { value += 1 }
 fn advance(value: ref i64) { forward(ref value) }
 
-Slot(10).update()
+const slot = Slot(10)
+slot.update()
+print(slot.value)

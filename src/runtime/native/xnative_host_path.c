@@ -10,7 +10,6 @@
 #include "xnative_execution.h"
 #include "xnative_status.h"
 #include "xnative_host_io.h"
-#include "xnative_class_array.h"
 #include "xnative_backing_types.h"
 #include "xnative_string_backing.h"
 #include "base/xchecks.h"

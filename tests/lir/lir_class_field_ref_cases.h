@@ -4,42 +4,76 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * lir_class_field_ref_cases.h - Result and field identities of exclusive calls
+ * lir_class_field_ref_cases.h - Field and value identities of class field edits
  */
-static void class_field_ref_admission(const char *programs) {
-    char *text = read_file(programs, "../../fixtures/lir_cli/array_lower/class_unit_ref_call", "xr");
-    XrLirLowered lowered = lower_checked_text(text);
-    xr_free(text);
-    uint32_t units = 0, integers = 0;
-    for (uint32_t f = 0; f < lowered.module->function_count; ++f) {
-        const XrLirFunctionData *function = &lowered.module->functions[f];
+/* A borrowed scalar field is read, edited in a cell and written back. An owner
+ * leaves the field for the edit, so each take has its write. */
+static void class_field_edit_counts(const XrLirModule *module, const char *function_name, uint32_t reads,
+    uint32_t takes, uint32_t writes) {
+    uint32_t found[3] = {0};
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        const XrLirFunctionData *function = &module->functions[f];
+        XrLirFunctionView view;
+        OK(xr_lir_function_view(module, (XrLirFunction){module, f + 1}, &view));
+        if (!view.name || !strstr(view.name, function_name)) continue;
         for (uint32_t b = 0; b < function->block_count; ++b) {
             const XrLirBlockData *block = &function->blocks[b];
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
-                XrLirInstructionView call = block->instructions[i].view;
-                if (call.op != XR_LIR_CLASS_I64_REF_CALL) continue;
-                OK(xr_lir_internal_instruction_check(lowered.module, f + 1, &call, NULL));
-                if (call.type == XR_LIR_UNIT) {
-                    CHECK(!call.result);
-                    XrLirFunctionData *target = &lowered.module->functions[call.callee - 1];
-                    CHECK(!target->error && !target->closure.callable);
-                    target->error = XR_LIR_I64;
-                    CHECK(xr_lir_internal_instruction_check(lowered.module, f + 1, &call, NULL) == XR_LIR_VERIFY_ERROR);
-                    target->error = 0;
-                    target->closure.callable = XR_LIR_I64;
-                    CHECK(xr_lir_internal_instruction_check(lowered.module, f + 1, &call, NULL) == XR_LIR_VERIFY_ERROR);
-                    target->closure.callable = 0;
-                    ++units;
-                } else {
-                    CHECK(call.type == XR_LIR_I64 && call.result);
-                    ++integers;
-                }
-                call.type = call.type == XR_LIR_UNIT ? XR_LIR_I64 : XR_LIR_UNIT;
-                CHECK(xr_lir_internal_instruction_check(lowered.module, f + 1, &call, NULL) == XR_LIR_VERIFY_ERROR);
+                const XrLirOp op = block->instructions[i].view.op;
+                found[0] += op == XR_LIR_CLASS_FIELD;
+                found[1] += op == XR_LIR_CLASS_TAKE;
+                found[2] += op == XR_LIR_CLASS_WRITE;
             }
         }
     }
-    CHECK(units == 3 && integers == 1);
+    if (found[0] != reads || found[1] != takes || found[2] != writes)
+        fprintf(stderr, "%s: %u reads, %u takes, %u writes\n", function_name, found[0], found[1], found[2]);
+    CHECK(found[0] == reads && found[1] == takes && found[2] == writes);
+}
+
+/* Checks one field access of the program and every way to misname its field
+ * or value. `other_field` has another type than the accessed one. */
+static void class_field_access_admission(const XrRbcModule *module, const XrRbcFunction *function, size_t pc,
+    XrRbcValueCode **slot, uint32_t index, uint32_t other_field, uint32_t fixed_field) {
+    XrRbcValueCode *code = *slot, candidate = *code;
+    XrRbcValueAccess *accesses = xr_calloc(code->access_count, sizeof(*accesses));
+    CHECK(accesses);
+    memcpy(accesses, code->accesses, code->access_count * sizeof(*accesses));
+    candidate.accesses = accesses;
+    *slot = &candidate;
+    const XrRbcValueAccess original = accesses[index];
+    const bool read = original.operation == XR_RBC_VALUE_CLASS_FIELD, write = original.operation == XR_RBC_VALUE_CLASS_WRITE;
+    CHECK(xr_rbc_value_instruction_valid(module, function, pc));
+    accesses[index].index = other_field;
+    CHECK(!xr_rbc_value_instruction_valid(module, function, pc));
+    accesses[index].index = UINT32_MAX;
+    CHECK(!xr_rbc_value_instruction_valid(module, function, pc));
+    accesses[index].index = fixed_field;
+    CHECK(!xr_rbc_value_instruction_valid(module, function, pc) || read);
+    accesses[index] = original;
+    if (write) accesses[index].other = 0;
+    else accesses[index].result = 0;
+    CHECK(!xr_rbc_value_instruction_valid(module, function, pc));
+    accesses[index] = original;
+    accesses[index].source = 0;
+    CHECK(!xr_rbc_value_instruction_valid(module, function, pc));
+    *slot = code;
+    xr_free(accesses);
+}
+
+static void class_field_ref_admission(void) {
+    enum { FIXED, COUNT, ITEMS };
+    static const char text[] =
+        "class Slot {\n    const fixed: i64\n    count: i64\n    items: Array<i64>\n"
+        "    init() { this.fixed = 1; this.count = 2; this.items = [3] }\n}\n"
+        "fn add(value: ref i64) { value += 1 }\n"
+        "fn scalarEdit(slot: Slot) { add(ref slot.count) }\n"
+        "fn ownerEdit(slot: Slot) { slot.items.push(4) }\n"
+        "const slot = Slot()\nscalarEdit(slot)\nownerEdit(slot)\n"
+        "print(slot.fixed, slot.count, slot.items)\n";
+    XrLirLowered lowered = lower_checked_text(text);
+    class_field_edit_counts(lowered.module, "scalar", 1, 0, 1);
+    class_field_edit_counts(lowered.module, "owner", 0, 1, 1);
     XrRbcProgram *program = NULL;
     CHECK(xr_rbc_compile(lowered.module, lowered.entry, &program, NULL) == XR_RBC_COMPILE_OK);
     xr_lir_lowered_free(&lowered);
@@ -55,60 +89,23 @@ static void class_field_ref_admission(const char *programs) {
     owner.module = &view;
     owner.value_codes = codes;
     view.code_lease.owner = &owner;
-    units = integers = 0;
+    uint32_t reads = 0, takes = 0, writes = 0;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrRbcFunction *function = &module->functions[f];
         const XrRbcValueCode *code = codes[f];
         for (size_t pc = 0; code && pc < function->code_count; ++pc) {
             uint32_t word = function->code[pc], index = word >> 16;
-            if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
-                code->accesses[index].operation != XR_RBC_VALUE_CLASS_I64_REF_CALL) continue;
-            XrRbcValueAccess *accesses = xr_calloc(code->access_count, sizeof(*accesses));
-            CHECK(accesses);
-            memcpy(accesses, code->accesses, code->access_count * sizeof(*accesses));
-            XrRbcValueCode candidate = *code;
-            candidate.accesses = accesses;
-            codes[f] = &candidate;
-            CHECK(xr_rbc_value_instruction_valid(&view, function, pc));
-            XrRbcValueAccess original = accesses[index];
-            bool unit = module->functions[original.index].unit_result;
-            CHECK(unit == !original.result);
-            if (unit) ++units;
-            else ++integers;
-            /* The opposite kind of call in this same body supplies a real
-             * target and a real destination, not an invalid ordinal. */
-            const XrRbcValueAccess *other = NULL;
-            for (uint32_t a = 0; a < code->access_count; ++a) {
-                if (code->accesses[a].operation == original.operation && unit == (code->accesses[a].result != 0))
-                    other = &code->accesses[a];
-            }
-            CHECK(other);
-            accesses[index].result = other->result;
-            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-            accesses[index] = original;
-            accesses[index].index = other->index;
-            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-            accesses[index] = original;
-            accesses[index].first = 0; /* bool pad */
-            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-            accesses[index].first = UINT32_MAX;
-            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-            accesses[index] = original;
-            XrRbcValueCode target = *codes[original.index];
-            XrLirValueHomes homes = *target.homes;
-            target.homes = &homes;
-            codes[original.index] = &target;
-            CHECK(xr_rbc_value_instruction_valid(&view, function, pc));
-            homes.result_type = codes[other->index]->homes->result_type;
-            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-            homes.result_type = 0;
-            CHECK(!xr_rbc_value_instruction_valid(&view, function, pc));
-            codes[original.index] = producer->value_codes[original.index];
-            codes[f] = producer->value_codes[f];
-            xr_free(accesses);
+            if (xr_rbc_word_op(word) != XR_RBC_VALUE_ACCESS || index >= code->access_count) continue;
+            const XrRbcValueAccess access = code->accesses[index];
+            const bool take = access.operation == XR_RBC_VALUE_CLASS_TAKE, write = access.operation == XR_RBC_VALUE_CLASS_WRITE;
+            if (access.operation != XR_RBC_VALUE_CLASS_FIELD && !take && !write) continue;
+            reads += !take && !write;
+            takes += take;
+            writes += write;
+            class_field_access_admission(&view, function, pc, &codes[f], index, access.index == ITEMS ? COUNT : ITEMS, FIXED);
         }
     }
-    CHECK(units == 3 && integers == 1);
+    CHECK(reads && takes && writes);
     xr_free(codes);
     xr_rbc_program_destroy(program);
 }

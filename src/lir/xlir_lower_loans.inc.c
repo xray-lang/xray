@@ -81,6 +81,7 @@ static bool lower_loans_close(LowerFunction *f, uint32_t b, const XrXirInstructi
         uint32_t cell = lower_lent_state(f, op, a, &value);
         if (cell == UINT32_MAX) continue;
         if (!edges && !lower_loan_take(f, f->blocks[b], cell, &f->current[cell])) return false;
+        if (edges) f->hosts[cell] = (LowerPathRoot){0};
         f->loans[cell] = f->values[value] = (XrLirValue){0};
     }
     return true;

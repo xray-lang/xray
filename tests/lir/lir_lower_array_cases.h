@@ -173,8 +173,8 @@ static void array_sources(void) {
             continue;
         }
         XrLirLowered output = lower_text(cases[i]);
-        /* Four byte-only rows: string copy, repeat, and one append per receiver. */
-        CHECK(xr_lir_intrinsic_count(output.module) == 5 * (XR_LIR_ARRAY_OP_RESERVE + 3) + 4);
+        /* Five byte-only rows: string copy, then one repeat and one append per receiver. */
+        CHECK(xr_lir_intrinsic_count(output.module) == 5 * (XR_LIR_ARRAY_OP_RESERVE + 3) + 5);
         XrLirModule *copy = NULL;
         OK(xr_lir_rebuild(output.module, &copy));
         xr_lir_lowered_free(&output);
@@ -197,6 +197,12 @@ static void array_sources(void) {
               array.parameter_elements[1] == XR_LIR_U8);
         CHECK(xr_lir_array_mutator(flow.module, XR_LIR_I64, receivers[i],
                                   XR_LIR_ARRAY_OP_APPEND_BYTES, &append) == XR_LIR_UNSUPPORTED && !append);
+        uint32_t repeat = 0;
+        OK(xr_lir_array_mutator(flow.module, XR_LIR_U8, receivers[i], XR_LIR_ARRAY_OP_REPEAT_BYTES, &repeat));
+        OK(xr_lir_intrinsic_view(flow.module, repeat, &signature));
+        CHECK(signature.parameter_count == 3 && signature.parameters[0] == receivers[i] &&
+              signature.parameters[1] == XR_LIR_I64 && signature.parameters[2] == XR_LIR_I64 &&
+              signature.result == XR_LIR_UNIT);
     }
     xr_lir_lowered_free(&flow);
     /* Only a program that takes a part of an element apart has the row that

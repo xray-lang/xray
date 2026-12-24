@@ -5,10 +5,6 @@
     "stderr": ""
   },
   "f64_snapshot": {
-    "c_count": {
-      "xrt_native_class_array_field_set_f64(": 1,
-      "xrt_native_class_array_field_push_f64(": 1
-    },
     "exit": 0,
     "stdout": "2.75\n0.0\n7.5\n3.25\n-9.375\n0.125\n",
     "stderr": ""
@@ -36,7 +32,9 @@
   "readonly": {
     "source_error": ":6:8: error: E0377: field access is not permitted"
   },
-  "unadmitted_byte": {
-    "lowering_error": ":6:1: indexed assignment requires a writable Class array of i64, f64, string or supported records is not supported by LIR lowering yet"
+  "byte_snapshot": {
+    "exit": 0,
+    "stdout": "[1]\n[5, 6]\n",
+    "stderr": ""
   }
 }

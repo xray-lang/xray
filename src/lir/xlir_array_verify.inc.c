@@ -17,11 +17,6 @@ static bool lir_array_function_shape(const XrLirModule *m, const XrLirFunctionDa
             continue;
         }
         if (!xr_lir_internal_array_carrier(m, value->type, value->array_element)) return false;
-        if (value->type == XR_LIR_ARRAY || !xr_lir_inline_array_ordinal(m, value->array_element))
-            continue;
-        const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, v + 1);
-        if (value->type != XR_LIR_ARRAY_CELL || !xr_lir_inline_array_push_element(m, value->array_element) ||
-            value->parameter || !definition || definition->op != XR_LIR_CELL_NEW) return false;
     }
     if (f->kind == XR_LIR_FUNCTION_EXTERNAL) {
         if (f->result == XR_LIR_ARRAY) return false;
@@ -66,8 +61,16 @@ static bool lir_array_intrinsic_call(const XrLirModule *m, const XrLirFunctionDa
 static bool lir_array_intrinsic_signature(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v, const XrLirIntrinsic *entry, const XrLirArrayIntrinsic *shape) {
     if (!entry->scalar_sync || !xr_lir_internal_array_intrinsic_valid(m, entry, shape)) return false;
-    if (!shape->variadic)
-        return lir_signature_matches(m, f, v, entry->parameters, entry->parameter_count, entry->result);
+    if (!shape->variadic) {
+        XrLirType parameters[3];
+        const bool borrowed = v->operand_count && f->values[v->operands[0] - 1].type == XR_LIR_ARRAY_REF &&
+            xr_lir_array_binding_update(shape->operation) &&
+            xr_lir_array_shared_row(m, xr_lir_array_intrinsic_element(shape), shape->operation);
+        for (uint32_t p = 0; borrowed && p < entry->parameter_count; ++p)
+            parameters[p] = p ? entry->parameters[p] : XR_LIR_ARRAY_REF;
+        return lir_signature_matches(m, f, v, borrowed ? parameters : entry->parameters, entry->parameter_count,
+            entry->result);
+    }
     if (v->type != entry->result) return false;
     for (uint32_t p = 0; p < v->operand_count; ++p)
         if (f->values[v->operands[p] - 1].type != entry->parameters[0]) return false;

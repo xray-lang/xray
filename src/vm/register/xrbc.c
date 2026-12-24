@@ -38,7 +38,6 @@
 #include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_array_slice.h"
-#include "runtime/native/xnative_class_array.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_host_io.h"
 #include "lir/xlir_view.h"
@@ -880,7 +879,7 @@ static XrRbcStatus xr_rbc_module_valid(const XrRbcModule *module) {
         XrRbcStatus status = xr_rbc_strings_valid(module, function);
         if (status != XR_RBC_OK) return status;
     }
-    return rbc_field_ref_targets_valid(module);
+    return XR_RBC_OK;
 }
 
 static bool xr_rbc_source_maps_valid(const XrRbcModule *module, const XrtLocationOwner *locations) {

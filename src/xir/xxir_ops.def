@@ -200,7 +200,7 @@ XR_XIR_OP(CHANNEL_SELECT,7,OWNED,0,0,0)
 /* Class method selection requires the complete owned inheritance proof. */
 XR_XIR_OP(CLASS_METHOD_REF,7,VALUE,1,0,0)
 XR_XIR_OP(BYTE_ARRAY_APPEND,7,UNIT,2,0,0)
-XR_XIR_OP(BYTE_ARRAY_REPEAT,7,ARRAY,0,0,0)
+XR_XIR_OP(BYTE_ARRAY_REPEAT,7,UNIT,0,0,0)
 
 /* Static typed injection; no Storage-stage or executable carrier yet. */
 XR_XIR_OP(DATA_UNION_INJECT,3,VALUE,1,0,0)
@@ -260,7 +260,6 @@ XR_XIR_OP(FIXED_ARRAY_UPDATE,7,OWNED,0,0,0)
 /* Immutable String backing owned by a never-throwing Rune iterator. */
 XR_XIR_OP(STRING_RUNES,7,OWNED,1,0,0)
 /* Remove through one authenticated Class field Place with a recoverable landing. */
-XR_XIR_OP(CLASS_ARRAY_SHIFT,3,OWNED,1,0,0)
 /* Give the running activation another turn at the tail of its executor. */
 XR_XIR_OP(TASK_YIELD,7,UNIT,0,0,0)
 
@@ -291,3 +290,5 @@ XR_XIR_OP(UNWIND,7,UNIT,0,0,1)
  * Cell, which keeps its place and can be written again. The owner is empty
  * afterwards. A type parameter releases what its argument owns, if anything. */
 XR_XIR_OP(RELEASE,7,UNIT,1,0,0)
+/* Removes the elements from a start on, as many as a count says. */
+XR_XIR_OP(ARRAY_CUT,7,UNIT,0,0,0)

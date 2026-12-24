@@ -90,13 +90,6 @@ typedef struct XrtArrayUpdate {
     XrtArrayItem item;
 } XrtArrayUpdate;
 
-/* The value is independent of the old backing. A nonzero managed status
- * leaves this untouched. */
-typedef struct XrtArrayI64Shift {
-    int64_t value;
-    bool present;
-} XrtArrayI64Shift;
-
 typedef struct XrtArrayInput {
     XrtBackingArrayKind kind;
     const void *values;
@@ -178,7 +171,6 @@ XRAY_API int64_t xrt_native_array_capacity(const XrtManagedHeader *, XrtBackingA
  * only after receiving it. */
 XRAY_API XrtManagedHeader *xrt_native_array_reserve(const XrtManagedHeader *, XrtBackingArrayKind,
     int64_t capacity, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_array_repeat_bytes(const XrtManagedHeader *, int64_t distance, int64_t count, uint32_t source_id);
 /* Both Arrays remain borrowed until return. Errors leave the result unchanged. */
 XRAY_API XrtManagedStatus xrt_native_array_equal(const XrtValueImage *, uint32_t type,
     const XrtManagedHeader *, const XrtManagedHeader *, bool *equal, uint32_t source_id);
@@ -196,6 +188,10 @@ XRAY_API XrtManagedHeader *xrt_native_array_display(const XrtManagedHeader *, Xr
  * the inline Array type in the image, or zero for an Array of Strings. */
 XRAY_API void xrt_native_array_vacate(XrtPlace, const XrtValueImage *, uint32_t type,
     int64_t index, uint32_t source_id);
+/* Removes `count` rows from `start` on, which the Array has. TYPE is the
+ * inline Array type in the image, or zero for an Array of the given kind. */
+XRAY_API void xrt_native_array_cut(XrtPlace, XrtBackingArrayKind, const XrtValueImage *, uint32_t type,
+    int64_t start, int64_t count, uint32_t source_id);
 /* binding_kind is supplied independently by the binding's exact descriptor.
  * Its REPLACE guard proves readiness and the caller's existing authority.
  * No source retain forces COW. */

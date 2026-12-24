@@ -3444,8 +3444,6 @@ int main(int argc, char **argv) {
             xrt_native_local_class_ref(NULL, 0, (XrtPlace){0}, &(XrtScopedFrameSlot){0}));
         REJECT_PROVEN("a local class loan has binding and place addresses",
             xrt_native_local_class_ref_place(NULL, NULL, NULL));
-        REJECT_PROVEN("a class operation has its field descriptor and destination",
-            xrt_native_class_reference_field_clear(NULL, 1));
         REJECT_PROVEN("a parallel range has its callbacks",
             xrt_native_parallel_plan_i64(NULL, 0, 0, 0, 0, 0, NULL, 0, 1));
         XrtManagedHeader *made = NULL;

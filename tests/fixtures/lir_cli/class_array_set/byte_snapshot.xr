@@ -3,4 +3,8 @@ class Holder {
 }
 
 const holder = Holder()
+const before = holder.items
 holder.items[0] = 5
+holder.items.push(6)
+print(before)
+print(holder.items)

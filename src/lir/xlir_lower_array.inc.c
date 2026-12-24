@@ -7,8 +7,8 @@
  * xlir_lower_array.inc.c - Closed Array values and binding-preserving mutations
  *
  * KEY CONCEPT:
- *   A place keeps its real binding through argument evaluation. Module writes
- *   use a temporary Cell only at the mutation point, then replace that binding.
+ *   A place keeps its real binding through argument evaluation. An edit goes
+ *   through that binding, also when it belongs to a module or to a caller.
  */
 static XrLirType lower_value_type(const LowerFunction *f, XrLirValue value) {
     return f->owner->module->functions[f->function.id - 1].values[value.id - 1].type;
@@ -28,157 +28,26 @@ static bool lower_array_read(LowerFunction *f, uint32_t b, XrLirValue receiver,
     return lower_build(f->owner, xr_lir_emit_value(f->owner->module, f->blocks[b], &read, output));
 }
 
-/* The module slot gives up ARRAY, a snapshot just read from it, so a write
- * through a binding of that snapshot owns the storage alone instead of
- * copying it. The caller stores the result back before any other code runs. */
-static bool lower_array_state_vacate(LowerFunction *f, uint32_t b, XrLirValue state, XrLirType element) {
-    Lower *c = f->owner;
-    XrLirInstruction empty = {.op = XR_LIR_CALL_INTRINSIC, .type = XR_LIR_ARRAY, .source = lower_source(c)};
-    XrLirValue args[2] = {state, {0}};
-    XrLirInstruction write = {.op = XR_LIR_STATE_WRITE, .type = XR_LIR_UNIT,
-        .operands = args, .operand_count = 2, .source = lower_source(c)};
-    XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
-        .operands = &args[1], .operand_count = 1, .source = lower_source(c)};
-    return lower_build(c, xr_lir_array_operation(c->module, element, XR_LIR_ARRAY_OP_NEW, &empty.intrinsic)) &&
-        lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &empty, &args[1])) &&
-        lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write)) &&
-        lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
-}
-
-/* Elide the snapshots only when the read and repeated value are private
- * to this uninterrupted write-back. The exact Class field is the binding. */
-static bool lower_class_byte_repeat(LowerFunction *f, uint32_t b, uint32_t *at, bool *handled) {
-    uint32_t first = *at;
-    const XrXirFunction *body = f->source;
-    const XrXirBlock *block = &body->blocks[b];
-    const XrXirInstruction *read = &body->instructions[first];
-    *handled = false;
-    if (read->op != XR_XIR_PLACE_READ ||
-        block->first + block->count - first <= 3) return true;
-    uint32_t last = xr_xir_next_operation(body, first + 2);
-    const XrXirInstruction *repeat = read + 1, *write = &body->instructions[last];
-    if (repeat->op != XR_XIR_BYTE_ARRAY_REPEAT || write->op != XR_XIR_PLACE_WRITE ||
-        write->args[0] != read->args[0] || write->args[1] != body->parameter_count + first + 1 ||
-        repeat->args[1] != 3 || body->operands[repeat->args[0]] != body->parameter_count + first) return true;
-    const XrXirInstruction *intermediate = NULL;
-    const XrXirInstruction *root = lower_class_place_root(body, read->args[0], &intermediate);
-    if (!root || intermediate) return true;
-    for (uint32_t i = first; i <= last; ++i) {
-        if (f->array_values && f->array_values[body->parameter_count + i] != UINT32_MAX) return true;
-    }
-    if (!lower_ends_behind(f, b, first + 1, body->parameter_count + first) ||
-        !lower_ends_behind(f, b, last, body->parameter_count + first + 1)) return true;
-
-    Lower *c = f->owner;
-    const XrXirInstruction *field = lower_place_definition(body, read->args[0]);
-    const uint32_t *inputs = body->operands + repeat->args[0];
-    XrLirValue operands[3];
-    c->instruction = first + 1;
-    if (!lower_value(f, root->args[0], &operands[0]) ||
-        !lower_value(f, inputs[1], &operands[1]) || !lower_value(f, inputs[2], &operands[2])) return false;
-    XrLirInstruction effect = {.op=XR_LIR_CLASS_ARRAY_REPEAT_BYTES,.type=XR_LIR_UNIT,
-        .operands=operands,.operand_count=3,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
-    *handled = true;
-    *at = last;
-    if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &effect))) return false;
-    for (uint32_t i = first + 2; i < last; ++i) if (!lower_release(f, b, i)) return false;
-    return true;
-}
-
-static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
+/* A place names a part of an object. What works on the part finds it. */
+static bool lower_object_instruction(LowerFunction *f, uint32_t b, uint32_t i, bool *handled) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
+    XrLirValue operands[2] = {{0}};
     *handled = true;
-    if (op->op == XR_XIR_OBJECT_PLACE || op->op == XR_XIR_FIELD_PLACE) return true;
-    /* The call that follows takes the whole loan. */
-    if (op->op == XR_XIR_PLACE_BORROW)
-        return xr_xir_op_borrows_binding(f->source, op) || xr_xir_place_is_contents(f->source, op->args[0]) ||
-            lower_class_i64_projection(c, f->source, op, NULL) != NULL;
-    if (xr_xir_op_reads_object(f->source, op)) {
-        XrLirValue object;
-        if (!lower_value(f, lower_place_definition(f->source, op->args[0])->args[0], &object)) return false;
-        XrLirInstruction read = {.op=XR_LIR_PROTECTED_SLOT_READ, .type=lower_type(c, op->type),
-            .operands=&object, .operand_count=1, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read,
-            &f->values[f->source->parameter_count + i]));
+    if (op->op == XR_XIR_OBJECT_PLACE || op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_PLACE_BORROW) return true;
+    if (op->op == XR_XIR_CLASS_SET) {
+        if (!lower_value(f, op->args[0], &operands[0]) || !lower_value(f, op->args[1], &operands[1])) return false;
+        XrLirInstruction write = {.op=XR_LIR_CLASS_WRITE, .type=XR_LIR_UNIT, .operands=operands, .operand_count=2,
+            .bits=(uint64_t)op->immediate, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write));
     }
-    if (op->op == XR_XIR_ARRAY_SET) {
-        if (!xr_xir_operand_table_range_valid(f->source, op)) {
-            lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked Array indexed assignment operands");
-            return false;
-        }
-        const uint32_t *operands = f->source->operands + op->args[0];
-        const XrXirInstruction *intermediate = NULL;
-        const XrXirInstruction *root = lower_class_place_root(f->source, operands[0], &intermediate);
-        if (!root || intermediate) { *handled = false; return true; }
-        const XrXirInstruction *field = lower_place_definition(f->source, operands[0]);
-        XrLirType element = lower_array_element(c, field->type);
-        if (!xr_lir_class_array_set_element_supported(element) && !xr_lir_class_record_array_element(c->module, element))
-            return lower_unsupported(c, "indexed assignment requires a writable Class array of i64, f64, string or supported records");
-        XrLirValue arguments[3];
-        if (!lower_value(f, root->args[0], &arguments[0]) || !lower_value(f, operands[1], &arguments[1]) ||
-            !lower_value(f, operands[2], &arguments[2])) return false;
-        XrLirInstruction update = {.op=XR_LIR_CLASS_ARRAY_SET, .type=XR_LIR_UNIT, .operands=arguments,
-            .operand_count=3, .bits=(uint64_t)field->immediate, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &update));
-    }
-    if (lower_class_reference_clear(c, f->source, op)) {
-        XrLirValue receiver;
-        if (!lower_value(f, op->args[0], &receiver)) return false;
-        XrLirInstruction clear = {.op=XR_LIR_CLASS_REFERENCE_CLEAR, .type=XR_LIR_UNIT,
-            .operands=&receiver, .operand_count=1, .bits=(uint64_t)op->immediate, .source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &clear));
-    }
-    bool whole = op->op == XR_XIR_CLASS_SET;
-    bool shift = op->op == XR_XIR_CLASS_ARRAY_SHIFT;
-    if (!whole && !shift && op->op != XR_XIR_PLACE_READ && op->op != XR_XIR_PLACE_WRITE && !xr_xir_op_appends(op->op)) {
-        *handled = false;
-        return true;
-    }
-    const XrXirInstruction *intermediate = NULL;
-    const XrXirInstruction *root = whole ? NULL : lower_class_place_root(f->source, op->args[0], &intermediate);
-    if (!whole && !root) { *handled = false; return true; }
-    bool read = op->op == XR_XIR_PLACE_READ;
-    const XrXirInstruction *field = whole ? op : lower_place_definition(f->source,op->args[0]);
-    XrLirValue args[2];
-    if (shift && (intermediate || lower_array_element(c, field->type) != XR_LIR_I64))
-        return lower_unsupported(c, "Class Array shift outside a direct Array<i64> field");
-    if (!lower_value(f, root ? root->args[0] : op->args[0], &args[0]) ||
-        (!read && !shift && !lower_value(f, op->args[1], &args[1]))) return false;
-    /* Bind the object root once. Resolve the current child only at the
-     * consumer, after the Checked RHS and before the guarded leaf operation. */
-    XrLirValue child = {0};
-    if (intermediate) {
-        XrLirInstruction follow = {.op=XR_LIR_CLASS_FIELD,.type=lower_type(c, intermediate->type),
-            .operands=args,.operand_count=1,.bits=(uint64_t)intermediate->immediate,.source=lower_source(c)};
-        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &follow, &child))) return false;
-        args[0] = child;
-    }
-    XrLirOp operation = read ? XR_LIR_CLASS_FIELD : XR_LIR_CLASS_ARRAY_WRITE;
-    if (xr_xir_op_appends(op->op)) operation = XR_LIR_CLASS_ARRAY_PUSH;
-    if (!read && !shift) {
-        XrLirType type = lower_value_type(f, args[1]);
-        if ((whole && xr_lir_class_scalar_field_supported(c->module, type)) ||
-            (!xr_xir_op_appends(op->op) && xr_lir_writable_class_map(c->module, type)))
-            operation = XR_LIR_CLASS_SCALAR_WRITE;
-        if (whole && xr_lir_class_string_field_supported(c->module, type)) operation = XR_LIR_CLASS_STRING_WRITE;
-    }
-    XrLirInstruction lowered = {.op=operation,.type=read ? lower_type(c, field->type) : shift ? lower_type(c, op->type) : XR_LIR_UNIT,
-        .operands=args,.operand_count=read || shift ? 1u : 2u,.bits=(uint64_t)field->immediate,.source=lower_source(c)};
-    if (shift) {
-        lowered.op = XR_LIR_CLASS_ARRAY_SHIFT_I64;
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &lowered,
-            &f->values[f->source->parameter_count + i]));
-    }
-    bool success = lower_build(c, read ? xr_lir_emit_value(c->module, f->blocks[b], &lowered,
-        &f->values[f->source->parameter_count + i]) : xr_lir_emit_effect(c->module, f->blocks[b], &lowered));
-    if (success && child.id) {
-        /* The projected child stays owned through the mutation. */
-        XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,
-            .operands=&child,.operand_count=1,.source=lower_source(c)};
-        success = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
-    }
-    return success;
+    *handled = xr_xir_op_reads_object(f->source, op);
+    if (!*handled) return true;
+    if (!lower_value(f, lower_place_definition(f->source, op->args[0])->args[0], &operands[0])) return false;
+    XrLirInstruction read = {.op=XR_LIR_PROTECTED_SLOT_READ, .type=lower_type(c, op->type),
+        .operands=operands, .operand_count=1, .source=lower_source(c)};
+    return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read,
+        &f->values[f->source->parameter_count + i]));
 }
 
 /* A private owner stays held throughout the update. The chain pass can
@@ -248,6 +117,7 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         case XR_XIR_ARRAY_RESERVE: operation = XR_LIR_ARRAY_OP_RESERVE; break;
         case XR_XIR_BYTE_ARRAY_APPEND: operation = XR_LIR_ARRAY_OP_APPEND_BYTES; break;
         case XR_XIR_BYTE_ARRAY_REPEAT: operation = XR_LIR_ARRAY_OP_REPEAT_BYTES; break;
+        case XR_XIR_ARRAY_CUT: operation = XR_LIR_ARRAY_OP_CUT; break;
         case XR_XIR_STRING_COPY_BYTES: operation = XR_LIR_ARRAY_OP_COPY_STRING_BYTES; break;
         case XR_XIR_ARRAY_GET: operation = XR_LIR_ARRAY_OP_GET; break;
         case XR_XIR_ARRAY_SET: operation = XR_LIR_ARRAY_OP_SET; break;
@@ -261,7 +131,12 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
             break;
         default: *handled = false; return true;
     }
-    bool grouped = op->op == XR_XIR_ARRAY_NEW || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_BYTE_ARRAY_REPEAT;
+    bool grouped = op->op == XR_XIR_ARRAY_NEW || op->op == XR_XIR_ARRAY_SET || op->op == XR_XIR_BYTE_ARRAY_REPEAT ||
+        op->op == XR_XIR_ARRAY_CUT;
+    if (grouped && !xr_xir_operand_table_range_valid(f->source, op)) {
+        lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked Array operands");
+        return false;
+    }
     bool single = operation == XR_LIR_ARRAY_OP_LEN || operation == XR_LIR_ARRAY_OP_CAPACITY ||
         operation == XR_LIR_ARRAY_OP_DISPLAY || operation == XR_LIR_ARRAY_OP_COPY_STRING_BYTES ||
         operation == XR_LIR_ARRAY_OP_WITH_CAPACITY;
@@ -284,20 +159,15 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
     uint32_t intrinsic = 0;
     bool mutation = xr_lir_array_binding_update(operation);
     XrLirType element = lower_array_element(c, array);
-    XrLirValue state = {0}, binding = count ? args[0] : (XrLirValue){0};
+    const bool cut = operation == XR_LIR_ARRAY_OP_CUT;
+    XrLirValue binding = count ? args[0] : (XrLirValue){0};
     if (good && !constructor) {
         XrLirType type = lower_value_type(f, args[0]);
-        /* An element without a mutator through a borrowed slot is written in
-         * a local binding whose Array then replaces the slot. */
-        if (type == XR_LIR_STATE_REF && mutation &&
-            xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_REF, operation, &intrinsic) == XR_LIR_UNSUPPORTED &&
-            xr_lir_array_mutator(c->module, element, XR_LIR_ARRAY_CELL, operation, &intrinsic) == XR_LIR_OK)
-            state = args[0];
         if (!mutation) good = lower_array_read(f, b, args[0], &args[0]);
-        else if (type == XR_LIR_STATE_REF && !state.id) good = lower_array_borrow(f, b, &args[0]);
-        else if (cell != UINT32_MAX || state.id) {
-            if (type == XR_LIR_ARRAY && cell != UINT32_MAX && xr_lir_array_holdable(element) &&
-                operation != XR_LIR_ARRAY_OP_APPEND_BYTES) {
+        else if (type == XR_LIR_STATE_REF) good = lower_array_borrow(f, b, &args[0]);
+        else if (cell != UINT32_MAX) {
+            if (type == XR_LIR_ARRAY && xr_lir_array_holdable(element) &&
+                operation != XR_LIR_ARRAY_OP_APPEND_BYTES && operation != XR_LIR_ARRAY_OP_REPEAT_BYTES && !cut) {
                 good = lower_array_held_write(f, b, args, count, operation == XR_LIR_ARRAY_OP_PUSH,
                     &f->current[cell]);
                 xr_free(args);
@@ -308,12 +178,11 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
                 .operands = args, .operand_count = 1, .source = lower_source(c)};
             XrLirValue local = {0};
             if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &construct, &local));
-            if (good && (type == XR_LIR_ARRAY || state.id)) {
+            if (good && type == XR_LIR_ARRAY) {
                 XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
                     .operands = args, .operand_count = 1, .source = lower_source(c)};
                 good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
             }
-            if (good && state.id) good = lower_array_state_vacate(f, b, state, element);
             args[0] = local;
         } else if (type != XR_LIR_ARRAY_CELL && type != XR_LIR_ARRAY_REF)
             good = lower_unsupported(c, "Array mutation without a mutable binding");
@@ -333,26 +202,16 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
                 "this Array operation for this element");
         else good = lower_build(c, query);
     }
-    XrLirInstruction call = {.op = XR_LIR_CALL_INTRINSIC, .type = lower_type(c, op->type),
+    XrLirInstruction call = {.op = cut ? XR_LIR_ARRAY_CUT : XR_LIR_CALL_INTRINSIC, .type = lower_type(c, op->type),
         .intrinsic = intrinsic, .operands = args, .operand_count = count, .source = lower_source(c)};
     if (good) good = lower_build(c, call.type == XR_LIR_UNIT
         ? xr_lir_emit_effect(c->module, f->blocks[b], &call)
         : xr_lir_emit_value(c->module, f->blocks[b], &call, &f->values[result]));
     if (good && !constructor && !mutation) good = lower_snapshot_end(f, b, binding, args[0]);
-    if (good && mutation && (cell != UINT32_MAX || state.id)) {
+    if (good && mutation && cell != UINT32_MAX) {
         XrLirValue updated = {0};
         good = lower_array_read(f, b, args[0], &updated);
-        if (good && state.id) {
-            XrLirValue write_args[] = {state, updated};
-            XrLirInstruction write = {.op = XR_LIR_STATE_WRITE, .type = XR_LIR_UNIT,
-                .operands = write_args, .operand_count = 2, .source = lower_source(c)};
-            good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &write));
-            XrLirInstruction drop = {.op = XR_LIR_ARRAY_DROP, .type = XR_LIR_UNIT,
-                .operands = &updated, .operand_count = 1, .source = lower_source(c)};
-            if (good) good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));
-        } else if (good) {
-            f->current[cell] = updated;
-        }
+        if (good) f->current[cell] = updated;
         XrLirInstruction drop = {.op = XR_LIR_ARRAY_CELL_DROP, .type = XR_LIR_UNIT,
             .operands = args, .operand_count = 1, .source = lower_source(c)};
         if (good) good = lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));

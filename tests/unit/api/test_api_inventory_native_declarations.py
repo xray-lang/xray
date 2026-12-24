@@ -88,8 +88,8 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("get", "ARRAY_GET", "read"),
             ("set", "ARRAY_SET", "ref"),
             ("push", "ARRAY_PUSH", "ref"),
-            ("pop", "ARRAY_POP", "ref"),
-            ("shift", "ARRAY_SHIFT", "ref"),
+            ("pop", "NONE", "ref"),
+            ("shift", "NONE", "ref"),
             ("resize", "ARRAY_RESIZE", "ref"),
             ("entries", "NONE", "read"),
             ("fill", "ARRAY_FILL", "ref"),
@@ -128,6 +128,9 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         actual = {entry["name"]: entry for entry in self.items if entry["kind"] != "type"}
         for member_id, member in enumerate(self.members, 1):
             with self.subTest(name=member.name):
+                if not member.public:
+                    self.assertNotIn(member.name, actual)
+                    continue
                 entry = actual[member.name]
                 self.assertEqual(1, entry["native_type_id"])
                 self.assertEqual(member_id, entry["native_member_id"])
@@ -141,10 +144,10 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         self.assertEqual("(value: T, start?: i64, end?: i64): Array<T>", actual["fill"]["signature"])
         self.assertEqual("(): Array<(i64, T)>", actual["entries"]["signature"])
         self.assertEqual("(...arrays: Array<T>): Array<T>", actual["concat"]["signature"])
-        self.assertEqual(14, actual["concat"]["native_member_id"])
-        self.assertEqual(16, actual["sort"]["native_member_id"])
+        self.assertEqual(13, actual["concat"]["native_member_id"])
+        self.assertEqual(15, actual["sort"]["native_member_id"])
         self.assertEqual("(compareFn?: fn(a: T, b: T) -> i64): Array<T>", actual["sort"]["signature"])
-        self.assertEqual(33, actual["entries"]["native_member_id"])
+        self.assertEqual(34, actual["entries"]["native_member_id"])
         for name, identity, result in (("ptr", 6, "Ptr<T>"), ("mutPtr", 7, "MutPtr<T>")):
             with self.subTest(name=name):
                 self.assertEqual(identity, actual[name]["native_member_id"])

@@ -115,5 +115,10 @@
     "exit": 0,
     "stdout": "true\n42\n",
     "stderr": ""
+  },
+  "align_class_inherited": {
+    "exit": 0,
+    "stdout": "[9, 2] 11 base!\n[9, 2] 111 base! 106 kid?\n",
+    "stderr": ""
   }
 }

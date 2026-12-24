@@ -97,8 +97,7 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *,
  * producer. A shared or full Array is replaced by a grown copy. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, XrtManagedHeader *item);
-/* The caller keeps the exact row live throughout the append, including when
- * the Array lives in a guarded field. */
+/* The caller keeps the exact row live throughout the append or the store. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, const void *row);
 /* Replace one checked index with a record row or a nested collection owner
@@ -110,6 +109,10 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace,
 /* Leaves an empty owner in one row of an Array that no one else holds then.
  * Only a store to that row and the release of the Array may follow. */
 XR_FUNC XrtManagedStatus xrt_array_backing_vacate(XrtPlace, XrtManagedOps *, int64_t index);
+/* Removes `count` rows from `start` on, and the rows behind them move down.
+ * The kind is that of an Array without inline rows. */
+XR_FUNC XrtManagedStatus xrt_array_backing_cut(XrtPlace, XrtManagedOps *, XrtBackingArrayKind kind,
+    int64_t start, int64_t count);
 XR_FUNC XrtManagedStatus xrt_array_backing_growth_capacity(size_t prefix, size_t current,
     size_t required, size_t stride, size_t *output);
 

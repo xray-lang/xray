@@ -94,8 +94,6 @@ typedef struct XrtParallelMapRequest {
     XrtParallelMapLane callback;
     void *context;
 } XrtParallelMapRequest;
-struct XrtClassFieldAccess;
-XR_FUNC XR_NORET void xrt_fatal_class_index(const struct XrtClassFieldAccess *, uint32_t source, int64_t index);
 struct XrtPlace;
 XR_FUNC XR_NORET void xrt_fatal_place_index(const struct XrtPlace *, uint32_t source, int64_t index);
 /* The caller reserves output and its scratch before dispatch. Each lane

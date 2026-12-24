@@ -154,9 +154,9 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         XrLirType element = good && field == XR_LIR_ARRAY ? lower_array_element(c, member.type) : XR_LIR_TYPE_INVALID;
         bool owned_class = good && xr_xir_type_is_class(c->source->types, member.type) &&
             xr_lir_class_payload(c->module, field, NULL) && !xr_lir_class_storage(c->module, field);
-        if (good && !(field == XR_LIR_STRING || field == XR_LIR_I64 || field == XR_LIR_I1 || field == XR_LIR_F64 ||
+        if (good && !(field == XR_LIR_STRING || lir_inline_scalar(field) ||
             field == XR_LIR_RUNE || xr_lir_channel_endpoint(c->module, field) ||
-            (!class_type && (lir_inline_scalar(field) || xr_lir_map_value_type(c->module, field) ||
+            (!class_type && (xr_lir_map_value_type(c->module, field) ||
                 xr_lir_record_scalar_optional(c->module, field) || xr_lir_json_scalar_type(c->module, field) ||
                 owned_class || xr_lir_internal_fixed_array_type(c->module, field) ||
                 (xr_xir_type_is_enum(c->source->types, member.type) &&
@@ -167,12 +167,11 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
                     (member.flags & XR_XIR_FIELD_MUTABLE) != 0)))) ||
             (class_type && (xr_lir_recursive_array_sum_type(c->module, field) ||
                 (field == XR_LIR_ARRAY &&
-                    (xr_lir_class_array_field_supported(element, (member.flags & XR_XIR_FIELD_MUTABLE) != 0) ||
+                    (xr_lir_class_array_field_supported(element) ||
                         xr_lir_class_inline_array_element(c->module, element))) ||
-                (xr_lir_readonly_class_map(field) && !(member.flags & XR_XIR_FIELD_MUTABLE)) ||
                 xr_lir_class_payload(c->module, field, NULL) ||
                 xr_lir_atomic_handle(field) ||
-                xr_lir_internal_class_only_field(c->module, field) || xr_lir_writable_class_map(c->module, field))) ||
+                xr_lir_internal_class_only_field(c->module, field) || xr_lir_class_map_field(c->module, field))) ||
             xr_lir_inline_aggregate_type(c->module, field))) good = lower_unsupported(c, "record field has no canonical physical carrier");
         fields[n] = (XrLirRecordField){member.name.bytes, member.name.length, field, member.flags, element};
     }

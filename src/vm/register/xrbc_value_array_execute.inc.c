@@ -48,7 +48,8 @@ static XrtManagedStatus rbc_value_binding_place(const XrRbcModule *module,XrRbcS
     const XrtValueImage *image=origin.activation->image;
     if (!reference || !reference->state_ref || !image || !binding->type || binding->type>image->type_count ||
         reference->state_ref->kind!=image->types[binding->type-1].kind) return XRT_MANAGED_ARGUMENT;
-    if (reference->state_ref->kind == XRT_VALUE_CLASS && reference->state_ref->type != binding->type)
+    if ((reference->state_ref->kind == XRT_VALUE_CLASS || reference->state_ref->kind == XRT_VALUE_ARRAY_INLINE) &&
+        reference->state_ref->type != binding->type)
         return XRT_MANAGED_ARGUMENT;
     /* An initializer can reach a later State member through a call; updating
      * it in place reports the same panic as reading it. */
@@ -124,7 +125,7 @@ static XrtManagedStatus rbc_value_i64_ref_storage(const XrRbcModule *module, XrR
     if (!origin.activation) return XRT_MANAGED_ARGUMENT;
     if (rbc_value_i64_ref(module, origin.activation->code, origin.value)) {
         RbcValueActivation *parent = origin.activation->previous;
-        int64_t *address = parent ? rbc_guard_i64_address(parent->guard) : NULL;
+        int64_t *address = parent && rbc_guard_armed(parent->guard) ? parent->guard->write.value : NULL;
         if (address && origin.activation->code->parameters[0] == origin.value &&
             origin.activation->borrowed_parameters[0] == (const uint8_t *)address) {
             *storage = address;
@@ -231,13 +232,9 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     }
     uint64_t snapshot[2];
     XrtJsonArrayInputs input = {0};
-    XrtManagedSlotLocation guard = {0};
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (json) {
-        /* Packing can run provider code; the binding's domain stays entered. */
-        status = xrt_managed_slot_location(activation->frame, receiver->first_owner, &guard);
-        if (status == XRT_MANAGED_OK) status = xrt_managed_domain_enter(guard);
-        if (status != XRT_MANAGED_OK) return status;
+        /* The pinned row survives a first element lookup that runs provider code. */
         status = rbc_value_inline_pack(module, stack, activation, args[setting ? 2 : 1],
             element, (uint8_t *)snapshot);
         if (status == XRT_MANAGED_OK) status = xrt_array_json_inputs_pin(snapshot, 1, &input);
@@ -247,9 +244,11 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     if (status == XRT_MANAGED_OK) status = rbc_value_plan_set(module, stack);
     if (status == XRT_MANAGED_OK)
         status = rbc_value_inline_array_plan(stack, receiver->type, &array);
-    XrtPlace binding = {.frame = activation->frame, .slot = receiver->first_owner, .nulls = XRT_PLACE_NONNULL};
+    XrtExternalOwner external;
+    XrtPlace binding = {0};
+    if (status == XRT_MANAGED_OK) status = rbc_value_binding_place(module, stack,
+        rbc_value_origin(activation, args[0]), &external, &binding, source);
     if (json) {
-        xrt_managed_domain_leave(guard);
         if (status == XRT_MANAGED_OK)
             status = xrt_array_backing_json_edit_pinned(binding, array.ops, &input, setting, index);
         xrt_array_json_inputs_drop(&input);
@@ -343,11 +342,11 @@ static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcSt
         xrt_fatal_index(xrt_exec_current(), source, at, ((const XrtArrayBacking *)owner)->length);
     return status==XRT_MANAGED_OK ? rbc_value_inline_extract(module,stack,activation,access.result,element,row) : status;
 }
-/* Set, push and byte append through the binding's place: every element kind and
- * capacity. */
+/* Set, push, byte append and byte repeat through the binding's place: every
+ * element kind and capacity. */
 static XrtManagedStatus rbc_value_array_binding_update(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,XrtBackingArrayKind kind,uint32_t source) {
-    bool append=access.index==XR_LIR_ARRAY_OP_APPEND_BYTES;
+    const bool append=access.index==XR_LIR_ARRAY_OP_APPEND_BYTES, repeat=access.index==XR_LIR_ARRAY_OP_REPEAT_BYTES;
     const XrtBackingTypes *types=NULL;
     XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);
     if (status!=XRT_MANAGED_OK) return status;
@@ -355,20 +354,25 @@ static XrtManagedStatus rbc_value_array_binding_update(const XrRbcModule *module
     const uint32_t *args=rbc_value_arguments(activation->code,access);
     XrtExternalOwner external; XrtPlace binding;
     status=rbc_value_binding_place(module,stack,rbc_value_origin(activation,args[0]),&external,&binding,source);
-    XrtArrayUpdate update={.operation=append ? XRT_ARRAY_UPDATE_APPEND_BYTES :
+    XrtArrayUpdate update={.operation=append ? XRT_ARRAY_UPDATE_APPEND_BYTES : repeat ? XRT_ARRAY_UPDATE_REPEAT_BYTES :
         access.index==XR_LIR_ARRAY_OP_SET ? XRT_ARRAY_UPDATE_SET : XRT_ARRAY_UPDATE_PUSH,
         .item={.kind=kind}};
     if (status==XRT_MANAGED_OK && append)
         status=rbc_value_array_borrow(stack,activation,args[1],&update.item.value.bytes);
-    else if (status==XRT_MANAGED_OK)
+    else if (status==XRT_MANAGED_OK && repeat) {
+        XrRbcRegister *count=rbc_value_register(stack,activation,args[2]);
+        if (!count) return XRT_MANAGED_ARGUMENT;
+        update.item.value.i64=xr_rbc_signed(count->bits);
+    } else if (status==XRT_MANAGED_OK)
         status=rbc_value_array_item(stack,activation,args[access.count-1],kind,&update.item);
-    if (access.index==XR_LIR_ARRAY_OP_SET) {
+    if (repeat || access.index==XR_LIR_ARRAY_OP_SET) {
         XrRbcRegister *index=rbc_value_register(stack,activation,args[1]);
         if (!index) return XRT_MANAGED_ARGUMENT;
         memcpy(&update.index,&index->bits,8);
     }
     if (status != XRT_MANAGED_OK) return status;
     status=xrt_array_update_place(binding,kind,types,&update);
+    if (repeat) xrt_fatal_byte_repeat(status, source);
     if (status == XRT_MANAGED_BOUNDS && update.operation == XRT_ARRAY_UPDATE_SET)
         xrt_fatal_place_index(&binding, source, update.index);
     return status;
@@ -486,7 +490,7 @@ static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStac
         return rbc_value_store_owner(activation,home->first_owner,status,made);
     }
     RbcValueOrigin origin=rbc_value_origin(activation,args[0]);
-    XrtPlace place;
+    XrtPlace place={0};
     if (access.index==XR_LIR_ARRAY_OP_PUSH) {
         XrtExternalOwner external;
         XrtManagedStatus status=rbc_value_binding_place(module,stack,origin,&external,&place,source);
@@ -548,15 +552,23 @@ static XrtManagedStatus rbc_value_array_borrow(XrRbcStack *stack, RbcValueActiva
         rbc_value_home(origin.activation->code,origin.value) : NULL, header);
 }
 
-static XrtManagedStatus rbc_value_array_vacate(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, const uint32_t *args, bool rows, uint32_t source) {
+/* The two edits that need no row: one leaves an empty owner in a row, the
+ * other removes rows. */
+static XrtManagedStatus rbc_value_array_retire(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, XrtValueKind value_kind, uint32_t source) {
+    const uint32_t *args = rbc_value_arguments(activation->code, access);
+    const bool rows = value_kind == XRT_VALUE_ARRAY_INLINE;
+    const XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(value_kind);
     XrtExternalOwner external;
     XrtPlace binding;
     XrtManagedOps *ops = NULL;
-    int64_t index;
-    XrRbcRegister *at = rbc_value_register(stack, activation, args[1]);
-    if (!at) return XRT_MANAGED_ARGUMENT;
-    memcpy(&index, &at->bits, sizeof(index));
+    int64_t at[2] = {0};
+    if (!rows && (unsigned)kind >= XRT_BACKING_ARRAY_COUNT) return XRT_MANAGED_ARGUMENT;
+    for (uint32_t p = 1; p < access.count; ++p) {
+        XrRbcRegister *number = rbc_value_register(stack, activation, args[p]);
+        if (!number) return XRT_MANAGED_ARGUMENT;
+        memcpy(&at[p - 1], &number->bits, sizeof(at[0]));
+    }
     XrtManagedStatus status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[0]),
         &external, &binding, source);
     if (status == XRT_MANAGED_OK && rows) {
@@ -568,11 +580,13 @@ static XrtManagedStatus rbc_value_array_vacate(const XrRbcModule *module, XrRbcS
     } else if (status == XRT_MANAGED_OK) {
         const XrtBackingTypes *types = NULL;
         status = xrt_native_values_backings(xrt_value_root_current(source), &types);
-        if (status == XRT_MANAGED_OK) ops = types->arrays[XRT_BACKING_ARRAY_STRING];
+        if (status == XRT_MANAGED_OK) ops = types->arrays[kind];
         activation->backings_ready |= status == XRT_MANAGED_OK;
     }
-    if (status == XRT_MANAGED_OK) status = xrt_array_backing_vacate(binding, ops, index);
-    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source, index);
+    if (status != XRT_MANAGED_OK) return status;
+    if (access.index == XR_LIR_ARRAY_OP_CUT) return xrt_array_backing_cut(binding, ops, kind, at[0], at[1]);
+    status = xrt_array_backing_vacate(binding, ops, at[0]);
+    if (status == XRT_MANAGED_BOUNDS) xrt_fatal_place_index(&binding, source, at[0]);
     return status;
 }
 
@@ -583,8 +597,8 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
         access.index==XR_LIR_ARRAY_OP_COPY_STRING_BYTES || access.index==XR_LIR_ARRAY_OP_WITH_CAPACITY;
     XrtValueKind value_kind=rbc_value_kind(module,activation->code,create ? access.result : args[0]);
     if (xrt_value_kind_is_task_array(value_kind)) return rbc_task_array_step(module,stack,activation,access,args,value_kind,source);
-    if (access.index == XR_LIR_ARRAY_OP_VACATE)
-        return rbc_value_array_vacate(module, stack, activation, args, value_kind == XRT_VALUE_ARRAY_INLINE, source);
+    if (access.index == XR_LIR_ARRAY_OP_VACATE || access.index == XR_LIR_ARRAY_OP_CUT)
+        return rbc_value_array_retire(module, stack, activation, access, value_kind, source);
     if (value_kind == XRT_VALUE_ARRAY_INLINE) {
         if (access.index == XR_LIR_ARRAY_OP_PUSH || access.index == XR_LIR_ARRAY_OP_SET)
             return rbc_value_inline_edit(module, stack, activation, access, args, source);
@@ -604,8 +618,7 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
         if (length < 0) return XRT_MANAGED_BOUNDS;
     }
     const XrtBackingTypes *types=NULL;
-    if (create || access.index==XR_LIR_ARRAY_OP_DISPLAY || access.index==XR_LIR_ARRAY_OP_RESERVE ||
-        access.index==XR_LIR_ARRAY_OP_REPEAT_BYTES) {
+    if (create || access.index==XR_LIR_ARRAY_OP_DISPLAY || access.index==XR_LIR_ARRAY_OP_RESERVE) {
         XrtManagedStatus status=xrt_native_values_backings(xrt_value_root_current(source),&types);
         if (status!=XRT_MANAGED_OK) return status;
         activation->backings_ready=true;
@@ -661,16 +674,6 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     XrRbcRegister *index=rbc_value_register(stack,activation,args[1]); XrtArrayItem item;
     if (!index) return XRT_MANAGED_ARGUMENT;
     int64_t at; memcpy(&at,&index->bits,sizeof(at));
-    if (access.index==XR_LIR_ARRAY_OP_REPEAT_BYTES) {
-        XrRbcRegister *amount = rbc_value_register(stack,activation,args[2]);
-        int64_t count;
-        if (!amount) return XRT_MANAGED_ARGUMENT;
-        memcpy(&count,&amount->bits,sizeof(count));
-        XrtManagedHeader *made = NULL;
-        status = xrt_array_backing_repeat_bytes_create(types, header, at, count, &made);
-        xrt_fatal_byte_repeat(status, source);
-        return rbc_value_store_owner(activation, result->first_owner, status, made);
-    }
     status=xrt_array_backing_get(array,kind,at,&item);
     if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(xrt_exec_current(), source, at, array->length);
     if (status!=XRT_MANAGED_OK) return status;

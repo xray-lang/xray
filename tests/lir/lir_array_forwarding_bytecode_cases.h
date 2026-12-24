@@ -66,7 +66,8 @@ static uint32_t array_forwarding_encoded_sites(const XrRbcModule *module) {
     return sites;
 }
 static void array_forwarding_bytecode_execution(void) {
-    const uint32_t expected[]={2,1,1,0,0,0,2};
+    /* Only a Cell with a call between a handoff and its release moves an owner. */
+    const uint32_t expected[]={0,1,1,0,0,0,0};
     const XrLirType elements[]={XR_LIR_I64,XR_LIR_U8,XR_LIR_U64,XR_LIR_F64,XR_LIR_STRING};
     for (size_t e=0;e<sizeof(elements)/sizeof(*elements);++e)
         for (unsigned mode=0;mode<sizeof(expected)/sizeof(*expected);++mode) {
@@ -83,8 +84,8 @@ static void array_forwarding_reject(const XrRbcProgram *program) {
     CHECK(xr_rbc_module_prepare(xr_rbc_program_view(program),0,NULL,0,
         xr_rbc_program_locations(program),&execution)==XR_RBC_INVALID && !execution);
 }
-static void array_forwarding_bytecode_corruptions(void) {
-    XrRbcProgram *program=array_forwarding_compile(array_forward_fixture(XR_LIR_I64,ARRAY_FORWARD_LOCAL));
+static void array_forwarding_bytecode_corruptions(enum ArrayForwardMode mode) {
+    XrRbcProgram *program=array_forwarding_compile(array_forward_fixture(XR_LIR_I64,mode));
     const XrRbcModule *module=xr_rbc_program_view(program);
     const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
     XrRbcValueAccess *accesses=(XrRbcValueAccess *)code->accesses;
@@ -102,6 +103,11 @@ static void array_forwarding_bytecode_corruptions(void) {
         ++event->forwarding_drop; array_forwarding_reject(program); *event=original;
         ++event->block; array_forwarding_reject(program); *event=original;
         ++event->instruction; ++event->forwarding_drop; array_forwarding_reject(program); *event=original;
+        event->edge=2; array_forwarding_reject(program); *event=original;
+        ++event->argument; array_forwarding_reject(program); *event=original;
+        ++event->target_block; array_forwarding_reject(program); *event=original;
+        event->transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_COPY; array_forwarding_reject(program); *event=original;
+        event->transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_MOVE; array_forwarding_reject(program); *event=original;
         event->source=event->target; array_forwarding_reject(program); *event=original;
         event->target=event->source; array_forwarding_reject(program); *event=original;
         event->kind=XR_LIR_OWNERSHIP_BINDING_WRITE; array_forwarding_reject(program); *event=original;
@@ -135,7 +141,7 @@ static void array_forwarding_bytecode_corruptions(void) {
         binding->kind=XR_LIR_HOME_BINDING_PARAMETER; array_forwarding_reject(program); *binding=old_binding;
         ++tested;
     }
-    CHECK(tested==2);
+    CHECK(tested==1);
     array_forwarding_run_retired(program,NULL,0,1);
 }
 static void array_forwarding_raw_fields(void) {
@@ -222,7 +228,8 @@ static void array_forwarding_branch_drop(void) {
 }
 static void array_forwarding_bytecode_cases(void) {
     array_forwarding_bytecode_execution();
-    array_forwarding_bytecode_corruptions();
+    array_forwarding_bytecode_corruptions(ARRAY_FORWARD_NEW_CALL);
+    array_forwarding_bytecode_corruptions(ARRAY_FORWARD_READ_CALL);
     array_forwarding_raw_fields();
     array_forwarding_branch_drop();
 }
@@ -288,7 +295,9 @@ static void array_forwarding_probe_root(void *context) {
 #if defined(XR_ARRAY_FORWARDING_ALLOC_CASES)
 static void array_forwarding_live_fallbacks(void) {
     for (unsigned mode=0;mode<10;++mode) {
-        XrRbcProgram *program=array_forwarding_compile(array_forward_fixture(XR_LIR_I64,ARRAY_FORWARD_LOCAL));
+        /* A call after one handoff leaves the other one to move the owner. */
+        XrRbcProgram *program=array_forwarding_compile(array_forward_fixture(XR_LIR_I64,
+            mode>=5 ? ARRAY_FORWARD_NEW_CALL : ARRAY_FORWARD_READ_CALL));
         const XrRbcModule *module=xr_rbc_program_view(program); const XrRbcValueCode *code=xr_rbc_module_value_code(module,0);
         ArrayForwardProbe probe={.mode=mode%5,.read=mode>=5,.pc=SIZE_MAX};
         for (size_t pc=0;pc<module->functions[0].code_count;++pc) { uint32_t word=module->functions[0].code[pc];
@@ -311,7 +320,7 @@ static void array_forwarding_allocation_cases(void) {
     ArrayForwardFixture c=array_forward_fixture(XR_LIR_I64,ARRAY_FORWARD_SNAPSHOT);
     callable_allocation_failures(c.module,c.function,1,"Array forwarding snapshot");
     XrRbcProgram *program=array_forwarding_compile(array_forward_fixture(XR_LIR_I64,ARRAY_FORWARD_SNAPSHOT));
-    CHECK(array_forwarding_encoded_sites(xr_rbc_program_view(program))==2);
+    CHECK(!array_forwarding_encoded_sites(xr_rbc_program_view(program)));
     array_forwarding_native_failures(program); array_forwarding_run_retired(program,NULL,0,1); CHECK(!live_allocations);
 }
 #endif

@@ -256,13 +256,16 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
 }
 /* A direct ref receiver uses the same actual owner/path capability as ref
  * arguments. Bound borrowed function captures remain independently closed. */
+static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver) {
+    if (!source_ref_binding(ctx,object))
+        return source_fail(ctx,object,XR_XIR_BAD_TYPE,"E0353: only a `var`, or a field or element of one, can be changed here");
+    return source_reference_place(ctx,object,receiver);
+}
 static bool source_ref_method_call(SourceContext *ctx, SourceNode *node, SourceNode *object,
     SourceName *method, SourceValue *value) {
-    SourceName *symbol=source_ref_binding(ctx,object);
-    if (!symbol) return source_fail(ctx,object,XR_XIR_BAD_TYPE,"a ref method needs a variable that it can change");
     SourceValue receiver;
-    if (!source_reference_place(ctx,object,&receiver)) return false;
-    return source_method_call(ctx,node,receiver,object,method,value);
+    return source_lent_receiver(ctx,object,&receiver) &&
+        source_method_call(ctx,node,receiver,object,method,value);
 }
 /* `Type.field` stands for the default of the field. Only the compiler writes it. */
 static bool source_names_default(const SourceContext *ctx, const SourceNode *node) {

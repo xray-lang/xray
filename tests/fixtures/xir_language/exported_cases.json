@@ -40,9 +40,9 @@
     "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": "", "native_refusal": "project_lifecycle.xr:0:0: task continuation with managed or borrowed local storage"}
   },
   "xir_cell_owner/class_project_lifecycle.xr": {
-    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n", "lowering_refusal": "class_project_lifecycle.xr:27:5: a place in an element of this path is not supported by LIR lowering yet"},
-    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": "", "lowering_refusal": "class_project_lifecycle.xr:15:11: a place in an element of this path is not supported by LIR lowering yet"},
-    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": "", "lowering_refusal": "class_project_lifecycle.xr:6:26: a place in an element of this path is not supported by LIR lowering yet"}
+    "caughtPanic": {"call": "caughtPanic()", "stdout": "1\n", "stderr": "[Uncaught Panic] E0420: division by zero\n"},
+    "caughtThrow": {"call": "print(caughtThrow(),cellCounter())", "stdout": "11\n12 12\n", "stderr": "", "lowering_refusal": "class_project_lifecycle.xr:15:11: INVOKE is not supported by LIR lowering yet"},
+    "suspended": {"call": "print(suspended(),cellCounter())\nprint(run())", "stdout": "1\n13\n117\n3 117\n119\n", "stderr": "", "native_refusal": "class_project_lifecycle.xr:0:0: task continuation with managed or borrowed local storage"}
   },
   "xir_channel_blocking/root.xr": {
     "synchronous": {"call": "const (tx, rx) = Channel<i64>(0)\ntx.close()\nassert(rx.isClosed())\nfatalSend(tx)", "stdout": "", "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"},

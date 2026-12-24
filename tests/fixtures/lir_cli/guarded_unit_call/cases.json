@@ -28,10 +28,7 @@
       "XRAY_WORKERS": "2"
     },
     "stdout": "1\n0\nfalse\n",
-    "stderr": "",
-    "c_count": {
-      "xrt_native_call_i64_field(": 1
-    }
+    "stderr": ""
   },
   "recovered_read_claim": {
     "exit": 0,
@@ -55,10 +52,7 @@
       "XRAY_WORKERS": "2"
     },
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0420: division by zero\n",
-    "c_count": {
-      "xrt_native_call_i64_field(": 1
-    }
+    "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "recovered_read_delayed": {
     "exit": 1,

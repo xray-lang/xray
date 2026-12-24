@@ -67,6 +67,11 @@ static void plan_forbidden(uintptr_t environment, int64_t state, int64_t index) 
     CHECK(false);
 }
 
+/* The fields as the Plan's own library code sees them. */
+static PlanTestRow *plan_fields(const PlanProbe *probe) {
+    return (PlanTestRow *)(void *)xrt_native_class_fields(probe->lifecycle.instance);
+}
+
 static void plan_begin(PlanProbe *probe) {
     atomic_store(&probe->arrived, 0);
     atomic_store(&probe->visits, 0);
@@ -100,8 +105,7 @@ static void plan_index(uintptr_t environment, int64_t state, int64_t index) {
     if (index != 5) return;
     CHECK(xrt_native_parallel_plan_i64(&probe->lifecycle, 1, 3, 0, 200, 0, plan_forbidden, 0, 1) == 2);
     if (probe->close) {
-        const int64_t closing = 2;
-        xrt_native_class_scalar_field_write(&probe->lifecycle, &closing, sizeof(closing), 1);
+        plan_fields(probe)->lifecycle = 2;
         CHECK(xrt_native_parallel_plan_i64(&probe->lifecycle, 1, 3, 0, 0, 0, plan_forbidden, 0, 1) == 1);
     }
     if (probe->fail) {
@@ -135,13 +139,6 @@ static void exercise_plan_map(void *context) {
     slot_keep(probe->frame, 4, xrt_native_parallel_plan_map_scalar(XRT_BACKING_ARRAY_I64,
         &probe->plan->lifecycle, 1, 3, 5, 512, 0,
         (XrtNativePlanScalarMapper){.i64=plan_map_index}, (uintptr_t)probe->plan, 1));
-}
-
-static int64_t plan_lifecycle(const PlanProbe *probe) {
-    int64_t state;
-    const void *value = xrt_native_class_field(probe->lifecycle.instance, &plan_test_image, 6, 2, 1);
-    memcpy(&state, value, sizeof(state));
-    return state;
 }
 
 static XrtManagedHeader *plan_test_owner(XrtManagedFrame *frame, size_t slot) {
@@ -212,7 +209,7 @@ static void check_plan_reduce(PlanProbe *plan) {
         }
         exercise_plan_reduce(&probe);
         CHECK(xrt_exec_current()->status == (plan->fail || probe.fail_merge ? XRT_STATUS_CANCEL : XRT_STATUS_OK));
-        CHECK(atomic_load(&plan->arrived) == 2 && plan_lifecycle(plan) == 0);
+        CHECK(atomic_load(&plan->arrived) == 2 && plan_fields(plan)->lifecycle == 0);
         if (plan->fail || probe.fail_merge) {
             xrt_exec_take(xrt_exec_current(), &failure);
             CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
@@ -271,7 +268,7 @@ static void check_plan_map_into_failure(PlanMapIntoProbe *probe) {
     xrt_exec_take(xrt_exec_current(), &failure);
     CHECK(failure.kind == XRT_FAILURE_VALUE && failure.detail.value.status == XR_XIR_VALUE_CANCELLED &&
         failure.detail.value.source_id == 1);
-    CHECK(atomic_load(&probe->plan->arrived) == 2 && plan_lifecycle(probe->plan) == 0);
+    CHECK(atomic_load(&probe->plan->arrived) == 2 && plan_fields(probe->plan)->lifecycle == 0);
     XrtManagedHeader *scratch = NULL;
     CHECK(xrt_managed_slot_borrow(probe->frame, 5, &scratch) == XRT_MANAGED_OK && !scratch);
     xrt_execution_failure_drop(&failure);
@@ -365,7 +362,7 @@ static void parallel_plan(void *context) {
     xrt_execution_failure_drop(&map_failure);
     XrtManagedHeader *unpublished = NULL;
     CHECK(xrt_managed_slot_borrow(frame, 4, &unpublished) == XRT_MANAGED_OK && !unpublished);
-    CHECK(plan_lifecycle(&probe) == 0);
+    CHECK(plan_fields(&probe)->lifecycle == 0);
 
     probe.fail = false;
     exercise_plan_map(&mapped);
@@ -396,14 +393,11 @@ static void parallel_plan(void *context) {
         } else {
             CHECK(!failure.kind && atomic_load(&probe.visits) == 512);
         }
-        CHECK(plan_lifecycle(&probe) == (probe.close ? 3 : 0));
+        CHECK(plan_fields(&probe)->lifecycle == (probe.close ? 3 : 0));
         if (probe.close) CHECK(xrt_billing_owner_stats(billing).blocks + 1 == before.blocks);
     }
     CHECK(xrt_native_parallel_plan_i64(&probe.lifecycle, 1, 3, 0, 512, 0, plan_forbidden, 0, 1) == 1);
-    XrtNativeClassField states = probe.lifecycle;
-    states.field = 1;
-    slot_keep(frame, 4, xrt_native_class_array_field_copy(&states, 1));
-    CHECK(plan_test_owner(frame, 4) == row.empty);
+    CHECK(plan_fields(&probe)->states == row.empty);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
 }
 

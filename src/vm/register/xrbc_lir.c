@@ -131,7 +131,7 @@ typedef struct {
     uint32_t *value_edges;
     size_t value_access_capacity, value_argument_capacity, value_display_capacity, value_call_cursor;
     size_t value_region_access_capacity;
-    size_t binding_event_cursor, binding_forwarding_cursor, array_local_cursor;
+    size_t binding_event_cursor, binding_forwarding_cursor, array_event_cursor;
     bool typed_values, invoke_edges, deadline_root;
     /* The JMP word of the CANCEL_MARK that waits for its failure point's
      * FAIL_STATUS; SIZE_MAX when none waits. */
@@ -626,11 +626,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     if (string_role >= XR_LIR_STRING_OP_END) return false;
     if (i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
         i->op == XR_LIR_CLASS_NEW || i->op == XR_LIR_PROTECTED_SLOT_NEW || i->op == XR_LIR_PROTECTED_SLOT_READ ||
-        i->op == XR_LIR_PROTECTED_I64_CALL || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_SCALAR_WRITE ||
-        i->op == XR_LIR_CLASS_REFERENCE_CLEAR || i->op == XR_LIR_CLASS_I64_REF_CALL ||
-        i->op == XR_LIR_CLASS_STRING_WRITE || i->op == XR_LIR_CLASS_ARRAY_WRITE ||
-        i->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || i->op == XR_LIR_CLASS_ARRAY_PUSH || i->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
-        i->op == XR_LIR_CLASS_ARRAY_SET || i->op == XR_LIR_VALUE_RETAIN || i->op == XR_LIR_VALUE_DROP ||
+        i->op == XR_LIR_PROTECTED_I64_CALL || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_TAKE ||
+        i->op == XR_LIR_CLASS_WRITE || i->op == XR_LIR_VALUE_RETAIN || i->op == XR_LIR_VALUE_DROP ||
         i->op == XR_LIR_OWNER_EMPTY ||
         i->op == XR_LIR_PARAMETER_ADOPT || i->op == XR_LIR_CLASS_ADOPT || i->op == XR_LIR_CLASS_IS ||
         i->op == XR_LIR_SUM_NEW || i->op == XR_LIR_SUM_TAG || i->op == XR_LIR_SUM_GET || i->op == XR_LIR_SUM_TAKE ||
@@ -723,7 +720,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_MAP_BORROW: case XR_LIR_MAP_REF_READ: case XR_LIR_MAP_REF_WRITE: return true;
     case XR_LIR_CLASS_REF_STATE: case XR_LIR_CLASS_CELL_DROP: return true;
     case XR_LIR_ARRAY_RETAIN: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
-    case XR_LIR_ARRAY_BORROW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_ARRAY_REF_WRITE: return true;
+    case XR_LIR_ARRAY_BORROW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_ARRAY_REF_WRITE: case XR_LIR_ARRAY_CUT: return true;
     case XR_LIR_SLICE_CLEANUP: case XR_LIR_SLICE_FORMAL_CLEANUP: return true;
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
     case XR_LIR_HELD_DROP:
@@ -857,8 +854,7 @@ static bool rbc_lir_closure(const XrLirModule *input, uint32_t *ids, uint32_t *m
                     goto rejected;
                 }
                 if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO || i.op == XR_LIR_CALL ||
-                    i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF || i.op == XR_LIR_GENERATOR_NEW ||
-                    i.op == XR_LIR_CLASS_I64_REF_CALL) {
+                    i.op == XR_LIR_INVOKE || i.op == XR_LIR_FUNCTION_REF || i.op == XR_LIR_GENERATOR_NEW) {
                     uint32_t mapped = mapping[i.callee - 1];
                     if (rbc_lir_package(mapped) && i.op != XR_LIR_CALL) {
                         rbc_lir_error(d, XR_RBC_COMPILE_UNSUPPORTED, "package C binding requires a direct call", i.source);

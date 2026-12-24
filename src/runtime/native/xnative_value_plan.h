@@ -396,53 +396,30 @@ typedef struct XrtPlanI64ClassFields {
     unsigned char *lifecycle;
     XrtManagedHeader **states;
     XrtManagedHeader *empty;
-    bool *states_busy;
 } XrtPlanI64ClassFields;
 /* The exact sealed class and its physical field offsets must agree with the
  * compiler's authorized Plan carrier. Its ordinary Class is executor-confined. */
 XR_FUNC XrtManagedStatus xrt_plan_i64_class_fields(XrtManagedHeader *, const XrtValuePlan *,
     uint32_t lifecycle, uint32_t states, uint32_t empty, XrtPlanI64ClassFields *output);
-static inline bool xrt_class_scalar_field_supported(XrtValueKind kind) {
-    return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 || kind == XRT_VALUE_F64;
+/* The field row follows the header at the row's own alignment. A subclass can
+ * raise that alignment, so the place of a field depends on the instance. */
+static inline size_t xrt_class_payload_offset(size_t row_alignment) {
+    return (sizeof(XrtManagedHeader) + row_alignment - 1) & ~(row_alignment - 1);
 }
-/* The live owner and declared nominal plan must remain live through a field
- * borrow. A caller taking an independent value copies it before dropping the
- * class, using the returned field plan. A writable scalar is read before
- * another operation can mutate the same field. */
-XR_FUNC XrtManagedStatus xrt_class_field_borrow(const XrtManagedHeader *,
-    const XrtValuePlan *expected, size_t index, const XrtValuePlan **empty_type,
-    const void **empty_payload);
-XR_FUNC XrtManagedStatus xrt_class_scalar_field_write(XrtManagedHeader *,
-    const XrtValuePlan *expected, size_t index, const void *bytes, size_t size);
-struct XrtClassFieldAccess;
-typedef struct XrtClassI64Borrow {
-    XrtManagedHeader *owner;
-    int64_t *field;
-    bool *busy;
-} XrtClassI64Borrow;
-/* A successful acquisition pins the confined owner until the same nonescaping
- * invocation returns or unwinds. Its activation owns exactly one release. */
-XR_FUNC XrtManagedStatus xrt_class_i64_borrow_begin(const struct XrtClassFieldAccess *, XrtClassI64Borrow *empty);
-XR_FUNC void xrt_class_i64_borrow_end(XrtClassI64Borrow *);
-typedef XrtManagedStatus (*XrtClassI64Edit)(void *context, int64_t *field);
-/* The callback receives the live slot of an executor-confined ordinary Class.
- * It must return normally without suspending or retaining the slot pointer.
- * Completed writes survive a failure result. */
-XR_FUNC XrtManagedStatus xrt_class_edit_i64_field(const struct XrtClassFieldAccess *,
-    XrtClassI64Edit, void *context);
-XR_FUNC XrtManagedStatus xrt_class_optional_reference_copy(const struct XrtClassFieldAccess *, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_class_reference_field_clear(const struct XrtClassFieldAccess *);
-XR_FUNC XrtManagedStatus xrt_class_reference_field_copy(const struct XrtClassFieldAccess *,
-    XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_class_string_field_borrow(const XrtManagedHeader *,
-    const XrtValuePlan *expected, size_t index, const XrtManagedHeader **empty);
-/* A NULL present selects String; otherwise the field is Nullable<String> and
- * *present receives its tag. The true-empty output receives a new reference,
- * and stays NULL for an absent value. */
-XR_FUNC XrtManagedStatus xrt_class_string_field_copy(const struct XrtClassFieldAccess *,
-    uint8_t *present, XrtManagedHeader **empty);
-XR_FUNC XrtManagedStatus xrt_class_string_field_replace(const struct XrtClassFieldAccess *,
-    const XrtManagedHeader *incoming, uint8_t present, bool nullable);
+XR_FUNC unsigned char *xrt_class_payload(const XrtManagedHeader *instance);
+/* One field of a live instance, reached through its class or an ancestor. The
+ * caller owns the instance through the call. A borrow is good until the field
+ * is next taken or written. A take moves the value out and leaves zero bytes,
+ * which own nothing; the checker keeps every other way to the field out until
+ * it is written again. A write copies its borrowed value, which lies outside
+ * the field, and releases what the field held. A give moves the one owner in a
+ * home into the field instead, and leaves the home empty. */
+XR_FUNC const void *xrt_class_field_borrow(const XrtManagedHeader *, const XrtValuePlan *expected, size_t index);
+XR_FUNC void xrt_class_field_take(XrtManagedHeader *, const XrtValuePlan *expected, size_t index, void *empty);
+XR_FUNC void xrt_class_field_give(XrtManagedHeader *, const XrtValuePlan *expected, size_t index,
+    XrtManagedHeader **home);
+XR_FUNC XrtManagedStatus xrt_class_field_write(XrtManagedHeader *, const XrtValuePlan *expected, size_t index,
+    const void *value);
 
 /* Read the tag width of an admitted sum plan from its aligned storage. */
 XR_FUNC uint32_t xrt_value_sum_tag(const XrtValuePlanSpec *, const unsigned char *);

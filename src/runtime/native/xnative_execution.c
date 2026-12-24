@@ -703,19 +703,17 @@ static bool error_class(XrtErrorCursor *cursor,const XrtValueImage *image,uint32
             slot->name_offset>image->name_bytes || slot->name_length>image->name_bytes-slot->name_offset)
             return false;
         const XrtValueImageType *field=&image->types[slot->type-1];
-        const XrtValuePlan *selected=NULL;
-        const void *bytes=NULL;
+        const void *bytes=value ? xrt_class_field_borrow(object,plan,f) : NULL;
         XrValueFormatView view={0};
         if (field->kind==XRT_VALUE_STRING) {
             const XrtManagedHeader *backing=NULL;
-            if (value && xrt_class_string_field_borrow(object,plan,f,&backing)!=XRT_MANAGED_OK) return false;
+            if (bytes) memcpy(&backing,bytes,sizeof(backing));
             if (backing) {
                 const XrtStringBacking *string=(const XrtStringBacking *)backing;
                 view=(XrValueFormatView){.kind=XR_VALUE_FORMAT_BYTES,.size=string->length,
                     .bytes=(const unsigned char *)string->bytes,.quote='"'};
             }
         } else {
-            if (value && xrt_class_field_borrow(object,plan,f,&selected,&bytes)!=XRT_MANAGED_OK) return false;
             if (field->kind==XRT_VALUE_SUM) {
                 if (!error_enum_names(cursor,field,bytes,&view)) return false;
             } else if (error_image_scalar(field->kind)==XR_POD_SCALAR_COUNT) {

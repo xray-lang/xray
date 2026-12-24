@@ -44,12 +44,13 @@ def main() -> None:
              "callable_local_class_ref", "class_local_ref", "class_local_ref_yield", "class_local_ref_yield_helper", "class_local_ref_cancel",
              "panic_class_local_ref_yield", "class_state_ref", "class_state_ref_caller_yield", "panic_class_state_ref_bounds",
              "values", "strings", "imports", "conditional", "class_constructor_array_field", "class_recursive_snapshot", "class_recursive_sum", "array_class_elements", "bool_values",
-             "class_recursive_read", "enum_dynamic_read_aggregate",
+             "class_recursive_read", "class_recursive_store", "class_recursive_ref", "enum_dynamic_read_aggregate",
              "record_array_push", "record_array_last_read", "record_array_siblings", "reject_bool", "module_compact_arrays", "reject_bool_ref_replace", "array_record_owners", "array_recursive_sum_elements", "array_sum_elements", "array_sum_push",
              "array_enum_matrix", "array_enum_join",
              "byte_copy_before_write", "byte_bulk_append", "byte_append_in_place", "byte_repeat_from", "byte_repeat_field", "panic_byte_repeat_field_range",
              "class_byte_array_field", "record_byte_array_field", "class_readonly_scalar_array_field", "class_mutable_f64_array_field", "class_owned_class_field", "class_scalar_field", "class_i64_ref_call", "panic_class_i64_ref_call", "large", "large_string",
              "class_field_copy_ref_local", "class_unit_ref_call", "panic_class_unit_ref_call",
+             "class_unit_ref_call_nested", "class_i64_ref_call_nested", "class_mutable_bool_array_field",
              "array_push", "byte_array_append_safe", "array_capacity_reserve", "panic_array_reserve_negative", "panic_array_with_capacity_negative", "array_borrowed_formal_binding", "buffered_writer_bytes",
              "string_copy_bytes", "buffered_writer_string", "nullable_class", "nullable_class_aggregate", "panic_nullable_class",
              "nullable_array", "nullable_array_index_context", "nullable_inline_array", "nullable_inline_array_signature", "panic_nullable_array", "cfn_scalar_home_control",
@@ -191,13 +192,8 @@ def main() -> None:
         "reject_string_capture_forward": b"String closure capture requires read-only access",
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
         "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
-        "reject_class_i64_ref_call_nested": b"class field reference requires a synchronous integer leaf",
-        "reject_class_unit_ref_call_nested": b"class field reference requires a synchronous integer leaf",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
         "reject_class_plain_payload": b"class enum field requires a payloadless nominal enum",
-        "reject_class_recursive_store": b"CLASS_SET is not supported",
-        "reject_class_recursive_ref": b"FIELD_PLACE is not supported",
-        "reject_class_mutable_bool_array_field": b"record field has no canonical physical carrier",
         "reject_function_alias": b"function parameter type",
         "reject_callable_local_array_transport": b"nested or reference callable parameter transport",
         "reject_callable_local_byte_transport": b"nested or reference callable parameter transport",
@@ -342,13 +338,6 @@ def main() -> None:
             target, = re.findall(r"static XrtManagedHeader \* (xrl_f\d+)\(XrtPlace p0\);", generated_text)
             assert len(re.findall(r"xrt_managed_home_store\([^\n]*, " + target + r"\(v\d+\)\);", generated_text)) == 3
             assert "XrlEnv" not in generated_text and "xrt_native_environment" not in generated_text
-        if name in ("class_field_copy_ref_local", "class_unit_ref_call", "class_i64_ref_call"):
-            targets = re.findall(r"static int64_t xrl_field_unit(\d+)\(XrlI64Ref field\)", generated_text)
-            expected_targets, expected_calls = {"class_field_copy_ref_local": (1, 1),
-                                                "class_unit_ref_call": (2, 3),
-                                                "class_i64_ref_call": (0, 0)}[name]
-            assert len(targets) == len(set(targets)) == expected_targets, name
-            assert generated_text.count("(void)xrt_native_call_i64_field(") == expected_calls, name
         if name in ("array_move_parameter", "panic_array_move_parameter_bounds"):
             transfers = 2 if name == "array_move_parameter" else 1
             # Each moved Array leaves its caller home once and enters the callee as an argument.
@@ -448,9 +437,7 @@ def main() -> None:
                     assert re.search(r"xrt_native_array_update_place\(\w+, XRT_BACKING_ARRAY_" + kind +
                                      r", [^\n]*XRT_ARRAY_UPDATE_" + operation, generated_text), (kind, operation)
         if name in ("byte_repeat_field", "panic_byte_repeat_field_range"):
-            assert "xrt_native_class_array_field_repeat_bytes(" in generated_text
-        if name == "byte_repeat_field":
-            assert "xrt_native_array_repeat_bytes(" in generated_text
+            assert "XRT_ARRAY_UPDATE_REPEAT_BYTES" in generated_text
         if name.startswith(("push_capacity", "array_stationary_edges", "region_", "panic_region_",
                             "array_repeated_affine", "panic_array_repeated_affine", "element_update")):
             # Local i64 Arrays are held: element access goes through C locals,
@@ -485,7 +472,7 @@ def main() -> None:
             tests = [re.findall(r"^    if \((v\d+ <=? v\d+)\) \{$", body, re.MULTILINE) for body in re.findall(
                 r"^static [^\n]* xrl_f\d+\([^\n]*\) \{\n(.*?)^}", generated_text, re.MULTILINE | re.DOTALL)]
             loops = [test for found in tests for test in found]
-            assert len(loops) == 12 and all(found.count(test) == 2 for found in tests for test in found), tests
+            assert len(loops) == 10 and all(found.count(test) == 2 for found in tests for test in found), tests
         if name == "held_entry_unshare":
             # Per function: entry checks, writes that keep a runtime update,
             # and the branches the entry check evaluates. The loops that write

@@ -29,22 +29,57 @@ static XrtManagedStatus rbc_value_inline_extract(const XrRbcModule *module,XrRbc
     XrRbcRegister *output=rbc_value_register(stack,activation,value);
     return output && rbc_state_scalar_load(activation->image->types[type-1].kind,bytes,&output->bits) ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
-static XrtManagedStatus rbc_class_string_replace(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, uint32_t value, const XrtValueImageType *type,
-    const XrtClassFieldAccess *field) {
-    if (type->kind==XRT_VALUE_STRING) {
-        const XrtStringBacking *incoming=NULL;
-        XrtManagedStatus status=rbc_value_string_borrow(activation,value,&incoming);
-        return status==XRT_MANAGED_OK ?
-            xrt_class_string_field_replace(field,(const XrtManagedHeader *)incoming,1,false) : status;
+/* The home of a value that is one owner reference, and nothing else. */
+static XrtManagedHeader **rbc_value_owner_home(RbcValueActivation *activation, uint32_t value) {
+    const XrLirValueHome *home = rbc_value_home(activation->code, value);
+    if (!home || home->parameter || home->value_home || home->owner_count != 1 || home->size != sizeof(XrtManagedHeader *))
+        return NULL;
+    return xrt_managed_frame_local_owner(&activation->frame_locations, home->first_owner);
+}
+/* Moves a mutable field into the result's home and leaves the field empty. */
+static XrtManagedStatus rbc_class_field_take(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
+    XrRbcValueAccess access, uint32_t type, XrtManagedHeader *instance, const XrtValuePlan *class_plan) {
+    XrtManagedHeader **home = rbc_value_owner_home(activation, access.result), *taken = NULL;
+    if (home) {
+        xrt_class_field_take(instance, class_plan, access.index, &taken);
+        xrt_managed_home_store(home, taken);
+        return XRT_MANAGED_OK;
     }
-    RbcValuePayload input;
-    XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,value),&input);
-    if (status!=XRT_MANAGED_OK) return status;
-    XrtHostNullableOwner incoming;
-    if (input.size!=sizeof(incoming) || input.lanes || !input.address) return XRT_MANAGED_ARGUMENT;
-    memcpy(&incoming,input.address,sizeof(incoming));
-    return xrt_class_string_field_replace(field,incoming.owner,incoming.present,true);
+    const XrtValuePlan *plan = NULL;
+    RbcValuePayload payload;
+    const RbcValueOrigin result = {activation, access.result};
+    if (activation->image->types[type - 1].size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
+    XrtManagedStatus status = rbc_value_image_plan(module, stack, type, &plan);
+    if (status == XRT_MANAGED_OK) status = rbc_value_payload(module, stack, result, &payload);
+    if (status != XRT_MANAGED_OK) return status;
+    xrt_class_field_take(instance, class_plan, access.index, activation->snapshots);
+    if (rbc_value_home(activation->code, access.result)->value_home)
+        return rbc_value_dynamic_replace(module, stack, result, payload.address, activation->snapshots, false);
+    status = rbc_value_inline_replace(module, stack, result, activation->snapshots);
+    xrt_value_drop(plan, activation->snapshots);
+    return status;
+}
+static XrtManagedStatus rbc_class_field_write(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
+    XrRbcValueAccess access, uint32_t type, XrtManagedHeader *instance, const XrtValuePlan *class_plan) {
+    const XrtValueImageType *row = &activation->image->types[type - 1];
+    XrtManagedStatus status;
+    if (access.window) {
+        XrtManagedHeader **home = rbc_value_owner_home(activation, access.other);
+        if (!home) return XRT_MANAGED_ARGUMENT;
+        xrt_class_field_give(instance, class_plan, access.index, home);
+        return XRT_MANAGED_OK;
+    }
+    if (row->kind == XRT_VALUE_STRING) {
+        const XrtStringBacking *string = NULL;
+        status = rbc_value_string_borrow(activation, access.other, &string);
+        return status == XRT_MANAGED_OK ? xrt_class_field_write(instance, class_plan, access.index, &string) : status;
+    }
+    /* A scalar in a register has no home, so the activation may keep no snapshot room for it. */
+    _Alignas(XrMaxAlignment) uint8_t small[2 * sizeof(uint64_t)];
+    uint8_t *bytes = row->size <= sizeof(small) && row->alignment <= _Alignof(XrMaxAlignment) ? small : activation->snapshots;
+    if (bytes != small && row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
+    status = rbc_value_inline_pack(module, stack, activation, access.other, type, bytes);
+    return status == XRT_MANAGED_OK ? xrt_class_field_write(instance, class_plan, access.index, bytes) : status;
 }
 /* Whether the Header leaf at offset may be NULL: it lies inside a Nullable
  * payload of this row, which can be absent, or belongs to a function value,
@@ -164,13 +199,7 @@ static XrtManagedStatus rbc_value_sum_widen(const XrRbcModule *module,XrRbcStack
 static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     bool class_new=access.operation==XR_RBC_VALUE_CLASS_NEW, class_field=access.operation==XR_RBC_VALUE_CLASS_FIELD;
-    bool class_push=access.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=access.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
-    bool class_repeat=access.operation==XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
-    bool class_set = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
-    bool shift = access.operation == XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64;
-    bool scalar_write=access.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE;
-    bool clear = access.operation == XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
-    bool string_write=access.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
+    bool class_take = access.operation == XR_RBC_VALUE_CLASS_TAKE, class_write = access.operation == XR_RBC_VALUE_CLASS_WRITE;
     bool create=class_new || access.operation==XR_RBC_VALUE_RECORD_NEW ||
         access.operation==XR_RBC_VALUE_SUM_NEW || access.operation==XR_RBC_VALUE_SUM_WIDEN ||
         access.operation==XR_RBC_VALUE_NULLABLE_NONE || access.operation==XR_RBC_VALUE_NULLABLE_SOME;
@@ -295,7 +324,7 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             (RbcValueOrigin){activation,access.result},snapshot);
     }
     XrtBoundClass binding={0};
-    if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write || clear || shift) {
+    if (class_new || class_field || class_take || class_write) {
         /* A live Class authenticates against its already bound execution plans. */
         if (!class_new && !stack->layout && !rbc_value_plan_owner(stack)->plans) return XRT_MANAGED_ARGUMENT;
         XrtManagedStatus status=rbc_value_plan_set(module,stack);
@@ -307,165 +336,19 @@ static XrtManagedStatus rbc_value_inline_step(const XrRbcModule *module,XrRbcSta
             const XrtManagedHeader *instance=NULL;
             status=rbc_value_borrow_header(rbc_value_origin(activation,access.source),home,&instance);
             if (status!=XRT_MANAGED_OK) return status;
-            const XrtClassFieldAccess field_access={(XrtManagedHeader *)instance,binding.plan,access.index};
-            if (clear) return xrt_class_reference_field_clear(&field_access);
-            if (shift) {
-                const XrLirValueHome *result = rbc_value_home(activation->code, access.result);
-                const XrtValueImageType *option = &activation->image->types[result->type - 1];
-                RbcValuePayload output;
-                status = rbc_value_payload(module, stack, (RbcValueOrigin){activation, access.result}, &output);
-                if (status != XRT_MANAGED_OK) return status;
-                if (!output.address || output.lanes || output.size != option->size ||
-                    option->nullable_tag >= output.size || option->nullable_payload > output.size ||
-                    sizeof(int64_t) > output.size - option->nullable_payload) return XRT_MANAGED_ARGUMENT;
-                const XrtBackingTypes *types = NULL;
-                status = xrt_native_values_backings(xrt_value_root_current(source), &types);
-                if (status != XRT_MANAGED_OK) return status;
-                XrtArrayI64Shift taken = {0};
-                status = xrt_class_array_field_shift_i64(&field_access, types, &taken);
-                if (status != XRT_MANAGED_OK) return status;
-                memset(output.address, 0, output.size);
-                output.address[option->nullable_tag] = taken.present;
-                memcpy(output.address + option->nullable_payload, &taken.value, sizeof(taken.value));
-                return XRT_MANAGED_OK;
-            }
-            if (class_push || class_repeat || class_set) {
-                XrtValueImageSlot field=activation->image->slots[type->first_field+access.index];
-                const XrtValueImageType *member = &activation->image->types[field.type - 1];
-                const XrRbcRegister *index = class_set ? rbc_value_register(stack, activation,
-                    activation->code->arguments[access.first]) : NULL;
-                if (class_set && !index) return XRT_MANAGED_ARGUMENT;
-                if ((class_push || class_set) && member->kind == XRT_VALUE_ARRAY_INLINE) {
-                    const XrtValueImageType *element = &activation->image->types[member->element - 1];
-                    if (element->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
-                    status = rbc_value_inline_pack(module, stack, activation, access.other,
-                        member->element, activation->snapshots);
-                    if (status!=XRT_MANAGED_OK) return status;
-                    XrtBoundInlineArray array={0};
-                    status=stack->layout ? xrt_module_layout_inline_array(stack->layout,field.type,&array) :
-                        xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans,field.type,&array);
-                    if (status != XRT_MANAGED_OK) return status;
-                    if (class_set) {
-                        int64_t at = xr_rbc_signed(index->bits);
-                        status = xrt_class_array_field_set_record(&field_access, array, at, activation->snapshots);
-                        if (status == XRT_MANAGED_BOUNDS) xrt_fatal_class_index(&field_access, source, at);
-                        return status;
-                    }
-                    return xrt_class_array_field_push_row(&field_access,
-                        array,activation->snapshots);
-                }
-                const XrtBackingTypes *types=NULL;
-                status=xrt_native_values_backings(xrt_value_root_current(source),&types);
-                if (status!=XRT_MANAGED_OK) return status;
-                if (class_repeat) {
-                    XrRbcRegister *distance=rbc_value_register(stack,activation,access.other);
-                    XrRbcRegister *count=rbc_value_register(stack,activation,activation->code->arguments[access.first]);
-                    if (!distance || !count) return XRT_MANAGED_ARGUMENT;
-                    int64_t distance_bits, count_bits;
-                    memcpy(&distance_bits,&distance->bits,sizeof(distance_bits));
-                    memcpy(&count_bits,&count->bits,sizeof(count_bits));
-                    status = xrt_class_array_field_repeat_bytes(&field_access, types, distance_bits, count_bits);
-                    xrt_fatal_byte_repeat(status, source);
-                    return status;
-                }
-                const XrLirValueHome *input = rbc_value_home(activation->code, access.other);
-                if (class_push && member->kind == XRT_VALUE_ARRAY_U8 && input && input->type) {
-                    const XrtManagedHeader *bytes = NULL;
-                    status = rbc_value_array_borrow(stack, activation, access.other, &bytes);
-                    return status == XRT_MANAGED_OK ?
-                        xrt_class_array_field_append_bytes(&field_access, types, bytes) : status;
-                }
-                if (member->kind==XRT_VALUE_ARRAY_STRING) {
-                    const XrtStringBacking *item=NULL;
-                    status=rbc_value_string_borrow(activation,access.other,&item);
-                    if (status != XRT_MANAGED_OK) return status;
-                    if (!class_set) return xrt_class_array_field_push_string(&field_access, types, item);
-                    status = xrt_class_array_field_set_string(&field_access, types, xr_rbc_signed(index->bits), item);
-                } else {
-                    XrRbcRegister *item=rbc_value_register(stack,activation,access.other);
-                    if (!item) return XRT_MANAGED_ARGUMENT;
-                    if (member->kind == XRT_VALUE_ARRAY_F64) {
-                        double value;
-                        memcpy(&value, &item->bits, sizeof(value));
-                        if (!class_set) return xrt_class_array_field_push_f64(&field_access, types, value);
-                        status = xrt_class_array_field_set_f64(&field_access, types, xr_rbc_signed(index->bits), value);
-                    } else {
-                        int64_t value = xr_rbc_signed(item->bits);
-                        if (!class_set) return xrt_class_array_field_push(&field_access, types, value);
-                        status = xrt_class_array_field_set_i64(&field_access, types, xr_rbc_signed(index->bits), value);
-                    }
-                }
-                if (status == XRT_MANAGED_BOUNDS)
-                    xrt_fatal_class_index(&field_access, source, xr_rbc_signed(index->bits));
-                return status;
-            }
-            if (class_write) {
-                const XrLirValueHome *incoming_home=rbc_value_home(activation->code,access.other);
-                const XrtManagedHeader *incoming=NULL;
-                status=rbc_value_borrow_header(rbc_value_origin(activation,access.other),incoming_home,&incoming);
-                return status==XRT_MANAGED_OK ? xrt_class_array_field_replace(&field_access,incoming) : status;
-            }
-            XrtValueImageSlot slot=activation->image->slots[type->first_field+access.index];
-            const XrtValueImageType *field_type=&activation->image->types[slot.type-1];
-            if (string_write)
-                return rbc_class_string_replace(module,stack,activation,access.other,field_type,&field_access);
-            if (scalar_write) {
-                if (xrt_value_image_class_optional_enum(activation->image, field_type)) {
-                    RbcValuePayload input;
-                    status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.other), &input);
-                    if (status != XRT_MANAGED_OK) return status;
-                    if (input.lanes || input.size != field_type->size) return XRT_MANAGED_ARGUMENT;
-                    return xrt_class_scalar_field_write(field_access.instance, binding.plan, access.index,
-                        input.address, input.size);
-                }
-                uint8_t bytes[sizeof(XrtFunction)];
-                if (field_type->size>sizeof(bytes)) return XRT_MANAGED_ARGUMENT;
-                status=rbc_value_inline_pack(module,stack,activation,access.other,slot.type,bytes);
-                return status==XRT_MANAGED_OK ? xrt_class_scalar_field_write(field_access.instance,
-                    binding.plan,access.index,bytes,field_type->size) : status;
-            }
-            if ((slot.flags & XRT_VALUE_FIELD_MUTABLE) && !rbc_writable_class_scalar(activation->image,field_type)) {
-                const XrLirValueHome *destination=rbc_value_home(activation->code,access.result);
-                XrtManagedHeader *made=NULL;
-                if (rbc_optional_class_field(activation->image, slot.type)) {
-                    status=xrt_class_optional_reference_copy(&field_access,&made);
-                    return rbc_value_store_nullable(activation,destination,status,made);
-                }
-                if (rbc_writable_class_string(activation->image,field_type)) {
-                    if (field_type->kind!=XRT_VALUE_NULLABLE) {
-                        status=xrt_class_string_field_copy(&field_access,NULL,&made);
-                        return rbc_value_store_owner(activation,destination->first_owner,status,made);
-                    }
-                    uint8_t present=0;
-                    status=xrt_class_string_field_copy(&field_access,&present,&made);
-                    RbcValuePayload result={0};
-                    if (status==XRT_MANAGED_OK)
-                        status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&result);
-                    XrtManagedHeader **owner=status==XRT_MANAGED_OK ?
-                        xrt_managed_frame_local_owner(&activation->frame_locations,destination->first_owner) : NULL;
-                    if (status==XRT_MANAGED_OK && (!owner || (uint8_t *)owner!=result.address+field_type->nullable_payload))
-                        status=XRT_MANAGED_ARGUMENT;
-                    if (status!=XRT_MANAGED_OK) {
-                        xrt_managed_drop(made);
-                        return status;
-                    }
-                    result.address[field_type->nullable_tag]=present;
-                    xrt_managed_home_replace(owner,made);
-                    return XRT_MANAGED_OK;
-                }
-                if (field_type->kind == XRT_VALUE_CLASS) {
-                    status = xrt_class_reference_field_copy(&field_access, &made);
-                } else {
-                    if (!rbc_writable_class_array(field_type->kind) &&
-                        !rbc_class_inline_array(activation->image, field_type)) return XRT_MANAGED_ARGUMENT;
-                    status = xrt_class_array_field_copy(&field_access, &made);
-                }
-                return rbc_value_store_owner(activation,destination->first_owner,status,made);
-            }
-            const XrtValuePlan *field_plan=NULL; const void *field=NULL;
-            status=xrt_class_field_borrow(instance,binding.plan,access.index,&field_plan,&field);
-            if (status!=XRT_MANAGED_OK) return status;
-            return rbc_value_inline_extract(module,stack,activation,access.result,slot.type,field);
+            const uint32_t field = activation->image->slots[type->first_field + access.index].type;
+            if (class_take) return rbc_class_field_take(module, stack, activation, access, field,
+                (XrtManagedHeader *)instance, binding.plan);
+            if (class_write) return rbc_class_field_write(module, stack, activation, access, field,
+                (XrtManagedHeader *)instance, binding.plan);
+            const void *stored = xrt_class_field_borrow(instance, binding.plan, access.index);
+            XrtManagedHeader **owner = rbc_value_owner_home(activation, access.result);
+            if (!owner) return rbc_value_inline_extract(module, stack, activation, access.result, field, stored);
+            XrtManagedHeader *value;
+            memcpy(&value, stored, sizeof(value));
+            if (!xrt_managed_retain(value)) return XRT_MANAGED_REFCOUNT;
+            xrt_managed_home_store(owner, value);
+            return XRT_MANAGED_OK;
         }
     }
     if (access.operation==XR_RBC_VALUE_NULLABLE_NONE)

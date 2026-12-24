@@ -53,7 +53,6 @@ OVERSIZE = {
     "src/lir/xlir_c.c",
     "src/lir/xlir_internal.h",
     "src/lir/xlir_lower.c",
-    "src/lir/xlir_verify.c",
     "src/shared/xr_string_core.h",
     "src/vm/register/xrbc.c",
     "src/vm/register/xrbc_lir.c",

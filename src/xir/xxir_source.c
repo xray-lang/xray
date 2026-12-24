@@ -1498,6 +1498,7 @@ static SourceName *source_ref_binding(SourceContext *ctx, SourceNode *node) {
     return root ? visible_name(ctx,source_is(root, XR_HIR_NODE_THIS) ? "this" : source_variable_form(ctx, root).name) : NULL;
 }
 static bool source_reference_place(SourceContext *ctx, SourceNode *node, SourceValue *cell);
+static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver);
 static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, SourceNode *later);
 #include "xxir_source_flow.inc.c"
 #include "xxir_source_json_refusal.inc.c"
@@ -1562,7 +1563,7 @@ static bool source_unsafe_value(SourceContext *,SourceNode *,uint32_t);
 static bool source_value_place(SourceContext *ctx, SourceNode *node, SourceValue *place);
 typedef enum SourceArrayRecipe {
     SOURCE_ARRAY_NONE, SOURCE_ARRAY_CLEAR, SOURCE_ARRAY_REVERSE, SOURCE_ARRAY_UNSHIFT,
-    SOURCE_ARRAY_POP, SOURCE_ARRAY_SHIFT, SOURCE_ARRAY_RESIZE, SOURCE_ARRAY_FILL,
+    SOURCE_ARRAY_RESIZE, SOURCE_ARRAY_FILL,
     SOURCE_ARRAY_CONCAT, SOURCE_ARRAY_SORT
 } SourceArrayRecipe;
 /* A guarded recipe region rejoins the actual current CFG. */

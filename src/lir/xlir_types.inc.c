@@ -393,14 +393,9 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
              row->record.native_id == XR_NATIVE_DECLARATION_BUFFER_PTR) && row->shape.count) return false;
         for (uint32_t f = 0; f < row->shape.count; ++f) {
             const XrLirRecordField *field = &row->fields[f];
-            const XrLirTypeData *member = xr_lir_internal_constructed_data(m, field->type);
-            const bool readonly_collection = xr_lir_readonly_class_map(field->type) ||
-                (member && member->shape.kind == XR_LIR_TYPE_NULLABLE && member->shape.element == XR_LIR_MAP_STRING_F64) ||
-                (field->type == XR_LIR_ARRAY && xr_lir_readonly_class_array_element(field->array_element));
             if (xr_lir_internal_fixed_array_type(m, field->type) ||
                 (field->type == XR_LIR_ARRAY && xr_lir_array_collection_element(m, field->array_element) &&
-                    !xr_lir_class_string_matrix_element(m, field->array_element)) ||
-                (readonly_collection && (field->flags & XR_LIR_RECORD_MUTABLE)))
+                    !xr_lir_class_string_matrix_element(m, field->array_element)))
                 return false;
         }
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
@@ -506,9 +501,7 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (xr_lir_class_reference_field_type(m, field.type) || xr_lir_optional_class_reference(m, field.type));
         bool class_field = allow_class_fields && (xr_lir_atomic_handle(field.type) ||
             xr_lir_internal_class_only_field(m, field.type) ||
-            xr_lir_writable_class_map(m, field.type) || replaceable || recursive_array ||
-            /* The recursive plan supports construction and reads. Preserve
-             * declared mutability, but require a separate writable operation. */
+            xr_lir_class_map_field(m, field.type) || replaceable || recursive_array ||
             xr_lir_recursive_array_sum_type(m, field.type) ||
             (matrix && (field.flags & XR_LIR_RECORD_MUTABLE)) || guarded_reference);
         if (!lir_record_text_valid(field.name,field.name_length) ||
@@ -518,16 +511,13 @@ static bool lir_record_fields_valid(const XrLirModule *m, const XrLirRecordField
             (!allow_class_fields && xr_lir_class_optional_enum(m, field.type) &&
                 !xr_lir_record_optional_tag_enum(m, field.type)) ||
             (field.type == XR_LIR_ARRAY ? field.array_element >= XR_LIR_TYPE_COUNT + earlier ||
-                !(xr_lir_class_array_field_supported(field.array_element, (field.flags & XR_LIR_RECORD_MUTABLE) != 0) ||
+                !(xr_lir_class_array_field_supported(field.array_element) ||
                     (allow_class_fields && (matrix || replaceable || recursive_array)) ||
                     (!allow_class_fields && xr_lir_record_array_field_supported(m, field.array_element,
                         (field.flags & XR_LIR_RECORD_MUTABLE) != 0))) :
-                field.array_element || !(field.type == XR_LIR_STRING || field.type == XR_LIR_I64 ||
-                    field.type == XR_LIR_I1 || field.type == XR_LIR_F64 || field.type == XR_LIR_RUNE ||
-                    xr_lir_channel_endpoint(m, field.type) ||
-                    (allow_class_fields && xr_lir_readonly_class_map(field.type) &&
-                        !(field.flags & XR_LIR_RECORD_MUTABLE)) ||
-                    (!allow_class_fields && (lir_inline_scalar(field.type) || xr_lir_map_value_type(m, field.type) ||
+                field.array_element || !(field.type == XR_LIR_STRING || lir_inline_scalar(field.type) ||
+                    field.type == XR_LIR_RUNE || xr_lir_channel_endpoint(m, field.type) ||
+                    (!allow_class_fields && (xr_lir_map_value_type(m, field.type) ||
                         xr_lir_record_scalar_optional(m, field.type) || xr_lir_json_scalar_type(m, field.type) ||
                         xr_lir_internal_fixed_array_type(m, field.type) || xr_lir_record_tag_enum(m, field.type) ||
                         xr_lir_record_rune_enum(m, field.type) ||
@@ -883,6 +873,7 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             .inline_display=lir_inline_display_shape(m,shape,owned_fields),
             .class_payload_only=class_payload_only};
         m->type_index[slot] = ++m->type_count;
+        if (shape.kind == XR_LIR_TYPE_CLASS) m->types[shape.element - XR_LIR_TYPE_COUNT].class_row = true;
         if (shape.kind == XR_LIR_TYPE_RECORD && !m->record_declarations.slots[declaration])
             lir_declaration_publish(&m->record_declarations, declaration, m->type_count);
         *output = XR_LIR_TYPE_COUNT + m->type_index[slot] - 1;

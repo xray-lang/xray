@@ -242,6 +242,15 @@ typedef struct LowerUnwind {
     uint8_t *named;      /* cleanup entry -> it names a replaced error */
 } LowerUnwind;
 
+/* The start of a path: a state, what a reference names, or a field of OBJECT.
+ * Taking the owner leaves an empty one behind the reference or in the field.
+ * The object is OWNED when only the path reads it, and LENT while a Cell keeps
+ * it through a call with several ways out. */
+typedef struct LowerPathRoot {
+    XrLirValue *state, reference, object;
+    bool owned, lent;
+} LowerPathRoot;
+
 typedef struct LowerFunction {
     Lower *owner;
     const XrXirFunction *source;
@@ -255,6 +264,7 @@ typedef struct LowerFunction {
     XrLirValue *values, *states, *current;
     XrLirValue *loans; /* by state: the Cell that lends its owner now */
     struct LowerWay *way; /* the binding that the current operation took apart */
+    LowerPathRoot *hosts; /* by state: where a call finds the object whose part it borrowed */
     LowerViewLoans view_loans;
     uint8_t *promoted_arrays, *frame_bindings;
     uint32_t *array_values, *array_places, *value_blocks;
@@ -470,7 +480,7 @@ static XrLirType lower_cell_type(const Lower *c, XrXirType contents) {
     if (lower_set_type(c, contents)) return XR_LIR_SET_I64_CELL;
     if (lower_map_type(c, contents)) return XR_LIR_MAP_STRING_I64_CELL;
     if (lower_json_map_type(c, contents)) return XR_LIR_MAP_JSON_CELL;
-    if (xr_lir_internal_array_family(lower_array_element(c, contents)) != UINT32_MAX) return XR_LIR_ARRAY_CELL;
+    if (xr_lir_internal_array_element(c->module, lower_array_element(c, contents))) return XR_LIR_ARRAY_CELL;
     return contents == XR_XIR_STRING ? XR_LIR_STRING_CELL :
         contents == XR_XIR_I64 ? XR_LIR_I64_CELL : XR_LIR_TYPE_INVALID;
 }
@@ -1219,7 +1229,7 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_FIXED_ARRAY_NEW: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
         case XR_XIR_FIXED_ARRAY_UPDATE:
         case XR_XIR_ARRAY_NEW: case XR_XIR_STRING_COPY_BYTES:
-        case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT:
+        case XR_XIR_BYTE_ARRAY_APPEND: case XR_XIR_BYTE_ARRAY_REPEAT: case XR_XIR_ARRAY_CUT:
         case XR_XIR_SET_NEW: case XR_XIR_SET_ADD:
         case XR_XIR_MAP_NEW: case XR_XIR_MAP_LITERAL: case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX: case XR_XIR_MAP_SET:
         case XR_XIR_HASH_LEN: case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_DELETE: case XR_XIR_HASH_CLEAR:
@@ -1230,7 +1240,6 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_ARRAY_LEN: case XR_XIR_ARRAY_CAPACITY: case XR_XIR_ARRAY_RESERVE:
         case XR_XIR_ARRAY_GET:
         case XR_XIR_ARRAY_SET:
-        case XR_XIR_CLASS_ARRAY_SHIFT:
         case XR_XIR_ARRAY_PUSH:
         case XR_XIR_SLOT_PLACE:
         case XR_XIR_PLACE_READ:
@@ -1317,7 +1326,8 @@ static bool lower_known(const XrXirInstruction *instruction) {
 static bool lower_empty_error(XrXirType);
 static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
     return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
-        xr_lir_invoke_array_ref_element(lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
+        xr_lir_invoke_array_ref_element(c->module,
+            lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
 }
 
 #include "xlir_lower_class_calls.inc.c"
@@ -1952,86 +1962,16 @@ static bool lower_net_task_placement(XrXirOp op) {
     return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || op == XR_XIR_SCOPED_GO || op == XR_XIR_SCOPED_GO_MAIN;
 }
 
-/* Preserve the Checked root value and declaration ordinal through the
- * mutation point. No interior address or Array snapshot is a place. */
-static const XrXirInstruction *lower_class_place_root(const XrXirFunction *f, uint32_t value,
-    const XrXirInstruction **intermediate) {
-    if (intermediate) *intermediate = NULL;
-    const XrXirInstruction *field = lower_place_definition(f, value);
-    if (!field || field->op != XR_XIR_FIELD_PLACE) return NULL;
-    const XrXirInstruction *parent = lower_place_definition(f, field->args[0]);
-    if (parent && parent->op == XR_XIR_FIELD_PLACE) {
-        const XrXirInstruction *root = lower_place_definition(f, parent->args[0]);
-        if (!root || root->op != XR_XIR_OBJECT_PLACE) return NULL;
-        if (intermediate) *intermediate = parent;
-        return root;
-    }
-    return parent && parent->op == XR_XIR_OBJECT_PLACE ? parent : NULL;
-}
-
-static bool lower_class_reference_place(Lower *c, XrXirType owner, const XrXirInstruction *field) {
-    XrLirType type = lower_type(c, owner), payload;
-    XrLirType child = lower_type(c, field->type);
-    const XrLirRecordField *fields;
-    uint32_t count;
-    if (!xr_lir_class_reference_field_type(c->module, type) ||
-        !xr_lir_class_reference_field_type(c->module, child) ||
-        !xr_lir_class_payload(c->module, type, &payload) ||
-        xr_lir_aggregate_fields(c->module, payload, &fields, &count) != XR_LIR_OK ||
-        (uint64_t)field->immediate >= count) return false;
-    const XrLirRecordField *declared = &fields[field->immediate];
-    return declared->type == child && (declared->flags & XR_LIR_RECORD_MUTABLE);
-}
-
 static bool lower_receive_container(Lower *, XrXirType);
 static bool lower_receive_contents(Lower *, const XrXirFunction *, const XrXirInstruction *);
 static bool lower_receive_part(Lower *, const XrXirFunction *, const XrXirInstruction *);
+static bool lower_receive_class_field(Lower *, XrXirType, uint64_t, XrXirType);
 static uint32_t lower_part(const Lower *, const XrXirFunction *, const XrXirInstruction *, uint32_t);
 static void lower_part_cells(LowerFunction *, const XrXirInstruction *);
 static bool lower_edits_in_cell(const Lower *, const XrXirFunction *, const XrXirInstruction *);
 static uint32_t lower_operand_count(const XrXirFunction *, const XrXirInstruction *);
 static void lower_path_liveness(LowerFunction *, uint32_t, const XrXirInstruction *);
 static void lower_way_end(LowerFunction *);
-
-static bool lower_class_reference_clear(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    if (op->op != XR_XIR_CLASS_SET) return false;
-    const XrXirInstruction *rhs = lower_place_definition(f, op->args[1]);
-    return rhs && rhs->op == XR_XIR_NULLABLE_NONE && xr_lir_class_reference_clear_field(c->module,
-        lower_type(c, xr_xir_operand_type(f, op->args[0])), (uint64_t)op->immediate);
-}
-
-static bool lower_writable_class_field(Lower *c, XrXirType type, uint64_t index, bool whole) {
-    XrLirType payload;
-    const XrLirRecordField *fields;
-    uint32_t count;
-    if (!xr_lir_class_payload(c->module, lower_type(c, type), &payload) ||
-        xr_lir_aggregate_fields(c->module, payload, &fields, &count) != XR_LIR_OK || index >= count)
-        return false;
-    const XrLirRecordField *field = &fields[index];
-    return (field->flags & XR_LIR_RECORD_MUTABLE) &&
-        ((whole && (xr_lir_class_scalar_field_supported(c->module, field->type) ||
-            xr_lir_class_string_field_supported(c->module, field->type))) ||
-            xr_lir_writable_class_map(c->module, field->type) ||
-            (field->type == XR_LIR_ARRAY && (xr_lir_writable_class_array_element_supported(field->array_element) ||
-                (whole ? xr_lir_class_replaceable_inline_element(c->module, field->array_element) :
-                    xr_lir_class_inline_array_element(c->module, field->array_element)))));
-}
-
-/* A field ref is an owner and an ordinal until the synchronous call starts.
- * No raw address becomes an SSA value or a local binding. */
-static const XrXirInstruction *lower_class_i64_projection(Lower *c, const XrXirFunction *f,
-    const XrXirInstruction *project, const XrXirInstruction **field_out) {
-    if (!project || project->op != XR_XIR_PLACE_BORROW ||
-        !xr_xir_type_is_cell(c->source->types, project->type) ||
-        xr_xir_cell_element(c->source->types, project->type) != XR_XIR_I64) return NULL;
-    const XrXirInstruction *field = lower_place_definition(f, project->args[0]);
-    const XrXirInstruction *intermediate = NULL;
-    const XrXirInstruction *root = lower_class_place_root(f, project->args[0], &intermediate);
-    if (!root || intermediate || field->type != XR_XIR_I64 ||
-        !lower_writable_class_field(c, root->type, (uint64_t)field->immediate, true)) return NULL;
-    if (field_out) *field_out = field;
-    return root;
-}
 
 static bool lower_narrow_scalar(XrXirType type) {
     return type == XR_XIR_I8 || type == XR_XIR_I16 || type == XR_XIR_I32 ||
@@ -2113,7 +2053,7 @@ typedef struct LowerGuardOwners {
     uint32_t count, original_count;
 } LowerGuardOwners;
 
-static void lower_way_forward(LowerFunction *, const LowerGuardOwners *);
+static void lower_parts_forward(LowerFunction *, const LowerGuardOwners *);
 static void lower_guard_forward(const LowerGuardOwners *owners, XrLirValue *values, uint32_t count) {
     for (uint32_t i = 0; i < count; ++i) {
         uint32_t id = values[i].id;
@@ -2860,32 +2800,14 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     if (op->op == XR_XIR_OBJECT_PLACE)
         return xr_xir_type_is_class(c->source->types,op->type) || lower_unsupported(c,"OBJECT_PLACE");
     if (op->op == XR_XIR_PLACE_BORROW)
-        return lower_class_i64_projection(c, f, op, NULL) || lower_receive_part(c, f, op) ||
-            lower_unsupported(c, "unsupported field reference projection");
+        return lower_receive_part(c, f, op) || lower_unsupported(c, "unsupported field reference projection");
     if (op->op == XR_XIR_INDEX_PLACE)
         return lower_receive_part(c, f, op) || lower_unsupported(c, "a place in an element of this path");
-    if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_CLASS_SET) {
-        if (op->op == XR_XIR_FIELD_PLACE && lower_receive_part(c, f, op)) return true;
-        const XrXirInstruction *intermediate = NULL;
-        const XrXirInstruction *root = op->op == XR_XIR_FIELD_PLACE ?
-            lower_class_place_root(f, f->parameter_count + (uint32_t)(op - f->instructions), &intermediate) : NULL;
-        XrXirType type = root ? root->type : op->op == XR_XIR_CLASS_SET ?
-            xr_xir_operand_type(f, op->args[0]) : XR_XIR_UNIT;
-        if (intermediate) {
-            if (!lower_class_reference_place(c, type, intermediate))
-                return lower_unsupported(c, "class place without a writable identity field");
-            type = intermediate->type;
-            if (!lower_array_element(c, op->type))
-                return lower_unsupported(c, "nested class place without an Array field");
-        } else if (root && lower_class_reference_place(c, type, op)) {
-            return true;
-        } else if (root && op->type == XR_XIR_I64 && lower_writable_class_field(c, type, (uint64_t)op->immediate, true)) {
-            return true;
-        }
-        return lower_class_reference_clear(c, f, op) ||
-            lower_writable_class_field(c,type,(uint64_t)op->immediate,op->op == XR_XIR_CLASS_SET) ||
-            lower_unsupported(c,xr_xir_op_name(op->op));
-    }
+    if (op->op == XR_XIR_FIELD_PLACE)
+        return lower_receive_part(c, f, op) || lower_unsupported(c, xr_xir_op_name(op->op));
+    if (op->op == XR_XIR_CLASS_SET)
+        return lower_receive_class_field(c, xr_xir_operand_type(f, op->args[0]), (uint64_t)op->immediate,
+            xr_xir_operand_type(f, op->args[1])) || lower_unsupported(c, xr_xir_op_name(op->op));
     if ((op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) &&
         !lower_state_read(f, op) && !lower_state_write(f, op)) {
         if (lower_receive_part(c, f, lower_place_definition(f, op->args[0]))) return true;
@@ -3177,8 +3099,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         c->views |= slice_parameter;
         c->string_appends |= lower_type(c, f->parameters[p]) == XR_LIR_STRING_CELL;
         c->arrays |= lower_type(c, f->parameters[p]) == XR_LIR_ARRAY ||
-            lower_type(c, f->parameters[p]) == XR_LIR_ARRAY_CELL ||
-            lower_moved_ref(c, f->parameters[p]) == XR_LIR_ARRAY;
+            lower_type(c, f->parameters[p]) == XR_LIR_ARRAY_CELL;
         c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->parameters[p])) ||
             lower_type(c, f->parameters[p]) == XR_LIR_MAP_STRING_I64_CELL;
         c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL ||
@@ -3498,6 +3419,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->states);
     xr_free(f->current);
     xr_free(f->loans);
+    xr_free(f->hosts);
     lower_way_end(f);
     xr_free(f->view_loans.rows);
     xr_free(f->view_loans.origins);
@@ -3630,8 +3552,7 @@ static bool lower_frame_bindings(LowerFunction *f) {
                 !(value < f->value_count && lower_owned_cell(c, c->function, value))) continue;
             if (indirect && i && value == source->parameter_count + i - 1 &&
                 lower_borrows_contents(source, value)) continue;
-            if ((call && lower_class_i64_projection(c, source, lower_place_definition(source, value), NULL)) ||
-                lower_part(c, source, op, p) != UINT32_MAX) continue;
+            if (lower_part(c, source, op, p) != UINT32_MAX) continue;
             bool found = false;
             for (uint32_t depth = 0; depth < f->value_count; ++depth) {
                 if (value >= f->value_count) break;
@@ -3757,9 +3678,10 @@ static bool lower_liveness(LowerFunction *f) {
     f->states = lower_alloc(c, pairs, sizeof(*f->states));
     f->current = lower_alloc(c, f->cell_count, sizeof(*f->current));
     f->loans = lower_alloc(c, f->cell_count, sizeof(*f->loans));
+    f->hosts = lower_alloc(c, f->cell_count, sizeof(*f->hosts));
     if (f->unwind.targets) f->unwind.defined = lower_alloc(c, pairs, 1);
     if (f->unwind.targets && f->task_predecessors) f->unwind.tasks = lower_alloc(c, pairs, sizeof(*f->unwind.tasks));
-    if (!f->use || !f->define || !f->live || !f->states || !f->current || !f->loans ||
+    if (!f->use || !f->define || !f->live || !f->states || !f->current || !f->loans || !f->hosts ||
         (f->unwind.targets && (!f->unwind.defined || (f->task_predecessors && !f->unwind.tasks))) || !lower_holds(f))
         return false;
     for (uint32_t p = 0; f->array_values && p < source->parameter_count; ++p)
@@ -5052,31 +4974,6 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
             &f->values[f->source->parameter_count + i]));
     }
-    if (op->op == XR_XIR_CALL && (op->type == XR_XIR_I64 || op->type == XR_XIR_UNIT) && op->args[1] == 1 &&
-        op->immediate >= 0 && (uint64_t)op->immediate < c->source->function_count) {
-        uint32_t value = f->source->operands[op->args[0]];
-        const XrXirInstruction *field = NULL;
-        const XrXirInstruction *root = lower_class_i64_projection(c, f->source,
-            lower_place_definition(f->source, value), &field);
-        uint32_t target = (uint32_t)op->immediate;
-        if (root && c->functions[target].id) {
-            const XrLirFunctionData *callee = &c->module->functions[c->functions[target].id - 1];
-            XrXirFunctionEffects effect;
-            if (callee->parameter_count != 1 || callee->parameter_types[0] != XR_LIR_I64_REF ||
-                xr_xir_compile_specialization_control(c->request->closed, target, &effect) != XR_XIR_OK ||
-                effect.suspend != XR_XIR_EFFECT_NONE)
-                return lower_unsupported(c, "class integer field reference requires a verified synchronous target");
-            XrLirValue receiver = {0};
-            if (!lower_value(f, root->args[0], &receiver)) return false;
-            XrLirInstruction call = {.op=XR_LIR_CLASS_I64_REF_CALL,.type=lower_type(c, op->type),
-                .callee=c->functions[target],.operands=&receiver,.operand_count=1,
-                .bits=(uint64_t)field->immediate,.source=lower_source(c)};
-            if (call.type == XR_LIR_UNIT)
-                return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
-            return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
-                &f->values[f->source->parameter_count + i]));
-        }
-    }
     XrLirArrayOperation aggregate = lower_task_aggregate(c,op);
     if (aggregate) {
         XrLirValue array={0};
@@ -5468,15 +5365,13 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
         return true;
     }
     bool handled;
-    if (!lower_class_byte_repeat(f, b, at, &handled)) return false;
-    if (handled) return true;
     if (!lower_string_append(f, b, i, &handled)) return false;
     if (!handled && !lower_buffer_pointer_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_view_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_module_operation(f, b, i, &handled)) return false;
     if (!handled && !lower_set_instruction(f,b,i,&handled))return false;
     if (!handled && !lower_path_instruction(f, b, i, &handled)) return false;
-    if (!handled && !lower_class_field_instruction(f,b,i,&handled)) return false;
+    if (!handled && !lower_object_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_map_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_array_instruction(f, b, i, &handled)) return false;
     if (!handled && !lower_thread_instruction(f, b, i, &handled)) return false;

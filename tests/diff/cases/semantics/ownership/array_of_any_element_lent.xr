@@ -1,0 +1,104 @@
+// A ref parameter names the caller's Array whatever its elements are, also across errors and waits.
+import time
+struct Pair { name: string; n: i64 }
+enum Color { Red, Green, Blue }
+enum Bad { No }
+class Node {
+    v: i64
+    init(v: i64) { this.v = v }
+}
+var shared: Array<Pair> = [Pair{name: "s", n: 0}]
+
+fn put<T>(xs: ref Array<T>, v: T) {
+    xs.push(v)
+    xs[0] = v
+}
+fn count<T>(xs: ref Array<T>, v: T) -> i64 {
+    put(ref xs, v)
+    put(ref xs, v)
+    return len(xs)
+}
+fn swap<T>(xs: ref Array<T>, ys: ref Array<T>) {
+    const held = xs
+    xs = ys
+    ys = held
+}
+fn clear<T>(xs: ref Array<T>) -> Array<T> {
+    const held = xs
+    xs = []
+    return held
+}
+fn risky<T>(xs: ref Array<T>, v: T, stop: bool) throws(Bad) -> i64 {
+    xs.push(v)
+    if (stop) { throw Bad.No }
+    xs[0] = v
+    return len(xs)
+}
+fn slow<T>(xs: ref Array<T>, v: T) -> i64 {
+    xs.push(v)
+    time.sleep(1)
+    xs[0] = v
+    return len(xs)
+}
+fn slowPairs(xs: ref Array<Pair>, n: i64) -> i64 {
+    xs.push(Pair{name: "p${n}", n: n})
+    time.sleep(1)
+    xs[0] = Pair{name: "q${n}", n: n}
+    return len(xs)
+}
+fn attempt<T>(start: Array<T>, v: T) -> Array<T> {
+    var xs = start
+    try { risky(ref xs, v, true) } catch (e) { print("kept", len(xs), len(start)) }
+    try { print(risky(ref xs, v, false)) } catch (e) { print("never") }
+    return xs
+}
+fn wait<T>(start: Array<T>, v: T) -> Array<T> {
+    var xs = start
+    print(slow(ref xs, v), len(xs), len(start))
+    return xs
+}
+fn pairs() {
+    var xs = [Pair{name: "a", n: 1}, Pair{name: "b", n: 2}]
+    const old = xs
+    print(count(ref xs, Pair{name: "c", n: 3}), xs[0].name, old[0].name, len(old))
+    xs = attempt(xs, Pair{name: "d", n: 4})
+    print(xs[0].name, xs[1].name, xs[len(xs) - 1].n)
+    print(slowPairs(ref xs, 7), len(xs), xs[0].name, xs[len(xs) - 1].name)
+    var ys = [Pair{name: "y", n: 9}]
+    swap(ref xs, ref ys)
+    print(len(xs), len(ys), xs[0].name)
+    const gone = clear(ref ys)
+    print(len(ys), len(gone), gone[0].name)
+}
+fn others() {
+    var colors = wait(attempt([Color.Red, Color.Green], Color.Blue), Color.Blue)
+    print(colors[0] == Color.Blue, colors[1] == Color.Green, len(clear(ref colors)), len(colors))
+    const rows = wait(attempt([[1], [2, 3]], [4, 5, 6]), [7])
+    print(rows[0], rows[1], rows[4])
+    const node = Node(7)
+    const nodes = wait(attempt([Node(1)], node), node)
+    node.v += 1
+    print(nodes[0].v, nodes[3].v)
+    const maps = wait(attempt([{"a": 1}], {"b": 2, "c": 3}), {"d": 4})
+    print(len(maps[0]), len(maps[1]))
+}
+fn module() {
+    const before = shared
+    print(count(ref shared, Pair{name: "t", n: 1}), shared[0].name, before[0].name, len(before))
+    try { risky(ref shared, Pair{name: "u", n: 2}, true) } catch (e) { print(len(shared), shared[3].name) }
+}
+pairs()
+others()
+module()
+
+// The script itself waits between two edits of its module variables.
+var rows: Array<Array<i64>> = []
+var numbers: Array<i64> = []
+for (i in 0..3) {
+    rows.push([i])
+    numbers.push(i)
+}
+time.sleep(1)
+rows.push([])
+numbers[0] = 5
+print(len(rows), numbers, rows[1], rows.shift()!, numbers.pop())

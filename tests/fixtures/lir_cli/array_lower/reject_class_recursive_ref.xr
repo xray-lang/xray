@@ -1,9 +1,0 @@
-enum Node { Leaf, Branch { children: Array<Node> } }
-class Tree {
-    root: Node
-    init(node: Node) { this.root = node }
-}
-
-fn replace(value: ref Node) { value = Node.Leaf }
-const tree = Tree(Node.Leaf)
-replace(ref tree.root)

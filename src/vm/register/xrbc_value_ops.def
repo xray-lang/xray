@@ -52,9 +52,10 @@ XR_RBC_VALUE_OP(ASSERT_CONDITION, assert_condition)
 XR_RBC_VALUE_OP(I64_TRY_PARSE, try_parse)
 XR_RBC_VALUE_OP(F64_TRY_PARSE, try_parse)
 XR_RBC_VALUE_OP(BOOL_TRY_PARSE, try_parse)
-XR_RBC_VALUE_OP(CLASS_ARRAY_WRITE, inline)
-XR_RBC_VALUE_OP(CLASS_ARRAY_PUSH, inline)
-XR_RBC_VALUE_OP(CLASS_ARRAY_SHIFT_I64, inline)
+/* TAKE moves the field index of the instance in source into result and
+ * leaves the field empty; WRITE stores a copy of other in the field. */
+XR_RBC_VALUE_OP(CLASS_TAKE, inline)
+XR_RBC_VALUE_OP(CLASS_WRITE, inline)
 /* Class-identity union observation: ADOPT retains a handle under another
  * nominal class row; IS tests the live handle's nominal identity. */
 XR_RBC_VALUE_OP(CLASS_ADOPT, class_adopt)
@@ -68,7 +69,6 @@ XR_RBC_VALUE_OP(SUM_TAG, inline)
 XR_RBC_VALUE_OP(SUM_GET, inline)
 XR_RBC_VALUE_OP(SUM_TAKE, inline)
 XR_RBC_VALUE_OP(SUM_WIDEN, inline)
-XR_RBC_VALUE_OP(CLASS_SCALAR_WRITE, inline)
 XR_RBC_VALUE_OP(STRING_BYTE_LENGTH, string_length)
 XR_RBC_VALUE_OP(STRING_SLICE, string_slice)
 /* STRING_REPLACE borrows source/other/index; first selects all matches. */
@@ -86,7 +86,6 @@ XR_RBC_VALUE_OP(INVOKE_ERROR, invoke_landing)
 XR_RBC_VALUE_OP(RETURN_ERROR, return)
 XR_RBC_VALUE_OP(PANIC_ERROR, raise_error)
 XR_RBC_VALUE_OP(UNCAUGHT_ERROR, raise_error)
-XR_RBC_VALUE_OP(CLASS_STRING_WRITE, inline)
 /* Held Arrays. HOLD moves source's owner into result's home and loads
  * the view register named by window; index 1 marks a chain that writes.
  * UNHOLD moves source's owner into result's home and ends the view
@@ -164,11 +163,8 @@ XR_RBC_VALUE_OP(ITERATOR_NTH, iterator)
 XR_RBC_VALUE_OP(STRING_RUNE, factory)
 XR_RBC_VALUE_OP(INVOKE_INDIRECT, call)
 XR_RBC_VALUE_OP(STRING_RUNES, iterator)
-/* source is the Class, other the distance, and first/count names the count operand. */
-XR_RBC_VALUE_OP(CLASS_ARRAY_REPEAT_BYTES, inline)
 /* Calls the registry entry that index numbers with count arguments from first. */
 XR_RBC_VALUE_OP(CALL_NATIVE, call_native)
-XR_RBC_VALUE_OP(CLASS_ARRAY_SET, inline)
 XR_RBC_VALUE_OP(BUFFER_PTR_READONLY, buffer_pointer_make)
 XR_RBC_VALUE_OP(BUFFER_PTR_OFFSET, buffer_pointer_make)
 XR_RBC_VALUE_OP(BUFFER_PTR_LOAD, buffer_pointer_load)
@@ -195,8 +191,6 @@ XR_RBC_VALUE_OP(REPLACED_ERROR, replaced_error)
  * released its owners. */
 XR_RBC_VALUE_OP(FAIL_RETURN, fail_return)
 XR_RBC_VALUE_OP(TASK_BYTES_RESULT, task_bytes_result)
-XR_RBC_VALUE_OP(CLASS_REFERENCE_CLEAR, inline)
-XR_RBC_VALUE_OP(CLASS_I64_REF_CALL, call_i64_reference)
 XR_RBC_VALUE_OP(PROTECTED_SLOT_NEW, protected_slot_new)
 XR_RBC_VALUE_OP(PROTECTED_SLOT_READ, protected_slot_read)
 XR_RBC_VALUE_OP(PROTECTED_I64_CALL, call_i64_reference)

@@ -1272,7 +1272,8 @@ static void c_task_frame(LirC *c) {
         /* A continuation reconstructs every other place from its own frame. */
         bool active_ref = caller_place || (!c->task_live[id].spilled &&
             (((type == XR_LIR_ARRAY_REF || type == XR_LIR_STRING_REF) &&
-              (binding == XR_LIR_HOME_BINDING_PARAMETER || binding == XR_LIR_HOME_BINDING_CELL_BORROW)) ||
+              (binding == XR_LIR_HOME_BINDING_PARAMETER || binding == XR_LIR_HOME_BINDING_CELL_BORROW ||
+               binding == XR_LIR_HOME_BINDING_STATE_BORROW)) ||
              c_task_local_borrow(c, id, type)));
         /* The caller owns an incoming value. After a suspension only one
          * whose owners this frame can retain is still live. */

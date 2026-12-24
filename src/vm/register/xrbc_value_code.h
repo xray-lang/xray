@@ -55,7 +55,8 @@ typedef struct XrRbcValueAccess {
      * EDGE uses first/count source/target SSA pairs, count measuring pairs,
      * for type-zero transport absent from common typed homes. Its index is
      * UINT32_MAX when there is no common typed edge, never ambiguous edge zero.
-     * A sealed Array capacity ENTRY or LATCH uses a one-based window. */
+     * A sealed Array capacity ENTRY or LATCH uses a one-based window.
+     * CLASS_WRITE has window one when it takes over the one owner of other. */
     /* ARRAY/MAP index is the verified catalog role, first/count its complete
      * SSA operands. Mutations operate directly on their binding.
      * Keyed Map reads also project source/other to local Frame owner slots
@@ -65,9 +66,6 @@ typedef struct XrRbcValueAccess {
      * other to the borrowed key slot. */
     /* SET index is the dedicated LIR operation and other its one-based common
      * SET_OPERATION event. */
-    /* CLASS_ARRAY_SET uses source for the instance, index for its field
-     * ordinal, other for the item, and first/count for the signed index SSA
-     * operand. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
      * Only NEW over a real State reference uses source=XR_LIR_STATE_REF as the
      * received closed READ binding role, not another SSA operand or write cap.

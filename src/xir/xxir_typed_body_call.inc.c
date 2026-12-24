@@ -6,7 +6,7 @@ static XrXirStatus body_native_member(uint32_t identity,const XrNativeMemberDecl
     for(uint32_t m=0;owner&&m<owner->member_count;++m) {
         XrXirStatus status=body_poll(control);if(status!=XR_XIR_OK)return status;
         if(&owner->members[m]==input) {
-            if(!input->is_public||!input->is_method||(input->parameter_count&&!input->parameters))return XR_XIR_BAD_STRUCTURE;
+            if(!input->is_method||(input->parameter_count&&!input->parameters))return XR_XIR_BAD_STRUCTURE;
             *output=input;return XR_XIR_OK;
         }
     }

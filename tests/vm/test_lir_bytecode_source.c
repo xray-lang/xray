@@ -561,40 +561,18 @@ static void local_owner_array_words(void) {
     }
     CHECK(gets == 2 && lengths == 1 && reads == 1 && held_gets == 1 && held_pushes == 1);
     uint64_t argument = 3;
-    /* The updated String Array moves directly into the adjacent release.
-     * A different receiver, release or forged success edge cannot authorize it. */
+    /* The String Array keeps its slot while the Cell of a push carries it, so
+     * no word moves it there or back. */
     const XrRbcValueCode *code = xr_rbc_module_value_code(module, 0);
-    CHECK(code && code->homes && code->homes->events);
-    size_t takes = 0;
-    for (size_t n = 0; n < code->access_count; ++n) {
-        XrRbcValueAccess *access = (XrRbcValueAccess *)(void *)&code->accesses[n];
-        if (access->operation != XR_RBC_VALUE_BINDING_READ || !access->index) continue;
-        CHECK(access->index <= code->homes->event_count);
-        XrLirHomeEvent *event = (XrLirHomeEvent *)(void *)&code->homes->events[access->index - 1];
-        if (event->forwarding_mode != XR_LIR_OWNERSHIP_TRANSFER_MOVE) continue;
-        ++takes;
-        CHECK(event->source == access->source && event->target == access->result &&
-            event->forwarding_drop == event->instruction + 1 && !event->edge &&
-            !event->target_block && event->transfer_mode == XR_LIR_OWNERSHIP_TRANSFER_NONE);
-        XrRbcValueAccess saved = *access;
-        XrLirHomeEvent original = *event;
-        for (uint32_t change = 0; change < 8; ++change) {
-            XrRbcExecution *invalid = NULL;
-            if (!change) access->source = access->result;
-            if (change == 1) event->edge = 2;
-            if (change == 2) ++event->argument;
-            if (change == 3) ++event->target_block;
-            if (change == 4) event->transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
-            if (change == 5) event->forwarding_mode = XR_LIR_OWNERSHIP_TRANSFER_COPY;
-            if (change == 6) ++event->forwarding_drop;
-            if (change == 7) event->transfer_mode = XR_LIR_OWNERSHIP_TRANSFER_MOVE;
-            CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program),
-                &invalid) == XR_RBC_INVALID && !invalid);
-            *event = original;
-            *access = saved;
-        }
-    }
-    CHECK(takes == 1);
+    CHECK(code && code->homes && code->homes->bindings);
+    size_t carried = 0;
+    for (size_t n = 0; n < code->access_count; ++n)
+        CHECK(code->accesses[n].operation != XR_RBC_VALUE_BINDING_NEW || !code->accesses[n].index ||
+            !code->homes->events[code->accesses[n].index - 1].forwarding_mode);
+    for (uint32_t value = 1; value <= code->homes->value_count; ++value)
+        carried += code->homes->bindings[value].kind == XR_LIR_HOME_BINDING_LOCAL &&
+            code->homes->values[value].stationary_owner;
+    CHECK(carried == 1);
     XrRbcExecution *execution = NULL;
     CHECK(xr_rbc_module_prepare(module, 0, &argument, 1, xr_rbc_program_locations(program), &execution) == XR_RBC_OK);
     xr_rbc_execution_free(&execution);

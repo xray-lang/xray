@@ -116,6 +116,17 @@ static XrLirFunction ca_array_copy(CArrayFixture *c) {
     return function;
 }
 
+/* A Cell that takes the Array over and gives it back later. An instruction
+ * between one handoff and its release leaves only the other to move the owner. */
+static XrLirValue ca_moved_owner(CArrayFixture *c, XrLirBlock entry, XrLirValue array, bool taken_at_once) {
+    XrLirValue cell = ca_value(c, entry, XR_LIR_CELL_NEW, XR_LIR_ARRAY_CELL, &array, 1);
+    if (!taken_at_once) (void)ca_intrinsic(c, entry, XR_LIR_ARRAY_OP_LEN, XR_LIR_I64, &array, 1);
+    ca_effect(c, entry, XR_LIR_ARRAY_DROP, array);
+    XrLirValue held = ca_value(c, entry, XR_LIR_CELL_READ, XR_LIR_ARRAY, &cell, 1);
+    if (taken_at_once) (void)ca_intrinsic(c, entry, XR_LIR_ARRAY_OP_LEN, XR_LIR_I64, &held, 1);
+    ca_effect(c, entry, XR_LIR_ARRAY_CELL_DROP, cell);
+    return held;
+}
 static void ca_repeat(CArrayFixture *c, XrLirBlock entry, const char *name) {
     int64_t length = strstr(name, "empty") ? 0 : strstr(name, "negative") ? -1 : 3;
     XrLirValue fill = c->element == XR_LIR_I64 ? ca_constant(c, entry, 7) : ca_text(c, entry, "old!", 4);
@@ -141,6 +152,7 @@ static void ca_repeat(CArrayFixture *c, XrLirBlock entry, const char *name) {
         total = ca_binary(c, entry, XR_LIR_ADD, total, ca_binary(c, entry, XR_LIR_ADD, before, after));
         ca_effect(c, entry, XR_LIR_ARRAY_DROP, saved);
     }
+    if (!strcmp(name, "repeat-i64")) array = ca_moved_owner(c, entry, ca_moved_owner(c, entry, array, true), false);
     ca_effect(c, entry, XR_LIR_ARRAY_DROP, array);
     ca_return(c, entry, total);
 }

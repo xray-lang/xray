@@ -1,0 +1,31 @@
+// A callee that fails leaves the edits it made, and the field keeps a value.
+enum Fault { Stop }
+class Box {
+    items: Array<i64>
+    text: string
+    init() {
+        this.items = [1]
+        this.text = "a"
+    }
+}
+fn addItem(v: ref Array<i64>, fail: bool) throws(Fault) {
+    v.push(2)
+    if (fail) { throw Fault.Stop }
+    v.push(3)
+}
+fn addText(v: ref string, fail: bool) throws(Fault) {
+    v = v + "b"
+    if (fail) { throw Fault.Stop }
+    v = v + "c"
+}
+fn fill(box: Box, fail: bool) throws(Fault) {
+    defer { print("done", box.items, box.text) }
+    addText(ref box.text, false)
+    addItem(ref box.items, fail)
+}
+const box = Box()
+const items = box.items
+try { fill(box, false) } catch (e: Fault) { print("unexpected") }
+try { fill(box, true) } catch (e: Fault) { print("stopped") }
+try { addItem(ref box.items, true) } catch (e: Fault) { print("stopped") }
+print(box.items, box.text, items)

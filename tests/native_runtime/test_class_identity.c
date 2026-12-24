@@ -17,11 +17,11 @@
 #include "runtime/native/xnative_value.h"
 #include "proven_rejection.h"
 #include "slot_support.h"
+#include "class_field_support.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_array_backing.h"
 #include "runtime/native/xnative_place.h"
 #include "runtime/native/xnative_value_image.h"
-#include "runtime/native/xnative_class_array.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_buffer_storage.h"
 #include "os/os_thread.h"
@@ -108,17 +108,15 @@ typedef struct StringClassRow {
 typedef struct StringClassBacking {
     XrtManagedHeader header;
     StringClassRow row;
-    bool guards[3];
 } StringClassBacking;
 
+/* Watches one owner until its memory is freed. The home that held it must
+ * already name something else by then. */
 typedef struct StringRetirement {
     const void *watched;
-    const bool *field_guard;
-    const uint8_t *present;
     XrtManagedHeader *const *published;
     const XrtManagedHeader *replacement;
-    XrtManagedFrame *frame;
-    size_t slot, observed, leases;
+    size_t observed, leases;
 } StringRetirement;
 
 static bool string_allocator_retain(void *context) {
@@ -139,8 +137,7 @@ static void string_allocator_free(void *context, void *memory, size_t bytes) {
     StringRetirement *audit = context;
     if (memory == audit->watched) {
         audit->watched = NULL;
-        CHECK(!*audit->field_guard && *audit->published == audit->replacement);
-        if (audit->present) CHECK(!*audit->present);
+        CHECK(*audit->published == audit->replacement);
         ++audit->observed;
     }
     xr_free(memory);
@@ -162,48 +159,21 @@ static void check_text(const XrtManagedHeader *owner, const char *expected) {
     CHECK(text->length == strlen(expected) && !memcmp(text->bytes, expected, text->length));
 }
 
-enum { INSTANCE_SLOT, SCRATCH_SLOT, OPTIONAL_SLOT, STRING_SLOT_COUNT };
+enum { INSTANCE_SLOT, SCRATCH_SLOT, STRING_SLOT_COUNT };
 
-/* Copy a field the way generated code does: the receiver stores the returned
- * owner and tag only after the copy has released the field guard. */
-static XrtManagedStatus optional_copy(const XrtClassFieldAccess *field, XrtHostNullableOwner *result) {
-    XrtManagedHeader *made = NULL;
-    uint8_t present = 2;
-    XrtManagedStatus status = xrt_class_string_field_copy(field, &present, &made);
-    if (status != XRT_MANAGED_OK) {
-        CHECK(!made && present == 2);
-        return status;
-    }
-    XrtManagedHeader *old = result->owner;
-    result->owner = made;
-    result->present = present;
-    xrt_managed_drop(old);
-    return status;
-}
-static XrtManagedStatus string_copy(const XrtClassFieldAccess *field, XrtManagedFrame *frame, size_t slot) {
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_class_string_field_copy(field, NULL, &made);
-    if (status == XRT_MANAGED_OK) slot_keep(frame, slot, made);
-    else CHECK(!made);
-    return status;
+static bool field_optional_is(const ClassField *field, const XrtManagedHeader *owner) {
+    const XrtHostNullableOwner *stored = field_read(field);
+    return stored->present == (owner != NULL) && stored->owner == owner;
 }
 
-static void string_field_refusals(const XrtClassFieldAccess *field, XrtManagedFrame *frame,
-    XrtHostNullableOwner *result, StringClassBacking *backing, XrtManagedHeader *first, XrtManagedHeader *second) {
-    (void)frame;
-    const int32_t first_references = xr_signed_rc_read(&first->references);
+/* A write that cannot hold its value changes neither the value nor the field. */
+static void string_field_refusals(const ClassField *field, XrtManagedHeader *first, XrtManagedHeader *second) {
+    const int32_t references = xr_signed_rc_read(&first->references);
     atomic_store(&first->references, INT32_MAX);
-    CHECK(xrt_class_string_field_replace(field, first, 1, true) == XRT_MANAGED_REFCOUNT);
+    CHECK(field_write(field, &(XrtHostNullableOwner){1, first}) == XRT_MANAGED_REFCOUNT);
     CHECK(xr_signed_rc_read(&first->references) == INT32_MAX);
-    atomic_store(&first->references, first_references);
-    const int32_t second_references = xr_signed_rc_read(&second->references);
-    atomic_store(&second->references, INT32_MAX);
-    CHECK(optional_copy(field, result) == XRT_MANAGED_REFCOUNT);
-    CHECK(xrt_class_string_field_replace(field, second, 1, true) == XRT_MANAGED_REFCOUNT);
-    CHECK(xr_signed_rc_read(&second->references) == INT32_MAX);
-    atomic_store(&second->references, second_references);
-    CHECK(result->present == 1 && result->owner == first && backing->row.optional.present == 1 &&
-        backing->row.optional.owner == second);
+    atomic_store(&first->references, references);
+    CHECK(field_optional_is(field, second));
 }
 
 static void string_field_transactions(void) {
@@ -242,61 +212,68 @@ static void string_field_transactions(void) {
     OK(SLOT_INTO(input, 0, xrt_string_backing_create(&types, "first", 5, 0, &slot_out)));
     OK(SLOT_INTO(input, 1, xrt_string_backing_create(&types, "second", 6, 0, &slot_out)));
     XrtManagedHeader *first = read_owner(input, 0), *second = read_owner(input, 1);
-    const size_t frame_owners[] = {SIZE_MAX, SIZE_MAX, optional_owner};
-    const XrtManagedFrameSpec layout = {.slot_count=STRING_SLOT_COUNT, .payload_size=sizeof(XrtHostNullableOwner),
-        .payload_alignment=alignof(XrtHostNullableOwner), .owned_offsets=frame_owners};
-    void *bytes = NULL;
-    OK(xrt_managed_frame_enter_payload(root, &layout, &frame, &bytes));
-    XrtHostNullableOwner *result = bytes;
+    OK(xrt_managed_frame_enter(root, STRING_SLOT_COUNT, &frame));
     StringClassRow initial = {.plain=first,.immutable=first};
     initial.optional = (XrtHostNullableOwner){0};
     OK(class_into(frame, INSTANCE_SLOT, ops, &initial));
     StringClassBacking *backing = (StringClassBacking *)read_owner(frame, INSTANCE_SLOT);
-    XrtClassFieldAccess plain = {&backing->header,class_plan,0}, optional = {&backing->header,class_plan,1};
-    XrtClassFieldAccess missing = {&backing->header,class_plan,3};
-    CHECK(optional_copy(&missing, result) == XRT_MANAGED_BOUNDS);
-    const XrtValuePlan *borrow_type = NULL;
-    const void *borrow = NULL;
-    OK(xrt_class_field_borrow(&backing->header, class_plan, 2, &borrow_type, &borrow));
-    CHECK(borrow_type == text && *(XrtManagedHeader *const *)borrow == first);
+    const ClassField plain = {&backing->header,class_plan,0}, optional = {&backing->header,class_plan,1};
+    const ClassField immutable = {&backing->header,class_plan,2};
+    XrtHostNullableOwner taken = {0};
+    REJECT_PROVEN("a field access names a field of its class",
+        xrt_class_field_borrow(&backing->header, class_plan, 3));
+    REJECT_PROVEN("only a mutable field is replaced", field_write(&immutable, &second));
+    REJECT_PROVEN("only a mutable field is taken out",
+        (xrt_class_field_take(&backing->header, class_plan, 2, &taken), 0));
+    CHECK(field_owner(&immutable) == first && field_optional_is(&optional, NULL));
 
     initial.optional = (XrtHostNullableOwner){1,first};
     OK(class_into(frame, SCRATCH_SLOT, ops, &initial));
-    const XrtClassFieldAccess initialized = {read_owner(frame, SCRATCH_SLOT),class_plan,1};
-    OK(optional_copy(&initialized, result));
+    const ClassField initialized = {read_owner(frame, SCRATCH_SLOT),class_plan,1};
+    CHECK(field_optional_is(&initialized, first));
     OK(xrt_managed_slot_drop(frame, SCRATCH_SLOT));
-    CHECK(result->present == 1 && result->owner == first);
-    OK(optional_copy(&optional, result));
-    CHECK(!result->present && !result->owner);
-    OK(xrt_class_string_field_replace(&optional, first, 1, true));
-    OK(optional_copy(&optional, result));
-    CHECK(result->present == 1 && result->owner == first);
-    OK(xrt_class_string_field_replace(&optional, second, 1, true));
-    check_text(result->owner, "first");
-    string_field_refusals(&optional, frame, result, backing, first, second);
+    OK(field_write(&optional, &(XrtHostNullableOwner){1,first}));
+    CHECK(field_optional_is(&optional, first));
+    OK(field_write(&optional, &(XrtHostNullableOwner){1,second}));
+    CHECK(field_optional_is(&optional, second));
+    string_field_refusals(&optional, first, second);
     const int32_t references = xr_signed_rc_read(&second->references);
-    OK(xrt_class_string_field_replace(&optional, second, 1, true));
-    CHECK(xr_signed_rc_read(&second->references) == references);
-    OK(optional_copy(&optional, result));
-    CHECK(result->present == 1 && result->owner == second);
-    OK(xrt_class_string_field_replace(&optional, NULL, 0, true));
-    check_text(result->owner, "second");
-    OK(optional_copy(&optional, result));
-    CHECK(!result->present && !result->owner);
+    OK(field_write(&optional, &(XrtHostNullableOwner){1,second}));
+    CHECK(field_optional_is(&optional, second) && xr_signed_rc_read(&second->references) == references);
+    /* A taken value keeps its owner, and the field it left owns nothing. */
+    xrt_class_field_take(&backing->header, class_plan, 1, &taken);
+    CHECK(taken.present == 1 && taken.owner == second && xr_signed_rc_read(&second->references) == references);
+    CHECK(field_optional_is(&optional, NULL));
+    OK(field_write(&optional, &taken));
+    CHECK(field_optional_is(&optional, second) && xr_signed_rc_read(&second->references) == references + 1);
+    xrt_managed_drop(taken.owner);
+    OK(field_write(&optional, &(XrtHostNullableOwner){0}));
+    CHECK(field_optional_is(&optional, NULL) && xr_signed_rc_read(&second->references) == references - 1);
 
     OK(SLOT_INTO(frame, SCRATCH_SLOT, xrt_string_backing_create(&types, "retired", 7, 0, &slot_out)));
     XrtManagedHeader *retired = read_owner(frame, SCRATCH_SLOT);
-    OK(xrt_class_string_field_replace(&plain, retired, 1, false));
+    OK(field_write(&plain, &retired));
     OK(xrt_managed_slot_drop(frame, SCRATCH_SLOT));
-    audit.watched = retired; audit.field_guard = &backing->guards[0];
-    audit.published = &backing->row.plain; audit.replacement = second;
-    OK(xrt_class_string_field_replace(&plain, second, 1, false));
-    CHECK(audit.observed == 1 && !audit.watched);
+    /* The field no longer names an owner that is being freed. */
+    audit.watched = retired; audit.published = &backing->row.plain;
+    OK(field_write(&plain, &second));
+    CHECK(audit.observed == 1 && !audit.watched && field_owner(&plain) == second);
+    /* A home gives its owner to the field, and only the replaced one is released. */
+    XrtManagedHeader *home = second;
+    CHECK(xrt_managed_retain(second));
+    const int32_t held = xr_signed_rc_read(&second->references);
+    REJECT_PROVEN("only a mutable field of one owner takes a home over",
+        (xrt_class_field_give(&backing->header, class_plan, 1, &home), 0));
+    REJECT_PROVEN("only a mutable field of one owner takes a home over",
+        (xrt_class_field_give(&backing->header, class_plan, 2, &home), 0));
+    xrt_class_field_give(&backing->header, class_plan, 0, &home);
+    CHECK(!home && field_owner(&plain) == second && xr_signed_rc_read(&second->references) == held - 1);
     OK(xrt_managed_root_destroy(&producer));
     XrtManagedSlotLocation destination;
     OK(xrt_managed_slot_location(frame, INSTANCE_SLOT, &destination));
-    audit.watched = backing; audit.published = destination.owner; audit.frame = frame; audit.slot = INSTANCE_SLOT;
-    OK(string_copy(&plain, frame, INSTANCE_SLOT));
+    audit.watched = backing; audit.published = destination.owner; audit.replacement = second;
+    CHECK(xrt_managed_retain(second));
+    slot_keep(frame, INSTANCE_SLOT, second);
     CHECK(audit.observed == 2 && !audit.watched);
     check_text(read_owner(frame, INSTANCE_SLOT), "second");
 
@@ -311,7 +288,7 @@ static void string_field_transactions(void) {
     CHECK(remaining.bytes == baseline.bytes && remaining.blocks == baseline.blocks);
     xrt_billing_owner_drop(billing);
     CHECK(!audit.leases);
-    puts("class String fields: guarded snapshots, failure-atomic replacement and receiver retirement verified");
+    puts("class String fields: reads, takes, failure-atomic writes and receiver retirement verified");
 }
 
 static XrtManagedHeader *slot_owner(XrtManagedFrame *frame, size_t slot) {
@@ -556,7 +533,7 @@ static void class_reference_field_append(XrtBillingOwner *billing, XrtManagedRoo
     OK(xrt_value_plan_new(billing, &holder, &type));
     OK(xrt_class_backing_bind(billing, type, &ops));
 
-    enum { INPUT, HOLDER, SNAPSHOT, COPY, STAGING, COUNT };
+    enum { INPUT, HOLDER, SNAPSHOT, STAGING, COUNT };
     XrtManagedFrame *frame = NULL;
     OK(xrt_managed_frame_enter(root, COUNT, &frame));
     CHECK(xrt_class_backing_assignable(subclass, array.element));
@@ -565,23 +542,27 @@ static void class_reference_field_append(XrtBillingOwner *billing, XrtManagedRoo
     OK(SLOT_INTO(frame, INPUT, xrt_array_backing_inline_create(array.ops, &first, 1, 2, &slot_out)));
     XrtManagedHeader *input = slot_owner(frame, INPUT);
     OK(SLOT_INTO(frame, HOLDER, xrt_class_create(ops, &input, &slot_out)));
-    const XrtClassFieldAccess access = {slot_owner(frame,HOLDER),type,0};
-    OK(SLOT_INTO(frame, SNAPSHOT, xrt_class_array_field_copy(&access, &slot_out)));
+    const ClassField field_access = {slot_owner(frame,HOLDER),type,0};
+    CHECK(field_owner(&field_access) == input);
+    CHECK(xrt_managed_retain(input));
+    slot_keep(frame, SNAPSHOT, input);
     OK(xrt_managed_slot_drop(frame, INPUT));
     XrtArrayBacking *old = (XrtArrayBacking *)slot_owner(frame, SNAPSHOT);
 
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
+    /* The snapshot shares the Array, so the push needs a copy. */
+    XrtPlace edited = field_take_out(&field_access, frame, STAGING);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_class_array_field_push_row(&access, array, &second) == XRT_MANAGED_OOM);
+    CHECK(xrt_array_backing_inline_class_append(edited, array.ops, array.element, second) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    field_put_back(&field_access, edited);
     CHECK(xrt_billing_owner_stats(billing).bytes == before.bytes &&
         xrt_billing_owner_stats(billing).blocks == before.blocks && !slot_owner(frame, STAGING));
-    OK(SLOT_INTO(frame, COPY, xrt_class_array_field_copy(&access, &slot_out)));
-    CHECK(slot_owner(frame, COPY) == &old->managed && old->length == 1);
-    OK(xrt_managed_slot_drop(frame, COPY));
-    OK(xrt_class_array_field_push_row(&access, array, &second));
-    OK(SLOT_INTO(frame, COPY, xrt_class_array_field_copy(&access, &slot_out)));
-    const XrtArrayBacking *current = (const XrtArrayBacking *)slot_owner(frame, COPY);
+    CHECK(field_owner(&field_access) == &old->managed && old->length == 1);
+    edited = field_take_out(&field_access, frame, STAGING);
+    OK(xrt_array_backing_inline_class_append(edited, array.ops, array.element, second));
+    field_put_back(&field_access, edited);
+    const XrtArrayBacking *current = (const XrtArrayBacking *)field_owner(&field_access);
     CHECK(current != old && current->length == 2 && old->length == 1 && !slot_owner(frame, STAGING));
     check_inline_class_row(current, array.element, 1, second);
     check_inline_class_row(old, array.element, 0, first);
@@ -595,15 +576,6 @@ static void class_reference_field_append(XrtBillingOwner *billing, XrtManagedRoo
         xrt_billing_owner_stats(billing).blocks == empty.blocks);
 }
 
-static XrtManagedStatus optional_class_snapshot(const XrtClassFieldAccess *access, XrtHostNullableOwner *target) {
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = xrt_class_optional_reference_copy(access, &made);
-    if (status == XRT_MANAGED_OK) {
-        target->present = made != NULL;
-        xrt_managed_home_replace(&target->owner, made);
-    } else CHECK(!made);
-    return status;
-}
 static void optional_class_field_clear(void) {
     StringRetirement audit = {0};
     XrtManagedAllocator allocator = {&audit, string_allocator_alloc, string_allocator_free,
@@ -627,7 +599,7 @@ static void optional_class_field_clear(void) {
     XrtValuePlan *type = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,.size=sizeof(void *),
         .alignment=alignof(void *),.owned_offsets=&zero,.owned_count=1,.element=row});
     typedef struct { XrtHostNullableOwner field; int64_t stamp; } DerivedRow;
-    typedef struct { XrtManagedHeader header; DerivedRow payload; bool guards[2]; } Backing;
+    typedef struct { XrtManagedHeader header; DerivedRow payload; } Backing;
     const int64_t stamp = INT64_C(0x7654321001234567);
     XrtValuePlan *integer = string_field_plan(billing, (XrtValuePlanSpec){.kind=XRT_VALUE_I64,
         .size=sizeof(int64_t),.alignment=alignof(int64_t)});
@@ -639,68 +611,42 @@ static void optional_class_field_clear(void) {
         .alignment=alignof(void *),.owned_offsets=&zero,.owned_count=1,.element=derived_row,.class_parent=type});
     XrtManagedOps *ops = NULL;
     OK(xrt_class_backing_bind(billing, derived_type, &ops));
-    const size_t homes[] = {SIZE_MAX, SIZE_MAX, owner_at};
-    const XrtManagedFrameSpec layout = {.slot_count=3,.payload_size=sizeof(XrtHostNullableOwner),
-        .payload_alignment=alignof(XrtHostNullableOwner),.owned_offsets=homes};
-    enum { CHILD, HOLDER, SNAPSHOT };
+    enum { CHILD, HOLDER, COUNT };
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
-    void *bytes = NULL;
     OK(xrt_managed_root_new(billing, &root));
-    OK(xrt_managed_frame_enter_payload(root, &layout, &frame, &bytes));
-    XrtHostNullableOwner *snapshot = bytes;
+    OK(xrt_managed_frame_enter(root, COUNT, &frame));
     OK(class_into(frame, CHILD, child.ops, &(Payload){42}));
-    const XrtHostNullableOwner item = {1, read_owner(frame, CHILD)};
+    const XrtHostNullableOwner item = {1, read_owner(frame, CHILD)}, none = {0};
     OK(class_into(frame, HOLDER, ops, &(DerivedRow){item, stamp}));
     Backing *backing = (Backing *)read_owner(frame, HOLDER);
-    const XrtClassFieldAccess access = {&backing->header,type,0};
-    const XrtClassFieldAccess foreign = {&backing->header,base.plan,0};
-    (void)foreign;
-    CHECK(backing->payload.field.owner == item.owner && backing->payload.field.present && !snapshot->owner);
-    const XrtClassFieldAccess hidden = {&backing->header,type,1};
-    CHECK(xrt_class_reference_field_clear(&hidden) == XRT_MANAGED_BOUNDS);
-    CHECK(optional_class_snapshot(&hidden, snapshot) == XRT_MANAGED_BOUNDS);
+    /* The parent names its own fields of a subclass instance and no more. */
+    const ClassField access = {&backing->header,type,0};
+    REJECT_PROVEN("a field is reached through the instance's class or an ancestor",
+        xrt_class_field_borrow(&backing->header, base.plan, 0));
+    REJECT_PROVEN("a field access names a field of its class", xrt_class_field_borrow(&backing->header, type, 1));
+    CHECK(field_optional_is(&access, item.owner) && field_read(&access) == &backing->payload.field);
     CHECK(xr_signed_rc_read(&item.owner->references) == 2);
-    atomic_store(&item.owner->references, INT32_MAX);
-    CHECK(optional_class_snapshot(&access, snapshot) == XRT_MANAGED_REFCOUNT);
-    CHECK(!snapshot->owner && !snapshot->present && !backing->guards[0]);
-    atomic_store(&item.owner->references, 2);
-    OK(optional_class_snapshot(&access, snapshot));
-    OK(xrt_managed_slot_drop(frame, CHILD));
-    OK(xrt_class_reference_field_clear(&access));
-    CHECK(!backing->payload.field.owner && !backing->payload.field.present && snapshot->owner == item.owner && snapshot->present);
-    OK(xrt_class_reference_field_clear(&access));
-    OK(optional_class_snapshot(&access, snapshot));
-    CHECK(!snapshot->owner && !snapshot->present && backing->payload.stamp == stamp && !backing->guards[0]);
+    OK(field_write(&access, &none));
+    CHECK(field_optional_is(&access, NULL) && xr_signed_rc_read(&item.owner->references) == 1);
+    OK(field_write(&access, &none));
+    CHECK(field_optional_is(&access, NULL) && backing->payload.stamp == stamp);
 
-    OK(xrt_managed_slot_drop(frame, HOLDER));
-    OK(class_into(frame, CHILD, child.ops, &(Payload){73}));
-    const XrtHostNullableOwner last = {1, read_owner(frame, CHILD)};
-    OK(class_into(frame, HOLDER, ops, &(DerivedRow){last, stamp}));
-    backing = (Backing *)read_owner(frame, HOLDER);
-    const XrtClassFieldAccess final = {&backing->header,type,0};
+    OK(field_write(&access, &item));
     OK(xrt_managed_slot_drop(frame, CHILD));
-    audit.watched = last.owner; audit.field_guard = &backing->guards[0];
-    audit.published = &backing->payload.field.owner; audit.present = &backing->payload.field.present;
-    OK(xrt_class_reference_field_clear(&final));
-    CHECK(!backing->payload.field.present && !backing->payload.field.owner);
-    OK(xrt_managed_slot_drop(frame, HOLDER));
+    audit.watched = item.owner; audit.published = &backing->payload.field.owner;
+    OK(field_write(&access, &none));
+    CHECK(audit.observed == 1 && !audit.watched && field_optional_is(&access, NULL));
     OK(class_into(frame, CHILD, child.ops, &(Payload){91}));
     const XrtHostNullableOwner shared = {1, read_owner(frame, CHILD)};
     OK(class_into(frame, HOLDER, ops, &(DerivedRow){shared, stamp}));
     backing = (Backing *)read_owner(frame, HOLDER);
-    const XrtClassFieldAccess published = {&backing->header,type,0};
+    const ClassField published = {&backing->header,type,0};
     OK(xrt_managed_publish(billing, &backing->header));
-    /* A published snapshot never reads or writes the confined mutation guard. */
-    backing->guards[0] = true;
-    OK(optional_class_snapshot(&published, snapshot));
-    CHECK(snapshot->present && snapshot->owner == shared.owner && backing->payload.field.owner == shared.owner);
-    CHECK(backing->guards[0] && backing->payload.stamp == stamp);
-    backing->guards[0] = false;
-    CHECK(audit.observed == 1 && !audit.watched);
+    CHECK(field_optional_is(&published, shared.owner));
     /* The execution that owns a published object still writes its fields. */
-    OK(xrt_class_reference_field_clear(&published));
-    CHECK(!backing->payload.field.present && !backing->payload.field.owner && backing->payload.stamp == stamp);
+    OK(field_write(&published, &none));
+    CHECK(field_optional_is(&published, NULL) && backing->payload.stamp == stamp);
     OK(xrt_managed_root_destroy(&root));
     xrt_managed_ops_drop(ops);
     xrt_value_plan_drop(derived_type);
@@ -840,7 +786,7 @@ static void class_string_matrix_edits(bool wrap_record) {
     const XrtValueImage matrix = {.types=shapes,.type_count=CLASS,.slots=fields,.slot_count=2,
         .owned_offsets=&owned,.owned_count=1,.names="rows",.name_bytes=4};
 
-    enum { FIRST, SECOND, INPUT, INSTANCE, OLD, CURRENT, TEMPORARY, COUNT };
+    enum { FIRST, SECOND, INPUT, INSTANCE, OLD, TEMPORARY, COUNT };
     XrtBillingOwner *billing = NULL;
     XrtValueImagePlans *plans = NULL;
     XrtManagedRoot *root = NULL;
@@ -863,49 +809,45 @@ static void class_string_matrix_edits(bool wrap_record) {
     OK(SLOT_INTO(frame, INPUT, xrt_array_backing_inline_create(array.ops, &first, 1, 2, &slot_out)));
     XrtManagedHeader *input = slot_owner(frame, INPUT);
     OK(SLOT_INTO(frame, INSTANCE, xrt_class_create(type.ops, &input, &slot_out)));
-    const XrtClassFieldAccess access = {slot_owner(frame, INSTANCE), type.plan, 0};
-    OK(SLOT_INTO(frame, OLD, xrt_class_array_field_copy(&access, &slot_out)));
+    const ClassField access = {slot_owner(frame, INSTANCE), type.plan, 0};
+    CHECK(field_owner(&access) == input);
+    CHECK(xrt_managed_retain(input));
+    slot_keep(frame, OLD, input);
     OK(xrt_managed_slot_drop(frame, INPUT));
     XrtArrayBacking *old = (XrtArrayBacking *)slot_owner(frame, OLD);
     CHECK(old->length == 1 && old->capacity == 2);
 
     const XrtBillingStats before = xrt_billing_owner_stats(billing);
+    XrtPlace edited = field_take_out(&access, frame, TEMPORARY);
     xrt_billing_owner_fail_after(billing, 0);
-    CHECK(xrt_class_array_field_push_row(&access, array, &second) == XRT_MANAGED_OOM);
-    if (wrap_record) {
-        CHECK(xrt_class_array_field_set_record(&access, array, 0, &second) == XRT_MANAGED_OOM);
-        XrtBoundInlineArray wrong = array;
-        wrong.element = NULL;
-        REJECT_PROVEN("a record update names the field's element",
-            xrt_class_array_field_set_record(&access, wrong, 0, &second));
-    } else {
-        REJECT_PROVEN("a record update requires a record element",
-            xrt_class_array_field_set_record(&access, array, 0, &second));
-    }
+    CHECK(xrt_array_backing_inline_aggregate_append(edited, array.ops, array.element, &second) == XRT_MANAGED_OOM);
+    if (wrap_record)
+        CHECK(xrt_array_backing_inline_aggregate_set(edited, array.ops, array.element, 0, &second) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
+    field_put_back(&access, edited);
     CHECK(xrt_billing_owner_stats(billing).bytes == before.bytes &&
         xrt_billing_owner_stats(billing).blocks == before.blocks && !slot_owner(frame, TEMPORARY));
-    OK(SLOT_INTO(frame, CURRENT, xrt_class_array_field_copy(&access, &slot_out)));
-    CHECK(slot_owner(frame, CURRENT) == &old->managed && old->length == 1);
+    CHECK(field_owner(&access) == &old->managed && old->length == 1);
     check_inline_class_row(old, array.element, 0, first);
-    OK(xrt_managed_slot_drop(frame, CURRENT));
 
-    OK(xrt_class_array_field_push_row(&access, array, &second));
-    OK(SLOT_INTO(frame, CURRENT, xrt_class_array_field_copy(&access, &slot_out)));
-    const XrtArrayBacking *current = (const XrtArrayBacking *)slot_owner(frame, CURRENT);
+    edited = field_take_out(&access, frame, TEMPORARY);
+    OK(xrt_array_backing_inline_aggregate_append(edited, array.ops, array.element, &second));
+    field_put_back(&access, edited);
+    const XrtArrayBacking *current = (const XrtArrayBacking *)field_owner(&access);
     CHECK(current != old && current->length == 2 && old->length == 1 && !slot_owner(frame, TEMPORARY));
     check_inline_class_row(current, array.element, 0, first);
     check_inline_class_row(current, array.element, 1, second);
     if (wrap_record) {
-        CHECK(xrt_class_array_field_set_record(&access, array, -1, &second) == XRT_MANAGED_BOUNDS);
-        CHECK(xrt_class_array_field_set_record(&access, array, 2, &second) == XRT_MANAGED_BOUNDS);
-        OK(xrt_class_array_field_set_record(&access, array, 0, &second));
-        OK(SLOT_INTO(frame, INPUT, xrt_class_array_field_copy(&access, &slot_out)));
-        const XrtArrayBacking *updated = (const XrtArrayBacking *)slot_owner(frame, INPUT);
-        CHECK(updated != current && updated->length == 2 && !slot_owner(frame, TEMPORARY));
-        check_inline_class_row(updated, array.element, 0, second);
-        check_inline_class_row(updated, array.element, 1, second);
-        check_inline_class_row(current, array.element, 0, first);
+        OK(xrt_managed_slot_drop(frame, OLD));
+        edited = field_take_out(&access, frame, TEMPORARY);
+        CHECK(xrt_array_backing_inline_aggregate_set(edited, array.ops, array.element, -1, &second) == XRT_MANAGED_BOUNDS);
+        CHECK(xrt_array_backing_inline_aggregate_set(edited, array.ops, array.element, 2, &second) == XRT_MANAGED_BOUNDS);
+        OK(xrt_array_backing_inline_aggregate_set(edited, array.ops, array.element, 0, &second));
+        field_put_back(&access, edited);
+        /* Nothing else held the full Array that left the field, so the row changed in place. */
+        CHECK(field_owner(&access) == &current->managed && current->length == 2 && current->capacity == 2);
+        check_inline_class_row(current, array.element, 0, second);
+        check_inline_class_row(current, array.element, 1, second);
     }
     OK(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&backings);
@@ -1400,8 +1342,8 @@ static void buffer_storage_ownership(void) {
 int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
-        class_string_matrix_edits(false);
-        class_string_matrix_edits(true);
+        string_field_transactions();
+        optional_class_field_clear();
         return 1;
     }
 #endif

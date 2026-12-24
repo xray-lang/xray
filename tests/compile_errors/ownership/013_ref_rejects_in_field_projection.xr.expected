@@ -1,2 +1,2 @@
---> 14:23 E0353
-Cannot pass read parameter 'holder' to ref parameter 1 (readonly capability)
+--> 10:23 E0356
+a ref argument must be a `var`, or a field or element of one

@@ -195,21 +195,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_update_create(
     const XrtBackingTypes *types, const XrtArrayBacking *source, const XrtArrayUpdate *update, XrtManagedHeader **empty) {
     return array_update_create(types,source,update,false,empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_repeat_bytes_create(const XrtBackingTypes *types,
-    const XrtManagedHeader *source, int64_t distance, int64_t count, XrtManagedHeader **empty) {
-    XRT_PROVEN(types && types->arrays[XRT_BACKING_ARRAY_U8] && empty && !*empty &&
-        xrt_backing_array_matches(source, XRT_BACKING_ARRAY_U8), "a byte repeat copies a byte Array");
-    const XrtArrayBacking *array = (const XrtArrayBacking *)source;
-    const XrtArrayUpdate update = {.operation=XRT_ARRAY_UPDATE_REPEAT_BYTES, .index=distance,
-        .item={.kind=XRT_BACKING_ARRAY_U8, .value.i64=count}};
-    if (count) return xrt_array_backing_update_create(types, array, &update, empty);
-    size_t length = 0;
-    XrtManagedStatus status = array_update_check(array, &update, &length);
-    if (status != XRT_MANAGED_OK) return status;
-    if (!xrt_managed_retain((XrtManagedHeader *)source)) return XRT_MANAGED_REFCOUNT;
-    *empty = (XrtManagedHeader *)source;
-    return XRT_MANAGED_OK;
-}
 typedef struct ArrayBindingUpdate {
     const XrtArrayUpdate *update;
     XrtArrayBacking *source;
@@ -265,7 +250,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_update_place(XrtPlace binding, XrtBackingA
 }
 XR_FUNCDEF XrtManagedStatus xrt_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind kind,
     const XrtBackingTypes *types, const XrtArrayUpdate *update) {
-    if (!owner || !*owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT || kind == XRT_BACKING_ARRAY_STRING ||
+    if (!owner || !*owner || (unsigned)kind >= XRT_BACKING_ARRAY_COUNT ||
         !types || !types->arrays[kind] || !update || kind != update->item.kind || !xrt_backing_array_matches(*owner, kind))
         return XRT_MANAGED_ARGUMENT;
     XrtManagedHeader *made = NULL;
@@ -273,51 +258,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_held_update_owner(XrtManagedHeader **owner
     xrt_managed_home_store(owner, made);
     return status;
 }
-typedef struct ArrayShiftI64 {
-    const XrtArrayBacking *source;
-    XrtArrayI64Shift result;
-} ArrayShiftI64;
-static XrtManagedStatus array_shift_read(XrtManagedHeader *value, void *context) {
-    XRT_PROVEN(xrt_backing_array_matches(value, XRT_BACKING_ARRAY_I64), "a shift names an Int Array");
-    const XrtArrayBacking *array = (const XrtArrayBacking *)value;
-    XRT_PROVEN(array->length <= array->capacity && array->capacity <= (SIZE_MAX - sizeof(*array)) / sizeof(int64_t) &&
-        array->length <= (size_t)INT64_MAX, "a live Array keeps its length within an allocated capacity");
-    ArrayShiftI64 *shift = context;
-    shift->source = array;
-    shift->result.present = array->length != 0;
-    if (shift->result.present) memcpy(&shift->result.value, array->elements, sizeof(int64_t));
-    return XRT_MANAGED_OK;
-}
-
-/* The binding holds the Array through the shift. The remaining rows move to
- * a replacement built in its own pending allocation. */
-XR_FUNCDEF XrtManagedStatus xrt_array_shift_i64_place(XrtPlace place, const XrtBackingTypes *types,
-    XrtArrayI64Shift *output) {
-    XRT_PROVEN(types && types->arrays[XRT_BACKING_ARRAY_I64] && output, "a shift names its family and output");
-    XrtPlaceUpdate binding = {0};
-    XrtManagedStatus status = xrt_place_update_begin(place, &binding);
-    if (status != XRT_MANAGED_OK) return status;
-    ArrayShiftI64 shift = {0};
-    status = array_shift_read(xrt_place_update_owner(&binding), &shift);
-    if (status == XRT_MANAGED_OK && shift.result.present) {
-        XrtManagedPending pending = {0};
-        XrtManagedHeader *made = NULL;
-        size_t remaining = shift.source->length - 1;
-        size_t bytes = sizeof(XrtArrayBacking) + shift.source->capacity * sizeof(int64_t);
-        status = xrt_managed_prepare_scalar_tail(types->arrays[XRT_BACKING_ARRAY_I64], bytes, &pending);
-        if (status == XRT_MANAGED_OK) {
-            XrtArrayBacking *tail = (XrtArrayBacking *)pending.value;
-            memcpy(tail->elements, shift.source->elements + sizeof(int64_t), remaining * sizeof(int64_t));
-            tail->length = remaining;
-            status = array_finish(&pending, XRT_MANAGED_OK, &made);
-        }
-        if (status == XRT_MANAGED_OK) xrt_place_update_publish(&binding, made);
-    }
-    xrt_place_update_end(&binding);
-    if (status == XRT_MANAGED_OK) *output = shift.result;
-    return status;
-}
-
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_get(const XrtArrayBacking *array,
     XrtBackingArrayKind kind, int64_t index, XrtArrayItem *output) {
     if (kind == XRT_BACKING_ARRAY_RUNE) {

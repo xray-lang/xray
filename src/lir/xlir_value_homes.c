@@ -298,9 +298,16 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
             row->kind = XR_LIR_HOME_BINDING_LANDING; row->source = b->landing_owner;
             return true;
         }
+        row->kind = XR_LIR_HOME_BINDING_LOCAL;
+        if (b->homes->values[fact.value].stationary_owner) {
+            const XrLirValueHome *slot = &b->homes->values[fact.target_value];
+            if (slot->first_owner == SIZE_MAX || slot->offset == SIZE_MAX)
+                return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"carried binding lost its owner's slot");
+            row->offset = slot->offset; row->first_owner = slot->first_owner;
+            return true;
+        }
         XrtValuePlanSpec spec;
         if (!lir_home_binding_spec(b,row->type,&spec) || !lir_home_reserve(b,&spec,&row->offset,&row->first_owner)) return false;
-        row->kind = XR_LIR_HOME_BINDING_LOCAL;
     } else if (fact.kind == XR_LIR_OWNERSHIP_BINDING_BORROW) {
         if (row->kind || !fact.target_value)
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"binding borrow lost its actual source");
@@ -471,8 +478,11 @@ static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, 
 typedef struct LirHomeChain {
     uint32_t parent, producer;
     uint32_t binding_input, binding_output, handoff_source;
+    /* The owner that a carried Cell gives back, and whether a carried Cell
+     * takes this value over. */
+    uint32_t carried;
     uint8_t rank;
-    bool rejected;
+    bool rejected, lent;
 } LirHomeChain;
 
 static uint32_t lir_home_chain_root(LirHomeChain *chains, uint32_t value) {
@@ -528,6 +538,48 @@ static bool lir_home_chain_bindings(LirHomeCompiler *c, const XrLirOwnershipPlan
         output->handoff_source = cell->binding_input;
     }
     return true;
+}
+
+static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id);
+static bool lir_home_endpoint_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id);
+static bool lir_home_container_chain_start(const XrLirModule *module, const XrLirFunctionData *f, uint32_t id);
+static bool lir_home_chain_type(const LirHomeBuilder *builder, const XrLirValueData *value);
+
+/* A Cell that takes over an owner and gives it back in the same block is one
+ * more name for that owner's slot: the edits between go through the Cell to
+ * that slot, and neither handoff moves anything. */
+static void lir_home_chain_carried(const LirHomeBuilder *builder, LirHomeChain *chains) {
+    const LirHomeCompiler *c = &builder->compiler;
+    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
+    for (uint32_t b = 0; b < f->block_count; ++b) {
+        const XrLirBlockData *block = &f->blocks[b];
+        for (uint32_t n = 1; n < block->instruction_count; ++n) {
+            const XrLirInstructionView *before = &block->instructions[n - 1].view, *v = &block->instructions[n].view;
+            if (before->op == XR_LIR_CELL_NEW && xr_lir_home_release(v->op) && v->operands[0] == before->operands[0] &&
+                xr_lir_home_carrier_type(c->input, before->type)) {
+                uint32_t source = before->operands[0];
+                const XrLirValueData *value = &f->values[source - 1];
+                if (value->block != b + 1 || !lir_home_chain_type(builder, value) ||
+                    (!value->parameter && !lir_home_chain_producer(f, source) &&
+                        !lir_home_container_chain_start(c->input, f, source) &&
+                        !lir_home_endpoint_chain_start(c->input, f, source) &&
+                        !chains[source].handoff_source)) continue;
+                chains[before->result].binding_input = source;
+                continue;
+            }
+            bool taken = v->op == XR_LIR_CELL_TAKE;
+            if (!taken && (before->op != XR_LIR_CELL_READ || !xr_lir_home_carrier_release(v->op) ||
+                    v->operands[0] != before->operands[0])) continue;
+            LirHomeChain *cell = &chains[v->operands[0]];
+            uint32_t source = cell->binding_input, output = taken ? v->result : before->result;
+            if (!source || f->values[v->operands[0] - 1].block != b + 1 ||
+                f->values[output - 1].type != f->values[source - 1].type ||
+                f->values[output - 1].array_element != f->values[source - 1].array_element) continue;
+            cell->carried = output;
+            chains[source].lent = true;
+            chains[output].handoff_source = source;
+        }
+    }
 }
 
 /* Hold and unhold move their operand's owner into a new SSA name without
@@ -619,8 +671,11 @@ static bool lir_home_chain_disjoint(LirHomeCompiler *c, const XrLirFunctionData 
             const XrLirInstructionView *v = &block->instructions[n].view;
             for (uint32_t a = 0; a < v->operand_count; ++a) {
                 uint32_t value = v->operands[a];
-                if (chains[value].parent && lir_home_retires(c->input, f, v, a))
+                /* A carried Cell keeps the owner it took over in the slot. */
+                if (chains[value].parent && !chains[value].lent && lir_home_retires(c->input, f, v, a))
                     live_in_block[lir_home_chain_root(chains, value)] = 0;
+                if (chains[value].carried && chains[value].carried == v->result)
+                    live_in_block[lir_home_chain_root(chains, v->result)] = 0;
             }
             if (!v->result || !chains[v->result].parent) continue;
             uint32_t root = lir_home_chain_root(chains, v->result);
@@ -668,7 +723,7 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     case XR_LIR_STRING_REPLACE:
     /* A held segment split from its owner chain starts at hold or unhold. */
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
-    case XR_LIR_OWNER_EMPTY:
+    case XR_LIR_OWNER_EMPTY: case XR_LIR_CLASS_TAKE:
         return true;
     /* Reading a String Cell or module String copies the binding's owner
      * into this value's own home. */
@@ -699,7 +754,7 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     switch (definition->op) {
     case XR_LIR_CALL: case XR_LIR_VALUE_RETAIN: case XR_LIR_RECORD_FIELD:
     case XR_LIR_RECORD_NEW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ:
-    case XR_LIR_CLASS_FIELD: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
+    case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_UNWRAP: case XR_LIR_GENERATOR_NEW: case XR_LIR_STRING_RUNES:
     case XR_LIR_OWNER_EMPTY:
         return !xr_lir_channel_endpoint(module, definition->type);
@@ -741,6 +796,7 @@ static bool lir_home_chain_build(LirHomeBuilder *builder, const XrLirOwnershipPl
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
     if (!lir_home_chain_bindings(c, plan, function, chains) || !lir_home_chain_holds(c, f, chains, split))
         return false;
+    lir_home_chain_carried(builder, chains);
     for (uint32_t v = 1; v <= f->value_count; ++v) {
         const XrLirValueData *value = &f->values[v - 1];
         if (!lir_home_chain_type(builder, value) || !value->block) continue;
@@ -786,8 +842,9 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
     const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
     bool needed = false;
     for (uint32_t v = 0; v < f->value_count && !needed; ++v)
-        needed = lir_home_chain_type(builder, &f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
-            f->values[v].held);
+        needed = xr_lir_home_carrier_type(c->input, f->values[v].type) ||
+            (lir_home_chain_type(builder, &f->values[v]) && ((f->values[v].parameter && f->values[v].block) ||
+                f->values[v].held));
     if (!needed) return true;
     XrLirOwnershipFunction function;
     if (xr_lir_ownership_function_at(plan, c->function.id, &function) != XR_LIR_OK)
@@ -807,8 +864,9 @@ static bool lir_home_stationary_owners(LirHomeBuilder *builder, const XrLirOwner
     xr_free(split);
     if (!built) { xr_free(chains); return false; }
     for (uint32_t v = 1; v <= f->value_count; ++v) {
-        if (!chains[v].parent) continue;
-        const LirHomeChain *root = &chains[lir_home_chain_root(chains, v)];
+        uint32_t member = chains[v].carried ? chains[v].carried : v;
+        if (!chains[member].parent) continue;
+        const LirHomeChain *root = &chains[lir_home_chain_root(chains, member)];
         if (root->rank && root->producer && !root->rejected)
             values[v].stationary_owner = root->producer;
     }
@@ -1056,7 +1114,11 @@ static bool lir_home_landing(LirHomeBuilder *b, XrLirValueHome *values, size_t c
     for (uint32_t v = 1; adopted && v < count; ++v) {
         if (!members[v]) continue;
         /* A Map Cell is a binding, not a value: its binding lands instead. */
-        if (f->values[v - 1].type == XR_LIR_MAP_STRING_I64_CELL) { b->landing_cell = v; continue; }
+        if (f->values[v - 1].type == XR_LIR_MAP_STRING_I64_CELL) {
+            values[v].stationary_owner = 0;
+            b->landing_cell = v;
+            continue;
+        }
         values[v].landing = true;
         values[v].stationary_owner = adopted;
     }
@@ -1142,7 +1204,9 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "landing chain lost its one Array type");
             continue;
         }
-        if (!home->stationary_owner || home->stationary_owner == v) continue;
+        /* A carried Cell has no value home. Its binding names the slot. */
+        if (!home->stationary_owner || home->stationary_owner == v ||
+            xr_lir_home_carrier_type(c->input, c->input->functions[c->function.id - 1].values[v - 1].type)) continue;
         const XrLirValueHome *owner = &values[home->stationary_owner];
         if (home->literal_borrow && owner->literal_borrow && home->type == owner->type && owner->owner_count == 1)
             continue;
@@ -1395,6 +1459,10 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
              !xr_lir_identity_free_cell(fact.type,fact.array_element) ||
              !fact.instruction || fact.instruction==UINT32_MAX || fact.forwarding_drop!=fact.instruction+1))
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"invalid local binding forwarding preparation");
+        /* Nothing is left to hand over inside one slot. */
+        if (fact.forwarding_mode && b->homes->values[fact.value].stationary_owner) {
+            fact.forwarding_mode = XR_LIR_OWNERSHIP_TRANSFER_NONE; fact.forwarding_drop = 0;
+        }
         uint32_t view_workspace = 0;
         if (fact.kind == XR_LIR_OWNERSHIP_VIEW_VALUE || fact.kind == XR_LIR_OWNERSHIP_VIEW_END ||
             (fact.kind == XR_LIR_OWNERSHIP_RETURN_TRANSFER && fact.view_storage)) {

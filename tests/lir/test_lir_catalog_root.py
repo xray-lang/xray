@@ -1272,9 +1272,9 @@ def run_json_generic_rest(args, work):
 def run_json_generic_readonly_f64_map_class_rest(args, work):
     fixtures = args.source_root / "tests/fixtures/lir_cli/json_scalar"
     consumer = fixtures / "public_readonly_f64_map_class_generic_rest.xr"
-    mutable = fixtures / "mutable_f64_map_class_generic_rest_reject.xr"
+    mutable = fixtures / "mutable_f64_map_class_generic_rest.xr"
     warm = invoke(work, "mutable-map-class", [args.binary, "run", mutable])
-    require(lacks_carrier(args, mutable, ":10:11: ", warm), warm)
+    require(warm == (0, b"0.25 0.5 2\n", b""), warm)
     run_json_class_forwarder_case(args, work / "readonly-f64-map-class",
                                  fixtures / "readonly_f64_map_class_generic_rest_reader.xr",
                                  consumer, consumer.with_suffix(".out").read_bytes())

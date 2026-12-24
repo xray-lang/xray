@@ -579,25 +579,29 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
             edit->applied = true;
             return XRT_MANAGED_OK;
         }
-        /* A complete incoming row must be retained before publication. A
-         * spare tail row can stage it without allocating or changing length. */
-        if (edit->setting && array->length == array->capacity) return XRT_MANAGED_OK;
-        unsigned char *staged = edit->setting ? tail + array->length * edit->layout->stride : slot;
-        XrtManagedStatus status = xrt_value_copy_empty(edit->layout->code.context, edit->row, staged);
-        if (status != XRT_MANAGED_OK) return status;
-        /* An incoming owner may refer back to the source Array. */
-        if (!xr_signed_rc_unique(&owner->references)) {
-            xrt_value_drop(edit->layout->code.context, staged);
+        const XrtValuePlan *element = edit->layout->code.context;
+        if (edit->setting) {
+            /* The new owners are held before the old ones retire. One of them
+             * may be the Array itself, which then needs a copy after all. */
+            size_t pinned = 0;
+            XrtManagedStatus status = xrt_value_pin_owners(element, edit->row, &pinned);
+            const bool replace = status == XRT_MANAGED_OK && xr_signed_rc_unique(&owner->references);
+            edit->applied = replace;
+            if (!replace || edit->row == slot) {
+                xrt_value_unpin_prefix(element, edit->row, &pinned);
+                return status;
+            }
+            xrt_value_drop(element, slot);
+            memcpy(slot, edit->row, edit->layout->stride);
             return XRT_MANAGED_OK;
         }
-        if (edit->setting) {
-            for (size_t i = 0; i < layout->stride; ++i) {
-                unsigned char old = slot[i];
-                slot[i] = staged[i];
-                staged[i] = old;
-            }
-            xrt_value_drop(layout->code.context, staged);
-        } else ++array->length;
+        XrtManagedStatus status = xrt_value_copy_empty(element, edit->row, slot);
+        if (status != XRT_MANAGED_OK) return status;
+        if (!xr_signed_rc_unique(&owner->references)) {
+            xrt_value_drop(element, slot);
+            return XRT_MANAGED_OK;
+        }
+        ++array->length;
         edit->applied = true;
         return XRT_MANAGED_OK;
     }
@@ -724,27 +728,63 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});
 }
 
+/* The Array of a place after others stop sharing it. A shared one gives way to
+ * a copy that OPS make. The layout is NULL without inline rows. */
+static XrtManagedStatus array_place_own(XrtPlaceUpdate *place, XrtManagedOps *ops, XrtBackingArrayKind kind,
+    const XrtRuntimeTypeSpec *layout, XrtArrayBacking **array) {
+    if (xr_signed_rc_unique(&(*array)->managed.references)) return XRT_MANAGED_OK;
+    XrtManagedHeader *made = NULL;
+    XrtBackingTypes types = {0};
+    if (!layout) types.arrays[kind] = ops;
+    /* No row has this index, so the copy keeps them all. */
+    const InlineArrayEdit copy = {.layout=layout, .source=*array, .index=-1, .setting=true};
+    XrtManagedStatus status = layout ? inline_array_edit_create(ops, &copy, &made) :
+        xrt_array_backing_copy_create(&types, kind, *array, (*array)->capacity, &made);
+    if (status != XRT_MANAGED_OK) return status;
+    xrt_place_update_publish(place, made);
+    *array = (XrtArrayBacking *)made;
+    return XRT_MANAGED_OK;
+}
+
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_cut(XrtPlace binding, XrtManagedOps *ops, XrtBackingArrayKind kind,
+    int64_t start, int64_t count) {
+    XrtPlaceUpdate place = {0};
+    XrtManagedStatus status = xrt_place_update_begin(binding, &place);
+    if (status != XRT_MANAGED_OK) return status;
+    XrtArrayBacking *array = (XrtArrayBacking *)xrt_place_update_owner(&place);
+    const XrtRuntimeTypeSpec *layout = xrt_managed_ops_producer_spec(ops, array_element_retain, array_element_drop);
+    XRT_PROVEN(layout ? array_inline_spec(&array->managed, layout->code.context) != NULL :
+        xrt_backing_array_matches(&array->managed, kind), "the Array holds rows of the bound type");
+    if (start < 0 || count < 0 || (uint64_t)start > array->length || (uint64_t)count > array->length - (uint64_t)start)
+        status = XRT_MANAGED_BOUNDS;
+    else status = array_place_own(&place, ops, kind, layout, &array);
+    if (status == XRT_MANAGED_OK) {
+        const size_t stride = layout ? layout->stride : xrt_backing_array_stride(kind);
+        const size_t removed = (size_t)count, kept = array->length - (size_t)start - removed;
+        unsigned char *rows = (unsigned char *)array + (layout ? layout->fixed_size : offsetof(XrtArrayBacking, elements)) +
+            (size_t)start * stride;
+        for (size_t row = 0; row < removed && layout; ++row) xrt_value_drop(layout->code.context, rows + row * stride);
+        for (size_t row = 0; row < removed && !layout && kind == XRT_BACKING_ARRAY_STRING; ++row)
+            xrt_managed_drop(array_child(array, (size_t)start + row));
+        memmove(rows, rows + removed * stride, kept * stride);
+        /* The release of the Array reads every row that it has room for. */
+        memset(rows + kept * stride, 0, removed * stride);
+        array->length -= removed;
+    }
+    xrt_place_update_end(&place);
+    return status;
+}
+
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_vacate(XrtPlace binding, XrtManagedOps *ops, int64_t index) {
     XrtPlaceUpdate place = {0};
     XrtManagedStatus status = xrt_place_update_begin(binding, &place);
     if (status != XRT_MANAGED_OK) return status;
-    XrtManagedHeader *owner = xrt_place_update_owner(&place);
-    XrtArrayBacking *array = (XrtArrayBacking *)owner;
+    XrtArrayBacking *array = (XrtArrayBacking *)xrt_place_update_owner(&place);
     const XrtRuntimeTypeSpec *layout = xrt_managed_ops_producer_spec(ops, array_element_retain, array_element_drop);
-    XRT_PROVEN(layout ? array_inline_spec(owner, layout->code.context) != NULL :
-        xrt_backing_array_matches(owner, XRT_BACKING_ARRAY_STRING), "the Array holds rows of the bound type");
+    XRT_PROVEN(layout ? array_inline_spec(&array->managed, layout->code.context) != NULL :
+        xrt_backing_array_matches(&array->managed, XRT_BACKING_ARRAY_STRING), "the Array holds rows of the bound type");
     if (index < 0 || (uint64_t)index >= array->length) status = XRT_MANAGED_BOUNDS;
-    else if (!xr_signed_rc_unique(&owner->references)) {
-        XrtManagedHeader *made = NULL;
-        XrtBackingTypes types = {0};
-        types.arrays[XRT_BACKING_ARRAY_STRING] = ops;
-        /* No row has this index, so the copy keeps them all. */
-        const InlineArrayEdit copy = {.layout=layout, .source=array, .index=-1, .setting=true};
-        status = layout ? inline_array_edit_create(ops, &copy, &made) :
-            xrt_array_backing_copy_create(&types, XRT_BACKING_ARRAY_STRING, array, array->capacity, &made);
-        if (status == XRT_MANAGED_OK) xrt_place_update_publish(&place, made);
-        array = (XrtArrayBacking *)made;
-    }
+    else status = array_place_own(&place, ops, XRT_BACKING_ARRAY_STRING, layout, &array);
     if (status == XRT_MANAGED_OK && layout) {
         unsigned char *row = (unsigned char *)array + layout->fixed_size + (size_t)index * layout->stride;
         xrt_value_drop(layout->code.context, row);

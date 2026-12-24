@@ -19,6 +19,7 @@ static uint64_t array_forwarding_home_digest(const XrLirValueHomes *homes) {
     return hash;
 }
 static void array_forwarding_case(XrLirType element, enum ArrayForwardMode mode, uint32_t expected) {
+    bool carried=mode!=ARRAY_FORWARD_NEW_CALL && mode!=ARRAY_FORWARD_READ_CALL;
     ArrayForwardFixture c=array_forward_fixture(element,mode); XrLirOwnershipPlan *plan=NULL;
     XrLirOwnershipRequest request={.module=c.module}; OK(xr_lir_ownership_plan_create(&request,&plan,NULL));
     compare_internal(&request,plan);
@@ -57,7 +58,12 @@ static void array_forwarding_case(XrLirType element, enum ArrayForwardMode mode,
     CHECK(xr_lir_value_homes_create(&(XrLirValueHomesRequest){c.module,c.function,layouts,plan},&homes)==XR_LIR_VALUE_LAYOUT_OK);
     const XrLirValueHome *source=&homes->values[c.initial.id],*result=&homes->values[c.result.id];
     const XrLirHomeBinding *binding=&homes->bindings[c.cell.id];
-    CHECK(source->owner_count==1 && result->owner_count==1 && binding->kind==XR_LIR_HOME_BINDING_LOCAL &&
+    /* A Cell that takes the owner over and gives it back in one block is one
+     * more name for its slot, so no handoff is left to forward. */
+    if (carried) CHECK(source->owner_count==1 && binding->kind==XR_LIR_HOME_BINDING_LOCAL &&
+        homes->values[c.cell.id].stationary_owner && binding->first_owner==source->first_owner &&
+        xr_lir_home_stationary_edge(homes,c.initial.id,c.result.id));
+    else CHECK(source->owner_count==1 && result->owner_count==1 && binding->kind==XR_LIR_HOME_BINDING_LOCAL &&
         binding->first_owner!=source->first_owner && binding->first_owner!=result->first_owner &&
         source->first_owner!=result->first_owner && source->offset!=result->offset);
     uint32_t received=0;
@@ -77,7 +83,7 @@ static void array_forwarding_case(XrLirType element, enum ArrayForwardMode mode,
         }
         CHECK(retained); ++received;
     }
-    CHECK(received==expected);
+    CHECK(received==(carried ? 0 : expected));
     uint64_t before=digest(plan),home_before=array_forwarding_home_digest(homes); size_t events=homes->event_count;
     xr_lir_module_destroy(c.module); CHECK(digest(plan)==before && homes->event_count==events);
     xr_lir_ownership_plan_destroy(plan); xr_lir_value_layouts_destroy(layouts);

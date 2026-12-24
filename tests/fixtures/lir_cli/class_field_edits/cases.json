@@ -1,0 +1,27 @@
+{
+ "scalars": {
+  "exit": 0,
+  "stdout": "1 2 4000000000 5 -3 0.5 0.25 false a false 9\n11 5 4000000001 25 -4 0.25 0.5 true b true 9\n62 6 4000000001 26 7 -0.75 0.5 true b true 9\n",
+  "stderr": ""
+ },
+ "owners": {
+  "exit": 0,
+  "stdout": "t - [1, 2] [true] [\"n\"]\nx 1 1 1 one 0\nt+ some [1, 2, 7, 3] [true, false] [\"n'\"]\nx 6 1 2 one! 0\nt+? some [40, 2, 7, 3] [false, false] [\"n'\", \"n'\"]\nx 6 2 1 one! 1\n[\"n'\", \"n'\"] xy 3\nt [1, 2] [true] [\"n\"] 1 1 1 one\n",
+  "stderr": ""
+ },
+ "paths": {
+  "exit": 0,
+  "stdout": "left0 [0, 5] [1, 2, 6]\n[1, 2, 11, 11] 2 z 0\nr0 [0] [1, 2] [1, 2]\n",
+  "stderr": ""
+ },
+ "self_reads": {
+  "exit": 0,
+  "stdout": "[4, 4, 7, 100] [\"bb\", \"b\", \"b\"] tttt\n",
+  "stderr": ""
+ },
+ "errors": {
+  "exit": 0,
+  "stdout": "done [1, 2, 3] abc\ndone [1, 2, 3, 2] abcbc\nstopped\nstopped\n[1, 2, 3, 2, 2] abcbc [1]\n",
+  "stderr": ""
+ }
+}

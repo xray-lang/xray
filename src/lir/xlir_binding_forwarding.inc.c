@@ -37,7 +37,7 @@ static bool lir_forward_role(const XrLirModule *m, const XrLirInstructionView *o
     return shape && shape->parameter_count && shape->parameter_elements &&
         xr_lir_identity_free_owner(XR_LIR_ARRAY,shape->parameter_elements[0]) &&
         (shape->operation==XR_LIR_ARRAY_OP_SET || shape->operation==XR_LIR_ARRAY_OP_PUSH ||
-            shape->operation==XR_LIR_ARRAY_OP_APPEND_BYTES);
+            shape->operation==XR_LIR_ARRAY_OP_APPEND_BYTES || shape->operation==XR_LIR_ARRAY_OP_REPEAT_BYTES);
 }
 static void lir_forward_use(LirBindingForwardUse *use, uint32_t block, uint32_t instruction) {
     if (!use->block) use->block=block;

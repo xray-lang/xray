@@ -448,12 +448,11 @@ static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
          image->types[binding->type-1].kind==XRT_VALUE_SET_I64 ||
          image->types[binding->type-1].kind==XRT_VALUE_CLASS);
 }
-static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *access,uint32_t receiver) {
+static bool rbc_lir_array_event_metadata(RbcLirCompiler *c,XrRbcValueAccess *access,uint32_t receiver) {
     const XrLirHomeBinding *binding=c->homes->bindings ? &c->homes->bindings[receiver] : NULL;
     const XrtValueImage *image=xr_lir_value_image_view(c->literals->program->value_image);
-    if (!binding || binding->kind!=XR_LIR_HOME_BINDING_LOCAL || !binding->type || !image ||
-        binding->type>image->type_count) return true;
-    /* Inline edits and task pushes name their actual local operation. */
+    if (!binding || !binding->type || !image || binding->type>image->type_count) return true;
+    /* Inline edits and task pushes name their actual operation. */
     const XrtValueImageType *type = &image->types[binding->type - 1];
     bool push = access->index == XR_LIR_ARRAY_OP_PUSH &&
         (type->kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_task_array(type->kind));
@@ -465,22 +464,22 @@ static bool rbc_lir_array_local_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
                 xrt_value_image_array_row_set(image, type->element - 1))));
     bool vacate = access->index == XR_LIR_ARRAY_OP_VACATE && type->kind == XRT_VALUE_ARRAY_INLINE;
     if (!push && !set && !vacate) return true;
-    while (c->array_local_cursor<c->homes->event_count) {
-        size_t n=c->array_local_cursor++;
+    while (c->array_event_cursor<c->homes->event_count) {
+        size_t n=c->array_event_cursor++;
         const XrLirHomeEvent *event=&c->homes->events[n];
         if (event->kind!=XR_LIR_OWNERSHIP_ARRAY_OPERATION) continue;
         if (event->block<c->diagnostic->block ||
             (event->block==c->diagnostic->block && event->instruction<c->diagnostic->instruction)) continue;
         if (event->block!=c->diagnostic->block || event->instruction!=c->diagnostic->instruction ||
             event->source!=receiver || event->operation!=access->index)
-            return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"local Array update lost its actual common operation");
-        if (n>=UINT32_MAX) return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"local Array event exceeds typed code");
+            return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Array update lost its actual common operation");
+        if (n>=UINT32_MAX) return rbc_lir_fail(c,XR_RBC_COMPILE_LIMIT,"Array event exceeds typed code");
         /* ARRAY otherwise leaves other zero. This is a common event ordinal,
          * not mutation authority inferred from the live reference count. */
         access->other=(uint32_t)n+1;
         return true;
     }
-    return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"local Array update lost its common operation");
+    return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"Array update lost its common operation");
 }
 static uint32_t rbc_lir_binding_event(RbcLirCompiler *c,uint32_t kind,uint32_t receiver) {
     while (c->binding_event_cursor<c->homes->event_count) {
@@ -488,6 +487,9 @@ static uint32_t rbc_lir_binding_event(RbcLirCompiler *c,uint32_t kind,uint32_t r
         const XrLirHomeEvent *event=&c->homes->events[n];
         if (event->kind<XR_LIR_OWNERSHIP_BINDING_NEW || event->kind>XR_LIR_OWNERSHIP_BINDING_WRITE ||
             event->kind==XR_LIR_OWNERSHIP_BINDING_BORROW || !event->source || !rbc_lir_fixed_binding(c,event->source)) continue;
+        /* Handoffs that move nothing have no word. */
+        if (event->block<c->diagnostic->block || (event->block==c->diagnostic->block &&
+                event->instruction<c->diagnostic->instruction)) continue;
         return event->kind==kind && event->block==c->diagnostic->block &&
             event->instruction==c->diagnostic->instruction && event->source==receiver && n<UINT32_MAX ? (uint32_t)n+1 : 0;
     }
@@ -567,6 +569,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     if (*handled) return true;
     XrRbcValueAccess access = {.result=i->result,.source=i->operand_count ? i->operands[0] : 0,
         .other=i->operand_count > 1 ? i->operands[1] : 0};
+    XrLirInstructionView previous = {0};
+    bool follows = c->diagnostic->instruction > 1 && xr_lir_instruction_view(c->input,
+        (XrLirBlock){c->input,c->function.id,c->diagnostic->block},c->diagnostic->instruction-2,&previous) == XR_LIR_OK;
+    if (xr_lir_home_carries(c->homes, i, follows ? &previous : NULL) ||
+        (follows && xr_lir_home_gives(c->homes, &previous, i))) { *handled = true; return true; }
     /* The landing formal already lives where its chain does: no adopt word,
      * and a String hold or unhold on that chain has nothing to move. */
     if ((i->op == XR_LIR_PARAMETER_ADOPT || i->op == XR_LIR_STRING_HOLD || i->op == XR_LIR_STRING_UNHOLD) &&
@@ -638,11 +645,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_PROTECTED_I64_CALL:
         access.operation = XR_RBC_VALUE_PROTECTED_I64_CALL;
         access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
-        break;
-    case XR_LIR_CLASS_I64_REF_CALL:
-        access.operation = XR_RBC_VALUE_CLASS_I64_REF_CALL;
-        access.index = c->functions[i->callee - 1] - 1;
-        access.first = (uint32_t)i->bits;
         break;
     case XR_LIR_FUNCTION_REF: case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_CALL_INDIRECT:
         if (!rbc_lir_function_access(c,i,&access)) return false;
@@ -914,6 +916,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_BUFFER_PTR_COPY;
         access.window = i->operands[2];
         break;
+    case XR_LIR_ARRAY_CUT:
+        access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_ARRAY, .index=XR_LIR_ARRAY_OP_CUT,
+            .count=i->operand_count, .window=UINT32_MAX};
+        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
+        break;
     case XR_LIR_ARRAY_EQUAL:
         access.operation = XR_RBC_VALUE_ARRAY_EQUAL;
         access.index = i->predicate == XR_LIR_NE;
@@ -972,7 +979,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;
         if (map ? map==XR_LIR_MAP_OP_SET || map==XR_LIR_MAP_OP_REMOVE || map==XR_LIR_MAP_OP_CLEAR :
             xr_lir_array_binding_update(shape.operation)) {
-            if (!map && !rbc_lir_array_local_metadata(c,&access,i->operands[0])) return false;
+            if (!map && !rbc_lir_array_event_metadata(c,&access,i->operands[0])) return false;
             if (map == XR_LIR_MAP_OP_SET || map == XR_LIR_MAP_OP_REMOVE) {
                 const XrtValueImage *image = xr_lir_value_image_view(c->literals->program->value_image);
                 access.source = rbc_local_map_binding_slot(image, c->homes, i->operands[0]);
@@ -1047,35 +1054,15 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.count = variant_count;
         break;
     }
-    case XR_LIR_RECORD_FIELD: case XR_LIR_CLASS_FIELD:
-        access.operation=i->op==XR_LIR_CLASS_FIELD ? XR_RBC_VALUE_CLASS_FIELD : XR_RBC_VALUE_RECORD_FIELD;
-        access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_SCALAR_WRITE:
-        access.operation=XR_RBC_VALUE_CLASS_SCALAR_WRITE;
-        access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_REFERENCE_CLEAR:
-        access.operation=XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
-        access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_STRING_WRITE:
-        access.operation=XR_RBC_VALUE_CLASS_STRING_WRITE;
-        access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_ARRAY_SHIFT_I64:
-        access.operation = XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64;
+    case XR_LIR_RECORD_FIELD: case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE:
+        access.operation = i->op == XR_LIR_RECORD_FIELD ? XR_RBC_VALUE_RECORD_FIELD :
+            i->op == XR_LIR_CLASS_FIELD ? XR_RBC_VALUE_CLASS_FIELD :
+            i->op == XR_LIR_CLASS_TAKE ? XR_RBC_VALUE_CLASS_TAKE : XR_RBC_VALUE_CLASS_WRITE;
         access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH:
-    case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: case XR_LIR_CLASS_ARRAY_SET:
-        access.operation=i->op==XR_LIR_CLASS_ARRAY_WRITE ? XR_RBC_VALUE_CLASS_ARRAY_WRITE :
-            i->op==XR_LIR_CLASS_ARRAY_PUSH ? XR_RBC_VALUE_CLASS_ARRAY_PUSH :
-            i->op==XR_LIR_CLASS_ARRAY_SET ? XR_RBC_VALUE_CLASS_ARRAY_SET : XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
-        access.index=(uint32_t)i->bits;
-        if (i->op==XR_LIR_CLASS_ARRAY_SET) {
-            access.other = i->operands[2];
-            access.count = 1;
-            if (!rbc_lir_value_arguments(c, &i->operands[1], access.count, &access.first)) return false;
-        } else if (i->op==XR_LIR_CLASS_ARRAY_REPEAT_BYTES) {
-            access.count=1;
-            if (!rbc_lir_value_arguments(c,i->operands+2,1,&access.first)) return false;
+        if (i->op == XR_LIR_CLASS_WRITE) {
+            XrLirInstructionView next;
+            access.window = xr_lir_instruction_view(c->input, (XrLirBlock){c->input,c->function.id,c->diagnostic->block},
+                c->diagnostic->instruction, &next) == XR_LIR_OK && xr_lir_home_gives(c->homes, i, &next);
         }
         break;
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:

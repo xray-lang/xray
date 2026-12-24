@@ -12,6 +12,7 @@
  */
 #ifndef XLIR_VALUE_HOMES_H
 #define XLIR_VALUE_HOMES_H
+#include "xlir_map.h"
 #include "xlir_value_layout.h"
 #include "runtime/native/xnative_managed_root.h"
 
@@ -48,7 +49,9 @@ typedef struct XrLirValueHome {
      * result only feeds synchronous reads and never acquires an owner home. */
     uint32_t module_array_slot;
     /* Verified MOVE chain. Disjoint members use the same complete layout
-     * as this one-based producer. The selected edges do not move it. */
+     * as this one-based producer. The selected edges do not move it. A Cell
+     * that takes a member's owner over and gives it back in the same block
+     * names the chain too: its binding is the chain's slot. */
     uint32_t stationary_owner;
     /* A member of the landing formal's chain. Its owner is the caller's
      * result landing, so it has no slot in this Frame;
@@ -212,6 +215,46 @@ static inline bool xr_lir_home_stationary_edge(const XrLirValueHomes *homes,
     if (!homes) return false;
     uint32_t producer = homes->values[source].stationary_owner;
     return producer && producer == homes->values[target].stationary_owner;
+}
+
+/* The local Cells that can carry a chain's owner, and the instructions that
+ * release such an owner and such a Cell. */
+static inline bool xr_lir_home_carrier_type(const XrLirModule *module, XrLirType type) {
+    return type == XR_LIR_ARRAY_CELL || xr_lir_map_local_cell(module, type);
+}
+static inline bool xr_lir_home_release(XrLirOp op) {
+    return op == XR_LIR_ARRAY_DROP || op == XR_LIR_MAP_DROP || op == XR_LIR_VALUE_DROP;
+}
+static inline bool xr_lir_home_carrier_release(XrLirOp op) {
+    return op == XR_LIR_ARRAY_CELL_DROP || op == XR_LIR_MAP_CELL_DROP;
+}
+/* Whether v only hands an owner to or from a Cell that keeps it in the same
+ * slot, so that no backend emits anything for it: the Cell takes the owner
+ * over and the value it came from is released, or a value takes it back and
+ * the Cell is released. previous is the instruction before v in its block,
+ * NULL for the first. */
+static inline bool xr_lir_home_carries(const XrLirValueHomes *homes, const XrLirInstructionView *v,
+    const XrLirInstructionView *previous) {
+    if (!homes || !homes->values) return false;
+    if (v->op == XR_LIR_CELL_NEW) return homes->bindings && homes->values[v->result].stationary_owner;
+    if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_TAKE)
+        return xr_lir_home_stationary_edge(homes, v->operands[0], v->result);
+    if (xr_lir_home_carrier_release(v->op)) return homes->values[v->operands[0]].stationary_owner != 0;
+    return xr_lir_home_release(v->op) && previous && previous->op == XR_LIR_CELL_NEW &&
+        previous->operands[0] == v->operands[0] && homes->values[previous->result].stationary_owner;
+}
+
+/* A field write whose value the next instruction releases takes that value's
+ * one Header over. The write empties the slot, and nothing is emitted for the
+ * release. */
+static inline bool xr_lir_home_gives(const XrLirValueHomes *homes, const XrLirInstructionView *write,
+    const XrLirInstructionView *release) {
+    if (!homes || !homes->values || write->op != XR_LIR_CLASS_WRITE || !xr_lir_home_release(release->op) ||
+        release->operands[0] != write->operands[1]) return false;
+    const XrLirValueHome *home = &homes->values[write->operands[1]];
+    return home->owner_count == 1 && home->size == sizeof(XrtManagedHeader *) && !home->byte_count &&
+        !home->parameter && !home->borrow_source && !home->literal_borrow && !home->module_array_slot &&
+        !home->value_home && !home->view_workspace && !home->vacant && home->first_owner != SIZE_MAX;
 }
 
 /* A consumed Array or String formal whose owner the body only moves along

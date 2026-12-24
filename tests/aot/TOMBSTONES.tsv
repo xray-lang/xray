@@ -23,7 +23,6 @@ basic/byte_slice_common_prefix_safe	stale-source	E0380: a value of this type has
 basic/byte_slice_fill_owner	stale-source	E0380: a value of this type has no such member: `fill`
 basic/byte_slice_get_unchecked	stale-source	E0380: a value of this type has no such member: `get`
 basic/byte_slice_mutation_owner	stale-source	E0353: only a MutSlice can be written through an index
-basic/class_map_fields	compiler-gap	record field has no canonical physical carrier is not supported by LIR lowering yet
 basic/class_methods	compiler-gap	CLASS_METHOD_REF is not supported by LIR lowering yet
 basic/class_set_fields	compiler-gap	record field has no canonical physical carrier is not supported by LIR lowering yet
 basic/class_set_u8_fields	stale-source	this form of method declaration is not supported
@@ -72,7 +71,6 @@ coro/await_all_any	stale-source	Channel constructs a pair; declare a Sender<T> o
 coro/await_all_into_reuse	stale-source	E0364: `await` takes one Task
 coro/await_all_into_top_level	stale-source	E0364: `await` takes one Task
 coro/await_all_literal_one_shot	stale-source	E0364: `await` takes one Task
-coro/await_array_result	compiler-gap	task continuation with managed or borrowed local storage
 coro/await_byte_array_fill_loop_result	compiler-gap	module slot payload type is not supported by LIR lowering yet
 coro/await_timeout	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/buffered_channel	stale-source	E0368: Tuple fields require a compile-time integer subscript
@@ -88,7 +86,6 @@ coro/dynamic_channel_send	stale-source	Channel constructs a pair; declare a Send
 coro/fire_and_forget_result_group	compiler-gap	`go` cannot start a function that uses module variables only the main program may use
 coro/go_sync_function	stale-source	go takes a direct call of a function
 coro/lazy_string_boundary	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-coro/local_shared_const_byte_array_alias	compiler-gap	go worker argument type is not supported by LIR lowering yet
 coro/map_arg_isolation	compiler-gap	module slot payload type is not supported by LIR lowering yet
 coro/mixed_function_value_dispatch	compiler-gap	yield requires a direct non-generator activation
 coro/rendezvous_channel	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint

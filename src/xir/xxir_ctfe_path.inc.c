@@ -12,7 +12,7 @@
  */
 static XrXirCtfeStatus ctfe_index_path_build(ScalarRun *run,const XrXirInstruction *op,
     CtfeOwnedState *state,XrXirValuePath *path,uint32_t *root) {
-    const uint32_t *ids=op->op==XR_XIR_ARRAY_SET?&run->function->operands[op->args[0]]:op->args;
+    const uint32_t *ids=op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_CUT?&run->function->operands[op->args[0]]:op->args;
     bool final=op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_STRUCT_SET;
     uint32_t id=ids[0],count=final?1:0;
     while (xr_xir_place_kind(run->function,id)==XR_XIR_PLACE_INDEX || xr_xir_place_kind(run->function,id)==XR_XIR_PLACE_FIELD) {
@@ -85,6 +85,31 @@ static XrXirCtfeStatus ctfe_index_path_preflight(ScalarRun *run,CtfeOwnedState *
         xr_xir_value_drop(&current);
     return status;
 }
+/* A new Array with the elements of ARRAY that a cut leaves there. */
+static XrXirCtfeStatus ctfe_array_cut(ScalarRun *run,CtfeOwnedState *state,const XrXirInstruction *op,
+    const XrXirValue *array,XrXirValue *output) {
+    const uint32_t *ids=&run->function->operands[op->args[0]];
+    const int64_t start=ctfe_array_operand(run,ids[1]).payload,count=ctfe_array_operand(run,ids[2]).payload;
+    XrXirValueAdmission admission=ctfe_value_admission(state);
+    int64_t length=0;
+    XrXirCtfeStatus status=ctfe_value_status(xr_xir_array_len(array,&admission,&length));
+    if (status!=XR_XIR_CTFE_OK) return status;
+    if (start<0 || start>length || count<0 || count>length-start)
+        return ctfe_bounds_fault((XrXirFaultDetail){XR_XIR_PANIC_BOUNDS,0,start,length});
+    status=ctfe_array_capacity_admit(run,state,(XrXirType)array->type,(uint64_t)length);
+    if (status==XR_XIR_CTFE_OK)
+        status=ctfe_value_status(xr_xir_array_with_capacity((XrXirType)array->type,length,&admission,output));
+    const XrXirValuePlace place={(XrXirType)array->type,&output->payload,NULL};
+    for (int64_t i=0;status==XR_XIR_CTFE_OK && i<length;++i) {
+        if (!(i&63)) status=ctfe_control_poll(state->control);
+        if (status!=XR_XIR_CTFE_OK || (i>=start && i<start+count)) continue;
+        XrXirValue element={0};XrXirFaultDetail fault={0};
+        status=ctfe_value_status(xr_xir_array_get(array,i,&admission,&element,&fault));
+        if (status==XR_XIR_CTFE_OK) status=ctfe_value_status(xr_xir_array_push(&place,&element,&admission));
+        xr_xir_value_drop(&element);
+    }
+    return status;
+}
 static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwnedState *state) {
     const XrXirInstruction *op=&run->function->instructions[vm->instruction];
     XrXirValuePath path={0};uint32_t root_id=0;
@@ -93,9 +118,9 @@ static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwned
     CtfeOwnedState bounded=*state;bounded.frame_spare-=(uint64_t)path.count*sizeof(*path.steps);
     XrXirValueAdmission admission=ctfe_value_admission(&bounded);
     bool object=xr_xir_place_kind(run->function,root_id)==XR_XIR_PLACE_OBJECT;
-    XrXirValue cell=ctfe_root_operand(run,root_id),root={0},target={0},result={0};
+    XrXirValue cell=ctfe_root_operand(run,root_id),root={0},target={0},result={0},kept={0};
     XrXirValuePlace place={0};XrXirFaultDetail fault={0};XrXirCellLoan object_loan={0};bool held=false;
-    bool mutate=op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_PUSH || op->op==XR_XIR_PLACE_WRITE || op->op==XR_XIR_STRUCT_SET;
+    bool mutate=op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_PUSH || op->op==XR_XIR_ARRAY_CUT || op->op==XR_XIR_PLACE_WRITE || op->op==XR_XIR_STRUCT_SET;
     bool projected=!object && xr_xir_cell_is_projection(&cell);
     if (!object && !xr_xir_cell_in_domain(&cell,state->domain)) { status=XR_XIR_CTFE_BAD_ARTIFACT;goto done; }
     status=ctfe_value_type_admit(run,&bounded,xr_xir_place_type(run->module->types,run->function,root_id));if (status!=XR_XIR_CTFE_OK) goto done;
@@ -116,7 +141,9 @@ static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwned
     XrXirValueStatus value_status=XR_XIR_VALUE_OK;
     if (mutate) {
         const uint32_t *ids=op->op==XR_XIR_ARRAY_SET?&run->function->operands[op->args[0]]:op->args;
-        XrXirValue incoming=ctfe_array_operand(run,ids[op->op==XR_XIR_ARRAY_SET?2:1]);
+        if (op->op==XR_XIR_ARRAY_CUT) status=ctfe_array_cut(run,&bounded,op,&target,&kept);
+        if (status!=XR_XIR_CTFE_OK) goto done;
+        XrXirValue incoming=op->op==XR_XIR_ARRAY_CUT?kept:ctfe_array_operand(run,ids[op->op==XR_XIR_ARRAY_SET?2:1]);
         if (object) bounded.forbidden_class=cell;else bounded.forbidden_cell=cell;
         status=projected?ctfe_projection_incoming_admit(run,&bounded,&cell,&incoming):ctfe_mutation_admit(run,&bounded,&cell,&incoming);
         admission=ctfe_value_admission(&bounded);
@@ -168,5 +195,6 @@ done:
     if (object_loan.cell) xr_xir_cell_loan_release(&object_loan);
     state->type_info=bounded.type_info;
     if (held) xr_xir_value_drop(&root);
-    xr_xir_value_drop(&target);xr_xir_value_drop(&result);xr_compile_resources_free((void *)path.steps);return status;
+    xr_xir_value_drop(&target);xr_xir_value_drop(&kept);xr_xir_value_drop(&result);
+    xr_compile_resources_free((void *)path.steps);return status;
 }

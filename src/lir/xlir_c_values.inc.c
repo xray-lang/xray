@@ -201,6 +201,12 @@ static void c_values_prepare(LirC *c) {
     if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || c->json_displays || class_values ||
         c->error_metadata || dynamic_values || typed_maps || channels) && c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));
+        const XrtValueImage *image = c->value_image ? xr_lir_value_image_view(c->value_image) : NULL;
+        for (uint32_t id = 1; image && id <= image->type_count; ++id) {
+            const XrtValueImageType *row = &image->types[id - 1];
+            c->padded_class_rows |= row->kind == XRT_VALUE_CLASS &&
+                xrt_class_payload_offset(image->types[row->element - 1].alignment) != sizeof(XrtManagedHeader);
+        }
         if (c->state && c_request_poll(c)) c_value_layout_status(c, xr_lir_state_projection_create(module, c->value_layouts,
             xr_lir_value_image_view(c->value_image), c->value_billing, &c->state_projection));
     }
@@ -608,6 +614,14 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
             case XR_LIR_SET_NEW: case XR_LIR_SET_RETAIN: case XR_LIR_SET_DROP: case XR_LIR_SET_LEN:
             case XR_LIR_SET_CONTAINS: case XR_LIR_SET_DISPLAY: case XR_LIR_PRINT:
+            case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE:
+                break;
+            /* A Cell that carries an owner in its slot is that slot. */
+            case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: case XR_LIR_ARRAY_CELL_DROP:
+                if (!c->homes->values[v->op == XR_LIR_CELL_NEW ? v->result : v->operands[0]].stationary_owner ||
+                    c_value_type(c, v->op == XR_LIR_CELL_NEW ? v->result : v->operands[0]) != XR_LIR_ARRAY_CELL ||
+                    (v->op != XR_LIR_CELL_NEW && v->op != XR_LIR_ARRAY_CELL_DROP &&
+                        !xr_lir_home_stationary_edge(c->homes, v->operands[0], v->result))) return false;
                 break;
             case XR_LIR_CALL_INTRINSIC: {
                 XrLirArrayIntrinsic shape = {0};
@@ -626,6 +640,8 @@ static bool c_local_owner_slots(LirC *c) {
                     break;
                 }
                 if (!c_array_kind(xr_lir_array_intrinsic_element(&shape))) return false;
+                if ((shape.operation == XR_LIR_ARRAY_OP_SET || shape.operation == XR_LIR_ARRAY_OP_PUSH) &&
+                    c->homes->values[v->operands[0]].stationary_owner) break;
                 if (shape.operation != XR_LIR_ARRAY_OP_LEN && shape.operation != XR_LIR_ARRAY_OP_NEW &&
                     shape.operation != XR_LIR_ARRAY_OP_REPEAT && shape.operation != XR_LIR_ARRAY_OP_WITH_CAPACITY &&
                     shape.operation != XR_LIR_ARRAY_OP_GET) return false;

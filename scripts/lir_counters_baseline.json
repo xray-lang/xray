@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "counts": {
-    "lower_unsupported_calls": 302,
-    "lir_operations": 231,
+    "lower_unsupported_calls": 298,
+    "lir_operations": 225,
     "stdlib_name_comparisons": 0,
     "other_unsupported_sites": 48
   },
@@ -41,6 +41,8 @@
     "src/lir/xlir_value_number.c memcmp(&entry->key,key,sizeof(*key))",
     "src/lir/xlir_verify.c memcmp(array_operations,m->array_operations,sizeof(array_operations))",
     "src/lir/xlir_verify.c memcmp(array_ref_operations,m->array_ref_operations,sizeof(array_ref_operations))",
+    "src/lir/xlir_verify.c memcmp(array_u8_append_bytes,m->array_u8_append_bytes,sizeof(array_u8_append_bytes))",
+    "src/lir/xlir_verify.c memcmp(array_u8_repeat_bytes,m->array_u8_repeat_bytes,sizeof(array_u8_repeat_bytes))",
     "src/lir/xlir_verify.c memcmp(target+1,live,bytes)",
     "src/lir/xlir_verify.c memcmp(v->edges[0].arguments,v->edges[1].arguments,(size_t)forwarded_count*sizeof(*v->edges[0].arguments))"
   ]

@@ -9,8 +9,8 @@
  * KEY CONCEPT:
  *   The program tree says which function of the library a member runs. The call
  *   is an ordinary direct call whose first argument is the receiver, and whose
- *   first type arguments are those of the receiver type. A static member has no
- *   receiver.
+ *   first type arguments are those of the receiver type. A member that changes
+ *   its receiver borrows the place of it. A static member has no receiver.
  */
 static SourceName *source_library_member(SourceContext *ctx, const SourceNode *callee) {
     const XrHirTreeView *view = &ctx->tree->view;
@@ -37,6 +37,8 @@ static bool source_library_member_call(SourceContext *ctx, SourceNode *node, con
             "JSON has no member of this name" : "arguments do not fit the member of a built-in type");
     const uint32_t function = target->index, declaration = target->declaration;
     const SourceDirectRequest request = {.function = function, .runs_member = receiver != NULL, .receiver = receiver,
+        .reference_receiver = receiver && xr_xir_type_is_cell(&ctx->types, receiver->type) ?
+            source_member_access_form(ctx, callee).object : NULL,
         .prefix = types, .json_path_root = !receiver && (source_json_member(ctx, callee, "get") ||
             source_json_member(ctx, callee, "require") || source_json_member(ctx, callee, "containsPath"))};
     SourceDirectArguments prepared = {0};
