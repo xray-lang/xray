@@ -144,9 +144,7 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
             if (!header) return XRT_MANAGED_ARGUMENT;
         }
         /* The caller keeps the environment, or its frame, through the return. */
-        child->borrowed_parameters[p]=bytes;
-        if (capture.kind==XR_RBC_CALLABLE_REFERENCE && capture.type==XR_RBC_MAP_STRING_I64)
-            child->map_parameters[p]=(RbcMapParameter){.address=bytes};
+        child->formals[p]=(RbcFormal){.bytes=(uint8_t *)bytes};
     }
     if (target->state_capture) {
         if (environment || !target->parameter_count) return XRT_MANAGED_ARGUMENT;

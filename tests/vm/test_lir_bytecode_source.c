@@ -454,6 +454,48 @@ static void worker_first_class_plan_billing(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* A struct that a task lends stays in the body's own home, and every call it
+ * is lent to reads it there again after a wait. */
+static void struct_formal_over_waits(void) {
+    XrRbcProgram *program=callable_lowered(lower(
+        "struct Row {\n"
+        "    n:i64\n"
+        "    text:string\n"
+        "}\n"
+        "fn deep(rx:Receiver<i64>,row:Row,depth:i64)->i64 {\n"
+        "    if (depth>0) {\n"
+        "        const below=deep(rx,row,depth-1)\n"
+        "        return below+row.n+len(row.text)\n"
+        "    }\n"
+        "    var got=0\n"
+        "    for (i in 0..12) {\n"
+        "        got+=match (rx.recv()) {\n"
+        "            Recv.Value {value:n} => n+row.n,\n"
+        "            _ => -1000\n"
+        "        }\n"
+        "    }\n"
+        "    return got*1000+len(row.text)\n"
+        "}\n"
+        "fn worker(rx:Receiver<i64>,k:i64)->i64 {\n"
+        "    const row=Row{n:k,text:\"row ${k}\"}\n"
+        "    const sum=deep(rx,row,20)\n"
+        "    return sum*10+len(row.text)\n"
+        "}\n"
+        "for (k in 0..8) {\n"
+        "    const (tx,rx)=Channel<i64>(1)\n"
+        "    const work=go worker(rx,k)\n"
+        "    for (i in 0..12) { tx.send(i) }\n"
+        "    assert(await work==((66+12*k)*1000+5+20*(k+5))*10+5)\n"
+        "}\n",false));
+    XrRbcExecution *execution=NULL;
+    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
+    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
+    CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK);
+    xr_rbc_outcome_free(&outcome);
+    CHECK(xr_rbc_execution_free(&execution)==XR_OS_IO_OK);
+    xr_rbc_program_destroy(program);
+}
+
 static void local_map_edit(void) {
     XrRbcProgram *program = callable(
         "fn edit(n:i64)->i64 {\n"
@@ -1073,6 +1115,80 @@ static void landing_formals(void) {
     xr_rbc_program_destroy(program);
 }
 
+/* Every value of a sealed function has one place, and it restates the home,
+ * binding or location that the value was given. */
+static void value_places(void) {
+    XrRbcProgram *program = callable(
+        "fn last(a:Array<i64>,m:Map<string,i64>,s:string)->i64 {\n"
+        "    return a[len(a)-1]+m[\"k\"]+len(s)\n"
+        "}\n"
+        "fn lend(a:Array<i64>,m:Map<string,i64>,s:string)->i64 {\n"
+        "    return last(a,m,s)*10+last(a,m,\"literal\")\n"
+        "}\n"
+        "fn append(a:ref Array<i64>,v:i64) { a.push(v) }\n"
+        "struct Tally {\n"
+        "    turns:i64\n"
+        "}\n"
+        "fn count(p:ref Tally) { p.turns+=1 }\n"
+        "fn run(n:i64)->i64 {\n"
+        "    var p=Tally{turns:0}\n"
+        "    var a=[1,2,3]\n"
+        "    var m={\"k\":0}\n"
+        "    var r=0\n"
+        "    var t=0\n"
+        "    while (r<n) {\n"
+        "        append(ref a,r)\n"
+        "        m.set(\"k\",r)\n"
+        "        t=t+lend(a,m,\"n${r}\")+len(a)\n"
+        "        count(ref p)\n"
+        "        r=r+1\n"
+        "    }\n"
+        "    return t*10+p.turns\n"
+        "}\nrun(3)\n");
+    const XrRbcModule *module = xr_rbc_program_view(program);
+    size_t kinds[XR_RBC_PLACE_BINDING + 1] = {0}, aliases = 0, lent = 0;
+    for (size_t f = 0; f < module->function_count; ++f) {
+        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
+        if (!code) continue;
+        CHECK(code->places && code->places[0].kind == XR_RBC_PLACE_NONE && !code->places[0].flags);
+        for (uint32_t v = 1; v <= code->value_count; ++v) {
+            const XrRbcValuePlace place = code->places[v];
+            const XrLirHomeBinding *binding = code->homes && code->homes->bindings && code->homes->bindings[v].type ?
+                &code->homes->bindings[v] : NULL;
+            if (place.flags & XR_RBC_PLACE_ALIAS) {
+                CHECK(binding && binding->kind == XR_LIR_HOME_BINDING_CELL_BORROW);
+                const XrRbcValuePlace source = code->places[binding->source];
+                CHECK(place.kind == source.kind && place.at == source.at && place.slot == source.slot);
+                ++aliases;
+                continue;
+            }
+            CHECK(place.kind <= XR_RBC_PLACE_BINDING);
+            ++kinds[place.kind];
+            const XrLirValueHome *home = code->homes ? &code->homes->values[v] : NULL;
+            const XrRbcValueLocation location = code->locations[v];
+            if (place.kind == XR_RBC_PLACE_SCALAR)
+                CHECK(location.kind == XR_RBC_VALUE_REGISTER || location.kind == XR_RBC_VALUE_SPILL);
+            if (binding && binding->inline_value && binding->kind == XR_LIR_HOME_BINDING_LOCAL) {
+                CHECK(place.kind == XR_RBC_PLACE_FRAME && place.at == binding->offset && !(place.flags & XR_RBC_PLACE_OWNER));
+                ++lent;
+            } else if (place.kind == XR_RBC_PLACE_FRAME)
+                CHECK(home && place.at == home->offset && place.size == home->size &&
+                    (!home->owner_count || place.slot == home->first_owner));
+            if (place.kind == XR_RBC_PLACE_FORMAL)
+                CHECK(place.at < code->parameter_count && code->parameters[place.at] == v);
+            if (place.kind == XR_RBC_PLACE_BANK) CHECK(location.kind == XR_RBC_VALUE_AGGREGATE);
+            if (place.kind == XR_RBC_PLACE_LITERAL) CHECK(place.at == code->literals[v] - 1);
+            if (place.kind == XR_RBC_PLACE_CELL)
+                CHECK(binding && binding->kind == XR_LIR_HOME_BINDING_LOCAL && place.slot == binding->first_owner);
+        }
+    }
+    CHECK(kinds[XR_RBC_PLACE_SCALAR] && kinds[XR_RBC_PLACE_FRAME] && kinds[XR_RBC_PLACE_FORMAL] &&
+        kinds[XR_RBC_PLACE_LITERAL] && kinds[XR_RBC_PLACE_CELL] && aliases && lent);
+    /* Turn i adds (2i+2)*10 + (2i+7) + (4+i): 31, 54, 77. */
+    CHECK(run(program, 3) == (31 + 54 + 77) * 10 + 3);
+    xr_rbc_program_destroy(program);
+}
+
 /* Borrowed literals read the execution's literal table: a literal key pairs
  * with its keyed read and an in-place edit names it by literal index, and a
  * function whose only managed values are a borrowed Map formal and literal
@@ -1102,22 +1218,23 @@ static void literal_table_reads(void) {
             const XrLirValueHome *home = &code->homes->values[v];
             if (!home->literal_borrow) continue;
             CHECK(code->literals && code->literals[v] && home->first_owner == SIZE_MAX);
+            CHECK(code->places[v].kind == XR_RBC_PLACE_LITERAL && code->places[v].at == code->literals[v] - 1);
             ++borrowed;
         }
         bool literal = false;
         for (size_t pc = 0; pc < module->functions[f].code_count; ++pc) {
             uint32_t word = module->functions[f].code[pc], op = xr_rbc_word_op(word);
             literal |= op == XR_RBC_STRING_LITERAL_BORROW || op == XR_RBC_STRING_LITERAL_MAP_READ;
-            if (op == XR_RBC_MAP_EDIT) literal_keys += (code->accesses[word >> 16].other & XR_RBC_LITERAL_OPERAND) != 0;
+            if (op == XR_RBC_MAP_EDIT)
+                literal_keys += code->places[code->arguments[code->accesses[word >> 16].first + 1]].kind ==
+                    XR_RBC_PLACE_LITERAL;
             if (op != XR_RBC_STRING_LITERAL_MAP_READ) continue;
             /* The read the literal pairs with names that literal for its key. */
             CHECK(pc + 1 < module->functions[f].code_count);
             uint32_t read = module->functions[f].code[pc + 1];
-            if (xr_rbc_word_op(read) == XR_RBC_MAP_READ)
-                CHECK(code->accesses[read >> 16].other & XR_RBC_LITERAL_OPERAND);
-            else
-                CHECK(xr_rbc_word_op(read) == XR_RBC_OWNER_MAP_INDEX &&
-                    code->owner_plans[read >> 16].operands[1].offset == XR_RBC_OWNER_LITERAL);
+            CHECK(xr_rbc_word_op(read) == XR_RBC_MAP_READ || xr_rbc_word_op(read) == XR_RBC_OWNER_MAP_INDEX);
+            uint32_t key = code->arguments[code->accesses[read >> 16].first + 1];
+            CHECK(key == code->accesses[word >> 16].result && code->places[key].kind == XR_RBC_PLACE_LITERAL);
             ++paired;
         }
         frameless += literal && !code->homes->owned_frame_needed;
@@ -2287,6 +2404,7 @@ int main(int argc, char **argv) {
     if(argc==3&&!strcmp(argv[1],"--constant-branch")){constant_string_branch(argv[2]);return 0;}
     CHECK(argc==1 || argc==2);
     worker_first_class_plan_billing();
+    struct_formal_over_waits();
     if(argc==1)constant_string_branch(NULL);
     owned_string_result(argc==2 ? argv[1] : NULL);
     if (argc==2) return 0;
@@ -2303,6 +2421,7 @@ int main(int argc, char **argv) {
     held_view_register_pressure();
     held_view_parallel_copy();
     landing_formals();
+    value_places();
     literal_table_reads();
     dispatch_replicas();
     owner_call_reuse();

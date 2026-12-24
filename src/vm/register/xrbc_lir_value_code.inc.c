@@ -9,12 +9,12 @@
 static void rbc_lir_value_code_free(XrRbcValueCode *code) {
     if (!code) return;
     xr_free((void *)code->locations);
+    xr_free((void *)code->places);
     xr_free((void *)code->parameters);
     xr_free((void *)code->task_parameter_errors);
     xr_free((void *)code->task_value_errors);
     xr_free((void *)code->boolean_values);
     xr_free((void *)code->accesses);
-    xr_free((void *)code->owner_plans);
     xr_free((void *)code->adopted_formals);
     xr_free((void *)code->literals);
     xr_free((void *)code->call_plans);
@@ -992,13 +992,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             if (map == XR_LIR_MAP_OP_SET || map == XR_LIR_MAP_OP_REMOVE) {
                 const XrtValueImage *image = xr_lir_value_image_view(c->literals->program->value_image);
                 access.source = rbc_local_map_binding_slot(image, c->homes, i->operands[0]);
-                if (access.source) access.other = rbc_local_borrow_operand(c->value_code, i->operands[1]);
             }
-        } else if (map && xr_lir_map_reads_key(map) && i->operand_count == 2) {
-            access.source = rbc_local_borrow_slot(c->homes, i->operands[0]);
-            access.other = rbc_local_borrow_operand(c->value_code, i->operands[1]);
-            access.window = rbc_map_formal(c->value_code, i->operands[0]);
-            if (access.window != UINT32_MAX) c->value_code->map_formal_reads = true;
         }
         break;
     }

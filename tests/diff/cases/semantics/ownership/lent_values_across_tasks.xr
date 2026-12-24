@@ -1,0 +1,71 @@
+// anchor: canonical-lent-values-across-tasks
+// The formals of a task live as long as the task. Its body reads them, lends
+// them on, suspends inside the borrowing call and reads them again.
+struct Row {
+    n: i64
+    text: string
+}
+
+class Log {
+    names: Array<string>
+    init() { this.names = [] }
+    add(name: string) { this.names.push(name) }
+}
+
+fn drain(rx: Receiver<i64>, log: Log, name: string, weights: Array<i64>, row: ref Row, depth: i64) -> i64 {
+    if (depth > 0) {
+        const below = drain(rx, log, name, weights, ref row, depth - 1)
+        return below + len(name) + weights[depth % len(weights)]
+    }
+    var sum = 0
+    while (true) {
+        const v = match (rx.recv()) {
+            Recv.Value { value: n } => n,
+            _ => -1
+        }
+        if (v < 0) { break }
+        sum += v * weights[v % len(weights)]
+        log.add(name)
+        row.n += v
+    }
+    row.text += "${sum}"
+    return sum
+}
+
+fn worker(rx: Receiver<i64>, name: string, weights: Array<i64>, k: i64) -> string {
+    const log = Log()
+    var row = Row{n: k, text: name + "/"}
+    const got = drain(rx, log, name, weights, ref row, 30)
+    return "${name} ${got} ${len(log.names)} ${log.names[0]} ${row.n} ${row.text}"
+}
+
+fn feed(tx: Sender<i64>, n: i64) {
+    for (i in 0..n) { tx.send(i) }
+    tx.close()
+}
+
+// A task that keeps its formal, and grows it, over a suspension.
+fn keep(items: Array<string>, rx: Receiver<i64>) -> i64 {
+    var mine = items
+    mine.push("own")
+    const got = match (rx.recv()) {
+        Recv.Value { value: n } => n,
+        _ => -1
+    }
+    mine.push("after")
+    return got + len(mine) * 100 + len(items) * 10 + len(mine[0])
+}
+
+for (k in 0..24) {
+    const (tx, rx) = Channel<i64>(1)
+    const work = go worker(rx, "w${k}", [k, 2, 3], k)
+    const fed = go feed(tx, 20)
+    await fed
+    print(await work)
+}
+for (k in 0..4) {
+    const (tx, rx) = Channel<i64>(1)
+    const kept = go keep(["first${k}", "second"], rx)
+    tx.send(k)
+    print(await kept)
+}

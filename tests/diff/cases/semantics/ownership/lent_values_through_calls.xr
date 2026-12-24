@@ -1,0 +1,121 @@
+// anchor: canonical-lent-values-through-calls
+// A value lent to a function may be lent on by it, at any depth. Every reader
+// names the value where its owner keeps it now: after the callee replaced its
+// own copy, after the running stack grew, and for literals and captures.
+struct Row {
+    n: i64
+    text: string
+    marks: Array<i64>
+}
+
+class Box {
+    n: i64
+    names: Array<string>
+    init() {
+        this.n = 0
+        this.names = []
+    }
+    add(name: string) {
+        this.n = this.n + 1
+        this.names.push(name)
+    }
+}
+
+// Four levels: only the first caller owns anything.
+fn fourth(b: Box, s: string, a: Array<i64>, m: Map<string, i64>, r: Row) -> i64 {
+    b.add(s)
+    return len(a) + a[0] + m["k"] + r.n + len(r.text) + r.marks[1]
+}
+fn third(b: Box, s: string, a: Array<i64>, m: Map<string, i64>, r: Row) -> i64 {
+    return fourth(b, s, a, m, r) * 2
+}
+fn second(b: Box, s: string, a: Array<i64>, m: Map<string, i64>, r: Row) -> i64 {
+    return third(b, s, a, m, r) + 1
+}
+fn first(s: string, k: i64) -> i64 {
+    const b = Box()
+    const a = [k, 2, 3]
+    const m = {"k": k * 10}
+    const r = Row{n: k, text: s + "!", marks: [7, 8, 9]}
+    const got = second(b, s, a, m, r)
+    return got + b.n + len(b.names[0])
+}
+
+// The callee changes its own copy; every caller still reads the lent one.
+fn longer(a: Array<i64>, s: string, m: Map<string, i64>) -> i64 {
+    var mine = a
+    mine.push(100)
+    mine[0] = 50
+    var text = s
+    text = text + s
+    var table = m
+    table["k"] = 77
+    return mine[0] + len(mine) + len(text) + table["k"]
+}
+fn lender(a: Array<i64>, s: string, m: Map<string, i64>) -> i64 {
+    const before = a[0] + len(a) + len(s) + m["k"]
+    const changed = longer(a, s, m)
+    return changed * 1000 + (a[0] + len(a) + len(s) + m["k"]) * 10 + (a[0] + len(a) + len(s) + m["k"] - before)
+}
+
+// A lent array that the lender itself changes between two calls.
+fn total(a: Array<i64>) -> i64 {
+    var sum = 0
+    for (v in a) { sum += v }
+    return sum
+}
+fn regrown(n: i64) -> i64 {
+    var a: Array<i64> = []
+    var sum = 0
+    for (i in 0..n) {
+        a.push(i)
+        sum += total(a)
+    }
+    return sum
+}
+
+// The running stack grows many times while the first caller's values are lent.
+fn walk(b: Box, s: string, a: Array<i64>, r: Row, depth: i64) -> i64 {
+    if (depth == 0) {
+        b.add(r.text)
+        return len(s) + a[1]
+    }
+    const below = walk(b, s, a, r, depth - 1)
+    return below + r.marks[depth % 3] + len(s)
+}
+fn even(s: string, depth: i64) -> i64 {
+    if (depth == 0) { return len(s) }
+    return odd(s, depth - 1) + 1
+}
+fn odd(s: string, depth: i64) -> i64 {
+    if (depth == 0) { return len(s) + 100 }
+    // Every second level lends its own value instead of the one it was lent.
+    const own = s + "x"
+    return even(own, depth - 1)
+}
+
+// Captured values are read where their creator keeps them, over a deep call.
+fn each(n: i64, f: fn(i64) -> i64) -> i64 {
+    var sum = 0
+    for (i in 0..n) { sum += f(i) }
+    return sum
+}
+fn captured(b: Box, s: string, k: i64) -> i64 {
+    const names = [s, "bb"]
+    return each(3, (i: i64) => {
+        const before = len(names[0]) + k
+        const deep = walk(b, names[1], [i, 2], Row{n: k, text: s + s, marks: [1, 2, 3]}, 900 * (i + 1))
+        return before + deep + len(names) + len(names[1]) + len(s)
+    })
+}
+
+fn run() {
+    print(first("ab", 3), first("literal", 5))
+    print(lender([1, 2, 3], "abc", {"k": 4}))
+    print(regrown(20))
+    const b = Box()
+    print(walk(b, "deep", [1, 2], Row{n: 1, text: "row", marks: [1, 2, 3]}, 5000), b.n, b.names[0])
+    print(even("s", 400), even("s", 401))
+    print(captured(b, "cap", 3), b.n, b.names[b.n - 1])
+}
+run()
