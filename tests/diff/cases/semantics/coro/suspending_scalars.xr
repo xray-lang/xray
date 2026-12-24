@@ -1,0 +1,132 @@
+// A function that suspends takes and gives every scalar type, called directly, as
+// a stored function, or with an error behind it.
+// overflow-checks: off
+import time
+
+enum Bad { No }
+
+fn half(x: f64) -> f64 {
+    Coro.yield()
+    return x / 2.0
+}
+fn single(x: f32) -> f32 {
+    Coro.yield()
+    return x * 2.0
+}
+fn byte(x: u8) -> u8 {
+    Coro.yield()
+    return x + 1
+}
+fn low(x: i32) -> i32 {
+    Coro.yield()
+    return x - 1
+}
+fn flip(x: bool) -> bool {
+    Coro.yield()
+    return !x
+}
+fn letter(x: rune) -> rune {
+    Coro.yield()
+    return x
+}
+fn wide(x: u64) -> u64 {
+    Coro.yield()
+    return x + 1
+}
+fn mixed(name: string, x: f64, n: u16, k: i64) -> string {
+    Coro.yield()
+    return "${name} ${x} ${n} ${k}"
+}
+
+fn checked(x: f64) throws(Bad) -> f64 {
+    Coro.yield()
+    if (x < 0.0) { throw Bad.No }
+    return x / 4.0
+}
+fn above(x: i32) throws(Bad) -> bool {
+    Coro.yield()
+    if (x < 0) { throw Bad.No }
+    return x > 3
+}
+fn next(x: u8) throws(Bad) -> u8 {
+    Coro.yield()
+    if (x == 0) { throw Bad.No }
+    return x + 1
+}
+fn together(x: f64) throws(Bad) {
+    const a = checked(x)
+    const b = above(5)
+    const c = next(200)
+    print(a, b, c)
+}
+
+class Meter {
+    scale: f64
+    apply: fn(f64) -> f64
+    init(scale: f64) {
+        this.scale = scale
+        this.apply = fn(x: f64) -> f64 {
+            time.sleep(1)
+            return x * 2.0
+        }
+    }
+    read(x: f64, on: bool) -> f64 {
+        time.sleep(1)
+        return on ? x * this.scale : 0.0
+    }
+}
+
+fn twice(f: fn(f64) -> f64, x: f64) -> f64 { return f(x) + f(x) }
+
+fn direct() {
+    print(half(1.5), single(1.25), byte(255), low(-5), flip(true), letter('é'), wide(18446744073709551614))
+    print(mixed("m", 2.5, 65535, -1))
+    var total = 0.0
+    for (i in 0..3) { total += half(i as f64) }
+    print(total)
+}
+
+fn failing() {
+    try { together(9.0) } catch (e) { print("bad") }
+    try { together(-9.0) } catch (e) { print("bad") }
+    try { print(above(-1)) } catch (e) { print("bad flag") }
+    try { print(next(0)) } catch (e) { print("bad byte") }
+}
+
+fn stored() {
+    const k = 0.5
+    print(twice(fn(x: f64) -> f64 {
+        time.sleep(1)
+        return x * k
+    }, 3.0))
+    print(twice(fn(x: f64) -> f64 { return x * k }, 5.0))
+    const signed = fn(x: i32, on: bool) -> i32 {
+        time.sleep(1)
+        return on ? x : -x
+    }
+    print(signed(7, false), signed(8, true))
+    const wraps = fn(x: u8) -> u8 {
+        time.sleep(1)
+        return x + 1
+    }
+    print(wraps(255))
+    const isA = fn(x: rune) -> bool {
+        time.sleep(1)
+        return x == 'a'
+    }
+    print(isA('a'), isA('b'))
+}
+
+fn objects() {
+    const meter = Meter(1.5)
+    print(meter.read(2.0, true), meter.read(2.0, false), meter.apply(4.0))
+    const all: Array<fn(f64) -> f64> = [meter.apply, fn(x: f64) -> f64 { return -x }]
+    for (f in all) { print(f(1.25)) }
+    const maybe: (fn(f64) -> f64)? = meter.apply
+    print(maybe?.(0.5))
+}
+
+direct()
+failing()
+stored()
+objects()
