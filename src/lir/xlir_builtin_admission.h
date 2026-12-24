@@ -51,7 +51,7 @@ static inline bool lir_definition_type(const XrLirModule *module, XrLirType type
  * verifier checks their producer and caller facts for the typed backends. */
 static inline bool lir_definition_signature_type(const XrLirModule *module,XrLirType type) {
     if (lir_definition_type(module,type) || xr_lir_record_map_element(module, type) ||
-        xr_lir_class_ref_payload(module, type)) return true;
+        xr_lir_value_ref_payload(module, type)) return true;
     XrLirTypeView view={0};
     return xr_lir_type_view(module,type,&view)==XR_LIR_OK && view.kind==XR_LIR_TYPE_SLICE;
 }

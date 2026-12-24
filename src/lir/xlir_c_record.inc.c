@@ -10,17 +10,21 @@
  *   Typed local snapshots borrow their operand owners only through the Core
  *   call. All owned results publish through their real Frame leaf slots.
  */
-static bool c_class_ref_point(LirC *c, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_CLASS_REF_STATE || v->op == XR_LIR_CLASS_CELL_DROP ||
-        (v->op == XR_LIR_CELL_NEW && xr_lir_class_ref_payload(c->request->module, v->type)) || ((xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE) &&
-        xr_lir_class_ref_payload(c->request->module, c_value_type(c, v->operands[0])));
+static bool c_value_ref_point(LirC *c, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_VALUE_REF_STATE || v->op == XR_LIR_VALUE_CELL_DROP ||
+        (v->op == XR_LIR_CELL_NEW && xr_lir_value_ref_payload(c->request->module, v->type)) || ((xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE) &&
+        xr_lir_value_ref_payload(c->request->module, c_value_type(c, v->operands[0])));
 }
 
-static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+static void c_value_ref_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     bool create = v->op == XR_LIR_CELL_NEW;
-    uint32_t binding = create || v->op == XR_LIR_CLASS_REF_STATE ? v->result : v->operands[0];
+    uint32_t binding = create || v->op == XR_LIR_VALUE_REF_STATE ? v->result : v->operands[0];
+    if (xr_lir_inline_ref_payload(c->request->module, c_value_type(c, binding))) {
+        c_inline_ref_instruction(c, v, source);
+        return;
+    }
     const XrLirHomeBinding *home = &c->homes->bindings[binding];
-    if (v->op == XR_LIR_CLASS_REF_STATE) {
+    if (v->op == XR_LIR_VALUE_REF_STATE) {
         if (home->kind != XR_LIR_HOME_BINDING_STATE_BORROW || home->source != v->operands[0]) {
             c_error(c, XR_LIR_C_INVALID_LIR, "Class reference lost its actual State slot");
             return;
@@ -28,7 +32,7 @@ static void c_class_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_state_place_borrow(c, binding, home->source, source);
         return;
     }
-    if (v->op == XR_LIR_CLASS_CELL_DROP) {
+    if (v->op == XR_LIR_VALUE_CELL_DROP) {
         if (home->kind != XR_LIR_HOME_BINDING_LOCAL) {
             c_error(c, XR_LIR_C_INVALID_LIR, "Class Cell release lost its owning frame");
             return;
@@ -127,23 +131,34 @@ static size_t c_class_row_offset(const LirC *c, uint32_t type) {
     return offset;
 }
 
-/* Reads, empties or replaces one field of an instance. The checker keeps every
- * other way to the field out while it is empty. */
-static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+/* Opens a block in which xrl_field is the address of the field that V names. */
+static void c_field_address(LirC *c, const XrLirInstructionView *v) {
+    const XrLirHomeBinding *lent = c_inline_binding(c, v->operands[0]);
+    if (lent) {
+        c_text(c, "    { unsigned char *xrl_field = (unsigned char *)");
+        c_value(c, v->operands[0]);
+        c_format(c, " + offsetof(XrlValue_%" PRIu32 ", f%" PRIu64 ");\n", lent->type, v->bits);
+        return;
+    }
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     const uint32_t class_type = c->homes->values[v->operands[0]].type;
     const XrtValueImageType *row = &image->types[image->types[class_type - 1].element - 1];
     const size_t row_offset = c_class_row_offset(c, class_type);
-    const XrtValueImageSlot *slot = &image->slots[row->first_field + v->bits];
+    c_text(c, row_offset ? "    { unsigned char *xrl_field = (unsigned char *)(void *)" :
+        "    { unsigned char *xrl_field = xrt_native_class_fields(");
+    c_value(c, v->operands[0]);
+    c_format(c, "%s + %zu;\n", row_offset ? "" : ")", row_offset + image->slots[row->first_field + v->bits].offset);
+}
+
+/* Reads, empties or replaces one field of an instance or of a lent record. The
+ * checker keeps every other way to the field out while it is empty. */
+static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     const bool write = v->op == XR_LIR_CLASS_WRITE;
     XrLirType type = write ? c_value_type(c, v->operands[1]) : v->type;
     const bool owns = xr_lir_block_owner_type(c->request->module, type), pointer = c_class_field_pointer(c, type);
     const XrLirValueHome *home = write ? NULL : &c->homes->values[v->result];
     if (!write && owns) c_values_ensure(c, source);
-    c_text(c, row_offset ? "    { unsigned char *xrl_field = (unsigned char *)(void *)" :
-        "    { unsigned char *xrl_field = xrt_native_class_fields(");
-    c_value(c, v->operands[0]);
-    c_format(c, "%s + %zu;\n", row_offset ? "" : ")", row_offset + slot->offset);
+    c_field_address(c, v);
     if (write && pointer && c_given(c, v)) {
         c_text(c, "      xrt_managed_home_store((XrtManagedHeader **)(void *)xrl_field, xrt_managed_home_take(");
         c_frame_owner(c, c->homes->values[v->operands[1]].first_owner);
@@ -160,10 +175,11 @@ static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t sourc
         c_text(c, ";\n");
         if (owns) {
             c_format(c, "      %s next;\n      memset(&next, 0, sizeof(next));\n", c_type(c, type));
-            c_value_copy_open(c, slot->type);
+            const uint32_t stored = c->homes->values[v->operands[1]].type;
+            c_value_copy_open(c, stored);
             c_text(c, "&input, &next");
             c_value_copy_close(c, source);
-            c_value_drop_home(c, slot->type, "xrl_field", 0);
+            c_value_drop_home(c, stored, "xrl_field", 0);
         }
         c_format(c, "      memcpy(xrl_field, &%s, sizeof(input));\n    }\n", owns ? "next" : "input");
     } else if (!owns) {
@@ -172,9 +188,9 @@ static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t sourc
         c_frame_home_store(c, home->first_owner);
         c_text(c, "xrt_managed_home_take((XrtManagedHeader **)(void *)xrl_field));\n    }\n");
     } else if (v->op == XR_LIR_CLASS_TAKE) {
-        c_value_drop_home(c, slot->type, "xrl_payload", home->offset);
-        c_format(c, "      memcpy((unsigned char *)xrl_payload + %zu, xrl_field, %zu);\n      memset(xrl_field, 0, %zu);\n    }\n",
-            home->offset, image->types[slot->type - 1].size, image->types[slot->type - 1].size);
+        c_value_drop_home(c, home->type, "xrl_payload", home->offset);
+        c_format(c, "      memcpy((unsigned char *)xrl_payload + %zu, xrl_field, sizeof(XrlValue_%" PRIu32 "));\n"
+            "      memset(xrl_field, 0, sizeof(XrlValue_%" PRIu32 "));\n    }\n", home->offset, home->type, home->type);
     } else if (pointer) {
         c_text(c, "      XrtManagedHeader *owner = *(XrtManagedHeader **)(void *)xrl_field;\n"
             "      if (!xrt_managed_retain(owner))");
@@ -204,6 +220,7 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_native_call(c, v, source);
         return;
     }
+    if (v->op == XR_LIR_VALUE_DROP && c_carried(c, v)) return;
     uint32_t destination = v->op == XR_LIR_VALUE_DROP ? v->operands[0] : v->result;
     const XrLirValueHome *result_home = c->homes ? &c->homes->values[destination] : NULL;
     bool dynamic = result_home && result_home->value_home;
@@ -222,7 +239,6 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
     }
     bool owned = c->homes && c->homes->values[destination].owner_count;
     if (v->op == XR_LIR_VALUE_DROP) {
-        if (c_carried(c, v)) return;
         /* DROP consumes an existing owner. With one leaf there is no
          * replacement to prepare and no retain that could fail. */
         if (owned && result_home->owner_count == 1)

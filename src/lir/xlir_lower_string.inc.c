@@ -63,7 +63,7 @@ static bool lower_string_updates_place(const LowerFunction *f, uint32_t read, ui
     for (uint32_t i = read + 1; i < at; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
         if (!formal && !lower_string_still(source, op)) return false;
-        for (uint32_t a = 0, count = formal && op->op != XR_XIR_PLACE_READ ? lower_operand_count(source, op) : 0; a < count; ++a)
+        for (uint32_t a = 0, count = formal && op->op != XR_XIR_PLACE_READ ? lower_operand_count(f->owner, source, op) : 0; a < count; ++a)
             if (lower_operand_at(source, op, a) == write->args[0]) return false;
     }
     return true;
@@ -124,7 +124,7 @@ static bool lower_string_updates(LowerFunction *f) {
             const XrXirBlock *block = &source->blocks[b];
             for (uint32_t i = block->first; i < block->first + block->count; ++i) {
                 const XrXirInstruction *op = &source->instructions[i];
-                uint32_t count = op->op == XR_XIR_RELEASE ? 0 : lower_operand_count(source, op);
+                uint32_t count = op->op == XR_XIR_RELEASE ? 0 : lower_operand_count(f->owner, source, op);
                 uint32_t stride = op->op == XR_XIR_PHI ? 2u : 1u;
                 for (uint32_t a = stride - 1; a < count; a += stride) {
                     uint32_t value = lower_operand_at(source, op, a);

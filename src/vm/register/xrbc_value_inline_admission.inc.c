@@ -132,6 +132,8 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
     bool create=class_new || a.operation==XR_RBC_VALUE_RECORD_NEW || sum_new || sum_widen ||
         a.operation==XR_RBC_VALUE_NULLABLE_NONE || a.operation==XR_RBC_VALUE_NULLABLE_SOME;
     uint32_t value=create ? a.result : a.source;
+    if ((class_field || class_take || class_write) && rbc_value_binding(code, value))
+        return rbc_value_lent_field_valid(module, code, function, a);
     if (!rbc_value_inline(module,code,value,create)) return false;
     const XrLirValueHome *home=rbc_value_home(code,value);
     const XrtValueImage *image=xr_rbc_module_value_image(module);

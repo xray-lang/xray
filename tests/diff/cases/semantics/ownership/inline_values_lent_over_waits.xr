@@ -1,0 +1,122 @@
+// A value lent to a function that waits stays in the frame of the task that
+// lent it: each task edits its own, and a cancelled one still cleans it up.
+import time
+
+struct Part {
+    count: i64
+    ids: Array<i64>
+}
+
+struct Whole {
+    name: string
+    part: Part
+}
+
+struct Size {
+    width: i64
+    height: f64
+}
+
+struct Mixed {
+    size: Size
+    cells: [i64; 3]
+    maybe: i64?
+}
+
+enum Shape {
+    None,
+    Square { side: i64 }
+}
+
+enum Fault { Plain }
+
+fn whole() -> Whole {
+    return Whole{name: "", part: Part{count: 0, ids: []}}
+}
+
+fn add(value: ref Whole, size: ref Size, n: i64) {
+    value.part.ids.push(n)
+    time.sleep(1)
+    size.width += n
+    value.name += "x"
+    time.sleep(1)
+    value.part.count += size.width
+}
+
+fn work(times: i64) -> i64 {
+    var value = whole()
+    var size = Size{width: 0, height: 1.5}
+    for (n in 0..times) { add(ref value, ref size, n) }
+    return value.part.count * 100 + len(value.name) * 10 + len(value.part.ids)
+}
+
+fn risky(value: ref Whole, ratio: ref f64, n: i64) throws(Fault) {
+    value.part.ids.push(n)
+    time.sleep(1)
+    ratio += 0.5
+    if (n == 2) { throw Fault.Plain }
+    value.part.count += 1
+}
+
+fn errors() {
+    var value = whole()
+    var ratio = 0.0
+    for (n in 0..4) {
+        try { risky(ref value, ref ratio, n) } catch (e) { print("caught", n) }
+    }
+    print(value.part.count, value.part.ids, ratio)
+}
+
+fn held(n: i64) -> i64 {
+    var mixed = Mixed{size: Size{width: n, height: 1.5}, cells: [1, n, 3], maybe: n}
+    var shape = Shape.Square{side: n}
+    const triple = (n, 2.5, true)
+    var cells: [i64; 2] = [n, 4]
+    time.sleep(1)
+    mixed.size.width += 1
+    mixed.cells[0] = mixed.cells[0] + 5
+    cells[1] = cells[1] + 1
+    time.sleep(1)
+    const (first, second, third) = triple
+    const side = match (shape) { Shape.None => 0, Shape.Square{side} => side }
+    return mixed.size.width * 1000 + mixed.cells[0] * 100 + (mixed.maybe ?? 0) + first + side + cells[1]
+}
+
+fn stay(value: ref Whole) {
+    value.name += "in"
+    time.sleep(60000)
+    value.name += "out"
+}
+
+fn leaves() {
+    var value = whole()
+    defer { print("leaving", value.name) }
+    stay(ref value)
+}
+
+fn step(value: ref Whole, size: ref Size) {
+    value.part.count += 1
+    size.width += value.part.count
+}
+
+fn sums(times: i64) -> Iterator<i64> {
+    var value = whole()
+    var size = Size{width: 0, height: 1.0}
+    for (n in 0..times) {
+        step(ref value, ref size)
+        yield size.width
+    }
+}
+
+const five = go work(5)
+const six = go work(6)
+print(await five, await six)
+errors()
+const seven = go held(7)
+const two = go held(2)
+print(await seven, await two)
+var waiting = go leaves()
+time.sleep(20)
+waiting.cancel()
+time.sleep(20)
+for (sum in sums(3)) { print(sum) }

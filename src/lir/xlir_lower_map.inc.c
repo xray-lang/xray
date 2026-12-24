@@ -102,7 +102,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     bool construct = operation == XR_LIR_MAP_OP_NEW;
     bool mutation = operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR;
     bool grouped = op->op == XR_XIR_MAP_NEW || op->op == XR_XIR_MAP_SET;
-    uint32_t count = grouped ? op->args[1] : lower_operand_count(f->source, op);
+    uint32_t count = grouped ? op->args[1] : lower_operand_count(f->owner, f->source, op);
     uint32_t source = construct ? UINT32_MAX : lower_operand_at(f->source, op, 0);
     XrXirType type = construct ? op->type : xr_xir_place_type(c->source->types, f->source, source);
     XrLirType family = lower_type(c, type);
