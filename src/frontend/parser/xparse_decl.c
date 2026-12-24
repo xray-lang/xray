@@ -1536,6 +1536,14 @@ XR_FUNC AstNode *xr_parse_call_with_types(Parser *parser, AstNode *callee,
     return call;
 }
 
+/* A call is one more link of a chain, so what follows it is skipped too when
+ * the chain ends early. Parentheses end the chain. */
+static bool continues_chain(const AstNode *object) {
+    while (object && object->type == AST_CALL_EXPR)
+        object = object->as.call_expr.callee;
+    return object && object->type == AST_OPTIONAL_CHAIN;
+}
+
 XR_FUNC AstNode *xr_parse_call_expr(Parser *parser, AstNode *callee) {
     if (!xr_parser_healthy(parser)) return NULL;
     /* Calls on implicit optional member links short-circuit with the chain. */
@@ -1721,7 +1729,7 @@ AstNode *xr_parse_index_access(Parser *parser, AstNode *array) {
     }
     /* `[` continuing an optional chain keeps the chain's short-circuit
      * (spec §3.6), like the `.` case in xr_parse_member_access. */
-    if (array && array->type == AST_OPTIONAL_CHAIN) {
+    if (continues_chain(array)) {
         AstNode *node =
             xr_ast_optional_chain(parser->compiler_session, array, NULL, start, 1, line);
         if (!xr_parser_healthy(parser)) return NULL;
@@ -1783,7 +1791,7 @@ AstNode *xr_parse_member_access(Parser *parser, AstNode *object) {
      * reuse the existing lowering; `implicit_link` tells the analyzer that
      * this link's own member must be non-null. */
     AstNode *node;
-    if (object && object->type == AST_OPTIONAL_CHAIN) {
+    if (continues_chain(object)) {
         do {
             node = xr_ast_optional_chain(parser->compiler_session, object, member_name, NULL, 0, line);
             if (!xr_parser_healthy(parser)) return NULL;

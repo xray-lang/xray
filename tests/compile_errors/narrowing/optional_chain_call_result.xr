@@ -1,0 +1,15 @@
+// A chain covers a null in front of `?.`. A call behind it that gives null itself
+// needs its own `?.` before the next member.
+class Leaf {
+    value: i64
+    init() { this.value = 1 }
+}
+class Tree {
+    next: Leaf?
+    init() { this.next = null }
+    step() -> Leaf? { return this.next }
+}
+
+var tree: Tree? = Tree()
+print(tree?.step()?.value)
+print(tree?.step().value)
