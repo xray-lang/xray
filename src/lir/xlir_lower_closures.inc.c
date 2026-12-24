@@ -153,11 +153,10 @@ static bool lower_capture_owned(const Lower *c, uint32_t function, uint32_t valu
 
 /* A creator that can wait parks its frame. A callback may then run on another
  * worker, so its environment is an owner of its own. A variable stays where it
- * is, and so does a closure that reads module state. */
+ * is. */
 static bool lower_parked_closure(Lower *c, uint32_t function, const XrXirInstruction *reference) {
     XrXirFunctionEffects effect;
-    if (lower_hidden_state(c, (uint32_t)reference->immediate) ||
-        xr_xir_compile_specialization_control(c->request->closed, function, &effect) != XR_XIR_OK ||
+    if (xr_xir_compile_specialization_control(c->request->closed, function, &effect) != XR_XIR_OK ||
         effect.suspend == XR_XIR_EFFECT_NONE) return false;
     const XrXirFunction *body = &c->source->functions[function];
     for (uint32_t p = 0; p < reference->args[1]; ++p)
@@ -283,7 +282,6 @@ static bool lower_closure_admit(Lower *c, const LowerClosure *row) {
     const XrXirFunction *body = &c->source->functions[row->function];
     const XrXirInstruction *reference = &body->instructions[row->instruction];
     bool heap = lower_heap_closure(c, row->function, row->instruction);
-    if (heap && !lower_owned_target(c, (uint32_t)reference->immediate)) return false;
     if (heap && c->closure_trial && xr_xir_callable_error(c->source->types, reference->type) != XR_XIR_NEVER) {
         c->closure_refused = true;
         return false;
@@ -294,8 +292,8 @@ static bool lower_closure_admit(Lower *c, const LowerClosure *row) {
         XrLirType physical = lower_type(c, type);
         bool cell = physical == XR_LIR_I64_CELL || physical == XR_LIR_MAP_STRING_I64_CELL;
         if (cell || (!xr_xir_type_is_cell(c->source->types, type) && !xr_lir_task_handle(physical) &&
-                !xr_lir_iterator_handle(physical) && (heap ? xr_lir_environment_type(c->module, physical) :
-                    lir_pod_scalar(physical) < XR_POD_SCALAR_COUNT || lower_managed_type(c, physical)))) continue;
+                !xr_lir_iterator_handle(physical) && (xr_lir_environment_type(c->module, physical) ||
+                    (!heap && (lir_pod_scalar(physical) < XR_POD_SCALAR_COUNT || lower_managed_type(c, physical)))))) continue;
         return lower_unsupported(c, "FUNCTION_REF captured physical binding transport");
     }
     return true;

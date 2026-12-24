@@ -90,8 +90,14 @@ static XrtManagedStatus rbc_value_function_alias(const XrRbcModule *module,XrRbc
         rbc_value_inline_replace(module,stack,(RbcValueOrigin){activation,access.result},payload.address);
 }
 /* The module State that a function reads: after the captures in its frame, or
- * alone in the value. */
-static XrtModuleState *rbc_value_function_module_state(const XrRbcFunction *target,const RbcFunctionCall *call) {
+ * alone in the value. An environment of its own can come from another task, so
+ * the state is that of the calling one. */
+static XrtModuleState *rbc_value_function_module_state(const XrRbcStack *stack,const XrRbcFunction *target,
+    const RbcFunctionCall *call) {
+    if (call->binding.owner) {
+        XrtModuleState *state=stack->task_owner ? stack->task_owner->task_state : NULL;
+        return xrt_native_task_is_main() ? state : xrt_module_worker_view(state);
+    }
     return call->frame ? call->frame->spills[call->binding.environment+target->capture_count].state :
         (XrtModuleState *)call->binding.environment;
 }
@@ -106,6 +112,7 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
         uint32_t value=child->code->parameters[p];
         XrRbcCallableValue capture=target->captures[p];
         const uint8_t *bytes=NULL;
+        uint64_t packed[XR_RBC_AGGREGATE_INLINE_SCALARS];
         XrtValueKind kind=XRT_VALUE_UNIT;
         if (environment) {
             XrtValueImageSlot slot=child->image->slots[environment->first_capture+p];
@@ -131,8 +138,22 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
             XrtManagedStatus status=rbc_value_payload(module,call->frame,
                 rbc_value_origin(call->creator,(uint32_t)words[p].bits),&payload);
             if (status!=XRT_MANAGED_OK) return status;
-            if (payload.lanes || payload.size!=home->size || !payload.address) return XRT_MANAGED_ARGUMENT;
+            if (payload.size!=home->size || !payload.address) return XRT_MANAGED_ARGUMENT;
             bytes=payload.address;
+            if (payload.lanes) {
+                if (payload.size>sizeof(packed)) return XRT_MANAGED_ARGUMENT;
+                xr_rbc_aggregate_pack(payload.packed,payload.address,(uint8_t *)packed);
+                bytes=(const uint8_t *)packed;
+            }
+        }
+        if (capture.kind==XR_RBC_CALLABLE_AGGREGATE) {
+            /* The bank of the called frame has a copy of its own. */
+            RbcValuePayload receiver;
+            XrtManagedStatus status=rbc_value_payload(module,stack,(RbcValueOrigin){child,value},&receiver);
+            if (status!=XRT_MANAGED_OK) return status;
+            if (receiver.size!=home->size) return XRT_MANAGED_ARGUMENT;
+            xr_rbc_aggregate_unpack(receiver.packed,bytes,receiver.address);
+            continue;
         }
         if (capture.kind==XR_RBC_CALLABLE_FUNCTION) {
             XrtFunction binding; memcpy(&binding,bytes,sizeof(binding));
@@ -147,10 +168,10 @@ static XrtManagedStatus rbc_value_function_captures(const XrRbcModule *module,Xr
         child->formals[p]=(RbcFormal){.bytes=(uint8_t *)bytes};
     }
     if (target->state_capture) {
-        if (environment || !child->code->parameter_count) return XRT_MANAGED_ARGUMENT;
+        if (!child->code->parameter_count) return XRT_MANAGED_ARGUMENT;
         XrRbcRegister *output=rbc_value_register(stack,child,child->code->parameters[child->code->parameter_count-1]);
         if (!output) return XRT_MANAGED_ARGUMENT;
-        output->state=rbc_value_function_module_state(target,call);
+        output->state=rbc_value_function_module_state(stack,target,call);
         if (!output->state) return XRT_MANAGED_ARGUMENT;
     }
     return XRT_MANAGED_OK;
