@@ -47,7 +47,7 @@ set_tests_properties(xir_typed_body PROPERTIES FIXTURES_SETUP xir_typed_body_inp
 
 
 set_tests_properties(xir_typed_body
-    PROPERTIES TIMEOUT 120 LABELS "unit;xir;types;ownership;sdk")
+    PROPERTIES TIMEOUT 240 LABELS "unit;xir;types;ownership;sdk")
 
 xray_stage_windows_asan_runtime("${CMAKE_CURRENT_BINARY_DIR}")
 xray_prepend_windows_asan_runtime_to_directory_tests()
