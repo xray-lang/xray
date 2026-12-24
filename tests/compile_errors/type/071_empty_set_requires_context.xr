@@ -1,2 +1,2 @@
-var xs = #[]
+var xs = Set()
 print(xs)

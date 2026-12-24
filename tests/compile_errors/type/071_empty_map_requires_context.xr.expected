@@ -1,3 +1,2 @@
---> 1:1 E0352
-misplaced 1:10
-cannot infer key/value types for empty map literal
+--> 1:10 E0365
+an empty map needs a key type and a value type, given by its place

@@ -15,4 +15,4 @@ class Key {
     }
 }
 
-var m: Map<Key, i64> = #{}
+var m: Map<Key, i64> = {}

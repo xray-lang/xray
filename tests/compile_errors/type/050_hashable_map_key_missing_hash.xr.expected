@@ -1,3 +1,2 @@
 --> 7:5 E0375
-misplaced 7:12
-Type 'EqOnly' used as Map key must satisfy Hashable: missing hash() -> i64
+`Map<EqOnly, i64>` needs a Hashable key: `EqOnly` does not have both methods `equals(other: Self) -> bool` and `hash() -> i64`

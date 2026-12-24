@@ -1,3 +1,2 @@
 --> 7:5 E0375
-misplaced 7:12
-Type 'HashOnly' used as Set element must satisfy Hashable: missing operator==(other: HashOnly) -> bool
+`Set<HashOnly>` needs a Hashable element: `HashOnly` does not have both methods `equals(other: Self) -> bool` and `hash() -> i64`
