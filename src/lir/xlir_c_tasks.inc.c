@@ -411,6 +411,18 @@ static bool c_test_session_waits(const LirC *c) {
     return true;
 }
 
+/* A stored `fn(string) -> string` that suspends has an entry of its own, which
+ * takes the text as a tagged argument. */
+static bool c_string_step_target(LirC *c, const XrLirFunctionData *f) {
+    XrLirCallableType signature = {0};
+    return f->result == XR_LIR_STRING && f->closure.callable && !f->closure.capture_count && !f->consumed_parameter_count &&
+        f->parameter_count - f->closure.state_capture == 1 && f->parameter_types[0] == XR_LIR_STRING &&
+        c_callable_type(c, f->closure.callable, &signature) && c_string_step_signature(signature);
+}
+/* What a step keeps by itself when it suspends: a scalar, a function, one
+ * counted reference that it retains, or a small value of these. */
+static bool c_step_formal(const LirC *, XrLirType);
+
 /* Root adapters may drive an unfinished step. A synchronous helper with a
  * terminal call can pass that step back unchanged. Other synchronous call
  * sites need a separate continuation of their own. */
@@ -452,19 +464,15 @@ static void c_task_calls(LirC *c) {
                         }
                         bool state_only = target->closure.state_capture && !target->closure.capture_count;
                         const uint32_t argument_count = target->parameter_count - state_only;
-                        XrLirCallableType signature = {0};
-                        bool string_step = target->result == XR_LIR_STRING && argument_count == 1 &&
-                            !target->closure.capture_count && !target->consumed_parameter_count &&
-                            target->parameter_types[0] == XR_LIR_STRING &&
-                            c_callable_type(c, target->closure.callable, &signature) && c_string_step_signature(signature);
+                        bool string_step = c_string_step_target(c, target);
                         if (target->error || (!class_result && !string_step && !xr_lir_word_scalar(target->result) &&
                             target->result != XR_LIR_UNIT)) {
                             c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a scalar result"); return;
                         }
                         for (uint32_t p = 0; p < argument_count; ++p)
-                            if (!string_step && !xr_lir_word_scalar(target->parameter_types[p]) &&
+                            if (!string_step && !c_step_formal(c, target->parameter_types[p]) &&
                                 !((class_ref || class_result) && p == target->closure.capture_count)) {
-                                c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires scalar captures and parameters"); return;
+                                c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable cannot keep this capture or parameter"); return;
                             }
                         for (uint32_t t = 0; t < c->constructed_count; ++t)
                             if (!c->constructed_types[t].step_callable &&
@@ -789,11 +797,11 @@ static bool c_step_class_receiver(const LirC *c, uint32_t function) {
     return true;
 }
 
+/* A step that its caller enters with typed arguments, by name or through a
+ * function value. A task starts from a packet instead. */
 static bool c_direct_read_step(const LirC *c, uint32_t function) {
     const XrLirFunctionData *f = &c->request->module->functions[function - 1];
-    return !f->generator && !f->closure.callable &&
-        !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER)) &&
-        !(c->callable_used && c->callable_used[function - 1]);
+    return !f->generator && !(c->seen[function - 1] & (LIR_C_TASK_WORKER | LIR_C_STEP_WORKER));
 }
 
 /* A formal that a direct step takes by value: its tag and fields, with the
@@ -805,6 +813,11 @@ static bool c_step_value_formal(const LirC *c, XrLirType type) {
          shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD);
 }
 
+static bool c_step_formal(const LirC *c, XrLirType type) {
+    return xr_lir_word_scalar(type) || c_managed_leaf(c, type) ||
+        xr_lir_task_callable_argument(c->request->module, type) || xr_lir_class_payload(c->request->module, type, NULL) || c_step_value_formal(c, type);
+}
+
 static bool c_step_struct_arguments(LirC *c, uint32_t function) {
     const XrLirFunctionData *f = &c->request->module->functions[function - 1];
     uint32_t count = xr_lir_worker_arguments(f->parameter_count, f->parameter_types);
@@ -813,8 +826,11 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function) {
         xr_lir_scoped_class_ref_target(c->request->module, f) ||
         c_step_typed_arguments(c, count, f->parameter_types)) return true;
     if (!c_direct_read_step(c, function)) return false;
+    /* The entry of a stored function has no packet to read tagged words from. */
+    const bool stored = f->closure.callable && !c_string_step_target(c, f);
     for (uint32_t p = 0; p < count; ++p)
         if (c_step_value_formal(c, f->parameter_types[p]) ||
+            (stored && f->parameter_types[p] != XR_LIR_I64) ||
             (f->parameter_types[p] != XR_LIR_STRING && c_managed_leaf(c, f->parameter_types[p]) &&
              !xr_lir_channel_endpoint(c->request->module, f->parameter_types[p]) && !xr_lir_task_atomic_argument(f->parameter_types[p])))
             return true;
@@ -840,7 +856,7 @@ static bool c_task_class_formal(const LirC *c, uint32_t value) {
     const XrLirValueHome *home = &c->homes->values[value];
     if (!home->parameter || home->owner_count != 1 || home->first_owner != SIZE_MAX) return false;
     if (home->parameter == 1 && f->parameters[0] == value && c_step_class_receiver(c, c->function.id)) return true;
-    if (c_private_direct_step(c, c->function.id) &&
+    if ((c_private_direct_step(c, c->function.id) || (f->closure.callable && c_direct_read_step(c, c->function.id))) &&
         home->parameter <= f->parameter_count && f->parameters[home->parameter - 1] == value &&
         xr_lir_class_payload(c->request->module, f->parameter_types[home->parameter - 1], NULL)) return true;
     if (home->parameter == f->closure.capture_count + 1 && home->parameter <= f->parameter_count &&
