@@ -60,6 +60,16 @@ typedef struct XrtPlace {
     XrtPlaceNull nulls;
 } XrtPlace;
 
+static inline XrtManagedStatus xrt_field_place_ready(void *context, XrtPlaceAction action) {
+    (void)context; (void)action;
+    return XRT_MANAGED_OK;
+}
+/* The owner in a field that the checker lets nothing else reach until the call
+ * returns. The descriptor lives as long as the block that names it. */
+#define XRT_FIELD_PLACE(field) ((XrtPlace){.external = &(XrtExternalOwner){ \
+    .owner = (XrtManagedHeader **)(void *)(field), .busy = &(bool){false}, .preflight = xrt_field_place_ready}, \
+    .nulls = XRT_PLACE_NONNULL})
+
 /* Select exactly one of frame or external. NONNULL rejects an empty source;
  * NULLABLE explicitly admits NULL as a typed value. An empty destination can
  * receive its first owner, but a NULL value requires a NULLABLE destination.

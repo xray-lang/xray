@@ -374,6 +374,12 @@ static bool c_inline_cell(const LirC *, uint32_t);
 static void c_inline_cell_name(LirC *, uint32_t);
 static bool c_plain_value(const LirC *, uint32_t);
 static void c_inline_cell_declarations(LirC *);
+static void c_field_address(LirC *, const XrLirInstructionView *);
+/* The read or take of the class field that still holds what VALUE stands for. */
+static const XrLirInstructionView *c_field_take(const LirC *c, uint32_t value) {
+    const uint32_t owner = c->homes ? c->homes->values[value].field_owner : 0;
+    return owner ? xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], owner) : NULL;
+}
 static void c_value(LirC *c, uint32_t id) {
     XR_DCHECK(id && id <= c->view.value_count, "operand belongs to this function");
     if (c->aliases && c->aliases[id]) id = c->aliases[id];
@@ -383,6 +389,13 @@ static void c_value(LirC *c, uint32_t id) {
     }
     if (c_landing(c, id)) {
         c_format(c, "(*(XrlValue_%" PRIu32 " *)(void *)xrl_result.destination)", c->homes->values[id].type);
+        return;
+    }
+    const XrLirInstructionView *field = c_field_take(c, id);
+    if (field) {
+        c_text(c, field->type == XR_LIR_I64 ? "((int64_t *)(void *)(" : "XRT_FIELD_PLACE(");
+        c_field_address(c, field);
+        c_text(c, field->type == XR_LIR_I64 ? "))" : ")");
         return;
     }
     for (uint32_t p = 0; p < c->view.parameter_count; ++p) {

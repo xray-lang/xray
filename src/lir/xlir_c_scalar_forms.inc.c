@@ -26,7 +26,7 @@ static bool c_plain_integer(LirC *c, uint32_t id) {
     if (type < XR_LIR_I1 || type > XR_LIR_U64 || c_landing(c, id)) return false;
     if (!c->homes) return true;
     const XrLirValueHome *home = &c->homes->values[id];
-    return !home->type && !home->owner_count && !home->view_workspace && !home->literal_borrow &&
+    return !home->type && !home->owner_count && !home->field_owner && !home->view_workspace && !home->literal_borrow &&
         (!c->homes->bindings || c->homes->bindings[id].kind == XR_LIR_HOME_BINDING_NONE);
 }
 static bool c_aliased(const LirC *c, uint32_t id) {

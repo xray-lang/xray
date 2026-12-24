@@ -206,7 +206,30 @@ XRAY_API void xrt_native_array_update_place(XrtPlace, XrtBackingArrayKind bindin
  * reloads the view on success because the backing may move. */
 XRAY_API XrtManagedStatus xrt_native_array_held_update_owner(XrtManagedHeader **owner, XrtBackingArrayKind binding_kind,
     const XrtArrayUpdate *, uint32_t source_id);
+/* The same for the Array in a field that nothing else reaches meanwhile. A
+ * failure ends in the current execution. */
+XRAY_API void xrt_native_array_update_field(void *field, const XrtArrayUpdate *, uint32_t source_id);
 #ifdef __cplusplus
+}
+#else
+/* One write to the scalar Array in a field, where the Array is. The update
+ * above settles a shared Array, one that is full and an index outside it. */
+static inline size_t xrt_array_scalar_size(XrtBackingArrayKind kind) {
+    return kind == XRT_BACKING_ARRAY_U8 ? sizeof(uint8_t) : sizeof(uint64_t);
+}
+static inline void xrt_array_field_set(void *field, int64_t index, XrtArrayItem item, uint32_t source_id) {
+    XrtArrayBacking *array = *(XrtArrayBacking **)field;
+    const size_t size = xrt_array_scalar_size(item.kind);
+    if (atomic_load_explicit(&array->managed.references, memory_order_relaxed) == 1 && (uint64_t)index < array->length)
+        memcpy(array->elements + (size_t)index * size, &item.value, size);
+    else xrt_native_array_update_field(field, &(XrtArrayUpdate){XRT_ARRAY_UPDATE_SET, index, item}, source_id);
+}
+static inline void xrt_array_field_push(void *field, XrtArrayItem item, uint32_t source_id) {
+    XrtArrayBacking *array = *(XrtArrayBacking **)field;
+    const size_t size = xrt_array_scalar_size(item.kind);
+    if (atomic_load_explicit(&array->managed.references, memory_order_relaxed) == 1 && array->length < array->capacity)
+        memcpy(array->elements + array->length++ * size, &item.value, size);
+    else xrt_native_array_update_field(field, &(XrtArrayUpdate){XRT_ARRAY_UPDATE_PUSH, 0, item}, source_id);
 }
 #endif
 #endif // XRAY_NATIVE_ARRAY_H

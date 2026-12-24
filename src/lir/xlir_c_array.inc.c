@@ -218,6 +218,31 @@ static void c_array_inline(LirC *c, const XrLirInstructionView *v, const XrLirAr
     }
     c_text(c,"    }\n");
 }
+/* Whether V only carries the value of a field through its edits: the field
+ * keeps it, so nothing moves. */
+static bool c_in_field(const LirC *c, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_CLASS_WRITE) return c_field_take(c, v->operands[1]) != NULL;
+    if (v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) return c_field_take(c, v->operands[0]) != NULL;
+    return v->result && c_field_take(c, v->result);
+}
+/* One element written to the Array where the field holds it. */
+static void c_field_edit(LirC *c, const XrLirInstructionView *v, const XrLirInstructionView *take,
+    XrLirType element, bool setting, uint32_t source) {
+    const bool scalar = xr_lir_array_holdable(element);
+    c_text(c, scalar ? setting ? "    xrt_array_field_set(" : "    xrt_array_field_push(" :
+        "    xrt_native_array_update_field(");
+    c_field_address(c, take);
+    if (scalar) {
+        if (setting) { c_text(c, ", "); c_value(c, v->operands[1]); }
+        c_text(c, ", (XrtArrayItem)");
+    } else {
+        c_text(c, setting ? ", &(XrtArrayUpdate){XRT_ARRAY_UPDATE_SET, " : ", &(XrtArrayUpdate){XRT_ARRAY_UPDATE_PUSH, ");
+        if (setting) c_value(c, v->operands[1]); else c_text(c, "0");
+        c_text(c, ", ");
+    }
+    c_array_item(c, element, v->operands[v->operand_count - 1]);
+    c_format(c, "%s, UINT32_C(%" PRIu32 "));\n", scalar ? "" : "}", source);
+}
 static void c_array_vacate(LirC *c, const XrLirInstructionView *v, XrLirType element, uint32_t source) {
     c_array_edit_frame(c, source);
     c_text(c, "    xrt_native_array_vacate("); c_value(c, v->operands[0]);
@@ -379,6 +404,8 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
             c_error(c,XR_LIR_C_INVALID_LIR,"Array mutation lost its exact binding type"); return;
         }
         bool setting = shape->operation == XR_LIR_ARRAY_OP_SET;
+        const XrLirInstructionView *field = c_field_take(c, v->operands[0]);
+        if (field) { c_field_edit(c, v, field, element, setting, source); return; }
         if (c->homes->values[v->operands[0]].stationary_owner) {
             /* Only this activation reaches an owner that a Cell carries. */
             c_text(c, "    { XrtManagedHeader **xrl_carried = "); c_frame_owner(c, binding->first_owner);
@@ -449,6 +476,7 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
 }
 
 static void c_array_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (c_in_field(c, v)) return;
     if (v->op == XR_LIR_CELL_TAKE) { c_cell_take(c, v, source); return; }
     if (v->op == XR_LIR_ARRAY_CUT) { c_array_cut(c, v, source); return; }
     if (xr_lir_held_chain_op(v->op)) {

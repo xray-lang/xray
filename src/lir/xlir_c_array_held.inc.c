@@ -60,8 +60,8 @@ static void c_held_declarations(LirC *c) {
     c->held_slots = slots;
     uint32_t *first = firsts;
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
-        if (!c_held(c, id)) continue;
         const XrLirValueHome *home = &c->homes->values[id];
+        if (!c_held(c, id) || home->field_owner) continue;
         size_t key = home->landing ? owners + 1 : home->first_owner;
         XR_CHECK(key <= owners + 1, "a held owner has a frame home or the landing");
         if (!first[key]) first[key] = id;
@@ -475,6 +475,11 @@ static void c_held_text_instruction(LirC *c, const XrLirInstructionView *v, uint
     }
 }
 static void c_held_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrLirInstructionView *field = c_field_take(c, v->operands[0]);
+    if (field) {
+        c_field_edit(c, v, field, c_held_element(c, v->operands[0]), v->op == XR_LIR_ARRAY_HELD_SET, source);
+        return;
+    }
     if (v->op >= XR_LIR_STRING_HOLD && v->op <= XR_LIR_STRING_HELD_LEN) { c_held_text_instruction(c, v, source); return; }
     uint32_t held = v->operands[0], hs = c_held_slot(c, held);
     if (v->op == XR_LIR_HELD_DROP) {

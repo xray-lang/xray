@@ -28,6 +28,7 @@ typedef struct LirHomeBuilder {
     LirHomeVector owners, bytes, events, edges, transfers, calls, arguments, workspaces, value_rows, value_types;
     uint32_t landing_cell, landing_owner; /* a landing Map's Cell and adopted owner, zero for none */
     bool inline_cells; /* an inline value is lent from this activation */
+    bool edits_fields; /* the backend edits the Array of a field where it is */
 } LirHomeBuilder;
 
 XR_FUNCDEF void xr_lir_value_homes_destroy(XrLirValueHomes *homes) {
@@ -320,6 +321,7 @@ static bool lir_home_binding_fact(LirHomeBuilder *b, XrLirOwnershipFact fact) {
             return true;
         }
         row->kind = XR_LIR_HOME_BINDING_LOCAL;
+        if (b->homes->values[fact.value].field_owner) return true;
         if (b->homes->values[fact.value].stationary_owner) {
             const XrLirValueHome *slot = &b->homes->values[fact.target_value];
             if (slot->first_owner == SIZE_MAX || slot->offset == SIZE_MAX)
@@ -1151,6 +1153,117 @@ static bool lir_home_landing(LirHomeBuilder *b, XrLirValueHome *values, size_t c
     b->homes->landing_parameter = landing;
     return true;
 }
+/* Whether V changes the Array that OWNER holds, and nothing else. */
+static bool lir_home_array_edit(const XrLirModule *module, const XrLirInstructionView *v, uint32_t owner) {
+    if (v->result || v->edge_count || !v->operand_count || v->operands[0] != owner) return false;
+    for (uint32_t a = 1; a < v->operand_count; ++a) if (v->operands[a] == owner) return false;
+    if (v->op == XR_LIR_ARRAY_HELD_SET || v->op == XR_LIR_ARRAY_HELD_PUSH || v->op == XR_LIR_ARRAY_CUT) return true;
+    const XrLirArrayIntrinsic *shape = v->op == XR_LIR_CALL_INTRINSIC ?
+        xr_lir_internal_array_intrinsic(module, v->intrinsic) : NULL;
+    return shape && !xr_lir_task_handle(xr_lir_array_intrinsic_element(shape)) &&
+        (shape->operation == XR_LIR_ARRAY_OP_SET || shape->operation == XR_LIR_ARRAY_OP_PUSH ||
+            shape->operation == XR_LIR_ARRAY_OP_APPEND_BYTES || shape->operation == XR_LIR_ARRAY_OP_REPEAT_BYTES);
+}
+/* Follows the Array that the class take at N gets until the same field has it
+ * back. Returns the position behind that, or zero if anything but the edits
+ * runs in between. MARK names the take in the homes of the values passed. */
+static uint32_t lir_home_array_field(const XrLirModule *module, const XrLirBlockData *block, uint32_t n,
+    XrLirValueHome *mark) {
+    const XrLirInstructionView *take = &block->instructions[n].view;
+    uint32_t owner = take->result, cell = 0;
+    for (uint32_t i = n + 1; i < block->instruction_count; ++i) {
+        const XrLirInstructionView *v = &block->instructions[i].view;
+        const uint32_t first = v->operand_count ? v->operands[0] : 0;
+        if (v->op == XR_LIR_CLASS_WRITE) {
+            const XrLirInstructionView *drop = i + 1 < block->instruction_count ? &block->instructions[i + 1].view : NULL;
+            return !cell && first == take->operands[0] && v->bits == take->bits && v->operands[1] == owner &&
+                drop && drop->op == XR_LIR_ARRAY_DROP && drop->operands[0] == owner ? i + 2 : 0;
+        }
+        if (cell ? first == cell : first == owner && v->type == XR_LIR_ARRAY_CELL) {
+            if (v->op == XR_LIR_CELL_NEW) cell = v->result;
+            else if (v->op == XR_LIR_CELL_READ || v->op == XR_LIR_CELL_TAKE) owner = v->result;
+            else if (v->op == XR_LIR_ARRAY_CELL_DROP) cell = 0;
+            else if (!lir_home_array_edit(module, v, cell)) return 0;
+        } else if (first == owner && (v->op == XR_LIR_ARRAY_HOLD || v->op == XR_LIR_ARRAY_UNHOLD)) owner = v->result;
+        else if (!(cell && first == owner && v->op == XR_LIR_ARRAY_DROP) && !lir_home_array_edit(module, v, owner)) return 0;
+        if (mark && v->result) mark[v->result].field_owner = take->result;
+    }
+    return 0;
+}
+/* The same for the integer that the read at N gets and one call borrows. The
+ * object stays where it is while a call that cannot suspend runs. */
+static uint32_t lir_home_integer_field(const XrLirModule *module, const XrLirBlockData *block, uint32_t n,
+    XrLirValueHome *mark) {
+    const XrLirInstructionView *read = &block->instructions[n].view;
+    if (block->instruction_count - n < 5) return 0;
+    const XrLirInstructionView *cell = &block->instructions[n + 1].view;
+    if (cell->op != XR_LIR_CELL_NEW || cell->type != XR_LIR_I64_CELL || cell->operands[0] != read->result) return 0;
+    uint32_t i = n + 2;
+    while (i + 2 < block->instruction_count && block->instructions[i].view.op == XR_LIR_CONST) ++i;
+    if (i + 2 >= block->instruction_count) return 0;
+    const XrLirInstructionView *call = &block->instructions[i].view, *back = &block->instructions[i + 1].view,
+        *write = &block->instructions[i + 2].view;
+    if (call->op != XR_LIR_CALL || module->functions[call->callee - 1].may_suspend ||
+        back->op != XR_LIR_CELL_READ || back->operands[0] != cell->result ||
+        write->op != XR_LIR_CLASS_WRITE || write->operands[0] != read->operands[0] || write->bits != read->bits ||
+        write->operands[1] != back->result) return 0;
+    uint32_t lent = 0;
+    for (uint32_t a = 0; a < call->operand_count; ++a) {
+        if (call->operands[a] == read->result) return 0;
+        lent += call->operands[a] == cell->result;
+    }
+    if (lent != 1) return 0;
+    if (mark) mark[cell->result].field_owner = mark[back->result].field_owner = read->result;
+    return i + 3;
+}
+/* The position behind an edit that starts at N and leaves the value in its
+ * field, or zero. An Array that an edit returned and nobody uses is one. */
+static uint32_t lir_home_field_edit(const XrLirModule *module, const XrLirBlockData *block, uint32_t n,
+    XrLirValueHome *mark) {
+    const XrLirInstructionView *v = &block->instructions[n].view;
+    if (mark) mark[v->result].field_owner = v->result;
+    if (v->op == XR_LIR_CLASS_TAKE && v->type == XR_LIR_ARRAY) return lir_home_array_field(module, block, n, mark);
+    if (v->op != XR_LIR_CLASS_FIELD || n + 1 >= block->instruction_count) return 0;
+    if (v->type == XR_LIR_I64) return lir_home_integer_field(module, block, n, mark);
+    const XrLirInstructionView *drop = &block->instructions[n + 1].view;
+    return drop->op == XR_LIR_ARRAY_DROP && drop->operands[0] == v->result ? n + 2 : 0;
+}
+/* Nothing ends an integer, so another instruction may still use one that an
+ * edit passes. Then the edit works on a copy. */
+static void lir_home_integer_use(const XrLirModule *module, const XrLirFunctionData *f, XrLirValueHome *values,
+    uint32_t value, uint32_t block, uint32_t n) {
+    const uint32_t owner = values[value].field_owner;
+    const XrLirInstructionView *read = owner ? xr_lir_internal_value_definition(f, owner) : NULL;
+    if (!read || read->op != XR_LIR_CLASS_FIELD || read->type != XR_LIR_I64) return;
+    const XrLirValueData *start = &f->values[owner - 1];
+    const XrLirBlockData *home = &f->blocks[start->block - 1];
+    const uint32_t end = lir_home_field_edit(module, home, start->instruction, NULL);
+    if (start->block == block && n > start->instruction && n < end) return;
+    for (uint32_t i = start->instruction; i < end; ++i)
+        if (home->instructions[i].view.result) values[home->instructions[i].view.result].field_owner = 0;
+}
+static void lir_home_field_edits(const LirHomeCompiler *c, XrLirValueHome *values) {
+    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
+    bool integers = false;
+    for (uint32_t b = 0; b < f->block_count; ++b)
+        for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+            const uint32_t end = lir_home_field_edit(c->input, &f->blocks[b], n, NULL);
+            if (!end) continue;
+            integers |= f->blocks[b].instructions[n].view.type == XR_LIR_I64;
+            (void)lir_home_field_edit(c->input, &f->blocks[b], n, values);
+            n = end - 1;
+        }
+    for (uint32_t b = 0; integers && b < f->block_count; ++b)
+        for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
+            const XrLirInstructionView *v = &f->blocks[b].instructions[n].view;
+            for (uint32_t a = 0; a < v->operand_count; ++a)
+                lir_home_integer_use(c->input, f, values, v->operands[a], b + 1, n);
+            for (uint32_t e = 0; e < v->edge_count; ++e)
+                for (uint32_t a = 0; a < v->edges[e].argument_count; ++a)
+                    lir_home_integer_use(c->input, f, values, v->edges[e].arguments[a], b + 1, n);
+        }
+    for (uint32_t v = 1; v <= f->value_count; ++v) if (values[v].field_owner) values[v].stationary_owner = 0;
+}
 static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownership) {
     LirHomeCompiler *c = &b->compiler;
     size_t count = (size_t)c->view.value_count + 1;
@@ -1163,6 +1276,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
         .view_parameter=UINT32_MAX};
     if (!lir_home_stationary_owners(b, ownership, values, count)) return false;
     if (!lir_home_landing(b, values, count) || !lir_home_static_borrows(c, values, count)) return false;
+    if (b->edits_fields) lir_home_field_edits(c, values);
     for (size_t index = 1; index <= c->view.value_count; ++index) {
         uint32_t v = (uint32_t)index;
         XrLirType type; XrLirValueLayoutKey key;
@@ -1176,7 +1290,7 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             !xrt_value_kind_is_window(spec.kind)) continue;
         XrLirValueHome *home = &values[v];
         home->type = ordinal + 1; home->size = spec.size; home->owner_count = spec.owned_count;
-        if (home->module_array_slot) {
+        if (home->module_array_slot || home->field_owner) {
             home->owner_count = 0;
             continue;
         }
@@ -1483,7 +1597,8 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
              !fact.instruction || fact.instruction==UINT32_MAX || fact.forwarding_drop!=fact.instruction+1))
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"invalid local binding forwarding preparation");
         /* Nothing is left to hand over inside one slot. */
-        if (fact.forwarding_mode && b->homes->values[fact.value].stationary_owner) {
+        if (fact.forwarding_mode && (b->homes->values[fact.value].stationary_owner ||
+                b->homes->values[fact.value].field_owner)) {
             fact.forwarding_mode = XR_LIR_OWNERSHIP_TRANSFER_NONE; fact.forwarding_drop = 0;
         }
         uint32_t view_workspace = 0;
@@ -1602,13 +1717,14 @@ static bool lir_home_direct_header_edge(const LirHomeBuilder *b, const XrLirHome
         slots[0] != slots[1] && offsets[0] != offsets[1];
 }
 
-XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHomesRequest *request,
+static XrLirValueLayoutStatus lir_value_homes(const XrLirValueHomesRequest *request, bool edits_fields,
     XrLirValueHomes **output) {
     if (!request || !request->module || request->function.module != request->module || !request->layouts ||
         !request->ownership || !output || *output ||
         xr_lir_ownership_function_count(request->ownership) != xr_lir_function_count(request->module))
         return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     LirHomeBuilder b = {.compiler={.input=request->module, .function=request->function}, .layouts=request->layouts,
+        .edits_fields=edits_fields,
         .owners={.stride=sizeof(size_t)}, .bytes={.stride=sizeof(XrLirHomeBytes)},
         .events={.stride=sizeof(XrLirHomeEvent)}, .edges={.stride=sizeof(XrLirHomeEdge)},
         .transfers={.stride=sizeof(XrLirHomeTransfer)}, .calls={.stride=sizeof(XrLirHomeCall)},
@@ -1646,4 +1762,12 @@ XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHome
     if (typed) *output = b.homes;
     else xr_lir_value_homes_destroy(b.homes);
     return XR_LIR_VALUE_LAYOUT_OK;
+}
+XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHomesRequest *request,
+    XrLirValueHomes **output) {
+    return lir_value_homes(request, false, output);
+}
+XR_FUNCDEF XrLirValueLayoutStatus xr_lir_value_homes_create_in_place(const XrLirValueHomesRequest *request,
+    XrLirValueHomes **output) {
+    return lir_value_homes(request, true, output);
 }
