@@ -63,6 +63,10 @@ XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_get(const XrLirValueLayouts 
     XrLirValueLayoutKey, const XrtValuePlan **);
 /* The same primary row supplies its one-based image id in constant time. Both
  * outputs remain unchanged on rejection; consumers never search enumeration. */
+/* The class that the function type CALLABLE names at POSITION, 0 for the result
+ * and P + 1 for parameter P, where its own plan says OBJECT. */
+XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_object(const XrLirValueLayouts *, XrLirType callable,
+    uint32_t position, uint32_t *id);
 XR_FUNC XrLirValueLayoutStatus xr_lir_value_layouts_lookup(const XrLirValueLayouts *,
     XrLirValueLayoutKey, const XrtValuePlan **, uint32_t *type_id);
 /* Rewrite error metadata from the LIR-key form LIR writes into this set's

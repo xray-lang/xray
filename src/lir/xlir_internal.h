@@ -165,6 +165,7 @@ typedef struct XrLirTypeData {
     XrLirCallableType callable;
     XrLirType cell_element; /* Array element for a shaped Cell or Nullable payload. */
     XrLirType class_parent;
+    XrLirType class_type; /* The class that these are the fields of. Others can assign them. */
     const XrLirRecordField *fields;
     const XrLirSumVariant *variants;
     uint32_t variant_count;
@@ -177,7 +178,6 @@ typedef struct XrLirTypeData {
     bool inline_display;
     bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
-    bool class_row; /* The fields of a class instance, which others can assign. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
 static inline uint32_t xr_lir_inline_array_slot(XrLirArrayOperation operation) {
@@ -548,6 +548,13 @@ XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordFiel
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *, const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);
+XR_FUNC XrLirStatus xr_lir_internal_class_declare(XrLirModule *, XrLirType *);
+XR_FUNC bool xr_lir_internal_class_is_open(const XrLirModule *, XrLirType);
+/* The class at a position of the signature CALLABLE whose fields come after that
+ * signature, or invalid. TYPE is the type at that position. */
+XR_FUNC XrLirType xr_lir_internal_signature_object(const XrLirModule *, XrLirType callable, XrLirType type);
+XR_FUNC XrLirStatus xr_lir_internal_class_define(XrLirModule *, XrLirType, const XrLirRecordIdentity *,
+    const XrLirRecordField *, uint32_t count, XrLirType parent);
 XR_FUNC XrLirStatus xr_lir_internal_named_class_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirRecordField *, uint32_t count, XrLirType parent, XrLirType *);
 XR_FUNC uint32_t xr_lir_internal_array_family(XrLirType);

@@ -123,8 +123,7 @@ static uint32_t lir_type_slot(const XrLirModule *m, XrLirTypeView shape,
     return slot;
 }
 
-static bool lir_type_index_grow(XrLirModule *m) {
-    uint64_t next = m->type_index_capacity ? (uint64_t)m->type_index_capacity * 2 : 16;
+static bool lir_type_index_rebuild(XrLirModule *m, uint64_t next) {
     if (next > UINT32_MAX || next > SIZE_MAX / sizeof(*m->type_index)) {
         lir_fail(m, XR_LIR_OUT_OF_MEMORY);
         return false;
@@ -143,6 +142,43 @@ static bool lir_type_index_grow(XrLirModule *m) {
     m->type_index = index;
     m->type_index_capacity = (uint32_t)next;
     return true;
+}
+
+static bool lir_type_index_grow(XrLirModule *m) {
+    return lir_type_index_rebuild(m, m->type_index_capacity ? (uint64_t)m->type_index_capacity * 2 : 16);
+}
+
+/* A class can hold a function whose signature names the class. The handle of
+ * the class has a fixed layout, so its row may come before the row of its
+ * fields. It is open for the rows between the two, and only a signature may
+ * name it there. Everything else needs the fields first, which leaves the
+ * signature as the one way back and keeps every other walk finite. */
+static uint32_t lir_class_ready(const XrLirTypeData *row, uint32_t ordinal) {
+    return row->shape.kind == XR_LIR_TYPE_CLASS && row->shape.element >= XR_LIR_TYPE_COUNT + ordinal ?
+        row->shape.element - XR_LIR_TYPE_COUNT + 1 : ordinal;
+}
+static bool lir_class_open(const XrLirModule *m, XrLirType type, uint32_t earlier) {
+    if (type < XR_LIR_TYPE_COUNT || type >= XR_LIR_TYPE_COUNT + earlier) return false;
+    const XrLirTypeData *row = &m->types[type - XR_LIR_TYPE_COUNT];
+    return row->shape.kind == XR_LIR_TYPE_CLASS && (row->shape.element < XR_LIR_TYPE_COUNT ||
+        row->shape.element >= XR_LIR_TYPE_COUNT + earlier);
+}
+static bool lir_names_open_class(const XrLirModule *m, const XrLirTypeData *row, uint32_t field_count,
+    uint32_t earlier) {
+    XrLirTypeKind kind = row->shape.kind;
+    bool signature = kind == XR_LIR_TYPE_CALLABLE;
+    if ((!signature && kind != XR_LIR_TYPE_VALUE_REF && lir_class_open(m, row->shape.element, earlier)) ||
+        lir_class_open(m, row->cell_element, earlier) || lir_class_open(m, row->class_parent, earlier) ||
+        (signature && lir_class_open(m, row->callable.result_element, earlier))) return true;
+    for (uint32_t p = 0; signature && p < row->callable.parameter_count; ++p)
+        if (lir_class_open(m, row->callable.parameters[p].array_element, earlier)) return true;
+    for (uint32_t f = 0; f < field_count; ++f)
+        if (lir_class_open(m, row->fields[f].type, earlier) ||
+            lir_class_open(m, row->fields[f].array_element, earlier)) return true;
+    for (uint32_t a = 0; row->record.arguments && a < row->record.argument_count; ++a)
+        if (lir_class_open(m, row->record.arguments[a].type, earlier) ||
+            lir_class_open(m, row->record.arguments[a].array_element, earlier)) return true;
+    return false;
 }
 
 static bool lir_cell_payload_valid(const XrLirModule *m, XrLirType payload,
@@ -646,8 +682,8 @@ static bool lir_class_parent_valid(const XrLirModule *m, XrLirTypeView shape, Xr
     if (shape.kind != XR_LIR_TYPE_CLASS || parent < XR_LIR_TYPE_COUNT ||
         parent >= XR_LIR_TYPE_COUNT + earlier) return false;
     const XrLirTypeData *base = &m->types[parent - XR_LIR_TYPE_COUNT];
-    if (base->shape.kind != XR_LIR_TYPE_CLASS || base->shape.element < XR_LIR_TYPE_COUNT ||
-        base->shape.element >= parent || base->shape.element == shape.element) return false;
+    if (base->shape.kind != XR_LIR_TYPE_CLASS || lir_class_open(m, parent, earlier) ||
+        base->shape.element == shape.element) return false;
     const XrLirTypeData *inherited = &m->types[base->shape.element - XR_LIR_TYPE_COUNT];
     const XrLirTypeData *payload = &m->types[shape.element - XR_LIR_TYPE_COUNT];
     return !inherited->record.native_id && !payload->record.native_id &&
@@ -669,9 +705,10 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
         XrLirTypeData type = m->types[n];
         XrLirTypeLayout expected;
         bool class_payload_only = false;
-        if (!lir_shape_layout(m, type.shape, type.fields, type.variants, n,
+        uint32_t ready = lir_class_ready(&type, n);
+        if (ready > m->type_count || !lir_shape_layout(m, type.shape, type.fields, type.variants, ready,
                 type.record.flags == LIR_SUM_RECURSIVE_ARRAY, &expected) ||
-            !lir_class_parent_valid(m, type.shape, type.class_parent, n) ||
+            !lir_class_parent_valid(m, type.shape, type.class_parent, ready) ||
             expected.size != type.layout.size || expected.alignment != type.layout.alignment ||
             expected.scalar_count != type.layout.scalar_count || expected.managed != type.layout.managed ||
             (type.shape.kind == XR_LIR_TYPE_CALLABLE &&
@@ -698,7 +735,8 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
             m->type_index[lir_type_slot(m, type.shape, &type.callable, type.cell_element, type.fields,
                 &type.record, type.variants)] != n + 1 ||
             /* Reads the fields, so it follows the checks that they are there. */
-            lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain) return false;
+            lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain ||
+            lir_names_open_class(m, &type, lir_row_fields(&type), ready)) return false;
     }
     return lir_record_declarations_valid(m);
 }
@@ -742,7 +780,11 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
         uint32_t existing = m->type_index[lir_type_slot(m, shape, NULL, 0, fields, record, variants)];
         if (existing) layout_ordinal = existing - 1;
     }
-    if (!output || !lir_shape_layout(m, shape, fields, variants, layout_ordinal, recursive_array, &layout) ||
+    const XrLirTypeData candidate = {.shape = shape, .callable = callable ? *callable : (XrLirCallableType){0},
+        .cell_element = cell_element, .class_parent = class_parent, .fields = fields,
+        .record = record ? *record : (XrLirRecordIdentity){0}};
+    if (!output || lir_names_open_class(m, &candidate, fields ? field_count : 0, m->type_count) ||
+        !lir_shape_layout(m, shape, fields, variants, layout_ordinal, recursive_array, &layout) ||
         !lir_class_parent_valid(m, shape, class_parent, m->type_count) ||
         (shape.kind == XR_LIR_TYPE_CALLABLE && !lir_callable_signature_valid(m, callable, m->type_count)) ||
         !lir_type_element_valid(m, shape, cell_element, m->type_count))
@@ -850,7 +892,8 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             .inline_display=lir_inline_display_shape(m,shape,owned_fields),
             .class_payload_only=class_payload_only};
         m->type_index[slot] = ++m->type_count;
-        if (shape.kind == XR_LIR_TYPE_CLASS) m->types[shape.element - XR_LIR_TYPE_COUNT].class_row = true;
+        if (shape.kind == XR_LIR_TYPE_CLASS)
+            m->types[shape.element - XR_LIR_TYPE_COUNT].class_type = XR_LIR_TYPE_COUNT + m->type_count - 1;
         if (shape.kind == XR_LIR_TYPE_RECORD && !m->record_declarations.slots[declaration])
             lir_declaration_publish(&m->record_declarations, declaration, m->type_count);
         *output = XR_LIR_TYPE_COUNT + m->type_index[slot] - 1;
@@ -1097,12 +1140,65 @@ XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *m, XrLirType payload
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_CLASS, payload, 0}, NULL, 0, parent, NULL, (LirNominalType){0}, NULL, output);
 }
 
+/* An open row has no fields to tell it from another one. Until it gets them,
+ * its own ordinal in the count keeps the two apart. */
+XR_FUNC XrLirStatus xr_lir_internal_class_declare(XrLirModule *m, XrLirType *output) {
+    XrLirStatus status = lir_writable(m);
+    if (status != XR_LIR_OK) return status;
+    if (!output) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    if (m->type_count >= UINT32_MAX - XR_LIR_TYPE_COUNT) return lir_fail(m, XR_LIR_OUT_OF_MEMORY);
+    if ((!m->type_index_capacity || m->type_count >= m->type_index_capacity / 2) && !lir_type_index_grow(m))
+        return m->failure;
+    XrLirTypeData *grown = lir_reserve(m, m->types, m->type_count, &m->type_capacity, sizeof(*grown));
+    if (!grown) return m->failure;
+    m->types = grown;
+    XrLirTypeView shape = {XR_LIR_TYPE_CLASS, XR_LIR_TYPE_INVALID, m->type_count + 1};
+    uint32_t slot = lir_type_slot(m, shape, NULL, 0, NULL, NULL, NULL);
+    m->types[m->type_count] = (XrLirTypeData){.shape = shape, .layout = {sizeof(void *), _Alignof(void *), 0, true}};
+    m->type_index[slot] = ++m->type_count;
+    *output = XR_LIR_TYPE_COUNT + m->type_count - 1;
+    return XR_LIR_OK;
+}
+XR_FUNC XrLirType xr_lir_internal_signature_object(const XrLirModule *m, XrLirType callable, XrLirType type) {
+    XrLirType payload = xr_lir_class_ref_payload(m, type);
+    if (payload) type = payload;
+    return lir_class_open(m, type, callable - XR_LIR_TYPE_COUNT) ? type : XR_LIR_TYPE_INVALID;
+}
+XR_FUNC bool xr_lir_internal_class_is_open(const XrLirModule *m, XrLirType type) {
+    return lir_class_open(m, type, m->type_count);
+}
+static XrLirStatus lir_class_define(XrLirModule *m, XrLirType type, XrLirType payload, XrLirType parent) {
+    XrLirTypeView shape = {XR_LIR_TYPE_CLASS, payload, 0};
+    XrLirTypeLayout layout;
+    if (!lir_class_open(m, type, m->type_count) || lir_class_open(m, parent, m->type_count) ||
+        !lir_shape_layout(m, shape, NULL, NULL, m->type_count, false, &layout) ||
+        m->types[payload - XR_LIR_TYPE_COUNT].class_type ||
+        !lir_class_parent_valid(m, shape, parent, m->type_count)) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
+    XrLirTypeData *row = &m->types[type - XR_LIR_TYPE_COUNT];
+    row->shape = shape;
+    row->class_parent = parent;
+    m->types[payload - XR_LIR_TYPE_COUNT].class_type = type;
+    return lir_type_index_rebuild(m, m->type_index_capacity) ? XR_LIR_OK : m->failure;
+}
+
+static XrLirStatus lir_class_fields(XrLirModule *m, const XrLirRecordIdentity *identity,
+    const XrLirRecordField *fields, uint32_t count, XrLirType *output) {
+    return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_RECORD, 0, count}, NULL, 0, 0, fields,
+        (LirNominalType){.identity=identity, .allow_class_fields=true}, NULL, output);
+}
+
+XR_FUNC XrLirStatus xr_lir_internal_class_define(XrLirModule *m, XrLirType type, const XrLirRecordIdentity *identity,
+    const XrLirRecordField *fields, uint32_t count, XrLirType parent) {
+    XrLirType payload = XR_LIR_TYPE_INVALID;
+    XrLirStatus status = lir_class_fields(m, identity, fields, count, &payload);
+    return status == XR_LIR_OK ? lir_class_define(m, type, payload, parent) : status;
+}
+
 XR_FUNC XrLirStatus xr_lir_internal_named_class_type(XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, uint32_t count, XrLirType parent, XrLirType *output) {
     if (!output) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirType payload = XR_LIR_TYPE_INVALID;
-    XrLirStatus status = lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_RECORD, 0, count}, NULL, 0, 0, fields,
-        (LirNominalType){.identity=identity, .allow_class_fields=true}, NULL, &payload);
+    XrLirStatus status = lir_class_fields(m, identity, fields, count, &payload);
     return status == XR_LIR_OK ? xr_lir_internal_class_type(m, payload, parent, output) : status;
 }
 
@@ -1181,7 +1277,8 @@ XR_FUNC XrLirType xr_lir_class_parent(const XrLirModule *m, XrLirType type) {
 }
 XR_FUNC uint32_t xr_lir_class_storage(const XrLirModule *m, XrLirType type) {
     XrLirType payload;
-    return xr_lir_class_payload(m, type, &payload) ? m->types[payload - XR_LIR_TYPE_COUNT].record.native_id : 0;
+    /* A native handle has no fields, so a class without them yet is not one. */
+    return xr_lir_class_payload(m, type, &payload) && payload ? m->types[payload - XR_LIR_TYPE_COUNT].record.native_id : 0;
 }
 XR_FUNC XrLirStatus xr_lir_slice_type(XrLirModule *m, XrLirType element, XrLirType *output) {
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_SLICE, element, 0}, NULL, 0, 0, NULL, (LirNominalType){0}, NULL, output);
@@ -1487,8 +1584,9 @@ XR_FUNC XrLirStatus xr_lir_copy_types(XrLirModule *target, const XrLirModule *so
     if (!xr_lir_module_is_readable(source) || target->type_count)
         return lir_fail(target, XR_LIR_INVALID_ARGUMENT);
     for (uint32_t n = 0; n < source->type_count; ++n) {
-        XrLirType imported = XR_LIR_TYPE_INVALID;
-        status = lir_intern_type(target, source->types[n].shape,
+        XrLirType imported = XR_LIR_TYPE_INVALID, named = source->types[n].class_type;
+        status = lir_class_ready(&source->types[n], n) != n ? xr_lir_internal_class_declare(target, &imported) :
+            lir_intern_type(target, source->types[n].shape,
             source->types[n].shape.kind == XR_LIR_TYPE_CALLABLE ? &source->types[n].callable : NULL,
             source->types[n].cell_element, source->types[n].class_parent, source->types[n].fields,
             (LirNominalType){.identity=source->types[n].record.name ? &source->types[n].record : NULL,
@@ -1498,6 +1596,9 @@ XR_FUNC XrLirStatus xr_lir_copy_types(XrLirModule *target, const XrLirModule *so
         XR_DCHECK(imported == XR_LIR_TYPE_COUNT + n, "a fresh receiving pool preserves canonical order");
         target->types[n].error_sendable = source->types[n].error_sendable;
         target->types[n].inline_array_ordinal = source->types[n].inline_array_ordinal;
+        if (named && named < imported) status = lir_class_define(target, named, imported,
+            source->types[named - XR_LIR_TYPE_COUNT].class_parent);
+        if (status != XR_LIR_OK) return status;
     }
     target->inline_array_count = source->inline_array_count;
     return XR_LIR_OK;

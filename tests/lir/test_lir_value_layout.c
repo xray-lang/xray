@@ -721,6 +721,101 @@ static void throwing_callable_layouts(void) {
     CHECK(atomic_load(&owner.audit.final) == 1);
 }
 
+/* class Button { press: (fn(Button) -> Button)?; n: i64 }
+ * The plan of the class holds the plan of the function, so the function says
+ * only that it takes and gives an object. The image names the class. */
+static void signature_names_its_holder(void) {
+    XrLirModule *module = NULL;
+    LIR(xr_lir_module_create(NULL, &module));
+    XrLirType owner = 0, callable = 0, optional = 0, record = 0;
+    LIR(xr_lir_internal_class_declare(module, &owner));
+    const XrLirCallableParameter parameters[] = {{.type=XR_LIR_I64}, {.type=owner, .mode=XR_PARAM_MOVE}};
+    LIR(xr_lir_callable_type(module, &(XrLirCallableType){.result=owner, .parameters=parameters, .parameter_count=2},
+        &callable));
+    LIR(xr_lir_nullable_type(module, callable, &optional));
+    const XrLirRecordField fields[] = {{"press", 5, optional, 0, 0}, {"n", 1, XR_LIR_I64, 0, 0}};
+    const XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Button", .name_length=6};
+    LIR(xr_lir_internal_class_define(module, owner, &identity, fields, 2, 0));
+    CHECK(xr_lir_class_payload(module, owner, &record));
+    LIR(xr_lir_module_finish(module, NULL));
+
+    Owner memory;
+    owner_new(&memory, SIZE_MAX);
+    const XrtBillingStats before = xrt_billing_owner_stats(memory.billing);
+    /* The function alone brings its class along. */
+    const XrLirValueLayoutKey key = {callable, 0, 0};
+    XrLirValueLayouts *set = NULL;
+    LAYOUT(xr_lir_value_layouts_create(module, &key, 1, memory.billing, &set));
+    const size_t allocations = xrt_billing_owner_stats(memory.billing).allocations - before.allocations;
+    XrtValuePlanSpec spec = view(get(set, callable));
+    CHECK(spec.signature.object_result && !spec.signature.result && spec.signature.parameter_count == 2);
+    CHECK(!spec.signature.parameters[0].object && spec.signature.parameters[0].type == get(set, XR_LIR_I64));
+    CHECK(spec.signature.parameters[1].object && !spec.signature.parameters[1].type &&
+        spec.signature.parameters[1].mode == XR_PARAM_MOVE);
+    CHECK(xrt_value_plan_admits(&spec, NULL));
+    XrtValueParameterSpec forged[2];
+    memcpy(forged, spec.signature.parameters, sizeof(forged));
+    XrtValuePlanSpec invalid = spec;
+    invalid.signature.parameters = forged;
+    forged[1].object = false; /* A position without a type. */
+    CHECK(!xrt_value_plan_admits(&invalid, NULL));
+    forged[1] = spec.signature.parameters[1];
+    forged[1].type = forged[0].type; /* A position with both. */
+    CHECK(!xrt_value_plan_admits(&invalid, NULL));
+    forged[1] = spec.signature.parameters[1];
+    forged[1].mode = XR_PARAM_REF; /* Lent next to another parameter. */
+    CHECK(!xrt_value_plan_admits(&invalid, NULL));
+    forged[1] = spec.signature.parameters[1];
+    invalid.signature.object_result = false;
+    CHECK(!xrt_value_plan_admits(&invalid, NULL));
+
+    XrLirValueImage *image = NULL;
+    LAYOUT(xr_lir_value_image_create(set, memory.billing, &image));
+    const XrtValueImage *rows = xr_lir_value_image_view(image);
+    const XrtValuePlan *plan = NULL;
+    uint32_t callable_id = 0, owner_id = 0, record_id = 0, id = 0;
+    LAYOUT(xr_lir_value_layouts_lookup(set, key, &plan, &callable_id));
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){owner, 0, 0}, &plan, &owner_id));
+    LAYOUT(xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){record, 0, 0}, &plan, &record_id));
+    CHECK(callable_id < record_id && record_id < owner_id);
+    LAYOUT(xr_lir_value_layouts_object(set, callable, 0, &id)); CHECK(id == owner_id);
+    LAYOUT(xr_lir_value_layouts_object(set, callable, 2, &id)); CHECK(id == owner_id);
+    CHECK(xr_lir_value_layouts_object(set, callable, 1, &id) == XR_LIR_VALUE_LAYOUT_ARGUMENT);
+    const XrtValueImageType *row = &rows->types[callable_id - 1];
+    CHECK(row->result == owner_id && rows->parameters[row->first_parameter + 1].type == owner_id);
+    CHECK(xrt_value_image_signature_forward(rows, callable_id - 1, owner_id));
+    /* Only a class may come later, and only for a function. */
+    CHECK(!xrt_value_image_signature_type(rows, callable_id - 1, record_id));
+    CHECK(!xrt_value_image_signature_type(rows, callable_id - 1, callable_id));
+    CHECK(!xrt_value_image_signature_type(rows, callable_id - 1, rows->type_count + 1));
+    CHECK(!xrt_value_image_signature_type(rows, record_id - 1, owner_id));
+    CHECK(xrt_value_image_signature_type(rows, callable_id - 1, 1));
+
+    xr_lir_value_layouts_destroy(set);
+    set = NULL;
+    XrtValueImagePlans *bound = NULL;
+    MANAGED(xrt_value_image_bind(memory.billing, rows, (XrtManagedLease){0}, &bound));
+    plan = NULL;
+    MANAGED(xrt_value_image_get(bound, callable_id, &plan));
+    spec = view(plan);
+    CHECK(spec.signature.object_result && spec.signature.parameters[1].object && !spec.signature.parameters[1].type);
+    xrt_value_image_drop(&bound);
+    xr_lir_value_image_destroy(image);
+    /* No plan holds itself, so all of them are gone. */
+    XrtBillingStats after = xrt_billing_owner_stats(memory.billing);
+    CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    for (size_t allowed = 0; allowed < allocations; ++allowed) {
+        xrt_billing_owner_fail_after(memory.billing, allowed);
+        CHECK(xr_lir_value_layouts_create(module, &key, 1, memory.billing, &set) == XR_LIR_VALUE_LAYOUT_OOM && !set);
+        after = xrt_billing_owner_stats(memory.billing);
+        CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
+    }
+    xrt_billing_owner_fail_after(memory.billing, SIZE_MAX);
+    xr_lir_module_destroy(module);
+    owner_drop(&memory);
+    CHECK(atomic_load(&memory.audit.final) == 1);
+}
+
 typedef struct MapOwnerRecord {
     int64_t marker;
     XrtManagedHeader *entries;
@@ -1105,6 +1200,7 @@ int main(int argc, char **argv) {
     (void)argv;
     CHECK(argc == 1);
     recursive_class_field_permissions();
+    signature_names_its_holder();
     opaque_storage_layout(XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE,
         "stdlib-module-v1:module=3:net:path=10:net/net.xr", "__TlsContextStorage");
     opaque_storage_layout(XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE,

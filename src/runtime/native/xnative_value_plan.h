@@ -26,12 +26,16 @@ typedef struct XrtValueSlotSpec {
     size_t name_length;
     uint32_t flags;
 } XrtValueSlotSpec;
+/* A class can hold a function that takes or gives back the class. The plan of
+ * the class then needs the plan of the function, so the function names no plan
+ * for that position. It says OBJECT, and the raw image names the class. */
 typedef struct XrtValueParameterSpec {
     const XrtValuePlan *type;
     XrParamMode mode;
     bool escaping;
     const char *name;
     size_t name_length;
+    bool object;
 } XrtValueParameterSpec;
 typedef struct XrtValueSignatureSpec {
     const XrtValueParameterSpec *parameters;
@@ -39,6 +43,7 @@ typedef struct XrtValueSignatureSpec {
     const XrtValuePlan *result;
     uint32_t flags;
     bool throws;
+    bool object_result;
 } XrtValueSignatureSpec;
 typedef struct XrtValueNullableSpec {
     size_t tag_offset, payload_offset;

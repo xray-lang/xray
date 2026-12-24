@@ -171,8 +171,12 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
     XrLirType physical = XR_LIR_TYPE_INVALID;
     if (good && class_type) {
         XrLirType parent = base ? lower_type(c, base) : XR_LIR_TYPE_INVALID;
+        XrLirType declared = lower_type(c, type);
         if (base && !parent) good = lower_unsupported(c, "class parent layout has no exact physical carrier");
-        else good = lower_build(c, xr_lir_internal_named_class_type(c->module, &identity, fields, count, parent, &physical));
+        else if (declared) {
+            physical = declared;
+            good = lower_build(c, xr_lir_internal_class_define(c->module, declared, &identity, fields, count, parent));
+        } else good = lower_build(c, xr_lir_internal_named_class_type(c->module, &identity, fields, count, parent, &physical));
     } else if (good) good = lower_build(c, xr_lir_record_type(c->module, &identity, fields, count, &physical));
     if (good) c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE] = physical;
     xr_free(arguments);
@@ -213,21 +217,62 @@ static bool lower_channel_finish(Lower *c, XrXirType type, const XrXirTypeNode *
     return lower_build(c, xr_lir_channel_type(c->module, node->kind == XR_XIR_TYPE_SENDER, message, element,
         &c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
 }
+/* Whether TYPE is a class that has its handle but not its fields yet. */
+static bool lower_class_is_open(const Lower *c, XrXirType type) {
+    XrLirType physical = lower_constructed_type(c, type);
+    return physical && xr_lir_internal_class_is_open(c->module, physical);
+}
+static void lower_push_frame(Lower *c, LowerRecordFrame *frames, uint32_t *depth, XrXirType type) {
+    frames[(*depth)++] = (LowerRecordFrame){type, 0};
+    c->constructed_places[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE] =
+        (uint32_t)(frames - c->constructed_frames) + *depth;
+}
+static void lower_pop_frame(Lower *c, const LowerRecordFrame *frames, uint32_t *depth) {
+    c->constructed_places[(uint32_t)frames[--*depth].type - XR_XIR_CONSTRUCTED_TYPE_BASE] = 0;
+}
+/* TYPE waits for itself. A signature needs only the handle of a class, so the
+ * class that a signature on the way back names is declared here. What waited
+ * for its fields starts again after that signature is there. Without such a
+ * signature the value would have to hold itself. */
+static bool lower_receive_cycle(Lower *c, LowerRecordFrame *frames, uint32_t *depth, XrXirType type) {
+    const XrXirTypes *types = c->source->types;
+    uint32_t place = c->constructed_places[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE] - 1;
+    uint32_t start = (uint32_t)(frames - c->constructed_frames);
+    XrXirType named = type;
+    for (uint32_t n = *depth; n && start + n > place; --n) {
+        if (xr_xir_type_is_callable(types, frames[n - 1].type) && xr_xir_type_is_class(types, named)) {
+            while (*depth > n) lower_pop_frame(c, frames, depth);
+            if (lower_class_is_open(c, named)) return true;
+            if (!c->declared_classes)
+                c->declared_classes = lower_alloc(c, types->count, sizeof(*c->declared_classes));
+            if (!c->declared_classes) return false;
+            c->declared_classes[c->declared_class_count++] = named;
+            return lower_build(c, xr_lir_internal_class_declare(c->module,
+                &c->constructed_types[(uint32_t)named - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+        }
+        named = frames[n - 1].type;
+    }
+    bool signature = false;
+    for (uint32_t n = place; n < start + *depth; ++n)
+        signature |= xr_xir_type_is_callable(types, c->constructed_frames[n].type);
+    return lower_unsupported(c, signature ? LOWER_HOLDER_IN_SIGNATURE : "cyclic canonical record dependency");
+}
 static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
     uint32_t capacity = c->source->types->count;
     if (!c->constructed_types) c->constructed_types = lower_alloc(c, capacity, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
     if (c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]) return true;
     if (!c->constructed_frames) c->constructed_frames = lower_alloc(c, capacity, sizeof(*c->constructed_frames));
-    if (!c->constructed_frames) return false;
+    if (!c->constructed_places) c->constructed_places = lower_alloc(c, capacity, sizeof(*c->constructed_places));
+    if (!c->constructed_frames || !c->constructed_places) return false;
     /* A field such as Array<Array<T?>> enters this walk again for T?. That
-     * walk stacks its frames above the ones that wait for it. */
-    uint32_t start = c->constructed_depth;
-    if (start >= capacity) return lower_unsupported(c, "cyclic canonical record dependency");
+     * walk stacks its frames above the ones that wait for it. Each frame has
+     * its own type, so the stack never outgrows the types. */
+    uint32_t start = c->constructed_depth, depth = 0;
     LowerRecordFrame *frames = c->constructed_frames + start;
-    capacity -= start;
-    uint32_t depth = 1;
-    frames[0] = (LowerRecordFrame){type, 0};
+    if (c->constructed_places[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE])
+        return lower_receive_cycle(c, frames, &depth, type);
+    lower_push_frame(c, frames, &depth, type);
     bool good = true;
     while (depth && good) {
         c->constructed_depth = start + depth;
@@ -268,7 +313,11 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                     uint32_t argument = frame->next - description.field_count;
                     dependency = argument < description.instance->argument_count ? description.instance->arguments[argument] : base;
                 }
-            } else if (callable) dependency = frame->next ? node->parameters[frame->next - 1].type : node->result;
+            } else if (callable) {
+                dependency = frame->next ? node->parameters[frame->next - 1].type : node->result;
+                XrXirType lent = xr_xir_cell_element(c->source->types, dependency);
+                if (xr_xir_type_is_class(c->source->types, lent)) dependency = lent;
+            }
             else if (tuple) dependency = node->parameters[frame->next].type;
             else {
                 XrXirType array_element = lower_inline_array_source_element(c, dependency);
@@ -283,7 +332,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                         row->kind == XR_XIR_TYPE_CALLABLE || row->kind == XR_XIR_TYPE_NULLABLE) &&
                     (!enumeration || xr_xir_type_is_class(c->source->types, element))) {
                     XrLirType physical = lower_constructed_type(c, element);
-                    if (physical) {
+                    if (physical && !lower_class_is_open(c, element)) {
                         if (!xr_lir_class_storage(c->module, physical)) {
                             c->arrays = true;
                             good = lower_build(c, xr_lir_require_inline_array_element(c->module, physical));
@@ -327,14 +376,16 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             }
             const XrXirTypeNode *child = xr_xir_type_node(c->source->types, dependency);
             if (!child || xr_lir_channel_endpoint(c->module, lower_type(c, dependency))) continue;
-            if (c->constructed_types[(uint32_t)dependency - XR_XIR_CONSTRUCTED_TYPE_BASE]) continue;
+            if (c->constructed_types[(uint32_t)dependency - XR_XIR_CONSTRUCTED_TYPE_BASE] &&
+                (callable || !lower_class_is_open(c, dependency))) continue;
             if (child->kind == XR_XIR_TYPE_NULLABLE || child->kind == XR_XIR_TYPE_NOMINAL ||
                 child->kind == XR_XIR_TYPE_CALLABLE || child->kind == XR_XIR_TYPE_TUPLE ||
                 xr_xir_type_kind_is_channel_endpoint(child->kind) ||
                 ((record || tuple || holder) &&
                     lower_record_map_row(c, dependency) != XR_XIR_UNIT)) {
-                if (depth == capacity) { good = lower_unsupported(c, "cyclic canonical record dependency"); break; }
-                frames[depth++] = (LowerRecordFrame){dependency, 0};
+                if (c->constructed_places[(uint32_t)dependency - XR_XIR_CONSTRUCTED_TYPE_BASE])
+                    good = lower_receive_cycle(c, frames, &depth, dependency);
+                else lower_push_frame(c, frames, &depth, dependency);
             } else if (child->kind == XR_XIR_TYPE_FIXED_ARRAY)
                 good = lower_receive_type(c, dependency);
             continue;
@@ -370,8 +421,14 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_unsupported(c, "Nullable payload has no inline POD layout");
             else good = lower_build(c, xr_lir_nullable_type(c->module, element, output));
         }
-        --depth;
+        lower_pop_frame(c, frames, &depth);
+        /* A declared class whose own frame went away still needs its fields. */
+        while (good && !start && !depth && c->defined_class_count < c->declared_class_count) {
+            XrXirType declared = c->declared_classes[c->defined_class_count++];
+            if (lower_class_is_open(c, declared)) lower_push_frame(c, frames, &depth, declared);
+        }
     }
+    while (depth) lower_pop_frame(c, frames, &depth);
     c->constructed_depth = start;
     return good;
 }

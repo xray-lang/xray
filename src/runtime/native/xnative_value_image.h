@@ -17,6 +17,16 @@
 
 #include <string.h>
 
+/* Every row names only earlier rows, but a signature may also name a class that
+ * holds such a function. That class comes later, because its fields do. */
+static inline bool xrt_value_image_signature_forward(const XrtValueImage *image, uint32_t index, uint32_t type) {
+    return image->types[index].kind == XRT_VALUE_FUNCTION && type > index + 1 && type <= image->type_count &&
+        image->types[type - 1].kind == XRT_VALUE_CLASS && !image->types[type - 1].class_storage;
+}
+static inline bool xrt_value_image_signature_type(const XrtValueImage *image, uint32_t index, uint32_t type) {
+    return type <= index || xrt_value_image_signature_forward(image, index, type);
+}
+
 static inline bool xrt_value_image_nullable_bytes(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     const XrtValueImageType *optional = &image->types[type - 1];
