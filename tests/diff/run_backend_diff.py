@@ -825,8 +825,11 @@ def main(argv: list[str]) -> int:
     if verdict.new_failures:
         print("")
         print(f"=== New differential failures (not in {rel_path(baseline_path)}) ===")
+        # A CI log keeps only the end of a long report, so the details that the
+        # case printed in its place are repeated here.
+        details = {r.name: r.output for r in results if r.status == "fail" and r.name}
         for name in verdict.new_failures:
-            print(f"  {name}")
+            print(console_safe_text(details.get(name, f"  {name}")))
         print(f"A divergence between {' / '.join(backends)} is a correctness bug in one of them.")
         print("Fix it, or -- only with a written reason -- add it to the baseline.")
         status = 1
