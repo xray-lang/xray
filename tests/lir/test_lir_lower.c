@@ -2318,7 +2318,7 @@ int main(int argc, char **argv) {
     callable_source();
     throwing_callable_source();
     assertion_declaration_and_scope_sources(argv[1]);
-    class_field_ref_admission(argv[1]);
+    class_field_ref_admission();
     class_layout_sources();
     class_method_local_control();
     class_method_evaluation_control();

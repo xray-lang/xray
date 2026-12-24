@@ -665,7 +665,7 @@ add_test(NAME lir_recursive_nullable_class COMMAND ${XRAY_PYTHON} "${CMAKE_CURRE
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --program tests/lir/programs/recursive-nullable-class.xr --expect "absent,1,first-owned,second-owned,absent,1,first-owned"
-    --c-contains "xrt_native_class_scalar_field_write"
+    --c-contains "xrt_native_class_create"
     --command-timeout 30
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/recursive-nullable-class" ${lir_c_native_options})
@@ -675,7 +675,7 @@ add_test(NAME lir_recursive_array_class COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
     --program tests/lir/programs/recursive-array-class.xr --expect "1,2,2,inside-owned,snapshot"
-    --c-contains "xrt_native_class_create,xrt_native_class_field"
+    --c-contains "xrt_native_class_create"
     --command-timeout 30
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/recursive-array-class" ${lir_c_native_options})

@@ -1,0 +1,71 @@
+// Every scalar field is lent to a function and edited in place.
+enum Shape { Round, Square }
+class Cell {
+    count: i64
+    small: u8
+    word: u32
+    wide: u64
+    short: i16
+    ratio: f64
+    single: f32
+    on: bool
+    mark: rune
+    shape: Shape
+    fixed: i64
+
+    init() {
+        this.count = 1
+        this.small = 2
+        this.word = 4000000000
+        this.wide = 5
+        this.short = -3
+        this.ratio = 0.5
+        this.single = 0.25
+        this.on = false
+        this.mark = 'a'
+        this.shape = Shape.Round
+        this.fixed = 9
+    }
+}
+fn addInt(v: ref i64) { v += 10 }
+fn addByte(v: ref u8) { v += 3 }
+fn addWord(v: ref u32) { v += 1 }
+fn addWide(v: ref u64) { v = v * v }
+fn addShort(v: ref i16) { v -= 1 }
+fn half(v: ref f64) { v = v / 2.0 }
+fn double(v: ref f32) { v = v + v }
+fn flip(v: ref bool) { v = !v }
+fn next(v: ref rune) { v = 'b' }
+fn square(v: ref Shape) { v = Shape.Square }
+fn twice(v: ref i64) {
+    addInt(ref v)
+    addInt(ref v)
+}
+fn scalarEdit(cell: Cell) { addInt(ref cell.count) }
+
+fn show(cell: Cell) {
+    const square = cell.shape == Shape.Square
+    print(cell.count, cell.small, cell.word, cell.wide, cell.short, cell.ratio, cell.single, cell.on, cell.mark, square, cell.fixed)
+}
+
+const cell = Cell()
+const alias = cell
+show(cell)
+scalarEdit(cell)
+addByte(ref cell.small)
+addWord(ref cell.word)
+addWide(ref cell.wide)
+addShort(ref cell.short)
+half(ref cell.ratio)
+double(ref cell.single)
+flip(ref cell.on)
+next(ref cell.mark)
+square(ref cell.shape)
+show(alias)
+twice(ref alias.count)
+cell.count += cell.count
+cell.small += 1
+cell.wide += 1
+cell.short = 7
+cell.ratio -= 1.0
+show(cell)

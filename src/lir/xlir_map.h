@@ -39,9 +39,6 @@ static inline XrLirType xr_lir_map_element(XrLirType type) {
     if (type == XR_LIR_MAP_STRING_F64) return XR_LIR_F64;
     return XR_LIR_TYPE_INVALID;
 }
-static inline bool xr_lir_readonly_class_map(XrLirType type) {
-    return type == XR_LIR_MAP_STRING_BOOL || type == XR_LIR_MAP_STRING_F64;
-}
 XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *, XrLirType element, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *, XrLirType element, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *, XrLirType map, XrLirType *);
@@ -50,8 +47,8 @@ static inline XrLirType xr_lir_json_map_element(const XrLirModule *module, XrLir
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_JSON_SCALAR_MAP ? shape.element : XR_LIR_TYPE_INVALID;
 }
-static inline bool xr_lir_writable_class_map(const XrLirModule *module, XrLirType type) {
-    return type == XR_LIR_MAP_STRING_STRING || xr_lir_json_map_element(module, type);
+static inline bool xr_lir_class_map_field(const XrLirModule *module, XrLirType type) {
+    return xr_lir_map_element(type) || xr_lir_json_map_element(module, type);
 }
 static inline XrLirType xr_lir_record_map_element(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape;

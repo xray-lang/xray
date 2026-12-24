@@ -79,7 +79,7 @@ static bool lower_edge_parts(LowerFunction *f, const XrXirInstruction *call, uin
         LowerPath path;
         uint32_t part = lower_part(f->owner, f->source, call, a);
         if (part == UINT32_MAX || !lower_path(f->owner, f->source, part, &path)) continue;
-        uint32_t cell = f->cell_for[path.root], position = f->phis[target];
+        uint32_t cell = lower_path_cell(f, &path), position = f->phis[target];
         XrLirValue *state = NULL, owner = {0};
         if (cell != UINT32_MAX && !lower_block_state_parameter(f, target, cell)) {
             if (!lower_loan_take(f, block, f->cell_for[part], &owner) || !lower_path_drop(f, block, &owner)) return false;

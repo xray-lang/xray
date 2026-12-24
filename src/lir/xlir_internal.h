@@ -33,20 +33,12 @@ enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
 /* One row per family for NEW..REPEAT, SET/PUSH, DISPLAY, CAPACITY/RESERVE and
  * WITH_CAPACITY, plus the U8 COPY_STRING_BYTES and REPEAT_BYTES rows and
  * one APPEND_BYTES row for each receiver. */
-enum { XR_LIR_ARRAY_BYTE_ROWS = 4,
+enum { XR_LIR_ARRAY_BYTE_ROWS = 5,
     XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + XR_LIR_ARRAY_BYTE_ROWS };
 
-static inline bool xr_lir_writable_class_array_element_supported(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_F64 || element == XR_LIR_STRING;
-}
-
-static inline bool xr_lir_readonly_class_array_element(XrLirType element) {
-    return element == XR_LIR_I1;
-}
-
-static inline bool xr_lir_class_array_field_supported(XrLirType element, bool writable) {
-    return xr_lir_writable_class_array_element_supported(element) ||
-        (!writable && xr_lir_readonly_class_array_element(element));
+static inline bool xr_lir_class_array_field_supported(XrLirType element) {
+    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_F64 || element == XR_LIR_STRING ||
+        element == XR_LIR_I1;
 }
 
 static inline bool xr_lir_held_chain_op(XrLirOp op) {
@@ -110,7 +102,7 @@ typedef struct XrLirFunctionData {
     XrLirType array_result;
     XrLirType error;
     uint32_t initializer_module;
-    bool strict_utf8, test_error_boundary, test_deadline_guarded, field_ref_target;
+    bool strict_utf8, test_error_boundary, test_deadline_guarded;
     XrLirClosureTarget closure;
     XrLirFunctionCallableParameter *callable_parameters;
     uint32_t callable_parameter_count;
@@ -175,6 +167,7 @@ typedef struct XrLirTypeData {
     bool inline_display;
     bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
+    bool class_row; /* The fields of a class instance, which others can assign. */
     bool callback_arm; /* At least one variant stores a persistent closure. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
@@ -210,8 +203,7 @@ struct XrLirModule {
     uint32_t inline_array_count;
     uint32_t array_operations[XR_LIR_ARRAY_FAMILY_COUNT][XR_LIR_ARRAY_OP_TASK_ALL_I64];
     uint32_t array_ref_operations[XR_LIR_ARRAY_FAMILY_COUNT][2];
-    uint32_t array_u8_repeat_bytes;
-    uint32_t array_u8_append_bytes[2]; /* Cell and reference receivers. */
+    uint32_t array_u8_append_bytes[2], array_u8_repeat_bytes[2]; /* Cell and reference receivers. */
     uint32_t array_string_vacate;
     bool needs_bool_array, needs_rune_array, needs_u32_array, needs_string_vacate;
     bool task_array_families[XR_LIR_ARRAY_TASK_FAMILIES];
@@ -472,16 +464,6 @@ static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirT
         xr_lir_class_optional_enum(m, type) || xr_lir_record_tag_enum(m, type) ||
         xr_lir_function_owner_type(m, type);
 }
-static inline bool xr_lir_class_scalar_field_supported(const XrLirModule *m, XrLirType type) {
-    return type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_F64 ||
-        xr_lir_internal_class_only_field(m, type);
-}
-static inline bool xr_lir_class_string_field_supported(const XrLirModule *m, XrLirType type) {
-    XrLirTypeView shape;
-    return type == XR_LIR_STRING ||
-        (xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
-            shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_STRING);
-}
 XR_FUNC bool xr_lir_internal_map_literals_valid(const XrLirModule *);
 XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *, const XrLirCallableType *);
 XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *, const XrLirFunctionData *);
@@ -549,16 +531,6 @@ static inline bool xr_lir_optional_class_reference(const XrLirModule *m, XrLirTy
     XrLirTypeView optional;
     return xr_lir_type_view(m, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
         xr_lir_class_reference_field_type(m, optional.element);
-}
-/* Clearing creates no new ownership edge and requires a single nullable Class layer. */
-static inline bool xr_lir_class_reference_clear_field(const XrLirModule *m, XrLirType receiver, uint64_t index) {
-    XrLirType row;
-    const XrLirRecordField *fields;
-    uint32_t count;
-    return xr_lir_class_reference_field_type(m, receiver) && xr_lir_class_payload(m, receiver, &row) &&
-        xr_lir_aggregate_fields(m, row, &fields, &count) == XR_LIR_OK && index < count &&
-        (fields[index].flags & XR_LIR_RECORD_MUTABLE) &&
-        xr_lir_optional_class_reference(m, fields[index].type);
 }
 static inline bool xr_lir_recursive_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_recursive_array_sum_type(m, element) && xr_lir_inline_array_ordinal(m, element);

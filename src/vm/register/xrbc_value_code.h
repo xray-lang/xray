@@ -51,7 +51,9 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_SET,
     XR_RBC_VALUE_ASSERT_CONDITION, XR_RBC_VALUE_I64_TRY_PARSE, XR_RBC_VALUE_F64_TRY_PARSE,
     XR_RBC_VALUE_BOOL_TRY_PARSE,
-    XR_RBC_VALUE_CLASS_ARRAY_WRITE, XR_RBC_VALUE_CLASS_ARRAY_PUSH, XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64,
+    /* TAKE moves the field index of the instance in source into result and
+     * leaves the field empty; WRITE stores a copy of other in the field. */
+    XR_RBC_VALUE_CLASS_TAKE, XR_RBC_VALUE_CLASS_WRITE,
     /* Class-identity union observation: ADOPT retains a handle under another
      * nominal class row; IS tests the live handle's nominal identity. */
     XR_RBC_VALUE_CLASS_ADOPT, XR_RBC_VALUE_CLASS_IS,
@@ -61,7 +63,6 @@ typedef enum XrRbcValueOperation {
      * SUM_TAKE moves a String field into the result's owner and empties it. */
     XR_RBC_VALUE_SUM_NEW, XR_RBC_VALUE_SUM_TAG, XR_RBC_VALUE_SUM_GET, XR_RBC_VALUE_SUM_TAKE,
     XR_RBC_VALUE_SUM_WIDEN,
-    XR_RBC_VALUE_CLASS_SCALAR_WRITE,
     XR_RBC_VALUE_STRING_BYTE_LENGTH,
     XR_RBC_VALUE_STRING_SLICE,
     /* STRING_REPLACE borrows source/other/index; first selects all matches. */
@@ -75,7 +76,6 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_STRING_TEST,
     XR_RBC_VALUE_INVOKE, XR_RBC_VALUE_INVOKE_RESULT, XR_RBC_VALUE_INVOKE_ERROR,
     XR_RBC_VALUE_RETURN_ERROR, XR_RBC_VALUE_PANIC_ERROR, XR_RBC_VALUE_UNCAUGHT_ERROR,
-    XR_RBC_VALUE_CLASS_STRING_WRITE,
     /* Held Arrays. HOLD moves source's owner into result's home and loads
      * the view register named by window; index 1 marks a chain that writes.
      * UNHOLD moves source's owner into result's home and ends the view
@@ -126,11 +126,8 @@ typedef enum XrRbcValueOperation {
     XR_RBC_VALUE_STRING_RUNE,
     XR_RBC_VALUE_INVOKE_INDIRECT,
     XR_RBC_VALUE_STRING_RUNES,
-    /* source is the Class, other the distance, and first/count names the count operand. */
-    XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES,
     /* Calls the registry entry that index numbers with count arguments from first. */
     XR_RBC_VALUE_CALL_NATIVE,
-    XR_RBC_VALUE_CLASS_ARRAY_SET,
     XR_RBC_VALUE_BUFFER_PTR_READONLY, XR_RBC_VALUE_BUFFER_PTR_OFFSET,
     XR_RBC_VALUE_BUFFER_PTR_LOAD, XR_RBC_VALUE_BUFFER_PTR_STORE,
     XR_RBC_VALUE_BUFFER_PTR_COPY,
@@ -154,8 +151,6 @@ typedef enum XrRbcValueOperation {
      * released its owners. */
     XR_RBC_VALUE_FAIL_RETURN,
     XR_RBC_VALUE_TASK_BYTES_RESULT,
-    XR_RBC_VALUE_CLASS_REFERENCE_CLEAR,
-    XR_RBC_VALUE_CLASS_I64_REF_CALL,
     XR_RBC_VALUE_PROTECTED_SLOT_NEW, XR_RBC_VALUE_PROTECTED_SLOT_READ,
     XR_RBC_VALUE_PROTECTED_I64_CALL,
     /* Bind every key of the Context in source as one group; TASK_LOCAL_POP removes it. */
@@ -190,9 +185,6 @@ typedef struct XrRbcValueAccess {
      * other to the borrowed key slot. */
     /* SET index is the dedicated LIR operation and other its one-based common
      * SET_OPERATION event. */
-    /* CLASS_ARRAY_SET uses source for the instance, index for its field
-     * ordinal, other for the item, and first/count for the signed index SSA
-     * operand. */
     /* SLICE index is its closed role, first/count its full SSA operand span.
      * Only NEW over a real State reference uses source=XR_LIR_STATE_REF as the
      * received closed READ binding role, not another SSA operand or write cap.

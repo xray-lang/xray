@@ -79,14 +79,10 @@ static XrtManagedStatus plan_finish(XrtPlanI64Run *run, XrtManagedHeader **retir
         return XRT_MANAGED_OK;
     }
     XRT_PROVEN(lifecycle == PLAN_CLOSING, "an active Plan dispatch ends active or closing");
-    XrtManagedSlotLocation guard = {.owner=run->fields.states, .busy=run->fields.states_busy};
-    XrtManagedStatus status = xrt_managed_domain_enter(guard);
-    if (status != XRT_MANAGED_OK) return status;
     *retired = *run->fields.states;
     *run->fields.states = run->held_empty;
     run->held_empty = NULL;
     plan_set_lifecycle(run->fields, PLAN_CLOSED);
-    xrt_managed_domain_leave(guard);
     return XRT_MANAGED_OK;
 }
 

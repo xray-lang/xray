@@ -41,13 +41,10 @@ static inline bool xr_lir_compact_array_operation(XrLirType element, XrLirArrayO
         operation == XR_LIR_ARRAY_OP_WITH_CAPACITY;
 }
 
-static inline bool xr_lir_class_array_set_element_supported(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_F64 || element == XR_LIR_STRING;
-}
-
 static inline bool xr_lir_array_binding_update(XrLirArrayOperation operation) {
     return operation == XR_LIR_ARRAY_OP_SET || operation == XR_LIR_ARRAY_OP_PUSH ||
-        operation == XR_LIR_ARRAY_OP_APPEND_BYTES || operation == XR_LIR_ARRAY_OP_VACATE;
+        operation == XR_LIR_ARRAY_OP_APPEND_BYTES || operation == XR_LIR_ARRAY_OP_REPEAT_BYTES ||
+        operation == XR_LIR_ARRAY_OP_VACATE;
 }
 
 typedef struct XrLirArrayIntrinsic {

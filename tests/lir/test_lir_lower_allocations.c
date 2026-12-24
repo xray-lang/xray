@@ -229,7 +229,7 @@ static void malformed_checked_inputs(void) {
         switch (inputs[i].op) {
         case XR_XIR_CONST_STRING: CHECK(!lower_literal_valid(&lower, &source, 0)); break;
         case XR_XIR_GENERATOR_NEW: CHECK(!lower_generator_admit(&lower, &source, inputs + i)); break;
-        case XR_XIR_ARRAY_SET: CHECK(!lower_class_field_instruction(&function, 0, 0, &handled)); break;
+        case XR_XIR_ARRAY_SET: CHECK(!lower_array_instruction(&function, 0, 0, &handled)); break;
         default: CHECK(!lower_emit_scalar(&function, 0, 0)); break;
         }
         if (lower.status != XR_LIR_VERIFY_ERROR)

@@ -668,7 +668,7 @@ static bool lir_home_chain_producer(const XrLirFunctionData *f, uint32_t id) {
     case XR_LIR_STRING_REPLACE:
     /* A held segment split from its owner chain starts at hold or unhold. */
     case XR_LIR_STRING_HOLD: case XR_LIR_STRING_UNHOLD:
-    case XR_LIR_OWNER_EMPTY:
+    case XR_LIR_OWNER_EMPTY: case XR_LIR_CLASS_TAKE:
         return true;
     /* Reading a String Cell or module String copies the binding's owner
      * into this value's own home. */
@@ -699,7 +699,7 @@ static bool lir_home_container_chain_start(const XrLirModule *module, const XrLi
     switch (definition->op) {
     case XR_LIR_CALL: case XR_LIR_VALUE_RETAIN: case XR_LIR_RECORD_FIELD:
     case XR_LIR_RECORD_NEW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ:
-    case XR_LIR_CLASS_FIELD: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
+    case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_UNWRAP: case XR_LIR_GENERATOR_NEW: case XR_LIR_STRING_RUNES:
     case XR_LIR_OWNER_EMPTY:
         return !xr_lir_channel_endpoint(module, definition->type);

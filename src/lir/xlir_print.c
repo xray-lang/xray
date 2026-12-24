@@ -151,8 +151,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
     }
     lir_print_text(p, xr_lir_op_name(v->op));
     if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO || v->op == XR_LIR_CALL ||
-        v->op == XR_LIR_INVOKE ||
-        v->op == XR_LIR_CLASS_I64_REF_CALL) {
+        v->op == XR_LIR_INVOKE) {
         if (v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) {
             if (v->bits & XR_LIR_GO_MAIN) lir_print_text(p, " main");
             if (v->bits & XR_LIR_GO_PINNED) lir_print_text(p, " pinned");

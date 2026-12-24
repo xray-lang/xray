@@ -97,8 +97,7 @@ XR_FUNC XrtManagedStatus xrt_array_backing_inline_at(const XrtArrayBacking *,
  * producer. A shared or full Array is replaced by a grown copy. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_class_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, XrtManagedHeader *item);
-/* The caller keeps the exact row live throughout the append, including when
- * the Array lives in a guarded field. */
+/* The caller keeps the exact row live throughout the append or the store. */
 XR_FUNC XrtManagedStatus xrt_array_backing_inline_aggregate_append(XrtPlace,
     XrtManagedOps *, const XrtValuePlan *element, const void *row);
 /* Replace one checked index with a record row or a nested collection owner

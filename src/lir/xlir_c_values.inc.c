@@ -201,6 +201,12 @@ static void c_values_prepare(LirC *c) {
     if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || c->json_displays || class_values ||
         c->error_metadata || dynamic_values || typed_maps || channels) && c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));
+        const XrtValueImage *image = c->value_image ? xr_lir_value_image_view(c->value_image) : NULL;
+        for (uint32_t id = 1; image && id <= image->type_count; ++id) {
+            const XrtValueImageType *row = &image->types[id - 1];
+            c->padded_class_rows |= row->kind == XRT_VALUE_CLASS &&
+                xrt_class_payload_offset(image->types[row->element - 1].alignment) != sizeof(XrtManagedHeader);
+        }
         if (c->state && c_request_poll(c)) c_value_layout_status(c, xr_lir_state_projection_create(module, c->value_layouts,
             xr_lir_value_image_view(c->value_image), c->value_billing, &c->state_projection));
     }

@@ -378,24 +378,26 @@ static void c_array_call(LirC *c, const XrLirInstructionView *v,
         c_value(c,v->operands[0]); c_format(c,", %s, ",kind); c_value(c,v->operands[1]);
         c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
         return;
-    case XR_LIR_ARRAY_OP_APPEND_BYTES:
+    case XR_LIR_ARRAY_OP_APPEND_BYTES: case XR_LIR_ARRAY_OP_REPEAT_BYTES: {
+        const bool append = shape->operation == XR_LIR_ARRAY_OP_APPEND_BYTES;
         if (element != XR_LIR_U8 || !c->homes->bindings[v->operands[0]].type) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "byte append lost its exact Array binding");
+            c_error(c, XR_LIR_C_INVALID_LIR, "a byte edit lost its exact Array binding");
             return;
         }
         c_text(c, "    xrt_native_array_update_place(");
         c_value(c, v->operands[0]);
-        c_text(c, ", XRT_BACKING_ARRAY_U8, &(XrtArrayUpdate){.operation=XRT_ARRAY_UPDATE_APPEND_BYTES,"
-            ".item={.kind=XRT_BACKING_ARRAY_U8,.value.bytes=");
-        c_value(c, v->operands[1]);
+        c_format(c, ", XRT_BACKING_ARRAY_U8, &(XrtArrayUpdate){.operation=%s,",
+            append ? "XRT_ARRAY_UPDATE_APPEND_BYTES" : "XRT_ARRAY_UPDATE_REPEAT_BYTES");
+        if (!append) {
+            c_text(c, ".index=");
+            c_value(c, v->operands[1]);
+            c_text(c, ",");
+        }
+        c_format(c, ".item={.kind=XRT_BACKING_ARRAY_U8,.value.%s=", append ? "bytes" : "i64");
+        c_value(c, v->operands[append ? 1 : 2]);
         c_format(c, "}}, UINT32_C(%" PRIu32 "));\n", source);
         return;
-    case XR_LIR_ARRAY_OP_REPEAT_BYTES:
-        c_frame_home_store(c,home->first_owner); c_text(c,"xrt_native_array_repeat_bytes(");
-        c_value(c,v->operands[0]); c_text(c,", "); c_value(c,v->operands[1]);
-        c_text(c,", "); c_value(c,v->operands[2]);
-        c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);
-        return;
+    }
     case XR_LIR_ARRAY_OP_COPY_STRING_BYTES:
         c_frame_home_store(c,home->first_owner); c_text(c,"xrt_native_string_copy_bytes((const XrtStringBacking *)");
         c_value(c,v->operands[0]); c_format(c,", UINT32_C(%" PRIu32 ")));\n",source);

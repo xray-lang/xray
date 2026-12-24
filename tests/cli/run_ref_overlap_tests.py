@@ -11,12 +11,13 @@ projection alias cases under tests/fixtures/xir_cell_owner, is paired with
 than captured from a run:
 
   ok                          `xray check` accepts the program: exit 0 and no
-                              output at all
+                              output at all. `xray run` then prints exactly
+                              what `<name>.out` holds
   <line>:<col>: error: <msg>  `xray check` rejects the program and that is its
                               only diagnostic, at exactly that position
 
-The cases stop at `check`: the static overlap rule is decided entirely before
-lowering, and references to class fields do not lower to LIR yet.
+The static overlap rule is decided entirely before lowering. The run of an
+accepted program shows that its loans reach the places they name.
 
 Cases run concurrently and are reported in sorted order, so the report is the
 same as a serial run.
@@ -54,6 +55,8 @@ def collect() -> list[tuple[Path, str]]:
         lines = source.with_suffix(".check").read_text(encoding="utf-8").splitlines()
         if len(lines) != 1 or not lines[0].strip():
             raise SystemExit(f"{source.name}: .check must hold exactly one line")
+        if (lines[0].strip() == "ok") != source.with_suffix(".out").is_file():
+            raise SystemExit(f"{source.name}: exactly the accepted programs have an .out file")
         cases.append((source, lines[0].strip()))
     return cases
 
@@ -67,6 +70,10 @@ def run_case(xray: str, source: Path, expected: str) -> str | None:
     if expected == "ok":
         if result.returncode != 0 or stdout or stderr:
             return f"expected acceptance, got exit {result.returncode}: {stderr.strip() or stdout.strip()}"
+        ran = subprocess.run([xray, "run", str(source)], capture_output=True, timeout=30, env=env)
+        output = ran.stdout.replace(b"\r\n", b"\n")
+        if ran.returncode != 0 or ran.stderr or output != source.with_suffix(".out").read_bytes():
+            return f"unexpected run, exit {ran.returncode}: {(ran.stderr or output).decode('utf-8', errors='replace').strip()}"
         return None
     if result.returncode == 0:
         return f"expected rejection `{expected}`, but check accepted the program"

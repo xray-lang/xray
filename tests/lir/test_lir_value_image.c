@@ -9,12 +9,13 @@
 #include "../native_runtime/proven_rejection.h"
 #include "lir/xlir_array.h"
 #include "../native_runtime/slot_support.h"
+#include "../native_runtime/class_field_support.h"
 #include "lir/xlir_builder.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_value_image.h"
 #include "runtime/native/xnative_value_image.h"
-#include "runtime/native/xnative_class_array.h"
 #include "runtime/native/xnative_array_backing.h"
+#include "runtime/native/xnative_array_ops.h"
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "runtime/native/xnative_map_backing.h"
@@ -75,10 +76,26 @@ static void reject_class_row(XrtManagedOps *ops, const void *row) {
 }
 
 static void reject_field_borrow(XrtManagedHeader *instance, const XrtValuePlan *plan) {
-    const XrtValuePlan *type = NULL;
-    const void *payload = NULL;
-    REJECT_PROVEN("a field is read through the instance's class or an ancestor",
-        xrt_class_field_borrow(instance, plan, 0, &type, &payload));
+    REJECT_PROVEN("a field is reached through the instance's class or an ancestor",
+        xrt_class_field_borrow(instance, plan, 0));
+}
+
+static const XrtValuePlan *class_field_type(const XrtValuePlan *type, size_t index) {
+    XrtValuePlanSpec shape, row;
+    MANAGED(xrt_value_plan_view(type, &shape));
+    MANAGED(xrt_value_plan_view(shape.element, &row));
+    CHECK(index < row.field_count);
+    return row.fields[index].type;
+}
+
+/* Edits the Array of a field in a Frame slot and puts it back, as generated
+ * code does whether or not the edit succeeds. */
+static XrtManagedStatus edit_array_field(const ClassField *field, XrtManagedFrame *frame, size_t slot,
+    const XrtBackingTypes *types, XrtArrayUpdate update) {
+    XrtPlace taken = field_take_out(field, frame, slot);
+    XrtManagedStatus status = xrt_array_update_place(taken, update.item.kind, types, &update);
+    field_put_back(field, taken);
+    return status;
 }
 
 static bool provider_retain(void *context) { ++((Audit *)context)->leases; return true; }
@@ -380,7 +397,6 @@ static void class_values_follow_their_exact_owner(void) {
     MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&backings,"alive",5,0, &slot_out)));
     XrtManagedHeader *text = NULL, *instance = NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&text)); MANAGED(xrt_managed_slot_borrow(frame,1,&instance));
-    const XrtValuePlan *field_plan = NULL; const void *field_bytes = NULL;
     CHECK(!instance);
     reject_field_borrow(instance, box.plan);
     XrtManagedHeader *empty = NULL;
@@ -400,16 +416,13 @@ static void class_values_follow_their_exact_owner(void) {
     MANAGED(class_into(frame,1,box.ops,&row));
     MANAGED(xrt_managed_slot_borrow(frame,1,&instance)); CHECK(instance && xrt_managed_retain(instance));
     reject_field_borrow(instance, unrelated.plan);
-    CHECK(xrt_class_field_borrow(instance,box.plan,2,&field_plan,&field_bytes) == XRT_MANAGED_BOUNDS);
+    REJECT_PROVEN("a field access names a field of its class", xrt_class_field_borrow(instance, box.plan, 2));
     const XrtValuePlan *live_plan = box.plan; /* Retained by the owning Header's Ops. */
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(!owner.audit.final);
-    MANAGED(xrt_class_field_borrow(instance,live_plan,0,&field_plan,&field_bytes));
-    CHECK(*(const int64_t *)field_bytes == 42);
-    field_plan = NULL; field_bytes = NULL;
-    MANAGED(xrt_class_field_borrow(instance,live_plan,1,&field_plan,&field_bytes));
+    CHECK(*(const int64_t *)xrt_class_field_borrow(instance,live_plan,0) == 42);
     XrtManagedHeader *kept = NULL;
-    MANAGED(xrt_value_copy_empty(field_plan,field_bytes,&kept));
+    MANAGED(xrt_value_copy_empty(class_field_type(live_plan,1),xrt_class_field_borrow(instance,live_plan,1),&kept));
     xrt_managed_drop(instance); CHECK(!owner.audit.final);
     const XrtStringBacking *live = (const XrtStringBacking *)kept;
     CHECK(live->length == 5 && !memcmp(live->bytes,"alive",5));
@@ -452,12 +465,10 @@ static void class_arrays_keep_their_exact_backing(void) {
     MANAGED(xrt_managed_slot_borrow(frame,2,&instance)); CHECK(!instance);
     MANAGED(class_into(frame,2,holder.ops,&array));
     MANAGED(xrt_managed_slot_borrow(frame,2,&instance));
-    const XrtValuePlan *plan=NULL;
-    const void *payload=NULL;
     reject_field_borrow(instance, other.plan);
-    MANAGED(xrt_class_field_borrow(instance,holder.plan,0,&plan,&payload));
     XrtManagedHeader *kept=NULL;
-    MANAGED(xrt_value_copy_empty(plan,payload,&kept)); CHECK(kept==array);
+    MANAGED(xrt_value_copy_empty(class_field_type(holder.plan,0),xrt_class_field_borrow(instance,holder.plan,0),&kept));
+    CHECK(kept==array);
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); xrt_value_image_drop(&different_program); owner_drop(&owner);
     CHECK(!owner.audit.final);
@@ -487,59 +498,47 @@ static void class_array_update_failure_preserves_the_field(bool byte_array) {
     const uint8_t byte=3;
     MANAGED(SLOT_INTO(frame, byte_array ? 5 : 0, xrt_array_backing_i64_create(&backings,&item,1,1, &slot_out)));
     MANAGED(SLOT_INTO(frame, byte_array ? 0 : 5, xrt_array_backing_u8_create(&backings,&byte,1,1, &slot_out)));
-    XrtManagedHeader *old=NULL,*instance=NULL,*read=NULL,*wrong=NULL;
+    XrtManagedHeader *old=NULL,*instance=NULL,*wrong=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&old));
     MANAGED(xrt_managed_slot_borrow(frame,5,&wrong));
     reject_class_row(holder.ops, &wrong);
     MANAGED(class_into(frame,1,holder.ops,&old));
     MANAGED(xrt_managed_slot_borrow(frame,1,&instance));
-    const XrtClassFieldAccess access={instance,holder.plan,0};
-    MANAGED(SLOT_INTO(frame,2,xrt_class_array_field_copy(&access,&slot_out)));
-    const int64_t appended = byte_array ? UINT8_MAX : -7;
+    const ClassField items={instance,holder.plan,0};
+    MANAGED(xrt_place_copy_borrowed((XrtPlace){.frame=frame,.slot=2,.nulls=XRT_PLACE_NONNULL},field_owner(&items)));
+    const XrtBackingArrayKind kind=byte_array ? XRT_BACKING_ARRAY_U8 : XRT_BACKING_ARRAY_I64;
+    const XrtArrayItem incoming=byte_array ? (XrtArrayItem){.kind=kind,.value.u8=UINT8_MAX} :
+        (XrtArrayItem){.kind=kind,.value.i64=-7};
+    const XrtArrayUpdate push={XRT_ARRAY_UPDATE_PUSH,0,incoming};
+    XrtArrayUpdate set={XRT_ARRAY_UPDATE_SET,0,incoming};
     XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
-    REJECT_PROVEN("a replacement Array has the field's element", xrt_class_array_field_replace(&access, wrong));
-    if (byte_array) {
-        REJECT_PROVEN("an integer push carries a value of the field's element type",
-            xrt_class_array_field_push(&access, &backings, -1));
-        REJECT_PROVEN("an integer push carries a value of the field's element type",
-            xrt_class_array_field_push(&access, &backings, 256));
-        REJECT_PROVEN("an element update carries a value of the field's element type",
-            xrt_class_array_field_set_i64(&access, &backings, 0, -7));
-    } else {
-        CHECK(xrt_class_array_field_set_i64(&access,&backings,-1,-7)==XRT_MANAGED_BOUNDS);
-        CHECK(xrt_class_array_field_set_i64(&access,&backings,1,-7)==XRT_MANAGED_BOUNDS);
+    REJECT_PROVEN("a field receives a value of its declared type", field_write(&items,&wrong));
+    for (int64_t outside=-1;outside<=1;outside+=2) {
+        set.index=outside;
+        CHECK(edit_array_field(&items,frame,3,&backings,set)==XRT_MANAGED_BOUNDS);
     }
+    set.index=0;
     xrt_billing_owner_fail_after(owner.billing,0);
-    CHECK(xrt_class_array_field_push(&access,&backings,appended)==XRT_MANAGED_OOM);
-    if (!byte_array)
-        CHECK(xrt_class_array_field_set_i64(&access,&backings,0,-7)==XRT_MANAGED_OOM);
+    CHECK(edit_array_field(&items,frame,3,&backings,push)==XRT_MANAGED_OOM);
+    CHECK(edit_array_field(&items,frame,3,&backings,set)==XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing,SIZE_MAX);
     XrtBillingStats after=xrt_billing_owner_stats(owner.billing);
-    CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
-    MANAGED(SLOT_INTO(frame,4,xrt_class_array_field_copy(&access,&slot_out)));
-    MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read==old);
-    MANAGED(xrt_class_array_field_push(&access,&backings,appended));
-    MANAGED(SLOT_INTO(frame,4,xrt_class_array_field_copy(&access,&slot_out)));
-    read=NULL;
-    MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read!=old);
-    CHECK(((const XrtArrayBacking *)old)->length==1 && ((const XrtArrayBacking *)read)->length==2);
+    CHECK(after.bytes==before.bytes && after.blocks==before.blocks && field_owner(&items)==old);
+    MANAGED(edit_array_field(&items,frame,3,&backings,push));
+    const XrtArrayBacking *read=(const XrtArrayBacking *)field_owner(&items);
+    CHECK(field_owner(&items)!=old && ((const XrtArrayBacking *)old)->length==1 && read->length==2);
     const uint8_t expected_bytes[]={3,UINT8_MAX};
     const int64_t expected_i64[]={3,-7};
-    CHECK(!(byte_array ? memcmp(((const XrtArrayBacking *)read)->elements,expected_bytes,sizeof(expected_bytes)) :
-        memcmp(((const XrtArrayBacking *)read)->elements,expected_i64,sizeof(expected_i64))));
-    MANAGED(xrt_class_array_field_replace(&access,old));
-    MANAGED(SLOT_INTO(frame,4,xrt_class_array_field_copy(&access,&slot_out)));
-    read=NULL;
-    MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read==old);
-    if (!byte_array) {
-        MANAGED(xrt_class_array_field_set_i64(&access,&backings,0,appended));
-        MANAGED(SLOT_INTO(frame, 4, xrt_class_array_field_copy(&access, &slot_out)));
-        read=NULL;
-        MANAGED(xrt_managed_slot_borrow(frame,4,&read)); CHECK(read!=old);
-        const XrtArrayBacking *changed = (const XrtArrayBacking *)read;
-        CHECK(changed->length==1 && !memcmp(changed->elements,&appended,sizeof(appended)));
-        CHECK(!memcmp(((const XrtArrayBacking *)old)->elements,&item,sizeof(item)));
-    }
+    CHECK(!(byte_array ? memcmp(read->elements,expected_bytes,sizeof(expected_bytes)) :
+        memcmp(read->elements,expected_i64,sizeof(expected_i64))));
+    MANAGED(field_write(&items,&old));
+    CHECK(field_owner(&items)==old);
+    MANAGED(edit_array_field(&items,frame,3,&backings,set));
+    read=(const XrtArrayBacking *)field_owner(&items);
+    CHECK(field_owner(&items)!=old && read->length==1);
+    CHECK(byte_array ? read->elements[0]==UINT8_MAX : !memcmp(read->elements,&incoming.value.i64,sizeof(int64_t)));
+    const void *snapshot=((const XrtArrayBacking *)old)->elements;
+    CHECK(byte_array ? !memcmp(snapshot,&byte,sizeof(byte)) : !memcmp(snapshot,&item,sizeof(item)));
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final==1);
 }
@@ -570,30 +569,27 @@ static void class_f64_array_writes_preserve_snapshots(void) {
     double value;
     memcpy(&value,&payload,sizeof(value));
     MANAGED(SLOT_INTO(frame, 0, xrt_array_backing_f64_create(&backings,&initial,1,1, &slot_out)));
-    XrtManagedHeader *old=NULL, *instance=NULL, *current=NULL;
+    XrtManagedHeader *old=NULL, *instance=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&old));
     MANAGED(class_into(frame,1,holder.ops,&old));
     MANAGED(xrt_managed_slot_borrow(frame,1,&instance));
-    const XrtClassFieldAccess access = {instance,holder.plan,0};
+    const ClassField items = {instance,holder.plan,0};
+    XrtArrayUpdate set = {XRT_ARRAY_UPDATE_SET,0,{.kind=XRT_BACKING_ARRAY_F64,.value.f64=value}};
     const XrtBillingStats before=xrt_billing_owner_stats(owner.billing);
-    REJECT_PROVEN("an element update carries a value of the field's element type",
-        xrt_class_array_field_set_i64(&access, &backings, 0, 1));
-    CHECK(xrt_class_array_field_set_f64(&access,&backings,-1,value)==XRT_MANAGED_BOUNDS);
-    CHECK(xrt_class_array_field_set_f64(&access,&backings,1,value)==XRT_MANAGED_BOUNDS);
+    for (int64_t outside=-1;outside<=1;outside+=2) {
+        set.index=outside;
+        CHECK(edit_array_field(&items,frame,2,&backings,set)==XRT_MANAGED_BOUNDS);
+    }
+    set.index=0;
     xrt_billing_owner_fail_after(owner.billing,0);
-    CHECK(xrt_class_array_field_set_f64(&access,&backings,0,value)==XRT_MANAGED_OOM);
+    CHECK(edit_array_field(&items,frame,2,&backings,set)==XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing,SIZE_MAX);
     const XrtBillingStats after=xrt_billing_owner_stats(owner.billing);
     CHECK(before.bytes==after.bytes && before.blocks==after.blocks);
-    MANAGED(SLOT_INTO(frame,3,xrt_class_array_field_copy(&access,&slot_out)));
-    MANAGED(xrt_managed_slot_borrow(frame,3,&current));
-    CHECK(current==old);
-    MANAGED(xrt_class_array_field_set_f64(&access,&backings,0,value));
-    MANAGED(SLOT_INTO(frame,3,xrt_class_array_field_copy(&access,&slot_out)));
-    current=NULL;
-    MANAGED(xrt_managed_slot_borrow(frame,3,&current));
-    CHECK(current!=old);
-    CHECK(!memcmp(((const XrtArrayBacking *)current)->elements,&payload,sizeof(payload)));
+    CHECK(field_owner(&items)==old);
+    MANAGED(edit_array_field(&items,frame,2,&backings,set));
+    CHECK(field_owner(&items)!=old);
+    CHECK(!memcmp(((const XrtArrayBacking *)field_owner(&items))->elements,&payload,sizeof(payload)));
     CHECK(!memcmp(((const XrtArrayBacking *)old)->elements,&initial,sizeof(initial)));
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&backings);
@@ -633,44 +629,36 @@ static void class_string_array_set_preserves_owners(void) {
     MANAGED(xrt_managed_slot_borrow(frame, 2, &original));
     MANAGED(SLOT_INTO(frame, 3, xrt_class_create(holder.ops, &original, &slot_out)));
     MANAGED(xrt_managed_slot_borrow(frame, 3, &instance));
-    const XrtClassFieldAccess access = {instance, holder.plan, 0};
-    MANAGED(SLOT_INTO(frame, 4, xrt_class_array_field_copy(&access, &slot_out)));
-
-    const XrtStringBacking *replacement = (const XrtStringBacking *)incoming;
+    const ClassField field_items = {instance, holder.plan, 0};
+    XrtStringBacking *replacement = (XrtStringBacking *)incoming;
+    XrtArrayUpdate set = {XRT_ARRAY_UPDATE_SET, -1, {.kind=XRT_BACKING_ARRAY_STRING, .value.string=replacement}};
     XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
     int32_t old_refs = xr_signed_rc_read(&old_item->references);
     int32_t incoming_refs = xr_signed_rc_read(&incoming->references);
-    CHECK(xrt_class_array_field_set_string(&access, &backings, -1, replacement) == XRT_MANAGED_BOUNDS);
+    CHECK(edit_array_field(&field_items, frame, 4, &backings, set) == XRT_MANAGED_BOUNDS);
+    set.index = 0;
     xrt_billing_owner_fail_after(owner.billing, 0);
-    CHECK(xrt_class_array_field_set_string(&access, &backings, 0, replacement) == XRT_MANAGED_OOM);
+    CHECK(edit_array_field(&field_items, frame, 4, &backings, set) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
     XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
     CHECK(xr_signed_rc_read(&old_item->references) == old_refs &&
         xr_signed_rc_read(&incoming->references) == incoming_refs);
-    MANAGED(SLOT_INTO(frame, 6, xrt_class_array_field_copy(&access, &slot_out)));
-    XrtManagedHeader *current = NULL, *work = NULL;
-    MANAGED(xrt_managed_slot_borrow(frame, 6, &current)); CHECK(current == original);
-    MANAGED(xrt_managed_slot_borrow(frame, 5, &work)); CHECK(!work);
+    CHECK(field_owner(&field_items) == original);
 
-    MANAGED(xrt_class_array_field_set_string(&access, &backings, 0, replacement));
-    MANAGED(SLOT_INTO(frame, 6, xrt_class_array_field_copy(&access, &slot_out)));
-    current = NULL;
-    MANAGED(xrt_managed_slot_borrow(frame, 6, &current)); CHECK(current != original);
+    MANAGED(edit_array_field(&field_items, frame, 4, &backings, set));
+    XrtManagedHeader *current = field_owner(&field_items);
+    CHECK(current != original);
     const XrtArrayBacking *snapshot = (const XrtArrayBacking *)original;
     CHECK(snapshot->length == 1 && !memcmp(snapshot->elements, &old_item, sizeof(old_item)));
-    MANAGED(xrt_managed_slot_drop(frame, 6));
     MANAGED(xrt_managed_slot_drop(frame, 1));
     /* The field is the sole owner of the Array and its replacement String.
-     * The live field backs this self-assignment borrow through the update. */
-    MANAGED(xrt_class_array_field_set_string(&access, &backings, 0, replacement));
-    MANAGED(SLOT_INTO(frame, 6, xrt_class_array_field_copy(&access, &slot_out)));
-    XrtManagedHeader *read = NULL;
-    MANAGED(xrt_managed_slot_borrow(frame, 6, &read)); CHECK(read == current);
-    const XrtArrayBacking *updated = (const XrtArrayBacking *)read;
+     * The taken Array backs this self-assignment borrow through the update. */
+    MANAGED(edit_array_field(&field_items, frame, 4, &backings, set));
+    CHECK(field_owner(&field_items) == current);
+    const XrtArrayBacking *updated = (const XrtArrayBacking *)current;
     CHECK(updated->length == 1 && !memcmp(updated->elements, &incoming, sizeof(incoming)));
     CHECK(xr_signed_rc_read(&incoming->references) == 1 && !memcmp(replacement->bytes, "new", 3));
-    MANAGED(xrt_managed_slot_borrow(frame, 5, &work)); CHECK(!work);
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound);
@@ -715,19 +703,12 @@ static void derived_classes_keep_concrete_identity(void) {
     MANAGED(class_into(frame,0,derived.ops,row));
     XrtManagedHeader *instance=NULL;
     MANAGED(xrt_managed_slot_borrow(frame,0,&instance));
-    const XrtValuePlan *type=NULL;
-    const void *bytes=NULL;
-    MANAGED(xrt_class_field_borrow(instance,base.plan,0,&type,&bytes));
+    const void *bytes=xrt_class_field_borrow(instance,base.plan,0);
     CHECK(*(const int64_t *)bytes==42);
-    const XrtValuePlan *visible_type=NULL;
-    const void *visible_bytes=NULL;
-    MANAGED(xrt_class_field_borrow(instance,derived.plan,0,&visible_type,&visible_bytes));
-    CHECK(visible_type==type && visible_bytes==bytes);
-    type=NULL; bytes=NULL;
-    CHECK(xrt_class_field_borrow(instance,base.plan,1,&type,&bytes)==XRT_MANAGED_BOUNDS);
-    CHECK(!type && !bytes);
-    MANAGED(xrt_class_field_borrow(instance,derived.plan,1,&type,&bytes));
-    CHECK(*(const int64_t *)bytes==73);
+    CHECK(xrt_class_field_borrow(instance,derived.plan,0)==bytes);
+    CHECK(class_field_type(base.plan,0)==class_field_type(derived.plan,0));
+    REJECT_PROVEN("a field access names a field of its class",xrt_class_field_borrow(instance,base.plan,1));
+    CHECK(*(const int64_t *)xrt_class_field_borrow(instance,derived.plan,1)==73);
     MANAGED(xrt_managed_root_destroy(&root)); xrt_value_image_drop(&bound); owner_drop(&owner);
     CHECK(owner.audit.final==1);
 }
@@ -762,11 +743,10 @@ static void nested_classes_keep_exact_owner_plans(void) {
     reject_class_row(parent.ops, &foreign);
     MANAGED(class_into(frame,2,parent.ops,&expected));
     MANAGED(xrt_managed_slot_borrow(frame,2,&instance));
-    const XrtValuePlan *type=NULL;
-    const void *payload=NULL;
-    MANAGED(xrt_class_field_borrow(instance,parent.plan,0,&type,&payload)); CHECK(type==child.plan);
+    const XrtValuePlan *type=class_field_type(parent.plan,0);
+    CHECK(type==child.plan);
     XrtManagedHeader *kept=NULL;
-    MANAGED(xrt_value_copy_empty(type,payload,&kept)); CHECK(kept==expected);
+    MANAGED(xrt_value_copy_empty(type,xrt_class_field_borrow(instance,parent.plan,0),&kept)); CHECK(kept==expected);
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_value_image_drop(&bound); xrt_value_image_drop(&different_program); owner_drop(&owner);
     CHECK(!owner.audit.final && xrt_class_backing_matches(kept,type));
@@ -835,9 +815,7 @@ static void nested_class_owners_are_checked_before_publication(void) {
     MANAGED(xrt_managed_slot_borrow(frame,3,&current)); CHECK(current==old);
     MANAGED(class_into(frame,3,type.ops,&row));
     current=NULL; MANAGED(xrt_managed_slot_borrow(frame,3,&current)); CHECK(current);
-    const XrtValuePlan *check=NULL; const void *payload=NULL;
-    MANAGED(xrt_class_field_borrow(current,type.plan,0,&check,&payload));
-    const Row *published=payload;
+    const Row *published=xrt_class_field_borrow(current,type.plan,0);
     CHECK(published->optional.tag==1 && published->optional.payload.array==array &&
         published->optional.payload.text==text && published->required==text);
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
@@ -879,27 +857,27 @@ static void verify_map_tuple_owners(XrtBillingOwner *billing, const XrtValuePlan
     xrt_value_plan_drop(tuple);
 }
 
-static void verify_readonly_map_class_owner(XrtBillingOwner *billing, XrLirType family, XrtValueKind expected,
+static void verify_map_class_owner(XrtBillingOwner *billing, XrLirType family, XrtValueKind expected,
     XrtManagedHeader *actual, XrtManagedHeader *wrong) {
     const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
-        .module_length=sizeof("tests.lir.value_image")-1,.name="WritableRateTable",.name_length=17};
+        .module_length=sizeof("tests.lir.value_image")-1,.name="RateTable",.name_length=9};
     const int shapes = family == XR_LIR_MAP_STRING_BOOL ? 1 : 2;
     for (int wrapped = 0; wrapped < shapes; ++wrapped) {
         XrLirModule *module = NULL;
-        XrLirType row, rejected = XR_LIR_TYPE_INVALID, field = family;
+        XrLirType row, holder = XR_LIR_TYPE_INVALID, field = family;
         LIR(xr_lir_module_create(NULL, &module));
         if (wrapped) LIR(xr_lir_nullable_type(module, field, &field));
         const XrLirRecordField mutable_map = {"rates", 5, field, XR_LIR_RECORD_MUTABLE, 0};
         LIR(xr_lir_record_type(module, &identity, &mutable_map, 1, &row));
-        CHECK(xr_lir_internal_class_type(module, row, XR_LIR_TYPE_INVALID, &rejected) == XR_LIR_INVALID_ARGUMENT);
-        CHECK(rejected == XR_LIR_TYPE_INVALID);
+        LIR(xr_lir_internal_class_type(module, row, XR_LIR_TYPE_INVALID, &holder));
+        CHECK(xr_lir_class_payload(module, holder, NULL));
         xr_lir_module_destroy(module);
     }
 
     const size_t offsets[] = {0, offsetof(OptionalMap, payload), 0,
         offsetof(MapRecord, selected) + offsetof(OptionalMap, payload)};
-    XrtValueImageSlot slots[] = {{.type=1,.name_length=8},
-        {.type=2,.offset=offsetof(MapRecord, selected),.name_offset=8,.name_length=8}};
+    const XrtValueImageSlot slots[] = {{.type=1,.name_length=8},
+        {.type=2,.offset=offsetof(MapRecord, selected),.flags=XRT_VALUE_FIELD_MUTABLE,.name_offset=8,.name_length=8}};
     const XrtValueImageType types[] = {
         {.kind=expected,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
         {.kind=XRT_VALUE_NULLABLE,.size=sizeof(OptionalMap),.alignment=_Alignof(OptionalMap),.first_owned=1,
@@ -910,11 +888,6 @@ static void verify_readonly_map_class_owner(XrtBillingOwner *billing, XrLirType 
     };
     const XrtValueImage image = {.types=types,.type_count=4,.slots=slots,.slot_count=2,
         .owned_offsets=offsets,.owned_count=4,.names="requiredselected",.name_bytes=16};
-    for (size_t i = 0; i < image.slot_count; ++i) {
-        slots[i].flags = XRT_VALUE_FIELD_MUTABLE;
-        CHECK(admit_image(billing, &image) == XRT_MANAGED_ARGUMENT);
-        slots[i].flags = 0;
-    }
     MANAGED(admit_image(billing, &image));
     XrtValueImagePlans *bound = NULL;
     MANAGED(xrt_value_image_bind(billing, &image, (XrtManagedLease){0}, &bound));
@@ -936,11 +909,14 @@ static void verify_readonly_map_class_owner(XrtBillingOwner *billing, XrLirType 
     };
     for (size_t i = 0; i < sizeof(rejected) / sizeof(*rejected); ++i)
         reject_class_row(type.ops, &rejected[i]);
-    REJECT_PROVEN("a field write stores a value of the mutable field's size",
-        xrt_class_scalar_field_write(instance, type.plan, 0, &actual, sizeof(actual)));
+    REJECT_PROVEN("only a mutable field is replaced", xrt_class_field_write(instance, type.plan, 0, &actual));
+    REJECT_PROVEN("a field receives a value of its declared type",
+        xrt_class_field_write(instance, type.plan, 1, &rejected[2].selected));
+    MANAGED(xrt_class_field_write(instance, type.plan, 1, &(OptionalMap){1, actual}));
+    CHECK(xr_signed_rc_read(&actual->references) == -3);
+    MANAGED(xrt_class_field_write(instance, type.plan, 1, &(OptionalMap){0}));
+    CHECK(xr_signed_rc_read(&actual->references) == -2);
     value.selected = (OptionalMap){1, actual};
-    REJECT_PROVEN("a field write stores a value of the mutable field's size",
-        xrt_class_scalar_field_write(instance, type.plan, 1, &value.selected, sizeof(value.selected)));
     xrt_billing_owner_fail_after(billing, 0);
     CHECK(SLOT_INTO(frame, 0, xrt_class_create(type.ops, &value, &slot_out)) == XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(billing, SIZE_MAX);
@@ -949,23 +925,20 @@ static void verify_readonly_map_class_owner(XrtBillingOwner *billing, XrLirType 
     MANAGED(xrt_managed_slot_borrow(frame, 0, &current));
     CHECK(current == instance && xr_signed_rc_read(&wrong->references) == 1);
     CHECK(before.blocks == after.blocks && before.bytes == after.bytes);
-    const XrtValuePlan *field = NULL;
-    const void *bytes = NULL;
-    MANAGED(xrt_class_field_borrow(current, type.plan, 0, &field, &bytes));
+    const void *bytes = xrt_class_field_borrow(current, type.plan, 0);
     XrtValuePlanSpec shape = {0};
-    MANAGED(xrt_value_plan_view(field, &shape));
+    MANAGED(xrt_value_plan_view(class_field_type(type.plan, 0), &shape));
     CHECK(shape.kind == expected && *(XrtManagedHeader *const *)bytes == actual &&
         xr_signed_rc_read(&actual->references) == -2);
-    field = NULL; bytes = NULL;
-    MANAGED(xrt_class_field_borrow(current, type.plan, 1, &field, &bytes));
+    bytes = xrt_class_field_borrow(current, type.plan, 1);
     CHECK(!((const OptionalMap *)bytes)->tag && !((const OptionalMap *)bytes)->payload);
 
     MANAGED(SLOT_INTO(frame, 0, xrt_class_create(type.ops, &value, &slot_out)));
-    current = NULL; field = NULL; bytes = NULL;
+    current = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 0, &current));
-    MANAGED(xrt_class_field_borrow(current, type.plan, 1, &field, &bytes));
+    const XrtValuePlan *field = class_field_type(type.plan, 1);
     OptionalMap kept = {0};
-    MANAGED(xrt_value_copy_empty(field, bytes, &kept));
+    MANAGED(xrt_value_copy_empty(field, xrt_class_field_borrow(current, type.plan, 1), &kept));
     CHECK(kept.tag == 1 && kept.payload == actual && xr_signed_rc_read(&actual->references) == -4);
     MANAGED(xrt_managed_root_destroy(&root));
     CHECK(xr_signed_rc_read(&actual->references) == -2);
@@ -1112,7 +1085,7 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     if (record) {
         verify_map_tuple_owners(owner.billing, optional.nullable.element, actual, wrong);
         verify_map_tuple_owners(owner.billing, plan, actual, wrong);
-        verify_readonly_map_class_owner(owner.billing, family, expected, actual, wrong);
+        verify_map_class_owner(owner.billing, family, expected, actual, wrong);
     }
     xrt_value_drop(plan, &moved);
     MANAGED(xrt_managed_root_destroy(&storage));
@@ -1438,15 +1411,13 @@ static void recursive_sum_import_rebinds_its_array_keys(void) {
     xr_lir_module_destroy(target);
     MANAGED(xrt_managed_root_destroy(&root));
     const XrtValuePlan *sum = xrt_array_backing_inline_element(retained);
-    const void *row = NULL, *class_row = NULL, *value = NULL;
-    const XrtValuePlan *field = NULL;
+    const void *row = NULL, *class_row = NULL;
     MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)retained, sum, 0, &row));
     const Node *node = row;
     CHECK(node->tag == 0 && node->payload == local.payload);
     const XrtValuePlan *item = xrt_array_backing_inline_element(node->payload);
     MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)node->payload, item, 0, &class_row));
-    MANAGED(xrt_class_field_borrow(*(XrtManagedHeader *const *)class_row, item, 0, &field, &value));
-    CHECK(*(const int64_t *)value == amount);
+    CHECK(*(const int64_t *)xrt_class_field_borrow(*(XrtManagedHeader *const *)class_row, item, 0) == amount);
     xrt_managed_drop(retained);
     const XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
     CHECK(after.bytes == before.bytes && after.blocks == before.blocks);
@@ -1628,9 +1599,16 @@ static void array_sum_keeps_exact_class_leaves(bool recursive) {
     } else {
         CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 1, &local) ==
             XRT_MANAGED_BOUNDS);
+        /* Only an Array that something else still holds needs a copy of its rows. */
+        XrtManagedHeader *rows = NULL;
+        MANAGED(xrt_managed_slot_borrow(frame, 2, &rows));
         xrt_billing_owner_fail_after(owner.billing, 0);
+        CHECK(xrt_managed_retain(rows));
         CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
             XRT_MANAGED_OOM);
+        xrt_managed_drop(rows);
+        MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
+        CHECK(((XrtArrayBacking *)rows)->length == ((XrtArrayBacking *)rows)->capacity);
         xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
         atomic_store_explicit(&local.payload->references, INT32_MAX, memory_order_relaxed);
         CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
@@ -1657,13 +1635,11 @@ static void array_sum_keeps_exact_class_leaves(bool recursive) {
     const XrtValuePlan *retained = xrt_array_backing_inline_element(kept);
     XrtValuePlanSpec sum;
     MANAGED(xrt_value_plan_view(retained, &sum));
-    const void *row = NULL, *value = NULL;
-    const XrtValuePlan *field = NULL;
+    const void *row = NULL;
     CHECK(((XrtArrayBacking *)kept)->length == 2 && sum.fields[0].type == local_class.plan);
     MANAGED(xrt_array_backing_inline_at((XrtArrayBacking *)kept, retained, 1, &row));
     CHECK(((const Node *)row)->tag == 0 && ((const Node *)row)->payload == local.payload);
-    MANAGED(xrt_class_field_borrow(((const Node *)row)->payload, sum.fields[0].type, 0, &field, &value));
-    CHECK(*(const int64_t *)value == amount);
+    CHECK(*(const int64_t *)xrt_class_field_borrow(((const Node *)row)->payload, sum.fields[0].type, 0) == amount);
     xrt_managed_drop(kept);
     const XrtBillingStats after = xrt_billing_owner_stats(owner.billing);
     CHECK(after.blocks == baseline.blocks && after.bytes == baseline.bytes);
@@ -1728,32 +1704,35 @@ static void class_recursive_nullable_replaces_the_exact_owned_arm(void) {
     MANAGED(SLOT_INTO(frame, 2, xrt_class_create(type.ops, &good, &slot_out)));
     XrtManagedHeader *instance = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 2, &instance));
-    const XrtValuePlan *optional = NULL;
-    const void *field = NULL;
-    MANAGED(xrt_class_field_borrow(instance, type.plan, 0, &optional, &field));
+    const XrtValuePlan *optional = class_field_type(type.plan, 0);
+    const void *field = xrt_class_field_borrow(instance, type.plan, 0);
     MANAGED(xrt_value_copy_empty(optional, field, &saved));
     CHECK(saved.present == 1 && saved.value.children == good.value.children);
-    REJECT_PROVEN("a scalar write stores a valid value of the field's type",
-        xrt_class_scalar_field_write(instance, type.plan, 0, &bad, sizeof(bad)));
+    REJECT_PROVEN("a field receives a value of its declared type",
+        xrt_class_field_write(instance, type.plan, 0, &bad));
     bad = good;
     bad.value.tag = 1;
-    REJECT_PROVEN("a scalar write stores a valid value of the field's type",
-        xrt_class_scalar_field_write(instance, type.plan, 0, &bad, sizeof(bad)));
+    REJECT_PROVEN("a field receives a value of its declared type",
+        xrt_class_field_write(instance, type.plan, 0, &bad));
     bad.present = 2;
-    REJECT_PROVEN("a scalar write stores a valid value of the field's type",
-        xrt_class_scalar_field_write(instance, type.plan, 0, &bad, sizeof(bad)));
+    REJECT_PROVEN("a field receives a value of its declared type",
+        xrt_class_field_write(instance, type.plan, 0, &bad));
     bad = good;
     bad.present = 2;
-    REJECT_PROVEN("a scalar write stores a valid value of the field's type",
-        xrt_class_scalar_field_write(instance, type.plan, 0, &bad, sizeof(bad)));
-    xrt_billing_owner_fail_after(owner.billing, 0);
-    CHECK(xrt_class_scalar_field_write(instance, type.plan, 0, &absent, sizeof(absent)) == XRT_MANAGED_OOM);
-    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    REJECT_PROVEN("a field receives a value of its declared type",
+        xrt_class_field_write(instance, type.plan, 0, &bad));
     const Optional *present = field;
     CHECK(present->present == 1 && present->value.children == good.value.children &&
         xr_signed_rc_read(&good.value.children->references) == 3);
-    MANAGED(xrt_class_scalar_field_write(instance, type.plan, 0, field, sizeof(Optional)));
-    MANAGED(xrt_class_scalar_field_write(instance, type.plan, 0, &absent, sizeof(absent)));
+    atomic_store(&good.value.children->references, INT32_MAX);
+    CHECK(xrt_class_field_write(instance, type.plan, 0, &good) == XRT_MANAGED_REFCOUNT);
+    atomic_store(&good.value.children->references, 3);
+    CHECK(present->present == 1 && present->value.children == good.value.children);
+    const Optional same = *present;
+    MANAGED(xrt_class_field_write(instance, type.plan, 0, &same));
+    CHECK(present->present == 1 && present->value.children == good.value.children &&
+        xr_signed_rc_read(&good.value.children->references) == 3);
+    MANAGED(xrt_class_field_write(instance, type.plan, 0, &absent));
     CHECK(!present->present && xr_signed_rc_read(&good.value.children->references) == 2);
     MANAGED(xrt_managed_root_destroy(&root));
     const void *recovered = NULL;
@@ -1843,15 +1822,12 @@ static void class_recursive_array_construction_keeps_exact_owners(void) {
     MANAGED(SLOT_INTO(frame, 3, xrt_class_create(type.ops, &replacement, &slot_out)));
     holder_after = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 3, &holder_after));
-    const XrtValuePlan *field_plan = NULL;
-    const void *rows = NULL;
-    MANAGED(xrt_class_field_borrow(holder_after, type.plan, 0, &field_plan, &rows));
-    CHECK(field_plan && *(XrtManagedHeader *const *)rows == replacement &&
-        xr_signed_rc_read(&original->references) == 2);
-    const XrtClassFieldAccess access = {.instance=holder_after,.plan=type.plan,.index=0};
-    XrtClassArrayBinding edit = {0};
-    REJECT_PROVEN("an Array field binding names a mutable Array field",
-        xrt_class_array_binding(&access, &edit));
+    const ClassField rows = {holder_after, type.plan, 0};
+    CHECK(field_owner(&rows) == replacement && xr_signed_rc_read(&original->references) == 2);
+    XrtManagedHeader *taken = NULL;
+    REJECT_PROVEN("only a mutable field is taken out",
+        (xrt_class_field_take(holder_after, type.plan, 0, &taken), 0));
+    REJECT_PROVEN("only a mutable field is replaced", field_write(&rows, &original));
 
     MANAGED(xrt_managed_root_destroy(&root));
     const void *recovered = NULL;
@@ -2608,9 +2584,7 @@ static void class_array_elements_keep_their_exact_backing(void) {
     CHECK(*(XrtManagedHeader *const *)row == kept);
     xrt_value_drop(optional, &held);
     CHECK(xr_signed_rc_read(&kept->references) == 1);
-    const XrtValuePlan *field = NULL; const void *payload = NULL;
-    MANAGED(xrt_class_field_borrow(kept, type.plan, 0, &field, &payload));
-    CHECK(*(const int64_t *)payload == count);
+    CHECK(*(const int64_t *)xrt_class_field_borrow(kept, type.plan, 0) == count);
     xrt_value_drop(type.plan, &kept);
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final == 1);
@@ -2763,30 +2737,26 @@ static void class_optional_i64_fields_keep_their_inline_layout(void) {
     MANAGED(xrt_managed_slot_borrow(frame, 0, &current));
     CHECK(current == original && owner.audit.allocations == allocations);
 
-    const XrtValuePlan *uid = NULL, *gid = NULL;
-    const void *uid_bytes = NULL, *gid_bytes = NULL;
-    MANAGED(xrt_class_field_borrow(current, type.plan, 0, &uid, &uid_bytes));
-    MANAGED(xrt_class_field_borrow(current, type.plan, 2, &gid, &gid_bytes));
+    const XrtValuePlan *uid = class_field_type(type.plan, 0), *gid = class_field_type(type.plan, 2);
+    const OptionalI64 *uid_bytes = xrt_class_field_borrow(current, type.plan, 0);
+    const OptionalI64 *gid_bytes = xrt_class_field_borrow(current, type.plan, 2);
     OptionalI64 some = {0}, none = {0};
     CHECK(uid == gid);
     MANAGED(xrt_value_copy_empty(uid, uid_bytes, &some));
     MANAGED(xrt_value_copy_empty(gid, gid_bytes, &none));
     OptionalI64 replacement = {1,-29};
-    MANAGED(xrt_class_scalar_field_write(current, type.plan, 0, &replacement, sizeof(replacement)));
-    REJECT_PROVEN("a field write stores a value of the mutable field's size",
-        xrt_class_scalar_field_write(current, type.plan, 2, &replacement, sizeof(replacement)));
+    MANAGED(xrt_class_field_write(current, type.plan, 0, &replacement));
+    REJECT_PROVEN("only a mutable field is replaced",
+        xrt_class_field_write(current, type.plan, 2, &replacement));
     replacement.tag = 2;
-    REJECT_PROVEN("an optional tag is zero or one",
-        xrt_class_scalar_field_write(current, type.plan, 0, &replacement, sizeof(replacement)));
-    CHECK(((const OptionalI64 *)uid_bytes)->tag == 1 && ((const OptionalI64 *)uid_bytes)->payload == -29);
-    MANAGED(xrt_class_scalar_field_write(current, type.plan, 0, uid_bytes, sizeof(replacement)));
-    CHECK(((const OptionalI64 *)uid_bytes)->tag == 1 && ((const OptionalI64 *)uid_bytes)->payload == -29);
-    memset(&replacement, 0xff, sizeof(replacement));
+    REJECT_PROVEN("a field receives a value of its declared type",
+        xrt_class_field_write(current, type.plan, 0, &replacement));
+    REJECT_PROVEN("a field receives a value from outside the field",
+        xrt_class_field_write(current, type.plan, 0, uid_bytes));
+    CHECK(uid_bytes->tag == 1 && uid_bytes->payload == -29);
     replacement.tag = 0;
-    MANAGED(xrt_class_scalar_field_write(current, type.plan, 0, &replacement, sizeof(replacement)));
-    const unsigned char zero[sizeof(OptionalI64)] = {0};
-    CHECK(!memcmp(uid_bytes, zero, sizeof(zero)));
-    CHECK(((const OptionalI64 *)gid_bytes)->tag == 0);
+    MANAGED(xrt_class_field_write(current, type.plan, 0, &replacement));
+    CHECK(uid_bytes->tag == 0 && gid_bytes->tag == 0);
     CHECK(owner.audit.allocations == allocations);
     MANAGED(xrt_managed_root_destroy(&root));
     CHECK(some.tag == 1 && some.payload == 0 && none.tag == 0);

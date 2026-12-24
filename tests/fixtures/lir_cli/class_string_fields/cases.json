@@ -5,10 +5,6 @@
     "stderr": "",
     "c_count": {
       "xrt_native_class_create(&": 2,
-      "xrt_native_class_reference_field_copy(&": 1,
-      "xrt_native_class_optional_reference_copy(&": 1,
-      "xrt_native_class_string_field_copy(&": 1,
-      "xrt_native_class_array_field_copy(&": 2,
       "->status != XRT_STATUS_OK": 0,
       "xrl_pending:": 0
     }

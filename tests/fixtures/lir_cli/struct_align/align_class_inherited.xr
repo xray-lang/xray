@@ -1,0 +1,39 @@
+// A subclass with a more aligned field keeps its inherited fields further from the header.
+struct Wide align(128) {
+    name: string
+    n: i64
+}
+class Base {
+    items: Array<i64>
+    count: i64
+    label: string
+    init() {
+        this.items = [1]
+        this.count = 10
+        this.label = "base"
+    }
+    edit() {
+        this.items.push(2)
+        this.items[0] = 9
+        this.count += 1
+        this.label = this.label + "!"
+    }
+}
+class Child extends Base {
+    wide: Wide
+    init(name: string) {
+        super()
+        this.wide = Wide{name: name, n: 5}
+    }
+}
+fn bump(n: ref i64) { n += 100 }
+var plain = Base()
+var child = Child("kid")
+plain.edit()
+child.edit()
+child.wide.n += 1
+bump(ref child.wide.n)
+bump(ref child.count)
+child.wide.name = child.wide.name + "?"
+print(plain.items, plain.count, plain.label)
+print(child.items, child.count, child.label, child.wide.n, child.wide.name)

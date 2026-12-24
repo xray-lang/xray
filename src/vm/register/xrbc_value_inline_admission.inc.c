@@ -22,101 +22,6 @@ static bool rbc_value_inline_operand(const XrRbcModule *module,const XrRbcValueC
     return xrt_value_image_type_owner_free(row) && row->size<=8 && row->kind<XRT_VALUE_STRING &&
         rbc_value_scalar(code,function,value,XR_RBC_BITS);
 }
-static bool rbc_writable_class_scalar(const XrtValueImage *image, const XrtValueImageType *type) {
-    return xrt_class_scalar_field_supported(type->kind) || type->kind == XRT_VALUE_MAP_STRING_STRING ||
-        (type->kind == XRT_VALUE_FUNCTION && !(type->flags & XRT_VALUE_C_ABI)) ||
-        (type->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
-            xrt_value_image_json_scalar_map_shape(image, (uint32_t)(type - image->types))) ||
-        (type->kind == XRT_VALUE_SUM && xrt_value_image_json_scalar_shape(image, (uint32_t)(type - image->types))) ||
-        (type->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(type) && !type->field_count &&
-            !type->sum_tag && type->sum_payload == type->sum_tag_size &&
-            xrt_payloadless_sum_layout(type->variant_count, type->sum_tag_size, type->size, type->alignment)) ||
-        xrt_value_image_class_optional_enum(image, type) ||
-        (type->kind==XRT_VALUE_NULLABLE && xrt_value_image_type_owner_free(type) && type->nullable_element &&
-            type->nullable_element<=image->type_count &&
-            image->types[type->nullable_element-1].kind==XRT_VALUE_I64);
-}
-static bool rbc_record_callback_enum(const XrtValueImage *image, uint32_t type) {
-    const XrtValueImageType *row = &image->types[type - 1];
-    if (row->kind != XRT_VALUE_SUM || !row->dynamic_owners || row->owned_count ||
-        !image->variants || row->first_variant > image->variant_count ||
-        row->variant_count > image->variant_count - row->first_variant ||
-        !image->slots || row->first_field > image->slot_count ||
-        row->field_count > image->slot_count - row->first_field) return false;
-    bool callback = false;
-    uint32_t next = 0;
-    for (uint32_t i = 0; i < row->variant_count; ++i) {
-        const XrtValueImageVariant *arm = &image->variants[row->first_variant + i];
-        if (arm->first_field != next || arm->field_count > row->field_count - next) return false;
-        for (uint32_t n = 0; n < arm->field_count; ++n) {
-            uint32_t child = image->slots[row->first_field + next++].type;
-            if (!child || child >= type) return false;
-            const XrtValueImageType *field = &image->types[child - 1];
-            if (field->kind != XRT_VALUE_FUNCTION) continue;
-            if (arm->field_count != 1 || (field->flags & (XRT_VALUE_SENDABLE | XRT_VALUE_C_ABI)) !=
-                XRT_VALUE_SENDABLE) return false;
-            callback = true;
-        }
-    }
-    return callback && next == row->field_count;
-}
-static bool rbc_class_record_array(const XrtValueImage *image, const XrtValueImageType *member) {
-    if (member->kind != XRT_VALUE_ARRAY_INLINE || !member->element || member->element > image->type_count) return false;
-    const XrtValueImageType *row = &image->types[member->element - 1];
-    if (row->kind != XRT_VALUE_RECORD || row->first_field > image->slot_count ||
-        row->field_count > image->slot_count - row->first_field || (row->field_count && !image->slots)) return false;
-    for (uint32_t i = 0; i < row->field_count; ++i) {
-        uint32_t type = image->slots[row->first_field + i].type;
-        if (!type || type >= member->element ||
-            (!xrt_value_array_sum_field(image->types[type - 1].kind) && !rbc_record_callback_enum(image, type))) return false;
-    }
-    return true;
-}
-static bool rbc_class_inline_array(const XrtValueImage *image, const XrtValueImageType *member) {
-    if (member->kind != XRT_VALUE_ARRAY_INLINE || !member->element || member->element > image->type_count)
-        return false;
-    const XrtValueImageType *element = &image->types[member->element - 1];
-    return (element->kind == XRT_VALUE_CLASS && !element->class_storage) || rbc_class_record_array(image, member) ||
-        (xrt_value_image_recursive_array_pair(image, (uint32_t)(member - image->types)) &&
-            xrt_value_image_array_sum_shape(image, member->element - 1)) ||
-        (element->kind == XRT_VALUE_ARRAY_STRING && xrt_value_image_nested_array_element(image, member->element - 1));
-}
-
-static bool rbc_writable_class_array(XrtValueKind kind) {
-    return kind==XRT_VALUE_ARRAY_I64 || kind==XRT_VALUE_ARRAY_U8 ||
-        kind==XRT_VALUE_ARRAY_F64 || kind==XRT_VALUE_ARRAY_STRING;
-}
-static bool rbc_writable_class_string(const XrtValueImage *image, const XrtValueImageType *type) {
-    if (!image->owned_offsets) return false;
-    if (type->kind==XRT_VALUE_NULLABLE) {
-        const size_t payload=offsetof(XrtHostNullableOwner, owner);
-        if (!type->nullable_element || type->nullable_element>image->type_count ||
-            type->size!=sizeof(XrtHostNullableOwner) || type->alignment!=_Alignof(XrtHostNullableOwner) ||
-            type->nullable_tag!=offsetof(XrtHostNullableOwner, present) || type->nullable_payload!=payload ||
-            type->owned_count!=1 || type->first_owned>=image->owned_count ||
-            image->owned_offsets[type->first_owned]!=payload) return false;
-        type=&image->types[type->nullable_element-1];
-    }
-    return type->kind==XRT_VALUE_STRING && type->size==sizeof(XrtManagedHeader *) &&
-        type->alignment==_Alignof(XrtManagedHeader *) && type->owned_count==1 &&
-        type->first_owned<image->owned_count && !image->owned_offsets[type->first_owned];
-}
-static bool rbc_optional_class_field(const XrtValueImage *image, uint32_t id) {
-    const XrtValueImageType *member = &image->types[id - 1];
-    uint32_t child = member->nullable_element;
-    return member->kind == XRT_VALUE_NULLABLE && child && child < id &&
-        xrt_value_image_ordinary_class(image, child) && !(image->types[child - 1].flags & XRT_VALUE_TASK_LOCAL_KEY);
-}
-static bool rbc_class_string_operand(const XrRbcModule *module, const XrRbcValueCode *code,
-    uint32_t value, uint32_t type, XrtValueKind kind, bool destination) {
-    const XrLirValueHome *home=rbc_value_home(code,value);
-    if (!home || home->type!=type) return false;
-    if (kind==XRT_VALUE_STRING)
-        return destination ? rbc_value_string_destination(module,code,value) :
-            rbc_value_string_borrow_operand(module,code,value);
-    return destination ? rbc_value_host_nullable_backing(module,code,value,XRT_VALUE_STRING) :
-        rbc_value_inline(module,code,value,false);
-}
 /* SUM_NEW of a value whose owners its tag selects moves each owner operand
  * into its payload, so the operand owns its value in this frame: in its own
  * row, or in owner slots it can give up. */
@@ -217,73 +122,10 @@ static bool rbc_field_ref_leaf(const XrRbcModule *module, const XrRbcFunction *b
     return true;
 }
 
-/* A called leaf is checked once, even when many instructions borrow fields
- * into the same function. Receiver/target signatures are still checked per call. */
-static XrRbcStatus rbc_field_ref_targets_valid(const XrRbcModule *module) {
-    if (!xr_rbc_module_code_owner(module)) return XR_RBC_OK;
-    uint8_t *seen = NULL;
-    XrRbcStatus status = XR_RBC_OK;
-    for (size_t f = 0; f < module->function_count && status == XR_RBC_OK; ++f) {
-        const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
-        if (!code) continue;
-        if (code->access_count && !code->accesses) { status = XR_RBC_INVALID; break; }
-        for (size_t n = 0; n < code->access_count; ++n) {
-            const XrRbcValueAccess *access = &code->accesses[n];
-            if (access->operation != XR_RBC_VALUE_CLASS_I64_REF_CALL) continue;
-            if (access->index >= module->function_count) { status = XR_RBC_INVALID; break; }
-            if (!seen && !(seen = xr_calloc(module->function_count, 1))) { status = XR_RBC_OUT_OF_MEMORY; break; }
-            if (seen[access->index]) continue;
-            seen[access->index] = 1;
-            const XrRbcValueCode *target = xr_rbc_module_value_code(module, access->index);
-            if (!target || !rbc_field_ref_leaf(module, &module->functions[access->index], target)) {
-                status = XR_RBC_INVALID;
-                break;
-            }
-        }
-    }
-    xr_free(seen);
-    return status;
-}
-
-static bool rbc_class_i64_ref_call_valid(const XrRbcModule *module, const XrRbcValueCode *code,
-    const XrRbcFunction *function, XrRbcValueAccess access) {
-    if (!xr_rbc_module_code_owner(module) || access.index >= module->function_count ||
-        access.other || access.count || access.window || !rbc_value_inline(module, code, access.source, false)) return false;
-    const XrtValueImage *image = xr_rbc_module_value_image(module);
-    const XrLirValueHome *home = rbc_value_home(code, access.source);
-    const XrtValueImageType *class_type = &image->types[home->type - 1];
-    if (class_type->kind != XRT_VALUE_CLASS || class_type->class_storage || !class_type->element ||
-        class_type->element >= home->type) return false;
-    const XrtValueImageType *row = &image->types[class_type->element - 1];
-    if (row->kind != XRT_VALUE_RECORD || access.first >= row->field_count || !image->slots ||
-        row->first_field > image->slot_count || row->field_count > image->slot_count - row->first_field) return false;
-    const XrtValueImageSlot *field = &image->slots[row->first_field + access.first];
-    if (!(field->flags & XRT_VALUE_FIELD_MUTABLE) || !field->type || field->type > image->type_count ||
-        image->types[field->type - 1].kind != XRT_VALUE_I64) return false;
-    const XrRbcFunction *target = &module->functions[access.index];
-    const XrRbcValueCode *callee = xr_rbc_module_value_code(module, access.index);
-    if (!callee || !callee->homes) return false;
-    uint32_t result = callee->homes->result_type;
-    if (target->unit_result) {
-        if (access.result || !result || result > image->type_count || image->types[result - 1].kind != XRT_VALUE_UNIT)
-            return false;
-    } else if (result != field->type || !rbc_value_scalar(code, function, access.result, XR_RBC_BITS)) return false;
-    return target->result_kind == XR_RBC_BITS && !target->bool_result &&
-        !target->aggregate_result_type && !target->generator_element &&
-        !target->capture_count && !target->state_capture && !callee->error_type &&
-        callee->parameter_count == 1 && target->parameter_count == 1 &&
-        callee->parameters && rbc_value_i64_ref(module, callee, callee->parameters[0]);
-}
-
 static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess a) {
     bool class_new=a.operation==XR_RBC_VALUE_CLASS_NEW, class_field=a.operation==XR_RBC_VALUE_CLASS_FIELD;
-    bool class_push=a.operation==XR_RBC_VALUE_CLASS_ARRAY_PUSH, class_write=a.operation==XR_RBC_VALUE_CLASS_ARRAY_WRITE;
-    bool class_repeat=a.operation==XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
-    bool class_set = a.operation == XR_RBC_VALUE_CLASS_ARRAY_SET;
-    bool shift = a.operation == XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64;
-    bool clear = a.operation == XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
-    bool scalar_write=a.operation==XR_RBC_VALUE_CLASS_SCALAR_WRITE, string_write=a.operation==XR_RBC_VALUE_CLASS_STRING_WRITE;
+    bool class_take = a.operation == XR_RBC_VALUE_CLASS_TAKE, class_write = a.operation == XR_RBC_VALUE_CLASS_WRITE;
     bool sum_new=a.operation==XR_RBC_VALUE_SUM_NEW, sum_tag=a.operation==XR_RBC_VALUE_SUM_TAG;
     bool sum_take=a.operation==XR_RBC_VALUE_SUM_TAKE;
     bool sum_get=a.operation==XR_RBC_VALUE_SUM_GET || sum_take, sum_widen=a.operation==XR_RBC_VALUE_SUM_WIDEN;
@@ -364,57 +206,11 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             return rbc_value_field_borrow(module,code,function,a.result,a.source,field);
         return rbc_value_inline_operand(module,code,function,a.result,field,true);
     }
-    if (class_new || class_field || class_push || class_repeat || class_set || class_write || scalar_write || string_write || clear || shift) {
+    if (class_new || class_field || class_take || class_write) {
         if (!xr_rbc_module_code_owner(module) || type->kind!=XRT_VALUE_CLASS ||
             type->class_storage || !type->element || type->element>=home->type) return false;
         type=&image->types[type->element-1];
         if (type->kind!=XRT_VALUE_RECORD) return false;
-    }
-    if (class_push || class_repeat || class_set || class_write || scalar_write || string_write || clear || shift) {
-        if ((!shift && a.result) || (!class_repeat && !class_set && (a.first || a.count)) || a.index>=type->field_count || !image->slots ||
-            type->first_field>image->slot_count || type->field_count>image->slot_count-type->first_field) return false;
-        const XrtValueImageSlot *field=&image->slots[type->first_field+a.index];
-        if (field->flags!=XRT_VALUE_FIELD_MUTABLE || !field->type || field->type>image->type_count) return false;
-        const XrtValueImageType *member=&image->types[field->type-1];
-        if (clear) return !a.other && !a.window && rbc_optional_class_field(image, field->type) &&
-            !(image->types[home->type - 1].flags & XRT_VALUE_TASK_LOCAL_KEY);
-        if (scalar_write) return !a.window && rbc_writable_class_scalar(image,member) &&
-            rbc_value_inline_operand(module,code,function,a.other,field->type,false);
-        if (string_write) return !a.window && rbc_writable_class_string(image,member) &&
-            rbc_class_string_operand(module,code,a.other,field->type,member->kind,false);
-        bool inline_array = (class_push && rbc_class_inline_array(image, member)) ||
-            (class_set && member->element < field->type && rbc_class_record_array(image, member));
-        bool replace_class_array = class_write && member->kind == XRT_VALUE_ARRAY_INLINE &&
-            member->element && member->element < field->type &&
-            (xrt_value_image_ordinary_class(image, member->element) || rbc_class_record_array(image, member));
-        if (!inline_array && !replace_class_array && !rbc_writable_class_array(member->kind)) return false;
-        if (class_write) return !a.window && rbc_value_inline_operand(module,code,function,a.other,field->type,false);
-        if (a.window) return false;
-        if (class_repeat) {
-            if (member->kind!=XRT_VALUE_ARRAY_U8 || a.count!=1 || a.first>=code->argument_count || !code->arguments)
-                return false;
-            uint32_t count=code->arguments[a.first];
-            return rbc_value_scalar(code,function,a.other,XR_RBC_BITS) &&
-                rbc_value_scalar(code,function,count,XR_RBC_BITS);
-        }
-        if (class_set) {
-            if ((!inline_array && member->kind != XRT_VALUE_ARRAY_I64 && member->kind != XRT_VALUE_ARRAY_F64 &&
-                member->kind != XRT_VALUE_ARRAY_STRING) ||
-                a.count != 1 || !code->arguments ||
-                a.first >= code->argument_count ||
-                !rbc_value_scalar(code, function, code->arguments[a.first], XR_RBC_BITS)) return false;
-            if (inline_array) return rbc_value_inline_operand(module, code, function, a.other, member->element, false);
-            return member->kind == XRT_VALUE_ARRAY_STRING ? rbc_value_string_borrow_operand(module, code, a.other) :
-                rbc_value_scalar(code, function, a.other, XR_RBC_BITS);
-        }
-        if (shift) return member->kind == XRT_VALUE_ARRAY_I64 && !a.other &&
-            rbc_value_optional_scalar(module, code, function, a.result, XRT_VALUE_I64, XR_POD_I64);
-        if (inline_array) return rbc_value_inline_operand(module, code, function, a.other, member->element, false);
-        /* A whole byte Array pushed onto a byte Array appends its bytes. */
-        if (member->kind==XRT_VALUE_ARRAY_U8 && rbc_value_array(module,code,a.other,false))
-            return rbc_value_kind(module,code,a.other)==XRT_VALUE_ARRAY_U8;
-        return member->kind==XRT_VALUE_ARRAY_STRING ? rbc_value_string_borrow_operand(module,code,a.other) :
-            rbc_value_scalar(code,function,a.other,XR_RBC_BITS);
     }
     if (class_new || a.operation==XR_RBC_VALUE_RECORD_NEW) {
         if (a.source || a.other || a.window || !xrt_value_kind_has_fields(type->kind) || a.count!=type->field_count ||
@@ -425,25 +221,19 @@ static bool rbc_value_inline_access_valid(const XrRbcModule *module,const XrRbcV
             if (!rbc_value_inline_operand(module,code,function,code->arguments[a.first+p],image->slots[type->first_field+p].type,false)) return false;
         return true;
     }
-    if (class_field || a.operation==XR_RBC_VALUE_RECORD_FIELD) {
-        if (a.other || !xrt_value_kind_has_fields(type->kind) || a.index>=type->field_count || !image->slots ||
+    if (class_field || class_take || class_write || a.operation==XR_RBC_VALUE_RECORD_FIELD) {
+        if (!xrt_value_kind_has_fields(type->kind) || a.index>=type->field_count || !image->slots ||
             type->first_field>image->slot_count || type->field_count>image->slot_count-type->first_field) return false;
         const XrtValueImageSlot *field=&image->slots[type->first_field+a.index];
-        if (class_field && (field->flags & XRT_VALUE_FIELD_MUTABLE)) {
-            if (field->flags!=XRT_VALUE_FIELD_MUTABLE || !field->type || field->type>image->type_count) return false;
-            const XrtValueImageType *member=&image->types[field->type-1];
-            if (rbc_optional_class_field(image, field->type)) {
-                const XrLirValueHome *dst = rbc_value_home(code, a.result);
-                return dst && dst->type == field->type && rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_CLASS);
-            }
-            if (rbc_writable_class_string(image,member))
-                return rbc_class_string_operand(module,code,a.result,field->type,member->kind,true);
-            bool reference = member->kind == XRT_VALUE_CLASS && !member->class_storage &&
-                !(member->flags & XRT_VALUE_TASK_LOCAL_KEY);
-            if (!reference && !rbc_writable_class_array(member->kind) && !rbc_class_inline_array(image, member) &&
-                !rbc_writable_class_scalar(image,member)) return false;
-        }
-        return rbc_value_inline_operand(module,code,function,a.result,field->type,true);
+        if (!field->type || field->type > image->type_count) return false;
+        const bool string = image->types[field->type - 1].kind == XRT_VALUE_STRING;
+        if ((class_take || class_write) && field->flags != XRT_VALUE_FIELD_MUTABLE) return false;
+        if (class_write) return !a.result && (string ? rbc_value_string_borrow_operand(module, code, a.other) :
+            rbc_value_inline_operand(module, code, function, a.other, field->type, false));
+        if (a.other || (class_take && xrt_value_image_type_owner_free(&image->types[field->type - 1]))) return false;
+        return string && !xrt_value_image_type_owner_free(&image->types[field->type - 1]) && a.operation != XR_RBC_VALUE_RECORD_FIELD ?
+            rbc_value_string_destination(module, code, a.result) :
+            rbc_value_inline_operand(module,code,function,a.result,field->type,true);
     }
     if (type->kind!=XRT_VALUE_NULLABLE || !type->nullable_element || type->nullable_element>=home->type ||
         type->nullable_tag>=type->size || type->nullable_payload>type->size) return false;

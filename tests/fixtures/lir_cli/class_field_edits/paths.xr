@@ -1,0 +1,44 @@
+// A path through objects, structs and rows edits only what it names.
+struct Row {
+    name: string
+    cells: Array<i64>
+}
+struct Page {
+    title: string
+    rows: Array<Row>
+}
+class Leaf {
+    page: Page
+    total: i64
+    init(title: string) {
+        this.page = Page{title: title, rows: [Row{name: "r0", cells: [0]}, Row{name: "r1", cells: [1, 2]}]}
+        this.total = 0
+    }
+}
+class Tree {
+    left: Leaf
+    leaves: Array<Leaf>
+    init() {
+        this.left = Leaf("left")
+        this.leaves = [Leaf("a"), Leaf("b")]
+    }
+    grow(at: i64) {
+        this.leaves[at].page.rows[1].cells.push(at + 10)
+        this.leaves[at].total += 1
+    }
+}
+fn push(cells: ref Array<i64>, value: i64) { cells.push(value) }
+
+const tree = Tree()
+const kept = tree.left.page
+const row = tree.leaves[1].page.rows[1]
+tree.left.page.rows[0].cells.push(5)
+tree.left.page.rows[0].name = tree.left.page.title + "0"
+const left = tree.left
+push(ref left.page.rows[1].cells, 6)
+tree.grow(1)
+tree.grow(1)
+tree.leaves[0].page.title = "z"
+print(tree.left.page.rows[0].name, tree.left.page.rows[0].cells, tree.left.page.rows[1].cells)
+print(tree.leaves[1].page.rows[1].cells, tree.leaves[1].total, tree.leaves[0].page.title, tree.leaves[0].total)
+print(kept.rows[0].name, kept.rows[0].cells, kept.rows[1].cells, row.cells)

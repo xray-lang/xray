@@ -1,0 +1,28 @@
+// The value of an edit is computed before the field is taken out.
+class Bag {
+    items: Array<i64>
+    names: Array<string>
+    text: string
+    init() {
+        this.items = [3, 4]
+        this.names = ["a", "b"]
+        this.text = "t"
+    }
+    size() -> i64 { return len(this.items) }
+    grown() -> i64 {
+        this.items.push(100)
+        return len(this.items)
+    }
+    last() -> string { return this.names[len(this.names) - 1] }
+}
+const bag = Bag()
+bag.items.push(bag.size() + bag.items[0])
+bag.items[bag.size() - 1] = bag.items[0] + bag.items[1]
+bag.items[0] = bag.grown()
+bag.names[0] = bag.names[1] + bag.last()
+bag.names.push(bag.last())
+bag.text = bag.text + bag.text
+bag.text += bag.text
+bag.items = bag.items
+bag.names = bag.names
+print(bag.items, bag.names, bag.text)

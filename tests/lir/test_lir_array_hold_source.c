@@ -664,8 +664,10 @@ static void text_updates_in_place(void) {
     char *formal = function_text(&printed, "formal"), *field = function_text(&printed, "field"),
         *changed = function_text(&printed, "changed");
     CHECK(!strstr(formal, "string_concat"));
-    CHECK(occurrences(field, "string_held_append") == 1 && occurrences(field, "class_string_write") == 2);
-    CHECK(strstr(changed, "string_concat") && !strstr(changed, "string_held_append") && occurrences(changed, "class_string_write") == 1);
+    CHECK(occurrences(field, "class_take") == 1 && occurrences(field, "string_held_append") == 1 &&
+        occurrences(field, "class_write") == 1 && !strstr(field, "class_field"));
+    CHECK(strstr(changed, "string_concat") && !strstr(changed, "string_held_append") &&
+        !strstr(changed, "class_take") && occurrences(changed, "class_write") == 1);
     free(formal); free(field); free(changed); free(printed.bytes);
 }
 

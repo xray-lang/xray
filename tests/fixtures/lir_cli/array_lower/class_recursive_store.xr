@@ -1,0 +1,21 @@
+enum Node { Leaf, Branch { children: Array<Node> } }
+class Tree {
+    root: Node
+    init(node: Node) { this.root = node }
+}
+
+fn leaves(node: Node) -> i64 {
+    return match (node) {
+        Node.Leaf => 1,
+        Node.Branch { children } => {
+            var total = 0
+            for (child in children) { total += leaves(child) }
+            total
+        }
+    }
+}
+const tree = Tree(Node.Leaf)
+const before = tree.root
+tree.root = Node.Branch { children: [Node.Leaf, tree.root] }
+tree.root = Node.Branch { children: [tree.root, tree.root, Node.Leaf] }
+print(leaves(before), leaves(tree.root))

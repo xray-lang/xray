@@ -85,36 +85,59 @@ static XrLirType try_error_type(XrLirModule *m,const char *name) {
     return type;
 }
 
-static void nullable_class_field_clear_shape(void) {
-    for (unsigned index = 0; index < 5; ++index) {
+/* A take moves an owner out of a mutable field and a write puts a value of the
+ * field's own type back. A field without an owner is read, never taken. */
+static void class_field_access_shape(void) {
+    enum { ITEM, FIXED, CHILD, COUNT, FIELDS };
+    static const struct {
+        XrLirOp op;
+        uint32_t field, value;
+        bool valid;
+    } cases[] = {
+        {XR_LIR_CLASS_FIELD, ITEM, ITEM, true}, {XR_LIR_CLASS_FIELD, FIXED, ITEM, true},
+        {XR_LIR_CLASS_FIELD, COUNT, COUNT, true}, {XR_LIR_CLASS_FIELD, FIELDS, ITEM, false},
+        {XR_LIR_CLASS_TAKE, ITEM, ITEM, true}, {XR_LIR_CLASS_TAKE, CHILD, CHILD, true},
+        {XR_LIR_CLASS_TAKE, FIXED, ITEM, false}, {XR_LIR_CLASS_TAKE, COUNT, COUNT, false},
+        {XR_LIR_CLASS_TAKE, ITEM, CHILD, false}, {XR_LIR_CLASS_TAKE, FIELDS, ITEM, false},
+        {XR_LIR_CLASS_WRITE, ITEM, ITEM, true}, {XR_LIR_CLASS_WRITE, CHILD, CHILD, true},
+        {XR_LIR_CLASS_WRITE, COUNT, COUNT, true}, {XR_LIR_CLASS_WRITE, FIXED, ITEM, false},
+        {XR_LIR_CLASS_WRITE, ITEM, CHILD, false}, {XR_LIR_CLASS_WRITE, FIELDS, ITEM, false},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         const XrLirRecordIdentity item = {.module="fixture",.module_length=7,.name="Item",.name_length=4};
         const XrLirRecordIdentity row = {.module="fixture",.module_length=7,.name="Holder",.name_length=6};
-        XrLirType child = 0, optional = 0, text = 0, holder = 0;
+        XrLirType child = 0, optional = 0, holder = 0;
         OK(xr_lir_internal_named_class_type(m, &item, NULL, 0, 0, &child));
         OK(xr_lir_nullable_type(m, child, &optional));
-        OK(xr_lir_nullable_type(m, XR_LIR_STRING, &text));
-        const XrLirRecordField fields[] = {
+        const XrLirRecordField fields[FIELDS] = {
             {.name="item",.name_length=4,.type=optional,.flags=XR_LIR_RECORD_MUTABLE},
             {.name="fixed",.name_length=5,.type=optional},
             {.name="child",.name_length=5,.type=child,.flags=XR_LIR_RECORD_MUTABLE},
-            {.name="text",.name_length=4,.type=text,.flags=XR_LIR_RECORD_MUTABLE},
+            {.name="count",.name_length=5,.type=XR_LIR_I64,.flags=XR_LIR_RECORD_MUTABLE},
         };
-        OK(xr_lir_internal_named_class_type(m, &row, fields, 4, 0, &holder));
-        XrLirFunction f = test_function(m, "clear", &holder, 1, XR_LIR_I64);
+        OK(xr_lir_internal_named_class_type(m, &row, fields, FIELDS, 0, &holder));
+        const XrLirType type = fields[cases[i].value].type, parameters[] = {holder, type};
+        XrLirFunction f = test_function(m, "access", parameters, 2, XR_LIR_I64);
         XrLirBlock block = test_block(m, f, NULL, 0);
         OK(xr_lir_set_entry(m, f, block));
-        XrLirValue receiver = {0};
-        OK(xr_lir_function_parameter(m, f, 0, &receiver));
-        const XrLirInstruction op = {.op=XR_LIR_CLASS_REFERENCE_CLEAR,.type=XR_LIR_UNIT,
-            .operands=&receiver,.operand_count=1,.bits=index};
-        XrLirStatus status = xr_lir_emit_effect(m, block, &op);
+        XrLirValue operands[2] = {{0}}, result = {0};
+        OK(xr_lir_function_parameter(m, f, 0, &operands[0]));
+        OK(xr_lir_function_parameter(m, f, 1, &operands[1]));
+        const bool write = cases[i].op == XR_LIR_CLASS_WRITE;
+        const XrLirInstruction op = {.op=cases[i].op,.type=write ? XR_LIR_UNIT : type,
+            .operands=operands,.operand_count=write ? 2 : 1,.bits=cases[i].field};
+        XrLirStatus status = write ? xr_lir_emit_effect(m, block, &op) : xr_lir_emit_value(m, block, &op, &result);
+        if (status == XR_LIR_OK && result.id && xr_lir_block_owner_type(m, type))
+            status = xr_lir_emit_effect(m, block, &(XrLirInstruction){.op=XR_LIR_VALUE_DROP,
+                .type=XR_LIR_UNIT,.operands=&result,.operand_count=1});
         if (status == XR_LIR_OK) {
             test_return(m, block, test_constant(m, block, XR_LIR_I64, 1));
             status = xr_lir_verify(m, NULL);
         }
-        CHECK(status == (index ? XR_LIR_VERIFY_ERROR : XR_LIR_OK));
+        if (status != (cases[i].valid ? XR_LIR_OK : XR_LIR_VERIFY_ERROR)) fprintf(stderr, "field access %zu\n", i);
+        CHECK(status == (cases[i].valid ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
         xr_lir_module_destroy(m);
     }
 }
@@ -3183,7 +3206,7 @@ int main(void) {
     foreign_handles();
     verifier_rejections();
     typed_error_cannot_be_erased();
-    nullable_class_field_clear_shape();
+    class_field_access_shape();
     task_observation_preserves_nominal_error();
     invoke_rejects_forged_error();
     invoke_error_landing_is_ordinary_code();

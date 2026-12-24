@@ -447,6 +447,9 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         return !a.result && a.count==2 && kind==XRT_VALUE_ARRAY_U8 &&
             rbc_value_binding_valid(module,code,function,args[0]) &&
             rbc_value_kind(module,code,args[1])==XRT_VALUE_ARRAY_U8 && rbc_value_array(module,code,args[1],false);
+    if (a.index==XR_LIR_ARRAY_OP_REPEAT_BYTES)
+        return !a.result && a.count==3 && kind==XRT_VALUE_ARRAY_U8 && rbc_value_binding_valid(module,code,function,args[0]) &&
+            rbc_value_scalar(code,function,args[1],XR_RBC_BITS) && rbc_value_scalar(code,function,args[2],XR_RBC_BITS);
     if (create) {
         if (!rbc_value_array(module,code,a.result,true)) return false;
         if (a.index==XR_LIR_ARRAY_OP_COPY_STRING_BYTES)
@@ -459,10 +462,6 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         return true;
     }
     if (!a.count || !rbc_value_array(module,code,args[0],false)) return false;
-    if (a.index==XR_LIR_ARRAY_OP_REPEAT_BYTES)
-        return a.count==3 && kind==XRT_VALUE_ARRAY_U8 &&
-            rbc_value_scalar(code,function,args[1],XR_RBC_BITS) && rbc_value_scalar(code,function,args[2],XR_RBC_BITS) &&
-            rbc_value_kind(module,code,a.result)==kind && rbc_value_array(module,code,a.result,true);
     if (a.index==XR_LIR_ARRAY_OP_LEN || a.index==XR_LIR_ARRAY_OP_CAPACITY)
         return a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
     if (a.index==XR_LIR_ARRAY_OP_DISPLAY) return a.count==1 && rbc_value_string(module,code,a.result,true);

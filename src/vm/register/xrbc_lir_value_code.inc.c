@@ -639,11 +639,6 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_PROTECTED_I64_CALL;
         access.index = rbc_lir_callable_ordinal(c, rbc_lir_value_type(c, i->operands[0])) + 1;
         break;
-    case XR_LIR_CLASS_I64_REF_CALL:
-        access.operation = XR_RBC_VALUE_CLASS_I64_REF_CALL;
-        access.index = c->functions[i->callee - 1] - 1;
-        access.first = (uint32_t)i->bits;
-        break;
     case XR_LIR_FUNCTION_REF: case XR_LIR_FUNCTION_WEAKEN: case XR_LIR_CALL_INDIRECT:
         if (!rbc_lir_function_access(c,i,&access)) return false;
         *handled=true;
@@ -1047,36 +1042,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.count = variant_count;
         break;
     }
-    case XR_LIR_RECORD_FIELD: case XR_LIR_CLASS_FIELD:
-        access.operation=i->op==XR_LIR_CLASS_FIELD ? XR_RBC_VALUE_CLASS_FIELD : XR_RBC_VALUE_RECORD_FIELD;
-        access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_SCALAR_WRITE:
-        access.operation=XR_RBC_VALUE_CLASS_SCALAR_WRITE;
-        access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_REFERENCE_CLEAR:
-        access.operation=XR_RBC_VALUE_CLASS_REFERENCE_CLEAR;
-        access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_STRING_WRITE:
-        access.operation=XR_RBC_VALUE_CLASS_STRING_WRITE;
-        access.index=(uint32_t)i->bits; break;
-    case XR_LIR_CLASS_ARRAY_SHIFT_I64:
-        access.operation = XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64;
+    case XR_LIR_RECORD_FIELD: case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE:
+        access.operation = i->op == XR_LIR_RECORD_FIELD ? XR_RBC_VALUE_RECORD_FIELD :
+            i->op == XR_LIR_CLASS_FIELD ? XR_RBC_VALUE_CLASS_FIELD :
+            i->op == XR_LIR_CLASS_TAKE ? XR_RBC_VALUE_CLASS_TAKE : XR_RBC_VALUE_CLASS_WRITE;
         access.index = (uint32_t)i->bits;
-        break;
-    case XR_LIR_CLASS_ARRAY_WRITE: case XR_LIR_CLASS_ARRAY_PUSH:
-    case XR_LIR_CLASS_ARRAY_REPEAT_BYTES: case XR_LIR_CLASS_ARRAY_SET:
-        access.operation=i->op==XR_LIR_CLASS_ARRAY_WRITE ? XR_RBC_VALUE_CLASS_ARRAY_WRITE :
-            i->op==XR_LIR_CLASS_ARRAY_PUSH ? XR_RBC_VALUE_CLASS_ARRAY_PUSH :
-            i->op==XR_LIR_CLASS_ARRAY_SET ? XR_RBC_VALUE_CLASS_ARRAY_SET : XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES;
-        access.index=(uint32_t)i->bits;
-        if (i->op==XR_LIR_CLASS_ARRAY_SET) {
-            access.other = i->operands[2];
-            access.count = 1;
-            if (!rbc_lir_value_arguments(c, &i->operands[1], access.count, &access.first)) return false;
-        } else if (i->op==XR_LIR_CLASS_ARRAY_REPEAT_BYTES) {
-            access.count=1;
-            if (!rbc_lir_value_arguments(c,i->operands+2,1,&access.first)) return false;
-        }
         break;
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP: {

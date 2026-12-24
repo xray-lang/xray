@@ -8,6 +8,8 @@ class MutableRates {
 
 fn verify() {
     const item = read<MutableRates>("{\"rates\":{\"first\":0.25}}")
-    print(item.value.rates["first"])
+    const holder = item.value
+    holder.rates["second"] = 0.5
+    print(item.value.rates["first"], item.value.rates["second"], len(item.value.rates))
 }
 verify()

@@ -54,7 +54,7 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_DIRECT_RESULT_TARGET = 131072u,
     LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u,
     LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
-    LIR_C_OWNER_RETURN = 67108864u, LIR_C_UNIT_FIELD_TARGET = 134217728u };
+    LIR_C_OWNER_RETURN = 67108864u };
 
 /* What a literal is used as; one literal can be both. */
 enum { C_LITERAL_BYTES = 1, C_LITERAL_ERROR_METADATA = 2 };
@@ -135,6 +135,7 @@ typedef struct LirC {
     uint32_t leave_edge;
     bool pending_return;
     bool json_host_result;
+    bool padded_class_rows; /* some class keeps its field row beyond the end of the header */
     bool program_arguments; /* main records its arguments for the host functions it calls */
     XrLirStateLayout state_layout;
     XrtBillingOwner *value_billing;
@@ -881,10 +882,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     }
     if (xr_lir_range_point(c->request->module, v)) return;
     if (c_record_point(v)) {
-        if (v->op == XR_LIR_CLASS_I64_REF_CALL) {
-            c_visit(c, v->callee);
-            if (v->type == XR_LIR_UNIT) c->seen[v->callee - 1] |= LIR_C_UNIT_FIELD_TARGET;
-        } else if (xr_lir_internal_suspends(v)) {
+        if (xr_lir_internal_suspends(v)) {
             c->tasks = true;
             c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
         }
@@ -3615,9 +3613,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c, "#include \"xray_native_values.h\"\n");
     else if (c->value_types) c_text(c, "typedef struct XrtManagedHeader XrtManagedHeader;\n");
     if (c->value_types) c_text(c, "#include \"xray_native_value_image.h\"\n\n");
-    if (c->inline_values)
-        c_text(c, "XRAY_API XrtManagedHeader *xrt_native_class_reference_field_copy(const XrtNativeClassField *, "
-                  "uint32_t);\n");
     if (c->state || c->i64_refs) c_text(c, "#include \"xray_native_state.h\"\n\n");
     if (c->i64_refs)
         c_text(c,"typedef XrtNativeI64Ref XrlI64Ref;\n");
@@ -3674,13 +3669,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
         }
         c_signature(c, false);
         uint32_t roles = c->seen[c->function.id - 1];
-        /* The borrow guard takes an i64-returning function pointer. Keep the
-         * leaf's void signature intact and discard the adapter result at the call. */
-        if (roles & LIR_C_UNIT_FIELD_TARGET) {
-            c_format(c, "static int64_t xrl_field_unit%" PRIu32 "(XrlI64Ref field) { ", c->function.id);
-            c_function_name(c, c->function.id);
-            c_text(c, "(field); return 0; }\n");
-        }
         if (roles & LIR_C_TASK_WORKER) c_task_worker(c, false);
         if (roles & LIR_C_STEP_WORKER) c_task_worker(c, true);
         if ((roles & LIR_C_TASK_BODY) && !(roles & LIR_C_TASK_SPLIT) && c_step_restores(c)) c_step_restore(c, "xrl_f");

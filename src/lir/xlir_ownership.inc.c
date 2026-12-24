@@ -377,19 +377,6 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                 } else if (v->result && xr_lir_block_owner_type(m,v->type) &&
                     !xr_lir_internal_unowned_value(f,v->result) && !lir_plan_value(plan,f,
                     XR_LIR_OWNERSHIP_RESULT_OWNER,function,b + 1,i + 1,v->result,0)) return XR_LIR_OUT_OF_MEMORY;
-                if (v->op == XR_LIR_CLASS_ARRAY_SHIFT_I64 || v->op == XR_LIR_CLASS_ARRAY_PUSH || v->op == XR_LIR_CLASS_ARRAY_REPEAT_BYTES ||
-                    v->op == XR_LIR_CLASS_ARRAY_SET) {
-                    XrLirType payload;
-                    const XrLirRecordField *fields;
-                    uint32_t count;
-                    XR_CHECK(xr_lir_class_payload(m, f->values[v->operands[0] - 1].type, &payload) &&
-                        xr_lir_aggregate_fields(m, payload, &fields, &count) == XR_LIR_OK && v->bits < count,
-                        "Class Array edit has a verified field");
-                    if (!lir_plan_add(plan, (XrLirOwnershipFact){
-                            .kind=XR_LIR_OWNERSHIP_CLASS_ARRAY_EDIT,.function=function,.block=b+1,.instruction=i+1,
-                            .value=v->operands[0],.type=XR_LIR_ARRAY,
-                            .array_element=fields[v->bits].array_element})) return XR_LIR_OUT_OF_MEMORY;
-                }
                 if (v->op >= XR_LIR_SET_NEW && v->op <= XR_LIR_SET_CLEAR) {
                     uint32_t receiver = v->op == XR_LIR_SET_NEW ? 0 : v->operands[0];
                     if (!lir_plan_add(plan,(XrLirOwnershipFact){.kind=XR_LIR_OWNERSHIP_SET_OPERATION,

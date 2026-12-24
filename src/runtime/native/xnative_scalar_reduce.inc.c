@@ -85,12 +85,11 @@ XRAY_API scalar xrt_native_parallel_plan_reduce_##tag(const XrtNativeClassField 
     uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, scalar initial, \
     scalar (*body)(uintptr_t, int64_t, int64_t), uintptr_t body_environment, \
     scalar (*combine)(uintptr_t, scalar, scalar), uintptr_t combine_environment, uint32_t source) { \
-    XrtClassFieldAccess field = {0}; \
     native_parallel_range_check(body && combine, start, count, source); \
-    native_plan_field(lifecycle, &field, source); \
+    const XrtValuePlan *class_plan = native_plan_class(lifecycle, source); \
     XrtNativeReduce_##tag native = {start, {.plan=body}, combine, body_environment, combine_environment}; \
     const XrtPlanWordReduce request = { \
-        .dispatch={.instance=field.instance, .plan=field.plan, .lifecycle_field=lifecycle->field, \
+        .dispatch={.instance=lifecycle->instance, .plan=class_plan, .lifecycle_field=lifecycle->field, \
             .lanes_field=lanes_field, .empty_field=empty_field, .count=count, .workers=workers}, \
         .initial=native_reduce_pack_##tag(initial), .lane=native_plan_reduce_lane_##tag, \
         .combine=native_reduce_combine_##tag, .context=&native}; \

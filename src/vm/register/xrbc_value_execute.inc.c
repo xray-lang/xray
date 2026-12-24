@@ -44,26 +44,18 @@ typedef struct RbcFormalOwner {
     size_t slot;
 } RbcFormalOwner;
 
-/* The i64 field or slot that a synchronous call of this activation borrows. */
+/* The protected slot that a synchronous call of this activation borrows. */
 typedef struct RbcGuardedCall {
     XrtManagedFrame *boundary;
-    XrtClassI64Borrow integer;
     XrtProtectedI64Write write;
 } RbcGuardedCall;
 
 static bool rbc_guard_armed(const RbcGuardedCall *guard) {
-    return guard && (guard->integer.owner || guard->write.owner);
-}
-
-static int64_t *rbc_guard_i64_address(const RbcGuardedCall *guard) {
-    if (!guard) return NULL;
-    if (guard->integer.owner) return guard->integer.field;
-    return guard->write.owner ? guard->write.value : NULL;
+    return guard && guard->write.owner;
 }
 
 static void rbc_guard_finish(RbcGuardedCall *guard) {
-    if (guard->integer.owner) xrt_class_i64_borrow_end(&guard->integer);
-    if (guard->write.owner) xrt_protected_i64_end_write(&guard->write);
+    xrt_protected_i64_end_write(&guard->write);
 }
 
 struct RbcValueActivation {
@@ -299,8 +291,7 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
     }
     for (size_t n = 0; n < code->access_count; ++n) {
         XrRbcValueAccess access = code->accesses[n];
-        *guarded_call |= access.operation == XR_RBC_VALUE_CLASS_I64_REF_CALL ||
-            access.operation == XR_RBC_VALUE_PROTECTED_I64_CALL;
+        *guarded_call |= access.operation == XR_RBC_VALUE_PROTECTED_I64_CALL;
         if (access.operation == XR_RBC_VALUE_CLASS_NEW) {
             const XrLirValueHome *home=rbc_value_home(code,access.result);
             if (!image || !image->types || !home || !home->type || home->type>image->type_count) return false;
@@ -1665,36 +1656,25 @@ static XrRbcStatus rbc_value_call_i64_reference(const XrRbcModule *module, XrRbc
     XrRbcFrame *frame = &stack->frames[stack->depth - 1];
     XR_CHECK(caller->guard && !rbc_guard_armed(caller->guard),
         "the caller owns its exclusive synchronous reference invocation");
-    bool protected = access.operation == XR_RBC_VALUE_PROTECTED_I64_CALL;
-    uint32_t target = access.index, operand = access.source;
-    if (protected) {
-        XrtFunction binding;
-        RbcFunctionCall invoked = {0};
-        XrtManagedStatus status = rbc_value_function_read(module, stack, caller, access.source, &binding);
-        if (status == XRT_MANAGED_OK) status = rbc_value_function_target(module, stack, &binding, access.index, &invoked);
-        if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
-        if (invoked.entry->kind != XR_RBC_CALLABLE_ENTRY_CODE) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-        target = invoked.entry->physical_function;
-        operand = access.other;
-        if (module->functions[target].capture_count || module->functions[target].state_capture)
-            xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
-    }
+    uint32_t operand = access.other;
+    XrtFunction function;
+    RbcFunctionCall invoked = {0};
+    XrtManagedStatus status = rbc_value_function_read(module, stack, caller, access.source, &function);
+    if (status == XRT_MANAGED_OK) status = rbc_value_function_target(module, stack, &function, access.index, &invoked);
+    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
+    if (invoked.entry->kind != XR_RBC_CALLABLE_ENTRY_CODE) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
+    uint32_t target = invoked.entry->physical_function;
+    if (module->functions[target].capture_count || module->functions[target].state_capture)
+        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_ARGUMENT, source);
     size_t count = module->functions[frame->function].register_count;
     if (frame->base > SIZE_MAX - count) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_OOM, source);
     size_t base = frame->base + count;
     if (!xr_rbc_call_reserve(module, stack, base, &module->functions[target])) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_OOM, source);
     const XrLirValueHome *home = rbc_value_home(caller->code, operand);
     const XrtManagedHeader *receiver = NULL;
-    XrtBoundClass binding = {0};
-    XrtManagedStatus status = rbc_value_borrow_header(rbc_value_origin(caller, operand), home, &receiver);
-    if (status == XRT_MANAGED_OK && !protected)
-        status = stack->layout ? xrt_module_layout_class(stack->layout, home->type, &binding) :
-            xrt_value_image_class(rbc_value_plan_owner(stack)->plans, home->type, &binding);
-    if (status == XRT_MANAGED_OK && protected)
+    status = rbc_value_borrow_header(rbc_value_origin(caller, operand), home, &receiver);
+    if (status == XRT_MANAGED_OK)
         status = xrt_protected_i64_begin_write((XrtManagedHeader *)receiver, &caller->guard->write);
-    else if (status == XRT_MANAGED_OK)
-        status = xrt_class_i64_borrow_begin(&(XrtClassFieldAccess){(XrtManagedHeader *)receiver, binding.plan, access.first},
-            &caller->guard->integer);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     caller->guard->boundary = xrt_managed_frame_boundary(stack->values->root);
     ++stack->guarded_calls;
@@ -1703,7 +1683,7 @@ static XrRbcStatus rbc_value_call_i64_reference(const XrRbcModule *module, XrRbc
     if (entered != XR_RBC_OK) return entered;
     RbcValueActivation *child = stack->values->top;
     child->receiving_call = true;
-    child->borrowed_parameters[0] = (const uint8_t *)rbc_guard_i64_address(caller->guard);
+    child->borrowed_parameters[0] = (const uint8_t *)caller->guard->write.value;
     return XR_RBC_OK;
 }
 
@@ -2787,7 +2767,7 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
         stack->frames[stack->depth-1].pc=pc + (group != NULL);
         return XR_RBC_OK;
     }
-    if (access.operation == XR_RBC_VALUE_CLASS_I64_REF_CALL || access.operation == XR_RBC_VALUE_PROTECTED_I64_CALL)
+    if (access.operation == XR_RBC_VALUE_PROTECTED_I64_CALL)
         return rbc_value_call_i64_reference(module, stack, activation, access, pc, source);
     if (access.operation==XR_RBC_VALUE_CALL || access.operation==XR_RBC_VALUE_FUNCTION_CALL ||
         access.operation==XR_RBC_VALUE_INVOKE || access.operation==XR_RBC_VALUE_INVOKE_INDIRECT)
@@ -3359,14 +3339,8 @@ static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrR
     case XR_RBC_VALUE_SUM_GET:
     case XR_RBC_VALUE_SUM_TAKE:
     case XR_RBC_VALUE_SUM_WIDEN:
-    case XR_RBC_VALUE_CLASS_SCALAR_WRITE:
-    case XR_RBC_VALUE_CLASS_REFERENCE_CLEAR:
-    case XR_RBC_VALUE_CLASS_STRING_WRITE:
-    case XR_RBC_VALUE_CLASS_ARRAY_WRITE:
-    case XR_RBC_VALUE_CLASS_ARRAY_PUSH:
-    case XR_RBC_VALUE_CLASS_ARRAY_REPEAT_BYTES:
-    case XR_RBC_VALUE_CLASS_ARRAY_SET:
-    case XR_RBC_VALUE_CLASS_ARRAY_SHIFT_I64:
+    case XR_RBC_VALUE_CLASS_TAKE:
+    case XR_RBC_VALUE_CLASS_WRITE:
         status=rbc_value_inline_step(module,stack,activation,access,source);
         if ((access.operation == XR_RBC_VALUE_SUM_NEW || access.operation == XR_RBC_VALUE_NULLABLE_UNWRAP) &&
             xrt_exec_current()->status != XRT_STATUS_OK)

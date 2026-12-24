@@ -29,7 +29,6 @@ native_output_boundary | all | unimplemented | A | 2026-12-22 | foreign-declarat
 rc_probe_closure_capture | all | defect | A | 2026-12-22 | captured-transport-20261222 | a function value that captures by reference is refused
 regression_aot_execution_arena_l2 | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
 regression_closure_capture_cell_reassign | all | defect | A | 2026-12-22 | captured-transport-20261222 | a function value that captures by reference is refused
-regression_construction_result_ownership | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
 regression_cross_module_return_ownership_summary | all | defect | B | 2026-12-22 | star-reexport-20261222 | a star re-export loses its names
 regression_root_exec_heap_parity | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
 source_graph_authority_cli | all | defect | B | 2026-12-22 | lock-diagnostic-20261222 | a missing lock entry has no diagnostic of its own

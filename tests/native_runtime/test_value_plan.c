@@ -13,10 +13,10 @@
 #include "../native_runtime/proven_rejection.h"
 #include "runtime/native/xnative_value_plan.h"
 #include "slot_support.h"
+#include "class_field_support.h"
 #include "runtime/native/xnative_value_image.h"
 #include "shared/xnative_declaration.h"
 #include "runtime/native/xnative_array_backing.h"
-#include "runtime/native/xnative_class_array.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
@@ -1111,32 +1111,7 @@ static void path_segment_array_image(void) {
     fixture_done(&fixture);
 }
 
-typedef struct ScalarFieldEdit {
-    XrtClassFieldAccess access;
-    XrtManagedFrame *frame;
-    const void *address;
-    uint32_t calls;
-    bool drop_binding;
-} ScalarFieldEdit;
-
-static XrtManagedStatus edit_scalar_field(void *context, int64_t *field) {
-    ScalarFieldEdit *edit = context;
-    const XrtClassFieldAccess access = edit->access;
-    const XrtValuePlan *type = NULL;
-    const void *bytes = NULL;
-    const int64_t value = 90;
-    CHECK(field == edit->address);
-    ++edit->calls;
-    if (edit->drop_binding) OK(xrt_managed_slot_drop(edit->frame, 0));
-    STATUS(xrt_class_field_borrow(access.instance, access.plan, 0, &type, &bytes), XRT_MANAGED_ARGUMENT);
-    (void)value;
-    OK(xrt_class_field_borrow(access.instance, access.plan, 1, &type, &bytes));
-    CHECK(*(const int64_t *)bytes == 7);
-    *field += 5;
-    return XRT_MANAGED_BOUNDS;
-}
-
-static void scalar_field_exclusivity(void) {
+static void scalar_field_access(void) {
     Fixture f;
     fixture_init(&f, SIZE_MAX, true);
     XrtValuePlan *integer = scalar(&f, XRT_VALUE_I64, sizeof(int64_t), alignof(int64_t));
@@ -1155,58 +1130,29 @@ static void scalar_field_exclusivity(void) {
     REJECT_PROVEN("a class binding has billing and an empty destination", xrt_class_backing_bind(f.billing, plan, &ops));
     const int64_t values[] = {10,7};
     OK(SLOT_INTO(f.frame, 0, xrt_class_create(ops, values, &slot_out)));
-    ScalarFieldEdit edit = {.access={.plan=plan},.frame=f.frame};
-    OK(xrt_managed_slot_borrow(f.frame, 0, &edit.access.instance));
-    const XrtValuePlan *type = NULL;
-    OK(xrt_class_field_borrow(edit.access.instance, plan, 0, &type, &edit.address));
-    CHECK(type == integer);
-    XrtClassFieldAccess other = edit.access;
+    ClassField value = {.plan=plan};
+    OK(xrt_managed_slot_borrow(f.frame, 0, &value.instance));
+    ClassField other = value, missing = value, foreign = value;
     other.index = 1;
-    XrtClassI64Borrow held = {0}, second = {0};
-    OK(xrt_class_i64_borrow_begin(&edit.access, &held));
-    CHECK(held.owner == edit.access.instance && held.field == edit.address && *held.field == 10);
-    CHECK(held.busy && *held.busy && xr_signed_rc_read(&held.owner->references) == 2);
-    REJECT_PROVEN("a field borrow starts with an empty claim", xrt_class_i64_borrow_begin(&edit.access, &held));
-    REJECT_PROVEN("a busy domain is never reentered", xrt_class_i64_borrow_begin(&edit.access, &second));
-    xrt_class_i64_borrow_end(&held);
-    CHECK(!held.owner && !held.field && !held.busy);
-    CHECK(xr_signed_rc_read(&edit.access.instance->references) == 1);
-    OK(xrt_class_i64_borrow_begin(&edit.access, &second));
-    CHECK(second.owner == edit.access.instance && second.field == edit.address && *second.field == 10);
-    CHECK(second.busy && *second.busy && xr_signed_rc_read(&second.owner->references) == 2);
-    xrt_class_i64_borrow_end(&second);
-    CHECK(!second.owner && !second.field && !second.busy);
-    CHECK(xr_signed_rc_read(&edit.access.instance->references) == 1);
-    REJECT_PROVEN("a field edit has a callback", xrt_class_edit_i64_field(&edit.access, NULL, &edit));
-    STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_ARGUMENT);
-    other.index = 2;
-    STATUS(xrt_class_edit_i64_field(&other, edit_scalar_field, &edit), XRT_MANAGED_BOUNDS);
-    other = edit.access;
-    other.plan = row;
-    REJECT_PROVEN("a field is read through the instance's class or an ancestor",
-        xrt_class_edit_i64_field(&other, edit_scalar_field, &edit));
-    atomic_store(&edit.access.instance->references, INT32_MAX);
-    STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_REFCOUNT);
-    atomic_store(&edit.access.instance->references, 1);
-    STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_BOUNDS);
-    CHECK(edit.calls == 1 && *(const int64_t *)edit.address == 15);
-    OK(xrt_class_scalar_field_write(edit.access.instance, plan, 0, &values[0], sizeof(values[0])));
-    edit.drop_binding = true;
-    STATUS(xrt_class_edit_i64_field(&edit.access, edit_scalar_field, &edit), XRT_MANAGED_BOUNDS);
-    CHECK(edit.calls == 2);
-    OK(SLOT_INTO(f.frame, 0, xrt_class_create(ops, values, &slot_out)));
-    edit.access.instance = NULL;
-    OK(xrt_managed_slot_borrow(f.frame, 0, &edit.access.instance));
-    OK(xrt_managed_publish(f.billing, edit.access.instance));
-    /* The execution that owns a published object still lends its fields. */
-    XrtClassI64Borrow lent = {0};
-    OK(xrt_class_i64_borrow_begin(&edit.access, &lent));
-    *lent.field += 5;
-    xrt_class_i64_borrow_end(&lent);
-    const XrtValuePlan *lent_type = NULL;
-    const void *lent_bytes = NULL;
-    OK(xrt_class_field_borrow(edit.access.instance, plan, 0, &lent_type, &lent_bytes));
-    CHECK(*(const int64_t *)lent_bytes == values[0] + 5 && edit.calls == 2);
+    missing.index = 2;
+    foreign.plan = row;
+    CHECK(*(const int64_t *)field_read(&value) == 10 && *(const int64_t *)field_read(&other) == 7);
+    REJECT_PROVEN("a field access names a field of its class", field_read(&missing));
+    REJECT_PROVEN("a field is reached through the instance's class or an ancestor", field_read(&foreign));
+    REJECT_PROVEN("only a mutable field is replaced", field_write(&other, &values[0]));
+    int64_t taken = 0;
+    REJECT_PROVEN("only a mutable field is taken out",
+        (xrt_class_field_take(other.instance, plan, other.index, &taken), 0));
+    xrt_class_field_take(value.instance, plan, value.index, &taken);
+    CHECK(taken == 10 && !*(const int64_t *)field_read(&value));
+    taken += 5;
+    OK(field_write(&value, &taken));
+    CHECK(*(const int64_t *)field_read(&value) == 15 && *(const int64_t *)field_read(&other) == 7);
+    CHECK(xr_signed_rc_read(&value.instance->references) == 1);
+    OK(xrt_managed_publish(f.billing, value.instance));
+    /* The execution that owns a published object still writes its fields. */
+    OK(field_write(&value, &values[1]));
+    CHECK(*(const int64_t *)field_read(&value) == 7);
     xrt_managed_ops_drop(ops);
     xrt_value_plan_drop(plan);
     xrt_value_plan_drop(row);
@@ -1256,14 +1202,9 @@ static void bool_map_named_record_fields(void) {
     XrtManagedHeader *current = NULL;
     OK(xrt_managed_slot_borrow(fixture.frame, 1, &current));
     CHECK(current == instance);
-    const XrtValuePlan *read_type = NULL;
-    const void *read_value = NULL;
-    OK(xrt_class_field_borrow(instance, class_plan, 0, &read_type, &read_value));
-    CHECK(read_type == map && *(XrtManagedHeader *const *)read_value == input.flags);
-    read_type = NULL; read_value = NULL;
-    OK(xrt_class_field_borrow(instance, class_plan, 1, &read_type, &read_value));
-    const NestedMap *selected = read_value;
-    CHECK(read_type == nested && selected->tag == 1 && selected->payload.tag == 0 && !selected->payload.owner);
+    CHECK(*(XrtManagedHeader *const *)xrt_class_field_borrow(instance, class_plan, 0) == input.flags);
+    const NestedMap *selected = xrt_class_field_borrow(instance, class_plan, 1);
+    CHECK(selected->tag == 1 && selected->payload.tag == 0 && !selected->payload.owner);
 
     xrt_managed_ops_drop(class_ops);
     xrt_managed_ops_drop(map_ops);
@@ -1298,25 +1239,23 @@ static void replace_string_map_class_field(void) {
     OK(xrt_managed_slot_borrow(fixture.frame, 2, &wrong_family));
     OK(SLOT_INTO(fixture.frame, 3, xrt_class_create(class_ops, &original, &slot_out)));
     OK(xrt_managed_slot_borrow(fixture.frame, 3, &instance));
-    (void)wrong_family;
+    const ClassField params = {instance, class_plan, 0};
+    REJECT_PROVEN("a field receives a value of its declared type", field_write(&params, &wrong_family));
     atomic_store(&replacement->references, INT32_MAX);
-    STATUS(xrt_class_scalar_field_write(instance, class_plan, 0, &replacement, sizeof(replacement)), XRT_MANAGED_REFCOUNT);
+    STATUS(field_write(&params, &replacement), XRT_MANAGED_REFCOUNT);
     atomic_store(&replacement->references, 1);
-    const XrtValuePlan *read_type = NULL;
-    const void *read_value = NULL;
-    OK(xrt_class_field_borrow(instance, class_plan, 0, &read_type, &read_value));
-    CHECK(read_type == map && *(XrtManagedHeader *const *)read_value == original);
+    CHECK(field_owner(&params) == original);
     CHECK(xr_signed_rc_read(&original->references) == 2 && xr_signed_rc_read(&wrong_family->references) == 1);
-    /* A borrowed field may alias its own replacement. The copy still
-     * retains before it publishes, and a failed retain leaves it intact. */
+    /* A field may receive the owner it already holds. The new owner is held
+     * before the old one retires, and a failed retain leaves the field intact. */
     atomic_store(&original->references, INT32_MAX);
-    STATUS(xrt_class_scalar_field_write(instance, class_plan, 0, read_value, sizeof(original)), XRT_MANAGED_REFCOUNT);
+    STATUS(field_write(&params, &original), XRT_MANAGED_REFCOUNT);
     atomic_store(&original->references, 2);
-    CHECK(*(XrtManagedHeader *const *)read_value == original);
-    OK(xrt_class_scalar_field_write(instance, class_plan, 0, read_value, sizeof(original)));
-    CHECK(xr_signed_rc_read(&original->references) == 2);
-    OK(xrt_class_scalar_field_write(instance, class_plan, 0, &replacement, sizeof(replacement)));
-    OK(xrt_class_scalar_field_write(instance, class_plan, 0, &replacement, sizeof(replacement)));
+    CHECK(field_owner(&params) == original);
+    OK(field_write(&params, &original));
+    CHECK(field_owner(&params) == original && xr_signed_rc_read(&original->references) == 2);
+    OK(field_write(&params, &replacement));
+    OK(field_write(&params, &replacement));
     CHECK(xr_signed_rc_read(&original->references) == 1 && xr_signed_rc_read(&replacement->references) == 2);
     OK(xrt_managed_slot_drop(fixture.frame, 3));
     CHECK(xr_signed_rc_read(&replacement->references) == 1);
@@ -1655,7 +1594,7 @@ int main(int argc, char **argv) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
     if (argc == 2 && rejection_probe(argv[1])) {
         record_with_callback_enum();
-        scalar_field_exclusivity();
+        scalar_field_access();
         retain_failure_and_alias();
         return 1;
     }
@@ -1680,7 +1619,7 @@ int main(int argc, char **argv) {
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_F64);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_BOOL);
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_STRING);
-    scalar_field_exclusivity();
+    scalar_field_access();
     bool_map_named_record_fields();
     replace_string_map_class_field();
     string_map_constructor_tuple();

@@ -67,13 +67,14 @@ XRAY_API XrtManagedHeader *xrt_native_protected_i64_create(const XrtValueImage *
     uint32_t type, int64_t initial, uint32_t source_id);
 XRAY_API XrtManagedHeader *xrt_native_class_create(const XrtValueImage *, uint32_t type, const void *row,
     uint32_t source_id);
-XRAY_API const void *xrt_native_class_field(const XrtManagedHeader *, const XrtValueImage *,
-    uint32_t type, uint32_t field, uint32_t source_id);
 /* Tests one live class handle against the nominal identity named by `type` and
  * its Class ancestors. Identity is the header's immutable per-class Ops, not a
  * compiler type id or a stored tag byte. */
 XRAY_API bool xrt_native_class_is(const XrtManagedHeader *, const XrtValueImage *,
     uint32_t type, uint32_t source_id);
+/* The field row of a live instance whose class has a subclass that keeps the
+ * row further from the header. */
+XRAY_API unsigned char *xrt_native_class_fields(const XrtManagedHeader *);
 typedef struct XrtNativeClassField {
     XrtManagedHeader *instance;
     const XrtValueImage *image;
@@ -115,46 +116,6 @@ XRAY_API void xrt_native_parallel_plan_map_into_scalar(const struct XrtPlace *,
     XrtBackingArrayKind, const XrtNativeClassField *lifecycle, uint32_t lanes_field,
     uint32_t empty_field, int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper,
     uintptr_t environment, uint32_t source_id);
-XRAY_API void xrt_native_class_scalar_field_write(const XrtNativeClassField *,
-    const void *bytes, size_t size, uint32_t source_id);
-/* The retained field owner, or NULL for None. The caller publishes its
- * tag and owner together, after releasing the field guard. */
-XRAY_API XrtManagedHeader *xrt_native_class_optional_reference_copy(const XrtNativeClassField *, uint32_t source_id);
-XRAY_API void xrt_native_class_reference_field_clear(const XrtNativeClassField *, uint32_t source_id);
-/* Returns a new reference to the field's String for the caller to store. A
- * NULL present selects String; otherwise the field is Nullable<String>,
- * *present receives its tag and an absent value returns NULL. */
-XRAY_API XrtManagedHeader *xrt_native_class_string_field_copy(const XrtNativeClassField *,
-    uint8_t *present, uint32_t source_id);
-/* String uses present=1 and nullable=false. Nullable<String> supplies its
- * original byte tag and matching owner. The incoming owner is borrowed. */
-XRAY_API void xrt_native_class_string_field_replace(const XrtNativeClassField *,
-    const XrtManagedHeader *incoming, uint8_t present, bool nullable, uint32_t source_id);
-XRAY_API XrtManagedHeader *xrt_native_class_array_field_copy(const XrtNativeClassField *, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_replace(const XrtNativeClassField *,
-    const XrtManagedHeader *, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_push(const XrtNativeClassField *,
-    int64_t item, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_repeat_bytes(const XrtNativeClassField *,
-    int64_t distance, int64_t count, uint32_t source);
-XRAY_API XrtArrayI64Shift xrt_native_class_array_field_shift_i64(const XrtNativeClassField *, uint32_t source_id);
-XRAY_API XrtManagedStatus xrt_native_class_array_field_push_checked(const XrtNativeClassField *, int64_t item);
-XRAY_API void xrt_native_class_array_field_append_bytes(const XrtNativeClassField *,
-    const XrtManagedHeader *bytes, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_push_string(const XrtNativeClassField *,
-    const XrtStringBacking *item, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_push_row(const XrtNativeClassField *,
-    const void *item_row, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_set_record(const XrtNativeClassField *,
-    int64_t index, const void *item_row, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_set_i64(const XrtNativeClassField *,
-    int64_t index, int64_t item, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_set_f64(const XrtNativeClassField *,
-    int64_t index, double item, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_push_f64(const XrtNativeClassField *,
-    double item, uint32_t source_id);
-XRAY_API void xrt_native_class_array_field_set_string(const XrtNativeClassField *,
-    int64_t index, const XrtStringBacking *item, uint32_t source_id);
 /* The class with this type ID, bound for the current execution. */
 XRAY_API XrtBoundClass xrt_native_bound_class(const XrtValueImage *, uint32_t type, uint32_t source_id);
 /* Records what main received. A program that calls host functions

@@ -1,0 +1,72 @@
+// A field that owns its value is edited while an older copy keeps its own.
+struct Tag {
+    name: string
+    hits: i64
+}
+class Box {
+    text: string
+    maybe: string?
+    ints: Array<i64>
+    flags: Array<bool>
+    names: Array<string>
+    tags: Array<Tag>
+    counts: Map<string, i64>
+    tag: Tag
+
+    init() {
+        this.text = "t"
+        this.maybe = null
+        this.ints = [1, 2]
+        this.flags = [true]
+        this.names = ["n"]
+        this.tags = [Tag{name: "x", hits: 1}]
+        this.counts = {"k": 1}
+        this.tag = Tag{name: "one", hits: 0}
+    }
+}
+fn addText(v: ref string) { v = v + "+" }
+fn some(v: ref string?) { v = "some" }
+fn addInt(v: ref Array<i64>) { v.push(len(v)) }
+fn addFlag(v: ref Array<bool>) { v.push(!v[0]) }
+fn addName(v: ref Array<string>) { v[0] = v[0] + "'" }
+fn addTag(v: ref Array<Tag>) { v[0].hits += 5 }
+fn addCount(v: ref Map<string, i64>) { v["new"] = 2 }
+fn rename(v: ref Tag) { v.name = v.name + "!" }
+fn ownerEdit(box: Box) { box.ints.push(7) }
+
+fn show(box: Box) {
+    print(box.text, box.maybe ?? "-", box.ints, box.flags, box.names)
+    print(box.tags[0].name, box.tags[0].hits, len(box.tags), len(box.counts), box.tag.name, box.tag.hits)
+}
+
+const box = Box()
+const oldText = box.text
+const oldInts = box.ints
+const oldFlags = box.flags
+const oldNames = box.names
+const oldTags = box.tags
+const oldCounts = box.counts
+const oldTag = box.tag
+show(box)
+ownerEdit(box)
+addText(ref box.text)
+some(ref box.maybe)
+addInt(ref box.ints)
+addFlag(ref box.flags)
+addName(ref box.names)
+addTag(ref box.tags)
+addCount(ref box.counts)
+rename(ref box.tag)
+show(box)
+box.text += "?"
+box.ints[0] = 40
+box.flags[0] = false
+box.names.push(box.names[0])
+box.tags.push(Tag{name: "y", hits: 0})
+box.tags[1].name = box.tags[0].name + "y"
+box.counts["k"] = 3
+box.counts.delete("new")
+box.tag.hits += 1
+show(box)
+print(box.names, box.tags[1].name, box.counts["k"] ?? 0)
+print(oldText, oldInts, oldFlags, oldNames, oldTags[0].hits, len(oldTags), len(oldCounts), oldTag.name)

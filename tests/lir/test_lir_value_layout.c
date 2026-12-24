@@ -1044,8 +1044,8 @@ static void opaque_storage_layout(uint32_t native_id, const char *owner, const c
     }
 }
 
-/* A mutable declaration alone must not grant a write operation on a
- * recursively owned arm. The physical slot authorizes construction and reads. */
+/* A field of a recursive enum is replaced whole, so its physical slot keeps
+ * the declared permission like any other field. */
 static void recursive_class_field_permissions(void) {
     XrLirModule *module = NULL;
     LIR(xr_lir_module_create(NULL, &module));
@@ -1073,12 +1073,9 @@ static void recursive_class_field_permissions(void) {
     LAYOUT(xr_lir_value_layouts_create(module, &key, 1, owner.billing, &layouts));
     const size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - before.allocations;
     XrtValuePlanSpec spec = view(get(layouts, payload));
-    CHECK(spec.field_count == 1 && !spec.fields[0].flags && spec.fields[0].type == get(layouts, node));
+    CHECK(spec.field_count == 1 && spec.fields[0].flags == XRT_VALUE_FIELD_MUTABLE &&
+        spec.fields[0].type == get(layouts, node));
     CHECK(xrt_value_plan_is_recursive_array_sum(spec.fields[0].type));
-    XrtValueSlotSpec forged = spec.fields[0];
-    forged.flags = XRT_VALUE_FIELD_MUTABLE;
-    spec.fields = &forged;
-    reject_layout(&owner, &spec);
     xr_lir_value_layouts_destroy(layouts);
     layouts = NULL;
     for (size_t allowed = 0; allowed < allocations; ++allowed) {

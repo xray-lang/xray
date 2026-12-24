@@ -159,8 +159,10 @@
   "atomic_field_record_denied": {
     "lowering_error": ":4:7: record field has no canonical physical carrier is not supported by LIR lowering yet"
   },
-  "atomic_field_rebind_denied": {
-    "lowering_error": ":4:31: CLASS_SET is not supported by LIR lowering yet"
+  "atomic_field_rebind": {
+    "exit": 0,
+    "stdout": "6 6 4\n",
+    "stderr": ""
   },
   "worker_read_closed_sendable": {
     "exit": 0,

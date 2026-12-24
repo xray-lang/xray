@@ -187,7 +187,7 @@ static inline uint32_t xr_xir_stored_contents_operands(const XrXirTypes *types, 
 
 /* These operations extend the Array their first operand's place names. */
 static inline bool xr_xir_op_appends(XrXirOp op) {
-    return op == XR_XIR_ARRAY_PUSH || op == XR_XIR_BYTE_ARRAY_APPEND;
+    return op == XR_XIR_ARRAY_PUSH || op == XR_XIR_BYTE_ARRAY_APPEND || op == XR_XIR_BYTE_ARRAY_REPEAT;
 }
 
 /* A view is a loan that a value carries. Whoever holds the value may use it. */
@@ -212,7 +212,7 @@ static inline bool xr_xir_op_accesses_view(const XrXirTypes *types, const XrXirF
     return xr_xir_type_is_view(types, xr_xir_operand_type(function, *view));
 }
 
-/* Ordinals describe expanded semantic operands, including ARRAY_SET's table. */
+/* Ordinals describe expanded semantic operands, including the table of ARRAY_SET. */
 static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal) {
     if (!ordinal && (op == XR_XIR_MAP_GET || op == XR_XIR_MAP_INDEX || op == XR_XIR_HASH_KEYS ||
         op == XR_XIR_HASH_VALUES || op == XR_XIR_MAP_ENTRIES || op == XR_XIR_HASH_CONTAINS || op == XR_XIR_HASH_LEN ||
@@ -222,7 +222,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
         op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_RANGE_BORROW)) return XR_XIR_OPERAND_READ;
-    if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
+    if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_STRUCT_SET ||
         op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_INIT || op == XR_XIR_PLACE_BORROW || op == XR_XIR_PLACE_TAKE || op == XR_XIR_STRING_APPEND))
         return XR_XIR_OPERAND_WRITE;
     return XR_XIR_OPERAND_VALUE;

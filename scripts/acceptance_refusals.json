@@ -44,16 +44,6 @@
     "prior": ":5:37: error: E0352: this value has another type than this place needs",
     "sha256": "99366b873fc16d17dc3c1c03cc61c0b56c790aea4226d85309c349e51965ff28"
   },
-  "tests/fixtures/lir_cli/array_lower/reject_class_recursive_ref.xr": {
-    "current": ":9:1: FIELD_PLACE is not supported by LIR lowering yet",
-    "prior": ":9:1: FIELD_PLACE is not supported by LIR lowering yet",
-    "sha256": "068bbb60f4eb78181c362a99b4a21834a47510b6d113c07cef6820a2ee27cf87"
-  },
-  "tests/fixtures/lir_cli/array_lower/reject_class_recursive_store.xr": {
-    "current": ":8:1: CLASS_SET is not supported by LIR lowering yet",
-    "prior": ":8:1: CLASS_SET is not supported by LIR lowering yet",
-    "sha256": "6394d5028ab194c55ba1cf3c4994b4a8c3272b933cdd3a5c0d52c55809a889c3"
-  },
   "tests/fixtures/lir_cli/array_lower/reject_fixed_field_alias.xr": {
     "current": ":7:1: error: E0382: the ref to the module variable `shared` conflicts with the call of `change`, which uses it",
     "prior": ":7:1: error: E0382: ref of module binding `shared` conflicts with access by `change` via `change`",

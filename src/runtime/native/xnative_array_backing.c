@@ -579,25 +579,29 @@ static XrtManagedStatus inline_array_edit_try(XrtManagedHeader *owner, void *con
             edit->applied = true;
             return XRT_MANAGED_OK;
         }
-        /* A complete incoming row must be retained before publication. A
-         * spare tail row can stage it without allocating or changing length. */
-        if (edit->setting && array->length == array->capacity) return XRT_MANAGED_OK;
-        unsigned char *staged = edit->setting ? tail + array->length * edit->layout->stride : slot;
-        XrtManagedStatus status = xrt_value_copy_empty(edit->layout->code.context, edit->row, staged);
-        if (status != XRT_MANAGED_OK) return status;
-        /* An incoming owner may refer back to the source Array. */
-        if (!xr_signed_rc_unique(&owner->references)) {
-            xrt_value_drop(edit->layout->code.context, staged);
+        const XrtValuePlan *element = edit->layout->code.context;
+        if (edit->setting) {
+            /* The new owners are held before the old ones retire. One of them
+             * may be the Array itself, which then needs a copy after all. */
+            size_t pinned = 0;
+            XrtManagedStatus status = xrt_value_pin_owners(element, edit->row, &pinned);
+            const bool replace = status == XRT_MANAGED_OK && xr_signed_rc_unique(&owner->references);
+            edit->applied = replace;
+            if (!replace || edit->row == slot) {
+                xrt_value_unpin_prefix(element, edit->row, &pinned);
+                return status;
+            }
+            xrt_value_drop(element, slot);
+            memcpy(slot, edit->row, edit->layout->stride);
             return XRT_MANAGED_OK;
         }
-        if (edit->setting) {
-            for (size_t i = 0; i < layout->stride; ++i) {
-                unsigned char old = slot[i];
-                slot[i] = staged[i];
-                staged[i] = old;
-            }
-            xrt_value_drop(layout->code.context, staged);
-        } else ++array->length;
+        XrtManagedStatus status = xrt_value_copy_empty(element, edit->row, slot);
+        if (status != XRT_MANAGED_OK) return status;
+        if (!xr_signed_rc_unique(&owner->references)) {
+            xrt_value_drop(element, slot);
+            return XRT_MANAGED_OK;
+        }
+        ++array->length;
         edit->applied = true;
         return XRT_MANAGED_OK;
     }

@@ -1,0 +1,11 @@
+final class Counter {
+    private _n: Atomic<i64>
+    init(n: Atomic<i64>) { this._n = n }
+    replace(n: Atomic<i64>) { this._n = n }
+    read() -> i64 { return this._n.load() }
+}
+const first = Atomic<i64>(4)
+const counter = Counter(first)
+const alias = counter
+counter.replace(Atomic<i64>(6))
+print(counter.read(), alias.read(), first.load())

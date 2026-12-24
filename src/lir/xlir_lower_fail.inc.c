@@ -178,7 +178,7 @@ static bool lower_forward_owners(LowerFunction *f, uint32_t b, XrLirBlock normal
     if (owners->count && f->source) {
         lower_guard_forward(owners, f->values, f->source->parameter_count + f->source->instruction_count);
         lower_guard_forward(owners, f->current, f->cell_count);
-        lower_way_forward(f, owners);
+        lower_parts_forward(f, owners);
         /* A point in the terminator splits after the body recorded the
          * states the block's edges pass. */
         if (f->cell_count) lower_guard_forward(owners, &f->states[(size_t)b * f->cell_count], f->cell_count);

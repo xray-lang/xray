@@ -1234,9 +1234,7 @@ static void class_owners_outlive_programs(void) {
     xrt_value_image_drop(&plans);
     CHECK(atomic_load(&code->references)==1);
     execute(program,42);
-    const XrtValuePlan *field_plan=NULL; const void *bytes=NULL;
-    CHECK(xrt_class_field_borrow(owned,bound.plan,0,&field_plan,&bytes)==XRT_MANAGED_OK);
-    CHECK(*(const int64_t *)bytes==73);
+    CHECK(*(const int64_t *)xrt_class_field_borrow(owned,bound.plan,0)==73);
     xrt_managed_drop(owned);
     xrt_billing_owner_drop(billing);
 }

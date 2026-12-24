@@ -306,10 +306,9 @@ static void check_worker_class_snapshot(WorkerClassProbe *probe, XrtManagedHeade
     const void *data = xrt_native_error_payload(saved, base->metadata + probe->selected,
         base->used - probe->selected, sizeof(void *), 1);
     CHECK(data);
-    const XrtManagedHeader *object = NULL, *text = NULL;
+    const XrtManagedHeader *object = NULL;
     memcpy(&object, data, sizeof(object));
-    CHECK(xrt_class_string_field_borrow(object, probe->plan, 0, &text) == XRT_MANAGED_OK);
-    const XrtStringBacking *backing = (const XrtStringBacking *)text;
+    const XrtStringBacking *backing = *(XrtStringBacking *const *)xrt_class_field_borrow(object, probe->plan, 0);
     CHECK(backing && backing->length == 4 && !memcmp(backing->bytes, "ab\0c", 4));
     xrt_managed_drop(saved);
 }

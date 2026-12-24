@@ -8,6 +8,11 @@ final class Holder {
     replace(value: Item?) {
         this.item = value
     }
+    value() -> i64 { return this.item?.value ?? -1 }
 }
-var holder = Holder(null)
+const holder = Holder(null)
+print(holder.value())
 holder.replace(Item(1))
+print(holder.value())
+holder.replace(null)
+print(holder.value())

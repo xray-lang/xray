@@ -1,1 +1,1 @@
-class_array_field_elements.xr:14:9: record field has no canonical physical carrier is not supported by LIR lowering yet
+class_array_field_elements.xr:15:5: CLASS_METHOD_REF is not supported by LIR lowering yet

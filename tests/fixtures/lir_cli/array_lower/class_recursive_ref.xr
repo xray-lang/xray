@@ -1,0 +1,22 @@
+enum Node { Leaf, Branch { children: Array<Node> } }
+class Tree {
+    root: Node
+    init(node: Node) { this.root = node }
+}
+
+fn leaves(node: Node) -> i64 {
+    return match (node) {
+        Node.Leaf => 1,
+        Node.Branch { children } => {
+            var total = 0
+            for (child in children) { total += leaves(child) }
+            total
+        }
+    }
+}
+fn replace(value: ref Node) { value = Node.Branch { children: [value, value] } }
+const tree = Tree(Node.Leaf)
+const before = tree.root
+replace(ref tree.root)
+replace(ref tree.root)
+print(leaves(before), leaves(tree.root))
