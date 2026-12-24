@@ -1,0 +1,12 @@
+// A write outside the Array of a field reports the place of the write.
+// death: E0430
+class Buffer {
+    items: Array<i64>
+    init() { this.items = [1, 2] }
+    put(i: i64, v: i64) { this.items[i] = v }
+}
+
+const buffer = Buffer()
+buffer.put(1, 5)
+print(buffer.items)
+buffer.put(2, 6)

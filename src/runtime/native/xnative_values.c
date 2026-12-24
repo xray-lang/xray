@@ -2237,6 +2237,13 @@ XRAY_API XrtManagedStatus xrt_native_array_held_update_owner(XrtManagedHeader **
     XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
     return status == XRT_MANAGED_OK ? xrt_array_held_update_owner(owner, kind, types, update) : status;
 }
+XRAY_API void xrt_native_array_update_field(void *field, const XrtArrayUpdate *update, uint32_t source_id) {
+    XrtManagedHeader **owner = field;
+    XrtManagedStatus status = xrt_native_array_held_update_owner(owner, update->item.kind, update, source_id);
+    if (status == XRT_MANAGED_BOUNDS && update->operation == XRT_ARRAY_UPDATE_SET)
+        xrt_fatal_index(xrt_exec_current(), source_id, update->index, ((const XrtArrayBacking *)*owner)->length);
+    native_status_failure(status, source_id);
+}
 
 #include "xnative_map_literal_value.inc.c"
 XRAY_API XrtManagedHeader *xrt_native_map_create(const XrtMapInput *input, uint32_t source_id) {

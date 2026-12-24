@@ -1,0 +1,24 @@
+class Buffer {
+    items: Array<i64>
+    names: Array<string>
+    total: i64
+    init() {
+        this.items = [1, 2]
+        this.names = ["a"]
+        this.total = 0
+    }
+    put(i: i64, v: i64) { this.items[i] = v }
+    add(v: i64) { this.items.push(v) }
+    rename(v: string) { this.names[0] = v }
+    count() { step(ref this.total) }
+}
+fn step(n: ref i64) { n += 1 }
+fn main() -> i64 {
+    const buffer = Buffer()
+    buffer.put(0, 40)
+    buffer.add(1)
+    buffer.rename("b")
+    buffer.count()
+    return len(buffer.items) + buffer.total
+}
+print(main())

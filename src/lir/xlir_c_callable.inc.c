@@ -587,7 +587,7 @@ static void c_callable_declarations(LirC *c) {
         xr_lir_block_at(c->request->module,c->function,b,&block); xr_lir_block_view(c->request->module,block,&view);
         for (uint32_t n = 0; n < view.instruction_count; ++n) {
             XrLirInstructionView v; xr_lir_instruction_view(c->request->module,block,n,&v);
-            if (v.op == XR_LIR_CELL_NEW && v.type == XR_LIR_I64_CELL)
+            if (v.op == XR_LIR_CELL_NEW && v.type == XR_LIR_I64_CELL && !c_field_take(c, v.result))
                 c_format(c,"    int64_t xrl_cell_%" PRIu32 ";\n",v.result);
             if (v.op == XR_LIR_FUNCTION_REF && v.operand_count && !c_callable_state_context(c, &v))
                 c_format(c,"    XrlFnEnv_%" PRIu32 " xrl_env_%" PRIu32 ";\n",v.callee,v.result);
@@ -627,6 +627,7 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
 }
 static void c_state_uninitialized(LirC *, uint32_t);
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (v->result && c_field_take(c, v->result)) return;
     if (c_i64_ref_point(c,v)) {
         uint32_t reference = v->operands[0];
         c_text(c,"    { XrlI64Ref ref = "); c_value(c,reference); c_text(c,";\n");

@@ -1,0 +1,115 @@
+// A method that edits a field changes the value where the field holds it. What
+// was read from the field before keeps its content.
+struct Row {
+    id: i64
+    name: string
+}
+
+class Node {
+    id: i64
+    init(id: i64) { this.id = id }
+}
+
+fn bump(n: ref i64, by: i64) -> i64 {
+    n += by
+    return n
+}
+fn reset(n: ref i64) { n = 0 }
+
+class Base {
+    items: Array<i64>
+    bytes: Array<u8>
+    reals: Array<f64>
+    flags: Array<bool>
+    names: Array<string>
+    rows: Array<Row>
+    nodes: Array<Node>
+    n: i64
+
+    init() {
+        this.items = [1, 2, 3]
+        this.bytes = Array<u8>([1, 2, 3])
+        this.reals = [0.5]
+        this.flags = [true]
+        this.names = ["a"]
+        this.rows = []
+        this.nodes = [Node(1)]
+        this.n = 1
+    }
+
+    setItem(i: i64, v: i64) { this.items[i] = v }
+    pushItem(v: i64) { this.items.push(v) }
+    setByte(i: i64, v: u8) { this.bytes[i] = v }
+    pushByte(v: u8) { this.bytes.push(v) }
+    repeatBytes(distance: i64, count: i64) { this.bytes.repeatFrom(distance, count) }
+    setReal(i: i64, v: f64) { this.reals[i] = v }
+    pushReal(v: f64) { this.reals.push(v) }
+    setFlag(i: i64, v: bool) { this.flags[i] = v }
+    setName(i: i64, v: string) { this.names[i] = v }
+    pushName(v: string) { this.names.push(v) }
+    pushRow(v: Row) { this.rows.push(v) }
+    setRow(i: i64, v: Row) { this.rows[i] = v }
+    pushNode(v: Node) { this.nodes.push(v) }
+    setNode(i: i64, v: Node) { this.nodes[i] = v }
+    lend(by: i64) -> i64 { return bump(ref this.n, by) }
+    clear() { reset(ref this.n) }
+    twice(v: i64) {
+        this.items.push(v)
+        this.items.push(this.items[0])
+    }
+    around(i: i64) -> i64 {
+        const before = this.n
+        bump(ref this.n, this.items[i])
+        return before
+    }
+}
+
+class Wide extends Base {
+    extra: Array<i64>
+    init() {
+        super()
+        this.extra = [7]
+    }
+    pushBoth(v: i64) {
+        this.items.push(v)
+        this.extra.push(v)
+    }
+}
+
+fn show(b: Base) {
+    print(b.items, b.bytes, b.reals, b.flags, b.names, b.n)
+    for (row in b.rows) { print(row.id, row.name) }
+    for (node in b.nodes) { print(node.id) }
+}
+
+fn edit(b: Base) {
+    const items = b.items
+    const names = b.names
+    const bytes = b.bytes
+    b.setItem(1, 20)
+    for (var i = 0; i < 5; i++) { b.pushItem(i) }
+    b.setByte(0, 9)
+    b.pushByte(4)
+    b.repeatBytes(2, 4)
+    b.setReal(0, 1.5)
+    b.pushReal(2.5)
+    b.setFlag(0, false)
+    b.setName(0, "z")
+    b.pushName("y")
+    b.pushRow(Row{id: 1, name: "one"})
+    b.pushRow(Row{id: 2, name: "two"})
+    b.setRow(0, Row{id: 3, name: "three"})
+    b.pushNode(Node(2))
+    b.setNode(0, Node(3))
+    b.twice(6)
+    print(b.lend(4), b.around(1))
+    show(b)
+    b.clear()
+    print(items, names, bytes, b.n)
+}
+
+edit(Base())
+const wide = Wide()
+edit(wide)
+wide.pushBoth(8)
+print(len(wide.items), wide.extra)

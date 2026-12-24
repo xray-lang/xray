@@ -228,7 +228,7 @@ static void c_values_prepare(LirC *c) {
         XrLirFunction function = {module, c->closure[i]}; XrLirFunctionView view;
         xr_lir_function_view(module, function, &view);
         if (view.kind != XR_LIR_FUNCTION_DEFINITION) continue;
-        c_value_layout_status(c, xr_lir_value_homes_create(&(XrLirValueHomesRequest){module, function,
+        c_value_layout_status(c, xr_lir_value_homes_create_in_place(&(XrLirValueHomesRequest){module, function,
             c->value_layouts, c->ownership}, &c->value_homes[function.id - 1]));
     }
     for (size_t i = 0; i < c->value_types->count && c_request_poll(c); ++i) {
@@ -340,7 +340,7 @@ static bool c_values_declare(LirC *c, uint32_t value) {
         c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_CELL_PAYLOAD_BORROW))
         c_format(c, "    XrtExternalOwner xrl_array_binding%" PRIu32 ";\n    (void)&xrl_array_binding%" PRIu32 ";\n", value, value);
     return c->homes && (c->homes->values[value].owner_count || c->homes->values[value].view_workspace ||
-        c->homes->values[value].value_home ||
+        c->homes->values[value].value_home || c->homes->values[value].field_owner ||
         (c->homes->bindings && c->homes->bindings[value].kind == XR_LIR_HOME_BINDING_LOCAL));
 }
 /* The owner field of one slot of this activation's Frame. Generated code
@@ -588,7 +588,7 @@ static bool c_local_owner_slots(LirC *c) {
         const XrLirValueHome *home = &c->homes->values[id];
         /* A literal borrow already uses the execution's table. It never
          * reserves an owner slot or participates in a local move. */
-        if (!home->type || home->parameter || home->literal_borrow) continue;
+        if (!home->type || home->parameter || home->literal_borrow || home->field_owner) continue;
         if (home->owner_count != 1 || home->value_home || home->view_workspace ||
             home->first_owner >= c->homes->frame.slot_count || !c_managed_leaf(c, c_value_type(c, id))) return false;
     }
@@ -596,6 +596,7 @@ static bool c_local_owner_slots(LirC *c) {
         const XrLirBlockData *block = &f->blocks[b];
         for (uint32_t i = 0; i < block->instruction_count && c_request_poll(c); ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
+            if (c_in_field(c, v)) continue;
             switch (v->op) {
             /* Scalar faults resume in this activation. The failure edge
              * releases the same local owners as a failing scalar call. */

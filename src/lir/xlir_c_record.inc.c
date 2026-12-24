@@ -131,34 +131,36 @@ static size_t c_class_row_offset(const LirC *c, uint32_t type) {
     return offset;
 }
 
-/* Opens a block in which xrl_field is the address of the field that V names. */
+/* The address of the field that V names. */
 static void c_field_address(LirC *c, const XrLirInstructionView *v) {
     const XrLirHomeBinding *lent = c_inline_binding(c, v->operands[0]);
     if (lent) {
-        c_text(c, "    { unsigned char *xrl_field = (unsigned char *)");
+        c_text(c, "(unsigned char *)");
         c_value(c, v->operands[0]);
-        c_format(c, " + offsetof(XrlValue_%" PRIu32 ", f%" PRIu64 ");\n", lent->type, v->bits);
+        c_format(c, " + offsetof(XrlValue_%" PRIu32 ", f%" PRIu64 ")", lent->type, v->bits);
         return;
     }
     const XrtValueImage *image = xr_lir_value_image_view(c->value_image);
     const uint32_t class_type = c->homes->values[v->operands[0]].type;
     const XrtValueImageType *row = &image->types[image->types[class_type - 1].element - 1];
     const size_t row_offset = c_class_row_offset(c, class_type);
-    c_text(c, row_offset ? "    { unsigned char *xrl_field = (unsigned char *)(void *)" :
-        "    { unsigned char *xrl_field = xrt_native_class_fields(");
+    c_text(c, row_offset ? "(unsigned char *)(void *)" : "xrt_native_class_fields(");
     c_value(c, v->operands[0]);
-    c_format(c, "%s + %zu;\n", row_offset ? "" : ")", row_offset + image->slots[row->first_field + v->bits].offset);
+    c_format(c, "%s + %zu", row_offset ? "" : ")", row_offset + image->slots[row->first_field + v->bits].offset);
 }
 
 /* Reads, empties or replaces one field of an instance or of a lent record. The
  * checker keeps every other way to the field out while it is empty. */
 static void c_class_field(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (c_in_field(c, v)) return;
     const bool write = v->op == XR_LIR_CLASS_WRITE;
     XrLirType type = write ? c_value_type(c, v->operands[1]) : v->type;
     const bool owns = xr_lir_block_owner_type(c->request->module, type), pointer = c_class_field_pointer(c, type);
     const XrLirValueHome *home = write ? NULL : &c->homes->values[v->result];
     if (!write && owns) c_values_ensure(c, source);
+    c_text(c, "    { unsigned char *xrl_field = ");
     c_field_address(c, v);
+    c_text(c, ";\n");
     if (write && pointer && c_given(c, v)) {
         c_text(c, "      xrt_managed_home_store((XrtManagedHeader **)(void *)xrl_field, xrt_managed_home_take(");
         c_frame_owner(c, c->homes->values[v->operands[1]].first_owner);

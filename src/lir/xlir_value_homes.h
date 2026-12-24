@@ -57,6 +57,11 @@ typedef struct XrLirValueHome {
      * result landing, so it has no slot in this Frame;
      * parameter names the landing formal and stationary_owner the chain. */
     bool landing;
+    /* The value stays in the class field that the instruction defining this
+     * one-based value reads or empties. The block changes it and writes it
+     * back at once, so it needs no place of its own, and a Cell of it is that
+     * field. */
+    uint32_t field_owner;
     /* Cell's actual payload plan is in this same receiving layout image.
      * A Cell formal has no owner slot or offset. */
     uint32_t cell_payload_type;
@@ -307,5 +312,8 @@ typedef struct XrLirValueHomesRequest {
  * real owner/pending slots. Scalar-only functions return a NULL descriptor.
  * Output must start NULL; a rejection preserves output and all input owners. */
 XR_FUNC XrLirValueLayoutStatus xr_lir_value_homes_create(const XrLirValueHomesRequest *, XrLirValueHomes **empty);
+/* The same for a backend that edits the Array of a field where it is. */
+XR_FUNC XrLirValueLayoutStatus xr_lir_value_homes_create_in_place(const XrLirValueHomesRequest *,
+    XrLirValueHomes **empty);
 XR_FUNC void xr_lir_value_homes_destroy(XrLirValueHomes *);
 #endif // XLIR_VALUE_HOMES_H

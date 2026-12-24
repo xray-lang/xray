@@ -810,6 +810,7 @@ static void callable_targets_and_join(unsigned shape) {
 #include "lir_slice_call_cases.h"
 #include "lir_slice_boundary_cases.h"
 #include "lir_cell_homes_cases.h"
+#include "lir_field_homes_cases.h"
 static void string_forward_parameters(CArrayFixture *c, XrLirBlock block, XrLirValue values[2]) {
     for (uint32_t n = 0; n < 2; ++n) OK(xr_lir_block_parameter(c->module, block, n, &values[n]));
 }
@@ -901,6 +902,7 @@ int main(void) {
     string_projections();
     string_forwarding_routes(0,false); string_forwarding_routes(16,false); string_forwarding_routes(16,true);
     cell_homes();
+    field_homes();
     slice_homes();
     set_homes();
     slice_callback_frontier();
