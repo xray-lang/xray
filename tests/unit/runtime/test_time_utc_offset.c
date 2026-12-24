@@ -82,7 +82,15 @@ static void query_boundaries(void) {
     if (select_zone("LMT-8:05:43"))
         expect_offset(0, 29143);
 #endif
-    if (select_zone("PST8PDT")) {
+    /* The rule is spelled out because a C library may take the rule of a bare
+     * "PST8PDT" from another zone and move the changes by some hours. The
+     * Windows runtime reads no rule and always applies this one. */
+#ifdef XR_OS_WINDOWS
+    const char *pacific = "PST8PDT";
+#else
+    const char *pacific = "PST8PDT,M3.2.0,M11.1.0";
+#endif
+    if (select_zone(pacific)) {
         expect_offset(INT64_C(1710064799), -28800);
         expect_offset(INT64_C(1710064800), -25200);
         expect_offset(INT64_C(1730624399), -25200);
