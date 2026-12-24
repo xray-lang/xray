@@ -1,0 +1,112 @@
+// anchor: deferred-sleep-after-branch-loan
+// A branch lends a binding of its own to calls that may suspend or fail. The
+// deferred code of the function suspends too, and every way out of the branch
+// leads to it: the end, an error and a cancellation.
+import time
+
+enum Refused { TooLarge }
+
+fn note(texts: ref Array<string>, text: string) { texts.push(text) }
+
+fn wait(ms: i64) throws(Refused) -> i64 {
+    if (ms > 5) { throw Refused.TooLarge }
+    time.sleep(ms)
+    return ms
+}
+
+fn work(branch: bool, ms: i64) throws(Refused) -> i64 {
+    defer {
+        time.sleep(1)
+        print("cleanup")
+    }
+    var total = 0
+    if (branch) {
+        var texts: Array<string> = ["x"]
+        note(ref texts, ms.toString())
+        total += wait(ms)
+        note(ref texts, "z")
+        total += len(texts)
+    }
+    total += wait(ms + 1)
+    return total
+}
+
+for (ms in [1, 5, 6]) {
+    for (branch in [true, false]) {
+        try { print(work(branch, ms)) } catch (e: Refused) { print("refused") }
+    }
+}
+
+fn grow(texts: ref Array<string>, ready: Sender<i64>, more: Receiver<i64>) {
+    texts.push("q")
+    ready.send(1)
+    more.recv()
+    texts.push("r")
+}
+
+fn parked(branch: bool, ready: Sender<i64>, more: Receiver<i64>) {
+    defer {
+        time.sleep(1)
+        print("cleanup")
+        time.sleep(1)
+    }
+    if (branch) {
+        var texts: Array<string> = ["x"]
+        texts.push("y")
+        grow(ref texts, ready, more)
+        print(texts.join(""))
+    }
+    ready.send(2)
+    more.recv()
+}
+
+fn stopped(branch: bool, steps: i64) {
+    const (ready, seen) = Channel<i64>(1)
+    const (more, next) = Channel<i64>(1)
+    var task = go parked(branch, ready, next)
+    seen.recv()
+    for (var i = 0; i < steps; i++) {
+        more.send(i)
+        seen.recv()
+    }
+    task.cancel()
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+
+stopped(true, 0)
+stopped(true, 1)
+stopped(false, 0)
+
+// The branch lends a part of its binding.
+struct Lists { left: Array<i64>; right: Array<string> }
+
+fn extend(list: ref Array<i64>, n: i64) throws(Refused) {
+    list.push(n)
+    if (n == 3) { throw Refused.TooLarge }
+    time.sleep(1)
+    list.push(n + 10)
+}
+
+fn part(field: bool, n: i64) throws(Refused) -> i64 {
+    defer {
+        time.sleep(1)
+        print("cleanup")
+    }
+    if (field) {
+        var lists = Lists{left: [n], right: ["r"]}
+        extend(ref lists.left, n)
+        extend(ref lists.left, n + 1)
+        print(lists.left, lists.right)
+        return len(lists.left)
+    }
+    var rows = [[n], [n, n]]
+    extend(ref rows[1], n)
+    print(rows[0], rows[1])
+    return len(rows[1])
+}
+
+for (n in [1, 2, 3]) {
+    for (field in [true, false]) {
+        try { print(part(field, n)) } catch (e: Refused) { print("refused") }
+    }
+}
