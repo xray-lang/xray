@@ -1,0 +1,4 @@
+var words = ["a", "b"]
+print(words)
+words.swap(0, 2)
+print(words)

@@ -7068,6 +7068,7 @@ fill使用严格半开区间 `[start,end)`，必须 `0≤start≤end≤L`；不�
 | `concat(...arrays)` | 只读 receiver，产生拼接结果 |
 | `indexOf(x)` / `contains(x)` | 只读查询 |
 | `join(sep?)` | 只读 receiver，拼接为字符串 |
+| `ref swap(i, j)` | 交换两个元素 |
 | `ref reverse()` / `ref sort(cmp?)` | 修改 receiver 的排列 |
 | `map(fn)` / `filter(fn)` / `reduce(fn, init)` | 只读快照；map/filter 的元素回调可带 index，reduce 为 `fn(move U, T) -> U` |
 | `forEach(fn)` / `find(fn)` / `findIndex(fn)` / `every(fn)` / `some(fn)` | 只读快照；forEach 可带 index，其余为 `fn(T)->bool` 的短路查询 |
@@ -7082,7 +7083,7 @@ Array for-in 的集合表达式求值一次并持有拥有式逻辑值快照。�
 
 Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[start:end]` 产生借用的 `Slice<T>`，必须有显式目标类型并遵守 §2.4.2 的借用规则；需要独立数据时使用 `copy arr[start:end]`。
 
-`Array.swap(i, j)` 在同一数组内交换两个实际元素，先完成索引检查，再执行交换。它不建立两个可能重叠的 `ref` 实参。该方法的当前实现资格见 §17。
+`Array.swap(i, j)` 在同一数组内交换两个实际元素，先完成索引检查，再执行交换。任一索引越界时以 E0430 结束程序，此时数组未变。它不建立两个可能重叠的 `ref` 实参。
 
 ### 14.8 `Map<K, V>` 方法
 

@@ -122,7 +122,8 @@ static const XrNativeParameter native_array_parameters_24[] = {
     {"initial", 7, false, false},
 };
 static const XrNativeParameter native_array_parameters_27[] = {
-    {"callback", 14, false, false},
+    {"i", 1, false, false},
+    {"j", 1, false, false},
 };
 static const XrNativeParameter native_array_parameters_28[] = {
     {"callback", 14, false, false},
@@ -134,12 +135,15 @@ static const XrNativeParameter native_array_parameters_30[] = {
     {"callback", 14, false, false},
 };
 static const XrNativeParameter native_array_parameters_31[] = {
-    {"value", 2, false, false},
+    {"callback", 14, false, false},
 };
 static const XrNativeParameter native_array_parameters_32[] = {
     {"value", 2, false, false},
 };
-static const XrNativeParameter native_array_parameters_34[] = {
+static const XrNativeParameter native_array_parameters_33[] = {
+    {"value", 2, false, false},
+};
+static const XrNativeParameter native_array_parameters_35[] = {
     {"separator", 15, true, false},
 };
 static const XrNativeMemberDeclaration native_array_members[] = {
@@ -170,14 +174,15 @@ static const XrNativeMemberDeclaration native_array_members[] = {
     {25, "reduce", "(callback: fn(acc: move U, item: T) -> U, initial: U) -> U", 46, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_24, 2, 7, 0, "reduce", NULL, "prelude/array.xr"},
     {26, "pop", "() -> T?", 52, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 24, 0, "pop", NULL, "prelude/array.xr"},
     {27, "shift", "() -> T?", 60, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 24, 0, "shift", NULL, "prelude/array.xr"},
-    {28, "find", "(callback: fn(item: T) -> bool) -> T?", 67, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_27, 1, 24, 0, "find", NULL, "prelude/array.xr"},
-    {29, "findIndex", "(callback: fn(item: T) -> bool) -> i64", 75, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_28, 1, 1, 0, "findIndex", NULL, "prelude/array.xr"},
-    {30, "every", "(callback: fn(item: T) -> bool) -> bool", 80, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_29, 1, 9, 0, "every", NULL, "prelude/array.xr"},
-    {31, "some", "(callback: fn(item: T) -> bool) -> bool", 85, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_30, 1, 9, 0, "some", NULL, "prelude/array.xr"},
-    {32, "indexOf", "(value: T) -> i64", 90, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_31, 1, 1, 0, "indexOf", NULL, "prelude/array.xr"},
-    {33, "contains", "(value: T) -> bool", 95, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_32, 1, 9, 0, "contains", NULL, "prelude/array.xr"},
-    {34, "entries", "() -> Array<(i64, T)>", 100, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 25, 0, "entries", NULL, "prelude/array.xr"},
-    {35, "join", "(separator?: string) -> string", 8, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_34, 1, 15, 0, "join", NULL, "prelude/array_text.xr"},
+    {28, "swap", "(i: i64, j: i64) -> ()", 68, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_27, 2, 11, 0, "swap", NULL, "prelude/array.xr"},
+    {29, "find", "(callback: fn(item: T) -> bool) -> T?", 75, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_28, 1, 24, 0, "find", NULL, "prelude/array.xr"},
+    {30, "findIndex", "(callback: fn(item: T) -> bool) -> i64", 83, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_29, 1, 1, 0, "findIndex", NULL, "prelude/array.xr"},
+    {31, "every", "(callback: fn(item: T) -> bool) -> bool", 88, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_30, 1, 9, 0, "every", NULL, "prelude/array.xr"},
+    {32, "some", "(callback: fn(item: T) -> bool) -> bool", 93, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_31, 1, 9, 0, "some", NULL, "prelude/array.xr"},
+    {33, "indexOf", "(value: T) -> i64", 98, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_32, 1, 1, 0, "indexOf", NULL, "prelude/array.xr"},
+    {34, "contains", "(value: T) -> bool", 103, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_33, 1, 9, 0, "contains", NULL, "prelude/array.xr"},
+    {35, "entries", "() -> Array<(i64, T)>", 108, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 25, 0, "entries", NULL, "prelude/array.xr"},
+    {36, "join", "(separator?: string) -> string", 8, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_35, 1, 15, 0, "join", NULL, "prelude/array_text.xr"},
 };
 static const char *const native_array_type_parameters[] = {"T"};
 static const XrNativeParameter native_string_parameters_0[] = {
@@ -638,7 +643,7 @@ static const char *const native_task_result_type_parameters[] = {"T", "E"};
 static const XrNativeTypeDeclaration native_types[] = {
     [1] = {1, XR_NATIVE_DECLARATION_VALUE, "Array", native_array_type_parameters, 1,
         "stdlib/types/array.xr", "xray-native:prelude/Array", {{16, 61, 185, 243, 65, 172, 35, 228, 35, 191, 195, 20, 60, 154, 232, 232, 172, 158, 136, 101, 19, 82, 156, 16, 130, 91, 130, 232, 36, 143, 77, 81}},
-        2, 8, native_array_members, 35},
+        2, 8, native_array_members, 36},
     [2] = {2, XR_NATIVE_DECLARATION_VALUE, "string", NULL, 0,
         "stdlib/types/string.xr", "xray-native:prelude/string", {{109, 123, 99, 83, 178, 5, 30, 197, 196, 183, 153, 25, 117, 183, 87, 182, 81, 206, 144, 76, 14, 106, 0, 126, 164, 153, 0, 30, 71, 208, 193, 83}},
         9, 8, native_string_members, 19},

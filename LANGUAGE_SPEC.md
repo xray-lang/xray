@@ -7114,6 +7114,7 @@ Qualification is allocation=may_heap, failures=allocation,retain,limit and owner
 | `concat(...arrays)` | read-only receiver; produces a concatenated result |
 | `indexOf(x)` / `contains(x)` | read-only query |
 | `join(sep?)` | read-only receiver; concatenates into a string |
+| `ref swap(i, j)` | exchanges two elements |
 | `ref reverse()` / `ref sort(cmp?)` | changes the receiver's ordering |
 | `map(fn)` / `filter(fn)` / `reduce(fn, init)` | read snapshot; map/filter callbacks may take an index; reduce uses `fn(move U, T) -> U` |
 | `forEach(fn)` / `find(fn)` / `findIndex(fn)` / `every(fn)` / `some(fn)` | read snapshot; forEach may take an index; the others short-circuit with `fn(T)->bool` |
@@ -7128,7 +7129,7 @@ Array for-in evaluates its collection expression once and owns a logical value s
 
 Array has no `slice()` / `splice()` / `flat()` / `copyWithin()` methods. `arr[start:end]` produces a borrowed `Slice<T>` whose target type must be explicit and whose lifetime follows the borrow rules in §2.4.2; use `copy arr[start:end]` for independent data.
 
-`Array.swap(i, j)` exchanges two actual elements of one array, checking both indices before exchange. It avoids constructing two potentially overlapping `ref` arguments. Current method qualification is specified in §17.
+`Array.swap(i, j)` exchanges two actual elements of one array, checking both indices before exchange. An index out of range ends the program with E0430 while the array is unchanged. It avoids constructing two potentially overlapping `ref` arguments.
 
 ### 14.8 `Map<K, V>` Methods
 
