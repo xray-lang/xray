@@ -1,5 +1,4 @@
 // A channel takes the message that a send hands over, whatever becomes of it.
-import time
 
 fn numbers(first: i64) -> Array<i64> {
     var items: Array<i64> = []
@@ -105,17 +104,20 @@ fn scalars() {
     print(seen.recvOr(false))
 }
 
-// A cancelled send ends the message it was still holding.
-fn blocked(tx: move Sender<Array<i64>>) {
+// A cancelled send ends the message it was still holding. Nobody receives, so
+// the task that says it goes to the send stays there until it is cancelled.
+fn blocked(tx: move Sender<Array<i64>>, next: Sender<i64>) {
     var items = numbers(3)
+    next.send(0)
     tx.send(move items)
     print("not reached")
 }
 
 fn cancelledSend() {
     const (tx, rx) = Channel<Array<i64>>(0)
-    var task = go blocked(move tx)
-    time.sleep(5)
+    const (told, next) = Channel<i64>(1)
+    var task = go blocked(move tx, told)
+    assert(next.recvOr(-1) == 0)
     task.cancel()
     print(task.awaitResult().ordinal)
     print(rx.isClosed())
