@@ -198,6 +198,8 @@ def main() -> None:
         "reject_callable_local_array_transport": b"FUNCTION_REF captured physical binding transport",
         "reject_callable_local_byte_transport": b"FUNCTION_REF captured physical binding transport",
         "reject_lent_captured_function": b"captured binding without a reference carrier",
+        "reject_function_written_by_forwarded_closure": b"captured binding without a reference carrier",
+        "reject_nosuspend_function_written_by_forwarded_closure": b"captured binding without a reference carrier",
         "reject_function_names_holder": b"function signature with the type that holds it, other than a plain class,",
         "reject_function_names_struct": b"function signature with the type that holds it, other than a plain class,",
         "reject_function_owns_its_class": b"class without a proven acyclic allocation layout",

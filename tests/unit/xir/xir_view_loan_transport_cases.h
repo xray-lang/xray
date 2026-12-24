@@ -61,7 +61,7 @@ static void view_loan_transport_fixture(ViewLoanTransportFixture *f) {
         f->bindings[n]=(XirStorageBinding){1,2,0,n?3:4,XIR_EXECUTION_CURRENT_ENVIRONMENT};
     }
     f->input=(XirStorageInput){.function=1,.value=2,.handle=0,.bank=XIR_STORAGE_FOOTPRINT};
-    f->unknown=(XirStorageUnknown){0,4,callable,UINT32_MAX,XIR_STORAGE_CONTENTS};
+    f->unknown=(XirStorageUnknown){0,4,callable,UINT32_MAX,XIR_STORAGE_CONTENTS,false};
     f->facts=(XirViewLoanFacts){
         .restrictions={.functions=f->restrictions, .function_count=2, .formulas=f->formulas, .formula_count=11},
         .storage={.functions=f->storage,.function_count=2,.crossflows=f->crossflows,.crossflow_count=2,

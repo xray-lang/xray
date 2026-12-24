@@ -1,0 +1,15 @@
+// The closure passes through two functions before an unknown one can run it.
+fn leaf(x: i64) {}
+fn forward(exec: fn(fn(i64)), run: fn(i64)) {
+    exec(run)
+}
+fn retain(f: escaping fn(i64)) {}
+fn outer(exec: fn(fn(i64)), run: fn(i64)) {
+    forward(exec, run)
+}
+fn bad(exec: fn(fn(i64)), callback: fn(i64)) {
+    var slot = leaf
+    outer(exec, fn(x) { slot = callback })
+    retain(slot)
+}
+bad(fn(run) { run(1) }, leaf)

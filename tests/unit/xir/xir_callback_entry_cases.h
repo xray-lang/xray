@@ -50,6 +50,33 @@ static uint32_t callback_entry_application(const XirStorageFlowView *view, uint3
     return found;
 }
 
+/* A closure that captured a function's place may leave another one there while
+ * the call runs. What it leaves reaches the place through its own application. */
+static void callback_run_application(const XirStorageFlowView *view, CallbackEntryCase kind, uint32_t instruction) {
+    uint32_t found = 0, left = 0;
+    for (uint32_t a = 0; a < view->application_count; ++a) {
+        XirStorageApplication app = view->applications[a];
+        if (app.kind != XIR_EXECUTION_PASSED_RUN) continue;
+        ++found;
+        CHECK(app.function == 1 && app.declaration == 2 && app.instruction == instruction);
+        CHECK(app.parent_kind == XIR_EXECUTION_PENDING && app.outcome == XIR_EXECUTION_NORMAL);
+        bool identity = false;
+        for (uint32_t b = 0; b < app.count; ++b) {
+            XirStorageBinding binding = view->bindings[app.first + b];
+            CHECK(binding.formal_function == 2 && binding.actual_function == 1);
+            identity |= !binding.formal_value && binding.actual_value == instruction - 2;
+        }
+        CHECK(identity && app.count > 1);
+        for (uint32_t e = 0; e < view->crossflow_count; ++e) {
+            XirStorageCrossFlow edge = view->crossflows[e];
+            if (edge.application != a) continue;
+            CHECK(edge.source_function == 2 && edge.target_function == 1);
+            ++left;
+        }
+    }
+    CHECK(found == (kind == CALLBACK_ENTRY_CALLABLE_CELL ? 1u : 0u) && !left == !found);
+}
+
 static XrXirStatus callback_entry_owner_case(CallbackEntryCase kind) {
     XrXirType callable = XR_XIR_CONSTRUCTED_TYPE_BASE, executor = callable + 1, cell = callable + 2;
     XrXirCallableParameter callback = {.type = callable};
@@ -102,6 +129,7 @@ static XrXirStatus callback_entry_owner_case(CallbackEntryCase kind) {
     XirStorageFlowView view = {0};
     if (status == XR_XIR_OK) status = xir_storage_flow_seal(roots->storage, &view);
     uint32_t application = status == XR_XIR_OK ? callback_entry_application(&view, 4) : UINT32_MAX;
+    if (status == XR_XIR_OK) callback_run_application(&view, kind, 4);
     uint32_t values[] = {0, 2, 3, 4, 5, 6, 7}, instructions[] = {1, 2, 3, 4, 5, 6};
     XirStorageRelocation relocation = {1, 8, 7, values, instructions};
     if (status == XR_XIR_OK) {
@@ -109,7 +137,10 @@ static XrXirStatus callback_entry_owner_case(CallbackEntryCase kind) {
         status = xir_storage_flow_relocate(roots->storage, &relocation, 1, NULL);
         CHECK(xir_storage_flow_view(roots->storage, &view) == XR_XIR_OK);
         if (status != XR_XIR_OK) CHECK(view.applications == previous && view.applications[application].instruction == 4);
-        else CHECK(callback_entry_application(&view, 5) == application);
+        else {
+            CHECK(callback_entry_application(&view, 5) == application);
+            callback_run_application(&view, kind, 5);
+        }
     }
     effect_checked_roots_free(roots);
     if (status != XR_XIR_OK && fail_at == SIZE_MAX)

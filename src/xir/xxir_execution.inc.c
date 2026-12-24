@@ -146,8 +146,9 @@ XR_FUNC XrXirStatus xir_execution_parameter(const XirExecutionOwner *owner,
         uint32_t call = site->index;
         if (call >= roots->calls) return XR_XIR_BAD_STRUCTURE;
         target = roots->node[roots->call[call].target].function;
-    } else if (site->kind == XIR_EXECUTION_PENDING || site->kind == XIR_EXECUTION_CALLBACK_ENTRY) {
-        if (site->kind == XIR_EXECUTION_CALLBACK_ENTRY && site->reference == UINT32_MAX)
+    } else if (site->kind == XIR_EXECUTION_PENDING || site->kind == XIR_EXECUTION_CALLBACK_ENTRY ||
+        site->kind == XIR_EXECUTION_PASSED_RUN) {
+        if (site->kind != XIR_EXECUTION_PENDING && site->reference == UINT32_MAX)
             return XR_XIR_UNRESOLVED;
         if (site->kind == XIR_EXECUTION_PENDING && site->index >= roots->pending_count)
             return XR_XIR_BAD_STRUCTURE;
@@ -216,7 +217,7 @@ XR_FUNC XrXirStatus xir_execution_argument(const XirExecutionOwner *owner,
         const EffectCheckCall *call = &roots->call[index];
         first = call->first; count = call->count;
         caller = roots->node[call->output].function;
-    } else if (site->kind == XIR_EXECUTION_CALLBACK_ENTRY) {
+    } else if (site->kind == XIR_EXECUTION_CALLBACK_ENTRY || site->kind == XIR_EXECUTION_PASSED_RUN) {
         if (parameter >= site->argument_count) return XR_XIR_BAD_STRUCTURE;
         if (site->reference == UINT32_MAX) return XR_XIR_UNRESOLVED;
         if (site->reference >= roots->calls) return XR_XIR_BAD_STRUCTURE;
@@ -281,6 +282,7 @@ XR_FUNC XrXirStatus xir_execution_visit_value_captures(const XirExecutionOwner *
 
 #include "xxir_execution_origins.inc.c"
 #include "xxir_execution_callbacks.inc.c"
+#include "xxir_execution_runs.inc.c"
 
 XR_FUNC const XrXirTypes *xir_execution_types(const XirExecutionOwner *owner) {
     const EffectCheckedRoots *roots = owner;

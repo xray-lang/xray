@@ -134,7 +134,8 @@ static bool storage_exposure_seed(XirStorageFlow *flow, uint32_t function, uint3
 }
 
 static uint32_t storage_unknown_hash(XirStorageUnknown unknown) {
-    uint32_t fields[] = {unknown.function, unknown.value, unknown.type, unknown.application, (uint32_t)unknown.bank};
+    uint32_t fields[] = {unknown.function, unknown.value, unknown.type, unknown.application, (uint32_t)unknown.bank,
+        unknown.called};
     return xr_hash_bytes(fields, sizeof(fields));
 }
 
@@ -154,20 +155,19 @@ static bool storage_unknown_index_grow(XirStorageFlow *flow) {
     return true;
 }
 
-static bool storage_unknown_bank(XirStorageFlow *flow, uint32_t function, uint32_t value,
-    XrXirType type, XirStorageFlowBank bank) {
+static bool storage_unknown_fact(XirStorageFlow *flow, XirStorageUnknown unknown) {
     if (flow->status != XR_XIR_OK) return false;
-    if (bank != XIR_STORAGE_CONTENTS && bank != XIR_STORAGE_FOOTPRINT) {
+    if (unknown.bank != XIR_STORAGE_CONTENTS && unknown.bank != XIR_STORAGE_FOOTPRINT) {
         flow->status = XR_XIR_BAD_STRUCTURE; return false;
     }
     if (!flow->unknown_index_capacity || flow->view.unknown_count >= flow->unknown_index_capacity / 2)
         if (!storage_unknown_index_grow(flow)) return false;
-    XirStorageUnknown unknown = {function, value, type, UINT32_MAX, bank};
     uint32_t slot = storage_unknown_hash(unknown) & (flow->unknown_index_capacity - 1);
     while (flow->unknown_index[slot] && storage_step(flow)) {
         XirStorageUnknown previous = flow->view.unknowns[flow->unknown_index[slot] - 1];
-        if (previous.function == function && previous.value == value && previous.type == type &&
-            previous.application == unknown.application && previous.bank == bank) return true;
+        if (previous.function == unknown.function && previous.value == unknown.value && previous.type == unknown.type &&
+            previous.application == unknown.application && previous.bank == unknown.bank &&
+            previous.called == unknown.called) return true;
         slot = (slot + 1) & (flow->unknown_index_capacity - 1);
     }
     if (flow->status != XR_XIR_OK) return false;
@@ -181,8 +181,18 @@ static bool storage_unknown_bank(XirStorageFlow *flow, uint32_t function, uint32
     return true;
 }
 
+static bool storage_unknown_bank(XirStorageFlow *flow, uint32_t function, uint32_t value,
+    XrXirType type, XirStorageFlowBank bank) {
+    return storage_unknown_fact(flow, (XirStorageUnknown){function, value, type, UINT32_MAX, bank, false});
+}
+
 static bool storage_unknown(XirStorageFlow *flow, uint32_t function, uint32_t value, XrXirType type) {
     return storage_unknown_bank(flow, function, value, type, XIR_STORAGE_CONTENTS);
+}
+
+static bool storage_unknown_call(XirStorageFlow *flow, uint32_t function, uint32_t value, XrXirType type) {
+    return storage_unknown_fact(flow, (XirStorageUnknown){function, value, type, UINT32_MAX,
+        XIR_STORAGE_CONTENTS, true});
 }
 
 static uint32_t storage_cross_hash(XirStorageCrossFlow edge) {
