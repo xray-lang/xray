@@ -43,7 +43,8 @@ typedef struct {
     /* Managed inlining still excludes Cell and Ref storage, Slice loans and an
      * entry block with parameters. */
     bool cells_or_refs, slices, entry_parameters;
-    enum { INLINE_LOOPS_UNKNOWN, INLINE_LOOPS_KEEP, INLINE_LOOPS_EXPAND } loops;
+    /* A loop of the function has a call that this pass expands. */
+    bool expands_in_loop;
 } InlineFunction;
 typedef struct { uint32_t function; size_t next; } InlineGraphFrame;
 typedef struct {
@@ -52,6 +53,7 @@ typedef struct {
     InlineFunction *info;
     XrLirFunction *functions;
     uint32_t count, *edges, *active;
+    uint32_t *finished, finished_count; /* every function behind those that it calls */
     InlineGraphFrame *graph_stack;
     size_t edge_count;
     /* Owners may cross an inlined call: the caller's surviving owners thread
@@ -131,8 +133,9 @@ static XrLirStatus inline_graph_storage(Inliner *c) {
     c->info = inline_storage(count, sizeof(*c->info));
     c->functions = inline_storage(count, sizeof(*c->functions));
     c->active = inline_storage(count, sizeof(*c->active));
+    c->finished = inline_storage(count, sizeof(*c->finished));
     c->graph_stack = inline_storage(count, sizeof(*c->graph_stack));
-    if (!c->info || !c->functions || !c->active || !c->graph_stack) return XR_LIR_OUT_OF_MEMORY;
+    if (!c->info || !c->functions || !c->active || !c->finished || !c->graph_stack) return XR_LIR_OUT_OF_MEMORY;
     XrLirFunction startup = {0};
     uint32_t module_count = 0;
     XrLirStatus status = xr_lir_startup_entry(c->input, &startup, &module_count);
@@ -229,6 +232,7 @@ static void inline_components(Inliner *c) {
                     member = c->active[--top];
                     c->info[member].active = false;
                     c->info[member].component = frame->function;
+                    c->finished[c->finished_count++] = member;
                     ++size;
                 } while (member != frame->function);
                 info->component_size = size;
@@ -388,28 +392,36 @@ static bool inline_block_in_loop(const XrLirLoopReads *loops, uint32_t block) {
         if (loops->inside[(size_t)l * (loops->block_count + 1) + block]) return true;
     return false;
 }
-/* Whether a loop of the function has a call that this pass expands. A copy of
- * the function would have that call as it was before, and would pay for it in
- * every round of the loop to save the one call of the function. */
-static bool inline_expands_in_loop(Inliner *c, uint32_t function) {
-    InlineFunction *info = &c->info[function];
-    if (info->loops != INLINE_LOOPS_UNKNOWN) return info->loops == INLINE_LOOPS_EXPAND;
-    info->loops = INLINE_LOOPS_KEEP;
-    bool calls = false;
-    for (size_t e = info->first; e < info->first + info->count; ++e) calls |= c->info[c->edges[e]].eligible;
-    XrLirLoopReads loops = {0};
-    if (!calls || inline_caller_blocked(c, info) ||
-        xr_lir_loop_reads(c->input, (XrLirFunction){c->input, function}, &loops) != XR_LIR_OK) loops.loop_count = 0;
-    for (uint32_t block = 0; loops.loop_count && block < info->view.block_count; ++block) {
-        if (!inline_block_in_loop(&loops, block + 1)) continue;
-        const XrLirBlockView view = inline_block_view(c, function, block + 1);
-        for (uint32_t n = 0; n < view.instruction_count; ++n) {
-            const XrLirInstructionView v = inline_view(c, function, block + 1, n);
-            if (v.op == XR_LIR_CALL && c->info[v.callee].eligible) info->loops = INLINE_LOOPS_EXPAND;
+/* Finds the functions with a loop whose calls this pass expands. A copy of such
+ * a function would have those calls as they were before, and would pay for them
+ * in every round of the loop to save the one call of the function. A call of
+ * such a function stays, so it does not count for the loops around it. */
+static XrLirStatus inline_loop_expansions(Inliner *c) {
+    for (uint32_t n = 0; n < c->finished_count; ++n) {
+        InlineFunction *info = &c->info[c->finished[n]];
+        bool calls = false;
+        for (size_t e = info->first; info->eligible && e < info->first + info->count; ++e) {
+            const InlineFunction *callee = &c->info[c->edges[e]];
+            calls |= callee->eligible && !callee->expands_in_loop;
         }
+        if (!calls || inline_caller_blocked(c, info)) continue;
+        XrLirLoopReads loops = {0};
+        XrLirStatus status = xr_lir_loop_reads(c->input, (XrLirFunction){c->input, c->finished[n]}, &loops);
+        // An unanalysable caller keeps its calls.
+        if (status != XR_LIR_OK) loops.loop_count = 0;
+        for (uint32_t block = 0; loops.loop_count && block < info->view.block_count; ++block) {
+            if (!inline_block_in_loop(&loops, block + 1)) continue;
+            const XrLirBlockView view = inline_block_view(c, c->finished[n], block + 1);
+            for (uint32_t i = 0; i < view.instruction_count; ++i) {
+                const XrLirInstructionView v = inline_view(c, c->finished[n], block + 1, i);
+                info->expands_in_loop |= v.op == XR_LIR_CALL && c->info[v.callee].eligible &&
+                    !c->info[v.callee].expands_in_loop;
+            }
+        }
+        xr_lir_loop_reads_free(&loops);
+        if (status == XR_LIR_OUT_OF_MEMORY) return status;
     }
-    xr_lir_loop_reads_free(&loops);
-    return info->loops == INLINE_LOOPS_EXPAND;
+    return XR_LIR_OK;
 }
 /* Managed inlining expands only calls inside a natural loop of the caller.
  * That is where removing a call pays; elsewhere a call runs once per entry,
@@ -438,7 +450,7 @@ static XrLirStatus inline_plan(InlineBody *b) {
             if (v.op != XR_LIR_CALL || !looped) continue;
             const InlineFunction *callee = &b->owner->info[v.callee];
             if (!callee->eligible || inline_caller_blocked(b->owner, &b->owner->info[b->source])) continue;
-            if (b->owner->managed && inline_expands_in_loop(b->owner, v.callee)) continue;
+            if (b->owner->managed && callee->expands_in_loop) continue;
             /* Without threads nothing would release owners the edge carries. */
             if (!b->owner->managed && n + 2 < view.instruction_count &&
                 inline_view(b->owner, b->source, block + 1, n + 1).op == XR_LIR_FAIL_STATUS) {
@@ -871,6 +883,10 @@ static bool inline_candidates(const Inliner *c) {
     }
     return false;
 }
+static void inline_free(Inliner *c) {
+    xr_free(c->info); xr_free(c->functions); xr_free(c->edges);
+    xr_free(c->active); xr_free(c->finished); xr_free(c->graph_stack);
+}
 static XrLirStatus inline_module(const XrLirModule *input, XrLirModule **output, bool managed) {
     if (!output || *output || !xr_lir_module_is_readable(input)) return XR_LIR_INVALID_ARGUMENT;
     XrLirStatus status = XR_LIR_OK;
@@ -884,15 +900,16 @@ static XrLirStatus inline_module(const XrLirModule *input, XrLirModule **output,
     /* With nothing to expand the managed entry publishes no copy. */
     bool unchanged = status == XR_LIR_OK && managed && !inline_candidates(&c);
     if (unchanged) {
-        xr_free(c.info); xr_free(c.functions); xr_free(c.edges); xr_free(c.active); xr_free(c.graph_stack);
+        inline_free(&c);
         return XR_LIR_OK;
     }
+    if (status == XR_LIR_OK && managed) status = inline_loop_expansions(&c);
     if (status == XR_LIR_OK) status = inline_registry(&c);
     if (status == XR_LIR_OK) status = inline_declarations(&c);
     for (uint32_t f = 0; f < c.count && status == XR_LIR_OK; ++f)
         if (c.info[f + 1].view.kind == XR_LIR_FUNCTION_DEFINITION) status = inline_definition(&c, f + 1);
     if (status == XR_LIR_OK) status = xr_lir_module_finish(c.output, NULL);
-    xr_free(c.info); xr_free(c.functions); xr_free(c.edges); xr_free(c.active); xr_free(c.graph_stack);
+    inline_free(&c);
     if (status == XR_LIR_OK) *output = c.output;
     else xr_lir_module_destroy(c.output);
     return status;
