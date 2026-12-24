@@ -345,12 +345,6 @@ static void source_release_name(SourceReleases *r, uint32_t value, uint32_t with
 static void source_release_bindings(SourceReleases *r) {
     for (const SourceNesting *nesting = r->body->nestings; nesting; nesting = nesting->next)
         if (nesting->kind == SOURCE_NESTING_BINDING) source_release_name(r, nesting->name, nesting->within);
-    /* A method that has a name keeps the receiver it was taken from. */
-    for (uint32_t i = 0; i < r->body->count; ++i) {
-        const XrXirInstruction *op = &r->body->recipes[i].instruction;
-        uint32_t scope = r->scope[r->parameters + i];
-        if (op->op == XR_XIR_CLASS_METHOD_REF && scope != SOURCE_RELEASE_NONE) source_release_name(r, op->args[0], scope);
-    }
 }
 
 static void source_release_captures(SourceReleases *r) {
@@ -452,7 +446,7 @@ static bool source_release_loans(SourceReleases *r) {
     return true;
 }
 
-/* A place and a method of a receiver keep the owner they name. */
+/* A place and the method of a call keep the owner they name. */
 static void source_release_names(SourceReleases *r, uint32_t recipe) {
     const XrXirInstruction *op = &r->body->recipes[recipe].instruction;
     const uint32_t *ids = NULL;
@@ -460,7 +454,8 @@ static void source_release_names(SourceReleases *r, uint32_t recipe) {
     if (!count) return;
     SourceOwner *source = source_release_owner(r, ids[0]);
     if ((xr_xir_place_op_kind(op->op) != XR_XIR_PLACE_NONE && !xr_xir_op_is_binding(op->op)) ||
-        op->op == XR_XIR_PLACE_BORROW || op->op == XR_XIR_CLASS_METHOD_REF) {
+        op->op == XR_XIR_PLACE_BORROW ||
+        xir_class_method_called(op, &r->body->recipes[recipe + 1].instruction, r->parameters + recipe)) {
         if (source) r->owner[r->parameters + recipe] = r->owner[ids[0]];
         return;
     }
