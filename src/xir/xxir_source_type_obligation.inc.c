@@ -173,6 +173,7 @@ static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext 
             return source_type_use_culprit(ctx, proof, sink, children[c], depth + 1);
     if ((node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET) &&
         !source_obligation_holds(ctx, proof, node->element, XR_XIR_CONSTRAINT_HASHABLE)) {
+        source_obligation_text(sink, "E0375: ");
         source_obligation_type(ctx, sink, type);
         source_obligation_text(sink, node->kind == XR_XIR_TYPE_MAP ? " needs a Hashable key: " : " needs a Hashable element: ");
         source_hashable_culprit(ctx, sink, node->element);
@@ -196,6 +197,7 @@ static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext 
         }
     }
     if (!need || source_obligation_holds(ctx, proof, subject, XR_XIR_CONSTRAINT_SENDABLE)) return false;
+    source_obligation_text(sink, "E0358: ");
     source_obligation_type(ctx, sink, type);
     source_obligation_text(sink, need);
     return source_sendable_culprit(ctx, proof, sink, subject, 0);

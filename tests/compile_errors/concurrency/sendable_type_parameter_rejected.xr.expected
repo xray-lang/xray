@@ -1,2 +1,2 @@
---> 2:16
+--> 2:16 E0358
 `Sender<T>` needs a Sendable element: type parameter `T` is not declared Sendable

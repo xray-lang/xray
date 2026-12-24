@@ -1,2 +1,2 @@
---> 5:1
+--> 5:1 E0358
 `Receiver<mem.Buffer>` needs a Sendable element: class `mem.Buffer` does not implement Sendable

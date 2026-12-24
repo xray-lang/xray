@@ -48,7 +48,7 @@ static bool source_set_construct(SourceContext *ctx, SourceNode *node,
         element = actual;
     }
     if (element == XR_XIR_UNIT || xr_xir_type_is_cell(&ctx->types, element))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "empty Set construction requires an element type or Set context");
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0365: an empty Set needs an element type, written here or given by its place");
     uint32_t declaration = 0;
     const XrNativeTypeDeclaration *native = xr_native_declaration_by_id(XR_NATIVE_DECLARATION_SET);
     if (!source_native_hash_declaration(ctx, native, &declaration) ||
