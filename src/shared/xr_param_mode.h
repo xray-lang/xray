@@ -23,6 +23,7 @@ typedef enum XrCallArgAccess {
     XR_CALL_ARG_PLAIN = 0, /* ordinary expression */
     XR_CALL_ARG_REF = 1,   /* caller-authorized read/write place */
     XR_CALL_ARG_MOVE = 2,  /* caller-authorized owner transfer */
+    XR_CALL_ARG_LENT = 3,  /* a place that the called member always writes, so no `ref` is written */
 } XrCallArgAccess;
 
 static inline bool xr_param_mode_is_valid(XrParamMode mode) {
@@ -48,6 +49,11 @@ static inline const char *xr_param_mode_label(XrParamMode mode) {
 
 static inline bool xr_call_arg_access_is_valid(XrCallArgAccess access) {
     return access == XR_CALL_ARG_PLAIN || access == XR_CALL_ARG_REF || access == XR_CALL_ARG_MOVE;
+}
+
+/* Whether the call can write the place that the argument names. */
+static inline bool xr_call_arg_access_lends(XrCallArgAccess access) {
+    return access == XR_CALL_ARG_REF || access == XR_CALL_ARG_LENT;
 }
 
 static inline const char *xr_call_arg_access_label(XrCallArgAccess access) {

@@ -1,0 +1,2 @@
+--> 3:15 E0352
+this value has another type than this place needs: `ref string` instead of `ref JSON.Value`

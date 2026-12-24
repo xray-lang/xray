@@ -88,15 +88,6 @@ static bool source_member_place(SourceContext *, SourceNode *, SourceNode *, con
 static bool source_member_read(SourceContext *, const SourceMemberPlace *, SourceValue *);
 static bool source_member_store(SourceContext *, const SourceMemberPlace *, SourceValue, const char *);
 
-typedef struct SourceJsonEditRoot {
-    SourceNode *syntax;
-    SourceName *binding;
-    SourceValue container, key;
-    SourceMemberPlace member;
-    uint32_t argument;
-} SourceJsonEditRoot;
-static bool source_json_edit_capture(SourceContext *, SourceNode *, SourceJsonEditRoot *);
-static bool source_json_edit_read(SourceContext *, const SourceJsonEditRoot *, SourceValue *);
 typedef struct SourceCallPlan {
     SourceCallFamily family;
     SourceSubstitution prefix, substitution;
@@ -112,7 +103,6 @@ typedef struct SourceCallPlan {
     XrXirType rest_element;
     bool fixed_arguments;
     bool named_arguments, json_path_root, caller_coordinates;
-    SourceJsonEditRoot *json_edit_root;
     SourceValue *ordered_values;
     XrXirTypedCallBinding binding;
     /* Synchronous borrow of the active argument worker, never published. */
@@ -257,21 +247,28 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
     const bool *references, const SourceCallSyntax *call, SourceValue *value) {
     SourceNode *argument=source_call_argument_syntax(call,index);
     SourceNode *root=source_ref_root_syntax(ctx,argument);
-    if (!root || (!source_is_name(root) && !source_is(root, XR_HIR_NODE_THIS)))
-        return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"E0356: a ref argument must name a variable, a field or an element");
+    const bool written=source_call_written_access(call,index)==XR_CALL_ARG_REF;
+    const char *named=written?"E0356: a ref argument must name a variable, a field or an element":
+        "E0356: this call edits its argument, which must name a variable, a field or an element";
+    const char *writable=written?"E0356: a ref argument must be a `var`, or a field or element of one":
+        "E0356: this call edits its argument, which must be a `var`, or a field or element of one";
+    const bool object=source_path_object(ctx,argument)!=NULL;
+    if (!root && (written || !object)) return source_fail(ctx,argument,XR_XIR_BAD_TYPE,named);
     SourceName *symbol=source_ref_binding(ctx,argument);
-    if (!symbol) return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"E0356: ref argument does not name a binding");
-    if(!source_path_object(ctx,argument)&&!source_hir_reference(ctx,argument,symbol,root!=argument,"E0356: a ref argument must be a `var`, or a field or element of one"))return false;
+    if (!symbol && root) return source_fail(ctx,argument,XR_XIR_BAD_TYPE,"E0356: ref argument does not name a binding");
+    if(!object&&!source_hir_reference(ctx,argument,symbol,root!=argument,writable))return false;
     if (call->reference_receiver && !source_reference_disjoint(ctx,call->reference_receiver,argument)) return false;
     for (uint32_t earlier=0;earlier<index;++earlier) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (references[earlier] &&
             !source_reference_disjoint(ctx,source_call_argument_syntax(call,earlier),argument)) return false;
     }
-    XrNameSpan marker = source_is(root, XR_HIR_NODE_THIS) ? source_this_expr_form(ctx, root).access_marker_span :
-        source_variable_form(ctx, root).access_marker_span;
-    return source_query_ref_argument(ctx,symbol->declaration,marker) &&
-        source_reference_place(ctx,argument,false,value);
+    if (written) {
+        XrNameSpan marker = source_is(root, XR_HIR_NODE_THIS) ? source_this_expr_form(ctx, root).access_marker_span :
+            source_variable_form(ctx, root).access_marker_span;
+        if (!source_query_ref_argument(ctx,symbol->declaration,marker)) return false;
+    }
+    return source_reference_place(ctx,argument,false,value);
 }
 /* Which arguments lend a place instead of a value. */
 static bool source_call_references(SourceContext *ctx,const SourceCallPlan *plan,
@@ -315,11 +312,6 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
         if (!source_reference_argument_syntax(ctx,a,references,call,reference)) return false;
         return source_hir_call_use(ctx,source_call_argument_syntax(call,a),plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
             .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},reference,NULL);
-    }
-    if (plan->json_edit_root && parameter == 0) {
-        SourceNode *root = source_call_argument_syntax(call, a);
-        plan->json_edit_root->argument = a;
-        return source_json_edit_capture(ctx, root, plan->json_edit_root);
     }
     SourceExpression argument=source_call_argument_expression(ctx,call,a);
     bool escaping = plan->family==SOURCE_CALL_FUNCTION &&
@@ -420,18 +412,6 @@ static bool source_call_plan_arguments(SourceContext *ctx, SourceNode *node,
     for (uint32_t a=0;a<argument_count;++a)
         if (!source_call_complete_argument(ctx,node,&completion,a)) goto done;
     if (!source_call_spread_events(ctx,node,call,plan,completion.solution,argument_count)) goto done;
-    if (plan->json_edit_root) {
-        const SourceJsonEditRoot *root = plan->json_edit_root;
-        if (!root->syntax) {
-            source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "JSON path editor lost its root binding");
-            goto done;
-        }
-        SourceValue *root_value = &plan->values[root->argument];
-        if (!source_json_edit_read(ctx, root, root_value) ||
-            !source_json_carrier(ctx, root->syntax, root_value) ||
-            !source_hir_call_use(ctx, root->syntax, plan, (XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
-                .formal=0,.argument=root->argument}, root_value, NULL)) goto done;
-    }
     if (inferred && !source_call_solved(ctx,node,plan,&solution)) goto done;
     ok=source_call_binding_values(ctx,node,plan);
 done:

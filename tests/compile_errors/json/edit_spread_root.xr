@@ -1,0 +1,4 @@
+fn bad() {
+    const parts: (JSON.Value, JSON.Path) = (JSON.value(1), ["a"])
+    try! JSON.set(...parts, 2)
+}

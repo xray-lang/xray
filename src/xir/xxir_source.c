@@ -1841,7 +1841,6 @@ static bool source_json_project_optional(SourceContext *ctx, SourceValue input,
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=optional}, inputs, 4, value);
 }
 
-#include "xxir_source_json_edit.inc.c"
 static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType result_context, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.arg_count < 0 || call.arg_count > 65536 || call.type_arg_count < 0 ||
@@ -1918,10 +1917,6 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
         if (target && target->kind == SOURCE_IMPORT) target = imported_declaration(ctx, target, target->imported);
     } else if (source_is_member(ctx, callee)) {
         SourceMemberAccessForm member = source_member_access_form(ctx, callee);
-        if (source_json_member(ctx, callee, "set"))
-            return source_json_edit_call(ctx, node, false, value);
-        if (source_json_member(ctx, callee, "remove"))
-            return source_json_edit_call(ctx, node, true, value);
         if (source_json_space(ctx, callee))
             return source_library_member_call(ctx, node, NULL, (SourceSubstitution){0}, value);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;

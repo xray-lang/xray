@@ -1,0 +1,3 @@
+fn bad(document: JSON.Value) -> bool {
+    return try! JSON.remove(document, ["a"])
+}
