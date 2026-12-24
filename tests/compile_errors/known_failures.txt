@@ -89,7 +89,6 @@ wrong-diagnostic oop/e0360_this_before_super.xr
 wrong-diagnostic ownership/007_in_instance_mutating_method.xr
 wrong-diagnostic ownership/008_in_instance_indirect_mutating_method.xr
 wrong-diagnostic ownership/009_in_instance_inherited_mutating_method.xr
-no-diagnostic ownership/024_in_go_capture_escape.xr
 wrong-diagnostic ownership/025_ref_go_capture_escape.xr
 wrong-diagnostic ownership/035_move_channel_rejected.xr
 wrong-diagnostic ownership/039_ref_store_closure_capture_escape.xr
