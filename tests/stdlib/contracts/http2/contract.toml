@@ -12,6 +12,7 @@ intentional_semantic_changes = [
   "request answers a tuple and raises Http2Error instead of answering null: every refusal now has one name, where the same input previously surfaced as ProtocolError or ConnectionFailed depending on which of two copies of the admission rules noticed it",
   "one connection per request: the C connection pool is gone because HPACK dynamic-table state is per-connection and would have to live in module-level mutable state, which is not thread-safe",
   "ALPN acceptance, the partial-write drain loop, one request-wide absolute deadline and typed mapping of TLS absence, protocol mismatch, EOF and transport failure are owned by http2.xr; native leaves expose only generic TLS/socket outcomes",
+  "a response with a field of an HTTP/1 connection, such as connection or transfer-encoding, is malformed",
   "AOT no longer advertises HTTP/2 transport stubs; http2.supported delegates to the generic net TLS capability, which remains false until standalone AOT links a real TLS provider",
 ]
 known_legacy_bugs = []

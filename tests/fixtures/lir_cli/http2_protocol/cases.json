@@ -12,7 +12,7 @@
   "target": {
     "stdlib_module": "http2",
     "exit": 0,
-    "stdout": "a.test 443 / a.test\na.test 8443 /p?q=1 a.test:8443\na.test 443 /?q=/x a.test\n::1 9 /p [::1]:9\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\n",
+    "stdout": "a.test 443 / a.test\na.test 8443 /p?q=1 a.test:8443\na.test 443 /?q=/x a.test\n::1 9 /p [::1]:9\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\nProtocolError\n",
     "stderr": ""
   }
 }

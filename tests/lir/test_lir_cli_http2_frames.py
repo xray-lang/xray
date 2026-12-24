@@ -91,6 +91,13 @@ CASES = [
     (PART + head(OK, END | END_HEADERS), "ProtocolError", reset(PROTOCOL)),
     (head(OK + field(b"X-Proof", b"one")), "ProtocolError", reset(PROTOCOL)),
     (head(OK + field(b"x-proof", b"one\r\nx-more: two")), "ProtocolError", reset(PROTOCOL)),
+    # Fields of an HTTP/1 connection have no place in a message (8.2.2).
+    (head(OK + field(b"connection", b"close")), "ProtocolError", reset(PROTOCOL)),
+    (head(OK + field(b"transfer-encoding", b"chunked")), "ProtocolError", reset(PROTOCOL)),
+    (PART + head(field(b"keep-alive", b"timeout=5"), END | END_HEADERS), "ProtocolError", reset(PROTOCOL)),
+    # The last frame of the stream needs no room behind it (6.9).
+    (head(OK) + frame(DATA, 0, 1, b"a" * 16384) * 2 + frame(DATA, END, 1, b"a" * 16384),
+     "200  0 " + "a" * 49152, None),
     # Only stream 1 exists: this client opened no other and allows no push.
     (head(OK) + frame(HEADERS, END_HEADERS, 3, OK), "FramingError", goaway(PROTOCOL)),
     (head(OK) + frame(DATA, 0, 2, b"x"), "FramingError", goaway(PROTOCOL)),
