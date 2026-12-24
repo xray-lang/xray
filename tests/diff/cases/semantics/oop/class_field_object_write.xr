@@ -1,0 +1,71 @@
+// Writing a field of a class type keeps the new object before it lets go of the
+// old one, whatever else still names them.
+
+class Leaf {
+    n: i64
+    tag: string
+
+    init(n: i64) {
+        this.n = n
+        this.tag = "leaf ${n}"
+    }
+}
+
+class Box {
+    held: Leaf
+    spare: Leaf?
+
+    init(held: Leaf) {
+        this.held = held
+        this.spare = null
+    }
+
+    swap(next: Leaf) -> Leaf {
+        const old = this.held
+        this.held = next
+        return old
+    }
+}
+
+fn put(box: Box, n: i64) {
+    box.held = Leaf(n)
+    box.spare = box.held
+}
+
+fn main() {
+    const box = Box(Leaf(1))
+    const old = box.held
+    box.held = Leaf(2)
+    print(old.tag, box.held.tag)
+    box.spare = old
+    const seen = box.spare
+    if (seen != null) { print(seen.tag) }
+    box.spare = null
+    print(box.spare == null)
+    print(box.swap(Leaf(3)).tag, box.held.n)
+
+    // The field is the only owner of the object that it receives again.
+    box.held = box.held
+    print(box.held.tag)
+
+    for (i in 0..3) {
+        put(box, 10 + i)
+        box.held.n += 100
+    }
+    const both = box.spare
+    if (both != null) { print(both.n, both.tag) }
+
+    var pick: Leaf? = null
+    if (box.held.n > 5) { pick = Leaf(77) }
+    box.spare = pick
+    pick = null
+    const last = box.spare
+    if (last != null) { print(last.tag) }
+
+    for (i in 0..1000) {
+        put(box, i)
+    }
+    print(box.held.tag, box.swap(Leaf(5)).n, box.held.n)
+}
+
+main()
