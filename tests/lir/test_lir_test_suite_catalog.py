@@ -8,7 +8,6 @@ import os
 import tempfile
 
 from test_lir_test_role_startup import invoke
-from xraytest.lir_refusal import paranoid_build, require_refusal
 from xraytest.native_suite import native_suite_command
 from xraytest.toolchain import add_native_sanitizers
 
@@ -111,17 +110,6 @@ def check_suite(args, root, raw, failing=False):
     return result, generated
 
 
-def check_indirect_table(args, root, raw, failure):
-    vm, _, generated, report = vm_suite(args, root, raw)
-    if paranoid_build(args.vm_driver):
-        entry = f"{root}/{SOURCE.as_posix()}"
-        require_refusal(args.vm_driver, "test_lir_test_suite_catalog/string-map-indirect", entry,
-                        failure, (vm,), (generated, report))
-    else:
-        assert vm[0] == 1 and not vm[1] and failure in vm[2], (vm, root)
-        assert not generated.exists() and not report.exists(), root
-
-
 def check_rejected(args, root, raw, failure, helper=HELPER):
     vm, _, generated, report = vm_suite(args, root, raw, helper)
     assert vm[0] == 1 and not vm[1] and failure in vm[2], (vm, root)
@@ -191,6 +179,27 @@ fn tableReturn() {
     result = catalog(vm_report, source, raw, (1, 0, 0))
     assert [row["name"] for row in result["entries"]] == ["tableReturn"], result
     executable = native_executable(args, work, generated, "string-map-return")
+    native_report = work / "native.json"
+    native = invoke(work, "suite-native", [executable, native_report])
+    assert native == vm, (native, vm)
+    assert vm_report.read_bytes() == native_report.read_bytes(), work
+
+
+def check_string_map_parameter(args, work):
+    work.mkdir()
+    source = "string-map-parameter.xr"
+    raw = b'''fn tableSize(table: Map<string, string>) -> i64 { return len(table) }
+fn invokeSize(size: fn(Map<string, string>) -> i64) -> i64 { return size({"a": "b"}) }
+@test
+fn indirectTable() { expectEqual(invokeSize(tableSize), 1) }
+'''
+    (work / source).write_bytes(raw)
+    vm, generated, vm_report = vm_products(args, work, work, source)
+    assert vm[0] == 0 and not vm[2], vm
+    assert vm[1] == b"TEST indirectTable PASS\noriginal catalog: 1 PASS, 0 SKIP\n", vm
+    result = catalog(vm_report, source, raw, (1, 0, 0))
+    assert [row["name"] for row in result["entries"]] == ["indirectTable"], result
+    executable = native_executable(args, work, generated, "string-map-parameter")
     native_report = work / "native.json"
     native = invoke(work, "suite-native", [executable, native_report])
     assert native == vm, (native, vm)
@@ -459,11 +468,7 @@ def main():
     check_nullable_string_comparisons(args, root / "nullable-string-comparisons")
     check_invoke_string_owners(args, root / "invoke-string-owners")
     check_string_map_return(args, root / "string-map-return")
-    check_indirect_table(args, root / "string-map-indirect", b'''fn tableSize(table: Map<string, string>) -> i64 { return len(table) }
-fn invokeSize(size: fn(Map<string, string>) -> i64) -> i64 { return size({"a": "b"}) }
-@test
-fn indirectTable() { assert(invokeSize(tableSize) == 1) }
-''', b"String Map callable signature")
+    check_string_map_parameter(args, root / "string-map-parameter")
     check_crypto_catalogs(args, root)
     check_original_catalogs(args, root)
     check_frozen_testing_demo(args, root / "frozen-testing-demo")

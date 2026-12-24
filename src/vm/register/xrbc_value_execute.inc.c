@@ -327,14 +327,13 @@ static bool rbc_value_capacities(const XrRbcValueCode *code, const XrtValueImage
             if (bytes > *snapshots) *snapshots = bytes;
         }
         if (access.operation==XR_RBC_VALUE_FUNCTION_NEW) {
-            size_t bytes=0;
-            for (uint32_t p=0;p<access.count;++p) {
-                const XrLirValueHome *home=rbc_value_home(code,code->arguments[access.first+p]);
-                size_t size=home && home->type ? home->size : 8;
-                if (bytes>SIZE_MAX-size) return false;
-                bytes+=size;
+            const XrLirValueHome *home=rbc_value_home(code,access.result);
+            if (home && home->environment_type) {
+                if (!image || !image->types || home->environment_type>image->type_count) return false;
+                const XrtValueImageType *environment=&image->types[home->environment_type-1];
+                if (environment->alignment>*alignment) *alignment=environment->alignment;
+                if (environment->size>*snapshots) *snapshots=environment->size;
             }
-            if (bytes>*snapshots) *snapshots=bytes;
         }
         if ((access.operation==XR_RBC_VALUE_ARRAY && access.index==XR_LIR_ARRAY_OP_NEW) ||
             (access.operation==XR_RBC_VALUE_MAP && access.index==XR_LIR_MAP_OP_NEW)) {

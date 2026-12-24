@@ -1,0 +1,130 @@
+// A function value can capture local values and still use the variables of its
+// module, wherever it is kept: returned, in a module variable, a field or an
+// array, across a wait, and inside a task.
+import time
+
+var total = 5
+var log: Array<string> = []
+const table = [10, 20, 30]
+const words: Map<string, i64> = {"a": 1, "b": 2}
+const hits = Atomic<i64>(0)
+
+// Made while the module starts, before the functions below run.
+const early = maker("early")
+var saved: fn(string) = maker("saved")
+
+fn maker(name: string) -> fn(string) {
+    return fn(s: string) { log.push("${name}:${s}") }
+}
+
+fn adder(k: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 {
+        total += k
+        return x + total
+    }
+}
+
+fn bump(k: i64) -> i64 {
+    total += k
+    return total
+}
+
+// The closure itself names no module variable; what it calls does.
+fn indirect(k: i64) -> fn(i64) -> i64 { return fn(x: i64) -> i64 { return bump(k) * x } }
+
+fn nested(k: i64) -> fn(i64) -> i64 {
+    const outer = adder(k)
+    return fn(x: i64) -> i64 {
+        const below = outer(x)
+        log.push("nested ${below}")
+        return below + k
+    }
+}
+
+class Button {
+    label: string
+    action: fn(string)
+    init(label: string, action: escaping fn(string)) {
+        this.label = label
+        this.action = action
+    }
+    press() { this.action(this.label) }
+}
+
+class Counter {
+    step: i64
+    init(step: i64) { this.step = step }
+    advance(k: i64) -> i64 {
+        total += k * this.step
+        return total
+    }
+}
+
+class DoubleCounter extends Counter {
+    init(step: i64) { super(step) }
+    override advance(k: i64) -> i64 {
+        total += k * this.step * 2
+        return total
+    }
+}
+
+fn advancer(c: Counter) -> fn(i64) -> i64 { return c.advance }
+
+fn retry(times: i64, f: fn(i64) -> bool) -> bool {
+    for (i in 0..times) {
+        if (f(i)) { return true }
+        time.sleep(1)
+    }
+    return false
+}
+
+fn work(n: i64) -> i64 {
+    const k = n * 2
+    const f = fn(x: i64) -> i64 {
+        time.sleep(1)
+        hits.fetchAdd(1)
+        return table[x] + k
+    }
+    return f(1) + f(2)
+}
+
+fn main() {
+    const add = adder(3)
+    print(add(1), add(1), total)
+    print(indirect(2)(10))
+    print(nested(4)(1), total)
+
+    saved("one")
+    early("two")
+    saved = maker("again")
+    saved("three")
+    const buttons = [Button("ok", maker("b1")), Button("no", fn(s: string) { log.push("inline ${s} ${len(log)}") })]
+    for (b in buttons) { b.press() }
+    print(log)
+
+    total = 100
+    const counters: Array<Counter> = [Counter(3), DoubleCounter(5)]
+    for (c in counters) { print(advancer(c)(2)) }
+
+    const goal = 2
+    const name = "job"
+    print(retry(5, fn(i: i64) -> bool {
+        total += 1
+        time.sleep(1)
+        print(name, i, total)
+        return i == goal
+    }))
+
+    const pick = adder(0)
+    total = 0
+    print(table.map(pick))
+    const shift = fn(x: i64) -> i64 { return table[x] + goal + words["b"] }
+    print([0, 1, 2].map(shift))
+
+    var sum = 0
+    const tasks = [go work(1), go work(2), go work(3)]
+    for (t in tasks) { sum += await t }
+    print(sum, hits.load())
+}
+
+main()
