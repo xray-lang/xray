@@ -266,7 +266,8 @@ static bool lower_array_flow_values(LowerFunction *f) {
                      definition->op == XR_XIR_OBJECT_PLACE || definition->op == XR_XIR_FIELD_PLACE ||
                      definition->op == XR_XIR_LOCAL_UNINIT ||
                      /* A method that is called at once makes no function value. */
-                     definition->op == XR_XIR_CLASS_METHOD_REF))) continue;
+                     (definition->op == XR_XIR_CLASS_METHOD_REF &&
+                        !lower_class_call(c, c->function, value - source->parameter_count))))) continue;
                 bool cell = lower_owned_cell(c, c->function, value);
                 uint32_t root = cell ? lower_captured_cell(source, value) : value;
                 if (cell && root < source->parameter_count) continue;

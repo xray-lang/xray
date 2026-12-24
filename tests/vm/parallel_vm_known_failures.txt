@@ -50,7 +50,3 @@ parallel_plan_reduce_generic_failure_cleanup_control
 parallel_plan_reduce_reference_accumulator
 parallel_reduce_generic_failure_cleanup
 parallel_reduce_generic_failure_cleanup_control
-#
-# --- a method value of an ordinary class -------------------------------------
-# "CLASS_METHOD_REF is not supported by LIR lowering yet"
-parallel_shadowing_no_intrinsic
