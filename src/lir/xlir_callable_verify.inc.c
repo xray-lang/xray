@@ -71,7 +71,7 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
         if (!closure.callable || !xr_lir_internal_closure_target_valid(m, target) ||
             xr_lir_callable_type_view(m, closure.callable, &target_signature) != XR_LIR_OK ||
             !lir_callable_result_matches(&signature, &target_signature) ||
-            v->operand_count != closure.capture_count + closure.state_capture) return false;
+            v->operand_count != closure.capture_count + xr_lir_internal_state_operand(target, v)) return false;
         if ((signature.flags & XR_LIR_CALLABLE_C_ABI) && v->operand_count) return false;
         for (uint32_t p = 0; p < closure.capture_count; ++p) {
             const XrLirValueData *actual = &f->values[v->operands[p] - 1];
@@ -83,9 +83,8 @@ XR_FUNC bool xr_lir_internal_callable_instruction(const XrLirModule *m,
             if (v->bits == XR_LIR_CLOSURE_FRAME && xr_lir_block_owner_type(m, actual->type) &&
                 !xr_lir_internal_unowned_value(f, v->operands[p])) return false;
         }
-        return !closure.state_capture ||
-            (v->bits == XR_LIR_CLOSURE_FRAME &&
-             f->values[v->operands[closure.capture_count] - 1].type == XR_LIR_STATE);
+        return !xr_lir_internal_state_operand(target, v) ||
+            f->values[v->operands[closure.capture_count] - 1].type == XR_LIR_STATE;
     }
     if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
         XrLirCallableType signature;

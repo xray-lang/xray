@@ -28,7 +28,7 @@ static bool rbc_lir_function_environment(RbcLirCompiler *c, const XrLirInstructi
     access->count=instruction->operand_count;
     if (!rbc_lir_value_arguments(c,instruction->operands,instruction->operand_count,&access->first)) return false;
     bool heap=instruction->bits==XR_LIR_CLOSURE_OWNED;
-    if (heap ? target.state_capture || !home->environment_type : home->environment_type!=0)
+    if (heap ? !home->environment_type : home->environment_type!=0)
         return rbc_lir_fail(c,XR_RBC_COMPILE_UNSUPPORTED,"constructor has no complete environment receiver");
     /* A function without captures is its entry and at most the module State. */
     if (heap || !target.capture_count) return true;

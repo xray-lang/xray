@@ -146,9 +146,12 @@ static bool rbc_value_capture_valid(const XrRbcModule *module,const XrRbcValueCo
         return !environment && rbc_value_scalar(code,function,value,XR_RBC_I64_BINDING);
     if (capture.kind==XR_RBC_CALLABLE_SCALAR)
         return rbc_value_callable_argument(module,code,function,value,capture);
-    if (capture.kind==XR_RBC_CALLABLE_HOME ? !rbc_value_owner(module,code,value,false) ||
+    /* A closure keeps more than a signature names. */
+    if (capture.kind==XR_RBC_CALLABLE_HOME ? !rbc_captured_home_type(xr_rbc_module_value_image(module),capture.type) ||
+            (!rbc_value_container(module,code,value,false) && !rbc_value_inline(module,code,value,false)) ||
             rbc_value_home(code,value)->type!=capture.type :
-        !rbc_value_callable_argument(module,code,function,value,capture)) return false;
+            capture.kind==XR_RBC_CALLABLE_AGGREGATE ? !rbc_value_callable_pod(module,code,function,value,capture) :
+            !rbc_value_callable_argument(module,code,function,value,capture)) return false;
     return !environment || rbc_value_home(code,value)->type==
         rbc_environment_capture_type(xr_rbc_module_value_image(module),environment,p);
 }
@@ -182,12 +185,12 @@ static bool rbc_value_function_new_valid(const XrRbcModule *module,const XrRbcVa
     if (!receiver || !callee->callable || callee->callable>module->callable_type_count ||
         receiver->error_type!=module->callable_types[callee->callable-1].error_type ||
         receiver->parameter_count != callee->parameter_count + callee->aggregate_parameter_count ||
-        access.count!=callee->capture_count+callee->state_capture || (environment && callee->state_capture) ||
+        access.count!=callee->capture_count+(callee->state_capture && !environment) ||
         !rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),callee->callable)) return false;
     const uint32_t *values=rbc_value_arguments(code,access);
     for (uint32_t p=0;p<callee->capture_count;++p)
         if (!rbc_value_capture_valid(module,code,function,values[p],callee->captures[p],environment,p)) return false;
-    if (callee->state_capture && !rbc_value_scalar(code,function,values[callee->capture_count],XR_RBC_STATE)) return false;
+    if (callee->state_capture && !environment && !rbc_value_scalar(code,function,values[callee->capture_count],XR_RBC_STATE)) return false;
     if (environment || !callee->capture_count) return !access.window;
     return access.window && access.window<=function->environment_count &&
         function->environments[access.window-1].producer==UINT32_MAX &&

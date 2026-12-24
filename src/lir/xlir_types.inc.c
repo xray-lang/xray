@@ -1304,17 +1304,17 @@ XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
         type == XR_LIR_SET_I64 || (xr_lir_boxed_type(m, type) && !xr_lir_internal_constructed_data(m, type)->plain);
 }
 
-/* What an environment can keep: a scalar word, one counted reference, a
- * function value, a struct, a JSON value or an inline nullable value. The
- * bytecode keeps a nullable scalar in storage that no environment has. */
+/* What an environment can keep: a scalar, one counted reference, a function
+ * value, a JSON value, or a struct, tuple, enum or nullable value. */
 XR_FUNC bool xr_lir_environment_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_F64 ||
+    return (type != XR_LIR_UNIT && lir_pod_scalar(type) < XR_POD_SCALAR_COUNT) ||
         type == XR_LIR_STRING || type == XR_LIR_ARRAY || type == XR_LIR_SET_I64 || xr_lir_map_value_type(m, type) ||
         xr_lir_channel_endpoint(m, type) || xr_lir_atomic_handle(type) || xr_lir_function_owner_type(m, type) ||
         xr_lir_cell_value_type(m, type, NULL) || xr_lir_json_scalar_type(m, type) ||
         (data && (data->shape.kind == XR_LIR_TYPE_CLASS || data->shape.kind == XR_LIR_TYPE_RECORD ||
-                (data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_inline_aggregate_type(m, type))) &&
+                data->shape.kind == XR_LIR_TYPE_TUPLE || data->shape.kind == XR_LIR_TYPE_SUM ||
+                data->shape.kind == XR_LIR_TYPE_NULLABLE) &&
             !data->class_payload_only);
 }
 

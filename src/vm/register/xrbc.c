@@ -424,15 +424,16 @@ static uint32_t rbc_worker_arguments(const XrRbcFunction *worker) {
         rbc_register_kind(worker, worker->parameter_count - 1) == XR_RBC_STATE);
 }
 
-/* A direct spawn has no closure environment. Only the sealed callable's
- * trailing module State can be supplied by the execution starting the task. */
-static bool rbc_state_only_worker(const XrRbcModule *module, uint32_t target) {
+/* A direct spawn has no closure environment: it passes the captures as leading
+ * arguments. Only the sealed callable's trailing module State can be supplied
+ * by the execution starting the task. */
+static bool rbc_state_worker(const XrRbcModule *module, uint32_t target) {
     const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
     if (!owner || !module->state_spec || !owner->entries || target >= owner->entry_count ||
         target >= module->function_count) return false;
     const XrRbcFunction *worker = &module->functions[target];
     const XrRbcCallableEntry *entry = &owner->entries[target];
-    return worker->state_capture && !worker->capture_count && worker->callable &&
+    return worker->state_capture && worker->callable &&
         worker->parameter_count && rbc_worker_arguments(worker) == worker->parameter_count - 1u &&
         entry->kind == XR_RBC_CALLABLE_ENTRY_CODE && entry->producer == owner &&
         entry->physical_function == target && entry->callable == worker->callable;
@@ -720,7 +721,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             (count < worker->parameter_count && !module->state_spec) ||
             worker->parameter_count > XR_RBC_REGISTER_PARAMETER_MAX ||
             count > registers - a - 1 || worker->result_kind != XR_RBC_BITS ||
-            worker->capture_count || (worker->state_capture && !rbc_state_only_worker(module, index)) ||
+            worker->capture_count > count || (worker->state_capture && !rbc_state_worker(module, index)) ||
             worker->generator_element ||
             worker->spill_parameter_count || worker->aggregate_parameter_count || worker->aggregate_result_type ||
             rbc_requires_typed_call(module, index)) return false;
@@ -728,13 +729,15 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
             &module->callable_types[worker->callable - 1] : NULL;
         if (signature && (signature->result.kind != XR_RBC_CALLABLE_SCALAR ||
             signature->result.type != (worker->unit_result ? XR_POD_UNIT : worker->bool_result ? XR_POD_BOOL : XR_POD_I64) ||
-            signature->parameter_count != count))
+            signature->parameter_count != count - worker->capture_count))
             return false;
         for (uint32_t p = 0; p < count; ++p) {
-            if (signature && (signature->parameters[p].value.kind != XR_RBC_CALLABLE_SCALAR ||
-                (signature->parameters[p].value.type != XR_POD_I64 && signature->parameters[p].value.type != XR_POD_BOOL) ||
-                signature->parameters[p].mode))
-                return false;
+            const XrRbcCallableParameter *formal = signature && p >= worker->capture_count ?
+                &signature->parameters[p - worker->capture_count] : NULL;
+            const XrRbcCallableValue value = p < worker->capture_count ? worker->captures[p] :
+                formal ? formal->value : (XrRbcCallableValue){.kind=XR_RBC_CALLABLE_SCALAR, .type=XR_POD_I64};
+            if (value.kind != XR_RBC_CALLABLE_SCALAR || (value.type != XR_POD_I64 && value.type != XR_POD_BOOL) ||
+                (formal && formal->mode)) return false;
             if (rbc_register_kind(worker, p) != XR_RBC_BITS ||
                 function->register_kinds[registers - count + p] != XR_RBC_CALL_WINDOW) return false;
         }
@@ -1324,7 +1327,10 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     const XrRbcFunction *function = &module->functions[entry];
     bool owned=request->owned_function!=NULL;
     const XrRbcOwnedJson *json_input = request->json_input;
-    size_t captures = owned || request->parallel ? function->capture_count : 0;
+    /* A capture that is a whole value has no register of its own. The first
+     * turn copies it into the bank of the entry. */
+    size_t banked = owned || request->parallel ? function->capture_aggregate_count : 0;
+    size_t captures = owned || request->parallel ? function->capture_count - banked : 0;
     size_t prefix = captures + (json_input ? 1u : 0u);
     /* A State layout binds its own plans. Only an independent image can
      * receive the retained JSON plan through this owned host-entry route. */
@@ -1339,7 +1345,8 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     if (function->state_capture) {
         if (!inject_state) return XR_RBC_INVALID;
         if (!request->parallel &&
-            !(request->direct_task && session_state && rbc_state_only_worker(module, entry))) return XR_RBC_INVALID;
+            !((request->direct_task || request->task_arguments) && session_state && rbc_state_worker(module, entry)))
+            return XR_RBC_INVALID;
     }
     const XrRbcValueCode *value_code=xr_rbc_module_value_code(module,entry);
     uint32_t worker_error_type = request->task_arguments ? request->task_arguments->error_type : 0;
@@ -1369,8 +1376,8 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     if (function->result_kind == XR_RBC_SLICE_I64 || function->result_kind == XR_RBC_BOXED ||
         (rbc_callable_home_type(image, result_type) && worker_result != XRT_TASK_NULLABLE_ARRAY_U8) ||
         result_kind==XRT_VALUE_CLASS ||
-        (!owned && !request->task_arguments && !request->parallel && function->capture_count) ||
-        function->aggregate_parameter_count || (inject_state && !function->parameter_count) ||
+        (!owned && !request->direct_task && !request->task_arguments && !request->parallel && function->capture_count) ||
+        function->aggregate_parameter_count != banked || (inject_state && !function->parameter_count) ||
         (inline_result && (function->aggregate_result_type || function->result_kind != XR_RBC_BITS ||
             !xr_rbc_module_code_owner(module))) ||
         (worker_result != XRT_TASK_VALUE && (!request->task_arguments || function->aggregate_result_type ||
@@ -1390,7 +1397,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
         return XR_RBC_INVALID;
     for (size_t p = 0; !request->task_arguments && p < argument_count; ++p) {
         uint32_t parameter = (uint32_t)(prefix + p);
-        uint32_t type = rbc_formal_value_type(value_code, parameter);
+        uint32_t type = rbc_formal_value_type(value_code, (uint32_t)(parameter + banked));
         if ((function->register_kinds && parameter < function->parameter_count &&
              function->register_kinds[parameter] != XR_RBC_BITS) ||
             rbc_requires_typed_value(image, type) || rbc_json_capture_type(image, type))
@@ -1399,8 +1406,11 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     if (function->callable && !request->task_arguments) {
         XrRbcCallableType type = module->callable_types[function->callable - 1];
         if (rbc_callable_needs_homes(type)) return XR_RBC_INVALID;
+        /* A direct spawn passes the captures first. */
+        const size_t leading = request->direct_task ? function->capture_count : 0;
         for (size_t p = 0; p < argument_count; ++p)
-            if (!xr_rbc_callable_scalar_valid(type.parameters[p].value, arguments[p])) return XR_RBC_INVALID;
+            if (!xr_rbc_callable_scalar_valid(p < leading ? function->captures[p] :
+                    type.parameters[p - leading].value, arguments[p])) return XR_RBC_INVALID;
     }
     XrRbcExecution *execution = xr_calloc(1, sizeof(*execution));
     if (!execution) return XR_RBC_OUT_OF_MEMORY;
@@ -1913,7 +1923,7 @@ static XR_AINLINE bool rbc_parallel_call(XrRbcExecution *execution, const RbcPar
     const int64_t *arguments, uint32_t arity) {
     XrRbcStack *stack = &execution->stack;
     const XrRbcFunction *function = &call->module->functions[call->target];
-    uint32_t captures = function->capture_count;
+    uint32_t captures = function->capture_count - function->capture_aggregate_count;
     xr_rbc_entry_clear(stack->slots, &execution->entries[call->target]);
     if (call->captures)
         for (uint32_t p = 0; p < captures; ++p) stack->slots[p].bits = call->captures[p];
@@ -2087,7 +2097,8 @@ static XrtManagedStatus rbc_parallel_receive_result(const XrRbcModule *module, X
         (string_result ? function->result_kind != XR_RBC_STRING ||
             !rbc_parallel_string_signature(module, function->callable) :
             !rbc_parallel_signature(module, function->callable, arity, parameter, result)) ||
-        function->parameter_count != function->capture_count + arity + function->state_capture)
+        (uint64_t)function->parameter_count + function->capture_aggregate_count !=
+            (uint64_t)function->capture_count + arity + function->state_capture)
         return XRT_MANAGED_ARGUMENT;
 
     /* Scalar captures are read once for the whole range. Any other capture
@@ -2099,7 +2110,7 @@ static XrtManagedStatus rbc_parallel_receive_result(const XrRbcModule *module, X
     }
     XrtModuleState *state = owner->task_state;
     if (function->state_capture) {
-        state = call.binding.owner ? NULL : rbc_value_function_module_state(function, &call);
+        state = rbc_value_function_module_state(stack, function, &call);
         if (!state) return XRT_MANAGED_ARGUMENT;
     }
     void *storage = NULL;
