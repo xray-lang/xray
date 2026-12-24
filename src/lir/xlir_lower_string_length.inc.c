@@ -16,7 +16,7 @@ typedef struct LowerByteView { uint32_t at[5]; } LowerByteView;
 
 static bool lower_byte_view_shape(const Lower *c, const XrXirFunction *f, uint32_t at, uint32_t end, LowerByteView *shape) {
     const XrXirInstruction *root = &f->instructions[at];
-    if (!xr_xir_op_makes_cell(root->op) && !xr_xir_op_reads_cell(f, root)) return false;
+    if (root->op != XR_XIR_LOCAL_NEW && !xr_xir_op_reads_binding(f, root)) return false;
     for (uint32_t n = 0; n < 5; at = xr_xir_next_operation(f, at + 1), ++n) {
         if (at >= end) return false;
         shape->at[n] = at;
@@ -30,9 +30,9 @@ static bool lower_byte_view_shape(const Lower *c, const XrXirFunction *f, uint32
     if (!slice || slice->kind != XR_XIR_TYPE_SLICE || slice->element != XR_XIR_U8) return false;
     const uint32_t *operands = f->operands + view->args[0];
     if (operands[1] != f->parameter_count + shape->at[1] || operands[2] != f->parameter_count + shape->at[2]) return false;
-    if (xr_xir_op_makes_cell(root->op))
+    if (root->op == XR_XIR_LOCAL_NEW)
         return operands[0] == value && lower_module_cell(c, c->function, value) == UINT32_MAX &&
-            xr_xir_cell_element(c->source->types, root->type) == XR_XIR_STRING;
+            lower_binding_contents(c, f, value) == XR_XIR_STRING;
     return root->op == XR_XIR_PLACE_READ && root->type == XR_XIR_STRING && operands[0] == root->args[0];
 }
 
@@ -54,10 +54,8 @@ static LowerXirReads lower_xir_reads(const Lower *c, const XrXirFunction *f, con
         .count = group ? op->args[1] : arity[op->op], .first = op->op == XR_XIR_PHI ? 1u : 0u};
     reads.step = reads.first + 1;
     if (op->op == XR_XIR_RETURN) reads.count = f->result != XR_XIR_UNIT;
-    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_PLACE_WRITE ||
-        op->op == XR_XIR_CELL_LOCAL_WRITE) {
-        XrXirType type = xr_xir_op_makes_cell(op->op) ? op->type : xr_xir_operand_type(f, reads.args[0]);
-        reads.count = xr_xir_cell_payload_operands(c->source->types, type, op->op);
+    if (xr_xir_op_stores_contents(op->op)) {
+        reads.count = xr_xir_stored_contents_operands(c->source->types, f, op);
     } else if (op->op == XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(c->source->types, op->type)) {
         reads.count = 0;
     } else if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE) {
@@ -103,7 +101,7 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
             if (!lower_byte_view_shape(c, f, at, block->first + block->count, &shape)) continue;
             const XrXirInstruction *root = &f->instructions[at], *next = &f->instructions[shape.at[4]];
             uint32_t view = shape.at[3];
-            bool temporary = xr_xir_op_makes_cell(root->op);
+            bool temporary = root->op == XR_XIR_LOCAL_NEW;
             bool length = next->op == XR_XIR_VIEW_LEN && next->args[0] == f->parameter_count + view;
             if (!length && (!temporary || !b)) continue;
             if (!plan) {
@@ -126,17 +124,17 @@ static bool lower_byte_lengths(Lower *c, const XrXirFunction *f) {
                     plan[shape.at[1]].omit = first;
                     plan[shape.at[2]].omit = second;
                     plan[view].receiver = root->args[0] + 1; /* Zero means no direct receiver. */
-                    plan[view].ends = root->op == XR_XIR_CELL_NEW_TAKE;
+                    plan[view].ends = true;
                     lower_byte_length_receiver(f, plan, &shape, view, root->args[0]);
                 }
                 continue;
             }
-            /* The temporary's input is alive at the original CELL_NEW use.
-             * An existing binding keeps the real CELL_READ snapshot instead. */
+            /* The temporary's input is alive where the temporary is made.
+             * An existing binding keeps the snapshot that was read from it. */
             uint32_t anchor = temporary ? at : view;
             plan[anchor].consumer = shape.at[4] + 1;
             plan[anchor].receiver = temporary ? root->args[0] : f->parameter_count + at;
-            plan[anchor].ends = root->op == XR_XIR_CELL_NEW_TAKE;
+            plan[anchor].ends = temporary;
             plan[shape.at[1]].omit = first;
             plan[shape.at[2]].omit = second;
             plan[view].omit = temporary;
@@ -155,7 +153,7 @@ static const LowerByteLength *lower_byte_length_plan(const Lower *c) {
 static bool lower_byte_length_elided_root(const LowerByteLength *plan, const XrXirFunction *f, uint32_t value) {
     if (!plan || value < f->parameter_count) return false;
     uint32_t at = value - f->parameter_count;
-    return at < f->instruction_count && xr_xir_op_makes_cell(f->instructions[at].op) &&
+    return at < f->instruction_count && f->instructions[at].op == XR_XIR_LOCAL_NEW &&
         (plan[at].omit || plan[at].consumer);
 }
 

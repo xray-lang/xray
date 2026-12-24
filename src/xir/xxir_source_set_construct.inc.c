@@ -59,10 +59,8 @@ static bool source_set_construct(SourceContext *ctx, SourceNode *node,
     if (!source_recipe_group(ctx, (XrXirInstruction){XR_XIR_SET_NEW,type,{0},{0},0,{0}}, NULL, 0, &seed))
         return false;
     if (!call.arg_count) { *value = seed; return true; }
-    XrXirType cell;
     SourceValue store, length, zero, entry;
-    if (!source_cell_type(ctx, type, &cell) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_NEW,cell,{seed.id},{0},0,{0}}, &store) ||
+    if (!source_binding_new(ctx, seed, &store) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{array.id},{0},0,{0}}, &length) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}}, &zero)) return false;
     SourceCounter counter = {0};

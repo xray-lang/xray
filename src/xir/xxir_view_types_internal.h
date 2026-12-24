@@ -25,8 +25,8 @@ static inline bool xir_view_actual_array_cell(const XrXirModule *module,uint32_t
     if (value<body->parameter_count || value-body->parameter_count>=body->instruction_count || !body->instructions)
         return false;
     const XrXirInstruction *op=body->instructions+value-body->parameter_count;
-    if (!xr_xir_op_makes_cell(op->op) || !xr_xir_type_is_cell(module->types,op->type)) return false;
-    const XrXirTypeNode *array=xr_xir_type_node(module->types,xr_xir_cell_element(module->types,op->type));
+    if (!xr_xir_op_is_binding(op->op)) return false;
+    const XrXirTypeNode *array=xr_xir_type_node(module->types,op->type);
     return array && array->kind==XR_XIR_TYPE_ARRAY && (array->element==XR_XIR_I64 || array->element==XR_XIR_U8);
 }
 

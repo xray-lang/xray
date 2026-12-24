@@ -492,7 +492,7 @@ static XrXirStatus storage_call_footprint_capture(void *opaque, const XirStorage
 
 static XrXirStatus storage_call_footprint(XirStorageFlow *flow, const XirExecutionSite *site,
     XirExecutionArgument actual, uint32_t *output) {
-    XrXirType type = actual.cell ? xr_xir_cell_element(xir_execution_types(flow->execution), actual.type) : actual.type;
+    XrXirType type = actual.cell ? actual.payload : actual.type;
     if (!xr_xir_type_is_callable(xir_execution_types(flow->execution), type) ||
         xr_xir_type_is_c_callable(xir_execution_types(flow->execution), type)) return XR_XIR_BAD_STRUCTURE;
     XirStorageValuePoint use = {site->function, site->instruction,

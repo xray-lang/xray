@@ -15,7 +15,7 @@ typedef struct ModuleBorrowFixture {
     XrXirType parameter;
     XrXirType callback_type;
     XrXirCallableParameter callback_parameter;
-    XrXirInstruction init[6], read[3], call[3];
+    XrXirInstruction init[8], read[3], call[3];
     XrXirBlock blocks[3];
     XrXirFunction functions[3];
     XrXirFunctionIdentity identities[3];
@@ -34,10 +34,12 @@ static void module_borrow_fixture(ModuleBorrowFixture *fixture, bool conflict) {
     XrXirType cell = fixture->parameter;
     XrXirInstruction init[] = {
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
-        {.op=XR_XIR_CELL_NEW,.type=cell,.args={0}},
-        {.op=XR_XIR_SLOT_INIT,.args={1}},
-        {.op=XR_XIR_CELL_NEW,.type=cell,.args={0}},
-        {.op=XR_XIR_SLOT_INIT,.args={3},.immediate=1},
+        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_I64,.args={0}},
+        {.op=XR_XIR_PLACE_BORROW,.type=cell,.args={1}},
+        {.op=XR_XIR_SLOT_INIT,.args={2}},
+        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_I64,.args={0}},
+        {.op=XR_XIR_PLACE_BORROW,.type=cell,.args={4}},
+        {.op=XR_XIR_SLOT_INIT,.args={5},.immediate=1},
         {.op=XR_XIR_RETURN}};
     XrXirInstruction read[] = {
         {.op=XR_XIR_SLOT_LOAD,.type=cell,.immediate=conflict?0:1},
@@ -50,10 +52,10 @@ static void module_borrow_fixture(ModuleBorrowFixture *fixture, bool conflict) {
     memcpy(fixture->init,init,sizeof(init));
     memcpy(fixture->read,read,sizeof(read));
     memcpy(fixture->call,call,sizeof(call));
-    fixture->blocks[0].count=6;
+    fixture->blocks[0].count=8;
     fixture->blocks[1].count=fixture->blocks[2].count=3;
     fixture->functions[0]=(XrXirFunction){.name="init",.name_length=4,.error_type=XR_XIR_NEVER,
-        .blocks=fixture->blocks,.block_count=1,.instructions=fixture->init,.instruction_count=6};
+        .blocks=fixture->blocks,.block_count=1,.instructions=fixture->init,.instruction_count=8};
     fixture->functions[1]=(XrXirFunction){.name="read",.name_length=4,.result=XR_XIR_I64,
         .parameters=&fixture->parameter,.parameter_count=1,.error_type=XR_XIR_NEVER,
         .blocks=fixture->blocks+1,.block_count=1,.instructions=fixture->read,.instruction_count=3};
@@ -123,10 +125,13 @@ static void module_borrow_projected_capture(void) {
         XrXirInstruction init[]={
             {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
             {.op=XR_XIR_ARRAY_NEW,.type=array,.args={0,1}},
-            {.op=XR_XIR_CELL_NEW,.type=cell_array,.args={1}},
-            {.op=XR_XIR_SLOT_INIT,.args={2}},
-            {.op=XR_XIR_CELL_NEW,.type=cell_array,.args={1}},
-            {.op=XR_XIR_SLOT_INIT,.args={4},.immediate=1},
+            {.op=XR_XIR_COPY,.type=array,.args={1}},
+            {.op=XR_XIR_LOCAL_NEW,.type=array,.args={2}},
+            {.op=XR_XIR_PLACE_BORROW,.type=cell_array,.args={3}},
+            {.op=XR_XIR_SLOT_INIT,.args={4}},
+            {.op=XR_XIR_LOCAL_NEW,.type=array,.args={1}},
+            {.op=XR_XIR_PLACE_BORROW,.type=cell_array,.args={6}},
+            {.op=XR_XIR_SLOT_INIT,.args={7},.immediate=1},
             {.op=XR_XIR_RETURN}};
         XrXirInstruction read[]={
             {.op=XR_XIR_SLOT_LOAD,.type=cell_array},
@@ -144,9 +149,9 @@ static void module_borrow_projected_capture(void) {
         XrXirInstruction captured[]={
             {.op=XR_XIR_CALL,.type=XR_XIR_I64,.args={0,1},.immediate=1},
             {.op=XR_XIR_RETURN,.args={1}}};
-        XrXirBlock blocks[]={{.count=7},{.count=4},{.count=7},{.count=2}};
+        XrXirBlock blocks[]={{.count=10},{.count=4},{.count=7},{.count=2}};
         XrXirFunction functions[]={
-            {.name="init",.name_length=4,.error_type=XR_XIR_NEVER,.instructions=init,.instruction_count=7,
+            {.name="init",.name_length=4,.error_type=XR_XIR_NEVER,.instructions=init,.instruction_count=10,
                 .blocks=blocks,.block_count=1,.operands=&initial,.operand_count=1},
             {.name="read",.name_length=4,.error_type=XR_XIR_NEVER,.result=XR_XIR_I64,.parameters=&cell,.parameter_count=1,
                 .instructions=read,.instruction_count=4,.blocks=blocks+1,.block_count=1},

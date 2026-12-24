@@ -139,7 +139,7 @@ static bool storage_repeated_cell(XirStorageFlow *flow, uint32_t function, uint3
     if (root < parameters)
         return false;
     XrXirOp operation = flow->rows[function].operations[root - parameters].op;
-    if (!xr_xir_op_makes_cell(operation))
+    if (operation != XR_XIR_LOCAL_NEW)
         return false;
     if (!storage_allocation_repeats(flow, function, root))
         return false;
@@ -285,7 +285,7 @@ static bool storage_occurrence_edge(StorageOccurrenceQuery *query, StorageOccurr
     if (!value.contents) {
         return storage_occurrence_push(query, value);
     }
-    if (storage_completes(edge.kind) && storage_new_place(op.op) && value.value == output)
+    if (storage_completes(edge.kind) && xr_xir_op_is_binding(op.op) && value.value == output)
         return storage_occurrence_source(
             query, (StorageRead) {op.source, 0, edge.source, XIR_STORAGE_BEFORE, false},
             value.historical);
@@ -426,7 +426,7 @@ static bool storage_temporal_handle(XirStorageFlow *flow, uint32_t function, uin
             continue;
         XrXirOp operation =
             flow->rows[function].operations[root - flow->rows[function].body->parameter_count].op;
-        if (!xr_xir_op_makes_cell(operation) ||
+        if (operation != XR_XIR_LOCAL_NEW ||
             !storage_allocation_repeats(flow, function, root))
             continue;
         XirStorageValuePoint point = {

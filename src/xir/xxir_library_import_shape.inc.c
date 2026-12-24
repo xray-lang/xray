@@ -33,13 +33,13 @@ static XrXirStatus library_catalog_to_string(const XrXirModule *module, uint32_t
  * Member and witness metadata below enter the same common verifiers. Complex
  * body operations and native state remain closed. Nominal metadata retains its kind. */
 /* Common verification checks the exact value operand and writable place.
- * These Map families require an actual local Cell for set. */
+ * These Map families require an actual local binding for set. */
 static bool library_catalog_map_local_set(const XrXirTypes *types, const XrXirFunction *function,
     const XrXirInstruction *op, uint32_t receiver) {
     if (op->op != XR_XIR_MAP_SET || receiver < function->parameter_count ||
         receiver - function->parameter_count >= function->instruction_count) return false;
     const XrXirInstruction *cell = &function->instructions[receiver - function->parameter_count];
-    return xr_xir_op_makes_cell(cell->op) && xr_xir_type_is_map(types, xr_xir_cell_element(types, cell->type));
+    return cell->op == XR_XIR_LOCAL_NEW && xr_xir_type_is_map(types, cell->type);
 }
 
 static bool library_catalog_record_map(const XrXirTypes *types, const XrXirFunction *function,
@@ -131,11 +131,8 @@ static bool library_catalog_local_instruction(const XrXirModule *module,
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW:
     case XR_XIR_VIEW_LEN: case XR_XIR_VIEW_GET: case XR_XIR_VIEW_SET: case XR_XIR_VIEW_END:
     case XR_XIR_VIEW_CLEANUP: case XR_XIR_VIEW_MOVE: case XR_XIR_RELEASE:
-    case XR_XIR_CELL_NEW:
-    case XR_XIR_CELL_NEW_TAKE:
     case XR_XIR_PLACE_TAKE:
     case XR_XIR_VALUE_TAKE:
-    case XR_XIR_CELL_LOCAL_WRITE:
     case XR_XIR_PLACE_BORROW:
     case XR_XIR_FIELD_PLACE:
     case XR_XIR_INDEX_PLACE:

@@ -24,7 +24,7 @@ static bool storage_panic_plain_cell(XirStorageFlow *flow, const StoragePanicFra
         if (value >= body->parameter_count) {
             if (value >= flow->view.functions[function].physical_values) return false;
             StorageOperation op = flow->rows[function].operations[value - body->parameter_count];
-            if (xr_xir_op_makes_cell(op.op)) {
+            if (op.op == XR_XIR_LOCAL_NEW) {
                 *identity = (StoragePanicIdentity){function, value, instance, environment};
                 return true;
             }

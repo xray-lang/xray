@@ -276,7 +276,7 @@ static void stage_transition(StageFixture *f) {
         XrXirInstruction *ops=(XrXirInstruction *)module->functions[fn].instructions;
         for(uint32_t i=0;i<module->functions[fn].instruction_count;++i)
             if(ops[i].op==XR_XIR_PLACE_WRITE) {
-                XrXirOp original=ops[i].op;ops[i].op=XR_XIR_CELL_LOCAL_WRITE;
+                XrXirOp original=ops[i].op;ops[i].op=XR_XIR_SLOT_STORE;
                 CHECK(stage_verify(module,NULL)==XR_XIR_BAD_STRUCTURE);
                 ops[i].op=original;attacked=true;break;
             }
@@ -295,10 +295,10 @@ int main(int argc,char **argv) {
     CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);
     CHECK(stage_verify(&f.module,&control)==XR_XIR_CANCELLED && cancel.polls==3);
     stage_expect(&f,XR_XIR_OK);stage_refusals();stage_empty_and_root();
-    f.instructions[CHILD_HELPER][5].op=XR_XIR_CELL_LOCAL_WRITE;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
+    f.instructions[CHILD_HELPER][5].op=XR_XIR_SLOT_STORE;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
     stage_fixture(&f);if(argc==1)stage_transition(&f);
     stage_owned_fixture(&f);stage_expect(&f,XR_XIR_OK);
-    f.instructions[CHILD_HELPER][5].op=XR_XIR_CELL_LOCAL_WRITE;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
+    f.instructions[CHILD_HELPER][5].op=XR_XIR_SLOT_STORE;stage_expect(&f,XR_XIR_BAD_STRUCTURE);
     stage_owned_fixture(&f);if(argc==1)stage_transition(&f);
     puts(argc==1?"Class field transactions: raw controls and real Check/Specialize/Lower PASS":
         "Class field transactions: raw-only controls PASS; artifact transitions NOT_RUN");

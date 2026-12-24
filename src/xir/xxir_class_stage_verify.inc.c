@@ -150,7 +150,8 @@ static XrXirStatus class_stage_parent_body(const XrXirModule *module,ClassStageP
         if(op->op==XR_XIR_JUMP || op->op==XR_XIR_BRANCH || op->op==XR_XIR_INVOKE ||
             op->op==XR_XIR_INVOKE_INDIRECT)return XR_XIR_UNSUPPORTED;
         if(op->op==XR_XIR_RETURN && (i+1!=body->instruction_count || calls!=1))return XR_XIR_BAD_TYPE;
-        if(!calls && (xr_xir_op_writes_local(body,op) || op->op==XR_XIR_CELL_LOCAL_WRITE))return XR_XIR_UNSUPPORTED;
+        if(!calls && xr_xir_op_writes_local(body,op) &&
+            body->instructions[op->args[0]-body->parameter_count].op==XR_XIR_LOCAL_UNINIT)return XR_XIR_UNSUPPORTED;
         if(xr_xir_op_references_function(op->op) && op->immediate==parent.helper) {
             if(op->op!=XR_XIR_CALL || ++calls!=1)return XR_XIR_BAD_TYPE;
             call=i;

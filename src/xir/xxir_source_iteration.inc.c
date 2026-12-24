@@ -81,10 +81,8 @@ static bool source_receiver_loop(SourceContext *ctx, SourceNode *node, SourceVal
  * body block with the loop registered for break and continue; the body reads `index` once per iteration. */
 static bool source_counter_open(SourceContext *ctx, SourceValue first, SourceValue bound, bool inclusive,
     SourceCounter *counter) {
-    XrXirType cursor_type;
     SourceValue condition;
-    if (!source_cell_type(ctx,XR_XIR_I64,&cursor_type) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cursor_type,{first.id},{0},0,{0}},&counter->cursor)) return false;
+    if (!source_binding_new(ctx,first,&counter->cursor)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     counter->head = body->block_count; counter->bound = bound; counter->inclusive = inclusive; counter->last_branch = 0;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{counter->head},0,{0}},NULL) || !begin_block(ctx)) return false;

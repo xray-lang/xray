@@ -85,11 +85,9 @@ static bool source_json_stage_transfer(SourceContext *ctx, SourceNode *node, Sou
 static bool source_json_record_array_storage(SourceContext *ctx, SourceNode *node, XrXirType array,
     SourceValue *store) {
     XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
-    XrXirType cell;
     SourceValue seed;
-    return source_cell_type(ctx, array, &cell) &&
-        source_collection_construct(ctx, node, &literal, array, NULL, 0, 0, &seed) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, store);
+    return source_collection_construct(ctx, node, &literal, array, NULL, 0, 0, &seed) &&
+        source_binding_new(ctx, seed, store);
 }
 
 typedef struct SourceJsonArrayStage {
@@ -117,11 +115,10 @@ static bool source_json_array_stage_open(SourceContext *ctx, SourceNode *node, S
 static bool source_json_record_map_storage(SourceContext *ctx, XrXirType map, SourceValue *store) {
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, map);
     uint32_t declaration;
-    XrXirType cell;
     SourceValue seed;
-    return native && source_native_hash_declaration(ctx, native, &declaration) && source_cell_type(ctx, map, &cell) &&
+    return native && source_native_hash_declaration(ctx, native, &declaration) &&
         source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_NEW,.type=map}, NULL, 0, &seed) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, store);
+        source_binding_new(ctx, seed, store);
 }
 
 static bool source_json_record_stage_capture(SourceContext *ctx, SourceNode *node, SourceJsonArrayStage *stage,

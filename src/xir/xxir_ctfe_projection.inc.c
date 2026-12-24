@@ -23,7 +23,16 @@ static XrXirCtfeStatus ctfe_projection_step(ScalarRun *run,VmState *vm,CtfeOwned
     XrXirValuePath path={0};uint32_t root_id=0;
     XrXirCtfeStatus status=ctfe_index_path_build(run,op,state,&path,&root_id);
     if (status!=XR_XIR_CTFE_OK) return status;
-    if (!path.count) { xr_compile_resources_free((void *)path.steps);return XR_XIR_CTFE_NOT_SUPPORTED; }
+    if (!path.count) {
+        xr_compile_resources_free((void *)path.steps);
+        if (!xr_xir_op_borrows_binding(run->function,op)) return XR_XIR_CTFE_NOT_SUPPORTED;
+        /* A reference to a whole binding is the Cell that holds it. */
+        XrXirValue binding=ctfe_root_operand(run,root_id),reference={0};
+        status=ctfe_value_status(xr_xir_value_copy(&binding,&reference));
+        if (status!=XR_XIR_CTFE_OK) return status;
+        xr_xir_owned_slot_move(run->frame,run->layout->offsets[run->function->parameter_count+vm->instruction],&reference);
+        ++vm->instruction;return XR_XIR_CTFE_OK;
+    }
     CtfeOwnedState bounded=*state;bounded.frame_spare-=(uint64_t)path.count*sizeof(*path.steps);
     bool object=xr_xir_place_kind(run->function,root_id)==XR_XIR_PLACE_OBJECT;
     XrXirValue cell=ctfe_root_operand(run,root_id),result={0};

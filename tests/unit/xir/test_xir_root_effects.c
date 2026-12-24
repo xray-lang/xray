@@ -734,7 +734,7 @@ static void suspension_parameter_equations(void) {
     XrXirType parameter[] = {fn};
     uint32_t argument[] = {0};
     uint32_t escaping = 0;
-    XrXirInstruction rows[17][4] = {0};
+    XrXirInstruction rows[17][5] = {0};
     XrXirFunction functions[17] = {0};
     for (uint32_t f = 0; f < 17; ++f) {
         rows[f][0] = (XrXirInstruction){.op = XR_XIR_RETURN};
@@ -776,11 +776,12 @@ static void suspension_parameter_equations(void) {
     rows[9][1] = (XrXirInstruction){.op = XR_XIR_CALL, .args = {0, 1}, .immediate = 0};
     rows[9][2] = (XrXirInstruction){.op = XR_XIR_RETURN};
     functions[9].instruction_count = 3;
-    rows[10][0] = (XrXirInstruction){.op = XR_XIR_CELL_NEW, .type = cell};
-    rows[10][1] = (XrXirInstruction){.op = XR_XIR_PLACE_READ, .type = fn, .args = {1}};
-    rows[10][2] = (XrXirInstruction){.op = XR_XIR_CALL_INDIRECT, .immediate = 2};
-    rows[10][3] = (XrXirInstruction){.op = XR_XIR_RETURN};
-    functions[10].instruction_count = 4;
+    rows[10][0] = (XrXirInstruction){.op = XR_XIR_LOCAL_NEW, .type = fn};
+    rows[10][1] = (XrXirInstruction){.op = XR_XIR_PLACE_BORROW, .type = cell, .args = {1}};
+    rows[10][2] = (XrXirInstruction){.op = XR_XIR_PLACE_READ, .type = fn, .args = {2}};
+    rows[10][3] = (XrXirInstruction){.op = XR_XIR_CALL_INDIRECT, .immediate = 3};
+    rows[10][4] = (XrXirInstruction){.op = XR_XIR_RETURN};
+    functions[10].instruction_count = 5;
     for (uint32_t f = 13; f < 15; ++f) {
         rows[f][0] = (XrXirInstruction){.op = XR_XIR_CALL, .args = {0, 1}, .immediate = f == 13 ? 14 : 13};
         rows[f][1] = (XrXirInstruction){.op = XR_XIR_RETURN};

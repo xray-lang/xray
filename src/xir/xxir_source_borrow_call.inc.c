@@ -340,8 +340,9 @@ static bool source_loan_projected(const SourceLoanCheck *check, uint32_t functio
     const XrXirFunction *body = &check->module.functions[function];
     while (value >= body->parameter_count) {
         const XrXirInstruction *op = &body->instructions[value - body->parameter_count];
-        if (op->op == XR_XIR_PLACE_BORROW) return true;
-        if (op->op != XR_XIR_COPY && op->op != XR_XIR_OWNED_RETAIN && op->op != XR_XIR_FUNCTION_WEAKEN) return false;
+        bool whole = xr_xir_op_borrows_binding(body, op);
+        if (op->op == XR_XIR_PLACE_BORROW && !whole) return true;
+        if (!whole && op->op != XR_XIR_COPY && op->op != XR_XIR_OWNED_RETAIN && op->op != XR_XIR_FUNCTION_WEAKEN) return false;
         if (op->args[0] >= value) return false;
         value = op->args[0];
     }

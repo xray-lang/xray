@@ -278,7 +278,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_emit(XrXirTypedBody *body,XrXirTypedBodyUs
             if(!body->declarations.slots||!body->declarations.slot_count||!*body->declarations.slots||
                 binding->location>=*body->declarations.slot_count)return XR_XIR_BAD_STRUCTURE;
             XrXirSlot declaration=(*body->declarations.slots)[binding->location];
-            if(declaration.type!=type||declaration.module!=binding->declaration.origin.module||
+            if(declaration.type!=binding->declaration.physical||declaration.module!=binding->declaration.origin.module||
                 !!declaration.mutable!=binding->declaration.rebindable)return XR_XIR_BAD_STRUCTURE;
         } else binding->location=value;
         binding->materialized=true;
@@ -523,9 +523,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
         bool invoke=row->is_call&&((row->action.operation==XR_XIR_CALL&&projection->operation==XR_XIR_INVOKE)||
             (row->action.operation==XR_XIR_CALL_INDIRECT&&projection->operation==XR_XIR_INVOKE_INDIRECT));
         bool helper_invoke=row->nominal_helper&&(projection->operation==XR_XIR_INVOKE||projection->operation==XR_XIR_INVOKE_RESULT);
-        /* The binding takes over a value that ends with its initializer. */
-        bool taken=row->initializes&&row->action.operation==XR_XIR_CELL_NEW&&projection->operation==XR_XIR_CELL_NEW_TAKE;
-        if(!invoke&&!helper_invoke&&!taken&&(!row->foreign_slot||(projection->operation!=XR_XIR_CALL&&projection->operation!=XR_XIR_INVOKE_RESULT&&
+        if(!invoke&&!helper_invoke&&(!row->foreign_slot||(projection->operation!=XR_XIR_CALL&&projection->operation!=XR_XIR_INVOKE_RESULT&&
             projection->operation!=XR_XIR_INVOKE)))return XR_XIR_BAD_STRUCTURE;
     }
     if(row->is_call) {

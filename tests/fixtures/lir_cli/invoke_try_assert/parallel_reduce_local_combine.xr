@@ -1,0 +1,18 @@
+import parallel
+
+// A combine step may keep its own state in a variable that nothing else sees.
+nosuspend fn larger(left: i64, right: i64) -> i64 {
+    var best = left
+    if (right > best) {
+        best = right
+    }
+    return best
+}
+
+const options = parallel.Options(2)
+print(try! parallel.reduce(0..1024, 0, i => (i * 37) % 1000, larger, options))
+print(try! parallel.reduce(0..1024, 0, i => i, (left, right) => {
+    var sum = left
+    sum = sum + right
+    return sum
+}, options))

@@ -18,13 +18,11 @@ static bool source_from_utf8_argument(SourceContext *ctx, SourceNode *node,
         return source_expression(ctx, node, expected, argument);
 
     SourceValue array, operands[3];
-    XrXirType cell;
     if (!expression(ctx, source_slice_expr_form(ctx, node).source, &array)) return false;
     if (!xr_xir_type_is_array(&ctx->types, array.type) ||
         xr_xir_array_element(&ctx->types, array.type) != XR_XIR_U8)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "strict UTF-8 conversion requires Slice<u8>");
-    if (!source_cell_type(ctx, array.type, &cell) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_NEW,cell,{array.id},{0},0,{0}}, operands) ||
+    if (!source_binding_new(ctx, array, operands) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}}, operands+1) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{array.id},{0},0,{0}}, operands+2))
         return false;

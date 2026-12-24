@@ -185,9 +185,10 @@ static void declaration_attacks(XrXirCheckedPacket *packet) {
 }
 static void semantic_attacks(XrXirCheckedPacket *packet) {
     CheckedPacketFunction row=packet_function(packet,0);
-    CHECK(row.block_count==1 && row.instruction_count==5 &&
+    CHECK(row.block_count==1 && row.instruction_count==7 &&
         packet32(packet,row.instructions)==XR_XIR_CONST_STRING &&
-        packet32(packet,row.instructions+40)==XR_XIR_CELL_NEW);
+        packet32(packet,row.instructions+40)==XR_XIR_COPY &&
+        packet32(packet,row.instructions+80)==XR_XIR_LOCAL_NEW);
     const size_t offsets[] = {row.result,row.blocks,row.blocks+4,row.instructions-4,
         row.instructions,row.instructions+4,row.instructions+8,row.instructions+16,
         row.instructions+40,row.instructions+48,row.instructions+128};

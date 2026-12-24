@@ -91,7 +91,7 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     *handled = true;
     if (op->op == XR_XIR_OBJECT_PLACE || op->op == XR_XIR_FIELD_PLACE) return true;
     if (op->op == XR_XIR_PLACE_BORROW)
-        return lower_class_i64_projection(c, f->source, op, NULL) != NULL;
+        return xr_xir_op_borrows_binding(f->source, op) || lower_class_i64_projection(c, f->source, op, NULL) != NULL;
     if (op->op == XR_XIR_ARRAY_SET) {
         if (!xr_xir_operand_table_range_valid(f->source, op)) {
             lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked Array indexed assignment operands");

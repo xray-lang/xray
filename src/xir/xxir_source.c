@@ -100,6 +100,7 @@ typedef struct SourceName {
     XrXirType type;
     bool mutable, construction, declared_const;
     bool direct_borrowed; /* Physical local SSA storage, never language immutability. */
+    bool captured; /* A closure reaches the binding of the function around it. */
     uint32_t declaration;
     bool inferred;
     bool checked_library;
@@ -284,7 +285,7 @@ typedef struct SourceFunction {
     /* `refines_result`: what a returned function promises comes from the body.
      * `open_result`: nothing tells the result, and the program is refused.
      * `open_returned`: such a function has returned a value of this type before. */
-    bool refines_result, open_result, open_returned, constructor_captured, constructor_shared;
+    bool refines_result, open_result, open_returned;
     uint32_t module, count, capacity;
     XrXirType *parameters;
     uint32_t *operands, operand_count, operand_capacity;
@@ -378,7 +379,7 @@ typedef struct SourceRootFlow SourceRootFlow;
 typedef struct SourceRootQuery {
     struct SourceRootQuery *next, *pending;
     uint32_t function, value, record;
-    bool expression, cell;
+    bool expression;
 } SourceRootQuery;
 typedef struct SourceLibraryUnit SourceLibraryUnit;
 typedef struct SourceSemanticEnvironment SourceSemanticEnvironment;
@@ -478,6 +479,8 @@ static bool source_path_prelude_type(SourceContext *,XrXirType *);
 static bool source_hir_binding_receive(SourceContext *,const SourceName *,XrXirTypedBodyBinding *);
 static bool source_hir_binding_register(SourceContext *,SourceName *,XrXirTypedBodyBinding *);
 static XrXirPlaceKind source_recipe_place_kind(const SourceContext *,uint32_t);
+static bool source_recipe_is_binding(const SourceContext *,uint32_t);
+static uint32_t source_recipe_borrowed(const SourceContext *,uint32_t);
 static bool source_recipe_record(SourceContext *,XrXirInstruction,SourceValue *);
 static bool source_recipe_group(SourceContext *,XrXirInstruction,const SourceValue *,uint32_t,SourceValue *);
 static XrXirTypedBodyStorage source_hir_storage(const SourceName *symbol) {
@@ -725,7 +728,7 @@ static bool source_root_type(SourceContext *ctx, XrXirType type);
  * body snapshots. Allocate the index on the first callable observation.
  * No pointer to an index slot survives growth of the declaration inventory. */
 static bool source_root_query_record(SourceContext *ctx, uint32_t value, uint32_t record,
-    bool expression, bool cell) {
+    bool expression) {
     if (value == UINT32_MAX) return true;
     if (ctx->function >= ctx->function_count || ctx->function_count > ctx->function_capacity)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"source query function is invalid");
@@ -747,7 +750,7 @@ static bool source_root_query_record(SourceContext *ctx, uint32_t value, uint32_
     SourceRootQuery *binding = source_alloc(ctx,1,sizeof(*binding));
     if (!binding) return false;
     *binding = (SourceRootQuery){ctx->root_queries,ctx->pending_root_queries[ctx->function],
-        ctx->function,value,record,expression,cell};
+        ctx->function,value,record,expression};
     ctx->pending_root_queries[ctx->function] = binding;
     ctx->root_queries = binding; return true;
 }
@@ -755,7 +758,7 @@ static void source_query_binding_type(SourceContext *ctx, SourceName *symbol) {
     XrXirSourceDeclaration *records = (XrXirSourceDeclaration *) ctx->query.declarations;
     if (symbol->declaration) records[symbol->declaration - 1].type = source_query_type(ctx, symbol->type);
     if (symbol->declaration && symbol->kind == SOURCE_LOCAL && source_root_type(ctx,symbol->type))
-        (void)source_root_query_record(ctx,symbol->index,symbol->declaration - 1,false,symbol->mutable);
+        (void)source_root_query_record(ctx,symbol->index,symbol->declaration - 1,false);
 }
 static bool source_query_reference(SourceContext *ctx, SourceNode *node, SourceName *binding,
     SourceName *target, XrXirSourceAccess access) {
@@ -1147,6 +1150,19 @@ static XrXirPlaceKind source_recipe_place_kind(const SourceContext *ctx, uint32_
     return value < parameters || value - parameters >= body->count ? XR_XIR_PLACE_NONE :
         xr_xir_place_op_kind(body->recipes[value - parameters].instruction.op);
 }
+/* A write names a binding of this body, or a Cell that refers to one, and not a part of it. */
+static bool source_recipe_is_binding(const SourceContext *ctx, uint32_t value) {
+    return source_recipe_place_kind(ctx, value) <= XR_XIR_PLACE_LOCAL;
+}
+/* The binding that a value of the current body refers to as a whole, or the value itself. */
+static uint32_t source_recipe_borrowed(const SourceContext *ctx, uint32_t value) {
+    uint32_t parameters = ctx->functions[ctx->function].parameter_count;
+    const SourceFunction *body = &ctx->bodies[ctx->function];
+    if (value < parameters || value - parameters >= body->count) return value;
+    const XrXirInstruction *op = &body->recipes[value - parameters].instruction;
+    return op->op == XR_XIR_PLACE_BORROW && source_recipe_place_kind(ctx, op->args[0]) == XR_XIR_PLACE_LOCAL ?
+        op->args[0] : value;
+}
 static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, SourceValue *result) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     XrXirTypedBodyScope lexical_scope = {0};
@@ -1194,9 +1210,8 @@ static bool source_recipe_append(SourceContext *ctx, XrXirInstruction op, Source
             if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
                 body->recipes[input - parameters].root.peer = own;
         }
-    } else if (xr_xir_op_makes_cell(op.op) ||
-        (op.op == XR_XIR_PLACE_WRITE && source_recipe_place_kind(ctx, op.args[0]) == XR_XIR_PLACE_NONE)) {
-        bool construct=xr_xir_op_makes_cell(op.op);
+    } else if (op.op == XR_XIR_LOCAL_NEW || (op.op == XR_XIR_PLACE_WRITE && source_recipe_is_binding(ctx, op.args[0]))) {
+        bool construct=op.op == XR_XIR_LOCAL_NEW;
         uint32_t input = op.args[construct?0:1], parameters = ctx->functions[ctx->function].parameter_count;
         if (input >= parameters && input - parameters < body->count && body->recipes[input - parameters].root.kind == 2)
             body->recipes[input - parameters].root.peer = construct ? own : op.args[0];
@@ -2446,7 +2461,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
                 if (member_method) return source_method_call(ctx, node, receiver, NULL, member_method, value);
                 if (!source_struct_get_value(ctx, callee, receiver, &indirect) ||
                     !source_query_expression(ctx, callee, indirect.type) ||
-                    !source_root_query_record(ctx,indirect.id,ctx->query.expression_count - 1,true,false)) return false;
+                    !source_root_query_record(ctx,indirect.id,ctx->query.expression_count - 1,true)) return false;
                 indirect_ready = true;
             }
         }
@@ -4194,6 +4209,7 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
         symbol->kind = p->source->kind; symbol->index = p->index; symbol->type = p->source->type;
         symbol->mutable = p->source->mutable; symbol->inferred = p->source->inferred;
         symbol->direct_borrowed = p->source->direct_borrowed;
+        symbol->captured = true;
         symbol->declared_const = p->source->declared_const;
         if (symbol->declared_const)
             symbol->const_origin = p->source->const_origin ? p->source->const_origin : p->source;
@@ -4204,6 +4220,7 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
         }
         body->root_capture_names[p->index] = p->source->name;
         body->root_captures[p->index] = p->source->inferred && !p->source->construction;
+        /* A closure reaches a mutable binding of the function around it through a Cell. */
         XrXirType type = symbol->type;
         if (symbol->mutable && !symbol->direct_borrowed && !source_cell_type(ctx, type, &type)) return false;
         body->parameters[p->index] = type;
@@ -4392,12 +4409,12 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     if (!ok) return false;
     for (SourceCapture *p = scan.captures; p; p = p->next) {
         if (p->source->kind == SOURCE_UNIT_LOCAL) continue;
-        XrXirType capture_type = p->source->type;
-        if (p->source->mutable && !p->source->direct_borrowed && !source_cell_type(ctx, capture_type, &capture_type)) return false;
         if (p->source->construction) {
             if (xr_xir_type_is_class(&ctx->types,p->source->type)) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"class this cannot be captured during construction");
             if (!source_constructor_value(ctx, &captures[p->index])) return false;
-        } else captures[p->index] = (SourceValue) {.id=p->source->index, .type=capture_type,.place={0}};
+        } else if (!p->source->mutable || p->source->direct_borrowed)
+            captures[p->index] = (SourceValue) {.id=p->source->index, .type=p->source->type,.place={0}};
+        else if (!source_binding_reference(ctx, p->source, &captures[p->index])) return false;
     }
     XrXirInstruction op = {XR_XIR_FUNCTION_REF, type, {0}, {0}, factory, {0}};
     uint32_t count = ctx->generics[index].parameter_count;

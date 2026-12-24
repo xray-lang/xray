@@ -41,8 +41,10 @@ static XrXirArtifact *program_fixture_checked(const XrXirCompileContext *context
     }
     XrXirInstruction init[] = {
         {XR_XIR_CONST_STRING, XR_XIR_STRING, {0}, {0}, 2, {0}},
-        {XR_XIR_CELL_NEW, string_cell, {0}, {0}, 0, {0}},
-        {XR_XIR_SLOT_INIT, XR_XIR_UNIT, {1}, {0}, 4, {0}},
+        {XR_XIR_COPY, XR_XIR_STRING, {0}, {0}, 0, {0}},
+        {XR_XIR_LOCAL_NEW, XR_XIR_STRING, {1}, {0}, 0, {0}},
+        {XR_XIR_PLACE_BORROW, string_cell, {2}, {0}, 0, {0}},
+        {XR_XIR_SLOT_INIT, XR_XIR_UNIT, {3}, {0}, 4, {0}},
         {XR_XIR_OUTPUT, XR_XIR_UNIT, {0}, {0}, 2, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}
     };
@@ -81,9 +83,9 @@ static XrXirArtifact *program_fixture_checked(const XrXirCompileContext *context
         {XR_XIR_OUTPUT, XR_XIR_UNIT, {1}, {0}, 1, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}
     };
-    const XrXirBlock blocks[] = {{.count=5}, {.count=10}, {.count=12}, {.count=6}, {.count=3}, {.count=4}};
+    const XrXirBlock blocks[] = {{.count=7}, {.count=10}, {.count=12}, {.count=6}, {.count=3}, {.count=4}};
     const XrXirFunction functions[] = {
-        {"init_root", 9, NULL, 0, XR_XIR_UNIT, &blocks[0], 1, init, 5, NULL, 0, .error_type=XR_XIR_NEVER},
+        {"init_root", 9, NULL, 0, XR_XIR_UNIT, &blocks[0], 1, init, 7, NULL, 0, .error_type=XR_XIR_NEVER},
         {"init_beta", 9, NULL, 0, XR_XIR_UNIT, &blocks[1], 1, beta, 10, NULL, 0, .error_type=XR_XIR_NEVER},
         {"init_alpha", 10, NULL, 0, XR_XIR_UNIT, &blocks[1], 1, alpha, 10,
             mode == 2 ? &error_operand : NULL, mode == 2 ? 1u : 0u,

@@ -69,22 +69,13 @@ static bool source_constructor_storage_type(SourceContext *ctx, XrXirType receiv
     XrXirTypedNominalShape shape={0};XrXirTypedNominalField member={0};
     if(!source_hir_nominal_shape(ctx,NULL,receiver,&shape,NULL)||!source_hir_nominal_field(ctx,NULL,shape,field,&member))return false;
     *type=member.type;
-    if (ctx->bodies[ctx->function].constructor_shared && (member.flags & XR_XIR_FIELD_MUTABLE))
-        return source_cell_type(ctx,*type,type);
     return true;
 }
-static bool source_constructor_storage(SourceContext *ctx, uint32_t field, SourceValue *value) {
+static bool source_constructor_read(SourceContext *ctx, uint32_t field, SourceValue *value) {
     SourceFunction *body = &ctx->bodies[ctx->function];
     XrXirType receiver, type;
     if (!source_constructor_field_owner(ctx, &receiver) || !source_constructor_storage_type(ctx, receiver, field, &type)) return false;
-    if (body->constructor_captured) { *value = (SourceValue){.id=body->constructor_places[field], .type=type,.place={0}}; return true; }
     return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_PLACE_READ, type, {body->constructor_places[field]}, {0}, 0, {0}}, value);
-}
-static bool source_constructor_read(SourceContext *ctx, uint32_t field, SourceValue *value) {
-    if (!source_constructor_storage(ctx, field, value)) return false;
-    if (!xr_xir_type_is_cell(&ctx->types, value->type)) return true;
-    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_PLACE_READ, xr_xir_cell_element(&ctx->types, value->type),
-        {value->id}, {0}, 0, {0}}, value);
 }
 static bool source_constructor_value(SourceContext *ctx, SourceValue *value) {
     XrXirType type;
@@ -115,11 +106,8 @@ static bool source_constructor_return(SourceContext *ctx, SourceNode *node) {
 }
 static bool source_constructor_store(SourceContext *ctx, uint32_t field, SourceValue value) {
     SourceFunction *body = &ctx->bodies[ctx->function];
-    XrXirType receiver, storage;
-    if (!source_constructor_field_owner(ctx, &receiver) || !source_constructor_storage_type(ctx, receiver, field, &storage)) return false;
-    XrXirOp op = xr_xir_type_is_cell(&ctx->types, storage) ?
-        (body->constructor_captured ? XR_XIR_PLACE_WRITE : XR_XIR_CELL_LOCAL_WRITE) : XR_XIR_PLACE_WRITE;
-    return source_recipe_record(ctx, (XrXirInstruction) {op, XR_XIR_UNIT, {body->constructor_places[field], value.id}, {0}, 0, {0}}, NULL);
+    return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT,
+        {body->constructor_places[field], value.id}, {0}, 0, {0}}, NULL);
 }
 static bool source_constructor_field(SourceContext *ctx, SourceNode *node, const char *name,
     SourceValue *value, SourceNode *incoming) {
@@ -417,7 +405,6 @@ static bool source_constructor_body(SourceContext *ctx) {
     if (!source_constructor_scan(method.body, &scan)) return false;
     if (scan.shared && xr_xir_type_is_class(&ctx->types,ctx->nominal_sources[ctx->identities[ctx->function].nominal_owner-1]->type))
         return source_fail(ctx,body->node,XR_XIR_BAD_TYPE,"class constructor cleanup cannot capture unpublished this");
-    body->constructor_shared = scan.shared;
     uint32_t owner = ctx->identities[ctx->function].nominal_owner - 1;
     XrXirNominalDeclaration declaration=ctx->nominals.declarations[owner];
     const XrXirNominalDeclaration *decl=&declaration;

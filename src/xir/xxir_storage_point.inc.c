@@ -80,7 +80,7 @@ static XrXirStatus storage_history_identity(XirStorageFlow *flow, XirStorageRefe
     uint32_t root = row->address_values[address.first];
     if (root < row->body->parameter_count) return storage_reference_pending(flow,XIR_EXECUTION_REMAINDER_OPAQUE);
     XrXirOp operation = row->operations[root-row->body->parameter_count].op;
-    if (!xr_xir_op_makes_cell(operation))
+    if (operation != XR_XIR_LOCAL_NEW)
         return storage_reference_pending(flow,XIR_EXECUTION_REMAINDER_OPAQUE);
     reference->value = root;
     return XR_XIR_OK;

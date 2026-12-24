@@ -14,7 +14,7 @@
 #include "xxir_enum.h"
 #include "xxir_json_value.h"
 static XrXirValue ctfe_nominal_operand(const ScalarRun *run,uint32_t id) {
-    XrXirType type=xr_xir_operand_type(run->function,id);
+    XrXirType type=ctfe_operand_type(run,id);
     return type==XR_XIR_UNIT?(XrXirValue){0}:(XrXirValue){(uint32_t)type,0,xr_xir_scalar_load(run->frame,run->layout->offsets[id])};
 }
 static const XrXirNominalVariant *ctfe_enum_variant_info(const XrXirTypes *types,const XrXirTypeNode *node,uint32_t variant) {

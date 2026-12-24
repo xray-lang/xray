@@ -34,14 +34,16 @@ static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
     if (status != XR_XIR_OK) return status;
     if (op->op == XR_XIR_PLACE_BORROW) {
         if (!xr_xir_type_is_cell(types, op->type) || xr_xir_cell_element(types, op->type) != parent ||
-            parent == XR_XIR_UNIT || xr_xir_type_is_class(types, parent) ||
             xr_xir_type_is_cell(types, parent)) return XR_XIR_BAD_TYPE;
+        /* A binding lends itself whole, so a capture and a `ref` argument name it. */
+        if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL) return XR_XIR_OK;
+        if (parent == XR_XIR_UNIT || xr_xir_type_is_class(types, parent)) return XR_XIR_BAD_TYPE;
         uint32_t id = op->args[0], depth = 0;
         for (;;) {
 
             XrXirPlaceKind kind = xr_xir_place_kind(function, id);
             if (kind != XR_XIR_PLACE_FIELD && kind != XR_XIR_PLACE_INDEX)
-                return depth && (kind == XR_XIR_PLACE_OBJECT || xr_xir_is_cell_root(types, function, id)) ?
+                return depth && (kind == XR_XIR_PLACE_OBJECT || xr_xir_is_root(types, function, id)) ?
                     XR_XIR_OK : XR_XIR_BAD_VALUE;
             if (++depth > function->instruction_count) return XR_XIR_BAD_STRUCTURE;
             const XrXirInstruction *step = &function->instructions[id-function->parameter_count];

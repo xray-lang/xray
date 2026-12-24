@@ -116,7 +116,7 @@ static void array_stage_attacks(void) {
         XrXirType array = (XrXirType) 256;
         if (attack == 0) f.ops[2].type = XR_XIR_STRING;
         if (attack == 1) f.ops[4].type = array;
-        if (attack == 2) f.ops[4].args[0] = 3;
+        if (attack == 2) f.ops[4].args[0] = 2;
         if (attack == 3) f.ops[5].immediate = 1;
         if (attack == 4) f.ops[5].type = (XrXirType) 258;
         if (attack == 5) f.ops[7].args[1] = 2;
@@ -164,9 +164,12 @@ static void array_stage_attacks(void) {
     XirArrayMetadataFixture f; xir_array_metadata_init(&f);
     f.operands[2] = 5; /* The Cell of the slot is a writable receiver itself. */
     CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
-    f.ops[7].args[0] = 2; /* Ordinary values remain readable snapshots. */
-    CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
+    f.ops[7].args[0] = 2; /* The binding took this owner. */
+    CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_BAD_VALUE);
+    f.ops[7].args[0] = 4;
     array_stage_immutable_slot(&f); f.operands[2] = 3;
+    CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
+    f.ops[11].args[0] = 10; /* Ordinary values remain readable snapshots. */
     CHECK(xir_fixture_verify(&stage_context, &f.module, NULL) == XR_XIR_OK);
 }
 
@@ -175,7 +178,7 @@ static void array_phi_place_rejection(void) {
     XrXirBlock blocks[] = {{.count=4}, {.first=4,.count=1}, {.first=5,.count=1}, {.first=6,.count=3}};
     f.ops[0] = (XrXirInstruction) {XR_XIR_CONST_BOOL, XR_XIR_BOOL, {0}, {0}, 1, {0}};
     f.ops[1] = (XrXirInstruction) {XR_XIR_ARRAY_NEW, (XrXirType) 256, {0}, {0}, 0, {0}};
-    f.ops[2] = (XrXirInstruction) {XR_XIR_LOCAL_NEW, (XrXirType) 256, {1}, {0}, 0, {0}};
+    f.ops[2] = (XrXirInstruction) {XR_XIR_LOCAL_UNINIT, (XrXirType) 256, {0}, {0}, 0, {0}};
     f.ops[3] = (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {0}, {1, 2}, 0, {0}};
     f.ops[4] = (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {3}, 0, {0}};
     f.ops[5] = f.ops[4];

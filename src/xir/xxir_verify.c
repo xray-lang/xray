@@ -39,6 +39,7 @@
 #include "xxir_view_prepare_internal.h"
 #include "../types/xty_task_shapes.h"
 #include "xxir_operand_roles.h"
+#include "xxir_owner_type.h"
 #include "xxir_initialization.h"
 #include "xxir_slot_access_internal.h"
 #include "xxir_constraint_proof.h"
@@ -86,6 +87,7 @@ typedef struct VerifyContext {
     XirEffectIndirectBindings indirect_bindings;
     XirResultAccess result_access;
     XirClassMethodIndex class_methods; /* Prepared by the first question about a class. */
+    uint32_t *owner_work; /* What each type owns. Prepared by the first binding. */
 } VerifyContext;
 
 typedef struct Graph {
@@ -115,24 +117,24 @@ static bool scalar(XrXirType type) {
 }
 
 static uint32_t operand_count_metadata(const XrXirTypes *types,const XrXirDeclarations *declarations,
-    XrXirType result,XrXirType cell,bool generator,const XrXirInstruction *op) {
+    XrXirType result,XrXirType written,bool generator,const XrXirInstruction *op) {
     if (xr_xir_op_uses_owner_slots(op->op)) return 0;
     if (op->op==XR_XIR_NULLABLE_SOME && xr_xir_nullable_is_unit(types,op->type)) return 0;
     if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE)
         return declarations ? xr_xir_slot_payload_operands(declarations->slots,
             declarations->slot_count,op) : 1u;
-    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
-        return xr_xir_cell_payload_operands(types,xr_xir_op_makes_cell(op->op) ? op->type : cell,op->op);
+    if (op->op == XR_XIR_LOCAL_NEW || op->op == XR_XIR_PLACE_WRITE)
+        return xr_xir_contents_operands(op->op == XR_XIR_LOCAL_NEW ? op->type : written,op->op);
     if (xr_xir_op_uses_operand_table(op->op)) return op->args[1];
     if (op->op==XR_XIR_GENERATOR_YIELD) return xr_xir_iterator_element(types,result)!=XR_XIR_UNIT;
     return op->op == XR_XIR_RETURN ? (!generator && result != XR_XIR_UNIT) : op_rules[op->op].operands;
 }
 static uint32_t operand_count(const XrXirFunction *function,const XrXirInstruction *op,
     const XrXirModule *module) {
-    XrXirType cell=XR_XIR_UNIT;
-    if (op->op == XR_XIR_PLACE_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
-        cell=xr_xir_operand_type(function,op->args[0]);
-    return operand_count_metadata(module->types,module->declarations,function->result,cell,
+    XrXirType written=XR_XIR_NEVER;
+    if (op->op == XR_XIR_PLACE_WRITE)
+        written=xr_xir_written_contents(module->types,function,op);
+    return operand_count_metadata(module->types,module->declarations,function->result,written,
         xr_xir_function_is_generator(module,(uint32_t)(function-module->functions)),op);
 }
 
@@ -349,11 +351,10 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     const XrXirBlock *block=&function->blocks[context->location.block];
     if((op->op==XR_XIR_CONTEXT_CAPTURE || (op->op==XR_XIR_CLASS_NEW && xir_context_type(module->types,op->type))) &&
         !function_in_prelude(module,context->location.function)) return XR_XIR_BAD_STRUCTURE;
-    if(op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_VALUE_TAKE||op->op==XR_XIR_CELL_NEW_TAKE) {
+    if(op->op==XR_XIR_PLACE_TAKE||op->op==XR_XIR_VALUE_TAKE) {
         if(op->immediate||op->targets[0]||op->targets[1]||op->type_arguments[0]||op->type_arguments[1])
             return XR_XIR_BAD_STRUCTURE;
-        if(op->op==XR_XIR_CELL_NEW_TAKE&&!xr_xir_type_is_cell(module->types,op->type))return XR_XIR_BAD_TYPE;
-        if(op->op!=XR_XIR_CELL_NEW_TAKE&&xr_xir_type_is_cell(module->types,op->type))return XR_XIR_BAD_TYPE;
+        if(xr_xir_type_is_cell(module->types,op->type))return XR_XIR_BAD_TYPE;
     }
     if (op->op>=XR_XIR_PTR_NULL && op->op<=XR_XIR_PTR_EQ &&
         (op->targets[0] || op->targets[1] || op->type_arguments[0] || op->type_arguments[1] ||
@@ -452,8 +453,10 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         XrXirStatus status = requirement_shape(function, op, module, remaining);
         if (status != XR_XIR_OK) return status;
     }
-    if ((xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_PLACE_BORROW) &&
+    if (op->op == XR_XIR_PLACE_BORROW &&
         (!module->declarations || !xr_xir_type_is_cell(module->types, op->type))) return XR_XIR_BAD_TYPE;
+    /* A binding holds a value. Only a reference to one is a Cell. */
+    if (xr_xir_op_is_binding(op->op) && xr_xir_type_is_cell(module->types, op->type)) return XR_XIR_BAD_TYPE;
     if (xr_xir_op_reads_cell(function, op) && xr_xir_type_is_cell(module->types, op->type)) return XR_XIR_BAD_TYPE;
     if ((op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME) &&
         !xr_xir_type_is_nullable(module->types, op->type)) return XR_XIR_BAD_TYPE;
@@ -500,7 +503,8 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             !xr_xir_type_is_set(module->types, op->type)) || !xr_xir_type_in_context(module, caller_id, op->type))) ||
         (rule->result == RULE_NOMINAL && !xr_xir_type_is_nominal(module->types, op->type)) ||
         (rule->result == RULE_ERROR_BOUND && !xr_xir_error_bound_accepts(module->types, op->type, XR_XIR_ERROR)) ||
-        (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_TUPLE_FIELD || xr_xir_op_reads_cell(function, op) || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_THREAD_JOIN) && op->type == XR_XIR_UNIT) &&
+        (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_TUPLE_FIELD || xr_xir_op_reads_binding(function, op) ||
+             op->op == XR_XIR_LOCAL_NEW || op->op == XR_XIR_LOCAL_UNINIT || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_THREAD_JOIN) && op->type == XR_XIR_UNIT) &&
             !xr_xir_type_in_context(module, caller_id, op->type)) ||
         (rule->result == RULE_SCALAR && !scalar(op->type)))
         return XR_XIR_BAD_TYPE;
@@ -922,8 +926,10 @@ static XrXirStatus value_use(const XrXirFunction *function, const Graph *graph,
     if (value < function->parameter_count)
         return function->parameters[value] == expected ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     uint32_t definition = value - function->parameter_count;
+    /* A Unit result has no value. A Unit binding is still a place. */
     if (definition >= function->instruction_count ||
-        function->instructions[definition].type == XR_XIR_UNIT ||
+        (function->instructions[definition].type == XR_XIR_UNIT &&
+            xr_xir_place_op_kind(function->instructions[definition].op) != XR_XIR_PLACE_LOCAL) ||
         op_rules[function->instructions[definition].op].terminal)
         return XR_XIR_BAD_VALUE;
     if (function->instructions[definition].type != expected)
@@ -938,21 +944,15 @@ static XrXirStatus value_use(const XrXirFunction *function, const Graph *graph,
     return (bits & (UINT64_C(1) << (from % 64))) ? XR_XIR_OK : XR_XIR_BAD_DOMINANCE;
 }
 
-static XrXirStatus local_operand(const XrXirTypes *types, const XrXirFunction *function, const XrXirInstruction *op,
+static XrXirStatus local_operand(const XrXirFunction *function, const XrXirInstruction *op,
                                   uint32_t id, uint32_t operand) {
     XrXirPlaceKind place = xr_xir_place_kind(function, id);
-    bool local = operand == 0 && op->op == XR_XIR_CELL_LOCAL_WRITE;
-    if (op->op == XR_XIR_RELEASE && place == XR_XIR_PLACE_LOCAL) return XR_XIR_OK;
-    if (local ? place != XR_XIR_PLACE_LOCAL : place != XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
-    if (local) {
-        XrXirType type = function->instructions[id - function->parameter_count].type;
-        if (!xr_xir_type_is_cell(types, type)) return XR_XIR_BAD_TYPE;
-    }
-    return XR_XIR_OK;
+    if (place == XR_XIR_PLACE_LOCAL && !operand &&
+        (op->op == XR_XIR_RELEASE || op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_STRING_APPEND)) return XR_XIR_OK;
+    return place == XR_XIR_PLACE_NONE ? XR_XIR_OK : XR_XIR_BAD_VALUE;
 }
 
-static XrXirStatus phi_uses(const Graph *graph, const XrXirFunction *function,
-                           VerifyContext *context, uint32_t index) {
+static XrXirStatus phi_uses(const Graph *graph, const XrXirFunction *function, uint32_t index) {
     const XrXirInstruction *op = &function->instructions[index];
     uint32_t block = graph->owner[index], predecessors = 0, previous = UINT32_MAX;
     for (uint32_t edge = graph->head[block]; edge != UINT32_MAX; edge = graph->next[edge]) {
@@ -975,7 +975,7 @@ static XrXirStatus phi_uses(const Graph *graph, const XrXirFunction *function,
         for (uint32_t e = 0; e < op_rules[end->op].edges; ++e)
             if (end->targets[e] == block) connected = true;
         if (!connected) return XR_XIR_BAD_STRUCTURE;
-        XrXirStatus status = local_operand(context->module->types, function, op, value, 0);
+        XrXirStatus status = local_operand(function, op, value, 0);
         if (status == XR_XIR_OK) status = value_use(function, graph,
             function->blocks[from].first + function->blocks[from].count - 1, value, op->type);
         if (status != XR_XIR_OK) return status;
@@ -1107,7 +1107,7 @@ static XrXirStatus struct_uses(const Graph *graph, const XrXirFunction *function
         if (status == XR_XIR_OK && declaration) status = xr_xir_compile_type_substitution_matches(
             &context->remaining, types, instance->arguments, instance->argument_count, member.template_type, actual);
         else if (status == XR_XIR_OK) status = member.type == actual ? XR_XIR_OK : XR_XIR_BAD_TYPE;
-        if (status == XR_XIR_OK) status = local_operand(types, function, op, value, write ? 1 : i);
+        if (status == XR_XIR_OK) status = local_operand(function, op, value, write ? 1 : i);
         if (status == XR_XIR_OK) status = value_use(function, graph, instruction, value, construct || write ? actual : type);
         if (status != XR_XIR_OK) return status;
     }
@@ -1132,7 +1132,7 @@ static XrXirStatus class_uses(const Graph *graph, const XrXirFunction *function,
     status = xir_nominal_result_access(&context->remaining, context->module, context->location.function, type, construct ? 0 : (uint32_t) op->immediate, construct ? XR_XIR_NOMINAL_CONSTRUCT : write ? XR_XIR_NOMINAL_WRITE : XR_XIR_NOMINAL_READ, &context->result_access);
     if (status != XR_XIR_OK) return status;
     if (!construct) {
-        status = local_operand(types, function, op, op->args[0], 0);
+        status = local_operand(function, op, op->args[0], 0);
         if (status == XR_XIR_OK) status = value_use(function, graph, instruction, op->args[0], type);
         if (status != XR_XIR_OK) return status;
     }
@@ -1151,7 +1151,7 @@ static XrXirStatus class_uses(const Graph *graph, const XrXirFunction *function,
             XrXirProofContext proof={context->module,{XR_XIR_CONTEXT_FUNCTION,context->location.function,0}};
             status=xr_xir_compile_type_storage_prove(&context->remaining, &proof, actual);
         }
-        if (status == XR_XIR_OK) status = local_operand(types, function, op, value, write ? 1 : i);
+        if (status == XR_XIR_OK) status = local_operand(function, op, value, write ? 1 : i);
         if (status == XR_XIR_OK) status = value_use(function, graph, instruction, value, construct || write ? actual : type);
         if (status != XR_XIR_OK) return status;
     }
@@ -1287,7 +1287,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
         return XR_XIR_OK;
     }
     if (op->op == XR_XIR_PHI) {
-        XrXirStatus status = phi_uses(graph, function, context, i);
+        XrXirStatus status = phi_uses(graph, function, i);
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
     }
@@ -1457,31 +1457,33 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         XrXirStatus display=xir_display_type(&context->remaining,context->module->types,expected,NULL);
         if (display!=XR_XIR_OK) return display;
     }
-    if (xr_xir_op_makes_cell(op->op)) expected = xr_xir_cell_element(context->module->types, op->type);
+    if (op->op == XR_XIR_LOCAL_NEW) expected = op->type;
     if (op->op == XR_XIR_PLACE_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);
-        if (!xr_xir_type_is_cell(context->module->types, expected) ||
-            xr_xir_cell_element(context->module->types, expected) != op->type) return XR_XIR_BAD_TYPE;
+        if (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_LOCAL || expected != op->type)
+            return XR_XIR_BAD_TYPE;
     }
     if (op->op == XR_XIR_RELEASE) {
         expected = xr_xir_operand_type(function, op->args[0]);
         const XrXirTypeNode *node = xr_xir_type_node(context->module->types, expected);
         /* An instance keeps the releases of its template. A scalar argument
          * leaves some of them nothing to do. The caller keeps what a formal
-         * without `move` names. */
+         * without `move` names, and nobody ends a reference. A closure can
+         * share the storage of a binding, so a binding ends whatever it
+         * holds. */
+        XrXirPlaceKind place = xr_xir_place_kind(function, op->args[0]);
         if ((op->args[0] < function->parameter_count && xr_xir_declared_parameter_mode(context->module->types,
                 expected, function->consume_parameters, function->consume_parameter_count, op->args[0]) != XR_PARAM_MOVE) ||
-            (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_NONE &&
-                function->instructions[op->args[0] - function->parameter_count].op != XR_XIR_LOCAL_UNINIT) ||
-            (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) ||
-            (!xir_effect_evidence_is_closed(context->module) && context->module->stage != XR_XIR_LOWERED &&
-                expected != XR_XIR_ERROR && !xr_xir_type_is_parameter(expected) &&
+            (place != XR_XIR_PLACE_NONE && place != XR_XIR_PLACE_LOCAL) ||
+            (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE || node->kind == XR_XIR_TYPE_CELL)) ||
+            (place == XR_XIR_PLACE_NONE && !xir_effect_evidence_is_closed(context->module) &&
+                context->module->stage != XR_XIR_LOWERED && expected != XR_XIR_ERROR && !xr_xir_type_is_parameter(expected) &&
                 !xr_xir_type_is_owned(context->module->types, expected))) return XR_XIR_BAD_TYPE;
     }
     if (op->op == XR_XIR_STRING_APPEND) {
         expected = xr_xir_operand_type(function, op->args[0]);
-        if (!xr_xir_type_is_cell(context->module->types, expected) ||
-            xr_xir_cell_element(context->module->types, expected) != XR_XIR_STRING)
+        if (!xr_xir_is_root(context->module->types, function, op->args[0]) ||
+            xr_xir_contents(context->module->types, expected) != XR_XIR_STRING)
             return XR_XIR_BAD_TYPE;
     }
     if (op->op == XR_XIR_STRING_LEN ||
@@ -1507,17 +1509,12 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
         XrXirType expected;
         XrXirStatus typed=graph_expected_type(function,context,i,&expected);
         if (typed!=XR_XIR_OK) return typed;
-        if (op->op == XR_XIR_CELL_LOCAL_WRITE) {
-            if (op->args[0] < function->parameter_count ||
-                op->args[0] - function->parameter_count >= function->instruction_count) return XR_XIR_BAD_VALUE;
-            expected = function->instructions[op->args[0] - function->parameter_count].type;
-        }
         const XrXirTypeNode *indirect = NULL;
         if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) {
             uint32_t callee = (uint32_t) op->immediate;
             XrXirType type = xr_xir_operand_type(function, callee);
             indirect = xr_xir_callable_signature(context->module->types, type);
-            XrXirStatus status = local_operand(context->module->types, function, op, callee, 0);
+            XrXirStatus status = local_operand(function, op, callee, 0);
             if (status == XR_XIR_OK) status = value_use(function, graph, i, callee, type);
             if (status != XR_XIR_OK) return status;
         }
@@ -1570,7 +1567,6 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 if (status != XR_XIR_OK) return status;
             }
             if (op->op == XR_XIR_ASSERT_CONDITION) operand_type = a ? XR_XIR_STRING : XR_XIR_BOOL;
-            if (op->op == XR_XIR_CELL_LOCAL_WRITE && a == 1) operand_type = xr_xir_cell_element(context->module->types, expected);
             if (op->op == XR_XIR_STRING_APPEND && a == 1) {
                 operand_type = XR_XIR_STRING;
                 if (op->immediate) {
@@ -1595,7 +1591,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 op->op == XR_XIR_PRINT || op->op == XR_XIR_STRING_INDEX_OF ||
                 op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT || op->op == XR_XIR_RANGE_CHECK ?
                 function->operands[op->args[0] + a] : op->args[a];
-            XrXirStatus status = local_operand(context->module->types, function, op, id, a);
+            XrXirStatus status = local_operand(function, op, id, a);
             if (status == XR_XIR_OK) status = value_use(function, graph, i, id, operand_type);
             /* A way that has not made the value yet holds nothing to release. */
             if (status == XR_XIR_BAD_DOMINANCE && op->op == XR_XIR_RELEASE && op->immediate) status = XR_XIR_OK;
@@ -1836,12 +1832,13 @@ XR_FUNC XrXirStatus xir_compile_view_prepare_ordinary(const XrXirCompileContext 
     VerifyContext context={*compile_context,
         {XR_XIR_OK,UINT32_MAX,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},input.module,
         {compile_context->resources,NULL},{compile_context->resources,NULL,0},NULL,0,false,input.construction,input.control,{0},
-        {.control=input.control,.remaining=compile_context->limits.instructions},{0}};
+        {.control=input.control,.remaining=compile_context->limits.instructions},{0},NULL};
     XrXirStatus status=xir_receive_poll(input.control);
     if(status==XR_XIR_OK)status=structure_verify_ordinary(&context,input.construction,NULL);
     xr_compile_resources_free(context.graph_storage);
     xir_type_scratch_free(&context.pending);xr_xir_constraint_scratch_free(&context.scratch);
     xir_compile_class_method_index_free(&context.class_methods);
+    xr_compile_resources_free(context.owner_work);
     context.location.status=status;if (diagnostic) *diagnostic=context.location;return status;
 }
 typedef struct ViewCellAccessOperation {
@@ -1893,7 +1890,7 @@ static XrXirStatus structure_verify_scope(const XrXirCompileContext *compile_con
         return XR_XIR_BAD_STRUCTURE;
     }
     VerifyContext context = {*remaining,
-                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0}, {.control=control,.remaining=remaining->limits.instructions},{0}};
+                             {XR_XIR_OK, UINT32_MAX, UINT32_MAX, UINT32_MAX, XR_XIR_DIAGNOSTIC_NONE, 0}, module, {remaining->resources,NULL}, {remaining->resources,NULL,0}, NULL, 0, false,construction,control,{0}, {.control=control,.remaining=remaining->limits.instructions},{0},NULL};
     XrXirStatus status=structure_verify_ordinary(&context,construction,physical_scope);
     xr_compile_resources_free(context.graph_storage);
     context.graph_storage = NULL; context.graph_capacity = 0;
@@ -1915,6 +1912,7 @@ static XrXirStatus structure_verify_scope(const XrXirCompileContext *compile_con
     xir_type_scratch_free(&context.pending);
     xr_xir_constraint_scratch_free(&context.scratch);
     xir_compile_class_method_index_free(&context.class_methods);
+    xr_compile_resources_free(context.owner_work);
     return status;
 }
 

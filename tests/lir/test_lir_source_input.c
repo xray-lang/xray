@@ -146,21 +146,21 @@ static void scalar_input_facts(void) {
     CHECK(count_op(&module->functions[init], XR_XIR_PRINT) == 2);
     CHECK(count_op(&module->functions[declarations->entry_function], XR_XIR_PRINT) == 0);
     bool sum = false;
-    unsigned cells = 0;
+    unsigned bindings = 0;
     for (uint32_t f = 0; f < module->function_count; ++f) {
         const XrXirFunction *function = &module->functions[f];
         if (function->name_length != 3 || memcmp(function->name, "sum", 3))
             continue;
         CHECK(!sum);
         sum = true;
-        cells = count_op(function, XR_XIR_CELL_NEW);
-        CHECK(cells == 2 && count_op(function, XR_XIR_PLACE_READ) >= 3 &&
+        bindings = count_op(function, XR_XIR_LOCAL_NEW);
+        CHECK(bindings == 2 && count_op(function, XR_XIR_PLACE_READ) >= 3 &&
               count_op(function, XR_XIR_PLACE_WRITE) == 2);
     }
     CHECK(sum);
-    printf("scalar Checked input: %u modules, %u functions, %u local Cells, initializer %u, entry "
+    printf("scalar Checked input: %u modules, %u functions, %u local bindings, initializer %u, entry "
            "%u\n",
-           declarations->module_count, module->function_count, cells, init,
+           declarations->module_count, module->function_count, bindings, init,
            declarations->entry_function);
     xr_xir_compile_artifact_free(closed);
     xr_xir_compile_source_result_free(&result);
@@ -445,7 +445,7 @@ static void reject_boolean_packet(const XrXirCompileContext *context, uint8_t *b
     CHECK(status == reason && !decoded);
 }
 static void checked_boolean_opcodes(void) {
-    _Static_assert(XR_XIR_DATA_UNION_IS == 212 && XR_XIR_BOOL_TRY_PARSE == 213,
+    _Static_assert(XR_XIR_DATA_UNION_IS == 209 && XR_XIR_BOOL_TRY_PARSE == 210,
         "published Checked instruction ordinals must remain stable");
     XrXirSourceResult source = compile_text(
         "final class A {}\nfinal class B {}\n"

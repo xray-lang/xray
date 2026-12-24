@@ -15,9 +15,9 @@
 #include "../types/xty_declarations.h"
 #include "../types/xty_pool.h"
 
-/* A new Cell shares its first value with another owner, or takes it over. */
-static inline bool xr_xir_op_makes_cell(XrXirOp op) {
-    return op == XR_XIR_CELL_NEW || op == XR_XIR_CELL_NEW_TAKE;
+/* A binding starts with a value, or with LOCAL_UNINIT it has none yet. */
+static inline bool xr_xir_op_is_binding(XrXirOp op) {
+    return op == XR_XIR_LOCAL_UNINIT || op == XR_XIR_LOCAL_NEW;
 }
 /* Classification is not permission or publication evidence. */
 static inline bool xr_xir_op_is_scoped_spawn(XrXirOp op) {
@@ -54,10 +54,13 @@ static inline uint32_t xr_xir_slot_payload_operands(const XrXirSlot *slots, uint
 static inline bool xr_xir_cell_is_unit(const XrXirTypes *types, XrXirType cell) {
     return xr_xir_type_is_cell(types, cell) && xr_xir_cell_element(types, cell) == XR_XIR_UNIT;
 }
-static inline uint32_t xr_xir_cell_payload_operands(const XrXirTypes *types,
-    XrXirType cell, XrXirOp op) {
-    bool unit = xr_xir_cell_is_unit(types, cell);
-    return xr_xir_op_makes_cell(op) ? !unit : 1u + !unit;
+/* A Unit binding keeps its initialization and its owner without an SSA payload. */
+static inline uint32_t xr_xir_contents_operands(XrXirType contents, XrXirOp op) {
+    return (contents != XR_XIR_UNIT) + (op != XR_XIR_LOCAL_NEW);
+}
+/* What a reference or a binding of this type holds. */
+static inline XrXirType xr_xir_contents(const XrXirTypes *types, XrXirType type) {
+    return xr_xir_type_is_cell(types, type) ? xr_xir_cell_element(types, type) : type;
 }
 
 /* A present Unit has a tag and an exact zero value, not an SSA payload. */
@@ -77,8 +80,7 @@ typedef enum XrXirOperandRole {
 
 /* Classification grants neither type validity nor permissions or dominance. */
 static inline XrXirPlaceKind xr_xir_place_op_kind(XrXirOp op) {
-    if (op == XR_XIR_LOCAL_UNINIT || op == XR_XIR_LOCAL_NEW)
-        return XR_XIR_PLACE_LOCAL;
+    if (xr_xir_op_is_binding(op)) return XR_XIR_PLACE_LOCAL;
     if (op == XR_XIR_SLOT_PLACE) return XR_XIR_PLACE_SLOT;
     if (op == XR_XIR_FIELD_PLACE) return XR_XIR_PLACE_FIELD;
     if (op == XR_XIR_INDEX_PLACE) return XR_XIR_PLACE_INDEX;
@@ -96,6 +98,21 @@ static inline XrXirPlaceKind xr_xir_place_kind(const XrXirFunction *function, ui
 static inline bool xr_xir_is_cell_root(const XrXirTypes *types, const XrXirFunction *function, uint32_t value) {
     return xr_xir_place_kind(function, value) == XR_XIR_PLACE_NONE &&
         xr_xir_type_is_cell(types, xr_xir_operand_type(function, value));
+}
+/* A place path starts at a binding of this function or at a Cell that refers to one. */
+static inline bool xr_xir_is_root(const XrXirTypes *types, const XrXirFunction *function, uint32_t value) {
+    return xr_xir_place_kind(function, value) == XR_XIR_PLACE_LOCAL || xr_xir_is_cell_root(types, function, value);
+}
+/* A reference to a whole binding touches nothing. Its uses name the binding. */
+static inline bool xr_xir_op_borrows_binding(const XrXirFunction *function, const XrXirInstruction *op) {
+    return op->op == XR_XIR_PLACE_BORROW && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
+}
+/* The binding that VALUE is a reference to, or VALUE itself. */
+static inline uint32_t xr_xir_borrowed_binding(const XrXirFunction *function, uint32_t value) {
+    if (value < function->parameter_count || value - function->parameter_count >= function->instruction_count)
+        return value;
+    const XrXirInstruction *op = &function->instructions[value - function->parameter_count];
+    return xr_xir_op_borrows_binding(function, op) ? op->args[0] : value;
 }
 
 /* The type of what an operation reads or writes through its receiver. */
@@ -116,6 +133,29 @@ static inline bool xr_xir_op_writes_cell(const XrXirFunction *function, const Xr
 }
 static inline bool xr_xir_op_writes_local(const XrXirFunction *function, const XrXirInstruction *op) {
     return op->op == XR_XIR_PLACE_WRITE && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
+}
+/* A read or write of a whole binding, by its name or through a reference to it. */
+static inline bool xr_xir_op_reads_binding(const XrXirFunction *function, const XrXirInstruction *op) {
+    return xr_xir_op_reads_cell(function, op) || xr_xir_op_reads_local(function, op);
+}
+static inline bool xr_xir_op_writes_binding(const XrXirFunction *function, const XrXirInstruction *op) {
+    return xr_xir_op_writes_cell(function, op) || xr_xir_op_writes_local(function, op);
+}
+
+/* What a whole write stores. Only a binding or a Cell can drop a Unit payload. */
+static inline XrXirType xr_xir_written_contents(const XrXirTypes *types, const XrXirFunction *function,
+    const XrXirInstruction *op) {
+    return xr_xir_is_root(types, function, op->args[0]) ?
+        xr_xir_contents(types, xr_xir_operand_type(function, op->args[0])) : XR_XIR_NEVER;
+}
+static inline bool xr_xir_op_stores_contents(XrXirOp op) {
+    return op == XR_XIR_LOCAL_NEW || op == XR_XIR_PLACE_WRITE;
+}
+/* The operands of an operation that stores the whole contents of a binding or a place. */
+static inline uint32_t xr_xir_stored_contents_operands(const XrXirTypes *types, const XrXirFunction *function,
+    const XrXirInstruction *op) {
+    return xr_xir_contents_operands(op->op == XR_XIR_LOCAL_NEW ? op->type :
+        xr_xir_written_contents(types, function, op), op->op);
 }
 
 static inline bool xr_xir_op_json_materialized_decode(XrXirOp op) {
@@ -138,9 +178,10 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
     if (!ordinal && (op == XR_XIR_MAP_SET || op == XR_XIR_SET_ADD ||
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
-        op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE)) return XR_XIR_OPERAND_READ;
+        op == XR_XIR_FIELD_PLACE || op == XR_XIR_INDEX_PLACE || op == XR_XIR_VIEW_NEW)) return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_appends(op) || op == XR_XIR_CLASS_ARRAY_SHIFT || op == XR_XIR_STRUCT_SET ||
-        op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_BORROW)) return XR_XIR_OPERAND_WRITE;
+        op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_BORROW || op == XR_XIR_PLACE_TAKE || op == XR_XIR_STRING_APPEND))
+        return XR_XIR_OPERAND_WRITE;
     return XR_XIR_OPERAND_VALUE;
 }
 

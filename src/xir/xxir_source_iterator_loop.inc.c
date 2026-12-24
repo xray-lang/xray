@@ -19,11 +19,9 @@ static bool source_iterator_loop(SourceContext *ctx,SourceNode *node,SourceValue
     bool indexed=syntax.is_keyvalue && !source_text_same(ctx,NULL,syntax.item_name,"_");
     SourceValue ordinal={0},index={0};
     if(indexed) {
-        XrXirType cell;
         SourceValue zero;
-        if(!source_cell_type(ctx,XR_XIR_I64,&cell) ||
-            !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},&zero) ||
-            !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={zero.id}},&ordinal)) return false;
+        if(!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},&zero) ||
+            !source_binding_new(ctx,zero,&ordinal)) return false;
     }
     SourceFunction *body=&ctx->bodies[ctx->function];uint32_t frontier=body->frontier;
     if(!source_iterator_cleanup(ctx,node,iterator)) return false;

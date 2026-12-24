@@ -18,7 +18,7 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
             if (op->args[1] || arm == XR_XIR_JSON_ARM_COUNT || op->immediate != arm)
                 return XR_XIR_BAD_TYPE;
         }
-        XrXirStatus status = local_operand(types, function, op, op->args[0], 0);
+        XrXirStatus status = local_operand(function, op, op->args[0], 0);
         return status == XR_XIR_OK ? value_use(function, graph, instruction, op->args[0], type) : status;
     }
     XrXirTypeDescription description = {0};
@@ -55,7 +55,7 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
     if (!construct) {
         if (!tag && op->type==XR_XIR_UNIT && !xr_xir_nominal_native_recv(types,type,XR_XIR_UNIT) &&
             !(task_result && op->immediate==XR_XIR_TASK_RESULT_SUCCESS && outcome.element==XR_XIR_UNIT)) return XR_XIR_BAD_TYPE;
-        status = local_operand(types, function, op, op->args[0], 0);
+        status = local_operand(function, op, op->args[0], 0);
         if (status == XR_XIR_OK) status = value_use(function, graph, instruction, op->args[0], type);
         if (status != XR_XIR_OK || tag) return status;
     }
@@ -67,7 +67,7 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
         XrXirType actual = construct ? xr_xir_operand_type(function, value) : op->type;
         if (d) status = xr_xir_compile_type_substitution_matches(&context->remaining, types, instance->arguments, instance->argument_count, d->fields[field].type, actual);
         else status = field < instance->field_count && instance->fields[field] == actual ? XR_XIR_OK : XR_XIR_BAD_TYPE;
-        if (status == XR_XIR_OK && construct) status = local_operand(types, function, op, value, i);
+        if (status == XR_XIR_OK && construct) status = local_operand(function, op, value, i);
         if (status == XR_XIR_OK && construct) status = value_use(function, graph, instruction, value, actual);
         if (status != XR_XIR_OK) return status;
     }

@@ -238,7 +238,7 @@ static XrXirStatus view_origin_step(ViewOriginQuery *q,ViewOriginPair task) {
     case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:case XR_XIR_OBJECT_PLACE:
         return view_origin_push(q,op->args[0],task.second);
     case XR_XIR_PLACE_READ:
-        return xr_xir_op_reads_cell(q->function,op)?view_origin_push(q,op->args[0],task.second):XR_XIR_BAD_VALUE;
+        return xr_xir_op_reads_binding(q->function,op)?view_origin_push(q,op->args[0],task.second):XR_XIR_BAD_VALUE;
     case XR_XIR_NULLABLE_NONE:return XR_XIR_OK;
     case XR_XIR_NULLABLE_SOME:
         if (!task.second) return view_origin_push(q,op->args[0],0);

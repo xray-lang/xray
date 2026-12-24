@@ -77,7 +77,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_capture_function(XrXirTypedBody *b
         row.declaration.rebindable!=original.declaration.rebindable||!original.materialized||
         use.binding.owner!=body||use.binding.index!=binding.index||use.binding_kind!=XR_XIR_TYPED_BINDING_CAPTURE||
         !use.initializes||!use.consumed||use.projected||row.declaration.logical!=original.declaration.logical||
-        row.declaration.physical!=original.declaration.physical||
+        row.declaration.direct_borrowed!=original.declaration.direct_borrowed||
         row.declaration.key.declaration!=original.declaration.key.declaration||
         row.declaration.key.module!=original.declaration.key.module||strcmp(row.name,original.name)||
         !body->declarations.function_count||row.declaration.origin.function>=*body->declarations.function_count)
@@ -99,6 +99,18 @@ XR_FUNC bool xr_xir_typed_body_binding_function_info(const XrXirTypedBody *body,
     *function=row.declared_function-1;
     *captures=(*body->declarations.identities)[*function].capture_count;
     return true;
+}
+
+/* A closure takes a const binding by value and a mutable one by a reference to all of it. */
+static bool body_capture_names(const XrXirTypedBody *body,const XrXirTypedBodyProjection *projection,
+    uint32_t argument,uint32_t binding) {
+    if(argument==binding)return true;
+    if(!projection->source_value_map||argument>=projection->source_value_count||binding>=projection->source_value_count||
+        !body->declarations.functions||!*body->declarations.functions||
+        projection->function>=*body->declarations.function_count)return false;
+    const XrXirFunction *function=&(*body->declarations.functions)[projection->function];
+    return function->instructions&&xr_xir_borrowed_binding(function,projection->source_value_map[argument])==
+        projection->source_value_map[binding];
 }
 
 static XrXirStatus body_declared_capture_projection(const XrXirTypedBody *body,const HirBodyUse *use,
@@ -129,7 +141,8 @@ static XrXirStatus body_declared_capture_projection(const XrXirTypedBody *body,c
         uint32_t expected=UINT32_MAX;
         if(projection->function==receiver)expected=parameter.location;
         else if(projection->function==source.declaration.origin.function)expected=source.location;
-        if(expected==UINT32_MAX||projection->source_arguments[parameter.location]!=expected)return XR_XIR_BAD_STRUCTURE;
+        if(expected==UINT32_MAX||!body_capture_names(body,projection,projection->source_arguments[parameter.location],expected))
+            return XR_XIR_BAD_STRUCTURE;
     }
     return body_poll(control);
 }

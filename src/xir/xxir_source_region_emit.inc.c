@@ -82,7 +82,7 @@ static bool source_region_output_allocate(SourceContext *ctx,
 }
 #include "xxir_source_region_seal.inc.c"
 #include "xxir_source_release.inc.c"
-/* How many releases go in front of a recipe. */
+/* How many releases and copies go in front of a recipe. */
 static uint32_t source_region_releases(const SourceReleasePlan *plan,uint32_t recipe) {
     uint32_t count=0;
     for (uint32_t row=plan->count?plan->first[recipe]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=plan->rows[row].next) ++count;
@@ -97,7 +97,8 @@ static uint32_t source_region_point(const SourceFunction *body,const uint32_t *m
 }
 /* A snapshot names the recipes in front of it until the function is sealed.
  * What an enclosing snapshot makes has no name outside of that one. */
-static bool source_region_detach(SourceContext *ctx,XrXirInitializationRegion *region,const uint32_t *map) {
+static bool source_region_detach(SourceContext *ctx,XrXirInitializationRegion *region,const uint32_t *map,
+    const SourceReleasePlan *plan) {
     const SourceFunction *body=&ctx->bodies[ctx->function];
     uint32_t parameters=region->function.parameter_count,end=region->function.instruction_count;
     const XrXirInitializationRegion *outer=region;
@@ -112,7 +113,9 @@ static bool source_region_detach(SourceContext *ctx,XrXirInitializationRegion *r
     uint32_t blocks=0,first=0;
     for (uint32_t b=0;b<region->first_block;++b) {
         if (source_cleanup_in_template(body,b)) continue;
-        ++blocks;first+=body->blocks[b].block.count;
+        const XrXirBlock *block=&body->blocks[b].block;
+        ++blocks;first+=block->count;
+        for (uint32_t i=block->first;i<block->first+block->count;++i) first+=source_region_releases(plan,i);
     }
     region->first_block=blocks;region->first_instruction=first;
     return true;
@@ -149,7 +152,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
     SourceReleasePlan releases={0};
     uint32_t *map=NULL;
     bool ok=false;
-    if (seal && !source_release_plan(ctx,&releases)) goto done;
+    if (!source_release_plan(ctx,seal,&releases)) goto done;
     live_count+=releases.count;
     uint32_t value_count=parameters+body->count;
     uint64_t cells=(uint64_t)value_count+(uint64_t)body->block_count*2;
@@ -238,13 +241,24 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
       XrXirBlock block=body->blocks[layout[b]].block;
       for (uint32_t i=block.first;i<block.first+block.count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
-        for (uint32_t row=releases.count?releases.first[i]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=releases.rows[row].next) {
-            /* No source text wrote it, so its debug point stays empty. */
-            root_values[emitted]=(SourceRootValue){0,XR_XIR_UNIT,UINT32_MAX};
-            instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_RELEASE,.type=XR_XIR_UNIT,
-                .args={map[releases.rows[row].value]},.immediate=releases.rows[row].perhaps};
-        }
         XrXirInstruction op=body->recipes[i].instruction;
+        XrXirSourceDebugPoint point=body->recipes[i].debug;
+        bool copied=false;
+        for (uint32_t row=releases.count?releases.first[i]:SOURCE_RELEASE_NONE;row!=SOURCE_RELEASE_NONE;row=releases.rows[row].next) {
+            const SourceReleaseRow *here=&releases.rows[row];
+            uint32_t value;
+            if (!source_region_value(map,value_count,here->value,&value,seal)) goto invalid;
+            if (root_values) root_values[emitted]=(SourceRootValue){0,here->copy?op.type:XR_XIR_UNIT,UINT32_MAX};
+            if (here->copy) {
+                /* The initializer starts with it. */
+                views.points[emitted]=point;point.flags=0;copied=true;
+                instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_COPY,.type=op.type,.args={value}};
+                continue;
+            }
+            /* No source text wrote a release, so its debug point stays empty. */
+            instructions[emitted++]=(XrXirInstruction){.op=XR_XIR_RELEASE,.type=XR_XIR_UNIT,
+                .args={value},.immediate=here->perhaps};
+        }
         if (op.op<=XR_XIR_INVALID || op.op>=XR_XIR_OP_COUNT) goto invalid;
         SourceRecipeRole role=source_recipe_roles[op.op];
         if (xr_xir_op_uses_operand_table(op.op)) {
@@ -265,6 +279,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
                 if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
                 if (!source_region_value(map,value_count,op.args[a],&op.args[a],seal)) goto invalid;
             }
+            if (copied) op.args[0]=parameters+emitted-1;
         }
         for (uint32_t e=0;e<role.edges;++e) {
             if (!((ctx)->diagnostic.status == XR_XIR_OK)) goto done;
@@ -288,7 +303,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
             if (root_values[emitted].peer != UINT32_MAX &&
                 !source_region_id(map,value_count,root_values[emitted].peer,&root_values[emitted].peer)) goto invalid;
         }
-        views.points[emitted]=body->recipes[i].debug;
+        views.points[emitted]=point;
         instructions[emitted++]=op;
       }
     }
@@ -296,7 +311,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
     output->instructions=instructions;output->instruction_count=live_count;
     output->blocks=emitted_blocks;output->block_count=live_blocks;
     output->operands=operands;output->operand_count=live_operands;
-    if (region && !source_region_detach(ctx,region,map)) goto done;
+    if (region && !source_region_detach(ctx,region,map,&releases)) goto done;
     if (seal) {
         source_region_attach(body,map,output);
     }

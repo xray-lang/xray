@@ -17,20 +17,25 @@
  *   stays in place. A record with managed fields is copied field by field.
  */
 static bool lower_cell_index(LowerFunction *, uint32_t, uint32_t *);
+static uint32_t lower_operand_at(const XrXirFunction *, const XrXirInstruction *, uint32_t);
 static bool lower_state_replace(LowerFunction *, uint32_t, uint32_t, XrXirType, XrLirValue);
 
-static XrLirType lower_moved_ref(const Lower *c, XrXirType type) {
-    if (!xr_xir_type_is_cell(c->source->types, type) || lower_type(c, type) != XR_LIR_TYPE_INVALID)
-        return XR_LIR_TYPE_INVALID;
-    XrXirType element = xr_xir_cell_element(c->source->types, type);
-    XrLirType payload = lower_type(c, element);
+/* The payload that travels for a reference to CONTENTS. */
+static XrLirType lower_moved_contents(const Lower *c, XrXirType contents) {
+    if (contents == XR_XIR_NEVER || lower_cell_type(c, contents) != XR_LIR_TYPE_INVALID) return XR_LIR_TYPE_INVALID;
+    XrLirType payload = lower_type(c, contents);
     XrLirTypeView shape;
     if (payload == XR_LIR_ARRAY)
-        return xr_lir_inline_array_ordinal(c->module, lower_array_element(c, element)) ? payload : XR_LIR_TYPE_INVALID;
+        return xr_lir_inline_array_ordinal(c->module, lower_array_element(c, contents)) ? payload : XR_LIR_TYPE_INVALID;
     if (lir_inline_scalar(payload) || xr_lir_internal_fixed_array_type(c->module, payload) ||
         xr_lir_inline_aggregate_type(c->module, payload)) return payload;
     return xr_lir_type_view(c->module, payload, &shape) == XR_LIR_OK && (shape.kind == XR_LIR_TYPE_SUM ||
         (shape.kind == XR_LIR_TYPE_NULLABLE && !lower_managed_type(c, payload))) ? payload : XR_LIR_TYPE_INVALID;
+}
+
+static XrLirType lower_moved_ref(const Lower *c, XrXirType type) {
+    return xr_xir_type_is_cell(c->source->types, type) ?
+        lower_moved_contents(c, xr_xir_cell_element(c->source->types, type)) : XR_LIR_TYPE_INVALID;
 }
 
 static XrLirType lower_moved_ref_array(const Lower *c, XrXirType type) {
@@ -43,7 +48,7 @@ static bool lower_moved_ref_formal(const Lower *c, const XrXirFunction *f, uint3
 
 static bool lower_moved_ref_argument(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     uint32_t value) {
-    return op->op == XR_XIR_CALL && lower_moved_ref(c, xr_xir_operand_type(f, value)) != XR_LIR_TYPE_INVALID;
+    return op->op == XR_XIR_CALL && lower_moved_contents(c, lower_binding_contents(c, f, value)) != XR_LIR_TYPE_INVALID;
 }
 
 static uint32_t lower_moved_ref_count(const Lower *c, const XrXirFunction *f) {
@@ -112,9 +117,10 @@ static void lower_moved_ref_promotions(LowerFunction *f) {
         const XrXirInstruction *op = &source->instructions[i];
         if (op->op != XR_XIR_CALL || f->value_blocks[source->parameter_count + i] == UINT32_MAX) continue;
         for (uint32_t a = 0; a < op->args[1]; ++a) {
-            uint32_t value = source->operands[op->args[0] + a];
+            uint32_t value = lower_operand_at(source, op, a);
             const XrXirInstruction *binding = lower_place_definition(source, value);
-            if (binding && xr_xir_op_makes_cell(binding->op) && lower_moved_ref(f->owner, binding->type) == XR_LIR_ARRAY)
+            if (binding && binding->op == XR_XIR_LOCAL_NEW &&
+                lower_moved_contents(f->owner, lower_binding_contents(f->owner, source, value)) == XR_LIR_ARRAY)
                 f->promoted_arrays[value] = lower_module_cell(f->owner, f->owner->function, value) == UINT32_MAX;
         }
     }
@@ -131,7 +137,7 @@ static void lower_moved_ref_liveness(LowerFunction *f, uint32_t block, const XrX
         return;
     }
     for (uint32_t a = 0; op->op == XR_XIR_CALL && a < op->args[1]; ++a) {
-        uint32_t value = source->operands[op->args[0] + a];
+        uint32_t value = lower_operand_at(source, op, a);
         if (!lower_moved_ref_argument(f->owner, source, op, value) || f->cell_for[value] == UINT32_MAX) continue;
         if (!define[f->cell_for[value]]) use[f->cell_for[value]] = 1;
         define[f->cell_for[value]] = 1;
@@ -199,7 +205,7 @@ static bool lower_moved_ref_load(LowerFunction *f, uint32_t block, uint32_t oper
     bool module = false;
     if (!lower_moved_ref_binding(f, operand, &reference, &module)) return false;
     XrLirInstruction read = {.op=module ? XR_LIR_STATE_READ : XR_LIR_CELL_READ,
-        .type=lower_moved_ref(c, xr_xir_operand_type(f->source, operand)),
+        .type=lower_moved_contents(c, lower_binding_contents(c, f->source, operand)),
         .operands=&reference,.operand_count=1,.source=lower_source(c)};
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &read, output));
 }
@@ -213,17 +219,17 @@ static bool lower_moved_ref_store(LowerFunction *f, uint32_t block, uint32_t ind
     bool packed = moved + (op->type != XR_XIR_UNIT) > 1;
     XrLirInstruction part = {.op=XR_LIR_RECORD_FIELD,.operands=&returned,.operand_count=1,.source=lower_source(c)};
     for (uint32_t a = 0; a < op->args[1]; ++a) {
-        uint32_t operand = f->source->operands[op->args[0] + a];
-        part.type = lower_moved_ref(c, xr_xir_operand_type(f->source, operand));
+        uint32_t operand = lower_operand_at(f->source, op, a);
+        XrXirType contents = lower_binding_contents(c, f->source, operand);
+        part.type = lower_moved_contents(c, contents);
         if (!part.type) continue;
         XrLirValue write[2] = {{0}, returned};
         if (packed && !lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &part, &write[1]))) return false;
         ++part.bits;
         if (f->cell_for[operand] != UINT32_MAX) {
-            XrXirType element = xr_xir_cell_element(c->source->types, xr_xir_operand_type(f->source, operand));
             /* The call took an Array with it and only read any other payload. */
             if (part.type == XR_LIR_ARRAY) f->current[f->cell_for[operand]] = (XrLirValue){0};
-            if (!lower_state_replace(f, block, f->cell_for[operand], element, write[1])) return false;
+            if (!lower_state_replace(f, block, f->cell_for[operand], contents, write[1])) return false;
             continue;
         }
         bool module = false;

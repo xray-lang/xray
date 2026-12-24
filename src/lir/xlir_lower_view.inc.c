@@ -51,7 +51,7 @@ static bool lower_full_string_view(LowerFunction *f, const XrXirInstruction *op,
     Lower *c = f->owner;
     const uint32_t *args = f->source->operands + op->args[0];
     if (op->immediate != 1 || element != XR_LIR_U8 ||
-        xr_xir_cell_element(c->source->types, xr_xir_operand_type(f->source, args[0])) != XR_XIR_STRING)
+        lower_binding_contents(c, f->source, args[0]) != XR_XIR_STRING)
         return false;
     for (uint32_t a = 1; a < 3; ++a) {
         if (args[a] < f->source->parameter_count) return false;
@@ -195,7 +195,7 @@ static bool lower_buffer_scoped_window(LowerFunction *f, uint32_t block, const X
     const uint32_t *arguments = f->source->operands + op->args[0];
     uint32_t cell, intrinsic;
     XrLirValue operands[3] = {{0}};
-    if (!lower_cell_index(f, arguments[2], &cell) || !f->current[cell].id ||
+    if (!lower_cell_index(f, xr_xir_borrowed_binding(f->source, arguments[2]), &cell) || !f->current[cell].id ||
         !lower_value(f, arguments[0], &operands[1]) || !lower_value(f, arguments[1], &operands[2]) ||
         !lower_build(c, xr_lir_slice_operation(c->module, XR_LIR_SLICE_OP_BUFFER_MUT_NEW,
             XR_LIR_U8, c->buffer_storage, &intrinsic))) return false;

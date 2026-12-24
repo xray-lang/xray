@@ -9,7 +9,7 @@
  * KEY CONCEPT:
  *   Most values are released in the block that defines them and no other block
  *   may name them. The rest get a bit each, which their definition clears. A
- *   Cell always gets one, because a whole write fills it again.
+ *   binding always gets one, because a whole write fills it again.
  */
 #define RELEASE_HELD (UINT32_MAX - 1u)
 #define RELEASE_GONE UINT32_MAX
@@ -28,12 +28,9 @@ static bool release_is_gone(const ReleaseFlow *flow, uint32_t value, uint32_t bl
         return state == RELEASE_GONE || block != (value < parameters ? 0 : flow->owner[value - parameters]);
     return state && (flow->now[(state - 1) / 64] >> ((state - 1) % 64) & 1);
 }
-static bool release_fills(const XrXirFunction *function, const XrXirInstruction *op) {
-    return xr_xir_op_writes_cell(function, op) || op->op == XR_XIR_CELL_LOCAL_WRITE;
-}
 static void release_step(ReleaseFlow *flow, uint32_t instruction) {
     const XrXirInstruction *op = &flow->function->instructions[instruction];
-    uint32_t defined = flow->states[release_fills(flow->function, op) ? op->args[0] : flow->function->parameter_count + instruction];
+    uint32_t defined = flow->states[xr_xir_op_writes_binding(flow->function, op) ? op->args[0] : flow->function->parameter_count + instruction];
     if (defined && defined < RELEASE_HELD) flow->now[(defined - 1) / 64] &= ~(UINT64_C(1) << ((defined - 1) % 64));
     uint32_t state = op->op == XR_XIR_RELEASE ? flow->states[op->args[0]] : 0;
     if (state && state < RELEASE_HELD) flow->now[(state - 1) / 64] |= UINT64_C(1) << ((state - 1) % 64);
@@ -74,9 +71,11 @@ static XrXirStatus release_uses(ReleaseFlow *flow, uint32_t b, VerifyContext *co
         context->location.instruction = i;
         /* A release of what is perhaps held asks nothing of the ways to it. */
         if (op->op == XR_XIR_RELEASE && op->immediate) count = 0;
-        for (uint32_t a = release_fills(function, op); a < count; ++a)
-            if (release_is_gone(flow, xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0] + a] :
-                    op->args[a], b)) return XR_XIR_BAD_VALUE;
+        /* A reference to a whole binding counts where it is used, not where it is made. */
+        if (op->op == XR_XIR_PLACE_BORROW && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL) count = 0;
+        for (uint32_t a = xr_xir_op_writes_binding(function, op); a < count; ++a)
+            if (release_is_gone(flow, xr_xir_borrowed_binding(function, xr_xir_op_uses_operand_table(op->op) ?
+                    function->operands[op->args[0] + a] : op->args[a]), b)) return XR_XIR_BAD_VALUE;
         if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) &&
             release_is_gone(flow, (uint32_t) op->immediate, b)) return XR_XIR_BAD_VALUE;
         release_step(flow, i);
@@ -104,7 +103,7 @@ static XrXirStatus release_check(const Graph *graph, const XrXirFunction *functi
         uint32_t value = op->args[0], *state = &flow.states[value];
         uint32_t home = value < function->parameter_count ? 0 : graph->owner[value - function->parameter_count];
         bool own = graph->owner[i] == home &&
-            !xr_xir_type_is_cell(context->module->types, xr_xir_operand_type(function, value));
+            !xr_xir_is_root(context->module->types, function, value);
         if (own && !*state) *state = RELEASE_HELD;
         else if (!own && (!*state || *state >= RELEASE_HELD)) *state = ++flow.bits;
     }

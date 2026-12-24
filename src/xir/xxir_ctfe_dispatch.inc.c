@@ -51,7 +51,7 @@ static XrXirCtfeStatus ctfe_call_step(CtfeCallExecution *execution,XirScalarCore
     }
     if (op->op==XR_XIR_RELEASE) {
         /* A Cell goes with its frame. Nothing here can tell when its content does. */
-        XrXirType released=xr_xir_operand_type(run->function,op->args[0]);
+        XrXirType released=ctfe_operand_type(run,op->args[0]);
         if (xr_xir_type_is_owned(run->module->types,released) && !xr_xir_type_is_cell(run->module->types,released))
             xr_xir_owned_slot_clear(run->frame,run->layout->offsets[op->args[0]]);
         ++frame->state.instruction;return XR_XIR_CTFE_OK;

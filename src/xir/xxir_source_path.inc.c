@@ -84,13 +84,13 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
         if (!source_binding_read(ctx, &saved, &handle) || !source_narrow_value(ctx, node, known, &handle)) return false;
         if (!source_recipe_record(ctx,(XrXirInstruction){root_action.operation,root_action.type,{handle.id,0},{0},0,{0}},place)) return false;
     } else {
-        /* A value root is addressed through its storage cell, which holds the
+        /* A value root is addressed through its storage, which holds the
          * whole union; a member-narrowed value root has no such place. */
         if (known.member)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a place rooted at a narrowed union member is not admitted yet");
-        SourceValue cell = {0};
-        if (!source_binding_cell(ctx, &saved, &cell)) return false;
-        *place = (SourceValue){.id=cell.id,.type=root_action.type};
+        SourceValue storage = {0};
+        if (!source_binding_root(ctx, &saved, &storage)) return false;
+        *place = (SourceValue){.id=storage.id,.type=root_action.type};
         root_before=ctx->bodies[ctx->function].count;
     }
     if(!source_hir_place_emitted(ctx,&root_action,place,root_before))return false;
@@ -133,13 +133,14 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
 static bool source_value_place(SourceContext *ctx, SourceNode *node, SourceValue *place) {
     return source_value_place_mode(ctx,node,place,false);
 }
-static bool source_reference_place(SourceContext *ctx, SourceNode *node, SourceValue *cell) {
+/* The binding that NODE names as a whole, or a reference to the part that it names. */
+static bool source_reference_root(SourceContext *ctx, SourceNode *node, SourceValue *cell) {
     SourceNode *root_node=source_ref_root_syntax(ctx,node);
     SourceName *root=source_ref_binding(ctx,node);
     if(!source_hir_reference(ctx,node,root,root_node!=node,"ref requires a mutable stored binding"))return false;
     if (root_node==node) {
         return source_query_reference(ctx,node,root,root,XR_XIR_SOURCE_READ_WRITE) &&
-            source_binding_cell(ctx,root,cell);
+            source_binding_root(ctx,root,cell);
     }
     SourceValue place={0}; XrXirType physical;
     if (!source_value_place_mode(ctx,node,&place,true)) return false;
@@ -152,4 +153,8 @@ static bool source_reference_place(SourceContext *ctx, SourceNode *node, SourceV
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.type,{place.id,0},{0},0,{0}},cell)&&
         source_hir_place_emitted(ctx,&action,cell,before);
+}
+static bool source_reference_place(SourceContext *ctx, SourceNode *node, SourceValue *cell) {
+    SourceValue root = {0};
+    return source_reference_root(ctx,node,&root) && source_whole_reference(ctx,root,cell);
 }

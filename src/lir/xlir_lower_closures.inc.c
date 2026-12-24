@@ -31,21 +31,24 @@ typedef struct LowerClosure {
 static bool lower_closure_fact(const Lower *c, uint32_t function, uint32_t value, uint8_t fact) {
     return c->closures && c->closures[function] && (c->closures[function][value] & fact);
 }
+/* Each closure names a binding by a reference of its own. */
 static bool lower_owned_cell(const Lower *c, uint32_t function, uint32_t value) {
-    return lower_closure_fact(c, function, value, LOWER_CELL_OWNED);
+    return lower_closure_fact(c, function, xr_xir_borrowed_binding(&c->source->functions[function], value),
+        LOWER_CELL_OWNED);
 }
 static bool lower_heap_closure(const Lower *c, uint32_t function, uint32_t instruction) {
     return lower_closure_fact(c, function, c->source->functions[function].parameter_count + instruction,
         LOWER_CLOSURE_HEAP);
 }
 static XrLirType lower_owned_cell_type(const Lower *c, XrXirType type) {
-    XrXirType payload = xr_xir_cell_element(c->source->types, type);
+    XrXirType payload = xr_xir_contents(c->source->types, type);
     return lower_map_type(c, payload) ? c->owned_map_cell : c->owned_i64_cell;
 }
-/* The physical type of a value. That of a Cell depends on who captures it. */
+/* The physical type of a value. That of a binding depends on who captures it. */
 static XrLirType lower_stored_type(const LowerFunction *f, uint32_t value, XrXirType type) {
-    return lower_owned_cell(f->owner, f->owner->function, value) ? lower_owned_cell_type(f->owner, type) :
-        lower_type(f->owner, type);
+    if (lower_owned_cell(f->owner, f->owner->function, value)) return lower_owned_cell_type(f->owner, type);
+    XrXirType contents = lower_binding_contents(f->owner, f->source, value);
+    return contents == XR_XIR_NEVER ? lower_type(f->owner, type) : lower_cell_type(f->owner, contents);
 }
 
 static bool lower_closure_mark(Lower *c, uint32_t function, uint32_t value, uint8_t fact, bool *changed) {
@@ -79,10 +82,11 @@ static bool lower_closure_mark(Lower *c, uint32_t function, uint32_t value, uint
     return true;
 }
 
-/* The one Cell behind VALUE, a formal or a constructor in BODY. */
+/* The one Cell or binding behind VALUE, a formal or a constructor in BODY. */
 static uint32_t lower_captured_cell(const XrXirFunction *body, uint32_t value) {
-    const XrXirInstruction *copy;
-    while ((copy = lower_place_definition(body, value)) && copy->op == XR_XIR_COPY) value = copy->args[0];
+    const XrXirInstruction *name;
+    while ((name = lower_place_definition(body, value)) &&
+        (name->op == XR_XIR_COPY || xr_xir_op_borrows_binding(body, name))) value = name->args[0];
     return value;
 }
 
@@ -91,7 +95,7 @@ static bool lower_owned_cell_mark(Lower *c, uint32_t function, uint32_t value, b
     const XrXirFunction *body = &c->source->functions[function];
     uint32_t cell = lower_captured_cell(body, value);
     const XrXirInstruction *made = lower_place_definition(body, cell);
-    if (made ? !xr_xir_op_makes_cell(made->op) :
+    if (made ? made->op != XR_XIR_LOCAL_NEW :
             cell >= c->source->declarations->functions[function].capture_count)
         return lower_unsupported(c, "owned captured binding requires its actual local Cell constructor");
     for (;; value = lower_place_definition(body, value)->args[0]) {
@@ -324,8 +328,7 @@ static uint32_t lower_cell_last_use(const Lower *c, const XrXirFunction *f, cons
         uint32_t operands = xir_instruction_operand_count(f, op, c->source);
         for (uint32_t a = 0; a < operands; ++a) {
             uint32_t used = xr_xir_op_uses_operand_table(op->op) ? f->operands[op->args[0] + a] : op->args[a];
-            if (xr_xir_type_is_cell(c->source->types, xr_xir_operand_type(f, used)) &&
-                lower_captured_cell(f, used) == cell) return i;
+            if (xr_xir_is_root(c->source->types, f, used) && lower_captured_cell(f, used) == cell) return i;
         }
     }
     return UINT32_MAX;

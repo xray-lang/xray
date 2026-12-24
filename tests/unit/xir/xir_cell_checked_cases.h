@@ -44,11 +44,11 @@ static void cell_local_checked_cases(void) {
         XrXirTypeNode node = {XR_XIR_TYPE_CELL, XR_XIR_STRING, NULL, 0, XR_XIR_UNIT, 0, 0, {0}};
         XrXirTypes types = {&node, 1, NULL, NULL}; built.types = &types;
         XrXirInstruction ops[] = {
-            {XR_XIR_LOCAL_UNINIT, (XrXirType)256, {0}, {0}, 0, {0}},
-            {XR_XIR_CELL_LOCAL_WRITE, XR_XIR_UNIT, {2,1}, {0}, 0, {0}},
-            {XR_XIR_PLACE_READ, (XrXirType)256, {2}, {0}, 0, {0}},
+            {XR_XIR_LOCAL_UNINIT, XR_XIR_STRING, {0}, {0}, 0, {0}},
+            {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {2,1}, {0}, 0, {0}},
+            {XR_XIR_PLACE_BORROW, (XrXirType)256, {2}, {0}, 0, {0}},
             {XR_XIR_PLACE_READ, XR_XIR_STRING, {4}, {0}, 0, {0}},
-            {XR_XIR_CELL_LOCAL_WRITE, XR_XIR_UNIT, {2,5}, {0}, 0, {0}},
+            {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {2,5}, {0}, 0, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
         XrXirBlock block = {.count=6};
         functions[8].instructions = ops; functions[8].instruction_count = 6;
@@ -58,9 +58,9 @@ static void cell_local_checked_cases(void) {
         if (mode == 1) ops[0].type = XR_XIR_I64;
         if (mode == 2) ops[1].args[1] = 0;
         if (mode == 3) ops[1].args[0] = 1;
-        if (mode == 4) ops[1] = (XrXirInstruction){XR_XIR_PLACE_READ,(XrXirType)256,{2},{0},0,{0}};
+        if (mode == 4) ops[1] = (XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_STRING,{2},{0},0,{0}};
         if (mode == 5) ops[0].immediate = 1;
-        if (mode == 6) ops[0] = (XrXirInstruction){XR_XIR_CELL_NEW,(XrXirType)256,{1},{0},0,{0}};
+        if (mode == 6) ops[0].type = (XrXirType)256; /* A binding holds a value, never a Cell. */
         CheckedAtomicPool atomic_pool; checked_atomic_pool(&built, &atomic_pool);
         XrXirStatus status = xir_fixture_check(suite_context, &built, &checked, NULL);
         xr_xir_compile_artifact_free(base);base=NULL;
@@ -71,7 +71,7 @@ static void cell_local_checked_cases(void) {
         xr_xir_compile_artifact_free(checked);checked=NULL;
         CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
         xr_xir_compile_artifact_free(decoded); decoded = NULL;
-        uint8_t record[40] = {0}; put32(record, XR_XIR_CELL_LOCAL_WRITE); put32(record + 8, 2); put32(record + 12, 1);
+        uint8_t record[40] = {0}; put32(record, XR_XIR_PLACE_WRITE); put32(record + 8, 2); put32(record + 12, 1);
         CheckedPacketFunction row=packet_function(&packet,8);
         CHECK(row.instruction_count==6);
         size_t at = 0; unsigned matches = 0;
@@ -96,28 +96,30 @@ static void cell_checked_cases(void) {
             {XR_XIR_TYPE_CELL,XR_XIR_I64,NULL,0,XR_XIR_UNIT,0,0, {0}}};
         XrXirTypes types = {nodes,2, NULL, NULL}; built.types = &types;
         XrXirInstruction ops[] = {
-            {XR_XIR_CELL_NEW, (XrXirType)256, {1}, {0}, 0, {0}},
-            {XR_XIR_PLACE_READ, XR_XIR_STRING, {2}, {0}, 0, {0}},
-            {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {2, 3}, {0}, 0, {0}},
+            {XR_XIR_COPY, XR_XIR_STRING, {1}, {0}, 0, {0}},
+            {XR_XIR_LOCAL_NEW, XR_XIR_STRING, {2}, {0}, 0, {0}},
+            {XR_XIR_PLACE_BORROW, (XrXirType)256, {3}, {0}, 0, {0}},
+            {XR_XIR_PLACE_READ, XR_XIR_STRING, {4}, {0}, 0, {0}},
+            {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {4, 5}, {0}, 0, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}
         };
-        XrXirBlock block = {.count=4};
-        functions[8].instructions = ops; functions[8].instruction_count = 4;
+        XrXirBlock block = {.count=6};
+        functions[8].instructions = ops; functions[8].instruction_count = 6;
         functions[8].blocks = &block; functions[8].block_count = 1;
         functions[8].parameters = parameters; functions[8].operands = NULL; functions[8].operand_count = 0;
         XrXirFunctionIdentity identities[9]; memcpy(identities, built.declarations->functions, sizeof(identities));
         XrXirDeclarations declarations = *built.declarations; declarations.functions = identities;
         built.functions = functions; built.declarations = &declarations;
-        if (mode == 1) ops[0].type = XR_XIR_STRING;
-        if (mode == 2) ops[1].type = XR_XIR_I64;
-        if (mode == 3) ops[2].args[1] = 0;
-        if (mode == 4) ops[0].args[0] = 3;
-        if (mode == 5) ops[2].args[0] = 0;
+        if (mode == 1) ops[2].type = XR_XIR_STRING;
+        if (mode == 2) ops[3].type = XR_XIR_I64;
+        if (mode == 3) ops[4].args[1] = 0;
+        if (mode == 4) ops[0].args[0] = 5;
+        if (mode == 5) ops[4].args[0] = 0;
         if (mode == 6) functions[8].result = (XrXirType)256;
         if (mode == 7) { parameters[0] = (XrXirType)257; identities[8].exported = 1; }
         if (mode == 8) {
             /* Unit has no payload; the read still forges its String leaf type. */
-            nodes[0].element = XR_XIR_UNIT; ops[0].args[0] = 0; ops[2].args[1] = 0;
+            nodes[0].element = XR_XIR_UNIT; ops[4].args[1] = 0;
         }
         CheckedAtomicPool atomic_pool; checked_atomic_pool(&built, &atomic_pool);
         XrXirStatus status = xir_fixture_check(suite_context, &built, &checked, NULL);
@@ -133,15 +135,15 @@ static void cell_checked_cases(void) {
         CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_OK);
         xr_xir_compile_artifact_free(decoded); decoded = NULL;
         uint8_t record[40] = {0};
-        put32(record, XR_XIR_CELL_NEW); put32(record + 4, 256); put32(record + 8, 1);
+        put32(record, XR_XIR_PLACE_BORROW); put32(record + 4, 256); put32(record + 8, 3);
         CheckedPacketFunction row=packet_function(&packet,8);
-        CHECK(row.instruction_count==4);
+        CHECK(row.instruction_count==6);
         size_t found = 0; unsigned matches = 0;
         for(uint32_t i=0;i<row.instruction_count;++i) {
             size_t offset=row.instructions+(size_t)i*40;
             if(!memcmp(packet.bytes+offset,record,sizeof(record))) {found=offset;++matches;}
         }
-        CHECK(matches==1 && found==row.instructions);put32(packet.bytes+found+4,257);digest_packet(&packet);
+        CHECK(matches==1 && found==row.instructions+80);put32(packet.bytes+found+4,257);digest_packet(&packet);
         CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, NULL) == XR_XIR_BAD_TYPE && !decoded);
         xr_xir_compile_checked_packet_free(&packet);
     }

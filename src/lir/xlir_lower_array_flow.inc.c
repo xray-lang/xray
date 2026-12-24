@@ -19,12 +19,13 @@ static uint32_t lower_operand_count(const XrXirFunction *f, const XrXirInstructi
 #include "../xir/xxir_ops.def"
 #undef XR_XIR_OP
     };
-    if (op->op == XR_XIR_VIEW_CLEANUP) return 0;
+    if (op->op == XR_XIR_VIEW_CLEANUP || xr_xir_op_borrows_binding(f, op)) return 0;
     return lower_grouped_operands(op->op) ? op->args[1] :
         op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
 }
+/* A reference to a whole binding names the binding. */
 static uint32_t lower_operand_at(const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
-    return lower_grouped_operands(op->op) ? f->operands[op->args[0] + a] : op->args[a];
+    return xr_xir_borrowed_binding(f, lower_grouped_operands(op->op) ? f->operands[op->args[0] + a] : op->args[a]);
 }
 /* An indirect call reads its function value as well as its operands. */
 static uint32_t lower_read_count(const XrXirFunction *f, const XrXirInstruction *op) {
@@ -57,10 +58,10 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
         needed = lower_managed_type(c, lower_type(c, source->parameters[p]));
     for (uint32_t i = 0; !needed && i < source->instruction_count; ++i) {
         XrXirType type = lower_error_operand(c, source, source->parameter_count + i);
-        XrXirType element = xr_xir_cell_element(c->source->types, type);
+        XrXirType element = lower_binding_contents(c, source, source->parameter_count + i);
         needed = element == XR_XIR_STRING || lower_owned_cell(c, c->function, source->parameter_count + i) ||
             (source->block_count > 1 && (lower_managed_type(c, lower_type(c, type)) ||
-            lower_managed_type(c, lower_type(c, element)))) ||
+            (element != XR_XIR_NEVER && lower_managed_type(c, lower_cell_type(c, element))))) ||
             xr_xir_type_is_callable(c->source->types, element);
     }
     if (!needed) return true;
@@ -78,10 +79,11 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             uint32_t value = source->parameter_count + i;
             const XrXirInstruction *op = &source->instructions[i];
             f->value_blocks[value] = b;
-            if (!xr_xir_op_makes_cell(op->op)) continue;
-            XrXirType payload = xr_xir_cell_element(c->source->types, op->type);
-            bool promotable = lower_type(c, op->type) == XR_LIR_ARRAY_CELL ||
-                lower_type(c, op->type) == XR_LIR_MAP_STRING_I64_CELL || lower_string_map_type(c, payload) ||
+            if (op->op != XR_XIR_LOCAL_NEW) continue;
+            XrXirType payload = op->type;
+            XrLirType cell = lower_cell_type(c, payload);
+            bool promotable = cell == XR_LIR_ARRAY_CELL || cell == XR_LIR_MAP_STRING_I64_CELL ||
+                lower_string_map_type(c, payload) ||
                 xr_xir_type_is_callable(c->source->types, payload) || payload == XR_XIR_STRING;
             f->promoted_arrays[value] = promotable && lower_module_cell(c, c->function, value) == UINT32_MAX;
         }
@@ -98,9 +100,8 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
                 uint32_t value = lower_operand_at(source, op, a);
                 if (f->promoted_arrays[value] && !lower_moved_ref_argument(c, source, op, value)) {
-                    XrXirType payload = xr_xir_cell_element(c->source->types, xr_xir_operand_type(source, value));
-                    bool callable = xr_xir_type_is_callable(c->source->types, payload);
-                    if (a || (!lower_cell_read(source, op) && op->op != XR_XIR_RELEASE &&
+                    bool callable = xr_xir_type_is_callable(c->source->types, lower_binding_contents(c, source, value));
+                    if (a || (!lower_state_read(source, op) && op->op != XR_XIR_RELEASE &&
                         (callable || (op->op != XR_XIR_STRING_APPEND && !lower_array_place_consumer(op->op, a)))))
                         f->promoted_arrays[value] = 0;
                 }
@@ -143,7 +144,7 @@ static void lower_buffer_pointer_inventory(LowerFunction *f, const XrXirInstruct
             (XrNativeValue)(XR_NATIVE_VALUE_CLASS + (int)XR_NATIVE_DECLARATION_BUFFER_MUT_PTR), &receiver)) return;
     uint32_t root = lower_buffer_receiver_root(f->source, receiver);
     const XrXirInstruction *definition = lower_place_definition(f->source, root);
-    if (definition && xr_xir_op_reads_cell(f->source, definition) && f->cell_for[definition->args[0]] != UINT32_MAX)
+    if (definition && xr_xir_op_reads_binding(f->source, definition) && f->cell_for[definition->args[0]] != UINT32_MAX)
         return;
     if (f->array_values[root] == UINT32_MAX)
         lower_array_flow_cell(f, root, xr_xir_operand_type(f->source, root));
@@ -170,7 +171,7 @@ static XrXirStatus lower_buffer_use(void *user, const XrXirCompileContext *conte
     if (type == XR_XIR_BUFFER_STORAGE) return XR_XIR_OK;
     if (!xir_mem_buffer_type(c->source->types, type)) return XR_XIR_BAD_VALUE;
     const XrXirInstruction *definition = lower_place_definition(f->source, root);
-    uint32_t cell = definition && xr_xir_op_reads_cell(f->source, definition) ?
+    uint32_t cell = definition && xr_xir_op_reads_binding(f->source, definition) ?
         f->cell_for[definition->args[0]] : UINT32_MAX;
     if (cell == UINT32_MAX) cell = f->array_values[root];
     if (cell == UINT32_MAX) return XR_XIR_BAD_VALUE;
@@ -246,7 +247,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
                     lower_text_binding(c, source, value) || (definition &&
                     (definition->op == XR_XIR_SLOT_PLACE ||
                      definition->op == XR_XIR_OBJECT_PLACE || definition->op == XR_XIR_FIELD_PLACE ||
-                     definition->op == XR_XIR_LOCAL_NEW || definition->op == XR_XIR_LOCAL_UNINIT ||
+                     definition->op == XR_XIR_LOCAL_UNINIT ||
                      /* A method that is called at once makes no function value. */
                      definition->op == XR_XIR_CLASS_METHOD_REF))) continue;
                 bool cell = lower_owned_cell(c, c->function, value);
@@ -283,9 +284,9 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
         if (cell != UINT32_MAX && f->value_blocks[value] != block)
             f->use[(size_t)block * f->cell_count + cell] = 1;
     }
-    /* A read or write of a whole Cell follows its state directly. */
-    if (lower_array_place_consumer(op->op, 0) && !xr_xir_op_reads_cell(source, op) &&
-        !xr_xir_op_writes_cell(source, op)) {
+    /* A read or write of a whole binding follows its state directly. */
+    if (lower_array_place_consumer(op->op, 0) && !xr_xir_op_reads_binding(source, op) &&
+        !xr_xir_op_writes_binding(source, op)) {
         uint32_t cell = lower_receiver_state(f, lower_operand_at(source, op, 0));
         if (cell == UINT32_MAX) return;
         size_t at = (size_t)b * f->cell_count + cell;

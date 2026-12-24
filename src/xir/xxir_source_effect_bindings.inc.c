@@ -36,17 +36,14 @@ static bool source_effect_argument_bound(SourceContext *ctx, SourceValue value,
     *present = true; return true;
 }
 
-static uint32_t source_effect_value_mode(const XrXirFunction *function, const XrXirInstruction *op,
-    const SourceRootValue *root) {
+static uint32_t source_effect_value_mode(const XrXirInstruction *op, const SourceRootValue *root) {
     if (op->op == XR_XIR_FUNCTION_WEAKEN) return XR_XIR_EFFECT_VALUE_FIXED;
     if (op->op == XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLASS_METHOD_REF) return XR_XIR_EFFECT_VALUE_AUTHENTIC_REF;
     if (op->op == XR_XIR_COPY && root && root->kind == 5) return XR_XIR_EFFECT_VALUE_CALL_BIND;
     switch (op->op) {
-    case XR_XIR_COPY: case XR_XIR_PHI: case XR_XIR_LOCAL_NEW:
+    case XR_XIR_COPY: case XR_XIR_PHI:
     case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
         return XR_XIR_EFFECT_VALUE_PROPAGATE;
-    case XR_XIR_PLACE_READ:
-        return xr_xir_op_reads_local(function, op) ? XR_XIR_EFFECT_VALUE_PROPAGATE : 0;
     default: return 0;
     }
 }
@@ -76,7 +73,7 @@ static bool source_effect_value_refresh(SourceContext *ctx, uint32_t f, uint32_t
     }
     const XrXirInstruction *op = &function->instructions[i];
     const SourceRootValue *root = body->root_values ? &body->root_values[i] : NULL;
-    uint32_t mode = source_effect_value_mode(function,op,root);
+    uint32_t mode = source_effect_value_mode(op,root);
     if (first == contract->value_count || body->effect_values[first].instruction != i) {
         if (mode && root && xr_xir_callable_signature(&ctx->types,root->declared))
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"prepared callable producer lost its effect record");
@@ -97,7 +94,7 @@ static bool source_effect_records(SourceContext *ctx, uint32_t f, bool prepare) 
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         const XrXirInstruction *op = &function->instructions[i];
         const SourceRootValue *root = body->root_values ? &body->root_values[i] : NULL;
-        uint32_t mode = source_effect_value_mode(function,op,root);
+        uint32_t mode = source_effect_value_mode(op,root);
         if (mode && xr_xir_callable_signature(&ctx->types,op->type)) {
             if (!prepare) {
                 if (values >= body->effect_value_capacity)

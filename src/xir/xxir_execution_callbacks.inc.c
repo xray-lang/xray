@@ -76,7 +76,7 @@ static XrXirStatus execution_callback_capture(void *context, const XirExecutionS
         if (!run->owner->node[node].cell) continue;
         /* Primitive contents keep fixed callable and lifetime properties.
          * Their captured Cell identity still carries its invocation loan. */
-        XrXirType payload = xr_xir_cell_element(xir_execution_types(run->owner), run->owner->node[node].type);
+        XrXirType payload = run->owner->node[node].payload;
         if (xr_xir_type_is_array(xir_execution_types(run->owner), payload))
             payload = xr_xir_array_element(xir_execution_types(run->owner), payload);
         if (entry.entry_context != UINT32_MAX && execution_callback_scalar(payload)) continue;

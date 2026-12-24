@@ -157,7 +157,8 @@ static XrXirStatus function_layout(const LayoutInputRequest *request,uint32_t in
             continue;
         }
         XrXirLayout physical;
-        XrXirType type = field.type;
+        /* A binding occupies one Cell, whatever its type is. Every Cell has the size of a String owner. */
+        XrXirType type = place == XR_XIR_PLACE_LOCAL ? XR_XIR_STRING : field.type;
         XrXirStatus status = xr_xir_compile_layout(budget, request->input->domain.types, type, request->target, XR_XIR_LAYOUT_FRAME, &physical);
         if (status != XR_XIR_OK)
             return status;

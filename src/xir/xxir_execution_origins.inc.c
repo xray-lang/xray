@@ -327,7 +327,7 @@ static bool execution_origin_input(ExecutionOriginWalk *walk, const EffectChecke
     if (edge.function != function.declaration || edge.value >= function.parameters) {
         walk->status = XR_XIR_BAD_STRUCTURE; return false;
     }
-    XrXirType payload = xr_xir_cell_element(xir_execution_types(roots),roots->node[function.first+edge.value].type);
+    XrXirType payload = roots->node[function.first+edge.value].payload;
     if (walk->entries && origin.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT &&
         execution_origin_incoming(walk, roots, storage, origin)) return false;
     if (walk->footprint && edge.value < function.capture_count &&

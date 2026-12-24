@@ -410,6 +410,14 @@
       "XRAY_WORKERS": "2"
     }
   },
+  "parallel_reduce_local_combine": {
+    "exit": 0,
+    "stdout": "999\n523776\n",
+    "stderr": "",
+    "set_env": {
+      "XRAY_WORKERS": "2"
+    }
+  },
   "parallel_reduce_branch_combine": {
     "exit": 0,
     "stdout": "1\n17\n",

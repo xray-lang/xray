@@ -1331,7 +1331,7 @@ static bool json_rest_reader_array_cursor(const XrXirTypes *types, const XrXirFu
     const XrXirInstruction *length = json_class_reader_value(body, guard[1].args[1], head);
     const XrXirInstruction *store = json_class_reader_value(body, guard[0].args[0], head);
     if (!length || length->op != XR_XIR_ARRAY_LEN || length->type != XR_XIR_I64 || length->args[0] != vector ||
-        !store || store->op != XR_XIR_CELL_NEW) return false;
+        !store || store->op != XR_XIR_LOCAL_NEW) return false;
     const XrXirInstruction *first = json_class_reader_value(body, store->args[0], (uint32_t)(store - body->instructions));
     JsonRecordArrayLoop loop;
     return first && first->op == XR_XIR_CONST_INT && first->type == XR_XIR_I64 && first->immediate == 0 &&

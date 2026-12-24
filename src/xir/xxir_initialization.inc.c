@@ -124,8 +124,13 @@ static bool initialization_names(const InitializationNode *node, uint32_t id, ui
     return id<node->function->parameter_count+node->function->instruction_count && node->region->values[id]==place;
 }
 /* A write to the whole place starts it. */
+/* A reference to a whole place counts where it is used, not where it is made. */
+static bool initialization_borrows(const InitializationNode *node) {
+    return node->op->op==XR_XIR_PLACE_BORROW &&
+        xr_xir_place_kind(node->function,node->op->args[0])==XR_XIR_PLACE_LOCAL;
+}
 static bool initialization_writes(XrXirOp op) {
-    return op==XR_XIR_PLACE_WRITE || op==XR_XIR_CELL_LOCAL_WRITE;
+    return op==XR_XIR_PLACE_WRITE;
 }
 static XrXirStatus initialization_solve(InitializationGraph *graph, uint32_t declaration,
     uint32_t place) {
@@ -168,7 +173,7 @@ static XrXirStatus initialization_reads(const InitializationGraph *graph, uint32
             }
             continue;
         }
-        if (op->op==XR_XIR_PHI || (op->op==XR_XIR_RELEASE && op->immediate)) continue;
+        if (op->op==XR_XIR_PHI || (op->op==XR_XIR_RELEASE && op->immediate) || initialization_borrows(node)) continue;
         uint32_t count=operand_count(node->function,op,context->module);
 
         for (uint32_t a=0;a<count;++a) {
@@ -180,6 +185,7 @@ static XrXirStatus initialization_reads(const InitializationGraph *graph, uint32
 
                 id=node->function->instructions[id-node->function->parameter_count].args[0];
             }
+            id=xr_xir_borrowed_binding(node->function,id);
             if (!initialization_names(node,id,place)) continue;
             if (!(node->state&1)) {
                 context->location.reason=XR_XIR_DIAGNOSTIC_UNINITIALIZED_READ;
@@ -215,7 +221,7 @@ XrXirStatus xr_xir_compile_initialization_check(const XrXirCompileContext *compi
     XrXirCompileContext *remaining = &compile_state;
     if (diagnostic) *diagnostic=(XrXirDiagnostic){XR_XIR_BAD_STRUCTURE,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0};
     if (!module || !module->functions || function>=module->function_count || !remaining) return XR_XIR_BAD_STRUCTURE;
-    VerifyContext context={*remaining,{XR_XIR_OK,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},module,{remaining->resources,NULL},{remaining->resources,NULL,0},NULL,0,false,NULL,NULL,{0},{0},{0}};
+    VerifyContext context={*remaining,{XR_XIR_OK,function,UINT32_MAX,UINT32_MAX,XR_XIR_DIAGNOSTIC_NONE,0},module,{remaining->resources,NULL},{remaining->resources,NULL,0},NULL,0,false,NULL,NULL,{0},{0},{0},NULL};
     XrXirStatus status=initialization_check(&module->functions[function],regions,NULL,&context);
     *remaining=context.remaining;
     context.location.status=status;

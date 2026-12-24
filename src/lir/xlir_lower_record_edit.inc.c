@@ -9,11 +9,11 @@
 /* The record that a local, module or moved reference binding holds. */
 static XrXirType lower_record_binding(const Lower *c, const XrXirFunction *f, uint32_t value) {
     const XrXirTypes *types = c->source->types;
-    XrXirType type = xr_xir_place_type(types, f, value);
-    if (!xr_xir_is_cell_root(types, f, value) || !xr_xir_type_is_struct(types, type)) return XR_XIR_UNIT;
+    XrXirType type = lower_binding_contents(c, f, value);
+    if (!xr_xir_type_is_struct(types, type)) return XR_XIR_UNIT;
     if (lower_moved_ref_formal(c, f, value)) return type;
     const XrXirInstruction *binding = lower_place_definition(f, value);
-    return binding && (xr_xir_op_makes_cell(binding->op) || binding->op == XR_XIR_SLOT_LOAD) ? type : XR_XIR_UNIT;
+    return binding && (binding->op == XR_XIR_LOCAL_NEW || binding->op == XR_XIR_SLOT_LOAD) ? type : XR_XIR_UNIT;
 }
 
 static bool lower_record_place(const Lower *c, const XrXirFunction *f, uint32_t value) {
@@ -33,14 +33,14 @@ static bool lower_receive_container(Lower *c, XrXirType type) {
         lower_set_type(c, type) || lower_unsupported(c, "non-container place");
 }
 
-/* The contents of a Cell that an operation works on take the same families
+/* The contents of a binding that an operation works on take the same families
  * as a value of their type. */
 static bool lower_receive_contents(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
-    if (xr_xir_operand_role(op->op, 0) == XR_XIR_OPERAND_VALUE || lower_state_read(f, op) ||
-        lower_state_write(f, op)) return true;
+    if (xr_xir_operand_role(op->op, 0) == XR_XIR_OPERAND_VALUE || op->op == XR_XIR_VIEW_NEW ||
+        lower_named_binding(f, op) != UINT32_MAX) return true;
     uint32_t receiver = lower_operand_at(f, op, 0);
-    if (!xr_xir_is_cell_root(c->source->types, f, receiver)) return true;
-    XrXirType type = xr_xir_place_type(c->source->types, f, receiver);
+    XrXirType type = lower_binding_contents(c, f, receiver);
+    if (type == XR_XIR_NEVER) return true;
     if (!lower_receive_type(c, type)) return false;
     c->arrays |= lower_array_element(c, type) != XR_LIR_TYPE_INVALID;
     c->maps |= lower_map_type(c, type) || lower_string_map_type(c, type) || lower_bool_map_type(c, type) ||
@@ -64,7 +64,7 @@ static bool lower_record_path(const Lower *c, const XrXirFunction *f,
             index >= count || fields[index].type != lower_type(c, field->type) ||
             !(fields[index].flags & XR_LIR_RECORD_MUTABLE)) return false;
         if (path) path[n] = field;
-        if (xr_xir_is_cell_root(c->source->types, f, field->args[0])) {
+        if (xr_xir_is_root(c->source->types, f, field->args[0])) {
             if (depth) *depth = n + 1;
             *root = field->args[0];
             return lower_record_binding(c, f, *root) != XR_XIR_UNIT;

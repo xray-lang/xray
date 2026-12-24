@@ -12,7 +12,7 @@
  */
 static XrXirCtfeStatus ctfe_cell_string_append_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedState *state) {
     const XrXirInstruction *op=&run->function->instructions[*cursor];
-    XrXirType type=xr_xir_operand_type(run->function,op->args[0]);
+    XrXirType type=ctfe_operand_type(run,op->args[0]);
     XrXirValue cell={(uint32_t)type,0,xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]])};
     XrXirValue suffix={(uint32_t)xr_xir_operand_type(run->function,op->args[1]),0,
         xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[1]])};

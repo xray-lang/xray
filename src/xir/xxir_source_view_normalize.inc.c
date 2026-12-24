@@ -99,7 +99,7 @@ static bool source_view_roots(SourceContext *ctx,uint32_t f,const XirViewNormali
         if (!source_view_value(ctx,map,old->parameter_count,&roots[at].peer)) return false;
     }
     body->root_values=roots;
-    if (body->constructor_places && !body->constructor_captured) {
+    if (body->constructor_places) {
         uint32_t nominal=ctx->identities[f].nominal_owner;
         if (!nominal || nominal>ctx->nominals.count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"Source constructor lifetime owner is invalid");

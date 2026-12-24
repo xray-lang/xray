@@ -239,8 +239,7 @@ static bool storage_input(XirStorageFlow *flow, uint32_t function, uint32_t valu
 }
 
 static XrXirType storage_payload(const XirStorageFlow *flow, uint32_t function, uint32_t value) {
-    XrXirType type = flow->rows[function].types[value];
-    return xr_xir_type_is_cell(flow->module->types, type) ? xr_xir_cell_element(flow->module->types, type) : type;
+    return xr_xir_contents(flow->module->types, flow->rows[function].types[value]);
 }
 
 static bool storage_identity(XirStorageFlow *flow, uint32_t function, uint32_t source, uint32_t target) {
@@ -455,10 +454,6 @@ static bool storage_is_handle(const XirStorageFlow *flow, uint32_t function, uin
     return value < flow->view.functions[function].physical_values && flow->rows[function].handles[value] != 0;
 }
 
-static bool storage_new_place(XrXirOp op) {
-    return op == XR_XIR_LOCAL_NEW || op == XR_XIR_LOCAL_UNINIT || xr_xir_op_makes_cell(op);
-}
-
 static bool storage_read(XrXirOp op) {
     return op == XR_XIR_PLACE_READ || op == XR_XIR_PLACE_TAKE;
 }
@@ -469,7 +464,7 @@ static bool storage_copy(XrXirOp op) {
 }
 
 static bool storage_write(XrXirOp op) {
-    return op == XR_XIR_PLACE_WRITE || op == XR_XIR_CELL_LOCAL_WRITE;
+    return op == XR_XIR_PLACE_WRITE;
 }
 
 static bool storage_execution(XrXirOp op) {
@@ -491,7 +486,7 @@ static bool storage_observe_identity(XirStorageFlow *flow, uint32_t function, ui
     const XrXirInstruction *op) {
     const XrXirFunction *body = flow->rows[function].body;
     uint32_t value = body->parameter_count + i;
-    if (storage_new_place(op->op) && !storage_allocation(flow, function, value)) return false;
+    if (xr_xir_op_is_binding(op->op) && !storage_allocation(flow, function, value)) return false;
     if (!storage_is_handle(flow, function, value)) return true;
     if (storage_copy(op->op) || op->op == XR_XIR_PLACE_BORROW) {
         if (!storage_identity(flow, function, op->args[0], value)) return false;
@@ -738,7 +733,7 @@ static bool storage_history_transfer(XirStorageFlow *flow, uint32_t function, St
     StorageFunction *row = &flow->rows[function];
     StorageOperation op = row->operations[edge.source];
     XirStorageFlowBank bank = storage_bank(state);
-    bool allocation = storage_completes(edge.kind) && storage_new_place(op.op) &&
+    bool allocation = storage_completes(edge.kind) && xr_xir_op_is_binding(op.op) &&
         state.handle == row->body->parameter_count + edge.source;
     if (allocation) {
         uint32_t recent = storage_bank_state(flow,function,edge.source,state.handle,bank);
@@ -777,7 +772,7 @@ static bool storage_transfer(XirStorageFlow *flow, uint32_t function, StorageSta
         return source != UINT32_MAX && storage_state_relation(flow, function, state, source);
     }
     bool preserve = true;
-    if (storage_completes(edge.kind) && storage_new_place(op->op) &&
+    if (storage_completes(edge.kind) && xr_xir_op_is_binding(op->op) &&
         state.handle == body->parameter_count + edge.source) {
         preserve = false;
         if (bank == XIR_STORAGE_EXPOSURE) return true;
@@ -854,14 +849,14 @@ static bool storage_drain(XirStorageFlow *flow) {
         }
         if (!state.point) {
             bool absent = state.handle >= row->body->parameter_count &&
-                storage_new_place(row->operations[state.handle-row->body->parameter_count].op);
+                xr_xir_op_is_binding(row->operations[state.handle-row->body->parameter_count].op);
             if (absent && bank == XIR_STORAGE_CONTENTS &&
                 !storage_bottom(flow,item.function,state.value)) return false;
             const uint32_t *inputs = bank == XIR_STORAGE_EXPOSURE ? row->exposure_inputs : row->content_inputs;
             if (state.handle < row->body->parameter_count && inputs[state.handle] != UINT32_MAX) {
                 if (!storage_state_relation(flow, item.function, state, inputs[state.handle])) return false;
             } else if (state.handle < row->body->parameter_count ||
-                !storage_new_place(row->operations[state.handle - row->body->parameter_count].op)) {
+                !xr_xir_op_is_binding(row->operations[state.handle - row->body->parameter_count].op)) {
                 if (bank == XIR_STORAGE_EXPOSURE) {
                     if (!storage_exposure_seed(flow, item.function, state.value, UINT32_MAX)) return false;
                 } else if (!storage_unknown(flow, item.function, state.value,
@@ -1228,7 +1223,7 @@ static bool storage_argument_matches(XirStorageFlow *flow, const XirExecutionSit
         if (actual.environment != UINT32_MAX && actual.environment >= flow->view.application_count) return true;
         if (actual.function == site->function && actual.value == root) return true;
         if (root < body->parameter_count) return true;
-        return !storage_new_place(flow->rows[site->function].operations[root - body->parameter_count].op);
+        return !xr_xir_op_is_binding(flow->rows[site->function].operations[root - body->parameter_count].op);
     }
     StorageAddress address;
     if (!storage_address(flow, site->function, handle, &address)) return false;
@@ -1383,7 +1378,7 @@ static bool storage_apply_opaque(XirStorageFlow *flow, const XirExecutionSite *s
     const XrXirFunction *body = flow->rows[function].body;
     bool affected = !site->native_callable && state.handle < body->parameter_count;
     if (state.handle >= body->parameter_count)
-        affected = !site->native_callable && !storage_new_place(flow->rows[function].operations[
+        affected = !site->native_callable && !xr_xir_op_is_binding(flow->rows[function].operations[
             state.handle - body->parameter_count].op);
     StorageOpaqueCapture query = {.flow=flow, .use=*site, .target=state.value, .handle=state.handle};
     if (!storage_opaque_environment(flow, site, &query, &affected)) return false;
@@ -1745,7 +1740,7 @@ XR_FUNC XrXirStatus xir_storage_flow_observe(XirStorageFlow *flow, uint32_t func
     }
     if (op->op == XR_XIR_CONST_BOOL) record.truth = op->immediate ? STORAGE_TRUTH_TRUE : STORAGE_TRUTH_FALSE;
     if (storage_write(op->op)) { record.destination = op->args[0]; record.source = op->args[1]; }
-    if (storage_new_place(op->op)) record.destination = value;
+    if (xr_xir_op_is_binding(op->op)) record.destination = value;
     if (op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_VALUE_TAKE) record.destination = op->args[0];
     if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) {
         if (op->immediate < 0 || (uint64_t)op->immediate >= flow->view.functions[function].physical_values)

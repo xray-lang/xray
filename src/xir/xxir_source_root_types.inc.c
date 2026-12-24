@@ -103,12 +103,19 @@ static bool source_root_group(SourceContext *ctx, uint32_t f, uint32_t i, bool *
     }
     return source_root_set(ctx,f,i,result,changed);
 }
+/* The type of the binding or Cell VALUE when it holds CONTENTS. */
+static bool source_root_holder_type(SourceContext *ctx, uint32_t f, uint32_t value, XrXirType contents, XrXirType *output) {
+    const XrXirFunction *body = &ctx->functions[f];
+    if (xr_xir_place_kind(body, value) != XR_XIR_PLACE_LOCAL || xr_xir_type_is_cell(&ctx->types, xr_xir_operand_type(body, value)))
+        return source_cell_type(ctx, contents, output);
+    *output = contents; return true;
+}
 static bool source_root_cell(SourceContext *ctx, uint32_t f, uint32_t i, bool *changed) {
     const XrXirFunction *body = &ctx->functions[f];
     const XrXirInstruction *op = &body->instructions[i];
     uint32_t id = body->parameter_count + i;
     XrXirType common = source_root_operand(ctx,f,source_root_join_origin(ctx,f,op->args[0]));
-    XrXirType current = xr_xir_cell_element(&ctx->types,op->type);
+    XrXirType current = op->type;
     if (xr_xir_callable_signature(&ctx->types,current) &&
         !source_root_join_type(ctx,current,common,&common)) return false;
     for (uint32_t a = 0; a < body->instruction_count; ++a) {
@@ -129,7 +136,7 @@ static bool source_root_cell(SourceContext *ctx, uint32_t f, uint32_t i, bool *c
                 "inferred cell write cannot share its bound");
     }
     XrXirType result;
-    return source_cell_type(ctx,common,&result) && source_root_set(ctx,f,i,result,changed);
+    return source_root_holder_type(ctx,f,id,common,&result) && source_root_set(ctx,f,i,result,changed);
 }
 
 static bool source_root_cell_fixed(SourceContext *ctx, uint32_t function, uint32_t value) {
@@ -173,15 +180,14 @@ static bool source_root_cell_set(SourceContext *ctx, uint32_t function, uint32_t
 static bool source_root_cell_write(SourceContext *ctx, uint32_t function, uint32_t instruction, bool *changed) {
     const XrXirFunction *body = &ctx->functions[function];
     const XrXirInstruction *write = &body->instructions[instruction];
-    XrXirType cell = source_root_operand(ctx,function,write->args[0]);
-    if (!xr_xir_type_is_cell(&ctx->types,cell)) return true;
-    XrXirType common = xr_xir_cell_element(&ctx->types,cell);
+    if (!xr_xir_is_root(&ctx->types,body,write->args[0])) return true;
+    XrXirType common = xr_xir_contents(&ctx->types,source_root_operand(ctx,function,write->args[0]));
     if (!xr_xir_callable_signature(&ctx->types,common)) return true;
     XrXirType value = source_root_operand(ctx,function,source_root_join_origin(ctx,function,write->args[1]));
     if (!source_root_cell_fixed(ctx,function,write->args[0]) &&
         !source_root_join_type(ctx,common,value,&common)) return false;
     XrXirType joined;
-    if (!source_cell_type(ctx,common,&joined) || !source_root_cell_set(ctx,function,write->args[0],joined,changed)) return false;
+    if (!source_root_holder_type(ctx,function,write->args[0],common,&joined) || !source_root_cell_set(ctx,function,write->args[0],joined,changed)) return false;
     if (!source_root_copy_bound(ctx,function,write->args[1],common,changed))
         return source_fail(ctx,NULL,ctx->diagnostic.status == XR_XIR_OK ? XR_XIR_BAD_TYPE : ctx->diagnostic.status,
             "captured Cell write cannot share its callable bound");
@@ -204,8 +210,9 @@ static bool source_root_cell_identities(SourceContext *ctx, const XrXirEffects *
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"shared Cell identity left its physical owner");
         XrXirType left = source_root_operand(ctx,edge.source_function,edge.source);
         XrXirType right = source_root_operand(ctx,edge.target_function,edge.target);
-        if (!xr_xir_type_is_cell(&ctx->types,left) || !xr_xir_type_is_cell(&ctx->types,right)) continue;
-        XrXirType a = xr_xir_cell_element(&ctx->types,left), b = xr_xir_cell_element(&ctx->types,right);
+        if (!xr_xir_is_root(&ctx->types,&ctx->functions[edge.source_function],edge.source) ||
+            !xr_xir_is_root(&ctx->types,&ctx->functions[edge.target_function],edge.target)) continue;
+        XrXirType a = xr_xir_contents(&ctx->types,left), b = xr_xir_contents(&ctx->types,right);
         if (!xr_xir_callable_signature(&ctx->types,a) || !xr_xir_callable_signature(&ctx->types,b)) continue;
         bool fixed_left = source_root_cell_fixed(ctx,edge.source_function,edge.source);
         bool fixed_right = source_root_cell_fixed(ctx,edge.target_function,edge.target);
@@ -217,10 +224,11 @@ static bool source_root_cell_identities(SourceContext *ctx, const XrXirEffects *
                 fixed_left ? edge.source_function : edge.target_function, fixed_left ? edge.source : edge.target,
                 status,"shared Cell cannot satisfy its fixed callable bound");
         } else if (!source_root_join_type(ctx,a,b,&common)) return false;
-        XrXirType cell;
-        if (!source_cell_type(ctx,common,&cell) ||
-            !source_root_cell_set(ctx,edge.source_function,edge.source,cell,changed) ||
-            !source_root_cell_set(ctx,edge.target_function,edge.target,cell,changed)) return false;
+        XrXirType source, target;
+        if (!source_root_holder_type(ctx,edge.source_function,edge.source,common,&source) ||
+            !source_root_holder_type(ctx,edge.target_function,edge.target,common,&target) ||
+            !source_root_cell_set(ctx,edge.source_function,edge.source,source,changed) ||
+            !source_root_cell_set(ctx,edge.target_function,edge.target,target,changed)) return false;
     }
     return true;
 }

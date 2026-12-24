@@ -202,7 +202,8 @@ static XrXirStatus restriction_capture(void *context, const XirStorageCapture *c
         uint32_t f = capture->identity.function, v = capture->identity.value;
         return capture->contents == UINT32_MAX && capture->exposure == UINT32_MAX &&
             f < owner->module->function_count && v < owner->functions[f].physical_values &&
-            xr_xir_type_is_cell(owner->module->types, owner->nodes[owner->offsets[f] + v].type) ?
+            (owner->nodes[owner->offsets[f] + v].binding ||
+                xr_xir_type_is_cell(owner->module->types, owner->nodes[owner->offsets[f] + v].type)) ?
                 XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
     }
     if (capture->contents == UINT32_MAX) return XR_XIR_UNRESOLVED;
@@ -273,14 +274,12 @@ static XrXirStatus restriction_call_actuals(void *context, const XirExecutionSit
         if (status != XR_XIR_OK) return status;
         const XrXirTypes *types = xir_execution_types(solver->execution);
         bool cell = formal.cell || actual.cell;
-        XrXirType type = formal.cell ? formal.type : actual.type;
-        if (xr_xir_type_is_cell(types, type)) type = xr_xir_cell_element(types, type);
+        XrXirType type = formal.cell ? xr_xir_contents(types, formal.type) : actual.cell ? actual.payload : actual.type;
         if (!xr_xir_callable_signature(types, type) || xr_xir_type_is_c_callable(types, type)) continue;
         if (actual.function >= owner->module->function_count ||
             actual.value >= owner->functions[actual.function].physical_values) return XR_XIR_BAD_STRUCTURE;
         XrXirType declared = owner->nodes[owner->offsets[actual.function] + actual.value].type;
-        if (cell && xr_xir_type_is_cell(owner->module->types, declared))
-            declared = xr_xir_cell_element(owner->module->types, declared);
+        if (cell) declared = xr_xir_contents(owner->module->types, declared);
         /* Closed ROOT instances retain physical template coordinates. A value
          * declared as T already has its storable input contract; its caller's
          * concrete callable sink is checked in that caller's namespace. */
@@ -353,7 +352,7 @@ static bool restriction_cell_publications(XirRestrictionSolver *solver) {
         XirEscapeUse use = owner->uses[u];
         if (use.kind != XIR_ESCAPE_CELL_PUBLICATION) continue;
         XrXirType type = owner->nodes[owner->offsets[use.function] + use.value].type;
-        if (xr_xir_type_is_cell(owner->module->types, type)) type = xr_xir_cell_element(owner->module->types, type);
+        type = xr_xir_contents(owner->module->types, type);
         if (!xr_xir_callable_signature(owner->module->types, type) || xr_xir_type_is_c_callable(owner->module->types, type)) continue;
         XirStorageObservation observation = {use.function, use.instruction, use.point,
             {use.function, use.value, XIR_EXECUTION_CURRENT_ENVIRONMENT}, XIR_STORAGE_RECENT};

@@ -109,6 +109,43 @@ static XrXirStatus lower_type_uses(XrXirModule *module, const uint32_t *map, uin
     }
     return lower_provenance(module, map, count, budget, control);
 }
+/* Compile-time evaluation keeps each binding in a Cell, so the pool gets the
+ * Cell of every type that a binding has. Existing type ids do not change. */
+static XrXirStatus lower_binding_cells(XrXirModule *module, XrXirCompileContext *budget, XrCompileRequestControl *control) {
+    XrXirStatus status = XR_XIR_OK;
+    XrXirTypes *types = (XrXirTypes *) module->types;
+    uint32_t count = types ? types->count : 0, missing = 0;
+    uint8_t *known = xir_compile_calloc(budget, (size_t) XR_XIR_CONSTRUCTED_TYPE_BASE + count, 1, &status);
+    if (!known) return status;
+    for (uint32_t t = 0; t < count; ++t)
+        if (types->nodes[t].kind == XR_XIR_TYPE_CELL) known[(uint32_t) types->nodes[t].element] = 1;
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        if (control && (status = lower_control_poll(control)) != XR_XIR_OK) goto done;
+        const XrXirFunction *function = &module->functions[f];
+        for (uint32_t i = 0; i < function->instruction_count; ++i) {
+            const XrXirInstruction *op = &function->instructions[i];
+            if (xr_xir_place_op_kind(op->op) != XR_XIR_PLACE_LOCAL || xr_xir_type_is_cell(types, op->type) ||
+                known[(uint32_t) op->type]) continue;
+            known[(uint32_t) op->type] = 2;
+            ++missing;
+        }
+    }
+    if (!missing) goto done;
+    if (missing > XR_XIR_CONSTRUCTED_TYPE_LIMIT - XR_XIR_CONSTRUCTED_TYPE_BASE - count) { status = XR_XIR_BUDGET; goto done; }
+    XrXirTypes *created = types ? NULL : xir_compile_calloc(budget, 1, sizeof(*created), &status);
+    if (!types && !created) goto done;
+    XrXirTypeNode *nodes = xir_compile_calloc(budget, (size_t) count + missing, sizeof(*nodes), &status);
+    if (!nodes) { xr_compile_resources_free(created); goto done; }
+    if (created) module->types = types = created;
+    if (count) memcpy(nodes, types->nodes, (size_t) count * sizeof(*nodes));
+    for (uint32_t t = 0, at = count; at < count + missing; ++t)
+        if (known[t] == 2) nodes[at++] = (XrXirTypeNode) {.kind = XR_XIR_TYPE_CELL, .element = (XrXirType) t};
+    xr_compile_resources_free((void *) types->nodes);
+    types->nodes = nodes; types->count = count + missing;
+done:
+    xr_compile_resources_free(known);
+    return status;
+}
 static XrXirStatus lower_nominal_types(XrXirModule *module, XrXirCompileContext *budget, XrCompileRequestControl *control) {
     XrXirStatus allocation_status = XR_XIR_OK;
     XrXirTypes *types = (XrXirTypes *) module->types;

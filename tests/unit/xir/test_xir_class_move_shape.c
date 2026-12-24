@@ -34,25 +34,25 @@ static const char class_move_source[] =
     " init(value:i64,extra:i64){super(value);this.extra=extra}\n"
     "}\n"
     "export fn valueProbe(value:move Dog)->Dog{var owned=move value;return owned}\n"
-    "export fn cellProbe(value:Dog)->Dog{var owned=value;var taken=move owned;return taken}\n"
+    "export fn bindingProbe(value:Dog)->Dog{var owned=value;var taken=move owned;return taken}\n"
     "export fn ancestorProbe(value:Dog)->Base{return value}\n"
     "fn main()->i64{return 42}\n";
 
 typedef enum ClassMoveKind {
-    CLASS_ORDINARY_COPY, CLASS_VALUE_TAKE_COPY, CLASS_CELL_TAKE_COPY
+    CLASS_ORDINARY_COPY, CLASS_VALUE_TAKE_COPY, CLASS_BINDING_TAKE_COPY
 } ClassMoveKind;
 
 typedef struct ClassMoveFixture {
     const XrXirCompileContext *context;
     XrXirArtifact *source;
-    XrXirType base, dog, cell;
+    XrXirType base, dog;
     uint32_t probes[3];
 } ClassMoveFixture;
 
 typedef struct ClassMoveCase {
     XrXirModule module;
     XrXirFunction *functions;
-    XrXirInstruction instructions[4];
+    XrXirInstruction instructions[5];
     XrXirBlock block;
     uint32_t function, copy;
 } ClassMoveCase;
@@ -147,15 +147,7 @@ static void class_move_fixture_types(ClassMoveFixture *fixture) {
     CHECK(base->nominal.field_count==1 && dog->nominal.field_count==2 &&
         base->nominal.fields[0]==XR_XIR_I64 && dog->nominal.fields[0]==XR_XIR_I64 &&
         dog->nominal.fields[1]==XR_XIR_I64);
-    fixture->cell=XR_XIR_UNIT;
-    for(uint32_t t=0;t<module->types->count;++t) {
-        const XrXirTypeNode *node=module->types->nodes+t;
-        if(node->kind!=XR_XIR_TYPE_CELL || node->element!=fixture->dog)continue;
-        CHECK(fixture->cell==XR_XIR_UNIT);
-        fixture->cell=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+t);
-    }
-    CHECK(fixture->cell!=XR_XIR_UNIT);
-    const char *const names[]={"ancestorProbe","valueProbe","cellProbe"};
+    const char *const names[]={"ancestorProbe","valueProbe","bindingProbe"};
     for(uint32_t k=0;k<3;++k) {
         uint32_t f=class_move_function(module,names[k]);fixture->probes[k]=f;
         const XrXirFunction *function=module->functions+f;
@@ -206,12 +198,14 @@ static void class_move_case_init(const ClassMoveFixture *fixture,ClassMoveKind k
         output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_VALUE_TAKE,
             .type=fixture->dog,.args={0}};
         source=1;
-    } else if(kind==CLASS_CELL_TAKE_COPY) {
-        output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_CELL_NEW,
-            .type=fixture->cell,.args={0}};
-        output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_PLACE_TAKE,
+    } else if(kind==CLASS_BINDING_TAKE_COPY) {
+        output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_COPY,
+            .type=fixture->dog,.args={0}};
+        output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_LOCAL_NEW,
             .type=fixture->dog,.args={1}};
-        source=2;
+        output->instructions[count++]=(XrXirInstruction){.op=XR_XIR_PLACE_TAKE,
+            .type=fixture->dog,.args={2}};
+        source=3;
     }
     output->copy=count;
     XrXirType result=kind==CLASS_ORDINARY_COPY?fixture->base:fixture->dog;
@@ -280,7 +274,7 @@ static void class_move_lowered(const ClassMoveFixture *fixture,const ClassMoveCa
     class_move_status("raw specialization",status,&diagnostic);
     CHECK(status==XR_XIR_OK && specialized);
     const XrXirModule *closed=xr_xir_compile_artifact_module(specialized);
-    const char *const names[]={"ancestorProbe","valueProbe","cellProbe"};
+    const char *const names[]={"ancestorProbe","valueProbe","bindingProbe"};
     uint32_t selected=class_move_function(closed,names[kind]),origin=UINT32_MAX;
     CHECK(xr_xir_compile_specialization_origin(specialized,selected,&origin)==XR_XIR_OK &&
         origin==test->function);

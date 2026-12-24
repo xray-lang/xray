@@ -22,13 +22,13 @@ static bool source_string_bytes_type(SourceContext *ctx,XrXirType *result) {
 
 /* The fixed lowered declaration grants only this real readonly view recipe.
  * A writable binding keeps its actual Cell root; other immutable String values
- * are retained in a local Cell whose lifetime is checked and normalized. */
+ * are retained in a local binding whose lifetime is checked and normalized. */
 static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
     const XrNativeMemberDeclaration *member,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (!source_string_bytes_contract(ctx, node,receiver.type,member))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"bytes requires its exact lowered readonly String declaration");
-    XrXirType result,cell;
+    XrXirType result;
     if (!source_string_bytes_type(ctx,&result) ||
         !source_string_value_reference(ctx,call.callee,member,result)) return false;
     SourceNode *syntax=source_member_access_form(ctx, call.callee).object;
@@ -42,9 +42,8 @@ static bool source_string_bytes_call(SourceContext *ctx,SourceNode *node,SourceV
     }
     SourceValue arguments[3]={{0}};
     if (named && binding->mutable) {
-        if (!source_binding_cell(ctx,binding,arguments)) return false;
-    } else if (!source_cell_type(ctx,XR_XIR_STRING,&cell) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell,{receiver.id},{0},0,{0}},arguments)) return false;
+        if (!source_binding_root(ctx,binding,arguments)) return false;
+    } else if (!source_binding_new(ctx,receiver,arguments)) return false;
     for (uint32_t i=1;i<3;++i)
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},arguments+i)) return false;
     return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_NEW,result,{0},{0},1,{0}},arguments,3,value);
@@ -75,20 +74,19 @@ static bool source_slice_root(SourceContext *ctx,SourceNode *node,uint32_t view_
         if (!writable)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,
                 "borrowed range requires a stable array owner after narrowing; read into a const binding first");
-        return source_query_reference(ctx,node,binding,binding,XR_XIR_SOURCE_READ) && source_binding_cell(ctx,binding,root);
+        return source_query_reference(ctx,node,binding,binding,XR_XIR_SOURCE_READ) && source_binding_root(ctx,binding,root);
     }
     /* An immutable binding keeps the same value through the loan. */
-    SourceValue value={0};XrXirType cell;
-    return expression(ctx,node,&value) && source_cell_type(ctx,value.type,&cell) &&
-        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell,{value.id},{0},0,{0}},root);
+    SourceValue value={0};
+    return expression(ctx,node,&value) &&
+        source_binding_new(ctx,value,root);
 }
 /* Array source ranges normalize only after both explicit bounds were
  * evaluated. The owner length is already selected and never reread here. */
 static bool source_slice_bound(SourceContext *ctx,SourceValue raw,SourceValue length,
     SourceValue zero,SourceValue *result) {
-    XrXirType cell;SourceValue storage,negative,adjusted,below,above;SourceGuard guard;
-    if (!source_cell_type(ctx,XR_XIR_I64,&cell) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell,{raw.id},{0},0,{0}},&storage) ||
+    SourceValue storage,negative,adjusted,below,above;SourceGuard guard;
+    if (!source_binding_new(ctx,raw,&storage) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{raw.id,zero.id},{0},0,{0}},&negative) ||
         !source_guard_open(ctx,negative,false,&guard) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ADD_INT,XR_XIR_I64,{length.id,raw.id},{0},0,{0}},&adjusted) ||
@@ -124,9 +122,8 @@ static bool source_slice_bounds(SourceContext *ctx,SourceNode *node,SourceValue 
         if (bounds[i]) {if (!source_slice_bound(ctx,raw[i],length,zero,output+i)) return false;}
         else output[i]=i?length:zero;
     }
-    XrXirType cell;SourceValue start,backwards;SourceGuard guard;
-    if (!source_cell_type(ctx,XR_XIR_I64,&cell) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell,{output[0].id},{0},0,{0}},&start) ||
+    SourceValue start,backwards;SourceGuard guard;
+    if (!source_binding_new(ctx,output[0],&start) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{output[1].id,output[0].id},{0},0,{0}},&backwards) ||
         !source_guard_open(ctx,backwards,false,&guard) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{start.id,output[1].id},{0},0,{0}},NULL) ||
@@ -147,13 +144,13 @@ static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType 
             (kind==XR_XIR_TYPE_MUT_SLICE && parent_kind!=XR_XIR_TYPE_MUT_SLICE))
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a shared view cannot grant a mutable subrange");
     } else {
-        XrXirType array=xr_xir_cell_element(&ctx->types,args[0].type);
+        XrXirType array=xr_xir_contents(&ctx->types,args[0].type);
         source_element=xr_xir_array_element(&ctx->types,array);
     }
     if (source_element!=element)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"view element differs from its exact root element");
-    /* Borrowing selects the real Cell position once. Explicit bounds finish
-     * before reading that same Cell's current payload and establishing a loan. */
+    /* Borrowing selects the real binding once. Explicit bounds finish before
+     * reading what that same binding holds and establishing a loan. */
     SourceValue raw[2],length,current;
     if (!source_slice_raw_bounds(ctx,node,raw)) return false;
     if (reborrow) {
@@ -162,7 +159,7 @@ static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType 
             source_slice_expr_form(ctx, node).end?0:1,{0}},args,3,value);
     }
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,
-        xr_xir_cell_element(&ctx->types,args[0].type),{args[0].id},{0},0,{0}},&current) ||
+        xr_xir_contents(&ctx->types,args[0].type),{args[0].id},{0},0,{0}},&current) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{current.id},{0},0,{0}},&length)) return false;
     return source_slice_bounds(ctx,node,length,raw,args+1) &&
         source_recipe_group(ctx,(XrXirInstruction){reborrow?XR_XIR_VIEW_REBORROW:XR_XIR_VIEW_NEW,

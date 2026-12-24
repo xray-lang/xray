@@ -58,9 +58,10 @@ static XrXirStatus view_uses(const Graph *graph,const XrXirFunction *function,
         if (status!=XR_XIR_OK) return status;
         if (!flags) return XR_XIR_BAD_TYPE;
     } else if (op->op==XR_XIR_VIEW_NEW) {
-        if (!input || input->kind!=XR_XIR_TYPE_CELL || !view_operand_kind(output)) return XR_XIR_BAD_TYPE;
-        const XrXirTypeNode *array=xr_xir_type_node(types,input->element);
-        bool string=input->element==XR_XIR_STRING;
+        if (!xr_xir_is_root(types,function,first) || !view_operand_kind(output)) return XR_XIR_BAD_TYPE;
+        XrXirType owner=xr_xir_contents(types,source);
+        const XrXirTypeNode *array=xr_xir_type_node(types,owner);
+        bool string=owner==XR_XIR_STRING;
         if (string ? output->kind!=XR_XIR_TYPE_SLICE || output->element!=XR_XIR_U8 :
             !array || array->kind!=XR_XIR_TYPE_ARRAY || array->element!=output->element) return XR_XIR_BAD_TYPE;
     } else {
@@ -73,7 +74,8 @@ static XrXirStatus view_uses(const Graph *graph,const XrXirFunction *function,
         if (op->op==XR_XIR_VIEW_COPY && (!output || output->kind!=XR_XIR_TYPE_ARRAY || output->element!=element))
             return XR_XIR_BAD_TYPE;
     }
-    XrXirStatus status=role_operand(function,graph,context,instruction,0,source);
+    XrXirStatus status=role_operand(function,graph,context,instruction,0,
+        op->op==XR_XIR_VIEW_NEW ? xr_xir_place_type(types,function,first) : source);
     uint32_t count=group ? 3u : op->op==XR_XIR_VIEW_GET ? 2u : 1u;
     for (uint32_t i=1;i<count && status==XR_XIR_OK;++i)
         status=role_operand(function,graph,context,instruction,i,

@@ -349,7 +349,7 @@ Checked与Program、值和调用边界使用§17.6的现行版本，不接受先
 
 ### 17.19 XIR 共享捕获 cell
 
-内部cell类型编码为`0x40000000 | 元素类型`；元素是非unit普通值类型或作用域内类型参数，不允许cell嵌套。它是实现能力，不是源码类型或Sendable证明；公开callable签名及模块槽不暴露cell，私有实现的捕获参数前缀可携带cell。Checked替换保留包装并复验元素，Lowered只接收闭合元素。CELL_NEW复制初值，PLACE_READ产生拥有式逻辑副本，PLACE_WRITE先复制新值、再交换并drop旧值；失败不改变内容。
+内部cell类型编码为`0x40000000 | 元素类型`；元素是非unit普通值类型或作用域内类型参数，不允许cell嵌套。它是实现能力，不是源码类型或Sendable证明；公开callable签名及模块槽不暴露cell，私有实现的捕获参数前缀可携带cell。Checked替换保留包装并复验元素，Lowered只接收闭合元素。局部绑定是其自身类型的根，不是cell：LOCAL_NEW声明根并接管初值，初值另有所有者时先COPY；PLACE_BORROW从根得到cell，供捕获、ref实参和模块槽使用。PLACE_READ产生拥有式逻辑副本，PLACE_WRITE先复制新值、再交换并drop旧值；失败不改变内容。
 
 普通var捕获保留同一共享存储身份，所有别名看到相同更新；读取结果自身仍具有值语义。cell RC始终原子，但内容访问只获当前Instance单宿主线程准入，不授予跨worker或原子换值承诺。cell内函数与捕获的cell必须属于同一实例值域，不能经cell绕过函数能力的实例隔离。最后引用释放使用现有无分配工作链处理内容，不递归销毁环境。强环仍可能形成，可在保留owner时显式断环；不可达强环回收保持OPEN，不引入收集器，也不据此声称所有合法图无泄漏。
 
@@ -625,7 +625,7 @@ Rune与bool/integer共同进入实际标量参数、返回、局部存储和直�
 
 ### 17.43 原编译账本上的私有Cell执行与Unit尾赋值
 
-CTFE在整个实际调用闭包准入后，允许函数帧内的Cell<Unit/bool/integer/Rune>。普通var的CELL_NEW/PLACE_READ/PLACE_WRITE、懒构造CELL_LOCAL_WRITE和LOCAL_UNINIT使用既有真实Value操作；类型元数据独立复制进编译TypeArena，值存储经原XrCompileResources支持的Domain分配。所有分配、复制、遍历与Domain work保持同一累计账本和真实物理FI；局部接收fuel只限制一次标量检查，不复制、重置或返还编译预算。无Cell操作的原标量入口不创建该Domain/arena。
+CTFE在整个实际调用闭包准入后，允许函数帧内由绑定借出的Cell<Unit/bool/integer/Rune>。普通var的LOCAL_NEW/PLACE_READ/PLACE_WRITE、延迟初始化的LOCAL_UNINIT和借出引用的PLACE_BORROW使用既有真实Value操作；类型元数据独立复制进编译TypeArena，值存储经原XrCompileResources支持的Domain分配。所有分配、复制、遍历与Domain work保持同一累计账本和真实物理FI；局部接收fuel只限制一次标量检查，不复制、重置或返还编译预算。无Cell操作的原标量入口不创建该Domain/arena。
 
 实际owned offsets在正常返回、子帧返回、步数/预算/OOM/算术失败中全部释放。帧建立预付其清理offset扫描费用；清理不依赖剩余执行预算，也不分配。每次Cell访问验证同一私有Domain，参数仍限bool/integer/Rune，导出仍限规范Unit/bool/integer/Rune结果，不接收外部Cell、ref借用、模块状态或任意拥有值。类型、前驱/PHI、target、身份、签名、可达I/O、depth/steps/activation bytes及原输出上限继续全量复验，不从root/effect标志授予纯度，不调用Instance/native/fallback。
 
@@ -1689,7 +1689,7 @@ This internal contract does not turn var captures into copies or grant Sendable,
 
 ### 17.19 XIR shared capture cells
 
-An internal cell type is `0x40000000 | element type`. Elements are non-unit ordinary values or in-scope type parameters, never nested cells. This implementation capability is not a source type or Sendable proof. Public callable signatures and module slots do not expose cells; private capture prefixes may carry them. Checked substitution preserves the wrapper and rechecks the element; Lowered requires closed elements. CELL_NEW copies an initial value, PLACE_READ produces an owned logical copy, and PLACE_WRITE copies before exchanging and dropping the old content. Failure leaves content unchanged.
+An internal cell type is `0x40000000 | element type`. Elements are non-unit ordinary values or in-scope type parameters, never nested cells. This implementation capability is not a source type or Sendable proof. Public callable signatures and module slots do not expose cells; private capture prefixes may carry them. Checked substitution preserves the wrapper and rechecks the element; Lowered requires closed elements. A local binding is a root of its own type, not a cell: LOCAL_NEW declares the root and takes the initial value, after a COPY when that value has another owner. PLACE_BORROW gets a cell from the root for a capture, a ref argument or a module slot. PLACE_READ produces an owned logical copy, and PLACE_WRITE copies before exchanging and dropping the old content. Failure leaves content unchanged.
 
 Ordinary var captures retain one shared storage identity; every alias observes updates while read results keep value semantics. Cell RC is atomic, but content access only has the current instance's single-host-thread admission, not a cross-worker or atomic-update promise. Function contents and captured cells belong to the same instance value domain, so cells cannot bypass callable instance isolation. Last-reference release queues contents on the existing allocation-free destruction worklist, without recursive environment destruction. Strong cycles remain possible and can be explicitly broken while an owner remains. Unreachable strong-cycle reclamation stays OPEN; this introduces no collector or universal leak-freedom claim.
 
@@ -1970,7 +1970,7 @@ Canonical target layout determines exported size: Rune occupies four bytes and o
 
 ### 17.43 Private Cell execution on the compiler ledger and Unit tail assignment
 
-After admitting the entire actual call closure, CTFE allows frame-private Cell<Unit/bool/integer/Rune>. Ordinary var CELL_NEW/PLACE_READ/PLACE_WRITE, lazy CELL_LOCAL_WRITE and LOCAL_UNINIT use authentic existing Value operations. Type metadata is independently copied into a compiler TypeArena; value storage uses the original XrCompileResources-backed Domain. Allocation, copy, traversal and Domain work retain one cumulative ledger and physical FI. Local receiving fuel bounds one scalar check; it neither clones, resets nor refunds the compiler budget. Scalar entries without Cell operations create no such Domain/arena.
+After admitting the entire actual call closure, CTFE allows a frame-private Cell<Unit/bool/integer/Rune> that a binding lends. Ordinary var LOCAL_NEW/PLACE_READ/PLACE_WRITE, delayed LOCAL_UNINIT and the PLACE_BORROW of a reference use authentic existing Value operations. Type metadata is independently copied into a compiler TypeArena; value storage uses the original XrCompileResources-backed Domain. Allocation, copy, traversal and Domain work retain one cumulative ledger and physical FI. Local receiving fuel bounds one scalar check; it neither clones, resets nor refunds the compiler budget. Scalar entries without Cell operations create no such Domain/arena.
 
 Actual owned offsets are released on normal and child returns and on step, budget, OOM or arithmetic failure. Frame setup prepays its cleanup offset scans; release needs no remaining execution budget and allocates nothing. Each Cell access checks the same private Domain. Parameters and exports remain limited to canonical Unit/bool/integer/Rune results and ordinary scalar arguments; external Cells, ref loans, module state and arbitrary owned values are not admitted. Full type, predecessor/PHI, target, identity, signature, reachable-I/O, depth/steps/activation-byte and original output checks remain. Root/effect flags grant no purity, and no Instance/native/fallback runs.
 

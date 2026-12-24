@@ -72,7 +72,7 @@ static const XrXirInstruction library_range_count_ops[]={
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{3,0},0,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},INT64_MAX,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},0,{0}},
-    {XR_XIR_CELL_NEW,XR_XIR_UNIT,{9,0},{0,0},0,{0}},
+    {XR_XIR_LOCAL_NEW,XR_XIR_I64,{9,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},0,{0}},
     {XR_XIR_CONST_INT,XR_XIR_I64,{0,0},{0,0},0,{0}},
     {XR_XIR_LT_INT,XR_XIR_BOOL,{11,12},{0,0},0,{0}},
@@ -172,9 +172,9 @@ static const XrXirBlock library_range_contains_blocks[]={
 };
 static const XrXirInstruction library_range_array_ops[]={
     {XR_XIR_ARRAY_NEW,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
-    {XR_XIR_CELL_NEW_TAKE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
+    {XR_XIR_LOCAL_NEW,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},0,{0}},
-    {XR_XIR_CELL_NEW,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
+    {XR_XIR_LOCAL_NEW,XR_XIR_I64,{3,0},{0,0},0,{0}},
     {XR_XIR_JUMP,XR_XIR_UNIT,{0,0},{1,0},0,{0}},
     {XR_XIR_PLACE_READ,XR_XIR_I64,{4,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_I64,{0,0},{0,0},1,{0}},
@@ -267,8 +267,7 @@ static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_RETURN,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
 };
 static const XrXirBlock library_task_local_get_blocks[]={{.count=4}};
-static XrXirStatus library_prelude_body(const XrXirModule *module,
-    const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
+static XrXirStatus library_prelude_body(const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
     const XrXirBlock *blocks,uint32_t block_count,uint32_t first_operand,uint32_t operand_count) {
     if(body->instruction_count!=count || !body->instructions || body->block_count!=block_count ||
         !body->blocks || body->operand_count!=operand_count || (operand_count && !body->operands))
@@ -284,8 +283,6 @@ static XrXirStatus library_prelude_body(const XrXirModule *module,
         const XrXirInstruction *a=&body->instructions[i],*e=&expected[i];
         bool type=a->type==e->type;
         if(e->op==XR_XIR_CLASS_NEW || e->op==XR_XIR_TASK_LOCAL_LOOKUP) type=a->type==owner;
-        if(e->op==XR_XIR_CELL_NEW && e->type==XR_XIR_UNIT) type=xr_xir_type_is_cell(module->types,a->type) &&
-            xr_xir_cell_element(module->types,a->type)==XR_XIR_I64;
         if(a->op!=e->op || !type || a->args[0]!=e->args[0] || a->args[1]!=e->args[1] ||
             a->targets[0]!=e->targets[0] || a->targets[1]!=e->targets[1] || a->immediate!=e->immediate ||
             a->type_arguments[0] || a->type_arguments[1]) return XR_XIR_BAD_STRUCTURE;
@@ -311,13 +308,10 @@ static XrXirStatus library_range_array_body(
     XrXirInstruction expected[sizeof(library_range_array_ops) / sizeof(*library_range_array_ops)];
     if (body->instruction_count != sizeof(expected) / sizeof(*expected) || !body->instructions ||
         xr_xir_array_element(module->types, body->result) != XR_XIR_I64) return XR_XIR_BAD_STRUCTURE;
-    XrXirType cell = body->instructions[1].type;
-    if (xr_xir_cell_element(module->types, cell) != body->result) return XR_XIR_BAD_STRUCTURE;
     memcpy(expected, library_range_array_ops, sizeof(expected));
     /* Packet type ordinals are local to the graph even for these fixed types. */
-    expected[0].type = expected[30].type = body->result;
-    expected[1].type = cell;
-    return library_prelude_body(module, body, owner, expected, sizeof(expected) / sizeof(*expected),
+    expected[0].type = expected[1].type = expected[30].type = body->result;
+    return library_prelude_body(body, owner, expected, sizeof(expected) / sizeof(*expected),
         library_range_array_blocks, sizeof(library_range_array_blocks) / sizeof(*library_range_array_blocks), 0, 0);
 }
 
@@ -339,7 +333,7 @@ static XrXirStatus library_range_text_body(
         if (!matches) return XR_XIR_BAD_STRUCTURE;
         expected[i].immediate = literal;
     }
-    return library_prelude_body(module, body, owner, expected, sizeof(expected) / sizeof(*expected),
+    return library_prelude_body(body, owner, expected, sizeof(expected) / sizeof(*expected),
         library_range_string_blocks, sizeof(library_range_string_blocks) / sizeof(*library_range_string_blocks), 0, 0);
 }
 
@@ -388,18 +382,18 @@ static XrXirStatus library_range_function(const XrXirModule *module,
     case LIBRARY_RANGE_INIT:
         if (body->parameters[0] != XR_XIR_I64 || body->parameters[1] != XR_XIR_I64 || body->parameters[2] != XR_XIR_BOOL)
             return XR_XIR_BAD_STRUCTURE;
-        status=library_prelude_body(module,body,owner_type,library_range_init_ops,
+        status=library_prelude_body(body,owner_type,library_range_init_ops,
             sizeof(library_range_init_ops)/sizeof(*library_range_init_ops),library_range_init_blocks,1,12,4);
         break;
     case LIBRARY_RANGE_COUNT:
         if (body->result != XR_XIR_I64) return XR_XIR_BAD_STRUCTURE;
-        status=library_prelude_body(module,body,owner_type,library_range_count_ops,
+        status=library_prelude_body(body,owner_type,library_range_count_ops,
             sizeof(library_range_count_ops)/sizeof(*library_range_count_ops),library_range_count_blocks,
             sizeof(library_range_count_blocks)/sizeof(*library_range_count_blocks),0,0);
         break;
     case LIBRARY_RANGE_CONTAINS:
         if (body->result != XR_XIR_BOOL || body->parameters[1] != XR_XIR_I64) return XR_XIR_BAD_STRUCTURE;
-        status = library_prelude_body(module, body, owner_type, library_range_contains_ops,
+        status = library_prelude_body(body, owner_type, library_range_contains_ops,
             sizeof(library_range_contains_ops) / sizeof(*library_range_contains_ops), library_range_contains_blocks,
             sizeof(library_range_contains_blocks) / sizeof(*library_range_contains_blocks), 0, 0);
         break;
@@ -481,9 +475,9 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
         owner->nominal.field_count!=1 || owner->nominal.fields[0]!=XR_XIR_TYPE_PARAMETER_BASE)
         return XR_XIR_BAD_STRUCTURE;
     *seen|=role;
-    if(!init) return library_prelude_body(module,body,key,library_task_local_get_ops,
+    if(!init) return library_prelude_body(body,key,library_task_local_get_ops,
         sizeof(library_task_local_get_ops)/sizeof(*library_task_local_get_ops),library_task_local_get_blocks,1,0,0);
-    return library_prelude_body(module,body,body->result,library_task_local_init_ops,
+    return library_prelude_body(body,body->result,library_task_local_init_ops,
         sizeof(library_task_local_init_ops)/sizeof(*library_task_local_init_ops),library_task_local_init_blocks,1,3,1);
 }
 static XrXirStatus library_context_record(const XrXirNominalDeclaration *record) {
@@ -527,7 +521,7 @@ static XrXirStatus library_context_method(const XrXirModule *module,uint32_t fun
     *seen|=role;
     if(init) {
         *init_function=function;
-        return library_prelude_body(module,body,body->result,library_context_init_ops,
+        return library_prelude_body(body,body->result,library_context_init_ops,
             sizeof(library_context_init_ops)/sizeof(*library_context_init_ops),library_context_init_blocks,1,3,1);
     }
     const XrXirInstruction *ops=body->instructions;

@@ -422,6 +422,7 @@ static XrXirStatus transition_owned(const XrXirModule *input, const XrXirConstru
     if (copy->module.stage == XR_XIR_LOWERED) {
         XrXirCompileContext projection_budget = limits;
         status = lower_nominal_types(&copy->module, &projection_budget, control);
+        if (status == XR_XIR_OK) status = lower_binding_cells(&copy->module, &projection_budget, control);
         if (status != XR_XIR_OK) { xr_xir_compile_artifact_free(copy); return transition_error(status, diagnostic); }
         XrXirConstruction *physical=NULL;
         status = xir_construction_lower(budget,copy->module.types,copy->construction,&physical,control);

@@ -121,10 +121,10 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_declare(XrXirTypedBody *body,const
             function.result!=(write?XR_XIR_UNIT:input->logical)||(count&&(!function.parameters||function.parameters[0]!=input->logical)))
             return XR_XIR_BAD_STRUCTURE;
     }
-    if(input->rebindable&&!input->direct_borrowed&&
-        (!xr_xir_type_is_cell(body->types,input->physical)||xr_xir_cell_element(body->types,input->physical)!=input->logical))
-        return XR_XIR_BAD_STRUCTURE;
-    if((!input->rebindable||input->direct_borrowed)&&input->physical!=input->logical)return XR_XIR_BAD_STRUCTURE;
+    /* A local binding is its own place. A slot, a ref parameter and a capture reach one through a Cell. */
+    bool refers=xr_xir_type_is_cell(body->types,input->physical)&&xr_xir_cell_element(body->types,input->physical)==input->logical;
+    if(input->physical!=input->logical&&!(refers&&input->rebindable&&!input->direct_borrowed))return XR_XIR_BAD_STRUCTURE;
+    if(slot_input&&input->rebindable&&!refers)return XR_XIR_BAD_STRUCTURE;
     XrXirTypedBodyBinding previous={0};
     bool found=false;XrXirStatus status=xr_xir_typed_body_binding_find(body,input->key,control,&previous,&found);
     if (status != XR_XIR_OK)
@@ -190,7 +190,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         input->kind==XR_XIR_TYPED_BINDING_PARAMETER||input->kind==XR_XIR_TYPED_BINDING_CAPTURE;
     XrXirTypedBindingAction action={.binding=binding,.logical=decl.logical,.physical=decl.physical,.location=owned.location};
     action.route=decl.storage==XR_XIR_TYPED_BODY_UNIT_LOCAL?XR_XIR_TYPED_BINDING_UNIT:
-        decl.rebindable&&!decl.direct_borrowed?(local?XR_XIR_TYPED_BINDING_LOCAL_CELL:XR_XIR_TYPED_BINDING_SLOT_CELL):
+        decl.rebindable&&!decl.direct_borrowed?(local?XR_XIR_TYPED_BINDING_LOCAL_ROOT:XR_XIR_TYPED_BINDING_SLOT_CELL):
         local?XR_XIR_TYPED_BINDING_DIRECT:XR_XIR_TYPED_BINDING_SLOT_VALUE;
     switch(input->kind) {
     case XR_XIR_TYPED_BINDING_CAPTURE:
@@ -200,9 +200,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     case XR_XIR_TYPED_BINDING_PARAMETER:
         if(!decl.is_parameter)return XR_XIR_BAD_STRUCTURE;
         if(decl.mode==XR_PARAM_MOVE) {
-            if(!local || !decl.rebindable || !xr_xir_type_is_cell(body->types,decl.physical) ||
-                xr_xir_cell_element(body->types,decl.physical)!=decl.logical)return XR_XIR_BAD_STRUCTURE;
-            action.operation=XR_XIR_CELL_NEW_TAKE;
+            if(!local || !decl.rebindable || decl.physical!=decl.logical)return XR_XIR_BAD_STRUCTURE;
+            action.operation=XR_XIR_LOCAL_NEW;
         } else if((decl.mode==XR_PARAM_REF)!=xr_xir_type_is_cell(body->types,decl.physical))return XR_XIR_BAD_STRUCTURE;
         break;
     case XR_XIR_TYPED_BINDING_INITIALIZE: {
@@ -211,7 +210,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         if (action.route==XR_XIR_TYPED_BINDING_DIRECT && type && type->kind==XR_XIR_TYPE_MUT_SLICE)
             action.operation=XR_XIR_VIEW_MOVE;
         else if (decl.rebindable&&!decl.direct_borrowed)
-            action.operation=XR_XIR_CELL_NEW;
+            action.operation=XR_XIR_LOCAL_NEW;
         break;
     }
     case XR_XIR_TYPED_BINDING_READ:
@@ -220,7 +219,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         if(action.route==XR_XIR_TYPED_BINDING_SLOT_CELL&&(!xr_xir_type_is_cell(body->types,decl.physical)||
             xr_xir_cell_element(body->types,decl.physical)!=decl.logical))
             return body_binding_failure(reason,"module Cell element differs from its logical binding");
-        action.operation=action.route==XR_XIR_TYPED_BINDING_LOCAL_CELL||action.route==XR_XIR_TYPED_BINDING_SLOT_CELL?
+        action.operation=action.route==XR_XIR_TYPED_BINDING_LOCAL_ROOT||action.route==XR_XIR_TYPED_BINDING_SLOT_CELL?
             XR_XIR_PLACE_READ:action.route==XR_XIR_TYPED_BINDING_SLOT_VALUE?XR_XIR_SLOT_LOAD:XR_XIR_INVALID;
         break;
     case XR_XIR_TYPED_BINDING_TAKE:
@@ -237,7 +236,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
         if(input->value!=decl.logical)return body_binding_failure(reason,input->type_failure?input->type_failure:"binding write changes its logical type");
         if(!decl.rebindable||decl.construction||(!local&&!slot))return body_binding_failure(reason,"mutable Cell owner required");
         action.operation=XR_XIR_PLACE_WRITE;break;
-    case XR_XIR_TYPED_BINDING_CELL:
+    case XR_XIR_TYPED_BINDING_ROOT:
         if(decl.direct_borrowed)return body_binding_failure(reason,"direct borrowed local cannot expose a Cell");
         if(!decl.rebindable||decl.construction)return body_binding_failure(reason,"mutable Cell owner required");
         if(!local&&!slot)return body_binding_failure(reason,"binding has no stored Cell owner");
@@ -278,8 +277,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     XrXirStatus status=xr_xir_typed_body_check(body,body->types,&use,control,&action.use,reason);
     if(status!=XR_XIR_OK)return status;
     body->uses[action.use.index].action.operation=action.operation;
-    body->uses[action.use.index].action.target=input->kind==XR_XIR_TYPED_BINDING_CELL||input->kind==XR_XIR_TYPED_BINDING_PARAMETER||input->kind==XR_XIR_TYPED_BINDING_CAPTURE||
-        (initialization&&(action.operation==XR_XIR_CELL_NEW||action.operation==XR_XIR_CELL_NEW_TAKE))?decl.physical:decl.logical;
+    body->uses[action.use.index].action.target=input->kind==XR_XIR_TYPED_BINDING_ROOT||input->kind==XR_XIR_TYPED_BINDING_PARAMETER||
+        input->kind==XR_XIR_TYPED_BINDING_CAPTURE?decl.physical:decl.logical;
     HirBodyUse *record=&body->uses[action.use.index];
     if(input->kind==XR_XIR_TYPED_BINDING_WRITE||input->kind==XR_XIR_TYPED_BINDING_PUBLISH)record->action.target=XR_XIR_UNIT;
     record->binding=binding;record->binding_kind=input->kind;record->initializes=initialization;
@@ -295,8 +294,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     if(input->kind==XR_XIR_TYPED_BINDING_WRITE) {
         record->has_second_operand=!record->foreign_slot;record->second_operand=decl.logical==XR_XIR_UNIT?0:input->value_id;
     }
-    if(initialization&&(action.operation==XR_XIR_CELL_NEW || action.operation==XR_XIR_CELL_NEW_TAKE ||
-        action.operation==XR_XIR_VIEW_MOVE)) {
+    if(initialization&&(action.operation==XR_XIR_LOCAL_NEW||action.operation==XR_XIR_VIEW_MOVE)) {
         record->has_operand=true;record->source_operand=decl.logical==XR_XIR_UNIT?0:input->value_id;
     }
     if(input->kind==XR_XIR_TYPED_BINDING_PUBLISH) {

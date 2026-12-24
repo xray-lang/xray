@@ -29,8 +29,8 @@ static bool source_root_slot_initial(SourceContext *ctx, uint32_t function,
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (owner < body->parameter_count || owner - body->parameter_count >= body->instruction_count) break;
         const XrXirInstruction *op = &body->instructions[owner - body->parameter_count];
-        if (xr_xir_op_makes_cell(op->op)) { *value = op->args[0]; return true; }
-        if (op->op != XR_XIR_COPY) break;
+        if (op->op == XR_XIR_LOCAL_NEW) { *value = op->args[0]; return true; }
+        if (op->op != XR_XIR_COPY && op->op != XR_XIR_PLACE_BORROW) break;
         owner = op->args[0];
     }
     return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"inferred module binding lost its Cell initializer");

@@ -24,8 +24,9 @@ static XrXirStatus bound_implementation(const XrXirCompileContext *context,
     XrXirInterfaceTable interfaces={&interface,1};XrXirTypes types={nodes,3,&nominals,&interfaces};
     XrXirInstruction init[]={
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
-        {.op=XR_XIR_CELL_NEW,.type=cell_type,.args={0,0}},
-        {.op=XR_XIR_SLOT_INIT,.args={1,0}}, {.op=XR_XIR_RETURN}};
+        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_I64,.args={0,0}},
+        {.op=XR_XIR_PLACE_BORROW,.type=cell_type,.args={1,0}},
+        {.op=XR_XIR_SLOT_INIT,.args={2,0}}, {.op=XR_XIR_RETURN}};
     XrXirInstruction answer[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41}, {.op=XR_XIR_RETURN,.args={0,0}}};
     XrXirInstruction measure[]={{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=41},
         {.op=XR_XIR_RETURN,.args={1,0}}, {.op=XR_XIR_RETURN,.args={2,0}}};
@@ -33,10 +34,10 @@ static XrXirStatus bound_implementation(const XrXirCompileContext *context,
         measure[0]=(XrXirInstruction){.op=XR_XIR_SLOT_LOAD,.type=cell_type};
         measure[1]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={1,0}};
     }
-    XrXirBlock two={.count=2},four={.count=4},method_block={.count=rooted?3u:2u};
+    XrXirBlock two={.count=2},five={.count=5},method_block={.count=rooted?3u:2u};
     XrXirFunction functions[]={
         {.name="entry",.name_length=5,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=answer,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
-        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&four,.block_count=1,.instructions=init,.instruction_count=4,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
+        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&five,.block_count=1,.instructions=init,.instruction_count=5,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="measure",.name_length=7,.parameters=&receiver,.parameter_count=1,.result=XR_XIR_I64,.blocks=&method_block,.block_count=1,.instructions=measure,.instruction_count=rooted?3u:2u,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER}};
     XrXirSourceModule source={"alpha",5,NULL,0,1, 0,XR_XIR_MODULE_FRESH_STORAGE};
     XrXirFunctionIdentity identities[3]={{0}};

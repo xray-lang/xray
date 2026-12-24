@@ -20,6 +20,7 @@ typedef struct XirScalarCoreRun {
     void *frame;
     const XrXirTypeArena *arena;
     XrCompileResources *compile_resources;
+    const XrXirType *binding_cells; /* The Cell type that holds a binding of each type. */
 } XirScalarCoreRun;
 typedef enum XirScalarCoreActionKind { XIR_SCALAR_CONTINUE, XIR_SCALAR_RETURN } XirScalarCoreActionKind;
 typedef struct XirScalarCoreAction { XirScalarCoreActionKind kind;XrXirValue value; } XirScalarCoreAction;

@@ -107,7 +107,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     const XrXirFunction *body = &ctx->functions[f];
     XrXirInstruction *op = (XrXirInstruction *)body->instructions + i;
     SourceRootValue *flow = &ctx->bodies[f].root_values[i];
-    if (xr_xir_op_writes_cell(body, op)) return source_root_cell_write(ctx,f,i,changed);
+    if (xr_xir_op_writes_cell(body, op) || xr_xir_op_writes_local(body, op)) return source_root_cell_write(ctx,f,i,changed);
     if (flow->kind == 3 || flow->kind == 4) return true;
     if (!source_root_type(ctx,flow->declared)) return ctx->diagnostic.status == XR_XIR_OK;
     if (op->op == XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLASS_METHOD_REF) return source_root_reference(ctx,f,i,effects,changed);
@@ -125,11 +125,15 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
         break;
     case XR_XIR_PHI: case XR_XIR_ARRAY_NEW:
         return source_root_group(ctx,f,i,changed);
-    case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: return source_root_cell(ctx,f,i,changed);
+    case XR_XIR_LOCAL_NEW: return source_root_cell(ctx,f,i,changed);
+    case XR_XIR_PLACE_BORROW:
+        if (!xr_xir_op_borrows_binding(body, op)) return true;
+        if (!source_cell_type(ctx,source_root_operand(ctx,f,op->args[0]),&type)) return false;
+        break;
     case XR_XIR_VALUE_TAKE:
         type = source_root_operand(ctx,f,op->args[0]); break;
     case XR_XIR_PLACE_TAKE:
-        type = xr_xir_cell_element(&ctx->types,source_root_operand(ctx,f,op->args[0])); break;
+        type = xr_xir_contents(&ctx->types,source_root_operand(ctx,f,op->args[0])); break;
     case XR_XIR_NULLABLE_SOME: {
         XrXirTypeNode nullable = *xr_xir_type_node(&ctx->types,op->type);
         nullable.element = source_root_operand(ctx,f,op->args[0]);
@@ -142,9 +146,8 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE:
         type = ctx->slots[op->immediate].type; break;
     case XR_XIR_PLACE_READ:
-        if (xr_xir_op_reads_local(body, op)) return true;
         type = source_root_operand(ctx,f,op->args[0]);
-        if (xr_xir_op_reads_cell(body, op)) type = xr_xir_cell_element(&ctx->types, type);
+        if (xr_xir_op_reads_binding(body, op)) type = xr_xir_contents(&ctx->types, type);
         break;
     case XR_XIR_ARRAY_RESERVE:
         type = source_root_operand(ctx,f,op->args[0]); break;
@@ -201,13 +204,13 @@ static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i)
     XrXirInstruction *op = (XrXirInstruction *)ctx->functions[f].instructions + i;
     switch (op->op) {
     case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF: case XR_XIR_COPY: case XR_XIR_FUNCTION_WEAKEN:
-    case XR_XIR_PHI: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE:
-    case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_UNWRAP:
+    case XR_XIR_PHI: case XR_XIR_LOCAL_NEW:
+    case XR_XIR_PLACE_READ: case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_UNWRAP:
     case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_GET:
     case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE: case XR_XIR_ARRAY_RESERVE:
         return source_root_bottom_type(ctx,flow->declared,0,&op->type);
-    case XR_XIR_PLACE_READ:
-        return xr_xir_op_reads_local(&ctx->functions[f], op) || source_root_bottom_type(ctx,flow->declared,0,&op->type);
+    case XR_XIR_PLACE_BORROW:
+        return !xr_xir_op_borrows_binding(&ctx->functions[f], op) || source_root_bottom_type(ctx,flow->declared,0,&op->type);
     default: return true;
     }
 }
@@ -279,8 +282,8 @@ static bool source_root_query_sync(SourceContext *ctx) {
     for (SourceRootQuery *query = ctx->root_queries; query; query = query->next) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         ctx->function = query->function; ctx->module = ctx->bodies[query->function].module;
-        XrXirType type = source_root_operand(ctx,query->function,query->value);
-        if (query->cell) type = xr_xir_cell_element(&ctx->types,type);
+        /* A binding that arrives as a reference shows the type of what it holds. */
+        XrXirType type = xr_xir_contents(&ctx->types,source_root_operand(ctx,query->function,query->value));
         if (query->expression)
             ((XrXirSourceExpression *)ctx->query.expressions)[query->record].type = source_query_type(ctx,type);
         else

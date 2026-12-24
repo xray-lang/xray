@@ -118,7 +118,7 @@ static XrXirStatus execution_input_parameter(const EffectCheckedRoots *roots,
             if (edge.parameter_contents && edge.function == function->declaration && edge.value == site->index) {
                 *parameter = site->index;
                 EffectCheckNode node = roots->node[function->first + *parameter];
-                return node.cell && site->signature == xr_xir_cell_element(xir_execution_types(roots),node.type) ?
+                return node.cell && site->signature == node.payload ?
                     XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
             }
         }
@@ -204,7 +204,7 @@ XR_FUNC XrXirStatus xir_execution_argument(const XirExecutionOwner *owner,
         const EffectCheckNode *node = &roots->node[function->first + parameter];
         *output = (XirExecutionArgument){.function = function->declaration, .value = parameter,
             .caller_handle = parameter, .environment = site->environment,
-            .mode = node->mode, .type = node->type, .cell = node->cell, .escaping = node->escaping};
+            .mode = node->mode, .type = node->type, .payload = node->payload, .cell = node->cell, .escaping = node->escaping};
         return XR_XIR_OK;
     }
     uint32_t first, count, caller;
@@ -261,7 +261,7 @@ XR_FUNC XrXirStatus xir_execution_argument(const XirExecutionOwner *owner,
         .caller_handle = roots->node[node].function == caller && environment == site->environment ? value : UINT32_MAX,
         .environment = roots->node[node].function == caller || environment != XIR_EXECUTION_CURRENT_ENVIRONMENT ?
             environment : XIR_EXECUTION_UNKNOWN_ENVIRONMENT,
-        .mode = XR_PARAM_READ, .type = roots->node[node].type,
+        .mode = XR_PARAM_READ, .type = roots->node[node].type, .payload = roots->node[node].payload,
         .cell = roots->node[node].cell};
     XirExecutionParameter formal = {0};
     XrXirStatus status = xir_execution_parameter(owner, site, formal_ordinal, &formal);

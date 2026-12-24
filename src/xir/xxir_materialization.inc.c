@@ -87,14 +87,14 @@ static XrXirStatus materialization_data_type(const XrXirCompileContext *context,
 }
 static bool materialization_opcode(const XrXirFunction *body,const XrXirInstruction *op) {
     switch (op->op) {
-    case XR_XIR_PLACE_READ:return xr_xir_op_reads_cell(body,op);
+    case XR_XIR_PLACE_READ:return xr_xir_op_reads_binding(body,op);
     case XR_XIR_CONST_BOOL:case XR_XIR_CONST_INT:case XR_XIR_CONST_FLOAT:
     case XR_XIR_CONST_RUNE:case XR_XIR_CONST_STRING:case XR_XIR_COPY:
     case XR_XIR_SCALAR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_RETURN:
     case XR_XIR_TUPLE_NEW:case XR_XIR_NULLABLE_NONE:case XR_XIR_NULLABLE_SOME:
     case XR_XIR_STRUCT_NEW:case XR_XIR_ENUM_NEW:case XR_XIR_ARRAY_NEW:
     case XR_XIR_ARRAY_WITH_CAPACITY:case XR_XIR_ARRAY_RESERVE:case XR_XIR_ARRAY_PUSH:
-    case XR_XIR_CELL_NEW:case XR_XIR_CELL_NEW_TAKE:
+    case XR_XIR_LOCAL_NEW:
     case XR_XIR_CALL:case XR_XIR_RELEASE:return true;
     default:return false;
     }

@@ -41,21 +41,24 @@ static XrXirStatus result_environment_case(void) {
     XrXirInstruction reader[] = {{.op=XR_XIR_PLACE_READ,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.args={0}},
         {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1},{.op=XR_XIR_RETURN,.args={2}}};
     XrXirInstruction getter = {.op=XR_XIR_RETURN,.args={0}};
-    uint32_t arguments[] = {1,2,5,6};
+    uint32_t arguments[] = {3,4,8,9};
     XrXirInstruction caller[] = {{.op=XR_XIR_FUNCTION_REF,.type=XR_XIR_CONSTRUCTED_TYPE_BASE},
-        {.op=XR_XIR_CELL_NEW,.type=XR_XIR_CONSTRUCTED_TYPE_BASE+1,.args={0}},
+        {.op=XR_XIR_COPY,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.args={0}},
+        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.args={1}},
+        {.op=XR_XIR_PLACE_BORROW,.type=XR_XIR_CONSTRUCTED_TYPE_BASE+1,.args={2}},
         {.op=XR_XIR_FUNCTION_REF,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.args={0,1},.immediate=1},
         {.op=XR_XIR_FUNCTION_REF,.type=XR_XIR_CONSTRUCTED_TYPE_BASE+2,.args={1,1},.immediate=2},
-        {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.immediate=3},
-        {.op=XR_XIR_CELL_NEW,.type=XR_XIR_CONSTRUCTED_TYPE_BASE+1,.args={0}},
+        {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.immediate=5},
+        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.args={0}},
+        {.op=XR_XIR_PLACE_BORROW,.type=XR_XIR_CONSTRUCTED_TYPE_BASE+1,.args={7}},
         {.op=XR_XIR_FUNCTION_REF,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.args={2,1},.immediate=1},
         {.op=XR_XIR_FUNCTION_REF,.type=XR_XIR_CONSTRUCTED_TYPE_BASE+2,.args={3,1},.immediate=2},
-        {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.immediate=7},{.op=XR_XIR_RETURN}};
-    XrXirBlock blocks[] = {{.count=2},{.count=3},{.count=1},{.count=10}};
+        {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.immediate=10},{.op=XR_XIR_RETURN}};
+    XrXirBlock blocks[] = {{.count=2},{.count=3},{.count=1},{.count=13}};
     XrXirFunction functions[] = {{.result=XR_XIR_I64,.instructions=leaf,.instruction_count=2},
         {.parameters=&cell,.parameter_count=1,.result=XR_XIR_I64,.instructions=reader,.instruction_count=3},
         {.parameters=&fn,.parameter_count=1,.result=XR_XIR_CONSTRUCTED_TYPE_BASE,.instructions=&getter,.instruction_count=1},
-        {.instructions=caller,.instruction_count=10,.operands=arguments,.operand_count=4}};
+        {.instructions=caller,.instruction_count=13,.operands=arguments,.operand_count=4}};
     for (uint32_t f = 0; f < 4; ++f) {
         functions[f].blocks = blocks+f; functions[f].block_count = 1; functions[f].error_type = XR_XIR_NEVER;
     }
@@ -70,8 +73,8 @@ static XrXirStatus result_environment_case(void) {
         for (uint32_t n = 0; n < 2 && status == XR_XIR_OK; ++n) {
             bool complete = false;
             uint32_t remainder = 0;
-            ResultEnvironmentProbe probe = {roots,n ? 5 : 1,0};
-            XirExecutionValue value = {3,n ? 8 : 4,XIR_EXECUTION_CURRENT_ENVIRONMENT};
+            ResultEnvironmentProbe probe = {roots,n ? 7 : 2,0};
+            XirExecutionValue value = {3,n ? 11 : 6,XIR_EXECUTION_CURRENT_ENVIRONMENT};
             status = xir_execution_visit_value_footprint_in(roots,&value,result_environment_capture,&probe,&complete,&remainder);
             if (status != XR_XIR_OK) break;
             CHECK(complete && !remainder && probe.cells == 1);

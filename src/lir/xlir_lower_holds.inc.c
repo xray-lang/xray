@@ -28,8 +28,7 @@ static uint32_t lower_value_cell(const LowerFunction *f, uint32_t value) {
 
 /* Whether a release of VALUE ends what a place of this function holds. */
 static bool lower_released_place(const LowerFunction *f, uint32_t value) {
-    return xr_xir_type_is_cell(f->owner->source->types, xr_xir_operand_type(f->source, value)) ||
-        xr_xir_place_kind(f->source, value) == XR_XIR_PLACE_LOCAL;
+    return xr_xir_is_root(f->owner->source->types, f->source, value);
 }
 
 /* Whether OP gives a promoted binding its next owner. The previous one ends
@@ -37,9 +36,8 @@ static bool lower_released_place(const LowerFunction *f, uint32_t value) {
 static bool lower_replaces(const LowerFunction *f, const XrXirInstruction *op) {
     bool place = op->op == XR_XIR_PLACE_WRITE && f->array_places && f->array_places[op->args[0]] != UINT32_MAX;
     if (!place && (!lower_state_write(f->source, op) || f->cell_for[op->args[0]] == UINT32_MAX)) return false;
-    const XrXirTypes *types = f->owner->source->types;
-    XrXirType type = xr_xir_operand_type(f->source, op->args[0]);
-    return lower_released_type(f->owner, xr_xir_type_is_cell(types, type) ? xr_xir_cell_element(types, type) : type);
+    return lower_released_type(f->owner,
+        xr_xir_contents(f->owner->source->types, xr_xir_operand_type(f->source, op->args[0])));
 }
 
 static bool lower_holds_into(LowerFunction *f, uint32_t target, const uint8_t *held) {

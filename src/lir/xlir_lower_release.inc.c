@@ -85,10 +85,10 @@ static bool lower_physical_release(LowerFunction *f, uint32_t b, uint32_t value,
 static XrLirType lower_storage_type(const LowerFunction *f, const XrXirInstruction *op) {
     Lower *c = f->owner;
     uint32_t value = f->source->parameter_count + (uint32_t)(op - f->source->instructions);
-    XrLirType type = lower_type(c, op->type);
-    if (!xr_xir_op_makes_cell(op->op)) return XR_LIR_TYPE_INVALID;
-    if (lower_managed_storage(f, op))
-        return lower_array_element(c, xr_xir_cell_element(c->source->types, op->type)) ? XR_LIR_ARRAY_CELL : type;
+    if (op->op != XR_XIR_LOCAL_NEW) return XR_LIR_TYPE_INVALID;
+    XrXirType contents = lower_binding_contents(c, f->source, value);
+    XrLirType type = lower_cell_type(c, contents);
+    if (lower_managed_storage(f, op)) return lower_array_element(c, contents) ? XR_LIR_ARRAY_CELL : type;
     if (!lower_binding_storage(f, op)) return XR_LIR_TYPE_INVALID;
     return xr_lir_class_ref_payload(c->module, type) ? type :
         lower_owned_cell(c, c->function, value) ? lower_owned_cell_type(c, op->type) : XR_LIR_I64_CELL;
@@ -110,7 +110,7 @@ static bool lower_early_storage(LowerFunction *f) {
             XrLirType type = lower_storage_type(f, made);
             if (!type || f->values[value].id || lower_owned_cell(c, c->function, value) ||
                 lower_module_cell(c, c->function, value) != UINT32_MAX) continue;
-            XrXirType element = xr_xir_cell_element(c->source->types, made->type);
+            XrXirType element = lower_binding_contents(c, source, value);
             bool before = false;
             if (!lower_released_type(c, element)) continue;
             if (!lower_made_before(f, value, b, &before)) return false;
@@ -188,7 +188,7 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
     bool shared = lower_owned_cell(f->owner, f->owner->function, value);
     if (lower_released_place(f, value) && !shared) {
         uint32_t cell = f->cell_for[value];
-        XrXirType element = xr_xir_type_is_cell(types, type) ? xr_xir_cell_element(types, type) : type;
+        XrXirType element = xr_xir_contents(types, type);
         if (cell != UINT32_MAX) return lower_state_replace(f, b, cell, element, (XrLirValue){0});
         uint32_t first = f->source->blocks[b].first, before = i;
         while (before > first && f->source->instructions[before - 1].op == XR_XIR_RELEASE) --before;

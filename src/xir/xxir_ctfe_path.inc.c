@@ -19,7 +19,7 @@ static XrXirCtfeStatus ctfe_index_path_build(ScalarRun *run,const XrXirInstructi
         if (count>=run->layout->path_count) return XR_XIR_CTFE_BAD_ARTIFACT;
         ++count;id=run->function->instructions[id-run->function->parameter_count].args[0];
     }
-    if (!xr_xir_is_cell_root(run->module->types,run->function,id) && xr_xir_place_kind(run->function,id)!=XR_XIR_PLACE_OBJECT) return XR_XIR_CTFE_NOT_SUPPORTED;
+    if (!xr_xir_is_root(run->module->types,run->function,id) && xr_xir_place_kind(run->function,id)!=XR_XIR_PLACE_OBJECT) return XR_XIR_CTFE_NOT_SUPPORTED;
     if (!count) { *root=id;*path=(XrXirValuePath){0};return XR_XIR_CTFE_OK; }
     uint64_t bytes=(uint64_t)count*sizeof(XrXirValuePathStep);
     if (bytes>SIZE_MAX || bytes>ctfe_frame_spare(state)) return XR_XIR_CTFE_FRAME_LIMIT;

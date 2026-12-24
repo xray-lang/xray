@@ -183,7 +183,7 @@ static bool ctfe_array_opcode(const XrXirFunction *function,const XrXirInstructi
         ((op==XR_XIR_PLACE_READ || op==XR_XIR_PLACE_WRITE) && !ctfe_names_binding(function,instruction));
 }
 static XrXirValue ctfe_array_operand(const ScalarRun *run,uint32_t id) {
-    return (XrXirValue){(uint32_t)xr_xir_operand_type(run->function,id),0,xr_xir_scalar_load(run->frame,run->layout->offsets[id])};
+    return (XrXirValue){(uint32_t)ctfe_operand_type(run,id),0,xr_xir_scalar_load(run->frame,run->layout->offsets[id])};
 }
 static XrXirCtfeStatus ctfe_array_capacity_admit(ScalarRun *run,CtfeOwnedState *state,XrXirType type,uint64_t capacity) {
     XrXirLayout layout={0};
@@ -218,7 +218,7 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
     if (!create && (xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_OBJECT || xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_INDEX || xr_xir_place_kind(run->function,ids[0])==XR_XIR_PLACE_FIELD))
         return ctfe_index_path_step(run,vm,state);
     if (!create) {
-        if (xr_xir_is_cell_root(run->module->types,run->function,ids[0])) {
+        if (xr_xir_is_root(run->module->types,run->function,ids[0])) {
             XrXirValue cell=ctfe_array_operand(run,ids[0]);
             receiver_cell=cell;
             if (xr_xir_cell_is_projection(&cell)) return ctfe_index_path_step(run,vm,state);

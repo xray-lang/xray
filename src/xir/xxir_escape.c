@@ -26,7 +26,8 @@
 
 typedef struct XirEscapeNode {
     uint32_t head, parameter;
-    XrXirType type;
+    XrXirType type; /* What a BINDING holds; the type of any other value. */
+    bool binding;
 } XirEscapeNode;
 typedef struct XirEscapeOrigin { uint32_t parameter, borrowed; } XirEscapeOrigin;
 typedef struct XirEscapeFunction { uint32_t parameters, captures, physical_values; } XirEscapeFunction;
@@ -228,7 +229,8 @@ static bool escape_alias(XirEscape *owner, uint32_t f, uint32_t i, const XrXirIn
             return false;
         }
         for (uint32_t a = 0; a < op->args[1]; ++a)
-            if (!escape_value_edge(owner, f, body->operands[op->args[0] + a], result)) return false;
+            if (!escape_value_edge(owner, f, xr_xir_borrowed_binding(body, body->operands[op->args[0] + a]), result))
+                return false;
         return true;
     default: return true;
     }
@@ -283,7 +285,7 @@ static bool escape_record_captures(XirEscape *owner, uint32_t f, uint32_t i, con
     uint32_t result = owner->offsets[f] + body->parameter_count + i;
     for (uint32_t a = 0; a < op->args[1] && escape_poll(owner); ++a) {
         uint32_t value = body->operands[op->args[0] + a];
-        uint32_t source = escape_node(owner, f, value), flags = 0;
+        uint32_t source = escape_node(owner, f, xr_xir_borrowed_binding(body, value)), flags = 0;
         if (owner->status != XR_XIR_OK) return false;
         XrXirType type = xr_xir_operand_type(body, value);
         owner->status = xr_xir_compile_view_type_flags(owner->memory, owner->module->types, type, &flags);
@@ -345,6 +347,15 @@ static XrXirStatus escape_use(XirEscape *owner, uint32_t f, uint32_t i,
     return XR_XIR_OK;
 }
 
+/* Storing a Cell publishes the binding it refers to, not a function value. */
+static XrXirStatus escape_stored_use(XirEscape *owner, uint32_t f, uint32_t i, uint32_t value, const char *reason) {
+    const XrXirFunction *body = &owner->module->functions[f];
+    bool cell = xr_xir_type_is_cell(owner->module->types, xr_xir_operand_type(body, value));
+    XrXirStatus status = escape_use(owner, f, i, cell ? xr_xir_borrowed_binding(body, value) : value, UINT32_MAX, reason);
+    if (status == XR_XIR_OK && reason && cell) owner->uses[owner->use_count - 1].kind = XIR_ESCAPE_CELL_PUBLICATION;
+    return status;
+}
+
 static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, const XrXirInstruction *op) {
     const XrXirFunction *body = &owner->module->functions[f];
     switch (op->op) {
@@ -363,10 +374,7 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
         if (!owner->module->declarations) return XR_XIR_BAD_STRUCTURE;
         if (xr_xir_slot_is_unit(owner->module->declarations->slots,
             owner->module->declarations->slot_count, op)) return XR_XIR_OK;
-        XrXirStatus status = escape_use(owner, f, i, op->args[0], UINT32_MAX, "module storage");
-        if (status == XR_XIR_OK && xr_xir_type_is_cell(owner->module->types, xr_xir_operand_type(body, op->args[0])))
-            owner->uses[owner->use_count - 1].kind = XIR_ESCAPE_CELL_PUBLICATION;
-        return status;
+        return escape_stored_use(owner, f, i, op->args[0], "module storage");
     }
     case XR_XIR_CHANNEL_TRY_SEND: case XR_XIR_CHANNEL_SEND: case XR_XIR_CHANNEL_SEND_TIMEOUT:
     case XR_XIR_CHANNEL_RECV_OR: {
@@ -377,8 +385,9 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
     }
     case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_PUSH: case XR_XIR_CLASS_SET: case XR_XIR_STRUCT_SET: case XR_XIR_SET_ADD:
         return escape_use(owner, f, i, op->args[1], UINT32_MAX, "field or collection storage");
-    case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_PLACE_WRITE: {
-        if (xr_xir_op_writes_local(body, op)) return XR_XIR_OK;
+    case XR_XIR_PLACE_WRITE: {
+        if (xr_xir_place_kind(body, op->args[0]) == XR_XIR_PLACE_LOCAL &&
+            body->instructions[op->args[0] - body->parameter_count].op == XR_XIR_LOCAL_UNINIT) return XR_XIR_OK;
         uint32_t storage = escape_node(owner, f, op->args[0]);
         if (owner->status != XR_XIR_OK) return owner->status;
         return escape_use(owner, f, i, op->args[1], storage, "a ref or stored place");
@@ -398,12 +407,11 @@ static XrXirStatus escape_record_uses(XirEscape *owner, uint32_t f, uint32_t i, 
         if (!escape_poll(owner)) return owner->status;
         if (xr_xir_op_is_scoped_spawn(op->op) && !a) continue;
         const char *reason = call ? escape_argument_reason(owner, f, op, a) : "aggregate or collection storage";
-        XrXirStatus status = escape_use(owner, f, i, body->operands[op->args[0] + a], UINT32_MAX, reason);
+        bool stores = xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_SLOT_GROUP_INIT;
+        uint32_t value = body->operands[op->args[0] + a];
+        XrXirStatus status = stores ? escape_stored_use(owner, f, i, value, reason) :
+            escape_use(owner, f, i, value, UINT32_MAX, reason);
         if (status != XR_XIR_OK) return status;
-        if (reason && (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_GENERATOR_NEW ||
-            op->op == XR_XIR_SLOT_GROUP_INIT) &&
-            xr_xir_type_is_cell(owner->module->types, xr_xir_operand_type(body, body->operands[op->args[0] + a])))
-            owner->uses[owner->use_count - 1].kind = XIR_ESCAPE_CELL_PUBLICATION;
     }
     return XR_XIR_OK;
 }
@@ -538,7 +546,9 @@ XR_FUNC XrXirStatus xr_xir_escape_builder_observe(XrXirEscapeBuilder *builder,
     if (!escape_poll(owner)) return owner->status;
     ++builder->observed[function];
     uint32_t use_first = owner->use_count;
-    owner->nodes[owner->offsets[function] + owner->functions[function].parameters + instruction].type = op->type;
+    XirEscapeNode *node = &owner->nodes[owner->offsets[function] + owner->functions[function].parameters + instruction];
+    node->type = op->type;
+    node->binding = xr_xir_place_op_kind(op->op) == XR_XIR_PLACE_LOCAL;
     if (escape_alias(owner, function, instruction, op) && escape_record_captures(owner, function, instruction, op))
         owner->status = escape_record_uses(owner, function, instruction, op);
     if (owner->status == XR_XIR_OK) escape_observe_points(builder, function, instruction, op, use_first);

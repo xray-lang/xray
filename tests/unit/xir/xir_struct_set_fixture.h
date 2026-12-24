@@ -24,38 +24,42 @@ static XrXirArtifact *struct_set_checked(const XrXirCompileContext *context, uns
         {XR_XIR_CONST_STRING,XR_XIR_STRING,{0},{0},0, {0}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},7, {0}},
         {XR_XIR_STRUCT_NEW,pair,{0,2},{0},0, {0}},
-        {XR_XIR_CELL_NEW,cell,{2},{0},0, {0}},
-        {XR_XIR_SLOT_INIT,XR_XIR_UNIT,{3},{0},0, {0}},
+        {XR_XIR_COPY,pair,{2},{0},0, {0}},
+        {XR_XIR_LOCAL_NEW,pair,{3},{0},0, {0}},
+        {XR_XIR_PLACE_BORROW,cell,{4},{0},0, {0}},
+        {XR_XIR_SLOT_INIT,XR_XIR_UNIT,{5},{0},0, {0}},
         {XR_XIR_SLOT_INIT,XR_XIR_UNIT,{2},{0},1, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0, {0}}};
     XrXirInstruction entry[] = {
         {XR_XIR_SLOT_LOAD,cell,{0},{0},0, {0}},
         {XR_XIR_PLACE_READ,pair,{0},{0},0, {0}},
-        {XR_XIR_LOCAL_NEW,pair,{1},{0},0, {0}},
-        {XR_XIR_CELL_NEW,cell,{1},{0},0, {0}},
+        {XR_XIR_COPY,pair,{1},{0},0, {0}},
+        {XR_XIR_LOCAL_NEW,pair,{2},{0},0, {0}},
+        {XR_XIR_COPY,pair,{1},{0},0, {0}},
+        {XR_XIR_LOCAL_NEW,pair,{4},{0},0, {0}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},23, {0}},
-        {XR_XIR_STRUCT_SET,XR_XIR_UNIT,{2,4},{0},0, {0}},
-        {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},31, {0}},
         {XR_XIR_STRUCT_SET,XR_XIR_UNIT,{3,6},{0},0, {0}},
+        {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},31, {0}},
+        {XR_XIR_STRUCT_SET,XR_XIR_UNIT,{5,8},{0},0, {0}},
         {XR_XIR_CALL,XR_XIR_I64,{0},{0},2, {0}},
-        {XR_XIR_STRUCT_SET,XR_XIR_UNIT,{0,8},{0},0, {0}},
-        {XR_XIR_PLACE_READ,pair,{2},{0},0, {0}},
-        {XR_XIR_STRUCT_GET,XR_XIR_I64,{10},{0},0, {0}},
+        {XR_XIR_STRUCT_SET,XR_XIR_UNIT,{0,10},{0},0, {0}},
         {XR_XIR_PLACE_READ,pair,{3},{0},0, {0}},
         {XR_XIR_STRUCT_GET,XR_XIR_I64,{12},{0},0, {0}},
-        {XR_XIR_PLACE_READ,pair,{0},{0},0, {0}},
+        {XR_XIR_PLACE_READ,pair,{5},{0},0, {0}},
         {XR_XIR_STRUCT_GET,XR_XIR_I64,{14},{0},0, {0}},
-        {XR_XIR_STRUCT_GET,XR_XIR_STRING,{14},{0},1, {0}},
-        {XR_XIR_OUTPUT,XR_XIR_UNIT,{16},{0},1, {0}},
+        {XR_XIR_PLACE_READ,pair,{0},{0},0, {0}},
+        {XR_XIR_STRUCT_GET,XR_XIR_I64,{16},{0},0, {0}},
+        {XR_XIR_STRUCT_GET,XR_XIR_STRING,{16},{0},1, {0}},
+        {XR_XIR_OUTPUT,XR_XIR_UNIT,{18},{0},1, {0}},
         {XR_XIR_STRUCT_GET,XR_XIR_I64,{1},{0},0, {0}},
         {XR_XIR_SLOT_LOAD,pair,{0},{0},1, {0}},
-        {XR_XIR_STRUCT_GET,XR_XIR_I64,{19},{0},0, {0}},
-        {XR_XIR_ADD_INT,XR_XIR_I64,{11,13},{0},0, {0}},
-        {XR_XIR_ADD_INT,XR_XIR_I64,{21,15},{0},0, {0}},
-        {XR_XIR_ADD_INT,XR_XIR_I64,{22,18},{0},0, {0}},
-        {XR_XIR_ADD_INT,XR_XIR_I64,{23,20},{0},0, {0}},
+        {XR_XIR_STRUCT_GET,XR_XIR_I64,{21},{0},0, {0}},
+        {XR_XIR_ADD_INT,XR_XIR_I64,{13,15},{0},0, {0}},
+        {XR_XIR_ADD_INT,XR_XIR_I64,{23,17},{0},0, {0}},
+        {XR_XIR_ADD_INT,XR_XIR_I64,{24,20},{0},0, {0}},
+        {XR_XIR_ADD_INT,XR_XIR_I64,{25,22},{0},0, {0}},
         {XR_XIR_PRINT,XR_XIR_UNIT,{0,5},{0},0, {0}},
-        {XR_XIR_RETURN,XR_XIR_UNIT,{24},{0},0, {0}}};
+        {XR_XIR_RETURN,XR_XIR_UNIT,{26},{0},0, {0}}};
     XrXirInstruction replace[] = {
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},73, {0}},
         {XR_XIR_CONST_STRING,XR_XIR_STRING,{0},{0},1, {0}},
@@ -65,11 +69,11 @@ static XrXirArtifact *struct_set_checked(const XrXirCompileContext *context, uns
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{5},{0},0, {0}}};
     uint32_t init_values[] = {1,0}, replace_values[] = {0,1};
-    uint32_t printed[] = {11,13,15,18,20};
-    XrXirBlock seven = {.count=7}, all = {.count=27};
+    uint32_t printed[] = {13,15,17,20,22};
+    XrXirBlock seven = {.count=7}, nine = {.count=9}, all = {.count=29};
     XrXirFunction functions[] = {
-        {"init",4,NULL,0,XR_XIR_UNIT,&seven,1,init,7,init_values,2,.error_type=XR_XIR_NEVER},
-        {"entry",5,NULL,0,XR_XIR_I64,&all,1,entry,27,printed,5,.error_type=XR_XIR_NEVER},
+        {"init",4,NULL,0,XR_XIR_UNIT,&nine,1,init,9,init_values,2,.error_type=XR_XIR_NEVER},
+        {"entry",5,NULL,0,XR_XIR_I64,&all,1,entry,29,printed,5,.error_type=XR_XIR_NEVER},
         {"replace",7,NULL,0,XR_XIR_I64,&seven,1,replace,7,replace_values,2,.error_type=XR_XIR_NEVER}};
     XrXirSourceModule source = {"alpha",5,NULL,0,0, 0,XR_XIR_MODULE_FRESH_STORAGE};
     XrXirFunctionIdentity identities[] = {
@@ -80,24 +84,25 @@ static XrXirArtifact *struct_set_checked(const XrXirCompileContext *context, uns
     XrXirSlot slots[] = {{0,cell,1},{0,pair,0}};
     XrXirDeclarations declarations = {.modules=&source, .module_count=1, .functions=identities, .slots=slots, .slot_count=2, .literals=literals, .literal_count=2, .root_module=0, .entry_function=1, .implementations=NULL, .map_literals=NULL, .map_literal_count=0};
     XrXirModule built = {XR_XIR_BUILT,functions,3,&declarations,NULL,&types, NULL, XR_XIR_PROGRAM, NULL};
-    if (invalid == 1) entry[5].args[0] = 1;
+    if (invalid == 1) entry[7].args[0] = 1;
     if (invalid == 2) nominal.fields[0].flags = 0;
     if (invalid == 3) {
         /* Keep the immutable binding representation valid before rejecting its writes. */
         slots[0] = (XrXirSlot){0,pair,0};
-        init[3] = (XrXirInstruction){XR_XIR_COPY,pair,{2},{0},0,{0}};
+        init[4] = (XrXirInstruction){XR_XIR_COPY,pair,{3},{0},0,{0}};
+        init[5] = (XrXirInstruction){XR_XIR_COPY,pair,{4},{0},0,{0}};
         entry[0] = (XrXirInstruction){XR_XIR_SLOT_PLACE,pair,{0},{0},0,{0}};
         replace[3] = (XrXirInstruction){XR_XIR_COPY,pair,{2},{0},0,{0}};
         replace[4] = (XrXirInstruction){XR_XIR_SLOT_STORE,XR_XIR_UNIT,{2},{0},0,{0}};
     }
     if (invalid == 4) nominal.fields[0].flags |= XR_XIR_FIELD_PRIVATE;
-    if (invalid == 5) entry[5].args[1] = 1;
-    if (invalid == 6) entry[5].immediate = 2;
-    if (invalid == 7) entry[5].immediate = -1;
-    if (invalid == 8) entry[5].type = XR_XIR_I64;
-    if (invalid == 9) entry[7].args[0] = 4;
-    if (invalid == 10) entry[5].targets[0] = 1;
-    if (invalid == 11) entry[5].args[0] = 10;
+    if (invalid == 5) entry[7].args[1] = 1;
+    if (invalid == 6) entry[7].immediate = 2;
+    if (invalid == 7) entry[7].immediate = -1;
+    if (invalid == 8) entry[7].type = XR_XIR_I64;
+    if (invalid == 9) entry[9].args[0] = 6;
+    if (invalid == 10) entry[7].targets[0] = 1;
+    if (invalid == 11) entry[7].args[0] = 12;
     XrXirArtifact *checked = NULL;
     XrXirStatus status = xir_fixture_check(context, &built, &checked, NULL);
     if (invalid) CHECK(status != XR_XIR_OK && !checked);

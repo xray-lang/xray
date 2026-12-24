@@ -84,7 +84,7 @@ static uint32_t storage_anchor_work(uint32_t pairs, const char *pair, bool write
     uint32_t calls = 0, handle = UINT32_MAX, last = UINT32_MAX;
     for (uint32_t i = 0; i < body->instruction_count; ++i) {
         const XrXirInstruction *op = &body->instructions[i];
-        if (op->op == XR_XIR_CELL_NEW && handle == UINT32_MAX) handle = body->parameter_count + i;
+        if (op->op == XR_XIR_PLACE_BORROW && handle == UINT32_MAX) handle = body->parameter_count + i;
         if (op->op != XR_XIR_CALL) continue;
         CHECK(handle != UINT32_MAX && i + 1 < body->instruction_count);
         uint32_t before, after;

@@ -189,7 +189,7 @@ static bool source_string_append_statement(SourceContext *ctx, SourceNode *node,
             !source_query_expression(ctx, left, XR_XIR_STRING)) return false;
     }
     if (!source_query_reference(ctx, node, symbol, symbol, left ? XR_XIR_SOURCE_WRITE : XR_XIR_SOURCE_READ_WRITE) ||
-        !source_binding_cell(ctx, symbol, &cell)) return false;
+        !source_binding_root(ctx, symbol, &cell)) return false;
     SourceNode *scalar = source_string_append_scalar(ctx, right);
     if (scalar) {
         if (!expression(ctx, scalar, &suffix)) return false;

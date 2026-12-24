@@ -144,7 +144,7 @@ static uint32_t lower_task_published(const LowerFunction *f, const XrXirInstruct
     if (load->op != XR_XIR_SLOT_LOAD || !locals || !locals[load->immediate]) return 0;
     uint32_t published = locals[load->immediate] - 1;
     if (f->owner->source->declarations->slots[load->immediate].mutable)
-        published = f->source->instructions[published - f->source->parameter_count].args[0];
+        published = lower_operand_at(f->source, &f->source->instructions[published - f->source->parameter_count], 0);
     return f->tasks.made[published];
 }
 
@@ -185,11 +185,11 @@ static bool lower_task_step(LowerFunction *f, uint32_t b, uint32_t i, uint32_t *
         if (f->owner->source->declarations->slots[op->immediate].mutable) return true;
     } else if (op->op == XR_XIR_LOCAL_UNINIT) {
         return true;
-    } else if (lower_state_new(op->op) || lower_state_write(f->source, op)) {
+    } else if (xr_xir_op_is_binding(op->op) || lower_state_write(f->source, op)) {
         bool write = lower_state_write(f->source, op);
         uint32_t stored = op->args[write ? 1 : 0], cell = write ? op->args[0] : result, before = 0;
         if ((made = tasks->made[stored]) == 0) return true;
-        if (lower_store_takes(op->op) && !lower_task_unname(f, held, stored, &before)) return false;
+        if (lower_store_takes(f, op) && !lower_task_unname(f, held, stored, &before)) return false;
         /* The next handle is held before the previous one ends. */
         if ((write && !lower_task_unname(f, held, cell, &before)) || !lower_task_name(f, held, cell, made - 1))
             return false;
@@ -201,7 +201,7 @@ static bool lower_task_step(LowerFunction *f, uint32_t b, uint32_t i, uint32_t *
         uint32_t count = terminal || xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_CALL ||
             op->op == XR_XIR_CALL_INDIRECT ? op->args[1] : 0;
         for (uint32_t a = 0; a < count; ++a) {
-            uint32_t value = f->source->operands[op->args[0] + a];
+            uint32_t value = lower_operand_at(f->source, op, a);
             if (!tasks->made[value] || !lower_task_passes(f, op, a)) continue;
             if (!terminal) {
                 if (!lower_task_end(f, b, held, value, into)) return false;
@@ -252,8 +252,7 @@ static uint32_t lower_task_common(const LowerFunction *f, uint32_t a, uint32_t b
 
 /* A binding can also hold the handle of a formal, which the caller owns. */
 static bool lower_binds_task(const LowerFunction *f, const XrXirInstruction *op) {
-    return lower_state_new(op->op) && lower_task_type(f->owner, xr_xir_op_makes_cell(op->op) ?
-        xr_xir_cell_element(f->owner->source->types, op->type) : op->type);
+    return xr_xir_op_is_binding(op->op) && lower_task_type(f->owner, op->type);
 }
 
 /* Notes the handles whose one use is an await, and the bindings that only some

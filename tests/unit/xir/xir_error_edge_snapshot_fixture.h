@@ -41,7 +41,7 @@ static void ee_cleanup_fixture(EdgeFixture *f, bool snapshot) {
     f->functions[1].block_count=3;f->functions[1].instruction_count=10;
 }
 /* The caught Error crosses the cleanup as an ordinary value while the cleanup
- * mutates the Cell. Both that value and a fresh read can be rethrown. */
+ * mutates the binding. Both that value and a fresh read can be rethrown. */
 static void ee_cleanup_error_fixture(EdgeFixture *f, bool snapshot) {
     f->functions[1].error_type=XR_XIR_ERROR;
     f->subject[4]=(XrXirInstruction){.op=XR_XIR_INVOKE,.targets={1,2},.immediate=2};
@@ -113,8 +113,8 @@ static void ee_fixture(EdgeFixture *f, EdgeCase mode, bool snapshot) {
     f->module=(XrXirModule){.stage=XR_XIR_CHECKED,.functions=f->functions,.function_count=3,
         .declarations=&f->declarations,.types=&f->types,.linkage_kind=XR_XIR_LIBRARY};
     f->subject[0]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM};
-    f->subject[1]=(XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=(XrXirType)EE_CELL,.args={2}};
-    f->subject[2]=(XrXirInstruction){.op=XR_XIR_COPY,.type=(XrXirType)EE_CELL,.args={3}};
+    f->subject[1]=(XrXirInstruction){.op=XR_XIR_LOCAL_NEW,.type=(XrXirType)EE_ENUM,.args={2}};
+    f->subject[2]=(XrXirInstruction){.op=XR_XIR_PLACE_BORROW,.type=(XrXirType)EE_CELL,.args={3}};
     f->subject[3]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=(XrXirType)EE_ENUM,.args={4}};
     f->subject[4]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={1}};
     f->subject[5]=(XrXirInstruction){.op=XR_XIR_THROW,.args={5}};

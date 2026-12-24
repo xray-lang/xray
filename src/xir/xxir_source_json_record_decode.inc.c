@@ -289,13 +289,12 @@ static bool source_json_decode_scalar_map_row(SourceContext *ctx, SourceNode *no
  * decode failure edge retires the private cell and any constructed elements. */
 static bool source_json_decode_array(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
-    XrXirType cell;
     SourceValue values, seed, store, zero, length;
     XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=type,.has_expected=true};
     SourceCounter counter;
-    if (!source_json_decode_array_input(ctx, decode, input, &values) || !source_cell_type(ctx, type, &cell) ||
+    if (!source_json_decode_array_input(ctx, decode, input, &values) ||
         !source_collection_construct(ctx, node, &literal, type, NULL, 0, 0, &seed) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
+        !source_binding_new(ctx, seed, &store) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={values.id}}, &length) ||
         !source_counter_open(ctx, zero, length, false, &counter)) return false;
@@ -369,16 +368,15 @@ static bool source_json_decode_record_map(SourceContext *ctx, SourceNode *node, 
  * binding. Only the fully matched result leaves the decoder. */
 static bool source_json_decode_i64_map(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, SourceValue input, unsigned depth, SourceValue *output) {
-    XrXirType key_array, cell;
+    XrXirType key_array;
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, type);
     uint32_t declaration;
     SourceValue object, keys, seed, store, zero, length;
     SourceCounter counter;
     if (!native || !source_native_hash_declaration(ctx, native, &declaration) ||
         !source_json_decode_map_keys(ctx, decode, input, &key_array, &object, &keys) ||
-        !source_cell_type(ctx, type, &cell) ||
         !source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_NEW,.type=type}, NULL, 0, &seed) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
+        !source_binding_new(ctx, seed, &store) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={keys.id}}, &length) ||
         !source_counter_open(ctx, zero, length, false, &counter)) return false;
@@ -397,19 +395,18 @@ static bool source_json_decode_i64_map(SourceContext *ctx, SourceNode *node, Sou
  * completed vectors are the only inputs to Map publication. */
 static bool source_json_decode_scalar_map(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
     XrXirType type, XrXirType element, SourceValue input, unsigned depth, SourceValue *output) {
-    XrXirType key_array, array, cell;
+    XrXirType key_array, array;
     SourceValue object, keys, seed, store, zero, length;
     SourceCounter counter;
     const XrNativeTypeDeclaration *native = source_hash_native(ctx, type);
     uint32_t declaration;
     if (!native || !source_native_hash_declaration(ctx, native, &declaration) ||
         !source_json_decode_map_keys(ctx, decode, input, &key_array, &object, &keys) ||
-        !source_array_element_type(ctx, element, &array) ||
-        !source_cell_type(ctx, array, &cell)) return false;
+        !source_array_element_type(ctx, element, &array)) return false;
 
     XrXirTypedCollectionInput literal = {.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
     if (!source_collection_construct(ctx, node, &literal, array, NULL, 0, 0, &seed) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=cell,.args={seed.id}}, &store) ||
+        !source_binding_new(ctx, seed, &store) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CONST_INT,.type=XR_XIR_I64}, &zero) ||
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={keys.id}}, &length) ||
         !source_counter_open(ctx, zero, length, false, &counter)) return false;

@@ -128,21 +128,6 @@ static XrXirStatus view_root_call(ViewRootQuery *q,ViewOriginPair site,const XrX
     if (xr_xir_type_is_cell(c->module->types,xr_xir_operand_type(body,value))) context.first|=1u;
     return view_root_push(q,site.first,value,context.first,0);
 }
-#include "xxir_view_root_local.inc.c"
-static XrXirStatus view_root_local(ViewRootQuery *q,ViewOriginPair site,const XrXirInstruction *op,
-    ViewOriginPair context) {
-    ViewRootCheck *c=q->check;const XrXirFunction *body=&c->module->functions[site.first];
-    if (c->symbolic_parameters && !q->capture && site.first==c->location.function)
-        return view_root_local_at(q,site,site.second,c->location.instruction,context);
-    XrXirStatus status=view_root_push(q,site.first,op->args[0],context.first,context.second);
-    for (uint32_t i=0;i<body->instruction_count && status==XR_XIR_OK;++i) {
-
-        const XrXirInstruction *write=&body->instructions[i];
-        if (write->op==XR_XIR_PLACE_WRITE && write->args[0]==site.second)
-            status=view_root_push(q,site.first,write->args[1],context.first,context.second);
-    }
-    return status;
-}
 static XrXirStatus view_root_symbolic_slot(ViewRootQuery *q,uint32_t slot,ViewOriginPair context);
 static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOriginPair context) {
     ViewRootCheck *c=q->check;const XrXirFunction *body=&c->module->functions[site.first];
@@ -165,7 +150,7 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
         }
         break;
     }
-    case XR_XIR_CELL_NEW:case XR_XIR_CELL_NEW_TAKE:return context.second ? XR_XIR_BAD_TYPE : view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_CELL);
+    case XR_XIR_LOCAL_NEW:case XR_XIR_LOCAL_UNINIT:return context.second ? XR_XIR_BAD_TYPE : view_root_emit(q,site,context,XR_XIR_VIEW_ROOT_CELL);
     case XR_XIR_SLOT_LOAD:
         if (xr_xir_type_is_cell(c->module->types,op->type)) {
             if (c->symbolic_parameters) return view_root_symbolic_slot(q,(uint32_t)op->immediate,context);
@@ -182,10 +167,6 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
     case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VIEW_MOVE:case XR_XIR_PLACE_BORROW:
     case XR_XIR_OBJECT_PLACE:
         return view_root_push(q,site.first,op->args[0],context.first,context.second);
-    case XR_XIR_PLACE_READ:
-        if (xr_xir_op_reads_local(body,op)) return view_root_local_read(q,site,op,context);
-        break;
-    case XR_XIR_LOCAL_NEW:return view_root_local(q,site,op,context);
     case XR_XIR_VIEW_NEW:case XR_XIR_VIEW_REBORROW:
         if (context.second || op->args[1]!=3) return XR_XIR_BAD_STRUCTURE;
         return view_root_push(q,site.first,body->operands[op->args[0]],context.first,0);

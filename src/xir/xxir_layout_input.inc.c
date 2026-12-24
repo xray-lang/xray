@@ -91,7 +91,7 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             id=head->operands[id];
         }
         uint32_t depth=0;
-        XrXirType root=XR_XIR_UNIT;
+        XrXirType root=XR_XIR_UNIT;bool binding=false;
         for (;;) {
             if (request->control && !(depth&255u)) {
                 XrXirStatus controlled=layout_control_poll(request->control);
@@ -112,14 +112,15 @@ static XrXirStatus layout_path_capacity(const LayoutInputRequest *request,
             XrXirPlaceKind place=xr_xir_place_op_kind(parent->op);
             if (place!=XR_XIR_PLACE_FIELD && place!=XR_XIR_PLACE_INDEX) {
                 if (place==XR_XIR_PLACE_NONE) root=parent->type;
+                binding=place==XR_XIR_PLACE_LOCAL;
                 break;
             }
             if (depth==head->instruction_count) return XR_XIR_BAD_VALUE;
             ++depth;
             id=parent->args[0];
         }
-        /* A direct Cell uses the same implicit selector as a nested place. */
-        if ((depth || xr_xir_type_is_cell(request->input->domain.types,root)) && (op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_STRUCT_SET)) {
+        /* A direct binding or Cell uses the same implicit selector as a nested place. */
+        if ((depth || binding || xr_xir_type_is_cell(request->input->domain.types,root)) && (op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_STRUCT_SET)) {
             if (depth==UINT32_MAX) return XR_XIR_BUDGET;
             ++depth;
         }

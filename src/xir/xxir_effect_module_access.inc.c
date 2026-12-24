@@ -563,8 +563,7 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
         !effect_module_seed(build, function.root, EFFECT_MODULE_ACCESS, EFFECT_MODULE_FIELD, field, i))
         return false;
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_INDEX_PLACE || op->op == XR_XIR_OBJECT_PLACE ||
-        op->op == XR_XIR_PLACE_TAKE ||
-        (op->op == XR_XIR_PLACE_READ && !xr_xir_op_reads_local(&build->module->functions[f], op))) {
+        op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_PLACE_READ) {
         uint32_t source = effect_check_value(build, f, op->args[0]);
         if (source == UINT32_MAX || !effect_check_alias(build, value, source)) return false;
         roots->alias[roots->node[value].aliases].module_transfer = EFFECT_MODULE_TRANSFER_ORIGIN;

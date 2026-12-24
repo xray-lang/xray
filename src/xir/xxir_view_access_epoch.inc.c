@@ -188,15 +188,6 @@ static XrXirStatus view_access_scope_window(ViewAccess *a,const XrXirViewLoanOri
     /* A direct scope must have committed on every incoming path. */
     return status==XR_XIR_OK && !*current?view_access_root_flow(a,value,target->value,a->instruction,2u,current):status;
 }
-static XrXirStatus view_access_root_local(ViewAccess *a,uint32_t local,bool *unchanged) {
-    *unchanged=true;
-    for (uint32_t i=0;i<a->body->instruction_count;++i) {
-
-        const XrXirInstruction *op=a->body->instructions+i;
-        if (op->op==XR_XIR_PLACE_WRITE && op->args[0]==local) *unchanged=false;
-    }
-    return XR_XIR_OK;
-}
 static XrXirStatus view_access_root_chain(ViewAccess *a,ViewAccessRootEpoch *q,bool *current,bool *phi) {
     *current=false;*phi=false;
     XrXirStatus status=XR_XIR_OK;
@@ -212,14 +203,6 @@ static XrXirStatus view_access_root_chain(ViewAccess *a,ViewAccessRootEpoch *q,b
         case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_PLACE_BORROW:
         case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:
             q->value=op->args[0];break;
-        case XR_XIR_PLACE_READ:
-            if (xr_xir_op_reads_local(a->body,op)) q->value=op->args[0];
-            else q->remaining=0;
-            break;
-        case XR_XIR_LOCAL_NEW: {
-            bool unchanged=false;status=view_access_root_local(a,q->value,&unchanged);
-            q->value=op->args[0];if (!unchanged) q->remaining=0;break;
-        }
         case XR_XIR_VIEW_NEW:case XR_XIR_VIEW_REBORROW:
             q->value=a->body->operands[op->args[0]];break;
         case XR_XIR_PHI:*phi=true;q->remaining=0;break;
@@ -298,7 +281,7 @@ static XrXirStatus view_access_root_epoch(ViewAccess *a,const XrXirViewRootEvent
     if (root->kind!=XR_XIR_VIEW_ROOT_CELL || root->root_function!=a->function ||
         root->root_value<a->body->parameter_count ||
         root->root_value-a->body->parameter_count>=a->body->instruction_count) return XR_XIR_OK;
-    if (!xr_xir_op_makes_cell(a->body->instructions[root->root_value-a->body->parameter_count].op)) return XR_XIR_BAD_STRUCTURE;
+    if (!xr_xir_op_is_binding(a->body->instructions[root->root_value-a->body->parameter_count].op)) return XR_XIR_BAD_STRUCTURE;
     ViewRootCheck *c=&a->resolver->check;uint64_t before=c->reserved,fixed=2u*sizeof(ViewAccessRootEpoch);
     if (before>c->context->limits.frame_bytes || fixed>c->context->limits.frame_bytes-before) return XR_XIR_BUDGET;
 
@@ -321,11 +304,12 @@ static XrXirStatus view_access_root_older(ViewAccess *a,uint32_t value,uint32_t 
     while (q.remaining && q.value>=a->body->parameter_count && q.value!=target) {
         --q.remaining;
 
-        if (xr_xir_place_kind(a->body,q.value)!=XR_XIR_PLACE_NONE) break;
+        XrXirPlaceKind place=xr_xir_place_kind(a->body,q.value);
+        if (place!=XR_XIR_PLACE_NONE && place!=XR_XIR_PLACE_LOCAL) break;
         const XrXirInstruction *op=a->body->instructions+q.value-a->body->parameter_count;
         /* Observe Cell identities directly. A PHI of view owners remains
          * outside this query's forwarding rules and needs its own proof. */
-        if (xr_xir_type_is_cell(c->module->types,xr_xir_operand_type(a->body,q.value)))
+        if (xr_xir_is_root(c->module->types,a->body,q.value))
             status=view_access_root_flow(a,q.value,target,a->instruction,1u,older);
         if (status!=XR_XIR_OK || *older) break;
         /* An immutable forwarding value holds an identity from some earlier

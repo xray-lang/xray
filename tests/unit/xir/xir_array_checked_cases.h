@@ -18,8 +18,10 @@ static void array_checked_const_slot(XrXirCheckedPacket *packet, size_t entry, s
     /* A valid const Array slot must precede the hostile write; a Cell with
      * mutable=0 would fail declaration admission before testing authority. */
     size_t init=packet_function(packet,0).instructions;
-    put32(packet->bytes + init + 40, XR_XIR_COPY);
-    put32(packet->bytes + init + 40 + 4, 256);
+    for (size_t row = init + 40; row <= init + 80; row += 40) {
+        put32(packet->bytes + row, XR_XIR_COPY);
+        put32(packet->bytes + row + 4, 256);
+    }
     put32(packet->bytes + slot + 4, 256);
     put32(packet->bytes + slot + 8, 0);
     put32(packet->bytes + entry + 5 * 40, XR_XIR_SLOT_PLACE);
@@ -43,9 +45,9 @@ static void array_checked_cases(void) {
     CHECK(xr_xir_compile_checked_write(checked, &packet, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL; memset(&f, 0xCC, sizeof(f));
     CheckedPacketFunction init_row=packet_function(&packet,0),entry_row=packet_function(&packet,1);
-    CHECK(init_row.instruction_count==4 && entry_row.instruction_count==13 && entry_row.operand_count==5);
+    CHECK(init_row.instruction_count==5 && entry_row.instruction_count==13 && entry_row.operand_count==5);
     const size_t init=init_row.instructions,entry=entry_row.instructions,operands=entry_row.operands,slot=packet_slots(&packet);
-    CHECK(packet.bytes[entry] == XR_XIR_CONST_INT && packet.bytes[init + 40] == XR_XIR_CELL_NEW &&
+    CHECK(packet.bytes[entry] == XR_XIR_CONST_INT && packet.bytes[init + 40] == XR_XIR_LOCAL_NEW &&
         packet.bytes[entry + 2 * 40] == XR_XIR_ARRAY_NEW && packet.bytes[operands + 8] == 3);
     CHECK(packet.bytes[entry + 5 * 40] == XR_XIR_SLOT_LOAD && packet32(&packet, slot + 4) == 257);
     uint8_t *original=xr_malloc(packet.length);CHECK(original);memcpy(original,packet.bytes,packet.length);

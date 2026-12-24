@@ -117,7 +117,8 @@ static XrXirStatus view_root_edges(ViewRootCheck *c,bool fill,XrCompileRequestCo
                 if (count==UINT32_MAX) return XR_XIR_BUDGET;
                 if (fill) {
                     uint32_t slot=c->offsets[target]+prefix+p;
-                    c->edges[count]=(ViewRootEdge){f,body->operands[op->args[0]+p],c->heads[slot]};c->heads[slot]=count;
+                    c->edges[count]=(ViewRootEdge){f,xr_xir_borrowed_binding(body,body->operands[op->args[0]+p]),c->heads[slot]};
+                    c->heads[slot]=count;
                 }
                 ++count;
             }

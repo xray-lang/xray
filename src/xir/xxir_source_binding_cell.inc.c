@@ -4,31 +4,48 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_binding_cell.inc.c - Stable mutable binding storage
+ * xxir_source_binding_cell.inc.c - The place of a mutable binding
  *
  * KEY CONCEPT:
- *   Source names expose logical values while mutable bindings own one Cell.
+ *   A source name shows the logical value. Its place is the binding itself, or
+ *   the Cell through which a closure, a ref parameter or a module reaches it.
  */
+/* A new binding that takes over VALUE. The sealed function copies the value
+ * first when it has another owner. */
+static bool source_binding_new(SourceContext *ctx,SourceValue value,SourceValue *root) {
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LOCAL_NEW,value.type,{value.id,0},{0},0,{0}},root);
+}
+/* A reference to all of ROOT, which is a binding or refers to one already. */
+static bool source_whole_reference(SourceContext *ctx,SourceValue root,SourceValue *cell) {
+    XrXirType type;
+    if(xr_xir_type_is_cell(&ctx->types,root.type)){*cell=root;return true;}
+    return source_cell_type(ctx,root.type,&type)&&
+        source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_BORROW,type,{root.id,0},{0},0,{0}},cell);
+}
 /* The declaration owner chooses the route and both logical/physical types.
  * This bridge supplies only the actual stored location and operand values. */
 static bool source_binding_storage(SourceContext *ctx,const SourceName *symbol,
-    const XrXirTypedBindingAction *action,SourceValue *cell) {
+    const XrXirTypedBindingAction *action,SourceValue *root) {
     if(symbol->index!=action->location)return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"typed binding storage differs from its declaration instance");
-    if(action->route==XR_XIR_TYPED_BINDING_LOCAL_CELL) {
-        *cell=(SourceValue){.id=action->location,.type=action->physical,.place={0}};return true;
+    if(action->route==XR_XIR_TYPED_BINDING_LOCAL_ROOT) {
+        *root=(SourceValue){.id=action->location,.type=action->physical,.place={0}};return true;
     }
     if(action->route!=XR_XIR_TYPED_BINDING_SLOT_CELL)
-        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"typed binding action has no Cell route");
+        return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"typed binding action has no place");
     if(action->location>=ctx->slot_count||ctx->slots[action->location].type!=action->physical)
         return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"module Cell element differs from its logical binding");
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SLOT_LOAD,action->physical,
-        {0},{0},action->location,{0}},cell);
+        {0},{0},action->location,{0}},root);
 }
-static bool source_binding_cell(SourceContext *ctx,const SourceName *symbol,SourceValue *cell) {
+static bool source_binding_root(SourceContext *ctx,const SourceName *symbol,SourceValue *root) {
     XrXirTypedBindingAction action;
-    if(!source_hir_binding_use(ctx,NULL,symbol,XR_XIR_TYPED_BINDING_CELL,(SourceValue){0},&action))return false;
+    if(!source_hir_binding_use(ctx,NULL,symbol,XR_XIR_TYPED_BINDING_ROOT,(SourceValue){0},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
-    return source_binding_storage(ctx,symbol,&action,cell)&&source_hir_binding_emitted(ctx,&action,cell,before);
+    return source_binding_storage(ctx,symbol,&action,root)&&source_hir_binding_emitted(ctx,&action,root,before);
+}
+static bool source_binding_reference(SourceContext *ctx,const SourceName *symbol,SourceValue *cell) {
+    SourceValue root={0};
+    return source_binding_root(ctx,symbol,&root)&&source_whole_reference(ctx,root,cell);
 }
 static bool source_binding_read(SourceContext *ctx,const SourceName *symbol,SourceValue *value) {
     if(ctx->bodies[ctx->function].infer_initializer&&symbol->kind==SOURCE_SLOT&&symbol->type==XR_XIR_UNIT)
@@ -40,9 +57,9 @@ static bool source_binding_read(SourceContext *ctx,const SourceName *symbol,Sour
     if(action.route==XR_XIR_TYPED_BINDING_UNIT){*value=(SourceValue){.id=UINT32_MAX,.type=action.logical,.place={0}};ok=true;}
     else if(action.history)
         ok=source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,{0},{0},action.accessor,{0}},value);
-    else if(action.route==XR_XIR_TYPED_BINDING_LOCAL_CELL||action.route==XR_XIR_TYPED_BINDING_SLOT_CELL) {
-        SourceValue cell={0};ok=source_binding_storage(ctx,symbol,&action,&cell)&&
-            source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,{cell.id,0},{0},0,{0}},value);
+    else if(action.route==XR_XIR_TYPED_BINDING_LOCAL_ROOT||action.route==XR_XIR_TYPED_BINDING_SLOT_CELL) {
+        SourceValue root={0};ok=source_binding_storage(ctx,symbol,&action,&root)&&
+            source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,{root.id,0},{0},0,{0}},value);
     } else if(action.route==XR_XIR_TYPED_BINDING_DIRECT){*value=(SourceValue){.id=action.location,.type=action.logical,.place={0}};ok=true;}
     else ok=source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,{0},{0},action.location,{0}},value);
     return ok&&source_hir_binding_emitted(ctx,&action,value,before);
@@ -55,9 +72,9 @@ static bool source_binding_write_checked(SourceContext *ctx,const SourceName *sy
         ok=source_recipe_group(ctx,(XrXirInstruction){action->operation,XR_XIR_UNIT,{0},{0},action->accessor,{0}},
             &value,value.type==XR_XIR_UNIT?0u:1u,NULL);
     else {
-        SourceValue cell={0};ok=source_binding_storage(ctx,symbol,action,&cell)&&
+        SourceValue root={0};ok=source_binding_storage(ctx,symbol,action,&root)&&
             source_recipe_record(ctx,(XrXirInstruction){action->operation,XR_XIR_UNIT,
-                {cell.id,action->logical==XR_XIR_UNIT?0:value.id},{0},0,{0}},NULL);
+                {root.id,action->logical==XR_XIR_UNIT?0:value.id},{0},0,{0}},NULL);
     }
     if(!ok||!source_hir_binding_emitted(ctx,action,NULL,before))return false;
     if(action->history)ctx->bodies[ctx->function].typed_projections->recipe=ctx->functions[ctx->function].parameter_count+before;
@@ -114,9 +131,12 @@ static bool source_binding_prepare(SourceContext *ctx,SourceName *symbol,SourceV
     if(!source_hir_binding_use(ctx,symbol->node,symbol,XR_XIR_TYPED_BINDING_INITIALIZE,*initial,&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     if(action.operation!=XR_XIR_INVALID&&
-        !source_recipe_record(ctx,(XrXirInstruction){action.operation,action.physical,
+        !source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,
             {action.logical==XR_XIR_UNIT?0:initial->id,0},{0},0,{0}},initial))return false;
-    ctx->slots[symbol->index].type=initial->type;
+    ctx->slots[symbol->index].type=action.physical;
+    if(!source_hir_binding_emitted(ctx,&action,initial,before))return false;
+    /* The module keeps the binding, and every use of it goes through the slot. */
+    if(action.route==XR_XIR_TYPED_BINDING_SLOT_CELL&&!source_whole_reference(ctx,*initial,initial))return false;
     if(!symbol->hidden && symbol->node && source_is_exported(ctx, symbol->node) &&
         !ctx->slot_fact_present[symbol->index]) {
         size_t length=source_text_size(ctx,symbol->name);
@@ -125,5 +145,5 @@ static bool source_binding_prepare(SourceContext *ctx,SourceName *symbol,SourceV
     }
     if(action.logical==XR_XIR_UNIT)symbol->kind=SOURCE_UNIT_SLOT;
     source_query_binding_type(ctx,symbol);
-    return source_hir_binding_emitted(ctx,&action,initial,before);
+    return ctx->diagnostic.status==XR_XIR_OK;
 }

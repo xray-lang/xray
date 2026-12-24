@@ -105,29 +105,29 @@ static void path_field_checked_cases(void) {
     XrXirArtifact *checked = struct_set_checked(suite_context, 0);
     XrXirModule *module = &checked->module;
     XrXirInstruction *ops = (XrXirInstruction *)module->functions[1].instructions;
-    /* The Cell-backed slot adds a payload read before the local Pair root. */
-    CHECK(module->functions[1].parameter_count == 0 && module->functions[1].instruction_count == 27 &&
-        ops[2].op == XR_XIR_LOCAL_NEW && ops[3].op == XR_XIR_CELL_NEW &&
-        ops[4].op == XR_XIR_CONST_INT && ops[4].immediate == 23);
-    ops[5] = (XrXirInstruction){XR_XIR_FIELD_PLACE,XR_XIR_I64,{2},{0},0,{0}};
-    ops[6] = (XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{5},{0},0,{0}};
-    ops[7] = (XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{5,4},{0},0,{0}};
+    /* Each binding keeps a copy of its own of what the slot holds. */
+    CHECK(module->functions[1].parameter_count == 0 && module->functions[1].instruction_count == 29 &&
+        ops[3].op == XR_XIR_LOCAL_NEW && ops[5].op == XR_XIR_LOCAL_NEW &&
+        ops[6].op == XR_XIR_CONST_INT && ops[6].immediate == 23);
+    ops[7] = (XrXirInstruction){XR_XIR_FIELD_PLACE,XR_XIR_I64,{3},{0},0,{0}};
+    ops[8] = (XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{7},{0},0,{0}};
+    ops[9] = (XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{7,6},{0},0,{0}};
     CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
     XrXirNominalField *fields = (XrXirNominalField *)module->types->nominals->declarations[0].fields;
     uint32_t flags = fields[0].flags; XrXirDiagnostic diagnostic = {0};
     fields[0].flags = 0;
     CHECK(xr_xir_compile_artifact_verify(checked, &diagnostic) != XR_XIR_OK);
-    CHECK(diagnostic.function == 1 && diagnostic.instruction == 7);
+    CHECK(diagnostic.function == 1 && diagnostic.instruction == 9);
     fields[0].flags = flags | XR_XIR_FIELD_PRIVATE;
     CHECK(xr_xir_compile_artifact_verify(checked, &diagnostic) != XR_XIR_OK);
     /* This fixture constructs the type in its module initializer, so private
      * construction must already fail before its later projection is reached. */
     CHECK(diagnostic.function == 0 && diagnostic.instruction == 2);
     fields[0].flags = flags;
-    ops[5].type = XR_XIR_STRING;
+    ops[7].type = XR_XIR_STRING;
     CHECK(xr_xir_compile_artifact_verify(checked, &diagnostic) == XR_XIR_BAD_TYPE);
-    CHECK(diagnostic.function == 1 && diagnostic.instruction == 5);
-    ops[5].type = XR_XIR_I64;
+    CHECK(diagnostic.function == 1 && diagnostic.instruction == 7);
+    ops[7].type = XR_XIR_I64;
     CHECK(xr_xir_compile_artifact_verify(checked, NULL) == XR_XIR_OK);
     xr_xir_compile_artifact_free(checked);checked=NULL;
 }
@@ -142,19 +142,20 @@ static void path_ancestor_checked_cases(void) {
     XrXirInstruction main[] = {{XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0,{0}}};
     XrXirInstruction path[] = {
-        {XR_XIR_LOCAL_NEW,pair,{0},{0},0,{0}},
-        {XR_XIR_FIELD_PLACE,array,{1},{0},0,{0}},
+        {XR_XIR_COPY,pair,{0},{0},0,{0}},
+        {XR_XIR_LOCAL_NEW,pair,{1},{0},0,{0}},
+        {XR_XIR_FIELD_PLACE,array,{2},{0},0,{0}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},
-        {XR_XIR_INDEX_PLACE,XR_XIR_I64,{2,3},{0},0,{0}},
+        {XR_XIR_INDEX_PLACE,XR_XIR_I64,{3,4},{0},0,{0}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},99,{0}},
-        {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{4,5},{0},0,{0}},
-        {XR_XIR_PLACE_READ,XR_XIR_I64,{4},{0},0,{0}},
-        {XR_XIR_RETURN,XR_XIR_UNIT,{7},{0},0,{0}}};
-    XrXirBlock blocks[] = {{.count=1},{.count=2},{.count=8}};
+        {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{5,6},{0},0,{0}},
+        {XR_XIR_PLACE_READ,XR_XIR_I64,{5},{0},0,{0}},
+        {XR_XIR_RETURN,XR_XIR_UNIT,{8},{0},0,{0}}};
+    XrXirBlock blocks[] = {{.count=1},{.count=2},{.count=9}};
     XrXirFunction functions[] = {
         {"init",4,NULL,0,XR_XIR_UNIT,&blocks[0],1,init,1,NULL,0,.error_type=XR_XIR_NEVER},
         {"main",4,NULL,0,XR_XIR_I64,&blocks[1],1,main,2,NULL,0,.error_type=XR_XIR_NEVER},
-        {"path",4,&pair,1,XR_XIR_I64,&blocks[2],1,path,8,NULL,0,.error_type=XR_XIR_NEVER}};
+        {"path",4,&pair,1,XR_XIR_I64,&blocks[2],1,path,9,NULL,0,.error_type=XR_XIR_NEVER}};
     XrXirSourceModule source = {"alpha",5,NULL,0,0, 0,XR_XIR_MODULE_FRESH_STORAGE};
     XrXirFunctionIdentity identities[3] = {{0}};
     XrXirDeclarations declarations = {.modules=&source, .module_count=1, .functions=identities, .slots=NULL, .slot_count=0, .literals=NULL, .literal_count=0, .root_module=0, .entry_function=1, .implementations=NULL, .map_literals=NULL, .map_literal_count=0};
@@ -168,7 +169,7 @@ static void path_ancestor_checked_cases(void) {
         XrXirStatus status = xir_fixture_check(suite_context, &built, &checked, &diagnostic);
         if (mode == 1 || mode == 2) {
             CHECK(status != XR_XIR_OK && !checked && diagnostic.function == 2);
-            CHECK(diagnostic.instruction == (mode == 1 ? 5u : 1u));
+            CHECK(diagnostic.instruction == (mode == 1 ? 6u : 2u));
         } else {
             CHECK(status == XR_XIR_OK && checked);
             XrXirCheckedPacket packet = {0}; XrXirArtifact *decoded = NULL, *closed = NULL, *lowered = NULL;

@@ -180,7 +180,7 @@ static bool source_destructure_binding(SourceContext *ctx,SourceNode *node,bool 
         if(!source_hir_binding_use(ctx,node,field->symbol,XR_XIR_TYPED_BINDING_INITIALIZE,field->value,&initialization))return false;
         uint32_t before=ctx->bodies[ctx->function].count;
         if(initialization.operation!=XR_XIR_INVALID&&
-            !source_recipe_record(ctx,(XrXirInstruction){initialization.operation,initialization.physical,
+            !source_recipe_record(ctx,(XrXirInstruction){initialization.operation,initialization.logical,
                 {initialization.logical==XR_XIR_UNIT?0:field->value.id,0},{0},0,{0}},&field->value))return false;
         if(!source_hir_binding_emitted(ctx,&initialization,&field->value,before))return false;
         field->symbol->index=initialization.route==XR_XIR_TYPED_BINDING_UNIT?UINT32_MAX:field->value.id;

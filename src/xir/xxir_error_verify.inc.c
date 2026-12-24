@@ -14,7 +14,7 @@ static XrXirStatus error_filter_uses(const Graph *graph, const XrXirFunction *fu
     XrXirType target = test ? (XrXirType) op->immediate : op->type;
     if (!xr_xir_type_is_enum(context->module->types, target)) return XR_XIR_BAD_TYPE;
     XrXirStatus status = type_use_context(context, context->location.function, target);
-    if (status == XR_XIR_OK) status = local_operand(context->module->types, function, op, op->args[0], 0);
+    if (status == XR_XIR_OK) status = local_operand(function, op, op->args[0], 0);
     if (status == XR_XIR_OK) status = value_use(function, graph, instruction, op->args[0], XR_XIR_ERROR);
     if (status != XR_XIR_OK || test) return status;
     uint32_t block = graph->owner[instruction], incoming = graph->head[block];

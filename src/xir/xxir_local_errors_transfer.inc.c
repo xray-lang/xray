@@ -6,10 +6,14 @@
  *
  * xxir_local_errors_transfer.inc.c - Local error value and cell transfer
  */
+/* A call can change these, and so can a write through any reference. */
+static bool local_error_shared(const LocalErrorCfg *cfg,uint32_t value) {
+    return xr_xir_type_is_cell(&cfg->terms.types,cfg->types[value]) || local_error_producer(cfg,value)==XR_XIR_LOCAL_NEW;
+}
 static void local_error_cells(LocalErrorCfg *cfg,uint64_t *row,uint32_t target,const uint64_t *value) {
     for (uint32_t s=0;s<cfg->active;++s) {
         const uint32_t v=cfg->tracked[s];
-        if (!xr_xir_type_is_cell(&cfg->terms.types,cfg->types[v])) continue;
+        if (!local_error_shared(cfg,v)) continue;
         uint64_t *set=local_error_value(cfg,row,v);
         memset(set,0,(size_t)cfg->words*sizeof(*set));
         if (target<cfg->values && cfg->roots[v]==cfg->roots[target])
@@ -23,15 +27,10 @@ static void local_error_assign(LocalErrorCfg *cfg,uint64_t *row,uint32_t target,
         if (cfg->roots[v]==cfg->roots[target]) memcpy(local_error_value(cfg,row,v),value,(size_t)cfg->words*sizeof(*value));
     }
 }
-static XrXirPlaceKind local_error_place(const LocalErrorCfg *cfg,uint32_t value) {
-    uint32_t first=cfg->head.parameter_count;
-    return value<first || value-first>=cfg->head.instruction_count ? XR_XIR_PLACE_NONE :
-        xr_xir_place_op_kind(cfg->operations[value-first].op);
-}
 /* The value read is the whole content of a binding or a Cell. */
 static bool local_error_reads_binding(const LocalErrorCfg *cfg,const XrXirInstruction *op) {
     if (op->op!=XR_XIR_PLACE_READ) return false;
-    XrXirPlaceKind kind=local_error_place(cfg,op->args[0]);
+    XrXirPlaceKind kind=xr_xir_place_op_kind(local_error_producer(cfg,op->args[0]));
     return kind==XR_XIR_PLACE_NONE || kind==XR_XIR_PLACE_LOCAL;
 }
 static bool local_error_boundary(XrXirOp op) {
@@ -44,8 +43,7 @@ static bool local_error_boundary(XrXirOp op) {
         op==XR_XIR_ITERATOR_CLOSE || op==XR_XIR_SUSPEND || op==XR_XIR_TASK_YIELD ||
         op==XR_XIR_PRINT || op==XR_XIR_OUTPUT ||
         op==XR_XIR_CHANNEL_SEND || op==XR_XIR_CHANNEL_RECV || op==XR_XIR_CHANNEL_RECV_OR ||
-        op==XR_XIR_CHANNEL_SEND_TIMEOUT || op==XR_XIR_CHANNEL_RECV_TIMEOUT || op==XR_XIR_CHANNEL_SELECT ||
-        op==XR_XIR_CELL_LOCAL_WRITE;
+        op==XR_XIR_CHANNEL_SEND_TIMEOUT || op==XR_XIR_CHANNEL_RECV_TIMEOUT || op==XR_XIR_CHANNEL_SELECT;
 }
 static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
     const XrXirInstruction *op=&cfg->operations[index];cfg->instruction=index;
@@ -53,8 +51,8 @@ static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
     if (op->op==XR_XIR_PHI) return XR_XIR_OK;
     if (out) {
         memset(out,0,(size_t)cfg->words*sizeof(*out));
-        if (local_error_copy(op->op) || xr_xir_op_makes_cell(op->op) ||
-            op->op==XR_XIR_LOCAL_NEW || local_error_reads_binding(cfg,op)) {
+        if (local_error_copy(op->op) || op->op == XR_XIR_LOCAL_NEW ||
+            local_error_borrows(cfg,op) || local_error_reads_binding(cfg,op)) {
             memcpy(out,local_error_read(cfg,cfg->row,op->args[0]),(size_t)cfg->words*sizeof(*out));
             if (op->op==XR_XIR_ERROR_NARROW) {
                 if (out[0]&1) local_error_type(cfg,op->type,out);
@@ -87,11 +85,12 @@ static XrXirStatus local_error_instruction(LocalErrorCfg *cfg,uint32_t index) {
             if (status!=XR_XIR_OK) return status;
         }
     }
-    XrXirPlaceKind written=op->op==XR_XIR_PLACE_WRITE ? local_error_place(cfg,op->args[0]) : XR_XIR_PLACE_SLOT;
-    if (written==XR_XIR_PLACE_LOCAL) {
+    XrXirPlaceKind written=op->op==XR_XIR_PLACE_WRITE ?
+        xr_xir_place_op_kind(local_error_producer(cfg,op->args[0])) : XR_XIR_PLACE_SLOT;
+    if (written==XR_XIR_PLACE_LOCAL && !local_error_shared(cfg,op->args[0])) {
         memcpy(cfg->temporary,local_error_read(cfg,cfg->row,op->args[1]),(size_t)cfg->words*sizeof(uint64_t));
         local_error_assign(cfg,cfg->row,op->args[0],cfg->temporary);
-    } else if (written==XR_XIR_PLACE_NONE) {
+    } else if (written==XR_XIR_PLACE_NONE || written==XR_XIR_PLACE_LOCAL) {
         memcpy(cfg->temporary,local_error_read(cfg,cfg->row,op->args[1]),(size_t)cfg->words*sizeof(uint64_t));
         local_error_cells(cfg,cfg->row,op->args[0],cfg->temporary);
     }

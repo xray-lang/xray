@@ -24,10 +24,9 @@ static bool source_array_append_snapshot(SourceContext *ctx,
 
 static bool source_pattern_array_tail(SourceContext *ctx,
     SourceValue array,SourceValue first,SourceValue *output) {
-    XrXirType cell_type;SourceValue seed,store;
-    if (!source_cell_type(ctx,array.type,&cell_type) ||
-        !source_recipe_group(ctx,(XrXirInstruction){XR_XIR_ARRAY_NEW,array.type,{0},{0},0,{0}},NULL,0,&seed) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell_type,{seed.id},{0},0,{0}},&store) ||
+    SourceValue seed,store;
+    if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_ARRAY_NEW,array.type,{0},{0},0,{0}},NULL,0,&seed) ||
+        !source_binding_new(ctx,seed,&store) ||
         !source_array_append_snapshot(ctx,store,array,first)) return false;
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,array.type,{store.id},{0},0,{0}},output);
 }

@@ -33,7 +33,7 @@ static void declaration_owners(void) {
     char *caller_name=body_allocate(8);CHECK(caller_name);memcpy(caller_name,"counter",8);
     XrXirTypedBindingInput declaration={.types=&types,.key={0,11,10,1,0,UINT32_MAX},.scope=scope,
         .origin={.function=0,.module=0,.node=10,.binding=11},.name=caller_name,.name_length=7,
-        .logical=XR_XIR_I64,.physical=cell,.storage=XR_XIR_TYPED_BODY_LOCAL,.mode=XR_PARAM_READ,.rebindable=true,.location=UINT32_MAX};
+        .logical=XR_XIR_I64,.physical=XR_XIR_I64,.storage=XR_XIR_TYPED_BODY_LOCAL,.mode=XR_PARAM_READ,.rebindable=true,.location=UINT32_MAX};
     XrXirTypedBodyBinding binding={0},sentinel={other,123},out=sentinel;
     XrXirTypedBindingInput invalid=declaration;invalid.types=&foreign;
     CHECK(xr_xir_typed_body_binding_declare(body,&invalid,NULL,&out,NULL)==XR_XIR_BAD_STRUCTURE&&out.owner==sentinel.owner&&out.index==123);
@@ -49,12 +49,12 @@ static void declaration_owners(void) {
     XrXirTypedBindingUseInput use={.types=&types,.scope=scope,.origin={.function=0},.kind=XR_XIR_TYPED_BINDING_INITIALIZE,.value=XR_XIR_I64};
     XrXirTypedBindingAction initialization;
     CHECK(xr_xir_typed_body_binding_use(body,binding,&use,NULL,&initialization,NULL)==XR_XIR_OK);
-    XrXirTypedBodyAction action;CHECK(xr_xir_typed_body_consume(body,initialization.use,&action)==XR_XIR_OK&&action.target==cell);
-    CHECK(xr_xir_typed_body_emit(body,initialization.use,cell,20)==XR_XIR_OK);
-    XrXirTypedBodyProjection projection={.function=0,.instruction=0,.block=0,.value=20,.source_value=20,.type=cell,
+    XrXirTypedBodyAction action;CHECK(xr_xir_typed_body_consume(body,initialization.use,&action)==XR_XIR_OK&&action.target==XR_XIR_I64);
+    CHECK(xr_xir_typed_body_emit(body,initialization.use,XR_XIR_I64,20)==XR_XIR_OK);
+    XrXirTypedBodyProjection projection={.function=0,.instruction=0,.block=0,.value=20,.source_value=20,.type=XR_XIR_I64,
         .operation=XR_XIR_SLOT_LOAD,.has_instruction=true,.has_value=true};
     CHECK(xr_xir_typed_body_project(body,initialization.use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
-    projection.operation=XR_XIR_CELL_NEW;CHECK(xr_xir_typed_body_project(body,initialization.use,&projection,NULL,NULL)==XR_XIR_OK);
+    projection.operation=XR_XIR_LOCAL_NEW;CHECK(xr_xir_typed_body_project(body,initialization.use,&projection,NULL,NULL)==XR_XIR_OK);
     use.kind=XR_XIR_TYPED_BINDING_READ;use.value=XR_XIR_UNIT;use.scope=sibling;
     XrXirTypedBindingAction read;
     CHECK(xr_xir_typed_body_binding_use(body,binding,&use,NULL,&read,NULL)==XR_XIR_BAD_STRUCTURE);
@@ -69,7 +69,7 @@ static void declaration_owners(void) {
         .family=XR_XIR_TYPED_CALL_FUNCTION,.function=0,.count=2};XrXirTypedBodySignature signature={0};
     CHECK(xr_xir_typed_body_signature(body,&signature_input,NULL,&signature,NULL)==XR_XIR_OK);
     XrXirTypedCallUseInput argument={.types=&types,.scope=scope,.origin={.function=0},.kind=XR_XIR_TYPED_CALL_FINAL,
-        .formal=0,.argument=0,.type=cell,.value=20};XrXirTypedBodyUse argument_use={0};
+        .formal=0,.argument=0,.type=cell,.value=22};XrXirTypedBodyUse argument_use={0};
     CHECK(xr_xir_typed_body_call_argument(body,signature,&argument,NULL,&argument_use,&action)==XR_XIR_BAD_STRUCTURE);
     argument.kind=XR_XIR_TYPED_CALL_ACCESS;argument.access=XR_CALL_ARG_PLAIN;
     CHECK(xr_xir_typed_body_call_argument(body,signature,&argument,NULL,&argument_use,&action)==XR_XIR_BAD_TYPE);
@@ -79,9 +79,9 @@ static void declaration_owners(void) {
     argument.formal=1;argument.argument=1;argument.access=XR_CALL_ARG_PLAIN;
     CHECK(xr_xir_typed_body_call_argument(body,signature,&argument,NULL,&argument_use,&action)==XR_XIR_OK&&!action.reference);
     owned_marker(body,argument_use);
-    argument.kind=XR_XIR_TYPED_CALL_FINAL;argument.formal=0;argument.argument=0;argument.type=cell;argument.value=20;
+    argument.kind=XR_XIR_TYPED_CALL_FINAL;argument.formal=0;argument.argument=0;argument.type=cell;argument.value=22;
     CHECK(xr_xir_typed_body_call_argument(body,signature,&argument,NULL,&argument_use,&action)==XR_XIR_OK);
-    owned_projection(body,argument_use,(XrXirTypedBodyProjection){.function=0,.type=cell,.has_value=true,.value=20,.source_value=20});
+    owned_projection(body,argument_use,(XrXirTypedBodyProjection){.function=0,.type=cell,.has_value=true,.value=22,.source_value=22});
     argument.formal=1;argument.argument=1;argument.type=XR_XIR_I64;argument.value=7;
     argument.type=XR_XIR_STRING;
     CHECK(xr_xir_typed_body_call_argument(body,signature,&argument,NULL,&argument_use,&action)==XR_XIR_BAD_TYPE);
@@ -91,7 +91,7 @@ static void declaration_owners(void) {
     XrXirInstruction call={.op=XR_XIR_CALL,.type=XR_XIR_I64,.immediate=0};XrXirTypedBodyUse call_use={0};
     CHECK(xr_xir_typed_body_call_finish(body,signature,&call,NULL,&call_use,&action)==XR_XIR_OK&&action.argument_count==2);
     CHECK(xr_xir_typed_body_consume(body,call_use,&action)==XR_XIR_OK);
-    uint32_t actuals[]={20,8};projection=(XrXirTypedBodyProjection){.function=0,.instruction=2,.block=0,
+    uint32_t actuals[]={22,8};projection=(XrXirTypedBodyProjection){.function=0,.instruction=2,.block=0,
         .type=XR_XIR_I64,.operation=XR_XIR_CALL,.call=call,.has_call=true,.has_instruction=true,.source_arguments=actuals,.source_argument_count=2};
     CHECK(xr_xir_typed_body_project(body,call_use,&projection,NULL,NULL)==XR_XIR_BAD_STRUCTURE);
     actuals[1]=7;projection.call.immediate=1;

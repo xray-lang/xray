@@ -17,8 +17,9 @@ static XrXirStatus bound_fixture_build(const XrXirCompileContext *context, uint3
     const XrXirType cell_type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+5);
     XrXirInstruction init[]={
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},
-        {.op=XR_XIR_CELL_NEW,.type=cell_type,.args={0,0}},
-        {.op=XR_XIR_SLOT_INIT,.args={1,0}},unit};
+        {.op=XR_XIR_LOCAL_NEW,.type=XR_XIR_I64,.args={0,0}},
+        {.op=XR_XIR_PLACE_BORROW,.type=cell_type,.args={1,0}},
+        {.op=XR_XIR_SLOT_INIT,.args={2,0}},unit};
     XrXirInstruction pure[]={
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=3}, {.op=XR_XIR_RETURN,.args={0,0}}};
     XrXirInstruction root[]={
@@ -36,14 +37,14 @@ static XrXirStatus bound_fixture_build(const XrXirCompileContext *context, uint3
         {.op=XR_XIR_FUNCTION_REF,.type=XR_XIR_CONSTRUCTED_TYPE_BASE+(weak_root?1u:0u),.immediate=weak_root?2:3},
         {.op=XR_XIR_FUNCTION_WEAKEN,.type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2),.args={0,0}},
         {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1}, {.op=XR_XIR_RETURN,.args={2,0}}};
-    XrXirBlock two={.count=2},three={.count=3},four={.count=4};
+    XrXirBlock two={.count=2},three={.count=3},four={.count=4},five={.count=5};
     XrXirType parameter[]={
         XR_XIR_CONSTRUCTED_TYPE_BASE,(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1),
         (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2),(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+3),
         (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+4)};
     uint32_t operand=0;
     XrXirFunction functions[]={
-        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&four,.block_count=1,.instructions=init,.instruction_count=4,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
+        {.name="init",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_UNIT,.blocks=&five,.block_count=1,.instructions=init,.instruction_count=5,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="main",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=pure,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="root",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&three,.block_count=1,.instructions=root,.instruction_count=3,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},
         {.name="pure",.name_length=4,.parameters=NULL,.parameter_count=0,.result=XR_XIR_I64,.blocks=&two,.block_count=1,.instructions=pure,.instruction_count=2,.operands=NULL,.operand_count=0,.error_type=XR_XIR_NEVER},

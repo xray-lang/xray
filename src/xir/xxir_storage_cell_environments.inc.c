@@ -103,7 +103,7 @@ static bool storage_cell_environment_writes(StorageEnvironmentProof *proof,
     XR_DCHECK(first <= end, "Cell writer intervals are ordered");
     for (uint32_t w = first; w < end && storage_step(flow); ++w) {
         StorageOperation operation = row->operations[row->write_points[w]];
-        if ((!storage_write(operation.op) && !storage_new_place(operation.op)) ||
+        if ((!storage_write(operation.op) && !xr_xir_op_is_binding(operation.op)) ||
             operation.source == UINT32_MAX) {
             proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
             continue;
@@ -211,7 +211,7 @@ static bool storage_cell_environment_expand(StorageEnvironmentProof *proof,
                 return false;
         } else {
             XrXirOp operation = row->operations[root - row->body->parameter_count].op;
-            if (!xr_xir_op_makes_cell(operation))
+            if (operation != XR_XIR_LOCAL_NEW)
                 proof->remainder |= XIR_EXECUTION_REMAINDER_OPAQUE;
         }
         if (!storage_cell_environment_writes(proof, node, root))

@@ -812,7 +812,11 @@ static void map_capture_facts(const XrXirSourceResult *result,const char *path) 
             CHECK(op->args[1]==1 && op->args[0]<body->operand_count && (uint64_t)op->immediate<module->function_count);
             uint32_t cell=body->operands[op->args[0]];
             CHECK(cell>=body->parameter_count && cell-body->parameter_count<body->instruction_count);
-            CHECK(body->instructions[cell-body->parameter_count].op==XR_XIR_CELL_NEW_TAKE);
+            /* The closure holds a reference to the binding. */
+            CHECK(body->instructions[cell-body->parameter_count].op==XR_XIR_PLACE_BORROW);
+            uint32_t binding=body->instructions[cell-body->parameter_count].args[0];
+            CHECK(binding>=body->parameter_count && binding-body->parameter_count<body->instruction_count);
+            CHECK(body->instructions[binding-body->parameter_count].op==XR_XIR_LOCAL_NEW);
             ++bindings;
             const XrXirFunction *target=&module->functions[op->immediate];
             for (uint32_t n=0;n<target->instruction_count;++n) {
@@ -1072,18 +1076,18 @@ static void text_match_complex_arms(const XrXirSourceRequest *request) {
 static void scalar_and_callable_facts(const XrXirSourceResult *result,const char *path) {
     const XrXirModule *module=xr_xir_compile_artifact_module(result->checked);
     CHECK(path && module && result->snapshot);
-    /* A local that holds a callable has a Cell. It ends with the function. */
+    /* A local that holds a callable ends with the function. */
     unsigned found=0;
     for (uint32_t f=0;f<module->function_count;++f) {
         const XrXirFunction *body=&module->functions[f];
         bool keep=body->name_length==4 && !memcmp(body->name,"keep",4);
         if (!keep && (body->name_length!=6 || memcmp(body->name,"scalar",6))) continue;
-        uint32_t cells=0,releases=0;
+        uint32_t locals=0,releases=0;
         for (uint32_t i=0;i<body->instruction_count;++i) {
-            cells+=body->instructions[i].op==(keep ? XR_XIR_CELL_NEW_TAKE : XR_XIR_CELL_NEW);
+            locals+=body->instructions[i].op==XR_XIR_LOCAL_NEW;
             releases+=body->instructions[i].op==XR_XIR_RELEASE;
         }
-        CHECK(cells==1 && releases==(keep ? 1u : 0u));
+        CHECK(locals==1 && releases==(keep ? 1u : 0u));
         ++found;
     }
     CHECK(found==2);

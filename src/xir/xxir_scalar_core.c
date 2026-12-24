@@ -194,22 +194,10 @@ XR_FUNC XrXirRunStatus xir_scalar_core_step(XirScalarCoreRun *run,uint32_t *curs
         value=op->immediate ? !equal : equal;break;
     }
     case XR_XIR_LOCAL_UNINIT:
-        if (xr_xir_type_is_owned(run->module->types,op->type))
-            xr_xir_owned_slot_clear(run->frame,run->layout->offsets[result_id]);
+        xr_xir_owned_slot_clear(run->frame,run->layout->offsets[result_id]);
         *cursor=next;return XR_XIR_RUN_OK;
-    case XR_XIR_LOCAL_NEW:case XR_XIR_PLACE_READ:case XR_XIR_SCALAR_COPY:
+    case XR_XIR_SCALAR_COPY:
         value=xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]]);break;
-    case XR_XIR_PLACE_WRITE: {
-        XrXirType type = run->function->instructions[op->args[0] - run->function->parameter_count].type;
-        if (!xr_xir_type_is_owned(run->module->types, type)) {
-            xr_xir_scalar_store(run->frame, run->layout->offsets[op->args[0]],
-                xr_xir_scalar_load(run->frame, run->layout->offsets[op->args[1]]));
-            break;
-        }
-        XrXirValueStatus status = xr_xir_owned_slot_copy(run->frame, run->layout->offsets[op->args[0]], run->arena, type,
-            xr_xir_scalar_load(run->frame, run->layout->offsets[op->args[1]]));
-        *cursor = next; return core_value_status(status);
-    }
     case XR_XIR_RETURN: {
         XrXirType completion=xr_xir_function_completion(run->module,
             (uint32_t)(run->function-run->module->functions));

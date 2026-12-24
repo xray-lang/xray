@@ -69,14 +69,30 @@ static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instru
         !lower_core_assertion(c, (uint32_t)op->immediate);
 }
 
+/* The copy at I stands right in front of the new binding that keeps it. */
+static bool lower_copies_into_binding(const XrXirFunction *f, uint32_t i) {
+    const XrXirInstruction *op = &f->instructions[i];
+    return op->op == XR_XIR_COPY && i + 1 < f->instruction_count && op[1].op == XR_XIR_LOCAL_NEW &&
+        op[1].args[0] == f->parameter_count + i && op->type == xr_xir_operand_type(f, op->args[0]);
+}
+/* Owner elision joins such a copy with its binding when the owner has no
+ * identity. For any other owner the two are one store here, which holds a
+ * reference of its own. */
+static bool lower_stores_copy(const Lower *c, const XrXirFunction *f, uint32_t i) {
+    XrXirType type = f->instructions[i].type;
+    return lower_copies_into_binding(f, i) && !xr_lir_identity_free_owner(lower_type(c, type), lower_array_element(c, type));
+}
+
 /* A formal is consumed when some use takes an owner from it: a binding
  * initializer, an assignment, a return, a merge, or a consumed argument of
  * another twin. The last rule is closed by fixpoint over the call graph. */
 static bool lower_consumed_use(const Lower *c, uint32_t function, uint32_t instruction, uint32_t a) {
-    const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
+    const XrXirFunction *body = &c->source->functions[function];
+    const XrXirInstruction *op = &body->instructions[instruction];
     switch (op->op) {
-    case XR_XIR_CELL_NEW: return a == 0;
-    case XR_XIR_PLACE_WRITE: return a == 1 && xr_xir_op_writes_cell(&c->source->functions[function], op);
+    case XR_XIR_COPY: return lower_copies_into_binding(body, instruction);
+    case XR_XIR_PLACE_WRITE:
+        return a == 1 && lower_binding_contents(c, &c->source->functions[function], op->args[0]) != XR_XIR_NEVER;
     case XR_XIR_RETURN: case XR_XIR_PHI: return true;
     case XR_XIR_CALL: {
         if (!lower_direct_call(c, function, instruction)) return false;
@@ -172,8 +188,9 @@ static bool lower_declare_consuming(Lower *c, uint32_t index) {
     return !c->consumed[index] || lower_declare_function(c, index, true, &c->consuming[index]);
 }
 
-static bool lower_store_takes(XrXirOp op) {
-    return op == XR_XIR_CELL_NEW_TAKE;
+static bool lower_store_takes(const LowerFunction *f, const XrXirInstruction *op) {
+    uint32_t at = (uint32_t)(op - f->source->instructions);
+    return op->op == XR_XIR_LOCAL_NEW && !(at && lower_stores_copy(f->owner, f->source, at - 1));
 }
 
 /* Where the owner of VALUE stands: its own name, or the state that carries it
@@ -215,12 +232,12 @@ static bool lower_taken_owner(LowerFunction *f, uint32_t b, uint32_t value, XrLi
  * reference of its own, so a taken owner is released right after the store. */
 static bool lower_stored_owner(LowerFunction *f, uint32_t b, const XrXirInstruction *op, uint32_t a,
     XrLirValue *value) {
-    return lower_store_takes(op->op) ? lower_taken_owner(f, b, op->args[a], value) :
+    return lower_store_takes(f, op) ? lower_taken_owner(f, b, op->args[a], value) :
         lower_value(f, op->args[a], value);
 }
 static bool lower_stored_release(LowerFunction *f, uint32_t b, const XrXirInstruction *op, XrLirValue value) {
     Lower *c = f->owner;
-    if (!lower_store_takes(op->op) || !value.id || !lower_managed_type(c, lower_value_type(f, value))) return true;
+    if (!lower_store_takes(f, op) || !value.id || !lower_managed_type(c, lower_value_type(f, value))) return true;
     XrLirInstruction drop = {.op = lower_drop_operation(lower_value_type(f, value)), .type = XR_LIR_UNIT,
         .operands = &value, .operand_count = 1, .source = lower_source(c)};
     return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &drop));

@@ -127,7 +127,7 @@ typedef struct XirExecutionValue { uint32_t function, value, environment; } XirE
 typedef struct XirExecutionArgument {
     uint32_t function, value, caller_handle, environment;
     uint32_t mode;
-    XrXirType type;
+    XrXirType type, payload; /* PAYLOAD is what a CELL argument holds. */
     bool cell, escaping;
 } XirExecutionArgument;
 

@@ -215,11 +215,12 @@ static bool view_access_cell_storage(const ViewAccess *a,const XrXirViewRootEven
 static XrXirStatus view_access_scalar_cell_apart(ViewAccess *a,uint32_t left,uint32_t right,
     const ViewRootSaved *roots,bool *apart) {
     *apart=false;const XrXirTypes *types=a->resolver->check.module->types;
+    left=xr_xir_borrowed_binding(a->body,left);
     XrXirType type=xr_xir_operand_type(a->body,left);
     const XrXirTypeNode *view=xr_xir_type_node(types,xr_xir_operand_type(a->body,right));
     if (!roots || !view || (view->kind!=XR_XIR_TYPE_SLICE && view->kind!=XR_XIR_TYPE_MUT_SLICE) ||
-        (view->element!=XR_XIR_I64 && view->element!=XR_XIR_U8) || !xr_xir_type_is_cell(types,type) ||
-        !view_access_scalar_storage(xr_xir_cell_element(types,type)) || !a->cells || !a->cells->owner ||
+        (view->element!=XR_XIR_I64 && view->element!=XR_XIR_U8) || !xr_xir_is_root(types,a->body,left) ||
+        !view_access_scalar_storage(xr_xir_contents(types,type)) || !a->cells || !a->cells->owner ||
         xr_xir_cell_provenance_origin(a->cells->owner,a->function,left)!=XR_XIR_CELL_ORIGIN_OWNED)
         return XR_XIR_OK;
     uint32_t root=left,progress=0;
@@ -228,7 +229,7 @@ static XrXirStatus view_access_scalar_cell_apart(ViewAccess *a,uint32_t left,uin
         uint32_t index=root-a->body->parameter_count;
         if (index>=a->body->instruction_count) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op=a->body->instructions+index;
-        if (xr_xir_op_makes_cell(op->op)) break;
+        if (xr_xir_op_is_binding(op->op)) break;
         if ((op->op!=XR_XIR_COPY && op->op!=XR_XIR_OWNED_RETAIN) || op->args[0]>=root ||
             xr_xir_operand_type(a->body,op->args[0])!=type) return XR_XIR_OK;
         root=op->args[0];
@@ -243,8 +244,8 @@ static XrXirStatus view_access_scalar_cell_apart(ViewAccess *a,uint32_t left,uin
         uint32_t index=event->root_value-a->body->parameter_count;
         if (index>=a->body->instruction_count) return XR_XIR_BAD_STRUCTURE;
         const XrXirInstruction *op=a->body->instructions+index;
-        const XrXirTypeNode *array=xr_xir_type_node(types,xr_xir_cell_element(types,op->type));
-        if (!xr_xir_op_makes_cell(op->op) || !array || array->kind!=XR_XIR_TYPE_ARRAY ||
+        const XrXirTypeNode *array=xr_xir_type_node(types,op->type);
+        if (!xr_xir_op_is_binding(op->op) || !array || array->kind!=XR_XIR_TYPE_ARRAY ||
             array->element!=view->element) return XR_XIR_OK;
     }
     *apart=true;return XR_XIR_OK;

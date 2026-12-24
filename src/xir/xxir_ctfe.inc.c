@@ -77,8 +77,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     case XR_XIR_LOCAL_NEW: return true;
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
     case XR_XIR_VIEW_GET: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE: return true;
-    case XR_XIR_PLACE_BORROW: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE:
-    case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_STRING_APPEND: return true;
+    case XR_XIR_PLACE_BORROW: case XR_XIR_STRING_APPEND: return true;
     case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
     case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
     case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_GET: case XR_XIR_ARRAY_LEN:
@@ -122,7 +121,7 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
 static bool ctfe_unit_result(XrXirOp op) {
     return op == XR_XIR_CLEANUP_EXIT || op == XR_XIR_CLEANUP_ABANDON || op == XR_XIR_UNWIND ||
         op == XR_XIR_VIEW_END || op == XR_XIR_VIEW_CLEANUP || op == XR_XIR_RELEASE || op == XR_XIR_CLASS_SET || op == XR_XIR_ASSERT_CONDITION || op == XR_XIR_PANIC_ERROR || op == XR_XIR_MATCH_FAIL || op == XR_XIR_THROW || op == XR_XIR_INVOKE_DISCARD || op == XR_XIR_STRUCT_SET || op == XR_XIR_RANGE_CHECK || op == XR_XIR_INDEX_CHECK || op == XR_XIR_PLACE_WRITE || op == XR_XIR_ARRAY_SET || op == XR_XIR_ARRAY_PUSH || op == XR_XIR_JUMP || op == XR_XIR_BRANCH || op == XR_XIR_RETURN ||
-        op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_STRING_APPEND;
+        op == XR_XIR_STRING_APPEND;
 }
 static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t selected) {
     const XrXirModule *module = &artifact->module;
@@ -156,7 +155,7 @@ static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t select
             !ctfe_opcode_admitted(op->op) || ctfe_view_opcode(op->op)) return XR_XIR_CTFE_NOT_LEAF;
         admitted=ctfe_tuple_instruction_admit(artifact,body,op,NULL);
         if (admitted!=XR_XIR_CTFE_OK) return admitted==XR_XIR_CTFE_NOT_SUPPORTED?XR_XIR_CTFE_NOT_LEAF:admitted;
-        bool unit = ctfe_unit_result(op->op) || ((xr_xir_op_reads_cell(body, op) || op->op == XR_XIR_TUPLE_FIELD || op->op == XR_XIR_NULLABLE_UNWRAP) && op->type == XR_XIR_UNIT);
+        bool unit = ctfe_unit_result(op->op) || ((xr_xir_op_is_binding(op->op) || xr_xir_op_reads_binding(body, op) || op->op == XR_XIR_TUPLE_FIELD || op->op == XR_XIR_NULLABLE_UNWRAP) && op->type == XR_XIR_UNIT);
         if (!ctfe_storage_instruction(module, body, op) || (unit && op->type != XR_XIR_UNIT) ||
             (!unit && op->type == XR_XIR_UNIT))
             return XR_XIR_CTFE_NOT_LEAF;
@@ -232,7 +231,7 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_leaf(const XrXirCtfeRequest *request
         artifact->context.resources, 1, activation_bytes, &activation)));
     if (status != XR_XIR_CTFE_OK) { ctfe_owned_free(&owned); return status; }
     VmState *state = activation; void *frame = state + 1;
-    ScalarRun run = {&artifact->module, body, layout, frame, owned.arena, artifact->context.resources};
+    ScalarRun run = {&artifact->module, body, layout, frame, owned.arena, artifact->context.resources, owned.binding_cells};
     owned.frame_spare=request->limits.frame_bytes-activation_bytes;
     if (scratch) {
         state->arguments=(XrXirValue *)((uint8_t *)frame+layout->frame_bytes);
@@ -310,7 +309,7 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_leaf(const XrXirCtfeRequest *request
     }
 done:
     {
-        ScalarRun cleanup = {&artifact->module, body, layout, frame, owned.arena, artifact->context.resources};
+        ScalarRun cleanup = {&artifact->module, body, layout, frame, owned.arena, artifact->context.resources, owned.binding_cells};
         ctfe_owned_frame_clear(&cleanup);
     }
     xr_compile_resources_free(activation);ctfe_owned_free(&owned);

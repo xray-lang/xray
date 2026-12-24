@@ -83,7 +83,7 @@ static bool source_expression_finish(SourceContext *ctx, SourceNode *node,
     if (!source_initializer_conversion(ctx, node, conversion, value) ||
         !source_query_expression(ctx, node, value->type)) return false;
     if (source_root_type(ctx, value->type) &&
-        !source_root_query_record(ctx, value->id, ctx->query.expression_count - 1, true, false)) return false;
+        !source_root_query_record(ctx, value->id, ctx->query.expression_count - 1, true)) return false;
     value->static_type = own;
     return ctx->diagnostic.status == XR_XIR_OK;
 }

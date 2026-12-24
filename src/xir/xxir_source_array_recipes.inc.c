@@ -94,9 +94,8 @@ static bool source_array_join_values(SourceContext *ctx, SourceNode *node,
     SourceValue array, SourceValue argument, SourceValue *value) {
     XrXirType element_type = xr_xir_array_element(&ctx->types, array.type);
     SourceValue seed, store;
-    XrXirType store_cell;
-    if (!source_string_literal(ctx, node, "", 0, &seed) || !source_cell_type(ctx, XR_XIR_STRING, &store_cell) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, store_cell, {seed.id}, {0}, 0, {0}}, &store)) return false;
+    if (!source_string_literal(ctx, node, "", 0, &seed) ||
+        !source_binding_new(ctx, seed, &store)) return false;
     SourceValue length, zero;
     if (!source_native_array_declaration(ctx) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {array.id}, {0}, 0, {0}}, &length) ||
@@ -124,7 +123,7 @@ static bool source_array_reorder_call(SourceContext *ctx, SourceNode *node, Sour
     if (!source_value_place(ctx, access.object, &root)) return false;
     if (!xr_xir_type_is_array(&ctx->types, root.type))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array method receiver is not an Array place");
-    XrXirType element_type = xr_xir_array_element(&ctx->types, root.type), cell_type;
+    XrXirType element_type = xr_xir_array_element(&ctx->types, root.type);
     /* The input may rebind the root or suspend; only afterwards read its current value. */
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=&element_type,.minimum=arity,.maximum=arity,
         .values=&input,.supplied=&supplied,.diagnostic="Array method requires its declared arguments",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
@@ -132,8 +131,7 @@ static bool source_array_reorder_call(SourceContext *ctx, SourceNode *node, Sour
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array unshift input must have the element type");
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {root.id}, {0}, 0, {0}}, &array) ||
         !source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_NEW, root.type, {0}, {0}, 0, {0}}, NULL, 0, &empty) ||
-        !source_cell_type(ctx, root.type, &cell_type) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, cell_type, {empty.id}, {0}, 0, {0}}, &store))
+        !source_binding_new(ctx, empty, &store))
         return false;
     if (arity && !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_PUSH, XR_XIR_UNIT,
         {store.id, input.id}, {0}, 0, {0}}, NULL)) return false;
@@ -172,7 +170,7 @@ static bool source_array_remove_call(SourceContext *ctx, SourceNode *node, Sourc
     SourceMemberAccessForm access = source_member_access_form(ctx, call.callee);
     SourceValue root, array, length, zero, one, nonempty, empty, candidate;
     SourceValue none, result_store;
-    XrXirType element_type, result_type, array_cell, result_cell;
+    XrXirType element_type, result_type;
     if (!source_value_place(ctx, access.object, &root)) return false;
     if (!xr_xir_type_is_array(&ctx->types, root.type))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array removal receiver is not an Array place");
@@ -197,16 +195,15 @@ static bool source_array_remove_call(SourceContext *ctx, SourceNode *node, Sourc
             return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CLASS_ARRAY_SHIFT,
                 result_type, {root.id}, {0}, 0, {0}}, value);
     }
-    if (!source_cell_type(ctx, root.type, &array_cell) || !source_cell_type(ctx, result_type, &result_cell) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {root.id}, {0}, 0, {0}}, &array) ||
+    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {root.id}, {0}, 0, {0}}, &array) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {array.id}, {0}, 0, {0}}, &length) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 1, {0}}, &one) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_GT_INT, XR_XIR_BOOL, {length.id, zero.id}, {0}, 0, {0}}, &nonempty) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_NULLABLE_NONE, result_type, {0}, {0}, 0, {0}}, &none) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, result_cell, {none.id}, {0}, 0, {0}}, &result_store) ||
+        !source_binding_new(ctx, none, &result_store) ||
         !source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_NEW, root.type, {0}, {0}, 0, {0}}, NULL, 0, &empty) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, array_cell, {empty.id}, {0}, 0, {0}}, &candidate))
+        !source_binding_new(ctx, empty, &candidate))
         return false;
     /* Native temporaries retain the checked receiver element type. They are
      * declared storage bounds, rather than inferred user cells. */
@@ -248,7 +245,7 @@ static bool source_array_resize_call(SourceContext *ctx, SourceNode *node, Sourc
     if (!source_value_place(ctx, access.object, &root)) return false;
     if (!xr_xir_type_is_array(&ctx->types, root.type))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array resize receiver is not an Array place");
-    XrXirType element_type = xr_xir_array_element(&ctx->types, root.type), array_cell, count_cell;
+    XrXirType element_type = xr_xir_array_element(&ctx->types, root.type);
     XrXirType parameters[]={XR_XIR_I64,element_type};SourceValue arguments[2];uint32_t supplied;
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=2,.maximum=2,
         .values=arguments,.supplied=&supplied,.diagnostic="Array resize requires length and fill",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
@@ -258,14 +255,12 @@ static bool source_array_resize_call(SourceContext *ctx, SourceNode *node, Sourc
     if(!source_native_call_shape(ctx,shape,root.type,(XrXirType[]){length.type,fill.type},2))return false;
     if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {root.id}, {0}, 0, {0}}, &array) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_REPEAT, root.type, {length.id, fill.id}, {0}, 0, {0}}, &replacement) ||
-        !source_cell_type(ctx, root.type, &array_cell) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, array_cell, {replacement.id}, {0}, 0, {0}}, &store) ||
+        !source_binding_new(ctx, replacement, &store) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_ARRAY_LEN, XR_XIR_I64, {array.id}, {0}, 0, {0}}, &old_length) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero)) return false;
     SourceValue bound_store, shorter, bound;
     SourceGuard limit;
-    if (!source_cell_type(ctx, XR_XIR_I64, &count_cell) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, count_cell, {length.id}, {0}, 0, {0}}, &bound_store) ||
+    if (!source_binding_new(ctx, length, &bound_store) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LT_INT, XR_XIR_BOOL, {old_length.id, length.id}, {0}, 0, {0}}, &shorter) ||
         !source_guard_open(ctx, shorter, false, &limit) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {bound_store.id, old_length.id}, {0}, 0, {0}}, NULL) ||
@@ -293,7 +288,7 @@ static bool source_array_fill_call(SourceContext *ctx, SourceNode *node, SourceV
     if (!source_value_place(ctx, access.object, &root)) return false;
     if (!xr_xir_type_is_array(&ctx->types, root.type))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Array fill receiver is not an Array place");
-    XrXirType element = xr_xir_array_element(&ctx->types, root.type), cell;
+    XrXirType element = xr_xir_array_element(&ctx->types, root.type);
     XrXirType parameters[]={element,XR_XIR_I64,XR_XIR_I64};SourceValue arguments[3];uint32_t supplied;bool present[3];
     if (!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,.minimum=1,.maximum=3,
         .values=arguments,.supplied=&supplied,.present=present,.diagnostic="Array fill requires value and optional start and end",.native_owner=XR_NATIVE_DECLARATION_ARRAY})) return false;
@@ -316,8 +311,7 @@ static bool source_array_fill_call(SourceContext *ctx, SourceNode *node, SourceV
     SourceValue bounds[3] = {start, end, length};
     if (!source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_RANGE_CHECK, XR_XIR_UNIT, {0}, {0}, 0, {0}}, bounds, 3, NULL)) return false;
     SourceValue store;
-    if (!source_cell_type(ctx, root.type, &cell) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_NEW, cell, {array.id}, {0}, 0, {0}}, &store)) return false;
+    if (!source_binding_new(ctx, array, &store)) return false;
     SourceCounter counter;
     if (!source_counter_open(ctx, start, end, false, &counter)) return false;
     SourceValue assignment[3] = {store, counter.index, fill};
@@ -344,11 +338,9 @@ static bool source_array_concat_call(SourceContext *ctx, SourceNode *node,
         .parameter=receiver.type,.native_owner=XR_NATIVE_DECLARATION_ARRAY,.values=&arrays,.supplied=&count,
         .diagnostic="Array concat takes ordinary trailing Array arguments"})) return false;
     if(!source_native_call_shape(ctx,shape,receiver.type,&receiver.type,1))return false;
-    XrXirType cell_type;
     SourceValue seed, store, zero;
-    if (!source_cell_type(ctx, receiver.type, &cell_type) ||
-        !source_recipe_group(ctx, (XrXirInstruction){XR_XIR_ARRAY_NEW, receiver.type, {0}, {0}, 0, {0}}, NULL, 0, &seed) ||
-        !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_NEW, cell_type, {seed.id}, {0}, 0, {0}}, &store) ||
+    if (!source_recipe_group(ctx, (XrXirInstruction){XR_XIR_ARRAY_NEW, receiver.type, {0}, {0}, 0, {0}}, NULL, 0, &seed) ||
+        !source_binding_new(ctx, seed, &store) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 0, {0}}, &zero)) return false;
     if (!source_array_append_snapshot(ctx,store,receiver,zero)) return false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -406,10 +398,10 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
     if(status!=XR_XIR_OK)return source_fail(ctx,node,status,"Array literal elements require one exact type");
     if(!source_array_element_type(ctx,checked.value,&array))return false;
     XrXirTypedCollectionInput seed_input={.kind=XR_XIR_TYPED_COLLECTION_ARRAY,.expected=array,.has_expected=true};
-    XrXirType cell_type; SourceValue seed, store, zero;
-    if (!source_native_array_declaration(ctx) || !source_cell_type(ctx,array,&cell_type) ||
+    SourceValue seed, store, zero;
+    if (!source_native_array_declaration(ctx) ||
         !source_collection_construct(ctx,node,&seed_input,array,NULL,0,0,&seed) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell_type,{seed.id},{0},0,{0}},&store) ||
+        !source_binding_new(ctx,seed,&store) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero)) return false;
     for (int i = 0; i < literal.count; ++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
@@ -443,11 +435,10 @@ static bool source_array_sort_call(SourceContext *ctx,SourceNode *node,SourceVal
     if (call.arg_count || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"sort currently accepts no comparator arguments");
     SourceValue root,array,store,length,zero,one;
-    XrXirType cell_type;
     if (!source_value_place(ctx,source_member_access_form(ctx, call.callee).object,&root) ||
-        !source_array_sort_type(ctx,node,root.type) || !source_cell_type(ctx,root.type,&cell_type) ||
+        !source_array_sort_type(ctx,node,root.type) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,root.type,{root.id},{0},0,{0}},&array) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell_type,{array.id},{0},0,{0}},&store) ||
+        !source_binding_new(ctx,array,&store) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{array.id},{0},0,{0}},&length) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},1,{0}},&one)) return false;

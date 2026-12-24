@@ -26,9 +26,9 @@ static void checked_atomic_pool(XrXirModule *built,CheckedAtomicPool *pool) {
     XrXirType old=built->declarations->slots[0].type;
     XrXirType old_cell=built->declarations->slots[4].type;
     CHECK(old!=old_cell && built->declarations->slots[4].mutable==1 &&
-        built->functions[0].instruction_count==5 &&
-        built->functions[0].instructions[1].op==XR_XIR_CELL_NEW &&
-        built->functions[0].instructions[1].type==old_cell);
+        built->functions[0].instruction_count==7 &&
+        built->functions[0].instructions[3].op==XR_XIR_PLACE_BORROW &&
+        built->functions[0].instructions[3].type==old_cell);
     XrXirType atomic=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+built->types->count);
     XrXirType cell=XR_XIR_UNIT;
     pool->types=*built->types;

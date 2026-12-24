@@ -74,6 +74,15 @@ static bool local_error_copy(XrXirOp op) {
     return op==XR_XIR_COPY || op==XR_XIR_SCALAR_COPY || op==XR_XIR_ERROR_ERASE ||
         op==XR_XIR_ERROR_NARROW || op==XR_XIR_OWNED_RETAIN;
 }
+static XrXirOp local_error_producer(const LocalErrorCfg *cfg,uint32_t value) {
+    uint32_t first=cfg->head.parameter_count;
+    return value<first || value-first>=cfg->head.instruction_count ? XR_XIR_INVALID : cfg->operations[value-first].op;
+}
+/* A reference to a whole binding holds what the binding holds. */
+static bool local_error_borrows(const LocalErrorCfg *cfg,const XrXirInstruction *op) {
+    return op->op==XR_XIR_PLACE_BORROW &&
+        xr_xir_place_op_kind(local_error_producer(cfg,op->args[0]))==XR_XIR_PLACE_LOCAL;
+}
 static uint64_t *local_error_value(LocalErrorCfg *cfg,uint64_t *row,uint32_t value) {
     return value<cfg->values && cfg->slots[value]!=UINT32_MAX ?
         row+(size_t)cfg->slots[value]*cfg->words:NULL;
@@ -214,7 +223,7 @@ static XrXirStatus local_error_prepare(LocalErrorCfg *cfg) {
         cfg->roots[v]=v;
         if (v>=cfg->head.parameter_count) {
             const XrXirInstruction *op=&cfg->operations[v-cfg->head.parameter_count];
-            if (local_error_copy(op->op) && op->args[0]<v) cfg->roots[v]=cfg->roots[op->args[0]];
+            if ((local_error_copy(op->op) || local_error_borrows(cfg,op)) && op->args[0]<v) cfg->roots[v]=cfg->roots[op->args[0]];
         }
     }
     cfg->tracked=local_error_alloc(cfg,cfg->active,sizeof(*cfg->tracked),&status);
