@@ -2,4 +2,16 @@ enum Count { Exact { value: i64 }, Unknown }
 struct Report { count: Count
  label: string }
 fn label(report: Report) -> string { return report.label }
+fn count(report: Report) -> i64 {
+    return match (report.count) { Count.Exact { value } => value, Count.Unknown => -1 }
+}
 print(label(Report{ count: Count.Exact { value: 1 }, label: "payload" }))
+fn change() {
+    var report = Report{ count: Count.Exact { value: 1 }, label: "first" }
+    const before = report
+    report.count = Count.Unknown
+    print(count(before), count(report))
+    report.count = Count.Exact { value: 73 }
+    print(count(before), count(report), label(report))
+}
+change()

@@ -883,6 +883,7 @@ static void record_with_task_array(void) {
     fixture_done(&fixture);
 }
 
+/* Any function value, alone or beside another payload, is a record field. */
 static void record_with_callback_enum(void) {
     Fixture f; fixture_init(&f, SIZE_MAX, false);
     XrtValuePlan *integer = scalar(&f, XRT_VALUE_I64, 8, 8);
@@ -903,17 +904,12 @@ static void record_with_callback_enum(void) {
             .fields=&field,.field_count=1,.dynamic_owners=true};
         XrtValuePlan *record = NULL;
         XrtBillingStats before = xrt_billing_owner_stats(f.billing);
-        if (mode == 1) {
-            OK(xrt_value_plan_new(f.billing, &row, &record));
-            alignas(8) unsigned char bytes[8+sizeof(XrtFunction)] = {2};
-            REJECT_PROVEN("a visited payload is a valid value",
-                owners_seen(record, bytes, XRT_MANAGED_ARGUMENT));
-            xrt_value_plan_drop(record);
-        } else {
-            REJECT_PROVEN("a value plan spec describes one valid layout",
-                xrt_value_plan_new(f.billing, &row, &record));
-            CHECK(!record);
-        }
+        OK(xrt_value_plan_new(f.billing, &row, &record));
+        alignas(8) unsigned char bytes[16+sizeof(XrtFunction)] = {2};
+        CHECK(size <= sizeof(bytes));
+        REJECT_PROVEN("a visited payload is a valid value",
+            owners_seen(record, bytes, XRT_MANAGED_ARGUMENT));
+        xrt_value_plan_drop(record);
         same_bill(&f, before);
         xrt_value_plan_drop(choice);
         xrt_value_plan_drop(callback);
@@ -1061,7 +1057,9 @@ static void tls_context_image(void) {
     fixture_done(&f);
 }
 
-static void path_segment_array_image(void) {
+/* A row of any enum is admitted by its own plan: every valid enum layout is
+ * an Array element, and a damaged one is no image at all. */
+static void enum_array_image(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, false);
     XrtBillingStats baseline = xrt_billing_owner_stats(fixture.billing);
@@ -1080,33 +1078,33 @@ static void path_segment_array_image(void) {
     const XrtValueImage image = {.types=types,.type_count=4,.slots=fields,.slot_count=2,
         .owned_offsets=owned,.owned_count=1,.variants=variants,.variant_count=2};
     XrtValueImagePlans *plans = NULL;
-    CHECK(xrt_value_image_path_segment(&image, 2));
-    CHECK(xrt_value_image_inline_array_element(&image, 2));
+    CHECK(xrt_value_image_inline_array_element(&image, 2) && xrt_value_image_array_row_set(&image, 2));
     OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
     xrt_value_image_drop(&plans);
     same_bill(&fixture, baseline);
 
     types[0].kind = XRT_VALUE_F64;
-    CHECK(!xrt_value_image_path_segment(&image, 2));
-    CHECK(xrt_value_image_array_sum_shape(&image, 2));
     OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
     xrt_value_image_drop(&plans);
     types[0].kind = XRT_VALUE_I64;
-    types[2].sum_tag_size = 2;
-    CHECK(!xrt_value_image_path_segment(&image, 2));
-    types[2].sum_tag_size = 1;
     fields[0].type = 2;
     fields[1].type = 1;
-    CHECK(!xrt_value_image_path_segment(&image, 2));
-    CHECK(xrt_value_image_array_sum_shape(&image, 2));
     OK(xrt_value_image_bind(fixture.billing, &image, (XrtManagedLease){0}, &plans));
     xrt_value_image_drop(&plans);
+    fields[0].type = 1;
     fields[1].type = 2;
+
+    types[2].sum_tag_size = 3;
+    CHECK(xrt_value_image_admit(fixture.billing, &image) == XRT_MANAGED_ARGUMENT);
+    types[2].sum_tag_size = 1;
     fields[0].type = 3;
-    CHECK(!xrt_value_image_inline_array_element(&image, 2));
+    CHECK(xrt_value_image_admit(fixture.billing, &image) == XRT_MANAGED_ARGUMENT);
     fields[0].type = 1;
     variants[0].field_count = 2;
-    CHECK(!xrt_value_image_path_segment(&image, 2));
+    CHECK(xrt_value_image_admit(fixture.billing, &image) == XRT_MANAGED_ARGUMENT);
+    variants[0].field_count = 1;
+    types[2].dynamic_owners = 0;
+    CHECK(xrt_value_image_admit(fixture.billing, &image) == XRT_MANAGED_ARGUMENT);
     same_bill(&fixture, baseline);
     fixture_done(&fixture);
 }
@@ -1612,7 +1610,7 @@ int main(int argc, char **argv) {
     record_with_string_array_enum();
     record_with_callback_enum();
     tls_context_image();
-    json_scalar_image(); path_segment_array_image(); nested_array_aggregate_fields();
+    json_scalar_image(); enum_array_image(); nested_array_aggregate_fields();
     record_array_replacement_preserves_owners();
     payloadless_array_replacement();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_U8);
