@@ -299,7 +299,8 @@ static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifac
         XrXirCtfeStatus receiver=ctfe_body_type_admit(artifact,xr_xir_place_type(types,body,ids[0]),false,summaries);
         if (receiver!=XR_XIR_CTFE_OK) return receiver;
     }
-    if (op->op==XR_XIR_OBJECT_PLACE && !xr_xir_type_is_class(artifact->module.types,xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
+    if (op->op==XR_XIR_OBJECT_PLACE && (!xr_xir_type_is_class(artifact->module.types,op->type) ||
+        op->type!=xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
     XrXirType type=op->type;
     if (xr_xir_op_reads_binding(body,op) || xr_xir_op_writes_binding(body,op))
         type=xr_xir_operand_type(body,op->args[0]);

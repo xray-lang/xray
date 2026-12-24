@@ -861,7 +861,8 @@ static bool effect_check_protected_formal(EffectCheckBuild *build, uint32_t targ
         /* The callee of an indirect call is not one of its operands. */
         if ((op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) && op->immediate == 1) {
             if (op->op == XR_XIR_INVOKE_INDIRECT) return false;
-            if (!i || f->instructions[i - 1].op != XR_XIR_PROTECTED_SLOT_REF ||
+            if (!i || f->instructions[i - 1].op != XR_XIR_PLACE_BORROW ||
+                !xr_xir_place_is_contents(f, f->instructions[i - 1].args[0]) ||
                 op->args[1] != 1 || op->args[0] >= f->operand_count ||
                 f->operands[op->args[0]] != f->parameter_count + i - 1) return false;
             observed = true;
@@ -1055,7 +1056,7 @@ static void effect_check_cell_seed(EffectCheckBuild *build, uint32_t node, const
     case XR_XIR_PLACE_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_PLACE_READ:
         origin = 0;
         break;
-    case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_OBJECT_PLACE:
+    case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_OBJECT_PLACE:
         origin = XR_XIR_CELL_ORIGIN_SCOPED;
         break;
     case XR_XIR_SLOT_PLACE:
@@ -1074,8 +1075,10 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     uint32_t value = row.first + function->parameter_count + i;
     /* A binding is no value. Reads and writes work on its contents node. */
     bool binding = xr_xir_place_is_binding(xr_xir_place_op_kind(op->op));
-    /* All that this function knows of a module constant is its type. */
-    bool constant = xr_xir_op_reads_constant(build->module->declarations, function, op);
+    /* All that this function knows of a module constant, or of what an object
+     * without fields keeps, is its type. */
+    bool constant = xr_xir_op_reads_constant(build->module->declarations, function, op) ||
+        xr_xir_op_reads_object(function, op);
     build->roots->node[value].type = binding ? XR_XIR_UNIT : op->type;
     build->roots->node[value].binding = binding;
     build->roots->node[value].cell = binding || xr_xir_type_is_cell(build->module->types, op->type);
@@ -1265,10 +1268,10 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     case XR_XIR_INVOKE_RESULT:
         return effect_check_copy(build, f, value, function->parameter_count + (uint32_t)op->immediate);
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-    case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_PLACE_BORROW: case XR_XIR_VALUE_TAKE:
+    case XR_XIR_PLACE_BORROW: case XR_XIR_VALUE_TAKE:
         return effect_check_copy(build, f, value, op->args[0]);
     case XR_XIR_PLACE_TAKE: case XR_XIR_PLACE_READ: {
-        if (xr_xir_op_reads_constant(build->module->declarations, function, op)) break;
+        if (xr_xir_op_reads_constant(build->module->declarations, function, op) || xr_xir_op_reads_object(function, op)) break;
         uint32_t cell = effect_check_value(build, f, op->args[0]);
         if (cell == UINT32_MAX || !effect_check_alias(build, row.root, cell) ||
             !effect_check_alias(build, value, effect_check_contents(build, f, op->args[0]))) return false;

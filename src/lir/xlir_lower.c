@@ -281,6 +281,15 @@ static const XrXirInstruction *lower_place_definition(const XrXirFunction *f, ui
     if (value < f->parameter_count || value - f->parameter_count >= f->instruction_count) return NULL;
     return &f->instructions[value - f->parameter_count];
 }
+/* A reference that the object lends to the call that follows. */
+static bool lower_borrows_contents(const XrXirFunction *f, uint32_t value) {
+    const XrXirInstruction *borrow = lower_place_definition(f, value);
+    return borrow && borrow->op == XR_XIR_PLACE_BORROW && xr_xir_place_is_contents(f, borrow->args[0]);
+}
+/* A class whose one content the runtime keeps under a lock. */
+static bool lower_private_storage(const Lower *c, XrXirType type) {
+    return xir_native_nominal_identity(c->source->types, type, XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE);
+}
 /* What the binding or the Cell VALUE holds, or NEVER for any other value. A
  * field of an unfinished record has states and no storage of its own. */
 static XrXirType lower_binding_contents(const Lower *c, const XrXirFunction *f, uint32_t value) {
@@ -1177,7 +1186,6 @@ static bool lower_known(const XrXirInstruction *instruction) {
         case XR_XIR_CLEANUP_EXIT: case XR_XIR_CLEANUP_ABANDON: case XR_XIR_UNWIND: case XR_XIR_RELEASE:
             return true;
         case XR_XIR_STRUCT_NEW: case XR_XIR_STRUCT_GET:
-        case XR_XIR_PROTECTED_SLOT_NEW: case XR_XIR_PROTECTED_SLOT_READ: case XR_XIR_PROTECTED_SLOT_REF:
         case XR_XIR_CLASS_NEW: case XR_XIR_CLASS_GET:
         case XR_XIR_OBJECT_PLACE: case XR_XIR_FIELD_PLACE: case XR_XIR_PLACE_BORROW: case XR_XIR_CLASS_SET:
         case XR_XIR_FUNCTION_REF: case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_CALL_INDIRECT:
@@ -1862,8 +1870,8 @@ static void lower_local_use(const XrXirFunction *f, const XrXirInstruction *user
     uint32_t index = value - f->parameter_count;
     XrXirOp producer = f->instructions[index].op;
     bool direct;
-    if (producer == XR_XIR_CLASS_GET) direct = (lower_atomic_fetch_rmw(user) || user->op == XR_XIR_PROTECTED_SLOT_READ ||
-        user->op == XR_XIR_PROTECTED_SLOT_REF) && !ordinal;
+    if (producer == XR_XIR_CLASS_GET) direct = (lower_atomic_fetch_rmw(user) ||
+        (user->op == XR_XIR_OBJECT_PLACE && user->type != f->instructions[index].type)) && !ordinal;
     else return;
     uses[index] = direct && local && !uses[index] ? 1 : 2;
 }
@@ -1898,7 +1906,7 @@ static uint8_t *lower_local_uses(Lower *c, const XrXirFunction *f) {
             } else {
                 uint32_t count = op->op == XR_XIR_RETURN ? f->result != XR_XIR_UNIT : arity[op->op];
                 for (uint32_t a = 0; a < count; ++a) {
-                    bool local = (op->op == XR_XIR_PROTECTED_SLOT_READ || op->op == XR_XIR_PROTECTED_SLOT_REF) && i > block->first &&
+                    bool local = op->op == XR_XIR_OBJECT_PLACE && i > block->first &&
                         op->args[a] == f->parameter_count + i - 1;
                     lower_local_use(f, op, a, op->args[a], local, uses);
                 }
@@ -2605,6 +2613,11 @@ static bool lower_unit_cell_access(const Lower *c, const XrXirFunction *f, const
 }
 
 #include "xlir_lower_text_call.inc.c"
+/* The runtime keeps these payloads behind the private storage of a standard module. */
+static bool lower_private_payload(Lower *c, XrXirType storage, XrXirType payload) {
+    return (payload == XR_XIR_I64 || payload == XR_XIR_STRING || lower_array_element(c, payload) == XR_LIR_I64) &&
+        xr_lir_class_storage(c->module, lower_type(c, storage)) == XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
+}
 static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
     bool *unit_cells_checked) {
     if (op->op == XR_XIR_RELEASE) return true;
@@ -2615,18 +2628,13 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
     uint32_t buffer_receiver;
     if (lower_buffer_receiver_call(c, f, op, XR_NATIVE_VALUE_BYTE_VIEW, &buffer_receiver))
         return lower_buffer_bytes_admit(c, xr_xir_operand_type(f, buffer_receiver), op->type);
-    if (op->op == XR_XIR_PROTECTED_SLOT_REF)
-        return xr_xir_cell_element(c->source->types, op->type) == XR_XIR_I64 &&
-            xr_lir_class_storage(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))) ==
-                XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
-        bool create = op->op == XR_XIR_PROTECTED_SLOT_NEW;
-        XrXirType input = xr_xir_operand_type(f, op->args[0]);
-        XrXirType payload = create ? input : op->type;
-        return (payload == XR_XIR_I64 || payload == XR_XIR_STRING || lower_array_element(c, payload) == XR_LIR_I64) &&
-            xr_lir_class_storage(c->module, lower_type(c, create ? op->type : input)) ==
-                XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE;
-    }
+    if (op->op == XR_XIR_CLASS_NEW && lower_private_storage(c, op->type))
+        return lower_private_payload(c, op->type, xr_xir_operand_type(f, f->operands[op->args[0]]));
+    if (op->op == XR_XIR_OBJECT_PLACE && op->type != xr_xir_operand_type(f, op->args[0]))
+        return lower_private_payload(c, xr_xir_operand_type(f, op->args[0]), op->type);
+    if (xr_xir_op_reads_object(f, op)) return true;
+    if (op->op == XR_XIR_PLACE_BORROW && xr_xir_place_is_contents(f, op->args[0]))
+        return xr_xir_cell_element(c->source->types, op->type) == XR_XIR_I64;
     if (op->op == XR_XIR_STRING_RUNES) return lower_iterator_type(c, op->type) == XR_LIR_ITERATOR_RUNE;
     if (op->op == XR_XIR_GENERATOR_NEW || op->op == XR_XIR_GENERATOR_YIELD || lower_iterator_pull(op->op)) return lower_generator_admit(c, f, op);
     if (op->op == XR_XIR_CLASS_METHOD_REF) {
@@ -3586,7 +3594,7 @@ static bool lower_frame_bindings(LowerFunction *f) {
             if (!class_ref && carrier != XR_LIR_I64_CELL &&
                 !(value < f->value_count && lower_owned_cell(c, c->function, value))) continue;
             if (indirect && i && value == source->parameter_count + i - 1 &&
-                source->instructions[i - 1].op == XR_XIR_PROTECTED_SLOT_REF) continue;
+                lower_borrows_contents(source, value)) continue;
             if (call && lower_class_i64_projection(c, source, lower_place_definition(source, value), NULL))
                 continue;
             bool found = false;
@@ -4661,7 +4669,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         bool good = true;
         for (uint32_t n = 0; n < count && good; ++n)
             good = lower_value(f, aggregate_new ? f->source->operands[op->args[0] + n] : op->args[0], &arguments[n]);
-        XrLirInstruction value = {.op=class_new ? XR_LIR_CLASS_NEW : class_field ? XR_LIR_CLASS_FIELD :
+        XrLirInstruction value = {.op=class_new ? lower_private_storage(c, op->type) ? XR_LIR_PROTECTED_SLOT_NEW :
+            XR_LIR_CLASS_NEW : class_field ? XR_LIR_CLASS_FIELD :
             aggregate_new ? XR_LIR_RECORD_NEW : XR_LIR_RECORD_FIELD,
             .type=lower_type(c, op->type), .operands=arguments, .operand_count=count,
             .bits=aggregate_new ? 0 : (uint64_t)op->immediate, .source=lower_source(c)};
@@ -4681,15 +4690,6 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME ||
         op->op == XR_XIR_NULLABLE_IS_SOME || op->op == XR_XIR_NULLABLE_UNWRAP)
         return lower_nullable_instruction(f, b, i);
-    /* The immediate indirect invocation owns the entire loan. */
-    if (op->op == XR_XIR_PROTECTED_SLOT_REF) return true;
-    if (op->op == XR_XIR_PROTECTED_SLOT_NEW || op->op == XR_XIR_PROTECTED_SLOT_READ) {
-        XrLirValue input;
-        if (!lower_value(f, op->args[0], &input)) return false;
-        XrLirInstruction slot = {.op=op->op == XR_XIR_PROTECTED_SLOT_NEW ? XR_LIR_PROTECTED_SLOT_NEW : XR_LIR_PROTECTED_SLOT_READ,
-            .type=lower_type(c, op->type),.operands=&input,.operand_count=1,.source=lower_source(c)};
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &slot, &f->values[result]));
-    }
     if (op->op == XR_XIR_STRING_RUNES) {
         XrLirValue text = {0};
         if (!lower_value(f, op->args[0], &text)) return false;
@@ -5011,12 +5011,12 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
     }
     if (op->op == XR_XIR_CALL_INDIRECT && i > f->source->blocks[b].first && op->args[1] == 1 &&
         f->source->operands[op->args[0]] == f->source->parameter_count + i - 1 &&
-        op[-1].op == XR_XIR_PROTECTED_SLOT_REF) {
+        lower_borrows_contents(f->source, f->source->operands[op->args[0]])) {
         if (op->type != XR_XIR_I64 && op->type != XR_XIR_BOOL)
             return lower_unsupported(c, "protected scalar write callback result");
         XrLirValue operands[2];
         if (!lower_value(f, (uint32_t)op->immediate, &operands[0]) ||
-            !lower_value(f, op[-1].args[0], &operands[1])) return false;
+            !lower_value(f, lower_place_definition(f->source, op[-1].args[0])->args[0], &operands[1])) return false;
         XrLirInstruction call = {.op=XR_LIR_PROTECTED_I64_CALL, .type=lower_type(c, op->type),
             .operands=operands, .operand_count=2, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,

@@ -197,8 +197,9 @@ static XrXirStatus class_cycle_leaf_slots(const XrXirModule *module, XrCompileRe
             XrXirStatus status = xir_receive_step(control, steps);
             if (status != XR_XIR_OK) return status;
             const XrXirInstruction *op = &body->instructions[i];
-            if (op->op != XR_XIR_PROTECTED_SLOT_NEW) continue;
-            XrXirType payload = xr_xir_operand_type(body, op->args[0]);
+            if (op->op != XR_XIR_CLASS_NEW || !xir_native_nominal_identity(module->types, op->type,
+                XR_NATIVE_DECLARATION_PROTECTED_SLOT_STORAGE)) continue;
+            XrXirType payload = xr_xir_operand_type(body, body->operands[op->args[0]]);
             if (payload != XR_XIR_I64 && payload != XR_XIR_STRING &&
                 xr_xir_array_element(module->types, payload) != XR_XIR_I64) return XR_XIR_OK;
             found = true;

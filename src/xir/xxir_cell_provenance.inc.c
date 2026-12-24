@@ -614,6 +614,15 @@ static bool cell_proof_project_root(CellProofBuild *build,uint32_t f,uint32_t va
     }
 }
 
+/* What an object without fields keeps is no path to one of its fields. */
+static bool cell_proof_contents(CellProofBuild *build,uint32_t f,uint32_t value) {
+    uint32_t parameters=build->proof->functions[f].parameters;
+    if (value<parameters || value>=build->proof->functions[f].count) return false;
+    XrXirInstruction operation={0};const XrXirInstruction *op=cell_proof_instruction(build,f,value-parameters,&operation);
+    return op && op->op==XR_XIR_OBJECT_PLACE && op->args[0]<build->proof->functions[f].count &&
+        op->type!=cell_proof_type(build,f,op->args[0]);
+}
+
 /* The existing uses byte records exact projected OBJECT_PLACE membership.
  * Bit8 cannot overlap parameter capture/scoped uses1/2. */
 static bool cell_proof_class_collect(CellProofBuild *build) {
@@ -625,7 +634,7 @@ static bool cell_proof_class_collect(CellProofBuild *build) {
             if (!((build)->status == XR_XIR_OK)) return false;
             XrXirInstruction operation={0};const XrXirInstruction *op=cell_proof_instruction(build,f,i,&operation);
             if (!op) return false;
-            if (op->op!=XR_XIR_PLACE_BORROW) continue;
+            if (op->op!=XR_XIR_PLACE_BORROW || cell_proof_contents(build,f,op->args[0])) continue;
             uint32_t root=0;
             if (!cell_proof_project_root(build,f,op->args[0],&root)) return false;
             if (root<function->parameter_count) continue;
@@ -737,13 +746,14 @@ static bool cell_proof_edge_row(CellProofBuild *build,uint32_t f,uint32_t i,
     uint32_t begin=proof->functions[f].begin;
     uint32_t result = begin+function->parameter_count+i;
     bool cell = cell_proof_tracking(proof,f,function->parameter_count+i) == 1;
-    if (op->op == XR_XIR_PLACE_BORROW && !cell_proof_project_identity(build,f,op->args[0])) return false;
+    bool contents = op->op == XR_XIR_PLACE_BORROW && cell_proof_contents(build,f,op->args[0]);
+    if (op->op == XR_XIR_PLACE_BORROW && !contents && !cell_proof_project_identity(build,f,op->args[0])) return false;
     if (cell && (op->op == XR_XIR_LOCAL_NEW || op->op == XR_XIR_LOCAL_UNINIT)) {
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_OWNED)) return false;
     } else if (cell && op->op == XR_XIR_PLACE_BORROW && cell_proof_binding(build,f,op->args[0])) {
         /* The reference is the binding under another name. */
         if (!cell_proof_edge(build,begin+op->args[0],result,true)) return false;
-    } else if (cell && op->op == XR_XIR_PROTECTED_SLOT_REF) {
+    } else if (cell && contents) {
         if (!cell_proof_seed(build, result, XR_XIR_CELL_ORIGIN_SCOPED)) return false;
     } else if (cell && op->op == XR_XIR_PLACE_BORROW) {
         if (!cell_proof_seed(build,result,XR_XIR_CELL_ORIGIN_SCOPED) ||

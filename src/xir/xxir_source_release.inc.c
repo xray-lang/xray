@@ -162,6 +162,13 @@ static bool source_release_reads_place(XrXirOp op) {
     }
 }
 
+/* The value stays what it is while its place is not written. Another task can
+ * write what an object without fields keeps. */
+static bool source_release_shares(const SourceReleases *r, const XrXirInstruction *op) {
+    return source_release_reads_place(op->op) && (op->op != XR_XIR_PLACE_READ ||
+        source_recipe_place_kind(r->ctx, op->args[0]) != XR_XIR_PLACE_OBJECT);
+}
+
 /* Neither writes a place nor runs code that could. */
 static bool source_release_writes_nothing(XrXirOp op) {
     if (source_release_reads_place(op) || (xr_xir_place_op_kind(op) != XR_XIR_PLACE_NONE && op != XR_XIR_LOCAL_NEW)) return true;
@@ -379,7 +386,7 @@ static bool source_release_inventory(SourceReleases *r) {
             /* A handler gives the error up as soon as it is done with it. */
             bool caught = (op->type == XR_XIR_ERROR && !cell) || op->op == XR_XIR_ERROR_NARROW;
             source_release_add(r, (SourceOwner) {.id = id, .block = b, .since = i, .cell = cell || empty, .empty = empty,
-                .end = empty || caught ? 0 : body->recipes[i].lexical_statement, .shared = source_release_reads_place(op->op),
+                .end = empty || caught ? 0 : body->recipes[i].lexical_statement, .shared = source_release_shares(r, op),
                 .reader = source_release_views(r, op->type)}, kind);
         }
     }

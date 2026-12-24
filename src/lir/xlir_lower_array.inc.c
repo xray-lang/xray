@@ -90,8 +90,18 @@ static bool lower_class_field_instruction(LowerFunction *f, uint32_t b, uint32_t
     const XrXirInstruction *op = &f->source->instructions[i];
     *handled = true;
     if (op->op == XR_XIR_OBJECT_PLACE || op->op == XR_XIR_FIELD_PLACE) return true;
+    /* The call that follows takes the whole loan. */
     if (op->op == XR_XIR_PLACE_BORROW)
-        return xr_xir_op_borrows_binding(f->source, op) || lower_class_i64_projection(c, f->source, op, NULL) != NULL;
+        return xr_xir_op_borrows_binding(f->source, op) || xr_xir_place_is_contents(f->source, op->args[0]) ||
+            lower_class_i64_projection(c, f->source, op, NULL) != NULL;
+    if (xr_xir_op_reads_object(f->source, op)) {
+        XrLirValue object;
+        if (!lower_value(f, lower_place_definition(f->source, op->args[0])->args[0], &object)) return false;
+        XrLirInstruction read = {.op=XR_LIR_PROTECTED_SLOT_READ, .type=lower_type(c, op->type),
+            .operands=&object, .operand_count=1, .source=lower_source(c)};
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &read,
+            &f->values[f->source->parameter_count + i]));
+    }
     if (op->op == XR_XIR_ARRAY_SET) {
         if (!xr_xir_operand_table_range_valid(f->source, op)) {
             lower_error(c, XR_LIR_VERIFY_ERROR, "invalid Checked Array indexed assignment operands");

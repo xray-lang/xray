@@ -273,8 +273,7 @@ static bool source_constructor_invoke(SourceContext *ctx, SourceNode *node,
         XrXirStatus status = xr_xir_compile_type_constraints(&ctx->compile, &module, ctx->function, initial.type,
             (XrXirConstraint){.markers=XR_XIR_CONSTRAINT_SENDABLE});
         if (status != XR_XIR_OK) return source_fail(ctx, node, status, "protected slot payload must be Sendable");
-        return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PROTECTED_SLOT_NEW,.type=type,
-                .args={initial.id,0}}, value) &&
+        return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_CLASS_NEW,.type=type}, &initial, 1, value) &&
             source_query_reference(ctx, call->reference, binding, target, XR_XIR_SOURCE_CALL);
     }
     uint32_t index = source_hir_nominal_defaults(ctx,nominal.nominal.declaration).constructor;

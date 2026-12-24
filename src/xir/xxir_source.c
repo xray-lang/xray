@@ -1922,8 +1922,11 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "private slot snapshot requires its payload type");
                 XrXirType payload;
                 if (!source_type(ctx, call.type_args[0], &payload)) return false;
-                return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PROTECTED_SLOT_READ,.type=payload,
-                        .args={receiver.id,0}}, value) &&
+                SourceValue contents;
+                return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_OBJECT_PLACE,.type=payload,
+                        .args={receiver.id,0}}, &contents) &&
+                    source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=payload,
+                        .args={contents.id,0}}, value) &&
                     source_query_target_token_reference(ctx, callee, owner->declaration, XR_XIR_SOURCE_CALL);
             }
             if (xr_xir_type_is_thread(&ctx->types,receiver.type))
