@@ -14,6 +14,15 @@
 #define XXIR_CLASS_METHOD_INTERNAL_H
 #include "xxir.h"
 
+/* A call names its method in the instruction in front of it. That reference
+ * makes no value and borrows its receiver. Any other CLASS_METHOD_REF is a
+ * function value that keeps its receiver, and VALUE is its result. */
+static inline bool xir_class_method_called(const XrXirInstruction *reference,
+    const XrXirInstruction *next, uint32_t value) {
+    return reference->op == XR_XIR_CLASS_METHOD_REF &&
+        (next->op == XR_XIR_CALL_INDIRECT || next->op == XR_XIR_INVOKE_INDIRECT) && next->immediate == (int64_t)value;
+}
+
 typedef struct XirClassMethodTarget {
     uint32_t function;
     XrXirType receiver_type;
