@@ -1,4 +1,4 @@
 {
   "line": 3,
-  "message": "E0398: parameter 'callback' cannot escape through field or collection storage. Declare 'callback: escaping fn(...)'"
+  "message": "E0398: parameter 'callback' cannot escape through a generic or stored value parameter. Declare 'callback: escaping fn(...)'"
 }

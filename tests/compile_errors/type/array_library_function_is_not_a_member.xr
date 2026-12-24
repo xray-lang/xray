@@ -1,0 +1,4 @@
+fn bad() {
+    var values = [1, 2]
+    values.checkRange(0, 1)
+}

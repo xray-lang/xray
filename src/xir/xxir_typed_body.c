@@ -84,7 +84,6 @@ typedef struct HirBodySignature {
     bool binding_open, binding_sealed, named_seen;
     uint32_t default_type_count, default_owner, default_parameter_offset;
     uint32_t native_member,native_owner;
-    bool native_variadic;
     unsigned char *accesses;
     unsigned char *native_optional;
     XrXirTypedScopeArgument group;

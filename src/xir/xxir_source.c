@@ -1579,11 +1579,6 @@ static bool source_unsafe_value(SourceContext *,SourceNode *,uint32_t);
 #include "xxir_source_indirect_call.inc.c"
 #include "xxir_source_native_read_arguments.inc.c"
 static bool source_value_place(SourceContext *ctx, SourceNode *node, SourceValue *place);
-typedef enum SourceArrayRecipe {
-    SOURCE_ARRAY_NONE, SOURCE_ARRAY_CLEAR, SOURCE_ARRAY_REVERSE, SOURCE_ARRAY_UNSHIFT,
-    SOURCE_ARRAY_RESIZE, SOURCE_ARRAY_FILL,
-    SOURCE_ARRAY_CONCAT, SOURCE_ARRAY_SORT
-} SourceArrayRecipe;
 /* A guarded recipe region rejoins the actual current CFG. */
 typedef struct SourceGuard { uint32_t branch, jump; bool jumped, when_false; } SourceGuard;
 static bool source_guard_open(SourceContext *ctx,SourceValue condition,bool when_false,SourceGuard *guard);
@@ -1596,9 +1591,6 @@ typedef struct SourceCounter {
 } SourceCounter;
 static bool source_counter_open(SourceContext *, SourceValue, SourceValue, bool, SourceCounter *);
 static bool source_counter_close(SourceContext *, SourceCounter *);
-static SourceArrayRecipe source_array_recipe(XrNativeOperation operation);
-static bool source_array_recipe_call(SourceContext *ctx, SourceNode *node, SourceArrayRecipe recipe,
-    const SourceValue *evaluated, SourceValue *value);
 static bool source_range_is(SourceContext *ctx,XrXirType type);
 static bool source_range_length(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceValue *value);
 static bool source_range_index(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceNode *index,SourceValue *value);
@@ -4066,7 +4058,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     return source_type_arguments(ctx, node, types, count, &op) && source_recipe_group(ctx, op, captures, scan.count, value)&&
         source_hir_function_reference(ctx,node,factory,*value);
 }
-#include "xxir_source_array_recipes.inc.c"
+#include "xxir_source_array_spread.inc.c"
 #include "xxir_source_pattern_array_tail.inc.c"
 #include "xxir_source_string_value.inc.c"
 #include "xxir_source_string_runes.inc.c"

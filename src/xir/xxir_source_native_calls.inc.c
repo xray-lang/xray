@@ -11,16 +11,6 @@ typedef struct SourceNativeCallShape {
     const XrXirType *parameters;
     uint32_t count;
 } SourceNativeCallShape;
-static bool source_native_call_shape(SourceContext *ctx,SourceNativeCallShape *shape,
-    XrXirType receiver,const XrXirType *parameters,uint32_t count) {
-    if (!ctx->call_observations) {
-        *shape=(SourceNativeCallShape){0};
-        return true;
-    }
-    XrXirType *owned=count?source_alloc(ctx,count,sizeof(*owned)):NULL;
-    if(count&&(!owned||!source_copy_bytes(ctx,NULL,owned,parameters,count*sizeof(*owned))))return false;
-    *shape=(SourceNativeCallShape){receiver,owned,count};return true;
-}
 static bool source_array_call_signature(SourceContext *ctx,SourceNode *node,
     const SourceNativeCallShape *shape,XrXirType result) {
     if (!ctx->call_observations) return true;

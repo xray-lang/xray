@@ -92,30 +92,3 @@ static bool source_native_read_signature(SourceContext *ctx,SourceNode *node,XrX
     observed->argument_formals=display->argument_formals;observed->argument_count=display->argument_count;
     observed->argument_binding_known=display->argument_binding_known;return true;
 }
-typedef struct SourceNativeVariadicReadInput {
-    XrXirType parameter;
-    uint32_t native_owner;
-    SourceValue **values;
-    uint32_t *supplied;
-    const char *diagnostic;
-} SourceNativeVariadicReadInput;
-static bool source_native_variadic_read_arguments(SourceContext *ctx,SourceNode *node,const SourceNativeVariadicReadInput *input) {
-    if(!input)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native variadic READ input is missing");
-    XrXirType parameter=input->parameter;SourceValue **values=input->values;
-    uint32_t *supplied=input->supplied;const char *diagnostic=input->diagnostic;
-    if (!values || !supplied)
-        return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"native variadic READ parameter is inconsistent");
-    SourceCallSyntax syntax;
-    if (!source_call_syntax(ctx,node,&syntax)) return false;
-    if (syntax.type_arg_count) return source_fail(ctx,node,XR_XIR_BAD_TYPE,diagnostic);
-    SourceCallPlan plan={.family=SOURCE_CALL_VARIADIC_READ,.prefix={0},.substitution={0},.function_parameters=&parameter,.requirement_parameters=NULL,.values=NULL,.parameter_offset=0,.value_offset=0,.parameter_kinds=NULL,.argument_contexts=NULL};
-    if(!source_native_read_declaration(ctx,node,input->native_owner,&plan))return false;
-    if (!source_call_expand(ctx,node,&syntax,&plan,65536)) return false;
-    uint32_t count=(uint32_t)syntax.arg_count;
-    plan.values=count ? source_recipe_storage(ctx,count,sizeof(*plan.values)) : NULL;
-    if (count && !plan.values) return false;
-    if (!source_call_plan_arguments(ctx,node,&plan,&syntax,NULL)) return false;
-    if(!source_hir_call_commit(ctx,node,&plan,plan.values,count,count)||!source_hir_call_native_finish(ctx,plan.signature))return false;
-    *values=plan.values;*supplied=count;
-    return true;
-}

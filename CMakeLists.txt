@@ -912,6 +912,7 @@ if("${CMAKE_CURRENT_SOURCE_DIR}/stdlib/cluster/cluster.xr" IN_LIST XRAY_STDLIB_S
 endif()
 list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/array.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/array_order.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/array_text.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/bool.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/f64.xr"
@@ -3203,7 +3204,7 @@ if(BUILD_TESTS)
         NAME aot_standalone_suite
         COMMAND ${CMAKE_COMMAND} -E env
                 XRAY_AOT_TOMBSTONE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/TOMBSTONES.tsv
-                XRAY_AOT_TOMBSTONE_MAX=114
+                XRAY_AOT_TOMBSTONE_MAX=110
                 ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_tests.py
                 $<TARGET_FILE:xray>

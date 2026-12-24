@@ -1,4 +1,4 @@
-// @native-type id=1 library=prelude/array.xr,prelude/array_text.xr
+// @native-type id=1 library=prelude/array.xr,prelude/array_order.xr,prelude/array_text.xr
 struct Array<T> {
     @native("array_with_capacity", builtin)
     static withCapacity(capacity: i64) -> Array<T>
@@ -18,22 +18,12 @@ struct Array<T> {
     // a range that lies inside the array.
     @native("array_cut", builtin)
     private ref cut(start: i64, count: i64)
-    @native("array_unshift", builtin)
-    ref unshift(value: T)
-    @native("array_clear", builtin)
-    ref clear()
+    // Stops the program unless `start..end` lies inside the array. Only the
+    // library calls it.
+    @native("array_check_range", builtin)
+    private checkRange(start: i64, end: i64)
     @native("array_reserve", builtin)
     ref reserve(capacity: i64) -> Array<T>
-    @native("array_resize", builtin)
-    ref resize(length: i64, fill: T) -> Array<T>
-    @native("array_concat", builtin)
-    concat(...arrays: Array<T>) -> Array<T>
-    @native("array_reverse", builtin)
-    ref reverse() -> Array<T>
-    @native("array_sort", builtin)
-    ref sort(compareFn?: fn(a: T, b: T) -> i64) -> Array<T>
-    @native("array_fill", builtin)
-    ref fill(value: T, start?: i64, end?: i64) -> Array<T>
     // Byte bulk operations require an exact Array<u8> receiver.
     @native("array_byte_append", builtin)
     ref appendFrom(src: Slice<u8>) -> Array<u8>
