@@ -1,0 +1,91 @@
+// anchor: suspending-value-every-result
+// A function value that waits returns text, an enum, a nullable struct or a
+// collection as well as a number. One type takes functions that wait and
+// functions that do not, and a dropped result releases what it holds.
+import time
+
+enum Step { Many { items: Array<string> }, Say { text: string, times: i64 }, Stop }
+struct Point {
+    x: i64
+    y: f64
+}
+var calls = 0
+
+fn slow(tag: string) -> fn(i64) -> string {
+    return fn(n: i64) -> string {
+        time.sleep(1)
+        calls += 1
+        return "${tag}${n}"
+    }
+}
+fn quick(tag: string) -> fn(i64) -> string { return fn(n: i64) -> string { return "${tag}!${n}" } }
+fn pick(n: i64) -> fn(i64) -> string { return n % 2 == 0 ? slow("s") : quick("q") }
+
+fn wait(p: Point) -> fn(i64) -> Step {
+    return fn(n: i64) -> Step {
+        if (n > 1) { time.sleep(1) }
+        if (n == 3) { return Step.Stop }
+        if (n == 4) { return Step.Many{items: ["m", "k"]} }
+        return Step.Say{text: "w${n}", times: p.x + n}
+    }
+}
+fn show(s: Step) -> string {
+    return match (s) {
+        Step.Many{items} => "${items[1]}${len(items)}",
+        Step.Say{text, times} => "${text}*${times}",
+        Step.Stop => "stop"
+    }
+}
+fn point(f: f64) -> fn(i64) -> Point? {
+    return fn(n: i64) -> Point? {
+        time.sleep(1)
+        return n == 0 ? null : Point{x: n, y: f}
+    }
+}
+fn flags(k: i64) -> fn(i64) -> Array<bool> {
+    return fn(n: i64) -> Array<bool> {
+        time.sleep(1)
+        return [n > k, n < k]
+    }
+}
+fn sizes(xs: Array<i64>) -> fn(string) -> Map<string, i64> {
+    return fn(k: string) -> Map<string, i64> {
+        time.sleep(1)
+        return {k: len(xs)}
+    }
+}
+fn eat(f: fn(xs: move Array<i64>) -> string, n: i64) -> string { return f([n, n + 1]) }
+
+fn run(k: i64) -> string {
+    var out = ""
+    for (i in 0..4) { out += pick(i + k)(i) + " " }
+    const w = wait(Point{x: 10, y: 0.5})
+    for (i in 1..5) { out += show(w(i)) + " " }
+    w(2)
+    w(4)
+    const p = point(2.5)
+    out += "${p(0) == null} "
+    out += "${p(k + 1)?.x ?? -1} "
+    out += "${flags(1)(k)}"
+    return out
+}
+
+fn main() {
+    print(run(0))
+    print(run(1))
+    print(run(3))
+    print(calls)
+    print(sizes([1, 2, 3])("n")["n"])
+    sizes([4])("dropped")
+    print(eat(fn(xs: move Array<i64>) -> string {
+        time.sleep(1)
+        return "${len(xs)} ${xs[1]}"
+    }, 4))
+    print(eat(fn(xs: move Array<i64>) -> string { return "${len(xs)} ${xs[0]}" }, 7))
+    const t = go fn(x: i64) -> string {
+        time.sleep(1)
+        return "go${x}"
+    }(1)
+    print(await t)
+}
+main()
