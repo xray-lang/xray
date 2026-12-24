@@ -71,7 +71,7 @@ static void lookup_boundaries(void) {
     CHECK(!xr_native_declaration_member(array,NULL) && !xr_native_declaration_validate(NULL));
     XrNativeTypeDeclaration mutation=*array;mutation.members=NULL;
     CHECK(!xr_native_declaration_member(&mutation,"get") && !xr_native_declaration_validate(&mutation));
-    mutation=*array;mutation.member_count=65;
+    mutation=*array;++mutation.member_count;
     CHECK(!xr_native_declaration_member(&mutation,"get") && !xr_native_declaration_validate(&mutation));
 }
 static void complete_lookup_boundaries(void) {
