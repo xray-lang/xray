@@ -78,12 +78,15 @@ static void c_sum_publish(LirC *c, const XrLirInstructionView *v) {
             for (size_t leaf = 0; leaf < operand->owner_count && c_request_poll(c); ++leaf) {
                 /* A leaf inside an absent Optional is NULL and owns nothing to
                  * take; every other leaf must hold the owner it moves. */
-                if (shape && leaf < shape->owned_count && c_leaf_optional(c, shape, shape->owned_offsets[leaf], 0)) {
-                    c_text(c, "      if (*(XrtManagedHeader * const *)((const unsigned char *)&(");
+                const bool optional = shape && leaf < shape->owned_count &&
+                    c_leaf_optional(c, shape, shape->owned_offsets[leaf], 0);
+                c_text(c, "      ");
+                if (optional) {
+                    c_text(c, "if (*(XrtManagedHeader * const *)((const unsigned char *)&(");
                     c_value(c, v->operands[f]);
-                    c_format(c, ") + %zu))\n", shape->owned_offsets[leaf]);
+                    c_format(c, ") + %zu)) ", shape->owned_offsets[leaf]);
                 }
-                c_text(c, "        *"); c_frame_owner(c, operand->first_owner + leaf); c_text(c, " = NULL;\n");
+                c_text(c, "*"); c_frame_owner(c, operand->first_owner + leaf); c_text(c, " = NULL;\n");
             }
         } else {
             c_error(c, XR_LIR_C_INVALID_LIR, "sum payload moved an owner without its own home"); return;
