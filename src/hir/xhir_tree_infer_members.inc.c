@@ -562,7 +562,7 @@ static XrHirTypeId infer_call(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         return type;
     const XrHirCall call = HIR_ROWS(CALLS, XrHirCall)[row.data - 1];
     for (uint32_t a = 0; a + 1 < row.count; ++a)
-        if (HIR_ROWS(ARGUMENTS, XrHirArgument)[call.first_argument + a].access == XR_CALL_ARG_REF)
+        if (xr_call_arg_access_lends(HIR_ROWS(ARGUMENTS, XrHirArgument)[call.first_argument + a].access))
             forget(t, lent_name(t, child_of(t, node, a + 1)));
     if (t->started == node)
         return type;

@@ -1,0 +1,107 @@
+// JSON.set and JSON.remove edit the value where it is: in a variable, a field,
+// an element, a module or an object that a call returns. Copies keep what they had.
+struct Document {
+    body: JSON.Value
+    extra: JSON.Object
+    count: i64
+}
+class Node {
+    document: Document
+    raw: JSON.Object
+    init(document: Document, raw: JSON.Object) {
+        this.document = document
+        this.raw = raw
+    }
+    mark(name: string) {
+        try! JSON.set(this.raw, [name], true)
+        try! JSON.set(this.document.extra, [name, "in"], 1, true)
+        try! JSON.set(this.document.body, ["list", 1], name)
+    }
+}
+fn text(value: JSON.Value) -> string { return try! JSON.stringify(value) }
+fn objectText(value: JSON.Object) -> string { return try! JSON.stringify(value) }
+fn parse(source: string) -> JSON.Value { return try! JSON.parseValue(source) }
+
+fn values() -> () {
+    var value = parse("[1,{\"k\":[1,2,3]},null]")
+    const before = value
+    try! JSON.set(value, [1, "k", 1], "two")
+    print(try! JSON.remove(value, [1, "k", 0]), try! JSON.remove(value, [9]), try! JSON.remove(value, [2]))
+    print(text(value), text(before))
+    const whole = value
+    try! JSON.set(value, [0], whole)
+    print(text(value))
+    try! JSON.set(value: "last", path: [0], root: value)
+    print(text(value))
+}
+
+fn fields() -> () {
+    var document = Document{body: parse("{\"list\":[1,2]}"), extra: {}, count: 3}
+    const before = document
+    try! JSON.set(document.body, ["list", 0], document.count)
+    try! JSON.set(document.extra, ["p", "q", "r"], "deep", true)
+    print(text(document.body), objectText(document.extra))
+    print(text(before.body), objectText(before.extra))
+    const node = Node(document, {"o": parse("{\"p\":null}")})
+    node.mark("one")
+    node.mark("two")
+    print(try! JSON.remove(node.raw, ["o", "p"]), try! JSON.remove(node.raw, ["o", "p"]))
+    print(objectText(node.raw), objectText(node.document.extra), objectText(document.extra))
+    print(text(node.document.body), text(document.body))
+}
+
+fn errors() -> () {
+    var object: JSON.Object = {"x": 1}
+    var list = [parse("[]"), parse("{\"q\":1}")]
+    for (i in 0..len(list)) {
+        try {
+            JSON.set(list[i], ["q"], i)
+        } catch (e: JSON.PathError) {
+            print("no", i, e == JSON.PathError.TypeMismatch)
+        }
+    }
+    print(text(list[0]), text(list[1]))
+    try {
+        JSON.set(object, ["a", "b"], 1)
+    } catch (e: JSON.PathError) { print(e == JSON.PathError.NotFound) }
+    try {
+        JSON.set(object, [0], 1)
+    } catch (e: JSON.PathError) { print(e == JSON.PathError.TypeMismatch) }
+    try {
+        JSON.set(object, [], 1)
+    } catch (e: JSON.PathError) { print(e == JSON.PathError.NotFound) }
+    try {
+        print(JSON.remove(object, ["x", "y"]))
+    } catch (e: JSON.PathError) { print(e == JSON.PathError.TypeMismatch) }
+    print(objectText(object))
+}
+
+var rows: Array<JSON.Value> = [parse("1"), parse("{\"a\":2}")]
+var moduleObject: JSON.Object = {"x": 1}
+fn selected() -> i64 {
+    print("index")
+    return 1
+}
+fn path() -> JSON.Path {
+    print("path")
+    return ["a"]
+}
+fn number(value: i64) -> i64 {
+    print("value")
+    return value
+}
+fn of(node: Node) -> Node {
+    print("object")
+    return node
+}
+
+values()
+fields()
+errors()
+try! JSON.set(rows[selected()], path(), number(5))
+print(try! JSON.stringify(rows))
+try! JSON.set(moduleObject, ["o", "p"], 2, true)
+print(try! JSON.remove(moduleObject, ["x"]), objectText(moduleObject))
+const node = Node(Document{body: null, extra: {}, count: 0}, {})
+try! JSON.set(of(node).raw, ["here"], 1)
+print(objectText(node.raw))

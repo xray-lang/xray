@@ -368,13 +368,13 @@ def run_json_public_controls(args, work):
     work.mkdir()
     cases = {
         "readonly": (b'const root: JSON.Object = {"a": 1}\ntry! JSON.set(root, ["a"], 2)\n',
-                     b"JSON path editing requires a mutable root binding"),
+                     b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
         "readonly-index": (b'const root: JSON.Object = {"entry": JSON.value<JSON.Object>({"x": 1})}\n'
                            b'try! JSON.set(root["entry"], ["x"], 2)\n',
-                           b"E0353: only a `var`, or a field or element of one, can be changed here"),
+                           b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
         "readonly-array-index": (b'const roots: Array<JSON.Value> = [JSON.value<JSON.Object>({"x": 1})]\n'
                                  b'try! JSON.set(roots[0], ["x"], 2)\n',
-                                 b"E0353: only a `var`, or a field or element of one, can be changed here"),
+                                 b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
         "readonly-class-field": (b'class Box { const root: JSON.Value; init(root: JSON.Value) { this.root = root } }\n'
                                  b'const box = Box(JSON.value(1))\ntry! JSON.set(box.root, ["x"], 2)\n',
                                  b"E0377: field access is not permitted"),
@@ -384,13 +384,13 @@ def run_json_public_controls(args, work):
         "readonly-struct-binding": (b'struct Box { root: JSON.Object }\n'
                                     b'const root: JSON.Object = {"x": 1}\nconst box = Box{root: root}\n'
                                     b'try! JSON.remove(box.root, ["x"])\n',
-                                    b"E0353: only a `var`, or a field or element of one, can be changed here"),
+                                    b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
         "readonly-struct-field": (b'struct Box { const root: JSON.Object }\n'
                                   b'const root: JSON.Object = {"x": 1}\nvar box = Box{root: root}\n'
                                   b'try! JSON.set(box.root, ["x"], 2)\n',
                                   b"E0377: field access is not permitted"),
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
-                      b"JSON path editing requires a mutable root binding"),
+                      b"E0356: this call edits its argument, which must name a variable, a field or an element"),
         "decode-rune": (b'const value = JSON.decode<rune>(JSON.value("A"))\n',
                         RUNE),
         "decode-explicit-init": (b'struct R { x: i64; init(x: i64) { this.x = x + 10 } }\n'

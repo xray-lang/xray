@@ -1,0 +1,4 @@
+fn bad() {
+    const document: JSON.Object = {"a": 1}
+    try! JSON.set(document, ["a"], 2)
+}

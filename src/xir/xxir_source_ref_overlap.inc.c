@@ -102,7 +102,7 @@ static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, S
     SourceRefPath first, second;
     if (!source_ref_path(ctx,earlier,&first) || !source_ref_path(ctx,later,&second)) return false;
     SourceNode *site = source_ref_root_syntax(ctx,later);
-    if (!site) return source_fail(ctx,later,XR_XIR_BAD_TYPE,"E0356: a ref argument must name a variable, a field or an element");
+    if (!site) site = later;
     if (first.root && first.root == second.root) {
         SourceRefOverlap overlap = source_ref_paths_from(ctx,&first,0,&second,0);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;

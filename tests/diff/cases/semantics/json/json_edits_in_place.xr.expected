@@ -1,0 +1,23 @@
+true false true
+[1,{"k":["two",3]}] [1,{"k":[1,2,3]},null]
+[[1,{"k":["two",3]}],{"k":["two",3]}]
+["last",{"k":["two",3]}]
+{"list":[3,2]} {"p":{"q":{"r":"deep"}}}
+{"list":[1,2]} {}
+true false
+{"o":{},"one":true,"two":true} {"p":{"q":{"r":"deep"}},"one":{"in":1},"two":{"in":1}} {"p":{"q":{"r":"deep"}}}
+{"list":[3,"two"]} {"list":[3,2]}
+no 0 true
+[] {"q":1}
+true
+true
+true
+true
+{"x":1}
+index
+path
+value
+[1,{"a":5}]
+true {"o":{"p":2}}
+object
+{"here":1}

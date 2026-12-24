@@ -14,7 +14,7 @@ enum {
     HIR_JSON_GENERIC = 1,     /* the call says which type it is for */
     HIR_JSON_ENCODES = 2,     /* a literal to encode holds JSON values */
     HIR_JSON_FOLLOWS = 4,     /* a path starts at an object as well as at a value */
-    HIR_JSON_EDITS = 8,       /* the call writes the new value to where the old one is */
+    HIR_JSON_EDITS = 8,       /* the function edits the root where it is */
     HIR_JSON_KEEPS_REST = 16, /* it needs the names that a type takes */
 };
 
@@ -101,6 +101,25 @@ static XrHirId first_argument(HirTyper *t, XrHirId node, const char *name) {
     return 0;
 }
 
+/* An edit takes a reference to its root, which no caller has to write. */
+static void lend_json_root(HirTyper *t, XrHirId node) {
+    const XrHirId callee = child_of(t, node, 0);
+    const XrHirMemberName *name = member_row(t, callee);
+    const XrHirDefId space = name && node_at(t, callee)->count ? named_builtin(t, child_of(t, callee, 0)) : 0;
+    const struct HirJsonMember *member = space && names(t, def_at(t, space)->name, "JSON") ?
+        json_member(t, name->name) : NULL;
+    if (!member || !(member->flags & HIR_JSON_EDITS))
+        return;
+    const uint32_t first = HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1].first_argument;
+    const XrHirId root = first_argument(t, node, "root");
+    for (uint32_t a = 0; root && a + 1 < node_at(t, node)->count; ++a) {
+        XrHirArgument *argument = &HIR_ROWS(ARGUMENTS, XrHirArgument)[first + a];
+        if (child_of(t, node, a + 1) == root && node_at(t, root)->kind != XR_HIR_NODE_SPREAD &&
+            argument->access == XR_CALL_ARG_PLAIN)
+            argument->access = XR_CALL_ARG_LENT;
+    }
+}
+
 static XrHirTypeId call_json(HirTyper *t, XrHirId node, XrHirTextId name, XrHirTypeId wanted) {
     const struct HirJsonMember *member = json_member(t, name);
     if (member && member->reads != XR_HIR_LIBRARY_COUNT)
@@ -118,11 +137,13 @@ static XrHirTypeId call_json(HirTyper *t, XrHirId node, XrHirTextId name, XrHirT
     if (place != HIR_FREE && !HIR_ROWS(CALLS, XrHirCall)[node_at(t, node)->data - 1].arguments)
         binder.with[0] = place;
     const XrHirId outer = t->path_root;
-    t->path_root = member->flags & HIR_JSON_FOLLOWS ? first_argument(t, node, "root") : 0;
-    XrHirTypeId result = call_declared(t, node, found, &binder, wanted);
+    const XrHirId root = member->flags & HIR_JSON_FOLLOWS ? first_argument(t, node, "root") : 0;
+    t->path_root = root;
+    const XrHirTypeId result = call_declared(t, node, found, &binder, wanted);
     t->path_root = outer;
-    /* The function gives the new value, and the call writes it. */
-    if (member->flags & HIR_JSON_EDITS)
-        result = scalar(names(t, name, "remove") ? XR_XIR_BOOL : XR_XIR_UNIT);
+    /* An object that stands in a place of its own type has its own editor. */
+    if (member->flags & HIR_JSON_EDITS && root && node_at(t, root)->type == json_object(t))
+        member_row(t, child_of(t, node, 0))->target = library_file(t, member->file,
+            names(t, name, "remove") ? "jsonRemoveObjectPath" : "jsonSetObjectPath");
     return result;
 }
