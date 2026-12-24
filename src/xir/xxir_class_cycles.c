@@ -8,7 +8,8 @@
  * KEY CONCEPT:
  *   A closed program names every closure it can make. A function type therefore
  *   owns what the closures of that type capture, and what those of a type that
- *   converts to it capture, and nothing else.
+ *   converts to it capture, and nothing else. A type that no closure has owns
+ *   nothing, because no value of it can exist.
  */
 #include "xxir_class_cycles.h"
 #include "xxir_internal.h"
@@ -32,18 +33,16 @@ typedef struct ClassCycleFrame {
     uint32_t index, next, count;
 } ClassCycleFrame;
 
-enum { CLASS_CYCLE_MADE = 1, CLASS_CYCLE_CONVERTED = 2 };
-
 /* What a value of each function type can own: held[first[t]] up to
  * held[first[t + 1]] are the captures of its closures and the function types
- * that convert to it. ORIGIN is zero for a type that no closure has. */
+ * that convert to it. */
 typedef struct ClassCycleCallables {
     uint32_t *first;
     XrXirType *held;
-    uint8_t *origin;
-    /* Used while the table is built. A bucket chains function types with one
-     * parameter list and result; a link names the next type plus one. */
-    uint8_t *kept;
+    /* Used while the table is built. MADE marks the types that a closure has.
+     * A bucket chains those with one parameter list and result; a link names
+     * the next type plus one. */
+    uint8_t *made, *kept;
     uint32_t *next, *bucket, *link, steps;
 } ClassCycleCallables;
 
@@ -79,8 +78,7 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
     }
     switch (node->kind) {
     case XR_XIR_TYPE_CALLABLE:
-        if (walk->callables.origin[index]) return walk->callables.first[index + 1] - walk->callables.first[index];
-        break;
+        return walk->callables.first[index + 1] - walk->callables.first[index];
     case XR_XIR_TYPE_ARRAY:
     case XR_XIR_TYPE_SET:
     case XR_XIR_TYPE_NULLABLE:
@@ -214,7 +212,7 @@ static XrXirStatus class_cycle_captures(ClassCycleWalk *walk) {
             if (op->op != XR_XIR_FUNCTION_REF && !method) continue;
             if (!xr_xir_type_is_callable(walk->types, op->type)) return XR_XIR_BAD_TYPE;
             uint32_t index = (uint32_t)op->type - XR_XIR_CONSTRUCTED_TYPE_BASE, captures = method ? 1 : op->args[1];
-            callables->origin[index] = CLASS_CYCLE_MADE;
+            callables->made[index] = 1;
             if (captures && !ready) {
                 status = class_cycle_kept(walk, body);
                 if (status != XR_XIR_OK) return status;
@@ -255,7 +253,6 @@ static XrXirStatus class_cycle_conversions(ClassCycleWalk *walk) {
             if (status == XR_XIR_BAD_TYPE) continue;
             if (status == XR_XIR_OK) status = class_cycle_hold(callables, t, from);
             if (status != XR_XIR_OK) return status;
-            if (!callables->origin[t]) callables->origin[t] = CLASS_CYCLE_CONVERTED;
         }
     }
     return XR_XIR_OK;
@@ -267,7 +264,7 @@ static XrXirStatus class_cycle_fill(ClassCycleWalk *walk) {
     uint32_t count = walk->types->count;
     XrXirStatus status = class_cycle_captures(walk);
     for (uint32_t t = 0; status == XR_XIR_OK && t < count; ++t) {
-        if (callables->origin[t] != CLASS_CYCLE_MADE) continue;
+        if (!callables->made[t]) continue;
         uint32_t *bucket = &callables->bucket[class_cycle_bucket(walk->types, t)];
         callables->link[t] = *bucket;
         *bucket = t + 1;
@@ -293,7 +290,7 @@ static XrXirStatus class_cycle_callables(ClassCycleWalk *walk) {
         if (walk->module->functions[f].instruction_count > longest) longest = walk->module->functions[f].instruction_count;
     XrXirStatus status = XR_XIR_OK;
     callables->first = xir_compile_calloc(walk->context, (size_t)count + 1, sizeof(*callables->first), &status);
-    callables->origin = xir_compile_calloc(walk->context, count, sizeof(*callables->origin), &status);
+    callables->made = xir_compile_calloc(walk->context, count, sizeof(*callables->made), &status);
     callables->kept = xir_compile_calloc(walk->context, longest, sizeof(*callables->kept), &status);
     callables->next = xir_compile_calloc(walk->context, count, sizeof(*callables->next), &status);
     callables->bucket = xir_compile_calloc(walk->context, count, sizeof(*callables->bucket), &status);
@@ -303,6 +300,7 @@ static XrXirStatus class_cycle_callables(ClassCycleWalk *walk) {
     xr_compile_resources_free(callables->bucket);
     xr_compile_resources_free(callables->next);
     xr_compile_resources_free(callables->kept);
+    xr_compile_resources_free(callables->made);
     return status;
 }
 
@@ -448,7 +446,6 @@ XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *artifact, XrX
         if (status == XR_XIR_OK && count) status = class_cycle_walk(&walk);
     }
     xr_compile_resources_free(walk.callables.held);
-    xr_compile_resources_free(walk.callables.origin);
     xr_compile_resources_free(walk.callables.first);
     xr_compile_resources_free(derived);
     xr_compile_resources_free(active);
