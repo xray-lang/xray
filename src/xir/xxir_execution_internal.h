@@ -19,10 +19,13 @@ typedef struct EffectCheckedRoots XirExecutionOwner;
 typedef enum XirExecutionSiteKind {
     XIR_EXECUTION_CALL, XIR_EXECUTION_PENDING, XIR_EXECUTION_FORMAL,
     XIR_EXECUTION_STORABLE, XIR_EXECUTION_CAPTURE_INPUT, XIR_EXECUTION_CALLBACK_ENTRY,
-    XIR_EXECUTION_CONTENTS_INPUT
+    XIR_EXECUTION_CONTENTS_INPUT, XIR_EXECUTION_PASSED_RUN
 } XirExecutionSiteKind;
 /* CONTENTS_INPUT is an environment-only terminal. Its index names the hidden
- * physical Cell parameter, while receiver_value names its owned contents leaf. */
+ * physical Cell parameter, while receiver_value names its owned contents leaf.
+ * PASSED_RUN is a closure that may run any number of times before a call
+ * returns, because an unknown function got it inside that call. The site is the
+ * call in the function that built the closure, and binds only its captures. */
 
 typedef enum XirExecutionPort {
     XIR_EXECUTION_NORMAL, XIR_EXECUTION_ERROR, XIR_EXECUTION_PANIC
@@ -157,6 +160,11 @@ XR_FUNC XrXirStatus xir_execution_visit_captures(const XirExecutionOwner *,
  * the same origin relation as ordinary execution. Unresolved targets remain
  * explicit entries with unresolved=true and no invented argument values. */
 XR_FUNC XrXirStatus xir_execution_visit_callback_entries(const XirExecutionOwner *,
+    XirExecutionVisitor, void *);
+/* The PASSED_RUN sites. Nothing is visited unless some closure captures a
+ * variable that holds a function. A site found through another one needs its
+ * application, so the sites are complete after a shared receiving round. */
+XR_FUNC XrXirStatus xir_execution_visit_passed_runs(const XirExecutionOwner *,
     XirExecutionVisitor, void *);
 
 /* Actuals include the authenticated physical capture prefix. A numeric aux

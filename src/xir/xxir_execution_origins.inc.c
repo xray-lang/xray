@@ -89,7 +89,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
         for (uint32_t e = 0; e < function.flow_count; ++e) {
             XrXirValueFlow flow = function.flows[e];
             uint32_t target = next.offsets[f] + flow.target;
-            next.edges[next.count] = (EffectCheckOriginEdge){f, flow.source, UINT32_MAX, next.heads[target], false, false, false, false};
+            next.edges[next.count] = (EffectCheckOriginEdge){f, flow.source, UINT32_MAX, next.heads[target], false, false, false, false, false};
             next.heads[target] = next.count++;
         }
     }
@@ -109,7 +109,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
         }
         uint32_t target = next.offsets[flow.target_function] + flow.target;
         next.edges[next.count] = (EffectCheckOriginEdge){flow.source_function, flow.source,
-            flow.application, next.heads[target], false, false, false, flow.storable};
+            flow.application, next.heads[target], false, false, false, flow.storable, false};
         next.heads[target] = next.count++;
     }
     for (uint32_t i = 0; i < view->input_count; ++i) {
@@ -123,7 +123,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
         }
         uint32_t target = next.offsets[input.function] + input.value;
         next.edges[next.count] = (EffectCheckOriginEdge){input.function, input.handle,
-            UINT32_MAX, next.heads[target], true, false, false, false};
+            UINT32_MAX, next.heads[target], true, false, false, false, false};
         next.heads[target] = next.count++;
     }
     for (uint32_t u = 0; u < view->unknown_count; ++u) {
@@ -139,7 +139,8 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
          * Later opaque writes have different version nodes and remain opaque. */
         if (unknown.application == UINT32_MAX && next.heads[target] != UINT32_MAX &&
             next.edges[next.heads[target]].parameter_contents) continue;
-        next.edges[next.count] = (EffectCheckOriginEdge){UINT32_MAX, 0, unknown.application, next.heads[target], false, false, false, false};
+        next.edges[next.count] = (EffectCheckOriginEdge){UINT32_MAX, 0, unknown.application, next.heads[target], false, false, false, false,
+            unknown.called};
         next.heads[target] = next.count++;
     }
     for (uint32_t b = 0; b < view->bottom_count; ++b) {
@@ -148,7 +149,7 @@ static XrXirStatus execution_origins_receive(const XrXirCompileContext *memory,
             bottom.value < view->functions[bottom.function].physical_values ||
             bottom.value >= view->functions[bottom.function].value_count) {status=XR_XIR_BAD_STRUCTURE;goto done;}
         uint32_t target = next.offsets[bottom.function] + bottom.value;
-        next.edges[next.count] = (EffectCheckOriginEdge){UINT32_MAX,0,UINT32_MAX,next.heads[target],false,false,true,false};
+        next.edges[next.count] = (EffectCheckOriginEdge){UINT32_MAX,0,UINT32_MAX,next.heads[target],false,false,true,false,false};
         next.heads[target] = next.count++;
     }
     if (results) status = execution_result_edges(memory,roots,view,&next);
@@ -170,7 +171,8 @@ typedef struct ExecutionOrigin {
 
 typedef struct ExecutionEntryIndex {
     uint32_t *incoming, *next_application;
-    bool indexed;
+    /* A closure that a call may run is entered there too. */
+    bool indexed, passed_runs;
 } ExecutionEntryIndex;
 typedef struct ExecutionOriginWalk {
     XrXirCompileContext memory;
@@ -246,7 +248,7 @@ static XirExecutionSite execution_resolved_site(const EffectCheckedRoots *roots,
 typedef enum ExecutionOriginQuery {
     EXECUTION_ORIGINS_CALLABLE, EXECUTION_ORIGINS_EFFECTS,
     EXECUTION_ORIGINS_ENVIRONMENT, EXECUTION_ORIGINS_ENVIRONMENT_INPUTS, EXECUTION_ORIGINS_CALLBACK_ENTRY,
-    EXECUTION_ORIGINS_FOOTPRINT
+    EXECUTION_ORIGINS_FOOTPRINT, EXECUTION_ORIGINS_PASSED_RUN
 } ExecutionOriginQuery;
 
 typedef struct ExecutionOriginRequest {
@@ -272,6 +274,7 @@ static bool execution_origin_incoming(ExecutionOriginWalk *walk, const EffectChe
             if (app.context_only) continue;
             if (app.kind == XIR_EXECUTION_CALLBACK_ENTRY || app.outcome != XIR_EXECUTION_NORMAL ||
                 app.protocol != 2) continue;
+            if (app.kind == XIR_EXECUTION_PASSED_RUN && !entries->passed_runs) continue;
             if (app.target >= roots->functions) {walk->status = XR_XIR_BAD_STRUCTURE; return false;}
             entries->next_application[a] = entries->incoming[app.target]; entries->incoming[app.target] = a;
         }
@@ -371,6 +374,18 @@ static bool execution_origin_lent(const EffectCheckedRoots *roots, const EffectC
     return false;
 }
 
+/* Whether the frame of ENVIRONMENT runs inside a closure that a call may run.
+ * What the closure left in a captured place is what it and its callees wrote.
+ * Its unresolved callees reach the place only through another closure that
+ * captured it, and a closure they may get has an application of its own. */
+static bool execution_origin_passed_run(const XirStorageFlowView *storage, uint32_t environment) {
+    for (uint32_t steps = 0; environment < storage->application_count && steps < storage->application_count; ++steps) {
+        if (storage->applications[environment].kind == XIR_EXECUTION_PASSED_RUN) return true;
+        environment = storage->applications[environment].environment;
+    }
+    return false;
+}
+
 static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
     uint32_t function_id, uint32_t value, uint32_t environment, XirExecutionVisitor visit, void *context,
     bool *complete, uint32_t *remainder, ExecutionOriginRequest request) {
@@ -380,6 +395,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
     bool observe_environment = query == EXECUTION_ORIGINS_ENVIRONMENT ||
         query == EXECUTION_ORIGINS_ENVIRONMENT_INPUTS || query == EXECUTION_ORIGINS_FOOTPRINT;
     bool observe_storable = query == EXECUTION_ORIGINS_ENVIRONMENT || query == EXECUTION_ORIGINS_FOOTPRINT;
+    bool observe_entries = query == EXECUTION_ORIGINS_CALLBACK_ENTRY || query == EXECUTION_ORIGINS_PASSED_RUN;
     XirStorageFlowView storage = {0};
     if (roots->storage) {
         XrXirStatus status = xir_storage_flow_view(roots->storage, &storage);
@@ -388,7 +404,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
     ExecutionOriginWalk walk = {.memory = {.resources = roots->resources},.entries=request.entries,
         .visit=visit,.context=context,.observe_environment=observe_environment,.footprint=query==EXECUTION_ORIGINS_FOOTPRINT};
     execution_origin_push(&walk, (ExecutionOrigin){function_id, value, environment, false,
-        query == EXECUTION_ORIGINS_CALLBACK_ENTRY ? UINT32_MAX : 0, false});
+        observe_entries ? UINT32_MAX : 0, false});
     bool found = false;
     uint32_t unresolved = 0;
     for (uint32_t cursor = 0; cursor < walk.count && walk.status == XR_XIR_OK; ++cursor) {
@@ -405,7 +421,7 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
             if (origin.value > function.last - function.first) {walk.status = XR_XIR_BAD_STRUCTURE; break;}
             const EffectCheckNode *node = &roots->node[function.first + origin.value];
             if (node->callable_input) {
-                if (query == EXECUTION_ORIGINS_CALLBACK_ENTRY && origin.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT &&
+                if (observe_entries && origin.environment == XIR_EXECUTION_CURRENT_ENVIRONMENT &&
                     execution_origin_incoming(&walk, roots, &storage, origin)) continue;
                 if (observe_environment && origin.value < function.parameters &&
                     (origin.value >= function.capture_count || query == EXECUTION_ORIGINS_ENVIRONMENT_INPUTS || walk.footprint)) {
@@ -524,6 +540,10 @@ static XrXirStatus execution_visit_origins(const EffectCheckedRoots *roots,
                     }
                 }
                 if (edge.function == UINT32_MAX) {
+                    if (edge.called && execution_origin_passed_run(&storage, origin.environment)) {
+                        found = predecessor = true;
+                        continue;
+                    }
                     if (walk.footprint && roots->storage && !origin.equation) {
                         bool closed = false;
                         walk.status = xir_storage_flow_environment_closed(roots->storage,

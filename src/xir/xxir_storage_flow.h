@@ -101,6 +101,8 @@ typedef struct XirStorageUnknown {
     /* Contents unknowns participate in callable origins. Footprint unknowns
      * retain environment loans independently of callable identity. */
     XirStorageFlowBank bank;
+    /* An unresolved call may have written the place. No write is known. */
+    bool called;
 } XirStorageUnknown;
 
 typedef struct XirStorageExposureSeed { uint32_t function, value, application; } XirStorageExposureSeed;

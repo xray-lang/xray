@@ -162,7 +162,7 @@ typedef struct EffectCheckCall {
 
 typedef struct EffectCheckOriginEdge {
     uint32_t function, value, application, next;
-    bool parameter_contents, result, bottom, storable;
+    bool parameter_contents, result, bottom, storable, called;
 } EffectCheckOriginEdge;
 
 typedef struct EffectCheckOrigins {
