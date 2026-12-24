@@ -161,7 +161,7 @@ static bool lower_task_step(LowerFunction *f, uint32_t b, uint32_t i, uint32_t *
             return true;
         }
         if (!lower_task_unname(f, held, op->args[0], &made)) return false;
-    } else if (lower_state_read(op->op)) {
+    } else if (lower_state_read(f->source, op)) {
         if (!tasks->made[op->args[0]]) return true;
         if (op->op == XR_XIR_CELL_TAKE && tasks->stays[op->args[0]]) {
             for (uint32_t n = *held; n && !made; n = tasks->names[n - 1].below)

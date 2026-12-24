@@ -94,7 +94,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
                 if (f->promoted_arrays[value] && !lower_moved_ref_argument(c, source, op, value)) {
                     XrXirType payload = xr_xir_cell_element(c->source->types, xr_xir_operand_type(source, value));
                     bool callable = xr_xir_type_is_callable(c->source->types, payload);
-                    if (a || (!lower_cell_read(op->op) && op->op != XR_XIR_RELEASE &&
+                    if (a || (!lower_cell_read(source, op) && op->op != XR_XIR_RELEASE &&
                         (callable || (!lower_cell_write(op->op) &&
                             op->op != XR_XIR_CELL_STRING_APPEND && op->op != XR_XIR_CELL_PLACE))))
                         f->promoted_arrays[value] = 0;
@@ -142,7 +142,7 @@ static void lower_buffer_pointer_inventory(LowerFunction *f, const XrXirInstruct
             (XrNativeValue)(XR_NATIVE_VALUE_CLASS + (int)XR_NATIVE_DECLARATION_BUFFER_MUT_PTR), &receiver)) return;
     uint32_t root = lower_buffer_receiver_root(f->source, receiver);
     const XrXirInstruction *definition = lower_place_definition(f->source, root);
-    if (definition && definition->op == XR_XIR_CELL_READ && f->cell_for[definition->args[0]] != UINT32_MAX)
+    if (definition && xr_xir_op_reads_cell(f->source, definition) && f->cell_for[definition->args[0]] != UINT32_MAX)
         return;
     if (f->array_values[root] == UINT32_MAX)
         lower_array_flow_cell(f, root, xr_xir_operand_type(f->source, root));
@@ -169,7 +169,7 @@ static XrXirStatus lower_buffer_use(void *user, const XrXirCompileContext *conte
     if (type == XR_XIR_BUFFER_STORAGE) return XR_XIR_OK;
     if (!xir_mem_buffer_type(c->source->types, type)) return XR_XIR_BAD_VALUE;
     const XrXirInstruction *definition = lower_place_definition(f->source, root);
-    uint32_t cell = definition && definition->op == XR_XIR_CELL_READ ?
+    uint32_t cell = definition && xr_xir_op_reads_cell(f->source, definition) ?
         f->cell_for[definition->args[0]] : UINT32_MAX;
     if (cell == UINT32_MAX) cell = f->array_values[root];
     if (cell == UINT32_MAX) return XR_XIR_BAD_VALUE;

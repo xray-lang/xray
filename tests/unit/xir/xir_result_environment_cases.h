@@ -38,7 +38,7 @@ static XrXirStatus result_environment_case(void) {
     XrXirTypes types = {.nodes=nodes,.count=3};
     XrXirType cell = fn+1;
     XrXirInstruction leaf[] = {{.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=7},{.op=XR_XIR_RETURN,.args={0}}};
-    XrXirInstruction reader[] = {{.op=XR_XIR_CELL_READ,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.args={0}},
+    XrXirInstruction reader[] = {{.op=XR_XIR_PLACE_READ,.type=XR_XIR_CONSTRUCTED_TYPE_BASE,.args={0}},
         {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1},{.op=XR_XIR_RETURN,.args={2}}};
     XrXirInstruction getter = {.op=XR_XIR_RETURN,.args={0}};
     uint32_t arguments[] = {1,2,5,6};

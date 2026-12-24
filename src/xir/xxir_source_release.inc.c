@@ -146,7 +146,7 @@ static uint32_t source_recipe_value_count(SourceContext *ctx, const XrXirInstruc
 /* The operation reads a value out of a place that keeps it. */
 static bool source_release_reads_place(XrXirOp op) {
     switch (op) {
-    case XR_XIR_CELL_READ: case XR_XIR_LOCAL_READ: case XR_XIR_PLACE_READ: case XR_XIR_SLOT_LOAD:
+    case XR_XIR_PLACE_READ: case XR_XIR_SLOT_LOAD:
     case XR_XIR_ARRAY_GET: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX:
     case XR_XIR_STRUCT_GET: case XR_XIR_CLASS_GET: case XR_XIR_TUPLE_FIELD: case XR_XIR_ENUM_GET:
     case XR_XIR_DATA_UNION_GET: case XR_XIR_NULLABLE_UNWRAP: case XR_XIR_COPY: return true;

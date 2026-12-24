@@ -35,7 +35,7 @@ static void ee_cleanup_fixture(EdgeFixture *f, bool snapshot) {
     f->subject[5]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
     f->subject[6]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={3,7}};
     f->subject[7]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={2}};
-    f->subject[8]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={3}};
+    f->subject[8]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=(XrXirType)EE_ENUM,.args={3}};
     f->subject[9]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:10u}};
     f->blocks[1]=(XrXirBlock){.first=5,.count=3};f->blocks[2]=(XrXirBlock){.first=8,.count=2};
     f->functions[1].block_count=3;f->functions[1].instruction_count=10;
@@ -50,7 +50,7 @@ static void ee_cleanup_error_fixture(EdgeFixture *f, bool snapshot) {
     f->subject[8]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
     f->subject[9]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={3,10}};
     f->subject[10]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={4}};
-    f->subject[11]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={3}};
+    f->subject[11]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=(XrXirType)EE_ENUM,.args={3}};
     f->subject[12]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?8u:13u}};
     f->blocks[2]=(XrXirBlock){.first=6,.count=2};f->blocks[3]=(XrXirBlock){.first=8,.count=3};
     f->blocks[4]=(XrXirBlock){.first=11,.count=2};
@@ -115,7 +115,7 @@ static void ee_fixture(EdgeFixture *f, EdgeCase mode, bool snapshot) {
     f->subject[0]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM};
     f->subject[1]=(XrXirInstruction){.op=XR_XIR_CELL_NEW,.type=(XrXirType)EE_CELL,.args={2}};
     f->subject[2]=(XrXirInstruction){.op=XR_XIR_COPY,.type=(XrXirType)EE_CELL,.args={3}};
-    f->subject[3]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={4}};
+    f->subject[3]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=(XrXirType)EE_ENUM,.args={4}};
     f->subject[4]=(XrXirInstruction){.op=XR_XIR_JUMP,.targets={1}};
     f->subject[5]=(XrXirInstruction){.op=XR_XIR_THROW,.args={5}};
     f->blocks[0]=(XrXirBlock){.count=5};f->blocks[1]=(XrXirBlock){.first=5,.count=1};
@@ -152,7 +152,7 @@ static void ee_fixture(EdgeFixture *f, EdgeCase mode, bool snapshot) {
         f->subject[5]=(XrXirInstruction){.op=XR_XIR_CALL,.immediate=2};
         f->subject[6]=(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=(XrXirType)EE_ENUM,.immediate=1};
         f->subject[7]=(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.args={4,8}};
-        f->subject[8]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=(XrXirType)EE_ENUM,.args={3}};
+        f->subject[8]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=(XrXirType)EE_ENUM,.args={3}};
         f->subject[9]=(XrXirInstruction){.op=XR_XIR_THROW,.args={snapshot?5u:10u}};
         f->blocks[1].count=5;f->functions[1].instruction_count=10;
     }

@@ -46,8 +46,8 @@ static void cell_local_checked_cases(void) {
         XrXirInstruction ops[] = {
             {XR_XIR_LOCAL_UNINIT, (XrXirType)256, {0}, {0}, 0, {0}},
             {XR_XIR_CELL_LOCAL_WRITE, XR_XIR_UNIT, {2,1}, {0}, 0, {0}},
-            {XR_XIR_LOCAL_READ, (XrXirType)256, {2}, {0}, 0, {0}},
-            {XR_XIR_CELL_READ, XR_XIR_STRING, {4}, {0}, 0, {0}},
+            {XR_XIR_PLACE_READ, (XrXirType)256, {2}, {0}, 0, {0}},
+            {XR_XIR_PLACE_READ, XR_XIR_STRING, {4}, {0}, 0, {0}},
             {XR_XIR_CELL_LOCAL_WRITE, XR_XIR_UNIT, {2,5}, {0}, 0, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
         XrXirBlock block = {.count=6};
@@ -58,7 +58,7 @@ static void cell_local_checked_cases(void) {
         if (mode == 1) ops[0].type = XR_XIR_I64;
         if (mode == 2) ops[1].args[1] = 0;
         if (mode == 3) ops[1].args[0] = 1;
-        if (mode == 4) ops[1] = (XrXirInstruction){XR_XIR_LOCAL_READ,(XrXirType)256,{2},{0},0,{0}};
+        if (mode == 4) ops[1] = (XrXirInstruction){XR_XIR_PLACE_READ,(XrXirType)256,{2},{0},0,{0}};
         if (mode == 5) ops[0].immediate = 1;
         if (mode == 6) ops[0] = (XrXirInstruction){XR_XIR_CELL_NEW,(XrXirType)256,{1},{0},0,{0}};
         CheckedAtomicPool atomic_pool; checked_atomic_pool(&built, &atomic_pool);
@@ -97,7 +97,7 @@ static void cell_checked_cases(void) {
         XrXirTypes types = {nodes,2, NULL, NULL}; built.types = &types;
         XrXirInstruction ops[] = {
             {XR_XIR_CELL_NEW, (XrXirType)256, {1}, {0}, 0, {0}},
-            {XR_XIR_CELL_READ, XR_XIR_STRING, {2}, {0}, 0, {0}},
+            {XR_XIR_PLACE_READ, XR_XIR_STRING, {2}, {0}, 0, {0}},
             {XR_XIR_CELL_WRITE, XR_XIR_UNIT, {2, 3}, {0}, 0, {0}},
             {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}
         };

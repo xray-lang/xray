@@ -90,7 +90,7 @@ static XrXirStatus view_access_buffer_binding(ViewAccess *a,uint32_t receiver,ui
     }
     if (receiver<a->body->parameter_count) return XR_XIR_OK;
     const XrXirInstruction *read=&a->body->instructions[receiver-a->body->parameter_count];
-    if (read->op!=XR_XIR_CELL_READ || !xr_xir_type_is_cell(c->module->types,xr_xir_operand_type(a->body,read->args[0])))
+    if (!xr_xir_op_reads_cell(a->body,read) || !xr_xir_type_is_cell(c->module->types,xr_xir_operand_type(a->body,read->args[0])))
         return XR_XIR_OK;
     *cell=read->args[0];*present=true;return XR_XIR_OK;
 }
@@ -516,12 +516,12 @@ static uint32_t view_access_operands(const ViewAccess *a,const XrXirInstruction 
         const XrXirDeclarations *d=a->resolver->check.module->declarations;
         return xr_xir_slot_payload_operands(d->slots,d->slot_count,op);
     }
-    if (op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
+    if (op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
         return xr_xir_cell_payload_operands(a->resolver->check.module->types,xr_xir_operand_type(a->body,op->args[0]),op->op);
     return xr_xir_op_uses_operand_table(op->op)?op->args[1]:view_access_rules[op->op].operands;
 }
 static XrXirStatus view_access_binding(ViewAccess *a,const XrXirInstruction *op,bool *handled) {
-    *handled=op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_LOCAL_WRITE ||
+    *handled=op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_WRITE ||
         op->op==XR_XIR_LOCAL_UNINIT || ((op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE) &&
         xr_xir_place_kind(a->body,op->args[0])==XR_XIR_PLACE_LOCAL);
     if (!*handled) return XR_XIR_OK;
@@ -604,7 +604,7 @@ static XrXirStatus view_access_map_uses(ViewAccess *a,const XrXirFunction *body,
             if (value>=body->parameter_count) {
                 if (value-body->parameter_count>=body->instruction_count) return XR_XIR_BAD_STRUCTURE;
                 const XrXirInstruction *producer=body->instructions+(value-body->parameter_count);
-                if (producer->op==XR_XIR_CELL_READ) {
+                if (xr_xir_op_reads_cell(body,producer)) {
                     if (!p && (op->op==XR_XIR_MAP_GET || op->op==XR_XIR_MAP_INDEX ||
                         op->op==XR_XIR_HASH_LEN || op->op==XR_XIR_HASH_CONTAINS)) continue;
                     value=producer->args[0];
@@ -617,7 +617,7 @@ static XrXirStatus view_access_map_uses(ViewAccess *a,const XrXirFunction *body,
                     continue;
                 } else if (!xr_xir_op_makes_cell(producer->op)) continue;
             }
-            if (!loaded && op->op==XR_XIR_CELL_READ && !p) continue;
+            if (!loaded && xr_xir_op_reads_cell(body,op) && !p) continue;
             if (!creator) {
                 if (!value) return XR_XIR_UNRESOLVED;
                 continue;
@@ -963,7 +963,7 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
                 if (role==XR_XIR_OPERAND_VALUE && place==XR_XIR_PLACE_NONE)
                     return view_access_map_capture(a,op,value,payload);
             }
-            bool read=op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_CLASS_METHOD_REF ||
+            bool read=op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_CLASS_METHOD_REF ||
                 role==XR_XIR_OPERAND_READ || (receiver_read && p==0);
             /* Storing a class handle makes its fields accessible through the array
              * or module binding. Check publication against live loans on the stored

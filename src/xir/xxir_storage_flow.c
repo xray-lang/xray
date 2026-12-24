@@ -460,7 +460,7 @@ static bool storage_new_place(XrXirOp op) {
 }
 
 static bool storage_read(XrXirOp op) {
-    return op == XR_XIR_LOCAL_READ || op == XR_XIR_CELL_READ || op == XR_XIR_CELL_TAKE || op == XR_XIR_PLACE_READ;
+    return op == XR_XIR_PLACE_READ || op == XR_XIR_CELL_TAKE;
 }
 
 static bool storage_copy(XrXirOp op) {
@@ -1682,7 +1682,7 @@ static bool storage_leaf_operation(const StorageFunction *row, const XrXirInstru
         return xr_xir_float_bits(op->type) != 0;
     case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_UNINIT:
         return storage_leaf_scalar(op->type);
-    case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: {
+    case XR_XIR_PLACE_READ: case XR_XIR_LOCAL_WRITE: {
         if (op->args[0] < row->body->parameter_count) return false;
         uint32_t local = op->args[0] - row->body->parameter_count;
         if (local >= row->observed) return false;
@@ -1715,8 +1715,7 @@ static bool storage_preserves_entry_environment(XrXirOp op) {
     switch (op) {
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
     case XR_XIR_FUNCTION_WEAKEN: case XR_XIR_FUNCTION_REF:
-    case XR_XIR_CELL_READ: case XR_XIR_PLACE_READ:
-    case XR_XIR_LOCAL_READ:
+    case XR_XIR_PLACE_READ:
     case XR_XIR_RETURN:
         return true;
     default:

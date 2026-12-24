@@ -94,17 +94,17 @@ static bool source_slice_bound(SourceContext *ctx,SourceValue raw,SourceValue le
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ADD_INT,XR_XIR_I64,{length.id,raw.id},{0},0,{0}},&adjusted) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_WRITE,XR_XIR_UNIT,{storage.id,adjusted.id},{0},0,{0}},NULL) ||
         !source_guard_close(ctx,&guard) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_I64,{storage.id},{0},0,{0}},&adjusted) ||
+        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{storage.id},{0},0,{0}},&adjusted) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{adjusted.id,zero.id},{0},0,{0}},&below) ||
         !source_guard_open(ctx,below,false,&guard) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_WRITE,XR_XIR_UNIT,{storage.id,zero.id},{0},0,{0}},NULL) ||
         !source_guard_close(ctx,&guard) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_I64,{storage.id},{0},0,{0}},&adjusted) ||
+        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{storage.id},{0},0,{0}},&adjusted) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_LT_INT,XR_XIR_BOOL,{length.id,adjusted.id},{0},0,{0}},&above) ||
         !source_guard_open(ctx,above,false,&guard) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_WRITE,XR_XIR_UNIT,{storage.id,length.id},{0},0,{0}},NULL) ||
         !source_guard_close(ctx,&guard)) return false;
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_I64,{storage.id},{0},0,{0}},result);
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{storage.id},{0},0,{0}},result);
 }
 static bool source_slice_raw_bounds(SourceContext *ctx,SourceNode *node,SourceValue raw[2]) {
     SourceNode *bounds[]={source_slice_expr_form(ctx, node).start,source_slice_expr_form(ctx, node).end};
@@ -131,7 +131,7 @@ static bool source_slice_bounds(SourceContext *ctx,SourceNode *node,SourceValue 
         !source_guard_open(ctx,backwards,false,&guard) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_WRITE,XR_XIR_UNIT,{start.id,output[1].id},{0},0,{0}},NULL) ||
         !source_guard_close(ctx,&guard)) return false;
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_I64,{start.id},{0},0,{0}},output);
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{start.id},{0},0,{0}},output);
 }
 static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType expected,SourceValue *value) {
     XrXirType target=expected.type;
@@ -161,7 +161,7 @@ static bool source_slice(SourceContext *ctx,SourceNode *node,SourceExpectedType 
         return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_VIEW_REBORROW,target,{0},{0},
             source_slice_expr_form(ctx, node).end?0:1,{0}},args,3,value);
     }
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,
+    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,
         xr_xir_cell_element(&ctx->types,args[0].type),{args[0].id},{0},0,{0}},&current) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,{current.id},{0},0,{0}},&length)) return false;
     return source_slice_bounds(ctx,node,length,raw,args+1) &&

@@ -58,7 +58,7 @@ static bool source_json_encode_array(SourceContext *ctx, SourceNode *site, Sourc
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={place.id,item.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={store.id}}, output);
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=array,.args={store.id}}, output);
 }
 
 static bool source_json_encode_map(SourceContext *ctx, SourceNode *site, SourceValue input,
@@ -99,7 +99,7 @@ static bool source_json_encode_map(SourceContext *ctx, SourceNode *site, SourceV
     SourceValue entry[] = {place, key, value};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_SET,.type=XR_XIR_UNIT}, entry, 3, NULL) &&
         source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=object,.args={store.id}}, output);
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=object,.args={store.id}}, output);
 }
 
 static bool source_json_encode_tuple(SourceContext *ctx, SourceNode *site, SourceValue input,

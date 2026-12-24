@@ -197,7 +197,7 @@ XR_FUNC XrXirRunStatus xir_scalar_core_step(XirScalarCoreRun *run,uint32_t *curs
         if (xr_xir_type_is_owned(run->module->types,op->type))
             xr_xir_owned_slot_clear(run->frame,run->layout->offsets[result_id]);
         *cursor=next;return XR_XIR_RUN_OK;
-    case XR_XIR_LOCAL_NEW:case XR_XIR_LOCAL_READ:case XR_XIR_SCALAR_COPY:
+    case XR_XIR_LOCAL_NEW:case XR_XIR_PLACE_READ:case XR_XIR_SCALAR_COPY:
         value=xr_xir_scalar_load(run->frame,run->layout->offsets[op->args[0]]);break;
     case XR_XIR_LOCAL_WRITE: {
         XrXirType type = run->function->instructions[op->args[0] - run->function->parameter_count].type;

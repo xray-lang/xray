@@ -777,7 +777,7 @@ static void suspension_parameter_equations(void) {
     rows[9][2] = (XrXirInstruction){.op = XR_XIR_RETURN};
     functions[9].instruction_count = 3;
     rows[10][0] = (XrXirInstruction){.op = XR_XIR_CELL_NEW, .type = cell};
-    rows[10][1] = (XrXirInstruction){.op = XR_XIR_CELL_READ, .type = fn, .args = {1}};
+    rows[10][1] = (XrXirInstruction){.op = XR_XIR_PLACE_READ, .type = fn, .args = {1}};
     rows[10][2] = (XrXirInstruction){.op = XR_XIR_CALL_INDIRECT, .immediate = 2};
     rows[10][3] = (XrXirInstruction){.op = XR_XIR_RETURN};
     functions[10].instruction_count = 4;

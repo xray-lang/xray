@@ -58,7 +58,8 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         if(good)good=lower_build(c,xr_lir_emit_value(c->module,f->blocks[block],&literal,&f->values[result]));
         xr_free(args);return good;
     }
-    if (op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE) {
+    if (op->op == XR_XIR_CELL_PLACE || op->op == XR_XIR_PLACE_WRITE ||
+        (op->op == XR_XIR_PLACE_READ && !lower_state_read(f->source, op))) {
         XrXirType type = op->op == XR_XIR_PLACE_WRITE ? xr_xir_operand_type(f->source, op->args[0]) : op->type;
         if (!xr_lir_map_value_type(c->module, lower_type(c, type))) return true;
         *handled = true;

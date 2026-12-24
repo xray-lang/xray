@@ -130,7 +130,7 @@ static XrXirStatus json_class_array_decode_verify(const XrXirCompileContext *con
     if (status != XR_XIR_OK) return status;
 
     const XrXirInstruction *output = json_array_reader_block(body, prepare.done, 6);
-    if (!output || output[0].op != XR_XIR_CELL_READ || output[0].args[0] != json_array_reader_id(body, seed + 2) ||
+    if (!output || output[0].op != XR_XIR_PLACE_READ || output[0].args[0] != json_array_reader_id(body, seed + 2) ||
         output[0].type != seed[1].type || output[1].type != target || !json_array_reader_place(types, body, output + 1) ||
         !json_array_reader_cell(types, body, output + 4, seed + 4) || output[5].op != XR_XIR_JUMP ||
         output[5].targets[0] != prepare.done + 1 ||
@@ -146,7 +146,7 @@ static XrXirStatus json_class_array_decode_verify(const XrXirCompileContext *con
     const XrXirInstruction *some = json_array_reader_block(body, complete, 3);
     const XrXirInstruction *none = json_array_reader_block(body, mismatch, 2);
     const XrXirInstruction *result = json_array_reader_block(body, join, 2);
-    if (!some || some[0].op != XR_XIR_CELL_READ || some[0].type != target ||
+    if (!some || some[0].op != XR_XIR_PLACE_READ || some[0].type != target ||
         some[0].args[0] != json_array_reader_id(body, output + 2) || !json_materialized_array_wrap(body, some, body->result, join) ||
         !none || none[0].op != XR_XIR_NULLABLE_NONE || none[0].type != body->result ||
         none[1].op != XR_XIR_JUMP || none[1].targets[0] != join || !result ||

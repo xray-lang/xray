@@ -25,8 +25,13 @@ static XrXirStatus path_field_type(const XrXirInstruction *op,
 static XrXirStatus path_uses(const Graph *graph, const XrXirFunction *function,
     VerifyContext *context, uint32_t index) {
     const XrXirInstruction *op = &function->instructions[index];
-    if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
     XrXirType parent = xr_xir_operand_type(function, op->args[0]);
+    if (xr_xir_op_reads_cell(function, op)) {
+        if (!xr_xir_type_is_cell(context->module->types, parent) ||
+            xr_xir_cell_element(context->module->types, parent) != op->type) return XR_XIR_BAD_TYPE;
+        return value_use(function, graph, index, op->args[0], parent);
+    }
+    if (xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
     XrXirStatus status = role_operand(function, graph, context, index, 0, parent);
     if (status != XR_XIR_OK) return status;
     if (op->op == XR_XIR_CELL_PROJECT) {

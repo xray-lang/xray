@@ -31,7 +31,7 @@ static void lower_string_update_block(LowerFunction *f, uint32_t b, const uint8_
             concat->args[0] < parameters + block->first || concat->args[0] >= parameters + at) continue;
         uint32_t read = concat->args[0] - parameters;
         const XrXirInstruction *left = &source->instructions[read];
-        if (left->op != XR_XIR_CELL_READ || left->args[0] != binding ||
+        if (left->op != XR_XIR_PLACE_READ || left->args[0] != binding ||
             uses[concat->args[0]] != 1 || previous > read) continue;
         /* Promotion proves no other instruction can rebind this String.
          * Reuse its owner at the original concat, after the suffix ran. */

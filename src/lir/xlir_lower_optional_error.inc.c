@@ -43,7 +43,6 @@ static void lower_count_operand_uses(const Lower *c,const XrXirFunction *f,uint8
             const XrXirDeclarations *d=c->source->declarations;
             count=xr_xir_slot_payload_operands(d->slots,d->slot_count,op);
         } else if (xr_xir_op_makes_cell(op->op) ||
-                   op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_TAKE ||
                    op->op==XR_XIR_CELL_WRITE ||
                    op->op==XR_XIR_CELL_LOCAL_WRITE) {
             XrXirType cell=xr_xir_op_makes_cell(op->op) ?

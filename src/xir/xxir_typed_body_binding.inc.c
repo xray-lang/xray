@@ -221,7 +221,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
             xr_xir_cell_element(body->types,decl.physical)!=decl.logical))
             return body_binding_failure(reason,"module Cell element differs from its logical binding");
         action.operation=action.route==XR_XIR_TYPED_BINDING_LOCAL_CELL||action.route==XR_XIR_TYPED_BINDING_SLOT_CELL?
-            XR_XIR_CELL_READ:action.route==XR_XIR_TYPED_BINDING_SLOT_VALUE?XR_XIR_SLOT_LOAD:XR_XIR_INVALID;
+            XR_XIR_PLACE_READ:action.route==XR_XIR_TYPED_BINDING_SLOT_VALUE?XR_XIR_SLOT_LOAD:XR_XIR_INVALID;
         break;
     case XR_XIR_TYPED_BINDING_TAKE:
         if(!local||decl.construction||decl.direct_borrowed||
@@ -288,7 +288,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     if(!record->foreign_slot&&(action.operation==XR_XIR_SLOT_LOAD||action.operation==XR_XIR_SLOT_INIT)) {
         record->has_immediate=true;record->expected_immediate=owned.location;
     }
-    if(!slot&&(action.operation==XR_XIR_CELL_READ||action.operation==XR_XIR_CELL_WRITE||
+    if(!slot&&(action.operation==XR_XIR_PLACE_READ||action.operation==XR_XIR_CELL_WRITE||
         action.operation==XR_XIR_CELL_TAKE||action.operation==XR_XIR_VALUE_TAKE)) {
         record->has_operand=true;record->source_operand=owned.location;
     }

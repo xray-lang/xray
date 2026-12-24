@@ -16,14 +16,14 @@ static XrXirArtifact *local_fixture(const XrXirCompileContext *context) {
     const XrXirType parameters[] = {XR_XIR_STRING, XR_XIR_STRING, XR_XIR_BOOL};
     const XrXirInstruction ops[] = {
         {XR_XIR_LOCAL_NEW, XR_XIR_STRING, {0}, {0}, 0, {0}},
-        {XR_XIR_LOCAL_READ, XR_XIR_STRING, {3}, {0}, 0, {0}},
+        {XR_XIR_PLACE_READ, XR_XIR_STRING, {3}, {0}, 0, {0}},
         {XR_XIR_BRANCH, XR_XIR_UNIT, {2}, {1, 2}, 0, {0}},
         {XR_XIR_LOCAL_WRITE, XR_XIR_UNIT, {3, 1}, {0}, 0, {0}},
         {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {3}, 0, {0}},
         {XR_XIR_LOCAL_WRITE, XR_XIR_UNIT, {3, 4}, {0}, 0, {0}},
         {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {3}, 0, {0}},
         {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}},
-        {XR_XIR_LOCAL_READ, XR_XIR_STRING, {3}, {0}, 0, {0}},
+        {XR_XIR_PLACE_READ, XR_XIR_STRING, {3}, {0}, 0, {0}},
         {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {4, 11}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {12}, {0}, 0, {0}}
     };
@@ -63,7 +63,7 @@ static XrXirArtifact *local_fixture(const XrXirCompileContext *context) {
         {XR_XIR_LOCAL_WRITE, XR_XIR_UNIT, {3, 0}, {0}, 0, {0}},
         {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {3}, 0, {0}},
         {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}},
-        {XR_XIR_LOCAL_READ, XR_XIR_STRING, {3}, {0}, 0, {0}},
+        {XR_XIR_PLACE_READ, XR_XIR_STRING, {3}, {0}, 0, {0}},
         {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {0, 10}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {11}, {0}, 0, {0}}
     };
@@ -81,7 +81,7 @@ static XrXirArtifact *local_fixture(const XrXirCompileContext *context) {
         {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {6, 7}, {0}, 0, {0}},
         {XR_XIR_LOCAL_WRITE, XR_XIR_UNIT, {11, 12}, {0}, 0, {0}},
         {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}},
-        {XR_XIR_LOCAL_READ, XR_XIR_STRING, {11}, {0}, 0, {0}},
+        {XR_XIR_PLACE_READ, XR_XIR_STRING, {11}, {0}, 0, {0}},
         {XR_XIR_ADD_INT, XR_XIR_I64, {8, 4}, {0}, 0, {0}},
         {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {1}, 0, {0}},
         {XR_XIR_CONCAT_STRING, XR_XIR_STRING, {6, 7}, {0}, 0, {0}},

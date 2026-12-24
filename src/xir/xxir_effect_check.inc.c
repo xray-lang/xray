@@ -939,7 +939,7 @@ static bool effect_check_scalar_ref_body(EffectCheckBuild *build, uint32_t targe
         const XrXirInstruction *op = &f->instructions[i];
         if (op->type != XR_XIR_I64 && op->type != XR_XIR_BOOL && op->type != XR_XIR_UNIT) return false;
         switch (op->op) {
-        case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE:
+        case XR_XIR_PLACE_READ: case XR_XIR_CELL_WRITE:
             if (op->args[0] != 0) return false;
             break;
         case XR_XIR_BRANCH: case XR_XIR_JUMP:
@@ -1093,8 +1093,8 @@ static void effect_check_cell_seed(EffectCheckBuild *build, uint32_t node, const
     case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE:
         origin = XR_XIR_CELL_ORIGIN_OWNED;
         break;
-    case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_PHI:
-    case XR_XIR_CELL_READ: case XR_XIR_CELL_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_PLACE_READ:
+    case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_LOCAL_NEW: case XR_XIR_PHI:
+    case XR_XIR_CELL_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_PLACE_READ:
         origin = 0;
         break;
     case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_CELL_PROJECT: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_OBJECT_PLACE:
@@ -1128,14 +1128,17 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
      * writes supply its value and callable origin through the ordinary edges. */
     if (op->op == XR_XIR_LOCAL_UNINIT) return true;
     contents->value_upper = true;
+    const bool local_read = xr_xir_op_reads_local(function, op);
     switch (op->op) {
     case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_WITH_CAPACITY:
     case XR_XIR_ARRAY_RESERVE: case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_INVOKE_JSON_PARSE:
     case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: case XR_XIR_INVOKE_RESULT:
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ:
-    case XR_XIR_VALUE_TAKE: case XR_XIR_PHI:
+    case XR_XIR_LOCAL_NEW: case XR_XIR_VALUE_TAKE: case XR_XIR_PHI:
         contents->value_upper = false; break;
+    case XR_XIR_PLACE_READ:
+        if (local_read) contents->value_upper = false;
+        break;
     default: break;
     }
     switch (op->op) {
@@ -1145,9 +1148,8 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT:
     case XR_XIR_INVOKE_RESULT:
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ:
-    case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: break;
-    default: build->roots->node[value].value_upper = true; break;
+    case XR_XIR_LOCAL_NEW: case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: break;
+    default: build->roots->node[value].value_upper = !local_read; break;
     }
     effect_check_cell_seed(build, value, op);
     XrXirFunctionEffects control = {0};
@@ -1182,8 +1184,7 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
         switch (op->op) {
         case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF:
         case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-        case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ:
-        case XR_XIR_CELL_READ: case XR_XIR_CELL_TAKE: case XR_XIR_PLACE_READ:
+        case XR_XIR_LOCAL_NEW: case XR_XIR_CELL_TAKE: case XR_XIR_PLACE_READ:
         case XR_XIR_VALUE_TAKE: case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN:
         case XR_XIR_TUPLE_FIELD: case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: break;
         default: build->roots->node[value].callable_opaque = true; break;
@@ -1193,11 +1194,12 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
         switch (op->op) {
         case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF:
         case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-        case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ:
-        case XR_XIR_CELL_READ: case XR_XIR_CELL_TAKE: case XR_XIR_VALUE_TAKE:
+        case XR_XIR_LOCAL_NEW: case XR_XIR_CELL_TAKE: case XR_XIR_VALUE_TAKE:
         case XR_XIR_PHI: case XR_XIR_FUNCTION_WEAKEN:
         case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: break;
-        default: effect_check_suspend_seed(build->roots, value, 1, i); break;
+        default:
+            if (!local_read && !xr_xir_op_reads_cell(function, op)) effect_check_suspend_seed(build->roots, value, 1, i);
+            break;
         }
     }
     if (op->op == XR_XIR_FUNCTION_WEAKEN) {
@@ -1217,8 +1219,10 @@ static bool effect_check_instruction_metadata(EffectCheckBuild *build, uint32_t 
     switch (op->op) {
     case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_REPEAT: case XR_XIR_ARRAY_WITH_CAPACITY:
     case XR_XIR_ARRAY_RESERVE: case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN:
-    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_PHI: break;
-    default: effect_check_array_bound(build, f, function->parameter_count + i, op->type, i); break;
+    case XR_XIR_LOCAL_NEW: case XR_XIR_PHI: break;
+    default:
+        if (!local_read) effect_check_array_bound(build, f, function->parameter_count + i, op->type, i);
+        break;
     }
     return true;
 }
@@ -1372,10 +1376,11 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
     case XR_XIR_INVOKE_RESULT:
         return effect_check_copy(build, f, value, function->parameter_count + (uint32_t)op->immediate);
     case XR_XIR_COPY: case XR_XIR_SCALAR_COPY: case XR_XIR_OWNED_RETAIN:
-    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ:
+    case XR_XIR_LOCAL_NEW:
     case XR_XIR_PROTECTED_SLOT_REF: case XR_XIR_CELL_PROJECT: case XR_XIR_CELL_PLACE: case XR_XIR_VALUE_TAKE:
         return effect_check_copy(build, f, value, op->args[0]);
-    case XR_XIR_CELL_READ: case XR_XIR_CELL_TAKE: case XR_XIR_PLACE_READ: {
+    case XR_XIR_CELL_TAKE: case XR_XIR_PLACE_READ: {
+        if (xr_xir_op_reads_local(function, op)) return effect_check_copy(build, f, value, op->args[0]);
         uint32_t cell = effect_check_value(build, f, op->args[0]);
         if (cell == UINT32_MAX || !effect_check_alias(build, row.root, cell) ||
             !effect_check_alias(build, value, row.contents + op->args[0])) return false;

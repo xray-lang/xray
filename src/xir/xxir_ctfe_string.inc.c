@@ -67,7 +67,7 @@ static XrXirCtfeStatus ctfe_result_publish(ScalarRun *run,const XrXirValue *valu
 
 static bool ctfe_string_opcode(const ScalarRun *run,const XrXirInstruction *op) {
     return ctfe_string_read_opcode(op->op) || op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_STRING_REPLACE || op->op==XR_XIR_TO_STRING || op->op==XR_XIR_CONST_STRING || op->op==XR_XIR_CONCAT_STRING ||
-        op->op==XR_XIR_OWNED_RETAIN || ((op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ) &&
+        op->op==XR_XIR_OWNED_RETAIN || ((op->op==XR_XIR_LOCAL_NEW || xr_xir_op_reads_local(run->function,op)) &&
             xr_xir_type_is_owned(run->module->types,op->type)) ||
         op->op==XR_XIR_STRING_LEN || op->op==XR_XIR_EQ_STRING || op->op==XR_XIR_NE_STRING ||
         (op->op==XR_XIR_EQUAL && xr_xir_operand_type(run->function,op->args[0])==XR_XIR_STRING);
@@ -84,7 +84,7 @@ static XrXirCtfeStatus ctfe_string_step(ScalarRun *run,uint32_t *cursor,CtfeOwne
     if (op->op==XR_XIR_CONST_STRING) {
         const XrXirLiteral *literal=&run->module->declarations->literals[op->immediate];
         status=xr_xir_string_new(state->domain,literal->bytes,literal->length,&result);
-    } else if (op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN) {
+    } else if (op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_OWNED_RETAIN) {
         XrXirCtfeStatus validation=ctfe_value_type_admit(run,state,op->type);
         if (validation!=XR_XIR_CTFE_OK) return validation;
         status=xr_xir_owned_slot_copy(run->frame,destination,state->arena,op->type,

@@ -78,12 +78,12 @@ static bool source_constructor_storage(SourceContext *ctx, uint32_t field, Sourc
     XrXirType receiver, type;
     if (!source_constructor_field_owner(ctx, &receiver) || !source_constructor_storage_type(ctx, receiver, field, &type)) return false;
     if (body->constructor_captured) { *value = (SourceValue){.id=body->constructor_places[field], .type=type,.place={0}}; return true; }
-    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_LOCAL_READ, type, {body->constructor_places[field]}, {0}, 0, {0}}, value);
+    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_PLACE_READ, type, {body->constructor_places[field]}, {0}, 0, {0}}, value);
 }
 static bool source_constructor_read(SourceContext *ctx, uint32_t field, SourceValue *value) {
     if (!source_constructor_storage(ctx, field, value)) return false;
     if (!xr_xir_type_is_cell(&ctx->types, value->type)) return true;
-    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_READ, xr_xir_cell_element(&ctx->types, value->type),
+    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_PLACE_READ, xr_xir_cell_element(&ctx->types, value->type),
         {value->id}, {0}, 0, {0}}, value);
 }
 static bool source_constructor_value(SourceContext *ctx, SourceValue *value) {

@@ -23,7 +23,7 @@ static XrXirStatus bound_fixture_build(const XrXirCompileContext *context, uint3
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64,.immediate=3}, {.op=XR_XIR_RETURN,.args={0,0}}};
     XrXirInstruction root[]={
         {.op=XR_XIR_SLOT_LOAD,.type=cell_type},
-        {.op=XR_XIR_CELL_READ,.type=XR_XIR_I64,.args={0,0}}, {.op=XR_XIR_RETURN,.args={1,0}}};
+        {.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={0,0}}, {.op=XR_XIR_RETURN,.args={1,0}}};
     XrXirInstruction reference[]={
         {.op=XR_XIR_FUNCTION_REF,.type=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+advertised),.immediate=referenced},unit};
     XrXirInstruction root_reference[]={

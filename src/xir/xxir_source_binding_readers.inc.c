@@ -11,7 +11,7 @@ static bool source_binding_reader_body(SourceContext *ctx,const SourceName *symb
     if(symbol->kind!=SOURCE_UNIT_SLOT || symbol->mutable) {
         XrXirType physical=ctx->slots[symbol->index].type;
         if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_SLOT_LOAD,physical,{0},{0},symbol->index,{0}},&value))return false;
-        if(symbol->mutable && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,symbol->type,
+        if(symbol->mutable && !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,symbol->type,
             {value.id,0},{0},0,{0}},&value))return false;
     }
     if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,

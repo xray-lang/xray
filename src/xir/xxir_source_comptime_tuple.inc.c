@@ -235,7 +235,7 @@ receive_parent:
                 target=frame->fields[frame->next++].type;current_owned=true;break;
             }
             if (frame->array) {
-                if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,frame->target,{frame->store.id},{0},0,{0}},&result)) { ok=false;goto done; }
+                if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,frame->target,{frame->store.id},{0},0,{0}},&result)) { ok=false;goto done; }
             } else if (frame->nominal) {
                 SourceNominalEmission emission={frame->target,frame->variant,frame->payloads,frame->payload};
                 if (!source_hir_nominal_construct(ctx,node,&emission,&result)) { ok=false;goto done; }

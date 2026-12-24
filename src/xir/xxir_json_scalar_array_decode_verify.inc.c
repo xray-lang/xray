@@ -124,7 +124,7 @@ static XrXirStatus json_materialized_array_rows(const XrXirTypes *types, const X
         append[2].op != XR_XIR_JUMP || append[2].targets[0] != loop.step) return XR_XIR_BAD_TYPE;
 
     const XrXirInstruction *result = &body->instructions[body->blocks[loop.done].first];
-    if (result->op != XR_XIR_CELL_READ || result->type != type ||
+    if (result->op != XR_XIR_PLACE_READ || result->type != type ||
         result->args[0] != json_array_reader_id(body, seed + 2)) return XR_XIR_BAD_TYPE;
     *complete = loop.done;
     return XR_XIR_OK;

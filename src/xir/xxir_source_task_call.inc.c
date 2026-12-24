@@ -312,7 +312,7 @@ static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceVa
     if (!shape || shape->kind!=XR_XIR_TYPE_TASK)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task member requires a mutable Task binding");
     XrXirType element=shape->element,error=shape->result;
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,type,{cell.id,0},{0},0,{0}},&task)) return false;
+    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,type,{cell.id,0},{0},0,{0}},&task)) return false;
     if (member->operation==XR_NATIVE_OPERATION_TASK_CANCEL)
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TASK_CANCEL,XR_XIR_UNIT,{task.id,0},{0},0,{0}},value) &&
             source_task_member_reference(ctx,callee,member);

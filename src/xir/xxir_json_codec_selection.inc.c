@@ -1630,7 +1630,7 @@ static XrXirStatus json_record_readers_verify(const XrXirCompileContext *context
                 if (result + 1 != i || !json_nullable_record_reader_return(module, site, body, result, row->result))
                     return XR_XIR_BAD_TYPE;
             } else if (array || map) {
-                XrXirOp expected = map && xr_xir_nullable_element(module->types, body->result) ? XR_XIR_PHI : XR_XIR_CELL_READ;
+                XrXirOp expected = map && xr_xir_nullable_element(module->types, body->result) ? XR_XIR_PHI : XR_XIR_PLACE_READ;
                 if (result + 1 != i || value->op != expected || value->type != body->result) return XR_XIR_BAD_TYPE;
             } else if (derived) {
                 if (result + 1 != i) return XR_XIR_BAD_TYPE;

@@ -2635,7 +2635,7 @@ static bool source_logic(SourceContext *ctx, SourceNode *node, SourceValue *valu
     bool conjunction = source_operator(node) == XR_HIR_AND;
     body->recipes[branch].instruction.targets[0] = conjunction ? rhs : join;
     body->recipes[branch].instruction.targets[1] = conjunction ? join : rhs;
-    return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_LOCAL_READ, typed.type, {place.id, 0}, {0}, 0, {0}}, value);
+    return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, typed.type, {place.id, 0}, {0}, 0, {0}}, value);
 }
 #include "xxir_source_nullable.inc.c"
 #include "xxir_source_optional_chain.inc.c"

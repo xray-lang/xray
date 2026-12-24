@@ -30,5 +30,5 @@ static bool source_pattern_array_tail(SourceContext *ctx,
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_NEW,cell_type,{seed.id},{0},0,{0}},&store) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_PLACE,array.type,{store.id},{0},0,{0}},&candidate) ||
         !source_array_append_snapshot(ctx,candidate,array,first)) return false;
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,array.type,{store.id},{0},0,{0}},output);
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,array.type,{store.id},{0},0,{0}},output);
 }

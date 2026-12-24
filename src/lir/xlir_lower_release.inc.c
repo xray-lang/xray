@@ -62,7 +62,7 @@ static bool lower_state_assign(LowerFunction *f, uint32_t b, uint32_t cell, uint
 static bool lower_reads_binding(const LowerFunction *f, uint32_t value, uint32_t id) {
     const XrXirInstruction *read = lower_place_definition(f->source, value);
     if (!read || read->op == XR_XIR_VALUE_TAKE || read->op == XR_XIR_CELL_TAKE || lower_grouped_operands(read->op) || !lower_operand_count(f->source, read)) return false;
-    uint32_t from = read->args[0], place = lower_state_read(read->op) ? f->cell_for[from] :
+    uint32_t from = read->args[0], place = lower_state_read(f->source, read) ? f->cell_for[from] :
         read->op == XR_XIR_PLACE_READ && f->array_places ? f->array_places[from] : UINT32_MAX;
     return (place != UINT32_MAX && f->current[place].id == id) || (from < f->value_count && f->values[from].id == id);
 }
@@ -152,8 +152,8 @@ static bool lower_ends_behind(const LowerFunction *f, uint32_t b, uint32_t i, ui
  * the binding is released before anything else happens. */
 static bool lower_read_takes(const LowerFunction *f, uint32_t b, uint32_t i) {
     const XrXirInstruction *read = &f->source->instructions[i];
-    if (read->op != XR_XIR_CELL_READ && read->op != XR_XIR_LOCAL_READ) return read->op == XR_XIR_CELL_TAKE;
-    return lower_ends_behind(f, b, i, read->args[0]);
+    if (read->op == XR_XIR_CELL_TAKE) return true;
+    return lower_state_read(f->source, read) && lower_ends_behind(f, b, i, read->args[0]);
 }
 
 /* The error at I keeps its representation under another static type. It takes
@@ -194,7 +194,7 @@ static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {
         while (before > first && f->source->instructions[before - 1].op == XR_XIR_RELEASE) --before;
         const XrXirInstruction *read = &f->source->instructions[before - (before > first)];
         /* That read took the owner already. */
-        if (read->op == XR_XIR_CELL_READ && read->args[0] == value) return true;
+        if (read->op == XR_XIR_PLACE_READ && read->args[0] == value) return true;
         return lower_physical_release(f, b, value, element, f->source->instructions[i].immediate != 0);
     }
     /* A Cell that closures share gives up the name of this scope. */

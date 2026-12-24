@@ -315,7 +315,7 @@ static const uint8_t effect_module_operand_counts[XR_XIR_OP_COUNT] = {
  * instruction given module storage is taken to write it. */
 static bool effect_module_storage_read_only(XrXirOp op) {
     switch (op) {
-    case XR_XIR_CELL_READ: case XR_XIR_PLACE_READ: case XR_XIR_ARRAY_GET: case XR_XIR_ARRAY_LEN:
+    case XR_XIR_PLACE_READ: case XR_XIR_ARRAY_GET: case XR_XIR_ARRAY_LEN:
     case XR_XIR_ARRAY_CAPACITY: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
     case XR_XIR_FIXED_ARRAY_UPDATE:
     case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX: case XR_XIR_MAP_ENTRIES: case XR_XIR_HASH_KEYS:
@@ -563,7 +563,8 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
         !effect_module_seed(build, function.root, EFFECT_MODULE_ACCESS, EFFECT_MODULE_FIELD, field, i))
         return false;
     if (op->op == XR_XIR_FIELD_PLACE || op->op == XR_XIR_INDEX_PLACE || op->op == XR_XIR_OBJECT_PLACE ||
-        op->op == XR_XIR_CELL_READ || op->op == XR_XIR_CELL_TAKE || op->op == XR_XIR_PLACE_READ) {
+        op->op == XR_XIR_CELL_TAKE ||
+        (op->op == XR_XIR_PLACE_READ && !xr_xir_op_reads_local(&build->module->functions[f], op))) {
         uint32_t source = effect_check_value(build, f, op->args[0]);
         if (source == UINT32_MAX || !effect_check_alias(build, value, source)) return false;
         roots->alias[roots->node[value].aliases].module_transfer = EFFECT_MODULE_TRANSFER_ORIGIN;

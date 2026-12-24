@@ -266,6 +266,10 @@ static XrXirCtfeStatus ctfe_body_type_admit(const XrXirArtifact *artifact,XrXirT
     if (parameter && xr_xir_type_is_cell(artifact->module.types,type)) type=xr_xir_cell_element(artifact->module.types,type);
     CtfeTypeInfo shape={0};return ctfe_internal_type_summary(artifact,type,summaries,&shape);
 }
+/* The read names a whole binding, not a part of one. */
+static bool ctfe_reads_binding(const XrXirFunction *body,const XrXirInstruction *op) {
+    return xr_xir_op_reads_cell(body,op) || xr_xir_op_reads_local(body,op);
+}
 static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifact,
     const XrXirFunction *body,const XrXirInstruction *op,CtfeTypeInfo **summaries) {
     if (op->op==XR_XIR_JSON_VALUE_INJECT) {
@@ -276,7 +280,7 @@ static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifac
     if (op->op==XR_XIR_TO_STRING && !ctfe_scalar_type(xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
     bool array_receiver=op->op==XR_XIR_CELL_PROJECT || op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_LEN || op->op==XR_XIR_ARRAY_CAPACITY ||
         op->op==XR_XIR_ARRAY_SET || op->op==XR_XIR_ARRAY_PUSH || op->op==XR_XIR_ARRAY_RESERVE ||
-        op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PLACE_WRITE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_STRUCT_SET;
+        (op->op==XR_XIR_PLACE_READ && !ctfe_reads_binding(body,op)) || op->op==XR_XIR_PLACE_WRITE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_STRUCT_SET;
     if (array_receiver) {
         const uint32_t *ids=op->op==XR_XIR_ARRAY_SET?&body->operands[op->args[0]]:op->args;
         XrXirPlaceKind kind=xr_xir_place_kind(body,ids[0]);
@@ -296,7 +300,7 @@ static XrXirCtfeStatus ctfe_tuple_instruction_admit(const XrXirArtifact *artifac
     if (op->op==XR_XIR_CELL_PLACE && !xr_xir_type_is_cell(artifact->module.types,xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
     if (op->op==XR_XIR_OBJECT_PLACE && !xr_xir_type_is_class(artifact->module.types,xr_xir_operand_type(body,op->args[0]))) return XR_XIR_CTFE_NOT_SUPPORTED;
     XrXirType type=op->type;
-    if (op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
+    if (xr_xir_op_reads_cell(body,op) || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
         type=xr_xir_operand_type(body,op->args[0]);
     if (xr_xir_type_is_cell(artifact->module.types,type))
         type=xr_xir_cell_element(artifact->module.types,type);

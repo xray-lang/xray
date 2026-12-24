@@ -41,7 +41,7 @@ static void module_borrow_fixture(ModuleBorrowFixture *fixture, bool conflict) {
         {.op=XR_XIR_RETURN}};
     XrXirInstruction read[] = {
         {.op=XR_XIR_SLOT_LOAD,.type=cell,.immediate=conflict?0:1},
-        {.op=XR_XIR_CELL_READ,.type=XR_XIR_I64,.args={1}},
+        {.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={1}},
         {.op=XR_XIR_RETURN,.args={2}}};
     XrXirInstruction call[] = {
         {.op=XR_XIR_SLOT_LOAD,.type=cell},
@@ -130,7 +130,7 @@ static void module_borrow_projected_capture(void) {
             {.op=XR_XIR_RETURN}};
         XrXirInstruction read[]={
             {.op=XR_XIR_SLOT_LOAD,.type=cell_array},
-            {.op=XR_XIR_CELL_READ,.type=array,.args={1}},
+            {.op=XR_XIR_PLACE_READ,.type=array,.args={1}},
             {.op=XR_XIR_ARRAY_LEN,.type=XR_XIR_I64,.args={2}},
             {.op=XR_XIR_RETURN,.args={3}}};
         XrXirInstruction invoke[]={

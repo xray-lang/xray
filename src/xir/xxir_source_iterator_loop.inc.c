@@ -39,7 +39,7 @@ static bool source_iterator_loop(SourceContext *ctx,SourceNode *node,SourceValue
      * entering the body so even a labelled continue consumes one ordinal. */
     if(indexed) {
         SourceValue one,next;
-        if(!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=XR_XIR_I64,.args={ordinal.id}},&index) ||
+        if(!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={ordinal.id}},&index) ||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},1,{0}},&one) ||
             !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_ADD_INT,.type=XR_XIR_I64,.args={index.id,one.id}},&next) ||
             !source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CELL_WRITE,.type=XR_XIR_UNIT,

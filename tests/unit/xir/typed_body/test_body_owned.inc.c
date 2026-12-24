@@ -62,7 +62,7 @@ static void declaration_owners(void) {
     CHECK(xr_xir_typed_body_binding_use(body,binding,&use,NULL,&read,NULL)==XR_XIR_BAD_STRUCTURE);
     use.types=&types;CHECK(xr_xir_typed_body_binding_use(body,binding,&use,NULL,&read,NULL)==XR_XIR_OK&&read.location==20);
     owned_projection(body,read.use,(XrXirTypedBodyProjection){.function=0,.instruction=1,.block=0,.type=XR_XIR_I64,
-        .operation=XR_XIR_CELL_READ,.source_operands={20,0},.has_instruction=true,.has_value=true,.value=21,.source_value=21});
+        .operation=XR_XIR_PLACE_READ,.source_operands={20,0},.has_instruction=true,.has_value=true,.value=21,.source_value=21});
     use.kind=XR_XIR_TYPED_BINDING_WRITE;use.value=XR_XIR_STRING;
     CHECK(xr_xir_typed_body_binding_use(body,binding,&use,NULL,&read,NULL)==XR_XIR_BAD_TYPE);
     XrXirTypedSignatureInput signature_input={.types=&types,.scope=scope,.origin={.function=0},

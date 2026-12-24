@@ -46,7 +46,7 @@ static bool source_call_rest_pack(SourceContext *ctx,SourceNode *node,const Sour
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_PLACE,array,{store.id},{0},0,{0}},&place)||
             !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0,{0}},&zero)||
             !source_array_append_snapshot(ctx,place,plan->values[plan->rest_array],zero)||
-            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,array,{store.id},{0},0,{0}},&packed))return false;
+            !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,array,{store.id},{0},0,{0}},&packed))return false;
     }
     if(!source_hir_call_use(ctx,node,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_ACCESS,
         .formal=last,.argument=last,.access=XR_CALL_ARG_PLAIN},NULL,NULL)||

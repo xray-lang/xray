@@ -31,7 +31,7 @@ static XrXirStatus bound_implementation(const XrXirCompileContext *context,
         {.op=XR_XIR_RETURN,.args={1,0}}, {.op=XR_XIR_RETURN,.args={2,0}}};
     if(rooted) {
         measure[0]=(XrXirInstruction){.op=XR_XIR_SLOT_LOAD,.type=cell_type};
-        measure[1]=(XrXirInstruction){.op=XR_XIR_CELL_READ,.type=XR_XIR_I64,.args={1,0}};
+        measure[1]=(XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={1,0}};
     }
     XrXirBlock two={.count=2},four={.count=4},method_block={.count=rooted?3u:2u};
     XrXirFunction functions[]={

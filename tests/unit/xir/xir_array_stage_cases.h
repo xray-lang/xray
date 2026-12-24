@@ -130,7 +130,7 @@ static void array_stage_attacks(void) {
         if (attack == 16) f.ops[13].args[1] = 1;
         if (attack == 17) { array_stage_immutable_slot(&f); f.operands[2] = 6; }
         if (attack == 18) f.ops[11] = (XrXirInstruction) {XR_XIR_COPY, array, {5}, {0}, 0, {0}};
-        if (attack == 19) f.ops[11] = (XrXirInstruction) {XR_XIR_LOCAL_READ, array, {5}, {0}, 0, {0}};
+        if (attack == 19) f.ops[11] = (XrXirInstruction) {XR_XIR_PLACE_READ, array, {2}, {0}, 0, {0}};
         if (attack == 20) f.ops[11] = (XrXirInstruction) {XR_XIR_SLOT_STORE, XR_XIR_UNIT, {6}, {0}, 0, {0}};
         if (attack == 21) {
             f.ops[13] = (XrXirInstruction) {XR_XIR_LOCAL_NEW, XR_XIR_I64, {0}, {0}, 0, {0}};

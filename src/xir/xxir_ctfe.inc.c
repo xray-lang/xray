@@ -74,10 +74,10 @@ static bool ctfe_opcode_admitted(XrXirOp op) {
     case XR_XIR_RUNE_IS_NUMBER:
     case XR_XIR_RUNE_IS_ALPHANUMERIC:
     case XR_XIR_RUNE_IS_WHITESPACE: case XR_XIR_RUNE_TO_INTEGER: case XR_XIR_INTEGER_TO_RUNE:
-    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_READ: case XR_XIR_LOCAL_WRITE: return true;
+    case XR_XIR_LOCAL_NEW: case XR_XIR_LOCAL_WRITE: return true;
     case XR_XIR_VIEW_NEW: case XR_XIR_VIEW_REBORROW: case XR_XIR_VIEW_LEN:
     case XR_XIR_VIEW_GET: case XR_XIR_VIEW_END: case XR_XIR_VIEW_CLEANUP: case XR_XIR_RELEASE: return true;
-    case XR_XIR_CELL_PROJECT: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: case XR_XIR_CELL_READ: case XR_XIR_CELL_WRITE:
+    case XR_XIR_CELL_PROJECT: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: case XR_XIR_CELL_WRITE:
     case XR_XIR_CELL_LOCAL_WRITE: case XR_XIR_CELL_STRING_APPEND: return true;
     case XR_XIR_NULLABLE_NONE: case XR_XIR_NULLABLE_SOME:
     case XR_XIR_NULLABLE_IS_SOME: case XR_XIR_NULLABLE_UNWRAP:
@@ -156,7 +156,7 @@ static XrXirCtfeStatus ctfe_admit(const XrXirArtifact *artifact, uint32_t select
             !ctfe_opcode_admitted(op->op) || ctfe_view_opcode(op->op)) return XR_XIR_CTFE_NOT_LEAF;
         admitted=ctfe_tuple_instruction_admit(artifact,body,op,NULL);
         if (admitted!=XR_XIR_CTFE_OK) return admitted==XR_XIR_CTFE_NOT_SUPPORTED?XR_XIR_CTFE_NOT_LEAF:admitted;
-        bool unit = ctfe_unit_result(op->op) || ((op->op == XR_XIR_CELL_READ || op->op == XR_XIR_TUPLE_FIELD || op->op == XR_XIR_NULLABLE_UNWRAP) && op->type == XR_XIR_UNIT);
+        bool unit = ctfe_unit_result(op->op) || ((xr_xir_op_reads_cell(body, op) || op->op == XR_XIR_TUPLE_FIELD || op->op == XR_XIR_NULLABLE_UNWRAP) && op->type == XR_XIR_UNIT);
         if (!ctfe_storage_instruction(module, body, op) || (unit && op->type != XR_XIR_UNIT) ||
             (!unit && op->type == XR_XIR_UNIT))
             return XR_XIR_CTFE_NOT_LEAF;
@@ -272,7 +272,7 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_leaf(const XrXirCtfeRequest *request
             if (ctfe_nominal_opcode(body->instructions[state->instruction].op)) {
                 status=ctfe_nominal_step(&run,state,&owned);if (status!=XR_XIR_CTFE_OK) break;continue;
             }
-            if (ctfe_array_opcode(body->instructions[state->instruction].op)) {
+            if (ctfe_array_opcode(body, &body->instructions[state->instruction])) {
                 status=ctfe_array_step(&run,state,&owned);if (status!=XR_XIR_CTFE_OK) break;continue;
             }
             if (ctfe_nullable_opcode(&body->instructions[state->instruction])) {
@@ -285,7 +285,7 @@ XR_FUNC XrXirCtfeStatus xr_xir_compile_ctfe_leaf(const XrXirCtfeRequest *request
                 if (status!=XR_XIR_CTFE_OK) break;
                 continue;
             }
-            if (ctfe_cell_opcode(body->instructions[state->instruction].op)) {
+            if (ctfe_cell_opcode(body, &body->instructions[state->instruction])) {
                 status = ctfe_cell_step(&run, &state->instruction, &owned);
                 if (status != XR_XIR_CTFE_OK) break;
                 continue;

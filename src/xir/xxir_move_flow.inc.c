@@ -96,7 +96,7 @@ static void move_aliases(const XrXirModule *module,const XrXirFunction *function
             }
             if(xr_xir_place_kind(function,destination)!=XR_XIR_PLACE_NONE)bits=bits?1u:0u;
             else if(op->type==XR_XIR_UNIT||op->type==XR_XIR_STRING||scalar(op->type))bits=0;
-            else if(op->op==XR_XIR_CELL_READ||op->op==XR_XIR_CELL_TAKE)bits&=2u;
+            else if(xr_xir_op_reads_cell(function,op)||op->op==XR_XIR_CELL_TAKE)bits&=2u;
             else if(op->op!=XR_XIR_COPY&&op->op!=XR_XIR_OWNED_RETAIN&&op->op!=XR_XIR_VALUE_TAKE&&
                 op->op!=XR_XIR_PHI&&bits)bits=2;
             if((aliases[destination]|bits)!=aliases[destination]){aliases[destination]|=bits;changed=true;}

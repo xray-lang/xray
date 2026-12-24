@@ -57,8 +57,7 @@ static inline bool xr_xir_cell_is_unit(const XrXirTypes *types, XrXirType cell) 
 static inline uint32_t xr_xir_cell_payload_operands(const XrXirTypes *types,
     XrXirType cell, XrXirOp op) {
     bool unit = xr_xir_cell_is_unit(types, cell);
-    return xr_xir_op_makes_cell(op) ? !unit :
-        op == XR_XIR_CELL_READ || op==XR_XIR_CELL_TAKE ? 1u : 1u + !unit;
+    return xr_xir_op_makes_cell(op) ? !unit : 1u + !unit;
 }
 
 /* A present Unit has a tag and an exact zero value, not an SSA payload. */
@@ -92,6 +91,14 @@ static inline XrXirPlaceKind xr_xir_place_kind(const XrXirFunction *function, ui
     if (!function || !function->instructions || value < function->parameter_count ||
         value - function->parameter_count >= function->instruction_count) return XR_XIR_PLACE_NONE;
     return xr_xir_place_op_kind(function->instructions[value - function->parameter_count].op);
+}
+
+/* A read names a place of this function, or a Cell whose contents it reads. */
+static inline bool xr_xir_op_reads_cell(const XrXirFunction *function, const XrXirInstruction *op) {
+    return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_NONE;
+}
+static inline bool xr_xir_op_reads_local(const XrXirFunction *function, const XrXirInstruction *op) {
+    return op->op == XR_XIR_PLACE_READ && xr_xir_place_kind(function, op->args[0]) == XR_XIR_PLACE_LOCAL;
 }
 
 static inline bool xr_xir_op_json_materialized_decode(XrXirOp op) {
@@ -235,21 +242,5 @@ static inline bool xr_xir_operand_table_range_valid(const XrXirFunction *functio
 static inline bool xr_xir_op_uses_owner_slots(XrXirOp op) { return op==XR_XIR_VIEW_CLEANUP; }
 static inline bool xr_xir_op_uses_type_arguments(XrXirOp op) {
     return xr_xir_op_references_function(op) || op == XR_XIR_CALL_REQUIREMENT || op == XR_XIR_CALL_DEFAULT || op == XR_XIR_INVOKE_DEFAULT;
-}
-static inline bool xr_xir_op_uses_value_path(const XrXirFunction *function, const XrXirInstruction *op) {
-    if (op->op == XR_XIR_PLACE_READ || op->op == XR_XIR_PLACE_WRITE ||
-        op->op == XR_XIR_CLASS_ARRAY_SHIFT || op->op == XR_XIR_CELL_PROJECT) return true;
-    if (op->op >= XR_XIR_MAP_GET && op->op <= XR_XIR_MAP_VALUE_AT) {
-        uint32_t id = xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0]] : op->args[0];
-        XrXirPlaceKind kind = xr_xir_place_kind(function, id);
-        return kind == XR_XIR_PLACE_FIELD || kind == XR_XIR_PLACE_INDEX;
-    }
-    if (op->op != XR_XIR_ARRAY_GET && op->op != XR_XIR_ARRAY_SET && !xr_xir_op_appends(op->op) &&
-        op->op != XR_XIR_ARRAY_LEN && op->op != XR_XIR_ARRAY_CAPACITY && op->op != XR_XIR_STRUCT_SET) return false;
-    uint32_t id = xr_xir_op_uses_operand_table(op->op) ? function->operands[op->args[0]] : op->args[0];
-    XrXirPlaceKind kind = xr_xir_place_kind(function, id);
-    /* A direct Cell may be a scoped Class projection. Its operations need
-     * the same genuine instruction proof as a longer logical path. */
-    return kind == XR_XIR_PLACE_CELL || kind == XR_XIR_PLACE_FIELD || kind == XR_XIR_PLACE_INDEX;
 }
 #endif // XXIR_OPERAND_ROLES_H

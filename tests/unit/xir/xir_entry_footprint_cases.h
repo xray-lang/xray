@@ -270,7 +270,7 @@ static void entry_module_cell_contract(void) {
         EffectCheckFunction row = effects->checked_roots->function[f];
         for (uint32_t i = 0; i < body->instruction_count; ++i) {
             XrXirInstruction op = body->instructions[i];
-            if (op.op != XR_XIR_CELL_READ || !xr_xir_type_is_callable(module->types,op.type)) continue;
+            if (op.op != XR_XIR_PLACE_READ || !xr_xir_type_is_callable(module->types,op.type)) continue;
             uint32_t value = body->parameter_count + i;
             CHECK(effects->checked_roots->node[row.first+op.args[0]].module_cell &&
                 effects->checked_roots->node[row.first+value].storable_value);

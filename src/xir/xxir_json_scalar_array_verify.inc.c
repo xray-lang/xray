@@ -64,7 +64,7 @@ static XrXirStatus json_map_array_reader_rows(const XrXirModule *module, uint32_
         append[1].args[0] != json_array_reader_id(body, seed + 4) || append[1].args[1] != json_array_reader_id(body, append) ||
         append[2].op != XR_XIR_JUMP || append[2].targets[0] != loop.step) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *result = &body->instructions[body->blocks[loop.done].first];
-    if (result->op != XR_XIR_CELL_READ || result->type != array ||
+    if (result->op != XR_XIR_PLACE_READ || result->type != array ||
         result->args[0] != json_array_reader_id(body, seed + 3)) return XR_XIR_BAD_TYPE;
     *done = loop.done;
     return XR_XIR_OK;

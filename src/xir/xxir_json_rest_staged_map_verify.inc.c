@@ -109,7 +109,7 @@ static XrXirStatus json_rest_indexed_map_fields(JsonRestMatrixProof *proof, cons
     if (status != XR_XIR_OK) return status;
     const XrXirFunction *body = proof->body;
     const XrXirTypes *types = proof->module->types;
-    if (!depth || proof->stage || output->op != XR_XIR_CELL_READ) return XR_XIR_BAD_TYPE;
+    if (!depth || proof->stage || output->op != XR_XIR_PLACE_READ) return XR_XIR_BAD_TYPE;
     uint32_t point = (uint32_t)(output - body->instructions);
     const XrXirInstruction *store = json_class_reader_value(body, output->args[0], point);
     if (!store || store - body->instructions < 3) return XR_XIR_BAD_TYPE;
@@ -139,7 +139,7 @@ static XrXirStatus json_rest_indexed_map_fields(JsonRestMatrixProof *proof, cons
     if (!tuple || !json_rest_map_buffer(body, published_keys, &keys) ||
         !json_rest_map_buffer(body, published_rows, &rows)) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *staged = rows.raw;
-    if (staged->op != XR_XIR_CELL_READ || xr_xir_array_element(types, staged->type) != replay->type)
+    if (staged->op != XR_XIR_PLACE_READ || xr_xir_array_element(types, staged->type) != replay->type)
         return XR_XIR_BAD_TYPE;
     uint32_t stage_point = (uint32_t)(staged - body->instructions);
     const XrXirInstruction *staging = json_class_reader_value(body, staged->args[0], stage_point);

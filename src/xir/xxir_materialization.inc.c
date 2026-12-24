@@ -85,15 +85,16 @@ static XrXirStatus materialization_data_type(const XrXirCompileContext *context,
     }
     xr_compile_resources_free(stack);return status;
 }
-static bool materialization_opcode(XrXirOp op) {
-    switch (op) {
+static bool materialization_opcode(const XrXirFunction *body,const XrXirInstruction *op) {
+    switch (op->op) {
+    case XR_XIR_PLACE_READ:return xr_xir_op_reads_cell(body,op);
     case XR_XIR_CONST_BOOL:case XR_XIR_CONST_INT:case XR_XIR_CONST_FLOAT:
     case XR_XIR_CONST_RUNE:case XR_XIR_CONST_STRING:case XR_XIR_COPY:
     case XR_XIR_SCALAR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_RETURN:
     case XR_XIR_TUPLE_NEW:case XR_XIR_NULLABLE_NONE:case XR_XIR_NULLABLE_SOME:
     case XR_XIR_STRUCT_NEW:case XR_XIR_ENUM_NEW:case XR_XIR_ARRAY_NEW:
     case XR_XIR_ARRAY_WITH_CAPACITY:case XR_XIR_ARRAY_RESERVE:case XR_XIR_ARRAY_PUSH:
-    case XR_XIR_CELL_NEW:case XR_XIR_CELL_NEW_TAKE:case XR_XIR_CELL_READ:case XR_XIR_CELL_PLACE:
+    case XR_XIR_CELL_NEW:case XR_XIR_CELL_NEW_TAKE:case XR_XIR_CELL_PLACE:
     case XR_XIR_CALL:case XR_XIR_RELEASE:return true;
     default:return false;
     }
@@ -128,7 +129,7 @@ XR_FUNC XrXirStatus xir_literal_type_names(const XrXirCompileContext *context,
     for (uint32_t i=0;status==XR_XIR_OK && i<body->instruction_count;++i) {
 
         const XrXirInstruction *op=&body->instructions[i];
-        if (!materialization_opcode(op->op)) return XR_XIR_OK;
+        if (!materialization_opcode(body,op)) return XR_XIR_OK;
         XrXirType type=op->type;
         if (xr_xir_type_is_cell(module->types,type)) {
             type=xr_xir_cell_element(module->types,type);
@@ -160,7 +161,7 @@ static XrXirStatus materialization_target(const XrXirCompileContext *context,
     for (uint32_t i=0;status==XR_XIR_OK && i<body->instruction_count;++i) {
 
         const XrXirInstruction *op=&body->instructions[i];
-        if (!materialization_opcode(op->op)) return XR_XIR_BAD_TYPE;
+        if (!materialization_opcode(body,op)) return XR_XIR_BAD_TYPE;
         XrXirType type=op->type;
         if (xr_xir_type_is_cell(module->types,type)) {
             type=xr_xir_cell_element(module->types,type);

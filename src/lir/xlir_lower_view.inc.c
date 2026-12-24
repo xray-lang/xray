@@ -123,7 +123,7 @@ static bool lower_view_cleanup(LowerFunction *f, uint32_t block, const XrXirInst
 }
 static bool lower_view_local(LowerFunction *f, uint32_t block, uint32_t index, bool *handled) {
     const XrXirInstruction *op = &f->source->instructions[index];
-    bool create = op->op == XR_XIR_LOCAL_NEW, read = op->op == XR_XIR_LOCAL_READ, write = op->op == XR_XIR_LOCAL_WRITE;
+    bool create = op->op == XR_XIR_LOCAL_NEW, read = xr_xir_op_reads_local(f->source, op), write = op->op == XR_XIR_LOCAL_WRITE;
     if (!create && !read && !write) return true;
     XrXirType type = write ? xr_xir_operand_type(f->source, op->args[0]) : op->type;
     XrLirType element = lower_slice_element(f->owner, type);

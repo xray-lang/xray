@@ -30,7 +30,7 @@ static XrXirArtifact *struct_set_checked(const XrXirCompileContext *context, uns
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0, {0}}};
     XrXirInstruction entry[] = {
         {XR_XIR_SLOT_LOAD,cell,{0},{0},0, {0}},
-        {XR_XIR_CELL_READ,pair,{0},{0},0, {0}},
+        {XR_XIR_PLACE_READ,pair,{0},{0},0, {0}},
         {XR_XIR_LOCAL_NEW,pair,{1},{0},0, {0}},
         {XR_XIR_CELL_NEW,cell,{1},{0},0, {0}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},23, {0}},
@@ -41,11 +41,11 @@ static XrXirArtifact *struct_set_checked(const XrXirCompileContext *context, uns
         {XR_XIR_CELL_PLACE,pair,{0},{0},0, {0}},
         {XR_XIR_CALL,XR_XIR_I64,{0},{0},2, {0}},
         {XR_XIR_STRUCT_SET,XR_XIR_UNIT,{9,10},{0},0, {0}},
-        {XR_XIR_LOCAL_READ,pair,{2},{0},0, {0}},
+        {XR_XIR_PLACE_READ,pair,{2},{0},0, {0}},
         {XR_XIR_STRUCT_GET,XR_XIR_I64,{12},{0},0, {0}},
-        {XR_XIR_CELL_READ,pair,{3},{0},0, {0}},
+        {XR_XIR_PLACE_READ,pair,{3},{0},0, {0}},
         {XR_XIR_STRUCT_GET,XR_XIR_I64,{14},{0},0, {0}},
-        {XR_XIR_CELL_READ,pair,{0},{0},0, {0}},
+        {XR_XIR_PLACE_READ,pair,{0},{0},0, {0}},
         {XR_XIR_STRUCT_GET,XR_XIR_I64,{16},{0},0, {0}},
         {XR_XIR_STRUCT_GET,XR_XIR_STRING,{16},{0},1, {0}},
         {XR_XIR_OUTPUT,XR_XIR_UNIT,{18},{0},1, {0}},

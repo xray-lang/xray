@@ -14,7 +14,7 @@ static XrXirStatus json_object_map_reader_return(const XrXirTypes *types, const 
             read = json_class_reader_value(body, read->args[0], inner);
         else return XR_XIR_BAD_TYPE;
     }
-    if (!read || read->op != XR_XIR_CELL_READ || read->type != map) return XR_XIR_BAD_TYPE;
+    if (!read || read->op != XR_XIR_PLACE_READ || read->type != map) return XR_XIR_BAD_TYPE;
     uint32_t read_point = (uint32_t)(read - body->instructions);
     uint32_t binding = read->args[0];
     const XrXirInstruction *cell = json_class_reader_value(body, binding, read_point);

@@ -182,9 +182,8 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
     case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VIEW_MOVE:case XR_XIR_CELL_PROJECT:case XR_XIR_CELL_PLACE:
     case XR_XIR_OBJECT_PLACE:
         return view_root_push(q,site.first,op->args[0],context.first,context.second);
-    case XR_XIR_LOCAL_READ:return view_root_local_read(q,site,op,context);
     case XR_XIR_PLACE_READ:
-        if (xr_xir_place_kind(body,op->args[0])==XR_XIR_PLACE_LOCAL) return view_root_local_read(q,site,op,context);
+        if (xr_xir_op_reads_local(body,op)) return view_root_local_read(q,site,op,context);
         break;
     case XR_XIR_LOCAL_NEW:return view_root_local(q,site,op,context);
     case XR_XIR_VIEW_NEW:case XR_XIR_VIEW_REBORROW:

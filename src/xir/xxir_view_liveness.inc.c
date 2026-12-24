@@ -183,7 +183,7 @@ static uint32_t view_live_operands(const ViewLive *a,const XrXirInstruction *op)
         const XrXirDeclarations *d=a->module->declarations;
         return d ? xr_xir_slot_payload_operands(d->slots,d->slot_count,op) : 1u;
     }
-    if (xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE) {
+    if (xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE) {
         XrXirType type=xr_xir_op_makes_cell(op->op) ? op->type : xr_xir_operand_type(a->function,op->args[0]);
         return xr_xir_cell_payload_operands(a->module->types,type,op->op);
     }

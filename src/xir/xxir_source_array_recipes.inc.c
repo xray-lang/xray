@@ -112,7 +112,7 @@ static bool source_array_join_values(SourceContext *ctx, SourceNode *node,
         source_guard_close(ctx, &guard) && source_array_join_piece(ctx, node, element, &piece) &&
         source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_STRING_APPEND, XR_XIR_UNIT, {store.id, piece.id}, {0}, 0, {0}}, NULL) &&
         source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, XR_XIR_STRING, {store.id, 0}, {0}, 0, {0}}, value);
+        source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, XR_XIR_STRING, {store.id, 0}, {0}, 0, {0}}, value);
 }
 /* REF recipes prepare an owned replacement before publishing the current root once. */
 static bool source_array_reorder_call(SourceContext *ctx, SourceNode *node, SourceArrayRecipe recipe,
@@ -159,7 +159,7 @@ static bool source_array_reorder_call(SourceContext *ctx, SourceNode *node, Sour
         !source_counter_close(ctx, &counter)) return false;
     SourceValue result;
     /* The expression result is independently owned before the sole fallible root write. */
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, root.type, {store.id}, {0}, 0, {0}}, &result) ||
+    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {store.id}, {0}, 0, {0}}, &result) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {root.id, result.id}, {0}, 0, {0}}, NULL))
         return false;
     *value = recipe == SOURCE_ARRAY_REVERSE ? result : (SourceValue) {.id=UINT32_MAX, .type=XR_XIR_UNIT,.place={0}};
@@ -233,8 +233,8 @@ static bool source_array_remove_call(SourceContext *ctx, SourceNode *node, Sourc
         !source_counter_close(ctx, &counter) || !source_guard_close(ctx, &prepare)) return false;
     SourceValue result, replacement;
     SourceGuard publish;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, result_type, {result_store.id}, {0}, 0, {0}}, &result) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, root.type, {candidate_store.id}, {0}, 0, {0}}, &replacement) ||
+    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, result_type, {result_store.id}, {0}, 0, {0}}, &result) ||
+        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {candidate_store.id}, {0}, 0, {0}}, &replacement) ||
         !source_guard_open(ctx, nonempty, false, &publish) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {root.id, replacement.id}, {0}, 0, {0}}, NULL) ||
         !source_guard_close(ctx, &publish)) return false;
@@ -273,7 +273,7 @@ static bool source_array_resize_call(SourceContext *ctx, SourceNode *node, Sourc
         !source_guard_open(ctx, shorter, false, &limit) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_WRITE, XR_XIR_UNIT, {bound_store.id, old_length.id}, {0}, 0, {0}}, NULL) ||
         !source_guard_close(ctx, &limit) ||
-        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, XR_XIR_I64, {bound_store.id}, {0}, 0, {0}}, &bound)) return false;
+        !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, XR_XIR_I64, {bound_store.id}, {0}, 0, {0}}, &bound)) return false;
     SourceCounter counter;
     if (!source_counter_open(ctx, zero, bound, false, &counter)) return false;
     SourceValue element, assignment[3];
@@ -282,7 +282,7 @@ static bool source_array_resize_call(SourceContext *ctx, SourceNode *node, Sourc
     if (!source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_SET, XR_XIR_UNIT, {0}, {0}, 0, {0}}, assignment, 3, NULL) ||
         !source_counter_close(ctx, &counter)) return false;
     SourceValue result;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, root.type, {store.id}, {0}, 0, {0}}, &result) ||
+    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {store.id}, {0}, 0, {0}}, &result) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {root.id, result.id}, {0}, 0, {0}}, NULL)) return false;
     *value = result;
     return true;
@@ -328,7 +328,7 @@ static bool source_array_fill_call(SourceContext *ctx, SourceNode *node, SourceV
     if (!source_recipe_group(ctx, (XrXirInstruction) {XR_XIR_ARRAY_SET, XR_XIR_UNIT, {0}, {0}, 0, {0}}, assignment, 3, NULL) ||
         !source_counter_close(ctx, &counter)) return false;
     SourceValue result;
-    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_CELL_READ, root.type, {store.id}, {0}, 0, {0}}, &result) ||
+    if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_READ, root.type, {store.id}, {0}, 0, {0}}, &result) ||
         !source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_PLACE_WRITE, XR_XIR_UNIT, {root.id, result.id}, {0}, 0, {0}}, NULL)) return false;
     *value = result;
     return true;
@@ -359,7 +359,7 @@ static bool source_array_concat_call(SourceContext *ctx, SourceNode *node,
     for (uint32_t i = 0; i < count; ++i) {
         if (!source_array_append_snapshot(ctx,candidate,arrays[i],zero)) return false;
     }
-    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_READ, receiver.type,
+    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_PLACE_READ, receiver.type,
         {store.id}, {0}, 0, {0}}, value);
 }
 
@@ -424,7 +424,7 @@ static bool source_array_spread_literal(SourceContext *ctx, SourceNode *node,
         } else if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_PUSH,XR_XIR_UNIT,
             {candidate.id,parts[i].value.id},{0},0,{0}},NULL)) return false;
     }
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,array,{store.id},{0},0,{0}},value) &&
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,array,{store.id},{0},0,{0}},value) &&
         source_query_target_token_reference(ctx,node,ctx->array_declaration,XR_XIR_SOURCE_TYPE_USE);
 }
 
@@ -473,7 +473,7 @@ static bool source_array_sort_call(SourceContext *ctx,SourceNode *node,SourceVal
     if (!source_recipe_group(ctx,(XrXirInstruction){XR_XIR_ARRAY_SET,XR_XIR_UNIT,{0},{0},0,{0}},left_write,3,NULL) ||
         !source_recipe_group(ctx,(XrXirInstruction){XR_XIR_ARRAY_SET,XR_XIR_UNIT,{0},{0},0,{0}},right_write,3,NULL) ||
         !source_guard_close(ctx,&swap) || !source_counter_close(ctx,&inner) || !source_counter_close(ctx,&outer) ||
-        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,root.type,{store.id},{0},0,{0}},value) ||
+        !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,root.type,{store.id},{0},0,{0}},value) ||
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{root.id,value->id},{0},0,{0}},NULL)) return false;
     /* The omitted parameter is declaration metadata, not a fabricated callable
      * value. Its concrete signature remains visible to ordinary Source queries. */

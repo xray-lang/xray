@@ -818,7 +818,7 @@ static void map_capture_facts(const XrXirSourceResult *result,const char *path) 
                 const XrXirInstruction *use=&target->instructions[n];
                 if (use->op!=XR_XIR_HASH_LEN) continue;
                 uint32_t read=use->args[0]-target->parameter_count;
-                CHECK(read<target->instruction_count && target->instructions[read].op==XR_XIR_CELL_READ);
+                CHECK(read<target->instruction_count && target->instructions[read].op==XR_XIR_PLACE_READ);
                 CHECK(target->instructions[read].args[0]==0);
                 ++queries;
             }

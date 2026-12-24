@@ -88,7 +88,7 @@ static bool source_counter_open(SourceContext *ctx, SourceValue first, SourceVal
     SourceFunction *body = &ctx->bodies[ctx->function];
     counter->head = body->block_count; counter->bound = bound; counter->inclusive = inclusive; counter->last_branch = 0;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{counter->head},0,{0}},NULL) || !begin_block(ctx)) return false;
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CELL_READ,XR_XIR_I64,{counter->cursor.id},{0},0,{0}},&counter->index) ||
+    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,XR_XIR_I64,{counter->cursor.id},{0},0,{0}},&counter->index) ||
         !source_recipe_record(ctx,(XrXirInstruction){inclusive ? XR_XIR_LE_INT : XR_XIR_LT_INT,XR_XIR_BOOL,{counter->index.id,bound.id},{0},0,{0}},&condition))
         return false;
     uint32_t entry = body->block_count;

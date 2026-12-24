@@ -128,7 +128,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: return source_root_cell(ctx,f,i,changed);
     case XR_XIR_VALUE_TAKE:
         type = source_root_operand(ctx,f,op->args[0]); break;
-    case XR_XIR_CELL_READ: case XR_XIR_CELL_TAKE: case XR_XIR_CELL_PLACE:
+    case XR_XIR_CELL_TAKE: case XR_XIR_CELL_PLACE:
         type = xr_xir_cell_element(&ctx->types,source_root_operand(ctx,f,op->args[0])); break;
     case XR_XIR_NULLABLE_SOME: {
         XrXirTypeNode nullable = *xr_xir_type_node(&ctx->types,op->type);
@@ -142,7 +142,10 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE:
         type = ctx->slots[op->immediate].type; break;
     case XR_XIR_PLACE_READ:
-        type = source_root_operand(ctx,f,op->args[0]); break;
+        if (xr_xir_op_reads_local(body, op)) return true;
+        type = source_root_operand(ctx,f,op->args[0]);
+        if (xr_xir_op_reads_cell(body, op)) type = xr_xir_cell_element(&ctx->types, type);
+        break;
     case XR_XIR_ARRAY_RESERVE:
         type = source_root_operand(ctx,f,op->args[0]); break;
     case XR_XIR_ARRAY_GET:
@@ -198,11 +201,13 @@ static bool source_root_value_bottom(SourceContext *ctx, uint32_t f, uint32_t i)
     XrXirInstruction *op = (XrXirInstruction *)ctx->functions[f].instructions + i;
     switch (op->op) {
     case XR_XIR_FUNCTION_REF: case XR_XIR_CLASS_METHOD_REF: case XR_XIR_COPY: case XR_XIR_FUNCTION_WEAKEN:
-    case XR_XIR_PHI: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: case XR_XIR_CELL_READ: case XR_XIR_CELL_PLACE:
+    case XR_XIR_PHI: case XR_XIR_CELL_NEW: case XR_XIR_CELL_NEW_TAKE: case XR_XIR_CELL_PLACE:
     case XR_XIR_CELL_TAKE: case XR_XIR_VALUE_TAKE: case XR_XIR_NULLABLE_SOME: case XR_XIR_NULLABLE_UNWRAP:
     case XR_XIR_TUPLE_NEW: case XR_XIR_TUPLE_FIELD: case XR_XIR_ARRAY_NEW: case XR_XIR_ARRAY_GET:
-    case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE: case XR_XIR_PLACE_READ: case XR_XIR_ARRAY_RESERVE:
+    case XR_XIR_SLOT_LOAD: case XR_XIR_SLOT_PLACE: case XR_XIR_ARRAY_RESERVE:
         return source_root_bottom_type(ctx,flow->declared,0,&op->type);
+    case XR_XIR_PLACE_READ:
+        return xr_xir_op_reads_local(&ctx->functions[f], op) || source_root_bottom_type(ctx,flow->declared,0,&op->type);
     default: return true;
     }
 }

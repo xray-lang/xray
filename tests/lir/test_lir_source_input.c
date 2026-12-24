@@ -154,7 +154,7 @@ static void scalar_input_facts(void) {
         CHECK(!sum);
         sum = true;
         cells = count_op(function, XR_XIR_CELL_NEW);
-        CHECK(cells == 2 && count_op(function, XR_XIR_CELL_READ) >= 3 &&
+        CHECK(cells == 2 && count_op(function, XR_XIR_PLACE_READ) >= 3 &&
               count_op(function, XR_XIR_CELL_WRITE) == 2);
     }
     CHECK(sum);
@@ -445,7 +445,7 @@ static void reject_boolean_packet(const XrXirCompileContext *context, uint8_t *b
     CHECK(status == reason && !decoded);
 }
 static void checked_boolean_opcodes(void) {
-    _Static_assert(XR_XIR_DATA_UNION_IS == 217 && XR_XIR_BOOL_TRY_PARSE == 218,
+    _Static_assert(XR_XIR_DATA_UNION_IS == 215 && XR_XIR_BOOL_TRY_PARSE == 216,
         "published Checked instruction ordinals must remain stable");
     XrXirSourceResult source = compile_text(
         "final class A {}\nfinal class B {}\n"

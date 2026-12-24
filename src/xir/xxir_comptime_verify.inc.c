@@ -41,7 +41,7 @@ static XrXirStatus comptime_provider_verify(const XrXirCompileContext *context,
     for (uint32_t i=0;status==XR_XIR_OK && i<body->instruction_count;++i) {
 
         const XrXirInstruction *op=&body->instructions[i];
-        if (!materialization_opcode(op->op)) return XR_XIR_BAD_TYPE;
+        if (!materialization_opcode(body,op)) return XR_XIR_BAD_TYPE;
         XrXirType type=op->type;
         if (xr_xir_type_is_cell(module->types,type)) {
             type=xr_xir_cell_element(module->types,type);

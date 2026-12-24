@@ -71,5 +71,5 @@ static bool source_set_construct(SourceContext *ctx, SourceNode *node,
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_ARRAY_GET,element,{array.id,counter.index.id},{0},0,{0}}, &entry) ||
         !source_recipe_record(ctx, (XrXirInstruction){XR_XIR_SET_ADD,XR_XIR_UNIT,{place.id,entry.id},{0},0,{0}}, NULL) ||
         !source_counter_close(ctx, &counter)) return false;
-    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_CELL_READ,type,{store.id},{0},0,{0}}, value);
+    return source_recipe_record(ctx, (XrXirInstruction){XR_XIR_PLACE_READ,type,{store.id},{0},0,{0}}, value);
 }

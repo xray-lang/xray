@@ -121,8 +121,7 @@ static uint32_t operand_count_metadata(const XrXirTypes *types,const XrXirDeclar
     if (op->op == XR_XIR_SLOT_INIT || op->op == XR_XIR_SLOT_STORE)
         return declarations ? xr_xir_slot_payload_operands(declarations->slots,
             declarations->slot_count,op) : 1u;
-    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_READ || op->op==XR_XIR_CELL_TAKE ||
-        op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
+    if (xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
         return xr_xir_cell_payload_operands(types,xr_xir_op_makes_cell(op->op) ? op->type : cell,op->op);
     if (xr_xir_op_uses_operand_table(op->op)) return op->args[1];
     if (op->op==XR_XIR_GENERATOR_YIELD) return xr_xir_iterator_element(types,result)!=XR_XIR_UNIT;
@@ -131,7 +130,7 @@ static uint32_t operand_count_metadata(const XrXirTypes *types,const XrXirDeclar
 static uint32_t operand_count(const XrXirFunction *function,const XrXirInstruction *op,
     const XrXirModule *module) {
     XrXirType cell=XR_XIR_UNIT;
-    if (op->op == XR_XIR_CELL_READ || op->op==XR_XIR_CELL_TAKE || op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
+    if (op->op == XR_XIR_CELL_WRITE || op->op == XR_XIR_CELL_LOCAL_WRITE)
         cell=xr_xir_operand_type(function,op->args[0]);
     return operand_count_metadata(module->types,module->declarations,function->result,cell,
         xr_xir_function_is_generator(module,(uint32_t)(function-module->functions)),op);
@@ -455,7 +454,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     }
     if ((xr_xir_op_makes_cell(op->op) || op->op == XR_XIR_CELL_PROJECT) &&
         (!module->declarations || !xr_xir_type_is_cell(module->types, op->type))) return XR_XIR_BAD_TYPE;
-    if (op->op == XR_XIR_CELL_READ && xr_xir_type_is_cell(module->types, op->type)) return XR_XIR_BAD_TYPE;
+    if (xr_xir_op_reads_cell(function, op) && xr_xir_type_is_cell(module->types, op->type)) return XR_XIR_BAD_TYPE;
     if ((op->op == XR_XIR_NULLABLE_NONE || op->op == XR_XIR_NULLABLE_SOME) &&
         !xr_xir_type_is_nullable(module->types, op->type)) return XR_XIR_BAD_TYPE;
     if (op->op == XR_XIR_I64_TRY_PARSE || op->op == XR_XIR_F64_TRY_PARSE ||
@@ -501,7 +500,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             !xr_xir_type_is_set(module->types, op->type)) || !xr_xir_type_in_context(module, caller_id, op->type))) ||
         (rule->result == RULE_NOMINAL && !xr_xir_type_is_nominal(module->types, op->type)) ||
         (rule->result == RULE_ERROR_BOUND && !xr_xir_error_bound_accepts(module->types, op->type, XR_XIR_ERROR)) ||
-        (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_TUPLE_FIELD || op->op == XR_XIR_CELL_READ || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_THREAD_JOIN) && op->type == XR_XIR_UNIT) &&
+        (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_LOAD || op->op == XR_XIR_TUPLE_FIELD || xr_xir_op_reads_cell(function, op) || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_THREAD_JOIN) && op->type == XR_XIR_UNIT) &&
             !xr_xir_type_in_context(module, caller_id, op->type)) ||
         (rule->result == RULE_SCALAR && !scalar(op->type)))
         return XR_XIR_BAD_TYPE;
@@ -940,7 +939,7 @@ static XrXirStatus value_use(const XrXirFunction *function, const Graph *graph,
 }
 
 static bool local_access(XrXirOp op) {
-    return op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_LOCAL_READ || op == XR_XIR_LOCAL_WRITE;
+    return op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_LOCAL_WRITE;
 }
 static bool local_write(XrXirOp op) {
     return op == XR_XIR_CELL_LOCAL_WRITE || op == XR_XIR_LOCAL_WRITE;
@@ -1470,7 +1469,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (display!=XR_XIR_OK) return display;
     }
     if (xr_xir_op_makes_cell(op->op)) expected = xr_xir_cell_element(context->module->types, op->type);
-    if (op->op == XR_XIR_CELL_READ || op->op==XR_XIR_CELL_TAKE) {
+    if (op->op == XR_XIR_CELL_TAKE) {
         expected = xr_xir_operand_type(function, op->args[0]);
         if (!xr_xir_type_is_cell(context->module->types, expected) ||
             xr_xir_cell_element(context->module->types, expected) != op->type) return XR_XIR_BAD_TYPE;

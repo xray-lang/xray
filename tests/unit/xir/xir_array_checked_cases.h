@@ -66,9 +66,10 @@ static void array_checked_cases(void) {
         if (attack == 9) put32(packet.bytes + entry + 9 * 40 + 4, XR_XIR_BOOL);
         if (attack == 10) put32(packet.bytes + entry + 9 * 40 + 12, UINT32_MAX);
         if (attack == 11 || attack == 12) {
-            put32(packet.bytes + entry + 12 * 40, attack == 11 ? XR_XIR_COPY : XR_XIR_LOCAL_READ);
+            put32(packet.bytes + entry + 12 * 40, attack == 11 ? XR_XIR_COPY : XR_XIR_PLACE_READ);
             put32(packet.bytes + entry + 12 * 40 + 4, 256);
-            put32(packet.bytes + entry + 12 * 40 + 8, 5);
+            /* A place is not a value to copy, and a value is not a place to read. */
+            put32(packet.bytes + entry + 12 * 40 + 8, attack == 11 ? 5 : 2);
             put32(packet.bytes + entry + 12 * 40 + 12, 0);
         }
         if (attack == 13) {

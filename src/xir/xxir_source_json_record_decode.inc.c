@@ -309,7 +309,7 @@ static bool source_json_decode_array(SourceContext *ctx, SourceNode *node, Sourc
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={place.id,value.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, output);
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=type,.args={store.id}}, output);
 }
 
 static bool source_json_decode_record_array(SourceContext *ctx, SourceNode *node, SourceJsonDecodeRecord *decode,
@@ -392,7 +392,7 @@ static bool source_json_decode_i64_map(SourceContext *ctx, SourceNode *node, Sou
     const SourceValue operands[] = {place, key, value};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_SET,.type=XR_XIR_UNIT}, operands, 3, NULL) &&
         source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, output);
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=type,.args={store.id}}, output);
 }
 
 /* Stage typed values in the same order as the owned key snapshot. The
@@ -424,7 +424,7 @@ static bool source_json_decode_scalar_map(SourceContext *ctx, SourceNode *node, 
         !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={place.id,value.id}}, NULL) ||
         !source_counter_close(ctx, &counter) ||
-        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=array,.args={store.id}}, &values))
+        !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=array,.args={store.id}}, &values))
         return false;
     SourceValue vectors[] = {keys, values};
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_MAP_NEW,.type=type}, vectors, 2, output);

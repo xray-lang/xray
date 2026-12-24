@@ -25,7 +25,7 @@ static bool lower_text_capture_reads(const Lower *c, const XrXirFunction *target
         bool table = xr_xir_op_uses_operand_table(op->op), phi = op->op == XR_XIR_PHI;
         for (uint32_t a = phi ? 1 : 0; a < count; a += phi ? 2 : 1) {
             uint32_t value = table ? target->operands[op->args[0] + a] : op->args[a];
-            if (!value && op->op != XR_XIR_CELL_READ) return false;
+            if (!value && op->op != XR_XIR_PLACE_READ) return false;
         }
     }
     return true;
@@ -134,7 +134,7 @@ static const char *lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32
             uint32_t value = table ? f->operands[op->args[0] + a] : op->args[a];
             uint32_t origin = lower_text_origin(f, plan, value);
             if (!origin) continue;
-            if (count != 1 || (op->op != XR_XIR_COPY && !xr_xir_op_makes_cell(op->op) && op->op != XR_XIR_CELL_READ) ||
+            if (count != 1 || (op->op != XR_XIR_COPY && !xr_xir_op_makes_cell(op->op) && !xr_xir_op_reads_cell(f, op)) ||
                 (!synchronous && !lower_text_adjacent(f, value, i)))
                 return "String closure binding has an observable use";
             plan[i] = origin;

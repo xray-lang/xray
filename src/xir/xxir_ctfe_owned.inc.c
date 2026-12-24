@@ -81,43 +81,43 @@ static bool ctfe_storage_instruction(const XrXirModule *module,const XrXirFuncti
         return op->op==XR_XIR_VIEW_NEW || op->op==XR_XIR_VIEW_REBORROW;
     if (op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT || op->op==XR_XIR_INVOKE_RESULT) return true;
     if (xr_xir_type_is_class(module->types,op->type)) return op->op==XR_XIR_CLASS_NEW || op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_OBJECT_PLACE ||
-        op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_ARRAY_GET ||
+        op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_ARRAY_GET ||
         op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PHI ||
-        op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN;
+        op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_OWNED_RETAIN;
     if (op->type==XR_XIR_ERROR) return op->op==XR_XIR_ERROR_ERASE || op->op==XR_XIR_INVOKE_ERROR || op->op==XR_XIR_CALL ||
         op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_LOCAL_NEW ||
-        op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN || op->op==XR_XIR_CELL_READ ||
+        ctfe_reads_binding(body,op) || op->op==XR_XIR_OWNED_RETAIN ||
         op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ARRAY_GET;
-    if (op->op==XR_XIR_CELL_READ || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
+    if (xr_xir_op_reads_cell(body,op) || op->op==XR_XIR_CELL_WRITE || op->op==XR_XIR_CELL_LOCAL_WRITE)
         return ctfe_cell_type(module->types,xr_xir_operand_type(body,op->args[0]));
     if (ctfe_scalar_type(op->type) || op->type==XR_XIR_UNIT) return true;
     if (xr_xir_type_is_fixed_array(module->types,op->type))
         return op->op==XR_XIR_FIXED_ARRAY_NEW || op->op==XR_XIR_FIXED_ARRAY_UPDATE ||
             op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI ||
             op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_LOCAL_NEW ||
-            op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN;
+            xr_xir_op_reads_local(body,op) || op->op==XR_XIR_OWNED_RETAIN;
     if (op->type==XR_XIR_JSON_VALUE) return op->op==XR_XIR_JSON_NULL || op->op==XR_XIR_JSON_VALUE_INJECT ||
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI ||
-        op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN ||
-        op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_CELL_READ || op->op==XR_XIR_TUPLE_FIELD ||
+        op->op==XR_XIR_LOCAL_NEW || xr_xir_op_reads_local(body,op) || op->op==XR_XIR_OWNED_RETAIN ||
+        op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_TUPLE_FIELD ||
         op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_ARRAY_GET ||
         op->op==XR_XIR_NULLABLE_UNWRAP;
     if (xr_xir_type_is_callable(module->types,op->type)) return op->op==XR_XIR_FUNCTION_REF || op->op==XR_XIR_FUNCTION_WEAKEN ||
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP ||
         op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ARRAY_GET ||
         op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_LOCAL_NEW ||
-        op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_LOCAL_WRITE || op->op==XR_XIR_OWNED_RETAIN;
+        xr_xir_op_reads_local(body,op) || op->op==XR_XIR_LOCAL_WRITE || op->op==XR_XIR_OWNED_RETAIN;
     if (ctfe_composite_node(module->types,op->type)) return op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_ERROR_NARROW || op->op==XR_XIR_STRUCT_NEW || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_NEW || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_TUPLE_NEW ||
         op->op==XR_XIR_NULLABLE_NONE || op->op==XR_XIR_NULLABLE_SOME || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_ARRAY_NEW || op->op==XR_XIR_ARRAY_REPEAT || op->op==XR_XIR_STRING_COPY_BYTES || op->op==XR_XIR_I64_TRY_PARSE || op->op==XR_XIR_F64_TRY_PARSE || op->op==XR_XIR_BOOL_TRY_PARSE ||
         op->op==XR_XIR_ARRAY_WITH_CAPACITY || op->op==XR_XIR_ARRAY_RESERVE || op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_CELL_PLACE || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_PLACE_READ ||
         op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT ||
-        op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN;
+        op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_OWNED_RETAIN;
     if (op->type==XR_XIR_STRING) return op->op==XR_XIR_CLASS_GET || op->op==XR_XIR_STRUCT_GET || op->op==XR_XIR_ENUM_GET || op->op==XR_XIR_CELL_PLACE || op->op==XR_XIR_FIELD_PLACE || op->op==XR_XIR_CONST_STRING || op->op==XR_XIR_CONCAT_STRING || op->op==XR_XIR_TO_STRING ||
         op->op==XR_XIR_STRING_REPLACE ||
         (op->op==XR_XIR_CALL_INTRINSIC && xr_xir_intrinsic(op->immediate)) ||
         op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP ||
         op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_INDEX_PLACE || op->op==XR_XIR_PLACE_READ || op->op==XR_XIR_PHI || op->op==XR_XIR_LOCAL_UNINIT ||
-        op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_LOCAL_READ || op->op==XR_XIR_OWNED_RETAIN;
+        op->op==XR_XIR_LOCAL_NEW || op->op==XR_XIR_OWNED_RETAIN;
     return (op->op==XR_XIR_CELL_PROJECT || xr_xir_op_makes_cell(op->op) || op->op==XR_XIR_LOCAL_UNINIT || op->op==XR_XIR_PHI) &&
         ctfe_cell_type(module->types,op->type);
 }
@@ -146,8 +146,9 @@ static void ctfe_owned_frame_clear(const ScalarRun *run) {
     for (uint32_t i=0;i<run->layout->owned_count;++i)
         xr_xir_owned_slot_clear(run->frame,run->layout->owned_offsets[i]);
 }
-static bool ctfe_cell_opcode(XrXirOp op) {
-    return xr_xir_op_makes_cell(op) || op==XR_XIR_CELL_READ || op==XR_XIR_CELL_WRITE || op==XR_XIR_CELL_LOCAL_WRITE || op==XR_XIR_CELL_STRING_APPEND;
+static bool ctfe_cell_opcode(const XrXirFunction *function,const XrXirInstruction *instruction) {
+    XrXirOp op=instruction->op;
+    return xr_xir_op_makes_cell(op) || xr_xir_op_reads_cell(function,instruction) || op==XR_XIR_CELL_WRITE || op==XR_XIR_CELL_LOCAL_WRITE || op==XR_XIR_CELL_STRING_APPEND;
 }
 static XrXirCtfeStatus ctfe_cell_string_append_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedState *state);
 static XrXirCtfeStatus ctfe_value_type_admit(ScalarRun *run,CtfeOwnedState *state,XrXirType type);
@@ -170,17 +171,17 @@ static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedS
     if (local && !cell.payload) create=true;
     if (!create && !xr_xir_cell_in_domain(&cell,state->domain)) return XR_XIR_CTFE_BAD_ARTIFACT;
     bool projected=!create && xr_xir_cell_is_projection(&cell);
-    if (op->op!=XR_XIR_CELL_READ && !xr_xir_cell_is_unit(run->module->types,type)) {
+    if (op->op!=XR_XIR_PLACE_READ && !xr_xir_cell_is_unit(run->module->types,type)) {
         uint32_t id=op->args[xr_xir_op_makes_cell(op->op)?0:1];
         value=(XrXirValue){(uint32_t)xr_xir_operand_type(run->function,id),0,
             xr_xir_scalar_load(run->frame,run->layout->offsets[id])};
     }
     XrXirValue forbidden=state->forbidden_cell;
-    if (!create && op->op!=XR_XIR_CELL_READ) state->forbidden_cell=cell;
-    XrXirCtfeStatus paid=op->op==XR_XIR_CELL_READ?XR_XIR_CTFE_OK:projected?
+    if (!create && op->op!=XR_XIR_PLACE_READ) state->forbidden_cell=cell;
+    XrXirCtfeStatus paid=op->op==XR_XIR_PLACE_READ?XR_XIR_CTFE_OK:projected?
         ctfe_projection_incoming_admit(run,state,&cell,&value):create?ctfe_value_graph_admit(run,state,&value):ctfe_mutation_admit(run,state,&cell,&value);
     state->forbidden_cell=forbidden;
-    if (op->op!=XR_XIR_CELL_READ && paid!=XR_XIR_CTFE_OK) return paid;
+    if (op->op!=XR_XIR_PLACE_READ && paid!=XR_XIR_CTFE_OK) return paid;
 
     XrXirValueAdmission admission=ctfe_value_admission(state);
     XrXirValueStatus status;
@@ -188,11 +189,11 @@ static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedS
         paid=ctfe_projection_access_admit(state,&cell,0);
         if (paid!=XR_XIR_CTFE_OK) return paid;
         XrXirValuePath empty={0};XrXirFaultDetail fault={0};
-        status=op->op==XR_XIR_CELL_READ?xr_xir_cell_authorized_path_read(&cell,&state->authority,&empty,&admission,&result,&fault):
+        status=op->op==XR_XIR_PLACE_READ?xr_xir_cell_authorized_path_read(&cell,&state->authority,&empty,&admission,&result,&fault):
             xr_xir_cell_authorized_path_write(&cell,&state->authority,&empty,&value,&admission,&fault);
         if (status==XR_XIR_VALUE_BOUNDS) return ctfe_bounds_fault(fault);
     } else status=create?xr_xir_cell_new(state->domain,state->arena,type,&value,&admission,&result):
-        op->op==XR_XIR_CELL_READ?xr_xir_cell_authorized_read(&cell,&state->authority,&result):
+        op->op==XR_XIR_PLACE_READ?xr_xir_cell_authorized_read(&cell,&state->authority,&result):
         xr_xir_cell_authorized_write(&cell,&state->authority,&value,&admission);
     if (status!=XR_XIR_VALUE_OK) { xr_xir_value_drop(&result);return ctfe_value_status(status); }
     if (create) {
@@ -200,7 +201,7 @@ static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedS
         if (op->op==XR_XIR_CELL_NEW_TAKE && xr_xir_type_is_owned(run->module->types,value.type))
             xr_xir_owned_slot_clear(run->frame,run->layout->offsets[op->args[0]]);
     }
-    else if (op->op==XR_XIR_CELL_READ && op->type!=XR_XIR_UNIT) {
+    else if (op->op==XR_XIR_PLACE_READ && op->type!=XR_XIR_UNIT) {
         if (xr_xir_type_is_owned(run->module->types,op->type)) xr_xir_owned_slot_move(run->frame,run->layout->offsets[destination],&result);
         else xr_xir_scalar_store(run->frame,run->layout->offsets[destination],result.payload);
     }

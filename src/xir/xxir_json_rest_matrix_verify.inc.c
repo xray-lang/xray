@@ -329,7 +329,7 @@ static XrXirStatus json_rest_matrix_rows(JsonRestMatrixProof *proof, const XrXir
     const XrXirBlock *done = &body->blocks[loop.done];
     if (!done->count || done->first >= body->instruction_count) return XR_XIR_BAD_TYPE;
     const XrXirInstruction *value = &body->instructions[done->first];
-    if (value->op != XR_XIR_CELL_READ || value->type != matrix || value->args[0] != json_array_reader_id(body, seed + 1))
+    if (value->op != XR_XIR_PLACE_READ || value->type != matrix || value->args[0] != json_array_reader_id(body, seed + 1))
         return XR_XIR_BAD_TYPE;
     *output = value;
     return XR_XIR_OK;
@@ -620,7 +620,7 @@ static XrXirStatus json_rest_matrix_fields(JsonRestMatrixProof *proof, const XrX
             value = json_rest_staged_matrix_capture(proof, value, path);
             if (!value) return XR_XIR_BAD_TYPE;
         }
-        if (value->op != XR_XIR_CELL_READ || value->type != type) return XR_XIR_BAD_TYPE;
+        if (value->op != XR_XIR_PLACE_READ || value->type != type) return XR_XIR_BAD_TYPE;
         const XrXirInstruction *store = json_class_reader_value(body, value->args[0], (uint32_t)(value - body->instructions));
         if (!store || store - body->instructions < 2) return XR_XIR_BAD_TYPE;
         const XrXirInstruction *scan = store - 2, *output;

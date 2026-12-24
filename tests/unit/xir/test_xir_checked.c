@@ -572,7 +572,7 @@ static void nonescape_bound_prefix(void) {
         {.op=XR_XIR_FUNCTION_REF,.type=callable,.immediate=2},
         {.op=XR_XIR_LOCAL_NEW,.type=callable,.args={1}},
         {.op=XR_XIR_PLACE_WRITE,.type=XR_XIR_UNIT,.args={2,0}},
-        {.op=XR_XIR_LOCAL_READ,.type=callable,.args={2}},
+        {.op=XR_XIR_PLACE_READ,.type=callable,.args={2}},
         {.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={4}}
     };
     blocks[1].count=5;functions[1].instructions=local;functions[1].instruction_count=5;
@@ -641,7 +641,7 @@ static void nonescape_cell_capture_contract(void) {
         {.op=XR_XIR_CALL_INDIRECT,.type=XR_XIR_I64,.immediate=1},
         {.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={2}}};
     XrXirInstruction reader[]={
-        {.op=XR_XIR_CELL_READ,.type=XR_XIR_I64,.args={0}},
+        {.op=XR_XIR_PLACE_READ,.type=XR_XIR_I64,.args={0}},
         {.op=XR_XIR_RETURN,.type=XR_XIR_UNIT,.args={1}}};
     XrXirInstruction entry[]={
         {.op=XR_XIR_CONST_INT,.type=XR_XIR_I64},
@@ -1327,7 +1327,7 @@ static void uninitialized_packet(void) {
     const XrXirInstruction ops[] = {
         {XR_XIR_LOCAL_UNINIT, XR_XIR_I64, {0}, {0}, 0, {0}},
         {XR_XIR_LOCAL_WRITE, XR_XIR_UNIT, {1, 0}, {0}, 0, {0}},
-        {XR_XIR_LOCAL_READ, XR_XIR_I64, {1}, {0}, 0, {0}},
+        {XR_XIR_PLACE_READ, XR_XIR_I64, {1}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {3}, {0}, 0, {0}}
     };
     const XrXirBlock block = {.count=4};

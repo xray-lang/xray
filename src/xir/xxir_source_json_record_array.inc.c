@@ -141,7 +141,7 @@ static bool source_json_record_stage_capture(SourceContext *ctx, SourceNode *nod
             .args={stage->place.id,row.id}}, NULL) ||
         !source_counter_close(ctx, &stage->prepare)) return false;
 
-    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=stage->staged_array,
+    return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=stage->staged_array,
         .args={stage->store.id}}, staged);
 }
 
@@ -172,7 +172,7 @@ static bool source_json_record_stage_commit(SourceContext *ctx, SourceNode *node
     } else if (!source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={destination.id,record.id}}, NULL)) return false;
     return source_counter_close(ctx, &publish) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=collection,.args={output.id}}, value);
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=collection,.args={output.id}}, value);
 }
 
 static bool source_json_record_stage_publish(SourceContext *ctx, SourceNode *node, SourceJsonArrayStage *stage,
@@ -277,7 +277,7 @@ static bool source_json_parse_nested_rows(SourceContext *ctx, SourceNode *node, 
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,
             .args={place.id,row.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=type,.args={store.id}}, value);
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=type,.args={store.id}}, value);
 }
 
 static bool source_json_parse_scalar_map_array(SourceContext *ctx, SourceNode *node, const SourceDirectArguments *call,
@@ -319,7 +319,7 @@ static bool source_json_parse_scalar_map_array(SourceContext *ctx, SourceNode *n
         source_json_record_call(ctx, node, id, arguments, 3, &row, NULL) &&
         source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_ARRAY_PUSH,.type=XR_XIR_UNIT,.args={place.id,row.id}}, NULL) &&
         source_counter_close(ctx, &counter) &&
-        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_CELL_READ,.type=call->result,.args={store.id}}, output);
+        source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ,.type=call->result,.args={store.id}}, output);
 }
 
 static bool source_json_parse_nested_array(SourceContext *ctx, SourceNode *node, const SourceDirectArguments *call,
