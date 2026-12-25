@@ -10,7 +10,7 @@
  *   Successful alternatives join before the single arm guard and body.
  */
 static bool source_match_alternatives(SourceContext *ctx, SourceMatchArm *arm,
-    SourceValue receiver, bool test, SourceMatchFailure **failures) {
+    SourceValue receiver, bool test, SourceBranchEnd **failures) {
     if (arm->count==1) return source_match_payload(ctx,arm->patterns,receiver,test,failures,0);
     SourceName *saved=ctx->locals;
     SourceName **branches=source_alloc(ctx,arm->count,sizeof(*branches));
@@ -27,7 +27,7 @@ static bool source_match_alternatives(SourceContext *ctx, SourceMatchArm *arm,
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0, {0}},NULL)) return false;
         if (!*failures || i+1==arm->count) break;
         uint32_t next=body->block_count;
-        for (SourceMatchFailure *f=*failures;f;f=f->next) body->recipes[f->instruction].instruction.targets[f->target]=next;
+        source_branch_arrive(ctx,*failures,next);
         if (!begin_block(ctx)) return false;
     }
     uint32_t join=body->block_count;

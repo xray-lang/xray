@@ -65,19 +65,6 @@ static bool source_match_bind(SourceContext *ctx, SourceName *symbol, SourceValu
     return true;
 }
 
-typedef struct SourceMatchFailure {
-    struct SourceMatchFailure *next;
-    uint32_t instruction, target;
-} SourceMatchFailure;
-static bool source_match_test(SourceContext *ctx, SourceValue condition, bool truth, SourceMatchFailure **failures) {
-    SourceMatchFailure *failure=source_alloc(ctx,1,sizeof(*failure));
-    if (!failure) return false;
-    SourceFunction *body=&ctx->bodies[ctx->function];
-    *failure=(SourceMatchFailure){*failures,body->count,truth?1u:0u}; *failures=failure;
-    XrXirInstruction branch={XR_XIR_BRANCH,XR_XIR_UNIT,{condition.id,0},{0},0, {0}};
-    branch.targets[truth?0:1]=body->block_count;
-    return source_recipe_record(ctx,branch,NULL) && begin_block(ctx);
-}
 #include "xxir_source_pattern_array.inc.c"
 static bool source_pattern_integer_value(SourceContext *ctx, XrXirType type, uint64_t key, SourceValue *value) {
     uint64_t bias=source_pattern_integer_bias(type), bits=key^bias;
@@ -86,15 +73,15 @@ static bool source_pattern_integer_value(SourceContext *ctx, XrXirType type, uin
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,type,{0},{0},payload, {0}},value);
 }
 static bool source_match_variant_test(SourceContext *ctx, uint32_t variant,
-    SourceValue receiver, SourceMatchFailure **failures) {
+    SourceValue receiver, SourceBranchEnd **failures) {
     SourceValue tag,ordinal,condition;
     return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ENUM_TAG,XR_XIR_I64,{receiver.id,0},{0},0,{0}},&tag) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},variant,{0}},&ordinal) &&
         source_recipe_record(ctx,(XrXirInstruction){XR_XIR_EQ_INT,XR_XIR_BOOL,{tag.id,ordinal.id},{0},0,{0}},&condition) &&
-        source_match_test(ctx,condition,true,failures);
+        source_branch_test(ctx,condition,true,failures);
 }
 static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern,
-    SourceValue receiver, bool test, SourceMatchFailure **failures, uint32_t depth) {
+    SourceValue receiver, bool test, SourceBranchEnd **failures, uint32_t depth) {
     if (!pattern) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,pattern->node,XR_XIR_BUDGET,"pattern generation depth exhausted");
@@ -104,18 +91,18 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
             source_match_bind(ctx,pattern->symbol,receiver);
     }
     if (pattern->any) return true;
-    if (pattern->boolean) return !test || source_match_test(ctx,receiver,pattern->truth,failures);
+    if (pattern->boolean) return !test || source_branch_test(ctx,receiver,pattern->truth,failures);
     if (source_is(pattern->node, XR_HIR_NODE_INTERVAL)) {
         if (!test) return true;
         SourceValue low,high,condition;
         if (pattern->empty) return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_BOOL,XR_XIR_BOOL,{0},{0},0, {0}},&condition) &&
-            source_match_test(ctx,condition,true,failures);
+            source_branch_test(ctx,condition,true,failures);
         return source_pattern_integer_value(ctx,pattern->type,pattern->low,&low) &&
             source_binary_apply(ctx,pattern->node,XR_HIR_GREATER_EQUAL,receiver,low,&condition) &&
-            source_match_test(ctx,condition,true,failures) &&
+            source_branch_test(ctx,condition,true,failures) &&
             source_pattern_integer_value(ctx,pattern->type,pattern->high,&high) &&
             source_binary_apply(ctx,pattern->node,XR_HIR_LESS_EQUAL,receiver,high,&condition) &&
-            source_match_test(ctx,condition,true,failures);
+            source_branch_test(ctx,condition,true,failures);
     }
     if (pattern->literal) {
         SourceValue literal,condition;
@@ -124,7 +111,7 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
         } else if (!source_recipe_record(ctx,(XrXirInstruction){xr_xir_float_bits(pattern->type)?XR_XIR_CONST_FLOAT:XR_XIR_CONST_INT,
             pattern->type,{0},{0},pattern->literal_payload, {0}},&literal)) return false;
         return !test || (source_binary_apply(ctx,pattern->node,XR_HIR_EQUAL,receiver,literal,&condition) &&
-            source_match_test(ctx,condition,true,failures));
+            source_branch_test(ctx,condition,true,failures));
     }
     if (pattern->array) return source_match_array_payload(ctx,pattern,receiver,test,failures);
     if (pattern->product) {
@@ -144,7 +131,7 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
         SourceValue condition;
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_DATA_UNION_IS,XR_XIR_BOOL,
             {receiver.id,0},{0},(int64_t)pattern->type,{0}},&condition) ||
-            (test && !source_match_test(ctx,condition,true,failures))) return false;
+            (test && !source_branch_test(ctx,condition,true,failures))) return false;
         SourceMatchPattern *child=pattern->count==1?pattern->fields[0]:NULL;
         if (!child) return true;
         /* The arm is reached only on the tested variant, so the member read is proven. */
@@ -208,7 +195,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
     if (!body->block_count && !begin_block(ctx)) return false;
     uint32_t continuing=0;
     for (uint32_t i=0;i<count;++i) {
-        SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]); SourceMatchFailure *failures=NULL;
+        SourceMatchArmForm arm = source_match_arm_form(ctx, match.arms[i]); SourceBranchEnd *failures=NULL;
         ctx->locals=saved; ctx->scope=saved;
         bool test=i+1<count || !exhaustive;
         if (plan.flat) {
@@ -218,12 +205,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
             if (!source_hir_scope_activate(ctx,patterns[i].typed_scope,typed_scope)) return false;
         } else body->typed_scope=patterns[i].typed_scope;
         if (!source_match_alternatives(ctx,&patterns[i],receiver,test,&failures)) return false;
-        if (arm.guard) {
-            SourceValue condition;
-            if (!expression(ctx,arm.guard,&condition)) return false;
-            if (condition.type!=XR_XIR_BOOL) return source_fail(ctx,arm.guard,XR_XIR_BAD_TYPE,"E0376: the guard of a match arm must be a bool");
-            if (!source_match_test(ctx,condition,true,&failures)) return false;
-        }
+        if (arm.guard && !source_condition(ctx,arm.guard,arm.guard,XR_XIR_TYPED_BOOLEAN_GUARD,&failures)) return false;
         SourceValue output;
         if (!source_match_body(ctx,arm.body,expected,result_required,&output)) return false;
         if (plan.flat || body->frontier!=entry) {
@@ -237,7 +219,7 @@ static bool source_match(SourceContext *ctx, SourceNode *node, SourceExpectedTyp
             if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0, {0}},NULL)) return false;
         }
         uint32_t next=body->block_count;
-        for (SourceMatchFailure *f=failures;f;f=f->next) body->recipes[f->instruction].instruction.targets[f->target]=next;
+        source_branch_arrive(ctx,failures,next);
         if (i+1<count && !begin_block(ctx)) return false;
     }
     ctx->locals=saved; ctx->scope=scope;
