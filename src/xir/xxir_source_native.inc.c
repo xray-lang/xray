@@ -100,6 +100,8 @@ static bool source_array_element_type(SourceContext *ctx, XrXirType element, XrX
         /* Explicit implementations are bound after every signature exists.
          * Module constraint verification must discharge this use before bodies. */
     } else {
+        if (!source_applied_fields(ctx)) return false;
+        module = source_module_view(ctx, &declarations);
         XrXirProofContext context = {&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
         status = xr_xir_compile_type_use_verify(&ctx->compile, &context, element);
         if (status == XR_XIR_OK) status = xr_xir_compile_type_access(&ctx->compile, &module, ctx->function, element);

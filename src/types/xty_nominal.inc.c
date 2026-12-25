@@ -180,6 +180,15 @@ static bool nominal_field_type(const XrXirTypes *types, XrXirType type, uint32_t
         node->kind == XR_XIR_TYPE_ATOMIC || node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET || node->kind == XR_XIR_TYPE_TASK || node->kind == XR_XIR_TYPE_ITERATOR || xr_xir_type_kind_is_channel_endpoint(node->kind)) &&
         node->parameter_span <= parameters;
 }
+/* A field can hold any of several errors only where an argument put the union:
+ * a declaration that writes one has a field of ordinary values. */
+static bool nominal_applied_error(const XrXirTypes *types, const XrXirNominalType *applied, uint32_t field) {
+    const XrXirTypeNode *held = xr_xir_type_node(types, applied->fields[field]);
+    bool argument = false;
+    for (uint32_t a = 0; a < applied->argument_count && !argument; ++a)
+        argument = applied->arguments[a] == applied->fields[field];
+    return argument && held && held->kind == XR_XIR_TYPE_UNION;
+}
 static XrXirStatus nominal_declaration(const XrXirNominalDeclaration *d,
     const XrXirTypes *types, XrXirCompileContext *b) {
     if (d->exported > 1 || (d->parameter_count != 0) != (d->constraints != NULL) ||
@@ -433,7 +442,8 @@ static XrXirStatus nominal_nodes_verify(const XrXirTypes *types, XrXirCompileCon
             for (uint32_t f = 0; f < node->nominal.field_count; ++f) {
 
                 if (!nominal_field_type(types, node->nominal.fields[f], 0,channel.variants ||
-                    (!f && identity->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT),identity->kind)) return XR_XIR_BAD_TYPE;
+                    (!f && identity->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT),identity->kind) &&
+                    !nominal_applied_error(types, &node->nominal, f)) return XR_XIR_BAD_TYPE;
             }
             continue;
         }
@@ -443,7 +453,8 @@ static XrXirStatus nominal_nodes_verify(const XrXirTypes *types, XrXirCompileCon
         for (uint32_t f = 0; f < node->nominal.field_count; ++f) {
             if (!nominal_field_type(types, node->nominal.fields[f], node->parameter_span,
                 xr_native_channel_result(d->native.native_id).variants ||
-                (!f && d->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT),d->kind)) return XR_XIR_BAD_TYPE;
+                (!f && d->native.native_id==XR_NATIVE_DECLARATION_TASK_RESULT),d->kind) &&
+                !nominal_applied_error(types, &node->nominal, f)) return XR_XIR_BAD_TYPE;
             XrXirStatus status = xr_xir_compile_type_substitution_matches(budget, types, node->nominal.arguments, node->nominal.argument_count, d->fields[f].type, node->nominal.fields[f]);
             if (status != XR_XIR_OK) return status;
         }

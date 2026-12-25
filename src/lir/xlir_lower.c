@@ -106,8 +106,8 @@ typedef struct LowerClassCallPlan {
 } LowerClassCallPlan;
 
 /* Cache the reporting shape of each constructed error type. Plain errors
- * contain scalar or String fields. Structured errors also admit ordinary
- * diagnostic Classes. A union uses only reportable members. */
+ * contain scalar or String fields. Structured errors also hold Arrays,
+ * structs, enums and plain objects. A union uses only reportable members. */
 typedef enum LowerErrorKind {
     LOWER_ERROR_UNKNOWN, LOWER_ERROR_PLAIN, LOWER_ERROR_OTHER, LOWER_ERROR_FIELD,
     LOWER_ERROR_STRUCTURED, LOWER_ERROR_UNION,
@@ -849,13 +849,19 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
         if (xr_xir_type_is_array(c->source->types, member.type) &&
             xr_xir_array_element(c->source->types, member.type) == type) recursive_array = true;
     }
-    if (recursive_array && (!lower_recursive_enum(c, type) ||
-        error || description.instance->argument_count)) {
+    uint32_t argument_count = description.instance->argument_count;
+    if (recursive_array && (!lower_recursive_enum(c, type) || error || argument_count)) {
         xr_free(fields); xr_free(variants);
         return lower_unsupported(c, "enum payload field type");
     }
-    bool named = recursive_array || error || (!field_count && !description.instance->argument_count);
-    bool good = true;
+    bool named = recursive_array || error || (!field_count && !argument_count);
+    XrLirRecordArgument *arguments = error && argument_count ? lower_alloc(c, argument_count, sizeof(*arguments)) : NULL;
+    bool good = arguments || !error || !argument_count;
+    for (uint32_t a = 0; arguments && a < argument_count && good; ++a) {
+        XrXirType actual = description.instance->arguments[a];
+        good = lower_receive_type(c, actual);
+        if (good) arguments[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual)};
+    }
     uint32_t physical_fields = 0;
     for (uint32_t v = 0; v < description.variant_count && good; ++v) {
         XrXirNominalVariant variant = description.variants[v];
@@ -876,11 +882,6 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
             else if (recursive_array && xr_xir_type_is_array(c->source->types, member.type) &&
                 xr_xir_array_element(c->source->types, member.type) == type) carrier = XR_LIR_ARRAY;
             else if (!lower_sum_payload_carrier(c, member.type, &carrier, &element)) { good = false; break; }
-            if (error && carrier != XR_LIR_STRING && lir_pod_scalar(carrier) >= XR_POD_SCALAR_COUNT &&
-                !(kind == LOWER_ERROR_STRUCTURED && (xr_lir_class_payload(c->module,carrier,NULL) ||
-                    lower_is_fieldless_nominal_enum(c,member.type)))) {
-                good = lower_unsupported(c,"error enum field other than a scalar or String"); break;
-            }
             fields[physical_fields++] = (XrLirRecordField){.type=carrier,.array_element=element,
                 .name=(error || recursive_array) ? member.name.bytes : NULL,
                 .name_length=(error || recursive_array) ? member.name.length : 0};
@@ -905,6 +906,7 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
     } else if (good && named) {
         XrLirRecordIdentity identity={.module=description.module.bytes,.module_length=description.module.length,
             .name=description.name.bytes,.name_length=description.name.length,
+            .arguments=arguments,.argument_count=arguments ? argument_count : 0,
             .exported=description.definition ? description.definition->exported : description.identity->exported,
             .role=lower_type_role(c, type)};
         if (recursive_array) {
@@ -930,7 +932,7 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
             good = false;
         } else c->module->types[c->constructed_types[index] - XR_LIR_TYPE_COUNT].error_sendable = status == XR_XIR_OK;
     }
-    xr_free(fields); xr_free(variants);
+    xr_free(fields); xr_free(variants); xr_free(arguments);
     return good;
 }
 static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
@@ -952,7 +954,7 @@ static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeN
     uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (!c->error_types || c->error_types[index] != LOWER_ERROR_UNION)
         return lower_unsupported(c, c->error_types && c->error_types[index] == LOWER_ERROR_FIELD ?
-            "error enum field other than a scalar or String" : "error union member other than an error enum");
+            "error enum field of a type that a report cannot show" : "error union member other than an error enum");
     if (!c->constructed_types) c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
     if (c->constructed_types[index]) return true;
@@ -2983,7 +2985,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             uint32_t ordinal = type_id - XR_XIR_CONSTRUCTED_TYPE_BASE;
             if (type_id >= XR_XIR_CONSTRUCTED_TYPE_BASE && c->error_types &&
                 ordinal < c->source->types->count && c->error_types[ordinal] == LOWER_ERROR_FIELD)
-                return lower_unsupported(c, "error enum field other than a scalar or String");
+                return lower_unsupported(c, "error enum field of a type that a report cannot show");
             if (type_id < XR_XIR_CONSTRUCTED_TYPE_BASE || !c->error_types || ordinal >= c->source->types->count ||
                 (c->error_types[ordinal] != LOWER_ERROR_PLAIN && c->error_types[ordinal] != LOWER_ERROR_UNION &&
                     c->error_types[ordinal] != LOWER_ERROR_STRUCTURED))
@@ -6394,8 +6396,7 @@ XR_FUNC void xr_lir_lower_failure_free(XrLirLowerFailure *failure) {
     *failure = (XrLirLowerFailure) {0};
 }
 
-/* Error payload fields are scalars or Strings: the failure snapshot formats
- * exactly those, so any other field type stays unreported and refused. */
+/* The failure snapshot keeps scalars and Strings and formats any other field. */
 static bool lower_error_field(const Lower *c,XrXirType type) {
     XrLirType lowered=lower_type(c,type);
     return lowered==XR_LIR_STRING || lir_pod_scalar(lowered)<XR_POD_SCALAR_COUNT;
@@ -6416,23 +6417,74 @@ static bool lower_error_class(const Lower *c,XrXirType type) {
     }
     return true;
 }
-static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
-    const XrXirCompileContext *context=xr_xir_compile_artifact_context(c->request->closed);
+/* The types around the one in question. A type inside itself has no end. */
+typedef struct LowerErrorNest {
+    const struct LowerErrorNest *outer;
+    XrXirType type;
+} LowerErrorNest;
+static bool lower_error_nominal(const Lower *c,XrXirType type,XrXirTypeDescription *description) {
+    return xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),c->source->types,type,
+        description)==XR_XIR_OK && description->instance && (description->nominal_kind==XR_XIR_NOMINAL_STRUCT ||
+            (description->nominal_kind==XR_XIR_NOMINAL_ENUM && description->variant_count));
+}
+static bool lower_error_member(const Lower *c,const XrXirTypeDescription *description,uint32_t n,XrXirType *type) {
+    XrXirFieldDescription field={0};
+    if (xr_xir_compile_description_field(xr_xir_compile_artifact_context(c->request->closed),description,n,&field)!=XR_XIR_OK ||
+        !field.resolved || field.type==XR_XIR_UNIT) return false;
+    *type=field.type;
+    return true;
+}
+/* An error can hold what a report can show: scalars, Strings, plain objects,
+ * and the Arrays, structs and enums made of such values. */
+static bool lower_error_value(const Lower *c,XrXirType type,const LowerErrorNest *outer) {
+    if (lower_error_field(c,type) || lower_error_class(c,type)) return true;
+    for (const LowerErrorNest *at=outer; at; at=at->outer) if (at->type==type) return false;
+    const LowerErrorNest nest={outer,type};
+    if (xr_xir_type_is_array(c->source->types,type))
+        return lower_error_value(c,xr_xir_array_element(c->source->types,type),&nest);
+    const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
+    if (node && node->kind==XR_XIR_TYPE_UNION) {
+        for (uint32_t p=0;p<node->parameter_count;++p)
+            if (!lower_error_value(c,node->parameters[p].type,&nest)) return false;
+        return true;
+    }
     XrXirTypeDescription description={0};
-    if (xr_xir_compile_type_description(context,c->source->types,type,&description)!=XR_XIR_OK ||
-        description.nominal_kind!=XR_XIR_NOMINAL_ENUM || !description.instance ||
-        description.instance->argument_count || !description.variant_count) return LOWER_ERROR_OTHER;
+    if (!lower_error_nominal(c,type,&description)) return false;
+    for (uint32_t n=0;n<description.field_count;++n) {
+        XrXirType field;
+        if (!lower_error_member(c,&description,n,&field) || !lower_error_value(c,field,&nest)) return false;
+    }
+    return true;
+}
+static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
+    XrXirTypeDescription description={0};
+    if (!lower_error_nominal(c,type,&description) || description.nominal_kind!=XR_XIR_NOMINAL_ENUM)
+        return LOWER_ERROR_OTHER;
     LowerErrorKind kind=LOWER_ERROR_PLAIN;
     for (uint32_t n=0;n<description.field_count;++n) {
-        XrXirFieldDescription field={0};
-        if (xr_xir_compile_description_field(context,&description,n,&field)!=XR_XIR_OK ||
-            !field.resolved || field.type==XR_XIR_UNIT) return LOWER_ERROR_OTHER;
-        if (lower_error_field(c,field.type)) continue;
-        if (!lower_is_fieldless_nominal_enum(c,field.type) && !lower_error_class(c,field.type))
-            return LOWER_ERROR_FIELD;
+        XrXirType field;
+        if (!lower_error_member(c,&description,n,&field)) return LOWER_ERROR_OTHER;
+        if (lower_error_field(c,field)) continue;
+        if (!lower_error_value(c,field,&(LowerErrorNest){NULL,type})) return LOWER_ERROR_FIELD;
         kind=LOWER_ERROR_STRUCTURED;
     }
     return kind;
+}
+/* The enums inside an error keep their names, which a report shows. */
+static bool lower_name_error_parts(Lower *c,XrXirType type) {
+    if (xr_xir_type_is_array(c->source->types,type))
+        return lower_name_error_parts(c,xr_xir_array_element(c->source->types,type));
+    if (lower_is_fieldless_nominal_enum(c,type)) return true;
+    const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
+    XrXirTypeDescription description={0};
+    if (node && node->kind==XR_XIR_TYPE_UNION) return lower_record_error_bound(c,type);
+    if (!node || node->kind!=XR_XIR_TYPE_NOMINAL || !lower_error_nominal(c,type,&description)) return true;
+    if (description.nominal_kind==XR_XIR_NOMINAL_ENUM) return lower_record_error_bound(c,type);
+    for (uint32_t n=0;n<description.field_count;++n) {
+        XrXirType field;
+        if (lower_error_member(c,&description,n,&field) && !lower_name_error_parts(c,field)) return false;
+    }
+    return true;
 }
 
 static bool lower_is_plain_error_enum(const Lower *c,XrXirType type) {
@@ -6576,10 +6628,19 @@ static bool lower_initializer_errors(Lower *c) {
     return true;
 }
 
-static LowerErrorKind lower_error_kind_record(Lower *c,XrXirType type) {
+static bool lower_error_kind_record(Lower *c,XrXirType type,LowerErrorKind *kind) {
     uint32_t index=type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-    if (!c->error_types[index]) c->error_types[index]=(uint8_t)lower_error_enum_kind(c,type);
-    return (LowerErrorKind)c->error_types[index];
+    if (!c->error_types[index]) {
+        c->error_types[index]=(uint8_t)lower_error_enum_kind(c,type);
+        XrXirTypeDescription description={0};
+        if (c->error_types[index]==LOWER_ERROR_STRUCTURED && lower_error_nominal(c,type,&description))
+            for (uint32_t n=0;n<description.field_count;++n) {
+                XrXirType field;
+                if (lower_error_member(c,&description,n,&field) && !lower_name_error_parts(c,field)) return false;
+            }
+    }
+    *kind=(LowerErrorKind)c->error_types[index];
+    return true;
 }
 static bool lower_record_error_bound(Lower *c,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
@@ -6587,7 +6648,8 @@ static bool lower_record_error_bound(Lower *c,XrXirType type) {
     if (!c->error_types) c->error_types=lower_alloc(c,c->source->types->count,1);
     if (!c->error_types) return false;
     uint32_t index=type - XR_XIR_CONSTRUCTED_TYPE_BASE;
-    if (node->kind == XR_XIR_TYPE_NOMINAL) { lower_error_kind_record(c,type); return true; }
+    LowerErrorKind part;
+    if (node->kind == XR_XIR_TYPE_NOMINAL) return lower_error_kind_record(c,type,&part);
     if (c->error_types[index]) return true;
     /* Each member is an error enum in its own right, so it keeps the
      * named identity that reports print. */
@@ -6595,8 +6657,8 @@ static bool lower_record_error_bound(Lower *c,XrXirType type) {
     for (uint32_t p=0; p<node->parameter_count && kind!=LOWER_ERROR_OTHER; ++p) {
         XrXirType member=node->parameters[p].type;
         const XrXirTypeNode *shape=xr_xir_type_node(c->source->types,member);
-        LowerErrorKind part=shape && shape->kind==XR_XIR_TYPE_NOMINAL ? lower_error_kind_record(c,member) :
-            LOWER_ERROR_OTHER;
+        part=LOWER_ERROR_OTHER;
+        if (shape && shape->kind==XR_XIR_TYPE_NOMINAL && !lower_error_kind_record(c,member,&part)) return false;
         if (part!=LOWER_ERROR_PLAIN && part!=LOWER_ERROR_STRUCTURED)
             kind=part==LOWER_ERROR_FIELD ? LOWER_ERROR_FIELD : LOWER_ERROR_OTHER;
     }

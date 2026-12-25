@@ -30,7 +30,7 @@
 XR_FUNC bool xr_lir_fieldless_error(const XrLirModule *m, XrLirType type, uint32_t *variants) {
     XrLirRecordIdentity identity={0};
     const XrLirTypeData *row=xr_lir_internal_constructed_data(m,type);
-    if (!row || !xr_lir_error_sum_identity(m,type,&identity) || identity.flags || identity.argument_count ||
+    if (!row || !xr_lir_error_sum_identity(m,type,&identity) || identity.flags ||
         !row->variant_count) return false;
     for (uint32_t n=0;n<row->variant_count;++n)
         if (row->variants[n].field_count) return false;

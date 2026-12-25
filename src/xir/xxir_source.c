@@ -884,6 +884,7 @@ static bool source_hir_tuple_type(SourceContext *ctx,const XrXirCallableParamete
     XrXirStatus status=xr_xir_typed_tuple_type(&pool,fields,count,out,&reason);
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,reason?reason:"Tuple receiving type is invalid");
 }
+static bool source_applied_fields(SourceContext *ctx);
 #include "xxir_source_native.inc.c"
 #include "xxir_source_json.inc.c"
 #include "xxir_source_hash_type.inc.c"
@@ -1669,6 +1670,7 @@ static bool source_unit_text(SourceContext *ctx, SourceNode *node, SourceValue *
 #include "xxir_source_type_text.inc.c"
 #include "xxir_source_type_name.inc.c"
 #include "xxir_source_collection_diagnostic.inc.c"
+#include "xxir_source_applied_fields.inc.c"
 #include "xxir_source_type_obligation.inc.c"
 #include "xxir_source_defaults.inc.c"
 #include "xxir_source_atomic_calls.inc.c"

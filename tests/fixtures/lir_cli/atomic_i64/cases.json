@@ -13,5 +13,5 @@
   "load_acqrel": {"source_error": ":3:5: error: an atomic load cannot use an ordering that releases"},
   "wrong_payload": {"source_error": ":3:16: error: E0352: this value has another type than this place needs: `bool` instead of `i64`"},
   "wrong_index": {"source_error": ":3:61: error: E0369: Tuple index out of range"},
-  "fake_order": {"source_error": ":4:24: error: E0352: this value has another type than this place needs: `Ordering` instead of `prelude.Ordering?`"}
+  "fake_order": {"source_error": ":4:24: error: E0352: this value has another type than this place needs: `Ordering` instead of `Ordering?`"}
 }
