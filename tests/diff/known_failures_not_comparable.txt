@@ -243,7 +243,6 @@ tests/regression/11_coroutine/1116_task_status.xr  # error: Channel constructs a
 tests/regression/11_coroutine/1117_await_timeout.xr  # error: this member of Task takes no arguments
 tests/regression/11_coroutine/1118_comprehensive.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1119_await_all_syntax.xr  # error: E0364: `await` takes one Task
-tests/regression/11_coroutine/1122_coro_naming.xr  # error: go takes a direct call of a function
 tests/regression/11_coroutine/1123_channel_timeout.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1124_coro_stats.xr  # error: E0351: there is no value with this name here: `Coro`
 tests/regression/11_coroutine/1125_coro_local.xr  # error: E0351: there is no value with this name here: `Coro`

@@ -199,12 +199,12 @@ XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_
  * It is zero unless set. */
 XRAY_API void xrt_native_scope_member_error(XrtTaskScope *, uint32_t member);
 XRAY_API XrtTaskHandle xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
-    const int64_t *, uint32_t count, uint32_t source_id);
+    const int64_t *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
-    const int64_t *, uint32_t count, uint32_t source_id);
+    const int64_t *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 /* Only verified closed scalar workers may execute on another worker. */
 XRAY_API XrtTaskHandle xrt_native_scope_submit_scalar(XrtTaskScope *, XrtNativeTaskWorker,
-    const int64_t *, uint32_t count, uint32_t source_id);
+    const int64_t *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 /* End the scope once on the path that leaves its body and return the join
  * to wait for. Poll returns 0 with the ready result instead, and otherwise
  * hands the reserved frame to an empty *frame.
@@ -292,7 +292,7 @@ static inline const XrtFunction *xrt_task_argument_function(const XrtTaskArgumen
  * moved argument brings. The worker takes the owner of a parameter it adopts
  * and leaves NULL. A parked worker saves any still-live values itself. */
 XRAY_API XrtTaskHandle xrt_native_scope_submit_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
-    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_arguments_status(XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 /* The admitted step may use its retained Atomic<i64> arguments and copied
@@ -302,7 +302,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_atomic_arguments_status(XrtNativeTa
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_arguments_status(XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
-    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API void xrt_native_task_cancel(XrtTaskHandle, uint32_t source_id);
 /* The lookup result is borrowed until the next task-local edit; a stored result must retain it. */
 XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key);

@@ -692,6 +692,10 @@ XR_RBC_CASE(TEST_DEADLINE) {
         return rbc_failure_pending;
     XR_RBC_NEXT();
 }
+XR_RBC_CASE(TASK_NAME) {
+    stack->spawn_name = &module->literals[instruction >> 16];
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(REPLACED_ERROR_LEAVE) {
     xrt_replaced_error_leave();
     XR_RBC_NEXT();

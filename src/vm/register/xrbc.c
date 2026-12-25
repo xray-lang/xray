@@ -176,6 +176,7 @@ typedef struct RbcStack {
     XrtSleepWait sleep;
     XrtNativeWait native_wait;
     RbcTaskGroup *group;
+    const XrRbcLiteral *spawn_name; // Of the next spawn, when the program gives one.
     XrtTaskScope *failed_group; // A joined group until the next access takes its error with fields.
     bool group_wait;
     bool cancel_masked; // The task's cleanup mask where the last dispatch stopped.
@@ -790,6 +791,10 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
     case XR_RBC_REPLACED_ERROR_LEAVE:
         if (!xr_rbc_module_code_owner(module) || a || b || c) return false;
         break;
+    case XR_RBC_TASK_NAME:
+        if (!xr_rbc_module_code_owner(module) || a || index >= module->literal_count ||
+            module->literals[index].length > UINT32_MAX) return false;
+        break;
     case XR_RBC_TASK_QUERY: case XR_RBC_CONTEXT_CAPTURE:
         if (a >= registers || b > (op == XR_RBC_TASK_QUERY) || c || rbc_register_kind(function, a) != XR_RBC_BITS) return false;
         break;
@@ -1167,6 +1172,13 @@ static bool rbc_fail_resume(const XrRbcModule *module, XrRbcStack *stack) {
 }
 
 static XrtTaskStep xr_rbc_task_start(void *, uint32_t, const int64_t *, uint32_t);
+/* What the task of this spawn is called: the program lives as long as its tasks. */
+static XrRbcLiteral rbc_spawn_name(XrRbcStack *stack, const XrRbcFunction *worker) {
+    const XrRbcLiteral *given = stack->spawn_name;
+    stack->spawn_name = NULL;
+    return given ? *given : (XrRbcLiteral){.bytes=worker->task_name_length ? worker->task_name : NULL,
+        .length=worker->task_name_length};
+}
 static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *, XrRbcStack *, uint32_t, const int64_t *, uint32_t, uint32_t,
     XrtTaskScope *, XrtTaskHandle *, bool main);
 
@@ -1231,15 +1243,17 @@ static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcS
     const XrRbcFunction *function=&module->functions[worker];
     /* The scheduler resolves this ordinal in its task owner's Program. */
     if (function->state_capture && module != stack->task_owner->module) return XRT_MANAGED_ARGUMENT;
-    const char *name=function->task_name_length ? function->task_name : NULL;
+    const XrRbcLiteral named=rbc_spawn_name(stack,function);
+    const char *name=(const char *)named.bytes;
+    const uint32_t name_length=(uint32_t)named.length;
     if (main)
         return xrt_sched_spawn_main_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
-            source,name,function->task_name_length,scope,output);
+            source,name,name_length,scope,output);
     /* A pinned task waits on its own thread, which the scalar route has not. */
     if (stack->scheduler->requested_workers<2 || module!=stack->task_owner->module || !stack->entries[worker].isolated_scalar ||
         (source & XRT_TASK_SITE_PINNED))
         return xrt_sched_spawn_at(stack->scheduler,xr_rbc_task_start,stack->task_owner,worker,arguments,count,
-            source,name,function->task_name_length,scope,output);
+            source,name,name_length,scope,output);
     if (count!=function->parameter_count) return XRT_MANAGED_ARGUMENT;
     void *storage=NULL;
     XrtManagedStatus status=xrt_sched_frame_allocate(stack->scheduler,
@@ -1254,7 +1268,7 @@ static XrtManagedStatus rbc_submit_scalar_task(const XrRbcModule *module, XrRbcS
     XrRbcRegister *registers=(XrRbcRegister *)(activation+1);
     for (uint32_t i=0;i<count;++i) memcpy(&registers[i].bits,&arguments[i],sizeof(arguments[i]));
     return xrt_sched_spawn_scalar_owned(stack->scheduler,rbc_isolated_dispatch,activation,
-        rbc_scalar_activation_drop,source,name,function->task_name_length,scope,output);
+        rbc_scalar_activation_drop,source,name,name_length,scope,output);
 }
 static XrRbcStatus xr_rbc_prepare_state(XrRbcExecution *execution, bool inject,
     XrtModuleLayout *shared_layout, XrtModuleState *shared_state) {
@@ -2890,16 +2904,16 @@ static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *stack, RbcValueActivat
         rbc_task_args_drop(args);
         return status;
     }
-    const XrRbcFunction *callee = &stack->task_owner->module->functions[access.index];
-    const char *name = callee->task_name_length ? callee->task_name : NULL;
+    const XrRbcLiteral named = rbc_spawn_name(stack, &stack->task_owner->module->functions[access.index]);
+    const char *name = (const char *)named.bytes;
     /* The scheduler reads a background or pinned spawn's marks from its source. */
     uint32_t site = source | ((access.window & XR_RBC_SPAWN_BACKGROUND) ? XRT_TASK_SITE_BACKGROUND : 0u) |
         ((access.window & XR_RBC_SPAWN_PINNED) ? XRT_TASK_SITE_PINNED : 0u) |
         ((access.window & XR_RBC_SPAWN_THREAD) ? XRT_TASK_SITE_THREAD : 0u);
     return (access.window & XR_RBC_SPAWN_MAIN) ? xrt_sched_spawn_main_owned(stack->scheduler, rbc_start_owned_worker,
-        args, rbc_task_args_drop, access.index, site, name, callee->task_name_length, scope, empty) :
+        args, rbc_task_args_drop, access.index, site, name, (uint32_t)named.length, scope, empty) :
         xrt_sched_spawn_owned(stack->scheduler, rbc_start_owned_worker, args, rbc_task_args_drop,
-            access.index, site, name, callee->task_name_length, scope, empty);
+            access.index, site, name, (uint32_t)named.length, scope, empty);
 }
 
 static void xr_rbc_stack_free(XrRbcStack *stack) {

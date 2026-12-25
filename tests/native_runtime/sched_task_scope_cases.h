@@ -148,13 +148,13 @@ static void scope_submit_oom(XrtScheduler *scheduler, bool has_member) {
     const int64_t argument = 12;
     unsigned started = runs;
     if (has_member) {
-        XrtTaskHandle child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1);
+        XrtTaskHandle child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1,NULL,0);
         CHECK(child);
         xrt_native_task_release(child,1);
     }
     xrt_billing_owner_fail_after(scheduler->billing,0);
     CHECK(runs == started);
-    (void)xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1);
+    (void)xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1,NULL,0);
     CHECK(false);
 }
 
@@ -165,7 +165,7 @@ static void scope_fatal_pending(XrtScheduler *s) {
     XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
     const int64_t argument = 12;
     unsigned started = runs;
-    XrtTaskHandle child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1);
+    XrtTaskHandle child = xrt_native_scope_submit(scope,scalar,NULL,&argument,1,1,NULL,0);
     CHECK(child);
     xrt_native_task_release(child,1);
     CHECK(runs == started);
@@ -242,7 +242,7 @@ static void scope_exits(void *unused) {
     XrtTaskScope *inner = xrt_native_scope_open_reserved(sizeof(int64_t),1);
     ScopeWorker nested = {0};
     XrtTaskHandle nested_member = scope_parked_member(s,inner,&nested);
-    xrt_native_task_release(xrt_native_scope_submit(scope,error,NULL,NULL,0,1),1);
+    xrt_native_task_release(xrt_native_scope_submit(scope,error,NULL,NULL,0,1,NULL,0),1);
     CHECK(scope_cancelled(s,member,&result));
     CHECK(xrt_native_task_result_status(result,1) == XRT_STATUS_CANCEL && xrt_unwind_begin(exec));
     CHECK(!nested.drops && scope_join(s,inner,XRT_SCOPE_PARENT_CANCEL).kind == XRT_TASK_CANCELLED && nested.drops == 1);
@@ -290,7 +290,7 @@ static void scope_exits(void *unused) {
         scope = xrt_native_scope_open_reserved(sizeof(int64_t),1);
         worker = (ScopeWorker){0};
         member = scope_parked_member(s,scope,&worker);
-        xrt_native_task_release(xrt_native_scope_submit(scope,error,NULL,NULL,0,1),1);
+        xrt_native_task_release(xrt_native_scope_submit(scope,error,NULL,NULL,0,1,NULL,0),1);
         void *frame = n == 2 ? scope_wait_begins(s,scope,false) : NULL;
         CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
         if (n == 1) (void)scope_wait_begins(s,scope,true);
@@ -412,7 +412,7 @@ static void scope_kernel(void *context) {
 
     /* An earlier business error cancels active siblings immediately. Even a
      * new member acquired before the body leaves inherits the same request. */
-    XrtTaskHandle business = xrt_native_scope_submit(scope,error,NULL,NULL,0,1);
+    XrtTaskHandle business = xrt_native_scope_submit(scope,error,NULL,NULL,0,1,NULL,0);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,business,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_ERROR);
     xrt_native_task_release(business,1);
@@ -464,7 +464,7 @@ static void scope_kernel(void *context) {
      * cancellation. */
     for (unsigned n = 0; n < 3; ++n) {
         scope = xrt_native_scope_open_reserved(0,1);
-        member = xrt_native_scope_submit(scope,error,NULL,NULL,0,1);
+        member = xrt_native_scope_submit(scope,error,NULL,NULL,0,1,NULL,0);
         xrt_native_task_release(member,1);
         CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
         XrtScopeExit exit_reason = n == 0 ? XRT_SCOPE_TRANSFER : n == 1 ? XRT_SCOPE_NORMAL : XRT_SCOPE_PARENT_CANCEL;
@@ -502,7 +502,7 @@ static void scope_death_trial(void *context) {
     else if (trial == 8) scope_fatal_pending(s);
     else {
         XrtTaskScope *scope = xrt_native_scope_open_reserved(0,1);
-        XrtTaskHandle member = xrt_native_scope_submit(scope,fail,NULL,NULL,0,1);
+        XrtTaskHandle member = xrt_native_scope_submit(scope,fail,NULL,NULL,0,1,NULL,0);
         xrt_native_task_release(member,1);
         (void)xrt_sched_drain(s);
     }

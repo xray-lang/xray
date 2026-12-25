@@ -1683,6 +1683,9 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         bool main = (i->bits & XR_LIR_GO_MAIN) != 0;
         bool background = (i->bits & XR_LIR_GO_BACKGROUND) != 0;
         bool pinned = (i->bits & XR_LIR_GO_PINNED) != 0;
+        uint32_t name = 0;
+        if (xr_lir_spawn_name(i) && (!rbc_lir_literal(c, xr_lir_spawn_name(i), &name) ||
+                !rbc_lir_emit(c, XR_RBC_TASK_NAME, 0, 0, 0, name))) return false;
         if (rbc_lir_owned_spawn(c, i)) {
             XrRbcValueAccess access = {.operation=XR_RBC_VALUE_TASK_OWNER_SPAWN, .count=i->operand_count,
                 .result=i->result, .index=c->functions[i->callee-1]-1,

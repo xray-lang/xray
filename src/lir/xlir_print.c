@@ -158,6 +158,7 @@ static void lir_print_instruction(LirPrinter *p, const XrLirModule *m, const XrL
             if (v->bits & XR_LIR_GO_THREAD) lir_print_text(p, " thread");
             if (v->bits & XR_LIR_GO_BACKGROUND) lir_print_text(p, " background");
             if (v->bits & XR_LIR_GO_MAY_SUSPEND) lir_print_text(p, " may_suspend");
+            if (xr_lir_spawn_name(v)) lir_print_format(p, " name-literal#%" PRIu32, xr_lir_spawn_name(v));
         }
         lir_print_text(p, " ");
         lir_print_name(p, &m->functions[v->callee - 1]);
