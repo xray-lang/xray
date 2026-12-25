@@ -32,7 +32,7 @@ static bool source_call_syntax(SourceContext *ctx,SourceNode *node,SourceCallSyn
     } else if (source_is_construction(ctx, node) && !source_new_expr_form(ctx, node).is_type_namespace) {
         SourceNewExprForm call = source_new_expr_form(ctx, node);
         *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,call.type_args,call.type_arg_count,NULL,NULL,call.arg_labels};
-    } else if(source_is_super_call(ctx, node) && !source_super_call_form(ctx, node).method_name) {
+    } else if(source_is_super_call(ctx, node)) {
         SourceSuperCallForm call = source_super_call_form(ctx, node);
         *output=(SourceCallSyntax){call.arguments,call.arg_accesses,call.arg_count,NULL,0,NULL,NULL,call.arg_labels};
     } else return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"direct call requires its authentic syntax");

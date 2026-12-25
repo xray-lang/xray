@@ -1,0 +1,5 @@
+class Base {
+    init() {}
+    name() -> string { return super.name() }
+}
+print(Base().name())
