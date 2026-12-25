@@ -1,0 +1,13 @@
+x1 n1(c1) self(x1 n1(c1) n1(c1)) / a1 b1 n1(c1)
+<x1 self(x1 n1(c1) n1(c1)) self(x1 n1(c1) n1(c1))|a1 b1 n1(c1)> self(x1 n1(c1) n1(c1)) self(x1 n1(c1) n1(c1))
+self(x1 n1(c1) n1(c1)) self(x1 n1(c1) n1(c1)) <x1 self(x1 n1(c1) n1(c1)) self(x1 n1(c1) n1(c1))|a1 b1 n1(c1)>
+d1(d2(d3(self(x1 n1(c1) n1(c1)))))
+a1 h(a1 b1 n1(c1)) n1(c1) / a1 b1 n1(c1)
+n1(c1) / row1 b1 n1(c1) / a1 b1 n1(c1)
+x2 n2(c2) self(x2 n2(c2) n2(c2)) / a2 b2 n2(c2)
+<x2 self(x2 n2(c2) n2(c2)) self(x2 n2(c2) n2(c2))|a2 b2 n2(c2)> self(x2 n2(c2) n2(c2)) self(x2 n2(c2) n2(c2))
+self(x2 n2(c2) n2(c2)) self(x2 n2(c2) n2(c2)) <x2 self(x2 n2(c2) n2(c2)) self(x2 n2(c2) n2(c2))|a2 b2 n2(c2)>
+d1(d2(d3(self(x2 n2(c2) n2(c2)))))
+a2 h(a2 b2 n2(c2)) n2(c2) / a2 b2 n2(c2)
+n2(c2) / row2 b2 n2(c2) / a2 b2 n2(c2)
+t top(t u)
