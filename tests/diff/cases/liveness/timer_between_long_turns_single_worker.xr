@@ -1,0 +1,22 @@
+// Liveness: with one worker, a timer that is due runs at the next point where a
+// long computation gives the worker away. The computation counts its turns, so
+// a slow machine does not change the answer.
+import time
+
+const turns = Atomic<i64>(0)
+
+fn compute() {
+    while (true) {
+        const start = time.monotonic()
+        while (time.monotonic() - start < 5) {}
+        turns.add(1, Ordering.Relaxed)
+        Task.checkpoint()
+    }
+}
+
+var job = go compute()
+time.sleep(30)
+const taken = turns.load(Ordering.Relaxed)
+job.cancel()
+_ = job.awaitResult()
+print(taken < 20)
