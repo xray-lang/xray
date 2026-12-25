@@ -232,6 +232,7 @@ struct XrtSchedCore {
     xr_cond_t spare, returning, monitor, report, joined;
     xr_thread_t monitor_thread;
     uint64_t monitor_sleep_ns;
+    uint64_t host_asked_ns; /* When the monitor last asked the host. */
     /* Hosted registrations that can still deliver an external wake. */
     size_t external_waits;
     struct XrtResolveService *resolver;

@@ -103,6 +103,10 @@ struct XrtScheduler {
     XrtFrameList frames;
     /* Set once under the scheduler lock; any runner may test it. */
     _Atomic(XrtManagedStatus) fault;
+    /* The host withdrew the execution: every task has a request to cancel,
+     * which a running one takes up at its next step and the monitor brings
+     * to a parked one. */
+    _Atomic(bool) withdrawn;
     /* Every finishing runner advances completions and every spawner
      * advances last_id, while the fields around them are read on each
      * spawn and each step: each counter keeps cache lines of its own. The
@@ -128,7 +132,9 @@ struct XrtScheduler {
      * its own. xrt_sched_suspensions adds them up. */
     uint64_t suspensions;
     uint64_t main_thread;
-    bool disposing, root_cancel_mask, root_woken;
+    /* root_heeds: the wait of a root that has no record of its own ends when
+     * the host withdraws. */
+    bool disposing, root_cancel_mask, root_woken, root_heeds;
     /* As XrtTask.unwinds, for the root and the task that continues it. */
     _Atomic(uint16_t) root_unwinds;
     /* The program allows its root to continue on any worker. */
@@ -486,6 +492,9 @@ XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
 XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *);
 /* Runs the tasks until none can make progress. */
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
+/* Records that the host withdrew the execution. True when a task runs, which
+ * then has a request to cancel. */
+XR_FUNC bool xrt_sched_withdraw(XrtScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
 XR_FUNC XrtStatus xrt_sched_checkpoint(XrtExec *, XrtScheduler *, uint32_t source_id);
 /* Report unobserved business errors without changing the root outcome. */

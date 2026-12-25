@@ -17,6 +17,15 @@ from xraytest.artifacts import complete_native_artifacts
 
 
 REJECTED = b"no matching root-module @test declaration"
+# What each test of test-role-session-withdraw.xr prints before its cancellation.
+WITHDRAWN = {
+    "withdrawal": b"alone cancelled\ntree cancelled\nlate cancelled\ntrue\n",
+    "pinned_receive": b"5\nleft\n",
+    "pinned_await": b"5\ntree cancelled\n",
+    "pinned_turns": b"5\nleft\n",
+    "busy": b"partner cancelled\nother cancelled\n2\n",
+    "checkpoint": b"2\n",
+}
 
 
 def invoke(root, name, command, *, env=None, timeout=30, stdout=subprocess.PIPE):
@@ -242,6 +251,16 @@ fn contextual() {
     code, stdout, stderr = cancelled_native
     assert (code, stdout) == (1, b"17\n42\n43\n"), (code, stdout, root)
     assert stderr.startswith(b"[Uncaught Cancellation] at "), (stderr, root)
+    # A native test session starts no tasks; test_sched_tasks withdraws from
+    # the tasks of a native execution.
+    for name, expected in WITHDRAWN.items():
+        for workers in ("1", "4"):
+            (root / "test-action-withdrawn").unlink(missing_ok=True)
+            withdrawn = invoke(root, f"file-withdraw-{name}-{workers}", [args.vm_driver,
+                fixtures / "test-role-session-withdraw.xr", "--stdlib", args.source_root / "stdlib",
+                "--test-session", "selected_" + name, "--withdraw-action"], env={**os.environ, "XRAY_WORKERS": workers})
+            assert withdrawn[:2] == (1, expected + b"43\n"), (name, workers, withdrawn, root)
+            assert withdrawn[2].startswith(b"[Uncaught Cancellation] at "), (name, workers, withdrawn, root)
     for name in ("skipped_action", "ordinary_action", "imported_session_test", "before_action", "missing"):
         assert_rejected(args, root, actions, "file-" + name, "--test-session", name)
     complete_native_artifacts(root)

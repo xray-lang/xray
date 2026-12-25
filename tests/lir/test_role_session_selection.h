@@ -7,6 +7,8 @@
  */
 #ifndef TEST_ROLE_SESSION_SELECTION_H
 #define TEST_ROLE_SESSION_SELECTION_H
+#include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,27 +56,36 @@ reject:
 #include "runtime/native/xnative_values.h"
 #include "os/os_file_metadata.h"
 
+/* A withdrawn request is current until the program under test makes the file
+ * SESSION_WITHDRAWAL in the working directory. */
 typedef enum SessionRequestMode {
-    SESSION_REQUEST_NONE, SESSION_REQUEST_ALLOW, SESSION_REQUEST_CANCEL
+    SESSION_REQUEST_NONE, SESSION_REQUEST_ALLOW, SESSION_REQUEST_CANCEL, SESSION_REQUEST_WITHDRAW
 } SessionRequestMode;
+#define SESSION_WITHDRAWAL "test-action-withdrawn"
 
 static inline SessionRequestMode session_request_mode(const char *argument) {
     if (!strcmp(argument, "--allow-action")) return SESSION_REQUEST_ALLOW;
     if (!strcmp(argument, "--cancel-action")) return SESSION_REQUEST_CANCEL;
+    if (!strcmp(argument, "--withdraw-action")) return SESSION_REQUEST_WITHDRAW;
     return SESSION_REQUEST_NONE;
 }
 
 typedef struct SessionRequestProbe {
     const XrtHostExecutionControl *control;
-    unsigned polls;
-    bool allow;
+    _Atomic(unsigned) polls;
+    SessionRequestMode mode;
 } SessionRequestProbe;
 
+/* The scheduler's monitor asks too, on a thread that runs no code of the
+ * execution. */
 static inline bool session_request_current(void *context) {
     SessionRequestProbe *probe = context;
-    if (!xrt_value_root_active() || xrt_execution_host_control() != probe->control) abort();
-    ++probe->polls;
-    return probe->allow;
+    if (xrt_value_root_active() && xrt_execution_host_control() != probe->control) abort();
+    atomic_fetch_add_explicit(&probe->polls, 1u, memory_order_relaxed);
+    if (probe->mode != SESSION_REQUEST_WITHDRAW) return probe->mode == SESSION_REQUEST_ALLOW;
+    FILE *withdrawal = fopen(SESSION_WITHDRAWAL, "rb");
+    if (withdrawal) fclose(withdrawal);
+    return !withdrawal;
 }
 
 typedef struct SessionCloseControl {

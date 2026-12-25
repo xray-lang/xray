@@ -126,14 +126,14 @@ static int run_controlled_action(XrRbcTestSession *session, uint32_t action_coun
     bool valid = action_count == 2 &&
         xr_rbc_test_session_run_controlled(session, 0, &invalid, &outcome, &stage) == XR_RBC_INVALID &&
         !outcome && stage == XR_RBC_TEST_ACTION_REJECTED;
-    SessionRequestProbe probe = {.allow=mode == SESSION_REQUEST_ALLOW};
+    SessionRequestProbe probe = {.mode=mode};
     const XrtHostExecutionControl control = {session_request_current, &probe};
     probe.control = &control;
     if (valid) {
         XrRbcStatus status = xr_rbc_test_session_run_controlled(session, 0, &control, &outcome, &stage);
         valid = stage == XR_RBC_TEST_ACTION_INVOKE && probe.polls &&
             !xrt_execution_host_control() && !xrt_value_root_active();
-        if (probe.allow) valid = valid && status == XR_RBC_OK;
+        if (mode == SESSION_REQUEST_ALLOW) valid = valid && status == XR_RBC_OK;
         else if (valid) {
             XrXirValueStatus error = XR_XIR_VALUE_OK;
             uint32_t source = 0;
@@ -150,7 +150,7 @@ static int run_controlled_action(XrRbcTestSession *session, uint32_t action_coun
         probe.polls == polls && !xrt_execution_host_control() && !xrt_value_root_active();
     xr_rbc_outcome_free(&outcome);
     if (xr_rbc_test_session_free(&session) != XR_OS_IO_OK) valid = false;
-    return valid ? (probe.allow ? 0 : 1) : 2;
+    return !valid ? 2 : mode == SESSION_REQUEST_ALLOW ? 0 : 1;
 }
 
 static int run_test_session(XrRbcTestSession *session, uint32_t action_count, bool retry_first, bool defer_close) {
@@ -285,7 +285,7 @@ int main(int argc, char **argv) {
         (retry_first && defer_close) || (mode != SESSION_REQUEST_NONE && (retry_first || defer_close))) {
         fputs("usage: lir_vm_run <source.xr> [--twice] [--optimize] [--stdlib <directory>] "
             "[--root-roams 0|1 | --hosted | --execution-deadline | --test NAME | --test-plan | --test-session NAME "
-            "[--retry-first | --defer-close | --allow-action | --cancel-action]]\n", stderr);
+            "[--retry-first | --defer-close | --allow-action | --cancel-action | --withdraw-action]]\n", stderr);
         return 2;
     }
     XrRbcProgram *program = NULL;
