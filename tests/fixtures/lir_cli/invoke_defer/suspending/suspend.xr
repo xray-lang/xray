@@ -1,7 +1,7 @@
 fn body() -> i64 {
     defer {
         print("enter")
-        Coro.yield()
+        Task.yieldNow()
         print("resumed")
     }
     return 1

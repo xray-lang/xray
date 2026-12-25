@@ -1,6 +1,6 @@
 fn worker(n: i64) -> i64 {
     var parked = n + 1
-    Coro.yield()
+    Task.yieldNow()
     return parked
 }
 

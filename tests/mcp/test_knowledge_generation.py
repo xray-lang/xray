@@ -254,7 +254,6 @@ def check_generated_stdlib_api_tables(root: Path) -> list[str]:
         '`http.router`',
         '`io.readFile`',
         '`net.dialEndpoint`',
-        '`Coro.yield`',
         '`os.run`',
         '`Process.tryWait`',
         '`JSON.parse` | `<T: JSON.Decodable>(text: string, unknown?: JSON.UnknownFields) throws(JSON.ParseError): T`',

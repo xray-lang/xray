@@ -444,7 +444,7 @@ static void reject_boolean_packet(const XrXirCompileContext *context, uint8_t *b
     CHECK(status == reason && !decoded);
 }
 static void checked_boolean_opcodes(void) {
-    _Static_assert(XR_XIR_DATA_UNION_IS == 201 && XR_XIR_BOOL_TRY_PARSE == 202,
+    _Static_assert(XR_XIR_DATA_UNION_IS == 200 && XR_XIR_BOOL_TRY_PARSE == 201,
         "published Checked instruction ordinals must remain stable");
     XrXirSourceResult source = compile_text(
         "final class A {}\nfinal class B {}\n"

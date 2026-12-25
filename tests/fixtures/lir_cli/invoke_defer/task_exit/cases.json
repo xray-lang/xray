@@ -7,7 +7,7 @@
     "stdout": "normal\ncleanup task-42\nresumed task-42\n2\n",
     "stderr": "",
     "c_count": {
-      ".wait_for=XRT_TASK_YIELD": 3
+      "xrt_native_yield_begin(": 3
     }
   },
   "loop_call_cancel": {"exit": 0, "stdout": "6\nread input\n2\n", "stderr": "", "set_env": {"XRAY_WORKERS": "2"}},

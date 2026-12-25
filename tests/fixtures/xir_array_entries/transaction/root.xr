@@ -11,5 +11,5 @@ export fn text()->Array<(i64,string)>{return ["owned中","a\0b"].entries()}
 export fn retainedCallable()->Array<(i64,fn()->i64)>{const captured=7;return [fn()->i64{return captured},fn()->i64{return captured}].entries()}
 export fn floatBits(values:Array<f64>)->Array<(i64,f64)>{return values.entries()}
 export fn shortBits(values:Array<f32>)->Array<(i64,f32)>{return values.entries()}
-fn delayedFactory()->Array<i64>{trace=trace+1;Coro.yield();return original}
+fn delayedFactory()->Array<i64>{trace=trace+1;Task.yieldNow();return original}
 export fn delayed()->Array<(i64,i64)>{return delayedFactory().entries()}

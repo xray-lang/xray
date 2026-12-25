@@ -7,7 +7,7 @@ class Payload implements Sendable {
 class Box<T:Sendable> implements Sendable { value:T; init(value:T){this.value=value} }
 fn carry(value:Payload)->Payload { return Box<Payload>(value).value }
 
-fn worker_structure(value:Payload)->Payload { Coro.yield(); value.counter.fetchAdd(41); return value }
+fn worker_structure(value:Payload)->Payload { Task.yieldNow(); value.counter.fetchAdd(41); return value }
 export fn await_structure()->Payload {
     var values=[10,20]
     const input=Payload(values,Atomic<i64>(1),Payload([30,40],Atomic<i64>(3),null))

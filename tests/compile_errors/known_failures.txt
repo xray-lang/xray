@@ -23,7 +23,7 @@ wrong-diagnostic cleanup/defer_call_throws.xr
 wrong-diagnostic closure/036_go_lambda_capture_var.xr
 wrong-diagnostic closure/038_go_variable_bound_capture_var.xr
 no-diagnostic concurrency/generator_await_rejected.xr
-no-diagnostic concurrency/generator_coro_yield_rejected.xr
+no-diagnostic concurrency/generator_yield_now_rejected.xr
 no-diagnostic concurrency/generator_defer_rejected.xr
 wrong-diagnostic concurrency/generator_dynamic_call_rejected.xr
 no-diagnostic concurrency/generator_scope_rejected.xr
@@ -134,7 +134,7 @@ wrong-diagnostic stdlib/parallel_callback_channel_recv_timeout_rejected.xr
 wrong-diagnostic stdlib/parallel_callback_channel_send_rejected.xr
 wrong-diagnostic stdlib/parallel_callback_channel_send_timeout_rejected.xr
 wrong-diagnostic stdlib/parallel_callback_const_function_value_suspendable_rejected.xr
-wrong-diagnostic stdlib/parallel_callback_coro_yield_rejected.xr
+wrong-diagnostic stdlib/parallel_callback_yield_now_rejected.xr
 wrong-diagnostic stdlib/parallel_callback_direct_suspendable_call_rejected.xr
 wrong-diagnostic stdlib/parallel_callback_direct_throwing_call_rejected.xr
 wrong-diagnostic stdlib/parallel_callback_extern_call_rejected.xr

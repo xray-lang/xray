@@ -1,17 +1,17 @@
 export enum TerminalFault { Failed { message:string } }
 export fn returned()->string {
     defer { print(11) }
-    Coro.yield()
+    Task.yieldNow()
     return "held"
 }
 export fn thrown()->i64 {
     defer { print(21) }
-    Coro.yield()
+    Task.yieldNow()
     throw TerminalFault.Failed { message:"held-error" }
 }
 export fn panicked()->i64 {
     defer { print(31) }
-    Coro.yield()
+    Task.yieldNow()
     return 1/0
 }
 export fn crossed(f:fn()->i64)->i64 {

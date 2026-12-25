@@ -6,7 +6,7 @@ const local = sys.ThreadLocal<i64, Never>(fn() -> i64 {
 
 fn main() {
     local.set(3)
-    Coro.yield()
+    Task.yieldNow()
 }
 
 main()

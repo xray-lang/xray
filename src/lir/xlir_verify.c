@@ -1253,10 +1253,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (v->type != XR_LIR_I1 || v->edge_count || v->bits > 1) goto invalid;
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_TASK_YIELD && f->generator) goto invalid;
-    if (v->op == XR_LIR_TASK_YIELD || v->op == XR_LIR_TEST_DEADLINE) {
+    if (v->op == XR_LIR_TEST_DEADLINE) {
         if (v->type != XR_LIR_UNIT || v->result || v->edge_count ||
-            (v->op == XR_LIR_TEST_DEADLINE && (!f->test_deadline_guarded || !v->source.path_length))) goto invalid;
+            !f->test_deadline_guarded || !v->source.path_length) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_WAIT_RESULT) {
@@ -1857,7 +1856,7 @@ static bool lir_task_owner(const XrLirValueData *value) {
 }
 
 static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function, const LirGraph *g,
-    const uint8_t *yielding, XrLirDiagnostic *d) {
+    XrLirDiagnostic *d) {
     uint32_t count = 0;
     for (uint32_t id = 0; id < f->value_count; ++id) {
         const XrLirValueData *value = &f->values[id];
@@ -1891,20 +1890,9 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
         const uint8_t *incoming = rows + (size_t)b * stride;
         XR_DCHECK(incoming[0], "each reachable block has a preceding path in reverse postorder");
         memcpy(live, incoming + 1, bytes);
-        uint32_t owners = 0;
-        bool incoming_owners = false;
-        for (size_t k = 0; k < bytes; ++k) incoming_owners |= live[k] != 0;
-        for (uint32_t id = 0; incoming_owners && id < f->value_count; ++id) {
-            if (!lir_task_owner(&f->values[id])) continue;
-            uint32_t bit = bits[id];
-            owners += f->values[id].type != XR_LIR_TASK_GROUP && (live[bit / 8] & (1u << (bit % 8)));
-        }
         for (uint32_t i = 0; i < block->instruction_count; ++i) {
             const XrLirInstructionView *v = &block->instructions[i].view;
             const char *error = NULL;
-            bool yield = v->op == XR_LIR_TASK_YIELD ||
-                (yielding && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) && yielding[v->callee - 1]);
-            if (yield && owners) error = "yield cannot suspend a live local Task owner";
             if (v->op == XR_LIR_SCOPE_BEGIN) {
                 uint32_t bit = bits[v->result - 1];
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
@@ -1921,7 +1909,6 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                 uint8_t mask = (uint8_t)(1u << (bit % 8));
                 if (live[bit / 8] & mask) error = "spawn replaces a live task owner";
                 live[bit / 8] |= mask;
-                ++owners;
             }
             for (uint32_t a = 0; !error && a < v->operand_count; ++a) {
                 uint32_t id = v->operands[a] - 1;
@@ -1960,10 +1947,7 @@ static XrLirStatus lir_task_owners(const XrLirModule *m, const XrLirFunctionData
                     array_op != XR_LIR_ARRAY_OP_NEW && array_op != XR_LIR_ARRAY_OP_PUSH &&
                     v->op != XR_LIR_CALL && !(v->op == XR_LIR_GO || (v->op == XR_LIR_SCOPED_GO && a))))
                     error = "task read requires its live local owner";
-                if (release && !error) {
-                    live[bit / 8] &= (uint8_t)~mask;
-                    --owners;
-                }
+                if (release && !error) live[bit / 8] &= (uint8_t)~mask;
             }
             for (uint32_t e = 0; !error && e < v->edge_count; ++e) {
                 const XrLirEdgeView *edge = &v->edges[e];
@@ -2690,7 +2674,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             graph.multiplicity=blocks.may_repeat;graph.cleanup_rank=blocks.sink_first;
             graph.owns_multiplicity=status==XR_LIR_OK;
         }
-        if (status == XR_LIR_OK) status = lir_task_owners(m, f, index + 1, &graph, NULL, d);
+        if (status == XR_LIR_OK) status = lir_task_owners(m, f, index + 1, &graph, d);
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);
@@ -2723,87 +2707,6 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         }
     }
     return lir_startup_inventory(m,d);
-}
-
-typedef struct LirYieldCaller {
-    size_t next;
-    uint32_t function;
-} LirYieldCaller;
-
-/* A yielding direct call suspends all its callers. Keep the same task owner
- * restriction along that call chain. A spawn starts a different
- * chain, and callable values need an independent receiving proof. */
-static XrLirStatus lir_verify_yield_paths(const XrLirModule *m, XrLirDiagnostic *d) {
-    size_t calls = 0;
-    bool present = false;
-    for (uint32_t fn = 0; fn < m->function_count; ++fn) {
-        const XrLirFunctionData *f = &m->functions[fn];
-        for (uint32_t b = 0; b < f->block_count; ++b)
-            for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
-                XrLirOp op = f->blocks[b].instructions[i].view.op;
-                present |= op == XR_LIR_TASK_YIELD;
-                if (op == XR_LIR_CALL || op == XR_LIR_INVOKE) ++calls;
-            }
-    }
-    if (!present) return XR_LIR_OK;
-    size_t *heads = xr_calloc(m->function_count,sizeof(*heads));
-    uint8_t *yielding = xr_calloc(m->function_count,1);
-    uint32_t *work = xr_calloc(m->function_count,sizeof(*work));
-    LirYieldCaller *callers = calls ? xr_calloc(calls,sizeof(*callers)) : NULL;
-    XrLirStatus status = XR_LIR_OK;
-    if (!heads || !yielding || !work || (calls && !callers)) {
-        status = lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot verify yield call paths");
-        goto done;
-    }
-    size_t at = 0;
-    uint32_t queued = 0;
-    for (uint32_t fn = 0; fn < m->function_count; ++fn) {
-        const XrLirFunctionData *f = &m->functions[fn];
-        for (uint32_t b = 0; b < f->block_count; ++b)
-            for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
-                const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-                if (v->op == XR_LIR_TASK_YIELD && !yielding[fn]) {
-                    yielding[fn] = 1;
-                    work[queued++] = fn;
-                }
-                if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
-                    size_t *head = &heads[v->callee - 1];
-                    callers[at] = (LirYieldCaller){.function=fn,.next=*head};
-                    *head = ++at;
-                }
-            }
-    }
-    for (uint32_t n = 0; n < queued; ++n)
-        for (size_t slot = heads[work[n]]; slot; slot = callers[slot - 1].next) {
-            uint32_t caller = callers[slot - 1].function;
-            if (!yielding[caller]) {
-                yielding[caller] = 1;
-                work[queued++] = caller;
-            }
-        }
-    for (uint32_t n = 0; n < queued && status == XR_LIR_OK; ++n) {
-        uint32_t fn = work[n];
-        const XrLirFunctionData *f = &m->functions[fn];
-        if (f->closure.callable || f->generator) {
-            status = xr_lir_internal_error(d,"yield requires a direct non-generator activation",fn + 1,0,0,NULL);
-            break;
-        }
-        LirGraph graph = {0};
-        status = lir_graph_create(f,&graph);
-        if (status == XR_LIR_OK && !lir_graph_order(f,&graph)) status = XR_LIR_VERIFY_ERROR;
-        if (status == XR_LIR_OK) status = lir_task_owners(m,f,fn + 1,&graph,yielding,d);
-        xr_free(graph.memory);
-        if (status != XR_LIR_OK && d && d->status == XR_LIR_OK) {
-            lir_status_error(d,status,"cannot verify yield owners");
-            d->function = fn + 1;
-        }
-    }
-done:
-    xr_free(callers);
-    xr_free(work);
-    xr_free(yielding);
-    xr_free(heads);
-    return status;
 }
 
 /* Only the callee's own ref parameter can access storage. Control flow can
@@ -2902,7 +2805,6 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
 static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,
     XrLirBlockConstructionFacts *multiplicity) {
     XrLirStatus status=lir_verify_structure(m,d,multiplicity);
-    if (status == XR_LIR_OK) status = lir_verify_yield_paths(m,d);
     if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m,d,false);
     if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m,d,true);
     /* Every target's captures are verified before the one loan pass. */

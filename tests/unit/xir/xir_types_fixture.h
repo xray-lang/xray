@@ -57,7 +57,7 @@ static XrXirArtifact *function_ir_fixture(const XrXirCompileContext *context) {
         {XR_XIR_CONST_INT, XR_XIR_I64, {0}, {0}, 7, {0}},
         {XR_XIR_CALL_INDIRECT, XR_XIR_I64, {0, 1}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {2}, {0}, 0, {0}}};
-    XrXirInstruction target[] = {{XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}},
+    XrXirInstruction target[] = {{XR_XIR_TASK_YIELD, XR_XIR_UNIT, {0}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {0}, {0}, 0, {0}}};
     XrXirBlock blocks[] = {{.count=1}, {.count=4}, {.count=2}};
     uint32_t argument = 1;

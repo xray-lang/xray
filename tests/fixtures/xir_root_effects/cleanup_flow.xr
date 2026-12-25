@@ -26,7 +26,7 @@ fn cleanupSiblings(seed: i64) {
 
 fn cleanupMembers(waits: bool) {
     if (waits) {
-        scope { go cleanupEmpty(); scope { go cleanupEmpty(); Coro.yield() } }
+        scope { go cleanupEmpty(); scope { go cleanupEmpty(); Task.yieldNow() } }
     } else {
         scope { go cleanupEmpty(); { defer { print(waits) }; print(1) } }
     }

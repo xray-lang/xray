@@ -1,10 +1,10 @@
 fn worker(n: i64) -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return n * n
 }
 
 fn evenWorker(n: i64) -> bool {
-    Coro.yield()
+    Task.yieldNow()
     return (n & 1) == 0
 }
 

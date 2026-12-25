@@ -59,7 +59,7 @@ static void cleanup_scope_joins(const XrXirArtifact *artifact) {
         bool waits=false;
         for (uint32_t i=block->first;i<block->first+block->count;++i) {
             const XrXirInstruction *op=&function->instructions[i];
-            waits|=op->op==XR_XIR_SUSPEND || (op->op==XR_XIR_SCOPE_JOIN && !op->immediate);
+            waits|=op->op==XR_XIR_TASK_YIELD || (op->op==XR_XIR_SCOPE_JOIN && !op->immediate);
             begins+=op->op==XR_XIR_SCOPE_BEGIN;
             if (op->op==XR_XIR_SCOPE_JOIN) ++joins[op->immediate];
         }

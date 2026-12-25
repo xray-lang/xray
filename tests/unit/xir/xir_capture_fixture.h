@@ -32,12 +32,12 @@ static XrXirArtifact *capture_checked(const XrXirCompileContext *context, bool t
         {XR_XIR_FUNCTION_REF,fn,{0,1},{0},5, {0,1}},
         {XR_XIR_FUNCTION_REF,fn,{1,1},{0},3, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{2},{0},0, {0}}};
-    XrXirInstruction wrap[] = {{XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0, {0}},
+    XrXirInstruction wrap[] = {{XR_XIR_TASK_YIELD,XR_XIR_UNIT,{0},{0},0, {0}},
         {XR_XIR_CALL_INDIRECT,XR_XIR_STRING,{0,1},{0},0, {0}},
         {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{3,1},{0},0, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{4},{0},0, {0}}};
     XrXirInstruction throwing_wrap[] = {
-        {XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0,{0}},
+        {XR_XIR_TASK_YIELD,XR_XIR_UNIT,{0},{0},0,{0}},
         {XR_XIR_INVOKE_INDIRECT,XR_XIR_STRING,{0,1},{1,2},0,{0}},
         {XR_XIR_INVOKE_RESULT,XR_XIR_STRING,{0},{0},1,{0}},
         {XR_XIR_CONCAT_STRING,XR_XIR_STRING,{4,1},{0},0,{0}},
@@ -56,9 +56,9 @@ static XrXirArtifact *capture_checked(const XrXirCompileContext *context, bool t
         {XR_XIR_INVOKE_ERROR,XR_XIR_ERROR,{0},{0},0,{0}},
         {XR_XIR_THROW,XR_XIR_UNIT,{5},{0},0,{0}}};
     XrXirBlock invoke_blocks[] = {{.count=1},{.first=1,.count=2},{.first=3,.count=2}};
-    XrXirInstruction target[] = {{XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0, {0}},
+    XrXirInstruction target[] = {{XR_XIR_TASK_YIELD,XR_XIR_UNIT,{0},{0},0, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0, {0}}};
-    XrXirInstruction failure[] = {{XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0,{0}},
+    XrXirInstruction failure[] = {{XR_XIR_TASK_YIELD,XR_XIR_UNIT,{0},{0},0,{0}},
         {XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},91,{0}},
         {XR_XIR_ENUM_NEW,(XrXirType)257,{0,1},{0},0,{0}},
         {XR_XIR_THROW,XR_XIR_UNIT,{4},{0},0,{0}}};

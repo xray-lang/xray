@@ -1,7 +1,7 @@
 export class Worker {
   static child(value: i64) -> i64 {
-    Coro.yield()
-    Coro.yield()
+    Task.yieldNow()
+    Task.yieldNow()
     return value
   }
 }

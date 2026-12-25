@@ -101,7 +101,7 @@ export fn calculate(kind:i64, left:i64, right:i64) throws(Error)->i64 {
     if (kind == 26) { return "A中😀B".indexOf("B",left) }
     var held = "arith" + "metic"
     if (kind == 20) {
-        Coro.yield()
+        Task.yieldNow()
         const narrowed = (left as f64) as i8
         floatState = narrowed as f32
         return floatState as i64
@@ -188,7 +188,7 @@ fn conditionalControl() {
 }
 conditionalControl()
 
-fn sourceYield() { var held = "u" + "v"; return Coro.yield() }
+fn sourceYield() { var held = "u" + "v"; return Task.yieldNow() }
 fn noYield() { return }
 fn resumedNative(flag:bool)->string {
     true ? noYield() : sourceYield()
@@ -206,8 +206,8 @@ fn resumedNative(flag:bool)->string {
     return text
 }
 
-fn searchStartPause()->i64 { Coro.yield(); predicateText="after"; return 1 }
-fn predicatePause(expected:string)->string { Coro.yield(); predicateText="after"; return expected }
+fn searchStartPause()->i64 { Task.yieldNow(); predicateText="after"; return 1 }
+fn predicatePause(expected:string)->string { Task.yieldNow(); predicateText="after"; return expected }
 export fn resumeText(flag:bool) throws(Error)->string {
     const expected=flag ? "ry!" : "rn!"
     if (expected != resumedNative(flag) || len(expected)!=3) { return "bad" }
@@ -229,7 +229,7 @@ export fn resumeText(flag:bool) throws(Error)->string {
 
 export fn stackDepth(n:i64)->string {
     const held = "f" + "r"
-    if (n == 0) { Coro.yield(); return held }
+    if (n == 0) { Task.yieldNow(); return held }
     return stackDepth(n - 1) + held
 }
 
@@ -409,7 +409,7 @@ fn localPair()->i64 {
 }
 fn replacePair()->i64 {
     pair=alpha.Pair{value:73,label:"rebound"}
-    Coro.yield()
+    Task.yieldNow()
     return 41
 }
 pair.value=replacePair()
@@ -571,7 +571,7 @@ fn enumValue()->i64 { enumTrace=enumTrace*10+2; return 42 }
 const enumPayload=alpha.Event<i64>.Data { label:enumLabel(), value:enumValue() }
 const enumEmpty=alpha.Event<string>.Empty
 const enumGeneric=alpha.event<string>("text")
-Coro.yield()
+Task.yieldNow()
 print(Mode.Cold.ordinal,Mode.Warm.ordinal,enumPayload.ordinal,enumEmpty.ordinal,enumGeneric.ordinal,enumTrace)
 
 var enumMatchTrace=0
@@ -580,7 +580,7 @@ fn enumGuard(digit:i64)->bool { enumMatchTrace=enumMatchTrace*10+digit; return f
 const enumMatched=match(enumScrutinee()) {
     alpha.Event.Empty if(enumGuard(9)) => "wrong-unit",
     alpha.Event.Data { label } if(enumGuard(2)) => label,
-    alpha.Event.Data { label } => { Coro.yield(); label; },
+    alpha.Event.Data { label } => { Task.yieldNow(); label; },
     alpha.Event.Empty => "empty",
 }
 fn enumReader(v:alpha.Event<string>)->fn()->string {
@@ -591,7 +591,7 @@ const enumRead=enumReader(enumGeneric)
 print(enumMatched,alpha.eventValue<i64>(enumPayload,-1),alpha.eventValue<i64>(alpha.Event<i64>.Empty,-1),enumRead(),enumMatchTrace)
 
 var enumMutable=alpha.event<string>("snapshot")
-fn enumRebind()->bool { enumMutable=alpha.Event<string>.Empty; Coro.yield(); return false }
+fn enumRebind()->bool { enumMutable=alpha.Event<string>.Empty; Task.yieldNow(); return false }
 const enumPreserved=match(enumMutable) {
     alpha.Event.Data { value } if(enumRebind()) => "wrong-guard",
     alpha.Event.Data { value } => value,
@@ -639,7 +639,7 @@ var nestedGuardCalls=0
 fn nestedGuard()->bool {
     nestedRoot=NestedBox<string>.None
     nestedGuardCalls=nestedGuardCalls+1
-    Coro.yield()
+    Task.yieldNow()
     return false
 }
 const nestedSnapshot=match(nestedRoot) {
@@ -704,7 +704,7 @@ fn alternativeClosure<T>(v:Alternatives<T>)->fn()->T {
 var alternativeGuards=0
 fn alternativeGuard(text:string)->bool {
     alternativeGuards=alternativeGuards+1
-    Coro.yield()
+    Task.yieldNow()
     return text=="second"
 }
 fn alternativeOrder(v:Alternatives<string>)->string {
@@ -717,7 +717,7 @@ const alternativeLeft=alternativeClosure<string>(Alternatives<string>.Left{first
 const alternativeRight=alternativeClosure<string>(Alternatives<string>.Right{value:"right"})
 print(alternativeLeft(),alternativeRight(),alternativeOrder(Alternatives<string>.Left{first:"first",second:"second"}),alternativeGuards)
 
-fn matchPause(value:i64)->bool { Coro.yield(); return value==1 }
+fn matchPause(value:i64)->bool { Task.yieldNow(); return value==1 }
 print(match(true){true=>"bool",false=>"wrong",},match(-128 as i8){-128..0=>1,0..=127=>2,},
     match(-0.0){0.0=>"zero",_=>"wrong",},match("text"){"prefix"=>"wrong",x=>x,})
 
@@ -801,7 +801,7 @@ fn typedResumedText(text:string) throws(Error)->string {
     catch(wrong:CatchFailure) {return "bad"}
     catch(e:alpha.Event<string>) {
         const read=fn()->string {return alpha.eventValue<string>(e,"bad")}
-        Coro.yield()
+        Task.yieldNow()
         return read()
     }
     return "bad"
@@ -893,7 +893,7 @@ fn patternResumedText(text:string) throws(Error)->string {
     catch (alpha.Event<string>.Empty) { return "bad" }
     catch (alpha.Event<string>.Data { value, label:"owned" }) {
         const read=fn()->string { return value }
-        Coro.yield()
+        Task.yieldNow()
         return read()
     }
     return "bad"

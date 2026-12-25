@@ -3,7 +3,7 @@ fn fatalChild(ready: Sender<i64>) -> i64 {
     defer { print("fatal-cleanup"); const ignored = divideZero(0) }
     print("fatal-started")
     _ = ready.send(1)
-    while (true) { Coro.yield() }
+    while (true) { Task.yieldNow() }
     return 0
 }
 fn main() {

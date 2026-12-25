@@ -26,6 +26,6 @@ export fn explicitControl()->i64 { try { return receive(fail()) } catch(e:Failur
 export fn heldString()->string { try { receive();return "wrong" } catch(e:Failure) { return "caught"+"-owned" } }
 export fn heldError()->Error { try { receive();return Other.Wrong } catch(e) { return e } }
 export fn escaping() throws(Failure)->i64 { try { return receive() } catch(e:Other) { return 0 } }
-fn delayedFail() throws(Failure)->i64 { Coro.yield();throw Failure.Bad{message:"held"+"-error"} }
+fn delayedFail() throws(Failure)->i64 { Task.yieldNow();throw Failure.Bad{message:"held"+"-error"} }
 fn delayedReceive(value:i64=delayedFail())->i64 { return value }
 export fn yieldCatch()->i64 { try { return delayedReceive() } catch(e:Failure) { return 41 } }

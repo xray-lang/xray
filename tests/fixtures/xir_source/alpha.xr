@@ -1,7 +1,7 @@
 fn initialCounter()->Atomic<i64> {
-    Coro.yield()
+    Task.yieldNow()
     const value = Atomic(10)
-    Coro.yield()
+    Task.yieldNow()
     return value
 }
 const counter = initialCounter()
@@ -23,7 +23,7 @@ fn requireSendable<T:Sendable>(value:T) -> T { return identity<T>(value) }
 export fn forward<T:Sendable>(value:T) -> T { return requireSendable<T>(value) }
 export fn first<T,U>(left:T,right:U)->T { return left }
 
-export fn pause<T>(value:T)->T { Coro.yield(); return value }
+export fn pause<T>(value:T)->T { Task.yieldNow(); return value }
 
 export fn invoke<A,B>(callback:fn(A)->B,value:A)->B { return callback(value) }
 export fn keep<A,B>(callback: escaping fn(A)->B)->fn(A)->B {
@@ -36,7 +36,7 @@ export fn nested<A,B>(transform: escaping fn(escaping fn(A)->B)->fn(A)->B,callba
 }
 export fn frozen<T:Sendable>(value:T)->fn()->T {
     var stored = value
-    const read = fn()->T { Coro.yield(); return requireSendable<T>(stored) }
+    const read = fn()->T { Task.yieldNow(); return requireSendable<T>(stored) }
     stored = value
     return read
 }
@@ -56,7 +56,7 @@ export fn defaultValue(n:i64)->i64 {
     defaultState.fetchAdd(prior*9+n)
     return n
 }
-fn defaultLabel()->string { Coro.yield(); return "default" }
+fn defaultLabel()->string { Task.yieldNow(); return "default" }
 export struct Defaulted {
     a:i64=defaultValue(1)
     b:i64=defaultValue(2)
@@ -130,7 +130,7 @@ export struct ConstructorFault {
     const value:i64
     init(left:i64,right:i64) {
         this.held="partial"+"owned"
-        Coro.yield()
+        Task.yieldNow()
         this.value=left/right
     }
 }
@@ -142,7 +142,7 @@ fn argumentStep(label:string,digit:i64)->string {
     return label
 }
 export fn argumentExplicit()->string { return argumentStep("explicit",1) }
-fn argumentDefault()->string { Coro.yield(); return argumentStep("default",2) }
+fn argumentDefault()->string { Task.yieldNow(); return argumentStep("default",2) }
 export fn argumentCall(first:string,second:string=argumentDefault())->string { return first+second }
 export fn argumentCount()->i64 { return argumentOrder.load() }
 export fn argumentIdentity<T>(value:T,identity:fn(T)->T=fn(item:T)->T { return item })->T { return identity(value) }
@@ -156,7 +156,7 @@ export struct ArgumentBox<T> {
 fn argumentFault()->i64 {
     const held="default"+"owned"
     argumentStep("fault",3)
-    Coro.yield()
+    Task.yieldNow()
     var zero:i64=0
     return 18/zero
 }
@@ -194,7 +194,7 @@ fn raiseError<E:Error>(error:E) throws(E)->i64 { throw error }
 fn eraseError<E:Error>(error:E)->Error { return error }
 export fn failEvent<T:Sendable>(value:T) throws(Error)->i64 {
     const error:Error=eraseError<Event<T>>(Event<T>.Data { value:value, label:"owned" })
-    Coro.yield()
+    Task.yieldNow()
     return raiseError<Error>(eraseError<Error>(error))
 }
 export fn event<T:Sendable>(v:T)->Event<T> { return Event<T>.Data { label:"owned", value:v } }

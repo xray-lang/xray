@@ -1,6 +1,6 @@
 fn worker(xs: move Array<i64>) -> i64 {
     xs.push(99)
-    Coro.yield()
+    Task.yieldNow()
     return len(xs)
 }
 

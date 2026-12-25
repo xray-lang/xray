@@ -12,7 +12,7 @@ if (len(os.args()) > 1) {
 }
 
 fn echo_arg(value: i64) -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return value
 }
 

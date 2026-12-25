@@ -283,7 +283,7 @@ bool xr_lir_internal_native_call(const XrLirModule *, const XrLirFunctionData *,
 /* An operation that can park the current physical activation by itself. The
  * instruction decides, because a native operation declares it. */
 static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
-    return op == XR_LIR_TASK_YIELD || op == XR_LIR_SCOPE_WAIT || op == XR_LIR_SCOPE_JOIN ||
+    return op == XR_LIR_SCOPE_WAIT || op == XR_LIR_SCOPE_JOIN ||
         op == XR_LIR_GENERATOR_YIELD || op == XR_LIR_CHANNEL_SEND ||
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP ||

@@ -645,7 +645,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_CHANNEL_SEND_TIMEOUT || i->op == XR_LIR_CHANNEL_RECV_TIMEOUT ||
         i->op == XR_LIR_CHANNEL_SELECT || i->op == XR_LIR_CHANNEL_SEND || i->op == XR_LIR_CHANNEL_RECV || i->op == XR_LIR_CHANNEL_RECV_OR ||
         i->op == XR_LIR_SCOPE_BEGIN || i->op == XR_LIR_SCOPE_WAIT || i->op == XR_LIR_SCOPE_JOIN || i->op == XR_LIR_SCOPED_GO ||
-        i->op == XR_LIR_TASK_YIELD || i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_TASK_ERROR_EXACT ||
+        i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_TASK_ERROR_EXACT ||
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
         i->op == XR_LIR_CONTEXT_CAPTURE || i->op == XR_LIR_CONTEXT_SPREAD ||
         xr_lir_task_timeout(i->op) ||
@@ -1706,8 +1706,6 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
     }
     case XR_LIR_SLEEP:
         return rbc_lir_emit(c, XR_RBC_SLEEP, 0, 0, (uint32_t)i->bits, 0);
-    case XR_LIR_TASK_YIELD:
-        return rbc_lir_emit(c,XR_RBC_TASK_YIELD,0,0,0,0);
     case XR_LIR_TEST_DEADLINE:
         return rbc_lir_emit(c, XR_RBC_TEST_DEADLINE, 0, 0, 0, 0);
     case XR_LIR_REPLACED_ERROR_LEAVE:

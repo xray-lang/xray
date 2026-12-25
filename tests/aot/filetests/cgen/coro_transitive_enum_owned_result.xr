@@ -13,7 +13,7 @@ enum Outcome {
 }
 
 fn pause() {
-    Coro.yield()
+    Task.yieldNow()
 }
 
 fn step() {

@@ -1,7 +1,7 @@
 import os
 
 fn check() -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     if (!__file__.endsWith("script_info_runtime.xr")) {
         return 1
     }

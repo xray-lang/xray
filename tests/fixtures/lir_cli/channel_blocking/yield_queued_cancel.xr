@@ -1,6 +1,6 @@
 fn step(ready: Sender<i64>) -> i64 {
     _ = ready.send(1)
-    Coro.yield()
+    Task.yieldNow()
     print("unexpected")
     return 0
 }

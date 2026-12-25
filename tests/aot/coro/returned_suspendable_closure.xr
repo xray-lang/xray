@@ -1,6 +1,6 @@
 fn make_worker() -> fn() -> i64 {
     return fn() -> i64 {
-        Coro.yield()
+        Task.yieldNow()
         return 41
     }
 }

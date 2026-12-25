@@ -2,7 +2,7 @@ var trace: i64 = 0
 var source: Array<i64> = [3, 7]
 fn arguments() -> (i64, i64) {
     trace = trace * 10 + 1
-    Coro.yield()
+    Task.yieldNow()
     source = [11, 13]
     return (1, 17)
 }

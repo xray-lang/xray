@@ -1320,7 +1320,7 @@ static void uninitialized_packet(void) {
         diagnostic.function == 0 && diagnostic.block == 0 && diagnostic.instruction == 2);
     memcpy(packet.bytes,original,packet.length);
     /* Repairing the digest must not hide removal of the initializing write. */
-    put32(packet.bytes+instruction+40,XR_XIR_SUSPEND);put32(packet.bytes+instruction+48,0);
+    put32(packet.bytes+instruction+40,XR_XIR_TASK_YIELD);put32(packet.bytes+instruction+48,0);
     digest_packet(&packet);
     decoded = NULL;
     CHECK(xr_xir_compile_checked_read(suite_context, packet.bytes, packet.length, &decoded, &diagnostic) == XR_XIR_BAD_VALUE);

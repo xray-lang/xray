@@ -134,7 +134,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     case XR_RBC_THREAD_DONE:
         xr_rbc_entry_read(state, b); writes = true; break;
     case XR_RBC_CANCEL_UNMASK: xr_rbc_entry_read(state, a); break;
-    case XR_RBC_SLEEP: case XR_RBC_TASK_YIELD: case XR_RBC_TEST_DEADLINE:
+    case XR_RBC_SLEEP: case XR_RBC_TEST_DEADLINE:
     case XR_RBC_REPLACED_ERROR_LEAVE: case XR_RBC_TASK_NAME:
     case XR_RBC_CANCEL_MARK: case XR_RBC_CANCEL_CLEAR: case XR_RBC_FAIL_RETURN:
     case XR_RBC_UNWIND_BEGIN: case XR_RBC_UNWIND_CONTINUE: case XR_RBC_UNWIND_END:

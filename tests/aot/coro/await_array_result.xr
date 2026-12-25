@@ -1,6 +1,6 @@
 fn build_array() -> Array<i64> {
     var xs = [1, 2]
-    Coro.yield()
+    Task.yieldNow()
     return xs
 }
 

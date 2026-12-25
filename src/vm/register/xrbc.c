@@ -779,8 +779,6 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         /* A yield uses the compiler's owned continuation. The checkpoint, which
          * the last field selects, yields only when the schedule asks for it. */
         return xr_rbc_module_code_owner(module) && !a && !b && c <= 1;
-    case XR_RBC_TASK_YIELD:
-        return xr_rbc_module_code_owner(module) && !function->generator_element && !a && !b && !c;
     case XR_RBC_TEST_DEADLINE: {
         const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);
         size_t ordinal = (size_t)(function - module->functions);

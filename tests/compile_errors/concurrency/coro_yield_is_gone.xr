@@ -1,0 +1,5 @@
+// Only `Task.yieldNow()` lets other tasks run.
+fn turn() {
+    Coro.yield()
+}
+turn()

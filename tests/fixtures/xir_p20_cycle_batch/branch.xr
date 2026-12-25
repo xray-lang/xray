@@ -14,7 +14,7 @@ export fn make_branch(mode: i64) -> fn(i64) -> i64 {
     }
     left = joint
     right = joint
-    Coro.yield()
+    Task.yieldNow()
     if (mode != 0) {
         joint(0)
     }

@@ -1,7 +1,7 @@
 fn worker(m: Map<string, Array<i64>>) -> i64 {
     var xs = m.get("items")!
     xs.push(99)
-    Coro.yield()
+    Task.yieldNow()
     return len(xs)
 }
 

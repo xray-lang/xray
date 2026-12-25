@@ -69,7 +69,7 @@ static void default_binding_case(unsigned mode,bool generic) {
  case 17:generics[3].parameter_count=1;expected=XR_XIR_BAD_TYPE;break;
  case 18:functions[3].result=XR_XIR_BOOL;expected=XR_XIR_BAD_TYPE;break;
  case 19:case 20:case 21:
-  helper[0]=(XrXirInstruction){XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0,{0}};
+  helper[0]=(XrXirInstruction){XR_XIR_TASK_YIELD,XR_XIR_UNIT,{0},{0},0,{0}};
   helper[1]=(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},41,{0}};
   helper[2]=(XrXirInstruction){XR_XIR_RETURN,XR_XIR_UNIT,{1},{0},0,{0}};
   two.count=3;functions[3].instruction_count=3;expected=XR_XIR_OK;

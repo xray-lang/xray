@@ -51,14 +51,14 @@ scope {
         go fn() {
             while (!shutdown.load()) {
                 work_count.add(1)
-                Coro.yield()
+                Task.yieldNow()
             }
         }()
     }
 
     // Let workers run briefly
-    Coro.yield()
-    Coro.yield()
+    Task.yieldNow()
+    Task.yieldNow()
 
     // Signal shutdown
     shutdown.store(true)

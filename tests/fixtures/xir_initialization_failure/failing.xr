@@ -2,7 +2,7 @@ import "./base" as base
 const published=base.message()
 const announced=print("B")
 fn stop() throws(base.InitFailure<string>)->i64 {
-    Coro.yield()
+    Task.yieldNow()
     throw base.InitFailure<string>.Stopped{message:published,count:41+base.next()}
 }
 const unreachable=stop()

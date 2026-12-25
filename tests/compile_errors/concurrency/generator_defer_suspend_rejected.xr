@@ -1,4 +1,4 @@
 fn values() -> Iterator<i64> {
-    defer { Coro.yield() }
+    defer { Task.yieldNow() }
     yield 1
 }

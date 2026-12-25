@@ -3,7 +3,7 @@ fn step(ready: Sender<i64>, n: i64) -> i64 {
     defer { print("cleanup", name) }
     _ = ready.send(1)
     print("yield")
-    Coro.yield()
+    Task.yieldNow()
     print("unexpected")
     return 7
 }

@@ -1,10 +1,10 @@
 fn send_after_yield(ch: Channel<i64>, n: i64) {
-    Coro.yield()
+    Task.yieldNow()
     ch.send(n)
 }
 
 fn linked_value() -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return 41
 }
 

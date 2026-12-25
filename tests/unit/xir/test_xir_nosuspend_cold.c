@@ -145,8 +145,8 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
 #define VALUES "fn values() -> Iterator<i64> {\n"
 #define RUN "fn run(cb: fn()) { cb() }\n"
 #define OPEN "export class Res { size() -> i64 { return 1 } }\n"
-#define SLOW "class Slow extends Res { override size() -> i64 { Coro.yield(); return 2 } }\n"
-#define KINDS "fn slow() -> i64 { Coro.yield(); return 9 }\nfn quick() -> i64 { return 7 }\n" \
+#define SLOW "class Slow extends Res { override size() -> i64 { Task.yieldNow(); return 2 } }\n"
+#define KINDS "fn slow() -> i64 { Task.yieldNow(); return 9 }\nfn quick() -> i64 { return 7 }\n" \
     "fn call(cb: fn() -> i64) -> i64 { return cb() }\n"
 #define TIMED "fn take(d: move Array<i64>) {}\n@test(timeout: 9)\nfn work() {\n"
 #define PLAIN "fn take(d: move Array<i64>) {}\n\nfn work() {\n"
@@ -160,17 +160,17 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
         int line, column;
         const char *message; /* NULL for a program that is accepted. */
     } cases[] = {
-        {VALUES " defer { Coro.yield() }\n yield 1\n yield 2\n}\n", 2, 2, E0392},
-        {VALUES " { defer { Coro.yield() }; print(1) }\n yield 1\n}\n", 2, 4, E0392},
-        {VALUES " var n = 0\n defer { Coro.yield() }\n while (true) { n = n + 1; yield n }\n}\n", 3, 2, E0392},
-        {"enum Bad { No }\nfn values() -> Iterator<i64, Bad> {\n yield 1\n { defer { Coro.yield() }; throw Bad.No }\n}\n",
+        {VALUES " defer { Task.yieldNow() }\n yield 1\n yield 2\n}\n", 2, 2, E0392},
+        {VALUES " { defer { Task.yieldNow() }; print(1) }\n yield 1\n}\n", 2, 4, E0392},
+        {VALUES " var n = 0\n defer { Task.yieldNow() }\n while (true) { n = n + 1; yield n }\n}\n", 3, 2, E0392},
+        {"enum Bad { No }\nfn values() -> Iterator<i64, Bad> {\n yield 1\n { defer { Task.yieldNow() }; throw Bad.No }\n}\n",
             4, 4, E0392},
         {CHILD VALUES " defer {\n  defer { const task = go child() }\n }\n yield 1\n}\n", 4, 3, E0392},
         {CHILD VALUES " { defer { const task = go child() }; print(1) }\n yield 1\n}\n", 3, 4, E0392},
-        {"fn pause() { Coro.yield() }\n" VALUES " defer { print(1) }\n defer { pause() }\n yield 1\n}\n", 4, 2, E0392},
+        {"fn pause() { Task.yieldNow() }\n" VALUES " defer { print(1) }\n defer { pause() }\n yield 1\n}\n", 4, 2, E0392},
         {CHILD "fn start() { const task = go child() }\n" VALUES " defer { start() }\n yield 1\n}\n", 4, 2, E0392},
         {CHILD RUN VALUES " defer { run(fn() { const task = go child() }) }\n yield 1\n}\n", 4, 2, E0392},
-        {RUN VALUES " defer { run(fn() { Coro.yield() }) }\n Coro.yield()\n yield 1\n}\n", 3, 2,
+        {RUN VALUES " defer { run(fn() { Task.yieldNow() }) }\n Task.yieldNow()\n yield 1\n}\n", 3, 2,
             E0392 ": `values` -> parameter `cb` of `run` -> the closure at line 3, which may suspend"},
         {"fn values(cb: escaping fn()) -> Iterator<i64> {\n defer { cb() }\n yield 1\n}\n", 2, 2, E0392},
         {"fn values(cbs: Array<fn()>) -> Iterator<i64> {\n defer { cbs[0]() }\n yield 1\n}\n", 2, 2, E0392},
@@ -189,15 +189,15 @@ static void cleanup_waits(const char *root, const XrModuleIdentityAuthority *aut
         {KINDS "nosuspend fn probe() -> i64 {\n var cb = slow\n cb = quick\n return cb()\n}\n", 0, 0, NULL},
         {PLAIN DATA " take(move data)\n for (i in 0..3) { print(i) }\n data = [2]\n}\n", 0, 0, NULL},
         {TIMED DATA " for (i in 0..3) { take(move data); data = [2] }\n}\n", 0, 0, NULL},
-        {OPEN "fn work(r: Res) {\n defer { print(r.size()) }\n Coro.yield()\n}\n", 0, 0, NULL},
+        {OPEN "fn work(r: Res) {\n defer { print(r.size()) }\n Task.yieldNow()\n}\n", 0, 0, NULL},
         {OPEN "fn values(r: Res) -> Iterator<i64> {\n defer { print(r.size()) }\n yield 1\n}\n", 0, 0, NULL},
         {"fn values(cb: escaping nosuspend fn()) -> Iterator<i64> {\n defer { cb() }\n yield 1\n}\n", 0, 0, NULL},
-        {RUN VALUES " defer { run(fn() { print(1) }) }\n Coro.yield()\n yield 1\n}\n", 0, 0, NULL},
-        {CHILD VALUES " scope { go child(); Coro.yield() }\n yield 1\n}\n", 0, 0, NULL},
+        {RUN VALUES " defer { run(fn() { print(1) }) }\n Task.yieldNow()\n yield 1\n}\n", 0, 0, NULL},
+        {CHILD VALUES " scope { go child(); Task.yieldNow() }\n yield 1\n}\n", 0, 0, NULL},
         {CHILD "enum Bad { No }\nfn values(n: i64) -> Iterator<i64, Bad> {\n"
             " scope { go child(); if (n > 0) { throw Bad.No } }\n yield 1\n}\n", 0, 0, NULL},
-        {CHILD "fn work() { defer { const task = go child() }; Coro.yield() }\n", 0, 0, NULL},
-        {VALUES " const wait = fn() { defer { Coro.yield() }; print(1) }\n yield 1\n}\n", 0, 0, NULL},
+        {CHILD "fn work() { defer { const task = go child() }; Task.yieldNow() }\n", 0, 0, NULL},
+        {VALUES " const wait = fn() { defer { Task.yieldNow() }; print(1) }\n yield 1\n}\n", 0, 0, NULL},
         {"fn work(cb: nosuspend fn(move Array<i64>)) {\n var data = [1]\n defer { print(len(data)) }\n"
             " cb(move data)\n data = [2]\n}\n", 0, 0, NULL}
     };

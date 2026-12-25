@@ -59,21 +59,21 @@ export fn completedTask() -> Task<i64,Failure> { return go singleWorker() }
 export fn stopTask() -> i64 {
     const task = completedTask()
     var count = 0
-    while (true) { Coro.yield(); count = count + 1 }
+    while (true) { Task.yieldNow(); count = count + 1 }
     return count
 }
 fn peerWaiting() -> i64 {
     defer { const ignored = remainder(0) }
     print("peer-armed")
     var count = 0
-    while (true) { Coro.yield(); count = count + 1 }
+    while (true) { Task.yieldNow(); count = count + 1 }
     return count
 }
 export fn stopPair() -> i64 {
     const peer = go peerWaiting()
     const task = completedTask()
     var count = 0
-    while (true) { Coro.yield(); count = count + 1 }
+    while (true) { Task.yieldNow(); count = count + 1 }
     return count
 }
 export fn fatalTask() -> i64 { const t = go taskFatal(); return await t }
@@ -87,7 +87,7 @@ export fn cancellable() -> i64 {
 export fn afterFailure() -> i64 { return 42 }
 export fn hostWaitFailure() -> i64 {
     defer { print("forbidden-host-cleanup"); const ignored = divide(0) }
-    Coro.yield()
+    Task.yieldNow()
     return 17
 }
 fn unsafeBusiness() throws(UnsafeFailure) -> i64 {

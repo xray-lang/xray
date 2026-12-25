@@ -1,5 +1,5 @@
 fn worker() -> i64 { return 1 }
-fn pause() { Coro.yield() }
+fn pause() { Task.yieldNow() }
 fn relay() { pause() }
 fn run() {
     var task = go worker()

@@ -522,17 +522,17 @@ def test_runner_timed_channel_and_request_deadline(xray: Path) -> None:
 
 def test_runner_owned_task_results_and_output(xray: Path) -> None:
     cases = [
-        ("fn worker()->Array<i64> { Coro.yield(); return [10,20] }\n"
+        ("fn worker()->Array<i64> { Task.yieldNow(); return [10,20] }\n"
          "fn main()->i64 { const task=go worker(); var first=await task; first[0]=99; "
          "const second=await task; return second[0] }\nprint(main())\n", "10\n", None),
-        ('fn worker()->Array<Array<string>> { Coro.yield(); return [["owned"]] }\n'
+        ('fn worker()->Array<Array<string>> { Task.yieldNow(); return [["owned"]] }\n'
          'fn main()->string { const task=go worker(); var first=await task; first[0][0]="changed"; '
          'const second=await task; return second[0][0] }\nprint(main())\n', "owned\n", None),
-        ('fn worker()->(i64,string) { Coro.yield(); return (42,"owned") }\n'
+        ('fn worker()->(i64,string) { Task.yieldNow(); return (42,"owned") }\n'
          "fn main()->i64 { const task=go worker(); const first=await task; "
          "const second=await task; return second[0] }\nprint(main())\n", "42\n", None),
-        ("fn leaf()->i64 { Coro.yield(); return 42 }\n"
-         "fn worker()->Task<i64> { Coro.yield(); return go leaf() }\n"
+        ("fn leaf()->i64 { Task.yieldNow(); return 42 }\n"
+         "fn worker()->Task<i64> { Task.yieldNow(); return go leaf() }\n"
          "fn main()->i64 { const outer=go worker(); const inner=await outer; "
          "return await inner }\nprint(main())\n", "42\n", None),
         ('print("A\\0拥有")\n', "A\0拥有\n", None),

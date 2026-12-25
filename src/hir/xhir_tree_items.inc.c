@@ -751,7 +751,7 @@ static const HirAmbient ambient_names[] = {
     {XR_HIR_DEF_BUILTIN_TYPE, NULL, "Sendable"},
     {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "typeName"}, {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "produce"},
     {XR_HIR_DEF_BUILTIN_FUNCTION, NULL, "merge"},
-    {XR_HIR_DEF_BUILTIN_NAMESPACE, NULL, "Coro"}, {XR_HIR_DEF_BUILTIN_NAMESPACE, NULL, "JSON"},
+    {XR_HIR_DEF_BUILTIN_NAMESPACE, NULL, "JSON"},
     {XR_HIR_DEF_BUILTIN_TYPE, "JSON", "PathError"},
 #define XR_BUILTIN_NAMESPACE_TYPE(owner, name, arity) {XR_HIR_DEF_BUILTIN_TYPE, owner, name},
 #include "../../stdlib/prelude/builtin_symbols.def"

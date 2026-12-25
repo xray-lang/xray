@@ -1,6 +1,6 @@
 struct Payload { values:Array<i64>; counter:Atomic<i64> }
 enum Problem { Struct { value:Payload } }
-fn worker_structure(value:Payload) { Coro.yield(); value.counter.fetchAdd(41); throw Problem.Struct{value:value} }
+fn worker_structure(value:Payload) { Task.yieldNow(); value.counter.fetchAdd(41); throw Problem.Struct{value:value} }
 export fn await_structure() {
     var input=Payload{values:[10,20],counter:Atomic<i64>(1)}
     const task=go worker_structure(input)

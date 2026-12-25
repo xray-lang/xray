@@ -24,7 +24,7 @@ fn test_select_wakes_on_channel_close() {
     expectEqual(recv_int(readyRx), 1)
 
     for (var i = 0; i < 16; i++) {
-        Coro.yield()
+        Task.yieldNow()
     }
 
     tx.close()

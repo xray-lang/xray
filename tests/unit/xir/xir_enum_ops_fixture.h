@@ -30,7 +30,7 @@ static XrXirArtifact *enum_ops_checked(const XrXirCompileContext *context, unsig
         {XR_XIR_ENUM_NEW,(XrXirType)256,{0},{0},0, {0}},
         {XR_XIR_ENUM_TAG,XR_XIR_I64,{6},{0},0, {0}},
         {XR_XIR_PRINT,XR_XIR_UNIT,{2,4},{0},0, {0}},
-        {XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0, {0}},
+        {XR_XIR_TASK_YIELD,XR_XIR_UNIT,{0},{0},0, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{2},{0},0, {0}}};
     uint32_t operands[] = {0,1,3,4,7,5};
     XrXirInstruction main_ops[] = {{XR_XIR_CONST_INT,XR_XIR_I64,{0},{0},0, {0}},{XR_XIR_RETURN,XR_XIR_UNIT,{0},{0},0, {0}}};

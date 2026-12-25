@@ -30,7 +30,7 @@ fn paused(value: ref i64) -> i64 {
     defer { value += 10; print(value); }
     value += 1;
     print(value);
-    Coro.yield();
+    Task.yieldNow();
     value += 2;
     return value;
 }

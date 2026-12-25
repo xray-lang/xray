@@ -1,5 +1,5 @@
 fn step(armed: Atomic<bool>, proceed: Atomic<bool>) -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     armed.store(true, Ordering.Release)
     while (!proceed.load(Ordering.Acquire)) {}
     Task.checkpoint()

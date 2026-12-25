@@ -5,7 +5,7 @@ fn failA() throws(A) -> i64 { throw A.Bad { text: "error é\0界" } }
 fn spinning(ready: Sender<i64>) -> i64 {
     defer { print("child-cleanup") }
     _ = ready.send(1)
-    while (true) { Coro.yield() }
+    while (true) { Task.yieldNow() }
     return 7
 }
 export fn successResult() -> TaskResult<i64,Never> {
