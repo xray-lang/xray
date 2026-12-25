@@ -26,14 +26,13 @@ typedef enum XrtValueKind {
      * count; element names the earlier scalar row, so size/alignment follow it. */
     XRT_VALUE_MAP_STRING_I64, XRT_VALUE_FIXED_INT, XRT_VALUE_TUPLE,
     XRT_VALUE_RECORD, XRT_VALUE_NULLABLE, XRT_VALUE_FUNCTION, XRT_VALUE_CELL,
-    XRT_VALUE_ENVIRONMENT, XRT_VALUE_SLICE_I64, XRT_VALUE_SLICE_U8, XRT_VALUE_SET_I64,
+    XRT_VALUE_ENVIRONMENT, XRT_VALUE_SLICE_I64, XRT_VALUE_SLICE_U8,
     XRT_VALUE_ARRAY_INLINE,
     XRT_VALUE_CLASS,
     /* A tagged sum keeps a compiler-assigned tag and one active variant
      * payload. Its owned leaf list is always empty: the tag selects a field
      * range, and a sum whose fields own anything is dynamic_owners. */
     XRT_VALUE_SUM,
-    XRT_VALUE_MAP_STRING_STRING,
     XRT_VALUE_ARRAY_F64,
     XRT_VALUE_SENDER_I64, XRT_VALUE_RECEIVER_I64,
     XRT_VALUE_ARRAY_TASK_I64, XRT_VALUE_ARRAY_TASK_UNIT,
@@ -42,12 +41,8 @@ typedef enum XrtValueKind {
     XRT_VALUE_ARRAY_TASK_STRING,
     XRT_VALUE_ERASED_ERROR,
     XRT_VALUE_ITERATOR_I64,
-    XRT_VALUE_MAP_STRING_JSON_SCALAR,
     XRT_VALUE_JSON_CONTAINER, /* An owning reference used only in the JSON sum. */
     XRT_VALUE_ARRAY_BOOL,
-    XRT_VALUE_MAP_STRING_RECORD,
-    XRT_VALUE_MAP_STRING_BOOL,
-    XRT_VALUE_MAP_STRING_F64,
     XRT_VALUE_ITERATOR_RUNE,
     XRT_VALUE_ARRAY_RUNE,
     XRT_VALUE_MUTABLE_WINDOW_U8, XRT_VALUE_SLICE_U64, XRT_VALUE_MUTABLE_WINDOW_U64,
@@ -100,10 +95,6 @@ enum { XRT_VALUE_FIELD_MUTABLE = 1u };
 static inline int xrt_value_kind_has_fields(XrtValueKind kind) {
     return kind == XRT_VALUE_RECORD || kind == XRT_VALUE_TUPLE;
 }
-static inline int xrt_value_kind_is_scalar_map(XrtValueKind kind) {
-    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-        kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING;
-}
 static inline int xrt_value_kind_is_hash(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP || kind == XRT_VALUE_SET;
 }
@@ -111,7 +102,7 @@ static inline int xrt_value_kind_is_map_or_set(XrtValueKind kind) {
     return kind == XRT_VALUE_MAP_STRING_I64 || xrt_value_kind_is_hash(kind);
 }
 static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, uint32_t class_storage) {
-    return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_scalar_map(kind) || xrt_value_kind_is_hash(kind) ||
+    return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_map_or_set(kind) ||
         (kind == XRT_VALUE_CLASS && !class_storage);
 }
 /* A number, a bool or a rune. */

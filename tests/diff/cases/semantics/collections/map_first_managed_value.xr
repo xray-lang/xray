@@ -1,0 +1,8 @@
+// The Map is the only managed value of the program, and no function of it
+// needs a frame: the first Map prepares what it needs by itself.
+fn total(n: i64) -> i64 {
+    const squares = {1: n, 2: n * n}
+    return squares[1] + squares[2] + len(squares)
+}
+
+print(total(5))

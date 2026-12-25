@@ -101,7 +101,8 @@ static XrtManagedStatus rbc_hash_new(const XrRbcModule *module, XrRbcStack *stac
     XrtManagedOps *ops = NULL;
     XrtManagedHeader *made = NULL;
     XrtManagedStatus status = rbc_hash_ops(&type, &ops);
-    if (status == XRT_MANAGED_OK) status = xrt_hash_literal_create(ops, &(const XrtMapLiteral){0}, NULL, NULL, &made);
+    XrtMapLiteralDuplicate none = {0};
+    if (status == XRT_MANAGED_OK) status = xrt_hash_literal_create(ops, &(const XrtMapLiteral){0}, NULL, &none, &made);
     return rbc_value_store_owner(activation, home->first_owner, status, made);
 }
 

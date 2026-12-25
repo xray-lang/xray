@@ -17,7 +17,9 @@
 #include "runtime/native/xnative_value_image.h"
 #include "shared/xnative_declaration.h"
 #include "runtime/native/xnative_array_backing.h"
+#include "runtime/native/xnative_hash_table.h"
 #include "runtime/native/xnative_map_backing.h"
+#include "runtime/native/xnative_value_format.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "xray_native_function.h"
 #include "base/xmalloc.h"
@@ -128,6 +130,21 @@ static XrtValuePlan *reference(Fixture *f, XrtValueKind kind) {
     size_t offset = 0;
     return new_plan(f, (XrtValuePlanSpec){.kind=kind, .size=sizeof(void *), .alignment=alignof(void *),
         .owned_offsets=&offset, .owned_count=1});
+}
+/* A Map of String keys that keeps the only reference to the plan of its value. */
+static XrtValuePlan *text_map(Fixture *f, XrtValuePlan *value) {
+    const size_t offset = 0;
+    XrtValuePlan *key = reference(f, XRT_VALUE_STRING);
+    XrtValuePlan *map = new_plan(f, (XrtValuePlanSpec){.kind=XRT_VALUE_MAP, .size=sizeof(void *),
+        .alignment=alignof(void *), .owned_offsets=&offset, .owned_count=1, .element=value, .key=key});
+    xrt_value_plan_drop(key);
+    xrt_value_plan_drop(value);
+    return map;
+}
+static void empty_map_into(Fixture *f, size_t slot, XrtManagedOps *ops) {
+    const XrtMapLiteral literal = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(SLOT_INTO(f->frame, slot, xrt_hash_literal_create(ops, &literal, NULL, &duplicate, &slot_out)));
 }
 static XrtManagedHeader *owned_string(Fixture *f, const char *bytes) {
     OK(SLOT_INTO(f->frame, 0, xrt_string_backing_create(&f->types, bytes, strlen(bytes), 0, &slot_out)));
@@ -1005,13 +1022,12 @@ static void json_scalar_image(void) {
     CHECK(view.json_scalar && xrt_value_spec_owner_free(&view));
     alignas(8) unsigned char value[16] = {XR_XIR_JSON_BOOL_ARM};
     value[8] = 1;
-    OK(SLOT_INTO(f.frame, 0, xrt_string_backing_json_display_held(&f.types, &image, 4, value, &slot_out)));
+    OK(SLOT_INTO(f.frame, 0, xrt_value_format_create(&f.types, &image, 4, value, &slot_out)));
     const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
 
     value[0] = XR_XIR_JSON_NULL_ARM;
     xrt_billing_owner_fail_after(f.billing, 0);
-    STATUS(SLOT_INTO(f.frame, 0, xrt_string_backing_json_display_held(&f.types, &image, 4, value, &slot_out)),
-        XRT_MANAGED_OOM);
+    STATUS(SLOT_INTO(f.frame, 0, xrt_value_format_create(&f.types, &image, 4, value, &slot_out)), XRT_MANAGED_OOM);
     xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
     same_bill(&f, before);
 
@@ -1024,6 +1040,63 @@ static void json_scalar_image(void) {
 
     fixture_done(&f);
     puts("JSON scalar image and failure-atomic display passed");
+}
+
+/* A Map of a String and an optional pair: every part of the text comes from
+ * the image, and a failed text leaves the Map as it was. */
+static void map_image_display(void) {
+    typedef struct Pair { int64_t number; int64_t rune; } Pair;
+    typedef struct MaybePair { uint8_t tag; Pair pair; } MaybePair;
+    enum { TEXT = 1, NUMBER, RUNE, PAIR, MAYBE, MAP };
+    Fixture f; fixture_init(&f, SIZE_MAX, true);
+    const size_t owner = 0;
+    const XrtValueImageType types[] = {
+        {.kind=XRT_VALUE_STRING, .size=sizeof(void *), .alignment=alignof(void *), .owned_count=1},
+        {.kind=XRT_VALUE_I64, .size=8, .alignment=8},
+        {.kind=XRT_VALUE_RUNE, .size=8, .alignment=8},
+        {.kind=XRT_VALUE_TUPLE, .size=sizeof(Pair), .alignment=alignof(Pair), .field_count=2,
+            .flags=XRT_VALUE_INLINE_DISPLAY},
+        {.kind=XRT_VALUE_NULLABLE, .size=sizeof(MaybePair), .alignment=alignof(MaybePair), .nullable_element=PAIR,
+            .nullable_payload=offsetof(MaybePair, pair), .flags=XRT_VALUE_INLINE_DISPLAY},
+        {.kind=XRT_VALUE_MAP, .size=sizeof(void *), .alignment=alignof(void *), .owned_count=1, .element=MAYBE,
+            .key=TEXT, .flags=XRT_VALUE_INLINE_DISPLAY},
+    };
+    const XrtValueImageSlot slots[] = {{.type=NUMBER}, {.type=RUNE, .offset=offsetof(Pair, rune)}};
+    const XrtValueImage image = {.types=types, .type_count=MAP, .slots=slots, .slot_count=2,
+        .owned_offsets=&owner, .owned_count=1};
+    XrtValueImagePlans *set = NULL;
+    OK(xrt_value_image_bind(f.billing, &image, (XrtManagedLease){0}, &set));
+    XrtManagedOps *ops = NULL;
+    OK(xrt_value_image_hash(set, MAP, &ops));
+
+    XrtManagedHeader *keys[] = {owned_string(&f, "first"), owned_string(&f, "none")};
+    const MaybePair values[] = {{1, {-7, 0x4e16}}, {0, {0, 0}}};
+    const XrtMapLiteralOrigin origins[] = {{0, 1, 1}, {0, 1, 2}};
+    const XrtMapLiteral literal = {.items=origins, .count=2};
+    const XrtHashLiteralInput inputs[] = {
+        {.source.key=(uint64_t)(uintptr_t)keys[0], .value=&values[0]},
+        {.source.key=(uint64_t)(uintptr_t)keys[1], .value=&values[1]}};
+    XrtMapLiteralDuplicate duplicate = {0};
+    XrtManagedHeader *map = NULL, *text = NULL;
+    OK(xrt_hash_literal_create(ops, &literal, inputs, &duplicate, &map));
+    const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+    xrt_billing_owner_fail_after(f.billing, 0);
+    STATUS(xrt_value_format_create(&f.types, &image, MAP, &map, &text), XRT_MANAGED_OOM);
+    xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
+    CHECK(!text);
+    same_bill(&f, before);
+    OK(xrt_value_format_create(&f.types, &image, MAP, &map, &text));
+    static const char expected[] = "{\"first\": (-7, '\xe4\xb8\x96'), \"none\": null}";
+    const XrtStringBacking *made = (const XrtStringBacking *)text;
+    CHECK(made->length == sizeof(expected) - 1 && !memcmp(made->bytes, expected, sizeof(expected)));
+    xrt_managed_drop(text);
+    xrt_managed_drop(map);
+    CHECK(xr_signed_rc_read(&keys[0]->references) == 1 && xr_signed_rc_read(&keys[1]->references) == 1);
+    xrt_managed_drop(keys[1]);
+    xrt_managed_drop(keys[0]);
+    xrt_value_image_drop(&set);
+    fixture_done(&f);
+    puts("a Map's text follows its image and is failure-atomic");
 }
 
 static void tls_context_image(void) {
@@ -1167,7 +1240,7 @@ static void bool_map_named_record_fields(void) {
     const size_t owner_at = 0;
     const size_t optional_owner_at = offsetof(OptionalMap, owner);
     const size_t nested_owner_at = offsetof(NestedMap, payload) + offsetof(OptionalMap, owner);
-    XrtValuePlan *map = reference(&fixture, XRT_VALUE_MAP_STRING_BOOL);
+    XrtValuePlan *map = text_map(&fixture, scalar(&fixture, XRT_VALUE_BOOL, 1, 1));
     XrtValuePlan *optional = new_plan(&fixture, (XrtValuePlanSpec){
         .kind=XRT_VALUE_NULLABLE,.size=sizeof(OptionalMap),.alignment=alignof(OptionalMap),
         .owned_offsets=&optional_owner_at,.owned_count=1,
@@ -1187,11 +1260,9 @@ static void bool_map_named_record_fields(void) {
     XrtValuePlan *class_plan = new_plan(&fixture, class_spec);
 
     XrtManagedOps *map_ops = NULL, *class_ops = NULL;
-    OK(xrt_map_bool_value_ops(fixture.billing, &map_ops));
+    OK(xrt_hash_ops_bind(fixture.billing, map, &map_ops));
     OK(xrt_class_backing_bind(fixture.billing, class_plan, &class_ops));
-    XrtMapLiteralDuplicate duplicate = {0};
-    const XrtMapLiteral empty_map = {0};
-    OK(SLOT_INTO(fixture.frame, 0, xrt_map_bool_literal_create(map_ops, &empty_map, NULL, &duplicate, &slot_out)));
+    empty_map_into(&fixture, 0, map_ops);
     Fields input = {.selected={1,{0,NULL}}};
     OK(xrt_managed_slot_borrow(fixture.frame, 0, &input.flags));
     OK(SLOT_INTO(fixture.frame, 1, xrt_class_create(class_ops, &input, &slot_out)));
@@ -1218,7 +1289,7 @@ static void replace_string_map_class_field(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
     const size_t owner_at = 0;
-    XrtValuePlan *map = reference(&fixture, XRT_VALUE_MAP_STRING_STRING);
+    XrtValuePlan *map = text_map(&fixture, reference(&fixture, XRT_VALUE_STRING));
     const XrtValueSlotSpec field = {.type=map,.name="params",.name_length=6,.flags=XRT_VALUE_FIELD_MUTABLE};
     XrtValuePlan *record = new_plan(&fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_RECORD,
         .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,
@@ -1226,10 +1297,10 @@ static void replace_string_map_class_field(void) {
     XrtValuePlan *class_plan = new_plan(&fixture, (XrtValuePlanSpec){.kind=XRT_VALUE_CLASS,
         .size=sizeof(void *),.alignment=alignof(void *),.owned_offsets=&owner_at,.owned_count=1,.element=record});
     XrtManagedOps *map_ops = NULL, *class_ops = NULL;
-    OK(xrt_map_string_value_ops(fixture.billing, &map_ops));
+    OK(xrt_hash_ops_bind(fixture.billing, map, &map_ops));
     OK(xrt_class_backing_bind(fixture.billing, class_plan, &class_ops));
-    OK(SLOT_INTO(fixture.frame, 0, xrt_map_string_create(map_ops, NULL, NULL, 0, &slot_out)));
-    OK(SLOT_INTO(fixture.frame, 1, xrt_map_string_create(map_ops, NULL, NULL, 0, &slot_out)));
+    empty_map_into(&fixture, 0, map_ops);
+    empty_map_into(&fixture, 1, map_ops);
     OK(SLOT_INTO(fixture.frame, 2, xrt_map_backing_create(&fixture.types, NULL, NULL, 0, &slot_out)));
     XrtManagedHeader *original = NULL, *replacement = NULL, *wrong_family = NULL, *instance = NULL;
     OK(xrt_managed_slot_borrow(fixture.frame, 0, &original));
@@ -1557,7 +1628,7 @@ static void string_map_constructor_tuple(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
     const size_t owner_offset = offsetof(OptionalMap, owner);
-    XrtValuePlan *map = reference(&fixture, XRT_VALUE_MAP_STRING_STRING);
+    XrtValuePlan *map = text_map(&fixture, reference(&fixture, XRT_VALUE_STRING));
     XrtValuePlan *optional = new_plan(&fixture, (XrtValuePlanSpec){
         .kind=XRT_VALUE_NULLABLE,.size=sizeof(OptionalMap),.alignment=alignof(OptionalMap),
         .owned_offsets=&owner_offset,.owned_count=1,
@@ -1567,8 +1638,8 @@ static void string_map_constructor_tuple(void) {
         .kind=XRT_VALUE_TUPLE,.size=sizeof(OptionalMap),.alignment=alignof(OptionalMap),
         .owned_offsets=&owner_offset,.owned_count=1,.fields=&field,.field_count=1});
     XrtManagedOps *ops = NULL;
-    OK(xrt_map_string_value_ops(fixture.billing, &ops));
-    OK(SLOT_INTO(fixture.frame, 0, xrt_map_string_create(ops, NULL, NULL, 0, &slot_out)));
+    OK(xrt_hash_ops_bind(fixture.billing, map, &ops));
+    empty_map_into(&fixture, 0, ops);
     OK(SLOT_INTO(fixture.frame, 1, xrt_map_backing_create(&fixture.types, NULL, NULL, 0, &slot_out)));
     OptionalMap actual = {.tag=1}, wrong = {.tag=1}, empty = {0}, copied = {0};
     OK(xrt_managed_slot_borrow(fixture.frame, 0, &actual.owner));
@@ -1579,7 +1650,7 @@ static void string_map_constructor_tuple(void) {
     OK(xrt_value_copy_empty(tuple, &actual, &copied));
     CHECK(copied.tag == 1 && copied.owner == actual.owner);
     OK(xrt_managed_slot_drop(fixture.frame, 0));
-    CHECK(xrt_map_string_value_matches(copied.owner) && xr_signed_rc_read(&copied.owner->references) == 1);
+    CHECK(xrt_hash_matches(copied.owner, map) && xr_signed_rc_read(&copied.owner->references) == 1);
     xrt_value_drop(tuple, &copied);
     xrt_managed_ops_drop(ops);
     xrt_value_plan_drop(tuple);
@@ -1610,7 +1681,7 @@ int main(int argc, char **argv) {
     record_with_string_array_enum();
     record_with_callback_enum();
     tls_context_image();
-    json_scalar_image(); enum_array_image(); nested_array_aggregate_fields();
+    json_scalar_image(); map_image_display(); enum_array_image(); nested_array_aggregate_fields();
     record_array_replacement_preserves_owners();
     payloadless_array_replacement();
     nested_matrix_keeps_exact_backing(XRT_VALUE_ARRAY_U8);

@@ -18,8 +18,8 @@
 #include "xlir_types.h"
 
 /* A Set takes the operations that name no value: SET adds its key, KEYS lists
- * its elements and KEY_AT reads one. NEW takes nothing, or the keys and for a
- * Map the values as Arrays. */
+ * its elements and KEY_AT reads one. NEW makes an empty table, and only the
+ * builtin Map takes pairs there; a literal has an instruction of its own. */
 typedef enum XrLirMapOperation {
     XR_LIR_MAP_OP_NEW = 1024,
     XR_LIR_MAP_OP_LEN,

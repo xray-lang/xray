@@ -8,15 +8,17 @@ typedef struct NativeHashType {
 static XrtManagedStatus native_hash_resolve(void *context, XrtManagedOps **ops) {
     const NativeHashType *address = context;
     XrtValueRoot *owner = xrt_value_root_active();
-    struct XrtNativeValues *values = owner ? owner->managed : NULL;
-    XRT_PROVEN(values && address->image, "a Map or Set type resolves inside a prepared execution");
+    XRT_PROVEN(owner && address->image, "a Map or Set type resolves inside an execution");
+    struct XrtNativeValues *values = NULL;
+    /* A function without a frame can be the first to need the values. */
+    XrtManagedStatus status = native_values_prepare_root(owner, &values);
+    if (status != XRT_MANAGED_OK) return status;
     if (values->state && values->state_image == address->image)
         return xrt_module_state_hash(values->state, address->type, ops);
     const XrtValueImagePlans *plans = NULL;
     XrtManagedLease code = {0};
     NativeEnvironmentImage *ready =
         find_environment_image(atomic_load_explicit(&values->images, memory_order_acquire), address->image, code);
-    XrtManagedStatus status = XRT_MANAGED_OK;
     if (ready) plans = ready->plans;
     else status = native_image_plans(values, address->image, code, &plans);
     return status == XRT_MANAGED_OK ? xrt_value_image_hash(plans, address->type, ops) : status;

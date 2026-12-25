@@ -12,6 +12,7 @@
 #include "runtime/native/xnative_channel.h"
 #include "runtime/native/xnative_capture_backing.h"
 #include "runtime/native/xnative_array_ops.h"
+#include "runtime/native/xnative_hash_table.h"
 #include "runtime/native/xnative_map_backing.h"
 #include "xray_native_values.h"
 #include "xray_native_function.h"
@@ -778,14 +779,15 @@ static XrtManagedStatus class_into(XrtManagedFrame *frame, size_t slot, XrtManag
     return status;
 }
 static void string_map_state(bool record) {
-    enum { STRING_MAP = 1, RECORD };
+    enum { TEXT = 1, STRING_MAP, RECORD };
     const size_t leaf = 0;
     const XrtValueImageType rows[] = {
-        {.kind=XRT_VALUE_MAP_STRING_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_MAP,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.element=TEXT,.key=TEXT},
         {.kind=XRT_VALUE_RECORD,.size=sizeof(void *),.alignment=alignof(void *),.owned_count=1,.field_count=1},
     };
     const XrtValueImageSlot field = {STRING_MAP,0,0,0,5};
-    const XrtValueImage values = {.types=rows,.type_count=2,.slots=&field,.slot_count=1,
+    const XrtValueImage values = {.types=rows,.type_count=RECORD,.slots=&field,.slot_count=1,
         .owned_offsets=&leaf,.owned_count=1,.names="words",.name_bytes=5};
     const XrtModuleSpec module = {0};
     const XrtModuleSlotSpec slot = {0,record ? RECORD : STRING_MAP,0,0,sizeof(void *),alignof(void *)};
@@ -799,10 +801,11 @@ static void string_map_state(bool record) {
 
     XrtManagedRoot *root = NULL; XrtManagedFrame *frame = NULL;
     OK(xrt_managed_root_new(billing,&root)); OK(xrt_managed_frame_enter(root,2,&frame));
-    XrtBackingTypes backings = {0}; XrtManagedOps *strings = NULL;
-    OK(xrt_backing_types_init(billing,&backings));
-    OK(xrt_map_string_value_ops(billing,&strings));
-    OK(SLOT_INTO(frame,0,xrt_map_string_create(strings,NULL,NULL,0,&slot_out)));
+    XrtManagedOps *strings = NULL;
+    OK(xrt_module_layout_hash(layout,STRING_MAP,&strings));
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(SLOT_INTO(frame,0,xrt_hash_literal_create(strings,&empty,NULL,&duplicate,&slot_out)));
     XrtManagedHeader *right = borrow(frame,0);
     OK(xrt_module_begin(state,0));
     XrtModuleRef *reference = NULL;
@@ -811,9 +814,8 @@ static void string_map_state(bool record) {
     OK(xrt_managed_root_destroy(&root));
     XrtManagedHeader *copied = NULL;
     OK(xrt_module_copy(reference,&copied));
-    CHECK(copied == right && xrt_map_string_value_matches(copied));
+    CHECK(copied == right && xrt_hash_type(copied) == xrt_hash_ops_type(strings));
     xrt_managed_drop(copied);
-    xrt_managed_ops_drop(strings); xrt_backing_types_drop(&backings);
     xrt_module_state_drop(&state); xrt_module_layout_drop(&layout); xrt_billing_owner_drop(billing);
     CHECK(!audit.leases && !audit.blocks && !audit.bytes);
 }

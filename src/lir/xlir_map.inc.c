@@ -13,7 +13,7 @@
  *   own from its key and its value.
  */
 /* The largest number of parameters, and the rows one Map or Set type can add:
- * each operation once and the second form of NEW. */
+ * each operation once. */
 enum { LIR_HASH_PARAMETERS = 3, LIR_HASH_TYPE_ROWS = XR_LIR_MAP_OP_VALUE_AT - XR_LIR_MAP_OP_NEW + 1 };
 typedef struct LirMapSignature {
     XrLirMapOperation operation;
@@ -49,7 +49,7 @@ static XrLirType lir_find_nullable(const XrLirModule *m, XrLirType value, XrLirT
 }
 /* The signature of an operation on a Map or Set that has no builtin number.
  * RECEIVER is the value for a read, a reference to it for a change and the
- * result for NEW. PAIR selects the form of NEW that takes Arrays. */
+ * result for NEW. */
 static bool lir_hash_signature(const XrLirModule *m, XrLirMapOperation operation, XrLirType receiver,
     LirMapSignature *output) {
     const bool change = operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR;

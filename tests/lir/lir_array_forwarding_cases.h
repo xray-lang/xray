@@ -134,8 +134,8 @@ static void array_forwarding_preparation(void) {
         for (unsigned mode=0;mode<sizeof(expected)/sizeof(*expected);++mode)
             array_forwarding_case(elements[t],(enum ArrayForwardMode)mode,expected[mode]);
     for (size_t t=0;t<sizeof(elements)/sizeof(*elements);++t) array_stationary_edge(elements[t]);
-    CHECK(!xr_lir_identity_free_owner(XR_LIR_ARRAY,XR_LIR_I32) && !xr_lir_identity_free_owner(XR_LIR_SET_I64,0) &&
-        !xr_lir_identity_free_owner(XR_LIR_MAP_STRING_STRING,0) && !xr_lir_identity_free_owner(XR_LIR_I64,0) &&
+    CHECK(!xr_lir_identity_free_owner(XR_LIR_ARRAY,XR_LIR_I32) && !xr_lir_identity_free_owner(XR_LIR_TYPE_COUNT,0) &&
+        !xr_lir_identity_free_owner(XR_LIR_STATE,0) && !xr_lir_identity_free_owner(XR_LIR_I64,0) &&
         !xr_lir_identity_free_cell(XR_LIR_STRING_CELL,0) && !xr_lir_identity_free_cell(XR_LIR_ARRAY_CELL,XR_LIR_I32) &&
         xr_lir_identity_free_cell(XR_LIR_ARRAY_CELL,XR_LIR_STRING) && xr_lir_identity_free_cell(XR_LIR_MAP_STRING_I64_CELL,0));
 }

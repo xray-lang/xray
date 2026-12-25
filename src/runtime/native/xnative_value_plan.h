@@ -261,16 +261,13 @@ static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape
     if (children[0].kind == XRT_VALUE_I64)
         return children[1].kind == XRT_VALUE_ARRAY_F64 && !children[1].element;
     if (children[0].kind != XRT_VALUE_STRING) return false;
-    if (xrt_value_kind_is_scalar_map(children[1].kind) || xrt_value_json_scalar_array_kind(children[1].kind))
+    if (children[1].kind == XRT_VALUE_MAP_STRING_I64 || xrt_value_json_scalar_array_kind(children[1].kind))
         return !children[1].element;
     if (children[1].kind == XRT_VALUE_MAP) return true;
-    if (children[1].kind == XRT_VALUE_MAP_STRING_RECORD)
-        return xrt_value_plan_fixed_record(children[1].element, &item);
-    if (children[1].kind != XRT_VALUE_ARRAY_INLINE && children[1].kind != XRT_VALUE_MAP_STRING_JSON_SCALAR)
-        return false;
+    if (children[1].kind != XRT_VALUE_ARRAY_INLINE) return false;
     if (xrt_value_plan_view(children[1].element, &item) != XRT_MANAGED_OK) return false;
     return (item.json_scalar && item.sum.variant_count == XR_XIR_JSON_ARM_COUNT) ||
-        (children[1].kind == XRT_VALUE_ARRAY_INLINE && xrt_value_plan_nested_array_element(&item));
+        xrt_value_plan_nested_array_element(&item);
 }
 
 static inline bool xrt_value_array_sum_field(XrtValueKind kind) {

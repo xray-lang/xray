@@ -24,6 +24,7 @@ static void c_value_ref_instruction(LirC *c, const XrLirInstructionView *v, uint
         c_inline_ref_instruction(c, v, source);
         return;
     }
+    if (c_carried(c, v)) return;
     const XrLirHomeBinding *home = &c->homes->bindings[binding];
     if (v->op == XR_LIR_VALUE_REF_STATE) {
         if (home->kind != XR_LIR_HOME_BINDING_STATE_BORROW || home->source != v->operands[0]) {
@@ -224,6 +225,16 @@ static void c_record_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         return;
     }
     if (v->op == XR_LIR_VALUE_DROP && c_carried(c, v)) return;
+    /* A Map or Set is one owner, like a Map<string, i64>. */
+    if (v->op == XR_LIR_VALUE_RETAIN && xr_lir_hash_type(c->request->module, v->type)) {
+        c_values_ensure(c, source);
+        c_collection_retain(c, v, source);
+        return;
+    }
+    if (v->op == XR_LIR_VALUE_DROP && xr_lir_hash_type(c->request->module, c_value_type(c, v->operands[0]))) {
+        c_frame_owner_clear(c, "    ", c->homes->values[v->operands[0]].first_owner);
+        return;
+    }
     uint32_t destination = v->op == XR_LIR_VALUE_DROP ? v->operands[0] : v->result;
     const XrLirValueHome *result_home = c->homes ? &c->homes->values[destination] : NULL;
     bool dynamic = result_home && result_home->value_home;

@@ -305,8 +305,12 @@ static void array_copies(XrLirType element) {
 
 /* Only identity-free owners share references: a String-keyed integer Map
  * copy is elided, while a Map of Strings, outside the predicate, keeps its own. */
-static void map_copies(XrLirType type, bool shared) {
+static void map_copies(XrLirType value, bool shared) {
     XrLirModule *m = NULL; OK(xr_lir_module_create(NULL, &m));
+    XrLirType type = XR_LIR_MAP_STRING_I64;
+    if (value != XR_LIR_I64) OK(xr_lir_map_type(m, XR_LIR_STRING, value, XR_LIR_TYPE_INVALID, &type));
+    const XrLirOp retain = value == XR_LIR_I64 ? XR_LIR_MAP_RETAIN : XR_LIR_VALUE_RETAIN;
+    const XrLirOp release = value == XR_LIR_I64 ? XR_LIR_MAP_DROP : XR_LIR_VALUE_DROP;
     OK(xr_lir_map_catalog_install(m, false, false, false, false, false));
     XrLirFunction f = test_function(m, "map_copies", NULL, 0, XR_LIR_I64);
     XrLirBlock b = entry_block(m, f);
@@ -315,16 +319,16 @@ static void map_copies(XrLirType type, bool shared) {
     OK(xr_lir_map_operation(m, XR_LIR_MAP_OP_LEN, type, &length));
     XrLirValue map = {0}, count_value = {0};
     OK(xr_lir_emit_value(m, b, &(XrLirInstruction){.op = XR_LIR_MAP_LITERAL_NEW, .type = type, .bits = ordinal}, &map));
-    XrLirValue copy = emit(m, b, XR_LIR_MAP_RETAIN, type, &map, 1);
+    XrLirValue copy = emit(m, b, retain, type, &map, 1);
     OK(xr_lir_emit_value(m, b, &(XrLirInstruction){.op = XR_LIR_CALL_INTRINSIC, .type = XR_LIR_I64,
         .intrinsic = length, .operands = &copy, .operand_count = 1}, &count_value));
-    emit(m, b, XR_LIR_MAP_DROP, XR_LIR_UNIT, &copy, 1);
-    emit(m, b, XR_LIR_MAP_DROP, XR_LIR_UNIT, &map, 1);
+    emit(m, b, release, XR_LIR_UNIT, &copy, 1);
+    emit(m, b, release, XR_LIR_UNIT, &map, 1);
     test_return(m, b, count_value);
     OK(xr_lir_module_finish(m, NULL));
     XrLirModule *elided = NULL; OK(xr_lir_owner_elide(m, &elided));
-    CHECK(count(elided, 0, XR_LIR_MAP_RETAIN) == (shared ? 0u : 1u) &&
-        count(elided, 0, XR_LIR_MAP_DROP) == (shared ? 1u : 2u));
+    CHECK(count(elided, 0, retain) == (shared ? 0u : 1u) &&
+        count(elided, 0, release) == (shared ? 1u : 2u));
     xr_lir_module_destroy(elided); xr_lir_module_destroy(m);
 }
 
@@ -334,7 +338,7 @@ int main(void) {
     rejected_arguments();
     array_copies(XR_LIR_I64);
     array_copies(XR_LIR_STRING);
-    map_copies(XR_LIR_MAP_STRING_I64, true);
-    map_copies(XR_LIR_MAP_STRING_STRING, false);
+    map_copies(XR_LIR_I64, true);
+    map_copies(XR_LIR_STRING, false);
     return 0;
 }

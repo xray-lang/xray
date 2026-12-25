@@ -668,15 +668,14 @@ int main(void) {
 
 def _map_literal_cases(args, root, results):
     for case, expected in [('map-literal', b'42'), ('map-literal-empty', b'0'),
-                           ('map-literal-duplicate', None), ('map-bool-vectors', b'2'), ('map-f64-vectors', b'2')]:
+                           ('map-literal-duplicate', None), ('map-bool-values', b'2'), ('map-f64-values', b'2')]:
         for mode in ('before', 'after'):
             work = root / (case + '-' + mode)
             work.mkdir()
             generated = work / 'generated.c'
             producer = run([args.driver, case, mode, generated], work)
             text = generated.read_text(encoding='ascii')
-            publisher = {'map-bool-vectors': 'xrt_native_map_bool_from_arrays',
-                         'map-f64-vectors': 'xrt_native_map_f64_from_arrays'}.get(case, 'xrt_native_map_literal_create')
+            publisher = 'xrt_native_hash_literal_create' if case.endswith('-values') else 'xrt_native_map_literal_create'
             assert publisher + '(' in text and 'xrt_map_string_i64_literal(' not in text
             assert not re.search(r'\(\s*\{', text)
             (work / 'gateway.c').write_text('#include "generated.c"\n', encoding='ascii')

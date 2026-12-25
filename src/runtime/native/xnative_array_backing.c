@@ -340,7 +340,8 @@ static bool array_inline_collection_row_valid(const XrtValuePlan *type, const Xr
     if (shape->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(owner, shape->element);
     return xrt_value_kind_is_hash(shape->kind) ? xrt_hash_matches(owner, type) :
-        xrt_backing_collection_matches(owner, shape->kind);
+        shape->kind == XRT_VALUE_MAP_STRING_I64 ? xrt_map_backing_matches(owner) :
+        xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(shape->kind));
 }
 
 static bool array_inline_collection_row(const XrtValuePlanSpec *shape) {

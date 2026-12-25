@@ -112,7 +112,8 @@ add_executable(test_native_value_plan test_value_plan.c
     "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_array_backing.c"
     "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_channel.c"
     "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_value_plan.c"
-    "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_value_image.c")
+    "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_value_image.c"
+    "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_value_format.c")
 target_include_directories(test_native_value_plan PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
 set_target_properties(test_native_value_plan PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(MSVC)
@@ -239,8 +240,7 @@ add_executable(test_native_backing test_backing.c
     "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_value_plan.c"
     "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_array_ops.c"
     "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_map_backing.c"
-    "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_hash_table.c"
-    "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_set_backing.c")
+    "${PROJECT_SOURCE_DIR}/src/runtime/native/xnative_hash_table.c")
 target_include_directories(test_native_backing PRIVATE "${PROJECT_SOURCE_DIR}/src" "${PROJECT_SOURCE_DIR}/include")
 set_target_properties(test_native_backing PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 if(MSVC)
@@ -635,7 +635,7 @@ if(XR_XIR_PARANOID)
             "${CMAKE_CURRENT_SOURCE_DIR}/check_proven_rejections.py" "$<TARGET_FILE:${target}>" ${count})
         set_tests_properties(${target}_proof_rejections PROPERTIES LABELS "unit;native-runtime;ownership" TIMEOUT 60)
     endfunction()
-    xray_proven_rejections(test_native_backing 20)
+    xray_proven_rejections(test_native_backing 19)
     xray_proven_rejections(test_native_class_identity 7)
     xray_proven_rejections(test_native_capture_backing 4)
     xray_proven_rejections(test_native_value_plan 11)

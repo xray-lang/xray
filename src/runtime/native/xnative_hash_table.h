@@ -25,8 +25,9 @@ XR_FUNC XrtManagedStatus xrt_hash_ops_bind(XrtBillingOwner *, const XrtValuePlan
 /* The plan of the Map or Set type, or NULL when the object is neither. */
 XR_FUNC const XrtValuePlan *xrt_hash_type(const XrtManagedHeader *);
 XR_FUNC const XrtValuePlan *xrt_hash_ops_type(const XrtManagedOps *);
-/* Two images describe one type with separate plans, so a type matches by its
- * kind, its key and its element. */
+/* Whether both plans describe one Map or Set type. Two images have plans of
+ * their own for a String or a number, and those match by kind. Any other key
+ * or value is the type of one image and matches by its plan alone. */
 XR_FUNC bool xrt_hash_types_match(const XrtValuePlan *, const XrtValuePlan *);
 XR_FUNC bool xrt_hash_matches(const XrtManagedHeader *, const XrtValuePlan *type);
 

@@ -24,6 +24,7 @@ typedef struct StateFixture {
     XrLirFunction function;
     XrLirBlock entry;
     XrLirValue state, reference;
+    XrLirType map;
 } StateFixture;
 
 static StateFixture state_fixture(bool mutable, bool json_payload, bool json_catalog) {
@@ -33,7 +34,8 @@ static StateFixture state_fixture(bool mutable, bool json_payload, bool json_cat
     if (json_catalog) {
         XrLirType scalar;
         OK(xr_lir_internal_json_scalar_type(f.module,&scalar));
-        OK(xr_lir_json_map_type(f.module,scalar,&map));
+        OK(xr_lir_map_type(f.module,XR_LIR_STRING,scalar,XR_LIR_TYPE_INVALID,&map));
+        f.map = map;
         OK(xr_lir_map_catalog_install(f.module,false,false,false,false,false));
     }
     XrLirStateModule modules[] = {{0, 0}, {0, 1}};
@@ -119,15 +121,18 @@ static void state_rejections(void) {
     xr_lir_module_destroy(f.module);
 }
 
+/* A Map is changed through a reference to its slot, which exists only for a
+ * mutable slot of that Map type. */
 static void state_json_map_rejections(void) {
     for (unsigned scenario = 0; scenario < 2; ++scenario) {
         bool json_payload = scenario == 0;
         StateFixture f = state_fixture(!json_payload,json_payload,true);
-        uint32_t id;
-        OK(xr_lir_map_operation(f.module,XR_LIR_MAP_OP_CLEAR,XR_LIR_STATE_REF,&id));
-        XrLirInstruction clear = {.op=XR_LIR_CALL_INTRINSIC,.type=XR_LIR_UNIT,.intrinsic=id,
+        XrLirType reference;
+        XrLirValue borrowed = {0};
+        OK(xr_lir_value_ref_type(f.module,f.map,&reference));
+        XrLirInstruction borrow = {.op=XR_LIR_VALUE_REF_STATE,.type=reference,
             .operands=&f.reference,.operand_count=1};
-        CHECK(xr_lir_emit_effect(f.module,f.entry,&clear) == XR_LIR_VERIFY_ERROR);
+        CHECK(xr_lir_emit_value(f.module,f.entry,&borrow,&borrowed) == XR_LIR_VERIFY_ERROR && !borrowed.id);
         xr_lir_module_destroy(f.module);
     }
 }

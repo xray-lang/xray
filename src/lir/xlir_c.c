@@ -224,6 +224,7 @@ static bool c_values_owned_type(LirC *, XrLirType);
 static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_collection_binding_copy(LirC *, uint32_t, uint32_t, uint32_t);
 static bool c_carried(LirC *, const XrLirInstructionView *);
+static const XrtValuePlanSpec *c_sum_spec(LirC *, uint32_t);
 static bool c_given(LirC *, const XrLirInstructionView *);
 static bool c_binding_forward_begin(LirC *, const XrLirInstructionView *);
 static bool c_binding_forward_drop(LirC *, const XrLirInstructionView *);

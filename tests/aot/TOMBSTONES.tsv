@@ -23,10 +23,8 @@ basic/byte_slice_common_prefix_safe	stale-source	E0380: a value of this type has
 basic/byte_slice_fill_owner	stale-source	E0380: a value of this type has no such member: `fill`
 basic/byte_slice_get_unchecked	stale-source	E0380: a value of this type has no such member: `get`
 basic/byte_slice_mutation_owner	stale-source	E0353: only a MutSlice can be written through an index
-basic/class_set_fields	compiler-gap	record field has no canonical physical carrier is not supported by LIR lowering yet
 basic/class_set_u8_fields	stale-source	this form of method declaration is not supported
 basic/class_string_fields	stale-source	super.method() is not supported yet
-basic/collection_methods	compiler-gap	error-capable CALL without INVOKE is not supported by LIR lowering yet
 basic/comptime_block_struct_value	stale-source	E0352: this value has another type than this place needs
 basic/constructor_super_ref_out_call_plan	stale-source	this form of constructor parameter is not supported
 basic/defer_block_scope	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `BlockErr`)
@@ -45,12 +43,6 @@ basic/interface_ref_out_call_plan	stale-source	this form of interface method par
 basic/interface_single_implementor_direct	stale-source	an interface cannot be the type of a value yet; use it as a constraint
 basic/interface_type_switch_direct	stale-source	an interface cannot be the type of a value yet; use it as a constraint
 basic/is_native_class	stale-source	E0351: there is no type with this name here: `BigInt`
-basic/map_bool_key_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
-basic/map_bool_value_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
-basic/map_float_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
-basic/map_i64_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
-basic/map_set_readonly_static_table	compiler-gap	module slot payload type is not supported by LIR lowering yet
-basic/map_subwidth_typed_storage	compiler-gap	module slot payload type is not supported by LIR lowering yet
 basic/net_udp_multicast_bind	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `net.NetError`)
 basic/numeric_neg_owner	stale-source	E0355: this integer method does not take these arguments
 basic/pod_slice_owner	stale-source	E0380: a value of this type has no such member: `copyFrom`
@@ -59,12 +51,8 @@ basic/pod_slice_view_owner_alignment	stale-source	E0380: a value of this type ha
 basic/range_owner	compiler-gap	INDEX_CHECK is not supported by LIR lowering yet
 basic/script_info	stale-source	E0351: there is no value with this name here: `__file__`
 basic/span_static_surface	stale-source	E0323: `for` cannot go through a value of this type
-basic/string_content_equality	compiler-gap	module slot payload type is not supported by LIR lowering yet
 basic/string_utf8_conversion	stale-source	E0351: there is no type with this name here: `StringSliceError`
 basic/try_catch	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `AppErr`)
-basic/typed_array_float32	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
-basic/typed_array_float_branch_fill	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
-basic/typed_array_subwidths	compiler-gap	ARRAY_NEW is not supported by LIR lowering yet
 coro/await_all_any	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/await_all_into_reuse	stale-source	E0364: `await` takes one Task
 coro/await_all_into_top_level	stale-source	E0364: `await` takes one Task
@@ -84,7 +72,6 @@ coro/dynamic_channel_send	stale-source	Channel constructs a pair; declare a Send
 coro/fire_and_forget_result_group	compiler-gap	`go` cannot start a function that uses module variables only the main program may use
 coro/go_sync_function	stale-source	go takes a direct call of a function
 coro/lazy_string_boundary	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-coro/map_arg_isolation	compiler-gap	module slot payload type is not supported by LIR lowering yet
 coro/mixed_function_value_dispatch	compiler-gap	yield requires a direct non-generator activation
 coro/rendezvous_channel	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/returned_suspendable_closure	compiler-gap	yield requires a direct non-generator activation

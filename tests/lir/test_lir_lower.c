@@ -325,7 +325,7 @@ static void floating_conversion_source(void) {
 
 static void unsupported(void) {
     rejected(
-        "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n", "SET_NEW");
+        "fn answer()->i64{const values=1..4\nreturn values[0]}\nprint(answer())\n", "INDEX_CHECK");
     rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
              "fn tie(){const own=Own(fn()->i64{return 0})\nown.run=fn()->i64{return own.n}}\ntie()\n",
              "proven acyclic allocation layout");

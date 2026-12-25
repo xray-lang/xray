@@ -244,14 +244,14 @@ static void malformed_checked_inputs(void) {
 
 static void diagnostic_copy_failure(void) {
     SourceFixture fixture = source_fixture(
-        "fn answer()->i64{const values=Set<f64>()\nreturn len(values)}\nprint(answer())\n");
+        "fn answer()->i64{const values=1..4\nreturn values[0]}\nprint(answer())\n");
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     attempts = 0;
     fail_at = SIZE_MAX;
     CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED);
-    CHECK(strstr(failure.diagnostic.message,"SET_NEW"));
+    CHECK(strstr(failure.diagnostic.message,"INDEX_CHECK"));
     CHECK(!output.module && failure.owned_path && failure.diagnostic.source.path == failure.owned_path);
     CHECK(attempts > 0);
     size_t path_point = attempts - 1;

@@ -767,8 +767,8 @@ int main(int argc, char **argv) {
         map_literal_metadata();
         map_literal_operand_boundaries();
         for(unsigned mode=0;mode<4;++mode)for(unsigned rewrite=0;rewrite<2;++rewrite)map_literal_products(mode,rewrite!=0,NULL);
-        map_vector_products(false,false,NULL); map_vector_products(false,true,NULL);
-        map_vector_products(true,false,NULL); map_vector_products(true,true,NULL);
+        map_value_products(false,false,NULL); map_value_products(false,true,NULL);
+        map_value_products(true,false,NULL); map_value_products(true,true,NULL);
         f64_owned_programs(); reject_float_operations(); native_negation();
         f32_arithmetic(false, NULL); f32_arithmetic(true, NULL);
         integer_float_conversions(false, NULL); integer_float_conversions(true, NULL);
@@ -795,9 +795,9 @@ int main(int argc, char **argv) {
         if (!strcmp(argv[2], "after")) m = sccp_and_retire(m);
         emit_c(m, argv[3]); return 0;
     }
-    if (!strcmp(argv[1],"map-bool-vectors") || !strcmp(argv[1],"map-f64-vectors")) {
+    if (!strcmp(argv[1],"map-bool-values") || !strcmp(argv[1],"map-f64-values")) {
         CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
-        map_vector_products(!strcmp(argv[1],"map-f64-vectors"),!strcmp(argv[2],"after"),argv[3]); return 0;
+        map_value_products(!strcmp(argv[1],"map-f64-values"),!strcmp(argv[2],"after"),argv[3]); return 0;
     }
     if(!strcmp(argv[1],"map-literal") || !strcmp(argv[1],"map-literal-duplicate") || !strcmp(argv[1],"map-literal-empty")) {
         CHECK(!strcmp(argv[2],"before") || !strcmp(argv[2],"after"));
