@@ -205,7 +205,7 @@ static XrXirStatus query_call_signature(SourceQueryCopy *copy,const XrXirSourceC
     }
     bool rest=!native&&(callee->flags&XR_XIR_SOURCE_DECL_REST);
     if(!native&&!!signature->parameter_flags!=rest)return XR_XIR_BAD_STRUCTURE;
-    if(rest&&(!signature->parameter_count||signature->receiver_count||callee->native_identity||
+    if(rest&&(signature->parameter_count<=signature->receiver_count||callee->native_identity||
         !xr_xir_type_is_array(view->types,signature->parameters[signature->parameter_count-1].type)))return XR_XIR_BAD_TYPE;
     if(signature->owner_type.known) {
         if(!callee->parent||callee->parent>view->declaration_count||view->declarations[callee->parent-1].kind!=XR_XIR_SOURCE_TYPE||

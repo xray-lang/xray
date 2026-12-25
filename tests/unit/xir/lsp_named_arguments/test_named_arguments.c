@@ -65,6 +65,19 @@ static void receiver(XlspSourceWorkspace *workspace,const char *uri,const char *
     signature(workspace,uri,text,"other:4",0,label);
     XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
 }
+static void rest_method(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
+    const char *label="fn Total.add(head: i64, ...tail: i64) -> i64";
+    signature(workspace,uri,text,"5,6",0,label);
+    signature(workspace,uri,text,"6,7",1,label);
+    signature(workspace,uri,text,"head:8",0,label);
+    signature(workspace,uri,text,"3,4",0,"fn Total.count(...all: i64) -> i64");
+    signature(workspace,uri,text,"1,2)",1,"fn free(head: i64, ...tail: i64) -> i64");
+    XrJsonValue *out=hints(workspace,uri,text);
+    const char *expected[]={"head:","tail:","all:","head:","tail:"};
+    CHECK(xjson_array_len(out)==5);
+    for(int i=0;i<5;++i)CHECK(strcmp(xjson_get_string(xjson_array_get(out,i),"label"),expected[i])==0);
+    xjson_free(out);
+}
 static void reference(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
     const char *label="fn tweak(value: ref i64, delta: i64) -> ()";
     signature(workspace,uri,text,"delta:2",1,label);
@@ -189,6 +202,11 @@ int main(int argc,char **argv) {
     run_case(argv[1],
         "struct Box {\nvalue:i64\nadd(other:i64,extra:i64=0)->i64{return this.value+other+extra}\n}\n"
         "var box=Box{value:1}\nvar result=box.add(extra:8,other:4)\n",receiver);
+    run_case(argv[1],
+        "class Total {\nbase:i64=1\nadd(head:i64,...tail:i64)->i64{return this.base+head}\n"
+        "static count(...all:i64)->i64{return 1}\n}\n"
+        "const total=Total()\nvar a=total.add(5,6,7)\nvar b=total.add(head:8)\nvar c=Total.count(3,4)\n"
+        "fn free(head:i64,...tail:i64)->i64{return head}\nvar d=free(0,1,2)\n",rest_method);
     run_case(argv[1],
         "fn tweak(value:ref i64,delta:i64){value+=delta}\nvar x=1\ntweak(delta:2,value:ref x)\n",reference);
     run_case(argv[1],

@@ -1,0 +1,7 @@
+class Total {
+    count: i64
+
+    init(...values: i64) {
+        this.count = len(values)
+    }
+}

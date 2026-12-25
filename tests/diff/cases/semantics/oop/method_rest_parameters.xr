@@ -1,0 +1,171 @@
+// A method collects the arguments that are left into its last parameter.
+var trace = ""
+
+fn mark(n: i64) -> i64 {
+    trace += string(n)
+    return n
+}
+
+fn tail() -> Array<i64> {
+    trace += "t"
+    return [7, 8]
+}
+
+fn total(...values: i64) -> i64 {
+    var sum = 0
+    for (value in values) { sum += value }
+    return sum
+}
+
+final class Counter {
+    base: i64
+
+    init(base: i64) {
+        this.base = base
+    }
+
+    add(...values: i64) -> i64 { return this.base + total(...values) }
+    scaled(factor: i64, extra: i64 = 100, ...values: i64) -> i64 {
+        return this.base + factor * total(...values) + extra
+    }
+    keep(...values: i64) { this.base = this.add(...values) }
+    joined<T>(separator: string, ...values: T) -> i64 { return len(separator) + len(values) }
+    static of(...values: i64) -> Counter { return Counter(total(...values)) }
+    static count<T>(...values: T) -> i64 { return len(values) }
+}
+
+struct Point {
+    x: i64
+
+    moved(...others: Point) -> Point {
+        var sum = this.x
+        for (other in others) { sum += other.x }
+        return Point{ x: sum }
+    }
+}
+
+enum Level {
+    Low,
+    High,
+
+
+    among(...others: Level) -> bool {
+        for (other in others) { if (other == this) { return true } }
+        return false
+    }
+}
+
+class Bag<T> {
+    items: Array<T>
+
+    init(items: move Array<T>) {
+        this.items = items
+    }
+
+    including(...more: T) -> Bag<T> {
+        var all = this.items
+        for (item in more) { all.push(item) }
+        return Bag<T>(all)
+    }
+}
+
+class Shape {
+    name: string
+
+    init(name: string) {
+        this.name = name
+    }
+
+    describe(...sizes: i64) -> string { return this.name + ":" + string(len(sizes)) }
+}
+
+class Square extends Shape {
+    init() {
+        super("square")
+    }
+
+    override describe(...sizes: i64) -> string { return "square " + string(total(...sizes)) }
+}
+
+class Labels {
+    all(...parts: string) -> string { return this.own("x", ...parts) }
+    private own(...parts: string) -> string {
+        var text = string(len(parts))
+        for (part in parts) { text += part }
+        return text
+    }
+}
+
+struct Stack {
+    items: Array<i64>
+
+    ref pushAll(...values: i64) {
+        for (value in values) { this.items.push(value) }
+    }
+    static make(first: i64 = 7, ...others: i64) -> Stack { return Stack{ items: [first, ...others] } }
+}
+
+fn maybe(present: bool) -> Labels? { return present ? Labels() : null }
+
+fn late(labels: Labels) {
+    defer { print(labels.all("late", "call")) }
+    print("body")
+}
+
+fn show(shape: Shape) -> string { return shape.describe(1, 2, ...[3]) }
+
+const counter = Counter(10)
+print(counter.add())
+print(counter.add(1))
+print(counter.add(1, 2, 3))
+print(counter.add(...[1, 2]))
+print(counter.add(1, ...(2, 3), 4, ...[5]))
+print(counter.scaled(2))
+print(counter.scaled(2, 0))
+print(counter.scaled(2, 0, 1, 2))
+print(counter.scaled(2, 0, ...[1, 2, 3]))
+print(counter.scaled(factor: 3))
+print(counter.scaled(extra: 1, factor: 3))
+counter.keep(5, 6)
+print(counter.base)
+print(counter.joined("--", "a", "b"), counter.joined<bool>("-"))
+print(Counter.of(1, 2, 3).base, Counter.of().base)
+print(Counter.count("a", "b"), Counter.count<i64>())
+
+print(counter.add(mark(1), ...(mark(2), mark(3)), mark(4), ...tail()), trace)
+
+const point = Point{ x: 1 }
+print(point.moved().x, point.moved(point, Point{ x: 5 }).x)
+print(Level.Low.among(), Level.Low.among(Level.High, Level.Low))
+print(len(Bag<string>(["a"]).including("b", "c").including().items))
+
+print(show(Shape("plain")), show(Square()), Square().describe())
+
+print(Labels().all(), Labels().all("a", "b"), maybe(true)?.all("o"), maybe(false)?.all("o"))
+var stack = Stack.make()
+stack.pushAll(1, 2, ...[3, 4])
+stack.pushAll()
+print(stack.items, Stack.make(1, 2, 3).items)
+late(Labels())
+
+// A method value keeps the way it is called.
+const add: fn(...i64) -> i64 = counter.add
+print(add(1, 2), add(...[3]), add())
+const scaled: fn(i64, i64, ...i64) -> i64 = counter.scaled
+print(scaled(2, 0, 1, 2))
+const count = Counter.count<i64>
+print(count(4, 5), count(...[1]))
+const describe: fn(...i64) -> string = Square().describe
+print(describe(2, 2))
+
+// The callee owns its values, so the caller keeps its own.
+var given = [1, 2]
+const bag = Bag<i64>([]).including(...given)
+given[0] = 9
+print(bag.items[0], given[0])
+
+// The arguments go to other tasks as well.
+fn work(id: i64) -> i64 { return Counter(id).add(1, 2, ...[3]) }
+const first = go work(1)
+const second = go work(2)
+print(await first, await second)
