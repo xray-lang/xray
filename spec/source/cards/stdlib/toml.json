@@ -1,5 +1,5 @@
 {
   "module": "toml",
-  "summary": "TOML configuration file parsing",
-  "lead": "TOML configuration file parsing. A date or a time is one of RFC 3339 that exists in the calendar; `1979-02-29` is a mistake."
+  "summary": "TOML documents: reading, paths, editing and writing",
+  "lead": "`parse(text)` reads a TOML 1.0 document into a `Value` and throws `TomlError.At` with the problem, the line and the column of the first mistake. `parseReport(text)` does not throw: its `value` holds the accepted statements and its `diagnostics` every mistake. A date or a time is one of RFC 3339 that exists in the calendar; `1979-02-29` is a mistake.\n\nA path names a value inside a document: `doc.read<i64>(\"server\", \"ports\", 1)` gives the value as that type, or null if there is none or it has another type. `require` throws `TomlPathError` instead, and `hasPath` only asks. The types are `bool`, `i64`, `f64`, `string`, `toml.DateTime`, `Array<u8>`, `Array<toml.Value>` and `toml.Value`; another one is a compile error. `write(path, value)` puts a value into a document in a `var`, `remove` takes one out, and `keys()` lists a table.\n\n`toml.value(x)` makes a `Value` from a bool, a number, a string, a `toml.DateTime`, and from arrays and string maps of these. `stringify(value)` writes a table as a document that reads back as the same value, and throws `TomlError` if none does. A module function reads no file: write `toml.parse(io.readFile(path))`."
 }

@@ -551,25 +551,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {
 static const XlspSymbolInfo g_xlsp_stdlib_path_symbols[] = {
     {"separator", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
     {"isSeparator", XLSP_SYM_FUNCTION, "fn(c: rune): bool", "", NULL, 0},
-    {"from", XLSP_SYM_FUNCTION, "fn(raw: string): Path", "", NULL, 0},
     {"splitList", XLSP_SYM_FUNCTION, "fn(text: string): Array<Path>", "", NULL, 0},
     {"joinList", XLSP_SYM_FUNCTION, "fn(paths: Array<Path>): string?", "", NULL, 0},
-    {"hasRoot", XLSP_SYM_FUNCTION, "fn(p: Path): bool", "", NULL, 0},
-    {"isAbsolute", XLSP_SYM_FUNCTION, "fn(p: Path): bool", "", NULL, 0},
-    {"joinAll", XLSP_SYM_FUNCTION, "fn(parts: Array<Path>): Path", "", NULL, 0},
-    {"join", XLSP_SYM_FUNCTION, "fn(...parts: Path): Path", "", NULL, 0},
-    {"dirname", XLSP_SYM_FUNCTION, "fn(p: Path): Path", "", NULL, 0},
-    {"basename", XLSP_SYM_FUNCTION, "fn(p: Path): string", "", NULL, 0},
-    {"extname", XLSP_SYM_FUNCTION, "fn(p: Path): string", "", NULL, 0},
-    {"normalize", XLSP_SYM_FUNCTION, "fn(p: Path): Path", "", NULL, 0},
-    {"relative", XLSP_SYM_FUNCTION, "fn(fromPath: Path, toPath: Path): Path?", "", NULL, 0},
-    {"resolve", XLSP_SYM_FUNCTION, "fn(...parts: Path): Path", "", NULL, 0},
-    {"parse", XLSP_SYM_FUNCTION, "fn(p: Path): PathInfo", "", NULL, 0},
-    {"format", XLSP_SYM_FUNCTION, "fn(info: PathInfo): Path", "", NULL, 0},
     {"Path", XLSP_SYM_CLASS, "type Path", "Class type", NULL, 0},
-    {"PathInfo", XLSP_SYM_CLASS, "type PathInfo", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_PATH_SYMBOL_COUNT 19
+#define GEN_XLSP_STDLIB_PATH_SYMBOL_COUNT 5
 
 // regex module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_regex_symbols[] = {
@@ -655,59 +641,34 @@ static const XlspSymbolInfo g_xlsp_stdlib_time_symbols[] = {
 
 // toml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_toml_symbols[] = {
-    {"parse", XLSP_SYM_FUNCTION, "fn(data: string) throws(TomlError): TomlValue", "", NULL, 0},
-    {"parseReport", XLSP_SYM_FUNCTION, "fn(data: string): TomlParseReport", "", NULL, 0},
-    {"stringify", XLSP_SYM_FUNCTION, "fn(value: TomlValue): string", "", NULL, 0},
-    {"parseFile", XLSP_SYM_FUNCTION, "fn(path: Path) throws(IoError | TomlError): TomlValue", "", NULL, 0},
-    {"writeFile", XLSP_SYM_FUNCTION, "fn(path: Path, value: TomlValue) throws(IoError): ()", "", NULL, 0},
-    {"newTable", XLSP_SYM_FUNCTION, "fn(): TomlTable", "", NULL, 0},
-    {"newArray", XLSP_SYM_FUNCTION, "fn(): TomlArray", "", NULL, 0},
-    {"tableSet", XLSP_SYM_FUNCTION, "fn(table: TomlTable, key: string, value: TomlValue): ()", "", NULL, 0},
-    {"arrayPush", XLSP_SYM_FUNCTION, "fn(array: TomlArray, value: TomlValue): ()", "", NULL, 0},
-    {"boolValue", XLSP_SYM_FUNCTION, "fn(value: bool): TomlValue", "", NULL, 0},
-    {"intValue", XLSP_SYM_FUNCTION, "fn(value: i64): TomlValue", "", NULL, 0},
-    {"floatValue", XLSP_SYM_FUNCTION, "fn(value: f64): TomlValue", "", NULL, 0},
-    {"stringValue", XLSP_SYM_FUNCTION, "fn(value: string): TomlValue", "", NULL, 0},
-    {"dateTimeValue", XLSP_SYM_FUNCTION, "fn(value: string): TomlValue", "", NULL, 0},
-    {"arrayValue", XLSP_SYM_FUNCTION, "fn(value: TomlArray): TomlValue", "", NULL, 0},
-    {"tableValue", XLSP_SYM_FUNCTION, "fn(value: TomlTable): TomlValue", "", NULL, 0},
-    {"get", XLSP_SYM_FUNCTION, "fn(value: TomlValue, key: string): TomlValue?", "", NULL, 0},
-    {"at", XLSP_SYM_FUNCTION, "fn(value: TomlValue, index: i64): TomlValue?", "", NULL, 0},
-    {"length", XLSP_SYM_FUNCTION, "fn(value: TomlValue): i64", "", NULL, 0},
-    {"asBool", XLSP_SYM_FUNCTION, "fn(value: TomlValue): bool?", "", NULL, 0},
-    {"asInt", XLSP_SYM_FUNCTION, "fn(value: TomlValue): i64?", "", NULL, 0},
-    {"asFloat", XLSP_SYM_FUNCTION, "fn(value: TomlValue): f64?", "", NULL, 0},
-    {"asString", XLSP_SYM_FUNCTION, "fn(value: TomlValue): string?", "", NULL, 0},
-    {"asDateTime", XLSP_SYM_FUNCTION, "fn(value: TomlValue): TomlDateTime?", "", NULL, 0},
-    {"isTable", XLSP_SYM_FUNCTION, "fn(value: TomlValue): bool", "", NULL, 0},
-    {"TomlDateTime", XLSP_SYM_CLASS, "type TomlDateTime", "Class type", NULL, 0},
-    {"TomlFloat", XLSP_SYM_CLASS, "type TomlFloat", "Class type", NULL, 0},
-    {"TomlValue", XLSP_SYM_CLASS, "type TomlValue", "Enum type", NULL, 0},
-    {"TomlArray", XLSP_SYM_CLASS, "type TomlArray", "Class type", NULL, 0},
-    {"TomlTable", XLSP_SYM_CLASS, "type TomlTable", "Class type", NULL, 0},
-    {"TomlErrorKind", XLSP_SYM_CLASS, "type TomlErrorKind", "Enum type", NULL, 0},
-    {"TomlDiagnostic", XLSP_SYM_CLASS, "type TomlDiagnostic", "Class type", NULL, 0},
-    {"TomlError", XLSP_SYM_CLASS, "type TomlError", "Enum type", NULL, 0},
-    {"TomlParseReport", XLSP_SYM_CLASS, "type TomlParseReport", "Class type", NULL, 0},
+    {"parse", XLSP_SYM_FUNCTION, "fn(text: string) throws(TomlError): Value", "Read one TOML 1.0 document and raise its first mistake.", NULL, 0},
+    {"parseReport", XLSP_SYM_FUNCTION, "fn(text: string): Report", "Read a document, record each mistake and go on with the next", NULL, 0},
+    {"stringify", XLSP_SYM_FUNCTION, "fn(value: Value) throws(TomlError): string", "Write a table as a document that parse accepts.", NULL, 0},
+    {"value", XLSP_SYM_FUNCTION, "fn(from: T): Value", "The TOML value of a plain one. An array becomes an array, and a map", NULL, 0},
+    {"Problem", XLSP_SYM_CLASS, "type Problem", "What is wrong with a document, or with a value to be written.", NULL, 0},
+    {"TomlError", XLSP_SYM_CLASS, "type TomlError", "The first mistake in a document. Lines and columns count from 1,", NULL, 0},
+    {"TomlPathError", XLSP_SYM_CLASS, "type TomlPathError", "Nothing stands at a path, or a value of another type does.", NULL, 0},
+    {"Diagnostic", XLSP_SYM_CLASS, "type Diagnostic", "One mistake that parseReport found. The fields are those of", NULL, 0},
+    {"Report", XLSP_SYM_CLASS, "type Report", "The accepted statements of a document and every mistake in it.", NULL, 0},
+    {"DateTime", XLSP_SYM_CLASS, "type DateTime", "A date, a time or both, as the document spells it.", NULL, 0},
+    {"WrittenFloat", XLSP_SYM_CLASS, "type WrittenFloat", "A number and the way the document spells it.", NULL, 0},
+    {"Value", XLSP_SYM_CLASS, "type Value", "One value of a document. A path names it from the root: a string", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_TOML_SYMBOL_COUNT 34
+#define GEN_XLSP_STDLIB_TOML_SYMBOL_COUNT 12
 
 // url module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_url_symbols[] = {
-    {"parse", XLSP_SYM_FUNCTION, "fn(url: string) throws(UrlError): URL", "Parse URL text into a URL handle (RFC 3986 generic syntax).", NULL, 0},
-    {"format", XLSP_SYM_FUNCTION, "fn(obj: URL): string", "Build URL text from a URL handle.", NULL, 0},
-    {"encode", XLSP_SYM_FUNCTION, "fn(s: string): string", "RFC 3986 percent-encode a string.", NULL, 0},
-    {"decode", XLSP_SYM_FUNCTION, "fn(s: string): string", "RFC 3986 percent-decode a string.", NULL, 0},
-    {"encodeForm", XLSP_SYM_FUNCTION, "fn(s: string): string", "Form URL encode a string, using plus for spaces.", NULL, 0},
-    {"decodeForm", XLSP_SYM_FUNCTION, "fn(s: string): string", "Form URL decode a string, treating plus as space.", NULL, 0},
-    {"parseQuery", XLSP_SYM_FUNCTION, "fn(qs: string) throws(UrlError): QueryParams", "Parse a form-encoded query while preserving order and duplicates.", NULL, 0},
-    {"resolve", XLSP_SYM_FUNCTION, "fn(base: string, relative: string) throws(UrlError): string", "Resolve a URL reference against a base URL (RFC 3986 section 5.2).", NULL, 0},
-    {"join", XLSP_SYM_FUNCTION, "fn(...parts: string): string", "Join URL path segments with one \"/\" between two of them.", NULL, 0},
+    {"encode", XLSP_SYM_FUNCTION, "fn(text: string): string", "Escape every byte but the unreserved characters of RFC 3986.", NULL, 0},
+    {"encodeForm", XLSP_SYM_FUNCTION, "fn(text: string): string", "Encode a text for a form, where a space becomes '+'.", NULL, 0},
+    {"decode", XLSP_SYM_FUNCTION, "fn(text: string) throws(UrlError): string", "Read the escapes of a text.", NULL, 0},
+    {"decodeForm", XLSP_SYM_FUNCTION, "fn(text: string) throws(UrlError): string", "Read the escapes of a form, where '+' is a space.", NULL, 0},
+    {"decodeLossy", XLSP_SYM_FUNCTION, "fn(text: string): string", "Read the escapes of a text that has to be shown in any case.", NULL, 0},
+    {"decodeFormLossy", XLSP_SYM_FUNCTION, "fn(text: string): string", "Read the escapes of a form that has to be shown in any case.", NULL, 0},
     {"UrlError", XLSP_SYM_CLASS, "type UrlError", "Enum type", NULL, 0},
-    {"QueryParams", XLSP_SYM_CLASS, "type QueryParams", "Class type", NULL, 0},
-    {"URL", XLSP_SYM_CLASS, "type URL", "Parsed URL handle. The scheme and the host are in lower case, and href", NULL, 0},
+    {"QueryParams", XLSP_SYM_CLASS, "type QueryParams", "The names and values of a query, in the order of the text.", NULL, 0},
+    {"Url", XLSP_SYM_CLASS, "type Url", "A URL, or a reference that is relative to one.", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_URL_SYMBOL_COUNT 12
+#define GEN_XLSP_STDLIB_URL_SYMBOL_COUNT 9
 
 // ws module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_ws_symbols[] = {

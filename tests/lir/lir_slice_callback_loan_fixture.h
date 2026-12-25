@@ -130,7 +130,7 @@ static SliceCallbackLoanFixture slice_callback_loan_fixture(XrLirType element,Sl
         OK(xr_lir_slice_operation(m,XR_LIR_SLICE_OP_REBORROW,element,0,&role));
         live_part=derived=callback_loan_value(invoke,(XrLirInstruction){.op=XR_LIR_CALL_INTRINSIC,
             .type=slice,.intrinsic=role,.operands=bounds,.operand_count=4});
-        callback_loan_effect(invoke,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});
+        callback_loan_effect(invoke,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});
     }
     /* One function that crosses an edge is still that function. Two that meet
      * in a block are neither of them. */
@@ -185,11 +185,11 @@ static SliceCallbackLoanFixture slice_callback_loan_fixture(XrLirType element,Sl
         callback_loan_effect(invoke,(XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,.operands=&local_cell,.operand_count=1});
     }
     if (derived.id) callback_loan_effect(invoke,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=derived.id});
-    callback_loan_effect(invoke,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});callback_loan_return(invoke,result);
+    callback_loan_effect(invoke,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});callback_loan_return(invoke,result);
     OK(xr_lir_function_parameter(m,c.relay,0,&cb));OK(xr_lir_function_parameter(m,c.relay,1,&part));
     XrLirValue forwarded[]={part,cb};result=callback_loan_value(relay,(XrLirInstruction){.op=XR_LIR_CALL,.type=XR_LIR_I64,
         .callee=c.invoke,.operands=forwarded,.operand_count=2});
-    callback_loan_effect(relay,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});callback_loan_return(relay,result);
+    callback_loan_effect(relay,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});callback_loan_return(relay,result);
     if (indirect) {
         XrLirValue actual={0};OK(xr_lir_function_parameter(m,forwarding,0,&actual));
         XrLirValue called=callback_loan_value(forwarding_body,(XrLirInstruction){.op=XR_LIR_CALL_INDIRECT,
@@ -241,7 +241,7 @@ static inline XrLirModule *slice_callback_loan_ref_fixture(XrLirType element,uns
         .intrinsic=length_role,.operands=&part,.operand_count=1});
     XrLirValue sum[]={called,length};XrLirValue result=callback_loan_value(block,(XrLirInstruction){
         .op=XR_LIR_ADD,.type=XR_LIR_I64,.operands=sum,.operand_count=2});
-    callback_loan_effect(block,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});
+    callback_loan_effect(block,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});
     callback_loan_return(block,result);
     XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_PARAMETER,0},{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
     XrLirSliceFunctionFact rows[2]={{0},{.function=function.id,.parameter_count=3,.result_parameter=UINT32_MAX,
@@ -267,7 +267,7 @@ static inline XrLirModule *slice_callback_loan_capture_fixture(XrLirType element
         .intrinsic=role,.operands=&part,.operand_count=1});
     XrLirValue sum[]={called,length};XrLirValue result=callback_loan_value(block,(XrLirInstruction){.op=XR_LIR_ADD,
         .type=XR_LIR_I64,.operands=sum,.operand_count=2});
-    callback_loan_effect(block,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});callback_loan_return(block,result);
+    callback_loan_effect(block,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=part.id});callback_loan_return(block,result);
     XrLirSliceEffect terms[]={{XR_LIR_SLICE_EFFECT_CAPTURE,0},{XR_LIR_SLICE_EFFECT_CALLBACK,1}};
     XrLirSliceFunctionFact rows[2]={{0},{.function=function.id,.parameter_count=2,.result_parameter=UINT32_MAX,
         .available=true,.access={0,1},.write={1,1},.callback_loans={0,1}}};
@@ -288,8 +288,8 @@ static inline XrLirModule *slice_callback_loan_multiroot_fixture(XrLirType eleme
     OK(xr_lir_block_parameter(m,joined,0,&selected));
     OK(xr_lir_set_terminator(m,entry,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
         .operands=&flag,.operand_count=1,.edge_count=2,.edges={{joined,&first,1},{joined,&second,1}}}));
-    callback_loan_effect(joined,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=first.id});
-    callback_loan_effect(joined,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=second.id});
+    callback_loan_effect(joined,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=first.id});
+    callback_loan_effect(joined,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=second.id});
     XrLirValue called=callback_loan_value(joined,(XrLirInstruction){.op=XR_LIR_CALL_INDIRECT,
         .type=XR_LIR_I64,.operands=&cb,.operand_count=1});uint32_t role=0;
     OK(xr_lir_slice_operation(m,XR_LIR_SLICE_OP_LEN,element,0,&role));

@@ -6,9 +6,9 @@ fn attempt(action: fn() throws(IoError)) {
     try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
 }
 
-attempt(() => io.chmod(path.from("权限.txt"), 256))
-attempt(() => io.chmod(path.from("可写.txt"), 384))
-attempt(() => io.chmod(path.from("absent"), 256))
-attempt(() => io.chmod(path.from("可写.txt"), 4294967552))
-attempt(() => io.chmod(path.from("可写.txt"), -1))
-attempt(() => io.chmod(path.from("可写.txt\0ignored"), 256))
+attempt(() => io.chmod(path.Path("权限.txt"), 256))
+attempt(() => io.chmod(path.Path("可写.txt"), 384))
+attempt(() => io.chmod(path.Path("absent"), 256))
+attempt(() => io.chmod(path.Path("可写.txt"), 4294967552))
+attempt(() => io.chmod(path.Path("可写.txt"), -1))
+attempt(() => io.chmod(path.Path("可写.txt\0ignored"), 256))

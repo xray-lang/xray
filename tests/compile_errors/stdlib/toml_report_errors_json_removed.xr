@@ -1,5 +1,5 @@
 import toml
 
 var report = toml.parseReport("name = \"Alice\"\nname = \"Bob\"")
-var legacy: Array<JSON.Value> = report.errors
+var legacy: Array<JSON.Value> = report.diagnostics
 print(len(legacy))

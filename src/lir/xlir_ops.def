@@ -76,9 +76,9 @@ XR_LIR_OP(FUNCTION_REF, "function_ref", -1)
 XR_LIR_OP(CALL_INDIRECT, "call_indirect", -1)
 /* Scope handles borrow one actual synchronous lexical or temporary owner. */
 XR_LIR_OP(FUNCTION_WEAKEN, "function_weaken", 1)
-/* bits names a local Slice resource target, not a readable SSA operand. */
+/* bits names the Slice whose loan ends, not a readable SSA operand. Only a
+ * local Slice has a keeper to release; a formal's keeper is its caller's. */
 XR_LIR_OP(SLICE_CLEANUP, "slice_cleanup", 0)
-XR_LIR_OP(SLICE_FORMAL_CLEANUP, "slice_formal_cleanup", 0)
 XR_LIR_OP(MAP_RETAIN, "map_retain", 1)
 XR_LIR_OP(MAP_DROP, "map_drop", 1)
 XR_LIR_OP(MAP_CELL_DROP, "map_cell_drop", 1)
@@ -144,6 +144,10 @@ XR_LIR_OP(STRING_ORDER, "string_order", 2)
 /* One predicate over two live String borrows; bits is the test selector. */
 XR_LIR_OP(STRING_TEST, "string_test", 2)
 XR_LIR_OP(INVOKE, "invoke", -1)
+/* Ends a block by decoding a Slice<u8> as strict UTF-8. The first edge
+ * receives the new String, the second the one variant of a fieldless error
+ * enum. Nothing is called, so neither edge can carry a cancellation. */
+XR_LIR_OP(STRING_DECODE, "string_decode", 1)
 XR_LIR_OP(RETURN_ERROR, "return_error", 1)
 XR_LIR_OP(PANIC_ERROR, "panic_error", 1)
 XR_LIR_OP(UNCAUGHT_ERROR, "uncaught_error", 1)

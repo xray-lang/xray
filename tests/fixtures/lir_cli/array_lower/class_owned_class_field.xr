@@ -7,8 +7,8 @@ final class PathHolder {
 }
 
 fn snapshot() -> path.Path {
-    var holder = PathHolder(path.from("saved"))
+    var holder = PathHolder(path.Path("saved"))
     return holder.get()
 }
 
-print(snapshot().raw)
+print(snapshot().toString())

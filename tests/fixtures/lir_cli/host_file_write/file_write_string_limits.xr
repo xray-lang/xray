@@ -6,7 +6,7 @@ fn attempt(output: File, text: string) {
 }
 
 fn run() throws(IoError) {
-    const output = File.open(path.from("unchanged.bin"), OpenMode.Append)
+    const output = File.open(path.Path("unchanged.bin"), OpenMode.Append)
     attempt(output, "")
     output.close()
     attempt(output, "中\0B")

@@ -1,9 +1,9 @@
 import path
 
 fn main() {
-    const relative = path.from("probe/leaf")
-    print(!path.isAbsolute(relative))
-    print(path.basename(relative) == "leaf")
+    const relative = path.Path("probe/leaf")
+    print(!relative.isAbsolute())
+    print(relative.name() == "leaf")
 }
 
 main()

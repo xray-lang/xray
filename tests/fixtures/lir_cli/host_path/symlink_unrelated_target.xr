@@ -6,4 +6,4 @@ class Unrelated {
     init(raw: string) { this.raw = raw }
 }
 
-print(io.symlink(Unrelated("目标.txt"), path.from("链接/file-link")))
+print(io.symlink(Unrelated("目标.txt"), path.Path("链接/file-link")))

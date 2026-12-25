@@ -4,15 +4,7 @@
 // Public HTTP/1.x request/response formatting, client, routing, and server
 // dispatch live here.
 
-import {
-    QueryParams,
-    encode,
-    decodeForm,
-    parse as parseUrl,
-    parseQuery,
-    resolve as resolveUrl,
-    URL
-} from url
+import { QueryParams, Url, decodeFormLossy, encode } from url
 import crypto
 import http2
 import { Http2Error } from http2
@@ -480,7 +472,7 @@ fn _limitExceeded(limit: i64, current: i64, added: i64) -> bool {
 }
 
 fn _formBasename(path: Path) -> string {
-    return pathutil.basename(path)
+    return path.name()
 }
 
 fn _boundary() -> string {
@@ -739,7 +731,7 @@ fn _serverQuery(requestTarget: string) -> QueryParams? {
     var end = len(requestTarget)
     const hash = requestTarget.indexOf("#", q + 1)
     if (hash >= 0) { end = hash }
-    return try? parseQuery(requestTarget.slice(q + 1, end))
+    return try? QueryParams.parse(requestTarget.slice(q, end))
 }
 
 fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest? {
@@ -1576,29 +1568,19 @@ fn _keepAlive(version: string, headers: Headers) -> bool {
     return keep
 }
 
-fn _httpUrlOk(raw: string) -> bool {
-    var p = try? parseUrl(raw)
-    if (p == null) { return false }
-    return (p!.protocol == "http:" || p!.protocol == "https:") && len(p!.hostname) > 0
+fn _isHttpUrl(url: Url) -> bool {
+    return (url.scheme == "http" || url.scheme == "https") && len(url.host) > 0
 }
 
-fn _originPort(p: URL) -> i64 {
-    if (len(p.port) > 0) {
-        var port = _decimal(p.port)
-        if (port != null) { return port! }
-    }
-    if (p.protocol == "https:") { return 443 }
-    return 80
-}
+fn _originPort(url: Url) -> i64 { return url.port ?? (url.scheme == "https" ? 443 : 80) }
 
 // A URL that does not parse shares an origin with nothing. The parser has put
 // the scheme and the host in lower case.
 fn _sameOrigin(a: string, b: string) -> bool {
-    var pa = try? parseUrl(a)
-    var pb = try? parseUrl(b)
+    const pa = try? Url.parse(a)
+    const pb = try? Url.parse(b)
     if (pa == null || pb == null) { return false }
-    return pa!.protocol == pb!.protocol && pa!.hostname == pb!.hostname &&
-           _originPort(pa!) == _originPort(pb!)
+    return pa!.scheme == pb!.scheme && pa!.host == pb!.host && _originPort(pa!) == _originPort(pb!)
 }
 
 class _HttpRequestUrl {
@@ -1785,25 +1767,20 @@ fn _parseHttpRequestUrl(rawUrl: string) -> _HttpRequestUrl? {
     const schemeEnd = raw.indexOf("://")
     const pathStart = raw.indexOf("/")
     if (schemeEnd < 0 || pathStart < schemeEnd) { raw = "http://" + raw }
-    const parsed = try? parseUrl(raw)
+    const parsed = try? Url.parse(raw)
     if (parsed == null) { return null }
     const parts = parsed!
+    if (!_isHttpUrl(parts) || parts.username != null) { return null }
 
-    const isHttps = parts.protocol == "https:"
-    if (!isHttps && parts.protocol != "http:") { return null }
-    if (parts.origin != parts.protocol + "//" + parts.host || parts.hasUserinfo) { return null }
-
-    var host = parts.hostname
+    var host = parts.host
     const literal = host.startsWith("[")
     if (literal) { host = host.slice(1, len(host) - 1) }
     if (len(host) == 0 || !_hostValid(host) || (!literal && host.indexOf(":") >= 0)) { return null }
 
-    var port = isHttps ? 443 : 80
-    if (len(parts.port) > 0) {
-        port = _decimal(parts.port) ?? 0
-        if (port <= 0) { return null }
-    }
-    return _HttpRequestUrl(isHttps ? "https" : "http", host, port, parts.pathname + parts.search, isHttps)
+    const port = _originPort(parts)
+    if (port == 0) { return null }
+    const target = parts.query == null ? parts.path : "${parts.path}?${parts.query!}"
+    return _HttpRequestUrl(parts.scheme, host, port, target, parts.scheme == "https")
 }
 
 fn _httpRequestHostHeader(url: _HttpRequestUrl) -> string {
@@ -2639,10 +2616,11 @@ export fn isRedirectStatus(status: i64) -> bool {
 export fn redirectTarget(currentUrl: string, location: string) -> string? {
     const loc = _trimAscii(location)
     if (len(loc) == 0 || !_headerValueValid(loc)) { return null }
-    if (!_httpUrlOk(currentUrl)) { return null }
-    var resolved = try? resolveUrl(currentUrl, loc)
-    if (resolved == null || !_httpUrlOk(resolved!)) { return null }
-    return resolved
+    const current = try? Url.parse(currentUrl)
+    if (current == null || !_isHttpUrl(current!)) { return null }
+    const target = try? current!.resolve(loc)
+    if (target == null || !_isHttpUrl(target!)) { return null }
+    return target!.toString()
 }
 
 // redirectDecision - Compute the next URL/method and credential stripping rule.
@@ -2804,7 +2782,7 @@ export fn urlEncode(s: string) -> string {
 // urlDecode - Percent-decode and treat + as a space, matching the former HTTP
 // helper semantics for form-style query fragments.
 export fn urlDecode(s: string) -> string {
-    return decodeForm(s)
+    return decodeFormLossy(s)
 }
 
 // responseText - Format a complete HTTP/1.1 response with explicit headers.

@@ -6,11 +6,11 @@ import path
 import { Path } from path
 
 fn tree(name: string) throws(TestFailure) -> Path {
-    var root = path.join(try! io.createTempDir(), path.from(name))
-    try! io.mkdirp(path.join(root, path.from("a/b/c")))
-    try! io.writeFile(path.join(root, path.from("top")), "t")
-    try! io.writeFile(path.join(root, path.from("a/f1")), "1")
-    try! io.writeFile(path.join(root, path.from("a/b/f2")), "2")
+    var root = (try! io.createTempDir()).join(path.Path(name))
+    try! io.mkdirp(root.join(path.Path("a/b/c")))
+    try! io.writeFile(root.join(path.Path("top")), "t")
+    try! io.writeFile(root.join(path.Path("a/f1")), "1")
+    try! io.writeFile(root.join(path.Path("a/b/f2")), "2")
     return root
 }
 
@@ -53,12 +53,12 @@ fn test_lists_every_level_relative_to_the_root() {
 
 @test
 fn test_a_symlinked_directory_is_listed_but_not_entered() {
-    var outside = path.join(try! io.createTempDir(), path.from("rdr_outside"))
+    var outside = (try! io.createTempDir()).join(path.Path("rdr_outside"))
     try! io.mkdirp(outside)
-    try! io.writeFile(path.join(outside, path.from("hidden")), "x")
+    try! io.writeFile(outside.join(path.Path("hidden")), "x")
 
     var root = tree("rdr_link")
-    try! io.symlink(outside, path.join(root, path.from("link")))
+    try! io.symlink(outside, root.join(path.Path("link")))
 
     var names = sortedNames(try! io.readDirRecursive(root))
     // The link itself appears; what it points at does not.
@@ -79,11 +79,11 @@ fn test_a_symlinked_directory_is_listed_but_not_entered() {
 
 @test
 fn test_a_path_that_is_not_a_directory_is_refused() {
-    var file = path.join(try! io.createTempDir(), path.from("rdr_file"))
+    var file = (try! io.createTempDir()).join(path.Path("rdr_file"))
     try! io.writeFile(file, "x")
     expectEqual(refusal(file), "not a directory: " + file.toString())
     try! io.remove(file)
 
-    var missing = path.join(try! io.createTempDir(), path.from("rdr_absent"))
+    var missing = (try! io.createTempDir()).join(path.Path("rdr_absent"))
     expectEqual(refusal(missing), "no such file: " + missing.toString())
 }

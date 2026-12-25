@@ -28,6 +28,7 @@
 #include "../types/xty_nominal.h"
 #include "xxir_generic.h"
 #include "xxir_stringable_internal.h"
+#include "xxir_type_selection.h"
 #include "../base/xmalloc.h"
 #include "../shared/xnative_declaration.h"
 
@@ -816,6 +817,7 @@ static XrXirStatus proof_concrete_closure(ConstraintProof *proof, const Constrai
     if (status == XR_XIR_OK) status = proof_nominal(proof,task->declaration_domain,node);
     return status;
 }
+#include "xxir_constraint_rows.inc.c"
 static XrXirStatus proof_requirement_task(ConstraintProof *proof, const ConstraintObligation *task) {
     if (!xr_xir_constraint_argument_shape(proof->environment.types,task->subject,proof->environment.parameter_count))
         return XR_XIR_BAD_TYPE;
@@ -823,9 +825,20 @@ static XrXirStatus proof_requirement_task(ConstraintProof *proof, const Constrai
     if (status != XR_XIR_OK) return status;
     status = constraint_markers(&proof->environment,task->subject,task->requirement.markers,proof->budget,proof->read);
     if (status != XR_XIR_OK || !task->requirement.interface_count) return status;
+    /* A type parameter has only the bounds that it declares. */
+    const bool closed = !xr_xir_type_is_parameter(task->subject);
+    uint32_t left = task->requirement.interface_count, function;
+    for (uint32_t r = 0; closed && r < task->requirement.interface_count; ++r) {
+        if (!requirement_by_rows(task, r, &function)) continue;
+        status = proof_by_rows(proof, task, function);
+        if (status != XR_XIR_OK) return status;
+        --left;
+    }
+    if (!left) return XR_XIR_OK;
     if (task->subject==XR_XIR_I64 || task->subject==XR_XIR_STRING) {
         for (uint32_t r=0;r<task->requirement.interface_count;++r)
-            if (!xir_stringable_conformance(task->requirement_types ? task->requirement_types : task->declaration_domain->types,task->declaration_domain->declarations,
+            if (!requirement_by_rows(task, r, &function) &&
+                !xir_stringable_conformance(task->requirement_types ? task->requirement_types : task->declaration_domain->types,task->declaration_domain->declarations,
                 task->requirement.interfaces[r],task->subject,&proof->stringable))
                 return proof->stringable.status==XR_XIR_OK?XR_XIR_BAD_TYPE:proof->stringable.status;
         return XR_XIR_OK;
@@ -847,6 +860,7 @@ static XrXirStatus proof_requirement_task(ConstraintProof *proof, const Constrai
             proof_concrete_closure(proof,task,node,&closure) : XR_XIR_BAD_TYPE;
     }
     for (uint32_t r = 0; status == XR_XIR_OK && r < task->requirement.interface_count; ++r) {
+        if (closed && requirement_by_rows(task, r, &function)) continue;
         bool matched = false;
         for (uint32_t a = 0; a < xr_xir_interface_closure_application_count(closure); ++a) {
             XrXirStatus match = proof_match(proof,task,&task->requirement.interfaces[r],closure,

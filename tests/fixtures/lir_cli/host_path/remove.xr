@@ -6,9 +6,9 @@ fn attempt(action: fn() throws(IoError)) {
     try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
 }
 
-attempt(() => io.remove(path.from("删除.txt")))
-attempt(() => io.remove(path.from("删除.txt")))
-attempt(() => io.remove(path.from("nonempty")))
-attempt(() => io.remove(path.from("link-dir")))
-attempt(() => io.remove(path.from("link-dir")))
-attempt(() => io.remove(path.from("must-stay\0ignored")))
+attempt(() => io.remove(path.Path("删除.txt")))
+attempt(() => io.remove(path.Path("删除.txt")))
+attempt(() => io.remove(path.Path("nonempty")))
+attempt(() => io.remove(path.Path("link-dir")))
+attempt(() => io.remove(path.Path("link-dir")))
+attempt(() => io.remove(path.Path("must-stay\0ignored")))

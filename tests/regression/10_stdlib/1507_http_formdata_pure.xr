@@ -22,7 +22,7 @@ fn test_formdata_text_build() {
 @test
 fn test_formdata_file_build() {
     var dir = try! io.createTempDir()
-    var uploadPath = path.join(dir, path.from("upload.txt"))
+    var uploadPath = dir.join(path.Path("upload.txt"))
     try! io.writeFile(uploadPath, "file-data")
 
     var form = http.formData()
@@ -50,7 +50,7 @@ fn test_formdata_limits() {
 @test
 fn test_formdata_file_limit() {
     var dir = try! io.createTempDir()
-    var bigPath = path.join(dir, path.from("big.bin"))
+    var bigPath = dir.join(path.Path("big.bin"))
     try! io.writeFile(bigPath, "abcd")
 
     var limited = formData(0, 3)

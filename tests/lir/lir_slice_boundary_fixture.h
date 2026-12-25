@@ -34,7 +34,7 @@ static void slice_boundary_return(SliceBoundaryFixture *c, XrLirBlock block, XrL
     OK(xr_lir_set_terminator(c->module,block,&op));
 }
 static void slice_boundary_cleanup(SliceBoundaryFixture *c, XrLirBlock block, XrLirValue input) {
-    XrLirInstruction op = {.op=XR_LIR_SLICE_FORMAL_CLEANUP,.type=XR_LIR_UNIT,.bits=input.id};
+    XrLirInstruction op = {.op=XR_LIR_SLICE_CLEANUP,.type=XR_LIR_UNIT,.bits=input.id};
     OK(xr_lir_emit_effect(c->module,block,&op));
 }
 static XrLirBlock slice_boundary_function(SliceBoundaryFixture *c, XrLirFunction *function,

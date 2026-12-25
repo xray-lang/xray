@@ -1,56 +1,62 @@
 import toml
 import math
-import { TomlErrorKind, TomlValue } from toml
+import { Problem, TomlError, Value } from toml
+
+fn refused(value: Value) -> Problem? {
+    try {
+        const _text = toml.stringify(value)
+        return null
+    } catch (error: TomlError) {
+        return match (error) { TomlError.At { problem } => problem }
+    }
+}
 
 fn verify() {
     const text = "\"a.b\".x = 7\nroot = 9\nmixed = [{ leaf = 11 }, 12,]\n[[rows]]\n[rows.info]\nname = \"first\"\n[[rows]]\n[rows.info]\nname = \"last\""
     const parsed = toml.parseReport(text)
-    print(len(parsed.errors) == 0)
-    const next = try! toml.parse(toml.stringify(parsed.data))
-    print(toml.asInt(toml.get(toml.get(next, "a.b")!, "x")!) == 7)
-    print(toml.asInt(toml.get(next, "root")!) == 9)
-    const mixed = toml.get(next, "mixed")!
-    print(toml.length(mixed) == 2)
-    print(toml.asInt(toml.get(toml.at(mixed, 0)!, "leaf")!) == 11)
-    print(toml.asInt(toml.at(mixed, 1)!) == 12)
-    const rows = toml.get(next, "rows")!
-    print(toml.asString(toml.get(toml.get(toml.at(rows, 0)!, "info")!, "name")!) == "first")
-    print(toml.asString(toml.get(toml.get(toml.at(rows, 1)!, "info")!, "name")!) == "last")
+    print(len(parsed.diagnostics) == 0)
+    const next = try! toml.parse(try! toml.stringify(parsed.value))
+    print(next.read<i64>("a.b", "x") == 7)
+    print(next.read<i64>("root") == 9)
+    print(len(next.read<Array<Value>>("mixed")!) == 2)
+    print(next.read<i64>("mixed", 0, "leaf") == 11)
+    print(next.read<i64>("mixed", 1) == 12)
+    print(next.read<string>("rows", 0, "info", "name") == "first")
+    print(next.read<string>("rows", 1, "info", "name") == "last")
 
-    const table = toml.newTable()
-    table.set("k", toml.intValue(17))
-    const snapshot = toml.tableValue(table)
-    table.set("k", toml.intValue(19))
-    print(toml.asInt(toml.get(snapshot, "k")!) == 17)
-    print(toml.asInt(toml.get(toml.tableValue(table), "k")!) == 19)
+    var table = toml.value({ "k": 17 })
+    const snapshot = table
+    try! table.write(["k"], toml.value(19))
+    print(snapshot.read<i64>("k") == 17)
+    print(table.read<i64>("k") == 19)
 
     const conflict = toml.parseReport("scalar = 31\nscalar.field = 1")
-    print(conflict.errors[0].kind == TomlErrorKind.TableConflict)
-    print(toml.asInt(toml.get(conflict.data, "scalar")!) == 31)
+    print(conflict.diagnostics[0].problem == Problem.TableConflict)
+    print(conflict.value.read<i64>("scalar") == 31)
 
-    const malformed = TomlValue.Table { keys: ["orphan"], values: [] }
-    print(toml.get(malformed, "orphan") == null && toml.stringify(malformed) == "")
+    const malformed = Value.Table { keys: ["orphan"], values: [] }
+    print(malformed.read<i64>("orphan") == null && refused(malformed) == Problem.InvalidValue)
 
     var depth = "nested = "
     for (var i = 0; i < 300; i++) { depth += "[" }
     depth += "1"
     for (var i = 0; i < 300; i++) { depth += "]" }
     const recovered = toml.parseReport(depth + "\nafter = 7")
-    print(len(recovered.errors) == 1 && recovered.errors[0].kind == TomlErrorKind.InvalidValue)
-    print(toml.get(recovered.data, "nested") == null && toml.asInt(toml.get(recovered.data, "after")!) == 7)
+    print(len(recovered.diagnostics) == 1 && recovered.diagnostics[0].problem == Problem.InvalidValue)
+    print(!recovered.value.hasPath("nested") && recovered.value.read<i64>("after") == 7)
 
     var deep = "tree = "
     for (var i = 0; i < 250; i++) { deep += "[" }
     deep += "1"
     for (var i = 0; i < 250; i++) { deep += "]" }
     const valid = toml.parseReport(deep)
-    print(len(valid.errors) == 0)
-    print(toml.stringify(valid.data) == deep + "\n")
+    print(len(valid.diagnostics) == 0)
+    print((try! toml.stringify(valid.value)) == deep + "\n")
 
     const floats = try! toml.parse("positive = inf\nnegative = -inf\nmissing = nan")
-    print(toml.asFloat(toml.get(floats, "positive")!) == math.INF)
-    print(toml.asFloat(toml.get(floats, "negative")!) == -math.INF)
-    const nan = toml.asFloat(toml.get(floats, "missing")!)!
+    print(floats.read<f64>("positive") == math.INF)
+    print(floats.read<f64>("negative") == -math.INF)
+    const nan = floats.read<f64>("missing")!
     print(nan != nan)
 }
 

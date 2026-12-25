@@ -5,7 +5,7 @@ import path
 fn exhaust() -> string {
     var held: Array<File> = []
     while (len(held) < 4096) {
-        try { held.push(File.open(path.from("data.txt"))) }
+        try { held.push(File.open(path.Path("data.txt"))) }
         catch (e: IoError) {
             for (file in held) { try! file.close() }
             return describe(e)
@@ -15,4 +15,4 @@ fn exhaust() -> string {
 }
 
 print(exhaust())
-print(try! readFile(path.from("data.txt")))
+print(try! readFile(path.Path("data.txt")))

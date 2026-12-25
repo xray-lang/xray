@@ -1,0 +1,9 @@
+interface Reader {
+    read(values: Array<i64>) -> i64
+}
+
+class File implements Reader {
+    read(...values: i64) -> i64 {
+        return len(values)
+    }
+}

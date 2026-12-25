@@ -3,7 +3,7 @@ import io
 import path
 
 // A module constant owns a host handle for the whole program.
-const target = path.from("module-const-file.txt")
+const target = path.Path("module-const-file.txt")
 try! io.writeFile(target, "kept")
 const file = try! File.open(target)
 

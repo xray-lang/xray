@@ -1542,7 +1542,7 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
         XrLirOwnershipFact fact;
         if (xr_lir_ownership_fact_at(ownership, function.fact_offset + i, &fact) != XR_LIR_OK)
             return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "ownership event disappeared during projection");
-        if ((uint32_t)fact.view_cleanup>XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED ||
+        if ((uint32_t)fact.view_cleanup>XR_LIR_SLICE_CLEANUP_EMPTY ||
             (fact.view_cleanup && (fact.kind!=XR_LIR_OWNERSHIP_VIEW_END ||
              fact.view_operation!=XR_LIR_SLICE_OP_CLEANUP)))
             return lir_home_fail(&b->compiler,XR_LIR_VALUE_LAYOUT_ARGUMENT,"invalid physical Slice cleanup fact");
@@ -1566,9 +1566,7 @@ static bool lir_home_function(LirHomeBuilder *b, const XrLirOwnershipPlan *owner
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Slice event lost its actual storage");
             view_workspace = b->homes->values[fact.value].view_workspace;
             bool formal = fact.view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL;
-            if ((formal && view_workspace) || (!formal && !view_workspace) ||
-                (fact.view_operation == XR_LIR_SLICE_OP_FORMAL_CLEANUP && !formal) ||
-                (fact.view_operation == XR_LIR_SLICE_OP_CLEANUP && formal))
+            if (formal == (view_workspace != 0))
                 return lir_home_fail(&b->compiler, XR_LIR_VALUE_LAYOUT_ARGUMENT, "Slice cleanup confused a formal and a real keeper");
             if (fact.view_cleanup) {
                 const XrLirHomeWorkspace *workspace=&((const XrLirHomeWorkspace *)b->workspaces.data)[view_workspace-1];

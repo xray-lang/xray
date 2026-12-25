@@ -8,7 +8,7 @@ class Holder {
     init(file: File) { this.file = file }
 }
 
-const target = path.from("module-const-file-owners.txt")
+const target = path.Path("module-const-file-owners.txt")
 try! io.writeFile(target, "kept")
 const holder = Holder(try! File.open(target))
 const files: Array<File> = [try! File.open(target)]
