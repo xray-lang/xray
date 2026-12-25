@@ -1,0 +1,27 @@
+// An imported generic class or struct takes an Array of types that only the
+// importer declares. Two types with one name from two modules stay two types.
+import { Rows, Named, Shelf, Point as Other, origin } from "./_array_argument_lib"
+
+struct Point {
+    x: i64
+    y: i64
+}
+
+class Person {
+    name: string
+    init(name: string) { this.name = name }
+}
+
+fn owner(rows: Rows<Array<Point>> | Rows<Array<Other>>) -> string {
+    if (rows is Rows<Array<Point>>) { return "mine ${rows.value[0].x}" }
+    return "theirs"
+}
+
+const people = Named<Array<Person>>{name: "people", value: [Person("Ada"), Person("Bob")]}
+print(people.name, people.value[1].name)
+print(owner(Rows<Array<Point>>([Point{x: 3, y: 4}])), owner(origin()))
+
+const shelf = Shelf<Array<Person>>()
+shelf.add([Person("Cy")])
+shelf.add([Person("Di"), Person("Ed")])
+print(shelf.size(), shelf.items[1][1].name)

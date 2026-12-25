@@ -84,8 +84,12 @@ static inline uint32_t xr_lir_record_alignment(uint32_t flags) {
     return xr_decode_alignment(encoded);
 }
 
+/* Enums with the same payloads share one physical type, yet a class or struct
+ * over one of them is another type than the same one over the other. The
+ * ordinal in the producer's type pool, zero without one, keeps them apart. */
 typedef struct XrLirRecordArgument {
     XrLirType type, array_element;
+    uint32_t source_type;
 } XrLirRecordArgument;
 typedef struct XrLirSumVariant {
     uint32_t field_begin, field_count;

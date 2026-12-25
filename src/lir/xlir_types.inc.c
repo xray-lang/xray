@@ -928,9 +928,9 @@ XR_FUNC XrLirStatus xr_lir_sum_type(XrLirModule *m, const XrLirRecordField *fiel
 XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *m, XrLirType error,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants, XrLirType *output) {
     if (!fields || !variants || field_count != 1u + !!variants[XR_XIR_TASK_RESULT_SUCCESS].field_count) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
-    XrLirRecordArgument arguments[2] = {{XR_LIR_UNIT, 0}, {error, 0}};
+    XrLirRecordArgument arguments[2] = {{.type = XR_LIR_UNIT}, {.type = error}};
     if (variants[XR_XIR_TASK_RESULT_SUCCESS].field_count)
-        arguments[0] = (XrLirRecordArgument){fields[0].type, fields[0].array_element};
+        arguments[0] = (XrLirRecordArgument){.type = fields[0].type, .array_element = fields[0].array_element};
     XrLirRecordIdentity identity = lir_task_result_identity;
     identity.arguments = arguments;
     identity.argument_count = 2;

@@ -1,0 +1,97 @@
+// Two instances of a generic type are the same type only when their arguments
+// are. The arguments count even when no field keeps one, and two enums stay
+// apart although their values have the same layout.
+
+class Cat {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Dog {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+class Puppy extends Dog {
+    init(n: i64) { super(n) }
+}
+
+struct Meter { n: i64 }
+struct Liter { n: i64 }
+
+enum Reply { Value { n: i64 }, Empty }
+enum Query { Value { n: i64 }, Empty }
+
+// No field has the type of the argument.
+class Tag<X> {
+    id: i64
+    init(id: i64) { this.id = id }
+}
+struct Mark<X> { id: i64 }
+
+class Slot<X> {
+    value: X
+    init(value: move X) { this.value = value }
+}
+
+fn animal(tag: Tag<Array<Cat>> | Tag<Array<Dog>> | Tag<Array<Puppy>> | Tag<Cat>) -> string {
+    if (tag is Tag<Array<Cat>>) { return "cats ${tag.id}" }
+    if (tag is Tag<Array<Dog>>) { return "dogs ${tag.id}" }
+    if (tag is Tag<Array<Puppy>>) { return "puppies ${tag.id}" }
+    return "cat"
+}
+
+fn unit(tag: Tag<Array<Meter>> | Tag<Array<Liter>> | Tag<Array<Meter?>> | Tag<Array<Array<Meter>>>) -> string {
+    if (tag is Tag<Array<Meter>>) { return "meters" }
+    if (tag is Tag<Array<Liter>>) { return "liters" }
+    if (tag is Tag<Array<Meter?>>) { return "maybe meters" }
+    return "lists of meters"
+}
+
+fn message(tag: Tag<Reply> | Tag<Query> | Tag<Array<Reply>> | Tag<Array<Query>>) -> string {
+    if (tag is Tag<Reply>) { return "reply" }
+    if (tag is Tag<Query>) { return "query" }
+    if (tag is Tag<Array<Reply>>) { return "replies" }
+    return "queries"
+}
+
+fn kept(slot: Slot<Array<Reply>> | Slot<Array<Query>>) -> string {
+    if (slot is Slot<Array<Reply>>) { return "replies ${len(slot.value)}" }
+    return "queries"
+}
+
+fn table(tag: Tag<Array<Map<string, Reply>>> | Tag<Array<Map<string, Query>>> | Tag<Array<(i64, Reply)>> | Tag<Array<(i64, Query)>>) -> string {
+    if (tag is Tag<Array<Map<string, Reply>>>) { return "reply table" }
+    if (tag is Tag<Array<Map<string, Query>>>) { return "query table" }
+    if (tag is Tag<Array<(i64, Reply)>>) { return "reply pairs" }
+    return "query pairs"
+}
+
+print(animal(Tag<Array<Cat>>(1)), animal(Tag<Array<Dog>>(2)), animal(Tag<Array<Puppy>>(3)), animal(Tag<Cat>(4)))
+print(unit(Tag<Array<Meter>>(1)), unit(Tag<Array<Liter>>(1)), unit(Tag<Array<Meter?>>(1)), unit(Tag<Array<Array<Meter>>>(1)))
+print(message(Tag<Reply>(1)), message(Tag<Query>(1)), message(Tag<Array<Reply>>(1)), message(Tag<Array<Query>>(1)))
+print(kept(Slot<Array<Reply>>([Reply.Empty])), kept(Slot<Array<Query>>([Query.Empty])))
+print(table(Tag<Array<Map<string, Reply>>>(1)), table(Tag<Array<Map<string, Query>>>(1)))
+print(table(Tag<Array<(i64, Reply)>>(1)), table(Tag<Array<(i64, Query)>>(1)))
+
+const mark = Mark<Array<Meter>>{id: 5}
+const other = Mark<Array<fn(i64) -> string>>{id: 6}
+print(mark.id, other.id)
+
+// An error with such an argument reaches the handler that names the same one.
+enum Refused<X> { Rows { items: X }, Closed }
+
+fn send(n: i64) throws(Refused<Array<Meter>> | Refused<Array<Liter>>) -> i64 {
+    if (n == 1) { throw Refused<Array<Meter>>.Rows{items: [Meter{n: 1}, Meter{n: 2}]} }
+    if (n == 2) { throw Refused<Array<Liter>>.Closed }
+    return n
+}
+
+fn attempt(n: i64) -> string {
+    try { return "sent ${send(n)}" } catch (error: Refused<Array<Meter>>) {
+        return match (error) {
+            Refused.Rows{items} => "meters ${items[1].n}",
+            Refused.Closed => "closed"
+        }
+    } catch (error: Refused<Array<Liter>>) { return "liters" }
+}
+
+print(attempt(1), attempt(2), attempt(3))

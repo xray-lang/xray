@@ -834,7 +834,7 @@ static bool lower_enum_sum_finish(Lower *c, XrXirType type, uint32_t index) {
     for (uint32_t a = 0; arguments && a < argument_count && good; ++a) {
         XrXirType actual = description.instance->arguments[a];
         good = lower_receive_type(c, actual);
-        if (good) arguments[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual)};
+        if (good) arguments[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual), (uint32_t)actual};
     }
     uint32_t physical_fields = 0;
     for (uint32_t v = 0; v < description.variant_count && good; ++v) {
