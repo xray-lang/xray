@@ -1732,20 +1732,13 @@ static void c_declarations(LirC *c) {
         c_text(c,"    (void)xrl_error;\n");
     }
 }
-/* The scratch holds the result's bits masked to its width. A signed result
- * takes those bits unchanged: copying them through an unsigned value of the
- * same width is defined for every value and reads as a plain move, so the C
- * compiler can still vectorize the arithmetic around it. */
+/* The scratch holds the result's bits masked to its width. The conversion to a
+ * signed type keeps those bits, which the generated file asserts of its C
+ * compiler, and reads as a plain move, so the arithmetic around it can still be
+ * vectorized. Copying the bits through an unsigned value instead makes MSVC
+ * 19.44 take a negative constant for a large positive one inside a loop. */
 static void c_reconstruct(LirC *c, XrLirType type, uint32_t result) {
-    if (type == XR_LIR_I64) {
-        c_format(c, "    memcpy(&v%" PRIu32 ", &v%" PRIu32 ", sizeof(v%" PRIu32 "));\n", result, c->scratch, result);
-    } else if (type >= XR_LIR_I8 && type <= XR_LIR_I32) {
-        unsigned width = type == XR_LIR_I8 ? 8u : type == XR_LIR_I16 ? 16u : 32u;
-        c_format(c, "    { uint%u_t xrl_narrow = (uint%u_t)v%" PRIu32 "; memcpy(&v%" PRIu32 ", &xrl_narrow, sizeof(v%"
-            PRIu32 ")); }\n", width, width, c->scratch, result, result);
-    } else {
-        c_format(c, "    v%" PRIu32 " = (%s)v%" PRIu32 ";\n", result, c_type(c, type), c->scratch);
-    }
+    c_format(c, "    v%" PRIu32 " = (%s)v%" PRIu32 ";\n", result, c_type(c, type), c->scratch);
 }
 static const char *c_integer_binary_operator(XrLirOp op) {
     switch (op) {
@@ -3659,13 +3652,17 @@ static void c_emit(LirC *c, XrLirType root_result) {
      * form (C11 7.1.4), so the C compiler sees fixed-size copies as loads and
      * stores before it vectorizes a loop. Generated code bounds every copy. */
     c_text(c, "#undef memcpy\n\n");
-    /* Two MSVC optimizer warnings describe correct generated code, however
+    /* Three MSVC optimizer warnings describe correct generated code, however
      * strictly it is compiled. C4723: dividing a float by zero has an IEEE
      * result, and integer divisors are checked before the division. C4702:
      * once an inlined call makes a failure certain, the ordinary path after
-     * it is unreachable. The state at a function's opening brace counts. */
+     * it is unreachable. C4756: narrowing a constant folds the conversion that
+     * the range check in front of it never reaches. The state at a function's
+     * opening brace counts. */
     c_text(c, "#if defined(_MSC_VER) && !defined(__clang__)\n"
-        "#pragma warning(disable : 4702 4723)\n#endif\n\n");
+        "#pragma warning(disable : 4702 4723 4756)\n#endif\n\n");
+    c_text(c, "_Static_assert((int32_t)UINT32_C(4294967295) == -1 && (int64_t)UINT64_C(18446744073709551615) == -1, "
+        "\"a signed conversion keeps the bits\");\n\n");
     if (c->json_displays)
         c_text(c, "extern XrtManagedHeader *xrt_native_json_scalar_display_create("
             "const XrtValueImage *, uint32_t, const void *, uint32_t);\n\n");
