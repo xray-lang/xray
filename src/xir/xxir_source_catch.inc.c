@@ -82,7 +82,7 @@ static bool source_catch_placeholders(SourceContext *ctx, const SourceMatchArm *
     return true;
 }
 static bool source_catch_body(SourceContext *ctx, SourceCatchClause *clause, SourceMatchArm *arm,
-    SourceValue error, bool test_pattern, SourceMatchFailure **failures, uint32_t *accepted) {
+    SourceValue error, bool test_pattern, SourceBranchEnd **failures, uint32_t *accepted) {
     SourceName *locals = ctx->locals, *scope = ctx->scope;
     XrXirTypedBodyScope typed_scope=ctx->bodies[ctx->function].typed_scope;
     if (arm && arm->typed_scope.owner) {
@@ -187,7 +187,7 @@ static bool source_catch_dispatch(SourceContext *ctx,const SourceCatchDispatch *
             continue;
         }
         SourceValue bound = error;
-        SourceMatchFailure *failures = NULL;
+        SourceBranchEnd *failures = NULL;
         uint32_t branch = UINT32_MAX, first=body->count;
         XrXirType binding_type=dispatch->bindings[i];
         if (binding_type != XR_XIR_ERROR) {
@@ -210,10 +210,7 @@ static bool source_catch_dispatch(SourceContext *ctx,const SourceCatchDispatch *
         if (branch != UINT32_MAX) {
             uint32_t next = body->block_count;
             body->recipes[branch].instruction.targets[1] = next;
-            for (SourceMatchFailure *failure = failures; failure; failure = failure->next) {
-                if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-                body->recipes[failure->instruction].instruction.targets[failure->target] = next;
-            }
+            source_branch_arrive(ctx, failures, next);
             if (!begin_block(ctx)) return false;
         }
     }
