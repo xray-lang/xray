@@ -7,17 +7,13 @@ fn attempt(action: fn() throws(IoError)) {
     try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
 }
 
-class WorkingPath extends path.Path {
-    init(raw: string) { super(raw) }
-}
-
-const initial = (try! os.cwd()).raw
-attempt(() => os.chdir(path.from("missing")))
-attempt(() => os.chdir(path.from("file")))
-attempt(() => os.chdir(path.from("目录\0ignored")))
-print((try! os.cwd()).raw == initial)
-attempt(() => os.chdir(WorkingPath("目录")))
-print((try! os.cwd()).raw != initial)
-print(io.exists(path.from("marker.txt")))
-attempt(() => os.chdir(path.from("..")))
-print((try! os.cwd()).raw == initial)
+const initial = (try! os.cwd()).toString()
+attempt(() => os.chdir(path.Path("missing")))
+attempt(() => os.chdir(path.Path("file")))
+attempt(() => os.chdir(path.Path("目录\0ignored")))
+print((try! os.cwd()).toString() == initial)
+attempt(() => os.chdir(path.Path("目录")))
+print((try! os.cwd()).toString() != initial)
+print(io.exists(path.Path("marker.txt")))
+attempt(() => os.chdir(path.Path("..")))
+print((try! os.cwd()).toString() == initial)

@@ -13,11 +13,11 @@ fn refusal(target: Path) -> string {
 }
 
 fn tree(name: string) throws(TestFailure) -> Path {
-    var root = path.join(try! io.createTempDir(), path.from(name))
-    try! io.mkdirp(path.join(root, path.from("a/b/c")))
-    try! io.writeFile(path.join(root, path.from("top")), "t")
-    try! io.writeFile(path.join(root, path.from("a/f1")), "1")
-    try! io.writeFile(path.join(root, path.from("a/b/f2")), "2")
+    var root = (try! io.createTempDir()).join(path.Path(name))
+    try! io.mkdirp(root.join(path.Path("a/b/c")))
+    try! io.writeFile(root.join(path.Path("top")), "t")
+    try! io.writeFile(root.join(path.Path("a/f1")), "1")
+    try! io.writeFile(root.join(path.Path("a/b/f2")), "2")
     return root
 }
 
@@ -30,7 +30,7 @@ fn test_removes_a_whole_tree() {
 
 @test
 fn test_removes_a_single_file() {
-    var target = path.join(try! io.createTempDir(), path.from("rmall_single"))
+    var target = (try! io.createTempDir()).join(path.Path("rmall_single"))
     try! io.writeFile(target, "x")
     try! io.removeAll(target)
     expectEqual(io.exists(target), false)
@@ -38,19 +38,19 @@ fn test_removes_a_single_file() {
 
 @test
 fn test_missing_path_is_reported_as_failure() {
-    var missing = path.join(try! io.createTempDir(), path.from("rmall_absent"))
+    var missing = (try! io.createTempDir()).join(path.Path("rmall_absent"))
     expectEqual(refusal(missing), "no such file: " + missing.toString())
 }
 
 @test
 fn test_a_symlink_is_removed_without_following_it() {
-    var outside = path.join(try! io.createTempDir(), path.from("rmall_outside"))
+    var outside = (try! io.createTempDir()).join(path.Path("rmall_outside"))
     try! io.mkdirp(outside)
-    var keep = path.join(outside, path.from("keep"))
+    var keep = outside.join(path.Path("keep"))
     try! io.writeFile(keep, "keep me")
 
     var root = tree("rmall_link")
-    try! io.symlink(outside, path.join(root, path.from("link")))
+    try! io.symlink(outside, root.join(path.Path("link")))
 
     try! io.removeAll(root)
     expect(!io.exists(root))
@@ -61,7 +61,7 @@ fn test_a_symlink_is_removed_without_following_it() {
 
 @test
 fn test_removes_a_tree_of_any_depth() {
-    var root = path.join(try! io.createTempDir(), path.from("rmall_deep"))
+    var root = (try! io.createTempDir()).join(path.Path("rmall_deep"))
     var deep = root.toString()
     for (var i = 0; i < 70; i++) { deep = deep + "/d" }
     try! io.mkdirp(Path(deep))

@@ -1,5 +1,6 @@
 import os
 import { IoError } from "std/io/_error"
+import path
 
 fn describe(error: IoError) -> string {
     match (error) {
@@ -9,6 +10,6 @@ fn describe(error: IoError) -> string {
     }
 }
 fn show() {
-    try { print(os.cwd().raw) } catch (e: IoError) { print(describe(e)) }
+    try { print(os.cwd().toString()) } catch (e: IoError) { print(describe(e)) }
 }
 show()

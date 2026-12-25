@@ -7,14 +7,14 @@ import path
 var root = try! io.createTempDir()
 print(len(root.toString()) > 0)
 
-var dir = path.join(root, path.from("a/b"))
+var dir = root.join(path.Path("a/b"))
 try! io.mkdirp(dir)
 print(io.isDir(dir))
 try! io.mkdirp(dir)
-try! io.mkdirp(path.from(dir.toString() + "///"))
+try! io.mkdirp(path.Path(dir.toString() + "///"))
 print(io.isDir(dir))
 
-var file = path.join(dir, path.from("sample.txt"))
+var file = dir.join(path.Path("sample.txt"))
 try! io.writeFile(file, "hello")
 print(io.exists(file))
 print(io.isFile(file))
@@ -28,13 +28,13 @@ print(len(lines))
 print(lines[0])
 print(lines[1])
 
-var trailingFile = path.join(dir, path.from("trailing.txt"))
+var trailingFile = dir.join(path.Path("trailing.txt"))
 try! io.writeFile(trailingFile, "alpha\n")
 var trailingLines = try! io.readLines(trailingFile)
 print(len(trailingLines))
 print(trailingLines[0])
 
-var crlfFile = path.join(dir, path.from("crlf.txt"))
+var crlfFile = dir.join(path.Path("crlf.txt"))
 try! io.writeFile(crlfFile, "a\r\n\r\nb\r\n")
 var crlfLines = try! io.readLines(crlfFile)
 print(len(crlfLines))
@@ -42,7 +42,7 @@ print(crlfLines[0])
 print(crlfLines[1] == "")
 print(crlfLines[2])
 
-var bytesFile = path.join(dir, path.from("bytes.bin"))
+var bytesFile = dir.join(path.Path("bytes.bin"))
 var bytes = Array<u8>(3)
 bytes[0] = 65
 bytes[1] = 0
@@ -54,10 +54,10 @@ print(readBytes[0])
 print(readBytes[1])
 print(readBytes[2])
 
-var copied = path.join(root, path.from("copy.txt"))
+var copied = root.join(path.Path("copy.txt"))
 try! io.copyFile(file, copied)
 print(try! io.readFile(copied) == "hello\nworld")
-var moved = path.join(root, path.from("moved.txt"))
+var moved = root.join(path.Path("moved.txt"))
 try! io.rename(copied, moved)
 print(!io.exists(copied))
 print(io.exists(moved))
@@ -76,7 +76,7 @@ print(stat.isFile)
 print(!stat.isDir)
 print(!stat.isSymlink)
 
-var touched = path.join(root, path.from("touched.txt"))
+var touched = root.join(path.Path("touched.txt"))
 try! io.touch(touched)
 try! io.chmod(file, 420)
 
@@ -86,14 +86,14 @@ var recursive = try! io.readDirRecursive(root)
 print(len(recursive) >= 4)
 
 var resolvedDir = try! io.realpath(dir)
-var oldCwd = path.from((try! os.cwd()).raw)
+var oldCwd = path.Path((try! os.cwd()).toString())
 print(len(oldCwd.toString()) > 0)
 print(len(resolvedDir.toString()) > 0)
 try! os.chdir(dir)
-print(try! io.realpath(path.from((try! os.cwd()).raw)).toString() == resolvedDir.toString())
+print(try! io.realpath(path.Path((try! os.cwd()).toString())).toString() == resolvedDir.toString())
 try! os.chdir(oldCwd)
 
-var link = path.join(root, path.from("sample-link.txt"))
+var link = root.join(path.Path("sample-link.txt"))
 // Creating a link needs a privilege on Windows.
 var linked = true
 try { io.symlink(file, link) } catch (e: IoError) { linked = false }

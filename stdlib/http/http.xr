@@ -480,7 +480,7 @@ fn _limitExceeded(limit: i64, current: i64, added: i64) -> bool {
 }
 
 fn _formBasename(path: Path) -> string {
-    return pathutil.basename(path)
+    return path.name()
 }
 
 fn _boundary() -> string {

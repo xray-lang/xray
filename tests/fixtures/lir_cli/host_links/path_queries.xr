@@ -8,17 +8,17 @@ import path
 
 fn run() throws(IoError) {
     const resolved = io.realpath(path.Path("."))
-    print("absolute=" + string(path.isAbsolute(resolved)))
-    print("stable=" + string(io.realpath(resolved).raw == resolved.raw))
+    print("absolute=" + string(resolved.isAbsolute()))
+    print("stable=" + string(io.realpath(resolved).toString() == resolved.toString()))
     try { io.realpath(path.Path("probe-missing")) } catch (e: IoError) { print(io.describe(e)) }
     try { io.readlink(path.Path("probe-target")) } catch (e: IoError) { print(io.describe(e)) }
     try { io.readlink(path.Path("probe-missing")) } catch (e: IoError) { print(io.describe(e)) }
-    print("target=" + string(path.basename(io.readlink(path.Path("probe-link"))) == "probe-target"))
+    print("target=" + string(io.readlink(path.Path("probe-link")).name() == "probe-target"))
     const followed = io.realpath(path.Path("probe-link"))
-    print("follow=" + string(path.basename(followed) == "probe-target"))
-    const previous = path.from((try! os.cwd()).raw)
+    print("follow=" + string(followed.name() == "probe-target"))
+    const previous = path.Path((try! os.cwd()).toString())
     os.chdir(path.Path("probe-target"))
-    const current = io.realpath(path.from((try! os.cwd()).raw))
+    const current = io.realpath(path.Path((try! os.cwd()).toString()))
     os.chdir(previous)
     print("chdir-resolved=" + string(current.toString() == followed.toString()))
 }

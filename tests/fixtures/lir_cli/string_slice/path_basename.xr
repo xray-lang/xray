@@ -1,4 +1,4 @@
 import path
 
-print(path.basename(path.from("folder/中😀.txt/")))
-print(path.basename(path.from("solo")))
+print(path.Path("folder/中😀.txt/").name())
+print(path.Path("solo").name())

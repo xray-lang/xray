@@ -2,7 +2,7 @@ import { BufWriter, File, IoError, OpenMode } from io
 import path
 
 fn create(name: string) throws(IoError) -> BufWriter {
-    return BufWriter(File.open(path.from(name), OpenMode.Truncate), 4)
+    return BufWriter(File.open(path.Path(name), OpenMode.Truncate), 4)
 }
 
 fn run() throws(IoError) {

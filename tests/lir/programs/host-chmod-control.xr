@@ -1,13 +1,9 @@
 import io
 import path
 
-class PermissionsPath extends path.Path {
-    init(raw: string) { super(raw) }
-}
-
 print(11)
 try {
-    io.chmod(PermissionsPath("权限.txt"), 256)
+    io.chmod(path.Path("权限.txt"), 256)
     print(22)
 } catch (e: io.IoError) {
     match (e) {

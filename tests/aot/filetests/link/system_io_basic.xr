@@ -6,11 +6,11 @@ import path
 var root = try! io.createTempDir()
 print(len(root.toString()) > 0)
 
-var dir = path.join(root, path.from("a/b"))
+var dir = root.join(path.Path("a/b"))
 try! io.mkdirp(dir)
 print(io.isDir(dir))
 
-var file = path.join(dir, path.from("sample.txt"))
+var file = dir.join(path.Path("sample.txt"))
 try! io.writeFile(file, "hello")
 print(io.exists(file))
 print(io.isFile(file))
@@ -24,7 +24,7 @@ print(len(lines))
 print(lines[0])
 print(lines[1])
 
-var bytesFile = path.join(dir, path.from("bytes.bin"))
+var bytesFile = dir.join(path.Path("bytes.bin"))
 var bytes = Array<u8>(3)
 bytes[0] = 65
 bytes[1] = 0
@@ -36,10 +36,10 @@ print(readBytes[0])
 print(readBytes[1])
 print(readBytes[2])
 
-var copied = path.join(root, path.from("copy.txt"))
+var copied = root.join(path.Path("copy.txt"))
 try! io.copyFile(file, copied)
 print((try! io.readFile(copied)) == "hello\nworld")
-var moved = path.join(root, path.from("moved.txt"))
+var moved = root.join(path.Path("moved.txt"))
 try! io.rename(copied, moved)
 print(!io.exists(copied))
 print(io.exists(moved))
@@ -56,7 +56,7 @@ print(stat.isFile)
 print(!stat.isDir)
 print(!stat.isSymlink)
 
-var touched = path.join(root, path.from("touched.txt"))
+var touched = root.join(path.Path("touched.txt"))
 try! io.touch(touched)
 try! io.chmod(file, 420)
 
@@ -66,17 +66,17 @@ var recursive = try! io.readDirRecursive(root)
 print(len(recursive) >= 4)
 
 var resolvedDir = try! io.realpath(dir)
-var oldCwd = (try! os.cwd()).raw
+var oldCwd = (try! os.cwd()).toString()
 print(len(oldCwd) > 0)
 print(len(resolvedDir.toString()) > 0)
 try! os.chdir(dir)
-print((try! os.cwd()).raw == resolvedDir.toString())
-try! os.chdir(path.from(oldCwd))
+print((try! os.cwd()).toString() == resolvedDir.toString())
+try! os.chdir(path.Path(oldCwd))
 
-var link = path.join(root, path.from("sample-link.txt"))
+var link = root.join(path.Path("sample-link.txt"))
 try! io.symlink(file, link)
 print(io.isSymlink(link))
-print((try! io.readlink(link)).raw == file.raw)
+print((try! io.readlink(link)).toString() == file.toString())
 
 var tmpFile = try! io.createTempFile()
 print(len(tmpFile.toString()) > 0)

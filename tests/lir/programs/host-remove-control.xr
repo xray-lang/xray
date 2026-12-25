@@ -3,7 +3,7 @@ import path
 
 print(11)
 try {
-    io.remove(path.from("leaf"))
+    io.remove(path.Path("leaf"))
     print(22)
 } catch (e: io.IoError) {
     match (e) {

@@ -14,7 +14,7 @@ fn refusal(target: Path) -> string {
 
 fn scratch(name: string) -> Path {
     var base = try! io.createTempDir()
-    return path.join(base, path.from(name))
+    return base.join(path.Path(name))
 }
 
 @test
@@ -25,10 +25,10 @@ fn test_empty_path_is_rejected() {
 @test
 fn test_creates_every_missing_level() {
     var root = scratch("mkdirp_nested")
-    var deep = path.join(root, path.from("a/b/c"))
+    var deep = root.join(path.Path("a/b/c"))
     try! io.mkdirp(deep)
-    expect(io.isDir(path.join(root, path.from("a"))))
-    expect(io.isDir(path.join(root, path.from("a/b"))))
+    expect(io.isDir(root.join(path.Path("a"))))
+    expect(io.isDir(root.join(path.Path("a/b"))))
     expect(io.isDir(deep))
     try! io.removeAll(root)
 }
@@ -85,9 +85,9 @@ fn test_backslash_follows_host_filesystem_rules() {
 fn test_fails_when_an_intermediate_level_is_a_file() {
     var root = scratch("mkdirp_blocked")
     try! io.mkdirp(root)
-    var blocker = path.join(root, path.from("blocker"))
+    var blocker = root.join(path.Path("blocker"))
     try! io.writeFile(blocker, "not a directory")
     // The message names the level that is in the way.
-    expectEqual(refusal(path.join(blocker, path.from("child"))), "not a directory: " + blocker.toString())
+    expectEqual(refusal(blocker.join(path.Path("child"))), "not a directory: " + blocker.toString())
     try! io.removeAll(root)
 }

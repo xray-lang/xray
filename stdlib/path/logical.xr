@@ -3,15 +3,41 @@ import path
 import { Path } from path
 import "std/path/_lexical" as lexical
 
-export final class LogicalPath {
+// A relative sequence of components that every platform reads the same way.
+export final class LogicalPath implements Sendable, Hashable {
     private const _raw: string
     private init(raw: string) { this._raw=raw }
     toString() -> string { return this._raw }
 
+    // Null when a component is empty, "." or "..", or holds a backslash or NUL.
     static from(raw: string) -> LogicalPath? {
         if (!_valid(raw)) { return null }
         return LogicalPath(raw)
     }
+
+    join(...parts: LogicalPath) -> LogicalPath {
+        var texts: Array<string> = []
+        if (len(this._raw)>0) { texts.push(this._raw) }
+        for (part in parts) { if (len(part._raw)>0) { texts.push(part._raw) } }
+        return LogicalPath(texts.join("/"))
+    }
+
+    // The host path below `root`, or null when `root` is not absolute or the
+    // host cannot spell a component.
+    toNative(root: Path) -> Path? {
+        if (root.toString().contains("\0") || !root.isAbsolute()) { return null }
+        if (len(this._raw)==0) { return root }
+        const windows=path.separator()=="\\"
+        var result=root
+        for (part in try! this._raw.split("/")) {
+            if (windows && !_windowsComponent(part)) { return null }
+            result=result.join(Path(part))
+        }
+        return result
+    }
+
+    equals(other: LogicalPath) -> bool { return this._raw == other._raw }
+    hash() -> i64 { return lexical.hash(this._raw) }
 }
 
 fn _valid(raw: string) -> bool {
@@ -26,16 +52,6 @@ fn _valid(raw: string) -> bool {
         if (len(parts[i])==0 || parts[i]=="." || parts[i]=="..") { return false }
     }
     return true
-}
-
-export fn from(raw: string) -> LogicalPath? { return LogicalPath.from(raw) }
-
-export fn join(a: LogicalPath, b: LogicalPath) -> LogicalPath {
-    const left=a.toString()
-    const right=b.toString()
-    if (len(left)==0) { return b }
-    if (len(right)==0) { return a }
-    return LogicalPath.from(left+"/"+right)!
 }
 
 fn _windowsComponent(part: string) -> bool {
@@ -57,22 +73,4 @@ fn _windowsComponent(part: string) -> bool {
         if ("123456789¹²³".indexOf(last)>=0) { return false }
     }
     return true
-}
-
-export fn toNative(root: Path, value: LogicalPath) -> Path? {
-    const base=root.toString()
-    const bytes=base.bytes()
-    for (var i=0; i<len(bytes); i++) { if (bytes[i]==0) { return null } }
-    if (!path.isAbsolute(Path(base))) { return null }
-    const raw=value.toString()
-    if (!_valid(raw)) { return null }
-    if (len(raw)==0) { return Path(base) }
-    const parts=try! raw.split("/")
-    const windows=path.separator()=="\\"
-    var result=Path(base)
-    for (var i=0; i<len(parts); i++) {
-        if (windows && !_windowsComponent(parts[i])) { return null }
-        result=path.join(result,Path(parts[i]))
-    }
-    return result
 }

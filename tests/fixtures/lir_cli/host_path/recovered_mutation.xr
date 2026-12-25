@@ -5,7 +5,7 @@ import path
 
 fn rename() {
     defer { print("paths retired") }
-    try { io.rename(path.from("must-stay"), path.from("must-not-exist\0suffix")) }
+    try { io.rename(path.Path("must-stay"), path.Path("must-not-exist\0suffix")) }
     catch (e: IoError) { print(io.describe(e)) }
 }
 
@@ -14,11 +14,11 @@ fn checked() {
     assert(os.setEnv(key, "retained"))
     const snapshot = try! os.environment()
     assert(os.unsetEnv(key))
-    const before = (try! os.cwd()).raw
+    const before = (try! os.cwd()).toString()
 
-    try { os.chdir(path.from("absent-directory")) } catch (e: IoError) { print(io.describe(e)) }
+    try { os.chdir(path.Path("absent-directory")) } catch (e: IoError) { print(io.describe(e)) }
     rename()
-    assert((try! os.cwd()).raw == before)
+    assert((try! os.cwd()).toString() == before)
     print(snapshot[key])
 }
 
