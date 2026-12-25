@@ -47,7 +47,7 @@ static bool rbc_spawn_group(const XrRbcStack *stack, const XrRbcFunction *functi
     if (pc >= function->code_count || xr_rbc_word_op(function->code[pc]) != XR_RBC_SCOPE_MEMBER) return true;
     RbcTaskGroup *open = stack->group;
     if (!open || open->depth != stack->depth || open->slot != ((function->code[pc] >> 8) & 255u)) return false;
-    xrt_native_scope_member_error(open->handle, function->code[pc] >> 24);
+    xrt_native_scope_member_error(open->handle, (function->code[pc] >> 16) & 255u);
     *group = open;
     return true;
 }

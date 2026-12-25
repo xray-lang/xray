@@ -48,7 +48,7 @@ XR_FUNC XrtManagedStatus xrt_channel_close(XrtManagedHeader *endpoint);
 /* A stream is a channel fed by pump tasks (produce, merge). It takes over
  * their handles once. A failing pump leaves its failure before it releases
  * the sender; a receive that reads the end of the stream fails with it. */
-XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver, struct XrtScheduler *,
+XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver,
     const XrtTaskHandle *pumps, uint32_t count);
 XR_FUNC void xrt_channel_stream_fail(XrtManagedHeader *sender, uint32_t pump, const struct XrtExecutionFailure *);
 XR_FUNC XrtStatus xrt_channel_stream_end(XrtExec *, XrtManagedHeader *receiver, uint32_t source);

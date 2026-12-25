@@ -188,8 +188,11 @@ XR_LIR_OP(HELD_DROP, "held_drop", 1)
  * the first continuation parameter. Task<void> resumes without a value. */
 XR_LIR_OP(GO, "go", -1)
 XR_LIR_OP(TASK_AWAIT, "task_await", 1)
-XR_LIR_OP(TASK_RELEASE, "task_release", 1)
-XR_LIR_OP(TASK_UNWIND_RELEASE, "task_unwind_release", 1)
+/* Both borrow an Array of tasks and make one more task. FIRST ends as the
+ * member that ends first. ALL collects every result into an Array, whose
+ * element the type of the new task names, and ends with the first error. */
+XR_LIR_OP(TASK_FIRST, "task_first", 1)
+XR_LIR_OP(TASK_ALL, "task_all", 1)
 
 XR_LIR_OP(CHANNEL_NEW, "channel_new", 1)
 XR_LIR_OP(CHANNEL_TRY_SEND, "channel_try_send", 2)

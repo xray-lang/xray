@@ -63,7 +63,7 @@ static bool lower_task_worker_define(Lower *c, uint32_t worker, XrLirType row, X
         .consumed_parameters=shape.consumed,.consumed_parameter_count=shape.consumed_count,.error=target.error,
         .task_name_offset=target.task_name_offset,.task_name_length=target.task_name_length,
         .task_error_literal=target.task_error_literal,.may_suspend=target.may_suspend,
-        .suspend_conditional=target.suspend_conditional,.task_parameter_errors=target.task_parameter_errors};
+        .suspend_conditional=target.suspend_conditional};
     const XrLirArrayShape result = {row};
     XrLirInstruction call = {.op=XR_LIR_CALL,.type=target.result,.callee=callee,.source=lower_source(c)};
     good = good && lower_build(c, xr_lir_declare_function(c->module, &spec, output)) &&
@@ -86,7 +86,8 @@ static bool lower_task_workers(Lower *c) {
             if (!c->task_workers) c->task_workers = lower_alloc(c, c->source->function_count, sizeof(*c->task_workers));
             if (!c->task_workers) return false;
             XrLirFunction *made = &c->task_workers[op->immediate];
-            if (!made->id && !lower_task_worker_define(c, (uint32_t)op->immediate, lower_value_element(c, op->type), made))
+            if (!made->id && !lower_task_worker_define(c, (uint32_t)op->immediate,
+                    xr_lir_task_array_element(c->module, lower_type(c, op->type)), made))
                 return false;
         }
     }

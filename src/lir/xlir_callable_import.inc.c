@@ -39,7 +39,8 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
         const XrLirTypeData *data = &source->types[n];
         lir_import_dependency(needed, data->shape.element);
         if (lir_array_payload_shape(data->shape)) lir_import_dependency(needed, data->cell_element);
-        if (data->shape.kind == XR_LIR_TYPE_MAP) lir_import_dependency(needed, (XrLirType)data->shape.count);
+        if (data->shape.kind == XR_LIR_TYPE_MAP || data->shape.kind == XR_LIR_TYPE_TASK)
+            lir_import_dependency(needed, (XrLirType)data->shape.count);
         lir_import_dependency(needed, data->class_parent);
         if (data->shape.kind == XR_LIR_TYPE_RECORD || data->shape.kind == XR_LIR_TYPE_TUPLE) {
             if (data->shape.count > largest_record) largest_record = data->shape.count;
@@ -82,7 +83,8 @@ static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModul
         const XrLirTypeData *data = &source->types[n];
         XrLirTypeView shape = data->shape;
         shape.element = lir_imported_dependency(mapping, shape.element);
-        if (shape.kind == XR_LIR_TYPE_MAP) shape.count = lir_imported_dependency(mapping, (XrLirType)shape.count);
+        if (shape.kind == XR_LIR_TYPE_MAP || shape.kind == XR_LIR_TYPE_TASK)
+            shape.count = lir_imported_dependency(mapping, (XrLirType)shape.count);
         XrLirCallableType callable = data->callable;
         XrLirRecordIdentity record = data->record;
         uint32_t sum_fields = 0;

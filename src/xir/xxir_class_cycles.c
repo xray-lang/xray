@@ -94,6 +94,10 @@ static uint32_t class_cycle_edge_count(const ClassCycleWalk *walk, uint32_t inde
         return node->parameter_count != 0;
     case XR_XIR_TYPE_MAP:
         return 2;
+    /* A finished task owns its result or its error. What a running one owns
+     * besides goes when it ends. */
+    case XR_XIR_TYPE_TASK:
+        return 2;
     case XR_XIR_TYPE_TUPLE:
     case XR_XIR_TYPE_DATA_UNION:
         if (node->parameters) return node->parameter_count;
@@ -134,7 +138,7 @@ static XrXirType class_cycle_edge(const ClassCycleWalk *walk, uint32_t index, ui
     case XR_XIR_TYPE_NOMINAL: return node->nominal.fields[edge];
     case XR_XIR_TYPE_TUPLE:
     case XR_XIR_TYPE_DATA_UNION: return node->parameters[edge].type;
-    case XR_XIR_TYPE_MAP: return edge ? node->result : node->element;
+    case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_TASK: return edge ? node->result : node->element;
     default: return node->element;
     }
 }

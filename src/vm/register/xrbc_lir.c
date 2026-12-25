@@ -597,7 +597,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
     for (uint32_t value = 1; value <= v->value_count; ++value) {
         XrLirType type;
         if (xr_lir_value_type(input, (XrLirValue) {input, f.id, value}, &type) != XR_LIR_OK ||
-            (!rbc_lir_scalar(type) && !xr_lir_channel_endpoint(input, type) && !xr_lir_failure_snapshot(type) && !xr_lir_atomic_handle(type) && !xr_lir_iterator_handle(type) && !xr_lir_task_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
+            (!rbc_lir_scalar(type) && !xr_lir_runtime_handle(input, type) && !xr_lir_failure_snapshot(type) && !xr_lir_iterator_handle(type) && type != XR_LIR_TASK_GROUP && type != XR_LIR_I64_CELL && type != XR_LIR_I64_REF && type != XR_LIR_STRING && type != XR_LIR_STRING_CELL &&
              type != XR_LIR_STATE && type != XR_LIR_STATE_REF &&
              type != XR_LIR_VIEW_FRAME && type != XR_LIR_VIEW_CELL && type != XR_LIR_SLICE_I64 &&
              type != XR_LIR_MAP_STRING_I64 && type != XR_LIR_MAP_STRING_I64_CELL && type != XR_LIR_MAP_STRING_I64_REF &&
@@ -612,7 +612,7 @@ static bool rbc_lir_admit(const XrLirModule *input, XrLirFunction f,
         if (type == XR_LIR_STATE_REF) {
             XrLirStateReference shape = {0};
             if (xr_lir_state_reference_view(input, (XrLirValue){input, f.id, value}, &shape) != XR_LIR_OK ||
-                (!xr_lir_channel_endpoint(input, shape.payload) && !xr_lir_atomic_handle(shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
+                (!xr_lir_runtime_handle(input, shape.payload) && shape.payload != XR_LIR_STRING && shape.payload != XR_LIR_ARRAY &&
                  shape.payload != XR_LIR_MAP_STRING_I64 &&
                  !rbc_lir_scalar(shape.payload) && shape.payload != XR_LIR_UNIT &&
                  !rbc_lir_aggregate_type(input,shape.payload) && !rbc_lir_inline_type(input,shape.payload) &&
@@ -652,9 +652,9 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
         i->op == XR_LIR_CONTEXT_CAPTURE || i->op == XR_LIR_CONTEXT_SPREAD ||
         xr_lir_task_timeout(i->op) ||
-        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TEST_DEADLINE || i->op == XR_LIR_TASK_RELEASE || i->op == XR_LIR_TASK_QUERY ||
+        i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TEST_DEADLINE || i->op == XR_LIR_TASK_QUERY ||
         i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
-        i->op == XR_LIR_TASK_UNWIND_RELEASE) return true;
+        i->op == XR_LIR_TASK_FIRST || i->op == XR_LIR_TASK_ALL) return true;
     if (i->op == XR_LIR_PARALLEL_LANES || xr_lir_parallel_batch(i->op) || rbc_lir_captured_cell_point(input, function, i)) return true;
     if (i->op==XR_LIR_MAP_BORROW && i->operand_count) {
         XrLirType type=XR_LIR_TYPE_INVALID;
@@ -912,11 +912,6 @@ static XrRbcRegisterKind rbc_lir_register_kind(RbcLirCompiler *c, uint32_t value
     if (type == XR_LIR_MAP_STRING_I64) return XR_RBC_MAP_STRING_I64;
     if (type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF) return XR_RBC_BITS;
-    if (type == XR_LIR_TASK_BOOL) return XR_RBC_TASK_BOOL;
-    if (type == XR_LIR_TASK_I64) return XR_RBC_TASK_I64;
-    if (type == XR_LIR_TASK_UNIT) return XR_RBC_TASK_UNIT;
-    if (type == XR_LIR_TASK_STRING) return XR_RBC_TASK_STRING;
-    if (type == XR_LIR_TASK_ARRAY) return XR_RBC_TASK_ARRAY;
     if (type == XR_LIR_TASK_GROUP) return XR_RBC_TASK_GROUP;
     if (type == XR_LIR_I64_CELL) return XR_RBC_I64_BINDING;
     if (rbc_lir_callable_type(c->input, type)) return XR_RBC_FUNCTION;
@@ -992,22 +987,6 @@ static bool rbc_lir_normalize(RbcLirCompiler *c, XrLirType type, uint32_t destin
  * scalar arguments; the rest travel as outgoing spill arguments. */
 static uint32_t rbc_lir_window_arguments(uint32_t physical) {
     return physical < XR_RBC_REGISTER_PARAMETER_MAX ? physical : XR_RBC_REGISTER_PARAMETER_MAX;
-}
-
-/* Managed spawns read the checked argument table directly; even a long
- * argument list needs no contiguous register window or spill temporaries. */
-static bool rbc_lir_owned_spawn(RbcLirCompiler *c, const XrLirInstructionView *i) {
-    if (i->op != XR_LIR_GO && i->op != XR_LIR_SCOPED_GO) return false;
-    /* A worker that may throw reports its error through its typed code. Only
-     * the access row carries the mark that starts a Thread. */
-    if (i->type == XR_LIR_TASK_STRING || i->type == XR_LIR_TASK_ARRAY || (i->bits & XR_LIR_GO_THREAD) ||
-        c->input->functions[i->callee - 1].error) return true;
-    for (uint32_t p = i->op == XR_LIR_SCOPED_GO; p < i->operand_count; ++p) {
-        XrLirType type = rbc_lir_value_type(c, i->operands[p]);
-        if (xr_lir_task_callable_argument(c->input, type) || xr_lir_failure_snapshot(type) || xr_lir_task_handle(type) ||
-            xr_lir_task_owner_argument(c->input, type)) return true;
-    }
-    return false;
 }
 
 /* A direct call to compiled code whose arguments are all scalars moves each
@@ -1097,7 +1076,7 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             uint64_t strings=0,bits=0,refs=0,maps=0,arrays[XR_RBC_ARRAY_FAMILY_COUNT]={0};
             if (xr_lir_range_point(c->input, &i) || xr_lir_string_role(c->input, &i) || xr_lir_display_point(c->input, &i) || rbc_lir_map_point(c, &i) || rbc_lir_array_point(c, &i) || rbc_lir_aggregate_point(&i) ||
                 rbc_lir_aggregate_state(c->input, c->function, &i)) continue;
-            if (rbc_lir_owned_spawn(c, &i)) continue;
+            if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO) continue;
             bool direct = rbc_lir_direct_scalar_call(c, &i);
             for(uint32_t a=0;!direct && a<i.operand_count;++a) {
                 uint32_t v=i.operands[a];XrLirType type=rbc_lir_value_type(c,v);
@@ -1140,10 +1119,8 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 if(c->temporary_arrays[a]<arrays[a])c->temporary_arrays[a]=(uint32_t)arrays[a];
             }
             if(i.op==XR_LIR_CONDBR)c->control_scratch=true;
-            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || i.op == XR_LIR_STRING_DECODE ||
-                 xr_lir_await_error(&i)) && !window) window = 1;
-            if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
-            if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
+            if ((i.op == XR_LIR_INVOKE_INDIRECT || i.op == XR_LIR_STRING_DECODE || xr_lir_await_error(&i)) && !window) window = 1;
+            if (i.op == XR_LIR_CALL_INDIRECT && window < i.operand_count) window = i.operand_count;
             if(i.op==XR_LIR_CALL || i.op==XR_LIR_INVOKE) {
                 uint32_t mapped=c->functions[i.callee-1];
                 if (rbc_lir_package(mapped)) continue;
@@ -1167,11 +1144,9 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
         for (uint32_t n = 0; n < bv.instruction_count; ++n) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);
-            if (rbc_lir_owned_spawn(c, &i)) continue;
-            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || i.op == XR_LIR_STRING_DECODE ||
-                 xr_lir_await_error(&i)) && !window) window = 1;
-            if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
-            if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
+            if (i.op == XR_LIR_GO || i.op == XR_LIR_SCOPED_GO) continue;
+            if ((i.op == XR_LIR_INVOKE_INDIRECT || i.op == XR_LIR_STRING_DECODE || xr_lir_await_error(&i)) && !window) window = 1;
+            if (i.op == XR_LIR_CALL_INDIRECT && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_CALL || i.op == XR_LIR_INVOKE) {
                 uint32_t mapped = c->functions[i.callee - 1];
                 if (rbc_lir_package(mapped)) continue;
@@ -1468,35 +1443,20 @@ static bool rbc_lir_await_landing(RbcLirCompiler *c, const XrLirInstructionView 
 static bool rbc_lir_task_error_edge(RbcLirCompiler *, const XrLirInstructionView *);
 static bool rbc_lir_value_append(RbcLirCompiler *, XrRbcValueAccess);
 /* An await's ordinary paths: the business error edge, when the worker has
- * one, then the value edge. */
+ * one, then the value edge. The activation keeps the result until that edge
+ * has moved its owners, one of which can live where the result goes. */
 static bool rbc_lir_task_await(RbcLirCompiler *c, const XrLirInstructionView *i) {
     if (i->edge_count - xr_lir_await_landed(i) == 2 && !rbc_lir_task_error_edge(c, i)) return false;
     XrLirEdgeView edge = i->edges[0];
-    if (i->type == XR_LIR_UNIT)
-        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_UNIT, 0) &&
-            rbc_lir_edge(c, edge, 1);
+    if (!rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_AWAIT,.source=i->operands[0]}))
+        return false;
+    if (i->type == XR_LIR_UNIT) return rbc_lir_edge(c, edge, 1);
     XrLirBlockView target;
     xr_lir_block_view(c->input, (XrLirBlock){c->input,c->function.id,edge.target}, &target);
-    uint32_t formal = target.parameters[0], home = c->slots[formal];
-    if (i->type == XR_LIR_STRING || i->type == XR_LIR_ARRAY) {
-        bool array = i->type == XR_LIR_ARRAY;
-        bool scratch = false;
-        return rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_MANAGED, 0) &&
-            (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
-            rbc_lir_value_append(c, (XrRbcValueAccess){.operation=array ? XR_RBC_VALUE_TASK_ARRAY_RESULT : XR_RBC_VALUE_TASK_STRING_RESULT,.result=formal}) &&
-            rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
-    }
-    uint32_t result_slot = (!edge.argument_count && home != UINT32_MAX) ? home : c->register_count - 1;
     bool scratch = false;
-    /* Forward the existing owners before publishing the new scalar. The
-     * outgoing window cannot alias any of the live incoming registers. */
-    if (!rbc_lir_emit(c, XR_RBC_TASK_AWAIT, result_slot, c->slots[i->operands[0]], XR_RBC_AWAIT_I64, 0) ||
-        (edge.argument_count && !rbc_lir_copies(c, edge, 1, 1, true, &scratch))) return false;
-    if (home == UINT32_MAX) {
-        if (c->spill_home[formal] == UINT32_MAX ||
-            !rbc_lir_emit(c, XR_RBC_SPILL, result_slot, 0, 0, c->spill_home[formal])) return false;
-    } else if (result_slot != home && !rbc_lir_emit(c, XR_RBC_MOV, home, result_slot, 0, 0)) return false;
-    return rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
+    return (!edge.argument_count || rbc_lir_copies(c, edge, 1, 1, true, &scratch)) &&
+        rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_RESULT,.result=target.parameters[0]}) &&
+        rbc_lir_memo_enter(c, edge.target) && rbc_lir_jump(c, edge.target);
 }
 
 /* The ordinary path skips the status read. A cancellation enters its
@@ -1661,33 +1621,20 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         ++spawn.operands;
         --spawn.operand_count;
         return rbc_lir_instruction(c, &spawn) &&
-            rbc_lir_emit(c, XR_RBC_SCOPE_MEMBER, c->slots[i->operands[0]], result,
-                xr_lir_scope_member_error(c->input, &c->input->functions[c->function.id - 1], i), 0);
+            rbc_lir_emit(c, XR_RBC_SCOPE_MEMBER, c->slots[i->operands[0]],
+                xr_lir_scope_member_error(c->input, &c->input->functions[c->function.id - 1], i), 0, 0);
     }
     case XR_LIR_GO: {
-        bool main = (i->bits & XR_LIR_GO_MAIN) != 0;
-        bool background = (i->bits & XR_LIR_GO_BACKGROUND) != 0;
-        bool pinned = (i->bits & XR_LIR_GO_PINNED) != 0;
         uint32_t name = 0;
         if (xr_lir_spawn_name(i) && (!rbc_lir_literal(c, xr_lir_spawn_name(i), &name) ||
                 !rbc_lir_emit(c, XR_RBC_TASK_NAME, 0, 0, 0, name))) return false;
-        if (rbc_lir_owned_spawn(c, i)) {
-            XrRbcValueAccess access = {.operation=XR_RBC_VALUE_TASK_OWNER_SPAWN, .count=i->operand_count,
-                .result=i->result, .index=c->functions[i->callee-1]-1,
-                .window=(main ? XR_RBC_SPAWN_MAIN : 0u) | (background ? XR_RBC_SPAWN_BACKGROUND : 0u) |
-                    (pinned ? XR_RBC_SPAWN_PINNED : 0u) | ((i->bits & XR_LIR_GO_THREAD) ? XR_RBC_SPAWN_THREAD : 0u)};
-            return rbc_lir_value_arguments(c, i->operands, access.count, &access.first) && rbc_lir_value_append(c, access);
-        }
-        if (i->operand_count > XR_RBC_REGISTER_PARAMETER_MAX || i->operand_count >= c->register_count)
-            return rbc_lir_fail(c, XR_RBC_COMPILE_LIMIT, "task arguments exceed the scalar register window");
-        uint32_t first = c->register_count - i->operand_count;
-        for (uint32_t a = 0; a < i->operand_count; ++a) {
-            if (!rbc_lir_emit(c, XR_RBC_MOV, first + a, c->slots[i->operands[a]], 0, 0)) return false;
-        }
-        XrRbcOp spawn = pinned ? (background ? XR_RBC_TASK_SPAWN_PINNED_BACKGROUND : XR_RBC_TASK_SPAWN_PINNED) :
-            background ? (main ? XR_RBC_TASK_SPAWN_MAIN_BACKGROUND : XR_RBC_TASK_SPAWN_BACKGROUND) :
-            main ? XR_RBC_TASK_SPAWN_MAIN : XR_RBC_TASK_SPAWN;
-        return rbc_lir_emit(c, spawn, result, 0, 0, c->functions[i->callee - 1] - 1);
+        XrRbcValueAccess access = {.operation=XR_RBC_VALUE_TASK_SPAWN, .count=i->operand_count,
+            .result=i->result, .index=c->functions[i->callee-1]-1,
+            .window=(i->bits & XR_LIR_GO_MAIN ? XR_RBC_SPAWN_MAIN : 0u) |
+                (i->bits & XR_LIR_GO_BACKGROUND ? XR_RBC_SPAWN_BACKGROUND : 0u) |
+                (i->bits & XR_LIR_GO_PINNED ? XR_RBC_SPAWN_PINNED : 0u) |
+                (i->bits & XR_LIR_GO_THREAD ? XR_RBC_SPAWN_THREAD : 0u)};
+        return rbc_lir_value_arguments(c, i->operands, access.count, &access.first) && rbc_lir_value_append(c, access);
     }
     case XR_LIR_SLEEP:
         return rbc_lir_emit(c, XR_RBC_SLEEP, 0, 0, (uint32_t)i->bits, 0);
@@ -1699,19 +1646,9 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_emit(c, XR_RBC_TASK_QUERY, result, (uint32_t)i->bits, 0, 0);
     case XR_LIR_CONTEXT_CAPTURE:
         return rbc_lir_emit(c, XR_RBC_CONTEXT_CAPTURE, result, 0, 0, 0);
-    case XR_LIR_THREAD_DONE: case XR_LIR_THREAD_JOIN:
-        return rbc_lir_thread(c, i, result);
-    case XR_LIR_TASK_CANCEL:
-        return rbc_lir_emit(c, XR_RBC_TASK_CANCEL, c->slots[i->operands[0]], 0, 0, 0);
-    case XR_LIR_TASK_RELEASE:
-        return rbc_lir_emit(c, XR_RBC_TASK_RELEASE, c->slots[i->operands[0]], (uint32_t)i->bits, 0, 0);
-    case XR_LIR_TASK_UNWIND_RELEASE:
-        return rbc_lir_emit(c, XR_RBC_TASK_UNWIND_RELEASE, c->slots[i->operands[0]], 0, 0, 0);
-    case XR_LIR_TASK_TIMEOUT:
-        return rbc_lir_emit(c, XR_RBC_TASK_TIMEOUT_UNIT, result, c->slots[i->operands[0]], c->slots[i->operands[1]], 0);
     case XR_LIR_TASK_WAIT_RESULT:
         return rbc_lir_await_mark(c, i) &&
-            rbc_lir_emit(c, XR_RBC_TASK_AWAIT, 0, c->slots[i->operands[0]], XR_RBC_AWAIT_COMPLETION, 0) &&
+            rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_AWAIT,.source=i->operands[0],.index=1}) &&
             (c->cancel_mark == SIZE_MAX || rbc_lir_emit(c, XR_RBC_CANCEL_CLEAR, 0, 0, 0, 0)) &&
             rbc_lir_edge(c, i->edges[0], 1) && rbc_lir_await_landing(c, i);
     case XR_LIR_TASK_AWAIT:
@@ -2000,7 +1937,7 @@ static bool rbc_lir_spilled_instruction(RbcLirCompiler *c,const XrLirInstruction
         !c->immediates[i->result].materialize) return true;
     /* FAIL_STATUS is emitted inside FAIL_BR's failure arm. Its operand
      * there, and FAIL_RETURN's pending status, need no ordinary staging. */
-    if (!c->spill_count || rbc_lir_owned_spawn(c, i) || i->op == XR_LIR_FAIL_STATUS ||
+    if (!c->spill_count || i->op == XR_LIR_GO || i->op == XR_LIR_SCOPED_GO || i->op == XR_LIR_FAIL_STATUS ||
         i->op == XR_LIR_FAIL_BR || i->op == XR_LIR_FAIL_RETURN) return rbc_lir_instruction(c,i);
     uint32_t staged[XR_RBC_REGISTER_COUNT_MAX],count=0;
     RbcLirTemporaryUse use = {0};
@@ -2972,7 +2909,6 @@ static XrRbcCompileStatus rbc_compile_module(const XrLirModule *input, XrLirFunc
     XrLirFunctionView root;
     if (!output || *output || entry.module != input ||
         xr_lir_function_view(input, entry, &root) != XR_LIR_OK ||
-        input->functions[entry.id - 1].task_parameter_errors ||
         input->functions[entry.id - 1].test_error_boundary || input->functions[entry.id - 1].test_deadline_guarded)
         return rbc_lir_error(d, XR_RBC_COMPILE_INVALID, "invalid module, root or output",
             (XrLirSource) {0});

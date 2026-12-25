@@ -91,12 +91,12 @@ struct XrtScheduler {
     XrtTaskScope *scopes;
     XrtTaskBinding *root_bindings;
     XrtTaskProvide *root_provides;
-    /* Published once under the scheduler lock; any runner may read them. */
-    struct XrtTaskArrayDomain *_Atomic task_arrays[3];
-    /* An external finalizer transfers the last owner's pin to this list.
-     * The entry drops it so locally counted Task payloads stay on their executor. */
-    XrtTask *_Atomic foreign_owner_releases;
-    XrtTask *foreign_owner_tail;
+    /* What the handles share, made before the first record. */
+    struct XrtTaskDomain *task_domain;
+    /* The records whose last handle another thread released, newest first.
+     * The entry retires them, so that locally counted results stay on their
+     * executor. */
+    XrtTask *_Atomic foreign_releases;
     const XrtSourceMap *sources;
     /* Frames made by a thread that held no processor of this execution;
      * each processor keeps its own list. */
@@ -397,9 +397,6 @@ XR_FUNC XrtManagedStatus xrt_sched_promise(XrtScheduler *, XrtTaskHandle *empty)
  * registration when its only consumer loses the wait to cancellation. */
 XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *, XrtTaskHandle promise, XrtTaskFrameDrop revoke, void *borrowed);
 XR_FUNC void xrt_sched_close_wait(XrtScheduler *, XrtTaskHandle private_promise);
-XR_FUNC bool xrt_task_array_owner(const XrtManagedHeader *);
-/* The same task handles and room in another Array of this execution. */
-XR_FUNC XrtManagedStatus xrt_task_array_copy_create(const XrtManagedHeader *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *, XrtTaskHandle, XrtTaskResult);
 /* The wait_for of a step parked on a private wakeup by xrt_sched_park. */
 #define XRT_TASK_PARKED ((XrtTaskHandle)(uintptr_t)1)
@@ -467,6 +464,14 @@ XR_FUNC XrtTaskResult xrt_sched_drive_root(XrtTaskStep, uint32_t source_id, bool
 /* An observation owns the queued contenders until it settles or is abandoned. */
 XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);
+/* TASKS is an Array of tasks. The task that first makes ends like the first of
+ * them to finish, and the others are cancelled. The one that all makes ends
+ * with the first failure, or with an Array of OUTPUT whose rows are their
+ * results in order. Its Ops name the Array type of those results. */
+XR_FUNC XrtManagedStatus xrt_sched_task_first(XrtScheduler *, XrtManagedHeader *tasks,
+    uint32_t source, XrtTaskHandle *empty);
+XR_FUNC XrtManagedStatus xrt_sched_task_all(XrtScheduler *, XrtManagedHeader *tasks, XrtManagedOps *output,
+    uint32_t source, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskHandle);
 /* Where the error that a scope passes on goes: a value of TYPE of IMAGE, SIZE
@@ -488,11 +493,9 @@ XR_FUNC bool xrt_scope_error_receive(XrtTaskScope *, XrtTaskResult, const XrtSco
  * it, before that wait releases its handle. */
 XR_FUNC void xrt_sched_drop_delivered(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_unwind_release(XrtScheduler *, XrtTaskHandle);
-/* A lease lets a runtime value keep task handles that it may outlive the
- * scheduler with: released while the scheduler lives, forgotten after. */
-XR_FUNC XrtManagedStatus xrt_sched_handles_lease(XrtScheduler *, void **empty);
-XR_FUNC void xrt_sched_handles_observe(void *lease, XrtTaskHandle);
-XR_FUNC void xrt_sched_handles_release(void *lease, const XrtTaskHandle *, uint32_t count);
+/* The holder of the handle raises the task's failure itself, so nobody else
+ * reports it. The scheduler may be gone. */
+XR_FUNC void xrt_task_handle_observe(XrtTaskHandle);
 XR_FUNC bool xrt_sched_has_runnable(const XrtScheduler *);
 XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
 /* Ends the program's tasks once its root ended: runs every non-background

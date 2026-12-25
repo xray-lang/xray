@@ -1,4 +1,4 @@
-// A borrowed handle cannot leave as a return value.
+// A function returns the handle it was given.
 fn value() -> i64 { return 3 }
 fn same(task: Task<i64, Never>) -> Task<i64, Never> { return task }
 var task = go value()

@@ -442,70 +442,6 @@ static XrtManagedStatus rbc_value_string_held(RbcValueActivation *activation,XrR
     activation->backings_ready=true;
     return xrt_string_backing_append_place(place,types,suffix);
 }
-static XrtManagedStatus rbc_task_array_step(const XrRbcModule *module, XrRbcStack *stack,
-    RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, XrtValueKind kind, uint32_t source) {
-    if (access.index==XR_LIR_ARRAY_OP_NEW) {
-        const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-        if (access.count>activation->snapshot_capacity/sizeof(XrtTaskHandle)) return XRT_MANAGED_ARGUMENT;
-        XrtTaskHandle *items=(XrtTaskHandle *)activation->snapshots;
-        for (uint32_t p=0; p<access.count; ++p) {
-            XrRbcRegister *reg=rbc_value_register(stack,activation,args[p]);
-            if (!reg) return XRT_MANAGED_ARGUMENT;
-            items[p]=xr_rbc_task(reg->bits);
-        }
-        XrtManagedHeader *made=NULL;
-        XrtManagedStatus status=xrt_native_task_array_create_checked(kind,items,access.count,&made);
-        return rbc_value_store_owner(activation,home->first_owner,status,made);
-    }
-    RbcValueOrigin origin=rbc_value_origin(activation,args[0]);
-    XrtPlace place={0};
-    if (access.index==XR_LIR_ARRAY_OP_PUSH) {
-        XrtExternalOwner external;
-        XrtManagedStatus status=rbc_value_binding_place(module,stack,origin,&external,&place,source);
-        if (status!=XRT_MANAGED_OK) return status;
-        XrRbcRegister *item=rbc_value_register(stack,activation,args[1]);
-        if (!item) return XRT_MANAGED_ARGUMENT;
-        return xrt_native_task_array_push_checked(place,xr_rbc_task(item->bits));
-    }
-    const XrtManagedHeader *owner=NULL;
-    XrtManagedStatus status=rbc_value_header(activation,args[0],&owner);
-    if (status!=XRT_MANAGED_OK) return status;
-    XrRbcRegister *result=rbc_value_register(stack,activation,access.result);
-    if (!result) return XRT_MANAGED_ARGUMENT;
-    if (access.index==XR_LIR_ARRAY_OP_LEN) {
-        result->bits=(uint64_t)xrt_native_task_array_length(owner,source);
-        return XRT_MANAGED_OK;
-    }
-    status = rbc_reserve_frame_task(stack);
-    if (status != XRT_MANAGED_OK) return status;
-    uint32_t slot = activation->code->locations[access.result].index;
-    if (access.index==XR_LIR_ARRAY_OP_TASK_FIRST || access.index==XR_LIR_ARRAY_OP_TASK_ALL_I64) {
-        XrtTaskHandle task=0;
-        status=access.index==XR_LIR_ARRAY_OP_TASK_FIRST ? xrt_native_task_first_checked((XrtManagedHeader *)owner,source,&task) :
-            xrt_native_task_all_i64_checked((XrtManagedHeader *)owner,source,&task);
-        if (status==XRT_MANAGED_OK) {
-            rbc_record_frame_task(stack, activation->code, slot, task);
-            result->bits=xr_rbc_task_bits(task);
-            stack->scheduler=xrt_execution_tasks();
-        }
-        return status;
-    }
-    if (access.index!=XR_LIR_ARRAY_OP_GET) return XRT_MANAGED_ARGUMENT;
-    XrRbcRegister *index=rbc_value_register(stack,activation,args[1]);
-    if (!index) return XRT_MANAGED_ARGUMENT;
-    int64_t at;
-    memcpy(&at,&index->bits,sizeof(at));
-    XrtTaskHandle task = 0;
-    status = xrt_native_task_array_get_checked(owner, at, &task);
-    if (status == XRT_MANAGED_BOUNDS)
-        xrt_fatal_index(xrt_exec_current(), source, at, (uint64_t)xrt_native_task_array_length(owner, source));
-    if (status != XRT_MANAGED_OK) return status;
-    rbc_record_frame_task(stack, activation->code, slot, task);
-    result->bits=xr_rbc_task_bits(task);
-    if (!stack->scheduler) stack->scheduler=xrt_execution_tasks();
-    return XRT_MANAGED_OK;
-}
-
 static XrtManagedStatus rbc_value_array_borrow(XrRbcStack *stack, RbcValueActivation *activation,
     uint32_t value, const XrtManagedHeader **header) {
     const XrLirValueHome *home = rbc_value_home(activation->code, value);
@@ -561,7 +497,6 @@ static XrtManagedStatus rbc_value_array_step(const XrRbcModule *module,XrRbcStac
     bool create=access.index==XR_LIR_ARRAY_OP_NEW || access.index==XR_LIR_ARRAY_OP_REPEAT ||
         access.index==XR_LIR_ARRAY_OP_COPY_STRING_BYTES || access.index==XR_LIR_ARRAY_OP_WITH_CAPACITY;
     XrtValueKind value_kind=rbc_value_type_kind(activation, create ? access.result : args[0]);
-    if (xrt_value_kind_is_task_array(value_kind)) return rbc_task_array_step(module,stack,activation,access,args,value_kind,source);
     if (access.index == XR_LIR_ARRAY_OP_VACATE || access.index == XR_LIR_ARRAY_OP_CUT)
         return rbc_value_array_retire(module, stack, activation, access, value_kind, source);
     if (value_kind == XRT_VALUE_ARRAY_INLINE) {

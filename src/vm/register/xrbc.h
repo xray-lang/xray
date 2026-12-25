@@ -133,27 +133,14 @@
     X(OWNER_STRING_APPEND, ABX) \
     X(MAP_MEMO, ABC) \
     X(MAP_MEMO_KEEP, AB) \
-    X(TASK_SPAWN, ABX) \
-    X(TASK_AWAIT, ABC) \
-    X(TASK_RELEASE, AB) \
-    X(TASK_UNWIND_RELEASE, A) \
     X(SLEEP, ABC) \
     X(SCOPE_BEGIN, AB) \
-    X(SCOPE_MEMBER, ABC) \
+    X(SCOPE_MEMBER, AB) \
     X(SCOPE_WAIT, A) \
     X(SCOPE_JOIN, AB) \
-    X(TASK_CANCEL, A) \
-    X(TASK_SPAWN_MAIN, ABX) \
     X(TASK_QUERY, AB) \
     X(PACKAGE_CALL_I64, ABX) \
-    X(TASK_TIMEOUT_UNIT, ABC) \
     X(SCOPE_JOIN_ERROR, ABC) \
-    X(TASK_SPAWN_BACKGROUND, ABX) \
-    X(TASK_SPAWN_MAIN_BACKGROUND, ABX) \
-    X(TASK_SPAWN_PINNED, ABX) \
-    X(TASK_SPAWN_PINNED_BACKGROUND, ABX) \
-    X(THREAD_JOIN, ABC) \
-    X(THREAD_DONE, AB) \
     X(RUNE_FROM_I64, AB) \
     X(TEST_DEADLINE, NONE) \
     X(RUNE_IS_WHITESPACE, AB) \
@@ -328,12 +315,6 @@ typedef struct {
     int64_t immediate;
 } XrRbcOperands;
 
-/* The C operand of TASK_AWAIT and THREAD_JOIN identifies what the
- * continuation consumes. THREAD_JOIN never takes XR_RBC_AWAIT_COMPLETION. */
-typedef enum XrRbcAwaitMode {
-    XR_RBC_AWAIT_I64, XR_RBC_AWAIT_UNIT, XR_RBC_AWAIT_MANAGED, XR_RBC_AWAIT_COMPLETION
-} XrRbcAwaitMode;
-
 /* B of SCOPE_JOIN and C of SCOPE_JOIN_ERROR: how the path leaves its group. */
 typedef enum XrRbcScopeExit { XR_RBC_EXIT_NORMAL, XR_RBC_EXIT_EARLY, XR_RBC_EXIT_CANCELLED } XrRbcScopeExit;
 
@@ -347,22 +328,11 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_I64_BINDING,
     XR_RBC_MAP_STRING_I64, XR_RBC_MAP_STRING_I64_CELL, XR_RBC_MAP_STRING_I64_REF,
     XR_RBC_BOXED, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_F64_REF,
-    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY,
+    XR_RBC_TASK_GROUP,
     XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
     XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
-    XR_RBC_TASK_BOOL,
     XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
-
-static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
-    return kind == XR_RBC_TASK_BOOL || kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
-        kind == XR_RBC_TASK_ARRAY;
-}
-/* A worker's business error is not part of the register kind: the typed flow
- * records it as the owned handle's origin. */
-static inline bool xr_rbc_task_handle(XrRbcRegisterKind kind) {
-    return xr_rbc_task_kind(kind);
-}
 
 typedef enum XrRbcArrayOperation {
     XR_RBC_ARRAY_NEW, XR_RBC_ARRAY_LEN, XR_RBC_ARRAY_GET, XR_RBC_ARRAY_SET, XR_RBC_ARRAY_PUSH,
@@ -684,8 +654,8 @@ typedef struct XrRbcOutcome XrRbcOutcome;
 // stops no other, and the group passes on the errors of all that failed.
 // TASK_NAME Bx names the task of the next spawn after literal Bx. Without it a
 // task has the name of its worker.
-// SCOPE_MEMBER A,B,C adds the task of the spawn right before it, whose enum
-// without fields is member C of the union that the members throw. SCOPE_WAIT A
+// SCOPE_MEMBER A,B adds the task of the spawn right before it, whose enum
+// without fields is member B of the union that the members throw. SCOPE_WAIT A
 // waits for the members at the end of the body, as any other wait does.
 // SCOPE_JOIN A cancels the members unless the exit is normal, waits for them and
 // closes the group, innermost first. SCOPE_JOIN_ERROR also writes to B whether a

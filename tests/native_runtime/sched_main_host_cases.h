@@ -100,7 +100,7 @@ static void main_host_foreign_task_release(void *context) {
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
     TaskForeignRelease release = {0};
     CHECK(xrt_sched_promise(s, &release.task) == XRT_MANAGED_OK);
-    CHECK(xrt_sched_handles_lease(s, &release.lease) == XRT_MANAGED_OK);
+    release.owner = release.task;
 
     MainHostProbe probe = {0};
     main_host_probe_init(&probe);

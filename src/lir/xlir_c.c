@@ -316,14 +316,13 @@ static void c_format(LirC *c, const char *format, ...) {
     va_end(again);
 }
 static bool c_managed_leaf(const LirC *c, XrLirType type) {
-    return xr_lir_channel_endpoint(c->request->module, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
+    return xr_lir_runtime_handle(c->request->module, type) || xr_lir_failure_snapshot(type) ||
         xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
         xr_lir_hash_type(c->request->module, type);
 }
 static const char *c_builtin_type(XrLirType type) {
     if (xr_lir_channel_endpoint(NULL, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
         xr_lir_iterator_handle(type)) return "XrtManagedHeader *";
-    if (xr_lir_task_handle(type)) return "XrtTaskHandle";
     if (type == XR_LIR_TASK_GROUP) return "XrtTaskScope *";
     if (type == XR_LIR_I64_CELL) return "int64_t *";
     if (type == XR_LIR_I64_REF) return "XrlI64Ref";
@@ -1107,16 +1106,16 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_ERROR_SNAPSHOT: case XR_LIR_TASK_ERROR_EXACT:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
         case XR_LIR_CONTEXT_CAPTURE: case XR_LIR_CONTEXT_SPREAD:
-        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TEST_DEADLINE: case XR_LIR_TASK_RELEASE: case XR_LIR_TASK_UNWIND_RELEASE: case XR_LIR_TASK_QUERY:
+        case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_TASK_POLL: case XR_LIR_GO: case XR_LIR_TASK_AWAIT: case XR_LIR_TASK_CANCEL: case XR_LIR_TEST_DEADLINE: case XR_LIR_TASK_FIRST: case XR_LIR_TASK_ALL: case XR_LIR_TASK_QUERY:
         case XR_LIR_THREAD_JOIN: case XR_LIR_THREAD_DONE:
             if (v->op == XR_LIR_ERROR_IS || v->op == XR_LIR_ERROR_NARROW ||
                 v->op == XR_LIR_ERROR_SNAPSHOT || (v->op == XR_LIR_TASK_ERROR_EXACT && v->bits)) {
                 c->error_metadata = true;
                 c->used_literals[(uint32_t)v->bits - 1] |= C_LITERAL_ERROR_METADATA;
             }
-            if (v->op == XR_LIR_SCOPE_JOIN && xr_lir_scope_error_literal(v)) {
+            if ((v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_TASK_AWAIT) && xr_lir_received_error_literal(v)) {
                 c->error_metadata = true;
-                c->used_literals[xr_lir_scope_error_literal(v) - 1] |= C_LITERAL_ERROR_METADATA;
+                c->used_literals[xr_lir_received_error_literal(v) - 1] |= C_LITERAL_ERROR_METADATA;
             }
             if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && xr_lir_spawn_name(v))
                 c->used_literals[xr_lir_spawn_name(v) - 1] |= C_LITERAL_BYTES;
@@ -1545,11 +1544,6 @@ static void c_signature(LirC *c, bool definition) {
                     const char *type = c_type(c,c->view.parameter_types[p]);
                     c_format(c,"    %s p%" PRIu32 " = args ? args->p%" PRIu32 " : (%s){0}; (void)p%" PRIu32 ";\n",
                         type, p, p, type, p);
-                    continue;
-                }
-                if (xr_lir_task_handle(c->view.parameter_types[p])) {
-                    c_format(c, "    XrtTaskHandle p%" PRIu32 " = args ? args[%" PRIu32 "].as.task : NULL; (void)p%" PRIu32 ";\n",
-                        p, p, p);
                     continue;
                 }
                 XrLirType type = c->view.parameter_types[p];
@@ -3726,7 +3720,6 @@ static void c_emit(LirC *c, XrLirType root_result) {
         c_text(c,"typedef XrtNativeI64Ref XrlI64Ref;\n");
     if (c->views) c_text(c, "#include \"xray_native_window.h\"\n\n");
     if (c->arrays) c_text(c, "#include \"xray_native_array.h\"\n");
-    if (c->arrays) c_text(c, "#include \"xray_native_task_array.h\"\n\n");
     if (c->maps) c_text(c, "#include \"xray_native_map.h\"\n\n");
     if (c->displays) c_text(c, "#include \"xray_native_pod.h\"\n\n");
     /* Copies name the library function itself rather than a checked macro
@@ -4046,7 +4039,6 @@ static XrLirCStatus c_emit_output(const XrLirCRequest *request, XrLirCOutput *ou
         request->entry.module != request->module ||
         xr_lir_function_view(request->module, request->entry, &entry) != XR_LIR_OK ||
         entry.kind != XR_LIR_FUNCTION_DEFINITION || entry.error ||
-        request->module->functions[request->entry.id - 1].task_parameter_errors ||
         request->module->functions[request->entry.id - 1].test_error_boundary ||
         request->module->functions[request->entry.id - 1].test_deadline_guarded ||
         c_input_slice_result(request->module, entry.result) ||

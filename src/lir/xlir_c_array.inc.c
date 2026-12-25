@@ -286,74 +286,9 @@ static void c_array_cut(LirC *c, const XrLirInstructionView *v, uint32_t source)
     c_value(c, v->operands[1]); c_text(c, ", ");
     c_value(c, v->operands[2]); c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
 }
-static void c_task_array_failed(LirC *c, uint32_t source) {
-    c_text(c, " if (xrl_status != XRT_MANAGED_OK)");
-    c_managed_leave(c, "xrl_status", source);
-}
-static void c_task_array_call(LirC *c, const XrLirInstructionView *v,
-    XrLirType element, XrLirArrayOperation op, uint32_t source) {
-    if (op == XR_LIR_ARRAY_OP_NEW) {
-        c_values_ensure(c, source);
-        c_format(c, "    { XrtManagedHeader *xrl_made = NULL; XrtManagedStatus xrl_status = "
-            "xrt_native_task_array_create_checked(%s, ",
-            element == XR_LIR_TASK_STRING ? "XRT_VALUE_ARRAY_TASK_STRING" :
-            element == XR_LIR_TASK_I64 ? "XRT_VALUE_ARRAY_TASK_I64" : "XRT_VALUE_ARRAY_TASK_UNIT");
-        if (v->operand_count) {
-            c_text(c, "(const XrtTaskHandle[]){");
-            for (uint32_t i = 0; i < v->operand_count; ++i) {
-                if (i) c_text(c, ", ");
-                c_value(c, v->operands[i]);
-            }
-            c_text(c, "}");
-        } else c_text(c, "NULL");
-        c_format(c, ", %u, &xrl_made);", v->operand_count);
-        c_task_array_failed(c, source);
-        c_text(c, "\n");
-        c_frame_home_store(c, c->homes->values[v->result].first_owner);
-        c_text(c, "xrl_made); }\n");
-        if (c->status == XR_LIR_C_OK) c->array_frame_block = c->block;
-    } else if (op == XR_LIR_ARRAY_OP_PUSH) {
-        c_array_edit_frame(c, source);
-        c_text(c, "    { XrtManagedStatus xrl_status = xrt_native_task_array_push_checked(");
-        c_value(c, v->operands[0]);
-        c_text(c, ", ");
-        c_value(c, v->operands[1]);
-        c_text(c, ");");
-        c_task_array_failed(c, source);
-        c_text(c, " }\n");
-    } else if (op == XR_LIR_ARRAY_OP_TASK_FIRST || op == XR_LIR_ARRAY_OP_TASK_ALL_I64) {
-        c_format(c, "    { XrtTaskHandle task = 0; XrtManagedStatus xrl_status = xrt_native_task_%s_checked((XrtManagedHeader *)",
-            op == XR_LIR_ARRAY_OP_TASK_FIRST ? "first" : "all_i64");
-        c_value(c,v->operands[0]);
-        c_format(c,", %u, &task);", source);
-        c_task_array_failed(c, source);
-        c_format(c, " v%u = task; }\n", v->result);
-    } else if (op == XR_LIR_ARRAY_OP_GET) {
-        c_format(c, "    { XrtTaskHandle xrl_task = 0; XrtManagedStatus xrl_status = xrt_native_task_array_get_checked(");
-        c_value(c, v->operands[0]);
-        c_text(c, ", ");
-        c_value(c, v->operands[1]);
-        c_text(c, ", &xrl_task);");
-        c_format(c, " if (xrl_status == XRT_MANAGED_BOUNDS) xrt_fatal_index(%s, %u, ", c_exec(c), source);
-        c_value(c, v->operands[1]);
-        c_text(c, ", (uint64_t)xrt_native_task_array_length(");
-        c_value(c, v->operands[0]);
-        c_format(c, ", %u));", source);
-        c_task_array_failed(c, source);
-        c_format(c, " v%u = xrl_task; }\n", v->result);
-    } else if (op == XR_LIR_ARRAY_OP_LEN) {
-        c_format(c, "    v%u = xrt_native_task_array_length(", v->result);
-        c_value(c, v->operands[0]);
-        c_format(c, ", %u);\n", source);
-    } else c_error(c, XR_LIR_C_UNSUPPORTED, "unsupported task Array operation");
-}
-
 static void c_array_call(LirC *c, const XrLirInstructionView *v,
     const XrLirArrayIntrinsic *shape, uint32_t source) {
     XrLirType element = xr_lir_array_intrinsic_element(shape);
-    if (xr_lir_task_handle(element)) {
-        c_task_array_call(c, v, element, shape->operation, source); return;
-    }
     if (shape->operation == XR_LIR_ARRAY_OP_LEN) {
         c_format(c,"    v%" PRIu32 " = (int64_t)((const XrtArrayBacking *)",v->result);
         c_value(c,v->operands[0]); c_text(c,")->length;\n"); return;

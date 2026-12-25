@@ -51,7 +51,7 @@ static bool lower_recursive_enum(const Lower *c, XrXirType type) {
         XrLirType physical = lower_type(c, field.type);
         if (physical == XR_LIR_ARRAY) {
             XrLirType element = lower_array_element(c, field.type);
-            if (xr_lir_internal_array_family(element) != UINT32_MAX && !xr_lir_task_handle(element)) continue;
+            if (xr_lir_internal_array_family(element) != UINT32_MAX) continue;
         }
         if (physical != XR_LIR_STRING && lir_pod_scalar(physical) >= XR_POD_SCALAR_COUNT) return false;
     }
@@ -217,6 +217,22 @@ static bool lower_channel_finish(Lower *c, XrXirType type, const XrXirTypeNode *
     return lower_build(c, xr_lir_channel_type(c->module, node->kind == XR_XIR_TYPE_SENDER, message, element,
         &c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
 }
+/* A task, once the type of its result is there. Its record has room for one
+ * word or one reference, so any other result is the only row of an Array. */
+static bool lower_task_finish(Lower *c, XrXirType type, const XrXirTypeNode *node) {
+    const XrXirType result = node->element, failure = node->result;
+    const bool wraps = lower_task_wraps(c, type);
+    if (!lower_receive_type(c, result) || (wraps && !lower_receive_array_row(c, result))) return false;
+    const XrLirType delivered = wraps ? XR_LIR_ARRAY : lower_type(c, result);
+    const XrLirType row = wraps ? lower_array_row(c, result) : lower_array_element(c, result);
+    if (delivered == XR_LIR_ARRAY && !row) return lower_unsupported(c, "Task result type");
+    c->arrays |= delivered == XR_LIR_ARRAY;
+    if (failure != XR_XIR_NEVER && !lower_is_reportable_error(c, failure)) return lower_unsupported(c, "Task error type");
+    if (failure != XR_XIR_NEVER && !lower_receive_type(c, failure)) return false;
+    return lower_build(c, xr_lir_task_type(c->module, delivered, row,
+        failure == XR_XIR_NEVER ? XR_LIR_TYPE_INVALID : lower_type(c, failure),
+        &c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
+}
 /* A Map or a Set, once the types of its key and its value are there. */
 static bool lower_hash_finish(Lower *c, XrXirType type, const XrXirTypeNode *node) {
     XrLirType *output = &c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE];
@@ -271,8 +287,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         bool callable = node && node->kind == XR_XIR_TYPE_CALLABLE;
         bool tuple = node && node->kind == XR_XIR_TYPE_TUPLE;
         bool channel = node && xr_xir_type_kind_is_channel_endpoint(node->kind);
+        bool task = node && node->kind == XR_XIR_TYPE_TASK;
         /* A row with one payload of its own. */
-        bool holder = node && (node->kind == XR_XIR_TYPE_NULLABLE || channel);
+        bool holder = node && (node->kind == XR_XIR_TYPE_NULLABLE || channel || task);
         if (!node || (!record && !enumeration && !callable && !tuple && !hash && !holder)) {
             good = lower_unsupported(c, "Nullable payload has no inline POD layout"); break;
         }
@@ -355,7 +372,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             if (c->constructed_types[(uint32_t)dependency - XR_XIR_CONSTRUCTED_TYPE_BASE]) continue;
             if (child->kind == XR_XIR_TYPE_NULLABLE || child->kind == XR_XIR_TYPE_NOMINAL ||
                 child->kind == XR_XIR_TYPE_CALLABLE || child->kind == XR_XIR_TYPE_TUPLE ||
-                xr_xir_type_kind_is_channel_endpoint(child->kind) || lower_hash_type(c, dependency)) {
+                child->kind == XR_XIR_TYPE_TASK || xr_xir_type_kind_is_channel_endpoint(child->kind) ||
+                lower_hash_type(c, dependency)) {
                 if (depth == capacity) { good = lower_unsupported(c, "cyclic canonical record dependency"); break; }
                 frames[depth++] = (LowerRecordFrame){dependency, 0};
             } else if (child->kind == XR_XIR_TYPE_FIXED_ARRAY)
@@ -367,6 +385,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
         else if (callable) good = lower_receive_callable(c, frame->type, node);
         else if (tuple) good = lower_tuple_finish(c, frame->type, node);
         else if (channel) good = lower_channel_finish(c, frame->type, node);
+        else if (task) good = lower_task_finish(c, frame->type, node);
         else if (hash) good = lower_hash_finish(c, frame->type, node);
         else {
             XrXirType inline_element = lower_inline_array_source_element(c, node->element);
@@ -382,7 +401,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 lower_type(c, node->element);
             XrLirType array_element = element == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
             XrLirType *output = &c->constructed_types[(uint32_t)frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE];
-            if (inline_element || (array_element && !xr_lir_task_handle(array_element)))
+            if (inline_element || array_element)
                 good = lower_build(c, xr_lir_nullable_array_type(c->module, array_element, output));
             else if (!element || element == XR_LIR_ARRAY)
                 good = lower_unsupported(c, "Nullable payload has no inline POD layout");

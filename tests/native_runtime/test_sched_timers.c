@@ -569,6 +569,9 @@ int main(int argc, char **argv) {
     OK(xrt_sched_task_timeout(&scheduler,input,100,1,&pending));
     CHECK(pending);
     xrt_sched_dispose(&scheduler);
+    /* A handle outlives the scheduler of its task. */
+    xrt_managed_drop(input);
+    xrt_managed_drop(pending);
     XrtBillingStats final = xrt_billing_owner_stats(billing);
     CHECK(final.blocks == initial.blocks && final.bytes == initial.bytes);
     xrt_billing_owner_drop(billing);

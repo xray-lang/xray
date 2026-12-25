@@ -474,6 +474,7 @@ XR_FUNCDEF XrtManagedOps *xrt_billing_kind_ops_dynamic(XrtBillingOwner *owner, X
             slot->plan.publication.share_payload = NULL;
             slot->plan.owned_tail_length_offset = SIZE_MAX;
             slot->plan.synchronized = false;
+            slot->plan.resident = false;
             slot->plan.value = false;
             atomic_init(&slot->ops.references, XR_SIGNED_RC_IMMORTAL);
             atomic_init(&slot->ops.verified, NULL);
@@ -529,6 +530,7 @@ static XrtManagedStatus runtime_type_plan_new(XrtBillingOwner *owner, const XrtR
     plan->child_active = child_active;
     plan->owned_tail_length_offset = owned_tail_length_offset;
     plan->synchronized = synchronized;
+    plan->resident = false;
     plan->value = value;
     size_t *fields = (size_t *)(plan + 1);
     if (spec->child_count) memcpy(fields, spec->child_offsets, spec->child_count * sizeof(size_t));
@@ -594,6 +596,13 @@ XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_identified(XrtBillingOwner
     XRT_PROVEN(producer, "an identified synchronized plan has a private producer key");
     XrtManagedStatus status = xrt_runtime_type_plan_new_synchronized(owner, spec, output);
     if (status == XRT_MANAGED_OK) (*output)->publication.producer = producer;
+    return status;
+}
+XR_FUNCDEF XrtManagedStatus xrt_runtime_type_plan_new_resident(XrtBillingOwner *owner,
+    const XrtRuntimeTypeSpec *spec, const void *producer, XrtRuntimeTypePlan **output) {
+    XRT_PROVEN(spec && spec->drop_payload && !spec->stride, "a resident type takes back its fixed storage");
+    XrtManagedStatus status = xrt_runtime_type_plan_new_identified(owner, spec, producer, output);
+    if (status == XRT_MANAGED_OK) (*output)->resident = true;
     return status;
 }
 XRAY_API bool xrt_runtime_type_plan_retain(XrtRuntimeTypePlan *plan) {
@@ -988,6 +997,10 @@ static XrtManagedHeader *retirement_finish(XrtManagedHeader *value, XrtManagedHe
     XrtManagedOps *ops = (XrtManagedOps *)value->ops;
     XrtBillingOwner *owner = ops->billing;
     const XrtRuntimeTypePlan *plan = ops->plan;
+    if (XR_UNLIKELY(plan->resident)) {
+        plan->spec.drop_payload(value, plan->spec.code.context);
+        return parent;
+    }
     if (children) parent = child_take_field(child_field(value, 0));
     if (children > 1) child_store(value, 1, NULL);
     atomic_fetch_and_explicit(&value->flags, ~retirement_cursor, memory_order_relaxed);

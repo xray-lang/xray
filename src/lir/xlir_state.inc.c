@@ -25,12 +25,11 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
     case XR_LIR_I32: case XR_LIR_U32: case XR_LIR_F32: *size = 4; *alignment = 4; return true;
     case XR_LIR_I64: case XR_LIR_U64: case XR_LIR_F64: case XR_LIR_RUNE:
         *size = 8; *alignment = 8; return true;
-    case XR_LIR_ATOMIC_F64: case XR_LIR_ATOMIC_BOOL: case XR_LIR_ATOMIC_I64: case XR_LIR_SENDER_STRING: case XR_LIR_RECEIVER_STRING: case XR_LIR_SENDER_I64: case XR_LIR_RECEIVER_I64:
     case XR_LIR_STRING: case XR_LIR_ARRAY: case XR_LIR_MAP_STRING_I64:
         *size = sizeof(void *); *alignment = _Alignof(void *); return true;
     default: {
         if (xr_lir_inline_aggregate_type(m, type) || xr_lir_class_payload(m, type, NULL) ||
-            xr_lir_hash_type(m, type) || xr_lir_channel_endpoint(m, type)) {
+            xr_lir_hash_type(m, type) || xr_lir_runtime_handle(m, type)) {
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
         XrLirTypeView view;

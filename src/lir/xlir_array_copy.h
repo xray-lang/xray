@@ -32,7 +32,7 @@ static inline XrLirStatus lir_copy_array_signature(const XrLirModule *input,
     if (status == XR_LIR_OK) status = xr_lir_function_view(input, source, &view);
     for (uint32_t p = 0; status == XR_LIR_OK && p < view.parameter_count; ++p) {
         if (view.parameter_types[p] != XR_LIR_ARRAY && view.parameter_types[p] != XR_LIR_ARRAY_CELL &&
-            view.parameter_types[p] != XR_LIR_ARRAY_REF && view.parameter_types[p] != XR_LIR_TASK_ARRAY) continue;
+            view.parameter_types[p] != XR_LIR_ARRAY_REF) continue;
         XrLirValue value = {0};
         status = xr_lir_function_parameter((XrLirModule *)target.module, target, p, &value);
         if (status == XR_LIR_OK) status = xr_lir_array_shape_view(input,
@@ -49,7 +49,7 @@ static inline XrLirStatus lir_copy_array_value(const XrLirModule *input,
     if (status == XR_LIR_OK && type == XR_LIR_STRING && xr_lir_value_held(input, source))
         return xr_lir_set_held((XrLirModule *)target.module, target);
     if (status != XR_LIR_OK || (type != XR_LIR_ARRAY && type != XR_LIR_ARRAY_CELL &&
-        type != XR_LIR_ARRAY_REF && type != XR_LIR_TASK_ARRAY)) return status;
+        type != XR_LIR_ARRAY_REF)) return status;
     XrLirArrayShape shape = {0};
     status = xr_lir_array_shape_view(input, source, &shape);
     if (status == XR_LIR_OK)

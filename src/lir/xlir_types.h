@@ -40,7 +40,10 @@ typedef enum XrLirTypeKind {
     /* The two ends of a channel. The element is the message. Channels of
      * integers and of Strings keep their builtin numbers instead. */
     XR_LIR_TYPE_SENDER,
-    XR_LIR_TYPE_RECEIVER
+    XR_LIR_TYPE_RECEIVER,
+    /* The handle of a task. The element is what the worker delivers, and the
+     * count is the error that it can end with, or zero. */
+    XR_LIR_TYPE_TASK
 } XrLirTypeKind;
 
 typedef struct XrLirTypeView {
@@ -272,7 +275,7 @@ static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint3
     bool mixed = false;
     for (uint32_t i = 0; types && i < count; ++i) {
         if (types[i] == XR_LIR_I64) continue;
-        if (types[i] != XR_LIR_I1 && !xr_lir_task_owner_argument(module, types[i]) && !xr_lir_task_handle(types[i]) &&
+        if (types[i] != XR_LIR_I1 && !xr_lir_task_owner_argument(module, types[i]) &&
             !xr_lir_task_callable_argument(module, types[i])) return false;
         mixed = true;
     }
@@ -309,10 +312,35 @@ XR_FUNC XrLirType xr_lir_channel_array_element(const XrLirModule *, XrLirType en
 static inline bool xr_lir_channel_endpoint(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_element(module, type, true) || xr_lir_channel_element(module, type, false);
 }
-/* One counted reference to an object of the runtime: an Atomic or an end of a
- * channel. Copies of it share that object. */
+
+/* What a worker hands over as its result: nothing, a truth value, an integer,
+ * a String or an Array. Any other result travels as the only row of an Array. */
+static inline bool xr_lir_task_result(XrLirType type) {
+    return type == XR_LIR_UNIT || type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_STRING || type == XR_LIR_ARRAY;
+}
+/* An Array result names its element. ERROR is what the worker can throw, or zero. */
+XR_FUNC XrLirStatus xr_lir_task_type(XrLirModule *, XrLirType result, XrLirType array_element, XrLirType error,
+    XrLirType *output);
+static inline bool xr_lir_task_handle(const XrLirModule *module, XrLirType type) {
+    XrLirTypeView shape;
+    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_TASK;
+}
+/* What a wait for the task of a handle gives, or no type for any other value. */
+static inline XrLirType xr_lir_task_payload(const XrLirModule *module, XrLirType task) {
+    XrLirTypeView shape;
+    return task >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, task, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_TASK ? shape.element : XR_LIR_TYPE_INVALID;
+}
+static inline XrLirType xr_lir_task_error(const XrLirModule *module, XrLirType task) {
+    XrLirTypeView shape;
+    return task >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, task, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_TASK ? (XrLirType)shape.count : XR_LIR_TYPE_INVALID;
+}
+XR_FUNC XrLirType xr_lir_task_array_element(const XrLirModule *, XrLirType task);
+/* One counted reference to an object of the runtime: an Atomic, an end of a
+ * channel or a task. Copies of it share that object. */
 static inline bool xr_lir_runtime_handle(const XrLirModule *module, XrLirType type) {
-    return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(module, type);
+    return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(module, type) || xr_lir_task_handle(module, type);
 }
 /* Whether the messages of a channel are scalar words. */
 static inline bool xr_lir_channel_scalar(XrLirType message) {

@@ -89,16 +89,16 @@ static void verify_tls_reservation(XrtManagedRoot *root, XrtManagedFrame *frame,
     CHECK(!continuation && xrt_billing_finalizer_count(billing) == 1);
 
     const XrtManagedFrameCapture inputs[] = {{NULL, connection}, {NULL, hostname}, {NULL, alpn}};
-    const XrtTaskFrameCaptures captures = {.managed=inputs,.managed_count=sizeof(inputs) / sizeof(*inputs)};
+    const size_t count = sizeof(inputs) / sizeof(*inputs);
     int32_t before[sizeof(inputs) / sizeof(*inputs)];
-    for (size_t i = 0; i < captures.managed_count; ++i)
+    for (size_t i = 0; i < count; ++i)
         before[i] = atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed);
     XrtManagedFrame *parked = NULL;
-    CHECK(xrt_native_task_park_captures(root, frame, &parked, &captures) == XRT_MANAGED_OK && parked == frame);
+    CHECK(xrt_managed_frame_park_captures(root, frame, &parked, inputs, count) == XRT_MANAGED_OK && parked == frame);
     XrtManagedFrameLocations resumed = {0};
     xrt_managed_frame_resume(root, &parked, &resumed);
     CHECK(!parked && resumed.frame == frame);
-    for (size_t i = 0; i < captures.managed_count; ++i) {
+    for (size_t i = 0; i < count; ++i) {
         xrt_managed_drop(inputs[i].next);
         CHECK(atomic_load_explicit(&inputs[i].next->references, memory_order_relaxed) == before[i]);
     }

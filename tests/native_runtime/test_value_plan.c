@@ -888,15 +888,24 @@ static void nested_dynamic_sums(void) {
 static void record_with_task_array(void) {
     Fixture fixture;
     fixture_init(&fixture, SIZE_MAX, true);
-    XrtValuePlan *tasks = reference(&fixture, XRT_VALUE_ARRAY_TASK_I64);
+    XrtValuePlan *result = scalar(&fixture, XRT_VALUE_I64, 8, 8);
+    size_t handle = 0;
+    XrtValuePlanSpec shape = {.kind=XRT_VALUE_TASK, .size=sizeof(void *), .alignment=alignof(void *),
+        .owned_offsets=&handle, .owned_count=1, .element=result};
+    XrtValuePlan *task = new_plan(&fixture, shape);
+    shape.kind = XRT_VALUE_ARRAY_INLINE;
+    shape.element = task;
+    XrtValuePlan *tasks = new_plan(&fixture, shape);
     XrtValueSlotSpec field = {tasks, 0, "tasks", 5, 0};
     size_t offset = 0;
     XrtValuePlanSpec spec = {.kind=XRT_VALUE_RECORD, .size=sizeof(void *), .alignment=alignof(void *),
-        .fields=&field, .field_count=1, .owned_offsets=&offset, .owned_count=1};
+        .fields=&field, .field_count=1, .owned_offsets=&offset, .owned_count=1, .record_array_rows=true};
     XrtValuePlan *record = new_plan(&fixture, spec);
 
     xrt_value_plan_drop(record);
     xrt_value_plan_drop(tasks);
+    xrt_value_plan_drop(task);
+    xrt_value_plan_drop(result);
     fixture_done(&fixture);
 }
 

@@ -293,6 +293,21 @@ static bool source_task_member_reference(SourceContext *ctx,SourceNode *node,
     }
     return source_query_target_token_reference(ctx,node,ctx->task_members[slot],XR_XIR_SOURCE_CALL);
 }
+/* These members act on the task, so they ask for a place that may be changed.
+ * They leave the place as it is and only read its handle. */
+static bool source_task_receiver(SourceContext *ctx, SourceNode *object, SourceValue *task) {
+    SourceValue place = {0};
+    XrXirTypedPlaceAction action;
+    if (!source_value_place(ctx, object, &place)) return false;
+    const XrXirTypeNode *shape = xr_xir_type_node(&ctx->types, place.type);
+    if (!shape || shape->kind != XR_XIR_TYPE_TASK)
+        return source_fail(ctx, object, XR_XIR_BAD_TYPE, "Task member requires a mutable Task binding");
+    if (!source_hir_place_check(ctx, object, (XrXirTypedPlaceInput){.kind = XR_XIR_TYPED_PLACE_READ, .parent = place.place},
+            &action)) return false;
+    uint32_t before = ctx->bodies[ctx->function].count;
+    return source_recipe_record(ctx, (XrXirInstruction){action.operation, action.type, {action.location}, {0},
+        action.immediate, {0}}, task) && source_hir_place_emitted(ctx, &action, task, before);
+}
 static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     SourceNode *callee=call.callee;
@@ -305,14 +320,10 @@ static bool source_task_member_call(SourceContext *ctx,SourceNode *node,SourceVa
          member->operation!=XR_NATIVE_OPERATION_TASK_AWAIT_RESULT) || member->parameter_count ||
         call.arg_count || call.type_arg_count)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"this member of Task takes no arguments");
-    SourceValue cell,task;
-    if (!source_reference_root(ctx,source_member_access_form(ctx, callee).object,true,&cell)) return false;
-    XrXirType type=xr_xir_contents(&ctx->types,cell.type);
-    const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,type);
-    if (!shape || shape->kind!=XR_XIR_TYPE_TASK)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task member requires a mutable Task binding");
+    SourceValue task;
+    if (!source_task_receiver(ctx,source_member_access_form(ctx, callee).object,&task)) return false;
+    const XrXirTypeNode *shape=xr_xir_type_node(&ctx->types,task.type);
     XrXirType element=shape->element,error=shape->result;
-    if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_PLACE_READ,type,{cell.id,0},{0},0,{0}},&task)) return false;
     if (member->operation==XR_NATIVE_OPERATION_TASK_CANCEL)
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_TASK_CANCEL,XR_XIR_UNIT,{task.id,0},{0},0,{0}},value) &&
             source_task_member_reference(ctx,callee,member);

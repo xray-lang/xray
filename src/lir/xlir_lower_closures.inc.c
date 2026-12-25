@@ -323,7 +323,7 @@ static bool lower_closure_admit(Lower *c, const LowerClosure *row) {
         XrXirType type = xr_xir_operand_type(body, capture);
         XrLirType physical = lower_type(c, type);
         bool cell = physical == XR_LIR_I64_CELL || physical == XR_LIR_MAP_STRING_I64_CELL;
-        if (cell || (!xr_xir_type_is_cell(c->source->types, type) && !xr_lir_task_handle(physical) &&
+        if (cell || (!xr_xir_type_is_cell(c->source->types, type) &&
                 !xr_lir_iterator_handle(physical) && (xr_lir_environment_type(c->module, physical) ||
                     (!heap && (lir_pod_scalar(physical) < XR_POD_SCALAR_COUNT || lower_managed_type(c, physical)))))) continue;
         return lower_unsupported(c, "FUNCTION_REF captured physical binding transport");

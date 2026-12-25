@@ -9,6 +9,7 @@
 #ifndef LIR_TEST_PROGRAMS_H
 #define LIR_TEST_PROGRAMS_H
 #include "lir/xlir_builder.h"
+#include "lir/xlir_types.h"
 #include "native_entry_lookup.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,6 +24,11 @@
     } while (0)
 #define OK(expression) CHECK((expression) == XR_LIR_OK)
 
+static XR_UNUSED XrLirType test_task_type(XrLirModule *m, XrLirType result, XrLirType error) {
+    XrLirType task = XR_LIR_TYPE_INVALID;
+    OK(xr_lir_task_type(m, result, XR_LIR_TYPE_INVALID, error, &task));
+    return task;
+}
 static XrLirFunction test_function(XrLirModule *m, const char *name, const XrLirType *parameters,
                                    uint32_t count, XrLirType result) {
     XrLirFunction f = {0};

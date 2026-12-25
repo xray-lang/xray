@@ -22,7 +22,6 @@
 #include "xnative_capture_backing.h"
 #include "xnative_status.h"
 #include "xray_native_function.h"
-#include "xray_native_task_array.h"
 #include "xray_native_values.h"
 #include "base/xchecks.h"
 #include "base/xmalloc.h"
@@ -201,10 +200,7 @@ XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtV
     if (xrt_value_kind_is_hash(spec->kind)) return xrt_hash_matches(module_owner_at(value), plan);
     if (spec->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(module_owner_at(value), spec->element);
-    if (xrt_value_kind_is_task_array(spec->kind)) return xrt_task_array_matches(module_owner_at(value), spec->kind);
-    if (xrt_value_kind_is_atomic(spec->kind)) return xrt_native_atomic_matches(module_owner_at(value), spec->kind);
-    if (xrt_value_kind_is_channel_endpoint(spec->kind))
-        return xrt_channel_endpoint_matches(module_owner_at(value), spec->kind);
+    if (xrt_value_kind_is_handle(spec->kind)) return xrt_value_handle_matches(module_owner_at(value), spec->kind);
     if (spec->kind == XRT_VALUE_CLASS) return xrt_class_backing_assignable(module_owner_at(value), plan);
     if (spec->kind == XRT_VALUE_FUNCTION) return xrt_function_value_valid(spec, value);
     return true;

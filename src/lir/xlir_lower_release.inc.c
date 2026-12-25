@@ -168,6 +168,60 @@ static bool lower_error_renamed(LowerFunction *f, uint32_t b, uint32_t i, XrLirV
     return true;
 }
 
+/* Finds the tasks whose only use is one await, and the blocks with one way in. */
+static bool lower_task_waits(LowerFunction *f) {
+    const XrXirFunction *body = f->source;
+    LowerTaskWaits *waits = &f->waits;
+    if (waits->entries) return true;
+    waits->awaits = lower_alloc(f->owner, f->value_count, sizeof(*waits->awaits));
+    waits->entries = lower_alloc(f->owner, body->block_count, sizeof(*waits->entries));
+    uint8_t *used = lower_alloc(f->owner, f->value_count, sizeof(*used));
+    uint8_t *entered = lower_alloc(f->owner, body->block_count, sizeof(*entered));
+    bool good = waits->awaits && waits->entries && used && entered;
+    for (uint32_t i = 0; good && i < body->instruction_count; ++i) {
+        const XrXirInstruction *op = &body->instructions[i];
+        if (op->op == XR_XIR_RELEASE) continue;
+        uint32_t count = xir_instruction_operand_count(body, op, f->owner->source), stride = op->op == XR_XIR_PHI ? 2u : 1u;
+        for (uint32_t a = stride - 1; a < count; a += stride) {
+            uint32_t value = lower_operand_at(body, op, a);
+            waits->awaits[value] = op->op == XR_XIR_TASK_AWAIT && !used[value] ? i + 1 : 0;
+            used[value] = 1;
+        }
+    }
+    for (uint32_t b = 0; good && b < body->block_count; ++b) {
+        if (!f->reachable[b]) continue;
+        const XrXirInstruction *term = lower_term(f->owner, body, b);
+        for (uint32_t e = 0; e < lower_edge_count(f->owner, body, term); ++e) {
+            uint32_t target = term->targets[e];
+            waits->entries[target] = entered[target] ? 0 : b + 1;
+            entered[target] = 1;
+        }
+    }
+    xr_free(entered);
+    xr_free(used);
+    return good;
+}
+
+/* Whether every way to block B passed the only use of the task VALUE, an
+ * await that ended. Its record then no longer needs the reference that the
+ * result holds. */
+static bool lower_task_delivered(LowerFunction *f, uint32_t b, uint32_t value, bool *delivered) {
+    const XrXirTypes *types = f->owner->source->types;
+    *delivered = false;
+    if (value < f->source->parameter_count || (f->unwind.sources && f->unwind.sources[b])) return true;
+    const XrXirInstruction *spawn = &f->source->instructions[value - f->source->parameter_count];
+    if (!xr_xir_op_is_spawn(spawn->op) || (!lower_task_wraps(f->owner, spawn->type) &&
+            !xr_xir_type_is_owned(types, xr_xir_task_element(types, spawn->type)))) return true;
+    if (!lower_task_waits(f)) return false;
+    const uint32_t await = f->waits.awaits[value];
+    for (uint32_t n = 0; await && n < f->ordered && f->waits.entries[b]; ++n) {
+        b = f->waits.entries[b] - 1;
+        const XrXirBlock *block = &f->source->blocks[b];
+        if (await == block->first + block->count) return *delivered = true;
+    }
+    return true;
+}
+
 /* Ends the owner that stands for VALUE. SHARED tells the name of a Cell that closures share. */
 static bool lower_release_owner(LowerFunction *f, uint32_t b, uint32_t value, bool shared) {
     XrLirValue *held = lower_owner_slot(f, value);
@@ -178,7 +232,14 @@ static bool lower_release_owner(LowerFunction *f, uint32_t b, uint32_t value, bo
         *held = (XrLirValue){0};
         return true;
     }
-    return lower_owner_drop(f, b, held);
+    if (!xr_lir_task_handle(f->owner->module, lower_value_type(f, *held))) return lower_owner_drop(f, b, held);
+    bool delivered = false;
+    if (!lower_task_delivered(f, b, value, &delivered)) return false;
+    const XrLirInstruction drop = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operands=held, .operand_count=1,
+        .bits=delivered ? XR_LIR_RELEASE_DELIVERED : 0, .source=lower_source(f->owner)};
+    bool good = lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &drop));
+    *held = (XrLirValue){0};
+    return good;
 }
 
 static bool lower_release(LowerFunction *f, uint32_t b, uint32_t i) {

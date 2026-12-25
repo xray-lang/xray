@@ -24,7 +24,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
     if (binding && binding->inline_value) return rbc_value_lent_valid(module, code, function, value);
     bool inline_array = kind == XRT_VALUE_ARRAY_INLINE;
     bool table = xrt_value_kind_is_hash(kind);
-    bool owned_shape = inline_array || xrt_value_kind_is_task_array(kind) || kind == XRT_VALUE_STRING ||
+    bool owned_shape = inline_array || kind == XRT_VALUE_STRING ||
         kind == XRT_VALUE_MAP_STRING_I64 || table || kind == XRT_VALUE_CLASS;
     if (!binding || (!owned_shape && !xrt_value_kind_is_scalar_array(kind))) return false;
     if (owned_shape) {
@@ -386,29 +386,9 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         return a.index == XR_LIR_ARRAY_OP_GET && a.count == 2 && rbc_value_scalar(code,function,args[1],XR_RBC_BITS);
     }
     if (a.index == XR_LIR_ARRAY_OP_CUT)
-        return !xrt_value_kind_is_task_array(kind) && !a.result && !a.other && a.window == UINT32_MAX && a.count == 3 &&
+        return !a.result && !a.other && a.window == UINT32_MAX && a.count == 3 &&
             rbc_value_binding_valid(module, code, function, args[0]) &&
             rbc_value_scalar(code, function, args[1], XR_RBC_BITS) && rbc_value_scalar(code, function, args[2], XR_RBC_BITS);
-    if (xrt_value_kind_is_task_array(kind)) {
-        if (!xr_rbc_module_code_owner(module)) return false;
-        XrRbcRegisterKind task = kind == XRT_VALUE_ARRAY_TASK_STRING ? XR_RBC_TASK_STRING :
-            kind == XRT_VALUE_ARRAY_TASK_UNIT ? XR_RBC_TASK_UNIT : XR_RBC_TASK_I64;
-        if (a.index==XR_LIR_ARRAY_OP_PUSH)
-            return a.count==2 && !a.result && rbc_value_binding_valid(module,code,function,args[0]) &&
-                rbc_value_array_event_valid(module,code,function,a,kind) && rbc_value_scalar(code,function,args[1],task);
-        if (a.other || a.window!=UINT32_MAX || !rbc_value_array(module,code,array,create)) return false;
-        if (a.index==XR_LIR_ARRAY_OP_NEW) {
-            for (uint32_t p=0; p<a.count; ++p) if (!rbc_value_scalar(code,function,args[p],task)) return false;
-            return true;
-        }
-        if (a.index==XR_LIR_ARRAY_OP_TASK_ALL_I64)
-            return kind==XRT_VALUE_ARRAY_TASK_I64 && a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_TASK_ARRAY);
-        if (a.index==XR_LIR_ARRAY_OP_TASK_FIRST)
-            return a.count==1 && rbc_value_scalar(code,function,a.result,task);
-        if (a.index==XR_LIR_ARRAY_OP_LEN) return a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
-        return a.index==XR_LIR_ARRAY_OP_GET && a.count==2 && rbc_value_scalar(code,function,args[1],XR_RBC_BITS) &&
-            rbc_value_scalar(code,function,a.result,task);
-    }
     if (kind == XRT_VALUE_ARRAY_INLINE) {
         if (a.index == XR_LIR_ARRAY_OP_PUSH || a.index == XR_LIR_ARRAY_OP_SET)
             return rbc_value_inline_edit_valid(module, code, function, a, args);

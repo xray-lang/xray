@@ -639,6 +639,12 @@ static void class_cycle_facts(void) {
         "class MapLoop { backing: Map<string, MapLink>; init() { this.backing = {} } }\n"
         "struct MapLink { next: MapLoop? }\n"
         "class Holder { value: ArrayLoop; init(v: ArrayLoop) { this.value = v } }\n"
+        /* A task keeps its result, so its handle is an edge to the class of that result. */
+        "class TaskLoop implements Sendable { const next: Task<TaskLoop>?; init(next: Task<TaskLoop>?) { this.next = next } }\n"
+        "class Waiter { job: Task<Label>?; init() { this.job = null } }\n"
+        "class Label implements Sendable { const text: string; init(text: string) { this.text = text } }\n"
+        "var task_circle = TaskLoop(null)\n"
+        "var waiter = Waiter()\n"
         "var words = Box(\"text\")\n"
         "var number = Box(42)\n"
         "var pair = Pair(\"value\", 42)\n"
@@ -678,7 +684,9 @@ static void class_cycle_facts(void) {
         {"Free", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_ACYCLIC},
         {"ArrayLoop", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_POSSIBLE},
         {"MapLoop", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_POSSIBLE},
-        {"Holder", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_ACYCLIC}
+        {"Holder", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_ACYCLIC},
+        {"TaskLoop", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_POSSIBLE},
+        {"Waiter", XR_XIR_UNIT, XR_XIR_UNIT, false, XR_XIR_CLASS_CYCLE_ACYCLIC}
     };
     for (size_t n = 0; n < sizeof(cases) / sizeof(*cases); ++n) {
         XrXirType type = cycle_test_type(closed, cases[n].name, cases[n].first, cases[n].second, cases[n].callable);

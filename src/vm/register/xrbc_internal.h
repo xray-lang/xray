@@ -27,10 +27,6 @@ XR_FUNC void xr_rbc_owned_json_drop(XrRbcOwnedJson **owned);
 XR_FUNC XrRbcStatus xr_rbc_owned_json_prepare(XrRbcOwnedJson *, XrRbcCodeLease receiver,
     uint32_t entry, XrRbcExecution **empty);
 
-/* A task handle travels in a register as the address of its record. */
-static inline XrtTaskHandle xr_rbc_task(uint64_t bits) { return (XrtTaskHandle)(uintptr_t)bits; }
-static inline uint64_t xr_rbc_task_bits(XrtTaskHandle task) { return (uint64_t)(uintptr_t)task; }
-
 typedef struct XrRbcNativeShape {
     /* The result is at A. Arguments follow it, ending with the source ID. */
     uint8_t window_inputs;

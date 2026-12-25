@@ -43,7 +43,7 @@ static bool lower_fail_admitted(const LowerFunction *f, uint32_t b) {
     if (!lower_can_cancel(f)) return false;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) {
         XrLirType type = f->cell_types[cell];
-        if (xr_lir_block_owner_type(f->owner->module, type) && !xr_lir_task_handle(type) &&
+        if (xr_lir_block_owner_type(f->owner->module, type) &&
             lower_fail_release(f, type) == XR_LIR_OP_INVALID) return false;
     }
     /* Automatic deadlines guard backedges and ordinary returns. A failed
@@ -143,8 +143,7 @@ static bool lower_fail_landing(LowerFunction *f, uint32_t b, XrLirBlock failure,
         drop.operands = &retired;
         good = good && lower_build(c, xr_lir_emit_effect(c->module, failure, &drop));
     }
-    good = good && lower_task_releases(f, failure, XR_LIR_TASK_UNWIND_RELEASE, tree ? lower_task_kept(f, tree - 1) : 0) &&
-        lower_build(c, xr_lir_set_terminator(c->module, failure, &leave));
+    good = good && lower_build(c, xr_lir_set_terminator(c->module, failure, &leave));
     if (leave.edge_count) xr_free((void *)leave.edges[0].arguments);
     xr_free(kept);
     return good;

@@ -85,6 +85,17 @@ typedef struct XrtJsonArrayProjection {
  * null row only at the end. */
 XR_FUNC XrtManagedStatus xrt_array_backing_json_project(const XrtJsonArrayProjection *,
     XrtManagedHeader **empty);
+/* One row of an Array that is made from the results of tasks: the low bytes of
+ * a word, or one owner. A lane is an Array: the row itself when the rows are
+ * Arrays, else an Array of the same type whose only row it is. */
+typedef struct XrtArrayRowSource {
+    XrtManagedHeader *owner;
+    bool lane;
+    int64_t word;
+} XrtArrayRowSource;
+/* An Array of COUNT rows in order. Every source lives through the call. */
+XR_FUNC XrtManagedStatus xrt_array_backing_collect(XrtManagedOps *, size_t count,
+    XrtArrayRowSource (*row)(void *context, size_t index), void *context, XrtManagedHeader **empty);
 /* The State boundary accepts only the exact runtime element identity. */
 XR_FUNC const XrtValuePlan *xrt_array_backing_inline_element(const XrtManagedHeader *);
 XR_FUNC bool xrt_array_backing_inline_matches(const XrtManagedHeader *, const XrtValuePlan *element);

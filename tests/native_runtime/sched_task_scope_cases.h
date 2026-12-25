@@ -129,7 +129,7 @@ static void scope_owned_body_failure(XrtScheduler *s, bool saturate) {
     XrtTaskHandle join = xrt_native_scope_leave(scope, XRT_SCOPE_NORMAL, xrt_task_failure_result(&body), 1);
     CHECK(join && xrt_exec_current()->status == XRT_STATUS_OK && xrt_sched_lock_depth(s) == depth);
     xrt_execution_failure_drop(&body);
-    xrt_native_task_retain(join,1);
+    CHECK(xrt_sched_retain(s,join) == XRT_MANAGED_OK);
     xrt_native_scope_drop(scope);
     XrtTaskResult result;
     CHECK(xrt_sched_await(s,join,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_ERROR);
@@ -430,7 +430,7 @@ static void scope_kernel(void *context) {
     CHECK(result.kind == XRT_TASK_ERROR && result.value == 456 && result.source_id == 1);
     CHECK(worker.cleanups == 1 && worker.drops == 1 && worker.resumes == 1);
     /* A separately retained completed join keeps its own failure reference. */
-    xrt_native_task_retain(join,1);
+    CHECK(xrt_sched_retain(s,join) == XRT_MANAGED_OK);
     xrt_native_scope_drop(scope);
     CHECK(xrt_sched_await(s,join,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_ERROR && result.value == 456);
     xrt_native_task_release(join,1);

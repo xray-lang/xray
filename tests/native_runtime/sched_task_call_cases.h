@@ -290,7 +290,7 @@ static XrtTaskStep park_probe_control(void *context, uint32_t worker, const int6
     (void)worker; (void)args; (void)count;
     ParkProbe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
-    XrtTask *parked = probe->task;
+    XrtTask *parked = record_of(probe->task);
     /* With one worker the parker has ended its step; with more, it soon will. */
     while (xrt_park_phase(atomic_load_explicit(&parked->park, memory_order_acquire)) != XRT_PARK_PARKED) {}
     CHECK(xrt_sched_cancel(s, probe->task, 1) == XRT_MANAGED_OK && probe->revokes == 1);
@@ -360,7 +360,7 @@ static XrtTaskStep dependency_probe_control(void *context, uint32_t worker, cons
     (void)worker; (void)args; (void)count;
     DependencyProbe *probe = context;
     XrtScheduler *s = xrt_execution_tasks();
-    XrtTask *waiting = probe->waiting, *promise = probe->promise;
+    XrtTask *waiting = probe->waiting, *promise = record_of(probe->promise);
     while (xrt_park_phase(atomic_load_explicit(&waiting->park, memory_order_acquire)) != XRT_PARK_PARKED) {}
     CHECK(dependency_probe_waiters(promise, waiting, waiting));
     CHECK(atomic_load_explicit(&waiting->state, memory_order_relaxed) == TASK_PARKED);
@@ -368,7 +368,7 @@ static XrtTaskStep dependency_probe_control(void *context, uint32_t worker, cons
         CHECK(xrt_sched_resolve(s, probe->promise, (XrtTaskResult){.value=30}) == XRT_MANAGED_OK);
         CHECK(dependency_probe_waiters(promise, NULL, NULL));
     }
-    CHECK(xrt_sched_cancel(s, waiting, 1) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_cancel(s, (XrtTaskHandle)waiting, 1) == XRT_MANAGED_OK);
     CHECK(dependency_probe_waiters(promise, NULL, NULL));
     CHECK(probe->revokes == (probe->race == DEPENDENCY_CANCELLED ? 1u : 0u));
     return (XrtTaskStep){.result={.value=0}};
@@ -379,7 +379,7 @@ static XrtTaskStep dependency_probe_start(void *context, uint32_t worker, const 
     XrtScheduler *s = xrt_execution_tasks();
     probe->waiting = (XrtTask *)xrt_task_current(s);
     if (probe->race == DEPENDENCY_CANCELLED_FIRST)
-        CHECK(xrt_sched_cancel(s, probe->waiting, 1) == XRT_MANAGED_OK);
+        CHECK(xrt_sched_cancel(s, (XrtTaskHandle)probe->waiting, 1) == XRT_MANAGED_OK);
     else
         CHECK(xrt_sched_spawn(s, dependency_probe_control, probe, 0, NULL, 0, &probe->controller) == XRT_MANAGED_OK);
     return (XrtTaskStep){.wait_for=probe->promise, .resume=dependency_probe_resume, .frame=probe,

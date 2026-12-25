@@ -1226,6 +1226,49 @@ static void repeated_calls_reuse_activations(void) {
     CHECK(few==many);
 }
 
+/* The run allocations of a program that waits once or twice for one task. The
+ * task belongs to the main thread, so all of them are counted there. */
+static size_t awaited_task_attempts(bool again) {
+    XrLirModule *m=NULL;OK(xr_lir_module_create(NULL,&m));
+    XrLirType handle=test_task_type(m,XR_LIR_I64,0);
+    XrLirFunction worker=test_function(m,"answer",NULL,0,XR_LIR_I64),root={0};
+    XrLirBlock body=test_block(m,worker,NULL,0);OK(xr_lir_set_entry(m,worker,body));
+    test_return(m,body,test_constant(m,body,XR_LIR_I64,42));
+    OK(xr_lir_declare_function(m,&(XrLirFunctionSpec){.name="awaited",.name_length=7,.result=XR_LIR_I64,
+        .may_suspend=true},&root));
+    OK(xr_lir_define_function(m,root));
+    XrLirBlock at=test_block(m,root,NULL,0);OK(xr_lir_set_entry(m,root,at));
+    XrLirValue task={0},result={0};
+    OK(xr_lir_emit_value(m,at,&(XrLirInstruction){.op=XR_LIR_GO,.type=handle,.callee=worker,.bits=XR_LIR_GO_MAIN},&task));
+    for (unsigned waits=again?2:1;waits;--waits) {
+        XrLirBlock next=test_block(m,root,(XrLirType[]){XR_LIR_I64,handle},2);
+        OK(xr_lir_set_terminator(m,at,&(XrLirInstruction){.op=XR_LIR_TASK_AWAIT,.type=XR_LIR_I64,.operands=&task,
+            .operand_count=1,.edges={{.target=next,.arguments=&task,.argument_count=1}},.edge_count=1}));
+        OK(xr_lir_block_parameter(m,next,0,&result));OK(xr_lir_block_parameter(m,next,1,&task));
+        at=next;
+    }
+    OK(xr_lir_emit_effect(m,at,&(XrLirInstruction){.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&task,.operand_count=1}));
+    test_return(m,at,result);OK(xr_lir_module_finish(m,NULL));
+    XrRbcProgram *program=NULL;
+    CHECK(xr_rbc_compile(m,root,&program,NULL)==XR_RBC_COMPILE_OK);
+    xr_lir_module_destroy(m);
+    XrRbcExecution *execution=NULL;
+    CHECK(xr_rbc_program_prepare(program,NULL,0,&execution)==XR_RBC_OK);
+    attempts=0;metadata_allocations=0;
+    XrRbcOutcome *outcome=xr_rbc_execution_run(execution);
+    size_t used=attempts+metadata_allocations;
+    uint64_t bits=0;
+    CHECK(outcome && xr_rbc_outcome_status(outcome)==XR_RBC_OK && xr_rbc_outcome_bits(outcome,&bits) && bits==42);
+    xr_rbc_execution_free(&execution);xr_rbc_outcome_free(&outcome);
+    xr_rbc_program_destroy(program);CHECK(!live_allocations);
+    return used;
+}
+static void ready_wait_allocates_nothing(void) {
+    size_t once=awaited_task_attempts(false),twice=awaited_task_attempts(true);
+    printf("Waits for one task: %zu run allocations for one wait, %zu for two\n",once,twice);
+    CHECK(once && once==twice);
+}
+
 XrRbcProgram *rbc_task_argument_fixture(void);
 
 static void mixed_task_arguments(void) {
@@ -1237,7 +1280,7 @@ static void mixed_task_arguments(void) {
     for (size_t f = 0; f < module->function_count; ++f) {
         const XrRbcValueCode *code = xr_rbc_module_value_code(module, (uint32_t)f);
         for (size_t i = 0; code && i < code->access_count; ++i) {
-            if (code->accesses[i].operation != XR_RBC_VALUE_TASK_OWNER_SPAWN) continue;
+            if (code->accesses[i].operation != XR_RBC_VALUE_TASK_SPAWN) continue;
             CHECK(!caller || caller == code);
             caller = code;
             XrRbcValueAccess *site = (XrRbcValueAccess *)&code->accesses[i];
@@ -1327,6 +1370,7 @@ int main(int argc, char **argv) {
     mixed_task_arguments();
     compacted_frame_scalar_cells();
     repeated_calls_reuse_activations();
+    ready_wait_allocates_nothing();
     set_new_admission();
     owned_program_admission();
     record_compiler_failures();

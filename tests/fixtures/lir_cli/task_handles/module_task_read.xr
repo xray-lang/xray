@@ -1,4 +1,4 @@
-// A module task read outside the initializer would need shared module storage.
+// A function awaits the task of a module variable.
 fn body() -> i64 { return 41 }
 const task = go body()
 fn read() -> i64 { return await task }

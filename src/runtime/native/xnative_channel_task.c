@@ -100,10 +100,7 @@ static void drop_task_arguments(void *context) {
         xrt_execution_failure_drop(&atomic->failure);
     }
     for (uint32_t i = 0; i < owner->initialized; ++i) {
-        if (values[i].kind == XRT_TASK_ARGUMENT_TASK) {
-            XrtManagedStatus status = xrt_sched_unwind_release(owner->scheduler, values[i].as.task);
-            XR_CHECK(status == XRT_MANAGED_OK, "a Task argument releases the owner it retained");
-        } else if (!task_argument_scalar(values[i].kind)) xrt_managed_drop(task_argument_owner(&values[i]));
+        if (!task_argument_scalar(values[i].kind)) xrt_managed_drop(task_argument_owner(&values[i]));
     }
     if (owner->bytes) xrt_managed_metadata_free(owner->scheduler->billing,owner,owner->bytes);
 }
@@ -178,13 +175,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
         XrtTaskArgument value = borrowed[i];
         XRT_PROVEN(value.kind != XRT_TASK_ARGUMENT_BOOL || (uint64_t)value.as.scalar <= 1u,
             "a Bool task argument has a canonical representation");
-        if (value.kind == XRT_TASK_ARGUMENT_TASK) {
-            status = xrt_sched_retain(s, value.as.task);
-            if (status != XRT_MANAGED_OK) {
-                drop_task_arguments(values);
-                xrt_fatal_managed(exec, status, source);
-            }
-        } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
+        if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
             if (!task_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
             else if (!value.moved && value.as.function->owner && !xrt_managed_retain(value.as.function->owner))
                 status = XRT_MANAGED_REFCOUNT;
@@ -221,7 +212,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     }
     XrtManagedPublication publication = {.billing=s->billing};
     for (uint32_t i = 0; i < count; ++i)
-        if (!task_argument_scalar(values[i].kind) && values[i].kind != XRT_TASK_ARGUMENT_TASK)
+        if (!task_argument_scalar(values[i].kind))
             (void)xrt_managed_publication_add(&publication, task_argument_owner(&values[i]));
     status = xrt_managed_publication_commit(&publication);
     if (status != XRT_MANAGED_OK) {

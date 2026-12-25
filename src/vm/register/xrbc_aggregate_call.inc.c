@@ -103,7 +103,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *modul
         else stack->slots[0] = result;
         stack->cell_count = frame->cell_base;
         stack->spill_count = frame->spill_base;
-        rbc_drop_frame_tasks_after(stack, parent);
         --stack->depth;
         return XR_RBC_OK;
     }
@@ -199,7 +198,6 @@ static XR_NOINLINE XrRbcStatus xr_rbc_aggregate_control(const XrRbcModule *modul
     }
     stack->cell_count = frame->cell_base;
     stack->spill_count = frame->spill_base;
-    rbc_drop_frame_tasks_after(stack, parent);
     --stack->depth;
     return XR_RBC_OK;
 }

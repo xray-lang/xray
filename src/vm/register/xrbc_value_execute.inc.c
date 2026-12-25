@@ -10,7 +10,6 @@
  *   Activations borrow code and normalized formal places. Their frames own
  *   every real reference; movable banks contain only scalar or POD transport.
  */
-#include "xray_native_task_array.h"
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_array_ops.h"
 #include "runtime/native/xnative_map_backing.h"
@@ -19,7 +18,7 @@
 
 typedef struct RbcValueActivation RbcValueActivation;
 static bool rbc_generator_construct(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess, uint32_t source);
-static XrtManagedStatus rbc_submit_owned_task(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess,
+static XrtManagedStatus rbc_submit_task(XrRbcStack *, RbcValueActivation *, XrRbcValueAccess,
     uint32_t source, XrtTaskScope *, XrtTaskHandle *empty);
 typedef struct RbcValueOrigin { RbcValueActivation *activation; uint32_t value; } RbcValueOrigin;
 /* One formal of a running call, recorded when its actual is lent.
@@ -66,9 +65,10 @@ static void rbc_guard_finish(RbcGuardedCall *guard) {
 
 struct RbcValueActivation {
     RbcValueActivation *previous;
-    /* The selected edge may move owners before publishing the awaited owner. */
+    /* What an awaited task delivered, a word or an owner. The edge behind the
+     * await moves the owners that it carries before TASK_RESULT takes it. */
     XrtManagedHeader *awaited_owner;
-    XrtTaskResultKind awaited_kind;
+    int64_t awaited_word;
     const XrRbcValueCode *code;
     const XrtValueImage *image;
     uint32_t function;
@@ -468,7 +468,6 @@ static XR_AINLINE void rbc_value_retire_activation(XrRbcValueRuntime *runtime, R
         xrt_managed_drop(activation->awaited_owner);
         activation->awaited_owner = NULL;
     }
-    activation->awaited_kind = XRT_TASK_VALUE;
     RbcValueFunctionCache *cache = runtime->functions && activation->function < runtime->function_count ?
         &runtime->functions[activation->function] : NULL;
     if (cache && cache->ready && !cache->spare && cache->layout.bytes == activation->bytes) {
@@ -1400,7 +1399,6 @@ static XR_AINLINE XrRbcStatus rbc_value_leave(XrRbcStack *stack, RbcValueActivat
     }
     stack->values->top = caller;
     rbc_value_retire_activation(stack->values, activation);
-    rbc_drop_frame_tasks_after(stack, stack->depth - 1);
     stack->cell_count = frame->cell_base; stack->spill_count = frame->spill_base; --stack->depth;
     return XR_RBC_OK;
 }
@@ -1654,7 +1652,6 @@ static void rbc_value_unwind_to_caller(XrRbcStack *stack, RbcValueActivation *ca
         xrt_managed_metadata_free(runtime->billing, child, child->bytes);
     }
     if (stack->depth > caller->depth) {
-        rbc_drop_frame_tasks_after(stack, caller->depth);
         const XrRbcFrame *first_child = &stack->frames[caller->depth];
         stack->depth = caller->depth;
         stack->cell_count = first_child->cell_base;
@@ -1698,6 +1695,23 @@ static void rbc_task_error_tag(uint8_t *address,size_t width,uint32_t ordinal) {
 static XrtManagedStatus rbc_value_inline_array_plan(XrRbcStack *stack, uint32_t type, XrtBoundInlineArray *array) {
     return stack->layout ? xrt_module_layout_inline_array(stack->layout, type, array) :
         xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans, type, array);
+}
+/* The Ops of the Arrays that the image row TYPE holds. */
+static XrtManagedStatus rbc_value_array_ops(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
+    uint32_t type, uint32_t source, XrtManagedOps **output) {
+    const XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(activation->image->types[type - 1].kind);
+    if (kind == XRT_BACKING_ARRAY_COUNT) {
+        XrtBoundInlineArray array = {0};
+        XrtManagedStatus status = rbc_value_plan_set(module, stack);
+        if (status == XRT_MANAGED_OK) status = rbc_value_inline_array_plan(stack, type, &array);
+        *output = array.ops;
+        return status;
+    }
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source), &types);
+    activation->backings_ready |= status == XRT_MANAGED_OK;
+    if (status == XRT_MANAGED_OK) *output = types->arrays[kind];
+    return status;
 }
 /* The rows of a group's failures become an Array under the plans of the
  * executing program. */
@@ -1745,15 +1759,22 @@ static bool rbc_value_received_error(const XrRbcModule *module, XrRbcStack *stac
     rbc_task_error_tag(output.address, error->sum_tag_size, (uint32_t)result.value);
     return true;
 }
+/* The task whose handle VALUE holds. */
+static XrtTaskHandle rbc_value_task(XrRbcStack *stack, const RbcValueActivation *activation, uint32_t value,
+    uint32_t source) {
+    const XrtManagedHeader *task = NULL;
+    rbc_check_task(rbc_value_header(activation, value, &task), source);
+    if (!stack->scheduler) stack->scheduler = xrt_execution_tasks();
+    return (XrtTaskHandle)task;
+}
 /* The awaited task is done. A business error it returned goes to the error
  * edge's home, and the window tells the branch. */
 static XrtManagedStatus rbc_value_task_error(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
-    XrRbcRegister *handle=rbc_value_register(stack,activation,access.source);
-    if (!handle) return XRT_MANAGED_ARGUMENT;
+    XrtTaskHandle task=rbc_value_task(stack,activation,access.source,source);
     XrtTaskResult result={0};
     bool ready=false;
-    XrtManagedStatus status=xrt_sched_poll(stack->scheduler,xr_rbc_task(handle->bits),&ready,&result);
+    XrtManagedStatus status=xrt_sched_poll(stack->scheduler,task,&ready,&result);
     if (status!=XRT_MANAGED_OK || !ready) return status!=XRT_MANAGED_OK ? status : XRT_MANAGED_ARGUMENT;
     bool failed=rbc_value_received_error(module,stack,activation,access,NULL,result,source,&status);
     stack->slots[stack->frames[activation->depth-1].base+access.window].bits=failed;
@@ -2531,8 +2552,8 @@ static XrRbcStatus rbc_typed_timeout_write(const XrRbcModule *module,XrRbcStack 
     return XR_RBC_OK;
 }
 
-/* A plain call opens no activation. The first word of the callee that needs
- * one does, which can be an await as well as a value access. */
+/* A plain call opens no activation. The first value access of the callee
+ * does. */
 static XR_AINLINE XrRbcStatus rbc_values_current(const XrRbcModule *module, XrRbcStack *stack, uint32_t source,
     RbcValueActivation **output) {
     RbcValueActivation *activation=stack->values ? stack->values->top : NULL;
@@ -2545,24 +2566,37 @@ static XR_AINLINE XrRbcStatus rbc_values_current(const XrRbcModule *module, XrRb
     return activation && activation->depth==stack->depth ? XR_RBC_OK : XR_RBC_INVALID;
 }
 
-/* Keeps the owned result of a finished task for the value access behind the
- * await. OWNED says that the caller already has a reference to give. */
-static XR_NOINLINE XrRbcStatus rbc_values_receive(const XrRbcModule *module, XrRbcStack *stack, XrtTaskResult value,
-    uint8_t task_kind, bool owned, uint32_t source) {
-    XrtTaskResultKind expected = task_kind == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY;
-    RbcValueActivation *activation = NULL;
-    XrRbcStatus status = rbc_values_current(module,stack,source,&activation);
-    if (status == XR_RBC_OK && (activation->awaited_owner || activation->awaited_kind != XRT_TASK_VALUE ||
-        value.kind != expected || !value.managed)) status = XR_RBC_INVALID;
-    if (status != XR_RBC_OK) {
-        if (owned && xrt_task_managed_kind(value.kind)) xrt_managed_drop(value.managed);
-        return status;
+/* Whether ARRAY is one that a value of the image row TYPE holds. */
+static bool rbc_value_array_fits(const XrRbcModule *module, XrRbcStack *stack, const XrtValueImage *image,
+    uint32_t type, const XrtManagedHeader *array) {
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->kind != XRT_VALUE_ARRAY_INLINE)
+        return xrt_backing_array_matches(array, xrt_backing_array_kind_from_value(row->kind));
+    const XrtValuePlan *element = NULL;
+    return rbc_value_image_plan(module, stack, row->element, &element) == XRT_MANAGED_OK &&
+        xrt_array_backing_inline_matches(array, element);
+}
+/* Keeps what the finished task in TASK delivered until TASK_RESULT takes it.
+ * OWNED says that the caller already has a reference to give. */
+static XrtManagedStatus rbc_value_task_keep(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
+    uint32_t task, XrtTaskResult value, bool owned) {
+    const uint32_t type = activation->image->types[rbc_value_home(activation->code, task)->type - 1].element;
+    const XrtValueKind kind = rbc_image_value_kind(activation->image, type);
+    const bool array = xrt_value_kind_is_array(kind), managed = xrt_task_managed_kind(value.kind);
+    if (activation->awaited_owner ||
+        value.kind != (array ? XRT_TASK_ARRAY : kind == XRT_VALUE_STRING ? XRT_TASK_STRING : XRT_TASK_VALUE) ||
+        (managed && !value.managed) ||
+        (array && !rbc_value_array_fits(module, stack, activation->image, type, value.managed))) {
+        if (owned && managed) xrt_managed_drop(value.managed);
+        return XRT_MANAGED_ARGUMENT;
     }
-    if (!owned && !xrt_managed_retain(value.managed))
-        xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
+    if (!managed) {
+        activation->awaited_word = value.value;
+        return XRT_MANAGED_OK;
+    }
+    if (!owned && !xrt_managed_retain(value.managed)) return XRT_MANAGED_REFCOUNT;
     activation->awaited_owner = value.managed;
-    activation->awaited_kind = value.kind;
-    return XR_RBC_OK;
+    return XRT_MANAGED_OK;
 }
 
 #include "xrbc_value_steps.inc.c"

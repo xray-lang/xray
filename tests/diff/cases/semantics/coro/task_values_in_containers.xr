@@ -1,0 +1,162 @@
+// A task is an ordinary value, whatever its result is: an Array, a Map, a
+// struct, an object, an optional or an enum holds it, and each of its handles
+// waits for the same result.
+struct Point {
+    x: i64
+    label: string
+}
+
+enum Shape {
+    Named { name: string },
+    Empty
+}
+
+class Counter implements Sendable {
+    const start: i64
+    init(start: i64) { this.start = start }
+}
+
+fn flag(n: i64) -> bool { return n > 0 }
+fn half(n: i64) -> f64 { return (n as f64) / 2.0 }
+fn small(n: i64) -> i32 { return (n as i32) * -2 }
+fn text(n: i64) -> string { return "t${n}" }
+fn point(n: i64) -> Point {
+    Task.yieldNow()
+    return Point{x: n, label: "p${n}"}
+}
+fn shape(n: i64) -> Shape { return n > 0 ? Shape.Named { name: "s${n}" } : Shape.Empty }
+fn counter(n: i64) -> Counter { return Counter(n) }
+fn pair(n: i64) -> (i64, string) { return (n, "second") }
+fn maybe(n: i64) -> Point? { return n > 0 ? Point{x: n, label: "some"} : null }
+fn halves(n: i64) -> Array<f64> { return [half(n), half(n + 1)] }
+fn points(n: i64) -> Array<Point> { return [Point{x: n, label: "a"}, Point{x: n + 1, label: "b"}] }
+fn quiet(n: i64) { Task.yieldNow() }
+fn fill(tx: Sender<i64>, n: i64) {
+    for (i in 0..n) { _ = tx.send(i) }
+    tx.close()
+}
+fn numbers(n: i64) -> Receiver<i64> {
+    const (tx, rx) = Channel<i64>(4)
+    go fill(tx, n)
+    return rx
+}
+fn describe(s: Shape) -> string { return match (s) { Shape.Named { name } => name, Shape.Empty => "empty" } }
+
+fn in_arrays() {
+    var flags: Array<Task<bool>> = []
+    for (n in -1..2) { flags.push(go flag(n)) }
+    for (t in flags) { print(await t) }
+    const halves_of = [go half(1), go half(2), go half(3)]
+    print(await halves_of[2], await halves_of[0], await halves_of[1])
+    const smalls = [go small(4), go small(5)]
+    print(await smalls[0] + await smalls[1])
+    var made: Array<Task<Point>> = []
+    for (n in 1..4) { made.push(go point(n)) }
+    var sum = 0
+    for (t in made) { sum += (await t).x }
+    print(sum, (await made[2]).label)
+    const shapes = [go shape(1), go shape(0)]
+    for (t in shapes) { print(describe(await t)) }
+    const counters = [go counter(7), go counter(8)]
+    print((await counters[1]).start, (await counters[0]).start)
+    const pairs = [go pair(9)]
+    const (first, second) = await pairs[0]
+    print(first, second)
+    const optional = [go maybe(1), go maybe(-1)]
+    for (t in optional) { print((await t)?.label ?? "none") }
+    const lists = [go halves(1), go halves(5)]
+    for (t in lists) { print(await t) }
+    const rows = [go points(1)]
+    print((await rows[0])[1].label)
+    const ends = [go numbers(3), go numbers(2)]
+    for (t in ends) {
+        var got = 0
+        for (v in await t) { got += v + 1 }
+        print(got)
+    }
+    const quiet_ones = [go quiet(1), go quiet(2)]
+    for (t in quiet_ones) { await t }
+    print("quiet", len(quiet_ones))
+}
+
+fn in_maps() {
+    var jobs: Map<string, Task<Point>> = {}
+    for (n in 0..4) { jobs["k${n}"] = go point(n) }
+    print((await jobs["k3"]).label, (await jobs["k0"]).label)
+    print(len(jobs), jobs.get("none") == null)
+    const by_number: Map<i64, Task<f64>> = {1: go half(1), 2: go half(2)}
+    for (k, t in by_number) { print(k, await t) }
+    var texts: Map<string, Task<string>> = {"a": go text(1)}
+    texts["a"] = go text(2)
+    print(await texts["a"])
+    texts.delete("a")
+    print(len(texts))
+}
+
+struct Job {
+    name: string
+    work: Task<Point>
+    ready: Task<bool>
+}
+class Worker {
+    const name: string
+    work: Task<Shape>
+    last: Task<f64>?
+    init(name: string) {
+        this.name = name
+        this.work = go shape(1)
+        this.last = null
+    }
+    restart(n: i64) {
+        this.work = go shape(n)
+        this.last = go half(n)
+    }
+    result() -> string { return describe(await this.work) }
+}
+enum Slot {
+    Busy { work: Task<Point>, id: i64 },
+    Free
+}
+
+fn in_values() {
+    const job = Job{name: "first", work: go point(5), ready: go flag(1)}
+    const copy = job
+    print(copy.name, await copy.ready, (await job.work).x, (await copy.work).x)
+    const jobs = [job, Job{name: "second", work: go point(6), ready: go flag(0)}]
+    for (j in jobs) { print(j.name, await j.ready, (await j.work).label) }
+    const worker = Worker("w")
+    print(worker.name, worker.result(), worker.last == null)
+    worker.restart(3)
+    print(worker.result())
+    const t = worker.last
+    if (t != null) { print(await t) }
+    const slots = [Slot.Busy { work: go point(8), id: 1 }, Slot.Free]
+    for (s in slots) {
+        match (s) {
+            Slot.Busy { work, id } => { print(id, (await work).label) },
+            Slot.Free => { print("free") }
+        }
+    }
+    const both = (go half(9), go text(9))
+    const (number, word) = both
+    print(await number, await word)
+    var one: Task<Point>? = null
+    print(one == null)
+    one = go point(10)
+    print((await one!).label)
+}
+
+// A task that nobody waits for still runs, and its result goes with the last
+// handle.
+fn dropped() {
+    var kept: Array<Task<Array<Point>>> = []
+    for (n in 0..20) { kept.push(go points(n)) }
+    print((await kept[19])[0].x)
+    kept.clear()
+    print(len(kept))
+}
+
+in_arrays()
+in_maps()
+in_values()
+dropped()

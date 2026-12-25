@@ -13,19 +13,19 @@ static void task_array_first(void *context) {
     XrtTaskHandle first=xrt_native_task_spawn_status(scalar,&a,1,1,NULL,0);
     XrtTaskHandle later=xrt_native_task_spawn_status(scalar,&b,1,1,NULL,0);
     XrtTaskHandle rows[]={later,first,first};
-    slot_keep(frame, 0, make_task_array(XRT_VALUE_ARRAY_TASK_I64,rows,3));
+    slot_keep(frame, 0, make_task_array(TASKS_I64,rows,3));
     XrtManagedHeader *array=NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array)==XRT_MANAGED_OK);
     XrtTaskHandle race=0,second=0;
     xrt_billing_owner_fail_after(s->billing,0);
-    CHECK(xrt_native_task_first_checked(array,1,&race)==XRT_MANAGED_OOM && !race);
+    CHECK(xrt_sched_task_first(xrt_execution_tasks(),array,1,&race)==XRT_MANAGED_OOM && !race);
     xrt_billing_owner_fail_after(s->billing,SIZE_MAX);
     XrtTaskHandle abandoned=0;
-    CHECK(xrt_native_task_first_checked(array,1,&abandoned)==XRT_MANAGED_OK && watched(s));
+    CHECK(xrt_sched_task_first(xrt_execution_tasks(),array,1,&abandoned)==XRT_MANAGED_OK && watched(s));
     xrt_native_task_release(abandoned,1);
     CHECK(!watched(s));
-    CHECK(xrt_native_task_first_checked(array,1,&race)==XRT_MANAGED_OK);
-    CHECK(xrt_native_task_first_checked(array,1,&second)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_task_first(xrt_execution_tasks(),array,1,&race)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_task_first(xrt_execution_tasks(),array,1,&second)==XRT_MANAGED_OK);
     XrtTaskResult result={0};
     bool ready=true;
     CHECK(xrt_sched_poll(s,race,&ready,&result)==XRT_MANAGED_OK && !ready);
@@ -34,7 +34,7 @@ static void task_array_first(void *context) {
     CHECK(xrt_sched_poll(s,later,&ready,&result)==XRT_MANAGED_OK && !ready);
     CHECK(xrt_sched_await(s,later,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_CANCELLED);
     XrtTaskHandle historical=0;
-    CHECK(xrt_native_task_first_checked(array,1,&historical)==XRT_MANAGED_OK);
+    CHECK(xrt_sched_task_first(xrt_execution_tasks(),array,1,&historical)==XRT_MANAGED_OK);
     CHECK(xrt_sched_poll(s,historical,&ready,&result)==XRT_MANAGED_OK && ready && result.value==17);
     CHECK(xrt_managed_frame_leave(root,frame)==XRT_MANAGED_OK);
     xrt_native_task_release(historical,1);
@@ -62,7 +62,7 @@ static void first_copy_failure(void *ready) {
     CHECK(xrt_managed_frame_enter(root,1,&frame) == XRT_MANAGED_OK);
     XrtTaskHandle inputs[] = {xrt_native_task_spawn_status(complete_saturated_string,NULL,0,1,NULL,0),0};
     inputs[1] = xrt_native_task_spawn_status(complete_string,NULL,0,1,NULL,0);
-    slot_keep(frame, 0, make_task_array(XRT_VALUE_ARRAY_TASK_STRING,inputs,2));
+    slot_keep(frame, 0, make_task_array(TASKS_STRING,inputs,2));
     XrtManagedHeader *rows = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&rows) == XRT_MANAGED_OK);
     if (ready) {
@@ -70,7 +70,7 @@ static void first_copy_failure(void *ready) {
         CHECK(xrt_sched_await(s,inputs[0],&completed) == XRT_MANAGED_OK && completed.string == saturated_string);
     }
     XrtTaskHandle race = 0;
-    CHECK(xrt_native_task_first_checked(rows,1,&race) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_task_first(xrt_execution_tasks(),rows,1,&race) == XRT_MANAGED_OK);
     XrtTaskResult result = {0};
     CHECK(xrt_sched_await(s,race,&result) == XRT_MANAGED_OK);
     CHECK(false);
@@ -94,11 +94,11 @@ static void first_cancel_waiter(void *second_waiter) {
         CHECK(xrt_sched_promise(s,&gates[i]) == XRT_MANAGED_OK);
         CHECK(xrt_sched_spawn(s,wait_on_gate,&gates[i],0,NULL,0,&inputs[i]) == XRT_MANAGED_OK);
     }
-    slot_keep(frame, 0, make_task_array(XRT_VALUE_ARRAY_TASK_I64,inputs,2));
+    slot_keep(frame, 0, make_task_array(TASKS_I64,inputs,2));
     XrtManagedHeader *array = NULL;
     CHECK(xrt_managed_slot_borrow(frame,0,&array) == XRT_MANAGED_OK);
     XrtTaskHandle race=0, waiter=0, survivor=0;
-    CHECK(xrt_native_task_first_checked(array,1,&race) == XRT_MANAGED_OK);
+    CHECK(xrt_sched_task_first(xrt_execution_tasks(),array,1,&race) == XRT_MANAGED_OK);
     CHECK(xrt_sched_spawn(s,wait_on_gate,&race,0,NULL,0,&waiter) == XRT_MANAGED_OK);
     if (second_waiter)
         CHECK(xrt_sched_spawn(s,wait_on_gate,&race,0,NULL,0,&survivor) == XRT_MANAGED_OK);
