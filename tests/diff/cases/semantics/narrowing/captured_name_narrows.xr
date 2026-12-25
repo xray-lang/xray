@@ -1,0 +1,123 @@
+// anchor: narrowing-captured-name
+// A closure may narrow a name it captured as long as nothing can write the name
+// between the test and the read.
+
+struct Point { x: i64
+    y: i64 }
+fn twice(f: fn()) {
+    f()
+    f()
+}
+
+// Nothing writes the name.
+fn only_read(name: string?, other: string?) {
+    const show = fn() {
+        if (name != null) {
+            print("name", len(name))
+            twice(fn() { print("inside") })
+            print("again", name + "!")
+        }
+        if (other == null) { return }
+        twice(fn() { })
+        print("other", other + "?")
+    }
+    show()
+}
+
+// The closure alone writes the name, and no call stands between.
+fn only_written_here() {
+    var cached: i64? = null
+    const next = fn() -> i64 {
+        if (cached == null) { cached = 41 }
+        cached = cached + 1
+        return cached
+    }
+    print(next(), next())
+
+    var first: string? = null
+    var seen = 0
+    const note = fn(texts: Array<string>, sizes: Map<string, i64>) {
+        if (first == null) { first = texts[0] }
+        const point = Point{x: 1, y: seen}
+        const later = fn() { print("not run here") }
+        print("note", string(point.y), len(texts), sizes[first])
+        for (text in texts) {
+            for (turn in 0..2) { seen += len(first) + len(text) + turn }
+        }
+        assert(len(first) > 0, "a text")
+        print(first + "?", seen)
+    }
+    note(["ab", "c"], {"ab": 7})
+    note(["d"], {"ab": 8})
+
+    // What a call may change is tested again behind it.
+    var left: i64? = 2
+    fn down() {
+        if (left == null) { return }
+        const now = left
+        left = now > 0 ? now - 1 : null
+        down()
+        print("back", now, left == null)
+        left = now
+        print(left + 1)
+    }
+    down()
+}
+
+// The function around it writes the name before and behind the closure, but not
+// while the closure runs.
+fn written_around() {
+    var n: i64? = null
+    n = 4
+    const show = fn(step: fn()) {
+        if (n == null) {
+            print("nothing")
+            return
+        }
+        step()
+        print("n", n + 1)
+    }
+    show(fn() { print("step") })
+    n = 9
+    twice(fn() { show(fn() { }) })
+    n = null
+    show(fn() { })
+}
+
+// A deferred block runs behind every write of its function.
+fn deferred() {
+    var n: i64? = 1
+    defer {
+        if (n != null) {
+            twice(fn() { })
+            print("deferred", n + 1)
+        }
+    }
+    n = 6
+    const show = fn() {
+        defer {
+            if (n != null) { print("left", n * 2) }
+        }
+        print("body")
+    }
+    show()
+}
+
+fn call(values: Array<i64?>) {
+    for (value in values) {
+        var held = value
+        const show = fn() -> i64 {
+            if (held != null && held > 1) { return held * 10 }
+            held = 5
+            return held
+        }
+        print(show(), show())
+    }
+}
+
+only_read("abc", "d")
+only_read(null, null)
+only_written_here()
+written_around()
+deferred()
+call([null, 1, 2])

@@ -1,0 +1,1 @@
+captured_union_narrows.xr:10:11: captured variable of this type is not supported by LIR lowering yet

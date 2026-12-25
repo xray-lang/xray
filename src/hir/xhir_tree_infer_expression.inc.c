@@ -634,5 +634,7 @@ static XrHirTypeId infer(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         fail(t, XR_COMPILE_RESOURCE_OVERFLOW);
     XrHirTypeId type = healthy(t) ? infer_kind(t, node, wanted) : 0;
     --t->depth;
-    return set_type(t, node, type);
+    (void)set_type(t, node, type);
+    leave_node(t, node);
+    return type;
 }

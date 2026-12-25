@@ -1000,8 +1000,11 @@ fn drain(first: string?) {
 1. **赋值** / 复合赋值 / `++` / `--`：绑定的静态类型重置为被赋值表达式的静态类型；
 2. 绑定本身作为 `ref` 实参传出：重置为声明类型。`ref x!`、`ref x.f`、`ref x[i]` 只借出其中一部分，不使 `x` 的收窄失效；
 3. 成功消费 `x` 之后：绑定不可用（见 §2.14.5）；
-4. **在任意闭包体内被赋值**的绑定：在整个函数体内不可收窄（闭包何时运行不可知）。该规则与闭包在源码中的位置无关——写在收窄点之后同样生效。诊断会指出该原因，修法是改用不被写入的新绑定；
-5. 普通函数调用**不**使收窄失效——N-1 / N-2 保证可收窄主体不可能被被调用方改写。
+4. **在任意闭包体内被赋值**的绑定：在声明它的整个函数体内不可收窄（闭包何时运行不可知）。该规则与闭包在源码中的位置无关——写在收窄点之后同样生效。诊断会指出该原因，修法是改用不被写入的新绑定。在**捕获**该绑定的闭包内，取决于闭包运行期间谁能写它（`defer` 块属于它所在的函数）：
+   - 声明它的函数与当前闭包**以外**的函数体有赋值：不可收窄，任何一次调用都可能运行那个函数体；
+   - 声明它的函数自己的赋值：不影响收窄，闭包返回之前该函数停在调用处。两者之一是生成器时例外，不可收窄，因为生成器在每个 `yield` 处停下，让另一方继续；
+   - 只有当前闭包自己赋值：可以收窄，但只保持到下一个可能运行程序函数的操作，因为该操作可能再次进入这个闭包。这些操作是：调用（包括内建类型的方法和 `Set` 构造；不运行程序函数的内建函数如 `print`、`len`、`assert`，以及其余内建类型的构造除外）、`await`、`yield`、`select`、任务 `scope`、会运行字段初始值的 struct 字面量、对迭代器或接收端的 `for-in`、键为用户类型的 Map 字面量与读写，以及 `defer` 块含有这类操作时它所在的块退出；
+5. 除第 4 条所述的捕获绑定外，普通函数调用**不**使收窄失效——N-1 / N-2 保证其余可收窄主体不可能被被调用方改写。
 
 **N-11.1（函数体边界）** 每个函数体（具名函数、方法、闭包）拥有独立的流图：外层的收窄事实**不**进入闭包体，闭包体内的事实也不流出。闭包内需要收窄时在闭包内重新检查。
 
@@ -2192,8 +2195,11 @@ fn drain(first: string?) {
 1. **assignment** / compound assignment / `++` / `--`: the static type resets to the static type of the assigned expression;
 2. the binding itself being passed as a `ref` argument: resets to the declared type. `ref x!`, `ref x.f`, and `ref x[i]` lend only a part of `x` and leave its narrowing in place;
 3. after successful consumption of `x`: the binding becomes unusable (§2.14.5);
-4. being **assigned inside any closure body**: the binding does not narrow anywhere in the function body, because when the closure runs is unknowable. The rule does not depend on where the closure appears — one written after the narrowing site suppresses it just the same. The diagnostic names this cause; the fix is a fresh binding that is never written;
-5. an ordinary function call does **not** invalidate narrowing — N-1 / N-2 guarantee a narrowable subject cannot be written by a callee.
+4. being **assigned inside any closure body**: the binding does not narrow anywhere in the body of the function that declares it, because when the closure runs is unknowable. The rule does not depend on where the closure appears — one written after the narrowing site suppresses it just the same. The diagnostic names this cause; the fix is a fresh binding that is never written. Inside a closure that **captures** the binding, it depends on who can write it while the closure runs (a `defer` block belongs to the function it stands in):
+   - a function body **other than** the declaring function and this closure assigns it: the binding does not narrow, because any call may run that body;
+   - the declaring function itself assigns it: narrowing is unaffected, because that function waits at its call until the closure returns. When either of the two is a generator the binding does not narrow, because a generator stops at each `yield` and lets the other one go on;
+   - only this closure assigns it: the binding narrows, but only up to the next operation that may run a function of the program, because that operation may enter this closure once more. These operations are a call (methods of built-in types and the `Set` constructor included; built-in functions that run no function of the program, such as `print`, `len` and `assert`, and constructors of the other built-in types excepted), `await`, `yield`, `select`, a task `scope`, a struct literal that runs initial values of fields, `for-in` over an iterator or a receiver, a Map literal and reading or writing a Map whose keys have a user-defined type, and leaving a block whose `defer` blocks contain such an operation;
+5. apart from the captured bindings of item 4, an ordinary function call does **not** invalidate narrowing — N-1 / N-2 guarantee that no other narrowable subject can be written by a callee.
 
 **N-11.1 (function-body boundary)** Every function body — named function, method, or closure — owns its flow graph: facts from the enclosing body do **not** enter a closure body, and facts inside a closure do not escape it. Re-check inside the closure when narrowing is needed there.
 

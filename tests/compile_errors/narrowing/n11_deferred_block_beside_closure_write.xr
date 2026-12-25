@@ -1,0 +1,15 @@
+// Spec §2.13 N-11.4: a deferred block belongs to its function, where a name
+// that a closure writes never narrows.
+fn main() {
+    var n: i64? = 1
+    const clear = fn() { n = null }
+    defer {
+        if (n != null) {
+            clear()
+            print(n + 1)
+        }
+    }
+    print("body")
+}
+
+main()

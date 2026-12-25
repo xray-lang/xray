@@ -1,0 +1,100 @@
+// Spec §2.13 N-11.4: a function that writes a captured name may run once more
+// inside each of these, so behind them the name has its declared type.
+fn initial() -> i64 { return 4 }
+fn work() -> i64 { return 1 }
+struct Sized { size: i64 = initial()
+    count: i64 }
+struct Key { id: i64
+    equals(other: Key) -> bool { return this.id == other.id }
+    hash() -> i64 { return this.id } }
+
+fn calls() {
+    var n: i64? = null
+    const run = fn() { n = 1
+        const one = work()
+        print(n + one) }
+    run()
+}
+fn calls_of_built_in_values() {
+    var n: i64? = null
+    const run = fn(list: Array<i64>) { n = 1
+        const shown = list.join(",")
+        print(n + 1, shown) }
+    run([2])
+}
+fn initial_values() {
+    var n: i64? = null
+    const run = fn() { n = 1
+        const sized = Sized{count: 2}
+        print(n + 1, sized.count) }
+    run()
+}
+fn reads_by_key(keyed: Map<Key, i64>) {
+    var n: i64? = null
+    const run = fn() { n = 1
+        const found = keyed[Key{id: 2}]
+        print(n + 1, found) }
+    run()
+}
+fn writes_by_key() {
+    var n: i64? = null
+    const run = fn() { var keyed = Map<Key, i64>()
+        n = 1
+        keyed[Key{id: 2}] = 3
+        print(n + 1) }
+    run()
+}
+fn sets_of_keys() {
+    var n: i64? = null
+    const run = fn() { n = 1
+        const keys = Set([Key{id: 2}])
+        print(n + 1, len(keys)) }
+    run()
+}
+fn iterators(given: Iterator<i64>) {
+    var n: i64? = null
+    const run = fn() { n = 1
+        for (value in given) { print(value) }
+        print(n + 1) }
+    run()
+}
+fn waits() {
+    var n: i64? = null
+    const run = fn() { const task = go work()
+        n = 1
+        await task
+        print(n + 1) }
+    run()
+}
+fn scopes() {
+    var n: i64? = null
+    const run = fn() { n = 1
+        scope { go work() }
+        print(n + 1) }
+    run()
+}
+fn given_values() {
+    var n: i64? = null
+    const run = fn() -> Iterator<i64> { n = 1
+        yield 2
+        yield n + 1 }
+    for (value in run()) { print(value) }
+}
+fn selections(given: Receiver<i64>) {
+    var n: i64? = null
+    const run = fn() { n = 1
+        select {
+            value from given => { print(value) }
+            _ => { print("none") }
+        }
+        print(n + 1) }
+    run()
+}
+fn expected_failures() throws(TestFailure) {
+    var n: i64? = null
+    const run = fn() throws(TestFailure) { n = 1
+        expectThrows(fn() { throw Lost.Here })
+        print(n + 1) }
+    run()
+}
+enum Lost { Here }

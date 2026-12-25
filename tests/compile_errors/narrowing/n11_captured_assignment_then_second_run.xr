@@ -1,0 +1,15 @@
+// Spec §2.13 N-11.4: the call runs this function once more, and that run ends
+// with null in the name that was just given a value.
+fn main() {
+    var n: i64? = null
+    fn show(depth: i64) {
+        n = null
+        if (depth == 0) { return }
+        n = 7
+        show(depth - 1)
+        print(n + 1)
+    }
+    show(1)
+}
+
+main()

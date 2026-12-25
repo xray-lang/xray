@@ -1,0 +1,15 @@
+// Spec §2.13 N-11.4: a member of a union is known no longer than a value that
+// is not null.
+fn main() {
+    var n: i64 | string = 1
+    const replace = fn() { n = "text" }
+    const show = fn() {
+        if (n is i64) {
+            replace()
+            print(n + 1)
+        }
+    }
+    show()
+}
+
+main()

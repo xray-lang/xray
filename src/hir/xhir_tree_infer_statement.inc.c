@@ -32,7 +32,7 @@ static void visit_binding(HirTyper *t, XrHirId node) {
 static HirPlace module_place(HirTyper *t, uint32_t m) {
     const XrHirModule *module = &HIR_ROWS(MODULES, XrHirModule)[m];
     return (HirPlace){.module = m, .region = module->root, .region_last = module->first_node + module->node_count - 1,
-        .result = 0, .returned = HIR_FREE};
+        .function = module->root, .result = 0, .returned = HIR_FREE};
 }
 
 static XrHirTypeId visit_early(HirTyper *t, XrHirId node) {
@@ -143,9 +143,10 @@ static void throws(HirTyper *t, XrHirTypeId error) {
 static HirPlace visit_body(HirTyper *t, XrHirId region, XrHirId body, XrHirTypeId result, XrHirTypeId yielded) {
     HirPlace outer = t->here;
     uint32_t mark = t->fact_count;
+    const bool is_function = node_at(t, region)->kind == XR_HIR_NODE_FUNCTION;
     t->here = (HirPlace){.module = outer.module, .owner = outer.owner, .region = region,
-        .region_last = last_inside(t, region), .result = result, .yielded = yielded, .returned = HIR_FREE,
-        .thrown = scalar(XR_XIR_NEVER)};
+        .region_last = last_inside(t, region), .function = is_function ? region : outer.function, .result = result,
+        .yielded = yielded, .returned = HIR_FREE, .thrown = scalar(XR_XIR_NEVER)};
     visit(t, body);
     HirPlace inner = t->here;
     t->here = outer;
@@ -189,6 +190,7 @@ static void visit_block(HirTyper *t, XrHirId node) {
         ended |= t->here.ended;
     }
     t->here.ended = ended;
+    leave_block(t, node);
 }
 
 static void visit_if(HirTyper *t, XrHirId node) {
@@ -484,6 +486,7 @@ static XrHirTypeId infer_tail(HirTyper *t, XrHirId node, uint32_t at, XrHirTypeI
     else
         visit(t, last);
     t->here.ended |= ended;
+    leave_block(t, body);
     return type;
 }
 
@@ -590,6 +593,7 @@ static void visit(HirTyper *t, XrHirId node) {
     default: visit_children(t, node, 0); break;
     }
     --t->depth;
+    leave_node(t, node);
 }
 
 static void infer_module(HirTyper *t, uint32_t m) {

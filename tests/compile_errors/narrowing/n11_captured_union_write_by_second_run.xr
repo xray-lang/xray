@@ -1,0 +1,18 @@
+// Spec §2.13 N-11.4: the call runs this function once more, and that run puts
+// the other member into the union.
+fn main() {
+    var n: i64 | string = 1
+    fn show(depth: i64) {
+        if (depth == 0) {
+            n = "text"
+            return
+        }
+        if (n is i64) {
+            show(depth - 1)
+            print(n + 1)
+        }
+    }
+    show(1)
+}
+
+main()

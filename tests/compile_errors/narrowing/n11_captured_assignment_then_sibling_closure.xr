@@ -1,0 +1,14 @@
+// Spec §2.13 N-11.4: an assignment tells as little as a test when another
+// closure writes the captured name.
+fn main() {
+    var n: i64? = null
+    const clear = fn() { n = null }
+    const show = fn() {
+        n = 7
+        clear()
+        print(n + 1)
+    }
+    show()
+}
+
+main()

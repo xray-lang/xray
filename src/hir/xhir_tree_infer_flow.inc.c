@@ -10,8 +10,10 @@
  *   A comparison with null or a type test tells the two outcomes different
  *   things about the name it reads. What is known holds until a write, and a
  *   region that may run again or not at all, a loop body, a match arm or a
- *   handler, passes nothing it learned to what follows it. A name that a nested
- *   function or a deferred block writes is never known better than declared.
+ *   handler, passes nothing it learned to what follows it. A name is never
+ *   known better than declared where another function or a deferred block may
+ *   write it in between. What a function knows of an outer name that it writes
+ *   itself holds until the next call, which may run the function once more.
  */
 
 /* ---- Writes ---- */
@@ -46,45 +48,49 @@ static bool is_region(uint32_t kind) {
     return kind == XR_HIR_NODE_FUNCTION || kind == XR_HIR_NODE_DEFER;
 }
 
-static void add_write(HirTyper *t, XrHirDefId definition, XrHirId node, XrHirId region) {
+static void add_write(HirTyper *t, XrHirDefId definition, HirWrite write) {
     if (!healthy(t) || !xr_hir_tree_reserve(t->tree, (void **)&t->writes, &t->write_capacity,
             t->write_count + 1, sizeof(*t->writes)))
         return;
-    t->writes[t->write_count] = (HirWrite){t->last_write[definition], node, region};
+    write.earlier = t->last_write[definition];
+    write.home = def_at(t, definition)->node >= write.function;
+    t->writes[t->write_count] = write;
     t->last_write[definition] = ++t->write_count;
 }
 
-/* Every write of a name in program order, with the function or deferred block
- * it stands in. */
+/* Every write of a name in program order, with the function and the deferred
+ * block it stands in. */
 static void find_writes(HirTyper *t, uint32_t m) {
     const XrHirModule module = HIR_ROWS(MODULES, XrHirModule)[m];
-    XrHirId regions[HIR_REGION_LIMIT], ends[HIR_REGION_LIMIT];
+    XrHirId regions[HIR_REGION_LIMIT], functions[HIR_REGION_LIMIT], ends[HIR_REGION_LIMIT];
     uint32_t depth = 0;
     for (XrHirId node = module.first_node; node < module.first_node + module.node_count && healthy(t); ++node) {
         const XrHirNode row = *node_at(t, node);
         while (depth && node > ends[depth - 1])
             --depth;
-        XrHirId region = depth ? regions[depth - 1] : module.root;
+        const HirWrite write = {.node = node, .region = depth ? regions[depth - 1] : module.root,
+            .function = depth ? functions[depth - 1] : module.root};
         if (is_region(row.kind)) {
             if (depth == HIR_REGION_LIMIT) {
                 fail(t, XR_COMPILE_RESOURCE_OVERFLOW);
                 return;
             }
             regions[depth] = node;
+            functions[depth] = row.kind == XR_HIR_NODE_FUNCTION ? node : write.function;
             ends[depth++] = last_inside(t, node);
         } else if (row.kind == XR_HIR_NODE_ASSIGN || row.kind == XR_HIR_NODE_UPDATE) {
             const XrHirNode *place = node_at(t, child_of(t, node, 0));
             if (place->kind == XR_HIR_NODE_REFERENCE)
-                add_write(t, place->data, node, region);
+                add_write(t, place->data, write);
         } else if (row.kind == XR_HIR_NODE_BREAK) {
-            add_write(t, 0, node, region); /* the row of no name keeps where loops are left */
+            add_write(t, 0, write); /* the row of no name keeps where loops are left */
         } else if (row.kind == XR_HIR_NODE_CALL && row.data) {
             uint32_t first = HIR_ROWS(CALLS, XrHirCall)[row.data - 1].first_argument;
             for (uint32_t a = 0; a + 1 < row.count; ++a) {
                 XrHirDefId name = HIR_ROWS(ARGUMENTS, XrHirArgument)[first + a].access == XR_CALL_ARG_REF ?
                     lent_name(t, child_of(t, node, a + 1)) : 0;
                 if (name)
-                    add_write(t, name, node, region);
+                    add_write(t, name, write);
             }
         }
     }
@@ -97,6 +103,93 @@ static bool written_inside(HirTyper *t, XrHirDefId definition, XrHirId first, Xr
         if (t->writes[at - 1].node <= last)
             return true;
     }
+    return false;
+}
+
+/* ---- Calls ---- */
+
+/* The type of a value that may not have been read yet, or zero. */
+static XrHirTypeId seen_type(HirTyper *t, XrHirId node) {
+    const XrHirNode *row = node_at(t, node);
+    return !row->type && row->kind == XR_HIR_NODE_REFERENCE ? def_at(t, subject_of(t, row->data))->value : row->type;
+}
+
+/* Whether a value of this type may be a map that asks functions of the program
+ * about its keys. */
+static bool has_own_keys(HirTyper *t, XrHirTypeId type) {
+    if (type && !xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_MAP))
+        return false;
+    XrHirTypeId key = xr_hir_pool_element(t->tree, type);
+    return !key || xr_xir_type_is_parameter(xr_hir_type_of(key)) || (xr_hir_pool_node(t->tree, key) &&
+        def_at(t, xr_hir_pool_definition(t->tree, key))->kind != XR_HIR_DEF_ENUM);
+}
+
+/* Whether a value of this struct may run the initial values of its fields. */
+static bool has_initial_values(HirTyper *t, XrHirTypeId type) {
+    XrHirDefId owner = xr_hir_pool_definition(t->tree, type);
+    for (XrHirDefId at = def_at(t, owner)->first; at; at = def_at(t, at)->next)
+        if (def_at(t, at)->kind == XR_HIR_DEF_FIELD && (def_at(t, at)->flags & XR_HIR_DEF_OPTIONAL ||
+                child_of(t, def_at(t, at)->node, 0)))
+            return true;
+    return !owner;
+}
+
+/* Whether a call may run a function of the program. */
+static bool calls_program(HirTyper *t, XrHirId node) {
+    const XrHirNode *row = node_at(t, node);
+    if (!row->data)
+        return true;
+    const XrHirCall *call = &HIR_ROWS(CALLS, XrHirCall)[row->data - 1];
+    const XrHirDefinition *target = def_at(t, subject_of(t, call->target));
+    if (call->form == XR_HIR_CALL_CONSTRUCT) /* a set asks about its elements */
+        return target->kind != XR_HIR_DEF_BUILTIN_TYPE || names(t, target->name, "Set");
+    if (call->form != XR_HIR_CALL_BUILTIN)
+        return true;
+    const char *name = text_at(t, target->name);
+    const XrCoreIntrinsicDesc *known = xr_core_intrinsic_by_source_name(name, strlen(name));
+    return known ? known->id == XR_CORE_BUILTIN_EXPECT_THROWS : strcmp(name, "typeName") != 0;
+}
+
+/* Whether this node itself, apart from what is inside it, may run a function
+ * of the program or let another one go on. What is not known yet counts. */
+static bool runs_program(HirTyper *t, XrHirId node) {
+    const XrHirNode row = *node_at(t, node);
+    switch ((XrHirNodeKind)row.kind) {
+    case XR_HIR_NODE_CALL: return calls_program(t, node);
+    case XR_HIR_NODE_AWAIT: case XR_HIR_NODE_YIELD: case XR_HIR_NODE_SELECT: case XR_HIR_NODE_TASK_SCOPE: return true;
+    case XR_HIR_NODE_AGGREGATE: return has_initial_values(t, row.type);
+    case XR_HIR_NODE_FOR_IN: {
+        XrHirId collection = child_of(t, node, 2);
+        XrHirTypeId type = seen_type(t, collection);
+        return node_at(t, collection)->kind != XR_HIR_NODE_RANGE && !is_scalar(type, XR_XIR_STRING) &&
+            !has_elements(t, type) && !xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_MAP);
+    }
+    case XR_HIR_NODE_INDEX: return has_own_keys(t, seen_type(t, child_of(t, node, 0)));
+    case XR_HIR_NODE_MAP: return row.count && has_own_keys(t, row.type);
+    case XR_HIR_NODE_ASSIGN: case XR_HIR_NODE_UPDATE: return runs_program(t, child_of(t, node, 0));
+    default: return false;
+    }
+}
+
+/* A function that is only written there does not run there. */
+static bool runs_program_inside(HirTyper *t, XrHirId first, XrHirId last) {
+    for (XrHirId node = first; node && node <= last; ++node) {
+        if (node_at(t, node)->kind == XR_HIR_NODE_FUNCTION)
+            node = last_inside(t, node);
+        else if (runs_program(t, node))
+            return true;
+    }
+    return false;
+}
+
+/* Whether the function at this place writes a name of an outer one. Whatever
+ * it calls may run it once more, on the same name. */
+static bool is_shared(HirTyper *t, XrHirDefId definition) {
+    if (def_at(t, definition)->node >= t->here.function)
+        return false;
+    for (uint32_t at = t->last_write[definition]; at; at = t->writes[at - 1].earlier)
+        if (t->writes[at - 1].function == t->here.function)
+            return true;
     return false;
 }
 
@@ -158,17 +251,43 @@ static uint32_t joined_facts(HirTyper *t, uint32_t a, uint32_t b) {
     return result;
 }
 
+/* What still holds once this part of the program has run. */
 static uint32_t without_writes(HirTyper *t, uint32_t facts, XrHirId first, XrHirId last) {
     uint32_t result = facts;
     for (uint32_t at = facts; at && healthy(t); at = t->facts[at - 1].earlier) {
         XrHirDefId definition = t->facts[at - 1].definition;
-        if (written_inside(t, definition, first, last))
+        if (written_inside(t, definition, first, last) ||
+            (is_shared(t, definition) && runs_program_inside(t, first, last)))
             result = with_fact(t, result, definition, (HirKnown){0, 0});
     }
     return result;
 }
 
-/* Whether a place may know more of a name than its declaration says. */
+/* A node has run, and with it the functions it runs by itself. */
+static void leave_node(HirTyper *t, XrHirId node) {
+    for (uint32_t at = t->here.facts; at && healthy(t); at = t->facts[at - 1].earlier) {
+        XrHirDefId definition = t->facts[at - 1].definition;
+        if (is_shared(t, definition) && runs_program(t, node))
+            t->here.facts = with_fact(t, t->here.facts, definition, (HirKnown){0, 0});
+    }
+}
+
+/* The deferred blocks of a block run where it is left. */
+static void leave_block(HirTyper *t, XrHirId node) {
+    for (uint32_t i = 0; t->here.facts && i < node_at(t, node)->count; ++i)
+        if (node_at(t, child_of(t, node, i))->kind == XR_HIR_NODE_DEFER)
+            t->here.facts = without_writes(t, t->here.facts, child_of(t, node, i),
+                last_inside(t, child_of(t, node, i)));
+}
+
+static bool is_generator(HirTyper *t, XrHirId function) {
+    return def_at(t, node_at(t, function)->data)->flags & XR_HIR_DEF_GENERATOR;
+}
+
+/* Whether a place may know more of a name than its declaration says. Another
+ * function that writes the name may run in the middle of this one. The one that
+ * declares it does not: it waits until the functions it calls return, unless
+ * one of the two is a generator, which stops at each value it gives. */
 static bool narrows(HirTyper *t, XrHirDefId definition, XrHirTypeId declared) {
     const XrHirDefinition *row = def_at(t, definition);
     if (!is_local_name(row->kind) || (!xr_hir_pool_is(t->tree, declared, XR_XIR_TYPE_NULLABLE) &&
@@ -178,8 +297,12 @@ static bool narrows(HirTyper *t, XrHirDefId definition, XrHirTypeId declared) {
         return !(row->flags & XR_HIR_DEF_MUTABLE) && row->module == t->here.module;
     for (uint32_t at = t->last_write[definition]; at; at = t->writes[at - 1].earlier) {
         const HirWrite *write = &t->writes[at - 1];
-        if (write->region > t->here.region && write->region <= t->here.region_last)
+        if (write->function != t->here.function) {
+            if (!write->home || is_generator(t, write->function) || is_generator(t, t->here.function))
+                return false;
+        } else if (write->region > t->here.region && write->region <= t->here.region_last) {
             return false;
+        }
     }
     return true;
 }

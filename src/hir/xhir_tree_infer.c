@@ -48,11 +48,14 @@ typedef struct HirOperator {
     bool ended;        /* control does not pass it, once `ready` */
 } HirOperator;
 
-/* A place that gives a name a value, and the function or deferred block it is
- * in. The rows of one name are linked, the latest place first. */
+/* A place that gives a name a value. The rows of one name are linked, the
+ * latest place first. */
 typedef struct HirWrite {
     uint32_t earlier;
-    XrHirId node, region;
+    XrHirId node;
+    XrHirId region;   /* the function or deferred block it is in */
+    XrHirId function; /* the function it is in */
+    bool home;        /* that function declares the name */
 } HirWrite;
 
 /* What a place knows beyond the declared type: how many optional layers hold a
@@ -99,6 +102,7 @@ typedef struct HirPlace {
     bool ended;            /* control does not reach the next statement */
     uint32_t alternatives; /* regions around this place that may not run, or run again */
     XrHirId region, region_last; /* the function or deferred block it is in */
+    XrHirId function;      /* the function it is in */
     uint32_t module;
     XrHirDefId owner;      /* the function whose type parameters are seen here */
     XrHirTypeId result;    /* what the function returns: HIR_FREE to collect it, zero when not known */

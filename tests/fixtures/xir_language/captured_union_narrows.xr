@@ -1,0 +1,31 @@
+// A closure may narrow a captured union to one member while nothing can write
+// the name: only the closure itself does, or the function around it.
+fn twice(f: fn()) {
+    f()
+    f()
+}
+fn main() {
+    var kept: i64 | string = 1
+    kept = "text"
+    const read = fn() {
+        if (kept is string) {
+            twice(fn() { })
+            print(len(kept))
+        }
+    }
+    read()
+    kept = "longer"
+    read()
+
+    var own: i64 | string = 3
+    const change = fn() {
+        if (own is i64) {
+            print(own + 1)
+            own = "three"
+            return
+        }
+        print(own + "!")
+    }
+    twice(change)
+}
+main()
