@@ -414,17 +414,17 @@ class Command(unittest.TestCase):
             self.assertIn("1 errors that no review covers\n  new.xr: new program lacks backend agreement\n", log)
         self.assertEqual(list(reviews.load(self.file)["new.xr"]), ["input"])
 
-    @unittest.skipIf(os.name == "nt", "the stand-in for a compiler is a shell script")
     def test_a_compiler_that_links_nothing_is_an_error_and_not_a_result(self):
+        # Nothing is started: the gate runs these tests where temporary files cannot be executed.
         binary = self.root / "xray"
-        binary.write_text("#!/bin/sh\necho 'native runtime inputs are unavailable' >&2\nexit $CODE\n",
-                          encoding="utf-8")
-        binary.chmod(0o755)
-        with patch.dict(os.environ, CODE="0"):
+        answers = [subprocess.CompletedProcess([], 0, b"", b""),
+                   subprocess.CompletedProcess([], 1, b"", b"native runtime inputs are unavailable\n")]
+        with patch.object(gate.subprocess, "run", side_effect=answers) as run:
             gate._require_native(self.root, binary)
-        with (patch.dict(os.environ, CODE="1"),
-              self.assertRaisesRegex(ValueError, "builds no native program: native runtime inputs")):
-            gate._require_native(self.root, binary)
+            with self.assertRaisesRegex(ValueError, "builds no native program: native runtime inputs"):
+                gate._require_native(self.root, binary)
+        for call in run.call_args_list:
+            self.assertEqual(call.args[0][:2], [binary, "build"])
 
     def test_without_compilers_the_exit_comes_from_the_expectation_beside_the_program(self):
         self.beside = {"new.xr.death.json": '{"exit": 70, "stdout": "", "stderr": "x"}'}
