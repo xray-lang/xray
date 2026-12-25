@@ -1,0 +1,33 @@
+// @phase: type
+// A type that contains itself is Sendable when its other parts are. Here one
+// type of each cycle keeps an ordinary object, which no other task may use.
+class Log { lines: i64 = 0 }
+struct Folder {
+    entries: Array<Entry>
+    log: Log
+}
+struct Entry {
+    inside: Array<Folder>
+    size: i64
+}
+enum Tree { Leaf { log: Log }, Fork { sides: Array<Tree> } }
+struct Good {
+    inside: Map<string, Good>
+    size: i64
+}
+
+fn weigh(entry: Entry) -> i64 { return entry.size }
+fn open(folder: Folder) -> i64 { return len(folder.entries) }
+fn climb(tree: Tree) -> i64 { return 1 }
+fn count(good: Good) -> i64 { return good.size }
+
+fn run() {
+    const good = go count(Good{ inside: {}, size: 1 })
+    const entry = go weigh(Entry{ inside: [], size: 1 })
+}
+fn runFolder() {
+    const folder = go open(Folder{ entries: [], log: Log() })
+}
+fn runTree() {
+    const tree = go climb(Tree.Fork{ sides: [] })
+}
