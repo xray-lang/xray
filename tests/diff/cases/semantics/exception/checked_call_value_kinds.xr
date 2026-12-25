@@ -1,0 +1,109 @@
+// A function that can throw takes and returns whatever another function does.
+// The value a caller passed stays with the caller on both ways out.
+enum Bad { Neg, Big { s: string } }
+struct P { s: string; i: i64 }
+enum E { One { a: string }, Two }
+class C {
+    s: string
+    init(s: string) { this.s = s }
+}
+
+var failures = 0
+var notes = ""
+
+fn pass<T>(v: T, n: i64) throws(Bad) -> T {
+    if (n == -1) { throw Bad.Neg }
+    if (n < 0) { throw Bad.Big { s: "n${n}" } }
+    return v
+}
+fn twice<T>(v: T, n: i64) throws(Bad) -> T {
+    const once = pass(v, n)
+    return pass(once, n - 1)
+}
+// 2 gives the value back, 0 fails in the second call and -3 in the first.
+fn run<T>(v: T) -> T {
+    var kept = v
+    for (n in [2, 0, -3]) {
+        try { kept = twice(v, n) } catch (e) {
+            failures += 1
+            match (e) { Bad.Neg => { notes += "neg " }, Bad.Big { s } => { notes += s + " " } }
+        }
+    }
+    return kept
+}
+
+fn adder(n: i64) throws(Bad) -> fn(i64) -> i64 {
+    if (n < 0) { throw Bad.Neg }
+    const label = "+${n}"
+    return (x: i64) => x + n + len(label)
+}
+fn maybeAdder(n: i64) throws(Bad) -> (fn(i64) -> i64)? {
+    if (n < 0) { throw Bad.Neg }
+    if (n == 0) { return null }
+    return (x: i64) => x * n
+}
+fn apply(f: fn(i64) -> i64, n: i64) throws(Bad) -> i64 {
+    if (n < 0) { throw Bad.Neg }
+    return f(n)
+}
+
+const (tx, rx) = Channel<string>(3)
+print(run("text"), run(5), run(1.5), run('x'), run(true))
+print(run(Atomic<i64>(3)).load(), run(Atomic<bool>(true)).load(), run(Atomic<f64>(0.5)).load())
+print(run(tx).capacity, run(rx).capacity)
+print(run([[1, 2], [3]]), run([P{s: "a", i: 1}])[0].s, run({"k": P{s: "m", i: 2}})["k"].i)
+print(run({"a": 1}), len(run(Set<string>(["a", "b"]))))
+print(run(P{s: "p", i: 4}).s, run(C("c")).s)
+match (run(E.One { a: "one" })) { E.One { a } => print(a), E.Two => print("two") }
+const (words, count) = run((["w"], 6))
+print(words, count)
+const ((name, age), who) = run((("n", 7), P{s: "q", i: 8}))
+print(name, age, who.i)
+const (hits, step) = run((Atomic<i64>(9), 1))
+hits.add(step)
+print(hits.load())
+const fixed: [i64; 3] = [1, 2, 3]
+print(run(fixed)[2])
+
+const text: string? = "some"
+const list: Array<i64>? = [4]
+const table: Map<string, i64>? = {"t": 5}
+const row: P? = P{s: "r", i: 1}
+const node: C? = C("node")
+const shape: E? = E.Two
+const cell: Atomic<i64>? = Atomic<i64>(6)
+const end: Sender<string>? = tx
+const missing: P? = null
+print(run(text) ?? "none", run(list) ?? [], (run(table) ?? {})["t"])
+print(run(row)?.s ?? "none", run(node)?.s ?? "none", run(shape) == null)
+print(run(cell)?.load() ?? 0, run(end)?.capacity ?? 0, run(missing) == null)
+const either: i64 | string = "union"
+const chosen = run(either)
+if (chosen is string) { print(chosen) }
+
+for (n in [10, -1]) {
+    try {
+        const f = adder(n)
+        print(f(1), apply(f, 2), apply((x: i64) => x * n, 3))
+        const g = maybeAdder(n)
+        if (g != null) { print(g(4)) }
+        print(maybeAdder(0) == null)
+        print(apply(f, -1))
+    } catch (e) { print("refused") }
+}
+print(failures)
+print(len(notes))
+print(notes.slice(0, 7))
+
+// A value that may be absent can hold one that may be absent.
+fn find<V>(m: Map<string, V>, key: string) throws(Bad) -> V? {
+    if (key == "") { throw Bad.Neg }
+    return m.get(key)
+}
+const names: Map<string, string?> = {"a": "x", "b": null}
+for (key in ["a", "b", "c", ""]) {
+    try {
+        const v = find(names, key)
+        if (v == null) { print(key, "absent") } else { print(key, "present", v) }
+    } catch (e) { print("no key") }
+}

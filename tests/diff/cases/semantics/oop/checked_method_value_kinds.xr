@@ -1,0 +1,52 @@
+// A method that can throw takes and returns whatever a function does.
+enum Bad { Neg, Big { s: string } }
+struct P { s: string; i: i64 }
+enum E { One { a: string }, Two }
+
+class Keeper<T> {
+    held: T
+    calls: i64
+    init(held: T) {
+        this.held = held
+        this.calls = 0
+    }
+    swap(v: T, n: i64) throws(Bad) -> T {
+        this.calls += 1
+        if (n < 0) { throw Bad.Big { s: "n${n}" } }
+        const old = this.held
+        this.held = v
+        return old
+    }
+}
+// The first call gives A back, the second fails, and the third gives B back.
+fn drive<T>(a: T, b: T) -> (T, T, string) {
+    const k = Keeper(a)
+    var note = ""
+    var first = b
+    try {
+        first = k.swap(b, 1)
+        const lost = k.swap(first, -7)
+        note = "unreachable"
+    } catch (e) {
+        match (e) { Bad.Neg => { note = "neg" }, Bad.Big { s } => { note = s } }
+    }
+    const second = try! k.swap(a, 0)
+    return (first, second, "${note} ${k.calls}")
+}
+
+const (words, w2, n1) = drive(["a"], ["b", "c"])
+print(words, w2, n1)
+const (p1, p2, n2) = drive(P{s: "p", i: 1}, P{s: "q", i: 2})
+print(p1.s, p2.i, n2)
+const (t1, t2, n3) = drive(("x", 1), ("y", 2))
+const (t1s, t1i) = t1
+const (t2s, t2i) = t2
+print(t1s, t1i, t2s, t2i, n3)
+const (e1, e2, n4) = drive(E.One { a: "e" }, E.Two)
+match (e1) { E.One { a } => print(a, n4), E.Two => print("two") }
+match (e2) { E.One { a } => print(a), E.Two => print("two") }
+const (c1, c2, n5) = drive(Atomic<i64>(5), Atomic<i64>(6))
+print(c1.load(), c2.load(), n5)
+const some: string? = "s"
+const (o1, o2, n6) = drive(some, null)
+print(o1 ?? "null", o2 ?? "null", n6)

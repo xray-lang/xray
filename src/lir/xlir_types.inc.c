@@ -184,7 +184,7 @@ static bool lir_member_type(const XrLirModule *m, XrLirType type, XrLirType arra
     if (type == XR_LIR_ARRAY)
         return !xr_lir_task_handle(array_element) && xr_lir_internal_array_element(m, array_element);
     return !array_element && (type == XR_LIR_STRING || type == XR_LIR_RUNE || lir_inline_scalar(type) ||
-        xr_lir_hash_type(m, type) || xr_lir_channel_endpoint(m, type) || xr_lir_function_owner_type(m, type) ||
+        xr_lir_hash_type(m, type) || xr_lir_runtime_handle(m, type) || xr_lir_function_owner_type(m, type) ||
         xr_lir_json_scalar_type(m, type) || xr_lir_enum_field(m, type) || xr_lir_record_scalar_optional(m, type) ||
         xr_lir_inline_aggregate_type(m, type) ||
         (xr_lir_class_payload(m, type, NULL) && !xr_lir_class_storage(m, type)));
@@ -204,7 +204,7 @@ XR_FUNC bool xr_lir_record_field_type(const XrLirModule *m, const XrLirRecordFie
             element == XR_LIR_TASK_UNIT || element == XR_LIR_TASK_STRING);
     /* The runtime's own classes keep host storage in a field. */
     return !element && (xr_lir_class_payload(m, type, NULL) ||
-        (class_payload ? xr_lir_atomic_handle(type) : xr_lir_internal_fixed_array_type(m, type) != 0));
+        (!class_payload && xr_lir_internal_fixed_array_type(m, type) != 0));
 }
 
 /* Copying a plain value needs no count, and nothing has to release it. */
@@ -239,7 +239,7 @@ static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
             field.array_element >= XR_LIR_TYPE_COUNT + ordinal)
             return false;
         if (!xr_lir_tuple_field_type(m, field.type, field.array_element)) return false;
-        managed |= xr_lir_channel_endpoint(m, field.type) || field.type == XR_LIR_STRING ||
+        managed |= xr_lir_runtime_handle(m, field.type) || field.type == XR_LIR_STRING ||
             field.type == XR_LIR_ARRAY || field.type == XR_LIR_MAP_STRING_I64 || xr_lir_boxed_type(m, field.type) ||
             xr_lir_function_owner_type(m, field.type);
     }
@@ -352,7 +352,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
     const XrLirSumVariant *variants, uint32_t ordinal, bool recursive_array, XrLirTypeLayout *output) {
     if (shape.kind == XR_LIR_TYPE_ARRAY_ELEMENT) {
         if (shape.count || shape.element >= XR_LIR_TYPE_COUNT + ordinal ||
-            (shape.element != XR_LIR_MAP_STRING_I64 && !xr_lir_array_inner_element(m, shape.element) &&
+            (!xr_lir_array_wrapped_item(m, shape.element) && !xr_lir_array_inner_element(m, shape.element) &&
                 !xr_lir_internal_array_element(m, shape.element)))
             return false;
         *output = (XrLirTypeLayout){0, 1, 0, false};
@@ -440,7 +440,7 @@ static bool lir_shape_layout(const XrLirModule *m, XrLirTypeView shape, const Xr
         }
     }
     if (shape.element == XR_LIR_STRING || xr_lir_failure_snapshot(shape.element) ||
-        shape.element == XR_LIR_MAP_STRING_I64 || lir_nullable_array_shape(shape) || xr_lir_boxed_type(m, shape.element)) {
+        xr_lir_array_wrapped_item(m, shape.element) || lir_nullable_array_shape(shape) || xr_lir_boxed_type(m, shape.element)) {
         *output = (XrLirTypeLayout){sizeof(void *), _Alignof(void *), 0, true};
         return true;
     }
@@ -702,8 +702,9 @@ static bool lir_inline_display_shape(const XrLirModule *m, XrLirTypeView shape, 
         return lir_inline_display_member(m, (XrLirType)shape.count, XR_LIR_TYPE_INVALID) &&
             lir_inline_display_member(m, shape.element, cell_element);
     case XR_LIR_TYPE_ARRAY_ELEMENT:
-        return lir_inline_display_member(m, shape.element == XR_LIR_MAP_STRING_I64 ? shape.element : XR_LIR_ARRAY,
-            shape.element);
+        return xr_lir_array_wrapped_item(m, shape.element) ?
+            lir_inline_display_member(m, shape.element, XR_LIR_TYPE_INVALID) :
+            lir_inline_display_member(m, XR_LIR_ARRAY, shape.element);
     case XR_LIR_TYPE_TUPLE:
         for (uint32_t i = 0; i < shape.count; ++i)
             if (!lir_inline_display_member(m, fields[i].type, fields[i].array_element)) return false;
@@ -1166,7 +1167,7 @@ static bool lir_shared_class(const XrLirModule *m, XrLirType type, uint32_t dept
         if ((fields[i].flags & XR_LIR_RECORD_MUTABLE) ||
             ((field < XR_LIR_I1 || field > XR_LIR_F64) && field != XR_LIR_RUNE && field != XR_LIR_STRING &&
                 field != XR_LIR_ARRAY && !xr_lir_map_value_type(m, field) &&
-                !xr_lir_task_atomic_argument(field) && !xr_lir_channel_endpoint(m, field) &&
+                !xr_lir_runtime_handle(m, field) &&
                 !lir_shared_class(m, field, depth + 1))) return false;
     }
     return true;
@@ -1237,15 +1238,19 @@ XR_FUNC XrLirStatus xr_lir_set_type(XrLirModule *m, XrLirType element, XrLirType
     return lir_intern_type(m, (XrLirTypeView){XR_LIR_TYPE_SET, element, 0}, NULL, 0, 0,
         NULL, (LirNominalType){0}, NULL, output);
 }
+XR_FUNC XrLirType xr_lir_internal_array_row(const XrLirModule *m, XrLirType inner) {
+    if (!m->type_index_capacity) return XR_LIR_TYPE_INVALID;
+    const uint32_t found = m->type_index[lir_type_slot(m, (XrLirTypeView){XR_LIR_TYPE_ARRAY_ELEMENT, inner, 0},
+        NULL, 0, NULL, NULL, NULL)];
+    return found ? XR_LIR_TYPE_COUNT + found - 1 : XR_LIR_TYPE_INVALID;
+}
 /* The element identity of an Array of the Map's values. An Array value has a
  * token of its own there, and the builtin Map shares that form. */
 XR_FUNC XrLirType xr_lir_internal_map_value_element(const XrLirModule *m, XrLirType map) {
     const XrLirType value = xr_lir_map_value_type(m, map), inner = value == XR_LIR_ARRAY ?
         xr_lir_map_value_array(m, map) : value;
-    if (!m->type_index_capacity || (value != XR_LIR_ARRAY && value != XR_LIR_MAP_STRING_I64)) return value;
-    const uint32_t found = m->type_index[lir_type_slot(m, (XrLirTypeView){XR_LIR_TYPE_ARRAY_ELEMENT, inner, 0},
-        NULL, 0, NULL, NULL, NULL)];
-    return found ? XR_LIR_TYPE_COUNT + found - 1 : XR_LIR_TYPE_INVALID;
+    if (!m->type_index_capacity || (value != XR_LIR_ARRAY && !xr_lir_array_wrapped_item(m, value))) return value;
+    return xr_lir_internal_array_row(m, inner);
 }
 XR_FUNC XrLirType xr_lir_map_value_array(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
@@ -1268,8 +1273,8 @@ XR_FUNC bool xr_lir_class_protected_slot_field(const XrLirModule *m, XrLirType r
 }
 
 XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *m, XrLirType type) {
-    return xr_lir_channel_endpoint(m, type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
-        xr_lir_hash_type(m, type) || xr_lir_task_atomic_argument(type) || xr_lir_task_class_argument(m, type);
+    return xr_lir_runtime_handle(m, type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY ||
+        xr_lir_hash_type(m, type) || xr_lir_task_class_argument(m, type);
 }
 
 /* A function value owns its environment and a Cell value owns its payload. A C
@@ -1280,7 +1285,7 @@ XR_FUNC bool xr_lir_function_owner_type(const XrLirModule *m, XrLirType type) {
 }
 
 XR_FUNC bool xr_lir_block_owner_type(const XrLirModule *m, XrLirType type) {
-    return xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) || xr_lir_channel_endpoint(m, type) || xr_lir_failure_snapshot(type) || xr_lir_atomic_handle(type) ||
+    return xr_lir_function_owner_type(m, type) || xr_lir_cell_value_type(m, type, NULL) || xr_lir_runtime_handle(m, type) || xr_lir_failure_snapshot(type) ||
         xr_lir_iterator_handle(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
         (xr_lir_boxed_type(m, type) && !xr_lir_internal_constructed_data(m, type)->plain);
 }
@@ -1291,7 +1296,7 @@ XR_FUNC bool xr_lir_environment_type(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
     return (type != XR_LIR_UNIT && lir_pod_scalar(type) < XR_POD_SCALAR_COUNT) ||
         type == XR_LIR_STRING || type == XR_LIR_ARRAY || xr_lir_hash_type(m, type) ||
-        xr_lir_channel_endpoint(m, type) || xr_lir_atomic_handle(type) || xr_lir_function_owner_type(m, type) ||
+        xr_lir_runtime_handle(m, type) || xr_lir_function_owner_type(m, type) ||
         xr_lir_cell_value_type(m, type, NULL) || xr_lir_json_scalar_type(m, type) ||
         (data && (data->shape.kind == XR_LIR_TYPE_CLASS || data->shape.kind == XR_LIR_TYPE_RECORD ||
                 data->shape.kind == XR_LIR_TYPE_TUPLE || data->shape.kind == XR_LIR_TYPE_SUM ||

@@ -202,9 +202,7 @@ static bool lower_invoke_borrowed_owners(LowerFunction *f, uint32_t b, XrLirInst
             uint32_t original = args[a].id;
             if (!original || original > values) continue; /* an owner of the edge itself or a forwarded one */
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[original - 1];
-            if (!lower_unowned_value(f, args[a]) || xr_lir_internal_plain_type(c->module, value->type) ||
-                !xr_lir_invoke_edge_owner_type(c->module, value->type))
-                continue;
+            if (!lower_unowned_value(f, args[a]) || !xr_lir_block_owner_type(c->module, value->type)) continue;
             if (!copies && !(copies = lower_alloc(c, values, sizeof(*copies)))) return false;
             XrLirValue *copy = &copies[original - 1];
             if (!copy->id) good = lower_edge_copy(f, f->blocks[b], args[a], copy);
@@ -265,8 +263,7 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
             XrLirValue id = term->operands[a];
             if (lower_operand_consumed(f, term, a)) continue;
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[id.id - 1];
-            if (xr_lir_invoke_edge_owner_type(c->module, value->type) &&
-                !xr_lir_internal_plain_type(c->module, value->type) && !lower_unowned_value(f, id) &&
+            if (xr_lir_block_owner_type(c->module, value->type) && !lower_unowned_value(f, id) &&
                 !positions[id.id - 1]) {
                 owners[count] = id;
                 positions[id.id - 1] = ++count;
@@ -277,10 +274,6 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
      * edge, and the block behind that edge retires it. */
     for (uint32_t cell = 0; cell < f->cell_count && tree; ++cell) {
         if (!lower_unwind_owner(f, tree, cell) || positions[f->current[cell].id - 1]) continue;
-        if (invoke && !xr_lir_invoke_forward_owner_type(c->module, term->op, lower_value_type(f, f->current[cell]))) {
-            good = lower_unsupported(c, "state of a cancellation cleanup across an invoke successor");
-            break;
-        }
         owners[count] = f->current[cell];
         positions[f->current[cell].id - 1] = ++count;
     }
@@ -290,10 +283,6 @@ static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction 
             if (!id.id) continue;
             const XrLirValueData *value = &c->module->functions[f->function.id - 1].values[id.id - 1];
             if (!lower_managed_type(f->owner, value->type)) continue;
-            if (invoke && !xr_lir_invoke_forward_owner_type(c->module, term->op, value->type)) {
-                good = lower_unsupported(c,"non-String state across invoke successor");
-                break;
-            }
             if (lower_unowned_value(f, id)) continue;
             if (!positions[id.id - 1]) {
                 owners[count] = id;

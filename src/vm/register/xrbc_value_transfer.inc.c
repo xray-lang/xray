@@ -547,8 +547,8 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             state->origin[call.window]!=access.index+1) return false;
         state->state[call.window]=RBC_EMPTY;
         state->origin[call.window]=0;
-        return !access.result || rbc_value_flow_write(state,code,access.result,
-            (RbcValueEdgeState){.value={0,RBC_BITS}});
+        return !access.result || rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS},
+            .storage=rbc_value_function(state->module,code,access.result,false) ? RBC_CLOSURE_OWNED : 0});
     }
     case XR_RBC_VALUE_UNCAUGHT_ERROR:
         return rbc_value_flow_read(state,code,access.source,&incoming);

@@ -897,7 +897,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + offset];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
-                    !xr_lir_invoke_forward_owner_type(m, v->op, f->values[actual - 1].type) ||
+                    !xr_lir_block_owner_type(m, f->values[actual - 1].type) ||
                     f->values[actual - 1].type != f->values[formal - 1].type) return false;
             }
             continue;
@@ -1016,8 +1016,7 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
             (size_t)forwarded_count * sizeof(*v->edges[0].arguments)))) return false;
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         uint32_t id = v->operands[a];
-        if (!xr_lir_invoke_edge_owner_type(m, f->values[id - 1].type) ||
-            xr_lir_internal_plain_type(m, f->values[id - 1].type) || xr_lir_internal_unowned_value(f, id) ||
+        if (!xr_lir_block_owner_type(m, f->values[id - 1].type) || xr_lir_internal_unowned_value(f, id) ||
             xr_lir_internal_call_consumes(m, f, v, a)) continue;
         bool forwarded = false;
         for (uint32_t p = 0; p < forwarded_count; ++p)
@@ -1027,7 +1026,7 @@ static bool lir_invoke_forwarded(const XrLirModule *m, const XrLirFunctionData *
     for (uint32_t p=0; p<forwarded_count; ++p) {
         uint32_t forwarded = v->edges[0].arguments[p];
         if (!forwarded || forwarded > f->value_count) return false;
-        if (!xr_lir_invoke_forward_owner_type(m, v->op, f->values[forwarded - 1].type) ||
+        if (!xr_lir_block_owner_type(m, f->values[forwarded - 1].type) ||
             xr_lir_internal_unowned_value(f, forwarded))
             return false;
     }

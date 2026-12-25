@@ -35,12 +35,6 @@ XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *m, XrLirType typ
         ? m->types[type - XR_LIR_TYPE_COUNT].inline_array_ordinal : 0;
 }
 /* A managed enum. Its active arm says what a result or a row owns. */
-XR_FUNC bool xr_lir_invoke_owned_sum_type(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && row->shape.kind == XR_LIR_TYPE_SUM && row->layout.managed && !xr_lir_json_scalar_type(m, type) &&
-        !xr_lir_internal_task_result(m, type);
-}
-
 static bool lir_inline_array_single_owner(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_ordinal(m, element) && (xr_lir_json_scalar_type(m, element) ||
         (xr_lir_class_payload(m, element, NULL) && !xr_lir_class_storage(m, element)));

@@ -1,0 +1,35 @@
+sh- 3
+sh- 12
+neg
+40
+0
+refused
+["zsh", "ysh"] 2
+stopped
+-sq 7
+too much
+-sq -2
+3
+0
+3
+["zsq", "ysq"] 2
+stopped
+under 3
+big base
+["scale", "1"]
+other
+2
+["half", "-1"]
+["half", "0"]
+under 100
+-10
+low
+["free"]
+["free"]
+["free"]
+-100
+200
+["half", "4"] 4
+tall 100
+<a;<b;<c;end<
+<ab;neg

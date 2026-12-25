@@ -269,9 +269,6 @@ XR_FUNC bool xr_lir_shared_class(const XrLirModule *, XrLirType);
 static inline bool xr_lir_task_class_argument(const XrLirModule *m, XrLirType type) {
     return xr_lir_shared_class(m, type) || xr_lir_net_argument_storage(m, type);
 }
-static inline bool xr_lir_task_atomic_argument(XrLirType type) {
-    return type == XR_LIR_ATOMIC_I64 || type == XR_LIR_ATOMIC_BOOL;
-}
 /* A value that is one block owner a task may hold as an argument. */
 XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *, XrLirType);
 /* A task whose arguments are not all integers receives them as ordered,
@@ -317,6 +314,11 @@ static inline XrLirType xr_lir_channel_element(const XrLirModule *module, XrLirT
 XR_FUNC XrLirType xr_lir_channel_array_element(const XrLirModule *, XrLirType endpoint);
 static inline bool xr_lir_channel_endpoint(const XrLirModule *module, XrLirType type) {
     return xr_lir_channel_element(module, type, true) || xr_lir_channel_element(module, type, false);
+}
+/* One counted reference to an object of the runtime: an Atomic or an end of a
+ * channel. Copies of it share that object. */
+static inline bool xr_lir_runtime_handle(const XrLirModule *module, XrLirType type) {
+    return xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(module, type);
 }
 /* Whether the messages of a channel are scalar words. */
 static inline bool xr_lir_channel_scalar(XrLirType message) {
