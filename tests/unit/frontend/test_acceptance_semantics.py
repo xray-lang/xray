@@ -173,7 +173,7 @@ class Semantics(unittest.TestCase):
         self.assertEqual(results, sorted(rows, key=lambda r: r["id"]))
 
     def test_pinned_catalog(self):
-        self.assertEqual(len(semantics._RULES), 24)
+        self.assertEqual(len(semantics._RULES), 23)
         programs = []
         for key in semantics._RULES:
             with self.subTest(key=key):
@@ -222,13 +222,13 @@ class Semantics(unittest.TestCase):
         failures, _ = comparison([rows[0]], [rows[1]])
         self.assertTrue(any("four independent" in message for message in failures))
 
-    def test_plan_map_requires_four_independent_valid_lane_results(self):
-        key = "tests/aot/filetests/cgen/parallel_plan_map_state_intrinsic.xr"
+    def test_plan_reduce_requires_four_independent_valid_lane_results(self):
+        key = "tests/aot/filetests/cgen/parallel_plan_reduce_state_intrinsic.xr"
         with self.assertRaises(ValueError):
             semantics.reviewed(dict(item(key), workers=1))
         left, right = capture(1, key), capture(2, key)
-        for row, first, last in ((left, b"10\n113\n", b"10\n103\n"),
-                                 (right, b"10\n103\n", b"10\n103\n")):
+        for row, first, last in ((left, b"46\n", b"47\n"),
+                                 (right, b"47\n", b"47\n")):
             trace_stage(row["vm"], first)
             trace_stage(row["native"], last)
             validate(row)
@@ -240,7 +240,7 @@ class Semantics(unittest.TestCase):
         for side in (0, 1):
             for engine in ("vm", "native"):
                 rows = deepcopy([left, right])
-                trace_stage(rows[side][engine], b"10\n112\n")
+                trace_stage(rows[side][engine], b"45\n")
                 self.assertTrue(comparison([rows[0]], [rows[1]])[0], (side, engine))
 
     def test_single_run_never_awards_semantic_credit(self):
