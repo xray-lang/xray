@@ -143,7 +143,7 @@ static bool enum_name_heads_method(Parser *parser) {
     }
     bool is_method =
         depth == 0 && ((xr_parser_check(parser, TK_ARROW) || xr_parser_check(parser, TK_FAT_ARROW)) || xr_parser_check(parser, TK_COLON) ||
-                       xr_parser_check(parser, TK_LBRACE));
+                       xr_parser_check(parser, TK_LBRACE) || xr_parser_check_name(parser, "throws"));
     if (!xr_parser_healthy(parser)) return false;
     do {
         xr_parser_stream_restore(parser, &saved);
