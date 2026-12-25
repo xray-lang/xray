@@ -571,10 +571,6 @@ XR_FUNC bool xr_lir_internal_state_layout_valid(const XrLirModule *, const XrLir
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *, XrLirType, uint32_t *, uint32_t *);
 XR_FUNC bool xr_lir_internal_terminal(XrLirOp op);
 XR_FUNC bool xr_lir_internal_invoke_result_type(const XrLirModule *, XrLirType);
-static inline bool xr_lir_invoke_array_ref_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_internal_array_family(element) < XR_LIR_ARRAY_VALUE_FAMILIES ||
-        (xr_lir_inline_array_ordinal(m, element) && xr_lir_internal_array_element(m, element));
-}
 /* Whether a failure of OP reaches its caller as the execution context's
  * status, so lowering may end its block with a failure edge. The result is
  * undefined on that edge. */
