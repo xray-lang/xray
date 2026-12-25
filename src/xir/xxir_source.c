@@ -2983,9 +2983,9 @@ static bool source_assignment(SourceContext *ctx, SourceNode *node) {
     const SourceExpression self = {.syntax = node, .owner = ctx->function, .statement = true,
         .parent = outer && outer->owner == ctx->function ? outer : NULL};
     ctx->active_expression = &self;
-    const bool stored = source_is_compound(node) ? source_compound(ctx, node) :
-        source_is_name_assignment(ctx, node) ? source_name_assignment(ctx, node) :
-        source_is_index_assignment(ctx, node) ? source_index_set(ctx, node) : source_struct_set(ctx, node);
+    const bool stored = source_writes_element(ctx, node) ? source_index_set(ctx, node) :
+        source_is_compound(node) ? source_compound(ctx, node) :
+        source_is_name_assignment(ctx, node) ? source_name_assignment(ctx, node) : source_struct_set(ctx, node);
     ctx->active_expression = outer;
     return stored;
 }

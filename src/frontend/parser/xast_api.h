@@ -66,12 +66,8 @@ XR_FUNC AstNode *xr_ast_assignment(XrCompilerSession *session, const char *name,
 
 // Create compound assignment node
 XR_FUNC AstNode *xr_ast_compound_assignment(XrCompilerSession *session, const char *name,
-                                            XrTokenType op, AstNode *value, int line);
-
-// Create member compound assignment node
-XR_FUNC AstNode *xr_ast_member_compound_assignment(XrCompilerSession *session, AstNode *object,
-                                                   const char *name, XrTokenType op, AstNode *value,
-                                                   int line);
+                                            AstNode *object, AstNode *index, XrTokenType op,
+                                            AstNode *value, int line);
 
 // Create increment node
 XR_FUNC AstNode *xr_ast_inc(XrCompilerSession *session, const char *name, int line);

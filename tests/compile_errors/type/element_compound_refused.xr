@@ -1,0 +1,21 @@
+// The element that a compound assignment changes follows the rules of a plain
+// store, and the result keeps the type of the element.
+const fixed = [1]
+fixed[0] += 1
+
+fn read(numbers: Array<i64>) { numbers[0] += 1 }
+fn look(numbers: Slice<i64>) { numbers[0] += 1 }
+
+var bytes: Array<u8> = [1]
+var wide: i64 = 300
+bytes[0] += wide
+
+var counts: Array<i64?> = [1]
+counts[0] += 1
+
+var names = {"a": "b"}
+names["a"] -= "b"
+names[1] += "b"
+
+var text = "abc"
+text[0] += "d"

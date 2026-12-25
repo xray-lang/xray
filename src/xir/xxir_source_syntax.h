@@ -66,10 +66,10 @@ typedef struct SourceVarDeclForm {
 typedef struct SourceVariableForm { const char *name; XrNameSpan access_marker_span; } SourceVariableForm;
 typedef struct SourceAssignmentForm { const char *name; SourceNode *value; } SourceAssignmentForm;
 typedef struct SourceCompoundAssignmentForm {
-    const char *name;
+    const char *name; /* NULL for an element */
     XrNameSpan name_span;
     uint32_t operation; /* XrHirOperator */
-    SourceNode *value, *object;
+    SourceNode *value, *object, *index;
 } SourceCompoundAssignmentForm;
 typedef struct SourceIncDecForm { const char *name; } SourceIncDecForm;
 typedef struct SourceIfStmtForm { SourceNode *condition, *then_branch, *else_branch; } SourceIfStmtForm;
