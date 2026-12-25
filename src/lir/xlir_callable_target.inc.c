@@ -30,7 +30,6 @@ XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *module
         XrLirCallableType signature;
         if (parameters[p] < XR_LIR_TYPE_COUNT ||
             xr_lir_callable_type_view(module, parameters[p], &signature) != XR_LIR_OK) continue;
-        if (signature.throws && !xr_lir_internal_throwing_callable_abi(module, &signature)) return false;
         if (!rows) {
             if (!implicit_borrows) return false;
             continue;
@@ -38,7 +37,7 @@ XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *module
         if (next == row_count) return false;
         XrLirFunctionCallableParameter row = rows[next++];
         if (row.parameter != p || row.contract.type != parameters[p] || row.contract.array_element ||
-            row.contract.mode != XR_PARAM_READ || (signature.throws && row.contract.escaping)) return false;
+            row.contract.mode != XR_PARAM_READ) return false;
     }
     return next == row_count;
 }
@@ -62,8 +61,7 @@ XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *m,
     if (signature.parameter_count == 1 && signature.parameters[0].type == XR_LIR_I64_REF &&
         (target.capture_count || target.state_capture || function->generator || function->initializer_module))
         return false;
-    if (signature.throws && (!xr_lir_internal_throwing_callable_abi(m, &signature) ||
-        function->initializer_module || target.capture_count)) return false;
+    if (signature.throws && function->initializer_module) return false;
     if (assertion && (target.capture_count || target.state_capture ||
         !xr_lir_assertion_entry_signature(function->parameter_types, function->parameter_count, function->result) ||
         !xr_lir_callable_invocation_source(&signature))) return false;

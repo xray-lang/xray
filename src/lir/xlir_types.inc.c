@@ -1304,47 +1304,6 @@ XR_FUNC bool xr_lir_environment_type(const XrLirModule *m, XrLirType type) {
             !data->class_payload_only);
 }
 
-XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *m,
-    const XrLirCallableType *signature) {
-    if (!signature->throws || (signature->flags & XR_LIR_CALLABLE_C_ABI)) return false;
-    if (signature->result == XR_LIR_UNIT) {
-        XrLirRecordIdentity identity;
-        const XrLirCallableParameter *parameter = signature->parameters;
-        const XrLirTypeData *window = signature->parameter_count == 1 && parameter ?
-            xr_lir_internal_constructed_data(m, parameter->type) : NULL;
-        bool scoped_bytes = window && window->shape.kind == XR_LIR_TYPE_SLICE && window->shape.count == 1 &&
-            window->shape.element == XR_LIR_U8 && parameter->mode == XR_PARAM_READ &&
-            !parameter->escaping && !parameter->array_element;
-        if ((signature->parameter_count && !scoped_bytes) ||
-            !xr_lir_error_sum_identity(m, signature->error_type, &identity) ||
-            identity.flags || identity.argument_count) return false;
-        const XrLirRecordField *fields;
-        const XrLirSumVariant *variants;
-        uint32_t field_count, variant_count;
-        if (!xr_lir_sum_variants(m, signature->error_type, &fields, &field_count, &variants, &variant_count) ||
-            !variant_count) return false;
-        for (uint32_t field = 0; field < field_count; ++field) {
-            XrLirType type = fields[field].type;
-            if (type != XR_LIR_STRING && (type == XR_LIR_UNIT || lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT))
-                return false;
-        }
-        return true;
-    }
-    const XrLirTypeData *result = xr_lir_internal_constructed_data(m, signature->result);
-    if (!result || result->shape.kind != XR_LIR_TYPE_RECORD || !result->record.name || result->class_payload_only ||
-        !xr_lir_fieldless_error(m, signature->error_type, NULL)) return false;
-    for (uint32_t p = 0; p < signature->parameter_count; ++p) {
-        XrLirCallableParameter parameter = signature->parameters[p];
-        if (parameter.mode == XR_PARAM_REF || parameter.escaping || parameter.array_element) return false;
-        if (parameter.type == XR_LIR_STRING || parameter.type == XR_LIR_I1 || parameter.type == XR_LIR_I64)
-            continue;
-        const XrLirTypeData *row = xr_lir_internal_constructed_data(m, parameter.type);
-        if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.flags != LIR_SUM_PAYLOADLESS_ENUM)
-            return false;
-    }
-    return true;
-}
-
 XR_FUNC XrLirStatus xr_lir_callable_type(XrLirModule *m, const XrLirCallableType *signature,
     XrLirType *output) {
     if (!signature || signature->parameter_count > 65536 || (signature->parameter_count && !signature->parameters))

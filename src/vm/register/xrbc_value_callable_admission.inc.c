@@ -184,6 +184,21 @@ static bool rbc_value_function_new_valid(const XrRbcModule *module,const XrRbcVa
         function->environments[access.window-1].producer==UINT32_MAX &&
         function->environments[access.window-1].callee==access.index;
 }
+/* The receiver of what a call through a function value returns. */
+static bool rbc_value_callable_result(const XrRbcModule *module,const XrRbcValueCode *code,
+    const XrRbcFunction *function,uint32_t value,XrRbcCallableValue result) {
+    if (result.kind == XR_RBC_CALLABLE_AGGREGATE) {
+        const XrLirValueHome *home = rbc_value_home(code, value);
+        return home && !home->parameter && rbc_value_callable_pod(module, code, function, value, result);
+    }
+    if (result.kind==XR_RBC_CALLABLE_FUNCTION)
+        return rbc_callable_accepts(module,rbc_value_signature(module,code,value),result.type+1);
+    return result.kind==XR_RBC_CALLABLE_SCALAR ? result.type==XR_POD_UNIT ? !value :
+        rbc_value_scalar(code,function,value,XR_RBC_BITS) :
+        (result.kind == XR_RBC_CALLABLE_REFERENCE || result.kind == XR_RBC_CALLABLE_HOME) &&
+        rbc_value_callable_argument(module,code,function,value,result) &&
+        rbc_value_owner(module,code,value,true);
+}
 static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess access) {
     if (access.operation==XR_RBC_VALUE_FUNCTION_NEW) return rbc_value_function_new_valid(module,code,function,access);
@@ -201,19 +216,7 @@ static bool rbc_value_function_access_valid(const XrRbcModule *module,const XrRb
                 !rbc_value_callable_pod(module, code, function, value, expected) :
                 !rbc_value_callable_argument(module, code, function, value, expected)) return false;
         }
-        XrRbcCallableValue result=signature->result;
-        if (result.kind == XR_RBC_CALLABLE_AGGREGATE) {
-            const XrLirValueHome *home = rbc_value_home(code, access.result);
-            return home && !home->parameter &&
-                rbc_value_callable_pod(module, code, function, access.result, result);
-        }
-        if (result.kind==XR_RBC_CALLABLE_FUNCTION)
-            return rbc_callable_accepts(module,rbc_value_signature(module,code,access.result),result.type+1);
-        return result.kind==XR_RBC_CALLABLE_SCALAR ? result.type==XR_POD_UNIT ? !access.result :
-            rbc_value_scalar(code,function,access.result,XR_RBC_BITS) :
-            (result.kind == XR_RBC_CALLABLE_REFERENCE || result.kind == XR_RBC_CALLABLE_HOME) &&
-            rbc_value_callable_argument(module,code,function,access.result,result) &&
-            rbc_value_owner(module,code,access.result,true);
+        return rbc_value_callable_result(module, code, function, access.result, signature->result);
     }
     /* The same value again: neither side of the alias owns an environment. */
     return access.operation==XR_RBC_VALUE_FUNCTION_ALIAS && !access.index && !access.other && !access.first &&
