@@ -1,8 +1,8 @@
+a
 ab
-ab
-true
 true
 false
+true
 false
 <a>
 true
@@ -15,4 +15,5 @@ abc-
 0
 abc
 2
+true
 true

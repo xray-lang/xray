@@ -149,9 +149,9 @@ fn test_full_match_failure() throws(regex.RegexError) {
     expect(regex.fullFind((regex.compile("\\d+")), "123abc") == null)
 }
 
-// leftmost-LONGEST, so the shorter alternative does not win the full match
+// A full match may need an alternative that find would not choose.
 @test
-fn test_full_match_takes_longest_alternative() throws(regex.RegexError) {
+fn test_full_match_tries_every_alternative() throws(regex.RegexError) {
     expect(regex.fullFind((regex.compile("a|ab")), "ab") != null)
 }
 
@@ -239,12 +239,13 @@ fn test_predefined_negated() throws(regex.RegexError) {
     expectEqual(regex.findText((regex.compile("\\S+")), "  xy  "), "xy")
 }
 
-// A class body does not expand \d: [\d] is the literal 'd'. This is the
-// engine's largest deviation from PCRE and it is deliberate.
+// \d means the digits inside a class body too.
 @test
-fn test_charclass_escape_is_literal() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("[\\d]")), "d"), true)
-    expectEqual(regex.test((regex.compile("[\\d]")), "5"), false)
+fn test_charclass_holds_predefined_sets() throws(regex.RegexError) {
+    expectEqual(regex.test((regex.compile("[\\d]")), "d"), false)
+    expectEqual(regex.test((regex.compile("[\\d]")), "5"), true)
+    expectEqual(regex.findText((regex.compile("[\\w-]+")), "+ab-1_"), "ab-1_")
+    expectEqual(regex.findText((regex.compile("[^\\s]+")), " ab c"), "ab")
 }
 
 // ========== anchors ==========
@@ -335,8 +336,7 @@ fn test_greedy_plus() throws(regex.RegexError) {
     expectEqual(regex.findText((regex.compile("<.+>")), "<a><b>"), "<a><b>")
 }
 
-// One lazy quantifier switches the whole program to ungreedy: it is a global
-// switch, not a per-quantifier one.
+// A lazy quantifier asks only itself for the fewest rounds.
 @test
 fn test_lazy_plus() throws(regex.RegexError) {
     expectEqual(regex.findText((regex.compile("<.+?>")), "<a><b>"), "<a>")
@@ -372,10 +372,11 @@ fn test_alternation_in_group() throws(regex.RegexError) {
     expectEqual(m!.groups[1], "dog")
 }
 
-// leftmost-longest (POSIX), not leftmost-first (Perl)
+// The alternative written first wins, also when a later one is longer.
 @test
-fn test_alternation_is_leftmost_longest() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("a|ab")), "ab"), "ab")
+fn test_alternation_prefers_first_alternative() throws(regex.RegexError) {
+    expectEqual(regex.findText((regex.compile("a|ab")), "ab"), "a")
+    expectEqual(regex.findText((regex.compile("(a|ab)$")), "ab"), "ab")
     expectEqual(regex.findText((regex.compile("ab|a")), "ab"), "ab")
 }
 
@@ -431,7 +432,7 @@ fn test_multiline_dollar() throws(regex.RegexError) {
     expectEqual(regex.test((regex.compile("a$", "m")), "a\nb"), true)
 }
 
-// ========== inline flags (never restored) ==========
+// ========== inline flags (hold to the end of their group) ==========
 
 @test
 fn test_inline_ignorecase() throws(regex.RegexError) {
@@ -752,11 +753,12 @@ fn test_named_group_captures() throws(regex.RegexError) {
     expectEqual(m!.groups[1], "abc")
 }
 
-// find() shifts the text base, so ^ can hold again at the offset.
+// Assertions see the text before the offset, so ^ holds only at its start.
 @test
-fn test_find_offset_shifts_text_base() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("^a")), "bba", 2)
+fn test_find_offset_keeps_text_base() throws(regex.RegexError) {
+    expect(regex.find((regex.compile("^a")), "bba", 2) == null)
+    expect(regex.find((regex.compile("\\ba")), "bba", 2) == null)
+    var m = regex.find((regex.compile("(?m)^a")), "b\na", 1)
     expect(m != null)
     expectEqual(m!.start, 2)
-    expect(regex.find((regex.compile("^a")), "bba", 0) == null)
 }

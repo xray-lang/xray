@@ -23,6 +23,7 @@ print(len(trailing[1]))
 var named = regex.find((regex.compile("(?P<word>[a-z]+)")), "abc")
 print(named!.groups[1])
 
-var shifted = regex.find((regex.compile("^a")), "bba", 2)
+var shifted = regex.find((regex.compile("a")), "bba", 2)
 print(shifted!.start)
 print(regex.find((regex.compile("^a")), "bba", 0) == null)
+print(regex.find(regex.compile("^a"), "bba", 2) == null)
