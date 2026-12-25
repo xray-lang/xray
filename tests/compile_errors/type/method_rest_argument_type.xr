@@ -1,0 +1,7 @@
+class Total {
+    run(head: i64, ...values: i64) -> i64 {
+        return head + len(values)
+    }
+}
+
+print(Total().run(1, 2, "3"))
