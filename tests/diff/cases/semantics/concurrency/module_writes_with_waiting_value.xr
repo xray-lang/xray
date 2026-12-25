@@ -1,0 +1,129 @@
+// The new value of an element, field or entry of a module variable may come
+// from a call that waits. The place is written after the wait.
+
+struct Point {
+    x: i64
+    marks: Array<i64>
+}
+
+enum Bad { No }
+
+fn later(n: i64) -> i64 {
+    Task.yieldNow()
+    return n
+}
+
+fn laterText(s: string) -> string {
+    Task.yieldNow()
+    return "<${s}>"
+}
+
+fn laterList(n: i64) -> Array<i64> {
+    Task.yieldNow()
+    return [n, n + 1]
+}
+
+fn laterOrThrow(n: i64) throws(Bad) -> i64 {
+    Task.yieldNow()
+    if (n > 2) { throw Bad.No }
+    return n
+}
+
+fn said(name: string, n: i64) -> i64 {
+    print(name, n)
+    Task.yieldNow()
+    return n
+}
+
+class Box {
+    v: i64 = 0
+    list: Array<i64> = [1]
+    names: Map<string, i64> = {}
+}
+
+var list = [1, 2, 3]
+var text = "a"
+var texts = ["x", "y"]
+var counts: Map<string, i64> = {}
+var lists: Map<string, Array<i64>> = { "k": [1] }
+var nested = [[1], [2]]
+var point = Point{ x: 1, marks: [1] }
+var points = [Point{ x: 1, marks: [] }, Point{ x: 2, marks: [5] }]
+var gaps: Array<i64?> = [1, null]
+var seen: Set<i64> = Set<i64>()
+var box = Box()
+
+// Index first, then the value, then the write.
+list[said("at", 1)] = said("value", 7)
+list[said("at", 0)] += said("value", 8)
+print(list)
+
+text += laterText("b")
+texts[0] = laterText("c")
+texts[1] += laterText("d")
+print(text, texts)
+
+counts["one"] = later(1)
+counts["one"] += later(4)
+lists["j"] = laterList(3)
+lists["k"] = laterList(5)
+print(counts, lists)
+
+nested[0][0] = later(9)
+nested[1] = laterList(7)
+nested[1].push(later(6))
+nested.push(laterList(0))
+print(nested)
+
+point.x = later(3)
+point.x += later(2)
+point.marks[0] = later(4)
+point.marks.push(later(8))
+points[1].x = later(6)
+points[1].marks[0] += later(5)
+print(point.x, point.marks, points[0].x, points[1].x, points[1].marks)
+
+gaps[1] = later(2)
+gaps[0] = null
+seen.add(later(4))
+seen.add(later(4))
+print(gaps, seen)
+
+box.v = later(1)
+box.v += later(1)
+box.list[0] = later(6)
+box.names["n"] = later(7)
+print(box.v, box.list, box.names)
+
+// Writes in a function, in a loop, and around a call that can throw.
+fn fill() {
+    for (i in 0..3) {
+        counts["k${i}"] = later(i * i)
+        list[i] += later(i)
+        list.push(later(10 + i))
+    }
+    point = Point{ x: later(20), marks: laterList(21) }
+}
+fill()
+print(counts, list)
+print(point.x, point.marks)
+
+try {
+    list[0] = laterOrThrow(1)
+    counts["one"] = laterOrThrow(2)
+    list[1] = laterOrThrow(3)
+    list[2] = 100
+} catch (e: Bad) {
+    print("stopped")
+}
+print(list, counts["one"])
+
+// The call replaces the list that the write names. The write reaches the new one.
+fn replace(n: i64) -> i64 {
+    list = [n, n, n]
+    Task.yieldNow()
+    list.push(later(9))
+    return n + 1
+}
+list[2] = replace(5)
+print(list)
