@@ -527,7 +527,7 @@ static bool rbc_select_field_fits(const XrtValueImageType *row, const XrtValueIm
 static XrtValueKind rbc_channel_message(const XrtValueImage *image, uint32_t type) {
     const XrtValueImageType *row = &image->types[type - 1];
     if (row->kind != XRT_VALUE_SENDER && row->kind != XRT_VALUE_RECEIVER) return xrt_value_channel_message(row->kind);
-    return row->element && row->element < type ? image->types[row->element - 1].kind : XRT_VALUE_KIND_COUNT;
+    return row->element ? image->types[row->element - 1].kind : XRT_VALUE_KIND_COUNT;
 }
 /* Whether FIELD of ROW holds a message of the channel whose end ENDPOINT is. */
 static bool rbc_select_message_fits(const XrtValueImage *image, const XrtValueImageType *row,

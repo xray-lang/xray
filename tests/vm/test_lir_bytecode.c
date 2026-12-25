@@ -10,6 +10,7 @@
 #include "../lir/lir_test_programs.h"
 #include "vm/register/xrbc_code_owner.h"
 #include "../lir/lir_text_call_fixture.h"
+#include "../lir/lir_recursive_type_fixture.h"
 #include "base/xmalloc.h"
 #include "lir/xlir_internal.h"
 #include "runtime/native/xnative_execution.h"
@@ -477,7 +478,7 @@ static void test_exact_aggregate_invoke_receiver(const XrRbcProgram *program, Xr
                 if (row!=exact && candidate->kind==kind && candidate->size==layout->size &&
                     candidate->alignment==layout->alignment && candidate->owned_count==layout->owned_count &&
                     candidate->dynamic_owners==layout->dynamic_owners &&
-                    (kind!=XRT_VALUE_SUM || (row>1 && xrt_value_image_recursive_array_pair(image,row-2))))
+                    (candidate->group_last!=0)==(layout->group_last!=0))
                     other=row;
             }
             CHECK(other && xr_rbc_value_instruction_valid(module,function,pc));
@@ -502,10 +503,10 @@ static void test_exact_aggregate_invoke_result(bool recursive, bool wrong_plan) 
         XrLirRecordField fields[] = {field, {.name="children",.name_length=8,.type=XR_LIR_ARRAY}};
         const XrLirSumVariant arms[] = {{.name="Leaf",.name_length=4,.field_count=1},
             {.name="Branch",.name_length=6,.field_begin=1,.field_count=1}};
-        OK(xr_lir_internal_recursive_array_sum(m,&name,fields,2,arms,2,&result_type));
+        OK(recursive_array_type(m,&name,fields,2,arms,2,&result_type));
         name.name="Second";
         fields[1].array_element=XR_LIR_TYPE_INVALID;
-        OK(xr_lir_internal_recursive_array_sum(m,&name,fields,2,arms,2,&other));
+        OK(recursive_array_type(m,&name,fields,2,arms,2,&other));
         OK(xr_lir_array_catalog_install(m));
     } else {
         OK(xr_lir_record_type(m,&name,&field,1,&result_type));

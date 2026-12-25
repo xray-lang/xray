@@ -1,0 +1,81 @@
+// Tasks, channels and selects hand over values of a type that contains itself.
+struct Job {
+    id: i64
+    parts: Array<Job>
+}
+enum Plan { Rest, Do { jobs: Array<Job>, next: Array<Plan> } }
+struct Line {
+    id: i64
+    rest: Array<Receiver<Line>>
+}
+fn sum(job: Job) -> i64 {
+    var total = job.id
+    for (part in job.parts) { total += sum(part) }
+    return total
+}
+fn plan(p: Plan) -> i64 {
+    return match (p) { Plan.Rest => 0, Plan.Do { jobs, next } => sum(jobs[0]) + 1000 * plan(next[0]) }
+}
+fn split(depth: i64) -> Job {
+    if (depth == 0) { return Job{ id: 1, parts: [] } }
+    return Job{ id: depth, parts: [split(depth - 1), split(depth - 1)] }
+}
+fn work(job: move Job) -> i64 {
+    Task.yieldNow()
+    return sum(job)
+}
+fn grow(job: move Job) -> Job {
+    Task.yieldNow()
+    job.parts.push(Job{ id: 100, parts: [] })
+    Task.yieldNow()
+    return job
+}
+fn plans() -> Plan {
+    Task.yieldNow()
+    return Plan.Do{ jobs: [split(1)], next: [Plan.Do{ jobs: [split(0)], next: [Plan.Rest] }] }
+}
+fn feed(tx: Sender<Job>, count: i64) {
+    for (i in 0..count) { _ = tx.send(Job{ id: i, parts: [split(0)] }) }
+    tx.close()
+}
+
+const worked = go work(split(4))
+const made = go split(3)
+print(await worked, sum(await made))
+print(sum(await go grow(split(1))))
+print(plan(await go plans()))
+
+const (tx, rx) = Channel<Job>(2)
+const feeding = go feed(tx, 3)
+for (job in rx) { print(job.id, sum(job)) }
+await feeding
+
+const (left, fromLeft) = Channel<Job>(1)
+const (right, fromRight) = Channel<Job>(1)
+const first = go feed(left, 3)
+const second = go feed(right, 2)
+var got = 0
+var leftOpen = true
+var rightOpen = true
+while (leftOpen || rightOpen) {
+    select {
+        job from fromLeft => { got += sum(job) }
+        job from fromRight => { got += 100 * sum(job) }
+        closed fromLeft => { leftOpen = false }
+        closed fromRight => { rightOpen = false }
+    }
+}
+await first
+await second
+print(got)
+
+const (inner, fromInner) = Channel<Line>(4)
+_ = inner.send(Line{ id: 1, rest: [] })
+inner.close()
+const (outer, fromOuter) = Channel<Line>(4)
+_ = outer.send(Line{ id: 2, rest: [fromInner] })
+outer.close()
+for (line in fromOuter) {
+    print(line.id)
+    for (after in line.rest[0]) { print(after.id, len(after.rest)) }
+}

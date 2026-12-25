@@ -163,16 +163,24 @@ XR_FUNC bool xrt_value_json_input_valid(const XrtValuePlan *, const void *);
  * An empty record has one private C11 padding byte, alignment one and no owned
  * leaves; its logical field count stays zero. Metadata references remain in
  * the shared counter band. */
-/* Constructors below assume a row this predicate admits. Ask first for a row
- * that no one has checked: borrowed bytecode, or a type a program declares.
- * Null field types name the reciprocal array, if supplied. */
-XR_FUNC bool xrt_value_plan_admits(const XrtValuePlanSpec *, const XrtValuePlanSpec *array);
+/* The constructor assumes a row this predicate admits. Ask first for a row
+ * that no one has checked: borrowed bytecode, or a type a program declares. */
+XR_FUNC bool xrt_value_plan_admits(const XrtValuePlanSpec *);
 XR_FUNC XrtManagedStatus xrt_value_plan_new(XrtBillingOwner *, const XrtValuePlanSpec *, XrtValuePlan **empty);
-/* Null field plans denote the same Array<sum> handle in this constructor.
- * Both outputs receive an owned reference to the verified plan group. */
-XR_FUNC XrtManagedStatus xrt_value_plan_recursive_array_sum_new(XrtBillingOwner *,
-    const XrtValuePlanSpec *sum, const XrtValuePlanSpec *array, XrtValuePlan **empty_sum, XrtValuePlan **empty_array);
-XR_FUNC bool xrt_value_plan_is_recursive_array_sum(const XrtValuePlan *);
+/* Types that contain each other through a handle, such as a struct with an
+ * Array of itself, form one group of plans. Add the handles first; they may
+ * leave their contents NULL. Then add the other members, each after those that
+ * it contains, complete every handle, and seal the group. The first member
+ * stands for the group and is NULL while adding it.
+ * Every added plan is a reference to the whole group, sealed or not, so each
+ * is dropped on failure. No single member can be checked alone: sealing checks
+ * them all and returns ARGUMENT for one that no layout has. */
+XR_FUNC XrtManagedStatus xrt_value_plan_group_add(XrtBillingOwner *, const XrtValuePlanSpec *,
+    XrtValuePlan *first, XrtValuePlan **empty);
+XR_FUNC void xrt_value_plan_group_complete(XrtValuePlan *handle, const XrtValuePlanSpec *);
+XR_FUNC XrtManagedStatus xrt_value_plan_group_seal(XrtValuePlan *first);
+/* The first member of the plan's group, or NULL outside a group. */
+XR_FUNC const XrtValuePlan *xrt_value_plan_group(const XrtValuePlan *);
 
 XR_FUNC bool xrt_value_plan_retain(XrtValuePlan *);
 XR_FUNC void xrt_value_plan_drop(XrtValuePlan *);

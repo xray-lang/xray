@@ -96,9 +96,11 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
             !image_span(type->first_capture, type->capture_count, image->slot_count) ||
             !image_span(type->first_parameter, type->parameter_count, image->parameter_count) ||
             !image_span(type->first_variant, type->variant_count, image->variant_count) ||
-            type->nullable_element > i || type->result > i || type->entry_signature > i ||
-            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) || type->key > i ||
-            type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
+            !xrt_value_image_group_valid(image, i) || type->nullable_element > i || type->entry_signature > i ||
+            !xrt_value_image_dependency(image, i, type->result) ||
+            !xrt_value_image_dependency(image, i, type->element) ||
+            !xrt_value_image_dependency(image, i, type->key) || type->class_parent > i ||
+            (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
         if (type->kind == XRT_VALUE_SUM) {
@@ -121,7 +123,7 @@ static bool image_shape(const XrtValueImage *image, bool *has_backings) {
         for (uint32_t n = 0; n < type->capture_count; ++n)
             if (image->slots[type->first_capture + n].type > i || image->slots[type->first_capture + n].flags) return false;
         for (uint32_t n = 0; n < type->parameter_count; ++n)
-            if (image->parameters[type->first_parameter + n].type > i) return false;
+            if (!xrt_value_image_dependency(image, i, image->parameters[type->first_parameter + n].type)) return false;
         if ((type->flags & XRT_VALUE_NET_HANDLE) && !xrt_value_image_net_storage(image, i + 1))
             return false;
         if ((type->flags & XRT_VALUE_TASK_LOCAL_KEY) && !xrt_value_image_task_key_shape(image, i+1))
@@ -229,23 +231,54 @@ XR_FUNCDEF void xrt_value_image_drop(XrtValueImagePlans **owned) {
     xrt_managed_metadata_free(billing, set, bytes);
     xrt_billing_owner_drop(billing);
 }
-static XrtManagedStatus image_bind_recursive_array(XrtValueImagePlans *set, const XrtValueImage *image,
-    uint32_t index, ImageScratch *scratch, bool admitting) {
-    /* Resolve both private backedges after materializing the physical rows.
-     * Descending into the following row cannot touch later image types. */
-    image_plans(set)[index] = NULL;
-    image_plans(set)[index + 1] = NULL;
-    XrtValuePlanSpec array = image_plan(set, image, index, scratch, (XrtManagedLease){0});
-    XrtValuePlanSpec sum = image_plan(set, image, index + 1, scratch, (XrtManagedLease){0});
-    if (admitting && !xrt_value_plan_admits(&sum, &array)) return XRT_MANAGED_ARGUMENT;
-    XrtManagedStatus status = xrt_value_plan_recursive_array_sum_new(set->billing, &sum, &array,
-        &image_plans(set)[index + 1], &image_plans(set)[index]);
-    if (status != XRT_MANAGED_OK) return status;
-    set->count += 2;
+/* What allocates the objects of row INDEX, if its values are objects. */
+static XrtManagedStatus image_bind_backing(XrtValueImagePlans *set, uint32_t index) {
+    if (!set->backings) return XRT_MANAGED_OK;
+    XrtValuePlan *plan = image_plans(set)[index];
     ImageBacking *backing = &set->backings[index];
-    *backing = (ImageBacking){.plan=image_plans(set)[index+1],.kind=XRT_VALUE_ARRAY_INLINE};
-    set->backings[index+1] = (ImageBacking){0};
-    return xrt_array_backing_inline_bind(set->billing, backing->plan, &backing->ops);
+    XrtValuePlanSpec spec;
+    XrtManagedStatus status = xrt_value_plan_view(plan, &spec);
+    if (spec.kind == XRT_VALUE_ARRAY_INLINE)
+        status = xrt_array_backing_inline_bind(set->billing, spec.element, &backing->ops);
+    else if (xrt_value_kind_is_hash(spec.kind))
+        status = xrt_hash_ops_bind(set->billing, plan, &backing->ops);
+    else if (spec.kind == XRT_VALUE_CLASS)
+        status = spec.class_storage == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ?
+            xrt_tls_context_bind(set->billing, plan, &backing->ops) :
+            xrt_class_backing_bind(set->billing, plan, &backing->ops);
+    else return status;
+    if (status == XRT_MANAGED_OK) {
+        backing->plan = spec.kind == XRT_VALUE_ARRAY_INLINE ? spec.element : plan;
+        backing->kind = spec.kind;
+    }
+    return status;
+}
+static void image_publish(XrtValueImagePlans *set, uint32_t index, XrtValuePlan *plan) {
+    XR_CHECK(index == set->count, "an image publishes its plans in the order of its rows");
+    image_plans(set)[set->count++] = plan;
+    if (set->backings) set->backings[index] = (ImageBacking){0};
+}
+/* The rows of a group name each other, so they exist before any is complete. */
+static XrtManagedStatus image_bind_group(XrtValueImagePlans *set, const XrtValueImage *image, uint32_t first,
+    ImageScratch *scratch, XrtManagedLease code) {
+    const uint32_t end = image->types[first].group_last;
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    for (uint32_t i = first; i < end; ++i) image_plans(set)[i] = NULL;
+    for (uint32_t i = first; i < end && status == XRT_MANAGED_OK; ++i) {
+        XrtValuePlanSpec spec = image_plan(set, image, i, scratch, code);
+        XrtValuePlan *plan = NULL;
+        status = xrt_value_plan_group_add(set->billing, &spec, i == first ? NULL : image_plans(set)[first], &plan);
+        if (status == XRT_MANAGED_OK) image_publish(set, i, plan);
+    }
+    if (status != XRT_MANAGED_OK) return status;
+    for (uint32_t i = first; i < end; ++i) {
+        if (!xrt_value_kind_defers_contents(image->types[i].kind)) continue;
+        XrtValuePlanSpec spec = image_plan(set, image, i, scratch, code);
+        xrt_value_plan_group_complete(image_plans(set)[i], &spec);
+    }
+    status = xrt_value_plan_group_seal(image_plans(set)[first]);
+    for (uint32_t i = first; i < end && status == XRT_MANAGED_OK; ++i) status = image_bind_backing(set, i);
+    return status;
 }
 
 static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage *image,
@@ -256,7 +289,7 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
     bool has_backings = false;
     bool shaped = image_shape(image, &has_backings);
     if (admitting && !shaped) return XRT_MANAGED_ARGUMENT;
-    XRT_PROVEN(shaped, "an image's types reference only earlier types");
+    XRT_PROVEN(shaped, "an image's types reference earlier types or their own group");
     (void)shaped;
     XrtManagedStatus status = XRT_MANAGED_OK;
     if (json_type) {
@@ -288,9 +321,9 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
             }
         }
         for (uint32_t i = 0; status == XRT_MANAGED_OK && i < image->type_count; ++i) {
-            if (xrt_value_image_recursive_array_pair(image, i)) {
-                status = image_bind_recursive_array(set, image, i, &scratch, admitting);
-                ++i;
+            if (image->types[i].group_last) {
+                status = image_bind_group(set, image, i, &scratch, code);
+                i = image->types[i].group_last - 1;
                 continue;
             }
             XrtValuePlanSpec spec = image_plan(set, image, i, &scratch, code);
@@ -298,27 +331,12 @@ static XrtManagedStatus image_bind(XrtBillingOwner *billing, const XrtValueImage
             if (i + 1 == json_type) {
                 plan = (XrtValuePlan *)json_plan;
                 if (!xrt_value_plan_retain(plan)) status = XRT_MANAGED_REFCOUNT;
-            } else if (admitting && !xrt_value_plan_admits(&spec, NULL))
+            } else if (admitting && !xrt_value_plan_admits(&spec))
                 status = XRT_MANAGED_ARGUMENT;
             else status = xrt_value_plan_new(billing, &spec, &plan);
             if (status == XRT_MANAGED_OK) {
-                image_plans(set)[set->count++] = plan;
-                if (set->backings) {
-                    ImageBacking *backing = &set->backings[i];
-                    *backing = (ImageBacking){0};
-                    if (spec.kind == XRT_VALUE_ARRAY_INLINE) {
-                        status = xrt_array_backing_inline_bind(billing, spec.element, &backing->ops);
-                        if (status == XRT_MANAGED_OK) *backing = (ImageBacking){.plan=spec.element,.ops=backing->ops,.kind=spec.kind};
-                    } else if (xrt_value_kind_is_hash(spec.kind)) {
-                        status = xrt_hash_ops_bind(billing, plan, &backing->ops);
-                        if (status == XRT_MANAGED_OK) *backing = (ImageBacking){.plan=plan,.ops=backing->ops,.kind=spec.kind};
-                    } else if (spec.kind == XRT_VALUE_CLASS) {
-                        status = spec.class_storage == XR_NATIVE_DECLARATION_TLS_CONTEXT_STORAGE ?
-                            xrt_tls_context_bind(billing, plan, &backing->ops) :
-                            xrt_class_backing_bind(billing, plan, &backing->ops);
-                        if (status == XRT_MANAGED_OK) *backing = (ImageBacking){.plan=plan,.ops=backing->ops,.kind=spec.kind};
-                    }
-                }
+                image_publish(set, i, plan);
+                status = image_bind_backing(set, i);
             }
         }
     }

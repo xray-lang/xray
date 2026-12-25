@@ -53,9 +53,10 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
             !rbc_state_span(type->first_field,type->field_count,image->slot_count) ||
             !rbc_state_span(type->first_capture,type->capture_count,image->slot_count) ||
             !rbc_state_span(type->first_parameter,type->parameter_count,image->parameter_count) ||
-            type->nullable_element > i || type->result > i || type->entry_signature > i ||
-            (type->element > i && !xrt_value_image_recursive_array_pair(image, i)) || type->key > i ||
-            type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
+            !xrt_value_image_group_valid(image, i) || type->nullable_element > i || type->entry_signature > i ||
+            !xrt_value_image_dependency(image, i, type->result) ||
+            !xrt_value_image_dependency(image, i, type->element) ||
+            !xrt_value_image_dependency(image, i, type->key) || type->class_parent > i || (type->class_parent && (type->kind != XRT_VALUE_CLASS ||
                 image->types[type->class_parent - 1].kind != XRT_VALUE_CLASS)))
             return false;
         if (type->kind == XRT_VALUE_ARRAY_INLINE &&
@@ -91,7 +92,7 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
         }
         for (uint32_t p = 0; p < type->parameter_count; ++p) {
             const XrtValueImageParameter *parameter = &image->parameters[type->first_parameter + p];
-            if (!parameter->type || parameter->type > i || parameter->mode > 2 || parameter->escaping > 1 ||
+            if (!parameter->type || !xrt_value_image_dependency(image, i, parameter->type) || parameter->mode > 2 || parameter->escaping > 1 ||
                 !rbc_state_span(parameter->name_offset,parameter->name_length,image->name_bytes)) return false;
         }
         if ((type->flags & XRT_VALUE_NET_HANDLE) && !xrt_value_image_net_storage(image, i + 1))

@@ -516,19 +516,126 @@ static void raw_image_fixture(RawImageFixture *raw) {
         .first_capture=3,.capture_count=1,.entry_ordinal=42,.entry_signature=6};
     raw->image=(XrtValueImage){raw->types,7,raw->slots,4,&raw->parameter,1,raw->owned,5,raw->names,20,NULL,0};
 }
-static void readonly_recursive_admission(void) {
+/* struct Branch { twigs: Array<Twig> } and enum Twig { Leaf(i64), Fork(Branch, Map<string, Twig>) }.
+ * The handles are there before what they hold. */
+typedef struct Twig {
+    uint8_t tag;
+    union {
+        int64_t leaf;
+        struct { XrtManagedHeader *branch, *named; } fork;
+    } payload;
+} Twig;
+typedef struct TwigGroup {
+    XrtValuePlan *twigs, *named, *branch, *twig;
+} TwigGroup;
+typedef enum TwigDefect { TWIG_WHOLE, TWIG_OPEN_HANDLE, TWIG_WRONG_SIZE, TWIG_WRONG_KEY } TwigDefect;
+static void twig_group_drop(TwigGroup *group) {
+    xrt_value_plan_drop(group->twig);
+    xrt_value_plan_drop(group->branch);
+    xrt_value_plan_drop(group->named);
+    xrt_value_plan_drop(group->twigs);
+    *group = (TwigGroup){0};
+}
+static XrtManagedStatus twig_group_new(XrtBillingOwner *billing, const XrtValuePlan *integer,
+    const XrtValuePlan *text, TwigDefect defect, TwigGroup *group) {
     static const size_t zero = 0;
-    static const XrtValueSumVariantSpec variants[] = {{0,1},{1,1}};
-    static const XrtValueSlotSpec fields[] = {{.offset=alignof(void *)},{.offset=alignof(void *)}};
-    const XrtValuePlanSpec handle = {.kind=XRT_VALUE_ARRAY_INLINE, .size=sizeof(void *),
-        .alignment=alignof(void *), .owned_offsets=&zero, .owned_count=1};
-    XrtValuePlanSpec sum = {.kind=XRT_VALUE_SUM, .size=alignof(void *) + sizeof(void *),
-        .alignment=alignof(void *), .fields=fields, .field_count=2, .dynamic_owners=true,
-        .sum={0, 1, alignof(void *), variants, 2}};
-    CHECK(xrt_value_plan_admits(&sum, &handle));
-    CHECK(!xrt_value_plan_admits(&sum, NULL));
-    sum.size += alignof(void *);
-    CHECK(!xrt_value_plan_admits(&sum, &handle));
+    static const XrtValueSumVariantSpec variants[] = {{0,1},{1,2}};
+    XrtValuePlanSpec twigs = {.kind=XRT_VALUE_ARRAY_INLINE, .size=sizeof(void *), .alignment=alignof(void *),
+        .owned_offsets=&zero, .owned_count=1};
+    XrtValuePlanSpec named = twigs;
+    named.kind = XRT_VALUE_MAP;
+    XrtManagedStatus status = xrt_value_plan_group_add(billing, &twigs, NULL, &group->twigs);
+    if (status == XRT_MANAGED_OK) status = xrt_value_plan_group_add(billing, &named, group->twigs, &group->named);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtValueSlotSpec rows = {group->twigs,0,"twigs",5,0};
+    const XrtValuePlanSpec branch = {.kind=XRT_VALUE_RECORD, .size=sizeof(void *), .alignment=alignof(void *),
+        .owned_offsets=&zero, .owned_count=1, .fields=&rows, .field_count=1, .record_array_rows=true};
+    status = xrt_value_plan_group_add(billing, &branch, group->twigs, &group->branch);
+    if (status != XRT_MANAGED_OK) return status;
+    const XrtValueSlotSpec fields[] = {{.type=integer,.offset=offsetof(Twig,payload)},
+        {.type=group->branch,.offset=offsetof(Twig,payload.fork.branch)},
+        {.type=group->named,.offset=offsetof(Twig,payload.fork.named)}};
+    const XrtValuePlanSpec twig = {.kind=XRT_VALUE_SUM,
+        .size=sizeof(Twig) + (defect == TWIG_WRONG_SIZE ? alignof(Twig) : 0), .alignment=alignof(Twig),
+        .fields=fields, .field_count=3, .dynamic_owners=true, .sum={0,1,offsetof(Twig,payload),variants,2}};
+    status = xrt_value_plan_group_add(billing, &twig, group->twigs, &group->twig);
+    if (status != XRT_MANAGED_OK) return status;
+    twigs.element = group->twig;
+    named.element = group->twig;
+    named.key = defect == TWIG_WRONG_KEY ? group->branch : text;
+    xrt_value_plan_group_complete(group->twigs, &twigs);
+    if (defect != TWIG_OPEN_HANDLE) xrt_value_plan_group_complete(group->named, &named);
+    return xrt_value_plan_group_seal(group->twigs);
+}
+static void types_that_contain_each_other(void) {
+    Fixture f;
+    fixture_init(&f, SIZE_MAX, true);
+    XrtValuePlan *integer = scalar(&f, XRT_VALUE_I64, 8, 8), *text = reference(&f, XRT_VALUE_STRING);
+    const XrtBillingStats before = xrt_billing_owner_stats(f.billing);
+    TwigGroup group = {0};
+    for (int defect = TWIG_OPEN_HANDLE; defect <= TWIG_WRONG_KEY; ++defect) {
+        STATUS(twig_group_new(f.billing, integer, text, (TwigDefect)defect, &group), XRT_MANAGED_ARGUMENT);
+        twig_group_drop(&group);
+        same_bill(&f, before);
+    }
+    size_t sites = 0;
+    for (;; ++sites) {
+        xrt_billing_owner_fail_after(f.billing, sites);
+        const XrtManagedStatus status = twig_group_new(f.billing, integer, text, TWIG_WHOLE, &group);
+        xrt_billing_owner_fail_after(f.billing, SIZE_MAX);
+        if (status == XRT_MANAGED_OK) break;
+        CHECK(status == XRT_MANAGED_OOM && sites < 32);
+        twig_group_drop(&group);
+        same_bill(&f, before);
+    }
+    CHECK(sites >= 4);
+    CHECK(!xrt_value_plan_group(integer) && xrt_value_plan_group(group.twigs) == group.twigs &&
+        xrt_value_plan_group(group.twig) == group.twigs && xrt_value_plan_group(group.branch) == group.twigs);
+    /* An ordinary plan may use a member, and any reference keeps every member. */
+    const size_t payload = alignof(Twig);
+    XrtValuePlan *optional = new_plan(&f, (XrtValuePlanSpec){.kind=XRT_VALUE_NULLABLE,
+        .size=payload + sizeof(Twig), .alignment=alignof(Twig), .dynamic_owners=true, .nullable={0,payload,group.twig}});
+    CHECK(!xrt_value_plan_group(optional));
+    twig_group_drop(&group);
+    XrtValuePlanSpec view, inner;
+    OK(xrt_value_plan_view(optional, &view));
+    const XrtValuePlan *twig = view.nullable.element;
+    OK(xrt_value_plan_view(twig, &view));
+    const XrtValuePlan *named = view.fields[2].type;
+    OK(xrt_value_plan_view(named, &inner));
+    CHECK(inner.kind == XRT_VALUE_MAP && inner.element == twig && inner.key == text);
+    OK(xrt_value_plan_view(view.fields[1].type, &view));
+    const XrtValuePlan *twigs = view.fields[0].type;
+    OK(xrt_value_plan_view(twigs, &view));
+    CHECK(view.kind == XRT_VALUE_ARRAY_INLINE && view.element == twig);
+
+    XrtManagedOps *rows = NULL, *table = NULL;
+    OK(xrt_array_backing_inline_bind(f.billing, twig, &rows));
+    OK(xrt_hash_ops_bind(f.billing, named, &table));
+    const Twig leaf = {.tag=0,.payload.leaf=31};
+    OK(SLOT_INTO(f.frame, 0, xrt_array_backing_inline_create(rows, &leaf, 1, 1, &slot_out)));
+    empty_map_into(&f, 1, table);
+    Twig fork = {.tag=1}, copy = {0};
+    OK(xrt_managed_slot_borrow(f.frame, 0, &fork.payload.fork.branch));
+    OK(xrt_managed_slot_borrow(f.frame, 1, &fork.payload.fork.named));
+    OK(SLOT_INTO(f.frame, 2, xrt_array_backing_inline_create(rows, &fork, 1, 1, &slot_out)));
+    OK(xrt_value_copy_empty(twig, &fork, &copy));
+    CHECK(copy.tag == 1 && copy.payload.fork.branch == fork.payload.fork.branch &&
+        xr_signed_rc_read(&copy.payload.fork.branch->references) == 3);
+    for (size_t slot = 0; slot < 3; ++slot) OK(xrt_managed_slot_drop(f.frame, slot));
+    CHECK(xr_signed_rc_read(&copy.payload.fork.branch->references) == 1);
+    const void *row = NULL;
+    OK(xrt_array_backing_inline_at((const XrtArrayBacking *)copy.payload.fork.branch, twig, 0, &row));
+    CHECK(((const Twig *)row)->tag == 0 && ((const Twig *)row)->payload.leaf == 31);
+    xrt_value_drop(twig, &copy);
+    xrt_managed_ops_drop(rows);
+    xrt_managed_ops_drop(table);
+    xrt_value_plan_drop(optional);
+    same_bill(&f, before);
+    xrt_value_plan_drop(text);
+    xrt_value_plan_drop(integer);
+    fixture_done(&f);
+    printf("types that contain each other: %zu allocation failures, three defects and real rows passed\n", sites);
 }
 
 static void raw_image_retirement(void) {
@@ -1670,7 +1777,7 @@ int main(int argc, char **argv) {
 #endif
     (void)argv;
     CHECK(argc == 1);
-    readonly_recursive_admission(); raw_image_retirement(); raw_image_failures();
+    types_that_contain_each_other(); raw_image_retirement(); raw_image_failures();
     empty_record_storage(); explicit_record_alignment();
     inline_frame_replacement();
     inline_owners(); retain_failure_and_alias(); nullable_values(); nullable_array_elements();
