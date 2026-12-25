@@ -382,7 +382,7 @@ READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；写 
 
 `ref` 实参必须是类型精确匹配的可写 place，不能是 `const`、只读参数或临时值；`ref` 类型不变。调用先按 §3.0 E2 完成 receiver 与全部实参求值，再建立独占借用，覆盖检查、必要的 COW 分离、修改及回写。不得提前借用 receiver 而拒绝 `a.push(a[0])`。赋值仍遵循 E5 的位置子表达式、索引、右值、存储顺序。
 
-可复制类型（包括 Array）也可声明 `move` 参数或值类型 receiver；class 方法仍不声明 receiver 模式。初始化、显式移动后使用、不可复制资源消费和活动借用均须检查，详见 §2.14.5。参数模式参与函数类型身份，不隐式互换 READ/ref/move。消费、资源声明族和完整 `ref` / 视图调用的当前实现资格见 §17，不能由该语言合同推定已经实现。
+可复制类型（包括 Array）也可声明 `move` 参数。初始化、显式移动后使用、不可复制资源消费和活动借用均须检查，详见 §2.14.5。参数模式参与函数类型身份，不隐式互换 READ/ref/move。消费、资源声明族和完整 `ref` / 视图调用的当前实现资格见 §17，不能由该语言合同推定已经实现。
 
 消费参数在函数入口取得局部拥有式责任。隐式最后使用移动与显式 `move` 的可观察结果相同，释放顺序见 §16.8，完整实现资格见 §17。
 
@@ -696,7 +696,7 @@ main()
 
 ### 5.3 `class` 声明
 
-class 具有身份，赋值与保存参数只复制引用。class 方法不写 `ref` / `move` receiver；经只读参数或 `const` 绑定调用普通方法仍可修改对象，但不能重绑该参数或绑定。class 字段的 `ref` / 视图访问须保活对象；冲突在编译期按字段判断（见 §2.4.2），运行时不比较对象身份。
+class 具有身份，赋值与保存参数只复制引用。class 方法不写 `ref` receiver；经只读参数或 `const` 绑定调用普通方法仍可修改对象，但不能重绑该参数或绑定。class 字段的 `ref` / 视图访问须保活对象；冲突在编译期按字段判断（见 §2.4.2），运行时不比较对象身份。
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
@@ -712,7 +712,7 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 ```
 <!-- /xr-source -->
@@ -772,7 +772,7 @@ class Dog extends Animal {
 **约束**：
 - 派生类构造器**第一行**必须是 `super(...)`（除非未声明构造器）；否则编译错误。
 - 不能在 `super(...)` 之前访问 `this`。
-- **覆写父类方法必须写 `override`**；该修饰符只用于类实例方法，不用于字段、构造器、静态方法、struct 或 enum。顺序为可选可见性、`override`；class 方法不声明 `ref` / `move` receiver。
+- **覆写父类方法必须写 `override`**；该修饰符只用于类实例方法，不用于字段、构造器、静态方法、struct 或 enum。顺序为可选可见性、`override`；class 方法不声明 `ref` receiver。
 - 同名不同签不是重载，也不是隐藏；必须改名或使用默认参数 / 命名工厂。
 - 父类标 `final class` 则不可继承。
 - `super.method()` 可在重写的方法体内调用被屏蔽的父类方法。
@@ -941,7 +941,7 @@ main()
 
 可复制 struct 按字段声明类型保留逻辑副本：Array 等拥有式容器字段保持值语义，class 与同步字段只复制身份引用。字段可以是 Array 或 class；不能将 struct 限制为仅含标量和 string，也不能把 struct 复制误写为复制整个 class 对象图。字段仍须满足初始化、存储及可复制性要求（§2.14.6）。
 
-struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；只读 receiver 可以保存可复制副本，不能直接修改自身。取得自身持有权的方法可声明 `move` receiver，包括可复制类型。完整聚合、receiver 和借用声明族的实现资格见 §17。
+struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；只读 receiver 可以保存可复制副本，不能直接修改自身。任何方法都不能接管它的接收者，因为调用处看不出值被交出；`move finish()` 是语法错误。需要接管时，声明带 `move` 参数的函数或静态方法，例如 `static finish(builder: move Builder)`，调用写 `Builder.finish(move builder)`。完整聚合、receiver 和借用声明族的实现资格见 §17。
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
@@ -1219,7 +1219,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 ```
 <!-- /xr-source -->
@@ -1445,7 +1445,7 @@ print(s.isRound())       // true
 ```
 <!-- /xr-source -->
 
-静态方法使用 `static name(...)`；实例方法默认 READ receiver，修改值语义部分使用 `ref` receiver，取得持有权使用 `move` receiver，可复制与不可复制 enum 均适用；完整声明族的准入见 §17。enum 方法不写 `fn`：
+静态方法使用 `static name(...)`；实例方法默认 READ receiver，修改值语义部分使用 `ref` receiver；完整声明族的准入见 §17。enum 方法不写 `fn`：
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
 ```xray
@@ -1471,7 +1471,7 @@ print(Color.fromInt(2).label())     // "Green"
 
 **规则**：
 
-- 方法语法与类型体内方法一致：`name(...)`、`ref name(...)`、`move name(...)` 或 `static name(...)`；不写 `fn`
+- 方法语法与类型体内方法一致：`name(...)`、`ref name(...)` 或 `static name(...)`；不写 `fn`
 - 方法体内 `this` 的静态类型是 enum 自身（如 `Option<T>`），需要 `match (this)` 才能取出变体 payload
 - 静态方法没有 `this`；调用形式是 `EnumName.method(args...)`
 - **不**支持 `init`（变体语法本身就是构造器）
@@ -1929,7 +1929,7 @@ A READ Array parameter cannot be indexed for writing, passed as a receiver to `p
 
 A `ref` argument must be an exactly typed writable place, not a `const`, READ parameter, or temporary. `ref` types are invariant. §3.0 E2 evaluates the receiver and every argument before exclusive access begins. That access covers checks, necessary COW detachment, mutation, and writeback. Borrowing the receiver early must not reject `a.push(a[0])`. Assignment still follows E5: location subexpressions, index, right-hand side, then storage.
 
-Copyable types, including Array, may also declare `move` parameters or value-type receivers; class methods still do not declare receiver modes. Initialization, use after explicit movement, consumption of noncopyable resources and active borrows require checking; see §2.14.5. Parameter modes participate in function type identity; READ/ref/move do not implicitly interchange. See §17 for current implementation qualification of consumption, resource declarations and complete `ref` / view calls; these language contracts do not imply implementation completion.
+Copyable types, including Array, may also declare `move` parameters. Initialization, use after explicit movement, consumption of noncopyable resources and active borrows require checking; see §2.14.5. Parameter modes participate in function type identity; READ/ref/move do not implicitly interchange. See §17 for current implementation qualification of consumption, resource declarations and complete `ref` / view calls; these language contracts do not imply implementation completion.
 
 A consuming parameter acquires local owning responsibility at function entry. An implicit last-use move and explicit `move` have the same observable result. Release order is specified in §16.8, with complete implementation qualification in §17.
 
@@ -2237,7 +2237,7 @@ main()
 
 ### 5.3 `class` declaration
 
-Classes have identity; assignment and saving a parameter copy references only. Class methods do not declare `ref` / `move` receivers. Ordinary methods invoked through a READ parameter or `const` binding may still mutate the object, but cannot rebind that parameter or binding. A `ref` / view access to a class field must retain the object. Its conflicts are decided by field at compile time (see §2.4.2); objects are not compared at run time.
+Classes have identity; assignment and saving a parameter copy references only. Class methods do not declare `ref` receivers. Ordinary methods invoked through a READ parameter or `const` binding may still mutate the object, but cannot rebind that parameter or binding. A `ref` / view access to a class field must retain the object. Its conflicts are decided by field at compile time (see §2.4.2); objects are not compared at run time.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
@@ -2253,7 +2253,7 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 ```
 <!-- /xr-source -->
@@ -2313,7 +2313,7 @@ class Dog extends Animal {
 **Constraints**:
 - A derived class constructor's **first statement** must be `super(...)` (unless no constructor is declared); otherwise it is a compile error.
 - `this` must not be accessed before `super(...)`.
-- **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` / `move` receivers.
+- **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` receivers.
 - Same-name different-signature methods are not overloads or hiding; rename the method or use default arguments / named factories.
 - A `final class` cannot be inherited.
 - `super.method()` invokes the shadowed parent method from inside an override.
@@ -2483,7 +2483,7 @@ Named-value calls obey the contracts above, with complete implementation qualifi
 
 A copyable struct preserves logical copies according to the declared type of each field. Owned container fields such as Array retain value semantics; class and synchronized fields copy identity references only. Fields may be Arrays or classes. Structs are not restricted to scalars and strings, and copying a struct does not copy an entire class object graph. Fields still satisfy initialization, storage, and copyability requirements (§2.14.6).
 
-A struct / enum method that mutates its own value-semantic components explicitly uses a `ref` receiver. A READ receiver may save a copyable value but cannot mutate itself directly. A method acquiring ownership of its receiver may declare `move`, including for copyable types. See §17 for implementation qualification of complete aggregate, receiver, and borrow declaration families.
+A struct / enum method that mutates its own value-semantic components explicitly uses a `ref` receiver. A READ receiver may save a copyable value but cannot mutate itself directly. No method can take over its receiver, because the call would not show that the value goes away; `move finish()` is a syntax error. Declare a function or a static method with a `move` parameter instead, such as `static finish(builder: move Builder)`, and call it as `Builder.finish(move builder)`. See §17 for implementation qualification of complete aggregate, receiver, and borrow declaration families.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
@@ -2761,7 +2761,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 ```
 <!-- /xr-source -->
@@ -2987,7 +2987,7 @@ print(s.isRound())       // true
 ```
 <!-- /xr-source -->
 
-Static methods use `static name(...)`. Instance methods have a READ receiver by default, use `ref` to mutate value-semantic components and `move` to acquire ownership. Both copyable and noncopyable enums may declare a `move` receiver; see §17 for qualification of complete declaration families. Enum methods do not write `fn`:
+Static methods use `static name(...)`. Instance methods have a READ receiver by default, use `ref` to mutate value-semantic components; see §17 for qualification of complete declaration families. Enum methods do not write `fn`:
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
 ```xray
@@ -3013,7 +3013,7 @@ print(Color.fromInt(2).label())     // "Green"
 
 **Rules**:
 
-- Type-body method forms are `name(...)`, `ref name(...)`, `move name(...)`, and `static name(...)`; enum methods do not write `fn`.
+- Type-body method forms are `name(...)`, `ref name(...)` and `static name(...)`; enum methods do not write `fn`.
 - Inside a method, the static type of `this` is the enum itself (e.g. `Option<T>`); use `match (this)` to extract a variant's payload.
 - Static methods have no `this`; call them as `EnumName.method(args...)`.
 - `constructor` is **not** supported (variant syntax already serves as the constructor).

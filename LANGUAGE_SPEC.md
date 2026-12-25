@@ -1961,7 +1961,7 @@ Ordinary closures capture outer `var` bindings through shared cells; `const` and
 
 #### 2.14.5 Consumption and unadmitted surfaces
 
-A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
+A consuming parameter transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. A method cannot take over its receiver (§5.4). The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
 
 Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function. Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
 
@@ -3685,7 +3685,7 @@ A READ Array parameter cannot be indexed for writing, passed as a receiver to `p
 
 A `ref` argument must be an exactly typed writable place, not a `const`, READ parameter, or temporary. `ref` types are invariant. §3.0 E2 evaluates the receiver and every argument before exclusive access begins. That access covers checks, necessary COW detachment, mutation, and writeback. Borrowing the receiver early must not reject `a.push(a[0])`. Assignment still follows E5: location subexpressions, index, right-hand side, then storage.
 
-Copyable types, including Array, may also declare `move` parameters or value-type receivers; class methods still do not declare receiver modes. Initialization, use after explicit movement, consumption of noncopyable resources and active borrows require checking; see §2.14.5. Parameter modes participate in function type identity; READ/ref/move do not implicitly interchange. See §17 for current implementation qualification of consumption, resource declarations and complete `ref` / view calls; these language contracts do not imply implementation completion.
+Copyable types, including Array, may also declare `move` parameters. Initialization, use after explicit movement, consumption of noncopyable resources and active borrows require checking; see §2.14.5. Parameter modes participate in function type identity; READ/ref/move do not implicitly interchange. See §17 for current implementation qualification of consumption, resource declarations and complete `ref` / view calls; these language contracts do not imply implementation completion.
 
 A consuming parameter acquires local owning responsibility at function entry. An implicit last-use move and explicit `move` have the same observable result. Release order is specified in §16.8, with complete implementation qualification in §17.
 
@@ -3993,7 +3993,7 @@ main()
 
 ### 5.3 `class` declaration
 
-Classes have identity; assignment and saving a parameter copy references only. Class methods do not declare `ref` / `move` receivers. Ordinary methods invoked through a READ parameter or `const` binding may still mutate the object, but cannot rebind that parameter or binding. A `ref` / view access to a class field must retain the object. Its conflicts are decided by field at compile time (see §2.4.2); objects are not compared at run time.
+Classes have identity; assignment and saving a parameter copy references only. Class methods do not declare `ref` receivers. Ordinary methods invoked through a READ parameter or `const` binding may still mutate the object, but cannot rebind that parameter or binding. A `ref` / view access to a class field must retain the object. Its conflicts are decided by field at compile time (see §2.4.2); objects are not compared at run time.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
@@ -4009,7 +4009,7 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 ```
 <!-- /xr-source -->
@@ -4069,7 +4069,7 @@ class Dog extends Animal {
 **Constraints**:
 - A derived class constructor's **first statement** must be `super(...)` (unless no constructor is declared); otherwise it is a compile error.
 - `this` must not be accessed before `super(...)`.
-- **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` / `move` receivers.
+- **Overriding requires `override`**, only on class instance methods. Fields, constructors, static methods, struct and enum methods cannot declare it. Modifier order is optional visibility followed by `override`; class methods do not declare `ref` receivers.
 - Same-name different-signature methods are not overloads or hiding; rename the method or use default arguments / named factories.
 - A `final class` cannot be inherited.
 - `super.method()` invokes the shadowed parent method from inside an override.
@@ -4239,7 +4239,7 @@ Named-value calls obey the contracts above, with complete implementation qualifi
 
 A copyable struct preserves logical copies according to the declared type of each field. Owned container fields such as Array retain value semantics; class and synchronized fields copy identity references only. Fields may be Arrays or classes. Structs are not restricted to scalars and strings, and copying a struct does not copy an entire class object graph. Fields still satisfy initialization, storage, and copyability requirements (§2.14.6).
 
-A struct / enum method that mutates its own value-semantic components explicitly uses a `ref` receiver. A READ receiver may save a copyable value but cannot mutate itself directly. A method acquiring ownership of its receiver may declare `move`, including for copyable types. See §17 for implementation qualification of complete aggregate, receiver, and borrow declaration families.
+A struct / enum method that mutates its own value-semantic components explicitly uses a `ref` receiver. A READ receiver may save a copyable value but cannot mutate itself directly. No method can take over its receiver, because the call would not show that the value goes away; `move finish()` is a syntax error. Declare a function or a static method with a `move` parameter instead, such as `static finish(builder: move Builder)`, and call it as `Builder.finish(move builder)`. See §17 for implementation qualification of complete aggregate, receiver, and borrow declaration families.
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
@@ -4517,7 +4517,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 ```
 <!-- /xr-source -->
@@ -4743,7 +4743,7 @@ print(s.isRound())       // true
 ```
 <!-- /xr-source -->
 
-Static methods use `static name(...)`. Instance methods have a READ receiver by default, use `ref` to mutate value-semantic components and `move` to acquire ownership. Both copyable and noncopyable enums may declare a `move` receiver; see §17 for qualification of complete declaration families. Enum methods do not write `fn`:
+Static methods use `static name(...)`. Instance methods have a READ receiver by default, use `ref` to mutate value-semantic components; see §17 for qualification of complete declaration families. Enum methods do not write `fn`:
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
 ```xray
@@ -4769,7 +4769,7 @@ print(Color.fromInt(2).label())     // "Green"
 
 **Rules**:
 
-- Type-body method forms are `name(...)`, `ref name(...)`, `move name(...)`, and `static name(...)`; enum methods do not write `fn`.
+- Type-body method forms are `name(...)`, `ref name(...)` and `static name(...)`; enum methods do not write `fn`.
 - Inside a method, the static type of `this` is the enum itself (e.g. `Option<T>`); use `match (this)` to extract a variant's payload.
 - Static methods have no `this`; call them as `EnumName.method(args...)`.
 - `constructor` is **not** supported (variant syntax already serves as the constructor).
@@ -5178,7 +5178,7 @@ On scope exit, bindings release the values they own under §16.8, excluding bind
 
 Cycle handling has three layers. L0 statically excludes types that cannot form cycles, L1 uses `weak` to break references explicitly, and L2 clears owned outgoing edges of registered identity objects at task completion before ordinary reference counting releases them. Only potentially cyclic identity objects enter L2, under the boundaries in §16.3. Current implementation qualification is specified in §17.
 
-A READ struct method value `receiver.method` evaluates the receiver once at binding and saves its logical value snapshot without executing the method body. The callable signature contains only explicit parameters and the result, after substituting the struct arguments. Later writes to the original binding do not change the snapshot; identity handles retain their identity semantics. Private/protected access is checked at binding; a declaring body may explicitly return an authorized callable without granting callers direct member access. The callable remains subject to its originating Instance's revocation and cleanup, with no implicit Sendable/no_suspend promise. Ref/move receivers must not degrade to READ binding.
+A READ struct method value `receiver.method` evaluates the receiver once at binding and saves its logical value snapshot without executing the method body. The callable signature contains only explicit parameters and the result, after substituting the struct arguments. Later writes to the original binding do not change the snapshot; identity handles retain their identity semantics. Private/protected access is checked at binding; a declaring body may explicitly return an authorized callable without granting callers direct member access. The callable remains subject to its originating Instance's revocation and cleanup, with no implicit Sendable/no_suspend promise. Ref receivers must not degrade to READ binding.
 
 ---
 
@@ -7507,7 +7507,7 @@ The first owned-array execution subset freezes `len(array: Array<T>) -> i64`, re
 
 Read-only get and indexing follow the value-receiver snapshot rule in §3.0: take the Array logical snapshot before evaluating index; an index that rebinds the variable cannot cause a late read of its current value. Ref set/push instead bind the root place once. Only after all arguments finish do they establish exclusive access to the binding's current value, check bounds, detach, mutate and write back. If an argument rebinds that root, the operation applies to the new value; set checks its new length. `a.push(a[0])` is valid and independently owns its element result before push. Failure publishes no partial array and preserves the pre-commit logical value; earlier argument effects and rebinding are not rolled back.
 
-An ordinary read parameter cannot be a writable receiver for these ref methods. Copyable Array has no move receiver; pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
+An ordinary read parameter cannot be a writable receiver for these ref methods. pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
 
 <!-- xr-source:example array-ref-current-binding -->
 ```xray
@@ -7589,7 +7589,7 @@ Qualification is allocation=may_heap, failures=allocation,retain,limit and owner
 |--|--|
 | `len(arr)` | global `i64` query |
 | `capacity` / `arr[i]` / `arr[i] = v` | read-only capacity/index query and writable-place assignment; get is read-only and set is ref |
-| `ref push(x)` / `ref pop()` | tail insert/remove; pop is not a move receiver |
+| `ref push(x)` / `ref pop()` | tail insert/remove |
 | `ref shift()` / `ref unshift(x)` | head insert/remove |
 | `concat(...arrays)` | read-only receiver; produces a concatenated result |
 | `indexOf(x)` / `contains(x)` | read-only query |
@@ -7843,7 +7843,9 @@ An `io` operation that fails throws `io.IoError`; it does not report the failure
 
 Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `false` when the query fails.
 
-- `File.open(path, mode)` takes `Read`, `Truncate` or `Append`, and defaults to `Read`. `read(maxBytes)` returns at most `maxBytes` bytes; an empty array means the end. `write` returns only after all bytes are written. `close()` may be called again.
+- `File.open(path, mode)` takes `Read`, `Truncate` or `Append`, and defaults to `Read`. `read(maxBytes)` returns at most `maxBytes` bytes; an empty array means the end. `write` returns only after all bytes are written.
+- `File` is a `move struct` (§5.4.3): one open file has one owner, and a function that only uses it takes it as an ordinary parameter. `File.close(move file)` closes it and throws when the last part could not be written; the name cannot be used after that. A file that is dropped is closed as well, without a report, so close a file that was written. Closing what `File.stdin()`, `File.stdout()` and `File.stderr()` give does not close the streams of the process.
+- `BufReader` and `BufWriter` take the file over: `BufReader(move file)`. Their `close()` closes it and may be called again.
 - `BufReader(file).readLine()` returns `null` at the end. The trailing `\n` or `\r\n` is not part of the line. A line that is not valid UTF-8 throws `InvalidUtf8`.
 - `BufWriter(file, capacity)` has handed every byte to the file only after `flush()` or `close()`. After a failed write, later operations throw the same error. A buffer dropped without `flush` or `close` is not written.
 - `copyFile` opens the source before it touches the target, and copies the permission bits with the content. An unreadable source, or a source and target that are the same file, leaves the target unchanged; a copy that fails later can leave a partial target.
@@ -10087,7 +10089,7 @@ ParamType ::= 'escaping'? ParamMode? Type
 ParamMode ::= 'ref' | 'move'
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ReturnType ::= '->' Type | '->' '(' Type (',' Type)+ ')'
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 TypeParams ::= '<' TypeParam (',' TypeParam)* ','? '>'
 TypeParam  ::= Identifier (':' Type ('&' Type)*)?         // constraints use ':', multiple use '&'
@@ -10119,7 +10121,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 BackingValue   ::= IntLiteral | FloatLiteral | StringLiteral | BoolLiteral
 TypeAliasDecl ::= Visibility? 'type' Identifier AliasTypeParams? '=' Type

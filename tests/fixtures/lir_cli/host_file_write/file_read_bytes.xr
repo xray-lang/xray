@@ -1,4 +1,4 @@
-import { File, IoError, describe } from io
+import { File, IoError } from io
 import path
 
 fn show(payload: Array<u8>) {
@@ -12,8 +12,7 @@ fn run() throws(IoError) {
     show(file.read(2))
     show(file.read(7))
     show(file.read(1))
-    file.close()
-    try { show(file.read(0)) } catch (e: IoError) { print(describe(e)) }
+    File.close(move file)
 }
 
 try! run()

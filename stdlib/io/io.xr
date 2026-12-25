@@ -91,31 +91,26 @@ fn __fileFlush(file: __FileStorage) -> bool
 @native("xrt_io_file_close")
 fn __fileClose(file: __FileStorage) -> bool
 
-// An open byte stream. The last owner closes it without reporting an error,
-// so close a file that was written: the last part can fail there.
-export final class File {
+// An open byte stream. There is one of it, so whoever has it knows that nobody
+// else reads, writes or closes it. A file that is dropped is closed without a
+// report. Give a file that was written to `close`: its last part can fail there.
+export move struct File {
     private _storage: __FileStorage
     private _name: string
     private _standard: bool
-
-    private init(storage: __FileStorage, name: string, standard: bool) {
-        this._storage = storage
-        this._name = name
-        this._standard = standard
-    }
 
     static open(path: Path, mode: OpenMode = OpenMode.Read) throws(Failure) -> File {
         const storage = mode == OpenMode.Read ? __fileOpen(path.toString()) :
             __fileOpenWrite(path.toString(), mode == OpenMode.Append)
         if (storage == null) { throw _refused(path.toString(), "open") }
-        return File(storage!, path.toString(), false)
+        return File{_storage: storage!, _name: path.toString(), _standard: false}
     }
 
     // The standard streams stay open for the rest of the program. Closing one
-    // of these objects ends that object only.
-    static stdin() -> File { return File(__fileStandard(0), "<stdin>", true) }
-    static stdout() -> File { return File(__fileStandard(1), "<stdout>", true) }
-    static stderr() -> File { return File(__fileStandard(2), "<stderr>", true) }
+    // of these files ends that file only.
+    static stdin() -> File { return File{_storage: __fileStandard(0), _name: "<stdin>", _standard: true} }
+    static stdout() -> File { return File{_storage: __fileStandard(1), _name: "<stdout>", _standard: true} }
+    static stderr() -> File { return File{_storage: __fileStandard(2), _name: "<stderr>", _standard: true} }
 
     path() -> Path { return Path(this._name) }
 
@@ -159,22 +154,24 @@ export final class File {
         if (this._standard && !__fileFlush(this._storage)) { throw _refused(this._name, "write") }
     }
 
-    // Closing again does nothing.
-    close() throws(Failure) {
-        if (!__fileClose(this._storage)) { throw _refused(this._name, "close") }
+    // The file is closed even when this reports an error.
+    static close(file: move File) throws(Failure) {
+        if (!__fileClose(file._storage)) { throw _refused(file._name, "close") }
     }
 }
 
 // Lines of an open File, standard input included. A line is returned as soon
 // as its end arrives.
 export final class BufReader {
-    private _file: File
+    private _file: File?
+    private _name: string
     private _buffer: Array<u8>
     private _cursor: i64
     private _ended: bool
 
-    init(file: File) {
-        this._file = file
+    init(file: move File) {
+        this._name = file.path().toString()
+        this._file = move file
         this._buffer = Array<u8>()
         this._cursor = 0
         this._ended = false
@@ -182,7 +179,8 @@ export final class BufReader {
 
     private _fill() throws(Failure) -> bool {
         if (this._ended) { return false }
-        const chunk = this._file.read(READ_CHUNK_SIZE)
+        if (this._file == null) { throw host.failure(host.CLOSED, this._name, "read") }
+        const chunk = this._file!.read(READ_CHUNK_SIZE)
         this._cursor = 0
         this._ended = len(chunk) == 0
         this._buffer = chunk
@@ -196,7 +194,7 @@ export final class BufReader {
         while (true) {
             if (this._cursor >= len(this._buffer) && !this._fill()) {
                 if (len(carried) == 0) { return null }
-                return _text(carried[:], this._file.path().toString())
+                return _text(carried[:], this._name)
             }
             const buffer = this._buffer
             const start = this._cursor
@@ -208,28 +206,34 @@ export final class BufReader {
                 for (var i = start; i < end; i++) { carried.push(buffer[i]) }
                 if (!found) { continue }
                 if (len(carried) > 0 && carried[len(carried) - 1] == 13) { carried.pop() }
-                return _text(carried[:], this._file.path().toString())
+                return _text(carried[:], this._name)
             }
             if (end > start && buffer[end - 1] == 13) { end-- }
-            return _text(buffer[start:end], this._file.path().toString())
+            return _text(buffer[start:end], this._name)
         }
         return null
     }
 
-    close() throws(Failure) { this._file.close() }
+    // Closing again does nothing.
+    close() throws(Failure) {
+        const file = exchange(ref this._file, null)
+        if (file != null) { File.close((move file)!) }
+    }
 }
 
 // Buffered output to an open File. Nothing is written when a BufWriter is
 // dropped: call close, which sends the rest and reports whether it arrived.
 // After a failed write every later call throws that error again.
 export final class BufWriter {
-    private _file: File
+    private _file: File?
+    private _name: string
     private _buffer: Array<u8>
     private _capacity: i64
     private _failure: Failure?
 
-    init(file: File, capacity: i64 = 131072) {
-        this._file = file
+    init(file: move File, capacity: i64 = 131072) {
+        this._name = file.path().toString()
+        this._file = move file
         this._buffer = Array<u8>()
         this._capacity = capacity
         this._failure = null
@@ -254,7 +258,8 @@ export final class BufWriter {
 
     private _send(bytes: Array<u8>) throws(Failure) {
         try {
-            this._file.write(bytes[:])
+            if (this._file == null) { throw host.failure(host.CLOSED, this._name, "write") }
+            this._file!.write(bytes[:])
         } catch (e: Failure) {
             this._failure = e
             throw e
@@ -271,16 +276,17 @@ export final class BufWriter {
     }
 
     // The file is closed even when the last write failed. Without a buffer,
-    // a later write goes to the closed file and is refused there.
+    // a later write is refused at once.
     close() throws(Failure) {
         this._capacity = 0
         try {
             this.flush()
         } catch (e: Failure) {
-            try { this._file.close() } catch (ignored: Failure) { }
+            this._file = null
             throw e
         }
-        this._file.close()
+        const file = exchange(ref this._file, null)
+        if (file != null) { File.close((move file)!) }
     }
 }
 
@@ -338,13 +344,13 @@ export fn readStdin() throws(Failure) -> string {
 fn _publish(path: Path, data: Slice<u8>, mode: OpenMode) throws(Failure) {
     const file = File.open(path, mode)
     file.write(data)
-    file.close()
+    File.close(move file)
 }
 
 fn _publishText(path: Path, text: string, mode: OpenMode) throws(Failure) {
     const file = File.open(path, mode)
     file.writeString(text)
-    file.close()
+    File.close(move file)
 }
 
 export fn writeFile(path: Path, text: string) throws(Failure) { _publishText(path, text, OpenMode.Truncate) }
@@ -429,7 +435,7 @@ export fn copyFile(source: Path, target: Path) throws(Failure) {
         if (len(chunk) == 0) { break }
         output.write(chunk[:])
     }
-    output.close()
+    File.close(move output)
     chmod(target, mode)
 }
 

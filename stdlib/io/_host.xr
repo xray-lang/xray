@@ -9,6 +9,7 @@ import { IoError } from "std/io/_error"
 export const NOT_FOUND: i64 = 1
 export const SAME_FILE: i64 = -1
 export const BAD_ARGUMENT: i64 = 19
+export const CLOSED: i64 = 20
 export const TOO_LARGE: i64 = 24
 
 fn _phrase(reason: i64) -> string {

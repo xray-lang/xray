@@ -418,15 +418,11 @@ AstNode *xr_parse_enum_declaration(Parser *parser) {
         bool is_static = false;
         XrParamMode receiver_mode = XR_PARAM_READ;
         XrNameSpan receiver_mode_span = {0};
-        if (xr_parser_match(parser, TK_STATIC)) {
+        if (xr_parser_match(parser, TK_STATIC))
             is_static = true;
-        } else if (xr_parser_match(parser, TK_REF) || xr_parser_match_name(parser, "ref")) {
-            receiver_mode = XR_PARAM_REF;
-            receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
-        } else if (xr_parser_match(parser, TK_MOVE) || xr_parser_match_name(parser, "move")) {
-            receiver_mode = XR_PARAM_MOVE;
-            receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
-        }
+        else
+            receiver_mode = xr_parser_take_receiver_mode(parser, &receiver_mode_span);
+        if (!xr_parser_healthy(parser)) return NULL;
 
         XrFunctionModifiers modifiers = {0};
         if (xr_parser_check(parser, TK_UNSAFE)) {

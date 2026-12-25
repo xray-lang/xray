@@ -5,7 +5,7 @@ fn run() throws(IoError) {
     const output = File.open(path.Path("string.bin"), OpenMode.Append)
     output.writeString("中\0B")
     output.writeString("\r\n")
-    output.close()
+    File.close(move output)
     print("written")
 }
 

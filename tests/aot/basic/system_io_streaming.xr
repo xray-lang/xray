@@ -1,22 +1,33 @@
 import io
 import path
+
+fn stream(temp: path.Path) throws(io.IoError) {
+    const file = io.File.open(temp)
+    const first = file.read(4)
+    const second = file.read(4)
+    const third = file.read(4)
+    const end = file.read(4)
+    print(len(first) == 4 && first[0] == 97 && first[3] == 100)
+    print(len(second) == 4 && second[0] == 101 && second[3] == 104)
+    print(len(third) == 2 && third[0] == 105 && third[1] == 106)
+    print(len(end) == 0)
+    io.File.close(move file)
+}
+
+fn closed(temp: path.Path) throws(io.IoError) {
+    const reader = io.BufReader(io.File.open(temp))
+    reader.close()
+    reader.close()
+    try { print(reader.readLine() == null) }
+    catch (e: io.IoError) { print(match (e) { io.IoError.Failed { reason } => reason, _ => "other" }) }
+}
+
 const temp = try! io.createTempFile()
 try! io.writeFile(temp, "abcdefghij")
-const file = try! io.File.open(temp)
-const first = try! file.read(4)
-const second = try! file.read(4)
-const third = try! file.read(4)
-const end = try! file.read(4)
-print(len(first) == 4 && first[0] == 97 && first[3] == 100)
-print(len(second) == 4 && second[0] == 101 && second[3] == 104)
-print(len(third) == 2 && third[0] == 105 && third[1] == 106)
-print(len(end) == 0)
-try! file.close()
-try! file.close()
-try { print(len(file.read(1))) }
-catch (e: io.IoError) { print(match (e) { io.IoError.Failed { reason } => reason, _ => "other" }) }
+try! stream(temp)
+try! closed(temp)
 try! io.remove(temp)
-try { io.File.open(temp).close() }
+try { io.File.close(io.File.open(temp)) }
 catch (e: io.IoError) { print(match (e) { io.IoError.NotFound { path } => path == temp.toString(), _ => false }) }
 try! io.writeStdout("raw")
 print("-stdout")

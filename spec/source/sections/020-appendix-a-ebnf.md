@@ -294,7 +294,7 @@ ParamType ::= 'escaping'? ParamMode? Type
 ParamMode ::= 'ref' | 'move'
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ReturnType ::= '->' Type | '->' '(' Type (',' Type)+ ')'
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 TypeParams ::= '<' TypeParam (',' TypeParam)* ','? '>'
 TypeParam  ::= Identifier (':' Type ('&' Type)*)?         // constraints use ':', multiple use '&'
@@ -326,7 +326,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 BackingValue   ::= IntLiteral | FloatLiteral | StringLiteral | BoolLiteral
 TypeAliasDecl ::= Visibility? 'type' Identifier AliasTypeParams? '=' Type
@@ -640,7 +640,7 @@ ParamType ::= 'escaping'? ParamMode? Type
 ParamMode ::= 'ref' | 'move'
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ReturnType ::= '->' Type | '->' '(' Type (',' Type)+ ')'
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 TypeParams ::= '<' TypeParam (',' TypeParam)* ','? '>'
 TypeParam  ::= Identifier (':' Type ('&' Type)*)?         // constraints use ':', multiple use '&'
@@ -672,7 +672,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 BackingValue   ::= IntLiteral | FloatLiteral | StringLiteral | BoolLiteral
 TypeAliasDecl ::= Visibility? 'type' Identifier AliasTypeParams? '=' Type

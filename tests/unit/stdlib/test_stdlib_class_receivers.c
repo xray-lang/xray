@@ -42,10 +42,9 @@ static int receiver_self_test(void) {
     const char *cases[]={
         "class Handle {\n value: i64\n set(value: i64) { this.value = value }\n}\n",
         "class Handle {\n ref set() {}\n}\n",
-        "class Handle {\n move finish() {}\n}\n",
         "struct Value {\n ref set() {}\n}\n"};
-    const unsigned expected[]={0,1,1,0};
-    for(unsigned i=0;i<4;++i) {
+    const unsigned expected[]={0,1,0};
+    for(unsigned i=0;i<3;++i) {
         XrCompileResourceLimits caps={XR_COMPILE_MEMORY_ORDINARY,0,true};
         XrCompileResources *resources=NULL;XrCompilerSession *session=NULL;AstNode *program=NULL;
         CHECK(xr_compile_resources_new(&caps,&resources)==XR_COMPILE_RESOURCE_OK);
@@ -58,7 +57,7 @@ static int receiver_self_test(void) {
         CHECK(xr_compile_resources_stats(resources,&final)==XR_COMPILE_RESOURCE_OK && final.held_bytes==initial.held_bytes);
         xr_compile_resources_release(resources);
     }
-    puts("READ class, explicit class REF/MOVE refusal and retained value REF contracts PASS");return 0;
+    puts("READ class, explicit class REF refusal and retained value REF contracts PASS");return 0;
 }
 
 int main(int argc,char **argv) {

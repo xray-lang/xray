@@ -9,10 +9,10 @@ fn run() throws(IoError) {
     const output = File.open(path.Path("unchanged.bin"), OpenMode.Append)
     const payload: Array<u8> = [65 as u8]
     attempt(output, payload[1:])
-    output.close()
-    output.close()
-    attempt(output, payload[:])
-    attempt(output, payload[1:])
+    File.close(move output)
+    const reader = File.open(path.Path("unchanged.bin"))
+    attempt(reader, payload[:])
+    attempt(reader, payload[1:])
 }
 
 try! run()

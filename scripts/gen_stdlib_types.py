@@ -122,7 +122,7 @@ HANDLE_FIELD_PATTERN = re.compile(
 )
 
 PURE_EXPORT_PATTERN = re.compile(
-    r'^(?:export)\s+(?:(?:final|packed|unsafe|nosuspend)\s+)*'
+    r'^(?:export)\s+(?:(?:final|move|packed|unsafe|nosuspend)\s+)*'
     r'(?:fn|class|struct|union|interface|enum|type|const|shared)\s+'
     r'(?P<name>[A-Za-z_][A-Za-z0-9_]*)',
     re.M,
@@ -141,12 +141,12 @@ PURE_FN_PATTERN = re.compile(
 )
 PURE_CLASS_PATTERN = re.compile(
     r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?'
-    r'(?:(?:final\s+)?class|(?:packed\s+)?struct|union)\s+'
+    r'(?:(?:final\s+)?class|(?:move\s+)?(?:packed\s+)?struct|union)\s+'
     r'([A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?[^\n{]*\{',
     re.M,
 )
 PURE_ENUM_PATTERN = re.compile(
-    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?enum\s+'
+    r'^(?:@[A-Za-z_][^\n]*\n)*(?:export\s+)?(?:move\s+)?enum\s+'
     r'([A-Za-z_][A-Za-z0-9_]*)(?:<[^>{]+>)?\s*\{',
     re.M,
 )

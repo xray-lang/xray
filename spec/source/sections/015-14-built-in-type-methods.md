@@ -120,7 +120,7 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 
 只读 get 与索引读取遵循 §3.0 的值 receiver 快照规则：先取得 Array 逻辑快照，再求 index；不能因 index 中的改绑而晚读当前值。ref set/push 则先绑定根 place 一次，全部实参求值完成后才对 binding 的当前值建立独占访问，执行边界检查、分离、写入和回写。实参改绑同一 root 时，操作作用于新值；set 按新长度检查。`a.push(a[0])` 合法，元素结果必须在 push 前独立持有。失败不发布部分数组或改变提交前的逻辑值；已经完成的实参副作用和改绑不回滚。
 
-普通 read 参数不能成为这些 ref 方法的可写 receiver；可复制 Array 不声明 move receiver，pop 删除元素也不消费整个 Array。下表的 ref 是声明模式，dot-call 仍写 `a.push(x)`。纯索引 GET-place 的快照消除及瞬时 retain/copy/drop 必须遵守 §3.0 的错误保持要求，不能以共享 backing 的唯一性猜测绕过访问权限。
+普通 read 参数不能成为这些 ref 方法的可写 receiver；pop 删除元素，不消费整个 Array。下表的 ref 是声明模式，dot-call 仍写 `a.push(x)`。纯索引 GET-place 的快照消除及瞬时 retain/copy/drop 必须遵守 §3.0 的错误保持要求，不能以共享 backing 的唯一性猜测绕过访问权限。
 
 <!-- xr-source:example array-ref-current-binding -->
 ```xray @id=array-ref-current-binding
@@ -211,7 +211,7 @@ fill使用严格半开区间 `[start,end)`，必须 `0≤start≤end≤L`；不�
 |--|--|
 | `len(arr)` | `i64` 全局查询 |
 | `capacity` / `arr[i]` / `arr[i] = v` | 只读容量查询、只读索引与可写 place 赋值；get 为只读，set 为 ref |
-| `ref push(x)` / `ref pop()` | 尾部增删；pop 不是 move receiver |
+| `ref push(x)` / `ref pop()` | 尾部增删 |
 | `ref shift()` / `ref unshift(x)` | 头部增删 |
 | `concat(...arrays)` | 只读 receiver，产生拼接结果 |
 | `indexOf(x)` / `contains(x)` | 只读查询 |
@@ -554,7 +554,7 @@ The first owned-array execution subset freezes `len(array: Array<T>) -> i64`, re
 
 Read-only get and indexing follow the value-receiver snapshot rule in §3.0: take the Array logical snapshot before evaluating index; an index that rebinds the variable cannot cause a late read of its current value. Ref set/push instead bind the root place once. Only after all arguments finish do they establish exclusive access to the binding's current value, check bounds, detach, mutate and write back. If an argument rebinds that root, the operation applies to the new value; set checks its new length. `a.push(a[0])` is valid and independently owns its element result before push. Failure publishes no partial array and preserves the pre-commit logical value; earlier argument effects and rebinding are not rolled back.
 
-An ordinary read parameter cannot be a writable receiver for these ref methods. Copyable Array has no move receiver; pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
+An ordinary read parameter cannot be a writable receiver for these ref methods. pop removes an element without consuming the whole Array. Ref in the table is a declaration mode: the dot call remains `a.push(x)`. Pure-index GET-place snapshot elimination and transient retain/copy/drop must preserve failures as required by §3.0; backing uniqueness never bypasses access permissions.
 
 <!-- xr-source:example array-ref-current-binding -->
 ```xray @id=array-ref-current-binding
@@ -636,7 +636,7 @@ Qualification is allocation=may_heap, failures=allocation,retain,limit and owner
 |--|--|
 | `len(arr)` | global `i64` query |
 | `capacity` / `arr[i]` / `arr[i] = v` | read-only capacity/index query and writable-place assignment; get is read-only and set is ref |
-| `ref push(x)` / `ref pop()` | tail insert/remove; pop is not a move receiver |
+| `ref push(x)` / `ref pop()` | tail insert/remove |
 | `ref shift()` / `ref unshift(x)` | head insert/remove |
 | `concat(...arrays)` | read-only receiver; produces a concatenated result |
 | `indexOf(x)` / `contains(x)` | read-only query |

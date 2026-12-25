@@ -885,13 +885,8 @@ AstNode *xr_parse_field_declaration(Parser *parser, bool class_member, bool *is_
     if (xr_parser_match_name(parser, "override"))
         is_override = true;
 
-    if (xr_parser_match(parser, TK_REF) || xr_parser_match_name(parser, "ref")) {
-        receiver_mode = XR_PARAM_REF;
-        receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
-    } else if (xr_parser_match(parser, TK_MOVE) || xr_parser_match_name(parser, "move")) {
-        receiver_mode = XR_PARAM_MOVE;
-        receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
-    }
+    receiver_mode = xr_parser_take_receiver_mode(parser, &receiver_mode_span);
+    if (!xr_parser_healthy(parser)) return NULL;
 
     if (xr_parser_match(parser, TK_STATIC)) {
         if (is_override)
@@ -2298,13 +2293,8 @@ AstNode *xr_parse_interface_member(Parser *parser) {
 
     XrParamMode receiver_mode = XR_PARAM_READ;
     XrNameSpan receiver_mode_span = {0};
-    if (xr_parser_match(parser, TK_REF) || xr_parser_match_name(parser, "ref")) {
-        receiver_mode = XR_PARAM_REF;
-        receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
-    } else if (xr_parser_match(parser, TK_MOVE) || xr_parser_match_name(parser, "move")) {
-        receiver_mode = XR_PARAM_MOVE;
-        receiver_mode_span = (XrNameSpan){parser->previous.line, parser->previous.column};
-    }
+    receiver_mode = xr_parser_take_receiver_mode(parser, &receiver_mode_span);
+    if (!xr_parser_healthy(parser)) return NULL;
 
     XrFunctionModifiers modifiers = {0};
     if (xr_parser_check_modified_fn(parser)) {

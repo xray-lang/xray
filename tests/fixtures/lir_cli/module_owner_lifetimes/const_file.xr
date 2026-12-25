@@ -11,4 +11,3 @@ fn size() -> i64 { return len(try! file.read(16)) }
 
 print(size())
 print(size())
-try! file.close()
