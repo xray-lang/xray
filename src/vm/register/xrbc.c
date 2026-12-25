@@ -2091,10 +2091,14 @@ typedef struct RbcWorkerDispatch {
 static void rbc_worker_dispatch(void *context) {
     RbcWorkerDispatch *dispatch = context;
     XrRbcExecution *child = dispatch->child;
+    bool ended = false; // A cancellation ended the wait, so no operation takes it up again.
     if (child->stack.guarded_wait && dispatch->dependency) child->stack.guarded_dependency = *dispatch->dependency;
-    else if (!child->stack.group_wait && dispatch->dependency && dispatch->dependency->kind == XRT_TASK_CANCELLED)
+    else if (!child->stack.group_wait && dispatch->dependency && dispatch->dependency->kind == XRT_TASK_CANCELLED) {
         if (rbc_deliver_cancel_landed(child, *dispatch->dependency, child->stack.task_wait_source)) return;
-    child->stack.resuming_wait = dispatch->dependency && !child->stack.group_wait && child->stack.task_wait != XRT_TASK_YIELD;
+        ended = true;
+    }
+    child->stack.resuming_wait = dispatch->dependency && !ended && !child->stack.group_wait &&
+        child->stack.task_wait != XRT_TASK_YIELD;
     if (!child->consumed) {
         child->consumed = true;
         if (!xr_rbc_begin(child)) return;

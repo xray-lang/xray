@@ -1,42 +1,50 @@
 // A member failed before the task was cancelled, so that error is what the
-// scope ends with. The request stays with the task and ends its next wait.
+// scope ends with. The request stays with the task and ends its next wait,
+// even one that has nothing to wait for.
 import time
 
 enum Broken { Now }
 
-fn slow(started: Sender<i64>) {
-    defer { time.sleep(40); print("sibling cleaned") }
+// Its cleanup begins when the scope has the error, and holds the scope open
+// until the task is cancelled.
+fn slow(started: Sender<i64>, stopping: Sender<i64>, cancelled: Receiver<i64>) {
+    defer {
+        _ = stopping.trySend(2)
+        _ = cancelled.recv()
+        print("sibling cleaned")
+    }
     _ = started.trySend(1)
     time.sleep(5000)
 }
 
-fn failing(ready: Receiver<i64>, failed: Sender<i64>) throws(Broken) {
+fn failing(ready: Receiver<i64>) throws(Broken) {
     _ = ready.recv()
-    defer { _ = failed.trySend(2) }
     throw Broken.Now
 }
 
-fn owner(ready: Sender<i64>, wait: Receiver<i64>, failed: Sender<i64>) {
+fn owner(ready: Sender<i64>, wait: Receiver<i64>, stopping: Sender<i64>,
+         cancelled: Receiver<i64>) {
     try {
         scope {
-            go slow(ready)
-            go failing(wait, failed)
+            go slow(ready, stopping, cancelled)
+            go failing(wait)
         }
         print("not reached")
     } catch (e) {
         print("caught", e)
     }
-    time.sleep(1)
+    time.sleep(0)
     print("not reached either")
 }
 
 fn example() {
     const (ready, started) = Channel<i64>(1)
-    const (failed, seen) = Channel<i64>(1)
-    var job = go owner(ready, started, failed)
-    _ = seen.recv()
-    time.sleep(10)
+    const (stopping, stopped) = Channel<i64>(1)
+    const (tell, cancelled) = Channel<i64>(1)
+    var job = go owner(ready, started, stopping, cancelled)
+    _ = stopped.recv()
     job.cancel()
+    _ = tell.trySend(3)
     match (job.awaitResult()) {
         TaskResult.Cancelled => { print("cancelled") },
         _ => { print("finished") },
