@@ -43,7 +43,7 @@ static bool source_pattern_array(SourceContext *ctx,SourceNode *node,XrXirType t
     return source_native_array_declaration(ctx);
 }
 static bool source_match_array_payload(SourceContext *ctx,SourceMatchPattern *pattern,
-    SourceValue receiver,bool test,SourceMatchFailure **failures) {
+    SourceValue receiver,bool test,SourceBranchEnd **failures) {
     SourceValue prefix;
     if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_CONST_INT,XR_XIR_I64,
         {0},{0},pattern->array_prefix,{0}},&prefix)) return false;
@@ -52,7 +52,7 @@ static bool source_match_array_payload(SourceContext *ctx,SourceMatchPattern *pa
         if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_ARRAY_LEN,XR_XIR_I64,
                 {receiver.id},{0},0,{0}},&length) ||
             !source_binary_apply(ctx,pattern->node,pattern->low==pattern->high?XR_HIR_EQUAL:XR_HIR_GREATER_EQUAL,
-                length,prefix,&condition) || !source_match_test(ctx,condition,true,failures)) return false;
+                length,prefix,&condition) || !source_branch_test(ctx,condition,true,failures)) return false;
     }
     /* The length branch dominates every element read and tail construction. */
     for (uint32_t i=0;i<pattern->array_prefix;++i) {

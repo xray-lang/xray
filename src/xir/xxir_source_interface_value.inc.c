@@ -177,7 +177,7 @@ static bool source_interface_call(SourceContext *ctx,SourceNode *node,SourceValu
     SourceFunction *body=&ctx->bodies[ctx->function];
     if(!body->block_count && !begin_block(ctx))return false;
     for(uint32_t v=0;v<view->count;++v) {
-        SourceMatchFailure *failure=NULL;
+        SourceBranchEnd *failure=NULL;
         if(v+1<view->count && !source_match_variant_test(ctx,v,receiver,&failure))return false;
         SourceValue out;
         if(!source_hir_nominal_get(ctx,node,receiver,0,v,&args[0]) ||
