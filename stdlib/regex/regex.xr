@@ -25,6 +25,11 @@ fn __unicodePropId(name: string) -> i64
 @native("xrt_unicode_has_property", ctfe)
 fn __unicodeHasProp(cp: i64, propId: i64) -> bool
 
+// BEGIN GENERATED UNICODE TABLES
+// Generated from the pinned Unicode Character Database.
+fn rxCaseVariants() -> string { return "A\x00\x00Z\x00\x00a\x00\x00K\x00\x00K\x00\x00*B\x00S\x00\x00S\x00\x00\x7f\x02\x00a\x00\x00z\x00\x00A\x00\x00k\x00\x00k\x00\x00*B\x00s\x00\x00s\x00\x00\x7f\x02\x005\x01\x005\x01\x00\x1c\x07\x005\x01\x005\x01\x00<\x07\x00@\x01\x00V\x01\x00`\x01\x00E\x01\x00E\x01\x00+B\x00X\x01\x00^\x01\x00x\x01\x00_\x01\x00_\x01\x00\x1e=\x00`\x01\x00v\x01\x00@\x01\x00e\x01\x00e\x01\x00+B\x00x\x01\x00~\x01\x00X\x01\x00\x7f\x01\x00\x7f\x01\x00x\x02\x00\x00\x02\x00/\x02\x00\x00\x02\x002\x02\x007\x02\x002\x02\x009\x02\x00H\x02\x009\x02\x00J\x02\x00w\x02\x00J\x02\x00x\x02\x00x\x02\x00\x7f\x01\x00y\x02\x00~\x02\x00y\x02\x00\x7f\x02\x00\x7f\x02\x00S\x00\x00\x7f\x02\x00\x7f\x02\x00s\x00\x00\x00\x03\x00\x00\x03\x00C\x04\x00\x01\x03\x00\x01\x03\x00S\x04\x00\x02\x03\x00\x05\x03\x00\x02\x03\x00\x06\x03\x00\x06\x03\x00T\x04\x00\x07\x03\x00\x08\x03\x00\x07\x03\x00\x09\x03\x00\x0a\x03\x00V\x04\x00\x0b\x03\x00\x0c\x03\x00\x0b\x03\x00\x0e\x03\x00\x0e\x03\x00]\x03\x00\x0f\x03\x00\x0f\x03\x00Y\x04\x00\x10\x03\x00\x10\x03\x00[\x04\x00\x11\x03\x00\x12\x03\x00\x11\x03\x00\x13\x03\x00\x13\x03\x00`\x04\x00\x14\x03\x00\x14\x03\x00c\x04\x00\x15\x03\x00\x15\x03\x00v\x03\x00\x16\x03\x00\x16\x03\x00i\x04\x00\x17\x03\x00\x17\x03\x00h\x04\x00\x18\x03\x00\x19\x03\x00\x18\x03\x00\x1a\x03\x00\x1a\x03\x00=\x04\x00\x1b\x03\x00\x1b\x03\x00\\O\x02\x1c\x03\x00\x1c\x03\x00o\x04\x00\x1d\x03\x00\x1d\x03\x00r\x04\x00\x1e\x03\x00\x1e\x03\x00 \x04\x00\x1f\x03\x00\x1f\x03\x00u\x04\x00 \x03\x00%\x03\x00 \x03\x00&\x03\x00&\x03\x00\x00\x05\x00'\x03\x00(\x03\x00'\x03\x00)\x03\x00)\x03\x00\x03\x05\x00,\x03\x00-\x03\x00,\x03\x00.\x03\x00.\x03\x00\x08\x05\x00/\x03\x000\x03\x00/\x03\x001\x03\x002\x03\x00\x0a\x05\x003\x03\x006\x03\x003\x03\x007\x03\x007\x03\x00\x12\x05\x008\x03\x009\x03\x008\x03\x00<\x03\x00=\x03\x00<\x03\x00?\x03\x00?\x03\x00w\x03\x00D\x03\x00D\x03\x00F\x03\x00D\x03\x00E\x03\x00E\x03\x00E\x03\x00F\x03\x00D\x03\x00F\x03\x00F\x03\x00D\x03\x00G\x03\x00G\x03\x00I\x03\x00G\x03\x00H\x03\x00H\x03\x00H\x03\x00I\x03\x00G\x03\x00I\x03\x00I\x03\x00G\x03\x00J\x03\x00J\x03\x00L\x03\x00J\x03\x00K\x03\x00K\x03\x00K\x03\x00L\x03\x00J\x03\x00L\x03\x00L\x03\x00J\x03\x00M\x03\x00\\\x03\x00M\x03\x00]\x03\x00]\x03\x00\x0e\x03\x00^\x03\x00o\x03\x00^\x03\x00q\x03\x00q\x03\x00s\x03\x00q\x03\x00r\x03\x00r\x03\x00r\x03\x00s\x03\x00q\x03\x00s\x03\x00s\x03\x00q\x03\x00t\x03\x00u\x03\x00t\x03\x00v\x03\x00v\x03\x00\x15\x03\x00w\x03\x00w\x03\x00?\x03\x00x\x03\x00\x1f\x04\x00x\x03\x00 \x04\x00 \x04\x00\x1e\x03\x00\"\x04\x003\x04\x00\"\x04\x00:\x04\x00:\x04\x00eX\x00;\x04\x00<\x04\x00;\x04\x00=\x04\x00=\x04\x00\x1a\x03\x00>\x04\x00>\x04\x00fX\x00?\x04\x00@\x04\x00~X\x00A\x04\x00B\x04\x00A\x04\x00C\x04\x00C\x04\x00\x00\x03\x00D\x04\x00D\x04\x00\x09\x05\x00E\x04\x00E\x04\x00\x0c\x05\x00F\x04\x00O\x04\x00F\x04\x00P\x04\x00P\x04\x00oX\x00Q\x04\x00Q\x04\x00mX\x00R\x04\x00R\x04\x00pX\x00S\x04\x00S\x04\x00\x01\x03\x00T\x04\x00T\x04\x00\x06\x03\x00V\x04\x00W\x04\x00\x09\x03\x00Y\x04\x00Y\x04\x00\x0f\x03\x00[\x04\x00[\x04\x00\x10\x03\x00\\\x04\x00\\\x04\x00+O\x02`\x04\x00`\x04\x00\x13\x03\x00a\x04\x00a\x04\x00,O\x02c\x04\x00c\x04\x00\x14\x03\x00d\x04\x00d\x04\x00KO\x02e\x04\x00e\x04\x00\x0dO\x02f\x04\x00f\x04\x00*O\x02h\x04\x00h\x04\x00\x17\x03\x00i\x04\x00i\x04\x00\x16\x03\x00j\x04\x00j\x04\x00.O\x02k\x04\x00k\x04\x00bX\x00l\x04\x00l\x04\x00-O\x02o\x04\x00o\x04\x00\x1c\x03\x00q\x04\x00q\x04\x00nX\x00r\x04\x00r\x04\x00\x1d\x03\x00u\x04\x00u\x04\x00\x1f\x03\x00}\x04\x00}\x04\x00dX\x00\x00\x05\x00\x00\x05\x00&\x03\x00\x02\x05\x00\x02\x05\x00EO\x02\x03\x05\x00\x03\x05\x00)\x03\x00\x07\x05\x00\x07\x05\x001O\x02\x08\x05\x00\x08\x05\x00.\x03\x00\x09\x05\x00\x09\x05\x00D\x04\x00\x0a\x05\x00\x0b\x05\x001\x03\x00\x0c\x05\x00\x0c\x05\x00E\x04\x00\x12\x05\x00\x12\x05\x007\x03\x00\x1d\x05\x00\x1d\x05\x002O\x02\x1e\x05\x00\x1e\x05\x000O\x02E\x06\x00E\x06\x00\x19\x07\x00E\x06\x00E\x06\x009\x07\x00E\x06\x00E\x06\x00>?\x00p\x06\x00s\x06\x00p\x06\x00v\x06\x00w\x06\x00v\x06\x00{\x06\x00}\x06\x00}\x07\x00\x7f\x06\x00\x7f\x06\x00s\x07\x00\x06\x07\x00\x06\x07\x00,\x07\x00\x08\x07\x00\x0a\x07\x00-\x07\x00\x0c\x07\x00\x0c\x07\x00L\x07\x00\x0e\x07\x00\x0f\x07\x00M\x07\x00\x10\x07\x00\x10\x07\x00S?\x00\x11\x07\x00!\x07\x001\x07\x00\x12\x07\x00\x12\x07\x00P\x07\x00\x15\x07\x00\x15\x07\x00u\x07\x00\x18\x07\x00\x18\x07\x00Q\x07\x00\x18\x07\x00\x18\x07\x00t\x07\x00\x19\x07\x00\x19\x07\x00E\x06\x00\x19\x07\x00\x19\x07\x00>?\x00\x1a\x07\x00\x1a\x07\x00p\x07\x00\x1c\x07\x00\x1c\x07\x005\x01\x00 \x07\x00 \x07\x00V\x07\x00!\x07\x00!\x07\x00q\x07\x00#\x07\x00#\x07\x00B\x07\x00#\x07\x00+\x07\x00C\x07\x00&\x07\x00&\x07\x00U\x07\x00)\x07\x00)\x07\x00&B\x00,\x07\x00,\x07\x00\x06\x07\x00-\x07\x00/\x07\x00\x08\x07\x000\x07\x000\x07\x00c?\x001\x07\x00A\x07\x00\x11\x07\x002\x07\x002\x07\x00P\x07\x005\x07\x005\x07\x00u\x07\x008\x07\x008\x07\x00Q\x07\x008\x07\x008\x07\x00t\x07\x009\x07\x009\x07\x00E\x06\x009\x07\x009\x07\x00>?\x00:\x07\x00:\x07\x00p\x07\x00<\x07\x00<\x07\x005\x01\x00@\x07\x00@\x07\x00V\x07\x00A\x07\x00A\x07\x00q\x07\x00B\x07\x00B\x07\x00#\x07\x00B\x07\x00B\x07\x00C\x07\x00C\x07\x00C\x07\x00B\x07\x00C\x07\x00K\x07\x00#\x07\x00F\x07\x00F\x07\x00U\x07\x00I\x07\x00I\x07\x00&B\x00L\x07\x00L\x07\x00\x0c\x07\x00M\x07\x00N\x07\x00\x0e\x07\x00O\x07\x00O\x07\x00W\x07\x00P\x07\x00P\x07\x00\x12\x07\x00P\x07\x00P\x07\x002\x07\x00Q\x07\x00Q\x07\x00\x18\x07\x00Q\x07\x00Q\x07\x008\x07\x00Q\x07\x00Q\x07\x00t\x07\x00U\x07\x00U\x07\x00&\x07\x00U\x07\x00U\x07\x00F\x07\x00V\x07\x00V\x07\x00 \x07\x00V\x07\x00V\x07\x00@\x07\x00W\x07\x00W\x07\x00O\x07\x00X\x07\x00o\x07\x00X\x07\x00p\x07\x00p\x07\x00\x1a\x07\x00p\x07\x00p\x07\x00:\x07\x00q\x07\x00q\x07\x00!\x07\x00q\x07\x00q\x07\x00A\x07\x00r\x07\x00r\x07\x00y\x07\x00s\x07\x00s\x07\x00\x7f\x06\x00t\x07\x00t\x07\x00\x18\x07\x00t\x07\x00t\x07\x008\x07\x00t\x07\x00t\x07\x00Q\x07\x00u\x07\x00u\x07\x00\x15\x07\x00u\x07\x00u\x07\x005\x07\x00w\x07\x00x\x07\x00w\x07\x00y\x07\x00y\x07\x00r\x07\x00z\x07\x00{\x07\x00z\x07\x00}\x07\x00\x7f\x07\x00{\x06\x00\x00\x08\x00\x0f\x08\x00P\x08\x00\x10\x08\x00/\x08\x000\x08\x00\x12\x08\x00\x12\x08\x00\x009\x00\x14\x08\x00\x14\x08\x00\x019\x00\x1e\x08\x00\x1e\x08\x00\x029\x00!\x08\x00\"\x08\x00\x039\x00\"\x08\x00\"\x08\x00\x059\x00*\x08\x00*\x08\x00\x069\x000\x08\x00O\x08\x00\x10\x08\x002\x08\x002\x08\x00\x009\x004\x08\x004\x08\x00\x019\x00>\x08\x00>\x08\x00\x029\x00A\x08\x00B\x08\x00\x039\x00B\x08\x00B\x08\x00\x059\x00J\x08\x00J\x08\x00\x069\x00P\x08\x00_\x08\x00\x00\x08\x00`\x08\x00a\x08\x00`\x08\x00b\x08\x00b\x08\x00c\x08\x00b\x08\x00b\x08\x00\x079\x00c\x08\x00c\x08\x00b\x08\x00c\x08\x00c\x08\x00\x079\x00d\x08\x00\x01\x09\x00d\x08\x00\x0a\x09\x00?\x09\x00\x0a\x09\x00@\x09\x00@\x09\x00O\x09\x00A\x09\x00N\x09\x00A\x09\x00O\x09\x00O\x09\x00@\x09\x00P\x09\x00/\x0a\x00P\x09\x001\x0a\x00V\x0a\x00a\x0a\x00a\x0a\x00\x06\x0b\x001\x0a\x00 !\x00E!\x00\x00Z\x00G!\x00G!\x00'Z\x00M!\x00M!\x00-Z\x00P!\x00z!\x00\x109\x00}!\x00\x7f!\x00=9\x00 '\x00o'\x00pV\x02p'\x00u'\x00x'\x00x'\x00}'\x00p'\x00\x009\x00\x009\x00\x12\x08\x00\x009\x00\x009\x002\x08\x00\x019\x00\x019\x00\x14\x08\x00\x019\x00\x019\x004\x08\x00\x029\x00\x029\x00\x1e\x08\x00\x029\x00\x029\x00>\x08\x00\x039\x00\x049\x00!\x08\x00\x039\x00\x049\x00A\x08\x00\x049\x00\x049\x00\x059\x00\x059\x00\x059\x00\"\x08\x00\x059\x00\x059\x00B\x08\x00\x059\x00\x059\x00\x049\x00\x069\x00\x069\x00*\x08\x00\x069\x00\x069\x00J\x08\x00\x079\x00\x079\x00b\x08\x00\x079\x00\x079\x00c\x08\x00\x089\x00\x089\x00JL\x02\x089\x00\x089\x00KL\x02\x099\x00\x0a9\x00\x099\x00\x109\x00:9\x00P!\x00=9\x00?9\x00}!\x00y:\x00y:\x00}N\x02}:\x00}:\x00cX\x00\x0e;\x00\x0e;\x00FO\x02\x00<\x00_<\x00\x00<\x00`<\x00`<\x00a<\x00`<\x00`<\x00\x1b=\x00a<\x00a<\x00`<\x00a<\x00a<\x00\x1b=\x00b<\x00\x15=\x00b<\x00\x1b=\x00\x1b=\x00`<\x00\x1b=\x00\x1b=\x00a<\x00\x1e=\x00\x1e=\x00_\x01\x00 =\x00\x7f=\x00 =\x00\x00>\x00\x07>\x00\x08>\x00\x08>\x00\x0f>\x00\x00>\x00\x10>\x00\x15>\x00\x18>\x00\x18>\x00\x1d>\x00\x10>\x00 >\x00'>\x00(>\x00(>\x00/>\x00 >\x000>\x007>\x008>\x008>\x00?>\x000>\x00@>\x00E>\x00H>\x00H>\x00M>\x00@>\x00Q>\x00Q>\x00Y>\x00S>\x00S>\x00[>\x00U>\x00U>\x00]>\x00W>\x00W>\x00_>\x00Y>\x00Y>\x00Q>\x00[>\x00[>\x00S>\x00]>\x00]>\x00U>\x00_>\x00_>\x00W>\x00`>\x00g>\x00h>\x00h>\x00o>\x00`>\x00p>\x00q>\x00:?\x00r>\x00u>\x00H?\x00v>\x00w>\x00Z?\x00x>\x00y>\x00x?\x00z>\x00{>\x00j?\x00|>\x00}>\x00z?\x00\x00?\x00\x07?\x00\x08?\x00\x08?\x00\x0f?\x00\x00?\x00\x10?\x00\x17?\x00\x18?\x00\x18?\x00\x1f?\x00\x10?\x00 ?\x00'?\x00(?\x00(?\x00/?\x00 ?\x000?\x001?\x008?\x003?\x003?\x00<?\x008?\x009?\x000?\x00:?\x00;?\x00p>\x00<?\x00<?\x003?\x00>?\x00>?\x00E\x06\x00>?\x00>?\x00\x19\x07\x00>?\x00>?\x009\x07\x00C?\x00C?\x00L?\x00H?\x00K?\x00r>\x00L?\x00L?\x00C?\x00P?\x00Q?\x00X?\x00S?\x00S?\x00\x10\x07\x00X?\x00Y?\x00P?\x00Z?\x00[?\x00v>\x00`?\x00a?\x00h?\x00c?\x00c?\x000\x07\x00e?\x00e?\x00l?\x00h?\x00i?\x00`?\x00j?\x00k?\x00z>\x00l?\x00l?\x00e?\x00s?\x00s?\x00|?\x00x?\x00y?\x00x>\x00z?\x00{?\x00|>\x00|?\x00|?\x00s?\x00&B\x00&B\x00)\x07\x00&B\x00&B\x00I\x07\x00*B\x00*B\x00K\x00\x00*B\x00*B\x00k\x00\x00+B\x00+B\x00E\x01\x00+B\x00+B\x00e\x01\x002B\x002B\x00NB\x00NB\x00NB\x002B\x00`B\x00oB\x00pB\x00pB\x00\x7fB\x00`B\x00\x03C\x00\x04C\x00\x03C\x006I\x00OI\x00PI\x00PI\x00iI\x006I\x00\x00X\x00/X\x000X\x000X\x00_X\x00\x00X\x00`X\x00aX\x00`X\x00bX\x00bX\x00k\x04\x00cX\x00cX\x00}:\x00dX\x00dX\x00}\x04\x00eX\x00eX\x00:\x04\x00fX\x00fX\x00>\x04\x00gX\x00lX\x00gX\x00mX\x00mX\x00Q\x04\x00nX\x00nX\x00q\x04\x00oX\x00oX\x00P\x04\x00pX\x00pX\x00R\x04\x00rX\x00sX\x00rX\x00uX\x00vX\x00uX\x00~X\x00\x7fX\x00?\x04\x00\x00Y\x00cY\x00\x00Y\x00kY\x00nY\x00kY\x00rY\x00sY\x00rY\x00\x00Z\x00%Z\x00 !\x00'Z\x00'Z\x00G!\x00-Z\x00-Z\x00M!\x00@L\x02IL\x02@L\x02JL\x02JL\x02\x089\x00JL\x02JL\x02KL\x02KL\x02KL\x02\x089\x00KL\x02KL\x02JL\x02LL\x02mL\x02LL\x02\x00M\x02\x1bM\x02\x00M\x02\"N\x02/N\x02\"N\x022N\x02oN\x022N\x02yN\x02|N\x02yN\x02}N\x02}N\x02y:\x00~N\x02\x07O\x02~N\x02\x0bO\x02\x0cO\x02\x0bO\x02\x0dO\x02\x0dO\x02e\x04\x00\x10O\x02\x13O\x02\x10O\x02\x14O\x02\x14O\x02DO\x02\x16O\x02)O\x02\x16O\x02*O\x02*O\x02f\x04\x00+O\x02+O\x02\\\x04\x00,O\x02,O\x02a\x04\x00-O\x02-O\x02l\x04\x00.O\x02.O\x02j\x04\x000O\x020O\x02\x1e\x05\x001O\x021O\x02\x07\x05\x002O\x022O\x02\x1d\x05\x003O\x023O\x02SV\x024O\x02CO\x024O\x02DO\x02DO\x02\x14O\x02EO\x02EO\x02\x02\x05\x00FO\x02FO\x02\x0e;\x00GO\x02JO\x02GO\x02KO\x02KO\x02d\x04\x00LO\x02[O\x02LO\x02\\O\x02\\O\x02\x1b\x03\x00uO\x02vO\x02uO\x02SV\x02SV\x023O\x02pV\x02?W\x02 '\x00\x05v\x03\x06v\x03\x05v\x03!~\x03:~\x03A~\x03A~\x03Z~\x03!~\x03\x00\x08\x04'\x08\x04(\x08\x04(\x08\x04O\x08\x04\x00\x08\x040\x09\x04S\x09\x04X\x09\x04X\x09\x04{\x09\x040\x09\x04p\x0a\x04z\x0a\x04\x17\x0b\x04|\x0a\x04\x0a\x0b\x04#\x0b\x04\x0c\x0b\x04\x12\x0b\x043\x0b\x04\x14\x0b\x04\x15\x0b\x04;\x0b\x04\x17\x0b\x04!\x0b\x04p\x0a\x04#\x0b\x041\x0b\x04|\x0a\x043\x0b\x049\x0b\x04\x0c\x0b\x04;\x0b\x04<\x0b\x04\x14\x0b\x04\x00\x19\x042\x19\x04@\x19\x04@\x19\x04r\x19\x04\x00\x19\x04P\x1a\x04e\x1a\x04p\x1a\x04p\x1a\x04\x05\x1b\x04P\x1a\x04 1\x04?1\x04@1\x04@1\x04_1\x04 1\x04@\\\x05_\\\x05`\\\x05`\\\x05\x7f\\\x05@\\\x05 ]\x058]\x05;]\x05;]\x05S]\x05 ]\x05\x00R\x07!R\x07\"R\x07\"R\x07CR\x07\x00R\x07" }
+// END GENERATED UNICODE TABLES
+
 export final class Regex {
     pattern: string
     flags: i64
@@ -111,8 +116,7 @@ const RXM_FLAGS: i64 = 2
 const RXM_ERR: i64 = 3
 const RXM_ERRPOS: i64 = 4
 const RXM_POS: i64 = 5
-const RXM_LAZY: i64 = 6
-const RXM_LEN: i64 = 7
+const RXM_LEN: i64 = 6
 
 class RxAst {
     op: Array<i64> = Array<i64>()
@@ -126,7 +130,7 @@ class RxAst {
     clsLen: Array<i64> = Array<i64>()
     clsNeg: Array<i64> = Array<i64>()
 
-    uniRanges: Array<i64> = Array<i64>()
+    uniTests: Array<i64> = Array<i64>()
 
     meta: Array<i64> = Array<i64>()
     errMsg: Array<string> = Array<string>()
@@ -148,7 +152,6 @@ fn rxNewAst() -> RxAst {
 fn rxErr(t: RxAst) -> i64 { return t.meta[RXM_ERR] }
 fn rxRoot(t: RxAst) -> i64 { return t.meta[RXM_ROOT] }
 fn rxNgroups(t: RxAst) -> i64 { return t.meta[RXM_NGROUPS] }
-fn rxFlags(t: RxAst) -> i64 { return t.meta[RXM_FLAGS] }
 
 fn rxNode(t: RxAst, op: i64, a: i64, b: i64, c: i64, d: i64) -> i64 {
     t.op.push(op)
@@ -202,6 +205,15 @@ fn rxAdvance(t: RxAst) -> i64 {
     return c
 }
 
+// The node for one written character. Case is resolved here, while the flags in
+// force are known, so the compiler never sees them.
+fn rxLiteral(t: RxAst, cp: i64) -> i64 {
+    var ranges: Array<i64> = []
+    rxPushChars(t, ref ranges, cp, cp)
+    if (len(ranges) == 2) { return rxNode(t, AN_LITERAL, cp, 0, 0, 0) }
+    return rxNode(t, AN_CLASS, 0, 0, rxAddClass(t, ranges, 0), 0)
+}
+
 // Finish a scalar whose first byte `lead` was just consumed. The pattern is a
 // string, so its bytes are always valid UTF-8.
 fn rxScalar(t: RxAst, lead: i64) -> i64 {
@@ -238,48 +250,116 @@ fn rxSlice(t: RxAst, lo: i64, to: i64) -> string {
     return try! string.fromUtf8(b[:])
 }
 
-// ---------- predefined classes ----------
-// The listed characters are ASCII. \D, \W and \S match every other scalar.
+// ---------- character sets ----------
 fn rxPushRange(r: ref Array<i64>, lo: i64, hi: i64) {
     r.push(lo)
     r.push(hi)
 }
 
-fn rxPredefClass(t: RxAst, kind: i64) -> i64 {
-    var r: Array<i64> = []
+fn rxTableValue(table: Slice<u8>, offset: i64) -> i64 {
+    return (table[offset] as i64) | ((table[offset + 1] as i64) << 7) |
+        ((table[offset + 2] as i64) << 14)
+}
+
+// Add the written characters lo..hi, with their other cases when case is
+// ignored. A table row holds the first and last letter of a run and the first
+// letter of the run with the other case. A run that names itself alternates
+// between the two cases of each letter.
+fn rxPushChars(t: RxAst, ranges: ref Array<i64>, lo: i64, hi: i64) {
+    ranges.push(lo)
+    ranges.push(hi)
+    if ((t.meta[RXM_FLAGS] & RX_F_IGNORECASE) == 0) { return }
+    const encoded = rxCaseVariants()
+    const table = encoded.bytes()
+    var row = 0
+    while (row < len(table)) {
+        var first = rxTableValue(table, row)
+        if (first > hi) { break }
+        var last = rxTableValue(table, row + 3)
+        if (last >= lo) {
+            var target = rxTableValue(table, row + 6)
+            // The part of the run inside lo..hi, as offsets into the run.
+            var begin = 0
+            if (lo > first) { begin = lo - first }
+            var stop = last - first
+            if (hi < last) { stop = hi - first }
+            if (target == first) {
+                begin = begin - begin % 2
+                stop = stop + 1 - stop % 2
+            }
+            ranges.push(target + begin)
+            ranges.push(target + stop)
+        }
+        row = row + 9
+    }
+}
+
+// \d \w \s and their complements \D \W \S.
+fn rxIsSetEscape(c: i64) -> bool {
+    return c == 100 || c == 68 || c == 119 || c == 87 || c == 115 || c == 83
+}
+
+// The listed characters are ASCII whatever the flags say. \D, \W and \S match
+// every other scalar.
+fn rxPushSet(ranges: ref Array<i64>, kind: i64) {
+    var listed: Array<i64> = []
     if (kind == 100 || kind == 68) {         // \d \D
-        rxPushRange(ref r, 48, 57)
-        var negD = 0
-        if (kind == 68) { negD = 1 }
-        return rxAddClass(t, r, negD)
+        rxPushRange(ref listed, 48, 57)
+    } else if (kind == 119 || kind == 87) {  // \w \W
+        rxPushRange(ref listed, 48, 57)
+        rxPushRange(ref listed, 65, 90)
+        rxPushRange(ref listed, 95, 95)
+        rxPushRange(ref listed, 97, 122)
+    } else {                                 // \s \S
+        rxPushRange(ref listed, 9, 13)
+        rxPushRange(ref listed, 32, 32)
     }
-    if (kind == 119 || kind == 87) {         // \w \W
-        rxPushRange(ref r, 97, 122)
-        rxPushRange(ref r, 65, 90)
-        rxPushRange(ref r, 48, 57)
-        rxPushRange(ref r, 95, 95)
-        var negW = 0
-        if (kind == 87) { negW = 1 }
-        return rxAddClass(t, r, negW)
+    if (kind == 68 || kind == 87 || kind == 83) { listed = rxComplement(listed) }
+    var i = 0
+    while (i < len(listed)) {
+        ranges.push(listed[i])
+        i = i + 1
     }
-    if (kind == 115 || kind == 83) {         // \s \S
-        rxPushRange(ref r, 32, 32)
-        rxPushRange(ref r, 9, 9)
-        rxPushRange(ref r, 10, 10)
-        rxPushRange(ref r, 13, 13)
-        rxPushRange(ref r, 12, 12)
-        rxPushRange(ref r, 11, 11)
-        var negS = 0
-        if (kind == 83) { negS = 1 }
-        return rxAddClass(t, r, negS)
+}
+
+// Read {Name} after \p or \P. Returns the property id, or -1 after an error.
+fn rxParseProperty(t: RxAst) -> i64 {
+    if (!rxEat(t, 123)) {                    // '{'
+        return rxFail(t, RXE_BAD_ESCAPE, t.meta[RXM_POS], "\\p must be followed by {Name}")
     }
-    return -1
+    var nameStart = t.meta[RXM_POS]
+    while (rxPeek(t) >= 0 && rxPeek(t) != 125) {
+        t.meta[RXM_POS] = t.meta[RXM_POS] + 1
+    }
+    if (rxPeek(t) != 125) {
+        return rxFail(t, RXE_BAD_ESCAPE, nameStart, "unterminated \\p{...}")
+    }
+    var name = rxSlice(t, nameStart, t.meta[RXM_POS])
+    t.meta[RXM_POS] = t.meta[RXM_POS] + 1
+    var propId = __unicodePropId(name)
+    if (propId < 0) {
+        return rxFail(t, RXE_BAD_ESCAPE, nameStart, "unknown unicode property '" + name + "'")
+    }
+    return propId
+}
+
+// A scalar passes a list of tests when it passes each of them. A property test
+// holds the property and 1 when the scalar must not have it. A range test holds
+// -1 and the ends of a range which the scalar must be outside of.
+fn rxAddTest(t: RxAst, prop: i64, a: i64, b: i64, more: i64) {
+    t.uniTests.push(prop)
+    t.uniTests.push(a)
+    t.uniTests.push(b)
+    t.uniTests.push(more)
+}
+
+fn rxPropertyNode(t: RxAst, prop: i64, negated: i64) -> i64 {
+    var list = len(t.uniTests) / UNI_STRIDE
+    rxAddTest(t, prop, negated, 0, 0)
+    return rxNode(t, AN_UNICODE, list, 0, 0, 0)
 }
 
 // ---------- character class body: [...] ----------
-// Mine 11 (KEPT): inside a class, \d \w \s \p{} degrade to the literal
-// character, so [\d] is the set {'d'}. This is the largest deviation from
-// PCRE and it is preserved deliberately.
 // Mine 12 (KEPT): POSIX [:alpha:] is not recognised; it parses as an ordinary
 // set plus a literal ']'.
 fn rxClassEscape(t: RxAst) -> i64 {
@@ -314,6 +394,7 @@ fn rxParseClass(t: RxAst) -> i64 {
     var neg = 0
     if (rxEat(t, 94)) { neg = 1 }            // '^'
     var ranges: Array<i64> = []
+    var props: Array<i64> = []               // property, negated
     var first = true
     while (true) {
         var c = rxPeek(t)
@@ -328,6 +409,20 @@ fn rxParseClass(t: RxAst) -> i64 {
         var lo = 0
         if (c == 92) {                       // '\'
             t.meta[RXM_POS] = t.meta[RXM_POS] + 1
+            var kind = rxPeek(t)
+            if (rxIsSetEscape(kind)) {
+                t.meta[RXM_POS] = t.meta[RXM_POS] + 1
+                rxPushSet(ref ranges, kind)
+                continue
+            }
+            if (kind == 112 || kind == 80) { // \p \P
+                t.meta[RXM_POS] = t.meta[RXM_POS] + 1
+                var prop = rxParseProperty(t)
+                if (prop < 0) { return -1 }
+                props.push(prop)
+                if (kind == 80) { props.push(1) } else { props.push(0) }
+                continue
+            }
             lo = rxClassEscape(t)
             if (rxErr(t) != 0) { return -1 }
         } else {
@@ -340,6 +435,11 @@ fn rxParseClass(t: RxAst) -> i64 {
             var c2 = rxPeek(t)
             if (c2 == 92) {
                 t.meta[RXM_POS] = t.meta[RXM_POS] + 1
+                var kind = rxPeek(t)
+                if (rxIsSetEscape(kind) || kind == 112 || kind == 80) {
+                    return rxFail(t, RXE_BAD_CLASS, t.meta[RXM_POS],
+                                  "a character range cannot end in a character set")
+                }
                 hi = rxClassEscape(t)
                 if (rxErr(t) != 0) { return -1 }
             } else {
@@ -350,14 +450,38 @@ fn rxParseClass(t: RxAst) -> i64 {
                               "character class range is out of order")
             }
         }
-        ranges.push(lo)
-        ranges.push(hi)
+        rxPushChars(t, ref ranges, lo, hi)
     }
-    if (len(ranges) == 0) {
-        return rxFail(t, RXE_BAD_CLASS, startPos, "empty character class")
+    if (len(props) == 0) { return rxNode(t, AN_CLASS, 0, 0, rxAddClass(t, ranges, neg), 0) }
+    if (neg == 0) {
+        // Any member may match, and each consumes the same scalar.
+        var node = -1
+        if (len(ranges) > 0) { node = rxNode(t, AN_CLASS, 0, 0, rxAddClass(t, ranges, 0), 0) }
+        var i = 0
+        while (i < len(props)) {
+            var member = rxPropertyNode(t, props[i], props[i + 1])
+            if (node < 0) { node = member }
+            else { node = rxNode(t, AN_ALT, node, member, 0, 0) }
+            i = i + 2
+        }
+        return node
     }
-    var idx = rxAddClass(t, ranges, neg)
-    return rxNode(t, AN_CLASS, 0, 0, idx, 0)
+    // No member may match: one scalar must fail all of them at once.
+    var list = len(t.uniTests) / UNI_STRIDE
+    var outside = rxNormalize(ranges)
+    var r = 0
+    while (r < len(outside)) {
+        rxAddTest(t, -1, outside[r], outside[r + 1], 1)
+        r = r + 2
+    }
+    var q = 0
+    while (q < len(props)) {
+        var more = 1
+        if (q + 2 == len(props)) { more = 0 }
+        rxAddTest(t, props[q], 1 - props[q + 1], 0, more)
+        q = q + 2
+    }
+    return rxNode(t, AN_UNICODE, list, 0, 0, 0)
 }
 
 // ---------- escapes outside a class ----------
@@ -367,40 +491,22 @@ fn rxParseEscape(t: RxAst) -> i64 {
         return rxFail(t, RXE_TRAILING_BACKSLASH, t.meta[RXM_POS], "trailing backslash")
     }
 
-    if (c == 100 || c == 68 || c == 119 || c == 87 || c == 115 || c == 83) {
-        var ci = rxPredefClass(t, c)
-        return rxNode(t, AN_CLASS, 0, 0, ci, 0)
+    if (rxIsSetEscape(c)) {
+        var ranges: Array<i64> = []
+        rxPushSet(ref ranges, c)
+        return rxNode(t, AN_CLASS, 0, 0, rxAddClass(t, ranges, 0), 0)
     }
     if (c == 98) { return rxNode(t, AN_EMPTY_WIDTH, EW_WORD_BOUNDARY, 0, 0, 0) }
     if (c == 66) { return rxNode(t, AN_EMPTY_WIDTH, EW_NOT_WORD_BOUND, 0, 0, 0) }
     if (c == 65) { return rxNode(t, AN_EMPTY_WIDTH, EW_BEGIN_TEXT, 0, 0, 0) }
     if (c == 122) { return rxNode(t, AN_EMPTY_WIDTH, EW_END_TEXT, 0, 0, 0) }
 
-    // \p{Name} / \P{Name} — only outside a character class (mine 11)
-    if (c == 112 || c == 80) {
+    if (c == 112 || c == 80) {               // \p{Name} \P{Name}
+        var prop = rxParseProperty(t)
+        if (prop < 0) { return -1 }
         var negated = 0
         if (c == 80) { negated = 1 }
-        if (!rxEat(t, 123)) {                // '{'
-            return rxFail(t, RXE_BAD_ESCAPE, t.meta[RXM_POS], "\\p must be followed by {Name}")
-        }
-        var nameStart = t.meta[RXM_POS]
-        while (rxPeek(t) >= 0 && rxPeek(t) != 125) {
-            t.meta[RXM_POS] = t.meta[RXM_POS] + 1
-        }
-        if (rxPeek(t) != 125) {
-            return rxFail(t, RXE_BAD_ESCAPE, nameStart, "unterminated \\p{...}")
-        }
-        var name = rxSlice(t, nameStart, t.meta[RXM_POS])
-        t.meta[RXM_POS] = t.meta[RXM_POS] + 1
-        var propId = __unicodePropId(name)
-        if (propId < 0) {
-            return rxFail(t, RXE_BAD_ESCAPE, nameStart, "unknown unicode property '" + name + "'")
-        }
-        var uidx = len(t.uniRanges) / 3
-        t.uniRanges.push(propId)
-        t.uniRanges.push(negated)
-        t.uniRanges.push(0)
-        return rxNode(t, AN_UNICODE, uidx, 0, 0, 0)
+        return rxPropertyNode(t, prop, negated)
     }
 
     if (c == 110) { return rxNode(t, AN_LITERAL, 10, 0, 0, 0) }
@@ -417,7 +523,7 @@ fn rxParseEscape(t: RxAst) -> i64 {
                           "invalid \\xNN escape: two hex digits required")
         }
         t.meta[RXM_POS] = t.meta[RXM_POS] + 2
-        return rxNode(t, AN_LITERAL, h1 * 16 + h2, 0, 0, 0)
+        return rxLiteral(t, h1 * 16 + h2)
     }
     // Mine 14: \u stays unsupported. The C file header claimed support; the
     // claim was false and it went away with the file.
@@ -429,12 +535,13 @@ fn rxParseEscape(t: RxAst) -> i64 {
     if (c >= 49 && c <= 57) {
         return rxFail(t, RXE_UNSUPPORTED, t.meta[RXM_POS] - 1, "backreferences are not supported")
     }
-    return rxNode(t, AN_LITERAL, rxScalar(t, c), 0, 0, 0)
+    return rxLiteral(t, rxScalar(t, c))
 }
 
 // ---------- group: ( ... ) ----------
 fn rxParseGroup(t: RxAst, depth: i64) -> i64 {
     var openPos = t.meta[RXM_POS] - 1
+    var outerFlags = t.meta[RXM_FLAGS]
     var capIndex = -1
     if (rxEat(t, 63)) {                       // '?'
         var k = rxPeek(t)
@@ -473,8 +580,8 @@ fn rxParseGroup(t: RxAst, depth: i64) -> i64 {
             t.meta[RXM_NGROUPS] = t.meta[RXM_NGROUPS] + 1
             capIndex = t.meta[RXM_NGROUPS]
         } else {
-            // Inline flags (?imsU) — mine 17 (KEPT): never restored, so they
-            // affect everything that follows, exactly as in C.
+            // Inline flags (?imsU) hold from here to the end of the group that
+            // contains them, in its later alternatives too.
             var sawFlag = false
             while (true) {
                 var f = rxPeek(t)
@@ -508,6 +615,7 @@ fn rxParseGroup(t: RxAst, depth: i64) -> i64 {
     if (!rxEat(t, 41)) {
         return rxFail(t, RXE_UNMATCHED_PAREN, openPos, "unmatched '('")
     }
+    t.meta[RXM_FLAGS] = outerFlags
     return rxNode(t, AN_GROUP, inner, 0, capIndex, 0)
 }
 
@@ -525,7 +633,7 @@ fn rxParseAtom(t: RxAst, depth: i64) -> i64 {
     }
     if (c == 46) {                            // '.'
         t.meta[RXM_POS] = t.meta[RXM_POS] + 1
-        return rxNode(t, AN_ANY, 0, 0, 0, 0)
+        return rxNode(t, AN_ANY, t.meta[RXM_FLAGS] & RX_F_DOTALL, 0, 0, 0)
     }
     if (c == 94) {                            // '^'
         t.meta[RXM_POS] = t.meta[RXM_POS] + 1
@@ -552,10 +660,20 @@ fn rxParseAtom(t: RxAst, depth: i64) -> i64 {
         return rxFail(t, RXE_BAD_REPEAT, t.meta[RXM_POS], "quantifier has nothing to repeat")
     }
     t.meta[RXM_POS] = t.meta[RXM_POS] + 1
-    return rxNode(t, AN_LITERAL, rxScalar(t, c), 0, 0, 0)
+    return rxLiteral(t, rxScalar(t, c))
 }
 
 // ---------- quantifier ----------
+// A count past the program limit stays just past it, so the compiler refuses it.
+fn rxRepeatCount(t: RxAst) -> i64 {
+    var n = 0
+    while (rxIsDigitByte(rxPeek(t))) {
+        n = n * 10 + (rxAdvance(t) - 48)
+        if (n > RX_MAX_INSTS) { n = RX_MAX_INSTS + 1 }
+    }
+    return n
+}
+
 fn rxParseRepeat(t: RxAst, depth: i64) -> i64 {
     var atom = rxParseAtom(t, depth)
     if (rxErr(t) != 0) { return -1 }
@@ -583,13 +701,11 @@ fn rxParseRepeat(t: RxAst, depth: i64) -> i64 {
                 t.meta[RXM_POS] = save
                 break
             }
-            var lo = 0
-            while (rxIsDigitByte(rxPeek(t))) { lo = lo * 10 + (rxAdvance(t) - 48) }
+            var lo = rxRepeatCount(t)
             var hi = lo
             if (rxEat(t, 44)) {                                        // ','
                 if (rxIsDigitByte(rxPeek(t))) {
-                    hi = 0
-                    while (rxIsDigitByte(rxPeek(t))) { hi = hi * 10 + (rxAdvance(t) - 48) }
+                    hi = rxRepeatCount(t)
                 } else {
                     hi = -1
                 }
@@ -606,11 +722,9 @@ fn rxParseRepeat(t: RxAst, depth: i64) -> i64 {
         } else {
             break
         }
+        // (?U) swaps the meaning of a quantifier with and without '?'.
         var lazy = 0
-        if (rxEat(t, 63)) {
-            lazy = 1
-            t.meta[RXM_LAZY] = 1
-        }
+        if (rxEat(t, 63) != ((t.meta[RXM_FLAGS] & RX_F_UNGREEDY) != 0)) { lazy = 1 }
         atom = rxNode(t, AN_REPEAT, atom, lazy, minR, maxR)
     }
     return atom
@@ -659,11 +773,6 @@ fn rxParse(pattern: string, flags: i64) -> RxAst {
         rxFail(t, RXE_UNMATCHED_PAREN, t.meta[RXM_POS], "unmatched ')'")
     }
     t.meta[RXM_ROOT] = root
-    // Mine 2 (KEPT): one lazy quantifier flips the whole program to UNGREEDY.
-    // It is a global switch, not a per-quantifier one (compile.c:660-662).
-    if (t.meta[RXM_LAZY] == 1) {
-        t.meta[RXM_FLAGS] = t.meta[RXM_FLAGS] | RX_F_UNGREEDY
-    }
     return t
 }
 
@@ -703,7 +812,7 @@ fn rxAstDump(t: RxAst, n: i64) -> string {
     if (op == AN_GROUP) { return "G${t.c[n]}(" + rxAstDump(t, t.a[n]) + ")" }
     if (op == AN_EMPTY_WIDTH) { return "EW(${t.a[n]})" }
     if (op == AN_UNICODE) {
-        return "UNI(${t.uniRanges[t.a[n] * 3]},${t.uniRanges[t.a[n] * 3 + 1]})"
+        return "UNI(${t.uniTests[t.a[n] * UNI_STRIDE]},${t.uniTests[t.a[n] * UNI_STRIDE + 1]})"
     }
     return "?"
 }
@@ -714,16 +823,15 @@ fn rxAstDump(t: RxAst, n: i64) -> string {
 // ============================================================================
 
 const PH_MAGIC: i64 = 0
-const PH_FLAGS: i64 = 1
-const PH_START: i64 = 2
-const PH_NINST: i64 = 3
-const PH_NCAPS: i64 = 4
-const PH_NGROUPS: i64 = 5
-const PH_INST_BASE: i64 = 6
-const PH_UNI_BASE: i64 = 7
-const PH_UNI_COUNT: i64 = 8
-const PH_TRAITS: i64 = 9
-const PH_ANCHORED: i64 = 10
+const PH_START: i64 = 1
+const PH_NINST: i64 = 2
+const PH_NCAPS: i64 = 3
+const PH_NGROUPS: i64 = 4
+const PH_INST_BASE: i64 = 5
+const PH_UNI_BASE: i64 = 6
+const PH_UNI_COUNT: i64 = 7
+const PH_TRAITS: i64 = 8
+const PH_ANCHORED: i64 = 9
 const PH_HEADER_LEN: i64 = 16
 const PH_MAGIC_VALUE: i64 = 1481920049
 
@@ -757,7 +865,7 @@ const TR_HAS_ANY_SCALAR: i64 = 2
 const TR_HAS_UNICODE: i64 = 4
 const TR_HAS_CAPTURE: i64 = 8
 
-const UNI_STRIDE: i64 = 3
+const UNI_STRIDE: i64 = 4          // property or -1, negated or lo, hi, more
 
 // Mine 19 (FIXED): the C side advertised 10000 but alloc_inst's doubling check
 // topped out at 8192 (compile.c:37-39). One number, one answer.
@@ -789,41 +897,22 @@ fn rxEmit(c: RxC, op: i64, out: i64, out1: i64, arg: i64) -> i64 {
     return len(c.inst) / INST_STRIDE - 1
 }
 
-fn rxSetOut(c: RxC, idx: i64, out: i64, out1: i64) {
-    c.inst[idx * INST_STRIDE + IN_OUT] = out
-    c.inst[idx * INST_STRIDE + IN_OUT1] = out1
+// Greedy and lazy differ only in which way of a quantifier's branch comes first.
+fn rxSetBranches(c: RxC, idx: i64, body: i64, next: i64, lazy: i64) {
+    var first = body
+    var second = next
+    if (lazy == 1) {
+        first = next
+        second = body
+    }
+    c.inst[idx * INST_STRIDE + IN_OUT] = first
+    c.inst[idx * INST_STRIDE + IN_OUT1] = second
 }
 
 // Emit one byte-range test that jumps to `next` on success.
 fn rxEmitRange(c: RxC, lo: i64, hi: i64, next: i64) -> i64 {
     if (lo == hi) { return rxEmit(c, OP_BYTE, next, -1, lo) }
     return rxEmit(c, OP_BYTE_RANGE, next, -1, lo | (hi << 16))
-}
-
-// IGNORECASE expansion, ASCII a-zA-Z only, exactly as compile.c:409-410.
-// The C side wrote into a fixed expanded_ranges[128] and silently truncated
-// past 128 ranges; an Array<i64> has no such ceiling, so that truncation is
-// gone. IGNORECASE never applies to \p{} (compile.c:410).
-fn rxExpandCase(ranges: ref Array<i64>, lo: i64, hi: i64) {
-    ranges.push(lo)
-    ranges.push(hi)
-    // lowercase span -> add the uppercase counterpart
-    var l1 = lo
-    var h1 = hi
-    if (l1 < 97) { l1 = 97 }
-    if (h1 > 122) { h1 = 122 }
-    if (l1 <= h1) {
-        ranges.push(l1 - 32)
-        ranges.push(h1 - 32)
-    }
-    var l2 = lo
-    var h2 = hi
-    if (l2 < 65) { l2 = 65 }
-    if (h2 > 90) { h2 = 90 }
-    if (l2 <= h2) {
-        ranges.push(l2 + 32)
-        ranges.push(h2 + 32)
-    }
 }
 
 // Sort the ranges and join the ones that overlap or touch, so that every
@@ -1006,18 +1095,12 @@ fn rxCompUni(c: RxC, uniIdx: i64, next: i64) -> i64 {
 }
 
 // Compile a character class into an ALT chain, one branch per scalar range.
-fn rxCompClass(t: RxAst, c: RxC, ci: i64, flags: i64, next: i64) -> i64 {
+fn rxCompClass(t: RxAst, c: RxC, ci: i64, next: i64) -> i64 {
     var raw: Array<i64> = Array<i64>()
     var k = 0
     while (k < t.clsLen[ci]) {
-        var lo = t.clsRanges[(t.clsStart[ci] + k) * 2]
-        var hi = t.clsRanges[(t.clsStart[ci] + k) * 2 + 1]
-        if ((flags & RX_F_IGNORECASE) != 0) {
-            rxExpandCase(ref raw, lo, hi)
-        } else {
-            raw.push(lo)
-            raw.push(hi)
-        }
+        raw.push(t.clsRanges[(t.clsStart[ci] + k) * 2])
+        raw.push(t.clsRanges[(t.clsStart[ci] + k) * 2 + 1])
         k = k + 1
     }
     var eff = rxNormalize(raw)
@@ -1035,60 +1118,59 @@ fn rxCompClass(t: RxAst, c: RxC, ci: i64, flags: i64, next: i64) -> i64 {
     return chain
 }
 
+// Can the node match without consuming anything?
+fn rxNullable(t: RxAst, node: i64) -> bool {
+    if (node < 0) { return true }
+    var op = t.op[node]
+    if (op == AN_EMPTY || op == AN_EMPTY_WIDTH) { return true }
+    if (op == AN_CONCAT) { return rxNullable(t, t.a[node]) && rxNullable(t, t.b[node]) }
+    if (op == AN_ALT) { return rxNullable(t, t.a[node]) || rxNullable(t, t.b[node]) }
+    if (op == AN_GROUP) { return rxNullable(t, t.a[node]) }
+    if (op == AN_REPEAT) { return t.c[node] == 0 || rxNullable(t, t.a[node]) }
+    return false
+}
+
 // Compile `node` so that success continues at instruction `next`.
 // Returns the entry instruction index.
-fn rxComp(t: RxAst, c: RxC, node: i64, flags: i64, next: i64) -> i64 {
+fn rxComp(t: RxAst, c: RxC, node: i64, next: i64) -> i64 {
     if (c.st[0] != 0) { return next }
     if (node < 0) { return next }
     var op = t.op[node]
 
     if (op == AN_EMPTY) { return next }
 
-    if (op == AN_LITERAL) {
-        var ch = t.a[node]
-        if ((flags & RX_F_IGNORECASE) != 0) {
-            var other = -1
-            if (ch >= 97 && ch <= 122) { other = ch - 32 }
-            if (ch >= 65 && ch <= 90) { other = ch + 32 }
-            if (other >= 0) {
-                var i2 = rxEmit(c, OP_BYTE, next, -1, other)
-                var i1 = rxEmit(c, OP_BYTE, next, -1, ch)
-                return rxEmit(c, OP_ALT, i1, i2, 0)
-            }
-        }
-        return rxCompScalars(c, ch, ch, next)
-    }
+    if (op == AN_LITERAL) { return rxCompScalars(c, t.a[node], t.a[node], next) }
 
     if (op == AN_ANY) {
         // Design §2.3: `.` matches one whole UTF-8 scalar. The C side answered
         // this differently in the NFA and in the DFA/fast paths; here the
         // whole-scalar answer is the only one, and it is expressed in the
         // program so each executed instruction still consumes one byte.
-        return rxCompAny(c, (flags & RX_F_DOTALL) != 0, next)
+        return rxCompAny(c, t.a[node] != 0, next)
     }
 
-    if (op == AN_CLASS) { return rxCompClass(t, c, t.c[node], flags, next) }
+    if (op == AN_CLASS) { return rxCompClass(t, c, t.c[node], next) }
 
     if (op == AN_UNICODE) { return rxCompUni(c, t.a[node], next) }
 
     if (op == AN_EMPTY_WIDTH) { return rxEmit(c, OP_EMPTY_WIDTH, next, -1, t.a[node]) }
 
     if (op == AN_CONCAT) {
-        var s2 = rxComp(t, c, t.b[node], flags, next)
-        return rxComp(t, c, t.a[node], flags, s2)
+        var s2 = rxComp(t, c, t.b[node], next)
+        return rxComp(t, c, t.a[node], s2)
     }
 
     if (op == AN_ALT) {
-        var l = rxComp(t, c, t.a[node], flags, next)
-        var r = rxComp(t, c, t.b[node], flags, next)
+        var l = rxComp(t, c, t.a[node], next)
+        var r = rxComp(t, c, t.b[node], next)
         return rxEmit(c, OP_ALT, l, r, 0)
     }
 
     if (op == AN_GROUP) {
         var cap = t.c[node]
-        if (cap < 0) { return rxComp(t, c, t.a[node], flags, next) }
+        if (cap < 0) { return rxComp(t, c, t.a[node], next) }
         var close = rxEmit(c, OP_CAPTURE, next, -1, cap * 2 + 1)
-        var inner = rxComp(t, c, t.a[node], flags, close)
+        var inner = rxComp(t, c, t.a[node], close)
         return rxEmit(c, OP_CAPTURE, inner, -1, cap * 2)
     }
 
@@ -1099,24 +1181,30 @@ fn rxComp(t: RxAst, c: RxC, node: i64, flags: i64, next: i64) -> i64 {
         var maxR = t.d[node]
         var cur = next
         if (maxR < 0) {
-            // unbounded tail: a self loop.
-            // Greedy vs lazy is only the order of the ALT's two branches
-            // (compile.c:709/745).
+            // The body also serves as the last mandatory round. After an empty
+            // round the loop offers its exit next, because the body was already
+            // visited at this position. A loop that may be skipped therefore
+            // needs an entry of its own when its body can match nothing.
             var loop = rxEmit(c, OP_ALT, -1, -1, 0)
-            var body = rxComp(t, c, child, flags, loop)
+            var body = rxComp(t, c, child, loop)
             if (c.st[0] != 0) { return next }
-            if (lazy == 1) { rxSetOut(c, loop, next, body) }
-            else { rxSetOut(c, loop, body, next) }
+            rxSetBranches(c, loop, body, next, lazy)
             cur = loop
+            if (minR > 0) {
+                cur = body
+                minR = minR - 1
+            } else if (rxNullable(t, child)) {
+                cur = rxEmit(c, OP_ALT, -1, -1, 0)
+                rxSetBranches(c, cur, body, next, lazy)
+            }
         } else {
             var opt = maxR - minR
             var o = 0
             while (o < opt) {
                 var altIdx = rxEmit(c, OP_ALT, -1, -1, 0)
-                var b2 = rxComp(t, c, child, flags, cur)
+                var b2 = rxComp(t, c, child, cur)
                 if (c.st[0] != 0) { return next }
-                if (lazy == 1) { rxSetOut(c, altIdx, next, b2) }
-                else { rxSetOut(c, altIdx, b2, next) }
+                rxSetBranches(c, altIdx, b2, next, lazy)
                 cur = altIdx
                 o = o + 1
             }
@@ -1124,8 +1212,10 @@ fn rxComp(t: RxAst, c: RxC, node: i64, flags: i64, next: i64) -> i64 {
         // the mandatory `min` copies, expanded at compile time (compile.c:653-796)
         var m = 0
         while (m < minR) {
-            cur = rxComp(t, c, child, flags, cur)
+            var after = cur
+            cur = rxComp(t, c, child, after)
             if (c.st[0] != 0) { return next }
+            if (cur == after) { break }        // more copies of nothing are nothing
             m = m + 1
         }
         return cur
@@ -1152,16 +1242,15 @@ fn rxCompile(t: RxAst) -> Array<i64> {
     if (rxErr(t) != 0) { return empty }
 
     var c = rxNewC()
-    var flags = rxFlags(t)
     var matchIdx = rxEmit(c, OP_MATCH, -1, -1, 0)
     var cap1 = rxEmit(c, OP_CAPTURE, matchIdx, -1, 1)
-    var body = rxComp(t, c, rxRoot(t), flags, cap1)
+    var body = rxComp(t, c, rxRoot(t), cap1)
     var start = rxEmit(c, OP_CAPTURE, body, -1, 0)
     if (c.st[0] != 0) { return empty }
 
     var ninst = len(c.inst) / INST_STRIDE
     var ngroups = rxNgroups(t)
-    var uniCount = len(t.uniRanges) / UNI_STRIDE
+    var uniCount = len(t.uniTests) / UNI_STRIDE
 
     var traits = 0
     var i = 0
@@ -1183,7 +1272,6 @@ fn rxCompile(t: RxAst) -> Array<i64> {
         h = h + 1
     }
     prog[PH_MAGIC] = PH_MAGIC_VALUE
-    prog[PH_FLAGS] = flags
     prog[PH_START] = start
     prog[PH_NINST] = ninst
     prog[PH_NCAPS] = 2 * (ngroups + 1)
@@ -1200,8 +1288,8 @@ fn rxCompile(t: RxAst) -> Array<i64> {
         k = k + 1
     }
     var u = 0
-    while (u < len(t.uniRanges)) {
-        prog.push(t.uniRanges[u])
+    while (u < len(t.uniTests)) {
+        prog.push(t.uniTests[u])
         u = u + 1
     }
     return prog
@@ -1227,7 +1315,7 @@ fn rxOpName(op: i64) -> string {
 fn rxDisasm(prog: Array<i64>) -> string {
     if (len(prog) == 0) { return "<empty program>" }
     var s = "start=${prog[PH_START]} ninst=${prog[PH_NINST]} ncaps=${prog[PH_NCAPS]}"
-    s = s + " flags=${prog[PH_FLAGS]} traits=${prog[PH_TRAITS]} anchored=${prog[PH_ANCHORED]}\n"
+    s = s + " traits=${prog[PH_TRAITS]} anchored=${prog[PH_ANCHORED]}\n"
     var base = prog[PH_INST_BASE]
     var i = 0
     while (i < prog[PH_NINST]) {
@@ -1252,7 +1340,10 @@ fn rxDisasm(prog: Array<i64>) -> string {
 // ============================================================================
 // Segment 3: execution engine. Replaces xregex_nfa.c AND xregex_dfa.c.
 //
-// Thompson NFA simulation, leftmost-longest (POSIX), no backtracking.
+// Thompson NFA simulation without backtracking. The leftmost match wins. Among
+// the matches that start there the one whose branches come first wins: an
+// alternation prefers its alternatives as written, a greedy quantifier prefers
+// another round and a lazy one prefers to stop.
 //
 // The DFA is not ported. In C it was an unsynchronised shared mutable cache
 // hanging off a shared XrRegex (dfa_next_state writes state->next[] and
@@ -1275,26 +1366,21 @@ fn rxIsWordByte(b: i64) -> bool {
     return b == 95
 }
 
-// The single authority for zero-width assertions, shared by every path here,
-// mirroring xr_re_check_empty_width (xregex_nfa.c:185-216).
-// `base` is where the text is considered to start. Mine 3 (KEPT): match_at,
-// count and the iterators shift the text base to the slice start, so ^ \A and
-// \b can become true again at every offset -- find(/^a/, "bba", 2) matches.
-// C did this by moving a pointer; doing it by copying the tail would make every
-// findAll O(n^2), so the base is passed instead.
-fn rxCheckEmptyWidth(text: Array<u8>, base: i64, pos: i64, mask: i64) -> bool {
+// The single authority for zero-width assertions. They look at the whole text,
+// also when a search starts in the middle of it.
+fn rxCheckEmptyWidth(text: Array<u8>, pos: i64, mask: i64) -> bool {
     var n = len(text)
-    if ((mask & EW_BEGIN_TEXT) != 0 && pos != base) { return false }
+    if ((mask & EW_BEGIN_TEXT) != 0 && pos != 0) { return false }
     if ((mask & EW_END_TEXT) != 0 && pos != n) { return false }
     if ((mask & EW_BEGIN_LINE) != 0) {
-        if (pos != base && (text[pos - 1] as i64) != 10) { return false }
+        if (pos != 0 && (text[pos - 1] as i64) != 10) { return false }
     }
     if ((mask & EW_END_LINE) != 0) {
         if (pos != n && (text[pos] as i64) != 10) { return false }
     }
     if ((mask & EW_WORD_BOUNDARY) != 0 || (mask & EW_NOT_WORD_BOUND) != 0) {
         var before = false
-        if (pos > base) { before = rxIsWordByte(text[pos - 1] as i64) }
+        if (pos > 0) { before = rxIsWordByte(text[pos - 1] as i64) }
         var after = false
         if (pos < n) { after = rxIsWordByte(text[pos] as i64) }
         var atB = before != after
@@ -1386,10 +1472,25 @@ fn rxQueue(x: RxX, pc: i64, pos: i64) {
     }
 }
 
+// Does the scalar pass every test in the list that starts at `first`?
+fn rxPassesTests(prog: Array<i64>, first: i64, cp: i64) -> bool {
+    var test = first
+    while (true) {
+        var prop = prog[test]
+        var a = prog[test + 1]
+        if (prop < 0) {
+            if (cp >= a && cp <= prog[test + 2]) { return false }
+        } else if (__unicodeHasProp(cp, prop) != (a == 0)) { return false }
+        if (prog[test + 3] == 0) { break }
+        test = test + UNI_STRIDE
+    }
+    return true
+}
+
 // Walk the preferred branch first. A pending alternative saves its pc on
 // the stack. Captures written above it save the old offset and a negative
 // slot marker, so resuming the alternative restores exactly those writes.
-fn rxAdvanceThread(x: RxX, prog: Array<i64>, text: Array<u8>, startAt: i64,
+fn rxAdvanceThread(x: RxX, prog: Array<i64>, text: Array<u8>, whole: bool,
                    pos: i64, entry: i64, b: i64) -> bool {
     var pc = entry
     var base = prog[PH_INST_BASE]
@@ -1414,11 +1515,11 @@ fn rxAdvanceThread(x: RxX, prog: Array<i64>, text: Array<u8>, startAt: i64,
             pc = prog[inst + IN_OUT]
             continue
         } else if (op == OP_EMPTY_WIDTH) {
-            if (!rxCheckEmptyWidth(text, startAt, pos, prog[inst + IN_ARG])) { break }
+            if (!rxCheckEmptyWidth(text, pos, prog[inst + IN_ARG])) { break }
             pc = prog[inst + IN_OUT]
             continue
         } else if (op == OP_MATCH) {
-            return true
+            return !whole || b < 0
         }
         if (b < 0 || op == OP_FAIL) { break }
         var out = prog[inst + IN_OUT]
@@ -1440,12 +1541,7 @@ fn rxAdvanceThread(x: RxX, prog: Array<i64>, text: Array<u8>, startAt: i64,
             if (dec2 >= 0) {
                 var cp2 = dec2 >> 8
                 var w = dec2 & 255
-                var ub = prog[PH_UNI_BASE]
-                var propId = prog[ub + arg * UNI_STRIDE]
-                var negd = prog[ub + arg * UNI_STRIDE + 1]
-                var has = __unicodeHasProp(cp2, propId)
-                if (negd == 1) { has = !has }
-                if (has) {
+                if (rxPassesTests(prog, prog[PH_UNI_BASE] + arg * UNI_STRIDE, cp2)) {
                     accepts = true
                     if (w > 1) { out = prog[inst + IN_OUT1] + (w - 2) }
                 }
@@ -1460,14 +1556,14 @@ fn rxAdvanceThread(x: RxX, prog: Array<i64>, text: Array<u8>, startAt: i64,
 // Visit each instruction once per byte position, in branch priority order.
 // Test consuming instructions during the same walk and queue only successors
 // that can actually advance. The final position still admits empty matches.
-fn rxSearch(prog: Array<i64>, text: Array<u8>, at: i64, anchored: bool,
+// With `whole`, a match must start at `at` and end with the text.
+fn rxSearch(prog: Array<i64>, text: Array<u8>, at: i64, whole: bool,
             caps: ref Array<i64>) -> bool {
     if (len(prog) == 0) { return false }
     var base = prog[PH_INST_BASE]
     var ninst = prog[PH_NINST]
     var ncaps = prog[PH_NCAPS]
     var start = prog[PH_START]
-    var ungreedy = (prog[PH_FLAGS] & RX_F_UNGREEDY) != 0
     var n = len(text)
     var startAt = at
     if (startAt < 0) { startAt = 0 }
@@ -1508,8 +1604,9 @@ fn rxSearch(prog: Array<i64>, text: Array<u8>, at: i64, anchored: bool,
         // The end sentinel permits assertions and matches but consumes no byte.
         var b = -1
         if (pos < n) { b = text[pos] as i64 }
-        if (!matched && (!anchored || pos == startAt)) {
-            if (b >= low && b <= high) { x.clist.push(start) }
+        if (!matched && (!whole || pos == startAt)) {
+            // A match never starts inside the encoding of a scalar.
+            if (b >= low && b <= high && (b < 128 || b > 191)) { x.clist.push(start) }
             else if (len(x.clist) == 0) {
                 pos = pos + 1
                 continue
@@ -1539,16 +1636,15 @@ fn rxSearch(prog: Array<i64>, text: Array<u8>, at: i64, anchored: bool,
                 }
                 k = k + 1
             }
-            if (rxAdvanceThread(x, prog, text, startAt, pos, pc, b)) {
-                // Prefer the leftmost start, then the longest match at that start.
-                if (!matched || x.saved[0] < x.best[0] || (x.saved[0] == x.best[0] && x.saved[1] > x.best[1])) {
-                    x.best = x.saved
-                }
+            if (rxAdvanceThread(x, prog, text, whole, pos, pc, b)) {
+                // The branches still waiting come after this one and lose to it.
+                // Those already queued come before it and may replace it.
+                x.best = x.saved
                 matched = true
-                if (ungreedy) { break }
+                x.stack.clear()
+                break
             }
         }
-        if (matched && ungreedy) { break }
         var list = x.clist
         x.clist = x.nlist
         x.nlist = list
@@ -1598,8 +1694,6 @@ fn rxTest(prog: Array<i64>, s: string) -> bool {
     return rxSearch(prog, text, 0, false, ref caps)
 }
 
-// Each round treats the position after the previous match as a fresh text base,
-// so assertion context resets, exactly as the C count loop did.
 fn rxCount(prog: Array<i64>, s: string) -> i64 {
     if (len(prog) == 0) { return 0 }
     var text = s.copyBytes()
@@ -1617,22 +1711,6 @@ fn rxCount(prog: Array<i64>, s: string) -> i64 {
         }
     }
     return total
-}
-
-fn rxFindAt(prog: Array<i64>, s: string, offset: i64, caps: ref Array<i64>) -> bool {
-    if (len(prog) == 0) { return false }
-    var text = s.copyBytes()
-    if (offset < 0 || offset > len(text)) { return false }
-    return rxSearch(prog, text, offset, false, ref caps)
-}
-
-// Anchored, and the match must cover the whole text. Because the engine is
-// leftmost-LONGEST, a|ab full-matches "ab".
-fn rxFullMatch(prog: Array<i64>, s: string, caps: ref Array<i64>) -> bool {
-    if (len(prog) == 0) { return false }
-    var text = s.copyBytes()
-    if (!rxSearch(prog, text, 0, true, ref caps)) { return false }
-    return caps[0] == 0 && caps[1] == len(text)
 }
 
 // Mine 5 (FIXED): the C slow path produced an empty match twice, so
@@ -1963,8 +2041,8 @@ fn rxMakeMatch(text: Array<u8>, caps: Array<i64>, ncaps: i64) -> RegexMatch {
     return RegexMatch(caps[0], caps[1], rxBytesToStr(text, caps[0], caps[1]), g)
 }
 
-// Mine 3 (KEPT): offset shifts the text base, so ^ \A and \b can hold again at
-// the offset. Returned offsets stay relative to the original text.
+// Search from the byte position `offset`. Assertions still see the text before
+// it: `^` holds only at the start of the text, or of a line with the m flag.
 export fn find(pattern: Regex, s: string, offset: i64 = 0) -> RegexMatch? {
     var prog = rxProgOf(pattern)
     if (!rxProgValid(prog)) { return null }

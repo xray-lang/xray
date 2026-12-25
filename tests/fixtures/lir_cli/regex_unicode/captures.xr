@@ -4,11 +4,11 @@ import regex
 var fallback = regex.find(regex.compile("((a)(b)x|a(b))"), "ab")!
 print("[${fallback.groups[1]}][${fallback.groups[2]}][${fallback.groups[3]}][${fallback.groups[4]}]")
 
-// Ties retain branch priority. A longer match at the same start replaces it.
+// The branch written first wins, also when a later one is longer.
 var tie = regex.fullFind(regex.compile("(a)|(a)"), "a")!
 print("[${tie.groups[1]}][${tie.groups[2]}]")
-var longer = regex.find(regex.compile("(a)|(ab)"), "ab")!
-print("[${longer.groups[1]}][${longer.groups[2]}]")
+var first = regex.find(regex.compile("(a)|(ab)"), "ab")!
+print("[${first.groups[1]}][${first.groups[2]}]")
 
 // Later failed extensions cannot overwrite a previously selected capture.
 var saved = regex.find(regex.compile("((a)b)+"), "aba")!

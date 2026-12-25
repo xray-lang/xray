@@ -1,0 +1,98 @@
+import regex
+import { RegexError } from regex
+
+fn show(pattern: string, text: string, flags: string = "") {
+    const re = try! regex.compile(pattern, flags)
+    var line = pattern + ":"
+    for (m in regex.findAll(re, text)) { line += " ${m.start}[" + m.text + "]" }
+    print(line)
+}
+
+fn whole(pattern: string, text: string) {
+    const m = regex.fullFind(try! regex.compile(pattern), text)
+    print("whole " + pattern + ": ${m != null}")
+}
+
+fn refused(pattern: string) {
+    try {
+        const re = regex.compile(pattern)
+        print("accepted " + re.pattern)
+    } catch (e: RegexError) {
+        match (e) {
+            RegexError.InvalidPattern { message, position } => { print("${position}: " + message) },
+        }
+    }
+}
+
+// The alternative written first wins, also when a later one is longer.
+show("a|ab", "ab")
+show("ab|a", "ab")
+show("a|ab|b+?", "abb")
+show("(a|ab)(c|bcd)", "abcd")
+show("(a|ab)*c", "abac")
+show("a|ab$", "ab")
+show("|a", "a")
+
+// A lazy quantifier asks only itself for the fewest rounds.
+show("a+|b+?", "aaabb")
+show("a+?b*", "aabbb")
+show("a+?b+", "aabbb")
+show("<.+?>[0-9]*", "<a>12<b>")
+show("a{2,4}?", "aaaaa")
+show("x*?", "ab")
+show("(.*?)*[ab]?", "ab")
+show("(?U)a+", "aa")
+show("(?U)a+?", "aa")
+show("((?U)a+)b*", "aabb")
+whole("a+?", "aaa")
+whole("a|ab", "ab")
+whole("a??", "ab")
+
+// Assertions look at the whole text, also after the first match.
+show("^a", "aaa")
+show("\\ba", "aaa a")
+show("\\Ba", "aaa")
+show("\\B", "a中")
+show("(?m)^", "a\n\nb")
+print(regex.replaceAll(regex.compile("^a|b"), "aab", "-"))
+print(regex.replaceAll(regex.compile("\\B"), "a中é", "-"))
+print(regex.count(regex.compile("^"), "aaa"))
+print(regex.find(regex.compile("\\bcat"), "concat", 3) == null)
+
+// Inline flags hold from where they stand to the end of their group.
+show("((?i)a)b", "AB Ab ab")
+show("a(?i)b", "AB aB ab")
+show("(?i)a|b", "AB")
+show("((?i)a|b)c", "Bc BC")
+show("((?s).)x.", "\nx\nyx1")
+show("((?m)^b)|^c", "a\nb\nc")
+show("((?m)a$)|b$", "a\nb\n")
+
+// Predefined and Unicode sets keep their meaning inside brackets.
+show("[\\d_]+", "a12_d")
+show("[\\w-]+", "+ab-1_")
+show("[^\\s,]+", "a b,c")
+show("[\\D]+", "12é中34")
+show("[^\\W1]+", "ab1é_c")
+show("[\\d-x]+", "a-5x")
+show("[a\\p{Han}]+", "xa中b文")
+show("[^\\p{Han}a-c]+", "中abxéc🙂文")
+show("[^\\P{Han}中]+", "a中文字")
+show("[\\P{Han}中]+", "a中文字")
+refused("[a-\\d]")
+refused("[\\p{Nothing}]")
+
+// Letters match every form that differs only in case.
+show("é", "éÉ", "i")
+show("[а-я]+", "ПРИВЕТ привет", "i")
+show("[^é]+", "aÉbé", "i")
+show("[ā-ą]+", "ĀāĂăĄąĆ", "i")
+show("σ+", "Σσς", "i")
+show("k+s", "\u{212A}kK\u{17F}", "i")
+show("ß|ǆ", "ẞßǅ", "i")
+show("i+", "Iiİı", "i")
+show("\\w+", "k\u{212A}", "i")
+
+// A repeat count that no pattern can hold is refused, not wrapped around.
+refused("a{18446744073709551617}")
+print(regex.test(regex.compile("(?:){9999}{9999}{9999}a"), "a"))

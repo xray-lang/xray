@@ -733,7 +733,7 @@
 10_stdlib/1041_imported_instance_field_substitution.xr::field_read_flows_into_an_inferred_binding
 10_stdlib/1041_imported_instance_field_substitution.xr::two_type_parameters_substitute_positionally
 10_stdlib/1101_regex_engine.xr::test_alternation_in_group
-10_stdlib/1101_regex_engine.xr::test_alternation_is_leftmost_longest
+10_stdlib/1101_regex_engine.xr::test_alternation_prefers_first_alternative
 10_stdlib/1101_regex_engine.xr::test_alternation_simple
 10_stdlib/1101_regex_engine.xr::test_alternation_words
 10_stdlib/1101_regex_engine.xr::test_anchor_a_and_z
@@ -746,7 +746,7 @@
 10_stdlib/1101_regex_engine.xr::test_capture_simple
 10_stdlib/1101_regex_engine.xr::test_case_sensitive
 10_stdlib/1101_regex_engine.xr::test_charclass_combined
-10_stdlib/1101_regex_engine.xr::test_charclass_escape_is_literal
+10_stdlib/1101_regex_engine.xr::test_charclass_holds_predefined_sets
 10_stdlib/1101_regex_engine.xr::test_charclass_negated
 10_stdlib/1101_regex_engine.xr::test_charclass_range
 10_stdlib/1101_regex_engine.xr::test_charclass_simple
@@ -777,12 +777,12 @@
 10_stdlib/1101_regex_engine.xr::test_find_all_basic
 10_stdlib/1101_regex_engine.xr::test_find_all_with_limit
 10_stdlib/1101_regex_engine.xr::test_find_at_offset
-10_stdlib/1101_regex_engine.xr::test_find_offset_shifts_text_base
+10_stdlib/1101_regex_engine.xr::test_find_offset_keeps_text_base
 10_stdlib/1101_regex_engine.xr::test_find_position
 10_stdlib/1101_regex_engine.xr::test_find_text_and_group
 10_stdlib/1101_regex_engine.xr::test_full_match_failure
 10_stdlib/1101_regex_engine.xr::test_full_match_success
-10_stdlib/1101_regex_engine.xr::test_full_match_takes_longest_alternative
+10_stdlib/1101_regex_engine.xr::test_full_match_tries_every_alternative
 10_stdlib/1101_regex_engine.xr::test_greedy_plus
 10_stdlib/1101_regex_engine.xr::test_ignorecase_basic
 10_stdlib/1101_regex_engine.xr::test_ignorecase_match_text
