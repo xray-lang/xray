@@ -346,19 +346,22 @@ static void evaluation_origin_rejected(void) {
     XrXirStorageLayout destination = {.value = {24, 8}};
     XrXirStorageLayout before;
     memcpy(&before, &destination, sizeof(before));
-    CHECK(xr_xir_compile_storage_layouts(&closed->context, &types, &request.target, &destination, 1) ==
+    CHECK(xr_xir_compile_storage_layouts(&closed->context, &types, &request.target, &destination, 2) ==
           XR_XIR_BAD_LAYOUT);
     CHECK(memcmp(&destination, &before, sizeof(before)) == 0);
 
+    /* A union is stored as an enum with one variant for each member: a tag
+     * byte, and after it the largest member at the largest alignment. */
     XrXirTypeArena *arena = NULL;
-    CHECK(xr_xir_compile_type_arena_new(&closed->context, &types, &arena) == XR_XIR_VALUE_BAD_ARGUMENT);
-    CHECK(!arena);
-    CHECK(xir_ctfe_type_arena_new(&closed->context, &types, &arena) == XR_XIR_VALUE_OK);
+    CHECK(xr_xir_compile_type_arena_new(&closed->context, &types, &arena) == XR_XIR_VALUE_OK);
     const XrXirTypes *retained = xr_xir_compile_type_arena_types(arena);
     CHECK(retained->count == 1 && retained->nodes[0].kind == XR_XIR_TYPE_DATA_UNION);
     XrXirLayout layout = {0};
-    CHECK(!xr_xir_compile_type_arena_storage(arena, union_type));
-    CHECK(!xr_xir_compile_type_arena_layout(arena, union_type, &layout));
+    const XrXirStorageLayout *stored = xr_xir_compile_type_arena_storage(arena, union_type);
+    CHECK(stored && stored->tag_bytes == 1 && stored->owned_depth == 1);
+    CHECK(xr_xir_compile_type_arena_layout(arena, union_type, &layout) && layout.size == 16 && layout.alignment == 8);
+    CHECK(xr_xir_compile_layout(&closed->context, &types, union_type, &request.target, XR_XIR_LAYOUT_FRAME,
+              &layout) == XR_XIR_BAD_LAYOUT);
     CHECK(xr_xir_compile_type_arena_layout(arena, XR_XIR_I32, &layout) && layout.size == 4);
     xr_xir_compile_type_arena_drop(arena);
 

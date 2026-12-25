@@ -1,0 +1,105 @@
+// A struct, an enum payload and an object keep a union in a field, as they
+// keep any other value, and so does a union whose members are all objects.
+class Named {
+    name: string
+    init(name: string) { this.name = name }
+}
+class Numbered {
+    number: i64
+    init(number: i64) { this.number = number }
+}
+struct Point { x: i64 }
+struct Row {
+    key: string
+    value: i64 | string | Point
+}
+// The alignment of a struct is found from the layout of its fields.
+struct Wide align(64) {
+    row: Row
+    count: i64
+}
+enum Node { Leaf { v: i64 | string }, Many { rows: Array<i64 | string>, last: (i64 | string)? }, Empty }
+struct Box<T> { held: T }
+
+fn text(v: i64 | string | Point) -> string {
+    return match (v) { is string => "[${v}]", is i64 => "${v}", is Point => "p${v.x}" }
+}
+fn node(n: Node) -> string {
+    return match (n) {
+        Node.Leaf { v } => (v is string) ? "leaf ${v}" : "leaf number",
+        Node.Many { rows, last } => "many ${len(rows)} ${last == null}",
+        Node.Empty => "empty",
+    }
+}
+
+class Store {
+    rows: Array<Row>
+    owner: Named | Numbered
+    last: (i64 | string)?
+    byKey: Map<string, i64 | string | Point>
+    show: fn(i64 | string) -> string
+    init(owner: Named) {
+        this.rows = []
+        this.owner = owner
+        this.last = null
+        this.byKey = {}
+        this.show = fn(v: i64 | string) -> string { return (v is string) ? "text ${v}" : "number" }
+    }
+    put(key: string, value: i64 | string | Point) {
+        this.rows.push(Row{ key: key, value: copy value })
+        this.byKey[key] = copy value
+    }
+    keep(value: i64 | string) { this.last = copy value }
+    shown() -> string {
+        const last = this.last
+        if (last == null) { return "none" }
+        return this.show(last)
+    }
+}
+
+fn structs() {
+    var row = Row{ key: "a", value: "one${1}" }
+    const before = copy row
+    row.value = 8
+    print(row.key, text(row.value), text(before.value))
+    row.value = Point{ x: 3 }
+    print(text(row.value))
+    const wide = Wide{ row: Row{ key: "w", value: 5 }, count: 1 }
+    print(text(wide.row.value), wide.count)
+    const word: i64 | string = "held${2}"
+    const box = Box<i64 | string>{ held: copy word }
+    print(box.held is string)
+}
+fn enums() {
+    const nodes: Array<Node> = [Node.Leaf { v: "x${1}" }, Node.Leaf { v: 4 },
+        Node.Many { rows: [1, "two${2}"], last: null }, Node.Empty]
+    for (each in nodes) { print(node(each)) }
+}
+fn objects() {
+    const store = Store(Named("n"))
+    print(store.shown(), store.owner is Named)
+    store.put("a", 1)
+    store.put("b", "two${2}")
+    store.put("c", Point{ x: 3 })
+    store.put("a", "again${1}")
+    for (row in store.rows) { print(row.key, text(row.value)) }
+    for (key, value in store.byKey) { print(key, text(value)) }
+    store.keep("last${1}")
+    print(store.shown())
+    store.keep(6)
+    print(store.shown())
+    store.owner = Numbered(7)
+    const owner = store.owner
+    print(match (owner) { is Named => owner.name, is Numbered => "#${owner.number}" })
+}
+fn tasks() {
+    const worker = go fn(row: Row) -> Row {
+        return Row{ key: "${row.key}!", value: copy row.value }
+    }(Row{ key: "t", value: "sent${1}" })
+    const back = await worker
+    print(back.key, text(back.value))
+}
+structs()
+enums()
+objects()
+tasks()

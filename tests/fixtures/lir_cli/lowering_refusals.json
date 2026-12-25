@@ -49,11 +49,6 @@
     "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_array_cfn.xr",
     "origin": "entry"
   },
-  "test_lir_cli_array_native/reject_nullable_class_union": {
-    "diagnostic": ":19:7: Nullable payload has no inline POD layout is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_class_union.xr",
-    "origin": "entry"
-  },
   "test_lir_cli_array_native/reject_nullable_unit_elements": {
     "diagnostic": ":2:5: an Array element of this type is not supported by LIR lowering yet",
     "entry": "tests/unit/xir/p11_ctfe_reference/fixtures/nullable_unit.xr",
@@ -87,11 +82,6 @@
   "test_lir_cli_buffer_storage/suspension": {
     "diagnostic": ":6:13: Buffer callback may suspend",
     "entry": "tests/fixtures/lir_cli/buffer_scoped/suspension.xr",
-    "origin": "entry"
-  },
-  "test_lir_cli_json_scalar/json_path_other_union_reject": {
-    "diagnostic": ":2:11: ARRAY_NEW is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/lir_cli/json_scalar/json_path_other_union_reject.xr",
     "origin": "entry"
   },
   "test_lir_test_deadline/declared": {
