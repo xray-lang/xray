@@ -1,0 +1,63 @@
+// A name given `ref place` names the same place when `comptime` runs the function.
+struct Cell {
+    count: i64
+    label: string
+}
+struct Row {
+    cells: Array<Cell>
+    size: i64
+}
+
+fn put(place: ref i64, value: i64) { place = value }
+
+fn locals() -> i64 {
+    var n = 1
+    var m = ref n
+    m += 4
+    put(ref m, m * 2)
+    return n
+}
+
+fn elements() -> i64 {
+    var xs = [1, 2, 3]
+    var last = ref xs[2]
+    last = 7
+    last += 1
+    const first = ref xs[0]
+    return first * 100 + xs[2]
+}
+
+fn nested() -> string {
+    var row = Row{cells: [Cell{count: 1, label: "a"}, Cell{count: 2, label: "b"}], size: 2}
+    var cell = ref row.cells[1]
+    cell.count = 5
+    var label = ref cell.label
+    label += "c"
+    row.size = 3
+    return "${row.cells[0].label} ${row.cells[1].label} ${row.cells[1].count} ${row.size}"
+}
+
+fn loops() -> i64 {
+    var xs = [1, 2, 3]
+    for (i in 0..3) {
+        if (i == 1) { continue }
+        var x = ref xs[i]
+        x *= 10
+    }
+    return xs[0] * 10000 + xs[1] * 100 + xs[2]
+}
+
+fn borrowed(row: Row) -> i64 {
+    const cells = ref row.cells
+    return len(cells) + cells[0].count
+}
+
+fn lends() -> i64 {
+    return borrowed(Row{cells: [Cell{count: 4, label: ""}], size: 1})
+}
+
+print(comptime locals(), locals())
+print(comptime elements(), elements())
+print(comptime nested(), nested())
+print(comptime loops(), loops())
+print(comptime lends(), lends())

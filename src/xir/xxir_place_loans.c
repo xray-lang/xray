@@ -41,25 +41,24 @@ static uint32_t settled_value(const XrXirFunction *function, uint32_t value) {
 
 XR_FUNC void xir_function_settle_loans(XrXirFunction *function) {
     XrXirInstruction *instructions = (XrXirInstruction *)function->instructions;
-    uint32_t *operands = (uint32_t *)function->operands;
+    uint32_t *operands = (uint32_t *)function->operands, end = 0;
     for (uint32_t i = 0; i < function->instruction_count; ++i) {
         XrXirInstruction *op = &instructions[i];
-        if (op->op == XR_XIR_BORROW_END) {
-            uint32_t kept = 0;
-            for (uint32_t p = 0; p < op->args[1]; ++p)
-                if (!is_loan(function, operands[op->args[0] + p]))
-                    operands[op->args[0] + kept++] = operands[op->args[0] + p];
-            op->args[1] = kept;
-            if (!kept) op->args[0] = 0;
-        } else if (op->op == XR_XIR_PHI) {
-            continue; /* No place flows through a join. */
-        } else if (xr_xir_op_uses_operand_table(op->op)) {
-            for (uint32_t p = 0; p < op->args[1]; ++p)
-                operands[op->args[0] + p] = settled_value(function, operands[op->args[0] + p]);
+        if (xr_xir_op_uses_operand_table(op->op)) {
+            const uint32_t first = end;
+            for (uint32_t p = 0; p < op->args[1]; ++p) {
+                const uint32_t value = operands[op->args[0] + p];
+                if (op->op == XR_XIR_BORROW_END && is_loan(function, value)) continue;
+                /* No place flows through a join. */
+                operands[end++] = op->op == XR_XIR_PHI ? value : settled_value(function, value);
+            }
+            op->args[1] = end - first;
+            op->args[0] = op->args[1] ? first : 0;
         } else if (op->op != XR_XIR_LOAN_PLACE) {
             for (uint32_t p = 0; p < value_counts[op->op]; ++p) op->args[p] = settled_value(function, op->args[p]);
         }
     }
+    function->operand_count = end;
     for (uint32_t i = 0; i < function->instruction_count; ++i) {
         const XrXirOp op = instructions[i].op;
         const uint32_t value = function->parameter_count + i;
@@ -67,4 +66,10 @@ XR_FUNC void xir_function_settle_loans(XrXirFunction *function) {
             settled_value(function, value) != value)
             instructions[i] = (XrXirInstruction){.op = XR_XIR_CONST_BOOL, .type = XR_XIR_BOOL};
     }
+}
+
+XR_FUNC XrXirOp xir_lowered_op(const XrXirTypes *types, const XrXirInstruction *op) {
+    if (op->op == XR_XIR_PLACE_TAKE) return XR_XIR_PLACE_READ;
+    if (op->op != XR_XIR_COPY && op->op != XR_XIR_VALUE_TAKE) return op->op;
+    return xr_xir_type_is_owned(types, op->type) ? XR_XIR_OWNED_RETAIN : XR_XIR_SCALAR_COPY;
 }

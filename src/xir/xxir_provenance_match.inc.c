@@ -267,10 +267,129 @@ static XrXirStatus provenance_name(const XrXirOrigin *origin,
     return at == to->name_length ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
 }
 
-static XrXirOp provenance_lowered_op(const XrXirTypes *types, XrXirOp source, const XrXirInstruction *output) {
-    if (source == XR_XIR_COPY)
-        return xr_xir_type_is_owned(types, output->type) ? XR_XIR_OWNED_RETAIN : XR_XIR_SCALAR_COPY;
-    return source;
+/* The lowered form has no loans of places, so its source is read without them. */
+static XrXirStatus provenance_settle(ProvenanceMatch *c, XrXirFunction *function) {
+    XrXirStatus status = XR_XIR_OK;
+    const size_t code = (size_t)function->instruction_count * sizeof(*function->instructions);
+    const size_t table = (size_t)function->operand_count * sizeof(*function->operands);
+    XrXirInstruction *instructions = xir_compile_alloc(c->remaining, code, &status);
+    uint32_t *operands = instructions && table ? xir_compile_alloc(c->remaining, table, &status) : NULL;
+    if (status != XR_XIR_OK) { xr_compile_resources_free(instructions); return status; }
+    memcpy(instructions, function->instructions, code);
+    if (table) memcpy(operands, function->operands, table);
+    function->instructions = instructions;
+    function->operands = operands;
+    xir_function_settle_loans(function);
+    return XR_XIR_OK;
+}
+
+static XrXirStatus provenance_function_match(ProvenanceMatch *c, uint32_t f, const XrXirFunction *from) {
+    const XrXirOrigin *origin = &c->origins[f];
+    XrXirProofContext environment = {c->destination, {XR_XIR_CONTEXT_CLOSED,0,0}};
+    for (uint32_t a = 0; a < origin->argument_count; ++a) {
+        XrXirConstraintUse use = {c->source, {XR_XIR_CONTEXT_FUNCTION,origin->function,0},
+            a, origin->arguments, origin->argument_count};
+        bool result = xr_xir_binder_kind(&c->source->generics[origin->function],a) == XR_XIR_BINDER_RESULT_VARIABLE;
+        /* Closed substitutions prove the storage domain. Source callers
+         * already proved visibility; a callee's template scope must not
+         * acquire or reject private concrete declaration access. */
+        uint32_t markers=c->source->generics[origin->function].constraints[a].markers & XR_XIR_CONSTRAINT_ERROR;
+        XrXirStatus status = result && origin->arguments[a] == XR_XIR_UNIT ? XR_XIR_OK :
+            xr_xir_compile_type_constraints(c->remaining, c->destination, f, origin->arguments[a],
+                (XrXirConstraint){.markers=markers});
+        if (status == XR_XIR_OK) status = xr_xir_compile_constraints_prove(c->remaining, &environment, &use);
+        if (status != XR_XIR_OK) return status;
+    }
+    const XrXirFunction *to = &c->destination->functions[f];
+    const uint32_t operand_count = from->operand_count;
+    XrXirStatus error_status=xr_xir_compile_type_substitution_matches_between_scratch(c->remaining,
+        c->source->types,c->destination->types,origin->arguments,origin->argument_count,
+        from->error_type,to->error_type,&c->scratch);
+    if (error_status!=XR_XIR_OK) return error_status;
+    bool is_default=false;
+    XrXirStatus effect_status=provenance_ordinary_default(origin,&is_default);
+    if (effect_status!=XR_XIR_OK) return effect_status;
+    c->diagnostic->function = origin->function;
+    XrXirStatus name_status = provenance_name(origin, from, to, is_default);
+    if (name_status != XR_XIR_OK) return name_status;
+    bool native=c->source->declarations &&
+        c->source->declarations->functions[origin->function].native_callable;
+    bool native_to=c->destination->declarations &&
+        c->destination->declarations->functions[f].native_callable;
+    if (native || native_to) {
+        if (!native || !native_to) return XR_XIR_BAD_STRUCTURE;
+        XrXirStatus status=xir_native_callable_verify(c->source,origin->function);
+        if (status==XR_XIR_OK) status=xir_native_callable_verify(c->destination,f);
+        if (status!=XR_XIR_OK) return status;
+    }
+    bool package_c = c->source->declarations &&
+        (c->source->declarations->functions[origin->function].promises & XR_XIR_FUNCTION_PACKAGE_C);
+    if (from->parameter_count != to->parameter_count || from->instruction_count != to->instruction_count ||
+        from->block_count != to->block_count || operand_count != to->operand_count ||
+        (to->parameter_count && !to->parameters) || (!native && !package_c && (!to->blocks || !to->instructions)) ||
+        (to->operand_count && !to->operands))
+        return XR_XIR_BAD_STRUCTURE;
+    if (c->source->declarations) {
+        const XrXirFunctionIdentity *identity = &c->source->declarations->functions[origin->function];
+        const XrXirFunctionIdentity *actual = &c->destination->declarations->functions[f];
+        if (identity->module != actual->module || (is_default ? identity->exported : 0) != actual->exported ||
+            identity->nominal_owner != actual->nominal_owner || identity->member_access != actual->member_access ||
+            identity->promises != actual->promises || identity->method_kind != actual->method_kind ||
+            identity->test_role != actual->test_role || identity->test_timeout_milliseconds != actual->test_timeout_milliseconds ||
+            identity->test_panic_code != actual->test_panic_code ||
+            identity->native_callable != actual->native_callable || identity->capture_count != actual->capture_count)
+            return XR_XIR_BAD_STRUCTURE;
+        /* Captured functions use the type arguments on their own reference. */
+        if (!!identity->capture_owner != !!actual->capture_owner || actual->capture_owner > f ||
+            (identity->capture_owner &&
+             c->origins[actual->capture_owner - 1].function != identity->capture_owner - 1))
+            return XR_XIR_BAD_STRUCTURE;
+    }
+
+
+    for (uint32_t b = 0; b < from->block_count; ++b)
+        if (from->blocks[b].first != to->blocks[b].first || from->blocks[b].count != to->blocks[b].count ||
+            from->blocks[b].unwind != to->blocks[b].unwind)
+            return XR_XIR_BAD_STRUCTURE;
+    for (uint32_t o = 0; o < operand_count; ++o)
+        if (from->operands[o] != to->operands[o]) return XR_XIR_BAD_STRUCTURE;
+    for (uint32_t i = 0; i < from->instruction_count; ++i) {
+        const XrXirInstruction *a = &from->instructions[i], *b = &to->instructions[i];
+        c->diagnostic->instruction = i;
+        XrXirOp expected = (a->op == XR_XIR_CALL_REQUIREMENT || a->op == XR_XIR_CALL_DEFAULT) ? XR_XIR_CALL : a->op == XR_XIR_INVOKE_DEFAULT ? XR_XIR_INVOKE : c->destination->stage == XR_XIR_LOWERED ?
+            xir_lowered_op(c->destination->types, &(XrXirInstruction){.op = a->op, .type = b->type}) : a->op;
+        if (expected != b->op || (a->op != XR_XIR_INVOKE_DEFAULT &&
+                (a->args[0] != b->args[0] || a->args[1] != b->args[1])) ||
+            (a->op != XR_XIR_CALL_REQUIREMENT && a->op != XR_XIR_CALL_DEFAULT &&
+                (a->targets[0] != b->targets[0] || a->targets[1] != b->targets[1]))) return XR_XIR_BAD_STRUCTURE;
+        if (a->op == XR_XIR_CALL_DEFAULT || a->op == XR_XIR_INVOKE_DEFAULT) {
+            XrXirStatus status=provenance_default_match(c,origin,a,b);
+            if(status!=XR_XIR_OK) return status;
+        } else if (a->op == XR_XIR_CALL_REQUIREMENT) {
+            XrXirStatus status = provenance_requirement_match(c,origin,a,b,to);
+            if (status != XR_XIR_OK) return status;
+        } else if (xr_xir_op_references_function(a->op) || a->op==XR_XIR_CLASS_METHOD_REF) {
+            XrXirStatus status = provenance_call_match(c, origin, a, b,i);
+            if (status != XR_XIR_OK) return status;
+        } else if (a->op == XR_XIR_ERROR_IS) {
+            if (a->type_arguments[0] || a->type_arguments[1] || b->type_arguments[0] || b->type_arguments[1] ||
+                a->immediate < 0 || b->immediate < 0 || (uint64_t) a->immediate > UINT32_MAX ||
+                (uint64_t) b->immediate > UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
+            XrXirStatus status = xr_xir_compile_type_substitution_matches_between_scratch(c->remaining, c->source->types, c->destination->types, origin->arguments, origin->argument_count, (XrXirType) a->immediate, (XrXirType) b->immediate, &c->scratch);
+            if (status != XR_XIR_OK) return status;
+        } else if (a->immediate != b->immediate || a->type_arguments[0] != b->type_arguments[0] || a->type_arguments[1] != b->type_arguments[1])
+            return XR_XIR_BAD_STRUCTURE;
+
+    }
+    for (uint32_t t = 0; t < 1 + from->parameter_count + from->instruction_count; ++t) {
+        XrXirType expected = !t ? from->result : t <= from->parameter_count ? from->parameters[t - 1] :
+            from->instructions[t - from->parameter_count - 1].type;
+        XrXirType actual = !t ? to->result : t <= to->parameter_count ? to->parameters[t - 1] :
+            to->instructions[t - to->parameter_count - 1].type;
+        XrXirStatus status = provenance_type(c,f,expected,actual);
+        if (status != XR_XIR_OK) return status;
+    }
+    return XR_XIR_OK;
 }
 
 static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
@@ -279,110 +398,16 @@ static XrXirStatus provenance_functions_match(ProvenanceMatch *c) {
         if (origin->function >= c->source->function_count ||
             origin->argument_count != (c->source->generics ? c->source->generics[origin->function].parameter_count : 0))
             return XR_XIR_BAD_STRUCTURE;
-        XrXirProofContext environment = {c->destination, {XR_XIR_CONTEXT_CLOSED,0,0}};
-        for (uint32_t a = 0; a < origin->argument_count; ++a) {
-            XrXirConstraintUse use = {c->source, {XR_XIR_CONTEXT_FUNCTION,origin->function,0},
-                a, origin->arguments, origin->argument_count};
-            bool result = xr_xir_binder_kind(&c->source->generics[origin->function],a) == XR_XIR_BINDER_RESULT_VARIABLE;
-            /* Closed substitutions prove the storage domain. Source callers
-             * already proved visibility; a callee's template scope must not
-             * acquire or reject private concrete declaration access. */
-            uint32_t markers=c->source->generics[origin->function].constraints[a].markers & XR_XIR_CONSTRAINT_ERROR;
-            XrXirStatus status = result && origin->arguments[a] == XR_XIR_UNIT ? XR_XIR_OK :
-                xr_xir_compile_type_constraints(c->remaining, c->destination, f, origin->arguments[a],
-                    (XrXirConstraint){.markers=markers});
-            if (status == XR_XIR_OK) status = xr_xir_compile_constraints_prove(c->remaining, &environment, &use);
-            if (status != XR_XIR_OK) return status;
+        const XrXirFunction *written = &c->source->functions[origin->function];
+        XrXirFunction from = *written;
+        XrXirStatus status = c->destination->stage == XR_XIR_LOWERED && xir_function_lends_places(written) ?
+            provenance_settle(c, &from) : XR_XIR_OK;
+        if (status == XR_XIR_OK) status = provenance_function_match(c, f, &from);
+        if (from.instructions != written->instructions) {
+            xr_compile_resources_free((void *)from.instructions);
+            xr_compile_resources_free((void *)from.operands);
         }
-        const XrXirFunction *from = &c->source->functions[origin->function], *to = &c->destination->functions[f];
-        const uint32_t operand_count = from->operand_count;
-        XrXirStatus error_status=xr_xir_compile_type_substitution_matches_between_scratch(c->remaining,
-            c->source->types,c->destination->types,origin->arguments,origin->argument_count,
-            from->error_type,to->error_type,&c->scratch);
-        if (error_status!=XR_XIR_OK) return error_status;
-        bool is_default=false;
-        XrXirStatus effect_status=provenance_ordinary_default(origin,&is_default);
-        if (effect_status!=XR_XIR_OK) return effect_status;
-        c->diagnostic->function = origin->function;
-        XrXirStatus name_status = provenance_name(origin, from, to, is_default);
-        if (name_status != XR_XIR_OK) return name_status;
-        bool native=c->source->declarations &&
-            c->source->declarations->functions[origin->function].native_callable;
-        bool native_to=c->destination->declarations &&
-            c->destination->declarations->functions[f].native_callable;
-        if (native || native_to) {
-            if (!native || !native_to) return XR_XIR_BAD_STRUCTURE;
-            XrXirStatus status=xir_native_callable_verify(c->source,origin->function);
-            if (status==XR_XIR_OK) status=xir_native_callable_verify(c->destination,f);
-            if (status!=XR_XIR_OK) return status;
-        }
-        bool package_c = c->source->declarations &&
-            (c->source->declarations->functions[origin->function].promises & XR_XIR_FUNCTION_PACKAGE_C);
-        if (from->parameter_count != to->parameter_count || from->instruction_count != to->instruction_count ||
-            from->block_count != to->block_count || operand_count != to->operand_count ||
-            (to->parameter_count && !to->parameters) || (!native && !package_c && (!to->blocks || !to->instructions)) ||
-            (to->operand_count && !to->operands))
-            return XR_XIR_BAD_STRUCTURE;
-        if (c->source->declarations) {
-            const XrXirFunctionIdentity *identity = &c->source->declarations->functions[origin->function];
-            const XrXirFunctionIdentity *actual = &c->destination->declarations->functions[f];
-            if (identity->module != actual->module || (is_default ? identity->exported : 0) != actual->exported ||
-                identity->nominal_owner != actual->nominal_owner || identity->member_access != actual->member_access ||
-                identity->promises != actual->promises || identity->method_kind != actual->method_kind ||
-                identity->test_role != actual->test_role || identity->test_timeout_milliseconds != actual->test_timeout_milliseconds ||
-                identity->test_panic_code != actual->test_panic_code ||
-                identity->native_callable != actual->native_callable || identity->capture_count != actual->capture_count)
-                return XR_XIR_BAD_STRUCTURE;
-            /* Captured functions use the type arguments on their own reference. */
-            if (!!identity->capture_owner != !!actual->capture_owner || actual->capture_owner > f ||
-                (identity->capture_owner &&
-                 c->origins[actual->capture_owner - 1].function != identity->capture_owner - 1))
-                return XR_XIR_BAD_STRUCTURE;
-        }
-
-
-        for (uint32_t b = 0; b < from->block_count; ++b)
-            if (from->blocks[b].first != to->blocks[b].first || from->blocks[b].count != to->blocks[b].count ||
-                from->blocks[b].unwind != to->blocks[b].unwind)
-                return XR_XIR_BAD_STRUCTURE;
-        for (uint32_t o = 0; o < operand_count; ++o)
-            if (from->operands[o] != to->operands[o]) return XR_XIR_BAD_STRUCTURE;
-        for (uint32_t i = 0; i < from->instruction_count; ++i) {
-            const XrXirInstruction *a = &from->instructions[i], *b = &to->instructions[i];
-            c->diagnostic->instruction = i;
-            XrXirOp expected = (a->op == XR_XIR_CALL_REQUIREMENT || a->op == XR_XIR_CALL_DEFAULT) ? XR_XIR_CALL : a->op == XR_XIR_INVOKE_DEFAULT ? XR_XIR_INVOKE : c->destination->stage == XR_XIR_LOWERED ?
-                provenance_lowered_op(c->destination->types, a->op, b) : a->op;
-            if (expected != b->op || (a->op != XR_XIR_INVOKE_DEFAULT &&
-                    (a->args[0] != b->args[0] || a->args[1] != b->args[1])) ||
-                (a->op != XR_XIR_CALL_REQUIREMENT && a->op != XR_XIR_CALL_DEFAULT &&
-                    (a->targets[0] != b->targets[0] || a->targets[1] != b->targets[1]))) return XR_XIR_BAD_STRUCTURE;
-            if (a->op == XR_XIR_CALL_DEFAULT || a->op == XR_XIR_INVOKE_DEFAULT) {
-                XrXirStatus status=provenance_default_match(c,origin,a,b);
-                if(status!=XR_XIR_OK) return status;
-            } else if (a->op == XR_XIR_CALL_REQUIREMENT) {
-                XrXirStatus status = provenance_requirement_match(c,origin,a,b,to);
-                if (status != XR_XIR_OK) return status;
-            } else if (xr_xir_op_references_function(a->op) || a->op==XR_XIR_CLASS_METHOD_REF) {
-                XrXirStatus status = provenance_call_match(c, origin, a, b,i);
-                if (status != XR_XIR_OK) return status;
-            } else if (a->op == XR_XIR_ERROR_IS) {
-                if (a->type_arguments[0] || a->type_arguments[1] || b->type_arguments[0] || b->type_arguments[1] ||
-                    a->immediate < 0 || b->immediate < 0 || (uint64_t) a->immediate > UINT32_MAX ||
-                    (uint64_t) b->immediate > UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
-                XrXirStatus status = xr_xir_compile_type_substitution_matches_between_scratch(c->remaining, c->source->types, c->destination->types, origin->arguments, origin->argument_count, (XrXirType) a->immediate, (XrXirType) b->immediate, &c->scratch);
-                if (status != XR_XIR_OK) return status;
-            } else if (a->immediate != b->immediate || a->type_arguments[0] != b->type_arguments[0] || a->type_arguments[1] != b->type_arguments[1])
-                return XR_XIR_BAD_STRUCTURE;
-
-        }
-        for (uint32_t t = 0; t < 1 + from->parameter_count + from->instruction_count; ++t) {
-            XrXirType expected = !t ? from->result : t <= from->parameter_count ? from->parameters[t - 1] :
-                from->instructions[t - from->parameter_count - 1].type;
-            XrXirType actual = !t ? to->result : t <= to->parameter_count ? to->parameters[t - 1] :
-                to->instructions[t - to->parameter_count - 1].type;
-            XrXirStatus status = provenance_type(c,f,expected,actual);
-            if (status != XR_XIR_OK) return status;
-        }
+        if (status != XR_XIR_OK) return status;
     }
     return XR_XIR_OK;
 }
