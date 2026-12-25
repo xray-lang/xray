@@ -1,0 +1,6 @@
+--> 26:11 E0358
+the Task argument `entry` must be Sendable: in field `inside` of `Entry`, in field `log` of `Folder`, class `Log` does not implement Sendable
+--> 29:11 E0358
+the Task argument `folder` must be Sendable: in field `log` of `Folder`, class `Log` does not implement Sendable
+--> 32:11 E0358
+the Task argument `tree` must be Sendable: in field `log` of `Tree`, class `Log` does not implement Sendable
