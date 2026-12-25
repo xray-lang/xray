@@ -71,40 +71,16 @@ XRAY_API bool xrt_native_iterator_rune_has_next(XrtManagedHeader *, uint32_t);
 XRAY_API uint64_t xrt_native_iterator_rune_next(XrtManagedHeader *, uint32_t);
 XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint32_t);
 XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);
-struct XrtExecutionFailure;
-struct XrtPlanI64Dispatch;
-/* Each lane writes [begin, end) in the unpublished tail. Only the caller
- * may publish it after the batch joins. */
-typedef void (*XrtParallelMapLane)(void *context, uint32_t lane, int64_t start,
-    uint64_t begin, uint64_t end, unsigned char *output);
-XR_FUNC XrtManagedStatus xrt_parallel_map_scalar(XrtManagedHeader **empty, const XrtBackingTypes *,
-    XrtBackingArrayKind, int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
-    struct XrtExecutionFailure *empty_failure);
-/* Workers move owned Strings into disjoint, initially empty pending rows. */
-XR_FUNC XrtManagedStatus xrt_parallel_map_string(XrtManagedHeader **empty, const XrtBackingTypes *,
-    int64_t start, int64_t count, int64_t workers, XrtParallelMapLane, void *context,
-    struct XrtExecutionFailure *empty_failure);
-typedef void (*XrtParallelPlanMapLane)(void *context, uint32_t lane, int64_t state,
-    int64_t start, uint64_t begin, uint64_t end, unsigned char *output);
-XR_FUNC XrtManagedStatus xrt_parallel_plan_map_scalar(XrtManagedHeader **empty, const XrtBackingTypes *,
-    XrtBackingArrayKind, const struct XrtPlanI64Dispatch *, int64_t start, XrtParallelPlanMapLane, void *context,
-    struct XrtExecutionFailure *empty_failure);
-typedef struct XrtParallelMapRequest {
-    int64_t start, count, workers;
-    XrtParallelMapLane callback;
-    void *context;
-} XrtParallelMapRequest;
 struct XrtPlace;
+struct XrtBatchRequest;
+/* Runs a batch that writes one row per item into the Array at OUTPUT, from its
+ * length on. Every lane writes the rows of its items to *ROWS, which this sets
+ * before the first one runs. The Array holds the rows of the finished items
+ * when the call returns. The caller has reserved COUNT rows, and no one else
+ * holds the Array. */
+XR_FUNC XrtManagedStatus xrt_parallel_fill(const struct XrtPlace *output, XrtBackingArrayKind,
+    struct XrtBatchRequest *, unsigned char **rows);
 XR_FUNC XR_NORET void xrt_fatal_place_index(const struct XrtPlace *, uint32_t source, int64_t index);
-/* The caller reserves output and its scratch before dispatch. Each lane
- * writes only its interval of unpublished scalar storage. On a failure,
- * both the old initialized prefix and the binding remain unchanged. */
-XR_FUNC XrtManagedStatus xrt_parallel_map_into_scalar(const struct XrtPlace *,
-    const XrtBackingTypes *, XrtBackingArrayKind, const XrtParallelMapRequest *,
-    struct XrtExecutionFailure *empty_failure);
-XR_FUNC XrtManagedStatus xrt_parallel_plan_map_into_scalar(const struct XrtPlace *,
-    const XrtBackingTypes *, XrtBackingArrayKind, const struct XrtPlanI64Dispatch *, int64_t start,
-    XrtParallelPlanMapLane, void *context, struct XrtExecutionFailure *empty_failure);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);
 /* Lend the metadata handle slot of this thread's runner, which is the

@@ -1,0 +1,25 @@
+// Liveness: a parallel call that one thread runs alone lets a timer and the
+// task behind it run between two callbacks. Without that, every callback here
+// would wait in vain for the task.
+import parallel
+import time
+
+fn wake(ready: Atomic<i64>) {
+    for (i in 0..3) { time.sleep(3) }
+    ready.store(1, Ordering.Relaxed)
+}
+
+const items = 20000
+const ready = Atomic<i64>(0)
+const waited = Atomic<i64>(0)
+const t = go wake(ready)
+try! parallel.forEach(0..items, (i) => {
+    if (ready.load(Ordering.Relaxed) == 0) {
+        waited.add(1, Ordering.Relaxed)
+        const start = time.micros()
+        while (time.micros() - start < 100) {}
+    }
+}, parallel.Options(1))
+print("in the middle:", waited.load(Ordering.Relaxed) < items)
+await t
+print("done")

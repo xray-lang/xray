@@ -190,6 +190,26 @@ static const char *c_callable_entry_result(LirC *c, XrLirCallableType signature,
     if (c_callable_bool_word(signature)) return "int64_t";
     return signature.throws ? "uint8_t" : owned ? "void" : c_type(c, signature.result);
 }
+/* The loop over the items that one lane of a batch claimed. */
+static void c_batch_lane(LirC *c, XrLirType callable) {
+    XrLirCallableType signature;
+    XR_CHECK(c_callable_type(c, callable, &signature), "a batch keeps the exact type of its callback");
+    const bool string = signature.result == XR_LIR_STRING, row = signature.result != XR_LIR_UNIT;
+    c_format(c, "static void xrl_batch_lane_%" PRIu32 "(const XrtFunction *body, XrtInlineValueHome home, uint32_t lane,\n"
+        "    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {\n"
+        "    (void)home; (void)lane; (void)output; (void)source;\n"
+        "    const XrlFnEntry *entry = (const XrlFnEntry *)body->entry;\n", callable);
+    if (string)
+        c_format(c, "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n",
+            c_callable_result_type(c, signature));
+    c_text(c, "    for (uint64_t index = begin; index < end; ++index) {\n        ");
+    if (row && !string) c_format(c, "%s row = ", c_type(c, signature.result));
+    c_format(c, "entry->s%" PRIu32 "(body->environment, %s%sstart + (int64_t)index);\n", callable,
+        string ? "landing, " : "", signature.parameter_count == 2 ? "(int64_t)lane, " : "");
+    if (string) c_text(c, "        XrtManagedHeader *row = xrt_managed_home_take((XrtManagedHeader **)home.value);\n");
+    if (row) c_text(c, "        memcpy(output + (size_t)index * sizeof(row), &row, sizeof(row));\n");
+    c_text(c, "    }\n}\n");
+}
 static void c_callable_types(LirC *c) {
     if (!c->callables) return;
     /* Moving the pending path out of a thunk keeps its hot path small enough to
@@ -237,25 +257,8 @@ static void c_callable_types(LirC *c) {
         if (steps) c_text(c, "};\n");
         c_text(c, "} XrlFnEntry;\n");
     }
-    for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t) {
-        if (!c->constructed_types[t].string_map_callable) continue;
-        XrLirType callable = XR_LIR_TYPE_COUNT + t;
-        XrLirCallableType signature;
-        XR_CHECK(c_callable_type(c, callable, &signature), "the string mapper retains its exact callable");
-        uint32_t type = c_callable_result_type(c, signature);
-        c_format(c, "static void xrl_string_map_lane_%" PRIu32 "(const XrtFunction *body, XrtInlineValueHome home, "
-            "int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {\n",
-            callable);
-        c_format(c, "    void (*map)(uintptr_t, XrlLandingValue_%" PRIu32 ", int64_t) = ((const XrlFnEntry *)body->entry)->s%" PRIu32 ";\n"
-            "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n"
-            "    (void)source;\n",
-            type, callable, type);
-        c_text(c, "    for (uint64_t index = begin; index < end; ++index) {\n"
-            "        map(body->environment, landing, start + (int64_t)index);\n"
-            "        XrtManagedHeader *value = xrt_managed_home_take((XrtManagedHeader **)home.value);\n"
-            "        memcpy(output + (size_t)index * sizeof(value), &value, sizeof(value));\n"
-            "    }\n}\n");
-    }
+    for (uint32_t t = 0; t < c->constructed_count && c_request_poll(c); ++t)
+        if (c->constructed_types[t].batch_callable) c_batch_lane(c, XR_LIR_TYPE_COUNT + t);
     for (uint32_t n = 0; n < c->closure_count && c_request_poll(c); ++n) {
         uint32_t id = c->closure[n];
         if (!c->callable_used || !c->callable_used[id - 1]) continue;

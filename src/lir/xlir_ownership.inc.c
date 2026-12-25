@@ -383,12 +383,12 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                         .type=receiver ? f->values[receiver - 1].type : XR_LIR_TYPE_INVALID,
                         .set_operation=v->op})) return XR_LIR_OUT_OF_MEMORY;
                 }
-                if (xr_lir_parallel_map_into(v->op)) {
+                if (v->op == XR_LIR_PARALLEL_FILL) {
                     uint32_t output = v->operands[v->operand_count - 1];
                     if (!lir_plan_add(plan,(XrLirOwnershipFact){.kind=XR_LIR_OWNERSHIP_ARRAY_OPERATION,
                         .function=function,.block=b + 1,.instruction=i + 1,.value=output,
                         .type=XR_LIR_ARRAY_REF,.array_element=f->values[output - 1].array_element,
-                        .array_operation=XR_LIR_ARRAY_OP_REPLACE_BATCH}))
+                        .array_operation=XR_LIR_ARRAY_OP_FILL}))
                         return XR_LIR_OUT_OF_MEMORY;
                 }
                 if (v->op == XR_LIR_CALL_INTRINSIC) {

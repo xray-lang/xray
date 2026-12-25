@@ -6,8 +6,11 @@ print(values[0])
 print(values[127])
 print(values[255])
 
-var out: Array<i64> = [99, 98]
-parallel.mapInto(3..9, ref out, (i) => i * 2, parallel.Options(4))
-print(len(out))
-print(out[0])
-print(out[5])
+fn into() {
+    var out: Array<i64> = [99, 98]
+    try! parallel.mapInto(3..9, ref out, (i) => i * 2, parallel.Options(4))
+    print(len(out))
+    print(out[0])
+    print(out[5])
+}
+into()

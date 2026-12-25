@@ -57,9 +57,8 @@ fn _pause(round: i64) {
 // it starts, whether or not it would have to wait this time. The runtime keeps
 // one word for each OS thread: 0 while it holds nothing, the number of an
 // OsMutex while that is the only lock it holds, and _OTHER in every other
-// case. The body of a parallel call made under a lock runs with _OTHER on all
-// of its threads. The two rules that follow from the word: taking a lock or
-// waiting needs 0, and OsCondvar needs the number of the mutex it lets go of.
+// case. The two rules that follow from the word: taking a lock or waiting needs
+// 0, and OsCondvar needs the number of the mutex it lets go of.
 const _OTHER: i64 = -1
 const _mutexes = Atomic<i64>(0)
 

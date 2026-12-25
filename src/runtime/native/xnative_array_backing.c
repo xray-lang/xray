@@ -123,32 +123,6 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_i64_create(
     const XrtBackingTypes *types, const int64_t *values, size_t count, size_t capacity, XrtManagedHeader **empty) {
     return array_create(types, (ArrayInput){XRT_BACKING_ARRAY_I64, values, NULL, count, capacity}, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_scalar_prepare(const XrtBackingTypes *types,
-    XrtBackingArrayKind kind, size_t count, XrtManagedPending *empty) {
-    size_t stride = xrt_backing_array_stride(kind);
-    XRT_PROVEN(types && stride && kind != XRT_BACKING_ARRAY_STRING && types->arrays[kind] && empty && !empty->value,
-        "a scalar Array preparation names its family and an empty pending token");
-    size_t bytes = array_bytes(sizeof(XrtArrayBacking), stride, count);
-    if (!bytes || count > INT64_MAX) return XRT_MANAGED_OVERFLOW;
-    return array_prepare(types->arrays[kind], bytes, count, empty);
-}
-XR_FUNCDEF XrtManagedStatus xrt_array_backing_string_map_prepare(const XrtBackingTypes *types,
-    size_t count, XrtManagedPending *empty) {
-    XRT_PROVEN(types && types->arrays[XRT_BACKING_ARRAY_STRING] && empty && !empty->value,
-        "a String Array preparation names its family and an empty pending token");
-    size_t bytes = array_bytes(sizeof(XrtArrayBacking), sizeof(XrtManagedHeader *), count);
-    if (!bytes || count > INT64_MAX) return XRT_MANAGED_OVERFLOW;
-    XrtManagedStatus status = array_prepare(types->arrays[XRT_BACKING_ARRAY_STRING], bytes, count, empty);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtArrayBacking *array = (XrtArrayBacking *)empty->value;
-    XrtManagedHeader *none = NULL;
-    /* Until the scheduler joins, the private tail may contain holes. The
-     * normal abort walker owns every installed pointer and skips nulls. */
-    for (size_t i = 0; i < count; ++i)
-        memcpy(array->elements + i * sizeof(none), &none, sizeof(none));
-    array->length = count;
-    return XRT_MANAGED_OK;
-}
 XR_FUNCDEF XrtManagedStatus xrt_array_backing_with_capacity_create(
     const XrtBackingTypes *types, XrtBackingArrayKind kind, int64_t capacity, XrtManagedHeader **empty) {
     XRT_PROVEN(capacity >= 0, "callers reject a negative capacity");

@@ -19,10 +19,13 @@ var squares = parallel.map(0..4, (i) => i * i)
 print(len(squares))
 print(squares[3])
 
-var out: Array<i64> = [0, 0, 0]
-parallel.mapInto(1..4, ref out, (i) => i + 10)
-print(len(out))
-print(out[2])
+fn into() {
+    var out: Array<i64> = [0, 0, 0]
+    try! parallel.mapInto(1..4, ref out, (i) => i + 10)
+    print(len(out))
+    print(out[2])
+}
+into()
 
 var total = parallel.reduce(0..5, 10, (i) => i, (a, b) => a + b)
 print(total)

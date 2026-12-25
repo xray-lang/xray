@@ -899,6 +899,22 @@ XR_FUNC bool xrt_sched_turn_spent(XrtScheduler *s) {
     if (spent) self->turn = SCHED_SHARED_TURNS - 1;
     return spent;
 }
+/* A step that goes on after a wait may start a batch before its first
+ * checkpoint. The batch then starts the turn. */
+static void sched_turn_start(XrtScheduler *s) {
+    XrtRunner *self = sched_runner(s);
+    if (!self) return;
+    const uint32_t step = atomic_load_explicit(&self->steps, memory_order_relaxed);
+    if (self->turn_since && self->turn_step == step) return;
+    self->turn_step = step;
+    self->turn_since = xr_time_monotonic_ns();
+}
+/* What the next checkpoint of this step will find, without a new turn. */
+static bool sched_turn_over(XrtScheduler *s) {
+    const XrtRunner *self = sched_runner(s);
+    return self && self->turn_since && self->turn_step == atomic_load_explicit(&self->steps, memory_order_relaxed) &&
+        xr_time_monotonic_ns() - self->turn_since >= SCHED_TURN_NS;
+}
 
 static void sched_long_ended(XrtScheduler *s, XrtRunner *self);
 

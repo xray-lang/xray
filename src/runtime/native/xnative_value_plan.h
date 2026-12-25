@@ -331,15 +331,6 @@ XR_FUNC bool xrt_class_ops_match(const XrtManagedOps *, const XrtValuePlan *expe
 XR_FUNC bool xrt_class_backing_storage(const XrtManagedHeader *, uint32_t native_id);
 XR_FUNC XrtManagedStatus xrt_tls_context_bind(XrtBillingOwner *, const XrtValuePlan *, XrtManagedOps **);
 XR_FUNC bool xrt_class_backing_assignable(const XrtManagedHeader *, const XrtValuePlan *expected);
-typedef struct XrtPlanI64ClassFields {
-    unsigned char *lifecycle;
-    XrtManagedHeader **states;
-    XrtManagedHeader *empty;
-} XrtPlanI64ClassFields;
-/* The exact sealed class and its physical field offsets must agree with the
- * compiler's authorized Plan carrier. Its ordinary Class is executor-confined. */
-XR_FUNC XrtManagedStatus xrt_plan_i64_class_fields(XrtManagedHeader *, const XrtValuePlan *,
-    uint32_t lifecycle, uint32_t states, uint32_t empty, XrtPlanI64ClassFields *output);
 /* The field row follows the header at the row's own alignment. A subclass can
  * raise that alignment, so the place of a field depends on the instance. */
 static inline size_t xrt_class_payload_offset(size_t row_alignment) {

@@ -11,7 +11,6 @@ const barrier = try! sys.OsBarrier(1)
 const cv = sys.OsCondvar()
 const four = parallel.Options(4)
 const ran = Atomic<i64>(0)
-const refused = Atomic<i64>(0)
 
 nosuspend fn count() { ran.fetchAdd(1) }
 
@@ -35,15 +34,7 @@ rw.write(() => { print(a.tryWithLock(count)) })
 a.withLock(count)
 print(ran.load())
 
-// The lanes of a parallel call may try the lock of their caller, never get it,
-// and leave the threads they ran on free to take locks.
-a.withLock(() => {
-    try! parallel.forEach(0..64, (i) => {
-        if (!a.tryWithLock(count)) { refused.fetchAdd(1) }
-    }, four)
-    print(cv.waitFor(a, 1))
-})
-print(ran.load(), refused.load())
+// The lanes of a parallel call take the lock one after another.
 try! parallel.forEach(0..64, (i) => { a.withLock(count) }, four)
 print(ran.load())
 

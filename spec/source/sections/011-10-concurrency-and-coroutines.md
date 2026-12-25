@@ -190,7 +190,7 @@ var outcome = t.awaitResult()
 
 跨 Task 发布和重复观察要求 T、E 可复制且 Sendable；仅把绑定设为只读不满足这个要求。任务保留其终态，每个观察者取得独立逻辑快照；值复制与身份引用各遵守其拥有规则，不能借用已退出的执行器帧。
 
-**取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep、IO 和 `scope` 末尾对成员的等待（§10.7）。被取消的任务执行 `defer` 并展开，`catch` 不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
+**取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep、IO、`scope` 末尾对成员的等待（§10.7）和 `parallel` 的批次等待（§15.10）。被取消的任务执行 `defer` 并展开，`catch` 不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
 
 `Task.checkpoint()` 是供长计算使用的挂起点，不能在 `nosuspend` 函数中调用。有待处理的取消请求时，它从原请求位置开始取消展开，即使这次并未让出；否则，只有当前任务已连续运行较长时间才让出执行权，其余情况立即返回。让出的时机属于实现。
 
@@ -459,7 +459,7 @@ MoveExpr ::= 'move' Identifier
 
 Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。`sys.Os*` 锁的回调不能挂起，锁不持有数据，等待者占用所在的 OS 线程；锁在回调返回时释放，没有单独的加锁或解锁操作。具体入口的当前实现资格见 §17。
 
-持有 OS 锁的线程不能再等待别的线程，否则两个线程可能互相等待，都无法继续。`OsMutex`、`OsRwLock` 的回调（包括读回调）和 `OsOnce.call` 的回调都算持锁，在这些回调里启动的 `parallel` 调用，其循环体在每个线程上也算持锁。持锁时调用下列操作触发 panic（`E0445`），不论这一次是否真的需要等待：
+持有 OS 锁的线程不能再等待别的线程，否则两个线程可能互相等待，都无法继续。`OsMutex`、`OsRwLock` 的回调（包括读回调）和 `OsOnce.call` 的回调都算持锁。这些回调不能挂起，因此里面也不能调用 `parallel`（§15.10），编译时报错。持锁时调用下列操作触发 panic（`E0445`），不论这一次是否真的需要等待：
 
 - 取任何 OS 锁：`withLock`、`read`、`write`，包括已经持有的那一把
 - `OsOnce.call`，包括回调已经执行完的情况
@@ -876,7 +876,7 @@ var outcome = t.awaitResult()
 
 Task publication and repeated observation require copyable, Sendable T and E. The task retains its terminal outcome, and each observer receives an independent logical snapshot. Value copies and identity references follow their ownership rules without borrowing a retired executor frame.
 
-**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep, IO and the wait for the members at the end of a `scope` (§10.7). A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
+**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep, IO, the wait for the members at the end of a `scope` (§10.7) and the wait for a `parallel` batch (§15.10). A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
 
 `Task.checkpoint()` is a suspension point for long computations and cannot be called in a `nosuspend` function. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
 
@@ -1147,7 +1147,7 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 
 Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. A callback of a `sys.Os*` lock cannot suspend. These locks hold no data, and a waiter keeps its OS thread. The lock is released when the callback returns; there is no separate lock or unlock operation. Current entry-point qualification is specified in §17.
 
-A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. So does the body of a `parallel` call made inside such a callback, on every thread that runs it. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
+A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. These callbacks cannot suspend, so they cannot call `parallel` (§15.10) either, which is a compile-time error. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
 
 - Taking any OS lock with `withLock`, `read` or `write`, including the one already held
 - `OsOnce.call`, even after its callback has ended

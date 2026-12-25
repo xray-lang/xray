@@ -1,4 +1,4 @@
-// Structured CPU batches. Private batch declarations are bound by the compiler.
+// Structured CPU batches. The compiler gives the private primitives their bodies.
 export enum ParallelError {
     NegativeWorkers,
     ClosedPlan,
@@ -19,46 +19,157 @@ fn _checkOptions(options: Options) throws(ParallelError) {
     }
 }
 
-fn _planLaneCount(requested: i64) -> i64 {
-    assert(false, "missing compiler binding for parallel.Plan lane count")
+// How many lanes a batch with this worker count may have.
+fn _laneCount(workers: i64) -> i64 {
+    assert(false, "missing compiler binding for the lanes of a parallel batch")
     return 0
 }
-export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
-    _checkOptions(options)
-    _runRangeBatch(range.start, range.count(), options.workers, body)
+
+// Whether the batch that runs the calling callback is cancelled. After a yes
+// nothing uses the results of the batch, so the callback need not finish.
+@native("xrt_parallel_cancelled")
+fn __batchCancelled() -> bool
+
+// Runs body for the items from done on and returns how many have run. Fewer
+// than count mean that the caller passes a checkpoint and calls again. The
+// second form also tells the callback its lane, which no other thread runs
+// at the same time.
+fn _runRange(start: i64, count: i64, workers: i64, done: i64, body: nosuspend fn(i64)) -> i64 {
+    assert(false, "missing compiler binding for a parallel batch")
+    return 0
 }
 
-fn _runRangeBatch(start: i64, count: i64, workers: i64, body: nosuspend fn(i64)) {
-    assert(false, "missing compiler binding for parallel.forEach")
+fn _runLanes(start: i64, count: i64, workers: i64, done: i64, body: nosuspend fn(i64, i64)) -> i64 {
+    assert(false, "missing compiler binding for a parallel batch")
+    return 0
+}
+
+// The same with a result per item. The items go on from the length of output,
+// which has room for count, and each finished one adds its result there.
+fn _fillRange<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T, output: ref Array<T>) {
+    assert(false, "missing compiler binding for a parallel batch")
+}
+
+fn _fillLanes<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64, i64) -> T,
+                           output: ref Array<T>) {
+    assert(false, "missing compiler binding for a parallel batch")
+}
+
+// A reduction folds each block from its first item and combines the results in
+// the order of the blocks. The first count % blocks blocks hold one more item.
+// The blocks depend on count alone, so the result does not depend on the
+// workers. One lane folds without a batch, since a batch stops for a timer or
+// another task only between two callbacks, which are whole blocks here. A fold
+// looks around before every sixteenth item, for which it reads no constant of
+// this module: that costs more than the rest of a short callback.
+const MAX_BLOCKS = 256
+
+fn _blockCount(count: i64) -> i64 {
+    return count < MAX_BLOCKS ? count : MAX_BLOCKS
+}
+
+fn _blockStart(count: i64, blocks: i64, block: i64) -> i64 {
+    const extra = count % blocks
+    return block * (count / blocks) + (block < extra ? block : extra)
+}
+
+// Empties output and gives it room for count items. Its room never shrinks,
+// even when another binding keeps the items.
+fn _restart<T: Sendable>(output: ref Array<T>, count: i64) {
+    const room = output.capacity
+    output.clear()
+    output.reserve(count < room ? room : count)
+}
+
+export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
+    _checkOptions(options)
+    const count = range.count()
+    var done = 0
+    while (true) {
+        Task.checkpoint()
+        done = _runRange(range.start, count, options.workers, done, body)
+        if (done == count) {
+            break
+        }
+    }
 }
 
 export fn map<T: Sendable>(range: Range, body: nosuspend fn(i64) -> T, options: Options = Options()) throws(ParallelError) -> Array<T> {
     _checkOptions(options)
-    return _runMapBatch<T>(range.start, range.count(), options.workers, body)
+    const count = range.count()
+    var output = Array<T>.withCapacity(count)
+    while (true) {
+        Task.checkpoint()
+        _fillRange<T>(range.start, count, options.workers, body, ref output)
+        if (len(output) == count) {
+            break
+        }
+    }
+    return output
 }
 
-fn _runMapBatch<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T) -> Array<T> {
-    assert(false, "missing compiler binding for parallel.map")
-    return []
-}
 export fn mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T,
                               options: Options = Options()) throws(ParallelError) {
     _checkOptions(options)
-    _runMapIntoBatch<T>(range.start, range.count(), options.workers, body, ref output)
+    const count = range.count()
+    _restart<T>(ref output, count)
+    defer {
+        if (len(output) < count) {
+            output.clear()
+        }
+    }
+    while (true) {
+        Task.checkpoint()
+        _fillRange<T>(range.start, count, options.workers, body, ref output)
+        if (len(output) == count) {
+            break
+        }
+    }
 }
 
-fn _runMapIntoBatch<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T,
-                                output: ref Array<T>) {
-    assert(false, "missing compiler binding for parallel.mapInto")
-}
 export fn reduce<A: Sendable>(range: Range, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, options: Options = Options()) throws(ParallelError) -> A {
     _checkOptions(options)
-    return _runReduceBatch<A>(range.start, range.count(), options.workers, initial, body, combine)
-}
-
-fn _runReduceBatch<A: Sendable>(start: i64, count: i64, workers: i64, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A) -> A {
-    assert(false, "missing compiler binding for parallel.reduce")
-    return initial
+    const start = range.start
+    const count = range.count()
+    const blocks = _blockCount(count)
+    var result = initial
+    Task.checkpoint()
+    if (_laneCount(options.workers) == 1) {
+        for (block in 0..blocks) {
+            const end = start + _blockStart(count, blocks, block + 1)
+            var item = start + _blockStart(count, blocks, block)
+            var partial = body(item)
+            item += 1
+            while (item < end) {
+                if ((item & 15) == 0) {
+                    Task.checkpoint()
+                }
+                partial = combine(partial, body(item))
+                item += 1
+            }
+            result = combine(result, partial)
+        }
+        return result
+    }
+    var partials = Array<A>.withCapacity(blocks)
+    while (len(partials) < blocks) {
+        Task.checkpoint()
+        _fillRange<A>(0, blocks, options.workers, (block) => {
+            const end = start + _blockStart(count, blocks, block + 1)
+            var item = start + _blockStart(count, blocks, block)
+            var partial = body(item)
+            item += 1
+            while (item < end && ((item & 15) != 0 || !__batchCancelled())) {
+                partial = combine(partial, body(item))
+                item += 1
+            }
+            return partial
+        }, ref partials)
+    }
+    for (partial in partials) {
+        result = combine(result, partial)
+    }
+    return result
 }
 
 const PLAN_READY = 0
@@ -66,87 +177,163 @@ const PLAN_ACTIVE = 1
 const PLAN_CLOSING = 2
 const PLAN_CLOSED = 3
 
-export final class Plan<S> {
+export final class Plan<S: Sendable> {
     const options: Options
     private _states: Array<S>
     private _lifecycle: i64
-    private const _empty: Array<S>
 
     init(options: Options, init: nosuspend fn(i64) -> S) throws(ParallelError) {
         _checkOptions(options)
-        const laneCount = _planLaneCount(options.workers)
+        const lanes = _laneCount(options.workers)
         var states: Array<S> = []
-        for (lane in 0..laneCount) {
+        for (lane in 0..lanes) {
             states.push(init(lane))
         }
         this.options = options
         this._states = states
         this._lifecycle = PLAN_READY
-        this._empty = []
     }
 
-    private _checkReady() throws(ParallelError) {
+    // Every batch holds the plan from here to _end, and gets the number of
+    // lanes that have a state.
+    private _begin() throws(ParallelError) -> i64 {
         if (this._lifecycle >= PLAN_CLOSING) {
             throw ParallelError.ClosedPlan
         }
         if (this._lifecycle == PLAN_ACTIVE) {
             throw ParallelError.ConcurrentDispatch
         }
+        _checkOptions(this.options)
+        this._lifecycle = PLAN_ACTIVE
+        const lanes = len(this._states)
+        const workers = this.options.workers
+        return workers == 0 || workers > lanes ? lanes : workers
+    }
+
+    private _end() {
+        const closing = this._lifecycle == PLAN_CLOSING
+        this._lifecycle = PLAN_READY
+        if (closing) {
+            this.close()
+        }
     }
 
     forEach(range: Range, body: nosuspend fn(S, i64)) throws(ParallelError) {
-        _checkOptions(this.options)
-        const status = _runPlanForEach<S>(this, range.start, range.count(), this.options.workers, body)
-        if (status == 1) {
-            throw ParallelError.ClosedPlan
+        const workers = this._begin()
+        defer {
+            this._end()
         }
-        if (status == 2) {
-            throw ParallelError.ConcurrentDispatch
+        const states = this._states
+        const count = range.count()
+        var done = 0
+        while (true) {
+            Task.checkpoint()
+            done = _runLanes(range.start, count, workers, done, (lane, item) => {
+                body(states[lane], item)
+            })
+            if (done == count) {
+                break
+            }
         }
     }
+
     map<T: Sendable>(range: Range, body: nosuspend fn(S, i64) -> T) throws(ParallelError) -> Array<T> {
-        this._checkReady()
-        _checkOptions(this.options)
-        return _runPlanMap<S, T>(this, range.start, range.count(), this.options.workers, body)
+        const workers = this._begin()
+        defer {
+            this._end()
+        }
+        const states = this._states
+        const count = range.count()
+        var output = Array<T>.withCapacity(count)
+        while (true) {
+            Task.checkpoint()
+            _fillLanes<T>(range.start, count, workers, (lane, item) => body(states[lane], item), ref output)
+            if (len(output) == count) {
+                break
+            }
+        }
+        return output
     }
+
     mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspend fn(S, i64) -> T) throws(ParallelError) {
-        this._checkReady()
-        _checkOptions(this.options)
-        _runPlanMapInto<S, T>(this, range.start, range.count(), this.options.workers, body, ref output)
+        const workers = this._begin()
+        defer {
+            this._end()
+        }
+        const states = this._states
+        const count = range.count()
+        _restart<T>(ref output, count)
+        defer {
+            if (len(output) < count) {
+                output.clear()
+            }
+        }
+        while (true) {
+            Task.checkpoint()
+            _fillLanes<T>(range.start, count, workers, (lane, item) => body(states[lane], item), ref output)
+            if (len(output) == count) {
+                break
+            }
+        }
     }
+
     reduce<A: Sendable>(range: Range, initial: A, body: nosuspend fn(S, i64) -> A, combine: nosuspend fn(A, A) -> A) throws(ParallelError) -> A {
-        this._checkReady()
-        _checkOptions(this.options)
-        return _runPlanReduce<S, A>(this, range.start, range.count(), this.options.workers, initial, body, combine)
+        const workers = this._begin()
+        defer {
+            this._end()
+        }
+        const states = this._states
+        const start = range.start
+        const count = range.count()
+        const blocks = _blockCount(count)
+        var result = initial
+        Task.checkpoint()
+        if (_laneCount(workers) == 1) {
+            const state = states[0]
+            for (block in 0..blocks) {
+                const end = start + _blockStart(count, blocks, block + 1)
+                var item = start + _blockStart(count, blocks, block)
+                var partial = body(state, item)
+                item += 1
+                while (item < end) {
+                    if ((item & 15) == 0) {
+                        Task.checkpoint()
+                    }
+                    partial = combine(partial, body(state, item))
+                    item += 1
+                }
+                result = combine(result, partial)
+            }
+            return result
+        }
+        var partials = Array<A>.withCapacity(blocks)
+        while (len(partials) < blocks) {
+            Task.checkpoint()
+            _fillLanes<A>(0, blocks, workers, (lane, block) => {
+                const state = states[lane]
+                const end = start + _blockStart(count, blocks, block + 1)
+                var item = start + _blockStart(count, blocks, block)
+                var partial = body(state, item)
+                item += 1
+                while (item < end && ((item & 15) != 0 || !__batchCancelled())) {
+                    partial = combine(partial, body(state, item))
+                    item += 1
+                }
+                return partial
+            }, ref partials)
+        }
+        for (partial in partials) {
+            result = combine(result, partial)
+        }
+        return result
     }
 
     close() {
         if (this._lifecycle == PLAN_ACTIVE) {
             this._lifecycle = PLAN_CLOSING
         } else if (this._lifecycle == PLAN_READY) {
-            this._states = this._empty
+            this._states = []
             this._lifecycle = PLAN_CLOSED
         }
     }
-}
-
-fn _runPlanForEach<S>(plan: Plan<S>, start: i64, count: i64, workers: i64, body: nosuspend fn(S, i64)) -> i64 {
-    assert(false, "missing compiler binding for parallel.Plan.forEach")
-    return 0
-}
-
-fn _runPlanReduce<S, A: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64, initial: A, body: nosuspend fn(S, i64) -> A, combine: nosuspend fn(A, A) -> A) -> A {
-    assert(false, "missing compiler binding for parallel.Plan.reduce")
-    return initial
-}
-
-fn _runPlanMap<S, T: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64,
-                               body: nosuspend fn(S, i64) -> T) -> Array<T> {
-    assert(false, "missing compiler binding for parallel.Plan.map")
-    return []
-}
-
-fn _runPlanMapInto<S, T: Sendable>(plan: Plan<S>, start: i64, count: i64, workers: i64,
-                                   body: nosuspend fn(S, i64) -> T, output: ref Array<T>) {
-    assert(false, "missing compiler binding for parallel.Plan.mapInto")
 }

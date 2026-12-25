@@ -128,6 +128,7 @@ XRAY_API int64_t xrt_os_process_spawn(const struct XrtStringBacking *program, co
 XRAY_API int64_t xrt_os_process_poll(int64_t id, uint32_t source_id);
 XRAY_API bool xrt_os_process_signal(int64_t id, int64_t signal, uint32_t source_id);
 XRAY_API bool xrt_os_process_abandon(int64_t id, uint32_t source_id);
+XRAY_API bool xrt_parallel_cancelled(uint32_t source_id);
 XRAY_API struct XrtManagedHeader *xrt_path_working_directory(uint32_t source_id);
 XRAY_API struct XrtManagedHeader *xrt_path_from_drive(const struct XrtStringBacking *raw, uint32_t source_id);
 XRAY_API int64_t xrt_unicode_property_id(const struct XrtStringBacking *name, uint32_t source_id);

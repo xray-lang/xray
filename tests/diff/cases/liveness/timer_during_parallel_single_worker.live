@@ -1,0 +1,4 @@
+timeout=20
+contains=in the middle: true
+contains=done
+env=XRAY_WORKERS=1

@@ -1,7 +1,6 @@
 // A thread that holds an OS lock is refused every wait for another thread.
 // OS_LOCK_CASE names the one that this run tries.
 import os
-import parallel
 import sys
 
 const a = sys.OsMutex()
@@ -10,7 +9,6 @@ const rw = sys.OsRwLock()
 const once = sys.OsOnce()
 const barrier = try! sys.OsBarrier(1)
 const cv = sys.OsCondvar()
-const four = parallel.Options(4)
 
 nosuspend fn nothing() {}
 fn lockAfterTry() { a.tryWithLock(() => { b.withLock(nothing) }) }
@@ -40,15 +38,6 @@ fn attempt(name: string) {
         "wait_without_lock" => { cv.wait(a) },
         "wait_for_other_lock" => { a.withLock(() => { cv.waitFor(b, 1) }) },
         "wait_with_two_locks" => { a.withLock(() => { b.tryWithLock(() => { cv.waitFor(a, 1) }) }) },
-        "lock_in_lane" => {
-            a.withLock(() => { try! parallel.forEach(0..64, (i) => { a.withLock(nothing) }, four) })
-        },
-        "lock_in_only_lane" => {
-            a.withLock(() => { try! parallel.forEach(0..1, (i) => { b.withLock(nothing) }, four) })
-        },
-        "wait_in_lane" => {
-            a.withLock(() => { try! parallel.forEach(0..64, (i) => { cv.waitFor(a, 1) }, four) })
-        },
         _ => { print("unknown case", name) },
     }
 }
