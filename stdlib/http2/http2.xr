@@ -20,7 +20,7 @@
 import net
 import { NetConn, NetError } from net
 import time
-import { parse as parseUrl } from url
+import { Url } from url
 
 // ---- Frame types (RFC 7540 Section 6) ----
 const FRAME_DATA = 0x0
@@ -1135,25 +1135,6 @@ fn _hostValid(host: string) -> bool {
     return true
 }
 
-fn _parsePort(text: string) throws(Http2Error) -> i64 {
-    var b: Slice<u8> = text.bytes()
-    if (len(b) == 0 || len(b) > 5) {
-        throw Http2Error.ProtocolError { reason: "invalid port: " + text }
-    }
-    var port = 0
-    for (var i = 0; i < len(b); i++) {
-        var c = b[i] as i64
-        if (c < 48 || c > 57) {
-            throw Http2Error.ProtocolError { reason: "invalid port: " + text }
-        }
-        port = port * 10 + (c - 48)
-    }
-    if (port < 1 || port > 65535) {
-        throw Http2Error.ProtocolError { reason: "invalid port: " + text }
-    }
-    return port
-}
-
 // Parse an absolute https URL. HTTP/2 here runs over TLS only: RFC 7540
 // Section 3.4's prior-knowledge cleartext mode and Section 3.2's Upgrade
 // dance are both out of scope, so anything but https is refused rather than
@@ -1163,27 +1144,26 @@ fn _parseTarget(url: string) throws(Http2Error) -> Target {
     if (!_visible(url)) {
         throw Http2Error.ProtocolError { reason: "URL holds a blank or a control character" }
     }
-    const parsed = try? parseUrl(url)
+    const parsed = try? Url.parse(url)
     if (parsed == null) { throw Http2Error.ProtocolError { reason: "invalid URL: " + url } }
     const parts = parsed!
-    if (parts.protocol != "https:") {
-        throw Http2Error.ProtocolError { reason: "HTTP/2 requires https, got: " + parts.protocol }
-    }
-    if (parts.origin != parts.protocol + "//" + parts.host) {
-        throw Http2Error.ProtocolError { reason: "URL has no authority: " + url }
+    if (parts.scheme != "https") {
+        throw Http2Error.ProtocolError { reason: "HTTP/2 requires https, got: " + parts.scheme }
     }
     // Credentials in the authority are refused rather than forwarded.
-    if (parts.hasUserinfo) {
+    if (parts.username != null) {
         throw Http2Error.ProtocolError { reason: "URL must not carry userinfo" }
     }
-    var host = parts.hostname
+    var host = parts.host
     const literal = host.startsWith("[")
     if (literal) { host = host.slice(1, len(host) - 1) }
     if (!_hostValid(host) || (!literal && host.indexOf(":") >= 0)) {
         throw Http2Error.ProtocolError { reason: "URL has no valid host: " + url }
     }
-    const port = len(parts.port) > 0 ? _parsePort(parts.port) : 443
-    return Target(host, port, parts.pathname + parts.search, parts.host)
+    const port = parts.port ?? 443
+    if (port == 0) { throw Http2Error.ProtocolError { reason: "invalid port: 0" } }
+    const target = parts.query == null ? parts.path : "${parts.path}?${parts.query!}"
+    return Target(host, port, target, parts.port == null ? parts.host : "${parts.host}:${port}")
 }
 
 // ---- The exchange ----

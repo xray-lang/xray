@@ -680,20 +680,17 @@ static const XlspSymbolInfo g_xlsp_stdlib_toml_symbols[] = {
 
 // url module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_url_symbols[] = {
-    {"parse", XLSP_SYM_FUNCTION, "fn(url: string) throws(UrlError): URL", "Parse URL text into a URL handle (RFC 3986 generic syntax).", NULL, 0},
-    {"format", XLSP_SYM_FUNCTION, "fn(obj: URL): string", "Build URL text from a URL handle.", NULL, 0},
-    {"encode", XLSP_SYM_FUNCTION, "fn(s: string): string", "RFC 3986 percent-encode a string.", NULL, 0},
-    {"decode", XLSP_SYM_FUNCTION, "fn(s: string): string", "RFC 3986 percent-decode a string.", NULL, 0},
-    {"encodeForm", XLSP_SYM_FUNCTION, "fn(s: string): string", "Form URL encode a string, using plus for spaces.", NULL, 0},
-    {"decodeForm", XLSP_SYM_FUNCTION, "fn(s: string): string", "Form URL decode a string, treating plus as space.", NULL, 0},
-    {"parseQuery", XLSP_SYM_FUNCTION, "fn(qs: string) throws(UrlError): QueryParams", "Parse a form-encoded query while preserving order and duplicates.", NULL, 0},
-    {"resolve", XLSP_SYM_FUNCTION, "fn(base: string, relative: string) throws(UrlError): string", "Resolve a URL reference against a base URL (RFC 3986 section 5.2).", NULL, 0},
-    {"join", XLSP_SYM_FUNCTION, "fn(...parts: string): string", "Join URL path segments with one \"/\" between two of them.", NULL, 0},
+    {"encode", XLSP_SYM_FUNCTION, "fn(text: string): string", "Escape every byte but the unreserved characters of RFC 3986.", NULL, 0},
+    {"encodeForm", XLSP_SYM_FUNCTION, "fn(text: string): string", "Encode a text for a form, where a space becomes '+'.", NULL, 0},
+    {"decode", XLSP_SYM_FUNCTION, "fn(text: string) throws(UrlError): string", "Read the escapes of a text.", NULL, 0},
+    {"decodeForm", XLSP_SYM_FUNCTION, "fn(text: string) throws(UrlError): string", "Read the escapes of a form, where '+' is a space.", NULL, 0},
+    {"decodeLossy", XLSP_SYM_FUNCTION, "fn(text: string): string", "Read the escapes of a text that has to be shown in any case.", NULL, 0},
+    {"decodeFormLossy", XLSP_SYM_FUNCTION, "fn(text: string): string", "Read the escapes of a form that has to be shown in any case.", NULL, 0},
     {"UrlError", XLSP_SYM_CLASS, "type UrlError", "Enum type", NULL, 0},
-    {"QueryParams", XLSP_SYM_CLASS, "type QueryParams", "Class type", NULL, 0},
-    {"URL", XLSP_SYM_CLASS, "type URL", "Parsed URL handle. The scheme and the host are in lower case, and href", NULL, 0},
+    {"QueryParams", XLSP_SYM_CLASS, "type QueryParams", "The names and values of a query, in the order of the text.", NULL, 0},
+    {"Url", XLSP_SYM_CLASS, "type Url", "A URL, or a reference that is relative to one.", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_URL_SYMBOL_COUNT 12
+#define GEN_XLSP_STDLIB_URL_SYMBOL_COUNT 9
 
 // ws module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_ws_symbols[] = {

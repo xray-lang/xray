@@ -1,10 +1,10 @@
 // AOT direct-call URL helpers must match VM tagged stdlib dispatch.
 
 import url
-import { UrlError } from url
+import { QueryParams, Url, UrlError } from url
 
 // The byte offset of a percent-escape error, or -1 minus the offset of a
-// component that does not decode to UTF-8. parseQuery reports no host, port or
+// component that does not decode to UTF-8. A query reports no host, port or
 // character errors; their arms keep the match exhaustive.
 fn queryErrorCode(e: UrlError) -> i64 {
     return match (e) {
@@ -17,45 +17,57 @@ fn queryErrorCode(e: UrlError) -> i64 {
 }
 
 print(url.encode("hello 世界!"))
-print(url.decode("hello%20%E4%B8%96%E7%95%8C%21"))
+print(try! url.decode("hello%20%E4%B8%96%E7%95%8C%21"))
 print(url.encodeForm("a b+c"))
-print(url.decodeForm("a+b%2Bc"))
+print(try! url.decodeForm("a+b%2Bc"))
 
-var r = try! url.parse("https://example.com:8080/path?q=1#top")
-print(r.protocol)
-print(r.hostname)
-print(r.port)
-print(r.pathname)
-print(r.search)
-print(r.hash)
+const r = try! Url.parse("https://example.com:8080/path?q=1#top")
+print(r.scheme)
 print(r.host)
-print(r.origin)
-print(url.format(r))
-print(url.format(try! url.parse("http://user:pass@example.com/path")))
+print(r.port!)
+print(r.path)
+print(r.query!)
+print(r.fragment!)
+print(r.origin())
+print(r.toString())
+print((try! Url.parse("http://user:pass@example.com/path")).toString())
 
-var q = try! url.parseQuery("msg=hello+world&key=a%26b")
+const q = try! QueryParams.parse("msg=hello+world&key=a%26b")
 print(q.get("msg")!)
 print(q.get("key")!)
-var q2 = try! url.parseQuery("?empty=&flag&msg=hello+world&&=skip")
+const q2 = try! QueryParams.parse("?empty=&flag&msg=hello+world&&=skip")
 print(q2.get("empty")!)
 print(q2.get("flag")!)
 print(q2.get("msg")!)
 print(q2.get("")!)
-print(q.encode())
+print(q.toString())
 try {
-    url.parseQuery("ok=1&bad=%GG")
+    QueryParams.parse("ok=1&bad=%GG")
 } catch (e: UrlError) {
     print(queryErrorCode(e))
 }
 try {
-    url.parseQuery("ok=1&bad=%FF")
+    QueryParams.parse("ok=1&bad=%FF")
 } catch (e: UrlError) {
     print(queryErrorCode(e))
 }
-print(try! url.resolve("https://example.com/a/b/c", "d.html"))
-print(try! url.resolve("https://example.com/a/b/c?old=1#top", "?new=2"))
-print(try! url.resolve("https://example.com/a/b/c?old=1", "#frag"))
-print(try! url.resolve("https://example.com/a/b/c", "//cdn.example.com/lib.js"))
-print(try! url.resolve("https://example.com/a/b/c", "../d/./e"))
-print(url.join("/api/", "/v1/", "/users"))
-print(url.join("", "/api/", "", "v1", "/users"))
+print((try! (try! Url.parse("https://example.com/a/b/c")).resolve("d.html")).toString())
+print((try! (try! Url.parse("https://example.com/a/b/c?old=1#top")).resolve("?new=2")).toString())
+print((try! (try! Url.parse("https://example.com/a/b/c?old=1")).resolve("#frag")).toString())
+print((try! (try! Url.parse("https://example.com/a/b/c")).resolve("//cdn.example.com/lib.js")).toString())
+print((try! (try! Url.parse("https://example.com/a/b/c")).resolve("../d/./e")).toString())
+
+// One URL as a module constant and as an argument of tasks.
+const HOME = try! Url.parse("https://u@h:81/a/b?x=1")
+fn sibling(page: Url, name: string) -> string {
+    const target = (try! page.resolve(name)).withQuery(HOME.query)
+    return "${target} ${target.username!} ${target.port!} ${target.equals(HOME)}"
+}
+{
+    const first = go sibling(HOME, "c")
+    const second = go sibling(HOME.withPath("/d/"), "e")
+    const third = go sibling(HOME, "b")
+    print(await first)
+    print(await second)
+    print(await third)
+}

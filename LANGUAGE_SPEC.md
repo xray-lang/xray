@@ -7567,7 +7567,7 @@ Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `f
 | `net` | TCP / UDP / TLS sockets + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS client + server + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL parsing and construction | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL parsing, query parameters and percent encoding | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS lookups go through `net.lookup(host)`; there is no standalone `dns` module.
 
@@ -7711,6 +7711,27 @@ Their functionality has either moved into other modules (see the per-section not
 `"std/path/posix"` and `"std/path/windows"` have `PosixPath` and `WindowsPath`, whose rules are fixed and do not depend on the host. Their methods are those of `Path`, and the modules also export fixed `sep` and `delimiter` constants. There is no implicit conversion for IO. They have no current directory, so they have `resolve(base)`: `base` must be absolute and the result is nullable, for example when a Windows path needs the current directory of another drive. Ordinary Windows paths accept both separators; verbatim scans only backslash, while device paths scan both, and `normalize` keeps the text of both. Incomplete UNC, share and reserved prefixes are not absolute.
 
 A `LogicalPath` of `"std/path/logical"` is a relative sequence of components that does not depend on the platform. Only `LogicalPath.from(raw)` makes one. Empty input is legal; roots, empty components, `.`, `..`, backslash and NUL give null; a colon is permitted. The empty value is the identity of `join(...parts)`. `toNative(root)` puts it below the absolute host path `root`, and gives null when the host cannot represent a component; it substitutes no character. Windows refuses drive and ADS injection, forbidden characters, a trailing dot or space and reserved device names. Mapping does not check existence, does not establish containment through symlinks, junctions or renames, and is not a sandbox.
+
+### 15.15 URL
+
+A `Url` is the immutable value of a URL or a relative reference, split by RFC 3986. It implements `Sendable`, `Hashable` and `Stringable`, and only `Url.parse(text)` makes one. Its parts are `const` fields that parsing has already stored:
+
+| Field | Content |
+|---|---|
+| `scheme` | In lower case, without the colon; empty in a relative reference |
+| `username`, `password` | As written, null when absent. `http://@h/` has an empty `username` |
+| `host` | In lower case; an IP literal keeps its brackets; empty without an authority |
+| `port` | `i64?`, null when absent or when only the colon is there |
+| `path` | As written; at least `/` after an authority |
+| `query`, `fragment` | As written, without `?` and `#`; null when absent, which differs from empty text |
+
+An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `equals` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
+
+`withPath`, `withQuery` and `withFragment` give a new value with another part, and null removes a query or a fragment. A character that would end the part, and a control character, is written as a percent escape and the rest stays as it is, so the text cannot reach into another part. `resolve(relative)` resolves a reference against this URL by RFC 3986 §5.2 and removes dot segments. `origin()` is the scheme, the host and the port, and empty text without an authority.
+
+`params()` reads the `query` as form encoding and gives a new `QueryParams` each time. `QueryParams` keeps the order and allows repeated and empty names: `get`, `getAll`, `hasKey`, `set`, `add`, `delete`, `entries` and `len`; `toString()` writes the form encoding. `QueryParams.parse(text)` reads a query on its own and skips one leading `?`.
+
+`Url.parse`, `resolve`, `params`, `QueryParams.parse`, `decode` and `decodeForm` throw a `UrlError` with an offset in UTF-8 bytes from the start of the text that each of them reads. `decodeLossy` and `decodeFormLossy` report nothing: a malformed escape stays as it is, and bytes that are not UTF-8 become U+FFFD. `encodeForm` and `decodeForm` use `+` for a space, `encode` and `decode` do not.
 
 ---
 

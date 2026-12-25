@@ -17,7 +17,7 @@ class PureFunctionSignatures(unittest.TestCase):
     def test_real_throwing_exports(self):
         expected = {
             "url": {
-                "parseQuery": "(qs: string) throws(UrlError): QueryParams",
+                "decode": "(text: string) throws(UrlError): string",
             },
             "encoding": {
                 "hexDecode": "(hex: string) throws(HexError): Array<u8>",
@@ -51,6 +51,7 @@ class PureFunctionSignatures(unittest.TestCase):
     def test_private_functions_do_not_leak(self):
         source = """export fn plain(value: i64) -> i64 { return value }
 export fn fallible(data: Slice<u8>) throws(MyError) -> i64 { return 1 }
+export fn rest(first: string, ...others: string) -> string { return first }
 fn hidden(data: Slice<u8>) throws(MyError) -> i64 { return 2 }
 """
         with tempfile.TemporaryDirectory(prefix="lsp-pure-export-") as directory:
@@ -61,6 +62,7 @@ fn hidden(data: Slice<u8>) throws(MyError) -> i64 { return 2 }
         self.assertEqual(actual, {
             "plain": "(value: i64): i64",
             "fallible": "(data: Slice<u8>) throws(MyError): i64",
+            "rest": "(first: string, ...others: string): string",
         })
 
     def test_constants_carry_the_type_of_their_literal(self):
