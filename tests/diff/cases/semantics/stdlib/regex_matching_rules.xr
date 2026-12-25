@@ -4,12 +4,12 @@ import { RegexError } from regex
 fn show(pattern: string, text: string, flags: string = "") {
     const re = try! regex.compile(pattern, flags)
     var line = pattern + ":"
-    for (m in regex.findAll(re, text)) { line += " ${m.start}[" + m.text + "]" }
+    for (m in re.findAll(text)) { line += " ${m.start}[" + m.text() + "]" }
     print(line)
 }
 
 fn whole(pattern: string, text: string) {
-    const m = regex.fullFind(try! regex.compile(pattern), text)
+    const m = (try! regex.compile(pattern)).fullFind(text)
     print("whole " + pattern + ": ${m != null}")
 }
 
@@ -19,7 +19,8 @@ fn refused(pattern: string) {
         print("accepted " + re.pattern)
     } catch (e: RegexError) {
         match (e) {
-            RegexError.InvalidPattern { message, position } => { print("${position}: " + message) },
+            RegexError.Pattern { message, position } => { print("${message} at ${position}") },
+            _ => {},
         }
     }
 }
@@ -54,10 +55,10 @@ show("\\ba", "aaa a")
 show("\\Ba", "aaa")
 show("\\B", "a中")
 show("(?m)^", "a\n\nb")
-print(regex.replaceAll(regex.compile("^a|b"), "aab", "-"))
-print(regex.replaceAll(regex.compile("\\B"), "a中é", "-"))
-print(regex.count(regex.compile("^"), "aaa"))
-print(regex.find(regex.compile("\\bcat"), "concat", 3) == null)
+print(regex.compile("^a|b").replaceAll("aab", "-"))
+print(regex.compile("\\B").replaceAll("a中é", "-"))
+print(regex.compile("^").count("aaa"))
+print(regex.compile("\\bcat").find("concat", 3) == null)
 
 // Inline flags hold from where they stand to the end of their group.
 show("((?i)a)b", "AB Ab ab")
@@ -95,4 +96,4 @@ show("\\w+", "k\u{212A}", "i")
 
 // A repeat count that no pattern can hold is refused, not wrapped around.
 refused("a{18446744073709551617}")
-print(regex.test(regex.compile("(?:){9999}{9999}{9999}a"), "a"))
+print(regex.compile("(?:){9999}{9999}{9999}a").test("a"))

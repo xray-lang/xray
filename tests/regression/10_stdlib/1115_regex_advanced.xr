@@ -14,50 +14,50 @@ import regex
 
 @test
 fn test_lazy_plus() throws(regex.RegexError) {
-    var re = (regex.compile("a+?"))
-    var result = regex.find(re, "aaa")
+    var re = regex.compile("a+?")
+    var result = re.find("aaa")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "a")
+    expectEqual(result!.text(), "a")
 }
 
 @test
 fn test_lazy_star() throws(regex.RegexError) {
-    var re = (regex.compile("a*?"))
-    var result = regex.find(re, "aaa")
+    var re = regex.compile("a*?")
+    var result = re.find("aaa")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "")
+    expectEqual(result!.text(), "")
 }
 
 @test
 fn test_lazy_question() throws(regex.RegexError) {
-    var re = (regex.compile("a??"))
-    var result = regex.find(re, "a")
+    var re = regex.compile("a??")
+    var result = re.find("a")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "")
+    expectEqual(result!.text(), "")
 }
 
 @test
 fn test_lazy_repeat() throws(regex.RegexError) {
-    var re = (regex.compile("a{2,}?"))
-    var result = regex.find(re, "aaaa")
+    var re = regex.compile("a{2,}?")
+    var result = re.find("aaaa")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "aa")
+    expectEqual(result!.text(), "aa")
 }
 
 @test
 fn test_greedy_plus() throws(regex.RegexError) {
-    var re = (regex.compile("a+"))
-    var result = regex.find(re, "aaa")
+    var re = regex.compile("a+")
+    var result = re.find("aaa")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "aaa")
+    expectEqual(result!.text(), "aaa")
 }
 
 @test
 fn test_greedy_star() throws(regex.RegexError) {
-    var re = (regex.compile("a*"))
-    var result = regex.find(re, "aaa")
+    var re = regex.compile("a*")
+    var result = re.find("aaa")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "aaa")
+    expectEqual(result!.text(), "aaa")
 }
 
 // ========================================
@@ -66,25 +66,25 @@ fn test_greedy_star() throws(regex.RegexError) {
 
 @test
 fn test_ignorecase_inline() throws(regex.RegexError) {
-    var re = (regex.compile("(?i)hello"))
-    var result = regex.find(re, "HELLO World")
+    var re = regex.compile("(?i)hello")
+    var result = re.find("HELLO World")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "HELLO")
+    expectEqual(result!.text(), "HELLO")
 }
 
 @test
 fn test_ignorecase_flag() throws(regex.RegexError) {
-    var re = (regex.compile("hello", "i"))
-    var result = regex.find(re, "HeLLo")
+    var re = regex.compile("hello", "i")
+    var result = re.find("HeLLo")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "HeLLo")
+    expectEqual(result!.text(), "HeLLo")
 }
 
 @test
 fn test_case_sensitive() throws(regex.RegexError) {
-    var re = (regex.compile("hello"))
-    var result = regex.find(re, "HELLO")
-    expectEqual(result, null)
+    var re = regex.compile("hello")
+    var result = re.find("HELLO")
+    expect(result == null)
 }
 
 // ========================================
@@ -93,18 +93,18 @@ fn test_case_sensitive() throws(regex.RegexError) {
 
 @test
 fn test_multiline_caret() throws(regex.RegexError) {
-    var re = (regex.compile("(?m)^world"))
-    var result = regex.find(re, "hello\nworld")
+    var re = regex.compile("(?m)^world")
+    var result = re.find("hello\nworld")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "world")
+    expectEqual(result!.text(), "world")
 }
 
 @test
 fn test_multiline_dollar() throws(regex.RegexError) {
-    var re = (regex.compile("(?m)hello$"))
-    var result = regex.find(re, "hello\nworld")
+    var re = regex.compile("(?m)hello$")
+    var result = re.find("hello\nworld")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "hello")
+    expectEqual(result!.text(), "hello")
 }
 
 // ========================================
@@ -113,17 +113,17 @@ fn test_multiline_dollar() throws(regex.RegexError) {
 
 @test
 fn test_dotall() throws(regex.RegexError) {
-    var re = (regex.compile("(?s)a.b"))
-    var result = regex.find(re, "a\nb")
+    var re = regex.compile("(?s)a.b")
+    var result = re.find("a\nb")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "a\nb")
+    expectEqual(result!.text(), "a\nb")
 }
 
 @test
 fn test_dot_no_newline() throws(regex.RegexError) {
-    var re = (regex.compile("a.b"))
-    var result = regex.find(re, "a\nb")
-    expectEqual(result, null)
+    var re = regex.compile("a.b")
+    var result = re.find("a\nb")
+    expect(result == null)
 }
 
 // ========================================
@@ -133,8 +133,8 @@ fn test_dot_no_newline() throws(regex.RegexError) {
 @test
 fn test_combined_flags() throws(regex.RegexError) {
     // (?im) 忽略大小写 + 多行
-    var re = (regex.compile("(?im)^hello"))
-    var result = regex.find(re, "world\nHELLO")
+    var re = regex.compile("(?im)^hello")
+    var result = re.find("world\nHELLO")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "HELLO")
+    expectEqual(result!.text(), "HELLO")
 }

@@ -1,8 +1,8 @@
 import regex
 
 fn regex_match_ok(pattern: string, text: string) throws(regex.RegexError) -> bool {
-    var re = (regex.compile(pattern))
-    return regex.find(re, text) != null
+    var re = regex.compile(pattern)
+    return re.find(text) != null
 }
 
 @test

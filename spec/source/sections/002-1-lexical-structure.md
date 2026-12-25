@@ -523,7 +523,7 @@ var decimal = re"\d+\.\d+"
 - `re` 后面紧跟双引号时识别为正则字面量；其他位置的 `re` 是普通标识符。
 - 内容是合法 UTF-8，按 raw 规则保留反斜杠，不解释字符串转义，也不进行 `${...}` 插值。inline / block 引号、物理换行及缩进裁剪规则与 §1.6.5 的 raw 引号形式相同。
 - 标志写在正则内容内部：`(?i)` 忽略大小写、`(?m)` 多行、`(?s)` 允许点号匹配换行。字面量没有后缀标志；`g` 不是正则标志。全局匹配使用 `findAll` / `replaceAll`，首个匹配使用 `find` / `replace`。
-- 字面量在编译期解析并预编译为不可变 `RegexPlan`；无效模式产生带源码位置的编译错误。动态构造使用 `Regex(text)`，在运行时检查输入模式。
+- 字面量在编译期解析并预编译为不可变 `RegexPlan`；无效模式产生带源码位置的编译错误。动态构造使用 `regex.compile(text)`，在运行时检查输入模式。
 - `/` 只有除法和 `/=` 复合赋值的操作符含义；注释仍使用 `//` 与 `/* ... */`。
 
 ### 1.7 操作符与 Token
@@ -1138,7 +1138,7 @@ var decimal = re"\d+\.\d+"
 - `re` immediately followed by a double quote starts a regex literal; elsewhere `re` is an ordinary identifier.
 - The body is valid UTF-8 and preserves backslashes under raw rules, without string escape processing or `${...}` interpolation. Inline / block fences, physical line endings and indentation stripping follow the raw quoted forms in §1.6.5.
 - Flags appear inside the pattern: `(?i)` ignores case, `(?m)` enables multiline matching, and `(?s)` lets a dot match a newline. Literals have no suffix flags; `g` is not a regex flag. Use `findAll` / `replaceAll` for global matching and `find` / `replace` for the first match.
-- A literal is parsed and precompiled into an immutable `RegexPlan` at compile time; an invalid pattern produces a compile error with a source location. Dynamic construction uses `Regex(text)` and validates the input pattern at runtime.
+- A literal is parsed and precompiled into an immutable `RegexPlan` at compile time; an invalid pattern produces a compile error with a source location. Dynamic construction uses `regex.compile(text)` and validates the input pattern at runtime.
 - `/` has only the operator roles of division and `/=` compound assignment; comments continue to use `//` and `/* ... */`.
 
 ### 1.7 Operators and Tokens

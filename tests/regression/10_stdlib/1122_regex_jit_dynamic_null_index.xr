@@ -1,17 +1,17 @@
 import regex
 
 fn regex_dynamic_match_ok(pattern: string, text: string) throws(regex.RegexError) -> bool {
-    var re = (regex.compile(pattern))
-    return regex.find(re, text) != null
+    var re = regex.compile(pattern)
+    return re.find(text) != null
 }
 
 fn regex_dynamic_match_text(pattern: string, text: string, expected: string) throws(regex.RegexError) -> bool {
-    var re = (regex.compile(pattern))
-    var result = regex.find(re, text)
+    var re = regex.compile(pattern)
+    var result = re.find(text)
     if (result == null) {
         return false
     }
-    return result.text == expected
+    return result.text() == expected
 }
 
 @test
@@ -22,12 +22,12 @@ fn test_jit_regex_find_null_and_index_get() throws(regex.RegexError) {
         expectEqual((regex_dynamic_match_text("\\P{Han}+", "你好World", "World")), true)
     }
 
-    var ignorecase = (regex.compile("hello", "i"))
-    expectEqual(regex.find(ignorecase, "HeLLo") != null, true)
+    var ignorecase = regex.compile("hello", "i")
+    expectEqual(ignorecase.find("HeLLo") != null, true)
     expectEqual((regex_dynamic_match_ok("hello", "HELLO")), false)
 
-    var dotall = (regex.compile("(?s)a.b"))
-    expectEqual(regex.find(dotall, "a\nb") != null, true)
+    var dotall = regex.compile("(?s)a.b")
+    expectEqual(dotall.find("a\nb") != null, true)
     expectEqual((regex_dynamic_match_ok("a.b", "a\nb")), false)
 
     expectEqual((regex_dynamic_match_ok("a", "")), false)

@@ -13,17 +13,17 @@ import regex
 // ============================================================================
 
 fn match_ok(pattern: string, text: string) throws(regex.RegexError) -> bool {
-    var re = (regex.compile(pattern))
-    return regex.find(re, text) != null
+    var re = regex.compile(pattern)
+    return re.find(text) != null
 }
 
 fn match_eq(pattern: string, text: string, expected: string) throws(regex.RegexError) -> bool {
-    var re = (regex.compile(pattern))
-    var result = regex.find(re, text)
+    var re = regex.compile(pattern)
+    var result = re.find(text)
     if (result == null) {
         return false
     }
-    return result.text == expected
+    return result.text() == expected
 }
 
 // ============================================================================
@@ -435,18 +435,18 @@ fn test_lazy_repeat() throws(regex.RegexError) {
 
 @test
 fn test_ignorecase_inline() throws(regex.RegexError) {
-    var re = (regex.compile("(?i)hello"))
-    var result = regex.find(re, "HELLO")
+    var re = regex.compile("(?i)hello")
+    var result = re.find("HELLO")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "HELLO")
+    expectEqual(result!.text(), "HELLO")
 }
 
 @test
 fn test_ignorecase_flag() throws(regex.RegexError) {
-    var re = (regex.compile("hello", "i"))
-    var result = regex.find(re, "HeLLo")
+    var re = regex.compile("hello", "i")
+    var result = re.find("HeLLo")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "HeLLo")
+    expectEqual(result!.text(), "HeLLo")
 }
 
 @test
@@ -460,15 +460,15 @@ fn test_case_sensitive() throws(regex.RegexError) {
 
 @test
 fn test_multiline_begin() throws(regex.RegexError) {
-    var re = (regex.compile("(?m)^world"))
-    var result = regex.find(re, "hello\nworld")
+    var re = regex.compile("(?m)^world")
+    var result = re.find("hello\nworld")
     expectEqual(result != null, true)
 }
 
 @test
 fn test_multiline_end() throws(regex.RegexError) {
-    var re = (regex.compile("(?m)hello$"))
-    var result = regex.find(re, "hello\nworld")
+    var re = regex.compile("(?m)hello$")
+    var result = re.find("hello\nworld")
     expectEqual(result != null, true)
 }
 
@@ -478,8 +478,8 @@ fn test_multiline_end() throws(regex.RegexError) {
 
 @test
 fn test_dotall() throws(regex.RegexError) {
-    var re = (regex.compile("(?s)a.b"))
-    var result = regex.find(re, "a\nb")
+    var re = regex.compile("(?s)a.b")
+    var result = re.find("a\nb")
     expectEqual(result != null, true)
 }
 
@@ -494,22 +494,22 @@ fn test_dot_no_newline() throws(regex.RegexError) {
 
 @test
 fn test_replace() throws(regex.RegexError) {
-    var re = (regex.compile("\\d+"))
-    var result = regex.replace(re, "abc123def", "XXX")
+    var re = regex.compile("\\d+")
+    var result = re.replace("abc123def", "XXX")
     expectEqual(result, "abcXXXdef")
 }
 
 @test
 fn test_replace_all() throws(regex.RegexError) {
-    var re = (regex.compile("\\d+"))
-    var result = regex.replaceAll(re, "a1b2c3", "X")
+    var re = regex.compile("\\d+")
+    var result = re.replaceAll("a1b2c3", "X")
     expectEqual(result, "aXbXcX")
 }
 
 @test
 fn test_split() throws(regex.RegexError) {
-    var re = (regex.compile(",\\s*"))
-    var parts = regex.split(re, "a, b, c")
+    var re = regex.compile(",\\s*")
+    var parts = re.split("a, b, c")
     expectEqual(len(parts), 3)
     expectEqual(parts[0], "a")
     expectEqual(parts[1], "b")

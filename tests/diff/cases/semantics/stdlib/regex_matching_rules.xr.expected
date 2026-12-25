@@ -44,8 +44,8 @@ a(?i)b: 3[aB] 6[ab]
 [^\p{Han}a-c]+: 5[xé] 9[🙂]
 [^\P{Han}中]+: 4[文字]
 [\P{Han}中]+: 0[a中]
-4: a character range cannot end in a character set
-4: unknown unicode property 'Nothing'
+a character range cannot end in a character set at 4
+unknown unicode property 'Nothing' at 4
 é: 0[é] 2[É]
 [а-я]+: 0[ПРИВЕТ] 13[привет]
 [^é]+: 0[a] 3[b]
@@ -55,5 +55,5 @@ k+s: 0[KkKſ]
 ß|ǆ: 0[ẞ] 3[ß] 5[ǅ]
 i+: 0[Ii]
 \w+: 0[k]
-0: pattern exceeds 10000 instructions
+pattern exceeds 10000 instructions at 0
 true

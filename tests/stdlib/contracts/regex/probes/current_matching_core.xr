@@ -1,43 +1,53 @@
 import regex
 import { RegexError } from regex
 
-print(regex.findText((regex.compile("a|ab")), "ab"))
-print(regex.findText((regex.compile("a{2,4}")), "aaaa"))
-print(regex.findText((regex.compile("a{2,4}?")), "aaaa"))
-print(regex.test((regex.compile("hello", "i")), "HELLO"))
-print(regex.test((regex.compile("^b", "m")), "a\nb"))
-print(regex.test((regex.compile("a.b", "s")), "a\nb"))
+fn accepts(pattern: string) -> bool {
+    try {
+        const re = regex.compile(pattern)
+        return re.pattern == pattern
+    } catch (e: regex.RegexError) {
+        return false
+    }
+}
 
-var captured = regex.find((regex.compile("([a-z]+)(\\d+)")), "abc123")
-print(captured!.text)
-print(len(captured!.groups))
-print(captured!.groups[1])
-print(captured!.groups[2])
+print(regex.compile("a|ab").find("ab")!.text())
+print(regex.compile("a{2,4}").find("aaaa")!.text())
+print(regex.compile("a{2,4}?").find("aaaa")!.text())
+print(regex.compile("hello", "i").test("HELLO"))
+print(regex.compile("^b", "m").test("a\nb"))
+print(regex.compile("a.b", "s").test("a\nb"))
 
-var end = (regex.compile("$"))
-print(regex.count(end, "abc"))
-print(len(regex.findAll(end, "abc")))
-print(regex.replaceAll((regex.compile("x*")), "ab", "-"))
+var captured = regex.compile("([a-z]+)(\\d+)").find("abc123")
+print(captured!.text())
+print(captured!.groupCount())
+print(captured!.group(1))
+print(captured!.group(2))
 
-print(regex.findText((regex.compile("\\p{Han}+")), "ab中文cd"))
-print(regex.test((regex.compile("^.$")), "中"))
-print(regex.test((regex.compile("é", "i")), "É"))
+var end = regex.compile("$")
+print(end.count("abc"))
+print(len(end.findAll("abc")))
+print(regex.compile("x*").replaceAll("ab", "-"))
 
-var parts = regex.split((regex.compile(",")), "a,b,c", 2)
+print(regex.compile("\\p{Han}+").find("ab中文cd")!.text())
+print(regex.compile("^.$").test("中"))
+print(regex.compile("é", "i").test("É"))
+
+var parts = regex.compile(",").split("a,b,c", 2)
 print(len(parts))
 print(parts[0])
 print(parts[1])
-print(regex.replaceAll((regex.compile("([a-z]+)(\\d+)")), "abc123", "$2-$1"))
+print(regex.compile("([a-z]+)(\\d+)").replaceAll("abc123", "$2-$1"))
 
 var error_position = -1
 try {
     var invalid = regex.compile("a(")
-    print(regex.test(invalid, "a"))
+    print(invalid.test("a"))
 } catch (e: RegexError) {
     match (e) {
-        RegexError.InvalidPattern { message, position } => {
+        RegexError.Pattern { message, position } => {
             error_position = position
         },
+        _ => {},
     }
 }
 print(error_position)
@@ -51,9 +61,9 @@ while (group_index < 35) {
 var rejected_limit = false
 try {
     var oversized = regex.compile(too_many)
-    print(regex.test(oversized, "a"))
+    print(oversized.test("a"))
 } catch (e: RegexError) {
     rejected_limit = true
 }
 print(rejected_limit)
-print(regex.isValid("(?=a)b"))
+print(accepts("(?=a)b"))

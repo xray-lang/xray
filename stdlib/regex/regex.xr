@@ -1,13 +1,10 @@
 // regex - pattern matching, written in Xray.
 //
 // This file is the sole regex owner: it declares the Regex object, flag
-// policy, compiled-program cache, parser, compiler, NFA simulation and public
-// API. A regex literal is canonicalized to this class constructor, so literal
-// and dynamic construction cannot acquire separate representations or flag
-// parsers.
+// policy, parser, compiler, NFA simulation and public API.
 //
 // The two native functions query the runtime's canonical Unicode property
-// tables; they contain no regex object, cache, parser or matching policy.
+// tables; they contain no regex object, parser or matching policy.
 //
 // The compiled program image, the AST and every constant below form one
 // layout that the parser, compiler and matcher in this file share; change
@@ -30,30 +27,138 @@ fn __unicodeHasProp(cp: i64, propId: i64) -> bool
 fn rxCaseVariants() -> string { return "A\x00\x00Z\x00\x00a\x00\x00K\x00\x00K\x00\x00*B\x00S\x00\x00S\x00\x00\x7f\x02\x00a\x00\x00z\x00\x00A\x00\x00k\x00\x00k\x00\x00*B\x00s\x00\x00s\x00\x00\x7f\x02\x005\x01\x005\x01\x00\x1c\x07\x005\x01\x005\x01\x00<\x07\x00@\x01\x00V\x01\x00`\x01\x00E\x01\x00E\x01\x00+B\x00X\x01\x00^\x01\x00x\x01\x00_\x01\x00_\x01\x00\x1e=\x00`\x01\x00v\x01\x00@\x01\x00e\x01\x00e\x01\x00+B\x00x\x01\x00~\x01\x00X\x01\x00\x7f\x01\x00\x7f\x01\x00x\x02\x00\x00\x02\x00/\x02\x00\x00\x02\x002\x02\x007\x02\x002\x02\x009\x02\x00H\x02\x009\x02\x00J\x02\x00w\x02\x00J\x02\x00x\x02\x00x\x02\x00\x7f\x01\x00y\x02\x00~\x02\x00y\x02\x00\x7f\x02\x00\x7f\x02\x00S\x00\x00\x7f\x02\x00\x7f\x02\x00s\x00\x00\x00\x03\x00\x00\x03\x00C\x04\x00\x01\x03\x00\x01\x03\x00S\x04\x00\x02\x03\x00\x05\x03\x00\x02\x03\x00\x06\x03\x00\x06\x03\x00T\x04\x00\x07\x03\x00\x08\x03\x00\x07\x03\x00\x09\x03\x00\x0a\x03\x00V\x04\x00\x0b\x03\x00\x0c\x03\x00\x0b\x03\x00\x0e\x03\x00\x0e\x03\x00]\x03\x00\x0f\x03\x00\x0f\x03\x00Y\x04\x00\x10\x03\x00\x10\x03\x00[\x04\x00\x11\x03\x00\x12\x03\x00\x11\x03\x00\x13\x03\x00\x13\x03\x00`\x04\x00\x14\x03\x00\x14\x03\x00c\x04\x00\x15\x03\x00\x15\x03\x00v\x03\x00\x16\x03\x00\x16\x03\x00i\x04\x00\x17\x03\x00\x17\x03\x00h\x04\x00\x18\x03\x00\x19\x03\x00\x18\x03\x00\x1a\x03\x00\x1a\x03\x00=\x04\x00\x1b\x03\x00\x1b\x03\x00\\O\x02\x1c\x03\x00\x1c\x03\x00o\x04\x00\x1d\x03\x00\x1d\x03\x00r\x04\x00\x1e\x03\x00\x1e\x03\x00 \x04\x00\x1f\x03\x00\x1f\x03\x00u\x04\x00 \x03\x00%\x03\x00 \x03\x00&\x03\x00&\x03\x00\x00\x05\x00'\x03\x00(\x03\x00'\x03\x00)\x03\x00)\x03\x00\x03\x05\x00,\x03\x00-\x03\x00,\x03\x00.\x03\x00.\x03\x00\x08\x05\x00/\x03\x000\x03\x00/\x03\x001\x03\x002\x03\x00\x0a\x05\x003\x03\x006\x03\x003\x03\x007\x03\x007\x03\x00\x12\x05\x008\x03\x009\x03\x008\x03\x00<\x03\x00=\x03\x00<\x03\x00?\x03\x00?\x03\x00w\x03\x00D\x03\x00D\x03\x00F\x03\x00D\x03\x00E\x03\x00E\x03\x00E\x03\x00F\x03\x00D\x03\x00F\x03\x00F\x03\x00D\x03\x00G\x03\x00G\x03\x00I\x03\x00G\x03\x00H\x03\x00H\x03\x00H\x03\x00I\x03\x00G\x03\x00I\x03\x00I\x03\x00G\x03\x00J\x03\x00J\x03\x00L\x03\x00J\x03\x00K\x03\x00K\x03\x00K\x03\x00L\x03\x00J\x03\x00L\x03\x00L\x03\x00J\x03\x00M\x03\x00\\\x03\x00M\x03\x00]\x03\x00]\x03\x00\x0e\x03\x00^\x03\x00o\x03\x00^\x03\x00q\x03\x00q\x03\x00s\x03\x00q\x03\x00r\x03\x00r\x03\x00r\x03\x00s\x03\x00q\x03\x00s\x03\x00s\x03\x00q\x03\x00t\x03\x00u\x03\x00t\x03\x00v\x03\x00v\x03\x00\x15\x03\x00w\x03\x00w\x03\x00?\x03\x00x\x03\x00\x1f\x04\x00x\x03\x00 \x04\x00 \x04\x00\x1e\x03\x00\"\x04\x003\x04\x00\"\x04\x00:\x04\x00:\x04\x00eX\x00;\x04\x00<\x04\x00;\x04\x00=\x04\x00=\x04\x00\x1a\x03\x00>\x04\x00>\x04\x00fX\x00?\x04\x00@\x04\x00~X\x00A\x04\x00B\x04\x00A\x04\x00C\x04\x00C\x04\x00\x00\x03\x00D\x04\x00D\x04\x00\x09\x05\x00E\x04\x00E\x04\x00\x0c\x05\x00F\x04\x00O\x04\x00F\x04\x00P\x04\x00P\x04\x00oX\x00Q\x04\x00Q\x04\x00mX\x00R\x04\x00R\x04\x00pX\x00S\x04\x00S\x04\x00\x01\x03\x00T\x04\x00T\x04\x00\x06\x03\x00V\x04\x00W\x04\x00\x09\x03\x00Y\x04\x00Y\x04\x00\x0f\x03\x00[\x04\x00[\x04\x00\x10\x03\x00\\\x04\x00\\\x04\x00+O\x02`\x04\x00`\x04\x00\x13\x03\x00a\x04\x00a\x04\x00,O\x02c\x04\x00c\x04\x00\x14\x03\x00d\x04\x00d\x04\x00KO\x02e\x04\x00e\x04\x00\x0dO\x02f\x04\x00f\x04\x00*O\x02h\x04\x00h\x04\x00\x17\x03\x00i\x04\x00i\x04\x00\x16\x03\x00j\x04\x00j\x04\x00.O\x02k\x04\x00k\x04\x00bX\x00l\x04\x00l\x04\x00-O\x02o\x04\x00o\x04\x00\x1c\x03\x00q\x04\x00q\x04\x00nX\x00r\x04\x00r\x04\x00\x1d\x03\x00u\x04\x00u\x04\x00\x1f\x03\x00}\x04\x00}\x04\x00dX\x00\x00\x05\x00\x00\x05\x00&\x03\x00\x02\x05\x00\x02\x05\x00EO\x02\x03\x05\x00\x03\x05\x00)\x03\x00\x07\x05\x00\x07\x05\x001O\x02\x08\x05\x00\x08\x05\x00.\x03\x00\x09\x05\x00\x09\x05\x00D\x04\x00\x0a\x05\x00\x0b\x05\x001\x03\x00\x0c\x05\x00\x0c\x05\x00E\x04\x00\x12\x05\x00\x12\x05\x007\x03\x00\x1d\x05\x00\x1d\x05\x002O\x02\x1e\x05\x00\x1e\x05\x000O\x02E\x06\x00E\x06\x00\x19\x07\x00E\x06\x00E\x06\x009\x07\x00E\x06\x00E\x06\x00>?\x00p\x06\x00s\x06\x00p\x06\x00v\x06\x00w\x06\x00v\x06\x00{\x06\x00}\x06\x00}\x07\x00\x7f\x06\x00\x7f\x06\x00s\x07\x00\x06\x07\x00\x06\x07\x00,\x07\x00\x08\x07\x00\x0a\x07\x00-\x07\x00\x0c\x07\x00\x0c\x07\x00L\x07\x00\x0e\x07\x00\x0f\x07\x00M\x07\x00\x10\x07\x00\x10\x07\x00S?\x00\x11\x07\x00!\x07\x001\x07\x00\x12\x07\x00\x12\x07\x00P\x07\x00\x15\x07\x00\x15\x07\x00u\x07\x00\x18\x07\x00\x18\x07\x00Q\x07\x00\x18\x07\x00\x18\x07\x00t\x07\x00\x19\x07\x00\x19\x07\x00E\x06\x00\x19\x07\x00\x19\x07\x00>?\x00\x1a\x07\x00\x1a\x07\x00p\x07\x00\x1c\x07\x00\x1c\x07\x005\x01\x00 \x07\x00 \x07\x00V\x07\x00!\x07\x00!\x07\x00q\x07\x00#\x07\x00#\x07\x00B\x07\x00#\x07\x00+\x07\x00C\x07\x00&\x07\x00&\x07\x00U\x07\x00)\x07\x00)\x07\x00&B\x00,\x07\x00,\x07\x00\x06\x07\x00-\x07\x00/\x07\x00\x08\x07\x000\x07\x000\x07\x00c?\x001\x07\x00A\x07\x00\x11\x07\x002\x07\x002\x07\x00P\x07\x005\x07\x005\x07\x00u\x07\x008\x07\x008\x07\x00Q\x07\x008\x07\x008\x07\x00t\x07\x009\x07\x009\x07\x00E\x06\x009\x07\x009\x07\x00>?\x00:\x07\x00:\x07\x00p\x07\x00<\x07\x00<\x07\x005\x01\x00@\x07\x00@\x07\x00V\x07\x00A\x07\x00A\x07\x00q\x07\x00B\x07\x00B\x07\x00#\x07\x00B\x07\x00B\x07\x00C\x07\x00C\x07\x00C\x07\x00B\x07\x00C\x07\x00K\x07\x00#\x07\x00F\x07\x00F\x07\x00U\x07\x00I\x07\x00I\x07\x00&B\x00L\x07\x00L\x07\x00\x0c\x07\x00M\x07\x00N\x07\x00\x0e\x07\x00O\x07\x00O\x07\x00W\x07\x00P\x07\x00P\x07\x00\x12\x07\x00P\x07\x00P\x07\x002\x07\x00Q\x07\x00Q\x07\x00\x18\x07\x00Q\x07\x00Q\x07\x008\x07\x00Q\x07\x00Q\x07\x00t\x07\x00U\x07\x00U\x07\x00&\x07\x00U\x07\x00U\x07\x00F\x07\x00V\x07\x00V\x07\x00 \x07\x00V\x07\x00V\x07\x00@\x07\x00W\x07\x00W\x07\x00O\x07\x00X\x07\x00o\x07\x00X\x07\x00p\x07\x00p\x07\x00\x1a\x07\x00p\x07\x00p\x07\x00:\x07\x00q\x07\x00q\x07\x00!\x07\x00q\x07\x00q\x07\x00A\x07\x00r\x07\x00r\x07\x00y\x07\x00s\x07\x00s\x07\x00\x7f\x06\x00t\x07\x00t\x07\x00\x18\x07\x00t\x07\x00t\x07\x008\x07\x00t\x07\x00t\x07\x00Q\x07\x00u\x07\x00u\x07\x00\x15\x07\x00u\x07\x00u\x07\x005\x07\x00w\x07\x00x\x07\x00w\x07\x00y\x07\x00y\x07\x00r\x07\x00z\x07\x00{\x07\x00z\x07\x00}\x07\x00\x7f\x07\x00{\x06\x00\x00\x08\x00\x0f\x08\x00P\x08\x00\x10\x08\x00/\x08\x000\x08\x00\x12\x08\x00\x12\x08\x00\x009\x00\x14\x08\x00\x14\x08\x00\x019\x00\x1e\x08\x00\x1e\x08\x00\x029\x00!\x08\x00\"\x08\x00\x039\x00\"\x08\x00\"\x08\x00\x059\x00*\x08\x00*\x08\x00\x069\x000\x08\x00O\x08\x00\x10\x08\x002\x08\x002\x08\x00\x009\x004\x08\x004\x08\x00\x019\x00>\x08\x00>\x08\x00\x029\x00A\x08\x00B\x08\x00\x039\x00B\x08\x00B\x08\x00\x059\x00J\x08\x00J\x08\x00\x069\x00P\x08\x00_\x08\x00\x00\x08\x00`\x08\x00a\x08\x00`\x08\x00b\x08\x00b\x08\x00c\x08\x00b\x08\x00b\x08\x00\x079\x00c\x08\x00c\x08\x00b\x08\x00c\x08\x00c\x08\x00\x079\x00d\x08\x00\x01\x09\x00d\x08\x00\x0a\x09\x00?\x09\x00\x0a\x09\x00@\x09\x00@\x09\x00O\x09\x00A\x09\x00N\x09\x00A\x09\x00O\x09\x00O\x09\x00@\x09\x00P\x09\x00/\x0a\x00P\x09\x001\x0a\x00V\x0a\x00a\x0a\x00a\x0a\x00\x06\x0b\x001\x0a\x00 !\x00E!\x00\x00Z\x00G!\x00G!\x00'Z\x00M!\x00M!\x00-Z\x00P!\x00z!\x00\x109\x00}!\x00\x7f!\x00=9\x00 '\x00o'\x00pV\x02p'\x00u'\x00x'\x00x'\x00}'\x00p'\x00\x009\x00\x009\x00\x12\x08\x00\x009\x00\x009\x002\x08\x00\x019\x00\x019\x00\x14\x08\x00\x019\x00\x019\x004\x08\x00\x029\x00\x029\x00\x1e\x08\x00\x029\x00\x029\x00>\x08\x00\x039\x00\x049\x00!\x08\x00\x039\x00\x049\x00A\x08\x00\x049\x00\x049\x00\x059\x00\x059\x00\x059\x00\"\x08\x00\x059\x00\x059\x00B\x08\x00\x059\x00\x059\x00\x049\x00\x069\x00\x069\x00*\x08\x00\x069\x00\x069\x00J\x08\x00\x079\x00\x079\x00b\x08\x00\x079\x00\x079\x00c\x08\x00\x089\x00\x089\x00JL\x02\x089\x00\x089\x00KL\x02\x099\x00\x0a9\x00\x099\x00\x109\x00:9\x00P!\x00=9\x00?9\x00}!\x00y:\x00y:\x00}N\x02}:\x00}:\x00cX\x00\x0e;\x00\x0e;\x00FO\x02\x00<\x00_<\x00\x00<\x00`<\x00`<\x00a<\x00`<\x00`<\x00\x1b=\x00a<\x00a<\x00`<\x00a<\x00a<\x00\x1b=\x00b<\x00\x15=\x00b<\x00\x1b=\x00\x1b=\x00`<\x00\x1b=\x00\x1b=\x00a<\x00\x1e=\x00\x1e=\x00_\x01\x00 =\x00\x7f=\x00 =\x00\x00>\x00\x07>\x00\x08>\x00\x08>\x00\x0f>\x00\x00>\x00\x10>\x00\x15>\x00\x18>\x00\x18>\x00\x1d>\x00\x10>\x00 >\x00'>\x00(>\x00(>\x00/>\x00 >\x000>\x007>\x008>\x008>\x00?>\x000>\x00@>\x00E>\x00H>\x00H>\x00M>\x00@>\x00Q>\x00Q>\x00Y>\x00S>\x00S>\x00[>\x00U>\x00U>\x00]>\x00W>\x00W>\x00_>\x00Y>\x00Y>\x00Q>\x00[>\x00[>\x00S>\x00]>\x00]>\x00U>\x00_>\x00_>\x00W>\x00`>\x00g>\x00h>\x00h>\x00o>\x00`>\x00p>\x00q>\x00:?\x00r>\x00u>\x00H?\x00v>\x00w>\x00Z?\x00x>\x00y>\x00x?\x00z>\x00{>\x00j?\x00|>\x00}>\x00z?\x00\x00?\x00\x07?\x00\x08?\x00\x08?\x00\x0f?\x00\x00?\x00\x10?\x00\x17?\x00\x18?\x00\x18?\x00\x1f?\x00\x10?\x00 ?\x00'?\x00(?\x00(?\x00/?\x00 ?\x000?\x001?\x008?\x003?\x003?\x00<?\x008?\x009?\x000?\x00:?\x00;?\x00p>\x00<?\x00<?\x003?\x00>?\x00>?\x00E\x06\x00>?\x00>?\x00\x19\x07\x00>?\x00>?\x009\x07\x00C?\x00C?\x00L?\x00H?\x00K?\x00r>\x00L?\x00L?\x00C?\x00P?\x00Q?\x00X?\x00S?\x00S?\x00\x10\x07\x00X?\x00Y?\x00P?\x00Z?\x00[?\x00v>\x00`?\x00a?\x00h?\x00c?\x00c?\x000\x07\x00e?\x00e?\x00l?\x00h?\x00i?\x00`?\x00j?\x00k?\x00z>\x00l?\x00l?\x00e?\x00s?\x00s?\x00|?\x00x?\x00y?\x00x>\x00z?\x00{?\x00|>\x00|?\x00|?\x00s?\x00&B\x00&B\x00)\x07\x00&B\x00&B\x00I\x07\x00*B\x00*B\x00K\x00\x00*B\x00*B\x00k\x00\x00+B\x00+B\x00E\x01\x00+B\x00+B\x00e\x01\x002B\x002B\x00NB\x00NB\x00NB\x002B\x00`B\x00oB\x00pB\x00pB\x00\x7fB\x00`B\x00\x03C\x00\x04C\x00\x03C\x006I\x00OI\x00PI\x00PI\x00iI\x006I\x00\x00X\x00/X\x000X\x000X\x00_X\x00\x00X\x00`X\x00aX\x00`X\x00bX\x00bX\x00k\x04\x00cX\x00cX\x00}:\x00dX\x00dX\x00}\x04\x00eX\x00eX\x00:\x04\x00fX\x00fX\x00>\x04\x00gX\x00lX\x00gX\x00mX\x00mX\x00Q\x04\x00nX\x00nX\x00q\x04\x00oX\x00oX\x00P\x04\x00pX\x00pX\x00R\x04\x00rX\x00sX\x00rX\x00uX\x00vX\x00uX\x00~X\x00\x7fX\x00?\x04\x00\x00Y\x00cY\x00\x00Y\x00kY\x00nY\x00kY\x00rY\x00sY\x00rY\x00\x00Z\x00%Z\x00 !\x00'Z\x00'Z\x00G!\x00-Z\x00-Z\x00M!\x00@L\x02IL\x02@L\x02JL\x02JL\x02\x089\x00JL\x02JL\x02KL\x02KL\x02KL\x02\x089\x00KL\x02KL\x02JL\x02LL\x02mL\x02LL\x02\x00M\x02\x1bM\x02\x00M\x02\"N\x02/N\x02\"N\x022N\x02oN\x022N\x02yN\x02|N\x02yN\x02}N\x02}N\x02y:\x00~N\x02\x07O\x02~N\x02\x0bO\x02\x0cO\x02\x0bO\x02\x0dO\x02\x0dO\x02e\x04\x00\x10O\x02\x13O\x02\x10O\x02\x14O\x02\x14O\x02DO\x02\x16O\x02)O\x02\x16O\x02*O\x02*O\x02f\x04\x00+O\x02+O\x02\\\x04\x00,O\x02,O\x02a\x04\x00-O\x02-O\x02l\x04\x00.O\x02.O\x02j\x04\x000O\x020O\x02\x1e\x05\x001O\x021O\x02\x07\x05\x002O\x022O\x02\x1d\x05\x003O\x023O\x02SV\x024O\x02CO\x024O\x02DO\x02DO\x02\x14O\x02EO\x02EO\x02\x02\x05\x00FO\x02FO\x02\x0e;\x00GO\x02JO\x02GO\x02KO\x02KO\x02d\x04\x00LO\x02[O\x02LO\x02\\O\x02\\O\x02\x1b\x03\x00uO\x02vO\x02uO\x02SV\x02SV\x023O\x02pV\x02?W\x02 '\x00\x05v\x03\x06v\x03\x05v\x03!~\x03:~\x03A~\x03A~\x03Z~\x03!~\x03\x00\x08\x04'\x08\x04(\x08\x04(\x08\x04O\x08\x04\x00\x08\x040\x09\x04S\x09\x04X\x09\x04X\x09\x04{\x09\x040\x09\x04p\x0a\x04z\x0a\x04\x17\x0b\x04|\x0a\x04\x0a\x0b\x04#\x0b\x04\x0c\x0b\x04\x12\x0b\x043\x0b\x04\x14\x0b\x04\x15\x0b\x04;\x0b\x04\x17\x0b\x04!\x0b\x04p\x0a\x04#\x0b\x041\x0b\x04|\x0a\x043\x0b\x049\x0b\x04\x0c\x0b\x04;\x0b\x04<\x0b\x04\x14\x0b\x04\x00\x19\x042\x19\x04@\x19\x04@\x19\x04r\x19\x04\x00\x19\x04P\x1a\x04e\x1a\x04p\x1a\x04p\x1a\x04\x05\x1b\x04P\x1a\x04 1\x04?1\x04@1\x04@1\x04_1\x04 1\x04@\\\x05_\\\x05`\\\x05`\\\x05\x7f\\\x05@\\\x05 ]\x058]\x05;]\x05;]\x05S]\x05 ]\x05\x00R\x07!R\x07\"R\x07\"R\x07CR\x07\x00R\x07" }
 // END GENERATED UNICODE TABLES
 
-export final class Regex {
-    pattern: string
-    flags: i64
-    prog: Array<i64>
+export enum RegexError {
+    // The position is a byte offset into the pattern.
+    Pattern { message: string, position: i64 },
+    Flag { flag: string },
+    // The position is a byte offset into the replacement text.
+    Replacement { message: string, position: i64 }
+}
 
-    init(pattern: string, flags: string = "") {
+// No other module can name these two classes. A Regex therefore comes from
+// compile alone, and a RegexMatch from a search.
+class RxImage {
+    const code: Array<i64>
+    init(code: Array<i64>) { this.code = code }
+}
+
+class RxRanges {
+    const offsets: Array<i64>
+    init(offsets: Array<i64>) { this.offsets = offsets }
+}
+
+// Compiles `pattern`. The flags are letters: i ignores case, m lets ^ and $
+// match at every line, s lets . match a line feed, and U swaps the meaning of
+// a quantifier with and without a question mark.
+export fn compile(pattern: string, flags: string = "") throws(RegexError) -> Regex {
+    const tree = rxParse(pattern, rxParseFlags(flags))
+    if (rxErr(tree) != 0) {
+        throw RegexError.Pattern { message: tree.errMsg[0], position: tree.meta[RXM_ERRPOS] }
+    }
+    const code = rxCompile(tree)
+    if (len(code) == 0) {
+        throw RegexError.Pattern { message: "pattern exceeds ${RX_MAX_INSTS} instructions", position: 0 }
+    }
+    return Regex(pattern, flags, RxImage(code))
+}
+
+// The pattern that matches exactly `text`.
+export fn escape(text: string) -> string { return rxEscape(text) }
+
+// A compiled pattern. Nothing in it changes, so tasks may share it.
+export final class Regex implements Sendable {
+    const pattern: string
+    const flags: string
+    private const program: Array<i64>
+
+    init(pattern: string, flags: string, image: RxImage) {
         this.pattern = pattern
-        this.flags = rxParseFlags(flags)
-        this.prog = Array<i64>()
+        this.flags = flags
+        this.program = image.code
+    }
+
+    test(text: string) -> bool {
+        const bytes = text.copyBytes()
+        var caps = rxNewCaps(this.program)
+        return rxSearch(this.program, bytes, 0, false, ref caps)
+    }
+
+    // The number of matches that findAll gives.
+    count(text: string) -> i64 { return rxCount(this.program, text) }
+
+    // The first match at or after the byte position `offset`. Assertions still
+    // see the text before it: ^ holds only at the start of the text, or of a
+    // line with the m flag.
+    find(text: string, offset: i64 = 0) -> RegexMatch? {
+        const bytes = text.copyBytes()
+        if (offset < 0 || offset > len(bytes)) { return null }
+        var caps = rxNewCaps(this.program)
+        if (!rxSearch(this.program, bytes, offset, false, ref caps)) { return null }
+        return RegexMatch(text, RxRanges(caps))
+    }
+
+    // A match that covers all of the text.
+    fullFind(text: string) -> RegexMatch? {
+        const bytes = text.copyBytes()
+        var caps = rxNewCaps(this.program)
+        if (!rxSearch(this.program, bytes, 0, true, ref caps)) { return null }
+        return RegexMatch(text, RxRanges(caps))
+    }
+
+    // The matches from left to right, none overlapping another. Null means
+    // that there is no limit.
+    findAll(text: string, limit: i64? = null) -> Array<RegexMatch> {
+        return rxFindAll(this.program, text, limit)
+    }
+
+    // Replaces the first match. In `by`, $1 and ${1} stand for a group, $0 for
+    // the whole match and $$ for a dollar sign. A group that took no part
+    // gives nothing.
+    replace(text: string, by: string) throws(RegexError) -> string {
+        return rxReplace(this.program, text, by, false)
+    }
+
+    replaceAll(text: string, by: string) throws(RegexError) -> string {
+        return rxReplace(this.program, text, by, true)
+    }
+
+    // The parts between the matches. The last of `limit` parts holds the rest
+    // of the text. An empty match does not split.
+    split(text: string, limit: i64? = null) -> Array<string> {
+        return rxSplit(this.program, text, limit)
     }
 }
 
+// What one match covers. Positions are byte offsets into the searched text.
 export final class RegexMatch {
-    start: i64
-    end: i64
-    text: string
-    groups: Array<string>
+    const start: i64
+    const end: i64
+    private const source: string
+    private const offsets: Array<i64>
 
-    init(start: i64, end: i64, text: string, groups: Array<string>) {
-        this.start = start
-        this.end = end
-        this.text = text
-        this.groups = groups
+    init(source: string, ranges: RxRanges) {
+        this.start = ranges.offsets[0]
+        this.end = ranges.offsets[1]
+        this.source = source
+        this.offsets = ranges.offsets
     }
+
+    text() -> string { return this.group(0)! }
+
+    // Group 0 is the whole match. Null for a group that took no part, and for
+    // an index that the pattern has no group for.
+    group(index: i64) -> string? {
+        if (index < 0 || index > this.groupCount()) { return null }
+        const first = this.offsets[index * 2]
+        const last = this.offsets[index * 2 + 1]
+        if (first < 0 || last < 0) { return null }
+        const whole = this.source
+        const bytes = whole.bytes()
+        return try! string.fromUtf8(bytes[first:last])
+    }
+
+    // The number of groups in the pattern, group 0 not counted.
+    groupCount() -> i64 { return len(this.offsets) / 2 - 1 }
 }
 
 const RX_F_NONE: i64 = 0
@@ -62,16 +167,14 @@ const RX_F_MULTILINE: i64 = 2
 const RX_F_DOTALL: i64 = 4
 const RX_F_UNGREEDY: i64 = 8
 
-fn rxParseFlags(flags: string) -> i64 {
-    var text = flags.copyBytes()
+fn rxParseFlags(flags: string) throws(RegexError) -> i64 {
     var parsed = RX_F_NONE
-    var i = 0
-    while (i < len(text)) {
-        var flag = text[i] as i64
-        if (flag == 105) { parsed = parsed | RX_F_IGNORECASE }
-        else if (flag == 109) { parsed = parsed | RX_F_MULTILINE }
-        else if (flag == 115) { parsed = parsed | RX_F_DOTALL }
-        i = i + 1
+    for (flag in flags) {
+        if (flag == 'i') { parsed = parsed | RX_F_IGNORECASE }
+        else if (flag == 'm') { parsed = parsed | RX_F_MULTILINE }
+        else if (flag == 's') { parsed = parsed | RX_F_DOTALL }
+        else if (flag == 'U') { parsed = parsed | RX_F_UNGREEDY }
+        else { throw RegexError.Flag { flag: string(flag) } }
     }
     return parsed
 }
@@ -822,18 +925,16 @@ fn rxAstDump(t: RxAst, n: i64) -> string {
 // Segment 2: compiler, RxAst -> program image. Replaces xregex_compile.c.
 // ============================================================================
 
-const PH_MAGIC: i64 = 0
-const PH_START: i64 = 1
-const PH_NINST: i64 = 2
-const PH_NCAPS: i64 = 3
-const PH_NGROUPS: i64 = 4
-const PH_INST_BASE: i64 = 5
-const PH_UNI_BASE: i64 = 6
-const PH_UNI_COUNT: i64 = 7
-const PH_TRAITS: i64 = 8
-const PH_ANCHORED: i64 = 9
+const PH_START: i64 = 0
+const PH_NINST: i64 = 1
+const PH_NCAPS: i64 = 2
+const PH_NGROUPS: i64 = 3
+const PH_INST_BASE: i64 = 4
+const PH_UNI_BASE: i64 = 5
+const PH_UNI_COUNT: i64 = 6
+const PH_TRAITS: i64 = 7
+const PH_ANCHORED: i64 = 8
 const PH_HEADER_LEN: i64 = 16
-const PH_MAGIC_VALUE: i64 = 1481920049
 
 const IN_OP: i64 = 0
 const IN_OUT: i64 = 1
@@ -1271,7 +1372,6 @@ fn rxCompile(t: RxAst) -> Array<i64> {
         prog.push(0)
         h = h + 1
     }
-    prog[PH_MAGIC] = PH_MAGIC_VALUE
     prog[PH_START] = start
     prog[PH_NINST] = ninst
     prog[PH_NCAPS] = 2 * (ngroups + 1)
@@ -1559,7 +1659,6 @@ fn rxAdvanceThread(x: RxX, prog: Array<i64>, text: Array<u8>, whole: bool,
 // With `whole`, a match must start at `at` and end with the text.
 fn rxSearch(prog: Array<i64>, text: Array<u8>, at: i64, whole: bool,
             caps: ref Array<i64>) -> bool {
-    if (len(prog) == 0) { return false }
     var base = prog[PH_INST_BASE]
     var ninst = prog[PH_NINST]
     var ncaps = prog[PH_NCAPS]
@@ -1664,13 +1763,10 @@ fn rxSearch(prog: Array<i64>, text: Array<u8>, at: i64, whole: bool,
 }
 
 // ============================================================================
-// Segment 4: top-level API. Replaces xregex.c.
+// Segment 4: the operations of a Regex. Replaces xregex.c.
 //
 // One path per operation. The C side kept a "fast path" for capture-free
-// replacement next to the general one, and the two disagreed on empty matches
-// (mine 6): the fast path appended the byte at p a second time, duplicating a
-// character and skipping text. Deleting the fast path removes the possibility
-// of disagreement rather than fixing one of the two copies.
+// replacement next to the general one, and the two disagreed on empty matches.
 // ============================================================================
 
 fn rxNewCaps(prog: Array<i64>) -> Array<i64> {
@@ -1687,15 +1783,7 @@ fn rxBytesToStr(text: Array<u8>, lo: i64, hi: i64) -> string {
     return try! string.fromUtf8(b[:])
 }
 
-fn rxTest(prog: Array<i64>, s: string) -> bool {
-    if (len(prog) == 0) { return false }
-    var text = s.copyBytes()
-    var caps = rxNewCaps(prog)
-    return rxSearch(prog, text, 0, false, ref caps)
-}
-
 fn rxCount(prog: Array<i64>, s: string) -> i64 {
-    if (len(prog) == 0) { return 0 }
     var text = s.copyBytes()
     var caps = rxNewCaps(prog)
     var n = len(text)
@@ -1713,31 +1801,17 @@ fn rxCount(prog: Array<i64>, s: string) -> i64 {
     return total
 }
 
-// Mine 5 (FIXED): the C slow path produced an empty match twice, so
-// findAll(/$/, "abc") returned two entries at offset 3 while count(/$/, "abc")
-// returned one -- one question with two answers. Each position now yields at
-// most one match, and count uses the same stepping rule.
-// Mine 8 (KEPT): limit == 0 means "no results" for findAll, while for split it
-// means "unlimited". The two are opposites and both are preserved.
-fn rxFindAllRanges(prog: Array<i64>, s: string, limit: i64) -> Array<i64> {
-    var out: Array<i64> = Array<i64>()
-    if (!rxProgValid(prog)) { return out }
-    if (limit == 0) { return out }
-    var text = s.copyBytes()
-    var n = len(text)
-    var ncaps = prog[PH_NCAPS]
-    var caps = rxNewCaps(prog)
+// Each position yields at most one match, also an empty one, and count steps
+// the same way.
+fn rxFindAll(prog: Array<i64>, s: string, limit: i64?) -> Array<RegexMatch> {
+    var out: Array<RegexMatch> = Array<RegexMatch>()
+    const text = s.copyBytes()
     var pos = 0
-    var found = 0
-    while (pos <= n) {
-        if (limit > 0 && found >= limit) { break }
+    while (pos <= len(text)) {
+        if (limit != null && len(out) >= limit!) { break }
+        var caps = rxNewCaps(prog)
         if (!rxSearch(prog, text, pos, false, ref caps)) { break }
-        var k = 0
-        while (k < ncaps) {
-            out.push(caps[k])
-            k = k + 1
-        }
-        found = found + 1
+        out.push(RegexMatch(s, RxRanges(caps)))
         if (caps[1] == caps[0]) {
             pos = rxNextScalarBoundary(text, caps[0])
         } else {
@@ -1747,84 +1821,92 @@ fn rxFindAllRanges(prog: Array<i64>, s: string, limit: i64) -> Array<i64> {
     return out
 }
 
-// Mine 10 (KEPT): $N reads digits greedily ($12 is group 12); a group that is
-// absent or did not participate inserts nothing; an unclosed ${ silently
-// discards the rest of the replacement; and \1 is not a reference.
 // Output buffer. A plain Array parameter is a read capability, so the buffer
 // travels as a field of an object instead.
 class RxBuf {
     b: Array<u8> = Array<u8>()
-}
 
-fn rxAppendRepl(buf: RxBuf, repl: Array<u8>, text: Array<u8>,
-                caps: Array<i64>, ncaps: i64) {
-    var i = 0
-    var m = len(repl)
-    while (i < m) {
-        var ch = repl[i] as i64
-        if (ch != 36) {                                  // not '$'
-            buf.b.push(repl[i])
+    append(bytes: Array<u8>, first: i64, last: i64) {
+        var i = first
+        while (i < last) {
+            this.b.push(bytes[i])
             i = i + 1
-            continue
         }
-        if (i + 1 >= m) {
-            buf.b.push(repl[i])
-            i = i + 1
-            continue
-        }
-        var nx = repl[i + 1] as i64
-        if (nx == 123) {                                 // ${
-            var j = i + 2
-            var num = 0
-            var sawDigit = false
-            while (j < m && (repl[j] as i64) >= 48 && (repl[j] as i64) <= 57) {
-                num = num * 10 + ((repl[j] as i64) - 48)
-                sawDigit = true
-                j = j + 1
-            }
-            if (j < m && (repl[j] as i64) == 125 && sawDigit) {
-                if (num * 2 + 1 < ncaps && caps[num * 2] >= 0) {
-                    var q = caps[num * 2]
-                    while (q < caps[num * 2 + 1]) {
-                        buf.b.push(text[q])
-                        q = q + 1
-                    }
-                }
-                i = j + 1
-            } else {
-                // unclosed ${ : drop the rest of the replacement
-                i = m
-            }
-            continue
-        }
-        if (nx >= 48 && nx <= 57) {
-            var j2 = i + 1
-            var num2 = 0
-            while (j2 < m && (repl[j2] as i64) >= 48 && (repl[j2] as i64) <= 57) {
-                num2 = num2 * 10 + ((repl[j2] as i64) - 48)
-                j2 = j2 + 1
-            }
-            if (num2 * 2 + 1 < ncaps && caps[num2 * 2] >= 0) {
-                var q2 = caps[num2 * 2]
-                while (q2 < caps[num2 * 2 + 1]) {
-                    buf.b.push(text[q2])
-                    q2 = q2 + 1
-                }
-            }
-            i = j2
-            continue
-        }
-        buf.b.push(repl[i])
-        i = i + 1
     }
 }
 
-fn rxReplace(prog: Array<i64>, s: string, repl: string, all: bool) -> string {
-    if (len(prog) == 0) { return s }
+// A replacement as a list of pieces, three numbers each: -1 and the bytes to
+// copy as they are, or a group.
+class RxPieces {
+    list: Array<i64> = Array<i64>()
+
+    add(group: i64, first: i64, last: i64) {
+        this.list.push(group)
+        this.list.push(first)
+        this.list.push(last)
+    }
+}
+
+// $N reads as many digits as there are. A dollar sign before anything else
+// stands for itself.
+fn rxReplacement(by: Array<u8>, groups: i64) throws(RegexError) -> RxPieces {
+    const pieces = RxPieces()
+    const n = len(by)
+    var start = 0                     // the bytes not in a piece yet
+    var i = 0
+    while (i < n) {
+        if ((by[i] as i64) != 36) {                       // '$'
+            i = i + 1
+            continue
+        }
+        const dollar = i
+        i = i + 1
+        if (i < n && (by[i] as i64) == 36) {              // "$$" keeps the first
+            pieces.add(-1, start, i)
+            i = i + 1
+            start = i
+            continue
+        }
+        const braced = i < n && (by[i] as i64) == 123     // '{'
+        if (braced) { i = i + 1 }
+        const digits = i
+        var group = 0
+        while (i < n && (by[i] as i64) >= 48 && (by[i] as i64) <= 57) {
+            if (group <= RX_MAX_GROUPS) { group = group * 10 + ((by[i] as i64) - 48) }
+            i = i + 1
+        }
+        if (braced) {
+            if (i == digits || i >= n || (by[i] as i64) != 125) {   // '}'
+                throw RegexError.Replacement { message: "expected a group number and a closing brace", position: dollar }
+            }
+            i = i + 1
+        } else if (i == digits) { continue }
+        if (group > groups) {
+            throw RegexError.Replacement { message: "the pattern has no such group", position: dollar }
+        }
+        pieces.add(-1, start, dollar)
+        pieces.add(group, 0, 0)
+        start = i
+    }
+    pieces.add(-1, start, n)
+    return pieces
+}
+
+fn rxAppendRepl(buf: RxBuf, by: Array<u8>, pieces: Array<i64>, text: Array<u8>, caps: Array<i64>) {
+    var i = 0
+    while (i < len(pieces)) {
+        const group = pieces[i]
+        if (group < 0) { buf.append(by, pieces[i + 1], pieces[i + 2]) }
+        else { buf.append(text, caps[group * 2], caps[group * 2 + 1]) }
+        i = i + 3
+    }
+}
+
+fn rxReplace(prog: Array<i64>, s: string, repl: string, all: bool) throws(RegexError) -> string {
     var text = s.copyBytes()
-    var rb = repl.copyBytes()
+    var by = repl.copyBytes()
+    const pieces = rxReplacement(by, prog[PH_NGROUPS])
     var n = len(text)
-    var ncaps = prog[PH_NCAPS]
     var caps = rxNewCaps(prog)
     var buf = RxBuf()
     var pos = 0
@@ -1832,12 +1914,8 @@ fn rxReplace(prog: Array<i64>, s: string, repl: string, all: bool) -> string {
     var done = false
     while (!done && pos <= n) {
         if (!rxSearch(prog, text, pos, false, ref caps)) { break }
-        var i = last
-        while (i < caps[0]) {
-            buf.b.push(text[i])
-            i = i + 1
-        }
-        rxAppendRepl(buf, rb, text, caps, ncaps)
+        buf.append(text, last, caps[0])
+        rxAppendRepl(buf, by, pieces.list, text, caps)
         last = caps[1]
         if (caps[1] == caps[0]) {
             // One empty match per scalar boundary. Copy the complete scalar
@@ -1845,11 +1923,7 @@ fn rxReplace(prog: Array<i64>, s: string, repl: string, all: bool) -> string {
             // remain valid UTF-8.
             if (caps[0] < n) {
                 var next = rxNextScalarBoundary(text, caps[0])
-                var scalarPos = caps[0]
-                while (scalarPos < next) {
-                    buf.b.push(text[scalarPos])
-                    scalarPos = scalarPos + 1
-                }
+                buf.append(text, caps[0], next)
                 last = next
                 pos = next
             } else {
@@ -1860,34 +1934,21 @@ fn rxReplace(prog: Array<i64>, s: string, repl: string, all: bool) -> string {
         }
         if (!all) { done = true }
     }
-    var k = last
-    while (k < n) {
-        buf.b.push(text[k])
-        k = k + 1
-    }
+    buf.append(text, last, n)
     const bytes = buf.b
     return try! string.fromUtf8(bytes[:])
 }
 
-// Mine 7 (FIXED): the C split silently truncated at 256 parts and dropped the
-// tail (XR_REGEX_CORE_SPLIT_MAX_PARTS plus the `count < max_parts` guard in
-// xregex.c:717 both failing at once). Measured on the C engine: 300 separators
-// produced 256 parts and the last one was wrong. Array<string> has no ceiling
-// and the tail is always emitted.
-// Mine 8 (KEPT): for split, limit == 0 means unlimited.
-fn rxSplit(prog: Array<i64>, s: string, limit: i64) -> Array<string> {
+fn rxSplit(prog: Array<i64>, s: string, limit: i64?) -> Array<string> {
     var parts: Array<string> = Array<string>()
+    if (limit != null && limit! <= 0) { return parts }
     var text = s.copyBytes()
     var n = len(text)
-    if (len(prog) == 0) {
-        parts.push(s)
-        return parts
-    }
     var caps = rxNewCaps(prog)
     var pos = 0
     var last = 0
     while (pos <= n) {
-        if (limit > 0 && len(parts) >= limit - 1) { break }
+        if (limit != null && len(parts) >= limit! - 1) { break }
         if (!rxSearch(prog, text, pos, false, ref caps)) { break }
         if (caps[0] == caps[1]) {
             // An empty separator never splits; resume at the next scalar.
@@ -1925,195 +1986,3 @@ fn rxEscape(s: string) -> string {
     }
     return try! string.fromUtf8(outb[:])
 }
-
-// Normalise a limit argument the way xr_regex_core_limit_arg does
-// (src/shared/xr_regex_core.h:102-110): anything that is not an int is -1.
-fn rxLimitArg(present: bool, v: i64) -> i64 {
-    if (!present) { return -1 }
-    return v
-}
-
-
-// ============================================================================
-// Public surface
-// ============================================================================
-
-// compile() used to report a bad pattern with xr_runtime_error and answer null
-// (xregex_binding.c:238-242). Now that the parser is Xray the failure is a
-// throw: `-> Regex` cannot answer null, and handing back a silently
-// never-matching Regex would hide the error. Declared here rather than in the
-// prelude because a prelude enum also needs a C-side global slot to publish
-// its values, while an .xr enum is usable directly -- csv.xr and encoding.xr
-// do the same.
-export enum RegexError {
-    InvalidPattern { message: string, position: i64 }
-}
-
-// The program image is compiled on first use and memoised in the source object.
-// Literals call the same constructor as explicit source construction, so this
-// is the only cache and the only lazy-compilation policy.
-// The write is idempotent -- the same pattern and flags compile to an equal
-// image -- so two coroutines racing here can at worst compile twice. That is
-// the whole of the mutable state in this engine, and it is why the DFA is
-// gone: its cache was written mid-match and could tear.
-fn rxProgOf(pattern: Regex) -> Array<i64> {
-    if (len(pattern.prog) == 0) {
-        var t = rxParse(pattern.pattern, pattern.flags)
-        var np = rxCompile(t)
-        if (len(np) == 0) {
-            // A pattern that does not compile still has to memoise something,
-            // or every call would parse it again. A zero header is an invalid
-            // image: PH_MAGIC does not match, so rxProgValid rejects it.
-            var z = 0
-            while (z < PH_HEADER_LEN) {
-                pattern.prog.push(0)
-                z = z + 1
-            }
-        } else {
-            var i = 0
-            while (i < len(np)) {
-                pattern.prog.push(np[i])
-                i = i + 1
-            }
-        }
-    }
-    return pattern.prog
-}
-
-fn rxProgValid(prog: Array<i64>) -> bool {
-    if (len(prog) < PH_HEADER_LEN) { return false }
-    return prog[PH_MAGIC] == PH_MAGIC_VALUE
-}
-
-export fn compile(pattern: string, flags: string = "") throws(RegexError) -> Regex {
-    var re = Regex(pattern, flags)
-    // Compile eagerly so a bad pattern is reported by compile(), where C
-    // reported it. C answered null after xr_runtime_error
-    // (xregex_binding.c:238-242); `-> Regex` cannot answer null, and handing
-    // back a silently never-matching Regex would hide the error, so it throws.
-    var t = rxParse(pattern, re.flags)
-    // The C binding threw away error_msg and error_pos and reported a generic
-    // code (xregex_binding.c:238-242); both travel out of here.
-    if (rxErr(t) != 0) { throw RegexError.InvalidPattern { message: t.errMsg[0], position: t.meta[RXM_ERRPOS] } }
-    var prog = rxCompile(t)
-    if (len(prog) == 0) {
-        throw RegexError.InvalidPattern {
-            message: "pattern exceeds ${RX_MAX_INSTS} instructions",
-            position: 0
-        }
-    }
-    var i = 0
-    while (i < len(prog)) {
-        re.prog.push(prog[i])
-        i = i + 1
-    }
-    return re
-}
-
-// Parses only; it never compiles. A pattern whose instruction count exceeds
-// the cap is therefore still "valid" here and fails in compile(), which is the
-// C behaviour and is preserved.
-export fn isValid(pattern: string) -> bool {
-    return rxErr(rxParse(pattern, RX_F_NONE)) == 0
-}
-
-export fn test(pattern: Regex, s: string) -> bool {
-    return rxTest(rxProgOf(pattern), s)
-}
-
-export fn count(pattern: Regex, s: string) -> i64 {
-    return rxCount(rxProgOf(pattern), s)
-}
-
-// Groups that did not participate become "" rather than null: the C match
-// object pushed xr_null() into groups, which Array<string> cannot hold.
-fn rxMakeMatch(text: Array<u8>, caps: Array<i64>, ncaps: i64) -> RegexMatch {
-    var g: Array<string> = Array<string>()
-    var i = 0
-    while (i * 2 + 1 < ncaps) {
-        if (caps[i * 2] >= 0 && caps[i * 2 + 1] >= 0) {
-            g.push(rxBytesToStr(text, caps[i * 2], caps[i * 2 + 1]))
-        } else {
-            g.push("")
-        }
-        i = i + 1
-    }
-    return RegexMatch(caps[0], caps[1], rxBytesToStr(text, caps[0], caps[1]), g)
-}
-
-// Search from the byte position `offset`. Assertions still see the text before
-// it: `^` holds only at the start of the text, or of a line with the m flag.
-export fn find(pattern: Regex, s: string, offset: i64 = 0) -> RegexMatch? {
-    var prog = rxProgOf(pattern)
-    if (!rxProgValid(prog)) { return null }
-    var text = s.copyBytes()
-    if (offset < 0 || offset > len(text)) { return null }
-    var caps = rxNewCaps(prog)
-    if (!rxSearch(prog, text, offset, false, ref caps)) { return null }
-    return rxMakeMatch(text, caps, prog[PH_NCAPS])
-}
-
-export fn fullFind(pattern: Regex, s: string) -> RegexMatch? {
-    var prog = rxProgOf(pattern)
-    if (!rxProgValid(prog)) { return null }
-    var text = s.copyBytes()
-    var caps = rxNewCaps(prog)
-    if (!rxSearch(prog, text, 0, true, ref caps)) { return null }
-    if (caps[0] != 0 || caps[1] != len(text)) { return null }
-    return rxMakeMatch(text, caps, prog[PH_NCAPS])
-}
-
-export fn findAll(pattern: Regex, s: string, limit: i64 = -1) -> Array<RegexMatch> {
-    var out: Array<RegexMatch> = Array<RegexMatch>()
-    var prog = rxProgOf(pattern)
-    if (!rxProgValid(prog)) { return out }
-    var text = s.copyBytes()
-    var ncaps = prog[PH_NCAPS]
-    var flat = rxFindAllRanges(prog, s, limit)
-    var caps: Array<i64> = Array<i64>(ncaps, -1)
-    var k = 0
-    while ((k + 1) * ncaps <= len(flat)) {
-        var j = 0
-        while (j < ncaps) {
-            caps[j] = flat[k * ncaps + j]
-            j = j + 1
-        }
-        out.push(rxMakeMatch(text, caps, ncaps))
-        k = k + 1
-    }
-    return out
-}
-
-export fn findText(pattern: Regex, s: string) -> string? {
-    var prog = rxProgOf(pattern)
-    if (!rxProgValid(prog)) { return null }
-    var text = s.copyBytes()
-    var caps = rxNewCaps(prog)
-    if (!rxSearch(prog, text, 0, false, ref caps)) { return null }
-    return rxBytesToStr(text, caps[0], caps[1])
-}
-
-export fn findGroup(pattern: Regex, s: string, index: i64) -> string? {
-    var prog = rxProgOf(pattern)
-    if (!rxProgValid(prog)) { return null }
-    var text = s.copyBytes()
-    var caps = rxNewCaps(prog)
-    if (!rxSearch(prog, text, 0, false, ref caps)) { return null }
-    if (index < 0 || index * 2 + 1 >= prog[PH_NCAPS]) { return null }
-    if (caps[index * 2] < 0 || caps[index * 2 + 1] < 0) { return null }
-    return rxBytesToStr(text, caps[index * 2], caps[index * 2 + 1])
-}
-
-export fn replace(pattern: Regex, s: string, repl: string) -> string {
-    return rxReplace(rxProgOf(pattern), s, repl, false)
-}
-
-export fn replaceAll(pattern: Regex, s: string, repl: string) -> string {
-    return rxReplace(rxProgOf(pattern), s, repl, true)
-}
-
-export fn split(pattern: Regex, s: string, limit: i64 = -1) -> Array<string> {
-    return rxSplit(rxProgOf(pattern), s, limit)
-}
-
-export fn escape(s: string) -> string { return rxEscape(s) }
