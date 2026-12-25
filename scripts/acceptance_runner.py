@@ -534,6 +534,45 @@ def sample_history(samples: list[dict], candidate: dict) -> dict:
     return dict(samples=len(samples), distinct=len(seen), matching_receipts=seen.get(outcome, []))
 
 
+def _refused(row: dict, stage: str) -> bool:
+    """The compiler stopped here. A program that ran and failed does not say what the build says."""
+    record, build = row.get(stage), row["build"]
+    if not record or record["status"] not in {"rejected", "failure", "wrong_output"} or record["exit_code"] != 1:
+        return False
+    if stage in {"check", "build"}:
+        return bool(record["first_diagnostic"])
+    return _refused(row, "build") and record["first_diagnostic"] == build["first_diagnostic"]
+
+
+def stated_refusals(rows: dict[str, dict], records: dict[str, dict]) -> dict[str, str]:
+    """A refusal is stated for one exact input. A later version of the program needs another review."""
+    return {key: entry["refusal"] for key, entry in records.items() if "refusal" in entry and key in rows
+            and entry["input"] == reviews.digest(_input(rows[key]))}
+
+
+def _moved(old: dict, new: dict, line: str | None) -> set[str]:
+    """Commands that refused the program before and now refuse it with exactly the reviewed diagnostic."""
+    stated = {stage for stage in (*STAGES, "test") if _refused(new, stage) and new[stage]["first_diagnostic"] == line}
+    moved = {stage for stage in stated if _refused(old, stage)}
+    # The check may find what both backends refused behind it before.
+    return moved | (stated & {"check"}) if {"vm", "build"} <= moved else moved
+
+
+def moved_refusals(baseline: list[dict], candidate: list[dict], records: dict[str, dict]) -> dict[str, dict]:
+    """Propose a review for each unchanged program that is refused with another diagnostic."""
+    before, current = _index(baseline), _index(candidate)
+    stated = stated_refusals(current, records)
+    proposals = {}
+    for key in sorted(before.keys() & current.keys()):
+        old, new = before[key], current[key]
+        if "probe_root" in old or _input(old) != _input(new) or not (_refused(old, "build") and _refused(new, "build")):
+            continue
+        line = new["build"]["first_diagnostic"]
+        if line not in {old["build"]["first_diagnostic"], stated.get(key)}:
+            proposals[key] = {"input": reviews.digest(_input(new)), "refusal": line}
+    return proposals
+
+
 def _confirmed_fixture(row: dict) -> bool:
     """A new fixture must satisfy its exact, independent stream and exit expectations."""
     expected = row.get("oracle")
@@ -581,6 +620,7 @@ def compare(baseline_rows: list[dict], rows: list[dict], records: dict[str, dict
     errors = []
     changes = input_changes(baseline_rows, rows)
     accepted = reviews.accepted(changes, records or {})
+    stated = stated_refusals(current, records or {})
     schedules = schedule_changes(before, current)
     verified = verified_semantics(before, current)
     for change in changes:
@@ -624,13 +664,17 @@ def compare(baseline_rows: list[dict], rows: list[dict], records: dict[str, dict
             errors.extend(_compare_reviewed(key, old, new, "exit" in review))
             continue
         reviewed = key in schedules or key in verified
-        if not reviewed and verdict != "unmatched" and _verdict(new) not in {verdict, "equal"}:
+        moved = _moved(old, new, stated.get(key))
+        alike = {"vm", "build"} <= moved and (new["check"]["status"] == "pass" or "check" in moved)
+        if not reviewed and not alike and verdict != "unmatched" and _verdict(new) not in {verdict, "equal"}:
             errors.append(f"{key}: lost backend agreement")
         for stage in (*STAGES, "test"):
             a, b = old.get(stage), new.get(stage)
             if not a or not b:
                 if stage != "test" or a != b:
                     errors.append(f"{key}: missing {stage} observation")
+                continue
+            if stage in moved:
                 continue
             if a["status"] != b["status"]:
                 if b["status"] not in ACCEPTED:

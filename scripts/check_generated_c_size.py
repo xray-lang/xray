@@ -596,12 +596,14 @@ def compare_functions(before: dict, after: dict, failures: list[str]) -> Counter
     return Counter(matched=len(pairs), removed=len(old) - len(pairs), added=len(new) - len(pairs))
 
 
-def reviewed_inputs(before: list[dict], after: list[dict], records: dict[str, dict]) -> dict[str, dict]:
+def reviewed_inputs(before: list[dict], after: list[dict], records: dict[str, dict]) -> tuple[dict, dict]:
+    """The changed programs, and the refusals stated for programs that did not change."""
     if not records:
-        return {}
-    from acceptance_runner import input_changes
+        return {}, {}
+    from acceptance_runner import input_changes, stated_refusals
 
-    return reviews.accepted(input_changes(before, after), records)
+    return (reviews.accepted(input_changes(before, after), records),
+            stated_refusals({row["id"]: row for row in after}, records))
 
 
 def compare(before: tuple, after: tuple, records: dict[str, dict] | None = None) -> tuple[dict, list[str]]:
@@ -618,7 +620,7 @@ def compare(before: tuple, after: tuple, records: dict[str, dict] | None = None)
     failures, lhs, rhs, added = [], [], [], []
     reviewed_refusals = {"source": [], "lowering": []}
     records = records or {}
-    accepted = reviewed_inputs(old_inputs, new_inputs, records)
+    accepted, stated = reviewed_inputs(old_inputs, new_inputs, records)
     functions = Counter()
     for key in sorted(old.keys() | new.keys()):
         if key not in new:
@@ -668,8 +670,8 @@ def compare(before: tuple, after: tuple, records: dict[str, dict] | None = None)
                 rhs.append(current)
                 functions.update(compare_functions(prior, current, failures))
                 continue
-            if current["status"] != "pass" and any(prior[k] != current[k] for k in
-                    ("status", "exit_code", "first_diagnostic")):
+            if (current["status"] != "pass" and current["first_diagnostic"] != stated.get(key)
+                    and any(prior[k] != current[k] for k in ("status", "exit_code", "first_diagnostic"))):
                 failures.append(f"{key}: C refusal or compiler failure changed")
         elif current["status"] == "failure":
             failures.append(f"{key}: new input failed after check")

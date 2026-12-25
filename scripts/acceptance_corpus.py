@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -514,7 +516,7 @@ def verify_refusal_origins(revision: str, rows: list[dict]) -> None:
             require(row.get("probe_root") == str(ROOT), f"{key}: missing original refusal probe")
 
 
-def _others(rows: dict, accepted: dict, verified: set[str]) -> dict:
+def _others(rows: dict, accepted: set[str], verified: set[str]) -> dict:
     rest = {key: row for key, row in rows.items() if key not in accepted}
     return runner.paired_summary(runner.summarize(list(rest.values())), rest, verified & rest.keys())
 
@@ -537,6 +539,9 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
     # Reviews cover this repository's own programs. The ports have their own history.
     changes = runner.input_changes(before["core"], after["core"])
     accepted = reviews.accepted(changes, records or {})
+    stated = runner.stated_refusals(runner._index(after["core"]), records or {})
+    moved = runner.moved_refusals(before["core"], after["core"], {})
+    restated = {key for key, entry in moved.items() if stated.get(key) == entry["refusal"]}
     tests = {row["id"]: runner._cases(row) for row in after["core"]}
     failures = compare_smoke(prior, actual, accepted)
     for name in sorted(set(prior["recorded_tests"]) - set(actual["recorded_tests"])):
@@ -552,8 +557,9 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
         if group not in after:
             failures.append(f"{group}: missing inventory")
             continue
-        approved = accepted if group == "core" else {}
-        failures.extend(f"{group}: {error}" for error in runner.compare(before[group], after[group], approved))
+        approved = (accepted.keys() | restated) if group == "core" else set()
+        failures.extend(f"{group}: {error}" for error in runner.compare(
+            before[group], after[group], records if group == "core" else None))
         old, new = runner._index(before[group]), runner._index(after[group])
         differences = runner.schedule_changes(old, new)
         verified = runner.verified_semantics(old, new)
@@ -571,7 +577,8 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
         if approved:
             # A reviewed program was judged on its own. Its gain or loss must not
             # move the totals that stand for every other program.
-            print(f"{group} reviewed inputs: {sorted(approved)}")
+            print(f"{group} reviewed inputs: {sorted(accepted)}")
+            print(f"{group} reviewed refusals: {sorted(restated)}")
             left, right = (_others(rows, approved, verified) for rows in (old, new))
         for field in STRENGTH:
             previous, current = left[field], right[field]
@@ -582,6 +589,10 @@ def check(baseline: Path, candidate: Path, records: dict[str, dict] | None = Non
         print(f"{len(pending)} input changes have no review. Before merging, look at each one, then run\n"
               f"  python3 scripts/acceptance_corpus.py review --baseline "
               f"{prior['compiler']['identity'].get('commit')} --record")
+    unstated = {key: entry for key, entry in moved.items() if key not in restated}
+    if unstated:
+        print(f"{len(unstated)} unchanged programs are refused with another diagnostic. Before merging, add each "
+              f"one that is intended to {reviews.FILE.name}:\n{reviews.render(unstated).decode()}", end="")
     return failures
 
 
@@ -595,15 +606,52 @@ def _snapshot(revision: str, folder: Path) -> list[dict]:
     return inputs.discover(folder.resolve(strict=True), platform="linux")["core"]["programs"]
 
 
-def review(baseline: str, candidate: str, *, write=False, path: Path = reviews.FILE) -> int:
-    """List the input changes that a branch makes and the gate would refuse."""
+def _refusals(root: Path, programs: list[dict], binary: Path, jobs: int) -> dict[str, str]:
+    """Find the refused programs quickly. Writing C needs neither a C compiler nor a run."""
+    env = dict(os.environ, XRAY_STDLIB_PATH=str(root / "stdlib"), NO_COLOR="1")
+
+    def first(row: dict) -> str | None:
+        with tempfile.TemporaryDirectory(prefix="xr-review-") as directory:
+            source = root / row["path"] if row["path"] else Path(directory).resolve() / "source.xr"
+            if not row["path"]:
+                source.write_bytes(row["text"].encode("utf-8"))
+            result = subprocess.run([binary, "build", "-c", source, "-o", Path(directory) / "program.c"], env=env,
+                                    cwd=directory, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            message = result.stderr.decode("utf-8", "replace")
+            return runner._first(message, source, root, row["id"]) if result.returncode else None
+
+    with ThreadPoolExecutor(jobs) as pool:
+        lines = zip(programs, pool.map(first, programs), strict=True)
+        return {row["id"]: line for row, line in lines if line is not None}
+
+
+def _moved_refusals(folders: list[Path], programs: list[list[dict]], compilers: list[Path], jobs: int,
+                    records: dict[str, dict]) -> dict[str, dict]:
+    """Run the programs that are refused with another diagnostic exactly as the gate does."""
+    for folder, binary in zip(folders, compilers, strict=True):
+        product(folder, binary)
+    before, after = ({row["id"]: row for row in rows if row["id"] not in runner.refusals.RULES} for rows in programs)
+    current = _refusals(folders[1], [row for key, row in after.items() if key in before], compilers[1], jobs)
+    previous = _refusals(folders[0], [before[key] for key in current], compilers[0], jobs)
+    keys = sorted(key for key, line in previous.items() if line != current[key])
+    if not keys:
+        return {}
+    old, new = (runner.run_programs(folder, [rows[key] for key in keys], binary, jobs=jobs)
+                for folder, rows, binary in zip(folders, (before, after), compilers, strict=True))
+    return runner.moved_refusals(old, new, records)
+
+
+def review(baseline: str, candidate: str, *, write=False, path: Path = reviews.FILE,
+           compilers: list[Path] | None = None, jobs: int = 4) -> int:
+    """List the changes that a branch makes and the gate would refuse."""
     target = inputs._git(ROOT, "rev-parse", "--verify", candidate + "^{commit}").strip()
     origin = inputs._git(ROOT, "merge-base", baseline, target).strip()
-    with tempfile.TemporaryDirectory(prefix="xr-review-") as directory:
-        before, after = (_snapshot(revision, Path(directory) / name)
-                         for name, revision in (("before", origin), ("after", target)))
-    changes = runner.input_changes(before, after)
     records = reviews.load(path)
+    with tempfile.TemporaryDirectory(prefix="xr-review-") as directory:
+        folders = [Path(directory).resolve() / name for name in ("before", "after")]
+        before, after = (_snapshot(revision, folder) for revision, folder in zip((origin, target), folders))
+        moved = _moved_refusals(folders, [before, after], compilers, jobs, records) if compilers else {}
+    changes = runner.input_changes(before, after)
     accepted = reviews.accepted(changes, records)
     pending = _unreviewed(changes, accepted)
     print(f"{origin[:10]}..{target[:10]}: {len(changes)} input changes, {len(accepted)} reviewed, "
@@ -611,15 +659,20 @@ def review(baseline: str, candidate: str, *, write=False, path: Path = reviews.F
     for change in pending:
         detail = f" ({', '.join(change['fields'])})" if change["fields"] else ""
         print(f"  {change['change']} {change['id']}{detail}")
+    if compilers:
+        print(f"{len(moved)} unchanged programs refused with another diagnostic to review")
+        for key, entry in moved.items():
+            print(f"  {key} now says: {entry['refusal']}")
     if not write:
-        return int(bool(pending))
+        return int(bool(pending or moved))
     for change in pending:
         previous = records.get(change["id"], {})
         kept = {"exit": previous["exit"]} if "exit" in previous and change["change"] != "removed" else {}
         records[change["id"]] = reviews.record(change) | kept
-    if pending:
+    records.update(moved)
+    if pending or moved:
         path.write_bytes(reviews.render(records))
-        print(f"recorded {len(pending)} in {path.name}. "
+        print(f"recorded {len(pending) + len(moved)} in {path.name}. "
               'A program that has to fail without a recorded output also needs its "exit" status there.')
     return 0
 
@@ -640,10 +693,14 @@ def main(argv=None) -> int:
     compare = commands.add_parser("check", help="fail if any accepted input regresses")
     compare.add_argument("--baseline", type=Path, required=True)
     compare.add_argument("--candidate", type=Path, required=True)
-    audit = commands.add_parser("review", help="list the input changes between two commits that need a review")
+    audit = commands.add_parser("review", help="list the changes between two commits that need a review")
     audit.add_argument("--baseline", default="origin/main", help="commit to compare with, from their merge base")
     audit.add_argument("--candidate", default="HEAD", help="commit that holds the changes")
     audit.add_argument("--record", action="store_true", help="record every listed change as reviewed")
+    audit.add_argument("--compilers", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
+                       help="compilers built from the two commits, to list the programs that are now refused "
+                            "with another diagnostic")
+    audit.add_argument("--jobs", type=int, default=4)
     args = parser.parse_args(argv)
     try:
         if args.action == "list":
@@ -654,7 +711,8 @@ def main(argv=None) -> int:
                            args.ports.resolve(strict=True) if args.ports else None, args.scratch,
                            args.smoke_report.resolve(strict=True))
         if args.action == "review":
-            return review(args.baseline, args.candidate, write=args.record)
+            compilers = args.compilers and [binary.resolve(strict=True) for binary in args.compilers]
+            return review(args.baseline, args.candidate, write=args.record, compilers=compilers, jobs=args.jobs)
         failures = check(args.baseline, args.candidate, reviews.load())
         for error in failures:
             print(error, file=sys.stderr)
