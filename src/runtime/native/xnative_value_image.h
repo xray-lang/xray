@@ -287,7 +287,8 @@ static inline bool xrt_value_image_array_row_set(const XrtValueImage *image, uin
     if (row->kind == XRT_VALUE_CLASS) return xrt_value_image_ordinary_class(image, index + 1);
     if (row->kind == XRT_VALUE_SUM)
         return !row->flags && (!index || !xrt_value_image_recursive_array_pair(image, index - 1));
-    return xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_NULLABLE || xrt_value_image_function(row);
+    return xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_NULLABLE ||
+        row->kind == XRT_VALUE_FIXED_INT || xrt_value_image_function(row);
 }
 
 static inline bool xrt_value_image_inline_array_element(const XrtValueImage *image, uint32_t index) {

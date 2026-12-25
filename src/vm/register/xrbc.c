@@ -204,6 +204,9 @@ typedef struct RbcStack {
     // run. Neither pointer owns another stack or survives execution retirement.
     const XrRbcEntry *entries;
     uint8_t *aggregate_result;
+    /* Where the entry of a batch callback copies its result, if that is no
+     * scalar or String and no aggregate of scalars. */
+    unsigned char *row_result;
     XrRbcValueRuntime *values;
     XrtValueImagePlans *plans;
     bool worker_plans_ready, plans_bound;
@@ -1318,6 +1321,7 @@ typedef struct RbcPrepareRequest {
     XrtLiteralRegistry *literals;
     RbcTaskArguments *task_arguments;
     bool parallel, direct_task;
+    bool row_result; /* The caller names the row for the result before each call. */
 } RbcPrepareRequest;
 static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution **output) {
     const XrRbcModule *module=request->module;
@@ -1361,8 +1365,9 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
         if (rbc_value_i64_ref(module,value_code,value_code->parameters[p])) return XR_RBC_INVALID;
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     uint32_t result_type = rbc_result_value_type(value_code);
-    bool inline_result = rbc_inline_tuple_result(image,result_type);
-    bool json_result = rbc_json_capture_type(image, result_type);
+    const bool rows = request->row_result;
+    bool inline_result = !rows && rbc_inline_tuple_result(image,result_type);
+    bool json_result = !rows && rbc_json_capture_type(image, result_type);
     XrtTaskResultKind worker_result = !request->task_arguments ? XRT_TASK_VALUE :
         xrt_value_image_nullable_bytes(image, result_type) ? XRT_TASK_NULLABLE_ARRAY_U8 :
         xrt_task_aggregate_shape(image, result_type, NULL) ? XRT_TASK_AGGREGATE : XRT_TASK_VALUE;
@@ -1378,8 +1383,8 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     bool function_result=function->result_kind==XR_RBC_FUNCTION;
     XrtValueKind result_kind = rbc_image_value_kind(image, result_type);
     if (function->result_kind == XR_RBC_SLICE_I64 || function->result_kind == XR_RBC_BOXED ||
-        (rbc_callable_home_type(image, result_type) && worker_result != XRT_TASK_NULLABLE_ARRAY_U8) ||
-        result_kind==XRT_VALUE_CLASS ||
+        (!rows && ((rbc_callable_home_type(image, result_type) && worker_result != XRT_TASK_NULLABLE_ARRAY_U8) ||
+            result_kind == XRT_VALUE_CLASS)) ||
         (!owned && !request->direct_task && !request->task_arguments && !request->parallel && function->capture_count) ||
         function->aggregate_parameter_count != banked || (inject_state && !function->parameter_count) ||
         (inline_result && (function->aggregate_result_type || function->result_kind != XR_RBC_BITS ||
@@ -1409,7 +1414,7 @@ static XrRbcStatus rbc_prepare(const RbcPrepareRequest *request, XrRbcExecution 
     }
     if (function->callable && !request->task_arguments) {
         XrRbcCallableType type = module->callable_types[function->callable - 1];
-        if (rbc_callable_needs_homes(type)) return XR_RBC_INVALID;
+        if (!rows && rbc_callable_needs_homes(type)) return XR_RBC_INVALID;
         /* A direct spawn passes the captures first. */
         const size_t leading = request->direct_task ? function->capture_count : 0;
         for (size_t p = 0; p < argument_count; ++p)
@@ -1897,10 +1902,10 @@ typedef struct RbcBatch {
     RbcFunctionCall call; /* Set when a capture is more than its bits. */
     uint32_t target, source, arity;
     int64_t start;
-    /* Where the results go, one row of this kind per item. A batch without
-     * results has XRT_BACKING_ARRAY_COUNT. */
+    /* Where the results go, one row of this kind per item. An Array of inline
+     * rows has XRT_BACKING_ARRAY_COUNT, and a batch without results no rows. */
     XrtBackingArrayKind kind;
-    unsigned char *rows;
+    XrtBatchRows output;
 } RbcBatch;
 
 /* One block on one lane. */
@@ -1919,6 +1924,11 @@ static XR_AINLINE void rbc_batch_call(const RbcBatchBlock *block, uint64_t offse
     XrRbcStack *stack = &execution->stack;
     const XrRbcFunction *function = &batch->module->functions[batch->target];
     uint32_t next = function->capture_count - function->capture_aggregate_count;
+    if (batch->output.rows && batch->kind == XRT_BACKING_ARRAY_COUNT) {
+        unsigned char *row = batch->output.rows + (size_t)offset * batch->output.stride;
+        if (function->aggregate_result_type) stack->aggregate_result = row;
+        else stack->row_result = row;
+    }
     xr_rbc_entry_clear(stack->slots, &execution->entries[batch->target]);
     if (batch->captures)
         for (uint32_t p = 0; p < next; ++p) stack->slots[p].bits = batch->captures[p];
@@ -1947,18 +1957,20 @@ static void rbc_batch_dispatch(void *context) {
     const RbcBatchBlock *block = context;
     const RbcBatch *batch = block->batch;
     XrRbcOutcome *outcome = block->execution->pending;
-    const size_t stride = batch->rows ? xrt_backing_array_stride(batch->kind) : 0;
     for (uint64_t offset = block->begin; offset < block->end; ++offset) {
         rbc_batch_call(block, offset);
-        if (!batch->rows) continue;
-        unsigned char *row = batch->rows + (size_t)offset * stride;
+        if (!batch->output.rows || batch->kind == XRT_BACKING_ARRAY_COUNT) continue;
+        unsigned char *row = batch->output.rows + (size_t)offset * batch->output.stride;
         if (batch->kind == XRT_BACKING_ARRAY_STRING) {
             XrtManagedHeader *text = NULL;
             const bool taken = xr_rbc_outcome_take_string(outcome, &text);
             XR_CHECK(taken, "a callback with a String result leaves one");
             memcpy(row, &text, sizeof(text));
-        } else if (stride == 1) *row = (uint8_t)outcome->value.bits;
-        else memcpy(row, &outcome->value.bits, sizeof(outcome->value.bits));
+        } else {
+            XrtArrayItem item = {.kind=batch->kind};
+            xrt_array_item_set_lane(&item, outcome->value.bits);
+            memcpy(row, &item.value, batch->output.stride);
+        }
     }
 }
 
@@ -1968,7 +1980,8 @@ static void rbc_batch_lane(void *context, uint32_t lane, uint64_t begin, uint64_
     const RbcPrepareRequest request = {
         .module=batch->module, .entry=batch->target, .arguments=formals, .argument_count=batch->arity,
         .locations=batch->locations, .shared_layout=batch->layout, .shared_state=batch->state,
-        .literals=batch->literals, .entry_values=xrt_execution_tasks()->values, .parallel=true
+        .literals=batch->literals, .entry_values=xrt_execution_tasks()->values, .parallel=true,
+        .row_result=batch->output.rows && batch->kind == XRT_BACKING_ARRAY_COUNT
     };
     XrRbcExecution *execution = NULL;
     const XrRbcStatus status = rbc_prepare(&request, &execution);
@@ -2074,7 +2087,7 @@ static XrtManagedStatus rbc_parallel_batch(const XrRbcModule *module, XrRbcStack
         XrtExternalOwner external = {0};
         XrtPlace output;
         status = rbc_value_binding_place(module, stack, rbc_value_origin(activation, args[4]), &external, &output, source);
-        if (status == XRT_MANAGED_OK) status = xrt_parallel_fill(&output, batch.kind, &request, &batch.rows);
+        if (status == XRT_MANAGED_OK) status = xrt_parallel_fill(&output, batch.kind, &request, &batch.output);
     } else if (status == XRT_MANAGED_OK) {
         status = xrt_sched_batch(xrt_execution_tasks(), &request);
         memcpy(&rbc_value_register(stack, activation, access.result)->bits, &request.done, sizeof(request.done));

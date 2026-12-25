@@ -72,7 +72,7 @@ static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType t
         return data->record.arguments[0].type == XR_LIR_UNIT && data->record.arguments[1].type == XR_LIR_UNIT;
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
         (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
-        kind == XR_LIR_TYPE_MAP || kind == XR_LIR_TYPE_SET ||
+        kind == XR_LIR_TYPE_MAP || kind == XR_LIR_TYPE_SET || kind == XR_LIR_TYPE_FIXED_ARRAY ||
         kind == XR_LIR_TYPE_ARRAY_ELEMENT || kind == XR_LIR_TYPE_SUM || xr_lir_function_owner_type(m, type) ||
         (kind == XR_LIR_TYPE_NULLABLE && (xr_lir_record_scalar_optional(m, type) || xr_lir_enum_field(m, type) ||
             xr_lir_inline_aggregate_type(m, type)));

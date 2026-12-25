@@ -23,6 +23,9 @@ static bool c_inline_cell(const LirC *c, uint32_t value) {
 static bool c_inline_owns(const LirC *c, const XrLirHomeBinding *home) {
     return !xrt_value_spec_owner_free(&c->value_types->rows[home->type - 1].spec);
 }
+static bool c_value_tagged_owners(const LirC *c, uint32_t type) {
+    return c->value_types->rows[type - 1].spec.dynamic_owners;
+}
 /* Whether VALUE is an inline value that has no owner anywhere in it. */
 static bool c_plain_value(const LirC *c, uint32_t value) {
     uint32_t type = c->homes ? c->homes->values[value].type : 0;

@@ -409,7 +409,8 @@ XRAY_API XrtTaskResult xrt_native_task_error_taken(XrtTaskResult result);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
 /* Runs a callback for the items [begin, end) of a batch on one lane. The item
  * at offset n is start + n. A batch with results stores one row per item at
- * output; a String result is built in home. */
+ * output; a result with owners is built in home, or at its row when home has no
+ * frame. */
 typedef void (*XrtNativeBatchLane)(const XrtFunction *body, XrtInlineValueHome home, uint32_t lane,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
 /* Runs the items from done on and returns how many have run. Fewer than count
