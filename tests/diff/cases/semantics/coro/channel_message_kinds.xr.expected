@@ -1,0 +1,38 @@
+struct sent
+struct full changed100
+struct full changed100
+struct got p1
+struct empty
+struct timeout
+struct sent
+struct closed q3
+struct closed r4
+struct closed
+struct closed
+pair 1.75
+tuple sent
+tuple full 3c
+tuple got 1a
+tuple got 2b
+enum got n@at7
+enum got nothing
+enum closed m@at8
+unit enum full high
+unit enum high
+unit enum low
+unit enum middle
+text? full null
+text? got null
+text? got te1xt
+i64? got 0
+i64? got -5
+u32? got 4000000000
+Point? z9 1
+or sent1 rest0 rest0
+or te1xt ot1her ot1her
+or [1, 2] [0, 5] [0]
+or -1 3
+together 200 30828 300
+cancelled sender
+cancelled got kept11
+cancelled empty

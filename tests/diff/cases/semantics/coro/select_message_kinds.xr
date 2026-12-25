@@ -1,0 +1,141 @@
+// A select receives and sends messages of every kind, and its arms may use
+// channels of different kinds.
+struct Point {
+    x: i64
+    label: string
+}
+enum Shape { Named { name: string, at: Point }, Empty }
+enum Level { Low, High }
+
+fn feed(a: Sender<f32>, b: Sender<Map<string, i64>>, c: Sender<bool>, d: Sender<rune>, e: Sender<i8>, f: Sender<u64>) {
+    for (i in 0..3) {
+        select { ((i as f32) + 0.5) to a => {}
+            closed a => {} }
+        const m = {"k${i}": i}
+        select { move m to b => {}
+            closed b => {} }
+        select { (i == 1) to c => {}
+            closed c => {} }
+        select { '世' to d => {}
+            closed d => {} }
+        select { (-100 as i8) to e => {}
+            closed e => {} }
+        select { 18446744073709551615 to f => {}
+            closed f => {} }
+    }
+}
+fn words() {
+    const (a, ra) = Channel<f32>()
+    const (b, rb) = Channel<Map<string, i64>>()
+    const (c, rc) = Channel<bool>()
+    const (d, rd) = Channel<rune>()
+    const (e, re) = Channel<i8>()
+    const (f, rf) = Channel<u64>()
+    const feeder = go feed(a, b, c, d, e, f)
+    var got: Array<string> = []
+    for (n in 0..18) {
+        select {
+            x from ra => { got.push("a${x}") }
+            x from rb => { got.push("b${x}") }
+            x from rc => { got.push("c${x}") }
+            x from rd => { got.push("d${x}") }
+            x from re => { got.push("e${x}") }
+            x from rf => { got.push("f${x}") }
+        }
+    }
+    await feeder
+    got.sort()
+    print(got)
+}
+
+fn offer(points: Sender<Point>, shapes: Sender<Shape?>, rows: Sender<(i64, string?)>, levels: Sender<Level>) {
+    for (i in 0..4) {
+        const p = Point{ x: i, label: "p${i}" }
+        select { p to points => {}
+            closed points => {} }
+        const s: Shape? = i % 2 == 0 ? null : Shape.Named { name: "s${i}", at: p }
+        select { s to shapes => {}
+            closed shapes => {} }
+        const text: string? = i == 3 ? null : "t${i}"
+        select { (i, text) to rows => {}
+            closed rows => {} }
+        select { (i == 2 ? Level.High : Level.Low) to levels => {}
+            closed levels => {} }
+    }
+}
+fn values() {
+    const (points, p) = Channel<Point>()
+    const (shapes, s) = Channel<Shape?>()
+    const (rows, r) = Channel<(i64, string?)>()
+    const (levels, l) = Channel<Level>()
+    const feeder = go offer(points, shapes, rows, levels)
+    var got: Array<string> = []
+    for (n in 0..16) {
+        select {
+            x from p => { got.push("a ${x.label} ${x.x}") }
+            x from s => {
+                if (x == null) { got.push("b null") } else {
+                    got.push(match (x) { Shape.Named { name, at } => "b ${name} ${at.label}", Shape.Empty => "b empty" })
+                }
+            }
+            x from r => {
+                const (n, text) = x
+                got.push("c ${n} ${text ?? "none"}")
+            }
+            x from l => { got.push("d ${x == Level.High}") }
+        }
+    }
+    await feeder
+    got.sort()
+    for (line in got) { print(line) }
+}
+
+fn attempt(tx: Sender<Point>, p: Point) -> string {
+    select {
+        p to tx => { return "sent" }
+        closed tx => { return "closed" }
+        _ => { return "full" }
+    }
+}
+fn receive(rx: Receiver<Point>) -> string {
+    select {
+        p from rx => { return "got ${p.label}" }
+        after 1 => { return "late" }
+        closed rx => { return "closed" }
+    }
+}
+fn outcomes() {
+    const (tx, rx) = Channel<Point>(1)
+    print(receive(rx), attempt(tx, Point{ x: 1, label: "one" }), attempt(tx, Point{ x: 2, label: "two" }))
+    print(receive(rx), receive(rx))
+    tx.close()
+    print(receive(rx), attempt(tx, Point{ x: 3, label: "three" }))
+    // The arm that is not chosen gives nothing away.
+    const (texts, t) = Channel<string?>(1)
+    const (other, o) = Channel<Point>(1)
+    const kept = Point{ x: 4, label: "kept${4}" }
+    _ = texts.send("first${1}")
+    var sent = 0
+    for (i in 0..2) {
+        select {
+            "never${i}" to texts => { print("wrong") }
+            kept to other => { sent += 1 }
+            closed texts => { print("wrong") }
+            closed other => { print("wrong") }
+            _ => { print("both full", sent) }
+        }
+    }
+    print(t.recvOr(null) ?? "null", receive(o), kept.label)
+}
+fn counted() {
+    const (tx, rx) = Channel<Atomic<i64>>(1)
+    const total = Atomic<i64>(1)
+    select { total to tx => { print("handle sent") }
+        closed tx => {} }
+    select { x from rx => { x.fetchAdd(5) } }
+    print(total.load())
+}
+words()
+values()
+outcomes()
+counted()
