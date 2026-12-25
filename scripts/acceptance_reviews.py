@@ -1,4 +1,8 @@
-"""Bind each reviewed change of an acceptance input to the exact input that was reviewed."""
+"""Bind each reviewed change to the exact input that was reviewed.
+
+A review may state the "exit" of a program that has to fail, or the "refusal"
+that the compiler now prints for a program that did not change.
+"""
 from __future__ import annotations
 
 import hashlib
@@ -37,7 +41,9 @@ def parse(raw: bytes) -> dict[str, dict]:
         fields = set(entry) if isinstance(entry, dict) else set()
         hashes = [entry[name] for name in ("input", "removed") if name in fields]
         if (not key or len(hashes) != 1 or not isinstance(hashes[0], str)
-                or not re.fullmatch("[0-9a-f]{64}", hashes[0]) or fields - {"input", "removed", "exit"}
+                or not re.fullmatch("[0-9a-f]{64}", hashes[0]) or fields - {"input", "removed", "exit", "refusal"}
+                or ("refusal" in fields and (fields != {"input", "refusal"} or not isinstance(entry["refusal"], str)
+                                             or entry["refusal"].splitlines() != [entry["refusal"]]))
                 or ("exit" in fields and ("removed" in fields or type(entry["exit"]) is not int
                                           or not 1 <= entry["exit"] <= 255))):
             raise ValueError(f"{key}: invalid review")

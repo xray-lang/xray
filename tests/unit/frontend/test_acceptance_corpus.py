@@ -454,6 +454,42 @@ class GateTests(unittest.TestCase):
         for field in ("check", "vm", "native", "equal"):
             self.assertTrue(any(f"core: {field} fell from" in e for e in errors), field)
 
+    def test_reviewed_refusal_is_accepted_by_the_whole_gate(self):
+        line = "refusal.xr:2:4: error: E0331: different expression"
+        rows = read_rows(self.candidate / "core.jsonl")
+        reject(next(r for r in rows if r["id"] == "refusal.xr"), line)
+        self.write_rows(rows)
+        errors, log = self.check_reviewed({})
+        self.assertTrue(errors and all("refusal.xr" in e for e in errors))
+        self.assertIn("1 unchanged programs are refused with another diagnostic", log)
+        # The log holds the review, ready to be added.
+        records = gate.reviews.parse(log[log.index("{\n"):].encode())
+        self.assertEqual(records["refusal.xr"]["refusal"], line)
+        errors, log = self.check_reviewed(records)
+        self.assertEqual(errors, [])
+        self.assertIn("core reviewed refusals: ['refusal.xr']", log)
+        self.assertNotIn("another diagnostic", log)
+        records["refusal.xr"]["refusal"] += "!"
+        self.assertTrue(self.check_reviewed(records)[0])
+
+    def test_reviewed_refusal_explains_only_its_own_share_of_the_totals(self):
+        prior, before = gate.load(self.baseline)
+        after = deepcopy(before)
+        row = next(r for r in before["core"] if r["id"] == "refusal.xr")
+        row["check"] = stage()
+        line = "refusal.xr:2:4: error: E0331: different expression"
+        reject(next(r for r in after["core"] if r["id"] == "refusal.xr"), line)
+        records = gate.runner.moved_refusals(before["core"], after["core"], {})
+        lost = next(r for r in after["core"] if r["id"] == "ordinary.xr")
+        for broken in (False, True):
+            if broken:
+                reject(lost, "ordinary.xr:2:4: error: E0331: bad expression")
+            with (self.subTest(broken=broken), patch.object(gate, "load", side_effect=[(prior, before), (prior, after)]),
+                  patch.object(gate, "verify_refusal_origins"), redirect_stdout(StringIO())):
+                errors = gate.check(self.baseline, self.candidate, records)
+                self.assertEqual(any("core: check fell from" in e for e in errors), broken)
+                self.assertEqual(bool(errors), broken)
+
     def test_reviewed_file_may_retire_a_recorded_test_with_its_source(self):
         name = min(self.inventory["core"]["regression_baseline"])
         file, _, test = ("tests/regression/" + name).partition("::")

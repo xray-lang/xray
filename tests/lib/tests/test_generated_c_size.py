@@ -14,7 +14,7 @@ from _support import load_module
 
 
 size = load_module("generated_c_size", Path(__file__).resolve().parents[3] / "scripts/check_generated_c_size.py")
-from acceptance_runner import input_changes
+from acceptance_runner import _input as runner_input, input_changes
 C = b"static int f(void) { return 1; }\n"
 CLI = {"target": "host", "buildProfile": "Release"}
 CHECKOUT = Path(__file__).resolve().parent / "source"
@@ -478,6 +478,22 @@ class Evidence(unittest.TestCase):
         self.assertEqual((counts["refused"], counts["post_check_failures"]), (1, 0))
         self.assertTrue(size.compare(snapshot(*cases), snapshot(*self.rows, refused))[1])
         self.assertTrue(size.compare(snapshot(*self.rows), snapshot(*cases))[1])
+
+    def test_unchanged_program_may_be_refused_with_the_stated_diagnostic_only(self):
+        old, _ = rejection()
+        new, _ = self.failure()
+        kept = self.rows[0]
+        before, after = snapshot(kept, old), snapshot(kept, new)
+        change = ["demo.xr: C refusal or compiler failure changed"]
+        self.assertEqual(size.compare(before, after)[1], change)
+        identity = size.reviews.digest(runner_input(after[1][1]))
+        stated = {"demo.xr": {"input": identity, "refusal": new["first_diagnostic"]}}
+        self.assertEqual(size.compare(before, after, stated)[1], [])
+        for other in ({"refusal": old["first_diagnostic"]}, {"input": "a" * 64}):
+            with self.subTest(other=other):
+                self.assertEqual(size.compare(before, after, {"demo.xr": stated["demo.xr"] | other})[1], change)
+        self.assertEqual(size.compare(snapshot(kept, generated("demo.xr")), after, stated)[1],
+                         [f"demo.xr: C generation lost: {new['first_diagnostic']}"])
 
     def test_multiline_rejection_requires_the_whole_native_build_diagnostic(self):
         row, peer = rejection()
