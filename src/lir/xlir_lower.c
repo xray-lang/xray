@@ -162,6 +162,7 @@ typedef struct Lower {
      * per formal. */
     uint8_t *adopting;
     XrLirFunction *consuming;
+    XrLirFunction *task_workers; /* What a task runs for a function whose result travels in an Array. */
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
     XrLirFunction library_call;
@@ -364,32 +365,26 @@ static bool lower_is_reportable_error_enum(const Lower *, XrXirType);
 static bool lower_is_reportable_error(const Lower *, XrXirType);
 static bool lower_record_error_bound(Lower *, XrXirType);
 
-/* A nullable byte array crosses a Task as one owner whose absence is its
- * own value, so it needs no class plan. */
-static bool lower_task_bytes_result(const Lower *c, XrXirType type) {
-    XrXirType element = xr_xir_nullable_element(c->source->types, type);
-    return element != XR_XIR_UNIT && xr_xir_type_is_array(c->source->types, element) &&
-        xr_xir_array_element(c->source->types, element) == XR_XIR_U8;
-}
-
-/* A handle's physical type is its success lane. Payloads on the error
- * lane travel in an owned snapshot of the declared nominal error. */
+/* A handle's physical type is its success lane. A number, a truth value, a
+ * String and an Array have one each, and any other result travels as the only
+ * row of an Array. Payloads on the error lane travel in an owned snapshot of
+ * the declared nominal error. */
 static XrLirType lower_task_type(const Lower *c, XrXirType type) {
     const XrXirTypeNode *task = xr_xir_type_node(c->source->types, type);
-    if (task && task->kind == XR_XIR_TYPE_TASK &&
-        (task->result == XR_XIR_NEVER || lower_is_reportable_error(c,task->result))) {
-        if (task->element == XR_XIR_BOOL) return XR_LIR_TASK_BOOL;
-        if (task->element == XR_XIR_I64) return XR_LIR_TASK_I64;
-        if (task->element == XR_XIR_UNIT) return XR_LIR_TASK_UNIT;
-        if (task->element == XR_XIR_STRING) return XR_LIR_TASK_STRING;
-        XrXirTaskResultType nested = {0};
-        if (task->result == XR_XIR_NEVER && xr_xir_task_result_type_info(c->source->types, task->element, &nested))
-            return XR_LIR_TASK_AGGREGATE;
-        if (task->result == XR_XIR_NEVER && lower_task_bytes_result(c, task->element)) return XR_LIR_TASK_BYTES;
-        if (xr_xir_type_is_array(c->source->types, task->element) &&
-            xr_xir_array_element(c->source->types, task->element) == XR_XIR_I64) return XR_LIR_TASK_ARRAY_I64;
+    if (!task || task->kind != XR_XIR_TYPE_TASK ||
+        (task->result != XR_XIR_NEVER && !lower_is_reportable_error(c,task->result))) return XR_LIR_TYPE_INVALID;
+    switch (task->element) {
+    case XR_XIR_BOOL: return XR_LIR_TASK_BOOL;
+    case XR_XIR_I64: return XR_LIR_TASK_I64;
+    case XR_XIR_UNIT: return XR_LIR_TASK_UNIT;
+    case XR_XIR_STRING: return XR_LIR_TASK_STRING;
+    default: return XR_LIR_TASK_ARRAY;
     }
-    return XR_LIR_TYPE_INVALID;
+}
+/* Whether a task of TYPE delivers its result as the only row of an Array. */
+static bool lower_task_wraps(const Lower *c, XrXirType type) {
+    return lower_task_type(c, type) == XR_LIR_TASK_ARRAY &&
+        !xr_xir_type_is_array(c->source->types, xr_xir_task_element(c->source->types, type));
 }
 /* The declared business error a read of TaskResult.Error rebuilds, or zero. */
 static XrXirType lower_task_result_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
@@ -409,14 +404,13 @@ static bool lower_runtime_handle(const Lower *c, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(c->source->types, type);
     return node && (node->kind == XR_XIR_TYPE_ATOMIC || xr_xir_type_kind_is_channel_endpoint(node->kind));
 }
-static XrLirType lower_array_element(const Lower *c, XrXirType type) {
-    if (!xr_xir_type_is_array(c->source->types, type)) return XR_LIR_TYPE_INVALID;
-    XrXirType element = xr_xir_array_element(c->source->types, type);
+/* The row of an Array<ELEMENT>. */
+static XrLirType lower_array_row(const Lower *c, XrXirType element) {
     XrLirType task = lower_task_type(c, element);
     if (task) {
         /* A stored handle loses the go that names its worker's error. */
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types, element);
-        return task == XR_LIR_TASK_AGGREGATE || task == XR_LIR_TASK_ARRAY_I64 || task == XR_LIR_TASK_BYTES || task == XR_LIR_TASK_BOOL || node->result != XR_XIR_NEVER ?
+        return task == XR_LIR_TASK_ARRAY || task == XR_LIR_TASK_BOOL || node->result != XR_XIR_NEVER ?
             XR_LIR_TYPE_INVALID : task;
     }
     if (lower_runtime_handle(c, element)) return xr_lir_internal_array_row(c->module, lower_type(c, element));
@@ -438,6 +432,16 @@ static XrLirType lower_array_element(const Lower *c, XrXirType type) {
     case XR_XIR_F32: return XR_LIR_F32;
     default: return XR_LIR_TYPE_INVALID;
     }
+}
+static XrLirType lower_array_element(const Lower *c, XrXirType type) {
+    return xr_xir_type_is_array(c->source->types, type) ?
+        lower_array_row(c, xr_xir_array_element(c->source->types, type)) : XR_LIR_TYPE_INVALID;
+}
+/* The element of an Array, or of the Array that the task of a handle delivers. */
+static XrLirType lower_value_element(const Lower *c, XrXirType type) {
+    if (lower_task_type(c, type) != XR_LIR_TASK_ARRAY) return lower_array_element(c, type);
+    XrXirType result = xr_xir_task_element(c->source->types, type);
+    return lower_task_wraps(c, type) ? lower_array_row(c, result) : lower_array_element(c, result);
 }
 
 static bool lower_managed_type(const Lower *c, XrLirType type) {
@@ -1004,25 +1008,44 @@ static bool lower_receive_cell(Lower *c, XrXirType contents) {
     }
     return lower_build(c, xr_lir_value_ref_type(c->module, payload, cell));
 }
-static bool lower_receive_type(Lower *c, XrXirType type) {
-    if (lower_extra_catch_union(c, type)) return true;
-    XrLirType array_element = lower_array_element(c, type);
-    uint32_t family = xr_lir_internal_array_family(array_element);
-    if (xr_lir_task_handle(array_element))
+/* What the rows of an Array<ELEMENT> need. */
+static bool lower_receive_array_row(Lower *c, XrXirType element) {
+    if (xr_xir_type_is_array(c->source->types, element) || lower_map_type(c, element))
+        return lower_receive_array_collection(c, element);
+    if (lower_runtime_handle(c, element)) return lower_receive_handle_array(c, element);
+    if (lower_inline_row(c, element)) {
+        c->arrays = true;
+        return lower_receive_type(c, element) &&
+            lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, element)));
+    }
+    XrLirType row = lower_array_row(c, element);
+    uint32_t family = xr_lir_internal_array_family(row);
+    if (xr_lir_task_handle(row))
         c->module->task_array_families[family - XR_LIR_ARRAY_VALUE_FAMILIES] = true;
     else if (family != UINT32_MAX && family >= XR_LIR_ARRAY_FIRST_REQUESTED)
         c->module->requested_arrays[family - XR_LIR_ARRAY_FIRST_REQUESTED] = true;
+    return true;
+}
+/* What the Array needs in which a task of TYPE delivers its result. */
+static bool lower_receive_task(Lower *c, XrXirType type) {
+    if (lower_task_type(c, type) != XR_LIR_TASK_ARRAY) return true;
+    XrXirType result = xr_xir_task_element(c->source->types, type);
+    c->arrays = true;
+    if (!lower_receive_type(c, result) || (lower_task_wraps(c, type) && !lower_receive_array_row(c, result))) return false;
+    XrLirType row = lower_value_element(c, type);
+    return (row && !xr_lir_task_handle(row)) || lower_unsupported(c, "Task result type");
+}
+static bool lower_receive_type(Lower *c, XrXirType type) {
+    if (lower_extra_catch_union(c, type)) return true;
+    if (xr_xir_type_is_array(c->source->types, type))
+        return lower_receive_array_row(c, xr_xir_array_element(c->source->types, type));
+    if (xr_xir_task_element(c->source->types, type) != XR_XIR_UNIT) return lower_receive_task(c, type);
     if (type == XR_XIR_JSON_VALUE)
         return c->json_scalar || lower_build(c, xr_lir_internal_json_scalar_type(c->module, &c->json_scalar));
     if (type == XR_XIR_BUFFER_STORAGE)
         return lower_receive_buffer_carrier(c, XR_NATIVE_DECLARATION_BUFFER_STORAGE,
             "Storage", &c->buffer_storage);
     if (lower_hash_type(c, type)) return lower_receive_record_shapes(c, type);
-    XrXirType nested = lower_nested_array_element(c, type);
-    if (nested) return lower_receive_array_collection(c, nested);
-    XrXirType map_item = xr_xir_array_element(c->source->types, type);
-    if (lower_map_type(c, map_item)) return lower_receive_array_collection(c, map_item);
-    if (lower_runtime_handle(c, map_item)) return lower_receive_handle_array(c, map_item);
     if (xr_xir_type_is_cell(c->source->types, type)) {
         XrXirType contents = xr_xir_cell_element(c->source->types, type);
         if (!xr_xir_type_is_callable(c->source->types, contents)) return lower_receive_cell(c, contents);
@@ -1058,13 +1081,6 @@ static bool lower_receive_type(Lower *c, XrXirType type) {
     }
     if (node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_enum(c->source->types, type))
         return lower_receive_enum_sum(c, type);
-    XrXirType inline_element = lower_inline_array_source_element(c, type);
-    if (inline_element) {
-        bool received = lower_receive_type(c, inline_element);
-        if (!received) return false;
-        c->arrays = true;
-        return lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)));
-    }
     if (node && (node->kind == XR_XIR_TYPE_SLICE || node->kind == XR_XIR_TYPE_MUT_SLICE)) {
         XrLirType element = lower_type(c, node->element);
         bool exclusive = node->kind == XR_XIR_TYPE_MUT_SLICE;
@@ -1398,6 +1414,7 @@ static bool lower_error_carried(Lower *, XrLirBlock, XrLirType bound, bool owned
 #include "xlir_lower_class_dispatch.inc.c"
 static uint32_t lower_capture_prefix(const Lower *, uint32_t);
 #include "xlir_lower_error_adapters.inc.c"
+#include "xlir_lower_task_result.inc.c"
 
 /* The module slot whose place, or a reference to it, VALUE is. */
 static uint32_t lower_module_slot(const Lower *c, uint32_t function, uint32_t value) {
@@ -1411,6 +1428,7 @@ static void lower_modules_free(Lower *c) {
     xr_free(c->error_types);
     xr_xir_class_cycles_free(c->class_cycles);
     xr_free(c->class_types);
+    xr_free(c->task_workers);
     xr_free(c->constructed_types);
     xr_free(c->constructed_cells);
     xr_free(c->constructed_frames);
@@ -1822,7 +1840,7 @@ static XrLirArrayOperation lower_task_aggregate(const Lower *c, const XrXirInstr
     uint32_t native = c->source->declarations->functions[target].native_callable;
     if (!xir_task_aggregate_native(native) || xir_native_callable_verify(c->source,target) != XR_XIR_OK) return XR_LIR_ARRAY_OP_INVALID;
     if (native == XR_NATIVE_OPERATION_TASK_FIRST_BEGIN) return XR_LIR_ARRAY_OP_TASK_FIRST;
-    return lower_type(c,op->type) == XR_LIR_TASK_ARRAY_I64 ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
+    return lower_type(c,op->type) == XR_LIR_TASK_ARRAY ? XR_LIR_ARRAY_OP_TASK_ALL_I64 : XR_LIR_ARRAY_OP_INVALID;
 }
 static bool lower_mark(Lower *c, uint32_t function) {
     if (function >= c->source->function_count) {
@@ -2500,6 +2518,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         if (!xr_xir_direct_argument_range(op, &first, &count)) return lower_unsupported(c, "go argument range");
         if (op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
             !xr_lir_task_handle(lower_type(c, op->type))) return lower_unsupported(c, "go Task result or error type");
+        if (!lower_receive_type(c, op->type)) return false;
         uint32_t target = (uint32_t)op->immediate;
         const XrXirFunction *worker = &c->source->functions[target];
         bool typed = lower_task_error(c, op->type) != XR_XIR_NEVER;
@@ -3128,9 +3147,9 @@ static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFun
     for (uint32_t p = 0; p < f->parameter_count && good; ++p) {
         XrXirType type = f->parameters[p];
         if (xr_xir_type_is_cell(c->source->types, type)) type = xr_xir_cell_element(c->source->types, type);
-        if (lower_array_element(c, type)) {
+        if (lower_value_element(c, type)) {
             XrLirValue value = {0};
-            XrLirArrayShape shape = {lower_array_element(c, type)};
+            XrLirArrayShape shape = {lower_value_element(c, type)};
             good = lower_build(c, xr_lir_function_parameter(c->module, *output, p, &value)) &&
                 lower_build(c, xr_lir_set_array_shape(c->module, value, &shape));
         }
@@ -4797,6 +4816,7 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 good = lower_value_ref_borrow(f, b, formal, &arguments[a], arguments, count);
         }
     }
+    if (spawn && lower_task_wraps(c, op->type)) selected = c->task_workers[callee_index];
     XrLirLiteral name = {0};
     if (good && xr_xir_spawn_name(op)) {
         const XrXirLiteral *text = &c->source->declarations->literals[xr_xir_spawn_name(op) - 1];
@@ -5673,7 +5693,7 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
         XrLirValue task = {0};
         XrXirType handle = xr_xir_operand_type(f->source, term->args[0]);
         XrLirInstruction await = {.op = lower_terminator_op(term->op),
-            .type = joining || term->op == XR_XIR_TASK_AWAIT_RESULT ? XR_LIR_UNIT : lower_type(c, xr_xir_task_element(c->source->types, handle)), .source = lower_source(c),
+            .type = joining || term->op == XR_XIR_TASK_AWAIT_RESULT ? XR_LIR_UNIT : xr_lir_task_payload(lower_type(c, handle)), .source = lower_source(c),
             .operands = &task, .operand_count = 1, .edge_count = lower_edge_count(c, f->source, term)};
         /* A cancellation that unwinds through a group joins it as well, and
          * no cancellation lands from a join. */
@@ -6786,7 +6806,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         }
     }
     if (good && c.views && c.class_calls) good = lower_prepare_class_dispatch(&c);
-    if (good) good = lower_error_adapters(&c) && lower_slice_effects(&c);
+    if (good) good = lower_error_adapters(&c) && lower_task_workers(&c) && lower_slice_effects(&c);
     for (uint32_t f = 0; f < source->function_count && good; ++f)
         if (c.active[f] && !lower_core_assertion(&c, f))
             good = lower_function(&c, f);

@@ -1,0 +1,150 @@
+// A task delivers whatever its function returns: numbers of every width,
+// structs, enums, objects, collections, tuples, null and handles. It arrives
+// the same way through `await`, `awaitResult` and the `join` of a Thread.
+import sys
+
+struct Point {
+    x: i64
+    label: string
+}
+
+enum Shape {
+    Named { name: string, at: Point },
+    Empty
+}
+
+class Counter implements Sendable {
+    const start: i64
+    init(start: i64) { this.start = start }
+}
+
+enum Fault {
+    Low,
+    Text { why: string }
+}
+
+fn small(n: i64) -> i32 { return (n as i32) * -2 }
+fn wide(n: i64) -> u64 { return n as u64 }
+fn half(n: i64) -> f64 { return (n as f64) / 2.0 }
+fn letter(n: i64) -> rune { return n > 0 ? 'p' : 'n' }
+
+// Whether the task waits before it returns makes no difference.
+fn point(n: i64) -> Point {
+    Task.yieldNow()
+    return Point{x: n, label: "p${n}"}
+}
+fn shape(n: i64) -> Shape {
+    return n > 0 ? Shape.Named { name: "s${n}", at: Point{x: n, label: "in"} } : Shape.Empty
+}
+fn counter(n: i64) -> Counter { return Counter(n) }
+fn pair(n: i64) -> (i64, string) {
+    Task.yieldNow()
+    return (n, "second")
+}
+fn maybe(n: i64) -> Point? { return n > 0 ? Point{x: n, label: "some"} : null }
+fn bytes(n: i64) -> Array<u8>? {
+    if (n < 0) { return null }
+    const made: Array<u8> = [1, 2, 3]
+    return made
+}
+fn table(n: i64) -> Map<string, Point> { return {"k": Point{x: n, label: "v"}} }
+fn points(n: i64) -> Array<Point> { return [Point{x: n, label: "a"}, Point{x: n + 1, label: "b"}] }
+fn grid(n: i64) -> Array<Array<i64>> { return [[n], [n, n]] }
+fn gate(n: i64) -> Atomic<i64> { return Atomic<i64>(n) }
+
+fn text(s: Shape) -> string {
+    return match (s) { Shape.Named { name, at } => "${name}@${at.x}${at.label}", Shape.Empty => "empty" }
+}
+
+fn awaited() {
+    print(await go small(3), await go wide(4), await go half(5), await go letter(1))
+    const p = await go point(6)
+    print(p.x, p.label)
+    print(text(await go shape(7)), text(await go shape(-7)))
+    print((await go counter(8)).start)
+    const (first, second) = await go pair(9)
+    print(first, second)
+    const some = await go maybe(10)
+    const none = await go maybe(-10)
+    print(some?.label ?? "none", none?.label ?? "none")
+    print(len((await go bytes(1)) ?? []), (await go bytes(-1)) == null)
+    const t = await go table(11)
+    print(t["k"]?.x ?? 0)
+    const ps = await go points(12)
+    print(len(ps), ps[1].x, ps[1].label)
+    print(await go grid(13))
+    print((await go gate(14)).load())
+}
+
+// The function may fail, with or without a payload in its error.
+fn risky(n: i64) throws(Fault) -> Point {
+    if (n < 0) { throw Fault.Low }
+    Task.yieldNow()
+    if (n > 9) { throw Fault.Text { why: "too big: ${n}" } }
+    return Point{x: n, label: "ok"}
+}
+fn why(e: Fault) -> string { return match (e) { Fault.Low => "low", Fault.Text { why } => why } }
+fn attempt(n: i64) -> string {
+    try {
+        const p = await go risky(n)
+        return p.label
+    } catch (e: Fault) {
+        return why(e)
+    }
+}
+
+fn observed(n: i64) -> string {
+    var t = go risky(n)
+    match (t.awaitResult()) {
+        TaskResult.Success { value } => { return "${value.label} ${value.x}" },
+        TaskResult.Error { error } => { try { throw error } catch (e: Fault) { return "failed: " + why(e) } },
+        TaskResult.Cancelled => { return "cancelled" }
+    }
+}
+fn endless(n: i64) -> Point {
+    while (true) { Task.yieldNow() }
+    return Point{x: n, label: "never"}
+}
+fn stopped() -> string {
+    var t = go endless(1)
+    t.cancel()
+    return match (t.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "finished" }
+}
+
+// A handle passes into another function, and a function value starts a task too.
+fn receive(t: Task<Point, Never>) -> string { return (await t).label }
+fn moved(xs: move Array<string>, last: string) -> Shape {
+    Task.yieldNow()
+    xs.push(last)
+    return Shape.Named { name: xs[len(xs) - 1], at: Point{x: len(xs), label: ""} }
+}
+fn passed() {
+    print(receive(go point(20)))
+    const words = ["a", "b"]
+    print(text(await go moved(move words, "c")))
+    const base = 30
+    const made: sendable fn(i64) -> Point = (n: i64) => { return Point{x: n + base, label: "made"} }
+    const m = await go made(1)
+    print(m.x, m.label)
+    scope {
+        var a = go point(21)
+        // Nobody reads this one.
+        go point(22)
+        print((await a).label)
+    }
+}
+
+fn joined(n: i64) {
+    var t = sys.Thread.spawn(fn() -> Point { return Point{x: n, label: "thread"} })
+    const p = t.join()
+    print(p.x, p.label)
+    var u = sys.Thread.spawn(fn() -> f64 { return 0.25 })
+    print(u.join())
+}
+
+awaited()
+print(attempt(1), attempt(-1), attempt(10))
+print(observed(2)); print(observed(-2)); print(observed(12))
+print(stopped())
+passed()
+joined(40)

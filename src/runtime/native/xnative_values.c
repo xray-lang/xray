@@ -1293,15 +1293,6 @@ static XR_AINLINE XrtManagedStatus native_task_poll_into(XrtTaskHandle task, con
         status = xrt_sched_poll_into(xrt_execution_tasks(), task, image, optional, plan, destination);
     return status;
 }
-XRAY_API XrtManagedHeader *xrt_native_task_aggregate_take(const XrtValueImage *image, uint32_t type,
-    void *value, uint32_t source_id) {
-    const XrtValuePlan *plan = NULL;
-    XrtManagedHeader *owner = NULL;
-    XrtManagedStatus status = native_value_plan(image, type, &plan);
-    if (status == XRT_MANAGED_OK) status = xrt_task_aggregate_create(image, type, plan, value, true, &owner);
-    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source_id);
-    return owner;
-}
 XRAY_API void xrt_native_task_poll_into_status(XrtTaskHandle task, const XrtValueImage *image,
     uint32_t optional, void *destination, uint32_t source_id) {
     XrtManagedStatus status = native_task_poll_into(task, image, optional, destination);

@@ -183,7 +183,6 @@ XR_RBC_VALUE_OP(REPLACED_ERROR, replaced_error)
 /* The activation leaves with its failure still pending; the landing
  * released its owners. */
 XR_RBC_VALUE_OP(FAIL_RETURN, fail_return)
-XR_RBC_VALUE_OP(TASK_BYTES_RESULT, task_bytes_result)
 XR_RBC_VALUE_OP(PROTECTED_SLOT_NEW, protected_slot_new)
 XR_RBC_VALUE_OP(PROTECTED_SLOT_READ, protected_slot_read)
 XR_RBC_VALUE_OP(PROTECTED_I64_CALL, call_i64_reference)

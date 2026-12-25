@@ -142,11 +142,10 @@ static const char *const lir_type_names[] = {
     [XR_LIR_SENDER_STRING] = "sender_string", [XR_LIR_RECEIVER_STRING] = "receiver_string",
     [XR_LIR_ATOMIC_I64] = "atomic_i64", [XR_LIR_ATOMIC_BOOL] = "atomic_bool",
     [XR_LIR_TASK_STRING] = "task_string", [XR_LIR_ATOMIC_F64] = "atomic_f64",
-    [XR_LIR_ERASED_ERROR] = "erased_error", [XR_LIR_TASK_ARRAY_I64] = "task_array_i64",
+    [XR_LIR_ERASED_ERROR] = "erased_error", [XR_LIR_TASK_ARRAY] = "task_array",
     [XR_LIR_ITERATOR_I64] = "iterator_i64", [XR_LIR_JSON_CONTAINER] = "json_container",
     [XR_LIR_RUNE] = "rune", [XR_LIR_ITERATOR_RUNE] = "iterator_rune",
-    [XR_LIR_TASK_BYTES] = "task_bytes", [XR_LIR_TASK_BOOL] = "task_bool",
-    [XR_LIR_TASK_AGGREGATE] = "task_aggregate",
+    [XR_LIR_TASK_BOOL] = "task_bool",
 };
 _Static_assert(sizeof(lir_type_names) / sizeof(*lir_type_names) == XR_LIR_TYPE_COUNT, "every type has a name");
 static const char *const lir_op_names[] = {
@@ -876,7 +875,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
                 (e && edge->target == v->edges[0].target)) return false;
             uint32_t produced = target->parameters[0];
             if (!produced || produced > f->value_count || f->values[produced - 1].type != received ||
-                (!e && v->type == XR_LIR_ARRAY && f->values[produced - 1].array_element != XR_LIR_I64)) return false;
+                (!e && f->values[produced - 1].array_element != f->values[v->operands[0] - 1].array_element)) return false;
             for (uint32_t a = 0; a < edge->argument_count; ++a) {
                 uint32_t actual = edge->arguments[a], formal = target->parameters[a + 1];
                 if (!actual || actual > f->value_count || !formal || formal > f->value_count ||
@@ -1241,8 +1240,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
     }
     if (v->op == XR_LIR_TASK_AWAIT) {
         XrLirType task = f->values[v->operands[0] - 1].type;
-        if (!xr_lir_task_handle(task) || (task == XR_LIR_TASK_BYTES ?
-            !xr_lir_nullable_bytes(m, v->type) : v->type != xr_lir_task_payload(task))) goto invalid;
+        if (!xr_lir_task_handle(task) || v->type != xr_lir_task_payload(task)) goto invalid;
         if (v->bits && v->bits != XR_LIR_AWAIT_LANDED) goto invalid;
         return XR_LIR_OK;
     }
@@ -1275,19 +1273,17 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         uint32_t field_count = 0, variant_count = 0;
         bool unit = task == XR_LIR_TASK_UNIT;
         XrLirType payload = xr_lir_task_payload(task);
-        if (task == XR_LIR_TASK_AGGREGATE) {
-            const XrLirInstructionView *spawn = xr_lir_internal_value_definition(f, v->operands[0]);
-            if (!spawn || spawn->op != XR_LIR_GO || !spawn->callee || spawn->callee > m->function_count)
-                goto invalid;
-            payload = m->functions[spawn->callee - 1].result;
-        }
+        /* The task delivers an Array. Where the outcome shows no Array, it shows
+         * the one element. */
+        XrLirType element = f->values[v->operands[0] - 1].array_element;
         if (!xr_lir_task_handle(task) || v->bits != xr_lir_internal_task_error(m, f, v->operands[0]) ||
             xr_lir_type_view(m, v->type, &option) != XR_LIR_OK || option.kind != XR_LIR_TYPE_NULLABLE ||
             xr_lir_internal_task_result_error(m, option.element) != v->bits ||
             !xr_lir_sum_variants(m, option.element, &fields, &field_count, &variants, &variant_count) ||
             field_count != (unit ? 1u : 2u) || variant_count != XR_XIR_TASK_RESULT_COUNT ||
-            (!unit && fields[0].type != payload) ||
-            (task == XR_LIR_TASK_ARRAY_I64 && fields[0].array_element != XR_LIR_I64) ||
+            (!unit && fields[0].type != payload &&
+                (!element || fields[0].type != xr_lir_array_item_type(m, element))) ||
+            (!unit && fields[0].type == XR_LIR_ARRAY && fields[0].array_element != element) ||
             fields[unit ? 0 : 1].type != XR_LIR_ERASED_ERROR) goto invalid;
         for (uint32_t i = 0, first = 0; i < variant_count; ++i) {
             uint32_t count = i != XR_XIR_TASK_RESULT_CANCELLED && !(unit && !i);
@@ -1335,13 +1331,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if ((v->bits & XR_LIR_GO_THREAD) &&
             (prefix || (xr_lir_spawn_facts(v) & ~(uint32_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
-        const bool bytes = v->type == XR_LIR_TASK_BYTES;
-        const bool aggregate = v->type == XR_LIR_TASK_AGGREGATE;
-        if (aggregate && (!xr_lir_internal_task_result(m, worker->result) || worker->error ||
-            v->op != XR_LIR_GO || xr_lir_spawn_facts(v) != XR_LIR_GO_SYNC)) goto invalid;
-        if (bytes && (!xr_lir_nullable_bytes(m, worker->result) || worker->error ||
-            (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_BACKGROUND))))
-            goto invalid;
         if (worker->generator || (worker->task_parameter_errors &&
             (prefix || (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED))))) goto invalid;
         uint32_t arguments = xr_lir_worker_arguments(worker->parameter_count, worker->parameter_types);
@@ -1349,8 +1338,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (worker->error && !xr_lir_fieldless_error(m,worker->error,NULL) && !worker->task_error_literal) goto invalid;
         if (worker->kind == XR_LIR_FUNCTION_EXTERNAL || worker->initializer_module ||
             worker->test_error_boundary || worker->test_deadline_guarded ||
-            (!bytes && !aggregate && worker->result != xr_lir_task_payload(v->type)) ||
-            (v->type == XR_LIR_TASK_ARRAY_I64 && worker->array_result != XR_LIR_I64) ||
+            worker->result != xr_lir_task_payload(v->type) || xr_lir_task_handle(worker->array_result) ||
             arguments != v->operand_count - prefix || v->callee == m->startup_entry) goto invalid;
         for (uint32_t a = 0; a < arguments; ++a) {
             const XrLirValueData *actual = &f->values[v->operands[a + prefix] - 1];

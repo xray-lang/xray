@@ -527,7 +527,7 @@ XR_FUNC XrLirStatus xr_lir_internal_named_class_type(XrLirModule *, const XrLirR
     const XrLirRecordField *, uint32_t count, XrLirType parent, XrLirType *);
 XR_FUNC uint32_t xr_lir_internal_array_family(XrLirType);
 static inline bool xr_lir_internal_array_type(XrLirType type) {
-    return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF;
+    return type == XR_LIR_ARRAY || type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF || type == XR_LIR_TASK_ARRAY;
 }
 /* These operations have one intrinsic row. Its receiver is the place of the
  * Array, so a Cell and a borrowed Array name the same row. */

@@ -530,20 +530,24 @@ RBC_VALUE_STEP(task_poll) {
         activation->image, home->type, plan, output.address);
     return rbc_value_step_done(stack, status, pc, source);
 }
+/* The register of a task does not name the element of its Array. */
+static bool rbc_value_array_fits(const XrRbcModule *module, XrRbcStack *stack, const XrtValueImage *image,
+    uint32_t type, const XrtManagedHeader *array) {
+    const XrtValueImageType *row = &image->types[type - 1];
+    if (row->kind != XRT_VALUE_ARRAY_INLINE)
+        return xrt_backing_array_matches(array, xrt_backing_array_kind_from_value(row->kind));
+    const XrtValuePlan *element = NULL;
+    return rbc_value_image_plan(module, stack, row->element, &element) == XRT_MANAGED_OK &&
+        xrt_array_backing_inline_matches(array, element);
+}
 RBC_VALUE_STEP(task_owner_result) {
-    XrtTaskResultKind expected = access->operation == XR_RBC_VALUE_TASK_ARRAY_RESULT ? XRT_TASK_ARRAY_I64 :
-        XRT_TASK_STRING;
-    if (!activation->awaited_owner || activation->awaited_kind != expected) return XR_RBC_INVALID;
+    const bool array = access->operation == XR_RBC_VALUE_TASK_ARRAY_RESULT;
+    if (!activation->awaited_owner || activation->awaited_kind != (array ? XRT_TASK_ARRAY : XRT_TASK_STRING) ||
+        (array && !rbc_value_array_fits(module, stack, activation->image,
+            rbc_value_home(activation->code, access->result)->type, activation->awaited_owner))) return XR_RBC_INVALID;
     XrtManagedStatus status = rbc_value_store_owner(activation,
         rbc_value_home(activation->code, access->result)->first_owner, XRT_MANAGED_OK,
         xrt_managed_home_take(&activation->awaited_owner));
-    if (status == XRT_MANAGED_OK) activation->awaited_kind = XRT_TASK_VALUE;
-    return rbc_value_step_done(stack, status, pc, source);
-}
-RBC_VALUE_STEP(task_bytes_result) {
-    if (activation->awaited_kind != XRT_TASK_NULLABLE_ARRAY_U8) return XR_RBC_INVALID;
-    XrtManagedStatus status = rbc_value_store_nullable(activation, rbc_value_home(activation->code, access->result),
-        XRT_MANAGED_OK, xrt_managed_home_take(&activation->awaited_owner));
     if (status == XRT_MANAGED_OK) activation->awaited_kind = XRT_TASK_VALUE;
     return rbc_value_step_done(stack, status, pc, source);
 }

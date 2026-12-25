@@ -1115,69 +1115,10 @@ XR_FUNC void xrt_sched_close_wait(XrtScheduler *s,XrtTaskHandle id) {
         (void)xrt_sched_resolve(s,id,(XrtTaskResult){.kind=XRT_TASK_CANCELLED});
     xrt_sched_unlock(s);
 }
-/* The result owns its value plan and walks the active variant when shared
- * across schedulers' worker threads or retired. The image key is compared
- * only while the task is live. Dropping the box needs no worker frame. */
-typedef struct XrtTaskAggregate {
-    XrtManagedHeader header;
-    const XrtValueImage *image;
-    uint32_t type;
-} XrtTaskAggregate;
-
-static bool task_plan_retain(void *plan) { return xrt_value_plan_retain(plan); }
-static void task_plan_drop(void *plan) { xrt_value_plan_drop(plan); }
-static void task_aggregate_drop(XrtManagedHeader *owner, void *plan) {
-    xrt_value_drop(plan, (XrtTaskAggregate *)owner + 1);
-}
-static XrtManagedStatus task_aggregate_owners(XrtManagedHeader *owner, void *plan,
-    XrtManagedOwnerVisitor visit, void *context) {
-    return xrt_value_owners_traverse(plan, (XrtTaskAggregate *)owner + 1, visit, context);
-}
-static const XrtValuePlan *task_aggregate_plan(const XrtManagedHeader *owner) {
-    const XrtRuntimeTypeSpec *spec = owner ?
-        xrt_managed_producer_spec(owner, task_plan_retain, task_plan_drop) : NULL;
-    return spec && spec->drop_payload == task_aggregate_drop ? spec->code.context : NULL;
-}
-XR_FUNC XrtManagedStatus xrt_task_aggregate_create(const XrtValueImage *image, uint32_t type,
-    const XrtValuePlan *plan, void *value, bool take, XrtManagedHeader **empty) {
-    XrtValuePlanSpec shape;
-    if (!value || !empty || *empty || !xrt_task_aggregate_shape(image, type, NULL) ||
-        xrt_value_plan_view(plan, &shape) != XRT_MANAGED_OK || shape.kind != XRT_VALUE_SUM ||
-        !shape.dynamic_owners || shape.size != image->types[type - 1].size ||
-        shape.alignment != image->types[type - 1].alignment || shape.alignment > _Alignof(XrtTaskAggregate))
-        return XRT_MANAGED_ARGUMENT;
-    if (shape.size > SIZE_MAX - sizeof(XrtTaskAggregate)) return XRT_MANAGED_OVERFLOW;
-    XrtBillingOwner *billing = NULL;
-    XrtManagedStatus status = xrt_native_values_prepare(xrt_value_root_active(), &billing);
-    XrtRuntimeTypeSpec physical = {.fixed_size=sizeof(XrtTaskAggregate) + shape.size,
-        .alignment=_Alignof(XrtTaskAggregate), .capacity_offset=SIZE_MAX, .drop_payload=task_aggregate_drop,
-        .code={(void *)plan, task_plan_retain, task_plan_drop}};
-    XrtRuntimeTypePlan *layout = NULL;
-    XrtManagedOps *ops = NULL;
-    if (status == XRT_MANAGED_OK)
-        status = xrt_runtime_type_plan_new_dynamic(billing, &physical, task_aggregate_owners, &layout);
-    if (status == XRT_MANAGED_OK) status = xrt_managed_ops_bind(billing, layout, &ops);
-    xrt_runtime_type_plan_drop(layout);
-    XrtManagedPending pending = {0};
-    if (status == XRT_MANAGED_OK) status = xrt_managed_prepare(ops, physical.fixed_size, &pending);
-    xrt_managed_ops_drop(ops);
-    if (status == XRT_MANAGED_OK) {
-        XrtTaskAggregate *box = (XrtTaskAggregate *)pending.value;
-        box->image = image;
-        box->type = type;
-        status = take ? xrt_value_move_empty(plan, value, box + 1) : xrt_value_copy_empty(plan, value, box + 1);
-    }
-    if (status == XRT_MANAGED_OK) status = xrt_managed_commit(&pending, empty);
-    xrt_managed_abort(&pending);
-    return status;
-}
-
 XR_UNUSED static bool task_result_shape(const XrtTaskResult *result) {
-    if ((unsigned)result->kind > XRT_TASK_AGGREGATE) return false;
+    if ((unsigned)result->kind > XRT_TASK_NULLABLE_ARRAY_U8) return false;
     if (!xrt_task_managed_kind(result->kind)) return true;
     if (result->failure) return false;
-    if (result->kind == XRT_TASK_AGGREGATE)
-        return task_aggregate_plan(result->managed) != NULL;
     if (result->kind == XRT_TASK_NULLABLE_ARRAY_U8)
         return !result->managed || xrt_backing_array_matches(result->managed, XRT_BACKING_ARRAY_U8);
     return result->managed != NULL;
@@ -1277,8 +1218,7 @@ XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *root, XrtTaskResult 
 }
 /* Receive the governed Success, Error and Cancelled arms. Validate the
  * physical row before publishing a tag or writing a pointer into its payload. */
-static bool task_result_row(const XrtValueImage *image, uint32_t type, XrtValueKind *success_kind,
-    uint32_t *nested) {
+static bool task_result_row(const XrtValueImage *image, uint32_t type, uint32_t *success) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     const XrtValueImageType *sum = &image->types[type - 1];
     bool unit = sum->field_count == 1;
@@ -1288,56 +1228,71 @@ static bool task_result_row(const XrtValueImage *image, uint32_t type, XrtValueK
         !image->slots || !image->variants || sum->first_variant > image->variant_count ||
         image->variant_count - sum->first_variant < XR_XIR_TASK_RESULT_COUNT || sum->first_field > image->slot_count ||
         image->slot_count - sum->first_field < sum->field_count) return false;
-    XrtValueKind success = XRT_VALUE_UNIT;
+    *success = 0;
     for (unsigned i = 0, first = 0; i < XR_XIR_TASK_RESULT_COUNT; ++i) {
         const XrtValueImageVariant *variant = &image->variants[sum->first_variant + i];
         unsigned count = i != XR_XIR_TASK_RESULT_CANCELLED && !(unit && !i);
         if (variant->first_field != first || variant->field_count != count) return false;
         if (!count) continue;
         const XrtValueImageSlot *field = &image->slots[sum->first_field + first++];
-        if (!field->type || field->type >= type || field->offset > sum->size) return false;
-        const XrtValueImageType *leaf = &image->types[field->type - 1];
-        if (i == 0 && leaf->kind == XRT_VALUE_SUM) {
-            if (leaf->size > sum->size - field->offset) return false;
-            success = leaf->kind;
-            *nested = field->type;
-            continue;
-        }
-        size_t width = sizeof(void *);
-        if (leaf->kind == XRT_VALUE_BOOL) width = 1;
-        if (leaf->kind == XRT_VALUE_I64) width = sizeof(int64_t);
-        if (leaf->size != width || width > sum->size - field->offset) return false;
-        if (i == 0) {
-            if (leaf->kind != XRT_VALUE_BOOL && leaf->kind != XRT_VALUE_I64 &&
-                leaf->kind != XRT_VALUE_STRING && leaf->kind != XRT_VALUE_ARRAY_I64) return false;
-        } else if (leaf->kind != XRT_VALUE_ERASED_ERROR) return false;
-        if (!i) success = leaf->kind;
+        if (!field->type || field->type >= type || field->offset > sum->size ||
+            image->types[field->type - 1].size > sum->size - field->offset) return false;
+        if (!i) *success = field->type;
+        else if (image->types[field->type - 1].kind != XRT_VALUE_ERASED_ERROR) return false;
     }
-    if (success_kind) *success_kind = success;
     return true;
 }
-XR_FUNC bool xrt_task_aggregate_shape(const XrtValueImage *image, uint32_t type, XrtValueKind *success_kind) {
-    /* Every nested result refers to an earlier image row. */
-    for (unsigned depth = 0; depth < XRT_VALUE_OWNER_DEPTH_LIMIT; ++depth) {
-        uint32_t nested = 0;
-        if (!task_result_row(image, type, depth ? NULL : success_kind, &nested)) return false;
-        if (!nested) return true;
-        type = nested;
-    }
-    return false;
-}
-XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t optional, XrtValueKind *success_kind) {
+XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *image, uint32_t optional, uint32_t *success) {
     if (!image || !image->types || !optional || optional > image->type_count) return false;
     const XrtValueImageType *outer = &image->types[optional - 1];
     return outer->kind == XRT_VALUE_NULLABLE && outer->dynamic_owners && outer->nullable_element &&
         outer->nullable_element < optional && outer->nullable_tag < outer->size && outer->nullable_payload <= outer->size &&
         image->types[outer->nullable_element - 1].size <= outer->size - outer->nullable_payload &&
-        xrt_task_aggregate_shape(image, outer->nullable_element, success_kind);
+        task_result_row(image, outer->nullable_element, success);
+}
+/* Whether ARRAY is one that a value of the Array type SHAPE holds. */
+static bool task_array_matches(const XrtManagedHeader *array, const XrtValuePlanSpec *shape) {
+    return shape->kind == XRT_VALUE_ARRAY_INLINE ? xrt_array_backing_inline_matches(array, shape->element) :
+        xrt_backing_array_matches(array, xrt_backing_array_kind_from_value(shape->kind));
+}
+/* Copies the only row of ARRAY, which delivers a result of TYPE. */
+static XrtManagedStatus task_result_unwrap(const XrtManagedHeader *array, const XrtValuePlan *type,
+    const XrtValuePlanSpec *shape, void *empty) {
+    const XrtArrayBacking *rows = (const XrtArrayBacking *)array;
+    if (xrt_array_backing_inline_matches(array, type)) {
+        const void *row = NULL;
+        XrtManagedStatus status = xrt_array_backing_inline_at(rows, type, 0, &row);
+        return status == XRT_MANAGED_OK ? xrt_value_copy_empty(type, row, empty) : status;
+    }
+    for (unsigned kind = 0; kind < XRT_BACKING_ARRAY_COUNT; ++kind) {
+        if (xrt_backing_array_element_kind((XrtBackingArrayKind)kind) != shape->kind) continue;
+        if (!rows->length || !xrt_backing_array_matches(array, (XrtBackingArrayKind)kind) ||
+            xrt_value_scalar_size(shape->kind) != shape->size) return XRT_MANAGED_ARGUMENT;
+        /* A rune is wider outside an Array. */
+        if (shape->kind == XRT_VALUE_RUNE) return xrt_array_backing_rune_at(rows, 0, empty);
+        memcpy(empty, rows->elements, shape->size);
+        return XRT_MANAGED_OK;
+    }
+    return XRT_MANAGED_ARGUMENT;
+}
+/* The plan of the success value that a nullable TaskResult of PLAN holds. */
+static XrtManagedStatus task_success_plan(const XrtValuePlan *plan, const XrtValuePlan **success, XrtValuePlanSpec *shape) {
+    XrtValuePlanSpec optional, sum;
+    XrtManagedStatus status = xrt_value_plan_view(plan, &optional);
+    if (status == XRT_MANAGED_OK) status = xrt_value_plan_view(optional.nullable.element, &sum);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!sum.field_count) return XRT_MANAGED_ARGUMENT;
+    *success = sum.fields[0].type;
+    return xrt_value_plan_view(*success, shape);
+}
+XR_UNUSED static bool task_word_matches(XrtValueKind success, int64_t word) {
+    return success == XRT_VALUE_I64 || (success == XRT_VALUE_BOOL && (word == 0 || word == 1)) ||
+        (success == XRT_VALUE_UNIT && word == 0);
 }
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, const XrtValueImage *image,
     uint32_t optional, const XrtValuePlan *plan, void *destination) {
-    XrtValueKind success_kind = XRT_VALUE_UNIT;
-    bool shaped = xrt_task_observation_shape(image, optional, &success_kind);
+    uint32_t success = 0;
+    bool shaped = xrt_task_observation_shape(image, optional, &success);
     XRT_PROVEN(plan && destination && shaped, "a task observation has the governed result row");
     (void)shaped;
     bool ready = false;
@@ -1347,37 +1302,27 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
     const XrtValueImageType *outer = &image->types[optional - 1];
     const XrtValueImageType *sum = &image->types[outer->nullable_element - 1];
     const XrtValueImageSlot *slots = image->slots + sum->first_field;
+    const XrtValueKind success_kind = success ? image->types[success - 1].kind : XRT_VALUE_UNIT;
+    const XrtValuePlan *type = NULL;
+    XrtValuePlanSpec shape;
+    bool wrapped = false;
     XrtManagedHeader *owner = NULL;
-    uint8_t tag = 0;
+    uint8_t tag = XR_XIR_TASK_RESULT_SUCCESS;
     if (ready) {
         switch (result.kind) {
         case XRT_TASK_VALUE:
-            XRT_PROVEN(success_kind == XRT_VALUE_I64 ||
-                (success_kind == XRT_VALUE_BOOL && (result.value == 0 || result.value == 1)) ||
-                (success_kind == XRT_VALUE_UNIT && result.value == 0),
-                "a task result matches its observed success type");
+            XRT_PROVEN(task_word_matches(success_kind, result.value), "a task result matches its observed success type");
             break;
-        case XRT_TASK_AGGREGATE: {
-            const XrtTaskAggregate *box = (const XrtTaskAggregate *)result.managed;
-            const XrtValuePlan *nested = task_aggregate_plan(result.managed);
-            if (success_kind != XRT_VALUE_SUM || !nested || box->image != image || box->type != slots[0].type)
+        case XRT_TASK_STRING: case XRT_TASK_ARRAY:
+            if (!result.managed || (result.kind == XRT_TASK_STRING) != (success_kind == XRT_VALUE_STRING))
                 return XRT_MANAGED_ARGUMENT;
-            /* Each observation owns its copy even after the handle is released. */
-            xrt_value_drop(plan, destination);
-            unsigned char *row = destination, *payload = row + outer->nullable_payload;
-            status = xrt_value_copy_empty(nested, box + 1, payload + slots[0].offset);
-            if (status == XRT_MANAGED_OK) {
-                payload[sum->sum_tag] = XR_XIR_TASK_RESULT_SUCCESS;
-                row[outer->nullable_tag] = 1;
+            if (result.kind == XRT_TASK_ARRAY) {
+                status = task_success_plan(plan, &type, &shape);
+                if (status != XRT_MANAGED_OK) return status;
+                wrapped = !xrt_value_kind_is_array(success_kind);
+                if (wrapped) break;
+                if (!task_array_matches(result.managed, &shape)) return XRT_MANAGED_ARGUMENT;
             }
-            return status;
-        }
-        case XRT_TASK_ARRAY_STRING: case XRT_TASK_NET_SOCKET:
-        case XRT_TASK_NULLABLE_ARRAY_U8:
-            XRT_PROVEN(false, "a polled task result has an observable success type"); XR_UNREACHABLE();
-        case XRT_TASK_STRING: case XRT_TASK_ARRAY_I64:
-            XRT_PROVEN(success_kind == (result.kind == XRT_TASK_STRING ? XRT_VALUE_STRING : XRT_VALUE_ARRAY_I64) &&
-                result.managed, "a task result matches its observed success type");
             if (!xrt_managed_retain(result.managed)) return XRT_MANAGED_REFCOUNT;
             owner = result.managed;
             break;
@@ -1387,13 +1332,17 @@ XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *s, XrtTaskHandle id, 
             tag = XR_XIR_TASK_RESULT_ERROR;
             break;
         case XRT_TASK_CANCELLED: tag = XR_XIR_TASK_RESULT_CANCELLED; break;
-        default: XRT_PROVEN(false, "a finished task has a declared result kind"); XR_UNREACHABLE();
+        default: XRT_PROVEN(false, "a polled task result has an observable success type"); XR_UNREACHABLE();
         }
     }
     xrt_value_drop(plan, destination);
     if (!ready) return XRT_MANAGED_OK;
     unsigned char *row = destination, *payload = row + outer->nullable_payload;
-    if (owner) {
+    if (wrapped) {
+        /* Each observation owns its copy even after the handle is released. */
+        status = task_result_unwrap(result.managed, type, &shape, payload + slots[0].offset);
+        if (status != XRT_MANAGED_OK) return status;
+    } else if (owner) {
         uint32_t field = image->variants[sum->first_variant + tag].first_field;
         memcpy(payload + slots[field].offset, &owner, sizeof(owner));
     } else if (success_kind == XRT_VALUE_I64 && result.kind == XRT_TASK_VALUE)
@@ -2265,7 +2214,7 @@ XR_UNUSED static bool task_managed_result_matches(XrtTaskResult result, XrtTaskR
         result.kind != expected || !result.managed) return false;
     if (expected == XRT_TASK_NET_SOCKET)
         return xrt_class_backing_storage(result.managed, XR_NATIVE_DECLARATION_NET_CONN_STORAGE);
-    return expected != XRT_TASK_ARRAY_STRING || xrt_backing_array_matches(result.managed, XRT_BACKING_ARRAY_STRING);
+    return true;
 }
 XRAY_API XrtManagedHeader *xrt_native_task_take_managed(XrtTaskResult result, XrtTaskResultKind expected,
     uint32_t source) {

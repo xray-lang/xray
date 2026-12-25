@@ -1908,32 +1908,6 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
     XrtManagedStatus status=XRT_MANAGED_OK;
     if (depth == 1 && stack->row_result) {
         status = rbc_value_row_return(module, stack, activation, access.source);
-    } else if (depth == 1 && stack->worker_result == XRT_TASK_AGGREGATE) {
-        if (!home || home->landing || !stack->value_result || *stack->value_result ||
-            home->type != activation->code->homes->result_type) return XR_RBC_INVALID;
-        RbcValuePayload payload;
-        const XrtValuePlan *plan = NULL;
-        status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.source), &payload);
-        if (status == XRT_MANAGED_OK && (!payload.address || payload.lanes ||
-            payload.size != activation->image->types[home->type - 1].size)) return XR_RBC_INVALID;
-        if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
-        if (status == XRT_MANAGED_OK)
-            status = xrt_task_aggregate_create(activation->image, home->type, plan, payload.address,
-                false, stack->value_result);
-    } else if (depth == 1 && stack->worker_result == XRT_TASK_NULLABLE_ARRAY_U8) {
-        if (!home || home->landing || home->owner_count != 1 || !stack->value_result || *stack->value_result ||
-            !xrt_value_image_nullable_bytes(activation->image, home->type) ||
-            home->type != activation->code->homes->result_type) return XR_RBC_INVALID;
-        RbcValuePayload payload;
-        status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.source), &payload);
-        if (status == XRT_MANAGED_OK) {
-            XrtHostNullableOwner optional;
-            if (payload.size != sizeof(optional)) return XR_RBC_INVALID;
-            memcpy(&optional, payload.address, sizeof(optional));
-            if (optional.present > 1 || (optional.present != 0) != (optional.owner != NULL)) return XR_RBC_INVALID;
-            if (optional.present)
-                status = xrt_managed_slot_take(activation->frame, home->first_owner, stack->value_result);
-        }
     } else if (depth == 1 && stack->json_result) {
         status = rbc_value_json_outcome(module, stack, activation, access.source);
     } else if (activation->places[access.source].flags & XR_RBC_PLACE_SLICE) {
@@ -2562,17 +2536,16 @@ static XR_AINLINE XrRbcStatus rbc_values_current(const XrRbcModule *module, XrRb
  * await. OWNED says that the caller already has a reference to give. */
 static XR_NOINLINE XrRbcStatus rbc_values_receive(const XrRbcModule *module, XrRbcStack *stack, XrtTaskResult value,
     uint8_t task_kind, bool owned, uint32_t source) {
-    XrtTaskResultKind expected = task_kind == XR_RBC_TASK_BYTES ? XRT_TASK_NULLABLE_ARRAY_U8 :
-        task_kind == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY_I64;
+    XrtTaskResultKind expected = task_kind == XR_RBC_TASK_STRING ? XRT_TASK_STRING : XRT_TASK_ARRAY;
     RbcValueActivation *activation = NULL;
     XrRbcStatus status = rbc_values_current(module,stack,source,&activation);
     if (status == XR_RBC_OK && (activation->awaited_owner || activation->awaited_kind != XRT_TASK_VALUE ||
-        value.kind != expected || (!value.managed && expected != XRT_TASK_NULLABLE_ARRAY_U8))) status = XR_RBC_INVALID;
+        value.kind != expected || !value.managed)) status = XR_RBC_INVALID;
     if (status != XR_RBC_OK) {
         if (owned && xrt_task_managed_kind(value.kind)) xrt_managed_drop(value.managed);
         return status;
     }
-    if (!owned && value.managed && !xrt_managed_retain(value.managed))
+    if (!owned && !xrt_managed_retain(value.managed))
         xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, source);
     activation->awaited_owner = value.managed;
     activation->awaited_kind = value.kind;
