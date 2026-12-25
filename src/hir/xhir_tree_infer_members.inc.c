@@ -380,7 +380,7 @@ static XrHirTypeId call_declared(HirTyper *t, XrHirId node, XrHirDefId callable,
     uint32_t count = type_arguments(t, named_type ? callee->data : call.arguments, written);
     uint32_t own = own_parameters(t, callable);
     for (uint32_t i = 0; i < count && count == own && binder->count >= own; ++i)
-        binder->with[binder->count - own + i] = written[i];
+        binder->with[binder->count - own + i] = argument_of(t, callable, i, written[i]);
     HirPieces pieces = open_pieces(t, node, 1);
     bind_call(t, node, callable, &pieces);
     if (!settled(binder))

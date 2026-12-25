@@ -539,11 +539,6 @@ static bool source_class_carriers(SourceContext *ctx) {
         XrXirTypedNominalShape shape={0};XrXirTypedNominalInfo info={0};
         if(!source_hir_nominal_shape(ctx,NULL,id,&shape,&info))return false;
         SourceName *symbol=ctx->nominal_sources[info.declaration];
-        /* Worker-visible slots need the declaration's actual field types
-         * before the common Sendable proof checks a closed class. */
-        if ((info.flags & XR_XIR_NOMINAL_SENDABLE) && info.argument_count &&
-            !ctx->nominals.declarations[info.declaration].native.native_id &&
-            !xr_xir_type_span(&ctx->types,id) && !source_closed_nominal_fields(ctx,symbol->node,id)) return false;
         for (uint32_t f=0;f<info.count;++f) {
             XrXirTypedNominalField received={0};if(!source_hir_nominal_field(ctx,symbol->node,shape,f,&received))return false;
             XrXirType field=received.type;

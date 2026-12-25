@@ -127,9 +127,11 @@ static bool lower_record_member(Lower *c, const XrXirTypeDescription *descriptio
         return lower_unsupported(c, "record field has no resolved Checked description");
     return true;
 }
-/* A union of types has a layout of an enum, but no field keeps one yet. */
+/* A union has the layout of an enum. A field keeps one of errors, whose
+ * members are enums themselves, and not yet one of other values. */
 static bool lower_enum_member(const Lower *c, XrLirType physical, XrXirType type) {
-    return !xr_lir_enum_field(c->module, physical) || xr_xir_type_is_enum(c->source->types, type) ||
+    return !xr_lir_enum_field(c->module, physical) || xr_lir_error_union(c->module, physical) ||
+        xr_xir_type_is_enum(c->source->types, type) ||
         xr_xir_type_is_enum(c->source->types, xr_xir_type_node(c->source->types, type)->element);
 }
 static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescription *description,

@@ -10,9 +10,16 @@
   "stderr": "[Uncaught Error] Fault.Long(2, \"top\", \"level\")\n"
  },
  "array_field": {
-  "lowering_error": ":2:4: error enum field other than a scalar or String is not supported by LIR lowering yet"
+  "exit": 1,
+  "stdout": "b [1, 2]\n0\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: ListError.Many([\"a\", \"b\"], [2, 3])\n"
  },
  "struct_field": {
-  "lowering_error": ":6:4: error enum field other than a scalar or String is not supported by LIR lowering yet"
+  "exit": 1,
+  "stdout": "0\n1 a x\n2 b\n7 in\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: SpotError.Through([Step(spot: Spot(line: 1, name: \"a\"), cause: Cause.Unknown), Step(spot: Spot(line: 2, name: \"b\"), cause: Cause.Read(7, \"in\"))], Cause.Read(7, \"in\"))\n"
+ },
+ "map_field": {
+  "lowering_error": ":2:4: error enum field of a type that a report cannot show is not supported by LIR lowering yet"
  }
 }

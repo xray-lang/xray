@@ -1,0 +1,23 @@
+// A generic type is as Sendable as the types it is applied to. The explanation
+// names the application and its field.
+class Counter {
+    n: i64 = 0
+}
+enum Opt<T> { None, Some { value: T } }
+struct Box<T> {
+    value: T
+}
+
+fn inside() -> Opt<Counter> { return Opt<Counter>.None }
+fn deeper() -> Opt<Array<Box<Counter>>> { return Opt<Array<Box<Counter>>>.None }
+fn sendable() -> Opt<Array<Box<string>>> { return Opt<Array<Box<string>>>.None }
+
+fn run() {
+    var a = go inside()
+    await a
+    var b = go deeper()
+    await b
+    var c = go sendable()
+    await c
+}
+run()

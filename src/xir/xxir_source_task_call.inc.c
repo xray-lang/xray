@@ -154,7 +154,8 @@ static bool source_spawn_arguments(SourceContext *ctx, SourceNode *node, SourceN
  * failure at the spawn instead of the type pool. */
 static bool source_spawn_prove(SourceContext *ctx, SourceNode *call, uint32_t function,
     const SourceDirectArguments *prepared, bool thread, XrXirType *error) {
-    if (!source_substitute(ctx,&prepared->substitution,ctx->functions[function].error_type,0,error)) return false;
+    if (!source_substitute(ctx,&prepared->substitution,ctx->functions[function].error_type,0,error) ||
+        !source_applied_fields(ctx)) return false;
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,function,0}};
     XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,

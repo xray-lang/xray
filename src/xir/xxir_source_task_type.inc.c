@@ -47,6 +47,7 @@ static bool source_task_type(SourceContext *ctx, SourceNode *node, XrXirType ele
     if (xr_xir_type_is_cell(&ctx->types, element))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a Task cannot give a value of this type yet");
     if (!ctx->type_scope.active) {
+        if (!source_applied_fields(ctx)) return false;
         XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
         XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
         XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,error,

@@ -1,0 +1,17 @@
+// A generic error crosses tasks when the types it is applied to do.
+class Limits implements Sendable {
+    const top: i64
+    init(top: i64) { this.top = top }
+}
+enum Bad<T> { None, Some { value: T } }
+fn half(n: i64) throws(Bad<Limits>) { if (n > 0) { throw Bad<Limits>.Some { value: Limits(n) } } }
+fn words(n: i64) throws(Bad<Array<string>>) { if (n > 0) { throw Bad<Array<string>>.Some { value: ["a", "b"] } } }
+fn run() {
+    for (n in 0..2) {
+        var t = go half(n)
+        try { await t; print("fine") } catch (e) { match (e) { Bad.None => print("none"), Bad.Some { value } => print(value.top) } }
+        var w = go words(n)
+        try { await w; print("fine") } catch (e) { match (e) { Bad.None => print("none"), Bad.Some { value } => print(value[1]) } }
+    }
+}
+run()
