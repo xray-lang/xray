@@ -1845,6 +1845,9 @@ static bool rbc_lir_instruction(RbcLirCompiler *c, const XrLirInstructionView *i
         return rbc_lir_failure_branch(c, i);
     case XR_LIR_FAIL_RETURN:
         return rbc_lir_emit(c, XR_RBC_FAIL_RETURN, 0, 0, 0, 0);
+    case XR_LIR_PANIC_ERROR:
+        if (!i->operand_count) return rbc_lir_emit(c, XR_RBC_MATCH_FAIL, 0, 0, 0, 0);
+        return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "a reported error has no typed value");
     case XR_LIR_UNWIND_BEGIN:
         return rbc_lir_emit(c, XR_RBC_UNWIND_BEGIN, 0, 0, 0, 0);
     case XR_LIR_UNWIND_CONTINUE:

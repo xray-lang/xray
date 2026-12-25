@@ -715,6 +715,9 @@ XR_RBC_CASE(FAIL_RETURN) {
     --stack->depth;
     return rbc_failure_pending;
 }
+XR_RBC_CASE(MATCH_FAIL) {
+    XR_RBC_ARITHMETIC_FAULT(XR_ERR_MATCH_FAILURE, XR_RBC_SOURCE());
+}
 XR_RBC_CASE(CANCEL_MASK) {
     XR_RBC_REG(XR_RBC_A()) = xrt_native_task_mask_cleanup();
     XR_RBC_NEXT();

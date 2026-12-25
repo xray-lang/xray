@@ -3439,6 +3439,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ");\n");
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER: {
+            if (!v->operand_count) {
+                c_format(c, "    xrt_fatal_typed(%s, UINT32_C(%u), UINT32_C(%" PRIu32 "));\n", c_exec(c),
+                    (unsigned)XR_ERR_MATCH_FAILURE, ++c->location_cursor);
+                break;
+            }
             bool erased = !v->bits;
             if (v->op == XR_LIR_REPLACED_ERROR_ENTER)
                 c_text(c, erased ? "    xrt_native_erased_replaced_enter(" : "    xrt_replaced_error_enter(");

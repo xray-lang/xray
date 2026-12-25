@@ -1133,7 +1133,7 @@ static XrLirOp lower_terminator_op(XrXirOp op) {
         case XR_XIR_TASK_AWAIT_RESULT: return XR_LIR_TASK_WAIT_RESULT;
         case XR_XIR_SCOPE_JOIN: return XR_LIR_SCOPE_JOIN;
         case XR_XIR_THROW: return XR_LIR_RETURN_ERROR;
-        case XR_XIR_PANIC_ERROR: return XR_LIR_PANIC_ERROR;
+        case XR_XIR_PANIC_ERROR: case XR_XIR_MATCH_FAIL: return XR_LIR_PANIC_ERROR;
         case XR_XIR_UNWIND: return XR_LIR_FAIL_RETURN;
         default: return XR_LIR_OP_INVALID;
     }
@@ -5733,6 +5733,8 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
             instruction.operands = &value;
             instruction.operand_count = 1;
         }
+    } else if (term->op == XR_XIR_MATCH_FAIL) {
+        /* It takes nothing and does not come back. */
     } else if (op == XR_LIR_RETURN_ERROR || op == XR_LIR_PANIC_ERROR) {
         if (op == XR_LIR_RETURN_ERROR && !lower_task_releases(f, f->blocks[b], XR_LIR_TASK_UNWIND_RELEASE, 0)) return false;
         XrXirType remainder=op == XR_LIR_RETURN_ERROR ?

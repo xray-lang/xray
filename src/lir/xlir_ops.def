@@ -149,7 +149,9 @@ XR_LIR_OP(INVOKE, "invoke", -1)
  * enum. Nothing is called, so neither edge can carry a cancellation. */
 XR_LIR_OP(STRING_DECODE, "string_decode", 1)
 XR_LIR_OP(RETURN_ERROR, "return_error", 1)
-XR_LIR_OP(PANIC_ERROR, "panic_error", 1)
+/* Reports the error it takes as fatal. Without an operand no arm of a `match`
+ * took the value. */
+XR_LIR_OP(PANIC_ERROR, "panic_error", -1)
 XR_LIR_OP(UNCAUGHT_ERROR, "uncaught_error", 1)
 /* Bit operations preserve the exact left operand width. Shift counts are
  * independent integer operands and use their low six bits. */

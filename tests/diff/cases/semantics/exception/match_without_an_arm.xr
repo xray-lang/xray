@@ -1,0 +1,64 @@
+// death: E0442
+class Node {
+    name: string
+    init(name: string) { this.name = name }
+}
+enum Oops { Six }
+
+fn scaled(n: i64) -> i64 {
+    return match (n) {
+        1 => 10,
+        2 => 20,
+    }
+}
+fn word(n: i64) -> string {
+    const kept = Node("kept")
+    const words = ["a", "b"]
+    return match (n) {
+        0 => words[0],
+        1 => kept.name,
+    }
+}
+fn pair(both: bool, n: i64) -> i64 {
+    return match ((both, n)) {
+        (true, 1) => 1,
+        (false, _) => 2,
+    }
+}
+fn chosen(text: string) -> string {
+    const left = text + "1"
+    const right = text + "2"
+    match (text) {
+        "x" => { print(left) },
+        "y" => { print(right) },
+    }
+    return left + right
+}
+fn thrown(n: i64) throws(Oops) -> Array<i64> {
+    const found = [n]
+    return match (n) {
+        5 => found,
+        6 => { throw Oops.Six },
+    }
+}
+fn waits(n: i64) -> string {
+    const task = go scaled(n)
+    return match (await task) {
+        10 => "ten",
+        20 => "twenty",
+    }
+}
+fn last(n: i64) -> string {
+    defer { print("cleanup") }
+    return word(n)
+}
+
+print(scaled(2))
+print(word(0), word(1))
+print(pair(true, 1), pair(false, 9))
+print(chosen("x"))
+try { print(thrown(5)); print(thrown(6)) } catch (e: Oops) { print("thrown") }
+print(waits(2))
+print(last(1))
+// Nothing runs after this, not even the cleanup.
+print(last(2))

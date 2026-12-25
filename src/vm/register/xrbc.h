@@ -167,6 +167,7 @@
     X(UNWIND_BEGIN, NONE) \
     X(UNWIND_CONTINUE, NONE) \
     X(UNWIND_END, NONE) \
+    X(MATCH_FAIL, NONE) \
     X(CONTEXT_CAPTURE, A) \
     X(TASK_NAME, ABX) \
     X(F32_TO_F64, AB)                                                                              \
@@ -294,7 +295,7 @@ static inline bool xr_rbc_op_is_held(uint32_t op) {
 }
 
 static inline bool xr_rbc_op_is_exit(uint32_t op) {
-    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_FAIL_RETURN;
+    return op == XR_RBC_RET || op == XR_RBC_RET0 || op == XR_RBC_FAIL_RETURN || op == XR_RBC_MATCH_FAIL;
 }
 
 /* A comparison owns the branch pair that follows it, so every pass that walks

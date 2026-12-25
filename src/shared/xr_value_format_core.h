@@ -167,7 +167,8 @@ XR_VALUE_FORMAT_FUNCTION const char *xr_value_format_panic_message(uint32_t code
                         code == XR_ERR_CORO_DEADLOCK ? "no select arm can become ready" :
                         code == XR_ERR_MOD_UNINITIALIZED ? "module value read before its initializer ran" :
                         code == XR_ERR_STRING_SLICE_RANGE ? XR_ERROR_CORE_STRING_SLICE_RANGE_MSG :
-                        code == XR_ERR_ITERATOR_EXHAUSTED ? XR_ERROR_CORE_ITERATOR_EXHAUSTED_NEXT_MSG : "uncaught panic";
+                        code == XR_ERR_ITERATOR_EXHAUSTED ? XR_ERROR_CORE_ITERATOR_EXHAUSTED_NEXT_MSG :
+                        code == XR_ERR_MATCH_FAILURE ? "non-exhaustive match" : "uncaught panic";
 }
 
 /* Borrow the message while its panic owner is alive; preserve every byte. */

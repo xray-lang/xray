@@ -825,6 +825,9 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
         }
         break;
     }
+    case XR_RBC_MATCH_FAIL:
+        /* The report names the place of the `match`. */
+        return !(a || b || c) && function->source_ids && pc < function->source_id_count && function->source_ids[pc];
     case XR_RBC_PACKAGE_CALL_I64:
         if (a >= registers || rbc_register_kind(function, a) != XR_RBC_BITS ||
             !xr_rbc_package_i64_binding(xr_rbc_module_code_owner(module), index)) return false;

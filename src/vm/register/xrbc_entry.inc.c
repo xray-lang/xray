@@ -138,7 +138,7 @@ static void xr_rbc_entry_instruction(const XrRbcModule *module, const XrRbcFunct
     case XR_RBC_REPLACED_ERROR_LEAVE: case XR_RBC_TASK_NAME:
     case XR_RBC_CANCEL_MARK: case XR_RBC_CANCEL_CLEAR: case XR_RBC_FAIL_RETURN:
     case XR_RBC_UNWIND_BEGIN: case XR_RBC_UNWIND_CONTINUE: case XR_RBC_UNWIND_END:
-    case XR_RBC_JMP: case XR_RBC_RET0:
+    case XR_RBC_JMP: case XR_RBC_RET0: case XR_RBC_MATCH_FAIL:
         break;
     case XR_RBC_PRINT: {
         const uint64_t *shape = function->constants + (word >> 16);

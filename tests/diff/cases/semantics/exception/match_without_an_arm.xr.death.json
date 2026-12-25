@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "20\na kept\n1 2\nx1\nx1x2\n[5]\nthrown\ntwenty\ncleanup\nkept\n",
+  "stderr": "[Uncaught Panic] E0442: non-exhaustive match\n"
+}

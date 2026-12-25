@@ -1134,6 +1134,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation=XR_RBC_VALUE_RETURN_ERROR;
         break;
     case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
+        if (!i->operand_count) return true;
         c->invoke_edges |= i->op != XR_LIR_REPLACED_ERROR_ENTER;
         access.operation = i->op == XR_LIR_PANIC_ERROR ? XR_RBC_VALUE_PANIC_ERROR :
             i->op == XR_LIR_UNCAUGHT_ERROR ? XR_RBC_VALUE_UNCAUGHT_ERROR : XR_RBC_VALUE_REPLACED_ERROR;
