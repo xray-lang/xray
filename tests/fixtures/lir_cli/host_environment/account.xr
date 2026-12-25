@@ -1,7 +1,8 @@
 import os
+import path
 
 const name = os.username()
 const home = os.homeDir()
 print(name != null && len(name!) > 0)
-print(home != null && len(home!.raw) > 0)
-print(home != null && home!.raw == "xray-home-override")
+print(home != null && len(home!.toString()) > 0)
+print(home != null && home!.toString() == "xray-home-override")

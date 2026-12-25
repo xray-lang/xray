@@ -9,12 +9,12 @@ fn collect(names: Array<string>) -> Array<Path> {
         paths.push(path)
     }
     print(len(saved))
-    print(saved[0].raw)
+    print(saved[0].toString())
     return paths
 }
 
 const names: Array<string> = ["a", "b", "c", "d", "e", "目录项"]
 const result = collect(names)
 print(len(result))
-print(result[0].raw)
-print(result[6].raw)
+print(result[0].toString())
+print(result[6].toString())

@@ -2,4 +2,4 @@
 // The separator and the list form come from the declared compilation target.
 import path
 print(path.separator())
-print(path.joinList([path.from("a"), path.from("b")])!)
+print(path.joinList([path.Path("a"), path.Path("b")])!)

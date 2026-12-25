@@ -3,7 +3,7 @@ import { IoError } from io
 import path
 
 fn run() throws(IoError) {
-    const measured = io.stat(path.from("数据.txt"))
+    const measured = io.stat(path.Path("数据.txt"))
     // The answer is a value: changing a copy leaves the original alone.
     var copied = measured
     copied.size = -7
@@ -12,8 +12,8 @@ fn run() throws(IoError) {
     print(measured.isFile)
     print(measured.isDir)
     print((measured.uid == null) == (measured.gid == null))
-    try { io.stat(path.from("不存在")) } catch (e: IoError) { print(io.describe(e)) }
-    try { io.stat(path.from("file/child")) } catch (e: IoError) { print(io.describe(e)) }
+    try { io.stat(path.Path("不存在")) } catch (e: IoError) { print(io.describe(e)) }
+    try { io.stat(path.Path("file/child")) } catch (e: IoError) { print(io.describe(e)) }
 }
 
 try! run()

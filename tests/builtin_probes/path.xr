@@ -1,3 +1,3 @@
-import { from } from path
-var p: Path = from("/tmp/x")
+import path
+var p: Path = path.Path("/tmp/x")
 print(p.toString())

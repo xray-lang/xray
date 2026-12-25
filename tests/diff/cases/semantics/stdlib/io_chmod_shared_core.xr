@@ -5,7 +5,7 @@ import path
 var root = try! io.createTempDir()
 print(len(root.toString()) > 0)
 
-var file = path.join(root, path.from("mode.txt"))
+var file = root.join(path.Path("mode.txt"))
 try! io.writeFile(file, "mode")
 
 try! io.chmod(file, 420)

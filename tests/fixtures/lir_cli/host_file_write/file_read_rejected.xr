@@ -6,8 +6,8 @@ fn attempt(reader: File, maxBytes: i64) {
 }
 
 fn run() throws(IoError) {
-    try { File.open(path.from("missing.bin")) } catch (e: IoError) { print(describe(e)) }
-    const reader = File.open(path.from("read.bin"))
+    try { File.open(path.Path("missing.bin")) } catch (e: IoError) { print(describe(e)) }
+    const reader = File.open(path.Path("read.bin"))
     attempt(reader, -1)
     attempt(reader, 2147483648)
     try { reader.writeString("bad") } catch (e: IoError) { print(describe(e)) }
@@ -16,7 +16,7 @@ fn run() throws(IoError) {
     reader.close()
     attempt(reader, 1)
 
-    const writer = File.open(path.from("writer.bin"), OpenMode.Append)
+    const writer = File.open(path.Path("writer.bin"), OpenMode.Append)
     attempt(writer, 1)
     attempt(writer, 0)
     writer.writeString("z")

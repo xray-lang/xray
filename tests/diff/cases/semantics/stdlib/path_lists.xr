@@ -7,18 +7,18 @@ import "std/path/windows" as windows
 fn windowsList(text: string) {
     const entries = windows.splitList(text)
     var shown: Array<string> = []
-    for (entry in entries) { shown.push("[" + entry.raw + "]") }
+    for (entry in entries) { shown.push("[" + entry.toString() + "]") }
     const written = windows.joinList(entries)!
     const again = windows.splitList(written)
     assert(len(again) == len(entries))
-    for (i in 0..len(entries)) { assert(again[i].raw == entries[i].raw) }
+    for (i in 0..len(entries)) { assert(again[i].toString() == entries[i].toString()) }
     print("${len(entries)} ${shown.join("")} -> ${written}")
 }
 
 fn posixList(text: string) {
     const entries = posix.splitList(text)
     var shown: Array<string> = []
-    for (entry in entries) { shown.push("[" + entry.raw + "]") }
+    for (entry in entries) { shown.push("[" + entry.toString() + "]") }
     assert(posix.joinList(entries)! == text)
     print("${len(entries)} ${shown.join("")}")
 }
@@ -30,17 +30,17 @@ windowsList("C:\\pro\"gram; f\"iles;x")
 windowsList(";a;")
 windowsList("\"\"")
 windowsList("\"C:\\open;end")
-print(windows.joinList([windows.from("a\"b")]) == null)
+print(windows.joinList([windows.WindowsPath("a\"b")]) == null)
 
 posixList("")
 posixList("/bin:/usr/bin")
 posixList("/bin::x:")
 posixList("/a;b:\"c")
-print(posix.joinList([posix.from("a:b")]) == null)
-print(posix.joinList([posix.from("")]) == null)
+print(posix.joinList([posix.PosixPath("a:b")]) == null)
+print(posix.joinList([posix.PosixPath("")]) == null)
 
-const native = path.splitList(path.joinList([path.from("a"), path.from("b")])!)
-print("${len(native)} ${native[1].raw}")
+const native = path.splitList(path.joinList([path.Path("a"), path.Path("b")])!)
+print("${len(native)} ${native[1].toString()}")
 print(path.isSeparator('/'))
 print(path.isSeparator('x'))
 for (c in path.separator()) { print(path.isSeparator(c)) }

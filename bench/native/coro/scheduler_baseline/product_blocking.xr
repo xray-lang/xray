@@ -3,16 +3,16 @@ import time
 import path
 
 fn blocking() -> i64 {
-    const entered = try! File.open(path.from("entered"), OpenMode.Truncate)
+    const entered = try! File.open(path.Path("entered"), OpenMode.Truncate)
     try! entered.close()
-    const file = try! File.open(path.from("data.fifo"))
+    const file = try! File.open(path.Path("data.fifo"))
     try! file.close()
     return 41
 }
 
 fn unrelated() -> i64 {
-    while (!exists(path.from("observe"))) { time.sleep(1) }
-    const progress = try! File.open(path.from("progress"), OpenMode.Truncate)
+    while (!exists(path.Path("observe"))) { time.sleep(1) }
+    const progress = try! File.open(path.Path("progress"), OpenMode.Truncate)
     try! progress.close()
     return 1
 }

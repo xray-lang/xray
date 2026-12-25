@@ -4,30 +4,52 @@ import "std/path/_lexical" as lexical
 export const sep: string="\\"
 export const delimiter: string=";"
 
-export class WindowsPath {
-    raw: string
-    init(raw: string) { this.raw=raw }
-    toString() -> string { return this.raw }
-}
+export final class WindowsPath implements Sendable, Hashable {
+    private const _raw: string
 
-export class WindowsPathInfo {
-    root: string
-    dir: WindowsPath
-    base: string
-    name: string
-    ext: string
-    init(root: string, dir: WindowsPath, base: string, name: string, ext: string) {
-        this.root=root; this.dir=dir; this.base=base; this.name=name; this.ext=ext
+    init(raw: string) { this._raw = raw }
+    toString() -> string { return this._raw }
+
+    // An absolute part replaces what comes before it.
+    join(...parts: WindowsPath) -> WindowsPath {
+        var texts = [this._raw]
+        for (part in parts) { texts.push(part._raw) }
+        return WindowsPath(lexical.joinAll(texts, true))
     }
-}
 
-fn _strings(parts: Array<WindowsPath>) -> Array<string> {
-    var out: Array<string> = []
-    for (var i=0; i<len(parts); i++) { out.push(parts[i].raw) }
-    return out
-}
+    // The path without its last component. The parent of a root is the root.
+    parent() -> WindowsPath { return WindowsPath(lexical.dirname(this._raw, true)) }
+    // The last component, and the same without its extension.
+    name() -> string { return lexical.basename(this._raw, true) }
+    stem() -> string {
+        const name = lexical.basename(this._raw, true)
+        return name.slice(0, len(name) - len(lexical.extension(name)))
+    }
+    // The extension with its dot, or empty text. A leading dot starts none.
+    extension() -> string { return lexical.extension(lexical.basename(this._raw, true)) }
 
-export fn from(raw: string) -> WindowsPath { return WindowsPath(raw) }
+    normalize() -> WindowsPath { return WindowsPath(lexical.normalize(this._raw, true)) }
+    // The way from `base` to this path, or null when their text does not tell.
+    relativeTo(base: WindowsPath) -> WindowsPath? {
+        const value = lexical.relative(base._raw, this._raw, true)
+        if (value == null) { return null }
+        return WindowsPath(value!)
+    }
+    // The absolute spelling of this path from `base`, or null when `base` is not
+    // absolute or the two together depend on another current directory.
+    resolve(base: WindowsPath) -> WindowsPath? {
+        const value = lexical.resolve(base._raw, this._raw, true)
+        if (value == null) { return null }
+        return WindowsPath(value!)
+    }
+
+    isAbsolute() -> bool { return lexical.root(this._raw, true).absolute }
+    hasRoot() -> bool { return lexical.root(this._raw, true).rooted }
+
+    // Two paths are equal when their text is. Neither side is normalized.
+    equals(other: WindowsPath) -> bool { return this._raw == other._raw }
+    hash() -> i64 { return lexical.hash(this._raw) }
+}
 
 // The entries of a search path such as PATH. joinList returns null when the
 // entries have no spelling that splitList would read back.
@@ -36,30 +58,8 @@ export fn splitList(text: string) -> Array<WindowsPath> {
     for (entry in lexical.splitList(text, true)) { out.push(WindowsPath(entry)) }
     return out
 }
-export fn joinList(paths: Array<WindowsPath>) -> string? { return lexical.joinList(_strings(paths), true) }
-
-export fn hasRoot(p: WindowsPath) -> bool { return lexical.root(p.raw,true).rooted }
-export fn isAbsolute(p: WindowsPath) -> bool { return lexical.root(p.raw,true).absolute }
-export fn joinAll(parts: Array<WindowsPath>) -> WindowsPath { return WindowsPath(lexical.joinAll(_strings(parts),true)) }
-export fn join(...parts: WindowsPath) -> WindowsPath { return joinAll(parts) }
-export fn dirname(p: WindowsPath) -> WindowsPath { return WindowsPath(lexical.dirname(p.raw,true)) }
-export fn basename(p: WindowsPath) -> string { return lexical.basename(p.raw,true) }
-export fn extname(p: WindowsPath) -> string { return lexical.extname(p.raw,true) }
-export fn normalize(p: WindowsPath) -> WindowsPath { return WindowsPath(lexical.normalize(p.raw,true)) }
-export fn relative(fromPath: WindowsPath, toPath: WindowsPath) -> WindowsPath? {
-    const value=lexical.relative(fromPath.raw,toPath.raw,true)
-    if (value==null) { return null }
-    return WindowsPath(value!)
-}
-export fn resolve(base: WindowsPath, ...parts: WindowsPath) -> WindowsPath? {
-    const value=lexical.resolve(base.raw,_strings(parts),true)
-    if (value==null) { return null }
-    return WindowsPath(value!)
-}
-export fn parse(p: WindowsPath) -> WindowsPathInfo {
-    const value=lexical.parse(p.raw,true)
-    return WindowsPathInfo(value.root,WindowsPath(value.dir),value.base,value.name,value.ext)
-}
-export fn format(info: WindowsPathInfo) -> WindowsPath {
-    return WindowsPath(lexical.format(info.root,info.dir.raw,info.base,info.name,info.ext,true))
+export fn joinList(paths: Array<WindowsPath>) -> string? {
+    var entries: Array<string> = []
+    for (path in paths) { entries.push(path.toString()) }
+    return lexical.joinList(entries, true)
 }

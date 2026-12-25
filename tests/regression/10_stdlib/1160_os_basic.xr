@@ -86,7 +86,7 @@ fn test_getpid() {
 
 @test
 fn test_getcwd() {
-    var cwd = (try! os.cwd()).raw
+    var cwd = (try! os.cwd()).toString()
     expect(len(cwd) > 0)
 }
 
@@ -98,7 +98,7 @@ fn test_hostname() {
 
 @test
 fn test_tmpdir() {
-    var tmp = os.tempDir().raw
+    var tmp = os.tempDir().toString()
     expect(len(tmp) > 0)
 }
 
@@ -112,7 +112,7 @@ fn test_tmpdir_skips_empty_env_candidate() {
     os.setEnv("TMP", "/tmp/xray_tmpdir_fallback")
     os.setEnv("TEMP", "/tmp/xray_tmpdir_wrong")
 
-    expectEqual(os.tempDir().raw, "/tmp/xray_tmpdir_fallback")
+    expectEqual(os.tempDir().toString(), "/tmp/xray_tmpdir_fallback")
 
     if (oldTmpdir != null) {
         os.setEnv("TMPDIR", oldTmpdir ?? "")
@@ -135,15 +135,15 @@ fn test_tmpdir_skips_empty_env_candidate() {
 
 @test
 fn test_chdir() {
-    var original = (try! os.cwd()).raw
-    var tmp = os.tempDir().raw
+    var original = (try! os.cwd()).toString()
+    var tmp = os.tempDir().toString()
 
-    try! os.chdir(path.from(tmp))
-    var newCwd = (try! os.cwd()).raw
+    try! os.chdir(path.Path(tmp))
+    var newCwd = (try! os.cwd()).toString()
     // Should have changed (may differ due to symlink resolution)
     expect(len(newCwd) > 0)
 
     // Restore
-    try! os.chdir(path.from(original))
-    expectEqual((try! os.cwd()).raw, original)
+    try! os.chdir(path.Path(original))
+    expectEqual((try! os.cwd()).toString(), original)
 }

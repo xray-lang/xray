@@ -412,7 +412,7 @@ export class Dylib {
     }
 
     static open(path: Path) -> Dylib? {
-        var handle = __dylibOpen(path.raw)
+        var handle = __dylibOpen(path.toString())
         if (handle == 0) { return null }
         return Dylib(handle)
     }

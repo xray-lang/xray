@@ -6,8 +6,8 @@ fn attempt(action: fn() throws(IoError)) {
     try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
 }
 
-attempt(() => io.touch(path.from("文件.txt")))
-attempt(() => io.touch(path.from("目录")))
-attempt(() => io.touch(path.from("created")))
-attempt(() => io.touch(path.from("missing/child")))
-attempt(() => io.touch(path.from("file\0suffix")))
+attempt(() => io.touch(path.Path("文件.txt")))
+attempt(() => io.touch(path.Path("目录")))
+attempt(() => io.touch(path.Path("created")))
+attempt(() => io.touch(path.Path("missing/child")))
+attempt(() => io.touch(path.Path("file\0suffix")))

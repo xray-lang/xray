@@ -6,8 +6,8 @@ fn attempt(action: fn() throws(IoError)) {
     try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
 }
 
-attempt(() => io.mkdir(path.from("目录")))
-attempt(() => io.mkdir(path.from("目录")))
-attempt(() => io.mkdir(path.from("file")))
-attempt(() => io.mkdir(path.from("missing/child")))
-attempt(() => io.mkdir(path.from("must-not-exist\0ignored")))
+attempt(() => io.mkdir(path.Path("目录")))
+attempt(() => io.mkdir(path.Path("目录")))
+attempt(() => io.mkdir(path.Path("file")))
+attempt(() => io.mkdir(path.Path("missing/child")))
+attempt(() => io.mkdir(path.Path("must-not-exist\0ignored")))
