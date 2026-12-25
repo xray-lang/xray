@@ -2024,7 +2024,8 @@ static XrtManagedStatus rbc_batch_callback(const XrRbcModule *module, XrRbcStack
         return XRT_MANAGED_ARGUMENT;
 
     /* Scalar captures are read once for the whole range. Any other capture
-     * stays in its environment, which each lane binds to its own frame. */
+     * stays in its environment, which each lane binds to its own frame. The
+     * caller can wait, so such an environment is an owner and not its frame. */
     bool bound = false;
     for (uint32_t p = 0; p < function->capture_count; ++p) {
         if (function->captures[p].kind == XR_RBC_CALLABLE_BINDING) return XRT_MANAGED_ARGUMENT;
@@ -2042,7 +2043,8 @@ static XrtManagedStatus rbc_batch_callback(const XrRbcModule *module, XrRbcStack
     }
     batch->layout = batch->state ? owner->layout : NULL;
     if (bound) {
-        if (call.binding.owner && !xrt_managed_retain(call.binding.owner)) return XRT_MANAGED_REFCOUNT;
+        if (!call.binding.owner) return XRT_MANAGED_ARGUMENT;
+        if (!xrt_managed_retain(call.binding.owner)) return XRT_MANAGED_REFCOUNT;
         batch->call = call;
     } else if (function->capture_count) {
         void *storage = NULL;
@@ -2067,6 +2069,7 @@ static XrtManagedStatus rbc_parallel_batch(const XrRbcModule *module, XrRbcStack
     XrtBatchRequest request = {.count=(uint64_t)words[1], .done=(uint64_t)words[3], .workers=words[2],
         .lane=rbc_batch_lane, .context=&batch};
     XrtManagedStatus status = rbc_batch_callback(module, stack, activation, args[fill ? 3 : 4], &batch);
+    request.captures = batch.call.binding.owner;
     if (status == XRT_MANAGED_OK && fill) {
         XrtExternalOwner external = {0};
         XrtPlace output;

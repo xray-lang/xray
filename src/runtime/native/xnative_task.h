@@ -342,6 +342,9 @@ typedef struct XrtBatchRequest {
     int64_t workers; /* The most lanes, or 0 for the quota of the scheduler. */
     XrtBatchLane lane;
     void *context;
+    /* The environment of the callback, or NULL when it holds nothing that is
+     * counted. Every lane counts what it reads from there. */
+    XrtManagedHeader *captures;
     bool cancelled; /* Any of the items from done on may have run. */
 } XrtBatchRequest;
 /* Runs the items from done on and moves done past them. Idle runners take the

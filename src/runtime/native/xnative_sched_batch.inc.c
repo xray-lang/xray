@@ -158,6 +158,13 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, XrtBatchRequest *reque
     uint32_t lanes = m->proc_quota;
     if (request->workers && (uint64_t)request->workers < lanes) lanes = (uint32_t)request->workers;
     if (request->count - request->done < lanes) lanes = (uint32_t)(request->count - request->done);
+    if (lanes > 1 && request->captures) {
+        /* No other thread counts these values before the lanes are listed. */
+        xrt_core_unlock(m);
+        status = xrt_managed_publish(s->billing, request->captures);
+        if (status != XRT_MANAGED_OK) return status;
+        xrt_core_lock(m);
+    }
     if (lanes == 1) sched_turn_start(s);
     batch.lanes = lanes;
     batch.claimed = 1;
@@ -237,7 +244,7 @@ XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t
         "a parallel range has a body and a count that Range keeps inside i64");
     XrtNativeBatch batch = {&body, lane, start, source};
     XrtBatchRequest request = {.count=(uint64_t)count, .done=(uint64_t)done, .workers=workers,
-        .lane=native_batch_lane, .context=&batch};
+        .lane=native_batch_lane, .context=&batch, .captures=body.owner};
     XrtManagedStatus status = xrt_sched_batch(xrt_execution_tasks(), &request);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return (int64_t)request.done;
