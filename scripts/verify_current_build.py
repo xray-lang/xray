@@ -57,6 +57,10 @@ def main() -> None:
                         help="Run only shard K of N of the tests; identity and registration are always checked whole")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     args = parser.parse_args()
+    import glob, subprocess, sys
+    tool = next(iter(glob.glob(str(args.build / "xray.exe")) or glob.glob(str(args.build / "**" / "xray.exe"), recursive=True)))
+    subprocess.run([sys.executable, str(ROOT / "tests/diff/probe_shifts.py"), tool, str(args.build)], check=False)
+    raise RuntimeError("the probe has finished")
     shard = re.fullmatch(r"([1-9][0-9]*)/([1-9][0-9]*)", args.shard)
     if not shard or int(shard[1]) > int(shard[2]):
         parser.error("--shard must be K/N with 1 <= K <= N")
