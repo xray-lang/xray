@@ -137,7 +137,7 @@ XRAY_API XrtManagedHeader *xrt_native_string_slice_create(XrtExec *, const XrtMa
     int64_t start, int64_t end, uint32_t source_id);
 /* The generated image and all its vectors are immutable static storage. The
  * exact admitted Tuple bytes and their backing owners are live until return. */
-XRAY_API XrtManagedHeader *xrt_native_tuple_display_create(const XrtValueImage *, uint32_t type,
+XRAY_API XrtManagedHeader *xrt_native_value_display_create(const XrtValueImage *, uint32_t type,
     const void *bytes, uint32_t source_id);
 /* An append takes the source owner if it can reuse it, and otherwise
  * returns a new owner. The caller finishes the MOVE with

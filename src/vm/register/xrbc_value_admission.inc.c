@@ -655,6 +655,15 @@ static bool rbc_value_edge_valid(const XrRbcModule *module,const XrRbcValueCode 
     }
     return typed == (edge ? edge->count : 0);
 }
+/* Whether the text of a value of row ID comes from the image. A Nullable of a
+ * scalar has a shorter way. */
+static bool rbc_value_formatted(const XrtValueImage *image, size_t id) {
+    if (!xrt_value_image_nested_display(image, (uint32_t)id, image->type_count)) return false;
+    const XrtValueImageType *row = &image->types[id - 1];
+    if (row->kind != XRT_VALUE_NULLABLE) return !xrt_value_kind_is_display_leaf(row->kind);
+    while (row->kind == XRT_VALUE_NULLABLE) row = &image->types[row->nullable_element - 1];
+    return !xrt_value_kind_is_scalar(row->kind);
+}
 static bool rbc_value_display_valid(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrRbcFunction *function,XrRbcValueAccess access) {
     if (access.other || !rbc_value_id(code,access.source) || !rbc_value_string(module,code,access.result,true)) return false;
@@ -662,9 +671,9 @@ static bool rbc_value_display_valid(const XrRbcModule *module,const XrRbcValueCo
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (home && image && image->types && home->type && home->type <= image->type_count) {
         const XrtValueImageType *row = &image->types[home->type - 1];
-        if (row->kind == XRT_VALUE_TUPLE)
-            return !access.index && (row->flags & XRT_VALUE_INLINE_DISPLAY) &&
-                rbc_value_inline(module, code, access.source, false);
+        if (rbc_value_formatted(image, home->type))
+            return !access.index && (xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_NULLABLE ?
+                rbc_value_inline(module, code, access.source, false) : rbc_value_container(module, code, access.source, false));
         if (row->kind == XRT_VALUE_SUM)
             return !access.index && xrt_value_image_json_scalar(row) && !home->owner_count &&
                 rbc_value_inline(module, code, access.source, false);

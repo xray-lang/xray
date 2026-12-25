@@ -2114,7 +2114,7 @@ static XrtManagedStatus rbc_value_display(const XrRbcModule *module,XrRbcStack *
         const XrtBackingTypes *types = NULL;
         status = xrt_native_values_backings(xrt_value_root_current(source), &types);
         if (status == XRT_MANAGED_OK) {
-            if (row && row->kind == XRT_VALUE_TUPLE)
+            if (row && rbc_value_formatted(image, home->type))
                 status = xrt_value_format_create(types, image, home->type, payload.address, &made);
             else status = xrt_string_backing_pod_display_create(types, &activation->code->displays[access.index],
                 payload.address, &made);

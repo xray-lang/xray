@@ -167,8 +167,7 @@ enum {
 };
 
 static inline int xrt_value_kind_is_display_leaf(XrtValueKind kind) {
-    return kind == XRT_VALUE_BOOL || kind == XRT_VALUE_I64 ||
-        kind == XRT_VALUE_F64 || kind == XRT_VALUE_STRING;
+    return xrt_value_kind_is_scalar(kind) || kind == XRT_VALUE_STRING;
 }
 
 /* Type references are one-based; zero means absent. Dependencies name earlier

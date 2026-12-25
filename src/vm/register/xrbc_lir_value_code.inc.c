@@ -387,7 +387,8 @@ static bool rbc_lir_scope_error_join(RbcLirCompiler *c, const XrLirInstructionVi
 }
 static bool rbc_lir_value_display(RbcLirCompiler *c,const XrLirInstructionView *i,XrRbcValueAccess *access) {
     XrLirType type=rbc_lir_value_type(c,i->operands[0]);
-    if (xr_lir_tuple_display_type(c->input, type) || xr_lir_json_scalar_type(c->input, type)) {
+    if (xr_lir_format_display_type(c->input, type, c->input->functions[c->function.id - 1].values[i->operands[0] - 1].array_element) ||
+        xr_lir_json_scalar_type(c->input, type)) {
         access->operation = XR_RBC_VALUE_DISPLAY;
         return true;
     }

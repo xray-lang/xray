@@ -67,7 +67,7 @@ static bool lir_hash_signature(const XrLirModule *m, XrLirMapOperation operation
     case XR_LIR_MAP_OP_CONTAINS: case XR_LIR_MAP_OP_REMOVE: shape.result = XR_LIR_I1; break;
     case XR_LIR_MAP_OP_KEYS: shape.result = XR_LIR_ARRAY; shape.count = 1; break;
     case XR_LIR_MAP_OP_VALUES: shape.result = value ? XR_LIR_ARRAY : 0; shape.count = 1; break;
-    case XR_LIR_MAP_OP_DISPLAY: shape.result = XR_LIR_STRING; shape.count = 1; break;
+    case XR_LIR_MAP_OP_DISPLAY: return false;
     case XR_LIR_MAP_OP_SET: shape.count = value ? 3 : 2; break;
     case XR_LIR_MAP_OP_CLEAR: shape.count = 1; break;
     case XR_LIR_MAP_OP_KEY_AT: shape.result = key; shape.parameters[1] = XR_LIR_I64; break;

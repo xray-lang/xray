@@ -547,6 +547,10 @@ static XrLirType lower_type(const Lower *c, XrXirType type) {
         return XR_LIR_STRING;
     return XR_LIR_TYPE_INVALID;
 }
+/* Whether the display operation makes the text of a value of TYPE. */
+static bool lower_display_type(const Lower *c, XrXirType type) {
+    return xr_lir_display_type(c->module, lower_type(c, type), lower_array_element(c, type));
+}
 
 static XrLirSource lower_range_source(const Lower *c, XrXirSourceRange range) {
     XrLirSource result = {0};
@@ -2706,7 +2710,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         c->string_appends = true;
         if (op->immediate && !lower_widen_for_text(xr_xir_operand_type(f, op->args[1]))) {
             XrLirType type = lower_type(c, xr_xir_operand_type(f, op->args[1]));
-            if (type != XR_LIR_I64 && type != XR_LIR_F64 && !xr_lir_display_type(c->module, type))
+            if (type != XR_LIR_I64 && type != XR_LIR_F64 && !lower_display_type(c, xr_xir_operand_type(f, op->args[1])))
                 return lower_unsupported(c, "String append scalar payload");
             c->displays |= type != XR_LIR_I64 && type != XR_LIR_F64;
         }
@@ -2719,16 +2723,15 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         c->ranges = true;
         return true;
     }
-    if (op->op == XR_XIR_TO_STRING &&
-        xr_lir_hash_type(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0])))) {
+    if (op->op == XR_XIR_TO_STRING && lower_type(c, xr_xir_operand_type(f, op->args[0])) == XR_LIR_MAP_STRING_I64) {
         c->maps = true;
         return true;
     }
     if (op->op == XR_XIR_TO_STRING &&
-        xr_lir_display_type(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))))
+        lower_display_type(c, xr_xir_operand_type(f, op->args[0])))
         c->displays = true;
     if (op->op == XR_XIR_TO_STRING &&
-        !xr_lir_display_type(c->module, lower_type(c, xr_xir_operand_type(f, op->args[0]))) && xr_xir_operand_type(f, op->args[0]) != XR_XIR_I64 &&
+        !lower_display_type(c, xr_xir_operand_type(f, op->args[0])) && xr_xir_operand_type(f, op->args[0]) != XR_XIR_I64 &&
         !lower_widen_for_text(xr_xir_operand_type(f, op->args[0])) &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_F64 &&
         xr_xir_operand_type(f, op->args[0]) != XR_XIR_RUNE &&
@@ -2834,7 +2837,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             XrXirType type = xr_xir_operand_type(f, f->operands[op->args[0] + a]);
             if (!lower_receive_type(c, type)) return false;
             if (lower_print_direct(type) || lower_widen_for_text(type)) continue;
-            if (!xr_lir_display_type(c->module, lower_type(c, type)))
+            if (!lower_display_type(c, type))
                 return lower_unsupported(c, "print of a value without display text");
             c->displays = true;
         }
@@ -4570,7 +4573,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirValue args[2] = {{0}};
         uint32_t count = op->op == XR_XIR_CONCAT_STRING ? 2u : 1u;
         for (uint32_t a = 0; a < count; ++a) if (!lower_value(f, op->args[a], &args[a])) return false;
-        if (op->op == XR_XIR_TO_STRING && xr_lir_display_type(c->module, lower_type(c, xr_xir_operand_type(f->source, op->args[0]))))
+        if (op->op == XR_XIR_TO_STRING && lower_display_type(c, xr_xir_operand_type(f->source, op->args[0])))
             return lower_display(f, b, args[0], &f->values[result]);
         XrLirType output = lower_type(c, op->type);
         XrXirType physical_input = xr_xir_operand_type(f->source, op->args[0]);

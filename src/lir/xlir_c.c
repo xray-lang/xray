@@ -126,7 +126,7 @@ typedef struct LirC {
     uint32_t location_count, location_cursor;
     bool runtime, runtime_header, f64, f32, f32_arithmetic, f32_narrow;
     bool sum_projection;
-    bool state, arrays, views, displays, tuple_displays, json_displays, maps, i64_refs;
+    bool state, arrays, views, displays, format_displays, json_displays, maps, i64_refs;
     bool string_values, inline_values, callables, cells, binding_forwarding;
     /* The failure status a drive or a step call jumped to on a failure,
      * whose FAIL_BR places the label; 0 when none is pending. */
@@ -901,7 +901,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_display_point(c, v)) {
         c->displays = true;
         XrLirType type = c_value_type(c, v->operands[0]);
-        c->tuple_displays |= xr_lir_tuple_display_type(c->request->module, type);
+        c->format_displays |= c_format_display(c, v->operands[0]);
         c->json_displays |= xr_lir_json_scalar_type(c->request->module, type);
         return;
     }

@@ -131,16 +131,7 @@ static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack 
         return rbc_hash_column(module, stack, activation, access, &map->managed, source);
     if (hash && xr_lir_map_reads_position(access.index))
         return rbc_hash_entry(module, stack, activation, access, &map->managed);
-    if (hash) {
-        if (access.index != XR_LIR_MAP_OP_DISPLAY) return XRT_MANAGED_ARGUMENT;
-        const XrtBackingTypes *text = NULL;
-        XrtManagedHeader *made = NULL;
-        status = xrt_native_values_backings(xrt_value_root_current(source), &text);
-        if (status == XRT_MANAGED_OK)
-            status = xrt_value_format_create(text, activation->image, rbc_value_home(activation->code, args[0])->type,
-                &map, &made);
-        return rbc_value_store_owner(activation, rbc_value_home(activation->code, access.result)->first_owner, status, made);
-    }
+    if (hash) return XRT_MANAGED_ARGUMENT;
     if (xr_lir_map_reads_position(access.index)) {
         const XrRbcRegister *ordinal = rbc_value_register(stack, activation, args[1]);
         if (!ordinal) return XRT_MANAGED_ARGUMENT;

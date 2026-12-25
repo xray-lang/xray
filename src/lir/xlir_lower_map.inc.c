@@ -112,7 +112,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
     case XR_XIR_HASH_KEY_AT: operation = XR_LIR_MAP_OP_KEY_AT; break;
     case XR_XIR_MAP_VALUE_AT: operation = XR_LIR_MAP_OP_VALUE_AT; break;
     case XR_XIR_TO_STRING:
-        if (!xr_lir_hash_type(c->module, lower_type(c, xr_xir_operand_type(f->source, op->args[0])))) return true;
+        if (lower_type(c, xr_xir_operand_type(f->source, op->args[0])) != XR_LIR_MAP_STRING_I64) return true;
         operation = XR_LIR_MAP_OP_DISPLAY;
         break;
     case XR_XIR_HASH_DELETE: operation = XR_LIR_MAP_OP_REMOVE; break;
