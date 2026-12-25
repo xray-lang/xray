@@ -164,8 +164,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_rune_create(
 static bool array_element_retain(void *element) {
     XrtValuePlanSpec shape;
     return xrt_value_plan_view(element, &shape) == XRT_MANAGED_OK &&
-        (xrt_value_plan_inline_array_element(&shape) || xrt_value_plan_is_recursive_array_sum(element)) &&
-        shape.size && xrt_value_plan_retain(element);
+        xrt_value_plan_inline_array_element(&shape) && shape.size && xrt_value_plan_retain(element);
 }
 static void array_element_drop(void *element) { xrt_value_plan_drop(element); }
 
@@ -208,8 +207,8 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_bind(XrtBillingOwner *billi
     XRT_PROVEN(billing && element && empty && !*empty, "an inline Array binding names its element and output");
     XrtValuePlanSpec shape;
     (void)xrt_value_plan_view(element, &shape);
-    XRT_PROVEN((xrt_value_plan_inline_array_element(&shape) || xrt_value_plan_is_recursive_array_sum(element)) &&
-        shape.size, "an inline Array element is an admitted row");
+    XRT_PROVEN(xrt_value_plan_inline_array_element(&shape) && shape.size,
+        "an inline Array element is an admitted row");
     size_t alignment = shape.alignment > alignof(XrtArrayBacking) ? shape.alignment : alignof(XrtArrayBacking);
     XrtRuntimeTypeSpec spec = {
         .fixed_size = array_inline_head_size(alignment), .alignment = alignment,

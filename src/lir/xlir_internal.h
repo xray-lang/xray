@@ -168,7 +168,10 @@ typedef struct XrLirTypeData {
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool class_row; /* The fields of a class instance, which others can assign. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
-    bool storage; /* The same kinds with an Array, Map, Set or Json container in them. */
+    /* The same kinds with an Array, Map, Set or Json container in them, and each
+     * type that contains itself, whose fields are known later than this. */
+    bool storage;
+    bool recursive; /* A struct or an enum that contains itself. Its fields may name later rows. */
 } XrLirTypeData;
 typedef struct XrLirDeclarationIndex {
     uint32_t *slots;
@@ -424,9 +427,14 @@ static inline bool xr_lir_internal_optional_i64_field(const XrLirModule *m, XrLi
     return xr_lir_type_view(m, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == XR_LIR_I64;
 }
-XR_FUNC XrLirStatus xr_lir_internal_recursive_array_sum(XrLirModule *, const XrLirRecordIdentity *,
-    XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
-XR_FUNC bool xr_lir_recursive_array_sum_type(const XrLirModule *, XrLirType);
+/* A struct or an enum that contains itself exists before the types that lead
+ * back to it. The declaration takes only the names of the fields, and the
+ * definition only their types, once every one of them is there. An enum passes
+ * its variants, a struct none. */
+XR_FUNC XrLirStatus xr_lir_internal_declare_recursive_type(XrLirModule *, const XrLirRecordIdentity *,
+    const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants, uint32_t variant_count,
+    XrLirType *);
+XR_FUNC XrLirStatus xr_lir_internal_define_recursive_type(XrLirModule *, XrLirType, const XrLirRecordField *fields);
 XR_FUNC bool xr_lir_state_owned_sum(const XrLirModule *, XrLirType);
 XR_FUNC uint32_t xr_lir_internal_enum_tag_count(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,

@@ -15,6 +15,7 @@
 #include "runtime/native/xnative_map_backing.h"
 #include "runtime/native/xnative_hash_table.h"
 #include "lir/xlir_internal.h"
+#include "lir_recursive_type_fixture.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_builtin_admission.h"
 #include "shared/xr_value_format_core.h"
@@ -306,7 +307,7 @@ static void inline_overflow(void) {
     owner_drop(&owner); CHECK(atomic_load(&owner.audit.final) == 1); xr_lir_module_destroy(module);
 }
 static void reject_layout(Owner *owner, const XrtValuePlanSpec *spec) {
-    CHECK(!xrt_value_plan_admits(spec, NULL));
+    CHECK(!xrt_value_plan_admits(spec));
     XrtValuePlan *empty = NULL;
     REJECT_PROVEN("a value plan spec describes one valid layout",
         xrt_value_plan_new(owner->billing, spec, &empty));
@@ -383,7 +384,7 @@ static void callable_layouts(void) {
     CHECK(reference.signature.parameter_count == 1 && reference.signature.parameters[0].mode == XR_PARAM_REF &&
         !reference.signature.parameters[0].escaping && reference.signature.parameters[0].type == get(set, XR_LIR_I64) &&
         reference.signature.result == get(set, XR_LIR_I1));
-    CHECK(xrt_value_plan_admits(&reference, NULL));
+    CHECK(xrt_value_plan_admits(&reference));
     reference.signature.flags |= XRT_VALUE_C_ABI;
     reject_layout(&owner, &reference);
     reference.signature.flags = 0;
@@ -712,7 +713,7 @@ static void throwing_callable_layouts(void) {
         MANAGED(xrt_value_image_get(bound, error_ids[i], &error));
         const XrtValuePlanSpec signature = view(callable);
         CHECK(signature.signature.throws && signature.element == error);
-        CHECK(xrt_value_plan_admits(&signature, NULL) && view(signature.signature.result).kind == XRT_VALUE_RECORD);
+        CHECK(xrt_value_plan_admits(&signature) && view(signature.signature.result).kind == XRT_VALUE_RECORD);
         XrtValuePlanSpec invalid = signature;
         invalid.element = NULL;
         reject_layout(&owner, &invalid);
@@ -927,7 +928,7 @@ static void record_map_layouts(void) {
         const XrtValuePlanSpec fields = view(element);
         CHECK(fields.field_count == 1 && view(fields.fields[0].type).kind == XRT_VALUE_STRING);
         XrtValuePlanSpec invalid = view(map);
-        CHECK(xrt_value_plan_admits(&invalid, NULL));
+        CHECK(xrt_value_plan_admits(&invalid));
         invalid.element = NULL;
         reject_layout(&owner, &invalid);
         invalid = view(map);
@@ -1066,7 +1067,7 @@ static void recursive_class_field_permissions(void) {
     const XrLirSumVariant arms[] = {{.name="Leaf",.name_length=4},
         {.name="Group",.name_length=5,.field_count=1}};
     XrLirType node, tree, payload;
-    LIR(xr_lir_internal_recursive_array_sum(module, &node_key, &edge, 1, arms, 2, &node));
+    LIR(recursive_array_type(module, &node_key, &edge, 1, arms, 2, &node));
     const XrLirRecordField field = {.name="root",.name_length=4,.type=node,.flags=XR_LIR_RECORD_MUTABLE};
     LIR(xr_lir_internal_named_class_type(module, &tree_key, &field, 1, 0, &tree));
     LIR(xr_lir_array_catalog_install(module));
@@ -1086,7 +1087,7 @@ static void recursive_class_field_permissions(void) {
     XrtValuePlanSpec spec = view(get(layouts, payload));
     CHECK(spec.field_count == 1 && spec.fields[0].flags == XRT_VALUE_FIELD_MUTABLE &&
         spec.fields[0].type == get(layouts, node));
-    CHECK(xrt_value_plan_is_recursive_array_sum(spec.fields[0].type));
+    CHECK(xrt_value_plan_group(spec.fields[0].type));
     xr_lir_value_layouts_destroy(layouts);
     layouts = NULL;
     for (size_t allowed = 0; allowed < allocations; ++allowed) {

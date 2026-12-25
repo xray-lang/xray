@@ -1,0 +1,49 @@
+// A thrown error may hold a struct or an enum that contains itself.
+struct Node {
+    name: string
+    kids: Array<Node>
+}
+enum Expr { Num { n: i64 }, Add { parts: Array<Expr> }, Let { names: Map<string, Expr>, body: Array<Expr?> } }
+enum Bad { Tree { node: Node }, Code { at: Expr }, Other }
+enum Late { Out { waiting: Array<Node> } }
+
+fn leaf(name: string) -> Node { return Node{ name: name, kids: [] } }
+fn count(node: Node) -> i64 {
+    var sum = 1
+    for (kid in node.kids) { sum += count(kid) }
+    return sum
+}
+fn value(expr: Expr) -> i64 {
+    return match (expr) {
+        Expr.Num { n } => n,
+        Expr.Add { parts } => parts.map((part: Expr) => value(part)).reduce((a: i64, b: i64) => a + b, 0),
+        Expr.Let { names, body } => value(names["x"]!) + len(body),
+    }
+}
+fn fail(kind: i64) throws(Bad) -> i64 {
+    if (kind == 0) { throw Bad.Tree{ node: Node{ name: "a", kids: [leaf("b"), Node{ name: "c", kids: [leaf("d")] }] } } }
+    if (kind == 1) { throw Bad.Code{ at: Expr.Add{ parts: [Expr.Num{ n: 4 }, Expr.Let{ names: { "x": Expr.Num{ n: 30 } }, body: [null] }] } } }
+    if (kind == 2) { throw Bad.Other }
+    return kind
+}
+fn wait(kind: i64) throws(Bad | Late) -> i64 {
+    Task.yieldNow()
+    if (kind == 9) { throw Late.Out{ waiting: [leaf("w"), leaf("v")] } }
+    return fail(kind)
+}
+fn report(bad: Bad) -> string {
+    return match (bad) {
+        Bad.Tree { node } => "tree ${count(node)} ${node.kids[1].kids[0].name}",
+        Bad.Code { at } => "code ${value(at)}",
+        Bad.Other => "other",
+    }
+}
+for (kind in 0..4) {
+    try { print(fail(kind)) } catch (e) { print(report(e)) }
+}
+for (kind in [0, 1, 9, 5]) {
+    const task = go wait(kind)
+    try { print(await task) } catch (e: Bad) { print("task", report(e)) } catch (e: Late) {
+        print(match (e) { Late.Out { waiting } => "late ${len(waiting)} ${waiting[1].name}" })
+    }
+}

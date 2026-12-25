@@ -7,6 +7,7 @@
  * lir_type_pool_cases.h - Exact aggregate shapes across receiving owners
  */
 #include "lir/xlir_types.h"
+#include "lir_recursive_type_fixture.h"
 
 static XrLirModule *type_pool_identity(void) {
     XrLirModule *m = NULL;
@@ -117,6 +118,97 @@ static void type_pool_rejections(void) {
     XrLirValue value = {0};
     CHECK(xr_lir_emit_value(m, block, &instruction, &value) != XR_LIR_OK && !value.id);
     xr_lir_module_destroy(m);
+}
+
+/* struct Folder { entries: Array<Entry> } and enum Entry { File(i64), Sub(Folder) }: both have
+ * their names before either has its fields. */
+typedef struct FolderRows { XrLirType folder, entry; } FolderRows;
+static const XrLirRecordIdentity folder_name = {.module="test",.module_length=4,.name="Folder",.name_length=6};
+static const XrLirRecordIdentity entry_name = {.module="test",.module_length=4,.name="Entry",.name_length=5};
+static const XrLirSumVariant entry_arms[] = {{.name="File",.name_length=4,.field_count=1},
+    {.name="Sub",.name_length=3,.field_begin=1,.field_count=1}};
+static FolderRows folder_declare(XrLirModule *m) {
+    FolderRows rows = {0};
+    const XrLirRecordField entries = {.name="entries",.name_length=7};
+    const XrLirRecordField parts[] = {{.name="size",.name_length=4}, {.name="inside",.name_length=6}};
+    OK(xr_lir_internal_declare_recursive_type(m, &folder_name, &entries, 1, NULL, 0, &rows.folder));
+    OK(xr_lir_internal_declare_recursive_type(m, &entry_name, parts, 2, entry_arms, 2, &rows.entry));
+    OK(xr_lir_require_inline_array_element(m, rows.entry));
+    return rows;
+}
+static XrLirStatus folder_define(XrLirModule *m, FolderRows rows, XrLirType size) {
+    const XrLirRecordField entries = {.type=XR_LIR_ARRAY,.array_element=rows.entry};
+    const XrLirRecordField parts[] = {{.type=size}, {.type=rows.folder}};
+    XrLirStatus status = xr_lir_internal_define_recursive_type(m, rows.folder, &entries);
+    return status == XR_LIR_OK ? xr_lir_internal_define_recursive_type(m, rows.entry, parts) : status;
+}
+static void type_pool_recursive_types(void) {
+    XrLirModule *source = NULL, *target = NULL, *copy = NULL;
+    OK(xr_lir_module_create(NULL, &source));
+    const FolderRows rows = folder_declare(source), again = folder_declare(source);
+    CHECK(rows.folder != rows.entry && again.folder == rows.folder && again.entry == rows.entry);
+    OK(folder_define(source, rows, XR_LIR_I64));
+    OK(folder_define(source, again, XR_LIR_I64));
+    OK(xr_lir_array_catalog_install(source));
+    OK(xr_lir_module_finish(source, NULL));
+    OK(xr_lir_verify(source, NULL));
+
+    /* The rows of a receiver lie elsewhere, and a second import finds them. */
+    OK(xr_lir_module_create(NULL, &target));
+    XrLirType shift = 0, received = 0, duplicate = 0;
+    OK(xr_lir_fixed_array_type(target, XR_LIR_U8, 11, &shift));
+    OK(xr_lir_import_type(target, source, rows.entry, &received));
+    OK(xr_lir_import_type(target, source, rows.entry, &duplicate));
+    OK(xr_lir_array_catalog_install(target));
+    OK(xr_lir_module_finish(target, NULL));
+    CHECK(received == duplicate && received != rows.entry && xr_lir_constructed_type_count(target) == 3);
+    const XrLirRecordField *fields = NULL;
+    const XrLirSumVariant *variants = NULL;
+    uint32_t count = 0, variant_count = 0;
+    CHECK(xr_lir_sum_variants(target, received, &fields, &count, &variants, &variant_count) && count == 2);
+    const XrLirType folder = fields[1].type;
+    OK(xr_lir_aggregate_fields(target, folder, &fields, &count));
+    CHECK(count == 1 && fields[0].type == XR_LIR_ARRAY && fields[0].array_element == received &&
+        fields[0].name_length == 7 && !memcmp(fields[0].name, "entries", 7));
+    xr_lir_module_destroy(target);
+    OK(xr_lir_rebuild(source, &copy));
+    xr_lir_module_destroy(source);
+    OK(xr_lir_verify(copy, NULL));
+    xr_lir_module_destroy(copy);
+
+    /* A second definition must agree, and no definition may leave out the type. */
+    source = NULL;
+    OK(xr_lir_module_create(NULL, &source));
+    const FolderRows changed = folder_declare(source);
+    OK(folder_define(source, changed, XR_LIR_I64));
+    CHECK(folder_define(source, changed, XR_LIR_I1) == XR_LIR_INVALID_ARGUMENT && !xr_lir_module_is_readable(source));
+    xr_lir_module_destroy(source);
+    source = NULL;
+    OK(xr_lir_module_create(NULL, &source));
+    (void)folder_declare(source);
+    CHECK(xr_lir_module_finish(source, NULL) != XR_LIR_OK);
+    xr_lir_module_destroy(source);
+
+    /* A struct of plain bytes has nothing through which it could lead back. */
+    source = NULL;
+    OK(xr_lir_module_create(NULL, &source));
+    XrLirType plain = 0;
+    XrLirRecordField number = {.name="n",.name_length=1};
+    OK(xr_lir_internal_declare_recursive_type(source, &folder_name, &number, 1, NULL, 0, &plain));
+    number.type = XR_LIR_I64;
+    CHECK(xr_lir_internal_define_recursive_type(source, plain, &number) == XR_LIR_INVALID_ARGUMENT);
+    xr_lir_module_destroy(source);
+
+    /* An ordinary struct of the same name is another type. */
+    source = NULL;
+    OK(xr_lir_module_create(NULL, &source));
+    XrLirRecordField kids[] = {{.name="kids",.name_length=4,.type=XR_LIR_ARRAY}};
+    XrLirType recursive = 0, ordinary = 0;
+    OK(recursive_array_type(source, &folder_name, kids, 1, NULL, 0, &recursive));
+    kids[0].array_element = XR_LIR_I64;
+    OK(xr_lir_record_type(source, &entry_name, kids, 1, &ordinary));
+    CHECK(recursive != ordinary);
+    xr_lir_module_destroy(source);
 }
 
 static void type_pool_calls_and_state(void) {

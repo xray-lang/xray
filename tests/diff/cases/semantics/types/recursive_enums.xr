@@ -1,0 +1,98 @@
+// An enum may contain itself through any container, also by way of a nullable,
+// a tuple, a union, a type parameter or another enum.
+enum Value {
+    Nil,
+    Num { n: i64 },
+    Text { s: string },
+    List { items: Array<Value> },
+    Dict { rows: Map<string, Value> },
+    Pair { of: Array<(Value, i64)> },
+    Maybe { items: Array<Value?> },
+}
+fn write(value: Value) -> string {
+    return match (value) {
+        Value.Nil => "nil",
+        Value.Num { n } => "${n}",
+        Value.Text { s } => "'${s}'",
+        Value.List { items } => writeList(items),
+        Value.Dict { rows } => writeDict(rows),
+        Value.Pair { of } => writePairs(of),
+        Value.Maybe { items } => writeMaybe(items),
+    }
+}
+fn writeList(items: Array<Value>) -> string {
+    var text = "["
+    for (item in items) { text = text + write(item) + ";" }
+    return text + "]"
+}
+fn writeDict(rows: Map<string, Value>) -> string {
+    var text = "{"
+    for (key, value in rows) { text = text + key + "=" + write(value) + ";" }
+    return text + "}"
+}
+fn writePairs(of: Array<(Value, i64)>) -> string {
+    var text = "<"
+    for (pair in of) {
+        const (value, count) = copy pair
+        text = text + write(value) + "x${count};"
+    }
+    return text + ">"
+}
+fn writeMaybe(items: Array<Value?>) -> string {
+    var text = "("
+    for (item in items) { text = text + (item == null ? "-" : write(item!)) + ";" }
+    return text + ")"
+}
+fn nest(depth: i64) -> Value {
+    if (depth == 0) { return Value.Num{ n: 7 } }
+    return Value.List{ items: [Value.Dict{ rows: { "k": nest(depth - 1), "t": Value.Text{ s: "x${depth}" } } }, Value.Nil] }
+}
+
+enum List<T: Copyable> { Nil, Cons { head: T, tail: Array<List<T>> } }
+fn cons<T: Copyable>(head: move T, tail: move List<T>) -> List<T> { return List<T>.Cons{ head: move head, tail: [move tail] } }
+fn length<T: Copyable>(list: List<T>) -> i64 {
+    return match (list) { List.Nil => 0, List.Cons { head, tail } => 1 + length(tail[0]) }
+}
+
+// Two enums that contain each other, and a union that contains the first.
+enum Term { Lit { n: i64 }, Sum { of: Array<Factor> } }
+enum Factor { One, Scaled { by: i64, terms: Array<Term> } }
+fn term(t: Term) -> i64 {
+    return match (t) { Term.Lit { n } => n, Term.Sum { of } => factors(of) }
+}
+fn factors(of: Array<Factor>) -> i64 {
+    var sum = 0
+    for (f in of) {
+        sum += match (f) { Factor.One => 1, Factor.Scaled { by, terms } => by * terms.map((t: Term) => term(t)).reduce((a: i64, b: i64) => a + b, 0) }
+    }
+    return sum
+}
+enum Bag { Leaf { n: i64 }, Both { of: Map<string, Bag | i64> } }
+fn bag(b: Bag) -> i64 {
+    return match (b) { Bag.Leaf { n } => n, Bag.Both { of } => bags(of) }
+}
+fn bags(of: Map<string, Bag | i64>) -> i64 {
+    var sum = 0
+    for (key, item in of) { sum += match (item) { is Bag => bag(item), is i64 => item } }
+    return sum
+}
+fn boxed(b: move Bag) -> Bag | i64 { return b }
+fn plain(n: i64) -> Bag | i64 { return n }
+
+var value = nest(2)
+print(write(value))
+const kept = copy value
+value = Value.List{ items: [Value.Nil, Value.Pair{ of: [(Value.Nil, 2), (nest(1), 3)] }] }
+print(write(value))
+value = Value.Maybe{ items: [null, Value.Num{ n: 4 }, null] }
+print(write(value))
+print(write(kept))
+var values = [Value.Nil, Value.Num{ n: 1 }]
+values[0] = Value.List{ items: [Value.Num{ n: 2 }] }
+values.push(copy values[0])
+values[2] = Value.Text{ s: "end" }
+print(writeList(values))
+print(length(cons(1, cons(2, List<i64>.Nil))))
+print(length(cons("a", cons("b", cons("c", List<string>.Nil)))))
+print(term(Term.Sum{ of: [Factor.One, Factor.Scaled{ by: 3, terms: [Term.Lit{ n: 4 }, Term.Sum{ of: [Factor.One] }] }] }))
+print(bag(Bag.Both{ of: { "a": boxed(Bag.Leaf{ n: 4 }), "b": plain(6), "c": boxed(Bag.Both{ of: { "x": plain(30) } }) } }))

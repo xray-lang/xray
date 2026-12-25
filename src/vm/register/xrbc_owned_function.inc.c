@@ -15,41 +15,41 @@ typedef struct RbcOwnedFunction {
     const XrtValuePlan *json_plan;
 } RbcOwnedFunction;
 
-/* A raw dependency precedes its parent, except in an enum that holds an Array
- * of itself. That Array comes right before the enum, so naming either names
- * both. One receiving plan per raw id lets this cold check walk downward
- * without recursion or a second type pool. */
-static bool rbc_owned_dependency(const XrtValueImage *image, const XrtValuePlan **plans, uint32_t id,
-    const XrtValuePlan *plan, uint32_t before) {
-    const bool pair=id && xrt_value_image_recursive_array_pair(image,id-1);
-    if (!id || (id>=before && !(before && id==before+1 && xrt_value_image_recursive_array_pair(image,before-1))) ||
-        !plan || (plans[id-1] && plans[id-1]!=plan)) return false;
-    plans[id-1]=plan;
-    if (!pair || plans[id]) return true;
-    XrtValuePlanSpec array;
-    if (xrt_value_plan_view(plan,&array)!=XRT_MANAGED_OK || !array.element) return false;
-    plans[id]=array.element;
+typedef struct RbcOwnedRow { const XrtValuePlan *plan; bool matched; } RbcOwnedRow;
+
+/* One receiving plan per raw id lets this cold check walk downward without
+ * recursion or a second type pool. */
+static bool rbc_owned_dependency(const XrtValueImage *image, RbcOwnedRow *rows, uint32_t id,
+    const XrtValuePlan *plan, uint32_t parent) {
+    if (!id || !plan || !xrt_value_image_dependency(image,parent-1,id) ||
+        (rows[id-1].plan && rows[id-1].plan!=plan)) return false;
+    rows[id-1].plan=plan;
     return true;
 }
-static bool rbc_owned_part(const XrtValueImage *image, const XrtValuePlan **plans, uint32_t id,
-    const XrtValuePlan *plan, uint32_t before) {
-    return id ? rbc_owned_dependency(image,plans,id,plan,before) : !plan;
+static bool rbc_owned_part(const XrtValueImage *image, RbcOwnedRow *rows, uint32_t id,
+    const XrtValuePlan *plan, uint32_t parent) {
+    return id ? rbc_owned_dependency(image,rows,id,plan,parent) : !plan;
 }
 static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
     const XrtValuePlan *plan, uint32_t id) {
     const XrtValueImage *image=code->values;
     if (!image || !id || id>image->type_count) return XRT_MANAGED_ARGUMENT;
     size_t count=image->type_count;
-    if (count>SIZE_MAX/sizeof(const XrtValuePlan *)) return XRT_MANAGED_OVERFLOW;
-    const XrtValuePlan **plans=xr_calloc(count,sizeof(*plans));
-    if (!plans) return XRT_MANAGED_OOM;
-    plans[id-1]=plan;
+    if (count>SIZE_MAX/sizeof(RbcOwnedRow)) return XRT_MANAGED_OVERFLOW;
+    RbcOwnedRow *rows=xr_calloc(count,sizeof(*rows));
+    if (!rows) return XRT_MANAGED_OOM;
+    rows[id-1].plan=plan;
     bool valid=true;
-    for (uint32_t current=id;valid && current;--current) {
-        if (!plans[current-1]) continue;
+    /* Only a row of its own group can lie above a row that names it, so each
+     * match in a group looks at the whole group again. */
+    for (uint32_t next=id;valid && next;) {
+        const uint32_t current=next;
         const XrtValueImageType *row=&image->types[current-1];
+        if (!rows[current-1].plan || rows[current-1].matched) { --next; continue; }
+        rows[current-1].matched=true;
+        next=row->group_last ? row->group_last : current-1;
         XrtValuePlanSpec view;
-        valid=xrt_value_plan_view(plans[current-1],&view)==XRT_MANAGED_OK && view.kind==row->kind &&
+        valid=xrt_value_plan_view(rows[current-1].plan,&view)==XRT_MANAGED_OK && view.kind==row->kind &&
             view.size==row->size && view.alignment==row->alignment && view.count==row->count &&
             view.owned_count==row->owned_count && view.dynamic_owners==(row->dynamic_owners!=0);
         for (uint32_t n=0;valid && n<row->owned_count;++n)
@@ -62,21 +62,21 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
         if (row->kind==XRT_VALUE_FUNCTION) {
             valid=view.signature.parameter_count==row->parameter_count && view.signature.flags==row->flags &&
                 view.signature.throws==(row->throws!=0) &&
-                rbc_owned_dependency(image,plans,row->result,view.signature.result,current) &&
-                rbc_owned_part(image,plans,row->element,view.element,current);
+                rbc_owned_dependency(image,rows,row->result,view.signature.result,current) &&
+                rbc_owned_part(image,rows,row->element,view.element,current);
             for (uint32_t n=0;valid && n<row->parameter_count;++n) {
                 XrtValueImageParameter parameter=image->parameters[row->first_parameter+n];
                 XrtValueParameterSpec actual=view.signature.parameters[n];
                 valid=(uint32_t)actual.mode==parameter.mode && actual.escaping==(parameter.escaping!=0) &&
-                    rbc_owned_dependency(image,plans,parameter.type,actual.type,current);
+                    rbc_owned_dependency(image,rows,parameter.type,actual.type,current);
             }
         } else if (row->kind==XRT_VALUE_ENVIRONMENT) {
             valid=view.entry.ordinal==row->entry_ordinal && view.capture_count==row->capture_count &&
-                rbc_owned_dependency(image,plans,row->entry_signature,view.entry.signature,current);
+                rbc_owned_dependency(image,rows,row->entry_signature,view.entry.signature,current);
             for (uint32_t n=0;valid && n<row->capture_count;++n) {
                 XrtValueImageSlot capture=image->slots[row->first_capture+n];
                 valid=view.captures[n].offset==capture.offset &&
-                    rbc_owned_dependency(image,plans,capture.type,view.captures[n].type,current);
+                    rbc_owned_dependency(image,rows,capture.type,view.captures[n].type,current);
             }
         } else {
             /* Every other row names only its fields, its variants and the
@@ -86,10 +86,10 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
                 view.sum.tag_size==row->sum_tag_size && view.sum.payload_offset==row->sum_payload &&
                 view.nullable.tag_offset==row->nullable_tag && view.nullable.payload_offset==row->nullable_payload &&
                 (!rbc_json_capture_type(image,current) || xrt_value_plan_json_capture(&view)) &&
-                rbc_owned_part(image,plans,row->nullable_element,view.nullable.element,current) &&
-                rbc_owned_part(image,plans,row->element,view.element,current) &&
-                rbc_owned_part(image,plans,row->key,view.key,current) &&
-                rbc_owned_part(image,plans,row->class_parent,view.class_parent,current);
+                rbc_owned_part(image,rows,row->nullable_element,view.nullable.element,current) &&
+                rbc_owned_part(image,rows,row->element,view.element,current) &&
+                rbc_owned_part(image,rows,row->key,view.key,current) &&
+                rbc_owned_part(image,rows,row->class_parent,view.class_parent,current);
             for (uint32_t n=0;valid && n<row->variant_count;++n) {
                 XrtValueImageVariant variant=image->variants[row->first_variant+n];
                 XrtValueSumVariantSpec actual=view.sum.variants[n];
@@ -101,11 +101,11 @@ static XrtManagedStatus rbc_owned_plan_matches(const XrRbcCodeOwner *code,
                 valid=actual.offset==field.offset && actual.flags==field.flags &&
                     actual.name_length==field.name_length && (!field.name_length ||
                         !memcmp(actual.name,image->names+field.name_offset,field.name_length)) &&
-                    rbc_owned_part(image,plans,field.type,actual.type,current);
+                    rbc_owned_part(image,rows,field.type,actual.type,current);
             }
         }
     }
-    xr_free(plans);
+    xr_free(rows);
     return valid ? XRT_MANAGED_OK : XRT_MANAGED_ARGUMENT;
 }
 static XrtManagedStatus rbc_owned_function_borrow(const XrtFunction *binding, RbcOwnedFunction *output) {
