@@ -388,6 +388,12 @@ static bool lower_task_wraps(const Lower *c, XrXirType type) {
     return lower_task_type(c, type) == XR_LIR_TASK_ARRAY &&
         !xr_xir_type_is_array(c->source->types, xr_xir_task_element(c->source->types, type));
 }
+/* Whether a task receives an argument of TYPE as the only row of an Array: it
+ * is neither a word nor one reference. */
+static bool lower_task_boxes(const Lower *c, XrLirType type) {
+    return !xr_lir_word_scalar(type) && !xr_lir_task_handle(type) &&
+        !xr_lir_task_owner_argument(c->module, type) && !xr_lir_task_callable_argument(c->module, type);
+}
 /* The declared business error a read of TaskResult.Error rebuilds, or zero. */
 static XrXirType lower_task_result_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     XrXirTaskResultType outcome = {0};
@@ -2526,7 +2532,7 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
             if (worker->parameters[a] == XR_XIR_I64) continue;
             uint32_t value = f->operands[first + a];
             XrLirType formal = lower_type(c, worker->parameters[a]);
-            if (formal == XR_LIR_I1 && xr_xir_operand_type(f, value) == XR_XIR_BOOL) continue;
+            if (xr_lir_word_scalar(formal) && xr_xir_operand_type(f, value) == worker->parameters[a]) continue;
             if (xr_lir_task_callable_argument(c->module, formal)) {
                 /* The type of the value says that any worker may run it. */
                 const XrXirTypeNode *shape = xr_xir_callable_signature(c->source->types, worker->parameters[a]);
@@ -2541,8 +2547,11 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 (lower_task_error(c, worker->parameters[a]) == XR_XIR_NEVER || op->op == XR_XIR_GO);
             bool owner = xr_lir_task_owner_argument(c->module, formal) &&
                 (!xr_lir_net_argument_storage(c->module, formal) || lower_net_task_placement(op->op));
-            if (xr_xir_operand_type(f, value) != worker->parameters[a] || (!task && !owner))
+            if (xr_xir_operand_type(f, value) != worker->parameters[a] || (!task && !owner &&
+                    (!lower_task_boxes(c, formal) || !lower_receive_type(c, worker->parameters[a]) ||
+                        !lower_receive_array_row(c, worker->parameters[a]) || !lower_array_row(c, worker->parameters[a]))))
                 return lower_unsupported(c, "go worker argument type");
+            c->arrays |= !task && !owner;
         }
         return lower_direct_call_valid(c, target, typed) && lower_mark(c, target);
     }
@@ -4805,7 +4814,10 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 good = lower_value_ref_borrow(f, b, formal, &arguments[a], arguments, count);
         }
     }
-    if (spawn && lower_task_wraps(c, op->type)) selected = c->task_workers[callee_index];
+    if (good && spawn && lower_task_adapts(c, op)) {
+        good = lower_task_arguments(f, b, op, arguments);
+        selected = c->task_workers[callee_index];
+    }
     XrLirLiteral name = {0};
     if (good && xr_xir_spawn_name(op)) {
         const XrXirLiteral *text = &c->source->declarations->literals[xr_xir_spawn_name(op) - 1];
@@ -5789,8 +5801,8 @@ static bool lower_synthetic_status_projected(Lower *c, XrLirFunction function, X
     XrLirType type, XrLirValue *result, XrLirSource source, XrLirValue *projected, uint32_t projections) {
     if (!c->module->functions[function.id - 1].may_suspend)
         return lower_unsupported(c, "suspension in a synchronous helper");
-    XR_CHECK(projections <= 2 && (!projections || projected), "a synthetic call projects at most two owners");
-    XrLirBlock normal, failure;
+    XR_CHECK(!projections || projected, "a synthetic call names the owners it projects");
+    XrLirBlock normal = {0}, failure = {0};
     XrLirValue status = {0}, delivered = {0}, formal = {0};
     XrLirInstruction read = {.op=XR_LIR_FAIL_STATUS, .type=XR_LIR_U8, .source=source};
     XrLirInstruction branch = {.op=XR_LIR_FAIL_BR, .type=XR_LIR_UNIT, .operands=&status, .operand_count=1,
@@ -5802,35 +5814,42 @@ static bool lower_synthetic_status_projected(Lower *c, XrLirFunction function, X
         &c->module->functions[function.id - 1].values[result->id - 1];
     const XrLirArrayShape shape = {made ? made->array_element : XR_LIR_TYPE_INVALID};
     const bool carried = made && (made->parameter || xr_lir_block_owner_type(c->module, type));
-    XrLirType success[3] = {type}, failed[3] = {XR_LIR_U8};
-    XrLirValue arguments[3] = {{0}};
-    if (carried) arguments[0] = *result;
-    for (uint32_t p = 0; p < projections; ++p) {
+    XrLirType *success = lower_alloc(c, (size_t)projections + 1, sizeof(*success));
+    XrLirType *failed = lower_alloc(c, (size_t)projections + 1, sizeof(*failed));
+    XrLirValue *arguments = lower_alloc(c, (size_t)projections + 1, sizeof(*arguments));
+    bool good = success && failed && arguments;
+    if (good) { success[0] = type; failed[0] = XR_LIR_U8; }
+    if (good && carried) arguments[0] = *result;
+    for (uint32_t p = 0; good && p < projections; ++p) {
         success[carried + p] = failed[1 + p] = c->module->functions[function.id - 1].values[projected[p].id - 1].type;
         arguments[carried + p] = projected[p];
     }
     uint32_t count = carried + projections;
-    if (!lower_build(c, xr_lir_add_block(c->module, function, count ? success : NULL, count, &normal)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, failed, 1 + projections, &failure)) ||
-        !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) ||
-        !lower_build(c, xr_lir_emit_value(c->module, *block, &read, &status))) return false;
-    if (carried) {
-        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &formal)) ||
-            (xr_lir_internal_array_type(type) &&
-                !lower_build(c, xr_lir_set_array_shape(c->module, formal, &shape)))) return false;
-    }
-    for (uint32_t p = projections; p-- > 0;) {
+    good = good && lower_build(c, xr_lir_add_block(c->module, function, count ? success : NULL, count, &normal)) &&
+        lower_build(c, xr_lir_add_block(c->module, function, failed, 1 + projections, &failure)) &&
+        lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &delivered)) &&
+        lower_build(c, xr_lir_emit_value(c->module, *block, &read, &status));
+    if (good && carried)
+        good = lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &formal)) &&
+            (!xr_lir_internal_array_type(type) || lower_build(c, xr_lir_set_array_shape(c->module, formal, &shape)));
+    for (uint32_t p = projections; good && p-- > 0;) {
         XrLirValue retired = {0};
         XrLirInstruction drop = {.op=lower_drop_operation(failed[1 + p]), .type=XR_LIR_UNIT,
             .operands=&retired, .operand_count=1};
-        if (!lower_build(c, xr_lir_block_parameter(c->module, normal, carried + p, &projected[p])) ||
-            !lower_build(c, xr_lir_block_parameter(c->module, failure, 1 + p, &retired)) ||
-            !lower_build(c, xr_lir_emit_effect(c->module, failure, &drop))) return false;
+        good = lower_build(c, xr_lir_block_parameter(c->module, normal, carried + p, &projected[p])) &&
+            lower_build(c, xr_lir_block_parameter(c->module, failure, 1 + p, &retired)) &&
+            lower_build(c, xr_lir_emit_effect(c->module, failure, &drop));
     }
-    branch.edges[0] = (XrLirEdge){normal, count ? arguments : NULL, count};
-    branch.edges[1] = (XrLirEdge){failure, projections ? &arguments[carried] : NULL, projections};
-    if (!lower_build(c, xr_lir_set_terminator(c->module, *block, &branch)) ||
-        !lower_build(c, xr_lir_set_terminator(c->module, failure, &leave))) return false;
+    if (good) {
+        branch.edges[0] = (XrLirEdge){normal, count ? arguments : NULL, count};
+        branch.edges[1] = (XrLirEdge){failure, projections ? &arguments[carried] : NULL, projections};
+        good = lower_build(c, xr_lir_set_terminator(c->module, *block, &branch)) &&
+            lower_build(c, xr_lir_set_terminator(c->module, failure, &leave));
+    }
+    xr_free(arguments);
+    xr_free(failed);
+    xr_free(success);
+    if (!good) return false;
     *block = normal;
     if (carried) *result = formal;
     return true;

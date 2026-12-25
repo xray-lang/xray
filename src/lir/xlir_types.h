@@ -266,23 +266,28 @@ static inline bool xr_lir_task_class_argument(const XrLirModule *m, XrLirType ty
 }
 /* A value that is one block owner a task may hold as an argument. */
 XR_FUNC bool xr_lir_task_owner_argument(const XrLirModule *, XrLirType);
-/* A task whose arguments are not all integers receives them as ordered,
- * tagged words, and a task of integers as a vector of them. */
+/* One number, truth value or character. A step result, a stored function, a
+ * task argument and a channel carry each of them as one word. */
+static inline bool xr_lir_word_scalar(XrLirType type) {
+    return (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
+}
+/* A number or a character that a task takes as a plain word. The word of a
+ * truth value has a tag of its own. */
+static inline bool xr_lir_task_word_argument(XrLirType type) {
+    return xr_lir_word_scalar(type) && type != XR_LIR_I1;
+}
+
+/* A task whose arguments are not all plain words receives them as ordered,
+ * tagged ones, and any other task as a vector of integers. */
 static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint32_t count, const XrLirType *types) {
     bool mixed = false;
     for (uint32_t i = 0; types && i < count; ++i) {
-        if (types[i] == XR_LIR_I64) continue;
+        if (xr_lir_task_word_argument(types[i])) continue;
         if (types[i] != XR_LIR_I1 && !xr_lir_task_owner_argument(module, types[i]) && !xr_lir_task_handle(types[i]) &&
             !xr_lir_task_callable_argument(module, types[i])) return false;
         mixed = true;
     }
     return mixed;
-}
-
-/* One number, truth value or character. A step result, a stored function and a
- * channel carry each of them as one word. */
-static inline bool xr_lir_word_scalar(XrLirType type) {
-    return (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
 }
 
 /* The continuation result ABI transports these exact success carriers. */

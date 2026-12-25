@@ -1361,7 +1361,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (xr_lir_net_argument_storage(m, actual->type) &&
                 ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
                  (xr_lir_spawn_facts(v) & ~(uint32_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
-            if (actual->type == XR_LIR_I64) continue;
+            if (xr_lir_task_word_argument(actual->type)) continue;
             if (!mixed_parameters) goto invalid;
             if (xr_lir_task_callable_argument(m, actual->type)) {
                 XrLirCallableType signature;

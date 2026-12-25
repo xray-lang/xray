@@ -88,10 +88,18 @@ static bool lower_argument_bounds(Lower *c, const XrXirFunction *f) {
     return true;
 }
 
+typedef struct LowerBoxedParameter {
+    XrLirType type;
+    bool consumed; /* By the callee. */
+} LowerBoxedParameter;
+
 /* The parameters of an adapter are its captures, those of its signature and,
  * for a named function that needs it, the module state. */
 typedef struct LowerAdapterShape {
     XrLirType *types, *elements; /* Of an Array parameter, its element. */
+    /* What the callee takes in place of an Array that brings it into a task as
+     * its only row, or no type. */
+    const LowerBoxedParameter *boxed;
     XrLirType row; /* Of the Array that carries the result out of a task. */
     uint32_t *consumed;
     XrLirFunctionCallableParameter *contracts;
@@ -122,12 +130,15 @@ static bool lower_adapter_shape(Lower *c, uint32_t captures, uint32_t hidden, co
     return true;
 }
 
+static bool lower_task_unwrap(Lower *, XrLirBlock, XrLirType, XrLirSource, XrLirValue *);
 /* The body hands its parameters to CALL and leaves with the outcome. */
 static bool lower_adapter_body(Lower *c, const LowerAdapterShape *shape, const XrLirFunctionSpec *spec,
     XrLirInstruction *call, XrLirType thrown, XrLirType array_result, XrLirFunction function) {
     XrLirBlock block = {0};
     XrLirValue *arguments = lower_alloc(c, shape->count, sizeof(*arguments));
-    bool good = (arguments || !shape->count) && lower_build(c, xr_lir_define_function(c->module, function)) &&
+    XrLirValue *owners = shape->boxed ? lower_alloc(c, shape->count, sizeof(*owners)) : NULL;
+    uint32_t owned = 0;
+    bool good = (arguments || !shape->count) && (owners || !shape->boxed) && lower_build(c, xr_lir_define_function(c->module, function)) &&
         lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
         lower_build(c, xr_lir_set_entry(c->module, function, block));
     for (uint32_t p = 0; good && p < shape->count; ++p) {
@@ -141,11 +152,18 @@ static bool lower_adapter_body(Lower *c, const LowerAdapterShape *shape, const X
             .operand_count=1,.source=call->source};
         good = lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[shape->consumed[k]]));
     }
+    for (uint32_t p = 0; good && shape->boxed && p < shape->count; ++p) {
+        const LowerBoxedParameter *boxed = &shape->boxed[p];
+        if (!boxed->type) continue;
+        good = lower_task_unwrap(c, block, boxed->type, call->source, &arguments[p]);
+        if (!boxed->consumed && lower_managed_type(c, boxed->type)) owners[owned++] = arguments[p];
+    }
     call->operands = arguments;
     call->operand_count = shape->count;
-    const LowerDispatchArm arm = {.arguments=arguments,.result=call->type,.error=spec->error,
+    const LowerDispatchArm arm = {.arguments=arguments,.owners=owners,.owner_count=owned,.result=call->type,.error=spec->error,
         .array_result={array_result},.row=shape->row,.parameters=shape->count,.source=call->source};
-    good = good && lower_class_dispatch_leave(c, block, &arm, call, thrown, spec->may_suspend, 0);
+    good = good && lower_class_dispatch_leave(c, block, &arm, call, thrown, spec->may_suspend);
+    xr_free(owners);
     xr_free(arguments);
     return good;
 }
