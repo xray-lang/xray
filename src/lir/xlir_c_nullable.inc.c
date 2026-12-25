@@ -10,6 +10,12 @@ static bool c_nullable_managed_point(LirC *c, const XrLirInstructionView *v) {
     return (v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) &&
         xr_lir_boxed_type(c->request->module, v->type);
 }
+static void c_nullable_check(LirC *c, uint32_t value, uint32_t source) {
+    c_text(c, "    { uint8_t xrl_tag = ");
+    c_value(c, value);
+    c_format(c, ".tag;\n    if (!xrl_tag) { volatile uint8_t xrl_rejected = xrl_tag;\n"
+        "        if (!xrl_rejected) xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n    } }\n", c_exec(c), source);
+}
 static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_NULLABLE_NONE || v->op == XR_LIR_NULLABLE_SOME) {
         uint32_t source = c_nullable_managed_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
@@ -58,10 +64,7 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-    c_text(c, "    { uint8_t xrl_tag = ");
-    c_value(c, v->operands[0]);
-    c_format(c, ".tag;\n    if (!xrl_tag) { volatile uint8_t xrl_rejected = xrl_tag;\n"
-        "        if (!xrl_rejected) xrt_fatal_null_unwrap(%s, UINT32_C(%" PRIu32 "));\n    }\n", c_exec(c), source);
+    c_nullable_check(c, v->operands[0], source);
     if (v->type != XR_LIR_UNIT) {
         const XrLirValueHome *home = c->homes ? &c->homes->values[v->result] : NULL;
         if (home && home->value_home) {
@@ -71,7 +74,6 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
             c_value(c, v->operands[0]);
             c_format(c, ".payload, (unsigned char *)xrl_payload + %zu", home->offset);
             c_value_copy_close(c, source);
-            c_text(c, "    }\n");
             return;
         }
         bool owned = home && home->owner_count;
@@ -80,5 +82,4 @@ static void c_nullable_instruction(LirC *c, const XrLirInstructionView *v) {
         c_value(c, v->operands[0]); c_text(c, ".payload");
         if (owned) c_values_replace_end(c, source); else c_text(c, ";\n");
     }
-    c_text(c, "    }\n");
 }

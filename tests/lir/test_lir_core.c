@@ -491,6 +491,7 @@ static uint32_t op_count(const XrLirModule *m, uint32_t ordinal, XrLirOp op) {
     }
     return total;
 }
+#include "lir_part_cases.h"
 /* SUM_TAKE moves a String field out of a sum its block owns. The sum may
  * then only be released: no read, borrow, second take or edge. A String copy
  * of a borrowed field becomes a take only when the sum is just dropped. */
@@ -3392,6 +3393,7 @@ int main(void) {
     checked_call_union_shape();
     sum_payload_ownership();
     sum_field_take();
+    part_cases();
     test_startup_error_contract();
     discarded_managed_error_is_released_once();
     error_union_widening();

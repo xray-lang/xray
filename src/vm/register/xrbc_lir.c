@@ -316,7 +316,7 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
     switch (i->op) {
     case XR_LIR_NULLABLE_NONE: case XR_LIR_NULLABLE_SOME:
     case XR_LIR_NULLABLE_IS_SOME: case XR_LIR_NULLABLE_UNWRAP:
-    case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET:
+    case XR_LIR_FIXED_ARRAY_NEW: case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_PART:
     case XR_LIR_FIXED_ARRAY_UPDATE: case XR_LIR_MAP_LITERAL_NEW:
     case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: case XR_LIR_CELL_TAKE:
     case XR_LIR_STATE_READ: case XR_LIR_STATE_WRITE:
@@ -337,6 +337,12 @@ static bool rbc_lir_unsigned_operation(const XrLirModule *input, XrLirFunction f
         i->predicate == XR_LIR_EQ || i->predicate == XR_LIR_NE;
     default: return false;
     }
+}
+
+/* A field borrowed from its sum, or a part of another value, is the address
+ * of what it stands for in a bits register. */
+static bool rbc_lir_borrowed_field(const RbcLirCompiler *c, uint32_t value) {
+    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source;
 }
 
 #include "xrbc_lir_array.inc.c"
@@ -623,7 +629,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     const XrLirInstructionView *i) {
     uint32_t string_role = xr_lir_string_role(input,i);
     if (string_role >= XR_LIR_STRING_OP_END) return false;
-    if (i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
+    if (i->op == XR_LIR_PART || i->op == XR_LIR_RECORD_NEW || i->op == XR_LIR_RECORD_FIELD ||
         i->op == XR_LIR_CLASS_NEW || i->op == XR_LIR_PROTECTED_SLOT_NEW || i->op == XR_LIR_PROTECTED_SLOT_READ ||
         i->op == XR_LIR_PROTECTED_I64_CALL || i->op == XR_LIR_CLASS_FIELD || i->op == XR_LIR_CLASS_TAKE ||
         i->op == XR_LIR_CLASS_WRITE || i->op == XR_LIR_VALUE_RETAIN || i->op == XR_LIR_VALUE_DROP ||
@@ -896,10 +902,6 @@ rejected:
 
 /* Parallel copies run with no staged instruction operands. Reuse the first
  * temporary of the matching bank, never a slot from the other typed pool. */
-/* A field borrowed from its sum is the sum's pointer in a bits register. */
-static bool rbc_lir_borrowed_field(RbcLirCompiler *c, uint32_t value) {
-    return c->homes && value && value <= c->homes->value_count && c->homes->values[value].borrow_source;
-}
 static bool rbc_lir_module_array(RbcLirCompiler *c, uint32_t value) {
     return c->homes && c->homes->values[value].module_array_slot;
 }

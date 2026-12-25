@@ -106,6 +106,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
                 rbc_lir_aggregate_type(c->input, c->view.result)) return true;
             if (rbc_lir_owned_spawn(c, &instruction) ||
                 instruction.op == XR_LIR_CALL_NATIVE ||
+                instruction.op == XR_LIR_PART ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
                 instruction.op == XR_LIR_PARALLEL_LANES ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
@@ -945,9 +946,14 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     }
     case XR_LIR_FIXED_ARRAY_GET: case XR_LIR_FIXED_ARRAY_UPDATE:
-        if (!xr_lir_inline_ref_payload(c->input,rbc_lir_value_type(c,access.source))) return true;
+        if (!xr_lir_inline_ref_payload(c->input,rbc_lir_value_type(c,access.source)) &&
+            !rbc_lir_borrowed_field(c,access.source)) return true;
         access.operation=i->op==XR_LIR_FIXED_ARRAY_GET ? XR_RBC_VALUE_FIXED_GET : XR_RBC_VALUE_FIXED_SET;
         if (i->op==XR_LIR_FIXED_ARRAY_UPDATE) access.window=i->operands[2];
+        break;
+    case XR_LIR_PART:
+        access.operation=i->operand_count==2 ? XR_RBC_VALUE_PART_ITEM : i->bits ? XR_RBC_VALUE_PART_FIELD : XR_RBC_VALUE_PART_WHOLE;
+        access.index=i->bits ? (uint32_t)i->bits-1 : 0;
         break;
     case XR_LIR_CALL_INTRINSIC: {
         uint32_t string_role=xr_lir_string_role(c->input,i);
