@@ -94,7 +94,12 @@ static void field_homes_case(enum FieldHomesMode mode) {
     HOME(xr_lir_value_homes_create_in_place(&request, &edited));
     const bool stays = mode == FIELD_HOMES_ARRAY || mode == FIELD_HOMES_ARRAY_UNUSED || mode == FIELD_HOMES_INTEGER;
     const bool array = mode <= FIELD_HOMES_ARRAY_UNUSED;
-    CHECK(copied->owned_frame_needed == array && edited->owned_frame_needed == (array && !stays));
+    /* A call that can wait borrows the integer for longer than one turn, so it lies in the Frame. */
+    const bool lent = mode == FIELD_HOMES_INTEGER_SUSPENDS;
+    CHECK(copied->owned_frame_needed == array && edited->owned_frame_needed == ((array && !stays) || lent));
+    const XrLirHomeBinding *place = edited->bindings && cell.id ? &edited->bindings[cell.id] : NULL;
+    CHECK((place && place->inline_value) == lent);
+    if (lent) CHECK(place->kind == XR_LIR_HOME_BINDING_LOCAL && place->offset != SIZE_MAX && place->first_owner == SIZE_MAX);
     const XrLirValue values[] = {first, cell, back};
     for (size_t v = 0; v < 3; ++v) {
         if (!values[v].id) continue;
