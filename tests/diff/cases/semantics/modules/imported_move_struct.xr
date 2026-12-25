@@ -1,0 +1,17 @@
+import { Handle, State, make, shared } from "./_move_struct_lib"
+fn close(handle: move Handle) -> string { return "closed ${handle.id}" }
+fn uses() {
+    const a = make(1)
+    print(a.label(), shared.label())
+    const state = State.Open{handle: move a}
+    print(match (move state) { State.Open{handle} => close(move handle), State.Closed => "none" })
+}
+uses()
+@derive(JSON)
+move struct Config {
+    id: i64
+    names: Array<string>
+}
+const config: Config = JSON.parse<Config>("{\"id\":7,\"names\":[\"a\"]}")
+print(config.id, config.names)
+print(JSON.stringify(JSON.value(config)))

@@ -1,0 +1,8 @@
+--> 9:5 E0383
+this function value uses `handle`, and a `Handle` cannot be copied, so it cannot escape through a return
+--> 13:5 E0383
+this function value uses `handle`, and a `Handle` cannot be copied, so it cannot escape through field or collection storage
+--> 20:5 E0383
+this function value uses `handle`, and a `Handle` cannot be copied, so it cannot escape through aggregate or collection storage
+--> 23:5 E0383
+this function value uses `value`, and nothing says that its value can be copied, so it cannot escape through a return

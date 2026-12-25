@@ -104,6 +104,7 @@ typedef struct ClassDeclNode {
     int method_count;
     bool explicit_final;       // User-visible final class contract; not inferred-final evidence
     bool is_packed;            // struct-only: `packed struct`
+    bool is_move_only;         // struct-only: `move struct`
     uint32_t explicit_align;   // struct-only: `struct S align(N)`, 0 = natural
     XrAttribute **attributes;  // Declaration attributes
     int attr_count;
@@ -294,6 +295,7 @@ typedef struct EnumDeclNode {
     int type_param_count;
     XrTypeRef **interfaces; /* implements Foo, Bar */
     int interface_count;
+    bool is_move_only; /* `move enum` */
     uint32_t symbol_id; /* Analyzer-assigned unique ID */
 } EnumDeclNode;
 

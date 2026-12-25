@@ -1,0 +1,8 @@
+--> 6:11 E0358
+`Array<Handle>` needs Copyable elements: `Handle` is declared `move`, so it cannot be copied
+--> 10:11 E0358
+`Map<string, Handle>` needs Copyable elements: `Handle` is declared `move`, so it cannot be copied
+--> 14:11 E0358
+`Sender<Handle>` needs a Copyable message: `Handle` is declared `move`, so it cannot be copied
+--> 18:11 E0358
+`Task<Handle, Never>` needs a Copyable result: `Handle` is declared `move`, so it cannot be copied

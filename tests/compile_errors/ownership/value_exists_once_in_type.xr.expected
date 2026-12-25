@@ -1,0 +1,8 @@
+--> 6:5 E0358
+a `Handle` in it means that `Holder` cannot be copied either; declare it as `move struct Holder`
+--> 8:18 E0358
+a `Handle` in it means that `Perhaps` cannot be copied either; declare it as `move struct Perhaps`
+--> 10:5 E0358
+a `Handle` in it means that `Case` cannot be copied either; declare it as `move enum Case`
+--> 15:5 E0358
+a `Handle` in it means that `Generic` cannot be copied either; declare it as `move struct Generic`

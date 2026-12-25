@@ -300,6 +300,8 @@ XR_FUNC void xfmt_emit_class_decl(XrFmtContext *ctx, AstNode *node) {
         xfmt_write_str(ctx, "export ");
     if (!is_struct && !is_union && cls->explicit_final)
         xfmt_write_str(ctx, "final ");
+    if (is_struct && cls->is_move_only)
+        xfmt_write_str(ctx, "move ");
     if (is_struct && cls->is_packed)
         xfmt_write_str(ctx, "packed ");
     xfmt_write_str(ctx, is_union ? "union " : is_struct ? "struct " : "class ");
@@ -712,7 +714,7 @@ XR_FUNC void xfmt_emit_enum_decl(XrFmtContext *ctx, AstNode *node) {
 
     if (node->is_exported)
         xfmt_write_str(ctx, "export ");
-    xfmt_write_str(ctx, "enum ");
+    xfmt_write_str(ctx, en->is_move_only ? "move enum " : "enum ");
     xfmt_write_str(ctx, en->name);
     xfmt_emit_generic_params(ctx, en->type_params, en->type_param_count);
     xfmt_write_str(ctx, " {");

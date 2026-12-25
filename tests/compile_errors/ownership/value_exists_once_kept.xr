@@ -1,0 +1,78 @@
+// A value of a type that is declared `move` exists once, so no other place can
+// have it as well. The message names the ways that work there.
+move struct Handle { id: i64 }
+move struct Pair {
+    first: Handle
+    count: i64
+}
+move enum State {
+    Open { handle: Handle },
+    Closed
+}
+class Owner {
+    handle: Handle = Handle{id: 1}
+    put(handle: Handle) { this.handle = handle }
+    take() -> Handle { return this.handle }
+}
+const top = Handle{id: 2}
+var slot = Handle{id: 3}
+class Starts {
+    handle: Handle = top
+}
+
+fn close(handle: move Handle) {}
+fn give(handle: Handle) -> Handle { return handle }
+fn pass_on(handle: Handle) { close(handle) }
+fn spread(pair: Pair) -> Pair { return Pair{...pair, count: 2} }
+fn from_state(state: State) -> Handle {
+    return match (state) {
+        State.Open{handle} => handle,
+        State.Closed => Handle{id: 0}
+    }
+}
+
+fn names(owner: Owner) {
+    const a = Handle{id: 4}
+    const b = a
+    close(a)
+    const c = owner.handle
+    const d = top
+    const e = slot
+    const f = owner.handle.id > 0 ? a : Handle{id: 5}
+    print(b.id, c.id, d.id, e.id, f.id)
+}
+fn places(owner: Owner) {
+    const a = Handle{id: 6}
+    owner.handle = a
+    const pair = Pair{first: a, count: 1}
+    const again = Pair{...pair, count: 2}
+    const both = (a, 1)
+    print(again.count, len([both]))
+}
+fn maybe() {
+    const a: Handle? = Handle{id: 7}
+    const b = a!
+    const c = a ?? Handle{id: 8}
+    print(b.id, c.id)
+}
+fn parts() {
+    const state = State.Open{handle: Handle{id: 9}}
+    const a = match (state) {
+        State.Open{handle} => handle,
+        State.Closed => Handle{id: 0}
+    }
+    const b = match (state) {
+        State.Open{handle} => move handle,
+        State.Closed => Handle{id: 0}
+    }
+    print(a.id, b.id)
+}
+fn twice() {
+    const a = Handle{id: 10}
+    close(move a)
+    print(a.id)
+}
+fn each() {
+    const a = Handle{id: 11}
+    for (i in 0..2) { close(move a) }
+}

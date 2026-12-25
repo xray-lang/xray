@@ -32,6 +32,9 @@ typedef struct XrXirNominalField {
 /* The constructor of the class takes each of its fields by name, so a JSON
  * document can make an object of it. */
 #define XR_XIR_NOMINAL_JSON_DECODABLE (1u << 9)
+/* The declaration says `move struct` or `move enum`: there is never a second
+ * value for the same thing, so none of its values can be copied. */
+#define XR_XIR_NOMINAL_MOVE_ONLY (1u << 10)
 /* An explicit struct initializer limits field literals to its declaring module.
  * Calls retain their own constructor permissions; this flag grants none. */
 #define XR_XIR_NOMINAL_MODULE_LITERAL 2u

@@ -1,0 +1,44 @@
+--> 14:41 E0383
+`handle` is only borrowed here and a `Handle` cannot be copied, so it cannot be stored; take the parameter over with `move`
+--> 15:31 E0397
+this value stays where it is and a `Handle` cannot be copied; use `exchange` to leave another value there
+--> 20:22 E0397
+`top` does not belong to this function alone and a `Handle` cannot be copied
+--> 24:44 E0383
+`handle` is only borrowed here and a `Handle` cannot be copied, so it cannot be returned; take the parameter over with `move`
+--> 25:36 E0383
+`handle` is only borrowed here and a `Handle` cannot be copied, so it cannot be handed over; take the parameter over with `move`
+--> 26:48 E0383
+`pair` is only borrowed here and a `Handle` cannot be copied, so it cannot be put into a new value; take the parameter over with `move`
+--> 29:31 E0383
+`handle` is only borrowed here and a `Handle` cannot be copied, so it cannot be returned
+--> 36:15 E0397
+`a` still has this value after this and a `Handle` cannot be copied; write `move a` to give it away, or `ref` to use it in place
+--> 37:11 E0397
+`a` still has this value after the call and a `Handle` cannot be copied; write `move a` to give it away
+--> 38:15 E0397
+this value stays where it is and a `Handle` cannot be copied; use `exchange` to leave another value there, or `ref` to use it in place
+--> 39:15 E0397
+`top` does not belong to this function alone and a `Handle` cannot be copied; write `ref` to use it in place
+--> 40:15 E0397
+`slot` does not belong to this function alone and a `Handle` cannot be copied; use `exchange` to leave another value there, or `ref` to use it in place
+--> 41:37 E0397
+`a` still has this value after this and a `Handle` cannot be copied; write `move a` to give it away, or `ref` to use it in place
+--> 46:20 E0397
+`a` still has this value after this and a `Handle` cannot be copied; write `move a` to give it away
+--> 47:30 E0397
+`a` still has this value after this and a `Handle` cannot be copied; write `move a` to give it away
+--> 49:19 E0397
+`a` still has this value after this and a `Handle` cannot be copied; write `move a` to give it away
+--> 54:15 E0397
+`a` still has this value after this and a `Handle` cannot be copied; write `(move a)!` to give it away, or `ref` to use it in place
+--> 55:15 E0397
+`a` still has this value after this and a `Handle` cannot be copied; write `move a` to give it away, or `ref` to use it in place
+--> 61:31 E0397
+`handle` is a part of a value that stays where it is and a `Handle` cannot be copied; write `move` in front of that value to take it apart
+--> 65:36 E0397
+`handle` is a part of a value that stays where it is and a `Handle` cannot be copied; write `move` in front of that value to take it apart
+--> 73:5 E0396
+'a' used after move, on at least one path (moved at line 72)
+--> 77:23 E0396
+'a' used after move, on at least one path (moved at line 77)

@@ -250,6 +250,7 @@ add_executable(test_xir_checked_allocations xir/test_xir_checked_allocations.c
     ${CMAKE_SOURCE_DIR}/src/module/xmodule_identity_view.c
     ${CMAKE_SOURCE_DIR}/src/shared/xnative_registry.c
     ${CMAKE_SOURCE_DIR}/src/types/xty_inline_bytes.c
+    ${CMAKE_SOURCE_DIR}/src/types/xty_move_only.c
     ${CMAKE_SOURCE_DIR}/src/xir/xxir_escape.c
     ${CMAKE_SOURCE_DIR}/src/xir/xxir_storage_flow.c
     ${CMAKE_SOURCE_DIR}/src/xir/xxir_owner_type.c

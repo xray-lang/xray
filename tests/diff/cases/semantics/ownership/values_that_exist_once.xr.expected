@@ -1,0 +1,20 @@
+1 1:p1
+1:p1+q
+1:p1+q
+2:p2 closed 1:p1+q
+3:p3 2
+4:p4
+5:p5 6:p6
+8:p8 9
+7:p7 nothing
+7:p7 0:p0
+10:p10
+true closed 10:p10
+12:p12 11:p11
+closed 12:p12
+closed 22:p22
+32:p32
+0 13:p13
+1 13:p13
+closed 13:p13
+14:p14 closed 15:p15 16:p16

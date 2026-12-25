@@ -1,0 +1,35 @@
+// A name in a pattern stands for a part of a value. The part cannot be given
+// away when somebody else owns the value, or when the value stays in its place
+// and nothing says that there may be two of the part.
+enum Text {
+    Lines { lines: Array<string> },
+    Empty
+}
+enum Slot<T> {
+    Full { value: T },
+    Empty
+}
+fn borrowed(text: Text) -> Array<string> {
+    return match (text) {
+        Text.Lines{lines} => move lines,
+        Text.Empty => []
+    }
+}
+fn owned(text: move Text) -> Array<string> {
+    return match (text) {
+        Text.Lines{lines} => move lines,
+        Text.Empty => []
+    }
+}
+fn stays<T>(slot: move Slot<T>, other: move T) -> T {
+    return match (slot) {
+        Slot.Full{value} => move value,
+        Slot.Empty => other
+    }
+}
+fn apart<T>(slot: move Slot<T>, other: move T) -> T {
+    return match (move slot) {
+        Slot.Full{value} => move value,
+        Slot.Empty => other
+    }
+}

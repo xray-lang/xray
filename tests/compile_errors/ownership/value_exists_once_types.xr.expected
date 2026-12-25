@@ -1,0 +1,4 @@
+--> 7:19 E0358
+`copy` needs a Copyable value: `Handle` is declared `move`, so it cannot be copied
+--> 8:17 E0358
+this type argument does not satisfy the constraint of its parameter: `Handle` is declared `move`, so it cannot be copied
