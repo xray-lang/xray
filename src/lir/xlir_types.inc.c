@@ -346,6 +346,7 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
 }
 /* A value whose bytes are the whole storage that a reference to it names. */
 XR_FUNC bool xr_lir_inline_payload(const XrLirModule *m, XrLirType type) {
+    if (xr_lir_runtime_handle(m, type)) return true;
     if (type < XR_LIR_TYPE_COUNT) return type != XR_LIR_I64 && lir_inline_scalar(type);
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
     if (!row) return false;
