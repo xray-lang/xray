@@ -296,6 +296,7 @@
   "tests/fixtures/lir_cli/encoding_public/vectors.xr": {"input": "764d749d47e0951f78e47468cb532babb95de66ed3eb238c5de1a5aa4289d877"},
   "tests/fixtures/lir_cli/enum_equality/distinct_nominal.xr": {"input": "25e6fa7cf721343648c5eb5eed6f96abaedc3163584375a0de18fee77ecf5955"},
   "tests/fixtures/lir_cli/enum_equality/payloadless.xr": {"input": "d1f507a2e7c6ec7c75ad346815b93248bd1228086e15702cacad58cc4e5ccc1e"},
+  "tests/fixtures/lir_cli/generators/held_cancel.xr": {"input": "542c4c7904a482da51c957a2bb67184c3f99f0b06a54caa6fade97ac494fa5ef"},
   "tests/fixtures/lir_cli/host_directory/wrappers.xr": {"input": "dcc7bd851ad725fa3728429adbaee1788c6ea0078b6d76e16ff60c0b5381d418"},
   "tests/fixtures/lir_cli/host_path/file_stat_observer.xr": {"input": "ddaa739e188ab5bf5e959e141cd13970ad5338d7190827652dfea8ffdbaaddec"},
   "tests/fixtures/lir_cli/host_path/file_stat_private.xr": {"removed": "795b2716602819ecb4fb90299bab46dedf74e48392a7f6a186117f7a87b1939b"},

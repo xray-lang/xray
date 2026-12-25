@@ -37,6 +37,9 @@ fn main() {
     started.recv()
     print(runtime.sharedBytes() > base)
     task.cancel()
+    // The generator goes before the defer of the task runs, so the count alone
+    // does not tell that the task has ended.
+    print(task.awaitResult().ordinal)
     for (i in 0..2000) {
         if (runtime.sharedBytes() <= base) { break }
         time.sleep(5)
