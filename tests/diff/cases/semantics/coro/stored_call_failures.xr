@@ -1,0 +1,199 @@
+// A stored function that may wait is called in a loop. Most calls come back at
+// once; the others wait, fail or are cancelled, and the caller sees which.
+import time
+
+enum Fault {
+    Low,
+    High
+}
+
+fn sum(f: fn(i64) -> i64, n: i64) -> i64 {
+    defer {
+        print("sum ends")
+    }
+    var total = 0
+    for (i in 0..n) {
+        total += f(i)
+    }
+    print("sum is", total)
+    return total
+}
+
+fn refuse(x: i64) throws(Fault) {
+    if (x % 3 == 2) {
+        throw Fault.High
+    }
+}
+
+fn check(x: i64, wait: bool) throws(Fault) -> i64 {
+    if (wait) {
+        time.sleep(1)
+    }
+    refuse(x)
+    return x
+}
+
+// The stored function recovers from an error, before or after a wait, and the
+// next call comes back at once.
+fn recovering(bias: i64, wait: bool) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 {
+        if (x % 2 == 0) {
+            return x + bias
+        }
+        var got = 0
+        try {
+            got = check(x, wait)
+        } catch (e) {
+            print("recovered", e, x)
+            got = -100
+        }
+        return got + bias
+    }
+}
+
+// Runs an iterator to its end without a wait of its own.
+fn upTo(n: i64) -> Iterator<i64> {
+    for (i in 0..n) {
+        yield i
+    }
+}
+
+fn pulling(bias: i64) -> fn(i64) -> i64 {
+    return fn(x: i64) -> i64 {
+        var total = bias
+        for (i in upTo(x)) {
+            total += i
+        }
+        return total
+    }
+}
+
+// The caller throws after a call that waited.
+fn attempt(f: fn(i64) -> i64, limit: i64) {
+    var total = 0
+    try {
+        for (i in 0..6) {
+            total += f(i)
+            if (total > limit) {
+                throw Fault.Low
+            }
+        }
+        print("within", total)
+    } catch (e) {
+        print("caught", e, total)
+    }
+}
+
+// The stored function itself throws.
+fn attemptTwice(name: string, f: fn() throws(Fault)) {
+    for (i in 0..2) {
+        try {
+            f()
+            print(name, "returns")
+        } catch (e) {
+            print(name, "throws", e)
+        }
+    }
+}
+
+// Goes on when RELEASE has a value, without a wait that a cancellation ends.
+fn hold(release: Receiver<i64>) {
+    var go_on = false
+    while (!go_on) {
+        go_on = match (release.tryRecv()) {
+            Recv.Value { value: _ } => true,
+            _                       => false,
+        }
+    }
+}
+
+fn waiting(ready: Sender<i64>, release: Receiver<i64>, stop: i64) {
+    const f = fn(x: i64) -> i64 {
+        if (x == stop) {
+            _ = ready.trySend(x)
+            hold(release)
+            time.sleep(60000)
+        }
+        return x + 1
+    }
+    print("total", sum(f, 5))
+}
+
+// Calls itself, and waits or is cancelled deep inside.
+fn walk(n: i64, seed: i64, trip: i64, ms: i64) -> i64 {
+    if (n < 2) {
+        if (seed == trip) {
+            time.sleep(ms)
+        }
+        return n + seed
+    }
+    return walk(n - 1, seed + 2, trip, ms) + walk(n - 2, seed + 1, trip, ms)
+}
+
+fn walking(ready: Sender<i64>, release: Receiver<i64>, trip: i64) {
+    _ = ready.trySend(trip)
+    hold(release)
+    print("walked", walk(9, 0, trip, 60000))
+}
+
+// The request is there before the wait begins, or comes while the task waits.
+fn cancelStored(stop: i64, before: bool) {
+    const (ready, seen) = Channel<i64>(1)
+    const (release, released) = Channel<i64>(1)
+    var task = go waiting(ready, released, stop)
+    if (stop < 5) {
+        _ = seen.recv()
+        if (before) {
+            task.cancel()
+        }
+        _ = release.trySend(1)
+        if (!before) {
+            time.sleep(20)
+            task.cancel()
+        }
+    }
+    print(match (task.awaitResult()) {
+        TaskResult.Cancelled => "cancelled",
+        _                    => "done",
+    })
+}
+
+fn cancelWalk(trip: i64, before: bool) {
+    const (ready, seen) = Channel<i64>(1)
+    const (release, released) = Channel<i64>(1)
+    var task = go walking(ready, released, trip)
+    _ = seen.recv()
+    if (before) {
+        task.cancel()
+    }
+    _ = release.trySend(1)
+    if (!before && trip > 0) {
+        time.sleep(20)
+        task.cancel()
+    }
+    print(match (task.awaitResult()) {
+        TaskResult.Cancelled => "cancelled",
+        _                    => "done",
+    })
+}
+
+sum(recovering(1, false), 9)
+sum(recovering(1, true), 9)
+sum(pulling(1), 6)
+attempt(recovering(5, true), 20)
+attempt(recovering(5, true), 1000)
+attemptTwice("one", fn() throws(Fault) {
+    refuse(1)
+})
+attemptTwice("two", fn() throws(Fault) {
+    refuse(2)
+})
+for (before in [true, false]) {
+    cancelStored(0, before)
+    cancelStored(3, before)
+}
+cancelStored(9, false)
+print(walk(9, 0, 9, 1), walk(9, 0, -1, 1))
+cancelWalk(9, true)
+cancelWalk(9, false)
+cancelWalk(-1, false)

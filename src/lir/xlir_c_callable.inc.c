@@ -539,15 +539,22 @@ static void c_callable_entries(LirC *c) {
         if (step_type) {
             c_format(c, "static XrlStepValue xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
             c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)cold;\n    ");
-            if (signature.result != XR_LIR_UNIT) {
-                c_text(c, "return XRL_STEP_READY(");
+            const bool valued = signature.result != XR_LIR_UNIT;
+            if (valued) {
+                c_text(c, "const int64_t value = ");
                 c_word_open(c, signature.result);
             }
             c_format(c, "xrl_thunk_%" PRIu32 "(context", function.id);
             for (uint32_t p = 0; p < signature.parameter_count; ++p) c_format(c,", a%" PRIu32,p);
-            c_text(c, signature.result == XR_LIR_UNIT ? ");\n" : ")));\n");
-            if (signature.result == XR_LIR_UNIT) c_text(c, "    return XRL_STEP_READY(0);\n");
-            c_text(c, "}\n");
+            c_text(c, valued ? "));\n" : ");\n");
+            /* The caller of a ready value does not look at the status. A
+             * synchronous body that may suspend can return with a
+             * cancellation pending, as its direct callers expect. */
+            if (target.may_suspend)
+                c_text(c, "    if (xrt_exec_current()->status != XRT_STATUS_OK) {\n"
+                    "        cold->step = (XrtTaskStep){.failed=true};\n"
+                    "        return XRL_STEP_PENDING(cold);\n    }\n");
+            c_format(c, "    return XRL_STEP_READY(%s);\n}\n", valued ? "value" : "0");
         }
         c_format(c,"static const XrlFnEntry xrl_entry_%" PRIu32 " = {.s%" PRIu32 "=xrl_thunk_%" PRIu32,
             function.id,closure.callable,function.id);

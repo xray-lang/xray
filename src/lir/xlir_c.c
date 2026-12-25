@@ -131,6 +131,9 @@ typedef struct LirC {
     /* The failure status a drive or a step call jumped to on a failure,
      * whose FAIL_BR places the label; 0 when none is pending. */
     uint32_t driven_failure;
+    /* The failure status that a ready scalar call jumps past, whose FAIL_BR
+     * places the label; 0 when none is pending. */
+    uint32_t ready_success;
     /* The failure status of the step call being emitted, whose leaves take
      * its failure edge; 0 elsewhere. */
     uint32_t leave_edge;
@@ -1962,6 +1965,11 @@ static void c_failure_branch(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "    if (");
     c_value(c, v->operands[0]);
     c_text(c, " == 0) {\n");
+    if (c->ready_success) {
+        XR_CHECK(c->ready_success == v->operands[0], "a ready call jumps to its own normal transfer");
+        c_format(c, "xrl_ready_success%" PRIu32 ": ;\n", c->ready_success);
+        c->ready_success = 0;
+    }
     c_edge(c, &v->edges[0], 1, 0, 0);
     c_text(c, "    } else {\n");
     /* A failed drive or step skips result construction. Its jump must
@@ -2816,6 +2824,14 @@ static void c_word_result(LirC *c, const XrLirInstructionView *v, const char *wo
     c_text(c, ";");
 }
 
+/* Ends the ready path of a scalar call at the normal transfer of the failure
+ * edge that reads STATUS. */
+static void c_ready_success(LirC *c, uint32_t status) {
+    XR_CHECK(!c->ready_success, "one ready path per call");
+    c->ready_success = status;
+    c_format(c, " goto xrl_ready_success%" PRIu32 "; }\n", status);
+}
+
 /* A call of a step body, direct or through a function value, whose outcome
  * needs no error edge of its own. */
 static void c_task_call(LirC *c, const XrLirInstructionView *v) {
@@ -2852,6 +2868,9 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
     bool compact = c_compact_task(c, c->function.id);
     bool compact_child = !indirect && compact && v->callee == c->function.id;
     const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
+    /* A value that is ready comes without a pending failure: the entry checked.
+     * It goes past the read of the status, straight to its normal transfer. */
+    const uint32_t ready = c_failure_status(c);
     if ((indirect && !entries) || compact_child) {
         if (c->task_live) ++c->task_pc;
         /* A stored callable reports a pending step beside its value. */
@@ -2872,10 +2891,15 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
             if (forward) c_format(c, "      if (%s) return cold.step;\n"
                 "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n", slow);
             else {
-                c_format(c, "      if (%s) {\n        value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n",
-                    slow, site);
+                if (ready) {
+                    c_format(c, "      if (XRL_STEP_EXPECT(!%s, 1)) { ", slow);
+                    c_word_result(c, v, "value");
+                    c_ready_success(c, ready);
+                } else c_format(c, "      if (%s) {\n", slow);
+                c_format(c, "        value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n",
+                    site);
                 c_root_driven(c, "        ");
-                c_text(c, "      }\n");
+                if (!ready) c_text(c, "      }\n");
                 c_text(c, "      ");
                 c_word_result(c, v, "value");
                 c_text(c, "\n");
@@ -2885,8 +2909,9 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         }
         c_format(c, indirect ? "      if (XRL_STEP_EXPECT(!%s, 1)) { " : "      if (!%s) { ", slow);
         c_word_result(c, v, "value");
-        c_text(c, " ");
-        c_format(c, "goto %s%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", scalar_done, c->task_pc);
+        if (ready) c_ready_success(c, ready);
+        else c_format(c, " goto %s%" PRIu32 "; }\n", scalar_done, c->task_pc);
+        c_text(c, "      XrtTaskStep child = cold.step;\n");
     } else {
         bool driven = !c->task_live && !forward;
         if (c->task_live || driven) c_text(c, "    { ");
@@ -2973,7 +2998,8 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         c_text(c, "\n");
     }
     if (entries) c_format(c, "xrl_called%" PRIu32 ": ;\n", v->result);
-    else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
+    else if ((indirect || compact_child) && !ready)
+        c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
 }
 
 /* Every lane has retired when the call returns. */
