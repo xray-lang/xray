@@ -1,0 +1,12 @@
+import toml
+
+fn first<T>(doc: toml.Value) -> T? {
+    return doc.read<T>(0)
+}
+
+fn bounded<T: toml.Readable>(doc: toml.Value) -> T? {
+    return doc.read<T>(0)
+}
+
+print(first<i64>(toml.value([1])), bounded<i64>(toml.value([1])))
+print(bounded<u16>(toml.value([1])))

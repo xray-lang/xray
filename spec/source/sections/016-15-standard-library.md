@@ -78,7 +78,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 | 模块 | 主题 |
 |--|--|
 | `yaml` | YAML |
-| `toml` | TOML |
+| `toml` | TOML，见 §15.16 |
 | `xml` | XML |
 | `csv` | CSV |
 | `base64` | Base64 编/解 |
@@ -214,6 +214,24 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 `params()` 按表单编码读出 `query`，每次给出一份新的 `QueryParams`。`QueryParams` 保持顺序，允许重名和空名：`get`、`getAll`、`hasKey`、`set`、`add`、`delete`、`entries`、`len`，`toString()` 写回表单编码。`QueryParams.parse(text)` 读单独的查询文本，开头的一个 `?` 会跳过。
 
 `Url.parse`、`resolve`、`params`、`QueryParams.parse`、`decode` 和 `decodeForm` 遇到错误抛 `UrlError`，带 UTF-8 字节偏移，从各自读的那段文本开头算起。`decodeLossy`、`decodeFormLossy` 不报错：不合法的转义保持原文，不是 UTF-8 的字节变成 U+FFFD。`encodeForm`、`decodeForm` 用 `+` 表示空格，`encode`、`decode` 不用。
+### 15.16 TOML
+
+`toml.parse(text)` 按 TOML 1.0 读出一份文档，遇到第一处错误就抛 `TomlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。`toml.parseReport(text)` 不抛错：`Report` 的 `value` 是已接受的语句，`diagnostics` 是全部错误，字段与 `TomlError.At` 相同。
+
+文档是一个 `toml.Value`，它的变体是 `Bool`、`Int`、`Float`、`String`、`DateTime`、`Array` 和 `Table`。路径从这个值开始指明其中一个值，字符串选表的键，整数选数组的元素：
+
+| 方法 | 结果 |
+|---|---|
+| `read<T>(...path)` | 该处的值；没有或是别的类型时为 null，不做换算 |
+| `require<T>(...path)` | 同上，但抛 `TomlPathError.NotFound` 或 `TypeMismatch`，带路径文本，如 `server."a b"[0]` |
+| `hasPath(...path)` | 该处是否有值 |
+| `write(path, value)` | 替换该处的值；表里没有的键加在末尾。前面各段必须存在 |
+| `remove(...path)` | 去掉该处的值，返回原来有没有 |
+| `keys()` | 表的键，按文档顺序；其余值为空数组 |
+
+`T` 是 `bool`、`i64`、`f64`、`string`、`toml.DateTime`、`Array<u8>`（0 到 255 的整数数组）、`Array<toml.Value>` 或 `toml.Value`，写别的类型是编译错误。泛型函数写 `T: toml.Readable` 可以转交这个类型。`read` 和 `require` 不带路径时读这个值自己。`write` 和 `remove` 的接收者须是可写的位置，不影响共享同一份内容的其他值；空路径、越界的元素和缺少的中间段是 `NotFound`，中间段不是容器是 `TypeMismatch`。
+
+`toml.value(x)` 从普通值得到 `toml.Value`：`bool`、除 `u64` 外的数、`string`、`toml.DateTime`、`toml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `toml.Writable`。`toml.stringify(value)` 把一个表写成文档，读回后得到同样的值，只是子表排在普通键之后；写不出这样的文档时抛 `TomlError`，行列都是 0。`toml.DateTime` 和 `toml.WrittenFloat` 保留文档里的写法。本模块不读写文件，写 `toml.parse(io.readFile(path))`。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -291,7 +309,7 @@ If you handle the upgrade yourself, pass any frame bytes already read as the fin
 | Module | Topic |
 |--|--|
 | `yaml` | YAML |
-| `toml` | TOML |
+| `toml` | TOML, see §15.16 |
 | `xml` | XML |
 | `csv` | CSV |
 | `base64` | Base64 encode / decode |
@@ -427,4 +445,22 @@ An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and 
 `params()` reads the `query` as form encoding and gives a new `QueryParams` each time. `QueryParams` keeps the order and allows repeated and empty names: `get`, `getAll`, `hasKey`, `set`, `add`, `delete`, `entries` and `len`; `toString()` writes the form encoding. `QueryParams.parse(text)` reads a query on its own and skips one leading `?`.
 
 `Url.parse`, `resolve`, `params`, `QueryParams.parse`, `decode` and `decodeForm` throw a `UrlError` with an offset in UTF-8 bytes from the start of the text that each of them reads. `decodeLossy` and `decodeFormLossy` report nothing: a malformed escape stays as it is, and bytes that are not UTF-8 become U+FFFD. `encodeForm` and `decodeForm` use `+` for a space, `encode` and `decode` do not.
+### 15.16 TOML
+
+`toml.parse(text)` reads a document by TOML 1.0 and throws `TomlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. `toml.parseReport(text)` does not throw: the `value` of its `Report` holds the accepted statements, and `diagnostics` every mistake with the fields of `TomlError.At`.
+
+A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String`, `DateTime`, `Array` and `Table`. A path starts at that value and names one inside it. A string selects a key of a table, and an integer an element of an array:
+
+| Method | Result |
+|---|---|
+| `read<T>(...path)` | The value there; null if there is none or it has another type. Nothing is converted |
+| `require<T>(...path)` | The same, but throws `TomlPathError.NotFound` or `TypeMismatch` with the text of the path, such as `server."a b"[0]` |
+| `hasPath(...path)` | Whether a value is there |
+| `write(path, value)` | Replaces the value there; a key that the table does not have goes to its end. Every earlier part has to exist |
+| `remove(...path)` | Takes the value out, and tells whether there was one |
+| `keys()` | The keys of a table in the order of the document; an empty array for another value |
+
+`T` is `bool`, `i64`, `f64`, `string`, `toml.DateTime`, `Array<u8>` (an array of integers from 0 to 255), `Array<toml.Value>` or `toml.Value`, and another type is a compile error. A generic function passes its type on with `T: toml.Readable`. Without a path `read` and `require` read the value itself. The receiver of `write` and `remove` is a writable place, and other values that share its content do not change. An empty path, an element out of range and a missing earlier part are `NotFound`; an earlier part that is no container is a `TypeMismatch`.
+
+`toml.value(x)` makes a `toml.Value` from a plain value: `bool`, a number except `u64`, `string`, `toml.DateTime`, `toml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `toml.Writable`. `toml.stringify(value)` writes a table as a document that reads back as the same value, except that tables come after the plain keys. It throws a `TomlError` at line and column 0 when there is no such document. A `toml.DateTime` and a `toml.WrittenFloat` keep the spelling of the document. The module reads and writes no files: write `toml.parse(io.readFile(path))`.
 <!-- /xr-spec:en -->

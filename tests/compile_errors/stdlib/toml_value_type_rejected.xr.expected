@@ -1,0 +1,6 @@
+--> 4:12 E0358
+this type argument does not satisfy the constraint of its parameter
+--> 5:12 E0358
+this type argument does not satisfy the constraint of its parameter
+--> 6:12 E0358
+this type argument does not satisfy the constraint of its parameter

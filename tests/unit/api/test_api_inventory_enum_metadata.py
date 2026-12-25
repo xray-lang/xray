@@ -19,16 +19,16 @@ class ApiInventoryEnumMetadataTest(unittest.TestCase):
     def test_exported_toml_enum_keeps_named_fields_and_source_provenance(self) -> None:
         items = api_inventory.build_inventory(ROOT)["items"]
         rows = {entry["name"]: entry for entry in items if entry["namespace"] == "toml"
-                and entry["name"].split(".", 1)[0] == "TomlValue"}
+                and entry["name"].split(".", 1)[0] == "Value"}
         expected = {
-            "TomlValue": "enum TomlValue",
-            "TomlValue.Bool": "TomlValue.Bool { value: bool }",
-            "TomlValue.Int": "TomlValue.Int { value: i64 }",
-            "TomlValue.Float": "TomlValue.Float { value: TomlFloat }",
-            "TomlValue.String": "TomlValue.String { value: string }",
-            "TomlValue.DateTime": "TomlValue.DateTime { raw: string }",
-            "TomlValue.Array": "TomlValue.Array { items: Array<TomlValue> }",
-            "TomlValue.Table": "TomlValue.Table { keys: Array<string>, values: Array<TomlValue> }",
+            "Value": "enum Value",
+            "Value.Bool": "Value.Bool { value: bool }",
+            "Value.Int": "Value.Int { value: i64 }",
+            "Value.Float": "Value.Float { value: WrittenFloat }",
+            "Value.String": "Value.String { value: string }",
+            "Value.DateTime": "Value.DateTime { raw: string }",
+            "Value.Array": "Value.Array { items: Array<Value> }",
+            "Value.Table": "Value.Table { keys: Array<string>, values: Array<Value> }",
         }
         self.assertEqual(expected, {name: row["signature"] for name, row in rows.items()})
         path = "stdlib/toml/toml.xr"
@@ -37,7 +37,7 @@ class ApiInventoryEnumMetadataTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(path, row["source"])
                 self.assertEqual("enum-variant" if "." in name else "enum", row["kind"])
-                declaration = name.rsplit(".", 1)[-1] if "." in name else "export enum TomlValue"
+                declaration = name.rsplit(".", 1)[-1] if "." in name else "export enum Value"
                 self.assertTrue(source_lines[row["line"] - 1].strip().startswith(declaration))
         zero_payload = next(entry for entry in items if entry["qualified"] == "net.NetError.Timeout")
         self.assertEqual("NetError.Timeout", zero_payload["signature"])

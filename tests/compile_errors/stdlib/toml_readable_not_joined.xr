@@ -1,0 +1,9 @@
+import toml
+
+class Port implements toml.Readable {
+    const number: i64
+    init(number: i64) { this.number = number }
+}
+
+const doc = try! toml.parse("port = 80")
+print(doc.read<Port>("port") == null)

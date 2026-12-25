@@ -16,11 +16,15 @@ legacy_public_surface = [
 ]
 intentional_semantic_changes = [
   "TOML parse/stringify semantics are owned by stdlib/toml/toml.xr as the sole source",
-  "the value domain is the typed TomlValue enum rather than a Json projection",
-  "parseReport diagnostics are Array<TomlDiagnostic> with a TomlErrorKind enum, not Json objects",
+  "the value domain is the typed toml.Value enum rather than a Json projection",
+  "parseReport diagnostics are Array<toml.Diagnostic> with a toml.Problem enum, not Json objects",
   "recoverable parse failures are reported as structured diagnostics, not string discriminators",
   "a date or a time is one of RFC 3339 that exists in the calendar, and a local time is a value too",
   "parse raises TomlError at the first mistake; only parseReport recovers and keeps the accepted statements",
+  "read, require, hasPath, write and remove are methods of a value and take a whole path; get, at and the as functions are gone",
+  "toml.value makes a value from a plain one; the builder classes and one function for each type are gone",
+  "stringify throws TomlError for a value that parse would refuse, instead of leaving it out",
+  "the module does not read or write files",
 ]
 known_legacy_bugs = [
   "the pre-migration Json diagnostic object carried an unused row:-1 field with no typed kind",
@@ -32,19 +36,19 @@ benchmark_suite = "stdlib/toml"
 [[legacy_behavior]]
 id = "toml-value-domain"
 classification = "required"
-new_behavior = "parse returns the typed TomlValue enum covering string/integer/float/boolean/datetime/array/table"
+new_behavior = "parse returns the typed toml.Value enum covering string/integer/float/boolean/datetime/array/table"
 
 [[legacy_behavior]]
 id = "typed-parse-diagnostics"
 classification = "required"
-new_behavior = "parseReport returns TomlParseReport whose errors are Array<TomlDiagnostic> keyed by TomlErrorKind with line/column/message"
+new_behavior = "parseReport returns toml.Report whose diagnostics are Array<toml.Diagnostic> with problem/line/column/message"
 
 [[legacy_behavior]]
 id = "stringify-roundtrip"
 classification = "required"
-new_behavior = "stringify emits canonical TOML that parses back to an equal TomlValue for the covered value domain"
+new_behavior = "stringify emits canonical TOML that parses back to an equal toml.Value for the covered value domain"
 
 [[legacy_behavior]]
 id = "json-diagnostic-object-removed"
 classification = "removed"
-new_behavior = "the pre-migration Json diagnostic object (type/line/row/column/message) is replaced by TomlDiagnostic; no Json diagnostic surface remains"
+new_behavior = "the pre-migration Json diagnostic object (type/line/row/column/message) is replaced by toml.Diagnostic; no Json diagnostic surface remains"

@@ -5,12 +5,10 @@ fn emit(name: string, ok: bool) {
 }
 
 var doc = try! toml.parse("name = \"xray\"\nversion = 2\nactive = true")
-var valuesOk = toml.asString(toml.get(doc, "name")!)! == "xray" && toml.asInt(toml.get(doc, "version")!)! == 2 && toml.asBool(toml.get(doc, "active")!)!
+var valuesOk = doc.read<string>("name") == "xray" && doc.read<i64>("version") == 2 && doc.read<bool>("active")!
 emit("toml-value-domain", valuesOk)
 var report = toml.parseReport("name = \"one\"\nname = \"two\"")
-emit("typed-parse-diagnostics", len(report.errors) > 0 && report.errors[0].line > 0 && len(report.errors[0].message) > 0)
-var table = toml.newTable()
-toml.tableSet(table, "name", toml.stringValue("xray"))
-toml.tableSet(table, "version", toml.intValue(2))
-var round = try! toml.parse(toml.stringify(toml.tableValue(table)))
-emit("stringify-roundtrip", toml.asString(toml.get(round, "name")!)! == "xray" && toml.asInt(toml.get(round, "version")!)! == 2)
+emit("typed-parse-diagnostics", len(report.diagnostics) > 0 && report.diagnostics[0].line > 0 && len(report.diagnostics[0].message) > 0)
+var table = toml.value({ "name": toml.value("xray"), "version": toml.value(2) })
+var round = try! toml.parse(try! toml.stringify(table))
+emit("stringify-roundtrip", round.read<string>("name") == "xray" && round.read<i64>("version") == 2)
