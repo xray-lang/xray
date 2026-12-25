@@ -1,0 +1,19 @@
+// A constant beyond the range of f32 compiles where the program never uses it.
+var total: f32 = 1.5 as f32
+fn main() {
+    var outer = 0
+    while (outer < 5) {
+        outer += 1
+        var inner = 0
+        while (inner < 5) {
+            inner += 1
+            if (true) {
+            } else {
+                total += 1.0e100 as f32
+            }
+        }
+    }
+    print(total)
+    print(1.0e100 as f32)
+}
+main()
