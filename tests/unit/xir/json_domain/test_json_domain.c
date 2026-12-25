@@ -26,6 +26,7 @@
 #include <string.h>
 #define CHECK(c) do {if(!(c)){fprintf(stderr,"%d: %s\n",__LINE__,#c);exit(1);}}while(0)
 #include "../xir_source_compile_owner.h"
+#include "../xir_point_step.h"
 static const char json_domain_source[]="struct User {name:string;age:i64}\n"
     "var user=User{name:\"Alice\",age:30}\n"
     "var data:JSON.Object={\"name\":\"Alice\",\"age\":30,\"ok\":true,\"ratio\":1.5,\"nil\":null}\n"
@@ -169,9 +170,6 @@ static void owned_receiving(void) {
 }
 typedef struct Cancel {size_t polls,trigger;} Cancel;
 static bool cancel(const void *opaque) {Cancel *state=(Cancel *)opaque;++state->polls;return state->trigger && state->polls>=state->trigger;}
-/* Each point costs a compilation, and a program that brings in library modules
- * has tens of thousands of points. An odd step then visits about a thousand. */
-static size_t point_step(size_t count) {return count<=4096 ? 1 : (count/1024)|1;}
 static void failures_for(const char *program, size_t length, bool inspect_folded) {
     size_t sites=0;
     for(size_t p=0;p<=sites;p+=p?point_step(sites):1) {

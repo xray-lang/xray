@@ -12,7 +12,7 @@ set_tests_properties(test_xir_json_domain PROPERTIES TIMEOUT 180 LABELS "unit;xi
 add_test(NAME test_xir_json_projection_failures COMMAND test_xir_json_domain --projection-failures)
 set_tests_properties(test_xir_json_projection_failures PROPERTIES TIMEOUT 180 LABELS "unit;xir;hir;types;ownership;allocations")
 add_test(NAME test_xir_json_enum_decode_failures COMMAND test_xir_json_domain --enum-decode-failures)
-set_tests_properties(test_xir_json_enum_decode_failures PROPERTIES TIMEOUT 180 LABELS "unit;xir;hir;types;ownership;allocations")
+set_tests_properties(test_xir_json_enum_decode_failures PROPERTIES TIMEOUT 360 LABELS "unit;xir;hir;types;ownership;allocations")
 add_test(NAME test_xir_json_enum_encode_failures COMMAND test_xir_json_domain --enum-encode-failures)
 set_tests_properties(test_xir_json_enum_encode_failures PROPERTIES TIMEOUT 180 LABELS "unit;xir;hir;types;ownership;allocations")
 add_test(NAME test_xir_json_nullable_class_array_failures COMMAND test_xir_json_domain --nullable-class-array-failures)

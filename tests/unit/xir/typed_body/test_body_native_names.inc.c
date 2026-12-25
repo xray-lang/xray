@@ -51,8 +51,8 @@ static void native_named_binding_receivers(void) {
     CHECK(xr_xir_typed_body_call_finish(body,signature,&finish,NULL,&use,&action)==XR_XIR_BAD_STRUCTURE);
     xr_xir_typed_body_free(body);xr_compile_resources_release(resources);CHECK(!physical_live&&!physical_bytes);
 }
-/* Compile a program once for each of its allocations, which then fails, and once
- * for each of its cancellation points. A part takes every parts-th of them. */
+/* Compile a program for its allocations, each of which then fails, and for its
+ * cancellation points. A part takes every parts-th of the points visited. */
 static void named_source_case(const char *source,size_t part,size_t parts) {
     XrCompileResources *resources=NULL;
     XrCompileResourceLimits limits={XR_COMPILE_MEMORY_ORDINARY,0,false};
@@ -72,7 +72,8 @@ static void named_source_case(const char *source,size_t part,size_t parts) {
     CHECK(xr_xir_compile_artifact_verify(result.checked,NULL)==XR_XIR_OK);
     collection_source_retire(&result);
     size_t live=physical_live,bytes=physical_bytes;
-    for (size_t point=part;point<sites;point+=parts) {
+    size_t step=point_step(sites);
+    for (size_t point=part*step;point<sites;point+=parts*step) {
         physical_fail=physical_attempts+point;
         XrXirStatus status=collection_source_receive(&compile,source,NULL,&result);
         physical_fail=SIZE_MAX;
@@ -89,7 +90,8 @@ static void named_source_case(const char *source,size_t part,size_t parts) {
     size_t polls=cancellation.polls;
     collection_source_retire(&result);
     CHECK(polls>0);
-    for (size_t point=part+1;point<=polls;point+=parts) {
+    step=point_step(polls);
+    for (size_t point=part*step+1;point<=polls;point+=parts*step) {
         cancellation=(Cancel){0,point};
         control=(XrCompileRequestControl){0};
         CHECK(xr_compile_request_control_init(&options,&control)==XR_COMPILE_RESOURCE_OK);

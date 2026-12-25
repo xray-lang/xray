@@ -14,6 +14,7 @@
 #include "types/xty_nominal.h"
 #include "shared/xnative_declaration.h"
 #include "base/xmalloc.h"
+#include "../xir_point_step.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

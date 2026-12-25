@@ -24,7 +24,7 @@ file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/empty-stdlib")
 add_test(NAME xir_typed_body COMMAND test_xir_typed_body)
 set_tests_properties(xir_typed_body PROPERTIES TIMEOUT 120
     WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}" LABELS "unit;xir;types;ownership;sdk")
-# Some thousand compilations, one for each allocation and cancellation point.
+# Some thousand compilations that fail at an allocation or are cancelled.
 set(XRAY_NAMED_SOURCE_PARTS 4)
 math(EXPR XRAY_NAMED_SOURCE_LAST "${XRAY_NAMED_SOURCE_PARTS} - 1")
 foreach(part RANGE ${XRAY_NAMED_SOURCE_LAST})
