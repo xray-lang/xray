@@ -750,7 +750,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
 | Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
 | Module-exported types | `DateTime`, `Logger`, `NetConn`, `NetListener`, `Plan`, `Mutex<T>`, and others; these require explicit imports from their defining modules |
-| Error-handling prelude | `TestFailure` (see §12) |
+| Error-handling prelude | `TestFailure` (see §12), `TaskFailure<E>` / `TaskFailures<E>` (see §10.7) |
 | Nullable | `T?` |
 | Union | `A \| B \| ...` |
 | Tuple | `(T1, T2, ...)` |
@@ -768,7 +768,7 @@ Predeclared type names whose ordinary declarations live in a standard-library mo
 
 #### 2.2.1 Built-in symbol registry
 
-This table lists names available without an import. It is generated from `stdlib/prelude/builtin_symbols.def` and `stdlib/prelude/test_failure.xr`. Any other capitalized name comes from an import or a user declaration.
+This table lists names available without an import. It is generated from `stdlib/prelude/builtin_symbols.def`, `stdlib/prelude/test_failure.xr` and `stdlib/prelude/task_failures.xr`. Any other capitalized name comes from an import or a user declaration.
 
 **Built-in types**
 
@@ -810,6 +810,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
+| `TaskFailure<E>` | prelude |
 | `Thread<T>` | prelude |
 
 **Built-in enums**
@@ -830,6 +831,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
 | `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
 | `TestFailure` | `Failed` |
+| `TaskFailures<E>` | `Failed` |
 
 **Built-in constraint interfaces**
 
@@ -6057,7 +6059,7 @@ Remaining tasks retain their original scope and executor ownership. The executor
 
 Later outcomes of the remaining tasks do not retroactively replace an aggregate result already returned. Their subsequent business errors and cancellation continue through their original owners and applicable channels; early aggregate return cannot discard them. A panic in any task terminates the process. This rule specifies return and cleanup timing. It does not settle the mixed-outcome arbitration for `Task.firstSuccess` described below or change `Task.timeout`.
 
-The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. This semantic notation does not define concrete field names. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
+The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. §10.7 declares the type. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
 
 ### 10.4 The `Task<T, E>` handle
 
@@ -6257,6 +6259,46 @@ A panic in any member terminates the process at the fault (§8.2). This table sp
 Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms have business error type Never when B and E are Never. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot intercept a panic. The full escaping set must still fit the enclosing function's declaration.
 
 On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. A body error or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
+
+`TaskFailures<E>` is a built-in type with this declaration:
+
+<!-- xr-source:example coro-task-failures -->
+```xray @fragment
+export struct TaskFailure<E: Error> {
+    name: string
+    position: i64
+    error: E
+}
+export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
+```
+<!-- /xr-source -->
+
+Each member that ended with a business error has one entry, in the order of `position`. `position` counts every member that the scope took on from 0, including those that succeeded or were cancelled. `name` is the name given by `go(name: ...)`, or that of the function without one. The type has a single variant, so `e.errors` reads the list of a caught value without a `match`.
+
+<!-- xr-source:example coro-scope-isolated -->
+```xray @check
+enum Refused { Missing, Limit { most: i64 } }
+fn load(part: i64) throws(Refused) {
+    if (part == 1) { throw Refused.Missing }
+    if (part == 2) { throw Refused.Limit { most: 8 } }
+}
+fn loadAll() throws(TaskFailures<Refused>) {
+    scope(isolated) {
+        go load(0)
+        go(name: "second") load(1)
+        go load(2)
+    }
+}
+fn main() {
+    try { loadAll() } catch (e) {
+        for (failure in e.errors) {
+            print(failure.position, failure.name)   // 1 second，然后 2 load
+        }
+    }
+}
+main()
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example coro-scope -->
 ```xray @check

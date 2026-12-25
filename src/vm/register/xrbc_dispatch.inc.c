@@ -520,7 +520,7 @@ XR_RBC_CASE(USHR) {
 #undef XR_RBC_COPY_MARK
 #define XR_RBC_COPY_MARK() do { } while (0)
 XR_RBC_CASE(SCOPE_BEGIN) {
-    rbc_check_task(rbc_scope_begin(stack, XR_RBC_A(), XR_RBC_SOURCE()), XR_RBC_SOURCE());
+    rbc_check_task(rbc_scope_begin(stack, XR_RBC_A(), XR_RBC_B() != 0, XR_RBC_SOURCE()), XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(SCOPE_MEMBER) {

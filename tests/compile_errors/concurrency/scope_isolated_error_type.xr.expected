@@ -1,0 +1,6 @@
+--> 7:5 E0331
+escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `TaskFailures<Failure>`)
+--> 12:5 E0331
+(uncovered: `Failure`)
+--> 17:5 E0331
+(uncovered: `TaskFailures<Failure>`)

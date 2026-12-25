@@ -194,6 +194,9 @@ typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
  * submitting end the program when they fail, so a submission always returns
  * a live handle, which the body owns like that of any other spawn. */
 XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
+/* A member of an isolated scope that fails stops no other. The scope then
+ * passes on the errors of all that failed. */
+XRAY_API void xrt_native_scope_isolate(XrtTaskScope *);
 /* The members of a scope can throw different enums. MEMBER is the place of the
  * enum without fields that the next submission can throw in the union of all.
  * It is zero unless set. */
@@ -391,6 +394,11 @@ XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult, uint32_t source_id
  * business error. */
 XRAY_API bool xrt_native_task_error_receive(XrtTaskResult result, const struct XrtValueImage *image,
     const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source);
+/* The same for what SCOPE passes on, whose type is TYPE of IMAGE. An isolated
+ * scope passes on a TaskFailures<E>, and METADATA describes E. The copy borrows
+ * its owners from the scope until that ends. */
+XRAY_API bool xrt_native_scope_error_receive(XrtTaskScope *scope, XrtTaskResult result, const struct XrtValueImage *image,
+    uint32_t type, const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source);
 /* The same for the business error that the snapshot OWNER of a TaskResult holds. */
 XRAY_API void xrt_native_task_error_read(const XrtManagedHeader *owner, const struct XrtValueImage *image,
     const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source);

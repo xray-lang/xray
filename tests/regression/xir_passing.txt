@@ -1554,9 +1554,12 @@
 11_coroutine/1121_defer_block.xr::test_multi
 11_coroutine/1121_defer_block.xr::test_simple
 11_coroutine/1122_coro_naming.xr::test_coro_naming
+11_coroutine/1130_linked_scope.xr::test_linked_scope
 11_coroutine/1131_linked_go_expr.xr::test_linked_go_expr
 11_coroutine/1132_task_monitor.xr::test_task_monitor
+11_coroutine/1133_linked_scope_cancel.xr::test_linked_scope_cancel
 11_coroutine/1134_linked_go_propagation.xr::test_linked_go_propagation
+11_coroutine/1135_scope_child_errors.xr::test_scope_child_errors
 11_coroutine/1136_task_link.xr::test_task_link
 11_coroutine/1141_concurrent_producer_consumer.xr::test_main
 11_coroutine/1147_preempt_test.xr::test_preempt_test
@@ -1586,6 +1589,7 @@
 11_coroutine/1171_shared_block_capture.xr::test_shared_block_capture
 11_coroutine/1176_suspend_try_continuations.xr::test_panic_after_suspend
 11_coroutine/1176_suspend_try_continuations.xr::test_suspend_try_continuations
+11_coroutine/1177_isolated_scope_race_stress.xr::test_scope_loses_no_children
 12_type_checking/1210_multi_return.xr::test_conditional_tuple_return
 12_type_checking/1210_multi_return.xr::test_partial_capture
 12_type_checking/1210_multi_return.xr::test_triple_return

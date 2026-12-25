@@ -1,0 +1,9 @@
+enum Refusal { Denied }
+fn work(n: i64) throws(Refusal) { if (n > 0) { throw Refusal.Denied } }
+fn all() throws(TaskFailures<Refusal>) {
+    scope(isolated) {
+        go work(0)
+        go work(1)
+    }
+}
+try { all() } catch (e: TaskFailures<Refusal>) { print(len(e.errors)) }

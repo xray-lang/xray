@@ -203,10 +203,6 @@ static XrtManagedStatus rbc_value_string_binding_append(const XrRbcModule *modul
     if (status!=XRT_MANAGED_OK) return status;
     return xrt_native_string_append_place(place,suffix,source);
 }
-static XrtManagedStatus rbc_value_inline_array_plan(XrRbcStack *stack, uint32_t type, XrtBoundInlineArray *array) {
-    return stack->layout ? xrt_module_layout_inline_array(stack->layout, type, array) :
-        xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans, type, array);
-}
 static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, const uint32_t *args, uint32_t source) {
     const XrLirHomeBinding *receiver = rbc_value_binding(activation->code, args[0]);
@@ -309,8 +305,7 @@ static XrtManagedStatus rbc_value_array_inline(const XrRbcModule *module,XrRbcSt
     XrtBoundInlineArray binding={0};
     XrtManagedStatus status=rbc_value_plan_set(module,stack);
     if (status==XRT_MANAGED_OK)
-        status=stack->layout ? xrt_module_layout_inline_array(stack->layout,home->type,&binding) :
-            xrt_value_image_inline_array(rbc_value_plan_owner(stack)->plans,home->type,&binding);
+        status=rbc_value_inline_array_plan(stack,home->type,&binding);
     if (status!=XRT_MANAGED_OK) return status;
     if (sized) {
         XrtManagedHeader *made=NULL;

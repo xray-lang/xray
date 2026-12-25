@@ -1,0 +1,21 @@
+// death: E0446
+// The report of an uncaught group lists its members with their errors.
+import time
+enum Broken { Now, Bad { code: i64, name: string } }
+
+fn bad(n: i64) throws(Broken) {
+    if (n == 0) { throw Broken.Now }
+    throw Broken.Bad { code: n, name: "x" }
+}
+fn good() {
+    time.sleep(10)
+    print("sibling")
+}
+fn example() throws(TaskFailures<Broken>) {
+    scope(isolated) {
+        go bad(0)
+        go good()
+        go bad(7)
+    }
+}
+try! example()

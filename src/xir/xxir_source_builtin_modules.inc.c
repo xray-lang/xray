@@ -200,7 +200,7 @@ static bool source_prelude_values(SourceContext *ctx) {
 /* ---- What the program tree asks ---- */
 
 static bool source_prelude_declares(SourceContext *ctx, const char *name) {
-    if (source_prelude_class_name(ctx, NULL, name) || source_text_same(ctx, NULL, name, "Stringable")) return true;
+    if (source_prelude_written_name(ctx, NULL, name) || source_text_same(ctx, NULL, name, "Stringable")) return true;
     for (uint32_t e = 0; e < xir_prelude_source.enum_count; ++e)
         if (source_text_same(ctx, NULL, name, xir_prelude_source.enums[e].name)) return true;
     return false;

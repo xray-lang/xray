@@ -14,6 +14,7 @@
 #include "../xir/xxir_test_failure.h"
 #include "xlir_builder.h"
 #include "xlir_internal.h"
+#include "xlir_scope_error.h"
 #include "xlir_block_join.h"
 #include "xlir_owner_elide.h"
 #include "xlir_array_hold.h"
@@ -5368,7 +5369,8 @@ static bool lower_body_instruction(LowerFunction *f, uint32_t b, uint32_t *at) {
             .operands=&task, .operand_count=1, .source=lower_source(c)};
         if (!lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &cancel))) return false;
     } else if (!handled && op->op == XR_XIR_SCOPE_BEGIN) {
-        XrLirInstruction begin = {.op = XR_LIR_SCOPE_BEGIN, .type = XR_LIR_TASK_GROUP, .source = lower_source(c)};
+        XrLirInstruction begin = {.op = XR_LIR_SCOPE_BEGIN, .type = XR_LIR_TASK_GROUP,
+            .bits = op->immediate != 0, .source = lower_source(c)};
         if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &begin, &f->values[result]))) return false;
     } else if (!handled && (xr_xir_op_is_spawn(op->op) || op->op == XR_XIR_CALL || op->op == XR_XIR_PRINT || op->op == XR_XIR_CALL_INDIRECT)) {
         if (!lower_call(f, b, i)) return false;
@@ -5758,11 +5760,14 @@ static bool lower_timeout_terminator(LowerFunction *f, uint32_t b, const XrXirIn
 }
 
 /* A join whose error is more than the ordinal of a variant names what describes
- * the error. */
-static bool lower_scope_error_literal(Lower *c, XrXirType error, uint64_t *bits) {
+ * the error, and that of an isolated group describes the error of a member. */
+static bool lower_scope_error_literal(LowerFunction *f, uint32_t group, XrXirType error, uint64_t *bits) {
+    Lower *c = f->owner;
+    const XrLirFunctionData *body = &c->module->functions[f->function.id - 1];
     XrLirLiteral metadata = {0};
-    XrLirType type = error == XR_XIR_NEVER ? XR_LIR_TYPE_INVALID : lower_type(c, error);
-    if (!type || xr_lir_fieldless_error(c->module, type, NULL)) return true;
+    XrLirType type = error == XR_XIR_NEVER ? XR_LIR_TYPE_INVALID :
+        xr_lir_scope_thrown(c->module, body, group, lower_type(c, error));
+    if (!type || (xr_lir_fieldless_error(c->module, type, NULL) && !xr_lir_scope_isolated(body, group))) return true;
     if (!lower_build(c, xr_lir_error_literal(c->module, type, &metadata))) return false;
     *bits |= (uint64_t)metadata.id << 32;
     return true;
@@ -5796,10 +5801,10 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
          * no cancellation lands from a join. */
         bool cancelled = joining && term->immediate == 2;
         if (joining && term->immediate) await.bits = cancelled ? XR_LIR_AWAIT_CANCELLED : XR_LIR_AWAIT_ABANDON;
-        if (joining && !lower_scope_error_literal(c, lower_task_error(c, handle), &await.bits)) return false;
         XrLirEdge failure = {0};
         bool landed = false;
-        bool good = lower_value(f, term->args[0], &task);
+        bool good = lower_value(f, term->args[0], &task) &&
+            (!joining || lower_scope_error_literal(f, task.id, lower_task_error(c, handle), &await.bits));
         for (uint32_t e = 0; e < await.edge_count && good; ++e)
             good = lower_edge(f, b, term->targets[e], &await.edges[e]);
         /* The failure edge carries the owners left live once the block has

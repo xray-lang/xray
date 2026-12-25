@@ -3,6 +3,7 @@
  * Backward CFG witnesses reject use after join and stale aliases across a new
  * execution of the producer; scratch is local to this complete verification. */
 #include "../types/xty_receive_control.h"
+#include "xxir_task_failures.h"
 static XrXirStatus task_scope_origin(const XrXirFunction *function,uint32_t value,
     XrCompileRequestControl *control,uint32_t *origin) {
     *origin=UINT32_MAX;uint32_t steps=0;
@@ -39,7 +40,10 @@ static XrXirStatus task_scope_shape(const XrXirFunction *function,const XrXirIns
     if(!group||group->kind!=XR_XIR_TYPE_TASK||group->element!=XR_XIR_UNIT)return XR_XIR_BAD_TYPE;
     if(group->result==XR_XIR_UNIT)return XR_XIR_BAD_TYPE;
     const XrXirInstruction *begin=origin==UINT32_MAX?op:function->instructions+origin;
-    if(begin->immediate==2&&group->result!=XR_XIR_NEVER)return XR_XIR_UNSUPPORTED;
+    /* An isolated group passes on the errors of all members that failed. */
+    XrXirType thrown=group->result;
+    if(begin->immediate==2&&thrown!=XR_XIR_NEVER)thrown=xir_task_failures_error(module->types,thrown);
+    if(thrown==XR_XIR_UNIT)return XR_XIR_BAD_TYPE;
     XrXirProofContext proof={module,{XR_XIR_CONTEXT_FUNCTION,context->location.function,0}};
     XrXirStatus error=xr_xir_compile_type_markers_prove(&context->remaining,&proof,group->result,
         XR_XIR_CONSTRAINT_ERROR|XR_XIR_CONSTRAINT_SENDABLE);
@@ -47,7 +51,7 @@ static XrXirStatus task_scope_shape(const XrXirFunction *function,const XrXirIns
     if(xr_xir_op_is_scoped_spawn(op->op)) {
         const XrXirTypeNode *child=xr_xir_type_node(module->types,op->type);
         if(!child||child->kind!=XR_XIR_TYPE_TASK||
-            !xr_xir_error_bound_accepts(module->types,child->result,group->result))return XR_XIR_BAD_TYPE;
+            !xr_xir_error_bound_accepts(module->types,child->result,thrown))return XR_XIR_BAD_TYPE;
     }
     if(op->op==XR_XIR_SCOPE_BEGIN&&op->immediate!=0&&op->immediate!=2)return XR_XIR_BAD_STRUCTURE;
     if(op->op==XR_XIR_SCOPE_JOIN&&(op->immediate<0||op->immediate>2))return XR_XIR_BAD_STRUCTURE;

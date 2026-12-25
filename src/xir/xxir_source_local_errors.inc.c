@@ -349,7 +349,7 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         return true;
     const SourceFunction *caller=&ctx->bodies[ctx->function];
     if (caller->error_context || caller->local_handler || caller->infer_errors ||
-        caller->infer_initializer || (ctx->task_scope && ctx->task_scope->function==ctx->function) ||
+        caller->infer_initializer ||
         (ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR))
         return true;
     if (op->op==XR_XIR_CALL_INDIRECT && class_method==UINT32_MAX) {
