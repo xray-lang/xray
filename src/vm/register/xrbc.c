@@ -747,7 +747,7 @@ static bool xr_rbc_instruction_valid(const XrRbcModule *module,
                 &signature->parameters[p - worker->capture_count] : NULL;
             const XrRbcCallableValue value = p < worker->capture_count ? worker->captures[p] :
                 formal ? formal->value : (XrRbcCallableValue){.kind=XR_RBC_CALLABLE_SCALAR, .type=XR_POD_I64};
-            if (value.kind != XR_RBC_CALLABLE_SCALAR || (value.type != XR_POD_I64 && value.type != XR_POD_BOOL) ||
+            if (value.kind != XR_RBC_CALLABLE_SCALAR || value.type == XR_POD_UNIT ||
                 (formal && formal->mode)) return false;
             if (rbc_register_kind(worker, p) != XR_RBC_BITS ||
                 function->register_kinds[registers - count + p] != XR_RBC_CALL_WINDOW) return false;

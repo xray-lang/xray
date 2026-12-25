@@ -34,6 +34,16 @@ static bool rbc_lir_scalar_ref_call(const RbcLirCompiler *c, const XrLirInstruct
         if (target->parameter_types[p] == XR_LIR_I64_REF) return true;
     return false;
 }
+/* A body that takes a value of several words from its environment gets it as a
+ * typed value, whoever calls it. */
+static bool rbc_lir_aggregate_capture_call(RbcLirCompiler *c, const XrLirInstructionView *instruction) {
+    XrLirClosureTarget target = {0};
+    const XrLirFunction callee = {c->input, instruction->callee};
+    if (xr_lir_closure_target_view(c->input, callee, &target) != XR_LIR_OK || !target.callable) return false;
+    for (uint32_t p = 0; p < target.capture_count; ++p)
+        if (rbc_lir_aggregate_type(c->input, rbc_lir_value_type(c, instruction->operands[p]))) return true;
+    return false;
+}
 static bool rbc_lir_value_call(RbcLirCompiler *c,const XrLirInstructionView *instruction) {
     if (instruction->op != XR_LIR_CALL || !c->homes) return false;
     /* A guarded release can consume a call directly, without a CALL word.
@@ -50,7 +60,7 @@ static bool rbc_lir_value_call(RbcLirCompiler *c,const XrLirInstructionView *ins
         }
     }
     if (!row) return false;
-    bool typed=rbc_lir_scalar_ref_call(c,instruction) || (instruction->result &&
+    bool typed=rbc_lir_scalar_ref_call(c,instruction) || rbc_lir_aggregate_capture_call(c,instruction) || (instruction->result &&
         c->homes->values[instruction->result].type && c->value_code->locations[instruction->result].kind==XR_RBC_VALUE_NOWHERE);
     for (size_t p=0;p<row->count;++p) {
         uint32_t value=c->homes->arguments[row->first+p];
