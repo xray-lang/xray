@@ -463,12 +463,12 @@ static bool rbc_lir_string_binding_operation(RbcLirCompiler *c,uint32_t role,XrR
     else if (role==XR_LIR_STRING_OP_WRITE_REF) access->operation=XR_RBC_VALUE_BINDING_WRITE;
     else if (role==XR_LIR_STRING_OP_APPEND_CELL || role==XR_LIR_STRING_OP_APPEND_STATE || role==XR_LIR_STRING_OP_APPEND_REF) {
         access->operation=XR_RBC_VALUE_STRING_APPEND_BINDING;
-        /* The suffix and the destination can both be borrowed. Even a
-         * function without local owner slots prepares the backing family. */
-        c->value_code->string_binding_setup=true;
         access->index=rbc_lir_callable_event(c,XR_LIR_OWNERSHIP_STRING_OPERATION,access->source);
         if (!access->index) return rbc_lir_fail(c,XR_RBC_COMPILE_INVALID,"String binding append lost its common event");
     } else return rbc_lir_fail(c,XR_RBC_COMPILE_UNSUPPORTED,"String operation has no fixed binding receiver");
+    /* The String and the destination can both be borrowed. Even a function
+     * without local owner slots prepares the backing family. */
+    c->value_code->string_binding_setup=true;
     return true;
 }
 static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {

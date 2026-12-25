@@ -35,13 +35,15 @@ static bool c_inline_cell_local(const LirC *c, uint32_t value) {
     return c_inline_cell(c, value) && !c_inline_owns(c, &c->homes->bindings[value]) && !c_task_step(c, c->function.id);
 }
 static void c_inline_cell_name(LirC *c, uint32_t value) {
-    if (c_inline_cell_local(c, value)) c_format(c, "((void *)&xrl_cell_%" PRIu32 ")", value);
-    else c_format(c, "((void *)((unsigned char *)xrl_payload + %zu))", c->homes->bindings[value].offset);
+    const char *type = c_value_type(c, value) == XR_LIR_I64_CELL ? "(int64_t *)" : "";
+    if (c_inline_cell_local(c, value)) c_format(c, "(%s(void *)&xrl_cell_%" PRIu32 ")", type, value);
+    else c_format(c, "(%s(void *)((unsigned char *)xrl_payload + %zu))", type, c->homes->bindings[value].offset);
 }
 static void c_inline_cell_declarations(LirC *c) {
     for (uint32_t id = 1; id <= c->view.value_count && c_request_poll(c); ++id) {
         if (!c_inline_cell_local(c, id)) continue;
-        XrLirType payload = xr_lir_inline_ref_payload(c->request->module, c_value_type(c, id));
+        XrLirType type = c_value_type(c, id);
+        XrLirType payload = type == XR_LIR_I64_CELL ? XR_LIR_I64 : xr_lir_inline_ref_payload(c->request->module, type);
         c_format(c, "    %s xrl_cell_%" PRIu32 ";\n", c_type(c, payload), id);
     }
 }
