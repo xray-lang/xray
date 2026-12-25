@@ -875,7 +875,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 
 `Never` 是没有值的底类型，也是流收窄中不可达类型的公开名字。它不是 `()`：Unit 有一个值，`Never` 没有任何值。`Never` 满足错误类型约束，`throws(Never)` 与不写 `throws` 等价；`Never | E` 等价于 `E`。不可达路径对类型合流不贡献可到达值。
 
-`throws(E)` 中的 `E` 只能是错误枚举、受 `Error` 约束的泛型参数、擦除后的 `Error`、`Never` 或这些错误类型组成的 union；泛型参数可以参与 `E | IoErr` 这样的 union。裸 `throws` 等价于 `throws(Error)`。错误类型随函数签名跨模块传递，不从被调用函数的实现体重新推导。
+`throws(E)` 中的 `E` 只能是错误枚举、受 `Error` 约束的泛型参数、擦除后的 `Error`、`Never` 或这些错误类型组成的 union；泛型参数可以参与 `E | IoErr` 这样的 union。`throws` 后面必须写出错误类型，`throws(Error)` 允许任意错误。错误类型随函数签名跨模块传递，不从被调用函数的实现体重新推导。
 
 `go f(...)` 的类型是 `Task<T, E>`，其中 `T` 是返回类型，`E` 来自 `f` 的错误签名；第二个类型参数默认为 `Never`，因此 `Task<T>` 等价于 `Task<T, Never>`。Task 的结果仍须满足可复制与 Sendable 约束。`await task` 只传播 `E`；被等待的任务以取消结束时，等待方自身进入取消展开（§10.3）。取消展开不进入任何函数的错误签名。`TaskResult<T, E>` 有 `Success(T)`、`Error(E)`、`Cancelled` 三种结果；`poll()` 的未完成状态用 `TaskResult<T, E>?` 的 `null` 表示（§10.3）。上面的自动生成登记表反映现有实现登记，不能覆盖本节的语言类型合同。
 
@@ -3304,14 +3304,14 @@ fn echo(x: i64) {                       // 省略返回类型 = ()
 
 #### 5.2.1.1 错误签名
 
-具名函数不写 `throws` 就保证不抛业务错误。`throws(E)` 放在参数列表之后、返回类型之前；返回 Unit 时也可写 `fn run() throws(E)`。`E` 的合法范围见 §2.2.2，裸 `throws` 等价于 `throws(Error)`，`throws(Never)` 等价于不写。错误枚举的 union 表示允许抛出的多个类型。
+具名函数不写 `throws` 就保证不抛业务错误。`throws(E)` 放在参数列表之后、返回类型之前；返回 Unit 时也可写 `fn run() throws(E)`。`E` 的合法范围见 §2.2.2。`throws` 必须带类型（否则报 `E0210`）；`throws(Error)` 允许任意错误，`throws(Never)` 等价于不写。错误枚举的 union 表示允许抛出的多个类型。
 
 <!-- xr-source:example 006-5-declarations-example-006 -->
 ```xray @fragment
 fn add(a: i64, b: i64) -> i64 { /* body omitted */ }
 fn parse(s: string) throws(ParseErr) -> i64 { /* body omitted */ }
 fn load(path: string) throws(IoErr | ParseErr) -> Config { /* body omitted */ }
-fn runAll() throws { /* body omitted */ }
+fn runAll() throws(Error) { /* body omitted */ }
 ```
 <!-- /xr-source -->
 
@@ -3319,7 +3319,7 @@ fn runAll() throws { /* body omitted */ }
 
 入口文件的顶层语句和各模块状态的初始化表达式隐式允许任意错误（§5.2.8），但传播点仍须标记。`fn main()` 是普通具名函数，没有这项许可。闭包的期望类型与局部错误推导见 §2.8.1，不能将闭包推导规则用于省略 `throws` 的普通具名函数。
 
-可能抛错的标准库公开 API 必须写带类型的 `throws(E)`，可包含受 `Error` 约束的泛型参数；不抛错 API 不需要额外子句。其他代码使用无类型 `throws` 时只给 lint 提示。freestanding 与 `@strict(alloc)` 范围内禁止擦除后的错误类型，包括 `throws` 和等价的 `throws(Error)`；带约束的泛型错误子句仍合法。panic 不进入 `throws`。
+可能抛错的标准库公开 API 必须写带类型的 `throws(E)`，可包含受 `Error` 约束的泛型参数；不抛错 API 不需要额外子句。其他代码可以用 `throws(Error)` 声明不限定错误的边界。freestanding 与 `@strict(alloc)` 范围内禁止擦除后的错误类型 `throws(Error)`；带约束的泛型错误子句仍合法。panic 不进入 `throws`。
 
 #### 5.2.2 默认参数值与命名实参
 
@@ -4879,7 +4879,7 @@ Xray 的错误处理分为两个严格分离的通道：
 | panic | 无捕获语法 | 越界、除零等运行时故障在故障点结束进程（§8.2.1） |
 
 - 错误载荷是 enum 值，传播保留原有类型和负载。
-- **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，裸 `throws` 等价于 `throws(Error)`。签名和函数类型规则见 §2.2、§5.2。
+- **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，`throws(Error)` 允许任意错误。签名和函数类型规则见 §2.2、§5.2。
 - **检查是局部的**：每个函数按自身正文和被调用签名检查错误子集，不分析被调函数体、不做全程序错误推导。没有错误子句的具名函数不会自动获得抛错签名；闭包规则见 §5.2。
 - 调用、等待及 scope 退出点默认传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 和 `try` 语句报 `E0336`。
 - **panic 不进入签名**：不抛业务错误的函数仍可能 panic；`try?` 不会吞掉 panic。
@@ -8925,6 +8925,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | 非法赋值目标或形式，或把赋值当作值使用 |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | 表达式语句没有任何效果，结果被丢弃（见 §1.2.1） |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
+| `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` 后面没有写错误类型；允许任意错误时写 `throws(Error)`（见 §5.2.1.1） |
 
 ### 18.2 编译与静态分析
 
@@ -8959,7 +8960,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 |--|--|--|
 | `E0331` | `XR_ERR_ANALYZE_UNDECLARED_ERROR` | 逃逸错误不包含于所在函数声明的错误类型 |
 | `E0332` | `XR_ERR_ANALYZE_ERROR_OVERRIDE` | 实现或覆写的错误类型不是被实现签名的子集 |
-| `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | freestanding 或 `@strict(alloc)` 中使用擦除错误类型，包括裸 `throws` 与 `throws(Error)` |
+| `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | freestanding 或 `@strict(alloc)` 中使用擦除错误类型 `throws(Error)` |
 | `E0334` | `XR_ERR_ANALYZE_CATCH_TYPE_NAME` | catch 头部单个大写开头标识符，提示使用 `catch (e: T)` |
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | 被导入模块包含独立的表达式语句或控制流语句；移到入口文件，模块只保留声明及状态初始化 |
 | `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | `try?`、`try!` 或 `try` 语句没有业务错误来源（直接 throw、可抛调用、await、scope） |

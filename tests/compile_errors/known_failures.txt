@@ -36,7 +36,6 @@ wrong-diagnostic cycles/247_weak_exec_local_only.xr
 wrong-diagnostic cycles/247_weak_must_be_nullable.xr
 wrong-diagnostic cycles/247_weak_needs_reference_type.xr
 wrong-diagnostic error_signatures/erased_error.xr
-wrong-diagnostic error_signatures/erased_throws.xr
 no-diagnostic error_syntax/nested_function_type_unimplemented.xr
 wrong-diagnostic error_syntax/never_unimplemented.xr
 wrong-diagnostic ffi/001_extern_call_requires_unsafe.xr

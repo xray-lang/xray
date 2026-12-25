@@ -1,3 +1,0 @@
-enum Failure { Failed }
-@strict(alloc)
-fn work() throws {} // error

@@ -1,0 +1,2 @@
+--> 3:11 E0210
+`throws` needs an error type, such as `throws(Error)` for every error

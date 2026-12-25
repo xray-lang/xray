@@ -265,13 +265,12 @@ static XrHirTypeId applied_type(HirTyper *t, XrHirDefId target, const XrHirTypeI
     return count ? substitute_with(t, type, &binder) : type;
 }
 
-static XrHirTypeId error_type(HirTyper *t, uint32_t clause, XrHirSyntaxId syntax) {
-    if (clause == XR_THROWS_OMITTED)
+/* The errors a clause lets out. Without a clause there is none. */
+static XrHirTypeId error_type(HirTyper *t, XrHirSyntaxId syntax) {
+    if (!syntax)
         return scalar(XR_XIR_NEVER);
-    if (clause == XR_THROWS_ERASED)
-        return scalar(XR_XIR_ERROR);
-    if (!syntax || syntax_at(t, syntax)->kind != XR_HIR_SYNTAX_UNION)
-        return syntax ? written_type(t, syntax) : 0;
+    if (syntax_at(t, syntax)->kind != XR_HIR_SYNTAX_UNION)
+        return written_type(t, syntax);
     XrXirType members[HIR_BINDER_LIMIT] = {0};
     uint32_t count = syntax_at(t, syntax)->count;
     for (uint32_t i = 0; i < count && i < HIR_BINDER_LIMIT; ++i) {
@@ -311,7 +310,7 @@ static XrHirTypeId written_function(HirTyper *t, XrHirSyntaxId syntax) {
     }
     XrHirSyntaxId result_syntax = HIR_ROWS(LINKS, uint32_t)[row.first + count];
     XrHirTypeId result = result_syntax ? written_type(t, result_syntax) : scalar(XR_XIR_UNIT);
-    XrHirTypeId error = error_type(t, row.throws_syntax, HIR_ROWS(LINKS, uint32_t)[row.first + count + 1]);
+    XrHirTypeId error = error_type(t, HIR_ROWS(LINKS, uint32_t)[row.first + count + 1]);
     if (!result || !error)
         return 0;
     static const uint32_t roots[] = {
@@ -414,8 +413,7 @@ static XrHirTypeId result_of(HirTyper *t, XrHirDefId callable) {
 }
 
 static XrHirTypeId error_of(HirTyper *t, XrHirDefId callable) {
-    const XrHirSignature *signature = signature_of(t, callable);
-    return error_type(t, signature->throws_syntax, signature->throws_type);
+    return error_type(t, signature_of(t, callable)->throws_type);
 }
 
 static XrHirDefId receiver_owner(HirTyper *t, XrHirDefId receiver) {

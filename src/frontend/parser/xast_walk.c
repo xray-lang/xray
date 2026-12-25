@@ -550,8 +550,8 @@ static void sig_type_ref(SigBuf *s, const XrTypeRef *ref) {
     if (ref->parameter_escaping)
         sig_add(s, "/escaping");
     if (ref->function_rest) sig_add(s, "/rest");
-    if (ref->throws_clause.syntax != XR_THROWS_OMITTED) {
-        sig_add(s, "/throws%u", (unsigned) ref->throws_clause.syntax);
+    if (ref->throws_clause.type) {
+        sig_add(s, "/throws");
         sig_type_ref(s, ref->throws_clause.type);
     }
     if (ref->fixed_length)
@@ -903,8 +903,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_name(s, "name", n->as.function_decl.name);
             if (xr_function_is_unsafe(n->as.function_decl.modifiers)) sig_add(s, " unsafe");
             if (xr_function_is_nosuspend(n->as.function_decl.modifiers)) sig_add(s, " nosuspend");
-            if (n->as.function_decl.throws_clause.syntax != XR_THROWS_OMITTED) {
-                sig_add(s, " throws=%u", (unsigned) n->as.function_decl.throws_clause.syntax);
+            if (n->as.function_decl.throws_clause.type) {
+                sig_add(s, " throws");
                 sig_type_ref(s, n->as.function_decl.throws_clause.type);
             }
             sig_add(s, " gen=%d extern=%d req=%d", n->as.function_decl.is_generator ? 1 : 0,
@@ -944,8 +944,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
             sig_name(s, "name", n->as.method_decl.name);
             if (xr_function_is_unsafe(n->as.method_decl.modifiers)) sig_add(s, " unsafe");
             if (xr_function_is_nosuspend(n->as.method_decl.modifiers)) sig_add(s, " nosuspend");
-            if (n->as.method_decl.throws_clause.syntax != XR_THROWS_OMITTED) {
-                sig_add(s, " throws=%u", (unsigned) n->as.method_decl.throws_clause.syntax);
+            if (n->as.method_decl.throws_clause.type) {
+                sig_add(s, " throws");
                 sig_type_ref(s, n->as.method_decl.throws_clause.type);
             }
             sig_add(s,
@@ -978,8 +978,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
         case AST_INTERFACE_METHOD:
             sig_name(s, "name", n->as.interface_method.name);
             if (xr_function_is_nosuspend(n->as.interface_method.modifiers)) sig_add(s, " nosuspend");
-            if (n->as.interface_method.throws_clause.syntax != XR_THROWS_OMITTED) {
-                sig_add(s, " throws=%u", (unsigned) n->as.interface_method.throws_clause.syntax);
+            if (n->as.interface_method.throws_clause.type) {
+                sig_add(s, " throws");
                 sig_type_ref(s, n->as.interface_method.throws_clause.type);
             }
             sig_add(s, " recv=%u", (unsigned) n->as.interface_method.receiver_mode);

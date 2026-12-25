@@ -141,7 +141,6 @@ static XrHirSyntaxId type_syntax(HirBuilder *b, const XrTypeRef *type) {
         row->line = type->line > 0 ? (uint32_t)type->line : 0;
         row->column = type->column > 0 ? (uint32_t)type->column : 0;
         row->flags = type->parameter_escaping ? XR_HIR_SYNTAX_ESCAPING : 0;
-        row->throws_syntax = type->throws_clause.syntax;
         row->throws_line = type->throws_clause.line > 0 ? (uint32_t)type->throws_clause.line : 0;
         row->throws_column = type->throws_clause.column > 0 ? (uint32_t)type->throws_clause.column : 0;
         row->range = type->name_span.line ?

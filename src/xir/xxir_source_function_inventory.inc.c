@@ -63,7 +63,6 @@ static bool count_closures(SourceNode *node, void *pointer) {
     SourceClosureCount *scan = pointer;
     if (!node) return true;
     if (!((scan->ctx)->diagnostic.status == XR_XIR_OK)) return false;
-    if (!source_error_syntax(scan->ctx, node)) return false;
     /* A module-level declaration is a direct child of the program node, at depth one. */
     bool closure = source_is(node, XR_HIR_NODE_CLOSURE) ||
         (source_item(scan->ctx, node) == XR_HIR_DEF_FUNCTION && scan->depth > 1);

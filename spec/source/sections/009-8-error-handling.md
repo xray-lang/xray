@@ -20,7 +20,7 @@ Xray 的错误处理分为两个严格分离的通道：
 | panic | 无捕获语法 | 越界、除零等运行时故障在故障点结束进程（§8.2.1） |
 
 - 错误载荷是 enum 值，传播保留原有类型和负载。
-- **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，裸 `throws` 等价于 `throws(Error)`。签名和函数类型规则见 §2.2、§5.2。
+- **签名决定错误类型**：省略 `throws` 表示 `Never`，即保证不抛业务错误；`throws(E)` 声明允许逃逸的错误类型，`throws(Error)` 允许任意错误。签名和函数类型规则见 §2.2、§5.2。
 - **检查是局部的**：每个函数按自身正文和被调用签名检查错误子集，不分析被调函数体、不做全程序错误推导。没有错误子句的具名函数不会自动获得抛错签名；闭包规则见 §5.2。
 - 调用、等待及 scope 退出点默认传播业务错误。剩余错误必须由函数签名覆盖。没有业务错误来源的 `try?`、`try!` 和 `try` 语句报 `E0336`。
 - **panic 不进入签名**：不抛业务错误的函数仍可能 panic；`try?` 不会吞掉 panic。
@@ -686,7 +686,7 @@ Xray separates two channels:
 | Panic | No handler syntax | Faults such as an out-of-bounds access or division by zero terminate the process at the fault (§8.2.1) |
 
 - An error is an enum value. Propagation preserves its type and payload.
-- **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
+- **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; `throws(Error)` permits every error. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
 - Calls, awaits and scope exits propagate business errors by default. The signature must cover any remaining errors. Using `try?`, `try!` or a `try` statement without a business-error source reports `E0336`.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.

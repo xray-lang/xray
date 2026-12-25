@@ -876,7 +876,7 @@ source registration, probes and removal after the last legacy consumer migrates.
 
 `Never` is the uninhabited bottom type and the public name of the unreachable type used by flow narrowing. It differs from `()`: Unit has one value, while `Never` has none. `Never` satisfies the error-type constraint; `throws(Never)` is equivalent to omitting `throws`, and `Never | E` is equivalent to `E`. Unreachable paths contribute no reachable value to a type join.
 
-The `E` in `throws(E)` must be an error enum, a generic parameter constrained by `Error`, erased `Error`, `Never`, or a union of these error types; a generic parameter may participate in a union such as `E | IoErr`. Bare `throws` means `throws(Error)`. Error types cross module boundaries in function signatures; callers do not infer them again from callee bodies.
+The `E` in `throws(E)` must be an error enum, a generic parameter constrained by `Error`, erased `Error`, `Never`, or a union of these error types; a generic parameter may participate in a union such as `E | IoErr`. The clause always names its type; `throws(Error)` permits every error. Error types cross module boundaries in function signatures; callers do not infer them again from callee bodies.
 
 `go f(...)` has type `Task<T, E>`, with result type `T` and error type `E` from the signature of `f`. The second argument defaults to `Never`, so `Task<T>` means `Task<T, Never>`. Task results must still be copyable and Sendable. `await task` propagates only `E`; when the awaited task ends in cancellation, the waiter itself enters cancellation unwinding (§10.3). Cancellation unwinding is never part of any function's error signature. `TaskResult<T, E>` has three outcomes: `Success(T)`, `Error(E)`, and `Cancelled`. An unfinished `poll()` returns `null` in `TaskResult<T, E>?` (§10.3). The generated registry above reflects existing implementation registrations and does not override this language type contract.
 
@@ -3333,14 +3333,14 @@ fn echo(x: i64) {                       // omitted return type = ()
 
 #### 5.2.1.1 Error Signatures
 
-A named function without `throws` guarantees no business error. Write `throws(E)` after the parameters and before the result; a Unit-returning function can use `fn run() throws(E)`. Legal error types are defined in §2.2.2. Bare `throws` means `throws(Error)`; `throws(Never)` is equivalent to omission. A union of error enums permits multiple error types.
+A named function without `throws` guarantees no business error. Write `throws(E)` after the parameters and before the result; a Unit-returning function can use `fn run() throws(E)`. Legal error types are defined in §2.2.2. A clause without a type is an error (`E0210`); `throws(Error)` permits every error, and `throws(Never)` is equivalent to omission. A union of error enums permits multiple error types.
 
 <!-- xr-source:example 006-5-declarations-example-006 -->
 ```xray @fragment
 fn add(a: i64, b: i64) -> i64 { /* body omitted */ }
 fn parse(s: string) throws(ParseErr) -> i64 { /* body omitted */ }
 fn load(path: string) throws(IoErr | ParseErr) -> Config { /* body omitted */ }
-fn runAll() throws { /* body omitted */ }
+fn runAll() throws(Error) { /* body omitted */ }
 ```
 <!-- /xr-source -->
 
@@ -3348,7 +3348,7 @@ These examples show signatures with bodies omitted as comments; ordinary definit
 
 Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors (§5.2.8), but propagation sites still require marking. `fn main()` is an ordinary named function and gets no such permission. Expected closure types and local closure inference follow §2.8.1; that inference rule does not apply to ordinary named functions omitting `throws`.
 
-Throwing public standard-library APIs must declare typed `throws(E)`, which may include error-constrained generic parameters; non-throwing APIs need no extra clause. Other code using untyped `throws` receives only a lint. Freestanding and `@strict(alloc)` scopes prohibit erased error types, including `throws` and equivalent `throws(Error)`; constrained generic error clauses remain legal. Panic is not part of `throws`.
+Throwing public standard-library APIs must declare typed `throws(E)`, which may include error-constrained generic parameters; non-throwing APIs need no extra clause. Other code may write `throws(Error)` at a boundary that does not limit its errors. Freestanding and `@strict(alloc)` scopes prohibit the erased error type `throws(Error)`; constrained generic error clauses remain legal. Panic is not part of `throws`.
 
 #### 5.2.2 Default Values and Named Arguments
 
@@ -4905,7 +4905,7 @@ Xray separates two channels:
 | Panic | No handler syntax | Faults such as an out-of-bounds access or division by zero terminate the process at the fault (§8.2.1) |
 
 - An error is an enum value. Propagation preserves its type and payload.
-- **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; bare `throws` means `throws(Error)`. See §2.2 and §5.2 for signatures and callable types.
+- **Signatures determine error types**: omitting `throws` means `Never`, a guarantee of no business errors. `throws(E)` declares the permitted escaping error type; `throws(Error)` permits every error. See §2.2 and §5.2 for signatures and callable types.
 - **Checking is local**: each function is checked using its body and callee signatures, without inspecting callee bodies or whole-program error inference. A named function without a clause never acquires an inferred throwing signature; see §5.2 for closures.
 - Calls, awaits and scope exits propagate business errors by default. The signature must cover any remaining errors. Using `try?`, `try!` or a `try` statement without a business-error source reports `E0336`.
 - **Panic stays outside signatures**: a non-throwing function may still panic; `try?` never absorbs panic.
@@ -9145,6 +9145,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | invalid assignment target or form, or an assignment used as a value |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | expression statement has no effect; its result is discarded (see §1.2.1) |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
+| `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` names no error type; write `throws(Error)` to permit every error (see §5.2.1.1) |
 
 ### 18.2 Compilation and Static Analysis
 
@@ -9179,7 +9180,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 |--|--|--|
 | `E0331` | `XR_ERR_ANALYZE_UNDECLARED_ERROR` | Escaping error is outside the enclosing declared error type |
 | `E0332` | `XR_ERR_ANALYZE_ERROR_OVERRIDE` | Implementation or override error type is not a subset of its required signature |
-| `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | Erased errors in freestanding or @strict(alloc), including bare throws and throws(Error) |
+| `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | The erased error type `throws(Error)` in freestanding or `@strict(alloc)` |
 | `E0334` | `XR_ERR_ANALYZE_CATCH_TYPE_NAME` | Single uppercase-leading catch identifier; suggest catch (e: T) |
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | Imported module contains a standalone expression or control-flow statement; move it to the entry file and retain only declarations and state initialization |
 | `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | A `try?`, `try!` or `try` statement has no business-error source (direct throw, throwing call, await or scope) |

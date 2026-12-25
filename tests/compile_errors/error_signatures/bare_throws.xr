@@ -1,0 +1,4 @@
+// A function that lets errors out says which; `throws(Error)` stands for every error.
+enum Broken { Now }
+fn work() throws { throw Broken.Now }
+try { work() } catch (e) { print("caught") }

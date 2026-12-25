@@ -17,15 +17,17 @@ XR_FUNC bool xr_parse_throws_clause(Parser *parser, XrThrowsClause *clause) {
     Token keyword = parser->current;
     xr_parser_advance(parser);
     if (!xr_parser_healthy(parser)) return false;
-    clause->syntax = XR_THROWS_ERASED;
+    if (!xr_parser_match(parser, TK_LPAREN)) {
+        /* The rest of the declaration still parses, without a clause. */
+        xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_THROWS_TYPE,
+            "`throws` needs an error type, such as `throws(Error)` for every error", NULL);
+        return xr_parser_healthy(parser);
+    }
     clause->line = keyword.line;
     clause->column = keyword.column;
-    if (xr_parser_match(parser, TK_LPAREN)) {
-        clause->syntax = XR_THROWS_TYPED;
-        clause->type = xr_parse_type_annotation(parser);
-        if (!xr_parser_healthy(parser) || !clause->type) return false;
-        xr_parser_consume(parser, TK_RPAREN, "expected ')' after throws type");
-    }
+    clause->type = xr_parse_type_annotation(parser);
+    if (!xr_parser_healthy(parser) || !clause->type) return false;
+    xr_parser_consume(parser, TK_RPAREN, "expected ')' after throws type");
     return xr_parser_healthy(parser);
 }
 
@@ -45,9 +47,8 @@ XR_FUNC AstNode *xr_parse_try_expression(Parser *parser) {
     if (xr_parser_match(parser, TK_QUESTION)) mode = XR_TRY_OPTIONAL;
     else if (xr_parser_match(parser, TK_NOT)) mode = XR_TRY_ASSERT;
     else {
-        const char *message = "expected 'try { ... }', 'try?' or 'try!'";
-        if (parser->error_callback) message = "E0209: expected 'try { ... }', 'try?' or 'try!'";
-        xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_TRY_FORM, message, NULL);
+        xr_parser_error_coded_note(parser, &keyword, XR_ERR_SYN_TRY_FORM,
+            "expected 'try { ... }', 'try?' or 'try!'", NULL);
         return NULL;
     }
     bool outer_optional = parser->optional_try_operand;

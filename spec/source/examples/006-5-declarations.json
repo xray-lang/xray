@@ -42,7 +42,7 @@
   },
   "006-5-declarations-example-006": {
     "fence": "xray @fragment",
-    "code": "fn add(a: i64, b: i64) -> i64 { /* body omitted */ }\nfn parse(s: string) throws(ParseErr) -> i64 { /* body omitted */ }\nfn load(path: string) throws(IoErr | ParseErr) -> Config { /* body omitted */ }\nfn runAll() throws { /* body omitted */ }"
+    "code": "fn add(a: i64, b: i64) -> i64 { /* body omitted */ }\nfn parse(s: string) throws(ParseErr) -> i64 { /* body omitted */ }\nfn load(path: string) throws(IoErr | ParseErr) -> Config { /* body omitted */ }\nfn runAll() throws(Error) { /* body omitted */ }"
   },
   "decl-fn-default": {
     "fence": "xray @id=decl-fn-default",

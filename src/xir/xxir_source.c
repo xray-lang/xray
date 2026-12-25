@@ -944,7 +944,7 @@ static bool source_substitute(SourceContext *ctx, const SourceSubstitution *sub,
     if (node.kind == XR_XIR_TYPE_CALLABLE && !source_substitute(ctx, sub, node.element, depth + 1, &node.element)) return false;
     return source_intern_type(ctx, node, output);
 }
-static bool source_error_clause_type(SourceContext *ctx, SourceNode *node,
+static bool source_error_clause_type(SourceContext *ctx,
     const SourceThrowsClause *clause, XrXirType *output);
 static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type) {
     if (!source_type_ref_form(ctx, ref).nchildren || !source_type_ref_form(ctx, ref).children || source_type_ref_form(ctx, ref).lends)
@@ -968,7 +968,7 @@ static bool source_callable_type(SourceContext *ctx, SourceTypeRef *ref, XrXirTy
     XrXirType result, error;
     const SourceThrowsClause throws = source_type_ref_form(ctx, ref).throws_clause;
     if (!source_type(ctx, source_type_ref_form(ctx, ref).children[count], &result) ||
-        !source_error_clause_type(ctx, NULL, &throws, &error)) return false;
+        !source_error_clause_type(ctx, &throws, &error)) return false;
     --ctx->depth;
     if (!source_signature(ctx, parameters, count, result, error, type)) return false;
     if (!source_type_ref_form(ctx, ref).requires_nosuspend && !source_type_ref_form(ctx, ref).function_rest && !source_type_ref_form(ctx, ref).callable_root) return true;
@@ -3269,7 +3269,7 @@ static bool source_native_declaration(SourceContext *ctx, SourceNode *node, XrXi
     /* A builtin declaration stands for an instruction and names no runtime entry. */
     if ((source_is_exported(ctx, node) && !(decl.native->native & XR_NATIVE_ENTRY_BUILTIN)) ||
         decl.attr_count != 1 || decl.type_param_count ||
-        source_any_default(ctx, decl.params, decl.param_count) || decl.throws_clause.syntax != XR_THROWS_OMITTED ||
+        source_any_default(ctx, decl.params, decl.param_count) || decl.throws_clause.type ||
         decl.is_unsafe || decl.is_nosuspend)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "a @native function is private and has no other attribute, modifier or default value");
@@ -3338,7 +3338,7 @@ static bool declare_function(SourceContext *ctx, SourceNode *node, uint32_t inde
     *function = (XrXirFunction) {decl.name, (uint32_t) source_text_size(ctx, decl.name), body->parameters,
         (uint32_t) decl.param_count, XR_XIR_UNIT, NULL, 0, NULL, 0, NULL, 0, XR_XIR_NEVER,0,NULL,0,NULL};
     if (!source_type(ctx, decl.return_type, &function->result) ||
-        !source_error_clause_type(ctx, node, &decl.throws_clause, &function->error_type)) return false;
+        !source_error_clause_type(ctx, &decl.throws_clause, &function->error_type)) return false;
     if (identity.test_role) {
         const SourceName *failure=source_prelude_name(ctx,XIR_TEST_FAILURE_NAME);
         if (!failure || failure->kind!=SOURCE_NOMINAL || !xr_xir_type_is_enum(&ctx->types,failure->type))
@@ -3391,7 +3391,6 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
         (spec->embedded_source ? !id->source_path : source_text_same(ctx, NULL, spec->source_path, id->source_path));
 }
 #include "xxir_source_imports.inc.c"
-#include "xxir_source_error_syntax.inc.c"
 #include "xxir_source_function_inventory.inc.c"
 #include "xxir_source_library.inc.c"
 #include "xxir_source_outline.inc.c"
@@ -4003,8 +4002,8 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
         if (own.parameter_count == (uint32_t)decl.param_count) known = &own;
     }
     ok = ok && closure_parameters(ctx, node, &scan, parameters, context ? context : known);
-    if (ok && decl.throws_clause.syntax != XR_THROWS_OMITTED)
-        ok = source_error_clause_type(ctx, node, &decl.throws_clause, &ctx->functions[index].error_type);
+    if (ok && decl.throws_clause.type)
+        ok = source_error_clause_type(ctx, &decl.throws_clause, &ctx->functions[index].error_type);
     else if (ok && source_is(node, XR_HIR_NODE_CLOSURE))
         ctx->functions[index].error_type = context ? context->element : known ? known->element : XR_XIR_ERROR;
     if (ok) {

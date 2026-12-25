@@ -495,7 +495,7 @@ static XrHirId build_function(HirBuilder *b, const AstNode *syntax, XrHirDefId d
     XrHirDefId outer_function = b->function, outer_receiver = b->receiver;
     HirLoop *outer_loop = b->loop;
     uint32_t outer_alternatives = b->alternatives, scope = scope_begin(b), mark = children_begin(b);
-    XrHirSignature signature = {.throws_syntax = callable.throws->syntax, .origin_syntax = callable.origin_syntax,
+    XrHirSignature signature = {.origin_syntax = callable.origin_syntax,
         .throws_line = position_span(callable.throws->line, 1).line,
         .throws_column = position_span(callable.throws->column, 1).line,
         .operator_kind = callable.operator_kind, .extern_flags = callable.extern_flags};
