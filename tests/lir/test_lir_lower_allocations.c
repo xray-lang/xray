@@ -273,13 +273,16 @@ static void diagnostic_copy_failure(void) {
     fail_at = SIZE_MAX;
 }
 
-/* A report shows what an error holds, and it cannot show a channel end.
- * The refusal points at the function that throws such an error. */
+/* A report shows what an error holds, and it cannot show a channel end or a
+ * function. The refusal points at the function that throws such an error, or
+ * at the value that holds the function. */
 static void error_field_refusals(void) {
     static const struct { const char *source; uint32_t line, column; } cases[] = {
         {"enum LineError{Bad{out:Sender<i64>}}\n"
          "fn f(n:i64,out:Sender<i64>)throws(LineError)->i64{if(n>0){throw LineError.Bad{out:out}}\nreturn n}\n"
          "const (tx,rx)=Channel<i64>(1)\nprint(try! f(0,tx))\n", 2, 4},
+        {"enum Fault{Held{read:fn(i64)->i64},Closed}\nfn twice(value:i64)throws(Fault)->i64{return value*2}\n"
+         "const kept=twice\ntry{print(kept(2))}catch(fault){print(\"fault\")}\n", 3, 7},
     };
     fail_at = SIZE_MAX;
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {

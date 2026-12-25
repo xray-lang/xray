@@ -784,6 +784,13 @@ static bool lower_build_at(Lower *c, XrLirStatus status, const char *file, unsig
 
 static bool lower_receive_type(Lower *, XrXirType);
 static bool lower_receive_enum_sum(Lower *, XrXirType);
+/* Refuses ERROR as an error type, and tells a field that a report cannot show
+ * from OTHER. */
+static bool lower_error_refused(Lower *c, XrXirType error, const char *other) {
+    uint32_t index = (uint32_t)error - XR_XIR_CONSTRUCTED_TYPE_BASE;
+    bool field = c->error_types && xr_xir_type_node(c->source->types, error) && c->error_types[index] == LOWER_ERROR_FIELD;
+    return lower_unsupported(c, field ? "error enum field of a type that a report cannot show" : other);
+}
 #include "xlir_lower_callable_types.inc.c"
 static XrXirType lower_nested_array_element(const Lower *c, XrXirType type) {
     const XrXirType inner = xr_xir_array_element(c->source->types, type);
@@ -927,8 +934,7 @@ static bool lower_receive_enum_sum(Lower *c, XrXirType type) {
 static bool lower_receive_error_union(Lower *c, XrXirType type, const XrXirTypeNode *node) {
     uint32_t index = (uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE;
     if (!c->error_types || c->error_types[index] != LOWER_ERROR_UNION)
-        return lower_unsupported(c, c->error_types && c->error_types[index] == LOWER_ERROR_FIELD ?
-            "error enum field of a type that a report cannot show" : "error union member other than an error enum");
+        return lower_error_refused(c, type, "error union member other than an error enum");
     if (!c->constructed_types) c->constructed_types = lower_alloc(c, c->source->types->count, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
     if (c->constructed_types[index]) return true;
@@ -2806,13 +2812,10 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
             XrXirType error = f->error_type;
             uint32_t type_id = (uint32_t)error;
             uint32_t ordinal = type_id - XR_XIR_CONSTRUCTED_TYPE_BASE;
-            if (type_id >= XR_XIR_CONSTRUCTED_TYPE_BASE && c->error_types &&
-                ordinal < c->source->types->count && c->error_types[ordinal] == LOWER_ERROR_FIELD)
-                return lower_unsupported(c, "error enum field of a type that a report cannot show");
             if (type_id < XR_XIR_CONSTRUCTED_TYPE_BASE || !c->error_types || ordinal >= c->source->types->count ||
                 (c->error_types[ordinal] != LOWER_ERROR_PLAIN && c->error_types[ordinal] != LOWER_ERROR_UNION &&
                     c->error_types[ordinal] != LOWER_ERROR_STRUCTURED))
-                return lower_unsupported(c, "typed function error boundary");
+                return lower_error_refused(c, error, "typed function error boundary");
             if (!lower_receive_type(c, error)) return false;
         }
         if (!xr_lir_error_carrier(c->module, lower_function_error_type(c, function)))
