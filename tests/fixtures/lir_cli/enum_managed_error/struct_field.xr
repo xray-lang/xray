@@ -1,10 +1,41 @@
+// A field of an error is a struct, an enum with fields, or an Array of them.
 struct Spot {
     line: i64
-    column: i64
+    name: string
 }
-enum SpotError { At { spot: Spot, note: string } }
+enum Cause { Unknown, Read { code: i64, path: string } }
+struct Step {
+    spot: Spot
+    cause: Cause
+}
+enum SpotError {
+    At { spot: Spot, note: string },
+    Through { steps: Array<Step>, last: Cause },
+}
 fn f(n: i64) throws(SpotError) -> i64 {
-    if (n > 0) { throw SpotError.At { spot: Spot{line: 1, column: 2}, note: "x" } }
+    if (n == 1) { throw SpotError.At { spot: Spot{ line: 1, name: "a" }, note: "x" } }
+    if (n == 2) {
+        const read = Cause.Read { code: 7, path: "in" }
+        const first = Step{ spot: Spot{ line: 1, name: "a" }, cause: Cause.Unknown }
+        throw SpotError.Through { steps: [first, Step{ spot: Spot{ line: 2, name: "b" }, cause: read }], last: read }
+    }
     return n
 }
-print(try! f(0))
+fn told(n: i64) {
+    try { print(f(n)) } catch (e) {
+        match (e) {
+            SpotError.At { spot, note } => print(spot.line, spot.name, note),
+            SpotError.Through { steps, last } => {
+                print(len(steps), steps[1].spot.name)
+                match (last) {
+                    Cause.Unknown => print("unknown"),
+                    Cause.Read { code, path } => print(code, path),
+                }
+            }
+        }
+    }
+}
+told(0)
+told(1)
+told(2)
+print(try! f(2))

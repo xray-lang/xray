@@ -6,7 +6,8 @@ static bool source_collection_type_text(SourceContext *ctx,XrValueFormatSink sin
     return source_type_text(ctx,sink,type,depth,false);
 }
 /* qualify prefixes a standard library nominal with its module, as an import
- * spells it: mem.Buffer. Types of the program keep their bare names. */
+ * spells it: mem.Buffer. Types of the program and of the prelude, which needs
+ * no import, keep their bare names. */
 static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType type,uint32_t depth,bool qualify) {
     if(depth>=128 || !source_request_poll(ctx,NULL))return false;
     const char *scalar=source_scalar_type_name(type);
@@ -29,7 +30,9 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
         XrModuleIdentityOriginView origin;
         if(qualify && module.length && module.bytes &&
             xr_module_identity_origin_view((const char *)module.bytes,module.length,&origin) &&
-            origin.kind==XR_MODULE_IDENTITY_STDLIB && (!xr_value_format_write(sink,origin.namespace_id,origin.namespace_length) ||
+            origin.kind==XR_MODULE_IDENTITY_STDLIB &&
+            (origin.namespace_length!=7 || memcmp(origin.namespace_id,"prelude",7)) &&
+            (!xr_value_format_write(sink,origin.namespace_id,origin.namespace_length) ||
             !xr_value_format_text(sink,".")))return false;
         if(!xr_value_format_write(sink,name.bytes,name.length))return false;
         if(!node.nominal.argument_count)return true;

@@ -198,7 +198,7 @@
     "stderr": "[Uncaught Error] E.Bad\n"
   },
   "g11_timeout_missing_try": {
-    "source_error": ":4:10: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Timeout`)"
+    "source_error": ":4:10: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Timeout`)"
   },
   "g11_a07_panic_only_undeclared": {
     "source_error": ":3:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"

@@ -796,40 +796,75 @@ static bool rewrite_name(ErrorRewrite *r) {
     r->next += length; r->remaining -= length;
     return true;
 }
-static bool rewrite_enum_names(ErrorRewrite *r, const XrtValuePlanSpec *child) {
-    uint32_t variants;
-    if (child->field_count || !rewrite_name(r) || !rewrite_copy(r,&variants) || variants != child->sum.variant_count)
-        return false;
-    for (uint32_t v=0; v<variants; ++v) if (!rewrite_name(r)) return false;
-    return true;
-}
-static bool rewrite_error_class(ErrorRewrite *r, const XrtValuePlanSpec *class_plan) {
+/* What a field's type describes holds no type key, so its words stay as they
+ * are. The plan says how far they reach. */
+static bool rewrite_value(ErrorRewrite *r, const XrtValuePlan *plan, int depth);
+static bool rewrite_fields(ErrorRewrite *r, const XrtValuePlan *plan, int depth) {
     XrtValuePlanSpec body;
     uint32_t fields;
-    if (class_plan->class_storage || xrt_value_plan_view(class_plan->element,&body) != XRT_MANAGED_OK ||
-        !rewrite_name(r) || !rewrite_copy(r,&fields) || fields != body.field_count) return false;
-    for (uint32_t f=0; f<fields; ++f) {
-        XrtValuePlanSpec child;
-        if (xrt_value_plan_view(body.fields[f].type,&child) != XRT_MANAGED_OK) return false;
-        if (child.kind != XRT_VALUE_SUM) continue;
-        if (!rewrite_enum_names(r,&child)) return false;
-    }
+    if (xrt_value_plan_view(plan,&body) != XRT_MANAGED_OK || !rewrite_name(r) || !rewrite_copy(r,&fields) ||
+        fields != body.field_count) return false;
+    for (uint32_t f=0; f<fields; ++f)
+        if (!rewrite_value(r,body.fields[f].type,depth+1)) return false;
     return true;
 }
-/* Keep the nominal LIR key for admission and add the physical image row
- * before materializing either product's diagnostic literal. */
-static XrLirValueLayoutStatus rewrite_error_row(const XrLirValueLayouts *set, ErrorRewrite *r) {
-    uint32_t key, size, id;
+static bool rewrite_variants(ErrorRewrite *r, const XrtValuePlanSpec *sum, int depth) {
+    uint32_t kind, variants, fields, seen = 0;
+    if (!rewrite_copy(r,&kind) || (kind != XR_ERROR_METADATA_ENUM && kind != XR_ERROR_METADATA_UNION)) return false;
+    const bool named = kind == XR_ERROR_METADATA_ENUM;
+    if ((named && !rewrite_name(r)) || !rewrite_copy(r,&variants) || variants != sum->sum.variant_count) return false;
+    for (uint32_t v=0; v<variants; ++v) {
+        fields = 1;
+        if (named && (!rewrite_name(r) || !rewrite_copy(r,&fields))) return false;
+        if (fields > sum->field_count - seen) return false;
+        for (uint32_t f=0; f<fields; ++f)
+            if ((named && !rewrite_name(r)) || !rewrite_value(r,sum->fields[seen++].type,named ? depth+1 : depth)) return false;
+    }
+    return seen == sum->field_count;
+}
+static bool rewrite_value(ErrorRewrite *r, const XrtValuePlan *plan, int depth) {
+    XrtValuePlanSpec shape;
+    if (xrt_value_plan_view(plan,&shape) != XRT_MANAGED_OK) return false;
+    if (xrt_value_task_key_leaf(shape.kind) || xrt_value_kind_is_scalar_array(shape.kind) ||
+        xr_value_format_depth_exceeded(depth)) return true;
+    switch (shape.kind) {
+    case XRT_VALUE_ARRAY_INLINE: return rewrite_value(r,shape.element,depth+1);
+    case XRT_VALUE_CLASS: return !shape.class_storage && rewrite_fields(r,shape.element,depth);
+    case XRT_VALUE_RECORD: return rewrite_fields(r,plan,depth);
+    case XRT_VALUE_SUM: return rewrite_variants(r,&shape,depth);
+    default: return false;
+    }
+}
+/* Keep the nominal LIR key for admission and add the size and the row of its
+ * physical image before materializing either product's diagnostic literal. */
+static XrLirValueLayoutStatus rewrite_error_row(const XrLirValueLayouts *set, ErrorRewrite *r,
+    XrtValuePlanSpec *sum) {
+    uint32_t key, id;
     const XrtValuePlan *plan = NULL;
-    if (!rewrite_copy(r, &key) || !rewrite_copy(r, &size)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    if (!rewrite_copy(r, &key)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     if (xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){key, 0, 0}, &plan, &id) != XR_LIR_VALUE_LAYOUT_OK)
         return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
-    return rewrite_word(r, id) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    return xrt_value_plan_view(plan, sum) == XRT_MANAGED_OK && sum->kind == XRT_VALUE_SUM &&
+        sum->size <= UINT32_MAX && rewrite_word(r, (uint32_t)sum->size) && rewrite_word(r, id) ?
+        XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_ARGUMENT;
+}
+/* One field of that sum: its LIR key becomes its image row and its offset. */
+static XrLirValueLayoutStatus rewrite_error_slot(const XrLirValueLayouts *set, ErrorRewrite *r,
+    const XrtValuePlanSpec *sum, size_t slot, const XrtValuePlan **plan) {
+    uint32_t type = 0, element = 0, id = 0;
+    if (slot >= sum->field_count || !rewrite_read(r, &type) || !rewrite_read(r, &element))
+        return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+    if (xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){type, element, 0}, plan, &id) != XR_LIR_VALUE_LAYOUT_OK)
+        return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
+    return *plan == sum->fields[slot].type && rewrite_word(r, id) &&
+        rewrite_word(r, (uint32_t)sum->fields[slot].offset) ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_ARGUMENT;
 }
 /* Malformed input is ARGUMENT, a missing key UNSUPPORTED, a short buffer OVERFLOW. */
 static XrLirValueLayoutStatus rewrite_enum(const XrLirValueLayouts *set, ErrorRewrite *r) {
     uint32_t word = 0, variants = 0, arguments = 0;
-    XrLirValueLayoutStatus row = rewrite_error_row(set, r);
+    size_t slot = 0;
+    XrtValuePlanSpec sum;
+    XrLirValueLayoutStatus row = rewrite_error_row(set, r, &sum);
     if (row != XR_LIR_VALUE_LAYOUT_OK) return row;
     if (!rewrite_copy(r, &word)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     if (!rewrite_copy(r, &variants) || !variants || !rewrite_copy(r, &arguments) ||
@@ -840,17 +875,10 @@ static XrLirValueLayoutStatus rewrite_enum(const XrLirValueLayouts *set, ErrorRe
         uint32_t fields = 0;
         if (!rewrite_name(r) || !rewrite_copy(r, &fields)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         for (uint32_t f = 0; f < fields; ++f) {
-            uint32_t type = 0, element = 0, id = 0;
             const XrtValuePlan *plan = NULL;
-            if (!rewrite_read(r, &type) || !rewrite_read(r, &element)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-            if (xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){type, element, 0}, &plan, &id) !=
-                XR_LIR_VALUE_LAYOUT_OK) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
-            if (!rewrite_word(r, id) || !rewrite_copy(r, &word) || !rewrite_name(r)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-            XrtValuePlanSpec field;
-            if (xrt_value_plan_view(plan,&field) != XRT_MANAGED_OK ||
-                (field.kind == XRT_VALUE_CLASS && !rewrite_error_class(r,&field)) ||
-                (field.kind == XRT_VALUE_SUM && !rewrite_enum_names(r,&field)))
-                return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+            row = rewrite_error_slot(set, r, &sum, slot++, &plan);
+            if (row != XR_LIR_VALUE_LAYOUT_OK) return row;
+            if (!rewrite_name(r) || !rewrite_value(r, plan, 1)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
         }
     }
     return rewrite_copy(r, &word) && word <= 1 ? XR_LIR_VALUE_LAYOUT_OK : XR_LIR_VALUE_LAYOUT_ARGUMENT;
@@ -866,18 +894,16 @@ static XrLirValueLayoutStatus rewrite_record(const XrLirValueLayouts *set, Error
         !rewrite_word(r, version) || !rewrite_word(r, XR_ERROR_METADATA_IMAGE_IDS) || !rewrite_word(r, kind))
         return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     if (kind == XR_ERROR_METADATA_ENUM) return rewrite_enum(set, r);
-    XrLirValueLayoutStatus row = rewrite_error_row(set, r);
+    XrtValuePlanSpec sum;
+    XrLirValueLayoutStatus row = rewrite_error_row(set, r, &sum);
     if (row != XR_LIR_VALUE_LAYOUT_OK) return row;
     uint32_t word = 0, members = 0;
     if (!rewrite_copy(r, &word)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     if (!rewrite_copy(r, &members) || members < 2) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
     for (uint32_t n = 0; n < members; ++n) {
-        uint32_t type = 0, element = 0, id = 0;
         const XrtValuePlan *plan = NULL;
-        if (!rewrite_read(r, &type) || !rewrite_read(r, &element)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-        if (xr_lir_value_layouts_lookup(set, (XrLirValueLayoutKey){type, element, 0}, &plan, &id) !=
-            XR_LIR_VALUE_LAYOUT_OK) return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
-        if (!rewrite_word(r, id) || !rewrite_copy(r, &word)) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
+        row = rewrite_error_slot(set, r, &sum, n, &plan);
+        if (row != XR_LIR_VALUE_LAYOUT_OK) return row;
     }
     for (uint32_t n = 0; n < members; ++n) {
         XrLirValueLayoutStatus status = rewrite_record(set, r, true);

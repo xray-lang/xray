@@ -1,0 +1,4 @@
+--> 16:16 E0358
+a Task result must be Sendable: in field `value` of `Opt<Counter>`, class `Counter` does not implement Sendable
+--> 18:16 E0358
+a Task result must be Sendable: in field `value` of `Opt<Array<Box<Counter>>>`, in field `value` of `Box<Counter>`, class `Counter` does not implement Sendable

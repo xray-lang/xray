@@ -1,0 +1,9 @@
+none
+task none
+waited
+1 one
+2 two 1
+task 2
+waited
+either none
+either 0

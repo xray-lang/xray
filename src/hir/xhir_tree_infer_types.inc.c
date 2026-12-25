@@ -48,6 +48,29 @@ static XrHirTypeId substitute_with(HirTyper *t, XrHirTypeId type, const HirBinde
     return xr_hir_pool_substitute(t->tree, type, binder->with, binder->count);
 }
 
+/* Several errors side by side are one error where a parameter stands for an
+ * error, and a value of one of several types everywhere else. */
+static XrHirTypeId as_error(HirTyper *t, XrHirTypeId type) {
+    const XrXirTypeNode *node = xr_hir_pool_node(t->tree, type);
+    XrXirType members[HIR_BINDER_LIMIT] = {0};
+    if (!node || node->kind != XR_XIR_TYPE_DATA_UNION || node->parameter_count > HIR_BINDER_LIMIT)
+        return type;
+    uint32_t count = node->parameter_count;
+    for (uint32_t i = 0; i < count; ++i)
+        members[i] = node->parameters[i].type;
+    return xr_hir_pool_union(t->tree, XR_XIR_TYPE_UNION, members, count);
+}
+
+static XrHirTypeId argument_of(HirTyper *t, XrHirDefId owner, uint32_t parameter, XrHirTypeId type) {
+    if (!xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_DATA_UNION))
+        return type;
+    XrHirSyntaxId bounds = def_at(t, signature_of(t, owner)->first_type_parameter + parameter)->type;
+    for (uint32_t i = 0; bounds && i < syntax_at(t, bounds)->count; ++i)
+        if (names(t, syntax_at(t, HIR_ROWS(LINKS, uint32_t)[syntax_at(t, bounds)->first + i])->name, "Error"))
+            return as_error(t, type);
+    return type;
+}
+
 /* ---- Nominal types ---- */
 
 static XrHirTypeId nominal_type(HirTyper *t, XrHirDefId definition, const XrHirTypeId *arguments, uint32_t count) {
@@ -58,10 +81,10 @@ static XrHirTypeId nominal_type(HirTyper *t, XrHirDefId definition, const XrHirT
     XrXirType types[HIR_BINDER_LIMIT] = {0};
     HirBinder binder = {.count = count};
     for (uint32_t i = 0; i < count; ++i) {
-        if (!arguments[i])
+        binder.with[i] = argument_of(t, definition, i, arguments[i]);
+        if (!binder.with[i])
             return 0;
-        types[i] = xr_hir_type_of(arguments[i]);
-        binder.with[i] = arguments[i];
+        types[i] = xr_hir_type_of(binder.with[i]);
     }
     if (count)
         binds_coded(t, definition, &binder);
@@ -195,7 +218,7 @@ static XrHirTypeId builtin_type(HirTyper *t, const XrHirDefinition *definition, 
         XrHirTypeId second = kind == XR_XIR_TYPE_TASK || kind == XR_XIR_TYPE_ITERATOR ?
             scalar(XR_XIR_NEVER) : scalar(XR_XIR_UNIT);
         if (count == 2)
-            second = arguments[1];
+            second = kind == XR_XIR_TYPE_MAP ? arguments[1] : as_error(t, arguments[1]);
         return arguments[0] && second ? xr_hir_pool_add(t->tree, (XrXirTypeNode){.kind = generic_types[i].kind,
             .element = xr_hir_type_of(arguments[0]), .result = xr_hir_type_of(second),
             .flags = generic_types[i].flags}) : 0;

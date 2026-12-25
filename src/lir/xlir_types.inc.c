@@ -581,7 +581,7 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
         XrLirRecordIdentity declared = {0};
         return !error.array_element && error.type < XR_LIR_TYPE_COUNT + earlier &&
             (error.type == XR_LIR_UNIT || error.type == XR_LIR_ERASED_ERROR || xr_lir_error_union(m, error.type) ||
-                (xr_lir_error_sum_identity(m, error.type, &declared) && !declared.flags && !declared.argument_count)) &&
+                (xr_lir_error_sum_identity(m, error.type, &declared) && !declared.flags)) &&
             variants[XR_XIR_TASK_RESULT_SUCCESS].field_count == first &&
             (unit ? !success.array_element : fields[0].type == success.type && fields[0].array_element == success.array_element) &&
             variants[XR_XIR_TASK_RESULT_ERROR].field_count == 1 && fields[first].type == XR_LIR_ERASED_ERROR &&
@@ -597,7 +597,7 @@ static bool lir_sum_names_valid(const XrLirModule *m, XrLirTypeView shape, const
     if (nominal) {
         XrLirRecordIdentity key = *identity;
         key.flags = 0;
-        if (key.native_id || key.argument_count ||
+        if (key.native_id || (key.argument_count && identity->flags) ||
             (identity->flags && !payloadless && identity->flags != LIR_SUM_RECURSIVE_ARRAY) ||
             !lir_record_identity_valid(m, &key, earlier)) return false;
     } else if (identity && identity->flags) return false;
@@ -947,8 +947,7 @@ XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *m, XrLirT
 XR_FUNC XrLirStatus xr_lir_error_sum_type(XrLirModule *m, const XrLirRecordIdentity *identity,
     const XrLirRecordField *fields, uint32_t field_count, const XrLirSumVariant *variants,
     uint32_t variant_count, XrLirType *output) {
-    if (!identity || !identity->name || identity->argument_count || identity->flags)
-        return lir_fail(m,XR_LIR_INVALID_ARGUMENT);
+    if (!identity || !identity->name || identity->flags) return lir_fail(m,XR_LIR_INVALID_ARGUMENT);
     return lir_sum_type(m,identity,fields,field_count,variants,variant_count,output);
 }
 /* Materialize the one legal backedge while publishing the complete nominal

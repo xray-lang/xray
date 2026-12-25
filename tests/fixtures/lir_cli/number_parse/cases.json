@@ -10,6 +10,6 @@
     "stderr": ""
   },
   "reject_unhandled": {
-    "source_error": ":1:37: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.NumberParseError`)"
+    "source_error": ":1:37: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `NumberParseError`)"
   }
 }

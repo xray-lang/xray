@@ -1,0 +1,42 @@
+// An error can be a generic enum whose fields hold other errors, and it crosses
+// tasks like every other error. Its argument can stand for any of several errors.
+enum A { One, Two { n: i64 } }
+enum B { Late }
+struct Row<E: Error> {
+    n: i64
+    error: E
+}
+enum Many<E: Error> { None, Failed { errors: Array<Row<E>> } }
+
+fn plain(n: i64) throws(Many<A>) {
+    if (n == 0) { throw Many<A>.None }
+    throw Many<A>.Failed { errors: [Row<A>{ n: n, error: A.One }, Row<A>{ n: n + 1, error: A.Two { n: n } }] }
+}
+fn either(n: i64) throws(Many<A | B>) {
+    if (n == 1) { throw Many<A | B>.None }
+    if (n == 2) { throw Many<A | B>.Failed { errors: [] } }
+}
+fn show(row: Row<A>) {
+    match (row.error) { A.One => print(row.n, "one"), A.Two { n } => print(row.n, "two", n) }
+}
+fn run() {
+    for (n in 0..2) {
+        try { plain(n) } catch (e) {
+            match (e) {
+                Many.None => print("none"),
+                Many.Failed { errors } => { for (row in errors) { show(row) } },
+            }
+        }
+        try { scope { go plain(n) } } catch (e) {
+            match (e) { Many.None => print("task none"), Many.Failed { errors } => print("task", len(errors)) }
+        }
+        var t = go plain(n)
+        try { await t } catch (e) { print("waited") }
+    }
+    for (n in 1..4) {
+        try { either(n) } catch (e) {
+            match (e) { Many.None => print("either none"), Many.Failed { errors } => print("either", len(errors)) }
+        }
+    }
+}
+run()

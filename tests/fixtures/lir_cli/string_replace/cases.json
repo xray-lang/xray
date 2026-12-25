@@ -18,6 +18,6 @@
     "stderr": "[Uncaught Panic] E0446: try! failed: StringPatternError.EmptyPattern\n"
   },
   "reject_unhandled": {
-    "source_error": ":1:48: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.StringPatternError`)"
+    "source_error": ":1:48: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `StringPatternError`)"
   }
 }

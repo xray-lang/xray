@@ -1,6 +1,15 @@
-enum ListError { Many { items: Array<string> } }
+enum ListError { Many { items: Array<string>, seen: Array<i64> } }
 fn f(n: i64) throws(ListError) -> i64 {
-    if (n > 0) { throw ListError.Many { items: ["a"] } }
+    if (n > 0) { throw ListError.Many { items: ["a", "b"], seen: [n, n + 1] } }
     return n
 }
+fn caught() {
+    try { print(f(1)) } catch (e) {
+        match (e) {
+            ListError.Many { items, seen } => print(items[1], seen),
+        }
+    }
+}
+caught()
 print(try! f(0))
+print(try! f(2))

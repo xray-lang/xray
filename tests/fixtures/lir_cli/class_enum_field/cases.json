@@ -40,7 +40,7 @@
     "stderr": ""
   },
   "wrong_nominal": {
-    "source_error": ":8:25: error: E0352: this value has another type than this place needs: `Other` instead of `prelude.NumberParseError`"
+    "source_error": ":8:25: error: E0352: this value has another type than this place needs: `Other` instead of `NumberParseError`"
   },
   "optional_payload": {
     "exit": 0,
