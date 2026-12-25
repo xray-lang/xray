@@ -74,6 +74,39 @@ static void callable_error_types(const XrXirCompileContext *work) {
     CHECK(xr_xir_compile_type_descriptors_verify(work,&types)==XR_XIR_BAD_TYPE);
 }
 
+/* A place that names a union takes a function with some of its errors, in the
+ * definition and for the types that an instance has. */
+static void callable_error_union_bounds(const XrXirCompileContext *work) {
+    const XrXirType first=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE,second=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+1),
+        third=(XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+2);
+    XrXirCallableParameter pair[2]={{first,0,0},{second,0,0}},all[3]={{first,0,0},{second,0,0},{third,0,0}};
+    const XrXirType two=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE,three=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1);
+    XrXirTypeNode nodes[6]={
+        {.kind=XR_XIR_TYPE_UNION,.parameters=pair,.parameter_count=2,.parameter_span=2},
+        {.kind=XR_XIR_TYPE_UNION,.parameters=all,.parameter_count=3,.parameter_span=3},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=first,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=1},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=third,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=3},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=two,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=2},
+        {.kind=XR_XIR_TYPE_CALLABLE,.element=three,.result=XR_XIR_I64,.flags=XR_XIR_CALLABLE_ROOT_NONE,.parameter_span=3}};
+    XrXirTypes types={nodes,6,NULL,NULL};
+    const XrXirType one=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+2),other=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+3),
+        some=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+4),every=(XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+5);
+    CHECK(xr_xir_compile_type_descriptors_verify(work,&types)==XR_XIR_OK);
+    XrXirConstraint bounds[3]={{.markers=XR_XIR_CONSTRAINT_ERROR},{.markers=XR_XIR_CONSTRAINT_ERROR},
+        {.markers=XR_XIR_CONSTRAINT_ERROR}};
+    const XrXirGeneric generic={.constraints=bounds,.parameter_count=3};
+    const XrXirFunction function={0};
+    const XrXirModule module={.functions=&function,.function_count=1,.types=&types,.generics=&generic};
+    const struct { XrXirType declared,actual;XrXirStatus status; } cases[]={
+        {some,one,XR_XIR_OK},{every,one,XR_XIR_OK},{every,some,XR_XIR_OK},{some,some,XR_XIR_OK},
+        {one,some,XR_XIR_BAD_TYPE},{some,every,XR_XIR_BAD_TYPE},{some,other,XR_XIR_BAD_TYPE}};
+    for (size_t i=0;i<sizeof(cases)/sizeof(cases[0]);++i) {
+        const XirEffectCallableBound bound={&types,&types,NULL,0,cases[i].declared,cases[i].actual};
+        CHECK(xir_effect_callable_bound_matches_definition(work,&module,0,&bound)==cases[i].status);
+        CHECK(xr_xir_compile_callable_weakening(work,&types,cases[i].actual,cases[i].declared)==cases[i].status);
+    }
+}
+
 static void callable_error_interface(const XrXirCompileContext *work) {
     XrXirType receiver=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE,argument=XR_XIR_ERROR;
     XrXirTypeNode nodes[2]={
@@ -445,6 +478,7 @@ static void check_callable_errors(const XrXirCompileContext *work) {
     callable_error_old_packet(work,callable_old35_library,sizeof(callable_old35_library),callable_old35_library_sha256);
     callable_error_old_packet(work,callable_old35_program,sizeof(callable_old35_program),callable_old35_program_sha256);
     callable_error_types(work);
+    callable_error_union_bounds(work);
     callable_error_interface(work);
     callable_error_program(work,XR_XIR_NEVER);
     callable_error_program(work,XR_XIR_ERROR);

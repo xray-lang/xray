@@ -321,7 +321,8 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
             .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},reference,NULL);
     }
     SourceExpression argument=source_call_argument_expression(ctx,call,a);
-    bool escaping = plan->family==SOURCE_CALL_FUNCTION &&
+    bool escaping = plan->family==SOURCE_CALL_REQUIREMENT ? plan->requirement_parameters[parameter].escaping!=0 :
+        (plan->family==SOURCE_CALL_FUNCTION || plan->family==SOURCE_CALL_CONSTRUCTOR) &&
         xr_xir_function_parameter_escaping(&ctx->functions[plan->declaration.function],parameter);
     SourceExpectedType expected={false,XR_XIR_UNIT, false};
     if (source_call_known(ctx,solution,formal)) {
@@ -344,8 +345,10 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     }
     SourceValue *value=&plan->values[a+plan->value_offset];
     const SourceExpression *previous_argument = ctx->effect_argument;
-    /* Escaping parameters receive their fixed bound before shared checking. */
-    bool callback_context=plan->family!=SOURCE_CALL_INDIRECT;
+    /* Escaping parameters receive their fixed bound before shared checking.
+     * So do those of a native member, which keeps the function in a container
+     * or hands it to a task. */
+    bool callback_context=plan->family!=SOURCE_CALL_INDIRECT && plan->family!=SOURCE_CALL_NATIVE;
     if(plan->family==SOURCE_CALL_INDIRECT) {
         const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,plan->declaration.callable);
         if(!signature || parameter>=signature->parameter_count || !signature->parameters)

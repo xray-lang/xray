@@ -434,7 +434,6 @@ static inline bool xr_lir_enum_field(const XrLirModule *m, XrLirType type) {
     return data && data->shape.kind == XR_LIR_TYPE_SUM && !xr_lir_json_scalar_type(m, type);
 }
 XR_FUNC bool xr_lir_internal_map_literals_valid(const XrLirModule *);
-XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *, const XrLirCallableType *);
 XR_FUNC bool xr_lir_internal_closure_target_valid(const XrLirModule *, const XrLirFunctionData *);
 XR_FUNC bool xr_lir_internal_callable_parameters_valid(const XrLirModule *, const XrLirType *, uint32_t,
     const XrLirFunctionCallableParameter *, uint32_t, bool);

@@ -48,6 +48,14 @@ static LirCStepResult c_callable_step_result(const LirC *c, XrLirType type, XrLi
     if (type == XR_LIR_UNIT || xr_lir_word_scalar(type)) return LIR_C_STEP_WORD;
     return c_step_owner_kind(c, type, element) && !c_step_unnamed_array(type, element) ? LIR_C_STEP_OWNER : LIR_C_STEP_PLACED;
 }
+/* A word and a result slot have no room for an error, so the step of a
+ * function value that can throw uses the storage for either outcome. */
+static LirCStepResult c_callable_step_transfer(const LirC *c, bool throws, XrLirType type, XrLirType element) {
+    return throws ? LIR_C_STEP_PLACED : c_callable_step_result(c, type, element);
+}
+static LirCStepResult c_callable_step_signature(const LirC *c, const XrLirCallableType *signature) {
+    return c_callable_step_transfer(c, signature->throws, signature->result, signature->result_element);
+}
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;
 }
@@ -84,8 +92,7 @@ static const char *c_callable_parameter_type(LirC *c, XrLirCallableParameter par
     return NULL;
 }
 static bool c_callable_signature_admit(LirC *c, XrLirCallableType signature) {
-    if (signature.throws && (!xr_lir_internal_throwing_callable_abi(c->request->module, &signature) ||
-        !c_type(c, signature.error_type))) {
+    if (signature.throws && !c_type(c, signature.error_type)) {
         c_error(c, XR_LIR_C_UNSUPPORTED, "throwing callable requires an exact native error landing");
         return false;
     }
@@ -247,7 +254,7 @@ static void c_callable_types(LirC *c) {
             steps = true;
             XrLirCallableType signature;
             c_callable_type(c, XR_LIR_TYPE_COUNT + t, &signature);
-            const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+            const LirCStepResult result = c_callable_step_signature(c, &signature);
             c_format(c, "    %s (*k%" PRIu32 ")(uintptr_t", result == LIR_C_STEP_WORD ? "XrlStepValue" : "XrtTaskStep",
                 XR_LIR_TYPE_COUNT + t);
             c_callable_parameters(c, signature, false);
@@ -486,7 +493,7 @@ static void c_callable_entries(LirC *c) {
         }
         if (c_task_step(c, function.id)) {
             const XrLirFunctionData *f=&c->request->module->functions[function.id - 1];
-            const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+            const LirCStepResult result = c_callable_step_signature(c, &signature);
             if (result != LIR_C_STEP_WORD) {
                 c_callable_result_step_thunk(c, function, target, closure, signature, result == LIR_C_STEP_PLACED);
             } else {
@@ -535,7 +542,7 @@ static void c_callable_entries(LirC *c) {
         c_text(c, void_result ? ");\n    return;\n}\n" : ");\n}\n");
         /* Only a scalar is worth a second entry. A caller that expects any
          * other result looks for the synchronous entry first. */
-        if (c_callable_step_result(c, signature.result, signature.result_element) != LIR_C_STEP_WORD) step_type = 0;
+        if (c_callable_step_signature(c, &signature) != LIR_C_STEP_WORD) step_type = 0;
         if (step_type) {
             c_format(c, "static XrlStepValue xrl_step_thunk_%" PRIu32 "(uintptr_t context", function.id);
             c_callable_parameters(c, signature, true); c_text(c, ", XrlColdStep *cold) {\n    (void)cold;\n    ");
@@ -597,7 +604,7 @@ static void c_callable_invocation(LirC *c, const XrLirInstructionView *v, uint32
     if (xr_lir_callable_invocation_source(&signature))
         c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     if (!step) return;
-    const LirCStepResult result = c_callable_step_result(c, signature.result, signature.result_element);
+    const LirCStepResult result = c_callable_step_signature(c, &signature);
     if (result != LIR_C_STEP_OWNER)
         c_text(c, result == LIR_C_STEP_PLACED ? ", &xrl_immediate, &xrl_pending" : ", &cold");
 }
@@ -611,6 +618,14 @@ static void c_callable_direct_call(LirC *c, const XrLirInstructionView *v, uint3
     if (c->runtime && !c_failure_status(c) && c_call_may_cancel(c, v)) c_status_leave(c, "    ");
 }
 static void c_state_uninitialized(LirC *, uint32_t);
+/* The error that the call on the second edge delivers. */
+static XrLirType c_invoked_error(LirC *c, const XrLirInstructionView *v) {
+    XrLirCallableType signature;
+    if (v->op != XR_LIR_INVOKE_INDIRECT) return c->request->module->functions[v->callee - 1].error;
+    XR_CHECK(c_callable_type(c, c_value_type(c, v->operands[0]), &signature) && signature.throws,
+        "verified indirect Invoke has its exact throwing signature");
+    return signature.error_type;
+}
 static void c_callable_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     if (v->result && c_field_take(c, v->result)) return;
     if (c_i64_ref_point(c,v)) {

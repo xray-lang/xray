@@ -1,0 +1,261 @@
+/*
+ * xray - Lightweight typed scripting with native concurrency
+ * https://www.xray-lang.org
+ * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
+ * Licensed under the MIT License
+ *
+ * xlir_lower_error_adapters.inc.c - Functions that stand for ones with more errors
+ *
+ * KEY CONCEPT:
+ *   A call through a function value receives the error that the type of the
+ *   value names, and nothing at the call knows what the callee throws. Where a
+ *   function that throws less, or nothing, becomes such a value, a helper with
+ *   the errors of the type calls it and carries its error on as the larger one.
+ *   A named function keeps its captures, and the helper takes the same ones. A
+ *   function value becomes the one capture of the helper.
+ *   Checked XIR converts a function value with an operation, except where a call
+ *   takes it as an argument. The copy that the call receives stands there for
+ *   the conversion.
+ */
+
+typedef struct LowerErrorAdapter {
+    XrLirType from, to;       /* FROM is absent for a named function. */
+    uint32_t callee;
+    XrLirFunction function;
+} LowerErrorAdapter;
+
+static bool lower_errors_differ(const Lower *c, XrXirType named, XrXirType type) {
+    XrXirType error = xr_xir_callable_error(c->source->types, type);
+    return lower_empty_error(named) ? !lower_empty_error(error) : named != error;
+}
+/* The type of the function value that OP makes: that of the argument that it
+ * is, or its own. */
+static XrXirType lower_made_callable(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    const XrXirType *bounds = c->argument_bounds ? c->argument_bounds[f - c->source->functions] : NULL;
+    return bounds && bounds[op - f->instructions] != XR_XIR_UNIT ? bounds[op - f->instructions] : op->type;
+}
+/* Whether OP makes a function value of a type with errors other than those of
+ * what it names. */
+static bool lower_adapts_error(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    if (op->op == XR_XIR_FUNCTION_REF)
+        return lower_errors_differ(c, c->source->functions[op->immediate].error_type, lower_made_callable(c, f, op));
+    return (op->op == XR_XIR_FUNCTION_WEAKEN || op->op == XR_XIR_COPY) &&
+        xr_xir_callable_signature(c->source->types, op->type) &&
+        lower_errors_differ(c, xr_xir_callable_error(c->source->types, xr_xir_operand_type(f, op->args[0])),
+            lower_made_callable(c, f, op));
+}
+
+/* The types of the parameters that receive the operands of a call. */
+static XrXirType lower_argument_formal(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call, uint32_t a) {
+    if (call->op == XR_XIR_CALL_INDIRECT || call->op == XR_XIR_INVOKE_INDIRECT) {
+        const XrXirTypeNode *signature = xr_xir_callable_signature(c->source->types,
+            xr_xir_operand_type(f, (uint32_t)call->immediate));
+        return signature && a < signature->parameter_count ? signature->parameters[a].type : XR_XIR_UNIT;
+    }
+    const uint32_t group = xr_xir_op_is_scoped_spawn(call->op);
+    if ((call->op != XR_XIR_CALL && call->op != XR_XIR_INVOKE && call->op != XR_XIR_GENERATOR_NEW &&
+            !xr_xir_op_is_spawn(call->op)) || a < group) return XR_XIR_UNIT;
+    const XrXirFunction *callee = &c->source->functions[call->immediate];
+    return a - group < callee->parameter_count ? callee->parameters[a - group] : XR_XIR_UNIT;
+}
+
+/* Finds the arguments of F that a call takes as a function with more errors. */
+static bool lower_argument_bounds(Lower *c, const XrXirFunction *f) {
+    if (c->argument_bounds && c->argument_bounds[c->function]) return true;
+    for (uint32_t i = 0; i < f->instruction_count; ++i) {
+        const XrXirInstruction *call = &f->instructions[i];
+        if (!xr_xir_op_uses_operand_table(call->op) || call->op == XR_XIR_PHI) continue;
+        for (uint32_t a = 0; a < call->args[1]; ++a) {
+            const uint32_t value = f->operands[call->args[0] + a];
+            const XrXirType actual = xr_xir_operand_type(f, value), formal = lower_argument_formal(c, f, call, a);
+            if (!xr_xir_callable_signature(c->source->types, actual) || !xr_xir_callable_signature(c->source->types, formal) ||
+                !lower_errors_differ(c, xr_xir_callable_error(c->source->types, actual), formal)) continue;
+            const XrXirInstruction *made = lower_place_definition(f, value);
+            c->instruction = i;
+            if (!made || (made->op != XR_XIR_COPY && made->op != XR_XIR_FUNCTION_REF && made->op != XR_XIR_FUNCTION_WEAKEN))
+                return lower_unsupported(c, "function reference signature conversion");
+            if (!c->argument_bounds)
+                c->argument_bounds = lower_alloc(c, c->source->function_count, sizeof(*c->argument_bounds));
+            if (c->argument_bounds && !c->argument_bounds[c->function])
+                c->argument_bounds[c->function] = lower_alloc(c, f->instruction_count, sizeof(**c->argument_bounds));
+            if (!c->argument_bounds || !c->argument_bounds[c->function]) return false;
+            XrXirType *bound = &c->argument_bounds[c->function][made - f->instructions];
+            if (*bound != XR_XIR_UNIT && *bound != formal)
+                return lower_unsupported(c, "function reference signature conversion");
+            *bound = formal;
+        }
+    }
+    return true;
+}
+
+/* The parameters of an adapter are its captures, those of its signature and,
+ * for a named function that needs it, the module state. */
+typedef struct LowerAdapterShape {
+    XrLirType *types, *elements; /* Of an Array parameter, its element. */
+    uint32_t *consumed;
+    XrLirFunctionCallableParameter *contracts;
+    uint32_t count, captures, consumed_count, contract_count;
+} LowerAdapterShape;
+
+static bool lower_adapter_shape(Lower *c, uint32_t captures, uint32_t hidden, const XrLirCallableType *signature,
+    LowerAdapterShape *shape) {
+    if (signature->parameter_count > UINT32_MAX - 1 - captures) return lower_unsupported(c, "function parameter count");
+    shape->captures = captures;
+    shape->count = captures + signature->parameter_count + hidden;
+    shape->types = lower_alloc(c, shape->count, sizeof(*shape->types));
+    shape->elements = lower_alloc(c, shape->count, sizeof(*shape->elements));
+    shape->consumed = lower_alloc(c, shape->count, sizeof(*shape->consumed));
+    shape->contracts = lower_alloc(c, shape->count, sizeof(*shape->contracts));
+    if (shape->count && (!shape->types || !shape->elements || !shape->consumed || !shape->contracts)) return false;
+    for (uint32_t p = 0; p < signature->parameter_count; ++p) {
+        const XrLirCallableParameter *formal = &signature->parameters[p];
+        XrLirCallableType callable;
+        shape->types[captures + p] = formal->type;
+        shape->elements[captures + p] = formal->array_element;
+        if (formal->mode == XR_PARAM_MOVE) shape->consumed[shape->consumed_count++] = captures + p;
+        if (formal->type >= XR_LIR_TYPE_COUNT &&
+            xr_lir_callable_type_view(c->module, formal->type, &callable) == XR_LIR_OK)
+            shape->contracts[shape->contract_count++] = (XrLirFunctionCallableParameter){captures + p, *formal};
+    }
+    if (hidden) shape->types[shape->count - 1] = XR_LIR_STATE;
+    return true;
+}
+
+/* The body hands its parameters to CALL and leaves with the outcome. */
+static bool lower_adapter_body(Lower *c, const LowerAdapterShape *shape, const XrLirFunctionSpec *spec,
+    XrLirInstruction *call, XrLirType thrown, XrLirType array_result, XrLirFunction function) {
+    XrLirBlock block = {0};
+    XrLirValue *arguments = lower_alloc(c, shape->count, sizeof(*arguments));
+    bool good = (arguments || !shape->count) && lower_build(c, xr_lir_define_function(c->module, function)) &&
+        lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) &&
+        lower_build(c, xr_lir_set_entry(c->module, function, block));
+    for (uint32_t p = 0; good && p < shape->count; ++p) {
+        XrLirArrayShape element = {shape->elements[p]};
+        good = lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p])) &&
+            (!element.element || lower_build(c, xr_lir_set_array_shape(c->module, arguments[p], &element)));
+    }
+    for (uint32_t k = 0; good && k < shape->consumed_count; ++k) {
+        XrLirValue formal = arguments[shape->consumed[k]];
+        XrLirInstruction adopt = {.op=XR_LIR_PARAMETER_ADOPT,.type=shape->types[shape->consumed[k]],.operands=&formal,
+            .operand_count=1,.source=call->source};
+        good = lower_build(c, xr_lir_emit_value(c->module, block, &adopt, &arguments[shape->consumed[k]]));
+    }
+    call->operands = arguments;
+    call->operand_count = shape->count;
+    const LowerDispatchArm arm = {.arguments=arguments,.result=spec->result,.error=spec->error,
+        .array_result={array_result},.parameters=shape->count,.source=call->source};
+    good = good && lower_class_dispatch_leave(c, block, &arm, call, thrown, spec->may_suspend, 0);
+    xr_free(arguments);
+    return good;
+}
+
+/* CALLEE is a named function, or the adapter takes a value of the type FROM. */
+static bool lower_adapter_define(Lower *c, uint32_t callee, XrLirType from, XrLirType to, XrLirFunction *output) {
+    XrLirCallableType signature = {0}, source = {0};
+    const bool named = !from;
+    if (!lower_build(c, xr_lir_callable_type_view(c->module, to, &signature)) ||
+        (!named && !lower_build(c, xr_lir_callable_type_view(c->module, from, &source)))) return false;
+    if (!signature.throws) return lower_unsupported(c, "function reference signature conversion");
+    LowerAdapterShape shape = {0};
+    const uint32_t hidden = named ? lower_hidden_state(c, callee) : 0;
+    const uint32_t captures = named ? lower_capture_prefix(c, callee) : 1;
+    bool good = lower_adapter_shape(c, captures, hidden, &signature, &shape);
+    char name[64];
+    int length = snprintf(name, sizeof(name), "error_adapter_%u_%u", c->function, c->instruction);
+    XrLirFunctionSpec spec = {.name=name,.name_length=(size_t)length,.parameter_count=shape.count,
+        .result=signature.result,.error=signature.error_type,.kind=XR_LIR_FUNCTION_DEFINITION};
+    XrLirInstruction call = {.op=named ? XR_LIR_CALL : XR_LIR_CALL_INDIRECT,.type=signature.result,.source=lower_source(c)};
+    XrLirType thrown = source.error_type;
+    if (good && named) {
+        call.callee = c->functions[callee];
+        const XrLirFunctionData *target = &c->module->functions[call.callee.id - 1];
+        thrown = target->error;
+        lower_merge_control(c, callee, &spec);
+        good = target->parameter_count == shape.count && target->consumed_parameter_count == shape.consumed_count;
+        for (uint32_t k = 0; good && k < shape.consumed_count; ++k)
+            good = target->consumed_parameters[k] == shape.consumed[k];
+        if (!good) lower_unsupported(c, "function value that owns an argument across a wait");
+        for (uint32_t p = 0; good && p < captures; ++p) {
+            shape.types[p] = target->parameter_types[p];
+            shape.elements[p] = target->values[p].array_element;
+        }
+    } else if (good) {
+        shape.types[0] = from;
+        spec.may_suspend = !(source.flags & XR_LIR_CALLABLE_NO_SUSPEND);
+    }
+    /* The call takes nothing from the environment that it runs in. */
+    uint32_t contracts = 0;
+    XrLirFunctionCallableParameter *rows = good ? lower_alloc(c, shape.count, sizeof(*rows)) : NULL;
+    good = good && (rows || !shape.count);
+    for (uint32_t p = 0; good && p < captures; ++p) {
+        XrLirCallableType callable;
+        if (shape.types[p] >= XR_LIR_TYPE_COUNT &&
+            xr_lir_callable_type_view(c->module, shape.types[p], &callable) == XR_LIR_OK)
+            rows[contracts++] = (XrLirFunctionCallableParameter){.parameter=p,
+                .contract={.type=shape.types[p],.mode=XR_PARAM_READ}};
+    }
+    if (good && shape.contract_count)
+        memcpy(rows + contracts, shape.contracts, shape.contract_count * sizeof(*rows));
+    spec.parameters = shape.types;
+    spec.consumed_parameters = shape.consumed_count ? shape.consumed : NULL;
+    spec.consumed_parameter_count = shape.consumed_count;
+    spec.callable_parameter_count = contracts + shape.contract_count;
+    spec.callable_parameters = spec.callable_parameter_count ? rows : NULL;
+    XrLirArrayShape array_result = {signature.result_element};
+    good = good && lower_build(c, xr_lir_declare_function(c->module, &spec, output)) &&
+        (!array_result.element || lower_build(c, xr_lir_set_array_result(c->module, *output, &array_result))) &&
+        lower_adapter_body(c, &shape, &spec, &call, thrown, array_result.element, *output) &&
+        lower_build(c, xr_lir_set_closure_target(c->module, *output, (XrLirClosureTarget){
+            .callable=to,.capture_count=captures,.state_capture=hidden != 0}));
+    xr_free(rows);
+    xr_free(shape.contracts);
+    xr_free(shape.consumed);
+    xr_free(shape.elements);
+    xr_free(shape.types);
+    return good;
+}
+
+/* The adapter for the function value that OP makes, one for each pair of what
+ * it names and the type that it gets. */
+static bool lower_error_adapter(Lower *c, const XrXirFunction *f, const XrXirInstruction *op, XrLirFunction *output) {
+    const bool named = op->op == XR_XIR_FUNCTION_REF;
+    const LowerErrorAdapter wanted = {.from=named ? XR_LIR_TYPE_INVALID : lower_type(c, xr_xir_operand_type(f, op->args[0])),
+        .to=lower_type(c, lower_made_callable(c, f, op)),.callee=named ? (uint32_t)op->immediate : 0};
+    for (uint32_t n = 0; n < c->error_adapter_count; ++n) {
+        const LowerErrorAdapter *made = &c->error_adapters[n];
+        if (made->from != wanted.from || made->to != wanted.to || made->callee != wanted.callee) continue;
+        *output = made->function;
+        return true;
+    }
+    if (c->error_adapter_count == c->error_adapter_capacity) {
+        uint32_t capacity = c->error_adapter_capacity ? c->error_adapter_capacity * 2 : 8;
+        LowerErrorAdapter *grown = capacity > c->error_adapter_capacity ? lower_alloc(c, capacity, sizeof(*grown)) : NULL;
+        if (!grown) return lower_error(c, XR_LIR_OUT_OF_MEMORY, "function value adapter allocation failed"), false;
+        if (c->error_adapter_count)
+            memcpy(grown, c->error_adapters, c->error_adapter_count * sizeof(*grown));
+        xr_free(c->error_adapters);
+        c->error_adapters = grown;
+        c->error_adapter_capacity = capacity;
+    }
+    LowerErrorAdapter *made = &c->error_adapters[c->error_adapter_count];
+    *made = wanted;
+    if (!lower_adapter_define(c, wanted.callee, wanted.from, wanted.to, &made->function)) return false;
+    ++c->error_adapter_count;
+    *output = made->function;
+    return true;
+}
+
+/* The bodies name the adapters, and facts about views need every function. */
+static bool lower_error_adapters(Lower *c) {
+    for (uint32_t n = 0; n < c->source->function_count; ++n) {
+        const XrXirFunction *body = &c->source->functions[n];
+        for (uint32_t i = 0; c->active[n] && i < body->instruction_count; ++i) {
+            XrLirFunction made;
+            if (!lower_adapts_error(c, body, &body->instructions[i])) continue;
+            c->function = n;
+            c->instruction = i;
+            if (!lower_error_adapter(c, body, &body->instructions[i], &made)) return false;
+        }
+    }
+    return true;
+}

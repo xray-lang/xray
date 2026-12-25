@@ -1,0 +1,37 @@
+// A function value that can throw takes and returns values of every kind. The
+// captured variables and the arguments stay whole when it throws.
+struct P { s: string; i: i64 }
+enum E { One { a: string }, Two }
+enum Bad { Neg, Big { s: string } }
+
+fn text(e: Bad) -> string { return match (e) { Bad.Neg => "neg", Bad.Big { s } => "big " + s } }
+
+// Refuses a negative N and an N above 9.
+fn admit(n: i64) throws(Bad) {
+    if (n < 0) { throw Bad.Neg }
+    if (n > 9) { throw Bad.Big { s: "${n}" } }
+}
+
+fn each<A, R>(f: fn(A, i64) throws(Bad) -> R, a: A, show: fn(R) -> string) {
+    for (n in [1, -1, 10]) {
+        try { print(show(f(a, n))) } catch (e) { print(text(e)) }
+    }
+}
+
+fn kinds(tag: string, list: Array<string>, m: Map<string, i64>, p: P) {
+    each((a: string, n: i64) => { admit(n); return a + tag + "${n}" }, "s", (r) => r)
+    each((a: Array<string>, n: i64) => { admit(n); return [a[0], list[0]] }, ["a"], (r) => r.join("+"))
+    each((a: P, n: i64) => { admit(n); return P{s: a.s + p.s, i: n} }, P{s: "x", i: 0}, (r) => "${r.s} ${r.i}")
+    each((a: Array<P>, n: i64) => { admit(n); return [a[0], p] }, [P{s: "y", i: 3}], (r) => "${r[0].s} ${r[1].s}")
+    each((a: Map<string, i64>, n: i64) => { admit(n); return {"k": a["k"] + m["k"] + n} }, {"k": 1}, (r) => "${r["k"]}")
+    each((a: (string, i64), n: i64) => { admit(n); const (s, i) = a; return (i + n, s + tag) }, ("t", 4), (r) => {
+        const (i, s) = r
+        return "${i} ${s}"
+    })
+    each((a: E, n: i64) => { admit(n); return a }, E.One { a: "one" }, (r) => match (r) { E.One { a } => a, E.Two => "two" })
+    each((a: string?, n: i64) => { admit(n); return a ?? list[0] }, null, (r) => r)
+    each((a: [i64; 3], n: i64) => { admit(n); return [a[2], a[0], n] }, [5, 6, 7], (r) => "${r[0]} ${r[1]} ${r[2]}")
+    each((a: f64, n: i64) => { admit(n); return a * 2.0 }, 1.25, (r) => "${r}")
+    print(tag, list[0], m["k"], p.s)
+}
+kinds("-tag-", ["held"], {"k": 40}, P{s: "pp", i: 9})

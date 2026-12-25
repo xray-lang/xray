@@ -1501,13 +1501,15 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrRbcCallableType *signature=&module->callable_types[a.index-1];
         if (!signature->error_type || a.count-1!=signature->parameter_count ||
             a.index!=rbc_value_signature(module,code,code->arguments[a.first])) return false;
-        for (uint32_t p=0;p<signature->parameter_count;++p)
-            if (!rbc_value_callable_argument(module,code,function,code->arguments[a.first+p+1],
-                signature->parameters[p].value)) return false;
-        bool result = rbc_callable_unit_result(signature) ?
-            !a.result : signature->result.kind == XR_RBC_CALLABLE_HOME &&
-                rbc_value_exact_home(module, code, a.result, signature->result.type, true);
-        return a.result!=a.other && result && rbc_error_home(module,code,a.other,signature->error_type,true) &&
+        for (uint32_t p=0;p<signature->parameter_count;++p) {
+            XrRbcCallableValue expected = signature->parameters[p].value;
+            uint32_t value = code->arguments[a.first + p + 1];
+            if (expected.kind == XR_RBC_CALLABLE_AGGREGATE ?
+                !rbc_value_callable_pod(module, code, function, value, expected) :
+                !rbc_value_callable_argument(module, code, function, value, expected)) return false;
+        }
+        return a.result!=a.other && rbc_value_callable_result(module, code, function, a.result, signature->result) &&
+            rbc_error_home(module,code,a.other,signature->error_type,true) &&
             rbc_invoke_receivers(module,function,code,pc,(uint32_t)index,a);
     }
     case XR_RBC_VALUE_CALL: case XR_RBC_VALUE_INVOKE: {

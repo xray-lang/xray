@@ -1999,7 +1999,9 @@ static void c_division(LirC *c, const XrLirInstructionView *v) {
         c_value(c, v->operands[1]);
     c_text(c, guarded ? "; }\n" : ";\n");
 }
-static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
+/* A call of the synchronous entry of its callee. Consumed arguments have left
+ * their homes already, and every outcome leaves by an edge. */
+static void c_invoke_direct(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     bool indirect = v->op == XR_LIR_INVOKE_INDIRECT;
     XrLirFunctionView callee = {0};
     XrLirCallableType signature = {0};
@@ -2044,7 +2046,6 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_format(c,"    v%" PRIu32 " = (%s){0};\n",failure.parameters[0],c_type(c,callee.error));
     /* Like a guarded division, keep both verified guest continuations
      * visible even when MSVC inlines a call with a constant argument. */
-    const bool moved = c_consumed_arguments_begin(c, v);
     c_text(c,"    { volatile uint8_t xrl_status = ");
     if (indirect) {
         c_callable_entry(c, v->operands[0], false);
@@ -2079,7 +2080,6 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
         c_format(c, "        if (xrl_status == UINT8_C(0)) goto bb%" PRIu32 ";\n"
             "        goto bb%" PRIu32 ";\n    }\n",
             v->edges[0].target, v->edges[1].target);
-        c_consumed_arguments_end(c, moved);
         return;
     }
     c_text(c, "        if (xrl_status == UINT8_C(0)) {\n");
@@ -2087,6 +2087,10 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_text(c, "        }\n");
     c_edge(c, &v->edges[1], 2, source, xr_lir_edge_parameter_offset(v, 1));
     c_text(c, "    }\n");
+}
+static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
+    const bool moved = c_consumed_arguments_begin(c, v);
+    c_invoke_direct(c, v, source);
     c_consumed_arguments_end(c, moved);
 }
 
@@ -2648,7 +2652,7 @@ static void c_direct_error_return(LirC *c, uint32_t value) {
 
 static void c_direct_error_edge(LirC *c, const XrLirInstructionView *v, const char *result,
         const char *slot, uint32_t site) {
-    if (!c_direct_payload_error_step(c, v->callee)) {
+    if (v->op == XR_LIR_INVOKE && !c_direct_payload_error_step(c, v->callee)) {
         c_task_error_edge(c, &v->edges[1], result, site);
         return;
     }
@@ -2677,9 +2681,9 @@ static void c_direct_error_edge(LirC *c, const XrLirInstructionView *v, const ch
 
 static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructionView *v, uint32_t site) {
     const XrLirModule *module = c->request->module;
-    bool invoke = v->op == XR_LIR_INVOKE;
+    bool invoke = xr_lir_typed_invoke(v->op), indirect = !v->callee;
     bool dispatch = invoke && c_status_handler(c, v->edges[1].target);
-    bool payload_error = invoke && c_direct_payload_error_step(c, v->callee);
+    bool payload_error = invoke && (indirect || c_direct_payload_error_step(c, v->callee));
     uint32_t produced = invoke ? xr_lir_edge_parameter_offset(v, 0) : 0;
     uint32_t value = v->result, error = 0;
     if (invoke) {
@@ -2689,7 +2693,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         if (payload_error) {
             XrLirBlockView failed;
             xr_lir_block_view(module, (XrLirBlock){module, c->function.id, v->edges[1].target}, &failed);
-            if (!failed.parameter_count || c_value_type(c, failed.parameters[0]) != module->functions[v->callee - 1].error) {
+            if (!failed.parameter_count || c_value_type(c, failed.parameters[0]) != c_invoked_error(c, v)) {
                 c_error(c, XR_LIR_C_INVALID_LIR, "direct error step lost its nominal receiver");
                 return;
             }
@@ -2704,9 +2708,9 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
             }
         }
     }
-    bool indirect = v->op == XR_LIR_CALL_INDIRECT;
-    bool staged = indirect ? c_step_staged_call(c, &module->functions[c->function.id - 1], v) :
-        c_step_stages_result(c, v->callee);
+    bool staged = !indirect ? c_step_stages_result(c, v->callee) :
+        invoke ? v->type != XR_LIR_UNIT && !c_direct_class_result(module, v->type) :
+        c_step_staged_call(c, &module->functions[c->function.id - 1], v);
     bool managed = staged || c_direct_class_result(module, indirect ? v->type : module->functions[v->callee - 1].result);
     const uint32_t row = staged && value ? c_step_owning_row(c, value) : 0;
     /* An owned result lands in its real home. Any other outcome waits in
@@ -2962,6 +2966,17 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
     else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
 }
 
+/* A function value has a synchronous entry or one that returns a step. */
+static void c_task_invoke_value(LirC *c, const XrLirInstructionView *v) {
+    if (c->task_live) c->leave_edge = c_failure_status(c);
+    const uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
+    c_text(c, "    if (((const XrlFnEntry *)"); c_value(c, v->operands[0]);
+    c_format(c, ".entry)->s%" PRIu32 ") {\n", c_value_type(c, v->operands[0]));
+    c_invoke_direct(c, v, site);
+    c_text(c, "    }\n");
+    c_direct_step_result_call_instruction(c, v, site);
+}
+
 /* Every lane has retired when the call returns. */
 static void c_parallel_batch(LirC *c, const XrLirInstructionView *v) {
     const uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -3011,7 +3026,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (xr_lir_generator_op(v->op)) { c_generator_instruction(c, v); return; }
     if (c_task_call_site(c, v)) {
         const bool moved = c_consumed_arguments_begin(c, v);
-        if (v->op == XR_LIR_INVOKE && !c_direct_step_result_call(c, v)) c_task_invoke(c, v);
+        if (v->op == XR_LIR_INVOKE_INDIRECT) c_task_invoke_value(c, v);
+        else if (v->op == XR_LIR_INVOKE && !c_direct_step_result_call(c, v)) c_task_invoke(c, v);
         else c_task_call(c, v);
         c_consumed_arguments_end(c, moved);
         return;

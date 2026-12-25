@@ -16,8 +16,27 @@
 #include "../types/xty_scratch_internal.h"
 #include "xxir_constraint_proof_internal.h"
 
+/* A union accepts an error that one of its members accepts. A member that is a
+ * binder stands for an error or for a union of the actual environment. */
+static XrXirStatus effect_callable_union_accepts(const XrXirCompileContext *context,
+    const XrXirTypes *source,const XrXirTypeNode *bound,const XrXirType *arguments,uint32_t count,
+    const XrXirTypes *destination,XrXirType error,XrXirTypeMatchScratch *scratch) {
+    XrXirStatus status=XR_XIR_BAD_TYPE;
+    for (uint32_t p=0;p<bound->parameter_count && status==XR_XIR_BAD_TYPE;++p) {
+        XrXirType member=bound->parameters[p].type;
+        uint32_t id=(uint32_t)member;
+        if (arguments && id>=XR_XIR_TYPE_PARAMETER_BASE && id<XR_XIR_TYPE_PARAMETER_LIMIT) {
+            if (id-XR_XIR_TYPE_PARAMETER_BASE>=count) return XR_XIR_BAD_TYPE;
+            if (xr_xir_error_bound_accepts(destination,error,arguments[id-XR_XIR_TYPE_PARAMETER_BASE]))
+                status=XR_XIR_OK;
+        } else status=xr_xir_compile_type_substitution_matches_between_scratch(context,
+            source,destination,arguments,count,member,error,scratch);
+    }
+    return status;
+}
 /* A substituted binder belongs to the actual environment. Never and Error
- * are the bottom and top bounds; nominal errors retain exact arguments. */
+ * are the bottom and top bounds, and a union takes each union of its members;
+ * nominal errors retain exact arguments. */
 static XrXirStatus effect_callable_error_compare(const XrXirCompileContext *context,
     const XirEffectCallableBound *request,XrXirTypeMatchScratch *scratch) {
     XrXirType bound=xr_xir_callable_error(request->source,request->declared);
@@ -32,8 +51,19 @@ static XrXirStatus effect_callable_error_compare(const XrXirCompileContext *cont
     }
     if (bound==XR_XIR_UNIT || actual==XR_XIR_UNIT) return XR_XIR_BAD_TYPE;
     if (bound==XR_XIR_ERROR || actual==XR_XIR_NEVER) return XR_XIR_OK;
-    return xr_xir_compile_type_substitution_matches_between_scratch(context,
-        source,request->destination,arguments,count,bound,actual,scratch);
+    const XrXirTypeNode *accepted=xr_xir_type_node(source,bound);
+    if (!accepted || accepted->kind!=XR_XIR_TYPE_UNION)
+        return xr_xir_compile_type_substitution_matches_between_scratch(context,
+            source,request->destination,arguments,count,bound,actual,scratch);
+    const XrXirTypeNode *errors=xr_xir_type_node(request->destination,actual);
+    if (!errors || errors->kind!=XR_XIR_TYPE_UNION)
+        return effect_callable_union_accepts(context,source,accepted,arguments,count,
+            request->destination,actual,scratch);
+    XrXirStatus status=XR_XIR_OK;
+    for (uint32_t p=0;p<errors->parameter_count && status==XR_XIR_OK;++p)
+        status=effect_callable_union_accepts(context,source,accepted,arguments,count,
+            request->destination,errors->parameters[p].type,scratch);
+    return status;
 }
 
 /* Matching keeps capacity only. Every result and physical parameter is

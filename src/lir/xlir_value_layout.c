@@ -191,8 +191,6 @@ static XrLirValueLayoutStatus mark_dependencies(const XrLirModule *module, XrLir
         } else if (shape.kind == XR_LIR_TYPE_CALLABLE) {
             XrLirCallableType signature;
             if (xr_lir_callable_type_view(module, type, &signature) != XR_LIR_OK) return XR_LIR_VALUE_LAYOUT_ARGUMENT;
-            if (signature.throws && !xr_lir_internal_throwing_callable_abi(module, &signature))
-                return XR_LIR_VALUE_LAYOUT_UNSUPPORTED;
             XrLirValueLayoutStatus status = need_shaped_type(set, signature.result, signature.result_element, type);
             if (status == XR_LIR_VALUE_LAYOUT_OK && signature.throws)
                 status = need_type(set, signature.error_type, type);
