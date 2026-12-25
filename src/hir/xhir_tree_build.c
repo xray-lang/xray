@@ -463,7 +463,8 @@ XR_FUNC XrHirDefId xr_hir_tree_library_file(XrHirTree *tree, uint32_t module, co
     if (!tree->input.library || !xr_hir_tree_healthy(tree))
         return 0;
     HirBuilder builder = {.tree = tree, .input = &tree->input}, *b = &builder;
-    return ask_library(b, module, file, text_of(b, name), false);
+    const XrHirTextId text = text_of(b, name);
+    return text ? ask_library(b, module, file, text, false) : 0;
 }
 
 XR_FUNC void xr_hir_tree_write(XrHirTree *tree, const char *text, const uint32_t *targets, uint32_t target_count) {
