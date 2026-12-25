@@ -1921,8 +1921,15 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
     } else if (depth == 1 && (activation->places[access.source].flags & XR_RBC_PLACE_FUNCTION)) {
         status=rbc_value_function_return(module,stack,activation,access.source);
     } else if (home && home->landing) {
-        /* The landing chain returns where its call placed it. */
-        if (depth<=1 || !activation->receiving_call || !activation->previous ||
+        /* The landing chain returns where its call placed it. A task has no
+         * caller, so its chain ran in the record of the argument. */
+        if (depth==1) {
+            RbcTaskArgument *argument=activation->task_arguments ?
+                &activation->task_arguments[activation->code->homes->landing_parameter-1] : NULL;
+            if (!argument || !argument->owner || !stack->value_result || *stack->value_result) return XR_RBC_INVALID;
+            *stack->value_result=argument->owner;
+            argument->owner=NULL;
+        } else if (!activation->receiving_call || !activation->previous ||
             activation->previous->depth!=depth-1) return XR_RBC_INVALID;
     } else if (home && (home->owner_count || (activation->places[access.source].flags & XR_RBC_PLACE_FUNCTION) ||
         (activation->places[access.source].flags & XR_RBC_PLACE_INLINE))) {

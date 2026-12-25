@@ -1500,6 +1500,9 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         return;
     }
     const char *owner_kind = c_task_owner_kind(c->view.result);
+    /* The argument that the body hands back: it goes in and out through the
+     * landing of the result. */
+    const uint32_t landing = xr_lir_landing_formal(c->request->module, c->function.id, NULL);
     bool step = may_suspend || mixed;
     const char *failed = step ? "return (XrtTaskStep){.failed=true};" : "return (XrtTaskResult){0};";
     if (typed) c_format(c, "    %s worker_error = {0};\n", c_type(c, c->view.error));
@@ -1511,6 +1514,11 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         c_text(c, "    XrtManagedStatus status = xrt_managed_frame_enter_payload(root, &spec, &landing, &storage);\n");
         c_text(c, "    if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, 0);\n");
         c_text(c, "    XrtManagedHeader **slots = storage;\n    ");
+        if (landing) {
+            c_text(c, "xrt_managed_home_store(slots, ");
+            c_task_read_mixed_argument(c, landing - 1);
+            c_text(c, ");\n    ");
+        }
     } else if (typed) {
         if (c->view.result != XR_LIR_UNIT) c_format(c, "    %s value = 0;\n", c_type(c, c->view.result));
         c_text(c, "    ");
@@ -1524,6 +1532,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
         separated = true;
     }
     for (uint32_t a = 0; a < count; ++a) {
+        if (a + 1 == landing) continue;
         if (separated) c_text(c, ", ");
         if (mixed) c_task_read_mixed_argument(c, a);
         else c_format(c, "args[%" PRIu32 "]", a);

@@ -285,11 +285,12 @@ static inline bool xr_lir_home_moves(const XrLirValueHomes *homes, const XrLirIn
  * on every exit. The result has the formal's type. Such a formal never
  * needs a home of its own: the caller places the argument in its result
  * landing and the body works there, so the call neither moves the owner in
- * nor moves the result back. Returns the one-based formal ordinal, zero for
- * none. When members is given it has value_count + 1 entries and receives
- * every SSA member of that chain, the Map Cell included and the formal
- * itself excluded. Both the callee's homes and every caller use this one
- * predicate. */
+ * nor moves the result back. A function that waits has none: what it owns
+ * has to be in its own frame meanwhile. Returns the one-based formal
+ * ordinal, zero for none. When members is given it has value_count + 1
+ * entries and receives every SSA member of that chain, the Map Cell included
+ * and the formal itself excluded. Both the callee's homes and every caller
+ * use this one predicate. */
 XR_FUNC uint32_t xr_lir_landing_formal(const XrLirModule *, uint32_t function, bool *members);
 
 typedef struct XrLirValueHomesRequest {

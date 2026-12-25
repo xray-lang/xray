@@ -68,7 +68,6 @@ coro/channel_timeout	stale-source	Channel constructs a pair; declare a Sender<T>
 coro/deferred_go_channel_before_await	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/direct_suspend_call	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/dynamic_channel_send	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-coro/go_sync_function	stale-source	go takes a direct call of a function
 coro/lazy_string_boundary	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/rendezvous_channel	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/scope	stale-source	linked concurrency syntax was removed; use scope or scope(isolated)
