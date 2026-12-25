@@ -327,3 +327,8 @@ XR_LIR_OP(VALUE_CELL_DROP, "value_cell_drop", 1)
 XR_LIR_OP(PROTECTED_SLOT_NEW, "protected_slot_new", 1)
 XR_LIR_OP(PROTECTED_SLOT_READ, "protected_slot_read", 1)
 XR_LIR_OP(PROTECTED_I64_CALL, "protected_i64_call", 2)
+/* Stands for a part of operand zero where it lies, without a copy. Bits is
+ * the one-based field of a record, an object, a record behind a reference or
+ * a sum, counted through all its variants. Zero is the element that operand
+ * one selects, the payload of an optional, or all that a reference names. */
+XR_LIR_OP(PART, "part", -1)

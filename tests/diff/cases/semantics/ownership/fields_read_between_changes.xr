@@ -1,0 +1,48 @@
+// anchor: canonical-fields-read-between-changes
+// A field that was read keeps the value it had, whatever a later statement or
+// a call in the same expression does to the value that it came from.
+struct Row { id: i64
+ cells: [i64; 12]
+ text: string
+ list: Array<i64> }
+fn row(i: i64) -> Row { return Row{id: i, cells: [i; 12], text: "r${i}", list: [i, i + 1]} }
+fn swap(rows: ref Array<Row>, i: i64) -> i64 { rows[i].id += 100
+ rows[i].text = "swapped"
+ return i }
+fn later(rows: Array<Row>) -> string { return rows[0].text + rows[1].text }
+fn both(a: i64, b: string, c: i64, d: string) -> string { return "${a} ${b} ${c} ${d}" }
+fn main() {
+    var rows = [row(1), row(2), row(3)]
+    print(rows[0].id, swap(ref rows, 0), rows[0].id)
+    print(both(rows[1].id, rows[1].text, swap(ref rows, 1), "end"))
+    const text = rows[2].text
+    const list = rows[2].list
+    const cells = rows[2].cells
+    swap(ref rows, 2)
+    print(text, list, cells[3], rows[2].text, rows[2].cells[3])
+    const before = rows[0]
+    rows[0].text = "after"
+    rows[0].list.push(9)
+    print(before.text, before.list, rows[0].text, rows[0].list)
+    const keep = rows
+    rows[1].id = 0
+    print(keep[1].id, rows[1].id, later(keep), later(rows))
+    rows[0].text = rows[1].text + rows[2].text
+    print(rows[0].text)
+    rows[1] = rows[0]
+    print(rows[1].text, rows[1].id == rows[0].id)
+    var grid = [[row(1), row(2)], [row(3)]]
+    print(grid[0][1].text, grid[1][0].cells[11], len(grid[0][1].list))
+    grid[0][1].list.push(5)
+    print(grid[0][1].list, grid[0][0].list)
+    var total = 0
+    for (i in 0..3) { total += rows[i].cells[i] + rows[i].list[0] }
+    print(total)
+    var i = 0
+    while (i < 3 && rows[i].id != 0) { i += 1 }
+    print(i)
+    const popped = rows.pop()!
+    print(popped.text, popped.cells[3], popped.list, len(rows))
+    print([row(8), row(9)][1].text, row(7).cells[2], row(6).list)
+}
+main()

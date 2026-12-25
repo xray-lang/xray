@@ -436,6 +436,7 @@ static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, 
                     const XrLirArrayIntrinsic *array = v.op == XR_LIR_CALL_INTRINSIC ?
                         xr_lir_internal_array_intrinsic(c->input, v.intrinsic) : NULL;
                     if (v.op == XR_LIR_ARRAY_DROP) uses[operand] |= RELEASE;
+                    else if (!a && v.op == XR_LIR_PART) uses[operand] |= BORROW;
                     else if (!a && array && (array->operation == XR_LIR_ARRAY_OP_GET ||
                         array->operation == XR_LIR_ARRAY_OP_LEN || array->operation == XR_LIR_ARRAY_OP_CAPACITY))
                         uses[operand] |= BORROW;
@@ -1275,11 +1276,12 @@ static bool lir_home_values(LirHomeBuilder *b, const XrLirOwnershipPlan *ownersh
             home->owner_count = 0;
             continue;
         }
-        /* A SUM_GET of an owner field borrows it from the sum for one block:
-         * no slot, row or span of its own, like a borrowed formal. */
+        /* A SUM_GET of an owner field borrows it from the sum for one block,
+         * and a PART lies in the value that it is a part of: no slot, row or
+         * span of its own, like a borrowed formal. */
         const XrLirInstructionView *definition =
             xr_lir_internal_value_definition(&c->input->functions[c->function.id - 1], v);
-        if (definition && definition->op == XR_LIR_SUM_GET && xr_lir_block_owner_type(c->input, type)) {
+        if (definition && xr_lir_internal_lends(c->input, definition)) {
             home->owner_count = 0;
             home->borrow_source = definition->operands[0];
             continue;

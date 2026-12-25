@@ -112,8 +112,11 @@ static bool rbc_value_lent_item_valid(const XrRbcModule *module, const XrRbcValu
     const XrRbcFunction *function, XrRbcValueAccess a) {
     const XrtValueImage *image = xr_rbc_module_value_image(module);
     const XrtValueImageType *row;
-    if (a.first || a.count || a.index || !rbc_value_lent_row(module, code, function, a.source, &row) ||
-        row->kind != XRT_VALUE_FIXED_INT || !row->element || row->element > image->type_count || !row->count ||
+    const XrLirValueHome *part = rbc_value_home(code, a.source);
+    if (a.operation == XR_RBC_VALUE_FIXED_GET && part && part->borrow_source && rbc_value_inline(module, code, a.source, false))
+        row = &image->types[part->type - 1];
+    else if (!rbc_value_lent_row(module, code, function, a.source, &row)) return false;
+    if (a.first || a.count || a.index || row->kind != XRT_VALUE_FIXED_INT || !row->element || row->element > image->type_count || !row->count ||
         row->size / row->count != image->types[row->element - 1].size ||
         !rbc_value_scalar(code, function, a.other, XR_RBC_BITS)) return false;
     return a.operation == XR_RBC_VALUE_FIXED_GET ? !a.window && rbc_value_scalar(code, function, a.result, XR_RBC_BITS) :

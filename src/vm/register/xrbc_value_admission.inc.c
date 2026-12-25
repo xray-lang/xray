@@ -228,9 +228,9 @@ static bool rbc_value_inline(const XrRbcModule *module,const XrRbcValueCode *cod
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     if (!home || !home->type || !image || !image->types || home->type>image->type_count) return false;
     const XrtValueImageType *type=&image->types[home->type-1];
-    /* A value with fields, a Nullable, a sum or a function borrowed from its sum is read
-     * in place through its address; it can never be a destination. */
-    if (home->borrow_source && (type->dynamic_owners || xrt_value_kind_has_fields(type->kind) ||
+    /* A value with fields, a fixed array, a Nullable, a sum or a function borrowed from
+     * what it lies in is read through its address; it can never be a destination. */
+    if (home->borrow_source && (type->dynamic_owners || xrt_value_kind_has_fields(type->kind) || type->kind==XRT_VALUE_FIXED_INT ||
         type->kind==XRT_VALUE_NULLABLE || type->kind==XRT_VALUE_SUM || type->kind==XRT_VALUE_FUNCTION))
         return !destination && code->locations[value].kind==XR_RBC_VALUE_REGISTER && !home->value_home &&
             !home->owner_count && home->size==type->size;
@@ -742,6 +742,7 @@ static bool rbc_value_try_parse_valid(const XrRbcModule *module, const XrRbcValu
         rbc_value_optional_scalar(module, code, function, access.result, kind, pod);
 }
 #include "xrbc_value_inline_admission.inc.c"
+#include "xrbc_value_part_admission.inc.c"
 #include "xrbc_value_callable_admission.inc.c"
 #include "xrbc_value_cell_admission.inc.c"
 static bool rbc_value_string_append_valid(const XrRbcModule *module,const XrRbcValueCode *code,
@@ -1733,6 +1734,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
              rbc_value_binding_forwarding_words(module,function,code,(uint32_t)index,pc));
     case XR_RBC_VALUE_FIXED_GET: case XR_RBC_VALUE_FIXED_SET:
         return rbc_value_lent_item_valid(module,code,function,a);
+    case XR_RBC_VALUE_PART_FIELD: case XR_RBC_VALUE_PART_ITEM: case XR_RBC_VALUE_PART_WHOLE:
+        return rbc_value_part_valid(module,code,function,a);
     case XR_RBC_VALUE_EDGE:
         return !a.result && !a.source && !a.other && !a.window && rbc_value_edge_valid(module,code,a);
     default: return false;

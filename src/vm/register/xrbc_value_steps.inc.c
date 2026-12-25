@@ -51,6 +51,15 @@ RBC_VALUE_STEP(inline_checked) {
 RBC_VALUE_STEP(lent_item) {
     return rbc_value_step_done(stack, rbc_value_lent_item(stack, activation, *access, source), pc, source);
 }
+RBC_VALUE_STEP(part_field) {
+    return rbc_value_step_done(stack, rbc_value_part_field(module, stack, activation, *access), pc, source);
+}
+RBC_VALUE_STEP(part_item) {
+    return rbc_value_step_done(stack, rbc_value_part_item(module, stack, activation, *access, source), pc, source);
+}
+RBC_VALUE_STEP(part_whole) {
+    return rbc_value_step_done(stack, rbc_value_part_whole(module, stack, activation, *access, source), pc, source);
+}
 RBC_VALUE_STEP(copy) {
     RbcValueOrigin result = {activation, access->result};
     const XrLirValueHome *from = rbc_value_home(activation->code, access->source);

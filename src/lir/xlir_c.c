@@ -378,6 +378,7 @@ static const XrLirHomeBinding *c_inline_binding(const LirC *, uint32_t);
 static bool c_inline_cell(const LirC *, uint32_t);
 static void c_inline_cell_name(LirC *, uint32_t);
 static bool c_plain_value(const LirC *, uint32_t);
+static bool c_part(const LirC *, uint32_t);
 static void c_inline_cell_declarations(LirC *);
 static void c_field_address(LirC *, const XrLirInstructionView *);
 /* The read or take of the class field that still holds what VALUE stands for. */
@@ -409,7 +410,8 @@ static void c_value(LirC *c, uint32_t id) {
             return;
         }
     }
-    if (c->homes && c->homes->values[id].literal_borrow) {
+    if (c_part(c, id)) c_format(c, "(*v%" PRIu32 ")", id);
+    else if (c->homes && c->homes->values[id].literal_borrow) {
         uint32_t origin = c->homes->values[id].stationary_owner;
         const XrLirInstructionView *literal =
             xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], origin ? origin : id);
@@ -700,6 +702,8 @@ static void c_inline_ref_instruction(LirC *, const XrLirInstructionView *, uint3
 static bool c_sum_point(const XrLirInstructionView *);
 static bool c_sum_location_point(LirC *, const XrLirInstructionView *);
 static void c_sum_instruction(LirC *, const XrLirInstructionView *, uint32_t);
+static void c_part_admit(LirC *, const XrLirInstructionView *);
+static void c_part_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static bool c_owner_locals(LirC *);
 static void c_owned_source(LirC *c, uint32_t source) {
     c_format(c, "UINT32_C(%" PRIu32 ")", source);
@@ -827,6 +831,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     c_scalar(c, v->type);
+    if (v->op == XR_LIR_PART) {
+        c_part_admit(c, v);
+        return;
+    }
     if (c_cell_point(c,v)) {
         c->runtime = c->cells = true;
         if (c_located(&v->source)) {
@@ -1413,7 +1421,7 @@ static void c_locations(LirC *c) {
                      !c_nullable_managed_point(c, &v) && !c_value_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
-                     v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_batch(v.op)) || !c_located(&v.source))
+                     v.op != XR_LIR_PART && v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_batch(v.op)) || !c_located(&v.source))
                     continue;
                 ++id;
                 c_text(c, "    { ");
@@ -1688,6 +1696,11 @@ static void c_declarations(LirC *c) {
                 continue;
             }
             if (c_aliased(c, id) || c_fused(c, id) || c_values_declare(c, id)) continue;
+            if (c_part(c, id)) {
+                c_format(c, "    const %s *v%" PRIu32 " = NULL;\n    (void)&v%" PRIu32 ";\n",
+                    c_type(c, c_value_type(c, id)), id, id);
+                continue;
+            }
             bool module_array = c->homes && c->homes->values[id].module_array_slot;
             c_format(c, "    %s v%" PRIu32 "%s;\n",
                 c_type(c, c_value_type(c, id)), id,
@@ -3169,6 +3182,11 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         c_text(c, "}};\n"); return;
     }
+    if (v->op == XR_LIR_PART) {
+        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+        c_part_instruction(c, v, source);
+        return;
+    }
     if (!c_kept_map_read(c, v)) c_held_text_reads(c, v);
     if (c_cell_point(c,v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
@@ -3948,6 +3966,7 @@ static void c_verify_text(LirC *c) {
 #include "xlir_c_binding_forwarding.inc.c"
 #include "xlir_c_values.inc.c"
 #include "xlir_c_sum.inc.c"
+#include "xlir_c_part.inc.c"
 static bool c_input_slice_result(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape = {0};
     return type == XR_LIR_SLICE_I64 || (type >= XR_LIR_TYPE_COUNT &&
