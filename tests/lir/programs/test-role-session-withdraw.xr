@@ -1,0 +1,159 @@
+import io
+import path
+import time
+
+// The host withdraws while every task of the test waits: in a sleep, for a
+// message, at the end of a scope, and for another task. Nothing else would
+// ever end these waits.
+
+const cleaned = Atomic(0)
+
+fn sleeper(ready: Sender<bool>) -> i64 {
+    defer { cleaned.add(1) }
+    _ = ready.send(true)
+    time.sleep(600000)
+    return 1
+}
+
+fn receiver(ready: Sender<bool>, silent: Receiver<i64>) -> i64 {
+    defer { cleaned.add(1) }
+    _ = ready.send(true)
+    _ = silent.recv()
+    return 2
+}
+
+fn parent(ready: Sender<bool>, silent: Receiver<i64>) -> i64 {
+    defer {
+        // The cleanup itself may wait: a withdrawal does not cut it short.
+        time.sleep(20)
+        cleaned.add(10)
+    }
+    scope {
+        go sleeper(ready)
+        go receiver(ready, silent)
+    }
+    return 3
+}
+
+fn outcome(name: string, result: TaskResult<i64, Never>) {
+    match (result) {
+        TaskResult.Cancelled => { print(name, "cancelled") },
+        _ => { print(name, "finished") }
+    }
+}
+
+@test
+fn selected_withdrawal() {
+    const (ready, started) = Channel<bool>(8)
+    const (held, silent) = Channel<i64>(1)
+    var alone = go sleeper(ready)
+    var tree = go parent(ready, silent)
+    defer {
+        outcome("alone", alone.awaitResult())
+        outcome("tree", tree.awaitResult())
+        // A task that a cleanup starts afterwards does not outlive the
+        // withdrawal either.
+        var late = go sleeper(ready)
+        outcome("late", late.awaitResult())
+        print(cleaned.load() >= 13)
+        _ = held.trySend(0)
+    }
+    for (i in 0..3) { _ = started.recv() }
+    withdraw()
+    _ = await tree
+    print("not reached")
+}
+
+fn withdraw() {
+    _ = try? io.writeFile(path.Path("test-action-withdrawn"), "")
+}
+
+fn onMain() -> i64 { return 5 }
+
+// A task of the main thread keeps the root on it, where the root waits for a
+// message, for a task that hides its cancellation, or for its next turn.
+@test
+fn selected_pinned_receive() {
+    defer { print("left") }
+    const (held, silent) = Channel<i64>(1)
+    print(await go(main) onMain())
+    withdraw()
+    _ = silent.recv()
+    _ = held.trySend(0)
+    print("not reached")
+}
+
+@test
+fn selected_pinned_await() {
+    const (ready, started) = Channel<bool>(8)
+    const (_held, silent) = Channel<i64>(1)
+    print(await go(main) onMain())
+    var tree = go parent(ready, silent)
+    defer { outcome("tree", tree.awaitResult()) }
+    _ = started.recv()
+    withdraw()
+    _ = await tree
+    print("not reached")
+}
+
+@test
+fn selected_pinned_turns() {
+    defer { print("left") }
+    print(await go(main) onMain())
+    withdraw()
+    while (true) { Task.yieldNow() }
+}
+
+fn echo(ready: Sender<bool>, inbox: Receiver<i64>, outbox: Sender<i64>) -> i64 {
+    defer { cleaned.add(1) }
+    _ = ready.send(true)
+    var going = true
+    while (going) {
+        match (inbox.recv()) {
+            Recv.Value { value: v } => { _ = outbox.send(v + 1) },
+            _ => { going = false }
+        }
+    }
+    return 0
+}
+
+// Nobody waits for long: each message is answered at once.
+@test
+fn selected_busy() {
+    const (ready, started) = Channel<bool>(2)
+    const (there, inbox) = Channel<i64>(1)
+    const (outbox, back) = Channel<i64>(1)
+    var partner = go echo(ready, inbox, outbox)
+    var other = go echo(ready, back, there)
+    defer {
+        outcome("partner", partner.awaitResult())
+        outcome("other", other.awaitResult())
+        print(cleaned.load())
+    }
+    for (i in 0..2) { _ = started.recv() }
+    _ = there.trySend(1)
+    withdraw()
+    _ = await partner
+    print("not reached")
+}
+
+// The body of a scope finds the withdrawal at its own checkpoint, while the
+// members wait.
+@test
+fn selected_checkpoint() {
+    const (ready, started) = Channel<bool>(8)
+    const (_held, silent) = Channel<i64>(1)
+    defer { print(cleaned.load()) }
+    scope {
+        go sleeper(ready)
+        go receiver(ready, silent)
+        for (i in 0..2) { _ = started.recv() }
+        withdraw()
+        while (true) { Task.checkpoint() }
+    }
+}
+
+@after_each
+fn after_withdrawal() {
+    print(43)
+}

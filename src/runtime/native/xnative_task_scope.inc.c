@@ -54,6 +54,13 @@ XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *s, XrtTaskHandle id, uin
     return XRT_MANAGED_OK;
 }
 
+XR_FUNC bool xrt_sched_withdraw(XrtScheduler *s) {
+    atomic_store_explicit(&s->withdrawn, true, memory_order_relaxed);
+    XrtTask *t = xrt_task_current(s);
+    if (t) withdraw_running(s, t);
+    return t != NULL;
+}
+
 XRAY_API XrtScheduler *xrt_native_task_scheduler(void) {
     return xrt_execution_tasks();
 }
