@@ -20,7 +20,8 @@ static XrXirStatus sendable_callable(const XrXirTypeNode *node) {
     return (node->flags & XR_XIR_CALLABLE_SENDABLE) && xr_xir_callable_flags_valid(node->flags)
         ? XR_XIR_OK : XR_XIR_BAD_TYPE;
 }
-typedef struct SendableFrame { uint32_t index, next, identities; } SendableFrame;
+/* references counts the frames up to this one that hold their children behind a reference. */
+typedef struct SendableFrame { uint32_t index, next, references; } SendableFrame;
 static bool sendable_task_result(const XrXirConstraintEnvironment *environment,
     const XrXirTypeNode *node,XrXirTaskResultType *info) {
     uint32_t index=(uint32_t)(node-environment->types->nodes);
@@ -28,8 +29,8 @@ static bool sendable_task_result(const XrXirConstraintEnvironment *environment,
         (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+index),info);
 }
 static XrXirStatus sendable_nominal_shape(const XrXirConstraintEnvironment *environment,
-    const XrXirTypeNode *node, const XrXirCompileContext *work,XirReadScratch *read,bool *identity_edge) {
-    *identity_edge=false;
+    const XrXirTypeNode *node, const XrXirCompileContext *work,XirReadScratch *read,bool *reference) {
+    *reference=false;
     const XrXirNominalTable *table = environment->types->nominals;
     if (!table || (!!table->declarations == !!table->identities) ||
         node->nominal.declaration >= table->count) return XR_XIR_BAD_TYPE;
@@ -73,7 +74,7 @@ static XrXirStatus sendable_nominal_shape(const XrXirConstraintEnvironment *envi
             if (status != XR_XIR_OK) return status;
         }
     }
-    *identity_edge=shared_class;return XR_XIR_OK;
+    *reference=shared_class;return XR_XIR_OK;
 }
 static uint32_t sendable_child_count(const XrXirConstraintEnvironment *environment,
     const XrXirTypeNode *node) {
@@ -147,28 +148,31 @@ static XrXirStatus sendable_enter(const XrXirConstraintEnvironment *environment,
 
         uint32_t active=walk->state[index]-1;
         if (active>=walk->depth || walk->frames[active].index!=index) return XR_XIR_BAD_STRUCTURE;
-        /* Only a previously admitted readonly class can close an identity
-         * cycle. All pending siblings still contribute before publication. */
-        uint32_t before=active?walk->frames[active-1].identities:0;
-        return walk->frames[walk->depth-1].identities>before?XR_XIR_OK:XR_XIR_BAD_TYPE;
+        /* A cycle through a reference adds no requirement of its own: every
+         * part on it is already under proof, and its other parts still decide.
+         * A cycle of plain values describes no storage. */
+        uint32_t before=active?walk->frames[active-1].references:0;
+        return walk->frames[walk->depth-1].references>before?XR_XIR_OK:XR_XIR_BAD_TYPE;
     }
     if (walk->depth >= environment->types->count) return XR_XIR_BAD_TYPE;
     if (node->kind == XR_XIR_TYPE_ATOMIC)
         return constraint_atomic(environment, node->element, XR_XIR_CONSTRAINT_ATOMIC_VALUE);
-    bool identity_edge=false;
+    /* An Array, a Map, a Set, a channel end, a Task and a class object keep what they hold behind a reference. */
+    bool reference=node->kind == XR_XIR_TYPE_ARRAY || node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET ||
+        node->kind == XR_XIR_TYPE_TASK || xr_xir_type_kind_is_channel_endpoint(node->kind);
     if (node->kind == XR_XIR_TYPE_NOMINAL) {
         XrXirTaskResultType info={0};
         /* Both logical arguments share this walk's active cycle state. */
         XrXirStatus status=sendable_task_result(environment,node,&info) ? XR_XIR_OK :
-            sendable_nominal_shape(environment,node,work,walk->read,&identity_edge);
+            sendable_nominal_shape(environment,node,work,walk->read,&reference);
         if (status != XR_XIR_OK) return status;
     } else if (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind == XR_XIR_TYPE_DATA_UNION) {
         if (!node->parameter_count || !node->parameters) return XR_XIR_BAD_STRUCTURE;
     } else if (node->kind != XR_XIR_TYPE_ARRAY && node->kind != XR_XIR_TYPE_MAP &&
                node->kind != XR_XIR_TYPE_SET && node->kind != XR_XIR_TYPE_NULLABLE &&
                node->kind != XR_XIR_TYPE_TASK && !xr_xir_type_kind_is_channel_endpoint(node->kind)) return XR_XIR_BAD_TYPE;
-    uint32_t identities=(walk->depth?walk->frames[walk->depth-1].identities:0)+(identity_edge?1u:0u);
-    walk->state[index] = walk->depth+1; walk->frames[(walk->depth)++] = (SendableFrame){index, 0,identities};
+    uint32_t references=(walk->depth?walk->frames[walk->depth-1].references:0)+(reference?1u:0u);
+    walk->state[index] = walk->depth+1; walk->frames[(walk->depth)++] = (SendableFrame){index, 0,references};
     return XR_XIR_OK;
 }
 static XrXirStatus constraint_sendable_graph(const XrXirConstraintEnvironment *environment,
@@ -200,7 +204,7 @@ static XrXirStatus constraint_sendable_graph(const XrXirConstraintEnvironment *e
                 sendable_error_field(environment,node,frame->next)));
         XrXirType child = sendable_child(environment, node, frame->next++);
         /* Nominal projections can name later descriptors. All structural
-         * edges retain their strict DAG order; value-only cycles reject. */
+         * edges retain their strict DAG order. */
         const XrXirTypeNode *child_node = xr_xir_type_node(types, child);
         if (node->kind != XR_XIR_TYPE_NOMINAL && child_node &&
             (uint32_t)child - XR_XIR_CONSTRUCTED_TYPE_BASE >= frame->index) {
