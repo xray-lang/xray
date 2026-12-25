@@ -1,0 +1,18 @@
+returned 22 11
+late 22
+early 2 22
+counted 10
+40 20
+5 25
+added 18
+a c
+c1 b2 1
+caught c11 b2 2
+kept c11
+[1] [true] {"n": 1}
+caught [true, true] {"n": 2}
+25 11 row+0
+25 [1, 12] ["x+0", "y"]
+t1 o2 1
+caught t11 o2 2
+caught 2 b [2, 3]

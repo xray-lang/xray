@@ -1,0 +1,157 @@
+// A `ref` parameter reaches the place that the caller names, whether the
+// function returns, waits or throws, and whatever result it delivers.
+
+enum Bad { Early { n: i64 }, Late }
+
+struct Row {
+    n: i64
+    name: string
+}
+
+fn pause() { Task.yieldNow() }
+
+// Writes before and after a wait, before and after a throw.
+fn step(v: ref i64, n: i64) throws(Bad) -> i64 {
+    if (n > 1) { throw Bad.Early{ n: n } }
+    v += 10
+    pause()
+    v += n
+    if (n > 0) { throw Bad.Late }
+    return v * 2
+}
+
+fn rename(s: ref string, other: string) throws(Bad) -> string {
+    pause()
+    if (other == "") { throw Bad.Late }
+    const old = copy s
+    s = other
+    return old
+}
+
+fn both(a: ref string, b: ref string, n: ref i64) throws(Bad) {
+    a += "1"
+    n += 1
+    if (n > 1) { throw Bad.Late }
+    b += "2"
+}
+
+fn list(a: ref Array<bool>, m: ref Map<string, i64>) throws(Bad) -> Array<i64> {
+    a.push(true)
+    pause()
+    m["n"] = len(a)
+    if (len(a) > 1) { throw Bad.Early{ n: len(a) } }
+    return [len(a)]
+}
+
+fn nested(v: ref i64, s: ref string, n: i64) throws(Bad) -> i64 {
+    const before = rename(ref s, "${s}+${n}")
+    return step(ref v, n) + len(before)
+}
+
+fn count(v: ref i64, depth: i64) throws(Bad) {
+    v += depth
+    if (depth == 0) { throw Bad.Late }
+    pause()
+    count(ref v, depth - 1)
+}
+
+fn set<T: Sendable>(v: ref T, w: move T, stop: bool) throws(Bad) {
+    v = move w
+    pause()
+    if (stop) { throw Bad.Late }
+}
+
+struct Adder {
+    k: i64
+    add(v: ref i64) throws(Bad) -> i64 {
+        pause()
+        v += this.k
+        if (this.k < 0) { throw Bad.Late }
+        return this.k
+    }
+}
+
+fn integers() {
+    var v = 1
+    for (n in 0..3) {
+        try {
+            const r = step(ref v, n)
+            print("returned", r, v)
+        } catch (e: Bad) {
+            const text = match (e) {
+                Bad.Early { n } => "early ${n}",
+                Bad.Late => "late",
+            }
+            print(text, v)
+        }
+    }
+    v = 0
+    try { count(ref v, 4) } catch (e: Bad) { print("counted", v) }
+    const r = try? step(ref v, 0)
+    print(r, v)
+    const up = Adder{ k: 5 }
+    const down = Adder{ k: -7 }
+    try {
+        print(up.add(ref v), v)
+        print(down.add(ref v), v)
+    } catch (e: Bad) { print("added", v) }
+}
+
+fn strings() {
+    var s = "a"
+    var t = "b"
+    var n = 0
+    try {
+        print(rename(ref s, "c"), s)
+        both(ref s, ref t, ref n)
+        print(s, t, n)
+        both(ref s, ref t, ref n)
+        print("not reached")
+    } catch (e: Bad) { print("caught", s, t, n) }
+    try { print(rename(ref s, "")) } catch (e: Bad) { print("kept", s) }
+}
+
+fn containers() {
+    var a: Array<bool> = []
+    var m: Map<string, i64> = {}
+    try {
+        print(list(ref a, ref m), a, m)
+        print(list(ref a, ref m), a, m)
+    } catch (e: Bad) { print("caught", a, m) }
+}
+
+// Fields, elements and module variables are places too. A module variable is
+// lent only to a call that does not wait.
+var total = 0
+var title = "t"
+var other = "o"
+fn places() {
+    var row = Row{ n: 1, name: "row" }
+    var ns = [1, 2]
+    var ss = ["x", "y"]
+    try {
+        print(nested(ref row.n, ref row.name, 0), row.n, row.name)
+        print(nested(ref ns[1], ref ss[0], 0), ns, ss)
+        both(ref title, ref other, ref total)
+        print(title, other, total)
+        both(ref title, ref other, ref total)
+        print("not reached")
+    } catch (e: Bad) { print("caught", title, other, total) }
+}
+
+fn generic() {
+    var n = 1
+    var s = "a"
+    var l = [1]
+    try {
+        set(ref n, 2, false)
+        set(ref s, "b", false)
+        set(ref l, [2, 3], true)
+    } catch (e: Bad) { print("caught", n, s, l) }
+}
+
+integers()
+strings()
+containers()
+places()
+generic()
