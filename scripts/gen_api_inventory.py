@@ -847,24 +847,6 @@ def collect_stdlib_metadata(root: Path) -> list[dict[str, Any]]:
     return out
 
 
-def collect_source_intrinsics(root: Path) -> list[dict[str, Any]]:
-    """Read the current zero-argument suspend namespace from Source admission."""
-    path = root / "src/xir/xxir_source.c"
-    text = path.read_text(encoding="utf-8")
-    pattern = re.compile(
-        r'source_text_same\(ctx, NULL, [^;{]*?member\.object\)\.name, "([^"]+)"\) &&\s*'
-        r'source_text_same\(ctx, NULL, member\.name, "([^"]+)"\)\) \{\s*'
-        r'if \(call\.arg_count \|\| call\.type_arg_count\).*?'
-        r'return source_recipe_record\(ctx, \(XrXirInstruction\) \{XR_XIR_SUSPEND, XR_XIR_UNIT,',
-        re.S,
-    )
-    return [item(category="stdlib-module", namespace=match.group(1), name=match.group(2),
-                 kind="function", signature="(): ()", summary="Cooperative task suspension",
-                 source=rel(root, path), line=line_for_offset(text, match.start()),
-                 doc_surface="stdlib", doc_module=match.group(1))
-            for match in pattern.finditer(text)]
-
-
 def parse_xray_exported_enums(root: Path, path: Path, text: str, module: str) -> list[dict[str, Any]]:
     matches = list(PURE_ENUM_PATTERN.finditer(text))
     if not matches:
@@ -1369,7 +1351,6 @@ def build_inventory(root: Path) -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     metadata_items = collect_stdlib_metadata(root)
     items.extend(metadata_items)
-    items.extend(collect_source_intrinsics(root))
     items.extend(collect_pure_stdlib(root))
     items.extend(collect_native_types(root))
     items.extend(collect_globals(root))

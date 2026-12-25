@@ -2436,7 +2436,7 @@ static void task_groups_are_joined_once(void) {
             XrLirBlock arms[] = {test_block(m, root, NULL, 0), test_block(m, root, NULL, 0)};
             next = test_block(m, root, NULL, 0);
             test_print(m, scope, test_constant(m, scope, integer, 7));
-            OK(xr_lir_emit_effect(m, scope, &(XrLirInstruction){.op=XR_LIR_TASK_YIELD, .type=XR_LIR_UNIT}));
+            OK(xr_lir_emit_effect(m, scope, &(XrLirInstruction){.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT}));
             group_choose(m, scope, choice, arms[0], arms[1]);
             task_release(m, arms[0], group_spawn(m, arms[0], group, member));
             for (unsigned arm = 0; arm < 2; ++arm) test_branch(m, arms[arm], next, NULL, 0);

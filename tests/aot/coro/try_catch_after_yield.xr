@@ -5,7 +5,7 @@ enum AppErr {
 fn worker() -> i64 {
     var result = 0
     try {
-        Coro.yield()
+        Task.yieldNow()
         throw AppErr.Bad { code: 7 }
     } catch (e) {
         result = 42

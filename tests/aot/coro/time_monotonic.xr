@@ -2,7 +2,7 @@ import time
 
 fn monotonic_ok() -> bool {
     var before = time.monotonic()
-    Coro.yield()
+    Task.yieldNow()
     var after = time.monotonic()
     return after >= before
 }

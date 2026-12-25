@@ -85,9 +85,7 @@ coro/fire_and_forget_result_group	compiler-gap	`go` cannot start a function that
 coro/go_sync_function	stale-source	go takes a direct call of a function
 coro/lazy_string_boundary	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/map_arg_isolation	compiler-gap	module slot payload type is not supported by LIR lowering yet
-coro/mixed_function_value_dispatch	compiler-gap	yield requires a direct non-generator activation
 coro/rendezvous_channel	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-coro/returned_suspendable_closure	compiler-gap	yield requires a direct non-generator activation
 coro/scope	stale-source	linked concurrency syntax was removed; use scope or scope(isolated)
 coro/script_info_runtime	stale-source	E0351: there is no value with this name here: `__file__`
 coro/select_close_wake	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
@@ -96,7 +94,6 @@ coro/select_send	stale-source	a sending arm of `select` needs a Sender
 coro/select_timeout	stale-source	select requires at least one channel arm
 coro/send_timeout_storm	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/shared_const_byte_array_parallel_slice_stress	stale-source	E0380: a value of this type has no such member: `get`
-coro/stored_captured_suspendable_closure	compiler-gap	yield requires a direct non-generator activation
 coro/sys_thread_detach	stale-source	E0380: a Thread has no such member: `detach`
 coro/task_cancel_status	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/try_recv_close	stale-source	E0368: Tuple fields require a compile-time integer subscript

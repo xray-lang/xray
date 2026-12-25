@@ -1,7 +1,7 @@
 import sys
 
 fn suspends() -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return 1
 }
 

@@ -3,7 +3,7 @@ fn sync_worker() -> i64 {
 }
 
 fn suspend_worker() -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return 41
 }
 

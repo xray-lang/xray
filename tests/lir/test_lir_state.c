@@ -174,7 +174,7 @@ static void state_class_ref(void) {
         if (scenario == TRANSITIVE_PARK) {
             XrLirBlock inner;
             XrLirFunction leaf = class_ref_test_function(m, "leaf", XR_LIR_TYPE_INVALID, &inner);
-            const XrLirInstruction park = {.op=XR_LIR_TASK_YIELD, .type=XR_LIR_UNIT};
+            const XrLirInstruction park = {.op=XR_LIR_SLEEP, .type=XR_LIR_UNIT};
             const XrLirInstruction call = {.op=XR_LIR_CALL, .type=XR_LIR_UNIT, .callee=leaf};
             OK(xr_lir_emit_effect(m, inner, &park));
             OK(xr_lir_set_terminator(m, inner, &ret));

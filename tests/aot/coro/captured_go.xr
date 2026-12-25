@@ -10,7 +10,7 @@ fn captured_sync_go(x: i64) -> i64 {
 
 fn captured_suspend_go(x: i64) -> i64 {
     fn inner() -> i64 {
-        Coro.yield()
+        Task.yieldNow()
         return x + 1
     }
 
@@ -22,7 +22,7 @@ fn captured_suspend_go(x: i64) -> i64 {
 fn nested_captured_suspend_go(x: i64) -> i64 {
     fn mid() -> i64 {
         fn inner() -> i64 {
-            Coro.yield()
+            Task.yieldNow()
             return x + 2
         }
 

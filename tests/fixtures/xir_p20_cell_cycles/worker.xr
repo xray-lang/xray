@@ -8,7 +8,7 @@ export fn make(mode: i64) -> fn(i64) -> i64 {
         return 42
     }
     const original = callback
-    Coro.yield()
+    Task.yieldNow()
     if (mode != 0) {
         original(0)
     }

@@ -66,7 +66,7 @@ static void branch(Hold *h, XrLirBlock from, XrLirBlock to, XrLirValue *argument
 
 static void cancellation(Hold *h, XrLirBlock *done, XrLirValue *tail, XrLirType type,
     XrLirType element, HoldMode mode) {
-    effect(h, *done, (XrLirInstruction){.op=XR_LIR_TASK_YIELD,.type=XR_LIR_UNIT});
+    effect(h, *done, (XrLirInstruction){.op=XR_LIR_SLEEP,.type=XR_LIR_UNIT});
     XrLirValue read = value(h, *done, (XrLirInstruction){.op=XR_LIR_FAIL_STATUS,.type=XR_LIR_U8});
     XrLirType types[] = {XR_LIR_U8, type};
     XrLirBlock normal = {0}, failure = {0};

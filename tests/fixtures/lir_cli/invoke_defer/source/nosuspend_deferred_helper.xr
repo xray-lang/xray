@@ -1,5 +1,5 @@
 fn finish() {
-    defer { Coro.yield() }
+    defer { Task.yieldNow() }
 }
 nosuspend fn checked() {
     finish()

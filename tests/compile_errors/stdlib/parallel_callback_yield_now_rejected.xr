@@ -1,5 +1,5 @@
 import parallel
 
 parallel.forEach(0..4, (i) => {
-    Coro.yield()
+    Task.yieldNow()
 }, parallel.Options(2))

@@ -18,7 +18,7 @@ fn make_worker(base: i64) -> fn() -> i64 {
 }
 
 fn yield_then_add(base: i64) -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return base + 1
 }
 

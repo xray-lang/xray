@@ -1,5 +1,5 @@
 fn worker(n: i64) -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return n * n
 }
 

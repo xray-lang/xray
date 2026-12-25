@@ -1,5 +1,5 @@
 export fn suspend_plus(x: i64) -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return x + 1
 }
 

@@ -4,7 +4,7 @@ struct Box<T> {
     static identity<U>(value:U)->U where U:Sendable { return value }
     call(f:fn()->i64)->i64 { return f() }
     static callStatic(f:fn()->i64)->i64 { return f() }
-    sleeper()->i64 { Coro.yield(); return 0 }
+    sleeper()->i64 { Task.yieldNow(); return 0 }
 }
 struct Other { get()->i64 { return 99 } }
 fn invoke(f:fn()->i64)->i64 { return f() }

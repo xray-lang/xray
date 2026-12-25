@@ -279,8 +279,6 @@ XR_LIR_OP(INVOKE_INDIRECT, "invoke_indirect", -1)
 /* Replace one element after checking the signed index. The input value stays unchanged. */
 XR_LIR_OP(FIXED_ARRAY_UPDATE, "fixed_array_update", 3)
 XR_LIR_OP(STRING_RUNES, "string_runes", 1)
-/* Give up one scheduler turn, with no dependency or guest result. */
-XR_LIR_OP(TASK_YIELD, "task_yield", 0)
 XR_LIR_OP(RUNE_ORDINAL, "rune_ordinal", 1)
 /* Call the registry entry that bits numbers, whose arguments or result are
  * managed. It borrows its arguments and returns an owned value. */

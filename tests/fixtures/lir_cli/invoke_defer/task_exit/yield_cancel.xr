@@ -2,7 +2,7 @@ import time
 
 fn normalExit() {
     defer {
-        Coro.yield()
+        Task.yieldNow()
         print("normal")
     }
 }
@@ -13,7 +13,7 @@ fn step(ready: Sender<i64>, n: i64) -> i64 {
     const name = "task-${n}"
     defer {
         print("cleanup", name)
-        Coro.yield()
+        Task.yieldNow()
         Task.checkpoint()
         print("resumed", name)
     }

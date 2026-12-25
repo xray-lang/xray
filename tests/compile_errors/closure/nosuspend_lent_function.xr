@@ -1,7 +1,7 @@
 // The callee can put any function into a variable that it borrows.
 fn ready() -> i64 { return 7 }
 fn pausing() -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return 9
 }
 fn replace(run: ref fn() -> i64) { run = pausing }

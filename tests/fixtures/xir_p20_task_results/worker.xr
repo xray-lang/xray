@@ -1,4 +1,4 @@
 export fn words()->Array<string> {
-    Coro.yield()
+    Task.yieldNow()
     return ["cedar", "birch"]
 }

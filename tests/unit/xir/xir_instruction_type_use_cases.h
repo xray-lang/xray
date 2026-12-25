@@ -26,7 +26,7 @@ static void instruction_default_enum_use(void) {
     XrXirType choice=(XrXirType)XR_XIR_CONSTRUCTED_TYPE_BASE;
     XrXirDefaultBinding binding={XR_XIR_DEFAULT_PARAMETER,1,0,2};
     XrXirDefaultTable defaults={&binding,1};
-    XrXirInstruction ops[]={{.op=XR_XIR_SUSPEND},
+    XrXirInstruction ops[]={{.op=XR_XIR_TASK_YIELD},
         {.op=XR_XIR_CALL_DEFAULT,.type=choice,.targets={1,0}},
         {.op=XR_XIR_CALL_DEFAULT,.type=choice,.targets={1,0}},
         {.op=XR_XIR_RETURN}};

@@ -1,5 +1,5 @@
 fn pure() -> i64 { return 7 }
-fn suspending() -> i64 { Coro.yield(); return 9 }
+fn suspending() -> i64 { Task.yieldNow(); return 9 }
 fn invoke(callback: fn() -> i64) -> i64 { return callback() }
 fn restore(callback: ref fn() -> i64) { callback = pure }
 nosuspend fn probe() {

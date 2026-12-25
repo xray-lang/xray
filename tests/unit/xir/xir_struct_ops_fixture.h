@@ -37,7 +37,7 @@ static XrXirArtifact *struct_ops_checked(const XrXirCompileContext *context, uns
         {XR_XIR_STRUCT_NEW,pair,{0,2},{0},0, {0}},
         {XR_XIR_STRUCT_GET,XR_XIR_STRING,{2},{0},1, {0}},
         {XR_XIR_OUTPUT,XR_XIR_UNIT,{3},{0},1, {0}},
-        {XR_XIR_SUSPEND,XR_XIR_UNIT,{0},{0},0, {0}},
+        {XR_XIR_TASK_YIELD,XR_XIR_UNIT,{0},{0},0, {0}},
         {XR_XIR_STRUCT_NEW,(XrXirType)257,{0},{0},0, {0}},
         {XR_XIR_RETURN,XR_XIR_UNIT,{2},{0},0, {0}}};
     uint32_t operands[] = {0,1};

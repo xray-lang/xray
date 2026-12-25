@@ -1,6 +1,6 @@
 enum Fault { Bad, Other }
 export fn pure()->i64 { return 7 }
-export fn sleeper() { Coro.yield() }
+export fn sleeper() { Task.yieldNow() }
 export fn relay<T>(value:T)->T { sleeper(); return value }
 export fn instantiated()->i64 { return relay<i64>(7) }
 export fn fail() throws(Fault)->i64 { throw Fault.Bad }
@@ -17,14 +17,14 @@ export fn capturedUse()->i64 {
 }
 fn literalDefault(f:fn()->i64=fn()->i64 { return 7 })->i64 { return f() }
 fn namedDefault(f:fn()->i64=pure)->i64 { return f() }
-fn rejectDefaultYield(f:fn()->i64=fn()->i64 { Coro.yield(); return 7 })->i64 { return f() }
+fn rejectDefaultYield(f:fn()->i64=fn()->i64 { Task.yieldNow(); return 7 })->i64 { return f() }
 fn rejectDefaultName(f:fn()->i64=unpromisedPure)->i64 { return f() }
 fn unpromisedPure()->i64 { return 7 }
-fn defaultCondition()->bool { Coro.yield(); return true }
+fn defaultCondition()->bool { Task.yieldNow(); return true }
 fn effectDefault(f:fn()->i64=defaultCondition()?fn()->i64 { return 7 }:fn()->i64 { return 0 })->i64 { return f() }
 fn effectDefaultUse()->i64 { return effectDefault() }
 fn rejectYield(f:fn()->i64)->i64 { return f() }
-fn withYield()->i64 { return rejectYield(fn()->i64 { Coro.yield(); return 7 }) }
+fn withYield()->i64 { return rejectYield(fn()->i64 { Task.yieldNow(); return 7 }) }
 fn rejectUnknown(f:fn()->i64)->i64 { return f() }
 fn withUnknown(f:fn()->i64)->i64 { return rejectUnknown(fn()->i64 { return f() }) }
 fn rejectGeneric(f:fn()->i64)->i64 { return f() }
@@ -72,7 +72,7 @@ export fn panicThrows() throws(Fault)->i64 { if (panicOnly()==0) { throw Fault.O
 enum GenericFault<T> { Bad { item:T } }
 fn genericFail<T>(item:T) throws(GenericFault<T>)->i64 { throw GenericFault<T>.Bad { item:item } }
 export fn genericUse() throws(GenericFault<i64>)->i64 { return genericFail<i64>(7) }
-export fn cellAfterYield() throws(Fault)->i64 { var e = Fault.Bad; Coro.yield(); throw e }
+export fn cellAfterYield() throws(Fault)->i64 { var e = Fault.Bad; Task.yieldNow(); throw e }
 export fn cellAfterOutput() throws(Fault)->i64 { var e = Fault.Bad; print(1); throw e }
 export fn genericCaught()->i64 { try { return genericFail<i64>(7) } catch(e:GenericFault<i64>) { return 37 } }
 fn genericHandled<T>(item:T)->i64 { try { return genericFail<T>(item) } catch(e:GenericFault<T>) { return 41 } }

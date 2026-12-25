@@ -355,8 +355,6 @@ static XrHirTypeId call_static(HirTyper *t, XrHirId node, XrHirDefId owner, XrHi
     const char *text = text_at(t, name);
     if (names(t, type_name, "JSON"))
         return call_json(t, node, name, wanted);
-    if (names(t, type_name, "Coro") && !strcmp(text, "yield"))
-        return gives_plain(t, scalar(XR_XIR_UNIT));
     if (names(t, type_name, "Thread") && !strcmp(text, "spawn"))
         return call_spawn(t, node);
     XrHirTypeId self = node_at(t, object)->kind == XR_HIR_NODE_TYPE_NAME ?

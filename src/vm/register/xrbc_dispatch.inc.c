@@ -675,14 +675,6 @@ XR_RBC_CASE(SLEEP) {
     }
     XR_RBC_NEXT();
 }
-XR_RBC_CASE(TASK_YIELD) {
-    uint32_t source = XR_RBC_SOURCE();
-    if (rbc_cancel_point(stack,source)) return rbc_failure_pending;
-    stack->task_wait = XRT_TASK_YIELD;
-    stack->task_wait_source = source;
-    frame->pc = pc;
-    return XR_RBC_OK;
-}
 XR_RBC_CASE(TEST_DEADLINE) {
     /* The selected error boundary invokes the test body exactly once. */
     const XrRbcCodeOwner *owner = xr_rbc_module_code_owner(module);

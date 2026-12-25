@@ -13,5 +13,5 @@ export fn captured() -> f32 {
     update()
     return value
 }
-fn rhs() -> f32 { sample = 100.0; Coro.yield(); return 0.5 }
+fn rhs() -> f32 { sample = 100.0; Task.yieldNow(); return 0.5 }
 export fn suspended() -> f32 { sample = 3.0; sample += rhs(); return sample }

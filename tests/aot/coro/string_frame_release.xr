@@ -1,6 +1,6 @@
 fn worker() -> string {
     var s = "hello" + "_aot"
-    Coro.yield()
+    Task.yieldNow()
     return s
 }
 

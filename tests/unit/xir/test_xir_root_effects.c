@@ -603,7 +603,7 @@ static void control_summary_detached(void) {
     XrXirInstruction rows[3][2] = {
         {{.op = XR_XIR_CALL, .immediate = 1}, {.op = XR_XIR_RETURN}},
         {{.op = XR_XIR_CALL, .immediate = 2}, {.op = XR_XIR_RETURN}},
-        {{.op = XR_XIR_SUSPEND}, {.op = XR_XIR_RETURN}}
+        {{.op = XR_XIR_TASK_YIELD}, {.op = XR_XIR_RETURN}}
     };
     XrXirFunction functions[3] = {0};
     for (uint32_t f = 0; f < 3; ++f)
@@ -747,7 +747,7 @@ static void suspension_parameter_equations(void) {
         functions[parameters[p]].parameters = parameter;
         functions[parameters[p]].parameter_count = 1;
     }
-    rows[2][0] = (XrXirInstruction){.op = XR_XIR_SUSPEND};
+    rows[2][0] = (XrXirInstruction){.op = XR_XIR_TASK_YIELD};
     rows[2][1] = (XrXirInstruction){.op = XR_XIR_RETURN};
     functions[2].instruction_count = 2;
     const uint32_t callers[] = {3, 4, 7, 11, 12, 15, 16};
@@ -838,8 +838,8 @@ static void suspension_reason_order(void) {
         {{.op = XR_XIR_CALL, .immediate = 1}, {.op = XR_XIR_CALL, .immediate = 2}, {.op = XR_XIR_RETURN}},
         {{.op = XR_XIR_CALL, .immediate = 0}, {.op = XR_XIR_CALL, .immediate = 3}, {.op = XR_XIR_RETURN}},
         {{.op = XR_XIR_CALL, .immediate = 4}, {.op = XR_XIR_RETURN}},
-        {{.op = XR_XIR_SUSPEND}, {.op = XR_XIR_RETURN}},
-        {{.op = XR_XIR_SUSPEND}, {.op = XR_XIR_RETURN}}
+        {{.op = XR_XIR_TASK_YIELD}, {.op = XR_XIR_RETURN}},
+        {{.op = XR_XIR_TASK_YIELD}, {.op = XR_XIR_RETURN}}
     };
     XrXirFunction functions[5] = {0};
     for (uint32_t f = 0; f < 5; ++f)
@@ -1696,7 +1696,7 @@ static void control_summary_kernel(void) {
         functions[f] = (XrXirFunction){.name = "f", .name_length = 1, .error_type = XR_XIR_NEVER,
             .blocks = &blocks[f], .block_count = 1, .instructions = rows[f], .instruction_count = 2};
     }
-    rows[count - 1][0] = (XrXirInstruction){.op = XR_XIR_SUSPEND};
+    rows[count - 1][0] = (XrXirInstruction){.op = XR_XIR_TASK_YIELD};
     XrXirModule module = {.stage = XR_XIR_BUILT, .functions = functions, .function_count = count};
     EffectControlSummary *summary = NULL;
     EffectMark baseline = effect_mark();
@@ -1722,7 +1722,7 @@ static void control_summary_kernel(void) {
     xir_effect_control_free(summary);
 
     XrXirInstruction terminal[3] = {
-        {.op = XR_XIR_CALL}, {.op = XR_XIR_SUSPEND}, {.op = XR_XIR_RETURN}
+        {.op = XR_XIR_CALL}, {.op = XR_XIR_TASK_YIELD}, {.op = XR_XIR_RETURN}
     };
     functions[2].instructions = terminal;
     functions[2].instruction_count = blocks[2].count = 3;

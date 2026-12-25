@@ -19,7 +19,7 @@ fn producer(data: Atomic<i64>, flag: Atomic<bool>) {
 
 fn consumer(data: Atomic<i64>, flag: Atomic<bool>) -> i64 {
     while (!flag.load(Ordering.Acquire)) {
-        Coro.yield()
+        Task.yieldNow()
     }
     return data.load(Ordering.Relaxed)
 }

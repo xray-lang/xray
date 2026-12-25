@@ -6,7 +6,7 @@ fn saved() -> Array<i64> {
 }
 fn later() -> i64 {
     trace = trace * 10 + 2
-    Coro.yield()
+    Task.yieldNow()
     source[0] = 7
     return 11
 }

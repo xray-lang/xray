@@ -4,7 +4,7 @@ fn worker(ch: Channel<Array<i64>>) -> i64 {
         _ => Array<i64>(0),
     }
     xs.push(99)
-    Coro.yield()
+    Task.yieldNow()
     return len(xs)
 }
 

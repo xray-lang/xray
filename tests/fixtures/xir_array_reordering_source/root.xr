@@ -42,7 +42,7 @@ export fn reorderNested() -> i64 {
 }
 fn unshiftSuspendedValue() -> string {
     trace = trace * 10 + 1
-    Coro.yield()
+    Task.yieldNow()
     a = ["newUnshift"]
     trace = trace * 10 + 2
     return "head"

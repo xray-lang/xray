@@ -1947,12 +1947,6 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             return source_array_static_call(ctx, node, result_context.type, value);
         SourceName *base = source_is_name(member.object) ?
             visible_name(ctx, source_variable_form(ctx, member.object).name) : NULL;
-        if (!base && source_is_name(member.object) && source_text_same(ctx, NULL, source_variable_form(ctx, member.object).name, "Coro") &&
-            source_text_same(ctx, NULL, member.name, "yield")) {
-            if (call.arg_count || call.type_arg_count)
-                return source_fail(ctx, node, XR_XIR_BAD_TYPE, "Coro.yield accepts no value or type arguments");
-            return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}}, value);
-        }
         if (source_thread_spawn_callee(ctx, callee)) return source_thread_spawn(ctx, node, value);
         SourceName *constructor_receiver;
         if (!source_static_select(ctx, callee, base, false, &selected)) return false;

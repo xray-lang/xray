@@ -16,7 +16,7 @@ fn recv_string(ch: Channel<string>) -> string {
 
 fn produce(n: i64) -> string {
     var s = glue("task_", string(n))
-    Coro.yield()
+    Task.yieldNow()
     return s
 }
 
@@ -24,7 +24,7 @@ fn build_map(seed: string) -> Map<string, string> {
     var key = glue("k", "9")
     var m: Map<string, string> = {}
     m.set(key, seed + "_value")
-    Coro.yield()
+    Task.yieldNow()
     return m
 }
 

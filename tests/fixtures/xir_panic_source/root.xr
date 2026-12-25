@@ -31,7 +31,7 @@ export fn indirect()->i64 {
 export fn suspended()->i64 { return faults.paused() }
 export fn suspendedHandler()->string {
     try { faults.business() }
-    catch(e:faults.Business) { Coro.yield(); return faults.identity<string>(typeName(e)) }
+    catch(e:faults.Business) { Task.yieldNow(); return faults.identity<string>(typeName(e)) }
     return "not caught"
 }
 export fn information()->faults.Business {

@@ -31,7 +31,7 @@ export fn panic()->i64 {
 }
 export fn cancelled()->string {
     defer { print("cancelled") }
-    Coro.yield()
+    Task.yieldNow()
     return "resumed"
 }
 fn identity<T>(value:T)->T { defer { print("generic") }; return value }
@@ -55,7 +55,7 @@ export fn fatalPanic()->i64 {
 }
 export fn fatalCancel()->i64 {
     defer{print(1/0)}
-    Coro.yield()
+    Task.yieldNow()
     return 99
 }
 
@@ -143,7 +143,7 @@ export fn memberOperators()->string{
     print(b.number);print(b.small as i64);print(b.real==(2.0 as f32));print(b.text)
     return concreteGenericUpdate<string>(saved)
 }
-fn yieldingMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};Coro.yield();return 4}
+fn yieldingMemberRhs()->i64{compoundState=CompoundFields{value:100,other:9};Task.yieldNow();return 4}
 export fn memberResume()->i64{defer{print(compoundState.value)};compoundState.value+=yieldingMemberRhs();const result=compoundState.value;return result+compoundState.other}
 export fn memberCancel()->i64{defer{print(compoundState.value)};compoundState.value+=yieldingMemberRhs();return 0}
 fn throwingMemberRhs() throws(Problem)->i64{compoundState=CompoundFields{value:100,other:9};throw Problem.Failed}

@@ -23,7 +23,7 @@ for (var i = 0; i < waiter_count; i++) {
 }
 
 for (var i = 0; i < 16; i++) {
-    Coro.yield()
+    Task.yieldNow()
 }
 
 ch.close()

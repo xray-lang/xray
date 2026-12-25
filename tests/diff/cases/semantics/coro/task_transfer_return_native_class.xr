@@ -7,7 +7,7 @@ class Box {
 }
 
 fn buildBox() -> Box {
-    Coro.yield()
+    Task.yieldNow()
     return Box(41)
 }
 

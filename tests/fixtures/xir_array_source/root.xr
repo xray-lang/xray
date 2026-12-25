@@ -70,7 +70,7 @@ export fn setOrder() -> string {
 }
 fn getSuspendedIndex() -> i64 {
     trace = trace * 10 + 1
-    Coro.yield()
+    Task.yieldNow()
     a = ["newGet"]
     trace = trace * 10 + 2
     return 0
@@ -82,7 +82,7 @@ export fn suspendedSnapshot() -> string {
 }
 fn setSuspendedIndex() -> i64 {
     trace = trace * 10 + 1
-    Coro.yield()
+    Task.yieldNow()
     trace = trace * 10 + 2
     return 1
 }
@@ -144,7 +144,7 @@ export fn nestedCompound() -> string {
     pathItems[pathIndex()].text += pathText()
     return pathItems[0].text + ":" + original[0].text
 }
-fn pathSuspendedValue() -> i64 { Coro.yield(); return pathValue() }
+fn pathSuspendedValue() -> i64 { Task.yieldNow(); return pathValue() }
 fn pathBadIndex() -> i64 { trace = trace * 10 + 1; return 1 }
 fn pathEmpty() -> i64 {
     trace = trace * 10 + 3

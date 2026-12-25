@@ -1,7 +1,7 @@
 import os
 
 fn count_args() -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return len((try! os.args()))
 }
 

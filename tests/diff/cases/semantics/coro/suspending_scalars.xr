@@ -6,50 +6,50 @@ import time
 enum Bad { No }
 
 fn half(x: f64) -> f64 {
-    Coro.yield()
+    Task.yieldNow()
     return x / 2.0
 }
 fn single(x: f32) -> f32 {
-    Coro.yield()
+    Task.yieldNow()
     return x * 2.0
 }
 fn byte(x: u8) -> u8 {
-    Coro.yield()
+    Task.yieldNow()
     return x + 1
 }
 fn low(x: i32) -> i32 {
-    Coro.yield()
+    Task.yieldNow()
     return x - 1
 }
 fn flip(x: bool) -> bool {
-    Coro.yield()
+    Task.yieldNow()
     return !x
 }
 fn letter(x: rune) -> rune {
-    Coro.yield()
+    Task.yieldNow()
     return x
 }
 fn wide(x: u64) -> u64 {
-    Coro.yield()
+    Task.yieldNow()
     return x + 1
 }
 fn mixed(name: string, x: f64, n: u16, k: i64) -> string {
-    Coro.yield()
+    Task.yieldNow()
     return "${name} ${x} ${n} ${k}"
 }
 
 fn checked(x: f64) throws(Bad) -> f64 {
-    Coro.yield()
+    Task.yieldNow()
     if (x < 0.0) { throw Bad.No }
     return x / 4.0
 }
 fn above(x: i32) throws(Bad) -> bool {
-    Coro.yield()
+    Task.yieldNow()
     if (x < 0) { throw Bad.No }
     return x > 3
 }
 fn next(x: u8) throws(Bad) -> u8 {
-    Coro.yield()
+    Task.yieldNow()
     if (x == 0) { throw Bad.No }
     return x + 1
 }

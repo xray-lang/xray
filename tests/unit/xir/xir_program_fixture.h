@@ -34,7 +34,7 @@ static XrXirArtifact *program_fixture_checked(const XrXirCompileContext *context
     };
     XrXirInstruction beta[12]; memcpy(beta, alpha, sizeof(beta));
     beta[0].immediate = 20; beta[2].immediate = 1; beta[4].immediate = 1; beta[6].immediate = 3;
-    if (mode) alpha[8] = (XrXirInstruction) {XR_XIR_SUSPEND, XR_XIR_UNIT, {0}, {0}, 0, {0}};
+    if (mode) alpha[8] = (XrXirInstruction) {XR_XIR_TASK_YIELD, XR_XIR_UNIT, {0}, {0}, 0, {0}};
     const uint32_t error_operand=9;
     if (mode == 2) {
         alpha[10]=(XrXirInstruction){XR_XIR_ENUM_NEW,(XrXirType)256,{0,1},{0},0, {0}};

@@ -8,7 +8,7 @@ export fn run()->string {
         print(count)
     }
     print(count)
-    Coro.yield()
+    Task.yieldNow()
     count += 10
     return held
 }

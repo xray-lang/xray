@@ -256,7 +256,7 @@ typedef struct SelectStmtNode {
 //   `yield expr`     — generator value production (the enclosing function is a
 //                      generator returning Iterator<T>).
 //   value == NULL is invalid at parse time (bare `yield` is rejected; use
-//   `Coro.yield()` for cooperative scheduling).
+//   `Task.yieldNow()` for cooperative scheduling).
 typedef struct YieldStmtNode {
     AstNode *value;
 } YieldStmtNode;

@@ -1,7 +1,7 @@
 // One of the two tuples that can be in the variable came from the caller.
 fn ready() -> i64 { return 7 }
 fn pausing() -> i64 {
-    Coro.yield()
+    Task.yieldNow()
     return 9
 }
 nosuspend fn probe(given: (fn() -> i64, i64), take: bool) {

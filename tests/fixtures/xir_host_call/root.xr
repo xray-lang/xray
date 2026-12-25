@@ -5,26 +5,26 @@ export fn normal()->string {
     state += 1
     defer { print(state) }
     print(state)
-    Coro.yield()
+    Task.yieldNow()
     state += 10
     print(state)
-    Coro.yield()
+    Task.yieldNow()
     return held
 }
 export fn failed()->string {
     defer { print(7) }
-    Coro.yield()
+    Task.yieldNow()
     assert(false, "owned" + "-panic")
     return "unreachable"
 }
 export fn cleanupAllocated()->i64 {
     defer { print("clean" + "up") }
-    Coro.yield()
+    Task.yieldNow()
     return 0
 }
 export fn cleanupFatal()->i64 {
     defer { assert(false, "cleanup") }
-    Coro.yield()
+    Task.yieldNow()
     return 0
 }
 export fn current()->i64 { return state }
@@ -36,12 +36,12 @@ export fn spin()->i64 {
 export fn reader()->fn()->i64 { return fn()->i64 { return state } }
 fn runningChild()->i64 {
     defer { print(73) }
-    while (true) { Coro.yield() }
+    while (true) { Task.yieldNow() }
     return 7
 }
 export fn children()->i64 {
     defer { print(74) }
     const task = go runningChild()
-    while (true) { Coro.yield() }
+    while (true) { Task.yieldNow() }
     return await task
 }

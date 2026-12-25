@@ -2304,14 +2304,14 @@ AstNode *xr_parse_declaration(Parser *parser) {
     }
 
     // yield statement: `yield expr` produces a generator value. Bare `yield`
-    // (cooperative scheduling) was removed in favor of `Coro.yield()`.
+    // (cooperative scheduling) was removed in favor of `Task.yieldNow()`.
     if (xr_parser_match(parser, TK_YIELD)) {
         int line = parser->previous.line, column = parser->previous.column;
         if (xr_parser_check(parser, TK_SEMICOLON) || xr_parser_check(parser, TK_RBRACE) ||
             xr_parser_check(parser, TK_EOF)) {
             do {
                 xr_parser_error_at_current(
-                parser, "`yield` requires a value (generator value production); use `Coro.yield()` "
+                parser, "`yield` requires a value (generator value production); use `Task.yieldNow()` "
                         "for cooperative scheduling");
                 if (!xr_parser_healthy(parser)) return NULL;
             } while (0);

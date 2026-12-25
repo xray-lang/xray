@@ -17,7 +17,7 @@ fn map_worker(seed: string) -> Map<string, string> {
     var k = make_key(3)
     var m: Map<string, string> = {}
     m.set(k, seed + "_value")
-    Coro.yield()
+    Task.yieldNow()
     return m
 }
 

@@ -3205,7 +3205,7 @@ if(BUILD_TESTS)
         NAME aot_standalone_suite
         COMMAND ${CMAKE_COMMAND} -E env
                 XRAY_AOT_TOMBSTONE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/TOMBSTONES.tsv
-                XRAY_AOT_TOMBSTONE_MAX=110
+                XRAY_AOT_TOMBSTONE_MAX=106
                 ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_tests.py
                 $<TARGET_FILE:xray>

@@ -4,10 +4,10 @@ export fn run()->string {
     const held = "root" + "-result"
     count += 1
     print(count)
-    Coro.yield()
+    Task.yieldNow()
     count += 10
     print(count)
-    Coro.yield()
+    Task.yieldNow()
     return held
 }
 
