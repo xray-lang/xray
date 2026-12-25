@@ -15,7 +15,6 @@
 #include "xnative_hash_table.h"
 #include "xnative_map_backing.h"
 #include "xnative_status.h"
-#include "xnative_task.h"
 #include "base/xchecks.h"
 #include "base/xsigned_rc.h"
 #include <string.h>
@@ -30,7 +29,7 @@ typedef struct Separation {
 
 /* What a level is made of, read from the object itself. */
 typedef enum LevelKind {
-    LEVEL_NONE, LEVEL_SCALARS, LEVEL_ROWS, LEVEL_TABLE, LEVEL_TEXT_MAP, LEVEL_TASKS
+    LEVEL_NONE, LEVEL_SCALARS, LEVEL_ROWS, LEVEL_TABLE, LEVEL_TEXT_MAP
 } LevelKind;
 typedef struct Level {
     LevelKind kind;
@@ -46,7 +45,6 @@ static Level level_of(const XrtManagedHeader *owner) {
         level.row = xrt_value_plan_hash_layout(level.row)->value;
     } else if ((level.family = xrt_backing_array_family(owner)) != XRT_BACKING_ARRAY_COUNT) level.kind = LEVEL_SCALARS;
     else if (xrt_map_backing_matches(owner)) level.kind = LEVEL_TEXT_MAP;
-    else if (xrt_task_array_owner(owner)) level.kind = LEVEL_TASKS;
     return level;
 }
 static XrtManagedStatus level_repeat(const Separation *work, const Level *level, const XrtManagedHeader *source,
@@ -58,7 +56,6 @@ static XrtManagedStatus level_repeat(const Separation *work, const Level *level,
     case LEVEL_ROWS: return xrt_array_backing_inline_copy_create(array, empty);
     case LEVEL_TABLE: return xrt_hash_copy_create(source, empty);
     case LEVEL_TEXT_MAP: return xrt_map_backing_copy_create(work->types, (const XrtMapBacking *)source, empty);
-    case LEVEL_TASKS: return xrt_task_array_copy_create(source, empty);
     case LEVEL_NONE: break;
     }
     XR_UNREACHABLE();

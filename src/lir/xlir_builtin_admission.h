@@ -35,7 +35,7 @@ static inline bool lir_builtin_or_fixed_type(const XrLirModule *module, XrLirTyp
 
 static inline bool lir_definition_type(const XrLirModule *module, XrLirType type) {
     if (xr_lir_inline_aggregate_type(module, type) || xr_lir_class_payload(module, type, NULL) ||
-        xr_lir_hash_type(module, type) || xr_lir_channel_endpoint(module, type)) return true;
+        xr_lir_hash_type(module, type) || xr_lir_runtime_handle(module, type)) return true;
     if (lir_builtin_or_fixed_type(module, type)) return true;
     /* A sum whose fields own anything is a boxed owner like a managed record. */
     XrLirTypeView sum = {0};
@@ -86,10 +86,6 @@ static inline bool lir_module_has_builtin_abi(const XrLirModule *module) {
         if (lir_builtin_signature(signature.result, signature.parameters, signature.parameter_count)) continue;
         XrLirArrayIntrinsic array;
         if (xr_lir_array_intrinsic_view(module,signature.id,&array) == XR_LIR_OK && array.id) {
-            if (array.operation == XR_LIR_ARRAY_OP_TASK_ALL_I64 && signature.result == XR_LIR_TASK_ARRAY &&
-                array.parameter_count == 1 && array.parameter_elements[0] == XR_LIR_TASK_I64) continue;
-            if (array.operation == XR_LIR_ARRAY_OP_TASK_FIRST && xr_lir_task_handle(signature.result) &&
-                array.parameter_count == 1 && array.parameter_elements[0] == signature.result) continue;
             if ((array.operation == XR_LIR_ARRAY_OP_NEW || array.operation == XR_LIR_ARRAY_OP_REPEAT) &&
                 xr_lir_inline_array_ordinal(module, array.result_element)) continue;
             if (array.operation == XR_LIR_ARRAY_OP_GET && array.parameter_count == 2 && array.parameter_elements &&

@@ -31,8 +31,7 @@ static void timeout_drop(void *context) {
 static void timeout_cancel_worker(XrtTaskTimeout *wait, XrtTaskHandle worker) {
     if (!worker) return;
     XrtScheduler *s = wait->scheduler;
-    const XrtTask *t = xrt_task_current(s);
-    if (t != worker)
+    if (!s->disposing && xrt_task_current(s) != (const XrtTask *)worker)
         XR_CHECK(xrt_sched_cancel(s,worker,wait->source) == XRT_MANAGED_OK, "the timeout owns its contender");
     XR_CHECK(release_owner(s,worker) == XRT_MANAGED_OK, "the timeout releases its contender once");
 }
@@ -50,10 +49,8 @@ static void timeout_detach(XrtTaskTimeout *wait, bool cancel_input) {
 static void timeout_abandon(void *context) {
     XrtTaskTimeout *wait = context;
     XrtScheduler *s = wait->scheduler;
-    if (!s->disposing) {
-        if (!aggregate_abandoned(s,wait->observation,timeout_abandon,wait)) return;
-        timeout_detach(wait,true);
-    }
+    if (!s->disposing && !aggregate_abandoned(s,wait->observation,timeout_abandon,wait)) return;
+    timeout_detach(wait,!s->disposing);
     timeout_drop(wait);
 }
 
@@ -177,7 +174,7 @@ XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *s, XrtTaskHandle i
 static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskHandle input,
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty) {
     XrtTask *task = task_of(s,input);
-    XRT_PROVEN(empty && !*empty && task && task->owners && !task->private_event,
+    XRT_PROVEN(empty && !*empty && task && task_handles(task) && !task->private_event,
         "a timeout observes a held language task into an empty output");
     XrtTaskHandle observer = 0;
     XrtManagedStatus status = xrt_sched_promise(s,&observer);

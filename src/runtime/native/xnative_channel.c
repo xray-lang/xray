@@ -46,11 +46,10 @@ typedef struct ChannelQueue {
     bool owned;
     /* A thaw is walking the buffered rows. */
     bool thawing;
-    /* A stream fed by pump tasks keeps their handles under a lease. A pump
+    /* A stream fed by pump tasks keeps their handles. A pump
      * that fails leaves a copy of its failure, under the lock and before it
      * releases the sender, so every receive that reads the end sees it.
      * Written once; failed_pump numbers the pump from one. */
-    void *pump_lease;
     XrtTaskHandle *pumps;
     uint32_t pump_count, failed_pump;
     XrtExecutionFailure failure;
@@ -147,7 +146,7 @@ static void channel_end_drop(XrtManagedHeader *header, void *unused) {
     if (atomic_fetch_sub_explicit(&q->ends, 1, memory_order_acq_rel) == 1) {
         XrtBillingOwner *billing = q->billing;
         xrt_execution_failure_drop(&q->failure);
-        xrt_sched_handles_release(q->pump_lease, q->pumps, q->pump_count);
+        for (uint32_t i = 0; i < q->pump_count; ++i) xrt_managed_drop(q->pumps[i]);
         if (q->pumps) xrt_managed_metadata_free(billing, q->pumps, (size_t)q->pump_count * sizeof(*q->pumps));
         xrt_value_plan_drop(q->element);
         xrt_managed_metadata_free(billing, q, sizeof(*q));
@@ -186,29 +185,26 @@ static ChannelEndpoint *channel_endpoint(XrtManagedHeader *header) {
 
 /* The stream takes over the handles of the pumps that feed it, once. On
  * failure they are released instead. */
-XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver, XrtScheduler *s,
+XR_FUNC XrtManagedStatus xrt_channel_stream_adopt(XrtManagedHeader *receiver,
     const XrtTaskHandle *pumps, uint32_t count) {
     ChannelEndpoint *end = channel_endpoint(receiver);
-    void *lease = NULL, *memory = NULL;
-    XRT_PROVEN(end && !end->sender && end->queue && s && (pumps || !count),
+    void *memory = NULL;
+    XRT_PROVEN(end && !end->sender && end->queue && (pumps || !count),
         "a stream adopts its pumps on its receiving end");
     XrtManagedStatus status = XRT_MANAGED_OK;
-    if (status == XRT_MANAGED_OK && count) status = xrt_sched_handles_lease(s, &lease);
-    if (status == XRT_MANAGED_OK && count)
+    if (count)
         status = xrt_managed_metadata_allocate(end->queue->billing, (size_t)count * sizeof(*pumps), &memory);
     if (status == XRT_MANAGED_OK && count) {
         memcpy(memory, pumps, (size_t)count * sizeof(*pumps));
         ChannelQueue *q = end->queue;
         channel_lock(q);
         XRT_PROVEN(!q->pumps, "a stream adopts its pumps once");
-        q->pump_lease = lease;
         q->pumps = memory;
         q->pump_count = count;
         channel_unlock(q);
         return XRT_MANAGED_OK;
     }
-    if (s) for (uint32_t i = 0; i < count; ++i) (void)xrt_sched_unwind_release(s, pumps[i]);
-    xrt_sched_handles_release(lease, NULL, 0);
+    for (uint32_t i = 0; i < count; ++i) xrt_managed_drop(pumps[i]);
     return status;
 }
 /* A pump leaves its failure before it releases the sender; the first stays.
@@ -236,10 +232,9 @@ static bool channel_stream_failure(ChannelQueue *q, XrtExecutionFailure *empty, 
     channel_lock(q);
     uint32_t failed = q->sender_closed ? q->failed_pump : 0;
     XrtTaskHandle pump = failed && failed <= q->pump_count ? q->pumps[failed - 1] : 0;
-    void *lease = q->pump_lease;
     channel_unlock(q);
     if (XR_LIKELY(!failed)) return false;
-    if (pump) xrt_sched_handles_observe(lease, pump);
+    if (pump) xrt_task_handle_observe(pump);
     *copied = xrt_execution_failure_copy(&q->failure, empty);
     return true;
 }

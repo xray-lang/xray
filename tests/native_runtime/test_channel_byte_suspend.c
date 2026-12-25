@@ -148,16 +148,16 @@ static XrtTaskStep run_task(void *context, uint32_t role, const int64_t *args, u
         CHECK(!begin_receive(scheduler, probe).value && probe->wait.operation && probe->wait.ready == XRT_TASK_PARKED);
         probe->stage = 1;
         if (probe->mode == BYTE_EARLY) {
-            CHECK(xrt_park_phase(atomic_load_explicit(&probe->task->park, memory_order_acquire)) == XRT_PARK_ARMED);
+            CHECK(xrt_park_phase(atomic_load_explicit(&((const XrtTask *)probe->task)->park, memory_order_acquire)) == XRT_PARK_ARMED);
             CHECK(try_send(probe->endpoints.sender, probe->message) == XRT_SEND_SENT);
-            CHECK(xrt_park_phase(atomic_load_explicit(&probe->task->park, memory_order_acquire)) == XRT_PARK_WOKEN);
+            CHECK(xrt_park_phase(atomic_load_explicit(&((const XrtTask *)probe->task)->park, memory_order_acquire)) == XRT_PARK_WOKEN);
             probe->stage = 2;
         }
         return (XrtTaskStep){.wait_for=probe->wait.ready, .resume=continue_receive,
             .frame=probe, .drop_frame=drop_frame, .wait_source=1};
     }
     CHECK(role == 2 && probe->stage == 1);
-    CHECK(xrt_park_phase(atomic_load_explicit(&probe->task->park, memory_order_acquire)) == XRT_PARK_PARKED);
+    CHECK(xrt_park_phase(atomic_load_explicit(&((const XrtTask *)probe->task)->park, memory_order_acquire)) == XRT_PARK_PARKED);
     if (probe->mode == BYTE_CANCEL) {
         OK(xrt_sched_cancel(scheduler, probe->task, 1));
     } else if (probe->mode == BYTE_CLOSE) {

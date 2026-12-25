@@ -588,34 +588,6 @@ static void aggregate_bank_failures(void) {
     xrt_locations_release(locations);
 }
 
-static void ready_await_allocations(void) {
-    XrtLocationOwner *locations = NULL;
-    XR_CHECK(xrt_locations_create(NULL, 0, &locations) == XRT_LOCATION_OK, "task locations");
-    size_t baseline = 0;
-    for (int repeat = 0; repeat <= 1; ++repeat) {
-        TaskWordFixture fixture;
-        make_task_words(&fixture, repeat != 0);
-        XrRbcExecution *execution = NULL;
-        nullable_failure = SIZE_MAX;
-        nullable_attempts = 0;
-        nullable_observe = true;
-        XR_CHECK(xr_rbc_module_prepare(&fixture.module, 0, NULL, 0, locations, &execution) == XR_RBC_OK,
-            "scalar task prepares");
-        size_t prepared = nullable_attempts;
-        XrRbcOutcome *outcome = xr_rbc_execution_run(execution);
-        size_t allocations = nullable_attempts - prepared;
-        uint64_t value = 0;
-        XR_CHECK(xr_rbc_outcome_bits(outcome, &value) && value == 42, "both waits see the completed result");
-        if (!repeat) baseline = allocations;
-        else XR_CHECK(allocations == baseline, "ready await adds zero VM allocations");
-        xr_rbc_outcome_free(&outcome);
-        xr_rbc_execution_free(&execution);
-        nullable_observe = false;
-        XR_CHECK(!nullable_live, "task VM and worker VM release their banks");
-    }
-    xrt_locations_release(locations);
-}
-
 /* A state read can legitimately have no result register. An environment
  * field supplying an actual scalar argument must always produce bits. */
 static void parallel_capture_fields(void) {
@@ -670,7 +642,6 @@ int main(int argc, char **argv) {
         return 2;
     }
     parallel_capture_fields();
-    ready_await_allocations();
     nullable_allocation_failures();
     aggregate_call_failures();
     aggregate_bank_failures();

@@ -62,22 +62,16 @@ enum XrLirBuiltinType {
     XR_LIR_MAP_STRING_I64_CELL,
     XR_LIR_MAP_STRING_I64_REF,
     XR_LIR_I64_REF,
-    /* Execution-scoped handle to Task<i64, Never>. */
-    XR_LIR_TASK_I64,
     XR_LIR_SENDER_I64, XR_LIR_RECEIVER_I64,
-    XR_LIR_TASK_UNIT, XR_LIR_TASK_GROUP,
+    XR_LIR_TASK_GROUP,
     XR_LIR_SENDER_STRING, XR_LIR_RECEIVER_STRING,
-    XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL,
-    XR_LIR_TASK_STRING, XR_LIR_ATOMIC_F64,
+    XR_LIR_ATOMIC_I64, XR_LIR_ATOMIC_BOOL, XR_LIR_ATOMIC_F64,
     XR_LIR_ERASED_ERROR,
-    /* A Task whose result is an Array. The value names the element. */
-    XR_LIR_TASK_ARRAY,
     /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
     XR_LIR_ITERATOR_I64,
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
     XR_LIR_RUNE,
     XR_LIR_ITERATOR_RUNE,
-    XR_LIR_TASK_BOOL,
     XR_LIR_TYPE_COUNT
 };
 
@@ -104,25 +98,6 @@ static inline bool xr_lir_iterator_handle(XrLirType type) {
 
 static inline bool xr_lir_failure_snapshot(XrLirType type) {
     return type == XR_LIR_ERASED_ERROR;
-}
-
-/* A task handle's type is its result lane. A worker's business error is not
- * part of the handle type: only a direct go produces a handle whose worker
- * may throw, and a handle never leaves the function that spawned it, so the
- * error is always read from the spawning instruction. */
-static inline bool xr_lir_task_handle(XrLirType type) {
-    return type == XR_LIR_TASK_BOOL || type == XR_LIR_TASK_I64 || type == XR_LIR_TASK_UNIT || type == XR_LIR_TASK_STRING ||
-        type == XR_LIR_TASK_ARRAY;
-}
-static inline XrLirType xr_lir_task_payload(XrLirType task) {
-    switch (task) {
-    case XR_LIR_TASK_BOOL: return XR_LIR_I1;
-    case XR_LIR_TASK_I64: return XR_LIR_I64;
-    case XR_LIR_TASK_UNIT: return XR_LIR_UNIT;
-    case XR_LIR_TASK_STRING: return XR_LIR_STRING;
-    case XR_LIR_TASK_ARRAY: return XR_LIR_ARRAY;
-    default: return XR_LIR_TYPE_INVALID;
-    }
 }
 
 /* Workers borrow published constants from their receiving execution. The
@@ -186,12 +161,14 @@ enum { XR_LIR_GO_NAME_SHIFT = 32 };
  * which goes on over the first edge. The second edge, of a group whose members
  * throw, is taken when the group itself had cancelled the member its body
  * waited for: that cancellation ends here and the group's error leaves. The
- * upper half of a SCOPE_JOIN's bits names the literal that describes the error
- * of that edge, unless the ordinal of a variant is all of it. */
+ * upper half of the bits of a TASK_AWAIT or a SCOPE_JOIN names the literal that
+ * describes the error of its second edge, unless the ordinal of a variant is
+ * all of it. */
 enum { XR_LIR_AWAIT_LANDED = 1, XR_LIR_AWAIT_ABANDON = 2, XR_LIR_AWAIT_CANCELLED = 4 };
 enum { XR_LIR_SCOPE_ERROR_LIMIT = 256 }; /* The enums in the union that a group passes on. */
-/* TASK_RELEASE bits: only the wait that has just ended ever named the
- * handle, so the delivered value goes with it and its receiver owns it alone. */
+/* VALUE_DROP bits, for the handle of a task: only the wait that has just ended
+ * ever named the handle, so the delivered value goes with it and its receiver
+ * owns it alone. */
 enum { XR_LIR_RELEASE_DELIVERED = 1 };
 /* NULLABLE_UNWRAP bits: the producer proves the value present, so the
  * unwrap is no failure point; the backends still check it. */
@@ -428,8 +405,10 @@ static inline uint32_t xr_lir_spawn_facts(const XrLirInstructionView *spawn) {
 static inline uint32_t xr_lir_spawn_name(const XrLirInstructionView *spawn) {
     return (uint32_t)(spawn->bits >> XR_LIR_GO_NAME_SHIFT);
 }
-static inline uint32_t xr_lir_scope_error_literal(const XrLirInstructionView *join) {
-    return (uint32_t)(join->bits >> 32);
+/* The literal that describes the error which the second edge of a TASK_AWAIT or
+ * a SCOPE_JOIN receives. Zero when the ordinal of a variant is all of it. */
+static inline uint32_t xr_lir_received_error_literal(const XrLirInstructionView *wait) {
+    return (uint32_t)(wait->bits >> 32);
 }
 /* A terminator whose last edge is its failure landing: a landed await, or a
  * try assertion with an edge of its own. The landing's first parameter

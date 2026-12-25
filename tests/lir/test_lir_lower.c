@@ -774,19 +774,30 @@ static void await_assertion_dispatch(void) {
             if (term->op != XR_LIR_TASK_AWAIT) continue;
             CHECK(f->may_suspend && xr_lir_await_error(term) && xr_lir_invoke_dispatch(f, term->edges[1].target));
             XrLirBlockData *dispatch = &f->blocks[term->edges[1].target - 1];
-            CHECK(dispatch->instruction_count == 2 && dispatch->parameter_count == 1);
+            /* Every block gets the handle from the one before, as it does an error. */
+            CHECK(dispatch->instruction_count == 2 && dispatch->parameter_count == 2);
+            CHECK(term->edges[1].argument_count == 1 && term->edges[1].arguments[0] == term->operands[0]);
             XrLirInstructionView *read = &dispatch->instructions[0].view;
             XrLirInstructionView *branch = &dispatch->instructions[1].view;
             CHECK(read->op == XR_LIR_FAIL_STATUS && branch->op == XR_LIR_FAIL_BR &&
-                branch->operands[0] == read->result && branch->edges[0].argument_count == 1 &&
-                branch->edges[0].arguments[0] == dispatch->parameters[0]);
+                branch->operands[0] == read->result && branch->edges[0].argument_count == 2 &&
+                branch->edges[0].arguments[0] == dispatch->parameters[0] &&
+                branch->edges[0].arguments[1] == dispatch->parameters[1] &&
+                branch->edges[1].argument_count == 1 && branch->edges[1].arguments[0] == dispatch->parameters[1]);
             XrLirBlockData *landing = &f->blocks[branch->edges[1].target - 1];
-            CHECK(landing->instruction_count == 2 && landing->parameter_count == 1);
-            CHECK(landing->instructions[0].view.op == XR_LIR_TASK_UNWIND_RELEASE &&
-                landing->instructions[0].view.operands[0] == term->operands[0] &&
+            CHECK(landing->instruction_count == 2 && landing->parameter_count == 2);
+            CHECK(landing->instructions[0].view.op == XR_LIR_VALUE_DROP &&
+                landing->instructions[0].view.operands[0] == landing->parameters[1] &&
                 landing->instructions[1].view.op == XR_LIR_FAIL_RETURN &&
                 landing->instructions[1].view.operands[0] == landing->parameters[0]);
             XrLirBlockData *handler = &f->blocks[xr_lir_invoke_handler(f, term->edges[1].target) - 1];
+            /* The way to the panic ends the handle first and hands on the error. */
+            CHECK(handler->instruction_count == 2 && handler->parameter_count == 2 &&
+                handler->instructions[0].view.op == XR_LIR_VALUE_DROP &&
+                handler->instructions[0].view.operands[0] == handler->parameters[1] &&
+                handler->instructions[1].view.op == XR_LIR_BR &&
+                handler->instructions[1].view.edges[0].arguments[0] == handler->parameters[0]);
+            handler = &f->blocks[handler->instructions[1].view.edges[0].target - 1];
             XrLirInstructionView *panic = &handler->instructions[handler->instruction_count - 1].view;
             CHECK(panic->op == XR_LIR_PANIC_ERROR && panic->operands[0] == handler->parameters[0]);
             /* A pre-dispatch E dominates the handler but must not replace its formal. */
@@ -2017,6 +2028,14 @@ static void test_selected_role_timeout(const char *fixtures) {
     xr_compile_resources_release(resources);
 }
 
+/* Whether NAMED in the block behind WAIT is the handle that WAIT waited for. */
+static bool wait_hands_on(const XrLirFunctionData *f, const XrLirInstructionView *wait, uint32_t named) {
+    const XrLirEdgeView *edge = &wait->edges[0];
+    const XrLirBlockData *next = &f->blocks[edge->target - 1];
+    for (uint32_t p = 0; p < edge->argument_count; ++p)
+        if (next->parameters[p] == named) return edge->arguments[p] == wait->operands[0];
+    return named == wait->operands[0];
+}
 /* A cleanup may start tasks and wait for them. Its only copy is in work. */
 static void cleanup_task_observation(void) {
     XrLirLowered output = lower_text("fn child(n:i64)->i64{return n}\n"
@@ -2024,6 +2043,7 @@ static void cleanup_task_observation(void) {
         "print(a.awaitResult().ordinal); print(b.awaitResult().ordinal)}}\n"
         "work()\n");
     XrLirInstructionView *polls[2] = {0}, *waits[2] = {0};
+    const XrLirFunctionData *owner = NULL;
     unsigned count = 0, wait_count = 0, releases = 0;
     for (uint32_t i = 0; i < output.module->function_count; ++i) {
         XrLirFunctionData *f = &output.module->functions[i];
@@ -2032,25 +2052,29 @@ static void cleanup_task_observation(void) {
             for (uint32_t n = 0; n < block->instruction_count; ++n) {
                 XrLirInstructionView *v = &block->instructions[n].view;
                 if (v->op == XR_LIR_TASK_POLL) { CHECK(count < 2); polls[count++] = v; }
-                if (v->op == XR_LIR_TASK_WAIT_RESULT) { CHECK(wait_count < 2); waits[wait_count++] = v; }
+                if (v->op == XR_LIR_TASK_WAIT_RESULT) { CHECK(wait_count < 2); waits[wait_count++] = v; owner = f; }
             }
         }
     }
     CHECK(count == 2 && wait_count == 2 && polls[0]->operands[0] != polls[1]->operands[0]);
     /* Both handles are live and have the same type. Each result is read from
      * the handle whose wait just completed. */
-    for (unsigned i = 0; i < 2; ++i) CHECK(polls[i]->operands[0] == waits[i]->operands[0]);
+    for (unsigned i = 0; i < 2; ++i) CHECK(wait_hands_on(owner, waits[i], polls[i]->operands[0]));
     /* The copy owns the handles it made. No exit may leave one behind. */
     for (uint32_t i = 0; i < output.module->function_count; ++i) {
         XrLirFunctionData *f = &output.module->functions[i];
         for (uint32_t b = 0; b < f->block_count; ++b)
             for (uint32_t n = 0; n < f->blocks[b].instruction_count; ++n) {
                 XrLirInstructionView *v = &f->blocks[b].instructions[n].view;
-                if (v->op != XR_LIR_TASK_RELEASE) continue;
+                if (v->op != XR_LIR_VALUE_DROP ||
+                    !xr_lir_task_handle(output.module, f->values[v->operands[0] - 1].type)) continue;
                 ++releases;
+                const uint64_t bits = v->bits;
                 v->op = XR_LIR_TASK_CANCEL;
+                v->bits = 0;
                 CHECK(xr_lir_verify(output.module, NULL) == XR_LIR_VERIFY_ERROR);
-                v->op = XR_LIR_TASK_RELEASE;
+                v->op = XR_LIR_VALUE_DROP;
+                v->bits = bits;
             }
     }
     CHECK(releases >= 2);
@@ -2073,7 +2097,7 @@ static void task_scope_raw_ownership(void) {
             for (uint32_t n = 0; n < block->instruction_count; ++n) {
                 XrLirInstructionView *v = &block->instructions[n].view;
                 if (v->op == XR_LIR_SCOPED_GO) { CHECK(spawned < 2); members[spawned++] = v; }
-                if (v->op == XR_LIR_TASK_RELEASE && spawned == 2 && v->operands[0] == members[1]->result)
+                if (v->op == XR_LIR_VALUE_DROP && spawned == 2 && v->operands[0] == members[1]->result)
                     loop_release = v;
                 /* A cancelled wait of the body would join on a path of its own. */
                 if (v->op != XR_LIR_SCOPE_JOIN || v->bits & XR_LIR_AWAIT_CANCELLED) continue;
@@ -2091,7 +2115,7 @@ static void task_scope_raw_ownership(void) {
     CHECK(loop_release);
     loop_release->op = XR_LIR_TASK_CANCEL;
     CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
-    loop_release->op = XR_LIR_TASK_RELEASE;
+    loop_release->op = XR_LIR_VALUE_DROP;
     XrLirInstructionView join = *joins[1];
     joins[1]->operands = joins[0]->operands;
     CHECK(xr_lir_verify(output.module, &issue) == XR_LIR_VERIFY_ERROR);
@@ -2145,7 +2169,7 @@ static void task_scope_exits(void) {
                     waits += op->op == XR_LIR_SCOPE_WAIT;
                     if (op->op != XR_LIR_SCOPE_JOIN) continue;
                     CHECK(!(op->bits & XR_LIR_AWAIT_LANDED));
-                    described += xr_lir_scope_error_literal(op) != 0;
+                    described += xr_lir_received_error_literal(op) != 0;
                     ++*(op->bits & XR_LIR_AWAIT_ABANDON ? &abandoned : op->bits & XR_LIR_AWAIT_CANCELLED ? &cancelled : &joined);
                 }
             if (i != 1 || !joined) continue;
@@ -2244,7 +2268,7 @@ static void cold_task_scope(void) {
     OK(xr_lir_print(output.module, write_text, &printed));
     const char *open = strstr(printed.bytes, "scope_begin task_group");
     const char *first = open ? strstr(open, "scoped_go ") : NULL;
-    const char *drop = first ? strstr(first, "task_release ") : NULL;
+    const char *drop = first ? strstr(first, "value_drop ") : NULL;
     const char *second = drop ? strstr(drop, "scoped_go ") : NULL;
     const char *wait = second ? strstr(second, "scope_wait ") : NULL;
     const char *join = wait ? strstr(wait, "scope_join ") : NULL;

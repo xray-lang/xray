@@ -48,7 +48,7 @@ static void request_cancel(XrtScheduler *s, XrtTask *task, uint32_t source) {
 XR_FUNC XrtManagedStatus xrt_sched_cancel(XrtScheduler *s, XrtTaskHandle id, uint32_t source) {
     xrt_sched_lock(s);
     XrtTask *task = task_of(s,id);
-    XRT_PROVEN(task && task->owners && task->state != TASK_PROMISE, "a cancellation names a held language task");
+    XRT_PROVEN(task && task_handles(task) && task->state != TASK_PROMISE, "a cancellation names a held language task");
     request_cancel(s,task,source);
     xrt_sched_unlock(s);
     return XRT_MANAGED_OK;

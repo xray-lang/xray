@@ -24,7 +24,6 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_SET, XR_LIR_ARRAY_OP_PUSH, XR_LIR_ARRAY_OP_REPEAT,
     XR_LIR_ARRAY_OP_DISPLAY, XR_LIR_ARRAY_OP_CAPACITY, XR_LIR_ARRAY_OP_RESERVE,
     XR_LIR_ARRAY_OP_COPY_STRING_BYTES, XR_LIR_ARRAY_OP_WITH_CAPACITY,
-    XR_LIR_ARRAY_OP_TASK_FIRST, XR_LIR_ARRAY_OP_TASK_ALL_I64,
     XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_REPEAT_BYTES,
     XR_LIR_ARRAY_OP_VACATE, /* Leaves an empty owner in one element. */
     XR_LIR_ARRAY_OP_CUT, /* What ARRAY_CUT does. No intrinsic does it. */
@@ -70,8 +69,8 @@ typedef struct XrLirArrayIntrinsic {
 } XrLirArrayIntrinsic;
 
 static inline XrLirType xr_lir_array_intrinsic_element(const XrLirArrayIntrinsic *shape) {
-    return shape->result_element && shape->operation != XR_LIR_ARRAY_OP_GET &&
-        shape->operation != XR_LIR_ARRAY_OP_TASK_ALL_I64 ? shape->result_element : shape->parameter_elements[0];
+    return shape->result_element && shape->operation != XR_LIR_ARRAY_OP_GET ? shape->result_element :
+        shape->parameter_elements[0];
 }
 
 /* Creation owns the closed element catalog and copies any extra registry.

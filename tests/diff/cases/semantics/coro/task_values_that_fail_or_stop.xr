@@ -1,0 +1,111 @@
+// A handle carries the error of its task with it. A task that may fail is kept
+// in containers, returned from functions and collected like any other, and the
+// one who waits receives the error, or learns that the task was cancelled.
+struct Point {
+    x: i64
+    label: string
+}
+enum Fault {
+    Low,
+    Text { why: string }
+}
+
+fn why(e: Fault) -> string { return match (e) { Fault.Low => "low", Fault.Text { why } => why } }
+fn check(n: i64) throws(Fault) {
+    if (n < 0) { throw Fault.Low }
+    Task.yieldNow()
+    if (n > 9) { throw Fault.Text { why: "too big: ${n}" } }
+}
+fn flag(n: i64) throws(Fault) -> bool { check(n); return n > 0 }
+fn half(n: i64) throws(Fault) -> f64 { check(n); return (n as f64) / 2.0 }
+fn point(n: i64) throws(Fault) -> Point { check(n); return Point{x: n, label: "p${n}"} }
+fn list(n: i64) throws(Fault) -> Array<i64> { check(n); return [n, n + 1] }
+fn text(n: i64) throws(Fault) -> string { check(n); return "t${n}" }
+fn quiet(n: i64) throws(Fault) { check(n) }
+
+fn label(t: Task<Point, Fault>) -> string {
+    try { return (await t).label } catch (e: Fault) { return why(e) }
+}
+fn in_containers() {
+    var jobs: Array<Task<Point, Fault>> = []
+    for (n in [1, -1, 10]) { jobs.push(go point(n)) }
+    for (t in jobs) { print(label(t)) }
+    // Each handle delivers the error again.
+    print(label(jobs[2]), label(jobs[1]))
+    var named: Map<string, Task<f64, Fault>> = {"good": go half(3), "bad": go half(-3)}
+    for (k, t in named) {
+        try { print(k, await t) } catch (e: Fault) { print(k, why(e)) }
+    }
+    const flags = [go flag(0), go flag(11)]
+    for (t in flags) {
+        try { print(await t) } catch (e: Fault) { print(why(e)) }
+    }
+    const quiet_ones = [go quiet(1), go quiet(-1)]
+    for (t in quiet_ones) {
+        try { await t; print("done") } catch (e: Fault) { print(why(e)) }
+    }
+}
+
+struct Job {
+    id: i64
+    work: Task<Array<i64>, Fault>
+}
+class Worker {
+    work: Task<string, Fault>
+    init(n: i64) { this.work = go text(n) }
+    result() throws(Fault) -> string { return await this.work }
+}
+fn start(n: i64) -> Task<Point, Fault> { return go point(n) }
+fn start_all(limit: i64) -> Array<Task<Point, Fault>> {
+    var made: Array<Task<Point, Fault>> = []
+    for (n in 0..limit) { made.push(start(n)) }
+    return made
+}
+fn pick(first: bool, a: Task<Point, Fault>, b: Task<Point, Fault>) -> Task<Point, Fault> { return first ? a : b }
+fn in_values() {
+    for (n in [4, 12]) {
+        const job = Job{id: n, work: go list(n)}
+        try { print(job.id, await job.work) } catch (e: Fault) { print(job.id, why(e)) }
+        const worker = Worker(n)
+        try { print(worker.result()) } catch (e: Fault) { print(why(e)) }
+    }
+    print(label(start(5)), label(start(-5)))
+    var sum = 0
+    for (t in start_all(4)) {
+        try { sum += (await t).x } catch (e: Fault) { sum = -1 }
+    }
+    print(sum)
+    const a = start(6)
+    const b = start(-6)
+    print(label(pick(true, a, b)), label(pick(false, a, b)))
+}
+
+fn outcome(t: Task<Point, Fault>) -> string {
+    var held = t
+    return match (held.awaitResult()) {
+        TaskResult.Success { value } => value.label,
+        TaskResult.Error { error } => "failed",
+        TaskResult.Cancelled => "cancelled"
+    }
+}
+fn endless(ready: Sender<bool>, n: i64) throws(Fault) -> Point {
+    _ = ready.send(true)
+    while (true) { Task.yieldNow() }
+    if (n < 0) { throw Fault.Low }
+    return Point{x: n, label: "never"}
+}
+fn stopped() {
+    const (ready, seen) = Channel<bool>(2)
+    var jobs: Array<Task<Point, Fault>> = [go endless(ready, 1), go endless(ready, 2), go point(3)]
+    _ = seen.recv()
+    _ = seen.recv()
+    var first = jobs[0]
+    first.cancel()
+    jobs[1].cancel()
+    for (t in jobs) { print(outcome(t)) }
+    print(outcome(first), outcome(go point(-1)))
+}
+
+in_containers()
+in_values()
+stopped()

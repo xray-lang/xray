@@ -16,18 +16,16 @@ extern const XrtSourceMap xrt_standalone_source_map;
 static bool injected, retired;
 
 static XrtManagedStatus refuse_second_capture(XrtManagedRoot *root,
-    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtTaskFrameCaptures *all) {
-    CHECK(all && !all->task_count);
-    const XrtManagedFrameCapture *captures = all->managed;
+    XrtManagedFrame *active, XrtManagedFrame **parked, const XrtManagedFrameCapture *captures, size_t count) {
     CHECK(active && parked && !*parked && !injected);
-    CHECK(all->managed_count == 2);
+    CHECK(count == 2);
     XrtManagedHeader *owner = captures[0].next;
     CHECK(owner && owner == captures[1].next);
     CHECK(!captures[0].previous && !captures[1].previous);
     /* Both borrowed parameters name the same Sender. Let one retain succeed,
      * then let the real RC limit refuse the second. */
     int32_t previous = atomic_exchange(&owner->references, INT32_MAX - 1);
-    XrtManagedStatus status = xrt_native_task_park_captures(root, active, parked, all);
+    XrtManagedStatus status = xrt_managed_frame_park_captures(root, active, parked, captures, count);
     int32_t after = atomic_exchange(&owner->references, previous);
     CHECK(status == XRT_MANAGED_REFCOUNT && after == INT32_MAX - 1);
     CHECK(!*parked);
@@ -53,7 +51,7 @@ static XR_NORET void observe_fail(XrtExec *exec, XrtManagedStatus status, uint32
     xrt_fatal_managed(exec, status, source);
 }
 
-#define xrt_native_task_park_captures refuse_second_capture
+#define xrt_managed_frame_park_captures refuse_second_capture
 #define xrt_native_wait_drop observe_drop
 #define xrt_fatal_managed observe_fail
 static void observe_print(const XrtPrintPiece *pieces, uint32_t count, uint32_t source) {

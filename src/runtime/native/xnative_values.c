@@ -1870,6 +1870,23 @@ static XrtManagedStatus native_array_ops(XrtBackingArrayKind kind, const XrtValu
     return status;
 }
 
+XRAY_API XrtTaskHandle xrt_native_task_first(XrtManagedHeader *tasks, uint32_t source_id) {
+    XrtTaskHandle made = NULL;
+    native_status_failure(xrt_sched_task_first(xrt_execution_tasks(), tasks, source_id, &made), source_id);
+    return made;
+}
+XRAY_API XrtTaskHandle xrt_native_task_all(XrtManagedHeader *tasks, const XrtValueImage *image,
+    uint32_t rows, uint32_t source_id) {
+    const XrtBackingArrayKind kind = xrt_backing_array_kind_from_value(image->types[rows - 1].kind);
+    XrtManagedOps *output = NULL;
+    XrtTaskHandle made = NULL;
+    XrtManagedStatus status = native_array_ops(kind, image, kind == XRT_BACKING_ARRAY_COUNT ? rows : 0, source_id, &output);
+    if (status == XRT_MANAGED_OK)
+        status = xrt_sched_task_all(xrt_execution_tasks(), tasks, output, source_id, &made);
+    native_status_failure(status, source_id);
+    return made;
+}
+
 XRAY_API void xrt_native_array_cut(XrtPlace binding, XrtBackingArrayKind kind, const XrtValueImage *image,
     uint32_t type, int64_t start, int64_t count, uint32_t source_id) {
     XrtManagedOps *ops = NULL;

@@ -34,7 +34,7 @@ static XR_THREAD_LOCAL bool main_host_callback;
 static bool main_host_ready(const XrtScheduler *s) {
     const XrtSchedCore *m = s->core;
     return m->host->failure.pending || s->main_first || m->failed ||
-        atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed) || s->fault != XRT_MANAGED_OK;
+        atomic_load_explicit(&s->foreign_releases, memory_order_relaxed) || s->fault != XRT_MANAGED_OK;
 }
 
 /* Under the lock: decides a post for ready work. The holder makes it after
@@ -106,6 +106,9 @@ XRAY_API XrtStatus xrt_main_install(const XrtHostLoop *loop) {
     }
     s->main_thread = thread;
     m->host = host;
+    /* The loop sleeps outside the scheduler, so another thread that releases
+     * a task asks it for a callback under the lock. */
+    sched_leave_solo(m);
     main_host_yield(s);
     main_host_offer(s);
     xrt_core_unlock(m);

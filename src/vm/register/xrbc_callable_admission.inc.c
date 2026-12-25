@@ -11,8 +11,7 @@ static bool rbc_callable_home_type(const XrtValueImage *image, uint32_t type) {
     const XrtValueImageType *row = &image->types[type - 1];
     if (row->kind == XRT_VALUE_ARRAY_INLINE || xr_rbc_homed_array_kind(row->kind)) return true;
     if (row->kind != XRT_VALUE_NULLABLE || !row->nullable_element || row->nullable_element >= type) return false;
-    XrtValueKind payload = image->types[row->nullable_element - 1].kind;
-    return xrt_value_kind_is_array(payload) && !xrt_value_kind_is_task_array(payload);
+    return xrt_value_kind_is_array(image->types[row->nullable_element - 1].kind);
 }
 
 /* Only the Array home predicate also gates root results. Other indirect
@@ -28,7 +27,7 @@ static bool rbc_callable_inline_signature_home_type(const XrtValueImage *image, 
         XrtValueKind payload = image->types[type - 1].kind;
         if (payload == XRT_VALUE_STRING || payload == XRT_VALUE_CLASS || payload == XRT_VALUE_SUM ||
             payload == XRT_VALUE_FUNCTION || xrt_value_kind_is_map_or_set(payload) ||
-            xrt_value_kind_is_atomic(payload) || xrt_value_kind_is_channel_endpoint(payload)) return true;
+            xrt_value_kind_is_handle(payload)) return true;
     }
     return false;
 }
@@ -47,8 +46,7 @@ static bool rbc_callable_signature_home_type(const XrtValueImage *image, uint32_
     return rbc_callable_scoped_bytes(image, type) || rbc_callable_home_type(image, type) || rbc_callable_inline_signature_home_type(image, type) ||
         (image && image->types && type && type <= image->type_count &&
             (xrt_value_kind_is_hash(image->types[type - 1].kind) ||
-             xrt_value_kind_is_atomic(image->types[type - 1].kind) ||
-             xrt_value_kind_is_channel_endpoint(image->types[type - 1].kind)));
+             xrt_value_kind_is_handle(image->types[type - 1].kind)));
 }
 
 static bool rbc_callable_value_valid(const XrRbcModule *m, XrRbcCallableValue value, size_t before) {
@@ -324,8 +322,8 @@ static bool rbc_captured_home_type(const XrtValueImage *image, uint32_t type) {
     if (!image || !image->types || !type || type > image->type_count) return false;
     XrtValueKind kind = image->types[type - 1].kind;
     return kind == XRT_VALUE_CLASS || kind == XRT_VALUE_RECORD || kind == XRT_VALUE_NULLABLE ||
-        kind == XRT_VALUE_TUPLE || kind == XRT_VALUE_SUM || xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) ||
-        xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_hash(kind);
+        kind == XRT_VALUE_TUPLE || kind == XRT_VALUE_SUM || xrt_value_kind_is_array(kind) || xrt_value_kind_is_handle(kind) ||
+        xrt_value_kind_is_hash(kind);
 }
 static bool rbc_scoped_class_ref_target(const XrRbcModule *module, const XrRbcFunction *target) {
     if (!xr_rbc_module_code_owner(module) || !target->callable || target->callable > module->callable_type_count ||
@@ -591,8 +589,7 @@ static XrtValueKind rbc_image_value_kind(const XrtValueImage *image, uint32_t ty
 
 /* Whether CODE, the body of a task, returns an Array. */
 static bool rbc_task_array_result(const XrRbcModule *module, const XrRbcValueCode *code) {
-    XrtValueKind kind = rbc_image_value_kind(xr_rbc_module_value_image(module), rbc_result_value_type(code));
-    return xrt_value_kind_is_array(kind) && !xrt_value_kind_is_task_array(kind);
+    return xrt_value_kind_is_array(rbc_image_value_kind(xr_rbc_module_value_image(module), rbc_result_value_type(code)));
 }
 
 static bool rbc_requires_typed_value(const XrtValueImage *image, uint32_t type) {
@@ -604,7 +601,7 @@ static bool rbc_requires_typed_value(const XrtValueImage *image, uint32_t type) 
         payload = element;
     }
     return kind == XRT_VALUE_FUNCTION || kind == XRT_VALUE_CLASS || xrt_value_kind_is_hash(kind) ||
-        xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_channel_endpoint(kind) || rbc_callable_home_type(image, type);
+        xrt_value_kind_is_handle(kind) || rbc_callable_home_type(image, type);
 }
 
 static bool rbc_requires_typed_call(const XrRbcModule *module,uint32_t function) {

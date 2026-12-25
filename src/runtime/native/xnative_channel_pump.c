@@ -229,8 +229,8 @@ static XrtManagedHeader *stream_open(int64_t capacity,
     }
     /* Adoption releases the handles when it fails. Pumps already running
      * end at their next send once the receiver is gone. */
-    if (status == XRT_MANAGED_OK) status = xrt_channel_stream_adopt(pair.receiver, s, handles, count);
-    else for (uint32_t i = 0; i < spawned; ++i) (void)xrt_sched_unwind_release(s, handles[i]);
+    if (status == XRT_MANAGED_OK) status = xrt_channel_stream_adopt(pair.receiver, handles, count);
+    else for (uint32_t i = 0; i < spawned; ++i) xrt_managed_drop(handles[i]);
     xrt_managed_drop(pair.sender);
     if (status != XRT_MANAGED_OK) {
         xrt_managed_drop(pair.receiver);

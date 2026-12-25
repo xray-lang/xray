@@ -379,6 +379,9 @@ static void suspended_binding_lifetime(XrtBillingOwner *billing,XrtManagedHeader
     xrt_sched_dispose(&scheduler);
     CHECK(probe.dropped==1 && owner_count(key)==key_owners &&
           owner_count(box)==box_owners);
+    xrt_managed_drop(probe.wait);
+    xrt_managed_drop(child);
+    xrt_managed_drop(sentinel);
     const XrtBillingStats after=xrt_billing_owner_stats(billing);
     CHECK(after.bytes==before.bytes && after.blocks==before.blocks);
 }

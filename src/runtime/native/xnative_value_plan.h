@@ -91,8 +91,8 @@ typedef struct XrtValuePlanSpec {
     size_t capture_count;
     XrtValueSignatureSpec signature;
     XrtValueEntrySpec entry;
-    const XrtValuePlan *element; /* Cell/class payload, inline Array row, Map value, Set element or Function error. */
-    const XrtValuePlan *key; /* Map key. */
+    const XrtValuePlan *element; /* Cell/class payload, inline Array row, Map value, Set element, Function error or Task result. */
+    const XrtValuePlan *key; /* Map key or Task error. */
     const XrtValuePlan *class_parent;
     uint32_t class_storage;
     XrtManagedLease code;
@@ -250,6 +250,11 @@ static inline bool xrt_value_plan_nested_array_element(const XrtValuePlanSpec *s
     return shape->kind == XRT_VALUE_ARRAY_INLINE ? shape->element != NULL :
         xrt_value_kind_is_scalar_array(shape->kind) && !shape->element;
 }
+/* A row that is one counted reference, other than an object of a class. */
+static inline bool xrt_value_plan_owner_row(const XrtValuePlanSpec *shape) {
+    return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_map_or_set(shape->kind) ||
+        xrt_value_kind_is_handle(shape->kind);
+}
 
 static inline bool xrt_value_plan_collection_union(const XrtValuePlanSpec *shape) {
     const size_t alignment = _Alignof(XrtManagedHeader *);
@@ -295,6 +300,8 @@ static inline bool xrt_value_plan_json_capture(const XrtValuePlanSpec *shape) {
     return shape->kind == XRT_VALUE_SUM && shape->json_scalar && shape->dynamic_owners &&
         shape->sum.variant_count == XR_XIR_JSON_ARM_COUNT;
 }
+/* OWNER is an object of a handle kind. */
+XR_FUNC bool xrt_value_handle_matches(const XrtManagedHeader *owner, XrtValueKind);
 /* What an environment can keep: a scalar, one counted reference, a function
  * value, a JSON value, a fixed array, or a struct, tuple, enum or nullable
  * value. */

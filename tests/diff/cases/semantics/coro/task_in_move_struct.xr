@@ -1,0 +1,30 @@
+// A struct whose values exist once may hold a task. It is awaited through the
+// struct, given away with it, and waited for with a limit.
+import time
+
+move struct Permit {
+    id: i64
+}
+move struct Job {
+    name: string
+    task: Task<i64>
+    permit: Permit
+}
+
+fn number(n: i64) -> i64 { time.sleep(1); return n * 10 }
+fn start(name: string, n: i64) -> Job {
+    return Job{name: name, task: go number(n), permit: Permit{id: n}}
+}
+fn finish(job: move Job) -> i64 { return (await job.task) + job.permit.id }
+fn limited(job: move Job) throws(Timeout) -> i64 {
+    return Task.timeout(job.task, 60000) + job.permit.id
+}
+
+fn run() throws(Timeout) {
+    const first = start("first", 1)
+    print(first.name, await first.task, first.permit.id)
+    const second = move first
+    print(second.name, finish(move second))
+    print(limited(start("third", 3)))
+}
+run()

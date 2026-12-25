@@ -105,8 +105,7 @@ static bool rbc_aggregate_transfer(RbcStringAdmission *s, uint32_t index) {
                     !rbc_callable_accepts(s->module, value.type + 1, s->origin[r])) return false;
             } else {
                 XrRbcRegisterKind kind = rbc_callable_value_kind(value);
-                if (!rbc_call_parameter_matches(s, r, kind) ||
-                    (xr_rbc_task_handle(kind) && !rbc_task_error_matches(s, r, 0))) return false;
+                if (!rbc_call_parameter_matches(s, r, kind)) return false;
             }
         }
         if (!rbc_bits_destination(s, access.window)) return false;

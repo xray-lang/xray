@@ -37,16 +37,16 @@ static void late_wakeup_of_reused_record(void *context) {
     CHECK(xrt_sched_spawn(s, blocking_peer_park, &first, 0, NULL, 0, &task) == XRT_MANAGED_OK);
     run_ready_tasks(s);
     XrtTaskPark late = first.sleeper.park;
-    CHECK(late.task == task && xrt_sched_unpark(s, late) && !xrt_sched_unpark(s, late));
+    CHECK(late.task == record_of(task) && xrt_sched_unpark(s, late) && !xrt_sched_unpark(s, late));
     CHECK(xrt_sched_await(s, task, &result) == XRT_MANAGED_OK && first.ran);
     xrt_native_task_release(task, 1);
 
     CHECK(xrt_sched_spawn(s, blocking_peer_park, &second, 0, NULL, 0, &reused) == XRT_MANAGED_OK);
-    CHECK(reused == late.task);
+    CHECK(record_of(reused) == late.task);
     run_ready_tasks(s);
-    CHECK(xrt_park_phase(atomic_load(&reused->park)) == XRT_PARK_PARKED);
+    CHECK(xrt_park_phase(atomic_load(&record_of(reused)->park)) == XRT_PARK_PARKED);
     CHECK(!xrt_sched_unpark(s, late));
-    CHECK(xrt_park_phase(atomic_load(&reused->park)) == XRT_PARK_PARKED && !second.ran);
+    CHECK(xrt_park_phase(atomic_load(&record_of(reused)->park)) == XRT_PARK_PARKED && !second.ran);
     CHECK(xrt_sched_unpark(s, second.sleeper.park));
     CHECK(xrt_sched_await(s, reused, &result) == XRT_MANAGED_OK && second.ran);
     xrt_native_task_release(reused, 1);
@@ -113,7 +113,7 @@ static void pinned_result_beside_main(void *context) {
             1u | XRT_TASK_SITE_PINNED, NULL, 0, NULL, &task) == XRT_MANAGED_OK);
         XrtBlockingCall call = {.policy=XRT_BLOCKING_EAGER,.operation="wait",.source_id=1};
         xrt_blocking_enter(&call);
-        while (atomic_load_explicit(&task->state, memory_order_acquire) != TASK_DONE) {}
+        while (atomic_load_explicit(&record_of(task)->state, memory_order_acquire) != TASK_DONE) {}
         xrt_sched_lock(s);
         xrt_native_task_release(task, 1);
         xrt_sched_unlock(s);

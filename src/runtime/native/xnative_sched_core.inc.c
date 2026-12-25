@@ -301,6 +301,8 @@ struct XrtSchedCore {
     /* Runners stop claiming while halt is set; it follows failed and an
      * unobserved panic. */
     _Atomic(bool) halt, closing, terminating;
+    /* The hold has left solo, so a thread from outside may take the lock. */
+    _Atomic(bool) threaded;
     /* The entry thread's wait. A kick sets entry_kick and, while the entry
      * sleeps, signals it under the idle lock. While entry_quiet is set the
      * sleeping entry also wants to hear when a runner goes idle, to test
@@ -430,6 +432,7 @@ static void sched_leave_solo(XrtSchedCore *m) {
     XR_CHECK(xr_lock_try_acquire(&m->lock), "nobody holds the lock of a solo runtime");
     atomic_store_explicit(&m->owner, xr_thread_current_id(), memory_order_relaxed);
     m->hold.solo = false;
+    atomic_store_explicit(&m->threaded, true, memory_order_seq_cst);
 }
 
 /* Called only at a failure landing on the thread that unwound. */

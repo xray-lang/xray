@@ -2236,9 +2236,9 @@ static void test_mixed_task_boolean(void) {
     OK(xr_lir_emit_value(m, entry, &string, &operands[0]));
     operands[1] = test_constant(m, entry, XR_LIR_I64, 1);
     operands[2] = test_constant(m, entry, XR_LIR_I1, 1);
-    XrLirInstruction spawn = {.op=XR_LIR_GO,.type=XR_LIR_TASK_I64,.callee=worker,.operands=operands,.operand_count=3};
+    XrLirInstruction spawn = {.op=XR_LIR_GO,.type=test_task_type(m, XR_LIR_I64, 0),.callee=worker,.operands=operands,.operand_count=3};
     OK(xr_lir_emit_value(m, entry, &spawn, &task));
-    XrLirInstruction release = {.op=XR_LIR_TASK_RELEASE,.type=XR_LIR_UNIT,.operands=&task,.operand_count=1};
+    XrLirInstruction release = {.op=XR_LIR_VALUE_DROP,.type=XR_LIR_UNIT,.operands=&task,.operand_count=1};
     OK(xr_lir_emit_effect(m, entry, &release));
     XrLirInstruction drop = {.op=XR_LIR_STRING_DROP,.type=XR_LIR_UNIT,.operands=operands,.operand_count=1};
     OK(xr_lir_emit_effect(m, entry, &drop));
@@ -2255,7 +2255,7 @@ static void test_mixed_task_boolean(void) {
         for (size_t pc = 0; pc < function->code_count; ++pc) {
             uint32_t word = function->code[pc], index = word >> 16;
             if ((word & 65535u) != XR_RBC_VALUE_ACCESS || index >= code->access_count ||
-                code->accesses[index].operation != XR_RBC_VALUE_TASK_OWNER_SPAWN) continue;
+                code->accesses[index].operation != XR_RBC_VALUE_TASK_SPAWN) continue;
             CHECK(xr_rbc_value_instruction_valid(module, function, pc));
             uint32_t *args = (uint32_t *)code->arguments + code->accesses[index].first;
             CHECK(!rbc_value_boolean(code, args[1]) && rbc_value_boolean(code, args[2]));

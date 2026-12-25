@@ -39,10 +39,5 @@ XR_FUNC bool xr_lir_scope_join_described(const XrLirModule *, const XrLirFunctio
  * union that its group passes on. Zero when the group passes on that enum. */
 XR_FUNC uint32_t xr_lir_scope_member_error(const XrLirModule *, const XrLirFunctionData *,
     const XrLirInstructionView *spawn);
-/* The description of the error that the error edge of a TASK_AWAIT or a
- * SCOPE_JOIN receives, which for an isolated group is that of one member. Zero
- * when the ordinal of the variant is all of it. */
-XR_FUNC uint32_t xr_lir_received_error_literal(const XrLirModule *, const XrLirFunctionData *,
-    const XrLirInstructionView *);
 
 #endif // XLIR_SCOPE_ERROR_H

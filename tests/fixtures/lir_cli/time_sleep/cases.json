@@ -39,7 +39,7 @@
     "stderr": "",
     "c_count": {
       "captures[0].previous == captures[0].next && captures[1].previous == captures[1].next ?": 1,
-      "xrt_native_task_park_captures(": 1
+      "xrt_managed_frame_park_captures(": 1
     }
   },
   "bounds": {

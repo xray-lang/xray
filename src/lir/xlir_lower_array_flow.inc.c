@@ -266,6 +266,8 @@ static bool lower_array_flow_values(LowerFunction *f) {
                     (definition->op == XR_XIR_SLOT_PLACE ||
                      definition->op == XR_XIR_OBJECT_PLACE || xr_xir_op_is_projection(definition->op) ||
                      definition->op == XR_XIR_LOCAL_UNINIT ||
+                     /* Every block of a scope names its group, and none hands it on. */
+                     definition->op == XR_XIR_SCOPE_BEGIN ||
                      /* A method that is called at once makes no function value. */
                      (definition->op == XR_XIR_CLASS_METHOD_REF &&
                         !lower_class_call(c, c->function, value - source->parameter_count))))) continue;
