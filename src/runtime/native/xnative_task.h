@@ -443,10 +443,9 @@ XR_FUNC XrtManagedStatus xrt_sched_poll(XrtScheduler *, XrtTaskHandle, bool *rea
 /* TaskResult.Error owns a snapshot that outlives the observed task. */
 XR_FUNC XrtManagedStatus xrt_failure_snapshot(XrtValueRoot *, XrtTaskResult, XrtManagedHeader **empty);
 XR_FUNC const XrtTaskResult *xrt_task_failure_snapshot_borrow(const XrtManagedHeader *);
-XR_FUNC bool xrt_task_aggregate_shape(const XrtValueImage *, uint32_t type, XrtValueKind *success_kind);
-XR_FUNC XrtManagedStatus xrt_task_aggregate_create(const XrtValueImage *, uint32_t type,
-    const XrtValuePlan *, void *value, bool take, XrtManagedHeader **empty);
-XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, XrtValueKind *success_kind);
+/* Whether OPTIONAL is a nullable TaskResult row, and the type of its success
+ * value, or zero for one without a value. */
+XR_FUNC bool xrt_task_observation_shape(const XrtValueImage *, uint32_t optional, uint32_t *success);
 XR_FUNC XrtManagedStatus xrt_sched_poll_into(XrtScheduler *, XrtTaskHandle, const XrtValueImage *,
     uint32_t optional, const XrtValuePlan *, void *destination);
 /* A drive can return a scheduler fault or leave a failure on a bound

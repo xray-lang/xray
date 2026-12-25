@@ -92,6 +92,7 @@ static bool lower_argument_bounds(Lower *c, const XrXirFunction *f) {
  * for a named function that needs it, the module state. */
 typedef struct LowerAdapterShape {
     XrLirType *types, *elements; /* Of an Array parameter, its element. */
+    XrLirType row; /* Of the Array that carries the result out of a task. */
     uint32_t *consumed;
     XrLirFunctionCallableParameter *contracts;
     uint32_t count, captures, consumed_count, contract_count;
@@ -142,8 +143,8 @@ static bool lower_adapter_body(Lower *c, const LowerAdapterShape *shape, const X
     }
     call->operands = arguments;
     call->operand_count = shape->count;
-    const LowerDispatchArm arm = {.arguments=arguments,.result=spec->result,.error=spec->error,
-        .array_result={array_result},.parameters=shape->count,.source=call->source};
+    const LowerDispatchArm arm = {.arguments=arguments,.result=call->type,.error=spec->error,
+        .array_result={array_result},.row=shape->row,.parameters=shape->count,.source=call->source};
     good = good && lower_class_dispatch_leave(c, block, &arm, call, thrown, spec->may_suspend, 0);
     xr_free(arguments);
     return good;

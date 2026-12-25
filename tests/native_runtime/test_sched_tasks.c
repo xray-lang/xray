@@ -575,17 +575,17 @@ static void array_result_promise(void *context) {
     CHECK(xrt_managed_frame_enter(root, 3, &frame) == XRT_MANAGED_OK);
     int64_t input[] = {17, 31};
     slot_keep(frame, 0, xrt_native_array_create(&(XrtArrayInput){XRT_BACKING_ARRAY_I64, input, 2}, 1));
-    XrtTaskResult result = {.kind=XRT_TASK_ARRAY_I64};
+    XrtTaskResult result = {.kind=XRT_TASK_ARRAY};
     CHECK(xrt_managed_slot_take(frame, 0, &result.managed) == XRT_MANAGED_OK);
     XrtTaskHandle promise = 0;
     CHECK(xrt_sched_promise(scheduler, &promise) == XRT_MANAGED_OK);
     CHECK(xrt_sched_resolve(scheduler, promise, result) == XRT_MANAGED_OK);
     xrt_managed_drop(result.managed);
     XrtTaskResult observed = xrt_native_task_await(promise, 1);
-    slot_keep(frame, 1, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, 1));
+    slot_keep(frame, 1, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY, 1));
     bool ready = false;
     CHECK(xrt_native_task_probe(promise, false, &ready, &observed, 1) == XRT_MANAGED_OK && ready);
-    slot_keep(frame, 2, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY_I64, 1));
+    slot_keep(frame, 2, xrt_native_task_copy_managed(observed, XRT_TASK_ARRAY, 1));
     xrt_native_task_release(promise, 1);
     CHECK(xr_signed_rc_read(&observed.managed->references) == -2);
     CHECK(xrt_managed_frame_leave(root, frame) == XRT_MANAGED_OK);
@@ -612,7 +612,7 @@ static void all_result_publication(void *context) {
     XrtTaskHandle all = 0;
     CHECK(xrt_native_task_all_i64_checked(inputs,1,&all) == XRT_MANAGED_OK);
     XrtTaskResult result = xrt_native_task_await(all,1);
-    CHECK(result.kind == XRT_TASK_ARRAY_I64 && xr_signed_rc_read(&result.managed->references) == -1);
+    CHECK(result.kind == XRT_TASK_ARRAY && xr_signed_rc_read(&result.managed->references) == -1);
     xrt_native_task_release(all,1);
     for (size_t i = 0; i < 2; ++i) xrt_native_task_release(tasks[i],1);
     /* The last input's runner resolves the group before its own run ends:

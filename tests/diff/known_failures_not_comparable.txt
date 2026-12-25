@@ -44,7 +44,6 @@ tests/diff/cases/semantics/concurrency/once_compose.xr  # error: class methods c
 tests/diff/cases/semantics/concurrency/rwlock_generic_compose.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/condition/match_is_arms_no_separator.xr  # error: this arm can never be reached: the arms before it take every value
 tests/diff/cases/semantics/coro/await_array.xr  # error: E0364: `await` takes one Task
-tests/diff/cases/semantics/coro/await_tuple_destructure.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/channel_for_in_recv_or.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/channel_nonblocking_prelude_enums.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/channel_recv_timeout_unbuffered.xr  # error: E0368: Tuple fields require a compile-time integer subscript
@@ -57,7 +56,6 @@ tests/diff/cases/semantics/coro/inline_match_try_recv_heap.xr  # error: Channel 
 tests/diff/cases/semantics/coro/lazy_string_boundary.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/select_send_transfer.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/suspended_frame_release.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-tests/diff/cases/semantics/coro/task_transfer_return_map_set.xr  # module slot payload type is not supported by LIR lowering yet
 tests/diff/cases/semantics/coro/task_transfer_return_native_class.xr  # error: E0358: a Task result must be Sendable: class `Box` does not implement Sendable
 tests/diff/cases/semantics/coro/work_queue_native_methods.xr  # error: E0352: `len` does not take a value of this type
 tests/diff/cases/semantics/destructure/tuple_fixed_width_unsigned.xr  # error: E0380: an integer has no such member: `mulHigh`
