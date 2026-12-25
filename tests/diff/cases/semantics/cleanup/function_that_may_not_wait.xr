@@ -1,0 +1,30 @@
+// anchor: canonical-cleanup-of-a-function-that-may-not-wait
+// Whether a function can wait depends on the function that it is given. With
+// one that cannot, its cleanups are expanded into a loop of a caller that
+// cannot wait either.
+import time
+
+fn sum(xs: move Array<i64>, call: fn(i64) -> i64) -> i64 {
+    defer { print("all ${xs.reduce((a, b) => a + b, 0)}") }
+    return call(xs[0] + 1)
+}
+fn quiet(xs: move Array<i64>, call: fn(i64) -> i64) -> i64 {
+    defer { const all = xs.reduce((a, b) => a + b, 0) }
+    return 4
+}
+fn plain() {
+    for (i in 0..3) {
+        print(sum([i, 1], (v: i64) => v + i))
+        print(quiet([i, 1], (v: i64) => v))
+    }
+}
+fn waits() {
+    for (i in 0..2) {
+        print(sum([i, 1], (v: i64) => {
+            time.sleep(1)
+            return v * 10
+        }))
+    }
+}
+plain()
+waits()

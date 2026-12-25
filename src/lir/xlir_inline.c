@@ -614,6 +614,9 @@ static XrLirStatus inline_copy(InlineBody *b, XrLirBlock cursor,
     const XrLirInstructionView *v, XrLirBlock continuation, uint32_t block) {
     if (v->op == XR_LIR_SLICE_CLEANUP)
         return lir_slice_copy_cleanup_record(&b->cleanups, b->owner->output, cursor, v);
+    /* No cancellation can reach a synchronous caller, so its cleanups have
+     * none to hold off, and a function that nothing cancels has no mask. */
+    if (b->synchronous && (v->op == XR_LIR_CANCEL_MASK || v->op == XR_LIR_CANCEL_UNMASK)) return XR_LIR_OK;
     XrLirInstructionView normal;
     if (b->blocks[block].pruned && v->op == XR_LIR_FAIL_STATUS) return XR_LIR_OK;
     if (b->blocks[block].pruned && v->op == XR_LIR_FAIL_BR) {
