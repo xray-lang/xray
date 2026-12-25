@@ -2,7 +2,7 @@ import { BufWriter, File, OpenMode, readFileBytes, remove } from io
 import path
 
 fn example() {
-    const target = path.from("buffered-writer-bytes.tmp")
+    const target = path.Path("buffered-writer-bytes.tmp")
     const writer = BufWriter(try! File.open(target, OpenMode.Truncate), 4)
     const input: Array<u8> = [65 as u8, 66 as u8, 67 as u8]
     try! writer.write(input[:])

@@ -369,7 +369,7 @@ fn _refusal(code: i64, program: string, cwd: Path?) -> ProcessError {
     if (code == -3) { return ProcessError.NotExecutable { program: program } }
     if (code == -4) {
         var path = ""
-        if (cwd != null) { path = cwd!.raw }
+        if (cwd != null) { path = cwd!.toString() }
         return ProcessError.BadDirectory { path: path }
     }
     var reason = "the host refused"
@@ -384,7 +384,7 @@ fn _refusal(code: i64, program: string, cwd: Path?) -> ProcessError {
 fn _request(program: string, args: Array<string>, cwd: Path?, env: Map<string, string>?,
             stdin: i64, stdout: i64, stderr: i64, mode: i64) -> i64 {
     var directory = ""
-    if (cwd != null) { directory = cwd!.raw }
+    if (cwd != null) { directory = cwd!.toString() }
     var names: Array<string> = []
     var values: Array<string> = []
     if (env != null) {

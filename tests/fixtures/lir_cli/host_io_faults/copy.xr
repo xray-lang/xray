@@ -7,9 +7,9 @@ fn attempt(action: fn() throws(IoError)) {
 }
 
 // A refused source leaves the target as it was.
-attempt(() => io.copyFile(path.from("folder"), path.from("target.txt")))
-attempt(() => io.copyFile(path.from("missing"), path.from("target.txt")))
-attempt(() => io.copyFile(path.from("script.sh"), path.from("folder")))
-print(try! io.readFile(path.from("target.txt")))
-attempt(() => io.copyFile(path.from("script.sh"), path.from("copied.sh")))
-print((try! io.stat(path.from("copied.sh"))).mode == (try! io.stat(path.from("script.sh"))).mode)
+attempt(() => io.copyFile(path.Path("folder"), path.Path("target.txt")))
+attempt(() => io.copyFile(path.Path("missing"), path.Path("target.txt")))
+attempt(() => io.copyFile(path.Path("script.sh"), path.Path("folder")))
+print(try! io.readFile(path.Path("target.txt")))
+attempt(() => io.copyFile(path.Path("script.sh"), path.Path("copied.sh")))
+print((try! io.stat(path.Path("copied.sh"))).mode == (try! io.stat(path.Path("script.sh"))).mode)

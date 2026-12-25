@@ -105,10 +105,10 @@ export final class File {
     }
 
     static open(path: Path, mode: OpenMode = OpenMode.Read) throws(Failure) -> File {
-        const storage = mode == OpenMode.Read ? __fileOpen(path.raw) :
-            __fileOpenWrite(path.raw, mode == OpenMode.Append)
-        if (storage == null) { throw _refused(path.raw, "open") }
-        return File(storage!, path.raw, false)
+        const storage = mode == OpenMode.Read ? __fileOpen(path.toString()) :
+            __fileOpenWrite(path.toString(), mode == OpenMode.Append)
+        if (storage == null) { throw _refused(path.toString(), "open") }
+        return File(storage!, path.toString(), false)
     }
 
     // The standard streams stay open for the rest of the program. Closing one
@@ -196,7 +196,7 @@ export final class BufReader {
         while (true) {
             if (this._cursor >= len(this._buffer) && !this._fill()) {
                 if (len(carried) == 0) { return null }
-                return _text(carried[:], this._file.path().raw)
+                return _text(carried[:], this._file.path().toString())
             }
             const buffer = this._buffer
             const start = this._cursor
@@ -208,10 +208,10 @@ export final class BufReader {
                 for (var i = start; i < end; i++) { carried.push(buffer[i]) }
                 if (!found) { continue }
                 if (len(carried) > 0 && carried[len(carried) - 1] == 13) { carried.pop() }
-                return _text(carried[:], this._file.path().raw)
+                return _text(carried[:], this._file.path().toString())
             }
             if (end > start && buffer[end - 1] == 13) { end-- }
-            return _text(buffer[start:end], this._file.path().raw)
+            return _text(buffer[start:end], this._file.path().toString())
         }
         return null
     }
@@ -291,7 +291,7 @@ fn _readAll(file: File) throws(Failure) -> Array<u8> {
         const chunk = file.read(READ_CHUNK_SIZE)
         if (len(chunk) == 0) { return out }
         if (len(out) > MAX_IN_MEMORY_READ_BYTES - len(chunk)) {
-            throw host.failure(host.TOO_LARGE, file.path().raw, "read")
+            throw host.failure(host.TOO_LARGE, file.path().toString(), "read")
         }
         for (var i = 0; i < len(chunk); i++) { out.push(chunk[i]) }
     }
@@ -303,7 +303,7 @@ export fn readFileBytes(path: Path) throws(Failure) -> Array<u8> {
     const metadata = _inspect(path)
     if (metadata == null || !metadata!.isFile) { return _readAll(file) }
     if (metadata!.size >= MAX_IN_MEMORY_READ_BYTES) {
-        throw host.failure(host.TOO_LARGE, path.raw, "read")
+        throw host.failure(host.TOO_LARGE, path.toString(), "read")
     }
     // The size is a hint: some files report zero, and a file can grow. One
     // byte more than the size shows whether anything follows.
@@ -315,7 +315,7 @@ export fn readFileBytes(path: Path) throws(Failure) -> Array<u8> {
 
 export fn readFile(path: Path) throws(Failure) -> string {
     const bytes = readFileBytes(path)
-    return _text(bytes[:], path.raw)
+    return _text(bytes[:], path.toString())
 }
 
 export fn readLines(path: Path) throws(Failure) -> Array<string> {
@@ -354,7 +354,7 @@ export fn writeStdout(text: string) throws(Failure) { File.stdout().writeString(
 export fn writeStderr(text: string) throws(Failure) { File.stderr().writeString(text) }
 
 fn _inspect(path: Path) -> FileStat? {
-    const found = __stat(path.raw)
+    const found = __stat(path.toString())
     if (found == null) { return null }
     const n = found!
     const uid: i64? = n[5] < 0 ? null : n[5]
@@ -365,13 +365,13 @@ fn _inspect(path: Path) -> FileStat? {
 
 export fn stat(path: Path) throws(Failure) -> FileStat {
     const found = _inspect(path)
-    if (found == null) { throw _refused(path.raw, "inspect") }
+    if (found == null) { throw _refused(path.toString(), "inspect") }
     return found!
 }
 
 // These four answer false when the host does not say, for example without
 // permission to look. stat reports why.
-export fn exists(path: Path) -> bool { return __stat(path.raw) != null }
+export fn exists(path: Path) -> bool { return __stat(path.toString()) != null }
 export fn isFile(path: Path) -> bool {
     const found = _inspect(path)
     return found != null && found!.isFile
@@ -386,15 +386,15 @@ fn __readlink(path: string) -> string?
 
 // The question is about the named entry, not its target: a link whose target
 // is missing is still a link.
-export fn isSymlink(path: Path) -> bool { return __readlink(path.raw) != null }
+export fn isSymlink(path: Path) -> bool { return __readlink(path.toString()) != null }
 
 @native("xrt_io_chmod")
 fn __chmod(path: string, mode: i64) -> bool
 
 export fn chmod(path: Path, mode: i64) throws(Failure) {
     // A host would drop the bits it does not know.
-    if (mode < 0 || mode > 0o7777) { throw host.failure(host.BAD_ARGUMENT, path.raw, "change") }
-    if (!__chmod(path.raw, mode)) { throw _refused(path.raw, "change") }
+    if (mode < 0 || mode > 0o7777) { throw host.failure(host.BAD_ARGUMENT, path.toString(), "change") }
+    if (!__chmod(path.toString(), mode)) { throw _refused(path.toString(), "change") }
 }
 
 @native("xrt_io_utime_now")
@@ -402,18 +402,18 @@ fn __utimeNow(path: string) -> bool
 
 // Updates the times of an existing file or directory, or creates the file.
 export fn touch(path: Path) throws(Failure) {
-    if (__utimeNow(path.raw)) { return }
+    if (__utimeNow(path.toString())) { return }
     const reason = host.refusal()
-    if (reason != host.NOT_FOUND) { throw host.failure(reason, path.raw, "touch") }
+    if (reason != host.NOT_FOUND) { throw host.failure(reason, path.toString(), "touch") }
     _publishText(path, "", OpenMode.Append)
 }
 
 // Two names can denote one file through a link, and opening the target would
 // empty it. The host numbers of the file decide, not the names.
 fn _sameFile(a: Path, b: Path) -> bool {
-    const left = __stat(a.raw)
+    const left = __stat(a.toString())
     if (left == null) { return false }
-    const right = __stat(b.raw)
+    const right = __stat(b.toString())
     return right != null && left![10] == right![10] && left![11] == right![11]
 }
 
@@ -422,7 +422,7 @@ fn _sameFile(a: Path, b: Path) -> bool {
 export fn copyFile(source: Path, target: Path) throws(Failure) {
     const input = File.open(source)
     const mode = stat(source).mode
-    if (_sameFile(source, target)) { throw host.failure(host.SAME_FILE, target.raw, "copy to") }
+    if (_sameFile(source, target)) { throw host.failure(host.SAME_FILE, target.toString(), "copy to") }
     const output = File.open(target, OpenMode.Truncate)
     while (true) {
         const chunk = input.read(READ_CHUNK_SIZE)
@@ -437,23 +437,23 @@ export fn copyFile(source: Path, target: Path) throws(Failure) {
 fn __rename(source: string, target: string) -> bool
 
 export fn rename(source: Path, target: Path) throws(Failure) {
-    if (__rename(source.raw, target.raw)) { return }
+    if (__rename(source.toString(), target.toString())) { return }
     const reason = host.refusal()
     // The host does not say which name was missing. With the source still
     // there, it was the directory of the target.
     const missing = reason == host.NOT_FOUND && (exists(source) || isSymlink(source)) ? target : source
-    throw host.failure(reason, missing.raw, "rename")
+    throw host.failure(reason, missing.toString(), "rename")
 }
 
 @native("xrt_io_symlink")
 fn __symlink(source: string, link: string) -> bool
 
 export fn symlink(source: Path, link: Path) throws(Failure) {
-    if (!__symlink(source.raw, link.raw)) { throw _refused(link.raw, "create") }
+    if (!__symlink(source.toString(), link.toString())) { throw _refused(link.toString(), "create") }
 }
 export fn readlink(path: Path) throws(Failure) -> Path {
-    const raw = __readlink(path.raw)
-    if (raw == null) { throw _refused(path.raw, "read") }
+    const raw = __readlink(path.toString())
+    if (raw == null) { throw _refused(path.toString(), "read") }
     return Path(raw!)
 }
 
@@ -461,8 +461,8 @@ export fn readlink(path: Path) throws(Failure) -> Path {
 fn __realpath(path: string) -> string?
 
 export fn realpath(path: Path) throws(Failure) -> Path {
-    const raw = __realpath(path.raw)
-    if (raw == null) { throw _refused(path.raw, "resolve") }
+    const raw = __realpath(path.toString())
+    if (raw == null) { throw _refused(path.toString(), "resolve") }
     return Path(raw!)
 }
 
@@ -471,25 +471,25 @@ fn __mkdir(path: string) -> bool
 
 // An existing directory is fine; another existing entry is NotDirectory.
 export fn mkdir(path: Path) throws(Failure) {
-    if (!__mkdir(path.raw)) { throw _refused(path.raw, "create") }
+    if (!__mkdir(path.toString())) { throw _refused(path.toString(), "create") }
 }
 
 // A host can refuse to create a directory that is already there, such as a
 // mount point. What matters is that the directory exists.
 fn _ensureDir(path: Path) throws(Failure) {
-    if (__mkdir(path.raw)) { return }
+    if (__mkdir(path.toString())) { return }
     const reason = host.refusal()
-    if (!isDir(path)) { throw host.failure(reason, path.raw, "create") }
+    if (!isDir(path)) { throw host.failure(reason, path.toString(), "create") }
 }
 
 fn _requireDir(path: Path) throws(Failure) {
-    if (!stat(path).isDir) { throw Failure.NotDirectory { path: path.raw } }
+    if (!stat(path).isDir) { throw Failure.NotDirectory { path: path.toString() } }
 }
 
 // Each step creates an exact prefix of the path. Normalizing it first could
 // change what ".." means behind a link.
 export fn mkdirp(path: Path) throws(Failure) {
-    const raw = path.raw
+    const raw = path.toString()
     const windows = pathutil.separator() == "\\"
     const prefix = pathlex.root(raw, windows)
     if (!prefix.valid || prefix.end == len(raw)) {
@@ -516,7 +516,7 @@ fn __makeTempDir(root: string) -> string?
 fn __makeTempFile(root: string) -> string?
 
 fn _tempRoot() -> string {
-    const root = os.tempDir().raw
+    const root = os.tempDir().toString()
     const windows = pathutil.separator() == "\\"
     const prefix = pathlex.root(root, windows)
     var end = len(root)
@@ -551,8 +551,8 @@ fn __dirClose(cursor: i64) -> bool
 
 // Sorted, so that callers do not depend on the order of the host.
 fn _names(path: Path) throws(Failure) -> Array<string> {
-    const cursor = __dirOpen(path.raw)
-    if (cursor == 0) { throw _refused(path.raw, "list") }
+    const cursor = __dirOpen(path.toString())
+    if (cursor == 0) { throw _refused(path.toString(), "list") }
     var names: Array<string> = []
     while (true) {
         const name = __dirNext(cursor)
@@ -562,7 +562,7 @@ fn _names(path: Path) throws(Failure) -> Array<string> {
     // The end of the directory records no refusal.
     const reason = host.refusal()
     __dirClose(cursor)
-    if (reason != 0) { throw host.failure(reason, path.raw, "list") }
+    if (reason != 0) { throw host.failure(reason, path.toString(), "list") }
     names.sort()
     return names
 }
@@ -583,7 +583,7 @@ fn _isTree(path: Path) -> bool {
 
 fn _pushReversed(pending: ref Array<string>, directory: Path, names: Array<string>) {
     for (var i = len(names) - 1; i >= 0; i--) {
-        pending.push(pathutil.join(directory, Path(names[i])).raw)
+        pending.push(directory.join(Path(names[i])).toString())
     }
 }
 
@@ -596,7 +596,7 @@ export fn readDirRecursive(path: Path) throws(Failure) -> Array<Path> {
     while (len(pending) > 0) {
         const entry = Path(pending.pop()!)
         out.push(entry)
-        const full = pathutil.join(path, entry)
+        const full = path.join(entry)
         if (_isTree(full)) { _pushReversed(ref pending, entry, _names(full)) }
     }
     return out
@@ -607,7 +607,7 @@ fn __remove(path: string) -> bool
 
 // A file, a link or an empty directory. A link is removed, not its target.
 export fn remove(path: Path) throws(Failure) {
-    if (!__remove(path.raw)) { throw _refused(path.raw, "remove") }
+    if (!__remove(path.toString())) { throw _refused(path.toString(), "remove") }
 }
 
 // Removes a directory with its content. It goes on past an entry that cannot
@@ -623,9 +623,9 @@ export fn removeAll(path: Path) throws(Failure) {
         const directory = directories[i]
         try {
             for (name in _names(directory)) {
-                const child = pathutil.join(directory, Path(name))
+                const child = directory.join(Path(name))
                 if (_isTree(child)) { directories.push(child) }
-                else if (!__remove(child.raw) && first == null) { first = _refused(child.raw, "remove") }
+                else if (!__remove(child.toString()) && first == null) { first = _refused(child.toString(), "remove") }
             }
         } catch (e: Failure) {
             if (first == null) { first = e }
@@ -633,7 +633,7 @@ export fn removeAll(path: Path) throws(Failure) {
     }
     while (len(directories) > 0) {
         const directory = directories.pop()!
-        if (!__remove(directory.raw) && first == null) { first = _refused(directory.raw, "remove") }
+        if (!__remove(directory.toString()) && first == null) { first = _refused(directory.toString(), "remove") }
     }
     if (first != null) { throw first! }
 }

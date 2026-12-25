@@ -3,16 +3,16 @@ import path
 import runtime
 
 fn openThenDrop() throws(IoError) {
-    const file = File.open(path.from("actual.txt"))
+    const file = File.open(path.Path("actual.txt"))
     print(runtime.liveHandles())
     print(len(file.read(1)))
 }
 
 fn exercise() throws(IoError) {
     print(runtime.liveHandles())
-    try { File.open(path.from("does-not-exist")) } catch (e: IoError) { print(describe(e)) }
+    try { File.open(path.Path("does-not-exist")) } catch (e: IoError) { print(describe(e)) }
     print(runtime.liveHandles())
-    const file = File.open(path.from("actual.txt"))
+    const file = File.open(path.Path("actual.txt"))
     print(runtime.liveHandles())
     file.close()
     print(runtime.liveHandles())

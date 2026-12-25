@@ -1,13 +1,13 @@
 import io
 import path
 
-const root = path.from("root")
+const root = path.Path("root")
 var deep = root
-for (var i = 0; i < 71; i++) { deep = path.join(deep, path.from("d")) }
+for (var i = 0; i < 71; i++) { deep = deep.join(path.Path("d")) }
 try! io.mkdirp(deep)
-try! io.writeFile(path.join(deep, path.from("leaf")), "x")
+try! io.writeFile(deep.join(path.Path("leaf")), "x")
 const entries = try! io.readDirRecursive(root)
 print(len(entries))
-print(len(entries[len(entries) - 1].raw))
+print(len(entries[len(entries) - 1].toString()))
 try! io.removeAll(root)
 print(io.exists(root))

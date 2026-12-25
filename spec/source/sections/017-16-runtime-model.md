@@ -65,7 +65,7 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 import os
 import path
 
-const build = try! os.run("make", ["all"], cwd: path.from("build"))
+const build = try! os.run("make", ["all"], cwd: path.Path("build"))
 print(build.status().isSuccess())
 
 const child = try! os.start("sleep", ["1"])
@@ -245,7 +245,7 @@ Information about the process itself, environment variables and child processes 
 import os
 import path
 
-const build = try! os.run("make", ["all"], cwd: path.from("build"))
+const build = try! os.run("make", ["all"], cwd: path.Path("build"))
 print(build.status().isSuccess())
 
 const child = try! os.start("sleep", ["1"])

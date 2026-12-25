@@ -985,6 +985,9 @@
 10_stdlib/1170_path_basic.xr::test_basename_basic
 10_stdlib/1170_path_basic.xr::test_basename_no_dir
 10_stdlib/1170_path_basic.xr::test_basename_with_ext
+10_stdlib/1170_path_basic.xr::test_components_basic
+10_stdlib/1170_path_basic.xr::test_components_build_the_path_again
+10_stdlib/1170_path_basic.xr::test_components_trailing_separator
 10_stdlib/1170_path_basic.xr::test_delimiter
 10_stdlib/1170_path_basic.xr::test_dirname_basic
 10_stdlib/1170_path_basic.xr::test_dirname_file_only
@@ -994,8 +997,6 @@
 10_stdlib/1170_path_basic.xr::test_extname_multiple_dots
 10_stdlib/1170_path_basic.xr::test_extname_no_ext
 10_stdlib/1170_path_basic.xr::test_extname_trailing_separator
-10_stdlib/1170_path_basic.xr::test_format_basic
-10_stdlib/1170_path_basic.xr::test_format_relative_parse_result
 10_stdlib/1170_path_basic.xr::test_is_absolute_false
 10_stdlib/1170_path_basic.xr::test_is_absolute_true
 10_stdlib/1170_path_basic.xr::test_join_basic
@@ -1008,8 +1009,6 @@
 10_stdlib/1170_path_basic.xr::test_normalize_double_slash
 10_stdlib/1170_path_basic.xr::test_normalize_only_dot
 10_stdlib/1170_path_basic.xr::test_normalize_relative_dotdot
-10_stdlib/1170_path_basic.xr::test_parse_basic
-10_stdlib/1170_path_basic.xr::test_parse_trailing_separator
 10_stdlib/1170_path_basic.xr::test_relative_basic
 10_stdlib/1170_path_basic.xr::test_relative_child
 10_stdlib/1170_path_basic.xr::test_relative_deep

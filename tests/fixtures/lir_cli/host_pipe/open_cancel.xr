@@ -23,7 +23,7 @@ fn worker() {
     const pipe = try! os.pipe()
     pipe.reader.close()
     pipe.writer.close()
-    assert(path.isAbsolute(try! io.realpath(path.from("."))))
+    assert((try! io.realpath(path.Path("."))).isAbsolute())
     try! io.remove(try! io.createTempFile())
     const snapshot = try! os.environment()
     assert(snapshot["XRAY_WORKERS"] == "1")
