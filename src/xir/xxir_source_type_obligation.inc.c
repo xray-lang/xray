@@ -87,6 +87,8 @@ static bool source_sendable_nominal(SourceContext *ctx, const XrXirProofContext 
     XrXirType type, const XrXirTypeNode *node, uint32_t depth) {
     if (node->nominal.declaration >= ctx->nominals.count) return false;
     const XrXirNominalDeclaration *d = &ctx->nominals.declarations[node->nominal.declaration];
+    /* No program wrote what is inside the outcome of a task. */
+    if (d->native.native_id == XR_NATIVE_DECLARATION_TASK_RESULT) return false;
     if (d->kind == XR_XIR_NOMINAL_CLASS && !(d->flags & XR_XIR_NOMINAL_SENDABLE)) {
         source_obligation_text(sink, "class ");
         source_obligation_type(ctx, sink, type);
