@@ -26,38 +26,6 @@ static bool lower_record_description(Lower *c, XrXirType type, XrXirTypeDescript
     return description->nominal_kind == XR_XIR_NOMINAL_STRUCT && !native &&
         !(flags & ~(XR_XIR_NOMINAL_MODULE_LITERAL | XR_XIR_NOMINAL_ALIGN_MASK));
 }
-/* An enum that names an Array of itself is one group with that Array. The other
- * payloads of the group are leaves. */
-static bool lower_recursive_enum(const Lower *c, XrXirType type) {
-    const XrXirCompileContext *context = xr_xir_compile_artifact_context(c->request->closed);
-    XrXirTypeDescription description = {0};
-    if (xr_xir_compile_type_description(context, c->source->types, type, &description) != XR_XIR_OK ||
-        description.nominal_kind != XR_XIR_NOMINAL_ENUM || !description.instance || description.instance->argument_count)
-        return false;
-    bool backedge = false;
-    for (uint32_t n = 0; n < description.field_count; ++n) {
-        XrXirFieldDescription field = {0};
-        if (xr_xir_compile_description_field(context, &description, n, &field) != XR_XIR_OK || !field.resolved ||
-            field.type == XR_XIR_UNIT) return false;
-        XrXirType array_element = xr_xir_array_element(c->source->types, field.type);
-        if (array_element == type) { backedge = true; continue; }
-        XrXirType leaf = array_element != XR_XIR_UNIT ? array_element : field.type;
-        if (xr_xir_type_is_class(c->source->types, leaf)) {
-            const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(c->source->types, leaf);
-            if (!native || native->native_id) return false;
-            /* Receiving the class still requires its Checked acyclicity proof. */
-            continue;
-        }
-        XrLirType physical = lower_type(c, field.type);
-        if (physical == XR_LIR_ARRAY) {
-            XrLirType element = lower_array_element(c, field.type);
-            if (xr_lir_internal_array_family(element) != UINT32_MAX && !xr_lir_task_handle(element)) continue;
-        }
-        if (physical != XR_LIR_STRING && lir_pod_scalar(physical) >= XR_POD_SCALAR_COUNT) return false;
-    }
-    return backedge;
-}
-
 /* Whether an Array<ELEMENT> keeps the whole value of each element in its row. */
 static bool lower_inline_row(Lower *c, XrXirType element) {
     const XrXirTypes *types = c->source->types;
@@ -127,14 +95,12 @@ static bool lower_record_member(Lower *c, const XrXirTypeDescription *descriptio
         return lower_unsupported(c, "record field has no resolved Checked description");
     return true;
 }
+#include "xlir_lower_recursive_types.inc.c"
 static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescription *description,
     bool class_type, XrXirType base) {
     uint32_t count = description->field_count;
     XrLirRecordField *fields = count ? lower_alloc(c, count, sizeof(*fields)) : NULL;
     if (count && !fields) return false;
-    uint32_t argument_count = description->instance->argument_count;
-    XrLirRecordArgument *arguments = argument_count ? lower_alloc(c, argument_count, sizeof(*arguments)) : NULL;
-    if (argument_count && !arguments) { xr_free(fields); return false; }
     bool good = true;
     for (uint32_t n = 0; n < count && good; ++n) {
         XrXirFieldDescription member = {0};
@@ -145,11 +111,9 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         if (good && !xr_lir_record_field_type(c->module, &fields[n], class_type))
             good = lower_unsupported(c, "record field has no canonical physical carrier");
     }
-    for (uint32_t a = 0; a < argument_count && good; ++a) {
-        XrXirType actual = description->instance->arguments[a];
-        arguments[a] = (XrLirRecordArgument){lower_type(c, actual), lower_array_element(c, actual)};
-        if (!arguments[a].type) good = lower_unsupported(c, "struct type argument has no canonical physical carrier");
-    }
+    XrLirRecordArgument *arguments = NULL;
+    XrLirRecordIdentity identity = {0};
+    good = good && lower_nominal_identity(c, type, description, true, &arguments, &identity);
     uint32_t native = description->definition ? description->definition->native.native_id : description->identity->native.native_id;
     uint32_t storage = native == XR_NATIVE_DECLARATION_FILE_STORAGE ? native : 0;
     if (native == XR_NATIVE_DECLARATION_NET_CONN_STORAGE || native == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ||
@@ -157,11 +121,8 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         storage = native;
     if (good && storage && (!class_type || base || count))
         good = lower_unsupported(c, "invalid host storage class");
-    XrLirRecordIdentity identity = {.module=description->module.bytes, .module_length=description->module.length,
-        .name=description->name.bytes, .name_length=description->name.length, .arguments=arguments,
-        .argument_count=argument_count, .exported=description->definition ? description->definition->exported : description->identity->exported,
-        .flags=class_type ? 0 : lower_record_flags(description),
-        .native_id=storage, .role=lower_type_role(c, type)};
+    identity.flags = class_type ? 0 : lower_record_flags(description);
+    identity.native_id = storage;
     XrLirType physical = XR_LIR_TYPE_INVALID;
     if (good && class_type) {
         XrLirType parent = base ? lower_type(c, base) : XR_LIR_TYPE_INVALID;
@@ -230,14 +191,16 @@ static bool lower_hash_finish(Lower *c, XrXirType type, const XrXirTypeNode *nod
     return lower_build(c, xr_lir_map_type(c->module, key, value, element, output));
 }
 static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
-    uint32_t capacity = c->source->types->count;
-    if (!c->constructed_types) c->constructed_types = lower_alloc(c, capacity, sizeof(*c->constructed_types));
+    const uint32_t count_types = c->source->types->count;
+    uint32_t capacity = 2 * count_types;
+    if (!c->constructed_types) c->constructed_types = lower_alloc(c, count_types, sizeof(*c->constructed_types));
     if (!c->constructed_types) return false;
     if (c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]) return true;
     if (!c->constructed_frames) c->constructed_frames = lower_alloc(c, capacity, sizeof(*c->constructed_frames));
     if (!c->constructed_frames) return false;
     /* A field such as Array<Array<T?>> enters this walk again for T?. That
-     * walk stacks its frames above the ones that wait for it. */
+     * walk stacks its frames above the ones that wait for it. Only a type of a
+     * cycle can wait twice: outside of the cycle, and for a field of it. */
     uint32_t start = c->constructed_depth;
     if (start >= capacity) return lower_unsupported(c, "cyclic canonical record dependency");
     LowerRecordFrame *frames = c->constructed_frames + start;
@@ -257,10 +220,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             (class_type ? lower_class_description(c, frame->type, &description, &base) : lower_record_description(c, frame->type, &description));
         if (class_type && !record) { good = false; break; }
         bool enumeration = node && node->kind == XR_XIR_TYPE_NOMINAL && xr_xir_type_is_enum(c->source->types, frame->type);
-        if (enumeration && xr_xir_compile_type_description(xr_xir_compile_artifact_context(c->request->closed),
-            c->source->types, frame->type, &description) != XR_XIR_OK) {
-            good = lower_unsupported(c, "enum type has no resolved Checked variants"); break;
-        }
+        if (enumeration && !lower_value_description(c, frame->type, &description)) { good = false; break; }
         bool callable = node && node->kind == XR_XIR_TYPE_CALLABLE;
         bool tuple = node && node->kind == XR_XIR_TYPE_TUPLE;
         bool channel = node && xr_xir_type_kind_is_channel_endpoint(node->kind);
@@ -332,7 +292,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             const XrXirType item = xr_xir_array_element(c->source->types, dependency);
             const XrXirTypeNode *item_node = xr_xir_type_node(c->source->types, item);
             if (lower_map_type(c, item) || lower_runtime_handle(c, item) ||
-                (item_node && item_node->kind == XR_XIR_TYPE_FIXED_ARRAY)) {
+                (item_node && (item_node->kind == XR_XIR_TYPE_FIXED_ARRAY || item_node->kind == XR_XIR_TYPE_DATA_UNION))) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);
                 continue;
@@ -345,7 +305,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
             }
             const XrXirTypeNode *child = xr_xir_type_node(c->source->types, dependency);
             if (!child || xr_lir_channel_endpoint(c->module, lower_type(c, dependency))) continue;
-            if (c->constructed_types[(uint32_t)dependency - XR_XIR_CONSTRUCTED_TYPE_BASE]) continue;
+            bool received = false;
+            good = lower_receive_recursive(c, dependency, &received);
+            if (!good || received) continue;
             if (child->kind == XR_XIR_TYPE_NULLABLE || child->kind == XR_XIR_TYPE_NOMINAL ||
                 child->kind == XR_XIR_TYPE_CALLABLE || child->kind == XR_XIR_TYPE_TUPLE ||
                 xr_xir_type_kind_is_channel_endpoint(child->kind) || lower_hash_type(c, dependency)) {

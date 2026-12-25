@@ -47,6 +47,7 @@ static void injected_free(void *memory) {
 #undef xr_free
 #define xr_free(memory) injected_free(memory)
 #include "lir/xlir.c"
+#include "lir_recursive_type_fixture.h"
 
 static void creation_failure(size_t point) {
     XrLirType type = XR_LIR_I64;
@@ -244,12 +245,24 @@ static XrLirStatus type_pool_build(XrLirModule **module) {
     return status;
 }
 
-static void callable_import_failures(bool cells, bool records) {
+typedef enum ImportRows { IMPORT_FN, IMPORT_FN_AND_CELL, IMPORT_RECORD, IMPORT_RECURSIVE, IMPORT_COUNT } ImportRows;
+static void callable_import_failures(ImportRows rows) {
+    static const char *const titles[IMPORT_COUNT] = {"Fn", "Fn/Cell", "Record/Nullable", "Recursive struct and enum"};
+    const bool cells = rows == IMPORT_FN_AND_CELL, records = rows == IMPORT_RECORD;
     fail_at = SIZE_MAX;
     XrLirModule *source = NULL;
     REQUIRE(xr_lir_module_create(NULL, &source) == XR_LIR_OK);
     XrLirType type = XR_LIR_I64;
-    for (uint32_t i = 0; i < 16; ++i) {
+    if (rows == IMPORT_RECURSIVE) {
+        const XrLirRecordIdentity identity = {.module="test", .module_length=4, .name="Folder", .name_length=6};
+        const XrLirRecordIdentity entry = {.module="test", .module_length=4, .name="Entry", .name_length=5};
+        const XrLirSumVariant arms[] = {{.name="File", .name_length=4}, {.name="Sub", .name_length=3, .field_count=1}};
+        XrLirRecordField fields[] = {{"kids", 4, XR_LIR_ARRAY, 0, 0}, {"name", 4, XR_LIR_STRING, 0, 0}};
+        REQUIRE(recursive_array_type(source, &identity, fields, 2, NULL, 0, &type) == XR_LIR_OK);
+        XrLirRecordField part = {"inside", 6, type, 0, 0};
+        REQUIRE(xr_lir_error_sum_type(source, &entry, &part, 1, arms, 2, &type) == XR_LIR_OK);
+        REQUIRE(xr_lir_array_catalog_install(source) == XR_LIR_OK);
+    } else for (uint32_t i = 0; i < 16; ++i) {
         if (records) {
             XrLirRecordField field = {"child", 5, type, 0, 0};
             XrLirRecordArgument argument = {type, 0};
@@ -288,7 +301,7 @@ static void callable_import_failures(bool cells, bool records) {
     xr_lir_module_destroy(source);
     REQUIRE(!live_allocations && !live_bytes);
     printf("%s cross-owner import failures covered %zu allocation sites\n",
-        records ? "Record/Nullable" : cells ? "Fn/Cell" : "Fn", sites);
+        titles[rows], sites);
 }
 
 static void type_pool_failures(void) {
@@ -517,9 +530,7 @@ int main(void) {
     map_catalog_failures();
     callable_parameter_failures(false);
     callable_parameter_failures(true);
-    callable_import_failures(false, false);
-    callable_import_failures(true, false);
-    callable_import_failures(false, true);
+    for (int rows = 0; rows < IMPORT_COUNT; ++rows) callable_import_failures((ImportRows)rows);
     type_pool_failures();
     creation_failure(0);
     creation_failure(2);

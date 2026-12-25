@@ -3366,7 +3366,7 @@ int main(void) {
     fixed_array_operations();
     fixed_array_operation_rejections();
     type_pool_queries_and_receivers();
-    type_pool_rejections();
+    type_pool_recursive_types(); type_pool_rejections();
     type_pool_calls_and_state();
     array_block_cells();
     array_cell_cfg();

@@ -7,158 +7,131 @@
  * xlir_callable_import.inc.c - Iterative receiving of constructed dependencies
  *
  * KEY CONCEPT:
- *   Inline dependencies precede their user. A reverse marking pass and a
- *   forward receiving pass import only the requested shape without recursive C calls.
+ *   Every type precedes its users, except in a type that contains itself. One
+ *   pass marks what the requested type needs, one receives that in the order
+ *   of the source, and one gives each recursive type its fields.
  */
-static void lir_import_dependency(uint8_t *needed, XrLirType dependency) {
-    if (dependency >= XR_LIR_TYPE_COUNT) needed[dependency - XR_LIR_TYPE_COUNT] = 1;
-}
+typedef struct LirImport {
+    const XrLirModule *source;
+    XrLirType *mapping; /* Where each received type went. */
+    uint8_t *needed;
+    uint32_t *pending, count; /* Needed rows whose own parts nobody has looked at. */
+    XrLirRecordField *fields;
+    XrLirRecordArgument *arguments;
+    XrLirCallableParameter *parameters;
+} LirImport;
 
-static XrLirType lir_imported_dependency(const XrLirType *mapping, XrLirType type) {
-    return type < XR_LIR_TYPE_COUNT ? type : mapping[type - XR_LIR_TYPE_COUNT];
+static void lir_import_need(LirImport *import, XrLirType type, XrLirType element) {
+    const XrLirType parts[] = {type, element};
+    for (uint32_t p = 0; p < 2; ++p) {
+        if (parts[p] < XR_LIR_TYPE_COUNT || import->needed[parts[p] - XR_LIR_TYPE_COUNT]) continue;
+        import->needed[parts[p] - XR_LIR_TYPE_COUNT] = 1;
+        import->pending[import->count++] = parts[p] - XR_LIR_TYPE_COUNT;
+    }
+}
+static XrLirType lir_imported(const LirImport *import, XrLirType type) {
+    return type < XR_LIR_TYPE_COUNT ? type : import->mapping[type - XR_LIR_TYPE_COUNT];
+}
+/* Marks every row that TYPE needs, and makes room for the longest of each list. */
+static XrLirStatus lir_import_mark(XrLirModule *target, LirImport *import, XrLirType type) {
+    uint32_t fields = 0, arguments = 0, parameters = 0;
+    lir_import_need(import, type, XR_LIR_TYPE_INVALID);
+    while (import->count) {
+        const XrLirTypeData *data = &import->source->types[import->pending[--import->count]];
+        lir_import_need(import, data->shape.element, data->cell_element);
+        if (data->shape.kind == XR_LIR_TYPE_MAP) lir_import_need(import, (XrLirType)data->shape.count, XR_LIR_TYPE_INVALID);
+        lir_import_need(import, data->class_parent, XR_LIR_TYPE_INVALID);
+        const uint32_t held = lir_row_fields(data);
+        for (uint32_t f = 0; f < held; ++f) lir_import_need(import, data->fields[f].type, data->fields[f].array_element);
+        for (uint32_t a = 0; a < data->record.argument_count; ++a)
+            lir_import_need(import, data->record.arguments[a].type, data->record.arguments[a].array_element);
+        lir_import_need(import, data->callable.error_type, data->callable.result_element);
+        for (uint32_t p = 0; p < data->callable.parameter_count; ++p)
+            lir_import_need(import, data->callable.parameters[p].type, data->callable.parameters[p].array_element);
+        if (held > fields) fields = held;
+        if (data->record.argument_count > arguments) arguments = data->record.argument_count;
+        if (data->callable.parameter_count > parameters) parameters = data->callable.parameter_count;
+    }
+    if (fields) import->fields = lir_allocate(target, fields, sizeof(*import->fields));
+    if (arguments) import->arguments = lir_allocate(target, arguments, sizeof(*import->arguments));
+    if (parameters) import->parameters = lir_allocate(target, parameters, sizeof(*import->parameters));
+    return target->failure;
+}
+static const XrLirRecordField *lir_imported_fields(LirImport *import, const XrLirTypeData *data) {
+    const uint32_t count = lir_row_fields(data);
+    for (uint32_t f = 0; f < count; ++f) {
+        import->fields[f] = data->fields[f];
+        import->fields[f].type = lir_imported(import, data->fields[f].type);
+        import->fields[f].array_element = lir_imported(import, data->fields[f].array_element);
+    }
+    return count ? import->fields : NULL;
+}
+static XrLirStatus lir_import_row(XrLirModule *target, LirImport *import, uint32_t n) {
+    const XrLirTypeData *data = &import->source->types[n];
+    XrLirRecordIdentity record = data->record;
+    record.arguments = record.argument_count ? import->arguments : NULL;
+    for (uint32_t a = 0; a < record.argument_count; ++a)
+        import->arguments[a] = (XrLirRecordArgument){lir_imported(import, data->record.arguments[a].type),
+            lir_imported(import, data->record.arguments[a].array_element)};
+    XrLirCallableType callable = data->callable;
+    callable.result = lir_imported(import, callable.result);
+    callable.result_element = lir_imported(import, callable.result_element);
+    callable.error_type = lir_imported(import, callable.error_type);
+    callable.parameters = callable.parameter_count ? import->parameters : NULL;
+    for (uint32_t p = 0; p < callable.parameter_count; ++p) {
+        import->parameters[p] = data->callable.parameters[p];
+        import->parameters[p].type = lir_imported(import, import->parameters[p].type);
+        import->parameters[p].array_element = lir_imported(import, import->parameters[p].array_element);
+    }
+    XrLirTypeView shape = data->shape;
+    shape.element = lir_imported(import, shape.element);
+    if (shape.kind == XR_LIR_TYPE_MAP) shape.count = lir_imported(import, (XrLirType)shape.count);
+    const uint32_t before = target->type_count;
+    XrLirStatus status;
+    if (data->recursive) {
+        status = xr_lir_internal_declare_recursive_type(target, &record, data->fields, lir_row_fields(data),
+            data->variants, data->variant_count, &import->mapping[n]);
+    } else {
+        status = lir_intern_type(target, shape, shape.kind == XR_LIR_TYPE_CALLABLE ? &callable : NULL,
+            lir_imported(import, data->cell_element), lir_imported(import, data->class_parent),
+            lir_imported_fields(import, data),
+            (LirNominalType){.identity=record.name ? &record : NULL, .allow_class_fields=data->class_payload_only},
+            data->variants, &import->mapping[n]);
+    }
+    if (status != XR_LIR_OK) return status;
+    XrLirTypeData *imported = &target->types[import->mapping[n] - XR_LIR_TYPE_COUNT];
+    if (target->type_count != before) imported->error_sendable = data->error_sendable;
+    else if (imported->error_sendable != data->error_sendable) return lir_fail(target, XR_LIR_INVALID_ARGUMENT);
+    /* The users of an element look for the rows of its Array. */
+    return data->inline_array_ordinal ? xr_lir_require_inline_array_element(target, import->mapping[n]) : XR_LIR_OK;
 }
 
 static XrLirStatus lir_import_dependencies(XrLirModule *target, const XrLirModule *source,
     XrLirType type, XrLirType *output) {
     if (target == source) { *output = type; return XR_LIR_OK; }
-    uint32_t count = type - XR_LIR_TYPE_COUNT + 1;
-    uint8_t *needed = lir_allocate(target, count, sizeof(*needed));
-    XrLirType *mapping = lir_allocate(target, count, sizeof(*mapping));
-    XrLirCallableParameter *parameters = NULL;
-    XrLirRecordField *fields = NULL;
-    XrLirRecordArgument *arguments = NULL;
-    XrLirSumVariant *variants = NULL;
+    const uint32_t count = source->type_count;
+    LirImport import = {.source=source};
+    import.needed = lir_allocate(target, count, sizeof(*import.needed));
+    import.mapping = lir_allocate(target, count, sizeof(*import.mapping));
+    import.pending = lir_allocate(target, count, sizeof(*import.pending));
     XrLirStatus status = target->failure;
-    if (!needed || !mapping) goto done;
-    memset(needed, 0, count * sizeof(*needed));
-    memset(mapping, 0, count * sizeof(*mapping));
-    needed[count - 1] = 1;
-    uint32_t largest = 0, largest_record = 0, largest_arguments = 0, largest_variants = 0, largest_sum = 0;
-    for (uint32_t n = count; n-- > 0;) {
-        if (!needed[n]) continue;
-        const XrLirTypeData *data = &source->types[n];
-        lir_import_dependency(needed, data->shape.element);
-        if (lir_array_payload_shape(data->shape)) lir_import_dependency(needed, data->cell_element);
-        if (data->shape.kind == XR_LIR_TYPE_MAP) lir_import_dependency(needed, (XrLirType)data->shape.count);
-        lir_import_dependency(needed, data->class_parent);
-        if (data->shape.kind == XR_LIR_TYPE_RECORD || data->shape.kind == XR_LIR_TYPE_TUPLE) {
-            if (data->shape.count > largest_record) largest_record = data->shape.count;
-            for (uint32_t f = 0; f < data->shape.count; ++f) lir_import_dependency(needed, data->fields[f].type);
-        }
-        if (data->record.argument_count > largest_arguments) largest_arguments = data->record.argument_count;
-        for (uint32_t a = 0; a < data->record.argument_count; ++a)
-            lir_import_dependency(needed, data->record.arguments[a].type);
-        if (data->shape.kind == XR_LIR_TYPE_SUM) {
-            if (data->variant_count > largest_variants) largest_variants = data->variant_count;
-            uint32_t total = 0;
-            for (uint32_t v = 0; v < data->variant_count; ++v) {
-                for (uint32_t f = 0; f < data->variants[v].field_count; ++f) {
-                    const XrLirRecordField *field = &data->fields[data->variants[v].field_begin + f];
-                    lir_import_dependency(needed, field->type);
-                    if (data->record.flags == LIR_SUM_RECURSIVE_ARRAY && field->array_element != XR_LIR_TYPE_COUNT + n)
-                        lir_import_dependency(needed, field->array_element);
-                }
-                total += data->variants[v].field_count;
-            }
-            if (total > largest_sum) largest_sum = total;
-        }
-        if (data->shape.kind != XR_LIR_TYPE_CALLABLE) continue;
-        lir_import_dependency(needed, data->callable.error_type);
-        if (data->callable.parameter_count > largest) largest = data->callable.parameter_count;
-        for (uint32_t p = 0; p < data->callable.parameter_count; ++p)
-            lir_import_dependency(needed, data->callable.parameters[p].type);
+    if (import.needed && import.mapping && import.pending) {
+        memset(import.needed, 0, count * sizeof(*import.needed));
+        memset(import.mapping, 0, count * sizeof(*import.mapping));
+        status = lir_import_mark(target, &import, type);
+        for (uint32_t n = 0; n < count && status == XR_LIR_OK; ++n)
+            if (import.needed[n]) status = lir_import_row(target, &import, n);
+        for (uint32_t n = 0; n < count && status == XR_LIR_OK; ++n)
+            if (import.needed[n] && source->types[n].recursive)
+                status = xr_lir_internal_define_recursive_type(target, import.mapping[n],
+                    lir_imported_fields(&import, &source->types[n]));
+        if (status == XR_LIR_OK) *output = import.mapping[type - XR_LIR_TYPE_COUNT];
     }
-    parameters = largest ? lir_allocate(target, largest, sizeof(*parameters)) : NULL;
-    if (largest && !parameters) { status = target->failure; goto done; }
-    uint32_t largest_fields = largest_record > largest_sum ? largest_record : largest_sum;
-    fields = largest_fields ? lir_allocate(target, largest_fields, sizeof(*fields)) : NULL;
-    if (largest_fields && !fields) { status = target->failure; goto done; }
-    arguments = largest_arguments ? lir_allocate(target, largest_arguments, sizeof(*arguments)) : NULL;
-    if (largest_arguments && !arguments) { status = target->failure; goto done; }
-    variants = largest_variants ? lir_allocate(target, largest_variants, sizeof(*variants)) : NULL;
-    if (largest_variants && !variants) { status = target->failure; goto done; }
-    for (uint32_t n = 0; n < count && status == XR_LIR_OK; ++n) {
-        if (!needed[n]) continue;
-        const XrLirTypeData *data = &source->types[n];
-        XrLirTypeView shape = data->shape;
-        shape.element = lir_imported_dependency(mapping, shape.element);
-        if (shape.kind == XR_LIR_TYPE_MAP) shape.count = lir_imported_dependency(mapping, (XrLirType)shape.count);
-        XrLirCallableType callable = data->callable;
-        XrLirRecordIdentity record = data->record;
-        uint32_t sum_fields = 0;
-        if (shape.kind == XR_LIR_TYPE_SUM) {
-            for (uint32_t v = 0; v < data->variant_count; ++v) {
-                variants[v] = data->variants[v];
-                for (uint32_t f = 0; f < variants[v].field_count; ++f) {
-                    fields[sum_fields] = data->fields[variants[v].field_begin + f];
-                    fields[sum_fields].type = lir_imported_dependency(mapping, fields[sum_fields].type);
-                    ++sum_fields;
-                }
-            }
-        }
-        if (shape.kind == XR_LIR_TYPE_CALLABLE) {
-            callable.result = shape.element;
-            callable.error_type = lir_imported_dependency(mapping, callable.error_type);
-            callable.parameters = callable.parameter_count ? parameters : NULL;
-            for (uint32_t p = 0; p < callable.parameter_count; ++p) {
-                parameters[p] = data->callable.parameters[p];
-                parameters[p].type = lir_imported_dependency(mapping, parameters[p].type);
-            }
-        }
-        if (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) {
-            for (uint32_t f = 0; f < shape.count; ++f) {
-                fields[f] = data->fields[f];
-                fields[f].type = lir_imported_dependency(mapping, fields[f].type);
-            }
-        }
-        record.arguments = record.argument_count ? arguments : NULL;
-        for (uint32_t a = 0; a < record.argument_count; ++a) {
-            arguments[a] = data->record.arguments[a];
-            arguments[a].type = lir_imported_dependency(mapping, arguments[a].type);
-        }
-        XrLirType cell_element = data->cell_element;
-        if (lir_array_payload_shape(shape) && cell_element >= XR_LIR_TYPE_COUNT) {
-            cell_element = lir_imported_dependency(mapping, cell_element);
-            status = xr_lir_require_inline_array_element(target, cell_element);
-            if (status != XR_LIR_OK) break;
-        }
-        if (shape.kind == XR_LIR_TYPE_SUM && record.flags == LIR_SUM_RECURSIVE_ARRAY) {
-            XrLirType source_self = XR_LIR_TYPE_COUNT + n;
-            for (uint32_t f = 0; f < sum_fields && status == XR_LIR_OK; ++f) {
-                if (fields[f].type != XR_LIR_ARRAY) continue;
-                if (fields[f].array_element == source_self) fields[f].array_element = XR_LIR_TYPE_INVALID;
-                else if (fields[f].array_element >= XR_LIR_TYPE_COUNT) {
-                    fields[f].array_element = lir_imported_dependency(mapping, fields[f].array_element);
-                    status = xr_lir_require_inline_array_element(target, fields[f].array_element);
-                }
-            }
-            if (status != XR_LIR_OK) break;
-            record.flags = 0;
-            status = xr_lir_internal_recursive_array_sum(target, &record, fields, sum_fields,
-                variants, shape.count, &mapping[n]);
-            continue;
-        }
-        uint32_t prior_types = target->type_count;
-        status = lir_intern_type(target, shape,
-            shape.kind == XR_LIR_TYPE_CALLABLE ? &callable : NULL, cell_element,
-            lir_imported_dependency(mapping, data->class_parent),
-            (shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_TUPLE) && shape.count ? fields :
-                shape.kind == XR_LIR_TYPE_SUM ? fields : NULL,
-            (LirNominalType){.identity=record.name ? &record : NULL, .allow_class_fields=data->class_payload_only},
-            shape.kind == XR_LIR_TYPE_SUM ? variants : NULL, &mapping[n]);
-        if (status == XR_LIR_OK) {
-            XrLirTypeData *imported = &target->types[mapping[n] - XR_LIR_TYPE_COUNT];
-            if (target->type_count != prior_types) imported->error_sendable = data->error_sendable;
-            else if (imported->error_sendable != data->error_sendable) status = lir_fail(target, XR_LIR_INVALID_ARGUMENT);
-        }
-    }
-    if (status == XR_LIR_OK) *output = mapping[count - 1];
-done:
-    xr_free(parameters);
-    xr_free(fields);
-    xr_free(arguments);
-    xr_free(variants);
-    xr_free(mapping);
-    xr_free(needed);
+    xr_free(import.fields);
+    xr_free(import.arguments);
+    xr_free(import.parameters);
+    xr_free(import.pending);
+    xr_free(import.mapping);
+    xr_free(import.needed);
     return status;
 }

@@ -37,8 +37,7 @@ static bool rbc_value_binding_valid(const XrRbcModule *module,const XrRbcValueCo
             image->owned_offsets[type->first_owned]) return false;
         if (inline_array || table) {
             size_t ordinal = (size_t)(function - module->functions);
-            bool recursive = inline_array && xrt_value_image_recursive_array_pair(image, binding->type - 1);
-            if (!type->element || (type->element >= binding->type && !recursive) ||
+            if (!type->element || !xrt_value_image_dependency(image, binding->type - 1, type->element) ||
                 ordinal >= owner->function_count || !owner->value_homes || !owner->value_codes ||
                 owner->value_homes[ordinal] != code->homes || owner->value_codes[ordinal] != code ||
                 owner->values != image) return false;
@@ -427,8 +426,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
         if (!image || !image->types || !home->type || home->type > image->type_count ||
             image->types[home->type - 1].kind != XRT_VALUE_ARRAY_INLINE) return false;
         uint32_t element = image->types[home->type - 1].element;
-        if (!element || (element >= home->type && !xrt_value_image_recursive_array_pair(image, home->type - 1)))
-            return false;
+        if (!element || !xrt_value_image_dependency(image, home->type - 1, element)) return false;
         if (!xrt_value_image_inline_array_element(image, element - 1)) return false;
         if (a.index == XR_LIR_ARRAY_OP_REPEAT || a.index == XR_LIR_ARRAY_OP_WITH_CAPACITY)
             return a.count == (a.index == XR_LIR_ARRAY_OP_REPEAT ? 2u : 1u) &&
