@@ -1,0 +1,19 @@
+var total = 0
+class Counter {
+    n: i64
+    init(n: i64) { this.n = n }
+    add(k: i64) -> i64 {
+        total += k
+        return this.n + total
+    }
+}
+class Other extends Counter {
+    init(n: i64) { super(n) }
+    override add(k: i64) -> i64 { return this.n - k }
+}
+fn twice(step: fn(i64) -> i64, k: i64) -> i64 { return step(k) + step(k) }
+fn run(counter: Counter) -> i64 {
+    const add = counter.add
+    return add(1) * 100 + twice(add, 2)
+}
+print(run(Counter(10)), run(Other(10)), total)

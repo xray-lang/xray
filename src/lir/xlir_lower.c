@@ -5147,11 +5147,13 @@ static bool lower_method_value(LowerFunction *f, uint32_t b, uint32_t i, uint32_
     const XrXirInstruction *op = &f->source->instructions[i];
     LowerClassCall *method = &c->class_calls[c->function].calls[i];
     XrLirFunction selected = c->functions[method->callee - 1];
-    uint32_t hidden = 0;
-    XrLirValue receiver = {0};
-    if (!lower_class_dispatch(f, method, op, &selected, &hidden) || !lower_value(f, method->receiver, &receiver)) return false;
+    uint32_t hidden = lower_hidden_state(c, method->callee - 1);
+    XrLirValue captures[2] = {{0}, f->state};
+    if (!lower_class_dispatch(f, method, op, &selected, &hidden) || !lower_value(f, method->receiver, &captures[0])) return false;
+    const bool heap = lower_heap_closure(c, c->function, i);
     XrLirInstruction reference = {.op=XR_LIR_FUNCTION_REF, .type=lower_type(c, op->type), .callee=selected,
-        .operands=&receiver, .operand_count=1, .bits=XR_LIR_CLOSURE_OWNED, .source=lower_source(c)};
+        .operands=captures, .operand_count=heap ? 1 : 1 + hidden,
+        .bits=heap ? XR_LIR_CLOSURE_OWNED : XR_LIR_CLOSURE_FRAME, .source=lower_source(c)};
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &reference, &f->values[result]));
 }
 /* Lowers instruction *AT of block B, or a run of them that forms one

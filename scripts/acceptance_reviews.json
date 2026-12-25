@@ -196,6 +196,7 @@
   "tests/diff/cases/semantics/oop/class_field_of_functions.xr": {"input": "ead265db86f8896f78deed88b2a83fab213f648041415b51bfd66bc633871f5a"},
   "tests/diff/cases/semantics/oop/class_field_set_outside.xr": {"input": "9c20fcf7ebd0da0475370c57dfc79e8515d67a8b57c7c56c05d19a6b82aa7c65"},
   "tests/diff/cases/semantics/oop/method_value_parameters.xr": {"input": "69cf19433bc7bfa800cbac437aa3bac2caa5af2fb74944d7ac6176fa9919b87a"},
+  "tests/diff/cases/semantics/oop/method_value_places.xr": {"input": "2e16b09ee981526fc3a63c76ecb4483084dd23367373fd2b713789d455cd4d3a"},
   "tests/diff/cases/semantics/optional_chain_calls.xr": {"input": "56164aab151da58c3ec7a5c981837c258b2449b8cbe3c0ef2e701f00d08cbd0c"},
   "tests/diff/cases/semantics/ownership/array_of_any_element_lent.xr": {"input": "b250b11ca516f895f715ef3c9059b20f1807e5bd29a64f13f91b32c3aabad835"},
   "tests/diff/cases/semantics/ownership/class_field_part_lent.xr": {"input": "5f9136d9753306a77948bc1ba0ada6bb427a195251e3329829d73f2ad95bb7dd"},

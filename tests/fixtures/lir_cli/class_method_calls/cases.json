@@ -220,7 +220,18 @@
   "method_named": {
     "exit": 0,
     "stdout": "route\n",
-    "stderr": ""
+    "stderr": "",
+    "c_count": {
+      "xrt_native_environment_create(&input": 0
+    }
+  },
+  "method_value_borrowed": {
+    "exit": 0,
+    "stdout": "1128 916 5\n",
+    "stderr": "",
+    "c_count": {
+      "xrt_native_environment_create(&input": 0
+    }
   },
   "path_override_present": {
     "exit": 0,
