@@ -4078,8 +4078,8 @@ static XrLirOp lower_atomic_op(XrXirOp op) {
     case XR_XIR_ATOMIC_NEW: return XR_LIR_ATOMIC_NEW;
     case XR_XIR_ATOMIC_LOAD: return XR_LIR_ATOMIC_LOAD;
     case XR_XIR_ATOMIC_STORE: return XR_LIR_ATOMIC_STORE;
-    case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_FETCH_ADD: return XR_LIR_ATOMIC_FETCH_ADD;
-    case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_SUB: return XR_LIR_ATOMIC_FETCH_SUB;
+    case XR_XIR_ATOMIC_ADD: case XR_XIR_ATOMIC_FETCH_ADD:
+    case XR_XIR_ATOMIC_SUB: case XR_XIR_ATOMIC_FETCH_SUB: return XR_LIR_ATOMIC_FETCH_ADD;
     case XR_XIR_ATOMIC_SWAP: return XR_LIR_ATOMIC_SWAP;
     case XR_XIR_ATOMIC_TOGGLE: return XR_LIR_ATOMIC_TOGGLE;
     case XR_XIR_ATOMIC_COMPARE_EXCHANGE: return XR_LIR_ATOMIC_COMPARE_EXCHANGE;
@@ -4106,6 +4106,14 @@ static bool lower_atomic(LowerFunction *f, uint32_t block, uint32_t instruction,
     uint64_t bits = (uint32_t)order;
     for (uint32_t a = 0; a < count; ++a)
         if (!lower_value(f, operands[a], &args[a])) return false;
+    if (op->op == XR_XIR_ATOMIC_SUB || op->op == XR_XIR_ATOMIC_FETCH_SUB) {
+        const XrLirType number = lower_value_type(f, args[1]);
+        const XrLirInstruction negate = {.op=number == XR_LIR_F64 ? XR_LIR_FNEG : XR_LIR_NEG, .type=number,
+            .operands=&args[1], .operand_count=1, .source=lower_source(c)};
+        XrLirValue negated = {0};
+        if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[block], &negate, &negated))) return false;
+        args[1] = negated;
+    }
     XrLirInstruction call = {.op=physical, .type=lower_type(c,op->type), .operands=args,
         .operand_count=count, .bits=bits, .source=lower_source(c)};
     if (call.type == XR_LIR_UNIT) return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[block], &call));

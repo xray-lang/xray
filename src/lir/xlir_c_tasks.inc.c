@@ -2206,7 +2206,7 @@ static bool c_scalar_worker(const XrLirFunctionData *f, bool atomic) {
             case XR_LIR_BIT_AND: case XR_LIR_BIT_OR: case XR_LIR_BIT_XOR: case XR_LIR_ICMP:
             case XR_LIR_INTCAST: case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET: break;
             case XR_LIR_ATOMIC_LOAD: case XR_LIR_ATOMIC_STORE:
-            case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB: case XR_LIR_ATOMIC_SWAP:
+            case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_SWAP:
                 if (!atomic) return false;
                 break;
             case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:

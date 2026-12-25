@@ -373,7 +373,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             }
             return !timed || f->values[v->operands[arms] - 1].type == XR_LIR_I64;
         }
-        case XR_LIR_ATOMIC_FETCH_ADD: case XR_LIR_ATOMIC_FETCH_SUB:
+        case XR_LIR_ATOMIC_FETCH_ADD:
             return (a == XR_LIR_ATOMIC_I64 || a == XR_LIR_ATOMIC_F64) && b == xr_lir_atomic_payload(a) &&
                 v->bits <= XR_ORDER_SEQ_CST && (v->type == b || v->type == XR_LIR_UNIT);
         case XR_LIR_ATOMIC_SWAP:
