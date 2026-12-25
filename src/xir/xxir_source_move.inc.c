@@ -47,10 +47,13 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
 static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output) {
     SourceNode *position=source_only(ctx, node);
     if(!position||!source_is_name(position))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"move requires a whole local identifier");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: `move` takes a whole variable; use `copy` for a part of a value");
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, position).name);
     if(!source_local_name(binding)||binding->binding_function!=ctx->function)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: move requires the current function's owned local");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: only a variable of this function can be moved; this name belongs to the module or to a function around it");
+    if(binding->captured)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+            "E0397: a closure uses a variable of the function around it and does not own it, so it cannot move it; use `copy`");
     uint32_t flags=0;XrXirStatus status=xr_xir_compile_view_type_flags(&ctx->compile,&ctx->types,binding->type,&flags);
     if(status!=XR_XIR_OK||flags||xr_xir_type_is_cell(&ctx->types,binding->type))
         return source_fail(ctx,node,status!=XR_XIR_OK?status:XR_XIR_BAD_TYPE,"move cannot consume a borrowed value");

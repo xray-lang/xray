@@ -114,7 +114,7 @@ class SourceUnknownInventoryTest(unittest.TestCase):
         )
         native_defs = (ROOT / "src/shared/xnative_registry.inc.c").read_text(encoding="utf-8")
         self.assertIn('{2, "Error", "Error",', native_defs)
-        payload = re.search(r'\{"error", (\d+), false, false\}', native_defs)[1]
+        payload = re.search(r'\{"error", (\d+), false, false, false\}', native_defs)[1]
         self.assertIn(f'/* {payload} */ {{.kind=XR_NATIVE_SHAPE_PARAMETER, .detail=1}},', native_defs)
         prelude = (ROOT / "src/shared/xprelude_source.inc.c").read_text(encoding="utf-8")
         self.assertIn(

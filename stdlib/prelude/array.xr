@@ -80,16 +80,17 @@ export fn clear<T>(xs: ref Array<T>) -> () {
 // between, the caller's array is empty and `out` is the only owner, so the
 // writes happen in place. None of them runs code of the caller.
 
-export fn unshift<T>(xs: ref Array<T>, value: T) -> () {
+export fn unshift<T>(xs: ref Array<T>, value: move T) -> () {
     var out = xs
     xs = []
-    out.push(value)
+    out.push(move value)
     var at = len(out) - 1
+    const first = out[at]
     while (at > 0) {
         out[at] = out[at - 1]
         at -= 1
     }
-    out[0] = value
+    out[0] = first
     xs = out
 }
 

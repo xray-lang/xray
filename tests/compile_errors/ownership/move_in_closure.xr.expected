@@ -1,0 +1,3 @@
+--> 4:22 E0397
+a closure uses a variable of the function around it and does not own it
+use `copy`

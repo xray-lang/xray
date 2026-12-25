@@ -65,98 +65,98 @@ static const XrNativeShape native_shapes[] = {
     /* 62 */ {.kind=XR_NATIVE_SHAPE_NAMED, .count=1, .parts={2}, .name="Recv"},
 };
 static const XrNativeParameter native_array_parameters_0[] = {
-    {"capacity", 1, false, false},
+    {"capacity", 1, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_2[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, true},
 };
 static const XrNativeParameter native_array_parameters_3[] = {
-    {"index", 1, false, false},
+    {"index", 1, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_4[] = {
-    {"index", 1, false, false},
-    {"value", 2, false, false},
+    {"index", 1, false, false, false},
+    {"value", 2, false, false, true},
 };
 static const XrNativeParameter native_array_parameters_7[] = {
-    {"start", 1, false, false},
-    {"count", 1, false, false},
+    {"start", 1, false, false, false},
+    {"count", 1, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_8[] = {
-    {"start", 1, false, false},
-    {"end", 1, false, false},
+    {"start", 1, false, false, false},
+    {"end", 1, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_9[] = {
-    {"capacity", 1, false, false},
+    {"capacity", 1, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_10[] = {
-    {"src", 4, false, false},
+    {"src", 4, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_11[] = {
-    {"distance", 1, false, false},
-    {"count", 1, false, false},
+    {"distance", 1, false, false, false},
+    {"count", 1, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_15[] = {
-    {"callback", 6, false, false},
+    {"callback", 6, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_16[] = {
-    {"callback", 8, false, false},
+    {"callback", 8, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_17[] = {
-    {"callback", 10, false, false},
+    {"callback", 10, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_18[] = {
-    {"callback", 11, false, false},
-    {"initial", 5, false, false},
+    {"callback", 11, false, false, false},
+    {"initial", 5, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_21[] = {
-    {"i", 1, false, false},
-    {"j", 1, false, false},
+    {"i", 1, false, false, false},
+    {"j", 1, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_23[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, true},
 };
 static const XrNativeParameter native_array_parameters_25[] = {
-    {"length", 1, false, false},
-    {"fill", 2, false, false},
+    {"length", 1, false, false, false},
+    {"fill", 2, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_26[] = {
-    {"value", 2, false, false},
-    {"start", 1, true, false},
-    {"end", 12, true, false},
+    {"value", 2, false, false, false},
+    {"start", 1, true, false, false},
+    {"end", 12, true, false, false},
 };
 static const XrNativeParameter native_array_parameters_27[] = {
-    {"arrays", 13, false, true},
+    {"arrays", 13, false, true, false},
 };
 static const XrNativeParameter native_array_parameters_28[] = {
-    {"callback", 14, false, false},
+    {"callback", 14, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_29[] = {
-    {"callback", 14, false, false},
+    {"callback", 14, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_30[] = {
-    {"callback", 14, false, false},
+    {"callback", 14, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_31[] = {
-    {"callback", 14, false, false},
+    {"callback", 14, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_32[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_33[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeParameter native_array_parameters_35[] = {
-    {"compareFn", 15, true, false},
+    {"compareFn", 15, true, false, false},
 };
 static const XrNativeParameter native_array_parameters_36[] = {
-    {"separator", 16, true, false},
+    {"separator", 16, true, false, false},
 };
 static const XrNativeMemberDeclaration native_array_members[] = {
     {1, "withCapacity", "(capacity: i64) -> Array<T>", 4, 12, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_ARRAY_WITH_CAPACITY, native_array_parameters_0, 1, 13, 0, NULL, NULL, NULL},
     {2, "capacity", ": i64", 6, 5, XR_NATIVE_RECEIVER_READ, false, false, true, XR_NATIVE_OPERATION_ARRAY_CAPACITY, NULL, 0, 1, 0, NULL, NULL, NULL},
-    {3, "push", "(value: T) -> ()", 8, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_ARRAY_PUSH, native_array_parameters_2, 1, 9, 0, NULL, NULL, NULL},
+    {3, "push", "(value: move T) -> ()", 8, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_ARRAY_PUSH, native_array_parameters_2, 1, 9, 0, NULL, NULL, NULL},
     {4, "get", "(index: i64) -> T", 10, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_ARRAY_GET, native_array_parameters_3, 1, 2, 0, NULL, NULL, NULL},
-    {5, "set", "(index: i64, value: T) -> ()", 12, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_ARRAY_SET, native_array_parameters_4, 2, 9, 0, NULL, NULL, NULL},
+    {5, "set", "(index: i64, value: move T) -> ()", 12, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_ARRAY_SET, native_array_parameters_4, 2, 9, 0, NULL, NULL, NULL},
     {6, "ptr", "() -> Ptr<T>", 14, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 17, 0, NULL, NULL, NULL},
     {7, "mutPtr", "() -> MutPtr<T>", 16, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 18, 0, NULL, NULL, NULL},
     {8, "cut", "(start: i64, count: i64)", 20, 17, XR_NATIVE_RECEIVER_REF, false, true, false, XR_NATIVE_OPERATION_ARRAY_CUT, native_array_parameters_7, 2, 9, 0, NULL, NULL, NULL},
@@ -175,72 +175,72 @@ static const XrNativeMemberDeclaration native_array_members[] = {
     {21, "shift", "() -> T?", 60, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 25, 0, "shift", NULL, "prelude/array.xr"},
     {22, "swap", "(i: i64, j: i64) -> ()", 68, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_21, 2, 9, 0, "swap", NULL, "prelude/array.xr"},
     {23, "clear", "() -> ()", 75, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 9, 0, "clear", NULL, "prelude/array.xr"},
-    {24, "unshift", "(value: T) -> ()", 83, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_23, 1, 9, 0, "unshift", NULL, "prelude/array.xr"},
-    {25, "reverse", "() -> Array<T>", 96, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 13, 0, "reverse", NULL, "prelude/array.xr"},
-    {26, "resize", "(length: i64, fill: T) -> Array<T>", 112, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_25, 2, 13, 0, "resize", NULL, "prelude/array.xr"},
-    {27, "fill", "(value: T, start?: i64, end?: i64?) -> Array<T>", 126, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_26, 3, 13, 0, "fill", NULL, "prelude/array.xr"},
-    {28, "concat", "(...arrays: Array<T>) -> Array<T>", 136, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_27, 1, 13, 0, "concat", NULL, "prelude/array.xr"},
-    {29, "find", "(callback: fn(item: T) -> bool) -> T?", 144, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_28, 1, 25, 0, "find", NULL, "prelude/array.xr"},
-    {30, "findIndex", "(callback: fn(item: T) -> bool) -> i64", 152, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_29, 1, 1, 0, "findIndex", NULL, "prelude/array.xr"},
-    {31, "every", "(callback: fn(item: T) -> bool) -> bool", 157, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_30, 1, 7, 0, "every", NULL, "prelude/array.xr"},
-    {32, "some", "(callback: fn(item: T) -> bool) -> bool", 162, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_31, 1, 7, 0, "some", NULL, "prelude/array.xr"},
-    {33, "indexOf", "(value: T) -> i64", 167, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_32, 1, 1, 0, "indexOf", NULL, "prelude/array.xr"},
-    {34, "contains", "(value: T) -> bool", 172, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_33, 1, 7, 0, "contains", NULL, "prelude/array.xr"},
-    {35, "entries", "() -> Array<(i64, T)>", 177, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 26, 0, "entries", NULL, "prelude/array.xr"},
+    {24, "unshift", "(value: move T) -> ()", 83, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_23, 1, 9, 0, "unshift", NULL, "prelude/array.xr"},
+    {25, "reverse", "() -> Array<T>", 97, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 13, 0, "reverse", NULL, "prelude/array.xr"},
+    {26, "resize", "(length: i64, fill: T) -> Array<T>", 113, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_25, 2, 13, 0, "resize", NULL, "prelude/array.xr"},
+    {27, "fill", "(value: T, start?: i64, end?: i64?) -> Array<T>", 127, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_26, 3, 13, 0, "fill", NULL, "prelude/array.xr"},
+    {28, "concat", "(...arrays: Array<T>) -> Array<T>", 137, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_27, 1, 13, 0, "concat", NULL, "prelude/array.xr"},
+    {29, "find", "(callback: fn(item: T) -> bool) -> T?", 145, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_28, 1, 25, 0, "find", NULL, "prelude/array.xr"},
+    {30, "findIndex", "(callback: fn(item: T) -> bool) -> i64", 153, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_29, 1, 1, 0, "findIndex", NULL, "prelude/array.xr"},
+    {31, "every", "(callback: fn(item: T) -> bool) -> bool", 158, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_30, 1, 7, 0, "every", NULL, "prelude/array.xr"},
+    {32, "some", "(callback: fn(item: T) -> bool) -> bool", 163, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_31, 1, 7, 0, "some", NULL, "prelude/array.xr"},
+    {33, "indexOf", "(value: T) -> i64", 168, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_32, 1, 1, 0, "indexOf", NULL, "prelude/array.xr"},
+    {34, "contains", "(value: T) -> bool", 173, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_33, 1, 7, 0, "contains", NULL, "prelude/array.xr"},
+    {35, "entries", "() -> Array<(i64, T)>", 178, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 26, 0, "entries", NULL, "prelude/array.xr"},
     {36, "sort", "(compareFn?: fn(a: T, b: T) -> i64) -> Array<T>", 54, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_35, 1, 13, 0, "sort", "sortInOrder", "prelude/array_order.xr"},
     {37, "join", "(separator?: string) -> string", 8, 21, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_36, 1, 16, 0, "join", NULL, "prelude/array_text.xr"},
 };
 static const char *const native_array_type_parameters[] = {"T"};
 static const XrNativeParameter native_string_parameters_0[] = {
-    {"bytes", 4, false, false},
+    {"bytes", 4, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_1[] = {
-    {"bytes", 4, false, false},
+    {"bytes", 4, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_2[] = {
-    {"value", 27, false, false},
+    {"value", 27, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_3[] = {
-    {"search", 16, false, false},
+    {"search", 16, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_4[] = {
-    {"search", 16, false, false},
-    {"start", 1, true, false},
+    {"search", 16, false, false, false},
+    {"start", 1, true, false, false},
 };
 static const XrNativeParameter native_string_parameters_5[] = {
-    {"search", 16, false, false},
+    {"search", 16, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_6[] = {
-    {"start", 1, false, false},
-    {"end", 1, true, false},
+    {"start", 1, false, false, false},
+    {"end", 1, true, false, false},
 };
 static const XrNativeParameter native_string_parameters_7[] = {
-    {"start", 1, false, false},
-    {"end", 1, false, false},
+    {"start", 1, false, false, false},
+    {"end", 1, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_9[] = {
-    {"search", 16, false, false},
+    {"search", 16, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_10[] = {
-    {"search", 16, false, false},
+    {"search", 16, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_14[] = {
-    {"parts", 28, false, false},
-    {"separator", 16, true, false},
+    {"parts", 28, false, false, false},
+    {"separator", 16, true, false, false},
 };
 static const XrNativeParameter native_string_parameters_15[] = {
-    {"separator", 16, false, false},
+    {"separator", 16, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_16[] = {
-    {"search", 16, false, false},
-    {"replacement", 16, false, false},
+    {"search", 16, false, false, false},
+    {"replacement", 16, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_17[] = {
-    {"search", 16, false, false},
-    {"replacement", 16, false, false},
+    {"search", 16, false, false, false},
+    {"replacement", 16, false, false, false},
 };
 static const XrNativeParameter native_string_parameters_18[] = {
-    {"count", 1, false, false},
+    {"count", 1, false, false, false},
 };
 static const XrNativeMemberDeclaration native_string_members[] = {
     {1, "fromUtf8", "(bytes: Slice<u8>) throws(Utf8Error) -> string", 11, 12, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_STRING_FROM_UTF8, native_string_parameters_0, 1, 16, 29, NULL, NULL, NULL},
@@ -264,39 +264,39 @@ static const XrNativeMemberDeclaration native_string_members[] = {
     {19, "repeat", "(count: i64) -> string", 47, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_string_parameters_18, 1, 16, 0, "repeat", NULL, "prelude/string.xr"},
 };
 static const XrNativeParameter native_atomic_parameters_0[] = {
-    {"ordering", 32, true, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeParameter native_atomic_parameters_1[] = {
-    {"value", 2, false, false},
-    {"ordering", 32, true, false},
+    {"value", 2, false, false, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeParameter native_atomic_parameters_2[] = {
-    {"delta", 2, false, false},
-    {"ordering", 32, true, false},
+    {"delta", 2, false, false, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeParameter native_atomic_parameters_3[] = {
-    {"delta", 2, false, false},
-    {"ordering", 32, true, false},
+    {"delta", 2, false, false, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeParameter native_atomic_parameters_4[] = {
-    {"delta", 2, false, false},
-    {"ordering", 32, true, false},
+    {"delta", 2, false, false, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeParameter native_atomic_parameters_5[] = {
-    {"delta", 2, false, false},
-    {"ordering", 32, true, false},
+    {"delta", 2, false, false, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeParameter native_atomic_parameters_6[] = {
-    {"value", 2, false, false},
-    {"ordering", 32, true, false},
+    {"value", 2, false, false, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeParameter native_atomic_parameters_7[] = {
-    {"expected", 2, false, false},
-    {"desired", 2, false, false},
-    {"ordering", 32, true, false},
+    {"expected", 2, false, false, false},
+    {"desired", 2, false, false, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeParameter native_atomic_parameters_8[] = {
-    {"ordering", 32, true, false},
+    {"ordering", 32, true, false, false},
 };
 static const XrNativeMemberDeclaration native_atomic_members[] = {
     {1, "load", "(ordering?: Ordering) -> T", 5, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_ATOMIC_LOAD, native_atomic_parameters_0, 1, 2, 0, NULL, NULL, NULL},
@@ -312,20 +312,20 @@ static const XrNativeMemberDeclaration native_atomic_members[] = {
 };
 static const char *const native_atomic_type_parameters[] = {"T"};
 static const XrNativeParameter native_task_parameters_3[] = {
-    {"tasks", 36, false, false},
+    {"tasks", 36, false, false, false},
 };
 static const XrNativeParameter native_task_parameters_4[] = {
-    {"tasks", 36, false, false},
+    {"tasks", 36, false, false, false},
 };
 static const XrNativeParameter native_task_parameters_5[] = {
-    {"tasks", 36, false, false},
+    {"tasks", 36, false, false, false},
 };
 static const XrNativeParameter native_task_parameters_6[] = {
-    {"tasks", 36, false, false},
+    {"tasks", 36, false, false, false},
 };
 static const XrNativeParameter native_task_parameters_7[] = {
-    {"task", 35, false, false},
-    {"milliseconds", 1, false, false},
+    {"task", 35, false, false, false},
+    {"milliseconds", 1, false, false, false},
 };
 static const XrNativeMemberDeclaration native_task_members[] = {
     {1, "cancel", "()", 11, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_TASK_CANCEL, NULL, 0, 9, 0, NULL, NULL, NULL},
@@ -344,7 +344,7 @@ static const XrNativeMemberDeclaration native_task_members[] = {
 static const char *const native_task_type_parameters[] = {"T", "E"};
 static const char *const native_channel_type_parameters[] = {"T"};
 static const XrNativeParameter native_iterator_parameters_2[] = {
-    {"index", 1, false, false},
+    {"index", 1, false, false, false},
 };
 static const XrNativeMemberDeclaration native_iterator_members[] = {
     {1, "hasNext", "() throws(E) -> bool", 6, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_ITERATOR_HAS_NEXT, NULL, 0, 7, 34, NULL, NULL, NULL},
@@ -355,27 +355,27 @@ static const XrNativeMemberDeclaration native_iterator_members[] = {
 };
 static const char *const native_iterator_type_parameters[] = {"T", "E"};
 static const XrNativeParameter native_map_parameters_0[] = {
-    {"key", 2, false, false},
+    {"key", 2, false, false, false},
 };
 static const XrNativeParameter native_map_parameters_1[] = {
-    {"key", 2, false, false},
-    {"value", 34, false, false},
+    {"key", 2, false, false, true},
+    {"value", 34, false, false, true},
 };
 static const XrNativeParameter native_map_parameters_2[] = {
-    {"key", 2, false, false},
+    {"key", 2, false, false, false},
 };
 static const XrNativeParameter native_map_parameters_3[] = {
-    {"key", 2, false, false},
+    {"key", 2, false, false, false},
 };
 static const XrNativeParameter native_map_parameters_10[] = {
-    {"callback", 43, false, false},
+    {"callback", 43, false, false, false},
 };
 static const XrNativeParameter native_map_parameters_12[] = {
-    {"value", 34, false, false},
+    {"value", 34, false, false, false},
 };
 static const XrNativeMemberDeclaration native_map_members[] = {
     {1, "get", "(key: K) -> V?", 4, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_MAP_GET, native_map_parameters_0, 1, 44, 0, NULL, NULL, NULL},
-    {2, "set", "(key: K, value: V)", 6, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_MAP_SET, native_map_parameters_1, 2, 9, 0, NULL, NULL, NULL},
+    {2, "set", "(key: move K, value: move V)", 6, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_MAP_SET, native_map_parameters_1, 2, 9, 0, NULL, NULL, NULL},
     {3, "containsKey", "(key: K) -> bool", 8, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_HASH_CONTAINS, native_map_parameters_2, 1, 7, 0, NULL, NULL, NULL},
     {4, "delete", "(key: K) -> bool", 10, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_HASH_DELETE, native_map_parameters_3, 1, 7, 0, NULL, NULL, NULL},
     {5, "clear", "()", 12, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_HASH_CLEAR, NULL, 0, 9, 0, NULL, NULL, NULL},
@@ -390,37 +390,37 @@ static const XrNativeMemberDeclaration native_map_members[] = {
 };
 static const char *const native_map_type_parameters[] = {"K", "V"};
 static const XrNativeParameter native_set_parameters_0[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, true},
 };
 static const XrNativeParameter native_set_parameters_1[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeParameter native_set_parameters_2[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeParameter native_set_parameters_8[] = {
-    {"callback", 49, false, false},
+    {"callback", 49, false, false, false},
 };
 static const XrNativeParameter native_set_parameters_9[] = {
-    {"other", 50, false, false},
+    {"other", 50, false, false, false},
 };
 static const XrNativeParameter native_set_parameters_10[] = {
-    {"other", 50, false, false},
+    {"other", 50, false, false, false},
 };
 static const XrNativeParameter native_set_parameters_11[] = {
-    {"other", 50, false, false},
+    {"other", 50, false, false, false},
 };
 static const XrNativeParameter native_set_parameters_12[] = {
-    {"other", 50, false, false},
+    {"other", 50, false, false, false},
 };
 static const XrNativeParameter native_set_parameters_13[] = {
-    {"other", 50, false, false},
+    {"other", 50, false, false, false},
 };
 static const XrNativeParameter native_set_parameters_14[] = {
-    {"other", 50, false, false},
+    {"other", 50, false, false, false},
 };
 static const XrNativeMemberDeclaration native_set_members[] = {
-    {1, "add", "(value: T)", 4, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_SET_ADD, native_set_parameters_0, 1, 9, 0, NULL, NULL, NULL},
+    {1, "add", "(value: move T)", 4, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_SET_ADD, native_set_parameters_0, 1, 9, 0, NULL, NULL, NULL},
     {2, "contains", "(value: T) -> bool", 6, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_HASH_CONTAINS, native_set_parameters_1, 1, 7, 0, NULL, NULL, NULL},
     {3, "delete", "(value: T) -> bool", 8, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_HASH_DELETE, native_set_parameters_2, 1, 7, 0, NULL, NULL, NULL},
     {4, "clear", "()", 10, 9, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_HASH_CLEAR, NULL, 0, 9, 0, NULL, NULL, NULL},
@@ -438,67 +438,67 @@ static const XrNativeMemberDeclaration native_set_members[] = {
 };
 static const char *const native_set_type_parameters[] = {"T"};
 static const XrNativeParameter native_i64_parameters_0[] = {
-    {"text", 16, false, false},
+    {"text", 16, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_4[] = {
-    {"other", 1, false, false},
+    {"other", 1, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_5[] = {
-    {"other", 1, false, false},
+    {"other", 1, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_6[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_7[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_8[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_9[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_10[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_11[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_12[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_13[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_14[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_15[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_16[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_17[] = {
-    {"other", 51, false, false},
+    {"other", 51, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_18[] = {
-    {"other", 1, false, false},
+    {"other", 1, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_19[] = {
-    {"other", 1, false, false},
+    {"other", 1, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_20[] = {
-    {"other", 1, false, false},
+    {"other", 1, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_25[] = {
-    {"n", 1, false, false},
+    {"n", 1, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_26[] = {
-    {"n", 1, false, false},
+    {"n", 1, false, false, false},
 };
 static const XrNativeParameter native_i64_parameters_27[] = {
-    {"text", 16, false, false},
+    {"text", 16, false, false, false},
 };
 static const XrNativeMemberDeclaration native_i64_members[] = {
     {1, "tryParse", "(text: string) -> i64?", 8, 12, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_I64_TRY_PARSE, native_i64_parameters_0, 1, 12, 0, NULL, NULL, NULL},
@@ -532,13 +532,13 @@ static const XrNativeMemberDeclaration native_i64_members[] = {
     {29, "toHex", "() -> string", 16, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 16, 0, "toHex", NULL, "prelude/i64.xr"},
 };
 static const XrNativeParameter native_f64_parameters_0[] = {
-    {"text", 16, false, false},
+    {"text", 16, false, false, false},
 };
 static const XrNativeParameter native_f64_parameters_2[] = {
-    {"decimals", 1, true, false},
+    {"decimals", 1, true, false, false},
 };
 static const XrNativeParameter native_f64_parameters_3[] = {
-    {"text", 16, false, false},
+    {"text", 16, false, false, false},
 };
 static const XrNativeMemberDeclaration native_f64_members[] = {
     {1, "tryParse", "(text: string) -> f64?", 4, 12, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_F64_TRY_PARSE, native_f64_parameters_0, 1, 57, 0, NULL, NULL, NULL},
@@ -547,10 +547,10 @@ static const XrNativeMemberDeclaration native_f64_members[] = {
     {4, "parse", "(text: string) throws(NumberParseError) -> f64", 4, 11, XR_NATIVE_RECEIVER_READ, true, true, true, XR_NATIVE_OPERATION_NONE, native_f64_parameters_3, 1, 56, 55, "parse", NULL, "prelude/f64.xr"},
 };
 static const XrNativeParameter native_bool_parameters_1[] = {
-    {"text", 16, false, false},
+    {"text", 16, false, false, false},
 };
 static const XrNativeParameter native_bool_parameters_2[] = {
-    {"text", 16, false, false},
+    {"text", 16, false, false, false},
 };
 static const XrNativeMemberDeclaration native_bool_members[] = {
     {1, "toString", "() -> string", 4, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_BOOL_TO_STRING, NULL, 0, 16, 0, NULL, NULL, NULL},
@@ -566,29 +566,29 @@ static const XrNativeMemberDeclaration native_rune_members[] = {
     {6, "isWhitespace", "() -> bool", 15, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_RUNE_IS_WHITESPACE, NULL, 0, 7, 0, NULL, NULL, NULL},
 };
 static const XrNativeParameter native_sender_parameters_2[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, true},
 };
 static const XrNativeParameter native_sender_parameters_3[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, true},
 };
 static const XrNativeParameter native_sender_parameters_4[] = {
-    {"value", 2, false, false},
-    {"timeout", 1, false, false},
+    {"value", 2, false, false, true},
+    {"timeout", 1, false, false, false},
 };
 static const XrNativeMemberDeclaration native_sender_members[] = {
     {1, "capacity", ": i64", 28, 5, XR_NATIVE_RECEIVER_READ, false, false, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, NULL, 0, 1, 0, NULL, NULL, NULL},
     {2, "isClosed", "() -> bool", 30, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_IS_CLOSED, NULL, 0, 7, 0, NULL, NULL, NULL},
-    {3, "send", "(value: T) -> SendResult<T>", 32, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND, native_sender_parameters_2, 1, 60, 0, NULL, NULL, NULL},
-    {4, "trySend", "(value: T) -> TrySendResult<T>", 34, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_SEND, native_sender_parameters_3, 1, 61, 0, NULL, NULL, NULL},
-    {5, "sendTimeout", "(value: T, timeout: i64) -> TrySendResult<T>", 36, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND_TIMEOUT, native_sender_parameters_4, 2, 61, 0, NULL, NULL, NULL},
+    {3, "send", "(value: move T) -> SendResult<T>", 32, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND, native_sender_parameters_2, 1, 60, 0, NULL, NULL, NULL},
+    {4, "trySend", "(value: move T) -> TrySendResult<T>", 34, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_TRY_SEND, native_sender_parameters_3, 1, 61, 0, NULL, NULL, NULL},
+    {5, "sendTimeout", "(value: move T, timeout: i64) -> TrySendResult<T>", 36, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_SEND_TIMEOUT, native_sender_parameters_4, 2, 61, 0, NULL, NULL, NULL},
     {6, "close", "()", 38, 5, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_CHANNEL_CLOSE, NULL, 0, 9, 0, NULL, NULL, NULL},
 };
 static const char *const native_sender_type_parameters[] = {"T"};
 static const XrNativeParameter native_receiver_parameters_3[] = {
-    {"default", 2, false, false},
+    {"default", 2, false, false, false},
 };
 static const XrNativeParameter native_receiver_parameters_5[] = {
-    {"timeout", 1, false, false},
+    {"timeout", 1, false, false, false},
 };
 static const XrNativeMemberDeclaration native_receiver_members[] = {
     {1, "capacity", ": i64", 44, 5, XR_NATIVE_RECEIVER_READ, false, false, true, XR_NATIVE_OPERATION_CHANNEL_CAPACITY, NULL, 0, 1, 0, NULL, NULL, NULL},
@@ -613,7 +613,7 @@ static const XrNativeMemberDeclaration native_ordering_members[] = {
     {5, "SeqCst", "SeqCst", 187, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
 };
 static const XrNativeParameter native_recv_parameters_0[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeMemberDeclaration native_recv_members[] = {
     {1, "Value", "Value", 216, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_recv_parameters_0, 1, 0, 0, NULL, NULL, NULL},
@@ -623,7 +623,7 @@ static const XrNativeMemberDeclaration native_recv_members[] = {
 };
 static const char *const native_recv_type_parameters[] = {"T"};
 static const XrNativeParameter native_send_result_parameters_1[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeMemberDeclaration native_send_result_members[] = {
     {1, "Sent", "Sent", 222, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
@@ -637,10 +637,10 @@ static const XrNativeMemberDeclaration native_cancelled_members[] = {
     {1, "Cancelled", "Cancelled", 193, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
 };
 static const XrNativeParameter native_task_result_parameters_0[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeParameter native_task_result_parameters_1[] = {
-    {"error", 34, false, false},
+    {"error", 34, false, false, false},
 };
 static const XrNativeMemberDeclaration native_task_result_members[] = {
     {1, "Success", "Success", 231, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, native_task_result_parameters_0, 1, 0, 0, NULL, NULL, NULL},
@@ -649,10 +649,10 @@ static const XrNativeMemberDeclaration native_task_result_members[] = {
 };
 static const char *const native_task_result_type_parameters[] = {"T", "E"};
 static const XrNativeParameter native_try_send_result_parameters_1[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeParameter native_try_send_result_parameters_2[] = {
-    {"value", 2, false, false},
+    {"value", 2, false, false, false},
 };
 static const XrNativeMemberDeclaration native_try_send_result_members[] = {
     {1, "Sent", "Sent", 226, 42, XR_NATIVE_RECEIVER_READ, true, false, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 0, 0, NULL, NULL, NULL},
@@ -662,7 +662,7 @@ static const XrNativeMemberDeclaration native_try_send_result_members[] = {
 static const char *const native_try_send_result_type_parameters[] = {"T"};
 static const XrNativeTypeDeclaration native_types[] = {
     [1] = {1, XR_NATIVE_DECLARATION_VALUE, "Array", native_array_type_parameters, 1,
-        "stdlib/types/array.xr", "xray-native:prelude/Array", {{226, 4, 51, 92, 135, 240, 111, 1, 87, 173, 170, 77, 206, 144, 57, 16, 62, 9, 171, 52, 23, 30, 201, 199, 23, 87, 46, 15, 86, 230, 107, 47}},
+        "stdlib/types/array.xr", "xray-native:prelude/Array", {{249, 133, 188, 71, 40, 200, 108, 220, 95, 51, 120, 72, 209, 135, 24, 9, 45, 157, 209, 109, 94, 81, 163, 37, 215, 132, 18, 45, 142, 209, 31, 77}},
         2, 8, native_array_members, 37},
     [2] = {2, XR_NATIVE_DECLARATION_VALUE, "string", NULL, 0,
         "stdlib/types/string.xr", "xray-native:prelude/string", {{109, 123, 99, 83, 178, 5, 30, 197, 196, 183, 153, 25, 117, 183, 87, 182, 81, 206, 144, 76, 14, 106, 0, 126, 164, 153, 0, 30, 71, 208, 193, 83}},
@@ -674,16 +674,16 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/coroutine.xr", "xray-native:prelude/Task", {{90, 193, 2, 189, 177, 231, 23, 232, 49, 239, 6, 227, 230, 30, 84, 50, 193, 207, 72, 198, 202, 47, 123, 1, 197, 250, 50, 88, 233, 10, 84, 44}},
         9, 7, native_task_members, 12},
     [6] = {6, XR_NATIVE_DECLARATION_VALUE, "Channel", native_channel_type_parameters, 1,
-        "stdlib/types/channel.xr", "xray-native:prelude/Channel", {{214, 140, 32, 80, 116, 215, 84, 131, 134, 30, 203, 194, 223, 130, 127, 242, 33, 61, 141, 69, 246, 73, 37, 18, 129, 59, 63, 61, 102, 76, 170, 159}},
+        "stdlib/types/channel.xr", "xray-native:prelude/Channel", {{218, 221, 239, 186, 44, 51, 205, 186, 125, 249, 249, 172, 168, 44, 107, 93, 134, 34, 142, 72, 53, 157, 91, 206, 254, 4, 250, 177, 9, 61, 64, 13}},
         23, 4, NULL, 0},
     [9] = {9, XR_NATIVE_DECLARATION_VALUE, "Iterator", native_iterator_type_parameters, 2,
         "stdlib/types/iterator.xr", "xray-native:prelude/Iterator", {{20, 113, 93, 164, 209, 180, 23, 160, 133, 66, 150, 125, 88, 83, 137, 64, 67, 125, 41, 65, 227, 132, 105, 113, 69, 220, 49, 102, 129, 190, 146, 8}},
         4, 7, native_iterator_members, 5},
     [10] = {10, XR_NATIVE_DECLARATION_VALUE, "Map", native_map_type_parameters, 2,
-        "stdlib/types/map.xr", "xray-native:prelude/Map", {{157, 198, 228, 214, 246, 65, 245, 201, 161, 189, 195, 20, 33, 42, 61, 141, 226, 89, 234, 253, 68, 68, 21, 23, 63, 3, 205, 215, 50, 58, 2, 213}},
+        "stdlib/types/map.xr", "xray-native:prelude/Map", {{205, 209, 99, 193, 224, 88, 55, 13, 145, 85, 154, 208, 35, 149, 122, 249, 89, 248, 247, 228, 107, 172, 117, 96, 196, 231, 54, 49, 235, 61, 74, 141}},
         2, 8, native_map_members, 13},
     [11] = {11, XR_NATIVE_DECLARATION_VALUE, "Set", native_set_type_parameters, 1,
-        "stdlib/types/set.xr", "xray-native:prelude/Set", {{253, 9, 139, 194, 150, 103, 26, 97, 54, 187, 9, 82, 234, 134, 27, 56, 236, 185, 229, 106, 174, 40, 212, 163, 122, 252, 230, 157, 52, 84, 180, 179}},
+        "stdlib/types/set.xr", "xray-native:prelude/Set", {{177, 135, 55, 94, 81, 82, 156, 16, 114, 22, 79, 124, 164, 186, 44, 67, 134, 164, 86, 169, 79, 231, 97, 29, 174, 164, 102, 129, 219, 146, 244, 232}},
         2, 8, native_set_members, 15},
     [12] = {12, XR_NATIVE_DECLARATION_VALUE, "i64", NULL, 0,
         "stdlib/types/i64.xr", "xray-native:prelude/i64", {{162, 231, 46, 199, 189, 219, 236, 206, 75, 64, 233, 150, 62, 44, 72, 189, 41, 245, 225, 221, 99, 71, 203, 170, 111, 220, 43, 45, 27, 56, 72, 120}},
@@ -698,10 +698,10 @@ static const XrNativeTypeDeclaration native_types[] = {
         "stdlib/types/rune.xr", "xray-native:prelude/rune", {{231, 99, 59, 232, 54, 220, 79, 209, 193, 94, 78, 182, 152, 147, 242, 71, 9, 18, 120, 46, 235, 17, 51, 220, 64, 58, 237, 38, 52, 30, 246, 146}},
         3, 7, native_rune_members, 6},
     [25] = {25, XR_NATIVE_DECLARATION_VALUE, "Sender", native_sender_type_parameters, 1,
-        "stdlib/types/channel.xr", "xray-native:prelude/Sender", {{214, 140, 32, 80, 116, 215, 84, 131, 134, 30, 203, 194, 223, 130, 127, 242, 33, 61, 141, 69, 246, 73, 37, 18, 129, 59, 63, 61, 102, 76, 170, 159}},
+        "stdlib/types/channel.xr", "xray-native:prelude/Sender", {{218, 221, 239, 186, 44, 51, 205, 186, 125, 249, 249, 172, 168, 44, 107, 93, 134, 34, 142, 72, 53, 157, 91, 206, 254, 4, 250, 177, 9, 61, 64, 13}},
         26, 7, native_sender_members, 6},
     [26] = {26, XR_NATIVE_DECLARATION_VALUE, "Receiver", native_receiver_type_parameters, 1,
-        "stdlib/types/channel.xr", "xray-native:prelude/Receiver", {{214, 140, 32, 80, 116, 215, 84, 131, 134, 30, 203, 194, 223, 130, 127, 242, 33, 61, 141, 69, 246, 73, 37, 18, 129, 59, 63, 61, 102, 76, 170, 159}},
+        "stdlib/types/channel.xr", "xray-native:prelude/Receiver", {{218, 221, 239, 186, 44, 51, 205, 186, 125, 249, 249, 172, 168, 44, 107, 93, 134, 34, 142, 72, 53, 157, 91, 206, 254, 4, 250, 177, 9, 61, 64, 13}},
         42, 7, native_receiver_members, 7},
     [27] = {27, XR_NATIVE_DECLARATION_VALUE, "Thread", native_thread_type_parameters, 1,
         "stdlib/types/thread.xr", "xray-native:prelude/Thread", {{113, 84, 151, 94, 186, 108, 74, 69, 128, 164, 52, 31, 161, 103, 30, 171, 237, 148, 249, 114, 29, 23, 41, 193, 253, 66, 21, 157, 145, 119, 118, 121}},

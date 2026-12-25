@@ -82,7 +82,7 @@ static bool source_native_read_signature(SourceContext *ctx,SourceNode *node,XrX
         flags[p]=(member->parameters[p].optional?XR_XIR_SOURCE_CALL_OPTIONAL:0)|
             (member->parameters[p].variadic?XR_XIR_SOURCE_CALL_VARIADIC:0);
         names[p]=source_owned_text(ctx,member->parameters[p].name);if(!names[p])return false;
-        modes[p]=XR_PARAM_READ;
+        modes[p]=member->parameters[p].taken?XR_PARAM_MOVE:XR_PARAM_READ;
     }
     XrXirSourceDeclaration *declaration=(XrXirSourceDeclaration *)&ctx->query.declarations[target-1];
     declaration->parameter_names=names;declaration->parameter_modes=modes;

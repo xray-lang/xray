@@ -228,8 +228,9 @@ XR_FUNC XrXirStatus xr_xir_typed_body_binding_use(XrXirTypedBody *body,XrXirType
     case XR_XIR_TYPED_BINDING_TAKE:
         if(decl.borrowed)return body_binding_failure(reason,
             "E0397: a name given `ref` owns nothing, so it cannot be moved; move its owner, or use `copy`");
-        if(!local||decl.construction||decl.direct_borrowed||
-            (decl.is_parameter&&decl.mode!=XR_PARAM_MOVE))
+        if(decl.is_parameter&&decl.mode!=XR_PARAM_MOVE&&!decl.construction)return body_binding_failure(reason,
+            "E0397: this parameter is only lent to the function, so it cannot be moved; declare it `move`, or use `copy`");
+        if(!local||decl.construction||decl.direct_borrowed)
             return body_binding_failure(reason,"move requires a whole owned local binding");
         action.operation=decl.rebindable?XR_XIR_PLACE_TAKE:XR_XIR_VALUE_TAKE;
         break;

@@ -12,6 +12,18 @@
     "fence": "xray @id=array-push-own-element",
     "code": "var a: Array<string> = [\"head\"]\na.push(a[0])\nprint(a[0], a[1])           // head head"
   },
+  "array-push-move": {
+    "fence": "xray @id=array-push-move @run",
+    "code": "fn collect() -> Array<Array<i64>> {\n    var rows: Array<Array<i64>> = []\n    var row = [1, 2]\n    rows.push(copy row)         // rows 得到另一份\n    row.push(3)\n    rows.push(move row)         // rows 得到这一份，row 不能再用\n    row = [4]                   // 重新赋值后可用\n    rows.push(move row)\n    return rows\n}\n\nprint(collect())",
+    "output": "[[1, 2], [1, 2, 3], [4]]\n",
+    "trivia": {
+      "en": {
+        "39": "         // `rows` gets another one\n    ",
+        "52": "         // `rows` gets this one, `row` cannot be used\n    ",
+        "57": "                   // usable again after an assignment\n    "
+      }
+    }
+  },
   "json-boundary-and-path": {
     "fence": "xray @id=json-boundary-and-path @check",
     "code": "struct Request { action: string; userId: i64 }\nvar body = \"{\\\"action\\\":\\\"create\\\",\\\"userId\\\":7}\"\n\nvar request = try! JSON.parse<Request>(body)       // 未知字段默认拒绝\nvar payload = try! JSON.parseObject(body)     // JSON.Object，即 Map\npayload[\"traceId\"] = \"req-42\"               // 标量隐式 widening\n\nvar path: JSON.Path = [\"user\", \"profile\", \"name\"]\nvar name = JSON.get<string>(payload, path)\ntry! JSON.set(payload, path, \"Ada\", true)",

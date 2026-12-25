@@ -1,0 +1,6 @@
+fn work() {
+    var rows: Array<Array<i64>> = []
+    var row = [1]
+    rows.push(ref row)
+}
+work()

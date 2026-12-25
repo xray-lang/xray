@@ -108,6 +108,7 @@ typedef struct XrNativeParameter {
     const char *name;
     uint32_t type;
     bool optional, variadic;
+    bool taken; /* The call takes the argument over: the declaration writes `move`. */
 } XrNativeParameter;
 typedef struct XrNativeMemberDeclaration {
     uint32_t id;

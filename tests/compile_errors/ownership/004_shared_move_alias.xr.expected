@@ -1,2 +1,2 @@
 --> 2:18 E0397
-move requires the current function's owned local
+only a variable of this function can be moved

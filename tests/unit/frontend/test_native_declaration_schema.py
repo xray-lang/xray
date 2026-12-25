@@ -73,6 +73,8 @@ class NativeDeclarations(unittest.TestCase):
                          ('push', 'REF', False, True, True, ('tuple', ())))
         self.assertEqual(member.parameters, [('value', ('name', 'T', ()), False, False)])
         self.assertEqual((member.line, member.column, member.signature), (4, 9, '(value: T) -> ()'))
+        member = self.member('ref push(value: move T) -> ()')
+        self.assertEqual(member.parameters, [('value', ('move', ('name', 'T', ())), False, False)])
         member = self.member('private static __of(...values: Array<T>) throws(E) -> T?')
         self.assertEqual((member.name, member.receiver, member.static, member.public), ('__of', 'READ', True, False))
         self.assertEqual((member.parameters[0][2:], member.error), ((False, True), ('name', 'E', ())))
@@ -109,7 +111,7 @@ class NativeDeclarations(unittest.TestCase):
         unimplemented = accepted.replace('builtin', 'unimplemented')
         self.assertEqual(schema.parse_source(unimplemented)[0].members[0].operation, 'NONE')
         for before, after in [('get(', 'get'), ('-> T', '-> '), ('-> T', '-> Array<T'), ('index: i64', 'index: i64, index: T'),
-                              ('get(', 'static ref get('), ('index: i64', 'value@index: i64'), ('index: i64', 'index: move i64'),
+                              ('get(', 'static ref get('), ('index: i64', 'value@index: i64'), ('index: i64', 'index: move move i64'),
                               ('-> T', '-> T\n    @native("other", builtin)\n    get: i64'), ('-> T', '-> T\n    other: i64'), ('-> T', '-> T extra'), ('array_get', 'ARRAY_GET'),
                               ('builtin', 'suspends'), (', builtin', ''), ('    @native', '    @native("other", builtin)\n    @native'),
                               ('// @native-type id=1', ''), ('// @native-type id=1', '// @native-type id=1\n// @native-type id=2'),

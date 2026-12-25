@@ -1,0 +1,150 @@
+// A container takes over what it is given: `move` hands a value over, `copy` stores another one.
+struct Row {
+    cells: Array<i64>
+}
+
+fn rows() {
+    var rows: Array<Array<i64>> = []
+    var row = [1, 2]
+    rows.push(move row)
+    row = [3]
+    rows.push(copy row)
+    rows.push(row)
+    row.push(4)
+    rows.set(0, move row)
+    print(len(rows), rows)
+}
+
+fn maps() {
+    var lists = Map<string, Array<i64>>()
+    var list = [9]
+    var key = "k"
+    lists.set(move key, move list)
+    list = [7]
+    lists.set("j", copy list)
+    list.push(1)
+    print(lists)
+}
+
+fn sets() {
+    var names = Set<string>()
+    var name = "a" + "b"
+    names.add(move name)
+    print(names)
+}
+
+fn records() {
+    var all: Array<Row> = []
+    var one = Row{cells: [1]}
+    all.push(move one)
+    var cells = [5]
+    all.push(Row{cells: move cells})
+    print(len(all), all[1].cells)
+}
+
+fn channels() {
+    const (tx, rx) = Channel<Array<i64>>(2)
+    var data = [1, 2]
+    print(match (tx.send(move data)) {
+        SendResult.Sent => "sent",
+        _               => "closed",
+    })
+    match (rx.recv()) {
+        Recv.Value { value } => print(value),
+        _                    => print("none"),
+    }
+}
+
+rows()
+maps()
+sets()
+records()
+channels()
+
+class Store {
+    items: Array<Array<i64>> = []
+
+    keep(data: move Array<i64>) {
+        this.items.push(move data)
+    }
+
+    replace(at: i64, data: move Array<i64>) {
+        this.items[at] = move data
+    }
+}
+
+var top: Array<Array<i64>> = []
+
+fn extend(rows: ref Array<Array<i64>>, row: move Array<i64>) {
+    rows.push(move row)
+}
+
+fn places() {
+    var a = [1]
+    var b = [2]
+    const pair = [move a, move b]
+    print(pair)
+    var c = [3]
+    const byName = { "c": move c }
+    print(byName)
+    var d = [4]
+    var lists = Map<string, Array<i64>>()
+    lists["d"] = move d
+    print(lists)
+    const store = Store()
+    var e = [5]
+    store.keep(move e)
+    e = [6]
+    store.replace(0, move e)
+    print(store.items)
+    var f = [7]
+    extend(ref top, move f)
+    f = [8]
+    top.push(move f)
+    print(top)
+    var g = [9]
+    const t = (move g, 1)
+    print(t)
+    var h = [10]
+    const row = Row{cells: move h}
+    print(row.cells)
+    var name = ref store.items
+    var k = [11]
+    name.push(move k)
+    print(store.items)
+    var nested: Array<Row> = [Row{cells: [1]}]
+    var m = 5
+    nested[0].cells.push(move m)
+    print(nested[0].cells)
+}
+
+places()
+
+fn branch(n: i64) {
+    var rows: Array<Array<i64>> = []
+    var row = [1]
+    if (n > 0) {
+        rows.push(value: move row)
+    } else {
+        row.push(2)
+    }
+    row = [3]
+    rows.push(value: copy row)
+    print(rows, row)
+}
+
+branch(1)
+branch(0)
+
+fn front() {
+    var rows = [[1], [2]]
+    var row = [3]
+    rows.unshift(move row)
+    print(rows)
+    row = [4]
+    rows.unshift(row)
+    row.push(5)
+    print(rows, row)
+}
+
+front()

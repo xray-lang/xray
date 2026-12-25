@@ -306,7 +306,10 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
     SourceNode *access_site=references[a]?source_call_argument_syntax(call,a):node;
     const char *access_failure=references[a]?"E0356: a ref parameter requires a ref argument":requirement?
         "interface method arguments must use their declared modes":"E0356: this parameter only reads its argument: pass it without `ref` or `move`";
-    XrXirTypedBodyAction access={0};
+    XrXirTypedBodyAction access={0},taking={0};
+    if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,node,plan,
+        (XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,.formal=parameter},NULL,&taking))return false;
+    if(taking.consuming)access_failure="E0356: this parameter takes its argument over: pass it without `ref`";
     if(source_call_rest_argument(plan,a) && source_call_argument_access(call,a)!=XR_CALL_ARG_PLAIN)
         return source_fail(ctx,access_site,XR_XIR_BAD_TYPE,"rest arguments require READ values");
     if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,access_site,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_ACCESS,
@@ -375,10 +378,8 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
             return source_fail(ctx, argument.syntax, XR_XIR_BAD_TYPE, "a JSON path starts at a JSON.Value or a JSON.Object");
         if (!source_json_carrier(ctx, argument.syntax, value)) return false;
     }
-    XrXirTypedBodyAction consuming={0};
-    if(!source_call_rest_argument(plan,a)&&!source_hir_call_use(ctx,node,plan,
-        (XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_PLAN,.formal=parameter},NULL,&consuming))return false;
-    if(consuming.consuming&&source_call_argument_access(call,a)==XR_CALL_ARG_PLAIN&&
+    /* What the compiler has an instruction for keeps a reference of its own. */
+    if(taking.consuming&&plan->family!=SOURCE_CALL_NATIVE&&source_call_argument_access(call,a)==XR_CALL_ARG_PLAIN&&
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id},{0},0,{0}},value))return false;
     return source_call_rest_argument(plan,a) || source_hir_call_use(ctx,node,plan,(XrXirTypedCallUseInput){.kind=XR_XIR_TYPED_CALL_VALUE,
         .formal=parameter,.argument=a,.failure="indirect argument type mismatch"},value,NULL);
