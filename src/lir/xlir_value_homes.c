@@ -430,6 +430,10 @@ static bool lir_home_static_borrows(LirHomeCompiler *c, XrLirValueHome *values, 
                 xr_free(uses);
                 return lir_home_fail(c, XR_LIR_VALUE_LAYOUT_ARGUMENT, "static borrow use disappeared");
             }
+            /* A chain that another instruction also fills needs a real slot
+             * for that owner, even when every use only retires it. */
+            uint32_t chain = v.result ? values[v.result].stationary_owner : 0;
+            if (chain && (uses[chain] & LITERAL) && v.op != XR_LIR_STRING_LITERAL) uses[chain] |= OTHER;
             for (uint32_t a = 0; a < v.operand_count; ++a) {
                 uint32_t operand = v.operands[a];
                 if (uses[operand] & MODULE_ARRAY) {
