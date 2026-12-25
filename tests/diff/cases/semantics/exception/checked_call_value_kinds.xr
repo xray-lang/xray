@@ -11,17 +11,17 @@ class C {
 var failures = 0
 var notes = ""
 
-fn pass<T>(v: T, n: i64) throws(Bad) -> T {
+fn pass<T: Copyable>(v: T, n: i64) throws(Bad) -> T {
     if (n == -1) { throw Bad.Neg }
     if (n < 0) { throw Bad.Big { s: "n${n}" } }
     return copy v
 }
-fn twice<T>(v: T, n: i64) throws(Bad) -> T {
+fn twice<T: Copyable>(v: T, n: i64) throws(Bad) -> T {
     const once = pass(v, n)
     return pass(once, n - 1)
 }
 // 2 gives the value back, 0 fails in the second call and -3 in the first.
-fn run<T>(v: T) -> T {
+fn run<T: Copyable>(v: T) -> T {
     var kept = copy v
     for (n in [2, 0, -3]) {
         try { kept = twice(v, n) } catch (e) {

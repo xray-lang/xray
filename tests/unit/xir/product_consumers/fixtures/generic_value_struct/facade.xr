@@ -1,5 +1,5 @@
 export { Box as OriginBox } from "./library"
-export struct Box<R> {
+export struct Box<R: Copyable> {
   value: R
   readAs<U>(_marker: U) -> R { return copy this.value }
 }

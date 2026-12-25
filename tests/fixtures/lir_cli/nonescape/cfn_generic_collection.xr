@@ -1,6 +1,6 @@
 fn leaf(value: i64) -> i64 { return value + 1 }
 fn identity<T>(value: move T) -> T { return value }
-fn pair<T>(value: move T) -> (T, T) { return (value, value) }
+fn pair<T: Copyable>(value: move T) -> (T, T) { return (copy value, copy value) }
 fn copied() {
     const callback: CFn<fn(i64) -> i64> = leaf
     const saved = identity(callback)

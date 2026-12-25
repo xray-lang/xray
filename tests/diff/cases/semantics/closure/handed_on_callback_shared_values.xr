@@ -9,7 +9,7 @@ fn handOn(body: nosuspend fn(i64)) {
     run(i => { body(i * 10) })
 }
 
-class Batch<S> {
+class Batch<S: Copyable> {
     private _states: Array<S>
 
     init(states: Array<S>) {

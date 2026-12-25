@@ -13,7 +13,7 @@ fn round(value:f64)->i64{return math.round(value) as i64}
 fn constants()->(i16,i16,i16,i16){return (2,3,5,7)}
 fn nested()->((i8,i16),string){var value:((i8,i16),string)=((1,2),"x");value=((7,300),"é😀\0");return value}
 fn label()->string{return "A\0é"}
-fn echo<T>(value:move T)->(T,string){return (value,label())}
+fn echo<T>(value:move T)->(T,string){return (move value,label())}
 print(comptime trunc(-2.5),comptime down(-2.5),comptime up(-2.5),comptime round(-2.5))
 fn widths(){
     const (a,b,c,d)=comptime constants()

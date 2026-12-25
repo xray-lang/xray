@@ -2,7 +2,7 @@
 
 CASES = [
  ('native',
-  'fn has<T:Equal>(xs:Array<T>,needle:move T)->bool{return xs.contains(...(needle,))}\n'
+  'fn has<T:Equal>(xs:Array<T>,needle:move T)->bool{return xs.contains(...(move needle,))}\n'
   'export fn answer()->bool{const xs:Array<i64>=[3,7];const n:i8=127;const r:rune=\'A\';'
   'return has<i64>(xs,7) && xs.indexOf(...(3,))==0 && n.wrappingAdd(...(1,))==(-128 as i8) && '
   '7.wrappingAdd(...(3,)).max(...(9,))==10 && "abc".contains(...("b",)) && '
@@ -12,7 +12,7 @@ CASES = [
   'import {answer,magnitude} from "./native-values"\nprint(comptime answer(),comptime magnitude())\n',
   b'true 9\n'),
  ('arrays',
-  'fn append<T>(xs:ref Array<T>,value:move T){xs.push(...(value,))}\n'
+  'fn append<T>(xs:ref Array<T>,value:move T){xs.push(...(move value,))}\n'
   'export fn inspect()->bool{var xs=Array<i64>.withCapacity(...(4,));append<i64>(ref xs,3);'
   'xs.set(...(0,7));const old=xs;xs.reserve(...(8,));xs.set(...(0,9));'
   'return old.get(...(0,))==7 && xs.get(...(0,))==9 && xs.capacity>=8}\n',

@@ -36,7 +36,11 @@ static bool source_copy_type(SourceContext *ctx,SourceNode *node,XrXirType type)
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     status=xr_xir_compile_type_storage_prove(&ctx->compile,&proof,type);
-    return status==XR_XIR_OK || source_fail(ctx,node,status,"copy requires an ordinary copyable value");
+    if(status==XR_XIR_OK)status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,type,XR_XIR_CONSTRAINT_COPYABLE);
+    char message[sizeof(ctx->diagnostic.message)];
+    const bool explained=status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&proof,type,XR_XIR_CONSTRAINT_COPYABLE,
+        "E0358: `copy` needs a Copyable value",message,sizeof(message));
+    return status==XR_XIR_OK || source_fail(ctx,node,status,explained?message:"copy requires an ordinary copyable value");
 }
 static bool source_copy_range_type(SourceContext *ctx,SourceNode *node,XrXirType array,XrXirType *view) {
     XrXirType element=xr_xir_array_element(&ctx->types,array);

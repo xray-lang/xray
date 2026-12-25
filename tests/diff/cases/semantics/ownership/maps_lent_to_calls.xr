@@ -11,7 +11,7 @@ struct Row {
     count: i64
 }
 
-fn put<T>(place: ref T, value: move T) -> () { place = value }
+fn put<T>(place: ref T, value: move T) -> () { place = move value }
 fn append(text: ref string) -> () { text = text + "+" }
 fn grow(items: ref Array<i64>, value: i64) -> () { items.push(value) }
 

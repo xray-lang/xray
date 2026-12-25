@@ -121,7 +121,7 @@
   },
   "types-tuple": {
     "fence": "xray @id=types-tuple",
-    "code": "// 字面量\nvar t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)\nvar h = (10, \"hi\", true)          // 异构元组\nvar single = (99,)                // 单元素元组：注意尾逗号\n\n// 类型注解\nvar p: (i64, string) = (7, \"ok\")\n\n// 字段下标从 0 开始，可以是编译期整数表达式\nvar first = t[0]                   // 1\nconst FIRST = 0\nvar mid   = t[FIRST + 1]                   // 2\nvar nest  = ((1, 2), (3, 4))\nvar a     = nest[0][0]              // 1\nvar b     = nest[1][1]              // 4\n\n// 函数返回与解构\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)        // tuple destructure\n\n// 泛型\nfn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }\nvar p2 = pair(1, \"x\")             // (i64, string)",
+    "code": "// 字面量\nvar t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)\nvar h = (10, \"hi\", true)          // 异构元组\nvar single = (99,)                // 单元素元组：注意尾逗号\n\n// 类型注解\nvar p: (i64, string) = (7, \"ok\")\n\n// 字段下标从 0 开始，可以是编译期整数表达式\nvar first = t[0]                   // 1\nconst FIRST = 0\nvar mid   = t[FIRST + 1]                   // 2\nvar nest  = ((1, 2), (3, 4))\nvar a     = nest[0][0]              // 1\nvar b     = nest[1][1]              // 4\n\n// 函数返回与解构\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)        // tuple destructure\n\n// 泛型\nfn pair<A, B>(a: move A, b: move B) -> (A, B) { return (move a, move b) }\nvar p2 = pair(1, \"x\")             // (i64, string)",
     "trivia": {
       "en": {
         "0": "// Literals\n",

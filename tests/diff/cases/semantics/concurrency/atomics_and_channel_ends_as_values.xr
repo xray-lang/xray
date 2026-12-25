@@ -15,7 +15,7 @@ class Board {
         this.order.push(s.hits)
     }
 }
-class Keeper<T> {
+class Keeper<T: Copyable> {
     held: T
     init(held: T) { this.held = copy held }
 }
@@ -163,7 +163,7 @@ fn others() {
     print(grid[1][0].load(), len(grid[1]))
 }
 
-fn same<T>(v: T) -> T {
+fn same<T: Copyable>(v: T) -> T {
     return copy v
 }
 fn arguments() {

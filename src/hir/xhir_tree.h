@@ -653,6 +653,9 @@ XR_FUNC bool xr_hir_tree_lent(const XrHirTreeView *view, XrHirId expression, XrH
 /* The same for a value that stays where it is after it is read, whoever owns
  * it: that of a variable, or a part of one or of an object. */
 XR_FUNC bool xr_hir_tree_placed(const XrHirTreeView *view, XrHirId expression, XrHirLent *output);
+/* The same for a value that is still in its place when the function has
+ * returned, so not that of a variable which nobody else uses. */
+XR_FUNC bool xr_hir_tree_left(const XrHirTreeView *view, XrHirId expression, XrHirLent *output);
 /* Whether `value` is just another name for what `name` gets, and one of the two
  * is given away with `move`. The two names then need a value each. */
 XR_FUNC bool xr_hir_tree_shares_moved(const XrHirTreeView *view, XrHirDefId name, XrHirId value);

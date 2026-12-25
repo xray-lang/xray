@@ -156,7 +156,7 @@ static void add_bounds(HirBuilder *b, const XrHirOutline *outline, const XrXirCo
         {XR_XIR_CONSTRAINT_EQUAL, "Equal"}, {XR_XIR_CONSTRAINT_ATOMIC_VALUE, "AtomicValue"},
         {XR_XIR_CONSTRAINT_ATOMIC_NUMBER, "AtomicNumber"}, {XR_XIR_CONSTRAINT_ATOMIC_BOOLEAN, "AtomicBoolean"},
         {XR_XIR_CONSTRAINT_HASHABLE, "Hashable"}, {XR_XIR_CONSTRAINT_JSON_ENCODABLE, "JSON.Encodable"},
-        {XR_XIR_CONSTRAINT_JSON_DECODABLE, "JSON.Decodable"},
+        {XR_XIR_CONSTRAINT_JSON_DECODABLE, "JSON.Decodable"}, {XR_XIR_CONSTRAINT_COPYABLE, "Copyable"},
     };
     for (size_t i = 0; i < sizeof(known) / sizeof(*known) && healthy(b); ++i)
         if (constraint->markers & known[i].marker)

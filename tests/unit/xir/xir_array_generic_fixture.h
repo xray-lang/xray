@@ -30,7 +30,8 @@ static XrXirArtifact *array_generic_fixture(const XrXirCompileContext *context) 
         {XR_XIR_ARRAY_GET, t, {2, 4}, {0}, 0, {0}},
         {XR_XIR_RETURN, XR_XIR_UNIT, {5}, {0}, 0, {0}}};
     uint32_t entry_values[] = {0, 1}, value = 0;
-    XrXirConstraint constraints[] = {{0}, {.markers = XR_XIR_CONSTRAINT_SENDABLE}};
+    XrXirConstraint constraints[] = {{.markers = XR_XIR_CONSTRAINT_COPYABLE},
+        {.markers = XR_XIR_CONSTRAINT_SENDABLE | XR_XIR_CONSTRAINT_COPYABLE}};
     XrXirType arguments[] = {XR_XIR_I64, XR_XIR_U8};
     XrXirBlock blocks[] = {{.count=5}, {.count=6}};
     XrXirFunction functions[] = {

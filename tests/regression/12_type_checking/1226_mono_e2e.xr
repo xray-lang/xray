@@ -9,13 +9,13 @@ fn id<T>(x: move T) -> T {
     return x
 }
 fn pair<A, B>(a: move A, b: move B) -> (A, B) {
-    return (a, b)
+    return (move a, move b)
 }
 fn add_one<T>(x: T) -> T {
     return x + 1
 }
 fn wrap<T>(x: move T) -> Array<T> {
-    return [x]
+    return [move x]
 }
 
 @test

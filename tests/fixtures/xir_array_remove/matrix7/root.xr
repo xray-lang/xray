@@ -1,9 +1,9 @@
 import "./producer" as producer
-class Array<T>{
+class Array<T: Copyable>{
     value:T
-    init(value:move T){this.value=value}
-    pop()->T{return this.value}
-    shift()->T{return this.value}
+    init(value:move T){this.value=copy value}
+    pop()->T{return copy this.value}
+    shift()->T{return copy this.value}
 }
 export fn case0()->i64{const value=Array<i64>(7);return value.pop()+value.shift()+producer.identity<i64>(2)}
 export fn case1()->bool{const value=Array<bool>(true);return value.pop()&&value.shift()&&producer.identity<bool>(true)}

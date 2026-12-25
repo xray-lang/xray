@@ -1,7 +1,7 @@
 import "./producer" as producer
-struct Array<T>{
+struct Array<T: Copyable>{
     value:T
-    init(value:move T){this.value=value}
+    init(value:move T){this.value=copy value}
     pop()->T{return copy this.value}
     shift()->T{return copy this.value}
 }

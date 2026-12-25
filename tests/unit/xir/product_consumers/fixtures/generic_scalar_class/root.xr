@@ -1,9 +1,9 @@
 import "./library" as direct
 import "./facade" as facade
-class Box<T> {
+class Box<T: Copyable> {
   value: T
-  init(value: move T) { this.value = value }
-  get() -> T { return this.value }
+  init(value: move T) { this.value = move value }
+  get() -> T { return copy this.value }
 }
 fn answer() -> i64 {
   var a = direct.Box<i64>(20)

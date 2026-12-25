@@ -160,6 +160,26 @@ static void source_hashable_culprit(SourceContext *ctx, XrValueFormatSink sink, 
     source_obligation_text(sink, parameter ? " is not declared Hashable" : node && node->kind == XR_XIR_TYPE_NOMINAL ?
         " does not have both methods `equals(other: Self) -> bool` and `hash() -> i64`" : " is not Hashable");
 }
+/* Why a value of this type cannot be given out twice: the parameter in it that
+ * does not promise that. */
+static bool source_copyable_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
+    XrXirType type, uint32_t depth) {
+    const uint32_t id = (uint32_t) type;
+    if (id >= XR_XIR_TYPE_PARAMETER_BASE && id < XR_XIR_TYPE_PARAMETER_LIMIT) {
+        source_obligation_text(sink, "nothing says that ");
+        source_obligation_type(ctx, sink, type);
+        source_obligation_text(sink, " can be copied; add `Copyable` to its constraints");
+        return true;
+    }
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
+    if (!node || depth > SOURCE_OBLIGATION_DEPTH) return false;
+    XrXirType children[8];
+    uint32_t count = source_obligation_children(node, children, 8);
+    for (uint32_t c = 0; c < count; ++c)
+        if (!source_obligation_holds(ctx, proof, children[c], XR_XIR_CONSTRAINT_COPYABLE))
+            return source_copyable_culprit(ctx, proof, sink, children[c], depth + 1);
+    return false;
+}
 /* Names the requirement a type use breaks and its culprit, at the innermost
  * part whose own use fails while every part inside it is admitted. */
 static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext *proof, XrValueFormatSink sink,
@@ -179,6 +199,18 @@ static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext 
         source_hashable_culprit(ctx, sink, node->element);
         return true;
     }
+    const bool channel = xr_xir_type_kind_is_channel_endpoint(node->kind), task = node->kind == XR_XIR_TYPE_TASK;
+    if (channel || task || node->kind == XR_XIR_TYPE_ARRAY || node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET) {
+        const bool first = !source_obligation_holds(ctx, proof, node->element, XR_XIR_CONSTRAINT_COPYABLE);
+        const XrXirType part = first ? node->element : node->result;
+        if (first || (node->kind == XR_XIR_TYPE_MAP && !source_obligation_holds(ctx, proof, part, XR_XIR_CONSTRAINT_COPYABLE))) {
+            source_obligation_text(sink, "E0358: ");
+            source_obligation_type(ctx, sink, type);
+            source_obligation_text(sink, channel ? " needs a Copyable message: " : task ? " needs a Copyable result: " :
+                " needs Copyable elements: ");
+            return source_copyable_culprit(ctx, proof, sink, part, 0);
+        }
+    }
     XrXirType subject = XR_XIR_UNIT;
     const char *need = NULL;
     if (xr_xir_type_kind_is_channel_endpoint(node->kind)) {
@@ -190,6 +222,13 @@ static bool source_type_use_culprit(SourceContext *ctx, const XrXirProofContext 
     } else if (node->kind == XR_XIR_TYPE_NOMINAL && node->nominal.declaration < ctx->nominals.count) {
         const XrXirNominalDeclaration *d = &ctx->nominals.declarations[node->nominal.declaration];
         for (uint32_t a = 0; d->constraints && a < node->nominal.argument_count && a < d->parameter_count; ++a) {
+            if (d->constraints[a].markers & XR_XIR_CONSTRAINT_COPYABLE &&
+                !source_obligation_holds(ctx, proof, node->nominal.arguments[a], XR_XIR_CONSTRAINT_COPYABLE)) {
+                source_obligation_text(sink, "E0358: ");
+                source_obligation_type(ctx, sink, type);
+                source_obligation_text(sink, " needs Copyable type arguments: ");
+                return source_copyable_culprit(ctx, proof, sink, node->nominal.arguments[a], 0);
+            }
             if (!(d->constraints[a].markers & XR_XIR_CONSTRAINT_SENDABLE) ||
                 source_obligation_holds(ctx, proof, node->nominal.arguments[a], XR_XIR_CONSTRAINT_SENDABLE)) continue;
             need = " needs Sendable type arguments: ", subject = node->nominal.arguments[a];
@@ -216,6 +255,8 @@ static bool source_obligation_message(SourceContext *ctx, const XrXirProofContex
     }
     size_t prefix = text.used;
     bool explained = markers == XR_XIR_CONSTRAINT_SENDABLE ? source_sendable_culprit(ctx, proof, sink, type, 0) :
+        markers == XR_XIR_CONSTRAINT_COPYABLE ? source_copyable_culprit(ctx, proof, sink, type, 0) :
+        markers == XR_XIR_CONSTRAINT_ERROR ? source_copyable_culprit(ctx, proof, sink, type, 0) :
         !markers && source_type_use_culprit(ctx, proof, sink, type, 0);
     message[text.used] = 0;
     return explained && text.used > prefix;
@@ -250,6 +291,18 @@ static SourceNode *source_obligation_field(const SourceContext *ctx, SourceName 
     }
     return NULL;
 }
+/* A message about a declaration names the parameters that it declares. */
+static bool source_declaration_scope(SourceContext *ctx, const XrXirDeclarationContext *owner) {
+    if (owner->kind == XR_XIR_CONTEXT_INTERFACE_METHOD)
+        return source_interface_method_scope(ctx, ctx->interface_sources[owner->declaration], owner->member);
+    if (owner->kind != XR_XIR_CONTEXT_NOMINAL) return true;
+    SourceName *name = ctx->nominal_sources[owner->declaration];
+    SourceNominalDeclaration declared;
+    if (!source_nominal_declaration(ctx, name->node, &declared)) return false;
+    const uint32_t count = (uint32_t)declared.parameter_count;
+    ctx->type_scope = (SourceTypeScope){true, name->node, declared.parameters, count, count ? name->declaration : 0, 0};
+    return true;
+}
 /* Reports a failed declaration pass at the declaration and part it stopped at. */
 static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *module, const XrXirConstraintSite *site,
     XrXirStatus status, const char *fallback) {
@@ -257,7 +310,8 @@ static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *mo
     SourceNode *node = NULL;
     int line = 0, column = 0;
     XrXirProofContext proof = {module, site->owner};
-    const char *lead = site->markers == XR_XIR_CONSTRAINT_SENDABLE ? "E0358: a field of a Sendable class must be Sendable" : NULL;
+    const char *lead = site->markers == XR_XIR_CONSTRAINT_SENDABLE ? "E0358: a field of a Sendable class must be Sendable" :
+        site->markers == XR_XIR_CONSTRAINT_ERROR ? "E0358: an error must be Copyable" : NULL;
     if (status != XR_XIR_BAD_TYPE || site->part == XR_XIR_SITE_NONE) return source_fail(ctx, NULL, status, fallback);
     if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count) {
         uint32_t f = site->owner.declaration, count = 0;
@@ -279,17 +333,22 @@ static bool source_declaration_failure(SourceContext *ctx, const XrXirModule *mo
             SourceNode *field = source_obligation_field(ctx, owner, d->fields[site->member].name);
             if (field) node = field;
         }
-    } else if (site->owner.kind == XR_XIR_CONTEXT_INTERFACE && site->owner.declaration < ctx->interfaces.count &&
+    } else if ((site->owner.kind == XR_XIR_CONTEXT_INTERFACE || site->owner.kind == XR_XIR_CONTEXT_INTERFACE_METHOD) &&
+               site->owner.declaration < ctx->interfaces.count &&
                ctx->interface_sources && ctx->interface_sources[site->owner.declaration]) {
-        node = ctx->interface_sources[site->owner.declaration]->node;
-        ctx->module = ctx->interface_sources[site->owner.declaration]->module;
+        SourceName *owner = ctx->interface_sources[site->owner.declaration];
+        node = owner->node; ctx->module = owner->module;
+        if (site->owner.kind == XR_XIR_CONTEXT_INTERFACE_METHOD)
+            node = source_interface_decl_form(ctx, node).methods[site->owner.member];
     }
     if (site->part == XR_XIR_SITE_WHOLE && site->owner.kind != XR_XIR_CONTEXT_CLOSED) return source_fail(ctx, node, status, fallback);
     uint32_t saved = ctx->function;
+    const SourceTypeScope scope = ctx->type_scope;
     if (site->owner.kind == XR_XIR_CONTEXT_FUNCTION && site->owner.declaration < ctx->function_count)
         ctx->function = site->owner.declaration;
+    else if (node && !source_declaration_scope(ctx, &site->owner)) return false;
     bool explained = source_obligation_message(ctx, &proof, site->type, site->markers, lead, message, sizeof(message));
-    ctx->function = saved;
+    ctx->function = saved; ctx->type_scope = scope;
     return source_fail_position(ctx, node, line, column, status, explained ? message : fallback);
 }
 /* The first written field whose type the structural check refuses on its

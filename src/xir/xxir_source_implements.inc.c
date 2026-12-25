@@ -226,6 +226,15 @@ static bool source_witness_message(SourceContext *ctx, const XrXirImplementation
         source_signature_text(ctx, sink, actual, found, f->result,
             ctx->identities[site->function].promises & XR_XIR_FUNCTION_REST);
         source_obligation_text(sink, "'");
+        const XrXirInterfaceMethod *asked = &interface->methods[binding->member];
+        const XrXirGeneric *generic = &ctx->generics[site->function];
+        for (uint32_t p = 0; p < asked->own_parameter_count && owner->parameter_count + p < generic->parameter_count; ++p) {
+            if (asked->constraints[p].markers == generic->constraints[owner->parameter_count + p].markers) continue;
+            source_obligation_text(sink, ", where the constraints of ");
+            source_obligation_type(ctx, sink, (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE + owner->parameter_count + p));
+            source_obligation_text(sink, " differ");
+            break;
+        }
     }
     message[text.used] = 0;
     return true;

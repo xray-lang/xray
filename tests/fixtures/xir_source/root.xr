@@ -13,7 +13,7 @@ fn main() { print("main must not run implicitly") }
 export fn result() -> string { return alpha.forward<string>(alpha.first<string,i64>(alpha.tag(suffix), 0)) }
 export fn advance() -> i64 { return alpha.next() }
 
-fn choose<T>(flag: bool, left: T, right: T) -> T {
+fn choose<T: Copyable>(flag: bool, left: T, right: T) -> T {
     return flag ? copy right : copy left
 }
 fn branch(flag: bool) -> i64 {
@@ -470,10 +470,10 @@ print(deepDefault.next.next.next.next.next.next.next.next.next.next.next.next.ne
 
 struct GenericBox<T> { value:T }
 struct GenericOuter<T> { inner:GenericBox<T> }
-fn genericWrap<T>(value:T)->GenericOuter<T> { return GenericOuter<T>{inner:GenericBox<T>{value:copy value}} }
+fn genericWrap<T: Copyable>(value:T)->GenericOuter<T> { return GenericOuter<T>{inner:GenericBox<T>{value:copy value}} }
 const genericNumber=genericWrap<i64>(7)
 const genericText=genericWrap<string>("generic")
-fn genericPass<T>(value:T)->T { return copy value }
+fn genericPass<T: Copyable>(value:T)->T { return copy value }
 const genericForward=genericPass<GenericOuter<string>>(genericText)
 var genericImported=alpha.GenericRecord<string>{value:"before"}
 const genericOld=genericImported
@@ -626,7 +626,7 @@ fn nestedBits(v:NestedBits)->i64 {
     }
 }
 enum NestedBox<T:Sendable> { None, Some { inner:alpha.Event<T>, enabled:bool } }
-fn nestedPick<T:Sendable>(v:NestedBox<T>,fallback:T)->T {
+fn nestedPick<T:Sendable & Copyable>(v:NestedBox<T>,fallback:T)->T {
     return match(v) {
         NestedBox.None => copy fallback,
         NestedBox.Some { inner:alpha.Event.Empty } => copy fallback,
@@ -696,7 +696,7 @@ print(signedRange(SignedRange.Data{value:-9223372036854775808}),signedRange(Sign
     unsignedRange(UnsignedRange.Data{value:18446744073709551615}))
 
 enum Alternatives<T> { Left { first:T, second:T }, Right { value:T } }
-fn alternativeClosure<T>(v:Alternatives<T>)->fn()->T {
+fn alternativeClosure<T: Copyable>(v:Alternatives<T>)->fn()->T {
     return match(v) {
         Alternatives.Left{first:item}, Alternatives.Right{value:item} => fn()->T {return copy item},
     }
@@ -768,7 +768,7 @@ fn catchParameterResult()->i64 {
 
 enum TypedOther { Bad }
 enum TypedFailure<T> { Value { item:T } }
-fn typedErrorValue<T>(value:T) throws(TypedOther)->T {
+fn typedErrorValue<T: Copyable>(value:T) throws(TypedOther)->T {
     try {throw TypedFailure<T>.Value{item:copy value}}
     catch(wrong:TypedOther) {throw wrong}
     catch(e:TypedFailure<T>) {return match(e){TypedFailure.Value{item:x}=>x,}}
@@ -856,12 +856,12 @@ fn patternRethrow() throws(PatternFailure)->i64 {
         catch (PatternFailure.Coded { code }) { throw PatternOther.Bad { code:code+4 } }
     } catch (PatternOther.Bad { code }) { return code }
 }
-fn patternGeneric<T>(value:T, fallback:T)->T {
+fn patternGeneric<T: Copyable>(value:T, fallback:T)->T {
     try { throw PatternBox<T>.Item { value:copy value } }
     catch (PatternBox<T>.None) { return copy fallback }
     catch (PatternBox<T>.Item { value:item }) { return item }
 }
-fn patternGenericTag<T>(value:T)->i64 {
+fn patternGenericTag<T: Copyable>(value:T)->i64 {
     try { throw PatternBox<T>.Item { value:copy value } }
     catch (PatternBox<T>.None, PatternBox.Item {}) { return 107 }
 }

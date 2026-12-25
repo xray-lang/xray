@@ -1,7 +1,7 @@
-struct Box<T> {
+struct Box<T: Copyable> {
     value:T
     get()->T where T:Sendable { return copy this.value }
-    static identity<U>(value:U)->U where U:Sendable { return copy value }
+    static identity<U: Copyable>(value:U)->U where U:Sendable { return copy value }
     call(f:fn()->i64)->i64 { return f() }
     static callStatic(f:fn()->i64)->i64 { return f() }
     sleeper()->i64 { Task.yieldNow(); return 0 }

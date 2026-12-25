@@ -1,8 +1,8 @@
 // Each call requests a new type, so no finite set of specializations exists.
 // The nesting budget is the only guard that ends the expansion.
-fn grow<T>(value: move T, count: i64) -> i64 {
+fn grow<T: Copyable>(value: move T, count: i64) -> i64 {
     if (count == 0) { return 0 }
-    return grow<Array<T>>([value], count - 1)
+    return grow<Array<T>>([move value], count - 1)
 }
 
 print(grow<i64>(1, 3))

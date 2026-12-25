@@ -1418,7 +1418,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // Generic
-fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (move a, move b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -5763,8 +5763,8 @@ var b = identity("hello")               // T inferred as string
 // Generic class
 class Box<T> {
     value: T
-    init(v: move T) { this.value = v }
-    get() -> T { return this.value }
+    init(v: move T) { this.value = move v }
+    get() -> T where T: Copyable { return copy this.value }
 }
 
 var b1 = Box<i64>(42)
@@ -5775,7 +5775,7 @@ class Pair<K, V> {
     key: K
     value: V
     init(k: move K, v: move V) {
-        this.key = k; this.value = v
+        this.key = move k; this.value = move v
     }
 }
 
@@ -5837,6 +5837,53 @@ separate admission; unimplemented operations reject explicitly. See §17.33.
 **Closed Atomic type predicates (frozen 2026-10-05; implementation pending)**: canonical prelude `AtomicValue` is exactly `{i64, f64, bool}`, `AtomicNumber` exactly `{i64, f64}`, and `AtomicBoolean` exactly `{bool}`. Number/Boolean entail Value, and Value entails Sendable. They grant no extra interface, member, reflection or construction permission, or implicit Equal proof. Users cannot implement these canonical predicates; visible same-named user declarations resolve normally and acquire no built-in identity.
 
 Type uses, construction and common methods of `Atomic<T: AtomicValue>` require a Value proof at definition time. Method `where T: AtomicNumber` governs add/sub/fetchAdd/fetchSub; `where T: AtomicBoolean` governs toggle without restricting the other methods. Reuse existing `<T: C>`, `&`, and method-where syntax rather than introducing union constraints. Unused definitions with unconstrained `T` reject too. Instantiation and description queries cannot supply missing proofs. Specialize Checked content and reverify it; ordinary instances exist before Program sealing.
+
+**Second values: `Copyable`**: `Copyable` is a built-in predicate, not an interface that users can implement. A plain `T` does not promise that there can be two of its value: a body may move, hand over or drop a `T`, and keeping a second one takes `T: Copyable` and the word `copy`. The declaration alone decides, not the types that a program puts there, so a program that only uses `i64` is refused with `E0358` too. Every concrete type is `Copyable`; copying a class value gives a reference to the same object (§2.14.1).
+
+<!-- xr-source:example generics-copyable -->
+```xray @run
+struct Slot<T> {
+    value: T
+    // only moves, so no constraint
+    replace(next: move T) -> T { return exchange(ref this.value, move next) }
+    // this method takes a second value and asks for it here
+    peek() -> T where T: Copyable { return copy this.value }
+}
+
+// Array<T> in the signature promises that T is copyable
+fn doubled<T>(xs: Array<T>) -> Array<T> {
+    var all: Array<T> = []
+    for (x in xs) {
+        all.push(copy x)
+        all.push(copy x)
+    }
+    return all
+}
+
+fn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }
+
+var slot = Slot<string>{value: "a"}
+print(slot.replace("b"), slot.peek())
+print(doubled([1, 2]), twice(3))
+```
+<!-- /xr-source -->
+
+- **A type written in the signature is a promise.** When a parameter or the result of a function, a method or an interface method names `Array<T>`, `Set<T>`, `Map<K, V>`, a channel endpoint or `Task<T, E>`, or its error type names `T`, then that `T` is `Copyable` and need not say so. The same holds for `Queue<T>` when the parameter of that type is declared `Copyable`.
+- **A type written in the body is not.** When the signature does not mention it, `Array<T>` in a body is refused with `E0358`.
+- **A type says it in its declaration.** Type parameters of classes, structs, enums and interfaces take nothing from fields or methods. When one method alone needs it, that method says `where T: Copyable`.
+- `Error` and the three Atomic predicates entail `Copyable`.
+
+A `T` that a name, a field or an element already holds stays there when it is put somewhere else, so the program says what happens to it: `move x` gives the whole variable away, `copy x` keeps both, and `exchange(ref place, next)` leaves another value there. Without a word this is `E0397`, or `E0383` when the value is only borrowed (§2.14.3). A function that returns its own local, or a part of one, needs no word, because that place ends with the function.
+
+<!-- xr-source:example generics-copyable-missing -->
+```xray @error=E0358
+fn twice<T>(x: T) -> (T, T) {
+    return (copy x, copy x)     // error: nothing says that T is Copyable
+}
+
+print(twice(1))
+```
+<!-- /xr-source -->
 
 **Built-in constraint interfaces**:
 
@@ -6038,7 +6085,7 @@ Because of monomorphization, every concrete instantiation has its own class/func
 
 <!-- xr-source:example generics-type-identity -->
 ```xray
-class Container<T> {
+class Container<T: Copyable> {
     items: Array<T>
 }
 var c = Container<i64>()
@@ -9510,7 +9557,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | Invalid weak field type or execution domain |
 | `E0395` | `XR_ERR_ANALYZE_DEFER_CONTROL` | a defer body exits its function with `return`, or crosses the cleanup boundary with `break` / `continue` |
 | `E0396` | `XR_ERR_ANALYZE_BINDING_STATE` | Read of a moved or possibly moved binding |
-| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | Move capability or constraint violation, or a container that exists already handed to a `move` parameter without `move` or `copy` |
+| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | Move capability or constraint violation, or a container or a value of a type parameter that stays where it is and is also put elsewhere, without `move` or `copy` |
 | `E0398` | `XR_ERR_ANALYZE_FUNCTION_ESCAPE` | A non-escaping function parameter or capturing closure crosses its invocation |
 | `E0399` | `XR_ERR_ANALYZE_UNION_TYPE_PARAMETER` | a union member carries a type parameter; use a named enum in generic code (see §2.6) |
 

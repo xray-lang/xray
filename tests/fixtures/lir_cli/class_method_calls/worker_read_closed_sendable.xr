@@ -1,8 +1,8 @@
-final class Snapshot<T: Sendable> implements Sendable {
+final class Snapshot<T: Sendable & Copyable> implements Sendable {
     private const _value: T
 
-    init(value: move T) { this._value = value }
-    get() -> T { return this._value }
+    init(value: move T) { this._value = move value }
+    get() -> T { return copy this._value }
 }
 
 const first: Snapshot<i64> = Snapshot<i64>(21)

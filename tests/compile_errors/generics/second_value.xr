@@ -1,0 +1,32 @@
+// Leaving a value of a type parameter where it is and keeping another one
+// takes a word, whatever type the program puts there.
+struct Holder<T> {
+    value: T
+    get() -> T { return this.value }
+}
+
+class Cell<T> {
+    value: T
+    init(value: move T) { this.value = value }
+    take() -> T { return this.value }
+}
+
+fn stored<T>(x: move T) -> Holder<T> {
+    const holder = Holder<T>{value: x}
+    return holder
+}
+
+fn first<T: Copyable>(xs: Array<T>) -> T { return xs[0] }
+
+fn named<T: Copyable>(xs: Array<T>) -> T {
+    const one = xs[0]
+    return one
+}
+
+fn later<T: Copyable>(x: move T) -> fn() -> T { return () => x }
+
+fn main() {
+    print(Holder<i64>{value: 1}.get(), Cell<i64>(2).take(), stored(3).value)
+    print(first([4]), named([5]), later(6)())
+}
+main()
