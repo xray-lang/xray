@@ -64,6 +64,11 @@
     "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_class_union.xr",
     "origin": "entry"
   },
+  "test_lir_cli_array_native/reject_nullable_unit_elements": {
+    "diagnostic": ":2:11: an Array element of this type is not supported by LIR lowering yet",
+    "entry": "tests/fixtures/lir_cli/array_lower/reject_nullable_unit_elements.xr",
+    "origin": "entry"
+  },
   "test_lir_cli_array_native/reject_scalar_ref_indirect_capture": {
     "diagnostic": ":3:40: function reference with a scalar ref parameter is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_scalar_ref_indirect_capture.xr",

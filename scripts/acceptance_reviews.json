@@ -290,6 +290,7 @@
   "tests/fixtures/lir_cli/array_lower/reject_class_recursive_store.xr": {"removed": "acb11e19ab59ce1fce320332d0e896862aedc76cfad0dec1febb9e5a9fa015fd"},
   "tests/fixtures/lir_cli/array_lower/reject_class_unit_ref_call_nested.xr": {"removed": "90c223aadd1941d7b324d70cf398063f0ec09286b4ebd60a965038ad3fc226d8"},
   "tests/fixtures/lir_cli/array_lower/reject_function_reassign.xr": {"removed": "26f0e339854d16767130201031a1ffdbe5e4e182c6ad7e557e767a207783d52d"},
+  "tests/fixtures/lir_cli/array_lower/reject_nullable_unit_elements.xr": {"input": "4836458bd02d34d1877f302d097b261b6b12281987af2ceb2e8531d7fff6087c"},
   "tests/fixtures/lir_cli/array_lower/reject_string_callback_pass.xr": {"removed": "168f48ff6fd7f84e1ca43233395d2901e44549b38d5ec21ca3c1587354067e2b"},
   "tests/fixtures/lir_cli/array_lower/reject_string_callback_rebind.xr": {"removed": "40947481a264e7ecb2be3a16a005b7cd9e3eb2ff5b1921b07e91e0d62f9dcaad"},
   "tests/fixtures/lir_cli/array_lower/string_append_grouping.xr": {"input": "8ae30987eacbea6258b267b85ce758b74c5e3287f0bf7f26a5dafd7e0126d6d4"},

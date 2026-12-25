@@ -96,7 +96,8 @@ XR_FUNC XrLirStatus xr_lir_require_inline_array_element(XrLirModule *m, XrLirTyp
         return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
     XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
     if (!lir_inline_array_element_supported(m, type))
-        return lir_fail(m, XR_LIR_UNSUPPORTED);
+        return lir_failure_details(m, XR_LIR_UNSUPPORTED, &(XrLirDiagnostic){
+            .message = "an Array element of this type is not supported by LIR lowering yet"}, NULL);
     if (!data->inline_array_ordinal) {
         if (m->intrinsic_count) return lir_fail(m, XR_LIR_INVALID_ARGUMENT);
         data->inline_array_ordinal = 1;

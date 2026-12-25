@@ -200,6 +200,7 @@ def main() -> None:
         "reject_tuple_unit": b"Tuple field has no canonical inline value carrier",
         "reject_nullable_class_union": b"Nullable payload has no inline POD layout",
         "reject_nullable_array_cfn": b"nullable Array callable requires the Xray ABI",
+        "reject_nullable_unit_elements": b"an Array element of this type",
     }
     callback_names = ("check_view_state_indirect_callback_read", "check_view_callback_declaration", "check_view_callback_derived")
     cases = ([("ordinary", name, None) for name in cases if name not in rejected_sources]
