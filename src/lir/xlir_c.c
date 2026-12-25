@@ -2452,10 +2452,11 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         }
         c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
     } else {
-        c_text(c, "    { XrtTaskResult xrl_invoked = xrt_native_task_drive_step("); c_fresh_step_call(c, v->callee);
+        c_text(c, "    { XrtTaskStep child = "); c_fresh_step_call(c, v->callee);
         c_step_call_arguments(c, v, false);
-        c_format(c, "), %" PRIu32 ");\n", site);
-        if (!dispatch) c_root_driven(c, "      ");
+        c_text(c, ");\n");
+        c_step_end(c, "XrtTaskResult xrl_invoked = ", "child", site);
+        if (!dispatch) c_step_ended(c, "      ");
     }
     uint32_t produced = xr_lir_edge_parameter_offset(v, 0);
     if (nullable_bytes) {
@@ -2763,8 +2764,8 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     c_text(c, "        }\n");
     if (!c->task_live) {
         c_text(c, "        *xrl_pending = &xrl_immediate;\n      }\n");
-        c_format(c, "      %sxrt_native_task_drive_step(child, %" PRIu32 ");\n", invoke ? "XrtTaskResult xrl_outcome = " : "(void)", site);
-        if (!dispatch) c_root_driven(c, "      ");
+        c_step_end(c, invoke ? "XrtTaskResult xrl_outcome = " : "(void)", "child", site);
+        if (!dispatch) c_step_ended(c, "      ");
         if (invoke) c_direct_error_edge(c, v, "xrl_outcome", "xrl_immediate", site);
         c_direct_step_result_receive(c, value, staged, "xrl_immediate", site);
         c_text(c, "    }\n");
@@ -2862,10 +2863,10 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
             if (forward) c_format(c, "      if (%s) return cold.step;\n"
                 "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE, .value=value}};\n", slow);
             else {
-                c_format(c, "      if (%s) {\n        value = xrt_native_task_drive_step(cold.step, %" PRIu32 ").value;\n",
-                    slow, site);
-                c_root_driven(c, "        ");
-                c_text(c, "      }\n");
+                c_format(c, "      if (%s) {\n", slow);
+                c_step_end(c, "XrtTaskResult xrl_ended = ", "cold.step", site);
+                c_step_ended(c, "        ");
+                c_text(c, "        value = xrl_ended.value;\n      }\n");
                 c_text(c, "      ");
                 c_word_result(c, v, "value");
                 c_text(c, "\n");
@@ -2886,7 +2887,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         } else if (forward) {
             c_text(c, "    return ");
         } else {
-            c_text(c, "XrtTaskResult xrl_driven = xrt_native_task_drive_step(");
+            c_text(c, "XrtTaskStep child = ");
         }
         if (entries) c_callable_invocation(c, v, site, true);
         else {
@@ -2899,8 +2900,9 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
                 return;
             }
             /* The drive's result is read once no failure is pending. */
-            c_format(c, "), %" PRIu32 ");\n", site);
-            c_root_driven(c, "      ");
+            c_text(c, ");\n");
+            c_step_end(c, "XrtTaskResult xrl_driven = ", "child", site);
+            c_step_ended(c, "      ");
             if (nullable_bytes) {
                 c_task_nullable_receive(c, "xrl_driven", false, site);
                 c_status_leave(c, "      ");
