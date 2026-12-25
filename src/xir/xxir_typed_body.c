@@ -521,7 +521,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
     if(row->required_instruction&&!projection->has_instruction)return XR_XIR_BAD_STRUCTURE;
     if(projection->has_instruction&&row->action.operation!=XR_XIR_INVALID&&projection->operation!=row->action.operation) {
         bool invoke=row->is_call&&((row->action.operation==XR_XIR_CALL&&projection->operation==XR_XIR_INVOKE)||
-            (row->action.operation==XR_XIR_CALL_INDIRECT&&projection->operation==XR_XIR_INVOKE_INDIRECT));
+            (row->action.operation==XR_XIR_CALL_INDIRECT&&projection->operation==XR_XIR_INVOKE_INDIRECT)||
+            (row->action.operation==XR_XIR_CALL_REQUIREMENT&&projection->operation==XR_XIR_INVOKE_REQUIREMENT));
         bool helper_invoke=row->nominal_helper&&(projection->operation==XR_XIR_INVOKE||projection->operation==XR_XIR_INVOKE_RESULT);
         if(!invoke&&!helper_invoke&&(!row->foreign_slot||(projection->operation!=XR_XIR_CALL&&projection->operation!=XR_XIR_INVOKE_RESULT&&
             projection->operation!=XR_XIR_INVOKE)))return XR_XIR_BAD_STRUCTURE;
@@ -533,8 +534,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
         if(!projection->has_call||projection->call.op!=projection->operation)
             return body_projection_failure(reason,"typed call projection has no actual callee");
         if(call.declaration.family==XR_XIR_TYPED_CALL_REQUIREMENT) {
-            if(projection->call.targets[0]!=call.declaration.interface_declaration||
-                projection->call.targets[1]!=call.declaration.interface_member)return body_projection_failure(reason,"typed requirement projection changed its target");
+            if(projection->call.immediate!=xr_xir_requirement(call.declaration.interface_declaration,
+                call.declaration.interface_member))return body_projection_failure(reason,"typed requirement projection changed its target");
         } else if(projection->call.immediate!=(int64_t)(call.declaration.family==XR_XIR_TYPED_CALL_INDIRECT||method?
             call.declaration.callee_value:call.declaration.function))return body_projection_failure(reason,"typed call projection changed its callee");
         uint32_t prefix=call.group.type!=XR_XIR_UNIT?1u:0u;

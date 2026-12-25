@@ -115,7 +115,7 @@ static bool source_effect_records(SourceContext *ctx, uint32_t f, bool prepare) 
         uint32_t actual_family = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
             op->op == XR_XIR_GENERATOR_NEW ?
             XR_XIR_EFFECT_BINDING_DIRECT : op->op == XR_XIR_FUNCTION_REF ?
-            XR_XIR_EFFECT_BINDING_CAPTURE : op->op == XR_XIR_CALL_REQUIREMENT ?
+            XR_XIR_EFFECT_BINDING_CAPTURE : xr_xir_op_is_requirement(op->op) ?
             XR_XIR_EFFECT_BINDING_REQUIREMENT : op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT ?
             XR_XIR_EFFECT_BINDING_INDIRECT : 0;
         if (actual_family != family || !body->root_values) continue;

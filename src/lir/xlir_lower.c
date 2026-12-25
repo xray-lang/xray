@@ -2083,22 +2083,6 @@ static bool lower_call_consumes(const Lower *c, const XrXirFunction *f, const Xr
         lower_formal_adopted(c, method ? method->callee - 1 : (uint32_t)call->immediate, false, a - group);
 }
 
-static bool lower_invoke_local_owner(const Lower *c, const XrXirFunction *f,
-    const XrXirInstruction *call) {
-    /* Recoverable terminators share landing blocks but only calls carry an
-     * argument slice in the function operand table. */
-    if (call->op != XR_XIR_INVOKE && call->op != XR_XIR_INVOKE_INDIRECT) return false;
-    const LowerClassCall *method = lower_invoke_method(c, f, call);
-    uint32_t count = call->args[1] + (method != NULL);
-    for (uint32_t a = 0; a < count; ++a) {
-        uint32_t argument = lower_invoke_argument(f, call, method, a);
-        XrXirType type = xr_xir_operand_type(f, argument);
-        if (argument >= f->parameter_count && !xr_lir_function_owner_type(c->module, lower_type(c, type)) &&
-            lower_invoke_owner_parameter(c, type)) return true;
-    }
-    return false;
-}
-
 /* Closed XIR verifies each marker's unique predecessor and recoverable error. */
 static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
     const LowerClassCall *method = lower_invoke_method(c, f, call);
@@ -2111,9 +2095,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         return false;
     const XrXirFunction *callee = indirect ? NULL : &c->source->functions[target];
     XrXirType error = indirect ? signature->element : callee->error_type;
-    /* An empty error bound uses the ordinary CALL result path. This includes
-     * declaration defaults and function calls evaluated inside the arguments. */
-    bool empty_error = lower_empty_error(error);
     if ((!indirect && !callee->block_count && !xir_strict_utf8_callable(c->source, target)) ||
         !xr_lir_internal_invoke_result_type(c->module, lower_type(c, call->type)) ||
         call->type != (indirect ? signature->result : callee->result) ||
@@ -2185,7 +2166,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
     }
     if (!lower_term(c,f,call->targets[0]) || !lower_term(c,f,call->targets[1])) return false;
     const XrXirBlock *normal = &f->blocks[call->targets[0]], *failure = &f->blocks[call->targets[1]];
-    if (empty_error && lower_invoke_local_owner(c, f, call)) return false;
     uint32_t origin = (uint32_t)(call - f->instructions);
     const XrXirInstruction *first = &f->instructions[normal->first];
     if (call->type != XR_XIR_UNIT &&

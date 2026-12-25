@@ -62,7 +62,7 @@ static inline uint32_t xr_xir_next_operation(const XrXirFunction *function, uint
 static inline bool xr_xir_instruction_may_cancel(const XrXirInstruction *op) {
     switch (op->op) {
     case XR_XIR_CALL: case XR_XIR_CALL_DEFAULT: case XR_XIR_CALL_REQUIREMENT: case XR_XIR_CALL_INDIRECT:
-    case XR_XIR_INVOKE: case XR_XIR_INVOKE_DEFAULT: case XR_XIR_INVOKE_INDIRECT:
+    case XR_XIR_INVOKE: case XR_XIR_INVOKE_DEFAULT: case XR_XIR_INVOKE_REQUIREMENT: case XR_XIR_INVOKE_INDIRECT:
     case XR_XIR_TASK_YIELD: case XR_XIR_GENERATOR_YIELD:
     case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_AWAIT_RESULT: case XR_XIR_TASK_TIMEOUT:
     case XR_XIR_ITERATOR_HAS_NEXT: case XR_XIR_ITERATOR_NEXT: case XR_XIR_ITERATOR_NTH:

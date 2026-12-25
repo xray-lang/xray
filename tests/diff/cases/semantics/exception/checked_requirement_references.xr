@@ -1,0 +1,23 @@
+/* A method of a constraint that can throw is kept as a value and called later. */
+
+enum Failure { Empty, Refused { why: string } }
+interface Base { base(n: i64, text: string) throws(Failure) -> string }
+class One implements Base { init() {}
+    base(n: i64, text: string) throws(Failure) -> string {
+        if (n > 1) { throw Failure.Refused { why: "${text} ${n}" } }
+        return "${text}${n}" } }
+class Two implements Base { init() {}
+    base(n: i64, text: string) -> string { return "two ${text}${n}" } }
+fn show(call: fn(i64, string) throws(Failure) -> string, n: i64) -> string {
+    try { return call(n, "call") } catch (e: Failure) {
+        match (e) { Failure.Empty => { return "empty" }, Failure.Refused { why } => { return "refused ${why}" } }
+    }
+}
+fn value<S: Base>(step: S, n: i64) throws(Failure) -> string {
+    const call = step.base
+    return "${show(call, n)} ${call(n, "direct")}"
+}
+for (n in 0..3) {
+    try { print(value(One(), n)) } catch (e: Failure) { print("caught ${n}") }
+    try { print(value(Two(), n)) } catch (e: Failure) { print("caught ${n}") }
+}

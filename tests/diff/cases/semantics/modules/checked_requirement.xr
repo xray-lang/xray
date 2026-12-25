@@ -1,0 +1,26 @@
+/* Generic functions of another module call a method of their constraint that can throw. */
+
+import { Failure, Reader, first, firstOr } from "./_checked_requirement_lib"
+class Lines implements Reader<string> {
+    lines: Array<string>
+    init(lines: move Array<string>) { this.lines = lines }
+    read(at: i64) throws(Failure) -> string {
+        if (at >= len(this.lines)) { throw Failure.Refused { why: "no line ${at}" } }
+        return this.lines[at]
+    }
+}
+struct Fixed implements Reader<i64> {
+    value: i64
+    read(at: i64) -> i64 { return this.value + at }
+}
+print(firstOr<string, Lines>(Lines(["a", "b"]), "none"), firstOr<string, Lines>(Lines([]), "none"))
+print(firstOr<i64, Fixed>(Fixed{ value: 7 }, 0))
+try {
+    print(first<i64, Fixed>(Fixed{ value: 8 }))
+    print(first<string, Lines>(Lines([])))
+} catch (e: Failure) {
+    match (e) {
+        Failure.Empty => print("empty"),
+        Failure.Refused { why } => print("refused ${why}")
+    }
+}

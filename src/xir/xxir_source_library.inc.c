@@ -298,11 +298,12 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
             return source_fail(ctx,NULL,XR_XIR_BUDGET,"library literal identity overflow");
         result.targets[0] += map->literal_begin;
         break;
-    case XR_XIR_CALL_REQUIREMENT:
+    case XR_XIR_CALL_REQUIREMENT: case XR_XIR_INVOKE_REQUIREMENT:
         if (!map->unit || !map->unit->library->types->interfaces ||
-            result.targets[0]>=map->unit->library->types->interfaces->count)
+            xr_xir_required_interface(&result)>=map->unit->library->types->interfaces->count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library requirement declaration is not mapped");
-        result.targets[0]=map->unit->interfaces[result.targets[0]];
+        result.immediate=xr_xir_requirement(map->unit->interfaces[xr_xir_required_interface(&result)],
+            xr_xir_required_member(&result));
         break;
     case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: {
         uint32_t *default_owner = result.op == XR_XIR_INVOKE_DEFAULT ? result.args : result.targets;

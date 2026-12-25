@@ -393,7 +393,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         XrXirStatus status = xir_compile_default_call_verify(remaining, module, caller_id, op);
         if (status != XR_XIR_OK) return status;
     }
-    if (op->op == XR_XIR_CALL_REQUIREMENT) {
+    if (xr_xir_op_is_requirement(op->op)) {
         XrXirStatus status = requirement_shape(function, op, module, remaining);
         if (status != XR_XIR_OK) return status;
     }
@@ -456,7 +456,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     for (uint32_t i = 0; i < rule->edges; ++i)
         if (!op->targets[i] || op->targets[i] >= function->block_count)
             return XR_XIR_BAD_STRUCTURE;
-    for (uint32_t i = (op->op == XR_XIR_CALL_REQUIREMENT || op->op == XR_XIR_CALL_DEFAULT) ? 2 :
+    for (uint32_t i = op->op == XR_XIR_CALL_DEFAULT ? 2 :
             xr_xir_op_is_spawn(op->op) ? 1 : rule->edges; i < 2; ++i)
         if (op->targets[i])
             return XR_XIR_BAD_STRUCTURE;
@@ -485,7 +485,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
             (kind == XR_XIR_WRITTEN_NONE && op->immediate)) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op != XR_XIR_CONST_INT && op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INTRINSIC &&
                op->op != XR_XIR_FUNCTION_REF && op->op!=XR_XIR_CLASS_METHOD_REF && !xr_xir_op_is_spawn(op->op) && op->op!=XR_XIR_SCOPE_BEGIN && op->op!=XR_XIR_SCOPE_JOIN && op->op!=XR_XIR_CHANNEL_SELECT && op->op != XR_XIR_GENERATOR_NEW && op->op != XR_XIR_INVOKE && op->op != XR_XIR_INVOKE_INDIRECT &&
-               op->op != XR_XIR_INVOKE_RESULT && op->op != XR_XIR_INVOKE_ERROR && op->op != XR_XIR_INVOKE_DISCARD && op->op != XR_XIR_CALL_INDIRECT &&
+               op->op != XR_XIR_INVOKE_RESULT && op->op != XR_XIR_INVOKE_ERROR && op->op != XR_XIR_INVOKE_DISCARD && op->op != XR_XIR_CALL_INDIRECT && !xr_xir_op_is_requirement(op->op) &&
                op->op != XR_XIR_CONST_STRING && op->op != XR_XIR_MAP_LITERAL &&
                op->op != XR_XIR_SLOT_PLACE && op->op != XR_XIR_FIELD_PLACE && op->op != XR_XIR_STRUCT_GET && op->op != XR_XIR_STRUCT_SET &&
                op->op != XR_XIR_CLASS_GET && op->op != XR_XIR_CLASS_SET && op->op != XR_XIR_TUPLE_FIELD &&
@@ -1430,7 +1430,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
             if (op->op == XR_XIR_CALL_INTRINSIC &&
                 !xr_xir_intrinsic_parameter(xr_xir_intrinsic(op->immediate), a, &operand_type))
                 return XR_XIR_BAD_TYPE;
-            if (op->op == XR_XIR_CALL_REQUIREMENT)
+            if (xr_xir_op_is_requirement(op->op))
                 operand_type = xr_xir_operand_type(function, function->operands[op->args[0] + a]);
             if(op->op==XR_XIR_CLASS_METHOD_REF)operand_type=xr_xir_operand_type(function,op->args[0]);
             if (xr_xir_op_references_function(op->op)) {
@@ -1480,7 +1480,7 @@ static XrXirStatus graph_uses(const Graph *graph, const XrXirFunction *function,
                 if (operand_type != XR_XIR_BOOL && operand_type != XR_XIR_RUNE && !xr_xir_type_is_number(operand_type) && operand_type != XR_XIR_STRING) return XR_XIR_BAD_TYPE;
             }
             uint32_t id = xr_xir_op_references_function(op->op) || op->op == XR_XIR_CALL_INTRINSIC ||
-                op->op == XR_XIR_CALL_REQUIREMENT || op->op == XR_XIR_CALL_INDIRECT ||
+                xr_xir_op_is_requirement(op->op) || op->op == XR_XIR_CALL_INDIRECT ||
                 op->op == XR_XIR_INVOKE_INDIRECT ||
                 op->op == XR_XIR_PRINT || op->op == XR_XIR_STRING_INDEX_OF ||
                 op->op == XR_XIR_STRING_REPLACE || op->op == XR_XIR_BYTE_ARRAY_REPEAT ||

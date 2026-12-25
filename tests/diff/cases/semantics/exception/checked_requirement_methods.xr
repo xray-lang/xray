@@ -1,0 +1,29 @@
+/* An inherited requirement, one with its own type parameter, and one that a closure calls. */
+
+enum Failure { Empty, Refused { why: string } }
+interface Base { base(n: i64) throws(Failure) -> i64 }
+interface Wide extends Base { wide<U: Copyable>(value: U, n: i64) throws(Failure) -> U }
+class One implements Wide {
+    init() {}
+    base(n: i64) throws(Failure) -> i64 { if (n > 1) { throw Failure.Refused { why: "base ${n}" } }
+        return n }
+    wide<U: Copyable>(value: U, n: i64) throws(Failure) -> U { if (n > 2) { throw Failure.Empty }
+        return copy value }
+}
+fn inherited<S: Wide>(step: S, n: i64) throws(Failure) -> string {
+    const a = step.base(n - 1)
+    const b = step.wide<string>("w${n}", n)
+    return "${a} ${b}"
+}
+fn apply(n: i64, call: fn(i64) throws(Failure) -> i64) -> i64 {
+    try { return call(n) } catch (e: Failure) { return -n }
+}
+fn closure<S: Base>(step: S, n: i64) -> i64 {
+    return apply(n, (v: i64) => step.base(v))
+}
+for (n in 0..5) {
+    try { print(inherited(One(), n)) } catch (e: Failure) {
+        match (e) { Failure.Empty => print("empty"), Failure.Refused { why } => print(why) }
+    }
+    print(closure(One(), n))
+}

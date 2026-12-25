@@ -116,7 +116,8 @@ static XrXirStatus provenance_default_match(ProvenanceMatch *c,const XrXirOrigin
 static XrXirStatus provenance_requirement_match(ProvenanceMatch *c, const XrXirOrigin *origin,
     const XrXirInstruction *from, const XrXirInstruction *to, const XrXirFunction *function) {
     XrXirStatus allocation_status = XR_XIR_OK;
-    if (to->op != XR_XIR_CALL || to->targets[0] || to->targets[1] || to->type_arguments[0] ||
+    if (to->op != (from->op == XR_XIR_CALL_REQUIREMENT ? XR_XIR_CALL : XR_XIR_INVOKE) ||
+        to->targets[0] != from->targets[0] || to->targets[1] != from->targets[1] || to->type_arguments[0] ||
         to->type_arguments[1] || to->immediate < 0 || (uint64_t)to->immediate >= c->count ||
         !to->args[1] || to->args[0] >= function->operand_count) return XR_XIR_BAD_STRUCTURE;
     const XrXirGeneric *generic = c->source->generics ? &c->source->generics[origin->function] : NULL;
@@ -124,14 +125,15 @@ static XrXirStatus provenance_requirement_match(ProvenanceMatch *c, const XrXirO
     if (from->type_arguments[0] > count || from->type_arguments[1] > count - from->type_arguments[0])
         return XR_XIR_BAD_STRUCTURE;
     const XrXirInterfaceTable *interfaces = c->source->types ? c->source->types->interfaces : NULL;
-    if (!interfaces || from->targets[0] >= interfaces->count) return XR_XIR_BAD_STRUCTURE;
-    const XrXirInterfaceDeclaration *interface = &interfaces->declarations[from->targets[0]];
-    if (from->targets[1] >= interface->method_count) return XR_XIR_BAD_STRUCTURE;
-    const XrXirInterfaceMethod *method = &interface->methods[from->targets[1]];
+    if (!interfaces || xr_xir_required_interface(from) >= interfaces->count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceDeclaration *interface = &interfaces->declarations[xr_xir_required_interface(from)];
+    const uint32_t member = xr_xir_required_member(from);
+    if (member >= interface->method_count) return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceMethod *method = &interface->methods[member];
     uint32_t parent = interface->parameter_count, own = method->own_parameter_count;
     if (parent > 65536 || own > 65536 - parent || from->type_arguments[1] != parent+own)
         return XR_XIR_BAD_STRUCTURE;
-    XrXirInterfaceApplication root = {from->targets[0],parent ?
+    XrXirInterfaceApplication root = {xr_xir_required_interface(from),parent ?
         generic->arguments + from->type_arguments[0] : NULL,parent};
     XrXirInterfaceClosureRequest substitution = {c->source->types,c->destination->types,
         &root,1,origin->arguments,origin->argument_count,0};
@@ -150,7 +152,7 @@ static XrXirStatus provenance_requirement_match(ProvenanceMatch *c, const XrXirO
         XrXirModule actual = *c->destination; actual.types = xr_xir_interface_closure_types(closure);
         XrXirProofContext context = {&actual,{XR_XIR_CONTEXT_CLOSED,0,0}};
         XrXirWitnessRequest request = {c->source,
-            xr_xir_operand_type(function,function->operands[to->args[0]]),*application,from->targets[1]};
+            xr_xir_operand_type(function,function->operands[to->args[0]]),*application,member};
         XrXirWitness witness = {0};
         status = xr_xir_compile_witness_resolve(c->remaining, &context, &request, &witness);
         const XrXirOrigin *target = &c->origins[to->immediate];
@@ -176,7 +178,7 @@ static XrXirStatus provenance_requirement_match(ProvenanceMatch *c, const XrXirO
                     memcpy(arguments+parent,target->arguments+witness.argument_count,own*sizeof(*arguments));
                     for (uint32_t a = 0; a < own && status == XR_XIR_OK; ++a) {
                         XrXirConstraintUse use = {c->source,
-                            {XR_XIR_CONTEXT_INTERFACE_METHOD,root.declaration,from->targets[1]},parent+a,arguments,total};
+                            {XR_XIR_CONTEXT_INTERFACE_METHOD,root.declaration,member},parent+a,arguments,total};
                         status = xr_xir_compile_constraints_prove(c->remaining, &context, &use);
                     }
                     xr_compile_resources_free(arguments);
@@ -223,8 +225,8 @@ XR_FUNC XrXirStatus xir_chosen_call_authorized(const XrXirCompileContext *contex
         *authorized = status == XR_XIR_OK;
         return status;
     }
-    if (from->op != XR_XIR_CALL_REQUIREMENT) return XR_XIR_OK;
-    if (to->op != XR_XIR_CALL || to->immediate != callee ||
+    if (!xr_xir_op_is_requirement(from->op)) return XR_XIR_OK;
+    if (to->op != (from->op == XR_XIR_CALL_REQUIREMENT ? XR_XIR_CALL : XR_XIR_INVOKE) || to->immediate != callee ||
         to->args[0] != from->args[0] || to->args[1] != from->args[1] || !to->args[1] ||
         to->args[0] >= function->operand_count || !function->operands)
         return XR_XIR_BAD_STRUCTURE;
@@ -356,16 +358,17 @@ static XrXirStatus provenance_function_match(ProvenanceMatch *c, uint32_t f, con
     for (uint32_t i = 0; i < from->instruction_count; ++i) {
         const XrXirInstruction *a = &from->instructions[i], *b = &to->instructions[i];
         c->diagnostic->instruction = i;
-        XrXirOp expected = (a->op == XR_XIR_CALL_REQUIREMENT || a->op == XR_XIR_CALL_DEFAULT) ? XR_XIR_CALL : a->op == XR_XIR_INVOKE_DEFAULT ? XR_XIR_INVOKE : c->destination->stage == XR_XIR_LOWERED ?
+        XrXirOp expected = (a->op == XR_XIR_CALL_REQUIREMENT || a->op == XR_XIR_CALL_DEFAULT) ? XR_XIR_CALL :
+            (a->op == XR_XIR_INVOKE_REQUIREMENT || a->op == XR_XIR_INVOKE_DEFAULT) ? XR_XIR_INVOKE : c->destination->stage == XR_XIR_LOWERED ?
             xir_lowered_op(c->destination->types, &(XrXirInstruction){.op = a->op, .type = b->type}) : a->op;
         if (expected != b->op || (a->op != XR_XIR_INVOKE_DEFAULT &&
                 (a->args[0] != b->args[0] || a->args[1] != b->args[1])) ||
-            (a->op != XR_XIR_CALL_REQUIREMENT && a->op != XR_XIR_CALL_DEFAULT &&
+            (a->op != XR_XIR_CALL_DEFAULT &&
                 (a->targets[0] != b->targets[0] || a->targets[1] != b->targets[1]))) return XR_XIR_BAD_STRUCTURE;
         if (a->op == XR_XIR_CALL_DEFAULT || a->op == XR_XIR_INVOKE_DEFAULT) {
             XrXirStatus status=provenance_default_match(c,origin,a,b);
             if(status!=XR_XIR_OK) return status;
-        } else if (a->op == XR_XIR_CALL_REQUIREMENT) {
+        } else if (xr_xir_op_is_requirement(a->op)) {
             XrXirStatus status = provenance_requirement_match(c,origin,a,b,to);
             if (status != XR_XIR_OK) return status;
         } else if (xr_xir_op_references_function(a->op) || a->op==XR_XIR_CLASS_METHOD_REF) {

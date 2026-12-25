@@ -206,7 +206,7 @@ static bool effect_module_loan_operand(const XrXirTypes *types, const XrXirFunct
 
 static bool effect_module_borrow_op(XrXirOp op) {
     return op == XR_XIR_CALL || op == XR_XIR_INVOKE || op == XR_XIR_CALL_INDIRECT ||
-        op == XR_XIR_INVOKE_INDIRECT || op == XR_XIR_CALL_REQUIREMENT;
+        op == XR_XIR_INVOKE_INDIRECT || xr_xir_op_is_requirement(op);
 }
 
 static bool effect_module_field_lent(const EffectCheckedRoots *roots, uint32_t field) {

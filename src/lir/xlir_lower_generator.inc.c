@@ -56,7 +56,7 @@ static const char *lower_generator_waits(Lower *c, const XrXirFunction *body) {
             return "generator body that pulls another Iterator";
         case XR_XIR_GO: case XR_XIR_SCOPED_GO:
             return "generator body that starts a task";
-        case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT:
+        case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT: case XR_XIR_INVOKE_REQUIREMENT:
             return "generator body that calls a function value";
         case XR_XIR_CALL: case XR_XIR_INVOKE: case XR_XIR_CALL_DEFAULT: case XR_XIR_INVOKE_DEFAULT: {
             XrXirFunctionEffects control = {0};

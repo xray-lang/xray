@@ -198,7 +198,7 @@ static XrXirStatus view_live_instruction(ViewLive *a,uint32_t i) {
         if (loan!=UINT32_MAX) status=view_live_value(a,a->current,loan,true);
         if (status!=XR_XIR_OK) return status;
     }
-    bool call=xr_xir_op_references_function(op->op) || op->op==XR_XIR_CALL_REQUIREMENT ||
+    bool call=xr_xir_op_references_function(op->op) || xr_xir_op_is_requirement(op->op) ||
         op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE_INDIRECT;
     if (a->loans && call) for (uint32_t p=0;p<view_live_operands(a,op);++p) {
         uint32_t value=xr_xir_op_uses_operand_table(op->op)?a->function->operands[op->args[0]+p]:op->args[p];

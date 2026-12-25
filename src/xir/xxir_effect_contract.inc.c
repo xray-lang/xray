@@ -462,11 +462,11 @@ static XrXirStatus effect_contract_requirement_bound(const XrXirCompileContext *
     const XrXirModule *module, uint32_t caller, const XrXirInstruction *op,
     uint32_t parameter, XrXirType declared) {
     const XrXirInterfaceTable *table=module->types->interfaces;
-    if (!table || !table->declarations || op->targets[0]>=table->count || op->immediate || !parameter)
+    if (!table || !table->declarations || xr_xir_required_interface(op)>=table->count || !parameter)
         return XR_XIR_BAD_STRUCTURE;
-    const XrXirInterfaceDeclaration *interface=&table->declarations[op->targets[0]];
-    if (op->targets[1]>=interface->method_count || !interface->methods) return XR_XIR_BAD_STRUCTURE;
-    const XrXirInterfaceMethod *method=&interface->methods[op->targets[1]];
+    const XrXirInterfaceDeclaration *interface=&table->declarations[xr_xir_required_interface(op)];
+    if (xr_xir_required_member(op)>=interface->method_count || !interface->methods) return XR_XIR_BAD_STRUCTURE;
+    const XrXirInterfaceMethod *method=&interface->methods[xr_xir_required_member(op)];
     const XrXirTypeNode *signature=xr_xir_callable_signature(module->types,method->signature);
     if (!signature || method->receiver || parameter>signature->parameter_count ||
         !signature->parameters || signature->parameters[parameter-1].mode==XR_PARAM_REF ||
@@ -503,7 +503,7 @@ static XrXirStatus effect_contract_instance_candidate(const XrXirCompileContext 
     uint32_t family=before==XR_XIR_CALL || before==XR_XIR_INVOKE || before==XR_XIR_GENERATOR_NEW ? XR_XIR_EFFECT_BINDING_DIRECT :
         before==XR_XIR_FUNCTION_REF ? XR_XIR_EFFECT_BINDING_CAPTURE :
         before==XR_XIR_CALL_DEFAULT || before==XR_XIR_INVOKE_DEFAULT ? XR_XIR_EFFECT_BINDING_DEFAULT :
-        before==XR_XIR_CALL_REQUIREMENT ? XR_XIR_EFFECT_BINDING_REQUIREMENT : 0;
+        xr_xir_op_is_requirement(before) ? XR_XIR_EFFECT_BINDING_REQUIREMENT : 0;
     if (!family || (op->op!=XR_XIR_CALL && op->op!=XR_XIR_INVOKE &&
         op->op!=XR_XIR_GENERATOR_NEW && op->op!=XR_XIR_FUNCTION_REF))
         return XR_XIR_BAD_TYPE;
@@ -580,7 +580,7 @@ XR_FUNC XrXirStatus xir_effect_call_binding_candidate(const XrXirCompileContext 
     uint32_t family = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE ||
         op->op == XR_XIR_GENERATOR_NEW ? XR_XIR_EFFECT_BINDING_DIRECT :
         op->op == XR_XIR_FUNCTION_REF ? XR_XIR_EFFECT_BINDING_CAPTURE :
-        op->op == XR_XIR_CALL_REQUIREMENT ? XR_XIR_EFFECT_BINDING_REQUIREMENT : 0;
+        xr_xir_op_is_requirement(op->op) ? XR_XIR_EFFECT_BINDING_REQUIREMENT : 0;
     if (!family) return XR_XIR_BAD_TYPE;
     bool requirement=family==XR_XIR_EFFECT_BINDING_REQUIREMENT;
     if ((!requirement && (op->immediate<0 || (uint64_t)op->immediate>=module->function_count)) ||

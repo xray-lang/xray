@@ -296,12 +296,12 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
                 (uint64_t)producer->immediate<ctx->function_count) class_method=(uint32_t)producer->immediate;
         }
     } else if (op->op==XR_XIR_CALL_REQUIREMENT) {
-        if (op->targets[0]>=ctx->interfaces.count)
+        if (xr_xir_required_interface(op)>=ctx->interfaces.count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"call requirement declaration is missing");
-        const XrXirInterfaceDeclaration *owner=&ctx->interfaces.declarations[op->targets[0]];
-        if (op->targets[1]>=owner->method_count)
+        const XrXirInterfaceDeclaration *owner=&ctx->interfaces.declarations[xr_xir_required_interface(op)];
+        if (xr_xir_required_member(op)>=owner->method_count)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"call requirement member is missing");
-        const XrXirInterfaceMethod *method=&owner->methods[op->targets[1]];
+        const XrXirInterfaceMethod *method=&owner->methods[xr_xir_required_member(op)];
         const XrXirTypeNode *signature=xr_xir_callable_signature(&ctx->types,method->signature);
         uint32_t first=op->type_arguments[0],count=op->type_arguments[1];
         const XrXirGeneric *caller=&ctx->generics[ctx->function];
@@ -312,9 +312,6 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         XrXirType declared=signature->element;
         SourceSubstitution substitution={count?caller->arguments+first:NULL,count};
         if (!source_substitute(ctx,&substitution,declared,0,&error)) return false;
-        if (error!=XR_XIR_NEVER && ctx->bodies[ctx->function].error_context)
-            return source_fail(ctx,ctx->active_expression ? ctx->active_expression->syntax : NULL,
-                XR_XIR_BAD_TYPE,"throwing interface calls in catch regions are not yet supported");
     } else return true;
     SourceNode *node=ctx->active_expression && ctx->active_expression->owner==ctx->function ?
         ctx->active_expression->syntax : ctx->bodies[ctx->function].node;
@@ -352,7 +349,12 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     }
     *has_error_channel=error!=XR_XIR_NEVER;
     if (!source_local_error(ctx,node,error)) return false;
-    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT) || !ctx->active_expression ||
+    /* The body of a bound interface method is this one call, which no expression wrote. */
+    if (op->op==XR_XIR_CALL_REQUIREMENT && (!ctx->active_expression || ctx->active_expression->owner!=ctx->function)) {
+        *propagates=source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
+        return true;
+    }
+    if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT && op->op!=XR_XIR_CALL_REQUIREMENT) || !ctx->active_expression ||
         ctx->active_expression->owner!=ctx->function || !source_is_call(ctx, ctx->active_expression->syntax))
         return true;
     const SourceFunction *caller=&ctx->bodies[ctx->function];

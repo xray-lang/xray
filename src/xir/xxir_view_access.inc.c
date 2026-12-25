@@ -943,7 +943,7 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
     bool live_call=false;
     if (contract_call) for (uint32_t p=0;p<event->before.count;++p)
         live_call|=(event->before.bits[p/64u]&(UINT64_C(1)<<(p%64u)))!=0;
-    if (live_call && (call || op->op==XR_XIR_CALL_REQUIREMENT)) {
+    if (live_call && (call || xr_xir_op_is_requirement(op->op))) {
         XrXirStatus status=view_access_call(a,&event->before,op);if (status!=XR_XIR_OK) return status;
     }
     if (live_call && a->cells && a->cells->effects) {
@@ -981,7 +981,7 @@ static XrXirStatus view_access_instruction(ViewAccess *a,const XrXirViewOwnerEve
         return xir_effects_default_access_site(a->resolver->check.context,a->cells->effects,
             (XirEffectInput){a->resolver->check.module,a->cells->construction,a->cells->control},a->function,event->instruction);
     }
-    if (op->op==XR_XIR_CALL_REQUIREMENT) return XR_XIR_UNRESOLVED;
+    if (xr_xir_op_is_requirement(op->op)) return XR_XIR_UNRESOLVED;
     if (((op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT) || op->op==XR_XIR_INVOKE_RESULT) && view_flags_at(types,flags,op->type)) {
         XrXirStatus status=view_access_constructor(a,result,result);if (status!=XR_XIR_OK) return status;
     }

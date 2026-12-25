@@ -77,12 +77,12 @@ static XrXirStatus effect_root_callable(const EffectRootSeedRecord *request,XrXi
     const XrXirInstruction *op=request->instruction;
     const XrXirTypeNode *signature = NULL;
     XrXirRootEffectCause cause = XR_XIR_ROOT_CAUSE_INDIRECT;
-    if (op->op == XR_XIR_CALL_REQUIREMENT) {
+    if (xr_xir_op_is_requirement(op->op)) {
         const XrXirInterfaceTable *table = module->types ? module->types->interfaces : NULL;
-        if (!table || op->targets[0] >= table->count ||
-            op->targets[1] >= table->declarations[op->targets[0]].method_count) return XR_XIR_BAD_STRUCTURE;
+        if (!table || xr_xir_required_interface(op) >= table->count ||
+            xr_xir_required_member(op) >= table->declarations[xr_xir_required_interface(op)].method_count) return XR_XIR_BAD_STRUCTURE;
         signature = xr_xir_callable_signature(module->types,
-            table->declarations[op->targets[0]].methods[op->targets[1]].signature);
+            table->declarations[xr_xir_required_interface(op)].methods[xr_xir_required_member(op)].signature);
         cause = XR_XIR_ROOT_CAUSE_REQUIREMENT;
     } else {
         signature = xr_xir_callable_signature(module->types,
@@ -208,7 +208,7 @@ static XrXirStatus effect_root_seed_output(const EffectRootSeedRecord *request,X
         facts->requires_root = true;
         effect_root_terminal(required,XR_XIR_ROOT_CAUSE_INITIALIZER,i,UINT32_MAX);
         return XR_XIR_OK;
-    case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT:
+    case XR_XIR_CALL_INDIRECT: case XR_XIR_INVOKE_INDIRECT: case XR_XIR_CALL_REQUIREMENT: case XR_XIR_INVOKE_REQUIREMENT:
         return effect_root_callable(request,facts,required,unresolved,pinned);
     default: return XR_XIR_BAD_STRUCTURE;
     }

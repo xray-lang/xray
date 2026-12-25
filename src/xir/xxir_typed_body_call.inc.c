@@ -342,8 +342,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_finish(XrXirTypedBody *body,XrXirType
     if(row.declaration.family==XR_XIR_TYPED_CALL_INDIRECT||method) {
         if(operation!=XR_XIR_CALL_INDIRECT||instruction->immediate!=row.declaration.callee_value)return XR_XIR_BAD_STRUCTURE;
     } else if(row.declaration.family==XR_XIR_TYPED_CALL_REQUIREMENT) {
-        if(operation!=XR_XIR_CALL_REQUIREMENT||instruction->targets[0]!=row.declaration.interface_declaration||
-            instruction->targets[1]!=row.declaration.interface_member)return XR_XIR_BAD_STRUCTURE;
+        if(operation!=XR_XIR_CALL_REQUIREMENT||instruction->immediate!=xr_xir_requirement(row.declaration.interface_declaration,
+            row.declaration.interface_member))return XR_XIR_BAD_STRUCTURE;
     } else if((operation!=XR_XIR_CALL&&!xr_xir_op_is_spawn(operation)&&operation!=XR_XIR_GENERATOR_NEW)||
         instruction->immediate!=row.declaration.function)return XR_XIR_BAD_STRUCTURE;
     if(row.argument_count>UINT32_MAX-(scoped?1u:0u))return XR_XIR_OVERFLOW;
