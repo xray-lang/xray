@@ -60,6 +60,12 @@ static size_t collect_places(const DumpProgram *program, DumpPlace *places) {
                 places[count++] = (DumpPlace){m, view->spans[i].line, view->spans[i].column,
                     view->nodes[view->links[node->first] - 1].kind == XR_HIR_NODE_REFERENCE ?
                         view->nodes[view->links[node->first] - 1].data : 0, 0, false};
+            /* `super.m()` names a method of the base class. */
+            if (node->kind == XR_HIR_NODE_SUPER && node->member) {
+                const XrHirMemberName *named = &view->members[node->member - 1];
+                places[count++] = (DumpPlace){m, named->line, named->column, named->target,
+                    callee == i + 1 ? call : 0, false};
+            }
             if (!field && node->kind != XR_HIR_NODE_REFERENCE && node->kind != XR_HIR_NODE_THIS &&
                 node->kind != XR_HIR_NODE_NAME)
                 continue;

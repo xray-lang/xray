@@ -24,6 +24,8 @@ static XrXirSourceRange source_query_token_range(SourceContext *ctx,SourceNode *
         if(!((ctx)->diagnostic.status == XR_XIR_OK))return (XrXirSourceRange){ctx->module,0,0,0,0};
         node=source_is_call(ctx, node)?source_call_expr_form(ctx, node).callee:source_enum_construct_form(ctx, node).type_path;
     }
+    if(node&&source_is(node, XR_HIR_NODE_SUPER)&&source_member_span(ctx, node).line)
+        return source_query_name_span(ctx,source_member_span(ctx, node),source_written_member(ctx, node));
     if(node&&source_is_member(ctx, node)&&source_member_access_form(ctx, node).name_span.line)
         return source_query_name_span(ctx,source_member_access_form(ctx, node).name_span,source_member_access_form(ctx, node).name);
     if(node&&source_is_member_assignment(ctx, node)&&source_member_set_form(ctx, node).name_span.line)
