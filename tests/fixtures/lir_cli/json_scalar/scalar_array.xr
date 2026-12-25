@@ -3,11 +3,11 @@ fn make_values(integer: i64, fraction: f64) -> Array<JSON.Value> {
 }
 
 fn read_value(values: Array<JSON.Value>, index: i64) -> JSON.Value {
-    return values[index]
+    return copy values[index]
 }
 
 fn unwrap(values: Array<JSON.Value>?) -> Array<JSON.Value> {
-    return values!
+    return copy values!
 }
 
 fn relay(callback: fn(Array<JSON.Value>?) -> Array<JSON.Value>, values: Array<JSON.Value>?) -> Array<JSON.Value> {

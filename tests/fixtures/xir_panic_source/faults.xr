@@ -2,5 +2,5 @@ export enum Business { Failed }
 export fn divide(n:i64)->i64 { return 10/n }
 export fn remainder(n:i64)->i64 { return 10%n }
 export fn paused()->i64 { Task.yieldNow(); return divide(0) }
-export fn identity<T>(value:T)->T { return value }
+export fn identity<T>(value:move T)->T { return value }
 export fn business() throws(Business)->i64 { throw Business.Failed }

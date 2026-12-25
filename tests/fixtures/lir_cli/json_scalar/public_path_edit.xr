@@ -1,5 +1,5 @@
 fn reportRejected(root: JSON.Value) {
-    var current = root
+    var current = copy root
     var failures = 0
     try { JSON.set(current, [], 0) } catch (error: JSON.PathError) {
         assert(error == JSON.PathError.NotFound)

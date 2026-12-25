@@ -18,8 +18,8 @@ export fn mapItems<T, U>(xs: Array<T>, callback: fn(item: T) -> U) -> Array<U> {
 export fn filter<T>(xs: Array<T>, callback: fn(item: T, index: i64) -> bool) -> Array<T> {
     var out: Array<T> = []
     for (i in 0..len(xs)) {
-        const item = xs[i]
-        if (callback(item, i)) { out.push(item) }
+        const item = ref xs[i]
+        if (callback(item, i)) { out.push(copy item) }
     }
     return out
 }
@@ -28,8 +28,8 @@ export fn filter<T>(xs: Array<T>, callback: fn(item: T, index: i64) -> bool) -> 
 export fn filterItems<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> Array<T> {
     var out: Array<T> = []
     for (i in 0..len(xs)) {
-        const item = xs[i]
-        if (callback(item)) { out.push(item) }
+        const item = ref xs[i]
+        if (callback(item)) { out.push(copy item) }
     }
     return out
 }
@@ -43,31 +43,34 @@ export fn forEachItem<T>(xs: Array<T>, callback: fn(item: T)) -> () {
     for (i in 0..len(xs)) { callback(xs[i]) }
 }
 
-export fn reduce<T, U>(xs: Array<T>, callback: fn(acc: move U, item: T) -> U, initial: U) -> U {
-    var acc = initial
+export fn reduce<T, U>(xs: Array<T>, callback: fn(acc: move U, item: T) -> U, initial: move U) -> U {
+    var acc = move initial
     for (i in 0..len(xs)) { acc = callback(move acc, xs[i]) }
     return acc
 }
 
+// Only the library can write `move` for a value that was lent to it. The value is
+// shared until something else is put there, so nothing is copied.
+
 export fn pop<T>(xs: ref Array<T>) -> T? {
     const count = len(xs)
     if (count == 0) { return null }
-    const last = xs[count - 1]
+    const last = move xs[count - 1]
     xs.cut(count - 1, 1)
     return last
 }
 
 export fn shift<T>(xs: ref Array<T>) -> T? {
     if (len(xs) == 0) { return null }
-    const first = xs[0]
+    const first = move xs[0]
     xs.cut(0, 1)
     return first
 }
 
 // Both indices are checked before either element changes.
 export fn swap<T>(xs: ref Array<T>, i: i64, j: i64) -> () {
-    const first = xs[i]
-    const second = xs[j]
+    const first = move xs[i]
+    const second = move xs[j]
     xs[i] = second
     xs[j] = first
 }
@@ -81,7 +84,7 @@ export fn clear<T>(xs: ref Array<T>) -> () {
 // writes happen in place. None of them runs code of the caller.
 
 export fn unshift<T>(xs: ref Array<T>, value: move T) -> () {
-    var out = xs
+    var out = move xs
     xs = []
     out.push(move value)
     var at = len(out) - 1
@@ -95,7 +98,7 @@ export fn unshift<T>(xs: ref Array<T>, value: move T) -> () {
 }
 
 export fn reverse<T>(xs: ref Array<T>) -> Array<T> {
-    var out = xs
+    var out = move xs
     xs = []
     var low = 0
     var high = len(out) - 1
@@ -113,13 +116,10 @@ export fn reverse<T>(xs: ref Array<T>) -> Array<T> {
 export fn resize<T>(xs: ref Array<T>, length: i64, fill: T) -> Array<T> {
     const count = len(xs)
     xs.checkRange(0, length < count ? length : count)
-    if (length <= count) {
-        xs.cut(length, count - length)
-        return xs
-    }
-    var out = xs
+    var out = move xs
     xs = []
-    for (_ in count..length) { out.push(fill) }
+    if (length <= count) { out.cut(length, count - length) }
+    for (_ in count..length) { out.push(copy fill) }
     xs = out
     return out
 }
@@ -127,25 +127,25 @@ export fn resize<T>(xs: ref Array<T>, length: i64, fill: T) -> Array<T> {
 export fn fill<T>(xs: ref Array<T>, value: T, start: i64 = 0, end: i64? = null) -> Array<T> {
     const stop = end ?? len(xs)
     xs.checkRange(start, stop)
-    var out = xs
+    var out = move xs
     xs = []
-    for (i in start..stop) { out[i] = value }
+    for (i in start..stop) { out[i] = copy value }
     xs = out
     return out
 }
 
 export fn concat<T>(xs: Array<T>, ...arrays: Array<T>) -> Array<T> {
-    var out = xs
+    var out = copy xs
     for (more in arrays) {
-        for (item in more) { out.push(item) }
+        for (item in more) { out.push(copy item) }
     }
     return out
 }
 
 export fn find<T>(xs: Array<T>, callback: fn(item: T) -> bool) -> T? {
     for (i in 0..len(xs)) {
-        const item = xs[i]
-        if (callback(item)) { return item }
+        const item = ref xs[i]
+        if (callback(item)) { return copy item }
     }
     return null
 }
@@ -177,6 +177,6 @@ export fn contains<T: Equal>(xs: Array<T>, value: T) -> bool {
 
 export fn entries<T>(xs: Array<T>) -> Array<(i64, T)> {
     var out = Array<(i64, T)>.withCapacity(len(xs))
-    for (i in 0..len(xs)) { out.push((i, xs[i])) }
+    for (i in 0..len(xs)) { out.push((i, copy xs[i])) }
     return out
 }

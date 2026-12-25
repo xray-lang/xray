@@ -2,7 +2,7 @@ class Counter {
     value: i64
     init(value) { this.value = value }
 }
-fn layer<T>(value: T) -> T? { return value }
+fn layer<T>(value: move T) -> T? { return value }
 fn classify(value: i64??) -> i64 {
     if (value == null) { return 0 }
     if (value == null) { return 1 }

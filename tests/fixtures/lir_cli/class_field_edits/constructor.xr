@@ -11,8 +11,8 @@ fn bump(count: ref i64) { count += 1 }
 fn mark(text: ref string) { text += "!" }
 fn put(map: ref Map<string, i64>) { map["k"] = 7 }
 fn exchange(a: ref Array<i64>, b: ref Array<i64>) {
-    const kept = a
-    a = b
+    const kept = copy a
+    a = copy b
     b = kept
 }
 fn work(target: ref Array<i64>, fail: bool) throws(Stop) {
@@ -26,7 +26,7 @@ final class Whole { a: Array<i64>
     s: string
     m: Map<string, i64>
     init(source: Array<i64>) {
-        this.a = source
+        this.a = copy source
         this.b = this.a
         this.n = 1
         this.s = "s"

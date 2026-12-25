@@ -2,7 +2,7 @@ class Base {
     first: JSON.Value
 
     init(first: JSON.Value) {
-        this.first = first
+        this.first = copy first
     }
 }
 
@@ -13,12 +13,12 @@ class Child extends Base {
     init(first: JSON.Value, text: string, last: JSON.Value) {
         super(first)
         this.text = text
-        this.last = last
+        this.last = copy last
     }
 }
 
 fn baseSet(value: Base, next: JSON.Value) {
-    value.first = next
+    value.first = copy next
 }
 
 fn exercise() {

@@ -49,7 +49,7 @@ export class ParsedFrame {
         rsv1: bool,
         opcode: i64,
         masked: bool,
-        payload: Array<u8>,
+        payload: move Array<u8>,
         consumedBytes: i64
     ) {
         this.fin = fin
@@ -632,13 +632,13 @@ fn _frame(payload: Array<u8>, opcode: i64, mask: bool) -> Array<u8> {
         out[1] = ((mask ? 128 : 0) | len(payload)) as u8
     }
 
-    var body = payload
     if (mask) {
         var key = try! _randomBytes(_MASK_KEY_BYTES)
         _copyInto(ref out, 2 + ext, key)
-        body = try! maskPayload(payload, key)
+        _copyInto(ref out, headerLen, try! maskPayload(payload, key))
+    } else {
+        _copyInto(ref out, headerLen, payload)
     }
-    _copyInto(ref out, headerLen, body)
     return out
 }
 
@@ -726,7 +726,7 @@ export final class WsMessage {
     closed: ClosePayload?
 
     init(data: Array<u8>? = null, binary: bool = false, error: string? = null, closed: ClosePayload? = null) {
-        this.data = data
+        this.data = copy data
         this.binary = binary
         this.error = error
         this.closed = closed
@@ -806,7 +806,7 @@ export final class WsConn {
     ) {
         this._conn = conn
         this._isServer = isServer
-        this._rbuf = initialBytes
+        this._rbuf = copy initialBytes
         this._readAt = 0
         this._fragBuf = Array<u8>()
         this._fragOpcode = 0

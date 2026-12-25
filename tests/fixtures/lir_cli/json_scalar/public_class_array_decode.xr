@@ -20,7 +20,7 @@ fn policy() -> JSON.UnknownFields {
 
 fn input(value: JSON.Value) -> JSON.Value {
     print("value")
-    return value
+    return copy value
 }
 
 fn verify(root: JSON.Value) {

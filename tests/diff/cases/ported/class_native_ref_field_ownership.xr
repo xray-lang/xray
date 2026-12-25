@@ -2,7 +2,7 @@ class Bag {
     values: Array<i64>
 
     init(values: Array<i64>) {
-        this.values = values
+        this.values = copy values
     }
 
     sum() -> i64 {
@@ -16,7 +16,7 @@ class Bag {
     }
 
     replace(next: Array<i64>) -> i64 {
-        this.values = next
+        this.values = copy next
         return this.sum()
     }
 }
@@ -26,7 +26,7 @@ fn make(values: Array<i64>) -> Bag {
 }
 
 fn swap(b: ref Bag, next: Array<i64>) -> i64 {
-    b.values = next
+    b.values = copy next
     return b.sum()
 }
 

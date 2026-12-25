@@ -1,7 +1,7 @@
 fn touch() {
 }
 
-fn large<T>(x: T) -> T {
+fn large<T>(x: move T) -> T {
     touch()
     touch()
     touch()

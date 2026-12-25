@@ -1,6 +1,6 @@
 const config: JSON.Object = {"global": 41}
 fn copy(value: JSON.Object) -> JSON.Object {
-    const copied: JSON.Object = {...value, "delta": 1}
+    const copied: JSON.Object = {...copy value, "delta": 1}
     return copied
 }
 fn apply(transform: fn(JSON.Object) -> JSON.Object, value: JSON.Object) -> JSON.Object {

@@ -1,6 +1,6 @@
 enum Other { Failed }
 
-fn decode<T: JSON.Decodable>(fallback: T) throws(JSON.ParseError) -> T {
+fn decode<T: JSON.Decodable>(fallback: move T) throws(JSON.ParseError) -> T {
     if (true) { throw JSON.ParseError.OutOfRange }
     return fallback
 }

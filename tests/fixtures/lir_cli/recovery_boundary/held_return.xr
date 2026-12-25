@@ -1,12 +1,12 @@
 fn update(values: Array<i64>, index: i64) -> Array<i64> {
-    var edited = values
+    var edited = copy values
     edited[0] = 42
     edited.push(7)
     edited[index] = 99
     return edited
 }
 fn rename(table: Map<string, i64>, n: i64) -> Map<string, i64> {
-    var result = table
+    var result = copy table
     result.set("updated", n)
     return result
 }

@@ -14,9 +14,9 @@ fn tagOf<T>(x: T) -> i64 {
     return len(string(x))
 }
 
-fn firstOr<T>(xs: Array<T>, dflt: T) -> T {
+fn firstOr<T>(xs: Array<T>, dflt: move T) -> T {
     if (len(xs) > 0) {
-        return xs[0]
+        return copy xs[0]
     }
     return dflt
 }

@@ -1,5 +1,5 @@
 var state={"same":1,"other":7,...{"same":42}}
-fn snapshot(items:Map<string,i64>)->Map<string,i64>{return items}
+fn snapshot(items:Map<string,i64>)->Map<string,i64>{return copy items}
 fn add(items:ref Map<string,i64>,key:string,value:i64){items.set(key,value)}
 fn local()->Map<string,i64>{var items={"x":2}
 const saved=items

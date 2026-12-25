@@ -171,7 +171,7 @@ static void loan_delays_handing_over(void) {
         "    return t\n"
         "}\n"
         "fn grown(b: Array<i64>) -> i64 {\n"
-        "    var c = b\n"
+        "    var c = copy b\n"
         "    for (var i = 0; i < 40; i++) { c.push(i); if (len(c) > 1000) { c.pop() } }\n"
         "    return len(c)\n"
         "}\n"
@@ -318,7 +318,7 @@ static uint32_t calls_after_inlining(const char *text, const char *name) {
  * their calls. */
 static void inlined_managed_calls(void) {
     CHECK(calls_after_inlining(
-        "fn mark(f: Array<i64>, p: i64, n: i64) -> Array<i64> {\n    var g = f\n    var m = p * p\n"
+        "fn mark(f: Array<i64>, p: i64, n: i64) -> Array<i64> {\n    var g = copy f\n    var m = p * p\n"
         "    while (m <= n) { g[m] = 0; m = m + p }\n    return g\n}\n"
         "fn main() {\n    var a: Array<i64> = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]\n    var p = 2\n"
         "    while (p < 4) { a = mark(a, p, 9); p = p + 1 }\n    print(a[4])\n}\nmain()\n", "f2_main") == 0);
@@ -382,22 +382,22 @@ static uint32_t landing_of(const char *text, const char *name) {
 static void landing_formals(void) {
     const char *call = "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(a, 1)\n    print(a[0])\n}\nmain()\n";
     char text[2048];
-    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
+    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = copy a\n"
         "    b[i] = b[i] + 1\n    b.push(i)\n    return b\n}\n%s", call);
     CHECK(landing_of(text, "f1_f$consume") == 1);
-    snprintf(text, sizeof(text), "fn f(n: i64, a: Array<i64>) -> Array<i64> {\n    var b = a\n"
+    snprintf(text, sizeof(text), "fn f(n: i64, a: Array<i64>) -> Array<i64> {\n    var b = copy a\n"
         "    var i = 0\n    while (i < len(b)) { b[i] = b[i] * n; i = i + 1 }\n"
         "    if (n > 2) { return b }\n    b.push(n)\n    return b\n}\n"
         "fn main() {\n    var a: Array<i64> = [1, 2, 3]\n    a = f(3, a)\n    print(a[0])\n}\nmain()\n");
     CHECK(landing_of(text, "f1_f$consume") == 2);
     snprintf(text, sizeof(text), "fn g(a: Array<i64>) -> i64 { return len(a) }\n"
-        "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
+        "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = copy a\n"
         "    b[i] = g(b)\n    return b\n}\n%s", call);
     CHECK(landing_of(text, "f2_f$consume") == 0);
-    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
+    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = copy a\n"
         "    if (i > 0) { return [i] }\n    return b\n}\n%s", call);
     CHECK(landing_of(text, "f1_f$consume") == 0);
-    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = a\n"
+    snprintf(text, sizeof(text), "fn f(a: Array<i64>, i: i64) -> Array<i64> {\n    var b = copy a\n"
         "    b = [i]\n    return b\n}\n%s", call);
     CHECK(landing_of(text, "f1_f$consume") == 0);
     /* A consumed String appended to on one held chain and returned lands the
@@ -425,17 +425,17 @@ static void landing_formals(void) {
      * read from it lands; a read kept from before a later change, a read
      * used for anything but the return, or a rebound Cell keeps it adopted. */
     const char *map_call = "fn main() {\n    var m = {\"a\": 1}\n    m = f(m, 2)\n    print(m[\"a\"])\n}\nmain()\n";
-    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n"
+    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n"
         "    if (n > 3) { t.set(\"b\", n)\n        return t }\n    t.set(\"a\", n)\n    t.delete(\"c\")\n"
         "    return t\n}\n%s", map_call);
     CHECK(landing_of(text, "f1_f$consume") == 1);
-    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n"
+    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n"
         "    const before = t\n    t.set(\"a\", n)\n    return before\n}\n%s", map_call);
     CHECK(landing_of(text, "f1_f$consume") == 0);
-    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n"
+    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n"
         "    t.set(\"a\", t[\"a\"] + n)\n    return t\n}\n%s", map_call);
     CHECK(landing_of(text, "f1_f$consume") == 0);
-    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n"
+    snprintf(text, sizeof(text), "fn f(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n"
         "    t = {\"z\": n}\n    t.set(\"a\", n)\n    return t\n}\n%s", map_call);
     CHECK(landing_of(text, "f1_f$consume") == 0);
 }
@@ -447,9 +447,9 @@ static void landing_formals(void) {
 static void consumed_string_map_formals(void) {
     Text printed = held_program(
         "fn tag(s: string, n: i64) -> string {\n    var t = s\n    t += \"x\"\n    return t\n}\n"
-        "fn put(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = m\n    t.set(\"k\", n)\n"
+        "fn put(m: Map<string, i64>, n: i64) -> Map<string, i64> {\n    var t = copy m\n    t.set(\"k\", n)\n"
         "    return t\n}\n"
-        "fn both(s: string, a: Array<i64>) -> i64 {\n    var t = s\n    var b = a\n    t += \"y\"\n"
+        "fn both(s: string, a: Array<i64>) -> i64 {\n    var t = s\n    var b = copy a\n    t += \"y\"\n"
         "    b.push(len(t))\n    return len(b)\n}\n"
         "fn main() {\n    var s = \"a\"\n    s = tag(s, 1)\n    const kept = tag(s, 2)\n    print(s)\n"
         "    print(kept)\n    var m = {\"k\": 0}\n    m = put(m, 3)\n    print(m[\"k\"])\n"

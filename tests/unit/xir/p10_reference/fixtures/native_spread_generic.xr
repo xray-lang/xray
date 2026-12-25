@@ -1,5 +1,5 @@
-fn appended<T>(values: Array<T>, item: T) -> Array<T> {
-    var copy = values
+fn appended<T>(values: Array<T>, item: move T) -> Array<T> {
+    var copy = copy values
     copy.push(...(item,))
     copy.unshift(...(item,))
     return copy

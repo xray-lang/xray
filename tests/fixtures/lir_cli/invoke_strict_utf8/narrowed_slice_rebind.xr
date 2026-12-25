@@ -1,5 +1,5 @@
 fn probe(input: Array<i64>?) {
-    var owner = input
+    var owner = copy input
     if (owner == null) { return }
     var view: Slice<i64> = owner[:]
     owner = null

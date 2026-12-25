@@ -12,7 +12,7 @@ fn show(result: Response?) {
         print("absent")
         return
     }
-    const response = result!
+    const response = copy result!
     print(response.id)
     print(response.title)
     print(response.score)

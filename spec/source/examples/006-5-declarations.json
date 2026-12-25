@@ -83,7 +83,7 @@
   },
   "decl-fn-param-modes": {
     "fence": "xray @id=decl-fn-param-modes",
-    "code": "fn length_sq(v: Vec2) -> f64 {\n    return v.x * v.x + v.y * v.y\n}\n\nfn translate(v: ref Vec2, dx: f64, dy: f64) -> () {\n    v.x += dx\n    v.y += dy\n}\n\nfn appended(xs: Array<string>, value: string) -> Array<string> {\n    var result = xs\n    result.push(value)\n    return result\n}\n\ntranslate(ref point, 1.0, 2.0)"
+    "code": "fn length_sq(v: Vec2) -> f64 {\n    return v.x * v.x + v.y * v.y\n}\n\nfn translate(v: ref Vec2, dx: f64, dy: f64) -> () {\n    v.x += dx\n    v.y += dy\n}\n\nfn appended(xs: Array<string>, value: string) -> Array<string> {\n    var result = copy xs\n    result.push(value)\n    return result\n}\n\ntranslate(ref point, 1.0, 2.0)"
   },
   "decl-fn-rest": {
     "fence": "xray @id=decl-fn-rest",

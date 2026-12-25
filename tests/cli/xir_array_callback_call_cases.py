@@ -17,7 +17,7 @@ CASES = [
   '(found!)==2 && position==2 && all && any && total==6}\n',
   'import {inspectMethods} from "./methods-values"\nprint(comptime inspectMethods())\n',b'true\n'),
  ('context',
-  'fn copied<T>(xs:Array<T>)->Array<T>{return xs.map(...(fn(x){return x},))}\n'
+  'fn copied<T>(xs:Array<T>)->Array<T>{return xs.map(...(fn(x){return copy x},))}\n'
   'export fn inspectContext()->bool{const xs:Array<i8>=[1,2,3];'
   'const copy=copied<i8>(xs);const words=xs.map(...(fn(x){return x.toString()},));'
   'const initial:i8=4;const small=xs.reduce(...(fn(a,x){return a+x},...(initial,)));'

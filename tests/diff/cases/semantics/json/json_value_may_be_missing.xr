@@ -5,7 +5,7 @@ struct S {
 }
 class K {
     extra: JSON.Value?
-    init(extra: JSON.Value?) { this.extra = extra }
+    init(extra: JSON.Value?) { this.extra = copy extra }
 }
 enum E { None, Has { extra: JSON.Value?, n: i64 } }
 fn text(value: JSON.Value?) -> string {

@@ -3,11 +3,11 @@ class Route {
     private saved: Map<string, string>
 
     init(params: Map<string, string>) {
-        this.params = params
-        this.saved = params
+        this.params = copy params
+        this.saved = copy params
     }
 
-    save(params: Map<string, string>) { this.saved = params }
+    save(params: Map<string, string>) { this.saved = copy params }
     savedId() -> string { return this.saved["id"] }
 }
 

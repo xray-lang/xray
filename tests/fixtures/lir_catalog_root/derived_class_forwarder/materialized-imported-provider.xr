@@ -1,6 +1,6 @@
 export struct Packet { const id: i64 }
 
-export fn identity<T>(value: T) -> T {
+export fn identity<T>(value: move T) -> T {
     return value
 }
 

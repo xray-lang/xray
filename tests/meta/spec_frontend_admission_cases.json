@@ -717,8 +717,8 @@
         "path": "spec/source/sections/004-3-expressions.md",
         "fence_id": "expr-lambda-forms"
       },
-      "body_sha256": "06291830ae75083c9e19f310d0f0cabca0feff8f0e26367ce5aff7ebb81ce122",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "0bf7ff145d50a752cd0bf94d69ff1a8ade3559898695e65323e06da1a5303c7a",
+      "responsibility": "Parse each form of a lambda. The receipts record the example before a generic function took over what it returns.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -2617,8 +2617,8 @@
         "path": "spec/source/sections/010-9-generics.md",
         "fence_id": "generics-basic"
       },
-      "body_sha256": "f76389db6d81978ac21d74e1ff3e7cff7914da685aee3be979ad9c9650a771a5",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "0477e821158ddfbdbe64c2cc3ff281f5f0aec28a7e1be6f3bad5418266cb2894",
+      "responsibility": "Check generic declarations. The receipts record the example before a parameter had to be `move` for its value to be kept.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -3564,8 +3564,8 @@
         "path": "spec/source/sections/004-3-expressions.md",
         "fence_id": "expr-lambda-forms"
       },
-      "body_sha256": "52c728ee6bf5839833eba5aa3b3daf54843a8f5f617caf445c5753ca1bd8978e",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "082d6406ea6291fcbc68d900503813bd38b7bc257590197fc6535bca4a26d966",
+      "responsibility": "Parse each form of a lambda. The receipts record the example before a generic function took over what it returns.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -5471,8 +5471,8 @@
         "path": "spec/source/sections/010-9-generics.md",
         "fence_id": "generics-basic"
       },
-      "body_sha256": "735bc65cf648006238ebeee835ba7dc70ac457f4cac441bda62bfaed5ed2bf40",
-      "responsibility": "Preserve explicit check frontend observation; G13 mode remains independent",
+      "body_sha256": "0ec310386b4030b2aea89748270058b323858ec14a2461b54222239f7f5ab751",
+      "responsibility": "Check generic declarations. The receipts record the example before a parameter had to be `move` for its value to be kept.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0

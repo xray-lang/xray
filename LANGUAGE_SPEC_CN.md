@@ -1406,7 +1406,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // 泛型
-fn pair<A, B>(a: A, b: B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -1774,7 +1774,7 @@ class 实例和同步对象具有身份。复制其引用仍指向同一个对�
 
 #### 2.14.3 普通复制与存储共享
 
-`var b = a`、保存只读参数、返回 Array，以及把可复制 Array 存入另一个合法容器或聚合，均保留逻辑副本，不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
+拥有一个值的绑定不写任何词就可以给出逻辑副本：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
 ```xray
@@ -1790,6 +1790,63 @@ print(len(a))               // 4
 ```
 <!-- /xr-source -->
 
+**借来的容器要写明怎么保存。** 函数经普通参数、`ref` 参数、receiver 和 `ref` 名字读到的值属于别人，它的字段、元素、循环变量、模式绑定、视图元素和 `map.get(key)` 的结果也是。值里有 Array / Map / Set / `JSON.Value` 时（包括在 struct、enum、tuple、可空值里，也包括类型参数的值），给它起新名字、返回、存入变量、字段、元素或新建的值，交给任务或 `provide`，以及由逃逸闭包使用，都要写明意图，否则报 `E0383`：
+
+| 写法 | 含义 |
+|--|--|
+| `const name = ref x` | 就地使用，不复制（§5.1.4） |
+| `copy x` | 得到自己的一份 |
+| 参数声明为 `move` | 由调用方交出自己的值，函数拥有它（§5.2.4） |
+
+数、bool、string、函数值、class 引用，以及只含这些的聚合可以直接保存。对象拥有自己的字段，读 `store.items` 得到快照，不用写。函数、方法和计算属性返回的值归调用方。数组模式的 `..rest` 是新数组，只有元素是借来的。
+
+<!-- xr-source:example types-lent-container -->
+```xray @error=E0383
+fn sorted(xs: Array<i64>) -> Array<i64> {
+    var result = xs             // error: xs 是借来的，写 copy xs
+    result.sort()
+    return result
+}
+
+print(sorted([2, 1]))
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-lent-container-kept -->
+```xray @run
+class Store {
+    items: Array<i64>
+    init(items: move Array<i64>) { this.items = items }   // 接过调用方的数组
+}
+
+fn sorted(xs: Array<i64>) -> Array<i64> {
+    var result = copy xs        // 自己的一份
+    result.sort()
+    return result
+}
+
+fn total(rows: Array<Array<i64>>) -> i64 {
+    var sum = 0
+    for (row in rows) {
+        const cells = ref row   // 就地使用，不复制
+        for (cell in cells) { sum += cell }
+    }
+    return sum
+}
+
+fn main() {
+    const xs = [2, 1]
+    const same = xs             // xs 归本函数，不用写
+    print(sorted(xs), same, total([xs, [3]]), Store(copy xs).items)
+}
+
+main()
+```
+```output
+[1, 2] [2, 1] 6 [2, 1]
+```
+<!-- /xr-source -->
+
 复制必须取得可独立释放的结果责任；失败不得发布部分初始化的结果。自赋值、读取自身元素后写回或追加均须维持这一责任，不能因物理共享造成重复释放或使用已释放存储。求值顺序遵循 §3.0 E2/E5；复制或自动移动优化不能改变既定错误、析构或外部副作用顺序。
 
 #### 2.14.4 place 借用与捕获
@@ -1802,7 +1859,7 @@ print(len(a))               // 4
 
 `Slice` 共享借用与 `MutSlice` 独占借用遵循 §2.4.2；class 字段借用还须保活对象，并在编译期按字段判断冲突。底层 backing 共享不能成为取消这些规则的理由。反过来，普通 Array 逻辑副本不因共享 backing 自动成为借用。
 
-普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量不能产生视图。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
+普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获；逃逸闭包不能使用借来的容器（§2.14.3）。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量不能产生视图。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
 
 #### 2.14.5 消费与尚未准入的表面
 
@@ -2157,7 +2214,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 
 
 **特殊**：
-- 普通 read 参数允许读取或保存可复制值的逻辑副本，不允许通过该参数修改值语义部分；class 引用仍可调用修改对象身份的方法。`ref` 参数授予 place 的独占可写访问；声明为 `move` 的参数转移不可复制资源的持有权。
+- 普通 read 参数允许读取值并保存可复制的值，含容器的值写 `copy` 才能保存（§2.14.3）；不允许通过该参数修改值语义部分；class 引用仍可调用修改对象身份的方法。`ref` 参数授予 place 的独占可写访问；声明为 `move` 的参数转移不可复制资源的持有权。
 - 数组/Map 元素：`a[i] = v` 调用内置 setter；用户类型不能定义下标。
 
 ### 3.5 三元 `? :`
@@ -2586,7 +2643,7 @@ var inc = fn(x: i64) -> i64 {
     var y = x + 1
     return y
 }
-var identity = fn<T>(x: T) -> T { return x }     // 泛型
+var identity = fn<T>(x: move T) -> T { return x }     // 泛型
 ```
 <!-- /xr-source -->
 
@@ -3294,7 +3351,7 @@ work()
 - **权限。** `const` 只能读，`var` 可以改。`var` 要求位置本身可写，普通参数、`const` 变量及其部分只能用 `const`（`E0353`）。给可写的名字赋值，写的就是那个位置，与 `ref` 参数相同。
 - **不能改指。** `b = ref other` 是错误（`E0207`）；解构声明也不能写 `ref`。名字的类型就是位置的类型。
 - **存活期。** 从声明到最后一次使用，不是到块末尾。期间 `const` 名字允许别处读、不许改，同一位置可以有多个；`var` 名字独占，别处既不能读也不能改。冲突报 `E0382`，规则与视图、`ref` 参数相同（§2.4.2、§2.14.4），包括被调用的代码可能访问的 class 字段和模块变量。可以从它再借：`const c = ref b`、`var c = ref b`、`f(ref b)`，内层用完后外层恢复可用。
-- **不拥有。** 不能 `move`（`E0397`），借用未结束时拥有者也不能 `move`（`E0382`）。需要自己的一份时写 `const own = b`，或用 `copy b`。
+- **不拥有。** 不能 `move`（`E0397`），借用未结束时拥有者也不能 `move`（`E0382`）。需要自己的一份时写 `const own = copy b`。
 - **不保存。** 闭包目前不能使用这种名字，顶层的这种名字不能在函数里使用（`E0363`）；把它作为参数传入。被闭包共享的变量目前也不能这样借出（`E0382`）。
 - **跨挂起。** 位置在当前函数自己的变量里时，可以跨过 `await` 等挂起点。位置在 class 字段或模块变量里时不可以。
 
@@ -3451,7 +3508,7 @@ fn translate(v: ref Vec2, dx: f64, dy: f64) -> () {
 }
 
 fn appended(xs: Array<string>, value: string) -> Array<string> {
-    var result = xs
+    var result = copy xs
     result.push(value)
     return result
 }
@@ -3462,11 +3519,11 @@ translate(ref point, 1.0, 2.0)
 
 | 参数模式 | 语义 |
 |--|--|
-| 无（READ） | 参数绑定不可重绑，其值语义部分只读；可复制、可保存的值可以保存或返回逻辑副本 |
+| 无（READ） | 参数绑定不可重绑，其值语义部分只读；不含容器的值可以直接保存或返回，含容器的值写 `copy` 才能保存或返回（§2.14.3） |
 | `ref` | 独占可写 place 借用，修改回写调用方；调用点必须写 `ref place` |
 | `move` | 接收方取得持有权及最终析构责任，参数绑定可重绑并修改其值语义部分；可复制实参在默认模式下可保留逻辑副本，显式 `move value` 保证转移且使源绑定失效 |
 
-READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；保存到本地 `var` 后可以修改副本，原实参不受影响。保存可复制值不等于允许借用逃逸；视图或不可复制资源不能借此成为普通拥有式副本。READ class 参数同样不能重绑，但可调用修改同一对象的方法，不能把 READ 解释为整个可达图不可变。
+READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；写 `var own = copy xs` 得到自己的副本后可以修改，原实参不受影响。保存可复制值不等于允许借用逃逸；视图或不可复制资源不能借此成为普通拥有式副本。READ class 参数同样不能重绑，但可调用修改同一对象的方法，不能把 READ 解释为整个可达图不可变。
 
 `ref` 实参必须是类型精确匹配的可写 place，不能是 `const`、只读参数或临时值；`ref` 类型不变。调用先按 §3.0 E2 完成 receiver 与全部实参求值，再建立独占借用，覆盖检查、必要的 COW 分离、修改及回写。不得提前借用 receiver 而拒绝 `a.push(a[0])`。赋值仍遵循 E5 的位置子表达式、索引、右值、存储顺序。
 
@@ -4886,7 +4943,7 @@ print(c())      // 2
 
 #### XIR 源码闭包准入
 
-普通闭包按绑定类别捕获：局部 `const` 与可复制、非视图的普通 read 参数保存逻辑副本；局部 `var` 保持一个共享 cell。仅按实际词法使用收集自由变量，重复使用同一绑定只捕获一次；shadow、初始化前不可见以及for头作用域遵循普通名字解析。嵌套闭包需要的自由变量逐层传递。模块名字仍经原有模块状态与权限规则访问，不作为局部环境快照。
+普通闭包按绑定类别捕获：局部 `const` 与可复制、非视图的普通 read 参数保存逻辑副本；局部 `var` 保持一个共享 cell。仅按实际词法使用收集自由变量，重复使用同一绑定只捕获一次；shadow、初始化前不可见以及for头作用域遵循普通名字解析。嵌套闭包需要的自由变量逐层传递。逃逸闭包不能使用借来的容器，先用 `copy` 取得自己的一份再使用（`E0383`，§2.14.3）。模块名字仍经原有模块状态与权限规则访问，不作为局部环境快照。
 
 XIR源码入口准入参数显式标注类型的 `fn(...) -> R { ... }` 与箭头闭包。没有返回标注时，在定义处从返回表达式推导唯一精确类型；所有返回必须一致，非unit结果必须覆盖所有路径。不从调用目标或一次实例化推断参数、约束或效应。闭包不能声明自己的一等泛型参数；外围T及其已冻结约束进入私有实现函数，在Checked上与捕获类型一起特化、复验并封存。
 
@@ -4894,7 +4951,7 @@ XIR源码入口准入参数显式标注类型的 `fn(...) -> R { ... }` 与箭�
 
 ### 7.3 所有权与 `move`
 
-可复制的值通过赋值、参数和返回保留逻辑副本。身份类型的副本指向同一身份。`move x` 保证转移时不复制，并使源绑定不可再用。允许的源位置与借用限制见 §2.14.5，参数模式见 §5.2.4。
+拥有的可复制值通过赋值、参数和返回保留逻辑副本，借来的容器写 `copy` 才能保存（§2.14.3）。身份类型的副本指向同一身份。`move x` 保证转移时不复制，并使源绑定不可再用。允许的源位置与借用限制见 §2.14.5，参数模式见 §5.2.4。
 
 编译器可在每条路径的最后一次拥有式使用处隐式移动。隐式移动与显式 `move` 的可观察结果相同，释放时机遵循 §16.8。相关优化及完整语法的实现资格见 §17。
 
@@ -5598,7 +5655,7 @@ AliasTypeParams ::= '<' Identifier (',' Identifier)* ','? '>'
 <!-- xr-source:example generics-basic -->
 ```xray @check
 // 泛型函数
-fn identity<T>(x: T) -> T {
+fn identity<T>(x: move T) -> T {
     return x
 }
 
@@ -5608,7 +5665,7 @@ var b = identity("hello")               // 推断 T=string
 // 泛型类
 class Box<T> {
     value: T
-    init(v: T) { this.value = v }
+    init(v: move T) { this.value = v }
     get() -> T { return this.value }
 }
 
@@ -5619,7 +5676,7 @@ var b2 = Box<string>("hi")
 class Pair<K, V> {
     key: K
     value: V
-    init(k: K, v: V) {
+    init(k: move K, v: move V) {
         this.key = k; this.value = v
     }
 }
@@ -5649,17 +5706,17 @@ xray 的约束语法统一用冒号 `:`，多个约束用 `&` 连接（读作“
 <!-- xr-source:example generics-constraints -->
 ```xray
 // 单一约束
-fn first<T: Comparable>(a: T, b: T) -> T {
+fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
 }
 
 // 多个约束（交叉）——T 必须同时满足 Comparable、Hashable、Stringable
-fn passThrough<T: Comparable & Hashable & Stringable>(x: T) -> T {
+fn passThrough<T: Comparable & Hashable & Stringable>(x: move T) -> T {
     return x
 }
 
 // 多个类型参数，每个独立约束
-fn pickValue<K: Hashable, V>(k: K, v: V) -> V {
+fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
     return v
 }
 ```
@@ -5721,7 +5778,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- xr-source:example generics-where-clause -->
 ```xray
 // 约束列表长时，写在后面不会把参数挤出一行
-fn maxOf<T>(a: T, b: T) -> T where T: Comparable {
+fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
     return b
 }
@@ -9108,7 +9165,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | 访问或设置类型上不存在的字段 / 成员 |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | 聚合字面量缺少必填字段 |
 | `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | 借用冲突，包括 owner 失效、同次调用的 `ref` 路径重叠、被调方访问借出的模块绑定及引用迭代期间经其他路径访问容器；路径重叠与引用迭代的实现资格见 §17 |
-| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | 借用值逃逸出 owner 作用域（返回、字段、容器、逃逸闭包捕获、跨执行边界） |
+| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | 借用逃逸出 owner 作用域，或借来的容器未写 `copy` 就被保存（新名字、返回、字段、容器、逃逸闭包捕获、跨执行边界） |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | 借用来源不是稳定且唯一可推断的 owner（临时 owner、多来源返回、借自局部值） |
 | `E0385` | `XR_ERR_ANALYZE_GENERATOR_SUSPEND` | 旧分析器的生成器调度禁令；当前 Checked 生成器按 §3.16.2 的独立 frame/消费者等待规则及 §17.39 的实际准入边界检查 |
 | `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | 旧分析器的生成器 defer 禁令；当前 Checked 生成器已由 §3.16.3 的登记清理和关闭规则替代，不使用此禁令 |

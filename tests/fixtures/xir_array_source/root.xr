@@ -44,7 +44,7 @@ export fn captured() -> i64 {
     append()
     return len(values)
 }
-fn first<T>(values: Array<T>) -> T { return values[0] }
+fn first<T>(values: Array<T>) -> T { return copy values[0] }
 export fn generic() -> string { return first<string>(["generic"]) }
 export fn nested() -> string { const values = [["nested"]]; return values[0][0] }
 export fn importedLength() -> string { return producer.len("shadow") }

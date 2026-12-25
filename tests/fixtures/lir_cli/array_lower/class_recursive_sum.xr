@@ -5,7 +5,7 @@ enum Tree {
 
 class Snapshot {
     const tree: Tree
-    init(tree: Tree) { this.tree = tree }
+    init(tree: Tree) { this.tree = copy tree }
 }
 
 class Builder {

@@ -1,0 +1,26 @@
+--> 6:50 E0383
+`data` is only borrowed here, so it cannot be returned; return a `copy`, or take the parameter over with `move`
+--> 7:44 E0383
+`pair` is only borrowed here, so it cannot be returned; return a `copy`
+--> 8:58 E0383
+`rows` is only borrowed here, so it cannot be returned; return a `copy`
+--> 9:65 E0383
+`rows` is only borrowed here, so it cannot be returned; return a `copy`
+--> 10:52 E0383
+`data` is only borrowed here, so it cannot be returned; return a `copy`
+--> 11:53 E0383
+`data` is only borrowed here, so it cannot be returned; return a `copy`, or take the parameter over with `move`
+--> 12:75 E0383
+`data` is only borrowed here, so it cannot be returned; return a `copy`, or take the parameter over with `move`
+--> 15:43 E0383
+`points` is only borrowed here, so it cannot be returned; return a `copy`
+--> 21:36 E0383
+`row` is only borrowed here, so it cannot be returned; return a `copy`
+--> 27:35 E0383
+`others` is only borrowed here, so it cannot be returned; return a `copy`
+--> 33:12 E0383
+`view` is only borrowed here, so it cannot be returned; return a `copy`
+--> 37:12 E0383
+`name` is only borrowed here, so it cannot be returned; return a `copy`
+--> 39:39 E0383
+`value` is only borrowed here, so it cannot be returned; return a `copy`, or take the parameter over with `move`

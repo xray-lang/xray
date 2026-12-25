@@ -34,8 +34,8 @@ fn bigint_clone(a: BigInt) -> BigInt {
     return BigInt{ sign: a.sign, digits: nd }
 }
 
-fn normalize(a: BigInt) -> BigInt {
-    var result = a
+fn normalize(a: move BigInt) -> BigInt {
+    var result = move a
     var d = result.digits
     while (len(d) > 1 && d[len(d) - 1] == 0) {
         d.pop()
@@ -48,8 +48,8 @@ fn normalize(a: BigInt) -> BigInt {
 }
 
 fn compare_abs(a: BigInt, b: BigInt) -> i64 {
-    var da = a.digits
-    var db = b.digits
+    const da = ref a.digits
+    const db = ref b.digits
     if (len(da) > len(db)) {
         return 1
     }
@@ -70,8 +70,8 @@ fn compare_abs(a: BigInt, b: BigInt) -> i64 {
 }
 
 fn add_abs(a: BigInt, b: BigInt) -> BigInt {
-    var da = a.digits
-    var db = b.digits
+    const da = ref a.digits
+    const db = ref b.digits
     var rd: Array<i64> = []
     var carry = 0
     var count = len(da)
@@ -98,8 +98,8 @@ fn add_abs(a: BigInt, b: BigInt) -> BigInt {
 }
 
 fn sub_abs(a: BigInt, b: BigInt) -> BigInt {
-    var da = a.digits
-    var db = b.digits
+    const da = ref a.digits
+    const db = ref b.digits
     var rd: Array<i64> = []
     var borrow = 0
     for (i in 0..len(da)) {
@@ -160,7 +160,7 @@ fn bigint_mul_int(a: BigInt, n: i64) -> BigInt {
         rs = 0 - rs
         factor = 0 - factor
     }
-    var da = a.digits
+    const da = ref a.digits
     var rd: Array<i64> = []
     var carry = 0
     for (i in 0..len(da)) {
@@ -180,7 +180,7 @@ fn bigint_div(a: BigInt, b: BigInt) -> BigInt {
     if (compare_abs(a, b) < 0) {
         return bigint(0)
     }
-    var da = a.digits
+    const da = ref a.digits
     var qd: Array<i64> = []
     for (i in 0..len(da)) {
         qd.push(0)
@@ -204,7 +204,7 @@ fn bigint_div(a: BigInt, b: BigInt) -> BigInt {
 }
 
 fn bigint_to_int(a: BigInt) -> i64 {
-    var d = a.digits
+    const d = ref a.digits
     var r = 0
     var base = 1
     for (i in 0..len(d)) {

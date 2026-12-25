@@ -773,23 +773,13 @@ AstNode *xr_parse_move_expr(Parser *parser) {
     XR_DCHECK(parser != NULL, "parse_move_expr: NULL parser");
     int line = parser->previous.line;
     int column = parser->previous.column;
-    Token moved = parser->current;
 
-    // Parse the expression after 'move' (must be a variable)
+    // Which expressions can give up their value is not a question of syntax.
     AstNode *expr = xr_parse_precedence(parser, PREC_UNARY);
     if (!xr_parser_healthy(parser)) return NULL;
     if (!expr) {
         do {
             xr_parser_error(parser, "expected expression after 'move'");
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
-        return NULL;
-    }
-
-    if (expr->type != AST_VARIABLE) {
-        do {
-            xr_parser_error_coded_note(parser, &moved, XR_ERR_ANALYZE_MOVE_CAPABILITY,
-                "`move` takes a whole variable; for a part of a value use `copy`, or `exchange` to leave another value there", NULL);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         return NULL;

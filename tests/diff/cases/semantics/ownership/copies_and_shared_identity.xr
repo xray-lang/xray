@@ -12,7 +12,7 @@ fn snapshotThenWrite(target: ref Array<i64>, snapshot: Array<i64>) -> i64 {
 
 fn readThenWrite(snapshot: i64, target: ref i64) { target = snapshot + 1 }
 
-fn copyOut(data: ref Array<i64>) -> Array<i64> { return data }
+fn copyOut(data: ref Array<i64>) -> Array<i64> { return copy data }
 
 fn writeThenRead(target: ref Box, other: Box) -> i64 {
     target.value = 9

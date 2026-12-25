@@ -1,12 +1,12 @@
 enum Fault { Missing }
 struct Entry { title: string; count: i64 }
 
-fn read(rows: Map<string, Entry>?) -> Map<string, Entry>? { return rows }
+fn read(rows: Map<string, Entry>?) -> Map<string, Entry>? { return copy rows }
 fn verify(ok: bool) throws(Fault) { if (!ok) { throw Fault.Missing } }
 fn choose(rows: Map<string, Entry>, state: i64) throws(Fault) -> Map<string, Entry>? {
     if (state == 0) { throw Fault.Missing }
     if (state == 1) { return null }
-    return rows
+    return copy rows
 }
 
 fn run(text: string) {

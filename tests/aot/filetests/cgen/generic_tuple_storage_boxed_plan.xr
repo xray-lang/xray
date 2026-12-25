@@ -1,5 +1,5 @@
 fn first<T>(items: Array<T>) -> T {
-    return items[0]
+    return copy items[0]
 }
 
 fn run() -> i64 {

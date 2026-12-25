@@ -1,6 +1,6 @@
 class Reading {
     items: Array<f64>
-    init(items: Array<f64>) { this.items = items }
+    init(items: Array<f64>) { this.items = copy items }
 }
 
 const reading = Reading([1.0])

@@ -5,7 +5,7 @@
 // builds a new value hands it over intact.
 
 fn mark(flags: Array<i64>, p: i64, n: i64) -> Array<i64> {
-    var f = flags
+    var f = copy flags
     var m = p * p
     while (m <= n) {
         f[m] = 0

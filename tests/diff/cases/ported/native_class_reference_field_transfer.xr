@@ -5,12 +5,12 @@ class Packet {
     payload: Array<u8>
 
     init(payload: Array<u8>) {
-        this.payload = payload
+        this.payload = copy payload
     }
 
     replace(first: Array<u8>, second: Array<u8>) {
-        this.payload = first
-        this.payload = second
+        this.payload = copy first
+        this.payload = copy second
         this.payload = this.payload
     }
 }

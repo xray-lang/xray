@@ -4,7 +4,7 @@ fn shallow(x:i64?)->i64{
  var y=x
  return (fill(ref y) && y!=null)?y+1:0
 }
-fn layer<T>(x:T)->T?{return x}
+fn layer<T>(x:move T)->T?{return x}
 fn fillDeep(x:ref i64??)->bool{x=layer<i64?>(layer<i64>(7));return true}
 fn deep(x:i64??)->i64{
  var y=x

@@ -35,7 +35,7 @@ class PureFunctionSignatures(unittest.TestCase):
                        "throws(ParallelError): Array<T>",
                 "mapInto": "(range: Range, output: ref Array<T>, body: nosuspend fn(i64) -> T, "
                            "options?: Options) throws(ParallelError): ()",
-                "reduce": "(range: Range, initial: A, body: nosuspend fn(i64) -> A, "
+                "reduce": "(range: Range, initial: move A, body: nosuspend fn(i64) -> A, "
                           "combine: nosuspend fn(A, A) -> A, options?: Options) "
                           "throws(ParallelError): A",
             },

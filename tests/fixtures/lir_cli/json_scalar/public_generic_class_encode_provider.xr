@@ -3,7 +3,7 @@ import {forward} from "./public_generic_encode_provider"
 @derive(JSON)
 export class Base {
     inherited: JSON.Value
-    init(inherited: JSON.Value) { this.inherited = inherited }
+    init(inherited: JSON.Value) { this.inherited = copy inherited }
 }
 
 @derive(JSON)
@@ -66,7 +66,7 @@ export class Vault {
 export class Parcel<T> {
     payload: T
     private note: string
-    init(payload: T, note: string) {
+    init(payload: move T, note: string) {
         this.payload = payload
         this.note = note
     }

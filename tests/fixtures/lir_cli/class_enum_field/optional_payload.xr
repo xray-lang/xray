@@ -10,7 +10,7 @@ class Report {
     diagnostics: Array<Notice>
     init(doc: Item?, diagnostics: Array<Notice>) {
         this.doc = doc
-        this.diagnostics = diagnostics
+        this.diagnostics = copy diagnostics
     }
 }
 

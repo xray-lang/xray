@@ -4,81 +4,71 @@ import {jsonArray, jsonAsArray, jsonAsObject, jsonObject, jsonOfArray, jsonOfObj
 // if the last segment of a removal is absent. A container of the wrong kind for
 // its segment is a type mismatch, also where a parent could be created.
 fn jsonPathLeads(root: JSON.Value, path: JSON.Path, createParents: bool,
-                 remove: bool) throws(JSON.PathError) -> bool {
-    const length = len(path)
-    if (length == 0) { throw JSON.PathError.NotFound }
-    var current = root
-    for (var step = 0; step < length; step++) {
-        const segment = path[step]
-        const last = step == length - 1
-        if (segment is string) {
-            const object = jsonAsObject(current)
-            if (object == null) { throw JSON.PathError.TypeMismatch }
-            const exists = object!.containsKey(segment)
-            if (last) {
-                return exists || !remove
-            } else if (exists) {
-                current = object![segment]
-            } else if (createParents && path[step + 1] is string) {
-                current = jsonOfObject({})
-            } else {
-                throw JSON.PathError.NotFound
-            }
-        } else {
-            const array = jsonAsArray(current)
-            if (array == null) { throw JSON.PathError.TypeMismatch }
-            if (segment < 0 || segment >= len(array!)) {
-                if (last && remove) { return false }
-                throw JSON.PathError.NotFound
-            }
-            if (!last) { current = array![segment] }
-        }
+                 remove: bool, step: i64 = 0) throws(JSON.PathError) -> bool {
+    if (len(path) == 0) { throw JSON.PathError.NotFound }
+    if (step == len(path)) { return true }
+    const segment = path[step]
+    const last = step == len(path) - 1
+    if (segment is string) {
+        const object = jsonAsObject(root)
+        if (object == null) { throw JSON.PathError.TypeMismatch }
+        const exists = object!.containsKey(segment)
+        if (last) { return exists || !remove }
+        if (exists) { return jsonPathLeads(object![segment], path, createParents, remove, step + 1) }
+        if (!createParents || !(path[step + 1] is string)) { throw JSON.PathError.NotFound }
+        return jsonPathLeads(jsonOfObject({}), path, createParents, remove, step + 1)
     }
-    return true
+    const array = jsonAsArray(root)
+    if (array == null) { throw JSON.PathError.TypeMismatch }
+    if (segment < 0 || segment >= len(array!)) {
+        if (last && remove) { return false }
+        throw JSON.PathError.NotFound
+    }
+    return jsonPathLeads(array![segment], path, createParents, remove, step + 1)
 }
 
 // Writes `value` where `path` leads from `step` on, or removes what is there. A
 // container leaves its place for the edit, so that no other owner makes it copy.
-fn jsonEditObject(object: ref JSON.Object, path: JSON.Path, step: i64, value: JSON.Value, remove: bool) {
+fn jsonEditObject(object: ref JSON.Object, path: JSON.Path, step: i64, value: move JSON.Value, remove: bool) {
     const segment = path[step]
     if (segment is string) {
         if (step < len(path) - 1) {
-            var part: JSON.Value = object.containsKey(segment) ? object[segment] : jsonOfObject({})
+            var part: JSON.Value = object.containsKey(segment) ? move object[segment] : jsonOfObject({})
             object[segment] = null
-            jsonEditValue(ref part, path, step + 1, value, remove)
-            object[segment] = part
+            jsonEditValue(ref part, path, step + 1, move value, remove)
+            object[segment] = move part
         } else if (remove) {
             object.delete(segment)
         } else {
-            object[segment] = value
+            object[segment] = move value
         }
     }
 }
 
-fn jsonEditArray(array: ref Array<JSON.Value>, path: JSON.Path, step: i64, value: JSON.Value, remove: bool) {
+fn jsonEditArray(array: ref Array<JSON.Value>, path: JSON.Path, step: i64, value: move JSON.Value, remove: bool) {
     const segment = path[step]
     if (segment is i64) {
         if (step < len(path) - 1) {
-            jsonEditValue(ref array[segment], path, step + 1, value, remove)
+            jsonEditValue(ref array[segment], path, step + 1, move value, remove)
         } else if (remove) {
             for (i in segment..len(array) - 1) { array.swap(i, i + 1) }
             array.pop()
         } else {
-            array[segment] = value
+            array[segment] = move value
         }
     }
 }
 
-fn jsonEditValue(place: ref JSON.Value, path: JSON.Path, step: i64, value: JSON.Value, remove: bool) {
+fn jsonEditValue(place: ref JSON.Value, path: JSON.Path, step: i64, value: move JSON.Value, remove: bool) {
     if (path[step] is string) {
         var object = jsonObject(place)
         place = null
-        jsonEditObject(ref object, path, step, value, remove)
+        jsonEditObject(ref object, path, step, move value, remove)
         place = jsonOfObject(object)
     } else {
         var array = jsonArray(place)
         place = null
-        jsonEditArray(ref array, path, step, value, remove)
+        jsonEditArray(ref array, path, step, move value, remove)
         place = jsonOfArray(array)
     }
 }
@@ -86,14 +76,14 @@ fn jsonEditValue(place: ref JSON.Value, path: JSON.Path, step: i64, value: JSON.
 export fn jsonSetPath(root: ref JSON.Value, path: JSON.Path, value: JSON.Value,
                       createParents: bool = false) throws(JSON.PathError) {
     jsonPathLeads(root, path, createParents, false)
-    jsonEditValue(ref root, path, 0, value, false)
+    jsonEditValue(ref root, path, 0, copy value, false)
 }
 
 // The same for a root that is known to be an object.
 export fn jsonSetObjectPath(root: ref JSON.Object, path: JSON.Path, value: JSON.Value,
                             createParents: bool = false) throws(JSON.PathError) {
     jsonPathLeads(jsonOfObject(root), path, createParents, false)
-    jsonEditObject(ref root, path, 0, value, false)
+    jsonEditObject(ref root, path, 0, copy value, false)
 }
 
 // Whether there was a value to remove.

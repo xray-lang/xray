@@ -3,7 +3,7 @@ import time
 // One of the 32 live buffers a worker keeps.
 final class Slot {
     data: Array<u8>
-    init(data: Array<u8>) { this.data = data }
+    init(data: move Array<u8>) { this.data = data }
 }
 
 // Times allocating a 16 KiB buffer, writing each of its pages and keeping it

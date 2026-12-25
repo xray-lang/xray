@@ -23,8 +23,8 @@ class Slot<Row, Column> {
     item: Column
 
     init(tag: Row, item: Column) {
-        this.tag = tag
-        this.item = item
+        this.tag = copy tag
+        this.item = copy item
     }
 
     read() -> Column { return this.item }

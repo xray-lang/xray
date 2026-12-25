@@ -1,6 +1,6 @@
-fn layer<T>(value: T) -> T? { return value }
+fn layer<T>(value: move T) -> T? { return value }
 fn none<T>() -> T? { return null }
-fn forward<T>(value: T) -> T { return value }
+fn forward<T>(value: move T) -> T { return value }
 var outer: i64?? = null
 print(outer == null ? 1 : 0)
 outer = layer<i64?>(none<i64>())

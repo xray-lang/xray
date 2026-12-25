@@ -47,7 +47,7 @@ fn test_struct_literal_trailing_comma() {
 }
 
 // 6. Generic function with trailing comma in type params
-fn identity<T,>(val: T,) -> T {
+fn identity<T,>(val: move T,) -> T {
     return val
 }
 

@@ -44,7 +44,7 @@ final class PartnerItem {
     }
 }
 
-fn enqueue<T>(q: Queue<T>, item: T) {
+fn enqueue<T>(q: Queue<T>, item: move T) {
     q.data[q.tail] = item
     q.tail = (q.tail + 1) % q.capacity
     q.size = q.size + 1

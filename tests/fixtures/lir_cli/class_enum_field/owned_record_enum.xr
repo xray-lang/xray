@@ -8,7 +8,7 @@ struct Config {
 enum Fault { Before, After }
 
 fn header(names: Array<string>) -> CsvHeader {
-    return CsvHeader.Explicit { names: names }
+    return CsvHeader.Explicit { names: copy names }
 }
 
 fn label(reject: bool) throws(Fault) -> string {
@@ -22,7 +22,7 @@ fn build(names: Array<string>, early: bool) throws(Fault) -> Config {
 
 fn roundtrip(value: Config, late: bool) throws(Fault) -> Config {
     if (late) { throw Fault.After }
-    return value
+    return copy value
 }
 
 fn show(value: Config) {

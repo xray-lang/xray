@@ -11,9 +11,9 @@ export class Subscription {
 
     init(enabled: Map<string, bool>, overrides: Map<string, bool>?, detail: Detail, name: string) {
         constructed += 1
-        this.enabled = enabled
-        this.overrides = overrides
-        this.detail = detail
+        this.enabled = copy enabled
+        this.overrides = copy overrides
+        this.detail = copy detail
         this.name = name
     }
 }

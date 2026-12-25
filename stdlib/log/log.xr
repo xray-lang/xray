@@ -72,7 +72,7 @@ fn _fieldName(name: string) -> string {
 // the later value.
 fn _withFields(context: JSON.Object, fields: JSON.Object) -> JSON.Object {
     var merged = copy context
-    for (name, value in fields) { merged[name] = value }
+    for (name, value in fields) { merged[name] = copy value }
     return merged
 }
 
@@ -96,7 +96,7 @@ fn _withoutNonFinite(value: JSON.Value) -> JSON.Value {
         if (number != number) { return JSON.value("NaN") }
         if (number - number != 0.0) { return JSON.value(number > 0.0 ? "Infinity" : "-Infinity") }
     }
-    return value
+    return copy value
 }
 
 fn _json(value: JSON.Value) -> string {
@@ -290,7 +290,7 @@ export final class Logger {
         this.output = output
         this.source = source
         this.asyncMode = asyncMode
-        this.context = context
+        this.context = copy context
     }
 
     debug(message: string, fields: JSON.Object = {}) {

@@ -22,7 +22,7 @@ print(samples.capacity >= 4)
 print(samples)
 
 fn getFirst(values: Array<f64>) -> f64 { return values[0] }
-fn returnArray(values: Array<f64>) -> Array<f64> { return values }
+fn returnArray(values: Array<f64>) -> Array<f64> { return copy values }
 fn take(callback: fn(Array<f64>) -> f64, values: Array<f64>) -> f64 { return callback(values) }
 fn give(callback: fn(Array<f64>) -> Array<f64>, values: Array<f64>) -> Array<f64> { return callback(values) }
 print(take(getFirst, [-0.0]))
@@ -32,7 +32,7 @@ fn applyOptional(callback: fn(Array<f64>?) -> Array<f64>?, value: Array<f64>?) -
     return callback(value)
 }
 fn optionalSamples() {
-    const identity = fn(value: Array<f64>?) -> Array<f64>? { return value }
+    const identity = fn(value: Array<f64>?) -> Array<f64>? { return copy value }
     var source = [2.25]
     const kept = applyOptional(identity, source)
     source[0] = -1.0
@@ -43,7 +43,7 @@ fn optionalSamples() {
 }
 optionalSamples()
 
-fn stateOptionalSamples(value: Array<f64>?) -> Array<f64>? { return value }
+fn stateOptionalSamples(value: Array<f64>?) -> Array<f64>? { return copy value }
 const storedSamples = returnArray
 const storedOptionalSamples = stateOptionalSamples
 var stateInput: Array<f64> = [-0.0, 2.25]

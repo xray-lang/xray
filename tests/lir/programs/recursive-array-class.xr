@@ -4,7 +4,7 @@ enum Tree {
 }
 class Holder {
     const children: Array<Tree>
-    init(children: Array<Tree>) { this.children = children }
+    init(children: Array<Tree>) { this.children = copy children }
 }
 fn show(tree: Tree) {
     match (tree) {

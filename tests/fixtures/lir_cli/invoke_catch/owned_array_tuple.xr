@@ -4,7 +4,7 @@ fn fields(refused: bool, names: Array<string>) throws(ResponseFailure) ->
     (i64, Array<string>, Array<string>, Array<u8>) {
     const bytes = Array<u8>([0, 255])
     if (refused) { throw ResponseFailure.Refused { reason: "refused" } }
-    return (201, names, names, bytes)
+    return (201, copy names, copy names, bytes)
 }
 
 fn receive(refused: bool, names: Array<string>) {

@@ -1,1 +1,1 @@
-fn Array<T>(value:T)->T{return value}
+fn Array<T>(value:move T)->T{return value}

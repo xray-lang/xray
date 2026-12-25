@@ -8,7 +8,7 @@ fn run(first: u8) -> Array<u8> {
 }
 
 fn request(name: string, nonce: Array<u8>, flags: i64) -> ClusterHandshakeRequest {
-    return ClusterHandshakeRequest{ name: name, nonce: nonce, flags: flags }
+    return ClusterHandshakeRequest{ name: name, nonce: copy nonce, flags: flags }
 }
 
 const dialer = request("node-a", run(16), 1)

@@ -271,7 +271,7 @@ class Huffman {
     counts: Array<i64>
     symbols: Array<i64>
 
-    init(counts: Array<i64>, symbols: Array<i64>) {
+    init(counts: move Array<i64>, symbols: move Array<i64>) {
         this.counts = counts
         this.symbols = symbols
     }
@@ -587,7 +587,7 @@ class Inflater {
     bitBuf: i64
     bitCount: i64
 
-    init(src: Array<u8>, limit: i64) {
+    init(src: move Array<u8>, limit: i64) {
         this.src = src
         this.out = Array<u8>()
         this.limit = limit
@@ -800,7 +800,7 @@ class InflatedPrefix {
     out: Array<u8>
     consumed: i64
 
-    init(out: Array<u8>, consumed: i64) {
+    init(out: move Array<u8>, consumed: i64) {
         this.out = out
         this.consumed = consumed
     }

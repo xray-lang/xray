@@ -20,6 +20,6 @@ export fn caught()->i64{trace=0;return len(receiver().concat(failingArg(),lateAr
 export fn nested()->Array<Array<i64>>{var xs:Array<Array<i64>>=[[1,2]];const result=xs.concat([[3]]);xs[0][0]=9;return result}
 class Box{number:i64=1}
 export fn identity()->Array<i64>{const box=Box();var xs=[box];const result=xs.concat(xs);box.number=7;xs[0]=Box();return [xs[0].number,result[0].number,result[1].number]}
-fn layer<T>(value:T)->T?{return value}
+fn layer<T>(value:move T)->T?{return value}
 export fn nullable()->Array<i64??>{const xs:Array<i64??>=[null,layer<i64?>(layer<i64>(7))];return xs.concat([null])}
 export fn text()->Array<string>{return ["a\0中"].concat(producer.text(),["tail"])}

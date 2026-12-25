@@ -10,10 +10,10 @@ export class Shipment {
 
     init(weights: Array<f64>, tags: Array<string>, name: string, active: Array<bool>, ids: Array<i64>) {
         this.name = name
-        this.ids = ids
-        this.tags = tags
-        this.active = active
-        this.weights = weights
+        this.ids = copy ids
+        this.tags = copy tags
+        this.active = copy active
+        this.weights = copy weights
         constructors += 1
     }
 }
@@ -21,7 +21,7 @@ export class Shipment {
 @derive(JSON)
 export class Sealed {
     const tags: Array<string>
-    private init(tags: Array<string>) { this.tags = tags }
+    private init(tags: Array<string>) { this.tags = copy tags }
 }
 
 export fn read<T: JSON.Decodable>(text: string, policy: JSON.UnknownFields = JSON.UnknownFields.Reject)

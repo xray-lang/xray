@@ -10,5 +10,5 @@ export final class Owner {
  choice()->Choice{return this.selection}
 }
 
-export final class Box<T> { private value:T init(value:T){this.value=value} get()->T{return this.value} }
-export final class Container<T> { private items:Array<T> init(items:Array<T>){this.items=items} get()->Array<T>{return this.items} }
+export final class Box<T> { private value:T init(value:move T){this.value=value} get()->T{return this.value} }
+export final class Container<T> { private items:Array<T> init(items:Array<T>){this.items=copy items} get()->Array<T>{return this.items} }

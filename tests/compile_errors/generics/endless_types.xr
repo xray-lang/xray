@@ -1,7 +1,7 @@
 class Deep<T> {
     value: T
     next: Deep<Array<T>>?
-    init(value: T) {
+    init(value: move T) {
         this.value = value
         this.next = null
     }

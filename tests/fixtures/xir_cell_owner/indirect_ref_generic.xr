@@ -1,4 +1,4 @@
-fn replace<T>(value: ref T, replacement: T) -> T { value = replacement; return value; }
+fn replace<T>(value: ref T, replacement: T) -> T { value = copy replacement; return copy value; }
 fn forward<T>(action: fn(ref T,T) -> T, value: ref T, replacement: T) -> T {
     return action(ref value,replacement);
 }

@@ -6,7 +6,7 @@ export fn jsonMerge<T: JSON.Encodable>(parts: WithRest<T>) -> JSON.Object {
     const typed = JSON.asObject(jsonValue(parts.value))
     assert(typed != null, "JSON.merge: the typed value is not an object")
     var merged = typed!
-    const rest = parts.rest
+    const rest = ref parts.rest
     for (key in rest.keys()) {
         assert(!merged.containsKey(key), "JSON.merge: rest conflicts with a declared top-level field")
         merged.set(key, rest[key])

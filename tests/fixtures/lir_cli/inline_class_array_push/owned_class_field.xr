@@ -8,8 +8,8 @@ class Entries {
     const initial: Array<Entry>
 
     init(items: Array<Entry>) {
-        this.items = items
-        this.initial = items
+        this.items = copy items
+        this.initial = copy items
     }
 }
 

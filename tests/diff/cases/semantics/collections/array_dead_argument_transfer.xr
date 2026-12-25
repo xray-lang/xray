@@ -4,14 +4,14 @@
 // writes. Each pair of prints below distinguishes the two outcomes.
 
 fn bump(a: Array<i64>) -> Array<i64> {
-    var b = a
+    var b = copy a
     b[0] = b[0] + 100
     return b
 }
 
 fn maybe(a: Array<i64>, k: i64) -> i64 {
     if (k > 2) {
-        var b = a
+        var b = copy a
         b[0] = k
         return b[0] + len(b)
     }
@@ -19,7 +19,7 @@ fn maybe(a: Array<i64>, k: i64) -> i64 {
 }
 
 fn grow(a: Array<i64>) -> Array<i64> {
-    var b = a
+    var b = copy a
     b.push(len(b))
     return b
 }
@@ -29,23 +29,23 @@ fn forward(a: Array<i64>) -> Array<i64> {
 }
 
 fn both(a: Array<i64>, b: Array<i64>) -> Array<i64> {
-    var x = a
-    var y = b
+    var x = copy a
+    var y = copy b
     x[0] = x[0] + y[0]
     y[0] = 0
     return x
 }
 
 fn countdown(a: Array<i64>, n: i64) -> Array<i64> {
-    if (n == 0) { return a }
-    var b = a
+    if (n == 0) { return copy a }
+    var b = copy a
     b.push(n)
     return countdown(b, n - 1)
 }
 
 fn pick(a: Array<i64>, flag: bool) -> Array<i64> {
     var out: Array<i64> = []
-    if (flag) { out = a } else { out.push(9) }
+    if (flag) { out = copy a } else { out.push(9) }
     out.push(1)
     return out
 }

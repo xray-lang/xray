@@ -31,7 +31,7 @@ export final class ByteEnvelope {
         this.deadline = deadline
         this.flags = flags
         this.traceId = traceId
-        this.payload = payload
+        this.payload = copy payload
     }
 }
 

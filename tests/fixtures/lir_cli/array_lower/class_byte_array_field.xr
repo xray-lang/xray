@@ -15,7 +15,7 @@ final class ByteCollector {
 
     bytes() -> Array<u8> { return this.buffer }
 
-    replace(data: Array<u8>) { this.buffer = data }
+    replace(data: Array<u8>) { this.buffer = copy data }
 }
 
 fn example() {

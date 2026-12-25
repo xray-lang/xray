@@ -1,4 +1,4 @@
-fn layer<T>(value: T) -> T? { return value }
+fn layer<T>(value: move T) -> T? { return value }
 fn none<T>() -> T? { return null }
 // Tags, exact context and lazy traces are independent golden facts.
 var trace = 0

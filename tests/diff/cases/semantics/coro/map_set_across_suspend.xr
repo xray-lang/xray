@@ -12,8 +12,8 @@ class Item {
 }
 
 fn grow(start: Map<i64, Point>, words: Set<string>) -> i64 {
-    var points = start
-    var seen = words
+    var points = copy start
+    var seen = copy words
     for (i in 0..3) {
         points[i] = Point{ x: i * 10, name: "p${i}" }
         time.sleep(1)
@@ -41,7 +41,7 @@ fn lend(rows: ref Map<string, Array<Item>>, key: string) {
 }
 
 fn hold(rows: Map<i64, Point>, marks: Set<f64>) -> i64 {
-    var kept = rows
+    var kept = copy rows
     kept[2] = Point{ x: 2, name: "two" }
     time.sleep(100000)
     return len(kept) + len(marks)

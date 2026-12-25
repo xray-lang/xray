@@ -1,7 +1,7 @@
 final class Snapshot<T: Sendable> implements Sendable {
     private const _value: T
 
-    init(value: T) { this._value = value }
+    init(value: move T) { this._value = value }
     get() -> T { return this._value }
 }
 

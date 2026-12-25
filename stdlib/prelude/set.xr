@@ -8,7 +8,7 @@ export fn forEach<T: Hashable>(xs: Set<T>, callback: fn(value: T)) -> () {
 
 // @member union
 export fn unite<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
-    var out = xs
+    var out = copy xs
     for (value in other) { out.add(value) }
     return out
 }

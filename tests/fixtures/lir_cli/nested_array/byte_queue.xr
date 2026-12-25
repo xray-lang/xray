@@ -4,7 +4,7 @@ struct Peer {
 }
 
 fn enqueue(peer: Peer, wire: Array<u8>) -> Peer {
-    var changed = peer
+    var changed = copy peer
     var pending = changed.outbound
     pending.push(wire)
     changed.outbound = pending

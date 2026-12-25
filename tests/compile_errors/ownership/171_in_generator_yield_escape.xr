@@ -1,5 +1,5 @@
 fn leak(data: Array<i64>) -> Iterator<Array<i64>> {
-    yield data
+    yield copy data
 }
 
 var values: Array<i64> = [1, 2]

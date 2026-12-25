@@ -14,7 +14,7 @@ fn decodeText(body: Array<u8>) throws(JSON.ParseError) -> string {
 
 class Document {
     body: Array<u8>
-    init(body: Array<u8>) { this.body = body }
+    init(body: Array<u8>) { this.body = copy body }
 
     read<T: JSON.Decodable>() throws(JSON.ParseError) -> JSON.WithRest<T> {
         const text = decodeText(this.body)

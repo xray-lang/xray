@@ -1,12 +1,12 @@
 class Box<T> {
  value:T
- init(value:T){this.value=value}
+ init(value:move T){this.value=value}
  toString()->string where T:Stringable{return "Box("+this.value.toString()+")"}
 }
 class Pair<A,B> {
  first:A
  second:B
- init(a:A,b:B){this.first=a;this.second=b}
+ init(a:move A,b:move B){this.first=a;this.second=b}
  toString()->string where A:Stringable,B:Stringable{return "("+this.first.toString()+", "+this.second.toString()+")"}
 }
 fn text<T:Stringable>(value:T)->string{return value.toString()}

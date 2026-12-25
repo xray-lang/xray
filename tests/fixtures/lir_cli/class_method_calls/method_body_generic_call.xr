@@ -1,6 +1,6 @@
 class Box<T> {
 value: T
-init(value: T) { this.value = value }
+init(value: move T) { this.value = value }
 get() -> T { return this.value }
 }
 class Holder {

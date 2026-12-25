@@ -40,7 +40,7 @@ for (var i = 0; i < len(envelope); i++) { envelope[i] = i as u8 }
 fn message(topic: string, bytes: Array<u8>) -> ClusterTransportFrame {
     var origin = Array<u8>(16)
     for (var i = 0; i < len(origin); i++) { origin[i] = (200 + i) as u8 }
-    return ClusterTransportFrame{ hopLimit: 3, origin: origin, sequence: 258, topic: topic, envelope: bytes }
+    return ClusterTransportFrame{ hopLimit: 3, origin: origin, sequence: 258, topic: topic, envelope: copy bytes }
 }
 var transportWire = cluster.encodeTransportFrame(message("bench.payload", envelope))
 try! expectEqual(len(transportWire!), 108)

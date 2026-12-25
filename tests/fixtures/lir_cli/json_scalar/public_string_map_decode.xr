@@ -42,20 +42,20 @@ fn verifyGet(root: JSON.Object) {
     print(first.get("a")!)
     print(JSON.get<Map<string, string>>(root, ["bad"]) == null)
     print(JSON.get<Map<string, string>>(root, ["missing"]) == null)
-    const full: JSON.Object = {"owner": "kept", "words": root["words"], "code": 7}
+    const full: JSON.Object = {"owner": "kept", "words": copy root["words"], "code": 7}
     const report = JSON.decodeObject<Report>(full)!
     print(report.owner)
     print(report.words.get("")!)
     print(report.code)
-    const failed: JSON.Object = {"owner": "earlier", "words": root["bad"], "code": 5}
+    const failed: JSON.Object = {"owner": "earlier", "words": copy root["bad"], "code": 5}
     print(JSON.decodeObject<Report>(failed) == null)
 }
 
 fn verifyOptional(root: JSON.Object) {
-    const present: JSON.Object = {"words": root["words"], "score": 8}
+    const present: JSON.Object = {"words": copy root["words"], "score": 8}
     const absent: JSON.Object = {"score": 9}
     const noValue: JSON.Object = {"words": null, "score": 10}
-    const mismatch: JSON.Object = {"words": root["bad"], "score": 11}
+    const mismatch: JSON.Object = {"words": copy root["bad"], "score": 11}
     const found = JSON.decodeObject<Config>(present)!
     print(found.words!.get("雪")!)
     print(found.score)

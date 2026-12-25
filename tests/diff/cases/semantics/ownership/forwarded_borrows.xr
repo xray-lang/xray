@@ -44,7 +44,7 @@ fn describeFar(items: Array<string>, title: string) -> string { return describe(
 
 // The callee takes over a copy, so the borrowed Array keeps its elements.
 fn grown(items: Array<string>, extra: string) -> Array<string> {
-    var out = items
+    var out = copy items
     out.push(extra)
     return out
 }

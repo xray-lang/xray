@@ -61,7 +61,7 @@ class Summer implements Summing {
 // preserve the method's own parameter U and its bound.
 class Box<T> {
     value: T
-    init(v: T) { this.value = v }
+    init(v: move T) { this.value = v }
 
     get() -> T { return this.value }
 

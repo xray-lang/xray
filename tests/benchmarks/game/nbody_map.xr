@@ -32,7 +32,7 @@ fn offsetMomentum(bodies: ref Array<Map<string, f64>>) {
     var pz = 0.0
     var i = 0
     while (i < len(bodies)) {
-        var b = bodies[i]
+        const b = ref bodies[i]
         px = px + b["vx"] * b["mass"]
         py = py + b["vy"] * b["mass"]
         pz = pz + b["vz"] * b["mass"]
@@ -48,11 +48,11 @@ fn energy(bodies: Array<Map<string, f64>>) -> f64 {
     var nbodies = len(bodies)
     var i = 0
     while (i < nbodies) {
-        var bi = bodies[i]
+        const bi = ref bodies[i]
         e = e + 0.5 * bi["mass"] * (bi["vx"] * bi["vx"] + bi["vy"] * bi["vy"] + bi["vz"] * bi["vz"])
         var j = i + 1
         while (j < nbodies) {
-            var bj = bodies[j]
+            const bj = ref bodies[j]
             var dx = bi["x"] - bj["x"]
             var dy = bi["y"] - bj["y"]
             var dz = bi["z"] - bj["z"]
@@ -69,10 +69,10 @@ fn advance(bodies: ref Array<Map<string, f64>>, dt: f64) {
     var nbodies = len(bodies)
     var i = 0
     while (i < nbodies) {
-        var bi = bodies[i]
+        var bi = copy bodies[i]
         var j = i + 1
         while (j < nbodies) {
-            var bj = bodies[j]
+            var bj = copy bodies[j]
             var dx = bi["x"] - bj["x"]
             var dy = bi["y"] - bj["y"]
             var dz = bi["z"] - bj["z"]
@@ -93,11 +93,10 @@ fn advance(bodies: ref Array<Map<string, f64>>, dt: f64) {
     }
     i = 0
     while (i < nbodies) {
-        var b = bodies[i]
+        var b = ref bodies[i]
         b["x"] = b["x"] + dt * b["vx"]
         b["y"] = b["y"] + dt * b["vy"]
         b["z"] = b["z"] + dt * b["vz"]
-        bodies[i] = b
         i = i + 1
     }
 }

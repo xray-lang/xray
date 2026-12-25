@@ -4,9 +4,8 @@
 const RUN = 16
 
 // Sorts every run of `RUN` elements by insertion.
-fn sortRuns<T>(xs: Array<T>, compareFn: fn(a: T, b: T) -> i64) -> Array<T> {
-    const count = len(xs)
-    var runs = xs
+fn sortRuns<T>(runs: move Array<T>, compareFn: fn(a: T, b: T) -> i64) -> Array<T> {
+    const count = len(runs)
     var start = 0
     while (start < count) {
         const end = start + RUN < count ? start + RUN : count
@@ -25,7 +24,8 @@ fn sortRuns<T>(xs: Array<T>, compareFn: fn(a: T, b: T) -> i64) -> Array<T> {
 }
 
 // Merges the sorted runs of `width` elements in pairs into `space`, which is as
-// long as `runs`. An element of the left run goes first when both are equal.
+// long as `runs`. An element of the left run goes first when both are equal. The
+// elements move, because `runs` is the space for the next width.
 fn mergeRuns<T>(runs: Array<T>, space: move Array<T>, width: i64, compareFn: fn(a: T, b: T) -> i64) -> Array<T> {
     const count = len(runs)
     var out = space
@@ -37,10 +37,10 @@ fn mergeRuns<T>(runs: Array<T>, space: move Array<T>, width: i64, compareFn: fn(
         var right = middle
         for (at in start..end) {
             if (left < middle && (right >= end || compareFn(runs[left], runs[right]) <= 0)) {
-                out[at] = runs[left]
+                out[at] = move runs[left]
                 left += 1
             } else {
-                out[at] = runs[right]
+                out[at] = move runs[right]
                 right += 1
             }
         }
@@ -53,7 +53,7 @@ fn mergeRuns<T>(runs: Array<T>, space: move Array<T>, width: i64, compareFn: fn(
 // comparison that waits and is cancelled leaves it as it was.
 export fn sort<T>(xs: ref Array<T>, compareFn: fn(a: T, b: T) -> i64) -> Array<T> {
     const count = len(xs)
-    var runs = sortRuns(xs, compareFn)
+    var runs = sortRuns(move xs, compareFn)
     if (count > RUN) {
         var space = runs
         var width = RUN
@@ -116,9 +116,8 @@ nosuspend fn f32Before(a: f32, b: f32) -> bool { return a < b || (a == a && b !=
 @by_type(before, f64)
 nosuspend fn f64Before(a: f64, b: f64) -> bool { return a < b || (a == a && b != b) }
 
-nosuspend fn sortRunsInOrder<T>(xs: Array<T>) -> Array<T> {
-    const count = len(xs)
-    var runs = xs
+nosuspend fn sortRunsInOrder<T>(runs: move Array<T>) -> Array<T> {
+    const count = len(runs)
     var start = 0
     while (start < count) {
         const end = start + RUN < count ? start + RUN : count
@@ -147,10 +146,10 @@ nosuspend fn mergeInOrder<T>(runs: Array<T>, space: move Array<T>, width: i64) -
         var right = middle
         for (at in start..end) {
             if (left < middle && (right >= end || !before(runs[right], runs[left]))) {
-                out[at] = runs[left]
+                out[at] = move runs[left]
                 left += 1
             } else {
-                out[at] = runs[right]
+                out[at] = move runs[right]
                 right += 1
             }
         }
@@ -164,7 +163,7 @@ nosuspend fn mergeInOrder<T>(runs: Array<T>, space: move Array<T>, width: i64) -
 // @brief sort
 export fn sortInOrder<T>(xs: ref Array<T>) -> Array<T> {
     const count = len(xs)
-    var runs = sortRunsInOrder(xs)
+    var runs = sortRunsInOrder(move xs)
     if (count > RUN) {
         var space = runs
         var width = RUN

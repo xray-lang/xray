@@ -5,8 +5,8 @@ class Switches {
 
     init(first: Map<string, bool>, second: Map<string, bool>?) {
         print("constructor")
-        this.first = first
-        this.second = second
+        this.first = copy first
+        this.second = copy second
     }
 }
 

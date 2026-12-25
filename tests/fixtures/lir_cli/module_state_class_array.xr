@@ -4,7 +4,7 @@ class Holder {
 
     init(items: Array<i64>) {
         this.marker = 37
-        this.items = items
+        this.items = copy items
     }
 }
 

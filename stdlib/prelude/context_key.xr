@@ -3,7 +3,7 @@
 export final class ContextKey<T: Sendable> implements Sendable {
     private const _default: T
 
-    init(value: T) { this._default = value }
+    init(value: move T) { this._default = value }
     get() -> T {
         const bound: ContextKey<T> = __taskLocalCurrent(this)
         return bound._default

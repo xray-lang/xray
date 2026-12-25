@@ -1,7 +1,7 @@
 fn touch() {
 }
 
-fn lookup<K: Hashable, V>(items: Map<K, V>, key: K, fallback: V) -> V {
+fn lookup<K: Hashable, V>(items: Map<K, V>, key: K, fallback: move V) -> V {
     touch()
     touch()
     touch()
@@ -66,7 +66,7 @@ fn lookup<K: Hashable, V>(items: Map<K, V>, key: K, fallback: V) -> V {
     touch()
     touch()
     touch()
-    return items.get(key) ?? fallback
+    return copy items.get(key) ?? fallback
 }
 
 fn has<K: Hashable>(items: Set<K>, key: K) -> bool {

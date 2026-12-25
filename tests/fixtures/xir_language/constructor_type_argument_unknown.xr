@@ -1,6 +1,6 @@
 class Box<T> { value: T
-    init(value: T) { this.value = value } }
+    init(value: move T) { this.value = value } }
 class Pair<A, B> { left: A
-    init(left: A) { this.left = left } }
+    init(left: move A) { this.left = left } }
 const p = Pair(3)
 print(p.left)

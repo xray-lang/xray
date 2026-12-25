@@ -10,5 +10,5 @@ export enum Reading implements Measure {
 export enum ReadingBox<T:Measure> implements Measure {
     Value { value:T, label:string }, Empty
     measure()->i64 { return match(this) { ReadingBox.Value {value}=>value.measure(), ReadingBox.Empty=>0, } }
-    static fromValue(value:T)->ReadingBox<T> { return ReadingBox<T>.Value {value:value,label:"generic"+"-owned"} }
+    static fromValue(value:move T)->ReadingBox<T> { return ReadingBox<T>.Value {value:value,label:"generic"+"-owned"} }
 }

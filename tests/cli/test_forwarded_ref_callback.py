@@ -14,7 +14,7 @@ def main(binary, fixture):
         executable = directory / ("main.exe" if os.name == "nt" else "main")
         shutil.copyfile(fixture, directory / fixture.name)
         source.write_text('''import { run } from "./ref_closure_generic_context"
-fn apply<T>(f:fn(ref T)->i64, x:ref T, seed:T)->i64 {
+fn apply<T>(f:fn(ref T)->i64, x:ref T, seed:move T)->i64 {
     x = seed
     return f(ref x)
 }

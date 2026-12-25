@@ -38,12 +38,12 @@ class Box {
     step: Step
     last: Step?
     init(step: Step) {
-        this.step = step
+        this.step = copy step
         this.last = null
     }
     next(step: Step) {
         this.last = this.step
-        this.step = step
+        this.step = copy step
     }
 }
 

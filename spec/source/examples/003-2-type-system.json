@@ -121,7 +121,7 @@
   },
   "types-tuple": {
     "fence": "xray @id=types-tuple",
-    "code": "// 字面量\nvar t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)\nvar h = (10, \"hi\", true)          // 异构元组\nvar single = (99,)                // 单元素元组：注意尾逗号\n\n// 类型注解\nvar p: (i64, string) = (7, \"ok\")\n\n// 字段下标从 0 开始，可以是编译期整数表达式\nvar first = t[0]                   // 1\nconst FIRST = 0\nvar mid   = t[FIRST + 1]                   // 2\nvar nest  = ((1, 2), (3, 4))\nvar a     = nest[0][0]              // 1\nvar b     = nest[1][1]              // 4\n\n// 函数返回与解构\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)        // tuple destructure\n\n// 泛型\nfn pair<A, B>(a: A, b: B) -> (A, B) { return (a, b) }\nvar p2 = pair(1, \"x\")             // (i64, string)",
+    "code": "// 字面量\nvar t = (1, 2, 3)                 // 类型推断为 (i64, i64, i64)\nvar h = (10, \"hi\", true)          // 异构元组\nvar single = (99,)                // 单元素元组：注意尾逗号\n\n// 类型注解\nvar p: (i64, string) = (7, \"ok\")\n\n// 字段下标从 0 开始，可以是编译期整数表达式\nvar first = t[0]                   // 1\nconst FIRST = 0\nvar mid   = t[FIRST + 1]                   // 2\nvar nest  = ((1, 2), (3, 4))\nvar a     = nest[0][0]              // 1\nvar b     = nest[1][1]              // 4\n\n// 函数返回与解构\nfn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }\nvar (q, r) = divmod(17, 5)        // tuple destructure\n\n// 泛型\nfn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }\nvar p2 = pair(1, \"x\")             // (i64, string)",
     "trivia": {
       "en": {
         "0": "// Literals\n",
@@ -261,6 +261,28 @@
     "trivia": {
       "en": {
         "33": "                 // evaluate arguments before exclusive receiver access\n"
+      }
+    }
+  },
+  "types-lent-container": {
+    "fence": "xray @id=types-lent-container @error=E0383",
+    "code": "fn sorted(xs: Array<i64>) -> Array<i64> {\n    var result = xs             // error: xs 是借来的，写 copy xs\n    result.sort()\n    return result\n}\n\nprint(sorted([2, 1]))",
+    "trivia": {
+      "en": {
+        "20": "             // error: xs is borrowed; write copy xs\n    "
+      }
+    }
+  },
+  "types-lent-container-kept": {
+    "fence": "xray @id=types-lent-container-kept @run",
+    "code": "class Store {\n    items: Array<i64>\n    init(items: move Array<i64>) { this.items = items }   // 接过调用方的数组\n}\n\nfn sorted(xs: Array<i64>) -> Array<i64> {\n    var result = copy xs        // 自己的一份\n    result.sort()\n    return result\n}\n\nfn total(rows: Array<Array<i64>>) -> i64 {\n    var sum = 0\n    for (row in rows) {\n        const cells = ref row   // 就地使用，不复制\n        for (cell in cells) { sum += cell }\n    }\n    return sum\n}\n\nfn main() {\n    const xs = [2, 1]\n    const same = xs             // xs 归本函数，不用写\n    print(sorted(xs), same, total([xs, [3]]), Store(copy xs).items)\n}\n\nmain()",
+    "output": "[1, 2] [2, 1] 6 [2, 1]\n",
+    "trivia": {
+      "en": {
+        "26": "   // takes the caller's array over\n",
+        "48": "        // a value of its own\n    ",
+        "87": "   // used in place, not copied\n        ",
+        "119": "             // main owns xs, so no word is needed\n    "
       }
     }
   },

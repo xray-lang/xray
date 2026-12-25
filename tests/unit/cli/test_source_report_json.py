@@ -343,7 +343,7 @@ def nominal_method_cases(args, output, environment):
     child = subprocess.run([str(native)], env=environment, capture_output=True, timeout=90)
     assert child.returncode == 0 and child.stdout == b'9\n' and not child.stderr
     (output/'nominal-methods-native.stdout').write_bytes(child.stdout)
-    guards = [('field-method', 'struct S{pick:i64\npick()->i64{return 1}}\nprint(0)\n', 'field and method names must be distinct'), ('enum-variant', 'enum E{A\nA()->i64{return 1}}\nprint(0)\n', 'enum method conflicts with variant'), ('enum-builtin', 'enum E{A\nname()->i64{return 1}}\nprint(0)\n', 'method conflicts with enum builtin member'), ('enum-static-builtin', 'enum E{A\nstatic variants()->i64{return 1}}\nprint(0)\n', 'method conflicts with enum builtin member'), ('constructor', 'class C{init(){}\ninit(){}}\nprint(0)\n', 'a class has at most one constructor'), ('generic', 'class C{pick<T,T>(value:T)->T{return value}}\nprint(0)\n', "duplicate type parameter name 'T'"), ('error', 'enum F{Bad}\nclass C{pick()->i64{throw F.Bad}}\nprint(0)\n', 'E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `F`)')]
+    guards = [('field-method', 'struct S{pick:i64\npick()->i64{return 1}}\nprint(0)\n', 'field and method names must be distinct'), ('enum-variant', 'enum E{A\nA()->i64{return 1}}\nprint(0)\n', 'enum method conflicts with variant'), ('enum-builtin', 'enum E{A\nname()->i64{return 1}}\nprint(0)\n', 'method conflicts with enum builtin member'), ('enum-static-builtin', 'enum E{A\nstatic variants()->i64{return 1}}\nprint(0)\n', 'method conflicts with enum builtin member'), ('constructor', 'class C{init(){}\ninit(){}}\nprint(0)\n', 'a class has at most one constructor'), ('generic', 'class C{pick<T,T>(value:move T)->T{return value}}\nprint(0)\n', "duplicate type parameter name 'T'"), ('error', 'enum F{Bad}\nclass C{pick()->i64{throw F.Bad}}\nprint(0)\n', 'E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `F`)')]
     for name, guard, reason in guards:
         path = output/("nominal-guard-"+name+".xr")
         path.write_text(guard, encoding="utf-8", newline="\n")
@@ -417,7 +417,7 @@ def closure_parameter_cases(args, output, environment):
     positives = {
         'module-expression': 'print(((value:i64)=>value+1)(8))\n',
         'nested-shadow': 'fn outer(value:i64)->i64{const a=(value:i64)=>{const b=(value:i64)=>value;return b(value)};const b=(value:i64)=>value;return a(value)+b(value)-value}\nprint(outer(9))\n',
-        'generic-context': 'fn apply<T>(seed:T)->T{const f:fn(T)->T=fn(value){return value};return f(seed)}\nprint(apply<i64>(9))\n',
+        'generic-context': 'fn apply<T>(seed:T)->T{const f:fn(T)->T=fn(value){return copy value};return f(seed)}\nprint(apply<i64>(9))\n',
         'contextual-ref': 'fn outer()->i64{var value=4;const f:fn(ref i64)->i64=fn(value)->i64{value+=1;return value};return f(ref value)+value-1}\nprint(outer())\n'}
     positives.update({'const-shadow': 'fn outer()->i64{const value=2;const captured=3;const f=fn(value:i64)->i64{return value+captured};return f(value+4)}\nprint(outer())\n', 'cell-shadow': 'fn outer()->i64{var value=100;var captured=2;const f=fn(value:i64)->i64{captured+=1;return value+captured};const result=f(6);return result+value-100}\nprint(outer())\n', 'self-positive': 'fn outer()->i64{fn local(value:i64)->i64{if(value==0){return 0};return local(value-1)+1};return local(9)}\nprint(outer())\n', 'captured-this': 'class Box{value:i64;init(value:i64){this.value=value};read()->i64{const f=fn(value:i64)->i64{return this.value+value};return f(4)}}\nprint(Box(5).read())\n'})
     for name, program in positives.items():
@@ -426,7 +426,7 @@ def closure_parameter_cases(args, output, environment):
         child = invoke('positive-'+name, ['run', path])
         assert child.returncode == 0 and child.stdout == b'9\n' and not child.stderr
     guards = {
-        'own-generic': ('const f=fn<T>(value:T)->T{return value}\n', 'generic anonymous function syntax is not yet supported by the compiler'),
+        'own-generic': ('const f=fn<T>(value:move T)->T{return value}\n', 'generic anonymous function syntax is not yet supported by the compiler'),
         'const-capture': ('fn outer(){const value=1;const f=fn(){value=2}}\n', 'E0353: only a `var` can be assigned to'),
         'local-name': ('fn outer(){fn local(){};fn local(){}}\n', 'E0302: this name is declared twice'),
         'declared-error': ('enum Fault{Bad}\nfn fail() throws(Fault)->i64{throw Fault.Bad}\nconst f:fn() throws(Fault)->i64=fn() throws(Never)->i64{return fail()}\n', 'E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Fault`)'),

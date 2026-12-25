@@ -1,6 +1,6 @@
 // An operand made of literals takes the type of the other operand, whatever
 // the form of that operand and the type expected outside: all of this is i32.
-fn id<T>(x: T) -> T { return x }
+fn id<T>(x: move T) -> T { return x }
 fn f(a: i32, w: i64, yes: bool, n: i32?) {
     const r: i64 = -a * (1 + 2)
     const s: i64 = (1 + 2) * -a

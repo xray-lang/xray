@@ -3,7 +3,7 @@
 CASES = [
  ('context',
   'fn combine<T>(seed:Array<T>,left:Array<T>,right:Array<T>)->Array<T>{'
-  'return seed.concat(...(),...(left,right),...())}\n'
+  'return seed.concat(...(),...(copy left,copy right),...())}\n'
   'export fn inspect()->bool{const seed:Array<i8>=[1];'
   'const result=combine<i8>(seed,[2],[3]);const empty:Array<i8>=[];'
   'const contextual=empty.concat(...([],[4]),...());'
@@ -13,7 +13,7 @@ CASES = [
   'len(nested)==3 && nested[1]==5 && nested[2]==6}\n',
   'import {inspect} from "./context-values"\nprint(comptime inspect())\n',b'true\n'),
  ('tuple-result',
-  'fn pair<T>(left:Array<T>,right:Array<T>)->(Array<T>,Array<T>){return (left,right)}\n'
+  'fn pair<T>(left:Array<T>,right:Array<T>)->(Array<T>,Array<T>){return (copy left,copy right)}\n'
   'export fn inspectPair()->bool{const seed:Array<i8>=[1];'
   'const result=seed.concat(...pair<i8>([2],[3]),[4],...pair<i8>([],[5]));'
   'return len(result)==5 && result[0]==1 && result[1]==2 && result[2]==3 && '

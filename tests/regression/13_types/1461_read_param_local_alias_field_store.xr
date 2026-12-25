@@ -7,7 +7,7 @@ class Holder {
 }
 
 fn stash(data: Array<i64>, holder: ref Holder) {
-    var alias = data
+    var alias = copy data
     holder.items = alias
 }
 

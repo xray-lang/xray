@@ -1,0 +1,40 @@
+// What a function borrows it does not give away, whatever path leads to it.
+enum Shape { Line { points: Array<i64> }, Dot }
+struct Pair { left: Array<i64>
+    right: Array<i64> }
+
+fn same(data: Array<i64>) -> Array<i64> { return data }
+fn left(pair: Pair) -> Array<i64> { return pair.left }
+fn first(rows: Array<Array<i64>>) -> Array<i64> { return rows[0] }
+fn named(rows: Map<string, Array<i64>>) -> Array<i64>? { return rows.get("a") }
+fn given(data: Array<i64>?) -> Array<i64> { return data! }
+fn either(data: Array<i64>?) -> Array<i64> { return data ?? [] }
+fn chosen(data: Array<i64>, own: bool) -> Array<i64> { return own ? [1] : data }
+fn points(shape: Shape) -> Array<i64> {
+    match (shape) {
+        Shape.Line { points } => { return points },
+        _ => { return [] },
+    }
+}
+fn longest(rows: Array<Array<i64>>) -> Array<i64> {
+    for (row in rows) {
+        if (len(row) > 2) { return row }
+    }
+    return []
+}
+fn rest(rows: Array<Array<i64>>) -> Array<Array<i64>> {
+    match (rows) {
+        [_, ..others] => { return others },
+        _ => { return [] },
+    }
+}
+fn seen(rows: Array<Array<i64>>) -> Array<i64> {
+    const view: Slice<Array<i64>> = rows[:]
+    return view[0]
+}
+fn held(place: ref Array<i64>) -> Array<i64> {
+    const name = ref place
+    return name
+}
+fn unknown<T>(value: T) -> T { return value }
+print(same([1]))

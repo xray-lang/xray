@@ -381,7 +381,7 @@ static char *source_transport_text(size_t *length) {
         "export fn withCall(x:i64=defaultValue())->i64{return x}\n"
         "export fn withLiterals(flag:bool=true,text:string=\"owned\",value:i64=1+2)->i64{return value}\n"
         "export fn withUnknown(f:escaping fn()->i64=fn()->i64{return 7})->fn()->i64{return f}\n"
-        "var seed:i64=41\nfn identity<T>(value:T)->T{return value}\n"
+        "var seed:i64=41\nfn identity<T>(value:move T)->T{return value}\n"
         "export fn makeGeneric()->fn()->i64{return fn()->i64{return identity<i64>(41)}}\n"
         "export fn makeCell(base:i64)->fn()->i64{var captured=base;return fn()->i64{return captured}}\n"
         "export fn makeSlot()->fn()->i64{return fn()->i64{return seed}}\n"

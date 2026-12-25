@@ -212,7 +212,7 @@ static void json_owned_capture_lifetime(const char *stdlib) {
 static XrRbcProgram *json_value_program(const char *stdlib, uint32_t receivers[2]) {
     SourceFixture source = source_fixture_stdlib(
         "fn acceptTaken(initial: JSON.Value, replacement: i64) -> i64 {\n"
-        "    var edit = initial\n"
+        "    var edit = copy initial\n"
         "    try! JSON.set(edit, [\"items\", 0, \"n\"], replacement)\n"
         "    const label = try! JSON.require<string>(initial, [\"items\", 0, \"label\"])\n"
         "    if (label != \"persistent literal\") { return -1 }\n"
@@ -362,7 +362,7 @@ static void emit_native_json_results(const char *stdlib, const char *success, co
         "    return try! JSON.parseValue(\"{\")\n"
         "}\n"
         "fn consumeValue(initial: JSON.Value) -> i64 {\n"
-        "    var changed = initial\n"
+        "    var changed = copy initial\n"
         "    try! JSON.set(changed, [\"items\", 0, \"n\"], 19)\n"
         "    const label = try! JSON.require<string>(initial, [\"items\", 0, \"label\"])\n"
         "    if (label != \"persistent literal\") { return -1 }\n"
@@ -829,7 +829,7 @@ static void owner_call_kinds(void) {
 static void owner_transfers(void) {
     XrRbcProgram *program = callable(
         "fn touch(a:Array<i64>,i:i64)->Array<i64> {\n"
-        "    var b=a\n"
+        "    var b=copy a\n"
         "    b[i]=b[i]+1+total(b,\"\")-total(b,\"\")\n"
         "    return b\n"
         "}\n"
@@ -994,7 +994,7 @@ static void held_view_parallel_copy(void) {
 static void landing_formals(void) {
     XrRbcProgram *program = callable(
         "fn bump(a:Array<i64>,i:i64)->Array<i64> {\n"
-        "    var b=a\n"
+        "    var b=copy a\n"
         "    b[i]=b[i]+1\n"
         "    b.push(i)\n"
         "    return b\n"
@@ -1075,7 +1075,7 @@ static void landing_formals(void) {
      * still shares copies before it changes. */
     program = callable(
         "fn put(m:Map<string,i64>,n:i64)->Map<string,i64> {\n"
-        "    var t=m\n"
+        "    var t=copy m\n"
         "    if (n>5) { t.delete(\"b\")\n        return t }\n"
         "    t.set(\"a\",n)\n"
         "    t.set(\"b\",n*2)\n"
@@ -1401,7 +1401,7 @@ static void dispatch_replicas(void) {
      * a copy. */
     program = callable_inlined(
         "fn mark(flags:Array<i64>,p:i64,n:i64)->Array<i64> {\n"
-        "    var f=flags\n"
+        "    var f=copy flags\n"
         "    var m=p*p\n"
         "    while (m<=n) {\n"
         "        f[m]=0\n"
@@ -1443,18 +1443,18 @@ static void dispatch_replicas(void) {
 static void owner_call_reuse(void) {
     XrRbcProgram *program = callable(
         "fn deep(a:Array<i64>,d:i64)->Array<i64> {\n"
-        "    var b=a\n"
+        "    var b=copy a\n"
         "    if (d>0) { b=deep(b,d-1) }\n"
         "    b[d%len(b)]=b[d%len(b)]+d\n"
         "    return b\n"
         "}\n"
         "fn wide(a:Array<i64>,p1:i64,p2:i64,p3:i64,p4:i64,p5:i64,p6:i64,p7:i64,p8:i64,p9:i64)->Array<i64> {\n"
-        "    var b=a\n"
+        "    var b=copy a\n"
         "    b[0]=b[0]+p1+p2+p3+p4+p5+p6+p7+p8+p9\n"
         "    return b\n"
         "}\n"
         "fn named(a:Array<i64>,n:i64)->Array<i64> {\n"
-        "    var b=a\n"
+        "    var b=copy a\n"
         "    const s=\"k\"+\"v\"\n"
         "    b[1]=b[1]+len(s)*n\n"
         "    return b\n"

@@ -63,7 +63,7 @@ fn opened(tree: Tree?, ok: bool) throws(Fault) -> i64 {
     return tree?.me().open(ok) ?? -1
 }
 
-fn element<T>(items: Array<T>?, index: i64) -> T? { return items?[index] }
+fn element<T>(items: Array<T>?, index: i64) -> T? { return copy items?[index] }
 
 fn elements() {
     var items: Array<i64>? = [1, 2, 3]

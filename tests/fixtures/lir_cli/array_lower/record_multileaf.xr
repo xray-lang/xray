@@ -6,7 +6,7 @@ struct Row {
     left: string
     child: Child
 }
-fn snapshot<T>(value:T)->T { return value }
+fn snapshot<T>(value:move T)->T { return value }
 var current=Row{left:"first",child:Child{right:"second",score:41}}
 const before=snapshot(current)
 current=Row{left:"replacement",child:Child{right:"next",score:99}}

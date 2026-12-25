@@ -13,7 +13,7 @@ class Batch<S> {
     private _states: Array<S>
 
     init(states: Array<S>) {
-        this._states = states
+        this._states = copy states
     }
 
     forEach(body: nosuspend fn(S, i64)) {

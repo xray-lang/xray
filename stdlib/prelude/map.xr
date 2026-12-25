@@ -6,7 +6,7 @@ export fn forEach<K: Hashable, V>(xs: Map<K, V>, callback: fn(key: K, value: V))
 
 export fn entries<K: Hashable, V>(xs: Map<K, V>) -> Array<(K, V)> {
     var out = Array<(K, V)>.withCapacity(len(xs))
-    for (key, value in xs) { out.push((key, value)) }
+    for (key, value in xs) { out.push((copy key, copy value)) }
     return out
 }
 

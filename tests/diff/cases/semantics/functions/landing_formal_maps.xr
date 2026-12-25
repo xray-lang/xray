@@ -5,7 +5,7 @@
 // returns that copy. Each function is large enough to stay a real call.
 
 fn tally(m: Map<string, i64>, key: string, n: i64) -> Map<string, i64> {
-    var t = m
+    var t = copy m
     var k = n
     if (k == 100) {
         k = 0
@@ -57,7 +57,7 @@ fn tally(m: Map<string, i64>, key: string, n: i64) -> Map<string, i64> {
 }
 
 fn before(m: Map<string, i64>, n: i64) -> Map<string, i64> {
-    var t = m
+    var t = copy m
     var k = n
     if (k == 100) {
         k = 0

@@ -172,7 +172,7 @@ def main() -> None:
         "reject_view_map_capture_phi": b":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
         "reject_view_map_capture_multiple": b":5:11: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
         "reject_view_map_capture_type": b":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
-        "reject_view_map_capture_escape": b"E0383: borrowed closure capture cannot escape through a return",
+        "reject_view_map_capture_escape": b"E0383: this function value uses a value that is only borrowed here, so it cannot escape through a return",
         "reject_view_map_capture_owner": b":6:5: error: E0382: this use conflicts with a view, a reference or a capture that is still in use",
         # These are capability boundaries, not proof of captured local Array
         # write conflict checking. Their original inputs remain unchanged.

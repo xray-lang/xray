@@ -458,7 +458,7 @@ class _FormField {
     init(
         kind: string,
         name: string,
-        value: Array<u8>,
+        value: move Array<u8>,
         filename: string,
         contentType: string
     ) {
@@ -634,7 +634,7 @@ export class RouteMatch<T> {
     value: T
     params: Map<string, string>
 
-    init(value: T, params: Map<string, string>) {
+    init(value: move T, params: move Map<string, string>) {
         this.value = value
         this.params = params
     }
@@ -654,7 +654,7 @@ export class Router<T> {
         this.values = []
     }
 
-    add(method: string, path: string, value: T) -> bool {
+    add(method: string, path: string, value: move T) -> bool {
         var m = _routeMethodKey(method)
         if (len(m) == 0 || !_routePatternValid(path)) { return false }
         for (var i = 0; i < len(this.methods); i++) {
@@ -1023,7 +1023,7 @@ fn _serverListenSocket(port: i64) -> NetListener? {
     }
 }
 
-fn _serverListen(routes: Array<_ServerRouteEntry>, port: i64, running: Atomic<bool>) -> bool {
+fn _serverListen(routes: move Array<_ServerRouteEntry>, port: i64, running: Atomic<bool>) -> bool {
     if (!running.load()) { return false }
     var listener = _serverListenSocket(port)
     if (listener == null) { return false }
@@ -1112,7 +1112,7 @@ export class MultipartBody {
     body: Array<u8>
     contentType: string
 
-    init(body: Array<u8>, contentType: string) {
+    init(body: move Array<u8>, contentType: string) {
         this.body = body
         this.contentType = contentType
     }
@@ -1643,9 +1643,9 @@ export class HttpRequest {
         path: string,
         query: QueryParams,
         headers: Headers,
-        body: Array<u8>,
+        body: move Array<u8>,
         contentLength: i64,
-        params: Map<string, string>
+        params: move Map<string, string>
     ) {
         this.method = method
         this.path = path
@@ -1693,7 +1693,7 @@ export class HttpResponse {
         status: i64,
         reason: string,
         headers: Headers,
-        body: Array<u8>
+        body: move Array<u8>
     ) {
         this.version = version
         this.status = status
@@ -1851,7 +1851,7 @@ class _HttpResponseBytes {
     head: ResponseHead
     body: Array<u8>
 
-    init(head: ResponseHead, body: Array<u8>) {
+    init(head: ResponseHead, body: move Array<u8>) {
         this.head = head
         this.body = body
     }
@@ -1997,7 +1997,7 @@ class _HttpRequestBytes {
     head: RequestHead
     body: Array<u8>
 
-    init(head: RequestHead, body: Array<u8>) {
+    init(head: RequestHead, body: move Array<u8>) {
         this.head = head
         this.body = body
     }

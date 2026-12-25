@@ -230,7 +230,7 @@ export final class DialOptions {
                 alpnProtocols: Array<string>? = null) {
         this.timeoutMs = timeoutMs
         this.tls = tls
-        this.alpnProtocols = alpnProtocols
+        this.alpnProtocols = copy alpnProtocols
     }
 }
 
@@ -255,7 +255,7 @@ export final class UdpFrom {
 // ========== Resolution ==========
 
 // Keep each family's provider order while selecting alternating addresses.
-fn _orderResolvedAddresses(raw: Array<string>) -> Array<string> {
+fn _orderResolvedAddresses(raw: move Array<string>) -> Array<string> {
     const count = len(raw)
     if (count < 2) { return raw }
     var nextV6 = 0
@@ -366,7 +366,7 @@ fn _containsZeroByte(value: string) -> bool {
 fn _encodeAlpnProtocols(protocols: Array<string>?) throws(NetError) -> Array<u8> {
     var wire = Array<u8>()
     if (protocols == null) { return wire }
-    var values = protocols!
+    const values = ref protocols!
     for (var i = 0; i < len(values); i++) {
         const protocol = values[i]
         const bytes: Slice<u8> = protocol.bytes()
@@ -466,7 +466,7 @@ export fn accept(listener: NetListener) -> NetConn? {
 // ========== Byte I/O ==========
 
 // Makes the received bytes the content of a buffer, which keeps its capacity.
-fn _fill(buffer: ref Array<u8>, bytes: Array<u8>) -> i64 {
+fn _fill(buffer: ref Array<u8>, bytes: move Array<u8>) -> i64 {
     if (bytes.capacity == buffer.capacity) {
         buffer = bytes
     } else {

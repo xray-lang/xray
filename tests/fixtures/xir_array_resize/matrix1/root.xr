@@ -5,7 +5,7 @@ struct Empty {}
 enum Flag{ Empty,Text{text:string} }
 class Box{value:i64
     init(value:i64){this.value=value} }
-fn layer<T>(item:T)->T?{return item}
+fn layer<T>(item:move T)->T?{return item}
 export fn case0()->Array<i8> {return producer.round<i8>(-7)}
 export fn case1()->Array<i16> {return producer.round<i16>(-7)}
 export fn case2()->Array<i32> {return producer.round<i32>(-7)}

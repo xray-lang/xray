@@ -7,4 +7,4 @@ enum Failure{Bad}
 const cleaned=Atomic(0)
 fn early()->string{for(x in ["mapped"]){defer{cleaned.fetchAdd(1)};return x};return ""}
 export fn exits()->i64{const value=early();try{for(x in [1]){defer{cleaned.fetchAdd(1)};throw Failure.Bad}}catch(e){};if(value=="mapped" && cleaned.load()==2){return 41}else{return 0}}
-export fn head<T:Sendable>(xs:Array<T>)->T{for(x in xs){return x};return xs[0]}
+export fn head<T:Sendable>(xs:Array<T>)->T{for(x in xs){return copy x};return copy xs[0]}

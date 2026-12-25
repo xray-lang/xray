@@ -9,7 +9,7 @@ enum Fault { Low, Named { what: string } }
 class Report {
     const name: string
     const items: Array<i64>
-    init(name: string, items: Array<i64>) { this.name = name; this.items = items }
+    init(name: string, items: Array<i64>) { this.name = name; this.items = copy items }
     size() -> i64 { return len(this.items) }
     checked(limit: i64) throws(Fault) -> string {
         if (len(this.items) > limit) { throw Fault.Named { what: this.name } }

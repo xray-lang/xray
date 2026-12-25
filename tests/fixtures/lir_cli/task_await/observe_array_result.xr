@@ -13,7 +13,7 @@ fn stuck() -> Array<i64> {
 fn show(result: TaskResult<Array<i64>, Never>) {
     match (result) {
         TaskResult.Success { value } => {
-            var copy = value
+            var copy = copy value
             copy[0] = 99
             print(copy[0])
             print(value[0])

@@ -25,7 +25,9 @@ fn later(f: Work, x: i64) -> string {
     return f(x) + "!"
 }
 fn plain(n: i64) -> string { return "${base}${n}" }
-fn build(tag: string, xs: Array<i64>, p: Pair, s: Shape, o: string?) -> Work {
+fn build(tag: string, lentXs: Array<i64>, p: Pair, lentShape: Shape, o: string?) -> Work {
+    const xs = copy lentXs
+    const s = copy lentShape
     return fn(n: i64) -> string {
         const shown = match (s) { Shape.Named{s} => s, Shape.Many{items} => items[0], Shape.None => "-" }
         return "${tag}${xs[1] + n}${p.a}${p.b}${shown}${o ?? "none"}${table["x"]}${len(base)}"

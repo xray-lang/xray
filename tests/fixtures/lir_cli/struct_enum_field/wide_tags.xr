@@ -17,7 +17,7 @@ fn ordinal(value: Wide) -> i64 {
 }
 
 fn grow(value: Mixed) -> Mixed {
-    var next = value
+    var next = copy value
     next.items.push(len(value.items))
     next.wide = Wide.V256
     next.text = value.text + "!"

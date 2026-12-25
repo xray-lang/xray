@@ -5,8 +5,8 @@ class Window {
     const label: string
 
     init(rates: Map<string, f64>, overrides: Map<string, f64>?, label: string) {
-        this.rates = rates
-        this.overrides = overrides
+        this.rates = copy rates
+        this.overrides = copy overrides
         this.label = label
     }
 }

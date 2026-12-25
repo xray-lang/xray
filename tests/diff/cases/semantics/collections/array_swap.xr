@@ -7,7 +7,7 @@ class Node {
 }
 class Deck {
     cards: Array<string>
-    init(cards: Array<string>) { this.cards = cards }
+    init(cards: Array<string>) { this.cards = copy cards }
     turn() { this.cards.swap(0, len(this.cards) - 1) }
 }
 struct Table { deck: Deck; rows: Array<Array<i64>> }

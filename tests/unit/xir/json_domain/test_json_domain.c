@@ -242,7 +242,7 @@ static void cold_catalog_case(const char *text, const char *body, const char *ne
     xr_xir_compile_source_result_free(&source_result);zero();
 }
 static void cold_catalog(void) {
-    const char text[]="export fn wrap(value:JSON.Value)->JSON.Object{return {\"value\":value}}\n"
+    const char text[]="export fn wrap(value:JSON.Value)->JSON.Object{return {\"value\":copy value}}\n"
         "export fn empty()->JSON.Value{return null}\n";
     const char body[]="import {wrap,empty} from \"./library\"\nclass Map{}\n"
         "var object:JSON.Object=wrap(\"payload\")\nvar value:JSON.Value=empty()\n";

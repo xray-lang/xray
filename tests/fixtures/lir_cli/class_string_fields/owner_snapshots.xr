@@ -12,7 +12,7 @@ final class Shelf {
         this.item = item
         this.spare = item
         this.label = name
-        this.values = values
+        this.values = copy values
     }
 }
 

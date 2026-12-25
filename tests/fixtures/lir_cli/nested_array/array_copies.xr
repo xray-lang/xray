@@ -1,5 +1,5 @@
 fn extend(matrix: Array<Array<i64>>) -> Array<Array<i64>> {
-    var copy = matrix
+    var copy = copy matrix
     copy.push([13])
     return copy
 }

@@ -1418,7 +1418,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // Generic
-fn pair<A, B>(a: A, b: B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -1802,7 +1802,7 @@ Initialization and consumption are control-flow facts, permissions come from bin
 
 #### 2.14.3 Ordinary copies and storage sharing
 
-`var b = a`, saving a READ parameter, returning an Array, and storing a copyable Array in another permitted container or aggregate preserve logical copies. They do not create a language-level alias to the source array's mutable storage, do not permanently mark its binding `ESCAPED`, and do not require other copies to die before the source can be mutated. Backing-store uniqueness may only optimize away detachment or copying.
+A binding that owns a value gives logical copies without a word: `var b = a`, returning an Array of the function itself, and storing it in another permitted container or aggregate. They do not create a language-level alias to the source array's mutable storage, do not permanently mark its binding `ESCAPED`, and do not require other copies to die before the source can be mutated. Backing-store uniqueness may only optimize away detachment or copying.
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
 ```xray
@@ -1818,6 +1818,63 @@ print(len(a))               // 4
 ```
 <!-- /xr-source -->
 
+**Keeping a borrowed container takes a word.** What a function reads through an ordinary or `ref` parameter, a receiver or a `ref` name belongs to somebody else, and so do its fields, elements, loop variables, pattern bindings, view elements and the result of `map.get(key)`. When such a value has an Array / Map / Set / `JSON.Value` in it (also inside a struct, an enum, a tuple or a nullable value, and also as the value of a type parameter), giving it a new name, returning it, storing it in a variable, a field, an element or a new value, handing it to a task or a `provide`, and using it in an escaping closure must say what is meant, or report `E0383`:
+
+| Form | Meaning |
+|--|--|
+| `const name = ref x` | Use it in place, without a copy (§5.1.4) |
+| `copy x` | A value of its own |
+| a parameter declared `move` | The caller gives its value away, and the function owns it (§5.2.4) |
+
+Numbers, bool, string, function values, class references and aggregates of only these can be kept directly. An object owns its fields: reading `store.items` gives a snapshot without a word. The caller owns what a function, a method or a computed property returns. The `..rest` of an array pattern is a new array, and only its elements are borrowed.
+
+<!-- xr-source:example types-lent-container -->
+```xray @error=E0383
+fn sorted(xs: Array<i64>) -> Array<i64> {
+    var result = xs             // error: xs is borrowed; write copy xs
+    result.sort()
+    return result
+}
+
+print(sorted([2, 1]))
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-lent-container-kept -->
+```xray @run
+class Store {
+    items: Array<i64>
+    init(items: move Array<i64>) { this.items = items }   // takes the caller's array over
+}
+
+fn sorted(xs: Array<i64>) -> Array<i64> {
+    var result = copy xs        // a value of its own
+    result.sort()
+    return result
+}
+
+fn total(rows: Array<Array<i64>>) -> i64 {
+    var sum = 0
+    for (row in rows) {
+        const cells = ref row   // used in place, not copied
+        for (cell in cells) { sum += cell }
+    }
+    return sum
+}
+
+fn main() {
+    const xs = [2, 1]
+    const same = xs             // main owns xs, so no word is needed
+    print(sorted(xs), same, total([xs, [3]]), Store(copy xs).items)
+}
+
+main()
+```
+```output
+[1, 2] [2, 1] 6 [2, 1]
+```
+<!-- /xr-source -->
+
 A copy must acquire independently releasable result ownership; failure must not publish a partially initialized result. Self-assignment and reading an element before replacing or appending it must preserve this responsibility, without double release or access to freed storage caused by physical sharing. Evaluation follows §3.0 E2/E5. Copy or automatic-move optimizations must not change the established order of errors, destruction, or external side effects.
 
 #### 2.14.4 Place borrows and captures
@@ -1830,7 +1887,7 @@ Every `ref` argument and `ref` receiver in one call must be pairwise non-overlap
 
 Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object, and their conflicts are decided by field at compile time. Sharing a backing store cannot remove these rules. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
 
-Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value. Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
+Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
 
 #### 2.14.5 Consumption and unadmitted surfaces
 
@@ -2185,7 +2242,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 
 
 **Special cases**:
-- An ordinary read parameter permits reading or saving a logical copy of a copyable value. It does not permit modifying that value through the parameter. A class reference may still invoke methods that change the referenced identity. `ref` grants exclusive writable access to a place; a declared `move` parameter transfers ownership of a noncopyable resource.
+- An ordinary read parameter permits reading a value and saving a copyable one; one with a container in it is saved with `copy` (§2.14.3). It does not permit modifying that value through the parameter. A class reference may still invoke methods that change the referenced identity. `ref` grants exclusive writable access to a place; a declared `move` parameter transfers ownership of a noncopyable resource.
 - Array/Map elements: `a[i] = v` calls the built-in setter; user types cannot define indexing.
 
 ### 3.5 Ternary `? :`
@@ -2614,7 +2671,7 @@ var inc = fn(x: i64) -> i64 {
     var y = x + 1
     return y
 }
-var identity = fn<T>(x: T) -> T { return x }     // generic
+var identity = fn<T>(x: move T) -> T { return x }     // generic
 ```
 <!-- /xr-source -->
 
@@ -3323,7 +3380,7 @@ work()
 - **Permission.** A `const` name can only read, and a `var` name can write. `var` needs a place that can be written; ordinary parameters, `const` variables and their parts allow `const` only (`E0353`). Assigning to a writable name writes the place, as with a `ref` parameter.
 - **One place.** `b = ref other` is an error (`E0207`), and a destructuring declaration cannot use `ref`. The type of the name is the type of the place.
 - **Lifetime.** From the declaration to the last use, not to the end of the block. Meanwhile a `const` name lets others read the place but not change it, and one place can have several; a `var` name is exclusive, and nothing else can read or change the place. Conflicts report `E0382` under the rules of views and `ref` parameters (§2.4.2, §2.14.4), which include class fields and module variables that called code may access. The name can be lent again: with `const c = ref b`, `var c = ref b` or `f(ref b)`, the outer name is usable again after the last use of the inner one.
-- **No ownership.** The name cannot be moved (`E0397`), and neither can the owner while the name is in use (`E0382`). For a value of its own, write `const own = b` or use `copy b`.
+- **No ownership.** The name cannot be moved (`E0397`), and neither can the owner while the name is in use (`E0382`). For a value of its own, write `const own = copy b`.
 - **Not kept.** A closure cannot use such a name yet, and a function cannot use one of the top level (`E0363`); pass it as an argument. A variable that a closure shares cannot be lent this way yet either (`E0382`).
 - **Suspension.** A name for a place in a variable of the current function can stay in use across `await` and other suspension points. A name for a class field or a module variable cannot.
 
@@ -3480,7 +3537,7 @@ fn translate(v: ref Vec2, dx: f64, dy: f64) -> () {
 }
 
 fn appended(xs: Array<string>, value: string) -> Array<string> {
-    var result = xs
+    var result = copy xs
     result.push(value)
     return result
 }
@@ -3491,11 +3548,11 @@ translate(ref point, 1.0, 2.0)
 
 | Parameter mode | Semantics |
 |--|--|
-| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; copyable, storable values may be saved or returned as logical copies |
+| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container can be saved or returned directly, and one with a container needs `copy` (§2.14.3) |
 | `ref` | Exclusive writable place borrow; mutations write back to the caller, and the call site must write `ref place` |
 | `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A copyable argument may retain a logical copy in the default mode; explicit `move value` guarantees transfer and invalidates the source binding |
 
-A READ Array parameter cannot be indexed for writing, passed as a receiver to `push`, or rebound. Saving it into a local `var` permits mutation of the copy without changing the original argument. Saving a copyable value does not permit a borrow to escape; views and noncopyable resources cannot thereby become ordinary owned copies. A READ class parameter also cannot be rebound, but may invoke methods that mutate the same object. READ does not mean that the entire reachable graph is immutable.
+A READ Array parameter cannot be indexed for writing, passed as a receiver to `push`, or rebound. `var own = copy xs` gives a copy that can be mutated without changing the original argument. Saving a copyable value does not permit a borrow to escape; views and noncopyable resources cannot thereby become ordinary owned copies. A READ class parameter also cannot be rebound, but may invoke methods that mutate the same object. READ does not mean that the entire reachable graph is immutable.
 
 A `ref` argument must be an exactly typed writable place, not a `const`, READ parameter, or temporary. `ref` types are invariant. §3.0 E2 evaluates the receiver and every argument before exclusive access begins. That access covers checks, necessary COW detachment, mutation, and writeback. Borrowing the receiver early must not reject `a.push(a[0])`. Assignment still follows E5: location subexpressions, index, right-hand side, then storage.
 
@@ -4912,7 +4969,7 @@ The compiler analyzes upvalues:
 
 #### XIR source closure admission
 
-Ordinary closures capture according to the binding: local const and ordinary read parameters of copyable, non-view types produce logical value copies; local var retains one shared cell. Only lexically used free bindings are collected, once per binding. Shadowing, invisibility before initialization and for-header scope obey ordinary name resolution. Free variables needed by nested closures pass through each enclosing closure. Module names continue to use module state and authority rules rather than local environment snapshots.
+Ordinary closures capture according to the binding: local const and ordinary read parameters of copyable, non-view types produce logical value copies; local var retains one shared cell. Only lexically used free bindings are collected, once per binding. Shadowing, invisibility before initialization and for-header scope obey ordinary name resolution. Free variables needed by nested closures pass through each enclosing closure. An escaping closure cannot use a borrowed container; let it use a `copy` with a name of its own (`E0383`, §2.14.3). Module names continue to use module state and authority rules rather than local environment snapshots.
 
 The XIR source producer admits fn expressions and arrow closures with explicitly typed parameters. An omitted return annotation infers one exact type from return expressions at definition; all returns must agree and a non-unit result must cover every path. No parameter, constraint or effect is inferred from an invocation target or one instantiation. A closure cannot declare first-class generic parameters of its own. Enclosing type parameters and frozen constraints belong to its private implementation, specialized and rechecked with capture types on Checked before sealing.
 
@@ -4920,7 +4977,7 @@ Immutable value captures and ordinary var shared cells are admitted; unused exte
 
 ### 7.3 Ownership and `move`
 
-Assignment, parameters and returns preserve logical copies of copyable values. Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
+Assignment, parameters and returns preserve logical copies of owned copyable values, and a borrowed container is kept with `copy` (§2.14.3). Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
 
 The compiler may move implicitly at the last owning use on every path. An implicit move and explicit `move` have the same observable result, with release timing governed by §16.8. Implementation qualification for these optimizations and the complete syntax is specified in §17.
 
@@ -4932,7 +4989,7 @@ Cross-task transfer requires `Sendable`. Copyable Sendable values preserve indep
 
 A `go` closure cannot capture an outer `var`, including read-only uses. Pass the required value as an explicit argument. Shared mutable identities are accessed through synchronized operations of `Channel`, `Atomic`, `sync.Mutex` or `sync.RwLock`. Initialization, publication and reachable identities of a module `const` follow §5.1.2, §16.9 and the synchronization rules of its identity types.
 
-To mutate a value parameter, first create a mutable local binding. That binding holds a logical copy and mutations obey value semantics. Current qualification of cross-task entry points and synchronization primitives is specified in §17.
+To mutate a value parameter, first create a mutable local binding with `var own = copy value`. That binding holds a logical copy and mutations obey value semantics. Current qualification of cross-task entry points and synchronization primitives is specified in §17.
 
 ### 7.5 Memory Management and Object Lifetime
 
@@ -5636,7 +5693,7 @@ AliasTypeParams ::= '<' Identifier (',' Identifier)* ','? '>'
 <!-- xr-source:example generics-basic -->
 ```xray @check
 // Generic function
-fn identity<T>(x: T) -> T {
+fn identity<T>(x: move T) -> T {
     return x
 }
 
@@ -5646,7 +5703,7 @@ var b = identity("hello")               // T inferred as string
 // Generic class
 class Box<T> {
     value: T
-    init(v: T) { this.value = v }
+    init(v: move T) { this.value = v }
     get() -> T { return this.value }
 }
 
@@ -5657,7 +5714,7 @@ var b2 = Box<string>("hi")
 class Pair<K, V> {
     key: K
     value: V
-    init(k: K, v: V) {
+    init(k: move K, v: move V) {
         this.key = k; this.value = v
     }
 }
@@ -5691,17 +5748,17 @@ Xray's constraint syntax uses a colon `:` uniformly, with multiple constraints j
 <!-- xr-source:example generics-constraints -->
 ```xray
 // Single constraint
-fn first<T: Comparable>(a: T, b: T) -> T {
+fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
 }
 
 // Multiple constraints (intersection) — T must satisfy Comparable, Hashable, and Stringable
-fn passThrough<T: Comparable & Hashable & Stringable>(x: T) -> T {
+fn passThrough<T: Comparable & Hashable & Stringable>(x: move T) -> T {
     return x
 }
 
 // Multiple type parameters, each independently constrained
-fn pickValue<K: Hashable, V>(k: K, v: V) -> V {
+fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
     return v
 }
 ```
@@ -5766,7 +5823,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- xr-source:example generics-where-clause -->
 ```xray
 // A long constraint list after the signature keeps the parameters on one line
-fn maxOf<T>(a: T, b: T) -> T where T: Comparable {
+fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
     return b
 }
@@ -9328,7 +9385,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | reading or setting a field / member the type does not declare |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | aggregate literal omits a required field |
 | `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | borrow conflict, including owner invalidation, overlapping `ref` paths in one call, a callee reaching a lent module binding and container access through another path during reference iteration, with qualification of path overlap and reference iteration in §17 |
-| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrowed value escapes its owner's scope (return, field, container, escaping closure capture, execution boundary) |
+| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept without `copy` (new name, return, field, container, escaping closure capture, execution boundary) |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | the borrow source is not a stable, uniquely inferable owner (temporary owner, multi-source return, borrowed from a local) |
 | `E0385` | `XR_ERR_ANALYZE_GENERATOR_SUSPEND` | Legacy analyzer prohibition on generator scheduling; current Checked generators use the independent frame/consumer wait rules of §3.16.2 and actual admission limits of §17.39 |
 | `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | Legacy analyzer prohibition on generator defer; current Checked generators use the registered-cleanup and close rules of §3.16.3 instead |

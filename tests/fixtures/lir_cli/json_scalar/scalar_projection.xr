@@ -4,8 +4,8 @@ fn produce(text: string) -> JSON.Value {
     return text
 }
 
-fn flag(value: JSON.Value) -> bool? { return value as bool? }
-fn text(value: JSON.Value) -> string? { return value as string? }
+fn flag(value: JSON.Value) -> bool? { return copy value as bool? }
+fn text(value: JSON.Value) -> string? { return copy value as string? }
 fn read(value: JSON.Value) -> string {
     return (value as string?)!
 }

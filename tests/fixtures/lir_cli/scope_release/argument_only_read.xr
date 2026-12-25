@@ -45,7 +45,7 @@ fn parse(s: string) throws(Bad) -> i64 {
 }
 fn hold(s: string) -> Iterator<i64> { yield len(s); yield len(s + "!") ; yield len(s) }
 fn closure(s: string) -> string { const f = () => s + "?"; return f() + f() }
-fn field(b: Box) -> Box { return b }
+fn field(b: Box) -> Box { return copy b }
 fn list(s: string) -> Array<string> { return [s, s] }
 class Cells { list: Array<i64> = [1, 2] }
 fn store(c: Cells, second: bool) { c.list[second ? 1 : 0] = 7 }

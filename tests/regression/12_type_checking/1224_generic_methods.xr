@@ -22,7 +22,7 @@ class Container<T> {
     }
 }
 class Util {
-    static identity<T>(x: T) -> T {
+    static identity<T>(x: move T) -> T {
         return x
     }
 
@@ -33,7 +33,7 @@ class Util {
 class Box<T> {
     value: T
 
-    init(v: T) {
+    init(v: move T) {
         this.value = v
     }
 

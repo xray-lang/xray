@@ -14,7 +14,7 @@ fn tail() -> (i64, string) {
     return (19, "a\0b")
 }
 fn inspect(values: Array<i64>, one: i64, two: i64, three: i64, text: string) -> i64 {
-    var copy = values
+    var copy = copy values
     copy[0] = 23
     return values[0] * 1000000 + one * 10000 + two * 100 + three + len(text) + copy[0]
 }

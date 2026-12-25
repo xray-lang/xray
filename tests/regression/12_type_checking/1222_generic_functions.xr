@@ -2,31 +2,31 @@
 // Expected: prints "ok"
 // Basic identity function
 
-fn identity<T>(x: T) -> T {
+fn identity<T>(x: move T) -> T {
     return x
 }
-fn makePair<A, B>(a: A, b: B) -> (A, B) {
+fn makePair<A, B>(a: move A, b: move B) -> (A, B) {
     return (a, b)
 }
 fn first<T>(arr: Array<T>) -> T? {
     if (len(arr) > 0) {
-        return arr[0]
+        return copy arr[0]
     }
     return null
 }
 fn last<T>(arr: Array<T>) -> T? {
     if (len(arr) > 0) {
-        return arr[len(arr) - 1]
+        return copy arr[len(arr) - 1]
     }
     return null
 }
 fn apply<T, R>(x: T, f: fn(T) -> R) -> R {
     return f(x)
 }
-fn wrap<T>(x: T) -> Array<T> {
+fn wrap<T>(x: move T) -> Array<T> {
     return [x]
 }
-fn double<T>(x: T) -> T {
+fn double<T>(x: move T) -> T {
     return x
 }
 

@@ -19,7 +19,7 @@ class Tree {
     root: Node
     kids: Array<Node>
     init(root: Node) {
-        this.root = root
+        this.root = copy root
         this.kids = []
     }
     getRoot() -> Node { return this.root }         // getprop returns enum

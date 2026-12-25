@@ -6,7 +6,7 @@
 // passes its own borrowed String along with the Array gets the same result.
 
 fn mark(flags: Array<i64>, p: i64, n: i64) -> Array<i64> {
-    var f = flags
+    var f = copy flags
     var m = p * p
     while (m <= n) {
         f[m] = 0
@@ -16,14 +16,14 @@ fn mark(flags: Array<i64>, p: i64, n: i64) -> Array<i64> {
 }
 
 fn bump(a: Array<i64>, i: i64) -> Array<i64> {
-    var b = a
+    var b = copy a
     b[i] = b[i] + 1
     b.push(i)
     return b
 }
 
 fn pick(a: Array<i64>, grow: bool) -> Array<i64> {
-    var b = a
+    var b = copy a
     if (grow) {
         b.push(len(b))
         return b
@@ -33,14 +33,14 @@ fn pick(a: Array<i64>, grow: bool) -> Array<i64> {
 }
 
 fn label(a: Array<i64>, name: string) -> Array<i64> {
-    var b = a
+    var b = copy a
     const text = name + "!"
     b[0] = b[0] + len(text)
     return b
 }
 
 fn relabel(g: Array<i64>, name: string) -> Array<i64> {
-    var h = g
+    var h = copy g
     h = label(h, name)
     return h
 }
@@ -56,7 +56,7 @@ fn total(a: Array<i64>) -> i64 {
 }
 
 fn spread(a: Array<i64>) -> Array<i64> {
-    var b = a
+    var b = copy a
     b[0] = total(b)
     return b
 }

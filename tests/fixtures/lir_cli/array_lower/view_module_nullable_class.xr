@@ -2,7 +2,7 @@ final class Result {
     stdout: Array<u8>
 
     init(stdout: Array<u8>) {
-        this.stdout = stdout
+        this.stdout = copy stdout
     }
 }
 

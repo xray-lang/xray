@@ -1,7 +1,7 @@
 enum Node { Leaf, Branch { children: Array<Node> } }
 class Tree {
     root: Node
-    init(node: Node) { this.root = node }
+    init(node: Node) { this.root = copy node }
 }
 
 fn leaves(node: Node) -> i64 {
@@ -14,7 +14,7 @@ fn leaves(node: Node) -> i64 {
         }
     }
 }
-fn replace(value: ref Node) { value = Node.Branch { children: [value, value] } }
+fn replace(value: ref Node) { value = Node.Branch { children: [copy value, copy value] } }
 const tree = Tree(Node.Leaf)
 const before = tree.root
 replace(ref tree.root)

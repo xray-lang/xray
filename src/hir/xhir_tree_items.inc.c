@@ -470,7 +470,9 @@ static XrHirId build_parameter(HirBuilder *b, const AstNode *owner, const XrPara
         node_at(b, whole)->data = definition;
         uint32_t mark = children_begin(b);
         add_child(b, whole);
+        b->whole = whole;
         destructure_elements(b, parts, parameter->pattern, owner, true, 0);
+        b->whole = 0;
         children_end(b, parts, mark);
     }
     return close_node(b, node, initial, parts, 0, 2);

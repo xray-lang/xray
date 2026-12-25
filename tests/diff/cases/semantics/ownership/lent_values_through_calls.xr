@@ -43,12 +43,12 @@ fn first(s: string, k: i64) -> i64 {
 
 // The callee changes its own copy; every caller still reads the lent one.
 fn longer(a: Array<i64>, s: string, m: Map<string, i64>) -> i64 {
-    var mine = a
+    var mine = copy a
     mine.push(100)
     mine[0] = 50
     var text = s
     text = text + s
-    var table = m
+    var table = copy m
     table["k"] = 77
     return mine[0] + len(mine) + len(text) + table["k"]
 }

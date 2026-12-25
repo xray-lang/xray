@@ -1,0 +1,6 @@
+// A container that a caller lends does not get a second owner through a name.
+fn inspect(data: Array<i64>) -> i64 {
+    const mine = data
+    return len(mine)
+}
+print(inspect([1, 2]))

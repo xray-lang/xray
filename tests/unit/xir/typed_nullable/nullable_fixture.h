@@ -61,7 +61,7 @@ static const char nullable_operators_expected[]=
     "12\n"
     "1\n";
 static const char nullable_contract_factory_lazy_trace_source[]=
-    "fn layer<T>(value: T) -> T\077 { return value }\r\n"
+    "fn layer<T>(value: move T) -> T\077 { return value }\r\n"
     "fn none<T>() -> T\077 { return null }\r\n"
     "// Tags, exact context and lazy traces are independent golden facts.\r\n"
     "var trace = 0\r\n"
@@ -115,7 +115,7 @@ static const char nullable_contract_factory_lazy_trace_expected[]=
     "false\n"
     "1\n";
 static const char complete_source[]=
-    "fn layer<T>(value:T)->T\077{return value}\n"
+    "fn layer<T>(value:move T)->T\077{return value}\n"
     "fn none<T>()->T\077{return null}\n"
     "var visits=0\n"
     "fn fallback()->i64{visits=visits+100;return 9}\n"
@@ -204,7 +204,7 @@ static const char nullable_unwrap_panic_source[]=
 static const char nullable_unwrap_panic_expected[]=
     "3\n";
 static const char nullable_contract_triple_third_fault_source[]=
-    "fn layer<T>(value: T) -> T\077 { return value }\r\n"
+    "fn layer<T>(value: move T) -> T\077 { return value }\r\n"
     "fn none<T>() -> T\077 { return null }\r\n"
     "// The third explicit operation consumes the remaining inner None.\r\n"
     "fn probe(x: i64\077\077\077) -> i64 {\r\n"

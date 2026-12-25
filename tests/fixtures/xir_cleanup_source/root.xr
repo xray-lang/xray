@@ -34,7 +34,7 @@ export fn cancelled()->string {
     Task.yieldNow()
     return "resumed"
 }
-fn identity<T>(value:T)->T { defer { print("generic") }; return value }
+fn identity<T>(value:move T)->T { defer { print("generic") }; return value }
 export fn generics()->string { return identity<string>("g") }
 export fn snapshot()->Array<i64> {
     var a = [1]
@@ -69,12 +69,12 @@ export fn constructorLate()->i64{return ConstructedCleanup().get()}
 struct NestedConstructedCleanup<T> {
     private value:T
     private const label:string = "ctor"
-    init(flag:bool,value:T,replacement:T) {
+    init(flag:bool,value:move T,replacement:move T) {
         if(flag){this.value=value}else{this.value=replacement}
         defer{this.value=replacement;defer{print(this.label)}}
         this.value=value
     }
-    get()->T{return this.value}
+    get()->T{return copy this.value}
 }
 export fn constructorNested()->string {
     const first=NestedConstructedCleanup<string>(true,"before","after")
@@ -130,7 +130,7 @@ export fn memberCompound()->i64{
 
 struct CompoundOperators {number:i64;small:i8;real:f32;text:string}
 struct ConcreteGenericField<T>{number:i64;payload:T}
-fn concreteGenericUpdate<T>(v:T)->T{var b=ConcreteGenericField<T>{number:1,payload:v};b.number+=2;return b.payload}
+fn concreteGenericUpdate<T>(v:move T)->T{var b=ConcreteGenericField<T>{number:1,payload:v};b.number+=2;return b.payload}
 export fn memberOperators()->string{
     var b=CompoundOperators{number:7,small:127,real:1.5,text:"a"}
     b.number+=3;b.number-=2;b.number*=3;b.number/=4;b.number%=4

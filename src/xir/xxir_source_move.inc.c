@@ -46,8 +46,16 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
 }
 static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output) {
     SourceNode *position=source_only(ctx, node);
-    if(!position||!source_is_name(position))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: `move` takes a whole variable; for a part of a value use `copy`, or `exchange` to leave another value there");
+    XrHirLent lent;
+    /* A function of the library may share a value that was lent to it until it
+     * returns. It does so before it puts another value there. */
+    if(position&&ctx->graph->specs[ctx->module].authority.kind==XR_MODULE_IDENTITY_STDLIB&&
+        xr_hir_tree_lent(&ctx->tree->view,source_row_ordinal(ctx,position)+1,&lent))
+        return source_expression(ctx,position,(SourceExpectedType){0},output);
+    if(!position)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"move expression has no operand");
+    const XrHirSpan start=source_value_start(ctx,source_row_ordinal(ctx,position)+1);
+    if(!source_is_name(position))
+        return source_fail_at(ctx,(int)start.line,(int)start.column,XR_XIR_BAD_TYPE,"E0397: `move` takes a whole variable; for a part of a value use `copy`, or `exchange` to leave another value there");
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, position).name);
     if(!source_local_name(binding)||binding->binding_function!=ctx->function)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: only a variable of this function can be moved; this name belongs to the module or to a function around it");

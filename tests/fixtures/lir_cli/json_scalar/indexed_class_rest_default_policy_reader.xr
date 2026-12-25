@@ -13,7 +13,7 @@ export class Report {
     label: string
 
     init(label: string, rows: Rows) {
-        this.rows = rows
+        this.rows = copy rows
         this.label = label
     }
 }

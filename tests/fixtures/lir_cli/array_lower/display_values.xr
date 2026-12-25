@@ -1,4 +1,4 @@
-fn identity(values:Array<i64>)->Array<i64>{return values}
+fn identity(values:Array<i64>)->Array<i64>{return copy values}
 fn describe(values:Array<string>)->string{return "items=${values}"}
 fn byte_text(values:Array<u8>)->string{return "${values}"}
 fn word_text(values:Array<u64>)->string{return "${values}"}

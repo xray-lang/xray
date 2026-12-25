@@ -8,7 +8,7 @@ fn pick(Status: Reading?) -> i64 {
     return Status.Ready
 }
 final class Service {
-    static value<T>(input: T) -> T { return input }
+    static value<T>(input: move T) -> T { return input }
 }
 const method = Service.value<i64>
 print(Status.Ready.ordinal, method(pick(Reading(42))), pick(null))

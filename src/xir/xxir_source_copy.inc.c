@@ -16,6 +16,8 @@ static bool source_copy_result_type(SourceContext *ctx,XrXirType input,XrXirType
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_ARRAY,.element=node->element},output);
 }
 static bool source_copy_position(SourceContext *ctx,SourceNode *node) {
+    XrHirLent lent;
+    if(node && xr_hir_tree_lent(&ctx->tree->view,source_row_ordinal(ctx,node)+1,&lent))return true;
     for(uint32_t depth=0;node && depth<128;++depth) {
         if(source_is_name(node) || source_is(node, XR_HIR_NODE_THIS))return true;
         if(source_is_member(ctx, node))node=source_member_access_form(ctx, node).object;

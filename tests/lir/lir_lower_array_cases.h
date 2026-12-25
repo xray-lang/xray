@@ -137,13 +137,13 @@ static void array_sources(void) {
     array_push_exit_retained_source();
     static const char *cases[] = {
         "fn count(xs:Array<i64>)->i64{return len(xs)}\nprint(count([]))\n",
-        "fn choose(flag:bool,a:Array<i64>,b:Array<i64>)->Array<i64>{return flag?a:b}\n"
+        "fn choose(flag:bool,a:Array<i64>,b:Array<i64>)->Array<i64>{return flag?copy a:copy b}\n"
         "const xs=choose(true,[11],[22])\nprint(xs[0])\n",
         "fn local()->i64{var xs=[1,2]\nconst saved=xs\nxs.push(3)\nxs[0]=9\n"
         "return saved[0]*100+xs[0]*10+len(xs)}\nprint(local())\n",
         "var xs=[1,2]\nfn update(n:i64){if(n>0){xs.push(n)\nxs[0]=7}}\n"
         "update(3)\nprint(xs[0])\nprint(len(xs))\n",
-        "fn text(xs:Array<string>)->Array<string>{var result=xs\nresult.push(\"tail\")\n"
+        "fn text(xs:Array<string>)->Array<string>{var result=copy xs\nresult.push(\"tail\")\n"
         "result[0]=\"head\"\nreturn result}\nconst original=[\"old\"]\n"
         "const changed=text(original)\nprint(original[0])\nprint(changed[0])\n",
         "var words:Array<string>=[]\nfn add(n:i64){var i=0\nwhile(i<n){words.push(\"x\")\ni=i+1}}\n"

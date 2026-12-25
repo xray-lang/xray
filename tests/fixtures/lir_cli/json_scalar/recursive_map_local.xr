@@ -1,5 +1,5 @@
 fn collect(input: JSON.Object) -> JSON.Object {
-    var local = input
+    var local = copy input
     local.set("prior", JSON.value(local))
     local["雪"] = JSON.value("wood")
     print(JSON.asObject(local["prior"])!["seed"])

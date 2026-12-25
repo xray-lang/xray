@@ -6,7 +6,7 @@ final class Queue {
 
     init(items: Array<i64>) {
         this._held = Atomic<bool>(false)
-        this._items = items
+        this._items = copy items
     }
 
     held() -> bool { return this._held.load(Ordering.Acquire) }

@@ -48,7 +48,8 @@ fn flags(k: i64) -> fn(i64) -> Array<bool> {
         return [n > k, n < k]
     }
 }
-fn sizes(xs: Array<i64>) -> fn(string) -> Map<string, i64> {
+fn sizes(lent: Array<i64>) -> fn(string) -> Map<string, i64> {
+    const xs = copy lent
     return fn(k: string) -> Map<string, i64> {
         time.sleep(1)
         return {k: len(xs)}

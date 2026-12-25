@@ -9,7 +9,7 @@ fn ignore() -> JSON.UnknownFields {
 
 fn printMatch(result: Map<string, Ticket>??) {
     if (result == null) { print("absent"); return }
-    const payload = result!
+    const payload = copy result!
     if (payload == null) { print("null"); return }
     const keys = payload!.keys()
     print(len(keys))

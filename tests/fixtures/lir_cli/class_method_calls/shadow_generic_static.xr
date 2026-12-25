@@ -1,9 +1,9 @@
 final class Service {
-    static value<T>(input: T) -> T { return input }
+    static value<T>(input: move T) -> T { return input }
 }
 final class Item {
     init() {}
-    static value<T>(input: T) -> T { return input }
+    static value<T>(input: move T) -> T { return input }
 }
 fn call(Service: Item) -> i64 {
     const method = Service.value<i64>

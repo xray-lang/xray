@@ -106,7 +106,7 @@ static const XrNativeParameter native_array_parameters_17[] = {
 };
 static const XrNativeParameter native_array_parameters_18[] = {
     {"callback", 11, false, false, false},
-    {"initial", 5, false, false, false},
+    {"initial", 5, false, false, true},
 };
 static const XrNativeParameter native_array_parameters_21[] = {
     {"i", 1, false, false, false},
@@ -170,14 +170,14 @@ static const XrNativeMemberDeclaration native_array_members[] = {
     {16, "map", "(callback: fn(item: T, index: i64) -> U) -> Array<U>", 5, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_15, 1, 24, 0, "map", "mapItems", "prelude/array.xr"},
     {17, "filter", "(callback: fn(item: T, index: i64) -> bool) -> Array<T>", 18, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_16, 1, 13, 0, "filter", "filterItems", "prelude/array.xr"},
     {18, "forEach", "(callback: fn(item: T, index: i64)) -> ()", 37, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_17, 1, 9, 0, "forEach", "forEachItem", "prelude/array.xr"},
-    {19, "reduce", "(callback: fn(acc: move U, item: T) -> U, initial: U) -> U", 46, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_18, 2, 5, 0, "reduce", NULL, "prelude/array.xr"},
-    {20, "pop", "() -> T?", 52, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 25, 0, "pop", NULL, "prelude/array.xr"},
-    {21, "shift", "() -> T?", 60, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 25, 0, "shift", NULL, "prelude/array.xr"},
-    {22, "swap", "(i: i64, j: i64) -> ()", 68, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_21, 2, 9, 0, "swap", NULL, "prelude/array.xr"},
-    {23, "clear", "() -> ()", 75, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 9, 0, "clear", NULL, "prelude/array.xr"},
-    {24, "unshift", "(value: move T) -> ()", 83, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_23, 1, 9, 0, "unshift", NULL, "prelude/array.xr"},
-    {25, "reverse", "() -> Array<T>", 97, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 13, 0, "reverse", NULL, "prelude/array.xr"},
-    {26, "resize", "(length: i64, fill: T) -> Array<T>", 113, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_25, 2, 13, 0, "resize", NULL, "prelude/array.xr"},
+    {19, "reduce", "(callback: fn(acc: move U, item: T) -> U, initial: move U) -> U", 46, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_18, 2, 5, 0, "reduce", NULL, "prelude/array.xr"},
+    {20, "pop", "() -> T?", 55, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 25, 0, "pop", NULL, "prelude/array.xr"},
+    {21, "shift", "() -> T?", 63, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 25, 0, "shift", NULL, "prelude/array.xr"},
+    {22, "swap", "(i: i64, j: i64) -> ()", 71, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_21, 2, 9, 0, "swap", NULL, "prelude/array.xr"},
+    {23, "clear", "() -> ()", 78, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 9, 0, "clear", NULL, "prelude/array.xr"},
+    {24, "unshift", "(value: move T) -> ()", 86, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_23, 1, 9, 0, "unshift", NULL, "prelude/array.xr"},
+    {25, "reverse", "() -> Array<T>", 100, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, NULL, 0, 13, 0, "reverse", NULL, "prelude/array.xr"},
+    {26, "resize", "(length: i64, fill: T) -> Array<T>", 116, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_25, 2, 13, 0, "resize", NULL, "prelude/array.xr"},
     {27, "fill", "(value: T, start?: i64, end?: i64?) -> Array<T>", 127, 11, XR_NATIVE_RECEIVER_REF, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_26, 3, 13, 0, "fill", NULL, "prelude/array.xr"},
     {28, "concat", "(...arrays: Array<T>) -> Array<T>", 137, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_27, 1, 13, 0, "concat", NULL, "prelude/array.xr"},
     {29, "find", "(callback: fn(item: T) -> bool) -> T?", 145, 11, XR_NATIVE_RECEIVER_READ, false, true, true, XR_NATIVE_OPERATION_NONE, native_array_parameters_28, 1, 25, 0, "find", NULL, "prelude/array.xr"},

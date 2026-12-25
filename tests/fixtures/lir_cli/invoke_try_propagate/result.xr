@@ -1,4 +1,4 @@
-fn decode<T: JSON.Decodable>(fallback: T, fail: bool = false) throws(JSON.ParseError) -> T {
+fn decode<T: JSON.Decodable>(fallback: move T, fail: bool = false) throws(JSON.ParseError) -> T {
     if (fail) { throw JSON.ParseError.OutOfRange }
     return fallback
 }

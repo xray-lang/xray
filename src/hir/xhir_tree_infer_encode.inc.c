@@ -241,7 +241,7 @@ static void put_made(HirTyper *t, HirForm *form, XrHirLibrary library) {
 static void put_encoded(HirTyper *t, HirForm *form, XrHirTypeId type, const char *before, const char *after) {
     const bool scalar_value = is_scalar(type, XR_XIR_I64) || is_scalar(type, XR_XIR_F64) ||
         is_scalar(type, XR_XIR_BOOL) || is_scalar(type, XR_XIR_STRING) || is_scalar(type, XR_XIR_JSON_VALUE);
-    put(t, form, scalar_value ? "" : "N0(");
+    put(t, form, is_scalar(type, XR_XIR_JSON_VALUE) ? "copy " : scalar_value ? "" : "N0(");
     put(t, form, before);
     put(t, form, after);
     put(t, form, scalar_value ? "" : ")");
@@ -298,8 +298,8 @@ static void write_tuple(HirTyper *t, uint32_t count) {
         .parameters = members, .parameter_count = count});
     HirForm form = encoder_form(t, def_at(t, t->tree->library[XR_HIR_LIBRARY_JSON_VALUE])->module);
     put_encoder(t, &form, type, 0, count);
-    static const char *const parts[][3] = {{"    const (", "v", ") = value\n"},
-        {"    const made: Array<JSON.Value> = [", "N0(v", "]\n"}};
+    static const char *const parts[][3] = {{"    const made: Array<JSON.Value> = match (value) { (", "v", ") => "},
+        {"[", "N0(v", "] }\n"}};
     for (uint32_t p = 0; p < 2; ++p) {
         put(t, &form, parts[p][0]);
         for (uint32_t i = 0; i < count; ++i) {

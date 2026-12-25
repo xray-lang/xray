@@ -1,0 +1,25 @@
+// Storing a borrowed container needs a word, for a field, an element, a name
+// that exists already and a place that was lent for writing.
+struct Pair { left: Array<i64>
+    right: Array<i64> }
+class Store {
+    items: Array<i64> = []
+    keep(data: Array<i64>) { this.items = data }
+}
+fn put(rows: ref Array<Array<i64>>, data: Array<i64>) { rows[0] = data }
+fn swapSides(pair: ref Pair) { pair.left = pair.right }
+fn assign(data: Array<i64>) -> i64 {
+    var own: Array<i64> = []
+    own = data
+    return len(own)
+}
+fn takeOut(place: ref Array<i64>) -> i64 {
+    const old = place
+    place = []
+    return len(old)
+}
+fn apart(both: (Array<i64>, i64)) -> i64 {
+    const (items, n) = both
+    return items[0] + n
+}
+Store().keep([1])

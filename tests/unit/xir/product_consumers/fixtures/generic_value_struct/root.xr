@@ -2,13 +2,13 @@ import "./library" as direct
 import "./facade" as facade
 struct Box<R> {
   value: R
-  readAs<U>(_marker: U) -> R { return this.value }
+  readAs<U>(_marker: U) -> R { return copy this.value }
 }
-fn directValue<T>(value: T) -> T {
+fn directValue<T>(value: move T) -> T {
   var box = direct.Box<T>{value: value}
   return box.value
 }
-fn facadeValue<T>(value: T) -> T {
+fn facadeValue<T>(value: move T) -> T {
   var box = facade.OriginBox<T>{value: value}
   return box.forwardAs<bool>(false)
 }

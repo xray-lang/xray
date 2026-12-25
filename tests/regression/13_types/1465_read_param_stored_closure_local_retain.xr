@@ -1,6 +1,7 @@
 var closures: Array<fn() -> i64> = []
 
-fn stash(data: Array<i64>) {
+fn stash(lent: Array<i64>) {
+    const data = copy lent
     closures.push(fn() -> i64 {
         return len(data)
     })

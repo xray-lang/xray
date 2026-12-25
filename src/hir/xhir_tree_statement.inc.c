@@ -25,6 +25,7 @@ static XrHirId bind_name(HirBuilder *b, XrHirId node, const char *name, const As
     XrHirDefId definition = declare_binding(b, name, origin, range, flags);
     node_at(b, node)->data = definition;
     def_at(b, definition)->node = node;
+    def_at(b, definition)->whole = b->whole;
     return node;
 }
 
@@ -175,9 +176,11 @@ static XrHirId build_pattern_group(HirBuilder *b, const AstNode *syntax) {
         const char *name = syntax->as.pattern_array.rest_name;
         node_at(b, node)->flags |= XR_HIR_FLAG_REST;
         XrHirId rest = name ? open_node(b, XR_HIR_NODE_NAME, binding) : 0;
-        if (rest)
+        if (rest) {
             bind_pattern(b, rest, name, binding ? binding : syntax,
                 binding ? name_span(binding->line, binding->column, name) : (XrHirSpan){0});
+            def_at(b, node_at(b, rest)->data)->flags |= XR_HIR_DEF_REST;
+        }
         add_child(b, rest);
     }
     return children_end(b, node, mark);
@@ -206,7 +209,8 @@ static XrHirId build_match(HirBuilder *b, const AstNode *syntax) {
     const MatchExprNode *match = &syntax->as.match_expr;
     XrHirId node = open_node(b, XR_HIR_NODE_MATCH, syntax);
     uint32_t mark = children_begin(b);
-    add_child(b, build(b, match->expr));
+    XrHirId value = build(b, match->expr);
+    add_child(b, value);
     for (int i = 0; i < match->arm_count && healthy(b); ++i) {
         const AstNode *syntax_arm = match->arms[i];
         if (!syntax_arm || syntax_arm->type != AST_MATCH_ARM) {
@@ -215,7 +219,9 @@ static XrHirId build_match(HirBuilder *b, const AstNode *syntax) {
         }
         uint32_t scope = scope_begin(b);
         XrHirId arm = open_node(b, XR_HIR_NODE_ARM, syntax_arm);
+        b->whole = value;
         XrHirId pattern = build(b, syntax_arm->as.match_arm.pattern);
+        b->whole = 0;
         XrHirId guard = build(b, syntax_arm->as.match_arm.guard);
         add_child(b, close_node(b, arm, pattern, guard, build(b, syntax_arm->as.match_arm.body), 3));
         scope_end(b, scope);
@@ -312,8 +318,10 @@ static XrHirId build_for_in(HirBuilder *b, const AstNode *syntax) {
     XrHirId collection = build(b, loop->collection);
     uint32_t scope = scope_begin(b), mark = children_begin(b);
     XrHirSyntaxId type = type_syntax(b, loop->item_type);
+    b->whole = collection;
     XrHirId first = loop_name(b, syntax, loop->item_name, type);
     XrHirId second = loop->is_keyvalue ? loop_name(b, syntax, loop->value_name, 0) : 0;
+    b->whole = 0;
     XrHirId body = build_loop_body(b, node, label, loop->body);
     scope_end(b, scope);
     XrHirId children[] = {first, second, collection, body};

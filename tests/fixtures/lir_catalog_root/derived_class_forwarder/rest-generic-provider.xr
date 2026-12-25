@@ -47,6 +47,6 @@ export fn parcelReader(text: string) -> JSON.WithRest<Parcel> {
     return relayDefault<Parcel>(text)
 }
 
-export fn arbitrary<T: JSON.Decodable>(item: T) -> JSON.WithRest<T> {
+export fn arbitrary<T: JSON.Decodable>(item: move T) -> JSON.WithRest<T> {
     return JSON.WithRest<T>{value:item,rest:{}}
 }

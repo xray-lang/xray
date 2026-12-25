@@ -5,22 +5,18 @@ static bool source_escape_prepare(SourceContext *ctx) {
     if (ctx->function_count && !declarations) return false;
     for (uint32_t f = 0; f < ctx->function_count; ++f) {
         if (!source_request_poll(ctx, NULL)) return false;
-        SourceNode *node = ctx->bodies[f].node;
-        SourceParameter *const *parameters = NULL;
-        uint32_t count = 0;
-        if (node && (source_item(ctx, node) == XR_HIR_DEF_FUNCTION || source_is(node, XR_HIR_NODE_CLOSURE))) {
-            parameters = source_function_decl_form(ctx, node).params;
-            count = (uint32_t)source_function_decl_form(ctx, node).param_count;
-        } else if (node && source_is_method(ctx, node)) {
-            parameters = source_method_decl_form(ctx, node).params;
-            count = (uint32_t)source_method_decl_form(ctx, node).param_count;
+        const SourceFunction *body = &ctx->bodies[f];
+        const uint32_t physical = ctx->functions[f].parameter_count;
+        const char **names = physical ? source_alloc(ctx, physical, sizeof(*names)) : NULL;
+        bool *lent = body->root_capture_lent && physical ? source_alloc(ctx, physical, sizeof(*lent)) : NULL;
+        if (ctx->diagnostic.status != XR_XIR_OK) return false;
+        for (uint32_t p = 0; p < physical; ++p) names[p] = source_physical_name(ctx, f, p);
+        for (uint32_t c = 0; lent && c < body->root_capture_count && c < physical; ++c) {
+            const XrXirType type = ctx->functions[f].parameters[c];
+            lent[c] = source_lent_type(&ctx->types, xr_xir_type_is_cell(&ctx->types, type) ?
+                xr_xir_cell_element(&ctx->types, type) : type, body->root_capture_lent[c]);
         }
-        uint32_t physical = ctx->functions[f].parameter_count;
-        if (count > physical) continue;
-        const char **names = count ? source_alloc(ctx, count, sizeof(*names)) : NULL;
-        if (count && !names) return false;
-        for (uint32_t p = 0; p < count; ++p) names[p] = source_parameter_form(ctx, parameters[p]).name;
-        declarations[f] = (XrXirEscapeDeclaration){names, count, physical - count};
+        declarations[f] = (XrXirEscapeDeclaration){names, lent};
     }
     XrXirDeclarations identities;
     XrXirModule module = source_module_view(ctx, &identities);

@@ -1,0 +1,49 @@
+// Who owns a container takes a snapshot of it without a word.
+const TABLE = [[1], [2]]
+class Store {
+    items: Array<i64> = [1, 2]
+    all() -> Array<i64> { return this.items }
+}
+struct Pair { left: Array<i64>
+    right: Array<i64> }
+enum Shape { Line { points: Array<i64> }, Dot }
+
+fn local() -> Array<i64> {
+    var own = [1, 2]
+    const old = own
+    own.push(3)
+    print(old, own)
+    return own
+}
+fn taken(data: move Array<i64>) -> Array<i64> {
+    const old = data
+    data.push(9)
+    print(old)
+    return data
+}
+fn fromTable() -> Array<i64> { return TABLE[1] }
+fn fromObject(store: Store) -> Array<i64> { return store.items }
+fn fromPair() -> Array<i64> {
+    const pair = Pair{left: [1], right: [2]}
+    const other = Pair{...pair, left: [3]}
+    return other.right
+}
+fn fromMatch() -> Array<i64> {
+    const shape = Shape.Line{points: [5]}
+    match (shape) {
+        Shape.Line { points } => { return points },
+        _ => { return [] },
+    }
+}
+fn fromLoop() -> Array<i64> {
+    for (row in [[1], [2, 3]]) {
+        if (len(row) > 1) { return row }
+    }
+    return []
+}
+fn forward<T>(value: move T) -> T { return value }
+
+local()
+print(taken([7]))
+print(fromTable(), fromObject(Store()), Store().all(), fromPair(), fromMatch(), fromLoop())
+print(forward([1]), forward("a"))

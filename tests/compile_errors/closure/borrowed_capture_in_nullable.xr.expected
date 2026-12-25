@@ -1,2 +1,2 @@
 --> 4:5 E0383
-borrowed closure capture cannot escape through nullable storage
+this function value uses `data`, which is only borrowed here, so it cannot escape through nullable storage; let it use a `copy`

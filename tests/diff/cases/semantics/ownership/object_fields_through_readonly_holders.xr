@@ -36,7 +36,7 @@ class Desk {
 final class Keep<T> {
     value: T
     list: Array<T>
-    init(value: T) { this.value = value; this.list = [] }
+    init(value: move T) { this.value = value; this.list = [] }
 }
 struct Two<T> { keep: Keep<T>; n: i64 }
 const kept = Doc(9)
@@ -74,7 +74,7 @@ fn optional(maybe: Maybe, doc: Doc?, desk: Desk) {
     add(ref doc!.lines, "lent")
     desk.shelf!.first.lines.push("deep")
 }
-fn generic<T>(twos: Array<Two<T>>, x: T) {
+fn generic<T>(twos: Array<Two<T>>, x: move T) {
     twos[0].keep.list.push(x)
     twos[len(twos) - 1].keep.value = x
     append(ref twos[0].keep.list, x)

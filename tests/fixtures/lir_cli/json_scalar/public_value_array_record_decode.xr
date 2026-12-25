@@ -1,7 +1,7 @@
 struct Batch { entries: Array<JSON.Value>; stamp: i64 }
 
 fn batch(entries: JSON.Value, stamp: JSON.Value) -> JSON.Value {
-    const object: JSON.Object = {"entries": entries, "stamp": stamp}
+    const object: JSON.Object = {"entries": copy entries, "stamp": copy stamp}
     return JSON.value(object)
 }
 

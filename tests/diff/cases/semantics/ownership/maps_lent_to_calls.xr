@@ -11,14 +11,14 @@ struct Row {
     count: i64
 }
 
-fn put<T>(place: ref T, value: T) -> () { place = value }
+fn put<T>(place: ref T, value: move T) -> () { place = value }
 fn append(text: ref string) -> () { text = text + "+" }
 fn grow(items: ref Array<i64>, value: i64) -> () { items.push(value) }
 
 fn putText(rows: ref Map<string, string>, key: string, value: string) -> () { rows[key] = value }
 fn putFlag(rows: ref Map<string, bool>, key: string, value: bool) -> () { rows[key] = value }
 fn putNumber(rows: ref Map<string, f64>, key: string, value: f64) -> () { rows[key] = value }
-fn putJson(rows: ref JSON.Object, key: string, value: JSON.Value) -> () { rows[key] = value }
+fn putJson(rows: ref JSON.Object, key: string, value: JSON.Value) -> () { rows[key] = copy value }
 fn drop(rows: ref JSON.Object, key: string) -> bool { return rows.delete(key) }
 fn passOn(rows: ref Map<string, f64>, times: i64) -> i64 {
     for (i in 0..times) { putNumber(ref rows, "n${i % 3}", i as f64) }
@@ -28,12 +28,12 @@ fn passOn(rows: ref Map<string, f64>, times: i64) -> i64 {
 fn putAll(texts: ref Map<string, string>, counts: ref Map<string, i64>, object: ref JSON.Object, items: ref Set<i64>,
     words: ref Array<string>, text: Map<string, string>, count: Map<string, i64>, value: JSON.Object, item: Set<i64>,
     word: Array<string>) -> () {
-    words = word
-    counts = count
-    object = value
-    texts = text
-    items = item
-    counts = count
+    words = copy word
+    counts = copy count
+    object = copy value
+    texts = copy text
+    items = copy item
+    counts = copy count
 }
 
 fn everyKind() -> () {
@@ -86,7 +86,7 @@ struct Pair {
 }
 class Holder {
     pair: Pair
-    init(pair: Pair) { this.pair = pair }
+    init(pair: Pair) { this.pair = copy pair }
 }
 fn inPlaces() -> () {
     var pair = Pair{left: {"p": 1}, right: {"q": "r"}}

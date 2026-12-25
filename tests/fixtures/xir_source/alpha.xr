@@ -16,14 +16,14 @@ export fn pack(left: string, first: i64, last: i64, right: string) -> string {
     return tag(left + right)
 }
 export fn identity<T>(value: T) -> T {
-    const copied = value
+    const copied = copy value
     return copied
 }
 fn requireSendable<T:Sendable>(value:T) -> T { return identity<T>(value) }
 export fn forward<T:Sendable>(value:T) -> T { return requireSendable<T>(value) }
-export fn first<T,U>(left:T,right:U)->T { return left }
+export fn first<T,U>(left:T,right:U)->T { return copy left }
 
-export fn pause<T>(value:T)->T { Task.yieldNow(); return value }
+export fn pause<T>(value:T)->T { Task.yieldNow(); return copy value }
 
 export fn invoke<A,B>(callback:fn(A)->B,value:A)->B { return callback(value) }
 export fn keep<A,B>(callback: escaping fn(A)->B)->fn(A)->B {
@@ -35,9 +35,9 @@ export fn nested<A,B>(transform: escaping fn(escaping fn(A)->B)->fn(A)->B,callba
     return apply(transform, callback)
 }
 export fn frozen<T:Sendable>(value:T)->fn()->T {
-    var stored = value
+    var stored = copy value
     const read = fn()->T { Task.yieldNow(); return requireSendable<T>(stored) }
-    stored = value
+    stored = copy value
     return read
 }
 
@@ -74,16 +74,16 @@ export struct Complete {
 }
 export struct GenericRecord<T> { value:T }
 
-export struct GenericDefault<T> { value:T; identity:fn(T)->T=fn(x:T)->T{return x}; label:string="generic" }
-export struct GenericEmpty<T>{identity:fn(T)->T=fn(x:T)->T{return x};count:i64}
+export struct GenericDefault<T> { value:T; identity:fn(T)->T=fn(x:T)->T{return copy x}; label:string="generic" }
+export struct GenericEmpty<T>{identity:fn(T)->T=fn(x:T)->T{return copy x};count:i64}
 export struct GenericNested<T>{inner:GenericEmpty<T>}
 
 export struct ReadBox<T> {
     value:T
-    private fetch()->T{return this.value}
+    private fetch()->T{return copy this.value}
     protected relay(other:ReadBox<T>)->T{return other.fetch()}
     get()->T{return this.relay(this)}
-    take(other:T)->T{return other}
+    take(other:T)->T{return copy other}
     snapshot()->fn()->T{return fn()->T{return this.fetch()}}
     bound()->fn()->T{return this.fetch}
 }
@@ -95,13 +95,13 @@ export struct Construct<T> {
     const label:string
     const stamp:i64=5
     init(value, yes:bool) {
-        this.value=value
-        this.copy=value
+        this.value=copy value
+        this.copy=copy value
         if(yes) { this.label="ctor" } else { this.label="fallback" }
         const capture=fn()->T { return this.value }
         this.copy=capture()
     }
-    get()->T { return this.value }
+    get()->T { return copy this.value }
 }
 
 export struct ConstructorControl {
@@ -145,11 +145,11 @@ export fn argumentExplicit()->string { return argumentStep("explicit",1) }
 fn argumentDefault()->string { Task.yieldNow(); return argumentStep("default",2) }
 export fn argumentCall(first:string,second:string=argumentDefault())->string { return first+second }
 export fn argumentCount()->i64 { return argumentOrder.load() }
-export fn argumentIdentity<T>(value:T,identity:fn(T)->T=fn(item:T)->T { return item })->T { return identity(value) }
+export fn argumentIdentity<T>(value:T,identity:fn(T)->T=fn(item:T)->T { return copy item })->T { return identity(value) }
 export struct ArgumentBox<T> {
     const value:T
     const label:string
-    init(value,label:string=argumentDefault()) { this.value=value; this.label=label }
+    init(value,label:string=argumentDefault()) { this.value=copy value; this.label=label }
     suffix(text:string=argumentDefault())->string { return "v"+text }
 }
 
@@ -167,42 +167,42 @@ export fn argumentFailure(first:string,second:i64=argumentFault())->i64 {
 
 export struct StaticFactory<T> {
     const value:T
-    private init(value) { this.value=value }
+    private init(value) { this.value=copy value }
     static failure(first:string, second:i64=argumentFault())->i64 {
         argumentOrder.fetchAdd(1000000)
         return second
     }
-    static relay(value:StaticFactory<T>)->StaticFactory<T> { return value }
+    static relay(value:StaticFactory<T>)->StaticFactory<T> { return copy value }
     static make(value:T)->StaticFactory<T> { return StaticFactory<T>(value) }
-    static identity(value:T, transform:fn(T)->T=fn(item:T)->T { return item })->T { return transform(value) }
+    static identity(value:T, transform:fn(T)->T=fn(item:T)->T { return copy item })->T { return transform(value) }
     private static label()->string { return "private"+"static" }
     static exported()->fn()->string { return StaticFactory<T>.label }
 }
 
 export struct MethodBox<T> {
     value:T
-    private hidden<U>(value:U)->U { return value }
+    private hidden<U>(value:U)->U { return copy value }
     bound<U>()->fn(U)->U { return this.hidden<U> }
-    map<U>(value:U, transform:fn(T,U)->U=fn(outer:T,item:U)->U { return item })->U {
+    map<U>(value:U, transform:fn(T,U)->U=fn(outer:T,item:U)->U { return copy item })->U {
         return transform(this.value,value)
     }
-    static choose<U>(outer:T,value:U)->U { return value }
+    static choose<U>(outer:T,value:U)->U { return copy value }
 }
 
 export enum Event<T:Sendable> { Empty, Data { value:T, label:string } }
-fn raiseError<E:Error>(error:E) throws(E)->i64 { throw error }
-fn eraseError<E:Error>(error:E)->Error { return error }
+fn raiseError<E:Error>(error:E) throws(E)->i64 { throw copy error }
+fn eraseError<E:Error>(error:E)->Error { return copy error }
 export fn failEvent<T:Sendable>(value:T) throws(Error)->i64 {
-    const error:Error=eraseError<Event<T>>(Event<T>.Data { value:value, label:"owned" })
+    const error:Error=eraseError<Event<T>>(Event<T>.Data { value:copy value, label:"owned" })
     Task.yieldNow()
     return raiseError<Error>(eraseError<Error>(error))
 }
-export fn event<T:Sendable>(v:T)->Event<T> { return Event<T>.Data { label:"owned", value:v } }
+export fn event<T:Sendable>(v:T)->Event<T> { return Event<T>.Data { label:"owned", value:copy v } }
 export fn eventValue<T:Sendable>(v:Event<T>,fallback:T)->T {
-    return match(v) { Event.Data { value } => value, Event.Empty => fallback, }
+    return match(v) { Event.Data { value } => copy value, Event.Empty => copy fallback, }
 }
 
-fn conditionalIdentity<T:Sendable>(value:T)->T { return value }
+fn conditionalIdentity<T:Sendable>(value:T)->T { return copy value }
 export struct ConditionalBox<T> {
     value:T
     checked()->T where T:Sendable { return conditionalIdentity<T>(this.value) }
@@ -212,5 +212,5 @@ export struct ConditionalBox<T> {
     static forward<U>(value:U,transform:fn(U)->U=fn(item:U)->U{return conditionalIdentity<U>(item)})->U where T:Sendable,U:Sendable {
         return transform(value)
     }
-    raise() throws(T)->i64 where T:Error { throw this.value }
+    raise() throws(T)->i64 where T:Error { throw copy this.value }
 }

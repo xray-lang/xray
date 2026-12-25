@@ -9,7 +9,7 @@ fn values() -> (i64, string) {
 }
 
 fn first<T>(pair: (T, string)) -> T {
-    return pair[FIRST]
+    return copy pair[FIRST]
 }
 
 fn main() {

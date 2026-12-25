@@ -116,6 +116,8 @@ XR_FUNC void xr_hir_tree_build_bodies(XrHirTree *tree);
 
 /* Point the view at the rows as they are now. */
 XR_FUNC void xr_hir_tree_publish(XrHirTree *tree);
+/* Marks the names of borrowed parts, once the types are known. */
+XR_FUNC void xr_hir_tree_mark_lent(XrHirTree *tree);
 /* What a definition stands for once imports and aliases of names are followed. */
 XR_FUNC XrHirDefId xr_hir_tree_subject(const XrHirTree *tree, XrHirDefId definition);
 

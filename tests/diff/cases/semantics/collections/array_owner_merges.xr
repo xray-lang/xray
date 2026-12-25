@@ -3,7 +3,7 @@
 // keep their own. Either way each binding sees exactly its own Array.
 
 fn grow(a: Array<i64>, x: i64) -> Array<i64> {
-    var b = a
+    var b = copy a
     b.push(x)
     return b
 }

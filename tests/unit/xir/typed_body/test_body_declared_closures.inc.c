@@ -180,7 +180,7 @@ static void declared_closure_receivers(void) {
     const char *positive[]={
         "fn outer()->i64{const base=7;fn add(a:i64,b:i64)->i64{return base+a*10+b};const relay=()=>add(b:2,a:3);return relay()};print(outer())",
         "fn outer(){const base=7;fn values(n:i64=2)->Iterator<i64>{yield base+n};const values_now=values()};outer()",
-        "fn outer<T>(value:T)->T{fn choose(a:T,b:i64=2)->T{return a};return choose(a:value)};print(outer(3))",
+        "fn outer<T>(value:T)->T{fn choose(a:move T,b:i64=2)->T{return a};return choose(a:value)};print(outer(3))",
         "fn outer()->i64{const base=7;fn add(n:i64,step:i64=1)->i64{if(n==0){return base};return add(n:n-step)};return add(n:3)};print(outer())",
         "fn outer()->i64{const base=7;fn add(a:i64,b:i64=2)->i64{return base+a*10+b};fn relay()->i64{return add(a:3)};return relay()};print(outer())",
         "fn outer()->i64{const base=7;fn add(a:i64,...tail:i64)->i64{return base+a+len(tail)};return add(a:3)};print(outer())",

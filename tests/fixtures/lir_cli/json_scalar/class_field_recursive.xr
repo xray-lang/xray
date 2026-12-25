@@ -2,7 +2,7 @@ class Base {
     value: JSON.Value
 
     init(value: JSON.Value) {
-        this.value = value
+        this.value = copy value
     }
 }
 
@@ -16,7 +16,7 @@ class Box extends Base {
 }
 
 fn replace(box: Base, next: JSON.Value) {
-    box.value = next
+    box.value = copy next
 }
 
 fn snapshot() -> (JSON.Value, JSON.Value) {

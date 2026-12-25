@@ -2,7 +2,7 @@ class Flags {
     const rows: Array<Array<bool>>
 
     init(rows: Array<Array<bool>>) {
-        this.rows = rows
+        this.rows = copy rows
     }
 }
 

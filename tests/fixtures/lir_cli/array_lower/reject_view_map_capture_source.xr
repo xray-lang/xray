@@ -1,5 +1,5 @@
 fn make(origin: Map<string, i64>) -> fn() -> i64 {
-    var table = origin
+    var table = copy origin
     var values = [1, 2]
     const part: Slice<i64> = values[:]
     print(part[0])

@@ -1,4 +1,4 @@
 {
   "line": 2,
-  "message": "E0383: borrowed closure capture cannot escape through a return"
+  "message": "E0383: this function value uses `data`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`"
 }

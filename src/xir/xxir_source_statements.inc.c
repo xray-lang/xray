@@ -78,6 +78,10 @@ static bool source_provide_keys(SourceContext *ctx, SourceNode *node) {
         if (!source_copy_type(ctx, block.bindings[i].value, element) ||
             !source_expression(ctx, block.bindings[i].value, (SourceExpectedType){true,element,false}, &provided))
             return false;
+        /* The key takes what it is given. A copy leaves a name its value. */
+        if (!source_is(block.bindings[i].value, XR_HIR_NODE_MOVE) &&
+            !source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_COPY,.type=element,.args={provided.id}}, &provided))
+            return false;
         XrXirInstruction init={.op=XR_XIR_CALL,.type=value.type,.immediate=constructor};
         bindings[i].key=value;
         if(!source_type_arguments(ctx,key,&element,1,&init) ||

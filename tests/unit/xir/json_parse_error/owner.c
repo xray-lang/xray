@@ -58,7 +58,7 @@ static void check_encode_identity(const XrXirSourceRequest *request) {
 
 static const char with_rest_use[] =
     "fn value(parts: JSON.WithRest<i64>) -> i64 { return parts.value }\n"
-    "fn remaining<T>(parts: JSON.WithRest<T>) -> JSON.Object { return parts.rest }\n"
+    "fn remaining<T>(parts: JSON.WithRest<T>) -> JSON.Object { return copy parts.rest }\n"
     "fn across(parts: JSON.WithRest<string>) -> JSON.Object { return remaining(parts) }\n";
 
 static void check_with_rest_identity(const XrXirSourceRequest *request) {

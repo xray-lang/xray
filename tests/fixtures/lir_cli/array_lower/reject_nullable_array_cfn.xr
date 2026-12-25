@@ -1,5 +1,5 @@
 fn pass(value: Array<u8>?) -> Array<u8>? {
-    return value
+    return copy value
 }
 
 fn exercise() {

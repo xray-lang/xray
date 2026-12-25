@@ -1,5 +1,5 @@
 fn identity(value: JSON.Value) -> JSON.Value {
-    return value
+    return copy value
 }
 
 fn relay(callback: fn(JSON.Value) -> JSON.Value, input: JSON.Value) -> JSON.Value {

@@ -1,6 +1,6 @@
 final class ContextKey<T: Sendable> implements Sendable {
     const value: T
-    init(value: T) { this.value = value }
+    init(value: move T) { this.value = value }
 }
 const key = ContextKey<i64>(41)
 provide (key: 42) { print(key.value) }

@@ -1,13 +1,13 @@
 fn append(values: ref Array<u8>) { values.push(17 as u8) }
 
 fn materialize(source: Array<u8>) -> Array<u8> {
-    var local = source
+    var local = copy source
     append(ref local)
     return local
 }
 
 fn replace(target: ref Array<u8>, incoming: Array<u8>) {
-    target = incoming
+    target = copy incoming
 }
 
 fn example() {

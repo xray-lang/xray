@@ -780,7 +780,7 @@ static void nonescape_observer_ownership(void) {
     XrXirModule module={.stage=XR_XIR_BUILT,.functions=functions,.function_count=3,
         .declarations=&declarations,.types=&types,.linkage_kind=XR_XIR_PROGRAM};
     const char *name="callback";
-    XrXirEscapeDeclaration names[]={{0},{.captures=1},{.names=&name,.count=1}};
+    XrXirEscapeDeclaration names[]={{0},{0},{.names=&name}};
     XrXirEscapeBuilder *builder=NULL;
     size_t attempts=source_program_compile_attempts;
     CHECK(xr_xir_escape_builder_new(suite_context,&module,names,NULL,&builder)==XR_XIR_OK && builder);

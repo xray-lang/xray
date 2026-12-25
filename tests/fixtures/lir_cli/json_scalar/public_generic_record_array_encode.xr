@@ -5,7 +5,7 @@ struct Sibling { caption: string; code: i64 }
 struct Measurement { label: string; reading: f64 }
 
 fn grow(old: Array<Entry<i64>>) -> Array<Entry<i64>> {
-    var rows = old
+    var rows = copy old
     rows.push(Entry<i64>{title: "新" + "雪", value: -7})
     return rows
 }

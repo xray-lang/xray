@@ -1,6 +1,6 @@
 class Box {
     payload: JSON.Object
-    init(value: JSON.Object) { this.payload = value }
+    init(value: JSON.Object) { this.payload = copy value }
 }
 
 fn choose(box: Box) -> Box {

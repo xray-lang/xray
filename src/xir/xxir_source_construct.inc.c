@@ -319,7 +319,7 @@ typedef struct SourceSuspendExplanation {
     bool truncated;
 } SourceSuspendExplanation;
 
-static const char *source_suspend_parameter_name(SourceContext *ctx, uint32_t function, uint32_t parameter) {
+static const char *source_physical_name(SourceContext *ctx, uint32_t function, uint32_t parameter) {
     if (function >= ctx->function_count) return NULL;
     const SourceFunction *body = &ctx->bodies[function];
     if (parameter < body->root_capture_count && body->root_capture_names)
@@ -335,6 +335,7 @@ static const char *source_suspend_parameter_name(SourceContext *ctx, uint32_t fu
         count = (uint32_t)source_method_decl_form(ctx, node).param_count;
     }
     uint32_t physical = ctx->functions[function].parameter_count;
+    if (node && !parameter && physical == count + 1 && source_is_method(ctx, node)) return "this";
     if (count > physical || parameter < physical - count || parameter - (physical - count) >= count) return NULL;
     return source_parameter_form(ctx, parameters[parameter - (physical - count)]).name;
 }
@@ -378,7 +379,7 @@ static XrXirStatus source_suspend_explain_step(void *context, const XirSuspendCa
         ", which may suspend" : ", which calls a function value that may suspend";
     if (step->parameter_dependency && step->callee < walk->module->function_count) {
         const SourceFunctionLabel callee = source_function_label(ctx, step->callee);
-        const char *name = source_suspend_parameter_name(ctx, step->callee, step->parameter);
+        const char *name = source_physical_name(ctx, step->callee, step->parameter);
         written = snprintf(segment, sizeof(segment), "%s -> %s%s%s of %s%s", body.text, name ? "parameter `" : "a captured value",
             name ? name : "", name ? "`" : "", callee.text, tail);
         walk->parameter_source = step->function;

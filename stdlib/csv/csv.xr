@@ -96,7 +96,7 @@ export class CsvParseReport {
     linebreak: string
     truncated: bool
 
-    init(document: CsvDocument, diagnostics: Array<CsvDiagnostic>, delimiter: rune,
+    init(document: CsvDocument, diagnostics: move Array<CsvDiagnostic>, delimiter: rune,
                 linebreak: string, truncated: bool) {
         this.document = document
         this.diagnostics = diagnostics
@@ -517,7 +517,7 @@ export fn parseReport(data: string, delimiter: CsvDelimiter = CsvDelimiter.Exact
         delimiter: delimiter,
         quoteChar: quoteChar,
         escapeChar: escapeChar,
-        header: header,
+        header: copy header,
         trimFields: trimFields,
         skipEmptyLines: skipEmptyLines,
         commentPrefix: commentPrefix,
@@ -563,7 +563,7 @@ export fn parse(data: string, delimiter: CsvDelimiter = CsvDelimiter.Exact { del
         delimiter: delimiter,
         quoteChar: quoteChar,
         escapeChar: escapeChar,
-        header: header,
+        header: copy header,
         trimFields: trimFields,
         skipEmptyLines: skipEmptyLines,
         commentPrefix: commentPrefix,

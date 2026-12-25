@@ -2,8 +2,8 @@ class Reading {
     const flags: Array<bool>
     const rates: Array<f64>
     init(rates: Array<f64>, flags: Array<bool>) {
-        this.flags = flags
-        this.rates = rates
+        this.flags = copy flags
+        this.rates = copy rates
     }
 }
 

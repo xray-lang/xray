@@ -1,4 +1,4 @@
-fn surround<T>(value:T)->((),T,()){return ((),value,())}
+fn surround<T>(value:move T)->((),T,()){return ((),value,())}
 export fn referenceAnswer()->i64 {
     const frozen=comptime { ((),"frozen",(3,()),()) }
     assert(frozen[1]=="frozen" && frozen[2][0]==3)

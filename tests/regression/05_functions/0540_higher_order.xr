@@ -189,7 +189,7 @@ fn test_pipe() {
 
 @test
 fn test_identity_function() {
-    fn identity<T>(x: T) -> T { return x }
+    fn identity<T>(x: move T) -> T { return x }
     
     expectEqual(identity(42), 42)
     expectEqual(identity("hello"), "hello")

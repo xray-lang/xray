@@ -1,0 +1,2 @@
+--> 4:23 E0383
+`xs` is only borrowed here, so a task cannot have it, because it may run after the call; give the task a `copy`

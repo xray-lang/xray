@@ -14,7 +14,7 @@ fn tail() -> (i64,) {
     return (19,)
 }
 fn combine(items: Array<i64>, first: i64, middle: i64, last: i64) -> i64 {
-    var copy = items
+    var copy = copy items
     copy[0] = 23
     return items[0] * 1000000 + first * 10000 + middle * 100 + last + copy[0] + source[0]
 }

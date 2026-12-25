@@ -5,12 +5,14 @@
 #include "xxir_storage_flow.h"
 
 /* Parameter spellings are synchronous declaration borrows. No AST or caller
- * storage survives the analysis. Physical name offsets include hidden captures
- * and receivers, while environment roles come from declaration identities.
- * A NULL table checks admitted external declarations without source spellings. */
+ * storage survives the analysis. Each table is NULL or has one row for every
+ * parameter, hidden captures and receivers included, while environment roles
+ * come from declaration identities. A parameter without a spelling has a NULL
+ * name. `lent` marks a capture that belongs to a caller of the function around
+ * the closure. That closure ends with the call, like one that captures a view. */
 typedef struct XrXirEscapeDeclaration {
     const char *const *names;
-    uint32_t count, captures;
+    const bool *lent;
 } XrXirEscapeDeclaration;
 
 typedef struct XrXirEscapeDiagnostic {

@@ -1,0 +1,2 @@
+--> 3:5 E0383
+this function value uses `xs`, which is only borrowed here, so it cannot escape through a return; let it use a `copy`

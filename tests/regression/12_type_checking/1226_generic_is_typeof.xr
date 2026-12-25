@@ -3,7 +3,7 @@
 
 class Box<T> {
     value: T
-    init(v: T) {
+    init(v: move T) {
         this.value = v
     }
 }
@@ -15,7 +15,7 @@ struct Pair<A, B> {
 
 class Wrapper<T> {
     value: T
-    init(v: T) {
+    init(v: move T) {
         this.value = v
     }
 }
