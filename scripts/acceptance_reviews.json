@@ -514,6 +514,7 @@
   "tests/diff/cases/semantics/oop/class_field_set_outside.xr": {"input": "9c20fcf7ebd0da0475370c57dfc79e8515d67a8b57c7c56c05d19a6b82aa7c65"},
   "tests/diff/cases/semantics/oop/derived_constructor_branching_arguments.xr": {"input": "cc7819792ef927f0c2cbc162fc0f159170a9a0b1c7123fca6dccaf535a18e547"},
   "tests/diff/cases/semantics/oop/enum_dynamic_read_aggregate.xr": {"input": "d8a178b9edf0b135e2c36760a1bade2d432b84249961b61e3e94efeb60069013"},
+  "tests/diff/cases/semantics/oop/enum_method_throws.xr": {"input": "d425f1cad3527242dbe1208c12079241da92035b669864251f507543998e7b0c"},
   "tests/diff/cases/semantics/oop/generic_call_in_constructor.xr": {"input": "5a5d79e7dc669d437e50a28251a34e2cfacc97e15f201536945c880270a380ac"},
   "tests/diff/cases/semantics/oop/generic_inferred_nested_monomorphization.xr": {"input": "9cdc1d274543c9af25c050a5e3b1aab23d904f6e6358d181d1267c168bd8c935"},
   "tests/diff/cases/semantics/oop/generic_instance_in_declared_member_types.xr": {"input": "14476766403f2b6697b68cbc0431ad75b42cda072e80e9696fd66f814223f6e8"},
