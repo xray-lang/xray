@@ -116,6 +116,12 @@ static bool source_write_scan(SourceNode *node, void *pointer) {
         break;
     }
     case XR_HIR_NODE_UPDATE: written = source_written_update(scan->ctx, node); break;
+    case XR_HIR_NODE_BIND: {
+        const SourceVarDeclForm declared = source_var_decl_form(scan->ctx, node);
+        SourceNode *root = declared.borrows ? source_ref_root_syntax(scan->ctx, declared.initializer) : NULL;
+        if (root && source_is_name(root)) written = source_variable_form(scan->ctx, root).name;
+        break;
+    }
     case XR_HIR_NODE_CALL: {
         if (source_is_super_call(scan->ctx, node)) break;
         const SourceCallExprForm call = source_call_expr_form(scan->ctx, node);

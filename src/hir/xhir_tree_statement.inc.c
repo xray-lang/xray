@@ -39,7 +39,7 @@ static XrHirId build_binding(HirBuilder *b, const AstNode *syntax) {
     const VarDeclNode *var = &syntax->as.var_decl;
     XrHirId node = open_node(b, XR_HIR_NODE_BIND, syntax);
     XrHirSpan range = name_span(syntax->line, syntax->column, var->name);
-    uint32_t flags = var->is_const ? 0 : XR_HIR_DEF_MUTABLE;
+    uint32_t flags = (var->is_const ? 0 : XR_HIR_DEF_MUTABLE) | (var->borrows ? XR_HIR_DEF_BORROWED : 0u);
     /* A local function value may call itself, unless the name already means
      * something outside. */
     bool names_itself = var->initializer && var->initializer->type == AST_FUNCTION_EXPR &&

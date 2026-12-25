@@ -17,6 +17,7 @@ order: 006
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
 Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
+         |  Identifier (':' Type)? '=' 'ref' Expression
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
@@ -111,6 +112,58 @@ var (q, r) = divmod(17, 5)
 - 解构变量数必须匹配（除 rest 模式外）。
 
 当前新 XIR 准入平坦 Tuple 的 `var` / `const` 解构：名字或 `_` 叶、精确有序 arity、Unit 和必须带逗号的 singleton，适用于局部、模块及闭包捕获。RHS 只求值一次，全部字段取出后才建立第一个绑定，随后按模式中的顺序逐个初始化；两次初始化之间不执行用户代码，程序看不到只初始化了一部分的解构。`_` 不建立名字；泛型定义按原约束检查，不因解构取得额外权限。嵌套 pattern、rest、数组解构、spread 与 match 仍是独立合法未实现责任，当前入口明确拒绝；平坦子片不代表全部解构已完成。叶上类型注解当前尚未准入。精确准备、失败及初始化合同见 §17.35。
+
+#### 5.1.4 `ref`：给一个位置起名
+
+`const b = ref place` 与 `var b = ref place` 建立的名字不拥有值，它就是那个位置的另一个名字。普通的 `const b = a`、`var b = a` 仍然得到自己的一份值。
+
+<!-- xr-source:example decl-ref-name -->
+```xray @id=decl-ref-name @run
+struct Row {
+    cells: Array<i64>
+    label: string
+}
+
+fn work() {
+    var rows = [Row{cells: [1, 2], label: "a"}, Row{cells: [3], label: "b"}]
+    const first = ref rows[0].cells     // 只读，不复制
+    print(len(first), first[1])
+    var cells = ref rows[1].cells       // 可改写，改的就是原来的数组
+    cells.push(4)
+    cells[0] = 30
+    print(rows[1].cells)
+}
+
+work()
+```
+```output
+2 2
+[30, 4]
+```
+<!-- /xr-source -->
+
+- **位置。** `place` 是一个变量，或由变量、参数、`this` 经字段、下标、`!` 到达的位置。函数返回值等临时值没有位置，先存进变量再借（`E0356`）。位置在声明处只求一次：下标越界、键不存在、`!` 遇到 `null` 都在声明处停止程序，之后下标变量再改也不影响这个名字。
+- **权限。** `const` 只能读，`var` 可以改。`var` 要求位置本身可写，普通参数、`const` 变量及其部分只能用 `const`（`E0353`）。给可写的名字赋值，写的就是那个位置，与 `ref` 参数相同。
+- **不能改指。** `b = ref other` 是错误（`E0207`）；解构声明也不能写 `ref`。名字的类型就是位置的类型。
+- **存活期。** 从声明到最后一次使用，不是到块末尾。期间 `const` 名字允许别处读、不许改，同一位置可以有多个；`var` 名字独占，别处既不能读也不能改。冲突报 `E0382`，规则与视图、`ref` 参数相同（§2.4.2、§2.14.4），包括被调用的代码可能访问的 class 字段和模块变量。可以从它再借：`const c = ref b`、`var c = ref b`、`f(ref b)`，内层用完后外层恢复可用。
+- **不拥有。** 不能 `move`（`E0397`），借用未结束时拥有者也不能 `move`（`E0382`）。需要自己的一份时写 `const own = b`，或用 `copy b`。
+- **不保存。** 闭包目前不能使用这种名字，顶层的这种名字不能在函数里使用（`E0363`）；把它作为参数传入。被闭包共享的变量目前也不能这样借出（`E0382`）。
+- **跨挂起。** 位置在当前函数自己的变量里时，可以跨过 `await` 等挂起点。位置在 class 字段或模块变量里时不可以。
+
+<!-- xr-source:example decl-ref-name-conflict -->
+```xray @id=decl-ref-name-conflict @error=E0382
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    data.push(3)            // error: view 之后还要用
+    print(view[0])
+}
+
+work()
+```
+<!-- /xr-source -->
+
+`const hit = ref map.get(key)` 借住 `map` 里找到的值，找不到时为 `null`；`hit` 最后一次使用之前不能修改 `map`。它只能读，不插入键。要修改已有的条目，写 `var item = ref map[key]`。
 
 ### 5.2 `fn` 函数声明
 
@@ -1399,6 +1452,7 @@ export * from "./other"
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
 Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
+         |  Identifier (':' Type)? '=' 'ref' Expression
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
@@ -1493,6 +1547,58 @@ Constraints:
 - The number of destructured bindings must match (except with rest patterns).
 
 The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `_` leaves, exact ordered arity, Unit and comma-marked singletons, for locals, module bindings and closure capture. Evaluate the RHS once and take out every field before starting the first binding, then start the bindings one by one in pattern order. No user code runs between two of them, so a program cannot observe a partly started destructuring. `_` creates no name and ordinary generics retain definition-time constraints and permissions. Nested patterns, rest, array destructuring, spread and match remain separate legal but unimplemented obligations and reject at the current entry; this flat subset does not complete all destructuring. Leaf type annotations are not yet admitted. See §17.35 for exact preparation, failure and initialization rules.
+
+#### 5.1.4 `ref`: naming a place
+
+`const b = ref place` and `var b = ref place` create a name that owns no value: it is another name for that place. Ordinary `const b = a` and `var b = a` still give the name a value of its own.
+
+<!-- xr-source:example decl-ref-name -->
+```xray @id=decl-ref-name @run
+struct Row {
+    cells: Array<i64>
+    label: string
+}
+
+fn work() {
+    var rows = [Row{cells: [1, 2], label: "a"}, Row{cells: [3], label: "b"}]
+    const first = ref rows[0].cells     // reads it, copies nothing
+    print(len(first), first[1])
+    var cells = ref rows[1].cells       // may change it: this is the array in `rows`
+    cells.push(4)
+    cells[0] = 30
+    print(rows[1].cells)
+}
+
+work()
+```
+```output
+2 2
+[30, 4]
+```
+<!-- /xr-source -->
+
+- **Place.** `place` is a variable, or what a variable, a parameter or `this` leads to through fields, indexes and `!`. A temporary such as a call result has no place; store it in a variable first (`E0356`). The place is found once, at the declaration: an index out of range, a missing key and a `null` in front of `!` stop the program there, and a later change of the index variable does not affect the name.
+- **Permission.** A `const` name can only read, and a `var` name can write. `var` needs a place that can be written; ordinary parameters, `const` variables and their parts allow `const` only (`E0353`). Assigning to a writable name writes the place, as with a `ref` parameter.
+- **One place.** `b = ref other` is an error (`E0207`), and a destructuring declaration cannot use `ref`. The type of the name is the type of the place.
+- **Lifetime.** From the declaration to the last use, not to the end of the block. Meanwhile a `const` name lets others read the place but not change it, and one place can have several; a `var` name is exclusive, and nothing else can read or change the place. Conflicts report `E0382` under the rules of views and `ref` parameters (§2.4.2, §2.14.4), which include class fields and module variables that called code may access. The name can be lent again: with `const c = ref b`, `var c = ref b` or `f(ref b)`, the outer name is usable again after the last use of the inner one.
+- **No ownership.** The name cannot be moved (`E0397`), and neither can the owner while the name is in use (`E0382`). For a value of its own, write `const own = b` or use `copy b`.
+- **Not kept.** A closure cannot use such a name yet, and a function cannot use one of the top level (`E0363`); pass it as an argument. A variable that a closure shares cannot be lent this way yet either (`E0382`).
+- **Suspension.** A name for a place in a variable of the current function can stay in use across `await` and other suspension points. A name for a class field or a module variable cannot.
+
+<!-- xr-source:example decl-ref-name-conflict -->
+```xray @id=decl-ref-name-conflict @error=E0382
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    data.push(3)            // error: view is used again below
+    print(view[0])
+}
+
+work()
+```
+<!-- /xr-source -->
+
+`const hit = ref map.get(key)` borrows the value found in `map`, or is `null` when there is none; `map` cannot change until the last use of `hit`. It only reads and inserts no key. To change an entry that is there, write `var item = ref map[key]`.
 
 ### 5.2 `fn` function declaration
 

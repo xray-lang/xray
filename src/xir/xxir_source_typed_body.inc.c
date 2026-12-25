@@ -103,6 +103,8 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
     XrXirType physical=symbol->type;
     bool refers=symbol->captured||(symbol->is_parameter&&symbol->declared_mode==XR_PARAM_REF);
     if(refers&&symbol->mutable&&!symbol->direct_borrowed&&!source_cell_type(ctx,symbol->type,&physical))return false;
+    if(symbol->lent&&!source_intern_type(ctx,(XrXirTypeNode){.kind=symbol->mutable?XR_XIR_TYPE_MUT_SLICE:XR_XIR_TYPE_SLICE,
+        .element=symbol->type},&physical))return false;
     size_t length=source_text_size(ctx,symbol->name);if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     XrXirTypedBodyOrigin definition=source_hir_origin(ctx,symbol->node,symbol->declaration);definition.module=symbol->module;
     if(symbol->declaration&&symbol->declaration<=ctx->query.declaration_count) {
@@ -121,7 +123,7 @@ static bool source_hir_binding_register(SourceContext *ctx,SourceName *symbol,Xr
         .logical=symbol->type,.physical=physical,.annotation=symbol->annotation,.has_annotation=symbol->has_annotation,
         .storage=source_hir_storage(symbol),.mode=symbol->declared_mode,
         .rebindable=symbol->mutable,.construction=symbol->construction,.direct_borrowed=symbol->direct_borrowed,
-        .is_parameter=symbol->is_parameter,.parameter=symbol->index,.location=symbol->index};
+        .borrowed=symbol->borrowed,.lent=symbol->lent,.is_parameter=symbol->is_parameter,.parameter=symbol->index,.location=symbol->index};
     input.history=ctx->history!=NULL;
     if(binding_function==UINT32_MAX&&ctx->history) {
         uint32_t accessor=0;

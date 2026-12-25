@@ -8,6 +8,7 @@
  */
 static uint32_t source_root_slot_owner(SourceContext *ctx, uint32_t function, uint32_t value) {
     const XrXirFunction *body = &ctx->functions[function];
+    value = xr_xir_lent_place(body,value);
     for (uint32_t step = 0; step < body->instruction_count; ++step) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return UINT32_MAX;
         if (value < body->parameter_count || value - body->parameter_count >= body->instruction_count)
@@ -22,7 +23,8 @@ static uint32_t source_root_slot_owner(SourceContext *ctx, uint32_t function, ui
 }
 /* An operation that stores a whole binding, which can be one of a module. */
 static bool source_root_slot_stores(const XrXirFunction *body, const XrXirInstruction *op) {
-    return xr_xir_op_writes_cell(body, op) || xr_xir_op_writes_slot(body, op);
+    return xr_xir_op_writes_cell(body, op) || xr_xir_op_writes_slot(body, op) || (op->op == XR_XIR_PLACE_WRITE &&
+        xr_xir_place_kind(body, xr_xir_lent_place(body, op->args[0])) == XR_XIR_PLACE_SLOT);
 }
 static bool source_root_slot_link(SourceContext *ctx, SourceRootFlow *flow,
     uint32_t function, uint32_t slot, uint32_t value, uint32_t *at) {

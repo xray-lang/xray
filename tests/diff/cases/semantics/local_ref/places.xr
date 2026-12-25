@@ -1,0 +1,140 @@
+// `const b = ref place` reads the place and `var b = ref place` may write it.
+// Neither makes a value of its own.
+struct Row {
+    cells: Array<i64>
+    tag: string
+    count: i64
+}
+
+class Box {
+    items: Array<i64> = []
+    init() {}
+}
+
+fn grow(cells: ref Array<i64>, value: i64) {
+    cells.push(value)
+}
+
+fn wholeBinding() {
+    var data = [1, 2, 3]
+    const saved = data
+    const view = ref data
+    print(view[0], len(view), data)
+    var edit = ref data
+    edit[1] = 7
+    edit = [4, 5]
+    edit.push(6)
+    print(data, saved)
+}
+
+fn partsOfValues() {
+    var row = Row{ cells: [1], tag: "a", count: 1 }
+    var tag = ref row.tag
+    tag += "b"
+    tag += "c"
+    var count = ref row.count
+    count += 3
+    var cells = ref row.cells
+    cells.push(2)
+    print(row.tag, row.count, row.cells)
+    var whole = ref row
+    whole.count = 9
+    whole = Row{ cells: whole.cells, tag: "z", count: whole.count + 1 }
+    print(row.tag, row.count, row.cells)
+}
+
+// The index is read once, where the name is declared.
+fn elements() {
+    var matrix = [[1, 2], [3, 4], [5]]
+    var i = 1
+    var row = ref matrix[i]
+    i = 2
+    row[0] = 30
+    row = [row[0], 40]
+    print(matrix[0], matrix[1], matrix[2], i)
+    var ages = { "ann": 1, "bob": 2 }
+    var age = ref ages["bob"]
+    age += 10
+    print(ages["bob"], ages["ann"])
+}
+
+fn heldInNullable(start: i64) {
+    var maybe: Array<i64>? = null
+    if (start > 0) {
+        maybe = [start]
+    }
+    var inside = ref maybe!
+    inside.push(2)
+    if (maybe != null) {
+        const same = ref maybe
+        print(same, len(same))
+    }
+    var number: i64? = null
+    if (start > 0) {
+        number = start
+    }
+    if (number != null) {
+        var held = ref number
+        held += 5
+    }
+    print(number)
+}
+
+fn objectField() {
+    const box = Box()
+    var items = ref box.items
+    for (i in 0..4) {
+        items.push(i)
+    }
+    print(box.items)
+}
+
+fn placesOfParameters(row: Row, cells: ref Array<i64>) {
+    const tag = ref row.tag
+    const first = ref row.cells[0]
+    print(tag, first)
+    var target = ref cells
+    target.push(first)
+    grow(ref target, 8)
+    print(cells)
+}
+
+fn nested() {
+    var matrix = [[1, 2], [3]]
+    var row = ref matrix[0]
+    const seen = ref row
+    print(len(seen))
+    var writer = ref row
+    grow(ref writer, 42)
+    row.push(7)
+    print(matrix[0], matrix[1])
+}
+
+fn separateFields() {
+    var row = Row{ cells: [1], tag: "t", count: 0 }
+    var cells = ref row.cells
+    var tag = ref row.tag
+    cells.push(2)
+    tag = "u"
+    cells.push(3)
+    print(row.cells, row.tag)
+}
+
+fn generic<T>(xs: ref Array<T>, value: T) -> i64 {
+    var target = ref xs
+    target.push(value)
+    const all = ref xs
+    return len(all)
+}
+
+wholeBinding()
+partsOfValues()
+elements()
+heldInNullable(5)
+objectField()
+var top = [2]
+placesOfParameters(Row{ cells: [3], tag: "p", count: 0 }, ref top)
+nested()
+separateFields()
+var words = ["a"]
+print(generic(ref words, "b"), words)

@@ -1,0 +1,14 @@
+// The function changes the module variable that is still lent.
+var total = [1]
+
+fn add(x: i64) {
+    total.push(x)
+}
+
+fn work() {
+    const view = ref total
+    add(2)
+    print(view[0])
+}
+
+work()

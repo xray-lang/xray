@@ -1084,6 +1084,7 @@ static void effect_check_cell_seed(EffectCheckBuild *build, uint32_t node, const
         origin = 0;
         break;
     case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE:
+    case XR_XIR_LOAN_PLACE:
         origin = XR_XIR_CELL_ORIGIN_SCOPED;
         break;
     default: break;
@@ -1299,9 +1300,12 @@ static bool effect_check_instruction(EffectCheckBuild *build, uint32_t f, uint32
         if (cell == UINT32_MAX || !effect_check_alias(build, row.root, cell) ||
             !effect_check_alias(build, value, effect_check_contents(build, f, op->args[0]))) return false;
         build->roots->alias[build->roots->node[value].aliases].callable_origin = false;
-        /* Module Cells are published storage. The contents contract covers
-         * opaque branches while known reaching values retain their own edges. */
-        if (build->roots->node[cell].module_cell) build->roots->node[value].storable_value = true;
+        /* Module Cells are published storage, and so is a part of a variable.
+         * The contents contract covers opaque branches while known reaching
+         * values retain their own edges. */
+        if (build->roots->node[cell].module_cell ||
+            xr_xir_place_is_projection(xr_xir_place_kind(function, op->args[0])))
+            build->roots->node[value].storable_value = true;
         return true;
     }
     case XR_XIR_ARRAY_NEW: case XR_XIR_TUPLE_NEW: {

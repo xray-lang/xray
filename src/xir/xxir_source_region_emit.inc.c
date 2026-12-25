@@ -25,6 +25,13 @@ static bool source_region_id(const uint32_t *map,uint32_t count,uint32_t id,uint
     if (id>=count || map[id]==UINT32_MAX) return false;
     *out=map[id]; return true;
 }
+/* What stands for the storage of a value in the typed declarations: the loan
+ * of a place that a name given `ref` reaches, or the value itself. */
+static uint32_t source_region_storage(const SourceFunction *body,uint32_t parameters,uint32_t value) {
+    if (value<parameters || value-parameters>=body->count) return value;
+    const XrXirInstruction *op=&body->recipes[value-parameters].instruction;
+    return op->op==XR_XIR_LOAN_PLACE ? op->args[1] : value;
+}
 #include "xxir_source_throw_map.inc.c"
 #include "xxir_source_handler_map.inc.c"
 #include "xxir_source_cleanup_expand.inc.c"
@@ -333,7 +340,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
         XrXirDeclarations collection_declarations={0};
         XrXirTypedBodyProjection projection={.function=ctx->function,
             .instruction=use->instruction?recipe-parameters:UINT32_MAX,.block=block,
-            .value=value,.source_value=use->value,.formal=use->formal,.argument=use->argument,
+            .value=value,.source_value=use->value,.source_storage=source_region_storage(body,parameters,use->value),.formal=use->formal,.argument=use->argument,
             .source_value_map=map,.source_value_count=value_count,
             .type=use->type,.has_instruction=use->instruction,.has_value=use->has_value};
         if(use->instruction) {
@@ -341,6 +348,7 @@ static bool source_region_emit(SourceContext *ctx,XrXirFunction *output,XrXirIni
             XrXirInstruction raw_recipe=body->recipes[use->recipe-parameters].instruction;
             projection.operation=raw_recipe.op;projection.source_operands[0]=raw_recipe.args[0];
             projection.source_operands[1]=raw_recipe.args[1];projection.immediate=raw_recipe.immediate;
+            projection.operand_storage=source_region_storage(body,parameters,raw_recipe.args[0]);
             projection.type=raw_recipe.type;
             if(raw_recipe.op==XR_XIR_MAP_LITERAL) {
                 if(raw_recipe.immediate<0 || (uint64_t)raw_recipe.immediate>=ctx->map_literal_count)goto invalid;

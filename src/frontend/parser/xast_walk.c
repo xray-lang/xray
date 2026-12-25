@@ -755,6 +755,8 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
         case AST_CONST_DECL:
             sig_name(s, "name", n->as.var_decl.name);
             sig_add(s, " const=%d", n->as.var_decl.is_const ? 1 : 0);
+            if (n->as.var_decl.borrows)
+                sig_add(s, " ref");
             sig_attributes(s, n->as.var_decl.attributes, n->as.var_decl.attr_count);
             return true;
         case AST_ASSIGNMENT:

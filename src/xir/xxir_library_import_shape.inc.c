@@ -116,6 +116,7 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_FIELD_PLACE:
     case XR_XIR_INDEX_PLACE:
     case XR_XIR_UNWRAP_PLACE:
+    case XR_XIR_PLACE_LOAN: case XR_XIR_LOAN_PLACE: case XR_XIR_LOAN_OWNER:
     case XR_XIR_PLACE_READ:
     case XR_XIR_PLACE_WRITE: case XR_XIR_PLACE_INIT:
     case XR_XIR_OBJECT_PLACE:
@@ -264,9 +265,7 @@ static XrXirStatus library_catalog_closed_types(const XrXirModule *m) {
         if (node->kind!=XR_XIR_TYPE_FIXED_ARRAY && node->kind!=XR_XIR_TYPE_NOMINAL && node->kind!=XR_XIR_TYPE_CALLABLE &&
             node->kind!=XR_XIR_TYPE_ARRAY && node->kind!=XR_XIR_TYPE_MAP && node->kind!=XR_XIR_TYPE_SET &&
             node->kind!=XR_XIR_TYPE_TUPLE && node->kind!=XR_XIR_TYPE_UNION && node->kind!=XR_XIR_TYPE_DATA_UNION &&
-            !(node->kind==XR_XIR_TYPE_SLICE && node->element==XR_XIR_U8) &&
-            !(node->kind==XR_XIR_TYPE_MUT_SLICE &&
-              (node->element==XR_XIR_U8 || node->element==XR_XIR_I64)) &&
+            node->kind!=XR_XIR_TYPE_SLICE && node->kind!=XR_XIR_TYPE_MUT_SLICE &&
             !((node->kind==XR_XIR_TYPE_PTR || node->kind==XR_XIR_TYPE_MUT_PTR) && node->element==XR_XIR_U8) &&
             node->kind!=XR_XIR_TYPE_NULLABLE && node->kind!=XR_XIR_TYPE_CELL && node->kind!=XR_XIR_TYPE_ITERATOR &&
             !((node->kind==XR_XIR_TYPE_ATOMIC || node->kind==XR_XIR_TYPE_TASK) &&

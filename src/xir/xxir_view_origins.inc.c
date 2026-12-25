@@ -236,6 +236,7 @@ static XrXirStatus view_origin_step(ViewOriginQuery *q,ViewOriginPair task) {
         return view_origin_push(q,q->function->operands[op->args[0]],0);
     case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VALUE_TAKE:case XR_XIR_PLACE_BORROW:
     case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:case XR_XIR_UNWRAP_PLACE:case XR_XIR_OBJECT_PLACE:
+    case XR_XIR_PLACE_LOAN:case XR_XIR_LOAN_PLACE:
         return view_origin_push(q,op->args[0],task.second);
     case XR_XIR_PLACE_READ:
         return xr_xir_op_reads_binding(q->function,op)?view_origin_push(q,op->args[0],task.second):XR_XIR_BAD_VALUE;

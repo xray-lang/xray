@@ -1,0 +1,10 @@
+// The closure reaches the variable by its own name.
+fn work() {
+    var total = 0
+    const add = (x: i64) => { total += x }
+    var target = ref total
+    target = 5
+    add(1)
+}
+
+work()

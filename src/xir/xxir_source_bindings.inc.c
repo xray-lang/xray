@@ -1,14 +1,24 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Binding producers retain declaration order while consuming typed actions. */
 #include "xxir_source_recursive_binding.inc.c"
+#include "xxir_source_borrowed_binding.inc.c"
 static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
     SourceVarDeclForm decl = source_var_decl_form(ctx, node);
     if (decl.attr_count || (!decl.initializer && (decl.is_const || !decl.type_annotation)))
         return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "binding needs an initializer or explicit mutable type and no attributes");
     SourceValue initial;
     XrXirType annotation = XR_XIR_UNIT;
+    top = top && !source_binding_is_local(ctx, ctx->module, &node->row);
+    SourceBorrowed borrowed = {0};
+    if (decl.borrows) {
+        if (top) return source_fail(ctx, node, XR_XIR_BAD_TYPE,
+            "E0383: a name of a module cannot be given `ref`, because it would outlive the use of the place; do it in a function");
+        if (!source_borrowed_binding(ctx, node, &decl, &borrowed)) return false;
+        if (borrowed.declared) return true;
+    }
     if (decl.type_annotation && !source_type(ctx, decl.type_annotation, &annotation)) return false;
-    if (decl.initializer) {
+    if (borrowed.evaluated) initial = borrowed.value;
+    else if (decl.initializer) {
         SourceNode *saved_initializer=ctx->recursive_initializer;
         const char *saved_name=ctx->recursive_name;
         SourceNode *saved_binding=ctx->binding_site;ctx->binding_site=node;
@@ -62,16 +72,14 @@ static bool source_binding(SourceContext *ctx, SourceNode *node, bool top) {
         if (symbol->inferred && !source_root_join_record(ctx,&initial)) return false;
         return source_binding_initialize(ctx, symbol, &initial);
     }
-    for (SourceName *p = ctx->locals; p != ctx->scope; p = p->next) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (source_text_same(ctx, NULL, p->name, decl.name)) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "E0302: this name is declared twice");
-    }
+    if (!source_local_name_free(ctx, node, decl.name)) return false;
     symbol = source_name_allocate(ctx);
     if (!symbol) return false;
     XrXirType logical_type=initial.type;
     *symbol=(SourceName){.node=node,.kind=logical_type==XR_XIR_UNIT&&decl.is_const?SOURCE_UNIT_LOCAL:SOURCE_LOCAL,
         /* owned: This AST loan ends with Source construction; HIR/history copy the name. */
-        .name=decl.name,.type=logical_type,.module=ctx->module,.mutable=!decl.is_const,.inferred=!decl.type_annotation,
+        .name=decl.name,.type=logical_type,.module=ctx->module,.mutable=!decl.is_const,.inferred=!decl.type_annotation,.borrowed=decl.borrows,
+        .owned=borrowed.owned,.owner=borrowed.owner,
         .constant_object=object,.initializer_locals=ctx->locals,.declared_const=decl.is_const,.annotation=annotation,.has_annotation=decl.type_annotation!=NULL,.constant_key=constant,
         .has_static_integer=has_static_integer,.static_integer=integer.value};
     bool direct_borrowed=false;

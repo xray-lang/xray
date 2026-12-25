@@ -552,7 +552,7 @@ static SourceProgramForm source_program_form(const SourceContext *ctx, const Sou
 static SourceVarDeclForm source_var_decl_form(const SourceContext *ctx, const SourceNode *node) {
     const XrHirDefinition *name = source_definition(ctx, node);
     return (SourceVarDeclForm){source_tree_text(ctx, name->name), source_only(ctx, node),
-        !(name->flags & XR_HIR_DEF_MUTABLE), source_written_type(ctx, name->type),
+        !(name->flags & XR_HIR_DEF_MUTABLE), name->flags & XR_HIR_DEF_BORROWED, source_written_type(ctx, name->type),
         (int)source_item_signature(ctx, node)->attribute_count};
 }
 static SourceIfStmtForm source_if_stmt_form(const SourceContext *ctx, const SourceNode *node) {

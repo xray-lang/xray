@@ -87,6 +87,26 @@ static SourceName *add_name(SourceContext *ctx, SourceName **head, const char *n
     }
     return source_name_bind(ctx, head, name, node, 0);
 }
+/* One name stands for one declaration of a module. */
+static bool source_module_name_claim(SourceContext *ctx, uint32_t module, const char *name, SourceNode *node, uint32_t *item) {
+    XrHirItemSpec spec = {name, module, 0, node ? source_origin(ctx, node) : 0,
+        node ? source_span(ctx, node).line : 0, node ? source_span(ctx, node).column : 0, XR_HIR_ITEM_DECLARATION};
+    XrCompileResourceStatus status = xr_hir_items_claim(ctx->items, &spec, item);
+    if (status != XR_COMPILE_RESOURCE_OK || xr_hir_items_errors(ctx->items)) {
+        source_fail(ctx, node, status == XR_COMPILE_RESOURCE_MEMORY_LIMIT ? XR_XIR_MEMORY_LIMIT :
+            status == XR_COMPILE_RESOURCE_OUT_OF_MEMORY ? XR_XIR_OUT_OF_MEMORY :
+            status == XR_COMPILE_RESOURCE_OVERFLOW ? XR_XIR_OVERFLOW : XR_XIR_BAD_STRUCTURE,
+            "E0302: this name is declared twice");
+        return false;
+    }
+    return true;
+}
+/* A place that the top level of the program lends has no module slot: the name
+ * is a local of the statements around it. `node` is a binding. */
+static bool source_binding_is_local(const SourceContext *ctx, uint32_t module, const XrHirNode *node) {
+    return ctx->linkage_kind == XR_XIR_PROGRAM && !ctx->binding_readers && module == (uint32_t)ctx->graph->entry_index &&
+        (ctx->tree->view.definitions[node->data - 1].flags & XR_HIR_DEF_BORROWED) != 0;
+}
 /* The declaration's owner supplies the module ordinal directly. */
 static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const char *name, SourceNode *node) {
     if (!ctx->names || module >= ctx->module_count) {
@@ -101,17 +121,7 @@ static SourceName *add_module_name(SourceContext *ctx, uint32_t module, const ch
     SourceName **head = &ctx->names[module];
     if (!ctx->items || !name || !*name) return add_name(ctx, head, name, node);
     uint32_t item = 0;
-    XrHirItemSpec spec = {name, module, 0, node ? source_origin(ctx, node) : 0,
-        node ? source_span(ctx, node).line : 0, node ? source_span(ctx, node).column : 0, XR_HIR_ITEM_DECLARATION};
-    XrCompileResourceStatus status = xr_hir_items_claim(ctx->items, &spec, &item);
-    if (status != XR_COMPILE_RESOURCE_OK || xr_hir_items_errors(ctx->items)) {
-        source_fail(ctx, node, status == XR_COMPILE_RESOURCE_MEMORY_LIMIT ? XR_XIR_MEMORY_LIMIT :
-            status == XR_COMPILE_RESOURCE_OUT_OF_MEMORY ? XR_XIR_OUT_OF_MEMORY :
-            status == XR_COMPILE_RESOURCE_OVERFLOW ? XR_XIR_OVERFLOW : XR_XIR_BAD_STRUCTURE,
-            "E0302: this name is declared twice");
-        return NULL;
-    }
-    return source_name_bind(ctx, head, name, node, item + 1);
+    return source_module_name_claim(ctx, module, name, node, &item) ? source_name_bind(ctx, head, name, node, item + 1) : NULL;
 }
 static bool source_type(SourceContext *ctx, SourceTypeRef *ref, XrXirType *type);
 static bool source_growth_explain(SourceContext *ctx);

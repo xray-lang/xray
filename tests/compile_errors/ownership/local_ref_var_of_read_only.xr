@@ -1,0 +1,7 @@
+// A plain parameter can only be read, and so can every name for it.
+fn work(data: Array<i64>) {
+    var edit = ref data
+    edit[0] = 4
+}
+
+work([1])

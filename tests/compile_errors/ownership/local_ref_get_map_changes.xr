@@ -1,0 +1,9 @@
+// The map cannot change while a name for what it holds is in use.
+fn work() {
+    var ages = { "ann": 1 }
+    const age = ref ages.get("ann")
+    ages["bob"] = 2
+    print(age)
+}
+
+work()

@@ -506,6 +506,21 @@ XR_FUNC uint64_t xir_view_loan_transport_frame_bytes(const XirViewLoanTransport 
     return a ? a->bytes : 0;
 }
 
+/* Whether VALUE was read out of a container, a field or a part of a variable. */
+static bool view_loan_stored(const XrXirFunction *function, uint32_t value) {
+    const XrXirInstruction *op = NULL;
+    for (uint32_t steps = 0; steps < function->instruction_count; ++steps) {
+        if (value < function->parameter_count) return false;
+        op = &function->instructions[value - function->parameter_count];
+        if (op->op != XR_XIR_COPY && op->op != XR_XIR_OWNED_RETAIN && op->op != XR_XIR_FUNCTION_WEAKEN) break;
+        value = op->args[0];
+    }
+    if (!op) return false;
+    if (op->op == XR_XIR_PLACE_READ) return xr_xir_place_is_projection(xr_xir_place_kind(function, op->args[0]));
+    return op->op == XR_XIR_STRUCT_GET || op->op == XR_XIR_CLASS_GET || op->op == XR_XIR_TUPLE_FIELD ||
+        (xr_xir_operand_role(op->op, 0) == XR_XIR_OPERAND_READ && !xr_xir_op_is_projection(op->op));
+}
+
 XR_FUNC XrXirStatus xir_view_loan_transport_use(XirViewLoanTransport *a, const XirViewLoanUse *use) {
     if (!a || !use || !use->physical || use->function >= a->module->function_count ||
         use->instruction >= a->module->functions[use->function].instruction_count)
@@ -547,6 +562,9 @@ XR_FUNC XrXirStatus xir_view_loan_transport_use(XirViewLoanTransport *a, const X
             return status == XR_XIR_OK ? use->physical(use->context, binding->args[0]) : status;
         }
     }
+    /* A function value that holds a view cannot leave the frame of that view, so
+     * it is never stored. Whatever a container or a field gives holds none. */
+    if (view_loan_stored(body, use->value)) return XR_XIR_OK;
     XirViewLoanDemand demand = {.function=use->function, .carrier=point.carrier,
         .frame_bytes=use->frame_bytes, .physical=use->physical, .context=use->context};
     XrXirStatus status = xir_view_loan_transport_demand(a, &demand);

@@ -188,6 +188,7 @@ XR_FUNC bool xir_class_field_root(const XrXirTypes *types, const XrXirFunction *
         switch (op->op) {
         case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE: case XR_XIR_PLACE_BORROW:
         case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
+        case XR_XIR_PLACE_LOAN: case XR_XIR_LOAN_PLACE:
             if (!effect_module_first_operand(body, op, &value)) return false;
             break;
         default:
@@ -254,8 +255,10 @@ static bool effect_module_lent_fields(EffectCheckBuild *build) {
             if (!(i % 256) && !effect_check_poll(build)) return false;
             const XrXirInstruction *op = &body->instructions[i];
             uint32_t viewed = XIR_CLASS_FIELD_NONE;
-            if (op->op == XR_XIR_RANGE_BORROW && op->args[1] && op->args[0] < body->operand_count &&
-                xir_class_field_root(module->types, body, body->operands[op->args[0]], &viewed) &&
+            uint32_t lent = 0;
+            if ((op->op == XR_XIR_RANGE_BORROW || op->op == XR_XIR_PLACE_LOAN) &&
+                effect_module_first_operand(body, op, &lent) &&
+                xir_class_field_root(module->types, body, lent, &viewed) &&
                 !effect_module_lend_field(build, viewed)) return false;
             if (!effect_module_borrow_op(op->op) || op->args[0] > body->operand_count ||
                 op->args[1] > body->operand_count - op->args[0]) continue;
@@ -291,6 +294,7 @@ XR_FUNC bool xir_module_slot_root(const XrXirModule *module, const XrXirFunction
             break;
         case XR_XIR_PLACE_BORROW: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE:
         case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
+        case XR_XIR_PLACE_LOAN: case XR_XIR_LOAN_PLACE:
             if (!effect_module_first_operand(body, op, &value)) return false;
             break;
         default:
@@ -321,6 +325,7 @@ static bool effect_module_storage_read_only(XrXirOp op) {
     case XR_XIR_RANGE_COPY: case XR_XIR_BORROW_END: case XR_XIR_RELEASE:
     case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE:
     case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
+    case XR_XIR_PLACE_LOAN: case XR_XIR_LOAN_PLACE: case XR_XIR_LOAN_OWNER:
         return true;
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
     case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET:
@@ -551,13 +556,13 @@ static bool effect_module_instruction(EffectCheckBuild *build, uint32_t f, uint3
             !effect_module_seed(build, value, EFFECT_MODULE_ORIGIN, EFFECT_MODULE_SLOT, slot, i)) return false;
     }
     if (!effect_module_write_seeds(build, f, i)) return false;
-    if (op->op == XR_XIR_RANGE_BORROW) {
-        const XrXirFunction *body = &build->module->functions[f];
-        if (!op->args[1] || op->args[0] >= body->operand_count) {
+    if (op->op == XR_XIR_RANGE_BORROW || op->op == XR_XIR_PLACE_LOAN) {
+        uint32_t lent = 0;
+        if (!effect_module_first_operand(&build->module->functions[f], op, &lent)) {
             build->status = XR_XIR_BAD_STRUCTURE;
             return false;
         }
-        uint32_t source = effect_check_value(build, f, body->operands[op->args[0]]);
+        uint32_t source = effect_check_value(build, f, lent);
         if (!effect_module_origin_link(build, value, source)) return false;
     }
     if (op->op == XR_XIR_RETURN &&

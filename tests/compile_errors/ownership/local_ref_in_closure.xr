@@ -1,0 +1,9 @@
+// A closure cannot keep a name that owns nothing.
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    const first = fn() -> i64 { return view[0] }
+    print(first())
+}
+
+work()

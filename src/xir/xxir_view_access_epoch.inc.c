@@ -202,6 +202,7 @@ static XrXirStatus view_access_root_chain(ViewAccess *a,ViewAccessRootEpoch *q,b
         switch (op->op) {
         case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_PLACE_BORROW:
         case XR_XIR_FIELD_PLACE:case XR_XIR_INDEX_PLACE:case XR_XIR_UNWRAP_PLACE:
+        case XR_XIR_PLACE_LOAN:case XR_XIR_LOAN_PLACE:
             q->value=op->args[0];break;
         case XR_XIR_RANGE_BORROW:
             q->value=a->body->operands[op->args[0]];break;
@@ -318,7 +319,7 @@ static XrXirStatus view_access_root_older(ViewAccess *a,uint32_t value,uint32_t 
         /* An immutable forwarding value holds an identity from some earlier
          * execution of its source. If even the newest source precedes the
          * fresh allocation, every identity it could forward precedes it too. */
-        if (op->op==XR_XIR_COPY || op->op==XR_XIR_OWNED_RETAIN) q.value=op->args[0];
+        if (op->op==XR_XIR_COPY || op->op==XR_XIR_OWNED_RETAIN || op->op==XR_XIR_PLACE_LOAN) q.value=op->args[0];
         else if (op->op==XR_XIR_RANGE_BORROW)
             q.value=a->body->operands[op->args[0]];
         else break;

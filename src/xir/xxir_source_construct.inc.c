@@ -434,6 +434,11 @@ static XrXirStatus source_borrow_conflict(SourceContext *ctx, const XrXirModule 
         xir_effects_module_borrow_site(&ctx->compile, effects, module, location->function, location->instruction, conflict);
 }
 
+/* What the program calls the loan that a call conflicts with. */
+static const char *source_conflict_loan(const XirModuleBorrowConflict *conflict) {
+    return conflict->named || !conflict->view ? "ref to" : conflict->view == 1 ? "Slice of" : "MutSlice of";
+}
+
 static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *module,
     const XrXirEffects *effects, const XrXirDiagnostic *location) {
     XirModuleBorrowConflict conflict = {0};
@@ -455,7 +460,7 @@ static void source_field_borrow_explain(SourceContext *ctx, const XrXirModule *m
     const SourceFunctionLabel access = source_function_label(ctx, conflict.access_function);
     const bool inside = conflict.access_function < module->function_count && conflict.access_function != conflict.callee;
     char message[512];
-    const char *loan = conflict.view == 1 ? "Slice of" : conflict.view == 2 ? "MutSlice of" : "ref to";
+    const char *loan = source_conflict_loan(&conflict);
     const char *use = conflict.view == 1 ? "change" : "use";
     if (status == XR_XIR_OK && conflict.unknown)
         status = source_format(ctx, message, sizeof(message),
@@ -563,7 +568,7 @@ static void source_effect_explain(void *context, const XrXirModule *module,
         const SourceFunctionLabel callee = source_function_label(ctx, conflict.callee);
         const SourceFunctionLabel access = source_function_label(ctx, conflict.access_function);
         const bool inside = conflict.access_function < module->function_count && conflict.access_function != conflict.callee;
-        const char *loan = conflict.view == 1 ? "Slice of" : conflict.view == 2 ? "MutSlice of" : "ref to";
+        const char *loan = source_conflict_loan(&conflict);
         const bool write = conflict.view == 1;
         if (conflict.unknown)
             status = source_format(ctx, message, sizeof(message),
@@ -626,15 +631,17 @@ static void source_effect_explain(void *context, const XrXirModule *module,
 static const char *source_moved_name(SourceContext *ctx, uint32_t function, uint32_t instruction) {
     const SourceFunction *body = &ctx->bodies[function];
     const XrXirInstruction *op = &ctx->functions[function].instructions[instruction];
-    if (op->op != XR_XIR_PLACE_TAKE || !body->debug_points) return NULL;
+    if ((op->op != XR_XIR_PLACE_TAKE && op->op != XR_XIR_VALUE_TAKE) || !body->debug_points) return NULL;
     uint32_t binding = body->debug_points[instruction].environment;
+    const char *name = NULL;
+    /* A name given `ref` stands for the same binding as the name around it that owns it. */
     for (uint32_t depth = 0; binding && binding <= body->debug_binding_count && depth < body->debug_binding_count; ++depth) {
         const XrXirSourceDebugBinding *entry = &body->debug_bindings[binding - 1];
         if (entry->value == op->args[0] && entry->declaration && entry->declaration <= ctx->query.declaration_count)
-            return ctx->query.declarations[entry->declaration - 1].name;
+            name = ctx->query.declarations[entry->declaration - 1].name;
         binding = entry->parent;
     }
-    return NULL;
+    return name;
 }
 
 /* A move-flow cause. The diagnostic names the variable when the moving
@@ -654,17 +661,24 @@ static const char *source_move_cause(SourceContext *ctx, XrXirDiagnostic locatio
             (line > 0 ? source_format(ctx, buffer, size,
                 "E0396: %s used after move, on at least one path (moved at line %d)", name ? subject : "value", line) :
              source_format(ctx, buffer, size, "E0396: %s used after move, on at least one path", name ? subject : "value")) :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_LENT ?
+            (line > 0 ? source_format(ctx, buffer, size,
+                "E0382: cannot move %s: a ref to it is still used at line %d", subject, line) :
+             source_format(ctx, buffer, size, "E0382: cannot move %s: a ref to it is still used", subject)) :
         (line > 0 ? source_format(ctx, buffer, size,
             "E0382: cannot move %s: a live closure capture still uses it at line %d", subject, line) :
          source_format(ctx, buffer, size, "E0382: cannot move %s: a live closure capture still uses it", subject));
     return status == XR_DIAG_OK ? buffer : NULL;
 }
 
-/* What an instruction asks for that the checker states only as a bad type. */
-static const char *source_check_cause(const SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
-    XrXirOp operation = location.function < ctx->function_count &&
+static XrXirOp source_check_operation(const SourceContext *ctx, XrXirDiagnostic location) {
+    return location.function < ctx->function_count &&
         location.instruction < ctx->functions[location.function].instruction_count ?
         ctx->functions[location.function].instructions[location.instruction].op : XR_XIR_INVALID;
+}
+/* What an instruction asks for that the checker states only as a bad type. */
+static const char *source_check_cause(const SourceContext *ctx, XrXirDiagnostic location, XrXirStatus status) {
+    const XrXirOp operation = source_check_operation(ctx, location);
     if (status == XR_XIR_BUDGET) return "the program is too large to check";
     if (status == XR_XIR_UNRESOLVED) return "what this runs is not known well enough to check the borrows around it";
     if (status == XR_XIR_BAD_VALUE && operation == XR_XIR_RETURN)
@@ -682,7 +696,7 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
     if (status == XR_XIR_BUDGET && source_growth_explain(ctx)) return;
     char related[192] = {0};
     const char *moved = location.reason == XR_XIR_DIAGNOSTIC_USE_AFTER_MOVE ||
-        location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED || location.reason == XR_XIR_DIAGNOSTIC_MOVE_LENT ?
         source_move_cause(ctx, location, related, sizeof(related)) : NULL;
     SourceNode *site = NULL;
     if (location.function < ctx->function_count) {
@@ -722,9 +736,12 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         "E0396: value used after move, on at least one path" :
         location.reason == XR_XIR_DIAGNOSTIC_MOVE_TWICE ?
         "E0396: one call moves the same value twice" :
-        location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED && moved ? moved :
+        (location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED || location.reason == XR_XIR_DIAGNOSTIC_MOVE_LENT) && moved ?
+        moved :
         location.reason == XR_XIR_DIAGNOSTIC_MOVE_CAPTURED ?
         "E0382: cannot move this variable: a live closure capture still uses it" :
+        location.reason == XR_XIR_DIAGNOSTIC_MOVE_LENT ?
+        "E0382: cannot move this variable: a ref to it is still used" :
         location.reason == XR_XIR_DIAGNOSTIC_UNINITIALIZED_READ ?
         "E0372: this variable may be read before it has a value" :
         location.reason == XR_XIR_DIAGNOSTIC_READONLY_WRITE ?
@@ -744,7 +761,9 @@ static void source_check_failure(SourceContext *ctx, XrXirDiagnostic location, X
         location.reason == XR_XIR_DIAGNOSTIC_VIEW_BOUNDARY ?
         "this view type is not supported here yet: parameters, results and local views accept only "
         "Slice<i64>, Slice<u8>, Ptr<u8> and MutPtr<u8>, and local views also MutSlice<i64> and MutSlice<u8>" :
-        location.reason == XR_XIR_DIAGNOSTIC_CAPTURED_ARRAY_VIEW ?
+        location.reason == XR_XIR_DIAGNOSTIC_CAPTURED_VIEW && source_check_operation(ctx, location) == XR_XIR_PLACE_LOAN ?
+        "E0382: a closure uses this variable too, so no other name can be given `ref` to it yet; use its own name here" :
+        location.reason == XR_XIR_DIAGNOSTIC_CAPTURED_VIEW ?
         "borrowing the elements of a captured array is not supported yet" :
         location.reason == XR_XIR_DIAGNOSTIC_FIELD_BORROW ?
         "E0382: the view or ref of a class field conflicts with a call that may use the same field" :

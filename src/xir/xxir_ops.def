@@ -286,3 +286,13 @@ XR_XIR_OP(ARRAY_CUT,7,UNIT,0,0,0)
 /* The value inside a nullable place. The place says where it is; whatever works
  * on it checks for null, after its other operands, as an index is checked. */
 XR_XIR_OP(UNWRAP_PLACE,7,VALUE,1,0,0)
+/* A name that was given `ref place`. The result is a view of the one value that
+ * the place holds, and lives as long as the name is used. */
+XR_XIR_OP(PLACE_LOAN,3,OWNED,1,0,0)
+/* The place that a loan was taken from, reached with the right of the loan. The
+ * first operand is that place and the second one is the loan. */
+XR_XIR_OP(LOAN_PLACE,3,VALUE,2,0,0)
+/* Work through a name that was given `ref place` and keeps the value, because
+ * nothing can change the place. The operand is the owner of the place, which
+ * must still be there, or the loan that keeps others from changing it. */
+XR_XIR_OP(LOAN_OWNER,3,UNIT,1,0,0)

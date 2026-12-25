@@ -1,0 +1,11 @@
+// The result of a call has no place of its own.
+fn make() -> Array<i64> {
+    return [1]
+}
+
+fn work() {
+    const list = ref make()
+    print(list)
+}
+
+work()

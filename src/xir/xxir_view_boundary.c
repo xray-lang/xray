@@ -78,7 +78,8 @@ XR_FUNC XrXirStatus xir_compile_view_module_boundary_input(const XrXirCompileCon
                 if(status==XR_XIR_OK&&!scoped)status=XR_XIR_BAD_TYPE;
                 if(status!=XR_XIR_OK)break;
             }
-            if (!view_boundary_supported(module->types,flags,body->instructions[i].type)) {
+            /* The loan of a place is settled here and never becomes a value. */
+            if (op->op!=XR_XIR_PLACE_LOAN && !view_boundary_supported(module->types,flags,body->instructions[i].type)) {
                 const XrXirTypeNode *temporary=xr_xir_type_node(module->types,body->instructions[i].type);
                 bool local=temporary && temporary->kind==XR_XIR_TYPE_MUT_SLICE &&
                     xr_xir_array_window_element(temporary->element);

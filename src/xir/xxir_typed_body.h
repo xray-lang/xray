@@ -74,6 +74,8 @@ typedef struct XrXirTypedBindingInput {
     XrParamMode mode;
     uint32_t parameter,location,reader,writer;
     bool rebindable,construction,direct_borrowed,has_annotation,is_parameter,history;
+    bool borrowed; /* given `ref place`, so there is nothing to move */
+    bool lent;     /* the location is the loan of a place, a view of one logical value */
 } XrXirTypedBindingInput;
 typedef enum XrXirTypedBindingUseKind {
     XR_XIR_TYPED_BINDING_READ,XR_XIR_TYPED_BINDING_ASSIGN,XR_XIR_TYPED_BINDING_WRITE,XR_XIR_TYPED_BINDING_ROOT,
@@ -90,7 +92,7 @@ typedef struct XrXirTypedBindingUseInput {
 } XrXirTypedBindingUseInput;
 typedef enum XrXirTypedBindingRoute {
     XR_XIR_TYPED_BINDING_DIRECT,XR_XIR_TYPED_BINDING_UNIT,XR_XIR_TYPED_BINDING_LOCAL_ROOT,
-    XR_XIR_TYPED_BINDING_SLOT_ROOT
+    XR_XIR_TYPED_BINDING_SLOT_ROOT,XR_XIR_TYPED_BINDING_LOAN_ROOT
 } XrXirTypedBindingRoute;
 typedef struct XrXirTypedBindingAction {
     XrXirTypedBodyUse use;
@@ -229,6 +231,8 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_argument(XrXirTypedBody *,XrXirTypedB
 typedef struct XrXirTypedBodyProjection {
     uint32_t function,instruction,block,argument;
     uint32_t value,source_value,formal,source_operands[2];
+    /* The storage behind the value and the first operand: the loan of a place that one gives. */
+    uint32_t source_storage,operand_storage;
     XrXirType type;
     XrXirOp operation;
     int64_t immediate;

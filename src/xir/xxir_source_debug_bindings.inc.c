@@ -23,14 +23,20 @@ static bool source_debug_environment(SourceContext *ctx,uint32_t *output) {
         ctx->debug_names[count++]=name;
     }
     SourceFunction *body=&ctx->bodies[ctx->function];
+    const uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     while (count) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         SourceName *name=ctx->debug_names[--count];
-        uint32_t flags=name->kind==SOURCE_PENDING ? XR_XIR_SOURCE_DEBUG_UNAVAILABLE :
+        /* A name given `ref` shows the binding that it stands for. A part of
+         * one has no storage of its own to look at. */
+        const bool part=name->lent && name->lent_place>=parameters &&
+            !xr_xir_op_is_binding(body->recipes[name->lent_place-parameters].instruction.op);
+        uint32_t flags=name->kind==SOURCE_PENDING || part ? XR_XIR_SOURCE_DEBUG_UNAVAILABLE :
             name->kind==SOURCE_UNIT_LOCAL ? XR_XIR_SOURCE_DEBUG_UNIT :
-            name->mutable && !name->construction ? XR_XIR_SOURCE_DEBUG_CELL : 0;
+            name->lent || (name->mutable && !name->construction) ? XR_XIR_SOURCE_DEBUG_CELL : 0;
         XrXirSourceDebugBinding binding={name->declaration,
-            flags & (XR_XIR_SOURCE_DEBUG_UNIT|XR_XIR_SOURCE_DEBUG_UNAVAILABLE) ? UINT32_MAX : name->index,parent,flags};
+            flags & (XR_XIR_SOURCE_DEBUG_UNIT|XR_XIR_SOURCE_DEBUG_UNAVAILABLE) ? UINT32_MAX :
+            name->lent ? name->lent_place : name->index,parent,flags};
         uint32_t cached=name->debug_binding;
         if (name->debug_function==ctx->function && cached && cached<=body->debug_binding_count) {
             const XrXirSourceDebugBinding *previous=&body->debug_bindings[cached-1];

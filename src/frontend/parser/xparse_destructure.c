@@ -237,6 +237,8 @@ AstNode *xr_parse_destructure_declaration(Parser *parser, bool is_const) {
         return NULL;
     }
 
+    if (xr_parse_ref_rejected(parser, "`ref` gives a place to one name; name the whole value, or each part of it"))
+        return NULL;
     AstNode *initializer = xr_parse_expression(parser);
     if (!xr_parser_healthy(parser)) return NULL;
     if (!initializer) {

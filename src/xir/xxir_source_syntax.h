@@ -59,7 +59,7 @@ typedef SourceBlockForm SourceProgramForm;
 typedef struct SourceVarDeclForm {
     const char *name;
     SourceNode *initializer;
-    bool is_const;
+    bool is_const, borrows;
     SourceTypeRef *type_annotation;
     int attr_count;
 } SourceVarDeclForm;

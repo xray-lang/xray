@@ -39,6 +39,9 @@ static bool source_binding_storage(SourceContext *ctx,const SourceName *symbol,
     if(action->route==XR_XIR_TYPED_BINDING_LOCAL_ROOT) {
         *root=(SourceValue){.id=action->location,.type=action->physical,.place={0}};return true;
     }
+    if(action->route==XR_XIR_TYPED_BINDING_LOAN_ROOT)
+        return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_LOAN_PLACE,.type=action->logical,
+            .args={symbol->lent_place,action->location}},root);
     if(action->route!=XR_XIR_TYPED_BINDING_SLOT_ROOT)
         return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"typed binding action has no place");
     if(action->location>=ctx->slot_count||ctx->slots[action->location].type!=action->physical)
@@ -60,6 +63,9 @@ static bool source_binding_read(SourceContext *ctx,const SourceName *symbol,Sour
         return source_fail(ctx,symbol->node,XR_XIR_BAD_TYPE,"initializer depends on a binding whose type is not ready");
     XrXirTypedBindingAction action;
     SourceNode *syntax=ctx->active_expression?ctx->active_expression->syntax:symbol->node;
+    SourceValue kept;
+    if(symbol->owned&&!source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_LOAN_OWNER,.type=XR_XIR_UNIT,.args={symbol->owner}},&kept))
+        return false;
     if(!source_hir_binding_use(ctx,syntax,symbol,XR_XIR_TYPED_BINDING_READ,(SourceValue){0},&action))return false;
     uint32_t before=ctx->bodies[ctx->function].count;bool ok;
     if(action.route==XR_XIR_TYPED_BINDING_UNIT){*value=(SourceValue){.id=UINT32_MAX,.type=action.logical,.place={0}};ok=true;}
@@ -76,7 +82,7 @@ static bool source_binding_read(SourceContext *ctx,const SourceName *symbol,Sour
  * can change its value keeps such a type as its initializer gives it, and every
  * value that it receives has that type too. */
 static bool source_binding_type_fixed(SourceContext *ctx,const SourceName *symbol,XrXirType type) {
-    return symbol->mutable&&!xr_xir_type_is_callable(&ctx->types,type)&&source_root_type(ctx,type);
+    return symbol->mutable&&((symbol->lent&&!symbol->inferred)||!xr_xir_type_is_callable(&ctx->types,type))&&source_root_type(ctx,type);
 }
 static bool source_binding_fix_value(SourceContext *ctx,const SourceName *symbol,SourceValue value) {
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;

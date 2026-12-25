@@ -43,6 +43,7 @@
 #include "../types/xty_class_hierarchy_internal.h"
 #include "../xir/xxir_map.h"
 #include "../xir/xxir_operand_roles.h"
+#include "../xir/xxir_place_loans.h"
 #include "../xir/xxir_parallel_auth.h"
 #include "shared/xr_atomic_order.h"
 #include "../xir/xxir_closure_placement.h"
@@ -119,10 +120,12 @@ typedef struct LowerClosureMark {
     uint32_t function, value;
     uint8_t fact;
 } LowerClosureMark;
+typedef struct LowerSettled LowerSettled;
 typedef struct Lower {
     const XrLirLowerRequest *request;
     XirViewRootResolver *pointer_roots;
     const XrXirModule *source;
+    LowerSettled *settled; /* what the source is read from when it lends places */
     XrLirModule *module;
     XrLirType *constructed_types;
     XrLirType *constructed_cells; /* By the type of the contents. */
@@ -6664,6 +6667,7 @@ static bool lower_test_role(Lower *c, uint32_t function, XrXirTestRole role, boo
     return true;
 }
 
+#include "xlir_lower_settle_loans.inc.c"
 static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t selected, LowerRootKind root_kind,
                                XrLirTestBinding *roles, uint32_t role_count, XrLirLibraryEntry library,
                                XrLirLowered *output, XrLirLowerFailure *failure) {
@@ -6720,7 +6724,9 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     if (!lower_build(&c, xr_lir_module_create(NULL, &c.module))) return c.status;
     /* The export uses the same import authority as a program. There is no
      * module instance to construct or to receive slot references. */
-    if (!lower_map_literals(&c) || !lower_modules(&c, xr_xir_compile_artifact_context(request->closed)) ||
+    bool settled = lower_settle_loans(&c);
+    source = c.source;
+    if (!settled || !lower_map_literals(&c) || !lower_modules(&c, xr_xir_compile_artifact_context(request->closed)) ||
         (!exporting && !lower_initializer_errors(&c)) ||
         (local && c.initializer_errors && !lower_unsupported(&c,"typed module startup in local evaluation")) ||
         !lower_error_types(&c) ||
@@ -6728,6 +6734,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         lower_free_error_plans(&c);
         lower_modules_free(&c);
         xr_lir_module_destroy(c.module);
+        lower_settled_free(c.settled, source->function_count);
         return c.status;
     }
     c.functions = lower_alloc(&c, source->function_count, sizeof(*c.functions));
@@ -6892,6 +6899,7 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
     xr_free(c.active);
     xr_free(c.queue);
     lower_modules_free(&c);
+    lower_settled_free(c.settled, source->function_count);
     return good ? XR_LIR_OK : (c.status == XR_LIR_OK ? XR_LIR_VERIFY_ERROR : c.status);
 }
 

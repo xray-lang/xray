@@ -8,8 +8,8 @@
  *
  * The provider is checked, encoded, decoded and served without its source. A
  * program then uses a function that the provider's package has, a function of
- * the same type that the package does not have, and a generic function of the
- * package for a type of its own.
+ * the same type that the package does not have, a function that names places
+ * with `ref`, and a generic function of the package for a type of its own.
  */
 #include "lir_catalog_execution.h"
 
@@ -63,6 +63,13 @@ int main(int argc, char **argv) {
         "enum Hidden { One, Two }\n"
         "export fn hidden() -> string { return \"${Hidden.Two}\" }\n"
         "export fn named(level: Level) -> string { return level.name }\n"
+        "export fn marked(text: string) -> string {\n"
+        "    var parts = [text, \"?\"]\n"
+        "    var last = ref parts[1]\n"
+        "    last = \"!\"\n"
+        "    const first = ref parts[0]\n"
+        "    return first + parts[1]\n"
+        "}\n"
         "export fn joined<T>(first: T, second: T, text: fn(T) -> string) -> string {\n"
         "    return text(first) + \"+\" + text(second)\n"
         "}\n";
@@ -88,9 +95,10 @@ int main(int argc, char **argv) {
     xr_xir_compile_checked_packet_free(&packet);
 
     static const char consumer[] =
-        "import { Level, Unused, hidden, named, joined } from \"./library\"\n"
+        "import { Level, Unused, hidden, marked, named, joined } from \"./library\"\n"
         "enum Own { Here, There }\n"
         "assert(hidden() == \"Hidden.Two\")\n"
+        "assert(marked(\"a\") == \"a!\")\n"
         "assert(named(Level.High) == \"High\" && Level.Low.name == \"Low\")\n"
         "assert(\"${Level.Low}\" == \"Level.Low\")\n"
         "assert(\"${Unused.Second} ${Unused.First.name}\" == \"Unused.Second First\")\n"

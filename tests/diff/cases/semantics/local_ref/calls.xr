@@ -1,0 +1,55 @@
+// Calls that cannot reach a lent place may run while its name is in use.
+var log = [0]
+
+fn note(value: i64) {
+    log.push(value)
+}
+
+fn apply(f: fn(i64) -> i64, value: i64) -> i64 {
+    return f(value)
+}
+
+struct Step {
+    run: fn(i64) -> i64
+}
+
+fn library() {
+    var xs = [1, 2, 3]
+    const view = ref xs
+    var sum = 0
+    view.forEach((x: i64) => { sum += x })
+    print(sum, view.map((x: i64) => x * 2))
+}
+
+fn storedFunctions() {
+    var steps = [(x: i64) => x + 1, (x: i64) => x * 10]
+    var data = [5]
+    const view = ref data
+    const first = ref steps[0]
+    const again = first
+    print(steps[1](view[0]), first(2), again(3), apply(first, 4))
+    const step = Step{ run: (x: i64) => x - 1 }
+    print(step.run(view[0]))
+}
+
+fn replacedFunction() {
+    var f = (x: i64) => x + 1
+    var current = ref f
+    print(current(1))
+    current = (x: i64) => x + 100
+    print(f(1))
+}
+
+fn otherVariables() {
+    var xs = [1]
+    var target = ref xs
+    note(7)
+    target.push(2)
+    note(len(target))
+    print(xs, log)
+}
+
+library()
+storedFunctions()
+replacedFunction()
+otherVariables()

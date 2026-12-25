@@ -212,7 +212,7 @@ static void hover_declaration(LspHoverBuilder *b,const XrXirSourceView *v,const 
         if(fact->flags&XR_XIR_SOURCE_SYNTAX_STATIC)hover_text(b,"static ");
         for(uint32_t i=0;i<syntax->marker_count&&b->status==XR_XIR_OK;++i) {
             const XrXirSourceMarker *marker=&syntax->markers[i];
-            if(marker->declaration!=d->id||marker->role==XR_XIR_SOURCE_MARKER_REF_ARGUMENT)continue;
+            if(marker->declaration!=d->id||marker->role==XR_XIR_SOURCE_MARKER_REF_PLACE)continue;
             hover_mode(b,marker->role==XR_XIR_SOURCE_MARKER_REF?XR_PARAM_REF:XR_PARAM_MOVE);
         }
     }

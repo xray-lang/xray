@@ -848,7 +848,9 @@ static XrXirStatus value_use(const XrXirFunction *function, const Graph *graph,
 
 static XrXirStatus local_operand(const XrXirFunction *function, const XrXirInstruction *op,
                                   uint32_t id, uint32_t operand) {
-    XrXirPlaceKind place = xr_xir_place_kind(function, id);
+    /* Text grows in place behind a loan of the whole binding too. */
+    XrXirPlaceKind place = xr_xir_place_kind(function,
+        op->op == XR_XIR_STRING_APPEND && !operand ? xr_xir_lent_place(function, id) : id);
     if (place == XR_XIR_PLACE_LOCAL && !operand &&
         (op->op == XR_XIR_RELEASE || op->op == XR_XIR_PLACE_TAKE || op->op == XR_XIR_STRING_APPEND)) return XR_XIR_OK;
     if (place == XR_XIR_PLACE_SLOT && !operand && op->op == XR_XIR_STRING_APPEND) return XR_XIR_OK;
@@ -906,6 +908,10 @@ static XrXirStatus place_write_authority(const XrXirFunction *function,
             if (!d || op->immediate < 0 || (uint64_t)op->immediate >= d->slot_count) return XR_XIR_BAD_STRUCTURE;
             const XrXirSlot *slot = &d->slots[op->immediate];
             return slot->mutable ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+        } else if (place == XR_XIR_PLACE_LENT) {
+            /* The loan was given the right to write, or it was not. */
+            const XrXirTypeNode *loan = xr_xir_type_node(context->module->types, xr_xir_operand_type(function, op->args[1]));
+            return loan && loan->kind == XR_XIR_TYPE_MUT_SLICE ? XR_XIR_OK : XR_XIR_BAD_VALUE;
         } else if (!xr_xir_place_is_projection(place)) return XR_XIR_OK;
         id = op->args[0];
     }
@@ -1159,7 +1165,7 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
     if((op->op>=XR_XIR_FIXED_ARRAY_NEW && op->op<=XR_XIR_FIXED_ARRAY_LEN) || op->op==XR_XIR_FIXED_ARRAY_UPDATE)
         return fixed_array_uses(graph,function,context,i);
     if ((op->op >= XR_XIR_FIELD_PLACE && op->op <= XR_XIR_PLACE_INIT) || op->op == XR_XIR_PLACE_BORROW ||
-        op->op == XR_XIR_UNWRAP_PLACE) {
+        op->op == XR_XIR_UNWRAP_PLACE || op->op == XR_XIR_PLACE_LOAN || op->op == XR_XIR_LOAN_PLACE) {
         XrXirStatus status = path_uses(graph, function, context, i);
         if (status != XR_XIR_OK) return status;
         return XR_XIR_OK;
@@ -1357,6 +1363,11 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_LOCAL || expected != op->type)
             return XR_XIR_BAD_TYPE;
     }
+    if (op->op == XR_XIR_LOAN_OWNER) {
+        /* A value has one owner, which a move takes away. A place has a loan instead. */
+        expected = xr_xir_operand_type(function, op->args[0]);
+        if (xr_xir_place_kind(function, op->args[0]) != XR_XIR_PLACE_NONE) return XR_XIR_BAD_VALUE;
+    }
     if (op->op == XR_XIR_RELEASE) {
         expected = xr_xir_operand_type(function, op->args[0]);
         const XrXirTypeNode *node = xr_xir_type_node(context->module->types, expected);
@@ -1376,7 +1387,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
     }
     if (op->op == XR_XIR_STRING_APPEND) {
         expected = xr_xir_operand_type(function, op->args[0]);
-        if (!xr_xir_is_root(context->module->types, function, op->args[0]) ||
+        if (!xr_xir_is_root(context->module->types, function, xr_xir_lent_place(function, op->args[0])) ||
             xr_xir_contents(context->module->types, expected) != XR_XIR_STRING)
             return XR_XIR_BAD_TYPE;
     }

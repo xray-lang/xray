@@ -11,6 +11,7 @@
  *   Published artifacts do not retain construction buffers or frontend arenas.
  */
 
+#include "xxir_place_loans.h"
 #include "xxir_nominal_access.h"
 #include "xxir_internal.h"
 #include "xxir_source_replay_internal.h"
@@ -421,6 +422,7 @@ static XrXirStatus transition_owned(const XrXirModule *input, const XrXirConstru
     if (copy->module.stage == XR_XIR_LOWERED) {
         XrXirCompileContext projection_budget = limits;
         status = lower_nominal_types(&copy->module, &projection_budget, control);
+        if (status == XR_XIR_OK) status = lower_place_loans(&copy->module, control);
         if (status == XR_XIR_OK) status = lower_binding_cells(&copy->module, &projection_budget, control);
         if (status != XR_XIR_OK) { xr_xir_compile_artifact_free(copy); return transition_error(status, diagnostic); }
         XrXirConstruction *physical=NULL;

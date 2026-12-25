@@ -1,0 +1,18 @@
+// The function that the call runs was put in place through the other name.
+var total = [1]
+
+fn add(x: i64) -> i64 {
+    total.push(x)
+    return x
+}
+
+fn work() {
+    var step = (x: i64) => x + 1
+    var place = ref step
+    place = add
+    const view = ref total
+    print(step(2))
+    print(view[0])
+}
+
+work()

@@ -67,7 +67,7 @@ static inline bool xr_xir_nullable_is_unit(const XrXirTypes *types,XrXirType typ
 
 typedef enum XrXirPlaceKind {
     XR_XIR_PLACE_NONE, XR_XIR_PLACE_LOCAL, XR_XIR_PLACE_SLOT,
-    XR_XIR_PLACE_FIELD, XR_XIR_PLACE_INDEX, XR_XIR_PLACE_UNWRAP, XR_XIR_PLACE_OBJECT
+    XR_XIR_PLACE_FIELD, XR_XIR_PLACE_INDEX, XR_XIR_PLACE_UNWRAP, XR_XIR_PLACE_OBJECT, XR_XIR_PLACE_LENT
 } XrXirPlaceKind;
 
 typedef enum XrXirOperandRole {
@@ -82,12 +82,14 @@ static inline XrXirPlaceKind xr_xir_place_op_kind(XrXirOp op) {
     if (op == XR_XIR_INDEX_PLACE) return XR_XIR_PLACE_INDEX;
     if (op == XR_XIR_UNWRAP_PLACE) return XR_XIR_PLACE_UNWRAP;
     if (op == XR_XIR_OBJECT_PLACE) return XR_XIR_PLACE_OBJECT;
+    if (op == XR_XIR_LOAN_PLACE) return XR_XIR_PLACE_LENT;
     return XR_XIR_PLACE_NONE;
 }
 
-/* A part of the place that the first operand names. */
+/* A part of the place that the first operand names, or all of it through a loan. */
 static inline bool xr_xir_place_is_projection(XrXirPlaceKind kind) {
-    return kind == XR_XIR_PLACE_FIELD || kind == XR_XIR_PLACE_INDEX || kind == XR_XIR_PLACE_UNWRAP;
+    return kind == XR_XIR_PLACE_FIELD || kind == XR_XIR_PLACE_INDEX || kind == XR_XIR_PLACE_UNWRAP ||
+        kind == XR_XIR_PLACE_LENT;
 }
 static inline bool xr_xir_op_is_projection(XrXirOp op) {
     return xr_xir_place_is_projection(xr_xir_place_op_kind(op));
@@ -102,6 +104,26 @@ static inline XrXirPlaceKind xr_xir_place_kind(const XrXirFunction *function, ui
     if (!function || !function->instructions || value < function->parameter_count ||
         value - function->parameter_count >= function->instruction_count) return XR_XIR_PLACE_NONE;
     return xr_xir_place_op_kind(function->instructions[value - function->parameter_count].op);
+}
+
+/* The place that VALUE names, without the loans that it is reached through last. */
+static inline uint32_t xr_xir_lent_place(const XrXirFunction *function, uint32_t value) {
+    for (uint32_t steps = 0; steps < function->instruction_count &&
+        xr_xir_place_kind(function, value) == XR_XIR_PLACE_LENT; ++steps)
+        value = function->instructions[value - function->parameter_count].args[0];
+    return value;
+}
+/* The loan that gives the right to a place, or to a reference to one, and
+ * UINT32_MAX for a place that is reached by its own name. */
+static inline uint32_t xr_xir_place_loan(const XrXirFunction *function, uint32_t value) {
+    for (uint32_t steps = 0; steps < function->instruction_count && value >= function->parameter_count &&
+        value - function->parameter_count < function->instruction_count; ++steps) {
+        const XrXirInstruction *op = &function->instructions[value - function->parameter_count];
+        if (op->op == XR_XIR_LOAN_PLACE) return op->args[1];
+        if (op->op != XR_XIR_PLACE_BORROW && !xr_xir_place_is_projection(xr_xir_place_op_kind(op->op))) break;
+        value = op->args[0];
+    }
+    return UINT32_MAX;
 }
 
 /* An object that declares no fields keeps one thing. Its place has the type of
@@ -236,7 +258,7 @@ static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal)
     if (!ordinal && (op == XR_XIR_MAP_SET || op == XR_XIR_SET_ADD ||
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;
     if (!ordinal && (op == XR_XIR_ARRAY_GET || op == XR_XIR_ARRAY_LEN || op == XR_XIR_ARRAY_CAPACITY || op == XR_XIR_PLACE_READ ||
-        xr_xir_op_is_projection(op) || op == XR_XIR_RANGE_BORROW)) return XR_XIR_OPERAND_READ;
+        xr_xir_op_is_projection(op) || op == XR_XIR_RANGE_BORROW || op == XR_XIR_PLACE_LOAN)) return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_ARRAY_SET || xr_xir_op_resizes(op) || op == XR_XIR_STRUCT_SET ||
         op == XR_XIR_PLACE_WRITE || op == XR_XIR_PLACE_INIT || op == XR_XIR_PLACE_BORROW || op == XR_XIR_PLACE_TAKE || op == XR_XIR_STRING_APPEND))
         return XR_XIR_OPERAND_WRITE;

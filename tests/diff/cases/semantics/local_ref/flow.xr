@@ -1,0 +1,120 @@
+// A name given `ref` holds its place from its declaration to its last use, on
+// every way through the function.
+enum Fault { Stop }
+
+fn loops() {
+    var rows = [[1], [2], [3]]
+    var total = 0
+    for (i in 0..len(rows)) {
+        var row = ref rows[i]
+        row.push(i)
+        const seen = ref row
+        for (value in seen) {
+            total += value
+        }
+    }
+    print(rows[0], rows[1], rows[2], total)
+}
+
+fn heldAroundLoop() {
+    var sum = 0
+    var out = ref sum
+    var i = 0
+    while (i < 5) {
+        i += 1
+        if (i == 3) {
+            continue
+        }
+        out += i
+    }
+    print(sum)
+}
+
+fn branches(which: i64) -> i64 {
+    var a = [1]
+    var b = [2]
+    if (which == 0) {
+        var target = ref a
+        target.push(10)
+    } else {
+        var target = ref b
+        target.push(20)
+        if (which == 2) {
+            return len(target) + target[1]
+        }
+    }
+    print(a, b)
+    return len(a)
+}
+
+fn withDefer(leave: bool) {
+    var log = ["start"]
+    defer { print(log) }
+    var entry = ref log
+    entry.push("work")
+    if (leave) {
+        return
+    }
+    entry.push("end")
+}
+
+fn failing(xs: ref Array<i64>, stop: bool) throws(Fault) {
+    var target = ref xs
+    target.push(1)
+    if (stop) {
+        throw Fault.Stop
+    }
+    target.push(2)
+}
+
+// What was written stays written when an error leaves the function.
+fn withErrors() {
+    var xs = Array<i64>()
+    for (stop in [false, true]) {
+        var target = ref xs
+        try {
+            failing(ref target, stop)
+        } catch (e) {
+            target.push(9)
+        }
+    }
+    print(xs)
+}
+
+// The task owns its local variables, so it can wait while one is lent.
+fn acrossSuspension() {
+    var xs = [1]
+    var target = ref xs
+    Task.yieldNow()
+    target.push(2)
+    Task.yieldNow()
+    print(target)
+}
+
+fn afterLastUse(xs: move Array<i64>) -> i64 {
+    return len(xs)
+}
+
+fn ownerMovesAfterLastUse(gone: bool) {
+    var xs = [1, 2]
+    const view = ref xs
+    if (gone) {
+        print(afterLastUse(move xs))
+    } else {
+        print(view)
+    }
+    const fixed = [3]
+    const same = ref fixed
+    print(same)
+    print(afterLastUse(move fixed))
+}
+
+loops()
+heldAroundLoop()
+print(branches(0), branches(1), branches(2))
+withDefer(true)
+withDefer(false)
+withErrors()
+acrossSuspension()
+ownerMovesAfterLastUse(true)
+ownerMovesAfterLastUse(false)

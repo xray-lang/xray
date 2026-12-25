@@ -1,0 +1,9 @@
+// Replacing the whole variable would take the place of the element away.
+fn work() {
+    var matrix = [[1, 2], [3, 4]]
+    var row = ref matrix[0]
+    matrix = []
+    row[0] = 9
+}
+
+work()

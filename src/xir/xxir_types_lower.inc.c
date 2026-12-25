@@ -109,6 +109,15 @@ static XrXirStatus lower_type_uses(XrXirModule *module, const uint32_t *map, uin
     }
     return lower_provenance(module, map, count, budget, control);
 }
+static XrXirStatus lower_place_loans(XrXirModule *module, XrCompileRequestControl *control) {
+    for (uint32_t f = 0; f < module->function_count; ++f) {
+        XrXirStatus status = lower_control_poll(control);
+        if (status != XR_XIR_OK) return status;
+        XrXirFunction *function = (XrXirFunction *) &module->functions[f];
+        if (xir_function_lends_places(function)) xir_function_settle_loans(function);
+    }
+    return XR_XIR_OK;
+}
 /* Compile-time evaluation keeps each binding in a Cell, so the pool gets the
  * Cell of every type that a binding has. Existing type ids do not change. */
 static XrXirStatus lower_binding_cells(XrXirModule *module, XrXirCompileContext *budget, XrCompileRequestControl *control) {

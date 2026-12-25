@@ -186,11 +186,12 @@ static uint32_t move_reaching(InitializationGraph *graph,uint32_t use,uint32_t v
     }
     return first;
 }
-/* A closure that captured the moved variable still runs after the move: the
- * diagnostic names the move, and the use as the related instruction. */
-static XrXirStatus move_captured(const InitializationGraph *graph,uint32_t move,
-    const InitializationNode *use,VerifyContext *context) {
-    context->location.reason=XR_XIR_DIAGNOSTIC_MOVE_CAPTURED;
+/* Something that needs the moved variable is used after the move: a closure
+ * that captured it, or a name that was given a `ref` to it. The diagnostic
+ * names the move, and the use as the related instruction. */
+static XrXirStatus move_needed(const InitializationGraph *graph,uint32_t move,
+    const InitializationNode *use,XrXirDiagnosticReason reason,VerifyContext *context) {
+    context->location.reason=reason;
     context->location.instruction=move;context->location.block=graph->nodes[move].block;
     context->location.related=use->instruction+1;
     return XR_XIR_BAD_VALUE;
@@ -231,7 +232,8 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
         context->location.related=move+1;
         if(cell&&captured_unavailable&&(op->op==XR_XIR_CALL_INDIRECT||op->op==XR_XIR_INVOKE_INDIRECT)&&
             aliases[(uint32_t)op->immediate])
-            return move_captured(graph,move_reaching(graph,n,value,cell,aliases,move,context),node,context);
+            return move_needed(graph,move_reaching(graph,n,value,cell,aliases,move,context),node,
+                XR_XIR_DIAGNOSTIC_MOVE_CAPTURED,context);
         uint32_t count=operand_count(function,op,context->module);
         for(uint32_t a=0;a<count;++a) {
             if(op->op==XR_XIR_PHI) {
@@ -246,9 +248,13 @@ static XrXirStatus move_availability(InitializationGraph *graph,uint32_t value,b
             uint32_t id=xr_xir_op_uses_operand_table(op->op)?function->operands[op->args[0]+a]:op->args[a];
             if(write&&!a)continue;
             if(cell&&executing&&(aliases[id]&2)&&captured_unavailable&&!((aliases[id]&1)&&!available))
-                return move_captured(graph,move_reaching(graph,n,value,cell,aliases,move,context),node,context);
+                return move_needed(graph,move_reaching(graph,n,value,cell,aliases,move,context),node,
+                    XR_XIR_DIAGNOSTIC_MOVE_CAPTURED,context);
             if(cell?((aliases[id]&1)&&!available):(!available&&id==value)) {
-                context->location.related=move_reaching(graph,n,value,cell,aliases,move,context)+1;
+                uint32_t taken=move_reaching(graph,n,value,cell,aliases,move,context);
+                if(op->op==XR_XIR_LOAN_PLACE||op->op==XR_XIR_LOAN_OWNER)
+                    return move_needed(graph,taken,node,XR_XIR_DIAGNOSTIC_MOVE_LENT,context);
+                context->location.related=taken+1;
                 return XR_XIR_BAD_VALUE;
             }
             if(move_consumes(context,function,op,a))

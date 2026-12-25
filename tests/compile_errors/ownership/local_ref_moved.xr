@@ -1,0 +1,12 @@
+// The name owns nothing that a call could take over.
+fn take(list: move Array<i64>) -> i64 {
+    return len(list)
+}
+
+fn work() {
+    var data = [1, 2]
+    var target = ref data
+    print(take(move target))
+}
+
+work()

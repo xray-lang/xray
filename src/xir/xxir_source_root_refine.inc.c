@@ -108,7 +108,7 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
     const XrXirFunction *body = &ctx->functions[f];
     XrXirInstruction *op = (XrXirInstruction *)body->instructions + i;
     SourceRootValue *flow = &ctx->bodies[f].root_values[i];
-    if (op->op == XR_XIR_PLACE_WRITE && xr_xir_op_writes_binding(body, op)) return source_root_cell_write(ctx,f,i,changed);
+    if (op->op == XR_XIR_PLACE_WRITE && source_root_is_binding(ctx,f,op->args[0])) return source_root_cell_write(ctx,f,i,changed);
     if (flow->kind == 3 || flow->kind == 4) return true;
     if (!source_root_type(ctx,flow->declared)) return ctx->diagnostic.status == XR_XIR_OK;
     if (op->op == XR_XIR_FUNCTION_REF || op->op==XR_XIR_CLASS_METHOD_REF) return source_root_reference(ctx,f,i,effects,changed);
@@ -133,6 +133,15 @@ static bool source_root_instruction(SourceContext *ctx, uint32_t f, uint32_t i,
         break;
     case XR_XIR_VALUE_TAKE:
         type = source_root_operand(ctx,f,op->args[0]); break;
+    /* A loan and what is reached through it have the type of the place. */
+    case XR_XIR_LOAN_PLACE:
+        type = xr_xir_place_type(&ctx->types,body,op->args[0]); break;
+    case XR_XIR_PLACE_LOAN: {
+        XrXirTypeNode loan = *xr_xir_type_node(&ctx->types,op->type);
+        loan.element = xr_xir_place_type(&ctx->types,body,op->args[0]);
+        if (!source_intern_type(ctx,loan,&type)) return false;
+        break;
+    }
     case XR_XIR_PLACE_TAKE:
         type = xr_xir_contents(&ctx->types,source_root_operand(ctx,f,op->args[0])); break;
     case XR_XIR_NULLABLE_SOME: {

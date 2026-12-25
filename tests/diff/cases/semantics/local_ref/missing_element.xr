@@ -1,0 +1,13 @@
+// death: E0430
+// The place is found where the name is declared, so an element that is not
+// there stops the program before anything uses the name.
+fn work(index: i64) {
+    const cells = [1, 2]
+    var rows = [cells, cells]
+    print("before")
+    var row = ref rows[index]
+    print("after")
+    row.push(1)
+}
+
+work(2)

@@ -1822,7 +1822,7 @@ A copy must acquire independently releasable result ownership; failure must not 
 
 #### 2.14.4 Place borrows and captures
 
-`ref` is an exclusive writable place borrow. E2 evaluates the receiver and all arguments before establishing the borrow and entering the callee. Conflicting access through another path is forbidden while it is live. When a call lends a module-level `var` or part of it, neither the callee nor any function it calls, creates, dispatches to or iterates, nor any function value it receives and may invoke, may read or write that binding by name; a call whose executed code cannot be fully determined is rejected as well. Assignment still follows E5: location subexpressions, index, right-hand side, then storage. COW implementation does not change that order.
+A `ref` parameter, and a `var` name declared with `ref` (§5.1.4), is an exclusive writable place borrow; a `const` name declared with `ref` is a shared read-only one. E2 evaluates the receiver and all arguments before establishing the borrow and entering the callee. Conflicting access through another path is forbidden while it is live. When a call lends a module-level `var` or part of it, neither the callee nor any function it calls, creates, dispatches to or iterates, nor any function value it receives and may invoke, may read or write that binding by name; a call whose executed code cannot be fully determined is rejected as well. Assignment still follows E5: location subexpressions, index, right-hand side, then storage. COW implementation does not change that order.
 
 Every `ref` argument and `ref` receiver in one call must be pairwise non-overlapping. Same-root paths diverging into different struct or class fields at the same level are disjoint. Equal paths and prefix paths overlap. An index never proves disjointness, even between different constants: same-root paths that differ only at indices overlap, so array exchange uses `swap(i, j)`; paths that split into different fields after an index are disjoint, such as `items[0].a` and `items[1].b`. Different roots reaching the same object through class fields require a runtime identity check, with overlap causing a panic. Different fields of the same class object remain disjoint. Other different roots are disjoint.
 
@@ -3194,6 +3194,7 @@ large
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
 Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
+         |  Identifier (':' Type)? '=' 'ref' Expression
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
@@ -3288,6 +3289,58 @@ Constraints:
 - The number of destructured bindings must match (except with rest patterns).
 
 The new XIR admits flat Tuple `var` / `const` destructuring with identifier or `_` leaves, exact ordered arity, Unit and comma-marked singletons, for locals, module bindings and closure capture. Evaluate the RHS once and take out every field before starting the first binding, then start the bindings one by one in pattern order. No user code runs between two of them, so a program cannot observe a partly started destructuring. `_` creates no name and ordinary generics retain definition-time constraints and permissions. Nested patterns, rest, array destructuring, spread and match remain separate legal but unimplemented obligations and reject at the current entry; this flat subset does not complete all destructuring. Leaf type annotations are not yet admitted. See §17.35 for exact preparation, failure and initialization rules.
+
+#### 5.1.4 `ref`: naming a place
+
+`const b = ref place` and `var b = ref place` create a name that owns no value: it is another name for that place. Ordinary `const b = a` and `var b = a` still give the name a value of its own.
+
+<!-- xr-source:example decl-ref-name -->
+```xray @run
+struct Row {
+    cells: Array<i64>
+    label: string
+}
+
+fn work() {
+    var rows = [Row{cells: [1, 2], label: "a"}, Row{cells: [3], label: "b"}]
+    const first = ref rows[0].cells     // reads it, copies nothing
+    print(len(first), first[1])
+    var cells = ref rows[1].cells       // may change it: this is the array in `rows`
+    cells.push(4)
+    cells[0] = 30
+    print(rows[1].cells)
+}
+
+work()
+```
+```output
+2 2
+[30, 4]
+```
+<!-- /xr-source -->
+
+- **Place.** `place` is a variable, or what a variable, a parameter or `this` leads to through fields, indexes and `!`. A temporary such as a call result has no place; store it in a variable first (`E0356`). The place is found once, at the declaration: an index out of range, a missing key and a `null` in front of `!` stop the program there, and a later change of the index variable does not affect the name.
+- **Permission.** A `const` name can only read, and a `var` name can write. `var` needs a place that can be written; ordinary parameters, `const` variables and their parts allow `const` only (`E0353`). Assigning to a writable name writes the place, as with a `ref` parameter.
+- **One place.** `b = ref other` is an error (`E0207`), and a destructuring declaration cannot use `ref`. The type of the name is the type of the place.
+- **Lifetime.** From the declaration to the last use, not to the end of the block. Meanwhile a `const` name lets others read the place but not change it, and one place can have several; a `var` name is exclusive, and nothing else can read or change the place. Conflicts report `E0382` under the rules of views and `ref` parameters (§2.4.2, §2.14.4), which include class fields and module variables that called code may access. The name can be lent again: with `const c = ref b`, `var c = ref b` or `f(ref b)`, the outer name is usable again after the last use of the inner one.
+- **No ownership.** The name cannot be moved (`E0397`), and neither can the owner while the name is in use (`E0382`). For a value of its own, write `const own = b` or use `copy b`.
+- **Not kept.** A closure cannot use such a name yet, and a function cannot use one of the top level (`E0363`); pass it as an argument. A variable that a closure shares cannot be lent this way yet either (`E0382`).
+- **Suspension.** A name for a place in a variable of the current function can stay in use across `await` and other suspension points. A name for a class field or a module variable cannot.
+
+<!-- xr-source:example decl-ref-name-conflict -->
+```xray @error=E0382
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    data.push(3)            // error: view is used again below
+    print(view[0])
+}
+
+work()
+```
+<!-- /xr-source -->
+
+`const hit = ref map.get(key)` borrows the value found in `map`, or is `null` when there is none; `map` cannot change until the last use of `hit`. It only reads and inserts no key. To change an entry that is there, write `var item = ref map[key]`.
 
 ### 5.2 `fn` function declaration
 
@@ -9604,6 +9657,7 @@ Visibility ::= 'export'
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
 Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
+         |  Identifier (':' Type)? '=' 'ref' Expression
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'

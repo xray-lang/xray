@@ -128,10 +128,14 @@ static XrXirStatus view_loan_step(ViewLoanQuery *q,ViewOriginPair site,ViewOrigi
     case XR_XIR_PTR_NULL:return view_loan_emit(q,site,context,XR_XIR_VIEW_LOAN_ABSENT,UINT32_MAX,false);
     case XR_XIR_PTR_OFFSET:case XR_XIR_PTR_READONLY:
         return view_root_push(&q->root,site.first,op->args[0],context.first,context.second);
-    case XR_XIR_RANGE_BORROW:
-        if (context.second || op->args[1]!=3) return XR_XIR_BAD_STRUCTURE;
+    case XR_XIR_RANGE_BORROW:case XR_XIR_PLACE_LOAN: {
+        bool range=op->op==XR_XIR_RANGE_BORROW;
+        if (context.second || (range && op->args[1]!=3)) return XR_XIR_BAD_STRUCTURE;
+        uint32_t source=range?body->operands[op->args[0]]:op->args[0],loan=xr_xir_place_loan(body,source);
+        if (loan!=UINT32_MAX) return view_loan_emit(q,site,context,XR_XIR_VIEW_LOAN_REBORROW,loan,false);
         return view_loan_emit(q,site,context,xr_xir_range_of_view(c->module->types,body,op)?XR_XIR_VIEW_LOAN_REBORROW:XR_XIR_VIEW_LOAN_NEW,
-            body->operands[op->args[0]],false);
+            source,false);
+    }
     case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VALUE_TAKE:
         return view_root_push(&q->root,site.first,op->args[0],context.first,context.second);
     case XR_XIR_PHI:return view_loan_phi(q,site,context);

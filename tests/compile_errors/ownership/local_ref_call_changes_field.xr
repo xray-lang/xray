@@ -1,0 +1,15 @@
+// The method changes the field that is still lent.
+class Box {
+    names: Array<string> = []
+    init() {}
+    clear() {
+        this.names = []
+    }
+    show() {
+        const names = ref this.names
+        this.clear()
+        print(names)
+    }
+}
+
+Box().show()

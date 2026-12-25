@@ -1,0 +1,14 @@
+// death: E0413
+// A null has no contents that a name could stand for.
+fn work(start: i64) {
+    var list: Array<i64>? = [1]
+    if (start == 0) {
+        list = null
+    }
+    print("before")
+    var items = ref list!
+    print("after")
+    items.push(1)
+}
+
+work(0)

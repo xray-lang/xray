@@ -1,0 +1,9 @@
+// A function runs at any time, also when the place is no longer lent.
+var data = [1, 2]
+const view = ref data
+
+fn first() -> i64 {
+    return view[0]
+}
+
+print(first())

@@ -1180,6 +1180,11 @@ AstNode *xr_parse_unvalued(Parser *parser) {
         return parse_infix(parser, left, PREC_ASSIGNMENT);
     xr_parser_advance(parser);
     if (!xr_parser_healthy(parser)) return NULL;
+    if (parser->previous.type == TK_ASSIGN && xr_parse_ref_rejected(parser,
+            "`ref` gives a place to a new name only; write `var name = ref place`, or "
+            "leave `ref` out to assign the value"))
+        return NULL;
+    if (!xr_parser_healthy(parser)) return NULL;
     AstNode *assignment = parser->previous.type == TK_ASSIGN ? parse_assignment(parser, left)
                                                              : parse_compound_assignment(parser, left);
     return xr_parser_healthy(parser) ? xr_parser_place_node(assignment, &start) : NULL;
@@ -2034,6 +2039,7 @@ AstNode *xr_parse_single_var_declaration(Parser *parser, int is_const) {
 
     XrTypeRef *type_annotation = NULL;
     AstNode *initializer = NULL;
+    bool borrows = false;
 
     // Parse optional type annotation (: Type)
     if (xr_parser_match(parser, TK_COLON)) {
@@ -2045,7 +2051,7 @@ AstNode *xr_parse_single_var_declaration(Parser *parser, int is_const) {
 
     if (xr_parser_match(parser, TK_ASSIGN)) {
         do {
-            initializer = xr_parse_expression(parser);
+            initializer = xr_parse_initializer(parser, &borrows);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
     } else if (is_const) {
@@ -2068,6 +2074,7 @@ AstNode *xr_parse_single_var_declaration(Parser *parser, int is_const) {
         node->end_column = column + name_length;
     }
     node->as.var_decl.type_annotation = type_annotation;
+    node->as.var_decl.borrows = borrows;
     return node;
 }
 

@@ -30,6 +30,26 @@
       }
     }
   },
+  "decl-ref-name": {
+    "fence": "xray @id=decl-ref-name @run",
+    "code": "struct Row {\n    cells: Array<i64>\n    label: string\n}\n\nfn work() {\n    var rows = [Row{cells: [1, 2], label: \"a\"}, Row{cells: [3], label: \"b\"}]\n    const first = ref rows[0].cells     // 只读，不复制\n    print(len(first), first[1])\n    var cells = ref rows[1].cells       // 可改写，改的就是原来的数组\n    cells.push(4)\n    cells[0] = 30\n    print(rows[1].cells)\n}\n\nwork()",
+    "output": "2 2\n[30, 4]\n",
+    "trivia": {
+      "en": {
+        "60": "     // reads it, copies nothing\n    ",
+        "82": "       // may change it: this is the array in `rows`\n    "
+      }
+    }
+  },
+  "decl-ref-name-conflict": {
+    "fence": "xray @id=decl-ref-name-conflict @error=E0382",
+    "code": "fn work() {\n    var data = [1, 2]\n    const view = ref data\n    data.push(3)            // error: view 之后还要用\n    print(view[0])\n}\n\nwork()",
+    "trivia": {
+      "en": {
+        "24": "            // error: view is used again below\n    "
+      }
+    }
+  },
   "decl-fn-basic": {
     "fence": "xray @id=decl-fn-basic",
     "code": "fn add(a: i64, b: i64) -> i64 {\n    return a + b\n}\n\nfn greet(name: string) -> () {         // 显式 Unit\n    print(\"Hi ${name}\")\n}\n\nfn echo(x: i64) {                       // 省略返回类型 = ()\n    print(x)\n}",
