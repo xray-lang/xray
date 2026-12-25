@@ -83,7 +83,7 @@ static XrtManagedStatus rbc_value_map_edit_local(XrRbcStack *stack, RbcValueActi
 static XrtManagedStatus rbc_value_map_step(const XrRbcModule *module,XrRbcStack *stack,
     RbcValueActivation *activation,XrRbcValueAccess access,uint32_t source) {
     const uint32_t *args=rbc_value_arguments(activation->code,access);
-    bool mutate=access.index==XR_LIR_MAP_OP_SET || access.index==XR_LIR_MAP_OP_REMOVE || access.index==XR_LIR_MAP_OP_CLEAR;
+    const bool mutate = xr_lir_map_changes(access.index);
     const bool hash = xrt_value_kind_is_hash(
         rbc_value_type_kind(activation, access.index == XR_LIR_MAP_OP_NEW ? access.result : args[0]));
     if (hash && access.index == XR_LIR_MAP_OP_NEW) return rbc_hash_new(module, stack, activation, access);

@@ -28,13 +28,13 @@ typedef struct LowerPath {
 
 /* What one step took apart: the fields of a record, or an Array or a Map in a Cell.
  * A container that a reference LENT stays there, and CELL is that reference. The
- * step owns a KEYED index. */
+ * step owns a KEYED index. A part that MOVES leaves an empty owner in a Map. */
 typedef struct LowerPathNode {
     XrLirType type;
     XrLirValue *fields;
     uint32_t count;
     XrLirValue cell, index;
-    bool lent, keyed;
+    bool lent, keyed, moves;
 } LowerPathNode;
 
 /* A binding that is apart now, down to the part at the end of its path. */
@@ -244,8 +244,8 @@ static bool lower_path_array(Lower *c, XrLirBlock block, XrLirType element, XrLi
     return lower_build(c, status) && (output ? lower_path_value(c, block, call, output) : lower_path_effect(c, block, call));
 }
 
-/* Reads what the Map RECEIVER holds for KEY, or puts PART there. A key that is
- * missing ends the program, as an index does. */
+/* Reads what the Map RECEIVER holds for KEY, puts PART there, or leaves an
+ * empty owner there. A key that is missing ends the program, as an index does. */
 static bool lower_path_map(LowerFunction *f, XrLirBlock block, const XrXirInstruction *step, XrLirMapOperation operation,
     XrLirValue receiver, XrLirValue key, XrLirValue *part) {
     Lower *c = f->owner;
@@ -254,7 +254,8 @@ static bool lower_path_map(LowerFunction *f, XrLirBlock block, const XrXirInstru
     XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, step->type), .operands=arguments,
         .operand_count=set ? 3u : 2u};
     return lower_build(c, xr_lir_map_operation(c->module, operation, lower_value_type(f, receiver),
-        &call.intrinsic)) && (set ? lower_path_effect(c, block, call) : lower_path_value(c, block, call, part));
+        &call.intrinsic)) && (xr_lir_map_changes(operation) ? lower_path_effect(c, block, call) :
+            lower_path_value(c, block, call, part));
 }
 /* The Cell that keeps the key of STEP through a call with several ways out. */
 static XrLirValue lower_key_cell(const LowerFunction *f, const XrXirInstruction *step) {
@@ -294,13 +295,14 @@ static bool lower_path_enter(LowerFunction *f, XrLirBlock block, const XrXirInst
     node->type = lower_type(c, container);
     if (step->op == XR_XIR_UNWRAP_PLACE)
         return (!part || lower_path_unwrap(f, block, step, owner, part)) && lower_path_drop(f, block, &owner);
-    /* The Map keeps its own copy of the part until the part returns. */
     if (step->op == XR_XIR_INDEX_PLACE && xr_xir_type_is_map(c->source->types, container))
         return lower_path_key(f, block, step, &node->index, &node->keyed) &&
             (!part || lower_path_map(f, block, step, XR_LIR_MAP_OP_INDEX, owner, node->index, part)) &&
             (node->lent || lower_path_value(c, block, (XrLirInstruction){.op=XR_LIR_CELL_NEW,
                 .type=lower_cell_type(c, container), .operands=&owner, .operand_count=1}, &node->cell)) &&
-            (!owner.id || lower_block_drop(f, block, &owner));
+            (!owner.id || lower_block_drop(f, block, &owner)) &&
+            (!node->moves || !lower_managed_type(c, lower_value_type(f, *part)) ||
+                lower_path_map(f, block, step, XR_LIR_MAP_OP_VACATE, node->cell, node->index, NULL));
     if (step->op == XR_XIR_INDEX_PLACE) {
         XrLirType element = lower_array_element(c, container);
         if (!lower_value(f, step->args[1], &node->index)) return false;
@@ -443,8 +445,14 @@ static bool lower_way_open(LowerFunction *f, XrLirBlock block, LowerWay *way, Xr
     const bool lent = !path->field && !way->place.state && path->steps[path->depth - 1]->op == XR_XIR_INDEX_PLACE;
     if (lent ? !lower_path_root_lend(f, block, way, &way->nodes[path->depth - 1], path->depth > 1 || part ? &owner : NULL) :
         !lower_path_root_take(f, block, path, &way->place, &owner)) return false;
+    /* An edit in place needs the only owner of what it edits: the part itself,
+     * or the innermost container, whose element is replaced. */
+    const bool edits = part && lower_managed_type(f->owner, lower_type(f->owner, path->steps[0]->type));
+    uint32_t innermost = 0;
+    while (innermost < path->depth && path->steps[innermost]->op != XR_XIR_INDEX_PLACE) ++innermost;
     for (uint32_t n = path->depth; n;) {
         --n;
+        way->nodes[n].moves = edits || n > innermost;
         if (!lower_path_enter(f, block, path->steps[n], owner, &way->nodes[n], n || part ? &inner : NULL)) return false;
         owner = inner;
     }

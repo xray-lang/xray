@@ -17,8 +17,11 @@
 #include "xray_native_value_image.h"
 #include <string.h>
 
+/* VACATE releases the value of a present key and leaves an empty owner there,
+ * so that a caller who took the value first is its only owner. The key keeps
+ * its place until a SET fills it again. Only a hash table has owners to lose. */
 typedef enum XrtMapUpdateKind {
-    XRT_MAP_UPDATE_SET, XRT_MAP_UPDATE_REMOVE, XRT_MAP_UPDATE_CLEAR
+    XRT_MAP_UPDATE_SET, XRT_MAP_UPDATE_REMOVE, XRT_MAP_UPDATE_CLEAR, XRT_MAP_UPDATE_VACATE
 } XrtMapUpdateKind;
 
 typedef struct XrtMapUpdate {

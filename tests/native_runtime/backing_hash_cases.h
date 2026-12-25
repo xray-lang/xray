@@ -423,6 +423,69 @@ static void hash_guarded_place(void) {
     xrt_managed_drop(field.owner);
     hash_case_done(&test);
 }
+/* A vacated entry keeps its key and its place but owns nothing, so a value that
+ * was read before is the only owner until a set puts it back. A shared table is
+ * copied without the value, and the other owner keeps it. */
+static void hash_vacated_entry(void) {
+    for (HashValueShape shape = HASH_TEXT; shape < HASH_SHAPES; ++shape) {
+        HashCase test;
+        hash_case_init(&test, XRT_VALUE_STRING, shape);
+        const XrtMapLiteral empty = {0};
+        XrtMapLiteralDuplicate duplicate = {0};
+        OK(SLOT_INTO(test.fixture.frame, 0, xrt_hash_literal_create(test.ops, &empty, NULL, &duplicate, &slot_out)));
+        const XrtHashUpdate vacate = {XRT_MAP_UPDATE_VACATE, hash_key_word(&test, 1, 1), NULL};
+        /* The seed makes the arm of an enum or a JSON value that owns its text. */
+        const uint32_t seed = shape == HASH_JSON ? XR_XIR_JSON_STRING_ARM : 2;
+        XrtManagedHeader *text = test.texts[seed];
+        HashValue value;
+        HashModel model = {0};
+        bool removed = true;
+        for (size_t key = 0; key < 3; ++key) {
+            const XrtHashUpdate set = {XRT_MAP_UPDATE_SET, hash_key_word(&test, key, 0), hash_value_make(&test, seed, &value)};
+            OK(hash_case_update(&test, 0, &set, &removed));
+            hash_model_edit(&model, XRT_MAP_UPDATE_SET, key, seed);
+        }
+        const XrtHashUpdate back = {XRT_MAP_UPDATE_SET, vacate.key, hash_value_make(&test, seed, &value)};
+        XrtManagedHeader *table = borrow(&test.fixture, 0);
+        const HashValue nothing = {0};
+        XrtValuePlanSpec spec = {0};
+        OK(xrt_value_plan_view(test.value_plan, &spec));
+        /* The only owner of a table changes it where it is and needs no memory. */
+        xrt_billing_owner_fail_after(test.fixture.billing, 0);
+        for (unsigned turn = 0; turn < 3; ++turn) {
+            removed = true;
+            OK(hash_case_update(&test, 0, &vacate, &removed));
+            CHECK(!removed && borrow(&test.fixture, 0) == table && ((const XrtHashBacking *)table)->length == 3);
+            CHECK(!memcmp(xrt_hash_find(table, vacate.key), &nothing, spec.size));
+            CHECK(xr_signed_rc_read(&text->references) == 3);
+            if (turn == 1) OK(hash_case_update(&test, 0, &vacate, &removed));
+            OK(hash_case_update(&test, 0, &back, &removed));
+            CHECK(!removed && borrow(&test.fixture, 0) == table && xr_signed_rc_read(&text->references) == 4);
+            hash_check(&test, table, &model);
+        }
+        const XrtHashUpdate missing = {XRT_MAP_UPDATE_VACATE, hash_key_word(&test, 5, 0), NULL};
+        CHECK(hash_case_update(&test, 0, &missing, &removed) == XRT_MANAGED_ARGUMENT);
+        CHECK(borrow(&test.fixture, 0) == table);
+        CHECK(xrt_managed_retain(table));
+        CHECK(hash_case_update(&test, 0, &vacate, &removed) == XRT_MANAGED_OOM && borrow(&test.fixture, 0) == table);
+        CHECK(hash_case_update(&test, 0, &missing, &removed) == XRT_MANAGED_ARGUMENT);
+        xrt_billing_owner_fail_after(test.fixture.billing, SIZE_MAX);
+        hash_check(&test, table, &model);
+        OK(hash_case_update(&test, 0, &vacate, &removed));
+        XrtManagedHeader *copy = borrow(&test.fixture, 0);
+        CHECK(copy != table && ((const XrtHashBacking *)copy)->length == 3);
+        CHECK(!memcmp(xrt_hash_find(copy, vacate.key), &nothing, spec.size));
+        CHECK(xr_signed_rc_read(&text->references) == 6);
+        hash_check(&test, table, &model);
+        OK(hash_case_update(&test, 0, &back, &removed));
+        CHECK(borrow(&test.fixture, 0) == copy);
+        hash_check(&test, copy, &model);
+        /* A table with a vacated entry ends as any other does. */
+        OK(hash_case_update(&test, 0, &vacate, &removed));
+        xrt_managed_drop(table);
+        hash_case_done(&test);
+    }
+}
 static void hash_tables(void) {
     const HashValueShape owning[] = {HASH_NONE, HASH_TEXT, HASH_ROW, HASH_CHOICE, HASH_JSON};
     for (size_t i = 0; i < sizeof(owning) / sizeof(*owning); ++i) {
@@ -430,6 +493,7 @@ static void hash_tables(void) {
         hash_foreign_inputs(owning[i], true);
     }
     hash_guarded_place();
+    hash_vacated_entry();
     const XrtValueKind keys[] = {XRT_VALUE_STRING, XRT_VALUE_I64, XRT_VALUE_F64, XRT_VALUE_BOOL, XRT_VALUE_SUM};
     for (size_t key = 0; key < sizeof(keys) / sizeof(*keys); ++key)
         for (HashValueShape shape = HASH_NONE; shape < HASH_SHAPES; ++shape) hash_table_case(keys[key], shape);

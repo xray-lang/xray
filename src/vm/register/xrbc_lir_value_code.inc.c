@@ -964,7 +964,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.index=map ? map : (uint32_t)shape.operation;
         access.source=access.other=0; access.count=i->operand_count; access.window=UINT32_MAX;
         if (!rbc_lir_value_arguments(c,i->operands,i->operand_count,&access.first)) return false;
-        if (map ? map==XR_LIR_MAP_OP_SET || map==XR_LIR_MAP_OP_REMOVE || map==XR_LIR_MAP_OP_CLEAR :
+        if (map ? xr_lir_map_changes(map) :
             xr_lir_array_binding_update(shape.operation)) {
             if (!map && !rbc_lir_array_event_metadata(c,&access,i->operands[0])) return false;
             if (map == XR_LIR_MAP_OP_SET || map == XR_LIR_MAP_OP_REMOVE) {

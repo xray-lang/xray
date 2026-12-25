@@ -104,8 +104,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
             if (!rbc_value_string(module,code,args[p],false) || !rbc_value_scalar(code,function,args[p+1],XR_RBC_BITS)) return false;
         return true;
     }
-    bool mutate=a.index==XR_LIR_MAP_OP_SET || a.index==XR_LIR_MAP_OP_REMOVE || a.index==XR_LIR_MAP_OP_CLEAR;
-    if (mutate) {
+    if (xr_lir_map_changes(a.index)) {
         if (!a.count || !xrt_value_kind_is_map_or_set(rbc_value_kind(module, code, args[0])) ||
             !rbc_value_binding_valid(module, code, function, args[0])) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);
@@ -117,7 +116,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
                 !rbc_value_scalar(code, function, a.result, XR_RBC_BITS) : !!a.result)) return false;
         uint32_t slot = keyed_edit && xr_rbc_module_code_owner(module) ?
             rbc_local_map_binding_slot(image, code->homes, args[0]) : 0;
-        if (a.source != slot || a.other) return false;
+        if (a.source != slot || a.other || (a.index == XR_LIR_MAP_OP_VACATE && table->kind != XRT_VALUE_MAP)) return false;
         if (hash) return (count == 1 ||
                 rbc_hash_item_valid(module, code, function, args[1], rbc_hash_key_type(table), false)) &&
             (count != 3 || rbc_hash_item_valid(module, code, function, args[2], table->element, false));

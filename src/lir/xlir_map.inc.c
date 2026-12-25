@@ -52,8 +52,7 @@ static XrLirType lir_find_nullable(const XrLirModule *m, XrLirType value, XrLirT
  * result for NEW. */
 static bool lir_hash_signature(const XrLirModule *m, XrLirMapOperation operation, XrLirType receiver,
     LirMapSignature *output) {
-    const bool change = operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR;
-    const XrLirType table = change ? xr_lir_hash_ref_payload(m, receiver) : receiver;
+    const XrLirType table = xr_lir_map_changes(operation) ? xr_lir_hash_ref_payload(m, receiver) : receiver;
     if (!xr_lir_hash_table_type(m, table)) return false;
     const XrLirType key = xr_lir_hash_key_type(m, table), value = xr_lir_map_value_type(m, table);
     LirMapSignature shape = {operation, XR_LIR_UNIT, {receiver, key, value}, 2};
@@ -67,6 +66,8 @@ static bool lir_hash_signature(const XrLirModule *m, XrLirMapOperation operation
     case XR_LIR_MAP_OP_VALUES: shape.result = value ? XR_LIR_ARRAY : 0; shape.count = 1; break;
     case XR_LIR_MAP_OP_DISPLAY: return false;
     case XR_LIR_MAP_OP_SET: shape.count = value ? 3 : 2; break;
+    /* Only an owner can leave its entry; any other value is copied out. */
+    case XR_LIR_MAP_OP_VACATE: if (!value || !xr_lir_block_owner_type(m, value)) return false; break;
     case XR_LIR_MAP_OP_CLEAR: shape.count = 1; break;
     case XR_LIR_MAP_OP_KEY_AT: shape.result = key; shape.parameters[1] = XR_LIR_I64; break;
     case XR_LIR_MAP_OP_VALUE_AT: shape.result = value; shape.parameters[1] = XR_LIR_I64; break;

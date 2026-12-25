@@ -32,6 +32,9 @@ typedef enum XrLirMapOperation {
     XR_LIR_MAP_OP_SET,
     XR_LIR_MAP_OP_REMOVE,
     XR_LIR_MAP_OP_CLEAR,
+    /* Leaves an empty owner where the value of a present key was. The builtin
+     * Map has no such operation, because an i64 has no owner. */
+    XR_LIR_MAP_OP_VACATE,
     XR_LIR_MAP_OP_KEY_AT,
     XR_LIR_MAP_OP_VALUE_AT
 } XrLirMapOperation;
@@ -85,9 +88,13 @@ static inline bool xr_lir_collection_ref(const XrLirModule *module, XrLirType ty
 static inline bool xr_lir_map_reads_key(uint32_t operation) {
     return operation == XR_LIR_MAP_OP_GET || operation == XR_LIR_MAP_OP_INDEX || operation == XR_LIR_MAP_OP_CONTAINS;
 }
+/* These operations edit the table of the binding in argument 0. */
+static inline bool xr_lir_map_changes(uint32_t operation) {
+    return operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_VACATE;
+}
 /* These operations take one borrowed key in argument 1. */
 static inline bool xr_lir_map_borrows_key(uint32_t operation) {
-    return xr_lir_map_reads_key(operation) || operation == XR_LIR_MAP_OP_SET || operation == XR_LIR_MAP_OP_REMOVE;
+    return xr_lir_map_reads_key(operation) || (xr_lir_map_changes(operation) && operation != XR_LIR_MAP_OP_CLEAR);
 }
 static inline bool xr_lir_map_reads_position(uint32_t operation) {
     return operation == XR_LIR_MAP_OP_KEY_AT || operation == XR_LIR_MAP_OP_VALUE_AT;
