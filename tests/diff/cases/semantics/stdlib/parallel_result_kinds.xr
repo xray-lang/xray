@@ -1,0 +1,115 @@
+// anchor: parallel-result-kinds
+// Every value that an Array holds can be the result of a parallel callback, on
+// one lane, on several and through a plan. A batch that stops early drops the
+// results it already has.
+import parallel
+import time
+
+struct Point { x: i64
+ y: f64 }
+struct Named { id: i64
+ name: string }
+enum Shape { Dot, Box { width: i64 }, Label { text: string } }
+enum Level { Low, High }
+class Note implements Sendable {
+    const text: string
+    init(text: string) { this.text = text }
+}
+
+fn words(n: i64) -> Array<string> { return ["w${n}", "x"] }
+fn describe(shape: Shape) -> string {
+    return match (shape) { Shape.Dot => "dot", Shape.Box { width } => "box ${width}", Shape.Label { text } => text }
+}
+
+fn every(count: i64, lanes: i64, prefix: string) throws(parallel.ParallelError) {
+    const options = parallel.Options(lanes)
+    const last = count - 1
+    const bytes = parallel.map(0..count, (n) => (n + 1) as u8, options)
+    const halves = parallel.map(0..count, (n) => (n as f64) / 2.0, options)
+    const small = parallel.map(0..count, (n) => (0 - n) as i32, options)
+    const even = parallel.map(0..count, (n) => n % 2 == 0, options)
+    const letters = parallel.map(0..count, (n) => n % 2 == 0 ? 'a' : 'é', options)
+    print(bytes[last], halves[last], small[last], even[0], even[1], letters[0], letters[1])
+    const names = parallel.map(0..count, (n) => "${prefix}${n}", options)
+    const rows = parallel.map(0..count, (n) => words(n), options)
+    print(names[0], names[last], rows[last][0], len(rows[0]))
+    const points = parallel.map(0..count, (n) => Point{x: n, y: 0.5}, options)
+    const named = parallel.map(0..count, (n) => Named{id: n, name: prefix}, options)
+    print(points[last].x, points[0].y, named[last].id, named[0].name)
+    const shapes = parallel.map(0..count, (n) => {
+        if (n % 3 == 0) { return Shape.Dot }
+        return n % 3 == 1 ? Shape.Box { width: n } : Shape.Label { text: "${prefix}${n}" }
+    }, options)
+    print(describe(shapes[0]), describe(shapes[1]), describe(shapes[2]))
+    const levels = parallel.map(0..count, (n) => n % 2 == 0 ? Level.Low : Level.High, options)
+    print(match (levels[1]) { Level.Low => "low", Level.High => "high" })
+    const maybe = parallel.map(0..count, (n) => {
+        const made: Named? = n % 2 == 0 ? null : Named{id: n, name: prefix}
+        return made
+    }, options)
+    print(maybe[0] == null, maybe[1]?.name ?? "none")
+    const tables = parallel.map(0..count, (n) => {
+        const made: Map<string, i64> = {"n": n}
+        return made
+    }, options)
+    print(tables[last]["n"] ?? -1)
+    const pairs = parallel.map(0..count, (n) => (n, "${n}"), options)
+    const (number, text) = pairs[last]
+    print(number, text)
+    const fixed = parallel.map(0..count, (n) => {
+        const made: [i64; 3] = [n, n + 1, n + 2]
+        return made
+    }, options)
+    print(fixed[last][2])
+}
+
+fn into(count: i64, lanes: i64) throws(parallel.ParallelError) {
+    var names: Array<string> = []
+    var rows: Array<Array<i64>> = []
+    for (i in 0..count) {
+        names.push("old ${i}")
+        rows.push([i])
+    }
+    parallel.mapInto(0..count, ref names, (n) => "new ${n}", parallel.Options(lanes))
+    parallel.mapInto(0..count, ref rows, (n) => [n, n * 2], parallel.Options(lanes))
+    print(names[0], names[count - 1], rows[count - 1][1], len(rows[0]))
+}
+
+fn planned(lanes: i64) throws(parallel.ParallelError) {
+    var plan = parallel.Plan<Array<string>>(parallel.Options(lanes), (lane) => ["s", "t"])
+    const joined = plan.map(0..6, (state, n) => "${state[0]}${state[1]}${n}")
+    var rows: Array<Named> = []
+    plan.mapInto(0..4, ref rows, (state, n) => Named{id: n, name: state[1]})
+    print(joined[0], joined[5], rows[3].id, rows[3].name)
+    plan.close()
+}
+
+fn slow(n: i64) -> string {
+    var x = n
+    for (i in 0..400) { x = (x * 31 + i) % 1000003 }
+    return "s${x}"
+}
+fn endless(lanes: i64) -> i64 {
+    try {
+        return len(parallel.map(0..2000000, (n) => slow(n), parallel.Options(lanes)))
+    } catch (e: parallel.ParallelError) {
+        return -1
+    }
+}
+fn stopped(lanes: i64) {
+    var task = go endless(lanes)
+    time.sleep(10)
+    task.cancel()
+    match (task.awaitResult()) {
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("finished"),
+    }
+}
+
+for (lanes in [1, 2, 4]) {
+    try! every(3, lanes, "p")
+    try! every(200, lanes, "q")
+    try! into(5, lanes)
+    try! planned(lanes)
+}
+stopped(3)

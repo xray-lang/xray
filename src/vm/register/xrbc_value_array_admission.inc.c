@@ -335,7 +335,8 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     XrtValueKind kind = row->kind;
     bool json = xrt_value_image_json_scalar_shape(image, element - 1);
     bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1) ||
-        (kind == XRT_VALUE_SUM && !json) || kind == XRT_VALUE_NULLABLE || xrt_value_image_function(row);
+        (kind == XRT_VALUE_SUM && !json) || kind == XRT_VALUE_NULLABLE || kind == XRT_VALUE_FIXED_INT ||
+        xrt_value_image_function(row);
     bool table = xrt_value_kind_is_map_or_set(kind);
     bool nested = xrt_value_image_nested_array_element(image, element - 1), handle = xrt_value_kind_is_handle(kind);
     if ((setting && ((!json && !nested && !table && !handle && !xrt_value_image_array_row_set(image, element - 1)) ||

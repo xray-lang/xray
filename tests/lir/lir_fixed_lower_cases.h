@@ -52,7 +52,7 @@ static void fixed_slot_diagnostic(void) {
     CHECK(slots.slot_count == 2 && slots.slots[1].payload == XR_LIR_ARRAY &&
         slots.slots[1].array_element == XR_LIR_I16 && slots.slots[1].mutable);
     xr_lir_lowered_free(&shorts);
-    SourceFixture fixture = source_fixture("var first=1\nvar later:Array<[i64;2]>=[[1,2]]\n");
+    SourceFixture fixture = source_fixture("var first=1\nvar later:Array<Task<bool>>=[]\n");
     XrLirLowered output = {0};
     XrLirLowerFailure failure = {0};
     XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};

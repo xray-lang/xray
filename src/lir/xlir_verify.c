@@ -259,11 +259,12 @@ static bool lir_protected_i64_callback(const XrLirModule *m, XrLirType type, XrL
 }
 
 /* The callback of a batch takes the item, or its lane and the item. */
-static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, XrLirType result) {
+static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, XrLirType result, XrLirType element) {
     XrLirCallableType signature;
     if (xr_lir_callable_type_view(m, type, &signature) != XR_LIR_OK ||
         signature.flags != XR_LIR_CALLABLE_NO_SUSPEND || signature.throws ||
-        !signature.parameter_count || signature.parameter_count > 2 || signature.result != result) return false;
+        !signature.parameter_count || signature.parameter_count > 2 || signature.result != result ||
+        signature.result_element != element) return false;
     for (uint32_t p = 0; p < signature.parameter_count; ++p)
         if (signature.parameters[p].mode != XR_PARAM_READ || signature.parameters[p].type != XR_LIR_I64 ||
             signature.parameters[p].escaping) return false;
@@ -279,13 +280,14 @@ static bool lir_parallel_instruction(const XrLirModule *m, const XrLirFunctionDa
     for (uint32_t p = 0; p < callback; ++p)
         if (f->values[v->operands[p] - 1].type != XR_LIR_I64) return false;
     if (v->op == XR_LIR_PARALLEL_LANES) return true;
-    XrLirType result = XR_LIR_UNIT;
+    XrLirType result = XR_LIR_UNIT, element = XR_LIR_TYPE_INVALID;
     if (fill) {
         const XrLirValueData *output = &f->values[v->operands[4] - 1];
-        if (output->type != XR_LIR_ARRAY_REF || !xr_lir_parallel_row(output->array_element)) return false;
-        result = output->array_element;
+        if (output->type != XR_LIR_ARRAY_REF || xr_lir_task_handle(output->array_element)) return false;
+        result = xr_lir_array_item_type(m, output->array_element);
+        element = xr_lir_array_inner_element(m, output->array_element);
     }
-    return lir_parallel_callback(m, f->values[v->operands[callback] - 1].type, result);
+    return lir_parallel_callback(m, f->values[v->operands[callback] - 1].type, result, element);
 }
 
 static const XrLirInstructionView *lir_terminator(const XrLirFunctionData *, uint32_t);

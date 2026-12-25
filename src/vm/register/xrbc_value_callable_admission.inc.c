@@ -11,25 +11,27 @@ static uint32_t rbc_value_signature(const XrRbcModule *module,const XrRbcValueCo
     const uint32_t *types=xr_rbc_module_type_callables(module);
     return home && home->type && types && rbc_value_function(module,code,value,false) ? types[home->type-1] : 0;
 }
-/* What a batch callback returns for a row of this Array kind. */
-static XrRbcCallableValue rbc_parallel_row(XrtBackingArrayKind kind) {
-    switch (kind) {
-    case XRT_BACKING_ARRAY_I64: return (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, XR_POD_I64};
-    case XRT_BACKING_ARRAY_U8: return (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, XR_POD_U8};
-    case XRT_BACKING_ARRAY_U64: return (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, XR_POD_U64};
-    case XRT_BACKING_ARRAY_F64: return (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, XR_POD_F64};
-    case XRT_BACKING_ARRAY_STRING: return (XrRbcCallableValue){XR_RBC_CALLABLE_REFERENCE, XR_RBC_STRING};
-    default: return (XrRbcCallableValue){XR_RBC_CALLABLE_SCALAR, XR_POD_SCALAR_COUNT};
-    }
+/* Whether RESULT of a batch callback is a row of the Array OUTPUT. */
+static bool rbc_parallel_row(const XrRbcModule *module, const XrRbcValueCode *code, uint32_t output,
+    XrRbcCallableValue result) {
+    const XrtValueKind array = rbc_value_kind(module, code, output);
+    const XrtBackingArrayKind family = xrt_backing_array_kind_from_value(array);
+    if (family == XRT_BACKING_ARRAY_STRING)
+        return result.kind == XR_RBC_CALLABLE_REFERENCE && result.type == XR_RBC_STRING;
+    XrtValueKind scalar;
+    if (family != XRT_BACKING_ARRAY_COUNT)
+        return result.kind == XR_RBC_CALLABLE_SCALAR && xr_pod_value_kind((XrPodScalar)result.type, &scalar) &&
+            scalar == xrt_backing_array_element_kind(family);
+    return array == XRT_VALUE_ARRAY_INLINE && rbc_callable_image_operand(module,
+        xr_rbc_module_value_image(module)->types[rbc_value_binding(code, output)->type - 1].element, result);
 }
 
 /* The callback of a batch takes the item, or its lane and the item. */
-static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index, XrRbcCallableValue result) {
+static bool rbc_parallel_signature(const XrRbcModule *module, uint32_t index) {
     if (!index || index > module->callable_type_count) return false;
     const XrRbcCallableType *type = &module->callable_types[index - 1];
     if ((type->flags & ~XRT_VALUE_SENDABLE) != XRT_VALUE_NO_SUSPEND || !type->parameter_count ||
-        type->parameter_count > 2 || !type->parameters ||
-        type->result.kind != result.kind || type->result.type != result.type) return false;
+        type->parameter_count > 2 || !type->parameters) return false;
     for (uint32_t p = 0; p < type->parameter_count; ++p) {
         const XrRbcCallableParameter *parameter = &type->parameters[p];
         if (parameter->value.kind != XR_RBC_CALLABLE_SCALAR || parameter->value.type != (uint32_t)XR_POD_I64 ||

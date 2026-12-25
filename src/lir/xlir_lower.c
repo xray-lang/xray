@@ -2838,8 +2838,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     const XrXirFunction *f = &c->source->functions[function];
     XR_DCHECK(c->active[function], "only executable functions enter admission");
     if (lower_parallel_primitive(c, function) == XR_LIR_PARALLEL_FILL &&
-        !xr_lir_parallel_row(lower_array_element(c, xr_xir_cell_element(c->source->types,
-            f->parameters[f->parameter_count - 1]))))
+        !lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[f->parameter_count - 1])))
         return lower_unsupported(c, "result type of a parallel batch");
     if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");

@@ -108,7 +108,7 @@ static inline int xrt_value_kind_is_map_or_set(XrtValueKind kind) {
 }
 static inline int xrt_value_inline_array_element_supported(XrtValueKind kind, uint32_t class_storage) {
     return xrt_value_kind_has_fields(kind) || xrt_value_kind_is_map_or_set(kind) || xrt_value_kind_is_handle(kind) ||
-        (kind == XRT_VALUE_CLASS && !class_storage);
+        kind == XRT_VALUE_FIXED_INT || (kind == XRT_VALUE_CLASS && !class_storage);
 }
 /* A number, a bool or a rune. */
 static inline int xrt_value_kind_is_scalar(XrtValueKind kind) {

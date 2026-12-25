@@ -70,7 +70,7 @@ static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
         xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_STRING) &&
         xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_I64)) return array->element;
     XrXirTypeDescription description = {0};
-    if (row && (lower_hash_type(c, array->element) || row->kind == XR_XIR_TYPE_TUPLE || row->kind == XR_XIR_TYPE_CALLABLE || row->kind == XR_XIR_TYPE_NULLABLE ||
+    if (row && (lower_hash_type(c, array->element) || row->kind == XR_XIR_TYPE_TUPLE || row->kind == XR_XIR_TYPE_FIXED_ARRAY || row->kind == XR_XIR_TYPE_CALLABLE || row->kind == XR_XIR_TYPE_NULLABLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, array->element) ||
             xr_xir_type_is_enum(c->source->types, array->element) ||
             lower_record_description(c, array->element, &description))))) return array->element;
@@ -335,7 +335,9 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 continue;
             }
             const XrXirType item = xr_xir_array_element(c->source->types, dependency);
-            if (lower_map_type(c, item) || lower_runtime_handle(c, item)) {
+            const XrXirTypeNode *item_node = xr_xir_type_node(c->source->types, item);
+            if (lower_map_type(c, item) || lower_runtime_handle(c, item) ||
+                (item_node && item_node->kind == XR_XIR_TYPE_FIXED_ARRAY)) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);
                 continue;
