@@ -2,7 +2,6 @@
  * Classify the complete initializer before evaluating any part of it.
  * A call or runtime operand keeps the surrounding expression on the normal path.
  * Explicit comptime sites receive their literal in the ordinary checked replay. */
-static const XrXirValue *source_closed_operand(SourceContext *, SourceNode *);
 static bool source_binary_emit(SourceContext *, const XrXirTypedBinary *, SourceValue, SourceValue, SourceValue *);
 static bool source_constant_tree(SourceContext *ctx, SourceNode *node, unsigned depth) {
     if (!node || !source_request_poll(ctx, node)) return false;

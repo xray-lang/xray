@@ -1,0 +1,41 @@
+{
+  "generic_call": {
+    "exit": 0,
+    "stdout": "3 a 2.5 k\n",
+    "stderr": ""
+  },
+  "module_const": {
+    "exit": 0,
+    "stdout": "wide true 66 -14 中 wide false 66 -14 中\nwide true 66 -14 中\n",
+    "stderr": ""
+  },
+  "reject_computed_const": {
+    "source_error": ":4:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "reject_itself": {
+    "source_error": ":11:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "reject_ring": {
+    "source_error": ":14:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "reject_ring_by_base": {
+    "source_error": ":13:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "reject_ring_by_closure": {
+    "source_error": ":11:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "reject_ring_by_ref": {
+    "source_error": ":12:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "reject_text_const": {
+    "source_error": ":3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "reject_variable": {
+    "source_error": ":3:7: error: `comptime` cannot run this: it only computes from values known while compiling"
+  },
+  "shared": {
+    "exit": 0,
+    "stdout": "10 55\n",
+    "stderr": ""
+  }
+}

@@ -1,0 +1,4 @@
+fn start() -> i64 { return 4 }
+const START = start()
+fn build() -> i64 { return START }
+print(comptime build())

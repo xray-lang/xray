@@ -22,6 +22,11 @@
 #include "xxir_class_origin_internal.h"
 typedef struct CtfeFunctionLease CtfeFunctionLease;
 
+/* A module constant, once an evaluation has read it. */
+typedef struct CtfeSlotValue {
+    int64_t bits;
+    bool known;
+} CtfeSlotValue;
 typedef struct CtfeOwnedState {
     XrXirDomain *domain;
     XrXirTypeArena *arena;
@@ -41,6 +46,7 @@ typedef struct CtfeOwnedState {
     void *closure;
     uint8_t *reachable;
     XrXirType *binding_cells;
+    CtfeSlotValue *slot_values;
 } CtfeOwnedState;
 static uint64_t ctfe_frame_spare(const CtfeOwnedState *state) {
     uint64_t growth=state->loan_bytes && *state->loan_bytes>state->loan_base?*state->loan_bytes-state->loan_base:0;
@@ -124,6 +130,7 @@ static void ctfe_owned_free(CtfeOwnedState *state) {
     XR_CHECK(!state->functions,"compiler function leases escaped their execution scope");
     if (state->cells) xr_xir_compile_cell_provenance_free(state->cells);
     xr_compile_resources_free(state->closure);xr_compile_resources_free(state->binding_cells);
+    xr_compile_resources_free(state->slot_values);
     xr_compile_resources_free(state->type_info);xr_xir_domain_drop(state->domain);xr_xir_compile_type_arena_drop(state->arena);
     *state=(CtfeOwnedState){0};
 }
@@ -177,6 +184,7 @@ static XrXirCtfeStatus ctfe_value_type_admit(ScalarRun *run,CtfeOwnedState *stat
 static XrXirCtfeStatus ctfe_tuple_export_bytes(ScalarRun *run,const XrXirValue *value,
     CtfeOwnedState *state,uint64_t maximum);
 static XrXirCtfeStatus ctfe_value_graph_admit(ScalarRun *run,CtfeOwnedState *state,const XrXirValue *value);
+static XrXirCtfeStatus ctfe_value_held(ScalarRun *run,CtfeOwnedState *state,const XrXirValue *value);
 static XrXirCtfeStatus ctfe_array_elements_admit(ScalarRun *run,CtfeOwnedState *state,XrXirType element);
 static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedState *state) {
     const XrXirInstruction *op=&run->function->instructions[*cursor];
@@ -202,7 +210,7 @@ static XrXirCtfeStatus ctfe_cell_step(ScalarRun *run,uint32_t *cursor,CtfeOwnedS
     XrXirValue forbidden=state->forbidden_cell;
     if (!create && op->op!=XR_XIR_PLACE_READ) state->forbidden_cell=cell;
     XrXirCtfeStatus paid=op->op==XR_XIR_PLACE_READ?XR_XIR_CTFE_OK:projected?
-        ctfe_projection_incoming_admit(run,state,&cell,&value):create?ctfe_value_graph_admit(run,state,&value):ctfe_mutation_admit(run,state,&cell,&value);
+        ctfe_projection_incoming_admit(run,state,&cell,&value):create?ctfe_value_held(run,state,&value):ctfe_mutation_admit(run,state,&cell,&value);
     state->forbidden_cell=forbidden;
     if (op->op!=XR_XIR_PLACE_READ && paid!=XR_XIR_CTFE_OK) return paid;
 

@@ -1,0 +1,11 @@
+class Node {
+    next: Array<Node> = Array<Node>()
+    n: i64 = 0
+}
+
+fn build() -> i64 {
+    const node = Node()
+    node.next.push(node)
+    return len(node.next)
+}
+print(comptime build())
