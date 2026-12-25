@@ -441,9 +441,7 @@ static XrXirStatus transition_owned(const XrXirModule *input, const XrXirConstru
                     status=lower_control_poll(control);
                     if (status!=XR_XIR_OK) { xr_xir_compile_artifact_free(copy);return transition_error(status,diagnostic); }
                 }
-                if (instructions[i].op == XR_XIR_COPY)
-                    instructions[i].op = xr_xir_type_is_owned(copy->module.types, instructions[i].type) ?
-                        XR_XIR_OWNED_RETAIN : XR_XIR_SCALAR_COPY;
+                instructions[i].op = xir_lowered_op(copy->module.types, &instructions[i]);
             }
         }
         status = proof->ctfe_scope ? xir_ctfe_layout_build(copy, proof->ctfe_scope, control) :

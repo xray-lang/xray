@@ -114,7 +114,11 @@ static XrXirStatus lower_place_loans(XrXirModule *module, XrCompileRequestContro
         XrXirStatus status = lower_control_poll(control);
         if (status != XR_XIR_OK) return status;
         XrXirFunction *function = (XrXirFunction *) &module->functions[f];
-        if (xir_function_lends_places(function)) xir_function_settle_loans(function);
+        if (!xir_function_lends_places(function)) continue;
+        xir_function_settle_loans(function);
+        if (function->operand_count) continue;
+        xr_compile_resources_free((void *) function->operands);
+        function->operands = NULL;
     }
     return XR_XIR_OK;
 }

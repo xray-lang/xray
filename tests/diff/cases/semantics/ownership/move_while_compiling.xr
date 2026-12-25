@@ -1,0 +1,60 @@
+// Taking a value with `move` gives the same result when `comptime` runs the function.
+struct Row {
+    cells: Array<i64>
+}
+enum Shape { Dot, Line { points: Array<i64> } }
+
+fn total(xs: move Array<i64>) -> i64 {
+    var sum = 0
+    for (x in xs) { sum += x }
+    return sum
+}
+
+fn variables() -> i64 {
+    var a = [1, 2]
+    const all = total(move a)
+    a = [3]
+    const b = move a
+    var n = 5
+    const m = move n
+    n = 7
+    return all * 1000 + b[0] * 100 + m * 10 + n
+}
+
+fn containers() -> i64 {
+    var rows: Array<Array<i64>> = []
+    var row = [1]
+    rows.push(copy row)
+    row.push(2)
+    rows.push(move row)
+    row = [9, 9, 9]
+    rows.unshift(move row)
+    return len(rows[0]) * 100 + len(rows[1]) * 10 + len(rows[2])
+}
+
+fn aggregates() -> string {
+    const one = Row{cells: [4]}
+    const two = move one
+    const shape = Shape.Line { points: [1, 2, 3] }
+    const kept = move shape
+    var text = "a"
+    text += "b"
+    const word = move text
+    const size = match (kept) { Shape.Dot => 0, Shape.Line { points } => len(points) }
+    return "${two.cells[0]} ${size} ${word}"
+}
+
+fn branches(n: i64) -> i64 {
+    var xs = [n]
+    var out: Array<Array<i64>> = []
+    for (i in 0..3) {
+        if (i % 2 == 0) { out.push(move xs) } else { out.push(copy xs) }
+        xs = [n, i]
+    }
+    return len(out) * 10 + len(out[2])
+}
+
+print(comptime variables(), variables())
+print(comptime containers(), containers())
+print(comptime aggregates(), aggregates())
+print(comptime branches(3), branches(3))
