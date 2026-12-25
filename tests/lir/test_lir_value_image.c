@@ -1608,34 +1608,29 @@ static void array_sum_keeps_exact_class_leaves(bool recursive) {
         xrt_array_backing_inline_aggregate_append(place, array.ops, array.element, &wrong));
     CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &wrong) ==
         XRT_MANAGED_ARGUMENT);
-    if (recursive) {
-        CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
-            XRT_MANAGED_ARGUMENT);
-    } else {
-        CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 1, &local) ==
-            XRT_MANAGED_BOUNDS);
-        /* Only an Array that something else still holds needs a copy of its rows. */
-        XrtManagedHeader *rows = NULL;
-        MANAGED(xrt_managed_slot_borrow(frame, 2, &rows));
-        xrt_billing_owner_fail_after(owner.billing, 0);
-        CHECK(xrt_managed_retain(rows));
-        CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
-            XRT_MANAGED_OOM);
-        xrt_managed_drop(rows);
-        MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
-        CHECK(((XrtArrayBacking *)rows)->length == ((XrtArrayBacking *)rows)->capacity);
-        xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
-        atomic_store_explicit(&local.payload->references, INT32_MAX, memory_order_relaxed);
-        CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
-            XRT_MANAGED_REFCOUNT);
-        atomic_store_explicit(&local.payload->references, 2, memory_order_relaxed);
-        XrtManagedHeader *pending = NULL;
-        MANAGED(xrt_managed_slot_borrow(frame, 3, &pending)); CHECK(!pending);
-        Node scalar = {.tag=1};
-        MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &scalar));
-        CHECK(xr_signed_rc_read(&local.payload->references) == 1);
-        MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
-    }
+    CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 1, &local) ==
+        XRT_MANAGED_BOUNDS);
+    /* Only an Array that something else still holds needs a copy of its rows. */
+    XrtManagedHeader *rows = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 2, &rows));
+    xrt_billing_owner_fail_after(owner.billing, 0);
+    CHECK(xrt_managed_retain(rows));
+    CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
+        XRT_MANAGED_OOM);
+    xrt_managed_drop(rows);
+    MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
+    CHECK(((XrtArrayBacking *)rows)->length == ((XrtArrayBacking *)rows)->capacity);
+    xrt_billing_owner_fail_after(owner.billing, SIZE_MAX);
+    atomic_store_explicit(&local.payload->references, INT32_MAX, memory_order_relaxed);
+    CHECK(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local) ==
+        XRT_MANAGED_REFCOUNT);
+    atomic_store_explicit(&local.payload->references, 2, memory_order_relaxed);
+    XrtManagedHeader *pending = NULL;
+    MANAGED(xrt_managed_slot_borrow(frame, 3, &pending)); CHECK(!pending);
+    Node scalar = {.tag=1};
+    MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &scalar));
+    CHECK(xr_signed_rc_read(&local.payload->references) == 1);
+    MANAGED(xrt_array_backing_inline_aggregate_set(place, array.ops, array.element, 0, &local));
     xrt_billing_owner_fail_after(owner.billing, 0);
     CHECK(xrt_array_backing_inline_aggregate_append(place, array.ops, array.element, &local) ==
         XRT_MANAGED_OOM);
