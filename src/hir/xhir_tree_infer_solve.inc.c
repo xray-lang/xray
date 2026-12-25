@@ -97,9 +97,12 @@ static void solve_pieces(HirTyper *t, const HirPieces *pieces, HirBinder *binder
     XrHirTypeId wanted) {
     const uint32_t first = pieces->first, end = first + pieces->count;
     for (uint32_t i = first; i < end; ++i) {
+        XrHirId node = piece_node(t, i);
         piece_at(t, i)->facts = t->here.facts;
         if (speaks_first(t, i))
             (void)read_piece(t, pieces, i, HIR_FREE);
+        else
+            t->here.facts = without_writes(t, t->here.facts, node, last_inside(t, node));
     }
     /* An optional fixes a bare parameter before the plain values do. */
     for (uint32_t bare = 2; bare--;)
@@ -122,7 +125,7 @@ static void solve_pieces(HirTyper *t, const HirPieces *pieces, HirBinder *binder
                 t->here.facts = piece.facts;
                 (void)read_piece(t, pieces, i, place ? place : open_callback(t, binder, node, piece.formal));
                 t->open_result = false;
-                t->here.facts = without_writes(t, after, node, last_inside(t, node));
+                t->here.facts = after;
             }
             hear_piece(t, binder, i);
         }

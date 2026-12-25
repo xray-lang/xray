@@ -151,7 +151,8 @@ static XrHirTypeId infer_else(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
     bool null = is_null(t, fallback);
     uint32_t facts = t->here.facts;
     bool claimed = t->claimed == value && t->claims;
-    if (!claimed && xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_NULLABLE)) {
+    const bool runs = !claimed && xr_hir_pool_is(t->tree, type, XR_XIR_TYPE_NULLABLE);
+    if (runs) {
         XrHirTypeId element = xr_hir_pool_element(t->tree, type);
         result = wanted == type || (null && !xr_hir_pool_is(t->tree, element, XR_XIR_TYPE_NULLABLE)) ? type : element;
         needed = result;
@@ -164,7 +165,7 @@ static XrHirTypeId infer_else(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
             xr_hir_pool_optional(t->tree, type) : type;
     }
     (void)infer_child(t, node, 1, needed);
-    t->here.facts = needed == result && result != type ? joined_facts(t, facts, t->here.facts) : facts;
+    t->here.facts = runs ? joined_facts(t, facts, t->here.facts) : facts;
     return result;
 }
 

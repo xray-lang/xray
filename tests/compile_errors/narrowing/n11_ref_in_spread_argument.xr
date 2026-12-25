@@ -1,0 +1,18 @@
+// Spec §2.13 N-11.2: the tuple is made before the argument behind it is read,
+// also when one of the values in it is converted.
+fn clear(x: ref i64?) -> i64 {
+    x = null
+    return 0
+}
+
+fn pair(first: i64?, second: i64) -> (i64, i64) { return (second, second) }
+fn third(a: i64, b: i64, c: i64) -> i64 { return c }
+
+fn main() {
+    var n: i64? = 1
+    if (n != null) {
+        print(third(...pair(4, clear(ref n)), n + 1))
+    }
+}
+
+main()

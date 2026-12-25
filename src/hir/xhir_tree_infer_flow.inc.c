@@ -27,13 +27,17 @@ static XrHirDefId lent_name(HirTyper *t, XrHirId node) {
     return row->kind == XR_HIR_NODE_REFERENCE && is_local_name(def_at(t, row->data)->kind) ? row->data : 0;
 }
 
-/* A subtree has consecutive ids, so its last node has the greatest one. */
+/* A subtree has consecutive ids, so its last node has the greatest one. A
+ * conversion was put around its value later, so it has no place among them. */
 static XrHirId last_inside(HirTyper *t, XrHirId node) {
     for (XrHirId next = node; next; node = next ? next : node) {
         next = 0;
-        for (uint32_t c = 0; c < node_at(t, node)->count; ++c)
-            if (child_of(t, node, c) > next)
-                next = child_of(t, node, c);
+        for (uint32_t c = 0; c < node_at(t, node)->count; ++c) {
+            XrHirId child = child_of(t, node, c);
+            while (node_at(t, child)->kind == XR_HIR_NODE_CONVERT)
+                child = child_of(t, child, 0);
+            next = child > next ? child : next;
+        }
     }
     return node;
 }
