@@ -884,7 +884,9 @@ static XR_AINLINE void sched_step_mark(XrtRunner *self) {
 }
 
 /* A turn starts at the first checkpoint of a step, so that a step without one
- * pays nothing for it, and starts again after each yield. */
+ * pays nothing for it, and starts again after each yield. The runner looks at
+ * the timers and the shared queue right after a spent turn: a task that keeps
+ * its queue busy with long turns would hold them back for many of those. */
 XR_FUNC bool xrt_sched_turn_spent(XrtScheduler *s) {
     XrtRunner *self = s->core ? sched_runner(s) : NULL;
     if (!self) return false;
@@ -894,6 +896,7 @@ XR_FUNC bool xrt_sched_turn_spent(XrtScheduler *s) {
     bool spent = self->turn_since && self->turn_step == step;
     self->turn_step = step;
     self->turn_since = now;
+    if (spent) self->turn = SCHED_SHARED_TURNS - 1;
     return spent;
 }
 
