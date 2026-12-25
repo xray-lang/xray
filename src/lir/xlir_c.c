@@ -54,7 +54,6 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u,
     LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u,
     LIR_C_DIRECT_RESULT_TARGET = 131072u,
-    LIR_C_SCALAR_REF_SCANNED = 2097152u, LIR_C_SCALAR_REF_LEAF = 4194304u,
     LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
     LIR_C_OWNER_RETURN = 67108864u };
 
@@ -377,6 +376,7 @@ static void c_local_owner_name(LirC *c, size_t slot) {
 }
 static const XrLirHomeBinding *c_inline_binding(const LirC *, uint32_t);
 static bool c_inline_cell(const LirC *, uint32_t);
+static bool c_inline_cell_local(const LirC *, uint32_t);
 static void c_inline_cell_name(LirC *, uint32_t);
 static bool c_plain_value(const LirC *, uint32_t);
 static bool c_part(const LirC *, uint32_t);

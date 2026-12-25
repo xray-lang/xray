@@ -124,7 +124,8 @@ static void c_values_prepare(LirC *c) {
         projected |= c_managed_leaf(c, view.result) || view.result >= XR_LIR_TYPE_COUNT;
         if (!c_value_mark(c, needed, type_count, view.result)) break;
         for (uint32_t p = 0; p < view.parameter_count && c_request_poll(c); ++p) {
-            projected |= c_managed_leaf(c, view.parameter_types[p]) || view.parameter_types[p] >= XR_LIR_TYPE_COUNT;
+            projected |= c_managed_leaf(c, view.parameter_types[p]) || view.parameter_types[p] >= XR_LIR_TYPE_COUNT ||
+                (view.may_suspend && view.parameter_types[p] == XR_LIR_I64_REF);
             if (!c_value_mark(c, needed, type_count, view.parameter_types[p])) break;
         }
         for (uint32_t v = 1; v <= view.value_count && c_request_poll(c); ++v) {

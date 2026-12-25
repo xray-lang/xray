@@ -1,0 +1,71 @@
+// A `move` parameter belongs to the function that receives it. Its value lives
+// on over every wait, whatever kind it is, and ends with the function.
+
+struct Point {
+    x: i64
+    marks: Array<i64>
+}
+
+enum Shape { Dot, Line { from: Point, name: string }, Many { all: Array<string> } }
+
+fn text(s: Shape) -> string {
+    return match (s) {
+        Shape.Dot => "dot",
+        Shape.Line { from, name } => "${name} ${from.x} ${len(from.marks)}",
+        Shape.Many { all } => all.join("+"),
+    }
+}
+
+fn shape(s: move Shape, rounds: i64) -> string {
+    for (_ in 0..rounds) { Task.yieldNow() }
+    const first = text(s)
+    Task.yieldNow()
+    return "${first}|${text(s)}"
+}
+
+fn either(v: move string | i64) -> string {
+    Task.yieldNow()
+    const first = match (v) {
+        is string => "text ${v}",
+        is i64 => "number ${v}",
+    }
+    Task.yieldNow()
+    return (v is string) ? "${first}!" : "${first}?"
+}
+
+fn point(p: move Point) -> i64 {
+    Task.yieldNow()
+    p.marks.push(p.x)
+    Task.yieldNow()
+    p.x += len(p.marks)
+    return p.x
+}
+
+fn maybe(m: move Map<string, Array<i64>>?) -> i64 {
+    Task.yieldNow()
+    if (m == null) { return -1 }
+    Task.yieldNow()
+    return len(m)
+}
+
+fn pass(s: move Shape) -> string {
+    Task.yieldNow()
+    return shape(move s, 1)
+}
+
+fn keep<T: Sendable>(v: move T) -> Array<T> {
+    Task.yieldNow()
+    const one = [move v]
+    Task.yieldNow()
+    return one
+}
+
+print(shape(Shape.Dot, 0))
+print(shape(Shape.Line{ from: Point{ x: 3, marks: [1, 2] }, name: "l" }, 2))
+print(pass(Shape.Many{ all: ["a", "b${len("cd")}"] }))
+print(either("a${1}"), either(4))
+print(point(Point{ x: 5, marks: [1] }))
+print(maybe({ "a": [1], "b": [] }), maybe(null))
+print(text(keep(Shape.Many{ all: ["k", "l"] })[0]), keep("s${2}"), keep([1, 2]))
+const later = go shape(Shape.Line{ from: Point{ x: 8, marks: [] }, name: "task" }, 3)
+print(await later)
