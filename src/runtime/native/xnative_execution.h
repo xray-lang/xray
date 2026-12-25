@@ -187,9 +187,6 @@ XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);
 XR_FUNC XrtExec **xrt_exec_slot(void);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
-/* A completed batch transfers any worker failure to the submitting
- * execution. Only a successful batch can publish its result. */
-XR_FUNC bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source);
 XR_FUNC XR_NORET void xrt_fatal_cleanup_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
 /* The root of the current run names a caller-owned value it may write
  * into. Once every task has finished, the runner replaces each immortal

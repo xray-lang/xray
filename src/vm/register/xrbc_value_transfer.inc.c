@@ -259,39 +259,17 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         } else if (!rbc_task_error_matches(state, slot, access.index)) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     }
-    case XR_RBC_VALUE_PARALLEL_PLAN_LIMIT:
+    case XR_RBC_VALUE_PARALLEL_LANES:
         return rbc_value_flow_bits(state, code, access.source) &&
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
-    case XR_RBC_VALUE_PARALLEL_PLAN_RANGE: case XR_RBC_VALUE_PARALLEL_PLAN_REDUCE:
-    case XR_RBC_VALUE_PARALLEL_PLAN_MAP: {
-        const uint32_t *args = code->arguments + access.first;
-        if (!rbc_value_flow_read(state, code, args[0], &incoming)) return false;
-        uint32_t first_callback = access.operation == XR_RBC_VALUE_PARALLEL_PLAN_REDUCE ? 5 : 4;
-        for (uint32_t p = 1; p < first_callback; ++p)
-            if (!rbc_value_flow_bits(state, code, args[p])) return false;
-        for (uint32_t p = first_callback; p < access.count; ++p)
-            if (!rbc_value_flow_read(state, code, args[p], &incoming)) return false;
-        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
-    }
-    case XR_RBC_VALUE_PARALLEL_MAP_INTO: case XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO: {
-        bool plan = access.operation == XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO;
-        const uint32_t *args = code->arguments + access.first;
-        if (plan && !rbc_value_flow_read(state, code, args[0], &incoming)) return false;
-        uint32_t callback = plan ? 4 : 3;
-        for (uint32_t p = plan ? 1u : 0u; p < callback; ++p)
+    case XR_RBC_VALUE_PARALLEL_RANGE: case XR_RBC_VALUE_PARALLEL_FILL: {
+        const bool fill = access.operation == XR_RBC_VALUE_PARALLEL_FILL;
+        const uint32_t *args = code->arguments + access.first, callback = fill ? 3 : 4;
+        for (uint32_t p = 0; p < callback; ++p)
             if (!rbc_value_flow_bits(state, code, args[p])) return false;
         return rbc_value_flow_read(state, code, args[callback], &incoming) &&
-            rbc_value_flow_binding(state, code, args[callback + 1], true);
-    }
-    case XR_RBC_VALUE_PARALLEL_RANGE: case XR_RBC_VALUE_PARALLEL_MAP: case XR_RBC_VALUE_PARALLEL_REDUCE: {
-        const uint32_t *args = code->arguments + access.first;
-        uint32_t words = access.operation == XR_RBC_VALUE_PARALLEL_REDUCE ? 4 : 3;
-        for (uint32_t p = 0; p < words; ++p)
-            if (!rbc_value_flow_bits(state, code, args[p])) return false;
-        for (uint32_t p = words; p < access.count; ++p)
-            if (!rbc_value_flow_read(state, code, args[p], &incoming)) return false;
-        return
-            (!access.result || rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}}));
+            (fill ? rbc_value_flow_binding(state, code, args[4], true) :
+                rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}}));
     }
     case XR_RBC_VALUE_CHANNEL_SELECT:
         for (uint32_t p = 0; p < access.count; ++p)

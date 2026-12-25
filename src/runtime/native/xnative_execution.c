@@ -484,15 +484,6 @@ XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *exec, XrtExecutionFailure *owne
     *owned = (XrtExecutionFailure){0};
     return xrt_fail_publish(exec, failure);
 }
-XR_FUNCDEF bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source) {
-    if (failure->kind) {
-        (void)xrt_fail_rethrow_take(xrt_exec_current(), failure);
-        return false;
-    }
-    if (status == XRT_MANAGED_OK) return true;
-    xrt_fatal_managed(xrt_exec_current(), status, source);
-}
-
 XR_FUNC XR_NORET void xrt_fatal_cleanup_take(XrtExecutionFailure *original,
     XrtExecutionFailure *cleanup) {
     execution_cleanup_pair(original, cleanup);

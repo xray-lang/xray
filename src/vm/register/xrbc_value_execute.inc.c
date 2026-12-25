@@ -1298,18 +1298,8 @@ static XrtManagedStatus rbc_value_state(const XrRbcModule *module,XrRbcStack *st
     return status;
 }
 #include "xrbc_value_callable_execute.inc.c"
-static XrtManagedStatus rbc_parallel_range(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
-    const uint32_t *args, uint32_t result, uint32_t source);
-static XrtManagedStatus rbc_parallel_plan_range(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
-    const uint32_t *args, uint32_t result, uint32_t source);
-static XrtManagedStatus rbc_parallel_plan_reduce(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
-    const uint32_t *args, uint32_t result, XrPodScalar scalar, uint32_t source);
-static XrtManagedStatus rbc_parallel_plan_map(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
-    const uint32_t *args, uint32_t result, uint32_t source);
-static XrtManagedStatus rbc_parallel_map_into(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
-    const uint32_t *args, uint32_t source);
-static XrtManagedStatus rbc_parallel_reduce(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
-    const uint32_t *args, uint32_t result, XrPodScalar scalar, uint32_t source);
+static XrtManagedStatus rbc_parallel_batch(const XrRbcModule *, XrRbcStack *, RbcValueActivation *,
+    XrRbcValueAccess, uint32_t source);
 /* Every typed call enters its callee the same way once its arguments are
  * captured: the caller resumes at pc, and the callee frame, banks and
  * activation are created at base. */

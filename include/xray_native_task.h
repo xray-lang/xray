@@ -8,6 +8,7 @@
 #include "xray_native_function.h"
 #include "xray_native_managed.h"
 #include "xray_native_managed_root.h"
+#include "xray_native_value_image.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -406,25 +407,17 @@ XRAY_API void xrt_native_task_error_read(const XrtManagedHeader *owner, const st
  * a completion. Any other result stays as it is. */
 XRAY_API XrtTaskResult xrt_native_task_error_taken(XrtTaskResult result);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
-/* Batches retire all workers before returning the submitting execution's
- * pending status and releasing the borrowed callback environment. */
-XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
-    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
-/* Combines one private partial per lane in ascending lane order. */
-XRAY_API int64_t xrt_native_parallel_reduce_i64(int64_t start, int64_t count, int64_t workers,
-    int64_t initial, int64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API uint8_t xrt_native_parallel_reduce_u8(int64_t start, int64_t count, int64_t workers,
-    uint8_t initial, uint8_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    uint8_t (*combine)(uintptr_t, uint8_t, uint8_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API uint64_t xrt_native_parallel_reduce_u64(int64_t start, int64_t count, int64_t workers,
-    uint64_t initial, uint64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    uint64_t (*combine)(uintptr_t, uint64_t, uint64_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API double xrt_native_parallel_reduce_f64(int64_t start, int64_t count, int64_t workers,
-    double initial, double (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    double (*combine)(uintptr_t, double, double), uintptr_t combine_environment, uint32_t source_id);
-/* Caps a Plan constructor's lane request to the execution's active quota. */
-XRAY_API int64_t xrt_native_parallel_workers(int64_t requested, uint32_t source_id);
+/* Runs a callback for the items [begin, end) of a batch on one lane. The item
+ * at offset n is start + n. A batch with results stores one row per item at
+ * output; a String result is built in home. */
+typedef void (*XrtNativeBatchLane)(const XrtFunction *body, XrtInlineValueHome home, uint32_t lane,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
+/* Runs the items from done on and returns how many have run. Fewer than count
+ * mean that the caller passes a checkpoint and calls again. */
+XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers, int64_t done,
+    XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
+/* How many lanes a batch with this worker count may have. */
+XRAY_API int64_t xrt_native_parallel_lanes(int64_t requested);
 /* Called by a program root whose entry reaches no go(main) and no function
  * that must run on the main thread: once the root first waits, another
  * worker may continue it. Without the call the root stays on the entry

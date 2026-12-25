@@ -24,13 +24,6 @@
  * Failure retires the initialized prefix and leaves the output empty. */
 XR_FUNC XrtManagedStatus xrt_array_backing_i64_create(
     const XrtBackingTypes *, const int64_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
-/* Prepares an unpublished Array of count rows in the empty pending token. The
- * caller completes every row, then commits it into its own output or aborts
- * it. A String preparation starts with null rows that abort skips. */
-XR_FUNC XrtManagedStatus xrt_array_backing_scalar_prepare(const XrtBackingTypes *, XrtBackingArrayKind,
-    size_t count, XrtManagedPending *empty);
-XR_FUNC XrtManagedStatus xrt_array_backing_string_map_prepare(const XrtBackingTypes *, size_t count,
-    XrtManagedPending *empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_string_create(
     const XrtBackingTypes *, XrtStringBacking *const *, size_t count, size_t capacity, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_u8_create(

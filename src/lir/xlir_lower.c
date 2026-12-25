@@ -1960,7 +1960,6 @@ static bool lower_block_state_parameter(const LowerFunction *, uint32_t block, u
 static XrLirOp lower_fail_release(const LowerFunction *, XrLirType);
 static bool lower_declare_function(Lower *, uint32_t, bool, XrLirFunction *);
 static bool lower_formal_adopted(const Lower *, uint32_t, bool, uint32_t);
-static XrLirOp lower_plan_batch(const Lower *, uint32_t);
 
 /* The owners alive at a failure point. Both successors receive them. */
 typedef struct LowerGuardOwners {
@@ -2923,20 +2922,23 @@ static bool lower_buffer_scoped_admit(Lower *c, const XrXirFunction *f, const Xr
 }
 
 static bool lower_timeout_error_types(Lower *, const XrXirFunction *);
-static XrLirOp lower_plan_batch(const Lower *c, uint32_t function) {
+/* The function of the parallel library that the compiler gives a body, or
+ * XR_LIR_OP_INVALID. */
+static XrLirOp lower_parallel_primitive(const Lower *c, uint32_t function) {
     static const struct {
         const char *name;
         size_t length;
         XrLirOp operation;
-    } declarations[] = {
-        {"_runPlanForEach", sizeof("_runPlanForEach") - 1, XR_LIR_PARALLEL_PLAN_RANGE},
-        {"_runPlanReduce", sizeof("_runPlanReduce") - 1, XR_LIR_PARALLEL_PLAN_REDUCE},
-        {"_runPlanMap", sizeof("_runPlanMap") - 1, XR_LIR_PARALLEL_PLAN_MAP},
-        {"_runPlanMapInto", sizeof("_runPlanMapInto") - 1, XR_LIR_PARALLEL_PLAN_MAP_INTO}
+    } primitives[] = {
+        {"_runRange", sizeof("_runRange") - 1, XR_LIR_PARALLEL_RANGE},
+        {"_runLanes", sizeof("_runLanes") - 1, XR_LIR_PARALLEL_RANGE},
+        {"_fillRange", sizeof("_fillRange") - 1, XR_LIR_PARALLEL_FILL},
+        {"_fillLanes", sizeof("_fillLanes") - 1, XR_LIR_PARALLEL_FILL},
+        {"_laneCount", sizeof("_laneCount") - 1, XR_LIR_PARALLEL_LANES}
     };
-    for (size_t i = 0; i < sizeof(declarations) / sizeof(declarations[0]); ++i)
-        if (xir_parallel_declaration(c->source, function, declarations[i].name, declarations[i].length, false))
-            return declarations[i].operation;
+    for (size_t i = 0; i < sizeof(primitives) / sizeof(primitives[0]); ++i)
+        if (xir_parallel_declaration(c->source, function, primitives[i].name, primitives[i].length, false))
+            return primitives[i].operation;
     return XR_LIR_OP_INVALID;
 }
 
@@ -2946,21 +2948,10 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->instruction = UINT32_MAX;
     const XrXirFunction *f = &c->source->functions[function];
     XR_DCHECK(c->active[function], "only executable functions enter admission");
-    XrLirOp plan_batch = lower_plan_batch(c, function);
-    if (plan_batch != XR_LIR_OP_INVALID) {
-        const XrXirTypeNode *plan = f->parameter_count ?
-            xr_xir_type_node(c->source->types, f->parameters[0]) : NULL;
-        if (!plan || plan->kind != XR_XIR_TYPE_NOMINAL || plan->nominal.argument_count != 1 ||
-            plan->nominal.arguments[0] != XR_XIR_I64)
-            return lower_unsupported(c, "parallel.Plan state type");
-        if (plan_batch == XR_LIR_PARALLEL_PLAN_REDUCE && !xr_lir_parallel_reduce_type(lower_type(c, f->result)))
-            return lower_unsupported(c, "parallel.Plan.reduce accumulator type");
-        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP && !xr_lir_array_holdable(lower_array_element(c, f->result)))
-            return lower_unsupported(c, "parallel.Plan.map result element type");
-        if (plan_batch == XR_LIR_PARALLEL_PLAN_MAP_INTO && (f->parameter_count != 6 ||
-            !xr_lir_array_holdable(lower_array_element(c, xr_xir_cell_element(c->source->types, f->parameters[5])))))
-            return lower_unsupported(c, "parallel.Plan.mapInto result element type");
-    }
+    if (lower_parallel_primitive(c, function) == XR_LIR_PARALLEL_FILL &&
+        !xr_lir_parallel_row(lower_array_element(c, xr_xir_cell_element(c->source->types,
+            f->parameters[f->parameter_count - 1]))))
+        return lower_unsupported(c, "result type of a parallel batch");
     if (xr_lir_task_handle(lower_type(c, f->result)))
         return lower_unsupported(c, "task owner returned from a function");
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
@@ -5949,11 +5940,6 @@ static bool lower_synthetic_status_projected(Lower *c, XrLirFunction function, X
     return true;
 }
 
-static bool lower_synthetic_status(Lower *c, XrLirFunction function, XrLirBlock *block,
-    XrLirType type, XrLirValue *result, XrLirSource source) {
-    return lower_synthetic_status_projected(c, function, block, type, result, source, NULL, 0);
-}
-
 static bool lower_strict_utf8_body(Lower *c, uint32_t index) {
     XrLirFunction function = c->functions[index];
     XrLirType optional = XR_LIR_TYPE_INVALID;
@@ -6057,28 +6043,25 @@ static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
     return true;
 }
 
-static bool lower_parallel_range_body(Lower *c, XrLirFunction function, XrLirOp operation) {
-    XrLirValue arguments[7], result;
-    XrLirType type = c->module->functions[function.id - 1].result;
-    uint32_t count = c->module->functions[function.id - 1].parameter_count;
-    if (count > sizeof(arguments) / sizeof(arguments[0]))
-        return lower_unsupported(c, "parallel batch physical parameters");
+static bool lower_parallel_body(Lower *c, XrLirFunction function, XrLirOp operation) {
+    XrLirValue arguments[5], result;
+    const XrLirType type = c->module->functions[function.id - 1].result;
+    const uint32_t count = c->module->functions[function.id - 1].parameter_count;
+    XR_CHECK(count <= sizeof(arguments) / sizeof(arguments[0]), "the library declares the primitives of a batch");
     XrLirBlock block;
     if (!lower_build(c, xr_lir_define_function(c->module, function)) ||
         !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &block)) ||
         !lower_build(c, xr_lir_set_entry(c->module, function, block))) return false;
     for (uint32_t p = 0; p < count; ++p)
         if (!lower_build(c, xr_lir_function_parameter(c->module, function, p, &arguments[p]))) return false;
-    XrLirInstruction batch = {.op=operation, .type=type,
+    const XrLirInstruction batch = {.op=operation, .type=type,
         .operands=arguments, .operand_count=count, .source=lower_source(c)};
-    bool value = type != XR_LIR_UNIT;
-    XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT,
+    const bool value = type != XR_LIR_UNIT;
+    const XrLirInstruction ret = {.op=XR_LIR_RET, .type=XR_LIR_UNIT,
         .operands=value ? &result : NULL, .operand_count=value ? 1u : 0u};
-    if (!lower_build(c, value ? xr_lir_emit_value(c->module, block, &batch, &result) :
-            xr_lir_emit_effect(c->module, block, &batch))) return false;
-    if (xr_lir_internal_suspend_point(operation) &&
-        !lower_synthetic_status(c, function, &block, type, &result, batch.source)) return false;
-    return lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
+    return lower_build(c, value ? xr_lir_emit_value(c->module, block, &batch, &result) :
+            xr_lir_emit_effect(c->module, block, &batch)) &&
+        lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
 }
 
 static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
@@ -6089,36 +6072,8 @@ static bool lower_function_body(Lower *c, uint32_t index, bool consuming) {
     if (c->library_call.id && index == c->library.function)
         return lower_library_callable(c, c->functions[index]);
     if (lower_package_c_i64(c, index)) return true;
-    static const char parallel_range[] = "_runRangeBatch";
-    static const char parallel_map[] = "_runMapBatch";
-    static const char parallel_map_into[] = "_runMapIntoBatch";
-    static const char parallel_reduce[] = "_runReduceBatch";
-    static const char plan_limit[] = "_planLaneCount";
-    if (xir_parallel_declaration(c->source, index, parallel_range, sizeof(parallel_range) - 1, false))
-        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_RANGE);
-    if (xir_parallel_declaration(c->source, index, parallel_map, sizeof(parallel_map) - 1, false)) {
-        XrLirType element = lower_array_element(c, c->source->functions[index].result);
-        if (element != XR_LIR_STRING && !xr_lir_array_holdable(element))
-            return lower_unsupported(c, "parallel.map result element type");
-        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP);
-    }
-    if (xir_parallel_declaration(c->source, index, parallel_map_into, sizeof(parallel_map_into) - 1, false)) {
-        const XrXirFunction *body = &c->source->functions[index];
-        if (body->parameter_count != 5 ||
-            !xr_lir_array_holdable(lower_array_element(c, xr_xir_cell_element(c->source->types, body->parameters[4]))))
-            return lower_unsupported(c, "parallel.mapInto result element type");
-        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_MAP_INTO);
-    }
-    if (xir_parallel_declaration(c->source, index, parallel_reduce, sizeof(parallel_reduce) - 1, false)) {
-        if (!xr_lir_parallel_reduce_type(lower_type(c, c->source->functions[index].result)))
-            return lower_unsupported(c, "parallel.reduce accumulator type");
-        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_REDUCE);
-    }
-    if (xir_parallel_declaration(c->source, index, plan_limit, sizeof(plan_limit) - 1, false))
-        return lower_parallel_range_body(c, c->functions[index], XR_LIR_PARALLEL_PLAN_LIMIT);
-    XrLirOp plan_batch = lower_plan_batch(c, index);
-    if (plan_batch != XR_LIR_OP_INVALID)
-        return lower_parallel_range_body(c, c->functions[index], plan_batch);
+    const XrLirOp primitive = lower_parallel_primitive(c, index);
+    if (primitive != XR_LIR_OP_INVALID) return lower_parallel_body(c, c->functions[index], primitive);
     if (!c->source->functions[index].block_count) return lower_host_function(c, index);
     LowerFunction f = {.owner = c, .source = &c->source->functions[index],
         .function = consuming ? c->consuming[index] : c->functions[index],

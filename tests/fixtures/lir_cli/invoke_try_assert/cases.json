@@ -321,14 +321,6 @@
     "stdout": "0\nbad workers\n0\n7\n0\n",
     "stderr": ""
   },
-  "parallel_foreach_nested": {
-    "exit": 0,
-    "stdout": "2\n1571840\n",
-    "stderr": "",
-    "set_env": {
-      "XRAY_WORKERS": "2"
-    }
-  },
   "parallel_reduce_effectful": {
     "source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"
   },
@@ -496,9 +488,9 @@
       "XRAY_WORKERS": "2"
     },
     "c_count": {
-      "xrt_native_parallel_plan_reduce_u8(": 1,
-      "xrt_native_parallel_plan_reduce_u64(": 1,
-      "xrt_native_parallel_plan_reduce_f64(": 1
+      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_U8,": 1,
+      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_U64,": 1,
+      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_F64,": 1
     }
   },
   "parallel_map_strings": {
@@ -509,7 +501,7 @@
       "XRAY_WORKERS": "2"
     },
     "c_count": {
-      "xrt_native_parallel_map_string(": 1
+      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_STRING,": 1
     }
   },
   "parallel_map_string_panic": {

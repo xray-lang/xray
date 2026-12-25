@@ -1,0 +1,7 @@
+import parallel
+
+nosuspend fn sum(count: i64) -> i64 {
+    return try! parallel.reduce<i64>(0..count, 0, (i) => i, (a, b) => a + b)
+}
+
+print(sum(4))

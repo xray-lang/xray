@@ -1,0 +1,2 @@
+--> 4:5
+a nosuspend function must not suspend: `sum` -> `reduce`, which may suspend

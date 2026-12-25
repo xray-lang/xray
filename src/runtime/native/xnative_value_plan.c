@@ -1333,48 +1333,6 @@ XR_FUNCDEF bool xrt_class_backing_storage(const XrtManagedHeader *owner, uint32_
 XR_FUNCDEF bool xrt_class_backing_assignable(const XrtManagedHeader *owner, const XrtValuePlan *expected) {
     return class_backing_view(owner, expected) != NULL;
 }
-XR_UNUSED static bool parallel_plan_field(const XrtValueSlotSpec *field, const char *name, size_t length,
-    XrtValueKind kind, uint32_t flags) {
-    return field->type->view.kind == kind && field->flags == flags &&
-        field->name_length == length && !memcmp(field->name, name, length);
-}
-
-XR_FUNC XrtManagedStatus xrt_plan_i64_class_fields(XrtManagedHeader *owner, const XrtValuePlan *plan,
-    uint32_t lifecycle, uint32_t states, uint32_t empty, XrtPlanI64ClassFields *output) {
-    /* The compiler binds this entry only to the library Plan class. */
-    XRT_PROVEN(output && lifecycle == 2 && states == 1 && empty == 3 &&
-        xrt_class_backing_matches(owner, plan) && !plan->view.class_storage && !plan->view.class_parent,
-        "a Plan dispatch names the library Plan class and its fixed fields");
-    const XrtValuePlanSpec *row = &plan->view.element->view;
-    const XrtValueSlotSpec *fields = row->fields;
-    XRT_PROVEN(row->field_count == 4 &&
-        parallel_plan_field(&fields[0], "options", sizeof("options") - 1, XRT_VALUE_CLASS, 0) &&
-        parallel_plan_field(&fields[states], "_states", sizeof("_states") - 1,
-            XRT_VALUE_ARRAY_I64, XRT_VALUE_FIELD_MUTABLE) &&
-        parallel_plan_field(&fields[lifecycle], "_lifecycle", sizeof("_lifecycle") - 1,
-            XRT_VALUE_I64, XRT_VALUE_FIELD_MUTABLE) &&
-        parallel_plan_field(&fields[empty], "_empty", sizeof("_empty") - 1, XRT_VALUE_ARRAY_I64, 0),
-        "the Plan class has the library field layout");
-    const XrtValuePlan *options = fields[0].type;
-    const XrtValuePlanSpec *options_row = &options->view.element->view;
-    XRT_PROVEN(!options->view.class_storage && !options->view.class_parent && options_row->field_count == 1 &&
-        parallel_plan_field(&options_row->fields[0], "workers", sizeof("workers") - 1,
-            XRT_VALUE_I64, XRT_VALUE_FIELD_MUTABLE), "the Plan options class has the library field layout");
-    (void)options_row;
-
-    unsigned char *payload = xrt_class_payload(owner);
-    XRT_PROVEN(xrt_class_backing_assignable(payload_child(payload, fields[0].offset), options),
-        "a dispatched Plan holds its options");
-    XrtManagedHeader *list = payload_child(payload, fields[states].offset);
-    XrtManagedHeader *empty_list = payload_child(payload, fields[empty].offset);
-    XRT_PROVEN(xrt_backing_array_matches(list, XRT_BACKING_ARRAY_I64) &&
-        xrt_backing_array_matches(empty_list, XRT_BACKING_ARRAY_I64), "the Plan state fields hold i64 Arrays");
-    (void)list;
-    *output = (XrtPlanI64ClassFields){payload + fields[lifecycle].offset,
-        (XrtManagedHeader **)(payload + fields[states].offset), empty_list};
-    return XRT_MANAGED_OK;
-}
-
 /* The parent describes the field prefix that every subclass starts with. */
 static const XrtValueSlotSpec *class_field_slot(const XrtManagedHeader *owner, const XrtValuePlan *expected,
     size_t index) {

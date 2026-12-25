@@ -330,7 +330,7 @@ static void ctfe_admission_and_panic(void) {
     CHECK(!output.bits && !output.source_id && !output.panic_code && !output.locations);
 }
 
-static void raw_plan_limit_requires_owned_code(void) {
+static void raw_lane_count_requires_owned_code(void) {
     const uint32_t word = XR_RBC_VALUE_ACCESS;
     const XrRbcValueLocation locations[] = {{0}, {XR_RBC_VALUE_REGISTER, 0},
         {XR_RBC_VALUE_REGISTER, 1}, {XR_RBC_VALUE_REGISTER, 2}};
@@ -343,13 +343,13 @@ static void raw_plan_limit_requires_owned_code(void) {
         .borrowed_value_codes=descriptions, .borrowed_value_code_count=1};
 
     CHECK(xr_rbc_value_instruction_valid(&module, &function, 0));
-    access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_PARALLEL_PLAN_LIMIT, .source=1, .result=2};
+    access = (XrRbcValueAccess){.operation=XR_RBC_VALUE_PARALLEL_LANES, .source=1, .result=2};
     CHECK(!xr_rbc_value_instruction_valid(&module, &function, 0));
 }
 
 int main(void) {
     scalar_and_mapping(); inline_targets(); state_code_retirement(); scalar_entry_receives_state_descriptions();
     ctfe_fuel_and_bounds(); ctfe_recursive_growth(); ctfe_admission_and_panic();
-    raw_plan_limit_requires_owned_code();
+    raw_lane_count_requires_owned_code();
     puts("raw CodeImage State metadata and independent prepare passed"); return 0;
 }

@@ -135,6 +135,8 @@ layer = "L5"
 policy = "xray_semantic"
 semantic_source = "stdlib/parallel/parallel.xr"
 public_native = []
+private_native_sources = ["src/runtime/native/xnative_sched_batch.inc.c"]
+private_native_reason = "Whether the batch that runs a callback is cancelled, which a reduction asks between two items"
 def_migration_complete = true
 perf_suite = "stdlib/parallel"
 

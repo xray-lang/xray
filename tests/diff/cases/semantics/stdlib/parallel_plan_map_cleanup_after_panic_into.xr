@@ -1,18 +1,21 @@
 // death: E0420
 import parallel
-var plan = try! parallel.Plan<i64>(parallel.Options(2), lane => lane)
-const checkMapInto = Atomic<i64>(0)
-try! plan.forEach(0..4, (state, i) => {
-    checkMapInto.add(1, Ordering.Relaxed)
-})
-print(checkMapInto.load(Ordering.Relaxed) == 4)
+fn into() {
+    var plan = try! parallel.Plan<i64>(parallel.Options(2), lane => lane)
+    const checkMapInto = Atomic<i64>(0)
+    try! plan.forEach(0..4, (state, i) => {
+        checkMapInto.add(1, Ordering.Relaxed)
+    })
+    print(checkMapInto.load(Ordering.Relaxed) == 4)
 
-var out: Array<i64> = []
-try! plan.mapInto(0..20000, ref out, (state, i) => {
-    if (i == 10000) {
-        var zero = i - 10000
-        return 10 / zero
-    }
-    return state + i
-})
-print("mapinto-miss")
+    var out: Array<i64> = []
+    try! plan.mapInto(0..20000, ref out, (state, i) => {
+        if (i == 10000) {
+            var zero = i - 10000
+            return 10 / zero
+        }
+        return state + i
+    })
+    print("mapinto-miss")
+}
+into()

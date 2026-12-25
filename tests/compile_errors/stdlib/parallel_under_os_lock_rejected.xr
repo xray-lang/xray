@@ -1,0 +1,8 @@
+import parallel
+import sys
+
+const m = sys.OsMutex()
+
+m.withLock(() => {
+    try! parallel.forEach(0..4, (i) => {})
+})

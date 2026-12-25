@@ -42,7 +42,7 @@
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
-    bool step_callable, string_map_callable, step_checked, step_inline;
+    bool step_callable, batch_callable, step_checked, step_inline;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;
@@ -1077,31 +1077,23 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP: case XR_LIR_PARALLEL_REDUCE:
-        case XR_LIR_PARALLEL_MAP_INTO:
-        case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_LIMIT: case XR_LIR_PARALLEL_PLAN_REDUCE:
-        case XR_LIR_PARALLEL_PLAN_MAP: case XR_LIR_PARALLEL_PLAN_MAP_INTO:
+        case XR_LIR_PARALLEL_LANES:
             c->runtime = c->tasks = true;
-            c->arrays |= v->op == XR_LIR_PARALLEL_MAP || v->op == XR_LIR_PARALLEL_PLAN_MAP ||
-                xr_lir_parallel_map_into(v->op);
-            if (v->op == XR_LIR_PARALLEL_MAP) {
-                XrLirArrayShape array;
-                XrLirType callable = c_value_type(c, v->operands[3]);
-                if (xr_lir_array_shape_view(c->request->module,
-                    (XrLirValue){c->request->module, c->function.id, v->result}, &array) == XR_LIR_OK &&
-                    array.element == XR_LIR_STRING) {
-                    if (callable < XR_LIR_TYPE_COUNT || callable - XR_LIR_TYPE_COUNT >= c->constructed_count) {
-                        c_error(c, XR_LIR_C_INVALID_LIR, "parallel String map lost its callable type");
-                        return;
-                    }
-                    c->constructed_types[callable - XR_LIR_TYPE_COUNT].string_map_callable = true;
-                }
-            }
+            break;
+        case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_FILL: {
+            const bool fill = v->op == XR_LIR_PARALLEL_FILL;
+            const XrLirType callable = c_value_type(c, v->operands[fill ? 3 : 4]);
+            c->runtime = c->tasks = true;
+            c->arrays |= fill;
+            XR_CHECK(callable >= XR_LIR_TYPE_COUNT && callable - XR_LIR_TYPE_COUNT < c->constructed_count,
+                "a batch callback has a constructed type");
+            c->constructed_types[callable - XR_LIR_TYPE_COUNT].batch_callable = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "parallel source map overflow");
                 else ++c->location_count;
             }
             break;
+        }
         case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
         case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_CHANNEL_CLOSE:
         case XR_LIR_CHANNEL_PRODUCE: case XR_LIR_CHANNEL_MERGE:
@@ -1439,7 +1431,7 @@ static void c_locations(LirC *c) {
                      !c_nullable_managed_point(c, &v) && !c_value_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
-                     v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
+                     v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_batch(v.op)) || !c_located(&v.source))
                     continue;
                 ++id;
                 c_text(c, "    { ");
@@ -2981,97 +2973,43 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
     else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
 }
 
+/* Every lane has retired when the call returns. */
+static void c_parallel_batch(LirC *c, const XrLirInstructionView *v) {
+    const uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const bool fill = v->op == XR_LIR_PARALLEL_FILL;
+    const uint32_t callback = v->operands[fill ? 3 : 4];
+    c_text(c, "    ");
+    if (fill) {
+        const XrLirType element = 
+            c->request->module->functions[c->function.id - 1].values[v->operands[4] - 1].array_element;
+        c_text(c, "xrt_native_parallel_fill(&");
+        c_value(c, v->operands[4]);
+        c_format(c, ", %s, ", c_array_kind(element));
+    } else {
+        c_value(c, v->result);
+        c_text(c, " = xrt_native_parallel_range(");
+    }
+    for (uint32_t p = 0; p < (fill ? 3u : 4u); ++p) {
+        c_value(c, v->operands[p]);
+        c_text(c, ", ");
+    }
+    c_value(c, callback);
+    c_format(c, ", xrl_batch_lane_%" PRIu32 ", UINT32_C(%" PRIu32 "));\n", c_value_type(c, callback), source);
+}
+
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     c->leave_edge = xr_lir_internal_suspends(v) ? c_failure_status(c) : 0;
     if (!c_request_poll(c))
         return;
-    if (v->op == XR_LIR_PARALLEL_PLAN_LIMIT) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_PARALLEL_LANES) {
         c_text(c, "    ");
         c_value(c, v->result);
-        c_text(c, " = xrt_native_parallel_workers(");
+        c_text(c, " = xrt_native_parallel_lanes(");
         c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_text(c, ");\n");
         return;
     }
-    if (xr_lir_parallel_op(v->op)) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        bool reduce = v->op == XR_LIR_PARALLEL_REDUCE;
-        bool into = xr_lir_parallel_map_into(v->op);
-        bool plan_into = v->op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
-        bool plan_map = v->op == XR_LIR_PARALLEL_PLAN_MAP;
-        bool map = v->op == XR_LIR_PARALLEL_MAP || plan_map;
-        bool plan_reduce = v->op == XR_LIR_PARALLEL_PLAN_REDUCE;
-        bool plan = v->op == XR_LIR_PARALLEL_PLAN_RANGE || plan_reduce || plan_map || plan_into;
-        const char *mapper_member = NULL, *mapper_kind = NULL;
-        bool string_map = false;
-        if (map || into) {
-            XrLirArrayShape shape;
-            uint32_t array = into ? v->operands[v->operand_count - 1] : v->result;
-            if (xr_lir_array_shape_view(c->request->module,
-                (XrLirValue){c->request->module, c->function.id, array}, &shape) != XR_LIR_OK ||
-                (!xr_lir_array_holdable(shape.element) &&
-                    !(v->op == XR_LIR_PARALLEL_MAP && shape.element == XR_LIR_STRING))) {
-                c_error(c, XR_LIR_C_INVALID_LIR, "parallel map lost its exact scalar Array");
-                return;
-            }
-            string_map = shape.element == XR_LIR_STRING;
-            if (!string_map) {
-                mapper_member = c_array_member(shape.element);
-                mapper_kind = c_array_kind(shape.element);
-            }
-        }
-        /* A batch retires every lane before returning its pending status. */
-        if (map) {
-            c_values_ensure(c, source);
-            c_frame_home_store(c, c->homes->values[v->result].first_owner);
-            if (string_map) c_text(c, "xrt_native_parallel_map_string(");
-            else c_format(c, "%s(%s, ",
-                plan_map ? "xrt_native_parallel_plan_map_scalar" : "xrt_native_parallel_map_scalar", mapper_kind);
-        } else if (into) {
-            c_text(c, plan_into ?
-                "    xrt_native_parallel_plan_map_into_scalar(&" : "    xrt_native_parallel_map_into_scalar(&");
-            c_value(c, v->operands[v->operand_count - 1]);
-            c_format(c, ", %s, ", mapper_kind);
-        } else if (plan || reduce) {
-            c_text(c, "    ");
-            c_value(c, v->result);
-            if (reduce || plan_reduce)
-                c_format(c, " = xrt_native_parallel_%sreduce_%s(", plan_reduce ? "plan_" : "", c_array_member(v->type));
-            else c_text(c, " = xrt_native_parallel_plan_i64(");
-        } else c_text(c, "    xrt_native_parallel_range(");
-        if (plan) {
-            uint32_t receiver = v->operands[0];
-            c_text(c, "&(XrtNativeClassField){");
-            c_value(c, receiver);
-            c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), 2}, 1, 3, ",
-                c->homes->values[receiver].type);
-        }
-        uint32_t first = plan_reduce ? 5 : reduce || plan ? 4 : 3;
-        for (uint32_t p = plan ? 1u : 0u; p < first; ++p) {
-            c_value(c, v->operands[p]);
-            c_text(c, ", ");
-        }
-        uint32_t callbacks_end = v->operand_count - (into ? 1u : 0u);
-        for (uint32_t p = first; p < callbacks_end; ++p) {
-            uint32_t callback = v->operands[p];
-            if (string_map) {
-                c_value(c, callback);
-                c_format(c, ", xrl_string_map_lane_%" PRIu32 ", ", c_value_type(c, callback));
-                continue;
-            }
-            if (mapper_member)
-                c_format(c, "(%s){.%s = ", plan ? "XrtNativePlanScalarMapper" : "XrtNativeScalarMapper", mapper_member);
-            c_text(c, "((const XrlFnEntry *)");
-            c_value(c, callback);
-            c_format(c, ".entry)->s%" PRIu32 "%s, ", c_value_type(c, callback), mapper_member ? "}" : "");
-            c_value(c, callback);
-            c_text(c, ".environment, ");
-        }
-        c_format(c, "UINT32_C(%" PRIu32 ")%s);\n", source, map ? ")" : "");
-        c_status_leave(c, "    ");
-        return;
-    }
+    if (xr_lir_parallel_batch(v->op)) { c_parallel_batch(c, v); return; }
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
