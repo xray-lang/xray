@@ -635,7 +635,7 @@ XRAY_API void xrt_native_parallel_fill(const XrtPlace *output, XrtBackingArrayKi
     XRT_PROVEN(lane && count >= 0 && (!count || start <= INT64_MAX - (count - 1)),
         "a parallel fill has a body and a count that Range keeps inside i64");
     XrtNativeFill fill = {&body, lane, NULL, start, source};
-    XrtBatchRequest request = {.count=(uint64_t)count, .workers=workers, .context=&fill,
+    XrtBatchRequest request = {.count=(uint64_t)count, .workers=workers, .context=&fill, .captures=body.owner,
         .lane=kind == XRT_BACKING_ARRAY_STRING ? native_fill_string_lane : native_fill_lane};
     XrtManagedStatus status = xrt_parallel_fill(output, kind, &request, &fill.rows);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);

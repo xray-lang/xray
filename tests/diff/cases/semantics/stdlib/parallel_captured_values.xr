@@ -1,0 +1,71 @@
+// The lanes of a batch copy what the callback captured at the same time: each
+// Array, Map, struct and String here is held by several lanes at once and
+// still belongs to the caller afterwards.
+import parallel
+
+struct Pair {
+    left: string
+    rest: Array<string>
+}
+
+const COUNT = 20000
+
+fn arrays(n: i64) -> i64 {
+    const names = ["aa ${n}", "bbbb ${n}"]
+    const last = "c ${n}"
+    const lengths = try! parallel.map(0..COUNT, (i) => {
+        const both = [names[i % 2], last]
+        return len(both[0]) + len(both[1])
+    }, parallel.Options(4))
+    // (5 + 4) + (7 + 4) for each two items.
+    return lengths.reduce((sum, length) => sum + length, 0) + len(names[0]) + len(last)
+}
+
+fn others(n: i64) -> i64 {
+    const table = {"a": "x ${n}", "b": "yy ${n}"}
+    const pair = Pair{ left: "z ${n}", rest: ["ww ${n}"] }
+    const word: string? = "q ${n}"
+    const lengths = try! parallel.map(0..COUNT, (i) => {
+        const mine = pair
+        const all = [table[i % 2 == 0 ? "a" : "b"], mine.left, mine.rest[0], word ?? ""]
+        return len(all[0]) + len(all[1]) + len(all[2]) + len(all[3])
+    }, parallel.Options(4))
+    // (4 + 13) + (5 + 13) for each two items.
+    return lengths.reduce((sum, length) => sum + length, 0) + len(pair.left) + len(word ?? "")
+}
+
+fn folded(names: Array<string>) -> i64 {
+    return try! parallel.reduce(0..COUNT, 0, (i) => {
+        const name = names[i % 2]
+        const twice = [name, name]
+        return len(twice[1])
+    }, (left, right) => left + right, parallel.Options(4))
+}
+
+fn planned(n: i64) -> i64 {
+    const names = ["s ${n}", "c ${n}"]
+    const plan = try! parallel.Plan<i64>(parallel.Options(4), (lane) => len(names[lane % 2]))
+    const lengths = try! plan.map(0..COUNT, (state, i) => {
+        const name = names[i % 2]
+        const both = [name, names[0]]
+        return state + len(both[0])
+    })
+    plan.close()
+    return lengths.reduce((sum, length) => sum + length, 0)
+}
+
+fn rounds() {
+    var first = 0
+    var second = 0
+    var third = 0
+    var fourth = 0
+    for (n in 10..30) {
+        first += arrays(n)
+        second += others(n)
+        third += folded(["aa ${n}", "bbbb ${n}"])
+        fourth += planned(n)
+    }
+    print(first, second)
+    print(third, fourth)
+}
+rounds()
