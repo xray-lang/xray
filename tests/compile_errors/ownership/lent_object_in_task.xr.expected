@@ -1,0 +1,6 @@
+--> 5:38 E0383
+`this` is only borrowed here, so a task cannot have it, because it may run after the call; give the task a `copy`
+--> 14:65 E0383
+`rows` is only borrowed here, so a task cannot have it, because it may run after the call; give the task a `copy`
+--> 16:53 E0383
+`all` is only borrowed here, so a task cannot have it, because it may run after the call; give the task a `copy`

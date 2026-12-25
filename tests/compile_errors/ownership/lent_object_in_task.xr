@@ -1,0 +1,18 @@
+// The object of a started method goes to the task with the arguments.
+struct Rows {
+    items: Array<i64>
+    sum() -> i64 { return this.items[0] }
+    later() -> i64 { return await go this.sum() }
+}
+class Kept implements Sendable {
+    const first: i64
+    init(first: i64) { this.first = first }
+    read() -> i64 { return this.first }
+}
+fn start(rows: Rows, kept: Kept) -> i64 {
+    const own = copy rows
+    return await go own.sum() + await go kept.read() + await go rows.sum()
+}
+fn first(all: Array<Rows>) -> i64 { return await go all[0].sum() }
+const rows = Rows{ items: [4] }
+print(start(rows, Kept(1)), first([rows]))
