@@ -19,16 +19,6 @@
     "entry": "tests/fixtures/set_i64_physical/unsupported/captured.xr",
     "origin": "entry"
   },
-  "set_i64_source_products/f64": {
-    "diagnostic": ":2:9: SET_NEW is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/set_i64_physical/unsupported/f64.xr",
-    "origin": "entry"
-  },
-  "set_i64_source_products/string": {
-    "diagnostic": ":1:5: module slot payload type is not supported by LIR lowering yet",
-    "entry": "tests/fixtures/set_i64_physical/unsupported/string.xr",
-    "origin": "entry"
-  },
   "test_lir_cli_array_native/reject_callable_local_array_transport": {
     "diagnostic": ":11:11: nested or reference callable parameter transport is not supported by LIR lowering yet",
     "entry": "tests/fixtures/lir_cli/array_lower/reject_callable_local_array_transport.xr",
