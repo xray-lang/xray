@@ -2,13 +2,13 @@ import { File, IoError, OpenMode } from io
 import path
 
 fn run() throws(IoError) {
-    const append = File.open(path.from("bytes.bin"), OpenMode.Append)
+    const append = File.open(path.Path("bytes.bin"), OpenMode.Append)
     const payload: Array<u8> = [255 as u8, 0 as u8, 10 as u8, 13 as u8, 26 as u8, 128 as u8]
     append.write(payload[1:])
     append.close()
 
     // Each write continues where the one before it ended.
-    const output = File.open(path.from("cursor.bin"), OpenMode.Truncate)
+    const output = File.open(path.Path("cursor.bin"), OpenMode.Truncate)
     const cursor: Array<u8> = [9 as u8, 65 as u8, 66 as u8]
     output.write(cursor[1:])
     output.write(cursor[2:])

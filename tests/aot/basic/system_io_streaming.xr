@@ -1,4 +1,5 @@
 import io
+import path
 const temp = try! io.createTempFile()
 try! io.writeFile(temp, "abcdefghij")
 const file = try! io.File.open(temp)
@@ -16,6 +17,6 @@ try { print(len(file.read(1))) }
 catch (e: io.IoError) { print(match (e) { io.IoError.Failed { reason } => reason, _ => "other" }) }
 try! io.remove(temp)
 try { io.File.open(temp).close() }
-catch (e: io.IoError) { print(match (e) { io.IoError.NotFound { path } => path == temp.raw, _ => false }) }
+catch (e: io.IoError) { print(match (e) { io.IoError.NotFound { path } => path == temp.toString(), _ => false }) }
 try! io.writeStdout("raw")
 print("-stdout")

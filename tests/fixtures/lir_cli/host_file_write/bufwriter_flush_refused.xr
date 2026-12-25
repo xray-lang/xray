@@ -6,11 +6,11 @@ fn queue(writer: BufWriter, text: string) {
 }
 
 fn run() throws(IoError) {
-    try { File.open(path.from("missing/child.bin"), OpenMode.Truncate) } catch (e: IoError) { print(describe(e)) }
+    try { File.open(path.Path("missing/child.bin"), OpenMode.Truncate) } catch (e: IoError) { print(describe(e)) }
 
     // The file cannot be written, which the first real request finds out.
     // Every later call repeats that answer, and the file is still closed.
-    const writer = BufWriter(File.open(path.from("read-only.bin")), 8)
+    const writer = BufWriter(File.open(path.Path("read-only.bin")), 8)
     queue(writer, "text")
     try { writer.flush() } catch (e: IoError) { print(describe(e)) }
     queue(writer, "more")

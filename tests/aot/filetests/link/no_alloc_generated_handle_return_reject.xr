@@ -10,5 +10,5 @@ fn xray_no_alloc_os_run_handle_reject(program: string) -> bool {
     return (try? os.run(program)) != null
 }
 
-print(xray_no_alloc_io_stat_handle_reject(path.from(".")))
+print(xray_no_alloc_io_stat_handle_reject(path.Path(".")))
 print(xray_no_alloc_os_run_handle_reject("true"))

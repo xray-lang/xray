@@ -3,7 +3,7 @@ import path
 
 fn run() {
     const bytes: Array<u8> = [0 as u8, 13 as u8, 10 as u8, 127 as u8, 128 as u8, 255 as u8]
-    try! writeFileBytes(path.from("whole-bytes.bin"), bytes[:])
+    try! writeFileBytes(path.Path("whole-bytes.bin"), bytes[:])
     print("written")
 }
 

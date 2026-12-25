@@ -8,28 +8,28 @@
 
 | 模块／导入 | 类型与职责 | 宿主依赖 |
 |---|---|---|
-| `import path` | 既有Path／PathInfo；默认文件系统路径 | flavour来自执行宿主；resolve可查询宿主cwd |
-| `import "std/path/posix" as posix` | PosixPath／PosixPathInfo；固定POSIX词法工具 | 无 |
-| `import "std/path/windows" as windows` | WindowsPath／WindowsPathInfo；固定Windows词法工具 | 无 |
+| `import path` | Path；默认文件系统路径 | flavour来自执行宿主；resolve可查询宿主cwd |
+| `import "std/path/posix" as posix` | PosixPath；固定POSIX词法工具 | 无 |
+| `import "std/path/windows" as windows` | WindowsPath；固定Windows词法工具 | 无 |
 | `import "std/path/logical" as logical` | LogicalPath；与平台无关的相对逻辑组件序列 | 仅显式映射使用调用者提供的Path |
 
-不同类型没有继承、隐式转换或通用IO资格。字符串的显式`from`／构造与`toString`是文本边界，不承诺跨flavour保语义。`JSON.Path`与本任务无关。不得用字段同形、类名相同、模块alias或raw字段存在授予canonical Path读取权。
+不同类型没有继承、隐式转换或通用IO资格。字符串的显式构造与`toString`是文本边界，不承诺跨flavour保语义。`JSON.Path`与本任务无关。不得用字段同形、类名相同或模块alias授予canonical Path读取权。
 
 ### 2.1 默认path
 
-保留12个函数及PathInfo现有五字段：`from`、`isAbsolute`、`joinAll`、`join`、`dirname`、`basename`、`extname`、`normalize`、`relative`、`resolve`、`parse`、`format`。新增`hasRoot(p: Path) -> bool`；`isAbsolute`精确定义为fully-qualified，不依赖当前目录即可定位。`relative(fromPath: Path, toPath: Path) -> Path?`原子改为可空结果：不能形成相对定位时返回null，调用方显式处理，不保留绝对路径伪装相对结果。`separator()`与`isSeparator(c)`按执行宿主回答，`splitList`、`joinList`按执行宿主读写搜索路径列表；默认模块不导出`sep`、`delimiter`常量，它们只在固定语义的两个模块里。交叉编译不以编译器运行宿主替代执行宿主。host-flavour入口不能被Source生成或CTFE按编译机折叠；模块按现役NoSuspend全局初始化承载真实const。初始化后的flavour读取与cwd／fullpath上下文查询分别计数，绝对输入的零上下文查询不把初始化算作cwd查询。纯POSIX／Windows模块不得调用任何host入口。
+`Path`是final、不可变的class，原文为private const，实现`Sendable`和`Hashable`。操作都是方法：`join(...parts)`、`parent()`、`name()`、`stem()`、`extension()`、`normalize()`、`relativeTo(base) -> Path?`、`resolve()`、`isAbsolute()`、`hasRoot()`、`equals(other)`、`hash()`、`toString()`。`isAbsolute`精确定义为fully-qualified，不依赖当前目录即可定位。`relativeTo`不能形成相对定位时返回null，不保留绝对路径伪装相对结果。`equals`逐字比较原文，不规范化，`hash`与它一致。没有`from`、`PathInfo`、`parse`和`format`：前者与构造相同，后者的字段都有对应方法，而且往返不还原。模块函数只有`separator`、`isSeparator`、`splitList`和`joinList`。`separator()`与`isSeparator(c)`按执行宿主回答，`splitList`、`joinList`按执行宿主读写搜索路径列表；默认模块不导出`sep`、`delimiter`常量，它们只在固定语义的两个模块里。交叉编译不以编译器运行宿主替代执行宿主。host-flavour入口不能被Source生成或CTFE按编译机折叠；模块按现役NoSuspend全局初始化承载真实const。初始化后的flavour读取与cwd／fullpath上下文查询分别计数，绝对输入的零上下文查询不把初始化算作cwd查询。纯POSIX／Windows模块不得调用任何host入口。
 
-`Path(raw)`／`from(raw)`保留原始文本，`toString`精确返回，不自动归一、改大小写、去扩展前缀或检查存在。Path是定位文本，不等于已验证文件。现有UTF8／UTF16、NUL及IO失败合同保持，不在本任务扩为任意OS字节字符串。
+`Path(raw)`保留原始文本，`toString`精确返回，不自动归一、改大小写、去扩展前缀或检查存在。Path是定位文本，不等于已验证文件。现有UTF8／UTF16、NUL及IO失败合同保持，不在本任务扩为任意OS字节字符串。
 
 ### 2.2 显式纯词法模块
 
-各模块提供上述同族函数、`hasRoot`、固定sep／delimiter，签名中的Path和Info分别替换为各自名义类型。与默认模块的主要区别是纯`resolve(base, ...parts) -> PosixPath? / WindowsPath?`：base必须fully-qualified，不能读取cwd。Windows同盘drive-relative可用base；需另一盘cwd或其它未提供上下文则返回null，不猜盘根。外flavour纯模块在每个平台都执行同一规则。
+各模块的类型与`Path`的方法相同，另有固定sep／delimiter、`splitList`和`joinList`，签名中的Path替换为各自名义类型。与默认模块的主要区别是纯`resolve(base) -> PosixPath? / WindowsPath?`：base必须fully-qualified，不能读取cwd。Windows同盘drive-relative可用base；需另一盘cwd或其它未提供上下文则返回null，不猜盘根。外flavour纯模块在每个平台都执行同一规则。
 
 ### 2.3 LogicalPath
 
-LogicalPath通过`logical.from(raw: string) -> LogicalPath?`创建，模块函数委托唯一验证入口`LogicalPath.from(raw: string) -> LogicalPath?`静态方法；后者在类内部调用private init，保持现有私有构造访问规则，不为模块factory放宽语言权限。不开放绕过验证的public raw构造；内部表示为private const且无公开变异出口，不能创建后改成非法组件。其公开`toString() -> string`输出canonical相对逻辑文本：`/`连接组件，空路径输出空字符串。空输入合法；非空输入拒绝开头／末尾`/`、空组件、`.`、`..`、反斜杠、NUL。普通组件文本不假装已在任何具体文件系统验证，例如冒号可作为逻辑文本，但映射到不接受它的宿主时失败。
+LogicalPath只通过静态方法`LogicalPath.from(raw: string) -> LogicalPath?`创建；它在类内部调用private init，保持现有私有构造访问规则，不为模块factory放宽语言权限。不开放绕过验证的public raw构造；内部表示为private const且无公开变异出口，不能创建后改成非法组件。其公开`toString() -> string`输出canonical相对逻辑文本：`/`连接组件，空路径输出空字符串。空输入合法；非空输入拒绝开头／末尾`/`、空组件、`.`、`..`、反斜杠、NUL。普通组件文本不假装已在任何具体文件系统验证，例如冒号可作为逻辑文本，但映射到不接受它的宿主时失败。
 
-空LogicalPath是join的左右单位元，join只连接已验证组件，不引入空组件。提供`logical.join(a, b) -> LogicalPath`及`logical.toNative(root: Path, value: LogicalPath) -> Path?`。root必须是fully-qualified的宿主路径；映射逐组件验证宿主可表示性并连接，不从进程cwd推根、不接受drive／root注入、不把斜杠替换后直接当授权。Windows映射拒绝组件中的`<>:"|?*`、控制字符、尾点／尾空格及DOS保留设备组件；COM／LPT的数字与Windows认可的上标数字同样检查。POSIX仍拒绝NUL和组件分隔符。失败返回null，内存／取消等真实执行故障保持原路径，不折成null。
+空LogicalPath是join的左右单位元，join只连接已验证组件，不引入空组件。提供方法`join(...parts) -> LogicalPath`、`toNative(root: Path) -> Path?`、`equals`和`hash`。root必须是fully-qualified的宿主路径；映射逐组件验证宿主可表示性并连接，不从进程cwd推根、不接受drive／root注入、不把斜杠替换后直接当授权。Windows映射拒绝组件中的`<>:"|?*`、控制字符、尾点／尾空格及DOS保留设备组件；COM／LPT的数字与Windows认可的上标数字同样检查。POSIX仍拒绝NUL和组件分隔符。失败返回null，内存／取消等真实执行故障保持原路径，不折成null。
 
 本轮不增加反向推导逻辑root、URI、URL、包资源定位或路径sandbox。映射结果的词法前缀不证明文件对象在root内：符号链接、junction、重命名及TOCTOU需由未来基于目录句柄的独立安全API处理。禁止把toNative用于未经验证的安全包含判断。
 
@@ -65,7 +65,7 @@ Catalog使用既有v2多模块输入，按完整模块表建立typed authority�
 
 ### 3.1 POSIX
 
-只有`/`分隔；反斜杠是普通字符。前导`/`为root及绝对路径；重复前导分隔归一为单根，不从`//`推UNC。join按最后绝对段重置；相对段不引入宿主查询。join／joinAll保留点段，不顺手normalize；只有显式normalize与resolve折叠点段。normalize按当前POSIX规则折叠分隔与点段，根以上的`..`被钳制，相对路径保留无法抵消的`..`；空结果为`.`。纯POSIX原有向量整体迁入显式模块，不能丢掉反斜杠文件名断言。
+只有`/`分隔；反斜杠是普通字符。前导`/`为root及绝对路径；重复前导分隔归一为单根，不从`//`推UNC。join按最后绝对段重置；相对段不引入宿主查询。join保留点段，不顺手normalize；只有显式normalize与resolve折叠点段。normalize按当前POSIX规则折叠分隔与点段，根以上的`..`被钳制，相对路径保留无法抵消的`..`；空结果为`.`。纯POSIX原有向量整体迁入显式模块，不能丢掉反斜杠文件名断言。
 
 ### 3.2 Windows根与命名空间
 
@@ -83,11 +83,11 @@ Catalog使用既有v2多模块输入，按完整模块表建立typed authority�
 
 有限root分类按以下优先级实现：精确双反斜杠＋问号＋反斜杠是verbatim入口，其中drive必须为ASCII盘符加冒号及反斜杠，UNC必须有非空server和share；保留这两种前缀的判别，不能把残缺形式降格成通用namespace。其余verbatim以第一个非空namespace组件为根边界。精确双反斜杠＋点＋反斜杠是device入口，以第一个非空device组件为根边界。普通UNC以两个前导分隔及非空server／share为根边界；再判普通drive及仅根路径。裸入口、UNC仅server、空share、verbatim drive缺根均不是fully-qualified；完整UNC／namespace根不要求额外末尾分隔才成立。未识别文本保留raw，不猜root、不剥前缀；现有直达IO资格不因词法分类失败而消失。
 
-join／joinAll保留点段。覆盖规则先于namespace追加规则：即使基底是verbatim／device，fully-qualified新段仍优先重置；只有root的新段保留已有drive／share并换根；同盘drive-relative沿已有该盘base连接，异盘drive-relative重置为该段并留给resolve查询；普通relative追加。`C:`后追加相对段不能擅自加根分隔变成`C:\`。normalize不得越过drive／share根，不删除drive或share，不替原路径推断cwd。verbatim／device的normalize返回原文本，无prefix／root的相对新段才按各自分隔边界追加，不消解点段；例如verbatim基底遇另一完整drive路径必须重置。
+join保留点段。覆盖规则先于namespace追加规则：即使基底是verbatim／device，fully-qualified新段仍优先重置；只有root的新段保留已有drive／share并换根；同盘drive-relative沿已有该盘base连接，异盘drive-relative重置为该段并留给resolve查询；普通relative追加。`C:`后追加相对段不能擅自加根分隔变成`C:\`。normalize不得越过drive／share根，不删除drive或share，不替原路径推断cwd。verbatim／device的normalize返回原文本，无prefix／root的相对新段才按各自分隔边界追加，不消解点段；例如verbatim基底遇另一完整drive路径必须重置。
 
-dirname、basename、parse遵守同一prefix／root边界；根的dirname是根、basename为空；Windows的`C:`作为drive-relative前缀保留，不被当作普通文件名。扩展名沿既有dotfile规则，单独`.`／`..`无扩展。format优先base，其次name+ext，优先非空dir再root，不得把`C:`无端改为drive root。
+parent、name、stem、extension遵守同一prefix／root边界；根的parent是根、name为空；Windows的`C:`作为drive-relative前缀保留，不被当作普通文件名。扩展名沿既有dotfile规则，单独`.`／`..`无扩展。
 
-relative先词法归一，按完整组件比较；不对任意文件名全局lowercase。drive字母及UNC server／share的ASCII大小写可用于root匹配，普通组件精确比较。根／drive不同、绝对与相对混用、前置`..`导致关系不确定或输入无法在无上下文下比较时返回null，不制造跨卷`..`或绝对fallback；同路径返回Some(`.`)。verbatim／device仅相同原文本可返回Some(`.`)，其余返回null，不假装知道namespace关系。各纯模块同为可空relative。
+relativeTo先词法归一，按完整组件比较；不对任意文件名全局lowercase。drive字母及UNC server／share的ASCII大小写可用于root匹配，普通组件精确比较。根／drive不同、绝对与相对混用、前置`..`导致关系不确定或输入无法在无上下文下比较时返回null，不制造跨卷`..`或绝对fallback；同路径返回Some(`.`)。verbatim／device仅相同原文本可返回Some(`.`)，其余返回null，不假装知道namespace关系。各纯模块同为可空relativeTo。
 
 ### 3.3 resolve与realpath
 

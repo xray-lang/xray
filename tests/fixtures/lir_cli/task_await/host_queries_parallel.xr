@@ -7,11 +7,11 @@ import path
 // other runner's.
 fn probe(task: i64, rounds: i64) -> i64 {
     var seen: i64 = 0
-    const absent = path.from("host_queries/absent-" + task.toString())
-    const occupied = path.from("host_queries/a")
+    const absent = path.Path("host_queries/absent-" + task.toString())
+    const occupied = path.Path("host_queries/a")
     for (i in 0..rounds) {
         try {
-            if (io.stat(path.from("host_queries")).isDir) { seen += 1 }
+            if (io.stat(path.Path("host_queries")).isDir) { seen += 1 }
             if (len(io.readDir(path.Path("host_queries"))) == 2) { seen += 1 }
             if (task % 2 == 0) { io.stat(absent) } else { io.readFile(occupied) }
         } catch (e: IoError) {

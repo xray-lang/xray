@@ -4,7 +4,7 @@ import { LogFormat, LogLevel } from log
 import os
 import path
 
-var logPath = path.join(os.tempDir(), path.from("xray_log_pure_module_direct.txt"))
+var logPath = os.tempDir().join(path.Path("xray_log_pure_module_direct.txt"))
 io.writeFile(logPath, "")
 
 print(LogLevel.Debug)

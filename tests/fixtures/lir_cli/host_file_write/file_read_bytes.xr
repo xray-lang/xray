@@ -7,7 +7,7 @@ fn show(payload: Array<u8>) {
 }
 
 fn run() throws(IoError) {
-    const file = File.open(path.from("read-界.bin"))
+    const file = File.open(path.Path("read-界.bin"))
     show(file.read(0))
     show(file.read(2))
     show(file.read(7))

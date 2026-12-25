@@ -3,7 +3,7 @@ import path
 
 print(11)
 try {
-    print(io.stat(path.from("file.txt")).size)
+    print(io.stat(path.Path("file.txt")).size)
     print(22)
 } catch (e: io.IoError) {
     match (e) {

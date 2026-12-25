@@ -14,7 +14,7 @@ fn refusal(target: Path) -> string {
 }
 
 fn scratch(name: string) -> Path {
-    return path.join(try! io.createTempDir(), path.from(name))
+    return (try! io.createTempDir()).join(path.Path(name))
 }
 
 @test
@@ -49,7 +49,7 @@ fn test_succeeds_on_a_directory() {
 
 @test
 fn test_fails_when_the_parent_is_missing() {
-    var orphan = path.join(scratch("touch_absent_parent"), path.from("child"))
+    var orphan = scratch("touch_absent_parent").join(path.Path("child"))
     expectEqual(refusal(orphan), "no such file: " + orphan.toString())
     expectEqual(io.exists(orphan), false)
 }

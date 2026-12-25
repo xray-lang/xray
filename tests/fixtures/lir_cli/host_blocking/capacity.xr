@@ -2,19 +2,19 @@ import { File, OpenMode } from io
 import path
 
 fn parked() -> i64 {
-    const file = try! File.open(path.from("data.fifo"))
+    const file = try! File.open(path.Path("data.fifo"))
     try! file.close()
     return 1
 }
 
 fn peer() -> i64 {
-    const marker = try! File.open(path.from("progress"), OpenMode.Truncate)
+    const marker = try! File.open(path.Path("progress"), OpenMode.Truncate)
     try! marker.close()
     return 1
 }
 
 fn run() {
-    const started = try! File.open(path.from("started"), OpenMode.Truncate)
+    const started = try! File.open(path.Path("started"), OpenMode.Truncate)
     try! started.close()
     const first = go parked()
     const second = go parked()

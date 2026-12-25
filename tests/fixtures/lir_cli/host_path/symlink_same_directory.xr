@@ -6,4 +6,4 @@ fn attempt(action: fn() throws(IoError)) {
     try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
 }
 
-attempt(() => io.symlink(path.from("file"), path.from("missing")))
+attempt(() => io.symlink(path.Path("file"), path.Path("missing")))

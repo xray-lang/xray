@@ -1050,31 +1050,22 @@ static const XmcpGeneratedStdlibSymbol _symbols_parallel[] = {
 
 static const XmcpGeneratedStdlibSymbol _symbols_path[] = {
     {.name = "Path", .signature = "Path", .summary = "",},
+    {.name = "Path.equals", .signature = "(other: Path): bool", .summary = "",},
+    {.name = "Path.extension", .signature = "(): string", .summary = "",},
+    {.name = "Path.hasRoot", .signature = "(): bool", .summary = "",},
+    {.name = "Path.hash", .signature = "(): i64", .summary = "",},
     {.name = "Path.init", .signature = "(raw: string): ()", .summary = "",},
-    {.name = "Path.raw", .signature = ": string", .summary = "",},
+    {.name = "Path.isAbsolute", .signature = "(): bool", .summary = "",},
+    {.name = "Path.join", .signature = "(...parts: Path): Path", .summary = "",},
+    {.name = "Path.name", .signature = "(): string", .summary = "",},
+    {.name = "Path.normalize", .signature = "(): Path", .summary = "",},
+    {.name = "Path.parent", .signature = "(): Path", .summary = "",},
+    {.name = "Path.relativeTo", .signature = "(base: Path): Path?", .summary = "",},
+    {.name = "Path.resolve", .signature = "(): Path", .summary = "",},
+    {.name = "Path.stem", .signature = "(): string", .summary = "",},
     {.name = "Path.toString", .signature = "(): string", .summary = "",},
-    {.name = "PathInfo", .signature = "PathInfo", .summary = "",},
-    {.name = "PathInfo.base", .signature = ": string", .summary = "",},
-    {.name = "PathInfo.dir", .signature = ": Path", .summary = "",},
-    {.name = "PathInfo.ext", .signature = ": string", .summary = "",},
-    {.name = "PathInfo.init", .signature = "(root: string, dir: Path, base: string, name: string, ext: string): ()", .summary = "",},
-    {.name = "PathInfo.name", .signature = ": string", .summary = "",},
-    {.name = "PathInfo.root", .signature = ": string", .summary = "",},
-    {.name = "basename", .signature = "(p: Path): string", .summary = "",},
-    {.name = "dirname", .signature = "(p: Path): Path", .summary = "",},
-    {.name = "extname", .signature = "(p: Path): string", .summary = "",},
-    {.name = "format", .signature = "(info: PathInfo): Path", .summary = "",},
-    {.name = "from", .signature = "(raw: string): Path", .summary = "",},
-    {.name = "hasRoot", .signature = "(p: Path): bool", .summary = "",},
-    {.name = "isAbsolute", .signature = "(p: Path): bool", .summary = "",},
     {.name = "isSeparator", .signature = "(c: rune): bool", .summary = "",},
-    {.name = "join", .signature = "(...parts: Path): Path", .summary = "",},
-    {.name = "joinAll", .signature = "(parts: Array<Path>): Path", .summary = "",},
     {.name = "joinList", .signature = "(paths: Array<Path>): string?", .summary = "",},
-    {.name = "normalize", .signature = "(p: Path): Path", .summary = "",},
-    {.name = "parse", .signature = "(p: Path): PathInfo", .summary = "",},
-    {.name = "relative", .signature = "(fromPath: Path, toPath: Path): Path?", .summary = "",},
-    {.name = "resolve", .signature = "(...parts: Path): Path", .summary = "",},
     {.name = "separator", .signature = "(): string", .summary = "",},
     {.name = "splitList", .signature = "(text: string): Array<Path>", .summary = "",},
 };
@@ -2066,11 +2057,10 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .module = "path",
         .summary = "Host-native filesystem paths, explicit lexical flavours, and portable logical components",
         .body =
-            "# path module\n" "\n" "Default `Path` and `path.*` use the execution host: Windows drive, UNC, device and verbatim rules on Windows, and POSIX rules elsewhere. Construction and `toString` preserve exact text. `separator()` is the separator to write; `isSeparator(c)` recognizes one while reading. `splitList` and `joinList` read and write lists such as `PATH`, with quoted entries on Windows; `joinList` returns null when no spelling reads back the same. `hasRoot` differs from `isAbsolute`, which means fully qualified. `join` preserves dot segments; only `normalize` performs lexical cleanup. `relative` returns `Path?`, with null for incompatible or uncertain roots. `resolve` makes a locator absolute without requiring it to exist; `io.realpath` queries a real filesystem object and `readlink` preserves the link target text.\n" "\n"
-            "Import `\"std/path/posix\"` or `\"std/path/windows\"` for independent `PosixPath`/`WindowsPath` and their Info types. These pure lexical types have no implicit conversion to filesystem Path. Their nullable `resolve(base, ...parts)` requires an explicit fully-qualified base and never queries cwd. Windows drive-relative input needing another drive's context returns null in the pure module.\n" "\n"
-            "Import `\"std/path/logical\"` for immutable `LogicalPath`. Both `logical.from` and `LogicalPath.from` validate a relative slash-separated component sequence; empty input is legal, but roots, empty components, dot components, backslash and NUL are refused. A colon may occur in logical text. `logical.join` treats empty paths as identity. `logical.toNative(root, value)` requires an explicit absolute host Path and checks each component's host representability; Windows refuses drive/ADS injection, forbidden characters, trailing dot/space and reserved device names. No implicit IO conversion, filesystem-existence check, symlink resolution or sandbox/containment guarantee is provided.\n" "\n" "Usage: `import path` then call `path.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `Path` | `Path` |  |\n" "| `Path.init` | `(raw: string): ()` |  |\n" "| `Path.raw` | `: string` |  |\n" "| `Path.toString` | `(): string` |  |\n" "| `PathInfo` | `PathInfo` |  |\n"
-            "| `PathInfo.base` | `: string` |  |\n" "| `PathInfo.dir` | `: Path` |  |\n" "| `PathInfo.ext` | `: string` |  |\n" "| `PathInfo.init` | `(root: string, dir: Path, base: string, name: string, ext: string): ()` |  |\n" "| `PathInfo.name` | `: string` |  |\n" "| `PathInfo.root` | `: string` |  |\n" "| `path.basename` | `(p: Path): string` |  |\n" "| `path.dirname` | `(p: Path): Path` |  |\n" "| `path.extname` | `(p: Path): string` |  |\n" "| `path.format` | `(info: PathInfo): Path` |  |\n" "| `path.from` | `(raw: string): Path` |  |\n" "| `path.hasRoot` | `(p: Path): bool` |  |\n" "| `path.isAbsolute` | `(p: Path): bool` |  |\n" "| `path.isSeparator` | `(c: rune): bool` |  |\n" "| `path.join` | `(...parts: Path): Path` |  |\n" "| `path.joinAll` | `(parts: Array<Path>): Path` |  |\n" "| `path.joinList` | `(paths: Array<Path>): string?` |  |\n" "| `path.normalize` | `(p: Path): Path` |  |\n" "| `path.parse` | `(p: Path): PathInfo` |  |\n"
-            "| `path.relative` | `(fromPath: Path, toPath: Path): Path?` |  |\n" "| `path.resolve` | `(...parts: Path): Path` |  |\n" "| `path.separator` | `(): string` |  |\n" "| `path.splitList` | `(text: string): Array<Path>` |  |\n" "",
+            "# path module\n" "\n"
+            "`Path` is an immutable value that uses the rules of the execution host: Windows drive, UNC, device and verbatim rules on Windows, and POSIX rules elsewhere. Write `Path(\"a\")`; `toString` gives the exact text back. Its operations are methods: `join(...parts)`, `parent()`, `name()`, `stem()`, `extension()`, `normalize()`, `relativeTo(base)`, `resolve()`, `isAbsolute()`, `hasRoot()`, `equals(other)` and `hash()`. `join` preserves dot segments; only `normalize` performs lexical cleanup. `relativeTo` returns null for incompatible or uncertain roots. `resolve` makes a path absolute without requiring it to exist; `io.realpath` queries a real filesystem object and `io.readlink` preserves the link target text. `equals` compares text and does not normalize. `separator()` is the separator to write; `isSeparator(c)` recognizes one while reading. `splitList` and `joinList` read and write lists such as `PATH`, with quoted entries on Windows; `joinList` returns null when no spelling reads back the same.\n"
+            "\n" "Import `\"std/path/posix\"` or `\"std/path/windows\"` for `PosixPath` and `WindowsPath`, which have the same methods under fixed rules. There is no implicit conversion to `Path`. Their nullable `resolve(base)` requires an absolute base and never queries the current directory. Windows drive-relative input needing another drive's context returns null.\n" "\n" "Import `{ LogicalPath }` from `\"std/path/logical\"` for a portable relative sequence of components. `LogicalPath.from` returns null for roots, empty components, dot components, backslash and NUL; empty input is legal and a colon may occur. The empty value is the identity of `join(...parts)`. `toNative(root)` requires an absolute host `Path` and checks each component's host representability; Windows refuses drive/ADS injection, forbidden characters, trailing dot/space and reserved device names. No filesystem-existence check, symlink resolution or sandbox/containment guarantee is provided.\n" "\n"
+            "Usage: `import path` then call `path.function()`.\n" "\n" "## API\n" "\n" "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `Path` | `Path` |  |\n" "| `Path.equals` | `(other: Path): bool` |  |\n" "| `Path.extension` | `(): string` |  |\n" "| `Path.hasRoot` | `(): bool` |  |\n" "| `Path.hash` | `(): i64` |  |\n" "| `Path.init` | `(raw: string): ()` |  |\n" "| `Path.isAbsolute` | `(): bool` |  |\n" "| `Path.join` | `(...parts: Path): Path` |  |\n" "| `Path.name` | `(): string` |  |\n" "| `Path.normalize` | `(): Path` |  |\n" "| `Path.parent` | `(): Path` |  |\n" "| `Path.relativeTo` | `(base: Path): Path?` |  |\n" "| `Path.resolve` | `(): Path` |  |\n" "| `Path.stem` | `(): string` |  |\n" "| `Path.toString` | `(): string` |  |\n" "| `path.isSeparator` | `(c: rune): bool` |  |\n" "| `path.joinList` | `(paths: Array<Path>): string?` |  |\n" "| `path.separator` | `(): string` |  |\n" "| `path.splitList` | `(text: string): Array<Path>` |  |\n" "",
         .symbols = _symbols_path,
         .symbol_count = (int)(sizeof(_symbols_path) / sizeof(_symbols_path[0])),
     },
