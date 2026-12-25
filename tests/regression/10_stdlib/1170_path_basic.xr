@@ -20,50 +20,50 @@ fn test_delimiter() {
 
 @test
 fn test_join_basic() {
-    var result = path.join(path.from("foo"), path.from("bar"))
+    var result = path.PosixPath("foo").join(path.PosixPath("bar"))
     expectEqual(result.toString(), "foo/bar")
 }
 
 @test
 fn test_join_multiple() {
-    var result = path.join(path.from("foo"), path.from("bar"), path.from("baz"))
+    var result = path.PosixPath("foo").join(path.PosixPath("bar"), path.PosixPath("baz"))
     expectEqual(result.toString(), "foo/bar/baz")
 }
 
 @test
 fn test_join_with_slash() {
-    var result = path.join(path.from("/usr"), path.from("local"), path.from("bin"))
+    var result = path.PosixPath("/usr").join(path.PosixPath("local"), path.PosixPath("bin"))
     expectEqual(result.toString(), "/usr/local/bin")
 }
 
 @test
 fn test_join_trailing_slash() {
-    var result = path.join(path.from("foo/"), path.from("bar"))
+    var result = path.PosixPath("foo/").join(path.PosixPath("bar"))
     expectEqual(result.toString(), "foo/bar")
 }
 
 @test
 fn test_join_long_prefix_absolute_reset() {
-    expectEqual(path.join(path.from("very/long/prefix/that/resets"), path.from("/x")).toString(), "/x")
+    expectEqual(path.PosixPath("very/long/prefix/that/resets").join(path.PosixPath("/x")).toString(), "/x")
 }
 
 // ===== dirname =====
 
 @test
 fn test_dirname_basic() {
-    var result = path.dirname(path.from("/usr/local/bin/xray"))
+    var result = path.PosixPath("/usr/local/bin/xray").parent()
     expectEqual(result.toString(), "/usr/local/bin")
 }
 
 @test
 fn test_dirname_file_only() {
-    var result = path.dirname(path.from("file.txt"))
+    var result = path.PosixPath("file.txt").parent()
     expectEqual(result.toString(), ".")
 }
 
 @test
 fn test_dirname_root() {
-    var result = path.dirname(path.from("/"))
+    var result = path.PosixPath("/").parent()
     expectEqual(result.toString(), "/")
 }
 
@@ -71,19 +71,19 @@ fn test_dirname_root() {
 
 @test
 fn test_basename_basic() {
-    var result = path.basename(path.from("/usr/local/bin/xray"))
+    var result = path.PosixPath("/usr/local/bin/xray").name()
     expectEqual(result, "xray")
 }
 
 @test
 fn test_basename_with_ext() {
-    var result = path.basename(path.from("/home/user/file.txt"))
+    var result = path.PosixPath("/home/user/file.txt").name()
     expectEqual(result, "file.txt")
 }
 
 @test
 fn test_basename_no_dir() {
-    var result = path.basename(path.from("file.txt"))
+    var result = path.PosixPath("file.txt").name()
     expectEqual(result, "file.txt")
 }
 
@@ -91,31 +91,31 @@ fn test_basename_no_dir() {
 
 @test
 fn test_extname_basic() {
-    var result = path.extname(path.from("file.txt"))
+    var result = path.PosixPath("file.txt").extension()
     expectEqual(result, ".txt")
 }
 
 @test
 fn test_extname_no_ext() {
-    var result = path.extname(path.from("Makefile"))
+    var result = path.PosixPath("Makefile").extension()
     expectEqual(result, "")
 }
 
 @test
 fn test_extname_multiple_dots() {
-    var result = path.extname(path.from("archive.tar.gz"))
+    var result = path.PosixPath("archive.tar.gz").extension()
     expectEqual(result, ".gz")
 }
 
 @test
 fn test_extname_dotfile() {
-    var result = path.extname(path.from(".gitignore"))
+    var result = path.PosixPath(".gitignore").extension()
     expectEqual(result, "")
 }
 
 @test
 fn test_extname_trailing_separator() {
-    var result = path.extname(path.from("foo.txt/"))
+    var result = path.PosixPath("foo.txt/").extension()
     expectEqual(result, ".txt")
 }
 
@@ -123,13 +123,13 @@ fn test_extname_trailing_separator() {
 
 @test
 fn test_normalize_dots() {
-    var result = path.normalize(path.from("/usr/local/../bin/./xray"))
+    var result = path.PosixPath("/usr/local/../bin/./xray").normalize()
     expectEqual(result.toString(), "/usr/bin/xray")
 }
 
 @test
 fn test_normalize_double_slash() {
-    var result = path.normalize(path.from("/usr//local///bin"))
+    var result = path.PosixPath("/usr//local///bin").normalize()
     expectEqual(result.toString(), "/usr/local/bin")
 }
 
@@ -137,48 +137,48 @@ fn test_normalize_double_slash() {
 
 @test
 fn test_is_absolute_true() {
-    expectEqual(path.isAbsolute(path.from("/usr/bin")), true)
+    expectEqual(path.PosixPath("/usr/bin").isAbsolute(), true)
 }
 
 @test
 fn test_is_absolute_false() {
-    expectEqual(path.isAbsolute(path.from("foo/bar")), false)
-    expectEqual(path.isAbsolute(path.from("./foo")), false)
+    expectEqual(path.PosixPath("foo/bar").isAbsolute(), false)
+    expectEqual(path.PosixPath("./foo").isAbsolute(), false)
 }
 
 // ===== resolve =====
 
 @test
 fn test_resolve_absolute() {
-    var result = path.resolve(path.from("/foo"), path.from("bar"))!
+    var result = path.PosixPath("bar").resolve(path.PosixPath("/foo"))!
     expectEqual(result.toString(), "/foo/bar")
 }
 
 @test
 fn test_resolve_absolute_reset_and_normalize() {
-    expectEqual(path.resolve(path.from("/foo"), path.from("/bar"), path.from("baz"))!.toString(), "/bar/baz")
-    expectEqual(path.resolve(path.from("/tmp"), path.from("../var"))!.toString(), "/var")
-    expectEqual(path.resolve(path.from("/foo"), path.from(".."))!.toString(), "/")
+    expectEqual(path.PosixPath("/bar").join(path.PosixPath("baz")).resolve(path.PosixPath("/foo"))!.toString(), "/bar/baz")
+    expectEqual(path.PosixPath("../var").resolve(path.PosixPath("/tmp"))!.toString(), "/var")
+    expectEqual(path.PosixPath("..").resolve(path.PosixPath("/foo"))!.toString(), "/")
 }
 
 @test
 fn test_resolve_returns_absolute() {
-    var result = path.resolve(path.from("/base"), path.from("foo"))!
+    var result = path.PosixPath("foo").resolve(path.PosixPath("/base"))!
     expectEqual(result.toString(), "/base/foo")
-    expect(path.isAbsolute(result))
+    expect(result.isAbsolute())
 }
 
 // ===== relative =====
 
 @test
 fn test_relative_basic() {
-    var result = path.relative(path.from("/usr/local/bin"), path.from("/usr/local/lib"))!
+    var result = path.PosixPath("/usr/local/lib").relativeTo(path.PosixPath("/usr/local/bin"))!
     expectEqual(result.toString(), "../lib")
 }
 
 @test
 fn test_relative_same() {
-    var result = path.relative(path.from("/usr/local"), path.from("/usr/local"))!
+    var result = path.PosixPath("/usr/local").relativeTo(path.PosixPath("/usr/local"))!
     expectEqual(result.toString(), ".")
 }
 
@@ -187,25 +187,25 @@ fn test_relative_same() {
 @test
 fn test_relative_prefix_mismatch() {
     // BUG-4 regression: /foo vs /foobar should not treat /foo as common prefix
-    var result = path.relative(path.from("/foo"), path.from("/foobar"))!
+    var result = path.PosixPath("/foobar").relativeTo(path.PosixPath("/foo"))!
     expectEqual(result.toString(), "../foobar")
 }
 
 @test
 fn test_relative_child() {
-    var result = path.relative(path.from("/usr/local"), path.from("/usr/local/bin"))!
+    var result = path.PosixPath("/usr/local/bin").relativeTo(path.PosixPath("/usr/local"))!
     expectEqual(result.toString(), "bin")
 }
 
 @test
 fn test_relative_parent() {
-    var result = path.relative(path.from("/usr/local/bin"), path.from("/usr/local"))!
+    var result = path.PosixPath("/usr/local").relativeTo(path.PosixPath("/usr/local/bin"))!
     expectEqual(result.toString(), "..")
 }
 
 @test
 fn test_relative_deep() {
-    var result = path.relative(path.from("/a/b/c"), path.from("/a/x/y"))!
+    var result = path.PosixPath("/a/x/y").relativeTo(path.PosixPath("/a/b/c"))!
     expectEqual(result.toString(), "../../x/y")
 }
 
@@ -213,57 +213,46 @@ fn test_relative_deep() {
 
 @test
 fn test_normalize_relative_dotdot() {
-    var result = path.normalize(path.from("foo/bar/../../baz"))
+    var result = path.PosixPath("foo/bar/../../baz").normalize()
     expectEqual(result.toString(), "baz")
 }
 
 @test
 fn test_normalize_absolute_dotdot_at_root() {
-    var result = path.normalize(path.from("/../foo"))
+    var result = path.PosixPath("/../foo").normalize()
     expectEqual(result.toString(), "/foo")
 }
 
 @test
 fn test_normalize_only_dot() {
-    expectEqual(path.normalize(path.from(".")).toString(), ".")
-    expectEqual(path.normalize(path.from("")).toString(), ".")
+    expectEqual(path.PosixPath(".").normalize().toString(), ".")
+    expectEqual(path.PosixPath("").normalize().toString(), ".")
 }
 
-// ===== parse =====
+// ===== components =====
 
 @test
-fn test_parse_basic() {
-    var p = path.parse(path.from("/home/user/file.txt"))
-    expectEqual(p.base, "file.txt")
-    expectEqual(p.ext, ".txt")
-    expectEqual(p.name, "file")
-    expectEqual(p.dir.toString(), "/home/user")
-    expectEqual(p.root, "/")
-}
-
-@test
-fn test_parse_trailing_separator() {
-    var p = path.parse(path.from("foo.txt/"))
-    expectEqual(p.base, "foo.txt")
-    expectEqual(p.ext, ".txt")
-    expectEqual(p.name, "foo")
-    expectEqual(p.dir.toString(), ".")
-    expectEqual(p.root, "")
-}
-
-// ===== format =====
-
-@test
-fn test_format_basic() {
-    // path.format accepts a PathInfo handle produced by path.parse.
-    var obj = path.parse(path.from("/home/user/file.txt"))
-    var result = path.format(obj)
-    expectEqual(result.toString(), "/home/user/file.txt")
+fn test_components_basic() {
+    var p = path.PosixPath("/home/user/file.txt")
+    expectEqual(p.name(), "file.txt")
+    expectEqual(p.extension(), ".txt")
+    expectEqual(p.stem(), "file")
+    expectEqual(p.parent().toString(), "/home/user")
+    expect(p.hasRoot())
 }
 
 @test
-fn test_format_relative_parse_result() {
-    var obj = path.parse(path.from("archive.tar"))
-    var result = path.format(obj)
-    expectEqual(result.toString(), "./archive.tar")
+fn test_components_trailing_separator() {
+    var p = path.PosixPath("foo.txt/")
+    expectEqual(p.name(), "foo.txt")
+    expectEqual(p.extension(), ".txt")
+    expectEqual(p.stem(), "foo")
+    expectEqual(p.parent().toString(), ".")
+    expect(!p.hasRoot())
+}
+
+@test
+fn test_components_build_the_path_again() {
+    var p = path.PosixPath("/home/user/file.txt")
+    expect(p.parent().join(path.PosixPath(p.stem() + p.extension())).equals(p))
 }

@@ -7,7 +7,7 @@ fn checked() throws(IoError) {
     try { io.createTempFile() } catch (e: IoError) { print(io.describe(e)) }
     try { io.createTempDir() } catch (e: IoError) { print(io.describe(e)) }
     try { io.readlink(path.Path(".")) } catch (e: IoError) { print(io.describe(e)) }
-    print(path.isAbsolute(previous))
+    print(previous.isAbsolute())
 }
 
 try! checked()

@@ -3,7 +3,7 @@ import io
 import path
 
 var root = try! io.createTempDir()
-var file = path.join(root, path.from("touch.txt"))
+var file = root.join(path.Path("touch.txt"))
 
 try! io.touch(file)
 print(io.exists(file))

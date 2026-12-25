@@ -6,9 +6,9 @@ fn emit(name: string, ok: bool) {
 }
 
 var root = try! io.createTempDir()
-var textPath = path.join(root, path.from("oracle.txt"))
-var bytePath = path.join(root, path.from("oracle.bin"))
-var allPath = path.join(root, path.from("all.bin"))
+var textPath = root.join(path.Path("oracle.txt"))
+var bytePath = root.join(path.Path("oracle.bin"))
+var allPath = root.join(path.Path("all.bin"))
 try! io.writeFile(textPath, "hello\nworld")
 var textOk = (try! io.readFile(textPath)) == "hello\nworld"
 var bytes = Array<u8>([0, 127, 128, 255])
@@ -26,5 +26,5 @@ for (var i = 0; i < len(allRead); i++) {
 emit("text-binary-file-split", textOk && byteOk)
 emit("byte-file-roundtrip", byteOk)
 emit("all-byte-file-roundtrip", allOk)
-emit("path-owner-boundary", path.basename(textPath) == "oracle.txt")
+emit("path-owner-boundary", textPath.name() == "oracle.txt")
 try! io.removeAll(root)

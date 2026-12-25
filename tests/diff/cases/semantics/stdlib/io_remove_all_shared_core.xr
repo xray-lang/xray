@@ -21,9 +21,9 @@ fn kind(action: fn() throws(IoError)) -> string {
 var root = try! io.createTempDir()
 print(len(root.toString()) > 0)
 
-var nested = path.join(root, path.from("x/y"))
-var file = path.join(nested, path.from("a.txt"))
-var top = path.join(root, path.from("top.txt"))
+var nested = root.join(path.Path("x/y"))
+var file = nested.join(path.Path("a.txt"))
+var top = root.join(path.Path("top.txt"))
 try! io.mkdirp(nested)
 try! io.writeFile(file, "a")
 try! io.writeFile(top, "b")

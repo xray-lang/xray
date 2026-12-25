@@ -2,7 +2,7 @@ import { File, IoError, OpenMode, describe } from io
 import path
 
 fn attempt(name: string, mode: OpenMode) {
-    try { File.open(path.from(name), mode); print("opened") } catch (e: IoError) { print(describe(e)) }
+    try { File.open(path.Path(name), mode); print("opened") } catch (e: IoError) { print(describe(e)) }
 }
 
 attempt("missing/child", OpenMode.Truncate)

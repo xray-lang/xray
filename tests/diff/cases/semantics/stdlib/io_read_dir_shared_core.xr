@@ -21,10 +21,10 @@ fn kind(action: fn() throws(IoError)) -> string {
 var root = try! io.createTempDir()
 print(len(root.toString()) > 0)
 
-var nested = path.join(root, path.from("a/b"))
+var nested = root.join(path.Path("a/b"))
 try! io.mkdirp(nested)
-try! io.writeFile(path.join(root, path.from("top.txt")), "top")
-try! io.writeFile(path.join(nested, path.from("deep.txt")), "deep")
+try! io.writeFile(root.join(path.Path("top.txt")), "top")
+try! io.writeFile(nested.join(path.Path("deep.txt")), "deep")
 
 var entries = try! io.readDir(root)
 var hasTop = false
@@ -66,7 +66,7 @@ print(hasRecursiveA)
 print(hasRecursiveAB)
 print(hasRecursiveDeep)
 
-print(kind(() => { io.readDirRecursive(path.join(root, path.from("missing"))) }))
-print(kind(() => { io.readDir(path.join(root, path.from("top.txt"))) }))
+print(kind(() => { io.readDirRecursive(root.join(path.Path("missing"))) }))
+print(kind(() => { io.readDir(root.join(path.Path("top.txt"))) }))
 
 try! io.removeAll(root)

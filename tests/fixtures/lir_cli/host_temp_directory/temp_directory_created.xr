@@ -9,9 +9,9 @@ fn run() throws(IoError) {
     const made = io.createTempDir()
     print("directory=" + string(io.stat(made).isDir))
     print("empty=" + string(len(io.readDir(made)) == 0))
-    print("named=" + string(len(path.basename(made)) > 0))
+    print("named=" + string(len(made.name()) > 0))
     const second = io.createTempDir()
-    print("differs=" + string(path.basename(made) != path.basename(second)))
+    print("differs=" + string(made.name() != second.name()))
 }
 
 try! run()

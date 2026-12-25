@@ -1,0 +1,12 @@
+class Route {
+    raw: string
+    init(raw: string) { this.raw = raw }
+    toString() -> string { return this.raw }
+}
+class Redirect extends Route {
+    init(raw: string) { super(raw) }
+    override toString() -> string { return "override-result" }
+}
+fn project(value: Route) -> string { return value.toString() }
+print(project(Route("raw-route")))
+print(Redirect("other").raw)

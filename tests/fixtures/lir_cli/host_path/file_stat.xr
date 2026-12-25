@@ -1,9 +1,9 @@
 import io
 import path
 
-const file = path.from("数据.txt")
-const folder = path.from("目录")
-const missing = path.from("不存在")
+const file = path.Path("数据.txt")
+const folder = path.Path("目录")
+const missing = path.Path("不存在")
 
 print(io.exists(file))
 print(io.isFile(file))
@@ -14,4 +14,4 @@ print(io.isSymlink(folder))
 print(io.exists(missing))
 print(io.isFile(missing))
 print(io.isDir(missing))
-print(io.exists(path.from("file\0ignored")))
+print(io.exists(path.Path("file\0ignored")))

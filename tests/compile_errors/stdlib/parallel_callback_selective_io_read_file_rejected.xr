@@ -3,6 +3,6 @@ import path
 import { readFile } from io
 
 parallel.forEach(0..4, (i) => {
-    var text = readFile(path.from("missing.txt"))
+    var text = readFile(path.Path("missing.txt"))
     print(text)
 }, parallel.Options(2))

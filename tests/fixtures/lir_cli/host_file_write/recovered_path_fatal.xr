@@ -2,7 +2,7 @@ import { File, OpenMode } from io
 import path
 
 fn probe() {
-    const target = path.from("probe.bin")
+    const target = path.Path("probe.bin")
     const writer = try! File.open(target, OpenMode.Truncate)
     try! writer.writeString("probe")
     try! writer.close()

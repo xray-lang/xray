@@ -8,7 +8,7 @@ fn isolated() {
     assert(state == 0, "file instance was shared")
     state = state + 1
     print(101)
-    while (!io.exists(path.from("release"))) {}
+    while (!io.exists(path.Path("release"))) {}
     assert(state == 1, "case state survived the rendezvous")
 }
 

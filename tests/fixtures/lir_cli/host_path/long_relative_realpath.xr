@@ -3,7 +3,7 @@ import { IoError } from io
 import path
 
 fn observe(target: string) {
-    try { print(io.exists(io.realpath(path.from(target)))) } catch (e: IoError) { print(io.describe(e)) }
+    try { print(io.exists(io.realpath(path.Path(target)))) } catch (e: IoError) { print(io.describe(e)) }
 }
 
 const segment = "long-relative-component-with-forty-eight-letters"

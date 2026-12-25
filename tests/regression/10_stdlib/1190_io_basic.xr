@@ -2,7 +2,6 @@
 
 import os
 import io
-import os
 import path
 
 // ===== Temp file + read/write =====
@@ -85,7 +84,7 @@ fn test_mkdir_and_isdir() {
 @test
 fn test_mkdirp() {
     var tmpDir = try! io.createTempDir()
-    var nested = path.join(tmpDir, path.from("a/b/c"))
+    var nested = tmpDir.join(path.Path("a/b/c"))
     try! io.mkdirp(nested)
     expectEqual(io.isDir(nested), true)
     try! io.removeAll(tmpDir)
@@ -94,8 +93,8 @@ fn test_mkdirp() {
 @test
 fn test_read_dir() {
     var tmpDir = try! io.createTempDir()
-    try! io.writeFile(path.join(tmpDir, path.from("file1.txt")), "f1")
-    try! io.writeFile(path.join(tmpDir, path.from("file2.txt")), "f2")
+    try! io.writeFile(tmpDir.join(path.Path("file1.txt")), "f1")
+    try! io.writeFile(tmpDir.join(path.Path("file2.txt")), "f2")
     var entries = try! io.readDir(tmpDir)
     expect(len(entries) >= 2)
     expectEqual(entries[0].toString(), "file1.txt")
@@ -109,7 +108,7 @@ fn test_read_dir() {
 fn test_copy_file() {
     var src = try! io.createTempFile()
     try! io.writeFile(src, "copy test")
-    var dst = path.from(src.toString() + ".copy")
+    var dst = path.Path(src.toString() + ".copy")
     try! io.copyFile(src, dst)
     expectEqual(io.exists(dst), true)
     expectEqual(try! io.readFile(dst), "copy test")
@@ -121,7 +120,7 @@ fn test_copy_file() {
 fn test_rename() {
     var src = try! io.createTempFile()
     try! io.writeFile(src, "rename test")
-    var dst = path.from(src.toString() + ".renamed")
+    var dst = path.Path(src.toString() + ".renamed")
     try! io.rename(src, dst)
     expectEqual(io.exists(src), false)
     expectEqual(io.exists(dst), true)
@@ -145,14 +144,14 @@ fn test_touch() {
 
 @test
 fn test_cwd() {
-    var cwd = (try! os.cwd()).raw
+    var cwd = (try! os.cwd()).toString()
     expect(len(cwd) > 0)
 }
 
 @test
 fn test_realpath() {
-    var cwd = (try! os.cwd()).raw
-    var resolved = try! io.realpath(path.from("."))
+    var cwd = (try! os.cwd()).toString()
+    var resolved = try! io.realpath(path.Path("."))
     expectEqual(resolved.toString(), cwd)
 }
 
@@ -161,8 +160,8 @@ fn test_realpath() {
 @test
 fn test_remove_all() {
     var tmpDir = try! io.createTempDir()
-    try! io.mkdirp(path.join(tmpDir, path.from("sub/dir")))
-    try! io.writeFile(path.join(tmpDir, path.from("sub/file.txt")), "data")
+    try! io.mkdirp(tmpDir.join(path.Path("sub/dir")))
+    try! io.writeFile(tmpDir.join(path.Path("sub/file.txt")), "data")
     try! io.removeAll(tmpDir)
     expectEqual(io.exists(tmpDir), false)
 }

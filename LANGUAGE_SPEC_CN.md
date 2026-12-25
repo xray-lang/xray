@@ -7547,7 +7547,7 @@ print(len(empty))           // 0
 | 模块 | 主题 | 关键 API |
 |--|--|--|
 | `io` | 文件 IO + 文件系统 | `readFile` `writeFile` `readFileBytes` `writeFileBytes` `exists` `mkdir` `mkdirp` `remove` `readDir` `stat` `readStdin` `File` `BufReader` `BufWriter` `IoError` |
-| `path` | 路径操作 | `join` `dirname` `basename` `extname` `normalize` `hasRoot` `isAbsolute` `resolve` `relative` `parse` `format` `separator` `isSeparator` `splitList` `joinList` |
+| `path` | 路径操作 | `Path`（方法 `join` `parent` `name` `stem` `extension` `normalize` `relativeTo` `resolve` `isAbsolute` `hasRoot` `equals` `hash` `toString`）；`separator` `isSeparator` `splitList` `joinList` |
 | `os` | 操作系统接口、环境与子进程 | `platform()` `arch()` `eol` `args()` `argsBytes()` `env()` `envBytes()` `environment()` `setEnv()` `unsetEnv()` `exit()` `pid()` `parentPid()` `cwd()` `homeDir()` `tempDir()` `hostname()` `username()` `cpuCount()` `run()` `runShell()` `start()` `startDetached()` `pipe()` `kill()` |
 
 > xray **没有**独立的 `fs` 模块，文件系统操作在 `io` 中；进程参数、环境变量和子进程在 `os` 中（见 §16.5）；改变工作目录使用 `io.chdir`。
@@ -7700,11 +7700,23 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 ### 15.14 路径域与文件系统定位
 
-默认`Path`及`path.*`采用执行宿主规则；构造及`toString`保留原文本。`separator()`返回写路径时用的分隔符，`isSeparator(c)`判断读路径时遇到的分隔符，Windows同时接受两种斜杠。`splitList`与`joinList`读写`PATH`一类的搜索路径列表：Windows用分号分隔，双引号括起的部分可以含分号，POSIX用冒号分隔；`joinList`在没有能原样读回的写法时返回null。`path.posix`与`path.windows`两个模块另有固定的`sep`、`delimiter`常量。`hasRoot`表示存在根，`isAbsolute`表示无需cwd的完整定位；Windows的`C:child`及单根`\child`并非完整绝对路径。`join`保留点段，`normalize`才词法整理；`relative`返回`Path?`，不同根或关系不确定时为null。默认`resolve`只做词法绝对化，可查询真实cwd／per-drive上下文，不要求目标存在；`io.realpath`查询真实对象，`readlink`保留链接目标文本。
+`Path` 是不可变的值，按执行宿主的规则解释。`Path(raw)` 和 `toString()` 保留原文，不整理、不检查文件是否存在。它实现 `Sendable`，可以交给任务；`equals` 逐字比较原文，不先规范化，`hash` 与它一致。
 
-quoted导入`"std/path/posix"`／`"std/path/windows"`提供独立`PosixPath`／`WindowsPath`及各自Info，不能隐式传给IO。两者的纯`resolve(base,...parts)`要求明确的fully-qualified base，并返回可空结果，不读宿主cwd。普通Windows同时识别两种分隔；verbatim仅扫描反斜杠，device扫描两者；两类namespace的normalize保持原文本。根分类不能把残缺UNC、share或保留前缀当作完整路径；relative不以跨卷绝对fallback冒充相对结果。
+| 方法 | 结果 |
+|---|---|
+| `join(...parts)` | 依次接上各段。某一段是完整绝对路径时取代它前面的部分；点段保留 |
+| `parent()` | 去掉最后一个组件。根的 `parent()` 是根，单个组件的是 `.` |
+| `name()`、`stem()`、`extension()` | 最后一个组件；去掉扩展名的部分；带点的扩展名，没有时为空串。开头的点不算扩展名，`archive.tar.gz` 的扩展名是 `.gz` |
+| `normalize()` | 只按文本整理分隔符、`.` 和 `..` |
+| `relativeTo(base)` | 从 `base` 到这个路径的相对写法。两边的根不同或关系不确定时为 null，不用绝对路径冒充 |
+| `resolve()` | 相对当前目录的绝对写法。只处理文本，不要求目标存在，也不跟随链接 |
+| `hasRoot()`、`isAbsolute()` | 有没有根；不依赖当前目录能否定位。Windows 的 `C:child` 和 `\child` 都不是绝对路径 |
 
-`"std/path/logical"`的`LogicalPath`由`logical.from`／`LogicalPath.from`验证创建，private const表示不可公开修改。空值合法，非空值拒绝根、空／点组件、反斜杠及NUL；冒号可作为逻辑文本。`logical.join`以空值为单位元；`toNative(root,value)`需要明确完整宿主root并逐组件验证宿主可表示性，失败为null，不改变字符或隐式取得IO权限。Windows拒绝drive／ADS注入、禁用字符、尾点／空格及保留设备组件。映射不检查文件存在，不证明符号链接／junction／重命名后的对象包含关系，不提供sandbox。
+`separator()` 返回写路径时用的分隔符，`isSeparator(c)` 判断读路径时遇到的分隔符，Windows 同时接受两种斜杠。`splitList` 与 `joinList` 读写 `PATH` 一类的搜索路径列表：Windows 用分号分隔，双引号括起的部分可以含分号，POSIX 用冒号分隔；`joinList` 在没有能原样读回的写法时返回 null。查询真实文件用 `io.realpath`；`io.readlink` 保留链接目标的文本。
+
+`"std/path/posix"` 和 `"std/path/windows"` 提供 `PosixPath` 和 `WindowsPath`，规则固定，与宿主无关，方法与 `Path` 相同，另有固定的 `sep`、`delimiter` 常量。它们不能隐式传给 IO。它们没有当前目录，所以是 `resolve(base)`：`base` 必须是绝对路径，结果可空；Windows 上需要另一个盘的当前目录时为 null。普通 Windows 路径识别两种分隔符；verbatim 前缀只认反斜杠，device 前缀两种都认；这两类前缀的 `normalize` 保持原文。残缺的 UNC、share 或保留前缀不是绝对路径。
+
+`"std/path/logical"` 的 `LogicalPath` 是与平台无关的相对组件序列，只能由 `LogicalPath.from(raw)` 得到。空串合法；根、空组件、`.`、`..`、反斜杠和 NUL 得到 null；冒号可以出现。`join(...parts)` 以空值为单位元。`toNative(root)` 把它接到宿主绝对路径 `root` 下，逐个检查宿主能否表示这些组件，不能时为 null，不改字符。Windows 拒绝 drive 和 ADS 注入、禁用字符、结尾的点或空格，以及保留设备名。它不检查文件是否存在，不证明符号链接、junction 或重命名之后仍在 `root` 内，不是沙箱。
 
 ---
 
@@ -7767,7 +7779,7 @@ L0 在特化后判定类型是否可能成环，L1 允许通过 `weak` 显式断
 import os
 import path
 
-const build = try! os.run("make", ["all"], cwd: path.from("build"))
+const build = try! os.run("make", ["all"], cwd: path.Path("build"))
 print(build.status().isSuccess())
 
 const child = try! os.start("sleep", ["1"])

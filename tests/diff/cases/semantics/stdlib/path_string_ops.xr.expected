@@ -32,13 +32,12 @@ foo/bar/baz
 foo/bar
 /bar/baz
 /x
-true
 x
 /foo/bar
 /bar/baz
 /var
 /
-/
+true
 /home/user
 file.txt
 file
@@ -46,9 +45,9 @@ file
 foo.txt
 foo
 .txt
-/home/user/file.txt
-/home/user/file.txt
-./archive.tar
+true
+.
+true
 /srv/data
 report.csv
 .csv

@@ -131,10 +131,10 @@ TEST(generated_methods_use_def_overlay) {
 TEST(generated_handle_types_surface_as_classes) {
     const XlspModuleInfo *path = xlsp_stdlib_find_module("path");
     ASSERT(path != NULL);
-    const XlspSymbolInfo *path_info = xlsp_stdlib_find_symbol(path, "PathInfo");
-    ASSERT(path_info != NULL);
-    ASSERT(path_info->kind == XLSP_SYM_CLASS);
-    ASSERT_STR_EQ(path_info->signature, "type PathInfo");
+    const XlspSymbolInfo *type = xlsp_stdlib_find_symbol(path, "Path");
+    ASSERT(type != NULL);
+    ASSERT(type->kind == XLSP_SYM_CLASS);
+    ASSERT_STR_EQ(type->signature, "type Path");
 }
 
 int main(void) {
