@@ -557,7 +557,7 @@
   "tests/fixtures/lir_cli/enum_managed_error/struct_field.xr": {"input": "fc9295c44364710eef7b0111c12aa1a3884512053c00d6cbb5f5f9044c4fcc91"},
   "tests/fixtures/lir_cli/enum_managed_payload/callback_pair.xr": {"input": "45ce56e3c946428aff5c4024cab074fad8220814b9535fd1378d5652d697a332"},
   "tests/fixtures/lir_cli/enum_managed_payload/take.xr": {"input": "001a7168c13ca636b3130a7a8766a587e1a0611b08ced24925b9b6e0e9195224"},
-  "tests/fixtures/lir_cli/generators/held_cancel.xr": {"input": "44be0f3a764de731d0c46bfd34bab7cec97c4fe54cf8a2bda6f24f67ab65791e"},
+  "tests/fixtures/lir_cli/generators/held_cancel.xr": {"input": "340400c1393f998af4dfe29e78efbff2aa56a183f0ec24729960e2981e3d7772"},
   "tests/fixtures/lir_cli/guarded_unit_call/wait_release.xr": {"input": "ce3fa3d36a37819665549822b5561b87f237be49d868275207a8cb00352452e5"},
   "tests/fixtures/lir_cli/guarded_unit_call/wait_release_fatal.xr": {"input": "9f4af25c625f4214f3fbafb3d1a06f4c84cbcb7c97fd3bbd57f9150fffa12cbc"},
   "tests/fixtures/lir_cli/guarded_unit_call/wait_release_scope.xr": {"input": "80d7dbe998d81ba97d71d00bee378aa462b4e492e43087ac5d37042ce341eea2"},
