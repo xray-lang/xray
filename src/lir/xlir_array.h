@@ -118,10 +118,6 @@ XR_FUNC XrLirStatus xr_lir_array_shape_view(const XrLirModule *, XrLirValue,
 static inline bool xr_lir_array_holdable(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_U64 || element == XR_LIR_F64;
 }
-/* What one item of a parallel batch may leave in an Array. */
-static inline bool xr_lir_parallel_row(XrLirType element) {
-    return element == XR_LIR_STRING || xr_lir_array_holdable(element);
-}
 /* Marks an Array or String block parameter as held: every incoming edge must
  * pass a held value. Hold results are held by construction. */
 XR_FUNC XrLirStatus xr_lir_set_held(XrLirModule *, XrLirValue parameter);

@@ -114,6 +114,8 @@ static uint32_t c_callable_result_type(LirC *c, XrLirCallableType signature) {
         c_error(c,XR_LIR_C_INVALID_LIR,"callable result lost its common landing plan");
     return type;
 }
+/* Whether the owners of a value of this type depend on a tag in it. */
+static bool c_value_tagged_owners(const LirC *, uint32_t type);
 static bool c_callable_admit(LirC *c, const XrLirInstructionView *v) {
     if (c_i64_ref_point(c,v)) return true;
     c->callables = true;
@@ -197,24 +199,34 @@ static const char *c_callable_entry_result(LirC *c, XrLirCallableType signature,
     if (c_callable_bool_word(signature)) return "int64_t";
     return signature.throws ? "uint8_t" : owned ? "void" : c_type(c, signature.result);
 }
-/* The loop over the items that one lane of a batch claimed. */
+/* The loop over the items that one lane of a batch claimed. A result with
+ * owners arrives in home and moves on from there. One whose owners depend on a
+ * tag has no slots in a frame and arrives where it stays. */
 static void c_batch_lane(LirC *c, XrLirType callable) {
     XrLirCallableType signature;
     XR_CHECK(c_callable_type(c, callable, &signature), "a batch keeps the exact type of its callback");
-    const bool string = signature.result == XR_LIR_STRING, row = signature.result != XR_LIR_UNIT;
+    const bool owned = c_values_owned_type(c, signature.result), row = signature.result != XR_LIR_UNIT;
+    const uint32_t type = owned ? c_callable_result_type(c, signature) : 0;
+    const bool placed = type && c_value_tagged_owners(c, type);
     c_format(c, "static void xrl_batch_lane_%" PRIu32 "(const XrtFunction *body, XrtInlineValueHome home, uint32_t lane,\n"
         "    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source) {\n"
         "    (void)home; (void)lane; (void)output; (void)source;\n"
         "    const XrlFnEntry *entry = (const XrlFnEntry *)body->entry;\n", callable);
-    if (string)
-        c_format(c, "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n",
-            c_callable_result_type(c, signature));
+    if (type)
+        c_format(c, "    XrlLandingValue_%" PRIu32 " landing = {home.frame, home.first_owner, home.value};\n", type);
     c_text(c, "    for (uint64_t index = begin; index < end; ++index) {\n        ");
-    if (row && !string) c_format(c, "%s row = ", c_type(c, signature.result));
+    if (placed) c_text(c, "landing.destination = (void *)(output + (size_t)index * sizeof(*landing.destination));\n        ");
+    /* An Array packs runes tighter than a local holds one. */
+    if (row && !type) {
+        if (signature.result == XR_LIR_RUNE) c_text(c, "uint32_t row = (uint32_t)");
+        else c_format(c, "%s row = ", c_type(c, signature.result));
+    }
     c_format(c, "entry->s%" PRIu32 "(body->environment, %s%sstart + (int64_t)index);\n", callable,
-        string ? "landing, " : "", signature.parameter_count == 2 ? "(int64_t)lane, " : "");
-    if (string) c_text(c, "        XrtManagedHeader *row = xrt_managed_home_take((XrtManagedHeader **)home.value);\n");
-    if (row) c_text(c, "        memcpy(output + (size_t)index * sizeof(row), &row, sizeof(row));\n");
+        type ? "landing, " : "", signature.parameter_count == 2 ? "(int64_t)lane, " : "");
+    if (type && !placed)
+        c_text(c, "        memcpy(output + (size_t)index * sizeof(*landing.destination), landing.destination, sizeof(*landing.destination));\n"
+            "        memset(landing.destination, 0, sizeof(*landing.destination));\n");
+    if (row && !type) c_text(c, "        memcpy(output + (size_t)index * sizeof(row), &row, sizeof(row));\n");
     c_text(c, "    }\n}\n");
 }
 static void c_callable_types(LirC *c) {

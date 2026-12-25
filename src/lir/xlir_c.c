@@ -2986,11 +2986,11 @@ static void c_parallel_batch(LirC *c, const XrLirInstructionView *v) {
     const uint32_t callback = v->operands[fill ? 3 : 4];
     c_text(c, "    ");
     if (fill) {
-        const XrLirType element = 
-            c->request->module->functions[c->function.id - 1].values[v->operands[4] - 1].array_element;
+        const char *kind = c_array_kind(
+            c->request->module->functions[c->function.id - 1].values[v->operands[4] - 1].array_element);
         c_text(c, "xrt_native_parallel_fill(&");
         c_value(c, v->operands[4]);
-        c_format(c, ", %s, ", c_array_kind(element));
+        c_format(c, ", %s, ", kind ? kind : "XRT_BACKING_ARRAY_COUNT");
     } else {
         c_value(c, v->result);
         c_text(c, " = xrt_native_parallel_range(");

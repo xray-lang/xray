@@ -210,7 +210,7 @@ static XrtManagedStatus rbc_value_inline_edit(const XrRbcModule *module, XrRbcSt
     }
     if (status != XRT_MANAGED_OK) return status;
     const bool aggregate = xrt_value_kind_has_fields(row->kind) || row->kind == XRT_VALUE_SUM ||
-        row->kind == XRT_VALUE_NULLABLE || row->kind == XRT_VALUE_FUNCTION;
+        row->kind == XRT_VALUE_NULLABLE || row->kind == XRT_VALUE_FIXED_INT || row->kind == XRT_VALUE_FUNCTION;
     if (setting && aggregate) {
         if (row->size > activation->snapshot_capacity) return XRT_MANAGED_ARGUMENT;
         status = rbc_value_inline_pack(module, stack, activation, args[2], element, activation->snapshots);

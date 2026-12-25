@@ -1,0 +1,50 @@
+// anchor: fixed-array-elements
+// An Array can hold fixed arrays: they are read, replaced, appended, removed
+// and copied like any other element, also behind a parameter, a field, a Map
+// value and a variable of the module.
+struct Cell { at: [i64; 2]
+ name: string }
+fn make(n: i64) -> [i64; 3] { const t: [i64; 3] = [n, n + 1, n + 2]
+ return t }
+fn total(rows: Array<[i64; 3]>) -> i64 {
+    var sum = 0
+    for (r in rows) { sum += r[0] * 100 + r[1] * 10 + r[2] }
+    return sum
+}
+fn extend(rows: ref Array<[i64; 3]>, n: i64) { rows.push(make(n)); rows[0] = make(n + 1) }
+class Board {
+    rows: Array<[u8; 2]>
+    init() { this.rows = [] }
+    add(a: u8, b: u8) { const pair: [u8; 2] = [a, b]
+     this.rows.push(pair) }
+}
+var kept: Array<[u32; 2]> = []
+fn run() {
+    var rows = [make(1), make(4)]
+    print(total(rows), len(rows))
+    extend(ref rows, 7)
+    print(total(rows), rows[0][0], rows[2][2])
+    rows[1] = make(0)
+    const copy = rows
+    rows.push(make(9))
+    print(total(copy), total(rows), len(copy))
+    const last = rows.pop()
+    if (last != null) { print(last[1], len(rows)) }
+    const nested: Array<Array<[i64; 3]>> = [rows, [make(5)]]
+    print(nested[1][0][2], len(nested[0]))
+    const pair: [i64; 2] = [3, 4]
+    const cells = [Cell{at: pair, name: "a"}]
+    print(cells[0].at[1], cells[0].name)
+    const half: [u32; 2] = [5, 15]
+    kept.push(half)
+    print(kept[0][1])
+    const board = Board()
+    board.add(1, 2)
+    board.add(3, 4)
+    print(board.rows[1][0], len(board.rows))
+    var by: Map<string, Array<[i64; 3]>> = {}
+    by["x"] = rows
+    print(by["x"][2][0])
+}
+run()
+run()

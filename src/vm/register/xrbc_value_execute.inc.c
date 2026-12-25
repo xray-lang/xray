@@ -1879,6 +1879,22 @@ static XrtManagedStatus rbc_value_json_outcome(const XrRbcModule *module, XrRbcS
     return status;
 }
 
+/* Copies the result of a batch callback into its row, which is empty. */
+static XrtManagedStatus rbc_value_row_return(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, uint32_t value) {
+    const XrLirValueHome *home = rbc_value_home(activation->code, value);
+    if (!home || !home->type || home->type != activation->code->homes->result_type) return XRT_MANAGED_ARGUMENT;
+    RbcValuePayload payload;
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &payload);
+    if (status == XRT_MANAGED_OK) status = rbc_value_image_plan(module, stack, home->type, &plan);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!payload.address || payload.lanes || payload.size != activation->image->types[home->type - 1].size)
+        return XRT_MANAGED_ARGUMENT;
+    stack->slots[0] = (XrRbcRegister){0};
+    return xrt_value_copy_empty(plan, payload.address, stack->row_result);
+}
+
 static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
     size_t depth=stack->depth;
@@ -1890,7 +1906,9 @@ static XrRbcStatus rbc_value_return(const XrRbcModule *module, XrRbcStack *stack
     if (worker_error) return rbc_worker_error_return(module,stack,activation,access,&frame,source);
     const XrLirValueHome *home=rbc_value_home(activation->code,access.source);
     XrtManagedStatus status=XRT_MANAGED_OK;
-    if (depth == 1 && stack->worker_result == XRT_TASK_AGGREGATE) {
+    if (depth == 1 && stack->row_result) {
+        status = rbc_value_row_return(module, stack, activation, access.source);
+    } else if (depth == 1 && stack->worker_result == XRT_TASK_AGGREGATE) {
         if (!home || home->landing || !stack->value_result || *stack->value_result ||
             home->type != activation->code->homes->result_type) return XR_RBC_INVALID;
         RbcValuePayload payload;

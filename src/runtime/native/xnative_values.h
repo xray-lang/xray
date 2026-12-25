@@ -73,13 +73,23 @@ XRAY_API uint64_t xrt_native_iterator_rune_nth(XrtManagedHeader *, int64_t, uint
 XRAY_API void xrt_native_iterator_rune_close(XrtManagedHeader *, uint32_t);
 struct XrtPlace;
 struct XrtBatchRequest;
+/* Where the results of a batch go, one row of STRIDE bytes per item. A row whose
+ * owners depend on a tag is PLACED, which means that it is built where it stays.
+ * LANDING describes a frame that holds one row of any other kind with owners. */
+typedef struct XrtBatchRows {
+    unsigned char *rows;
+    size_t stride;
+    bool placed;
+    XrtManagedFrameSpec landing;
+} XrtBatchRows;
 /* Runs a batch that writes one row per item into the Array at OUTPUT, from its
- * length on. Every lane writes the rows of its items to *ROWS, which this sets
- * before the first one runs. The Array holds the rows of the finished items
- * when the call returns. The caller has reserved COUNT rows, and no one else
- * holds the Array. */
+ * length on. The kind of an Array of inline rows is XRT_BACKING_ARRAY_COUNT.
+ * Every lane writes the results of its items to ROWS, which this sets before
+ * the first one runs. The Array holds the rows of the finished items when the
+ * call returns. The caller has reserved COUNT rows, and no one else holds the
+ * Array. */
 XR_FUNC XrtManagedStatus xrt_parallel_fill(const struct XrtPlace *output, XrtBackingArrayKind,
-    struct XrtBatchRequest *, unsigned char **rows);
+    struct XrtBatchRequest *, XrtBatchRows *rows);
 XR_FUNC XR_NORET void xrt_fatal_place_index(const struct XrtPlace *, uint32_t source, int64_t index);
 /* Builds the descriptor families every runner reads before a second runner starts. */
 XR_FUNC XrtManagedStatus xrt_native_values_share(XrtValueRoot *);

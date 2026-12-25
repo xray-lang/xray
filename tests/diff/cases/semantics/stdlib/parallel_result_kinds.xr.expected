@@ -1,0 +1,61 @@
+3 1.0 -2 true false a é
+p0 p2 w2 2
+2 0.5 2 p
+dot box 1 p2
+high
+true p
+2
+2 2
+4
+200 99.5 -199 true false a é
+q0 q199 w199 2
+199 0.5 199 q
+dot box 1 q2
+high
+true q
+199
+199 199
+201
+new 0 new 4 8 2
+st0 st5 3 t
+3 1.0 -2 true false a é
+p0 p2 w2 2
+2 0.5 2 p
+dot box 1 p2
+high
+true p
+2
+2 2
+4
+200 99.5 -199 true false a é
+q0 q199 w199 2
+199 0.5 199 q
+dot box 1 q2
+high
+true q
+199
+199 199
+201
+new 0 new 4 8 2
+st0 st5 3 t
+3 1.0 -2 true false a é
+p0 p2 w2 2
+2 0.5 2 p
+dot box 1 p2
+high
+true p
+2
+2 2
+4
+200 99.5 -199 true false a é
+q0 q199 w199 2
+199 0.5 199 q
+dot box 1 q2
+high
+true q
+199
+199 199
+201
+new 0 new 4 8 2
+st0 st5 3 t
+cancelled
