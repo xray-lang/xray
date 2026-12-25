@@ -35,7 +35,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_call_method(XrXirTypedBody *body,XrXirType
     if(identity->method_kind!=XR_XIR_READ_METHOD||identity->member_access||!identity->nominal_owner||
         !receiver||receiver->kind!=XR_XIR_TYPE_NOMINAL||receiver->nominal.declaration!=identity->nominal_owner-1||
         !xr_xir_type_is_class(body->types,call.parameters[0].type)||call.parameters[0].mode!=XR_PARAM_READ||
-        !type||(type->flags&XR_XIR_CALLABLE_REST)||type->parameter_count!=call.argument_count-1||
+        !type||!(type->flags&XR_XIR_CALLABLE_REST)!=!(identity->promises&XR_XIR_FUNCTION_REST)||type->parameter_count!=call.argument_count-1||
         (type->parameter_count&&!type->parameters)||type->result!=function->result||type->element!=function->error_type||
         ((type->flags&XR_XIR_CALLABLE_NO_SUSPEND)&&!(identity->promises&XR_XIR_FUNCTION_NO_SUSPEND)))
         return XR_XIR_BAD_TYPE;

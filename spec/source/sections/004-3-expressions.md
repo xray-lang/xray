@@ -446,7 +446,7 @@ for (i in 0..n+1) { print(i) }   // 端点先算：0..(n+1)
 #### 展开 `...`
 
 仅在以下位置使用：
-- **函数 rest 参数声明**：`fn f(...args: i64)`
+- **函数和方法的 rest 参数声明**：`fn f(...args: i64)`，方法写 `f(...args: i64)`
 - **函数调用展开**：`f(...args)` 接受静态 arity 已知的 Tuple；真实 rest 调用还允许一个最后的 `Array<T>` 展开，见下。
 - 静态 Tuple 调用展开按书写顺序单次求值并保存源 tuple，再将字段放入声明的逻辑参数位置；它不是运行期可变参数调用。展开后的总 arity、普通泛型推导、期望类型转换及尾部默认参数都由原调用声明检查，默认参数在所有显式实参之后执行。空 tuple/Unit 展开贡献零个实参但保留求值效果。展开字段是普通 READ 值，不能替代 `ref` 实参或凭存储实现获得借用权限；同一调用中另写的 `ref` 仍须指向真实具名 place，所有实参求值完成后才开始该调用的借用。挂起和错误沿普通调用规则，不重复求值已保存的展开源，也不撤销此前副作用。
 - 动态 Array 展开只填真实 rest 尾部，不能补固定参数，也不能用于普通末尾 Array 参数或固定元数调用。至多一个，且必须是最后一个实参；普通 rest 实参可在它之前。展开源必须为精确 `Array<T>`，不接受 Slice、MutSlice 或整体 `Array<U>` 隐式转换。先按书写位置保存源的拥有式逻辑快照；后续实参的修改不改变快照。静态 Tuple 字段仍按对应位置转换，rest 元素按 T 检查，最终只发布完整拥有式 Array。分配、挂起、抛错和失败清理沿普通规则，不重求值或回滚此前副作用。
@@ -717,7 +717,7 @@ var identity = fn<T>(x: move T) -> T { return x }     // 泛型
 **关键规则**：
 - `->` 只引入类型；`=>` 引入表达式或块，右结合。`x => y => x + y` 表示返回 lambda 的 lambda，函数体延伸到包含它的表达式结束。紧跟 `=>` 的 `{` 一律是块；要返回字面量表达式，须用括号包裹。值位置的 `->` 与类型位置的 `=>` 均拒绝，并在错误箭头处提示替换。
 - arrow 参数的类型标注相互独立，可以混写 `(x: i64, y) => ...`；未标注参数综合绑定类型、调用点签名、容器元素类型和函数体约束推断。推断不足时报 `E0365`，可直接标注该参数、标注绑定、补充调用点类型上下文，或改写为显式签名的 `fn`。
-- 参数 mode 使用统一的后缀标注：`x: ref T`、`x: move T`。`(ref x) => ...`、默认值和 rest 参数不是 arrow 语法；默认值和 rest 参数属于具名函数声明。
+- 参数 mode 使用统一的后缀标注：`x: ref T`、`x: move T`。`(ref x) => ...`、默认值和 rest 参数不是 arrow 语法；默认值和 rest 参数属于具名函数和方法的声明。
 - arrow 没有返回类型位置。`(x: T): R => ...` 与 `(x: T) => R { ... }` 都是错误；显式返回类型必须写成 `fn(x: T) -> R { ... }`。
 - `=> expr` 隐式返回表达式值。`=> { ... }` 支持多条语句，值返回必须写 `return value`；正常落到块尾返回 `()`，块尾表达式没有特殊的隐式返回语义。
 - `ref` 表示调用者提供可写借用，不表示自动写回：`(x: ref i64) => x * 2` 只读取并返回乘积，调用者的值不变；`(x: ref i64) => { x = x * 2 }` 原地修改调用者并返回 `()`。需要“修改并返回”时，在块中赋值后显式 `return x`。
@@ -1277,7 +1277,7 @@ for (i in 0..n+1) { print(i) }   // endpoint binds first: 0..(n+1)
 #### Spread `...`
 
 Allowed in the following positions only:
-- **Function rest parameter declaration**: `fn f(...args: i64)`
+- **Rest parameter declaration of a function or method**: `fn f(...args: i64)`, or `f(...args: i64)` for a method
 - **Function call spread**: `f(...args)` accepts a Tuple with statically known arity. An authentic rest call also permits one final `Array<T>` spread, as below.
 - For static Tuple call spread, evaluate and retain each source tuple once in written order, then place its fields at the declaration's logical parameter positions. This is not runtime varargs. The original call declaration checks expanded total arity, ordinary generic inference, contextual conversions and trailing defaults; defaults execute after every explicit argument. An empty tuple/Unit spread contributes zero arguments while retaining evaluation effects. Expanded fields are ordinary READ values: they cannot replace `ref` arguments or acquire borrowing permission from a storage representation. Separately written `ref` arguments still require authentic named places, and the call's borrow starts after every argument has completed. Suspension and errors follow ordinary call rules without reevaluating retained spreads or rolling back prior effects.
 - A dynamic Array spread fills only an authentic rest tail, never fixed parameters, an ordinary trailing Array parameter or a fixed-arity call. Permit at most one, as the final argument, after any ordinary rest arguments. Its source must be the exact `Array<T>`, without Slice, MutSlice or a whole `Array<U>` conversion. Retain an owned logical snapshot at its written position; later argument mutations do not change that snapshot. Static Tuple fields use positional conversions, rest elements use T, and only a complete owned Array is published. Ordinary allocation, suspension, errors and failed cleanup apply without reevaluation or rollback of completed effects.
@@ -1548,7 +1548,7 @@ var identity = fn<T>(x: move T) -> T { return x }     // generic
 **Key rules**:
 - `->` introduces only a type. `=>` introduces an expression or block and associates to the right: `x => y => x + y` returns a lambda. Its body extends to the end of the containing expression. A `{` immediately after `=>` always opens a block; parenthesize a literal expression to return it. A type arrow in value position or value arrow in type position is rejected at that arrow with a replacement hint.
 - Arrow parameter annotations are independent, so `(x: i64, y) => ...` is valid. Each unannotated parameter is inferred from binding types, callee signatures, container element types, and body constraints. Failed inference raises `E0365`; annotate that parameter or its binding, provide call-site context, or use a fully explicit `fn` signature.
-- Parameter modes use the shared postfix annotation syntax: `x: ref T` and `x: move T`. `(ref x) => ...`, default parameters, and rest parameters are not arrow syntax; defaults and rest parameters belong to named function declarations.
+- Parameter modes use the shared postfix annotation syntax: `x: ref T` and `x: move T`. `(ref x) => ...`, default parameters, and rest parameters are not arrow syntax; defaults and rest parameters belong to the declarations of named functions and methods.
 - An arrow lambda has no return-type position. Both `(x: T): R => ...` and `(x: T) => R { ... }` are errors; an explicit return type requires `fn(x: T) -> R { ... }`.
 - `=> expr` implicitly returns the expression value. `=> { ... }` supports multiple statements; value returns require `return value`, normal fallthrough returns `()`, and a final expression has no special implicit-return semantics.
 - `ref` means that the caller supplies a writable loan; it does not mean automatic writeback. `(x: ref i64) => x * 2` only reads and returns a product, leaving the caller unchanged. `(x: ref i64) => { x = x * 2 }` mutates the caller in place and returns `()`. To mutate and return, assign in a block and then write `return x`.

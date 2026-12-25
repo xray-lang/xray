@@ -154,9 +154,10 @@ static bool source_constructor_place(SourceContext *ctx, SourceNode *node,
 
 static bool source_constructor_declare(SourceContext *ctx, SourceName *owner, SourceNode *node, uint32_t *next) {
     SourceMethodDeclForm method = source_method_decl_form(ctx, node);
+    if (method.is_variadic) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "a constructor cannot have a rest parameter");
     if (source_hir_nominal_defaults(ctx,owner->index).constructor || *next >= ctx->first_closure || method.is_static ||
         method.is_override || method.is_static_constructor || method.is_getter || method.is_setter ||
-        method.is_variadic || method.is_operator || method.attr_count || method.type_param_count || method.condition_count ||
+        method.is_operator || method.attr_count || method.type_param_count || method.condition_count ||
         method.borrow_origin_count || method.borrow_origin_syntax || !method.body ||
         method.param_count < 0 || method.param_count > 65536 || (method.is_private && method.is_protected))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of constructor is not supported");

@@ -105,7 +105,7 @@ static XrXirStatus implementation_function(const XrXirModule *module, const XrXi
     const XrXirTypeNode *signature = xr_xir_callable_signature(types,requirement->signature);
     if ((generic ? generic->parameter_count : 0) != full_count ||
         !signature || f->parameter_count != signature->parameter_count+1 || !f->parameters ||
-        (identity->promises & XR_XIR_FUNCTION_UNSAFE) ||
+        (identity->promises & (XR_XIR_FUNCTION_UNSAFE | XR_XIR_FUNCTION_REST)) ||
         ((signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) && !(identity->promises & XR_XIR_FUNCTION_NO_SUSPEND)))
         return implementation_at(site, XR_XIR_BAD_TYPE, function, XR_XIR_SITE_WHOLE, 0);
     XrXirType *arguments = NULL;
