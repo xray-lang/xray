@@ -3,11 +3,13 @@ typedef struct LowerDispatchArm {
     XrLirValue *arguments;
     XrLirType receiver, result, error; /* of the helper */
     XrLirArrayShape array_result;
+    XrLirType row; /* Of the Array that carries the result out of a task. */
     uint32_t parameters;
     XrLirSource source;
 } LowerDispatchArm;
 
 static bool lower_class_dispatch_error(Lower *, const LowerDispatchArm *, XrLirBlock, XrLirType, uint32_t);
+static bool lower_task_wrap(Lower *, XrLirBlock, XrLirType row, XrLirSource, XrLirValue *);
 static bool lower_dispatch_indirect(const XrLirInstruction *call) {
     return !call->callee.id;
 }
@@ -80,6 +82,7 @@ static bool lower_class_dispatch_leave(Lower *c, XrLirBlock block, const LowerDi
             .operand_count=1,.source=arm->source};
         good = lower_build(c, xr_lir_emit_effect(c->module, block, &drop));
     }
+    if (good && arm->row) good = lower_task_wrap(c, block, arm->row, arm->source, &returned);
     XrLirInstruction ret = {.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operand_count=returned.id ? 1u : 0u,
         .operands=&returned,.source=arm->source};
     return good && lower_build(c, xr_lir_set_terminator(c->module, block, &ret));
@@ -210,7 +213,8 @@ static bool lower_class_dispatch(LowerFunction *f, LowerClassCall *method,
             .operand_count=1,.source=source};
         good = lower_build(c, xr_lir_emit_value(c->module, next, &adopt, &arguments[p]));
     }
-    LowerDispatchArm arm = {arguments, receiver, result, error, array_result, parameters, source};
+    LowerDispatchArm arm = {.arguments=arguments,.receiver=receiver,.result=result,.error=error,
+        .array_result=array_result,.parameters=parameters,.source=source};
     for (uint32_t i = 0; good && i < method->override_count; ++i) {
         uint32_t target = method->overrides[i];
         XrLirType target_type = lower_type(c, c->source->functions[target].parameters[0]);

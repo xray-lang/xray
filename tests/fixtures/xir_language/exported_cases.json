@@ -72,7 +72,7 @@
     "caughtMathRange": {"call": "caughtMathRange()", "stdout": "", "stderr": "[Uncaught Panic] E0422: numeric conversion is out of range\n", "prelude": "import math"}
   },
   "xir_p20_task_faults/root.xr": {
-    "run": {"call": "run()", "stdout": "thrown\n", "stderr": "[Uncaught Panic] E0445: task-panic\n    at {raw_source}:10:5\n", "location": "worker.xr", "lowering_refusal": "root.xr:21:1: CALL is not supported by LIR lowering yet"}
+    "run": {"call": "run()", "stdout": "thrown\n", "stderr": "[Uncaught Panic] E0445: task-panic\n    at {raw_source}:10:5\n", "location": "worker.xr", "lowering_refusal": "root.xr:5:11: task owner returned from a function is not supported by LIR lowering yet"}
   },
   "xir_panic_source/root.xr": {
     "direct": {"call": "direct()", "stdout": "", "stderr": "[Uncaught Panic] E0420: division by zero\n"},

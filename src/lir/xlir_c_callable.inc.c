@@ -35,26 +35,21 @@ static bool c_step_typed_arguments(LirC *c, uint32_t count, const XrLirType *typ
     return false;
 }
 static bool c_step_struct_arguments(LirC *c, uint32_t function);
-/* The result slot of a step names the element of an Array that it carries.
- * Only these elements have a name there. */
-static bool c_step_unnamed_array(XrLirType type, XrLirType element) {
-    return type == XR_LIR_ARRAY && element != XR_LIR_I64 && element != XR_LIR_STRING;
-}
 /* How a suspending function value returns to its caller. A scalar takes one
  * word beside the pending step, a counted reference the result slot of the
  * step, and any other value the storage that the caller provides. */
 typedef enum LirCStepResult { LIR_C_STEP_WORD, LIR_C_STEP_OWNER, LIR_C_STEP_PLACED } LirCStepResult;
-static LirCStepResult c_callable_step_result(const LirC *c, XrLirType type, XrLirType element) {
+static LirCStepResult c_callable_step_result(const LirC *c, XrLirType type) {
     if (type == XR_LIR_UNIT || xr_lir_word_scalar(type)) return LIR_C_STEP_WORD;
-    return c_step_owner_kind(c, type, element) && !c_step_unnamed_array(type, element) ? LIR_C_STEP_OWNER : LIR_C_STEP_PLACED;
+    return c_step_owner_kind(c, type) ? LIR_C_STEP_OWNER : LIR_C_STEP_PLACED;
 }
 /* A word and a result slot have no room for an error, so the step of a
  * function value that can throw uses the storage for either outcome. */
-static LirCStepResult c_callable_step_transfer(const LirC *c, bool throws, XrLirType type, XrLirType element) {
-    return throws ? LIR_C_STEP_PLACED : c_callable_step_result(c, type, element);
+static LirCStepResult c_callable_step_transfer(const LirC *c, bool throws, XrLirType type) {
+    return throws ? LIR_C_STEP_PLACED : c_callable_step_result(c, type);
 }
 static LirCStepResult c_callable_step_signature(const LirC *c, const XrLirCallableType *signature) {
-    return c_callable_step_transfer(c, signature->throws, signature->result, signature->result_element);
+    return c_callable_step_transfer(c, signature->throws, signature->result);
 }
 static bool c_callable_can_step(const LirC *c, XrLirType type) {
     return type >= XR_LIR_TYPE_COUNT && c->constructed_types[type - XR_LIR_TYPE_COUNT].step_callable;

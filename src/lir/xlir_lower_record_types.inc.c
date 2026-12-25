@@ -57,24 +57,25 @@ static bool lower_recursive_enum(const Lower *c, XrXirType type) {
     return backedge;
 }
 
-static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
-    const XrXirTypeNode *array = xr_xir_type_node(c->source->types, type);
-    if (!array || array->kind != XR_XIR_TYPE_ARRAY) return 0;
-    if (array->element == XR_XIR_JSON_VALUE || xir_json_nullable_scalar_array_element(c->source->types, type))
-        return array->element;
+/* Whether an Array<ELEMENT> keeps the whole value of each element in its row. */
+static bool lower_inline_row(Lower *c, XrXirType element) {
+    const XrXirTypes *types = c->source->types;
     XrXirTaskResultType outcome = {0};
-    if (xr_xir_task_result_type_info(c->source->types, array->element, &outcome))
-        return outcome.element == XR_XIR_UNIT && outcome.error == XR_XIR_NEVER ? array->element : 0;
-    const XrXirTypeNode *row = xr_xir_type_node(c->source->types, array->element);
+    if (element == XR_XIR_JSON_VALUE || xr_xir_task_result_type_info(types, element, &outcome)) return true;
+    const XrXirTypeNode *row = xr_xir_type_node(types, element);
     if (row && row->kind == XR_XIR_TYPE_DATA_UNION && row->parameter_count == 2 &&
-        xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_STRING) &&
-        xr_xir_data_union_contains(c->source->types, array->element, XR_XIR_I64)) return array->element;
+        xr_xir_data_union_contains(types, element, XR_XIR_STRING) &&
+        xr_xir_data_union_contains(types, element, XR_XIR_I64)) return true;
     XrXirTypeDescription description = {0};
-    if (row && (lower_hash_type(c, array->element) || row->kind == XR_XIR_TYPE_TUPLE || row->kind == XR_XIR_TYPE_FIXED_ARRAY || row->kind == XR_XIR_TYPE_CALLABLE || row->kind == XR_XIR_TYPE_NULLABLE ||
-        (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(c->source->types, array->element) ||
-            xr_xir_type_is_enum(c->source->types, array->element) ||
-            lower_record_description(c, array->element, &description))))) return array->element;
-    return 0;
+    return row && (lower_hash_type(c, element) || row->kind == XR_XIR_TYPE_TUPLE || row->kind == XR_XIR_TYPE_FIXED_ARRAY ||
+        row->kind == XR_XIR_TYPE_CALLABLE || row->kind == XR_XIR_TYPE_NULLABLE ||
+        (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(types, element) || xr_xir_type_is_enum(types, element) ||
+            lower_record_description(c, element, &description))));
+}
+static XrXirType lower_inline_array_source_element(Lower *c, XrXirType type) {
+    const XrXirType element = xr_xir_type_is_array(c->source->types, type) ?
+        xr_xir_array_element(c->source->types, type) : XR_XIR_UNIT;
+    return element != XR_XIR_UNIT && lower_inline_row(c, element) ? element : 0;
 }
 static bool lower_class_parent_type(Lower *c, uint32_t declaration, XrXirType *parent) {
     const XrXirTypes *types = c->source->types;

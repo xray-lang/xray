@@ -574,7 +574,7 @@ static void c_checkpoint(LirC *c, const char *indent, uint32_t site) {
 }
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v);
 /* The value type table is defined with the value helpers below. */
-static const char *c_step_owner_kind(const LirC *, XrLirType type, XrLirType element);
+static const char *c_step_owner_kind(const LirC *, XrLirType);
 #include "xlir_c_callable.inc.c"
 static bool c_export_type(XrLirType type) {
     return (type >= XR_LIR_UNIT && type <= XR_LIR_U64) || type == XR_LIR_F64;
@@ -793,15 +793,14 @@ static bool c_export_instruction(XrLirOp op) {
 }
 static void c_path(LirC *, const XrLirSource *);
 static const char *c_task_owner_kind(XrLirType type) {
-    if (type == XR_LIR_ARRAY) return "XRT_TASK_ARRAY_I64";
+    if (type == XR_LIR_ARRAY) return "XRT_TASK_ARRAY";
     return type == XR_LIR_STRING ? "XRT_TASK_STRING" : NULL;
 }
-static const char *c_step_owner_kind(const LirC *c, XrLirType type, XrLirType element) {
+static const char *c_step_owner_kind(const LirC *c, XrLirType type) {
     if (xr_lir_class_storage(c->request->module, type) == XR_NATIVE_DECLARATION_NET_CONN_STORAGE)
         return "XRT_TASK_NET_SOCKET";
     if (xr_lir_nullable_array_element(c->request->module, type) == XR_LIR_U8)
         return "XRT_TASK_NULLABLE_ARRAY_U8";
-    if (type == XR_LIR_ARRAY && element == XR_LIR_STRING) return "XRT_TASK_ARRAY_STRING";
     return c_task_owner_kind(type);
 }
 
@@ -2816,11 +2815,10 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
     bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
     const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
-    XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
     bool indirect = v->op == XR_LIR_CALL_INDIRECT;
     /* A function value whose result is no scalar has either a synchronous
      * entry or one that returns a step. */
-    const bool entries = indirect && c_callable_step_result(c, v->type, element) != LIR_C_STEP_WORD;
+    const bool entries = indirect && c_callable_step_result(c, v->type) != LIR_C_STEP_WORD;
     if (entries) {
         if (c_values_owned_type(c, v->type)) c_values_ensure(c, site);
         c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
@@ -2837,7 +2835,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         c_unit_step_call(c, v, site);
         return;
     }
-    const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
+    const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type);
     const bool nullable_bytes = xr_lir_nullable_bytes(c->request->module, v->type);
     if (owner_kind) c_values_ensure(c, site);
     bool compact = c_compact_task(c, c->function.id);
@@ -3126,8 +3124,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
                 "      return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE}}; }\n");
             return;
         }
-        const XrLirFunctionData *body = &c->request->module->functions[c->function.id - 1];
-        const char *owner_kind = c_step_owner_kind(c, c->view.result, body->array_result);
+        const char *owner_kind = c_step_owner_kind(c, c->view.result);
         if (owner_kind) {
             const bool nullable = xr_lir_nullable_bytes(c->request->module, c->view.result);
             c_text(c, "    { XrtManagedHeader *value = ");

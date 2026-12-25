@@ -83,11 +83,13 @@ static bool lower_task_unname(LowerFunction *f, uint32_t *held, uint32_t name, u
 }
 
 /* Whether every way to block B passed the only use of the handle that MADE
- * constructed, an await that ended. */
+ * constructed, an await that ended. Its record then no longer needs the
+ * reference that the result holds. */
 static bool lower_task_delivered(const LowerFunction *f, uint32_t b, uint32_t made) {
     const XrXirTypes *types = f->owner->source->types;
     const XrXirInstruction *spawn = &f->source->instructions[made];
-    if (!xr_xir_op_is_spawn(spawn->op) || !xr_xir_type_is_owned(types, xr_xir_task_element(types, spawn->type)) ||
+    if (!xr_xir_op_is_spawn(spawn->op) || (!lower_task_wraps(f->owner, spawn->type) &&
+            !xr_xir_type_is_owned(types, xr_xir_task_element(types, spawn->type))) ||
         (f->unwind.sources && f->unwind.sources[b])) return false;
     uint32_t await = f->tasks.awaits[made];
     for (uint32_t n = 0; await && n < f->ordered; ++n) {

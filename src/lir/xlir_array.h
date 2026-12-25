@@ -70,8 +70,8 @@ typedef struct XrLirArrayIntrinsic {
 } XrLirArrayIntrinsic;
 
 static inline XrLirType xr_lir_array_intrinsic_element(const XrLirArrayIntrinsic *shape) {
-    return shape->result_element && shape->operation != XR_LIR_ARRAY_OP_GET ?
-        shape->result_element : shape->parameter_elements[0];
+    return shape->result_element && shape->operation != XR_LIR_ARRAY_OP_GET &&
+        shape->operation != XR_LIR_ARRAY_OP_TASK_ALL_I64 ? shape->result_element : shape->parameter_elements[0];
 }
 
 /* Creation owns the closed element catalog and copies any extra registry.

@@ -589,6 +589,12 @@ static XrtValueKind rbc_image_value_kind(const XrtValueImage *image, uint32_t ty
         image->types[type - 1].kind : XRT_VALUE_UNIT;
 }
 
+/* Whether CODE, the body of a task, returns an Array. */
+static bool rbc_task_array_result(const XrRbcModule *module, const XrRbcValueCode *code) {
+    XrtValueKind kind = rbc_image_value_kind(xr_rbc_module_value_image(module), rbc_result_value_type(code));
+    return xrt_value_kind_is_array(kind) && !xrt_value_kind_is_task_array(kind);
+}
+
 static bool rbc_requires_typed_value(const XrtValueImage *image, uint32_t type) {
     XrtValueKind kind = rbc_image_value_kind(image, type);
     for (uint32_t payload = type; rbc_image_value_kind(image, payload) == XRT_VALUE_NULLABLE;) {

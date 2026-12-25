@@ -136,9 +136,14 @@ static bool lower_selected_edge(LowerFunction *f, uint32_t from, uint32_t ordina
     XrLirValue result = {0};
     if (good && offset) {
         good = lower_build(c, xr_lir_block_parameter(c->module, block, 0, &result));
+        const XrXirType handle = await ? xr_xir_operand_type(f->source, call->args[0]) : XR_XIR_UNIT;
         if (good && produced == XR_LIR_ARRAY) {
-            XrLirArrayShape shape = {lower_array_element(c,call->type)};
+            XrLirArrayShape shape = {await ? lower_value_element(c, handle) : lower_array_element(c,call->type)};
             good = lower_build(c, xr_lir_set_array_shape(c->module, result, &shape));
+        }
+        if (good && await && !ordinal && lower_task_wraps(c, handle)) {
+            produced = lower_type(c, xr_xir_task_element(c->source->types, handle));
+            good = lower_task_unwrap(c, block, produced, term->source, &result);
         }
         if (good && forwarded) arguments[0] = result;
         if (good && !forwarded && lower_managed_type(c,produced)) {
@@ -233,12 +238,15 @@ static bool lower_unwind_keeps(const LowerFunction *f, uint32_t tree, const XrLi
 }
 
 static bool lower_selected_edges(LowerFunction *f, uint32_t b, XrLirInstruction *term) {
-    uint32_t tree = term->edge_count ? lower_unwind_exit(f, b) : 0;
-    if (term->edge_count < 2 && !lower_unwind_keeps(f, tree, &term->edges[0]))
-        return !term->edge_count || lower_edge_owners(f, f->blocks[b], term);
     Lower *c = f->owner;
+    uint32_t tree = term->edge_count ? lower_unwind_exit(f, b) : 0;
+    /* The block behind an await takes the row out of the Array it receives. */
+    const bool unwrap = term->op == XR_LIR_TASK_AWAIT &&
+        lower_task_wraps(c, xr_xir_operand_type(f->source, lower_term(c, f->source, b)->args[0]));
+    if (term->edge_count < 2 && !unwrap && !lower_unwind_keeps(f, tree, &term->edges[0]))
+        return !term->edge_count || lower_edge_owners(f, f->blocks[b], term);
     bool invoke = xr_lir_typed_invoke(term->op);
-    bool managed = invoke || lower_view_loans_leave(f, b);
+    bool managed = invoke || unwrap || lower_view_loans_leave(f, b);
     for (uint32_t cell = 0; cell < f->cell_count && tree; ++cell) managed |= lower_unwind_owner(f, tree, cell);
     for (uint32_t e = 0; e < term->edge_count; ++e)
         for (uint32_t a = 0; a < term->edges[e].argument_count; ++a)

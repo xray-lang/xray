@@ -234,13 +234,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
     }
     case XR_RBC_VALUE_TASK_POLL: {
         uint32_t slot = code->locations[access.source].index;
-        if (rbc_register_kind(state->function, slot) == XR_RBC_TASK_AGGREGATE) {
-            const XrtValueImage *image = xr_rbc_module_value_image(state->module);
-            const XrtValueImageType *option = &image->types[rbc_value_home(code, access.result)->type - 1];
-            const XrtValueImageType *result = &image->types[option->nullable_element - 1];
-            if (state->state[slot] != RBC_TASK_OWNED ||
-                state->origin[slot] != image->slots[result->first_field].type) return false;
-        } else if (!rbc_task_error_matches(state, slot, access.index)) return false;
+        if (!rbc_task_error_matches(state, slot, access.index)) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     }
     case XR_RBC_VALUE_PARALLEL_LANES:
@@ -277,7 +271,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             (access.operation!=XR_RBC_VALUE_CHANNEL_SEND_TIMEOUT || rbc_value_flow_bits(state,code,access.index)) &&
             (!access.result || rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}));
     }
-    case XR_RBC_VALUE_TASK_STRING_RESULT: case XR_RBC_VALUE_TASK_ARRAY_RESULT: case XR_RBC_VALUE_TASK_BYTES_RESULT:
+    case XR_RBC_VALUE_TASK_STRING_RESULT: case XR_RBC_VALUE_TASK_ARRAY_RESULT:
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_CHANNEL_PRODUCE:
         return rbc_value_flow_bits(state, code, access.source) && rbc_value_flow_read(state, code, access.other, &incoming) &&
@@ -317,9 +311,7 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             } else if (!rbc_value_flow_bits(state, code, args[p])) return false;
         }
         state->state[slot]=RBC_TASK_OWNED;
-        /* An aggregate spawn is non-throwing. Track its exact success row instead. */
-        state->origin[slot] = rbc_register_kind(state->function, slot) == XR_RBC_TASK_AGGREGATE ?
-            rbc_result_value_type(worker) : worker ? worker->error_type : 0;
+        state->origin[slot] = worker ? worker->error_type : 0;
         return true;
     }
     case XR_RBC_VALUE_ARRAY_HELD_DROP:

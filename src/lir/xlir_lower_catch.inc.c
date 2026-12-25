@@ -7,7 +7,6 @@
  * xlir_lower_catch.inc.c - Carry exact business errors through ordinary catch
  */
 
-static bool lower_is_plain_error_enum(const Lower *, XrXirType);
 static bool lower_is_scalar_error_enum(const Lower *, XrXirType);
 
 /* An admitted error union's member keeps its canonical ordinal as its
