@@ -1790,15 +1790,11 @@ static bool lower_buffer_scoped_call(const Lower *, const XrXirInstruction *);
 static const XrXirTypeNode *lower_invoke_callable(const Lower *, const XrXirFunction *,
     const XrXirInstruction *);
 
-/* A closed assertion recipe has an impossible business-error edge when its
- * specialised action does not throw. It still executes the action. */
-static bool lower_core_empty_invoke(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
-    uint32_t builtin = call->op == XR_XIR_INVOKE_INDIRECT ?
-        lower_core_builtin(c, (uint32_t)(f - c->source->functions)) : 0;
-    if (builtin != XR_CORE_BUILTIN_EXPECT_THROWS)
-        return false;
-    const XrXirTypeNode *signature = lower_invoke_callable(c, f, call);
-    return signature && signature->element == XR_XIR_NEVER;
+/* A generic body leaves on the error of a function value that it calls. The
+ * edge is impossible where the specialised function does not throw. */
+static bool lower_empty_invoke(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call) {
+    const XrXirTypeNode *signature = call->op == XR_XIR_INVOKE_INDIRECT ? lower_invoke_callable(c, f, call) : NULL;
+    return signature && lower_empty_error(signature->element);
 }
 
 /* An await of a worker that may throw leaves on its business error too. */
@@ -1813,7 +1809,7 @@ static uint32_t lower_edge_count(const Lower *c, const XrXirFunction *f, const X
             return lower_task_error(c, xr_xir_operand_type(f, term->args[0])) != XR_XIR_NEVER ? 2 : 1;
         case XR_LIR_TASK_WAIT_RESULT: case XR_LIR_BR: return 1;
         case XR_LIR_CONDBR: return 2;
-        case XR_LIR_INVOKE_INDIRECT: return lower_core_empty_invoke(c,f,term) ? 1 : 2;
+        case XR_LIR_INVOKE_INDIRECT: return lower_empty_invoke(c,f,term) ? 1 : 2;
         case XR_LIR_INVOKE:
             return lower_empty_error(c->source->functions[term->immediate].error_type) ? 1 : 2;
         default: return 0;
@@ -3609,7 +3605,7 @@ static XrLirType lower_invoke_parameter(const LowerFunction *f, uint32_t block) 
     if (start->op == XR_XIR_INVOKE_DISCARD) {
         const XrXirInstruction *call = &f->source->instructions[start->immediate];
         if (call->op == XR_XIR_INVOKE_INDIRECT && call->type != XR_XIR_UNIT &&
-            !lower_core_empty_invoke(f->owner, f->source, call)) {
+            !lower_empty_invoke(f->owner, f->source, call)) {
             const XrXirBlock *failure = &f->source->blocks[call->targets[1]];
             const XrXirInstruction *exit = lower_invoke_landing_exit(f->source, failure);
             if (exit && lower_invoke_consumes_error(f->owner, f->source, call, failure, exit))
@@ -5525,7 +5521,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     XrLirInstruction forward={.op=XR_LIR_BR,.type=XR_LIR_UNIT,.edge_count=1,.source=call.source};
     XrLirValue produced={0};
     XrLirBlock normal=f->blocks[b];
-    bool typed = indirect ? !lower_core_empty_invoke(c, f->source, term) :
+    bool typed = indirect ? !lower_empty_invoke(c, f->source, term) :
         !lower_empty_error(c->source->functions[callee].error_type);
     XrLirOp invoke_op = indirect ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
     bool owned_result=lower_managed_type(c,result);
@@ -5735,7 +5731,12 @@ static bool lower_terminator(LowerFunction *f, uint32_t b) {
                     lower_release_owner(f,b,term->args[0],false));
         } else good = lower_value(f,term->args[0],&value);
         XrLirType bound = op == XR_LIR_RETURN_ERROR ? lower_function_error_type(c, c->function) : XR_LIR_TYPE_INVALID;
-        if (good && bound) good = lower_error_carried(c, f->blocks[b], bound, !lower_unowned_value(f, value), &value);
+        bool owned = good && !lower_unowned_value(f, value);
+        /* The caller receives an owner, and a parameter keeps its own. An
+         * erased Error copies what it is made of. */
+        if (good && !owned && bound != XR_LIR_ERASED_ERROR && lower_managed_type(c, lower_value_type(f, value)))
+            good = owned = lower_managed_copy(f, b, value, &value);
+        if (good && bound) good = lower_error_carried(c, f->blocks[b], bound, owned, &value);
         instruction.operands = &value;
         instruction.operand_count = 1;
         if (good && op == XR_LIR_PANIC_ERROR) good = lower_error_report(c, lower_value_type(f, value), &instruction.bits);

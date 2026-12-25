@@ -71,16 +71,16 @@ static bool lower_argument_bounds(Lower *c, const XrXirFunction *f) {
             if (!xr_xir_callable_signature(c->source->types, actual) || !xr_xir_callable_signature(c->source->types, formal) ||
                 !lower_errors_differ(c, xr_xir_callable_error(c->source->types, actual), formal)) continue;
             const XrXirInstruction *made = lower_place_definition(f, value);
+            const bool makes = made && (made->op == XR_XIR_COPY || made->op == XR_XIR_FUNCTION_REF ||
+                made->op == XR_XIR_FUNCTION_WEAKEN);
             c->instruction = i;
-            if (!made || (made->op != XR_XIR_COPY && made->op != XR_XIR_FUNCTION_REF && made->op != XR_XIR_FUNCTION_WEAKEN))
-                return lower_unsupported(c, "function reference signature conversion");
             if (!c->argument_bounds)
                 c->argument_bounds = lower_alloc(c, c->source->function_count, sizeof(*c->argument_bounds));
             if (c->argument_bounds && !c->argument_bounds[c->function])
                 c->argument_bounds[c->function] = lower_alloc(c, f->instruction_count, sizeof(**c->argument_bounds));
             if (!c->argument_bounds || !c->argument_bounds[c->function]) return false;
-            XrXirType *bound = &c->argument_bounds[c->function][made - f->instructions];
-            if (*bound != XR_XIR_UNIT && *bound != formal)
+            XrXirType *bound = makes ? &c->argument_bounds[c->function][made - f->instructions] : NULL;
+            if (!bound || (*bound != XR_XIR_UNIT && *bound != formal))
                 return lower_unsupported(c, "function reference signature conversion");
             *bound = formal;
         }

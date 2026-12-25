@@ -1,0 +1,70 @@
+/* A generic function passes on the error that its type parameter names. The
+ * same body runs a function that throws an enum, a union or nothing. */
+
+enum Bad { No, Text { t: string } }
+enum Other { Late }
+
+fn calm(n: i64) -> i64 { return n + 1 }
+fn check(n: i64) throws(Bad) -> i64 {
+    if (n == 1) { throw Bad.No }
+    if (n == 2) { throw Bad.Text { t: "two" } }
+    return n * 10
+}
+fn either(n: i64) throws(Bad | Other) -> i64 {
+    if (n == 3) { throw Other.Late }
+    return check(n)
+}
+fn words(n: i64) throws(Bad) -> string {
+    if (n == 1) { throw Bad.No }
+    return "w${n}"
+}
+
+fn once<E: Error>(f: fn(i64) throws(E) -> i64, n: i64) throws(E) -> i64 { return f(n) }
+fn twice<E: Error>(f: fn(i64) throws(E) -> i64, n: i64) throws(E) -> i64 {
+    const kept = "k${n}"
+    const a = f(n)
+    const b = once(f, n + 1)
+    return a + b + len(kept)
+}
+fn raise<E: Error>(e: E, really: bool) throws(E) -> string {
+    if (really) { throw e }
+    return "kept"
+}
+fn outer<E: Error>(e: E, really: bool) throws(E) -> string {
+    const s = raise(e, really)
+    return s + "!"
+}
+fn collect<T, E: Error>(f: fn(i64) throws(E) -> T, n: i64) throws(E) -> Array<T> {
+    var all: Array<T> = []
+    for (i in 4..n) { all.push(f(i)) }
+    all.push(f(n - 3))
+    return all
+}
+
+fn text(e: Bad) -> string {
+    return match (e) { Bad.No => "no", Bad.Text { t } => t }
+}
+fn show(n: i64) {
+    try { print(twice(check, n)) } catch (e: Bad) { print(text(e)) }
+    try { print(twice(either, n)) } catch (e: Bad) { print(text(e)) } catch (e: Other) { print("late") }
+}
+
+print(once(calm, 4))
+print(twice(calm, 4))
+show(0)
+show(1)
+show(2)
+show(3)
+show(4)
+print(try! outer(Bad.No, false))
+try { print(outer(Bad.Text { t: "raised" }, true)) } catch (e: Bad) { print(text(e)) }
+print(collect(calm, 6))
+try { print(collect(words, 6)) } catch (e: Bad) { print(text(e)) }
+try { print(collect(words, 4)) } catch (e: Bad) { print(text(e)) }
+
+/* A function may declare an error that its body never throws. */
+fn never() throws(Bad) -> i64 { return 42 }
+fn echo(n: i64) throws(Bad) -> bool { return n > 0 }
+var action: fn() throws(Bad) -> i64 = never
+const asks: Array<fn(i64) throws(Bad) -> bool> = [echo]
+try { print(action() + once(calm, 0)); print(asks[0](1)) } catch (e: Bad) { print(text(e)) }
