@@ -1,0 +1,107 @@
+// A loop that does not touch a value still holds it over every turn, and the
+// value is released once behind the loop. The values here come out of module
+// variables and out of parameters that were moved in. The loops end in the
+// ordinary way, early, and by an error, and the values are read again behind
+// them, so a value released too early or twice shows up.
+
+class Node {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+struct Pair {
+    name: string
+    count: i64
+}
+enum Stop { Early }
+
+fn text(n: i64) -> string {
+    var s = "t"
+    for (i in 0..n) { s += string(i) }
+    return s
+}
+
+const word = text(4)
+const numbers: Array<i64> = [1, 2, 3]
+const nodes: Array<Node> = [Node(4), Node(5)]
+const table: Map<string, string> = {"a": text(2), "b": "B"}
+const counts: Map<string, i64> = {"a": 7}
+const seen: Set<string> = Set(["x", "y"])
+const node = Node(8)
+const pair = Pair{name: text(3), count: 9}
+const maybe: string? = text(5)
+const maybeNode: Node? = Node(6)
+var current: Map<string, string> = {"c": "one"}
+
+// The parameters are not used, so inlining leaves only their release.
+fn unusedMap(k: i64, t: Map<string, string>) -> i64 {
+    var n = 0
+    for (i in 0..k) { n += i }
+    return n
+}
+fn unusedNode(k: i64, t: Node, s: Node) -> i64 {
+    var n = 0
+    for (i in 0..k) { if (i == 3) { continue }; n += i }
+    return n
+}
+fn unusedMany(k: i64, a: Array<i64>, b: Array<Node>, c: Map<string, i64>, d: Set<string>, e: Pair, f: string?,
+    g: Node?) -> i64 {
+    var n = 0
+    for (i in 0..k) { for (j in 0..i) { n += j } }
+    return n
+}
+fn stopped(k: i64, t: Map<string, string>) -> i64 {
+    var n = 0
+    for (i in 0..k) {
+        if (i == 4) { break }
+        n += 10
+    }
+    return n + len(t)
+}
+fn thrown(k: i64, t: Map<string, string>, s: Node) throws(Stop) -> i64 {
+    var n = 0
+    for (i in 0..k) {
+        if (i == 5) { throw Stop.Early }
+        n += s.n
+    }
+    return n + len(t)
+}
+
+for (k in 0..7) {
+    print(k, unusedMap(k, table), unusedNode(k, node, nodes[0]))
+    print(unusedMany(k, numbers, nodes, counts, seen, pair, maybe, maybeNode), stopped(k, table))
+    print((try? thrown(k, table, node)) ?? -1)
+}
+
+// The variable gets another Map while the loop still holds the first one.
+fn replaced(k: i64) -> string {
+    const held = current
+    for (i in 0..k) { current = {"c": string(i)} }
+    return (held["c"] ?? "none") + "/" + (current["c"] ?? "none")
+}
+print(replaced(0), replaced(3), replaced(2))
+
+fn kept(t: move Map<string, string>, k: i64) -> Map<string, string> {
+    var n = 0
+    for (i in 0..k) { n += i }
+    t["n"] = string(n)
+    return t
+}
+fn left(t: move Node, s: move string, k: i64) -> string {
+    var n = t.n
+    for (i in 0..k) { if (n > 20) { return s + "!" }; n += i }
+    return s + string(n)
+}
+fn either(t: move Map<string, string>, k: i64) -> i64 {
+    const chosen = k > 2 ? t : table
+    var n = 0
+    for (i in 0..k) { n += i }
+    return n * 10 + len(chosen)
+}
+for (k in 0..4) {
+    const made = kept({"m": text(k)}, k)
+    print(len(made), made["m"] ?? "none", made["n"] ?? "none")
+    print(left(Node(k), text(k), k * 3), either({"p": "q"}, k))
+}
+
+print(word, len(numbers), nodes[1].n, table["a"] ?? "none", counts["a"] ?? 0)
+print(len(seen), node.n, pair.name, pair.count, maybe ?? "none", maybeNode?.n ?? 0)
