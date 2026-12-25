@@ -1,0 +1,10 @@
+// A closure that names what a caller lent cannot be stored in an object.
+class Button {
+    press: fn()
+    init(press: escaping fn()) { this.press = press }
+}
+fn bind(button: Button, n: ref f64) {
+    button.press = fn() { n += 1.0 }
+}
+var total = 0.0
+bind(Button(fn() {}), ref total)

@@ -94,7 +94,8 @@ static void callable_backend_frontier(void) {
         XrRbcProgram *program = NULL;
         XrRbcCompileDiagnostic diagnostic = {0};
         XrRbcCompileStatus status = xr_rbc_compile(m, root, &program, &diagnostic);
-        if (scenario) CHECK(status == XR_RBC_COMPILE_UNSUPPORTED && !program);
+        /* A caller may hand a shared variable to an ordinary function. */
+        if (scenario == 1) CHECK(status == XR_RBC_COMPILE_UNSUPPORTED && !program);
         else {
             CHECK(status == XR_RBC_COMPILE_OK && program);
             XrRbcExecution *execution = NULL;

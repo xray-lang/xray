@@ -62,8 +62,9 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
     Lower *c = f->owner;
     const XrXirFunction *source = f->source;
     bool needed = c->arrays || c->string_appends || c->maps;
-    for (uint32_t p = 0; !needed && source->block_count > 1 && p < source->parameter_count; ++p)
-        needed = lower_managed_type(c, lower_type(c, source->parameters[p]));
+    for (uint32_t p = 0; !needed && p < source->parameter_count; ++p)
+        needed = lower_boxed(c, source, p) ||
+            (source->block_count > 1 && lower_managed_type(c, lower_type(c, source->parameters[p])));
     for (uint32_t i = 0; !needed && i < source->instruction_count; ++i) {
         XrXirType type = lower_error_operand(c, source, source->parameter_count + i);
         XrXirType element = lower_binding_contents(c, source, source->parameter_count + i);

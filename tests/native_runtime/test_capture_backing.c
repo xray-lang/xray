@@ -402,6 +402,15 @@ static void cross_root_cell_guard(void) {
     atomic_store(&cell->managed.references,2);
     OK(xrt_map_cell_write_exclusive(cell,second)); current=NULL; OK(xrt_map_cell_borrow(cell,&current)); CHECK(current==second);
     CHECK(atomic_load(&cell->managed.flags)==UINT32_C(0x1000));
+    /* A function that is lent the Map empties the Cell while it works. */
+    OK(SLOT_INTO(f.frame, 5, xrt_map_cell_read_copy(cell, &slot_out)));
+    XrtManagedHeader *lent = borrow(&f,5);
+    CHECK(!borrow(&f,6));
+    OK(xrt_place_move_replace((XrtPlace){.external=&external,.nulls=XRT_PLACE_NULLABLE},
+        (XrtPlace){.frame=f.frame,.slot=6,.nulls=XRT_PLACE_NULLABLE},NULL));
+    CHECK(!cell->value && xr_signed_rc_read(&lent->references)>=1);
+    OK(xrt_place_move_replace(binding,(XrtPlace){.frame=f.frame,.slot=5,.nulls=XRT_PLACE_NONNULL},NULL));
+    CHECK(cell->value==lent && !borrow(&f,5) && atomic_load(&cell->managed.flags)==UINT32_C(0x1000));
     OK(xrt_managed_root_destroy(&other)); fixture_done(&f);
     puts("one Cell guard spans Roots, callbacks, copy edges, creator retirement and precise OOM refunds");
 }

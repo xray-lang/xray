@@ -119,7 +119,7 @@ static bool lower_consumed_inventory(Lower *c) {
         }
         XrXirFunctionEffects control = {0};
         if (xr_xir_compile_specialization_control(c->request->closed, f, &control) != XR_XIR_OK ||
-            control.suspend != XR_XIR_EFFECT_NONE || lower_function_error(c, f)) continue;
+            control.suspend != XR_XIR_EFFECT_NONE || lower_function_error(c, f) || lower_captures_refs(c, f)) continue;
         for (uint32_t p = 0; p < body->parameter_count; ++p) {
             if (!lower_consumable_formal(c, f, p)) continue;
             if (!c->consumed[f]) {
@@ -184,7 +184,7 @@ static bool lower_consumed_inventory(Lower *c) {
 }
 
 static bool lower_declare_consuming(Lower *c, uint32_t index) {
-    return !c->consumed[index] || lower_declare_function(c, index, true, &c->consuming[index]);
+    return !c->consumed[index] || lower_declare_function(c, index, LOWER_CONSUMING, &c->consuming[index]);
 }
 
 static bool lower_store_takes(const LowerFunction *f, const XrXirInstruction *op) {

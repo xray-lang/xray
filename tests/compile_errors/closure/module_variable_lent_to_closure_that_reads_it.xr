@@ -1,0 +1,8 @@
+// The closure uses the module variable while the caller lends it.
+var total = 1
+fn outer(n: ref i64) {
+    const add = fn() { n += total }
+    add()
+}
+outer(ref total)
+print(total)

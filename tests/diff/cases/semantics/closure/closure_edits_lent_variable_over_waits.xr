@@ -1,0 +1,69 @@
+// The function can wait, throw or be cancelled after its closure changed what
+// it was lent. The caller finds every change that was made until then.
+import time
+
+enum Fault { Plain }
+
+fn once(call: fn()) { call() }
+
+fn wait_twice(real: ref f64, row: ref Array<i64>) -> i64 {
+    const add = fn() {
+        real += 1.0
+        row.push(len(row))
+    }
+    add()
+    time.sleep(1)
+    add()
+    real *= 2.0
+    time.sleep(1)
+    once(add)
+    return len(row)
+}
+
+fn fail_late(row: ref Array<i64>, limit: i64) throws(Fault) {
+    const add = fn() { row.push(len(row)) }
+    add()
+    time.sleep(1)
+    once(add)
+    if (len(row) > limit) { throw Fault.Plain }
+    add()
+}
+
+fn try_all() {
+    var row: Array<i64> = []
+    for (k in 0..3) {
+        try { fail_late(ref row, 4) } catch (e) { print("late", k) }
+        print(row)
+    }
+}
+
+fn hold(real: ref f64, row: ref Array<i64>) {
+    const add = fn() {
+        real += 1.0
+        row.push(7)
+    }
+    add()
+    time.sleep(60000)
+    add()
+}
+
+fn leaves() {
+    var real = 0.25
+    var row = [1]
+    defer { print("leaving", real, row) }
+    hold(ref real, ref row)
+    print("never")
+}
+
+fn waits() {
+    var real = 0.5
+    var row = [5]
+    print(wait_twice(ref real, ref row), real, row)
+}
+
+waits()
+try_all()
+var waiting = go leaves()
+time.sleep(20)
+waiting.cancel()
+time.sleep(20)

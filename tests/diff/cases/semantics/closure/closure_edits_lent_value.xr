@@ -1,0 +1,154 @@
+// A closure edits a lent variable of any other type in place as well. What the
+// variable holds moves to the closure and back, so nothing else can see it.
+struct Point {
+    x: i64
+    name: string
+}
+
+enum Shade { Light, Dark }
+
+fn once(call: fn()) { call() }
+
+fn text(s: ref string) {
+    const add = fn() { s += "!" }
+    add()
+    s += "?"
+    once(add)
+}
+
+fn read_text(s: ref string) -> i64 {
+    const show = fn() { print("text", s) }
+    show()
+    once(show)
+    return len(s)
+}
+
+fn array(row: ref Array<i64>) {
+    const add = fn() {
+        row.push(len(row))
+        row[0] = row[0] + 1
+    }
+    add()
+    row.push(7)
+    once(add)
+}
+
+fn push_all(row: ref Array<string>, extra: string) {
+    const add = fn() { row.push(extra + "${len(row)}") }
+    for (k in 0..3) { add() }
+}
+
+fn scores(m: ref Map<string, i64>) {
+    const add = fn() { m["b"] = 2 }
+    add()
+    m["a"] = 10
+    once(add)
+}
+
+fn pair(p: ref (i64, string)) {
+    const turn = fn() {
+        const (n, s) = p
+        p = (n + 1, s + "x")
+    }
+    turn()
+    once(turn)
+}
+
+fn record(p: ref Point) {
+    const move_it = fn() {
+        p.x += 5
+        p.name += "'"
+    }
+    move_it()
+    p.x *= 2
+    once(move_it)
+}
+
+fn part(p: ref Point) {
+    const text_of = fn() { text(ref p.name) }
+    text_of()
+}
+
+fn shade(s: ref Shade) {
+    const turn = fn() { s = s == Shade.Light ? Shade.Dark : Shade.Light }
+    turn()
+}
+
+fn optional(n: ref i64?, s: ref string?) {
+    const fill = fn() {
+        n = n == null ? 1 : null
+        s = s == null ? "full" : null
+    }
+    fill()
+}
+
+fn next(f: ref fn(i64) -> i64) {
+    const set = fn() { f = fn(x: i64) -> i64 { return x * 10 } }
+    set()
+}
+
+fn generic<T>(place: ref T, value: T) {
+    const put = fn() { place = value }
+    put()
+}
+
+fn values() {
+    var s = "a"
+    text(ref s)
+    print(s, read_text(ref s))
+    var row = [1]
+    const kept = row
+    array(ref row)
+    print(row, kept)
+    var names = ["n"]
+    push_all(ref names, "e")
+    print(names)
+    var m = {"a": 1}
+    const before = m
+    scores(ref m)
+    print(m, before)
+    var p = (1, "p")
+    pair(ref p)
+    const (first, second) = p
+    print(first, second)
+}
+
+fn records() {
+    var p = Point{x: 1, name: "q"}
+    const kept = p
+    record(ref p)
+    part(ref p)
+    print(p.x, p.name, kept.x, kept.name)
+    text(ref p.name)
+    print(p.name)
+    var points = [p, kept]
+    record(ref points[1])
+    print(points[0].x, points[1].x, points[1].name)
+    var light = Shade.Light
+    shade(ref light)
+    print(light == Shade.Dark)
+}
+
+fn others() {
+    var n: i64? = null
+    var s: string? = "set"
+    optional(ref n, ref s)
+    print(n, s)
+    optional(ref n, ref s)
+    print(n, s)
+    var f = fn(x: i64) -> i64 { return x + 1 }
+    print("before", f(5))
+    next(ref f)
+    print("after", f(5))
+    var number = 1
+    var word = "w"
+    var list = [1]
+    generic(ref number, 2)
+    generic(ref word, "v")
+    generic(ref list, [4, 5])
+    print(number, word, list)
+}
+
+values()
+records()
+others()

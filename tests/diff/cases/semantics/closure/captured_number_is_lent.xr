@@ -1,0 +1,46 @@
+// A number that closures on the heap share can still be lent to a function.
+import time
+
+fn bump(n: ref i64) { n += 10 }
+
+fn total(n: ref i64, by: i64) -> i64 {
+    n += by
+    return n * 2
+}
+
+fn waits() {
+    var n = 0
+    const add = fn() { n += 1 }
+    add()
+    time.sleep(1)
+    add()
+    bump(ref n)
+    add()
+    print("waits", n, total(ref n, 2), n)
+}
+
+fn lent_by_closure() {
+    var n = 0
+    const add = fn() {
+        bump(ref n)
+        n += 1
+    }
+    add()
+    time.sleep(1)
+    add()
+    print("closure", n)
+}
+
+fn with_text(n: ref i64) {
+    const name = "a" + "b"
+    const add = fn() { n += len(name) }
+    add()
+    bump(ref n)
+    add()
+}
+
+waits()
+lent_by_closure()
+var count = 1
+with_text(ref count)
+print("text", count)

@@ -1,0 +1,1 @@
+captured_lent_object.xr:6:11: captured `ref` parameter of a class is not supported by LIR lowering yet

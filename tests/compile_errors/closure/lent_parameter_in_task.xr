@@ -1,0 +1,10 @@
+// A task cannot capture what a caller lent.
+fn start(n: ref i64) {
+    const add = fn() { n += 1 }
+    go add()
+}
+fn run() {
+    var total = 0
+    start(ref total)
+}
+run()

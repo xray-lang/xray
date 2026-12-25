@@ -64,7 +64,7 @@ static inline bool lir_definition_cell_captures(const XrLirModule *module,
     xr_lir_closure_target_view(module, function, &closure);
     for (uint32_t p = 0; p < view->parameter_count; ++p)
         if (xr_lir_cell_type_view(module, view->parameter_types[p], &cell) == XR_LIR_OK &&
-            (!closure.callable || p >= closure.capture_count)) return false;
+            (closure.callable ? p >= closure.capture_count : view->kind != XR_LIR_FUNCTION_DEFINITION)) return false;
     return true;
 }
 

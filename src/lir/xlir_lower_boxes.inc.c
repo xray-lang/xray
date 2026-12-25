@@ -12,6 +12,8 @@
  *   Every other captured variable is the only field of a hidden object. Both
  *   sides own that object, and a path that starts at the variable starts at the
  *   field, so what works on a field of a class works on the variable as well.
+ *   A program that lends a shared number to a function has its shared numbers
+ *   in such objects too.
  */
 
 /* How many Checked types there can be, the predeclared ones included. */

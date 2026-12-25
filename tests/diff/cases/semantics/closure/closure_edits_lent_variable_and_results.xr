@@ -1,0 +1,86 @@
+// What the function gives back or throws does not depend on the variables that
+// its closures share with the caller.
+import time
+enum Fault { Plain, Text { text: string } }
+class Node {
+    label: string
+    init(label: string) { this.label = label }
+}
+struct Pair {
+    a: i64
+    b: string
+}
+fn node(n: ref i64) -> Node {
+    const f = fn() { n += 1 }
+    f()
+    return Node("n${n}")
+}
+fn pair(n: ref f64) -> Pair {
+    const f = fn() { n += 1.0 }
+    f()
+    return Pair{a: 4, b: "b${n}"}
+}
+fn maker(n: ref i64) -> fn() -> i64 {
+    const f = fn() { n += 1 }
+    f()
+    const k = n
+    return fn() -> i64 { return k * 10 }
+}
+fn maybe(n: ref i64) -> string? {
+    const f = fn() { n += 1 }
+    f()
+    return n > 5 ? "big" : null
+}
+fn map(n: ref i64) -> Map<string, i64> {
+    const f = fn() { n += 1 }
+    f()
+    return {"n": n}
+}
+fn late(n: ref f64) -> string {
+    const f = fn() { n += 1.0 }
+    f()
+    time.sleep(1)
+    f()
+    return "late ${n}"
+}
+fn late_row(n: ref f64) -> Array<string> {
+    const f = fn() { n += 1.0 }
+    f()
+    time.sleep(1)
+    f()
+    return ["late", "${n}"]
+}
+fn thrown_row(n: ref f64, fail: bool) throws(Fault) -> Array<string> {
+    const f = fn() { n += 1.0 }
+    f()
+    if (fail) { throw Fault.Text { text: "bad${n}" } }
+    return ["row", "${n}"]
+}
+fn thrown_node(n: ref f64, fail: bool) throws(Fault) -> Node {
+    const f = fn() { n += 1.0 }
+    f()
+    if (fail) { throw Fault.Text { text: "worse${n}" } }
+    return Node("fine")
+}
+fn t() {
+    var n = 1
+    var m = 0.5
+    print(node(ref n).label, n)
+    const p = pair(ref m)
+    print(p.a, p.b)
+    print(maker(ref n)(), n)
+    print(maybe(ref n), maybe(ref n), maybe(ref n))
+    print(map(ref n))
+    print(late(ref m))
+    print(late_row(ref m))
+    for (k in 0..2) {
+        try { print(thrown_row(ref m, k == 1)) } catch (e) {
+            match (e) { Fault.Plain => print("plain"), Fault.Text { text } => print(text) }
+        }
+        try { print(thrown_node(ref m, k == 0).label) } catch (e) {
+            match (e) { Fault.Plain => print("plain"), Fault.Text { text } => print(text) }
+        }
+    }
+    print(m)
+}
+t()

@@ -695,11 +695,19 @@ static void c_binding_source(LirC *c, uint32_t value) {
     c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=%s}", home->first_owner,
         home->vacant ? "XRT_PLACE_NULLABLE" : "XRT_PLACE_NONNULL");
 }
+/* The binding that a write fills. It admits an empty owner when VALUE may be
+ * one, also in a place that a caller lent. */
 static void c_binding_target(LirC *c, uint32_t binding, uint32_t value) {
     const XrLirHomeBinding *home = &c->homes->bindings[binding];
-    if (c->homes->values[value].vacant && home->kind == XR_LIR_HOME_BINDING_LOCAL)
+    if (!c->homes->values[value].vacant) c_value(c, binding);
+    else if (home->kind == XR_LIR_HOME_BINDING_LOCAL)
         c_format(c, "(XrtPlace){.frame=xrl_frame, .slot=%zu, .nulls=XRT_PLACE_NULLABLE}", home->first_owner);
-    else c_value(c, binding);
+    else {
+        c_text(c, "(XrtPlace){.frame="); c_value(c, binding);
+        c_text(c, ".frame, .slot="); c_value(c, binding);
+        c_text(c, ".slot, .external="); c_value(c, binding);
+        c_text(c, ".external, .nulls=XRT_PLACE_NULLABLE}");
+    }
 }
 #include "xlir_c_state.inc.c"
 #include "xlir_c_array.inc.c"

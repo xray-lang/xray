@@ -1,0 +1,10 @@
+fn fill(seen: ref Set<i64>) {
+    const add = fn() { seen.add(7) }
+    add()
+}
+fn main() {
+    var seen = Set([1])
+    fill(ref seen)
+    print(len(seen))
+}
+main()

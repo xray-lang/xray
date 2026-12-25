@@ -744,8 +744,9 @@ set(lir_value_value-ref-owners "3 30 n4 44,4 4 3 1,2 gb gbk3k2k1. 5,2 1 2,2 1 a 
 set(lir_value_value-ref-cleanup "done 1,1 1,0 1 10 p,1 11 110 p1,2 2 1140 p12,1144 p12.. 0 p,1 7 1 2 0")
 set(lir_value_value-ref-suspends "2")
 set(lir_value_value-ref-throws "2")
+set(lir_value_value-ref-captured "2")
 foreach(program IN ITEMS record-scalar-widths value-ref-parameters value-ref-owners value-ref-cleanup
-        value-ref-suspends value-ref-throws)
+        value-ref-suspends value-ref-throws value-ref-captured)
     string(REPLACE "-" "_" case "lir_${program}")
     add_test(NAME ${case} COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
         --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
@@ -756,15 +757,6 @@ foreach(program IN ITEMS record-scalar-widths value-ref-parameters value-ref-own
         --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/${program}" ${lir_c_native_options})
     set_tests_properties(${case} PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 120)
 endforeach()
-set(program value-ref-capture-reject)
-add_test(NAME lir_value_ref_capture_reject COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
-    --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
-    --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
-    --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
-    --program tests/lir/programs/${program}.xr --refuse "owned captured binding requires its actual local Cell constructor" --command-timeout 30
-    --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/${program}" ${lir_c_native_options})
-set_tests_properties(lir_value_ref_capture_reject PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)
 add_test(NAME test_lir_cli_value_refs COMMAND ${XRAY_PYTHON}
     "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_cli_value_refs.py" $<TARGET_FILE:xray> "${PROJECT_SOURCE_DIR}")
 set_tests_properties(test_lir_cli_value_refs PROPERTIES LABELS "lir;cli;vm;native" TIMEOUT 120)

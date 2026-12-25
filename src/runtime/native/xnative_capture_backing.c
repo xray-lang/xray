@@ -293,10 +293,10 @@ XR_FUNCDEF XrtManagedStatus xrt_map_cell_write_exclusive(XrtMapCell *cell, const
 }
 static XrtManagedStatus map_cell_preflight(void *context, XrtPlaceAction action) {
     XrtMapCell *cell = context;
-    XRT_PROVEN(xrt_managed_domain_held((XrtManagedSlotLocation){.cell_domain=&cell->managed}) && cell->value &&
+    XRT_PROVEN(xrt_managed_domain_held((XrtManagedSlotLocation){.cell_domain=&cell->managed}) &&
         action != XRT_PLACE_MOVE_FROM &&
-        (action != XRT_PLACE_REPLACE || xr_signed_rc_read(&cell->managed.references) > 0),
-        "compiled Cell updates hold the guard and never move from or share the Cell");
+        (action == XRT_PLACE_REPLACE ? xr_signed_rc_read(&cell->managed.references) > 0 : cell->value != NULL),
+        "compiled Cell updates hold the guard and never read an empty, move from or share the Cell");
     (void)cell; (void)action;
     return XRT_MANAGED_OK;
 }

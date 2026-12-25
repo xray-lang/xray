@@ -9,11 +9,6 @@
     "entry": "tests/lir/programs/sum-no-carrier.xr",
     "origin": "entry"
   },
-  "lir_value_ref_capture_reject/value-ref-capture-reject": {
-    "diagnostic": ":5:9: owned captured binding requires its actual local Cell constructor is not supported by LIR lowering yet",
-    "entry": "tests/lir/programs/value-ref-capture-reject.xr",
-    "origin": "entry"
-  },
   "set_i64_source_products/captured": {
     "diagnostic": ":3:11: captured variable of this type is not supported by LIR lowering yet",
     "entry": "tests/fixtures/set_i64_physical/unsupported/captured.xr",

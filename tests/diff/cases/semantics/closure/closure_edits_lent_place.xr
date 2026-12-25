@@ -1,0 +1,100 @@
+// The lent variable may be a module variable, a field, an element or a part of
+// a struct. Each gets its own contents back.
+class Store {
+    count: i64
+    name: string
+    row: Array<i64>
+    real: f64
+    init() {
+        this.count = 1
+        this.name = "n"
+        this.row = [1]
+        this.real = 0.5
+    }
+}
+
+struct Pair {
+    a: i64
+    b: string
+    row: Array<i64>
+}
+
+fn step(n: ref i64) {
+    const f = fn() { n += 1 }
+    f()
+    f()
+}
+
+fn mark(n: ref string) {
+    const f = fn() { n += "+" }
+    f()
+    f()
+}
+
+fn grow(n: ref Array<i64>) {
+    const f = fn() { n.push(len(n)) }
+    f()
+    f()
+}
+
+fn double(n: ref f64) {
+    const f = fn() { n *= 2.0 }
+    f()
+    f()
+}
+
+fn note(n: ref Map<string, i64>) {
+    const f = fn() { n["k${len(n)}"] = len(n) }
+    f()
+    f()
+}
+
+fn edit(n: ref Pair) {
+    const f = fn() {
+        n.a += 1
+        n.b += "p"
+        n.row.push(n.a)
+    }
+    f()
+    f()
+}
+
+fn fields() {
+    const store = Store()
+    step(ref store.count)
+    mark(ref store.name)
+    grow(ref store.row)
+    double(ref store.real)
+    print(store.count, store.name, store.row, store.real)
+}
+
+fn parts() {
+    var pair = Pair{a: 1, b: "x", row: [0]}
+    step(ref pair.a)
+    mark(ref pair.b)
+    grow(ref pair.row)
+    print(pair.a, pair.b, pair.row)
+    var numbers = [1, 2]
+    step(ref numbers[1])
+    print(numbers)
+    var names = ["a", "b"]
+    mark(ref names[0])
+    print(names)
+}
+
+var count = 1
+var name = "g"
+var row = [9]
+var real = 1.5
+var notes: Map<string, i64> = {}
+var pair = Pair{a: 1, b: "x", row: [0]}
+step(ref count)
+mark(ref name)
+grow(ref row)
+double(ref real)
+note(ref notes)
+edit(ref pair)
+print(count, name, row, real)
+print(notes, pair.a, pair.b, pair.row)
+fields()
+parts()

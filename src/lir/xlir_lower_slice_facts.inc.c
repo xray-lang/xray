@@ -178,10 +178,12 @@ static bool lower_slice_effects_receive(Lower *c, XirModuleEffectExportView sour
                 good = lower_unsupported(c,"Slice result origin is unavailable");
         }
         rows[target] = row;
-        /* Both entries lower the same Checked body with the same physical
-         * parameter order. Adopting an argument changes its owner only. */
-        if (c->consuming && c->consuming[n].id) {
-            row.function = c->consuming[n].id;
+        /* All forms of a function have the same Checked body and the same
+         * physical parameter order. Adopting an argument changes its owner only. */
+        const uint32_t others[] = {c->consuming ? c->consuming[n].id : 0, c->bodies[n].id};
+        for (size_t o = 0; o < sizeof(others) / sizeof(*others); ++o) {
+            if (!others[o]) continue;
+            row.function = others[o];
             rows[row.function] = row;
         }
     }
