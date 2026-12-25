@@ -1,11 +1,15 @@
 import { Plan, Options } from parallel
 
-var plan = Plan<i64>(Options(2), (lane) => lane + 10)
+fn example() {
+    var plan = try! Plan<i64>(Options(2), (lane) => lane + 10)
 
-var mapped = plan.map(0..4, (state, i) => state + i)
+    var mapped = try! plan.map(0..4, (state, i) => state + i)
 
-var out: Array<i64> = []
-plan.mapInto(0..4, ref out, (state, i) => state * 10 + i)
+    var out: Array<i64> = []
+    try! plan.mapInto(0..4, ref out, (state, i) => state * 10 + i)
 
-print(mapped[0])
-print(out[3])
+    // Either lane may take an item, so its state is 10 or 11.
+    print(mapped[0] == 10 || mapped[0] == 11)
+    print(out[3] == 103 || out[3] == 113)
+}
+example()

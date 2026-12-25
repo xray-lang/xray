@@ -66,13 +66,23 @@ fn leaves() throws(TaskFailures<A>) -> i64 {
     }
     return turns
 }
+// A member that is only stopped has no error, so the value goes out.
 fn replaced() throws(TaskFailures<A>) -> i64 {
     for (n in 1..6) {
         scope(isolated) {
-            go fails(n)
+            go fails(n * 2 + 1)
             if (n == 2) { return 7 }
         }
         print("turn", n)
+    }
+    return 0
+}
+// An error that a member had before goes out instead of the value.
+fn failed_first() throws(TaskFailures<A>) -> i64 {
+    scope(isolated) {
+        var t = go fails(2)
+        _ = t.awaitResult()
+        return 7
     }
     return 0
 }
@@ -117,6 +127,7 @@ fn run() {
     try { seen() } catch (e) { show(e) }
     try { print(leaves()) } catch (e) { show(e) }
     try { print(replaced()) } catch (e) { show(e) }
+    try { print(failed_first()) } catch (e) { show(e) }
     try { nested() } catch (e) {
         for (f in e.errors) { print(f.name, f.position); show(f.error) }
     }
