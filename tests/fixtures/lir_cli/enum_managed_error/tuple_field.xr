@@ -1,0 +1,11 @@
+// The rows of an Array in an error can be tuples.
+struct Spot {
+    line: i64
+    name: string
+}
+enum Fault { Pair { at: (i64, string), one: (bool,), spots: Array<(Spot, i64?)>, gaps: Array<string?> } }
+fn f(n: i64) throws(Fault) -> i64 {
+    const spot = Spot{ line: n, name: "s" }
+    throw Fault.Pair { at: (n, "p"), one: (true,), spots: [(spot, 8), (spot, null)], gaps: ["g", null] }
+}
+print(try! f(1))

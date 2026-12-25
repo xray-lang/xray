@@ -46,7 +46,10 @@
  *           it. Its layout and the field names of a struct or class are in
  *           the value image, so only the other names are here:
  *             scalar, String   nothing
- *             Array            its element's value
+ *             Array, Set       its element's value
+ *             Map              its key's value, then its value's
+ *             nullable         what it is without null, at the same depth
+ *             tuple            each field's value
  *             struct, class    name, field count, each field's value
  *             enum             record kind, name, variant count, then per
  *                              variant: name, field count, and per field a

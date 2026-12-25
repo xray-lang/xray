@@ -1,0 +1,23 @@
+// Containers show down to the third level, and up to 32 of their rows.
+struct Spot {
+    line: i64
+    name: string
+}
+enum Fault {
+    Deep {
+        grid: Array<Array<i64>>, tables: Array<Map<string, i64>>, spots: Map<string, Array<Spot>>,
+        all: Map<string, Map<string, Map<string, Map<string, i64>>>>, numbers: Set<i64>, none: Map<string, Spot>,
+        bare: Set<i64>, last: i64,
+    },
+}
+fn f(n: i64) throws(Fault) -> i64 {
+    if (n == 0) { return n }
+    var numbers: Set<i64> = Set<i64>()
+    for (i in 0..34) { numbers.add(i) }
+    throw Fault.Deep {
+        grid: [[1], [], [2, n]], tables: [{"a": 1}, {}], spots: {"k": [Spot{ line: 4, name: "s" }]},
+        all: {"a": {"b": {"c": {"d": 1}}}}, numbers: numbers, none: {}, bare: Set<i64>(), last: 6,
+    }
+}
+print(try! f(0))
+print(try! f(3))
