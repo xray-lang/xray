@@ -590,7 +590,7 @@ def _host_pair(left: dict, right: dict) -> bool:
             and len({(proof["start_ns"], proof["pid"]) for proof in runs}) == 4)
 
 
-def _reviewed_failure(row: dict, review: dict) -> bool:
+def fails_as_reviewed(row: dict, review: dict) -> bool:
     """A stated exit stands in for an oracle only if both engines fail alike with it."""
     return _verdict(row) in {"nonzero", "equal"} and row["vm"]["exit_code"] == review["exit"]
 
@@ -612,6 +612,53 @@ def _compare_reviewed(key: str, old: dict, new: dict, has_exit: bool) -> list[st
         if status not in {"passed", previous.get(name)}:
             errors.append(f"{key}::{name}: {previous.get(name)} -> {status}")
     return errors
+
+
+def _compare_added(key: str, new: dict, has_exit: bool) -> list[str]:
+    errors = []
+    if not has_exit and _verdict(new) not in {"equal", "rejected", "unnumbered_rejection"}:
+        errors.append(f"{key}: new program lacks backend agreement")
+    if "test" in new and new["test"]["status"] != "pass":
+        file = new["test"].get("file")
+        if new["has_tests"] or not file or file.get("error") or file["cases"]:
+            errors.append(f"{key}: new test file failed")
+    return errors
+
+
+def _judge(key: str, old: dict | None, new: dict, review: dict) -> list[str]:
+    """Judge an added program or a reviewed change on its own."""
+    errors = []
+    if "exit" in review and not fails_as_reviewed(new, review):
+        errors.append(f"{key}: backends do not share the reviewed exit status {review['exit']}")
+    if old is None:
+        return errors + _compare_added(key, new, "exit" in review)
+    return errors + _compare_reviewed(key, old, new, "exit" in review)
+
+
+def _changed(baseline: list[dict], candidate: list[dict]) -> list[tuple[str, dict | None, dict]]:
+    before = {row["id"]: row for row in baseline}
+    return [(new["id"], before.get(new["id"]), new) for new in candidate
+            if "probe_root" not in new and new["id"] not in refusals.RULES
+            and (new["id"] not in before or _input(before[new["id"]]) != _input(new))]
+
+
+def reviewed_errors(baseline: list[dict], candidate: list[dict], records: dict[str, dict]) -> list[str]:
+    """Judge every changed program as if its input were reviewed."""
+    return [error for key, old, new in _changed(baseline, candidate)
+            for error in _judge(key, old, new, records.get(key, {}))]
+
+
+def failing_exits(baseline: list[dict], candidate: list[dict], records: dict[str, dict]) -> dict[str, dict]:
+    """Propose a review for each changed program that fails alike on both backends and has to state its exit."""
+    proposals = {}
+    for key, old, new in _changed(baseline, candidate):
+        if _verdict(new) != "nonzero":
+            continue
+        review = {"exit": new["vm"]["exit_code"]}
+        entry = {"input": reviews.digest(_input(new))} | review
+        if _judge(key, old, new, {}) != _judge(key, old, new, review) and records.get(key) != entry:
+            proposals[key] = entry
+    return proposals
 
 
 def compare(baseline_rows: list[dict], rows: list[dict], records: dict[str, dict] | None = None) -> list[str]:
@@ -638,15 +685,8 @@ def compare(baseline_rows: list[dict], rows: list[dict], records: dict[str, dict
     for key in sorted(current):
         new = current[key]
         review = accepted.get(key, {})
-        if "exit" in review and not _reviewed_failure(new, review):
-            errors.append(f"{key}: backends do not share the reviewed exit status {review['exit']}")
         if key not in before:
-            if "exit" not in review and _verdict(new) not in {"equal", "rejected", "unnumbered_rejection"}:
-                errors.append(f"{key}: new program lacks backend agreement")
-            if "test" in new and new["test"]["status"] != "pass":
-                file = new["test"].get("file")
-                if new["has_tests"] or not file or file.get("error") or file["cases"]:
-                    errors.append(f"{key}: new test file failed")
+            errors.extend(_judge(key, None, new, review))
             continue
         old = before[key]
         if "probe_root" in old or "probe_root" in new:
@@ -661,7 +701,7 @@ def compare(baseline_rows: list[dict], rows: list[dict], records: dict[str, dict
         if "host_fixture" in old and not _host_pair(old, new):
             errors.append(f"{key}: expected four successful host fixture executions")
         if review:
-            errors.extend(_compare_reviewed(key, old, new, "exit" in review))
+            errors.extend(_judge(key, old, new, review))
             continue
         reviewed = key in schedules or key in verified
         moved = _moved(old, new, stated.get(key))
