@@ -1776,7 +1776,7 @@ class 实例和同步对象具有身份。复制其引用仍指向同一个对�
 
 #### 2.14.3 普通复制与存储共享
 
-拥有一个值的绑定不写任何词就可以给出逻辑副本（超过 128 字节的值除外，见下文）：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
+拥有一个值的绑定不写任何词就可以给出逻辑副本（超过 128 字节的值除外，见下文；声明为 `move` 的类型没有副本，见 §5.4.3）：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
 ```xray
@@ -4219,7 +4219,7 @@ struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
-StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
+StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
@@ -4325,6 +4325,57 @@ main()
 - 类型大小补齐到 `N` 的整数倍。数组元素间距等于补齐后的大小，因此每个元素都满足 `N` 对齐。
 - 该类型的每个存储位置都满足 `N` 对齐：struct 字段、模块变量、栈上值、堆上值以及数组元素。安全代码观察不到地址，`unsafe` 与 FFI 可以观察到，因此这条约束按可观察行为保证，不能只在声明处记录。
 - 没有 `align(N)` 时类型按字段的自然对齐布局。
+
+#### 5.4.3 不可复制的值：`move struct` 与 `move enum`
+
+`move struct` 与 `move enum` 声明的类型，每个值只有一份。它可以被读取、就地修改和借出，也可以用 `move` 整个交出，但没有任何写法能得到第二份；即使类型只含一个整数也是如此。连接、句柄、许可证这类代表唯一事物的值适合这样声明。
+
+<!-- xr-source:example decl-move-struct -->
+```xray @run
+move struct Connection {
+    host: string
+    sent: i64
+}
+
+class Pool {
+    private spare: Connection
+    init(first: move Connection) { this.spare = move first }
+    replace(next: move Connection) -> Connection {
+        return exchange(ref this.spare, move next)
+    }
+}
+
+fn send(connection: ref Connection) { connection.sent += 1 }
+fn close(connection: move Connection) -> string {
+    return "${connection.host}: ${connection.sent}"
+}
+
+fn main() {
+    var a = Connection{host: "a", sent: 0}
+    send(ref a)
+    const pool = Pool(move a)
+    const old = pool.replace(Connection{host: "b", sent: 0})
+    print(close(move old))
+
+    const maybe: Connection? = Connection{host: "c", sent: 7}
+    if (maybe != null) { print(maybe.sent) }
+}
+
+main()
+```
+```output
+a: 1
+7
+```
+<!-- /xr-source -->
+
+- **交出一律写 `move`。** 已有名字的值要放进新名字、字段、参数或另一个值时写 `move x`，原名字从此不能再用；不写是 `E0397`。`return x` 返回函数自己的变量时不必写。只是借来的值不能交出，报 `E0383`，此时把形参声明为 `move`，或用 `ref` 就地使用。
+- **要让位置继续有值，用 `exchange(ref place, next)`。** 它放入新值并交回旧值。字段、模块变量和仍要使用的变量都靠它取出。
+- **`copy x` 不成立**，报 `E0358`；要求 `Copyable` 的类型参数也不接受它（§9.2）。因此它不能作为 `Array`、`Set`、`Map` 的元素，不能作为通道消息、任务结果或错误，也不能进入 `...` 参数。
+- **含有它的类型同样不可复制。** `T?`、元组和泛型类型按成分判断，不必另写。`struct` 或 `enum` 的字段或载荷含有它时，声明自己也必须写 `move`，否则在该字段处报 `E0358`。class 可以直接持有：复制对象引用不会复制对象里的值。
+- **按模式取出。** `match (x)` 与解构只为各部分命名，值仍留在 `x` 里；写 `match (move x)` 才把它拆开，之后各部分可以分别交出。
+- **函数值。** 不逃逸的函数值可以使用它；会被保存或返回的函数值不能，报 `E0383`。需要长期使用时，把值放进 class，让函数值使用那个对象。
+- `move` 写在可见性之后、`packed` 之前。class 与接口不接受它。
 
 ### 5.5 `interface` 与 `implements`
 
@@ -4436,7 +4487,7 @@ xray 的 `enum` 是**安全 tagged aggregate**：每个值包含编译器分配�
 
 <!-- xr-source:grammar 006-5-declarations-grammar-06 -->
 ```ebnf
-EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
+EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
 EnumVariant    ::= Identifier
@@ -5863,14 +5914,14 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 
 `Atomic<T: AtomicValue>` 的类型使用、构造及共有方法在定义处要求 Value 证明；add/sub/fetchAdd/fetchSub 的方法 `where T: AtomicNumber`、toggle 的 `where T: AtomicBoolean` 只约束该方法。复用 `<T: C>`、`&` 与方法 where 现有语法，无新增 union 约束语法。未调用的无约束 `T` 定义同样拒绝，不等实例化、不从描述查询补证明；Checked 上特化后复验，普通实例在 Program 封存前完成。
 
-**可复制：`Copyable`**：`Copyable` 是内置谓词，不是用户可 implements 的接口。`T` 本身不承诺它的值可以有第二份：函数体可以移动、交出或丢弃一个 `T`；要留下第二份，须有 `T: Copyable`，并写 `copy`。是否需要只看声明，不看程序用什么类型实例化，所以只用 `i64` 调用时也一样报 `E0358`。具体类型都满足 `Copyable`；复制 class 值得到同一个对象的引用（§2.14.1）。
+**可复制：`Copyable`**：`Copyable` 是内置谓词，不是用户可 implements 的接口。`T` 本身不承诺它的值可以有第二份：函数体可以移动、交出或丢弃一个 `T`；要留下第二份，须有 `T: Copyable`，并写 `copy`。是否需要只看声明，不看程序用什么类型实例化，所以只用 `i64` 调用时也一样报 `E0358`。具体类型都满足 `Copyable`，只有声明为 `move struct`、`move enum` 的类型和含有它们的类型除外（§5.4.3）；复制 class 值得到同一个对象的引用（§2.14.1）。
 
 <!-- xr-source:example generics-copyable -->
 ```xray @run
 struct Slot<T> {
     value: T
     // 只移动，不需要约束
-    replace(next: move T) -> T { return exchange(ref this.value, move next) }
+    ref replace(next: move T) -> T { return exchange(ref this.value, move next) }
     // 这个方法要第二份，约束写在方法上
     peek() -> T where T: Copyable { return copy this.value }
 }
@@ -5888,8 +5939,14 @@ fn doubled<T>(xs: Array<T>) -> Array<T> {
 fn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }
 
 var slot = Slot<string>{value: "a"}
-print(slot.replace("b"), slot.peek())
+print(slot.replace("b"))
+print(slot.peek())
 print(doubled([1, 2]), twice(3))
+```
+```output
+a
+b
+[1, 1, 2, 2] (3, 3)
 ```
 <!-- /xr-source -->
 
@@ -9378,7 +9435,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0355` | `XR_ERR_ANALYZE_WRONG_ARG_COUNT` | 实参数量错误 |
 | `E0356` | `XR_ERR_ANALYZE_ARG_TYPE` | 实参类型错误 |
 | `E0357` | `XR_ERR_ANALYZE_GENERIC_COUNT` | 泛型实参数量错误 |
-| `E0358` | `XR_ERR_ANALYZE_GENERIC_CONSTRAINT` | 泛型约束不满足 |
+| `E0358` | `XR_ERR_ANALYZE_GENERIC_CONSTRAINT` | 约束不满足；包括要求 `Copyable` 的地方得到了不可复制的值，以及 struct 或 enum 含有不可复制的部分却没有声明为 `move`（§5.4.3） |
 | `E0359` | `XR_ERR_ANALYZE_SUPER_FIRST` | `super(...)` 不是首个构造动作 |
 | `E0360` | `XR_ERR_ANALYZE_SUPER_THIS` | `super(...)` 前访问 `this` |
 | `E0361` | `XR_ERR_ANALYZE_SUPER_REQUIRED` | 派生构造函数缺少 `super(...)` |
@@ -9403,7 +9460,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | 访问或设置类型上不存在的字段 / 成员 |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | 聚合字面量缺少必填字段 |
 | `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | 借用冲突，包括 owner 失效、同次调用的 `ref` 路径重叠、被调方访问借出的模块绑定及引用迭代期间经其他路径访问容器；路径重叠与引用迭代的实现资格见 §17 |
-| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | 借用逃逸出 owner 作用域，或借来的容器未写 `copy` 就被保存或交出（新名字、返回、字段、容器、`move` 参数、逃逸闭包捕获、跨执行边界） |
+| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | 借用逃逸出 owner 作用域，或借来的容器未写 `copy` 就被保存或交出、借来的不可复制的值被交出（新名字、返回、字段、容器、`move` 参数、逃逸闭包捕获、跨执行边界） |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | 借用来源不是稳定且唯一可推断的 owner（临时 owner、多来源返回、借自局部值） |
 | `E0385` | `XR_ERR_ANALYZE_GENERATOR_SUSPEND` | 旧分析器的生成器调度禁令；当前 Checked 生成器按 §3.16.2 的独立 frame/消费者等待规则及 §17.39 的实际准入边界检查 |
 | `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | 旧分析器的生成器 defer 禁令；当前 Checked 生成器已由 §3.16.3 的登记清理和关闭规则替代，不使用此禁令 |
@@ -9417,7 +9474,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | weak 字段类型或执行域约束违规 |
 | `E0395` | `XR_ERR_ANALYZE_DEFER_CONTROL` | defer 体以 `return` 退出所在函数，或以 `break` / `continue` 跳出 cleanup 边界 |
 | `E0396` | `XR_ERR_ANALYZE_BINDING_STATE` | 读取已移动或可能已移动的绑定 |
-| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | move 的能力或约束不满足；或已有的容器、类型参数的值留在原处又要放进另一处，没有写 `move` 或 `copy` |
+| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | move 的能力或约束不满足；或已有的容器、类型参数的值留在原处又要放进另一处，没有写 `move` 或 `copy`；不可复制的值只能写 `move`，或用 `exchange` 换出 |
 | `E0398` | `XR_ERR_ANALYZE_FUNCTION_ESCAPE` | 不逃逸函数参数或捕获它的闭包跨调用保存、返回或转交 |
 | `E0399` | `XR_ERR_ANALYZE_UNION_TYPE_PARAMETER` | union 成员含类型参数；泛型代码改用具名 enum（见 §2.6）|
 
@@ -9817,7 +9874,7 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
-StructDecl ::= AttrList? Visibility? 'packed'? 'struct' Identifier TypeParams?
+StructDecl ::= AttrList? Visibility? 'move'? 'packed'? 'struct' Identifier TypeParams?
                ('align' '(' IntegerLiteral ')')?
                ('implements' NamedType (',' NamedType)*)?
                '{' StructMember* '}'
@@ -9826,7 +9883,7 @@ InterfaceDecl ::= Visibility? 'interface' Identifier TypeParams?
                   ('extends' NamedType (',' NamedType)*)?
                   '{' InterfaceMember* '}'
 InterfaceMember ::= ('nosuspend' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? WhereClause?
-EnumDecl       ::= AttrList? Visibility? 'enum' Identifier TypeParams?
+EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
                    ('implements' NamedType (',' NamedType)*)?
                    '{' EnumVariant (',' EnumVariant)* ','? EnumMethod* '}'
 EnumVariant    ::= Identifier

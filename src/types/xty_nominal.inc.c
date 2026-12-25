@@ -142,11 +142,11 @@ static bool nominal_flags_valid(uint32_t kind, uint32_t flags) {
             (!(flags & XR_XIR_NOMINAL_JSON_DECODABLE) || flags & XR_XIR_NOMINAL_DERIVE_JSON);
     if (kind == XR_XIR_NOMINAL_STRUCT) {
         uint32_t declared = xr_xir_nominal_alignment(flags);
-        uint32_t rest = flags & ~(XR_XIR_NOMINAL_ALIGN_MASK | XR_XIR_NOMINAL_DERIVE_JSON);
+        uint32_t rest = flags & ~(XR_XIR_NOMINAL_ALIGN_MASK | XR_XIR_NOMINAL_DERIVE_JSON | XR_XIR_NOMINAL_MOVE_ONLY);
         return (rest == XR_XIR_NOMINAL_MODULE_LITERAL || rest == 0) &&
             declared <= XR_ALIGNMENT_LIMIT;
     }
-    return flags == 0;
+    return !(flags & ~XR_XIR_NOMINAL_MOVE_ONLY);
 }
 static XrXirStatus nominal_field_begin(uint32_t kind, const XrXirNominalVariant *variants,
     uint32_t count, uint32_t field, uint32_t *begin) {

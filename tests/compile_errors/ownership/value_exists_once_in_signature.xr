@@ -1,0 +1,3 @@
+// The parameter that takes any number of values is an array of them.
+move struct Handle { id: i64 }
+fn all(...handles: Handle) {}

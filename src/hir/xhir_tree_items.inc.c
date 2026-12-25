@@ -134,10 +134,12 @@ static XrHirDefId declare_item(HirBuilder *b, const AstNode *syntax, XrHirDefId 
     uint32_t flags = syntax->is_exported ? XR_HIR_DEF_EXPORTED : 0;
     const ClassDeclNode *decl = &syntax->as.class_decl;
     if (kind == XR_HIR_DEF_CLASS || kind == XR_HIR_DEF_STRUCT || kind == XR_HIR_DEF_UNION) {
-        flags |= (decl->explicit_final ? XR_HIR_DEF_FINAL : 0u) | (decl->is_packed ? XR_HIR_DEF_PACKED : 0u);
+        flags |= (decl->explicit_final ? XR_HIR_DEF_FINAL : 0u) | (decl->is_packed ? XR_HIR_DEF_PACKED : 0u) |
+            (kind == XR_HIR_DEF_STRUCT && decl->is_move_only ? XR_HIR_DEF_MOVE_ONLY : 0u);
         declare_fields(b, definition, decl);
         declare_methods(b, definition, decl->methods, decl->method_count);
     } else if (kind == XR_HIR_DEF_ENUM) {
+        flags |= syntax->as.enum_decl.is_move_only ? XR_HIR_DEF_MOVE_ONLY : 0u;
         declare_variants(b, definition, &syntax->as.enum_decl);
         declare_methods(b, definition, syntax->as.enum_decl.methods, syntax->as.enum_decl.method_count);
     } else if (kind == XR_HIR_DEF_INTERFACE) {

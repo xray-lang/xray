@@ -1,0 +1,27 @@
+// A function value that is kept has its own copy of what it uses. A value that
+// exists once, or that nothing says can be copied, has none to give.
+move struct Handle { id: i64 }
+class Button {
+    pressed: fn() -> i64 = fn() -> i64 { return 0 }
+}
+fn returned() -> fn() -> i64 {
+    const handle = Handle{id: 1}
+    return fn() -> i64 { return handle.id }
+}
+fn stored(button: Button) {
+    var handle = Handle{id: 2}
+    button.pressed = fn() -> i64 {
+        handle.id += 1
+        return handle.id
+    }
+}
+fn listed() -> Array<fn() -> i64> {
+    const handle: Handle? = Handle{id: 3}
+    return [fn() -> i64 { return handle!.id }]
+}
+fn generic<T>(value: move T, show: escaping fn(T) -> string) -> fn() -> string {
+    return fn() -> string { return show(value) }
+}
+fn copyable<T: Copyable>(value: move T, show: escaping fn(T) -> string) -> fn() -> string {
+    return fn() -> string { return show(value) }
+}

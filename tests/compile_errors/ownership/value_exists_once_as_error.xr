@@ -1,0 +1,3 @@
+// Whoever waits for a task sees its error, so an error can be copied.
+move enum Failure { Broken, Refused }
+fn fails() throws(Failure) {}

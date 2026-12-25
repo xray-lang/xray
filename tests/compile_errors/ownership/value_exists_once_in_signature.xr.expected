@@ -1,0 +1,2 @@
+--> 3:20 E0358
+`Array<Handle>` needs Copyable elements: `Handle` is declared `move`, so it cannot be copied
