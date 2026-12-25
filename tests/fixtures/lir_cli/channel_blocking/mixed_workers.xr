@@ -1,5 +1,5 @@
 fn writer(output: Sender<i64>, value: i64) -> i64 {
-    output.send(value)
+    _ = output.send(value)
     return value
 }
 fn reader(bias: i64, input: Receiver<i64>) -> i64 {

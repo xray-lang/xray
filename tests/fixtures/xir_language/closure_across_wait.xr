@@ -58,7 +58,7 @@ fn stopped(next: Sender<i64>) -> i64 {
     var v = 0
     const add = (w: i64) => { v += w }
     add(2)
-    next.send(0)
+    _ = next.send(0)
     time.sleep(60000)
     add(3)
     return v

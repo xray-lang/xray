@@ -1,0 +1,50 @@
+// The task was cancelled first. An error that a member then ends with is not
+// the reason the scope ends, so no handler sees it.
+import time
+
+enum Broken { Now }
+
+// A member that a cancellation finds at work ends with an error of its own.
+fn stubborn(started: Sender<i64>, stop: Receiver<i64>) throws(Broken) {
+    _ = started.trySend(1)
+    var seen = false
+    while (!seen) { seen = stopRequested(stop) }
+    print("member fails")
+    throw Broken.Now
+}
+
+fn stopRequested(stop: Receiver<i64>) -> bool {
+    return match (stop.tryRecv()) { Recv.Value { value: _ } => true, _ => false }
+}
+
+fn owner(started: Sender<i64>, stop: Receiver<i64>, tell: Sender<i64>) {
+    try {
+        scope {
+            go stubborn(started, stop)
+            go cleaning(tell)
+        }
+        print("not reached")
+    } catch (e) {
+        print("not caught", e)
+    }
+    print("not reached either")
+}
+
+fn cleaning(tell: Sender<i64>) {
+    defer { _ = tell.trySend(3) }
+    time.sleep(5000)
+}
+
+fn example() {
+    const (ready, started) = Channel<i64>(1)
+    const (tell, stop) = Channel<i64>(1)
+    var job = go owner(ready, stop, tell)
+    _ = started.recv()
+    time.sleep(10)
+    job.cancel()
+    match (job.awaitResult()) {
+        TaskResult.Cancelled => { print("cancelled") },
+        _ => { print("finished") },
+    }
+}
+example()

@@ -5,11 +5,11 @@ const FOREVER: i64 = 9223372036854775807
 
 fn send(tx: Sender<i64>, text: Sender<string>) {
     time.sleep(2)
-    tx.send(41)
+    _ = tx.send(41)
     time.sleep(2)
-    text.send("hello")
+    _ = text.send("hello")
     time.sleep(2)
-    tx.send(42)
+    _ = tx.send(42)
 }
 
 fn example() {

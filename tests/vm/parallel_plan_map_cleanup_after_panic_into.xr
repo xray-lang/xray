@@ -1,13 +1,16 @@
 import parallel
 
-var plan = try! parallel.Plan<i64>(parallel.Options(2), lane => lane)
-var out: Array<i64> = []
-print("dispatch")
-try! plan.mapInto(0..20000, ref out, (state, i) => {
-    if (i == 10000) {
-        var zero = i - 10000
-        return 10 / zero
-    }
-    return state + i
-})
-print("mapinto-miss")
+fn into() {
+    var plan = try! parallel.Plan<i64>(parallel.Options(2), lane => lane)
+    var out: Array<i64> = []
+    print("dispatch")
+    try! plan.mapInto(0..20000, ref out, (state, i) => {
+        if (i == 10000) {
+            var zero = i - 10000
+            return 10 / zero
+        }
+        return state + i
+    })
+    print("mapinto-miss")
+}
+into()

@@ -1,0 +1,2 @@
+--> 7:5
+a nosuspend function must not suspend: the closure at line 6 -> `forEach`, which may suspend

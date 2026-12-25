@@ -86,6 +86,21 @@ static uint32_t sendable_child_count(const XrXirConstraintEnvironment *environme
     const XrXirNominalTable *table = environment->types->nominals;
     return table->declarations ? table->declarations[node->nominal.declaration].field_count : 0;
 }
+/* A field of the type that the declaration names as an error can hold any of
+ * several errors, as the error of a Task can. Without the declaration, the
+ * union itself tells: nothing else takes one. */
+static bool sendable_error_field(const XrXirConstraintEnvironment *environment, const XrXirTypeNode *node, uint32_t at) {
+    const XrXirNominalTable *table = environment->types->nominals;
+    if (!table->declarations) {
+        const XrXirTypeNode *held = at < node->nominal.field_count ?
+            xr_xir_type_node(environment->types, node->nominal.fields[at]) : NULL;
+        return held && held->kind == XR_XIR_TYPE_UNION;
+    }
+    if (at >= table->declarations[node->nominal.declaration].field_count) return false;
+    const XrXirNominalDeclaration *d = &table->declarations[node->nominal.declaration];
+    uint32_t parameter = (uint32_t)d->fields[at].type - XR_XIR_TYPE_PARAMETER_BASE;
+    return parameter < d->parameter_count && (d->constraints[parameter].markers & XR_XIR_CONSTRAINT_ERROR);
+}
 static XrXirType sendable_child(const XrXirConstraintEnvironment *environment,
     const XrXirTypeNode *node, uint32_t at) {
     if (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_UNION || node->kind == XR_XIR_TYPE_DATA_UNION) return node->parameters[at].type;
@@ -181,8 +196,8 @@ static XrXirStatus constraint_sendable_graph(const XrXirConstraintEnvironment *e
         }
         XrXirTaskResultType outcome={0};
         bool error_child=node->kind==XR_XIR_TYPE_UNION ||
-            (node->kind==XR_XIR_TYPE_NOMINAL && frame->next==1 &&
-                sendable_task_result(environment,node,&outcome));
+            (node->kind==XR_XIR_TYPE_NOMINAL && (sendable_task_result(environment,node,&outcome) ? frame->next==1 :
+                sendable_error_field(environment,node,frame->next)));
         XrXirType child = sendable_child(environment, node, frame->next++);
         /* Nominal projections can name later descriptors. All structural
          * edges retain their strict DAG order; value-only cycles reject. */

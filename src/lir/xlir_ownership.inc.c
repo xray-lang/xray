@@ -47,7 +47,7 @@ static bool lir_plan_constructed_value(const XrLirModule *m, XrLirType type) {
 static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPlan *plan, XrLirType type) {
     switch (type) {
         case XR_LIR_I64_CELL: case XR_LIR_ARRAY_CELL:
-        case XR_LIR_MAP_STRING_I64_CELL: case XR_LIR_MAP_JSON_CELL:
+        case XR_LIR_MAP_STRING_I64_CELL:
         case XR_LIR_SET_I64_CELL: return XR_LIR_OWNERSHIP_UNMODELED_CELL;
         case XR_LIR_STATE_REF: case XR_LIR_ARRAY_REF:
         case XR_LIR_MAP_STRING_I64_REF: case XR_LIR_SET_I64_REF: return XR_LIR_OWNERSHIP_UNMODELED_REFERENCE;
@@ -59,8 +59,7 @@ static uint32_t lir_plan_unmodeled(const XrLirModule *m, const XrLirOwnershipPla
             const XrLirTypeData *value = lir_plan_constructed_type(m, type);
             if (!value) return XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED;
             if (value->shape.kind == XR_LIR_TYPE_CALLABLE) return 0; /* A C function pointer owns nothing. */
-            if (value->shape.kind == XR_LIR_TYPE_CELL || value->shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING)
-                return XR_LIR_OWNERSHIP_UNMODELED_CELL;
+            if (value->shape.kind == XR_LIR_TYPE_CELL) return XR_LIR_OWNERSHIP_UNMODELED_CELL;
             if (value->shape.kind == XR_LIR_TYPE_VALUE_REF) return XR_LIR_OWNERSHIP_UNMODELED_REFERENCE;
             if (value->shape.kind == XR_LIR_TYPE_SLICE) return 0;
             return XR_LIR_OWNERSHIP_UNMODELED_CONSTRUCTED;
@@ -197,7 +196,7 @@ static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirModule *m, con
     XrLirOwnershipFact fact = {.function=function,.block=block,.instruction=instruction};
     switch (v->op) {
     case XR_LIR_CELL_NEW:
-        if (!lir_cfg_cell(m, v->type) && !xr_lir_value_ref_payload(m, v->type)) return true;
+        if (!lir_cfg_cell(v->type) && !xr_lir_value_ref_payload(m, v->type)) return true;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_NEW; fact.value=v->result; fact.target_value=v->operands[0]; break;
     case XR_LIR_VALUE_CELL_DROP:
     case XR_LIR_ARRAY_CELL_DROP: case XR_LIR_MAP_CELL_DROP: case XR_LIR_STRING_CELL_DROP: case XR_LIR_SET_CELL_DROP:
@@ -205,14 +204,14 @@ static bool lir_plan_binding(XrLirOwnershipPlan *plan, const XrLirModule *m, con
     case XR_LIR_ARRAY_BORROW: case XR_LIR_MAP_BORROW: case XR_LIR_SET_BORROW: case XR_LIR_VALUE_REF_STATE:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_BORROW; fact.value=v->result; fact.target_value=v->operands[0]; break;
     case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE:
-        if (!lir_cfg_cell(m, f->values[v->operands[0] - 1].type) &&
+        if (!lir_cfg_cell(f->values[v->operands[0] - 1].type) &&
             !xr_lir_value_ref_payload(m, f->values[v->operands[0] - 1].type)) return true;
         if (v->op==XR_LIR_CELL_TAKE) fact.transfer_mode=XR_LIR_OWNERSHIP_TRANSFER_MOVE;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_READ; fact.value=v->operands[0]; fact.target_value=v->result; break;
     case XR_LIR_ARRAY_REF_READ: case XR_LIR_MAP_REF_READ: case XR_LIR_SET_REF_READ:
         fact.kind=XR_LIR_OWNERSHIP_BINDING_READ; fact.value=v->operands[0]; fact.target_value=v->result; break;
     case XR_LIR_CELL_WRITE:
-        if (!lir_cfg_cell(m, f->values[v->operands[0] - 1].type) &&
+        if (!lir_cfg_cell(f->values[v->operands[0] - 1].type) &&
             !xr_lir_value_ref_payload(m, f->values[v->operands[0] - 1].type)) return true;
         fact.kind=XR_LIR_OWNERSHIP_BINDING_WRITE; fact.value=v->operands[0]; fact.target_value=v->operands[1]; break;
     case XR_LIR_ARRAY_REF_WRITE: case XR_LIR_MAP_REF_WRITE: case XR_LIR_SET_REF_WRITE:
@@ -384,12 +383,12 @@ static XrLirStatus lir_plan_collect(const XrLirModule *m, XrLirOwnershipPlan *pl
                         .type=receiver ? f->values[receiver - 1].type : XR_LIR_TYPE_INVALID,
                         .set_operation=v->op})) return XR_LIR_OUT_OF_MEMORY;
                 }
-                if (xr_lir_parallel_map_into(v->op)) {
+                if (v->op == XR_LIR_PARALLEL_FILL) {
                     uint32_t output = v->operands[v->operand_count - 1];
                     if (!lir_plan_add(plan,(XrLirOwnershipFact){.kind=XR_LIR_OWNERSHIP_ARRAY_OPERATION,
                         .function=function,.block=b + 1,.instruction=i + 1,.value=output,
                         .type=XR_LIR_ARRAY_REF,.array_element=f->values[output - 1].array_element,
-                        .array_operation=XR_LIR_ARRAY_OP_REPLACE_BATCH}))
+                        .array_operation=XR_LIR_ARRAY_OP_FILL}))
                         return XR_LIR_OUT_OF_MEMORY;
                 }
                 if (v->op == XR_LIR_CALL_INTRINSIC) {

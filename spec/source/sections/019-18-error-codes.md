@@ -193,10 +193,11 @@ order: 019
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | 写入失败 |
 | `E0604` | `XR_ERR_IO_PERMISSION_DENIED` | IO 权限不足 |
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine 死锁 |
-| `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel 已关闭 |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine 限额超出 |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | 阻塞调用线程上限耗尽 |
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | `go` 语句丢弃了 `E` 不是 `Never` 的任务，业务错误没有观察者 |
+| `E0706` | `XR_ERR_CORO_DROPPED_SEND` | 发送的结果没有被使用，没有送出的消息会无声消失 |
+| `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | `select` 的发送目标缺少 `closed` 分支 |
 
 ### 18.5 语法引导与内部错误
 
@@ -408,10 +409,11 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |
 | `E0604` | `XR_ERR_IO_PERMISSION_DENIED` | I/O permission denied |
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine deadlock |
-| `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel closed |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine limit exceeded |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | blocking call thread limit exhausted |
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | a `go` statement discarded a task whose `E` is not `Never`, so its business error has no observer |
+| `E0706` | `XR_ERR_CORO_DROPPED_SEND` | the result of a send is not used, so a message that was not sent would vanish silently |
+| `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | a send target of `select` has no `closed` arm |
 
 ### 18.5 Syntax Guidance and Internal Errors
 

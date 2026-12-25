@@ -166,7 +166,7 @@ var bounded = Task.timeout(task, 1000)
 
 已返回的聚合结果不由余任务的后续结局追溯改写；余任务的后续业务错误和取消仍按原有归属与各自通道处理，不能因聚合调用先返回而丢弃。任一任务 panic 都结束进程。这里规定返回与清理的时机，不补定下述 `Task.firstSuccess` 的混合结果仲裁，也不改变 `Task.timeout` 的规则。
 
-前三者接受同构的 `Array<Task<T, E>>`，不隐式擦除异构结果或错误类型。类型不同的任务用 scope 加逐个等待。`TaskFailures<E>` 只汇总业务失败任务的调试名称、位置以及错误值 E，不包含 `Cancelled`；scope 的位置是实际成员注册序号，库聚合函数的位置是输入位置。具体字段名不由上述语义记法定义。`Task.firstSuccess` 全部未成功时的混合选择仍须单独规定。
+前三者接受同构的 `Array<Task<T, E>>`，不隐式擦除异构结果或错误类型。类型不同的任务用 scope 加逐个等待。`TaskFailures<E>` 只汇总业务失败任务的调试名称、位置以及错误值 E，不包含 `Cancelled`；scope 的位置是实际成员注册序号，库聚合函数的位置是输入位置。类型声明见 §10.7。`Task.firstSuccess` 全部未成功时的混合选择仍须单独规定。
 
 ### 10.4 `Task<T, E>` 句柄
 
@@ -190,13 +190,15 @@ var outcome = t.awaitResult()
 
 跨 Task 发布和重复观察要求 T、E 可复制且 Sendable；仅把绑定设为只读不满足这个要求。任务保留其终态，每个观察者取得独立逻辑快照；值复制与身份引用各遵守其拥有规则，不能借用已退出的执行器帧。
 
-**取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep 和 IO。被取消的任务执行 `defer` 并展开，`catch` 不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
+**取消语义**：只在挂起点检查，包括 `await`、Channel、`select`、`Task.yieldNow()`、sleep、IO、`scope` 末尾对成员的等待（§10.7）和 `parallel` 的批次等待（§15.10）。被取消的任务执行 `defer` 并展开，`catch` 不能捕获，也不把这种取消写进任务函数的错误签名。用 `await` 或聚合函数等待它的一方按 §10.3 同样进入取消展开；`awaitResult()` 与 `poll()` 以 `TaskResult.Cancelled` 报告而不传播。取消展开到达逻辑根任务时程序结束：独立程序在 stderr 打印 `[Uncaught Cancellation]` 诊断并以退出码 1 退出（与 §8 的未捕获错误、panic 一致），嵌入宿主只结束本次执行。
 
 `Task.checkpoint()` 是供长计算使用的挂起点，不能在 `nosuspend` 函数中调用。有待处理的取消请求时，它从原请求位置开始取消展开，即使这次并未让出；否则，只有当前任务已连续运行较长时间才让出执行权，其余情况立即返回。让出的时机属于实现。
 
 同步调用不会被取消：`nosuspend` 函数总是返回，请求保留到调用者的下一个挂起点。执行 `defer` 及其调用的函数时屏蔽当前任务的取消请求，即使清理跨越挂起点也如此。
 
 `Task.isCancelled()` 返回当前任务是否已收到取消请求，或宿主是否已撤销本次执行。它不挂起、不送达取消，可以在 `nosuspend` 函数中调用；请求被 `defer` 屏蔽时照常返回 `true`。
+
+嵌入宿主可以撤销一次执行。撤销相当于向这次执行的每个任务发出取消请求，主流程和此后启动的任务也在内：任务在下一个取消点或正在进行的等待中开始取消展开，`defer` 照常屏蔽它，清理里的等待照常完成。主流程的取消展开结束后，本次执行以取消告终。`Thread` 的函数体没有取消点，照常运行到结束。
 
 循环后向跳转不是取消检查点。长循环可以通过 `Task.isCancelled()` 主动检查并收尾，或插入 `Task.checkpoint()` 提供调度与取消机会；`Task.yieldNow()` 每次都让出。运行时心跳或看门狗的观测不改变这些语言级检查点；取消请求也不保证能抢占不挂起的 native/FFI 调用。
 
@@ -225,29 +227,54 @@ const pair: (Sender<i64>, Receiver<i64>) = Channel(3)   // 元素类型由类型
 
 | 方法 | 签名 | 行为 |
 |--|--|--|
-| `send(v)` | `(T) -> ()` | 阻塞发送；满则等待消费者；发送端已显式关闭时 panic（`E0702`）；接收端全部消失时取消发送任务 |
+| `send(v)` | `(T) -> SendResult<T>` | 阻塞发送；满则等待消费者；送出返回 `Sent`，通道已关闭返回 `Closed`，其中带回消息 |
 | `recv()` | `() -> Recv<T>` | 阻塞接收；关闭且缓冲为空时返回 `Recv.Closed` |
 | `recvOr(default)` | `(T) -> T` | 阻塞接收；收到值时直接返回 `T`，关闭且缓冲为空时返回 `default`，不分配 `Recv<T>` 包装 |
-| `trySend(v)` | `(T) -> SendResult` | 非阻塞发送；返回 `Sent` / `Full` / `Closed` |
+| `trySend(v)` | `(T) -> TrySendResult<T>` | 非阻塞发送；返回 `Sent` / `Closed` / `Full`，后两者带回消息 |
 | `tryRecv()` | `() -> Recv<T>` | 非阻塞接收；空时返回 `Recv.Empty` |
-| `sendTimeout(v, ms)` | `(T, i64) -> SendResult` | 带超时发送；超时返回 `SendResult.Timeout` |
+| `sendTimeout(v, ms)` | `(T, i64) -> TrySendResult<T>` | 带超时发送；到期仍没有空位时返回 `TrySendResult.Full`，带回消息 |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | 带超时接收；超时返回 `Recv.Timeout` |
 | `close()` | `() -> ()` | 关闭本端；同一端的别名可见；幂等 |
 | `isClosed()` | `() -> bool` | 两端均支持；结果只作提示 |
 | `capacity` | `i64`（属性） | 两端均可读取容量 |
 
-**超时语义**：`ms` 是 `i64` 毫秒。零或负数表示已经到期，只尝试一次队列操作，因此可以直接传入剩余时间。时长没有上限，超出单调时钟范围的按它能表示的最长时长等待。`Task.timeout`、`select` 的 `after` 和 `time.sleep` 对时长采用同一规则；已经到期的 `after` 是一个就绪分支，与其他就绪分支一起随机选择（§10.6）。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `SendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
+**超时语义**：`ms` 是 `i64` 毫秒。零或负数表示已经到期，只尝试一次队列操作，因此可以直接传入剩余时间。时长没有上限，超出单调时钟范围的按它能表示的最长时长等待。`Task.timeout`、`select` 的 `after` 和 `time.sleep` 对时长采用同一规则；已经到期的 `after` 是一个就绪分支，与其他就绪分支一起随机选择（§10.6）。正毫秒从首次尝试记录单一单调截止时间，反复等待或重新登记不能延长期限；宿主必须提供有效时钟，读数失败、为零或倒退产生 `HostError`，不冒充超时。发送关闭返回 `TrySendResult.Closed`，接收关闭且排空返回 `Recv.Closed`。receiver、消息和毫秒表达式按源码顺序各求值一次，Unit 消息也保留求值副作用；等待期间复用原值。peer 完成与 timeout/cancel 的首个原子终态决定结果，已提交交付不可撤回。两方法保守视为可能挂起，零毫秒不改变这一静态效果。
 
 完整类型及操作族的当前实现资格见 §17。
 
-**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。`send(move x)` 交出 `x` 本身，不复制内容，此后 `x` 不可用；发送没有完成时（发送端已关闭、接收端全部消失或发送任务被取消），已交出的值随这次发送释放。`trySend`、`sendTimeout` 和 `select` 的发送分支不接受 `move`。
+**载荷所有权**：两端均要求 copyable、storable、Sendable 的 `T`。发送普通值保持逻辑副本，Array 后续修改相互隔离；class 和同步句柄保持其共享身份，不复制对象身份，也不以 `const` 代替 Sendable 证明。`send(move x)`、`trySend(move x)` 和 `sendTimeout(move x, ms)` 交出 `x` 本身，不复制内容，此后 `x` 不可用；没有送出的消息由返回值带回。发送任务在等待中被取消时，撤销这次登记，消息随之释放一次。`select` 的发送分支见 §10.6。
 
 函数参数、字段和返回类型写 `Sender<T>` 或 `Receiver<T>`。发送方法仅属于发送端，接收方法及迭代仅属于接收端。
+
+**发送的结果**：发送要么恰好交接一次，要么把消息还给调用者。`send` 返回 `enum SendResult<T> { Sent, Closed { value: T } }`；`trySend` 和 `sendTimeout` 返回 `enum TrySendResult<T> { Sent, Closed { value: T }, Full { value: T } }`，到期与没有空位都是 `Full`。发送端已关闭、接收端已关闭或全部释放时，返回的都是 `Closed`；通道关闭不引发 panic，不取消发送任务，也不抛业务错误。正在等待的发送遇到关闭时，同样以 `Closed` 带回消息。
+
+这个结果必须处理：检查它，返回它，或者用 `_ =` 写明丢弃（§4.1）。单独一句 `tx.send(v)` 报 `E0706`。
+
+<!-- xr-source:example channel-send-closed -->
+```xray @id=channel-send-closed @run
+fn deliver(tx: Sender<string>, text: string) -> string {
+    return match (tx.send(text)) {
+        SendResult.Sent => "sent",
+        SendResult.Closed { value } => "kept " + value,
+    }
+}
+
+const (tx, rx) = Channel<string>(1)
+print(deliver(tx, "first"))
+rx.close()
+print(deliver(tx, "second"))
+_ = tx.send("third")        // 明确丢弃：不关心是否送达
+```
+```output
+sent
+kept second
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
 ```xray @id=channel-param-type
 fn producer(tx: Sender<i64>) {
-    tx.send(42)
+    _ = tx.send(42)
 }
 ```
 <!-- /xr-source -->
@@ -256,12 +283,12 @@ fn producer(tx: Sender<i64>) {
 - **MPMC**（多生产者多消费者）。
 - 有缓冲 ch：满则发送方挂起，空则接收方挂起。
 - 无缓冲 ch：发送/接收必须同时握手（rendezvous）。
-- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。发送端已显式关闭后再调用 `send` 产生 `E0702` panic。接收端全部消失后，`send` 令发送任务进入不可捕获的取消展开，执行已登记的 `defer`。`trySend` 和 `sendTimeout` 遇到关闭返回 `SendResult.Closed`，不取消任务。
+- 任一端的最后一份副本释放时，等同关闭该端。发送方可用 `tx.close()` 提前宣告结束，消费方可用 `rx.close()` 宣告不再接收。任一端关闭后，三种发送都返回 `Closed` 并带回消息，发送任务继续执行；接收端关闭前已进入缓冲的消息随通道释放。
 - 所有发送端释放或关闭后，`recv` 返回剩余 buffered value 的 `Recv.Value { value: v }`，取完后返回 `Recv.Closed`；`recvOr(default)` 返回剩余 buffered value，取完后返回 `default`；`tryRecv` 在空且未关闭时返回 `Recv.Empty`。
 - `for (msg in rx)` 等价于阻塞接收直到 channel 关闭且 drained；循环变量类型为 `T`。接收端不支持 key-value 迭代。
 - 局部绑定持有引用直到作用域结束，已交出的引用除外（§16.8）。若 `go producer(tx)` 是 `tx` 的最后一次使用，调用者不再持有它；若调用者保留发送端并等待流结束，死锁诊断指出该持有者。模块级常量终身持有端点，退出时的死锁诊断提示需要显式 `close()`。
 
-单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵在 `send` 处取消并关闭迭代器。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
+单生产者、单消费者的按需值流使用生成器（§3.16）：消费者提前退出或丢弃迭代器会关闭生产者，已登记的 `defer` 恰好执行一次。生成器不另开任务，按消费速度推进。需要生产者并发预取时，`produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` 将迭代器移入内部泵任务。迭代器及 `T` 都须 Sendable，迭代器的业务错误类型须是 `Never`。迭代耗尽时自动关闭；所有接收端释放后，泵的发送得到 `Closed`，随即关闭迭代器并结束。泵的 panic 在消费者读到流末尾时重新抛出，计为已观察。创建者只持有接收端。`merge(receivers) -> Receiver<T>` 将多个接收端合流。多对多通信、actor 邮箱和请求应答可以直接使用两端通道。
 
 <!-- xr-source:example coro-produce-worker-pool -->
 ```xray @id=coro-produce-worker-pool @fragment
@@ -304,6 +331,7 @@ select {
     msg from rx2 => { print("got from rx2:", msg) }      // 接收分支
     100  to   tx1 => { print("sent 100 to tx1") }        // 发送分支
     closed rx1 => { print("rx1 closed") }
+    closed tx1 => { print("tx1 closed") }
     _ => { print("no channel ready") }                   // 默认分支（非阻塞）
 }
 ```
@@ -311,8 +339,10 @@ select {
 
 **语义**：
 - 接收分支 `name from rx => body` 要求 `Receiver<T>`，收到数据时将载荷绑定到 `name`。通道关闭且缓冲排空后，此分支不再就绪。
-- `closed rx => body` 要求 `Receiver<T>`，仅在通道已关闭且缓冲已排空时就绪，不绑定载荷。`closed` 在此为上下文标记，可在其他位置用作标识符。
-- 发送分支 `value to tx => body` 要求 `Sender<T>`。被选中时遵循 `send` 的就绪、关闭及取消语义（§10.5）。可复制的 Sendable 值保留逻辑副本，身份类型保持身份，`move` 保证不复制。
+- `closed rx => body` 在通道已关闭且缓冲已排空时就绪；`closed tx => body` 在这个发送端已不能再送出时就绪，即任一端已关闭或接收端全部释放。两者都不绑定载荷。`closed` 在此为上下文标记，可在其他位置用作标识符。
+- 发送分支 `value to tx => body` 要求 `Sender<T>`，只在消息能够送出时就绪；通道关闭后不再就绪。
+- 每个发送目标都要有 `closed tx => body` 分支，缺少时报 `E0707`；默认分支和 `after` 不能代替它。同一目标的多个发送分支共用一个 `closed` 分支。目标须写成变量或由变量开始的字段路径，使两个分支能指同一个端点；其他表达式先存入 `const`。
+- 可复制的 Sendable 值保留逻辑副本，身份类型保持身份。`move data to tx` 只在这个分支被选中时移走 `data`；其他分支里 `data` 仍可使用。
 - 默认分支 `_ => body` 在没有其他就绪操作时立即执行。省略默认分支时等待就绪操作；若所有分支永久不可能触发，则 panic。
 - 多个分支同时就绪时随机选择一个。
 
@@ -339,6 +369,46 @@ ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 
 主体正常结束时，先执行主体的 `defer`，再释放所有主体局部绑定，最后等待成员（包括 `defer` 内启动的成员）。因此在 scope 中持有最后一份发送端的 worker 池可以自动关闭并结束。此顺序只规定引用释放时机。主体发生业务错误或向外 return/break/continue 时，两种 scope 都取消并 drain 已接管成员。isolated 的子失败本身不取消兄弟。待履行的正常控制转移必须拥有其值并保活主体帧和有效借用；只有 drain 后没有更高优先级失败才履行。其余失败保留原始载荷用于次级诊断并按唯一拥有责任释放。isolated 主体错误直接传播时，子业务错误仅作次级诊断，不隐式包装主体错误。
 
+`TaskFailures<E>` 是内建类型，声明如下：
+
+<!-- xr-source:example coro-task-failures -->
+```xray @id=coro-task-failures @fragment
+export struct TaskFailure<E: Error> {
+    name: string
+    position: i64
+    error: E
+}
+export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
+```
+<!-- /xr-source -->
+
+每个业务失败的成员占一项，按 `position` 升序。`position` 从 0 起计 scope 接管的全部成员，成功和取消的成员也占号。`name` 是 `go(name: ...)` 给出的名称，没有时是函数名。它只有一个变体，`catch` 绑定的值可以直接用 `e.errors` 取列表，不必先写 `match`。
+
+<!-- xr-source:example coro-scope-isolated -->
+```xray @id=coro-scope-isolated @check
+enum Refused { Missing, Limit { most: i64 } }
+fn load(part: i64) throws(Refused) {
+    if (part == 1) { throw Refused.Missing }
+    if (part == 2) { throw Refused.Limit { most: 8 } }
+}
+fn loadAll() throws(TaskFailures<Refused>) {
+    scope(isolated) {
+        go load(0)
+        go(name: "second") load(1)
+        go load(2)
+    }
+}
+fn main() {
+    try { loadAll() } catch (e) {
+        for (failure in e.errors) {
+            print(failure.position, failure.name)   // 1 second，然后 2 load
+        }
+    }
+}
+main()
+```
+<!-- /xr-source -->
+
 <!-- xr-source:example coro-scope -->
 ```xray @id=coro-scope @check
 fn worker(n: i64) -> i64 { return n + 1 }
@@ -357,7 +427,11 @@ main()
 
 完整类型及操作族的当前实现资格见 §17。
 
-scope 自身引起的子任务取消不算失败，独立取消的成员也不被包装成业务错误或汇总项。父任务已在合法挂起检查点进入取消展开时，scope 取消并等待子任务，然后继续不可捕获的父取消；成员失败仅作次级诊断。单纯取消请求不直接改变帧、恢复位置或终态。默认 scope 因成员失败而取消其余成员后，主体若在等待其中某个成员时进入取消展开（§10.3），展开止于 scope 边界：scope 照常取消并 drain 其余成员，再按上表传播首个失败；这次取消不越过 scope 向外传播。scope 的隐式等待不引入取消展开。cleanup 逃逸 panic 始终遵守 §8.2.5 的终止规则。需要结果时保留句柄逐个等待或使用 §10.3 的库函数。scope 外的 `go` 是独立任务。
+scope 自身引起的子任务取消不算失败，独立取消的成员也不被包装成业务错误或汇总项。主体正常结束后对成员的等待是挂起点：开始等待时检查取消请求，等待期间也能被取消唤醒。父任务在这里或在主体内进入取消展开时，scope 取消并等待全部成员，然后继续不可捕获的父取消；此后出现的成员失败仅作次级诊断。单纯取消请求不直接改变帧、恢复位置或终态。
+
+默认 scope 以最先确定的退出原因为准。成员失败先被记录时，之后到达主体或等待处的取消展开止于 scope 边界，不论它来自被 scope 取消的兄弟成员、别的已取消任务（§10.3）还是对父任务的请求：scope 照常取消并 drain 其余成员，再按上表传播首个失败。对父任务的请求仍然有效，在 scope 之后的下一个挂起点生效。
+
+因错误、`return`、`break`、`continue` 或取消离开主体时的等待属于清理，屏蔽取消；`defer` 中的 scope 同样等到成员结束。cleanup 逃逸 panic 始终遵守 §8.2.5 的终止规则。需要结果时保留句柄逐个等待或使用 §10.3 的库函数。scope 外的 `go` 是独立任务。
 
 ### 10.8 `move` — 所有权转移
 
@@ -387,7 +461,7 @@ MoveExpr ::= 'move' Identifier
 
 Mutex 与 RwLock 的回调默认不逃逸。写回调的 `ref T` 指向锁内实际值，不能存储或逃逸。获得独占锁后，值遵循 §16.3.1 的独占降带或 COW 规则，在解锁前重新提升可达对象。读回调使用普通 READ 值合同。协程域回调允许挂起，等待者不阻塞 worker。取消通过清理释放锁，已经完成的修改保留，锁不引入 poisoning 状态。`sys.Os*` 锁的回调不能挂起，锁不持有数据，等待者占用所在的 OS 线程；锁在回调返回时释放，没有单独的加锁或解锁操作。具体入口的当前实现资格见 §17。
 
-持有 OS 锁的线程不能再等待别的线程，否则两个线程可能互相等待，都无法继续。`OsMutex`、`OsRwLock` 的回调（包括读回调）和 `OsOnce.call` 的回调都算持锁，在这些回调里启动的 `parallel` 调用，其循环体在每个线程上也算持锁。持锁时调用下列操作触发 panic（`E0445`），不论这一次是否真的需要等待：
+持有 OS 锁的线程不能再等待别的线程，否则两个线程可能互相等待，都无法继续。`OsMutex`、`OsRwLock` 的回调（包括读回调）和 `OsOnce.call` 的回调都算持锁。这些回调不能挂起，因此里面也不能调用 `parallel`（§15.10），编译时报错。持锁时调用下列操作触发 panic（`E0445`），不论这一次是否真的需要等待：
 
 - 取任何 OS 锁：`withLock`、`read`、`write`，包括已经持有的那一把
 - `OsOnce.call`，包括回调已经执行完的情况
@@ -559,7 +633,7 @@ KeyPath ::= Identifier ('.' Identifier)?
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
 const trace = ContextKey<i64>(7)
-fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn report(out: Sender<i64>) { _ = out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
     provide (trace: 10) {
@@ -780,7 +854,7 @@ Remaining tasks retain their original scope and executor ownership. The executor
 
 Later outcomes of the remaining tasks do not retroactively replace an aggregate result already returned. Their subsequent business errors and cancellation continue through their original owners and applicable channels; early aggregate return cannot discard them. A panic in any task terminates the process. This rule specifies return and cleanup timing. It does not settle the mixed-outcome arbitration for `Task.firstSuccess` described below or change `Task.timeout`.
 
-The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. This semantic notation does not define concrete field names. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
+The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. §10.7 declares the type. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
 
 ### 10.4 The `Task<T, E>` handle
 
@@ -804,13 +878,15 @@ var outcome = t.awaitResult()
 
 Task publication and repeated observation require copyable, Sendable T and E. The task retains its terminal outcome, and each observer receives an independent logical snapshot. Value copies and identity references follow their ownership rules without borrowing a retired executor frame.
 
-**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep and IO. A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
+**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep, IO, the wait for the members at the end of a `scope` (§10.7) and the wait for a `parallel` batch (§15.10). A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
 
 `Task.checkpoint()` is a suspension point for long computations and cannot be called in a `nosuspend` function. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
 
 A synchronous call is never cancelled: a `nosuspend` function always returns, and the request waits for the next suspension point of its caller. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
 
 `Task.isCancelled()` returns whether the current task was asked to cancel or its host withdrew the execution. It neither suspends nor delivers the cancellation, so a `nosuspend` function may call it, and it still returns `true` while a `defer` masks the request.
+
+An embedding host may withdraw an execution. That asks every task of the execution to cancel, the top-level code and the tasks started afterwards included: a task starts to unwind at its next cancellation point or in the wait it is in, a `defer` masks the request as usual, and a wait during cleanup completes as usual. Once the top-level code has unwound, the execution ends cancelled. The body of a `Thread` has no cancellation points and runs to its end.
 
 Loop backedges are not cancellation checkpoints. Long loops may check `Task.isCancelled()` and finish cooperatively, or call `Task.checkpoint()` to allow scheduling and cancellation; `Task.yieldNow()` yields every time. Runtime heartbeat or watchdog observations do not change these language-level checkpoints; a cancellation request does not guarantee preemption of a non-suspending native/FFI call.
 
@@ -839,29 +915,54 @@ Capacity defaults to zero. The element type must be known at construction: write
 
 | Method | Signature | Behaviour |
 |--|--|--|
-| `send(v)` | `(T) -> ()` | Blocking send; waits for a consumer when full; panics (`E0702`) after explicit sender closure; losing all receivers cancels the sending task |
+| `send(v)` | `(T) -> SendResult<T>` | Blocking send; waits for a consumer when full; returns `Sent` once handed over, or `Closed` with the message when the channel is closed |
 | `recv()` | `() -> Recv<T>` | Blocking receive; returns `Recv.Closed` when closed and drained |
 | `recvOr(default)` | `(T) -> T` | Blocking receive; returns the payload directly, or `default` when closed and drained, without allocating a `Recv<T>` wrapper |
-| `trySend(v)` | `(T) -> SendResult` | Non-blocking send; returns `Sent` / `Full` / `Closed` |
+| `trySend(v)` | `(T) -> TrySendResult<T>` | Non-blocking send; returns `Sent` / `Closed` / `Full`, the last two with the message |
 | `tryRecv()` | `() -> Recv<T>` | Non-blocking receive; returns `Recv.Empty` when empty |
-| `sendTimeout(v, ms)` | `(T, i64) -> SendResult` | Send with timeout; timeout returns `SendResult.Timeout` |
+| `sendTimeout(v, ms)` | `(T, i64) -> TrySendResult<T>` | Send with timeout; returns `TrySendResult.Full` with the message when no room appeared in time |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | Receive with timeout; timeout returns `Recv.Timeout` |
 | `close()` | `() -> ()` | Close this endpoint for all aliases; idempotent |
 | `isClosed()` | `() -> bool` | Available on both endpoints; advisory only |
 | `capacity` | `i64` (property) | Capacity, readable on either endpoint |
 
-**Timeout semantics**: `ms` is a number of milliseconds in an `i64`. Zero or a negative value is already due and performs one queue attempt, so the time left can be passed as it is. There is no upper limit; a duration beyond the range of the monotonic clock waits for the longest duration it can express. `Task.timeout`, the `after` arm of `select`, and `time.sleep` read a duration the same way; an `after` arm already due is a ready arm and takes part in the random choice among ready arms (§10.6). A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `SendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
+**Timeout semantics**: `ms` is a number of milliseconds in an `i64`. Zero or a negative value is already due and performs one queue attempt, so the time left can be passed as it is. There is no upper limit; a duration beyond the range of the monotonic clock waits for the longest duration it can express. `Task.timeout`, the `after` arm of `select`, and `time.sleep` read a duration the same way; an `after` arm already due is a ready arm and takes part in the random choice among ready arms (§10.6). A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `TrySendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
-**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence. `send(move x)` hands over `x` itself without copying its contents, and `x` is unavailable afterwards; when the send does not complete, because the sender is closed, every receiver is gone or the sending task is cancelled, the value handed over is released with that send. `trySend`, `sendTimeout` and a send arm of `select` do not accept `move`.
+**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence. `send(move x)`, `trySend(move x)` and `sendTimeout(move x, ms)` hand over `x` itself without copying its contents, and `x` is unavailable afterwards; a message that was not sent comes back in the result. When the sending task is cancelled while it waits, the send is withdrawn and the message is released once with it. For a send arm of `select`, see §10.6.
 
 Parameters, fields and return types use `Sender<T>` or `Receiver<T>`. Send methods belong to the sender. Receive methods and iteration belong to the receiver.
+
+**The result of a send**: a send either hands the message over exactly once or gives it back to the caller. `send` returns `enum SendResult<T> { Sent, Closed { value: T } }`; `trySend` and `sendTimeout` return `enum TrySendResult<T> { Sent, Closed { value: T }, Full { value: T } }`, where running out of time and having no room are both `Full`. A closed sender, a closed receiver and the release of every receiver all give `Closed`. A closed channel causes no panic, does not cancel the sending task and throws no business error. A send that is already waiting when the channel closes gets its message back in `Closed` as well.
+
+The result must be used: check it, return it, or discard it explicitly with `_ =` (§4.1). A bare `tx.send(v)` statement is rejected with `E0706`.
+
+<!-- xr-source:example channel-send-closed -->
+```xray @id=channel-send-closed @run
+fn deliver(tx: Sender<string>, text: string) -> string {
+    return match (tx.send(text)) {
+        SendResult.Sent => "sent",
+        SendResult.Closed { value } => "kept " + value,
+    }
+}
+
+const (tx, rx) = Channel<string>(1)
+print(deliver(tx, "first"))
+rx.close()
+print(deliver(tx, "second"))
+_ = tx.send("third")        // dropped on purpose: delivery does not matter
+```
+```output
+sent
+kept second
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
 ```xray @id=channel-param-type
 fn producer(tx: Sender<i64>) {
-    tx.send(42)
+    _ = tx.send(42)
 }
 ```
 <!-- /xr-source -->
@@ -870,12 +971,12 @@ fn producer(tx: Sender<i64>) {
 - **MPMC** (multi-producer, multi-consumer).
 - Buffered channel: senders suspend when full; receivers suspend when empty.
 - Unbuffered channel: send and receive must rendezvous (synchronous handshake).
-- Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Calling `send` after explicitly closing the sender panics with `E0702`. When all receivers disappear, `send` starts uncatchable cancellation of the sending task and runs its registered `defer` blocks. Both `trySend` and `sendTimeout` return `SendResult.Closed` on closure without cancelling the task.
+- Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Once either end is closed, all three sends return `Closed` with the message and the sending task goes on; messages that were buffered before the receiver closed are released with the channel.
 - Once all senders have been released or closed, `recv` returns remaining buffered values as `Recv.Value { value: v }`, then `Recv.Closed`; `recvOr(default)` returns remaining buffered values, then `default`; `tryRecv` returns `Recv.Empty` when empty and not closed.
 - `for (msg in rx)` is equivalent to blocking receive until the channel is closed and drained; the loop variable has type `T`. Receivers do not support key-value iteration.
 - A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Module constants retain endpoints for the lifetime of the module; the exit deadlock diagnostic calls for an explicit `close()`.
 
-Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. Releasing all receivers cancels the pump at `send` and closes the iterator. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
+Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. After every receiver is released, the pump's send gets `Closed`, and the pump closes the iterator and ends. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
 
 <!-- xr-source:example coro-produce-worker-pool -->
 ```xray @id=coro-produce-worker-pool @fragment
@@ -918,6 +1019,7 @@ select {
     msg from rx2 => { print("got from rx2:", msg) }      // receive arm
     100  to   tx1 => { print("sent 100 to tx1") }        // send arm
     closed rx1 => { print("rx1 closed") }
+    closed tx1 => { print("tx1 closed") }
     _ => { print("no channel ready") }                   // default arm (non-blocking)
 }
 ```
@@ -925,8 +1027,10 @@ select {
 
 **Semantics**:
 - A receive arm `name from rx => body` requires a `Receiver<T>` and binds the received payload to `name`. It can no longer become ready once the channel is closed and drained.
-- A `closed rx => body` arm requires a `Receiver<T>`. It is ready only when the channel is closed and drained and binds no payload. The contextual marker `closed` remains available as an identifier elsewhere.
-- A send arm `value to tx => body` requires a `Sender<T>`. When selected it follows the readiness, closure and cancellation rules of `send` (§10.5). Copyable Sendable values retain logical copies, identity types retain identity, and `move` guarantees transfer without copying.
+- A `closed rx => body` arm is ready when the channel is closed and drained. A `closed tx => body` arm is ready when that sender can no longer hand a message over: either end is closed, or every receiver is released. Neither binds a payload. The contextual marker `closed` remains available as an identifier elsewhere.
+- A send arm `value to tx => body` requires a `Sender<T>` and is ready only when the message can be handed over. It is never ready once the channel is closed.
+- Every send target needs a `closed tx => body` arm; leaving it out is rejected with `E0707`. The default arm and `after` do not replace it. Several send arms on one target share one `closed` arm. Write the target as a variable or as a field path that starts at a variable, so that both arms can name the same endpoint; store any other expression in a `const` first.
+- Copyable Sendable values retain logical copies and identity types retain identity. `move data to tx` moves `data` only when that arm is selected; the other arms can still use `data`.
 - The default arm `_ => body` runs immediately when no other operation is ready. Without a default, selection waits for readiness. If every arm is permanently impossible, selection panics.
 - When multiple arms are ready, one is selected randomly.
 
@@ -953,6 +1057,46 @@ Let B be the business errors escaping the body after local catches, including er
 
 On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. A body error or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
 
+`TaskFailures<E>` is a built-in type with this declaration:
+
+<!-- xr-source:example coro-task-failures -->
+```xray @id=coro-task-failures @fragment
+export struct TaskFailure<E: Error> {
+    name: string
+    position: i64
+    error: E
+}
+export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
+```
+<!-- /xr-source -->
+
+Each member that ended with a business error has one entry, in the order of `position`. `position` counts every member that the scope took on from 0, including those that succeeded or were cancelled. `name` is the name given by `go(name: ...)`, or that of the function without one. The type has a single variant, so `e.errors` reads the list of a caught value without a `match`.
+
+<!-- xr-source:example coro-scope-isolated -->
+```xray @id=coro-scope-isolated @check
+enum Refused { Missing, Limit { most: i64 } }
+fn load(part: i64) throws(Refused) {
+    if (part == 1) { throw Refused.Missing }
+    if (part == 2) { throw Refused.Limit { most: 8 } }
+}
+fn loadAll() throws(TaskFailures<Refused>) {
+    scope(isolated) {
+        go load(0)
+        go(name: "second") load(1)
+        go load(2)
+    }
+}
+fn main() {
+    try { loadAll() } catch (e) {
+        for (failure in e.errors) {
+            print(failure.position, failure.name)   // 1 second，然后 2 load
+        }
+    }
+}
+main()
+```
+<!-- /xr-source -->
+
 <!-- xr-source:example coro-scope -->
 ```xray @id=coro-scope @check
 fn worker(n: i64) -> i64 { return n + 1 }
@@ -971,7 +1115,13 @@ main()
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
-Scope-induced child cancellation is not a failure, and independently cancelled members are not wrapped as business errors or aggregate items. Once the parent enters cancellation unwinding at a legal suspension checkpoint, scope cancels and drains members, then continues uncatchable parent cancellation; member failures are secondary diagnostics. A cancellation request alone does not mutate frames, resume positions or terminal state. After a default scope cancels its remaining members because one member failed, a body that enters cancellation unwinding while waiting on one of those members (§10.3) unwinds only to the scope boundary: the scope still cancels and drains the remaining members and then propagates the first failure under the table above; that cancellation never propagates past the scope. Implicit scope waiting starts no cancellation unwinding. Panic escaping cleanup always follows the terminal rule in §8.2.5. Keep handles for individual waits or use §10.3 library functions when values are needed. A `go` outside a scope starts an independent task.
+Scope-induced child cancellation is not a failure, and independently cancelled members are not wrapped as business errors or aggregate items. The wait for the members after a body completes normally is a suspension point: it checks for a cancellation request before it begins, and a cancellation can end it while it lasts. When the parent enters cancellation unwinding there or in the body, the scope cancels and drains all members and then continues the uncatchable parent cancellation; a member failure that appears after that is a secondary diagnostic. A cancellation request alone does not mutate frames, resume positions or terminal state.
+
+A default scope ends for the reason that was established first. Once a member failure is recorded, cancellation unwinding that then reaches the body or the wait goes no further than the scope boundary, whether it came from a sibling that the scope cancelled, from another cancelled task (§10.3) or from a request to the parent: the scope still cancels and drains the remaining members and then propagates the first failure under the table above. A request to the parent stays in force and takes effect at the next suspension point after the scope.
+
+The wait on leaving the body through an error, `return`, `break`, `continue` or a cancellation is cleanup and is shielded from cancellation. A scope inside a `defer` also waits until its members have ended.
+
+Panic escaping cleanup always follows the terminal rule in §8.2.5. Keep handles for individual waits or use §10.3 library functions when values are needed. A `go` outside a scope starts an independent task.
 
 ### 10.8 `move` — Ownership Transfer
 
@@ -1001,7 +1151,7 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 
 Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. A callback of a `sys.Os*` lock cannot suspend. These locks hold no data, and a waiter keeps its OS thread. The lock is released when the callback returns; there is no separate lock or unlock operation. Current entry-point qualification is specified in §17.
 
-A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. So does the body of a `parallel` call made inside such a callback, on every thread that runs it. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
+A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. These callbacks cannot suspend, so they cannot call `parallel` (§15.10) either, which is a compile-time error. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
 
 - Taking any OS lock with `withLock`, `read` or `write`, including the one already held
 - `OsOnce.call`, even after its callback has ended
@@ -1173,7 +1323,7 @@ KeyPath ::= Identifier ('.' Identifier)?
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
 const trace = ContextKey<i64>(7)
-fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn report(out: Sender<i64>) { _ = out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
     provide (trace: 10) {

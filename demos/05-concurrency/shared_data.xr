@@ -36,7 +36,7 @@ scope {
 const (tx, rx) = Channel<i64>(1)
 
 fn sender(out: Sender<i64>) {
-    out.send(42)
+    _ = out.send(42)
 }
 
 go sender(tx)

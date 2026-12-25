@@ -1,0 +1,46 @@
+// A cancelled wait of an inner scope stops the inner members first.
+import time
+
+fn leaf(name: string, tell: Sender<string>) {
+    defer { _ = tell.trySend(name) }
+    time.sleep(5000)
+}
+
+fn owner(ready: Sender<i64>, tell: Sender<string>) -> string {
+    const label = "outer " + "scope"
+    scope {
+        go leaf("outer member", tell)
+        const inside = "inner " + "scope"
+        scope {
+            go leaf("inner member", tell)
+            _ = ready.trySend(1)
+        }
+        print("not reached", inside)
+    }
+    print("not reached", label)
+    return label
+}
+
+fn example() {
+    const (ready, started) = Channel<i64>(1)
+    const (tell, told) = Channel<string>(4)
+    var job = go owner(ready, tell)
+    _ = started.recv()
+    time.sleep(10)
+    job.cancel()
+    match (job.awaitResult()) {
+        TaskResult.Cancelled => { print("cancelled") },
+        _ => { print("finished") },
+    }
+    var inner = 0
+    var outer = 0
+    for (n in 0..2) {
+        match (told.tryRecv()) {
+            Recv.Value { value: "inner member" } => { inner = n + 1 },
+            Recv.Value { value: _ } => { outer = n + 1 },
+            _ => {},
+        }
+    }
+    print("inner ended", inner, "outer ended", outer)
+}
+example()

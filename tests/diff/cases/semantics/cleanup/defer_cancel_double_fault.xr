@@ -6,7 +6,7 @@ fn waiting(readyTx: Sender<i64>) -> i64 {
         var zero = 0
         print(1 / zero)
     }
-    readyTx.send(1)
+    _ = readyTx.send(1)
     time.sleep(10000)
     return 7
 }

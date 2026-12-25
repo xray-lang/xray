@@ -1,0 +1,8 @@
+--> 4:8 E0706
+nothing reads the answer; read it with `match`, return it, or write `_ =` in front to drop the message
+
+--> 5:8 E0706
+nothing reads the answer; read it with `match`, return it, or write `_ =` in front to drop the message
+
+--> 6:8 E0706
+nothing reads the answer; read it with `match`, return it, or write `_ =` in front to drop the message

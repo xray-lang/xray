@@ -1,0 +1,27 @@
+// A struct whose text may be missing moves into a variant next to other values
+// that own text.
+struct Point {
+    x: i64
+    name: string?
+}
+enum Shape {
+    Empty,
+    Line { from: Point, to: (i64, string) }
+}
+
+fn show(value: Shape) -> string {
+    return match (value) {
+        Shape.Empty => "empty",
+        Shape.Line { from, to } => string(from.x) + (from.name ?? "?") + " " + string(to[0]) + to[1]
+    }
+}
+
+fn line(x: i64, name: string?, end: string) -> Shape {
+    const from = Point{ x: x, name: name }
+    const to = (x + 1, end + string(x))
+    return Shape.Line { from: from, to: to }
+}
+
+print(show(line(2, null, "q")))
+print(show(line(5, "n" + string(5), "w")))
+print(show(Shape.Empty))

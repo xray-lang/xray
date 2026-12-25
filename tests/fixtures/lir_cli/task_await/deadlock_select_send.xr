@@ -1,5 +1,5 @@
 fn push(out: Sender<i64>) -> i64 {
-    out.send(7)
+    _ = out.send(7)
     return 7
 }
 fn run() -> i64 {

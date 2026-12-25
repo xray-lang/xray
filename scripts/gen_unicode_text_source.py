@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the private Unicode tables used by the text module."""
+"""Generate the private Unicode tables used by the text and regex modules."""
 
 from __future__ import annotations
 
@@ -12,11 +12,14 @@ from gen_unicode_grapheme_tables import parse_code_point_range, verify_inputs
 
 ROOT = Path(__file__).resolve().parents[1]
 UNICODE_DIR = ROOT / "third_party" / "unicode" / "17.0.0"
-MODULE = ROOT / "stdlib" / "text" / "text.xr"
+TEXT = ROOT / "stdlib" / "text" / "text.xr"
+REGEX = ROOT / "stdlib" / "regex" / "regex.xr"
 START = "// BEGIN GENERATED UNICODE TABLES\n"
 END = "// END GENERATED UNICODE TABLES\n"
 FIRST_EXPANSION = 0x110000
 EXPANSION_WIDTH = 3
+# Their case mapping depends on the language, so default folding leaves them alone.
+DOTTED_AND_DOTLESS_I = (0x0130, 0x0131)
 
 
 def casing(directory: Path) -> tuple[dict[int, tuple[int, ...]], dict[int, tuple[int, ...]]]:
@@ -112,7 +115,73 @@ def mapping_rows(mapping: dict[int, tuple[int, ...]], expansions: dict[tuple[int
     return rows
 
 
-def render(directory: Path) -> str:
+def case_groups(directory: Path) -> list[list[int]]:
+    """Collect the letters that differ only in case."""
+    parent: dict[int, int] = {}
+
+    def root(scalar: int) -> int:
+        parent.setdefault(scalar, scalar)
+        while parent[scalar] != scalar:
+            scalar = parent[scalar]
+        return scalar
+
+    def join(left: int, right: int) -> None:
+        low, high = sorted((root(left), root(right)))
+        parent[high] = low
+
+    simple = set()
+    for line in (directory / "UnicodeData.txt").read_text(encoding="utf-8").splitlines():
+        cp, *fields = line.split(";")
+        scalar = int(cp, 16)
+        if scalar in DOTTED_AND_DOTLESS_I:
+            continue
+        for mapping in fields[11:14]:
+            if mapping:
+                simple.add(scalar)
+                join(scalar, int(mapping, 16))
+    # A few letters have no simple mapping but share a longer uppercase form.
+    shared: dict[tuple[int, ...], int] = {}
+    for scalar, target in sorted(casing(directory)[1].items()):
+        if len(target) > 1 and scalar not in simple:
+            join(scalar, shared.setdefault(target, scalar))
+    groups: dict[int, list[int]] = {}
+    for scalar in sorted(parent):
+        groups.setdefault(root(scalar), []).append(scalar)
+    return [group for group in groups.values() if len(group) > 1]
+
+
+def case_variant_rows(directory: Path) -> list[int]:
+    """List runs of letters with the run that holds their other case.
+
+    A run that names itself alternates between the two cases of each letter.
+    """
+    runs: list[list[int]] = []
+    pairs = []
+    for group in case_groups(directory):
+        if len(group) == 2 and group[1] == group[0] + 1:
+            if runs and runs[-1][1] + 1 == group[0]:
+                runs[-1][1] = group[1]
+            else:
+                runs.append([group[0], group[1], group[0]])
+        else:
+            pairs.extend((scalar, other) for scalar in group for other in group if other != scalar)
+    open_runs: dict[int, list[int]] = {}
+    for scalar, other in sorted(pairs):
+        run = open_runs.get(other - scalar)
+        if run and run[1] + 1 == scalar:
+            run[1] = scalar
+        else:
+            run = open_runs[other - scalar] = [scalar, scalar, other]
+            runs.append(run)
+    return [value for run in sorted(runs) for value in run]
+
+
+def render_regex(directory: Path) -> str:
+    return "\n".join((START.rstrip(), "// Generated from the pinned Unicode Character Database.",
+                      f"fn rxCaseVariants() -> string {{ return {packed(case_variant_rows(directory))} }}", END))
+
+
+def render_text(directory: Path) -> str:
     lower, upper = casing(directory)
     expansions: dict[tuple[int, ...], int] = {}
 
@@ -142,19 +211,22 @@ def main() -> int:
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     verify_inputs(UNICODE_DIR)
-    source = MODULE.read_text(encoding="utf-8")
-    header, start, rest = source.partition(START)
-    _, end, tail = rest.partition(END)
-    if not start or not end or START in tail or END in tail:
-        raise ValueError(f"{MODULE}: expected one generated Unicode table region")
-    expected = header + render(UNICODE_DIR) + tail
-    if args.check:
-        if expected != source:
-            print(f"stale generated Unicode tables: {MODULE}")
-            return 1
-    else:
-        MODULE.write_text(expected, encoding="utf-8", newline="\n")
-    return 0
+    stale = False
+    for module, render in ((TEXT, render_text), (REGEX, render_regex)):
+        source = module.read_text(encoding="utf-8")
+        header, start, rest = source.partition(START)
+        _, end, tail = rest.partition(END)
+        if not start or not end or START in tail or END in tail:
+            raise ValueError(f"{module}: expected one generated Unicode table region")
+        expected = header + render(UNICODE_DIR) + tail
+        if expected == source:
+            continue
+        if args.check:
+            print(f"stale generated Unicode tables: {module}")
+            stale = True
+        else:
+            module.write_text(expected, encoding="utf-8", newline="\n")
+    return int(stale)
 
 
 if __name__ == "__main__":

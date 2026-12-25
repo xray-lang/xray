@@ -9,7 +9,7 @@ fn serve(
         match (requests.recv()) {
             Recv.Value { value: (requestId, slot, value) } => {
                 checksum = checksum + value
-                replies.send((requestId, slot, value))
+                _ = replies.send((requestId, slot, value))
             },
             _ => {
                 replies.close()
@@ -28,7 +28,7 @@ fn route(
     while (true) {
         match (replies.recv()) {
             Recv.Value { value: (requestId, slot, value) } => {
-                outputs[slot].send((requestId, slot, value))
+                _ = outputs[slot].send((requestId, slot, value))
                 routed = routed + 1
             },
             _ => { return routed },
@@ -44,12 +44,12 @@ fn produce(
     start: Receiver<i64>,
     done: Sender<(i64, i64)>
 ) {
-    ready.send(1)
+    _ = ready.send(1)
     var _start = start.recv()
     var completed = 0
     var checksum = 0
     for (var requestId = 1; requestId <= REQUESTS; requestId++) {
-        requests.send((requestId, 0, requestId))
+        _ = requests.send((requestId, 0, requestId))
         match (replies.recv()) {
             Recv.Value { value: (receivedId, _slot, value) } if (receivedId == requestId) => {
                 completed = completed + 1
@@ -59,7 +59,7 @@ fn produce(
         }
     }
     var result = (completed, checksum)
-    done.send(result)
+    _ = done.send(result)
 }
 
 const (requests, incoming) = Channel<(i64, i64, i64)>(64)
@@ -76,7 +76,7 @@ var checksum = 0
 scope {
     go produce(requests, routedReplies, readySender, startReceiver, doneSender)
     var _ready = ready.recv()
-    start.send(1)
+    _ = start.send(1)
     match (done.recv()) {
         Recv.Value { value: (count, value) } => {
             completed = count

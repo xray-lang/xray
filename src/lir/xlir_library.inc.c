@@ -22,7 +22,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         for (uint32_t t = 0; t < m->type_count; ++t) {
             XrLirTypeKind kind = m->types[t].shape.kind;
             if (kind == XR_LIR_TYPE_RECORD_MAP) { rows += 3; arguments += 2; }
-            else if (kind == XR_LIR_TYPE_LOCAL_MAP_BINDING) { ++rows; arguments += 3; }
+            else if (kind == XR_LIR_TYPE_VALUE_REF) { rows += 3; arguments += 3; }
         }
         if (rows > UINT32_MAX - map_type_id_base ||
             rows > SIZE_MAX / sizeof(*entries) - fixed ||
@@ -126,7 +126,6 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
     XrLirType json_map_parameters[2] = {0, XR_LIR_STRING};
     XrLirType json_map_position_parameters[2] = {0, XR_LIR_I64};
     XrLirType json_map_state_parameters[3] = {XR_LIR_STATE_REF, XR_LIR_STRING, 0};
-    XrLirType json_map_cell_parameters[3] = {XR_LIR_MAP_JSON_CELL, XR_LIR_STRING, 0};
     if (flags & LIR_LIBRARY_MAP) {
         uint32_t first = library_id_base + 2 + string_count;
         for (uint32_t n = 0; n < LIR_MAP_BOOL_CATALOG_OFFSET; ++n) {
@@ -162,10 +161,6 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             entries[count++] = (XrLirIntrinsic){id++, json_map_state_parameters, 1, XR_LIR_UNIT, true, XR_LIR_MAP_OP_CLEAR};
             entries[count++] = (XrLirIntrinsic){id++, json_map_parameters, 1, XR_LIR_ARRAY, true, XR_LIR_MAP_OP_KEYS};
             entries[count++] = (XrLirIntrinsic){id++, json_map_parameters, 1, XR_LIR_ARRAY, true, XR_LIR_MAP_OP_VALUES};
-            json_map_cell_parameters[2] = element;
-            entries[count++] = (XrLirIntrinsic){id++, json_map_cell_parameters, 3, XR_LIR_UNIT, true, XR_LIR_MAP_OP_SET};
-            entries[count++] = (XrLirIntrinsic){id++, json_map_cell_parameters, 2, XR_LIR_I1, true, XR_LIR_MAP_OP_REMOVE};
-            entries[count++] = (XrLirIntrinsic){id++, json_map_cell_parameters, 1, XR_LIR_UNIT, true, XR_LIR_MAP_OP_CLEAR};
             json_map_position_parameters[0] = type;
             entries[count++] = (XrLirIntrinsic){id++, json_map_position_parameters, 2, XR_LIR_STRING, true, XR_LIR_MAP_OP_KEY_AT};
             entries[count++] = (XrLirIntrinsic){id, json_map_position_parameters, 2, element, true, XR_LIR_MAP_OP_VALUE_AT};
@@ -175,12 +170,16 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         uint32_t id = map_type_id_base;
         for (uint32_t t = 0; t < m->type_count; ++t) {
             XrLirType type = XR_LIR_TYPE_COUNT + t;
-            XrLirType binding = xr_lir_local_map_binding_payload(m, type);
+            XrLirType binding = xr_lir_map_ref_payload(m, type);
             if (binding) {
                 record_parameters[0] = type;
                 record_parameters[1] = XR_LIR_STRING;
                 record_parameters[2] = xr_lir_map_value_type(m, binding);
                 entries[count++] = (XrLirIntrinsic){id++, record_parameters, 3, XR_LIR_UNIT, true, XR_LIR_MAP_OP_SET};
+                if (xr_lir_json_map_element(m, binding)) {
+                    entries[count++] = (XrLirIntrinsic){id++, record_parameters, 2, XR_LIR_I1, true, XR_LIR_MAP_OP_REMOVE};
+                    entries[count++] = (XrLirIntrinsic){id++, record_parameters, 1, XR_LIR_UNIT, true, XR_LIR_MAP_OP_CLEAR};
+                }
                 record_parameters += 3;
                 continue;
             }

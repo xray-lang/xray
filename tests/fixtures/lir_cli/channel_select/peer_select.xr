@@ -1,6 +1,6 @@
 fn producer(tx: Sender<i64>) -> i64 {
     var sent = 6
-    select { 9000000000 to tx => { sent = 7 } }
+    select { 9000000000 to tx => { sent = 7 } closed tx => { sent = -7 } }
     return sent
 }
 fn receive() {

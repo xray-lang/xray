@@ -1,6 +1,9 @@
 fn send(tx: Sender<string>) {
     defer { print("send-cleanup") }
-    tx.send("owned payload")
+    match (tx.send("owned payload")) {
+        SendResult.Sent => print("unreachable"),
+        SendResult.Closed { value } => print(value),
+    }
 }
 fn main() {
     const (tx, rx) = Channel<string>(1)

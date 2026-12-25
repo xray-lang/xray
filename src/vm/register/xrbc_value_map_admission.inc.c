@@ -99,13 +99,12 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         bool json = kind == XRT_VALUE_MAP_STRING_JSON_SCALAR;
         bool records = kind == XRT_VALUE_MAP_STRING_RECORD;
         bool strings = kind == XRT_VALUE_MAP_STRING_STRING;
-        bool local_set = records || strings || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
-        if ((!json && !local_set && kind!=XRT_VALUE_MAP_STRING_I64) ||
-            (local_set && a.index != XR_LIR_MAP_OP_SET) ||
+        bool set_only = records || strings || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
+        if ((!json && !set_only && kind!=XRT_VALUE_MAP_STRING_I64) ||
+            (set_only && a.index != XR_LIR_MAP_OP_SET) ||
             !rbc_value_binding_valid(module,code,function,args[0]) || a.window!=UINT32_MAX ||
             (a.index==XR_LIR_MAP_OP_REMOVE ? !rbc_value_scalar(code,function,a.result,XR_RBC_BITS) : !!a.result)) return false;
         const XrLirHomeBinding *binding=rbc_value_binding(code,args[0]);
-        if (local_set && binding->kind != XR_LIR_HOME_BINDING_LOCAL) return false;
         uint32_t slot = keyed_edit && xr_rbc_module_code_owner(module) ?
             rbc_local_map_binding_slot(xr_rbc_module_value_image(module), code->homes, args[0]) : 0;
         if (a.source != slot || a.other) return false;

@@ -5,11 +5,18 @@ enum Recv<T> {
     Closed,
 }
 
-enum SendResult {
+// What became of a message. A channel that nobody can read any more, or that
+// its sender closed, gives the message back.
+enum SendResult<T> {
     Sent,
-    Full,
-    Timeout,
-    Closed,
+    Closed { value: T },
+}
+
+// Full: there was no place for the message now, or none within the time given.
+enum TrySendResult<T> {
+    Sent,
+    Closed { value: T },
+    Full { value: T },
 }
 // Create an unbuffered channel by default. Both endpoints share the queue.
 // @native-type id=6
@@ -22,11 +29,11 @@ class Sender<T> {
     @native("channel_is_closed", builtin)
     isClosed() -> bool
     @native("channel_send", builtin)
-    send(value: T)
+    send(value: T) -> SendResult<T>
     @native("channel_try_send", builtin)
-    trySend(value: T) -> SendResult
+    trySend(value: T) -> TrySendResult<T>
     @native("channel_send_timeout", builtin)
-    sendTimeout(value: T, timeout: i64) -> SendResult
+    sendTimeout(value: T, timeout: i64) -> TrySendResult<T>
     @native("channel_close", builtin)
     close()
 }

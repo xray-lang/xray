@@ -149,6 +149,8 @@ static XrXirStatus declaration_instruction(const XrXirFunction *function,
     if (op->op == XR_XIR_CONST_STRING)
         return d && op->immediate >= 0 && (uint64_t) op->immediate < d->literal_count ?
             XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
+    if (xr_xir_spawn_name(op))
+        return d && xr_xir_spawn_name(op) <= d->literal_count ? XR_XIR_OK : XR_XIR_BAD_STRUCTURE;
     if(op->op==XR_XIR_MAP_LITERAL) {
         if(!d || op->immediate<0 || (uint64_t)op->immediate>=d->map_literal_count)return XR_XIR_BAD_STRUCTURE;
         uint32_t caller=(uint32_t)(function-module->functions);
@@ -454,7 +456,8 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     for (uint32_t i = 0; i < rule->edges; ++i)
         if (!op->targets[i] || op->targets[i] >= function->block_count)
             return XR_XIR_BAD_STRUCTURE;
-    for (uint32_t i = (op->op == XR_XIR_CALL_REQUIREMENT || op->op == XR_XIR_CALL_DEFAULT) ? 2 : rule->edges; i < 2; ++i)
+    for (uint32_t i = (op->op == XR_XIR_CALL_REQUIREMENT || op->op == XR_XIR_CALL_DEFAULT) ? 2 :
+            xr_xir_op_is_spawn(op->op) ? 1 : rule->edges; i < 2; ++i)
         if (op->targets[i])
             return XR_XIR_BAD_STRUCTURE;
     if (!xr_xir_op_uses_type_arguments(op->op) &&

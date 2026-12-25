@@ -37,7 +37,7 @@ fn run() {
         const (release, gate) = Channel<i64>(1)
         var t = go child(17, gate)
         print(t.poll() == null)
-        release.send(0)
+        _ = release.send(0)
         show(t.awaitResult())
         saved = t.poll()
         show(t.awaitResult())

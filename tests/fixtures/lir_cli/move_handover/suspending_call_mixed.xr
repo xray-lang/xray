@@ -7,7 +7,7 @@ class Token {
 
 fn work(tx: Sender<i64>, token: move Token, extra: i64) {
     time.sleep(1)
-    tx.send(token.id + extra)
+    _ = tx.send(token.id + extra)
 }
 
 fn run() {

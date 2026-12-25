@@ -1,0 +1,6 @@
+enum TableError { Bad { rows: Map<string, i64> } }
+fn f(n: i64) throws(TableError) -> i64 {
+    if (n > 0) { throw TableError.Bad { rows: {"a": n} } }
+    return n
+}
+print(try! f(0))

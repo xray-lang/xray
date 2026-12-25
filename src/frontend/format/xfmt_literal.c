@@ -101,7 +101,10 @@ static void emit_payload(XrFmtContext *ctx, const uint8_t *value, size_t len,
         if (escape_mode == XR_LITERAL_RAW) {
             lit_byte(ctx, (char) c);
         } else {
-            emit_escaped_byte(ctx, c, escape_dollar, block, binary);
+            // Text followed by a brace reads as an interpolation without the
+            // backslash. Bytes literals have no interpolation.
+            bool opens = !binary && c == '$' && i + 1 < len && value[i + 1] == '{';
+            emit_escaped_byte(ctx, c, escape_dollar || opens, block, binary);
         }
         if (block && c == '\n' && i + 1 < len)
             lit_indent(ctx);

@@ -424,12 +424,15 @@ static void visit_handle(HirTyper *t, XrHirId node) {
 }
 
 /* The end of the scope waits for the calls it started and passes their errors
- * on. */
+ * on, an isolated one all of them together. */
 static void visit_task_scope(HirTyper *t, XrHirId node) {
     XrHirTypeId outer = t->here.children;
     t->here.children = scalar(XR_XIR_NEVER);
     visit_children(t, node, 0);
-    throws(t, t->here.children);
+    XrHirTypeId error = t->here.children;
+    if (error && error != scalar(XR_XIR_NEVER) && node_at(t, node)->data == XR_SOURCE_SCOPE_ISOLATED)
+        error = prelude_type(t, "TaskFailures", &error, 1);
+    throws(t, error);
     t->here.children = outer;
 }
 
@@ -571,6 +574,7 @@ static void visit(HirTyper *t, XrHirId node) {
         visit_children(t, node, 0);
         break;
     case XR_HIR_NODE_EVALUATE: infer_dropped(t, node, 0); break;
+    case XR_HIR_NODE_DISCARD: (void)infer_child(t, node, 0, HIR_FREE); break;
     case XR_HIR_NODE_ASSIGN: visit_assign(t, node); break;
     case XR_HIR_NODE_UPDATE: visit_update(t, node); break;
     case XR_HIR_NODE_RETURN: visit_return(t, node); break;

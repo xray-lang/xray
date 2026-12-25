@@ -1,0 +1,37 @@
+// A task cancelled inside a stored function gives back what the function had
+// captured, borrowed and taken over.
+class Box {
+    name: string
+    init(name: string) { this.name = name }
+}
+fn run(ready: Sender<i64>, go_on: Receiver<i64>, word: string) {
+    const box = Box("${word}!")
+    const list = ["${word}a"]
+    const f = fn(s: string, xs: Array<string>, own: move Array<string>) -> i64 {
+        _ = ready.send(1)
+        go_on.recv()
+        own.push(s)
+        print(box.name, s, xs[0], own)
+        _ = ready.send(2)
+        go_on.recv()
+        print(list[0], s, xs[0], len(own))
+        return 1
+    }
+    var mine = ["mine${3}"]
+    print(f("given${1}", ["held${2}"], move mine))
+}
+fn stop(steps: i64) {
+    const (ready, seen) = Channel<i64>(1)
+    const (more, go_on) = Channel<i64>(1)
+    var task = go run(ready, go_on, "one")
+    seen.recv()
+    for (var i = 0; i < steps; i++) {
+        _ = more.send(i)
+        if (i == 0) { seen.recv() }
+    }
+    if (steps < 2) { task.cancel() }
+    print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
+}
+stop(0)
+stop(1)
+stop(2)

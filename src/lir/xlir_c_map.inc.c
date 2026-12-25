@@ -92,12 +92,12 @@ static uint32_t c_map_role(LirC *c, const XrLirInstructionView *v) {
 static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
     return c_map_role(c, v) || v->op == XR_LIR_MAP_LITERAL_NEW || v->op == XR_LIR_MAP_RETAIN || v->op == XR_LIR_MAP_BORROW ||
         v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||
-        (v->op == XR_LIR_CELL_NEW && xr_lir_map_local_cell(c->request->module, v->type)) ||
+        (v->op == XR_LIR_CELL_NEW && xr_lir_map_binding(c->request->module, v->type)) ||
         (xr_lir_cell_load(v->op) && (v->type == XR_LIR_MAP_STRING_I64 || v->type == XR_LIR_MAP_STRING_STRING ||
             v->type == XR_LIR_MAP_STRING_BOOL || v->type == XR_LIR_MAP_STRING_F64 ||
             xr_lir_json_map_element(c->request->module, v->type) ||
             xr_lir_record_map_element(c->request->module, v->type))) ||
-        (v->op == XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c, v->operands[0])));
+        (v->op == XR_LIR_CELL_WRITE && xr_lir_map_binding(c->request->module, c_value_type(c, v->operands[0])));
 }
 static void c_map_missing(LirC *c, uint32_t source) {
     c_format(c, " xrt_fatal_typed(%s, 431, UINT32_C(%" PRIu32 "));\n", c_exec(c), source);
@@ -337,22 +337,21 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
     const char *operation = role == XR_LIR_MAP_OP_SET ? "XRT_MAP_UPDATE_SET" :
         role == XR_LIR_MAP_OP_REMOVE ? "XRT_MAP_UPDATE_REMOVE" : "XRT_MAP_UPDATE_CLEAR";
     if (!landing && c->homes->owned_frame_needed) c_values_ensure(c, source);
-    XrLirType local_map = xr_lir_local_map_binding_payload(c->request->module, c_value_type(c, v->operands[0]));
-    if (local_map) {
-        if (role != XR_LIR_MAP_OP_SET || binding->kind != XR_LIR_HOME_BINDING_LOCAL) {
-            c_error(c, XR_LIR_C_INVALID_LIR, "Map set lost its local binding"); return;
-        }
-        if (local_map == XR_LIR_MAP_STRING_STRING) {
-            c_text(c, "    xrt_native_map_string_set_local("); c_value(c, v->operands[0]);
+    XrLirType map = xr_lir_map_ref_payload(c->request->module, c_value_type(c, v->operands[0]));
+    bool json = state || xr_lir_json_map_element(c->request->module, map);
+    if (map && !json) {
+        if (role != XR_LIR_MAP_OP_SET) { c_error(c, XR_LIR_C_INVALID_LIR, "Map binding admits only a set"); return; }
+        if (map == XR_LIR_MAP_STRING_STRING) {
+            c_text(c, "    xrt_native_map_string_set_place("); c_value(c, v->operands[0]);
             c_text(c, ", (const XrtStringBacking *)");
             c_value(c, v->operands[1]); c_text(c, ", (const XrtStringBacking *)");
             c_value(c, v->operands[2]);
             c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
             return;
         }
-        if (local_map == XR_LIR_MAP_STRING_BOOL || local_map == XR_LIR_MAP_STRING_F64) {
-            bool floating = local_map == XR_LIR_MAP_STRING_F64;
-            c_text(c, floating ? "    xrt_native_map_f64_set_local(" : "    xrt_native_map_bool_set_local(");
+        if (map == XR_LIR_MAP_STRING_BOOL || map == XR_LIR_MAP_STRING_F64) {
+            bool floating = map == XR_LIR_MAP_STRING_F64;
+            c_text(c, floating ? "    xrt_native_map_f64_set_place(" : "    xrt_native_map_bool_set_place(");
             c_value(c, v->operands[0]);
             c_text(c, ", (const XrtStringBacking *)");
             c_value(c, v->operands[1]); c_text(c, ", ");
@@ -370,7 +369,7 @@ static void c_map_call(LirC *c, const XrLirInstructionView *v, uint32_t role, ui
         return;
     }
     c_text(c, "    { bool removed = false;\n    ");
-    if (state || c_value_type(c, v->operands[0]) == XR_LIR_MAP_JSON_CELL) {
+    if (json) {
         if (state) {
             c_state_check_value(c, v->operands[0], source);
             c_text(c, "XrtExternalOwner binding;\n    XrtManagedStatus status = xrt_module_external_owner(");
@@ -422,7 +421,7 @@ static void c_collection_binding_copy(LirC *c,uint32_t receiver,uint32_t input,u
     const XrtValuePlan *plan=NULL;
     uint32_t value_type=0;
     size_t *event_cursor=array ? &c->array_copy_event_cursor : set ? &c->set_copy_event_cursor : &c->map_copy_event_cursor;
-    if ((type != XR_LIR_MAP_STRING_I64 && !xr_lir_json_map_element(c->request->module,type) && !set && !array) ||
+    if ((!xr_lir_map_value_type(c->request->module,type) && !set && !array) ||
         xr_lir_value_layouts_lookup(c->value_layouts,(XrLirValueLayoutKey){type,shape.element,0},&plan,&value_type)!=
             XR_LIR_VALUE_LAYOUT_OK || binding->type!=value_type || home->type!=binding->type ||
         !home->parameter || home->parameter>c->view.parameter_count || c->view.parameters[home->parameter-1]!=input ||
@@ -566,8 +565,8 @@ static void c_map_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
     uint32_t role = c_map_role(c, v);
     if (role) { c_map_call(c, v, role, source); return; }
     bool binding_copy=v->op==XR_LIR_MAP_REF_WRITE ||
-        (v->op==XR_LIR_CELL_NEW && xr_lir_map_local_cell(c->request->module, v->type)) ||
-        (v->op==XR_LIR_CELL_WRITE && xr_lir_map_local_cell(c->request->module, c_value_type(c,v->operands[0])));
+        (v->op==XR_LIR_CELL_NEW && xr_lir_map_binding(c->request->module, v->type)) ||
+        (v->op==XR_LIR_CELL_WRITE && xr_lir_map_binding(c->request->module, c_value_type(c,v->operands[0])));
     if (binding_copy && c->homes->values[v->operands[v->operand_count-1]].parameter) {
         c_collection_binding_copy(c,v->op==XR_LIR_CELL_NEW ? v->result : v->operands[0],
             v->operands[v->operand_count-1],source); return;

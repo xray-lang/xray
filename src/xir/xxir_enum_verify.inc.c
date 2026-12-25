@@ -36,7 +36,7 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
     XrXirTaskResultType outcome={0};
     bool task_result=xr_xir_task_result_type_info(types,type,&outcome);
     if (construct && variant->field_count==1 && instance->argument_count && instance->arguments[0]==XR_XIR_UNIT) {
-        unit_payload=xr_xir_nominal_native_recv(types,type,XR_XIR_UNIT) ||
+        unit_payload=xr_xir_nominal_channel_unit(types,type) ||
             (task_result && op->immediate==XR_XIR_TASK_RESULT_SUCCESS);
     }
     if (construct && task_result && op->immediate==XR_XIR_TASK_RESULT_ERROR && outcome.error==XR_XIR_NEVER)
@@ -49,11 +49,11 @@ static XrXirStatus enum_uses(const Graph *graph, const XrXirFunction *function,
     if (unit_payload) {
         if (d) return xr_xir_compile_type_substitution_matches(&context->remaining,types,
             instance->arguments,instance->argument_count,d->fields[variant->field_begin].type,XR_XIR_UNIT);
-        return (instance->field_count==1 || (task_result && instance->field_count==3)) &&
-            instance->fields && instance->fields[0]==XR_XIR_UNIT ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+        return (!task_result || instance->field_count==3) && variant->field_begin<instance->field_count &&
+            instance->fields && instance->fields[variant->field_begin]==XR_XIR_UNIT ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     }
     if (!construct) {
-        if (!tag && op->type==XR_XIR_UNIT && !xr_xir_nominal_native_recv(types,type,XR_XIR_UNIT) &&
+        if (!tag && op->type==XR_XIR_UNIT && !xr_xir_nominal_channel_unit(types,type) &&
             !(task_result && op->immediate==XR_XIR_TASK_RESULT_SUCCESS && outcome.element==XR_XIR_UNIT)) return XR_XIR_BAD_TYPE;
         status = local_operand(function, op, op->args[0], 0);
         if (status == XR_XIR_OK) status = value_use(function, graph, instruction, op->args[0], type);

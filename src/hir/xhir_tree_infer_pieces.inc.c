@@ -101,8 +101,8 @@ static bool lends_name(HirTyper *t, const HirPieces *pieces, const HirPiece *pie
     const XrHirNode *call = node_at(t, pieces->node);
     return call->kind == XR_HIR_NODE_CALL && piece->owner == pieces->node &&
         node_at(t, node)->kind == XR_HIR_NODE_REFERENCE &&
-        HIR_ROWS(ARGUMENTS, XrHirArgument)[HIR_ROWS(CALLS, XrHirCall)[call->data - 1].first_argument +
-            piece->argument].access == XR_CALL_ARG_REF;
+        xr_call_arg_access_lends(HIR_ROWS(ARGUMENTS, XrHirArgument)[HIR_ROWS(CALLS, XrHirCall)[call->data - 1].first_argument +
+            piece->argument].access);
 }
 
 /* The type of a piece before it takes its place. A spread that was read early

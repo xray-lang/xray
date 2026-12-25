@@ -10,7 +10,7 @@ const TEXT = block()
 
 fn produce(tx: Sender<string>, n: i64) {
     for (i in 0..n) {
-        tx.send(TEXT)
+        _ = tx.send(TEXT)
     }
     tx.close()
 }

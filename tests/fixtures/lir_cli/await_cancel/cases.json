@@ -23,13 +23,8 @@
   "first_cancel": {"exit": 1, "stdout": "child-cleanup\nroot-cleanup\n", "stderr": "[Uncaught Cancellation] at {source}:15:5-15:5\n"},
   "closed_results": {
     "exit": 0,
-    "stdout": "3\n3\nalive\n",
+    "stdout": "1\n1\n1\nalive\n",
     "stderr": ""
-  },
-  "closed_results_fatal": {
-    "exit": 1,
-    "stdout": "3\n3\n",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
   },
   "timeout_success": {"exit": 0, "stdout": "42\n", "stderr": ""},
   "timeout_i64_limits": {"exit": 0, "stdout": "-9223372036854775808\n9223372036854775807\nexpired\n", "stderr": ""},
@@ -67,9 +62,9 @@
     "stderr": ""
   },
   "a03_a07_a08_spec_closed": {
-    "exit": 1,
-    "stdout": "",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "exit": 0,
+    "stdout": "business error\ndirect throw\n",
+    "stderr": ""
   },
   "a02_error_expressions": {
     "exit": 1,
@@ -91,12 +86,12 @@
   "a17_independent_panic": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
   },
   "a17_independent_panic_assert": {
     "exit": 1,
     "stdout": "",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "stderr": "[Uncaught Panic] E0430: array index out of range: 1 (length 1)\n"
   },
   "a17_optional_cancellation": {
     "exit": 1,

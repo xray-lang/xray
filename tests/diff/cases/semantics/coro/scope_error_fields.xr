@@ -1,0 +1,95 @@
+// A `scope` passes on the first error of a member with its fields. When its
+// members throw different enums, the error is the union of them, whichever way
+// the member names it: alone, without fields, or as part of a smaller union.
+import time
+
+enum Rejected { Row { index: i64, reason: string }, Closed }
+enum Busy { Now, Later }
+enum Broken { Bad }
+
+fn reject(index: i64) throws(Rejected) {
+    time.sleep(1)
+    throw Rejected.Row { index: index, reason: "row ${index}" }
+}
+fn close() throws(Rejected) { throw Rejected.Closed }
+fn busy() throws(Busy) { throw Busy.Later }
+fn broken() throws(Broken) { throw Broken.Bad }
+fn either(kind: i64) throws(Rejected | Busy) {
+    if (kind == 0) { throw Busy.Later }
+    if (kind == 1) { throw Rejected.Closed }
+    throw Rejected.Row { index: kind, reason: "either ${kind}" }
+}
+fn idle() {
+    time.sleep(5000)
+    print("never")
+}
+
+fn one(index: i64) throws(Rejected) {
+    scope {
+        go idle()
+        if (index > 0) { go reject(index) } else { go close() }
+    }
+}
+fn show_rejected(label: string, e: Rejected) {
+    match (e) {
+        Rejected.Row { index, reason } => print(label, index, reason),
+        Rejected.Closed => print(label, "closed")
+    }
+}
+fn show_busy(label: string, e: Busy) {
+    match (e) { Busy.Now => print(label, "now"), Busy.Later => print(label, "later") }
+}
+fn show_one(index: i64) {
+    try { one(index) } catch (e) { show_rejected("one", e) }
+}
+
+fn several(kind: i64) throws(Rejected | Busy | Broken) {
+    scope {
+        go idle()
+        if (kind == 0) { go busy() }
+        if (kind == 1) { go broken() }
+        if (kind == 2) { go close() }
+        if (kind == 3) { go reject(kind) }
+        if (kind > 3) { go either(kind - 4) }
+    }
+    print("unreachable")
+}
+fn show_several(kind: i64) {
+    try { several(kind) }
+    catch (e: Rejected) { show_rejected("several", e) }
+    catch (e: Busy) { show_busy("several", e) }
+    catch (e: Broken) { print("several bad") }
+}
+
+fn outer(index: i64) throws(Rejected | Busy) {
+    scope {
+        go idle()
+        scope {
+            go reject(index)
+        }
+        go busy()
+    }
+}
+fn show_outer() {
+    try { outer(7) }
+    catch (e: Rejected) { show_rejected("outer", e) }
+    catch (e: Busy) { show_busy("outer", e) }
+}
+
+fn body_first() throws(Rejected | Broken) {
+    scope {
+        go reject(9)
+        throw Broken.Bad
+    }
+}
+fn show_body() {
+    try { body_first() }
+    catch (e: Rejected) { show_rejected("body", e) }
+    catch (e: Broken) { print("body bad") }
+}
+
+show_one(3)
+show_one(0)
+for (kind in 0..7) { show_several(kind) }
+show_outer()
+show_body()

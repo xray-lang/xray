@@ -3,10 +3,10 @@ struct Work { names: Array<string>; sizes: Array<i64>; count: i64 }
 fn fresh() -> Work { return Work{names: ["a"], sizes: [1], count: 7} }
 fn fill(names: ref Array<string>, sizes: ref Array<i64>, ready: Sender<i64>, more: Receiver<i64>) {
     names.push("in")
-    ready.send(1)
+    _ = ready.send(1)
     more.recv()
     sizes.push(2)
-    ready.send(2)
+    _ = ready.send(2)
     more.recv()
     names.push("late")
 }
@@ -41,7 +41,7 @@ fn stop_field(steps: i64) {
     const (more, go_on) = Channel<i64>(1)
     var task = go field(ready, go_on)
     seen.recv()
-    for (var i = 0; i < steps; i++) { more.send(i); if (i < 1) { seen.recv() } }
+    for (var i = 0; i < steps; i++) { _ = more.send(i); if (i < 1) { seen.recv() } }
     if (steps < 2) { task.cancel() }
     print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
 }
@@ -50,7 +50,7 @@ fn stop_element(steps: i64) {
     const (more, go_on) = Channel<i64>(1)
     var task = go element(ready, go_on)
     seen.recv()
-    for (var i = 0; i < steps; i++) { more.send(i); if (i < 1) { seen.recv() } }
+    for (var i = 0; i < steps; i++) { _ = more.send(i); if (i < 1) { seen.recv() } }
     if (steps < 2) { task.cancel() }
     print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
 }
@@ -59,7 +59,7 @@ fn stop_unread(steps: i64) {
     const (more, go_on) = Channel<i64>(1)
     var task = go unread(ready, go_on)
     seen.recv()
-    for (var i = 0; i < steps; i++) { more.send(i); if (i < 1) { seen.recv() } }
+    for (var i = 0; i < steps; i++) { _ = more.send(i); if (i < 1) { seen.recv() } }
     if (steps < 2) { task.cancel() }
     print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
 }
@@ -68,7 +68,7 @@ fn stop_unread_element(steps: i64) {
     const (more, go_on) = Channel<i64>(1)
     var task = go unread_element(ready, go_on)
     seen.recv()
-    for (var i = 0; i < steps; i++) { more.send(i); if (i < 1) { seen.recv() } }
+    for (var i = 0; i < steps; i++) { _ = more.send(i); if (i < 1) { seen.recv() } }
     if (steps < 2) { task.cancel() }
     print(match (task.awaitResult()) { TaskResult.Cancelled => "cancelled", _ => "done" })
 }

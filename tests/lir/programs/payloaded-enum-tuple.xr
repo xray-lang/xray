@@ -1,0 +1,11 @@
+enum Level {
+    Normal,
+    Urgent { label: string }
+}
+
+fn carry(level: Level) -> (Level, bool) { return (level, true) }
+fn label(level: Level) -> string { return match (level) { Level.Normal => "normal", Level.Urgent { label } => label } }
+const pair = carry(Level.Urgent { label: "雪" })
+print(pair[1])
+print(label(pair[0]))
+print(label(carry(Level.Normal)[0]))

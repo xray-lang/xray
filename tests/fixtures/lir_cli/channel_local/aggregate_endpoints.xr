@@ -15,7 +15,7 @@ fn pipe() -> Pipe {
 fn example(n: i64) {
     const endpoints = pipe()
     const target = Destination{writer: endpoints.writer}
-    target.writer.trySend("message-${n}")
+    _ = target.writer.trySend("message-${n}")
     target.writer.close()
     print(endpoints.writer.isClosed())
     print(match (endpoints.reader.tryRecv()) { Recv.Value { value } => value, _ => "missing" })

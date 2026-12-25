@@ -1,23 +1,26 @@
 import { Options, ParallelError, Plan } from parallel
 
-var plan = try! Plan<i64>(Options(2), lane => lane)
-var mapped = try! plan.map(0..20000, (state, i) => state + i)
-print(len(mapped))
-var out: Array<i64> = []
-try! plan.mapInto(0..20000, ref out, (state, i) => state + i)
-print(len(out))
-plan.close()
+fn run() {
+    var plan = try! Plan<i64>(Options(2), lane => lane)
+    var mapped = try! plan.map(0..20000, (state, i) => state + i)
+    print(len(mapped))
+    var out: Array<i64> = []
+    try! plan.mapInto(0..20000, ref out, (state, i) => state + i)
+    print(len(out))
+    plan.close()
 
-try {
-    plan.forEach(0..1, (state, i) => { print("unexpected dispatch") })
-    print("unexpected reopen")
-} catch (ParallelError.ClosedPlan) {
-    print("closed")
-} catch (other: ParallelError) {
-    print("unexpected error")
+    try {
+        plan.forEach(0..1, (state, i) => { print("unexpected dispatch") })
+        print("unexpected reopen")
+    } catch (ParallelError.ClosedPlan) {
+        print("closed")
+    } catch (other: ParallelError) {
+        print("unexpected error")
+    }
+
+    var fresh = try! Plan<i64>(Options(2), lane => lane)
+    const touched = Atomic<i64>(0)
+    try! fresh.forEach(0..4, (state, i) => { touched.add(1, Ordering.Relaxed) })
+    print(touched.load(Ordering.Relaxed) == 4)
 }
-
-var fresh = try! Plan<i64>(Options(2), lane => lane)
-const touched = Atomic<i64>(0)
-try! fresh.forEach(0..4, (state, i) => { touched.add(1, Ordering.Relaxed) })
-print(touched.load(Ordering.Relaxed) == 4)
+run()

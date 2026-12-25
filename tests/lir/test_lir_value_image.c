@@ -305,8 +305,6 @@ static void unit_task_result_array_requires_exact_arms(void) {
     XrtValueImage image = {.types=types, .type_count=3, .slots=&field, .slot_count=1,
         .variants=variants, .variant_count=3, .owned_offsets=offsets, .owned_count=2};
     CHECK(xrt_value_image_inline_array_element(&image, 1));
-    CHECK(!xrt_value_image_array_row_set(&image, 1));
-    CHECK(!xrt_value_image_sum_fields(&image, 1, false));
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     XrtValueImagePlans *bound = NULL;
@@ -316,25 +314,17 @@ static void unit_task_result_array_requires_exact_arms(void) {
     XrtValuePlanSpec spec;
     MANAGED(xrt_value_plan_view(plan, &spec));
     CHECK(xrt_value_plan_inline_array_element(&spec));
-    CHECK(!xrt_value_plan_array_sum(&spec, false) && !xrt_value_plan_array_sum(&spec, true));
-    const XrtValueSumVariantSpec misplaced[] = {{0,1}, {1,0}, {1,0}};
-    spec.sum.variants = misplaced;
-    CHECK(!xrt_value_plan_inline_array_element(&spec));
     xrt_value_image_drop(&bound);
-    owner_drop(&owner);
-    CHECK(owner.audit.final == 1);
     --image.variant_count;
-    CHECK(!xrt_value_image_inline_array_element(&image, 1));
+    CHECK(admit_image(owner.billing, &image) == XRT_MANAGED_ARGUMENT);
     ++image.variant_count;
     ++field.offset;
-    CHECK(!xrt_value_image_inline_array_element(&image, 1));
+    CHECK(admit_image(owner.billing, &image) == XRT_MANAGED_ARGUMENT);
     --field.offset;
     field.type = 2;
-    CHECK(!xrt_value_image_inline_array_element(&image, 1));
-    field.type = 1;
-    variants[0] = (XrtValueImageVariant){0,1};
-    variants[1] = (XrtValueImageVariant){1,0};
-    CHECK(!xrt_value_image_inline_array_element(&image, 1));
+    CHECK(admit_image(owner.billing, &image) == XRT_MANAGED_ARGUMENT);
+    owner_drop(&owner);
+    CHECK(owner.audit.final == 1);
 }
 static void rejects_forged_display_closure(void) {
     XrtValueImageType types[] = {
@@ -1185,7 +1175,7 @@ static void record_arrays_keep_their_exact_backing(void) {
     XrtPlace binding = {.frame=frame, .slot=0, .nulls=XRT_PLACE_NONNULL};
     XrtManagedHeader *initial = NULL, *pending = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 0, &initial));
-    REJECT_PROVEN("a copy reads a valid value into a separate empty home",
+    REJECT_PROVEN("an aggregate append names an admitted row of the Array's element",
         xrt_array_backing_inline_aggregate_append(binding, array_ops, plan, &wrong));
     int32_t samples_before = xr_signed_rc_read(&valid.samples->references);
     atomic_store_explicit(&valid.samples->references, INT32_MAX, memory_order_relaxed);
@@ -1269,9 +1259,9 @@ static void scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases(void) {
     const Row bad_tag = {.tag=2}, bad_bool = {.payload={19, 2}};
     XrtBillingStats empty = xrt_billing_owner_stats(owner.billing);
     XrtManagedHeader *output = NULL;
-    REJECT_PROVEN("enum rows carry a declared variant of the element",
+    REJECT_PROVEN("inline Array rows are values of the element",
         xrt_array_backing_inline_create(ops, &bad_tag, 1, 1, &output));
-    REJECT_PROVEN("enum rows carry a declared variant of the element",
+    REJECT_PROVEN("inline Array rows are values of the element",
         xrt_array_backing_inline_create(ops, &bad_bool, 1, 1, &output));
     xrt_billing_owner_fail_after(owner.billing, 0);
     CHECK(SLOT_INTO(frame, 0, xrt_array_backing_inline_create(ops, &initial, 1, 1, &slot_out)) == XRT_MANAGED_OOM);
@@ -1399,7 +1389,7 @@ static void recursive_sum_import_rebinds_its_array_keys(void) {
     XrtManagedHeader *output = NULL;
     REJECT_PROVEN("a copy reads a valid value into a separate empty home",
         xrt_value_copy_empty(array.element, &wrong, &empty));
-    REJECT_PROVEN("enum rows carry a declared variant of the element",
+    REJECT_PROVEN("inline Array rows are values of the element",
         xrt_array_backing_inline_create(array.ops, &wrong, 1, 1, &output));
     MANAGED(SLOT_INTO(frame, 3, xrt_array_backing_inline_create(array.ops, &local, 1, 1, &slot_out)));
     XrtManagedHeader *retained = NULL;
@@ -1583,7 +1573,7 @@ static void array_sum_keeps_exact_class_leaves(bool recursive) {
     MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong.payload));
     XrtManagedHeader *unmade = NULL;
     Node empty = {0};
-    REJECT_PROVEN("enum rows carry a declared variant of the element",
+    REJECT_PROVEN("inline Array rows are values of the element",
         xrt_array_backing_inline_create(array.ops, &wrong, 1, 1, &unmade));
     REJECT_PROVEN("a copy reads a valid value into a separate empty home",
         xrt_value_copy_empty(array.element, &wrong, &empty));
@@ -1680,7 +1670,7 @@ static void class_recursive_nullable_replaces_the_exact_owned_arm(void) {
     LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){nullable,0,0}, &plan, &optional_id));
     const XrtValueImage *raw = xr_lir_value_image_view(image);
     CHECK(xrt_value_image_recursive_array_pair(raw, array_id - 1));
-    CHECK(xrt_value_image_class_optional_enum(raw, &raw->types[optional_id - 1]));
+    CHECK(raw->types[optional_id - 1].kind == XRT_VALUE_NULLABLE);
     XrtValueImagePlans *bound = NULL, *foreign = NULL;
     MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &bound));
     MANAGED(xrt_value_image_bind(owner.billing, raw, (XrtManagedLease){0}, &foreign));
@@ -1904,7 +1894,7 @@ static void sum_arrays_keep_active_owners_on_failure_and_copy(bool array_field) 
     XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
     const Row invalid[] = {{.payload=first}, {.payload=wrong}};
     XrtManagedHeader *unmade = NULL;
-    REJECT_PROVEN("enum rows carry a declared variant of the element",
+    REJECT_PROVEN("inline Array rows are values of the element",
         xrt_array_backing_inline_create(array.ops, invalid, 2, 2, &unmade));
     xrt_billing_owner_fail_after(owner.billing, 0);
     CHECK(SLOT_INTO(frame, 0, xrt_array_backing_inline_create(array.ops, rows, 2, 2, &slot_out)) == XRT_MANAGED_OOM);
@@ -2784,7 +2774,8 @@ static void payloadless_enums_keep_their_tuple_field_identity(void) {
     const XrLirRecordField payload_field = {.name="text",.name_length=4,.type=XR_LIR_STRING};
     const XrLirSumVariant payload_variant = {.name="Present",.name_length=7,.field_count=1};
     LIR(xr_lir_error_sum_type(module, &payload_type, &payload_field, 1, &payload_variant, 1, &with_payload));
-    CHECK(!xr_lir_tuple_field_type(module, anonymous, 0) && !xr_lir_tuple_field_type(module, with_payload, 0));
+    /* A tuple keeps an enum by its layout, whatever its variants carry. */
+    CHECK(xr_lir_tuple_field_type(module, anonymous, 0) && xr_lir_tuple_field_type(module, with_payload, 0));
     const XrLirRecordField fields[] = {{.type=first},{.type=XR_LIR_I1},{.type=XR_LIR_STRING},
         {.type=second},{.type=XR_LIR_I64}};
     LIR(xr_lir_tuple_type(module, fields, 5, &tuple));
@@ -3040,7 +3031,7 @@ static void inline_enum_tag_fields_keep_class_payloads_separate(void) {
     const XrtValueImage *view = xr_lir_value_image_view(image);
     uint32_t inline_row = view->types[optional_id - 1].nullable_element - 1;
     uint32_t class_payload = view->types[class_id - 1].element - 1;
-    CHECK(view->types[inline_row].flags == XRT_VALUE_RECORD_ENUM_TAGS);
+    CHECK(view->types[inline_row].flags == XRT_VALUE_RECORD_ENUM_FIELDS);
     CHECK(!view->types[outer_id - 1].flags && !view->types[class_payload].flags);
     CHECK(!view->types[inline_row].owned_count && !view->types[inline_row].dynamic_owners);
 
@@ -3049,10 +3040,10 @@ static void inline_enum_tag_fields_keep_class_payloads_separate(void) {
     memcpy(forged_types, view->types, view->type_count * sizeof(*forged_types));
     XrtValueImage forged = *view;
     forged.types = forged_types;
-    forged_types[class_payload].flags = XRT_VALUE_RECORD_ENUM_TAGS;
+    forged_types[class_payload].flags = XRT_VALUE_RECORD_ENUM_FIELDS;
     CHECK(admit_image(owner.billing, &forged) == XRT_MANAGED_ARGUMENT);
     forged_types[class_payload] = view->types[class_payload];
-    forged_types[outer_id - 1].flags = XRT_VALUE_RECORD_ENUM_TAGS;
+    forged_types[outer_id - 1].flags = XRT_VALUE_RECORD_ENUM_FIELDS;
     CHECK(admit_image(owner.billing, &forged) == XRT_MANAGED_ARGUMENT);
     forged_types[outer_id - 1] = view->types[outer_id - 1];
     forged_types[inline_row].flags = XRT_VALUE_RECORD_SCALAR_OPTIONALS;

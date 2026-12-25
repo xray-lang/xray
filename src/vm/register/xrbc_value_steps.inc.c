@@ -205,16 +205,16 @@ RBC_VALUE_STEP(array_equal) {
 RBC_VALUE_STEP(slice) {
     return rbc_value_step_done(stack, rbc_value_slice_step(module, stack, activation, *access, source), pc, source);
 }
+/* A Map that fails ends the program. A cancelled wait puts a lent value back
+ * here while its own status is still pending. */
 RBC_VALUE_STEP(map) {
-    return rbc_value_step_checked(stack, rbc_value_map_step(module, stack, activation, *access, source), pc, source);
+    return rbc_value_step_done(stack, rbc_value_map_step(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(map_literal) {
-    return rbc_value_step_checked(stack, rbc_value_map_literal(module, stack, activation, *access, source), pc, source);
+    return rbc_value_step_done(stack, rbc_value_map_literal(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(set) {
-    XrtManagedStatus status = rbc_value_set_step(module, stack, activation, *access, source);
-    return access->index == XR_LIR_SET_DISPLAY ? rbc_value_step_checked(stack, status, pc, source) :
-        rbc_value_step_done(stack, status, pc, source);
+    return rbc_value_step_done(stack, rbc_value_set_step(module, stack, activation, *access, source), pc, source);
 }
 
 /* Strings. */
@@ -467,6 +467,13 @@ RBC_VALUE_STEP(stored_error) {
     const XrRbcLiteral *metadata = &module->literals[access->index];
     size_t required = test ? 0 :
         activation->image->types[rbc_value_home(activation->code, access->result)->type - 1].size;
+    if (access->operation == XR_RBC_VALUE_TASK_ERROR_EXACT) {
+        xrt_native_task_error_read(owner, activation->image, (const uint8_t *)metadata->bytes, metadata->length,
+            activation->snapshots, required, source);
+        status = rbc_value_inline_replace(module, stack, rbc_value_origin(activation, access->result),
+            activation->snapshots);
+        return rbc_value_step_done(stack, status, pc, source);
+    }
     const void *saved = xrt_native_error_payload(owner, (const uint8_t *)metadata->bytes, metadata->length, required,
         source);
     if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
@@ -478,10 +485,10 @@ RBC_VALUE_STEP(stored_error) {
     return rbc_value_step_done(stack, status, pc, source);
 }
 RBC_VALUE_STEP(task_error) {
-    return rbc_value_step_done(stack, rbc_value_task_error(module, stack, activation, *access), pc, source);
+    return rbc_value_step_done(stack, rbc_value_task_error(module, stack, activation, *access, source), pc, source);
 }
 RBC_VALUE_STEP(scope_error) {
-    return rbc_value_step_done(stack, rbc_value_scope_error(module, stack, activation, *access), pc, source);
+    return rbc_value_step_done(stack, rbc_value_scope_error(module, stack, activation, *access, source), pc, source);
 }
 
 /* Tasks and task-local values. */
@@ -704,51 +711,17 @@ RBC_VALUE_STEP(buffer_pointer_copy) {
     return rbc_value_step_done(stack, status, pc, source);
 }
 
-/* Parallel loops, whose arguments start at first. The bodies run other code,
- * so the frame stands at PC before they start. */
-RBC_VALUE_STEP(parallel_range) {
+/* A batch, whose arguments start at first. The callback runs other code, so
+ * the frame stands at PC before it starts. */
+RBC_VALUE_STEP(parallel_batch) {
     stack->frames[stack->depth - 1].pc = pc;
-    XrtManagedStatus status = rbc_parallel_range(module, stack, activation,
-        activation->code->arguments + access->first, access->result, source);
-    return rbc_value_step_settled(stack, status, pc, source);
+    return rbc_value_step_done(stack, rbc_parallel_batch(module, stack, activation, *access, source), pc, source);
 }
-RBC_VALUE_STEP(parallel_reduce) {
-    stack->frames[stack->depth - 1].pc = pc;
-    XrtManagedStatus status = rbc_parallel_reduce(module, stack, activation,
-        activation->code->arguments + access->first, access->result, (XrPodScalar)access->index, source);
-    return rbc_value_step_settled(stack, status, pc, source);
-}
-RBC_VALUE_STEP(parallel_map_into) {
-    stack->frames[stack->depth - 1].pc = pc;
-    XrtManagedStatus status = rbc_parallel_map_into(module, stack, activation,
-        activation->code->arguments + access->first, source);
-    return rbc_value_step_settled(stack, status, pc, source);
-}
-RBC_VALUE_STEP(parallel_plan_range) {
-    stack->frames[stack->depth - 1].pc = pc;
-    XrtManagedStatus status = rbc_parallel_plan_range(module, stack, activation,
-        activation->code->arguments + access->first, access->result, source);
-    return rbc_value_step_settled(stack, status, pc, source);
-}
-RBC_VALUE_STEP(parallel_plan_reduce) {
-    stack->frames[stack->depth - 1].pc = pc;
-    XrtManagedStatus status = rbc_parallel_plan_reduce(module, stack, activation,
-        activation->code->arguments + access->first, access->result, (XrPodScalar)access->index, source);
-    return rbc_value_step_settled(stack, status, pc, source);
-}
-RBC_VALUE_STEP(parallel_plan_map) {
-    stack->frames[stack->depth - 1].pc = pc;
-    XrtManagedStatus status = rbc_parallel_plan_map(module, stack, activation,
-        activation->code->arguments + access->first, access->result, source);
-    return rbc_value_step_settled(stack, status, pc, source);
-}
-RBC_VALUE_STEP(parallel_plan_limit) {
-    int64_t limit = 0;
-    XrtManagedStatus status = xrt_sched_plan_limit(xrt_execution_tasks(),
-        xr_rbc_signed(rbc_value_register(stack, activation, access->source)->bits), &limit);
-    if (status == XRT_MANAGED_OK)
-        memcpy(&rbc_value_register(stack, activation, access->result)->bits, &limit, sizeof(limit));
-    return rbc_value_step_done(stack, status, pc, source);
+RBC_VALUE_STEP(parallel_lanes) {
+    const int64_t lanes = xrt_sched_lanes(xrt_execution_tasks(),
+        xr_rbc_signed(rbc_value_register(stack, activation, access->source)->bits));
+    memcpy(&rbc_value_register(stack, activation, access->result)->bits, &lanes, sizeof(lanes));
+    return rbc_value_step_done(stack, XRT_MANAGED_OK, pc, source);
 }
 #undef RBC_VALUE_STEP
 

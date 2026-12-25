@@ -5,7 +5,7 @@ const event = EventCount(10)
 const racing = EventCount(-7)
 
 fn waitFor(ready: Sender<i64>, prior: i64) -> i64 {
-    ready.send(1)
+    _ = ready.send(1)
     return event.wait(prior, 0)
 }
 
@@ -43,7 +43,7 @@ fn verifyWaiters() {
 }
 
 fn advanceUntilClosed(ready: Sender<i64>, start: Receiver<i64>) {
-    ready.send(1)
+    _ = ready.send(1)
     start.recv()
     for (var i = 0; i < 300; i++) {
         racing.advance()
@@ -59,8 +59,8 @@ fn verifyCloseRace() {
     var second = go advanceUntilClosed(ready, start)
     started.recv()
     started.recv()
-    allow.send(1)
-    allow.send(1)
+    _ = allow.send(1)
+    _ = allow.send(1)
     while (racing.epoch() == -7) { Task.yieldNow() }
     racing.close()
     const closedEpoch = racing.epoch()

@@ -74,6 +74,7 @@ static DumpKinds fitting_statement(AstNodeType type) {
     case AST_PROGRAM: return FITS(XR_HIR_NODE_MODULE);
     case AST_BLOCK: return FITS(XR_HIR_NODE_BLOCK);
     case AST_EXPR_STMT: return FITS(XR_HIR_NODE_EVALUATE);
+    case AST_DISCARD_STMT: return FITS(XR_HIR_NODE_DISCARD);
     case AST_VAR_DECL: case AST_CONST_DECL: return FITS(XR_HIR_NODE_BIND);
     case AST_DESTRUCTURE_DECL: case AST_DESTRUCTURE_ASSIGN: return FITS(XR_HIR_NODE_DESTRUCTURE);
     case AST_IF_STMT: return FITS(XR_HIR_NODE_IF);

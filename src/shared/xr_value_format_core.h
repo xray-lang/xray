@@ -36,18 +36,32 @@
  *   enum    type, size, tag width, variant count, type argument count,
  *           module name, enum name, type arguments (type, array element),
  *           then per variant: name, field count, and per field a type
- *           reference, the payload offset and the field name,
+ *           reference, the payload offset, the field name and what the
+ *           field's own type describes,
  *           then the enum-wide Checked Sendable proof (0 or 1)
  *   union   type, size, tag width, member count, then per member a type
  *           reference and payload offset, then each member's enum record
- *           without a header
+ *           with a header of its own
+ *   value   what a type describes when a field, an element or a member has
+ *           it. Its layout and the field names of a struct or class are in
+ *           the value image, so only the other names are here:
+ *             scalar, String   nothing
+ *             Array            its element's value
+ *             struct, class    name, field count, each field's value
+ *             enum             record kind, name, variant count, then per
+ *                              variant: name, field count, and per field a
+ *                              name and its value
+ *             union            record kind, member count, each member's value
+ *           An error's own fields are at depth 1. A report shows no value
+ *           below XR_VALUE_FORMAT_MAX_DEPTH, so one there describes nothing.
  * The header type and type arguments are LIR keys in every form; they name
  * the error and nothing resolves them. A field or member type reference is
  * an LIR key (type, array element) in the LIR form and one value image type
- * id in the image form. LIR writes the LIR form, each backend rewrites it to
+ * id in the image form. The LIR form has no sizes and no offsets, which are
+ * facts of the value layout. LIR writes the LIR form, each backend rewrites it to
  * its own image form while it prepares its value image, and runtime readers
  * accept only the image form. */
-#define XR_ERROR_METADATA_VERSION UINT32_C(4)
+#define XR_ERROR_METADATA_VERSION UINT32_C(5)
 #define XR_ERROR_METADATA_LIR_KEYS UINT32_C(1)
 #define XR_ERROR_METADATA_IMAGE_IDS UINT32_C(2)
 #define XR_ERROR_METADATA_ENUM UINT32_C(1)
@@ -151,7 +165,6 @@ XR_VALUE_FORMAT_FUNCTION const char *xr_value_format_panic_message(uint32_t code
                         code == 421u ? "modulo by zero" :
                         code == 422u ? "numeric conversion is out of range" :
                         code == XR_ERR_CORO_DEADLOCK ? "no select arm can become ready" :
-                        code == XR_ERR_CORO_CHANNEL_CLOSED ? "cannot send on a closed channel" :
                         code == XR_ERR_MOD_UNINITIALIZED ? "module value read before its initializer ran" :
                         code == XR_ERR_STRING_SLICE_RANGE ? XR_ERROR_CORE_STRING_SLICE_RANGE_MSG :
                         code == XR_ERR_ITERATOR_EXHAUSTED ? XR_ERROR_CORE_ITERATOR_EXHAUSTED_NEXT_MSG : "uncaught panic";

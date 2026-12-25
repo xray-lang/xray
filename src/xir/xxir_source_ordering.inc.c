@@ -13,9 +13,11 @@
 #include "xxir_library_json_types.inc.c"
 static const XrXirModule *source_library_module(SourceContext *ctx,uint32_t module);
 static const XrXirModule *source_owned_module_view(SourceContext *ctx,uint32_t module);
-static bool source_prelude_class_name(SourceContext *ctx,SourceNode *node,const char *name) {
+/* The types that the prelude writes out in source. */
+static bool source_prelude_written_name(SourceContext *ctx,SourceNode *node,const char *name) {
     return source_text_same(ctx,node,name,"Range") || source_text_same(ctx,node,name,"ContextKey") ||
-        source_text_same(ctx,node,name,"Context");
+        source_text_same(ctx,node,name,"Context") || source_text_same(ctx,node,name,XIR_TASK_FAILURE_NAME) ||
+        source_text_same(ctx,node,name,XIR_TASK_FAILURES_NAME);
 }
 static bool source_json_enum_syntax(SourceContext *ctx, const SourceNode *declaration,
     const XirPreludeEnum *expected) {
@@ -73,7 +75,7 @@ static bool source_json_types_syntax(SourceContext *ctx, uint32_t module) {
 
 static SourceName *source_prelude_name(SourceContext *ctx,const char *name) {
     if (!ctx->prelude_module || !ctx->names || !name) return NULL;
-    bool known=source_prelude_class_name(ctx,NULL,name) || source_text_same(ctx,NULL,name,"Stringable");
+    bool known=source_prelude_written_name(ctx,NULL,name) || source_text_same(ctx,NULL,name,"Stringable");
     for (uint32_t e=0;e<xir_prelude_source.enum_count && !known;++e) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return NULL;
         known=source_text_same(ctx,NULL,name,xir_prelude_source.enums[e].name);
@@ -120,6 +122,14 @@ static bool source_prelude_bind(SourceContext *ctx,SourceName *symbol,XrXirNomin
             record->exported!=1 || source_class_decl_form(ctx, symbol->node).type_param_count)
             return source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical Range source owner is invalid");
         return true;
+    }
+    const bool failures=source_text_same(ctx,symbol->node,symbol->name,XIR_TASK_FAILURES_NAME);
+    if (failures || source_text_same(ctx,symbol->node,symbol->name,XIR_TASK_FAILURE_NAME)) {
+        const int parameters=!symbol->node ? 0 : failures ? source_enum_decl_form(ctx,symbol->node).type_param_count :
+            source_class_decl_form(ctx,symbol->node).type_param_count;
+        return (owned && record->exported==1 && parameters==1 &&
+            source_item(ctx,symbol->node)==(uint32_t)(failures ? XR_HIR_DEF_ENUM : XR_HIR_DEF_STRUCT)) ||
+            source_fail(ctx,symbol->node,XR_XIR_BAD_STRUCTURE,"canonical TaskFailures source owner is invalid");
     }
     const XirPreludeEnum *expected=NULL;
     for (uint32_t e=0;e<xir_prelude_source.enum_count;++e) {

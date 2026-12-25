@@ -5,9 +5,26 @@ final class State {
     init() { this.header = CsvHeader.None }
 }
 
+fn show(value: CsvHeader) {
+    match (value) {
+        CsvHeader.None => { print("none") },
+        CsvHeader.FirstRow => { print("first row") },
+        CsvHeader.Explicit { names: labels } => { print(labels.join("+")) }
+    }
+}
+
 fn exercise() {
     const state = State()
-    print(91)
+    const before = state.header
+    var names = ["left"]
+    names.push("right")
+    state.header = CsvHeader.Explicit { names: names }
+    names.push("later")
+    const kept = state.header
+    state.header = CsvHeader.FirstRow
+    show(before)
+    show(kept)
+    show(state.header)
 }
 
 exercise()

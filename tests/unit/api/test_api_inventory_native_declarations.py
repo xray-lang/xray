@@ -91,14 +91,14 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             ("pop", "NONE", "ref"),
             ("shift", "NONE", "ref"),
             ("swap", "NONE", "ref"),
-            ("resize", "ARRAY_RESIZE", "ref"),
+            ("resize", "NONE", "ref"),
             ("entries", "NONE", "read"),
-            ("fill", "ARRAY_FILL", "ref"),
-            ("concat", "ARRAY_CONCAT", "read"),
-            ("clear", "ARRAY_CLEAR", "ref"),
-            ("reverse", "ARRAY_REVERSE", "ref"),
-            ("sort", "ARRAY_SORT", "ref"),
-            ("unshift", "ARRAY_UNSHIFT", "ref"),
+            ("fill", "NONE", "ref"),
+            ("concat", "NONE", "read"),
+            ("clear", "NONE", "ref"),
+            ("reverse", "NONE", "ref"),
+            ("sort", "NONE", "ref"),
+            ("unshift", "NONE", "ref"),
             ("contains", "NONE", "read"),
             ("indexOf", "NONE", "read"),
             ("join", "NONE", "read"),
@@ -142,11 +142,11 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual(None if member.static else member.receiver.lower(), entry.get("receiver"))
         self.assertEqual("(index: i64, value: T): ()", actual["set"]["signature"])
         self.assertEqual("(callback: fn(item: T, index: i64) -> U): Array<U>", actual["map"]["signature"])
-        self.assertEqual("(value: T, start?: i64, end?: i64): Array<T>", actual["fill"]["signature"])
+        self.assertEqual("(value: T, start?: i64, end?: i64?): Array<T>", actual["fill"]["signature"])
         self.assertEqual("(): Array<(i64, T)>", actual["entries"]["signature"])
         self.assertEqual("(...arrays: Array<T>): Array<T>", actual["concat"]["signature"])
-        self.assertEqual(13, actual["concat"]["native_member_id"])
-        self.assertEqual(15, actual["sort"]["native_member_id"])
+        self.assertEqual(28, actual["concat"]["native_member_id"])
+        self.assertEqual(36, actual["sort"]["native_member_id"])
         self.assertEqual("(compareFn?: fn(a: T, b: T) -> i64): Array<T>", actual["sort"]["signature"])
         self.assertEqual(35, actual["entries"]["native_member_id"])
         for name, identity, result in (("ptr", 6, "Ptr<T>"), ("mutPtr", 7, "MutPtr<T>")):

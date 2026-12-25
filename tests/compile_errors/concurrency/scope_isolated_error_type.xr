@@ -1,0 +1,20 @@
+// An isolated scope passes on the errors of its members as a group, and a
+// scope passes on the first one as it is.
+enum Failure { Stopped }
+fn work() throws(Failure) { throw Failure.Stopped }
+
+fn isolated() throws(Failure) {
+    scope(isolated) {
+        go work()
+    }
+}
+fn linked() throws(TaskFailures<Failure>) {
+    scope {
+        go work()
+    }
+}
+fn silent() {
+    scope(isolated) {
+        go work()
+    }
+}

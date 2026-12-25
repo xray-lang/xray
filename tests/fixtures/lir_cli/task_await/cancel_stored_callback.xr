@@ -2,7 +2,7 @@ import time
 
 fn sleeper(ready: Sender<i64>) {
     print(1)
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(86400000)
 }
 fn delayed(bias: i64) -> fn(i64) -> i64 {

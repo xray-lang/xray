@@ -178,9 +178,11 @@ static void send_udp_loopback(void *context) {
     CHECK(udp_test_socket_is_open(descriptor) && xrt_billing_finalizer_count(billing) == before + 1);
     xrt_datagram_drop(&abandoned);
     /* A previously abandoned readiness registration can retire its native
-     * lease after its task returns. Observe the finalizer's acknowledgement. */
+     * lease after its task returns. The finalizer is counted before the socket
+     * closes, so wait for both. */
     const uint64_t end = xr_time_monotonic_ms() + 1500;
-    while (xrt_billing_finalizer_count(billing) != before && xr_time_monotonic_ms() < end)
+    while ((xrt_billing_finalizer_count(billing) != before || udp_test_socket_is_open(descriptor)) &&
+        xr_time_monotonic_ms() < end)
         xr_thread_sleep_ms(1);
     CHECK(!abandoned && !udp_test_socket_is_open(descriptor) && xrt_billing_finalizer_count(billing) == before);
     CHECK(xr_recv_timeout(test->receiver, received, sizeof(received), 0) == -1 &&

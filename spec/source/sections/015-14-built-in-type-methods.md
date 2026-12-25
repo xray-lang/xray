@@ -143,7 +143,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-同源 Array 清单保留全部 32 个成员，包括 30 个实例方法、1 个静态方法和 1 个属性。当前准入 28 个成员，包括 26 个实例方法、withCapacity 和 capacity。零实参 `sort()` 对 `Array<i64>`、`Array<string>` 和 `Array<rune>` 升序排序，分别按整数值、UTF-8 字节字典序和 Unicode 标量值比较。`rune` 排序按 `i64(c)` 的码点比较，不引入直接关系运算。比较器与其他元素类型仍拒绝。toString 复用现役 Array 容器显示。未准入的四个实例方法为 iterator、entriesIterator、ptr 和 mutPtr。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
+同源 Array 清单除 iterator、entriesIterator、ptr 和 mutPtr 外都已准入。零实参 `sort()` 对元素为整数、浮点数、bool、rune 或 string 的数组升序排序：数按数值比较，NaN 排在所有数之后，`false` 在 `true` 之前，string 按 UTF-8 字节字典序，rune 按 `i64(c)` 的码点比较，不引入直接关系运算。其他元素类型须给出比较函数：`sort(compareFn)` 接受任何元素类型，`compareFn(a, b)` 小于 0 表示 `a` 在前，大于 0 表示 `b` 在前。两种形式都是稳定排序，相等的元素保持原来的次序。toString 复用现役 Array 容器显示。操作身份来自 `stdlib/types/array.xr` 的同源结构化声明，用本语言写成的成员来自 `stdlib/prelude/array.xr` 和 `stdlib/prelude/array_order.xr`，名字只用于查找。准入是编译和执行边界，完整安全、资源与性能资格仍须各批实际证据。
 
 这些 READ 回调/查询先取得 receiver 的拥有式快照，再按源码顺序各求实参一次；reduce 的顺序为 receiver、callback、initial。reduce 把累积值交给回调：回调第一个形参声明为 `move U`，就地修改并返回它不产生复制；函数字面量没有写模式时沿用这个约定，具名函数须写出 `move`。map/filter/forEach 按递增索引执行，可接受声明允许的省略尾 index 回调；find/findIndex/every/some 按单元素 bool 回调短路。空 reduce 返回 initial，空 every 为 true，空 some/contains 为 false，无匹配 find 为 none、findIndex/indexOf 为 -1。contains/indexOf 在定义处要求 T:Equal；join 本片只支持 string/bool/rune/已准入数值，separator 默认为空字符串并保留 UTF-8/NUL 字节。ref clear 使用既有可写 place 与写回合同，复制值保持独立。回调继续使用普通间接调用的 throw/panic/suspend/取消与所有权管线，不能从未来实例补足约束。本段冻结操作合同，完整回归、安全、OOM 与物理释放资格以实际批次证据为准。
 
@@ -179,11 +179,11 @@ withCapacity/reserve的n<0在全部实参后以现有NUMERIC_RANGE/E0422拒绝�
 
 concat不消费或回写receiver/实参，不产生PLACE_WRITE；完整结果构造并持有成功后才交给调用者。结果及输入可独立修改，嵌套值和Nullable各层保持，复制在class/同步身份处停止，String保留NUL与准确字节。更早receiver/实参/持有失败保优先级，已完成的参数副作用不回滚；结果准备失败/取消清理所有临时owner而不发布部分返回值。内部没有用户callback、新增语言挂起或跨挂起loan；参数本身的效应仍走普通管线。有限尺寸/费用沿现有LIMIT/预算失败，不先作可能溢出的长度和。qualification=allocation:may_heap,failures:allocation,retain,limit,ownership:owned，不承诺capacity/地址/零分配或复杂度；完整Source/VM/native/mixed、故障/三轴/取消/逃逸和物理释放资格尚未完成。
 
-冻结声明族 `ref fill(value: T, start?: i64, end?: i64) -> Array<T>`，value 是一个必需普通READ实参，start/end 是按声明顺序省略的两个尾部可选i64实参；没有方法类型参数、variadic或额外隐式约束。显式实参按value、start、end各一次，receiver的可写place选择器先求值且仅一次；全部显式实参成功后读取该binding当前Array及长度L。省略start取0，省略end取此时L，不能在实参之前抓取长度。const/read Array值、临时Array或无权/const字段拒绝，read class handle的可变字段沿既有身份与字段权限。只要求Array原有可复制/可保存能力；普通泛型在定义处检查，Checked特化后复验，描述查询不授予额外调用、可见性或构造权限。
+冻结声明族 `ref fill(value: T, start: i64 = 0, end: i64? = null) -> Array<T>`，value 是一个必需普通READ实参，start/end 是按声明顺序省略的两个尾部可选实参；没有方法类型参数、variadic或额外隐式约束。显式实参按value、start、end各一次，receiver的可写place选择器先求值且仅一次；全部显式实参成功后读取该binding当前Array及长度L。省略start取0，省略end或给出null取此时L，不能在实参之前抓取长度。const/read Array值、临时Array或无权/const字段拒绝，read class handle的可变字段沿既有身份与字段权限。只要求Array原有可复制/可保存能力；普通泛型在定义处检查，Checked特化后复验，描述查询不授予额外调用、可见性或构造权限。
 
 fill使用严格半开区间 `[start,end)`，必须 `0≤start≤end≤L`；不使用负索引归一化或clamp，不能继承Array切片的范围政策。合法空区间含 `[0,0)` 和 `[L,L)`，保全部元素；L=0时默认区间合法。非法负值、反序或越界在全部显式实参之后、任何填充候选或root发布之前，经真实NUMERIC_RANGE/E0422 panic拒绝。沿现有E0422 detail `{code=422,reserved=0,index=0,length=0}` 与消息，不伪造bounds、ASSERT或故意坏GET；更早已实际发生的选择器、求值、读取、持有或预算失败保持其原优先级，既有副作用不回滚。
 
-合法时保持长度L，区间内各元素为value的普通拥有式逻辑副本，其余元素原序保留。返回拥有式Array<T>与发布receiver为独立逻辑值，旧alias保旧值；复制在class/同步身份边界停止，保所有Nullable层、String NUL和其它已准入元素类别。不承诺底层地址、capacity、零分配、零retain或线性复杂度；容量观察与reserve合同另冻。完整私有候选、拥有返回和可失败持有先于唯一PLACE_WRITE，准备/发布失败及提交前取消保全发布前root/alias/identity并清临时owner；发布后父表达式或结果交接失败/取消不回滚已提交方法副作用。内部无用户callback、语言yield/await或跨挂起loan，原真实量子取消与费用仍生效。qualification为allocation=may_heap、failures=allocation,retain,limit、ownership=owned。冻结不等于已准入；当前正式Array仍21/32。
+合法时保持长度L，区间内各元素为value的普通拥有式逻辑副本，其余元素原序保留。返回拥有式Array<T>与发布receiver为独立逻辑值，旧alias保旧值；复制在class/同步身份边界停止，保所有Nullable层、String NUL和其它已准入元素类别。不承诺底层地址、capacity、零分配、零retain或线性复杂度；容量观察与reserve合同另冻。完整私有候选、拥有返回和可失败持有先于唯一PLACE_WRITE，准备/发布失败及提交前取消保全发布前root/alias/identity并清临时owner；发布后父表达式或结果交接失败/取消不回滚已提交方法副作用。内部无用户callback、语言yield/await或跨挂起loan，原真实量子取消与费用仍生效。qualification为allocation=may_heap、failures=allocation,retain,limit、ownership=owned。
 
 | 成员 | 类型/说明 |
 |--|--|
@@ -195,7 +195,7 @@ fill使用严格半开区间 `[start,end)`，必须 `0≤start≤end≤L`；不�
 | `indexOf(x)` / `contains(x)` | 只读查询 |
 | `join(sep?)` | 只读 receiver，拼接为字符串 |
 | `ref swap(i, j)` | 交换两个元素 |
-| `ref reverse()` / `ref sort(cmp?)` | 修改 receiver 的排列 |
+| `ref reverse()` / `ref sort(cmp?)` | 修改 receiver 的排列；`sort` 稳定 |
 | `map(fn)` / `filter(fn)` / `reduce(fn, init)` | 只读快照；map/filter 的元素回调可带 index，reduce 为 `fn(move U, T) -> U` |
 | `forEach(fn)` / `find(fn)` / `findIndex(fn)` / `every(fn)` / `some(fn)` | 只读快照；forEach 可带 index，其余为 `fn(T)->bool` 的短路查询 |
 | `ref fill(v, start?, end?)` / `ref clear()` | 填充或清空 |
@@ -281,7 +281,7 @@ Array 没有 `slice()` / `splice()` / `flat()` / `copyWithin()` 方法。`arr[st
 | `JSON.asObject(value)` / `JSON.asArray(value)` | 返回共享底层存储的可空 object/array 视图，不复制 |
 | `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | 按 `JSON.Path` 读取并解码。`get` 失败时返回 `null`。`require` 在路径无法到达节点时抛 `JSON.PathError.NotFound`，在节点存在但无法解码为 `T` 时抛 `JSON.PathError.TypeMismatch` |
 | `JSON.containsPath(root, path)` | 判断完整路径是否存在 |
-| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | 从可写根值修改或删除路径。父节点缺失、`set` 的索引越界或路径为空时抛 `JSON.PathError.NotFound`，路径上的节点不是该段所需的对象或数组时抛 `JSON.PathError.TypeMismatch`。末段对象键缺失或数组索引越界时 `remove` 返回 `false` |
+| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | 就地修改或删除 `root` 中的路径。`root` 是类型为 `JSON.Value` 或 `JSON.Object` 的 `var`，或它的字段、元素，实参不写 `ref`。父节点缺失、`set` 的索引越界或路径为空时抛 `JSON.PathError.NotFound`，路径上的节点不是该段所需的对象或数组时抛 `JSON.PathError.TypeMismatch`。末段对象键缺失或数组索引越界时 `remove` 返回 `false` |
 | `JSON.merge(parts)` | 将 `JSON.WithRest<T>` 的 typed 部分和顶层 rest 重新组成 `JSON.Object` |
 
 显式解码为 `i64` 时，有效数字须为整数词形，含小数点或指数时抛 `JSON.ParseError.TypeMismatch`。显式解码为 `f64` 时，所有合法 JSON 数字词形均按 binary64 最近值舍入，中点取偶数，下溢到零时保留符号。超出目标范围时抛 `JSON.ParseError.OutOfRange`。
@@ -353,14 +353,23 @@ print(len(empty))           // 0
 
 ### 14.14 `Regex`
 
+`regex.compile(pattern, flags?)` 编译一个模式，返回 `Regex`；模式或标志有错时抛出 `RegexError`。`Regex` 不可变，任务之间可以共享。标志是字母：`i` 忽略大小写，`m` 让 `^`、`$` 匹配每一行，`s` 让点号匹配换行，`U` 交换带 `?` 与不带 `?` 的量词。
+
 | 方法 | 说明 |
 |--|--|
-| `test(s)` | 是否匹配 |
-| `find(s)` | 首个匹配 |
-| `findAll(s)` | 所有匹配 |
-| `findText(s)` / `findGroup(s, index)` | 首个匹配文本 / 捕获组文本 |
-| `replace(s, replacement)` | 替换 |
-| `split(s, limit?)` | 分割 |
+| `test(text)` | 是否有匹配 |
+| `count(text)` | 匹配的个数 |
+| `find(text, offset?)` | 从字节位置 `offset` 起的首个匹配，没有时为 `null` |
+| `fullFind(text)` | 覆盖整段文本的匹配，没有时为 `null` |
+| `findAll(text, limit?)` | 从左到右互不重叠的所有匹配 |
+| `replace(text, by)` / `replaceAll(text, by)` | 替换首个匹配 / 所有匹配 |
+| `split(text, limit?)` | 以匹配为分隔的各段 |
+
+`limit` 是结果个数的上限，`null` 表示不限。替换文本中，`$1` 与 `${1}` 代表分组，`$0` 代表整个匹配，`$$` 代表 `$`；分组不存在或 `${` 没有闭合时抛出 `RegexError.Replacement`。在普通字符串字面量里 `${1}` 须写成 `\${1}`。
+
+`RegexMatch` 有字段 `start`、`end`，是被搜索文本中的字节位置；`text()` 返回匹配的文本，`group(index)` 返回分组的文本，没有参与匹配的分组为 `null`，`groupCount()` 返回分组个数。
+
+起点最靠左的匹配优先；起点相同时，按书写顺序取第一个能成功的备选分支，因此 `a|ab` 在 `"ab"` 中匹配 `a`。
 
 ### 14.15 构建字符串
 
@@ -546,7 +555,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-The source-derived Array inventory retains all 32 members, including 30 instance methods, one static method and one field. Structured declarations currently admit 28 members, including 26 instance methods, withCapacity and capacity. With no arguments, `sort()` orders `Array<i64>`, `Array<string>` and `Array<rune>` in ascending order by integer value, lexicographic UTF-8 byte order and Unicode scalar value, respectively. Rune sorting compares the code points given by `i64(c)` without introducing direct relational operators. Comparators and other element types are still rejected. toString uses the existing Array container display. The four unadmitted instance methods are iterator, entriesIterator, ptr and mutPtr. Operation identities come from the structured declarations in `stdlib/types/array.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
+Every member of the source-derived Array inventory is admitted except iterator, entriesIterator, ptr and mutPtr. With no arguments, `sort()` puts an Array of integers, floats, bools, runes or strings in ascending order: numbers by value with NaN behind them, `false` before `true`, strings by lexicographic UTF-8 byte order and runes by the code points given by `i64(c)`, without introducing direct relational operators. Other element types need a comparison function: `sort(compareFn)` takes every element type, and `compareFn(a, b)` is below 0 when `a` goes first and above 0 when `b` goes first. Both forms are stable: elements that compare equal keep their order. toString uses the existing Array container display. Operation identities come from the structured declarations in `stdlib/types/array.xr`; the members written in the language come from `stdlib/prelude/array.xr` and `stdlib/prelude/array_order.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
 
 These READ callbacks/queries first own the receiver snapshot, then evaluate each explicit argument once in source order; reduce orders receiver, callback, initial. reduce hands its accumulator to the callback: the first callback parameter is declared `move U`, so editing it in place and returning it copies nothing. A function literal that writes no mode takes this one from its place, and a named function has to declare `move`. map/filter/forEach visit increasing indices and allow the trailing index argument to be omitted where the declaration permits it. find/findIndex/every/some short-circuit using a single-element bool callback. Empty reduce returns initial, empty every is true, empty some/contains is false, and no match produces none for find or -1 for findIndex/indexOf. contains/indexOf require T:Equal at the definition. This join subset admits string/bool/rune/admitted numeric elements, defaults its separator to the empty string and preserves UTF-8/NUL bytes. ref clear uses existing writable-place and writeback contracts; copied values remain independent. Callbacks keep ordinary indirect-call throw/panic/suspend/cancellation and ownership semantics; future instances cannot supply missing constraints. This paragraph freezes operation contracts; full regression, safety, OOM and physical-release qualification requires actual batch evidence.
 
@@ -589,7 +598,7 @@ Qualification is allocation=may_heap, failures=allocation,retain,limit and owner
 | `indexOf(x)` / `contains(x)` | read-only query |
 | `join(sep?)` | read-only receiver; concatenates into a string |
 | `ref swap(i, j)` | exchanges two elements |
-| `ref reverse()` / `ref sort(cmp?)` | changes the receiver's ordering |
+| `ref reverse()` / `ref sort(cmp?)` | changes the receiver's ordering; `sort` is stable |
 | `map(fn)` / `filter(fn)` / `reduce(fn, init)` | read snapshot; map/filter callbacks may take an index; reduce uses `fn(move U, T) -> U` |
 | `forEach(fn)` / `find(fn)` / `findIndex(fn)` / `every(fn)` / `some(fn)` | read snapshot; forEach may take an index; the others short-circuit with `fn(T)->bool` |
 | `ref fill(v, start?, end?)` / `ref clear()` | fill or clear |
@@ -677,7 +686,7 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | `JSON.asObject(value)` / `JSON.asArray(value)` | returns a nullable view sharing the underlying object/array storage, without copying |
 | `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | Reads and decodes at a `JSON.Path`. `get` returns `null` on failure. `require` throws `JSON.PathError.NotFound` when the path cannot reach a node and `JSON.PathError.TypeMismatch` when the node exists but cannot decode as `T`. |
 | `JSON.containsPath(root, path)` | tests whether the complete path exists |
-| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path from a writable root. A missing parent, an index out of bounds in `set` and an empty path throw `JSON.PathError.NotFound`. A node on the path that is not the object or array its segment needs throws `JSON.PathError.TypeMismatch`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
+| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path of `root` in place. `root` is a `var` of type `JSON.Value` or `JSON.Object`, or a field or element of one, and the argument is written without `ref`. A missing parent, an index out of bounds in `set` and an empty path throw `JSON.PathError.NotFound`. A node on the path that is not the object or array its segment needs throws `JSON.PathError.TypeMismatch`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
 | `JSON.merge(parts)` | recombines the typed and top-level rest parts of `JSON.WithRest<T>` as a `JSON.Object` |
 
 Explicit `i64` decoding accepts integer tokens. A valid number with a decimal point or exponent throws `JSON.ParseError.TypeMismatch`. Explicit `f64` decoding rounds any valid JSON number to the nearest binary64 value with ties to even and preserves the sign of an underflow to zero. A number outside the target range throws `JSON.ParseError.OutOfRange`.
@@ -749,14 +758,23 @@ The `datetime` module provides factory functions through `import datetime`: `now
 
 ### 14.14 `Regex`
 
+`regex.compile(pattern, flags?)` compiles a pattern into a `Regex` and throws `RegexError` for a wrong pattern or flag. A `Regex` never changes, so tasks may share it. The flags are letters: `i` ignores case, `m` lets `^` and `$` match at every line, `s` lets a dot match a newline, and `U` swaps the meaning of a quantifier with and without `?`.
+
 | Method | Description |
 |--|--|
-| `test(s)` | match predicate |
-| `find(s)` | first match |
-| `findAll(s)` | all matches |
-| `findText(s)` / `findGroup(s, index)` | first matched text / capture-group text |
-| `replace(s, replacement)` | replacement |
-| `split(s, limit?)` | split |
+| `test(text)` | whether there is a match |
+| `count(text)` | number of matches |
+| `find(text, offset?)` | first match at or after the byte position `offset`, or `null` |
+| `fullFind(text)` | match that covers the whole text, or `null` |
+| `findAll(text, limit?)` | all matches from left to right, none overlapping another |
+| `replace(text, by)` / `replaceAll(text, by)` | replace the first match / every match |
+| `split(text, limit?)` | the parts between the matches |
+
+`limit` is the largest number of results, and `null` means no limit. In a replacement, `$1` and `${1}` stand for a group, `$0` for the whole match, and `$$` for `$`; a group that does not exist or an unclosed `${` throws `RegexError.Replacement`. An ordinary string literal spells `${1}` as `\${1}`.
+
+A `RegexMatch` has the fields `start` and `end`, byte positions in the searched text; `text()` returns the matched text, `group(index)` the text of a group, or `null` for a group that took no part, and `groupCount()` the number of groups.
+
+The leftmost match wins. Among matches with the same start, the first alternative as written that succeeds wins, so `a|ab` matches `a` in `"ab"`.
 
 ### 14.15 Building Strings
 

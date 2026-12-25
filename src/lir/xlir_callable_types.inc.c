@@ -63,7 +63,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
         (type->parameter_count && !type->parameters) ||
         (type->flags & ~(XR_LIR_CALLABLE_NO_SUSPEND | XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_SENDABLE)) ||
         !xr_lir_internal_type_valid(m, type->result, true) || type->result == XR_LIR_I64_REF ||
-        xr_lir_local_map_binding_payload(m, type->result) ||
+        xr_lir_value_ref_payload(m, type->result) ||
         type->result >= XR_LIR_TYPE_COUNT + ordinal ||
         (type->result >= XR_LIR_TYPE_COUNT && m->types[type->result - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS &&
             !xr_lir_class_callback_signature(m, type)) ||
@@ -81,7 +81,7 @@ static bool lir_callable_signature_valid(const XrLirModule *m, const XrLirCallab
     for (uint32_t p = 0; p < type->parameter_count; ++p) {
         XrLirCallableParameter parameter = type->parameters[p];
         if (!xr_lir_internal_type_valid(m, parameter.type, false) ||
-            xr_lir_local_map_binding_payload(m, parameter.type) ||
+            (xr_lir_value_ref_payload(m, parameter.type) && !xr_lir_class_ref_payload(m, parameter.type)) ||
             parameter.type >= XR_LIR_TYPE_COUNT + ordinal ||
             (parameter.type >= XR_LIR_TYPE_COUNT && m->types[parameter.type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_CLASS &&
                 !xr_lir_class_callback_signature(m, type)) ||

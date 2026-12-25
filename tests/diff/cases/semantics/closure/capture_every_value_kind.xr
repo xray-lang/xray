@@ -1,0 +1,109 @@
+// A function value can capture an immutable value of every kind, both when it
+// is only passed down and when it outlives the function that made it.
+enum Color { Red, Green }
+enum Step { Many { items: Array<string> }, Say { text: string, times: i64 }, Stop }
+struct Point { x: i64
+    y: f64 }
+struct Named { name: string
+    size: i64? }
+
+enum Tree { Leaf { value: i64 }, Node { parts: Array<Tree> } }
+class Holder {
+    run: fn(i64) -> string
+    init(run: escaping fn(i64) -> string) { this.run = run }
+}
+
+fn call(f: fn(i64) -> string) -> string { return f(1) }
+
+fn narrow(a: i32, b: f32, c: rune, d: u16, e: u8) -> fn(i64) -> string {
+    return fn(n: i64) -> string { return "${a} ${b} ${c} ${d} ${e} ${n}" }
+}
+fn optional(a: i64?, b: bool?, c: f64?, d: rune?, e: u8?) -> fn(i64) -> string {
+    return fn(n: i64) -> string {
+        return "${a ?? -1} ${b ?? false} ${c ?? 0.5} ${d ?? '-'} ${e ?? 0} ${n}"
+    }
+}
+fn color(c: Color, d: Color?) -> fn(i64) -> string {
+    return fn(n: i64) -> string { return "${c == Color.Green} ${d == null} ${n}" }
+}
+fn step(s: Step, tag: string?) -> fn(i64) -> string {
+    return fn(n: i64) -> string {
+        return match (s) {
+            Step.Many{items} => items[n],
+            Step.Say{text, times} => "${text}${times * n}${tag ?? "-"}",
+            Step.Stop => "stop",
+        }
+    }
+}
+fn maybeStep(s: Step?) -> fn(i64) -> string {
+    return fn(n: i64) -> string { return s == null ? "none" : step(s!, null)(n) }
+}
+fn pairs(a: (i64, f64), b: (string, i64)) -> fn(i64) -> string {
+    return fn(n: i64) -> string {
+        const (x, y) = a
+        const (s, k) = b
+        return "${x} ${y} ${s} ${k + n}"
+    }
+}
+fn records(p: Point, q: Point?, r: Named, s: Named?) -> fn(i64) -> string {
+    return fn(n: i64) -> string {
+        return "${p.x + n} ${q?.x ?? -1} ${r.name} ${r.size ?? 0} ${s?.name ?? "none"}"
+    }
+}
+fn sum(tree: Tree) -> i64 {
+    var total = 0
+    match (tree) {
+        Tree.Leaf{value} => { total = value },
+        Tree.Node{parts} => { for (part in parts) { total += sum(part) } },
+    }
+    return total
+}
+fn tree(t: Tree, parts: Array<Tree>) -> fn(i64) -> string {
+    return fn(n: i64) -> string { return "${sum(t) + n} ${len(parts)}" }
+}
+
+var current: fn(i64) -> string = color(Color.Red, null)
+
+fn main() {
+    const i: i64? = 4
+    const none: i64? = null
+    const c = Color.Green
+    const s = Step.Say{text: "t${1}", times: 3}
+    const t = (3, "pair${1}")
+    const p = Point{x: 7, y: 0.5}
+    const small: i32 = -7
+    print(call(fn(n: i64) -> string { return "${(i ?? 0) + n} ${none ?? n}" }))
+    print(call(fn(n: i64) -> string { return "${c == Color.Red} ${small} ${p.x} ${p.y}" }))
+    print(call(fn(n: i64) -> string {
+        const (a, b) = t
+        return match (s) { Step.Say{text, times} => "${text}${times + a}${b}", _ => "other" }
+    }))
+
+    print(narrow(-7, 2.5, 'k', 65535, 200)(1))
+    print(optional(5, true, 2.25, 'z', 9)(2), optional(null, null, null, null, null)(3))
+    print(color(Color.Green, null)(1), color(Color.Red, Color.Red)(2))
+    print(step(Step.Many{items: ["a${1}", "b${2}"]}, null)(1), step(s, "end${1}")(2), step(Step.Stop, "x")(3))
+    print(maybeStep(null)(1), maybeStep(Step.Say{text: "say", times: 5})(2))
+    print(pairs((1, 1.5), ("s${2}", 40))(2))
+    print(records(p, null, Named{name: "n${1}", size: 6}, null)(1))
+    print(records(p, p, Named{name: "m", size: null}, Named{name: "o${3}", size: null})(2))
+
+    // Kept together: each owns what it captured.
+    var kept: Array<fn(i64) -> string> = []
+    for (k in 0..3) { kept.push(step(Step.Say{text: "k${k}", times: k}, k == 1 ? "one" : null)) }
+    for (f in kept) { print(f(10)) }
+
+    // A module variable and an object can hold them too.
+    const leaves = [Tree.Leaf{value: 3}, Tree.Leaf{value: 4}]
+    print(current(0))
+    current = tree(Tree.Node{parts: leaves}, leaves)
+    print(current(10))
+    const holder = Holder(current)
+    current = records(p, p, Named{name: "g${1}", size: 2}, null)
+    print(holder.run(20), current(3))
+    current = holder.run
+    holder.run = pairs((4, 0.5), ("h${1}", 5))
+    print(holder.run(1), current(30))
+}
+
+main()

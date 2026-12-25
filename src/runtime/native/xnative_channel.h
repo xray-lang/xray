@@ -92,25 +92,23 @@ typedef enum XrtChannelDeadlineState {
  * false, changing nothing, for any other waiter or state. */
 XR_FUNC bool xrt_channel_held_take(XrtChannelWait *, int64_t *value, bool *sending, XrtChannelResult *);
 /* One blocking send or receive of a counted reference, without its
- * cancellation checkpoint. A send takes the reference over whatever comes of
- * it; a receive hands its reference to the caller. */
+ * cancellation checkpoint. A send takes the reference over and answers with
+ * it when nothing else did; a receive hands its reference to the caller. */
 XR_FUNC XrtChannelOwnerResult xrt_channel_owner_begin(XrtExec *, XrtScheduler *, XrtManagedHeader *, bool sending,
     XrtManagedHeader *owned, XrtChannelI64Wait *, uint32_t source);
-/* A nonblocking send that empties the place of the reference it took over. */
-XR_FUNC uint32_t xrt_native_channel_send_owner(XrtExec *, XrtManagedHeader *sender, XrtManagedHeader **owned,
-    uint32_t source);
 /* A channel whose messages are the references ELEMENT describes. */
 XR_FUNC void xrt_channel_owner_new(int64_t capacity, const XrtValuePlan *element, XrtManagedHeader **sender,
     XrtManagedHeader **receiver, uint32_t source);
 XR_FUNC bool xrt_channel_wait_finish(XrtChannelWait *, XrtChannelResult);
 XR_FUNC bool xrt_channel_wait_cancel(XrtChannelWait *);
 XR_FUNC void xrt_channel_wait_drop(XrtChannelWait *);
-/* Terminal semantics shared by generated C and the register VM: a send on a
- * closed transmitter panics, loss of the receiving side cancels the task. */
+/* The answer to a finished operation, for generated C and the register VM. A
+ * send that nothing took over answers with its message. */
 XR_FUNC XrtChannelI64Result xrt_channel_i64_outcome(XrtExec *, bool sending, XrtChannelResult, int64_t value, uint32_t source_id);
-/* Take a parked operation's result and drop its token. A timed take reports
- * Timeout and Closed as regular outcomes. */
-XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtExec *, XrtChannelI64Wait *, bool timed, uint32_t source_id);
+XR_FUNC XrtChannelOwnerResult xrt_channel_owner_outcome(XrtExec *, bool sending, XrtChannelResult, int64_t word,
+    uint32_t source_id);
+/* Take a parked operation's result and drop its token. */
+XR_FUNC XrtChannelI64Result xrt_channel_i64_finish_wait(XrtExec *, XrtChannelI64Wait *, uint32_t source_id);
 /* A timed operation whose try found it blocked: parks the running task, or
  * the root, on its held waiter and arms the deadline on it. Returns the
  * outcome of an attempt that completed instead, as a timed take reports it;

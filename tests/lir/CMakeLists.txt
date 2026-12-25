@@ -97,11 +97,11 @@ target_link_libraries(test_lir_lower_allocations PRIVATE xray_lir xray_xir_sourc
 add_executable(test_lir_lower_allocations_l3 test_lir_lower_allocations_l3.c)
 target_link_libraries(test_lir_lower_allocations_l3 PRIVATE xray_lir xray_xir_source)
 add_executable(test_lir_allocations test_lir_allocations.c
-    "${PROJECT_SOURCE_DIR}/src/lir/xlir_verify.c")
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir_verify.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c")
 add_executable(test_lir_allocations_l3 test_lir_allocations_l3.c
-    "${PROJECT_SOURCE_DIR}/src/lir/xlir_verify.c")
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir_verify.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c")
 add_executable(test_lir_block_facts_faults test_lir_block_facts_faults.c
-    "${PROJECT_SOURCE_DIR}/src/lir/xlir.c")
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c")
 add_executable(test_lir_print test_lir_print.c)
 target_link_libraries(test_lir_print PRIVATE xray_lir)
 add_executable(test_lir_print_allocations test_lir_print_allocations.c)
@@ -701,15 +701,15 @@ add_test(NAME lir_recursive_array_class_backedge COMMAND ${XRAY_PYTHON} "${CMAKE
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/recursive-array-class-backedge" ${lir_c_native_options})
 set_tests_properties(lir_recursive_array_class_backedge PROPERTIES LABELS "unit;lir;vm;native;ownership" TIMEOUT 120)
-add_test(NAME lir_payloaded_enum_tuple_reject COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
+add_test(NAME lir_payloaded_enum_tuple COMMAND ${XRAY_PYTHON} -X utf8 "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
-    --program tests/lir/programs/payloaded-enum-tuple-reject.xr --refuse "Tuple field has no canonical inline value carrier"
+    --program tests/lir/programs/payloaded-enum-tuple.xr --expect "true,雪,normal"
     --command-timeout 30
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
-    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/payloaded-enum-tuple-reject" ${lir_c_native_options})
-set_tests_properties(lir_payloaded_enum_tuple_reject PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)
+    --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/payloaded-enum-tuple" ${lir_c_native_options})
+set_tests_properties(lir_payloaded_enum_tuple PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)
 add_test(NAME lir_sum_layout COMMAND ${XRAY_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test_lir_sum_types.py"
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"

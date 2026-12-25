@@ -1,5 +1,5 @@
 fn worker(tx: Sender<i64>) -> i64 {
-    tx.send(42)
+    _ = tx.send(42)
     return 7
 }
 fn example() {

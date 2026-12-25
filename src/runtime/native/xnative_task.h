@@ -103,6 +103,10 @@ struct XrtScheduler {
     XrtFrameList frames;
     /* Set once under the scheduler lock; any runner may test it. */
     _Atomic(XrtManagedStatus) fault;
+    /* The host withdrew the execution: every task has a request to cancel,
+     * which a running one takes up at its next step and the monitor brings
+     * to a parked one. */
+    _Atomic(bool) withdrawn;
     /* Every finishing runner advances completions and every spawner
      * advances last_id, while the fields around them are read on each
      * spawn and each step: each counter keeps cache lines of its own. The
@@ -128,7 +132,11 @@ struct XrtScheduler {
      * its own. xrt_sched_suspensions adds them up. */
     uint64_t suspensions;
     uint64_t main_thread;
-    bool disposing, root_cancel_mask, root_woken;
+    /* root_heeds: the wait of a root that has no record of its own ends when
+     * the host withdraws. */
+    bool disposing, root_cancel_mask, root_woken, root_heeds;
+    /* As XrtTask.unwinds, for the root and the task that continues it. */
+    _Atomic(uint16_t) root_unwinds;
     /* The program allows its root to continue on any worker. */
     bool root_roams;
     /* The test runner owns this report through the last worker join. */
@@ -315,70 +323,36 @@ XR_FUNC void xrt_task_context_release(int64_t context);
 XR_FUNC XrtManagedStatus xrt_task_context_owners(int64_t context,XrtManagedOwnerVisitor visit,void *visitor_context);
 /* The scheduler of the execution bound on this thread, or NULL. */
 XR_DATA XR_THREAD_LOCAL XrtScheduler *xrt_bound_tasks;
-/* The word xrt_sys_swap_held_lock exchanges. The sys module keeps it. A batch
- * lends it to its lanes, and joining a Thread is refused while it is set. */
+/* The word xrt_sys_swap_held_lock exchanges. The sys module keeps it. Joining a
+ * Thread is refused while it is set. */
 XR_DATA XR_THREAD_LOCAL int64_t xrt_held_lock;
 static inline XrtScheduler *xrt_execution_tasks(void) {
     return xrt_bound_tasks;
 }
 XR_FUNC XrtTaskResult xrt_task_failure_result(const struct XrtExecutionFailure *);
-/* A batch splits count items into XRT_BATCH_BLOCKS contiguous logical
- * blocks, or count blocks when fewer; the first count % blocks blocks hold
- * one item more. The blocks depend on count alone, never on the workers,
- * load or completion order. */
-#define XRT_BATCH_BLOCKS 256u
-/* One call covers one block, [begin, end). lane names the executor running
- * it: the caller is lane 0, and no two threads run one lane at once, so a
- * lane may own private state; it says nothing about which blocks it gets. */
+/* One call covers the items [begin, end), in their order. lane names the
+ * executor running it: the caller is lane 0, and no two threads run one lane
+ * at once, so a lane may own private state; it says nothing about which items
+ * it gets. A callback neither suspends nor fails, and does not keep the
+ * context. */
 typedef void (*XrtBatchLane)(void *context, uint32_t lane, uint64_t begin, uint64_t end);
-/* The caller owns context until every dispatched lane retires. A callback
- * may enter a nested batch and neither suspends nor retains the context.
- * The scheduler bounds the lane count by its quota and the block count, and
- * idle lanes claim the next unstarted block. A zero request selects the
- * available quota. A failure stops further claims; it is transferred into
- * the empty failure slot after joining, independently of status. */
-XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, uint64_t count,
-    int64_t requested, XrtBatchLane, void *context, struct XrtExecutionFailure *failure);
-/* The scheduler transports partial object representations without doing
- * arithmetic. The backend adapters supply the admitted scalar semantics. */
-typedef struct XrtBatchWordReduce {
-    uint64_t count;
-    int64_t requested, initial;
-    int64_t (*lane)(void *context, uint32_t lane, uint64_t begin, uint64_t end);
-    int64_t (*combine)(void *context, int64_t left, int64_t right);
+typedef struct XrtBatchRequest {
+    /* The items before done have run: 0 at first, then what the last call left. */
+    uint64_t count, done;
+    int64_t workers; /* The most lanes, or 0 for the quota of the scheduler. */
+    XrtBatchLane lane;
     void *context;
-} XrtBatchWordReduce;
-/* Each block returns its own partial, folded left to right inside it. The
- * caller combines them in block order, starting with initial, and publishes
- * result after both succeed, so the result never depends on the workers. */
-XR_FUNC XrtManagedStatus xrt_sched_reduce_word(XrtScheduler *, const XrtBatchWordReduce *,
-    int64_t *result, struct XrtExecutionFailure *failure);
-typedef void (*XrtPlanI64Lane)(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end);
-typedef struct XrtPlanI64Dispatch {
-    XrtManagedHeader *instance;
-    const XrtValuePlan *plan;
-    uint32_t lifecycle_field, lanes_field, empty_field;
-    int64_t count, workers;
-    XrtPlanI64Lane callback;
-    void *context;
-} XrtPlanI64Dispatch;
-XR_FUNC XrtManagedStatus xrt_sched_plan_limit(XrtScheduler *, int64_t requested, int64_t *result);
-/* Successful calls report completed/closed/active through result. A lane
- * failure is transferred independently after the Plan lifecycle is restored. */
-XR_FUNC XrtManagedStatus xrt_sched_plan_i64(XrtScheduler *, const XrtPlanI64Dispatch *,
-    int64_t *result, struct XrtExecutionFailure *failure);
-/* The Plan state is i64. The accumulator and partials are opaque words. */
-typedef struct XrtPlanWordReduce {
-    XrtPlanI64Dispatch dispatch;
-    int64_t initial;
-    int64_t (*lane)(void *context, uint32_t lane, int64_t state, uint64_t begin, uint64_t end);
-    int64_t (*combine)(void *context, int64_t left, int64_t right);
-    void *context;
-} XrtPlanWordReduce;
-/* Only the carrier and range in dispatch are used. The Plan stays active
- * through the coordinator merge. A nonzero disposition leaves result alone. */
-XR_FUNC XrtManagedStatus xrt_sched_plan_reduce_word(XrtScheduler *, const XrtPlanWordReduce *,
-    int64_t *disposition, int64_t *result, struct XrtExecutionFailure *failure);
+    bool cancelled; /* Any of the items from done on may have run. */
+} XrtBatchRequest;
+/* Runs the items from done on and moves done past them. Idle runners take the
+ * other lanes, and every lane has retired when the call returns. The caller
+ * owns the context until then. The batch stops early, with done before count,
+ * once the caller has a cancellation to deliver, which is then in cancelled, or
+ * on one lane once its turn is over. The caller then passes a checkpoint, which
+ * unwinds it or lets others run, and calls again. */
+XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *, XrtBatchRequest *);
+/* How many lanes a batch with this worker count may have. */
+XR_FUNC int64_t xrt_sched_lanes(XrtScheduler *, int64_t requested);
 XR_FUNC XrtManagedStatus xrt_sched_spawn(XrtScheduler *, XrtTaskEntry, void *context,
     uint32_t worker_id, const int64_t *arguments, uint32_t count, XrtTaskHandle *empty);
 /* A non-NULL scope admits the task as its member before any runner can see
@@ -486,6 +460,21 @@ XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle in
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskHandle);
+/* Where the error that a scope passes on goes: a value of TYPE of IMAGE, SIZE
+ * bytes at ERROR. METADATA describes the error of the members. ROWS makes the
+ * Array of the failures of an isolated scope in its empty output, and copies
+ * what the rows hold. */
+typedef struct XrtScopeErrorHome {
+    const struct XrtValueImage *image;
+    uint32_t type;
+    const uint8_t *metadata;
+    size_t metadata_size;
+    void *error;
+    size_t size;
+    XrtManagedStatus (*rows)(void *context, uint32_t type, const void *rows, size_t count, XrtManagedHeader **empty);
+    void *context;
+} XrtScopeErrorHome;
+XR_FUNC bool xrt_scope_error_receive(XrtTaskScope *, XrtTaskResult, const XrtScopeErrorHome *, uint32_t source);
 /* Drops the value a finished task delivered to the only wait that can name
  * it, before that wait releases its handle. */
 XR_FUNC void xrt_sched_drop_delivered(XrtScheduler *, XrtTaskHandle);
@@ -503,6 +492,9 @@ XR_FUNC void xrt_sched_require_host_uninstalled(const XrtScheduler *);
 XR_FUNC XrtManagedStatus xrt_sched_settle(XrtScheduler *);
 /* Runs the tasks until none can make progress. */
 XR_FUNC XrtManagedStatus xrt_sched_drain(XrtScheduler *);
+/* Records that the host withdrew the execution. True when a task runs, which
+ * then has a request to cancel. */
+XR_FUNC bool xrt_sched_withdraw(XrtScheduler *);
 /* Deliver a pending cancellation of the running task unless it is masked. */
 XR_FUNC XrtStatus xrt_sched_checkpoint(XrtExec *, XrtScheduler *, uint32_t source_id);
 /* Report unobserved business errors without changing the root outcome. */

@@ -17,36 +17,46 @@
 import regex
 import { RegexError } from regex
 
+// Whether compile accepts the pattern.
+fn accepts(pattern: string) -> bool {
+    try {
+        const re = regex.compile(pattern)
+        return re.pattern == pattern
+    } catch (e: regex.RegexError) {
+        return false
+    }
+}
+
 // ========== compile ==========
 
 @test
 fn test_compile_basic() throws(regex.RegexError) {
-    var re = (regex.compile("abc"))
-    expectEqual(regex.test(re, "xxabcyy"), true)
+    var re = regex.compile("abc")
+    expectEqual(re.test("xxabcyy"), true)
 }
 
 @test
 fn test_compile_empty() throws(regex.RegexError) {
-    var re = (regex.compile(""))
-    expectEqual(regex.test(re, "anything"), true)
-    expectEqual(regex.test(re, ""), true)
+    var re = regex.compile("")
+    expectEqual(re.test("anything"), true)
+    expectEqual(re.test(""), true)
 }
 
 @test
 fn test_compile_flags() throws(regex.RegexError) {
-    var re = (regex.compile("abc", "i"))
-    expectEqual(regex.test(re, "xABCy"), true)
-    var plain = (regex.compile("abc"))
-    expectEqual(regex.test(plain, "xABCy"), false)
+    var re = regex.compile("abc", "i")
+    expectEqual(re.test("xABCy"), true)
+    var plain = regex.compile("abc")
+    expectEqual(plain.test("xABCy"), false)
 }
 
 @test
-fn test_compile_is_valid() {
-    expectEqual(regex.isValid("\\d+"), true)
-    expectEqual(regex.isValid("["), false)
-    expectEqual(regex.isValid("a("), false)
-    expectEqual(regex.isValid("a{3,1}"), false)
-    expectEqual(regex.isValid("(a)(b)(c)"), true)
+fn test_compile_accepts_or_refuses() {
+    expectEqual(accepts("\\d+"), true)
+    expectEqual(accepts("["), false)
+    expectEqual(accepts("a("), false)
+    expectEqual(accepts("a{3,1}"), false)
+    expectEqual(accepts("(a)(b)(c)"), true)
 }
 
 @test
@@ -54,7 +64,7 @@ fn test_compile_invalid_unmatched_paren() {
     var threw = false
     try {
         var re = regex.compile("a(")
-        expectEqual(regex.test(re, "a"), false)
+        expectEqual(re.test("a"), false)
     } catch (e: RegexError) {
         threw = true
     }
@@ -66,7 +76,7 @@ fn test_compile_invalid_unmatched_bracket() {
     var threw = false
     try {
         var re = regex.compile("[abc")
-        expectEqual(regex.test(re, "a"), false)
+        expectEqual(re.test("a"), false)
     } catch (e: RegexError) {
         threw = true
     }
@@ -78,7 +88,7 @@ fn test_compile_invalid_bad_repeat() {
     var threw = false
     try {
         var re = regex.compile("a{3,1}")
-        expectEqual(regex.test(re, "a"), false)
+        expectEqual(re.test("a"), false)
     } catch (e: RegexError) {
         threw = true
     }
@@ -96,7 +106,7 @@ fn test_compile_rejects_too_many_capture_groups() {
     var threw = false
     try {
         var re = regex.compile(pat)
-        expectEqual(regex.test(re, "a"), false)
+        expectEqual(re.test("a"), false)
     } catch (e: RegexError) {
         threw = true
     }
@@ -107,374 +117,375 @@ fn test_compile_rejects_too_many_capture_groups() {
 
 @test
 fn test_match_simple() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("hello")), "hello world"), true)
-    expectEqual(regex.test((regex.compile("hello")), "goodbye"), false)
+    expectEqual(regex.compile("hello").test("hello world"), true)
+    expectEqual(regex.compile("hello").test("goodbye"), false)
 }
 
 @test
 fn test_literal_no_match_empty_text() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("abc")), ""), false)
+    expectEqual(regex.compile("abc").test(""), false)
 }
 
 @test
 fn test_match_digits() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\d+")), "abc123"), true)
-    expectEqual(regex.test((regex.compile("\\d+")), "no digits"), false)
+    expectEqual(regex.compile("\\d+").test("abc123"), true)
+    expectEqual(regex.compile("\\d+").test("no digits"), false)
 }
 
 @test
 fn test_find_position() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("world")), "hello world")
+    var m = regex.compile("world").find("hello world")
     expect(m != null)
     expectEqual(m!.start, 6)
     expectEqual(m!.end, 11)
-    expectEqual(m!.text, "world")
+    expectEqual(m!.text(), "world")
 }
 
 @test
 fn test_find_at_offset() throws(regex.RegexError) {
-    var re = (regex.compile("a"))
-    var m = regex.find(re, "aXa", 1)
+    var re = regex.compile("a")
+    var m = re.find("aXa", 1)
     expect(m != null)
     expectEqual(m!.start, 2)
 }
 
 @test
 fn test_full_match_success() throws(regex.RegexError) {
-    expect(regex.fullFind((regex.compile("\\d+")), "12345") != null)
+    expect(regex.compile("\\d+").fullFind("12345") != null)
 }
 
 @test
 fn test_full_match_failure() throws(regex.RegexError) {
-    expect(regex.fullFind((regex.compile("\\d+")), "123abc") == null)
+    expect(regex.compile("\\d+").fullFind("123abc") == null)
 }
 
-// leftmost-LONGEST, so the shorter alternative does not win the full match
+// A full match may need an alternative that find would not choose.
 @test
-fn test_full_match_takes_longest_alternative() throws(regex.RegexError) {
-    expect(regex.fullFind((regex.compile("a|ab")), "ab") != null)
+fn test_full_match_tries_every_alternative() throws(regex.RegexError) {
+    expect(regex.compile("a|ab").fullFind("ab") != null)
 }
 
 // ========== captures ==========
 
 @test
 fn test_capture_simple() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("(\\d+)")), "abc123")
+    var m = regex.compile("(\\d+)").find("abc123")
     expect(m != null)
-    expectEqual(m!.groups[1], "123")
+    expectEqual(m!.group(1), "123")
 }
 
 @test
 fn test_capture_count() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("([a-z]+)(\\d+)")), "abc123")
+    var m = regex.compile("([a-z]+)(\\d+)").find("abc123")
     expect(m != null)
-    expectEqual(len(m!.groups), 3)
-    expectEqual(m!.groups[0], "abc123")
-    expectEqual(m!.groups[1], "abc")
-    expectEqual(m!.groups[2], "123")
+    expectEqual(m!.groupCount(), 2)
+    expectEqual(m!.group(0), "abc123")
+    expectEqual(m!.group(1), "abc")
+    expectEqual(m!.group(2), "123")
 }
 
 @test
 fn test_capture_nested() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("((a)(b))")), "ab")
+    var m = regex.compile("((a)(b))").find("ab")
     expect(m != null)
-    expectEqual(m!.groups[1], "ab")
-    expectEqual(m!.groups[2], "a")
-    expectEqual(m!.groups[3], "b")
+    expectEqual(m!.group(1), "ab")
+    expectEqual(m!.group(2), "a")
+    expectEqual(m!.group(3), "b")
 }
 
 @test
 fn test_noncapture_group() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("(?:ab)(c)")), "abc")
+    var m = regex.compile("(?:ab)(c)").find("abc")
     expect(m != null)
-    expectEqual(len(m!.groups), 2)
-    expectEqual(m!.groups[1], "c")
+    expectEqual(m!.groupCount(), 1)
+    expectEqual(m!.group(1), "c")
 }
 
 // ========== character classes ==========
 
 @test
 fn test_charclass_simple() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("[abc]")), "xbz"), true)
-    expectEqual(regex.test((regex.compile("[abc]")), "xyz"), false)
+    expectEqual(regex.compile("[abc]").test("xbz"), true)
+    expectEqual(regex.compile("[abc]").test("xyz"), false)
 }
 
 @test
 fn test_charclass_range() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("[a-f]+")), "deadbeef"), true)
-    expectEqual(regex.test((regex.compile("[a-f]")), "xyz"), false)
+    expectEqual(regex.compile("[a-f]+").test("deadbeef"), true)
+    expectEqual(regex.compile("[a-f]").test("xyz"), false)
 }
 
 @test
 fn test_charclass_negated() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("[^a]")), "ab"), "b")
-    expectEqual(regex.test((regex.compile("[^abc]")), "abc"), false)
+    expectEqual(regex.compile("[^a]").find("ab")!.text(), "b")
+    expectEqual(regex.compile("[^abc]").test("abc"), false)
 }
 
 @test
 fn test_charclass_combined() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("[a-z0-9_]+")), "x_9"), true)
+    expectEqual(regex.compile("[a-z0-9_]+").test("x_9"), true)
 }
 
 @test
 fn test_predefined_digit() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("\\d+")), "ab123cd"), "123")
+    expectEqual(regex.compile("\\d+").find("ab123cd")!.text(), "123")
 }
 
 @test
 fn test_predefined_word() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("\\w+")), " a_1 "), "a_1")
+    expectEqual(regex.compile("\\w+").find(" a_1 ")!.text(), "a_1")
 }
 
 @test
 fn test_predefined_space() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\s")), "a b"), true)
-    expectEqual(regex.test((regex.compile("\\s")), "ab"), false)
+    expectEqual(regex.compile("\\s").test("a b"), true)
+    expectEqual(regex.compile("\\s").test("ab"), false)
 }
 
 @test
 fn test_predefined_negated() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("\\D+")), "12ab34"), "ab")
-    expectEqual(regex.findText((regex.compile("\\W+")), "ab..cd"), "..")
-    expectEqual(regex.findText((regex.compile("\\S+")), "  xy  "), "xy")
+    expectEqual(regex.compile("\\D+").find("12ab34")!.text(), "ab")
+    expectEqual(regex.compile("\\W+").find("ab..cd")!.text(), "..")
+    expectEqual(regex.compile("\\S+").find("  xy  ")!.text(), "xy")
 }
 
-// A class body does not expand \d: [\d] is the literal 'd'. This is the
-// engine's largest deviation from PCRE and it is deliberate.
+// \d means the digits inside a class body too.
 @test
-fn test_charclass_escape_is_literal() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("[\\d]")), "d"), true)
-    expectEqual(regex.test((regex.compile("[\\d]")), "5"), false)
+fn test_charclass_holds_predefined_sets() throws(regex.RegexError) {
+    expectEqual(regex.compile("[\\d]").test("d"), false)
+    expectEqual(regex.compile("[\\d]").test("5"), true)
+    expectEqual(regex.compile("[\\w-]+").find("+ab-1_")!.text(), "ab-1_")
+    expectEqual(regex.compile("[^\\s]+").find(" ab c")!.text(), "ab")
 }
 
 // ========== anchors ==========
 
 @test
 fn test_anchor_begin() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("^abc")), "abcdef"), true)
-    expectEqual(regex.test((regex.compile("^abc")), "xabcdef"), false)
+    expectEqual(regex.compile("^abc").test("abcdef"), true)
+    expectEqual(regex.compile("^abc").test("xabcdef"), false)
 }
 
 @test
 fn test_anchor_end() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("abc$")), "xxabc"), true)
-    expectEqual(regex.test((regex.compile("abc$")), "abcxx"), false)
+    expectEqual(regex.compile("abc$").test("xxabc"), true)
+    expectEqual(regex.compile("abc$").test("abcxx"), false)
 }
 
 // non-multiline '$' is \z: it does not allow a trailing newline
 @test
 fn test_anchor_end_rejects_trailing_newline() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("abc$")), "abc\n"), false)
+    expectEqual(regex.compile("abc$").test("abc\n"), false)
 }
 
 @test
 fn test_anchor_both() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("^abc$")), "abc"), true)
-    expectEqual(regex.test((regex.compile("^abc$")), "abcd"), false)
+    expectEqual(regex.compile("^abc$").test("abc"), true)
+    expectEqual(regex.compile("^abc$").test("abcd"), false)
 }
 
 @test
 fn test_word_boundary() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\bcat\\b")), "the cat sat"), true)
-    expectEqual(regex.test((regex.compile("\\bcat\\b")), "concatenate"), false)
+    expectEqual(regex.compile("\\bcat\\b").test("the cat sat"), true)
+    expectEqual(regex.compile("\\bcat\\b").test("concatenate"), false)
 }
 
 @test
 fn test_not_word_boundary() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\Bcat")), "concat"), true)
-    expectEqual(regex.test((regex.compile("\\Bcat")), "a cat"), false)
+    expectEqual(regex.compile("\\Bcat").test("concat"), true)
+    expectEqual(regex.compile("\\Bcat").test("a cat"), false)
 }
 
 @test
 fn test_anchor_a_and_z() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\Aabc\\z")), "abc"), true)
-    expectEqual(regex.test((regex.compile("\\Aabc\\z")), "abcd"), false)
+    expectEqual(regex.compile("\\Aabc\\z").test("abc"), true)
+    expectEqual(regex.compile("\\Aabc\\z").test("abcd"), false)
 }
 
 // ========== quantifiers ==========
 
 @test
 fn test_quantifier_star() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("ab*")), "abbbc"), "abbb")
-    expectEqual(regex.test((regex.compile("ab*")), "ac"), true)
+    expectEqual(regex.compile("ab*").find("abbbc")!.text(), "abbb")
+    expectEqual(regex.compile("ab*").test("ac"), true)
 }
 
 @test
 fn test_quantifier_plus() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("ab+")), "abbbc"), "abbb")
-    expectEqual(regex.test((regex.compile("ab+")), "ac"), false)
+    expectEqual(regex.compile("ab+").find("abbbc")!.text(), "abbb")
+    expectEqual(regex.compile("ab+").test("ac"), false)
 }
 
 @test
 fn test_quantifier_question() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("ab?c")), "ac"), true)
-    expectEqual(regex.test((regex.compile("ab?c")), "abc"), true)
-    expectEqual(regex.test((regex.compile("ab?c")), "abbc"), false)
+    expectEqual(regex.compile("ab?c").test("ac"), true)
+    expectEqual(regex.compile("ab?c").test("abc"), true)
+    expectEqual(regex.compile("ab?c").test("abbc"), false)
 }
 
 @test
 fn test_quantifier_exact() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("a{3}")), "aaaaa"), "aaa")
-    expectEqual(regex.test((regex.compile("^a{3}$")), "aa"), false)
+    expectEqual(regex.compile("a{3}").find("aaaaa")!.text(), "aaa")
+    expectEqual(regex.compile("^a{3}$").test("aa"), false)
 }
 
 @test
 fn test_quantifier_range() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("a{2,3}")), "aaaa"), "aaa")
-    expectEqual(regex.test((regex.compile("^a{2,3}$")), "a"), false)
+    expectEqual(regex.compile("a{2,3}").find("aaaa")!.text(), "aaa")
+    expectEqual(regex.compile("^a{2,3}$").test("a"), false)
 }
 
 @test
 fn test_quantifier_min() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("a{2,}")), "aaaa"), "aaaa")
-    expectEqual(regex.test((regex.compile("a{2,}")), "a"), false)
+    expectEqual(regex.compile("a{2,}").find("aaaa")!.text(), "aaaa")
+    expectEqual(regex.compile("a{2,}").test("a"), false)
 }
 
 @test
 fn test_greedy_plus() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("<.+>")), "<a><b>"), "<a><b>")
+    expectEqual(regex.compile("<.+>").find("<a><b>")!.text(), "<a><b>")
 }
 
-// One lazy quantifier switches the whole program to ungreedy: it is a global
-// switch, not a per-quantifier one.
+// A lazy quantifier asks only itself for the fewest rounds.
 @test
 fn test_lazy_plus() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("<.+?>")), "<a><b>"), "<a>")
+    expectEqual(regex.compile("<.+?>").find("<a><b>")!.text(), "<a>")
 }
 
 @test
 fn test_lazy_star() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("<.*?>")), "<a><b>"), "<a>")
+    expectEqual(regex.compile("<.*?>").find("<a><b>")!.text(), "<a>")
 }
 
 @test
 fn test_lazy_repeat() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("a{2,4}?")), "aaaa"), "aa")
+    expectEqual(regex.compile("a{2,4}?").find("aaaa")!.text(), "aa")
 }
 
 // ========== alternation ==========
 
 @test
 fn test_alternation_simple() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("cat|dog")), "hotdog"), true)
-    expectEqual(regex.test((regex.compile("cat|dog")), "bird"), false)
+    expectEqual(regex.compile("cat|dog").test("hotdog"), true)
+    expectEqual(regex.compile("cat|dog").test("bird"), false)
 }
 
 @test
 fn test_alternation_words() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("red|green|blue")), "a green b"), "green")
+    expectEqual(regex.compile("red|green|blue").find("a green b")!.text(), "green")
 }
 
 @test
 fn test_alternation_in_group() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("(cat|dog)s")), "dogs")
+    var m = regex.compile("(cat|dog)s").find("dogs")
     expect(m != null)
-    expectEqual(m!.groups[1], "dog")
+    expectEqual(m!.group(1), "dog")
 }
 
-// leftmost-longest (POSIX), not leftmost-first (Perl)
+// The alternative written first wins, also when a later one is longer.
 @test
-fn test_alternation_is_leftmost_longest() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("a|ab")), "ab"), "ab")
-    expectEqual(regex.findText((regex.compile("ab|a")), "ab"), "ab")
+fn test_alternation_prefers_first_alternative() throws(regex.RegexError) {
+    expectEqual(regex.compile("a|ab").find("ab")!.text(), "a")
+    expectEqual(regex.compile("(a|ab)$").find("ab")!.text(), "ab")
+    expectEqual(regex.compile("ab|a").find("ab")!.text(), "ab")
 }
 
 // ========== dot ==========
 
 @test
 fn test_dot_basic() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("a.c")), "abc"), true)
-    expectEqual(regex.test((regex.compile("a.c")), "a\nc"), false)
+    expectEqual(regex.compile("a.c").test("abc"), true)
+    expectEqual(regex.compile("a.c").test("a\nc"), false)
 }
 
 @test
 fn test_dot_dotall() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("a.c", "s")), "a\nc"), true)
+    expectEqual(regex.compile("a.c", "s").test("a\nc"), true)
 }
 
 // '.' consumes one whole UTF-8 scalar, not one byte
 @test
 fn test_dot_matches_one_scalar() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("^.$")), "中"), true)
-    expectEqual(regex.test((regex.compile("^.$")), "ab"), false)
-    expectEqual(regex.findText((regex.compile("a.c")), "a中c"), "a中c")
+    expectEqual(regex.compile("^.$").test("中"), true)
+    expectEqual(regex.compile("^.$").test("ab"), false)
+    expectEqual(regex.compile("a.c").find("a中c")!.text(), "a中c")
 }
 
 // ========== case folding ==========
 
 @test
 fn test_ignorecase_basic() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("hello", "i")), "HELLO"), true)
-    expectEqual(regex.test((regex.compile("[a-z]+", "i")), "ABC"), true)
+    expectEqual(regex.compile("hello", "i").test("HELLO"), true)
+    expectEqual(regex.compile("[a-z]+", "i").test("ABC"), true)
 }
 
 @test
 fn test_ignorecase_match_text() throws(regex.RegexError) {
-    expectEqual(regex.findText((regex.compile("abc", "i")), "xABCy"), "ABC")
+    expectEqual(regex.compile("abc", "i").find("xABCy")!.text(), "ABC")
 }
 
 @test
 fn test_case_sensitive() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("hello")), "HELLO"), false)
+    expectEqual(regex.compile("hello").test("HELLO"), false)
 }
 
 // ========== multiline ==========
 
 @test
 fn test_multiline_caret() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("^b", "m")), "a\nb"), true)
-    expectEqual(regex.test((regex.compile("^b")), "a\nb"), false)
+    expectEqual(regex.compile("^b", "m").test("a\nb"), true)
+    expectEqual(regex.compile("^b").test("a\nb"), false)
 }
 
 @test
 fn test_multiline_dollar() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("a$", "m")), "a\nb"), true)
+    expectEqual(regex.compile("a$", "m").test("a\nb"), true)
 }
 
-// ========== inline flags (never restored) ==========
+// ========== inline flags (hold to the end of their group) ==========
 
 @test
 fn test_inline_ignorecase() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("(?i)abc")), "ABC"), true)
+    expectEqual(regex.compile("(?i)abc").test("ABC"), true)
 }
 
 @test
 fn test_inline_multiline() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("(?m)^b")), "a\nb"), true)
+    expectEqual(regex.compile("(?m)^b").test("a\nb"), true)
 }
 
 @test
 fn test_inline_dotall() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("(?s)a.c")), "a\nc"), true)
+    expectEqual(regex.compile("(?s)a.c").test("a\nc"), true)
 }
 
 @test
 fn test_inline_combined() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("(?is)a.C")), "A\nc"), true)
+    expectEqual(regex.compile("(?is)a.C").test("A\nc"), true)
 }
 
 // ========== escapes ==========
 
 @test
 fn test_escape_metachar() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("a\\.c")), "a.c"), true)
-    expectEqual(regex.test((regex.compile("a\\.c")), "abc"), false)
+    expectEqual(regex.compile("a\\.c").test("a.c"), true)
+    expectEqual(regex.compile("a\\.c").test("abc"), false)
 }
 
 @test
 fn test_escape_backslash() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("a\\\\b")), "a\\b"), true)
+    expectEqual(regex.compile("a\\\\b").test("a\\b"), true)
 }
 
 @test
 fn test_escape_tab_newline() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("a\\tb")), "a\tb"), true)
-    expectEqual(regex.test((regex.compile("a\\nb")), "a\nb"), true)
+    expectEqual(regex.compile("a\\tb").test("a\tb"), true)
+    expectEqual(regex.compile("a\\nb").test("a\nb"), true)
 }
 
 @test
 fn test_escape_hex() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\x41")), "A"), true)
+    expectEqual(regex.compile("\\x41").test("A"), true)
 }
 
 @test
@@ -486,39 +497,55 @@ fn test_escape_special_chars() throws(regex.RegexError) {
     // deliberately NOT escaped
     expectEqual(regex.escape("a-b/c#d<e>f g"), "a-b/c#d<e>f g")
     // an escaped pattern matches its own source text
-    expectEqual(regex.test((regex.compile(regex.escape("a.b"))), "a.b"), true)
-    expectEqual(regex.test((regex.compile(regex.escape("a.b"))), "axb"), false)
+    expectEqual(regex.compile(regex.escape("a.b")).test("a.b"), true)
+    expectEqual(regex.compile(regex.escape("a.b")).test("axb"), false)
 }
 
 // ========== replace ==========
 
 @test
 fn test_replace_first() throws(regex.RegexError) {
-    expectEqual(regex.replace((regex.compile("a")), "aaa", "X"), "Xaa")
+    expectEqual(regex.compile("a").replace("aaa", "X"), "Xaa")
 }
 
 @test
 fn test_replace_all() throws(regex.RegexError) {
-    expectEqual(regex.replaceAll((regex.compile("a")), "aaa", "X"), "XXX")
-    expectEqual(regex.replaceAll((regex.compile("\\d")), "a1b2c3", "X"), "aXbXcX")
+    expectEqual(regex.compile("a").replaceAll("aaa", "X"), "XXX")
+    expectEqual(regex.compile("\\d").replaceAll("a1b2c3", "X"), "aXbXcX")
 }
 
 @test
 fn test_replace_with_capture_ref() throws(regex.RegexError) {
-    var re = (regex.compile("([a-z]+)(\\d+)"))
-    expectEqual(regex.replaceAll(re, "abc123", "$2-$1"), "123-abc")
+    var re = regex.compile("([a-z]+)(\\d+)")
+    expectEqual(re.replaceAll("abc123", "$2-$1"), "123-abc")
 }
 
 @test
 fn test_replace_no_match() throws(regex.RegexError) {
-    expectEqual(regex.replaceAll((regex.compile("z")), "abc", "X"), "abc")
+    expectEqual(regex.compile("z").replaceAll("abc", "X"), "abc")
 }
 
-// A missing group inserts nothing rather than failing.
+// A group that took no part inserts nothing. A group that the pattern does not
+// have is an error, also when nothing matches.
 @test
-fn test_replace_missing_group_is_empty() throws(regex.RegexError) {
-    var re = (regex.compile("([a-z]+)"))
-    expectEqual(regex.replaceAll(re, "abc", "[$3]"), "[]")
+fn test_replace_missing_group() throws(regex.RegexError) {
+    var re = regex.compile("([a-z]+)(\\d)?")
+    expectEqual(re.replaceAll("abc", "[$2]"), "[]")
+    var refused = 0
+    try { expectEqual(re.replaceAll("abc", "[$3]"), "") }
+    catch (e: RegexError) { refused = refused + 1 }
+    try { expectEqual(re.replace("1", "[$3]"), "") }
+    catch (e: RegexError) { refused = refused + 1 }
+    expectEqual(refused, 2)
+}
+
+@test
+fn test_replace_dollar_sign() throws(regex.RegexError) {
+    var re = regex.compile("(a)")
+    expectEqual(re.replaceAll("xay", "$$"), "x$y")
+    expectEqual(re.replaceAll("xay", "$$1"), "x$1y")
+    expectEqual(re.replaceAll("xay", "\${1}0"), "xa0y")
+    expectEqual(re.replaceAll("xay", "$b$"), "x$b$y")
 }
 
 // The two replace paths used to disagree on empty matches: the capture-free
@@ -526,15 +553,15 @@ fn test_replace_missing_group_is_empty() throws(regex.RegexError) {
 // "abc-a". There is one path now.
 @test
 fn test_replace_empty_match_does_not_duplicate() throws(regex.RegexError) {
-    expectEqual(regex.replaceAll((regex.compile("x*$")), "abc", "-"), "abc-")
-    expectEqual(regex.replaceAll((regex.compile("x*")), "abc", "-"), "-a-b-c-")
+    expectEqual(regex.compile("x*$").replaceAll("abc", "-"), "abc-")
+    expectEqual(regex.compile("x*").replaceAll("abc", "-"), "-a-b-c-")
 }
 
 // ========== split ==========
 
 @test
 fn test_split_basic() throws(regex.RegexError) {
-    var parts = regex.split((regex.compile(",")), "a,b,c")
+    var parts = regex.compile(",").split("a,b,c")
     expectEqual(len(parts), 3)
     expectEqual(parts[0], "a")
     expectEqual(parts[2], "c")
@@ -542,30 +569,31 @@ fn test_split_basic() throws(regex.RegexError) {
 
 @test
 fn test_split_no_match() throws(regex.RegexError) {
-    var parts = regex.split((regex.compile(";")), "abc")
+    var parts = regex.compile(";").split("abc")
     expectEqual(len(parts), 1)
     expectEqual(parts[0], "abc")
 }
 
 @test
 fn test_split_with_limit() throws(regex.RegexError) {
-    var parts = regex.split((regex.compile(",")), "a,b,c", 2)
+    var parts = regex.compile(",").split("a,b,c", 2)
     expectEqual(len(parts), 2)
     expectEqual(parts[0], "a")
     expectEqual(parts[1], "b,c")
 }
 
-// limit == 0 means unlimited for split, and no results for findAll. The two
-// are opposites, and both are deliberate.
+// A limit is the largest number of results. Without one there is no limit.
 @test
-fn test_split_limit_zero_is_unlimited() throws(regex.RegexError) {
-    expectEqual(len(regex.split((regex.compile(",")), "a,b,c", 0)), 3)
-    expectEqual(len(regex.findAll((regex.compile("\\d")), "1234", 0)), 0)
+fn test_limit_zero_gives_nothing() throws(regex.RegexError) {
+    expectEqual(len(regex.compile(",").split("a,b,c", 0)), 0)
+    expectEqual(len(regex.compile("\\d").findAll("1234", 0)), 0)
+    expectEqual(len(regex.compile(",").split("a,b,c", null)), 3)
+    expectEqual(len(regex.compile("\\d").findAll("1234", null)), 4)
 }
 
 @test
 fn test_split_keeps_trailing_empty_part() throws(regex.RegexError) {
-    var parts = regex.split((regex.compile(",")), "a,")
+    var parts = regex.compile(",").split("a,")
     expectEqual(len(parts), 2)
     expectEqual(parts[1], "")
 }
@@ -580,7 +608,7 @@ fn test_split_beyond_256_parts_keeps_tail() throws(regex.RegexError) {
         i = i + 1
     }
     s = s + "TAIL"
-    var parts = regex.split((regex.compile(",")), s)
+    var parts = regex.compile(",").split(s)
     expectEqual(len(parts), 301)
     expectEqual(parts[300], "TAIL")
 }
@@ -589,96 +617,96 @@ fn test_split_beyond_256_parts_keeps_tail() throws(regex.RegexError) {
 
 @test
 fn test_count_basic() throws(regex.RegexError) {
-    expectEqual(regex.count((regex.compile("a")), "banana"), 3)
-    expectEqual(regex.count((regex.compile("\\d+")), "a1b22c333"), 3)
+    expectEqual(regex.compile("a").count("banana"), 3)
+    expectEqual(regex.compile("\\d+").count("a1b22c333"), 3)
 }
 
 @test
 fn test_count_no_match() throws(regex.RegexError) {
-    expectEqual(regex.count((regex.compile("z")), "abc"), 0)
+    expectEqual(regex.compile("z").count("abc"), 0)
 }
 
 @test
 fn test_find_all_basic() throws(regex.RegexError) {
-    var all = regex.findAll((regex.compile("\\d+")), "a1b22c333")
+    var all = regex.compile("\\d+").findAll("a1b22c333")
     expectEqual(len(all), 3)
-    expectEqual(all[0].text, "1")
-    expectEqual(all[1].text, "22")
-    expectEqual(all[2].text, "333")
+    expectEqual(all[0].text(), "1")
+    expectEqual(all[1].text(), "22")
+    expectEqual(all[2].text(), "333")
 }
 
 @test
 fn test_find_all_with_limit() throws(regex.RegexError) {
-    expectEqual(len(regex.findAll((regex.compile("\\d")), "1234", 2)), 2)
+    expectEqual(len(regex.compile("\\d").findAll("1234", 2)), 2)
 }
 
 // findAll produced an empty match twice while count produced it once. They
 // agree now.
 @test
 fn test_find_all_and_count_agree_on_empty_matches() throws(regex.RegexError) {
-    var re = (regex.compile("$"))
-    expectEqual(len(regex.findAll(re, "abc")), 1)
-    expectEqual(regex.count(re, "abc"), 1)
-    var wb = (regex.compile("\\b"))
-    expectEqual(len(regex.findAll(wb, "ab")), regex.count(wb, "ab"))
-    var star = (regex.compile("x*"))
-    expectEqual(len(regex.findAll(star, "ab")), regex.count(star, "ab"))
+    var re = regex.compile("$")
+    expectEqual(len(re.findAll("abc")), 1)
+    expectEqual(re.count("abc"), 1)
+    var wb = regex.compile("\\b")
+    expectEqual(len(wb.findAll("ab")), wb.count("ab"))
+    var star = regex.compile("x*")
+    expectEqual(len(star.findAll("ab")), star.count("ab"))
 }
 
 // ========== findText / findGroup ==========
 
 @test
 fn test_find_text_and_group() throws(regex.RegexError) {
-    var re = (regex.compile("([a-z]+)(\\d+)"))
-    expectEqual(regex.findText(re, "abc123 xyz"), "abc123")
-    expectEqual(regex.findGroup(re, "abc123", 1), "abc")
-    expectEqual(regex.findGroup(re, "abc123", 2), "123")
-    expect(regex.findGroup(re, "abc123", 9) == null)
-    expect(regex.findText(re, "no match here") == null)
+    var re = regex.compile("([a-z]+)(\\d+)")
+    expectEqual(re.find("abc123 xyz")!.text(), "abc123")
+    expectEqual(re.find("abc123")!.group(1), "abc")
+    expectEqual(re.find("abc123")!.group(2), "123")
+    expect(re.find("abc123")!.group(9) == null)
+    expect(re.find("no match here") == null)
 }
 
 // ========== unicode ==========
 
 @test
 fn test_unicode_han() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\p{Han}")), "中"), true)
-    expectEqual(regex.test((regex.compile("\\p{Han}")), "abc"), false)
-    expectEqual(regex.findText((regex.compile("\\p{Han}+")), "ab中文cd"), "中文")
+    expectEqual(regex.compile("\\p{Han}").test("中"), true)
+    expectEqual(regex.compile("\\p{Han}").test("abc"), false)
+    expectEqual(regex.compile("\\p{Han}+").find("ab中文cd")!.text(), "中文")
 }
 
 @test
 fn test_unicode_latin() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\p{Latin}")), "a"), true)
-    expectEqual(regex.test((regex.compile("\\p{Latin}")), "中"), false)
+    expectEqual(regex.compile("\\p{Latin}").test("a"), true)
+    expectEqual(regex.compile("\\p{Latin}").test("中"), false)
 }
 
 @test
 fn test_unicode_number() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\p{Nd}")), "5"), true)
-    expectEqual(regex.test((regex.compile("\\p{Nd}")), "x"), false)
+    expectEqual(regex.compile("\\p{Nd}").test("5"), true)
+    expectEqual(regex.compile("\\p{Nd}").test("x"), false)
 }
 
 @test
 fn test_unicode_negated() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("\\P{Han}")), "a"), true)
-    expectEqual(regex.test((regex.compile("^\\P{Han}$")), "中"), false)
+    expectEqual(regex.compile("\\P{Han}").test("a"), true)
+    expectEqual(regex.compile("^\\P{Han}$").test("中"), false)
 }
 
 // ========== edge cases ==========
 
 @test
 fn test_empty_pattern_empty_text() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("")), ""), true)
+    expectEqual(regex.compile("").test(""), true)
 }
 
 @test
 fn test_empty_pattern_nonempty_text() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("")), "abc"), true)
+    expectEqual(regex.compile("").test("abc"), true)
 }
 
 @test
 fn test_deeply_nested_groups() throws(regex.RegexError) {
-    expectEqual(regex.test((regex.compile("((((((((((a))))))))))")), "a"), true)
+    expectEqual(regex.compile("((((((((((a))))))))))").test("a"), true)
 }
 
 // The nesting limit is enforced now; it used to be a dead constant.
@@ -696,24 +724,24 @@ fn test_nesting_limit_is_enforced() {
         pat = pat + ")"
         i = i + 1
     }
-    expectEqual(regex.isValid(pat), false)
+    expectEqual(accepts(pat), false)
 }
 
 @test
 fn test_complex_pattern() throws(regex.RegexError) {
-    var re = (regex.compile("^([a-zA-Z0-9_.]+)@([a-zA-Z0-9-]+)\\.([a-z]{2,})$"))
-    var m = regex.find(re, "user.name@example.com")
+    var re = regex.compile("^([a-zA-Z0-9_.]+)@([a-zA-Z0-9-]+)\\.([a-z]{2,})$")
+    var m = re.find("user.name@example.com")
     expect(m != null)
-    expectEqual(m!.groups[1], "user.name")
-    expectEqual(m!.groups[2], "example")
-    expectEqual(m!.groups[3], "com")
-    expect(regex.find(re, "not an email") == null)
+    expectEqual(m!.group(1), "user.name")
+    expectEqual(m!.group(2), "example")
+    expectEqual(m!.group(3), "com")
+    expect(re.find("not an email") == null)
 }
 
 @test
 fn test_literal_empty_after_many_matches() throws(regex.RegexError) {
-    expectEqual(regex.count((regex.compile("ab")), "ababab"), 3)
-    expectEqual(regex.replaceAll((regex.compile("ab")), "ababab", ""), "")
+    expectEqual(regex.compile("ab").count("ababab"), 3)
+    expectEqual(regex.compile("ab").replaceAll("ababab", ""), "")
 }
 
 // Errors carry a message and a byte position; the C binding discarded both.
@@ -723,13 +751,14 @@ fn test_error_carries_message_and_position() {
     var pos = -1
     try {
         var re = regex.compile("a(")
-        expectEqual(regex.test(re, "a"), false)
+        expectEqual(re.test("a"), false)
     } catch (e: RegexError) {
         match (e) {
-            RegexError.InvalidPattern { message: msg, position: p } => {
+            RegexError.Pattern { message: msg, position: p } => {
                 got = msg
                 pos = p
             },
+            _ => {},
         }
     }
     expect(len(got) > 0)
@@ -739,24 +768,25 @@ fn test_error_carries_message_and_position() {
 // Lookaround is rejected by name rather than through the named-group branch.
 @test
 fn test_lookaround_is_rejected() {
-    expectEqual(regex.isValid("(?=a)b"), false)
-    expectEqual(regex.isValid("(?<=a)b"), false)
-    expectEqual(regex.isValid("(?<!a)b"), false)
+    expectEqual(accepts("(?=a)b"), false)
+    expectEqual(accepts("(?<=a)b"), false)
+    expectEqual(accepts("(?<!a)b"), false)
 }
 
 // Named groups still capture positionally.
 @test
 fn test_named_group_captures() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("(?P<word>[a-z]+)")), "abc")
+    var m = regex.compile("(?P<word>[a-z]+)").find("abc")
     expect(m != null)
-    expectEqual(m!.groups[1], "abc")
+    expectEqual(m!.group(1), "abc")
 }
 
-// find() shifts the text base, so ^ can hold again at the offset.
+// Assertions see the text before the offset, so ^ holds only at its start.
 @test
-fn test_find_offset_shifts_text_base() throws(regex.RegexError) {
-    var m = regex.find((regex.compile("^a")), "bba", 2)
+fn test_find_offset_keeps_text_base() throws(regex.RegexError) {
+    expect(regex.compile("^a").find("bba", 2) == null)
+    expect(regex.compile("\\ba").find("bba", 2) == null)
+    var m = regex.compile("(?m)^a").find("b\na", 1)
     expect(m != null)
     expectEqual(m!.start, 2)
-    expect(regex.find((regex.compile("^a")), "bba", 0) == null)
 }

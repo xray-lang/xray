@@ -628,7 +628,7 @@ var decimal = re"\d+\.\d+"
 - `re` immediately followed by a double quote starts a regex literal; elsewhere `re` is an ordinary identifier.
 - The body is valid UTF-8 and preserves backslashes under raw rules, without string escape processing or `${...}` interpolation. Inline / block fences, physical line endings and indentation stripping follow the raw quoted forms in §1.6.5.
 - Flags appear inside the pattern: `(?i)` ignores case, `(?m)` enables multiline matching, and `(?s)` lets a dot match a newline. Literals have no suffix flags; `g` is not a regex flag. Use `findAll` / `replaceAll` for global matching and `find` / `replace` for the first match.
-- A literal is parsed and precompiled into an immutable `RegexPlan` at compile time; an invalid pattern produces a compile error with a source location. Dynamic construction uses `Regex(text)` and validates the input pattern at runtime.
+- A literal is parsed and precompiled into an immutable `RegexPlan` at compile time; an invalid pattern produces a compile error with a source location. Dynamic construction uses `regex.compile(text)` and validates the input pattern at runtime.
 - `/` has only the operator roles of division and `/=` compound assignment; comments continue to use `//` and `/* ... */`.
 
 ### 1.7 Operators and Tokens
@@ -750,7 +750,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
 | Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
 | Module-exported types | `DateTime`, `Logger`, `NetConn`, `NetListener`, `Plan`, `Mutex<T>`, and others; these require explicit imports from their defining modules |
-| Error-handling prelude | `TestFailure` (see §12) |
+| Error-handling prelude | `TestFailure` (see §12), `TaskFailure<E>` / `TaskFailures<E>` (see §10.7) |
 | Nullable | `T?` |
 | Union | `A \| B \| ...` |
 | Tuple | `(T1, T2, ...)` |
@@ -768,7 +768,7 @@ Predeclared type names whose ordinary declarations live in a standard-library mo
 
 #### 2.2.1 Built-in symbol registry
 
-This table lists names available without an import. It is generated from `stdlib/prelude/builtin_symbols.def` and `stdlib/prelude/test_failure.xr`. Any other capitalized name comes from an import or a user declaration.
+This table lists names available without an import. It is generated from `stdlib/prelude/builtin_symbols.def`, `stdlib/prelude/test_failure.xr` and `stdlib/prelude/task_failures.xr`. Any other capitalized name comes from an import or a user declaration.
 
 **Built-in types**
 
@@ -810,6 +810,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
+| `TaskFailure<E>` | prelude |
 | `Thread<T>` | prelude |
 
 **Built-in enums**
@@ -826,9 +827,11 @@ This table lists names available without an import. It is generated from `stdlib
 | `CryptoError` | `InvalidLength` |
 | `StringPatternError` | `EmptyPattern` |
 | `Recv<T>` | `Value` \| `Empty` \| `Timeout` \| `Closed` |
-| `SendResult` | `Sent` \| `Full` \| `Timeout` \| `Closed` |
+| `SendResult<T>` | `Sent` \| `Closed` |
+| `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
 | `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
 | `TestFailure` | `Failed` |
+| `TaskFailures<E>` | `Failed` |
 
 **Built-in constraint interfaces**
 
@@ -2755,6 +2758,7 @@ Xray statements are separated by `\n` or `;`; the trailing `;` is optional in mo
 ```ebnf
 ExprStmt ::= Expression (';' | LineBreak)
 AssignStmt ::= Assignment (';' | LineBreak)
+DiscardStmt ::= '_' '=' Expression (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 ```
@@ -2773,6 +2777,8 @@ x++                    // increment statement; produces no expression value
 <!-- /xr-source -->
 
 `++` / `--` are pure statements or `for` step items, and can only be written as `name++` / `name--`. They are equivalent to `name = name + 1` / `name = name - 1` and produce no value; expression-position uses such as `var y = x++`, `f(x++)`, `a[i++]`, and `return x++` are compile errors.
+
+`_ = expr` evaluates `expr` and discards the result, which is released as usual. It states that a result that must be used is ignored on purpose, such as a channel message that was not sent (§10.5). `_` is not a variable and cannot be read.
 
 **Note**: a block is **not an expression** — it has no value. To get a value out of a block, use `match` or wrap it in an immediately-invoked function.
 
@@ -5148,7 +5154,7 @@ main()
 
 `try?`, `try!` and a `try` statement report `E0336` when they have no business-error source.
 
-Sources include direct `throw`, calls declared to throw, and `await` or `scope` exposing business errors. The check uses declared signatures at the definition site: a call whose error type is `Never` does not count, and one whose error type mentions an unsubstituted type parameter counts as throwing, so instantiating that generic body with `Never` does not reject the body. A redundant marker at a caller that sees the complete `Never` instantiation still rejects. Actually evaluated arguments, defaults and generated initializers contribute their authentic error contracts. Nested function or closure definitions and the statement's own handlers do not contribute body sources. An inner `try?`, `try!` or ordinary catch consuming an error does not erase a source already present in an outer body; E0336 is not dead-handler analysis. Waiting on a `Task<T, Never>` is written `await t`, and sending on a channel is written `ch.send(v)`.
+Sources include direct `throw`, calls declared to throw, and `await` or `scope` exposing business errors. The check uses declared signatures at the definition site: a call whose error type is `Never` does not count, and one whose error type mentions an unsubstituted type parameter counts as throwing, so instantiating that generic body with `Never` does not reject the body. A redundant marker at a caller that sees the complete `Never` instantiation still rejects. Actually evaluated arguments, defaults and generated initializers contribute their authentic error contracts. Nested function or closure definitions and the statement's own handlers do not contribute body sources. An inner `try?`, `try!` or ordinary catch consuming an error does not erase a source already present in an outer body; E0336 is not dead-handler analysis. Waiting on a `Task<T, Never>` is written `await t`, and sending on a channel takes no `try` either: the returned value reports a closed channel (§10.5).
 
 <!-- xr-source:example 009-8-error-handling-example-014 -->
 ```xray @error=E0336
@@ -6053,7 +6059,7 @@ Remaining tasks retain their original scope and executor ownership. The executor
 
 Later outcomes of the remaining tasks do not retroactively replace an aggregate result already returned. Their subsequent business errors and cancellation continue through their original owners and applicable channels; early aggregate return cannot discard them. A panic in any task terminates the process. This rule specifies return and cleanup timing. It does not settle the mixed-outcome arbitration for `Task.firstSuccess` described below or change `Task.timeout`.
 
-The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. This semantic notation does not define concrete field names. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
+The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. §10.7 declares the type. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
 
 ### 10.4 The `Task<T, E>` handle
 
@@ -6077,13 +6083,15 @@ var outcome = t.awaitResult()
 
 Task publication and repeated observation require copyable, Sendable T and E. The task retains its terminal outcome, and each observer receives an independent logical snapshot. Value copies and identity references follow their ownership rules without borrowing a retired executor frame.
 
-**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep and IO. A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
+**Cancellation** is checked only at suspension points, including `await`, Channel operations, `select`, `Task.yieldNow()`, sleep, IO, the wait for the members at the end of a `scope` (§10.7) and the wait for a `parallel` batch (§15.10). A cancelled task runs its defers and unwinds. No `catch` clause intercepts this, and it does not enter the task function's error signature. A task that waits on it with `await` or an aggregate function enters cancellation unwinding as well (§10.3); `awaitResult()` and `poll()` report `TaskResult.Cancelled` without propagating it. When cancellation unwinding reaches the logical root task the program ends: a standalone program prints an `[Uncaught Cancellation]` diagnostic to stderr and exits with code 1 (matching uncaught errors and panic in §8), while an embedding host ends only the current execution.
 
 `Task.checkpoint()` is a suspension point for long computations and cannot be called in a `nosuspend` function. With a pending cancellation request it starts cancellation unwinding from the original request location, even when it does not yield. Otherwise it yields only after the current task has run for a while and returns immediately in every other case. When it yields is an implementation property.
 
 A synchronous call is never cancelled: a `nosuspend` function always returns, and the request waits for the next suspension point of its caller. A `defer` and the functions it calls mask the current task’s cancellation request, including across suspension during cleanup.
 
 `Task.isCancelled()` returns whether the current task was asked to cancel or its host withdrew the execution. It neither suspends nor delivers the cancellation, so a `nosuspend` function may call it, and it still returns `true` while a `defer` masks the request.
+
+An embedding host may withdraw an execution. That asks every task of the execution to cancel, the top-level code and the tasks started afterwards included: a task starts to unwind at its next cancellation point or in the wait it is in, a `defer` masks the request as usual, and a wait during cleanup completes as usual. Once the top-level code has unwound, the execution ends cancelled. The body of a `Thread` has no cancellation points and runs to its end.
 
 Loop backedges are not cancellation checkpoints. Long loops may check `Task.isCancelled()` and finish cooperatively, or call `Task.checkpoint()` to allow scheduling and cancellation; `Task.yieldNow()` yields every time. Runtime heartbeat or watchdog observations do not change these language-level checkpoints; a cancellation request does not guarantee preemption of a non-suspending native/FFI call.
 
@@ -6112,29 +6120,54 @@ Capacity defaults to zero. The element type must be known at construction: write
 
 | Method | Signature | Behaviour |
 |--|--|--|
-| `send(v)` | `(T) -> ()` | Blocking send; waits for a consumer when full; panics (`E0702`) after explicit sender closure; losing all receivers cancels the sending task |
+| `send(v)` | `(T) -> SendResult<T>` | Blocking send; waits for a consumer when full; returns `Sent` once handed over, or `Closed` with the message when the channel is closed |
 | `recv()` | `() -> Recv<T>` | Blocking receive; returns `Recv.Closed` when closed and drained |
 | `recvOr(default)` | `(T) -> T` | Blocking receive; returns the payload directly, or `default` when closed and drained, without allocating a `Recv<T>` wrapper |
-| `trySend(v)` | `(T) -> SendResult` | Non-blocking send; returns `Sent` / `Full` / `Closed` |
+| `trySend(v)` | `(T) -> TrySendResult<T>` | Non-blocking send; returns `Sent` / `Closed` / `Full`, the last two with the message |
 | `tryRecv()` | `() -> Recv<T>` | Non-blocking receive; returns `Recv.Empty` when empty |
-| `sendTimeout(v, ms)` | `(T, i64) -> SendResult` | Send with timeout; timeout returns `SendResult.Timeout` |
+| `sendTimeout(v, ms)` | `(T, i64) -> TrySendResult<T>` | Send with timeout; returns `TrySendResult.Full` with the message when no room appeared in time |
 | `recvTimeout(ms)` | `(i64) -> Recv<T>` | Receive with timeout; timeout returns `Recv.Timeout` |
 | `close()` | `() -> ()` | Close this endpoint for all aliases; idempotent |
 | `isClosed()` | `() -> bool` | Available on both endpoints; advisory only |
 | `capacity` | `i64` (property) | Capacity, readable on either endpoint |
 
-**Timeout semantics**: `ms` is a number of milliseconds in an `i64`. Zero or a negative value is already due and performs one queue attempt, so the time left can be passed as it is. There is no upper limit; a duration beyond the range of the monotonic clock waits for the longest duration it can express. `Task.timeout`, the `after` arm of `select`, and `time.sleep` read a duration the same way; an `after` arm already due is a ready arm and takes part in the random choice among ready arms (§10.6). A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `SendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
+**Timeout semantics**: `ms` is a number of milliseconds in an `i64`. Zero or a negative value is already due and performs one queue attempt, so the time left can be passed as it is. There is no upper limit; a duration beyond the range of the monotonic clock waits for the longest duration it can express. `Task.timeout`, the `after` arm of `select`, and `time.sleep` read a duration the same way; an `after` arm already due is a ready arm and takes part in the random choice among ready arms (§10.6). A positive duration establishes one monotonic deadline at the first attempt; repeated waits or registration cannot extend it. The host must supply a valid clock; a failed, zero or backward reading raises `HostError` rather than becoming a timeout. A closed send returns `TrySendResult.Closed`; a closed and drained receive returns `Recv.Closed`. Evaluate the receiver, message and duration once in source order, including Unit message side effects, and retain those values across waits. The first atomic terminal transition arbitrates peer completion against timeout/cancellation; a committed delivery cannot be withdrawn. Both methods conservatively may suspend, including a statically zero duration.
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
-**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence. `send(move x)` hands over `x` itself without copying its contents, and `x` is unavailable afterwards; when the send does not complete, because the sender is closed, every receiver is gone or the sending task is cancelled, the value handed over is released with that send. `trySend`, `sendTimeout` and a send arm of `select` do not accept `move`.
+**Payload ownership**: Both endpoints require copyable, storable, Sendable `T`. Sending an ordinary value preserves a logical copy, including independent later Array mutations. Class and synchronization handles retain their shared identity; sending does not clone identity, and `const` never substitutes for Sendable evidence. `send(move x)`, `trySend(move x)` and `sendTimeout(move x, ms)` hand over `x` itself without copying its contents, and `x` is unavailable afterwards; a message that was not sent comes back in the result. When the sending task is cancelled while it waits, the send is withdrawn and the message is released once with it. For a send arm of `select`, see §10.6.
 
 Parameters, fields and return types use `Sender<T>` or `Receiver<T>`. Send methods belong to the sender. Receive methods and iteration belong to the receiver.
+
+**The result of a send**: a send either hands the message over exactly once or gives it back to the caller. `send` returns `enum SendResult<T> { Sent, Closed { value: T } }`; `trySend` and `sendTimeout` return `enum TrySendResult<T> { Sent, Closed { value: T }, Full { value: T } }`, where running out of time and having no room are both `Full`. A closed sender, a closed receiver and the release of every receiver all give `Closed`. A closed channel causes no panic, does not cancel the sending task and throws no business error. A send that is already waiting when the channel closes gets its message back in `Closed` as well.
+
+The result must be used: check it, return it, or discard it explicitly with `_ =` (§4.1). A bare `tx.send(v)` statement is rejected with `E0706`.
+
+<!-- xr-source:example channel-send-closed -->
+```xray @run
+fn deliver(tx: Sender<string>, text: string) -> string {
+    return match (tx.send(text)) {
+        SendResult.Sent => "sent",
+        SendResult.Closed { value } => "kept " + value,
+    }
+}
+
+const (tx, rx) = Channel<string>(1)
+print(deliver(tx, "first"))
+rx.close()
+print(deliver(tx, "second"))
+_ = tx.send("third")        // dropped on purpose: delivery does not matter
+```
+```output
+sent
+kept second
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example channel-param-type -->
 ```xray
 fn producer(tx: Sender<i64>) {
-    tx.send(42)
+    _ = tx.send(42)
 }
 ```
 <!-- /xr-source -->
@@ -6143,12 +6176,12 @@ fn producer(tx: Sender<i64>) {
 - **MPMC** (multi-producer, multi-consumer).
 - Buffered channel: senders suspend when full; receivers suspend when empty.
 - Unbuffered channel: send and receive must rendezvous (synchronous handshake).
-- Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Calling `send` after explicitly closing the sender panics with `E0702`. When all receivers disappear, `send` starts uncatchable cancellation of the sending task and runs its registered `defer` blocks. Both `trySend` and `sendTimeout` return `SendResult.Closed` on closure without cancelling the task.
+- Releasing the last copy of an endpoint closes that end. A sender can call `tx.close()` to finish early; a receiver can call `rx.close()` to announce it will receive no more. Once either end is closed, all three sends return `Closed` with the message and the sending task goes on; messages that were buffered before the receiver closed are released with the channel.
 - Once all senders have been released or closed, `recv` returns remaining buffered values as `Recv.Value { value: v }`, then `Recv.Closed`; `recvOr(default)` returns remaining buffered values, then `default`; `tryRecv` returns `Recv.Empty` when empty and not closed.
 - `for (msg in rx)` is equivalent to blocking receive until the channel is closed and drained; the loop variable has type `T`. Receivers do not support key-value iteration.
 - A local binding retains its reference until scope exit unless ownership has already been handed off (§16.8). If `go producer(tx)` is the last use of `tx`, the caller no longer holds it. If the caller keeps a sender while waiting for the stream to end, the deadlock diagnostic identifies the holder. Module constants retain endpoints for the lifetime of the module; the exit deadlock diagnostic calls for an explicit `close()`.
 
-Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. Releasing all receivers cancels the pump at `send` and closes the iterator. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
+Use a generator (§3.16) for an on-demand stream with one producer and one consumer. Early loop exit or dropping the iterator closes the producer and executes its registered `defer` blocks exactly once. Consumption drives production without another task. For concurrent prefetch, `produce<T>(capacity: i64, source: Iterator<T>) -> Receiver<T>` moves the iterator into an internal pump task. The iterator and `T` must be Sendable, and the iterator’s business error type must be `Never`. Exhaustion closes the stream automatically. After every receiver is released, the pump's send gets `Closed`, and the pump closes the iterator and ends. A pump panic is rethrown when the consumer reads the end of the stream and counts as observed. The creator receives only the receiver. Use `merge(receivers) -> Receiver<T>` to combine streams. The raw endpoint pair supports many-to-many communication, actor mailboxes and request/reply.
 
 <!-- xr-source:example coro-produce-worker-pool -->
 ```xray @fragment
@@ -6191,6 +6224,7 @@ select {
     msg from rx2 => { print("got from rx2:", msg) }      // receive arm
     100  to   tx1 => { print("sent 100 to tx1") }        // send arm
     closed rx1 => { print("rx1 closed") }
+    closed tx1 => { print("tx1 closed") }
     _ => { print("no channel ready") }                   // default arm (non-blocking)
 }
 ```
@@ -6198,8 +6232,10 @@ select {
 
 **Semantics**:
 - A receive arm `name from rx => body` requires a `Receiver<T>` and binds the received payload to `name`. It can no longer become ready once the channel is closed and drained.
-- A `closed rx => body` arm requires a `Receiver<T>`. It is ready only when the channel is closed and drained and binds no payload. The contextual marker `closed` remains available as an identifier elsewhere.
-- A send arm `value to tx => body` requires a `Sender<T>`. When selected it follows the readiness, closure and cancellation rules of `send` (§10.5). Copyable Sendable values retain logical copies, identity types retain identity, and `move` guarantees transfer without copying.
+- A `closed rx => body` arm is ready when the channel is closed and drained. A `closed tx => body` arm is ready when that sender can no longer hand a message over: either end is closed, or every receiver is released. Neither binds a payload. The contextual marker `closed` remains available as an identifier elsewhere.
+- A send arm `value to tx => body` requires a `Sender<T>` and is ready only when the message can be handed over. It is never ready once the channel is closed.
+- Every send target needs a `closed tx => body` arm; leaving it out is rejected with `E0707`. The default arm and `after` do not replace it. Several send arms on one target share one `closed` arm. Write the target as a variable or as a field path that starts at a variable, so that both arms can name the same endpoint; store any other expression in a `const` first.
+- Copyable Sendable values retain logical copies and identity types retain identity. `move data to tx` moves `data` only when that arm is selected; the other arms can still use `data`.
 - The default arm `_ => body` runs immediately when no other operation is ready. Without a default, selection waits for readiness. If every arm is permanently impossible, selection panics.
 - When multiple arms are ready, one is selected randomly.
 
@@ -6226,6 +6262,46 @@ Let B be the business errors escaping the body after local catches, including er
 
 On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. A body error or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
 
+`TaskFailures<E>` is a built-in type with this declaration:
+
+<!-- xr-source:example coro-task-failures -->
+```xray @fragment
+export struct TaskFailure<E: Error> {
+    name: string
+    position: i64
+    error: E
+}
+export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
+```
+<!-- /xr-source -->
+
+Each member that ended with a business error has one entry, in the order of `position`. `position` counts every member that the scope took on from 0, including those that succeeded or were cancelled. `name` is the name given by `go(name: ...)`, or that of the function without one. The type has a single variant, so `e.errors` reads the list of a caught value without a `match`.
+
+<!-- xr-source:example coro-scope-isolated -->
+```xray @check
+enum Refused { Missing, Limit { most: i64 } }
+fn load(part: i64) throws(Refused) {
+    if (part == 1) { throw Refused.Missing }
+    if (part == 2) { throw Refused.Limit { most: 8 } }
+}
+fn loadAll() throws(TaskFailures<Refused>) {
+    scope(isolated) {
+        go load(0)
+        go(name: "second") load(1)
+        go load(2)
+    }
+}
+fn main() {
+    try { loadAll() } catch (e) {
+        for (failure in e.errors) {
+            print(failure.position, failure.name)   // 1 second，然后 2 load
+        }
+    }
+}
+main()
+```
+<!-- /xr-source -->
+
 <!-- xr-source:example coro-scope -->
 ```xray @check
 fn worker(n: i64) -> i64 { return n + 1 }
@@ -6244,7 +6320,13 @@ main()
 
 Current implementation qualification of complete type and operation families is specified in §17.
 
-Scope-induced child cancellation is not a failure, and independently cancelled members are not wrapped as business errors or aggregate items. Once the parent enters cancellation unwinding at a legal suspension checkpoint, scope cancels and drains members, then continues uncatchable parent cancellation; member failures are secondary diagnostics. A cancellation request alone does not mutate frames, resume positions or terminal state. After a default scope cancels its remaining members because one member failed, a body that enters cancellation unwinding while waiting on one of those members (§10.3) unwinds only to the scope boundary: the scope still cancels and drains the remaining members and then propagates the first failure under the table above; that cancellation never propagates past the scope. Implicit scope waiting starts no cancellation unwinding. Panic escaping cleanup always follows the terminal rule in §8.2.5. Keep handles for individual waits or use §10.3 library functions when values are needed. A `go` outside a scope starts an independent task.
+Scope-induced child cancellation is not a failure, and independently cancelled members are not wrapped as business errors or aggregate items. The wait for the members after a body completes normally is a suspension point: it checks for a cancellation request before it begins, and a cancellation can end it while it lasts. When the parent enters cancellation unwinding there or in the body, the scope cancels and drains all members and then continues the uncatchable parent cancellation; a member failure that appears after that is a secondary diagnostic. A cancellation request alone does not mutate frames, resume positions or terminal state.
+
+A default scope ends for the reason that was established first. Once a member failure is recorded, cancellation unwinding that then reaches the body or the wait goes no further than the scope boundary, whether it came from a sibling that the scope cancelled, from another cancelled task (§10.3) or from a request to the parent: the scope still cancels and drains the remaining members and then propagates the first failure under the table above. A request to the parent stays in force and takes effect at the next suspension point after the scope.
+
+The wait on leaving the body through an error, `return`, `break`, `continue` or a cancellation is cleanup and is shielded from cancellation. A scope inside a `defer` also waits until its members have ended.
+
+Panic escaping cleanup always follows the terminal rule in §8.2.5. Keep handles for individual waits or use §10.3 library functions when values are needed. A `go` outside a scope starts an independent task.
 
 ### 10.8 `move` — Ownership Transfer
 
@@ -6274,7 +6356,7 @@ Copyable Sendable values crossing tasks preserve logical copies. Noncopyable Sen
 
 Mutex and RwLock callbacks are nonescaping by default. A writing callback's `ref T` refers to the actual locked value and cannot be stored or escape. After exclusive locking, the value follows the exclusive demotion or COW rules of §16.3.1, with reachable objects re-promoted before unlock. Reading callbacks use the ordinary READ value contract. Coroutine-domain callbacks may suspend, and waiting leaves the worker available. Cancellation releases the lock through cleanup, completed modifications remain, and locking introduces no poisoning state. A callback of a `sys.Os*` lock cannot suspend. These locks hold no data, and a waiter keeps its OS thread. The lock is released when the callback returns; there is no separate lock or unlock operation. Current entry-point qualification is specified in §17.
 
-A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. So does the body of a `parallel` call made inside such a callback, on every thread that runs it. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
+A thread that holds an OS lock must not wait for another thread, because the two could wait for each other and neither would go on. The callbacks of `OsMutex` and `OsRwLock`, the reading one included, and the callback of `OsOnce.call` hold a lock. These callbacks cannot suspend, so they cannot call `parallel` (§15.10) either, which is a compile-time error. While a lock is held, these operations panic (`E0445`), whether or not they would have to wait this time:
 
 - Taking any OS lock with `withLock`, `read` or `write`, including the one already held
 - `OsOnce.call`, even after its callback has ended
@@ -6446,7 +6528,7 @@ KeyPath ::= Identifier ('.' Identifier)?
 <!-- xr-source:example 011-10-concurrency-and-coroutines-example-017 -->
 ```xray @run
 const trace = ContextKey<i64>(7)
-fn report(out: Sender<i64>) { out.send(trace.get()) }
+fn report(out: Sender<i64>) { _ = out.send(trace.get()) }
 fn main() {
     const (tx, rx) = Channel<i64>(1)
     provide (trace: 10) {
@@ -7074,7 +7156,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-The source-derived Array inventory retains all 32 members, including 30 instance methods, one static method and one field. Structured declarations currently admit 28 members, including 26 instance methods, withCapacity and capacity. With no arguments, `sort()` orders `Array<i64>`, `Array<string>` and `Array<rune>` in ascending order by integer value, lexicographic UTF-8 byte order and Unicode scalar value, respectively. Rune sorting compares the code points given by `i64(c)` without introducing direct relational operators. Comparators and other element types are still rejected. toString uses the existing Array container display. The four unadmitted instance methods are iterator, entriesIterator, ptr and mutPtr. Operation identities come from the structured declarations in `stdlib/types/array.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
+Every member of the source-derived Array inventory is admitted except iterator, entriesIterator, ptr and mutPtr. With no arguments, `sort()` puts an Array of integers, floats, bools, runes or strings in ascending order: numbers by value with NaN behind them, `false` before `true`, strings by lexicographic UTF-8 byte order and runes by the code points given by `i64(c)`, without introducing direct relational operators. Other element types need a comparison function: `sort(compareFn)` takes every element type, and `compareFn(a, b)` is below 0 when `a` goes first and above 0 when `b` goes first. Both forms are stable: elements that compare equal keep their order. toString uses the existing Array container display. Operation identities come from the structured declarations in `stdlib/types/array.xr`; the members written in the language come from `stdlib/prelude/array.xr` and `stdlib/prelude/array_order.xr`. Names serve lookup only. Admission defines the compiler and execution boundary. Full safety, resource and performance qualification still requires batch evidence.
 
 These READ callbacks/queries first own the receiver snapshot, then evaluate each explicit argument once in source order; reduce orders receiver, callback, initial. reduce hands its accumulator to the callback: the first callback parameter is declared `move U`, so editing it in place and returning it copies nothing. A function literal that writes no mode takes this one from its place, and a named function has to declare `move`. map/filter/forEach visit increasing indices and allow the trailing index argument to be omitted where the declaration permits it. find/findIndex/every/some short-circuit using a single-element bool callback. Empty reduce returns initial, empty every is true, empty some/contains is false, and no match produces none for find or -1 for findIndex/indexOf. contains/indexOf require T:Equal at the definition. This join subset admits string/bool/rune/admitted numeric elements, defaults its separator to the empty string and preserves UTF-8/NUL bytes. ref clear uses existing writable-place and writeback contracts; copied values remain independent. Callbacks keep ordinary indirect-call throw/panic/suspend/cancellation and ownership semantics; future instances cannot supply missing constraints. This paragraph freezes operation contracts; full regression, safety, OOM and physical-release qualification requires actual batch evidence.
 
@@ -7117,7 +7199,7 @@ Qualification is allocation=may_heap, failures=allocation,retain,limit and owner
 | `indexOf(x)` / `contains(x)` | read-only query |
 | `join(sep?)` | read-only receiver; concatenates into a string |
 | `ref swap(i, j)` | exchanges two elements |
-| `ref reverse()` / `ref sort(cmp?)` | changes the receiver's ordering |
+| `ref reverse()` / `ref sort(cmp?)` | changes the receiver's ordering; `sort` is stable |
 | `map(fn)` / `filter(fn)` / `reduce(fn, init)` | read snapshot; map/filter callbacks may take an index; reduce uses `fn(move U, T) -> U` |
 | `forEach(fn)` / `find(fn)` / `findIndex(fn)` / `every(fn)` / `some(fn)` | read snapshot; forEach may take an index; the others short-circuit with `fn(T)->bool` |
 | `ref fill(v, start?, end?)` / `ref clear()` | fill or clear |
@@ -7205,7 +7287,7 @@ A `Receiver<i64?>` distinguishes a received `Recv.Value { value: null }` from `R
 | `JSON.asObject(value)` / `JSON.asArray(value)` | returns a nullable view sharing the underlying object/array storage, without copying |
 | `JSON.get<T>(root, path)` / `JSON.require<T>(root, path)` | Reads and decodes at a `JSON.Path`. `get` returns `null` on failure. `require` throws `JSON.PathError.NotFound` when the path cannot reach a node and `JSON.PathError.TypeMismatch` when the node exists but cannot decode as `T`. |
 | `JSON.containsPath(root, path)` | tests whether the complete path exists |
-| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path from a writable root. A missing parent, an index out of bounds in `set` and an empty path throw `JSON.PathError.NotFound`. A node on the path that is not the object or array its segment needs throws `JSON.PathError.TypeMismatch`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
+| `JSON.set(root, path, value, createParents?)` / `JSON.remove(root, path)` | Edits a path of `root` in place. `root` is a `var` of type `JSON.Value` or `JSON.Object`, or a field or element of one, and the argument is written without `ref`. A missing parent, an index out of bounds in `set` and an empty path throw `JSON.PathError.NotFound`. A node on the path that is not the object or array its segment needs throws `JSON.PathError.TypeMismatch`. When the final key is missing or the final array index is out of bounds, `remove` returns `false`. |
 | `JSON.merge(parts)` | recombines the typed and top-level rest parts of `JSON.WithRest<T>` as a `JSON.Object` |
 
 Explicit `i64` decoding accepts integer tokens. A valid number with a decimal point or exponent throws `JSON.ParseError.TypeMismatch`. Explicit `f64` decoding rounds any valid JSON number to the nearest binary64 value with ties to even and preserves the sign of an underflow to zero. A number outside the target range throws `JSON.ParseError.OutOfRange`.
@@ -7277,14 +7359,23 @@ The `datetime` module provides factory functions through `import datetime`: `now
 
 ### 14.14 `Regex`
 
+`regex.compile(pattern, flags?)` compiles a pattern into a `Regex` and throws `RegexError` for a wrong pattern or flag. A `Regex` never changes, so tasks may share it. The flags are letters: `i` ignores case, `m` lets `^` and `$` match at every line, `s` lets a dot match a newline, and `U` swaps the meaning of a quantifier with and without `?`.
+
 | Method | Description |
 |--|--|
-| `test(s)` | match predicate |
-| `find(s)` | first match |
-| `findAll(s)` | all matches |
-| `findText(s)` / `findGroup(s, index)` | first matched text / capture-group text |
-| `replace(s, replacement)` | replacement |
-| `split(s, limit?)` | split |
+| `test(text)` | whether there is a match |
+| `count(text)` | number of matches |
+| `find(text, offset?)` | first match at or after the byte position `offset`, or `null` |
+| `fullFind(text)` | match that covers the whole text, or `null` |
+| `findAll(text, limit?)` | all matches from left to right, none overlapping another |
+| `replace(text, by)` / `replaceAll(text, by)` | replace the first match / every match |
+| `split(text, limit?)` | the parts between the matches |
+
+`limit` is the largest number of results, and `null` means no limit. In a replacement, `$1` and `${1}` stand for a group, `$0` for the whole match, and `$$` for `$`; a group that does not exist or an unclosed `${` throws `RegexError.Replacement`. An ordinary string literal spells `${1}` as `\${1}`.
+
+A `RegexMatch` has the fields `start` and `end`, byte positions in the searched text; `text()` returns the matched text, `group(index)` the text of a group, or `null` for a group that took no part, and `groupCount()` the number of groups.
+
+The leftmost match wins. Among matches with the same start, the first alternative as written that succeeds wins, so `a|ab` matches `a` in `"ab"`.
 
 ### 14.15 Building Strings
 
@@ -7449,7 +7540,7 @@ Every function except `randomInt` takes and returns `f64`. A call written entire
 
 | Module | Key APIs |
 |--|--|
-| `regex` | `compile(pattern)` returns `Regex`; see §14.14. The `/pattern/flags` literal form is also supported |
+| `regex` | `compile(pattern)` returns `Regex`; see §14.14. A regex literal is written `re"..."`, see §1.6.7 |
 | `text` | `lower` `upper` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `reverseRunes` `translate` |
 Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` / `i64.tryParse(s)` and `f64.parse(s)` / `f64.tryParse(s)`. Numeric conversions use explicit `as`.
 
@@ -7465,7 +7556,15 @@ Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` 
 
 ### 15.10 Parallelism
 
-`parallel` exports `forEach` and the `Plan` abstraction for structured CPU-parallel work. `parallel` is not a language keyword; import the module explicitly.
+`parallel` exports `forEach`, `map`, `mapInto`, `reduce` and `Plan` for structured CPU-parallel work. `parallel` is not a language keyword; import the module explicitly.
+
+Each call is one batch, and every callback has ended when it returns. A callback is synchronous: it cannot suspend, throw or start tasks. The batch itself is a suspension point (§10.4), so a `nosuspend` function, a callback of `parallel` and a callback of a `sys.Os*` lock cannot make one.
+
+- Once the caller has a pending cancellation request, the batch stops starting callbacks, waits for the ones that have started and then starts cancellation unwinding. When it stops is an implementation property and does not depend on the length of the range. An empty batch checks once too. A batch whose callbacks have all ended returns as usual; a later request does not change its result.
+- `Task.isCancelled()` in a callback is about the task that waits for the batch, whichever thread runs the callback. A long callback may end early on that account.
+- After a cancelled batch, the output of `mapInto` is empty and a `Plan` can be used again.
+- When one thread runs the whole batch, it lets other tasks and timers run between callbacks, at the same times as `Task.checkpoint()`.
+- A `defer` masks the request, so a batch in cleanup code always runs to its end.
 
 ### 15.11 Distributed
 
@@ -9205,10 +9304,11 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 | `E0603` | `XR_ERR_IO_WRITE_FAILED` | write failed |
 | `E0604` | `XR_ERR_IO_PERMISSION_DENIED` | I/O permission denied |
 | `E0701` | `XR_ERR_CORO_DEADLOCK` | coroutine deadlock |
-| `E0702` | `XR_ERR_CORO_CHANNEL_CLOSED` | channel closed |
 | `E0703` | `XR_ERR_CORO_LIMIT_EXCEEDED` | coroutine limit exceeded |
 | `E0704` | `XR_ERR_CORO_BLOCKING_EXHAUSTED` | blocking call thread limit exhausted |
 | `E0705` | `XR_ERR_CORO_DISCARDED_ERROR` | a `go` statement discarded a task whose `E` is not `Never`, so its business error has no observer |
+| `E0706` | `XR_ERR_CORO_DROPPED_SEND` | the result of a send is not used, so a message that was not sent would vanish silently |
+| `E0707` | `XR_ERR_CORO_SELECT_CLOSED` | a send target of `select` has no `closed` arm |
 
 ### 18.5 Syntax Guidance and Internal Errors
 
@@ -9413,6 +9513,7 @@ ArrayPatternItem ::= Identifier | '_' | '..' Identifier?
 ```ebnf
 Statement ::= ExprStmt
            |  AssignStmt
+           |  DiscardStmt
            |  IncDecStmt
            |  VarDecl
            |  ConstDecl
@@ -9452,6 +9553,7 @@ Statement ::= ExprStmt
 // is normative; see §1.2.1 for the full definition.
 ExprStmt ::= Expression (';' | LineBreak)
 AssignStmt ::= Assignment (';' | LineBreak)
+DiscardStmt ::= '_' '=' Expression (';' | LineBreak)
 IncDecStmt ::= Identifier ('++' | '--') (';' | LineBreak)
 Block    ::= '{' Statement* '}'
 IfStmt    ::= 'if' '(' Expression ')' Block ('else' 'if' '(' Expression ')' Block)* ('else' Block)?

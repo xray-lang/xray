@@ -70,21 +70,17 @@ static bool source_channel_inferred_construct(SourceContext *ctx,SourceNode *nod
     }
     return source_channel_construct(ctx,node,element,call.arg_count ? call.arguments[0] : NULL,value);
 }
-static bool source_channel_recv_type(SourceContext *ctx,XrXirType element,XrXirType *type) {
-    SourceName *symbol=source_prelude_name(ctx,"Recv");
+/* The type of the answer DECLARATION to an operation on messages of ELEMENT. */
+static bool source_channel_result_type(SourceContext *ctx,XrNativeDeclarationId declaration,XrXirType element,
+    XrXirType *type) {
+    const XrNativeTypeDeclaration *native=xr_native_declaration_by_id(declaration);
+    SourceName *symbol=native ? source_prelude_name(ctx,native->name) : NULL;
     if (!symbol || symbol->kind!=SOURCE_NOMINAL ||
-        ctx->nominals.declarations[symbol->index].native.native_id!=XR_NATIVE_DECLARATION_RECV)
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"Channel result requires the governed Recv declaration");
+        ctx->nominals.declarations[symbol->index].native.native_id!=(uint32_t)declaration)
+        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"Channel result requires its governed declaration");
     XrXirType *argument=source_alloc(ctx,1,sizeof(*argument));if (!argument) return false;*argument=element;
     return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
         .nominal={symbol->index,argument,1,NULL,0}},type);
-}
-static bool source_channel_send_type(SourceContext *ctx,XrXirType *type) {
-    SourceName *symbol=source_prelude_name(ctx,"SendResult");
-    if (!symbol || symbol->kind!=SOURCE_NOMINAL ||
-        ctx->nominals.declarations[symbol->index].native.native_id!=XR_NATIVE_DECLARATION_SEND_RESULT)
-        return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"Channel result requires the governed SendResult declaration");
-    *type=symbol->type;return true;
 }
 static bool source_channel_member_reference(SourceContext *ctx,SourceNode *node, XrXirType type,
     const XrNativeMemberDeclaration *member) {
@@ -114,6 +110,10 @@ static bool source_channel_member_reference(SourceContext *ctx,SourceNode *node,
     return source_query_target_token_reference(ctx,node,owner->members[index],
         member->is_method ? XR_XIR_SOURCE_CALL : XR_XIR_SOURCE_READ);
 }
+/* A send takes its message over, so the message may be moved into it. */
+static bool source_channel_message_access(const SourceCallExprForm *call) {
+    return !call->arg_accesses || call->arg_accesses[0]==XR_CALL_ARG_PLAIN || call->arg_accesses[0]==XR_CALL_ARG_MOVE;
+}
 #include "xxir_source_channel_blocking.inc.c"
 #include "xxir_source_channel_timed.inc.c"
 static bool source_channel_try_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
@@ -121,10 +121,11 @@ static bool source_channel_try_call(SourceContext *ctx,SourceNode *node,SourceVa
     SourceCallExprForm call = source_call_expr_form(ctx, node);bool send=member->operation==XR_NATIVE_OPERATION_CHANNEL_TRY_SEND;
     if (!member->is_public || !member->is_method || member->is_static ||
         call.arg_count!=(send ? 1 : 0) || call.type_arg_count ||
-        (send && (!call.arguments || (call.arg_accesses && call.arg_accesses[0]!=XR_CALL_ARG_PLAIN))))
+        (send && (!call.arguments || !source_channel_message_access(&call))))
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0355: this channel method does not take these arguments");
     XrXirType element=xr_xir_channel_element(&ctx->types,receiver.type),result=XR_XIR_UNIT;
-    if (!(send ? source_channel_send_type(ctx,&result) : source_channel_recv_type(ctx,element,&result))) return false;
+    if (!source_channel_result_type(ctx,send ? XR_NATIVE_DECLARATION_TRY_SEND_RESULT : XR_NATIVE_DECLARATION_RECV,
+        element,&result)) return false;
     if (!send) return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_TRY_RECV,.type=result,.args={receiver.id,0}},value) &&
         source_channel_member_reference(ctx,node,receiver.type,member);
     SourceValue operands[2]={receiver};

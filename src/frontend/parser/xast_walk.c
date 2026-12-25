@@ -155,6 +155,7 @@ static bool walk_children(const AstNode *n, ChildWalk *w) {
             emit(w, n->as.grouping);
             return true;
         case AST_EXPR_STMT:
+        case AST_DISCARD_STMT:
             emit(w, n->as.expr_stmt);
             return true;
         case AST_SPREAD_EXPR:
@@ -723,6 +724,7 @@ static bool write_payload(const AstNode *n, SigBuf *s) {
         case AST_FORCE_UNWRAP:
         case AST_GROUPING:
         case AST_EXPR_STMT:
+        case AST_DISCARD_STMT:
         case AST_SPREAD_EXPR:
         case AST_COMPTIME_EXPR:
         case AST_MOVE_EXPR:

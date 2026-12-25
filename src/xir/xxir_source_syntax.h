@@ -276,12 +276,6 @@ typedef struct SourcePatternArrayForm {
 } SourcePatternArrayForm;
 typedef struct SourcePatternTypeForm { SourceTypeRef *type; const char *binding_name; } SourcePatternTypeForm;
 typedef struct SourceTernaryForm { SourceNode *condition, *true_expr, *false_expr; } SourceTernaryForm;
-typedef struct SourceOptionalChainForm {
-    SourceNode *object, *index;
-    const char *name;
-    int chain_type; /* zero for a field */
-    bool implicit_link;
-} SourceOptionalChainForm;
 typedef struct SourceTypeAliasForm {
     const char *name;
     SourceGenericParameter **type_params;
@@ -291,7 +285,7 @@ typedef struct SourceTypeAliasForm {
 typedef struct SourceGoExprForm {
     SourceNode *expr;
     const char *name;
-    bool linked, thread, explicit_discard, main_domain, background, pinned;
+    bool linked, thread, main_domain, background, pinned;
 } SourceGoExprForm;
 typedef struct SourceAwaitExprForm {
     SourceNode *expr, *timeout, *into;

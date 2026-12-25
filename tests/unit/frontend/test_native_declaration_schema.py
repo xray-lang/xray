@@ -44,7 +44,7 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual((ROOT / name).read_text(encoding='utf-8'), text)
 
     def test_every_type_declares_its_number_and_its_members(self):
-        expected = {'Array': (1, ('T',), 36), 'string': (2, (), 19), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
+        expected = {'Array': (1, ('T',), 37), 'string': (2, (), 19), 'Atomic': (3, ('T',), 10), 'Task': (5, ('T', 'E'), 12),
                     'Channel': (6, ('T',), 0), 'Iterator': (9, ('T', 'E'), 5), 'Map': (10, ('K', 'V'), 13),
                     'Set': (11, ('T',), 15), 'i64': (12, (), 29), 'f64': (13, (), 4), 'bool': (14, (), 3),
                     'rune': (15, (), 6), 'Sender': (25, ('T',), 6), 'Receiver': (26, ('T',), 7), 'Thread': (27, ('T',), 2)}
@@ -197,11 +197,13 @@ class NativeDeclarations(unittest.TestCase):
                              'stdlib/types/i64.xr', 'stdlib/types/f64.xr', 'stdlib/types/bool.xr',
                              'stdlib/types/rune.xr', 'stdlib/types/map.xr', 'stdlib/types/set.xr',
                              'stdlib/types/thread.xr',
-                             'stdlib/prelude/array.xr', 'stdlib/prelude/array_text.xr',
+                             'stdlib/prelude/array.xr', 'stdlib/prelude/array_order.xr',
+                             'stdlib/prelude/array_text.xr',
                              'stdlib/prelude/bool.xr', 'stdlib/prelude/f64.xr', 'stdlib/prelude/i64.xr',
                              'stdlib/prelude/map.xr', 'stdlib/prelude/set.xr', 'stdlib/prelude/string.xr', 'stdlib/prelude/text.xr',
                              'stdlib/json/types.xr', 'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
                              'stdlib/prelude/context_key.xr', 'stdlib/prelude/test_failure.xr',
+                             'stdlib/prelude/task_failures.xr',
                              'stdlib/prelude/builtin_symbols.def', 'src/xir/xcore_declarations.xr',
                              'stdlib/defs/core.def', 'stdlib/mem/mem.xr', 'stdlib/net/net.xr',
                              'src/shared/xr_target_query_registry_gen.h',
@@ -256,8 +258,9 @@ class NativeDeclarations(unittest.TestCase):
             self.assertEqual(rows[4:], [
                 ('Recv', 'RECV', [('Value', 'TYPE_PARAM_0'), ('Empty', 'NONE'),
                                   ('Timeout', 'NONE'), ('Closed', 'NONE')], 7, 1),
-                ('SendResult', 'SEND_RESULT', [('Sent', 'NONE'), ('Full', 'NONE'),
-                                              ('Timeout', 'NONE'), ('Closed', 'NONE')], 8, 0),
+                ('SendResult', 'SEND_RESULT', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0')], 8, 1),
+                ('TrySendResult', 'TRY_SEND_RESULT', [('Sent', 'NONE'), ('Closed', 'TYPE_PARAM_0'),
+                                                      ('Full', 'TYPE_PARAM_0')], 32, 1),
                 ('Cancelled', 'CANCELLED', [('Cancelled', 'NONE')], 18, 0),
                 ('Timeout', 'TASK_TIMEOUT', [('Timeout', 'NONE')], 0, 0),
                 ('TaskResult', 'TASK_RESULT', [('Success', 'TYPE_PARAM_0'), ('Error', 'ERROR'),
@@ -273,7 +276,9 @@ class NativeDeclarations(unittest.TestCase):
                                   ('"Value", TYPE_PARAM_0', '"Value", NONE'),
                                   ('"Value", TYPE_PARAM_0', '"Other", TYPE_PARAM_0'),
                                   ('"Sent", NONE', '"Sent", TYPE_PARAM_0'),
-                                  ('"SendResult", 0, SEND_RESULT', '"SendResult", 1, SEND_RESULT'),
+                                  ('"SendResult", 1, SEND_RESULT', '"SendResult", 0, SEND_RESULT'),
+                                  ('"TrySendResult", 1, TRY_SEND_RESULT', '"TrySendResult", 0, TRY_SEND_RESULT'),
+                                  ('"Full", TYPE_PARAM_0', '"Full", NONE'),
                                   ('"Cancelled", 0, CANCELLED', '"Cancelled", 1, CANCELLED'),
                                   ('"TaskResult", 2, TASK_RESULT', '"TaskResult", 1, TASK_RESULT'),
                                   ('"Error", ERROR', '"Error", NONE'),

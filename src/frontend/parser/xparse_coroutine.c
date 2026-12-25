@@ -542,7 +542,7 @@ static AstNode *parse_select_arm(Parser *parser) {
         kind = XR_SELECT_CLOSED;
         xr_parser_advance(parser);
         if (xr_parser_check_value_arrow(parser) || xr_parser_check(parser, TK_RBRACE)) {
-            xr_parser_error_at_current(parser, "expected receiver expression after 'closed'");
+            xr_parser_error_at_current(parser, "expected a channel after 'closed'");
             return NULL;
         }
     } else {

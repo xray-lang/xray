@@ -2867,8 +2867,8 @@
         "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
         "fence_id": "coro-select"
       },
-      "body_sha256": "03b4b3b83e32f78abe5dac46981f0a1ad2dcba8ea7cf702bbd71548be1448f43",
-      "responsibility": "Check receive, send, closed and default arms with directional endpoint operands",
+      "body_sha256": "8c9288a748ce92fe262de45c337851d2384e78e00918650d80278a09dcd35a03",
+      "responsibility": "Check receive, send, default and both closed arms with directional endpoint operands. The receipt records the example before a send target needed its closed arm.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -5721,8 +5721,8 @@
         "path": "spec/source/sections/011-10-concurrency-and-coroutines.md",
         "fence_id": "coro-select"
       },
-      "body_sha256": "f75b6e8e7d9b04866729d7a09fa5dcb1829deb0b8063ffe4ae93f4182b7faab8",
-      "responsibility": "Check receive, send, closed and default arms with directional endpoint operands",
+      "body_sha256": "6de777d840d685e1b46b60228bcc8ae8ac8263a7dd3ddf4c599408b39294c905",
+      "responsibility": "Check receive, send, default and both closed arms with directional endpoint operands. The receipt records the example before a send target needed its closed arm.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0

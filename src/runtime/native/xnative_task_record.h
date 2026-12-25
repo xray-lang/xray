@@ -80,7 +80,8 @@ typedef struct TaskEntry {
         int64_t *spilled;
     } storage;
 } TaskEntry;
-_Static_assert(sizeof(TaskEntry) <= sizeof(XrtTaskStep), "a task's entry fits in the place of its step");
+_Static_assert(sizeof(TaskEntry) <= sizeof(XrtTaskStep) + sizeof(void *),
+    "a task's entry adds at most one word to the place of its step");
 /* The parts of a record that most tasks never use, made by their first use
  * and kept until the record is destroyed; the pointer to it never changes
  * once set. Each field keeps the rule it would have in the record: the
@@ -99,6 +100,10 @@ typedef struct XrtTaskCold {
      * scope's members. */
     XrtTaskScope *scope;
     XrtTask *member_next, **member_link;
+    /* How many members the scope had when this one joined it. */
+    uint64_t member_position;
+    /* Where the enum that the member can throw stands in the scope's union. */
+    uint32_t member_error;
     /* The provides in force, innermost first, for the running task alone. */
     XrtTaskProvide *provides;
 } XrtTaskCold;
@@ -138,7 +143,6 @@ struct XrtTask {
     /* The task's held channel waiter, made by its first blocking i64
      * operation and kept until the record is destroyed. */
     void *held;
-    XrtTaskHandle cancel_scope;
     XrtTaskWatch *watches;
     XrtTaskBinding *bindings;
     /* frame_root is the task's own chain, or the root's, which a compiled
@@ -169,6 +173,10 @@ struct XrtTask {
     /* Written under the scheduler lock; the running task tests it without. */
     _Atomic(bool) cancel_requested;
     bool cancel_delivered, cancel_resume, unwinding_cancel, native_cancel_mask;
+    /* Counts the cancellations that have begun to unwind this task's code.
+     * Its own steps change it. A member that ends a scope compares it with
+     * the count at the scope's opening. */
+    _Atomic(uint16_t) unwinds;
     /* Set by a channel operation that completed after the budget ran out:
      * the step parked only to go to the back of the queue. */
     bool yielded;
@@ -293,17 +301,26 @@ static inline bool xrt_sched_cancel_due(const XrtScheduler *s) {
     return t && !t->native_cancel_mask &&
         atomic_load_explicit(&t->cancel_requested, memory_order_relaxed) && !t->cancel_delivered;
 }
+/* The count for the running code, or NULL on a worker that runs no task. */
+static inline _Atomic(uint16_t) *xrt_sched_unwind_count(XrtScheduler *s) {
+    const XrtTaskDispatch *dispatch = xrt_task_dispatch_for(s);
+    if (dispatch && dispatch->task && !dispatch->task->root_continuation) return &dispatch->task->unwinds;
+    return dispatch && dispatch->worker && !dispatch->task ? NULL : &s->root_unwinds;
+}
+static inline void xrt_sched_unwinds(XrtScheduler *s) {
+    _Atomic(uint16_t) *count = s ? xrt_sched_unwind_count(s) : NULL;
+    if (count) atomic_fetch_add_explicit(count, 1u, memory_order_relaxed);
+}
 /* A wait that ends cancelled, by a request or by the loss of its peer,
  * raises the running task's cancellation where it was requested, as delivery
  * at a checkpoint does. Which cause reaches a parked or parking task first
  * depends on the schedule; the report does not. The canceller publishes the
- * source and issuer before the request flag. Without a request the
- * operation's own source stands. */
+ * source before the request flag. Without a request the operation's own
+ * source stands. */
 static inline XrtStatus xrt_sched_fail_wait_cancelled(XrtExec *exec, const XrtScheduler *s, uint32_t source) {
     const XrtTask *t = s ? xrt_task_current(s) : NULL;
     bool requested = t && atomic_load_explicit(&t->cancel_requested, memory_order_acquire) && t->cancel_source;
-    return xrt_fail_cancel_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,
-        .source_id=requested ? t->cancel_source : source, .cancel_scope=requested ? t->cancel_scope : 0});
+    return xrt_fail_cancel(exec, requested ? t->cancel_source : source);
 }
 
 /* A step that waits on a private wakeup returns XRT_TASK_PARKED as wait_for
@@ -337,9 +354,9 @@ static inline XrtStatus xrt_sched_fail_wait_cancelled(XrtExec *exec, const XrtSc
  *
  * Cancelling a parked task calls revoke, which must complete the private
  * registration so that it unparks the task, unless its event completed it
- * first; see XrtParkRevoke. The root itself is never revoked, but a root
- * continuation that took its registration over is. The root parks under the
- * scheduler lock. */
+ * first; see XrtParkRevoke. Only the host's withdrawal revokes the registration
+ * of the root itself, which has no word; a root continuation that took it over
+ * is revoked like any task. The root parks under the scheduler lock. */
 enum {
     XRT_PARK_IDLE, XRT_PARK_ARMED, XRT_PARK_ARMED_CANCEL, XRT_PARK_WOKEN,
     XRT_PARK_PARKED, XRT_PARK_REVOKING, XRT_PARK_REVOKED, XRT_PARK_PARKED_MASKED,

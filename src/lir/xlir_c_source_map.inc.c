@@ -29,7 +29,7 @@ typedef struct LirCCalls {
  * the stack of the function that holds them. */
 static bool c_calls_value(XrLirOp op) {
     return op == XR_LIR_CALL_INDIRECT || op == XR_LIR_INVOKE_INDIRECT || op == XR_LIR_PROTECTED_I64_CALL ||
-        xr_lir_parallel_op(op) || (xr_lir_generator_op(op) && op != XR_LIR_STRING_RUNES);
+        xr_lir_parallel_batch(op) || (xr_lir_generator_op(op) && op != XR_LIR_STRING_RUNES);
 }
 
 /* The next function that the one on the walk calls. Only emitted functions

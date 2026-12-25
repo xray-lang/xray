@@ -43,21 +43,21 @@ fn contest() {
     var first = go(main) firstClaim()
     var second = go(main) secondClaim()
     while (arrived.load() != 2) { time.sleep(1) }
-    start.send(1)
-    start.send(1)
+    _ = start.send(1)
+    _ = start.send(1)
     const ownsFirst = await first
     const ownsSecond = await second
     assert(ownsFirst != ownsSecond)
     const watch = directory.lookup(7, "race")!
     if (ownsFirst) {
-        finishB.send(1)
+        _ = finishB.send(1)
         while (settledB.load() == 0) { time.sleep(1) }
     } else {
-        finishA.send(1)
+        _ = finishA.send(1)
         while (settledA.load() == 0) { time.sleep(1) }
     }
     assert(watch.isLive())
-    if (ownsFirst) { finishA.send(1) } else { finishB.send(1) }
+    if (ownsFirst) { _ = finishA.send(1) } else { _ = finishB.send(1) }
     while (watch.isLive()) { time.sleep(1) }
     assert(observations.exitReason(watch.state.load()) == (ownsFirst ? "normal" : "error"))
     directory.retire(7)

@@ -520,7 +520,7 @@ XR_RBC_CASE(USHR) {
 #undef XR_RBC_COPY_MARK
 #define XR_RBC_COPY_MARK() do { } while (0)
 XR_RBC_CASE(SCOPE_BEGIN) {
-    rbc_check_task(rbc_scope_begin(stack, XR_RBC_A(), XR_RBC_SOURCE()), XR_RBC_SOURCE());
+    rbc_check_task(rbc_scope_begin(stack, XR_RBC_A(), XR_RBC_B() != 0, XR_RBC_SOURCE()), XR_RBC_SOURCE());
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(SCOPE_MEMBER) {
@@ -528,10 +528,21 @@ XR_RBC_CASE(SCOPE_MEMBER) {
      * control entered between a spawn and its group. */
     return XR_RBC_INVALID;
 }
+XR_RBC_CASE(SCOPE_WAIT) {
+    if (!rbc_scope_innermost(stack, XR_RBC_A())) return XR_RBC_INVALID;
+    if (rbc_cancel_point(stack, XR_RBC_SOURCE())) return rbc_failure_pending;
+    if (!rbc_scope_drained(stack, XRT_SCOPE_NORMAL, XR_RBC_SOURCE(), &(XrtTaskResult){0})) {
+        /* The join that follows takes the result. */
+        stack->await_result = true;
+        frame->pc = pc - 1;
+        return XR_RBC_OK;
+    }
+    frame->landing = 0;
+    XR_RBC_NEXT();
+}
 XR_RBC_CASE(SCOPE_JOIN)
 XR_RBC_CASE(SCOPE_JOIN_ERROR) {
-    if (!stack->group || stack->group->depth != stack->depth || stack->group->slot != XR_RBC_A())
-        return XR_RBC_INVALID;
+    if (!rbc_scope_innermost(stack, XR_RBC_A())) return XR_RBC_INVALID;
     bool typed = xr_rbc_word_op(instruction) == XR_RBC_SCOPE_JOIN_ERROR;
     uint64_t error = 0;
     if (!rbc_scope_join(stack, (XrRbcScopeExit)(typed ? XR_RBC_C() : XR_RBC_B()), XR_RBC_SOURCE(),
@@ -679,6 +690,10 @@ XR_RBC_CASE(TEST_DEADLINE) {
         !owner->uncaught_error_roots[stack->frames[0].function]) return XR_RBC_INVALID;
     if (xrt_test_action_deadline_check(xrt_exec_current(), XR_RBC_SOURCE()) != XRT_STATUS_OK)
         return rbc_failure_pending;
+    XR_RBC_NEXT();
+}
+XR_RBC_CASE(TASK_NAME) {
+    stack->spawn_name = &module->literals[instruction >> 16];
     XR_RBC_NEXT();
 }
 XR_RBC_CASE(REPLACED_ERROR_LEAVE) {

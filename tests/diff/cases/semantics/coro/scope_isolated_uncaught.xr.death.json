@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "sibling\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: TaskFailures.Failed([TaskFailure(name: \"bad\", position: 0, error: Broken.Now), TaskFailure(name: \"bad\", position: 2, error: Broken.Bad(7, \"x\"))])\n"
+}

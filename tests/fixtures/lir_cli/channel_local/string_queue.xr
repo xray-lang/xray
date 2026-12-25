@@ -2,7 +2,7 @@ const (tx, rx) = Channel<string>(1)
 
 fn put(writer: Sender<string>, number: i64) -> i64 {
     const text = "message ${number}"
-    return match (writer.trySend(text)) { SendResult.Sent => 0, SendResult.Full => 1, _ => 3 }
+    return match (writer.trySend(text)) { TrySendResult.Sent => 0, TrySendResult.Full { value } => 1, _ => 3 }
 }
 
 fn take(reader: Receiver<string>) -> string {

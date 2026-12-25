@@ -1,0 +1,26 @@
+// go(name:) names a task for reports. Without it a task has the name of its function.
+enum Broken { Now, Bad { code: i64 } }
+fn work(n: i64) throws(Broken) -> i64 {
+    if (n == 1) { throw Broken.Now }
+    if (n == 2) { throw Broken.Bad { code: 7 } }
+    return n
+}
+fn text(s: string) throws(Broken) { if (s == "x") { throw Broken.Now } }
+fn run() {
+    try {
+        scope(isolated) {
+            go(name: "first") work(1)
+            go work(2)
+            go(name: "第三") text("x")
+            go(name: "", pinned) work(1)
+            go(name: "main one", main) work(1)
+        }
+    } catch (e) {
+        for (f in e.errors) { print(f.position, "[" + f.name + "]") }
+    }
+    var t = go(name: "late") work(5)
+    try { print(await t) } catch (e) { print("failed") }
+    var done = go(name: "counter") fn() -> i64 { return 3 }()
+    print(await done)
+}
+run()

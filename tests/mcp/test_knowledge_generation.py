@@ -351,7 +351,7 @@ def check_prompt_smoke_examples(root: Path, xray: Path) -> list[str]:
         "code-review": "fn add(a: i64, b: i64) -> i64 {\n    return a + b\n}\nprint(add(1, 2))\n",
         "explain-error": (
             "const (tx, rx) = Channel<i64>(1)\n"
-            "tx.send(42)\n"
+            "_ = tx.send(42)\n"
             "var value = rx.recv()\n"
         ),
         "convert-to-xray": (

@@ -435,18 +435,17 @@ def test_tools_call_invalid_params_and_structured_content(xray: Path) -> None:
 
 def test_runner_channel_values_and_pending_cancel(xray: Path) -> None:
     cases = [
-        ("const ch=Channel<i64>(1)\nch.send(42)\nprint(ch.recvOr(0))\n", "42\n"),
-        ("fn send(ch:Channel<i64>)->() { ch.send(42) }\n"
-         "fn main()->i64 { const ch=Channel<i64>(); const task=go send(ch); "
-         "const n=ch.recvOr(0); await task; return n }\nprint(main())\n", "42\n"),
-        ("fn send(ch:Channel<i64>)->i64 { ch.send(42); return -1 }\n"
-         "fn main()->i64 { const ch=Channel<i64>(); ch.close(); const task=go send(ch); "
-         "try { return await task } catch(e:SendResult) { return match(e) { "
-         "SendResult.Sent => -1, SendResult.Full => -2, SendResult.Timeout => -3, "
-         "SendResult.Closed => 64, } } }\nprint(main())\n", "64\n"),
-        ("fn tick(counter:Atomic<i64>) { counter.add(1) }\n"
-         "const counter=Atomic<i64>(0)\nconst ch=Channel<()>(1)\n"
-         "ch.send(tick(counter))\nch.recvOr(tick(counter))\nprint(counter.load())\n", "2\n"),
+        ("const (tx,rx)=Channel<i64>(1)\n_ = tx.send(42)\nprint(rx.recvOr(0))\n", "42\n"),
+        ("fn send(tx:Sender<i64>) { _ = tx.send(42) }\n"
+         "fn main()->i64 { const (tx,rx)=Channel<i64>(0); const task=go send(tx); "
+         "const n=rx.recvOr(0); await task; return n }\nprint(main())\n", "42\n"),
+        ("fn send(tx:Sender<i64>)->i64 { return match(tx.send(64)) { "
+         "SendResult.Sent => -1, SendResult.Closed { value } => value, } }\n"
+         "fn main()->i64 { const (tx,rx)=Channel<i64>(0); rx.close(); const task=go send(tx); "
+         "return await task }\nprint(main())\n", "64\n"),
+        ("fn tick(counter:Atomic<i64>)->i64 { counter.add(1); return counter.load() }\n"
+         "const counter=Atomic<i64>(0)\nconst (tx,rx)=Channel<i64>(1)\n"
+         "_ = tx.send(tick(counter))\nrx.recvOr(tick(counter))\nprint(counter.load())\n", "2\n"),
     ]
     session = McpSession(xray, enable_runner=True)
     try:
@@ -492,13 +491,13 @@ def test_runner_channel_values_and_pending_cancel(xray: Path) -> None:
 
 
 def test_runner_timed_channel_and_request_deadline(xray: Path) -> None:
-    code = 'fn sent(result:SendResult)->i64 { return match(result) { SendResult.Sent => 1, SendResult.Full => -1, SendResult.Timeout => -2, SendResult.Closed => -3, } }\nfn take(ch:Channel<i64>)->i64 { return match(ch.recvTimeout(5)) { Recv.Value { value:item } => item, Recv.Empty => -1, Recv.Timeout => -2, Recv.Closed => -3, } }\nfn tick(counter:Atomic<i64>) { counter.add(1) }\nfn main()->i64 {\n const buffered=Channel<i64>(1)\n const sentValue=sent(buffered.sendTimeout(42,0))\n const received=take(buffered)\n const expired=take(buffered)\n const child=await go take(Channel<i64>())\n const counter=Atomic<i64>(0)\n const unit=Channel<()>()\n const unitExpired=sent(unit.sendTimeout(tick(counter),5))\n return sentValue*10000+received*100+expired*10+child+unitExpired+counter.load()\n}\nprint(main())\n'
+    code = 'fn sent(result:TrySendResult<i64>)->i64 { return match(result) { TrySendResult.Sent => 1, TrySendResult.Full { value } => -2, TrySendResult.Closed { value } => -3, } }\nfn take(rx:Receiver<i64>)->i64 { return match(rx.recvTimeout(5)) { Recv.Value { value:item } => item, Recv.Empty => -1, Recv.Timeout => -2, Recv.Closed => -3, } }\nfn tick(counter:Atomic<i64>)->i64 { counter.add(1); return counter.load() }\nfn main()->i64 {\n const (tx,rx)=Channel<i64>(1)\n const sentValue=sent(tx.sendTimeout(42,0))\n const received=take(rx)\n const expired=take(rx)\n const (idle,quiet)=Channel<i64>(0)\n const child=await go take(quiet)\n const counter=Atomic<i64>(0)\n const refused=sent(idle.sendTimeout(tick(counter),5))\n return sentValue*10000+received*100+expired*10+child+refused+counter.load()\n}\nprint(main())\n'
     session = McpSession(xray, enable_runner=True)
     try:
         initialize(session, 1)
         mark_initialized(session)
         cases = [(code, None, "14177\n"),
-                 ("const ch=Channel<i64>()\nvar value=ch.recvTimeout(5000)\n", 1000, ""),
+                 ("const (tx,rx)=Channel<i64>(0)\nvar value=rx.recvTimeout(5000)\n", 1000, ""),
                  ("print(42)\n", None, "42\n")]
         for req_id, (source, timeout, expected) in enumerate(cases, 2):
             arguments = {"code": source, "moduleId": "mcp-timed-channel"}

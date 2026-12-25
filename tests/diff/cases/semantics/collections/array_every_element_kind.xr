@@ -1,0 +1,134 @@
+// An Array holds every value: what may be null, what has several parts, and
+// other Arrays. A copy keeps its elements when the first Array changes.
+struct Point {
+    x: i64
+    name: string?
+}
+struct Pair { left: Point?
+    right: Array<Point> }
+class Item {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+enum Shape {
+    Empty,
+    Dot { at: Point },
+    Line { from: Point, to: (i64, string) },
+    Group { items: Array<Item> }
+}
+
+fn text(value: Point?) -> string { return value == null ? "-" : string(value.x) + (value.name ?? "?") }
+fn shape(value: Shape) -> string {
+    return match (value) {
+        Shape.Empty => "empty",
+        Shape.Dot { at } => "dot " + text(at),
+        Shape.Line { from, to } => "line " + text(from) + " " + string(to[0]) + to[1],
+        Shape.Group { items } => "group " + string(len(items)) + " " + string(items[0].n)
+    }
+}
+
+fn nullableStructs() {
+    var all: Array<Point?> = [Point{ x: 1, name: "a" }, null]
+    all.push(Point{ x: 2, name: null })
+    all.push(null)
+    const before = all
+    all[0] = null
+    all[1] = Point{ x: 3, name: "c" }
+    print(text(all[0]), text(all[1]), text(all[2]), text(all[3]))
+    print(text(before[0]), text(before[1]), text(before[2]), len(before))
+}
+
+fn nullableObjects() {
+    const shared = Item(7)
+    var all: Array<Item?> = [shared, null]
+    all[1] = shared
+    all[0] = null
+    shared.n = 8
+    print(all[0] == null, all[1]?.n ?? -1)
+    var total = 0
+    all.push(Item(20))
+    for (item in all) { total += item?.n ?? 100 }
+    print(total)
+}
+
+fn nullableScalars() {
+    var counts: Array<i64?> = [1, null, 3]
+    counts[0] = null
+    counts[1] = 9
+    var words: Array<string?> = ["one", null]
+    words[1] = "two" + string(counts[1] ?? 0)
+    words[0] = null
+    var flags: Array<bool?> = [null, true]
+    flags[0] = false
+    flags[1] = null
+    var rates: Array<f64?> = [1.5]
+    rates[0] = null
+    rates.push(2.5)
+    print(counts[0] ?? -1, counts[1] ?? -1, counts[2] ?? -1, words[0] ?? "none", words[1] ?? "none")
+    print(flags[0] ?? true, flags[1] ?? true, rates[0] ?? 0.5, rates[1] ?? 0.5)
+}
+
+fn tuples() {
+    var all = [(1, "a"), (2, "b")]
+    const before = all
+    all[0] = (3, "c")
+    all.push((4, "d"))
+    const (number, word) = all[0]
+    print(number, word, all[2][1], before[0][1], len(before))
+    var maybe: Array<(i64, string)?> = [null, (5, "e")]
+    maybe[0] = (6, "f")
+    maybe[1] = null
+    const first = maybe[0]
+    print(first != null, maybe[1] == null)
+    if (first != null) { print(first[0], first[1]) }
+}
+
+fn enums() {
+    var all = [Shape.Empty, Shape.Dot { at: Point{ x: 1, name: "p" } }]
+    all.push(Shape.Line { from: Point{ x: 2, name: null }, to: (3, "q") })
+    const before = all
+    all[0] = Shape.Group { items: [Item(5), Item(6)] }
+    all[1] = Shape.Empty
+    for (value in all) { print(shape(value)) }
+    print(shape(before[0]), shape(before[1]))
+    var maybe: Array<Shape?> = [null]
+    maybe[0] = before[1]
+    const kept = maybe[0]
+    print(kept == null ? "none" : shape(kept))
+}
+
+fn functions() {
+    const step = 3
+    var all: Array<(fn(i64) -> i64)?> = [null, (x: i64) => x + step]
+    all[0] = all[1]
+    all[1] = null
+    print(all[0]?.(4) ?? -1, all[1]?.(4) ?? -1)
+}
+
+fn nested() {
+    var rows: Array<Array<Point?>> = [[Point{ x: 1, name: null }, null], []]
+    rows[1].push(Point{ x: 2, name: "r" })
+    rows.push([null])
+    const before = rows
+    rows[0] = []
+    print(len(rows[0]), text(rows[1][0]), text(rows[2][0]), len(before[0]), text(before[0][0]))
+    var words: Array<Array<(i64, string)>> = [[(1, "x")]]
+    words[0].push((2, "y"))
+    print(words[0][1][1], len(words[0]))
+    var maybe: Array<Array<i64>?> = [null, [1, 2]]
+    maybe[0] = [3]
+    maybe[1] = null
+    print(len(maybe[0] ?? []), len(maybe[1] ?? []))
+    var pairs = [Pair{ left: null, right: [Point{ x: 4, name: "s" }] }]
+    pairs[0].left = Point{ x: 5, name: "t" }
+    pairs[0].right.push(Point{ x: 6, name: null })
+    print(text(pairs[0].left), text(pairs[0].right[1]), len(pairs[0].right))
+}
+
+nullableStructs()
+nullableObjects()
+nullableScalars()
+tuples()
+enums()
+functions()
+nested()

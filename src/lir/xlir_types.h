@@ -34,7 +34,6 @@ typedef enum XrLirTypeKind {
      * and carry the token in their Array shape, never as a value type. */
     XR_LIR_TYPE_ARRAY_ELEMENT,
     XR_LIR_TYPE_RECORD_MAP,
-    XR_LIR_TYPE_LOCAL_MAP_BINDING,
     XR_LIR_TYPE_VALUE_REF,
     /* The two ends of a channel. The element is the message. Channels of
      * integers and of Strings keep their builtin numbers instead. */
@@ -254,10 +253,10 @@ static inline bool xr_lir_task_callable_argument(const XrLirModule *module, XrLi
     return xr_lir_type_view(module, type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_CALLABLE;
 }
 /* A class without a base class or native storage whose fields are scalars,
- * Strings and other such classes, none of them assignable. Nothing can
- * change an instance, so tasks share one by retaining it. The source rules
- * already allow only Sendable arguments, and a Sendable class has no
- * subclass that could add a field. */
+ * Strings, Arrays, Maps and other such classes, none of them assignable.
+ * Nothing can change an instance, so tasks share one by retaining it. The
+ * source rules already allow only Sendable arguments, and a Sendable class has
+ * no subclass that could add a field. */
 XR_FUNC bool xr_lir_shared_class(const XrLirModule *, XrLirType);
 /* A class a task may take as an argument: a shared class, or a network
  * handle wrapper whose storage family the runtime checks against the
@@ -283,9 +282,15 @@ static inline bool xr_lir_task_mixed_parameters(const XrLirModule *module, uint3
     return mixed;
 }
 
+/* One number, truth value or character. A step result, a stored function and a
+ * channel carry each of them as one word. */
+static inline bool xr_lir_word_scalar(XrLirType type) {
+    return (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE;
+}
+
 /* The continuation result ABI transports these exact success carriers. */
 static inline bool xr_lir_task_continuation_result(XrLirType type, XrLirType array_element) {
-    return type == XR_LIR_UNIT || type == XR_LIR_I1 || type == XR_LIR_I64 || type == XR_LIR_U64 || type == XR_LIR_STRING ||
+    return type == XR_LIR_UNIT || xr_lir_word_scalar(type) || type == XR_LIR_STRING ||
         (type == XR_LIR_ARRAY && array_element == XR_LIR_I64);
 }
 
@@ -310,7 +315,7 @@ static inline bool xr_lir_channel_endpoint(const XrLirModule *module, XrLirType 
 }
 /* Whether the messages of a channel are scalar words. */
 static inline bool xr_lir_channel_scalar(XrLirType message) {
-    return (message >= XR_LIR_I1 && message <= XR_LIR_F64) || message == XR_LIR_RUNE;
+    return xr_lir_word_scalar(message);
 }
 /* Whether the messages of ENDPOINT are counted references. */
 static inline bool xr_lir_channel_owner_message(const XrLirModule *module, XrLirType endpoint, bool sending) {
@@ -336,8 +341,10 @@ static inline XrLirChannelArm xr_lir_channel_select_arm(const XrLirModule *modul
     if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK ||
         shape.kind != XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(module, type, &fields, &count) != XR_LIR_OK)
         return XR_LIR_SELECT_INVALID;
-    if (count == 1 && fields[0].type == XR_LIR_RECEIVER_I64) return XR_LIR_SELECT_CLOSED;
-    if (count == 1 && fields[0].type == XR_LIR_RECEIVER_STRING) return XR_LIR_SELECT_STRING_CLOSED;
+    if (count == 1 && (fields[0].type == XR_LIR_RECEIVER_I64 || fields[0].type == XR_LIR_SENDER_I64))
+        return XR_LIR_SELECT_CLOSED;
+    if (count == 1 && (fields[0].type == XR_LIR_RECEIVER_STRING || fields[0].type == XR_LIR_SENDER_STRING))
+        return XR_LIR_SELECT_STRING_CLOSED;
     if (count == 2 && fields[0].type == XR_LIR_SENDER_STRING && fields[1].type == XR_LIR_STRING)
         return XR_LIR_SELECT_STRING_SEND;
     if (count == 2 && fields[0].type == XR_LIR_SENDER_I64 && fields[1].type == XR_LIR_I64)

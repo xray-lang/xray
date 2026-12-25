@@ -15,7 +15,7 @@
 #define CONSTRUCTED(index) ((XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + (index)))
 static const XrXirType TX = CONSTRUCTED(0), RX = CONSTRUCTED(1), CLOSED = CONSTRUCTED(2), SEND = CONSTRUCTED(3),
     NULLABLE = CONSTRUCTED(4), RESULT = CONSTRUCTED(5);
-typedef enum SelectCase { VALID, RECV_ON_TX, SEND_ON_RX, CLOSED_ON_TX, WRONG_MESSAGE, LEGACY } SelectCase;
+typedef enum SelectCase { VALID, RECV_ON_TX, SEND_ON_RX, CLOSED_ON_TX, CLOSED_ON_I64, WRONG_MESSAGE, LEGACY } SelectCase;
 
 static void check_case(XrXirCompileContext *context, SelectCase variant) {
     XrXirCallableParameter closed[] = {{.type = RX}};
@@ -36,6 +36,7 @@ static void check_case(XrXirCompileContext *context, SelectCase variant) {
         case RECV_ON_TX: parameters[0] = TX; break;
         case SEND_ON_RX: send[0].type = RX; break;
         case CLOSED_ON_TX: closed[0].type = TX; break;
+        case CLOSED_ON_I64: closed[0].type = XR_XIR_I64; break;
         case WRONG_MESSAGE: send[1].type = XR_XIR_BOOL; break;
         case LEGACY: nodes[1].kind = XR_XIR_TYPE_CHANNEL; break;
     }
@@ -55,7 +56,7 @@ static void check_case(XrXirCompileContext *context, SelectCase variant) {
     XrXirStatus status = xr_xir_compile_types_structure_verify(context, &types);
     if (status == XR_XIR_OK) status = xir_construction_empty(context, &types, &facts, NULL);
     if (status == XR_XIR_OK) status = xr_xir_compile_check_v2(context, &module, facts, &checked, NULL);
-    if (variant == VALID) {
+    if (variant == VALID || variant == CLOSED_ON_TX) {
         CHECK(status == XR_XIR_OK && checked);
         XrXirCheckedPacket packet = {0};
         XrXirArtifact *read = NULL;
@@ -67,7 +68,7 @@ static void check_case(XrXirCompileContext *context, SelectCase variant) {
         for (uint32_t i = 0; i < 3; ++i) {
             XirChannelSelectOperandKind kind;
             CHECK(xir_channel_select_operand_type(received->types, received->functions[0].parameters[i], &kind)
-                == (i == 2 ? TX : RX));
+                == (i == 2 || (i == 1 && variant == CLOSED_ON_TX) ? TX : RX));
             CHECK(kind == expected[i]);
         }
         xr_xir_compile_checked_packet_free(&packet);

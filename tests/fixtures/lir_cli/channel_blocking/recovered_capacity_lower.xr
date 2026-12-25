@@ -1,7 +1,14 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn make(n: i64) {
     defer { print("retired", n) }
     const (tx, rx) = Channel<i64>(n)
-    assert(tx.trySend(42) == SendResult.Sent)
+    assert(answer(tx.trySend(42)) == "sent")
     print(rx.recvOr(0))
 }
 

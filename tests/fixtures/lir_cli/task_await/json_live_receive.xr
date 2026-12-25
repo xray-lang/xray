@@ -10,7 +10,7 @@ fn itemNumber(document: JSON.Value) -> i64 {
 
 fn worker(ready: Sender<i64>, pending: Receiver<i64>) -> i64 {
     const document = makeDocument()
-    ready.send(itemNumber(document))
+    _ = ready.send(itemNumber(document))
     const received = pending.recvOr(0)
     return itemNumber(document) + received
 }

@@ -10,7 +10,7 @@ fn run() {
     const (hold, gate) = Channel<i64>(1)
     var complete = go idle(gate)
     assert(complete.poll() == null)
-    hold.send(1)
+    _ = hold.send(1)
     const success = complete.awaitResult()
     match (success) {
         TaskResult.Success { value } => print("success"),

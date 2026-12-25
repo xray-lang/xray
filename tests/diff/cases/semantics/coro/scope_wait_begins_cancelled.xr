@@ -1,0 +1,34 @@
+// A request that is there before the body ends keeps the wait from beginning.
+import time
+
+fn child(started: Sender<i64>, tell: Sender<string>) {
+    defer { _ = tell.trySend("child cleaned") }
+    _ = started.trySend(1)
+    time.sleep(5000)
+}
+
+fn owner(started: Sender<i64>, release: Receiver<i64>, tell: Sender<string>) {
+    defer { print("owner cleaned") }
+    scope {
+        go child(started, tell)
+        var go_on = false
+        while (!go_on) { go_on = match (release.tryRecv()) { Recv.Value { value: _ } => true, _ => false } }
+    }
+    print("not reached")
+}
+
+fn example() {
+    const (ready, started) = Channel<i64>(1)
+    const (release, released) = Channel<i64>(1)
+    const (tell, told) = Channel<string>(4)
+    var job = go owner(ready, released, tell)
+    _ = started.recv()
+    job.cancel()
+    _ = release.trySend(1)
+    match (job.awaitResult()) {
+        TaskResult.Cancelled => { print("cancelled") },
+        _ => { print("finished") },
+    }
+    match (told.tryRecv()) { Recv.Value { value: text } => { print(text) }, _ => { print("child never ran") } }
+}
+example()

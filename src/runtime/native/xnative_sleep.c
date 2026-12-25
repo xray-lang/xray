@@ -245,9 +245,10 @@ XRAY_API bool xrt_native_yield_begin(XrtSleepWait *empty, uint32_t source) {
 }
 static bool checkpoint_begin(XrtSleepWait *empty, bool masked, uint32_t source) {
     const XrtHostExecutionControl *host = masked ? NULL : xrt_execution_host_control();
-    if (host && !host->current(host->context))
-        return xrt_fail_cancel(xrt_exec_current(), source) != XRT_STATUS_OK;
     XrtScheduler *scheduler = xrt_execution_tasks();
+    if (host && !host->current(host->context))
+        return (scheduler && xrt_sched_withdraw(scheduler) && xrt_native_task_checkpoint_status(source)) ||
+            xrt_fail_cancel(xrt_exec_current(), source) != XRT_STATUS_OK;
     if (scheduler && xrt_sched_turn_spent(scheduler)) yield_begin(empty, source);
     return false;
 }

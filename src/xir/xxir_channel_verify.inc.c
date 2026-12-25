@@ -79,10 +79,10 @@ static XrXirStatus channel_uses(const Graph *graph, const XrXirFunction *functio
     XrXirType element = xr_xir_channel_element(types, endpoint);
     XrXirStatus status = type_use_context(context, context->location.function, endpoint);
     if (status != XR_XIR_OK) return status;
-    if (op->op == XR_XIR_CHANNEL_TRY_SEND || op->op == XR_XIR_CHANNEL_TRY_RECV ||
-        op->op == XR_XIR_CHANNEL_RECV || timed) {
-        if (send ? !xr_xir_nominal_native_send_result(types, op->type) :
-            !xr_xir_nominal_native_recv(types, op->type, element)) return XR_XIR_BAD_TYPE;
+    if (send || op->op == XR_XIR_CHANNEL_TRY_RECV || op->op == XR_XIR_CHANNEL_RECV || timed) {
+        uint32_t answer = !send ? XR_NATIVE_DECLARATION_RECV : op->op == XR_XIR_CHANNEL_SEND ?
+            XR_NATIVE_DECLARATION_SEND_RESULT : XR_NATIVE_DECLARATION_TRY_SEND_RESULT;
+        if (!xr_xir_nominal_channel_result(types, op->type, answer, element)) return XR_XIR_BAD_TYPE;
         status = type_use_context(context, context->location.function, op->type);
     }
     uint32_t message = (send || fallback) && element != XR_XIR_UNIT ? 1u : 0u;

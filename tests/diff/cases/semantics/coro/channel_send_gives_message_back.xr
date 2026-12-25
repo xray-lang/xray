@@ -1,0 +1,62 @@
+// A send that cannot hand its message over gives it back, whatever its type.
+fn show<T>(name: string, answer: TrySendResult<T>, text: fn(T) -> string) {
+    match (answer) {
+        TrySendResult.Sent => print(name, "sent"),
+        TrySendResult.Closed { value } => print(name, "closed", text(value)),
+        TrySendResult.Full { value } => print(name, "full", text(value)),
+    }
+}
+fn blocking<T>(name: string, answer: SendResult<T>, text: fn(T) -> string) {
+    match (answer) {
+        SendResult.Sent => print(name, "sent"),
+        SendResult.Closed { value } => print(name, "closed", text(value)),
+    }
+}
+{
+    const (tx, rx) = Channel<bool>(1)
+    show("bool", tx.trySend(true), x => "${x}")
+    show("bool", tx.trySend(true), x => "${x}")
+    show("bool", tx.sendTimeout(false, 1), x => "${x}")
+    rx.close()
+    show("bool", tx.sendTimeout(false, 1), x => "${x}")
+    blocking("bool", tx.send(true), x => "${x}")
+}
+{
+    const (tx, rx) = Channel<f64>(1)
+    show("f64", tx.trySend(1.5), x => "${x}")
+    show("f64", tx.sendTimeout(2.5, 0), x => "${x}")
+    tx.close()
+    show("f64", tx.trySend(3.5), x => "${x}")
+    blocking("f64", tx.send(4.5), x => "${x}")
+}
+{
+    const (tx, rx) = Channel<string>(1)
+    show("string", tx.trySend("a${1}"), x => x)
+    show("string", tx.trySend("b${2}"), x => x)
+    show("string", tx.sendTimeout("c${3}", 1), x => x)
+    rx.close()
+    show("string", tx.trySend("d${4}"), x => x)
+    blocking("string", tx.send("e${5}"), x => x)
+}
+{
+    const (tx, rx) = Channel<Array<i64>>(1)
+    show("array", tx.trySend([1]), x => "${len(x)}")
+    show("array", tx.trySend([1, 2]), x => "${len(x)}")
+    show("array", tx.sendTimeout([1, 2, 3], 1), x => "${len(x)}")
+    rx.close()
+    blocking("array", tx.send([1, 2, 3, 4]), x => "${len(x)}")
+}
+{
+    const (tx, rx) = Channel<Map<string, i64>>(1)
+    show("map", tx.trySend({"a": 1}), x => "${len(x)}")
+    show("map", tx.sendTimeout({"a": 1, "b": 2}, 1), x => "${len(x)}")
+    rx.close()
+    blocking("map", tx.send({"a": 1, "b": 2, "c": 3}), x => "${len(x)}")
+}
+{
+    // A message handed over with `move` comes back whole.
+    const (tx, rx) = Channel<Array<i64>>(1)
+    rx.close()
+    var data = [4, 5]
+    blocking("moved", tx.send(move data), x => "${x}")
+}

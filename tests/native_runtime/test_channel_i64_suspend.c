@@ -8,7 +8,6 @@
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_task_record.h"
 #include "../vm/vm_death.h"
-#define CHANNEL_CLOSED "[Uncaught Panic] E0702: cannot send on a closed channel\n"
 #define WAIT_OOM VM_VALUE_FAILURE(3,"wait.xr:1:1")
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,6 +99,10 @@ static void start_send(void *context) {
     Attempt *a = context;
     (void)xrt_native_channel_i64_send_begin_status(xrt_native_task_scheduler(), a->fixture->pair.sender, 17, &a->wait, 1);
 }
+/* The channel closed, and the message that did not leave comes back. */
+static void expect_returned(XrtChannelI64Result answer, const Attempt *a) {
+    CHECK(answer.tag == XRT_SEND_CLOSED && answer.value == 17 && !a->wait.ready && !a->wait.operation);
+}
 static void finish_wait(void *context) {
     Attempt *a = context;
     (void)xrt_native_channel_i64_finish_status(&a->wait, 1);
@@ -133,9 +136,10 @@ static void terminal_cases(Fixture *f) {
     (void)xrt_native_channel_i64_recv_begin_status(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(a.wait.ready);
     OK(xrt_channel_close(f->pair.sender));
-    r = xrt_native_channel_i64_finish_status(&a.wait, 1); CHECK(r.tag == 3 && !r.value);
-    r = xrt_native_channel_i64_recv_begin_status(tasks, f->pair.receiver, &a.wait, 1); CHECK(r.tag == 3 && !a.wait.ready);
-    VM_FATAL(start_send(&a), CHANNEL_CLOSED);
+    r = xrt_native_channel_i64_finish_status(&a.wait, 1); CHECK(r.tag == XRT_RECV_CLOSED && !r.value);
+    r = xrt_native_channel_i64_recv_begin_status(tasks, f->pair.receiver, &a.wait, 1); CHECK(r.tag == XRT_RECV_CLOSED && !a.wait.ready);
+    r = xrt_native_channel_i64_send_begin_status(tasks, f->pair.sender, 17, &a.wait, 1);
+    expect_returned(r, &a);
     drop_pair(f);
     new_pair(f, 0);
     start_send(&a);
@@ -147,21 +151,22 @@ static void terminal_cases(Fixture *f) {
     drop_pair(f);
     new_pair(f, 0); start_send(&a); CHECK(a.wait.ready);
     OK(xrt_channel_close(f->pair.sender));
-    VM_FATAL(finish_wait(&a), CHANNEL_CLOSED);
-    xrt_native_channel_i64_wait_drop(&a.wait);
-    CHECK(!a.wait.operation && !a.wait.ready);
+    expect_returned(xrt_native_channel_i64_finish_status(&a.wait, 1), &a);
     drop_pair(f);
     new_pair(f, 0); start_send(&a); CHECK(a.wait.ready);
     xrt_managed_drop(f->pair.receiver); f->pair.receiver = NULL;
-    expect_cancel(finish_wait, &a);
-    expect_cancel(start_send, &a);
+    expect_returned(xrt_native_channel_i64_finish_status(&a.wait, 1), &a);
+    r = xrt_native_channel_i64_send_begin_status(tasks, f->pair.sender, 17, &a.wait, 1);
+    expect_returned(r, &a);
+    start_send(&a);
+    CHECK(!a.wait.ready);
     drop_pair(f);
     new_pair(f, 0);
     (void)xrt_native_channel_i64_recv_begin_status(tasks, f->pair.receiver, &a.wait, 1);
     CHECK(a.wait.ready && xrt_channel_wait_cancel(a.wait.operation));
     CHECK(!xrt_channel_wait_cancel(a.wait.operation));
     expect_cancel(finish_wait, &a);
-    CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 9, 1) == 1);
+    CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 9, 1) == XRT_SEND_FULL);
     drop_pair(f);
 }
 static void check_usage(XrtBillingOwner *owner, XrtBillingStats before) {
@@ -297,7 +302,7 @@ static void facade_select_cases(Fixture *f) {
     xrt_native_channel_i64_select_drop(&a.token);
     xrt_billing_owner_fail_after(owner, SIZE_MAX);
     CHECK(!a.token.selection && !a.token.ready && !xrt_sched_timer_pending(f->scheduler));
-    CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 1, 1) == 1);
+    CHECK(xrt_native_channel_i64_try_send(f->pair.sender, 1, 1) == XRT_SEND_FULL);
     check_usage(owner, before);
     OK(xrt_channel_close(f->pair.sender));
     a.count = 1;

@@ -13,7 +13,7 @@ fn consume(rx: Receiver<string>, n: i64) {
 }
 fn run(n: i64) {
     const (tx, rx) = Channel<string>(n)
-    for (var i = 0; i < n; i++) { tx.send("v") }
+    for (var i = 0; i < n; i++) { _ = tx.send("v") }
     tx.close()
     const task = go(main) consume(rx, n)
     await task

@@ -3,7 +3,7 @@ fn increment(value: ref i64) { value += 3 }
 fn worker(ready: Sender<i64>, wait: Receiver<i64>) -> i64 {
     var value = 39
     increment(ref value)
-    ready.send(value)
+    _ = ready.send(value)
     wait.recv()
     return value
 }

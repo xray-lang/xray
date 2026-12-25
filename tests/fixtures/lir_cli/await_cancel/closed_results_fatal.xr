@@ -1,6 +1,0 @@
-const (tx, rx) = Channel<string>(1)
-tx.close()
-print(tx.trySend("owned payload").ordinal)
-print(tx.sendTimeout("owned payload", 1).ordinal)
-tx.send("owned payload")
-print("unreachable")

@@ -22,7 +22,6 @@ ffi_asan_smoke | asan | unimplemented | A | 2026-12-22 | foreign-declarations-20
 ffi_c_export_smoke | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler
 ffi_diagnostics | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
 ffi_extern_layout_probe | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
-http_static_route_full_parse | all | defect | A | 2026-12-22 | aggregate-member-carriers-2026-12-21 | a task cannot take an array of structs
 l3_xir_array_frame_limits | all | defect | A | 2026-12-22 | unused-lowered-stage-20261222 | the stage under test has no caller in the product
 narrowing_conformance | all | defect | B | 2026-12-22 | narrowing-gaps-20261222 | two narrowing forms are refused
 native_output_boundary | all | unimplemented | A | 2026-12-22 | foreign-declarations-20261222 | foreign declarations admit scalar contracts only
@@ -43,5 +42,4 @@ test_string_native_error_abi | all | defect | A | 2026-12-22 | param-contract-20
 test_xir_public_cli_array_callback_calls | all | defect | A | 2026-12-22 | param-contract-20261222 | a parameter contract is refused in this position
 test_xir_public_cli_checked_families | all | defect | A | 2026-12-22 | stdlib-checked-closure-20261222 | a checked library closure is refused
 test_xir_public_cli_library_calls | all | defect | A | 2026-12-22 | class-storage-20261222 | a class in this storage position is refused
-tsan_focused::1148_scope_race_stress | release | unimplemented | A | 2026-12-22 | scope-error-payload-20261222 | a scope error with fields is refused
 verify_contract_cli | all | unimplemented | A | 2026-12-22 | unwired-commands-20261222 | the command is not connected to the compiler

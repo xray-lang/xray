@@ -1,13 +1,13 @@
 import regex
 
-var xray_no_alloc_regex_extra_digits = (regex.compile("(\\d+)"))
+var xray_no_alloc_regex_extra_digits = regex.compile("(\\d+)")
 
 fn xray_no_alloc_regex_find_reject(text: string) -> bool {
     return xray_no_alloc_regex_extra_digits.find(text) != null
 }
 
-fn xray_no_alloc_regex_find_group_reject(text: string) -> bool {
-    return xray_no_alloc_regex_extra_digits.findGroup(text, 1) != null
+fn xray_no_alloc_regex_full_find_reject(text: string) -> bool {
+    return xray_no_alloc_regex_extra_digits.fullFind(text) != null
 }
 
 fn xray_no_alloc_regex_find_all_reject(text: string) -> i64 {
@@ -15,7 +15,7 @@ fn xray_no_alloc_regex_find_all_reject(text: string) -> i64 {
 }
 
 fn xray_no_alloc_regex_replace_reject(text: string) -> string {
-    return xray_no_alloc_regex_extra_digits.replace(text, "n")
+    return try! xray_no_alloc_regex_extra_digits.replace(text, "n")
 }
 
 fn xray_no_alloc_regex_split_reject(text: string) -> i64 {
@@ -23,7 +23,7 @@ fn xray_no_alloc_regex_split_reject(text: string) -> i64 {
 }
 
 print(xray_no_alloc_regex_find_reject("abc123"))
-print(xray_no_alloc_regex_find_group_reject("abc123"))
+print(xray_no_alloc_regex_full_find_reject("abc123"))
 print(xray_no_alloc_regex_find_all_reject("a1b2"))
 print(xray_no_alloc_regex_replace_reject("abc123"))
 print(xray_no_alloc_regex_split_reject("a1b2"))

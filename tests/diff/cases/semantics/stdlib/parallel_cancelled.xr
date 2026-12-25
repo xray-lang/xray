@@ -1,0 +1,113 @@
+// A task that is cancelled while it runs a parallel batch starts no further
+// callback and unwinds. A callback tells when the batch runs, so nothing here
+// depends on time.
+import parallel
+import runtime
+
+fn slow(i: i64) -> i64 {
+    var x = i
+    for (k in 0..2000) { x = (x * 31 + k) % 1000003 }
+    return x
+}
+
+fn each(started: Sender<i64>, workers: i64, seen: Atomic<i64>) -> i64 {
+    defer { print("each: cleanup") }
+    try! parallel.forEach(0..1000000, (i) => {
+        if (i == 0) { _ = started.trySend(1) }
+        if (slow(i) >= 0) { seen.add(1, Ordering.Relaxed) }
+    }, parallel.Options(workers))
+    print("not reached")
+    return 1
+}
+
+fn into(started: Sender<i64>, workers: i64, seen: Atomic<i64>) -> i64 {
+    var out: Array<i64> = [7]
+    defer { print("into: output holds", len(out)) }
+    try! parallel.mapInto<i64>(0..1000000, ref out, (i) => {
+        if (i == 0) { _ = started.trySend(1) }
+        seen.add(1, Ordering.Relaxed)
+        return slow(i)
+    }, parallel.Options(workers))
+    print("not reached")
+    return 1
+}
+
+// The lanes leave gaps between the results of a batch that is cancelled.
+fn texts(started: Sender<i64>, workers: i64, seen: Atomic<i64>) -> i64 {
+    _ = try! parallel.map<string>(0..1000000, (i) => {
+        if (i == 0) { _ = started.trySend(1) }
+        seen.add(1, Ordering.Relaxed)
+        return "text ${slow(i)}"
+    }, parallel.Options(workers))
+    print("not reached")
+    return 1
+}
+
+fn plan(started: Sender<i64>, workers: i64, seen: Atomic<i64>) -> i64 {
+    const p = try! parallel.Plan<i64>(parallel.Options(workers), (lane) => lane)
+    defer {
+        // The plan is free again, and cleanup code finishes its own batches.
+        print("plan: again", try! p.reduce<i64>(0..10, 0, (state, i) => i, (a, b) => a + b))
+    }
+    _ = try! p.reduce<i64>(0..1000000, 0, (state, i) => {
+        if (i == 0) { _ = started.trySend(1) }
+        seen.add(1, Ordering.Relaxed)
+        return slow(i)
+    }, (a, b) => a ^ b)
+    print("not reached")
+    return 1
+}
+
+// Returns once the task is asked to cancel. Cleanup code may wait for that,
+// since the request is delivered only after it.
+fn untilAsked() {
+    defer {
+        while (!Task.isCancelled()) { Task.yieldNow() }
+    }
+}
+
+// Nothing to run, but the call still looks for the request.
+fn empty(started: Sender<i64>, workers: i64, seen: Atomic<i64>) -> i64 {
+    _ = started.trySend(1)
+    untilAsked()
+    try! parallel.forEach(0..0, (i) => {}, parallel.Options(workers))
+    print("not reached")
+    return 1
+}
+
+fn wasCancelled(result: TaskResult<i64, Never>) -> bool {
+    return match (result) { TaskResult.Cancelled => true, _ => false }
+}
+
+fn check(workers: i64) {
+    const (tx, rx) = Channel<i64>(3)
+    const seen = Atomic<i64>(0)
+    var a = go each(tx, workers, seen)
+    _ = rx.recv()
+    a.cancel()
+    const ra = a.awaitResult()
+    print(wasCancelled(ra), seen.swap(0, Ordering.Relaxed) < 1000000)
+    var b = go into(tx, workers, seen)
+    _ = rx.recv()
+    b.cancel()
+    const rb = b.awaitResult()
+    print(wasCancelled(rb), seen.swap(0, Ordering.Relaxed) < 1000000)
+    const before = runtime.liveObjects()
+    var e = go texts(tx, workers, seen)
+    _ = rx.recv()
+    e.cancel()
+    const re = e.awaitResult()
+    print(wasCancelled(re), seen.swap(0, Ordering.Relaxed) < 1000000, runtime.liveObjects() - before < 20)
+    var c = go plan(tx, workers, seen)
+    _ = rx.recv()
+    c.cancel()
+    const rc = c.awaitResult()
+    print(wasCancelled(rc), seen.swap(0, Ordering.Relaxed) < 1000000)
+    var d = go empty(tx, workers, seen)
+    _ = rx.recv()
+    d.cancel()
+    const rd = d.awaitResult()
+    print(wasCancelled(rd))
+}
+check(1)
+check(3)

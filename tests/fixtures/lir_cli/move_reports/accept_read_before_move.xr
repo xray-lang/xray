@@ -1,0 +1,11 @@
+// The first function that moves a value it has read. A new variable that owns
+// something comes after the move.
+fn run() {
+    const x = [1]
+    print(len(x))
+    const y = move x
+    var a = [2]
+    a.push(8)
+    print(y, a)
+}
+run()

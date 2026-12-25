@@ -145,20 +145,27 @@ static bool nominal_native_result(const XrXirTypes *types, XrXirType type, uint3
     return record && record->native_id==id && native && native->kind==XR_NATIVE_DECLARATION_VALUE &&
         !memcmp(record->source_fingerprint,native->source_fingerprint.bytes,sizeof(record->source_fingerprint));
 }
-XR_FUNC bool xr_xir_nominal_native_recv(const XrXirTypes *types, XrXirType type, XrXirType element) {
+XR_FUNC bool xr_xir_nominal_channel_result(const XrXirTypes *types, XrXirType type, uint32_t declaration,
+    XrXirType element) {
+    const uint32_t fields=xr_native_channel_result(declaration).fields;
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
-    if (!nominal_native_result(types,type,XR_NATIVE_DECLARATION_RECV) || !node ||
+    if (!fields || !nominal_native_result(types,type,declaration) || !node ||
         node->nominal.argument_count!=1 || !node->nominal.arguments || node->nominal.arguments[0]!=element) return false;
-    if (node->nominal.field_count) return node->nominal.field_count==1 && node->nominal.fields && node->nominal.fields[0]==element;
+    if (node->nominal.field_count) {
+        if (node->nominal.field_count!=fields || !node->nominal.fields) return false;
+        for (uint32_t f=0;f<fields;++f) if (node->nominal.fields[f]!=element) return false;
+        return true;
+    }
     if (!types->nominals->declarations || types->nominals->identities || node->nominal.fields) return false;
-    const XrXirNominalDeclaration *declaration=&types->nominals->declarations[node->nominal.declaration];
-    return declaration->field_count==1 && declaration->fields &&
-        declaration->fields[0].type==(XrXirType)XR_XIR_TYPE_PARAMETER_BASE;
+    const XrXirNominalDeclaration *record=&types->nominals->declarations[node->nominal.declaration];
+    if (record->field_count!=fields || !record->fields) return false;
+    for (uint32_t f=0;f<fields;++f)
+        if (record->fields[f].type!=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE) return false;
+    return true;
 }
-XR_FUNC bool xr_xir_nominal_native_send_result(const XrXirTypes *types, XrXirType type) {
-    const XrXirTypeNode *node=xr_xir_type_node(types,type);
-    return nominal_native_result(types,type,XR_NATIVE_DECLARATION_SEND_RESULT) && node &&
-        !node->nominal.argument_count && !node->nominal.field_count;
+XR_FUNC bool xr_xir_nominal_channel_unit(const XrXirTypes *types, XrXirType type) {
+    const XrXirNominalNativeRecord *record=xr_xir_nominal_native_record(types,type);
+    return record && xr_xir_nominal_channel_result(types,type,record->native_id,XR_XIR_UNIT);
 }
 static bool type_has_kind(const XrXirTypes *types, XrXirType type, uint32_t kind) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
@@ -448,7 +455,7 @@ static XrXirStatus type_payload(const XrXirTypes *types, uint32_t index, XrXirCo
             const XrXirNominalNativeRecord *native=xr_xir_nominal_native_record(types,
                 (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+index));
             bool unit_payload=argument==XR_XIR_UNIT && !a && native &&
-                ((count==1 && native->native_id==XR_NATIVE_DECLARATION_RECV) ||
+                ((count==1 && xr_native_channel_result(native->native_id).variants) ||
                  (count==2 && native->native_id==XR_NATIVE_DECLARATION_TASK_RESULT));
             if (argument != XR_XIR_NEVER && !unit_payload && !nominal &&
                 !(error_union_node(types,argument) && (uint32_t)argument-XR_XIR_CONSTRUCTED_TYPE_BASE<index) &&

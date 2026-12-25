@@ -14,6 +14,7 @@
 #ifndef XLIR_MAP_H
 #define XLIR_MAP_H
 #include "xlir_builder.h"
+#include "xlir_types.h"
 
 /* These roles carry the exact closed String/I64 physical family. Intrinsic
  * IDs are local to the receiving module and are obtained by this query. */
@@ -41,7 +42,6 @@ static inline XrLirType xr_lir_map_element(XrLirType type) {
 }
 XR_FUNC XrLirStatus xr_lir_json_map_type(XrLirModule *, XrLirType element, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_record_map_type(XrLirModule *, XrLirType element, XrLirType *);
-XR_FUNC XrLirStatus xr_lir_local_map_binding_type(XrLirModule *, XrLirType map, XrLirType *);
 static inline XrLirType xr_lir_json_map_element(const XrLirModule *module, XrLirType type) {
     XrLirTypeView shape;
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
@@ -55,20 +55,25 @@ static inline XrLirType xr_lir_record_map_element(const XrLirModule *module, XrL
     return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_RECORD_MAP ? shape.element : XR_LIR_TYPE_INVALID;
 }
-static inline XrLirType xr_lir_local_map_binding_payload(const XrLirModule *module, XrLirType type) {
-    XrLirTypeView shape;
-    return type >= XR_LIR_TYPE_COUNT && xr_lir_type_view(module, type, &shape) == XR_LIR_OK &&
-        shape.kind == XR_LIR_TYPE_LOCAL_MAP_BINDING ? shape.element : XR_LIR_TYPE_INVALID;
-}
-static inline bool xr_lir_map_local_cell(const XrLirModule *module, XrLirType type) {
-    return type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL ||
-        xr_lir_local_map_binding_payload(module, type);
-}
 static inline XrLirType xr_lir_map_value_type(const XrLirModule *module, XrLirType type) {
     XrLirType builtin = xr_lir_map_element(type);
     if (builtin) return builtin;
     XrLirType json = xr_lir_json_map_element(module, type);
     return json ? json : xr_lir_record_map_element(module, type);
+}
+/* The Map that TYPE is the storage of or a reference to. An i64 Map has a Cell
+ * type and a reference type of its own instead. */
+static inline XrLirType xr_lir_map_ref_payload(const XrLirModule *module, XrLirType type) {
+    XrLirType payload = xr_lir_value_ref_payload(module, type);
+    return payload && xr_lir_map_value_type(module, payload) ? payload : XR_LIR_TYPE_INVALID;
+}
+static inline bool xr_lir_map_binding(const XrLirModule *module, XrLirType type) {
+    return type == XR_LIR_MAP_STRING_I64_CELL || xr_lir_map_ref_payload(module, type);
+}
+/* A reference to a whole Map or Set, which a call takes the way it takes one
+ * to an Array. */
+static inline bool xr_lir_collection_ref(const XrLirModule *module, XrLirType type) {
+    return type == XR_LIR_MAP_STRING_I64_REF || type == XR_LIR_SET_I64_REF || xr_lir_map_ref_payload(module, type);
 }
 static inline bool xr_lir_map_reads_key(uint32_t operation) {
     return operation == XR_LIR_MAP_OP_GET || operation == XR_LIR_MAP_OP_INDEX || operation == XR_LIR_MAP_OP_CONTAINS;

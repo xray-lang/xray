@@ -1,0 +1,180 @@
+// The members of an array that put its elements in order. A program that does not
+// call them does not load those functions.
+
+const RUN = 16
+
+// Sorts every run of `RUN` elements by insertion.
+fn sortRuns<T>(xs: Array<T>, compareFn: fn(a: T, b: T) -> i64) -> Array<T> {
+    const count = len(xs)
+    var runs = xs
+    var start = 0
+    while (start < count) {
+        const end = start + RUN < count ? start + RUN : count
+        for (i in start + 1..end) {
+            const item = runs[i]
+            var at = i
+            while (at > start && compareFn(runs[at - 1], item) > 0) {
+                runs[at] = runs[at - 1]
+                at -= 1
+            }
+            runs[at] = item
+        }
+        start = end
+    }
+    return runs
+}
+
+// Merges the sorted runs of `width` elements in pairs into `space`, which is as
+// long as `runs`. An element of the left run goes first when both are equal.
+fn mergeRuns<T>(runs: Array<T>, space: move Array<T>, width: i64, compareFn: fn(a: T, b: T) -> i64) -> Array<T> {
+    const count = len(runs)
+    var out = space
+    var start = 0
+    while (start < count) {
+        const middle = start + width < count ? start + width : count
+        const end = middle + width < count ? middle + width : count
+        var left = start
+        var right = middle
+        for (at in start..end) {
+            if (left < middle && (right >= end || compareFn(runs[left], runs[right]) <= 0)) {
+                out[at] = runs[left]
+                left += 1
+            } else {
+                out[at] = runs[right]
+                right += 1
+            }
+        }
+        start = end
+    }
+    return out
+}
+
+// A stable merge sort. The caller sees the array change once, at the end, so a
+// comparison that waits and is cancelled leaves it as it was.
+export fn sort<T>(xs: ref Array<T>, compareFn: fn(a: T, b: T) -> i64) -> Array<T> {
+    const count = len(xs)
+    var runs = sortRuns(xs, compareFn)
+    if (count > RUN) {
+        var space = runs
+        var width = RUN
+        while (width < count) {
+            const merged = mergeRuns(runs, move space, width, compareFn)
+            space = runs
+            runs = merged
+            width *= 2
+        }
+    }
+    xs = runs
+    return runs
+}
+
+// The order that `sort` uses without a comparison function. The compiler has
+// checked that every element is one of these types.
+@by_type
+nosuspend fn before<T>(a: T, b: T) -> bool {
+    const none: Array<bool> = []
+    return none[0]
+}
+
+@by_type(before, bool)
+nosuspend fn boolBefore(a: bool, b: bool) -> bool { return !a && b }
+
+@by_type(before, rune)
+nosuspend fn runeBefore(a: rune, b: rune) -> bool { return i64(a) < i64(b) }
+
+@by_type(before, string)
+nosuspend fn stringBefore(a: string, b: string) -> bool { return a < b }
+
+@by_type(before, i8)
+nosuspend fn i8Before(a: i8, b: i8) -> bool { return a < b }
+
+@by_type(before, i16)
+nosuspend fn i16Before(a: i16, b: i16) -> bool { return a < b }
+
+@by_type(before, i32)
+nosuspend fn i32Before(a: i32, b: i32) -> bool { return a < b }
+
+@by_type(before, i64)
+nosuspend fn i64Before(a: i64, b: i64) -> bool { return a < b }
+
+@by_type(before, u8)
+nosuspend fn u8Before(a: u8, b: u8) -> bool { return a < b }
+
+@by_type(before, u16)
+nosuspend fn u16Before(a: u16, b: u16) -> bool { return a < b }
+
+@by_type(before, u32)
+nosuspend fn u32Before(a: u32, b: u32) -> bool { return a < b }
+
+@by_type(before, u64)
+nosuspend fn u64Before(a: u64, b: u64) -> bool { return a < b }
+
+// NaN goes behind every number, and all NaN are equal.
+@by_type(before, f32)
+nosuspend fn f32Before(a: f32, b: f32) -> bool { return a < b || (a == a && b != b) }
+
+@by_type(before, f64)
+nosuspend fn f64Before(a: f64, b: f64) -> bool { return a < b || (a == a && b != b) }
+
+nosuspend fn sortRunsInOrder<T>(xs: Array<T>) -> Array<T> {
+    const count = len(xs)
+    var runs = xs
+    var start = 0
+    while (start < count) {
+        const end = start + RUN < count ? start + RUN : count
+        for (i in start + 1..end) {
+            const item = runs[i]
+            var at = i
+            while (at > start && before(item, runs[at - 1])) {
+                runs[at] = runs[at - 1]
+                at -= 1
+            }
+            runs[at] = item
+        }
+        start = end
+    }
+    return runs
+}
+
+nosuspend fn mergeInOrder<T>(runs: Array<T>, space: move Array<T>, width: i64) -> Array<T> {
+    const count = len(runs)
+    var out = space
+    var start = 0
+    while (start < count) {
+        const middle = start + width < count ? start + width : count
+        const end = middle + width < count ? middle + width : count
+        var left = start
+        var right = middle
+        for (at in start..end) {
+            if (left < middle && (right >= end || !before(runs[right], runs[left]))) {
+                out[at] = runs[left]
+                left += 1
+            } else {
+                out[at] = runs[right]
+                right += 1
+            }
+        }
+        start = end
+    }
+    return out
+}
+
+// The same sort for elements that have an order of their own. It is written out
+// because a comparison costs less than a call of a function value.
+// @brief sort
+export fn sortInOrder<T>(xs: ref Array<T>) -> Array<T> {
+    const count = len(xs)
+    var runs = sortRunsInOrder(xs)
+    if (count > RUN) {
+        var space = runs
+        var width = RUN
+        while (width < count) {
+            const merged = mergeInOrder(runs, move space, width)
+            space = runs
+            runs = merged
+            width *= 2
+        }
+    }
+    xs = runs
+    return runs
+}

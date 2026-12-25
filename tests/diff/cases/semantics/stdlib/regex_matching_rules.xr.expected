@@ -1,0 +1,59 @@
+a|ab: 0[a]
+ab|a: 0[ab]
+a|ab|b+?: 0[a] 1[b] 2[b]
+(a|ab)(c|bcd): 0[abcd]
+(a|ab)*c: 0[abac]
+a|ab$: 0[a]
+|a: 0[] 1[]
+a+|b+?: 0[aaa] 3[b] 4[b]
+a+?b*: 0[a] 1[abbb]
+a+?b+: 0[aabbb]
+<.+?>[0-9]*: 0[<a>12] 5[<b>]
+a{2,4}?: 0[aa] 2[aa]
+x*?: 0[] 1[] 2[]
+(.*?)*[ab]?: 0[a] 1[b] 2[]
+(?U)a+: 0[a] 1[a]
+(?U)a+?: 0[aa]
+((?U)a+)b*: 0[a] 1[abb]
+whole a+?: true
+whole a|ab: true
+whole a??: false
+^a: 0[a]
+\ba: 0[a] 4[a]
+\Ba: 1[a] 2[a]
+\B: 4[]
+(?m)^: 0[] 2[] 3[]
+-a-
+a中-é-
+1
+true
+((?i)a)b: 3[Ab] 6[ab]
+a(?i)b: 3[aB] 6[ab]
+(?i)a|b: 0[A] 1[B]
+((?i)a|b)c: 0[Bc]
+((?s).)x.: 3[yx1]
+((?m)^b)|^c: 2[b]
+((?m)a$)|b$: 0[a]
+[\d_]+: 1[12_]
+[\w-]+: 1[ab-1_]
+[^\s,]+: 0[a] 2[b] 4[c]
+[\D]+: 2[é中]
+[^\W1]+: 0[ab] 5[_c]
+[\d-x]+: 1[-5x]
+[a\p{Han}]+: 1[a中] 6[文]
+[^\p{Han}a-c]+: 5[xé] 9[🙂]
+[^\P{Han}中]+: 4[文字]
+[\P{Han}中]+: 0[a中]
+a character range cannot end in a character set at 4
+unknown unicode property 'Nothing' at 4
+é: 0[é] 2[É]
+[а-я]+: 0[ПРИВЕТ] 13[привет]
+[^é]+: 0[a] 3[b]
+[ā-ą]+: 0[ĀāĂăĄą]
+σ+: 0[Σσς]
+k+s: 0[KkKſ]
+ß|ǆ: 0[ẞ] 3[ß] 5[ǅ]
+i+: 0[Ii]
+\w+: 0[k]
+pattern exceeds 10000 instructions at 0
+true

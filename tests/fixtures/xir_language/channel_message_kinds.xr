@@ -10,22 +10,22 @@ class Holder {
     }
 
     push(text: string) {
-        this.end.send([text, text])
+        _ = this.end.send([text, text])
     }
 }
 
 fn scalars() {
     const (small, smallOut) = Channel<i32>(1)
-    small.send(-7)
+    _ = small.send(-7)
     print(smallOut.recvOr(0))
     const (byte, byteOut) = Channel<u8>(1)
-    byte.send(200)
+    _ = byte.send(200)
     print(byteOut.recvOr(0))
     const (single, singleOut) = Channel<f32>(1)
-    single.send(1.5)
+    _ = single.send(1.5)
     print(singleOut.recvOr(0.0))
     const (wide, wideOut) = Channel<u64>(1)
-    wide.send(18446744073709551615)
+    _ = wide.send(18446744073709551615)
     print(wideOut.recvOr(0))
 }
 
@@ -33,13 +33,13 @@ fn containers() {
     const (sets, setsOut) = Channel<Set<i64>>(1)
     var members = Set<i64>()
     members.add(3)
-    sets.send(move members)
+    _ = sets.send(move members)
     match (setsOut.recv()) {
         Recv.Value { value } => print(len(value)),
         _                    => assert(false),
     }
     const (rows, rowsOut) = Channel<Array<Array<i64>>>(1)
-    rows.send([[1], [2, 3]])
+    _ = rows.send([[1], [2, 3]])
     match (rowsOut.recv()) {
         Recv.Value { value } => print(value[1][1]),
         _                    => assert(false),
@@ -49,13 +49,13 @@ fn containers() {
 // A request carries the end that its answer goes to.
 fn serveNumbers(requests: Receiver<Sender<i64>>) {
     for (reply in requests) {
-        reply.send(42)
+        _ = reply.send(42)
     }
 }
 
 fn serveRows(requests: Receiver<Sender<Array<i64>>>) {
     for (reply in requests) {
-        reply.send([1, 2, 3])
+        _ = reply.send([1, 2, 3])
     }
 }
 
@@ -63,14 +63,14 @@ fn requests() {
     const (numbers, numbersOut) = Channel<Sender<i64>>(1)
     const first = go serveNumbers(numbersOut)
     const (reply, answer) = Channel<i64>(1)
-    numbers.send(reply)
+    _ = numbers.send(reply)
     print(answer.recvOr(-1))
     numbers.close()
     await first
     const (rows, rowsOut) = Channel<Sender<Array<i64>>>(1)
     const second = go serveRows(rowsOut)
     const (moved, last) = Channel<Array<i64>>(1)
-    rows.send(move moved)
+    _ = rows.send(move moved)
     match (last.recv()) {
         Recv.Value { value } => print(len(value)),
         _                    => assert(false),
@@ -96,7 +96,7 @@ fn places() {
     print(count())
     print(count())
     const task = go fn() {
-        moduleSender.send(["a"])
+        _ = moduleSender.send(["a"])
     }()
     await task
     print(count())

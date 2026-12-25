@@ -1,0 +1,3 @@
+enum Refusal { Denied }
+fn describe(f: TaskFailure<Refusal>) -> string { return f.name + " " + string(f.position) }
+print(describe(TaskFailure<Refusal>{ name: "load", position: 2, error: Refusal.Denied }))

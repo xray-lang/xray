@@ -1,11 +1,9 @@
 import time
-fn child() { time.sleep(30); print(5) }
+fn child() { time.sleep(9000); print(-1) }
 fn owner(ready: Sender<i64>) {
-    ready.send(1)
-    // The implicit scope wait starts no cancellation unwinding.
+    _ = ready.send(1)
+    // A cancellation ends the wait for the members, and stops them.
     scope { go child(); go child() }
-    print(3)
-    time.sleep(9000)
     print(-2)
 }
 fn example() {

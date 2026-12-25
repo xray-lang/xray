@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 struct Subscription {
     token: i64
     pattern: string
@@ -17,7 +24,7 @@ fn subscribe(token: i64, pattern: string) -> Receiver<Array<u8>> {
 fn deliver(bytes: Array<u8>) {
     const targets = subscriptions
     for (var i = 0; i < len(targets); i++) {
-        assert(targets[i].sender.trySend(copy bytes) == SendResult.Sent)
+        assert(answer(targets[i].sender.trySend(copy bytes)) == "sent")
     }
 }
 

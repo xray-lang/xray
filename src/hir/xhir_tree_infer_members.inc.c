@@ -131,6 +131,15 @@ static HirBinder member_binder(HirTyper *t, XrHirDefId member, XrHirTypeId recei
     return binder;
 }
 
+/* What `TaskFailures<E>` lists, which is the only thing it can hold. Zero for
+ * every other declaration and name. */
+static XrHirDefId listed_failures(HirTyper *t, XrHirDefId owner, XrHirTextId name) {
+    if (!names(t, name, "errors") || !names(t, def_at(t, owner)->name, "TaskFailures") ||
+        library_definition(t, "TaskFailures") != owner)
+        return 0;
+    return def_at(t, def_at(t, owner)->first)->first;
+}
+
 /* The type written before the dot of a member that belongs to the type. */
 static XrHirTypeId qualifier_type(HirTyper *t, XrHirId node) {
     const XrHirNode qualifier = *node_at(t, child_of(t, node, 0));
@@ -214,6 +223,12 @@ static XrHirTypeId infer_field(HirTyper *t, XrHirId node) {
     if (!found && def_at(t, owner)->kind == XR_HIR_DEF_ENUM) {
         if (names(t, member->name, "ordinal"))
             return scalar(XR_XIR_I64);
+        XrHirDefId listed = listed_failures(t, owner, member->name);
+        if (listed) {
+            HirBinder binder = declaration_binder(t, owner, object);
+            member->target = listed;
+            return substitute_with(t, value_type(t, listed), &binder);
+        }
         if (!names(t, member->name, "name"))
             return 0;
         uses_library(t, XR_HIR_LIBRARY_NAME, object);
@@ -380,7 +395,7 @@ static XrHirTypeId call_declared(HirTyper *t, XrHirId node, XrHirDefId callable,
     uint32_t count = type_arguments(t, named_type ? callee->data : call.arguments, written);
     uint32_t own = own_parameters(t, callable);
     for (uint32_t i = 0; i < count && count == own && binder->count >= own; ++i)
-        binder->with[binder->count - own + i] = written[i];
+        binder->with[binder->count - own + i] = argument_of(t, callable, i, written[i]);
     HirPieces pieces = open_pieces(t, node, 1);
     bind_call(t, node, callable, &pieces);
     if (!settled(binder))
@@ -562,7 +577,7 @@ static XrHirTypeId infer_call(HirTyper *t, XrHirId node, XrHirTypeId wanted) {
         return type;
     const XrHirCall call = HIR_ROWS(CALLS, XrHirCall)[row.data - 1];
     for (uint32_t a = 0; a + 1 < row.count; ++a)
-        if (HIR_ROWS(ARGUMENTS, XrHirArgument)[call.first_argument + a].access == XR_CALL_ARG_REF)
+        if (xr_call_arg_access_lends(HIR_ROWS(ARGUMENTS, XrHirArgument)[call.first_argument + a].access))
             forget(t, lent_name(t, child_of(t, node, a + 1)));
     if (t->started == node)
         return type;

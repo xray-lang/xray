@@ -2,7 +2,7 @@ import net
 const proceed = Atomic<bool>(false)
 fn closeListener(listener: net.NetListener, done: Sender<i64>) {
     net.close(listener)
-    done.send(41)
+    _ = done.send(41)
 }
 fn queue(listener: net.NetListener, done: Sender<i64>) {
     var live = listener

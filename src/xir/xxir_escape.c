@@ -16,7 +16,6 @@
 #include "xxir_view_types_internal.h"
 #include "xxir_lifetime.h"
 #include "../types/xty_interface.h"
-#include "xxir_channel.h"
 #include "../types/xty_receive_control.h"
 #include "../shared/xerror_codes.h"
 #include "../shared/xr_utf8_core.h"

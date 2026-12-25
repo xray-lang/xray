@@ -8,9 +8,9 @@ fn delayed_value() -> i64 {
 }
 
 fn await_and_report(id: i64, task: Task<i64>, ready: Sender<i64>, out: Sender<i64>) {
-    ready.send(id)
+    _ = ready.send(id)
     var value = await task
-    out.send(id * 100 + value)
+    _ = out.send(id * 100 + value)
 }
 
 fn recv_int(ch: Receiver<i64>) -> i64 {

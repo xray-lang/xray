@@ -212,9 +212,13 @@ static void print_pool_type(const DumpProgram *program, const XrXirTypes *pool, 
 }
 
 /* A spread has as many answers as it has elements, and the compiler notes them
- * one by one under the same expression. */
+ * one by one under the same expression. An element that a parameter takes as a
+ * value that may be missing is noted as that. */
 static bool is_element(const DumpTypes *types, XrXirType known, XrXirType found) {
     const XrXirTypeNode *tuple = xr_xir_type_node(types->program->view->pool, found);
+    const XrXirTypeNode *optional = xr_xir_type_node(types->source->types, known);
+    if (optional && optional->kind == XR_XIR_TYPE_NULLABLE && is_element(types, optional->element, found))
+        return true;
     for (uint32_t i = 0; tuple && tuple->kind == XR_XIR_TYPE_TUPLE && i < tuple->parameter_count; ++i)
         if (same_type(types, known, tuple->parameters[i].type, 0))
             return true;
@@ -292,8 +296,8 @@ static void find_places(DumpTypes *types) {
     }
 }
 
-/* The compiler keeps the error of a task result as any error, and the enum it
- * is beside it. */
+/* The compiler keeps the error of a task result as any error, and the enum or
+ * the set of enums it is beside it. */
 static bool is_erased(const DumpTypes *types, XrHirId id, XrXirType known, XrHirTypeId found) {
     const XrHirTreeView *view = types->program->view;
     const XrHirNode *node = &view->nodes[id - 1];
@@ -301,7 +305,7 @@ static bool is_erased(const DumpTypes *types, XrHirId id, XrXirType known, XrHir
         id = view->definitions[node->data - 1].node;
     const XrXirTypeNode *own = xr_xir_type_node(view->pool, xr_hir_type_of(found));
     return id && types->roles[id] == DUMP_ROLE_ERASED && known == XR_XIR_ERROR && own &&
-        own->kind == XR_XIR_TYPE_NOMINAL;
+        (own->kind == XR_XIR_TYPE_NOMINAL || own->kind == XR_XIR_TYPE_UNION);
 }
 
 /* An expression over one without a type is not the first to wait. */

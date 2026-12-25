@@ -13,6 +13,7 @@
 #include "xxir_nominal_access.h"
 #include "xxir_overflow.h"
 #include "xxir_source.h"
+#include "xxir_task_failures.h"
 #include "xxir_test_failure.h"
 #include "xxir_display.h"
 #include "xxir_format.h"
@@ -188,6 +189,16 @@ typedef struct SourceLocalHandler {
     XrXirType incoming;
 } SourceLocalHandler;
 
+/* The branches that leave an optional chain because a receiver is null. */
+typedef struct SourceOptionalExit {
+    struct SourceOptionalExit *next;
+    uint32_t branch;
+} SourceOptionalExit;
+typedef struct SourceOptionalScope {
+    struct SourceOptionalScope *outer;
+    SourceOptionalExit *exits;
+} SourceOptionalScope;
+
 typedef struct SourceTryRegion {
     struct SourceTryRegion *parent,*next;
     SourceNode *node;
@@ -329,6 +340,7 @@ typedef struct SourceFunction {
     SourceNode *default_expression;
     SourceErrorContext *error_context;
     SourceLocalHandler *local_handler, *catch_inference_boundary;
+    SourceOptionalScope *optional_scope;
     SourceTryRegion *active_try,*try_regions;
     bool infer_errors, infer_initializer;
     uint32_t unsafe_depth;
@@ -445,7 +457,7 @@ static const char *source_unknown_name(const SourceContext *ctx, const SourceNod
     const XrHirTypeSyntax *written, bool member) {
     if (written) return member ? NULL : source_tree_text(ctx, written->name);
     while (node && (source_is(node, XR_HIR_NODE_CALL) || source_is(node, XR_HIR_NODE_ASSIGN) ||
-            source_is(node, XR_HIR_NODE_UPDATE) || source_is(node, XR_HIR_NODE_OPTIONAL_SCOPE) ||
+            source_is(node, XR_HIR_NODE_UPDATE) ||
             source_is(node, XR_HIR_NODE_AGGREGATE))) node = source_child(ctx, node, 0);
     if (!node) return NULL;
     if (source_is_member(ctx, node)) return source_written_member(ctx, node);
@@ -873,6 +885,7 @@ static bool source_hir_tuple_type(SourceContext *ctx,const XrXirCallableParamete
     XrXirStatus status=xr_xir_typed_tuple_type(&pool,fields,count,out,&reason);
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,reason?reason:"Tuple receiving type is invalid");
 }
+static bool source_applied_fields(SourceContext *ctx);
 #include "xxir_source_native.inc.c"
 #include "xxir_source_json.inc.c"
 #include "xxir_source_hash_type.inc.c"
@@ -1373,6 +1386,7 @@ static bool source_recipe_group(SourceContext *ctx, XrXirInstruction op, const S
     return source_recipe_record(ctx, op, value);
 }
 static bool statement(SourceContext *ctx, SourceNode *node, bool top);
+static bool source_dropped(SourceContext *ctx, SourceNode *node, SourceValue *value);
 static SourceName *visible_name(SourceContext *ctx, const char *name) {
     SourceName *symbol = find_name(ctx, ctx->locals, name);
     if (!symbol) symbol=find_name(ctx,ctx->names[ctx->module],name);
@@ -1568,11 +1582,6 @@ static bool source_unsafe_value(SourceContext *,SourceNode *,uint32_t);
 #include "xxir_source_indirect_call.inc.c"
 #include "xxir_source_native_read_arguments.inc.c"
 static bool source_value_place(SourceContext *ctx, SourceNode *node, SourceValue *place);
-typedef enum SourceArrayRecipe {
-    SOURCE_ARRAY_NONE, SOURCE_ARRAY_CLEAR, SOURCE_ARRAY_REVERSE, SOURCE_ARRAY_UNSHIFT,
-    SOURCE_ARRAY_RESIZE, SOURCE_ARRAY_FILL,
-    SOURCE_ARRAY_CONCAT, SOURCE_ARRAY_SORT
-} SourceArrayRecipe;
 /* A guarded recipe region rejoins the actual current CFG. */
 typedef struct SourceGuard { uint32_t branch, jump; bool jumped, when_false; } SourceGuard;
 static bool source_guard_open(SourceContext *ctx,SourceValue condition,bool when_false,SourceGuard *guard);
@@ -1585,9 +1594,6 @@ typedef struct SourceCounter {
 } SourceCounter;
 static bool source_counter_open(SourceContext *, SourceValue, SourceValue, bool, SourceCounter *);
 static bool source_counter_close(SourceContext *, SourceCounter *);
-static SourceArrayRecipe source_array_recipe(XrNativeOperation operation);
-static bool source_array_recipe_call(SourceContext *ctx, SourceNode *node, SourceArrayRecipe recipe,
-    const SourceValue *evaluated, SourceValue *value);
 static bool source_range_is(SourceContext *ctx,XrXirType type);
 static bool source_range_length(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceValue *value);
 static bool source_range_index(SourceContext *ctx,SourceNode *node,SourceValue receiver,SourceNode *index,SourceValue *value);
@@ -1665,6 +1671,7 @@ static bool source_unit_text(SourceContext *ctx, SourceNode *node, SourceValue *
 #include "xxir_source_type_text.inc.c"
 #include "xxir_source_type_name.inc.c"
 #include "xxir_source_collection_diagnostic.inc.c"
+#include "xxir_source_applied_fields.inc.c"
 #include "xxir_source_type_obligation.inc.c"
 #include "xxir_source_defaults.inc.c"
 #include "xxir_source_atomic_calls.inc.c"
@@ -1783,7 +1790,7 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
 /* A declaration of the program, or a class that the language supplies. */
 static SourceName *source_named_callable(SourceContext *ctx, SourceNode *node, const char *name) {
     SourceName *binding = visible_name(ctx, name);
-    return binding || !source_prelude_class_name(ctx, node, name) ? binding : source_prelude_lookup(ctx, name);
+    return binding || !source_prelude_written_name(ctx, node, name) ? binding : source_prelude_lookup(ctx, name);
 }
 /* What the bare name in front of the arguments means, or NULL without one. */
 static SourceName *source_callee_name(SourceContext *ctx, SourceNode *node) {
@@ -1838,7 +1845,6 @@ static bool source_json_project_optional(SourceContext *ctx, SourceValue input,
     return source_recipe_group(ctx, (XrXirInstruction){.op=XR_XIR_PHI,.type=optional}, inputs, 4, value);
 }
 
-#include "xxir_source_json_edit.inc.c"
 static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType result_context, SourceValue *value) {
     SourceCallExprForm call = source_call_expr_form(ctx, node);
     if (call.arg_count < 0 || call.arg_count > 65536 || call.type_arg_count < 0 ||
@@ -1915,10 +1921,6 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
         if (target && target->kind == SOURCE_IMPORT) target = imported_declaration(ctx, target, target->imported);
     } else if (source_is_member(ctx, callee)) {
         SourceMemberAccessForm member = source_member_access_form(ctx, callee);
-        if (source_json_member(ctx, callee, "set"))
-            return source_json_edit_call(ctx, node, false, value);
-        if (source_json_member(ctx, callee, "remove"))
-            return source_json_edit_call(ctx, node, true, value);
         if (source_json_space(ctx, callee))
             return source_library_member_call(ctx, node, NULL, (SourceSubstitution){0}, value);
         if (ctx->diagnostic.status != XR_XIR_OK) return false;
@@ -2783,7 +2785,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
             context.type=xr_xir_nullable_element(&ctx->types,context.type);
         return source_tuple_literal(ctx,node,context,value);
     case XR_HIR_NODE_INDEX:
-        return source_is_link(ctx, node) ? source_optional_chain(ctx, node, value) : source_index_get(ctx, node, value);
+        return source_index_get(ctx, node, value);
     case XR_HIR_NODE_SLICE: return source_slice(ctx,node,context,value);
     case XR_HIR_NODE_RANGE: return source_range_value(ctx,node,value);
     case XR_HIR_NODE_BOOL: case XR_HIR_NODE_STRING: case XR_HIR_NODE_RUNE:
@@ -2804,9 +2806,8 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
         if (source_is_super_call(ctx, node)) return source_class_super(ctx, node, value);
         if (source_is_construction(ctx, node)) return source_construction(ctx, node, context, value);
         return source_call(ctx, node, context, value);
-    case XR_HIR_NODE_OPTIONAL_BIND: return source_optional_chain(ctx, node, value);
-    case XR_HIR_NODE_OPTIONAL_SCOPE:
-        return source_is_call(ctx, node) ? source_call(ctx, node, context, value) : source_optional_chain(ctx, node, value);
+    case XR_HIR_NODE_OPTIONAL_BIND: return source_optional_bind(ctx, node, value);
+    case XR_HIR_NODE_OPTIONAL_SCOPE: return source_optional_scope(ctx, node, value);
     case XR_HIR_NODE_GO: return source_go_call(ctx, node, value);
     case XR_HIR_NODE_AWAIT: return source_task_await(ctx, node, value);
     case XR_HIR_NODE_SPECIALIZE: return source_explicit_reference(ctx, node, context, value);
@@ -2821,8 +2822,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
     case XR_HIR_NODE_OPTIONAL_FORCE: return source_force_unwrap(ctx, node, value);
     case XR_HIR_NODE_FIELD: case XR_HIR_NODE_REFERENCE:
         if (source_is_name(node)) return source_name_value(ctx, node, context, value);
-        return source_is_link(ctx, node) ? source_optional_chain(ctx, node, value) :
-            source_member_expression(ctx, node, context, value);
+        return source_member_expression(ctx, node, context, value);
     case XR_HIR_NODE_THIS: case XR_HIR_NODE_NAME: return source_name_value(ctx, node, context, value);
     default: return source_fail_syntax(ctx, node, "expression");
     }
@@ -2986,13 +2986,36 @@ static bool source_assignment(SourceContext *ctx, SourceNode *node) {
     ctx->active_expression = outer;
     return stored;
 }
+/* An expression that stands as a statement: nothing takes its value. A send
+ * answers with the message that it could not deliver, so its answer is not
+ * dropped without a word. */
+static bool source_dropped(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    SourceExpression whole = {.syntax = node, .statement = true};
+    if (!source_expression_in(ctx, &whole, (SourceExpectedType){0}, value)) return false;
+    const XrXirTypeNode *outer = xr_xir_type_node(&ctx->types, value->type);
+    const XrXirNominalNativeRecord *native = xr_xir_nominal_native_record(&ctx->types,
+        outer && outer->kind == XR_XIR_TYPE_NULLABLE ? outer->element : value->type);
+    if (native && (native->native_id == XR_NATIVE_DECLARATION_SEND_RESULT ||
+        native->native_id == XR_NATIVE_DECLARATION_TRY_SEND_RESULT))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0706: this send may give its message back, and nothing reads the "
+            "answer; read it with `match`, return it, or write `_ =` in front to drop the message");
+    return true;
+}
+/* `_ = value` drops the value on purpose. */
+static bool source_discard(SourceContext *ctx, SourceNode *node) {
+    SourceValue value;
+    if (!expression(ctx, source_only(ctx, node), &value)) return false;
+    return value.type != XR_XIR_UNIT || source_fail(ctx, node, XR_XIR_BAD_TYPE,
+        "E0207: this expression gives no value to drop; remove `_ =`");
+}
 static bool source_step(SourceContext *ctx, SourceNode *node) {
     if (!node) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     SourceFullExpression enclosing=ctx->bodies[ctx->function].expression;
     if (!source_full_expression(ctx,node,enclosing,true)) return false;
     SourceValue ignored;
-    bool ok=source_is_assignment(node) ? source_assignment(ctx,node) : expression(ctx,node,&ignored);
+    bool ok=source_is_assignment(node) ? source_assignment(ctx,node) :
+        source_is(node, XR_HIR_NODE_DISCARD) ? source_discard(ctx,node) : source_dropped(ctx,node,&ignored);
     return ok && source_full_expression(ctx,node,enclosing,false);
 }
 /* What a function had before code that is built only to be checked. */
@@ -4057,7 +4080,7 @@ static bool source_closure(SourceContext *ctx, SourceNode *node, SourceExpectedT
     return source_type_arguments(ctx, node, types, count, &op) && source_recipe_group(ctx, op, captures, scan.count, value)&&
         source_hir_function_reference(ctx,node,factory,*value);
 }
-#include "xxir_source_array_recipes.inc.c"
+#include "xxir_source_array_spread.inc.c"
 #include "xxir_source_pattern_array_tail.inc.c"
 #include "xxir_source_string_value.inc.c"
 #include "xxir_source_string_runes.inc.c"

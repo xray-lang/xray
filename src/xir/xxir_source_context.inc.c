@@ -141,6 +141,8 @@ struct SourceContext {
     SourceName **nominal_sources, **nominal_methods;
     uint32_t type_capacity, nominal_capacity;
     uint32_t *type_slots, type_slot_count, types_indexed; /* One plus a type, found by its parts. */
+    uint8_t *applied_depths; /* By type: how many types with derived fields led to it. */
+    uint32_t applied_capacity, applied_next;
     uint8_t *owner_kinds; /* By type: one plus what it owns, once asked. */
     uint32_t *owner_work, owner_kind_count;
     XrXirTypedInterfaceView *interface_values;

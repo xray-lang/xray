@@ -39,7 +39,7 @@ for (ms in [1, 5, 6]) {
 
 fn grow(texts: ref Array<string>, ready: Sender<i64>, more: Receiver<i64>) {
     texts.push("q")
-    ready.send(1)
+    _ = ready.send(1)
     more.recv()
     texts.push("r")
 }
@@ -56,7 +56,7 @@ fn parked(branch: bool, ready: Sender<i64>, more: Receiver<i64>) {
         grow(ref texts, ready, more)
         print(texts.join(""))
     }
-    ready.send(2)
+    _ = ready.send(2)
     more.recv()
 }
 
@@ -66,7 +66,7 @@ fn stopped(branch: bool, steps: i64) {
     var task = go parked(branch, ready, next)
     seen.recv()
     for (var i = 0; i < steps; i++) {
-        more.send(i)
+        _ = more.send(i)
         seen.recv()
     }
     task.cancel()

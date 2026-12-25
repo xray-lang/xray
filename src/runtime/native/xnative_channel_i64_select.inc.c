@@ -71,7 +71,7 @@ static XrtChannelI64SelectResult channel_i64_select_finish(XrtExec *exec, XrtCha
     }
     switch (winner.choice) {
     case XRT_CHANNEL_SELECTED:
-        if (kind == XRT_CHANNEL_ARM_SEND) (void)xrt_channel_i64_outcome(exec, true, winner.result, 0, source);
+        XRT_PROVEN(kind != XRT_CHANNEL_ARM_SEND || winner.result == XRT_CHANNEL_SENT, "a selected send was sent");
         return result;
     case XRT_CHANNEL_DEFAULT: case XRT_CHANNEL_TIMEOUT:
         return result;
@@ -134,6 +134,10 @@ XRAY_API void xrt_native_channel_i64_select_arms_drop(XrtChannelI64SelectArm *ar
     if (arms) xrt_managed_metadata_free(xrt_execution_tasks()->billing, arms, count * sizeof(*arms));
 }
 
+static const XrtValuePlan *select_arm_plan(const XrtManagedHeader *endpoint, bool text, bool sending) {
+    return text ? xrt_channel_endpoint_owner_plan(endpoint, sending) :
+        xrt_channel_endpoint_i64_plan(endpoint, sending ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
+}
 static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const XrtChannelI64SelectArm *arms,
     XrtChannelI64SelectArm *owned,
     uint32_t count, XrtChannelI64Fallback fallback, int64_t ms, XrtChannelI64Select *empty, uint32_t source) {
@@ -160,8 +164,9 @@ static XrtChannelI64SelectResult channel_i64_select_begin(XrtExec *exec, const X
         bool send = kind == XRT_CHANNEL_ARM_SEND;
         bool text = arms[i].kind >= XRT_SELECT_STRING_RECEIVE;
         XRT_PROVEN(!send || !text || xrt_backing_string_matches(arms[i].text), "a String send arm carries a String");
-        const XrtValuePlan *plan = text ? xrt_channel_endpoint_owner_plan(arms[i].endpoint, send) :
-            xrt_channel_endpoint_i64_plan(arms[i].endpoint, send ? XRT_VALUE_SENDER_I64 : XRT_VALUE_RECEIVER_I64);
+        const XrtValuePlan *plan = select_arm_plan(arms[i].endpoint, text, send);
+        /* Either end of a channel says that it closed. */
+        if (!plan && kind == XRT_CHANNEL_ARM_CLOSED) plan = select_arm_plan(arms[i].endpoint, text, true);
         inputs[i] = (XrtChannelArm){.kind=kind, .endpoint=arms[i].endpoint, .element=plan,
             .message=send ? (text ? (const void *)&arms[i].text : (const void *)&arms[i].value) : NULL};
     }

@@ -1,0 +1,35 @@
+// A callback that asks for a cancellation asks for the task that waits for the
+// batch, whichever thread runs the callback. Cleanup code masks the request, so
+// its batch runs to the end.
+import parallel
+
+const asked = Atomic<i64>(0)
+const ran = Atomic<i64>(0)
+
+fn count() {
+    try! parallel.forEach(0..1000, (i) => {
+        ran.add(1, Ordering.Relaxed)
+        if (Task.isCancelled()) { asked.add(1, Ordering.Relaxed) }
+    }, parallel.Options(3))
+}
+
+fn work(started: Sender<i64>, never: Receiver<i64>) -> i64 {
+    defer { count() }
+    count()
+    _ = started.send(1)
+    _ = never.recv()
+    return 1
+}
+
+const (tx, rx) = Channel<i64>(1)
+const (hold, never) = Channel<i64>(1)
+var t = go work(tx, never)
+_ = rx.recv()
+print(ran.load(Ordering.Relaxed), asked.load(Ordering.Relaxed))
+t.cancel()
+match (t.awaitResult()) {
+    TaskResult.Cancelled => { print("cancelled") },
+    _ => { print("finished") },
+}
+print(ran.load(Ordering.Relaxed), asked.load(Ordering.Relaxed))
+_ = hold.trySend(1)

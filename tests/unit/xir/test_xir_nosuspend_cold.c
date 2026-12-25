@@ -328,9 +328,10 @@ static void expectation_signatures(const char *root, const XrModuleIdentityAutho
     xr_compile_resources_release(compile.resources);
 }
 /* A test with a deadline can stop where a loop closes, so whatever is open
- * there has an unwind tree. The same loop in another function has none, and a
- * packet cannot trade the one for the other. The deadline is no suspension: the
- * first of these tests keeps its promise. */
+ * there has an unwind tree. The same loop in another function has one only for
+ * a wait, such as the end of a scope, and a packet cannot trade the one for the
+ * other. The deadline is no suspension: the first of these tests keeps its
+ * promise. */
 static void timed_test_trees(const char *root, const XrModuleIdentityAuthority *authority) {
 #define LOOP " var n = 0\n defer { print(n) }\n while (n < 9) { n = n + 1 }\n}\n"
 #define CHILDREN "{\n for (i in 0..3) { scope { go child(); print(i) } }\n}\n"
@@ -340,10 +341,10 @@ static void timed_test_trees(const char *root, const XrModuleIdentityAuthority *
         "@test(timeout: 17)\nfn nothing() { while (true) { print(1) } }\n";
 #undef LOOP
 #undef CHILDREN
-    static const struct { const char *name; bool timed, open; XrXirOp entry; } tests[] = {
-        {"cleans", true, true, XR_XIR_CLEANUP_ENTER}, {"plainly", false, true, XR_XIR_CLEANUP_ENTER},
-        {"joins", true, true, XR_XIR_SCOPE_JOIN}, {"together", false, true, XR_XIR_SCOPE_JOIN},
-        {"nothing", true, false, XR_XIR_UNWIND}};
+    static const struct { const char *name; bool timed, open, waits; XrXirOp entry; } tests[] = {
+        {"cleans", true, true, false, XR_XIR_CLEANUP_ENTER}, {"plainly", false, true, false, XR_XIR_CLEANUP_ENTER},
+        {"joins", true, true, true, XR_XIR_SCOPE_JOIN}, {"together", false, true, true, XR_XIR_SCOPE_JOIN},
+        {"nothing", true, false, false, XR_XIR_UNWIND}};
     enum { TESTS = sizeof(tests) / sizeof(*tests) };
     XrXirCompileContext compile = context_new();
     XrXirSourceResult result = {0};
@@ -371,7 +372,7 @@ static void timed_test_trees(const char *root, const XrModuleIdentityAuthority *
                 trees += entry == tests[t].entry;
                 CHECK(entry == tests[t].entry || entry == XR_XIR_CLEANUP_ABANDON);
             }
-            CHECK((trees != 0) == (tests[t].timed && tests[t].open) && ends == (trees ? 1u : 0u));
+            CHECK((trees != 0) == ((tests[t].timed && tests[t].open) || tests[t].waits) && ends == (trees ? 1u : 0u));
         }
     }
     CHECK(seen == TESTS);

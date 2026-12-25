@@ -1,5 +1,12 @@
 // A channel takes the message that a send hands over, whatever becomes of it.
 
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn numbers(first: i64) -> Array<i64> {
     var items: Array<i64> = []
     for (i in 0..3) {
@@ -21,8 +28,8 @@ fn buffered() {
     const (tx, rx) = Channel<Array<i64>>(2)
     var first = numbers(1)
     var second = numbers(10)
-    tx.send(move first)
-    tx.send(move second)
+    _ = tx.send(move first)
+    _ = tx.send(move second)
     tx.close()
     for (message in rx) {
         var mine = message
@@ -35,7 +42,7 @@ fn buffered() {
 fn produce(tx: move Sender<Array<i64>>) {
     for (round in 0..3) {
         var items = numbers(round)
-        tx.send(move items)
+        _ = tx.send(move items)
     }
 }
 
@@ -52,7 +59,7 @@ fn rendezvous() {
 fn shared() {
     const (tx, rx) = Channel<Array<i64>>(1)
     var items = numbers(5)
-    tx.send(items)
+    _ = tx.send(items)
     items[0] = 0
     match (rx.recv()) {
         Recv.Value { value } => print("${value[0]} ${items[0]}"),
@@ -64,10 +71,10 @@ fn shared() {
 fn refused() {
     const (tx, rx) = Channel<Array<i64>>(1)
     const items = numbers(7)
-    print(tx.trySend(items) == SendResult.Sent)
-    print(tx.trySend(items) == SendResult.Full)
+    print(answer(tx.trySend(items)) == "sent")
+    print(answer(tx.trySend(items)) == "full")
     rx.close()
-    print(tx.trySend(items) == SendResult.Closed)
+    print(answer(tx.trySend(items)) == "closed")
     print(total(items))
 }
 
@@ -75,7 +82,7 @@ fn strings() {
     const (tx, rx) = Channel<string>(1)
     var text = "moved"
     text = text + " text"
-    tx.send(move text)
+    _ = tx.send(move text)
     match (rx.recv()) {
         Recv.Value { value } => print(value),
         _                    => assert(false),
@@ -86,7 +93,7 @@ fn maps() {
     const (tx, rx) = Channel<Map<string, i64>>(1)
     var counts: Map<string, i64> = { "one": 1 }
     counts["two"] = 2
-    tx.send(move counts)
+    _ = tx.send(move counts)
     match (rx.recv()) {
         Recv.Value { value } => print(len(value)),
         _                    => assert(false),
@@ -95,12 +102,12 @@ fn maps() {
 
 fn scalars() {
     const (tx, rx) = Channel<f64>(2)
-    tx.send(7.5)
-    tx.send(-0.0)
+    _ = tx.send(7.5)
+    _ = tx.send(-0.0)
     print(rx.recvOr(0.0))
     print(1.0 / rx.recvOr(1.0) < 0.0)
     const (flag, seen) = Channel<bool>(1)
-    flag.send(true)
+    _ = flag.send(true)
     print(seen.recvOr(false))
 }
 
@@ -108,8 +115,8 @@ fn scalars() {
 // the task that says it goes to the send stays there until it is cancelled.
 fn blocked(tx: move Sender<Array<i64>>, next: Sender<i64>) {
     var items = numbers(3)
-    next.send(0)
-    tx.send(move items)
+    _ = next.send(0)
+    _ = tx.send(move items)
     print("not reached")
 }
 
@@ -126,8 +133,8 @@ fn cancelledSend() {
 fn timedSend() {
     const (tx, rx) = Channel<Array<i64>>(1)
     const items = numbers(1)
-    print(tx.sendTimeout(items, 5) == SendResult.Sent)
-    print(tx.sendTimeout(items, 5) == SendResult.Timeout)
+    print(answer(tx.sendTimeout(items, 5)) == "sent")
+    print(answer(tx.sendTimeout(items, 5)) == "full")
     match (rx.recvTimeout(5)) {
         Recv.Value { value } => print(total(value)),
         _                    => assert(false),

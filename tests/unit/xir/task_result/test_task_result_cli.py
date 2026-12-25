@@ -46,12 +46,12 @@ REJECTIONS = {
                         'fn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop>.Success { value: 42 } } }\n'
                         'export fn answer()->i64 { var task = go work(); return 42 }\n',
                         b':3:41: error: E0358: a Task result must be Sendable: in field `value` of `Loop`, '
-                        b'`prelude.TaskResult<i64, Loop>` is not Sendable'),
+                        b'`TaskResult<i64, Loop>` is not Sendable'),
     'recursive-union': ('enum Other { Bad }\nenum Loop { Again { value: TaskResult<i64,Loop|Other> } }\n'
                         'fn work()->Loop { return Loop.Again { value: TaskResult<i64,Loop|Other>.Success { value: 42 } } }\n'
                         'export fn answer()->i64 { var task=go work();return 42 }\n',
                         b':4:39: error: E0358: a Task result must be Sendable: in field `value` of `Loop`, '
-                        b'`prelude.TaskResult<i64, Other | Loop>` is not Sendable'),
+                        b'`TaskResult<i64, Other | Loop>` is not Sendable'),
     'retired-variant': ('fn old(r:TaskResult<i64,Never>) { match (r) { TaskResult.Panic { info: _ } => {}, _ => {}, } }',
                         b':1:47: error: E0380: this pattern names no variant, or gives another payload than its variant has'),
     'retired-type': ('fn old(info: PanicInfo) {}',

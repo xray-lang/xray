@@ -64,7 +64,7 @@ export class Semaphore implements Sendable {
     private _wakeOne() {
         if (this._waking.load(Ordering.SeqCst)) { return }
         const (_, first) = this._waking.compareExchange(false, true, Ordering.SeqCst)
-        if (first) { this._wake.trySend(1) }
+        if (first) { _ = this._wake.trySend(1) }
     }
 
     tryAcquire() -> bool {
@@ -231,7 +231,7 @@ export class EventCount implements Sendable {
     }
 
     private _pass() {
-        if (this._due.load(Ordering.Acquire) > 0) { this._wake.trySend(1) }
+        if (this._due.load(Ordering.Acquire) > 0) { _ = this._wake.trySend(1) }
     }
 
     private _isOver(lastEpoch: i64) -> bool {

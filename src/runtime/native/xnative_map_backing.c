@@ -830,15 +830,15 @@ XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding,
     return status;
 }
 
-static XrtManagedStatus map_set_local(XrtManagedFrame *frame, size_t binding,
-    XrtBillingOwner *billing, const XrtStringBacking *key, int64_t value, XrtValueKind kind) {
-    XRT_PROVEN(billing, "a local Map set names its billing");
+static XrtManagedStatus map_set_place(XrtPlace place, XrtBillingOwner *billing,
+    const XrtStringBacking *key, int64_t value, XrtValueKind kind) {
+    XRT_PROVEN(billing && place.nulls == XRT_PLACE_NONNULL, "a Map set names its billing and a non-null place");
     const XrtMapUpdate update = {XRT_MAP_UPDATE_SET, key, value};
     MapBindingUpdate edit = {.update=&update, .kind=kind};
-    XrtManagedStatus status = xrt_managed_slot_edit_local(frame, binding, map_binding_try, &edit);
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (!place.external) status = xrt_managed_slot_edit_local(place.frame, place.slot, map_binding_try, &edit);
     if (status != XRT_MANAGED_OK || edit.applied) return status;
 
-    const XrtPlace place = {.frame=frame, .slot=binding, .nulls=XRT_PLACE_NONNULL};
     XrtPlaceUpdate held = {0};
     status = xrt_place_update_begin(place, &held);
     if (status != XRT_MANAGED_OK) return status;
@@ -858,13 +858,13 @@ static XrtManagedStatus map_set_local(XrtManagedFrame *frame, size_t binding,
     return status;
 }
 
-XR_FUNCDEF XrtManagedStatus xrt_map_bool_set_local(XrtManagedFrame *frame, size_t binding,
+XR_FUNCDEF XrtManagedStatus xrt_map_bool_set_place(XrtPlace place,
     XrtBillingOwner *billing, const XrtStringBacking *key, bool value) {
-    return map_set_local(frame, binding, billing, key, value, XRT_VALUE_MAP_STRING_BOOL);
+    return map_set_place(place, billing, key, value, XRT_VALUE_MAP_STRING_BOOL);
 }
-XR_FUNCDEF XrtManagedStatus xrt_map_f64_set_bits_local(XrtManagedFrame *frame, size_t binding,
+XR_FUNCDEF XrtManagedStatus xrt_map_f64_set_bits_place(XrtPlace place,
     XrtBillingOwner *billing, const XrtStringBacking *key, int64_t bits) {
-    return map_set_local(frame, binding, billing, key, bits, XRT_VALUE_MAP_STRING_F64);
+    return map_set_place(place, billing, key, bits, XRT_VALUE_MAP_STRING_F64);
 }
 
 #include "xnative_map_json_update.inc.c"

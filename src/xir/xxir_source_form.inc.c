@@ -88,11 +88,6 @@ static uint32_t source_origin(const SourceContext *ctx, const SourceNode *node) 
 
 /* ---- Kinds ---- */
 
-/* A link of an optional chain either binds its object or follows a link that does. */
-static bool source_is_link(const SourceContext *ctx, const SourceNode *node) {
-    const SourceNode *object = source_child(ctx, node, 0);
-    return node->row.flags & XR_HIR_FLAG_IMPLICIT_LINK || (object && object->row.kind == XR_HIR_NODE_OPTIONAL_BIND);
-}
 static bool source_is(const SourceNode *node, XrHirNodeKind kind) {
     return source_kind(node) == (uint32_t)kind;
 }
@@ -111,11 +106,12 @@ static bool source_is_name(const SourceNode *node) {
 }
 /* What follows a dot, whether or not the tree already knows what it names. */
 static bool source_is_member(const SourceContext *ctx, const SourceNode *node) {
-    return (source_is(node, XR_HIR_NODE_FIELD) || (source_is(node, XR_HIR_NODE_REFERENCE) && node->row.count)) &&
-        !source_is_link(ctx, node);
+    (void)ctx;
+    return source_is(node, XR_HIR_NODE_FIELD) || (source_is(node, XR_HIR_NODE_REFERENCE) && node->row.count);
 }
 static bool source_is_index(const SourceContext *ctx, const SourceNode *node) {
-    return source_is(node, XR_HIR_NODE_INDEX) && !source_is_link(ctx, node);
+    (void)ctx;
+    return source_is(node, XR_HIR_NODE_INDEX);
 }
 static bool source_is_array(const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_ARRAY) || source_is(node, XR_HIR_NODE_ARRAY_REPEAT);
@@ -131,16 +127,7 @@ static bool source_is_construction(const SourceContext *ctx, const SourceNode *n
     return callee && callee->row.kind == XR_HIR_NODE_TYPE_NAME && callee->row.flags & XR_HIR_FLAG_SYNTHESIZED;
 }
 static bool source_is_call(const SourceContext *ctx, const SourceNode *node) {
-    if (source_is(node, XR_HIR_NODE_OPTIONAL_SCOPE)) return source_is(source_child(ctx, node, 0), XR_HIR_NODE_CALL);
     return source_is(node, XR_HIR_NODE_CALL) && !source_is_super_call(ctx, node) && !source_is_construction(ctx, node);
-}
-static bool source_is_optional_link(const SourceContext *ctx, const SourceNode *node) {
-    switch (source_kind(node)) {
-    case XR_HIR_NODE_OPTIONAL_SCOPE: return !source_is(source_child(ctx, node, 0), XR_HIR_NODE_CALL);
-    case XR_HIR_NODE_OPTIONAL_BIND: return true;
-    case XR_HIR_NODE_REFERENCE: case XR_HIR_NODE_FIELD: case XR_HIR_NODE_INDEX: return source_is_link(ctx, node);
-    default: return false;
-    }
 }
 /* What an assignment stores to: a name, a member or an element. */
 static bool source_is_name_assignment(const SourceContext *ctx, const SourceNode *node) {
@@ -186,6 +173,10 @@ static bool source_is_destructure_binding(const SourceNode *node) {
 static bool source_is_assignment(const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_ASSIGN) || source_is(node, XR_HIR_NODE_UPDATE) ||
         (source_is(node, XR_HIR_NODE_DESTRUCTURE) && !source_is_destructure_binding(node));
+}
+/* A statement that may stand where a value is expected and has none. */
+static bool source_is_unvalued(const SourceNode *node) {
+    return source_is_assignment(node) || source_is(node, XR_HIR_NODE_DISCARD);
 }
 static bool source_is_variant_pattern(const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_VARIANT_SHAPE) && !(node->row.flags & XR_HIR_FLAG_PATH);
@@ -349,16 +340,6 @@ static SourceThisExprForm source_this_expr_form(const SourceContext *ctx, const 
 static SourceMemberAccessForm source_member_access_form(const SourceContext *ctx, const SourceNode *node) {
     return (SourceMemberAccessForm){source_only(ctx, node), source_written_member(ctx, node), source_member_span(ctx, node)};
 }
-static SourceOptionalChainForm source_optional_chain_form(const SourceContext *ctx, const SourceNode *node) {
-    if (node->row.kind == XR_HIR_NODE_OPTIONAL_SCOPE) node = source_only(ctx, node);
-    if (node->row.kind == XR_HIR_NODE_OPTIONAL_BIND)
-        return (SourceOptionalChainForm){.object = source_only(ctx, node), .chain_type = 3};
-    SourceNode *object = source_only(ctx, node);
-    const bool binds = object && object->row.kind == XR_HIR_NODE_OPTIONAL_BIND, index = source_kind(node) == XR_HIR_NODE_INDEX;
-    return (SourceOptionalChainForm){.object = binds ? source_only(ctx, object) : object, .implicit_link = !binds,
-        .index = index ? source_child(ctx, node, 1) : NULL, .chain_type = index,
-        .name = index ? NULL : source_written_member(ctx, node)};
-}
 static SourceIndexGetForm source_index_get_form(const SourceContext *ctx, const SourceNode *node) {
     return (SourceIndexGetForm){source_child(ctx, node, 0), source_child(ctx, node, 1)};
 }
@@ -384,7 +365,6 @@ static SourceArgumentRows source_argument_rows(const SourceContext *ctx, const S
     return rows;
 }
 static SourceCallExprForm source_call_expr_form(const SourceContext *ctx, const SourceNode *node) {
-    if (node->row.kind == XR_HIR_NODE_OPTIONAL_SCOPE) node = source_only(ctx, node);
     const SourceArgumentRows rows = source_argument_rows(ctx, node);
     SourceCallExprForm form = {.callee = source_only(ctx, node), .arguments = rows.values, .arg_accesses = rows.accesses,
         .arg_labels = rows.labels, .arg_count = rows.count};
@@ -516,7 +496,7 @@ static SourceGoExprForm source_go_expr_form(const SourceContext *ctx, const Sour
     return (SourceGoExprForm){.expr = source_only(ctx, node), .name = source_tree_text(ctx, node->row.data),
         .linked = flags & XR_HIR_FLAG_LINKED,
         .thread = flags & XR_HIR_FLAG_THREAD,
-        .explicit_discard = flags & XR_HIR_FLAG_DISCARD, .main_domain = flags & XR_HIR_FLAG_MAIN,
+        .main_domain = flags & XR_HIR_FLAG_MAIN,
         .background = flags & XR_HIR_FLAG_BACKGROUND, .pinned = flags & XR_HIR_FLAG_PINNED};
 }
 static SourceAwaitExprForm source_await_expr_form(const SourceContext *ctx, const SourceNode *node) {

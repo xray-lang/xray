@@ -1,7 +1,7 @@
 import time
 fn blocked(tx: Sender<i64>) {
     defer { print("child retired") }
-    tx.send(1)
+    _ = tx.send(1)
     time.sleep(10000)
     print("unreachable child")
 }

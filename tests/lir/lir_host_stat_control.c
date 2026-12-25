@@ -6,6 +6,7 @@
 #include "runtime/native/xnative_execution.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_values.h"
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,10 +38,14 @@ typedef struct HostRequest {
     size_t baseline;
     HostStatPhase phase;
     HostStatMode mode;
+    _Atomic(bool) withdrawn;
 } HostRequest;
 
 static bool request_current(void *context) {
     HostRequest *request = context;
+    /* The scheduler's monitor asks too, on a thread that runs no code of the
+       execution. The other threads follow the phases of the operation. */
+    if (!xrt_value_root_active()) return !atomic_load_explicit(&request->withdrawn, memory_order_relaxed);
     CHECK(xrt_execution_host_control() == &request->control);
     if (request->mode == HOST_PEER_RETRY) return true;
     if (!request->billing) {
@@ -65,7 +70,9 @@ static bool request_current(void *context) {
         if (request->mode == HOST_STAT_FAIL_ALLOCATION)
             xrt_billing_owner_fail_after(request->billing, 1);
     }
-    return request->mode != HOST_STAT_WITHDRAW_FOUND || request->phase != HOST_STAT_FOUND;
+    if (request->mode != HOST_STAT_WITHDRAW_FOUND || request->phase != HOST_STAT_FOUND) return true;
+    atomic_store_explicit(&request->withdrawn, true, memory_order_relaxed);
+    return false;
 }
 
 /* Intercept only the hosted file observer. The scheduler and the pipe read

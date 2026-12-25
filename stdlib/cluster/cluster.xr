@@ -849,7 +849,7 @@ fn _recentDepartureCount(runtimeToken: i64, nowMs: i64) -> i64 {
 }
 
 fn _publishOneShot(channel: Sender<string>, result: string) {
-    channel.trySend(result)
+    _ = channel.trySend(result)
     channel.close()
 }
 
@@ -896,7 +896,7 @@ fn _notifyNodeDownIfCurrent(token: i64, peerGeneration: i64,
     _monitorStateLock.store(false)
     _runtimeDecisionLock.store(false)
     for (var i = 0; i < len(nodeStreams); i++) {
-        nodeStreams[i].notifications.trySend(name)
+        _ = nodeStreams[i].notifications.trySend(name)
     }
     for (var i = 0; i < len(nodeOneShot); i++) {
         _publishOneShot(nodeOneShot[i].notifications, name)
@@ -1498,7 +1498,7 @@ fn _enqueuePeerFrame(peerGeneration: i64, wire: Array<u8>) -> i64 {
         if (peer.queuedBytes >= OUTPUT_QUEUE_HIGH_WATERMARK_BYTES) { peer.full = true }
         _peerTransports[i] = peer
         _peerTransportLock.store(false)
-        peer.endpoint.wake.trySend(1)
+        _ = peer.endpoint.wake.trySend(1)
         return _PEER_QUEUE_ACCEPTED
     }
     _peerTransportLock.store(false)
@@ -1835,7 +1835,7 @@ fn _peerWriteLoop(runtimeToken: i64, peerGeneration: i64,
         }
         // Re-arm the one-slot signal before yielding this writer's turn.
         if (next == _PEER_QUEUE_ACCEPTED) {
-            rearm.trySend(1)
+            _ = rearm.trySend(1)
         }
         Task.yieldNow()
     }
@@ -2435,7 +2435,7 @@ fn _adoptReservedPeer(conn: move NetConn, runtimeToken: i64, name: string,
     // This is the only transition that opens the reader/writer gate. Until the
     // directory is COMMITTED, the coordinator owns the socket but cannot read,
     // write or dispatch an authenticated frame.
-    endpoint!.ready.trySend(1)
+    _ = endpoint!.ready.trySend(1)
     return true
 }
 
@@ -3080,10 +3080,9 @@ fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Array<
 // any snapshot detaches its backing without affecting the other receivers.
 fn _offerTopic(destination: Sender<Array<u8>>, envelope: Array<u8>) -> i64 {
     return match (destination.trySend(copy envelope)) {
-        SendResult.Sent => 0,
-        SendResult.Closed => 1,
-        SendResult.Full => 2,
-        SendResult.Timeout => 2,
+        TrySendResult.Sent => 0,
+        TrySendResult.Closed { value } => 1,
+        TrySendResult.Full { value } => 2,
     }
 }
 

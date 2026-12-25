@@ -17,6 +17,7 @@
 #include "xlir_c.h"
 #include "xlir_verify.h"
 #include "xlir_internal.h"
+#include "xlir_scope_error.h"
 #include "xlir_cfg.h"
 #include "xlir_builtin_admission.h"
 #include "xlir_state.h"
@@ -41,7 +42,7 @@
 typedef struct LirCConstructedType {
     XrLirTypeView shape;
     XrLirTypeLayout layout;
-    bool step_callable, string_map_callable, step_checked, step_inline;
+    bool step_callable, batch_callable, step_checked, step_inline;
     uint32_t pod_index;
     char name[32];
 } LirCConstructedType;
@@ -205,8 +206,10 @@ static void c_values_replace_arguments(LirC *, uint32_t);
 static void c_edge(LirC *, const XrLirEdgeView *, uint32_t, uint32_t, uint32_t);
 static uint32_t c_failure_status(const LirC *);
 static bool c_channel_i64_answer(LirC *, const XrLirInstructionView *);
-static void c_channel_word(LirC *, XrLirType, uint32_t);
-static void c_channel_from_word(LirC *, XrLirType, const char *);
+static void c_channel_sent(LirC *, const XrLirInstructionView *, XrLirType, const char *, const char *, bool);
+static void c_word_open(LirC *, XrLirType);
+static void c_word(LirC *, XrLirType, uint32_t);
+static void c_from_word(LirC *, XrLirType, const char *);
 static void c_leave_pending(LirC *c, const char *indent);
 static void c_managed_leave(LirC *, const char *, uint32_t);
 static const char *c_exec(LirC *);
@@ -325,7 +328,7 @@ static const char *c_builtin_type(XrLirType type) {
     if (type == XR_LIR_ARRAY || xr_lir_map_element(type) || type == XR_LIR_SET_I64) return "XrtManagedHeader *";
     if (type == XR_LIR_STRING_CELL || type == XR_LIR_STRING_REF ||
         type == XR_LIR_ARRAY_CELL || type == XR_LIR_ARRAY_REF ||
-        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_JSON_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
+        type == XR_LIR_MAP_STRING_I64_CELL || type == XR_LIR_MAP_STRING_I64_REF ||
         type == XR_LIR_SET_I64_CELL || type == XR_LIR_SET_I64_REF) return "XrtPlace";
     static const char *const types[] = {NULL, "void", "_Bool", "int8_t", "int16_t",
         "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
@@ -569,7 +572,7 @@ static void c_checkpoint(LirC *c, const char *indent, uint32_t site) {
 }
 static bool c_task_boundary(const LirC *c, const XrLirInstructionView *v);
 /* The value type table is defined with the value helpers below. */
-static const XrtValuePlanSpec *c_value_type_spec(const LirC *c, uint32_t type);
+static const char *c_step_owner_kind(const LirC *, XrLirType type, XrLirType element);
 #include "xlir_c_callable.inc.c"
 static bool c_export_type(XrLirType type) {
     return (type >= XR_LIR_UNIT && type <= XR_LIR_U64) || type == XR_LIR_F64;
@@ -1074,31 +1077,23 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 else ++c->location_count;
             }
             break;
-        case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP: case XR_LIR_PARALLEL_REDUCE:
-        case XR_LIR_PARALLEL_MAP_INTO:
-        case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_LIMIT: case XR_LIR_PARALLEL_PLAN_REDUCE:
-        case XR_LIR_PARALLEL_PLAN_MAP: case XR_LIR_PARALLEL_PLAN_MAP_INTO:
+        case XR_LIR_PARALLEL_LANES:
             c->runtime = c->tasks = true;
-            c->arrays |= v->op == XR_LIR_PARALLEL_MAP || v->op == XR_LIR_PARALLEL_PLAN_MAP ||
-                xr_lir_parallel_map_into(v->op);
-            if (v->op == XR_LIR_PARALLEL_MAP) {
-                XrLirArrayShape array;
-                XrLirType callable = c_value_type(c, v->operands[3]);
-                if (xr_lir_array_shape_view(c->request->module,
-                    (XrLirValue){c->request->module, c->function.id, v->result}, &array) == XR_LIR_OK &&
-                    array.element == XR_LIR_STRING) {
-                    if (callable < XR_LIR_TYPE_COUNT || callable - XR_LIR_TYPE_COUNT >= c->constructed_count) {
-                        c_error(c, XR_LIR_C_INVALID_LIR, "parallel String map lost its callable type");
-                        return;
-                    }
-                    c->constructed_types[callable - XR_LIR_TYPE_COUNT].string_map_callable = true;
-                }
-            }
+            break;
+        case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_FILL: {
+            const bool fill = v->op == XR_LIR_PARALLEL_FILL;
+            const XrLirType callable = c_value_type(c, v->operands[fill ? 3 : 4]);
+            c->runtime = c->tasks = true;
+            c->arrays |= fill;
+            XR_CHECK(callable >= XR_LIR_TYPE_COUNT && callable - XR_LIR_TYPE_COUNT < c->constructed_count,
+                "a batch callback has a constructed type");
+            c->constructed_types[callable - XR_LIR_TYPE_COUNT].batch_callable = true;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_OVERFLOW, "parallel source map overflow");
                 else ++c->location_count;
             }
             break;
+        }
         case XR_LIR_CHANNEL_NEW: case XR_LIR_CHANNEL_TRY_SEND: case XR_LIR_CHANNEL_TRY_RECV:
         case XR_LIR_CHANNEL_CAPACITY: case XR_LIR_CHANNEL_IS_CLOSED: case XR_LIR_CHANNEL_CLOSE:
         case XR_LIR_CHANNEL_PRODUCE: case XR_LIR_CHANNEL_MERGE:
@@ -1116,8 +1111,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_CHANNEL_SEND_TIMEOUT: case XR_LIR_CHANNEL_RECV_TIMEOUT:
         case XR_LIR_SLEEP: case XR_LIR_TASK_YIELD: case XR_LIR_CHANNEL_SELECT: case XR_LIR_CHANNEL_SEND: case XR_LIR_CHANNEL_RECV: case XR_LIR_CHANNEL_RECV_OR:
-        case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_JOIN:
-        case XR_LIR_TASK_TIMEOUT_UNIT: case XR_LIR_TASK_TIMEOUT_I64: case XR_LIR_TASK_TIMEOUT_ERROR:
+        case XR_LIR_SCOPE_BEGIN: case XR_LIR_SCOPED_GO: case XR_LIR_SCOPE_WAIT: case XR_LIR_SCOPE_JOIN:
+        case XR_LIR_TASK_TIMEOUT:
         case XR_LIR_ERROR_IS: case XR_LIR_ERROR_NARROW:
         case XR_LIR_ERROR_SNAPSHOT: case XR_LIR_TASK_ERROR_EXACT:
         case XR_LIR_TASK_LOCAL_LOOKUP: case XR_LIR_TASK_LOCAL_PUSH: case XR_LIR_TASK_LOCAL_POP:
@@ -1129,6 +1124,12 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->error_metadata = true;
                 c->used_literals[(uint32_t)v->bits - 1] |= C_LITERAL_ERROR_METADATA;
             }
+            if (v->op == XR_LIR_SCOPE_JOIN && xr_lir_scope_error_literal(v)) {
+                c->error_metadata = true;
+                c->used_literals[xr_lir_scope_error_literal(v) - 1] |= C_LITERAL_ERROR_METADATA;
+            }
+            if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && xr_lir_spawn_name(v))
+                c->used_literals[xr_lir_spawn_name(v) - 1] |= C_LITERAL_BYTES;
             if (xr_lir_task_timeout(v->op)) c->task_timeouts = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
@@ -1144,7 +1145,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
-            if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || xr_lir_task_timeout(v->op) || v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_SLEEP || v->op == XR_LIR_TASK_YIELD)
+            if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || xr_lir_task_timeout(v->op) || v->op == XR_LIR_SCOPE_WAIT || v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_SLEEP || v->op == XR_LIR_TASK_YIELD)
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
@@ -1430,7 +1431,7 @@ static void c_locations(LirC *c) {
                      !c_nullable_managed_point(c, &v) && !c_value_ref_point(c, &v) &&
                      !c_arithmetic_point(c, &v) && !c_sum_location_point(c, &v) && !xr_lir_buffer_pointer_op(v.op) &&
                      v.op != XR_LIR_FIXED_ARRAY_GET && v.op != XR_LIR_FIXED_ARRAY_UPDATE && v.op != XR_LIR_NULLABLE_UNWRAP &&
-                     v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_op(v.op)) || !c_located(&v.source))
+                     v.op != XR_LIR_PANIC_ERROR && !xr_lir_parallel_batch(v.op)) || !c_located(&v.source))
                     continue;
                 ++id;
                 c_text(c, "    { ");
@@ -2102,14 +2103,19 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
 }
 
 /* The word that carries scalar message VALUE of TYPE, and the way back. */
-static void c_channel_word(LirC *c, XrLirType type, uint32_t value) {
-    c_text(c, type == XR_LIR_F64 ? "xrt_channel_f64_word(" : type == XR_LIR_F32 ? "xrt_channel_f32_word(" :
-        type == XR_LIR_I64 ? "(" : "(int64_t)(");
+/* What makes a word of a scalar of TYPE, up to the scalar. A closing
+ * parenthesis follows it. */
+static void c_word_open(LirC *c, XrLirType type) {
+    c_text(c, type == XR_LIR_F64 ? "xrt_task_f64_word(" : type == XR_LIR_F32 ? "xrt_task_f32_word(" :
+        type == XR_LIR_U64 ? "xrt_task_scalar_from_u64(" : type == XR_LIR_I64 ? "(" : "(int64_t)(");
+}
+static void c_word(LirC *c, XrLirType type, uint32_t value) {
+    c_word_open(c, type);
     c_value(c, value);
     c_text(c, ")");
 }
-static void c_channel_from_word(LirC *c, XrLirType type, const char *word) {
-    if (type == XR_LIR_F64 || type == XR_LIR_F32) c_format(c, "xrt_channel_word_%s(%s)", type == XR_LIR_F32 ? "f32" : "f64", word);
+static void c_from_word(LirC *c, XrLirType type, const char *word) {
+    if (type == XR_LIR_F64 || type == XR_LIR_F32) c_format(c, "xrt_task_word_%s(%s)", type == XR_LIR_F32 ? "f32" : "f64", word);
     else if (type == XR_LIR_I1) c_format(c, "%s != 0", word);
     else if (type == XR_LIR_I64) c_text(c, word);
     else c_format(c, "(%s)%s", c_type(c, type), word);
@@ -2147,6 +2153,43 @@ static void c_channel_new(LirC *c, const XrLirInstructionView *v, uint32_t sourc
     c_frame_home_store(c, home->first_owner + 1);
     c_text(c, "xrl_receiver); }\n");
 }
+/* The answer of a send. TAG and VALUE are C expressions without effects, and
+ * a word VALUE still has to be read as the message type. Without a result, a
+ * message that came back ends here. */
+static void c_channel_sent(LirC *c, const XrLirInstructionView *v, XrLirType message, const char *tag,
+                           const char *value, bool word) {
+    const uint32_t variants = v->op == XR_LIR_CHANNEL_SEND ? 2 : 3;
+    if (!v->result) {
+        if (!word) c_format(c, "      if (%s != XRT_SEND_SENT) xrt_managed_drop(%s);\n", tag, value);
+        else if (v->op == XR_LIR_CHANNEL_TRY_SEND) c_format(c, "      (void)%s;\n", tag);
+        return;
+    }
+    c_text(c, "      ");
+    c_value(c, v->result);
+    c_format(c, " = (%s){0};\n      ", c_type(c, v->type));
+    c_value(c, v->result);
+    c_format(c, ".tag = (uint8_t)%s;\n", tag);
+    for (uint32_t n = 1; n < variants; ++n) {
+        c_format(c, "      if (%s == %s) ", tag, n == 1 ? "XRT_SEND_CLOSED" : "XRT_SEND_FULL");
+        c_value(c, v->result);
+        c_format(c, ".payload.variant%" PRIu32 ".f%" PRIu32 " = ", n, n - 1);
+        if (word) c_from_word(c, message, value);
+        else c_text(c, value);
+        c_text(c, ";\n");
+    }
+}
+static void c_channel_try_send(LirC *c, const XrLirInstructionView *v, XrLirType message, uint32_t source) {
+    const bool scalar = xr_lir_channel_scalar(message), moved = c_consumed_arguments_begin(c, v);
+    c_format(c, "    { %s xrl_message = ", scalar ? "int64_t" : "XrtManagedHeader *");
+    if (scalar) c_word(c, message, v->operands[1]);
+    else c_passed_argument(c, v, message, 1);
+    c_format(c, ";\n      const uint32_t xrl_tag = xrt_native_channel_%s_try_send(", scalar ? "i64" : "owner");
+    c_value(c, v->operands[0]);
+    c_format(c, ", %sxrl_message, %" PRIu32 ");\n", scalar ? "" : "&", source);
+    c_channel_sent(c, v, message, "xrl_tag", "xrl_message", scalar);
+    c_text(c, "    }\n");
+    c_consumed_arguments_end(c, moved);
+}
 static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
     uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     if (v->op == XR_LIR_CHANNEL_NEW) { c_channel_new(c, v, source); return; }
@@ -2154,30 +2197,27 @@ static void c_channel_instruction(LirC *c, const XrLirInstructionView *v) {
         bool send = v->op == XR_LIR_CHANNEL_TRY_SEND;
         XrLirType message = xr_lir_channel_element(c->request->module, c_value_type(c, v->operands[0]), send);
         if (!message) { c_error(c, XR_LIR_C_INVALID_LIR, "missing Channel payload for operation"); return; }
-        bool scalar = xr_lir_channel_scalar(message), word = scalar && message != XR_LIR_I64 && !send;
+        bool scalar = xr_lir_channel_scalar(message), word = scalar && message != XR_LIR_I64;
         const char *family = scalar ? "i64" : "owner";
-        if (!scalar && !send) c_values_ensure(c, source);
-        const bool moved = c_consumed_arguments_begin(c, v);
+        if (!scalar) c_values_ensure(c, source);
+        if (send) { c_channel_try_send(c, v, message, source); return; }
         c_text(c, "    ");
         c_value(c, v->result);
         c_format(c, " = (%s){0};\n    %s", c_type(c, v->type), word ? "{ int64_t xrl_word = 0;\n    " : "");
         c_value(c, v->result);
-        c_format(c, ".tag = (uint8_t)xrt_native_channel_%s_try_%s(", family, send ? "send" : "recv");
+        c_format(c, ".tag = (uint8_t)xrt_native_channel_%s_try_recv(", family);
         c_value(c, v->operands[0]);
         c_text(c, ", ");
-        if (!send && word) c_text(c, "&xrl_word");
-        else if (!send) { c_text(c, "&"); c_value(c, v->result); c_text(c, ".payload.variant0.f0"); }
-        else if (scalar) c_channel_word(c, message, v->operands[1]);
-        else c_passed_argument(c, v, message, 1);
+        if (word) c_text(c, "&xrl_word");
+        else { c_text(c, "&"); c_value(c, v->result); c_text(c, ".payload.variant0.f0"); }
         c_format(c, ", %" PRIu32 ");\n", source);
         if (word) {
             c_text(c, "    ");
             c_value(c, v->result);
             c_text(c, ".payload.variant0.f0 = ");
-            c_channel_from_word(c, message, "xrl_word");
+            c_from_word(c, message, "xrl_word");
             c_text(c, "; }\n");
         }
-        c_consumed_arguments_end(c, moved);
         return;
     }
     c_text(c, "    ");
@@ -2412,7 +2452,7 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
             c_result_check(c, "    ", "dependency.kind != XRT_TASK_ERROR && "
                 "(dependency.kind != XRT_TASK_VALUE || dependency.failure)", "dependency", site);
         c_format(c, "    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
-        c_task_restore_as(c, site, dispatch);
+        c_task_restore_as(c, site, "dependency", dispatch);
         if (nullable_bytes) {
             c->array_frame_block = 0;
             c_values_ensure(c, site);
@@ -2446,7 +2486,11 @@ static void c_task_invoke(LirC *c, const XrLirInstructionView *v) {
         if (produced) {
             c_text(c, "    ");
             c_value(c, normal.parameters[0]);
-            c_format(c, " = (%s)%s.value;\n", c_type(c, c_value_type(c, normal.parameters[0])), result);
+            c_text(c, " = ");
+            char word[32];
+            snprintf(word, sizeof(word), "%s.value", result);
+            c_from_word(c, c_value_type(c, normal.parameters[0]), word);
+            c_text(c, ";\n");
         }
     }
     c_edge(c, &v->edges[0], 1, site, produced);
@@ -2672,8 +2716,9 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
         }
     }
     bool indirect = v->op == XR_LIR_CALL_INDIRECT;
-    bool staged = !indirect && c_step_stages_result(c, v->callee);
-    bool managed = indirect || staged || c_direct_class_result(module, module->functions[v->callee - 1].result);
+    bool staged = indirect ? c_step_staged_call(c, &module->functions[c->function.id - 1], v) :
+        c_step_stages_result(c, v->callee);
+    bool managed = staged || c_direct_class_result(module, indirect ? v->type : module->functions[v->callee - 1].result);
     const uint32_t row = staged && value ? c_step_owning_row(c, value) : 0;
     /* An owned result lands in its real home. Any other outcome waits in
      * storage that one call site shares between its result and its error. */
@@ -2748,7 +2793,7 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     if (invoke) c_direct_error_edge(c, v, "child.result", "xrl_immediate", site);
     c_direct_step_result_receive(c, value, staged, "xrl_immediate", site);
     c_format(c, "    }\n    goto xrl_ready%" PRIu32 ";\n", c->task_pc);
-    c_task_restore_as(c, site, dispatch);
+    c_task_restore_as(c, site, "dependency", dispatch);
     if (landing || row || (payload_error && c_step_owning_row(c, error))) {
         c->array_frame_block = 0;
         c_values_ensure(c, site);
@@ -2759,6 +2804,15 @@ static void c_direct_step_result_call_instruction(LirC *c, const XrLirInstructio
     if (invoke) c_edge(c, &v->edges[0], 1, site, produced);
 }
 
+/* Reads the scalar result of a step call from its word. */
+static void c_word_result(LirC *c, const XrLirInstructionView *v, const char *word) {
+    if (v->result) {
+        c_format(c, "v%" PRIu32 " = ", v->result);
+        c_from_word(c, v->type, word);
+    } else c_format(c, "(void)%s", word);
+    c_text(c, ";");
+}
+
 /* A call of a step body, direct or through a function value, whose outcome
  * needs no error edge of its own. */
 static void c_task_call(LirC *c, const XrLirInstructionView *v) {
@@ -2767,39 +2821,35 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
     if (c->task_live) c->leave_edge = c_failure_status(c);
     bool forward = (c->seen[c->function.id - 1] & LIR_C_TASK_FORWARD) != 0;
     uint32_t site = c_located(&v->source) ? ++c->location_cursor : 0;
-    if (c_direct_step_result_call(c, v) ||
-        c_indirect_class_step(c, &c->request->module->functions[c->function.id - 1], v)) {
+    const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
+    XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
+    bool indirect = v->op == XR_LIR_CALL_INDIRECT;
+    /* A function value whose result is no scalar has either a synchronous
+     * entry or one that returns a step. */
+    const bool entries = indirect && c_callable_step_result(c, v->type, element) != LIR_C_STEP_WORD;
+    if (entries) {
+        if (c_values_owned_type(c, v->type)) c_values_ensure(c, site);
+        c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
+        c_format(c, ".entry)->s%" PRIu32 ") {\n", c_value_type(c,v->operands[0]));
+        c_callable_direct_call(c, v, site);
+        c_format(c, "        goto xrl_called%" PRIu32 ";\n    }\n", v->result);
+    }
+    if (c_direct_step_result_call(c, v) || c_indirect_placed_step(c, caller, v)) {
         c_direct_step_result_call_instruction(c, v, site);
+        if (entries) c_format(c, "xrl_called%" PRIu32 ": ;\n", v->result);
         return;
     }
-    const XrLirFunctionData *caller = &c->request->module->functions[c->function.id - 1];
     if (c->task_live && c_unit_step_site(c, caller, v)) {
         c_unit_step_call(c, v, site);
         return;
     }
-    XrLirType element = v->result ? caller->values[v->result - 1].array_element : XR_LIR_TYPE_INVALID;
     const char *owner_kind = forward ? NULL : c_step_owner_kind(c, v->type, element);
     const bool nullable_bytes = xr_lir_nullable_bytes(c->request->module, v->type);
     if (owner_kind) c_values_ensure(c, site);
-    bool indirect = v->op == XR_LIR_CALL_INDIRECT;
-    if (indirect && nullable_bytes) {
-        c_error(c, XR_LIR_C_UNSUPPORTED, "stored suspending callable with a nullable byte Array result");
-        return;
-    }
-    /* A String callback has either an owned synchronous entry
-     * or a task entry with a checked child result. */
-    bool string_indirect = indirect && v->type == XR_LIR_STRING;
     bool compact = c_compact_task(c, c->function.id);
     bool compact_child = !indirect && compact && v->callee == c->function.id;
     const char *scalar_done = indirect ? "xrl_indirect_done" : "xrl_compact_done";
-    if (string_indirect) {
-        c_text(c, "    if (((const XrlFnEntry *)"); c_value(c,v->operands[0]);
-        c_format(c, ".entry)->s%" PRIu32 ") {\n        ",
-            c_value_type(c,v->operands[0]));
-        c_callable_invocation(c, v, site, false);
-        c_format(c, ");\n        goto xrl_string_done%" PRIu32 ";\n    }\n", v->result);
-    }
-    if ((indirect && !string_indirect) || compact_child) {
+    if ((indirect && !entries) || compact_child) {
         if (c->task_live) ++c->task_pc;
         /* A stored callable reports a pending step beside its value. */
         const char *slow = indirect ? "XRL_STEP_SLOW(got, cold)" : "cold.slow";
@@ -2823,15 +2873,16 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
                     slow, site);
                 c_root_driven(c, "        ");
                 c_text(c, "      }\n");
-                if (v->result) c_format(c, "      v%" PRIu32 " = value;\n", v->result);
-                else c_text(c, "      (void)value;\n");
+                c_text(c, "      ");
+                c_word_result(c, v, "value");
+                c_text(c, "\n");
             }
             c_text(c, "    }\n");
             return;
         }
         c_format(c, indirect ? "      if (XRL_STEP_EXPECT(!%s, 1)) { " : "      if (!%s) { ", slow);
-        if (v->result) c_format(c,"v%" PRIu32 " = value; ",v->result);
-        else c_text(c, "(void)value; ");
+        c_word_result(c, v, "value");
+        c_text(c, " ");
         c_format(c, "goto %s%" PRIu32 "; }\n      XrtTaskStep child = cold.step;\n", scalar_done, c->task_pc);
     } else {
         bool driven = !c->task_live && !forward;
@@ -2844,7 +2895,7 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         } else {
             c_text(c, "XrtTaskResult xrl_driven = xrt_native_task_drive_step(");
         }
-        if (string_indirect) c_callable_invocation(c, v, site, true);
+        if (entries) c_callable_invocation(c, v, site, true);
         else {
             c_fresh_step_call(c, v->callee);
             c_step_call_arguments(c, v, false);
@@ -2866,12 +2917,11 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
                 c_format(c, "xrt_native_task_take_managed(xrl_driven, %s, %u));\n", owner_kind, site);
             } else {
                 c_text(c, "    ");
-                if (v->result) c_format(c, "v%" PRIu32 " = ", v->result);
-                else c_text(c, "(void)");
-                c_text(c, "xrl_driven.value;\n");
+                c_word_result(c, v, "xrl_driven.value");
+                c_text(c, "\n");
             }
             c_text(c, "    }\n");
-            if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
+            if (entries) c_format(c, "xrl_called%" PRIu32 ": ;\n", v->result);
             return;
         }
         c_text(c, ");\n");
@@ -2914,102 +2964,52 @@ static void c_task_call(LirC *c, const XrLirInstructionView *v) {
         }
     }
     c_format(c, "xrl_ready%" PRIu32 ": ;\n", c->task_pc);
-    if (v->result && !owner_kind) c_format(c, "    v%" PRIu32 " = dependency.value;\n", v->result);
-    if (string_indirect) c_format(c, "xrl_string_done%" PRIu32 ": ;\n", v->result);
+    if (v->result && !owner_kind) {
+        c_text(c, "    ");
+        c_word_result(c, v, "dependency.value");
+        c_text(c, "\n");
+    }
+    if (entries) c_format(c, "xrl_called%" PRIu32 ": ;\n", v->result);
     else if (indirect || compact_child) c_format(c, "%s%" PRIu32 ": ;\n", scalar_done, c->task_pc);
+}
+
+/* Every lane has retired when the call returns. */
+static void c_parallel_batch(LirC *c, const XrLirInstructionView *v) {
+    const uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    const bool fill = v->op == XR_LIR_PARALLEL_FILL;
+    const uint32_t callback = v->operands[fill ? 3 : 4];
+    c_text(c, "    ");
+    if (fill) {
+        const XrLirType element = 
+            c->request->module->functions[c->function.id - 1].values[v->operands[4] - 1].array_element;
+        c_text(c, "xrt_native_parallel_fill(&");
+        c_value(c, v->operands[4]);
+        c_format(c, ", %s, ", c_array_kind(element));
+    } else {
+        c_value(c, v->result);
+        c_text(c, " = xrt_native_parallel_range(");
+    }
+    for (uint32_t p = 0; p < (fill ? 3u : 4u); ++p) {
+        c_value(c, v->operands[p]);
+        c_text(c, ", ");
+    }
+    c_value(c, callback);
+    c_format(c, ", xrl_batch_lane_%" PRIu32 ", UINT32_C(%" PRIu32 "));\n", c_value_type(c, callback), source);
 }
 
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     c->leave_edge = xr_lir_internal_suspends(v) ? c_failure_status(c) : 0;
     if (!c_request_poll(c))
         return;
-    if (v->op == XR_LIR_PARALLEL_PLAN_LIMIT) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
+    if (v->op == XR_LIR_PARALLEL_LANES) {
         c_text(c, "    ");
         c_value(c, v->result);
-        c_text(c, " = xrt_native_parallel_workers(");
+        c_text(c, " = xrt_native_parallel_lanes(");
         c_value(c, v->operands[0]);
-        c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+        c_text(c, ");\n");
         return;
     }
-    if (xr_lir_parallel_op(v->op)) {
-        uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
-        bool reduce = v->op == XR_LIR_PARALLEL_REDUCE;
-        bool into = xr_lir_parallel_map_into(v->op);
-        bool plan_into = v->op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
-        bool plan_map = v->op == XR_LIR_PARALLEL_PLAN_MAP;
-        bool map = v->op == XR_LIR_PARALLEL_MAP || plan_map;
-        bool plan_reduce = v->op == XR_LIR_PARALLEL_PLAN_REDUCE;
-        bool plan = v->op == XR_LIR_PARALLEL_PLAN_RANGE || plan_reduce || plan_map || plan_into;
-        const char *mapper_member = NULL, *mapper_kind = NULL;
-        bool string_map = false;
-        if (map || into) {
-            XrLirArrayShape shape;
-            uint32_t array = into ? v->operands[v->operand_count - 1] : v->result;
-            if (xr_lir_array_shape_view(c->request->module,
-                (XrLirValue){c->request->module, c->function.id, array}, &shape) != XR_LIR_OK ||
-                (!xr_lir_array_holdable(shape.element) &&
-                    !(v->op == XR_LIR_PARALLEL_MAP && shape.element == XR_LIR_STRING))) {
-                c_error(c, XR_LIR_C_INVALID_LIR, "parallel map lost its exact scalar Array");
-                return;
-            }
-            string_map = shape.element == XR_LIR_STRING;
-            if (!string_map) {
-                mapper_member = c_array_member(shape.element);
-                mapper_kind = c_array_kind(shape.element);
-            }
-        }
-        /* A batch retires every lane before returning its pending status. */
-        if (map) {
-            c_values_ensure(c, source);
-            c_frame_home_store(c, c->homes->values[v->result].first_owner);
-            if (string_map) c_text(c, "xrt_native_parallel_map_string(");
-            else c_format(c, "%s(%s, ",
-                plan_map ? "xrt_native_parallel_plan_map_scalar" : "xrt_native_parallel_map_scalar", mapper_kind);
-        } else if (into) {
-            c_text(c, plan_into ?
-                "    xrt_native_parallel_plan_map_into_scalar(&" : "    xrt_native_parallel_map_into_scalar(&");
-            c_value(c, v->operands[v->operand_count - 1]);
-            c_format(c, ", %s, ", mapper_kind);
-        } else if (plan || reduce) {
-            c_text(c, "    ");
-            c_value(c, v->result);
-            if (reduce || plan_reduce)
-                c_format(c, " = xrt_native_parallel_%sreduce_%s(", plan_reduce ? "plan_" : "", c_array_member(v->type));
-            else c_text(c, " = xrt_native_parallel_plan_i64(");
-        } else c_text(c, "    xrt_native_parallel_range(");
-        if (plan) {
-            uint32_t receiver = v->operands[0];
-            c_text(c, "&(XrtNativeClassField){");
-            c_value(c, receiver);
-            c_format(c, ", &xrl_value_image, UINT32_C(%" PRIu32 "), 2}, 1, 3, ",
-                c->homes->values[receiver].type);
-        }
-        uint32_t first = plan_reduce ? 5 : reduce || plan ? 4 : 3;
-        for (uint32_t p = plan ? 1u : 0u; p < first; ++p) {
-            c_value(c, v->operands[p]);
-            c_text(c, ", ");
-        }
-        uint32_t callbacks_end = v->operand_count - (into ? 1u : 0u);
-        for (uint32_t p = first; p < callbacks_end; ++p) {
-            uint32_t callback = v->operands[p];
-            if (string_map) {
-                c_value(c, callback);
-                c_format(c, ", xrl_string_map_lane_%" PRIu32 ", ", c_value_type(c, callback));
-                continue;
-            }
-            if (mapper_member)
-                c_format(c, "(%s){.%s = ", plan ? "XrtNativePlanScalarMapper" : "XrtNativeScalarMapper", mapper_member);
-            c_text(c, "((const XrlFnEntry *)");
-            c_value(c, callback);
-            c_format(c, ".entry)->s%" PRIu32 "%s, ", c_value_type(c, callback), mapper_member ? "}" : "");
-            c_value(c, callback);
-            c_text(c, ".environment, ");
-        }
-        c_format(c, "UINT32_C(%" PRIu32 ")%s);\n", source, map ? ")" : "");
-        c_status_leave(c, "    ");
-        return;
-    }
+    if (xr_lir_parallel_batch(v->op)) { c_parallel_batch(c, v); return; }
     if (xr_lir_atomic_op(v->op)) { c_atomic_instruction(c, v); return; }
     if (v->op >= XR_LIR_CHANNEL_NEW && v->op <= XR_LIR_CHANNEL_CLOSE) { c_channel_instruction(c, v); return; }
     if (xr_lir_channel_stream(v->op)) { c_channel_stream(c, v); return; }
@@ -3145,10 +3145,8 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         c_text(c, "    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE");
         if (v->operand_count) {
-            bool wide = c->view.result == XR_LIR_U64;
-            c_text(c, wide ? ", .value=xrt_task_scalar_from_u64(" : ", .value=");
-            c_value(c, v->operands[0]);
-            if (wide) c_text(c, ")");
+            c_text(c, ", .value=");
+            c_word(c, c->view.result, v->operands[0]);
         }
         c_text(c, "}};\n"); return;
     }
@@ -3458,13 +3456,21 @@ static void c_standalone_root(LirC *c, XrLirType result) {
     }
     c_text(c, "static void xrl_invoke(void *context) {\n");
     c_root_unpin(c);
+    const bool step = c_task_step(c, c->request->entry.id);
     if (result == XR_LIR_UNIT)
         c_text(c, "    (void)context;\n    ");
+    else if (step)
+        c_text(c, "    const int64_t xrl_word = ");
     else
         c_format(c, "    %s xrl_result = ", type);
-    if (c_task_step(c, c->request->entry.id)) {
+    if (step) {
         c_text(c, "xrt_native_task_drive_step("); c_fresh_step_call(c, c->request->entry.id);
         c_text(c, "), 0).value;\n");
+        if (result != XR_LIR_UNIT) {
+            c_format(c, "    const %s xrl_result = ", type);
+            c_from_word(c, result, "xrl_word");
+            c_text(c, ";\n");
+        }
     } else {
         c_function_name(c, c->request->entry.id);
         c_text(c, "();\n");

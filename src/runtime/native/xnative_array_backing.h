@@ -24,13 +24,6 @@
  * Failure retires the initialized prefix and leaves the output empty. */
 XR_FUNC XrtManagedStatus xrt_array_backing_i64_create(
     const XrtBackingTypes *, const int64_t *, size_t count, size_t capacity, XrtManagedHeader **empty);
-/* Prepares an unpublished Array of count rows in the empty pending token. The
- * caller completes every row, then commits it into its own output or aborts
- * it. A String preparation starts with null rows that abort skips. */
-XR_FUNC XrtManagedStatus xrt_array_backing_scalar_prepare(const XrtBackingTypes *, XrtBackingArrayKind,
-    size_t count, XrtManagedPending *empty);
-XR_FUNC XrtManagedStatus xrt_array_backing_string_map_prepare(const XrtBackingTypes *, size_t count,
-    XrtManagedPending *empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_string_create(
     const XrtBackingTypes *, XrtStringBacking *const *, size_t count, size_t capacity, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_array_backing_u8_create(
@@ -86,8 +79,6 @@ XR_FUNC XrtManagedStatus xrt_array_backing_json_project(const XrtJsonArrayProjec
 /* The State boundary accepts only the exact runtime element identity. */
 XR_FUNC const XrtValuePlan *xrt_array_backing_inline_element(const XrtManagedHeader *);
 XR_FUNC bool xrt_array_backing_inline_matches(const XrtManagedHeader *, const XrtValuePlan *element);
-/* A class-owned field must exclude derived rows admitted by ordinary class Arrays. */
-XR_FUNC bool xrt_array_backing_sum_row_valid(const XrtValuePlanSpec *, const unsigned char *);
 XR_FUNC bool xrt_array_backing_inline_exact_class_rows(const XrtManagedHeader *, const XrtValuePlan *element);
 /* A synchronous row borrow. The caller keeps the Array live and may publish
  * an independent result through the ordinary owned inline destination. */

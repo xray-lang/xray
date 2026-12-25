@@ -1,7 +1,7 @@
 fn writer(tx: Sender<i64>, ready: Sender<i64>) -> i64 {
     print(1)
-    ready.send(1)
-    return match (tx.sendTimeout(41, 60000)) { SendResult.Closed => 3, _ => -1 }
+    _ = ready.send(1)
+    return match (tx.sendTimeout(41, 60000)) { TrySendResult.Closed { value } => 3, _ => -1 }
 }
 fn example() {
     const (tx, rx) = Channel<i64>(0)

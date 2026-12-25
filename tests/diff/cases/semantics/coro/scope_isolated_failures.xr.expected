@@ -1,0 +1,21 @@
+cleanup
+fails 1 2
+fails 3 4
+cleanup
+body
+seen
+fails 0 8
+4
+turn 1
+7
+inner 0
+fails 0 2
+fails 2 4
+other 1
+fails 1 4
+cleanup
+fails 0 4
+20 380 true
+cleanup
+true
+row 1

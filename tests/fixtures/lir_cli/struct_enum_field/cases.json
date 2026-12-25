@@ -30,6 +30,8 @@
     "stderr": ""
   },
   "payload_enum": {
-    "lowering_error": ":5:1: record field has no canonical physical carrier is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "payload\n1 -1\n1 73 first\n",
+    "stderr": ""
   }
 }

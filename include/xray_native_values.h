@@ -20,6 +20,7 @@
 #include "xray_native_value_image.h"
 #include "xray_native_map.h"
 #include "xray_native_array.h"
+#include "xray_native_task.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -75,47 +76,10 @@ XRAY_API bool xrt_native_class_is(const XrtManagedHeader *, const XrtValueImage 
 /* The field row of a live instance whose class has a subclass that keeps the
  * row further from the header. */
 XRAY_API unsigned char *xrt_native_class_fields(const XrtManagedHeader *);
-typedef struct XrtNativeClassField {
-    XrtManagedHeader *instance;
-    const XrtValueImage *image;
-    uint32_t type, field;
-} XrtNativeClassField;
-/* Returns 0 on completion, 1 for a closed plan, and 2 for an active plan.
- * Callback failures propagate only after the active dispatch is retired. */
-XRAY_API int64_t xrt_native_parallel_plan_i64(const XrtNativeClassField *lifecycle,
-    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers,
-    void (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t environment, uint32_t source_id);
-typedef union XrtNativePlanScalarMapper {
-    int64_t (*i64)(uintptr_t, int64_t lane_state, int64_t index);
-    uint8_t (*u8)(uintptr_t, int64_t lane_state, int64_t index);
-    uint64_t (*u64)(uintptr_t, int64_t lane_state, int64_t index);
-    double (*f64)(uintptr_t, int64_t lane_state, int64_t index);
-} XrtNativePlanScalarMapper;
-XRAY_API XrtManagedHeader *xrt_native_parallel_plan_map_scalar(XrtBackingArrayKind,
-    const XrtNativeClassField *lifecycle, uint32_t lanes_field, uint32_t empty_field,
-    int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper,
-    uintptr_t environment, uint32_t source_id);
-/* The source call has checked for a closed or active Plan. */
-XRAY_API int64_t xrt_native_parallel_plan_reduce_i64(const XrtNativeClassField *lifecycle,
-    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, int64_t initial,
-    int64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
-    int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API uint8_t xrt_native_parallel_plan_reduce_u8(const XrtNativeClassField *lifecycle,
-    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, uint8_t initial,
-    uint8_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
-    uint8_t (*combine)(uintptr_t, uint8_t, uint8_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API uint64_t xrt_native_parallel_plan_reduce_u64(const XrtNativeClassField *lifecycle,
-    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, uint64_t initial,
-    uint64_t (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
-    uint64_t (*combine)(uintptr_t, uint64_t, uint64_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API double xrt_native_parallel_plan_reduce_f64(const XrtNativeClassField *lifecycle,
-    uint32_t lanes_field, uint32_t empty_field, int64_t start, int64_t count, int64_t workers, double initial,
-    double (*body)(uintptr_t, int64_t lane_state, int64_t index), uintptr_t body_environment,
-    double (*combine)(uintptr_t, double, double), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API void xrt_native_parallel_plan_map_into_scalar(const struct XrtPlace *,
-    XrtBackingArrayKind, const XrtNativeClassField *lifecycle, uint32_t lanes_field,
-    uint32_t empty_field, int64_t start, int64_t count, int64_t workers, XrtNativePlanScalarMapper,
-    uintptr_t environment, uint32_t source_id);
+/* Runs a batch from the length of the Array at output on and adds one row per
+ * finished item. The library has reserved count rows. */
+XRAY_API void xrt_native_parallel_fill(const struct XrtPlace *output, XrtBackingArrayKind, int64_t start,
+    int64_t count, int64_t workers, XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
 /* The class with this type ID, bound for the current execution. */
 XRAY_API XrtBoundClass xrt_native_bound_class(const XrtValueImage *, uint32_t type, uint32_t source_id);
 /* Records what main received. A program that calls host functions

@@ -1,0 +1,86 @@
+// `ref map[key]` lends the value that the Map has for the key. The key is found
+// once, and the value is back in the Map when the call returns or throws.
+enum Bad { No }
+
+struct Point {
+    x: i64
+    name: string
+}
+struct Box {
+    counts: Map<string, i64>
+    object: JSON.Object
+}
+class Holder {
+    counts: Map<string, i64>
+    object: JSON.Object
+    init() {
+        this.counts = {"k1": 1, "k2": 2}
+        this.object = {"k1": 1, "k2": "two"}
+    }
+}
+
+fn key(i: i64) -> string {
+    print("key", i)
+    return "k${i}"
+}
+fn increase(value: ref i64) -> () { value += 1 }
+fn append(value: ref string) -> () { value = value + "!" }
+fn flip(value: ref bool) -> () { value = !value }
+fn half(value: ref f64) -> () { value = value / 2.0 }
+fn step(value: ref Point) -> () {
+    value.x += 1
+    value.name = value.name + "?"
+}
+fn put(value: ref JSON.Value, bad: bool) throws(Bad) -> () {
+    value = JSON.value("w" + "1")
+    if (bad) { throw Bad.No }
+}
+fn increaseThrough(counts: ref Map<string, i64>) -> () { increase(ref counts[key(1)]) }
+
+fn everyKind() -> () {
+    var counts: Map<string, i64> = {"k1": 1, "k2": 2}
+    const before = counts
+    for (i in 1..3) { increase(ref counts[key(i)]) }
+    increaseThrough(ref counts)
+    print(counts["k1"], counts["k2"], before["k1"], before["k2"])
+    var texts: Map<string, string> = {"k1": "x"}
+    const words = texts
+    append(ref texts[key(1)])
+    var flags: Map<string, bool> = {"k1": true}
+    flip(ref flags[key(1)])
+    var numbers: Map<string, f64> = {"k1": 3.0}
+    half(ref numbers[key(1)])
+    print(texts["k1"], words["k1"], flags["k1"], numbers["k1"])
+    var points: Map<string, Point> = {"k1": Point{x: 1, name: "q"}}
+    const old = points
+    step(ref points[key(1)])
+    increase(ref points["k1"].x)
+    print(points["k1"].x, points["k1"].name, old["k1"].x, old["k1"].name)
+}
+
+fn whenItThrows() -> () {
+    var object: JSON.Object = {"k1": 1, "k2": "two"}
+    const old = object
+    try { put(ref object[key(1)], true) } catch (e: Bad) { print("caught") }
+    try! put(ref object["k2"], false)
+    print(try! JSON.stringify(object), try! JSON.stringify(old))
+    var box = Box{counts: {"a": 1}, object: {"a": null}}
+    increase(ref box.counts["a"])
+    try! put(ref box.object["a"], false)
+    print(box.counts["a"], try! JSON.stringify(box.object))
+    const holder = Holder()
+    increase(ref holder.counts["k1"])
+    try { put(ref holder.object[key(2)], true) } catch (e: Bad) { print("caught") }
+    print(holder.counts["k1"], holder.counts["k2"], try! JSON.stringify(holder.object))
+}
+
+var moduleObject: JSON.Object = {"a": 1}
+var moduleCounts: Map<string, i64> = {"a": 1}
+var moduleTexts: Map<string, string> = {"a": "g"}
+
+everyKind()
+whenItThrows()
+try! put(ref moduleObject["a"], false)
+increase(ref moduleCounts["a"])
+append(ref moduleTexts["a"])
+print(try! JSON.stringify(moduleObject), moduleCounts["a"], moduleTexts["a"])

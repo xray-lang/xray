@@ -484,7 +484,7 @@ static void struct_formal_over_waits(void) {
         "for (k in 0..8) {\n"
         "    const (tx,rx)=Channel<i64>(1)\n"
         "    const work=go worker(rx,k)\n"
-        "    for (i in 0..12) { tx.send(i) }\n"
+        "    for (i in 0..12) { _ = tx.send(i) }\n"
         "    assert(await work==((66+12*k)*1000+5+20*(k+5))*10+5)\n"
         "}\n",false));
     XrRbcExecution *execution=NULL;

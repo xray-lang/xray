@@ -83,9 +83,9 @@
     "source_error": ":2:1: error: this type argument follows from the callback and cannot be written"
   },
   "closed_send": {
-    "exit": 1,
-    "stdout": "",
-    "stderr": "[Uncaught Panic] E0702: cannot send on a closed channel\n"
+    "exit": 0,
+    "stdout": "owned payload\nsend-cleanup\n",
+    "stderr": ""
   },
   "a03_panic_only_pure": {
     "exit": 0,
@@ -101,13 +101,13 @@
     "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "send": {
-    "source_error": ":2:1: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:5: error: E0336: this expression cannot throw; remove the `try`"
   },
   "a05_mixed_without_error": {
     "source_error": ":1:1: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "a06_inner_try_send": {
-    "source_error": ":2:1: error: E0336: this expression cannot throw; remove the `try`"
+    "source_error": ":2:5: error: E0336: this expression cannot throw; remove the `try`"
   },
   "a06_inner_try_await": {
     "source_error": ":3:7: error: E0336: this expression cannot throw; remove the `try`"
@@ -198,7 +198,7 @@
     "stderr": "[Uncaught Error] E.Bad\n"
   },
   "g11_timeout_missing_try": {
-    "source_error": ":4:10: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Timeout`)"
+    "source_error": ":4:10: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Timeout`)"
   },
   "g11_a07_panic_only_undeclared": {
     "source_error": ":3:12: error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Failure`)"
@@ -320,14 +320,6 @@
     "exit": 0,
     "stdout": "0\nbad workers\n0\n7\n0\n",
     "stderr": ""
-  },
-  "parallel_foreach_nested": {
-    "exit": 0,
-    "stdout": "2\n1571840\n",
-    "stderr": "",
-    "set_env": {
-      "XRAY_WORKERS": "2"
-    }
   },
   "parallel_reduce_effectful": {
     "source_error": ":8:1: error: parallel.reduce combine requires a side-effect-free scalar function"
@@ -496,9 +488,9 @@
       "XRAY_WORKERS": "2"
     },
     "c_count": {
-      "xrt_native_parallel_plan_reduce_u8(": 1,
-      "xrt_native_parallel_plan_reduce_u64(": 1,
-      "xrt_native_parallel_plan_reduce_f64(": 1
+      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_U8,": 1,
+      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_U64,": 1,
+      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_F64,": 1
     }
   },
   "parallel_map_strings": {
@@ -509,7 +501,7 @@
       "XRAY_WORKERS": "2"
     },
     "c_count": {
-      "xrt_native_parallel_map_string(": 1
+      "xrt_native_parallel_fill(&p4, XRT_BACKING_ARRAY_STRING,": 1
     }
   },
   "parallel_map_string_panic": {

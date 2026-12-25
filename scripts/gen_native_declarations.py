@@ -335,7 +335,7 @@ def parse_source(source):
 
 def optional_defaults(parameters):
     """A parameter with a default value may be left out."""
-    return re.sub(r'(\w+): (\w+) = (?:"[^"]*"|-?\w+)(?=[,)])', r'\1?: \2', parameters)
+    return re.sub(r'(\w+): (\w+\??) = (?:"[^"]*"|-?\w+)(?=[,)])', r'\1?: \2', parameters)
 
 
 def library_members(source, native):
@@ -368,8 +368,8 @@ def library_members(source, native):
         member.column, member.function = match.start(1) + 1, match[1]
         if brief:
             whole = next((other for other in found if other.name == brief), None)
-            if not whole or whole.brief or brief_signature(whole) != (member.parameters, member.result, member.receiver):
-                raise ValueError(f'{match[1]} is not {brief} with a shorter callback')
+            if not whole or whole.brief or not brief_form(whole, member):
+                raise ValueError(f'{match[1]} is not {brief} with a shorter callback or none')
             whole.brief, brief = match[1], None
             continue
         found.append(member)
@@ -378,12 +378,18 @@ def library_members(source, native):
     return found
 
 
-def brief_signature(member):
-    """What a member says when its callback, the first parameter, leaves out its last parameter."""
-    name, term, *rest = member.parameters[0] if member.parameters else ('', ('name', '', ()))
-    if term[0] != 'function' or len(term[1]) < 2:
-        raise ValueError(f'{member.name} takes no callback with a last parameter to leave out')
-    return [(name, ('function', term[1][:-1], term[2]), *rest)] + member.parameters[1:], member.result, member.receiver
+def brief_form(whole, brief):
+    """Whether one function does what the other does without the callback, its first parameter, or for a callback that
+    leaves out its own last parameter. A callback that may be left out is optional from here on."""
+    name, term, *rest = whole.parameters[0] if whole.parameters else ('', ('name', '', ()))
+    if term[0] != 'function' or (whole.result, whole.receiver) != (brief.result, brief.receiver):
+        return False
+    if brief.parameters == whole.parameters[1:]:
+        whole.parameters[0] = (name, term, True, False)
+        whole.signature = whole.signature.replace(f'({name}: ', f'({name}?: ', 1)
+        return True
+    return len(term[1]) > 1 and brief.parameters == \
+        [(name, ('function', term[1][:-1], term[2]), *rest)] + whole.parameters[1:]
 
 
 def read_types(root, path):
@@ -466,7 +472,8 @@ def channel_result_rows(root):
             ('CryptoError', 'CRYPTO_ERROR', [('InvalidLength','NONE')], 0, 0),
             ('StringPatternError', 'STRING_PATTERN_ERROR', [('EmptyPattern','NONE')], 0, 0),
             ('Recv', 'RECV', [('Value','TYPE_PARAM_0'),('Empty','NONE'),('Timeout','NONE'),('Closed','NONE')], 7, 1),
-            ('SendResult', 'SEND_RESULT', [('Sent','NONE'),('Full','NONE'),('Timeout','NONE'),('Closed','NONE')], 8, 0),
+            ('SendResult', 'SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0')], 8, 1),
+            ('TrySendResult', 'TRY_SEND_RESULT', [('Sent','NONE'),('Closed','TYPE_PARAM_0'),('Full','TYPE_PARAM_0')], 32, 1),
             ('Cancelled', 'CANCELLED', [('Cancelled','NONE')], 18, 0),
             ('Timeout', 'TASK_TIMEOUT', [('Timeout','NONE')], 0, 0),
             ('TaskResult', 'TASK_RESULT', [('Success','TYPE_PARAM_0'),('Error','ERROR'),('Cancelled','NONE')], 19, 2),
@@ -534,6 +541,30 @@ def test_failure_declaration(root):
     return failure, line, ('TestFailure', None, [('Failed', 'TEST_FAILURE')], 0, 0)
 
 
+TASK_FAILURES_SOURCE = 'stdlib/prelude/task_failures.xr'
+
+
+def task_failures_declaration(root):
+    """What an isolated scope throws, and the entries that it lists."""
+    source = (root / TASK_FAILURES_SOURCE).read_text(encoding='utf-8')
+    lines = source.splitlines()
+    entry = next((n for n, line in enumerate(lines, 1) if line == 'export struct TaskFailure<E: Error> {'), 0)
+    line = next((n for n, line in enumerate(lines, 1)
+                 if line == 'export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }'), 0)
+    if not entry or lines[entry:entry + 4] != ['    name: string', '    position: i64', '    error: E', '}'] or not line:
+        raise ValueError('TaskFailures must list the name, position and error of every member that failed')
+    return source, entry, line
+
+
+def embedded(source):
+    """The declarations without the lines that only comment on them.
+
+    The prelude is one C literal, and a compiler need not take more than 4095
+    characters in one.
+    """
+    return ''.join(line for line in source.splitlines(keepends=True) if not line.lstrip().startswith('//'))
+
+
 def render_prelude_source(root):
     """Project complete governed enum definitions through ordinary Source checking."""
     prelude,rows=channel_result_rows(root);digest=hashlib.sha256(prelude.encode('utf-8')).digest()
@@ -544,15 +575,17 @@ def render_prelude_source(root):
         suffix='<T, E: Error>' if arity==2 else '<T>' if arity else ''
         text+='export enum '+name+suffix+' { '+', '.join(values)+' }\n'
     failure, _, row = test_failure_declaration(root)
-    text += '// test_failure.xr sha256 ' + hashlib.sha256(failure.encode('utf-8')).hexdigest() + '\n' + failure
+    text += '// test_failure.xr sha256 ' + hashlib.sha256(failure.encode('utf-8')).hexdigest() + '\n' + embedded(failure)
     rows.append(row)
     range_source=(root/'stdlib/prelude/range.xr').read_text(encoding='utf-8').replace('\r\n','\n')
     range_digest=hashlib.sha256(range_source.encode('utf-8')).digest()
-    text+='// range.xr sha256 '+range_digest.hex()+'\n'+range_source
+    text+='// range.xr sha256 '+range_digest.hex()+'\n'+embedded(range_source)
     stringable_source=(root/'stdlib/prelude/stringable.xr').read_text(encoding='utf-8').replace('\r\n','\n')
-    text+='// stringable.xr sha256 '+hashlib.sha256(stringable_source.encode('utf-8')).hexdigest()+'\n'+stringable_source
+    text+='// stringable.xr sha256 '+hashlib.sha256(stringable_source.encode('utf-8')).hexdigest()+'\n'+embedded(stringable_source)
     key_source = (root / 'stdlib/prelude/context_key.xr').read_text(encoding='utf-8')
-    text += '// context_key.xr sha256 ' + hashlib.sha256(key_source.encode('utf-8')).hexdigest() + '\n' + key_source
+    text += '// context_key.xr sha256 ' + hashlib.sha256(key_source.encode('utf-8')).hexdigest() + '\n' + embedded(key_source)
+    failures, _, _ = task_failures_declaration(root)
+    text += '// task_failures.xr sha256 ' + hashlib.sha256(failures.encode('utf-8')).hexdigest() + '\n' + embedded(failures)
     lines=['/* Generated by gen_native_declarations.py; do not edit. */']
     json_logical = 'json/types.xr'
     json_types = (root / 'stdlib' / json_logical).read_text(encoding='utf-8')

@@ -2,7 +2,7 @@ fn choose() {
     const (numbers, input) = Channel<i64>(1)
     const (texts, words) = Channel<string>(1)
     const n = 23
-    texts.send("message ${n}")
+    _ = texts.send("message ${n}")
     select {
         a from input => { print(a) }
         b from input => { print(b) }
@@ -14,7 +14,7 @@ fn choose() {
         h from input => { print(h) }
         message from words => { print(message) }
     }
-    numbers.send(41)
+    _ = numbers.send(41)
     select {
         message from words => { print(message) }
         number from input => { print(number) }

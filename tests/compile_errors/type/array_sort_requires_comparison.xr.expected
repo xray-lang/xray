@@ -1,0 +1,2 @@
+--> 4:12
+`sort` without a comparison function needs string, number, bool or rune elements

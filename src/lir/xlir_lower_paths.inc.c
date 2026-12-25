@@ -26,14 +26,15 @@ typedef struct LowerPath {
     const XrXirInstruction *steps[LOWER_PATH_LIMIT];
 } LowerPath;
 
-/* What one step took apart: the fields of a record, or an Array in a Cell.
- * An Array that a reference names stays there, and CELL is that reference. */
+/* What one step took apart: the fields of a record, or an Array or a Map in a Cell.
+ * A container that a reference LENT stays there, and CELL is that reference. The
+ * step owns a KEYED index. */
 typedef struct LowerPathNode {
     XrLirType type;
     XrLirValue *fields;
     uint32_t count;
     XrLirValue cell, index;
-    bool lent;
+    bool lent, keyed;
 } LowerPathNode;
 
 /* A binding that is apart now, down to the part at the end of its path. */
@@ -67,11 +68,19 @@ static bool lower_path_lent(const Lower *c, const XrXirFunction *f, const XrXirI
     return xr_lir_inline_ref_payload(c->module, lent) && xr_lir_field_host(c->module, lent) && lower_path_field(c, f, step);
 }
 
+/* What the Map CONTAINER holds for a key, if this back end can replace it. */
+static XrLirType lower_path_map_value(const Lower *c, XrXirType container) {
+    XrLirType map = lower_type(c, container), value = xr_lir_map_value_type(c->module, map);
+    return value && value == lower_type(c, xr_xir_map_element(c->source->types, container)) ? value : XR_LIR_TYPE_INVALID;
+}
+
 /* Whether this back end takes the container of STEP apart there. */
 static bool lower_path_step(const Lower *c, const XrXirFunction *f, const XrXirInstruction *step) {
     if (step->op == XR_XIR_FIELD_PLACE) return lower_path_field(c, f, step);
     XrXirType container = xr_xir_place_type(c->source->types, f, step->args[0]);
-    if (step->op == XR_XIR_INDEX_PLACE) return lower_array_element(c, container) != XR_LIR_TYPE_INVALID;
+    if (step->op == XR_XIR_INDEX_PLACE)
+        return (xr_xir_type_is_map(c->source->types, container) ? lower_path_map_value(c, container) :
+            lower_array_element(c, container)) != XR_LIR_TYPE_INVALID;
     XrLirTypeView shape;
     return step->op == XR_XIR_UNWRAP_PLACE && xr_lir_type_view(c->module, lower_type(c, container), &shape) == XR_LIR_OK &&
         shape.kind == XR_LIR_TYPE_NULLABLE && shape.element == lower_type(c, step->type);
@@ -155,14 +164,20 @@ static bool lower_receive_part(Lower *c, const XrXirFunction *f, const XrXirInst
         (op->op == XR_XIR_PLACE_BORROW && !lower_receive_cell(c, owner)))) return false;
     for (uint32_t n = 0; n < path.depth; ++n) {
         if (path.steps[n]->op != XR_XIR_INDEX_PLACE) continue;
-        XrLirType element = lower_array_element(c, xr_xir_place_type(c->source->types, f, path.steps[n]->args[0]));
+        XrXirType container = xr_xir_place_type(c->source->types, f, path.steps[n]->args[0]);
+        if (xr_xir_type_is_map(c->source->types, container)) {
+            if (!lower_receive_cell(c, container) || !lower_cell_type(c, container)) return false;
+            c->maps = true;
+            continue;
+        }
+        XrLirType element = lower_array_element(c, container);
         bool row = xr_lir_inline_array_ordinal(c->module, element);
         if (row && !xr_lir_inline_array_mutation_element(c->module, element, XR_LIR_ARRAY_OP_SET)) return false;
         if (row) c->module->types[element - XR_LIR_TYPE_COUNT].needs_inline_vacate |=
             xr_lir_array_vacated_element(c->module, element);
         else c->module->needs_string_vacate |= element == XR_LIR_STRING;
     }
-    if (lower_local_map_type(c, contents) && !lower_receive_cell(c, contents)) return false;
+    if (lower_ref_map_type(c, contents) && !lower_receive_cell(c, contents)) return false;
     return op->op != XR_XIR_PLACE_BORROW || (lower_receive_cell(c, contents) && lower_cell_type(c, contents));
 }
 
@@ -229,6 +244,34 @@ static bool lower_path_array(Lower *c, XrLirBlock block, XrLirType element, XrLi
     return lower_build(c, status) && (output ? lower_path_value(c, block, call, output) : lower_path_effect(c, block, call));
 }
 
+/* Reads what the Map RECEIVER holds for KEY, or puts PART there. A key that is
+ * missing ends the program, as an index does. */
+static bool lower_path_map(LowerFunction *f, XrLirBlock block, const XrXirInstruction *step, XrLirMapOperation operation,
+    XrLirValue receiver, XrLirValue key, XrLirValue *part) {
+    Lower *c = f->owner;
+    const bool set = operation == XR_LIR_MAP_OP_SET;
+    XrLirValue arguments[3] = {receiver, key, set ? *part : (XrLirValue){0}};
+    XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, step->type), .operands=arguments,
+        .operand_count=set ? 3u : 2u};
+    return lower_build(c, xr_lir_map_operation(c->module, operation, lower_value_type(f, receiver), &call.intrinsic)) &&
+        (set ? lower_path_effect(c, block, call) : lower_path_value(c, block, call, part));
+}
+/* The Cell that keeps the key of STEP through a call with several ways out. */
+static XrLirValue lower_key_cell(const LowerFunction *f, const XrXirInstruction *step) {
+    for (uint32_t n = 0; n < f->key_count; ++n) if (f->keys[n].step == step) return f->keys[n].cell;
+    return (XrLirValue){0};
+}
+/* The key of STEP in BLOCK. It is OWNED there if the literal or the Cell made it. */
+static bool lower_path_key(LowerFunction *f, XrLirBlock block, const XrXirInstruction *step, XrLirValue *key, bool *owned) {
+    XrLirValue cell = lower_key_cell(f, step);
+    *owned = true;
+    if (cell.id) return lower_path_value(f->owner, block, (XrLirInstruction){.op=XR_LIR_CELL_TAKE, .type=XR_LIR_STRING,
+        .operands=&cell, .operand_count=1}, key);
+    if (lower_literal(f, step->args[1])) return lower_literal_value(f, block, step->args[1], key);
+    *owned = false;
+    return lower_value(f, step->args[1], key);
+}
+
 static bool lower_path_empty(LowerFunction *f, XrLirBlock block, const XrXirInstruction *step, XrLirValue *output) {
     Lower *c = f->owner;
     return lower_empty_value(c, block, lower_type(c, step->type), lower_array_element(c, step->type), output);
@@ -243,7 +286,7 @@ static bool lower_path_unwrap(LowerFunction *f, XrLirBlock block, const XrXirIns
 
 /* Takes OWNER apart at STEP. PART receives what the step leads to, unless it
  * is NULL. The rest waits in NODE. OWNER is only a snapshot, or nothing, when
- * the node has a lent Array. */
+ * the node has a lent container. */
 static bool lower_path_enter(LowerFunction *f, XrLirBlock block, const XrXirInstruction *step, XrLirValue owner,
     LowerPathNode *node, XrLirValue *part) {
     Lower *c = f->owner;
@@ -251,6 +294,13 @@ static bool lower_path_enter(LowerFunction *f, XrLirBlock block, const XrXirInst
     node->type = lower_type(c, container);
     if (step->op == XR_XIR_UNWRAP_PLACE)
         return (!part || lower_path_unwrap(f, block, step, owner, part)) && lower_path_drop(f, block, &owner);
+    /* The Map keeps its own copy of the part until the part returns. */
+    if (step->op == XR_XIR_INDEX_PLACE && xr_xir_type_is_map(c->source->types, container))
+        return lower_path_key(f, block, step, &node->index, &node->keyed) &&
+            (!part || lower_path_map(f, block, step, XR_LIR_MAP_OP_INDEX, owner, node->index, part)) &&
+            (node->lent || lower_path_value(c, block, (XrLirInstruction){.op=XR_LIR_CELL_NEW,
+                .type=lower_cell_type(c, container), .operands=&owner, .operand_count=1}, &node->cell)) &&
+            (!owner.id || lower_block_drop(f, block, &owner));
     if (step->op == XR_XIR_INDEX_PLACE) {
         XrLirType element = lower_array_element(c, container);
         if (!lower_value(f, step->args[1], &node->index)) return false;
@@ -278,15 +328,20 @@ static bool lower_path_enter(LowerFunction *f, XrLirBlock block, const XrXirInst
 }
 
 /* Puts PART back where STEP leads and OWNER together again. Without a part an
- * element stays empty and an optional is null. A lent Array never left its place and has no OWNER. */
+ * element stays empty and an optional is null. A lent container never left its place and has no OWNER. */
 static bool lower_path_leave(LowerFunction *f, XrLirBlock block, const XrXirInstruction *step, LowerPathNode *node,
     XrLirValue part, XrLirValue *owner) {
     Lower *c = f->owner;
+    *owner = (XrLirValue){0};
+    if (step->op == XR_XIR_INDEX_PLACE && xr_lir_map_value_type(c->module, node->type))
+        return (!part.id || lower_path_map(f, block, step, XR_LIR_MAP_OP_SET, node->cell, node->index, &part)) &&
+            (!node->keyed || lower_block_drop(f, block, &node->index)) &&
+            (node->lent || lower_path_value(c, block, (XrLirInstruction){.op=XR_LIR_CELL_TAKE, .type=node->type,
+                .operands=&node->cell, .operand_count=1}, owner));
     if (step->op == XR_XIR_INDEX_PLACE) {
         XrLirType element = lower_array_element(c, xr_xir_place_type(c->source->types, f->source, step->args[0]));
         XrLirValue arguments[3] = {node->cell, node->index, part};
         XrLirInstruction take = {.op=XR_LIR_CELL_TAKE, .type=XR_LIR_ARRAY, .operands=&node->cell, .operand_count=1};
-        *owner = (XrLirValue){0};
         return (!part.id || lower_path_array(c, block, element, XR_LIR_ARRAY_OP_SET, lower_value_type(f, node->cell),
             arguments, NULL)) && (node->lent || lower_path_value(c, block, take, owner));
     }
@@ -305,7 +360,7 @@ static bool lower_path_reference_write(LowerFunction *f, XrLirBlock block, XrLir
     XrLirType type = lower_value_type(f, reference);
     XrLirValue operands[2] = {reference, value};
     return lower_path_effect(f->owner, block, (XrLirInstruction){.op=type == XR_LIR_STATE_REF ? XR_LIR_STATE_WRITE :
-        XR_LIR_CELL_WRITE, .operands=operands, .operand_count=2});
+        type == XR_LIR_MAP_STRING_I64_REF ? XR_LIR_MAP_REF_WRITE : XR_LIR_CELL_WRITE, .operands=operands, .operand_count=2});
 }
 static bool lower_path_object(LowerFunction *f, XrLirBlock block, const LowerPath *path, XrLirOp op,
     const LowerPathRoot *place, XrLirValue *value) {
@@ -336,7 +391,8 @@ static bool lower_path_root_read(LowerFunction *f, XrLirBlock block, const Lower
     XrLirType type = lower_value_type(f, place->reference);
     XrXirType contents = xr_xir_place_type(c->source->types, f->source, path->root);
     return lower_path_value(c, block, (XrLirInstruction){.op=type == XR_LIR_STATE_REF ? XR_LIR_STATE_READ :
-        type == XR_LIR_ARRAY_REF ? XR_LIR_ARRAY_REF_READ : XR_LIR_CELL_READ, .type=lower_type(c, contents),
+        type == XR_LIR_ARRAY_REF ? XR_LIR_ARRAY_REF_READ : type == XR_LIR_MAP_STRING_I64_REF ? XR_LIR_MAP_REF_READ :
+        XR_LIR_CELL_READ, .type=lower_type(c, contents),
         .operands=&place->reference, .operand_count=1}, owner);
 }
 static bool lower_path_root_take(LowerFunction *f, XrLirBlock block, const LowerPath *path, LowerPathRoot *place,
@@ -352,16 +408,22 @@ static bool lower_path_root_take(LowerFunction *f, XrLirBlock block, const Lower
     return lower_empty_value(c, block, lower_type(c, contents), lower_array_element(c, contents), &empty) &&
         lower_path_reference_write(f, block, place->reference, empty) && lower_block_drop(f, block, &empty);
 }
-/* The Array behind a reference is edited where it is. SNAPSHOT receives it for
- * a step that reads an element, unless it is NULL. */
+/* The container behind a reference is edited where it is. SNAPSHOT receives it
+ * for a step that reads an element, unless it is NULL. */
 static bool lower_path_root_lend(LowerFunction *f, XrLirBlock block, LowerWay *way, LowerPathNode *node,
     XrLirValue *snapshot) {
     if (snapshot && !lower_path_root_read(f, block, &way->path, &way->place, snapshot)) return false;
     node->lent = true;
     if (!lower_value(f, way->path.root, &node->cell)) return false;
     XrLirValue state = node->cell;
-    return lower_value_type(f, state) != XR_LIR_STATE_REF || lower_path_value(f->owner, block, (XrLirInstruction){
-        .op=XR_LIR_ARRAY_BORROW, .type=XR_LIR_ARRAY_REF, .operands=&state, .operand_count=1}, &node->cell);
+    if (lower_value_type(f, state) != XR_LIR_STATE_REF) return true;
+    XrXirType container = xr_xir_place_type(f->owner->source->types, f->source, way->path.root);
+    XrLirType map = lower_type(f->owner, container);
+    XrLirInstruction borrow = {.op=XR_LIR_ARRAY_BORROW, .type=XR_LIR_ARRAY_REF, .operands=&state, .operand_count=1};
+    if (map == XR_LIR_MAP_STRING_I64) borrow.op = XR_LIR_MAP_BORROW, borrow.type = XR_LIR_MAP_STRING_I64_REF;
+    else if (xr_lir_map_value_type(f->owner->module, map))
+        borrow.op = XR_LIR_VALUE_REF_STATE, borrow.type = lower_cell_type(f->owner, container);
+    return lower_path_value(f->owner, block, borrow, &node->cell);
 }
 static bool lower_path_root_put(LowerFunction *f, XrLirBlock block, const LowerPath *path, LowerPathRoot *place,
     XrLirValue owner) {
@@ -440,8 +502,14 @@ static bool lower_path_peek(LowerFunction *f, uint32_t b, const LowerPath *path,
     for (uint32_t n = path->depth; n;) {
         const XrXirInstruction *step = path->steps[--n];
         XrLirValue part = {0}, arguments[2] = {owner};
-        if (step->op == XR_XIR_INDEX_PLACE) {
-            XrLirType element = lower_array_element(c, xr_xir_place_type(c->source->types, f->source, step->args[0]));
+        XrXirType container = xr_xir_place_type(c->source->types, f->source, step->args[0]);
+        if (step->op == XR_XIR_INDEX_PLACE && xr_xir_type_is_map(c->source->types, container)) {
+            bool owned;
+            if (!lower_path_key(f, f->blocks[b], step, &arguments[1], &owned) ||
+                !lower_path_map(f, f->blocks[b], step, XR_LIR_MAP_OP_INDEX, owner, arguments[1], &part) ||
+                (owned && !lower_block_drop(f, f->blocks[b], &arguments[1]))) return false;
+        } else if (step->op == XR_XIR_INDEX_PLACE) {
+            XrLirType element = lower_array_element(c, container);
             if (!lower_value(f, step->args[1], &arguments[1]) || !lower_path_array(c, f->blocks[b], element,
                 XR_LIR_ARRAY_OP_GET, XR_LIR_ARRAY, arguments, &part)) return false;
         } else if (step->op == XR_XIR_UNWRAP_PLACE) {
@@ -495,18 +563,46 @@ static void lower_parts_forward(LowerFunction *f, const LowerGuardOwners *owners
         LowerPathNode *node = &f->way->nodes[n];
         if (node->fields) lower_guard_forward(owners, node->fields, node->count);
         lower_guard_forward(owners, &node->cell, 1);
+        lower_guard_forward(owners, &node->index, 1);
     }
     if (f->way) lower_guard_forward(owners, &f->way->place.object, 1);
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) lower_guard_forward(owners, &f->hosts[cell].object, 1);
 }
 
+/* The keys on PATH stay in Cells of the frame, one for each. */
+static bool lower_keys_lend(LowerFunction *f, uint32_t b, const LowerPath *path) {
+    Lower *c = f->owner;
+    for (uint32_t n = 0; n < path->depth; ++n) {
+        const XrXirInstruction *step = path->steps[n];
+        XrLirValue key = {0};
+        if (step->op != XR_XIR_INDEX_PLACE || lower_literal(f, step->args[1]) ||
+            !lower_managed_type(c, lower_type(c, xr_xir_operand_type(f->source, step->args[1])))) continue;
+        if (!lower_value(f, step->args[1], &key)) return false;
+        if (lower_unowned_value(f, key)) continue;
+        if (f->key_count == f->key_capacity) {
+            uint32_t capacity = f->key_capacity ? f->key_capacity * 2 : 4;
+            LowerKey *keys = lower_alloc(c, capacity, sizeof(*keys));
+            if (!keys) return false;
+            if (f->key_count) memcpy(keys, f->keys, f->key_count * sizeof(*keys));
+            xr_free(f->keys);
+            f->keys = keys;
+            f->key_capacity = capacity;
+        }
+        LowerKey *kept = &f->keys[f->key_count++];
+        kept->step = step;
+        if (!lower_path_value(c, f->blocks[b], (XrLirInstruction){.op=XR_LIR_CELL_NEW, .type=XR_LIR_STRING_CELL,
+            .operands=&key, .operand_count=1}, &kept->cell)) return false;
+    }
+    return true;
+}
 /* A call with several ways out writes the part back on each of them, so the
- * object that has the part stays in a Cell of the frame. */
+ * object that has the part and every key on the way stay in Cells of the frame. */
 static bool lower_host_lend(LowerFunction *f, uint32_t b, const XrXirInstruction *op, const LowerPath *path,
     LowerPathRoot *place) {
     Lower *c = f->owner;
-    if (!place->object.id || lower_unowned_value(f, place->object) ||
-        !(op->op == XR_XIR_INVOKE || op->op == XR_XIR_INVOKE_INDIRECT || lower_unwinds(c, f->source, op))) return true;
+    if (op->op != XR_XIR_INVOKE && op->op != XR_XIR_INVOKE_INDIRECT && !lower_unwinds(c, f->source, op)) return true;
+    if (!lower_keys_lend(f, b, path)) return false;
+    if (!place->object.id || lower_unowned_value(f, place->object)) return true;
     XrLirValue cell = {0};
     XrLirInstruction make = {.op=XR_LIR_CELL_NEW, .type=lower_cell_type(c, lower_path_class(c, f->source, path->field)),
         .operands=&place->object, .operand_count=1};
@@ -579,6 +675,17 @@ static bool lower_parts_close(LowerFunction *f, uint32_t b, const XrXirInstructi
         lower_way_end(f);
         if (!good || !lower_path_root_end(f, f->blocks[b], &place) || !lower_path_drop(f, f->blocks[b], state)) return false;
         *state = (XrLirValue){0};
+    }
+    f->key_count = 0;
+    return true;
+}
+/* Ends the keys of PATH in BLOCK, where its part does not return. */
+static bool lower_keys_drop(LowerFunction *f, XrLirBlock block, const LowerPath *path) {
+    for (uint32_t n = 0; n < path->depth; ++n) {
+        XrLirValue key = {0};
+        bool owned;
+        if (lower_key_cell(f, path->steps[n]).id &&
+            !(lower_path_key(f, block, path->steps[n], &key, &owned) && lower_block_drop(f, block, &key))) return false;
     }
     return true;
 }

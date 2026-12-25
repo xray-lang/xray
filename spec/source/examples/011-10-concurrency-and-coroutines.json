@@ -51,23 +51,41 @@
   },
   "channel-param-type": {
     "fence": "xray @id=channel-param-type",
-    "code": "fn producer(tx: Sender<i64>) {\n    tx.send(42)\n}"
+    "code": "fn producer(tx: Sender<i64>) {\n    _ = tx.send(42)\n}"
+  },
+  "channel-send-closed": {
+    "fence": "xray @id=channel-send-closed @run",
+    "code": "fn deliver(tx: Sender<string>, text: string) -> string {\n    return match (tx.send(text)) {\n        SendResult.Sent => \"sent\",\n        SendResult.Closed { value } => \"kept \" + value,\n    }\n}\n\nconst (tx, rx) = Channel<string>(1)\nprint(deliver(tx, \"first\"))\nrx.close()\nprint(deliver(tx, \"second\"))\n_ = tx.send(\"third\")        // 明确丢弃：不关心是否送达",
+    "output": "sent\nkept second\n",
+    "trivia": {
+      "en": {
+        "92": "        // dropped on purpose: delivery does not matter"
+      }
+    }
   },
   "coro-select": {
     "fence": "xray @id=coro-select @fragment",
-    "code": "const (tx1, rx1) = Channel<i64>(2)\nconst (tx2, rx2) = Channel<i64>(2)\n\nselect {\n    msg from rx1 => { print(\"got from rx1:\", msg) }      // 接收分支\n    msg from rx2 => { print(\"got from rx2:\", msg) }      // 接收分支\n    100  to   tx1 => { print(\"sent 100 to tx1\") }        // 发送分支\n    closed rx1 => { print(\"rx1 closed\") }\n    _ => { print(\"no channel ready\") }                   // 默认分支（非阻塞）\n}",
+    "code": "const (tx1, rx1) = Channel<i64>(2)\nconst (tx2, rx2) = Channel<i64>(2)\n\nselect {\n    msg from rx1 => { print(\"got from rx1:\", msg) }      // 接收分支\n    msg from rx2 => { print(\"got from rx2:\", msg) }      // 接收分支\n    100  to   tx1 => { print(\"sent 100 to tx1\") }        // 发送分支\n    closed rx1 => { print(\"rx1 closed\") }\n    closed tx1 => { print(\"tx1 closed\") }\n    _ => { print(\"no channel ready\") }                   // 默认分支（非阻塞）\n}",
     "trivia": {
       "en": {
         "42": "      // receive arm\n    ",
         "54": "      // receive arm\n    ",
         "64": "        // send arm\n    ",
-        "81": "                   // default arm (non-blocking)\n"
+        "90": "                   // default arm (non-blocking)\n"
       }
     }
   },
   "coro-scope": {
     "fence": "xray @id=coro-scope @check",
     "code": "fn worker(n: i64) -> i64 { return n + 1 }\nfn main() {\n    var x = 1\n    { var x = 10; print(x) }\n    print(x)\n    scope {\n        go worker(1)\n        go worker(2)\n    }\n}\nmain()"
+  },
+  "coro-task-failures": {
+    "fence": "xray @id=coro-task-failures @fragment",
+    "code": "export struct TaskFailure<E: Error> {\n    name: string\n    position: i64\n    error: E\n}\nexport enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }"
+  },
+  "coro-scope-isolated": {
+    "fence": "xray @id=coro-scope-isolated @check",
+    "code": "enum Refused { Missing, Limit { most: i64 } }\nfn load(part: i64) throws(Refused) {\n    if (part == 1) { throw Refused.Missing }\n    if (part == 2) { throw Refused.Limit { most: 8 } }\n}\nfn loadAll() throws(TaskFailures<Refused>) {\n    scope(isolated) {\n        go load(0)\n        go(name: \"second\") load(1)\n        go load(2)\n    }\n}\nfn main() {\n    try { loadAll() } catch (e) {\n        for (failure in e.errors) {\n            print(failure.position, failure.name)   // 1 second，然后 2 load\n        }\n    }\n}\nmain()"
   },
   "011-10-concurrency-and-coroutines-example-010": {
     "fence": "xray",
@@ -113,7 +131,7 @@
   },
   "011-10-concurrency-and-coroutines-example-017": {
     "fence": "xray @run",
-    "code": "const trace = ContextKey<i64>(7)\nfn report(out: Sender<i64>) { out.send(trace.get()) }\nfn main() {\n    const (tx, rx) = Channel<i64>(1)\n    provide (trace: 10) {\n        go report(tx)\n    }\n    print(trace.get())\n    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })\n}\nmain()",
+    "code": "const trace = ContextKey<i64>(7)\nfn report(out: Sender<i64>) { _ = out.send(trace.get()) }\nfn main() {\n    const (tx, rx) = Channel<i64>(1)\n    provide (trace: 10) {\n        go report(tx)\n    }\n    print(trace.get())\n    print(match (rx.recv()) { Recv.Value { value: n } => n, _ => -1 })\n}\nmain()",
     "output": "7\n10\n"
   },
   "011-10-concurrency-and-coroutines-example-018": {

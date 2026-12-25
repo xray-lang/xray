@@ -1,9 +1,9 @@
 import regex
 
-var xray_no_alloc_regex_digits = (regex.compile("(\\d+)"))
+var xray_no_alloc_regex_digits = regex.compile("(\\d+)")
 
-fn xray_no_alloc_regex_is_valid_reject(pattern: string) -> bool {
-    return regex.isValid(pattern)
+fn xray_no_alloc_regex_escape_reject(text: string) -> string {
+    return regex.escape(text)
 }
 
-print(xray_no_alloc_regex_is_valid_reject("\\d+"))
+print(xray_no_alloc_regex_escape_reject("\\d+"))

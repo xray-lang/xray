@@ -1,0 +1,2 @@
+--> 7:10 E0707
+no `closed` arm can name this channel; store it in a `const` first

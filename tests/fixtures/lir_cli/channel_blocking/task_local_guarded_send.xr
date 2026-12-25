@@ -3,9 +3,11 @@ fn writer(tx: Sender<string>, ready: Sender<i64>) {
     provide (trace: 19) {
         defer { print(trace.get()) }
         print("sending")
-        ready.send(1)
-        tx.send("payload")
-        print("sent")
+        _ = ready.send(1)
+        match (tx.send("payload")) {
+            SendResult.Sent => print("sent"),
+            SendResult.Closed { value } => print("kept", value),
+        }
     }
     print(trace.get())
 }
@@ -26,7 +28,7 @@ fn deliver() {
     await w
     print(await peer)
 }
-fn fail() {
+fn refuse() {
     const (tx, rx) = Channel<string>(0)
     const (ready, started) = Channel<i64>(1)
     const w = go writer(tx, ready)
@@ -36,4 +38,4 @@ fn fail() {
     print(rx.isClosed())
 }
 deliver()
-fail()
+refuse()

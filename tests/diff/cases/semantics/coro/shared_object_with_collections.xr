@@ -1,0 +1,44 @@
+// Tasks may take an object whose fields are Arrays and Maps. None of the fields is
+// assignable, and an Array or a Map is a value, so no task sees another one's edits.
+final class Table implements Sendable {
+    const name: string
+    const words: Array<string>
+    const numbers: Array<i64>
+    const sizes: Map<string, i64>
+
+    init(name: string, words: Array<string>, numbers: Array<i64>, sizes: Map<string, i64>) {
+        this.name = name
+        this.words = words
+        this.numbers = numbers
+        this.sizes = sizes
+    }
+}
+
+final class Owner implements Sendable {
+    const table: Table
+    init(table: Table) { this.table = table }
+}
+
+fn total(table: Table, id: i64) -> i64 {
+    var numbers = table.numbers
+    numbers.push(id)
+    var words = table.words
+    words[0] = "task ${id}"
+    var sum = 0
+    for (n in numbers) { sum += n }
+    for (w in table.words) { sum += len(w) }
+    return sum + (table.sizes["one"] ?? 0)
+}
+
+fn nested(owner: Owner) -> string { return owner.table.name + owner.table.words[0] }
+
+fn run() {
+    const table = Table("t", ["one", "three"], [1, 2, 3], {"one": 3})
+    var tasks: Array<Task<i64, Never>> = []
+    for (var id = 0; id < 8; id++) { tasks.push(go total(table, id)) }
+    var line = ""
+    for (task in tasks) { line += " " + string(await task) }
+    print(line)
+    print(await go nested(Owner(table)), table.words, table.numbers)
+}
+run()

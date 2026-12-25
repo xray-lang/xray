@@ -1,5 +1,5 @@
 fn consume(tx: move Sender<i64>) {
-    tx.trySend(1)
+    _ = tx.trySend(1)
 }
 
 fn f() {

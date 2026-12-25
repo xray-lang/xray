@@ -1,3 +1,10 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 struct Subscription {
     sender: Sender<Array<u8>>
 }
@@ -15,7 +22,7 @@ fn verify() {
     const second = subscribe()
     const message: Array<u8> = [7, 9]
     for (subscription in subscriptions) {
-        assert(subscription.sender.trySend(message) == SendResult.Sent)
+        assert(answer(subscription.sender.trySend(message)) == "sent")
     }
     subscriptions.pop()
     print("${first.isClosed()} ${second.isClosed()}")

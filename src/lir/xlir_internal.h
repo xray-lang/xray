@@ -36,11 +36,6 @@ enum { XR_LIR_ARRAY_VALUE_FAMILIES = 5, XR_LIR_ARRAY_TASK_FAMILIES = 3,
 enum { XR_LIR_ARRAY_BYTE_ROWS = 5,
     XR_LIR_ARRAY_CATALOG_COUNT = XR_LIR_ARRAY_VALUE_FAMILIES * (XR_LIR_ARRAY_OP_RESERVE + 3) + XR_LIR_ARRAY_BYTE_ROWS };
 
-static inline bool xr_lir_class_array_field_supported(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_F64 || element == XR_LIR_STRING ||
-        element == XR_LIR_I1;
-}
-
 static inline bool xr_lir_held_chain_op(XrLirOp op) {
     return (op >= XR_LIR_ARRAY_HOLD && op <= XR_LIR_ARRAY_HELD_LEN) ||
         (op >= XR_LIR_STRING_HOLD && op <= XR_LIR_STRING_HELD_LEN) || op == XR_LIR_HELD_DROP;
@@ -128,6 +123,12 @@ typedef struct XrLirFunctionData {
 } XrLirFunctionData;
 
 /* Whether the function takes the reference of its argument at PARAMETER. */
+/* A function value in the frame names the module state of its creator. One with
+ * an environment of its own can move to another task, so its entry takes the
+ * state of the execution that calls it. */
+static inline bool xr_lir_internal_state_operand(const XrLirFunctionData *target, const XrLirInstructionView *reference) {
+    return target->closure.state_capture && reference->bits == XR_LIR_CLOSURE_FRAME;
+}
 static inline bool xr_lir_internal_consumes(const XrLirFunctionData *f, uint32_t parameter) {
     for (uint32_t i = 0; i < f->consumed_parameter_count; ++i)
         if (f->consumed_parameters[i] == parameter) return true;
@@ -177,7 +178,6 @@ typedef struct XrLirTypeData {
     bool error_sendable; /* Checked proved Sendable for every variant. */
     bool class_payload_only; /* A row with fields admitted only in class payloads. */
     bool class_row; /* The fields of a class instance, which others can assign. */
-    bool callback_arm; /* At least one variant stores a persistent closure. */
     bool plain; /* A record, tuple, sum or optional without any reference in it. */
 } XrLirTypeData;
 static inline uint32_t xr_lir_inline_array_slot(XrLirArrayOperation operation) {
@@ -270,6 +270,9 @@ XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *, XrLirTy
 XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *, const XrLirFunctionData *, uint32_t);
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *business_arm);
+/* Whether a TASK_TIMEOUT hands over an I64 value. Its typed form instead takes
+ * the error of the one GO that made its task. */
+XR_FUNC bool xr_lir_timeout_value(const XrLirModule *, const XrLirInstructionView *);
 XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunctionData *,
     const XrLirInstructionView *, uint32_t *business_arm);
 
@@ -280,7 +283,7 @@ bool xr_lir_internal_native_call(const XrLirModule *, const XrLirFunctionData *,
 /* An operation that can park the current physical activation by itself. The
  * instruction decides, because a native operation declares it. */
 static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
-    return op == XR_LIR_TASK_YIELD || op == XR_LIR_SCOPE_JOIN ||
+    return op == XR_LIR_TASK_YIELD || op == XR_LIR_SCOPE_WAIT || op == XR_LIR_SCOPE_JOIN ||
         op == XR_LIR_GENERATOR_YIELD || op == XR_LIR_CHANNEL_SEND ||
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP ||
@@ -347,23 +350,6 @@ static inline XrLirType xr_lir_internal_task_error(const XrLirModule *m,
     if (!m || !spawn || (spawn->op != XR_LIR_GO && spawn->op != XR_LIR_SCOPED_GO) ||
         !spawn->callee || spawn->callee > m->function_count) return XR_LIR_TYPE_INVALID;
     return m->functions[spawn->callee - 1].error;
-}
-/* The business error members of a lexical group may return: zero when none
- * may throw, UINT32_MAX when members disagree. The join reports it. */
-static inline XrLirType xr_lir_internal_scope_error(const XrLirModule *m,
-    const XrLirFunctionData *f, uint32_t group) {
-    XrLirType error = XR_LIR_TYPE_INVALID;
-    for (uint32_t b = 0; b < f->block_count; ++b)
-        for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
-            const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-            if (v->op != XR_LIR_SCOPED_GO || !v->operand_count || v->operands[0] != group) continue;
-            if (!v->callee || v->callee > m->function_count) return UINT32_MAX;
-            XrLirType member = m->functions[v->callee - 1].error;
-            if (!member) continue;
-            if (error && error != member) return UINT32_MAX;
-            error = member;
-        }
-    return error;
 }
 /* Constant branches have one executable edge. Return UINT32_MAX for
  * terminators whose successor is not known from the verified instruction. */
@@ -452,26 +438,15 @@ XR_FUNC uint32_t xr_lir_internal_enum_tag_count(const XrLirModule *, XrLirType);
 XR_FUNC XrLirStatus xr_lir_internal_payloadless_enum_type(XrLirModule *, const XrLirRecordIdentity *,
     const XrLirSumVariant *, uint32_t variant_count, XrLirType *);
 XR_FUNC XrLirStatus xr_lir_internal_json_scalar_type(XrLirModule *, XrLirType *);
-XR_FUNC bool xr_lir_class_enum_payload(const XrLirModule *, XrLirType);
-static inline bool xr_lir_class_optional_enum(const XrLirModule *m, XrLirType type) {
+/* An enum or an optional enum, with or without payloads. The active arm says
+ * what the field owns. */
+static inline bool xr_lir_enum_field(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_class_enum_payload(m, data->shape.element);
-}
-/* A fieldless nominal enum, including one that is also thrown, is stored as
- * its variant tag alone in a class or value record field. */
-static inline bool xr_lir_record_tag_enum(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && data->shape.kind == XR_LIR_TYPE_SUM && data->record.name &&
-        !data->record.argument_count && !data->fields;
-}
-/* An optional fieldless enum keeps its presence byte beside the tag. */
-static inline bool xr_lir_record_optional_tag_enum(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *data = xr_lir_internal_constructed_data(m, type);
-    return data && data->shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_record_tag_enum(m, data->shape.element);
-}
-static inline bool xr_lir_internal_class_only_field(const XrLirModule *m, XrLirType type) {
-    return xr_lir_internal_optional_i64_field(m, type) || xr_lir_json_scalar_type(m, type) ||
-        xr_lir_class_optional_enum(m, type) || xr_lir_record_tag_enum(m, type);
+    if (data && data->shape.kind == XR_LIR_TYPE_NULLABLE) {
+        type = data->shape.element;
+        data = xr_lir_internal_constructed_data(m, type);
+    }
+    return data && data->shape.kind == XR_LIR_TYPE_SUM && !xr_lir_json_scalar_type(m, type);
 }
 XR_FUNC bool xr_lir_internal_map_literals_valid(const XrLirModule *);
 XR_FUNC bool xr_lir_internal_throwing_callable_abi(const XrLirModule *, const XrLirCallableType *);
@@ -525,9 +500,6 @@ static inline bool xr_lir_nullable_array_row(const XrLirModule *m, XrLirType ele
     return payload == XR_LIR_I1 || payload == XR_LIR_I64 ||
         payload == XR_LIR_F64 || payload == XR_LIR_STRING;
 }
-static inline bool xr_lir_class_string_matrix_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_array_inner_element(m, element) == XR_LIR_STRING && xr_lir_inline_array_ordinal(m, element);
-}
 static inline bool xr_lir_class_reference_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_ordinal(m, element) && xr_lir_class_payload(m, element, NULL) &&
         !xr_lir_class_storage(m, element);
@@ -541,21 +513,9 @@ static inline bool xr_lir_optional_class_reference(const XrLirModule *m, XrLirTy
     return xr_lir_type_view(m, type, &optional) == XR_LIR_OK && optional.kind == XR_LIR_TYPE_NULLABLE &&
         xr_lir_class_reference_field_type(m, optional.element);
 }
-static inline bool xr_lir_recursive_array_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_recursive_array_sum_type(m, element) && xr_lir_inline_array_ordinal(m, element);
-}
 /* An element that is a function value fills one inline row. */
 static inline bool xr_lir_function_array_element(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_ordinal(m, element) && xr_lir_function_owner_type(m, element);
-}
-/* A row that a class field appends or replaces by its bytes. */
-XR_FUNC bool xr_lir_class_row_array_element(const XrLirModule *, XrLirType);
-static inline bool xr_lir_class_replaceable_inline_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_class_reference_array_element(m, element) || xr_lir_class_row_array_element(m, element);
-}
-static inline bool xr_lir_class_inline_array_element(const XrLirModule *m, XrLirType element) {
-    return xr_lir_class_string_matrix_element(m, element) || xr_lir_class_replaceable_inline_element(m, element) ||
-        xr_lir_recursive_array_element(m, element);
 }
 static inline bool xr_lir_record_array_element_supported(const XrLirModule *module, XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
@@ -563,17 +523,14 @@ static inline bool xr_lir_record_array_element_supported(const XrLirModule *modu
         xr_lir_array_collection_backing(module, element) || xr_lir_function_array_element(module, element) ||
         (xr_lir_inline_array_ordinal(module, element) && xr_lir_nullable_array_row(module, element));
 }
-static inline bool xr_lir_inline_record_array_element(const XrLirModule *m, XrLirType element) {
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, element);
-    return row && row->shape.kind == XR_LIR_TYPE_RECORD && xr_lir_inline_array_aggregate_element(m, element);
+/* The rows of such an Array are structs, tuples, enums or objects. */
+static inline bool xr_lir_array_of_rows(const XrLirModule *m, XrLirType element) {
+    return xr_lir_inline_array_ordinal(m, element) && !xr_lir_record_array_element_supported(m, element);
 }
-/* A record can keep a snapshot of the scheduler-leased Array. The common
- * value plan owns the backing; direct Task registers retain their own path. */
-static inline bool xr_lir_record_array_field_supported(const XrLirModule *m, XrLirType element, bool writable) {
-    return element == XR_LIR_U8 || xr_lir_record_array_element_supported(m, element) ||
-        xr_lir_inline_record_array_element(m, element) ||
-        (!writable && (element == XR_LIR_TASK_I64 || element == XR_LIR_TASK_UNIT || element == XR_LIR_TASK_STRING));
-}
+/* The one answer to what a payload of an enum, a field of a struct or a
+ * field of a class keeps. */
+XR_FUNC bool xr_lir_sum_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
+XR_FUNC bool xr_lir_record_field_type(const XrLirModule *, const XrLirRecordField *, bool class_payload);
 /* The caller consumes Checked's allocation-cycle result before admitting this shape. */
 XR_FUNC bool xr_lir_scoped_class_ref_target(const XrLirModule *, const XrLirFunctionData *);
 XR_FUNC XrLirStatus xr_lir_internal_class_type(XrLirModule *, XrLirType payload, XrLirType parent, XrLirType *);
@@ -758,25 +715,6 @@ static inline bool xr_lir_invoke_text_enum(const XrLirModule *m, XrLirType type,
 }
 static inline bool xr_lir_invoke_string_array_enum(const XrLirModule *m, XrLirType type) {
     return xr_lir_invoke_text_enum(m, type, true);
-}
-
-/* A callback arm owns one persistent environment. Its enclosing record
- * receives the extent and active owners from the tagged value plan. */
-static inline bool xr_lir_record_callback_enum(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    return row && row->callback_arm && !row->record.name && !row->record.flags;
-}
-
-/* A fixed record field can carry a single Rune payload and fieldless alternatives. */
-static inline bool xr_lir_record_rune_enum(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    if (!row || row->record.name || row->record.flags || !row->layout.size || row->layout.managed)
-        return false;
-    const XrLirRecordField *fields = NULL;
-    const XrLirSumVariant *variants = NULL;
-    uint32_t field_count = 0, variant_count = 0;
-    return xr_lir_sum_variants(m, type, &fields, &field_count, &variants, &variant_count) &&
-        variant_count > 1 && field_count == 1 && fields[0].type == XR_LIR_RUNE;
 }
 
 static inline bool xr_lir_invoke_edge_owner_type(const XrLirModule *m, XrLirType type) {

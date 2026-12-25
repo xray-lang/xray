@@ -14,6 +14,7 @@
 #include "xxir_implementation.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_task_local_type.h"
+#include "xxir_task_failures.h"
 #include "xxir_test_failure.h"
 static XrXirStatus library_prelude_literal(
     XrXirLiteral actual,const char *expected,bool *equal) {
@@ -557,7 +558,7 @@ static XrXirStatus library_prelude_module(
         return XR_XIR_BAD_STRUCTURE;
     const XrXirNominalTable *table=module->types->nominals; uint32_t owned=0;
     uint32_t seen[sizeof(xir_prelude_enums)/sizeof(*xir_prelude_enums)]={0},range=UINT32_MAX;
-    uint32_t task_local=UINT32_MAX,context=UINT32_MAX;
+    uint32_t task_local=UINT32_MAX,context=UINT32_MAX,failures=0;
     if (xir_prelude_source.enum_count!=sizeof(seen)/sizeof(*seen)) return XR_XIR_BAD_STRUCTURE;
     for (uint32_t i=0;i<table->count;++i) {
 
@@ -587,6 +588,14 @@ static XrXirStatus library_prelude_module(
             status=library_task_local_record(record);if(status!=XR_XIR_OK) return status;
             task_local=i;continue;
         }
+        if(xir_task_failures_text(record->name,XIR_TASK_FAILURE_NAME)) {
+            if((failures&1u) || !xir_task_failure_declaration(record)) return XR_XIR_BAD_STRUCTURE;
+            failures|=1u;continue;
+        }
+        if(xir_task_failures_text(record->name,XIR_TASK_FAILURES_NAME)) {
+            if((failures&2u) || !xir_task_failures_declaration(module->types,record)) return XR_XIR_BAD_STRUCTURE;
+            failures|=2u;continue;
+        }
         for (uint32_t e=0;e<xir_prelude_source.enum_count;++e) {
             bool equal=false; status=library_prelude_literal(record->name,xir_prelude_source.enums[e].name,&equal);
             if (status!=XR_XIR_OK) return status;
@@ -600,12 +609,16 @@ static XrXirStatus library_prelude_module(
             return XR_XIR_BAD_STRUCTURE;
         if (!strcmp(expected->name, XIR_TEST_FAILURE_NAME)) {
             if (!xir_test_failure_declaration(record)) return XR_XIR_BAD_STRUCTURE;
-        } else if (expected->field_count && expected->native_id!=XR_NATIVE_DECLARATION_TASK_RESULT) {
-            bool field_name=false;
-            status=library_prelude_literal(record->fields[0].name,"value",&field_name);
-            if (status!=XR_XIR_OK) return status;
-            if (!field_name || record->fields[0].flags || record->fields[0].type!=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE ||
-                record->constraints[0].markers || record->constraints[0].interface_count) return XR_XIR_BAD_STRUCTURE;
+        } else if (expected->native_id!=XR_NATIVE_DECLARATION_TASK_RESULT) {
+            if (expected->field_count && (record->constraints[0].markers || record->constraints[0].interface_count))
+                return XR_XIR_BAD_STRUCTURE;
+            for (uint32_t f=0;f<expected->field_count;++f) {
+                bool field_name=false;
+                status=library_prelude_literal(record->fields[f].name,"value",&field_name);
+                if (status!=XR_XIR_OK) return status;
+                if (!field_name || record->fields[f].flags ||
+                    record->fields[f].type!=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE) return XR_XIR_BAD_STRUCTURE;
+            }
         }
         if (record->native.native_id!=expected->native_id || record->variant_count!=expected->variant_count)
             return XR_XIR_BAD_STRUCTURE;
@@ -616,19 +629,21 @@ static XrXirStatus library_prelude_module(
         }
         /* Every caller supplies a completely verified Checked owner. Its common
          * native proof checks all TaskResult fields, bounds and variant payloads;
-         * the ordinary prelude inventory below only models a first payload. */
+         * the ordinary prelude inventory below only models channel messages. */
         if (expected->native_id==XR_NATIVE_DECLARATION_TASK_RESULT) continue;
         uint32_t begin=0;
         for (uint32_t v=0;v<expected->variant_count;++v) {
             const XrXirNominalVariant *variant=&record->variants[v]; bool equal=false;
             status=library_prelude_literal(variant->name,expected->variants[v],&equal);
             if (status!=XR_XIR_OK) return status;
-            uint32_t count=!v ? expected->field_count : 0u;
+            uint32_t count=!strcmp(expected->name,XIR_TEST_FAILURE_NAME) ? (!v ? expected->field_count : 0u) :
+                xr_native_channel_result(expected->native_id).carriers>>v&1u;
             if (!equal || variant->field_begin!=begin || variant->field_count!=count) return XR_XIR_BAD_STRUCTURE;
             begin+=count;
         }
     }
-    if (owned!=xir_prelude_source.enum_count+3 || range==UINT32_MAX || task_local==UINT32_MAX || context==UINT32_MAX)
+    if (owned!=xir_prelude_source.enum_count+5 || range==UINT32_MAX || task_local==UINT32_MAX || context==UINT32_MAX ||
+        failures!=3u)
         return XR_XIR_BAD_STRUCTURE;
     for (uint32_t e=0;e<xir_prelude_source.enum_count;++e) if (!seen[e]) return XR_XIR_BAD_STRUCTURE;
     const XrXirImplementationTable *implementations=d->implementations;

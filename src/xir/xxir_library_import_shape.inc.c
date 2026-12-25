@@ -62,7 +62,8 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_ERROR_ERASE:
     case XR_XIR_ERROR_NARROW:
     case XR_XIR_THROW:
-    case XR_XIR_INDEX_CHECK: /* two local scalar reads; common verification owns bounds shape */
+    /* Only local scalar reads; common verification owns the shape of the bounds. */
+    case XR_XIR_INDEX_CHECK: case XR_XIR_RANGE_CHECK:
     case XR_XIR_RETURN:
     case XR_XIR_CONST_INT:
     case XR_XIR_CONVERT_NUMBER:
@@ -229,7 +230,7 @@ static XrXirStatus library_catalog_closed_types(const XrXirModule *m) {
         if ((record->kind!=XR_XIR_NOMINAL_STRUCT && record->kind!=XR_XIR_NOMINAL_ENUM &&
              record->kind!=XR_XIR_NOMINAL_CLASS) ||
             (record->native.native_id && record->native.native_id!=XR_NATIVE_DECLARATION_ORDERING &&
-             record->native.native_id!=XR_NATIVE_DECLARATION_RECV && record->native.native_id!=XR_NATIVE_DECLARATION_SEND_RESULT &&
+             !xr_native_channel_result(record->native.native_id).variants &&
              record->native.native_id!=XR_NATIVE_DECLARATION_UTF8_ERROR &&
              record->native.native_id!=XR_NATIVE_DECLARATION_CANCELLED &&
              record->native.native_id!=XR_NATIVE_DECLARATION_TASK_RESULT))

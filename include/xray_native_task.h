@@ -8,9 +8,11 @@
 #include "xray_native_function.h"
 #include "xray_native_managed.h"
 #include "xray_native_managed_root.h"
+#include "xray_native_value_image.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -81,9 +83,6 @@ typedef struct XrtTaskResult {
     /* A completing worker transfers one managed result owner to its task. Observing
      * the result borrows that owner while the task handle remains live. */
     union { int64_t value; XrtManagedHeader *string; XrtManagedHeader *managed; };
-    /* Identity of the scope that issued a delivered cancellation, or NULL.
-     * It is compared, never dereferenced. */
-    XrtTaskHandle cancel_scope;
     /* When present, borrowed for the lifetime of the observed task handle. */
     const struct XrtExecutionFailure *failure;
 } XrtTaskResult;
@@ -112,6 +111,29 @@ XRAY_API void *xrt_native_wait_spill(size_t frame_size, XrtNativeWait *, uint32_
  * out-of-range value. Conversion back to uint64_t recovers the same number. */
 static inline int64_t xrt_task_scalar_from_u64(uint64_t value) {
     return value <= INT64_MAX ? (int64_t)value : -1 - (int64_t)(UINT64_MAX - value);
+}
+/* A step result and a channel message carry any scalar as one word. A real
+ * travels as its bits. */
+static inline int64_t xrt_task_f64_word(double value) {
+    int64_t word;
+    memcpy(&word, &value, sizeof(word));
+    return word;
+}
+static inline double xrt_task_word_f64(int64_t word) {
+    double value;
+    memcpy(&value, &word, sizeof(value));
+    return value;
+}
+static inline int64_t xrt_task_f32_word(float value) {
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return (int64_t)bits;
+}
+static inline float xrt_task_word_f32(int64_t word) {
+    uint32_t bits = (uint32_t)word;
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    return value;
 }
 typedef struct XrtTaskScope XrtTaskScope;
 /* How the body left. Only a normal exit lets its members run to their end;
@@ -173,28 +195,38 @@ typedef XrtTaskStep (*XrtNativeTaskOwnedStart)(void *context);
  * submitting end the program when they fail, so a submission always returns
  * a live handle, which the body owns like that of any other spawn. */
 XRAY_API XrtTaskScope *xrt_native_scope_open_reserved(size_t frame_size, uint32_t source_id);
+/* A member of an isolated scope that fails stops no other. The scope then
+ * passes on the errors of all that failed. */
+XRAY_API void xrt_native_scope_isolate(XrtTaskScope *);
+/* The members of a scope can throw different enums. MEMBER is the place of the
+ * enum without fields that the next submission can throw in the union of all.
+ * It is zero unless set. */
+XRAY_API void xrt_native_scope_member_error(XrtTaskScope *, uint32_t member);
 XRAY_API XrtTaskHandle xrt_native_scope_submit(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
-    const int64_t *, uint32_t count, uint32_t source_id);
+    const int64_t *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main(XrtTaskScope *, XrtNativeTaskWorker, XrtNativeTaskStart,
-    const int64_t *, uint32_t count, uint32_t source_id);
+    const int64_t *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 /* Only verified closed scalar workers may execute on another worker. */
 XRAY_API XrtTaskHandle xrt_native_scope_submit_scalar(XrtTaskScope *, XrtNativeTaskWorker,
-    const int64_t *, uint32_t count, uint32_t source_id);
+    const int64_t *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 /* End the scope once on the path that leaves its body and return the join
- * to wait for, masked against cancellation. Poll returns 0 with the ready
- * result instead, and otherwise hands the reserved frame to an empty *frame.
+ * to wait for. Poll returns 0 with the ready result instead, and otherwise
+ * hands the reserved frame to an empty *frame.
  * exit is NORMAL at the end of the body, TRANSFER on an early exit, and
  * PARENT_CANCEL while xrt_unwind_begin holds the cancellation that left the
- * body: the scope then tells by itself whether that was its own. */
+ * body. The wait after NORMAL is an ordinary one, which a cancellation may end;
+ * PARENT_CANCEL then takes the scope over. Every other wait is masked, and
+ * leaving by the same exit again only returns the join. */
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *, XrtScopeExit, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_scope_poll(XrtTaskScope *, XrtScopeExit, void **frame, XrtTaskResult *,
     uint32_t source_id);
 /* After a PARENT_CANCEL join: true drops the scope, and the cancellation set
- * aside goes on outwards through xrt_unwind_end. False means that the scope
- * itself cancelled the member the body awaited, because another member had
- * failed. The cancellation ends here and is dropped, and the caller goes on
- * as after any other join: finish with the result, which is that member's
- * error, without xrt_unwind_end. */
+ * aside goes on outwards through xrt_unwind_end. False means that a member had
+ * failed before the cancellation reached the body, so its error already was the
+ * reason the scope ends. The cancellation ends here and is dropped; one that
+ * was requested of the task is delivered again at its next wait. The caller
+ * goes on as after any other join: finish with the result, which is that
+ * member's error, without xrt_unwind_end. */
 XRAY_API bool xrt_native_scope_unwinds(XrtTaskScope *);
 /* Drop the scope, restore the mask of the code around it and leave the
  * result's failure pending for the caller's landing. */
@@ -243,7 +275,7 @@ typedef enum XrtTaskArgumentKind {
     XRT_TASK_ARGUMENT_SENDER_STRING, XRT_TASK_ARGUMENT_RECEIVER_STRING, XRT_TASK_ARGUMENT_STRING,
     XRT_TASK_ARGUMENT_SHARED_CLASS, XRT_TASK_ARGUMENT_ATOMIC_I64, XRT_TASK_ARGUMENT_TASK,
     XRT_TASK_ARGUMENT_ATOMIC_BOOL, XRT_TASK_ARGUMENT_NET_LISTENER, XRT_TASK_ARGUMENT_NET_CONN,
-    XRT_TASK_ARGUMENT_BOOL, XRT_TASK_ARGUMENT_FUNCTION, XRT_TASK_ARGUMENT_FORWARDED_FUNCTION,
+    XRT_TASK_ARGUMENT_BOOL, XRT_TASK_ARGUMENT_FUNCTION,
     XRT_TASK_ARGUMENT_MANAGED /* any other value that one block owns */
 } XrtTaskArgumentKind;
 typedef struct XrtTaskArgument {
@@ -264,7 +296,7 @@ static inline const XrtFunction *xrt_task_argument_function(const XrtTaskArgumen
  * moved argument brings. The worker takes the owner of a parameter it adopts
  * and leaves NULL. A parked worker saves any still-live values itself. */
 XRAY_API XrtTaskHandle xrt_native_scope_submit_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
-    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_task_spawn_arguments_status(XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 /* The admitted step may use its retained Atomic<i64> arguments and copied
@@ -274,7 +306,7 @@ XRAY_API XrtTaskHandle xrt_native_task_spawn_atomic_arguments_status(XrtNativeTa
 XRAY_API XrtTaskHandle xrt_native_task_spawn_main_arguments_status(XrtNativeTaskOwnedStart,
     const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main_arguments(XrtTaskScope *, XrtNativeTaskOwnedStart,
-    const XrtTaskArgument *, uint32_t count, uint32_t source_id);
+    const XrtTaskArgument *, uint32_t count, uint32_t source_id, const char *name, uint32_t name_length);
 XRAY_API void xrt_native_task_cancel(XrtTaskHandle, uint32_t source_id);
 /* The lookup result is borrowed until the next task-local edit; a stored result must retain it. */
 XRAY_API XrtManagedHeader *xrt_native_task_local_lookup(XrtManagedHeader *key);
@@ -357,26 +389,35 @@ XRAY_API bool xrt_native_task_take_cancel(uint32_t source_id, XrtTaskResult *out
  * a value or a business error returns zero. */
 XRAY_API uint8_t xrt_native_task_checkpoint_status(uint32_t source_id);
 XRAY_API uint8_t xrt_native_task_result_status(XrtTaskResult, uint32_t source_id);
+/* Copies the business error of RESULT, what a finished task or scope passes on,
+ * into ERROR, whose declared type METADATA describes: an enum or a union of
+ * enums. The copy borrows its owners from RESULT. False when RESULT is no
+ * business error. */
+XRAY_API bool xrt_native_task_error_receive(XrtTaskResult result, const struct XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source);
+/* The same for what SCOPE passes on, whose type is TYPE of IMAGE. An isolated
+ * scope passes on a TaskFailures<E>, and METADATA describes E. The copy borrows
+ * its owners from the scope until that ends. */
+XRAY_API bool xrt_native_scope_error_receive(XrtTaskScope *scope, XrtTaskResult result, const struct XrtValueImage *image,
+    uint32_t type, const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source);
+/* The same for the business error that the snapshot OWNER of a TaskResult holds. */
+XRAY_API void xrt_native_task_error_read(const XrtManagedHeader *owner, const struct XrtValueImage *image,
+    const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size, uint32_t source);
+/* What is left of RESULT once the waiting code has received its business error:
+ * a completion. Any other result stays as it is. */
+XRAY_API XrtTaskResult xrt_native_task_error_taken(XrtTaskResult result);
 XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_id);
-/* Batches retire all workers before returning the submitting execution's
- * pending status and releasing the borrowed callback environment. */
-XRAY_API void xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers,
-    void (*body)(uintptr_t, int64_t), uintptr_t environment, uint32_t source_id);
-/* Combines one private partial per lane in ascending lane order. */
-XRAY_API int64_t xrt_native_parallel_reduce_i64(int64_t start, int64_t count, int64_t workers,
-    int64_t initial, int64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    int64_t (*combine)(uintptr_t, int64_t, int64_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API uint8_t xrt_native_parallel_reduce_u8(int64_t start, int64_t count, int64_t workers,
-    uint8_t initial, uint8_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    uint8_t (*combine)(uintptr_t, uint8_t, uint8_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API uint64_t xrt_native_parallel_reduce_u64(int64_t start, int64_t count, int64_t workers,
-    uint64_t initial, uint64_t (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    uint64_t (*combine)(uintptr_t, uint64_t, uint64_t), uintptr_t combine_environment, uint32_t source_id);
-XRAY_API double xrt_native_parallel_reduce_f64(int64_t start, int64_t count, int64_t workers,
-    double initial, double (*body)(uintptr_t, int64_t), uintptr_t body_environment,
-    double (*combine)(uintptr_t, double, double), uintptr_t combine_environment, uint32_t source_id);
-/* Caps a Plan constructor's lane request to the execution's active quota. */
-XRAY_API int64_t xrt_native_parallel_workers(int64_t requested, uint32_t source_id);
+/* Runs a callback for the items [begin, end) of a batch on one lane. The item
+ * at offset n is start + n. A batch with results stores one row per item at
+ * output; a String result is built in home. */
+typedef void (*XrtNativeBatchLane)(const XrtFunction *body, XrtInlineValueHome home, uint32_t lane,
+    int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
+/* Runs the items from done on and returns how many have run. Fewer than count
+ * mean that the caller passes a checkpoint and calls again. */
+XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers, int64_t done,
+    XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
+/* How many lanes a batch with this worker count may have. */
+XRAY_API int64_t xrt_native_parallel_lanes(int64_t requested);
 /* Called by a program root whose entry reaches no go(main) and no function
  * that must run on the main thread: once the root first waits, another
  * worker may continue it. Without the call the root stays on the entry

@@ -170,20 +170,14 @@ XR_RBC_VALUE_OP(BUFFER_PTR_OFFSET, buffer_pointer_make)
 XR_RBC_VALUE_OP(BUFFER_PTR_LOAD, buffer_pointer_load)
 XR_RBC_VALUE_OP(BUFFER_PTR_STORE, buffer_pointer_store)
 XR_RBC_VALUE_OP(BUFFER_PTR_COPY, buffer_pointer_copy)
-/* first/count carries start, count, requested workers and a NoSuspend Fn. */
-XR_RBC_VALUE_OP(PARALLEL_RANGE, parallel_range)
-XR_RBC_VALUE_OP(PARALLEL_MAP, parallel_range)
-/* Reduce adds its initial i64 before the body and binary merge callable. */
-XR_RBC_VALUE_OP(PARALLEL_REDUCE, parallel_reduce)
-/* MapInto adds a borrowed Array ref; index names its replacement event. */
-XR_RBC_VALUE_OP(PARALLEL_MAP_INTO, parallel_map_into)
-XR_RBC_VALUE_OP(PARALLEL_PLAN_LIMIT, parallel_plan_limit)
-/* first/count carries Plan, start, count, requested workers, and the lane callback. */
-XR_RBC_VALUE_OP(PARALLEL_PLAN_RANGE, parallel_plan_range)
-/* Insert the initial i64 before the lane mapper and binary combine. */
-XR_RBC_VALUE_OP(PARALLEL_PLAN_REDUCE, parallel_plan_reduce)
-XR_RBC_VALUE_OP(PARALLEL_PLAN_MAP, parallel_plan_map)
-XR_RBC_VALUE_OP(PARALLEL_PLAN_MAP_INTO, parallel_plan_map)
+/* first/count carries start, count, workers, the finished items and the
+ * callback. result receives how many items have run. */
+XR_RBC_VALUE_OP(PARALLEL_RANGE, parallel_batch)
+/* first/count carries start, count, workers, the callback and the borrowed
+ * Array that gets the results; index names its ownership event. */
+XR_RBC_VALUE_OP(PARALLEL_FILL, parallel_batch)
+/* source is the wanted worker count, result the lanes that it gives. */
+XR_RBC_VALUE_OP(PARALLEL_LANES, parallel_lanes)
 /* source is the business error whose propagation runs the cleanup code
  * up to REPLACED_ERROR_LEAVE; index is its error metadata literal. */
 XR_RBC_VALUE_OP(REPLACED_ERROR, replaced_error)

@@ -13,7 +13,6 @@ tests/diff/cases/semantics/cleanup/defer_error_absorbed_inside_body.xr  # error:
 tests/diff/cases/semantics/collections/array_fill_ref_cross_module.xr  # Array repetition for this element is not supported by LIR lowering yet
 tests/diff/cases/semantics/collections/array_join_shared_core.xr  # error: E0352: `null` needs a place whose type can be null
 tests/diff/cases/semantics/collections/array_join_special_object_shared_core.xr  # error: join requires string, number, bool, rune or plain enum elements
-tests/diff/cases/semantics/collections/array_sort_shared_core.xr  # error: `sort` takes no arguments yet
 tests/diff/cases/semantics/collections/bool_conversion_truthy_shared_core.xr  # error: bool(x) is not a conversion; compare explicitly or use bool.tryParse
 tests/diff/cases/semantics/collections/byte_array_constructor_shared_core.xr  # error: E0352: this value has another type than this place needs
 tests/diff/cases/semantics/collections/container_print.xr  # module slot payload type is not supported by LIR lowering yet
@@ -66,8 +65,6 @@ tests/diff/cases/semantics/coro/cycle_leak_bounded_by_coroutine_heap.xr  # class
 tests/diff/cases/semantics/coro/defer_runs_on_cancel.xr  # error: E0368: Tuple fields require a compile-time integer subscript
 tests/diff/cases/semantics/coro/inline_match_try_recv_heap.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/lazy_string_boundary.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-tests/diff/cases/semantics/coro/linked_scope_error_propagates_at_exit.xr  # error: linked concurrency syntax was removed; use scope or scope(isolated)
-tests/diff/cases/semantics/coro/scope_child_failure_isolation.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/select_send_transfer.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/suspended_frame_release.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/task_transfer_return_map_set.xr  # module slot payload type is not supported by LIR lowering yet
@@ -77,7 +74,6 @@ tests/diff/cases/semantics/destructure/tuple_fixed_width_unsigned.xr  # error: E
 tests/diff/cases/semantics/evaluation_order/e4_short_circuit_points.xr  # error: E0352: this value may be null, and this place does not take null
 tests/diff/cases/semantics/evaluation_order/e5_e6_assignment_order.xr  # error: E0353: only a `var`, or a field or element of one, can be changed here
 tests/diff/cases/semantics/exception/array_class_throw_cleanup_lifetime.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `ParseError`)
-tests/diff/cases/semantics/exception/error_nested_payload.xr  # module initializer error boundary is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/match_non_exhaustive_panic_shape.xr  # MATCH_FAIL is not supported by LIR lowering yet
 tests/diff/cases/semantics/exception/nested_defer.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `AppErr`)
 tests/diff/cases/semantics/exception/pattern_catch.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `PayloadErr`)
@@ -132,7 +128,7 @@ tests/diff/cases/semantics/json/json_encode_boundary.xr  # error: E0358: this ty
 tests/diff/cases/semantics/json/json_kind_and_object_type.xr  # error: typeName takes one value
 tests/diff/cases/semantics/json/json_parse_typed_direct.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/json/json_typed_root_values_map_enum.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/modules/cross_module_borrowed_arg_release.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Utf8Error`)
+tests/diff/cases/semantics/modules/cross_module_borrowed_arg_release.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Utf8Error`)
 tests/diff/cases/semantics/modules/xmod_ptr_offset_imported_const.xr  # error: foreign declarations require unsafe extern "C"
 tests/diff/cases/semantics/narrowing/narrowed_types_reach_codegen.xr  # error: E0379: this value may be null: check it for null or unwrap it with ! first
 tests/diff/cases/semantics/object/object_width_json_as_extra_key.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `json.ParseError`)
@@ -142,7 +138,6 @@ tests/diff/cases/semantics/oop/class_native_receiver_as_value.xr  # error: class
 tests/diff/cases/semantics/oop/class_native_ref_field_ownership.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/oop/computed_accessor_inheritance.xr  # error: computed accessors were removed; use an explicit method
 tests/diff/cases/semantics/oop/enum_nullable_materialize.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
-tests/diff/cases/semantics/oop/function_typed_field_call.xr  # error: optional index and call chains are not implemented
 tests/diff/cases/semantics/oop/generic_class_constructor_lambda_return.xr  # error: a nosuspend function must not suspend: `init` -> parameter `init` of `init`, which calls a function value that may suspend
 tests/diff/cases/semantics/oop/generic_instance_in_declared_member_types.xr  # class without a proven acyclic allocation layout is not supported by LIR lowering yet
 tests/diff/cases/semantics/oop/hashable_contract.xr  # module slot payload type is not supported by LIR lowering yet
@@ -160,7 +155,6 @@ tests/diff/cases/semantics/oop/union_fixed_array_overlay.xr  # error: this state
 tests/diff/cases/semantics/oop/union_fixed_layout_overlay.xr  # error: this statement syntax is not yet supported by the compiler
 tests/diff/cases/semantics/optimizer/known_struct_copy_is_not_an_alias.xr  # error: E0324: values of this type cannot be compared with `==`
 tests/diff/cases/semantics/optimizer/tbaa_raw_pointer_store_kills_array_load.xr  # error: E0380: an Array has no such member: `mutPtr`
-tests/diff/cases/semantics/optional_call.xr  # error: optional index and call chains are not implemented
 tests/diff/cases/semantics/output/print_group_atomic_on_fatal.xr  # error: a value of this type cannot be shown as text
 tests/diff/cases/semantics/output/print_group_atomic_on_panic.xr  # error: a value of this type cannot be shown as text
 tests/diff/cases/semantics/output/print_group_atomic_on_panic_last.xr  # error: a value of this type cannot be shown as text
@@ -187,7 +181,7 @@ tests/diff/cases/semantics/slice/slice_borrow_return_contracts.xr  # error: this
 tests/diff/cases/semantics/slice/slice_reinterpret_value_struct.xr  # error: E0380: a value of this type has no such member: `reinterpret`
 tests/diff/cases/semantics/slice/slice_single_source_return.xr  # error: E0384: the result is a view, and no parameter is a view or a ref that it can borrow from
 tests/diff/cases/semantics/slice/slice_value_to_string.xr  # error: a value of this type cannot be shown as text
-tests/diff/cases/semantics/slice/string_from_utf8_slice.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.Utf8Error`)
+tests/diff/cases/semantics/slice/string_from_utf8_slice.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `Utf8Error`)
 tests/diff/cases/semantics/stdlib/buffer_asbytes_write_rejected_shared_core.xr  # error: E0383: a view cannot be stored in another value, because it only borrows its data
 tests/diff/cases/semantics/stdlib/coro_typed_diagnostics_direct.xr  # error: E0351: there is no type with this name here: `CoroStats`
 tests/diff/cases/semantics/stdlib/coro_typed_local_pool.xr  # error: E0351: there is no value with this name here: `Coro`
@@ -224,7 +218,7 @@ tests/diff/cases/semantics/stdlib/sys_threadlocal_basic.xr  # error: `go` cannot
 tests/diff/cases/semantics/stdlib/sys_threadlocal_init_throw_retry.xr  # throwing callable parameter or success carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_nullable.xr  # record field has no canonical physical carrier is not supported by LIR lowering yet
 tests/diff/cases/semantics/stdlib/sys_threadlocal_recursive_init.xr  # error: E0372: this name is used before its declaration
-tests/diff/cases/semantics/string/builtin_runtime_string_split.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.StringPatternError`)
+tests/diff/cases/semantics/string/builtin_runtime_string_split.xr  # error: E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `StringPatternError`)
 tests/diff/cases/semantics/string/multiconcat.xr  # error: E0352: `null` needs a place whose type can be null
 tests/diff/cases/semantics/string/string_surface_declared_methods.xr  # error: this member of string cannot be used here
 tests/diff/cases/semantics/type/is_generic_instance_target.xr  # error: `is` needs a value whose type is a union
@@ -247,14 +241,11 @@ tests/regression/11_coroutine/1116_task_status.xr  # error: Channel constructs a
 tests/regression/11_coroutine/1117_await_timeout.xr  # error: this member of Task takes no arguments
 tests/regression/11_coroutine/1118_comprehensive.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1119_await_all_syntax.xr  # error: E0364: `await` takes one Task
-tests/regression/11_coroutine/1122_coro_naming.xr  # error: go takes a direct call of a function
 tests/regression/11_coroutine/1123_channel_timeout.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1124_coro_stats.xr  # error: E0351: there is no value with this name here: `Coro`
 tests/regression/11_coroutine/1125_coro_local.xr  # error: E0351: there is no value with this name here: `Coro`
 tests/regression/11_coroutine/1128_yield.xr  # error: E0364: `await` takes one Task
 tests/regression/11_coroutine/1129_coro_dump.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-tests/regression/11_coroutine/1130_linked_scope.xr  # error: a task that can throw cannot start in an isolated scope yet
-tests/regression/11_coroutine/1135_scope_child_errors.xr  # error: a task that can throw cannot start in an isolated scope yet
 tests/regression/11_coroutine/1137_await_any_success.xr  # error: E0351: there is no type with this name here
 tests/regression/11_coroutine/1138_get_result.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1139_error_isolation.xr  # error: E0352: `==` and `!=` need two values of one type

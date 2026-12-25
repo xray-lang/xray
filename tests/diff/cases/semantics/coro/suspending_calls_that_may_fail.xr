@@ -1,0 +1,154 @@
+// A call that may both wait and fail returns every kind of result and takes
+// every kind of argument.
+enum Miss {
+    Low,
+    High
+}
+
+struct Pair {
+    left: i64
+    label: string
+}
+
+enum Shape {
+    Dot,
+    Line { length: i64, name: string }
+}
+
+class Counter {
+    count: i64
+
+    init(count: i64) {
+        this.count = count
+    }
+}
+
+fn check(n: i64) throws(Miss) {
+    Task.yieldNow()
+    if (n < 0) {
+        throw Miss.Low
+    }
+    if (n > 9) {
+        throw Miss.High
+    }
+}
+
+fn numbers(n: i64) throws(Miss) -> Array<i64> {
+    check(n)
+    return [n, n + 1]
+}
+fn words(n: i64) throws(Miss) -> Array<string> {
+    check(n)
+    return ["w${n}", "end"]
+}
+fn text(n: i64) throws(Miss) -> string {
+    check(n)
+    return "text ${n}"
+}
+fn table(n: i64) throws(Miss) -> Map<string, i64> {
+    check(n)
+    return {"n": n}
+}
+fn pair(n: i64) throws(Miss) -> Pair {
+    check(n)
+    return Pair{ left: n, label: "pair ${n}" }
+}
+fn shape(n: i64) throws(Miss) -> Shape {
+    check(n)
+    if (n == 0) {
+        return Shape.Dot
+    }
+    return Shape.Line { length: n, name: "line ${n}" }
+}
+fn maybe(n: i64) throws(Miss) -> string? {
+    check(n)
+    if (n == 0) {
+        return null
+    }
+    return "maybe ${n}"
+}
+fn counter(n: i64) throws(Miss) -> Counter {
+    check(n)
+    return Counter(n)
+}
+fn anyCounter() throws(Miss) -> Counter {
+    check(3)
+    return Counter(3)
+}
+
+fn apply(n: i64, body: nosuspend fn(i64) -> i64) throws(Miss) -> i64 {
+    check(n)
+    return body(n)
+}
+fn describe(body: nosuspend fn(i64) -> string, n: i64) throws(Miss) -> Array<string> {
+    check(n)
+    return [body(n), body(n + 1)]
+}
+fn bump(n: i64, counter: Counter, by: nosuspend fn(i64) -> i64) throws(Miss) -> i64 {
+    counter.count += by(n)
+    check(n)
+    counter.count += 1
+    return counter.count
+}
+fn name(shape: Shape) -> string {
+    return match (shape) {
+        Shape.Dot => "dot",
+        Shape.Line { length, name } => "${name}/${length}"
+    }
+}
+
+fn results(n: i64) {
+    try {
+        print(numbers(n), words(n), text(n), table(n))
+        const p = pair(n)
+        print(p.left, p.label, name(shape(n)), maybe(n) ?? "nothing", counter(n).count)
+    } catch (e) {
+        print("results", n, e == Miss.Low)
+    }
+}
+
+fn failures(n: i64) {
+    var seen = 0
+    try { print(numbers(n)) } catch (e) { seen += 1 }
+    try { print(words(n)) } catch (e) { seen += 1 }
+    try { print(text(n)) } catch (e) { seen += 1 }
+    try { print(table(n)) } catch (e) { seen += 1 }
+    try { print(pair(n).label) } catch (e) { seen += 1 }
+    try { print(name(shape(n))) } catch (e) { seen += 1 }
+    try { print(maybe(n) ?? "nothing") } catch (e) { seen += 1 }
+    try { print(counter(n).count) } catch (e) { seen += 1 }
+    print("failures", n, seen)
+}
+
+fn arguments(n: i64) {
+    const step = 5
+    const prefix = "item"
+    const held = Counter(100)
+    try {
+        print(apply(n, (i) => i + step))
+        print(describe((i) => "${prefix} ${i}", n))
+        print(bump(n, held, (i) => i * step))
+    } catch (e) {
+        print("arguments", n, e == Miss.High)
+    }
+    try {
+        print(bump(n, held, (i) => i - step))
+    } catch (e) {
+        print("bump", n, held.count)
+    }
+}
+
+fn run() {
+    results(0)
+    results(4)
+    results(-1)
+    failures(-1)
+    failures(10)
+    arguments(4)
+    arguments(10)
+    print(try! anyCounter().count)
+}
+
+run()
+const job = go run()
+await job

@@ -1,16 +1,17 @@
 {
   "module": "parallel",
   "summary": "Structured CPU data-parallel operations",
-  "lead": "Structured CPU data-parallel operations over integer ranges. Use `parallel.forEach`, `parallel.map`, `parallel.mapInto`, `parallel.reduce`, and `parallel.Plan<S>` for bounded CPU work that must complete before the call returns. The `.xr` module is the canonical semantic source; hosted VM and native AOT may lower eligible operations to verified batch execution without changing the public contract.",
+  "lead": "Structured CPU data-parallel operations over integer ranges. Use `parallel.forEach`, `parallel.map`, `parallel.mapInto`, `parallel.reduce`, and `parallel.Plan<S>` for bounded CPU work that must complete before the call returns.",
   "sections": [
     {
       "heading": "Execution model",
-      "before_text": "`parallel` is a standard library module, not a language keyword. Eligible calls are recognized by the compiler and lowered to VM/AOT batch execution; the pure-Xray bodies define bootstrap and tooling semantics."
+      "before_text": "`parallel` is a standard library module, not a language keyword. Each call is one batch. The calling task may be cancelled while it waits for the batch: soon no further callback starts, the running ones end, and then the task unwinds. A long callback may look at `Task.isCancelled()` and end early. With one thread, the batch lets other tasks and timers run between callbacks."
     },
     {
       "heading": "Safety contract",
       "bullets": [
         "Lane callbacks must not suspend, await, spawn tasks, or throw.",
+        "A batch is a suspension point, so a `nosuspend` function, a `parallel` callback and a callback of a `sys.Os*` lock cannot start one.",
         "Writable captured state is rejected unless it is protected by an explicit synchronization primitive such as `Atomic<T>`.",
         "`Options(workers)` requests lane parallelism; small ranges and deterministic execution may still choose a sequential fast path."
       ]

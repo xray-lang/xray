@@ -4,87 +4,62 @@
  * Copyright (c) 2026 Xinglei Xu <xingleixu@gmail.com>
  * Licensed under the MIT License
  *
- * xxir_source_optional_chain.inc.c - Short-circuiting nullable field projections
+ * xxir_source_optional_chain.inc.c - A chain that a null leaves early
  *
  * KEY CONCEPT:
- *   One evaluated receiver feeds ordinary typed field reads. Every absent
- *   receiver exits the entire suffix through one nullable result block.
+ *   Every `?.` binds its receiver: a null leaves the whole chain, and anything
+ *   else goes on as an ordinary value. The members, elements and calls behind it
+ *   are therefore built like everywhere else, and what they contain is evaluated
+ *   only when the chain gets that far.
  */
-static bool source_optional_receiver_check(SourceContext *ctx,SourceNode *site,
-    XrXirType receiver,bool *unwrap) {
-    SourceOptionalChainForm link = source_optional_chain_form(ctx, site);
-    if(link.chain_type!=0 || !link.name || link.index)
-        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"optional index and call chains are not implemented");
-    *unwrap=xr_xir_type_is_nullable(&ctx->types,receiver);
-    if(*unwrap && link.implicit_link)
-        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"E0379: nullable field requires explicit optional access");
-    return true;
+static bool source_optional_bind(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    SourceOptionalScope *scope = body->optional_scope;
+    if (!scope) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "optional access stands outside its chain");
+    SourceValue receiver, present;
+    if (!expression(ctx, source_only(ctx, node), &receiver)) return false;
+    if (!xr_xir_type_is_nullable(&ctx->types, receiver.type)) { *value = receiver; return true; }
+    SourceOptionalExit *exit = source_alloc(ctx, 1, sizeof(*exit));
+    if (!exit || !source_nullable_value(ctx, node, (XrXirTypedNullableInput){.role = XR_XIR_TYPED_NULLABLE_UNEQUAL_NULL,
+            .source = receiver.type}, receiver.id, &present) || (!body->block_count && !begin_block(ctx))) return false;
+    *exit = (SourceOptionalExit){scope->exits, body->count};
+    const uint32_t yes = body->block_count;
+    if (!source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_BRANCH, .type = XR_XIR_UNIT, .args = {present.id}}, NULL) ||
+        !begin_block(ctx)) return false;
+    body->recipes[exit->branch].instruction.targets[0] = yes;
+    scope->exits = exit;
+    return source_unwrap_value(ctx, node, receiver, value);
 }
-static bool source_optional_chain(SourceContext *ctx,SourceNode *node,SourceValue *value) {
-    /* Only a call reads a link outside the scope its chain opened. */
-    if(node->row.kind!=XR_HIR_NODE_OPTIONAL_SCOPE)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"optional index and call chains are not implemented");
-    uint32_t count=0;SourceNode *root=node;
-    while(root && source_is_optional_link(ctx, root)) {
-        if(!(count%64) && !source_request_poll(ctx,root))return false;
-        if(++count>=128)return source_fail(ctx,node,XR_XIR_BUDGET,"optional chain depth exhausted");
-        if(source_optional_chain_form(ctx, root).chain_type!=0 || !source_optional_chain_form(ctx, root).name || source_optional_chain_form(ctx, root).index)
-            return source_fail(ctx,root,XR_XIR_BAD_TYPE,"optional index and call chains are not implemented");
-        root=source_optional_chain_form(ctx, root).object;
+
+static bool source_optional_scope(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    SourceOptionalScope scope = {body->optional_scope, NULL};
+    body->optional_scope = &scope;
+    SourceValue some, none;
+    const bool built = expression(ctx, source_only(ctx, node), &some);
+    body->optional_scope = scope.outer;
+    if (!built) return false;
+    XrXirType result = some.type;
+    if (!xr_xir_type_is_nullable(&ctx->types, result) && (!source_nullable_type(ctx, result, &result) ||
+            !source_recipe_record(ctx, (XrXirInstruction){.op = XR_XIR_NULLABLE_SOME, .type = result,
+                .args = {some.type == XR_XIR_UNIT ? 0 : some.id}}, &some))) return false;
+    if (!scope.exits) { *value = some; return true; }
+    if (!source_root_join_record(ctx, &some)) return false;
+    const XrXirInstruction jump = {.op = XR_XIR_JUMP, .type = XR_XIR_UNIT};
+    const uint32_t some_end = body->current_block.identity, some_jump = body->count;
+    if (!source_recipe_record(ctx, jump, NULL)) return false;
+    const uint32_t absent = body->block_count;
+    if (!begin_block(ctx) || !source_nullable_value(ctx, node, (XrXirTypedNullableInput){
+            .role = XR_XIR_TYPED_NULLABLE_NULL, .has_expected = true, .expected = result}, 0, &none)) return false;
+    const uint32_t none_end = body->current_block.identity, none_jump = body->count;
+    if (!source_recipe_record(ctx, jump, NULL)) return false;
+    const uint32_t join = body->block_count;
+    if (!begin_block(ctx)) return false;
+    for (const SourceOptionalExit *exit = scope.exits; exit; exit = exit->next) {
+        if (!source_request_poll(ctx, node)) return false;
+        body->recipes[exit->branch].instruction.targets[1] = absent;
     }
-    if(!root)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"optional chain has no receiver");
-    SourceNode **links=source_alloc(ctx,count,sizeof(*links));
-    uint32_t *branches=source_alloc(ctx,count,sizeof(*branches));
-    if(!links || !branches)return false;
-    SourceNode *link=node;
-    for(uint32_t i=count;i;--i) {
-        if(!(i%64) && !source_request_poll(ctx,link))return false;
-        links[i-1]=link;link=source_optional_chain_form(ctx, link).object;
-    }
-    SourceValue current;
-    if(!expression(ctx,root,&current))return false;
-    SourceFunction *body=&ctx->bodies[ctx->function];uint32_t branch_count=0;
-    for(uint32_t i=0;i<count;++i) {
-        SourceNode *site=links[i];bool unwrap=false;
-        if(!(i%64) && !source_request_poll(ctx,site))return false;
-        if(!source_optional_receiver_check(ctx,site,current.type,&unwrap))return false;
-        if(unwrap) {
-            SourceValue present;
-            if(!source_nullable_value(ctx,site,(XrXirTypedNullableInput){.role=XR_XIR_TYPED_NULLABLE_UNEQUAL_NULL,
-                .source=current.type},current.id,&present))return false;
-            uint32_t branch=body->count,yes=body->block_count;
-            if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_BRANCH,XR_XIR_UNIT,{present.id},{0},0,{0}},NULL) ||
-                !begin_block(ctx))return false;
-            body->recipes[branch].instruction.targets[0]=yes;branches[branch_count++]=branch;
-            if(!source_unwrap_value(ctx,site,current,&current))return false;
-        }
-        uint32_t field=0;XrXirType type;
-        if(!source_struct_field(ctx,site,current.type,source_optional_chain_form(ctx, site).name,false,&field,&type) ||
-            !source_hir_nominal_get(ctx,site,current,field,0,&current))return false;
-    }
-    XrXirType result=current.type;
-    if(!xr_xir_type_is_nullable(&ctx->types,result) && !source_nullable_type(ctx,result,&result))return false;
-    XrXirTypedConversion conversion;
-    if(!source_conversion_plan(ctx,node,current.type,(SourceExpectedType){true,result,false},&conversion) ||
-        !source_conversion_emit(ctx,&conversion,&current))return false;
-    if(!branch_count){*value=current;return true;}
-    uint32_t yes_end=body->current_block.identity,yes_jump=body->count;
-    if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;
-    uint32_t absent=body->block_count;
-    if(!begin_block(ctx))return false;
-    SourceValue missing;
-    if(!source_nullable_value(ctx,node,(XrXirTypedNullableInput){.role=XR_XIR_TYPED_NULLABLE_NULL,
-        .has_expected=true,.expected=result},0,&missing))return false;
-    uint32_t no_end=body->current_block.identity,no_jump=body->count;
-    if(!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_JUMP,XR_XIR_UNIT,{0},{0},0,{0}},NULL))return false;
-    uint32_t join=body->block_count;
-    if(!begin_block(ctx))return false;
-    for(uint32_t i=0;i<branch_count;++i) {
-        if(!(i%64) && !source_request_poll(ctx,node))return false;
-        body->recipes[branches[i]].instruction.targets[1]=absent;
-    }
-    body->recipes[yes_jump].instruction.targets[0]=join;
-    body->recipes[no_jump].instruction.targets[0]=join;
-    SourceValue inputs[]={{.id=yes_end,.type=XR_XIR_UNIT},current,{.id=no_end,.type=XR_XIR_UNIT},missing};
-    return source_recipe_group(ctx,(XrXirInstruction){XR_XIR_PHI,result,{0},{0},0,{0}},inputs,4,value);
+    body->recipes[some_jump].instruction.targets[0] = body->recipes[none_jump].instruction.targets[0] = join;
+    SourceValue inputs[] = {{.id = some_end, .type = XR_XIR_UNIT}, some, {.id = none_end, .type = XR_XIR_UNIT}, none};
+    return source_recipe_group(ctx, (XrXirInstruction){.op = XR_XIR_PHI, .type = result}, inputs, 4, value);
 }

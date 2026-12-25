@@ -1,0 +1,41 @@
+// The members of an isolated scope can fail with different errors, and the
+// body with one of its own, which goes first.
+enum A { One { items: Array<string> }, Two }
+enum B { Late { note: string } }
+fn a(n: i64) throws(A) {
+    if (n == 1) { throw A.One { items: ["p", "q"] } }
+    throw A.Two
+}
+fn b() throws(B) { throw B.Late { note: "slow" } }
+fn quiet() { }
+
+fn members() throws(TaskFailures<A | B>) {
+    scope(isolated) {
+        for (i in 0..6) {
+            if (i % 3 == 0) { go a(i / 3) } else { go quiet() }
+        }
+        go b()
+    }
+}
+fn body(fails: bool) throws(TaskFailures<A> | B) {
+    scope(isolated) {
+        go a(1)
+        go quiet()
+        if (fails) { throw B.Late { note: "body" } }
+    }
+}
+fn run() {
+    try { members() } catch (e) {
+        for (row in e.errors) { print(row.name, row.position) }
+    }
+    for (fails in [true, false]) {
+        try { body(fails) } catch (e: B) {
+            match (e) { B.Late { note } => print("one", note) }
+        } catch (e: TaskFailures<A>) {
+            for (row in e.errors) {
+                match (row.error) { A.One { items } => print(row.name, items[1]), A.Two => print("two") }
+            }
+        }
+    }
+}
+run()

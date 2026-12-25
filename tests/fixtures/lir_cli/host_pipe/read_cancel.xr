@@ -2,7 +2,7 @@ import os
 import time
 
 fn readPending(reader: os.PipeReader, ready: Sender<i64>) {
-    ready.send(1)
+    _ = ready.send(1)
     reader.read(8)
     assert(false, "cancelled read returned")
 }

@@ -1,8 +1,8 @@
 fn worker(tx: Sender<string>, ready: Sender<i64>) -> i64 {
     print(1)
-    ready.send(1)
+    _ = ready.send(1)
     const n = 41
-    tx.sendTimeout("pending ${n}", 86400000)
+    _ = tx.sendTimeout("pending ${n}", 86400000)
     print(99)
     return 99
 }

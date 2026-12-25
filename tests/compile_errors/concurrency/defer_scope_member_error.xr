@@ -1,0 +1,6 @@
+enum Broken { Now }
+fn failing() throws(Broken) { throw Broken.Now }
+fn owner() {
+    defer { scope { go failing() } }
+}
+owner()

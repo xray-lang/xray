@@ -93,7 +93,6 @@ XR_FUNC void xrt_execution_replaced_error_enter(const struct XrtValueImage *,
 typedef struct XrtValueFailure {
     XrXirValueStatus status;
     uint32_t source_id;
-    struct XrtTask *cancel_scope;
 } XrtValueFailure;
 /* What a listed task was doing: waiting in one of the first six ways, queued
  * to run, running guest code, or inside a foreign call. A deadlock lists
@@ -170,11 +169,7 @@ XR_FUNC XR_NORET void xrt_fatal_value(XrtExec *, XrtValueFailure);
 static XR_NORET inline void xrt_fatal_status(XrtExec *exec, XrXirValueStatus status, uint32_t source_id) {
     xrt_fatal_value(exec, (XrtValueFailure){.status=status,.source_id=source_id});
 }
-/* A cancellation may also carry a scope or a directory cleanup witness. */
-XR_FUNC XrtStatus xrt_fail_cancel_value(XrtExec *, XrtValueFailure);
-static inline XrtStatus xrt_fail_cancel(XrtExec *exec, uint32_t source_id) {
-    return xrt_fail_cancel_value(exec, (XrtValueFailure){.status=XR_XIR_VALUE_CANCELLED,.source_id=source_id});
-}
+XR_FUNC XrtStatus xrt_fail_cancel(XrtExec *, uint32_t source_id);
 /* A message failure owns one fixed String and a typed error owns its
  * snapshot independently of execution retirement. Clear the owner before
  * drop callbacks. A receiver must drop or transfer it before reusing failure. */
@@ -192,9 +187,6 @@ XR_FUNC void xrt_exec_take(XrtExec *, XrtExecutionFailure *empty);
 XR_FUNC XrtExec **xrt_exec_slot(void);
 /* Move an owned failure, such as a child task's, into the context's record. */
 XR_FUNC XrtStatus xrt_fail_rethrow_take(XrtExec *, XrtExecutionFailure *owned);
-/* A completed batch transfers any worker failure to the submitting
- * execution. Only a successful batch can publish its result. */
-XR_FUNC bool xrt_execution_batch_end(XrtManagedStatus status, XrtExecutionFailure *failure, uint32_t source);
 XR_FUNC XR_NORET void xrt_fatal_cleanup_take(XrtExecutionFailure *original, XrtExecutionFailure *cleanup);
 /* The root of the current run names a caller-owned value it may write
  * into. Once every task has finished, the runner replaces each immortal
@@ -271,7 +263,10 @@ XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *, XrtEx
     XrtSynchronousRoot, void *context, XrtValueRoot *);
 /* The host owns a stable descriptor and live context for the synchronous
  * call. The callback observes the request through that context. Neither the
- * Root nor a pending close retains the descriptor or the context. */
+ * Root nor a pending close retains the descriptor or the context. Any thread
+ * of the execution may ask, the scheduler's monitor included, and once the
+ * request is no longer current it stays so. The scheduler then asks every
+ * task of the execution to cancel. */
 typedef struct XrtHostExecutionControl {
     bool (*current)(void *context);
     void *context;

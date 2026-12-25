@@ -31,7 +31,7 @@ static bool source_spawn_target(SourceContext *ctx, SourceNode *call, SourceName
 static bool source_go_target(SourceContext *ctx, SourceNode *node, SourceName **binding, SourceName **target) {
     SourceGoExprForm go = source_go_expr_form(ctx, node);
     SourceNode *call = go.expr;
-    if (go.name || go.linked || go.thread || !call || !source_is_call(ctx, call))
+    if (go.linked || go.thread || !call || !source_is_call(ctx, call))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go takes a direct call of a function");
     return source_spawn_target(ctx, call, binding, target);
 }
@@ -154,7 +154,8 @@ static bool source_spawn_arguments(SourceContext *ctx, SourceNode *node, SourceN
  * failure at the spawn instead of the type pool. */
 static bool source_spawn_prove(SourceContext *ctx, SourceNode *call, uint32_t function,
     const SourceDirectArguments *prepared, bool thread, XrXirType *error) {
-    if (!source_substitute(ctx,&prepared->substitution,ctx->functions[function].error_type,0,error)) return false;
+    if (!source_substitute(ctx,&prepared->substitution,ctx->functions[function].error_type,0,error) ||
+        !source_applied_fields(ctx)) return false;
     XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
     XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,function,0}};
     XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,
@@ -186,21 +187,20 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
     XrXirType error;
     if (!source_spawn_arguments(ctx,node,call,target,"`go` cannot pass this argument by `ref`",&function,&prepared) ||
         !source_spawn_prove(ctx,call,function,&prepared,false,&error)) return false;
-    bool main_domain = source_go_expr_form(ctx, node).main_domain;
-    bool background = source_go_expr_form(ctx, node).background;
-    bool pinned = source_go_expr_form(ctx, node).pinned;
+    const SourceGoExprForm go = source_go_expr_form(ctx, node);
+    const bool main_domain = go.main_domain, background = go.background, pinned = go.pinned;
+    uint32_t name = 0;
+    if (go.name && !source_literal_append(ctx, node, go.name, strlen(go.name), &name)) return false;
     /* The parser refuses main together with pinned. */
     XrXirOp spawn = pinned ? (background ? XR_XIR_GO_PINNED_BACKGROUND : XR_XIR_GO_PINNED) :
         background ? (main_domain ? XR_XIR_GO_MAIN_BACKGROUND : XR_XIR_GO_BACKGROUND) :
         main_domain ? XR_XIR_GO_MAIN : XR_XIR_GO;
-    XrXirInstruction op = {spawn, XR_XIR_UNIT, {0}, {0}, function, {0}};
+    XrXirInstruction op = {spawn, XR_XIR_UNIT, {0}, {go.name ? name + 1 : 0}, function, {0}};
     if(ctx->task_scope&&ctx->task_scope->function==ctx->function) {
         SourceTaskScope *scope=ctx->task_scope;
         if (background)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,
                 "go(background) has no effect in a task scope, which waits for every member");
-        if(error!=XR_XIR_NEVER&&scope->mode==XR_SOURCE_SCOPE_ISOLATED)
-            return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"a task that can throw cannot start in an isolated scope yet");
         XrXirCallableParameter errors[2]={{scope->child_error,XR_PARAM_READ,0},{error,XR_PARAM_READ,0}};
         if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,
             .parameters=errors,.parameter_count=2},&scope->child_error))return false;

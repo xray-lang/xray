@@ -4,7 +4,7 @@
 import time
 fn ticker(ready: Sender<i64>) {
     defer { print("ticker cleanup") }
-    ready.send(1)
+    _ = ready.send(1)
     while (true) { time.sleep(1) }
 }
 const (tx, rx) = Channel<i64>(1)

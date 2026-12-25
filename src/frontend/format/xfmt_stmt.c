@@ -68,6 +68,10 @@ static void fmt_while_stmt(XrFmtContext *ctx, AstNode *node) {
 void xfmt_emit_unvalued(XrFmtContext *ctx, AstNode *node) {
     if (!xfmt_healthy(ctx)) return;
     switch (node->type) {
+        case AST_DISCARD_STMT:
+            xfmt_write_str(ctx, "_ = ");
+            xfmt_emit_expression(ctx, node->as.expr_stmt);
+            break;
         case AST_ASSIGNMENT:
             xfmt_write_str(ctx, node->as.assignment.name);
             xfmt_write_str(ctx, " = ");
@@ -642,6 +646,7 @@ XR_FUNC void xfmt_emit_statement(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_newline(ctx);
             break;
 
+        case AST_DISCARD_STMT:
         case AST_ASSIGNMENT:
         case AST_MEMBER_SET:
         case AST_INDEX_SET:

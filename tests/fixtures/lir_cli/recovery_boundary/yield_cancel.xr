@@ -1,7 +1,7 @@
 fn step(ready: Sender<i64>, n: i64) -> i64 {
     const name = "task-${n}"
     defer { print("cleanup", name) }
-    ready.send(1)
+    _ = ready.send(1)
     print("yield")
     Coro.yield()
     print("unexpected")

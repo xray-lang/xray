@@ -58,7 +58,7 @@
       "xrt_native_array_with_capacity(": 3,
       "xrt_native_array_reserve(": 3,
       "xrt_native_array_capacity(": 5,
-      "xrt_native_array_repeat(": 5
+      "xrt_native_array_repeat(": 3
     }
   },
   "capacity_rune_negative": {
@@ -103,7 +103,9 @@
     "lowering_error": ":6:5: Array repetition for this element is not supported by LIR lowering yet"
   },
   "resize_inline_element": {
-    "lowering_error": ":4:5: Array repetition for this element is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "4\n",
+    "stderr": ""
   },
   "reserve_inline_element": {
     "lowering_error": ":4:5: Array.reserve for this element is not supported by LIR lowering yet"

@@ -118,9 +118,13 @@ XR_FUNC const XrXirNominalNativeRecord *xr_xir_nominal_native_record(const XrXir
 /* A verified pool record must match the actual governed value declaration. */
 XR_FUNC bool xr_xir_nominal_native_ordering(const XrXirTypes *types, XrXirType type);
 XR_FUNC bool xr_xir_nominal_native_utf8_error(const XrXirNominalIdentity *identity);
-/* Verified owned pools still require the exact instantiated payload projection. */
-XR_FUNC bool xr_xir_nominal_native_recv(const XrXirTypes *types, XrXirType type, XrXirType element);
-XR_FUNC bool xr_xir_nominal_native_send_result(const XrXirTypes *types, XrXirType type);
+/* Whether a type is the answer DECLARATION, one of XrNativeDeclarationId, to a
+ * channel operation on messages of ELEMENT. Verified owned pools still require
+ * the exact instantiated payload projection. */
+XR_FUNC bool xr_xir_nominal_channel_result(const XrXirTypes *types, XrXirType type, uint32_t declaration,
+    XrXirType element);
+/* An answer of a channel whose messages are the unit value. */
+XR_FUNC bool xr_xir_nominal_channel_unit(const XrXirTypes *types, XrXirType type);
 /* Metadata helpers grant no executable type or source admission.
  * Outputs publish only after complete successful validation. */
 XR_FUNC XrXirStatus xr_xir_compile_nominal_structure_verify(const XrXirCompileContext *compile_context, const XrXirNominalTable *table, const XrXirTypes *types);

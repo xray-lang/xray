@@ -77,7 +77,6 @@ enum XrLirBuiltinType {
     /* Owned handle to a lazy Iterator<i64, Never> whose producer is a generator. */
     XR_LIR_ITERATOR_I64,
     XR_LIR_JSON_CONTAINER, /* Physical JSON arm, never an SSA value type. */
-    XR_LIR_MAP_JSON_CELL, /* An activation-local binding for the canonical JSON Object. */
     XR_LIR_RUNE,
     XR_LIR_MAP_STRING_BOOL,
     XR_LIR_MAP_STRING_F64,
@@ -181,16 +180,22 @@ enum {
     XR_LIR_GO_PINNED = 8,
     XR_LIR_GO_THREAD = 16
 };
+/* The upper half of the bits of a GO or SCOPED_GO names the literal that holds
+ * the name of the task. Without one the task has the name of its worker. */
+enum { XR_LIR_GO_NAME_SHIFT = 32 };
 /* A TASK_AWAIT or TASK_WAIT_RESULT marked LANDED, in a recovered function,
  * lands its failure on one more edge after its ordinary ones, whose target
- * receives the status first. A SCOPE_JOIN
- * never lands: a request that arrives while a group is joined is delivered
- * at the next wait after it. One marked ABANDON cancels the members that still run before it waits. One
- * marked CANCELLED does the same for the cancellation set aside before it,
+ * receives the status first. A SCOPE_JOIN never lands: a request that arrives
+ * while a group is joined is delivered at the next wait after it. A plain one
+ * takes the group that a SCOPE_WAIT has drained. One marked ABANDON cancels the
+ * members that still run before it waits. One marked CANCELLED does the same for the cancellation set aside before it,
  * which goes on over the first edge. The second edge, of a group whose members
  * throw, is taken when the group itself had cancelled the member its body
- * waited for: that cancellation ends here and the group's error leaves. */
+ * waited for: that cancellation ends here and the group's error leaves. The
+ * upper half of a SCOPE_JOIN's bits names the literal that describes the error
+ * of that edge, unless the ordinal of a variant is all of it. */
 enum { XR_LIR_AWAIT_LANDED = 1, XR_LIR_AWAIT_ABANDON = 2, XR_LIR_AWAIT_CANCELLED = 4 };
+enum { XR_LIR_SCOPE_ERROR_LIMIT = 256 }; /* The enums in the union that a group passes on. */
 /* TASK_RELEASE bits: only the wait that has just ended ever named the
  * handle, so the delivered value goes with it and its receiver owns it alone. */
 enum { XR_LIR_RELEASE_DELIVERED = 1 };
@@ -230,14 +235,9 @@ static inline bool xr_lir_buffer_pointer_op(XrLirOp op) {
 static inline bool xr_lir_atomic_op(XrLirOp op) {
     return op >= XR_LIR_ATOMIC_NEW && op <= XR_LIR_ATOMIC_COMPARE_EXCHANGE;
 }
-static inline bool xr_lir_parallel_op(XrLirOp op) {
-    return op >= XR_LIR_PARALLEL_RANGE && op <= XR_LIR_PARALLEL_PLAN_MAP_INTO;
-}
-static inline bool xr_lir_parallel_map_into(XrLirOp op) {
-    return op == XR_LIR_PARALLEL_MAP_INTO || op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
-}
-static inline bool xr_lir_parallel_reduce_type(XrLirType type) {
-    return type == XR_LIR_I64 || type == XR_LIR_U8 || type == XR_LIR_U64 || type == XR_LIR_F64;
+/* A batch, as opposed to the question how many lanes one may have. */
+static inline bool xr_lir_parallel_batch(XrLirOp op) {
+    return op == XR_LIR_PARALLEL_RANGE || op == XR_LIR_PARALLEL_FILL;
 }
 static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
@@ -393,7 +393,7 @@ typedef struct XrLirInstructionView {
 } XrLirInstructionView;
 
 static inline bool xr_lir_task_timeout(XrLirOp op) {
-    return op == XR_LIR_TASK_TIMEOUT_UNIT || op == XR_LIR_TASK_TIMEOUT_I64 || op == XR_LIR_TASK_TIMEOUT_ERROR;
+    return op == XR_LIR_TASK_TIMEOUT;
 }
 
 /* The operand types PRINT formats itself. Every other printable value is
@@ -418,7 +418,16 @@ static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
  * its second edge dispatches on the pending status before reading E. */
 static inline bool xr_lir_await_error(const XrLirInstructionView *term) {
     return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_SCOPE_JOIN) &&
-        term->edge_count == 2 && !(term->bits & ~(uint64_t)(XR_LIR_AWAIT_ABANDON | XR_LIR_AWAIT_CANCELLED));
+        term->edge_count == 2 && !((uint32_t)term->bits & ~(uint32_t)(XR_LIR_AWAIT_ABANDON | XR_LIR_AWAIT_CANCELLED));
+}
+static inline uint32_t xr_lir_spawn_facts(const XrLirInstructionView *spawn) {
+    return (uint32_t)spawn->bits;
+}
+static inline uint32_t xr_lir_spawn_name(const XrLirInstructionView *spawn) {
+    return (uint32_t)(spawn->bits >> XR_LIR_GO_NAME_SHIFT);
+}
+static inline uint32_t xr_lir_scope_error_literal(const XrLirInstructionView *join) {
+    return (uint32_t)(join->bits >> 32);
 }
 /* A terminator whose last edge is its failure landing: a landed await, or a
  * try assertion with an edge of its own. The landing's first parameter

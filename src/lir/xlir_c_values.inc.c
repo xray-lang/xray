@@ -68,8 +68,6 @@ static bool c_value_mark(LirC *c, uint8_t *needed, size_t count, XrLirType type)
     /* Arrays are keyed by their admitted element shape in the separate family
      * bitmap; the bare Array tag cannot name a receiving value layout. */
     if (type==XR_LIR_SET_I64_CELL || type==XR_LIR_SET_I64_REF) type=XR_LIR_SET_I64;
-    XrLirType map = xr_lir_local_map_binding_payload(c->request->module, type);
-    if (map) type = map;
     XrLirType stored = xr_lir_value_ref_payload(c->request->module, type);
     if (stored) type = stored;
     /* A channel endpoint needs its own row: a stream's receiver arrives

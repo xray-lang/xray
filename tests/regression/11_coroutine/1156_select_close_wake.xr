@@ -1,10 +1,10 @@
 fn wait_select_close(rx: Receiver<i64>, ready: Sender<i64>, done: Sender<i64>) {
-    ready.send(1)
+    _ = ready.send(1)
     select {
         msg from rx => {}
         closed rx => {}
     }
-    done.send(1)
+    _ = done.send(1)
 }
 
 fn recv_int(rx: Receiver<i64>) -> i64 {

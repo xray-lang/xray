@@ -13,26 +13,26 @@ final class Box implements Sendable {
 }
 
 fn read_box(box: Box, go_on: Receiver<i64>, done: Sender<i64>) {
-    box.out.send(1)
-    done.send(go_on.recvOr(-1))
+    _ = box.out.send(1)
+    _ = done.send(go_on.recvOr(-1))
 }
 fn take_box(box: move Box, go_on: Receiver<i64>, done: Sender<i64>) {
-    box.out.send(2)
-    done.send(go_on.recvOr(-1))
+    _ = box.out.send(2)
+    _ = done.send(go_on.recvOr(-1))
 }
 fn read_boxes(boxes: Array<Box>, go_on: Receiver<i64>, done: Sender<i64>) {
     for (box in boxes) {
-        box.out.send(3)
+        _ = box.out.send(3)
     }
-    done.send(go_on.recvOr(-1))
+    _ = done.send(go_on.recvOr(-1))
 }
 fn read_sender(tx: Sender<i64>, go_on: Receiver<i64>, done: Sender<i64>) {
-    tx.send(4)
-    done.send(go_on.recvOr(-1))
+    _ = tx.send(4)
+    _ = done.send(go_on.recvOr(-1))
 }
 fn take_sender(tx: move Sender<i64>, go_on: Receiver<i64>, done: Sender<i64>) {
-    tx.send(5)
-    done.send(go_on.recvOr(-1))
+    _ = tx.send(5)
+    _ = done.send(go_on.recvOr(-1))
 }
 
 // Only the task holds a sender once this returns.
@@ -61,7 +61,7 @@ fn run(kind: i64) {
     print(rx.recvOr(-1))
     time.sleep(5)
     print("waiting ${rx.isClosed()}")
-    keep.send(9)
+    _ = keep.send(9)
     print(over.recvOr(-1))
     print("ended ${rx.recvOr(-2)}")
 }
@@ -83,12 +83,12 @@ fn say(name: string, held: i64) {
     print("${name} ${runtime.liveBytes() / SIZE}")
 }
 fn read_task(t: Task<string>, go_on: Receiver<i64>, done: Sender<i64>) {
-    done.send(len(await t))
-    done.send(go_on.recvOr(-1))
+    _ = done.send(len(await t))
+    _ = done.send(go_on.recvOr(-1))
 }
 fn take_task(t: move Task<string>, go_on: Receiver<i64>, done: Sender<i64>) {
-    done.send(len(await t))
-    done.send(go_on.recvOr(-1))
+    _ = done.send(len(await t))
+    _ = done.send(go_on.recvOr(-1))
 }
 fn await_in_task(taken: bool, go_on: Receiver<i64>, done: Sender<i64>) {
     const t = go text(1)
@@ -104,7 +104,7 @@ fn run_task(taken: bool) {
     await_in_task(taken, go_on, done)
     print(over.recvOr(-1))
     say("task waiting", 1)
-    keep.send(8)
+    _ = keep.send(8)
     print(over.recvOr(-1))
     say("task ended", 0)
 }

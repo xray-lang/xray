@@ -1,4 +1,4 @@
-fn give(tx: Sender<i64>) { tx.send(7) }
+fn give(tx: Sender<i64>) { _ = tx.send(7) }
 fn example() {
     const (tx, rx) = Channel<i64>(0)
     go give(tx)

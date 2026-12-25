@@ -4,7 +4,7 @@ fn unit() -> () { return () }
 fn failA() throws(A) -> i64 { throw A.Bad { text: "error é\0界" } }
 fn spinning(ready: Sender<i64>) -> i64 {
     defer { print("child-cleanup") }
-    ready.send(1)
+    _ = ready.send(1)
     while (true) { Coro.yield() }
     return 7
 }

@@ -20,7 +20,7 @@ fn exercise(n: i64) {
     const item = Payload.Held { text: "v=${n}" }
     const values = {"held": n + 2}
     const (tx, rx) = Channel<i64>(1)
-    tx.send(n + 3)
+    _ = tx.send(n + 3)
     defer { print("outer") }
     defer { print("inner") }
     print(try! checked(n))

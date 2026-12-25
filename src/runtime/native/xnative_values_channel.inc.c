@@ -93,13 +93,11 @@ XRAY_API void xrt_native_channel_owner_new(int64_t capacity, const XrtValueImage
     xrt_channel_owner_new(capacity, plan, sender, receiver, source);
 }
 
-/* The governed SendResult and Recv declarations both place success at zero,
- * the nonblocking miss at one and Closed at three. */
 static uint32_t native_channel_send_tag(XrtChannelResult result) {
     switch (result) {
-    case XRT_CHANNEL_SENT: return 0;
-    case XRT_CHANNEL_FULL: return 1;
-    case XRT_CHANNEL_CLOSED: case XRT_CHANNEL_NO_RECEIVERS: return 3;
+    case XRT_CHANNEL_SENT: return XRT_SEND_SENT;
+    case XRT_CHANNEL_FULL: return XRT_SEND_FULL;
+    case XRT_CHANNEL_CLOSED: case XRT_CHANNEL_NO_RECEIVERS: return XRT_SEND_CLOSED;
     default:
         XRT_PROVEN(false, "a nonblocking send reports only sent, full or closed");
         XR_UNREACHABLE();
@@ -111,11 +109,11 @@ static uint32_t native_channel_try_recv(XrtExec *exec, XrtManagedHeader *receive
     XrtChannelResult result = XRT_CHANNEL_EMPTY;
     native_channel_status(exec, xrt_channel_try_recv(receiver, plan, empty, &result), source_id);
     switch (result) {
-    case XRT_CHANNEL_VALUE: return 0;
-    case XRT_CHANNEL_EMPTY: return 1;
+    case XRT_CHANNEL_VALUE: return XRT_RECV_VALUE;
+    case XRT_CHANNEL_EMPTY: return XRT_RECV_EMPTY;
     case XRT_CHANNEL_CLOSED:
         (void)xrt_channel_stream_end(exec, receiver, source_id);
-        return 3;
+        return XRT_RECV_CLOSED;
     default:
         XRT_PROVEN(false, "a nonblocking receive reports only value, empty or closed");
         XR_UNREACHABLE();
@@ -136,18 +134,11 @@ XRAY_API uint32_t xrt_native_channel_i64_try_recv(XrtManagedHeader *receiver, in
         xrt_channel_endpoint_i64_plan(receiver, XRT_VALUE_RECEIVER_I64), value, source_id);
 }
 
-/* Empties the place of the reference when the send took it. */
-XR_FUNC uint32_t xrt_native_channel_send_owner(XrtExec *exec, XrtManagedHeader *sender, XrtManagedHeader **owned,
+XRAY_API uint32_t xrt_native_channel_owner_try_send(XrtManagedHeader *sender, XrtManagedHeader **owned,
     uint32_t source) {
     XrtChannelResult result = XRT_CHANNEL_SENT;
-    native_channel_status(exec, xrt_channel_try_send_owner(sender, owned, &result), source);
+    native_channel_status(xrt_exec_current(), xrt_channel_try_send_owner(sender, owned, &result), source);
     return native_channel_send_tag(result);
-}
-XRAY_API uint32_t xrt_native_channel_owner_try_send(XrtManagedHeader *sender, XrtManagedHeader *owned,
-    uint32_t source) {
-    uint32_t tag = xrt_native_channel_send_owner(xrt_exec_current(), sender, &owned, source);
-    xrt_managed_drop(owned);
-    return tag;
 }
 
 XRAY_API uint32_t xrt_native_channel_owner_try_recv(XrtManagedHeader *receiver, XrtManagedHeader **empty,

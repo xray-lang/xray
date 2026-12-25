@@ -157,7 +157,7 @@ Coroutine arguments and channel payloads must satisfy their ownership and Sendab
 
 ```xray
 fn sendAnswer(tx: Sender<i64>) {
-    tx.send(42)
+    _ = tx.send(42)
 }
 const (tx, rx) = Channel<i64>(2)
 go sendAnswer(tx)

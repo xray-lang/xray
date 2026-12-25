@@ -327,6 +327,11 @@ AstNode *xr_ast_expr_stmt(XrCompilerSession *session, AstNode *expr, int line) {
     node->as.expr_stmt = expr;
     return node;
 }
+AstNode *xr_ast_discard_stmt(XrCompilerSession *session, AstNode *value, int line) {
+    AstNode *node = xr_ast_expr_stmt(session, value, line);
+    if (node) node->type = AST_DISCARD_STMT;
+    return node;
+}
 
 /* ========== Program Node Operations ========== */
 
@@ -1932,6 +1937,8 @@ const char *xr_ast_typename(AstNodeType type) {
             return "Grouping";
         case AST_EXPR_STMT:
             return "ExprStmt";
+        case AST_DISCARD_STMT:
+            return "DiscardStmt";
         case AST_BLOCK:
             return "Block";
         case AST_VAR_DECL:
@@ -2191,6 +2198,7 @@ void xr_ast_print(AstNode *node, int indent) {
             break;
 
         case AST_EXPR_STMT:
+        case AST_DISCARD_STMT:
             xr_ast_print(node->as.expr_stmt, indent + 1);
             break;
 

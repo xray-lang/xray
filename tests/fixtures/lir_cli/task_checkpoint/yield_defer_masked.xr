@@ -14,7 +14,7 @@ fn stop(held: Task<(), Never>, start: Receiver<i64>) {
 }
 fn run() {
     const (release, reader) = Channel<i64>(1)
-    release.send(1)
+    _ = release.send(1)
     var participant = go(main) finish()
     const canceller = go(main) stop(participant, reader)
     print(participant.awaitResult().ordinal)

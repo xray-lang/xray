@@ -9,6 +9,26 @@
  * KEY CONCEPT:
  *   One evaluated logical container feeds the existing loop and cleanup machinery.
  */
+/* An optional guarded region: the emitter is in the then block until the guard closes. */
+static bool source_guard_open(SourceContext *ctx, SourceValue condition, bool when_false, SourceGuard *guard) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    uint32_t yes = body->block_count;
+    *guard = (SourceGuard) {body->count, 0, false, when_false};
+    return source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_BRANCH, XR_XIR_UNIT, {condition.id},
+            {when_false ? 0 : yes, when_false ? yes : 0}, 0, {0}}, NULL) && begin_block(ctx);
+}
+static bool source_guard_close(SourceContext *ctx, SourceGuard *guard) {
+    SourceFunction *body = &ctx->bodies[ctx->function];
+    if (!ctx->returned) {
+        guard->jump = body->count; guard->jumped = true;
+        if (!source_recipe_record(ctx, (XrXirInstruction) {XR_XIR_JUMP, XR_XIR_UNIT, {0}, {0}, 0, {0}}, NULL)) return false;
+    }
+    uint32_t join = body->block_count;
+    if (!begin_block(ctx)) return false;
+    body->recipes[guard->branch].instruction.targets[guard->when_false ? 0 : 1] = join;
+    if (guard->jumped) body->recipes[guard->jump].instruction.targets[0] = join;
+    return true;
+}
 static bool source_iteration_binding(SourceContext *ctx, SourceNode *node,
     const char *name, SourceValue value) {
     if (source_text_same(ctx, NULL, name, "_")) return true;
@@ -45,7 +65,7 @@ static bool source_receiver_loop(SourceContext *ctx, SourceNode *node, SourceVal
     if (source_for_in_stmt_form(ctx, node).is_keyvalue)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a `for` over a Receiver gives one value at a time, so it names one variable");
     XrXirType element_type = xr_xir_channel_element(&ctx->types,receiver.type), recv_type;
-    if (!source_channel_recv_type(ctx,element_type,&recv_type)) return false;
+    if (!source_channel_result_type(ctx,XR_NATIVE_DECLARATION_RECV,element_type,&recv_type)) return false;
     SourceFunction *body = &ctx->bodies[ctx->function];
     /* A receiver that is a parameter emits nothing, so the entry block may
      * not exist yet; open it before naming the head after it. */

@@ -11,7 +11,7 @@ fn consume(input: Receiver<i64>, label: string) -> string {
 
 fn publish(output: Sender<i64>) {
     time.sleep(1)
-    output.send(42)
+    _ = output.send(42)
 }
 
 fn run() {

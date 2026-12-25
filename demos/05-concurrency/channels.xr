@@ -8,9 +8,9 @@
 const (tx, rx) = Channel<i64>(3)
 
 // Send values (buffered, non-blocking up to capacity)
-tx.send(10)
-tx.send(20)
-tx.send(30)
+_ = tx.send(10)
+_ = tx.send(20)
+_ = tx.send(30)
 
 // Receive values
 match (rx.recv()) {
@@ -32,7 +32,7 @@ const (dataSender, dataReceiver) = Channel<i64>(5)
 
 fn producer(out: Sender<i64>, count: i64) {
     for (i in 0..count) {
-        out.send(i * i)
+        _ = out.send(i * i)
     }
     out.close()
 }
@@ -70,14 +70,14 @@ fn worker(id: i64, jobs: Receiver<i64>) {
 
         // Send jobs
         for (i in 0..9) {
-            workSender.send(i)
+            _ = workSender.send(i)
         }
         workSender.close()
     }
 
 // === tryRecv (non-blocking) ===
 const (trySender, tryReceiver) = Channel<i64>(1)
-trySender.send(42)
+_ = trySender.send(42)
 
 match (tryReceiver.tryRecv()) {
     Recv.Value { value: val } => print("tryRecv: value=${val}"),

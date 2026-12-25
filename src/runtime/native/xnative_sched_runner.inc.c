@@ -884,7 +884,9 @@ static XR_AINLINE void sched_step_mark(XrtRunner *self) {
 }
 
 /* A turn starts at the first checkpoint of a step, so that a step without one
- * pays nothing for it, and starts again after each yield. */
+ * pays nothing for it, and starts again after each yield. The runner looks at
+ * the timers and the shared queue right after a spent turn: a task that keeps
+ * its queue busy with long turns would hold them back for many of those. */
 XR_FUNC bool xrt_sched_turn_spent(XrtScheduler *s) {
     XrtRunner *self = s->core ? sched_runner(s) : NULL;
     if (!self) return false;
@@ -894,7 +896,24 @@ XR_FUNC bool xrt_sched_turn_spent(XrtScheduler *s) {
     bool spent = self->turn_since && self->turn_step == step;
     self->turn_step = step;
     self->turn_since = now;
+    if (spent) self->turn = SCHED_SHARED_TURNS - 1;
     return spent;
+}
+/* A step that goes on after a wait may start a batch before its first
+ * checkpoint. The batch then starts the turn. */
+static void sched_turn_start(XrtScheduler *s) {
+    XrtRunner *self = sched_runner(s);
+    if (!self) return;
+    const uint32_t step = atomic_load_explicit(&self->steps, memory_order_relaxed);
+    if (self->turn_since && self->turn_step == step) return;
+    self->turn_step = step;
+    self->turn_since = xr_time_monotonic_ns();
+}
+/* What the next checkpoint of this step will find, without a new turn. */
+static bool sched_turn_over(XrtScheduler *s) {
+    const XrtRunner *self = sched_runner(s);
+    return self && self->turn_since && self->turn_step == atomic_load_explicit(&self->steps, memory_order_relaxed) &&
+        xr_time_monotonic_ns() - self->turn_since >= SCHED_TURN_NS;
 }
 
 static void sched_long_ended(XrtScheduler *s, XrtRunner *self);
@@ -1507,6 +1526,26 @@ static XrtStatus sched_fail_worker(XrtExec *exec, XrtScheduler *s) {
     return xrt_fail_rethrow_take(exec, &failure);
 }
 
+/* Under the lock, when a host controls the execution: whether it withdrew it.
+ * The host is asked outside the lock, since it runs code of its own. */
+static bool sched_withdrawn(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    const XrtHostExecutionControl *host = m->loan.host_control;
+    if (atomic_load_explicit(&s->withdrawn, memory_order_relaxed)) return true;
+    xrt_core_unlock(m);
+    const bool current = host->current(host->context);
+    xrt_core_lock(m);
+    if (!current) atomic_store_explicit(&s->withdrawn, true, memory_order_relaxed);
+    return !current;
+}
+/* Under the lock: brings the withdrawal to the parked tasks. False when none
+ * of them heeds it. */
+static bool sched_withdraw_waits(XrtScheduler *s) {
+    bool any = false;
+    live_each(s, withdraw_parked, &any);
+    return any;
+}
+
 static bool drive_done(const XrtScheduler *s, const XrtTask *until, bool root);
 static bool root_reclaim(XrtScheduler *s, XrtTask *t);
 
@@ -1665,6 +1704,8 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
     xrt_core_lock(m);
     XR_CHECK(m->hold.depth == 1, "the entry drives outside every scheduler operation");
     if (until) task_watch(until);
+    /* A task that waits hears of a withdrawal from the monitor alone. */
+    if (XR_UNLIKELY(m->loan.host_control)) sched_ensure_monitor(s);
     m->entry_until = until;
     /* Capture the entry root's queue position without moving its activation.
      * A task that yields again is published behind this position. */
@@ -1754,6 +1795,10 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
             if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) continue;
+            /* The host may have withdrawn since the monitor looked, and then
+             * a wait that nothing else can end still ends. */
+            if (XR_UNLIKELY(m->loan.host_control) &&
+                    (sched_withdrawn(s) ? sched_withdraw_waits(s) : sched_quiescence(s, self) != SCHED_STILL)) continue;
             if ((!until && !root) || drive_done(s, until, root)) break;
             bool adopted = until && until->root_continuation;
             /* Sleep releases the lock. Before reporting a deadlock for a

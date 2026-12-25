@@ -58,7 +58,6 @@ basic/pod_slice_view_owner	stale-source	E0380: a value of this type has no such 
 basic/pod_slice_view_owner_alignment	stale-source	E0380: a value of this type has no such member: `asBytes`
 basic/range_owner	compiler-gap	INDEX_CHECK is not supported by LIR lowering yet
 basic/script_info	stale-source	E0351: there is no value with this name here: `__file__`
-basic/sort_and_typed_fast_paths	compiler-gap	`sort` works on Array<i64>, Array<string> and Array<rune> only
 basic/span_static_surface	stale-source	E0323: `for` cannot go through a value of this type
 basic/string_content_equality	compiler-gap	module slot payload type is not supported by LIR lowering yet
 basic/string_utf8_conversion	stale-source	E0351: there is no type with this name here: `StringSliceError`

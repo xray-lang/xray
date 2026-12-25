@@ -13,7 +13,7 @@ const (release, gate) = Channel<i64>(1)
 var task = go word(gate)
 var current = task.poll()
 show(current)
-release.send(27)
+_ = release.send(27)
 print(await task)
 current = task.poll()
 const preserved = current

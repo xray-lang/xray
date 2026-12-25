@@ -5,6 +5,6 @@ fn relay() throws(Failure) {
 }
 const (tx, rx) = Channel<i64>(1)
 tx.close()
-tx.send(1)
+_ = tx.send(1)
 try { relay() } catch (e: Failure) { print("business error") }
 try { throw Failure.Bad } catch (e: Failure) { print("direct throw") }

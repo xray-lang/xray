@@ -28,7 +28,7 @@ typedef enum XrLirArrayOperation {
     XR_LIR_ARRAY_OP_APPEND_BYTES, XR_LIR_ARRAY_OP_REPEAT_BYTES,
     XR_LIR_ARRAY_OP_VACATE, /* Leaves an empty owner in one element. */
     XR_LIR_ARRAY_OP_CUT, /* What ARRAY_CUT does. No intrinsic does it. */
-    XR_LIR_ARRAY_OP_REPLACE_BATCH /* Ownership event for PARALLEL_MAP_INTO. */
+    XR_LIR_ARRAY_OP_FILL /* What PARALLEL_FILL does. No intrinsic does it. */
 } XrLirArrayOperation;
 
 /* Compact Bool and Rune elements keep their exact type through scalar accesses. */
@@ -74,7 +74,6 @@ XR_FUNC XrLirStatus xr_lir_array_catalog_install(XrLirModule *);
 /* A nonzero index names a required exact inline element in this module. */
 XR_FUNC uint32_t xr_lir_inline_array_ordinal(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *, XrLirType element);
-XR_FUNC bool xr_lir_inline_array_aggregate_element(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_row_append(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *, XrLirType element);
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *, XrLirType, XrLirArrayOperation);
@@ -108,6 +107,10 @@ XR_FUNC XrLirStatus xr_lir_array_shape_view(const XrLirModule *, XrLirValue,
 /* Fixed scalar elements whose held Arrays release no element on cleanup. */
 static inline bool xr_lir_array_holdable(XrLirType element) {
     return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_U64 || element == XR_LIR_F64;
+}
+/* What one item of a parallel batch may leave in an Array. */
+static inline bool xr_lir_parallel_row(XrLirType element) {
+    return element == XR_LIR_STRING || xr_lir_array_holdable(element);
 }
 /* Marks an Array or String block parameter as held: every incoming edge must
  * pass a held value. Hold results are held by construction. */

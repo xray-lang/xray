@@ -1,7 +1,7 @@
 fn waiting(ready: Sender<i64>, data: Sender<i64>) -> i64 {
     defer { print("child-cleanup") }
-    ready.send(-7000000001)
-    data.send(7)
+    _ = ready.send(-7000000001)
+    _ = data.send(7)
     return 7
 }
 fn main() {

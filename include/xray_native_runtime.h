@@ -184,11 +184,6 @@ XRAY_API size_t xrt_print_text_i64(char *out, int64_t value);
 XRAY_API size_t xrt_print_text_f64(char *out, uint64_t bits);
 XRAY_API size_t xrt_print_text_rune(char *out, uint64_t rune, uint32_t source_location_id);
 
-
-/* xrt_sys_swap_held_lock exchanges the word that says which OS lock this thread
- * holds: 0 for none, the number of a mutex while that is the only one, or this. */
-#define XRT_HELD_LOCK_OTHER INT64_C(-1)
-
 /* The program text of a shell launch is the whole command line of the host's
  * system shell, and its argument list is empty. */
 typedef enum XrtProcessMode {

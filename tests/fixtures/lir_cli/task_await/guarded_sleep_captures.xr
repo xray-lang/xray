@@ -5,8 +5,8 @@ fn work(sender: Sender<i64>, other: Sender<i64>) -> i64 {
     time.sleep(1)
     time.sleep(1)
     sent["first"] = 41
-    sender.send(sent["first"] ?? 0)
-    other.send(42)
+    _ = sender.send(sent["first"] ?? 0)
+    _ = other.send(42)
     return 9
 }
 fn run() {

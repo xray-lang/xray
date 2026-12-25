@@ -109,7 +109,7 @@ static bool rbc_lir_value_needed(RbcLirCompiler *c) {
             if (rbc_lir_owned_spawn(c, &instruction) ||
                 instruction.op == XR_LIR_CALL_NATIVE ||
                 instruction.op == XR_LIR_TASK_LOCAL_POP ||
-                instruction.op == XR_LIR_PARALLEL_PLAN_LIMIT ||
+                instruction.op == XR_LIR_PARALLEL_LANES ||
                 rbc_lir_scalar_ref_call(c,&instruction)) return true;
             if ((instruction.op == XR_LIR_STATE_CONSTRUCT || instruction.op == XR_LIR_STATE_INITIALIZE) &&
                 rbc_lir_value_string_slot(c,instruction.bits)) return true;
@@ -340,22 +340,33 @@ static bool rbc_lir_thread(RbcLirCompiler *c, const XrLirInstructionView *i, uin
 /* A worker that may return its business error is awaited to completion
  * first. Its error, when it returned one, takes the second edge; the value
  * path that follows finds the task done. */
+static bool rbc_lir_error_probe(RbcLirCompiler *c, const XrLirInstructionView *i, XrRbcValueAccess *probe) {
+    const XrLirFunctionData *f = &c->input->functions[c->function.id - 1];
+    uint32_t literal = xr_lir_received_error_literal(c->input, f, i);
+    if (literal) {
+        /* An isolated group describes the error of a member, not its own. */
+        const XrLirType received = rbc_lir_value_type(c, probe->result);
+        probe->other = i->op == XR_LIR_SCOPE_JOIN ? xr_lir_scope_thrown(c->input, f, i->operands[0], received) : received;
+    }
+    return !literal || rbc_lir_error_literal(c, literal, &probe->index);
+}
 static bool rbc_lir_task_error_edge(RbcLirCompiler *c, const XrLirInstructionView *i) {
     XrLirBlockView failed;
     xr_lir_block_view(c->input,(XrLirBlock){c->input,c->function.id,i->edges[1].target},&failed);
     bool forwards = i->edges[1].argument_count != 0;
     XrRbcValueAccess probe = {.operation=XR_RBC_VALUE_TASK_ERROR,.source=i->operands[0],
         .result=failed.parameters[0],.window=c->register_count-1};
-    return rbc_lir_emit(c,XR_RBC_TASK_AWAIT,0,c->slots[i->operands[0]],XR_RBC_AWAIT_COMPLETION,0) &&
+    return rbc_lir_error_probe(c,i,&probe) &&
+        rbc_lir_emit(c,XR_RBC_TASK_AWAIT,0,c->slots[i->operands[0]],XR_RBC_AWAIT_COMPLETION,0) &&
         rbc_lir_value_append(c,probe) &&
         rbc_lir_emit(c,XR_RBC_EQI,probe.window,0,0,0) &&
         rbc_lir_emit(c,XR_RBC_JMP,0,0,0,1 + forwards) &&
         (!forwards || rbc_lir_value_edge(c,i->edges[1],2,1,false)) &&
         rbc_lir_jump(c,i->edges[1].target);
 }
-/* A group whose members may throw: the join word leaves the first business
- * error's ordinal plus one in the window, the probe rebuilds the error into
- * the error edge's home, and the branch follows it. */
+/* A group whose members may throw: the join word leaves in the window whether
+ * one returned a business error, the probe rebuilds the error in the error
+ * edge's home, and the branch follows it. */
 static uint32_t rbc_lir_scope_exit(const XrLirInstructionView *i) {
     return i->bits & XR_LIR_AWAIT_CANCELLED ? XR_RBC_EXIT_CANCELLED :
         i->bits & XR_LIR_AWAIT_ABANDON ? XR_RBC_EXIT_EARLY : XR_RBC_EXIT_NORMAL;
@@ -366,7 +377,8 @@ static bool rbc_lir_scope_error_join(RbcLirCompiler *c, const XrLirInstructionVi
     bool forwards = i->edges[1].argument_count != 0;
     XrRbcValueAccess probe = {.operation=XR_RBC_VALUE_SCOPE_ERROR,
         .result=failed.parameters[0],.window=c->register_count-1};
-    return rbc_lir_emit(c,XR_RBC_SCOPE_JOIN_ERROR,c->slots[i->operands[0]],probe.window,
+    return rbc_lir_error_probe(c,i,&probe) &&
+        rbc_lir_emit(c,XR_RBC_SCOPE_JOIN_ERROR,c->slots[i->operands[0]],probe.window,
             rbc_lir_scope_exit(i),0) &&
         rbc_lir_value_append(c,probe) &&
         rbc_lir_emit(c,XR_RBC_EQI,probe.window,0,0,0) &&
@@ -436,17 +448,17 @@ static bool rbc_lir_string_binding_operation(RbcLirCompiler *c,uint32_t role,XrR
 static bool rbc_lir_fixed_binding(RbcLirCompiler *c,uint32_t value) {
     const XrLirHomeBinding *binding=c->homes && c->homes->bindings ? &c->homes->bindings[value] : NULL;
     const XrtValueImage *image=xr_lir_value_image_view(c->literals->program->value_image);
-    return binding && image && binding->type && binding->type<=image->type_count &&
-        (image->types[binding->type-1].kind==XRT_VALUE_STRING ||
-         image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_I64 ||
-         (binding->kind==XR_LIR_HOME_BINDING_LOCAL &&
-          (image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_RECORD ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_STRING ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_BOOL ||
-           image->types[binding->type-1].kind==XRT_VALUE_MAP_STRING_F64)) ||
-         image->types[binding->type-1].kind==XRT_VALUE_SET_I64 ||
-         image->types[binding->type-1].kind==XRT_VALUE_CLASS);
+    if (!binding || !image || !binding->type || binding->type>image->type_count) return false;
+    switch (image->types[binding->type-1].kind) {
+    case XRT_VALUE_STRING: case XRT_VALUE_MAP_STRING_I64: case XRT_VALUE_SET_I64: case XRT_VALUE_CLASS:
+    case XRT_VALUE_MAP_STRING_RECORD: case XRT_VALUE_MAP_STRING_STRING:
+    case XRT_VALUE_MAP_STRING_BOOL: case XRT_VALUE_MAP_STRING_F64:
+        return true;
+    /* A whole read or write of a module JSON Map has a word of its own. */
+    case XRT_VALUE_MAP_STRING_JSON_SCALAR:
+        return binding->kind!=XR_LIR_HOME_BINDING_STATE_BORROW || binding->source!=value;
+    default: return false;
+    }
 }
 static bool rbc_lir_array_event_metadata(RbcLirCompiler *c,XrRbcValueAccess *access,uint32_t receiver) {
     const XrLirHomeBinding *binding=c->homes->bindings ? &c->homes->bindings[receiver] : NULL;
@@ -693,39 +705,16 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
     case XR_LIR_ITERATOR_HAS_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_HAS_NEXT; break;
     case XR_LIR_ITERATOR_NEXT: access.operation=XR_RBC_VALUE_ITERATOR_NEXT; break;
     case XR_LIR_ITERATOR_NTH: access.operation=XR_RBC_VALUE_ITERATOR_NTH; break;
-    case XR_LIR_PARALLEL_PLAN_LIMIT:
-        access.operation = XR_RBC_VALUE_PARALLEL_PLAN_LIMIT;
-        break;
-    case XR_LIR_PARALLEL_PLAN_RANGE: case XR_LIR_PARALLEL_PLAN_REDUCE: case XR_LIR_PARALLEL_PLAN_MAP:
-        access = (XrRbcValueAccess){
-            .operation=i->op == XR_LIR_PARALLEL_PLAN_REDUCE ?
-                XR_RBC_VALUE_PARALLEL_PLAN_REDUCE : i->op == XR_LIR_PARALLEL_PLAN_MAP ?
-                XR_RBC_VALUE_PARALLEL_PLAN_MAP : XR_RBC_VALUE_PARALLEL_PLAN_RANGE,
-            .result=i->result, .count=i->operand_count,
-            .index=i->op == XR_LIR_PARALLEL_PLAN_REDUCE ? (uint32_t)lir_pod_scalar(i->type) : 0
-        };
+    case XR_LIR_PARALLEL_LANES: access.operation = XR_RBC_VALUE_PARALLEL_LANES; break;
+    case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_FILL: {
+        const bool fill = i->op == XR_LIR_PARALLEL_FILL;
+        access = (XrRbcValueAccess){.operation=fill ? XR_RBC_VALUE_PARALLEL_FILL : XR_RBC_VALUE_PARALLEL_RANGE,
+            .result=i->result, .count=i->operand_count};
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
-        break;
-    case XR_LIR_PARALLEL_MAP_INTO: case XR_LIR_PARALLEL_PLAN_MAP_INTO: {
-        bool plan = i->op == XR_LIR_PARALLEL_PLAN_MAP_INTO;
-        access = (XrRbcValueAccess){
-            .operation=plan ? XR_RBC_VALUE_PARALLEL_PLAN_MAP_INTO : XR_RBC_VALUE_PARALLEL_MAP_INTO,
-            .count=i->operand_count
-        };
-        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
-        access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[plan ? 5 : 4]);
-        if (!access.index) return rbc_lir_fail(c, XR_RBC_COMPILE_INVALID, "parallel Array replacement lost its operation");
+        if (fill) access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[4]);
+        XR_CHECK(!fill || access.index, "the ownership plan names the Array that a batch extends");
         break;
     }
-    case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_MAP: case XR_LIR_PARALLEL_REDUCE:
-        access = (XrRbcValueAccess){
-            .operation=i->op == XR_LIR_PARALLEL_REDUCE ? XR_RBC_VALUE_PARALLEL_REDUCE :
-                i->op == XR_LIR_PARALLEL_MAP ? XR_RBC_VALUE_PARALLEL_MAP : XR_RBC_VALUE_PARALLEL_RANGE,
-            .result=i->result, .count=i->operand_count,
-            .index=i->op == XR_LIR_PARALLEL_REDUCE ? (uint32_t)lir_pod_scalar(i->type) : 0
-        };
-        if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
-        break;
     case XR_LIR_ITERATOR_CLOSE: access.operation=XR_RBC_VALUE_ITERATOR_CLOSE; break;
     case XR_LIR_CHANNEL_PRODUCE: access.operation=XR_RBC_VALUE_CHANNEL_PRODUCE; break;
     case XR_LIR_CHANNEL_MERGE:
@@ -769,9 +758,11 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access.operation = XR_RBC_VALUE_TASK_POLL;
         if (i->bits && !rbc_lir_error_row(c, (XrLirType)i->bits, &access.index)) return false;
         break;
-    case XR_LIR_TASK_TIMEOUT_I64: access.operation=XR_RBC_VALUE_TASK_TIMEOUT_I64; break;
-    case XR_LIR_TASK_TIMEOUT_ERROR:
-        access.operation=XR_RBC_VALUE_TASK_TIMEOUT_ERROR;
+    case XR_LIR_TASK_TIMEOUT:
+        if (i->type == XR_LIR_I1) return true; /* A register holds that result. */
+        access.operation = XR_RBC_VALUE_TASK_TIMEOUT_I64;
+        if (xr_lir_timeout_value(c->input, i)) break;
+        access.operation = XR_RBC_VALUE_TASK_TIMEOUT_ERROR;
         if (!xr_lir_typed_timeout_shape(c->input,&c->input->functions[c->function.id-1],i,&access.index)) return false;
         break;
     case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;

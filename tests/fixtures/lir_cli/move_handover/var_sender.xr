@@ -1,5 +1,5 @@
 fn producer(out: move Sender<i64>) {
-    out.send(7)
+    _ = out.send(7)
 }
 
 fn consume() {

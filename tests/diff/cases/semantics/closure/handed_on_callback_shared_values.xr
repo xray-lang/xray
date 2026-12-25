@@ -1,0 +1,51 @@
+// A callback that is handed on inside another closure may hold a value that
+// tasks share: an Atomic or a channel end.
+fn run(body: nosuspend fn(i64)) {
+    body(1)
+    body(2)
+}
+
+fn handOn(body: nosuspend fn(i64)) {
+    run(i => { body(i * 10) })
+}
+
+class Batch<S> {
+    private _states: Array<S>
+
+    init(states: Array<S>) {
+        this._states = states
+    }
+
+    forEach(body: nosuspend fn(S, i64)) {
+        const states = this._states
+        run(i => { body(states[i - 1], i) })
+    }
+}
+
+fn demo() {
+    const total = Atomic<i64>(0)
+    handOn(i => { total.add(i) })
+    print(total.load())
+
+    const batch = Batch<string>(["a", "b"])
+    batch.forEach((state, i) => {
+        total.add(i)
+        print(state, i)
+    })
+    print(total.load())
+
+    const (tx, rx) = Channel<i64>(4)
+    handOn(i => {
+        match (tx.trySend(i)) {
+            TrySendResult.Sent => {},
+            _ => { print("full") }
+        }
+    })
+    handOn(i => {
+        match (rx.tryRecv()) {
+            Recv.Value { value: v } => { print(i, v) },
+            _ => { print("empty") }
+        }
+    })
+}
+demo()

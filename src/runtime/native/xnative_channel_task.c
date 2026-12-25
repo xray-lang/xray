@@ -72,26 +72,24 @@ static XrtManagedHeader *task_argument_owner(const XrtTaskArgument *stored) {
         xrt_task_argument_function(stored)->owner : stored->as.managed;
 }
 
-static bool task_function_matches(const XrtFunction *binding, bool forwarded) {
+/* Any worker may run a function whose signature says so. Its environment then
+ * holds nothing that belongs to one worker, and publication marks every owner
+ * in it as shared. */
+static bool task_function_matches(const XrtFunction *binding) {
     XrtEnvironmentBorrow environment = {0};
     XrtValuePlanSpec shape, signature;
     if (!binding || !binding->entry) return false;
-    /* Without captures there is nothing that the task could share. */
-    if (!binding->owner) return !binding->environment;
+    /* Without captures a function names at most the constants of its modules,
+     * through the view that every worker has of them. */
+    if (!binding->owner) return !binding->environment ||
+        binding->environment == (uintptr_t)xrt_module_worker_view(xrt_native_worker_state());
     if (xrt_environment_borrow_owned(binding->owner, &environment) != XRT_MANAGED_OK ||
         binding->environment != (uintptr_t)environment.payload ||
         !xrt_value_plan_matches_native_entry(environment.plan, binding->entry) ||
         xrt_value_plan_view(environment.plan, &shape) != XRT_MANAGED_OK ||
         shape.kind != XRT_VALUE_ENVIRONMENT ||
-        xrt_value_plan_view(shape.entry.signature, &signature) != XRT_MANAGED_OK ||
-        (signature.signature.flags & XRT_VALUE_C_ABI) ||
-        (forwarded && !(signature.signature.flags & XRT_VALUE_SENDABLE))) return false;
-    for (size_t p = 0; p < shape.capture_count; ++p) {
-        XrtValuePlanSpec capture;
-        if (xrt_value_plan_view(shape.captures[p].type, &capture) != XRT_MANAGED_OK ||
-            capture.kind != XRT_VALUE_I64) return false;
-    }
-    return true;
+        xrt_value_plan_view(shape.entry.signature, &signature) != XRT_MANAGED_OK) return false;
+    return (signature.signature.flags & (XRT_VALUE_C_ABI | XRT_VALUE_SENDABLE)) == XRT_VALUE_SENDABLE;
 }
 
 static void drop_task_arguments(void *context) {
@@ -154,7 +152,7 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
     XrtManagedStatus status = s->billing ? XRT_MANAGED_OK : xrt_native_values_prepare(s->values,&s->billing);
     size_t bytes = overhead + count * sizeof(XrtTaskArgument);
     for (uint32_t i = 0; i < count; ++i) {
-        if (borrowed[i].kind != XRT_TASK_ARGUMENT_FUNCTION && borrowed[i].kind != XRT_TASK_ARGUMENT_FORWARDED_FUNCTION) continue;
+        if (borrowed[i].kind != XRT_TASK_ARGUMENT_FUNCTION) continue;
         if (bytes > SIZE_MAX - sizeof(XrtFunction)) {
             xrt_fatal_managed(exec, XRT_MANAGED_OVERFLOW, source);
         }
@@ -186,16 +184,14 @@ static XrtTaskHandle spawn_arguments(XrtExec *exec, XrtNativeTaskOwnedStart work
                 drop_task_arguments(values);
                 xrt_fatal_managed(exec, status, source);
             }
-        } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION || value.kind == XRT_TASK_ARGUMENT_FORWARDED_FUNCTION) {
-            if (!task_function_matches(value.as.function, value.kind == XRT_TASK_ARGUMENT_FORWARDED_FUNCTION))
-                status = XRT_MANAGED_ARGUMENT;
+        } else if (value.kind == XRT_TASK_ARGUMENT_FUNCTION) {
+            if (!task_function_matches(value.as.function)) status = XRT_MANAGED_ARGUMENT;
             else if (!value.moved && value.as.function->owner && !xrt_managed_retain(value.as.function->owner))
                 status = XRT_MANAGED_REFCOUNT;
             if (status != XRT_MANAGED_OK) {
                 drop_task_arguments(values);
                 xrt_fatal_managed(exec, status, source);
             }
-            value.kind = XRT_TASK_ARGUMENT_FUNCTION;
             *bindings = *value.as.function;
             value.as.function_offset = (size_t)((unsigned char *)bindings - (unsigned char *)&values[i]);
             ++bindings;
@@ -267,10 +263,8 @@ XRAY_API void xrt_native_channel_i64_wait_drop(XrtChannelI64Wait *wait) {
     *wait = (XrtChannelI64Wait){0};
     xrt_channel_wait_drop(operation);
 }
-static XrtChannelOwnerResult channel_owner_finish(XrtExec *exec, XrtChannelI64Wait *wait, bool timed,
-    uint32_t source) {
+XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
     XRT_PROVEN(wait && wait->operation && wait->ready, "a channel operation finishes the token it parked");
-    XrtChannelOwnerResult answer = {0};
     bool sending = false;
     XrtChannelResult outcome = XRT_CHANNEL_CANCELLED;
     int64_t word = 0;
@@ -279,44 +273,33 @@ static XrtChannelOwnerResult channel_owner_finish(XrtExec *exec, XrtChannelI64Wa
     XRT_PROVEN(taken, "only a completed held waiter is finished");
     (void)taken;
     *wait = (XrtChannelI64Wait){0};
-    memcpy(&answer.value, &word, sizeof(answer.value));
-    if (timed && outcome == XRT_CHANNEL_TIMED_OUT) answer.tag = 2;
-    else if (timed && (outcome == XRT_CHANNEL_CLOSED || outcome == XRT_CHANNEL_NO_RECEIVERS)) answer.tag = 3;
-    else if (timed && outcome == XRT_CHANNEL_BAD_CLOCK) xrt_fatal_timer_clock(exec, source);
-    else answer.tag = (uint32_t)xrt_channel_i64_outcome(exec, sending, outcome, 0, source).tag;
-    return answer;
+    return xrt_channel_owner_outcome(xrt_exec_current(), sending, outcome, word, source);
 }
-XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_timed_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
-    return channel_owner_finish(xrt_exec_current(), wait, true, source);
-}
-XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
-    return channel_owner_finish(xrt_exec_current(), wait, false, source);
-}
-/* The outcome that the finish of a timed operation reports with this tag. */
+/* The outcome of a timed operation whose try answered TAG, and that waits no
+ * longer for its place or its message. */
 static XrtChannelResult channel_timed_result(bool sending, uint32_t tag) {
-    XRT_PROVEN(!tag || tag == 2 || tag == 3, "a timed operation completes with a value, a timeout or an end");
-    if (!tag) return sending ? XRT_CHANNEL_SENT : XRT_CHANNEL_VALUE;
-    return tag == 2 ? XRT_CHANNEL_TIMED_OUT : sending ? XRT_CHANNEL_NO_RECEIVERS : XRT_CHANNEL_CLOSED;
+    if (sending) return tag == XRT_SEND_SENT ? XRT_CHANNEL_SENT :
+        tag == XRT_SEND_CLOSED ? XRT_CHANNEL_CLOSED : XRT_CHANNEL_TIMED_OUT;
+    return tag == XRT_RECV_VALUE ? XRT_CHANNEL_VALUE :
+        tag == XRT_RECV_CLOSED ? XRT_CHANNEL_CLOSED : XRT_CHANNEL_TIMED_OUT;
 }
 static XrtChannelOwnerResult channel_owner_timeout_begin(XrtManagedHeader *endpoint, bool sending,
     XrtManagedHeader *owned, int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
     XrtScheduler *scheduler = xrt_execution_tasks();
     XRT_PROVEN(scheduler && empty && !empty->operation && !empty->ready, "a timed operation begins on an empty token");
     XrtExec *exec = xrt_exec_current();
-    XrtChannelOwnerResult answer = {0};
     ms = xrt_timer_delay(ms);
     /* An operation that completes now needs no deadline and no waiter. */
-    if (sending) answer.tag = xrt_native_channel_send_owner(exec, endpoint, &owned, source);
-    else answer.tag = xrt_native_channel_owner_try_recv(endpoint, &answer.value, source);
-    if (exec->status == XRT_STATUS_OK && answer.tag == 1 && ms)
+    uint32_t tag = sending ? xrt_native_channel_owner_try_send(endpoint, &owned, source) :
+        xrt_native_channel_owner_try_recv(endpoint, &owned, source);
+    if (exec->status != XRT_STATUS_OK) return (XrtChannelOwnerResult){0};
+    if (ms && tag == (sending ? (uint32_t)XRT_SEND_FULL : (uint32_t)XRT_RECV_EMPTY))
         return xrt_channel_owner_timed_begin(exec, scheduler, endpoint, sending, owned, ms, empty, source);
-    if (sending) xrt_managed_drop(owned);
-    if (exec->status != XRT_STATUS_OK) return answer;
-    if (answer.tag == 1) answer.tag = 2;
     int64_t word = 0;
-    memcpy(&word, &answer.value, sizeof(answer.value));
-    return xrt_channel_timed_yield(scheduler, endpoint, sending, word, channel_timed_result(sending, answer.tag),
-        empty) ? (XrtChannelOwnerResult){0} : answer;
+    memcpy(&word, &owned, sizeof(owned));
+    XrtChannelResult outcome = channel_timed_result(sending, tag);
+    return xrt_channel_timed_yield(scheduler, endpoint, sending, word, outcome, empty) ?
+        (XrtChannelOwnerResult){0} : xrt_channel_owner_outcome(exec, sending, outcome, word, source);
 }
 XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_send_timeout_begin_status(XrtManagedHeader *endpoint,
     XrtManagedHeader *owned, int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
@@ -345,9 +328,6 @@ XRAY_API XrtChannelOwnerResult xrt_native_channel_owner_recv_begin_status(XrtSch
     return channel_owner_begin_entry(xrt_exec_current(), scheduler, endpoint, false, NULL, empty, source);
 }
 
-XRAY_API XrtChannelI64Result xrt_native_channel_i64_timed_finish_status(XrtChannelI64Wait *wait, uint32_t source) {
-    return xrt_channel_i64_finish_wait(xrt_exec_current(), wait, true, source);
-}
 static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint, bool sending, int64_t value,
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
     XRT_PROVEN(empty && !empty->ready && !empty->operation, "a timed operation begins on an empty token");
@@ -357,16 +337,11 @@ static XrtChannelI64Result channel_i64_timeout_begin(XrtManagedHeader *endpoint,
     uint32_t tag = sending ? xrt_native_channel_i64_try_send(endpoint, value, source) :
         xrt_native_channel_i64_try_recv(endpoint, &value, source);
     if (exec->status != XRT_STATUS_OK) return (XrtChannelI64Result){0};
-    if (tag == 1 && !ms) tag = 2;
-    if (tag != 1) {
-        if (sending || tag) value = 0;
-        return xrt_channel_timed_yield(xrt_execution_tasks(), endpoint, sending, value,
-            channel_timed_result(sending, tag), empty) ? (XrtChannelI64Result){0} :
-            (XrtChannelI64Result){.tag=tag, .value=value};
-    }
-    XrtChannelI64Result result = xrt_channel_i64_timed_begin(exec, xrt_execution_tasks(), endpoint, sending, value,
-        ms, empty, source);
-    return result;
+    if (ms && tag == (sending ? (uint32_t)XRT_SEND_FULL : (uint32_t)XRT_RECV_EMPTY))
+        return xrt_channel_i64_timed_begin(exec, xrt_execution_tasks(), endpoint, sending, value, ms, empty, source);
+    XrtChannelResult outcome = channel_timed_result(sending, tag);
+    return xrt_channel_timed_yield(xrt_execution_tasks(), endpoint, sending, value, outcome, empty) ?
+        (XrtChannelI64Result){0} : xrt_channel_i64_outcome(exec, sending, outcome, value, source);
 }
 XRAY_API XrtChannelI64Result xrt_native_channel_i64_send_timeout_begin_status(XrtManagedHeader *endpoint, int64_t value,
     int64_t ms, XrtChannelI64Wait *empty, uint32_t source) {
@@ -391,10 +366,10 @@ XRAY_API void *xrt_native_channel_i64_spill(size_t size, XrtChannelI64Wait *wait
 #include "xnative_channel_i64_select.inc.c"
 
 XRAY_API XrtTaskHandle xrt_native_scope_submit_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
-    const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    return spawn_arguments_entry(worker,arguments,count,source,NULL,0,ARGUMENT_WORKER,scope);
+    const XrtTaskArgument *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
+    return spawn_arguments_entry(worker,arguments,count,source,name,name_length,ARGUMENT_WORKER,scope);
 }
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main_arguments(XrtTaskScope *scope, XrtNativeTaskOwnedStart worker,
-    const XrtTaskArgument *arguments, uint32_t count, uint32_t source) {
-    return spawn_arguments_entry(worker,arguments,count,source,NULL,0,ARGUMENT_MAIN,scope);
+    const XrtTaskArgument *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
+    return spawn_arguments_entry(worker,arguments,count,source,name,name_length,ARGUMENT_MAIN,scope);
 }

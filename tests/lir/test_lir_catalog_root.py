@@ -11,7 +11,6 @@ import tempfile
 
 from test_lir_pipeline_eval import compile_command
 from test_lir_test_role_startup import invoke
-from xraytest.lir_refusal import paranoid_build, valid_lowering_refusal
 from xraytest.toolchain import add_native_sanitizers
 
 
@@ -31,17 +30,11 @@ STRUCT_CONSTRUCTOR = REFUSED + b"JSON decoding does not run the constructor of a
 RUNE = REFUSED + b"a rune is written as a string and is read as one"
 OTHER_KEY = REFUSED + b"the keys of a JSON object are strings"
 UNTAGGED = REFUSED + b"a document does not say which type of a tuple or a union it holds"
-NO_CARRIER = "record field has no canonical physical carrier is not supported by LIR lowering yet"
 
 
 def require(condition, evidence):
     if not condition:
         raise RuntimeError(evidence)
-
-
-def lacks_carrier(args, source, position, actual):
-    """Whether lowering refused the source at the position, in the form of this build."""
-    return valid_lowering_refusal(source, f"{position}{NO_CARRIER}", actual, paranoid=paranoid_build(args.binary))
 
 
 def check_native_pair(args, work, generated, binary, vm, expected, *, document_reader=False):
@@ -375,13 +368,13 @@ def run_json_public_controls(args, work):
     work.mkdir()
     cases = {
         "readonly": (b'const root: JSON.Object = {"a": 1}\ntry! JSON.set(root, ["a"], 2)\n',
-                     b"JSON path editing requires a mutable root binding"),
+                     b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
         "readonly-index": (b'const root: JSON.Object = {"entry": JSON.value<JSON.Object>({"x": 1})}\n'
                            b'try! JSON.set(root["entry"], ["x"], 2)\n',
-                           b"E0353: only a `var`, or a field or element of one, can be changed here"),
+                           b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
         "readonly-array-index": (b'const roots: Array<JSON.Value> = [JSON.value<JSON.Object>({"x": 1})]\n'
                                  b'try! JSON.set(roots[0], ["x"], 2)\n',
-                                 b"E0353: only a `var`, or a field or element of one, can be changed here"),
+                                 b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
         "readonly-class-field": (b'class Box { const root: JSON.Value; init(root: JSON.Value) { this.root = root } }\n'
                                  b'const box = Box(JSON.value(1))\ntry! JSON.set(box.root, ["x"], 2)\n',
                                  b"E0377: field access is not permitted"),
@@ -391,13 +384,13 @@ def run_json_public_controls(args, work):
         "readonly-struct-binding": (b'struct Box { root: JSON.Object }\n'
                                     b'const root: JSON.Object = {"x": 1}\nconst box = Box{root: root}\n'
                                     b'try! JSON.remove(box.root, ["x"])\n',
-                                    b"E0353: only a `var`, or a field or element of one, can be changed here"),
+                                    b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
         "readonly-struct-field": (b'struct Box { const root: JSON.Object }\n'
                                   b'const root: JSON.Object = {"x": 1}\nvar box = Box{root: root}\n'
                                   b'try! JSON.set(box.root, ["x"], 2)\n',
                                   b"E0377: field access is not permitted"),
         "temporary": (b'try! JSON.remove(JSON.value<JSON.Object>({"a": 1}), ["a"])\n',
-                      b"JSON path editing requires a mutable root binding"),
+                      b"E0356: this call edits its argument, which must name a variable, a field or an element"),
         "decode-rune": (b'const value = JSON.decode<rune>(JSON.value("A"))\n',
                         RUNE),
         "decode-explicit-init": (b'struct R { x: i64; init(x: i64) { this.x = x + 10 } }\n'
@@ -455,11 +448,6 @@ def run_json_public_controls(args, work):
                                          b'print(try! JSON.stringify(value))\n',
                                          b"E0358: this type argument does not satisfy the constraint of its parameter: "
                                          b"JSON encoding of private fields requires @derive(JSON)"),
-        "decode-nested-json-array": (b'struct R { items: Array<Array<JSON.Value>> }\n'
-                                     b'const items: Array<JSON.Value> = [JSON.value<Array<JSON.Value>>([1])]\n'
-                                     b'const input: JSON.Object = {"items": JSON.value(items)}\n'
-                                     b'const value = JSON.decodeObject<R>(input)\n',
-                                     NO_CARRIER),
         "unhandled": (b'var root: JSON.Object = {"a": 1}\nfn unhandled() { JSON.remove(root, ["a"]) }\n',
                       b"E0331: escaping error exceeds the declared throws type; catch it or declare throws "
                       b"(uncovered: `json.PathError`)"),
@@ -473,9 +461,9 @@ def run_json_public_controls(args, work):
             ("c", [args.binary, "build", "--c-only", source, "-o", generated]),
         ):
             actual = invoke(work, f"{name}-{mode}", command)
-            refused = (lacks_carrier(args, source, ":2:7: ", actual) if message is NO_CARRIER else
-                       actual[:2] == (1, b"") and actual[2].rstrip().endswith(message))
+            refused = actual[:2] == (1, b"") and actual[2].rstrip().endswith(message)
             require(refused and not generated.exists(), (*actual, work))
+    run_public_json_document(args, work / "nested-value-array", "public_nested_value_array_decode")
 
 
 def run_warm_ctfe_pair(args, warm, root, provider, consumer, expected, *, document_reader=False):

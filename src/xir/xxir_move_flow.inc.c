@@ -50,8 +50,9 @@ static bool move_binds(VerifyContext *context,const XrXirFunction *function,cons
     if(!xr_xir_op_starts_binding(op->op)||argument!=(op->op==XR_XIR_PLACE_INIT?1u:0u))return false;
     const XrXirTypes *types=context->module->types;XrXirOwnerKind kind;
     XrXirType type=xr_xir_operand_type(function,op->args[argument]);
-    if(!context->owner_work||!xr_xir_type_node(types,type))kind=xr_xir_type_owner_kind(types,type,context->owner_work);
+    if(!xr_xir_type_node(types,type))kind=xr_xir_type_owner_kind(types,type,context->owner_work);
     else {
+        XR_DCHECK(context->owner_work,"the kinds of owners are not prepared");
         uint8_t *known=(uint8_t *)(context->owner_work+(size_t)3*types->count)+
             ((uint32_t)type-XR_XIR_CONSTRUCTED_TYPE_BASE);
         if(!*known)*known=(uint8_t)(1+xr_xir_type_owner_kind(types,type,context->owner_work));
@@ -297,7 +298,9 @@ static XrXirStatus move_check(const XrXirFunction *function,const uint8_t *waits
             /* Each run of the block makes this value anew, and nothing else uses it. */
             if(!cell&&value>=function->parameter_count+function->blocks[block].first&&uses[value]==1)continue;
             if(!graph.nodes) {
-                status=initialization_allocate(&graph,function,NULL,&context->remaining);
+                /* The flow also passes the bindings that this scan has yet to reach. */
+                status=move_kinds(context);
+                if(status==XR_XIR_OK)status=initialization_allocate(&graph,function,NULL,&context->remaining);
                 if(status==XR_XIR_OK)status=initialization_connect(&graph);
                 if(status==XR_XIR_OK)aliases=xir_compile_calloc(&context->remaining,values,sizeof(*aliases),&status);
             }

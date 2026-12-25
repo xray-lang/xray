@@ -1,7 +1,6 @@
 fn send(tx: Sender<i64>) -> i64 {
     defer { print("send-cleanup") }
-    tx.send(-7000000001)
-    return 9
+    return match (tx.send(-7000000001)) { SendResult.Sent => 9, SendResult.Closed { value } => value }
 }
 fn close(tx: Sender<i64>) {
     tx.close()

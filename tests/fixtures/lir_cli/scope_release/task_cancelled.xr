@@ -29,14 +29,14 @@ fn hold(ready: Sender<i64>, turns: i64) {
         if (i == 1) {
             const c = go text(i)
             print(len(await c))
-            ready.send(1)
+            _ = ready.send(1)
             time.sleep(60000)
             print("never ${len(await c)}")
         }
         time.sleep(1)
         print("turn ${len(await b)}")
     }
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(60000)
     print("never ${len(await a)}")
 }

@@ -1,6 +1,13 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn consume(requests: Receiver<string>, ready: Sender<i64>) {
     defer { requests.close() }
-    ready.send(1)
+    _ = ready.send(1)
     requests.recv()
 }
 
@@ -8,7 +15,7 @@ fn drainBuffered() {
     const (tx, rx) = Channel<string>(1)
     const (ready, received) = Channel<i64>(1)
     const size = ready.capacity
-    assert(tx.trySend("buffered ${size}") == SendResult.Sent)
+    assert(answer(tx.trySend("buffered ${size}")) == "sent")
     consume(rx, ready)
     assert(received.recvOr(0) == 1)
     assert(tx.isClosed() && rx.isClosed())
@@ -21,7 +28,7 @@ fn handOff() {
     const waiter = go(main) consume(rx, ready)
     const count = received.recvOr(0)
     assert(count == 1)
-    tx.send("handoff ${count}")
+    _ = tx.send("handoff ${count}")
     await waiter
     assert(tx.isClosed() && rx.isClosed())
     print("rendezvous")
@@ -49,7 +56,7 @@ fn cancelReceive() {
         _ => assert(false),
     }
     assert(rx.isClosed())
-    assert(tx.trySend("late") == SendResult.Closed)
+    assert(answer(tx.trySend("late")) == "closed")
 }
 
 drainBuffered()

@@ -3,7 +3,7 @@ fn unfinished() { time.sleep(10000) }
 fn waiter(ready: Sender<i64>) {
     defer { print("waiter-cleanup") }
     const task = go unfinished()
-    ready.send(1)
+    _ = ready.send(1)
     print("waiter-armed")
     await task
     print("unreachable")

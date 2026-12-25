@@ -1,8 +1,0 @@
-enum Level {
-    Normal,
-    Urgent { label: string }
-}
-
-fn carry(level: Level) -> (Level, bool) { return (level, true) }
-const pair = carry(Level.Urgent { label: "雪" })
-print(pair[1])

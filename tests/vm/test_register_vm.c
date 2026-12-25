@@ -152,7 +152,37 @@ static void test_task_group_words(void) {
     code[4] = XR_RBC_SCOPE_JOIN | (1u << 24);
     reject_prepare(&fixture.module, 0, NULL, 0);
     emit(code, 4, XR_RBC_SCOPE_JOIN, 0, 1, 0);
-    code[0] = XR_RBC_SCOPE_BEGIN | (1u << 16); /* opening a group has no option */
+    emit(code, 0, XR_RBC_SCOPE_BEGIN, 0, 1, 0); /* a member that fails leaves the others running */
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 7);
+    code[0] = XR_RBC_SCOPE_BEGIN | (2u << 16); /* the only option of a group */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+}
+
+/* The wait at the end of a scope leaves the group to its join. */
+static void test_task_group_wait_words(void) {
+    TaskWordFixture fixture;
+    make_task_words(&fixture, true);
+    uint32_t code[9];
+    XrRbcRegisterKind kinds[] = {XR_RBC_TASK_GROUP, XR_RBC_TASK_I64, XR_RBC_BITS, XR_RBC_CALL_WINDOW};
+    fixture.functions[0] = (XrRbcFunction){.code=code, .code_count=9, .register_count=4,
+        .register_kinds=kinds, .register_kind_count=4};
+    emit(code, 0, XR_RBC_SCOPE_BEGIN, 0, 0, 0);
+    immediate(code, 1, XR_RBC_LOADI, 3, 42);
+    immediate(code, 2, XR_RBC_TASK_SPAWN, 1, 1);
+    emit(code, 3, XR_RBC_SCOPE_MEMBER, 0, 1, 0);
+    emit(code, 4, XR_RBC_SCOPE_WAIT, 0, 0, 0);
+    emit(code, 5, XR_RBC_SCOPE_JOIN, 0, 0, 0);
+    emit(code, 6, XR_RBC_TASK_AWAIT, 2, 1, 0);
+    emit(code, 7, XR_RBC_TASK_RELEASE, 1, 0, 0);
+    emit(code, 8, XR_RBC_RET, 2, 0, 0);
+    uint64_t bits = 0;
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 42);
+    emit(code, 5, XR_RBC_SCOPE_WAIT, 0, 0, 0); /* waiting does not consume the group */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 4, XR_RBC_SCOPE_JOIN, 0, 0, 0); /* and a joined group has no wait */
+    reject_prepare(&fixture.module, 0, NULL, 0);
+    emit(code, 5, XR_RBC_SCOPE_JOIN, 0, 0, 0);
+    code[4] = XR_RBC_SCOPE_WAIT | (1u << 16); /* a wait has no option */
     reject_prepare(&fixture.module, 0, NULL, 0);
 }
 
@@ -461,7 +491,7 @@ static void test_encoding(void) {
         {XR_RBC_JMP, 0, 0, 0, XR_RBC_JUMP_MAX + 1},
         {XR_RBC_JMP, 0, 0, 0, XR_RBC_JUMP_MIN - 1},
         {XR_RBC_RET0, 1, 0, 0, 0},
-        {XR_RBC_SCOPE_BEGIN, 0, 1, 0, 0},
+        {XR_RBC_SCOPE_BEGIN, 0, 0, 1, 0},
         {XR_RBC_SCOPE_JOIN, 0, 0, 1, 0},
         {XR_RBC_MOV, 0, 0, 1, 0},
         {XR_RBC_FLEK, 255, 0, 0, 0},
@@ -2070,6 +2100,7 @@ int main(int argc, char **argv) {
     test_task_words();
     test_bool_task_words();
     test_task_group_words();
+    test_task_group_wait_words();
     test_cancel_mask_words();
     test_cancelled_wait_words();
     test_loop_task_group_words();

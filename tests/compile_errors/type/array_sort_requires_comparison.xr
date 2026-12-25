@@ -1,0 +1,5 @@
+struct Point { x: i64 }
+fn bad() {
+    var points = [Point{x: 2}, Point{x: 1}]
+    points.sort()
+}

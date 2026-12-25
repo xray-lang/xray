@@ -23,7 +23,7 @@ fn live() -> i64 { return runtime.sharedBytes() / UNIT }
 fn say(name: string, base: i64) { print("${name} ${live() - base}") }
 // The caller cancels the task when it reports that it goes to sleep.
 fn rest(ready: Sender<i64>) {
-    ready.send(1)
+    _ = ready.send(1)
     time.sleep(60000)
 }
 

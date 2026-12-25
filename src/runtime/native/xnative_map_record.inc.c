@@ -258,9 +258,8 @@ XR_FUNCDEF XrtManagedStatus xrt_map_record_set_value(XrtPlace place,
     const XrtBoundRecordMap *binding, const XrtStringBacking *key, const void *row) {
     XRT_PROVEN(binding && binding->element && xrt_map_record_ops_plan(binding->ops) == binding->element &&
         map_record_box_ops(binding->boxes, binding->element) && row &&
-        xrt_backing_string_matches((const XrtManagedHeader *)key) &&
-        place.frame && !place.external && place.nulls == XRT_PLACE_NONNULL,
-        "a record Map value set names its bound element, a String key, a row and a frame place");
+        xrt_backing_string_matches((const XrtManagedHeader *)key) && place.nulls == XRT_PLACE_NONNULL,
+        "a record Map value set names its bound element, a String key, a row and a non-null place");
     const MapRecordEdit edit = {.plan=binding->element, .entry.key=(XrtStringBacking *)key};
     return map_record_set(place, binding->ops, edit, binding->boxes, row);
 }

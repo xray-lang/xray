@@ -17,7 +17,7 @@ fn work(started: Sender<i64>) {
             time.sleep(1)
             log.say(text)
         }
-        started.send(i)
+        _ = started.send(i)
         time.sleep(60000)
     }
 }

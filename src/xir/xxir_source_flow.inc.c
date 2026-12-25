@@ -116,11 +116,11 @@ static bool source_write_scan(SourceNode *node, void *pointer) {
         break;
     }
     case XR_HIR_NODE_UPDATE: written = source_written_update(scan->ctx, node); break;
-    case XR_HIR_NODE_CALL: case XR_HIR_NODE_OPTIONAL_SCOPE: {
-        if (source_is_super_call(scan->ctx, node) || source_is_optional_link(scan->ctx, node)) break;
+    case XR_HIR_NODE_CALL: {
+        if (source_is_super_call(scan->ctx, node)) break;
         const SourceCallExprForm call = source_call_expr_form(scan->ctx, node);
         for (int a = 0; a < call.arg_count; ++a) {
-            if (!call.arg_accesses || call.arg_accesses[a]!=XR_CALL_ARG_REF) continue;
+            if (!call.arg_accesses || !xr_call_arg_access_lends(call.arg_accesses[a])) continue;
             SourceNode *root=source_ref_root_syntax(scan->ctx,call.arguments[a]);
             if (scan->ctx->diagnostic.status!=XR_XIR_OK) return false;
             if (!root || !source_is_name(root) ||

@@ -81,7 +81,7 @@ def main() -> None:
              "string_append_invariant", "string_append_carried_literal", "string_parameter_loop", "panic_nullable_string_append", "map_snapshots", "map_display",
              "map_stationary_reads", "map_mixed_scalar_cycle", "map_local_read", "map_local_forwarding", "map_edit_lifetime",
              "map_key_mutation", "map_borrowed_literal_key",
-             "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values", "xml_report_roundtrip")
+             "class_plain_payload", "set_values", "yaml_typed_values", "yaml_stringify_values", "yaml_parse_values", "xml_report_roundtrip")
     rejected_sources = {
         "reject_class_recursive_constructor": b"E0352: this value has another type than this place needs",
         "reject_record_push_read": b"E0353: only a `var`, or a field or element of one, can be changed here",
@@ -91,9 +91,7 @@ def main() -> None:
         "reject_module_bool_ref": b"E0356: a ref argument must be a `var`, or a field or element of one",
         "reject_module_rune_as_u32": b"E0352: this value has another type than this place needs",
         "reject_rune_sort_const": b"E0353: only a `var`, or a field or element of one, can be changed here",
-        "reject_rune_sort_comparator": b"`sort` takes no arguments yet",
         "reject_rune_order": b"E0324: this operator does not take values of these types",
-        "reject_sort_u8": b"`sort` works on Array<i64>, Array<string> and Array<rune> only",
         "reject_repeat_mutable": b"fixed array length must be a constant integer",
         "reject_repeat_zero": b"fixed array length must be a constant integer",
         "reject_repeat_limit": b"fixed array length must be a constant integer",
@@ -193,7 +191,6 @@ def main() -> None:
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
         "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
-        "reject_class_plain_payload": b"class enum field requires a payloadless nominal enum",
         "reject_function_alias": b"function parameter type",
         "reject_callable_local_array_transport": b"nested or reference callable parameter transport",
         "reject_callable_local_byte_transport": b"nested or reference callable parameter transport",

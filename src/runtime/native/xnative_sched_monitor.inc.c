@@ -466,14 +466,29 @@ static void sched_monitor_quota(XrtScheduler *s) {
     sched_quota_follow(s, cpus);
 }
 
+/* Under the lock, when a host controls the execution: looks after it at the
+ * monitor's longest period. A task that parks after a look hears of the
+ * withdrawal at the next. */
+static void sched_monitor_host(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    const uint64_t now = xr_time_monotonic_ns();
+    if (!now || now - m->host_asked_ns < SCHED_MONITOR_MAX_NS) return;
+    m->host_asked_ns = now;
+    if (!sched_withdrawn(s)) return;
+    (void)sched_withdraw_waits(s);
+    sched_kick_entry(m);
+}
+
 static void *sched_monitor(void *context) {
     XrtScheduler *s = context;
     XrtSchedCore *m = s->core;
+    const bool hosted = m->loan.host_control != NULL;
     xrt_core_lock(m);
     while (!atomic_load_explicit(&m->closing, memory_order_relaxed)) {
         atomic_fetch_add_explicit(&m->monitor_rounds, 1u, memory_order_relaxed);
         if (sched_monitor_owed(m)) sched_monitor_pinned(s);
         if (s->cpu_limit && m->proc_count >= 2) sched_monitor_quota(s);
+        if (hosted) sched_monitor_host(s);
         /* An eager call that opens after this sample missed it sets
          * SCHED_MONITOR_CALLS itself, which the sleep below keeps. */
         atomic_store_explicit(&m->monitor_sleep, 0u, memory_order_seq_cst);
@@ -491,7 +506,7 @@ static void *sched_monitor(void *context) {
             xrt_core_lock(m);
             continue;
         }
-        if (!hot && !hint && !open && sched_monitor_park(s)) continue;
+        if (!hot && !hint && !open && !hosted && sched_monitor_park(s)) continue;
         uint64_t sleep = m->monitor_sleep_ns;
         m->monitor_sleep_ns = hot ? SCHED_MONITOR_MIN_NS :
             sleep >= SCHED_MONITOR_MAX_NS / 2 ? SCHED_MONITOR_MAX_NS : sleep * 2;

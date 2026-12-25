@@ -1,11 +1,18 @@
+fn answer<T>(result: TrySendResult<T>) -> string {
+    return match (result) {
+        TrySendResult.Sent => "sent",
+        TrySendResult.Full { value } => "full",
+        TrySendResult.Closed { value } => "closed",
+    }
+}
 fn haltOnResult(channel: Receiver<string>, started: Sender<i64>, output: Sender<string>, wait: i64) {
     defer { output.close() }
-    started.send(1)
+    _ = started.send(1)
     match (channel.recvTimeout(wait)) {
-        Recv.Value { value } => output.send(value),
-        Recv.Closed => output.send("closed"),
-        Recv.Timeout => output.send("timed out"),
-        Recv.Empty => output.send("unexpected empty"),
+        Recv.Value { value } => _ = output.send(value),
+        Recv.Closed => _ = output.send("closed"),
+        Recv.Timeout => _ = output.send("timed out"),
+        Recv.Empty => _ = output.send("unexpected empty"),
     }
 }
 
@@ -17,11 +24,11 @@ fn receive(mode: i64) {
     if (mode == 0) { delay = 0 }
     if (mode == 5) {
         delay = -1
-        assert(tx.trySend("already there") == SendResult.Sent)
+        assert(answer(tx.trySend("already there")) == "sent")
     }
     var worker = go(main) haltOnResult(rx, ready, output, delay)
     assert(started.recvOr(0) == 1)
-    if (mode == 2) { tx.send("delivered") }
+    if (mode == 2) { _ = tx.send("delivered") }
     if (mode == 3) { tx.close() }
     if (mode == 4) { worker.cancel() }
     match (worker.awaitResult()) {
@@ -58,7 +65,7 @@ fn positiveTimeout() {
         },
         _ => assert(false),
     }
-    assert(tx.trySend("still active") == SendResult.Sent)
+    assert(answer(tx.trySend("still active")) == "sent")
     match (rx.tryRecv()) {
         Recv.Value { value } => assert(value == "still active"),
         _ => assert(false),

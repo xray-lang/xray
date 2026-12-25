@@ -27,12 +27,12 @@ static int run_controlled_action(XrtTestSession *session, SessionRequestMode mod
     const XrtHostExecutionControl invalid = {0};
     XrtExecutionFailure failure = {0};
     CHECK(xrt_test_session_run_native_controlled(session, 0, &invalid, &failure) == XRT_EXECUTION_INVALID);
-    SessionRequestProbe probe = {.allow=mode == SESSION_REQUEST_ALLOW};
+    SessionRequestProbe probe = {.mode=mode};
     const XrtHostExecutionControl control = {session_request_current, &probe};
     probe.control = &control;
     XrtExecutionStatus status = xrt_test_session_run_native_controlled(session, 0, &control, &failure);
     CHECK(probe.polls && !xrt_execution_host_control() && !xrt_value_root_active());
-    if (probe.allow) CHECK(status == XRT_EXECUTION_COMPLETED);
+    if (mode == SESSION_REQUEST_ALLOW) CHECK(status == XRT_EXECUTION_COMPLETED);
     else {
         CHECK(status == XRT_EXECUTION_FAILURE && failure.kind == XRT_FAILURE_VALUE &&
             failure.detail.value.status == XR_XIR_VALUE_CANCELLED);
@@ -44,7 +44,7 @@ static int run_controlled_action(XrtTestSession *session, SessionRequestMode mod
     CHECK(xrt_test_session_run_native(session, 1, &failure) == XRT_EXECUTION_COMPLETED);
     CHECK(probe.polls == polls && !xrt_execution_host_control() && !xrt_value_root_active());
     CHECK(xrt_test_session_free(&session) == XR_OS_IO_OK && !session);
-    return probe.allow ? 0 : 1;
+    return mode == SESSION_REQUEST_ALLOW ? 0 : 1;
 }
 
 int main(int argc, char **argv) {

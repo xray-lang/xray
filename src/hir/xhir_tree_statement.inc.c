@@ -435,6 +435,7 @@ static XrHirId build_statement(HirBuilder *b, const AstNode *syntax) {
     switch (syntax->type) {
     case AST_BLOCK: return build_block(b, syntax);
     case AST_EXPR_STMT: return build_unary(b, XR_HIR_NODE_EVALUATE, syntax, syntax->as.expr_stmt);
+    case AST_DISCARD_STMT: return build_unary(b, XR_HIR_NODE_DISCARD, syntax, syntax->as.expr_stmt);
     case AST_VAR_DECL: case AST_CONST_DECL: return build_binding(b, syntax);
     case AST_DESTRUCTURE_DECL: case AST_DESTRUCTURE_ASSIGN: return build_destructure(b, syntax);
     case AST_IF_STMT: return build_if(b, syntax);
@@ -453,6 +454,8 @@ static XrHirId build_statement(HirBuilder *b, const AstNode *syntax) {
     case AST_SCOPE_BLOCK: {
         XrHirId node = build_wrapped(b, XR_HIR_NODE_TASK_SCOPE, syntax, syntax->as.scope_block.body);
         node_at(b, node)->data = syntax->as.scope_block.scope_mode;
+        if (syntax->as.scope_block.scope_mode == XR_SOURCE_SCOPE_ISOLATED)
+            (void)find_ambient(b, text_of(b, "TaskFailures"), true);
         return node;
     }
     case AST_FUNCTION_DECL: case AST_CLASS_DECL: case AST_STRUCT_DECL: case AST_UNION_DECL: case AST_ENUM_DECL:

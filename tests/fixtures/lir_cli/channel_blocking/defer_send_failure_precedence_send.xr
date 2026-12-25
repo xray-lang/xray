@@ -1,5 +1,5 @@
 fn child(started: Sender<i64>) -> i64 {
-    started.send(1)
+    _ = started.send(1)
     return 1
 }
 fn root() {
@@ -10,6 +10,6 @@ fn root() {
     assert(await unused == 1)
     defer { print("outer cleanup") }
     tx.close()
-    tx.send(7)
+    _ = tx.send(7)
 }
 root()

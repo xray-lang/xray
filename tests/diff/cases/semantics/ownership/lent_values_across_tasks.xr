@@ -40,7 +40,7 @@ fn worker(rx: Receiver<i64>, name: string, weights: Array<i64>, k: i64) -> strin
 }
 
 fn feed(tx: Sender<i64>, n: i64) {
-    for (i in 0..n) { tx.send(i) }
+    for (i in 0..n) { _ = tx.send(i) }
     tx.close()
 }
 
@@ -66,6 +66,6 @@ for (k in 0..24) {
 for (k in 0..4) {
     const (tx, rx) = Channel<i64>(1)
     const kept = go keep(["first${k}", "second"], rx)
-    tx.send(k)
+    _ = tx.send(k)
     print(await kept)
 }
