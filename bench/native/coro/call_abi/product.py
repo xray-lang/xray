@@ -8,6 +8,7 @@ import platform
 import re
 import statistics
 import subprocess
+import sys
 import tempfile
 
 from run import MASK, OFFSETS, QUICK_SIZES, ROOT, SIZES, expected_fields, locate, padding_source, processor, run_sample, version
@@ -135,7 +136,6 @@ int main(int argc, char **argv) {{
     int status = product_main(argc, argv);
     printf("%" PRIuPTR "\\n", (uintptr_t){kernel} % 4096);
 #ifdef XR_PRODUCT_OBSERVE
-    (void)observed_frame;
     printf("%zu %zu %zu %zu %zu %zu\\n",cold_sleeps,cold_callers,cold_frames,
         sleep_frames-cold_sleeps,callers-cold_callers,frames-cold_frames);
 #endif
@@ -166,7 +166,11 @@ int main(int argc, char **argv) {{
         variants = {}
         for name in ("c", "xray", "probe") if pad_bytes == 0 else ("c", "xray"):
             exe = tmp / (f"{name}-{pad_bytes}" + SUFFIX)
-            flags = [*common, *includes, *([("/D" if msvc else "-D") + "XR_PRODUCT_OBSERVE"] if name == "probe" else [])]
+            flags = [*common, *includes]
+            if name == "probe":
+                # GCC 13 only warns when the observer names a runtime function
+                # that no longer exists, and then counts nothing.
+                flags += ["/DXR_PRODUCT_OBSERVE"] if msvc else ["-DXR_PRODUCT_OBSERVE", "-Werror=implicit-function-declaration"]
             inputs = [pad, ROOT / "model.c"] if name == "c" else [pad, wrapper, *libraries]
             output = ["/Fe" + str(exe), "/link", "/INCREMENTAL:NO", "/OPT:NOICF"] if msvc else ["-o", exe]
             checked([cc, *flags, *inputs, *output], tmp)
@@ -233,6 +237,7 @@ def main(case):
         report.update(status="failed", error=str(error))
         if isinstance(error, subprocess.CalledProcessError):
             report.update(stdout=error.stdout, stderr=error.stderr)
+            print(error.stdout or "", error.stderr or "", sep="", file=sys.stderr)
         raise
     finally:
         args.output.parent.mkdir(parents=True, exist_ok=True)
