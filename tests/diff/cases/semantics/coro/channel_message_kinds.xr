@@ -1,0 +1,192 @@
+// A channel carries a message of every kind: structs, tuples, enums and
+// nullable values go through it like numbers and text. A send that cannot hand
+// its message over gives it back whole.
+struct Point {
+    x: i64
+    label: string
+}
+struct Pair { low: f64; high: f64 }
+enum Shape { Named { name: string, at: Point }, Empty }
+enum Level { Low, Middle, High }
+
+fn told<T>(name: string, answer: TrySendResult<T>, text: fn(T) -> string) {
+    match (answer) {
+        TrySendResult.Sent => print(name, "sent"),
+        TrySendResult.Closed { value } => print(name, "closed", text(value)),
+        TrySendResult.Full { value } => print(name, "full", text(value)),
+    }
+}
+fn blocking<T>(name: string, answer: SendResult<T>, text: fn(T) -> string) {
+    match (answer) {
+        SendResult.Sent => print(name, "sent"),
+        SendResult.Closed { value } => print(name, "closed", text(value)),
+    }
+}
+fn got<T>(name: string, answer: Recv<T>, text: fn(T) -> string) {
+    match (answer) {
+        Recv.Value { value } => print(name, "got", text(value)),
+        Recv.Empty => print(name, "empty"),
+        Recv.Timeout => print(name, "timeout"),
+        Recv.Closed => print(name, "closed"),
+    }
+}
+fn point(p: Point) -> string { return "${p.label}${p.x}" }
+fn shape(s: Shape) -> string {
+    return match (s) { Shape.Named { name, at } => "${name}@${point(at)}", Shape.Empty => "nothing" }
+}
+fn level(l: Level) -> string { return l == Level.High ? "high" : l == Level.Low ? "low" : "middle" }
+fn row(t: (i64, string)) -> string {
+    const (n, text) = t
+    return "${n}${text}"
+}
+
+fn structs() {
+    const (tx, rx) = Channel<Point>(1)
+    var p = Point{ x: 1, label: "p" }
+    blocking("struct", tx.send(p), point)
+    p.x = 100
+    p.label = "changed"
+    told("struct", tx.trySend(p), point)
+    told("struct", tx.sendTimeout(p, 1), point)
+    got("struct", rx.recv(), point)
+    got("struct", rx.tryRecv(), point)
+    got("struct", rx.recvTimeout(1), point)
+    told("struct", tx.trySend(p), point)
+    // Nobody receives any more: the message in the channel goes with it.
+    rx.close()
+    told("struct", tx.trySend(Point{ x: 3, label: "q" }), point)
+    blocking("struct", tx.send(Point{ x: 4, label: "r" }), point)
+    got("struct", rx.recv(), point)
+    got("struct", rx.recv(), point)
+    const (low, high) = Channel<Pair>(1)
+    _ = low.send(Pair{ low: 0.5, high: 1.25 })
+    match (high.recv()) {
+        Recv.Value { value } => print("pair", value.low + value.high),
+        _ => print("pair", "none"),
+    }
+}
+fn others() {
+    const (rows, r) = Channel<(i64, string)>(2)
+    _ = rows.send((1, "a"))
+    told("tuple", rows.trySend((2, "b")), row)
+    told("tuple", rows.trySend((3, "c")), row)
+    got("tuple", r.recv(), row)
+    got("tuple", r.recvTimeout(1000), row)
+    const (shapes, s) = Channel<Shape>(2)
+    _ = shapes.send(Shape.Named { name: "n", at: Point{ x: 7, label: "at" } })
+    _ = shapes.send(Shape.Empty)
+    got("enum", s.recv(), shape)
+    got("enum", s.recv(), shape)
+    s.close()
+    blocking("enum", shapes.send(Shape.Named { name: "m", at: Point{ x: 8, label: "at" } }), shape)
+    const (levels, l) = Channel<Level>(3)
+    for (each in [Level.High, Level.Low, Level.Middle]) { _ = levels.send(each) }
+    told("unit enum", levels.trySend(Level.High), level)
+    levels.close()
+    for (each in l) { print("unit enum", level(each)) }
+}
+fn maybe() {
+    const (texts, t) = Channel<string?>(2)
+    _ = texts.send(null)
+    _ = texts.send("te${1}xt")
+    told("text?", texts.trySend(null), x => x ?? "null")
+    got("text?", t.recv(), x => x ?? "null")
+    got("text?", t.recv(), x => x ?? "null")
+    const (numbers, n) = Channel<i64?>(2)
+    _ = numbers.send(null)
+    _ = numbers.send(-5)
+    got("i64?", n.recv(), x => "${x ?? 0}")
+    got("i64?", n.recv(), x => "${x ?? 0}")
+    const (wide, w) = Channel<u32?>(1)
+    _ = wide.send(4000000000)
+    got("u32?", w.recv(), x => "${x ?? 0}")
+    const (points, p) = Channel<Point?>(2)
+    _ = points.send(null)
+    _ = points.send(Point{ x: 9, label: "z" })
+    var seen = 0
+    for (each in 0..2) {
+        match (p.recv()) {
+            Recv.Value { value } => {
+                if (value == null) { seen += 1 } else { print("Point?", point(value), seen) }
+            },
+            _ => print("Point?", "none"),
+        }
+    }
+}
+fn fallback() {
+    const (tx, rx) = Channel<Point>(1)
+    _ = tx.send(Point{ x: 1, label: "sent" })
+    tx.close()
+    const rest = Point{ x: 0, label: "rest" }
+    print("or", point(rx.recvOr(rest)), point(rx.recvOr(rest)), point(rest))
+    const (texts, t) = Channel<string>(1)
+    _ = texts.send("te${1}xt")
+    texts.close()
+    const other = "ot${1}her"
+    print("or", t.recvOr(other), t.recvOr(other), other)
+    const (lists, l) = Channel<Array<i64>>(1)
+    _ = lists.send([1, 2])
+    lists.close()
+    const none = [0]
+    const first = l.recvOr(none)
+    var second = l.recvOr(none)
+    second.push(5)
+    print("or", first, second, none)
+    const (maybe, m) = Channel<i64?>(1)
+    _ = maybe.send(null)
+    maybe.close()
+    print("or", m.recvOr(3) ?? -1, m.recvOr(3) ?? -1)
+}
+
+fn put(tx: Sender<Shape>, count: i64) -> i64 {
+    var sent = 0
+    for (i in 0..count) {
+        match (tx.send(i % 3 == 0 ? Shape.Empty : Shape.Named { name: "s${i}", at: Point{ x: i, label: "w" } })) {
+            SendResult.Sent => { sent += 1 },
+            _ => {}
+        }
+    }
+    tx.close()
+    return sent
+}
+fn together() {
+    // The receiver waits for each message, and the sender for its place.
+    const (tx, rx) = Channel<Shape>()
+    const sender = go put(tx, 300)
+    var named = 0
+    var total = 0
+    for (each in rx) {
+        match (each) {
+            Shape.Named { name, at } => {
+                named += 1
+                total += at.x + len(name)
+            },
+            Shape.Empty => { total += 1 }
+        }
+    }
+    print("together", named, total, await sender)
+}
+fn waiting(tx: Sender<Point>, ready: Sender<bool>) {
+    _ = tx.send(Point{ x: 1, label: "kept${1}" })
+    _ = ready.send(true)
+    _ = tx.send(Point{ x: 2, label: "never${2}" })
+}
+fn stopped() {
+    // The message of a sender that is cancelled goes with it, and one that
+    // nobody receives goes with the channel.
+    const (tx, rx) = Channel<Point>(1)
+    const (ready, r) = Channel<bool>(1)
+    var sender = go waiting(tx, ready)
+    _ = r.recv()
+    sender.cancel()
+    print("cancelled", match (sender.awaitResult()) { TaskResult.Cancelled => "sender", _ => "nothing" })
+    got("cancelled", rx.recv(), point)
+    got("cancelled", rx.tryRecv(), point)
+    _ = tx.send(Point{ x: 5, label: "left${5}" })
+}
+structs()
+others()
+maybe()
+fallback()
+together()
+stopped()

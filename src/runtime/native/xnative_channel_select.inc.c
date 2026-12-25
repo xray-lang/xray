@@ -297,7 +297,7 @@ XR_FUNC XrtManagedStatus xrt_channel_select_outcome(XrtChannelSelection *s,
     if (arm->endpoint->queue->element_kind == XRT_VALUE_I64)
         return xrt_channel_select_take(s, arm->endpoint->queue->element, &received->value);
     const XrtValuePlan *plan = xrt_channel_endpoint_owner_plan(&arm->endpoint->header, false);
-    return xrt_channel_select_take(s, plan, &received->text);
+    return xrt_channel_select_take(s, plan, &received->owner);
 }
 
 XR_FUNC bool xrt_channel_select_stream_failure(XrtChannelSelection *s, XrtChannelWinner winner,

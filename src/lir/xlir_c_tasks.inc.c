@@ -906,11 +906,16 @@ static bool c_task_owned_leaf(const LirC *c, uint32_t id) {
 
 static uint32_t c_task_channel_owners(const LirC *c, XrLirType type) {
     if (xr_lir_channel_pair(c->request->module, type)) return 2;
-    XrLirChannelArm kind = xr_lir_channel_select_arm(c->request->module, type);
-    if (kind == XR_LIR_SELECT_STRING_SEND) return 2;
-    return kind == XR_LIR_SELECT_SEND || kind == XR_LIR_SELECT_CLOSED || kind == XR_LIR_SELECT_STRING_CLOSED ? 1 : 0;
+    const XrLirSelectArm arm = xr_lir_channel_select_arm(c->request->module, type);
+    if (arm.kind == XR_LIR_SELECT_SEND) return xr_lir_channel_scalar(arm.message) ? 1 : 2;
+    return arm.kind == XR_LIR_SELECT_CLOSED ? 1 : 0;
 }
 
+/* Whether TYPE is the arm that sends a scalar, which has no owner of its own. */
+static bool c_task_scalar_send(const LirC *c, XrLirType type) {
+    const XrLirSelectArm arm = xr_lir_channel_select_arm(c->request->module, type);
+    return arm.kind == XR_LIR_SELECT_SEND && xr_lir_channel_scalar(arm.message);
+}
 static uint32_t c_task_copied_parameter(LirC *, uint32_t id);
 /* The channel ends of a local record that a wait moves into the frame. */
 static uint32_t c_task_moved_ends(LirC *c, uint32_t id) {
@@ -1702,7 +1707,7 @@ static void c_task_save_values(LirC *c, uint32_t site, const char *previous) {
         if (!c_task_spilled(c, id, c->task_pc) || c_task_copied_parameter(c, id)) continue;
         uint32_t owners = c_task_moved_ends(c, id);
         if (owners) {
-            if (xr_lir_channel_select_arm(c->request->module, f->values[id - 1].type) == XR_LIR_SELECT_SEND) {
+            if (c_task_scalar_send(c, f->values[id - 1].type)) {
                 c_format(c, "        frame->v%" PRIu32 ".f1 = ", id);
                 c_value(c, id);
                 c_text(c, ".f1;\n");
@@ -1738,7 +1743,7 @@ static void c_task_restore_values(LirC *c, uint32_t site) {
                 c_values_ensure(c, site);
                 restored_frame = true;
             }
-            if (xr_lir_channel_select_arm(c->request->module, f->values[id - 1].type) == XR_LIR_SELECT_SEND) {
+            if (c_task_scalar_send(c, f->values[id - 1].type)) {
                 c_text(c, "    ");
                 c_value(c, id);
                 c_format(c, ".f1 = frame->v%" PRIu32 ".f1;\n", id);
@@ -1860,7 +1865,7 @@ static void c_task_frame_fields(LirC *c, const char *previous) {
         if (!c_task_spilled(c, id, c->task_pc)) continue;
         if (c_task_copied_parameter(c, id)) continue;
         if (c_task_moved_ends(c, id)) {
-            if (xr_lir_channel_select_arm(c->request->module, f->values[id - 1].type) == XR_LIR_SELECT_SEND) {
+            if (c_task_scalar_send(c, f->values[id - 1].type)) {
                 c_format(c, "        frame->v%" PRIu32 ".f1 = ", id);
                 c_value(c, id);
                 c_text(c, ".f1;\n");
@@ -1931,7 +1936,7 @@ static void c_task_restore_frame_values(LirC *c) {
             c_value(c, source);
             c_text(c, ";\n");
         } else if (c_task_moved_ends(c, id)) {
-            if (xr_lir_channel_select_arm(c->request->module, type) == XR_LIR_SELECT_SEND) {
+            if (c_task_scalar_send(c, type)) {
                 c_text(c, "    ");
                 c_value(c, id);
                 c_format(c, ".f1 = frame->v%" PRIu32 ".f1;\n", id);

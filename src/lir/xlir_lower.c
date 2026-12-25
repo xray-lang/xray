@@ -121,6 +121,12 @@ typedef struct LowerClosureMark {
     uint32_t function, value;
     uint8_t fact;
 } LowerClosureMark;
+/* What an operation of a channel answers when its messages are in Arrays, and
+ * the helper that makes the declared answer of it. */
+typedef struct LowerChannelAnswer {
+    XrLirType carried;
+    XrLirFunction helper;
+} LowerChannelAnswer;
 typedef struct LowerSettled LowerSettled;
 typedef struct Lower {
     const XrLirLowerRequest *request;
@@ -163,6 +169,7 @@ typedef struct Lower {
      * per formal. */
     uint8_t *adopting;
     XrLirFunction *consuming;
+    LowerChannelAnswer *channel_answers; /* By the type that a channel operation answers. */
     XrLirFunction *task_workers; /* What a task runs for a function whose result travels in an Array. */
     uint8_t **consumed;
     XrLirFunction *nullable_equal; /* Indexed by the checked nullable type's constructed ordinal. */
@@ -363,6 +370,7 @@ static XrXirType lower_binding_contents(const Lower *c, const XrXirFunction *f, 
 }
 static bool lower_is_fieldless_nominal_enum(const Lower *, XrXirType);
 static bool lower_receive_error_union(Lower *, XrXirType, const XrXirTypeNode *);
+static bool lower_receive_array_row(Lower *, XrXirType);
 static bool lower_is_reportable_error_enum(const Lower *, XrXirType);
 static bool lower_is_reportable_error(const Lower *, XrXirType);
 static bool lower_record_error_bound(Lower *, XrXirType);
@@ -387,6 +395,11 @@ static XrLirType lower_task_type(const Lower *c, XrXirType type) {
 static bool lower_task_wraps(const Lower *c, XrXirType type) {
     return lower_task_type(c, type) == XR_LIR_TASK_ARRAY &&
         !xr_xir_type_is_array(c->source->types, xr_xir_task_element(c->source->types, type));
+}
+/* Whether a channel transports a message of TYPE as the only row of an Array:
+ * it is neither a word nor one reference. */
+static bool lower_message_boxes(const Lower *c, XrLirType type) {
+    return !xr_lir_channel_scalar(type) && !xr_lir_task_owner_argument(c->module, type);
 }
 /* Whether a task receives an argument of TYPE as the only row of an Array: it
  * is neither a word nor one reference. */
@@ -1437,6 +1450,7 @@ static void lower_modules_free(Lower *c) {
     xr_xir_class_cycles_free(c->class_cycles);
     xr_free(c->class_types);
     xr_free(c->task_workers);
+    xr_free(c->channel_answers);
     xr_free(c->constructed_types);
     xr_free(c->constructed_cells);
     xr_free(c->constructed_frames);
@@ -4120,6 +4134,8 @@ static bool lower_sum_operand(LowerFunction *f, uint32_t b, XrLirValue *argument
     return lower_fail_runtime_forward(f, b, arguments, index + 1);
 }
 
+#include "xlir_lower_channel_message.inc.c"
+
 static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     Lower *c = f->owner;
     const XrXirInstruction *op = &f->source->instructions[i];
@@ -4128,25 +4144,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &yield));
     }
-    if (op->op == XR_XIR_CHANNEL_SELECT) {
-        uint32_t count = op->args[1];
-        uint32_t arms = count - (op->immediate == XR_LIR_SELECT_AFTER);
-        XrLirValue *args = lower_alloc(c, count, sizeof(*args));
-        if (!args) return false;
-        bool good = true;
-        for (uint32_t a = 0; good && a < count; ++a) {
-            uint32_t id = f->source->operands[op->args[0] + a];
-            if (a < arms && !xr_lir_channel_select_arm(c->module, lower_type(c, xr_xir_operand_type(f->source, id))))
-                good = lower_unsupported(c, "select channel arm element type");
-            else good = lower_value(f, id, &args[a]);
-        }
-        XrLirInstruction select = {.op=XR_LIR_CHANNEL_SELECT, .type=lower_type(c, op->type),
-            .operands=args, .operand_count=count, .bits=(uint64_t)op->immediate, .source=lower_source(c)};
-        if (good) good = lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &select,
-            &f->values[f->source->parameter_count + i]));
-        xr_free(args);
-        return good;
-    }
+    if (op->op == XR_XIR_CHANNEL_SELECT) return lower_channel_select(f, b, i);
     XrLirOp atomic = lower_atomic_op(op->op);
     if (atomic != XR_LIR_OP_INVALID) return lower_atomic(f, b, i, op, atomic);
     if (op->op == XR_XIR_CHANNEL_PRODUCE || op->op == XR_XIR_CHANNEL_MERGE) {
@@ -4195,19 +4193,33 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
         XrLirType endpoint = lower_type(c, xr_xir_operand_type(f->source, inputs[0]));
         if (channel != XR_LIR_CHANNEL_NEW && !xr_lir_channel_endpoint(c->module, endpoint))
             return lower_unsupported(c, "channel endpoint element type");
-        if (channel == XR_LIR_CHANNEL_RECV_OR && xr_lir_channel_owner_message(c->module, endpoint, false))
-            return lower_unsupported(c, "default-valued channel receive of a reference");
+        const bool sends = xr_lir_channel_send(channel), defaults = channel == XR_LIR_CHANNEL_RECV_OR &&
+            xr_lir_channel_owner_message(c->module, endpoint, false);
+        const XrXirType end = xr_xir_operand_type(f->source, inputs[0]);
+        const XrXirType boxed = channel == XR_LIR_CHANNEL_NEW ? XR_XIR_UNIT : lower_channel_boxed(c, end);
         /* The channel takes a reference over: the one that ends here, or one more. */
-        if (xr_lir_channel_send(channel) && xr_lir_channel_owner_message(c->module, endpoint, true) &&
-            !lower_ends_here(f, b, i, inputs[1], args[1]) && !lower_managed_copy(f, b, args[1], &args[1])) return false;
+        if (sends && xr_lir_channel_owner_message(c->module, endpoint, true)) {
+            const bool ends = lower_ends_here(f, b, i, inputs[1], args[1]);
+            if (boxed != XR_XIR_UNIT ? !lower_task_wrap(c, f->blocks[b], lower_array_row(c, boxed), lower_source(c), ends, &args[1]) :
+                !ends && !lower_managed_copy(f, b, args[1], &args[1])) return false;
+        }
         bool dropped = false;
-        if (xr_lir_channel_send(channel) && !lower_result_dropped(f, b, i, &dropped)) return false;
+        if (sends && !lower_result_dropped(f, b, i, &dropped)) return false;
         XrLirInstruction call = {.op=channel, .type=dropped ? XR_LIR_UNIT : lower_type(c, op->type),
             .operands=args, .operand_count=count, .source=lower_source(c)};
         if (channel == XR_LIR_CHANNEL_CLOSE || dropped)
             return lower_build(c, xr_lir_emit_effect(c->module, f->blocks[b], &call));
-        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call,
-            &f->values[f->source->parameter_count + i]));
+        XrLirValue *result = &f->values[f->source->parameter_count + i];
+        const bool moves = sends || defaults || channel == XR_LIR_CHANNEL_RECV || channel == XR_LIR_CHANNEL_RECV_TIMEOUT ||
+            channel == XR_LIR_CHANNEL_TRY_RECV;
+        if (moves && (boxed != XR_XIR_UNIT || defaults)) {
+            if (defaults) {
+                call.op = XR_LIR_CHANNEL_RECV;
+                call.operand_count = 1;
+            }
+            return lower_channel_converted(f, b, &call, end, op->type, defaults ? &args[1] : NULL, result);
+        }
+        return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &call, result));
     }
     if (op->op == XR_XIR_ASSERT_CONDITION) {
         XrLirValue arguments[2];

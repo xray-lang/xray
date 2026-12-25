@@ -211,8 +211,12 @@ static bool lower_channel_finish(Lower *c, XrXirType type, const XrXirTypeNode *
         !lower_build(c, xr_lir_require_inline_array_element(c->module, lower_type(c, inline_element)))) return false;
     XrLirType message = lower_type(c, node->element);
     XrLirType element = message == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
-    if (!xr_lir_channel_scalar(message) && !xr_lir_task_owner_argument(c->module, message))
-        return lower_unsupported(c, "channel message type");
+    if (lower_message_boxes(c, message)) {
+        if (!lower_receive_array_row(c, node->element)) return false;
+        element = lower_array_row(c, node->element);
+        message = XR_LIR_ARRAY;
+        if (!element) return lower_unsupported(c, "channel message type");
+    }
     c->arrays |= message == XR_LIR_ARRAY;
     return lower_build(c, xr_lir_channel_type(c->module, node->kind == XR_XIR_TYPE_SENDER, message, element,
         &c->constructed_types[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE]));
