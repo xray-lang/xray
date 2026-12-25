@@ -254,10 +254,10 @@ static inline bool xr_lir_task_callable_argument(const XrLirModule *module, XrLi
     return xr_lir_type_view(module, type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_CALLABLE;
 }
 /* A class without a base class or native storage whose fields are scalars,
- * Strings and other such classes, none of them assignable. Nothing can
- * change an instance, so tasks share one by retaining it. The source rules
- * already allow only Sendable arguments, and a Sendable class has no
- * subclass that could add a field. */
+ * Strings, Arrays, Maps and other such classes, none of them assignable.
+ * Nothing can change an instance, so tasks share one by retaining it. The
+ * source rules already allow only Sendable arguments, and a Sendable class has
+ * no subclass that could add a field. */
 XR_FUNC bool xr_lir_shared_class(const XrLirModule *, XrLirType);
 /* A class a task may take as an argument: a shared class, or a network
  * handle wrapper whose storage family the runtime checks against the
