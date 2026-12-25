@@ -1040,6 +1040,8 @@ static const XrNativeEntry native_entries[] = {
         .result=XR_NATIVE_VALUE_BOOL, .parameter_count=2, .parameters={XR_NATIVE_VALUE_I64, XR_NATIVE_VALUE_I64}},
     {.symbol="xrt_os_process_abandon", .module="stdlib-module-v1:module=2:os:path=8:os/os.xr", .name="__processAbandon",
         .result=XR_NATIVE_VALUE_BOOL, .parameter_count=1, .parameters={XR_NATIVE_VALUE_I64}},
+    {.symbol="xrt_parallel_cancelled", .module="stdlib-module-v1:module=8:parallel:path=20:parallel/parallel.xr", .name="__batchCancelled",
+        .result=XR_NATIVE_VALUE_BOOL},
     {.symbol="os.Windows", .module="stdlib-module-v1:module=4:path:path=12:path/path.xr", .name="__isWindows",
         .flags=XR_NATIVE_ENTRY_TARGET, .result=XR_NATIVE_VALUE_BOOL, .target={XR_TARGET_QUERY_OPERATING_SYSTEM, XR_TARGET_QUERY_VALUE_OS_WINDOWS}},
     {.symbol="xrt_path_working_directory", .module="stdlib-module-v1:module=4:path:path=12:path/path.xr", .name="__workingDirectory",

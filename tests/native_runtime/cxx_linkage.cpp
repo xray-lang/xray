@@ -23,9 +23,6 @@ int main() {
     bool every = true;
 
     // xray_native_array.h
-    every = linked(xrt_native_parallel_map_scalar) && every;
-    every = linked(xrt_native_parallel_map_string) && every;
-    every = linked(xrt_native_parallel_map_into_scalar) && every;
     every = linked(xrt_native_array_create) && every;
     every = linked(xrt_native_array_inline_create) && every;
     every = linked(xrt_native_array_inline_with_capacity) && every;

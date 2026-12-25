@@ -1,2 +1,2 @@
---> 6:14 E0331
-escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `parallel.ParallelError`)
+--> 5:1
+a parallel callback must not suspend, throw or start tasks
