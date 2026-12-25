@@ -201,12 +201,12 @@ static void c_hash_call(LirC *c, const XrLirInstructionView *v, uint32_t role, u
         c_format(c, "    v%" PRIu32 " = (int64_t)((const XrtHashBacking *)", v->result);
         c_value(c, v->operands[0]); c_text(c, ")->length;\n");
         return;
-    case XR_LIR_MAP_OP_KEYS: case XR_LIR_MAP_OP_VALUES: case XR_LIR_MAP_OP_DISPLAY:
+    case XR_LIR_MAP_OP_KEYS: case XR_LIR_MAP_OP_VALUES:
         c_frame_home_store(c, result->first_owner);
-        c_text(c, role == XR_LIR_MAP_OP_DISPLAY ? "xrt_native_hash_display(" : "xrt_native_hash_column(");
-        c_hash_type(c, role == XR_LIR_MAP_OP_DISPLAY ? c->homes->values[v->operands[0]].type : result->type);
+        c_text(c, "xrt_native_hash_column(");
+        c_hash_type(c, result->type);
         c_value(c, v->operands[0]);
-        if (role != XR_LIR_MAP_OP_DISPLAY) c_text(c, role == XR_LIR_MAP_OP_KEYS ? ", true" : ", false");
+        c_text(c, role == XR_LIR_MAP_OP_KEYS ? ", true" : ", false");
         c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
         return;
     case XR_LIR_MAP_OP_CONTAINS:

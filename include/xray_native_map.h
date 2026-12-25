@@ -202,9 +202,6 @@ XRAY_API const void *xrt_native_hash_find(const XrtManagedHeader *, uint64_t key
 XRAY_API const void *xrt_native_hash_index(const XrtManagedHeader *, uint64_t key, uint32_t source_id);
 /* The entry at an insertion position. A String key is borrowed. */
 XRAY_API const void *xrt_native_hash_at(const XrtManagedHeader *, int64_t ordinal, uint64_t *key, uint32_t source_id);
-/* What `toString` and an interpolation write. */
-XRAY_API XrtManagedHeader *xrt_native_hash_display(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *, uint32_t source_id);
 static inline uint64_t xrt_hash_key_from_f64(double value) {
     uint64_t key;
     memcpy(&key, &value, sizeof(key));

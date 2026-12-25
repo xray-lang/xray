@@ -100,23 +100,6 @@ XRAY_API const void *xrt_native_hash_at(const XrtManagedHeader *owner, int64_t o
         native_status_failure(XRT_MANAGED_BOUNDS, source);
     return xrt_hash_at(owner, (size_t)ordinal, key);
 }
-/* A held source stays the same through a callback of the allocator. */
-static XrtManagedStatus native_hash_format(const XrtValueImage *image, uint32_t type, const XrtManagedHeader *owner,
-    XrtManagedHeader **made) {
-    XrtManagedHeader *held = (XrtManagedHeader *)(uintptr_t)owner;
-    if (!xrt_managed_retain(held)) return XRT_MANAGED_REFCOUNT;
-    const XrtBackingTypes *types = NULL;
-    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_active(), &types);
-    if (status == XRT_MANAGED_OK) status = xrt_value_format_create(types, image, type, &held, made);
-    xrt_managed_drop(held);
-    return status;
-}
-XRAY_API XrtManagedHeader *xrt_native_hash_display(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *owner, uint32_t source) {
-    XrtManagedHeader *made = NULL;
-    native_status_failure(native_hash_format(image, type, owner, &made), source);
-    return made;
-}
 static const XrtMapBackingRow *native_map_row(const XrtManagedHeader *owner, int64_t ordinal, uint32_t source) {
     const XrtMapBacking *map = (const XrtMapBacking *)owner;
     if (ordinal < 0 || (uint64_t)ordinal >= map->length) native_status_failure(XRT_MANAGED_BOUNDS, source);

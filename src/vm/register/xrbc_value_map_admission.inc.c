@@ -137,7 +137,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
     const bool hash = xrt_value_kind_is_hash(table->kind);
     const uint32_t key = hash ? rbc_hash_key_type(table) : 0, value = hash ? rbc_hash_value_type(table) : 0;
     const bool set = table->kind == XRT_VALUE_SET;
-    if (a.index == XR_LIR_MAP_OP_DISPLAY) return a.count == 1 && rbc_value_string(module, code, a.result, true);
+    if (a.index == XR_LIR_MAP_OP_DISPLAY) return !hash && a.count == 1 && rbc_value_string(module, code, a.result, true);
     if (xr_lir_map_reads_position(a.index)) {
         if (a.count != 2 || !rbc_value_scalar(code, function, args[1], XR_RBC_BITS)) return false;
         if (hash) return a.index == XR_LIR_MAP_OP_KEY_AT ?

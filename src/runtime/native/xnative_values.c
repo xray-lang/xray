@@ -2079,11 +2079,11 @@ XRAY_API XrtManagedHeader *xrt_native_pod_display_create(const XrtPodDisplay *de
     native_status_failure(status, source_id);
     return made;
 }
-static XrtManagedHeader *native_tuple_display_create(XrtExec *exec, const XrtValueImage *image, uint32_t type,
+static XrtManagedHeader *native_value_display_create(XrtExec *exec, const XrtValueImage *image, uint32_t type,
     const void *bytes, uint32_t source_id) {
     XRT_PROVEN(image && image->types && type && type <= image->type_count &&
-        image->types[type - 1].kind == XRT_VALUE_TUPLE && (image->types[type - 1].flags & XRT_VALUE_INLINE_DISPLAY),
-        "the compiler names a displayable Tuple type in its own image");
+        xrt_value_image_nested_display(image, type, image->type_count),
+        "the compiler names a type of its own image whose values have a text");
     struct XrtNativeValues *values = native_values(exec, source_id);
     const XrtModuleState *state = image == values->state_image ? values->state : NULL;
     const XrtValuePlan *plan = NULL;
@@ -2098,9 +2098,9 @@ static XrtManagedHeader *native_tuple_display_create(XrtExec *exec, const XrtVal
     return made;
 }
 
-XRAY_API XrtManagedHeader *xrt_native_tuple_display_create(const XrtValueImage *image, uint32_t type,
+XRAY_API XrtManagedHeader *xrt_native_value_display_create(const XrtValueImage *image, uint32_t type,
     const void *bytes, uint32_t source_id) {
-    return native_tuple_display_create(xrt_exec_current(), image, type, bytes, source_id);
+    return native_value_display_create(xrt_exec_current(), image, type, bytes, source_id);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_json_display_create(const XrtValueImage *image, uint32_t type,

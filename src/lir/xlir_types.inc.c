@@ -682,18 +682,34 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
     return lir_record_declarations_valid(m);
 }
 
-static bool lir_inline_display_member(const XrLirModule *m, XrLirType type) {
+/* Whether the runtime can write the text of a value inside another one. An
+ * Array names its element. */
+static bool lir_inline_display_member(const XrLirModule *m, XrLirType type, XrLirType array_element) {
+    if (type == XR_LIR_ARRAY)
+        return array_element != XR_LIR_ARRAY && lir_inline_display_member(m, array_element, XR_LIR_TYPE_INVALID);
     if (type < XR_LIR_TYPE_COUNT)
-        return type == XR_LIR_STRING || type == XR_LIR_I64 || type == XR_LIR_F64 || type == XR_LIR_I1;
+        return type == XR_LIR_STRING || type == XR_LIR_RUNE || type == XR_LIR_MAP_STRING_I64 ||
+            (type >= XR_LIR_I1 && type <= XR_LIR_F64);
     return m->types[type - XR_LIR_TYPE_COUNT].inline_display;
 }
 
-static bool lir_inline_display_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields) {
-    if (shape.kind == XR_LIR_TYPE_NULLABLE) return lir_inline_display_member(m, shape.element);
-    if (shape.kind != XR_LIR_TYPE_TUPLE) return false;
-    for (uint32_t i = 0; i < shape.count; ++i)
-        if (!lir_inline_display_member(m, fields[i].type)) return false;
-    return true;
+static bool lir_inline_display_shape(const XrLirModule *m, XrLirTypeView shape, XrLirType cell_element,
+    const XrLirRecordField *fields) {
+    switch (shape.kind) {
+    case XR_LIR_TYPE_NULLABLE: case XR_LIR_TYPE_SET:
+        return lir_inline_display_member(m, shape.element, cell_element);
+    case XR_LIR_TYPE_MAP:
+        return lir_inline_display_member(m, (XrLirType)shape.count, XR_LIR_TYPE_INVALID) &&
+            lir_inline_display_member(m, shape.element, cell_element);
+    case XR_LIR_TYPE_ARRAY_ELEMENT:
+        return lir_inline_display_member(m, shape.element == XR_LIR_MAP_STRING_I64 ? shape.element : XR_LIR_ARRAY,
+            shape.element);
+    case XR_LIR_TYPE_TUPLE:
+        for (uint32_t i = 0; i < shape.count; ++i)
+            if (!lir_inline_display_member(m, fields[i].type, fields[i].array_element)) return false;
+        return true;
+    default: return false;
+    }
 }
 
 typedef struct LirNominalType {
@@ -826,7 +842,7 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             .variants=owned_variants, .variant_count=shape.kind==XR_LIR_TYPE_SUM ? shape.count : 0,
             .record=owned_record,
             .record_names=names,.record_name_capacity=name_capacity,
-            .inline_display=lir_inline_display_shape(m,shape,owned_fields),
+            .inline_display=lir_inline_display_shape(m, shape, cell_element, owned_fields),
             .class_payload_only=class_payload_only};
         m->type_index[slot] = ++m->type_count;
         if (shape.kind == XR_LIR_TYPE_CLASS) m->types[shape.element - XR_LIR_TYPE_COUNT].class_row = true;

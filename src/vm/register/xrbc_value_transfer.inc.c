@@ -433,8 +433,9 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS},
             .storage=rbc_value_function(state->module,code,access.result,false) ? RBC_CLOSURE_OWNED : 0});
     case XR_RBC_VALUE_DISPLAY: {
-        XrtValueKind kind = rbc_value_kind(state->module, code, access.source);
-        if (kind == XRT_VALUE_TUPLE || kind == XRT_VALUE_SUM)
+        const XrLirValueHome *home = rbc_value_home(code, access.source);
+        if (home->type && (rbc_value_kind(state->module, code, access.source) == XRT_VALUE_SUM ||
+                rbc_value_formatted(xr_rbc_module_value_image(state->module), home->type)))
             return rbc_value_flow_read(state, code, access.source, &incoming);
         return rbc_value_flow_bits(state,code,access.source);
     }

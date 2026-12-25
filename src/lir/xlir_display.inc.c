@@ -6,12 +6,12 @@
  *
  * xlir_display.inc.c - Shared qualification and physical catalog projection
  */
-XR_FUNC bool xr_lir_display_type(const XrLirModule *m, XrLirType type) {
+XR_FUNC bool xr_lir_display_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
     /* f32 carries its exact 4-byte bits through the same POD display path as
      * the other transport scalars; its decimal text comes from the runtime. */
     if (type == XR_LIR_I1 || type == XR_LIR_U8 || type == XR_LIR_U32 ||
         type == XR_LIR_U64 || type == XR_LIR_F32) return true;
-    if (xr_lir_tuple_display_type(m, type) || xr_lir_json_scalar_type(m, type)) return true;
+    if (xr_lir_format_display_type(m, type, array_element) || xr_lir_json_scalar_type(m, type)) return true;
     bool nullable = false;
     while (type >= XR_LIR_TYPE_COUNT) {
         XrLirTypeView shape = {0};
@@ -22,10 +22,19 @@ XR_FUNC bool xr_lir_display_type(const XrLirModule *m, XrLirType type) {
     }
     return nullable && lir_pod_scalar(type) < XR_POD_SCALAR_COUNT;
 }
-XR_FUNC bool xr_lir_tuple_display_type(const XrLirModule *m, XrLirType type) {
-    if (!m || type < XR_LIR_TYPE_COUNT || type - XR_LIR_TYPE_COUNT >= m->type_count) return false;
-    const XrLirTypeData *row = &m->types[type - XR_LIR_TYPE_COUNT];
-    return row->shape.kind == XR_LIR_TYPE_TUPLE && row->inline_display;
+/* A value whose text the runtime writes from the image of its type. An Array
+ * of other packed elements and a Nullable of a scalar have shorter ways. */
+XR_FUNC bool xr_lir_format_display_type(const XrLirModule *m, XrLirType type, XrLirType array_element) {
+    const bool array = type == XR_LIR_ARRAY;
+    if (array && array_element == XR_LIR_RUNE) return true;
+    const XrLirTypeData *row = xr_lir_internal_constructed_data(m, array ? array_element : type);
+    if (!row || !row->inline_display) return false;
+    if (array || row->shape.kind != XR_LIR_TYPE_NULLABLE) return array || row->shape.kind != XR_LIR_TYPE_ARRAY_ELEMENT;
+    while (row && row->shape.kind == XR_LIR_TYPE_NULLABLE) {
+        type = row->shape.element;
+        row = xr_lir_internal_constructed_data(m, type);
+    }
+    return row || lir_pod_scalar(type) >= XR_POD_SCALAR_COUNT;
 }
 XR_FUNC bool xr_lir_display_intrinsic_valid(const XrLirIntrinsic *entry) {
     return entry && entry->operation == XR_LIR_INTRINSIC_DISPLAY && entry->scalar_sync &&

@@ -1428,7 +1428,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (entry->operation == XR_LIR_INTRINSIC_DISPLAY) {
                 if (!xr_lir_display_intrinsic_valid(entry) || v->operand_count != 1 ||
                     v->type != XR_LIR_STRING ||
-                    !xr_lir_display_type(m, f->values[v->operands[0] - 1].type)) goto invalid;
+                    !xr_lir_display_type(m, f->values[v->operands[0] - 1].type,
+                        f->values[v->operands[0] - 1].array_element)) goto invalid;
                 return XR_LIR_OK;
             }
             if (xr_lir_internal_slice_intrinsic_valid(m, entry)) {

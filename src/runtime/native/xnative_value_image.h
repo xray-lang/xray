@@ -12,6 +12,7 @@
  */
 #ifndef XNATIVE_VALUE_IMAGE_H
 #define XNATIVE_VALUE_IMAGE_H
+#include "../../../include/xray_native_array.h"
 #include "xnative_value_plan.h"
 #include "shared/xnative_declaration.h"
 
@@ -340,28 +341,26 @@ static inline bool xrt_value_image_inline_array_element(const XrtValueImage *ima
         xrt_value_image_nested_array_element(image, index);
 }
 
-static inline bool xrt_value_image_nested_display(const XrtValueImageType *type) {
-    return xrt_value_kind_is_display_leaf(type->kind) ||
-        ((type->kind == XRT_VALUE_TUPLE || type->kind == XRT_VALUE_NULLABLE) &&
-            (type->flags & XRT_VALUE_INLINE_DISPLAY));
+/* Whether the value in row ID, which lies before row INDEX, has a text. */
+static inline bool xrt_value_image_nested_display(const XrtValueImage *image, uint32_t id, uint32_t index) {
+    if (!id || id > index) return false;
+    const XrtValueImageType *type = &image->types[id - 1];
+    return xrt_value_kind_is_display_leaf(type->kind) || type->kind == XRT_VALUE_MAP_STRING_I64 ||
+        xrt_backing_array_kind_from_value(type->kind) != XRT_BACKING_ARRAY_COUNT ||
+        (type->kind != XRT_VALUE_SUM && (type->flags & XRT_VALUE_INLINE_DISPLAY));
 }
 
 /* Call after verifying the row's vector spans and its earlier dependencies. */
 static inline bool xrt_value_image_inline_display_shape(const XrtValueImage *image, uint32_t index) {
     const XrtValueImageType *row = &image->types[index];
     if (row->kind == XRT_VALUE_SUM) return xrt_value_image_json_scalar_shape(image, index);
-    if (row->kind == XRT_VALUE_NULLABLE) {
-        if (!row->nullable_element || row->nullable_element > index) return false;
-        const XrtValueImageType *child = &image->types[row->nullable_element - 1];
-        return xrt_value_image_nested_display(child);
-    }
+    if (row->kind == XRT_VALUE_NULLABLE) return xrt_value_image_nested_display(image, row->nullable_element, index);
+    if (row->kind == XRT_VALUE_ARRAY_INLINE || xrt_value_kind_is_hash(row->kind))
+        return xrt_value_image_nested_display(image, row->element, index) &&
+            (row->kind != XRT_VALUE_MAP || xrt_value_image_nested_display(image, row->key, index));
     if (row->kind != XRT_VALUE_TUPLE) return false;
-    for (uint32_t field = 0; field < row->field_count; ++field) {
-        uint32_t type = image->slots[row->first_field + field].type;
-        if (!type || type > index) return false;
-        const XrtValueImageType *child = &image->types[type - 1];
-        if (!xrt_value_image_nested_display(child)) return false;
-    }
+    for (uint32_t field = 0; field < row->field_count; ++field)
+        if (!xrt_value_image_nested_display(image, image->slots[row->first_field + field].type, index)) return false;
     return true;
 }
 

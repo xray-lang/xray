@@ -58,7 +58,7 @@
       "xrt_native_string_concat_create(": 0,
       "xrt_native_string_i64_create(": 0,
       "xrt_native_string_u64_create(": 0,
-      "xrt_native_tuple_display_create(": 0,
+      "xrt_native_value_display_create(": 0,
       "xrt_native_array_display(": 0
     }
   },

@@ -195,7 +195,7 @@ static void c_values_prepare(LirC *c) {
         typed_maps |= xrt_value_kind_is_hash(spec.kind);
         channels |= spec.kind == XRT_VALUE_SENDER || spec.kind == XRT_VALUE_RECEIVER;
     }
-    if ((c->state || environment_values || module->inline_array_count || c->tuple_displays || c->json_displays || class_values ||
+    if ((c->state || environment_values || module->inline_array_count || c->format_displays || c->json_displays || class_values ||
         c->error_metadata || dynamic_values || typed_maps || channels) && c_request_poll(c)) {
         c_value_layout_status(c, xr_lir_value_image_create(c->value_layouts, c->value_billing, &c->value_image));
         const XrtValueImage *image = c->value_image ? xr_lir_value_image_view(c->value_image) : NULL;

@@ -123,7 +123,8 @@ static bool lower_array_instruction(LowerFunction *f, uint32_t b, uint32_t i, bo
         case XR_XIR_ARRAY_SET: operation = XR_LIR_ARRAY_OP_SET; break;
         case XR_XIR_ARRAY_PUSH: operation = XR_LIR_ARRAY_OP_PUSH; break;
         case XR_XIR_TO_STRING:
-            if (!lower_array_element(c, xr_xir_operand_type(f->source, op->args[0]))) {
+            if (!lower_array_element(c, xr_xir_operand_type(f->source, op->args[0])) ||
+                lower_display_type(c, xr_xir_operand_type(f->source, op->args[0]))) {
                 *handled = false;
                 return true;
             }
