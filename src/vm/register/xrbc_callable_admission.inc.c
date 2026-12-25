@@ -486,13 +486,13 @@ static bool rbc_callable_metadata_valid(const XrRbcModule *m) {
         if (f->state_capture && (!m->state_spec || f->parameter_count == f->capture_count - f->capture_aggregate_count ||
             rbc_register_kind(f, f->parameter_count - 1) != XR_RBC_STATE)) return false;
         const XrRbcValueCode *typed=xr_rbc_module_value_code(m,(uint32_t)n);
-        /* A Unit target whose body only returns can have no homes. An actual
-         * RETURN_ERROR still requires the exact error home at that opcode. */
+        /* A target that never throws and handles only scalars has no homes. An
+         * actual RETURN_ERROR still requires the exact error home at that opcode. */
         bool unit = rbc_callable_unit_result(&type);
         if ((typed ? typed->error_type : 0) != type.error_type ||
             (type.error_type && (f->generator_element ||
                 typed->error_unit != unit || f->unit_result != unit ||
-                (typed->homes ? typed->homes->landing_parameter != 0 : !unit)))) return false;
+                (typed->homes ? typed->homes->landing_parameter != 0 : type.result.kind != XR_RBC_CALLABLE_SCALAR)))) return false;
         if ((type.result.kind == XR_RBC_CALLABLE_AGGREGATE ?
                 !typed || !typed->homes || f->unit_result || f->bool_result || f->aggregate_result_type != type.result.type + 1 ||
                 !rbc_callable_image_operand(m, typed->homes->result_type, type.result) : f->aggregate_result_type != 0) ||
