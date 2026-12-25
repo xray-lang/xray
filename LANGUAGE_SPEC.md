@@ -2060,7 +2060,7 @@ Admitted ordinary and higher-order calls, finite recursion and loops use the sam
 
 Exportable results are admitted scalars, String, Unit, Tuple, Nullable, Array and closed struct/enum data; finite recursive nominal data follows17.68. Internal Class/Function/Cell values may participate under their specific rules, but their identities or external resource handles cannot become constant results. Private-field constant replay uses authentic declaration bindings from17.67 without granting private construction authority to consumers. Type-description and derivation services do not thereby become arbitrary CTFE values or field permissions.
 
-A known local integer such as `const k = 1` can be used directly in `pair[k]`. The expression `comptime k` establishes a separate evaluation scope, which currently cannot read an enclosing local binding. The evaluator also currently rejects loading a module `const` slot, including one initialized by an integer literal. Put the required local declarations inside the same `comptime { ... }` block to require evaluation of the calculation.
+A known local integer such as `const k = 1` can be used directly in `pair[k]`. The expression `comptime k` establishes a separate evaluation scope, which currently cannot read an enclosing local binding. Evaluation runs no module initializer. It can read a module `const` of an integer type, bool or rune whose initial value is known at compile time. Every other module `const` and every module `var` is currently rejected. Put the required local declarations inside the same `comptime { ... }` block to require evaluation of the calculation.
 
 <!-- xr-source:example 004-3-expressions-example-003 -->
 ```xray

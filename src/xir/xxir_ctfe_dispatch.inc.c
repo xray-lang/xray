@@ -16,6 +16,8 @@ static XrXirCtfeStatus ctfe_call_step(CtfeCallExecution *execution,XirScalarCore
     if (op->op==XR_XIR_CALL || op->op==XR_XIR_CALL_INDIRECT || op->op==XR_XIR_INVOKE || op->op==XR_XIR_INVOKE_INDIRECT) {
         return ctfe_call_enter(execution,op);
     }
+    if (ctfe_slot_opcode(run->function,op))
+        return ctfe_slot_step(run,&frame->state.instruction,&execution->owned,execution->artifact);
     if (!ctfe_opcode_admitted(op->op)) return XR_XIR_CTFE_NOT_SUPPORTED;
     XrXirCtfeStatus flow=ctfe_tuple_flow_admit(run,op,&execution->owned);if (flow!=XR_XIR_CTFE_OK) return flow;
     if (ctfe_view_instruction(run->module->types,run->function,op)) return ctfe_view_step(execution);
@@ -35,7 +37,7 @@ static XrXirCtfeStatus ctfe_call_step(CtfeCallExecution *execution,XirScalarCore
     if (op->op==XR_XIR_PANIC_ERROR) {
         XrXirValue error=ctfe_nominal_operand(run,op->args[0]),concrete={0};
         XrXirCtfeStatus status=ctfe_error_concrete(run,&error,&concrete);
-        if (status==XR_XIR_CTFE_OK) status=ctfe_value_graph_admit(run,&execution->owned,&concrete);
+        if (status==XR_XIR_CTFE_OK) status=ctfe_value_held(run,&execution->owned,&concrete);
         return status==XR_XIR_CTFE_OK ? XR_XIR_CTFE_TRY_ASSERT_FAILURE : status;
     }
     if (op->op==XR_XIR_ASSERT_CONDITION) {

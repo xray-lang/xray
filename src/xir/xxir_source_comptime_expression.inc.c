@@ -19,6 +19,7 @@ struct SourceComptimeSite {
     uint32_t result_arity;
 };
 static const XrXirValue *source_closed_operand(SourceContext *ctx, SourceNode *node) {
+    if (!ctx->comptime_input) ctx->comptime_demanded = true;
     for (const SourceComptimeSite *s = ctx->comptime_input; s; s = s->next) {
         if (!source_request_poll(ctx, node)) return NULL;
         if (s->syntax == node && s->module == ctx->module && s->owner == ctx->function)

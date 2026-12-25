@@ -1,0 +1,26 @@
+class Node {
+    next: Array<Node> = Array<Node>()
+    n: i64 = 0
+}
+
+// One object that two places hold is no ring.
+fn twice() -> i64 {
+    const shared = Node()
+    const owner = Node()
+    owner.next.push(shared)
+    owner.next.push(shared)
+    shared.n = 5
+    return owner.next[0].n + owner.next[1].n
+}
+
+fn grown() -> i64 {
+    var owner = Node()
+    for (i in 0..5) {
+        var node = Node()
+        node.n = i
+        owner.next.push(node)
+        owner.next[0].n += 1
+    }
+    return owner.next[0].n * 10 + len(owner.next)
+}
+print(comptime twice(), comptime grown())

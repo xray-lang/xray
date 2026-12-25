@@ -44,6 +44,7 @@ typedef struct CtfeCallExecution {
 } CtfeCallExecution;
 
 #include "xxir_ctfe_view.inc.c"
+#include "xxir_ctfe_slot.inc.c"
 
 /* Scalar types and admitted opcodes use the same rules as leaf execution.
  * Calls are handled separately, before any runtime scalar CALL dispatcher. */
@@ -74,6 +75,10 @@ static XrXirCtfeStatus ctfe_call_body_admit(const XrXirArtifact *artifact,uint32
     for (uint32_t i=0;i<body->instruction_count;++i) {
 
         const XrXirInstruction *op=&body->instructions[i];
+        if (ctfe_slot_opcode(body,op)) {
+            if (!ctfe_slot_admit(module,body,op)) return XR_XIR_CTFE_NOT_SUPPORTED;
+            continue;
+        }
         admitted=ctfe_tuple_instruction_admit(artifact,body,op,summaries);
         if (admitted!=XR_XIR_CTFE_OK) return admitted;
         bool unit=ctfe_unit_result(op->op) ||

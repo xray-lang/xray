@@ -1,0 +1,11 @@
+class Timer {
+    act: (fn() -> i64)? = null
+    n: i64 = 2
+}
+
+fn build() -> i64 {
+    const timer = Timer()
+    timer.act = () => timer.n
+    return timer.n
+}
+print(comptime build())

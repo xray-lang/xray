@@ -1,0 +1,13 @@
+class Node {
+    next: Array<Node> = Array<Node>()
+    n: i64 = 0
+}
+
+class Leaf extends Node { m: i64 = 1 }
+
+fn build() -> i64 {
+    const leaf = Leaf()
+    leaf.next.push(leaf)
+    return len(leaf.next)
+}
+print(comptime build())

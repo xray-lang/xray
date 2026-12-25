@@ -193,6 +193,8 @@ struct SourceContext {
     SourceMaterialization *materializations,*materialization_tail;
     uint32_t materialization_begin,materialization_count;
     uint32_t comptime_capacity,comptime_count,comptime_matched;
+    /* Checking asked for a result as a constant before it was known. */
+    bool comptime_demanded;
     const SourceExpression *active_expression;
     XrXirSourceDebugPoint debug_point;
     uint32_t debug_function;

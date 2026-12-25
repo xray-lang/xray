@@ -2032,7 +2032,7 @@ unsafe {
 
 可导出结果是准入的标量、String、Unit、Tuple、Nullable、Array及关闭的struct/enum数据；有限递归nominal数据遵守§17.68。内部Class/Function/Cell等可以按其专属规则参与计算，但其身份或外部资源句柄不能成为常量结果。私有字段的常量重放使用§17.67的真实声明绑定，不给使用方私有构造权。类型描述与派生服务不由此成为任意CTFE值或字段权限。
 
-在函数体中，已知整数局部绑定 `const k = 1` 可直接用于 `pair[k]`。`comptime k` 会建立独立的求值作用域，当前不能读取外围局部绑定。当前求值器也会拒绝读取模块 `const` 存储槽，即使其初值为整数字面量。要强制执行计算，可以把所需局部声明放在同一 `comptime { ... }` 块内。
+在函数体中，已知整数局部绑定 `const k = 1` 可直接用于 `pair[k]`。`comptime k` 会建立独立的求值作用域，当前不能读取外围局部绑定。求值器不运行模块的初始化。整数、bool 或 rune 类型的模块 `const`，初值在编译期已知时可以读取；其他模块 `const` 和模块 `var` 目前仍被拒绝。要强制执行计算，可以把所需局部声明放在同一 `comptime { ... }` 块内。
 
 <!-- xr-source:example 004-3-expressions-example-003 -->
 ```xray

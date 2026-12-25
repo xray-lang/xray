@@ -46,7 +46,7 @@ static XrXirCtfeStatus ctfe_index_path_preflight(ScalarRun *run,CtfeOwnedState *
     const XrXirValue *root,const XrXirValuePath *path,bool mutate,XrXirValue *target) {
     XrXirValue current=*root;bool owned=false;XrXirCtfeStatus status=XR_XIR_CTFE_OK;
     for (uint32_t i=0;;++i) {
-        status=ctfe_value_graph_admit(run,state,&current);if (status!=XR_XIR_CTFE_OK) break;
+        status=ctfe_value_held(run,state,&current);if (status!=XR_XIR_CTFE_OK) break;
         if (i==path->count) {
             if (owned) {
                 *target = current;
@@ -137,14 +137,18 @@ static XrXirCtfeStatus ctfe_index_path_step(ScalarRun *run,VmState *vm,CtfeOwned
         root.type=(uint32_t)place.type;memcpy(&root.payload,place.payload,sizeof(root.payload));
     }
     status=ctfe_index_path_preflight(run,&bounded,&root,&path,mutate,&target);if (status!=XR_XIR_CTFE_OK) goto done;
-    status=ctfe_value_graph_admit(run,&bounded,&root);if (status!=XR_XIR_CTFE_OK) goto done;
+    status=ctfe_value_held(run,&bounded,&root);if (status!=XR_XIR_CTFE_OK) goto done;
     XrXirValueStatus value_status=XR_XIR_VALUE_OK;
     if (mutate) {
         const uint32_t *ids=op->op==XR_XIR_ARRAY_SET?&run->function->operands[op->args[0]]:op->args;
         if (op->op==XR_XIR_ARRAY_CUT) status=ctfe_array_cut(run,&bounded,op,&target,&kept);
         if (status!=XR_XIR_CTFE_OK) goto done;
         XrXirValue incoming=op->op==XR_XIR_ARRAY_CUT?kept:ctfe_array_operand(run,ids[op->op==XR_XIR_ARRAY_SET?2:1]);
-        if (object) bounded.forbidden_class=cell;else bounded.forbidden_cell=cell;
+        if (object) bounded.forbidden_class=cell;
+        else {
+            bounded.forbidden_cell=cell;
+            if (xr_xir_type_is_class(run->module->types,(XrXirType)root.type)) bounded.forbidden_class=root;
+        }
         status=projected?ctfe_projection_incoming_admit(run,&bounded,&cell,&incoming):ctfe_mutation_admit(run,&bounded,&cell,&incoming);
         admission=ctfe_value_admission(&bounded);
         if (status!=XR_XIR_CTFE_OK) goto done;

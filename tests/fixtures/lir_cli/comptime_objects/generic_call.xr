@@ -1,0 +1,9 @@
+// A type argument of the evaluated call does not stay behind with its value.
+class Box<T> {
+    const value: T
+    init(value: T) { this.value = value }
+    get() -> T { return this.value }
+}
+fn same<T>(value: T) -> T { return value }
+
+print(comptime same(3), comptime same("a"), comptime same(2.5), comptime Box("k").get())

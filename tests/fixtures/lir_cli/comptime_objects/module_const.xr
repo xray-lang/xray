@@ -1,0 +1,13 @@
+// A constant with a plain number, bool or rune is known without running its module.
+const WIDTH: u8 = 200
+const NEGATIVE = -7
+const WIDE = true
+const MARK = '中'
+
+fn build(mark: rune) -> string {
+    const shape = WIDE ? "wide" : "narrow"
+    const found = mark == MARK
+    return "${shape} ${found} ${WIDTH / 3} ${NEGATIVE * 2} ${MARK}"
+}
+print(comptime build('中'), comptime build('a'))
+print(build('中'))

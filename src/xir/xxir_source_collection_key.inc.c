@@ -3,6 +3,7 @@
 #include "shared/xr_literal_quote_core.h"
 #include "shared/xerror_codes.h"
 #include <inttypes.h>
+static const XrXirValue *source_closed_operand(SourceContext *, SourceNode *);
 /* This text may be built after a semantic failure. It owns one temporary
  * compiler allocation; the diagnostic receiver copies it before release. */
 static char *source_map_bare_key_hint(SourceContext *ctx,const SourceNode *key,XrXirStatus *status) {
@@ -55,6 +56,8 @@ static bool source_collection_key(SourceContext *ctx,SourceNode *node,SourceValu
     bool text=source_is(node, XR_HIR_NODE_STRING) || source_operator(node) == XR_HIR_ADD || source_is(node, XR_HIR_NODE_CONCAT);
     bool variant=source_is_member(ctx, node) || source_is_construction(ctx, node) || source_is_call(ctx, node);
     if(!comptime && !scalar && !text && !variant)return true;
+    /* Two keys are compared by value, so the program needs the result here. */
+    if(comptime)(void)source_closed_operand(ctx,node);
     uint32_t parameters=ctx->functions[ctx->function].parameter_count;
     SourceFunction *body=&ctx->bodies[ctx->function];
     if(value.id<parameters || value.id-parameters>=body->count)return true;

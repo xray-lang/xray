@@ -1,0 +1,3 @@
+const NAME = "text"
+fn build() -> string { return NAME }
+print(comptime build())

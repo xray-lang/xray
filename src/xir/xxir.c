@@ -218,6 +218,7 @@ static XrXirArtifact *clone_module_receiving(const XrXirCompileContext *compile_
 
 #include "xxir_provenance.inc.c"
 #include "xxir_source_facts.inc.c"
+#include "xxir_comptime_settle.inc.c"
 #include "xxir_provenance_match.inc.c"
 #include "xxir_types_lower.inc.c"
 #include "xxir_checked_codec.inc.c"
@@ -456,7 +457,8 @@ static XrXirStatus transition_owned(const XrXirModule *input, const XrXirConstru
         status=xir_effects_retain(budget,*proof->receiving_effects,&copy->checked_effects,control);
     if (status==XR_XIR_OK && copy->module.stage==XR_XIR_CHECKED)
         status=source_facts_prepare(copy,diagnostic, control);
-    if(status==XR_XIR_OK&&copy->module.stage==XR_XIR_LOWERED) {
+    /* Evaluation admits each operation it reaches and reads no summary. */
+    if(status==XR_XIR_OK&&copy->module.stage==XR_XIR_LOWERED&&(XR_XIR_PARANOID||!proof->ctfe_scope)) {
         status=xir_effects_lower_verified_input(budget,
             (XirEffectInput){&copy->module,copy->construction,control},copy->checked_effects,&copy->program_final);
         if(status!=XR_XIR_OK)status=transition_error(status,diagnostic);
@@ -595,7 +597,7 @@ static XrXirStatus lower_borrow(const XrXirArtifact *checked, const XrXirTarget 
     if (status!=XR_XIR_OK) status=transition_error(status,diagnostic);
     if (status==XR_XIR_OK && !xir_artifact_accepts_target(checked,target)) status=transition_error(XR_XIR_BAD_LAYOUT,diagnostic);
     if (status==XR_XIR_OK) status=transition_shape(&checked->module,XR_XIR_CHECKED,&checked->context,target,diagnostic);
-    if (status == XR_XIR_OK && (XR_XIR_PARANOID || ctfe_scope))
+    if (status == XR_XIR_OK && XR_XIR_PARANOID)
         status = xir_artifact_verify(checked, diagnostic, control);
     const TransitionInputProof proof={checked->evaluation_only?checked_evaluation_encode:checked_encode,NULL,NULL,&checked->target,ctfe_scope};
     return status==XR_XIR_OK?transition_owned(&checked->module,checked->construction,
@@ -622,7 +624,7 @@ static XrXirStatus lower_take(XrXirArtifact **owned_input, const XrXirTarget *ta
     if (status!=XR_XIR_OK) status=transition_error(status,diagnostic);
     if (status==XR_XIR_OK && !xir_artifact_accepts_target(checked,target)) status=transition_error(XR_XIR_BAD_LAYOUT,diagnostic);
     if (status==XR_XIR_OK) status=transition_shape(&checked->module,XR_XIR_CHECKED,&limits,target,diagnostic);
-    if (status == XR_XIR_OK && (XR_XIR_PARANOID || ctfe_scope))
+    if (status == XR_XIR_OK && XR_XIR_PARANOID)
         status = xir_artifact_verify(checked,diagnostic,control);
     if (status == XR_XIR_OK && (checked->checked_packet.bytes || checked->checked_packet.length))
         status = transition_error(XR_XIR_BAD_STRUCTURE, diagnostic);

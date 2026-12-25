@@ -45,11 +45,11 @@ static XrXirCtfeStatus ctfe_class_step(ScalarRun *run,VmState *vm,CtfeOwnedState
         if (count && (!vm->arguments || count>run->layout->outgoing_count)) return XR_XIR_CTFE_BAD_ARTIFACT;
         for (uint32_t i=0;i<count;++i) {
             vm->arguments[i]=ctfe_nominal_operand(run,run->function->operands[op->args[0]+i]);
-            status=ctfe_value_graph_admit(run,state,&vm->arguments[i]);if (status!=XR_XIR_CTFE_OK) return status;
+            status=ctfe_value_held(run,state,&vm->arguments[i]);if (status!=XR_XIR_CTFE_OK) return status;
         }
         received=xr_xir_class_new(type,count?vm->arguments:NULL,count,&admission,&result);
     } else {
-        status=ctfe_value_graph_admit(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
+        status=ctfe_value_held(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
         if (op->op==XR_XIR_CLASS_GET) status=ctfe_class_member_read(run,state,&receiver,(uint32_t)op->immediate,&result);
         else {
             XrXirValue incoming=ctfe_nominal_operand(run,op->args[1]),previous=state->forbidden_class;

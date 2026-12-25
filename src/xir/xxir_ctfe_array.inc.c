@@ -80,7 +80,8 @@ static XrXirCtfeStatus ctfe_value_graph_visit(ScalarRun *run,CtfeOwnedState *sta
         if (identity) {
             if (!xr_xir_value_argument(&current,state->arena,(XrXirType)current.type)) { status=XR_XIR_CTFE_BAD_ARTIFACT;break; }
             if (xr_xir_class_module_storage(&current) ||
-                (state->forbidden_class.type==current.type && state->forbidden_class.payload==current.payload)) {
+                /* A view of the object as another class is the same object. */
+                (state->forbidden_class.type && state->forbidden_class.payload==current.payload)) {
                 status=XR_XIR_CTFE_NOT_SUPPORTED;break;
             }
             descend=count!=0;
@@ -173,6 +174,23 @@ done:
 static XrXirCtfeStatus ctfe_value_graph_admit(ScalarRun *run,CtfeOwnedState *state,const XrXirValue *value) {
     return ctfe_value_graph_visit(run,state,value);
 }
+/* A value that the evaluation holds. Its parts were walked when it came in, and every write walks what it
+ * stores, so using the value again needs no walk. */
+static XrXirCtfeStatus ctfe_value_held(ScalarRun *run,CtfeOwnedState *state,const XrXirValue *value) {
+    if (XR_XIR_PARANOID) {
+        XrXirCtfeStatus walked=ctfe_value_graph_visit(run,state,value);
+        XR_CHECK(walked!=XR_XIR_CTFE_NOT_SUPPORTED && walked!=XR_XIR_CTFE_BAD_ARTIFACT,
+            "a value that the evaluation holds was not walked");
+        return walked;
+    }
+    XrXirValue concrete={0};
+    if (value->type==XR_XIR_ERROR) {
+        XrXirCtfeStatus status=ctfe_error_concrete(run,value,&concrete);
+        if (status!=XR_XIR_CTFE_OK) return status;
+        value=&concrete;
+    }
+    return ctfe_value_type_admit(run,state,(XrXirType)value->type);
+}
 static bool ctfe_array_opcode(const XrXirFunction *function,const XrXirInstruction *instruction) {
     XrXirOp op=instruction->op;
     if (op==XR_XIR_FIXED_ARRAY_NEW || op==XR_XIR_FIXED_ARRAY_GET ||
@@ -228,7 +246,7 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
             if (value_status!=XR_XIR_VALUE_OK) return ctfe_value_status(value_status);
             receiver.type=(uint32_t)place.type;memcpy(&receiver.payload,place.payload,sizeof(receiver.payload));
         } else receiver=ctfe_array_operand(run,ids[0]);
-        status=ctfe_value_graph_admit(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
+        status=ctfe_value_held(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
     }
     if (create) { status=ctfe_value_type_admit(run,state,op->type);if (status!=XR_XIR_CTFE_OK) return status; }
     if (op->op==XR_XIR_FIXED_ARRAY_NEW) {
@@ -255,7 +273,7 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
         uint32_t count=op->args[1];if (count && (!vm->arguments || count>run->layout->outgoing_count)) return XR_XIR_CTFE_BAD_ARTIFACT;
         for (uint32_t i=0;i<count;++i) {
             vm->arguments[i]=ctfe_array_operand(run,run->function->operands[op->args[0]+i]);
-            status=ctfe_value_graph_admit(run,state,&vm->arguments[i]);if (status!=XR_XIR_CTFE_OK) return status;
+            status=ctfe_value_held(run,state,&vm->arguments[i]);if (status!=XR_XIR_CTFE_OK) return status;
         }
         status=ctfe_array_elements_admit(run,state,xr_xir_array_element(run->module->types,op->type));
         if (status==XR_XIR_CTFE_OK) status=ctfe_array_capacity_admit(run,state,op->type,count<4 && count?4:(uint64_t)count*2);
@@ -267,7 +285,7 @@ static XrXirCtfeStatus ctfe_array_step(ScalarRun *run,VmState *vm,CtfeOwnedState
         if (status!=XR_XIR_CTFE_OK) return status;
         if (op->op==XR_XIR_ARRAY_WITH_CAPACITY) value_status=xr_xir_array_with_capacity(op->type,count,&admission,&result);
         else {
-            XrXirValue fill=ctfe_array_operand(run,op->args[1]);status=ctfe_value_graph_admit(run,state,&fill);
+            XrXirValue fill=ctfe_array_operand(run,op->args[1]);status=ctfe_value_held(run,state,&fill);
             if (status==XR_XIR_CTFE_OK) status=ctfe_array_elements_admit(run,state,(XrXirType)fill.type);
             if (status != XR_XIR_CTFE_OK)
                 return status;

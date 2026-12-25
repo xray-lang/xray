@@ -59,7 +59,7 @@ static XrXirCtfeStatus ctfe_nominal_step(ScalarRun *run,VmState *vm,CtfeOwnedSta
         if (op->op==XR_XIR_ENUM_NEW && (!variant || variant->field_count!=count)) return XR_XIR_CTFE_BAD_ARTIFACT;
         for (uint32_t i=0;i<count;++i) {
             vm->arguments[i]=ctfe_nominal_operand(run,run->function->operands[op->args[0]+i]);
-            status=ctfe_value_graph_admit(run,state,&vm->arguments[i]);if (status!=XR_XIR_CTFE_OK) return status;
+            status=ctfe_value_held(run,state,&vm->arguments[i]);if (status!=XR_XIR_CTFE_OK) return status;
         }
         value_status=op->op==XR_XIR_STRUCT_NEW?xr_xir_struct_new(type,count?vm->arguments:NULL,count,&admission,&result):
             xr_xir_enum_new(type,(uint32_t)op->immediate,count?vm->arguments:NULL,count,&admission,&result);
@@ -78,7 +78,7 @@ static XrXirCtfeStatus ctfe_nominal_step(ScalarRun *run,VmState *vm,CtfeOwnedSta
         if (!xr_xir_json_implicit_scalar(op->type)) return XR_XIR_CTFE_NOT_SUPPORTED;
         value_status=xr_xir_json_value_scalar(&receiver,state->arena,op->type,&result);
     } else {
-        status=ctfe_value_graph_admit(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
+        status=ctfe_value_held(run,state,&receiver);if (status!=XR_XIR_CTFE_OK) return status;
         value_status=op->op==XR_XIR_STRUCT_GET?xr_xir_struct_get(&receiver,(uint32_t)op->immediate,&admission,&result):
             xr_xir_enum_get(&receiver,(uint32_t)op->immediate,op->args[1],&admission,&result);
     }

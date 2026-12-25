@@ -203,6 +203,48 @@ static void source_comptime_inherit_module_owners(SourceContext *replay, const S
 }
 
 #include "xxir_source_comptime_library.inc.c"
+/* A program whose results are all plain values that checking did not ask for
+ * keeps its one construction: each evaluated function gives its value and
+ * nothing around it changes. */
+static bool source_comptime_settles(const SourceContext *ctx) {
+    if (ctx->linkage_kind != XR_XIR_PROGRAM || ctx->interactive || ctx->comptime_demanded) return false;
+    for (const SourceComptimeSite *site=ctx->comptime_sites;site;site=site->next)
+        if (site->result_arity || !xir_settled_type(ctx->functions[site->helper].result)) return false;
+    return true;
+}
+/* The body keeps its declaration and the position that returned the value.
+ * Handlers, throws and bindings belonged to the evaluated code. */
+static bool source_comptime_settle_positions(SourceContext *ctx,const XrXirArtifact *checked,uint32_t function) {
+    SourceFunction *body=&ctx->bodies[function];
+    uint32_t before=ctx->functions[function].instruction_count;
+    ctx->functions[function]=checked->module.functions[function];
+    uint32_t count=ctx->functions[function].instruction_count;
+    if (body->debug_points && before) {
+        XrXirSourceDebugPoint *points=source_alloc(ctx,count,sizeof(*points));
+        if (!points) return false;
+        for (uint32_t i=0;i<count;++i) {
+            points[i]=body->debug_points[before-1];
+            points[i].environment=0;
+        }
+        body->debug_points=points;
+    }
+    body->debug_bindings=NULL;body->debug_binding_count=0;
+    body->debug_throws=NULL;body->throw_count=0;
+    body->debug_handlers=NULL;body->handler_count=0;
+    body->debug_routes=NULL;body->route_count=0;
+    return true;
+}
+static bool source_comptime_settle(SourceContext *ctx,XrXirArtifact *checked) {
+    for (const SourceComptimeSite *site=ctx->comptime_sites;site;site=site->next) {
+        XirSettledValue value={.function=site->helper,.type=(XrXirType)site->value.type,.bits=site->value.payload};
+        if (value.type==XR_XIR_STRING && !xr_xir_string_view(&site->value,&value.bytes,&value.length))
+            return source_fail(ctx,site->syntax,XR_XIR_BAD_STRUCTURE,"comptime string is invalid");
+        XrXirStatus status=xir_artifact_settle(checked,&value);
+        if (status!=XR_XIR_OK) return source_fail(ctx,site->syntax,status,"comptime result does not fit its function");
+        if (!source_comptime_settle_positions(ctx,checked,site->helper)) return false;
+    }
+    return true;
+}
 static void source_program_comptime_receive(SourceContext *ctx,XrXirSourceResult *output);
 static void source_comptime_receive(SourceContext *ctx,XrXirSourceResult *output) {
     if (ctx->diagnostic.status!=XR_XIR_OK) return;
@@ -217,6 +259,10 @@ static void source_comptime_receive(SourceContext *ctx,XrXirSourceResult *output
     }
     if (!source_comptime_evaluate(ctx,output->checked,ctx->linkage_kind==XR_XIR_LIBRARY)) { xr_xir_compile_source_result_free(output);source_comptime_values_free(ctx);return; }
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) { xr_xir_compile_source_result_free(output);source_comptime_values_free(ctx);return; }
+    if (source_comptime_settles(ctx)) {
+        if (!source_comptime_settle(ctx,output->checked)) xr_xir_compile_source_result_free(output);
+        source_comptime_values_free(ctx);return;
+    }
     SourceContext received={0};received.request=ctx->request;received.compile=ctx->compile;received.target=ctx->target;received.graph=ctx->graph;received.tree=ctx->tree;received.linkage_kind=ctx->linkage_kind;
     received.call_observations=ctx->call_observations;
     received.semantic_output=ctx->semantic_output;

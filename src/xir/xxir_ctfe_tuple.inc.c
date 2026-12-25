@@ -63,7 +63,7 @@ static XrXirCtfeStatus ctfe_tuple_step(ScalarRun *run,VmState *state,CtfeOwnedSt
             }
         }
         for (uint32_t i=0;i<tuple->parameter_count;++i) {
-            status=ctfe_value_graph_admit(run,owned,&state->arguments[i]);if (status!=XR_XIR_CTFE_OK) return status;
+            status=ctfe_value_held(run,owned,&state->arguments[i]);if (status!=XR_XIR_CTFE_OK) return status;
         }
         XrXirValueAdmission admission=ctfe_value_admission(owned);
         value=xr_xir_tuple_new(op->type,state->arguments,tuple->parameter_count,&admission,&result);

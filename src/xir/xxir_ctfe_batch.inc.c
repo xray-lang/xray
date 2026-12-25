@@ -25,8 +25,8 @@ static XrXirCtfeStatus ctfe_batch_received(const XirCtfeBatchRequest *request,
         if (output[i].type || output[i].reserved || output[i].payload) return XR_XIR_CTFE_BAD_ARGUMENT;
     XrXirCtfeStatus status=ctfe_control_poll(control);
     if (status!=XR_XIR_CTFE_OK) return status;
-    if (scope) status=ctfe_compile_status(xir_artifact_verify_ctfe(artifact,scope,control));
-    else if (XR_XIR_PARANOID) status=ctfe_compile_status(xir_artifact_verify(artifact,NULL,control));
+    if (XR_XIR_PARANOID)
+        status=ctfe_compile_status(scope?xir_artifact_verify_ctfe(artifact,scope,control):xir_artifact_verify(artifact,NULL,control));
     if (status!=XR_XIR_CTFE_OK) return status;
     const uint8_t *frame_scope=scope?scope->reachable:NULL;
     for (uint32_t i=0;i<request->count;++i) {
