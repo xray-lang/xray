@@ -1533,7 +1533,6 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             target->parameter_count>function->register_count-a.window-1 ||
             (callee && (callee->parameter_count!=a.count || (a.count && !callee->parameters))) ||
             (!callee && target->parameter_count!=a.count)) return false;
-        bool string_reference = false;
         for (uint32_t p=0;p<a.count;++p) {
             uint32_t source=code->arguments[a.first+p];
             const XrLirValueHome *from=rbc_value_home(code,source),*formal=NULL;
@@ -1553,19 +1552,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                     binding->type!=actual->type || !rbc_value_binding_valid(module,code,function,source)) return false;
                 XrtValueKind formal_kind = rbc_value_kind(module,callee,callee->parameters[p]);
                 if (xrt_value_kind_is_compact_array(formal_kind) &&
-                    (invoke || !rbc_value_binding_valid(module,callee,target,callee->parameters[p]))) return false;
+                    !rbc_value_binding_valid(module,callee,target,callee->parameters[p])) return false;
                 if (rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_CLASS &&
                     (invoke || (target->scoped_class_ref && actual->kind != XR_LIR_HOME_BINDING_LOCAL))) return false;
-                if (invoke && rbc_value_kind(module, callee, callee->parameters[p]) == XRT_VALUE_STRING) {
-                    /* The sealed direct receiver borrows one live slot in its
-                     * immediate caller; neither result receiver gets it. */
-                    const XrLirHomeBinding *cell = actual->kind == XR_LIR_HOME_BINDING_CELL_BORROW ?
-                        rbc_value_binding(code, actual->source) : NULL;
-                    if (string_reference || a.result || !target->unit_result ||
-                        !xr_rbc_module_code_owner(module) || !cell ||
-                        cell->kind != XR_LIR_HOME_BINDING_LOCAL || cell->type != binding->type) return false;
-                    string_reference = true;
-                }
             } else if (formal && formal->type) {
                 if (!rbc_value_formal_accepts(module,callee,callee->parameters[p],code,source) ||
                     formal->parameter!=p+1) return false;

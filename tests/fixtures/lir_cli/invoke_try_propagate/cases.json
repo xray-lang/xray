@@ -156,7 +156,9 @@
     "stderr": "[Uncaught Panic] E0420: division by zero\n"
   },
   "string_ref_suspension": {
-    "lowering_error": ":10:5: INVOKE is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "old1\n",
+    "stderr": ""
   },
   "string_ref_alias": {
     "source_error": ":8:29: error: E0382: ref arguments of one call must not alias"
