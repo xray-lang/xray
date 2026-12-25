@@ -32,10 +32,10 @@ fn test_file_info() {
 fn test_directory_ops() {
     var tmpDir = try! io.createTempDir()
     expect(io.isDir(tmpDir))
-    var nested = path.join(tmpDir, path.from("a/b/c"))
+    var nested = tmpDir.join(path.Path("a/b/c"))
     try! io.mkdirp(nested)
     expect(io.isDir(nested))
-    try! io.writeFile(path.join(tmpDir, path.from("file1.txt")), "file1")
+    try! io.writeFile(tmpDir.join(path.Path("file1.txt")), "file1")
     var entries = try! io.readDir(tmpDir)
     expect(len(entries) >= 1)
     var allFiles = try! io.readDirRecursive(tmpDir)
@@ -48,11 +48,11 @@ fn test_directory_ops() {
 fn test_copy_and_move() {
     var src = try! io.createTempFile()
     try! io.writeFile(src, "copy test")
-    var dst = path.from(src.toString() + ".copy")
+    var dst = path.Path(src.toString() + ".copy")
     try! io.copyFile(src, dst)
     expect(io.exists(dst))
     expectEqual(try! io.readFile(dst), "copy test")
-    var moved = path.from(src.toString() + ".moved")
+    var moved = path.Path(src.toString() + ".moved")
     try! io.rename(dst, moved)
     expect(!io.exists(dst))
     expect(io.exists(moved))
@@ -78,18 +78,18 @@ fn test_touch_and_chmod() {
 
 @test
 fn test_realpath() {
-    var cwd = (try! os.cwd()).raw
-    var resolved = try! io.realpath(path.from("."))
+    var cwd = (try! os.cwd()).toString()
+    var resolved = try! io.realpath(path.Path("."))
     expectEqual(resolved.toString(), cwd)
 }
 
 @test
 fn test_chdir() {
-    var original = path.from((try! os.cwd()).raw)
+    var original = path.Path((try! os.cwd()).toString())
     var tmpDir = try! io.createTempDir()
     var tmpDirReal = try! io.realpath(tmpDir)
     try! os.chdir(tmpDir)
-    expectEqual((try! os.cwd()).raw, tmpDirReal.toString())
+    expectEqual((try! os.cwd()).toString(), tmpDirReal.toString())
     try! os.chdir(original)
     try! io.removeAll(tmpDir)
 }

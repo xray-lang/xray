@@ -2,7 +2,7 @@
 import path
 import { Path } from path
 
-const here = path.resolve(Path("a/../b"))
-print(path.isAbsolute(here))
-print(path.basename(here))
-print(path.relative(path.resolve(Path(".")), here)!.raw)
+const here = Path("a/../b").resolve()
+print(here.isAbsolute())
+print(here.name())
+print(here.relativeTo(Path(".").resolve())!.toString())

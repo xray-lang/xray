@@ -43,7 +43,7 @@ class Case:
 
 CASES: tuple[Case, ...] = (
     Case("vm_path_empty_stdlib", "demo.xr",
-         'import path\nprint(path.basename(path.from("/tmp/demo.xr")))'),
+         'import path\nprint(path.Path("/tmp/demo.xr").name())'),
     Case("vm_http_empty_stdlib", "a%20b",
          'import http\nprint(http.urlEncode("a b"))'),
     Case("vm_cluster_empty_stdlib", "true", CLUSTER_CODE),

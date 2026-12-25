@@ -10,7 +10,7 @@ fn relay(callback: fn(Array<path.Path>?) -> Array<path.Path>?, value: Array<path
 }
 
 fn paths() -> Array<path.Path>? {
-    const items: Array<path.Path> = [path.from("目录/猫.txt")]
+    const items: Array<path.Path> = [path.Path("目录/猫.txt")]
     return items
 }
 
@@ -27,7 +27,7 @@ fn tuples() -> Array<(string, i64)>? {
 fn exercise() {
     const identity = fn(value: Array<path.Path>?) -> Array<path.Path>? { return value }
     const kept = relay(identity, paths())
-    print(path.basename(kept![0]) == "猫.txt")
+    print(kept![0].name() == "猫.txt")
     const empty = relay(identity, Array<path.Path>())
     print(empty != null)
     print(len(empty!))

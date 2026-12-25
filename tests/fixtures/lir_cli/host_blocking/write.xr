@@ -2,7 +2,7 @@ import { File, OpenMode } from io
 import path
 
 fn blocked() -> i64 {
-    const file = try! File.open(path.from("data.fifo"), OpenMode.Append)
+    const file = try! File.open(path.Path("data.fifo"), OpenMode.Append)
     const other = go peer()
     try! file.writeString("A")
     try! file.close()
@@ -11,7 +11,7 @@ fn blocked() -> i64 {
 }
 
 fn peer() -> i64 {
-    const progress = try! File.open(path.from("progress"), OpenMode.Truncate)
+    const progress = try! File.open(path.Path("progress"), OpenMode.Truncate)
     try! progress.close()
     return 1
 }

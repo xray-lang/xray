@@ -1,13 +1,9 @@
 import io
 import path
 
-class DestinationPath extends path.Path {
-    init(raw: string) { super(raw) }
-}
-
 print(11)
 try {
-    io.rename(path.from("源文件"), DestinationPath("leaf"))
+    io.rename(path.Path("源文件"), path.Path("leaf"))
     print(22)
 } catch (e: io.IoError) {
     match (e) {

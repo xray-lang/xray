@@ -3,7 +3,7 @@ import io
 import path
 
 var root = try! io.createTempDir()
-var textFile = path.join(root, path.from("write.txt"))
+var textFile = root.join(path.Path("write.txt"))
 
 try! io.writeFile(textFile, "")
 print((try! io.stat(textFile)).size)
@@ -12,7 +12,7 @@ try! io.appendFile(textFile, "")
 try! io.appendFile(textFile, "\nomega")
 print(try! io.readFile(textFile) == "alpha\nomega")
 
-var bytesFile = path.join(root, path.from("bytes.bin"))
+var bytesFile = root.join(path.Path("bytes.bin"))
 var bytes = Array<u8>(4)
 bytes[0] = 65
 bytes[1] = 0

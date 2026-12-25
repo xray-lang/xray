@@ -7,7 +7,7 @@ fn checked() {
     try { io.createTempFile() } catch (e: IoError) { print(io.describe(e)) }
     try { io.createTempDir() } catch (e: IoError) { print(io.describe(e)) }
     assert(false, "queries complete")
-    print(path.isAbsolute(previous))
+    print(previous.isAbsolute())
 }
 
 checked()

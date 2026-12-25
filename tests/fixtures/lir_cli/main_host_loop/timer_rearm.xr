@@ -22,7 +22,7 @@ fn update() {
         TaskResult.Cancelled => print("early timer fired"),
         _ => print("late timer was not cancelled"),
     }
-    try! writeFile(path.from("host.done"), "")
+    try! writeFile(path.Path("host.done"), "")
 }
 
 go(main) update()

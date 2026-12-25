@@ -3,13 +3,13 @@ import os
 import path
 
 fn peer() -> i64 {
-    const progress = try! File.open(path.from("progress"), OpenMode.Truncate)
+    const progress = try! File.open(path.Path("progress"), OpenMode.Truncate)
     try! progress.close()
     return 1
 }
 
 fn readPipe(pipeName: string) {
-    const file = try! File.open(path.from(pipeName))
+    const file = try! File.open(path.Path(pipeName))
     // Queue the peer after open so the blocking read must lend the worker lease.
     const other = go peer()
     const bytes = try! file.read(1)

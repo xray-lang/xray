@@ -6,14 +6,10 @@ fn attempt(action: fn() throws(IoError)) {
     try { action(); print("done") } catch (e: IoError) { print(io.describe(e)) }
 }
 
-class LinkPath extends path.Path {
-    init(raw: string) { super(raw) }
-}
-
-attempt(() => io.symlink(path.from("目标.txt"), LinkPath("链接/file-link")))
-attempt(() => io.symlink(LinkPath("真实目录"), path.from("链接/dir-link")))
-attempt(() => io.symlink(path.from("absent"), path.from("链接/missing-link")))
-attempt(() => io.symlink(path.from("目标.txt"), path.from("链接/occupied")))
-attempt(() => io.symlink(path.from("目标.txt"), path.from("missing-parent/link")))
-attempt(() => io.symlink(path.from("目标.txt\0ignored"), path.from("链接/nul-link")))
-attempt(() => io.symlink(path.from("目标.txt"), path.from("链接/nul-link\0ignored")))
+attempt(() => io.symlink(path.Path("目标.txt"), path.Path("链接/file-link")))
+attempt(() => io.symlink(path.Path("真实目录"), path.Path("链接/dir-link")))
+attempt(() => io.symlink(path.Path("absent"), path.Path("链接/missing-link")))
+attempt(() => io.symlink(path.Path("目标.txt"), path.Path("链接/occupied")))
+attempt(() => io.symlink(path.Path("目标.txt"), path.Path("missing-parent/link")))
+attempt(() => io.symlink(path.Path("目标.txt\0ignored"), path.Path("链接/nul-link")))
+attempt(() => io.symlink(path.Path("目标.txt"), path.Path("链接/nul-link\0ignored")))

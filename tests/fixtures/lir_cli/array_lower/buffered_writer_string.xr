@@ -2,7 +2,7 @@ import { BufWriter, File, OpenMode, readFileBytes, remove } from io
 import path
 
 fn example() {
-    const target = path.from("buffered-writer-string.tmp")
+    const target = path.Path("buffered-writer-string.tmp")
     const writer = BufWriter(try! File.open(target, OpenMode.Truncate), 1)
     try! writer.writeString("Ω\0")
     try! writer.writeString("")

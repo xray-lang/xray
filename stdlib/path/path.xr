@@ -16,30 +16,53 @@ const _windows: bool=__isWindows()
 export fn separator() -> string { return _windows ? "\\" : "/" }
 export fn isSeparator(c: rune) -> bool { return c == '/' || (_windows && c == '\\') }
 
-export class Path {
-    raw: string
-    init(raw: string) { this.raw=raw }
-    toString() -> string { return this.raw }
-}
+export final class Path implements Sendable, Hashable {
+    private const _raw: string
 
-export class PathInfo {
-    root: string
-    dir: Path
-    base: string
-    name: string
-    ext: string
-    init(root: string, dir: Path, base: string, name: string, ext: string) {
-        this.root=root; this.dir=dir; this.base=base; this.name=name; this.ext=ext
+    init(raw: string) { this._raw = raw }
+    toString() -> string { return this._raw }
+
+    // An absolute part replaces what comes before it.
+    join(...parts: Path) -> Path {
+        var texts = [this._raw]
+        for (part in parts) { texts.push(part._raw) }
+        return Path(lexical.joinAll(texts, _windows))
     }
-}
 
-fn _strings(parts: Array<Path>) -> Array<string> {
-    var out: Array<string> = []
-    for (var i=0; i<len(parts); i++) { out.push(parts[i].raw) }
-    return out
-}
+    // The path without its last component. The parent of a root is the root.
+    parent() -> Path { return Path(lexical.dirname(this._raw, _windows)) }
+    // The last component, and the same without its extension.
+    name() -> string { return lexical.basename(this._raw, _windows) }
+    stem() -> string {
+        const name = lexical.basename(this._raw, _windows)
+        return name.slice(0, len(name) - len(lexical.extension(name)))
+    }
+    // The extension with its dot, or empty text. A leading dot starts none.
+    extension() -> string { return lexical.extension(lexical.basename(this._raw, _windows)) }
 
-export fn from(raw: string) -> Path { return Path(raw) }
+    normalize() -> Path { return Path(lexical.normalize(this._raw, _windows)) }
+    // The way from `base` to this path, or null when their text does not tell.
+    relativeTo(base: Path) -> Path? {
+        const value = lexical.relative(base._raw, this._raw, _windows)
+        if (value == null) { return null }
+        return Path(value!)
+    }
+    // The absolute spelling of this path from the current directory. It asks for
+    // the directory only when the text needs it, and never follows a link.
+    resolve() -> Path {
+        const root = lexical.root(this._raw, _windows)
+        if (root.absolute) { return this.normalize() }
+        if (_windows) { return Path(__fromDrive(len(this._raw) == 0 ? "." : this._raw)) }
+        return Path(lexical.normalize(lexical.joinAll([__workingDirectory(), this._raw], false), false))
+    }
+
+    isAbsolute() -> bool { return lexical.root(this._raw, _windows).absolute }
+    hasRoot() -> bool { return lexical.root(this._raw, _windows).rooted }
+
+    // Two paths are equal when their text is. Neither side is normalized.
+    equals(other: Path) -> bool { return this._raw == other._raw }
+    hash() -> i64 { return lexical.hash(this._raw) }
+}
 
 // The entries of a search path such as PATH. joinList returns null when the
 // entries have no spelling that splitList would read back.
@@ -48,34 +71,8 @@ export fn splitList(text: string) -> Array<Path> {
     for (entry in lexical.splitList(text, _windows)) { out.push(Path(entry)) }
     return out
 }
-export fn joinList(paths: Array<Path>) -> string? { return lexical.joinList(_strings(paths), _windows) }
-
-export fn hasRoot(p: Path) -> bool { return lexical.root(p.raw,_windows).rooted }
-export fn isAbsolute(p: Path) -> bool { return lexical.root(p.raw,_windows).absolute }
-export fn joinAll(parts: Array<Path>) -> Path { return Path(lexical.joinAll(_strings(parts),_windows)) }
-export fn join(...parts: Path) -> Path { return joinAll(parts) }
-export fn dirname(p: Path) -> Path { return Path(lexical.dirname(p.raw,_windows)) }
-export fn basename(p: Path) -> string { return lexical.basename(p.raw,_windows) }
-export fn extname(p: Path) -> string { return lexical.extname(p.raw,_windows) }
-export fn normalize(p: Path) -> Path { return Path(lexical.normalize(p.raw,_windows)) }
-export fn relative(fromPath: Path, toPath: Path) -> Path? {
-    const value=lexical.relative(fromPath.raw,toPath.raw,_windows)
-    if (value==null) { return null }
-    return Path(value!)
-}
-export fn resolve(...parts: Path) -> Path {
-    const value=lexical.joinAll(_strings(parts),_windows)
-    if (lexical.root(value,_windows).absolute) { return Path(lexical.normalize(value,_windows)) }
-    if (_windows) {
-        if (len(value)==0) { return Path(__fromDrive(".")) }
-        return Path(__fromDrive(value))
-    }
-    return Path(lexical.normalize(lexical.joinAll([__workingDirectory(),value],false),false))
-}
-export fn parse(p: Path) -> PathInfo {
-    const value=lexical.parse(p.raw,_windows)
-    return PathInfo(value.root,Path(value.dir),value.base,value.name,value.ext)
-}
-export fn format(info: PathInfo) -> Path {
-    return Path(lexical.format(info.root,info.dir.raw,info.base,info.name,info.ext,_windows))
+export fn joinList(paths: Array<Path>) -> string? {
+    var entries: Array<string> = []
+    for (path in paths) { entries.push(path.toString()) }
+    return lexical.joinList(entries, _windows)
 }

@@ -2,7 +2,7 @@ import { File, OpenMode } from io
 import path
 
 fn waitReader(name: string) -> i64 {
-    const file = try! File.open(path.from(name))
+    const file = try! File.open(path.Path(name))
     try! file.close()
     return 1
 }
@@ -11,9 +11,9 @@ fn marker(value: i64) { print(value) }
 fn pending() -> i64 { return 1 }
 
 fn releaseReaders() {
-    const first = try! File.open(path.from("first.fifo"), OpenMode.Truncate)
+    const first = try! File.open(path.Path("first.fifo"), OpenMode.Truncate)
     try! first.close()
-    const second = try! File.open(path.from("second.fifo"), OpenMode.Truncate)
+    const second = try! File.open(path.Path("second.fifo"), OpenMode.Truncate)
     try! second.close()
 }
 

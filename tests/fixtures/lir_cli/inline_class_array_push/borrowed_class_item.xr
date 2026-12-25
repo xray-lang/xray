@@ -9,5 +9,5 @@ fn appendBoth(item: Path) -> Array<Path> {
 
 const result = appendBoth(Path("borrowed"))
 print(len(result))
-print(result[0].raw)
-print(result[1].raw)
+print(result[0].toString())
+print(result[1].toString())
