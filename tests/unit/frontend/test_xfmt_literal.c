@@ -293,6 +293,30 @@ TEST(xfmt_rune_literal_named_escape) {
 
 /* ========== Main ========== */
 
+// A string without any interpolation keeps the backslash that stops `${` from
+// opening one. Other dollar signs need none.
+TEST(xfmt_string_dollar_brace_escaped) {
+    setup();
+    AstNode *prog = fixture_parse(g_session, "var s = \"$1 \\${2} $\"\n", "<literal>");
+    ASSERT_NOT_NULL(prog);
+    AstNode *init0 = first_initializer(prog);
+    ASSERT_EQ_INT(init0->type, AST_LITERAL_STRING);
+    ASSERT_STR_EQ(init0->as.literal.raw_value.string_val, "$1 ${2} $");
+
+    char *formatted = format_only(prog);
+    ASSERT_NOT_NULL(formatted);
+    ASSERT(strstr(formatted, "\"$1 \\${2} $\"") != NULL);
+    xr_compile_resources_free(formatted);
+
+    AstNode *r = format_and_reparse(prog);
+    AstNode *init = first_initializer(r);
+    ASSERT_EQ_INT(init->type, AST_LITERAL_STRING);
+    ASSERT_STR_EQ(init->as.literal.raw_value.string_val, "$1 ${2} $");
+    xr_program_destroy(prog);
+    xr_program_destroy(r);
+    teardown();
+}
+
 TEST_MAIN_BEGIN()
 
 RUN_TEST_SUITE("xfmt_literal - string round-trip");
@@ -300,6 +324,7 @@ RUN_TEST(xfmt_string_simple_ascii);
 RUN_TEST(xfmt_string_embedded_quote);
 RUN_TEST(xfmt_string_backslash_and_newline);
 RUN_TEST(xfmt_string_control_byte_hex_escape);
+RUN_TEST(xfmt_string_dollar_brace_escaped);
 
 RUN_TEST_SUITE("xfmt_literal - char round-trip");
 RUN_TEST(xfmt_rune_literal_roundtrip);
