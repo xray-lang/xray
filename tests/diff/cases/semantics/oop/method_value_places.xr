@@ -1,0 +1,113 @@
+// A method value that is only called, or lent to a function that does not keep
+// it, borrows its receiver. One that something keeps owns the receiver, so it
+// still finds the object when the variable names another one or is gone.
+
+var total = 100
+
+class Counter {
+    n: i64
+
+    init(n: i64) {
+        this.n = n
+    }
+
+    add(k: i64) -> i64 {
+        this.n += k
+        return this.n
+    }
+
+    // Uses a variable of the module, which the override below does not.
+    book(k: i64) -> i64 {
+        total += k
+        return this.n + total
+    }
+}
+
+class Negative extends Counter {
+    init(n: i64) {
+        super(n)
+    }
+
+    override add(k: i64) -> i64 {
+        this.n -= k
+        return this.n
+    }
+
+    override book(k: i64) -> i64 {
+        return 0 - k
+    }
+}
+
+fn called(counter: Counter, k: i64) -> i64 {
+    const add = counter.add
+    const book = counter.book
+    return add(k) * 1000 + book(k)
+}
+
+fn twice(step: fn(i64) -> i64, k: i64) -> i64 {
+    step(k)
+    return step(k)
+}
+
+fn lent(counter: Counter) -> i64 {
+    const add = counter.add
+    return twice(add, 10) + add(1)
+}
+
+fn repeated(counter: Counter) -> i64 {
+    const add = counter.add
+    var last = 0
+    for (i in 0..4) {
+        if (i != 2) {
+            last = add(i)
+        }
+    }
+    return last
+}
+
+fn kept(step: escaping fn(i64) -> i64) -> fn(i64) -> i64 {
+    return step
+}
+
+fn returned(n: i64) -> fn(i64) -> i64 {
+    const counter = Counter(n)
+    const add = counter.add
+    add(1)
+    return kept(add)
+}
+
+fn captured(counter: Counter) -> fn() -> i64 {
+    const add = counter.add
+    const first = add(5)
+    return () => first * 100 + add(5)
+}
+
+fn listed(counter: Counter) -> Array<fn(i64) -> i64> {
+    const add = counter.add
+    var steps = [add]
+    steps.push(counter.add)
+    return steps
+}
+
+fn chosen(left: Counter, right: Counter, first: bool) -> i64 {
+    const step = first ? left.add : right.add
+    return step(7)
+}
+
+fn replaced() -> i64 {
+    var counter = Counter(1)
+    const add = counter.add
+    counter = Counter(500)
+    return add(2) * 1000 + counter.add(3)
+}
+
+print(called(Counter(1), 5), called(Negative(1), 5), total)
+print(lent(Counter(0)), lent(Negative(0)))
+print(repeated(Counter(10)), repeated(Negative(10)))
+const back = returned(40)
+print(back(1), back(1))
+print(captured(Counter(2))())
+const steps = listed(Counter(30))
+print(steps[0](1), steps[1](1))
+print(chosen(Counter(1), Counter(2), true), chosen(Counter(1), Counter(2), false))
+print(replaced())
