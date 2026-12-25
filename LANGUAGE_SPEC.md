@@ -1826,7 +1826,7 @@ print(len(a))               // 4
 | `copy x` | A value of its own |
 | a parameter declared `move` | The caller gives its value away, and the function owns it (§5.2.4) |
 
-Numbers, bool, string, function values, class references and aggregates of only these can be kept directly. An object owns its fields: reading `store.items` gives a snapshot without a word. The caller owns what a function, a method or a computed property returns. The `..rest` of an array pattern is a new array, and only its elements are borrowed.
+Numbers, bool, string, function values, class references and aggregates of only these that take no more than 128 bytes can be kept directly. An object owns its fields: reading `store.items` gives a snapshot without a word. The caller owns what a function, a method or a computed property returns. The `..rest` of an array pattern is a new array, and only its elements are borrowed.
 
 <!-- xr-source:example types-lent-container -->
 ```xray @error=E0383
@@ -1875,6 +1875,74 @@ main()
 ```
 <!-- /xr-source -->
 
+**A large value is kept with a word.** Each copy moves all the bytes that the value itself takes, so a value of more than **128 bytes** never gets a second one without a word. When a name, a field, an element, a pattern binding or `map.get(key)` has such a value already, giving it another name, storing it in a variable, a field, an element or a new value, taking it apart, and handing it to a `move` parameter, a task, `provide` or `yield` say what is meant. A borrowed one cannot simply be returned or used by an escaping closure either. Anything else is `E0330`:
+
+| Form | Meaning |
+|--|--|
+| `const name = ref x` | use it in place, without a copy (§5.1.4) |
+| `move x` | give the variable of this function away |
+| `copy x` | get a value of its own |
+| `Grid{...x}` | get one field by field, possibly with some fields changed. Container fields are snapshots |
+
+Reading a field or an element, changing the value in place, passing it to an ordinary or a `ref` parameter, returning a variable of the function itself, and using a literal or the result of a constructor or a call directly are not limited by this rule. A borrowed value that also has a container is still `E0383`, as above.
+
+The bytes are counted with this table. It is a rule of the language, the same on every target, and says nothing about how the compiler lays a value out:
+
+| Type | Size in bytes |
+|--|--|
+| `bool`, `i8`, `u8` | 1 |
+| `i16`, `u16` | 2 |
+| `i32`, `u32`, `f32`, `rune` | 4 |
+| `i64`, `u64`, `isize`, `usize`, `f64` | 8 |
+| `[T; n]` | `n` times `T` |
+| struct, tuple | the sum of all fields, private ones included, without the gaps that alignment leaves. A struct with `align(n)` is rounded up to a multiple of `n` |
+| enum, union, `T?` | the largest case plus 1 |
+| any other type, such as string, a container, a class, an interface, a function value, a channel or a task | 8, without what it refers to |
+
+<!-- xr-source:example types-large-value -->
+```xray @error=E0330
+struct Grid { cells: [i64; 17] }
+
+fn main() {
+    var a = Grid{cells: [1; 17]}
+    const b = a                 // error: 136 bytes; write ref a, move a or copy a
+    a.cells[0] = 5
+    print(b.cells[0])
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-large-value-kept -->
+```xray @run
+struct Grid { cells: [i64; 17] }
+
+fn sum(grid: Grid) -> i64 {    // an ordinary parameter only borrows
+    var total = 0
+    for (i in 0..len(grid.cells)) { total += grid.cells[i] }
+    return total
+}
+
+fn main() {
+    var a = Grid{cells: [1; 17]}
+    const view = ref a          // used in place
+    print(sum(view), view.cells[3])
+    const b = copy a            // a second one
+    a.cells[0] = 5
+    const c = Grid{...a}        // a second one as well
+    const d = move a            // a is gone from here on
+    print(b.cells[0], c.cells[0], sum(d))
+}
+
+main()
+```
+```output
+17 1
+1 5 21
+```
+<!-- /xr-source -->
+
 A copy must acquire independently releasable result ownership; failure must not publish a partially initialized result. Self-assignment and reading an element before replacing or appending it must preserve this responsibility, without double release or access to freed storage caused by physical sharing. Evaluation follows §3.0 E2/E5. Copy or automatic-move optimizations must not change the established order of errors, destruction, or external side effects.
 
 #### 2.14.4 Place borrows and captures
@@ -1887,7 +1955,7 @@ Every `ref` argument and `ref` receiver in one call must be pairwise non-overlap
 
 Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object, and their conflicts are decided by field at compile time. Sharing a backing store cannot remove these rules. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
 
-Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
+Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container or a large borrowed value (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
 
 #### 2.14.5 Consumption and unadmitted surfaces
 
@@ -3547,7 +3615,7 @@ translate(ref point, 1.0, 2.0)
 
 | Parameter mode | Semantics |
 |--|--|
-| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container can be saved or returned directly, and one with a container needs `copy` (§2.14.3) |
+| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container that takes no more than 128 bytes can be saved or returned directly, and any other needs `copy` (§2.14.3) |
 | `ref` | Exclusive writable place borrow; mutations write back to the caller, and the call site must write `ref place` |
 | `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A container that exists already is handed to it with `move` or `copy`, see below |
 
@@ -3559,7 +3627,7 @@ translate(ref point, 1.0, 2.0)
 | `copy x` | Hands over another value, and `x` stays usable. It also works for fields, elements, module variables and variables of the function around a closure |
 | `exchange(ref x, next)` | Takes the value out of the place and leaves `next` there (§13) |
 
-None of them is `E0397`; when `x` is only borrowed (§2.14.3) it is `E0383`, and `copy` is the way. A literal and the result of a constructor or a call have no place yet and are passed as they are. Functions, methods (including `push`, `set` and the sends of a channel), constructors, interface methods, function values and `go` all follow this rule.
+None of them is `E0397`; when `x` is only borrowed (§2.14.3) it is `E0383`, and `copy` is the way. A value of more than 128 bytes takes `move` or `copy` too when it has no container, and none of them is `E0330`. A literal and the result of a constructor or a call have no place yet and are passed as they are. Functions, methods (including `push`, `set` and the sends of a channel), constructors, interface methods, function values and `go` all follow this rule.
 
 <!-- xr-source:example decl-fn-hand-over -->
 ```xray @error=E0397
@@ -5028,7 +5096,7 @@ The compiler analyzes upvalues:
 
 #### XIR source closure admission
 
-Ordinary closures capture according to the binding: local const and ordinary read parameters of copyable, non-view types produce logical value copies; local var retains one shared cell. Only lexically used free bindings are collected, once per binding. Shadowing, invisibility before initialization and for-header scope obey ordinary name resolution. Free variables needed by nested closures pass through each enclosing closure. An escaping closure cannot use a borrowed container; let it use a `copy` with a name of its own (`E0383`, §2.14.3). Module names continue to use module state and authority rules rather than local environment snapshots.
+Ordinary closures capture according to the binding: local const and ordinary read parameters of copyable, non-view types produce logical value copies; local var retains one shared cell. Only lexically used free bindings are collected, once per binding. Shadowing, invisibility before initialization and for-header scope obey ordinary name resolution. Free variables needed by nested closures pass through each enclosing closure. An escaping closure cannot use a borrowed container (`E0383`) or a large borrowed value (`E0330`); let it use a `copy` with a name of its own (§2.14.3). Module names continue to use module state and authority rules rather than local environment snapshots.
 
 The XIR source producer admits fn expressions and arrow closures with explicitly typed parameters. An omitted return annotation infers one exact type from return expressions at definition; all returns must agree and a non-unit result must cover every path. No parameter, constraint or effect is inferred from an invocation target or one instantiation. A closure cannot declare first-class generic parameters of its own. Enclosing type parameters and frozen constraints belong to its private implementation, specialized and rechecked with capture types on Checked before sealing.
 
@@ -5036,7 +5104,7 @@ Immutable value captures and ordinary var shared cells are admitted; unused exte
 
 ### 7.3 Ownership and `move`
 
-Assignment, parameters and returns preserve logical copies of owned copyable values, and a borrowed container is kept with `copy` (§2.14.3). Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
+Assignment, parameters and returns preserve logical copies of owned copyable values, and a borrowed container or a large value is kept with `copy` (§2.14.3). Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
 
 The compiler may move implicitly at the last owning use on every path. An implicit move and explicit `move` have the same observable result, with release timing governed by §16.8. Implementation qualification for these optimizations and the complete syntax is specified in §17.
 
@@ -9439,6 +9507,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0327` | `XR_ERR_NAMED_ARGUMENT_BINDING` | Invalid named argument binding (unknown name, duplicate, order, rest or indirect call) |
 | `E0328` | `XR_ERR_ANALYZE_UNION_AMBIGUOUS` | a numeric literal fits several union members of its own numeric family; annotate the value with one member type (see §2.6) |
 | `E0329` | `XR_ERR_ANALYZE_UNION_CONVERSION` | implicit conversion between union types, including subset to superset; rebuild it with `match` (see §2.6) |
+| `E0330` | `XR_ERR_ANALYZE_LARGE_COPY` | a value of more than 128 bytes would get a second one without a word; write `ref`, `move`, `copy` or a struct spread (see §2.14.3) |
 
 #### Error-signature diagnostics
 

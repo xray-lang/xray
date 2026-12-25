@@ -314,7 +314,7 @@ translate(ref point, 1.0, 2.0)
 
 | 参数模式 | 语义 |
 |--|--|
-| 无（READ） | 参数绑定不可重绑，其值语义部分只读；不含容器的值可以直接保存或返回，含容器的值写 `copy` 才能保存或返回（§2.14.3） |
+| 无（READ） | 参数绑定不可重绑，其值语义部分只读；不含容器、不超过 128 字节的值可以直接保存或返回，其他的写 `copy` 才能保存或返回（§2.14.3） |
 | `ref` | 独占可写 place 借用，修改回写调用方；调用点必须写 `ref place` |
 | `move` | 接收方取得持有权及最终析构责任，参数绑定可重绑并修改其值语义部分；已有的容器交给它时写 `move` 或 `copy`，见下文 |
 
@@ -326,7 +326,7 @@ translate(ref point, 1.0, 2.0)
 | `copy x` | 另给一份，`x` 照常可用。字段、元素、模块变量和闭包外层的变量也可以这样写 |
 | `exchange(ref x, next)` | 取走位置里的值，留下 `next`（§13） |
 
-都不写时报 `E0397`；`x` 只是借来的（§2.14.3）时报 `E0383`，用 `copy`。字面量、构造和调用的结果还没有位置，直接传。函数、方法（包括 `push`、`set` 和通道的发送）、构造函数、接口方法、函数值和 `go` 都遵守这条规则。
+都不写时报 `E0397`；`x` 只是借来的（§2.14.3）时报 `E0383`，用 `copy`。不含容器、但超过 128 字节的值同样要写 `move` 或 `copy`，不写报 `E0330`。字面量、构造和调用的结果还没有位置，直接传。函数、方法（包括 `push`、`set` 和通道的发送）、构造函数、接口方法、函数值和 `go` 都遵守这条规则。
 
 <!-- xr-source:example decl-fn-hand-over -->
 ```xray @id=decl-fn-hand-over @error=E0397
@@ -1809,7 +1809,7 @@ translate(ref point, 1.0, 2.0)
 
 | Parameter mode | Semantics |
 |--|--|
-| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container can be saved or returned directly, and one with a container needs `copy` (§2.14.3) |
+| none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container that takes no more than 128 bytes can be saved or returned directly, and any other needs `copy` (§2.14.3) |
 | `ref` | Exclusive writable place borrow; mutations write back to the caller, and the call site must write `ref place` |
 | `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A container that exists already is handed to it with `move` or `copy`, see below |
 
@@ -1821,7 +1821,7 @@ translate(ref point, 1.0, 2.0)
 | `copy x` | Hands over another value, and `x` stays usable. It also works for fields, elements, module variables and variables of the function around a closure |
 | `exchange(ref x, next)` | Takes the value out of the place and leaves `next` there (§13) |
 
-None of them is `E0397`; when `x` is only borrowed (§2.14.3) it is `E0383`, and `copy` is the way. A literal and the result of a constructor or a call have no place yet and are passed as they are. Functions, methods (including `push`, `set` and the sends of a channel), constructors, interface methods, function values and `go` all follow this rule.
+None of them is `E0397`; when `x` is only borrowed (§2.14.3) it is `E0383`, and `copy` is the way. A value of more than 128 bytes takes `move` or `copy` too when it has no container, and none of them is `E0330`. A literal and the result of a constructor or a call have no place yet and are passed as they are. Functions, methods (including `push`, `set` and the sends of a channel), constructors, interface methods, function values and `go` all follow this rule.
 
 <!-- xr-source:example decl-fn-hand-over -->
 ```xray @id=decl-fn-hand-over @error=E0397

@@ -42,9 +42,9 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
         return xr_value_format_text(sink,">")!=0;
     }
     if(node.kind==XR_XIR_TYPE_FIXED_ARRAY) {
-        const char *element=node.element==XR_XIR_U32?"u32":node.element==XR_XIR_U64?"u64":"u8";
-        char text[40];int length=snprintf(text,sizeof(text),"[%s; %u]",element,node.parameter_count);
-        return length>0 && (size_t)length<sizeof(text) && xr_value_format_write(sink,text,(size_t)length);
+        char text[24];int length=snprintf(text,sizeof(text),"; %u]",node.parameter_count);
+        return xr_value_format_text(sink,"[") && source_type_text(ctx,sink,node.element,depth+1,qualify) &&
+            length>0 && (size_t)length<sizeof(text) && xr_value_format_write(sink,text,(size_t)length);
     }
     if(node.kind==XR_XIR_TYPE_CELL)return xr_value_format_text(sink,"ref ") && source_type_text(ctx,sink,node.element,depth+1,qualify);
     if(node.kind==XR_XIR_TYPE_NULLABLE)return source_type_text(ctx,sink,node.element,depth+1,qualify) && xr_value_format_text(sink,"?");

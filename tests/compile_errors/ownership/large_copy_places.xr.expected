@@ -1,0 +1,46 @@
+--> 27:15 E0330
+`a` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `ref a` to use it in place, `move a` to give it away, or `copy a` or `Block{...a}` for a second one
+--> 29:50 E0330
+this value takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `ref` to use it in place, or `copy` for a second one
+--> 30:35 E0330
+this value takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `ref` to use it in place, or `copy` for a second one
+--> 31:54 E0330
+this value takes 137 bytes as a `Block?`, and no more than 128 are copied without a word; write `ref` to use it in place, or `copy` for a second one
+--> 32:31 E0330
+`table` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `ref table` to use it in place, or `copy table` or `Block{...table}` for a second one
+--> 35:15 E0330
+`a!` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `ref a!` to use it in place, `(move a)!` to give it away, or `copy` for a second one
+--> 37:37 E0330
+`a` takes 137 bytes as a `Block?`, and no more than 128 are copied without a word; write `copy a` for a second one, or take the parameter over with `move`
+--> 38:45 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy block` or `Block{...block}` for a second one, or take the parameter over with `move`
+--> 39:57 E0330
+this value takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy` for a second one
+--> 42:11 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy block` or `Block{...block}` for a second one, or take the parameter over with `move`
+--> 44:65 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy block` or `Block{...block}` for a second one, or take the parameter over with `move`
+--> 45:54 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy block` or `Block{...block}` for a second one, or take the parameter over with `move`
+--> 46:60 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy block` or `Block{...block}` for a second one, or take the parameter over with `move`
+--> 49:16 E0330
+`a` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `move a` to give it away, or `copy a` or `Block{...a}` for a second one
+--> 53:10 E0330
+`a` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `move a` to give it away, or `copy a` or `Block{...a}` for a second one
+--> 57:17 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy block` or `Block{...block}` for a second one, or take the parameter over with `move`
+--> 61:39 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy block` or `Block{...block}` for a second one
+--> 65:47 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `ref block` to use it in place, or `copy block` or `Block{...block}` for a second one
+--> 71:20 E0330
+this value takes 136 bytes as a `Block`, and no more than 128 are copied without a word; read its parts in place, or take a `copy` apart
+--> 75:25 E0330
+`a` takes 136 bytes as a `Wide`, and no more than 128 are copied without a word; give the task `copy a` or `Wide{...a}`, or declare its parameter `move`
+--> 78:76 E0330
+`block` takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `copy block` or `Block{...block}` for a second one, or take the parameter over with `move`
+--> 79:44 E0330
+this function value uses `block`, which takes 136 bytes and is only borrowed here, so it cannot escape through a return; let it use a `copy`
+--> 81:20 E0330
+this value takes 136 bytes as a `Block`, and no more than 128 are copied without a word; write `ref` to use it in place, or `copy` for a second one

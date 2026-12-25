@@ -32,6 +32,7 @@ add_library(compile_owner_core STATIC
     "${XR_ROOT}/src/xir/xxir_type_selection.c"
     "${XR_ROOT}/src/types/xcompile_context.c"
     "${XR_ROOT}/src/types/xty_pool.c"
+    "${XR_ROOT}/src/types/xty_inline_bytes.c"
     "${XR_ROOT}/src/types/xty_view.c"
     "${XR_ROOT}/src/xir/xxir_view_boundary.c"
     "${XR_ROOT}/src/xir/xxir_view_affine.c"

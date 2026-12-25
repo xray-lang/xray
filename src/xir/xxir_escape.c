@@ -12,6 +12,7 @@
  */
 #include "xxir_escape.h"
 #include "../types/xcompile_memory.h"
+#include "../types/xty_inline_bytes.h"
 #include "../types/xty_pool.h"
 #include "xxir_view_types_internal.h"
 #include "xxir_lifetime.h"
@@ -329,9 +330,15 @@ static XrXirStatus escape_reject_origin(XirEscape *owner, uint32_t f, uint32_t i
         snprintf(diagnostic->message, sizeof(diagnostic->message),
             "E0398: parameter '%s' cannot escape through %s. Declare '%s: escaping fn(...)'", name, reason, name);
     } else {
+        const uint32_t bytes = xr_xir_type_inline_bytes(owner->module->types, owner->nodes[origin].type);
+        char size[96] = "is only borrowed here";
+        if (bytes > XR_XIR_COPY_BYTES) {
+            diagnostic->code = XR_ERR_ANALYZE_LARGE_COPY;
+            snprintf(size, sizeof(size), "takes %u bytes and is only borrowed here", bytes);
+        }
         snprintf(diagnostic->message, sizeof(diagnostic->message),
-            "E0383: this function value uses %s%s%s is only borrowed here, so it cannot escape through %s; "
-            "let it use a `copy`", name ? "`" : "", name ? name : "a value that", name ? "`, which" : "", reason);
+            "E0%u: this function value uses %s%s%s %s, so it cannot escape through %s; let it use a `copy`",
+            diagnostic->code, name ? "`" : "", name ? name : "a value that", name ? "`, which" : "", size, reason);
     }
     return XR_XIR_BAD_TYPE;
 }

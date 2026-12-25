@@ -1656,7 +1656,7 @@ int main(int argc,char **argv) {
         text_allocations(&request,repeated,sizeof(repeated)-1,repeated_argument_facts);
         text_allocations(&request,scoped_names,sizeof(scoped_names)-1,scoped_name_facts);
         static const char fixed[] =
-            "fn change(a:[i64;17])->[i64;17]{var b=a;b[16]=-42;return b}\n"
+            "fn change(a:[i64;17])->[i64;17]{var b=copy a;b[16]=-42;return b}\n"
             "fn folded()->i64{const a:[i64;17]=[1;17];const b=change(a);return a[16]+b[16]+len(b)}\n"
             "print(comptime folded())\n"
             "const saved=comptime change([1;17])\nprint(saved[16])\n";
