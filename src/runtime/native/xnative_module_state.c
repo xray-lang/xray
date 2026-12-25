@@ -102,14 +102,6 @@ XR_FUNCDEF XrtManagedStatus xrt_module_state_plan(const XrtModuleState *state, u
     XRT_PROVEN(state, "a State plan query names its State");
     return xrt_module_layout_plan(state->layout, type, empty);
 }
-XR_FUNCDEF XrtManagedStatus xrt_module_state_json_map(const XrtModuleState *state,
-    uint32_t type, XrtBoundJsonMap *empty) {
-    return xrt_module_layout_json_map(state ? state->layout : NULL, type, empty);
-}
-XR_FUNCDEF XrtManagedStatus xrt_module_state_record_map(const XrtModuleState *state,
-    uint32_t type, XrtBoundRecordMap *empty) {
-    return xrt_module_layout_record_map(state ? state->layout : NULL, type, empty);
-}
 XR_FUNCDEF XrtManagedStatus xrt_module_state_hash(const XrtModuleState *state, uint32_t type, XrtManagedOps **empty) {
     return xrt_module_layout_hash(state ? state->layout : NULL, type, empty);
 }
@@ -203,11 +195,9 @@ XR_UNUSED static bool module_leaf_valid(const XrtValuePlanSpec *spec, const XrtV
     if (spec->kind == XRT_VALUE_BOOL) return *value <= 1;
     if (spec->kind == XRT_VALUE_RUNE) return module_rune_valid(value);
     if (spec->kind == XRT_VALUE_STRING) return xrt_backing_string_matches(module_owner_at(value));
-    if (xrt_value_kind_is_scalar_array(spec->kind) || spec->kind == XRT_VALUE_MAP_STRING_I64 ||
-        spec->kind == XRT_VALUE_SET_I64) return xrt_backing_collection_matches(module_owner_at(value), spec->kind);
-    if (spec->kind == XRT_VALUE_MAP_STRING_STRING) return xrt_map_string_value_matches(module_owner_at(value));
-    if (spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR)
-        return xrt_map_json_value_matches(module_owner_at(value), spec->element);
+    if (xrt_value_kind_is_scalar_array(spec->kind))
+        return xrt_backing_array_matches(module_owner_at(value), xrt_backing_array_kind_from_value(spec->kind));
+    if (spec->kind == XRT_VALUE_MAP_STRING_I64) return xrt_map_backing_matches(module_owner_at(value));
     if (xrt_value_kind_is_hash(spec->kind)) return xrt_hash_matches(module_owner_at(value), plan);
     if (spec->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(module_owner_at(value), spec->element);

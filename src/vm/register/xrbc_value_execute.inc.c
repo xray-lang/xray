@@ -14,7 +14,6 @@
 #include "runtime/native/xnative_string_backing_ops.h"
 #include "runtime/native/xnative_array_ops.h"
 #include "runtime/native/xnative_map_backing.h"
-#include "runtime/native/xnative_set_backing.h"
 #include "runtime/native/xnative_values.h"
 #include "xray_native_values.h"
 

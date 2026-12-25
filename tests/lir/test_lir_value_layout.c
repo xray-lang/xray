@@ -13,6 +13,7 @@
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_value_image.h"
 #include "runtime/native/xnative_map_backing.h"
+#include "runtime/native/xnative_hash_table.h"
 #include "lir/xlir_internal.h"
 #include "lir/xlir_verify.h"
 #include "lir/xlir_builtin_admission.h"
@@ -771,14 +772,16 @@ static void record_map_field_owners(Owner *owner, const XrtValuePlan *plan, XrtM
 }
 
 static void record_map_owners(Owner *owner, const XrtValuePlan *plan, const XrtValuePlan *record,
-    const XrtValuePlan *optional_record, const XrtValuePlan *map_union, const XrtBoundRecordMap bindings[2]) {
+    const XrtValuePlan *optional_record, const XrtValuePlan *map_union, XrtManagedOps *const tables[2]) {
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     XrtManagedHeader *maps[2] = {0};
     MANAGED(xrt_managed_root_new(owner->billing, &root));
     MANAGED(xrt_managed_frame_enter(root, 2, &frame));
+    const XrtMapLiteral literal = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
     for (size_t i = 0; i < 2; ++i) {
-        MANAGED(SLOT_INTO(frame, i, xrt_map_record_create(bindings[i].ops, NULL, 0, &slot_out)));
+        MANAGED(SLOT_INTO(frame, i, xrt_hash_literal_create(tables[i], &literal, NULL, &duplicate, &slot_out)));
         MANAGED(xrt_managed_slot_borrow(frame, i, &maps[i]));
     }
     const XrtHostNullableOwner none = {0}, some = {1, maps[0]};
@@ -844,11 +847,11 @@ static void record_map_layouts(void) {
     for (size_t i = 0; i < 2; ++i) {
         identity.name = names[i];
         LIR(xr_lir_record_type(module, &identity, &field, 1, &records[i]));
-        LIR(xr_lir_record_map_type(module, records[i], &maps[i]));
+        LIR(xr_lir_map_type(module, XR_LIR_STRING, records[i], XR_LIR_TYPE_INVALID, &maps[i]));
         LIR(xr_lir_value_ref_type(module, maps[i], &cells[i]));
         LIR(xr_lir_nullable_type(module, maps[i], &types[i]));
-        CHECK(xr_lir_record_map_element(module, maps[i]) == records[i]);
-        CHECK(xr_lir_map_ref_payload(module, cells[i]) == maps[i]);
+        CHECK(xr_lir_map_value_type(module, maps[i]) == records[i] && xr_lir_hash_key_type(module, maps[i]) == XR_LIR_STRING);
+        CHECK(xr_lir_hash_ref_payload(module, cells[i]) == maps[i]);
         roots[i].type = types[i];
     }
     CHECK(maps[0] != maps[1] && records[0] != records[1]);
@@ -891,8 +894,9 @@ static void record_map_layouts(void) {
         LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){records[i], 0, 0}, &plan, &record_ids[i]));
         LAYOUT(xr_lir_value_layouts_lookup(layouts, (XrLirValueLayoutKey){maps[i], 0, 0}, &plan, &map_ids[i]));
         LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i], &plan, &nullable_ids[i]));
-        CHECK(xrt_value_image_record_map_shape(rows, map_ids[i] - 1));
-        CHECK(rows->types[map_ids[i] - 1].element == record_ids[i]);
+        const XrtValueImageType *table = &rows->types[map_ids[i] - 1];
+        CHECK(table->kind == XRT_VALUE_MAP && table->element == record_ids[i] &&
+            rows->types[table->key - 1].kind == XRT_VALUE_STRING);
         CHECK(rows->types[nullable_ids[i] - 1].nullable_element == map_ids[i]);
     }
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[2], &plan, &wrapper_id));
@@ -911,26 +915,28 @@ static void record_map_layouts(void) {
     XrtBillingStats before = xrt_billing_owner_stats(owner.billing);
     MANAGED(xrt_value_image_bind(owner.billing, rows, (XrtManagedLease){0}, &bound));
     size_t allocations = xrt_billing_owner_stats(owner.billing).allocations - before.allocations;
-    XrtBoundRecordMap bindings[2] = {{0}};
+    XrtManagedOps *tables[2] = {0};
+    const XrtValuePlan *table_plans[2] = {0};
     for (size_t i = 0; i < 2; ++i) {
         const XrtValuePlan *map = NULL, *element = NULL;
         MANAGED(xrt_value_image_get(bound, map_ids[i], &map));
         MANAGED(xrt_value_image_get(bound, record_ids[i], &element));
-        MANAGED(xrt_value_image_record_map(bound, map_ids[i], &bindings[i]));
-        CHECK(element == bindings[i].element && view(map).element == element &&
-            xrt_map_record_ops_plan(bindings[i].ops) == element && bindings[i].boxes);
+        MANAGED(xrt_value_image_hash(bound, map_ids[i], &tables[i]));
+        CHECK(view(map).element == element && xrt_hash_ops_type(tables[i]) == map);
+        table_plans[i] = map;
         const XrtValuePlanSpec fields = view(element);
         CHECK(fields.field_count == 1 && view(fields.fields[0].type).kind == XRT_VALUE_STRING);
         XrtValuePlanSpec invalid = view(map);
         CHECK(xrt_value_plan_admits(&invalid, NULL));
-        invalid.element = fields.fields[0].type;
+        invalid.element = NULL;
         reject_layout(&owner, &invalid);
-        REJECT_PROVEN("an image id names a record Map plan",
-            xrt_value_image_record_map(bound, record_ids[i], &(XrtBoundRecordMap){0}));
-        REJECT_PROVEN("an image id names a JSON Map plan",
-            xrt_value_image_json_map(bound, map_ids[i], &(XrtBoundJsonMap){0}));
+        invalid = view(map);
+        invalid.key = element;
+        reject_layout(&owner, &invalid);
+        XrtManagedOps *none = NULL;
+        REJECT_PROVEN("an image id names a Map or Set type", xrt_value_image_hash(bound, record_ids[i], &none));
     }
-    CHECK(bindings[0].element != bindings[1].element);
+    CHECK(tables[0] != tables[1] && !xrt_hash_types_match(table_plans[0], table_plans[1]));
     const XrtValuePlan *nullable = NULL;
     MANAGED(xrt_value_image_get(bound, nullable_ids[0], &nullable));
     XrtValuePlanSpec layout = view(nullable);
@@ -948,7 +954,7 @@ static void record_map_layouts(void) {
         layout.owned_offsets[0] == offsetof(OptionalMapOwnerRecord, entries) + offsetof(XrtHostNullableOwner, owner));
     const XrtValuePlan *map_union = NULL;
     MANAGED(xrt_value_image_get(bound, union_id, &map_union));
-    record_map_owners(&owner, nullable, record, optional_record, map_union, bindings);
+    record_map_owners(&owner, nullable, record, optional_record, map_union, tables);
     xrt_value_image_drop(&bound);
     for (size_t allowed = 0; allowed < allocations; ++allowed) {
         xrt_billing_owner_fail_after(owner.billing, allowed);

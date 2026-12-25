@@ -38,6 +38,7 @@ static void c_array_admit_shapes(LirC *c) {
 /* Every Cell of this activation is one frame slot, and so is the taken
  * owner's home: the same words move an owner of any kind. */
 static void c_cell_take(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    if (c_carried(c, v)) return;
     c_values_ensure(c, source);
     c_frame_home_store(c, c->homes->values[v->result].first_owner);
     c_text(c, "xrt_managed_home_take(");

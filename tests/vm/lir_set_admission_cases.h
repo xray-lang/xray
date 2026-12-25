@@ -26,16 +26,16 @@ static void set_new_admission(void) {
                 CHECK(scalar);
                 for (size_t n=0;n<code->access_count;++n) {
                     XrRbcValueAccess access=code->accesses[n];
-                    if (access.operation!=XR_RBC_VALUE_SET || access.index!=XR_LIR_SET_NEW) continue;
-                    CHECK(rbc_value_set_access_valid(module,code,function,access));
+                    if (access.operation!=XR_RBC_VALUE_MAP || access.index!=XR_LIR_MAP_OP_NEW) continue;
+                    CHECK(rbc_value_map_access_valid(module,code,function,access));
                     // Keep authentic homes, event and scalar SSA ids. Only the
                     // raw operation's arity changes; no owner or scope is forged.
                     uint32_t operands[]={scalar,scalar}; XrRbcValueCode candidate=*code;
                     candidate.arguments=operands; candidate.argument_count=2;
                     access.first=0; access.count=0;
-                    CHECK(rbc_value_set_access_valid(module,&candidate,function,access));
-                    access.count=1; CHECK(!rbc_value_set_access_valid(module,&candidate,function,access));
-                    access.count=2; CHECK(!rbc_value_set_access_valid(module,&candidate,function,access));
+                    CHECK(rbc_value_map_access_valid(module,&candidate,function,access));
+                    access.count=1; CHECK(!rbc_value_map_access_valid(module,&candidate,function,access));
+                    access.count=2; CHECK(!rbc_value_map_access_valid(module,&candidate,function,access));
                     checked=true;
                 }
             }

@@ -124,10 +124,31 @@ XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctio
     return true;
 }
 
-static const char *const lir_type_names[] = {"invalid", "unit", "i1",  "i8",  "i16", "i32", "i64",
-                                             "u8", "u16", "u32", "u64", "f32", "f64", "ptr", "i64_cell",
-                                             "string", "string_cell", "state", "state_ref", "array", "array_cell", "array_ref", "view_frame", "view_cell", "slice_i64", "string_ref",
-                                             "map_string_i64", "map_string_i64_cell", "map_string_i64_ref", "set_i64", "set_i64_cell", "set_i64_ref", "i64_ref", "map_string_string", "task_i64", "sender_i64", "receiver_i64", "task_unit", "task_group", "sender_string", "receiver_string", "atomic_i64", "atomic_bool", "task_string", "atomic_f64", "panic_info", "erased_error", "task_array_i64", "iterator_i64", "json_container", "map_json_cell", "rune", "map_string_bool", "map_string_f64", "iterator_rune"};
+/* Each name stands at the number of its type. */
+static const char *const lir_type_names[] = {
+    [XR_LIR_TYPE_INVALID] = "invalid", [XR_LIR_UNIT] = "unit", [XR_LIR_I1] = "i1",
+    [XR_LIR_I8] = "i8", [XR_LIR_I16] = "i16", [XR_LIR_I32] = "i32", [XR_LIR_I64] = "i64",
+    [XR_LIR_U8] = "u8", [XR_LIR_U16] = "u16", [XR_LIR_U32] = "u32", [XR_LIR_U64] = "u64",
+    [XR_LIR_F32] = "f32", [XR_LIR_F64] = "f64", [XR_LIR_PTR] = "ptr", [XR_LIR_I64_CELL] = "i64_cell",
+    [XR_LIR_STRING] = "string", [XR_LIR_STRING_CELL] = "string_cell",
+    [XR_LIR_STATE] = "state", [XR_LIR_STATE_REF] = "state_ref",
+    [XR_LIR_ARRAY] = "array", [XR_LIR_ARRAY_CELL] = "array_cell", [XR_LIR_ARRAY_REF] = "array_ref",
+    [XR_LIR_VIEW_FRAME] = "view_frame", [XR_LIR_VIEW_CELL] = "view_cell",
+    [XR_LIR_SLICE_I64] = "slice_i64", [XR_LIR_STRING_REF] = "string_ref",
+    [XR_LIR_MAP_STRING_I64] = "map_string_i64", [XR_LIR_MAP_STRING_I64_CELL] = "map_string_i64_cell",
+    [XR_LIR_MAP_STRING_I64_REF] = "map_string_i64_ref", [XR_LIR_I64_REF] = "i64_ref",
+    [XR_LIR_TASK_I64] = "task_i64", [XR_LIR_SENDER_I64] = "sender_i64", [XR_LIR_RECEIVER_I64] = "receiver_i64",
+    [XR_LIR_TASK_UNIT] = "task_unit", [XR_LIR_TASK_GROUP] = "task_group",
+    [XR_LIR_SENDER_STRING] = "sender_string", [XR_LIR_RECEIVER_STRING] = "receiver_string",
+    [XR_LIR_ATOMIC_I64] = "atomic_i64", [XR_LIR_ATOMIC_BOOL] = "atomic_bool",
+    [XR_LIR_TASK_STRING] = "task_string", [XR_LIR_ATOMIC_F64] = "atomic_f64",
+    [XR_LIR_ERASED_ERROR] = "erased_error", [XR_LIR_TASK_ARRAY_I64] = "task_array_i64",
+    [XR_LIR_ITERATOR_I64] = "iterator_i64", [XR_LIR_JSON_CONTAINER] = "json_container",
+    [XR_LIR_RUNE] = "rune", [XR_LIR_ITERATOR_RUNE] = "iterator_rune",
+    [XR_LIR_TASK_BYTES] = "task_bytes", [XR_LIR_TASK_BOOL] = "task_bool",
+    [XR_LIR_TASK_AGGREGATE] = "task_aggregate",
+};
+_Static_assert(sizeof(lir_type_names) / sizeof(*lir_type_names) == XR_LIR_TYPE_COUNT, "every type has a name");
 static const char *const lir_op_names[] = {
     "invalid",
 #define XR_LIR_OP(name, text, arity) text,

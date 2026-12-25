@@ -14,8 +14,8 @@ static void display_catalog_owners(void) {
     OK(xr_lir_nullable_type(module, XR_LIR_U64, &unsigned_type));
     OK(xr_lir_fixed_array_type(module, XR_LIR_U8, 17, &fixed));
     OK(xr_lir_nullable_type(module, fixed, &fixed_nullable));
-    CHECK(xr_lir_display_type(module, nullable) && xr_lir_display_type(module, unsigned_type));
-    CHECK(!xr_lir_display_type(module, fixed) && !xr_lir_display_type(module, fixed_nullable));
+    CHECK(xr_lir_display_type(module, nullable, XR_LIR_TYPE_INVALID) && xr_lir_display_type(module, unsigned_type, XR_LIR_TYPE_INVALID));
+    CHECK(!xr_lir_display_type(module, fixed, XR_LIR_TYPE_INVALID) && !xr_lir_display_type(module, fixed_nullable, XR_LIR_TYPE_INVALID));
     OK(xr_lir_display_catalog_install(module, false, false));
     uint32_t role = 0;
     OK(xr_lir_display_operation(module, &role));
@@ -40,7 +40,7 @@ static void display_catalog_owners(void) {
     xr_lir_module_destroy(module);
     for (uint32_t n = 0; n < 3; ++n) {
         OK(xr_lir_verify(copies[n], NULL));
-        CHECK(xr_lir_display_type(copies[n], nullable));
+        CHECK(xr_lir_display_type(copies[n], nullable, XR_LIR_TYPE_INVALID));
         xr_lir_module_destroy(copies[n]);
     }
 }

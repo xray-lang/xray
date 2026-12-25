@@ -19,6 +19,7 @@
 #include "runtime/native/xnative_host_nullable.h"
 #include "runtime/native/xnative_string_backing.h"
 #include "runtime/native/xnative_map_backing.h"
+#include "runtime/native/xnative_hash_table.h"
 #include "runtime/native/xnative_execution.h"
 #include "xray_native_values.h"
 #include "base/xmax_align.h"
@@ -811,6 +812,32 @@ static void nested_class_owners_are_checked_before_publication(void) {
     MANAGED(xrt_managed_root_destroy(&root)); xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&bound); owner_drop(&owner); CHECK(owner.audit.final==1);
 }
+/* The Map from String to VALUE; the one to i64 is a builtin type. */
+static XrLirType string_map_type(XrLirModule *module, XrLirType value) {
+    XrLirType map = XR_LIR_MAP_STRING_I64;
+    if (value != XR_LIR_I64) LIR(xr_lir_map_type(module, XR_LIR_STRING, value, XR_LIR_TYPE_INVALID, &map));
+    return map;
+}
+/* Leaves the only reference to an empty Map of the type in the empty OUTPUT. */
+static void empty_map(XrtManagedFrame *frame, XrtBillingOwner *billing, const XrtValuePlan *type,
+    XrtManagedHeader **output) {
+    XrtValuePlanSpec shape;
+    MANAGED(xrt_value_plan_view(type, &shape));
+    if (shape.kind == XRT_VALUE_MAP_STRING_I64) {
+        XrtBackingTypes types = {0};
+        MANAGED(xrt_backing_types_init(billing, &types));
+        MANAGED(SLOT_INTO(frame, 0, xrt_map_backing_create(&types, NULL, NULL, 0, &slot_out)));
+        xrt_backing_types_drop(&types);
+    } else {
+        const XrtMapLiteral literal = {0};
+        XrtMapLiteralDuplicate duplicate = {0};
+        XrtManagedOps *ops = NULL;
+        MANAGED(xrt_hash_ops_bind(billing, type, &ops));
+        MANAGED(SLOT_INTO(frame, 0, xrt_hash_literal_create(ops, &literal, NULL, &duplicate, &slot_out)));
+        xrt_managed_ops_drop(ops);
+    }
+    MANAGED(xrt_managed_slot_take(frame, 0, output));
+}
 typedef struct OptionalMap { uint8_t tag; XrtManagedHeader *payload; } OptionalMap;
 typedef struct NestedOptionalMap { uint8_t tag; OptionalMap payload; } NestedOptionalMap;
 typedef struct MapRecord { XrtManagedHeader *required; OptionalMap selected; } MapRecord;
@@ -847,15 +874,16 @@ static void verify_map_tuple_owners(XrtBillingOwner *billing, const XrtValuePlan
     xrt_value_plan_drop(tuple);
 }
 
-static void verify_map_class_owner(XrtBillingOwner *billing, XrLirType family, XrtValueKind expected,
+static void verify_map_class_owner(XrtBillingOwner *billing, XrLirType element,
     XrtManagedHeader *actual, XrtManagedHeader *wrong) {
     const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
         .module_length=sizeof("tests.lir.value_image")-1,.name="RateTable",.name_length=9};
-    const int shapes = family == XR_LIR_MAP_STRING_BOOL ? 1 : 2;
+    const int shapes = element == XR_LIR_I1 ? 1 : 2;
     for (int wrapped = 0; wrapped < shapes; ++wrapped) {
         XrLirModule *module = NULL;
-        XrLirType row, holder = XR_LIR_TYPE_INVALID, field = family;
+        XrLirType row, holder = XR_LIR_TYPE_INVALID, field;
         LIR(xr_lir_module_create(NULL, &module));
+        field = string_map_type(module, element);
         if (wrapped) LIR(xr_lir_nullable_type(module, field, &field));
         const XrLirRecordField mutable_map = {"rates", 5, field, XR_LIR_RECORD_MUTABLE, 0};
         LIR(xr_lir_record_type(module, &identity, &mutable_map, 1, &row));
@@ -866,23 +894,26 @@ static void verify_map_class_owner(XrtBillingOwner *billing, XrLirType family, X
 
     const size_t offsets[] = {0, offsetof(OptionalMap, payload), 0,
         offsetof(MapRecord, selected) + offsetof(OptionalMap, payload)};
-    const XrtValueImageSlot slots[] = {{.type=1,.name_length=8},
-        {.type=2,.offset=offsetof(MapRecord, selected),.flags=XRT_VALUE_FIELD_MUTABLE,.name_offset=8,.name_length=8}};
+    const XrtValueImageSlot slots[] = {{.type=3,.name_length=8},
+        {.type=4,.offset=offsetof(MapRecord, selected),.flags=XRT_VALUE_FIELD_MUTABLE,.name_offset=8,.name_length=8}};
+    const bool flags = element == XR_LIR_I1;
     const XrtValueImageType types[] = {
-        {.kind=expected,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
+        {.kind=XRT_VALUE_STRING,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1},
+        {.kind=flags ? XRT_VALUE_BOOL : XRT_VALUE_F64,.size=flags ? 1 : 8,.alignment=flags ? 1 : _Alignof(double)},
+        {.kind=XRT_VALUE_MAP,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.key=1,.element=2},
         {.kind=XRT_VALUE_NULLABLE,.size=sizeof(OptionalMap),.alignment=_Alignof(OptionalMap),.first_owned=1,
-            .owned_count=1,.nullable_element=1,.nullable_payload=offsetof(OptionalMap, payload)},
+            .owned_count=1,.nullable_element=3,.nullable_payload=offsetof(OptionalMap, payload)},
         {.kind=XRT_VALUE_RECORD,.size=sizeof(MapRecord),.alignment=_Alignof(MapRecord),.first_owned=2,
             .owned_count=2,.field_count=2},
-        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=3}
+        {.kind=XRT_VALUE_CLASS,.size=sizeof(void *),.alignment=_Alignof(void *),.owned_count=1,.element=5}
     };
-    const XrtValueImage image = {.types=types,.type_count=4,.slots=slots,.slot_count=2,
+    const XrtValueImage image = {.types=types,.type_count=6,.slots=slots,.slot_count=2,
         .owned_offsets=offsets,.owned_count=4,.names="requiredselected",.name_bytes=16};
     MANAGED(admit_image(billing, &image));
     XrtValueImagePlans *bound = NULL;
     MANAGED(xrt_value_image_bind(billing, &image, (XrtManagedLease){0}, &bound));
     XrtBoundClass type = {0};
-    MANAGED(xrt_value_image_class(bound, 4, &type));
+    MANAGED(xrt_value_image_class(bound, 6, &type));
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     MANAGED(xrt_managed_root_new(billing, &root));
@@ -918,7 +949,7 @@ static void verify_map_class_owner(XrtBillingOwner *billing, XrLirType family, X
     const void *bytes = xrt_class_field_borrow(current, type.plan, 0);
     XrtValuePlanSpec shape = {0};
     MANAGED(xrt_value_plan_view(class_field_type(type.plan, 0), &shape));
-    CHECK(shape.kind == expected && *(XrtManagedHeader *const *)bytes == actual &&
+    CHECK(shape.kind == XRT_VALUE_MAP && *(XrtManagedHeader *const *)bytes == actual &&
         xr_signed_rc_read(&actual->references) == -2);
     bytes = xrt_class_field_borrow(current, type.plan, 1);
     CHECK(!((const OptionalMap *)bytes)->tag && !((const OptionalMap *)bytes)->payload);
@@ -968,18 +999,25 @@ static void verify_f64_map_record_owners(XrtBillingOwner *billing, const XrtValu
     CHECK(xr_signed_rc_read(&actual->references) == -1);
 }
 
-static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind expected) {
+static void nullable_map_keeps_its_backing_plan(XrLirType element) {
     XrLirModule *module = NULL;
     XrLirType type, nested_type, record = XR_LIR_TYPE_INVALID;
     LIR(xr_lir_module_create(NULL, &module));
+    const XrLirType elements[] = {XR_LIR_I64, XR_LIR_STRING, XR_LIR_I1, XR_LIR_F64};
+    XrLirType maps[4], family = XR_LIR_TYPE_INVALID;
+    size_t chosen = 0;
+    for (size_t i = 0; i < 4; ++i) {
+        maps[i] = string_map_type(module, elements[i]);
+        if (elements[i] == element) { family = maps[i]; chosen = i; }
+    }
     LIR(xr_lir_nullable_type(module, family, &type));
     LIR(xr_lir_nullable_type(module, type, &nested_type));
-    if (family == XR_LIR_MAP_STRING_BOOL) {
+    if (element == XR_LIR_I1) {
         const XrLirRecordField field = {"flags", 5, type, 0, 0};
         const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
             .module_length=sizeof("tests.lir.value_image")-1,.name="FlagSet",.name_length=7};
         LIR(xr_lir_record_type(module, &identity, &field, 1, &record));
-    } else if (family == XR_LIR_MAP_STRING_F64) {
+    } else if (element == XR_LIR_F64) {
         const XrLirRecordField fields[] = {{"required", 8, family, 0, 0}, {"selected", 8, type, 0, 0}};
         const XrLirRecordIdentity identity = {.module="tests.lir.value_image",
             .module_length=sizeof("tests.lir.value_image")-1,.name="RateSet",.name_length=7};
@@ -989,8 +1027,9 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     Owner owner;
     owner_new(&owner, SIZE_MAX);
     XrLirValueLayouts *layouts = NULL;
-    XrLirValueLayoutKey roots[] = {{nested_type, 0, 0}, {record, 0, 0}};
-    LAYOUT(xr_lir_value_layouts_create(module, roots, record ? 2 : 1, owner.billing, &layouts));
+    XrLirValueLayoutKey roots[] = {{nested_type, 0, 0}, {maps[0], 0, 0}, {maps[1], 0, 0}, {maps[2], 0, 0},
+        {maps[3], 0, 0}, {record, 0, 0}};
+    LAYOUT(xr_lir_value_layouts_create(module, roots, record ? 6 : 5, owner.billing, &layouts));
     const XrtValuePlan *plan = NULL, *nested = NULL;
     uint32_t id = 0;
     LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[0], &nested, &id));
@@ -1000,29 +1039,18 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     MANAGED(xrt_value_plan_view(optional.nullable.element, &backing));
     CHECK(optional.kind == XRT_VALUE_NULLABLE && optional.size == sizeof(OptionalMap) &&
         optional.nullable.payload_offset == offsetof(OptionalMap, payload) && optional.owned_count == 1 &&
-        backing.kind == expected && backing.owned_count == 1);
+        backing.kind == (element == XR_LIR_I64 ? XRT_VALUE_MAP_STRING_I64 : XRT_VALUE_MAP) && backing.owned_count == 1);
     XrtManagedRoot *storage = NULL;
     XrtManagedFrame *frame = NULL;
-    XrtBackingTypes types = {0};
-    XrtManagedOps *string_map = NULL, *bool_map = NULL, *f64_map = NULL;
     MANAGED(xrt_managed_root_new(owner.billing, &storage));
-    MANAGED(xrt_managed_frame_enter(storage, 4, &frame));
-    MANAGED(xrt_backing_types_init(owner.billing, &types));
-    MANAGED(xrt_map_string_value_ops(owner.billing, &string_map));
-    MANAGED(SLOT_INTO(frame, 0, xrt_map_backing_create(&types, NULL, NULL, 0, &slot_out)));
-    MANAGED(SLOT_INTO(frame, 1, xrt_map_string_create(string_map, NULL, NULL, 0, &slot_out)));
-    MANAGED(xrt_map_bool_value_ops(owner.billing, &bool_map));
-    const XrtMapLiteral empty = {0};
-    XrtMapLiteralDuplicate duplicate = {0};
-    MANAGED(SLOT_INTO(frame, 2, xrt_map_bool_literal_create(bool_map, &empty, NULL, &duplicate, &slot_out)));
-    MANAGED(xrt_map_f64_value_ops(owner.billing, &f64_map));
-    MANAGED(SLOT_INTO(frame, 3, xrt_map_f64_literal_create(f64_map, &empty, NULL, &duplicate, &slot_out)));
-    XrtManagedHeader *actual = NULL, *wrong = NULL, *other = NULL;
-    const size_t actual_slot = family == XR_LIR_MAP_STRING_I64 ? 0 :
-        family == XR_LIR_MAP_STRING_STRING ? 1 : family == XR_LIR_MAP_STRING_BOOL ? 2 : 3;
-    MANAGED(xrt_managed_slot_take(frame, actual_slot, &actual));
-    MANAGED(xrt_managed_slot_borrow(frame, (actual_slot + 1) % 4, &wrong));
-    MANAGED(xrt_managed_slot_borrow(frame, (actual_slot + 2) % 4, &other));
+    MANAGED(xrt_managed_frame_enter(storage, 1, &frame));
+    XrtManagedHeader *owners[4] = {0};
+    for (size_t i = 0; i < 4; ++i) {
+        const XrtValuePlan *map = NULL;
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[i + 1], &map, &id));
+        empty_map(frame, owner.billing, map, &owners[i]);
+    }
+    XrtManagedHeader *actual = owners[chosen], *wrong = owners[(chosen + 1) % 4], *other = owners[(chosen + 2) % 4];
 
     OptionalMap none = {0}, received = {0};
     MANAGED(xrt_value_copy_empty(plan, &none, &received));
@@ -1049,14 +1077,14 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     xrt_value_drop(plan, &some);
     CHECK(xr_signed_rc_read(&actual->references) == 1);
     MANAGED(xrt_value_publish(plan, &moved, owner.billing));
-    if (record && family == XR_LIR_MAP_STRING_F64) {
+    if (record && element == XR_LIR_F64) {
         const XrtValuePlan *record_plan = NULL;
-        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[1], &record_plan, &id));
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[5], &record_plan, &id));
         verify_f64_map_record_owners(owner.billing, record_plan, plan, actual, wrong);
     } else if (record) {
         typedef struct Flags { OptionalMap flags; } Flags;
         const XrtValuePlan *record_plan = NULL;
-        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[1], &record_plan, &id));
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[5], &record_plan, &id));
         XrtValuePlanSpec shape;
         MANAGED(xrt_value_plan_view(record_plan, &shape));
         CHECK(shape.kind == XRT_VALUE_RECORD && shape.size == sizeof(Flags) &&
@@ -1075,14 +1103,11 @@ static void nullable_map_keeps_its_backing_plan(XrLirType family, XrtValueKind e
     if (record) {
         verify_map_tuple_owners(owner.billing, optional.nullable.element, actual, wrong);
         verify_map_tuple_owners(owner.billing, plan, actual, wrong);
-        verify_map_class_owner(owner.billing, family, expected, actual, wrong);
+        verify_map_class_owner(owner.billing, element, actual, wrong);
     }
     xrt_value_drop(plan, &moved);
+    for (size_t i = 0; i < 4; ++i) if (i != chosen) xrt_managed_drop(owners[i]);
     MANAGED(xrt_managed_root_destroy(&storage));
-    xrt_managed_ops_drop(f64_map);
-    xrt_managed_ops_drop(bool_map);
-    xrt_managed_ops_drop(string_map);
-    xrt_backing_types_drop(&types);
     xr_lir_value_layouts_destroy(layouts);
     xr_lir_module_destroy(module);
     owner_drop(&owner);
@@ -1902,7 +1927,7 @@ static void sum_arrays_keep_active_owners_on_failure_and_copy(bool array_field) 
     CHECK(xr_signed_rc_read(&first->references) == 1 && xr_signed_rc_read(&wrong->references) == 1);
     CHECK(xrt_billing_owner_stats(owner.billing).bytes == before.bytes);
     /* Each repeated row holds its own reference, and none stays after a failure. */
-    REJECT_PROVEN("callers reject a negative length",
+    REJECT_PROVEN("callers reject a negative length; the row is a value of the element",
         xrt_array_backing_inline_repeat_create(array.ops, &rows[0], -1, &unmade));
     xrt_billing_owner_fail_after(owner.billing, 0);
     CHECK(SLOT_INTO(frame, 1, xrt_array_backing_inline_repeat_create(array.ops, &rows[0], 3, &slot_out)) == XRT_MANAGED_OOM);
@@ -1925,6 +1950,7 @@ static void sum_arrays_keep_active_owners_on_failure_and_copy(bool array_field) 
     CHECK(unmade == repeated && xr_signed_rc_read(&repeated->references) == 2);
     xrt_managed_drop(unmade); unmade = NULL;
     MANAGED(SLOT_INTO(frame, 1, xrt_array_backing_inline_reserve_create(array.ops, repeated, 9, &slot_out)));
+    repeated = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 1, &repeated));
     CHECK(((const XrtArrayBacking *)repeated)->length == 3 && ((const XrtArrayBacking *)repeated)->capacity >= 9 &&
         xr_signed_rc_read(&first->references) == 4);
@@ -2100,16 +2126,17 @@ static void collection_unions_hold_exact_family(void) {
         XRT_BACKING_ARRAY_I64, XRT_BACKING_ARRAY_STRING, XRT_BACKING_ARRAY_BOOL, XRT_BACKING_ARRAY_F64};
     const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
     XrLirModule *module = NULL;
-    XrLirValueLayoutKey roots[collection_count + 1] = {{0}};
+    XrLirValueLayoutKey roots[2 * collection_count + 1 - array_count] = {{0}};
     LIR(xr_lir_module_create(NULL, &module));
     for (uint32_t i = 0; i < array_count; ++i) {
         const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=elements[i]}};
         LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &roots[i].type));
     }
-    const XrLirType maps[] = {
-        XR_LIR_MAP_STRING_BOOL, XR_LIR_MAP_STRING_F64, XR_LIR_MAP_STRING_I64, XR_LIR_MAP_STRING_STRING};
+    const XrLirType values[] = {XR_LIR_I1, XR_LIR_F64, XR_LIR_I64, XR_LIR_STRING};
     for (uint32_t i = bool_index; i < collection_count; ++i) {
-        const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=maps[i - bool_index]}};
+        const XrLirType map = string_map_type(module, values[i - bool_index]);
+        roots[collection_count + 1 + i - bool_index].type = map;
+        const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=map}};
         LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &roots[i].type));
     }
     const XrLirRecordField numeric_fields[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_ARRAY,.array_element=XR_LIR_F64}};
@@ -2138,20 +2165,12 @@ static void collection_unions_hold_exact_family(void) {
         MANAGED(SLOT_INTO(frame, 0, xrt_array_backing_with_capacity_create(&backings, families[i], 0, &slot_out)));
         MANAGED(xrt_managed_slot_take(frame, 0, &owners[i]));
     }
-    XrtManagedOps *bool_map = NULL, *f64_map = NULL, *string_map = NULL;
-    const XrtMapLiteral empty = {0};
-    XrtMapLiteralDuplicate duplicate = {0};
-    MANAGED(xrt_map_bool_value_ops(owner.billing, &bool_map));
-    MANAGED(SLOT_INTO(frame, 0, xrt_map_bool_literal_create(bool_map, &empty, NULL, &duplicate, &slot_out)));
-    MANAGED(xrt_managed_slot_take(frame, 0, &owners[bool_index]));
-    MANAGED(xrt_map_f64_value_ops(owner.billing, &f64_map));
-    MANAGED(SLOT_INTO(frame, 0, xrt_map_f64_literal_create(f64_map, &empty, NULL, &duplicate, &slot_out)));
-    MANAGED(xrt_managed_slot_take(frame, 0, &owners[f64_index]));
-    MANAGED(SLOT_INTO(frame, 0, xrt_map_backing_create(&backings, NULL, NULL, 0, &slot_out)));
-    MANAGED(xrt_managed_slot_take(frame, 0, &owners[i64_index]));
-    MANAGED(xrt_map_string_value_ops(owner.billing, &string_map));
-    MANAGED(SLOT_INTO(frame, 0, xrt_map_string_literal_create(string_map, &empty, NULL, &duplicate, &slot_out)));
-    MANAGED(xrt_managed_slot_take(frame, 0, &owners[string_index]));
+    for (uint32_t i = bool_index; i < collection_count; ++i) {
+        uint32_t id = 0;
+        const XrtValuePlan *map = NULL;
+        LAYOUT(xr_lir_value_layouts_lookup(layouts, roots[collection_count + 1 + i - bool_index], &map, &id));
+        empty_map(frame, owner.billing, map, &owners[i]);
+    }
     const uint32_t foreign_maps[] = {i64_index, bool_index, f64_index, i64_index};
     for (uint32_t i = 0; i < collection_count; ++i) {
         uint32_t id = 0;
@@ -2193,9 +2212,6 @@ static void collection_unions_hold_exact_family(void) {
     CHECK(copy.tag == 1 && copy.payload.owner == owners[3] && xr_signed_rc_read(&owners[3]->references) == 2);
     xrt_value_drop(numeric_plan, &copy);
     for (uint32_t i = 0; i < collection_count; ++i) xrt_managed_drop(owners[i]);
-    xrt_managed_ops_drop(bool_map);
-    xrt_managed_ops_drop(f64_map);
-    xrt_managed_ops_drop(string_map);
     MANAGED(xrt_managed_root_destroy(&root));
     xrt_backing_types_drop(&backings);
     xrt_value_image_drop(&receiving);
@@ -2212,7 +2228,7 @@ static void wrapped_json_object_keeps_its_value_plan(void) {
     XrLirType json, object, optional, mixed;
     LIR(xr_lir_module_create(NULL, &module));
     LIR(xr_lir_internal_json_scalar_type(module, &json));
-    LIR(xr_lir_json_map_type(module, json, &object));
+    object = string_map_type(module, json);
     LIR(xr_lir_nullable_type(module, object, &optional));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
     const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=object}};
@@ -2240,27 +2256,19 @@ static void wrapped_json_object_keeps_its_value_plan(void) {
     MANAGED(xrt_value_image_get(bound, optional_id, &plan));
     MANAGED(xrt_value_image_get(bound, mixed_id, &mixed_plan));
     uint32_t object_id = view->types[optional_id - 1].nullable_element;
-    uint32_t json_id = view->types[object_id - 1].element;
-    MANAGED(xrt_value_image_get(bound, json_id, &object_plan));
-    MANAGED(xrt_value_image_get(other, json_id, &other_plan));
-    CHECK(object_plan != other_plan);
+    MANAGED(xrt_value_image_get(bound, object_id, &object_plan));
+    MANAGED(xrt_value_image_get(other, object_id, &other_plan));
+    CHECK(object_plan != other_plan && !xrt_hash_types_match(object_plan, other_plan));
 
-    XrtManagedOps *own_ops = NULL, *other_ops = NULL;
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
-    const XrtMapLiteral empty = {0};
-    XrtMapLiteralDuplicate duplicate = {0};
     MANAGED(xrt_managed_root_new(owner.billing, &root));
-    MANAGED(xrt_managed_frame_enter(root, 2, &frame));
-    MANAGED(xrt_map_json_value_ops(owner.billing, object_plan, &own_ops));
-    MANAGED(xrt_map_json_value_ops(owner.billing, other_plan, &other_ops));
-    MANAGED(SLOT_INTO(frame, 0, xrt_map_json_literal_create(own_ops, &empty, NULL, &duplicate, &slot_out)));
-    MANAGED(SLOT_INTO(frame, 1, xrt_map_json_literal_create(other_ops, &empty, NULL, &duplicate, &slot_out)));
+    MANAGED(xrt_managed_frame_enter(root, 1, &frame));
 
     OptionalObject valid = {.tag=1}, none = {0}, copy = {0}, moved = {0};
     XrtManagedHeader *wrong = NULL;
-    MANAGED(xrt_managed_slot_take(frame, 0, &valid.payload));
-    MANAGED(xrt_managed_slot_borrow(frame, 1, &wrong));
+    empty_map(frame, owner.billing, object_plan, &valid.payload);
+    empty_map(frame, owner.billing, other_plan, &wrong);
     CHECK(valid.payload && wrong && valid.payload != wrong);
     MANAGED(xrt_value_copy_empty(plan, &none, &copy));
     MANAGED(xrt_value_move_empty(plan, &copy, &moved));
@@ -2286,9 +2294,8 @@ static void wrapped_json_object_keeps_its_value_plan(void) {
     xrt_value_drop(plan, &valid);
     MANAGED(xrt_value_publish(plan, &moved, owner.billing));
     xrt_value_drop(plan, &moved);
+    xrt_managed_drop(wrong);
     MANAGED(xrt_managed_root_destroy(&root));
-    xrt_managed_ops_drop(other_ops);
-    xrt_managed_ops_drop(own_ops);
     xrt_value_image_drop(&other);
     xrt_value_image_drop(&bound);
     xr_lir_value_image_destroy(image);
@@ -3097,10 +3104,10 @@ static void string_map_image_carries_independent_owner(void) {
     LIR(xr_lir_module_create(NULL, &module));
     XrLirType optional = 0;
     LIR(xr_lir_nullable_type(module, XR_LIR_STRING, &optional));
-    LIR(xr_lir_module_finish(module, NULL));
     const XrLirValueLayoutKey requests[] = {
-        {XR_LIR_MAP_STRING_I64, 0, 0}, {XR_LIR_MAP_STRING_STRING, 0, 0}, {optional, 0, 0}
+        {XR_LIR_MAP_STRING_I64, 0, 0}, {string_map_type(module, XR_LIR_STRING), 0, 0}, {optional, 0, 0}
     };
+    LIR(xr_lir_module_finish(module, NULL));
     XrLirValueLayouts *layouts = NULL;
     LAYOUT(xr_lir_value_layouts_create(module, requests, 3, owner.billing, &layouts));
     xr_lir_module_destroy(module);
@@ -3115,7 +3122,7 @@ static void string_map_image_carries_independent_owner(void) {
     xr_lir_value_layouts_destroy(layouts);
     const XrtValueImage *image = xr_lir_value_image_view(raw);
     CHECK(image->types[numeric_id - 1].kind == XRT_VALUE_MAP_STRING_I64);
-    CHECK(image->types[string_id - 1].kind == XRT_VALUE_MAP_STRING_STRING);
+    CHECK(image->types[string_id - 1].kind == XRT_VALUE_MAP);
     CHECK(image->types[string_id - 1].owned_count == 1);
     CHECK(!image->owned_offsets[image->types[string_id - 1].first_owned]);
     CHECK(image->type_count == 4);
@@ -3140,14 +3147,14 @@ static void string_map_image_carries_independent_owner(void) {
     xrt_value_image_drop(&bound);
     XrtValuePlanSpec spec = {0};
     MANAGED(xrt_value_plan_view(owned_plan, &spec));
-    CHECK(spec.kind == XRT_VALUE_MAP_STRING_STRING && spec.size == sizeof(void *) && spec.owned_count == 1);
+    CHECK(spec.kind == XRT_VALUE_MAP && spec.size == sizeof(void *) && spec.owned_count == 1);
 
     XrtBackingTypes types = {0};
     XrtManagedOps *map_ops = NULL;
     XrtManagedRoot *root = NULL;
     XrtManagedFrame *frame = NULL;
     MANAGED(xrt_backing_types_init(owner.billing, &types));
-    MANAGED(xrt_map_string_value_ops(owner.billing, &map_ops));
+    MANAGED(xrt_hash_ops_bind(owner.billing, owned_plan, &map_ops));
     MANAGED(xrt_managed_root_new(owner.billing, &root));
     MANAGED(xrt_managed_frame_enter(root, 3, &frame));
     MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "key", 3, 0, &slot_out)));
@@ -3155,9 +3162,11 @@ static void string_map_image_carries_independent_owner(void) {
     XrtManagedHeader *key = NULL, *value = NULL, *map = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 0, &key));
     MANAGED(xrt_managed_slot_borrow(frame, 1, &value));
-    XrtStringBacking *keys[] = {(XrtStringBacking *)key};
-    XrtStringBacking *values[] = {(XrtStringBacking *)value};
-    MANAGED(SLOT_INTO(frame, 2, xrt_map_string_create(map_ops, keys, values, 1, &slot_out)));
+    const XrtMapLiteralOrigin origin = {0, 1, 1};
+    const XrtMapLiteral literal = {.items=&origin,.count=1};
+    const XrtHashLiteralInput input = {.source.key=(uintptr_t)key,.value=&value};
+    XrtMapLiteralDuplicate duplicate = {0};
+    MANAGED(SLOT_INTO(frame, 2, xrt_hash_literal_create(map_ops, &literal, &input, &duplicate, &slot_out)));
     MANAGED(xrt_managed_slot_borrow(frame, 2, &map));
     XrtManagedHeader *copy = NULL, *moved = NULL;
     MANAGED(xrt_value_copy_empty(owned_plan, &map, &copy));
@@ -3165,7 +3174,7 @@ static void string_map_image_carries_independent_owner(void) {
     MANAGED(xrt_value_move_empty(owned_plan, &copy, &moved));
     CHECK(!copy && moved == map);
     MANAGED(xrt_managed_root_destroy(&root));
-    CHECK(xrt_map_string_value_matches(moved) && xr_signed_rc_read(&moved->references) == 1);
+    CHECK(xrt_hash_matches(moved, owned_plan) && xr_signed_rc_read(&moved->references) == 1);
 
     frame = NULL;
     key = NULL;
@@ -3182,31 +3191,25 @@ static void string_map_image_carries_independent_owner(void) {
     MANAGED(xrt_managed_slot_borrow(frame, 2, &key));
     XrtManagedHeader *miss = NULL;
     MANAGED(xrt_managed_slot_borrow(frame, 3, &miss));
-    const XrtMapBacking *backing = (const XrtMapBacking *)moved;
     MANAGED(SLOT_INTO(frame, 0, xrt_string_backing_create(&types, "old", 3, 0, &slot_out)));
     storage->result.present = 1;
     /* Like generated code, a lookup's String or None replaces the result. */
-    bool found = true;
     XrtManagedHeader *old = storage->result.owner;
     CHECK(old && xr_signed_rc_read(&old->references) == 1 && xr_signed_rc_read(&value->references) == 1);
-    REJECT_PROVEN("a String Map read names a whole Map, a String key and a true-empty output",
-        xrt_map_string_get(backing, (XrtStringBacking *)key, &found, &storage->result.owner));
-    REJECT_PROVEN("a String Map read names a whole Map, a String key and a true-empty output",
-        xrt_map_string_get(backing, (XrtStringBacking *)miss, &found, &storage->result.owner));
     /* Hold a witness across each replacement so the old owner remains observable. */
     CHECK(xrt_managed_retain(old));
-    XrtManagedHeader *made = NULL;
-    MANAGED(xrt_map_string_get(backing, (XrtStringBacking *)miss, &found, &made));
-    CHECK(!found && !made);
-    xrt_managed_home_replace(&storage->result.owner, made);
+    CHECK(!xrt_hash_find(moved, (uintptr_t)miss));
+    xrt_managed_home_replace(&storage->result.owner, NULL);
     storage->result.present = 0;
     CHECK(!storage->result.owner && xr_signed_rc_read(&old->references) == 1);
     CHECK(xr_signed_rc_read(&value->references) == 1);
     xrt_managed_home_replace(&storage->result.owner, old);
     storage->result.present = 1;
     CHECK(xrt_managed_retain(old));
-    MANAGED(xrt_map_string_get(backing, (XrtStringBacking *)key, &found, &made));
-    CHECK(found && made == value && xr_signed_rc_read(&value->references) == 2);
+    XrtManagedHeader *const *stored = xrt_hash_find(moved, (uintptr_t)key);
+    CHECK(stored && *stored == value);
+    XrtManagedHeader *made = *stored;
+    CHECK(xrt_managed_retain(made) && xr_signed_rc_read(&value->references) == 2);
     CHECK(storage->result.owner == old && xr_signed_rc_read(&old->references) == 2);
     xrt_managed_home_replace(&storage->result.owner, made);
     storage->result.present = 1;
@@ -3240,10 +3243,10 @@ static void check_value_owners(void) {
     class_f64_array_writes_preserve_snapshots();
     nested_classes_keep_exact_owner_plans();
     nested_class_owners_are_checked_before_publication();
-    nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_I64, XRT_VALUE_MAP_STRING_I64);
-    nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_STRING, XRT_VALUE_MAP_STRING_STRING);
-    nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_BOOL, XRT_VALUE_MAP_STRING_BOOL);
-    nullable_map_keeps_its_backing_plan(XR_LIR_MAP_STRING_F64, XRT_VALUE_MAP_STRING_F64);
+    nullable_map_keeps_its_backing_plan(XR_LIR_I64);
+    nullable_map_keeps_its_backing_plan(XR_LIR_STRING);
+    nullable_map_keeps_its_backing_plan(XR_LIR_I1);
+    nullable_map_keeps_its_backing_plan(XR_LIR_F64);
     record_arrays_keep_their_exact_backing();
     scalar_sum_arrays_reject_invalid_rows_and_preserve_aliases();
     recursive_sum_import_rebinds_its_array_keys();

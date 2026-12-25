@@ -135,29 +135,6 @@ static inline bool xrt_value_image_json_scalar_shape(const XrtValueImage *image,
 }
 
 /* Call with an already bounded element index from the Array row. */
-/* Cold images carry an exact earlier scalar Sum for their one Map owner. */
-static inline bool xrt_value_image_json_scalar_map_shape(const XrtValueImage *image, uint32_t index) {
-    if (!image || !image->types || index >= image->type_count) return false;
-    const XrtValueImageType *row = &image->types[index];
-    return row->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR && !row->flags && !row->dynamic_owners &&
-        row->size == sizeof(XrtManagedHeader *) && row->alignment == _Alignof(XrtManagedHeader *) &&
-        row->owned_count == 1 && row->first_owned < image->owned_count && image->owned_offsets &&
-        !image->owned_offsets[row->first_owned] && row->element && row->element <= index &&
-        xrt_value_image_json_scalar_shape(image,row->element-1);
-}
-
-static inline bool xrt_value_image_record_map_shape(const XrtValueImage *image, uint32_t index) {
-    if (!image || !image->types || index >= image->type_count) return false;
-    const XrtValueImageType *row = &image->types[index];
-    if (row->kind != XRT_VALUE_MAP_STRING_RECORD || row->flags || row->dynamic_owners ||
-        row->size != sizeof(XrtManagedHeader *) || row->alignment != _Alignof(XrtManagedHeader *) ||
-        row->owned_count != 1 || row->first_owned >= image->owned_count || !image->owned_offsets ||
-        image->owned_offsets[row->first_owned] || !row->element || row->element > index) return false;
-    const XrtValueImageType *element = &image->types[row->element - 1];
-    return element->kind == XRT_VALUE_RECORD && !element->dynamic_owners && element->alignment &&
-        sizeof(XrtManagedHeader) % element->alignment == 0;
-}
-
 /* The image has been validated. Reidentify the closed scalar variant shape
  * independently of the bytecode access before using its active ordinal. */
 static inline bool xrt_value_image_scalar_union(const XrtValueImage *image, uint32_t index) {
@@ -237,14 +214,9 @@ static inline bool xrt_value_image_collection_union(const XrtValueImage *image, 
     if (children[0]->kind == XRT_VALUE_I64)
         return collection->kind == XRT_VALUE_ARRAY_F64 && !collection->element;
     if (children[0]->kind != XRT_VALUE_STRING) return false;
-    if (xrt_value_kind_is_scalar_map(collection->kind) || xrt_value_json_scalar_array_kind(collection->kind))
+    if (collection->kind == XRT_VALUE_MAP_STRING_I64 || xrt_value_json_scalar_array_kind(collection->kind))
         return !collection->element;
     if (collection->kind == XRT_VALUE_MAP) return collection->key != 0;
-    if (collection->kind == XRT_VALUE_MAP_STRING_RECORD)
-        return xrt_value_image_record_map_shape(image, (uint32_t)(collection - image->types));
-    if (collection->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR)
-        return xrt_value_image_json_scalar_map_shape(image, (uint32_t)(collection - image->types)) &&
-            image->types[collection->element - 1].variant_count == XR_XIR_JSON_ARM_COUNT;
     return collection->kind == XRT_VALUE_ARRAY_INLINE &&
         collection->element && collection->element <= (size_t)(collection - image->types) &&
         (xrt_value_image_json_scalar_shape(image, collection->element - 1) ||
@@ -369,18 +341,8 @@ typedef struct XrtBoundInlineArray {
     const XrtValuePlan *element;
     XrtManagedOps *ops;
 } XrtBoundInlineArray;
-typedef struct XrtBoundJsonMap {
-    const XrtValuePlan *element;
-    XrtManagedOps *ops, *boxes;
-} XrtBoundJsonMap;
-XR_FUNC XrtManagedStatus xrt_value_image_json_map(const XrtValueImagePlans *, uint32_t id, XrtBoundJsonMap *);
 /* The borrowed Ops of a Map or Set type. */
 XR_FUNC XrtManagedStatus xrt_value_image_hash(const XrtValueImagePlans *, uint32_t id, XrtManagedOps **empty);
-typedef struct XrtBoundRecordMap {
-    const XrtValuePlan *element;
-    XrtManagedOps *ops, *boxes;
-} XrtBoundRecordMap;
-XR_FUNC XrtManagedStatus xrt_value_image_record_map(const XrtValueImagePlans *, uint32_t id, XrtBoundRecordMap *);
 /* Descriptors remain immutable through binding. Code is an independent real
  * lease for the image's executable code and raw descriptions, never Layout,
  * State, Ops or runtime plans. Binding takes a temporary lease before provider

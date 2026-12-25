@@ -103,9 +103,15 @@ static bool c_map_point(LirC *c, const XrLirInstructionView *v) {
         (xr_lir_cell_load(v->op) && xr_lir_hash_type(c->request->module, v->type)) ||
         (v->op == XR_LIR_CELL_WRITE && c_map_cell(c, c_value_type(c, v->operands[0])));
 }
+/* Whether a value is an enum with one variant, which stores no tag. */
+static bool c_hash_key_untagged(LirC *c, uint32_t value) {
+    const XrtValuePlanSpec *spec = c_sum_spec(c, value);
+    return spec && !spec->sum.tag_size;
+}
 /* Prints a key as the one word that the table takes. */
 static void c_hash_key(LirC *c, uint32_t value) {
     const XrLirType type = c_value_type(c, value);
+    if (c_hash_key_untagged(c, value)) { c_text(c, "UINT64_C(0)"); return; }
     c_text(c, type == XR_LIR_STRING ? "(uint64_t)(uintptr_t)" : type == XR_LIR_F64 ? "xrt_hash_key_from_f64(" :
         type == XR_LIR_F32 ? "xrt_hash_key_from_f32(" : "(uint64_t)");
     c_value(c, value);
@@ -171,14 +177,27 @@ static void c_hash_key_at(LirC *c, const XrLirInstructionView *v, uint32_t sourc
         c_text(c, "    "); c_value(c, v->result);
         c_format(c, " = xrt_hash_key_to_%s(xrl_key);\n", v->type == XR_LIR_F64 ? "f64" : "f32");
     } else if (v->type >= XR_LIR_TYPE_COUNT) {
-        c_format(c, "    memset(&v%" PRIu32 ", 0, sizeof(v%" PRIu32 "));\n    v%" PRIu32 ".tag = xrl_key",
-            v->result, v->result, v->result);
-        c_text(c, ";\n");
+        c_format(c, "    memset(&v%" PRIu32 ", 0, sizeof(v%" PRIu32 "));\n", v->result, v->result);
+        if (c_hash_key_untagged(c, v->result)) c_text(c, "    (void)xrl_key;\n");
+        else c_format(c, "    v%" PRIu32 ".tag = (uint%zu_t)xrl_key;\n", v->result,
+            c_sum_spec(c, v->result)->sum.tag_size * 8);
     } else {
         c_text(c, "    "); c_value(c, v->result);
         c_format(c, " = (%s)xrl_key;\n", c_type(c, v->type));
     }
     c_text(c, "    }\n");
+}
+/* A read copies a value of the table into its result, so both have one type. */
+static bool c_hash_answers(LirC *c, const XrLirInstructionView *v, uint32_t role) {
+    const XrLirModule *module = c->request->module;
+    const XrLirType answer = c_value_type(c, v->result);
+    XrLirType stored = answer;
+    XrLirTypeView shape;
+    if (role == XR_LIR_MAP_OP_GET) stored = xr_lir_type_view(module, answer, &shape) == XR_LIR_OK &&
+        shape.kind == XR_LIR_TYPE_NULLABLE ? shape.element : XR_LIR_TYPE_INVALID;
+    if (answer == v->type && stored && stored == xr_lir_map_value_type(module, c_value_type(c, v->operands[0]))) return true;
+    c_error(c, XR_LIR_C_INVALID_LIR, "a Map read lost the type of its value");
+    return false;
 }
 /* An operation on a Map or Set of a constructed type. */
 static void c_hash_call(LirC *c, const XrLirInstructionView *v, uint32_t role, uint32_t source) {
@@ -211,6 +230,7 @@ static void c_hash_call(LirC *c, const XrLirInstructionView *v, uint32_t role, u
         return;
     case XR_LIR_MAP_OP_KEY_AT: c_hash_key_at(c, v, source); return;
     case XR_LIR_MAP_OP_GET:
+        if (!c_hash_answers(c, v, role)) return;
         c_text(c, "    { const void *xrl_found = xrt_native_hash_find(");
         c_value(c, v->operands[0]); c_text(c, ", "); c_hash_key(c, v->operands[1]);
         c_format(c, ");\n      %s xrl_answer = {0};\n      if (xrl_found) { xrl_answer.tag = 1; "
@@ -221,6 +241,7 @@ static void c_hash_call(LirC *c, const XrLirInstructionView *v, uint32_t role, u
     default: break;
     }
     /* INDEX and VALUE_AT read a value that is there. */
+    if (!c_hash_answers(c, v, role)) return;
     c_text(c, role == XR_LIR_MAP_OP_INDEX ? "    { const void *xrl_found = xrt_native_hash_index(" :
         "    { const void *xrl_found = xrt_native_hash_at(");
     c_value(c, v->operands[0]); c_text(c, ", ");

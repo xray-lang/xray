@@ -1462,7 +1462,7 @@ string(APPEND _native_link_header "};\n#endif\n")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/xray_native_link_paths.h" CONTENT "${_native_link_header}")
 install(FILES include/xray_native_runtime.h include/xray_native_state.h include/xray_native_array.h include/xray_native_array_slice.h
     include/xray_native_window.h
-    include/xray_native_map.h include/xray_native_set.h
+    include/xray_native_map.h
     include/xray_native_pod.h include/xray_string_cursor.h include/xray_export.h include/xray_native_entries.h
     include/xray_native_managed.h include/xray_native_managed_root.h include/xray_native_place.h
     include/xray_native_value_image.h include/xray_native_values.h include/xray_native_string_value.h
@@ -3205,7 +3205,7 @@ if(BUILD_TESTS)
         NAME aot_standalone_suite
         COMMAND ${CMAKE_COMMAND} -E env
                 XRAY_AOT_TOMBSTONE_FILE=${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/TOMBSTONES.tsv
-                XRAY_AOT_TOMBSTONE_MAX=106
+                XRAY_AOT_TOMBSTONE_MAX=93
                 ${XRAY_PYTHON}
                 ${CMAKE_CURRENT_SOURCE_DIR}/tests/aot/run_aot_tests.py
                 $<TARGET_FILE:xray>

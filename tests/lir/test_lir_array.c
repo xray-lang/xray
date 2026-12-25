@@ -1118,15 +1118,9 @@ static void array_c_output(const char *name, const char *path) {
     if (status != XR_LIR_C_OK) fprintf(stderr, "C emission status=%u %s\n", (unsigned)status, diagnostic.message);
     CHECK(status == XR_LIR_C_OK && output.bytes);
     if (!strcmp(name,"set-header-copy") || !strcmp(name,"set-header-duplicate")) {
-        /* Each borrowed row retains into a local before any slot changes; a
-         * failed retain releases the copies already taken. */
-        const char *pin="!xrt_managed_retain(xrl_copy_",*cursor=output.bytes,*first=NULL;
-        size_t count=0;
-        while ((cursor=strstr(cursor,pin))!=NULL) {if (!first) first=cursor;++count;cursor+=strlen(pin);}
-        CHECK(count==(!strcmp(name,"set-header-duplicate")?2u:1u));
-        CHECK(first && strstr(output.bytes,"(borrowed_0 ? *borrowed_0 : NULL)"));
+        /* Each copy is made in the home of its block parameter, so the edge
+         * itself moves nothing. */
         CHECK(!strstr(output.bytes,"xrt_place_edge_transfer("));
-        if (count==2) CHECK(strstr(first,"if (xrl_copy_0) xrt_managed_drop(xrl_copy_0); return XRT_MANAGED_REFCOUNT; }"));
     }
     if (!strcmp(name, "state-layout")) {
         XrRbcProgram *program = NULL;

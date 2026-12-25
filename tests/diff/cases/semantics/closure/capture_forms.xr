@@ -5,8 +5,8 @@
 // here: read-only capture, a closure outliving the scope that made the
 // binding, two instances of one factory staying independent, an upvalue
 // and a write from inside a closure being visible outside. Per-iteration loop
-// bindings are exercised in unproven_callee_targets.xr instead: collecting the
-// closures to call them needs a container, and calling out of one is D9. A closure nested inside another closure is not here: it
+// bindings are exercised in function_values_from_anywhere.xr instead, which
+// collects closures in a container. A closure nested inside another closure is not here: it
 // does not survive AOT native lowering yet (task 264 D10), and that case is
 // pinned separately.
 //

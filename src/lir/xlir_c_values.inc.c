@@ -519,7 +519,7 @@ static bool c_owner_return(LirC *c, uint32_t id, const XrLirValueHomes *homes) {
     if (!homes || !homes->result_type || !homes->owned_frame_needed || homes->landing_parameter ||
         !(uses & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE)) || (uses & LIR_C_LANDING_REQUIRED) ||
         f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || c_strict_utf8_function(c, id) ||
-        (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && f->result != XR_LIR_MAP_STRING_I64) ||
+        (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && !xr_lir_hash_type(c->request->module, f->result)) ||
         id == c->request->entry.id || (c->json_host_reader && id == c->json_host_reader->id) ||
         c_task_step(c, id) || c_compact_task(c, id)) return false;
     const XrtValuePlanSpec *spec = &c->value_types->rows[homes->result_type - 1].spec;
@@ -609,6 +609,7 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
             case XR_LIR_ARRAY_EQUAL: case XR_LIR_STRING_RETAIN: case XR_LIR_STRING_EQUAL: case XR_LIR_STRING_REPLACE: case XR_LIR_STRING_SLICE:
             case XR_LIR_MAP_LITERAL_NEW: case XR_LIR_MAP_RETAIN: case XR_LIR_MAP_DROP:
+            case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:
             case XR_LIR_PRINT:
             case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE:
                 break;
@@ -623,17 +624,14 @@ static bool c_local_owner_slots(LirC *c) {
                 XrLirArrayIntrinsic shape = {0};
                 if (!c_array_intrinsic(c, v, &shape)) {
                     uint32_t role = c_map_role(c, v);
-                    if (role == XR_LIR_MAP_OP_LEN) break;
-                    /* These exact scalar Map shapes return a scalar or
-                     * one owner. Nullable and composite lookups require
-                     * a different result layout. Mutations need a binding. */
-                    if (role == XR_LIR_MAP_OP_NEW) {
-                        if (v->type != XR_LIR_MAP_STRING_I64) return false;
-                    } else if (role == XR_LIR_MAP_OP_INDEX || role == XR_LIR_MAP_OP_CONTAINS ||
-                            role == XR_LIR_MAP_OP_DISPLAY || xr_lir_map_is_snapshot(role)) {
-                        if (c_value_type(c, v->operands[0]) != XR_LIR_MAP_STRING_I64) return false;
-                    } else return false;
-                    break;
+                    /* These operations return a scalar or one owner, or a
+                     * value whose home was refused above. A mutation needs
+                     * a binding. */
+                    if (c_display_point(c, v) ? c_format_display(c, v->operands[0]) :
+                            role == XR_LIR_MAP_OP_LEN || role == XR_LIR_MAP_OP_NEW || role == XR_LIR_MAP_OP_INDEX ||
+                            role == XR_LIR_MAP_OP_CONTAINS || role == XR_LIR_MAP_OP_DISPLAY ||
+                            role == XR_LIR_MAP_OP_KEY_AT || role == XR_LIR_MAP_OP_VALUE_AT || xr_lir_map_is_snapshot(role)) break;
+                    return false;
                 }
                 if (!c_array_kind(xr_lir_array_intrinsic_element(&shape))) return false;
                 if ((shape.operation == XR_LIR_ARRAY_OP_SET || shape.operation == XR_LIR_ARRAY_OP_PUSH) &&

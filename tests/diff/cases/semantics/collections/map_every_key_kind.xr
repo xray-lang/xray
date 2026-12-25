@@ -1,5 +1,6 @@
 // A Map finds, replaces and removes entries by a key of every kind that has
 // key equality. A key that was removed and set again comes last.
+enum Only { One }
 enum Level { Low, Middle, High }
 
 fn integers() {
@@ -69,6 +70,16 @@ fn enums() {
     print(count, levels.delete(Level.Low), levels.delete(Level.Middle), len(levels))
 }
 
+// An enum of one variant has no stored tag, so its key has nothing to read.
+fn single() {
+    var names = Map<Only, string>()
+    names[Only.One] = "one"
+    names[Only.One] = "still one"
+    for (key, value in names) { match (key) { Only.One => print(value, names.containsKey(key)), } }
+    for (key in names.keys()) { match (key) { Only.One => print(names[key]), } }
+    print(len(names), names.delete(Only.One), len(names))
+}
+
 fn spreads() {
     const base = {1: "a", 2: "b"}
     const other = {2: "B", 3: "C"}
@@ -80,4 +91,5 @@ integers()
 floats()
 words()
 enums()
+single()
 spreads()

@@ -60,7 +60,6 @@ typedef struct XrtBackingTypes {
     XrtManagedOps *string;
     XrtManagedOps *arrays[XRT_BACKING_ARRAY_COUNT];
     XrtManagedOps *map;
-    XrtManagedOps *set;
 } XrtBackingTypes;
 
 /* Cold setup only. Failure leaves the empty output unchanged and refunds every
@@ -70,8 +69,7 @@ XR_FUNC void xrt_backing_types_drop(XrtBackingTypes *);
 /* Scalar carriers with equal strides still have distinct producer identities. */
 XR_FUNC bool xrt_backing_string_matches(const XrtManagedHeader *);
 XR_FUNC bool xrt_backing_array_matches(const XrtManagedHeader *, XrtBackingArrayKind);
-
-/* Check scalar array, Map<string,i64> or Set<i64> storage before borrowing it. */
-XR_FUNC bool xrt_backing_collection_matches(const XrtManagedHeader *, XrtValueKind);
+/* The storage of Map<string, i64>. */
+XR_FUNC bool xrt_map_backing_matches(const XrtManagedHeader *);
 
 #endif // XNATIVE_BACKING_TYPES_H

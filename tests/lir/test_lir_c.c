@@ -554,7 +554,7 @@ static void string_map_lookup_result(void) {
     XrLirDiagnostic verify = {0};
     OK(xr_lir_verify(test.module, &verify));
     CHECK(xr_lir_emit_c(&request, &output, &diagnostic) == XR_LIR_C_OK);
-    CHECK(output.bytes && strstr(output.bytes, "xrt_native_map_string_get("));
+    CHECK(output.bytes && strstr(output.bytes, "xrt_native_hash_find("));
     xr_lir_c_output_free(&output);
     destination->type = wrong;
     const char *reasons[] = {"instruction result definition is inconsistent",
@@ -573,7 +573,7 @@ static void string_map_lookup_result(void) {
 #if defined(XR_XIR_PARANOID) && XR_XIR_PARANOID
         CHECK(!strcmp(diagnostic.message, reasons[i]));
 #else
-        CHECK(!strcmp(diagnostic.message, "String Map lookup lost its exact nullable owner layout"));
+        CHECK(!strcmp(diagnostic.message, "a Map read lost the type of its value"));
 #endif
     }
     xr_compile_resources_release(r);

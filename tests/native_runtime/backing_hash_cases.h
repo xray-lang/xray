@@ -1,10 +1,11 @@
 /* Copyright (c) 2026 Xinglei Xu. MIT License.
  * Every operation of a Map or Set against an ordered list of the same edits.
  */
-typedef enum HashValueShape { HASH_NONE, HASH_WORD, HASH_BYTE, HASH_TEXT, HASH_ROW, HASH_CHOICE, HASH_SHAPES } HashValueShape;
+typedef enum HashValueShape { HASH_NONE, HASH_WORD, HASH_BYTE, HASH_TEXT, HASH_ROW, HASH_CHOICE, HASH_JSON, HASH_SHAPES } HashValueShape;
 enum { HASH_KEYS = 40, HASH_TEXTS = 8 };
+typedef struct HashRow { XrtManagedHeader *label; int64_t score; } HashRow;
 typedef struct HashChoice { uint8_t tag; union { int64_t number; XrtManagedHeader *text; } value; } HashChoice;
-typedef union HashValue { int64_t word; uint8_t byte; XrtManagedHeader *text; MapRecordRow row; HashChoice choice; } HashValue;
+typedef union HashValue { int64_t word; uint8_t byte; XrtManagedHeader *text; HashRow row; HashChoice choice; JsonScalar json; } HashValue;
 typedef struct HashModel { size_t count, key[HASH_KEYS]; uint32_t value[HASH_KEYS]; } HashModel;
 typedef struct HashCase {
     Fixture fixture;
@@ -15,6 +16,21 @@ typedef struct HashCase {
     XrtManagedHeader *keys[HASH_KEYS][2], *texts[HASH_TEXTS];
 } HashCase;
 
+static XrtValuePlan *hash_row_plan(XrtBillingOwner *billing) {
+    XrtValuePlan *text = inline_array_leaf(billing, XRT_VALUE_STRING, sizeof(XrtManagedHeader *),
+        _Alignof(XrtManagedHeader *), true);
+    XrtValuePlan *number = inline_array_leaf(billing, XRT_VALUE_I64, sizeof(int64_t), _Alignof(int64_t), false);
+    const size_t owned = offsetof(HashRow, label);
+    const XrtValueSlotSpec fields[] = {{.type=text, .offset=owned, .name="label", .name_length=5},
+        {.type=number, .offset=offsetof(HashRow, score), .name="score", .name_length=5}};
+    const XrtValuePlanSpec shape = {.kind=XRT_VALUE_RECORD, .size=sizeof(HashRow), .alignment=_Alignof(HashRow),
+        .owned_offsets=&owned, .owned_count=1, .fields=fields, .field_count=2};
+    XrtValuePlan *plan = NULL;
+    OK(xrt_value_plan_new(billing, &shape, &plan));
+    xrt_value_plan_drop(text);
+    xrt_value_plan_drop(number);
+    return plan;
+}
 static XrtValuePlan *hash_choice_plan(XrtBillingOwner *billing) {
     XrtValuePlan *number = inline_array_leaf(billing, XRT_VALUE_I64, sizeof(int64_t), _Alignof(int64_t), false);
     XrtValuePlan *text = inline_array_leaf(billing, XRT_VALUE_STRING, sizeof(XrtManagedHeader *),
@@ -44,8 +60,9 @@ static XrtValuePlan *hash_value_plan_new(XrtBillingOwner *billing, HashValueShap
     case HASH_WORD: return inline_array_leaf(billing, XRT_VALUE_I64, 8, 8, false);
     case HASH_BYTE: return inline_array_leaf(billing, XRT_VALUE_BOOL, 1, 1, false);
     case HASH_TEXT: return inline_array_leaf(billing, XRT_VALUE_STRING, 8, 8, true);
-    case HASH_ROW: return map_record_row_plan(billing, "label");
+    case HASH_ROW: return hash_row_plan(billing);
     case HASH_CHOICE: return hash_choice_plan(billing);
+    case HASH_JSON: return json_scalar_plan(billing, true, true);
     default: return NULL;
     }
 }
@@ -70,11 +87,18 @@ static const void *hash_value_make(const HashCase *test, uint32_t seed, HashValu
     case HASH_WORD: value->word = -(int64_t)seed; break;
     case HASH_BYTE: value->byte = seed & 1; break;
     case HASH_TEXT: value->text = text; break;
-    case HASH_ROW: value->row = (MapRecordRow){text, seed}; break;
+    case HASH_ROW: value->row = (HashRow){text, seed}; break;
     case HASH_CHOICE:
         value->choice.tag = (uint8_t)(seed % 3);
         if (seed % 3 == 1) value->choice.value.number = seed;
         if (seed % 3 == 2) value->choice.value.text = text;
+        break;
+    case HASH_JSON:
+        value->json.tag = (uint8_t)(seed % 5);
+        if (seed % 5 == XR_XIR_JSON_BOOL_ARM) value->json.payload.boolean = 1;
+        if (seed % 5 == XR_XIR_JSON_I64_ARM) value->json.payload.integer = -(int64_t)seed;
+        if (seed % 5 == XR_XIR_JSON_F64_ARM) value->json.payload.decimal = seed * 0.5;
+        if (seed % 5 == XR_XIR_JSON_STRING_ARM) value->json.payload.string = text;
         break;
     default: return NULL;
     }
@@ -90,6 +114,9 @@ static bool hash_value_is(const HashCase *test, const void *stored, uint32_t see
     case HASH_ROW: return !memcmp(stored, &value.row, sizeof(value.row));
     case HASH_CHOICE: return ((const HashChoice *)stored)->tag == value.choice.tag && (!value.choice.tag ||
         ((const HashChoice *)stored)->value.number == value.choice.value.number);
+    case HASH_JSON: return ((const JsonScalar *)stored)->tag == value.json.tag &&
+        (value.json.tag == XR_XIR_JSON_NULL_ARM || !memcmp(&((const JsonScalar *)stored)->payload, &value.json.payload,
+            value.json.tag == XR_XIR_JSON_BOOL_ARM ? 1 : sizeof(value.json.payload)));
     default: return stored != NULL;
     }
 }
@@ -196,8 +223,16 @@ static void hash_columns(HashCase *test, const HashModel *model) {
     const XrtManagedHeader *key_array = borrow(&test->fixture, 1);
     const XrtManagedHeader *value_array = test->value_plan ? borrow(&test->fixture, 2) : NULL;
     CHECK(((const XrtArrayBacking *)key_array)->length == model->count);
-    OK(SLOT_INTO(test->fixture.frame, 3, xrt_hash_from_arrays(test->ops, key_array, value_array, &slot_out)));
-    hash_check(test, borrow(&test->fixture, 3), model);
+    CHECK(!value_array || ((const XrtArrayBacking *)value_array)->length == model->count);
+    const size_t key_size = test->key == XRT_VALUE_BOOL || test->key == XRT_VALUE_SUM ? 1 : 8;
+    XrtValuePlanSpec value = {0};
+    if (test->value_plan) OK(xrt_value_plan_view(test->value_plan, &value));
+    for (size_t i = 0; i < model->count; ++i) {
+        uint64_t word = xrt_hash_key_load(test->key_plan, ((const XrtArrayBacking *)key_array)->elements + i * key_size);
+        CHECK(hash_key_index(test, word) == model->key[i]);
+        CHECK(!value_array || hash_value_is(test,
+            ((const XrtArrayBacking *)value_array)->elements + i * value.size, model->value[i]));
+    }
     xrt_managed_ops_drop(keys.inline_ops);
     xrt_managed_ops_drop(values.inline_ops);
 }
@@ -291,7 +326,110 @@ static void hash_table_case(XrtValueKind key, HashValueShape shape) {
     hash_literals(&test);
     hash_case_done(&test);
 }
+typedef struct HashWatch { HashCase *test; XrtManagedRoot *source; XrtManagedHeader *old; size_t allocations, retirements; } HashWatch;
+/* Nothing is published while the one allocation runs, and the inputs survive
+ * the Root that made them. The replaced table retires after the new one is in
+ * its place. */
+static void hash_watch(void *context, void *memory, bool allocating) {
+    HashWatch *watch = context;
+    XrtManagedHeader *current = borrow(&watch->test->fixture, 0);
+    if (allocating) {
+        CHECK(current == watch->old);
+        ++watch->allocations;
+        OK(xrt_managed_root_drain(watch->source));
+    } else if (memory == watch->old) {
+        CHECK(current != watch->old);
+        ++watch->retirements;
+    }
+}
+static void hash_foreign_inputs(HashValueShape shape, bool literal) {
+    HashCase test;
+    Fixture source;
+    hash_case_init(&test, XRT_VALUE_STRING, shape);
+    fixture_init(&source, SIZE_MAX);
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    OK(SLOT_INTO(test.fixture.frame, 0, xrt_hash_literal_create(test.ops, &empty, NULL, &duplicate, &slot_out)));
+    XrtManagedHeader *key = &map_key(&source, 0, "key", 3)->managed;
+    /* The seed makes the arm of an enum or a JSON value that owns its text. */
+    const uint32_t seed = shape == HASH_JSON ? XR_XIR_JSON_STRING_ARM : 2;
+    XrtManagedHeader *kept = test.texts[seed], *text = test.texts[seed] = &map_key(&source, 1, "next", 4)->managed;
+    HashValue value;
+    const void *bytes = hash_value_make(&test, seed, &value);
+    HashWatch watch = {.test=&test, .source=source.root, .old=borrow(&test.fixture, 0)};
+    XrtBillingStats before = xrt_billing_owner_stats(test.fixture.billing);
+    XrtManagedHeader *held[] = {key, shape == HASH_NONE ? key : text};
+    const XrtMapLiteralOrigin origin = {0, 1, 1};
+    const XrtMapLiteral one = {.items=&origin, .count=1};
+    const XrtHashLiteralInput input = {.source.key=(uint64_t)(uintptr_t)key, .value=bytes};
+    const XrtHashUpdate update = {XRT_MAP_UPDATE_SET, (uint64_t)(uintptr_t)key, bytes};
+    bool removed = true;
+#define HASH_FOREIGN_EDIT() (literal ? \
+    SLOT_INTO(test.fixture.frame, 0, xrt_hash_literal_create(test.ops, &one, &input, &duplicate, &slot_out)) : \
+    hash_case_update(&test, 0, &update, &removed))
+    for (size_t i = 0; i < 2; ++i) {
+        atomic_store(&held[i]->references, INT32_MAX);
+        CHECK(HASH_FOREIGN_EDIT() == XRT_MANAGED_REFCOUNT);
+        CHECK(removed && borrow(&test.fixture, 0) == watch.old && xr_signed_rc_read(&held[i]->references) == INT32_MAX);
+        atomic_store(&held[i]->references, 1);
+        CHECK(xr_signed_rc_read(&key->references) == 1 && xr_signed_rc_read(&text->references) == 1);
+        same_bill(test.fixture.billing, before);
+    }
+    test.fixture.audit.observe = hash_watch;
+    test.fixture.audit.observer = &watch;
+    OK(HASH_FOREIGN_EDIT());
+#undef HASH_FOREIGN_EDIT
+    test.fixture.audit.observe = NULL;
+    CHECK(watch.allocations == 1 && watch.retirements == 1 && removed == literal);
+    fixture_retire(&source);
+    CHECK(!atomic_load(&source.audit.finalized) && xr_signed_rc_read(&key->references) == 1);
+    CHECK(shape == HASH_NONE || xr_signed_rc_read(&text->references) == 1);
+    uint64_t word = 0;
+    CHECK(hash_value_is(&test, xrt_hash_at(borrow(&test.fixture, 0), 0, &word), seed) && word == input.source.key);
+    test.texts[seed] = kept;
+    hash_case_done(&test);
+    CHECK(atomic_load(&source.audit.finalized) == 1 && !atomic_load(&source.audit.blocks));
+}
+/* A guarded place of another owner refuses an edit it does not allow, and an
+ * edit in place needs no memory. */
+static void hash_guarded_place(void) {
+    HashCase test;
+    hash_case_init(&test, XRT_VALUE_I64, HASH_TEXT);
+    const XrtMapLiteral empty = {0};
+    XrtMapLiteralDuplicate duplicate = {0};
+    ArrayFieldGuard field = {.ready=true};
+    OK(xrt_hash_literal_create(test.ops, &empty, NULL, &duplicate, &field.owner));
+    XrtExternalOwner external = {&field.owner, &field.busy, array_field_guard, &field, NULL};
+    const XrtPlace place = {.external=&external, .nulls=XRT_PLACE_NONNULL};
+    const XrtHashResolver resolver = {hash_case_ops, &test};
+    XrtHashUpdate update = {XRT_MAP_UPDATE_SET, 7, &test.texts[0]};
+    XrtManagedHeader *before = field.owner;
+    bool removed = true;
+    BAD(xrt_hash_update_place(place, &update, &resolver, &removed));
+    CHECK(removed && field.owner == before && !field.busy && xr_signed_rc_read(&test.texts[0]->references) == 1);
+    field.mutable = true;
+    OK(xrt_hash_update_place(place, &update, &resolver, &removed));
+    CHECK(!removed && field.owner != before && !field.busy);
+    before = field.owner;
+    xrt_billing_owner_fail_after(test.fixture.billing, 0);
+    update.value = &test.texts[1];
+    OK(xrt_hash_update_place(place, &update, &resolver, &removed));
+    CHECK(!removed && field.owner == before && xr_signed_rc_read(&test.texts[0]->references) == 1);
+    CHECK(!memcmp(xrt_hash_find(field.owner, 7), &test.texts[1], sizeof(test.texts[1])));
+    update = (XrtHashUpdate){.operation=XRT_MAP_UPDATE_REMOVE, .key=7};
+    OK(xrt_hash_update_place(place, &update, &resolver, &removed));
+    CHECK(removed && field.owner == before && xr_signed_rc_read(&test.texts[1]->references) == 1);
+    xrt_billing_owner_fail_after(test.fixture.billing, SIZE_MAX);
+    xrt_managed_drop(field.owner);
+    hash_case_done(&test);
+}
 static void hash_tables(void) {
+    const HashValueShape owning[] = {HASH_NONE, HASH_TEXT, HASH_ROW, HASH_CHOICE, HASH_JSON};
+    for (size_t i = 0; i < sizeof(owning) / sizeof(*owning); ++i) {
+        hash_foreign_inputs(owning[i], false);
+        hash_foreign_inputs(owning[i], true);
+    }
+    hash_guarded_place();
     const XrtValueKind keys[] = {XRT_VALUE_STRING, XRT_VALUE_I64, XRT_VALUE_F64, XRT_VALUE_BOOL, XRT_VALUE_SUM};
     for (size_t key = 0; key < sizeof(keys) / sizeof(*keys); ++key)
         for (HashValueShape shape = HASH_NONE; shape < HASH_SHAPES; ++shape) hash_table_case(keys[key], shape);

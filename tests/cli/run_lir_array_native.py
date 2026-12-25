@@ -362,10 +362,10 @@ def main() -> None:
         if name == "collection_local_return":
             # Exact direct returns of a String, a Map and a Set. Their caller
             # keeps all three alive while computing the sum of the lengths.
-            functions = re.findall(r"^static XrtManagedHeader \* (xrl_f\d+)\([^\n]*\) \{\n(.*?)^}",
+            functions = re.findall(r"^static (?:XrtManagedHeader \*|XrlValue_\d+) (xrl_f\d+)\([^\n]*\) \{\n(.*?)^}",
                                    generated_text, re.MULTILINE | re.DOTALL)
             assert len(functions) == 3 and "XrlLanding_" not in generated_text
-            caller, = re.findall(r"^static int64_t xrl_f\d+\(XrtManagedHeader \* p0, int64_t p1\) \{\n(.*?)^}",
+            caller, = re.findall(r"^static int64_t xrl_f\d+\(XrlValue_\d+ p0, int64_t p1\) \{\n(.*?)^}",
                                  generated_text, re.MULTILINE | re.DOTALL)
             assert all(not any(token in body for token in ("xrl_frame", "xrl_payload", "xrl_root"))
                        for body in [caller] + [body for _, body in functions])
@@ -574,9 +574,16 @@ def main() -> None:
         if name == "map_local_read":
             bodies = re.findall(r"^static [^\n]* xrl_f\d+(?:_s)?\([^\n]*\) \{\n(.*?)^}", generated_text,
                                 re.MULTILINE | re.DOTALL)
-            scalar, = [body for body in bodies if "xrt_native_map_bool_get(" in body]
-            indexed, = [body for body in bodies if "xrt_native_map_string_index(" in body]
-            assert scalar.count("xrt_native_map_f64_get(") == 1 and scalar.count("431, UINT32_C(") == 2
+            readers = [body for body in bodies if "xrt_native_hash_index(" in body]
+            scalar, = [body for body in readers if "xrt_map_lookup_i64(" not in body]
+            indexed, = [body for body in readers if "xrt_map_lookup_i64(" in body]
+            # A Map of another value kind is read through its row and names
+            # the read that a missing key stops.
+            assert len(re.findall(r"xrt_native_hash_index\(xrl_owner\d+, [^\n]*, UINT32_C\(\d+\)\);", scalar)) == 2
+            found = [re.search(r"^    (\w+) " + value + ";$", scalar, re.MULTILINE).group(1)
+                     for value in re.findall(r"memcpy\(&(v\d+), xrl_found,", scalar)]
+            assert found == ["_Bool", "double"], found
+            assert indexed.count("xrt_native_hash_index(") == 1
             assert indexed.count("xrt_map_lookup_i64(") == 2 and "431, UINT32_C(" in indexed
             assert re.findall(r"xrt_native_map_project\(xrl_owner\d+, XRT_MAP_(\w+),", indexed) == ["KEYS", "VALUES"]
             for body in (scalar, indexed):

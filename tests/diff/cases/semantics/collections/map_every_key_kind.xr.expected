@@ -13,4 +13,7 @@ true false ["minus", "one"]
 1 11
 H false ["H", "l"] 2
 1 true false 1
+still one true
+still one
+1 true 0
 {1: "a", 2: "B", 3: "C", 4: "D"} {1: "a", 2: "b"} {1: "a", 2: "b", 3: "C", 4: "D"}

@@ -108,9 +108,7 @@ static XrtManagedStatus plan_extent(const XrtValuePlanSpec *spec, size_t *bytes,
 static bool pointer_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_JSON_CONTAINER || xrt_value_kind_is_hash(kind) || xrt_value_kind_is_atomic(kind) || kind == XRT_VALUE_ERASED_ERROR ||
         xrt_value_kind_is_iterator(kind) || kind == XRT_VALUE_STRING || xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_is_array(kind) || kind == XRT_VALUE_MAP_STRING_I64 ||
-        kind == XRT_VALUE_MAP_STRING_STRING || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-        kind == XRT_VALUE_MAP_STRING_RECORD || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-        kind == XRT_VALUE_CELL || kind == XRT_VALUE_SET_I64 || kind == XRT_VALUE_CLASS;
+        kind == XRT_VALUE_CELL || kind == XRT_VALUE_CLASS;
 }
 static bool scalar_layout(XrtValueKind kind, size_t *size, size_t *alignment) {
     *size = xrt_value_scalar_size(kind);
@@ -125,19 +123,9 @@ static bool nullable_array_kind(XrtValueKind kind) {
     return kind == XRT_VALUE_ARRAY_INLINE || array_backing_kind(kind) != XRT_BACKING_ARRAY_COUNT;
 }
 
-static bool nullable_map_kind(XrtValueKind kind) {
-    return xrt_value_kind_is_hash(kind) || kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-        kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-        kind == XRT_VALUE_MAP_STRING_JSON_SCALAR || kind == XRT_VALUE_MAP_STRING_RECORD;
-}
-
 static const XrtValuePlan *nullable_leaf(const XrtValuePlan *plan) {
     while (plan->view.kind == XRT_VALUE_NULLABLE) plan = plan->view.nullable.element;
     return plan;
-}
-
-static bool class_map_kind(XrtValueKind kind) {
-    return kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64;
 }
 
 static bool record_nested_array(const XrtValuePlanSpec *spec) {
@@ -183,35 +171,28 @@ static bool record_checked_array_owner(const XrtValuePlanSpec *spec) {
         (xrt_value_kind_is_scalar_array(spec->kind) && spec->kind != XRT_VALUE_ARRAY_I64);
 }
 
-static bool record_map_kind(XrtValueKind kind) {
-    return xrt_value_kind_is_hash(kind) || kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_STRING ||
-        class_map_kind(kind) || kind == XRT_VALUE_MAP_STRING_JSON_SCALAR ||
-        kind == XRT_VALUE_MAP_STRING_RECORD;
-}
-
 static bool managed_nullable(const XrtValuePlan *plan) {
     plan = nullable_leaf(plan);
     XrtValueKind kind = plan->view.kind;
     return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) ||
         xrt_value_kind_has_fields(kind) || xrt_value_spec_function(&plan->view) || nullable_array_kind(kind) ||
-        record_map_kind(kind) || plan->view.json_scalar;
+        xrt_value_kind_is_map_or_set(kind) || plan->view.json_scalar;
 }
 
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
-    if (spec->kind == XRT_VALUE_MAP_STRING_BOOL || spec->kind == XRT_VALUE_MAP_STRING_F64 ||
-        spec->kind == XRT_VALUE_MAP_STRING_I64 || xrt_value_kind_is_hash(spec->kind) ||
+    if (xrt_value_kind_is_map_or_set(spec->kind) ||
         record_inline_scalar_array(spec) || record_map_array(spec) ||
         xrt_value_kind_is_atomic(spec->kind) ||
         xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind) ||
-            nullable_map_kind(element->view.kind);
+            xrt_value_kind_is_map_or_set(element->view.kind);
     }
     if (xrt_value_kind_has_fields(spec->kind)) {
         for (size_t i = 0; i < spec->field_count; ++i)
             if (spec->fields[i].type->checked_leaf_owners ||
-                record_map_kind(spec->fields[i].type->view.kind) ||
+                xrt_value_kind_is_map_or_set(spec->fields[i].type->view.kind) ||
                 record_checked_array_owner(&spec->fields[i].type->view)) return true;
     }
     return false;
@@ -250,7 +231,7 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
     if (kind == XRT_VALUE_NULLABLE) return scalar_optional(plan) || enum_field(spec) || managed_nullable(plan);
     return (kind != XRT_VALUE_UNIT && scalar_layout(kind, &width, &alignment)) || kind == XRT_VALUE_FIXED_INT ||
         kind == XRT_VALUE_SUM || kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_INLINE ||
-        xrt_value_kind_is_scalar_array(kind) || record_map_kind(kind) || xrt_value_spec_function(spec) ||
+        xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_map_or_set(kind) || xrt_value_spec_function(spec) ||
         xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
         (kind == XRT_VALUE_CLASS && (named || !spec->class_storage)) ||
         (named && (xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_task_array(kind)));
@@ -352,8 +333,7 @@ static bool signature_payload_valid(const XrtValuePlan *plan) {
     if (!plan || plan->class_payload_only || plan->view.kind == XRT_VALUE_JSON_CONTAINER) return false;
     while (plan->view.kind == XRT_VALUE_NULLABLE)
         plan = plan->view.nullable.element;
-    return plan->view.kind != XRT_VALUE_MAP_STRING_RECORD &&
-        (!plan->view.dynamic_owners || plan->view.kind == XRT_VALUE_SUM || xrt_value_kind_has_fields(plan->view.kind));
+    return !plan->view.dynamic_owners || plan->view.kind == XRT_VALUE_SUM || xrt_value_kind_has_fields(plan->view.kind);
 }
 static bool signature_fieldless(const XrtValuePlan *plan) {
     return plan && plan->view.kind == XRT_VALUE_SUM && !plan->view.field_count &&
@@ -410,7 +390,7 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     size_t scalar_size, scalar_alignment;
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
-        kind != XRT_VALUE_ERASED_ERROR && kind != XRT_VALUE_FUNCTION && !nullable_map_kind(kind) &&
+        kind != XRT_VALUE_ERASED_ERROR && kind != XRT_VALUE_FUNCTION && !xrt_value_kind_is_map_or_set(kind) &&
         !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
@@ -597,7 +577,6 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const
             spec->sum.tag_offset || spec->sum.tag_size || spec->sum.payload_offset)) ||
         (spec->kind != XRT_VALUE_CELL && spec->kind != XRT_VALUE_ARRAY_INLINE &&
             spec->kind != XRT_VALUE_CLASS && spec->kind != XRT_VALUE_FIXED_INT &&
-            spec->kind != XRT_VALUE_MAP_STRING_JSON_SCALAR && spec->kind != XRT_VALUE_MAP_STRING_RECORD &&
             spec->kind != XRT_VALUE_FUNCTION && spec->kind != XRT_VALUE_SENDER &&
             spec->kind != XRT_VALUE_RECEIVER && !xrt_value_kind_is_hash(spec->kind) && spec->element) ||
         (xrt_value_kind_is_hash(spec->kind) ? !hash_type_valid(spec) : spec->key != NULL) ||
@@ -615,12 +594,6 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const
     if (spec->kind == XRT_VALUE_ARRAY_INLINE && (!spec->element || spec->element->class_payload_only ||
         !spec->element->view.size ||
         (!recursive_array && !xrt_value_plan_inline_array_element(&spec->element->view)))) return false;
-    if (spec->kind == XRT_VALUE_MAP_STRING_JSON_SCALAR &&
-        (!spec->element || !spec->element->view.json_scalar)) return false;
-    if (spec->kind == XRT_VALUE_MAP_STRING_RECORD) {
-        XrtValuePlanSpec element;
-        if (!xrt_value_plan_fixed_record(spec->element, &element)) return false;
-    }
     if (spec->kind == XRT_VALUE_CLASS && !class_payload_valid(spec)) return false;
     if (spec->kind == XRT_VALUE_SUM)
         return sum_valid(spec, backedge) && (!spec->json_scalar || json_scalar_sum_valid(spec));
@@ -1128,12 +1101,7 @@ static bool class_leaf_matches(const XrtValuePlan *plan, const XrtManagedHeader 
         return receiving_class && class_reference_array(&plan->view) ?
             xrt_array_backing_inline_exact_class_rows(owner, plan->view.element) :
             xrt_array_backing_inline_matches(owner, plan->view.element);
-    if (kind == XRT_VALUE_MAP_STRING_I64 || kind == XRT_VALUE_MAP_STRING_BOOL || kind == XRT_VALUE_MAP_STRING_F64 ||
-        kind == XRT_VALUE_SET_I64)
-        return xrt_backing_collection_matches(owner, kind);
-    if (kind == XRT_VALUE_MAP_STRING_STRING) return xrt_map_string_value_matches(owner);
-    if (kind == XRT_VALUE_MAP_STRING_JSON_SCALAR) return xrt_map_json_value_matches(owner, plan->view.element);
-    if (kind == XRT_VALUE_MAP_STRING_RECORD) return xrt_map_record_value_plan(owner) == plan->view.element;
+    if (kind == XRT_VALUE_MAP_STRING_I64) return xrt_map_backing_matches(owner);
     XrtBackingArrayKind array_kind = xrt_backing_array_kind_from_value(kind);
     return array_kind != XRT_BACKING_ARRAY_COUNT && xrt_backing_array_matches(owner, array_kind);
 }
@@ -1193,7 +1161,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
             if (class_field && !xrt_function_value_valid(shape, bytes)) return false;
             ++leaf;
         } else {
-            if ((check_leaf || record_map_kind(shape->kind) || record_checked_array_owner(shape) ||
+            if ((check_leaf || xrt_value_kind_is_map_or_set(shape->kind) || record_checked_array_owner(shape) ||
                 xrt_value_kind_is_channel_endpoint(shape->kind) ||
                 xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || (!owner_lent(payload_child(bytes, 0), check) &&
@@ -1591,13 +1559,8 @@ XR_FUNCDEF XrtManagedStatus xrt_value_additional_owners_traverse(const XrtValueP
 static bool add_publication_owner(void *context, XrtManagedHeader **owner) {
     return xrt_managed_publication_add(context, payload_child(owner, 0)) == XRT_MANAGED_OK;
 }
-XR_UNUSED static bool map_record_owner_valid(const XrtValuePlan *plan, const void *payload, OwnerCheck check) {
-    const XrtManagedHeader *owner = payload_child(payload, 0);
-    return owner_lent(owner, check) || xrt_map_record_value_plan(owner) == plan->view.element;
-}
 XR_UNUSED static bool payload_owners_valid(const XrtValuePlan *plan, const void *payload, OwnerCheck check) {
     return payload_valid(plan, payload) && owner_tags_valid(plan, payload, check) &&
-        (plan->view.kind != XRT_VALUE_MAP_STRING_RECORD || map_record_owner_valid(plan, payload, check)) &&
         (!plan->checked_leaf_owners || aggregate_owners_match(plan, payload, false, check));
 }
 XR_UNUSED static bool publication_payload_valid(const XrtValuePlan *plan, const void *payload) {
@@ -1718,8 +1681,6 @@ XR_UNUSED static bool transfer_valid(const XrtValuePlan *plan, const void *sourc
     if (plan->view.json_scalar) return xrt_value_json_input_valid(plan, source);
     for (size_t i = 0; i < plan->view.owned_count; ++i)
         if (payload_child(empty, plan->view.owned_offsets[i])) return false;
-    if (plan->view.kind == XRT_VALUE_MAP_STRING_RECORD)
-        return map_record_owner_valid(plan, source, OWNER_CHECK_PRESENT);
     return !plan->checked_leaf_owners || aggregate_owners_match(plan, source, false, OWNER_CHECK_PRESENT);
 }
 XR_FUNCDEF XrtManagedStatus xrt_value_copy_empty(const XrtValuePlan *plan, const void *source, void *empty) {
