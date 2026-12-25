@@ -304,28 +304,32 @@ XRAY_API void xrt_native_scope_member_error(XrtTaskScope *scope, uint32_t member
     scope->member_error = member;
 }
 
-static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
-    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source, TaskRoute route) {
+static XrtTaskHandle scope_submit_worker(XrtTaskScope *scope, TaskStart start, const int64_t *arguments,
+    uint32_t count, TaskRoute route) {
     XrtTaskHandle child = 0;
-    TaskStart start = {.leaf=leaf,.native=step,.source_id=source};
-    XRT_PROVEN(!!leaf != !!step, "a scope child has exactly one entry form");
-    check_status(submit(scope->scheduler,start,arguments,count,&child,route,scope),site_source(source));
+    XRT_PROVEN(!!start.leaf != !!start.native, "a scope child has exactly one entry form");
+    check_status(submit(scope->scheduler,start,arguments,count,&child,route,scope),site_source(start.source_id));
     return child;
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_submit(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
-    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source) {
-    return scope_submit_worker(scope, leaf, step, arguments, count, source, TASK_ROUTE_WORKER);
+    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source,
+    const char *name, uint32_t name_length) {
+    return scope_submit_worker(scope, (TaskStart){.leaf=leaf,.native=step,.source_id=source,.name=name,
+        .name_length=name_length}, arguments, count, TASK_ROUTE_WORKER);
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_submit_main(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
-    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source) {
-    return scope_submit_worker(scope, leaf, step, arguments, count, source, TASK_ROUTE_MAIN);
+    XrtNativeTaskStart step, const int64_t *arguments, uint32_t count, uint32_t source,
+    const char *name, uint32_t name_length) {
+    return scope_submit_worker(scope, (TaskStart){.leaf=leaf,.native=step,.source_id=source,.name=name,
+        .name_length=name_length}, arguments, count, TASK_ROUTE_MAIN);
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_submit_scalar(XrtTaskScope *scope, XrtNativeTaskWorker leaf,
-    const int64_t *arguments, uint32_t count, uint32_t source) {
-    return scope_submit_worker(scope, leaf, NULL, arguments, count, source, TASK_ROUTE_SCALAR);
+    const int64_t *arguments, uint32_t count, uint32_t source, const char *name, uint32_t name_length) {
+    return scope_submit_worker(scope, (TaskStart){.leaf=leaf,.source_id=source,.name=name,
+        .name_length=name_length}, arguments, count, TASK_ROUTE_SCALAR);
 }
 
 XRAY_API XrtTaskHandle xrt_native_scope_join_handle(XrtTaskScope *scope, XrtScopeExit exit, uint32_t source) {

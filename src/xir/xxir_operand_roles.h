@@ -36,6 +36,11 @@ static inline bool xr_xir_op_is_spawn(XrXirOp op) {
     return op == XR_XIR_GO || op == XR_XIR_GO_MAIN || op == XR_XIR_GO_PINNED || xr_xir_op_is_background_spawn(op) ||
         xr_xir_op_is_scoped_spawn(op);
 }
+/* A spawn that `go(name:)` names holds one plus the literal of the name where
+ * a terminator has its first target. */
+static inline uint32_t xr_xir_spawn_name(const XrXirInstruction *op) {
+    return xr_xir_op_is_spawn(op->op) ? op->targets[0] : 0;
+}
 static inline bool xr_xir_op_creates_task(XrXirOp op) {
     return xr_xir_op_is_spawn(op) || op == XR_XIR_TASK_TIMEOUT || op == XR_XIR_CHANNEL_PRODUCE ||
         op == XR_XIR_CHANNEL_MERGE;

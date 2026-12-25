@@ -1553,6 +1553,7 @@
 11_coroutine/1121_defer_block.xr::test_mixed
 11_coroutine/1121_defer_block.xr::test_multi
 11_coroutine/1121_defer_block.xr::test_simple
+11_coroutine/1122_coro_naming.xr::test_coro_naming
 11_coroutine/1131_linked_go_expr.xr::test_linked_go_expr
 11_coroutine/1132_task_monitor.xr::test_task_monitor
 11_coroutine/1134_linked_go_propagation.xr::test_linked_go_propagation

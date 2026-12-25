@@ -169,6 +169,7 @@
     X(UNWIND_CONTINUE, NONE) \
     X(UNWIND_END, NONE) \
     X(CONTEXT_CAPTURE, A) \
+    X(TASK_NAME, ABX) \
     X(F32_TO_F64, AB)                                                                              \
     X(F32_NEG, AB)                                                                                 \
     X(F32_ADD, ABC)                                                                                \

@@ -4929,9 +4929,14 @@ static bool lower_call(LowerFunction *f, uint32_t b, uint32_t i) {
                 good = lower_value_ref_borrow(f, b, formal, &arguments[a], arguments, count);
         }
     }
+    XrLirLiteral name = {0};
+    if (good && xr_xir_spawn_name(op)) {
+        const XrXirLiteral *text = &c->source->declarations->literals[xr_xir_spawn_name(op) - 1];
+        good = lower_build(c, xr_lir_add_literal(c->module, text->bytes, text->length, &name));
+    }
     XrLirInstruction call = {
         .op = scoped ? XR_LIR_SCOPED_GO : spawn ? XR_LIR_GO : indirect ? XR_LIR_CALL_INDIRECT : XR_LIR_CALL,
-        .bits = spawn ? (uint64_t)(c->worker_modes[callee_index] - 1) |
+        .bits = spawn ? (uint64_t)name.id << XR_LIR_GO_NAME_SHIFT | (uint64_t)(c->worker_modes[callee_index] - 1) |
             (xr_xir_op_is_main_spawn(op->op) ? XR_LIR_GO_MAIN : 0) |
             (xr_xir_op_is_background_spawn(op->op) ? XR_LIR_GO_BACKGROUND : 0) |
             (xr_xir_op_is_pinned_spawn(op->op) ? XR_LIR_GO_PINNED : 0) |

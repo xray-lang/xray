@@ -2141,9 +2141,18 @@ static void c_channel_wait_instruction(LirC *c, const XrLirInstructionView *v, u
 
 #include "xlir_c_channel_select.inc.c"
 
-/* The worker's static name, the last two arguments of every spawn: the task
- * carries it from submission on. */
+/* The static name of the task, the last two arguments of every spawn: the
+ * task carries it from submission on. */
 static void c_task_name_arguments(LirC *c, const XrLirInstructionView *v) {
+    if (xr_lir_spawn_name(v)) {
+        XrLirLiteral literal = {0};
+        const uint8_t *bytes = NULL;
+        size_t length = 0;
+        xr_lir_literal_at(c->request->module, xr_lir_spawn_name(v) - 1, &literal);
+        xr_lir_literal_view(c->request->module, literal, &bytes, &length);
+        c_format(c, ", (const char *)xrl_literal%" PRIu32 ", %" PRIu32, xr_lir_spawn_name(v), (uint32_t)length);
+        return;
+    }
     const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
     if (!worker->task_name_length) {
         c_text(c, ", NULL, 0");
@@ -2217,10 +2226,12 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             c_format(c,"    v%" PRIu32 " = xrt_native_scope_submit%s_arguments(v%" PRIu32 ", xrl_mixed_start%" PRIu32 ", ",
                 v->result,affinity,group,v->callee);
             c_task_mixed_arguments(c, v, 1, worker.operand_count, target->parameter_types);
-            c_format(c,", %u, %u%s);\n",worker.operand_count,site,mark);
+            c_format(c,", %u, %u%s",worker.operand_count,site,mark);
+            c_task_name_arguments(c, v);
+            c_text(c, ");\n");
             return;
         }
-        if (v->bits == XR_LIR_GO_SYNC && c_scalar_worker(target,false)) {
+        if (xr_lir_spawn_facts(v) == XR_LIR_GO_SYNC && c_scalar_worker(target,false)) {
             c_format(c, "    v%u = xrt_native_scope_submit_scalar(v%u, xrl_worker%u, ",
                 v->result, group, v->callee);
         } else {
@@ -2229,7 +2240,9 @@ static void c_scope_instruction(LirC *c, const XrLirInstructionView *v, uint32_t
             else c_format(c, "xrl_worker%" PRIu32 ", 0, ", v->callee);
         }
         c_task_arguments(c, &worker);
-        c_format(c, ", %u, %u%s);\n", worker.operand_count,site,mark);
+        c_format(c, ", %u, %u%s", worker.operand_count,site,mark);
+        c_task_name_arguments(c, v);
+        c_text(c, ");\n");
         return;
     }
     ++c->task_pc;
@@ -2531,7 +2544,7 @@ static void c_task_instruction(LirC *c, const XrLirInstructionView *v) {
             pinned ? " | XRT_TASK_SITE_PINNED" : "";
         const XrLirFunctionData *worker = &c->request->module->functions[v->callee - 1];
         if (xr_lir_task_mixed_parameters(c->request->module, v->operand_count, worker->parameter_types)) {
-            const char *route = v->bits == XR_LIR_GO_SYNC && c_scalar_worker(worker,true) ? "_atomic" : affinity;
+            const char *route = xr_lir_spawn_facts(v) == XR_LIR_GO_SYNC && c_scalar_worker(worker,true) ? "_atomic" : affinity;
             c_format(c, "    v%" PRIu32 " = xrt_native_task_spawn%s_arguments_status(xrl_mixed_start%" PRIu32 ", ",
                 v->result, route, v->callee);
             c_task_mixed_arguments(c, v, 0, v->operand_count, worker->parameter_types);
