@@ -268,6 +268,7 @@ static void declare_outline(HirBuilder *b, const XrHirOutline *outline) {
                 row->kind == XR_XIR_NOMINAL_STRUCT ? XR_HIR_DEF_STRUCT : XR_HIR_DEF_ENUM, b->module_def, row->name,
                 (row->exported ? XR_HIR_DEF_EXPORTED : 0u) | (row->kind == XR_XIR_NOMINAL_CLASS &&
                     row->flags & XR_XIR_NOMINAL_FINAL ? XR_HIR_DEF_FINAL : 0u) |
+                (row->flags & XR_XIR_NOMINAL_MOVE_ONLY ? XR_HIR_DEF_MOVE_ONLY : 0u) |
                 (row->flags & XR_XIR_NOMINAL_DERIVE_JSON ? XR_HIR_DEF_DERIVES_JSON : 0u)));
     }
     for (uint32_t i = 0; interfaces && i < interfaces->count && healthy(b); ++i)

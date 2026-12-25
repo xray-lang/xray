@@ -1,0 +1,8 @@
+export move struct Handle {
+    id: i64
+    label() -> string { return "handle ${this.id}" }
+}
+export move enum State { Open { handle: Handle }, Closed }
+export struct Plain { id: i64 }
+export fn make(id: i64) -> Handle { return Handle{id: id} }
+export const shared = Handle{id: 100}

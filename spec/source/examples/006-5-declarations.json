@@ -405,5 +405,10 @@
         "38": "\n\n// Exports\n"
       }
     }
+  },
+  "decl-move-struct": {
+    "fence": "xray @id=decl-move-struct @run",
+    "code": "move struct Connection {\n    host: string\n    sent: i64\n}\n\nclass Pool {\n    private spare: Connection\n    init(first: move Connection) { this.spare = move first }\n    replace(next: move Connection) -> Connection {\n        return exchange(ref this.spare, move next)\n    }\n}\n\nfn send(connection: ref Connection) { connection.sent += 1 }\nfn close(connection: move Connection) -> string {\n    return \"${connection.host}: ${connection.sent}\"\n}\n\nfn main() {\n    var a = Connection{host: \"a\", sent: 0}\n    send(ref a)\n    const pool = Pool(move a)\n    const old = pool.replace(Connection{host: \"b\", sent: 0})\n    print(close(move old))\n\n    const maybe: Connection? = Connection{host: \"c\", sent: 7}\n    if (maybe != null) { print(maybe.sent) }\n}\n\nmain()",
+    "output": "a: 1\n7\n"
   }
 }

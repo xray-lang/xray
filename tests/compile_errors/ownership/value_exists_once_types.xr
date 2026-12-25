@@ -1,0 +1,10 @@
+// A `copy` and a parameter that asks for `Copyable` need a second value.
+move struct Handle { id: i64 }
+fn twice<T: Copyable>(value: T) -> (T, T) { return (copy value, copy value) }
+
+fn uses() {
+    const handle = Handle{id: 2}
+    const again = copy handle
+    const two = twice(handle)
+    print(1)
+}

@@ -371,6 +371,21 @@ bool xr_parser_check_modified_fn(Parser *parser) {
     return next.type == TK_FN;
 }
 
+/* `move` in front of a type declaration, of a kind that takes it or not. Any
+ * other `move` starts an expression. */
+bool xr_parser_check_move_type(Parser *parser) {
+    if (!xr_parser_healthy(parser) ||
+        !(xr_parser_check(parser, TK_MOVE) || xr_parser_check_name(parser, "move"))) return false;
+    Scanner lookahead;
+    if (xr_compile_state_copy(parser->state, &lookahead, &parser->scanner,
+                              sizeof(lookahead)) != XR_COMPILE_RESOURCE_OK) return false;
+    lookahead.collect_trivia = false;
+    const Token next = xr_scanner_scan(&lookahead);
+    if (!xr_parser_healthy(parser) || next.line != parser->current.line) return false;
+    return next.type == TK_STRUCT || next.type == TK_ENUM || next.type == TK_CLASS || next.type == TK_FINAL ||
+           next.type == TK_INTERFACE || next.type == TK_UNION || next.type == TK_PACKED;
+}
+
 bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers) {
     while (!xr_parser_check(parser, TK_FN)) {
         bool is_unsafe = xr_parser_check(parser, TK_UNSAFE);
@@ -799,6 +814,7 @@ void xr_parser_synchronize(Parser *parser) {
         // Only sync at statement-starting keywords if at top level (no nested brackets)
         if (brace_depth == 0 && paren_depth == 0 && bracket_depth == 0) {
             if (!parser->scope_depth && xr_parser_check_modified_fn(parser)) return;
+            if (xr_parser_check_move_type(parser)) return;
             switch (parser->current.type) {
                 // Declaration keywords
                 case TK_CLASS:

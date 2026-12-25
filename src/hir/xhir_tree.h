@@ -272,6 +272,7 @@ enum {
     XR_HIR_DEF_UNSAFE = 1u << 17,
     XR_HIR_DEF_NO_SUSPEND = 1u << 18,
     XR_HIR_DEF_REST = 1u << 19,       /* PARAMETER; BINDING: the rest of an array */
+    XR_HIR_DEF_MOVE_ONLY = 1u << 19,  /* STRUCT, ENUM: no value of it can be copied */
     XR_HIR_DEF_MODULE_LEVEL = 1u << 20, /* BINDING */
     XR_HIR_DEF_READ_ONLY = 1u << 21,    /* PROPERTY */
     XR_HIR_DEF_FORWARD = 1u << 22,      /* IMPORT: exported without being visible here */

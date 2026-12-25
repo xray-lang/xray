@@ -10,6 +10,7 @@
  *   Source names are resolved before lowering and never rediscovered at runtime.
  */
 #include "../types/xty_inline_bytes.h"
+#include "../types/xty_move_only.h"
 #include "xxir_type_layout.h"
 #include "xxir_nominal_access.h"
 #include "xxir_overflow.h"
@@ -1531,6 +1532,7 @@ static SourceName *source_ref_binding(SourceContext *ctx, SourceNode *node) {
 }
 static bool source_reference_place(SourceContext *ctx, SourceNode *node, bool receiver, SourceValue *cell);
 static bool source_lent_receiver(SourceContext *ctx, SourceNode *object, SourceValue *receiver);
+static bool source_move_part(SourceContext *ctx, const SourceNode *name, XrXirType type);
 static bool source_reference_disjoint(SourceContext *ctx, SourceNode *earlier, SourceNode *later);
 #include "xxir_source_flow.inc.c"
 #include "xxir_source_json_refusal.inc.c"

@@ -26,6 +26,7 @@
 #include "../types/xty_json_domain.h"
 #include "xxir_implementation.h"
 #include "../types/xty_nominal.h"
+#include "../types/xty_move_only.h"
 #include "xxir_generic.h"
 #include "xxir_stringable_internal.h"
 #include "xxir_type_selection.h"
@@ -412,13 +413,16 @@ static XrXirStatus constraint_copyable(const XrXirConstraintEnvironment *environ
         return fact && (constraint_marker_closure(fact->markers) & XR_XIR_CONSTRAINT_COPYABLE) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
     }
     const XrXirTypeNode *node = xr_xir_type_node(environment->types, type);
-    if (!node || !node->parameter_span) return XR_XIR_OK;
+    if (!node) return XR_XIR_OK;
     switch (node->kind) {
     case XR_XIR_TYPE_NOMINAL: {
         const XrXirNominalTable *table = environment->types->nominals;
         if (!table || node->nominal.declaration >= table->count) return XR_XIR_BAD_TYPE;
         const uint32_t kind = table->declarations ? table->declarations[node->nominal.declaration].kind :
             table->identities[node->nominal.declaration].kind;
+        const uint32_t flags = table->declarations ? table->declarations[node->nominal.declaration].flags :
+            table->identities[node->nominal.declaration].flags;
+        if (kind != XR_XIR_NOMINAL_CLASS && flags & XR_XIR_NOMINAL_MOVE_ONLY) return XR_XIR_BAD_TYPE;
         for (uint32_t a = 0; kind != XR_XIR_NOMINAL_CLASS && status == XR_XIR_OK && a < node->nominal.argument_count; ++a)
             status = constraint_copyable(environment, node->nominal.arguments[a], work);
         return status;
@@ -1347,6 +1351,10 @@ static XrXirStatus proof_nominal_declaration(const XrXirModule *module, uint32_t
             status=xr_xir_compile_type_markers_prove(budget,&context,type,XR_XIR_CONSTRAINT_SENDABLE);
         if (status != XR_XIR_OK)
             return proof_site(site,status,context.owner,XR_XIR_SITE_FIELD,f,type,XR_XIR_CONSTRAINT_SENDABLE);
+        /* A copy of the value would copy the field with it. */
+        if (d->kind != XR_XIR_NOMINAL_CLASS && !(d->flags & XR_XIR_NOMINAL_MOVE_ONLY) &&
+            xr_xir_type_move_only(module->types, type) != XR_XIR_UNIT)
+            return proof_site(site,XR_XIR_BAD_TYPE,context.owner,XR_XIR_SITE_FIELD,f,type,XR_XIR_CONSTRAINT_COPYABLE);
     }
     return XR_XIR_OK;
 }
