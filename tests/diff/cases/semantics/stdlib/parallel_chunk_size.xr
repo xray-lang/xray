@@ -1,0 +1,43 @@
+import parallel
+
+// chunkSize says how many items form a block. It changes how a reduction is
+// grouped, not which items run. A size that is not positive is refused.
+fn count(options: parallel.Options) throws(parallel.ParallelError) -> i64 {
+    const ran = Atomic<i64>(0)
+    parallel.forEach(0..1000, (i) => { ran.add(1, Ordering.Relaxed) }, options)
+    return ran.load(Ordering.Relaxed)
+}
+
+fn show(options: parallel.Options) {
+    try {
+        print(count(options))
+    } catch (e: parallel.ParallelError) {
+        match (e) {
+            parallel.ParallelError.NonPositiveChunkSize => { print("the size is not positive") },
+            _ => { print("another error") }
+        }
+    }
+}
+
+show(parallel.Options())
+show(parallel.Options(0, 1))
+show(parallel.Options(0, 333))
+show(parallel.Options(2, 5000))
+show(parallel.Options(2, 0))
+show(parallel.Options(2, -1))
+
+// Subtraction shows the grouping: ((0 - (0 - 1)) - (2 - 3)) - 4 against the
+// single block 0 - (0 - 1 - 2 - 3 - 4).
+print(try! parallel.reduce(0..5, 0, (i) => i, (a, b) => a - b, parallel.Options(0, 2)))
+print(try! parallel.reduce(0..5, 0, (i) => i, (a, b) => a - b, parallel.Options(0, 5)))
+print(try! parallel.reduce(0..5, 0, (i) => i, (a, b) => a - b))
+print(try! parallel.reduce(0..0, 7, (i) => i, (a, b) => a - b, parallel.Options(0, 2)))
+
+const plan = try! parallel.Plan<i64>(parallel.Options(2, 2), (lane) => 10)
+print(try! plan.reduce(0..5, 0, (ten, i) => i * ten, (a, b) => a - b))
+plan.options.chunkSize = 0
+try {
+    plan.forEach(0..5, (ten, i) => {})
+} catch (e: parallel.ParallelError) {
+    print("refused")
+}

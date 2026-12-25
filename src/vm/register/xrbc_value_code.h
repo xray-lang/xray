@@ -89,6 +89,10 @@ typedef struct XrRbcValueAccess {
      * XR_RBC_SPAWN_PINNED, starts the body of a Thread handle. */
     uint32_t index, first, count, window;
 } XrRbcValueAccess;
+/* The argument of a batch that is its callback. */
+static inline uint32_t xr_rbc_batch_callback(XrRbcValueOperation operation) {
+    return xr_lir_batch_callback(operation == XR_RBC_VALUE_PARALLEL_FILL ? XR_LIR_PARALLEL_FILL : XR_LIR_PARALLEL_RANGE);
+}
 XR_STATIC_ASSERT(sizeof(XrRbcValueAccess)==32,"ordinary typed access rows occupy thirty-two bytes");
 enum { XR_RBC_SPAWN_MAIN = 1, XR_RBC_SPAWN_BACKGROUND = 2, XR_RBC_SPAWN_PINNED = 4, XR_RBC_SPAWN_THREAD = 8 };
 

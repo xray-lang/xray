@@ -275,14 +275,14 @@ static bool lir_parallel_callback(const XrLirModule *m, XrLirType type, XrLirTyp
 static bool lir_parallel_instruction(const XrLirModule *m, const XrLirFunctionData *f,
     const XrLirInstructionView *v) {
     const bool fill = v->op == XR_LIR_PARALLEL_FILL;
-    const uint32_t callback = v->op == XR_LIR_PARALLEL_LANES ? 1 : fill ? 3 : 4;
+    const uint32_t callback = v->op == XR_LIR_PARALLEL_LANES ? 1 : xr_lir_batch_callback(v->op);
     if (v->edge_count || (fill ? v->type != XR_LIR_UNIT || v->result : v->type != XR_LIR_I64)) return false;
     for (uint32_t p = 0; p < callback; ++p)
         if (f->values[v->operands[p] - 1].type != XR_LIR_I64) return false;
     if (v->op == XR_LIR_PARALLEL_LANES) return true;
     XrLirType result = XR_LIR_UNIT, element = XR_LIR_TYPE_INVALID;
     if (fill) {
-        const XrLirValueData *output = &f->values[v->operands[4] - 1];
+        const XrLirValueData *output = &f->values[v->operands[callback + 1] - 1];
         if (output->type != XR_LIR_ARRAY_REF || xr_lir_task_handle(output->array_element)) return false;
         result = xr_lir_array_item_type(m, output->array_element);
         element = xr_lir_array_inner_element(m, output->array_element);

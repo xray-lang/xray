@@ -5890,7 +5890,7 @@ static bool lower_constructor_fields_supported(Lower *c, uint32_t index) {
 }
 
 static bool lower_parallel_body(Lower *c, XrLirFunction function, XrLirOp operation) {
-    XrLirValue arguments[5], result;
+    XrLirValue arguments[7], result;
     const XrLirType type = c->module->functions[function.id - 1].result;
     const uint32_t count = c->module->functions[function.id - 1].parameter_count;
     XR_CHECK(count <= sizeof(arguments) / sizeof(arguments[0]), "the library declares the primitives of a batch");

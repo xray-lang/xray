@@ -168,10 +168,11 @@ XR_RBC_VALUE_OP(BUFFER_PTR_OFFSET, buffer_pointer_make)
 XR_RBC_VALUE_OP(BUFFER_PTR_LOAD, buffer_pointer_load)
 XR_RBC_VALUE_OP(BUFFER_PTR_STORE, buffer_pointer_store)
 XR_RBC_VALUE_OP(BUFFER_PTR_COPY, buffer_pointer_copy)
-/* first/count carries start, count, workers, the finished items and the
- * callback. result receives how many items have run. */
+/* first/count carries start, count, workers, the size of a block, how many
+ * blocks hold one more, the finished items and the callback. result receives
+ * how many items have run. */
 XR_RBC_VALUE_OP(PARALLEL_RANGE, parallel_batch)
-/* first/count carries start, count, workers, the callback and the borrowed
+/* first/count carries the same without the finished items, then the borrowed
  * Array that gets the results; index names its ownership event. */
 XR_RBC_VALUE_OP(PARALLEL_FILL, parallel_batch)
 /* source is the wanted worker count, result the lanes that it gives. */

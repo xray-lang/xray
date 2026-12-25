@@ -1072,7 +1072,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_PARALLEL_RANGE: case XR_LIR_PARALLEL_FILL: {
             const bool fill = v->op == XR_LIR_PARALLEL_FILL;
-            const XrLirType callable = c_value_type(c, v->operands[fill ? 3 : 4]);
+            const XrLirType callable = c_value_type(c, v->operands[xr_lir_batch_callback(v->op)]);
             c->runtime = c->tasks = true;
             c->arrays |= fill;
             XR_CHECK(callable >= XR_LIR_TYPE_COUNT && callable - XR_LIR_TYPE_COUNT < c->constructed_count,
@@ -3025,19 +3025,19 @@ static void c_task_invoke_value(LirC *c, const XrLirInstructionView *v) {
 static void c_parallel_batch(LirC *c, const XrLirInstructionView *v) {
     const uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
     const bool fill = v->op == XR_LIR_PARALLEL_FILL;
-    const uint32_t callback = v->operands[fill ? 3 : 4];
+    const uint32_t words = xr_lir_batch_callback(v->op), callback = v->operands[words];
     c_text(c, "    ");
     if (fill) {
         const char *kind = c_array_kind(
-            c->request->module->functions[c->function.id - 1].values[v->operands[4] - 1].array_element);
+            c->request->module->functions[c->function.id - 1].values[v->operands[words + 1] - 1].array_element);
         c_text(c, "xrt_native_parallel_fill(&");
-        c_value(c, v->operands[4]);
+        c_value(c, v->operands[words + 1]);
         c_format(c, ", %s, ", kind ? kind : "XRT_BACKING_ARRAY_COUNT");
     } else {
         c_value(c, v->result);
         c_text(c, " = xrt_native_parallel_range(");
     }
-    for (uint32_t p = 0; p < (fill ? 3u : 4u); ++p) {
+    for (uint32_t p = 0; p < words; ++p) {
         c_value(c, v->operands[p]);
         c_text(c, ", ");
     }

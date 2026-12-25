@@ -1,21 +1,31 @@
 // Structured CPU batches. The compiler gives the private primitives their bodies.
 export enum ParallelError {
     NegativeWorkers,
+    NonPositiveChunkSize,
     ClosedPlan,
     ConcurrentDispatch
 }
 
+// How many lanes a batch may use, where 0 is every worker of the program, and
+// how many items form one block. Without a size, up to 256 items are blocks of
+// their own, and more items form 256 blocks.
 export class Options {
     workers: i64
+    chunkSize: i64?
 
-    init(workers: i64 = 0) {
+    init(workers: i64 = 0, chunkSize: i64? = null) {
         this.workers = workers
+        this.chunkSize = chunkSize
     }
 }
 
 fn _checkOptions(options: Options) throws(ParallelError) {
     if (options.workers < 0) {
         throw ParallelError.NegativeWorkers
+    }
+    const chunkSize = options.chunkSize
+    if (chunkSize != null && chunkSize <= 0) {
+        throw ParallelError.NonPositiveChunkSize
     }
 }
 
@@ -30,48 +40,71 @@ fn _laneCount(workers: i64) -> i64 {
 @native("xrt_parallel_cancelled")
 fn __batchCancelled() -> bool
 
+// The items of a batch form blocks in their order. The first `longer` blocks
+// hold size + 1 items, the others size, and the last one may hold fewer. The
+// blocks depend on the items and the options, never on the workers.
+struct _Blocks {
+    count: i64
+    size: i64
+    longer: i64
+}
+
+const MAX_BLOCKS = 256
+
+fn _blocksOf(items: i64, options: Options) -> _Blocks {
+    const chunkSize = options.chunkSize
+    if (chunkSize != null) {
+        return _Blocks{ count: items == 0 ? 0 : (items - 1) / chunkSize + 1, size: chunkSize, longer: 0 }
+    }
+    if (items <= MAX_BLOCKS) {
+        return _Blocks{ count: items, size: 1, longer: 0 }
+    }
+    return _Blocks{ count: MAX_BLOCKS, size: items / MAX_BLOCKS, longer: items % MAX_BLOCKS }
+}
+
+// The items of a block are those from its start up to the start of the next one.
+fn _blockStart(blocks: _Blocks, items: i64, block: i64) -> i64 {
+    if (block == blocks.count) {
+        return items
+    }
+    return block * blocks.size + (block < blocks.longer ? block : blocks.longer)
+}
+
 // Runs body for the items from done on and returns how many have run. Fewer
-// than count mean that the caller passes a checkpoint and calls again. The
-// second form also tells the callback its lane, which no other thread runs
-// at the same time.
-fn _runRange(start: i64, count: i64, workers: i64, done: i64, body: nosuspend fn(i64)) -> i64 {
+// than count mean that the caller passes a checkpoint and calls again. One
+// lane runs a block, from its first item to its last, and free lanes take the
+// blocks that are left. The second form also tells the callback its lane,
+// which no other thread runs at the same time.
+fn _runRange(start: i64, count: i64, workers: i64, size: i64, longer: i64, done: i64,
+             body: nosuspend fn(i64)) -> i64 {
     assert(false, "missing compiler binding for a parallel batch")
     return 0
 }
 
-fn _runLanes(start: i64, count: i64, workers: i64, done: i64, body: nosuspend fn(i64, i64)) -> i64 {
+fn _runLanes(start: i64, count: i64, workers: i64, size: i64, longer: i64, done: i64,
+             body: nosuspend fn(i64, i64)) -> i64 {
     assert(false, "missing compiler binding for a parallel batch")
     return 0
 }
 
 // The same with a result per item. The items go on from the length of output,
 // which has room for count, and each finished one adds its result there.
-fn _fillRange<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64) -> T, output: ref Array<T>) {
+fn _fillRange<T: Sendable>(start: i64, count: i64, workers: i64, size: i64, longer: i64,
+                           body: nosuspend fn(i64) -> T, output: ref Array<T>) {
     assert(false, "missing compiler binding for a parallel batch")
 }
 
-fn _fillLanes<T: Sendable>(start: i64, count: i64, workers: i64, body: nosuspend fn(i64, i64) -> T,
-                           output: ref Array<T>) {
+fn _fillLanes<T: Sendable>(start: i64, count: i64, workers: i64, size: i64, longer: i64,
+                           body: nosuspend fn(i64, i64) -> T, output: ref Array<T>) {
     assert(false, "missing compiler binding for a parallel batch")
 }
 
 // A reduction folds each block from its first item and combines the results in
-// the order of the blocks. The first count % blocks blocks hold one more item.
-// The blocks depend on count alone, so the result does not depend on the
-// workers. One lane folds without a batch, since a batch stops for a timer or
-// another task only between two callbacks, which are whole blocks here. A fold
-// looks around before every sixteenth item, for which it reads no constant of
-// this module: that costs more than the rest of a short callback.
-const MAX_BLOCKS = 256
-
-fn _blockCount(count: i64) -> i64 {
-    return count < MAX_BLOCKS ? count : MAX_BLOCKS
-}
-
-fn _blockStart(count: i64, blocks: i64, block: i64) -> i64 {
-    const extra = count % blocks
-    return block * (count / blocks) + (block < extra ? block : extra)
-}
+// the order of the blocks, so the result does not depend on the workers. One
+// lane folds without a batch, since a batch stops for a timer or another task
+// only between two callbacks, which are whole blocks here. A fold looks around
+// before every sixteenth item, for which it reads no constant of this module:
+// that costs more than the rest of a short callback.
 
 // Empties output and gives it room for count items. Its room never shrinks,
 // even when another binding keeps the items.
@@ -84,10 +117,11 @@ fn _restart<T: Sendable>(output: ref Array<T>, count: i64) {
 export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Options()) throws(ParallelError) {
     _checkOptions(options)
     const count = range.count()
+    const blocks = _blocksOf(count, options)
     var done = 0
     while (true) {
         Task.checkpoint()
-        done = _runRange(range.start, count, options.workers, done, body)
+        done = _runRange(range.start, count, options.workers, blocks.size, blocks.longer, done, body)
         if (done == count) {
             break
         }
@@ -97,10 +131,11 @@ export fn forEach(range: Range, body: nosuspend fn(i64), options: Options = Opti
 export fn map<T: Sendable>(range: Range, body: nosuspend fn(i64) -> T, options: Options = Options()) throws(ParallelError) -> Array<T> {
     _checkOptions(options)
     const count = range.count()
+    const blocks = _blocksOf(count, options)
     var output = Array<T>.withCapacity(count)
     while (true) {
         Task.checkpoint()
-        _fillRange<T>(range.start, count, options.workers, body, ref output)
+        _fillRange<T>(range.start, count, options.workers, blocks.size, blocks.longer, body, ref output)
         if (len(output) == count) {
             break
         }
@@ -112,6 +147,7 @@ export fn mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspe
                               options: Options = Options()) throws(ParallelError) {
     _checkOptions(options)
     const count = range.count()
+    const blocks = _blocksOf(count, options)
     _restart<T>(ref output, count)
     defer {
         if (len(output) < count) {
@@ -120,7 +156,7 @@ export fn mapInto<T: Sendable>(range: Range, output: ref Array<T>, body: nosuspe
     }
     while (true) {
         Task.checkpoint()
-        _fillRange<T>(range.start, count, options.workers, body, ref output)
+        _fillRange<T>(range.start, count, options.workers, blocks.size, blocks.longer, body, ref output)
         if (len(output) == count) {
             break
         }
@@ -131,13 +167,13 @@ export fn reduce<A: Sendable & Copyable>(range: Range, initial: move A, body: no
     _checkOptions(options)
     const start = range.start
     const count = range.count()
-    const blocks = _blockCount(count)
+    const blocks = _blocksOf(count, options)
     var result = move initial
     Task.checkpoint()
     if (_laneCount(options.workers) == 1) {
-        for (block in 0..blocks) {
-            const end = start + _blockStart(count, blocks, block + 1)
-            var item = start + _blockStart(count, blocks, block)
+        for (block in 0..blocks.count) {
+            const end = start + _blockStart(blocks, count, block + 1)
+            var item = start + _blockStart(blocks, count, block)
             var partial = body(item)
             item += 1
             while (item < end) {
@@ -151,12 +187,12 @@ export fn reduce<A: Sendable & Copyable>(range: Range, initial: move A, body: no
         }
         return result
     }
-    var partials = Array<A>.withCapacity(blocks)
-    while (len(partials) < blocks) {
+    var partials = Array<A>.withCapacity(blocks.count)
+    while (len(partials) < blocks.count) {
         Task.checkpoint()
-        _fillRange<A>(0, blocks, options.workers, (block) => {
-            const end = start + _blockStart(count, blocks, block + 1)
-            var item = start + _blockStart(count, blocks, block)
+        _fillRange<A>(0, blocks.count, options.workers, 1, 0, (block) => {
+            const end = start + _blockStart(blocks, count, block + 1)
+            var item = start + _blockStart(blocks, count, block)
             var partial = body(item)
             item += 1
             while (item < end && ((item & 15) != 0 || !__batchCancelled())) {
@@ -225,10 +261,11 @@ export final class Plan<S: Sendable & Copyable> {
         }
         const states = this._states
         const count = range.count()
+        const blocks = _blocksOf(count, this.options)
         var done = 0
         while (true) {
             Task.checkpoint()
-            done = _runLanes(range.start, count, workers, done, (lane, item) => {
+            done = _runLanes(range.start, count, workers, blocks.size, blocks.longer, done, (lane, item) => {
                 body(states[lane], item)
             })
             if (done == count) {
@@ -244,10 +281,12 @@ export final class Plan<S: Sendable & Copyable> {
         }
         const states = this._states
         const count = range.count()
+        const blocks = _blocksOf(count, this.options)
         var output = Array<T>.withCapacity(count)
         while (true) {
             Task.checkpoint()
-            _fillLanes<T>(range.start, count, workers, (lane, item) => body(states[lane], item), ref output)
+            _fillLanes<T>(range.start, count, workers, blocks.size, blocks.longer,
+                          (lane, item) => body(states[lane], item), ref output)
             if (len(output) == count) {
                 break
             }
@@ -262,6 +301,7 @@ export final class Plan<S: Sendable & Copyable> {
         }
         const states = this._states
         const count = range.count()
+        const blocks = _blocksOf(count, this.options)
         _restart<T>(ref output, count)
         defer {
             if (len(output) < count) {
@@ -270,7 +310,8 @@ export final class Plan<S: Sendable & Copyable> {
         }
         while (true) {
             Task.checkpoint()
-            _fillLanes<T>(range.start, count, workers, (lane, item) => body(states[lane], item), ref output)
+            _fillLanes<T>(range.start, count, workers, blocks.size, blocks.longer,
+                          (lane, item) => body(states[lane], item), ref output)
             if (len(output) == count) {
                 break
             }
@@ -285,14 +326,14 @@ export final class Plan<S: Sendable & Copyable> {
         const states = this._states
         const start = range.start
         const count = range.count()
-        const blocks = _blockCount(count)
+        const blocks = _blocksOf(count, this.options)
         var result = move initial
         Task.checkpoint()
         if (_laneCount(workers) == 1) {
             const state = ref states[0]
-            for (block in 0..blocks) {
-                const end = start + _blockStart(count, blocks, block + 1)
-                var item = start + _blockStart(count, blocks, block)
+            for (block in 0..blocks.count) {
+                const end = start + _blockStart(blocks, count, block + 1)
+                var item = start + _blockStart(blocks, count, block)
                 var partial = body(state, item)
                 item += 1
                 while (item < end) {
@@ -306,13 +347,13 @@ export final class Plan<S: Sendable & Copyable> {
             }
             return result
         }
-        var partials = Array<A>.withCapacity(blocks)
-        while (len(partials) < blocks) {
+        var partials = Array<A>.withCapacity(blocks.count)
+        while (len(partials) < blocks.count) {
             Task.checkpoint()
-            _fillLanes<A>(0, blocks, workers, (lane, block) => {
+            _fillLanes<A>(0, blocks.count, workers, 1, 0, (lane, block) => {
                 const state = ref states[lane]
-                const end = start + _blockStart(count, blocks, block + 1)
-                var item = start + _blockStart(count, blocks, block)
+                const end = start + _blockStart(blocks, count, block + 1)
+                var item = start + _blockStart(blocks, count, block)
                 var partial = body(state, item)
                 item += 1
                 while (item < end && ((item & 15) != 0 || !__batchCancelled())) {

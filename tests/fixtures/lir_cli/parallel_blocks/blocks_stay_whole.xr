@@ -1,0 +1,70 @@
+import parallel
+
+// One lane runs a block from its first item to its last with nothing between
+// them, for every kind of batch. Each lane counts its own calls, so the items
+// of one block get consecutive numbers of one lane.
+fn next(calls: Array<Atomic<i64>>, lane: i64) -> i64 {
+    return lane * 1000000 + calls[lane].fetchAdd(1, Ordering.Relaxed)
+}
+
+fn zeros(count: i64) -> Array<Atomic<i64>> {
+    var each: Array<Atomic<i64>> = []
+    for (_i in 0..count) { each.push(Atomic<i64>(0)) }
+    return each
+}
+
+// Uneven work, so that the lanes do not take turns.
+fn work(item: i64) -> i64 {
+    var left = (item * 7919) % 97 * 40
+    var sum = item
+    while (left > 0) {
+        sum = (sum * 31 + left) % 1000003
+        left -= 1
+    }
+    return sum
+}
+
+fn whole(marks: Array<i64>, chunk: i64?) -> bool {
+    const n = len(marks)
+    const blocks = n < 256 ? n : 256
+    var start = 0
+    var block = 0
+    while (start < n) {
+        var size = chunk ?? n / blocks + (block < n % blocks ? 1 : 0)
+        if (size > n - start) { size = n - start }
+        for (i in start + 1..start + size) {
+            if (marks[i] != marks[i - 1] + 1) { return false }
+        }
+        start += size
+        block += 1
+    }
+    return true
+}
+
+fn check(n: i64, chunk: i64?) -> bool {
+    const plan = try! parallel.Plan<i64>(parallel.Options(4, chunk), (lane) => lane)
+    const calls = zeros(4)
+    const mapped = try! plan.map(0..n, (lane, i) => work(i) < 0 ? -1 : next(calls, lane))
+    var into: Array<i64> = []
+    try! plan.mapInto(0..n, ref into, (lane, i) => work(i) < 0 ? -1 : next(calls, lane))
+    const each = zeros(n)
+    try! plan.forEach(0..n, (lane, i) => {
+        if (work(i) >= 0) { each[i].store(next(calls, lane), Ordering.Relaxed) }
+    })
+    return whole(mapped, chunk) && whole(into, chunk) &&
+        whole(each.map((mark) => mark.load(Ordering.Relaxed)), chunk)
+}
+
+fn run() {
+    var ok = true
+    for (n in [100, 256, 700, 5000]) {
+        for (chunk in [0, 1, 7, 64, 4999]) {
+            if (!check(n, chunk == 0 ? null : chunk)) {
+                print(n, chunk)
+                ok = false
+            }
+        }
+    }
+    print(ok)
+}
+run()

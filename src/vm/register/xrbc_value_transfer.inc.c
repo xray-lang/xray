@@ -249,11 +249,11 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_PARALLEL_RANGE: case XR_RBC_VALUE_PARALLEL_FILL: {
         const bool fill = access.operation == XR_RBC_VALUE_PARALLEL_FILL;
-        const uint32_t *args = code->arguments + access.first, callback = fill ? 3 : 4;
+        const uint32_t *args = code->arguments + access.first, callback = xr_rbc_batch_callback(access.operation);
         for (uint32_t p = 0; p < callback; ++p)
             if (!rbc_value_flow_bits(state, code, args[p])) return false;
         return rbc_value_flow_read(state, code, args[callback], &incoming) &&
-            (fill ? rbc_value_flow_binding(state, code, args[4], true) :
+            (fill ? rbc_value_flow_binding(state, code, args[callback + 1], true) :
                 rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}}));
     }
     case XR_RBC_VALUE_CHANNEL_SELECT:

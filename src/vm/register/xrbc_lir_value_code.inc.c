@@ -715,7 +715,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         access = (XrRbcValueAccess){.operation=fill ? XR_RBC_VALUE_PARALLEL_FILL : XR_RBC_VALUE_PARALLEL_RANGE,
             .result=i->result, .count=i->operand_count};
         if (!rbc_lir_value_arguments(c, i->operands, i->operand_count, &access.first)) return false;
-        if (fill) access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[4]);
+        if (fill) access.index = rbc_lir_callable_event(c, XR_LIR_OWNERSHIP_ARRAY_OPERATION, i->operands[xr_lir_batch_callback(i->op) + 1]);
         XR_CHECK(!fill || access.index, "the ownership plan names the Array that a batch extends");
         break;
     }

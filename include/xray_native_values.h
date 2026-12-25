@@ -77,9 +77,11 @@ XRAY_API bool xrt_native_class_is(const XrtManagedHeader *, const XrtValueImage 
  * row further from the header. */
 XRAY_API unsigned char *xrt_native_class_fields(const XrtManagedHeader *);
 /* Runs a batch from the length of the Array at output on and adds one row per
- * finished item. The library has reserved count rows. */
+ * finished item. The library has reserved count rows. The items form blocks as
+ * in xrt_native_parallel_range. */
 XRAY_API void xrt_native_parallel_fill(const struct XrtPlace *output, XrtBackingArrayKind, int64_t start,
-    int64_t count, int64_t workers, XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
+    int64_t count, int64_t workers, int64_t size, int64_t longer, XrtFunction body, XrtNativeBatchLane,
+    uint32_t source_id);
 /* The class with this type ID, bound for the current execution. */
 XRAY_API XrtBoundClass xrt_native_bound_class(const XrtValueImage *, uint32_t type, uint32_t source_id);
 /* Records what main received. A program that calls host functions

@@ -236,6 +236,11 @@ static inline bool xr_lir_atomic_op(XrLirOp op) {
 static inline bool xr_lir_parallel_batch(XrLirOp op) {
     return op == XR_LIR_PARALLEL_RANGE || op == XR_LIR_PARALLEL_FILL;
 }
+/* The operand with the callback of a batch. Words come before it, and the
+ * Array that a fill extends behind it. */
+static inline uint32_t xr_lir_batch_callback(XrLirOp op) {
+    return op == XR_LIR_PARALLEL_FILL ? 5 : 6;
+}
 static inline bool xr_lir_generator_op(XrLirOp op) {
     return (op >= XR_LIR_GENERATOR_NEW && op <= XR_LIR_ITERATOR_CLOSE) ||
         op == XR_LIR_ITERATOR_NTH || op == XR_LIR_STRING_RUNES;

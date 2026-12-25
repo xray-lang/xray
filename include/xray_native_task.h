@@ -409,9 +409,11 @@ XRAY_API XrtTaskResult xrt_native_task_drive_step(XrtTaskStep, uint32_t source_i
 typedef void (*XrtNativeBatchLane)(const XrtFunction *body, XrtInlineValueHome home, uint32_t lane,
     int64_t start, uint64_t begin, uint64_t end, unsigned char *output, uint32_t source_id);
 /* Runs the items from done on and returns how many have run. Fewer than count
- * mean that the caller passes a checkpoint and calls again. */
-XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers, int64_t done,
-    XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
+ * mean that the caller passes a checkpoint and calls again. The items form
+ * blocks in their order: the first `longer` blocks hold size + 1 items, the
+ * others size, and the last one may hold fewer. One lane runs a block. */
+XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers, int64_t size,
+    int64_t longer, int64_t done, XrtFunction body, XrtNativeBatchLane, uint32_t source_id);
 /* How many lanes a batch with this worker count may have. */
 XRAY_API int64_t xrt_native_parallel_lanes(int64_t requested);
 /* Called by a program root whose entry reaches no go(main) and no function

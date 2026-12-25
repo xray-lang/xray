@@ -340,6 +340,10 @@ typedef struct XrtBatchRequest {
     /* The items before done have run: 0 at first, then what the last call left. */
     uint64_t count, done;
     int64_t workers; /* The most lanes, or 0 for the quota of the scheduler. */
+    /* The items form blocks in their order. The first `longer` blocks hold
+     * size + 1 items, the others size, and the last one may hold fewer. One
+     * lane runs a block, from its first item to its last. */
+    uint64_t size, longer;
     XrtBatchLane lane;
     void *context;
     /* The environment of the callback, or NULL when it holds nothing that is

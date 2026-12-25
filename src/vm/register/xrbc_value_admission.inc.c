@@ -1016,8 +1016,8 @@ static bool rbc_value_native(const XrRbcModule *module, const XrRbcValueCode *co
 static bool rbc_parallel_access_valid(const XrRbcModule *module, const XrRbcValueCode *code,
     const XrRbcFunction *function, XrRbcValueAccess a, bool owned) {
     const bool fill = a.operation == XR_RBC_VALUE_PARALLEL_FILL;
-    const uint32_t callback = fill ? 3 : 4;
-    if (a.source || a.other || a.window || a.count != 5 || !code->arguments ||
+    const uint32_t callback = xr_rbc_batch_callback(a.operation);
+    if (a.source || a.other || a.window || a.count != 7 || !code->arguments ||
         a.first > code->argument_count || a.count > code->argument_count - a.first) return false;
     const uint32_t *args = code->arguments + a.first;
     for (uint32_t p = 0; p < callback; ++p)
@@ -1028,13 +1028,13 @@ static bool rbc_parallel_access_valid(const XrRbcModule *module, const XrRbcValu
         return owned && !a.index && rbc_value_scalar(code, function, a.result, XR_RBC_BITS) &&
             rbc_callable_unit_result(&module->callable_types[signature - 1]);
     const XrLirHomeEvent *event = rbc_value_event(code, a.index, XR_LIR_OWNERSHIP_ARRAY_OPERATION);
-    if (a.result || !event || event->operation != XR_LIR_ARRAY_OP_FILL || event->source != args[4] ||
+    if (a.result || !event || event->operation != XR_LIR_ARRAY_OP_FILL || event->source != args[callback + 1] ||
         event->target || !event->block || !event->instruction || event->forwarding_mode || event->forwarding_drop ||
-        !rbc_value_binding_valid(module, code, function, args[4])) return false;
+        !rbc_value_binding_valid(module, code, function, args[callback + 1])) return false;
     XrLirHomeEvent plain = *event;
     plain.operation = 0;
     return rbc_value_binding_forwarding_event_plain(&plain) &&
-        rbc_parallel_row(module, code, args[4], module->callable_types[signature - 1].result);
+        rbc_parallel_row(module, code, args[callback + 1], module->callable_types[signature - 1].result);
 }
 XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
     const XrRbcFunction *function, size_t pc) {

@@ -4,16 +4,19 @@
  * Licensed under the MIT License
  *
  * The caller lends its context through one stack batch. The scheduler claims
- * each lane once. A lane then claims one short piece of the items after
- * another until none is left or the batch stops, and every lane retires before
- * return.
+ * each lane once. A lane then claims blocks of the items until none is left or
+ * the batch stops, runs each block in short pieces, and every lane retires
+ * before return.
  */
 typedef struct XrtBatch {
     struct XrtBatch *next;
     const XrtBatchRequest *request;
     uint32_t lanes, claimed, remaining;
-    /* The first item that no lane has claimed, at or behind count at the end. */
-    _Atomic(uint64_t) next_item;
+    /* The first block that no lane has claimed, at or behind blocks at the end. */
+    _Atomic(uint64_t) next_block;
+    uint64_t blocks;
+    /* The item where the only lane gave its processor up, else the count. */
+    uint64_t stopped;
     /* The task that waits for the batch, NULL for the root, and the host that
      * may withdraw the execution. Neither is heeded while cleanup code of the
      * caller masks its cancellation. */
@@ -62,36 +65,63 @@ static bool batch_cancelled(XrtBatch *batch) {
     return true;
 }
 
+/* The first item of a block, or the count behind the last block. */
+static uint64_t batch_block_start(const XrtBatchRequest *request, uint64_t block) {
+    const uint64_t start = block * request->size + (block < request->longer ? block : request->longer);
+    return start < request->count ? start : request->count;
+}
+
+static uint64_t batch_block_of(const XrtBatchRequest *request, uint64_t item) {
+    const uint64_t head = request->longer * (request->size + 1);
+    return item < head ? item / (request->size + 1) : request->longer + (item - head) / request->size;
+}
+
 /* How long a piece should take. A lane looks around between two of them. */
 #define BATCH_PIECE_NS UINT64_C(200000)
 
 /* Items may take a nanosecond or a second. The first piece is one item, and the
- * length of the next ones follows the time that the last one took. Close to
- * the end the pieces shrink, so that the lanes finish at about the same time. */
+ * length of the next ones follows the time that the last one took. A lane
+ * claims as many blocks as fit into one piece, and at least one. Close to the
+ * end it claims fewer, so that the lanes finish at about the same time. */
 static void batch_run_lane(void *context) {
     const XrtBatchWork *work = context;
     XrtBatch *batch = work->batch;
     const XrtBatchRequest *request = batch->request;
     XrtScheduler *s = xrt_execution_tasks();
+    uint64_t begin = 0, end = 0;
+    if (!work->lane) {
+        /* The caller goes on with the block where the last call stopped. */
+        begin = request->done;
+        end = batch_block_start(request, batch_block_of(request, begin) + 1);
+    }
     for (uint64_t length = 1;;) {
-        const uint64_t claimed = atomic_load_explicit(&batch->next_item, memory_order_relaxed);
-        if (claimed >= request->count || batch_cancelled(batch)) return;
-        const uint64_t share = batch->lanes == 1 ? request->count : (request->count - claimed) / (2 * batch->lanes) + 1;
-        const uint64_t piece = length < share ? length : share;
-        const uint64_t begin = atomic_fetch_add_explicit(&batch->next_item, piece, memory_order_relaxed);
-        if (begin >= request->count) return;
-        const uint64_t end = request->count - begin < piece ? request->count : begin + piece;
+        const uint64_t claimed = atomic_load_explicit(&batch->next_block, memory_order_relaxed);
+        if ((begin == end && claimed >= batch->blocks) || batch_cancelled(batch)) return;
+        if (begin == end) {
+            const uint64_t share = batch->lanes == 1 ? batch->blocks : (batch->blocks - claimed) / (2 * batch->lanes) + 1;
+            const uint64_t fitting = length / request->size ? length / request->size : 1;
+            const uint64_t taken = fitting < share ? fitting : share;
+            const uint64_t block = atomic_fetch_add_explicit(&batch->next_block, taken, memory_order_relaxed);
+            if (block >= batch->blocks) return;
+            begin = batch_block_start(request, block);
+            end = batch_block_start(request, block + taken);
+        }
+        const uint64_t piece = end - begin < length ? end - begin : length;
         const uint64_t since = xr_time_monotonic_ns();
-        request->lane(request->context, work->lane, begin, end);
+        request->lane(request->context, work->lane, begin, begin + piece);
         XRT_PROVEN(xrt_exec_current()->status == XRT_STATUS_OK, "a batch callback neither throws nor is cancelled");
         /* A callback that asked may have cut its item short. */
         if (atomic_load_explicit(&batch->cancelled, memory_order_relaxed)) return;
+        begin += piece;
         if (xr_time_monotonic_ns() - since >= BATCH_PIECE_NS) length = piece / 2 + piece % 2;
         else if (piece == length) length *= 2;
         /* With one lane no other thread need be free to run the tasks and
          * timers that wait, so the caller gives up its processor once its turn
          * is over. */
-        if (batch->lanes == 1 && sched_turn_over(s)) return;
+        if (batch->lanes == 1 && sched_turn_over(s)) {
+            batch->stopped = begin;
+            return;
+        }
     }
 }
 
@@ -140,13 +170,15 @@ static XR_AINLINE bool sched_batch_work(XrtScheduler *s, XrtRunner *self) {
 
 XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, XrtBatchRequest *request) {
     XRT_PROVEN(s && xrt_execution_tasks() == s && request && request->lane && request->workers >= 0 &&
-        request->done <= request->count, "a batch runs on its own execution, with a lane body and counted items");
+        request->done <= request->count && request->size, "a batch runs on its own execution, with a lane body and blocks of items");
     XRT_PROVEN(!xrt_held_lock, "a callback of an OS lock does not suspend, so it starts no batch");
     if (request->done == request->count) return XRT_MANAGED_OK;
     const XrtTask *t = xrt_task_current(s);
     XrtBatch batch = {.request=request, .task=t, .host=xrt_execution_host_control(),
-        .heeds=!xrt_sched_cancel_masked(s) && !(t && t->cancel_delivered)};
-    atomic_init(&batch.next_item, request->done);
+        .heeds=!xrt_sched_cancel_masked(s) && !(t && t->cancel_delivered),
+        .blocks=batch_block_of(request, request->count - 1) + 1, .stopped=request->count};
+    const uint64_t first = batch_block_of(request, request->done);
+    atomic_init(&batch.next_block, first + 1);
     atomic_init(&batch.cancelled, false);
     XrtSchedCore *m = s->core;
     xrt_core_lock(m);
@@ -157,7 +189,7 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, XrtBatchRequest *reque
     }
     uint32_t lanes = m->proc_quota;
     if (request->workers && (uint64_t)request->workers < lanes) lanes = (uint32_t)request->workers;
-    if (request->count - request->done < lanes) lanes = (uint32_t)(request->count - request->done);
+    if (batch.blocks - first < lanes) lanes = (uint32_t)(batch.blocks - first);
     if (lanes > 1 && request->captures) {
         /* No other thread counts these values before the lanes are listed. */
         xrt_core_unlock(m);
@@ -179,7 +211,7 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, XrtBatchRequest *reque
     if (lanes > 1) sched_published(s);
     batch_run(m, (XrtBatchWork){.batch=&batch});
 
-    /* The caller's lane ended, so every item is claimed or the batch stops: the
+    /* The caller's lane ended, so every block is claimed or the batch stops: the
      * lanes nobody claimed have no work, and only the claimed ones are waited
      * for. The caller never runs a lane of another batch meanwhile. That body
      * may wait for something this thread does after its call, such as reaching
@@ -200,11 +232,7 @@ XR_FUNC XrtManagedStatus xrt_sched_batch(XrtScheduler *s, XrtBatchRequest *reque
     }
     xrt_core_unlock(m);
     request->cancelled = atomic_load_explicit(&batch.cancelled, memory_order_relaxed);
-    if (!request->cancelled) {
-        /* Every claimed piece has run. */
-        const uint64_t next = atomic_load_explicit(&batch.next_item, memory_order_relaxed);
-        request->done = next < request->count ? next : request->count;
-    }
+    if (!request->cancelled) request->done = batch.stopped;
     return XRT_MANAGED_OK;
 }
 
@@ -238,13 +266,14 @@ static void native_batch_lane(void *context, uint32_t lane, uint64_t begin, uint
     batch->lane(batch->body, (XrtInlineValueHome){0}, lane, batch->start, begin, end, NULL, batch->source);
 }
 
-XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers, int64_t done,
-    XrtFunction body, XrtNativeBatchLane lane, uint32_t source) {
-    XRT_PROVEN(lane && count >= 0 && done >= 0 && (!count || start <= INT64_MAX - (count - 1)),
-        "a parallel range has a body and a count that Range keeps inside i64");
+XRAY_API int64_t xrt_native_parallel_range(int64_t start, int64_t count, int64_t workers, int64_t size,
+    int64_t longer, int64_t done, XrtFunction body, XrtNativeBatchLane lane, uint32_t source) {
+    XRT_PROVEN(lane && count >= 0 && size > 0 && longer >= 0 && done >= 0 &&
+        (!count || start <= INT64_MAX - (count - 1)),
+        "a parallel range has a body, blocks and a count that Range keeps inside i64");
     XrtNativeBatch batch = {&body, lane, start, source};
     XrtBatchRequest request = {.count=(uint64_t)count, .done=(uint64_t)done, .workers=workers,
-        .lane=native_batch_lane, .context=&batch, .captures=body.owner};
+        .size=(uint64_t)size, .longer=(uint64_t)longer, .lane=native_batch_lane, .context=&batch, .captures=body.owner};
     XrtManagedStatus status = xrt_sched_batch(xrt_execution_tasks(), &request);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
     return (int64_t)request.done;

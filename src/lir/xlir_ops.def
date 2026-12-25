@@ -287,11 +287,13 @@ XR_LIR_OP(RUNE_IS, "rune_is", 1)
  * the element type of an Array. */
 XR_LIR_OP(OWNER_EMPTY, "owner_empty", 0)
 
-/* Runs a callback for the items of a batch from the last operand but one on, and
- * gives how many have run. Fewer than the count mean that the batch stopped. */
-XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 5)
+/* Runs a callback for the items of a batch: the first item, the count, the
+ * workers, the size of a block, how many blocks hold one more, and how many
+ * items have run. Gives how many have run now. Fewer than the count mean that
+ * the batch stopped. */
+XR_LIR_OP(PARALLEL_RANGE, "parallel_range", 7)
 /* The same with one result per item, which goes behind the rows of an Array. */
-XR_LIR_OP(PARALLEL_FILL, "parallel_fill", 5)
+XR_LIR_OP(PARALLEL_FILL, "parallel_fill", 7)
 /* How many lanes a batch with this worker count may have. */
 XR_LIR_OP(PARALLEL_LANES, "parallel_lanes", 1)
 /* The u8 status of the failure point just before it; only the FAIL_BR right

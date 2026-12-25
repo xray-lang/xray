@@ -646,12 +646,13 @@ static void native_fill_lane(void *context, uint32_t lane, uint64_t begin, uint6
 }
 
 XRAY_API void xrt_native_parallel_fill(const XrtPlace *output, XrtBackingArrayKind kind,
-    int64_t start, int64_t count, int64_t workers, XrtFunction body, XrtNativeBatchLane lane, uint32_t source) {
-    XRT_PROVEN(lane && count >= 0 && (!count || start <= INT64_MAX - (count - 1)),
-        "a parallel fill has a body and a count that Range keeps inside i64");
+    int64_t start, int64_t count, int64_t workers, int64_t size, int64_t longer,
+    XrtFunction body, XrtNativeBatchLane lane, uint32_t source) {
+    XRT_PROVEN(lane && count >= 0 && size > 0 && longer >= 0 && (!count || start <= INT64_MAX - (count - 1)),
+        "a parallel fill has a body, blocks and a count that Range keeps inside i64");
     XrtNativeFill fill = {.body=&body, .lane=lane, .start=start, .source=source};
-    XrtBatchRequest request = {.count=(uint64_t)count, .workers=workers, .context=&fill, .captures=body.owner,
-        .lane=native_fill_lane};
+    XrtBatchRequest request = {.count=(uint64_t)count, .workers=workers, .size=(uint64_t)size,
+        .longer=(uint64_t)longer, .context=&fill, .captures=body.owner, .lane=native_fill_lane};
     XrtManagedStatus status = xrt_parallel_fill(output, kind, &request, &fill.output);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
 }
