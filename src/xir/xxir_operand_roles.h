@@ -59,7 +59,8 @@ static inline XrXirType xr_xir_contents(const XrXirTypes *types, XrXirType type)
     return xr_xir_type_is_cell(types, type) ? xr_xir_cell_element(types, type) : type;
 }
 
-/* A present Unit has a tag and an exact zero value, not an SSA payload. */
+/* A present Unit has a tag and an exact zero value, not an SSA payload. The
+ * operand of the instruction that makes it is a filler and names no value. */
 static inline bool xr_xir_nullable_is_unit(const XrXirTypes *types,XrXirType type) {
     const XrXirTypeNode *node=xr_xir_type_node(types,type);
     return node && node->kind==XR_XIR_TYPE_NULLABLE && node->element==XR_XIR_UNIT;
