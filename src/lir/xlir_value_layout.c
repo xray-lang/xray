@@ -833,9 +833,15 @@ static bool rewrite_value(ErrorRewrite *r, const XrtValuePlan *plan, int depth) 
     XrtValuePlanSpec shape;
     if (xrt_value_plan_view(plan,&shape) != XRT_MANAGED_OK) return false;
     if (xrt_value_task_key_leaf(shape.kind) || xrt_value_kind_is_scalar_array(shape.kind) ||
-        xr_value_format_depth_exceeded(depth)) return true;
+        shape.kind == XRT_VALUE_MAP_STRING_I64 || xr_value_format_depth_exceeded(depth)) return true;
     switch (shape.kind) {
-    case XRT_VALUE_ARRAY_INLINE: return rewrite_value(r,shape.element,depth+1);
+    case XRT_VALUE_ARRAY_INLINE: case XRT_VALUE_SET: return rewrite_value(r,shape.element,depth+1);
+    case XRT_VALUE_MAP: return rewrite_value(r,shape.key,depth+1) && rewrite_value(r,shape.element,depth+1);
+    case XRT_VALUE_NULLABLE: return rewrite_value(r,shape.nullable.element,depth);
+    case XRT_VALUE_TUPLE:
+        for (size_t f=0; f<shape.field_count; ++f)
+            if (!rewrite_value(r,shape.fields[f].type,depth+1)) return false;
+        return true;
     case XRT_VALUE_CLASS: return !shape.class_storage && rewrite_fields(r,shape.element,depth);
     case XRT_VALUE_RECORD: return rewrite_fields(r,plan,depth);
     case XRT_VALUE_SUM: return rewrite_variants(r,&shape,depth);

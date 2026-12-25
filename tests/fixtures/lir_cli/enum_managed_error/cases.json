@@ -25,6 +25,23 @@
   "stderr": "[Uncaught Panic] E0446: try! failed: SpotError.Through([Step(spot: Spot(line: 1, name: \"a\"), cause: Cause.Unknown), Step(spot: Spot(line: 2, name: \"b\"), cause: Cause.Read(7, \"in\"))], Cause.Read(7, \"in\"))\n"
  },
  "map_field": {
-  "lowering_error": ":2:4: error enum field of a type that a report cannot show is not supported by LIR lowering yet"
+  "exit": 1,
+  "stdout": "0\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: TableError.Bad({\"a\": 1, \"b\": 2}, {4: \"x\"}, Set([\"q\", \"r\"]), Set([Level.High]))\n"
+ },
+ "nullable_and_tuple_fields": {
+  "exit": 1,
+  "stdout": "0\n(1, \"p\") (true,) [\"g\", null]\n2 t 5 null\n0\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Maybe(Spot(line: 2, name: \"s\"), Cause.Read(7, \"in\"), \"t\", 5, null, null)\n"
+ },
+ "tuple_field": {
+  "exit": 1,
+  "stdout": "",
+  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Pair((1, \"p\"), (true,), [(Spot(line: 1, name: \"s\"), 8), (Spot(line: 1, name: \"s\"), null)], [\"g\", null])\n"
+ },
+ "nested_container_fields": {
+  "exit": 1,
+  "stdout": "0\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: Fault.Deep([[1], [], [2, 3]], [{\"a\": 1}, {}], {\"k\": [Spot(line: 4, name: \"s\")]}, {\"a\": {\"b\": {\"c\": ...}}}, Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, ...(2 more)]), {}, Set([]), 6)\n"
  }
 }
