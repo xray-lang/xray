@@ -152,6 +152,9 @@ XR_FUNC XrLirStatus xr_lir_error_sum_type(XrLirModule *, const XrLirRecordIdenti
     const XrLirRecordField *, uint32_t field_count, const XrLirSumVariant *, uint32_t variant_count,
     XrLirType *output);
 XR_FUNC bool xr_lir_error_sum_identity(const XrLirModule *, XrLirType, XrLirRecordIdentity *);
+/* What an error boundary hands on: a named error enum, a union of them, or
+ * an erased Error, which any of them can enter through ERROR_SNAPSHOT. */
+XR_FUNC bool xr_lir_error_carrier(const XrLirModule *, XrLirType);
 /* An error union is the synthesized enum of its member error enums: one
  * unnamed single-field variant per member, in the caller's canonical order.
  * Its identity arguments are those members and its name is "A | B". */

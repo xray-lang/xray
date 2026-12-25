@@ -234,6 +234,13 @@ XRT_API_NORET void xrt_fatal_try_assert(XrtExec *exec, const struct XrtValueImag
     size_t metadata_size, const void *error, size_t error_size, uint32_t source_id);
 XRAY_API XrtStatus xrt_fail_uncaught_error(XrtExec *exec, const struct XrtValueImage *image,
     const uint8_t *metadata, size_t metadata_size, const void *error, size_t error_size);
+/* Where an erased Error leaves the program: uncaught, in a failed try!, or
+ * while its propagation runs cleanup code, which xrt_replaced_error_leave
+ * ends. Each keeps a share of the payload, so the caller's owner stays its own. */
+XRAY_API XrtStatus xrt_native_erased_uncaught(XrtExec *exec, const struct XrtManagedHeader *error);
+XRT_API_NORET void xrt_native_erased_try_assert(XrtExec *exec, const struct XrtManagedHeader *error,
+    uint32_t source_id);
+XRAY_API void xrt_native_erased_replaced_enter(const struct XrtManagedHeader *error);
 /* Move an owned worker error into the Task failure and clear its source. */
 XRAY_API XrtStatus xrt_native_worker_error_take(XrtExec *, const struct XrtValueImage *,
     const uint8_t *metadata, size_t metadata_size, void *error, size_t error_size);

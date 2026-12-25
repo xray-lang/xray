@@ -848,7 +848,10 @@ static bool rbc_error_home(const XrRbcModule *module,const XrRbcValueCode *code,
     const XrtValueImage *image=xr_rbc_module_value_image(module);
     const XrLirValueHome *home=rbc_value_home(code,value);
     /* An error is a sum: owner-free bytes, or a value whose owners its tag
-     * selects, moved between frames through its value home. */
+     * selects, moved between frames through its value home. An erased Error
+     * is one owner. */
+    if (image && image->types && type && type<=image->type_count && image->types[type-1].kind==XRT_VALUE_ERASED_ERROR)
+        return home && home->type==type && home->owner_count==1 && rbc_value_inline(module,code,value,output);
     return image && image->types && type && type<=image->type_count && home && home->type==type &&
         image->types[type-1].kind==XRT_VALUE_SUM && (xrt_value_image_type_owner_free(&image->types[type-1]) ||
             image->types[type-1].dynamic_owners) && rbc_value_inline(module,code,value,output);
@@ -1267,7 +1270,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
                 success == XRT_VALUE_UNIT ? XR_RBC_TASK_UNIT : success == XRT_VALUE_BOOL ? XR_RBC_TASK_BOOL : XR_RBC_TASK_I64);
     }
     case XR_RBC_VALUE_ERROR_SNAPSHOT: {
-        uint32_t type = rbc_error_literal_type(module, a.index, a.other, false);
+        uint32_t type = rbc_error_literal_type(module, a.index, a.other, true);
         const XrLirValueHome *home = rbc_value_home(code, a.result);
         return type && type == rbc_task_value_error(code, a.result) && rbc_error_home(module, code, a.source, type, false) &&
             home && home->owner_count == 1 && rbc_value_kind(module, code, a.result) == XRT_VALUE_ERASED_ERROR &&
@@ -1732,7 +1735,8 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         }
         const XrLirValueHome *home=rbc_value_home(code,a.source);
         return !a.result && home && rbc_error_home(module, code, a.source, home->type, false) &&
-            rbc_error_literal_type(module, a.index, a.other, true) == home->type;
+            (rbc_value_kind(module, code, a.source) == XRT_VALUE_ERASED_ERROR ? !a.other && !a.index :
+                rbc_error_literal_type(module, a.index, a.other, true) == home->type);
     }
     case XR_RBC_VALUE_PROTECTED_I64_CALL: {
         if (!xr_rbc_module_code_owner(module) || !function->source_ids || function->source_id_count != function->code_count ||

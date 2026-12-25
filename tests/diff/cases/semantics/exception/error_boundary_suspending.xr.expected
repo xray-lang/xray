@@ -1,0 +1,34 @@
+leave trace 0
+now
+leave trace 0
+now
+leave trace 1
+late 7
+leave trace 1
+late 7
+leave trace 2
+rest
+leave trace 2
+rest
+leave trace 3
+rest
+leave trace 3
+rest
+leave trace 4
+value 4 trace 4!
+leave trace 4
+value 4 trace 4!
+quiet caught 0
+quiet caught 1
+quiet caught 2
+quiet caught 3
+quiet 4
+0
+100
+1100
+1102
+1105
+held 0
+held 1
+true
+false

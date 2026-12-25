@@ -441,9 +441,8 @@ static bool lir_function_spec_valid(const XrLirModule *m, const XrLirFunctionSpe
         spec->result == XR_LIR_VIEW_CELL || spec->result == XR_LIR_MAP_STRING_I64_CELL ||
         spec->result == XR_LIR_MAP_STRING_I64_REF || spec->result==XR_LIR_SET_I64_CELL || spec->result==XR_LIR_SET_I64_REF)
         return false;
-    XrLirRecordIdentity error = {0};
     if (spec->error && (spec->kind != XR_LIR_FUNCTION_DEFINITION || !xr_lir_internal_invoke_result_type(m, spec->result) ||
-        !xr_lir_error_sum_identity(m,spec->error,&error))) return false;
+        !xr_lir_error_carrier(m, spec->error))) return false;
     if (spec->initializer_module && (!spec->error || spec->result != XR_LIR_UNIT ||
         spec->parameter_count > 1 || (spec->parameter_count && spec->parameters[0] != XR_LIR_STATE)))
         return false;

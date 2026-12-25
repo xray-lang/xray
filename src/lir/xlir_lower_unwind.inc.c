@@ -242,20 +242,16 @@ static bool lower_unwind_enter(LowerFunction *f, uint32_t target, XrLirBlock fai
     return true;
 }
 
-/* The error type a cleanup's panic report names, or zero for an error whose
- * concrete type only its own value knows. */
-static bool lower_replaced_error(LowerFunction *f, const XrXirInstruction *enter, XrLirValue *error, uint32_t *literal) {
-    XrLirRecordIdentity identity = {0};
-    XrLirLiteral metadata = {0};
-    *literal = 0;
+/* The error a cleanup's panic report names, and the metadata that takes. An
+ * enum that no boundary declares keeps no name to report. */
+static bool lower_replaced_error(LowerFunction *f, const XrXirInstruction *enter, XrLirValue *error, uint64_t *literal,
+    bool *named) {
     if (!lower_value(f, enter->args[0], error)) return false;
     XrLirType type = lower_value_type(f, *error);
-    if (!xr_lir_error_sum_identity(f->owner->module, type, &identity)) return true;
-    if (!lower_build(f->owner, xr_lir_error_literal(f->owner->module, type, &metadata))) return false;
-    *literal = metadata.id;
-    return true;
+    *named = xr_lir_error_carrier(f->owner->module, type);
+    return !*named || lower_error_report(f->owner, type, literal);
 }
-static bool lower_unwind_effect(LowerFunction *f, uint32_t b, XrLirOp op, XrLirValue *operand, uint32_t literal) {
+static bool lower_unwind_effect(LowerFunction *f, uint32_t b, XrLirOp op, XrLirValue *operand, uint64_t literal) {
     XrLirInstruction effect = {.op=op,.type=XR_LIR_UNIT,.bits=literal,.operands=operand,
         .operand_count=operand != NULL,.source=lower_source(f->owner)};
     return lower_build(f->owner, xr_lir_emit_effect(f->owner->module, f->blocks[b], &effect));
@@ -276,13 +272,14 @@ static bool lower_unwind_instruction(LowerFunction *f, uint32_t b, uint32_t i, b
         return lower_error(f->owner, XR_LIR_VERIFY_ERROR, "a cleanup ends without its own entry"), false;
     bool tree = enter->op == XR_XIR_CLEANUP_ENTER && enter->immediate == 1, masked = lower_can_cancel(f);
     XrLirValue error = {0};
-    uint32_t literal = 0;
-    if (enter->op == XR_XIR_CLEANUP_ENTER_ERROR && enters && !lower_replaced_error(f, enter, &error, &literal))
-        return false;
+    uint64_t literal = 0;
     if (enters) {
+        bool named = false;
+        if (enter->op == XR_XIR_CLEANUP_ENTER_ERROR && !lower_replaced_error(f, enter, &error, &literal, &named))
+            return false;
         if (tree && !lower_unwind_effect(f, b, XR_LIR_UNWIND_BEGIN, NULL, 0)) return false;
-        if (literal && !lower_unwind_effect(f, b, XR_LIR_REPLACED_ERROR_ENTER, &error, literal)) return false;
-        if (literal) {
+        if (named && !lower_unwind_effect(f, b, XR_LIR_REPLACED_ERROR_ENTER, &error, literal)) return false;
+        if (named) {
             if (!f->unwind.named) f->unwind.named = lower_alloc(f->owner, f->source->instruction_count, 1);
             if (!f->unwind.named) return false;
             f->unwind.named[i] = 1;

@@ -1,0 +1,93 @@
+// anchor: error-boundary-suspending
+// An error of any type crosses calls that wait, and every frame on its way
+// runs its cleanups with the values it held before the wait.
+import time
+
+enum Broken {
+    Now,
+    Late { after: i64 }
+}
+enum Other {
+    Text { why: string },
+    Plain
+}
+struct Point {
+    x: i64
+    y: string
+}
+class Trace {
+    name: string
+    init(name: string) { this.name = name }
+}
+
+fn pick(n: i64) throws(Error) -> string {
+    if (n == 0) { throw Broken.Now }
+    if (n == 1) { throw Broken.Late { after: 7 } }
+    if (n == 2) { throw Other.Text { why: "no ${n}" } }
+    if (n == 3) { throw Other.Plain }
+    return "value ${n}"
+}
+fn slow(n: i64, wait: bool) throws(Error) -> string {
+    const t = Trace("trace ${n}")
+    defer { print("leave ${t.name}") }
+    if (wait) { time.sleep(1) }
+    const made = pick(n)
+    if (wait) { time.sleep(1) }
+    return "${made} ${t.name}"
+}
+fn outer(n: i64, wait: bool) throws(Error) -> string {
+    const s = slow(n, wait)
+    return "${s}!"
+}
+fn quiet(n: i64, wait: bool) throws(Error) {
+    if (wait) { time.sleep(1) }
+    _ = pick(n)
+}
+fn show(n: i64, wait: bool) -> string {
+    try { return outer(n, wait) }
+    catch (e: Broken) {
+        return match (e) { Broken.Now => "now", Broken.Late { after } => "late ${after}" }
+    } catch (e) { return "rest" }
+}
+
+fn point(n: i64) throws(Broken | Other) -> Point {
+    time.sleep(1)
+    if (n == 0) { throw Broken.Now }
+    if (n == 1) { throw Other.Text { why: "no ${n}" } }
+    return Point{x: n, y: "p${n}"}
+}
+fn wide(n: i64) throws(Error) -> Point { return point(n) }
+fn held(n: i64) throws(Error) -> Point? {
+    if (n == 2) { return null }
+    return point(n)
+}
+fn total(n: i64) throws(Error) -> i64 {
+    var sum = 0
+    for (i in 0..n) {
+        try { sum += wide(i).x } catch (e: Broken) { sum += 100 } catch (e) { sum += 1000 }
+    }
+    if (n == 3) { throw Broken.Late { after: sum } }
+    return sum
+}
+
+for (i in 0..5) {
+    print(show(i, false))
+    print(show(i, true))
+}
+for (i in 0..5) {
+    try {
+        quiet(i, i % 2 == 0)
+        print("quiet ${i}")
+    } catch (e) { print("quiet caught ${i}") }
+}
+for (n in 0..5) {
+    try { print(total(n)) }
+    catch (e: Broken) { print(match (e) { Broken.Now => -1, Broken.Late { after } => after }) }
+    catch (e) { print("rest") }
+}
+for (n in 0..4) {
+    try {
+        const p = held(n)
+        print(p == null)
+    } catch (e) { print("held ${n}") }
+}

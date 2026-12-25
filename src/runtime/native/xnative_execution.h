@@ -143,7 +143,7 @@ typedef union XrtExecutionFailureDetail {
     XrtHostClockFailure clock;
     XrtValueFailure value;
     struct { uint32_t code, source_id; XrtManagedHeader *message; } message;
-    XrtTryAssertFailure *assertion;
+    struct { XrtErrorSnapshot *error; uint32_t source_id; } assertion;
     XrtErrorSnapshot *error;
     XrtDeadlockReport *deadlock;
     uint32_t test_timeout_source;
@@ -387,7 +387,6 @@ XR_FUNC void xrt_null_unwrap_report(const XrtSourceLocation *);
  * presented separately for assertions rather than embedded in the message. */
 XR_FUNC bool xrt_message_panic_report(uint32_t code, const char *, size_t, const XrtSourceLocation *);
 XR_FUNC bool xrt_test_timeout_report(const XrtSourceLocation *);
-XR_FUNC const XrtSourceLocation *xrt_try_assert_location(const XrtTryAssertFailure *);
 typedef struct XrtTryAssertValue {
     const uint8_t *metadata;
     size_t metadata_size;

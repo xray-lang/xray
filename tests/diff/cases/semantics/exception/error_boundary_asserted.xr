@@ -1,0 +1,11 @@
+// death: E0446
+// anchor: error-boundary-asserted
+// `try!` turns an error that no function names into a panic that names it.
+enum Broken { Now, Late { after: i64 } }
+fn pick(n: i64) throws(Error) -> i64 {
+    if (n == 2) { throw Broken.Late { after: 7 } }
+    return n * 10
+}
+print(try! pick(5))
+print(try! pick(2))
+print("unreachable")

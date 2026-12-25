@@ -60,6 +60,14 @@ XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *m, co
     return XR_LIR_TYPE_INVALID;
 }
 
+/* A report names a typed error through its metadata literal. An erased Error
+ * carries its own metadata, so it takes none. */
+static bool lir_error_report(const XrLirModule *m, XrLirType type, uint64_t literal) {
+    XrLirRecordIdentity identity;
+    return type == XR_LIR_ERASED_ERROR ? !literal : literal <= UINT32_MAX &&
+        xr_lir_error_sum_identity(m, type, &identity) && xr_lir_error_literal_matches(m, type, (uint32_t)literal);
+}
+
 /* The error of a failed test: a message and the line and column of the check. */
 static bool lir_test_failure(const XrLirModule *m, XrLirType type) {
     XrLirRecordIdentity id;
@@ -427,13 +435,9 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
                 xr_lir_error_sum_identity(m, target, &identity) &&
                 xr_lir_error_literal_matches(m, target, (uint32_t)v->bits);
         }
-        /* Match the snapshot layout against the nominal error of the observed task. */
-        case XR_LIR_ERROR_SNAPSHOT: {
-            XrLirRecordIdentity identity = {0};
-            return v->type == XR_LIR_ERASED_ERROR && v->bits <= UINT32_MAX &&
-                xr_lir_error_sum_identity(m, a, &identity) && !identity.flags &&
-                xr_lir_error_literal_matches(m, a, (uint32_t)v->bits);
-        }
+        /* The metadata describes the operand, whose selected member the snapshot keeps. */
+        case XR_LIR_ERROR_SNAPSHOT:
+            return v->type == XR_LIR_ERASED_ERROR && a != XR_LIR_ERASED_ERROR && lir_error_report(m, a, v->bits);
         case XR_LIR_TASK_ERROR_EXACT:
             return a == XR_LIR_ERASED_ERROR &&
                 xr_lir_internal_task_error_projection(m, f, v->operands[0]) == v->type &&
@@ -1198,14 +1202,13 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         return XR_LIR_OK;
     }
     if (v->op==XR_LIR_RETURN_ERROR || v->op==XR_LIR_PANIC_ERROR || v->op==XR_LIR_UNCAUGHT_ERROR) {
-        XrLirRecordIdentity identity={0};
         XrLirType error=f->values[v->operands[0]-1].type;
-        if (v->type!=XR_LIR_UNIT || !xr_lir_error_sum_identity(m,error,&identity)) goto invalid;
+        if (v->type!=XR_LIR_UNIT || !xr_lir_error_carrier(m,error)) goto invalid;
         if (v->op==XR_LIR_RETURN_ERROR) {
             if (f->error!=error) goto invalid;
             return XR_LIR_OK;
         }
-        if (v->bits>UINT32_MAX || !xr_lir_error_literal_matches(m,error,(uint32_t)v->bits)) goto invalid;
+        if (!lir_error_report(m,error,v->bits)) goto invalid;
         if (v->op==XR_LIR_PANIC_ERROR) {
             /* A landed assertion copies its error for the report; an error
              * that owns a value rides its failure edge, whose landing
@@ -1230,10 +1233,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             if (v->bits) goto invalid;
             return XR_LIR_OK;
         }
-        XrLirRecordIdentity identity = {0};
-        XrLirType error = f->values[v->operands[0] - 1].type;
-        if (!xr_lir_error_sum_identity(m, error, &identity) || v->bits > UINT32_MAX ||
-            !xr_lir_error_literal_matches(m, error, (uint32_t)v->bits)) goto invalid;
+        if (!lir_error_report(m, f->values[v->operands[0] - 1].type, v->bits)) goto invalid;
         return XR_LIR_OK;
     }
     if (v->op == XR_LIR_TASK_AWAIT) {

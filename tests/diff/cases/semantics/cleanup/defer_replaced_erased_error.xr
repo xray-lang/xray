@@ -1,0 +1,17 @@
+// death: E0420
+// anchor: defer-replaced-erased-error
+// A cleanup that panics replaces the error on its way out, and the report
+// names that error even where every signature says only `Error`.
+enum Broken { Now, Late { after: i64 } }
+
+fn pick(n: i64) throws(Error) -> i64 {
+    if (n == 2) { throw Broken.Late { after: 7 } }
+    return n * 10
+}
+fn guarded(n: i64) throws(Error) -> i64 {
+    defer { print("cleanup ${4 / (2 - n)}") }
+    return pick(n)
+}
+
+try { print(guarded(1)) } catch (e) { print("caught") }
+try { print(guarded(2)) } catch (e) { print("caught") }

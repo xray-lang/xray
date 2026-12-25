@@ -2503,7 +2503,7 @@ static void rbc_fatal_trace(void *context, const XrtExecutionFailure *failure) {
     const XrtSourceLocation *site;
     switch (failure->kind) {
     case XRT_FAILURE_TRY_ASSERT:
-        site = xrt_try_assert_location(failure->detail.assertion);
+        site = xrt_locations_get(outcome->locations, failure->detail.assertion.source_id);
         break;
     case XRT_FAILURE_TYPED_PANIC: case XRT_FAILURE_NULL_UNWRAP:
         site = xrt_locations_get(outcome->locations, failure->detail.panic.source_id);
