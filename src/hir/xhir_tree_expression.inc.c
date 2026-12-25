@@ -593,7 +593,11 @@ static XrHirId build_update(HirBuilder *b, const AstNode *syntax) {
         return poison(b, syntax, XR_HIR_NODE_UPDATE, XR_HIR_POISON_BAD_SYNTAX, NULL);
     XrHirId node = open_node(b, XR_HIR_NODE_UPDATE, syntax), place = 0;
     node_at(b, node)->flags |= step ? XR_HIR_FLAG_STEP : XR_HIR_FLAG_COMPOUND;
-    if (!step && compound->object) {
+    if (!step && compound->index) {
+        place = open_hidden(b, XR_HIR_NODE_INDEX, syntax);
+        XrHirId object = build(b, compound->object);
+        place = close_node(b, place, object, build(b, compound->index), 0, 2);
+    } else if (!step && compound->object) {
         place = open_hidden(b, XR_HIR_NODE_FIELD, syntax);
         XrHirId object = build(b, compound->object);
         place = select_member(b, place, object, compound->name, compound->name_span);

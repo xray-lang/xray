@@ -68,6 +68,10 @@ TEST(updates_prepare_their_place_once) {
     ASSERT(shape_is("var a = 1\na--", "(update (reference a) (binary - (held) (int)))"));
     ASSERT(shape_is("fn f() -> i64 { return 1 }\nf().x -= 2",
         "(update (field x (call (reference f))) (binary - (held) (int)))"));
+    ASSERT(shape_is("var a = [1]\na[0] *= 2",
+        "(update (index (reference a) (int)) (binary * (held) (int)))"));
+    ASSERT(shape_is("fn f() -> i64 { return 1 }\nvar m = {1: 2}\nm[f()] += f()",
+        "(update (index (reference m) (call (reference f))) (binary + (held) (call (reference f))))"));
 }
 
 TEST(assignment_names_a_place) {

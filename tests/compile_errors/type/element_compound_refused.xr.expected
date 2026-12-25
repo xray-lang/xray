@@ -1,0 +1,16 @@
+--> 4:1 E0353
+only a `var`, or a field or element of one, can be changed here
+--> 6:32 E0353
+only a `var`, or a field or element of one, can be changed here
+--> 7:32 E0353
+only a MutSlice can be written through an index
+--> 11:13 E0352
+this value has another type than this place needs: `i64` instead of `u8`
+--> 14:1 E0379
+this value may be null
+--> 17:1 E0324
+operator is not defined for string operands
+--> 18:7 E0352
+this value has another type than this place needs: `i64` instead of `string`
+--> 21:1
+only an element of an Array, a Map or a MutSlice can be assigned to

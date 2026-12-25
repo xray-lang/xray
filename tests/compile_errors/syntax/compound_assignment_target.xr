@@ -1,0 +1,6 @@
+// A compound assignment changes a variable, a member or one element. What a
+// call returns and a part of a sequence are no such place.
+fn make() -> i64 { return 1 }
+var numbers = [1, 2, 3]
+make() += 1
+numbers[0:2] += 1

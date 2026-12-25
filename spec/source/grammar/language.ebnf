@@ -479,14 +479,12 @@ BinOp ::= '+' | '-' | '*' | '/' | '%'
        | '??'
 
 Assignment ::= AssignLValue '=' Expression
-            |  CompoundLValue CompoundOp Expression
+            |  AssignLValue CompoundOp Expression
             |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 
 AssignLValue ::= Identifier | MemberAccess | IndexAccess
 
 TupleAssignTarget ::= Identifier | '_'
-
-CompoundLValue ::= Identifier | MemberAccess
 
 CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
                | '&=' | '|=' | '^=' | '<<=' | '>>='

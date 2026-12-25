@@ -208,6 +208,7 @@ static bool walk_children(const AstNode *n, ChildWalk *w) {
             return true;
         case AST_COMPOUND_ASSIGNMENT:
             emit(w, n->as.compound_assignment.object);
+            emit(w, n->as.compound_assignment.index);
             emit(w, n->as.compound_assignment.value);
             return true;
         case AST_DESTRUCTURE_DECL:

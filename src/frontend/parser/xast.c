@@ -495,42 +495,20 @@ AstNode *xr_ast_assignment(XrCompilerSession *session, const char *name, AstNode
 }
 
 // Create compound assignment node
-// name: variable name
+// name: variable or member name, NULL for an element
+// object: what holds the member or the element, NULL for a variable
+// index: selects the element, NULL for a variable or a member
 // op: compound assignment operator type
 // value: right-hand side expression
-AstNode *xr_ast_compound_assignment(XrCompilerSession *session, const char *name, XrTokenType op,
-                                    AstNode *value, int line) {
+AstNode *xr_ast_compound_assignment(XrCompilerSession *session, const char *name, AstNode *object,
+                                    AstNode *index, XrTokenType op, AstNode *value, int line) {
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
     AstNode *node = alloc_node(session, AST_COMPOUND_ASSIGNMENT, line);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    do {
-        node->as.compound_assignment.name = ast_strdup(session, name);
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
-    node->as.compound_assignment.op = op;
-    node->as.compound_assignment.value = value;
-    node->as.compound_assignment.object = NULL;  // Regular variable compound assignment, no object
-    return node;
-}
-
-// Create member compound assignment node
-// object: object expression (e.g. this)
-// name: member name
-// op: compound assignment operator type
-// value: right-hand side expression
-AstNode *xr_ast_member_compound_assignment(XrCompilerSession *session, AstNode *object,
-                                           const char *name, XrTokenType op, AstNode *value,
-                                           int line) {
+    CompoundAssignmentNode *compound = &node->as.compound_assignment;
+    *compound = (CompoundAssignmentNode){.op = op, .value = value, .object = object, .index = index};
+    if (name) compound->name = ast_strdup(session, name);
     if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    AstNode *node = alloc_node(session, AST_COMPOUND_ASSIGNMENT, line);
-    if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    do {
-        node->as.compound_assignment.name = ast_strdup(session, name);
-        if (xr_compile_session_resource_status(session) != XR_COMPILE_RESOURCE_OK) return NULL;
-    } while (0);
-    node->as.compound_assignment.op = op;
-    node->as.compound_assignment.value = value;
-    node->as.compound_assignment.object = object;  // Member compound assignment, has object
     return node;
 }
 
@@ -2229,7 +2207,12 @@ void xr_ast_print(AstNode *node, int indent) {
             break;
 
         case AST_COMPOUND_ASSIGNMENT:
-            printf("%*s  name: %s\n", indent * 2, "", node->as.compound_assignment.name);
+            if (node->as.compound_assignment.name)
+                printf("%*s  name: %s\n", indent * 2, "", node->as.compound_assignment.name);
+            if (node->as.compound_assignment.index) {
+                printf("%*s  index:\n", indent * 2, "");
+                xr_ast_print(node->as.compound_assignment.index, indent + 2);
+            }
             printf("%*s  op: %d\n", indent * 2, "", node->as.compound_assignment.op);
             printf("%*s  value:\n", indent * 2, "");
             xr_ast_print(node->as.compound_assignment.value, indent + 2);

@@ -237,6 +237,7 @@ static void source_walk_update(SourceWalk *walk, const SourceNode *node) {
     if (node->row.flags & XR_HIR_FLAG_STEP) return;
     const SourceCompoundAssignmentForm form = source_compound_assignment_form(walk->ctx, node);
     source_walk_node(walk, form.object);
+    source_walk_node(walk, form.index);
     source_walk_node(walk, form.value);
 }
 static void source_walk_statement(SourceWalk *walk, const SourceNode *node) {

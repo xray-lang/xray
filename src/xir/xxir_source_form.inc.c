@@ -134,9 +134,12 @@ static bool source_is_name_assignment(const SourceContext *ctx, const SourceNode
     const SourceNode *place = source_child(ctx, node, 0);
     return source_is(node, XR_HIR_NODE_ASSIGN) && (!place || source_is_name(place));
 }
-static bool source_is_index_assignment(const SourceContext *ctx, const SourceNode *node) {
+static bool source_writes_element(const SourceContext *ctx, const SourceNode *node) {
     const SourceNode *place = source_child(ctx, node, 0);
-    return source_is(node, XR_HIR_NODE_ASSIGN) && place && source_is(place, XR_HIR_NODE_INDEX);
+    return place && source_is(place, XR_HIR_NODE_INDEX);
+}
+static bool source_is_index_assignment(const SourceContext *ctx, const SourceNode *node) {
+    return source_is(node, XR_HIR_NODE_ASSIGN) && source_writes_element(ctx, node);
 }
 static bool source_is_member_assignment(const SourceContext *ctx, const SourceNode *node) {
     return source_is(node, XR_HIR_NODE_ASSIGN) && !source_is_name_assignment(ctx, node) &&
@@ -452,15 +455,23 @@ static SourceMemberSetForm source_member_set_form(const SourceContext *ctx, cons
     return (SourceMemberSetForm){source_only(ctx, place), source_child(ctx, node, 1), source_written_member(ctx, place),
         source_member_span(ctx, place)};
 }
+/* The element that `a[i] = v` or `a[i] op= v` stores to. */
 static SourceIndexSetForm source_index_set_form(const SourceContext *ctx, const SourceNode *node) {
-    const SourceNode *place = source_child(ctx, node, 0);
-    return (SourceIndexSetForm){source_child(ctx, place, 0), source_child(ctx, place, 1), source_child(ctx, node, 1)};
+    const SourceNode *place = source_child(ctx, node, 0), *stored = source_child(ctx, node, 1);
+    return (SourceIndexSetForm){source_child(ctx, place, 0), source_child(ctx, place, 1),
+        source_is_compound(node) ? source_child(ctx, stored, 1) : (SourceNode *)stored};
 }
 static SourceCompoundAssignmentForm source_compound_assignment_form(const SourceContext *ctx, const SourceNode *node) {
     if (node->row.kind == XR_HIR_NODE_POISON) return (SourceCompoundAssignmentForm){0};
     const SourceNode *place = source_child(ctx, node, 0), *combined = source_child(ctx, node, 1);
     SourceCompoundAssignmentForm form = {.operation = combined->row.data,
-        .value = source_child(ctx, combined, 1), .object = source_only(ctx, place)};
+        .value = source_child(ctx, combined, 1)};
+    if (source_writes_element(ctx, node)) {
+        form.object = source_child(ctx, place, 0);
+        form.index = source_child(ctx, place, 1);
+        return form;
+    }
+    form.object = source_only(ctx, place);
     if (form.object) {
         form.name = source_written_member(ctx, place);
         form.name_span = source_member_span(ctx, place);
