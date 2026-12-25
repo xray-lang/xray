@@ -1436,7 +1436,7 @@ static const char *c_task_worker_prefix(const LirC *c, const XrLirFunctionView *
 }
 
 static const char *c_task_argument_member(XrLirType type) {
-    if (type == XR_LIR_I64 || type == XR_LIR_I1) return "scalar";
+    if (xr_lir_word_scalar(type)) return "scalar";
     return xr_lir_task_handle(type) ? "task" : "managed";
 }
 
@@ -1448,7 +1448,20 @@ static void c_task_read_mixed_argument(LirC *c, uint32_t index) {
         c_format(c, "xrt_managed_home_take(&args[%u].as.managed)", index);
     else if (xr_lir_task_callable_argument(c->request->module, type))
         c_format(c, "*xrt_task_argument_function(&args[%u])", index);
-    else c_format(c, "args[%u].as.%s", index, c_task_argument_member(type));
+    else if (xr_lir_task_word_argument(type)) {
+        char word[32];
+        snprintf(word, sizeof(word), "args[%" PRIu32 "].as.scalar", index);
+        c_from_word(c, type, word);
+    } else c_format(c, "args[%u].as.%s", index, c_task_argument_member(type));
+}
+static void c_task_read_argument(LirC *c, bool mixed, uint32_t index) {
+    char word[24];
+    if (mixed) {
+        c_task_read_mixed_argument(c, index);
+        return;
+    }
+    snprintf(word, sizeof(word), "args[%" PRIu32 "]", index);
+    c_from_word(c, c->view.parameter_types[index], word);
 }
 
 static void c_task_worker_error(LirC *c, bool step, uint32_t variants) {
@@ -1480,11 +1493,11 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     }
     if (c_task_step(c, c->function.id)) {
         c_text(c, "    return "); c_fresh_step_call(c, c->function.id);
-        if (mixed && c_step_struct_arguments(c, c->function.id)) {
+        if (count && c_step_struct_arguments(c, c->function.id)) {
             c_format(c, ", &(XrlStepArgs%u){", c->function.id);
             for (uint32_t p = 0; p < count; ++p) {
                 c_format(c, "%s.p%u=", p ? ", " : "", p);
-                c_task_read_mixed_argument(c, p);
+                c_task_read_argument(c, mixed, p);
             }
             c_text(c, "}");
         } else c_text(c, count ? ", args" : "");
@@ -1534,8 +1547,7 @@ static void c_task_worker(LirC *c, bool may_suspend) {
     for (uint32_t a = 0; a < count; ++a) {
         if (a + 1 == landing) continue;
         if (separated) c_text(c, ", ");
-        if (mixed) c_task_read_mixed_argument(c, a);
-        else c_format(c, "args[%" PRIu32 "]", a);
+        c_task_read_argument(c, mixed, a);
         separated = true;
     }
     if (has_state) {
@@ -1595,9 +1607,8 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint3
         case XR_LIR_ATOMIC_I64: kind = "ATOMIC_I64"; break;
         case XR_LIR_ATOMIC_BOOL: kind = "ATOMIC_BOOL"; break;
         case XR_LIR_I1: kind = "BOOL"; break;
-        case XR_LIR_I64: kind = "I64"; break;
         default:
-            kind = xr_lir_channel_scalar(sent) ? "SENDER_I64" : xr_lir_channel_scalar(received) ? "RECEIVER_I64" :
+            kind = xr_lir_task_word_argument(types[a]) ? "I64" : xr_lir_channel_scalar(sent) ? "SENDER_I64" : xr_lir_channel_scalar(received) ? "RECEIVER_I64" :
                 xr_lir_task_handle(types[a]) ? "TASK" :
                 xr_lir_shared_class(c->request->module, types[a]) ? "SHARED_CLASS" :
                 xr_lir_net_argument_storage(c->request->module, types[a]) == XR_NATIVE_DECLARATION_NET_LISTENER_STORAGE ? "NET_LISTENER" :
@@ -1606,7 +1617,8 @@ static void c_task_mixed_arguments(LirC *c, const XrLirInstructionView *v, uint3
         }
         c_format(c, "{.kind=XRT_TASK_ARGUMENT_%s, %s.as.%s=", kind, c_argument_consumed(c, v, first + a) ? ".moved=true, " : "",
             c_task_argument_member(types[a]));
-        c_passed_argument(c, v, types[a], first + a);
+        if (xr_lir_task_word_argument(types[a])) c_word(c, types[a], v->operands[first + a]);
+        else c_passed_argument(c, v, types[a], first + a);
         c_text(c, "}");
     }
     c_text(c, "}");
@@ -1630,7 +1642,7 @@ static void c_task_arguments(LirC *c, const XrLirInstructionView *v) {
     c_text(c, "(const int64_t[]){");
     for (uint32_t a = 0; a < v->operand_count; ++a) {
         if (a) c_text(c, ", ");
-        c_value(c, v->operands[a]);
+        c_word(c, c_value_type(c, v->operands[a]), v->operands[a]);
     }
     c_text(c, "}");
 }
