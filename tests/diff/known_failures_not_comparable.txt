@@ -110,7 +110,7 @@ tests/diff/cases/semantics/ffi/rawptr_static_null.xr  # error: E0383: cannot sto
 tests/diff/cases/semantics/functions/bare_lambda_expression_positions.xr  # error: E0352: a value of this type has no default: give the first value
 tests/diff/cases/semantics/functions/higher_order_closures.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/functions/lambda_forms.xr  # error: generic anonymous function syntax is not yet supported by the compiler
-tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # ARRAY_NEW is not supported by LIR lowering yet
+tests/diff/cases/semantics/functions/lambda_inference_sources.xr  # nested or reference callable parameter transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/heap_value_yield.xr  # CALL is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/iterator_error_beats_exhaustion.xr  # CALL is not supported by LIR lowering yet
 tests/diff/cases/semantics/generator/nested_generator.xr  # generator body that registers cleanup is not supported by LIR lowering yet
