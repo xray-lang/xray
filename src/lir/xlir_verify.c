@@ -16,6 +16,7 @@
 #include "xlir_verify.h"
 #include "xlir_pod.h"
 #include "xlir_ownership.h"
+#include "xlir_part.h"
 #include "xlir_cell.h"
 #include "../types/xty_task_result.h"
 #include "../base/xchecks.h"
@@ -519,6 +520,8 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
             return xr_lir_aggregate_fields(m, a, &fields, &count) == XR_LIR_OK &&
                 v->bits < count && fields[v->bits].type == v->type;
         }
+        case XR_LIR_PART:
+            return xr_lir_part_type(m, v->type) && xr_lir_internal_part(m, f, v) == v->type;
         case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE: {
             const XrLirRecordField *fields;
             uint32_t count;
@@ -1083,7 +1086,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STATE_INITIALIZE && v->op != XR_LIR_STATE_REFERENCE &&
         v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_SCOPE_BEGIN &&
         v->op != XR_LIR_FUNCTION_REF &&
-        v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD &&
+        v->op != XR_LIR_RECORD_FIELD && v->op != XR_LIR_CLASS_FIELD && v->op != XR_LIR_PART &&
         v->op != XR_LIR_CLASS_TAKE && v->op != XR_LIR_CLASS_WRITE &&
         v->op != XR_LIR_CLASS_IS && v->op != XR_LIR_RUNE_IS && v->op != XR_LIR_OWNER_EMPTY &&
         v->op != XR_LIR_CELL_TAKE &&
@@ -2164,9 +2167,10 @@ static XrLirStatus lir_consumed_formals(const XrLirFunctionData *f, uint32_t fun
 /* owned[] marks a block owner; a sum whose String field a SUM_TAKE moved out
  * stays owned for its release but may not be read, moved or borrowed again. */
 enum { LIR_OWNED = 1, LIR_OWNED_TAKEN = 2 };
-static bool lir_borrow_live(const XrLirFunctionData *f, const uint8_t *owned, uint32_t root) {
+static bool lir_borrow_live(const XrLirModule *m, const XrLirFunctionData *f, const uint8_t *owned, uint32_t root) {
     const XrLirValueData *source = &f->values[root - 1];
-    return owned[root - 1] || (source->parameter && !source->block);
+    return owned[root - 1] || (source->parameter && !source->block) || !xr_lir_block_owner_type(m, source->type) ||
+        xr_lir_internal_unowned_value(f, root);
 }
 /* A Map reference names the payload of its Cell, so it serves only while this
  * block owns the Cell or a caller lends it. */
@@ -2175,7 +2179,7 @@ static bool lir_map_reference_live(const XrLirModule *m, const XrLirFunctionData
     const XrLirInstructionView *borrow = xr_lir_internal_value_definition(f, id);
     return !borrow || borrow->op != XR_LIR_MAP_BORROW ||
         !xr_lir_cell_value_type(m, f->values[borrow->operands[0] - 1].type, NULL) ||
-        lir_borrow_live(f, owned, borrow->operands[0]);
+        lir_borrow_live(m, f, owned, borrow->operands[0]);
 }
 static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFunctionData *f, uint32_t function,
     const LirGraph *g, uint8_t *owned, uint32_t *borrowed, XrLirDiagnostic *d) {
@@ -2225,7 +2229,7 @@ static XrLirStatus lir_managed_owners_in(const XrLirModule *m, const XrLirFuncti
                 if (!lir_map_reference_live(m, f, owned, id))
                     return xr_lir_internal_error(d, "Map reference outlives its Cell", function, b + 1, i + 1, &v->source);
                 if (borrowed[id - 1]) {
-                    if (!lir_borrow_live(f, owned, borrowed[id - 1]))
+                    if (!lir_borrow_live(m, f, owned, borrowed[id - 1]))
                         return xr_lir_internal_error(d, "borrowed sum field outlives its sum", function, b + 1, i + 1, &v->source);
                     if (owned[borrowed[id - 1] - 1] == LIR_OWNED_TAKEN)
                         return xr_lir_internal_error(d, "borrowed sum field is read after a field take", function, b + 1, i + 1, &v->source);
@@ -2651,6 +2655,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
         if (status==XR_LIR_OK) status=lir_frame_cell_constructors(f,index+1,&graph,d);
         if (status == XR_LIR_OK)
             status = lir_managed_owners(m, f, index + 1, &graph, seen, d);
+        if (status == XR_LIR_OK) status = xr_lir_internal_parts_verify(m, f, index + 1, d);
         if (status == XR_LIR_OK) status = lir_fail_shape(f, index + 1, d);
         if (status == XR_LIR_OK) status = lir_unwind_depths(f, index + 1, &graph, d);
         if (status == XR_LIR_OK) status = lir_held_chains(m, f, index + 1, d);

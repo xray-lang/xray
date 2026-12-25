@@ -248,6 +248,15 @@ XR_FUNC XrLirStatus xr_lir_internal_task_result_type(XrLirModule *, XrLirType er
 XR_FUNC bool xr_lir_internal_task_result(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_task_result_error(const XrLirModule *, XrLirType);
 XR_FUNC XrLirType xr_lir_internal_task_error_projection(const XrLirModule *, const XrLirFunctionData *, uint32_t);
+XR_FUNC bool xr_lir_internal_operand_retires(const XrLirModule *, const XrLirFunctionData *,
+    const XrLirInstructionView *, uint32_t operand);
+/* The type of what a PART with these operands stands for, or invalid. */
+XR_FUNC XrLirType xr_lir_internal_part(const XrLirModule *, const XrLirFunctionData *, const XrLirInstructionView *);
+/* Whether V reads a value that stays in the one it takes as operand zero. */
+XR_FUNC bool xr_lir_internal_lends(const XrLirModule *, const XrLirInstructionView *);
+/* Every part is taken apart in its block before its value can change. */
+XR_FUNC XrLirStatus xr_lir_internal_parts_verify(const XrLirModule *, const XrLirFunctionData *, uint32_t function,
+    XrLirDiagnostic *);
 XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
 XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *business_arm);
 /* Whether a TASK_TIMEOUT hands over an I64 value. Its typed form instead takes

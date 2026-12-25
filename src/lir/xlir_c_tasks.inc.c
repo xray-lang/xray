@@ -1324,10 +1324,10 @@ static void c_task_frame(LirC *c) {
         bool entry_value = c_task_value_parameter(c, id);
         bool scalar = (type >= XR_LIR_I1 && type <= XR_LIR_F64) || type == XR_LIR_RUNE ||
             xr_lir_internal_enum_tag_count(c->request->module,type) != 0;
-        /* A field borrowed from a sum is read in this step from the home of
-         * the sum, which the step keeps. */
-        bool sum_field = !c->task_live[id].spilled && c->homes && c->homes->values[id].borrow_source;
-        if (!c_task_callable_parameter(c,id) && !local_value_cell && !local_cell && !local_home && !local_row && !optional_i64 && !plain_row && !sum_field &&
+        /* A field borrowed from a sum, and a part of any value, is read in
+         * this step from the home of the whole, which the step keeps. */
+        bool lent = !c->task_live[id].spilled && c->homes && c->homes->values[id].borrow_source;
+        if (!c_task_callable_parameter(c,id) && !local_value_cell && !local_cell && !local_home && !local_row && !optional_i64 && !plain_row && !lent &&
             !c_step_i64_pair(c->request->module,type) &&
             !c_direct_step_tuple(c->request->module, type) && !channel_result && !channel_record && !local_only && !static_callable &&
             !error_value && !state && !managed_leaf && !active_ref && !entry_value && type != XR_LIR_TASK_GROUP &&

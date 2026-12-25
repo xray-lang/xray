@@ -627,6 +627,14 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
             (access.operation == XR_RBC_VALUE_FIXED_GET ?
                 rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}}) :
                 rbc_value_flow_bits(state,code,access.window));
+    case XR_RBC_VALUE_PART_FIELD: case XR_RBC_VALUE_PART_ITEM: case XR_RBC_VALUE_PART_WHOLE: {
+        const XrLirValueHome *whole=rbc_value_home(code,access.source);
+        const bool stored=(!whole || !whole->type) && !rbc_value_binding(code,access.source);
+        return (stored ? rbc_value_flow_reference(state,code,access.source,
+                rbc_value_kind(state->module,code,access.result),false) : rbc_value_flow_host(state,code,access.source)) &&
+            (!access.other || rbc_value_flow_bits(state,code,access.other)) &&
+            rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
+    }
     case XR_RBC_VALUE_NULLABLE_UNWRAP:
         return rbc_value_flow_read(state,code,access.source,&incoming) && rbc_value_flow_taken(state,code,access.result);
     case XR_RBC_VALUE_PROTECTED_I64_CALL:

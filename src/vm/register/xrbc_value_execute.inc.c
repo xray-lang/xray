@@ -2081,6 +2081,7 @@ static XrtManagedStatus rbc_value_native_call(const XrRbcModule *module, XrRbcSt
 #include "xrbc_value_lent_execute.inc.c"
 #include "xrbc_value_inline_execute.inc.c"
 #include "xrbc_value_array_execute.inc.c"
+#include "xrbc_value_part_execute.inc.c"
 #include "xrbc_value_cell_execute.inc.c"
 #include "xrbc_value_slice_execute.inc.c"
 static uint32_t rbc_value_source(const XrRbcModule *module, const XrRbcStack *stack, size_t pc) {

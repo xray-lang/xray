@@ -100,7 +100,7 @@ typedef enum XrRbcPlaceKind {
     XR_RBC_PLACE_SCALAR,  /* a movable register or spill, named by its location */
     XR_RBC_PLACE_FRAME,   /* at is the offset in the activation's payload */
     XR_RBC_PLACE_FORMAL,  /* at is the zero-based ordinal of the formal */
-    XR_RBC_PLACE_FIELD,   /* a register holds the address of a field in its sum */
+    XR_RBC_PLACE_FIELD,   /* a register holds the address of a field in its sum, or of a part */
     XR_RBC_PLACE_BANK,    /* a movable aggregate, named by its location */
     XR_RBC_PLACE_LITERAL, /* at is the zero-based module literal of a borrowed String */
     XR_RBC_PLACE_CELL,    /* a local binding: slot is its Frame owner slot */

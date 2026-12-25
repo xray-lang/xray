@@ -19,6 +19,7 @@
 #include "xlir_owner_elide.h"
 #include "xlir_array_hold.h"
 #include "xlir_value_number.h"
+#include "xlir_part.h"
 #include "xlir_inline.h"
 #include "xlir_array.h"
 #include "xlir_cell.h"
@@ -6186,19 +6187,24 @@ static bool lower_inline(Lower *c, XrLirFunction *entry) {
 }
 
 /* Repeated pure integer work and held reads inside a block share one result,
- * so both backends execute every equivalent spelling of an expression once. */
+ * so both backends execute every equivalent spelling of an expression once.
+ * What a block then only takes apart is read where it lies. */
 static bool lower_number(Lower *c, XrLirFunction *entry) {
-    XrLirModule *numbered = NULL;
+    XrLirModule *numbered = NULL, *result = NULL;
     XrLirStatus status = xr_lir_value_number(c->module, &numbered);
+    if (status == XR_LIR_OK) status = xr_lir_part_reads(numbered, &result);
+    if (result) xr_lir_module_destroy(numbered);
+    else result = numbered;
     if (status != XR_LIR_OK) {
+        xr_lir_module_destroy(result);
         c->instruction = UINT32_MAX;
         lower_error(c, status, "value numbering failed");
         return false;
     }
     XR_DCHECK(entry->module == c->module, "the entry belongs to the numbered module");
     xr_lir_module_destroy(c->module);
-    c->module = numbered;
-    entry->module = numbered;
+    c->module = result;
+    entry->module = result;
     return true;
 }
 
