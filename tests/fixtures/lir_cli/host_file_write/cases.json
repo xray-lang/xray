@@ -12,12 +12,12 @@
     "stderr_utf8": "[Uncaught Panic] E0445: path retired\n    at {raw_source}:13:5\n"
   },
   "file_read_bytes": {
-    "stdout_utf8": "0\n2\n0\n13\n3\n10\n128\n255\n0\ncannot read read-界.bin: file is closed\n",
+    "stdout_utf8": "0\n2\n0\n13\n3\n10\n128\n255\n0\n",
     "seed_hex": {"read-界.bin": "000d0a80ff"},
     "final_hex": {"read-界.bin": "000d0a80ff"}
   },
   "file_read_rejected": {
-    "stdout_utf8": "no such file: missing.bin\ncannot read read.bin: invalid argument\ncannot read read.bin: invalid argument\ncannot write read.bin: file is not open for writing\n0\ncannot read read.bin: file is closed\ncannot read writer.bin: file is not open for reading\n0\n",
+    "stdout_utf8": "no such file: missing.bin\ncannot read read.bin: invalid argument\ncannot read read.bin: invalid argument\ncannot write read.bin: file is not open for writing\n0\ncannot read writer.bin: file is not open for reading\n0\n",
     "seed_hex": {"read.bin": "000d0a80ff", "writer.bin": "aa"},
     "final_hex": {"read.bin": "000d0a80ff", "writer.bin": "aa7a"},
     "absent": ["missing.bin"]
@@ -40,7 +40,7 @@
     "final_hex": {"bytes.bin": "73656564000a0d1a80", "cursor.bin": "414242"}
   },
   "file_write_bytes_limits": {
-    "stdout_utf8": "accepted\ncannot write unchanged.bin: file is closed\ncannot write unchanged.bin: file is closed\n",
+    "stdout_utf8": "accepted\ncannot write unchanged.bin: file is not open for writing\naccepted\n",
     "seed_hex": {"unchanged.bin": "6b656570"},
     "final_hex": {"unchanged.bin": "6b656570"}
   },
@@ -50,7 +50,7 @@
     "final_hex": {"string.bin": "73656564e4b8ad00420d0a"}
   },
   "file_write_string_limits": {
-    "stdout_utf8": "accepted\ncannot write unchanged.bin: file is closed\ncannot write unchanged.bin: file is closed\n",
+    "stdout_utf8": "accepted\ncannot write unchanged.bin: file is not open for writing\naccepted\n",
     "seed_hex": {"unchanged.bin": "6b656570"},
     "final_hex": {"unchanged.bin": "6b656570"}
   },

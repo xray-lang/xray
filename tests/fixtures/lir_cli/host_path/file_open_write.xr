@@ -3,10 +3,9 @@ import path
 
 fn openAndClose() throws(IoError) {
     const opened = File.open(path.Path("preserved"), OpenMode.Append)
-    const alias = opened
-    alias.close()
-    opened.close()
-    File.open(path.Path("truncated"), OpenMode.Truncate).close()
+    const other = move opened
+    File.close(move other)
+    File.close(File.open(path.Path("truncated"), OpenMode.Truncate))
     print("closed")
 }
 

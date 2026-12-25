@@ -318,7 +318,7 @@ def check_l2_thinning(root: Path) -> list[str]:
             )
 
     required_source_markers = {
-        "io": ("class File", "class BufReader", "class BufWriter", "struct FileStat"),
+        "io": ("move struct File", "class BufReader", "class BufWriter", "struct FileStat"),
         "os": ("class Process", "class Output", "class Pipe", "enum ProcessError"),
         "net": ("class DialOptions", "class Endpoint", "class IpAddress", "fn lastError"),
     }
@@ -374,7 +374,7 @@ def check_semantic_owners(root: Path) -> list[str]:
             if source.suffix != ".xr":
                 errors.append(f"module {name}: xray_semantic owner must be an .xr source")
             elif not re.search(
-                r"(?m)^export\s+(?:(?:final|packed)\s+)?"
+                r"(?m)^export\s+(?:(?:final|move|packed)\s+)*"
                 r"(?:fn|class|struct|union|interface|enum|type|const|shared)\b",
                 source.read_text(encoding="utf-8"),
             ):

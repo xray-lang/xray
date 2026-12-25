@@ -5,20 +5,27 @@ fn attempt(name: string, action: fn() throws(io.IoError)) {
     catch (e: io.IoError) { print("${name}: ${io.describe(e)}") }
 }
 
-const input = io.File.stdin()
-const output = io.File.stdout()
-const alias = output
-attempt("write to stdin", () => input.writeString("wrong"))
-attempt("read from stdout", () => { output.read(1) })
-attempt("close stdin", () => input.close())
-attempt("read after close", () => { input.read(1) })
-attempt("close alias", () => alias.close())
-attempt("write after close", () => output.writeString("closed"))
-attempt("close again", () => output.close())
-// Closing a File only ends that object; the process stream stays open.
-const bytes = try! io.readStdinBytes()
-const fresh = io.File.stdout()
-try! fresh.write(bytes[1:])
-try! fresh.close()
-try! io.writeStdout("again\n")
-try! io.writeStderr("error\n")
+fn refused() throws(io.IoError) {
+    const input = io.File.stdin()
+    const output = io.File.stdout()
+    attempt("write to stdin", () => input.writeString("wrong"))
+    attempt("read from stdout", () => { output.read(1) })
+    io.File.close(move input)
+    io.File.close(move output)
+    const writer = io.BufWriter(io.File.stdout(), 0)
+    attempt("close the writer", () => writer.close())
+    attempt("write after close", () => writer.writeString("closed"))
+}
+
+// Closing a File only ends that file; the process stream stays open.
+fn reopened() throws(io.IoError) {
+    const bytes = io.readStdinBytes()
+    const fresh = io.File.stdout()
+    fresh.write(bytes[1:])
+    io.File.close(move fresh)
+    io.writeStdout("again\n")
+    io.writeStderr("error\n")
+}
+
+try! refused()
+try! reopened()

@@ -8,9 +8,10 @@ fn attempt(output: File, text: string) {
 fn run() throws(IoError) {
     const output = File.open(path.Path("unchanged.bin"), OpenMode.Append)
     attempt(output, "")
-    output.close()
-    attempt(output, "中\0B")
-    attempt(output, "")
+    File.close(move output)
+    const reader = File.open(path.Path("unchanged.bin"))
+    attempt(reader, "中\0B")
+    attempt(reader, "")
 }
 
 try! run()

@@ -13,14 +13,13 @@ fn run() throws(IoError) {
     try { reader.writeString("bad") } catch (e: IoError) { print(describe(e)) }
     // None of the refusals moved the position.
     print(reader.read(1)[0] as i64)
-    reader.close()
-    attempt(reader, 1)
+    File.close(move reader)
 
     const writer = File.open(path.Path("writer.bin"), OpenMode.Append)
     attempt(writer, 1)
     attempt(writer, 0)
     writer.writeString("z")
-    writer.close()
+    File.close(move writer)
 }
 
 try! run()

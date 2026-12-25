@@ -3,7 +3,7 @@ import path
 
 fn waitReader(name: string) -> i64 {
     const file = try! File.open(path.Path(name))
-    try! file.close()
+    try! File.close(move file)
     return 1
 }
 
@@ -12,9 +12,9 @@ fn pending() -> i64 { return 1 }
 
 fn releaseReaders() {
     const first = try! File.open(path.Path("first.fifo"), OpenMode.Truncate)
-    try! first.close()
+    try! File.close(move first)
     const second = try! File.open(path.Path("second.fifo"), OpenMode.Truncate)
-    try! second.close()
+    try! File.close(move second)
 }
 
 fn run() {

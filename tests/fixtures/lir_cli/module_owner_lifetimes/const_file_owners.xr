@@ -2,16 +2,17 @@ import { File } from io
 import io
 import path
 
-// A class field and an array element keep their files for the whole program.
+// A class field and an element of an array of such objects keep their files for
+// the whole program.
 class Holder {
     file: File
-    init(file: File) { this.file = file }
+    init(file: move File) { this.file = move file }
 }
 
 const target = path.Path("module-const-file-owners.txt")
 try! io.writeFile(target, "kept")
 const holder = Holder(try! File.open(target))
-const files: Array<File> = [try! File.open(target)]
+const holders = [Holder(try! File.open(target))]
 
 print(len(try! holder.file.read(16)))
-print(len(try! files[0].read(16)))
+print(len(try! holders[0].file.read(16)))

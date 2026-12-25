@@ -16,7 +16,7 @@
     "source_error": ":4:5: error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)"
   },
   "receiver_class_move": {
-    "source_error": ":4:5: error: class methods cannot declare a move receiver (remove 'move' to use the object by reference)"
+    "source_error": ":4:5: error: a method cannot take over the value it is called on; declare a function or a static method with a `move` parameter, and call it as `Builder.finish(move builder)`"
   },
   "receiver_class_ordinary": {
     "exit": 0,
