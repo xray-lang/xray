@@ -33,7 +33,7 @@ static XrXirStatus class_method_entry(const XirClassMethodRead *input,uint32_t e
     if(!identity->nominal_owner || identity->nominal_owner>table->count ||
         identity->method_kind!=XR_XIR_READ_METHOD || identity->member_access!=XR_XIR_MEMBER_PUBLIC ||
         identity->native_callable || identity->test_role ||
-        (identity->promises&(XR_XIR_FUNCTION_GENERATOR|XR_XIR_FUNCTION_REST)) ||
+        (identity->promises&XR_XIR_FUNCTION_GENERATOR) ||
         !out->parameter_count || !out->parameters ||
         (out->consume_parameter_count && (!out->consume_parameters || !out->consume_parameters[0])))return XR_XIR_BAD_TYPE;
     const XrXirTypeNode *receiver=xr_xir_type_node(types,out->parameters[0]);uint32_t d=identity->nominal_owner-1;
@@ -52,7 +52,8 @@ static XrXirStatus class_method_override(const XirClassMethodRead *input,uint32_
     if(status==XR_XIR_OK)status=class_method_entry(input,base,&b);
     if(status!=XR_XIR_OK)return status;
     const XirMetadataDomain *domain=input->domain;
-    if(!class_method_name(&a,&b) || a.parameter_count!=b.parameter_count || a.result!=b.result ||
+    const XrXirFunctionIdentity *functions=domain->declarations->functions;
+    if(((functions[derived].promises^functions[base].promises)&XR_XIR_FUNCTION_REST) || !class_method_name(&a,&b) || a.parameter_count!=b.parameter_count || a.result!=b.result ||
         a.consume_parameter_count!=b.consume_parameter_count || a.escaping_parameter_count!=b.escaping_parameter_count ||
         !xr_xir_class_is_subtype(domain->types,a.parameters[0],b.parameters[0]) ||
         !xr_xir_error_bound_accepts(domain->types,a.error_type,b.error_type))return XR_XIR_BAD_TYPE;
@@ -194,7 +195,8 @@ XR_FUNC XrXirStatus xir_compile_class_method_binding(const XrXirModule *module,c
     if(!xr_xir_class_is_subtype(module->types,receiver,anchor.parameters[0]) ||
         !signature ||
         signature->parameter_count!=anchor.parameter_count-1 || signature->result!=anchor.result ||
-        signature->element!=anchor.error_type || (signature->flags&XR_XIR_CALLABLE_REST))return XR_XIR_BAD_TYPE;
+        signature->element!=anchor.error_type || !(signature->flags&XR_XIR_CALLABLE_REST)!=
+            !(module->declarations->functions[slot].promises&XR_XIR_FUNCTION_REST))return XR_XIR_BAD_TYPE;
     if (signature->flags & XR_XIR_CALLABLE_NO_SUSPEND) {
         bool promised = false;
         status = xir_compile_class_method_declared_no_suspend(module, index, slot, &promised, control);
