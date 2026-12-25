@@ -3,25 +3,33 @@ import time
 
 enum Broken { Now }
 
-fn failing(tell: Sender<i64>) throws(Broken) {
-    defer { _ = tell.trySend(1) }
+fn failing(ready: Receiver<i64>) throws(Broken) {
+    _ = ready.recv()
     throw Broken.Now
+}
+// Its cleanup tells that the scope has the error.
+fn sibling(started: Sender<i64>, stopping: Sender<i64>) {
+    defer { _ = stopping.trySend(2) }
+    _ = started.trySend(1)
+    time.sleep(5000)
 }
 fn endless() { time.sleep(5000) }
 
-fn owner(other: Task<(), Never>, tell: Sender<i64>) throws(Broken) {
+fn owner(other: Task<(), Never>, started: Sender<i64>, ready: Receiver<i64>,
+         stopping: Sender<i64>) throws(Broken) {
     scope {
-        go failing(tell)
+        go sibling(started, stopping)
+        go failing(ready)
         await other
     }
 }
 
 fn example() {
-    const (tell, told) = Channel<i64>(1)
+    const (started, ready) = Channel<i64>(1)
+    const (stopping, stopped) = Channel<i64>(1)
     var other = go endless()
-    var job = go owner(other, tell)
-    _ = told.recv()
-    time.sleep(10)
+    var job = go owner(other, started, ready, stopping)
+    _ = stopped.recv()
     other.cancel()
     match (job.awaitResult()) {
         TaskResult.Error { error: _ } => { print("failed") },

@@ -2,8 +2,9 @@
 import time
 
 fn endless() { time.sleep(5000) }
-fn member() {
+fn member(ready: Sender<i64>) {
     defer { print("member cleaned") }
+    _ = ready.trySend(1)
     time.sleep(5000)
 }
 
@@ -12,9 +13,7 @@ fn owner(other: Task<(), Never>, ready: Sender<i64>) {
     defer {
         defer { print("inner cleanup") }
         scope {
-            go member()
-            time.sleep(5)
-            _ = ready.trySend(1)
+            go member(ready)
             await other
         }
         print("not reached")
@@ -27,7 +26,6 @@ fn example() {
     var other = go endless()
     var job = go owner(other, ready)
     _ = started.recv()
-    time.sleep(5)
     other.cancel()
     match (job.awaitResult()) {
         TaskResult.Cancelled => { print("cancelled") },

@@ -4,24 +4,20 @@ import time
 
 enum Broken { Now }
 
-// A member that a cancellation finds at work ends with an error of its own.
+// Its cleanup waits until the scope is cancelled, and then the member ends
+// with an error of its own.
 fn stubborn(started: Sender<i64>, stop: Receiver<i64>) throws(Broken) {
     _ = started.trySend(1)
-    var seen = false
-    while (!seen) { seen = stopRequested(stop) }
+    { defer { _ = stop.recv() } }
     print("member fails")
     throw Broken.Now
-}
-
-fn stopRequested(stop: Receiver<i64>) -> bool {
-    return match (stop.tryRecv()) { Recv.Value { value: _ } => true, _ => false }
 }
 
 fn owner(started: Sender<i64>, stop: Receiver<i64>, tell: Sender<i64>) {
     try {
         scope {
             go stubborn(started, stop)
-            go cleaning(tell)
+            go cleaning(started, tell)
         }
         print("not reached")
     } catch (e) {
@@ -30,17 +26,18 @@ fn owner(started: Sender<i64>, stop: Receiver<i64>, tell: Sender<i64>) {
     print("not reached either")
 }
 
-fn cleaning(tell: Sender<i64>) {
+fn cleaning(started: Sender<i64>, tell: Sender<i64>) {
     defer { _ = tell.trySend(3) }
+    _ = started.trySend(2)
     time.sleep(5000)
 }
 
 fn example() {
-    const (ready, started) = Channel<i64>(1)
+    const (ready, started) = Channel<i64>(2)
     const (tell, stop) = Channel<i64>(1)
     var job = go owner(ready, stop, tell)
     _ = started.recv()
-    time.sleep(10)
+    _ = started.recv()
     job.cancel()
     match (job.awaitResult()) {
         TaskResult.Cancelled => { print("cancelled") },

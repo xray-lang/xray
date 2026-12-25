@@ -15,13 +15,14 @@ fn owner(started: Sender<i64>) {
         both()
         print("cleaned")
     }
+    _ = started.send(0)
     time.sleep(5000)
 }
 
 fn example() {
     const (ready, started) = Channel<i64>(1)
     var job = go owner(ready)
-    time.sleep(5)
+    _ = started.recv()
     job.cancel()
     _ = started.recv()
     time.sleep(5)
