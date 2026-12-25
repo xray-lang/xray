@@ -301,8 +301,10 @@ static bool lir_sum_shape(const XrLirModule *m, XrLirTypeView shape,
                 !xr_lir_block_owner_type(m, field.type))) return false;
         }
         /* The extent of a tuple or a function value belongs to the receiving plan,
-         * so a sum with one leaves its own there too and keeps only its ownership. */
-        if (!child.size && (xr_lir_inline_aggregate_type(m, field.type) || xr_lir_function_owner_type(m, field.type))) {
+         * so a sum with one, or with such a sum, leaves its own there too and
+         * keeps only its ownership. */
+        if (!child.size && (xr_lir_inline_aggregate_type(m, field.type) || xr_lir_function_owner_type(m, field.type) ||
+                (field.type >= XR_LIR_TYPE_COUNT && m->types[field.type - XR_LIR_TYPE_COUNT].shape.kind == XR_LIR_TYPE_SUM))) {
             deferred = true;
             managed |= child.managed;
             continue;
