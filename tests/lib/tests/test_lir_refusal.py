@@ -75,6 +75,12 @@ class RefusalOwners(unittest.TestCase):
         registry = {"kind": "ctestInfo", "version": {"major": 1, "minor": 0}, "tests": list(tests)}
         return audit.refusal_owners(registry, self.root)
 
+    def test_every_listed_program_is_in_the_checkout(self):
+        # A row that outlives its program asks for a report that no test can give.
+        root = Path(__file__).resolve().parents[3]
+        self.assertEqual([key for key, row in refusal.additional_refusals().items()
+                          if not row["entry"].startswith("{work}/") and not (root / row["entry"]).is_file()], [])
+
     def test_archived_case_filters_partition_local_fixture_inventory(self):
         first = self.invoke("first", "observe", "timeout_error_first")
         second = self.invoke("second", "timeout_unit_active_defer", "native_only")
