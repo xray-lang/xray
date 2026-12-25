@@ -7574,7 +7574,7 @@ print(len(empty))           // 0
 | `net` | TCP / UDP / TLS socket + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS 客户端 + 服务端 + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL 解析与构造 | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL 解析、查询参数与百分号编码 | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS 查询通过 `net.lookup(host)` 完成；没有独立的 `dns` 模块。
 
@@ -7718,6 +7718,27 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 `"std/path/posix"` 和 `"std/path/windows"` 提供 `PosixPath` 和 `WindowsPath`，规则固定，与宿主无关，方法与 `Path` 相同，另有固定的 `sep`、`delimiter` 常量。它们不能隐式传给 IO。它们没有当前目录，所以是 `resolve(base)`：`base` 必须是绝对路径，结果可空；Windows 上需要另一个盘的当前目录时为 null。普通 Windows 路径识别两种分隔符；verbatim 前缀只认反斜杠，device 前缀两种都认；这两类前缀的 `normalize` 保持原文。残缺的 UNC、share 或保留前缀不是绝对路径。
 
 `"std/path/logical"` 的 `LogicalPath` 是与平台无关的相对组件序列，只能由 `LogicalPath.from(raw)` 得到。空串合法；根、空组件、`.`、`..`、反斜杠和 NUL 得到 null；冒号可以出现。`join(...parts)` 以空值为单位元。`toNative(root)` 把它接到宿主绝对路径 `root` 下，逐个检查宿主能否表示这些组件，不能时为 null，不改字符。Windows 拒绝 drive 和 ADS 注入、禁用字符、结尾的点或空格，以及保留设备名。它不检查文件是否存在，不证明符号链接、junction 或重命名之后仍在 `root` 内，不是沙箱。
+
+### 15.15 URL
+
+`Url` 是一个 URL 或相对引用的不可变值，按 RFC 3986 拆开，实现 `Sendable`、`Hashable` 和 `Stringable`，只能由 `Url.parse(text)` 得到。各部分在解析时已经存好，是 `const` 字段：
+
+| 字段 | 内容 |
+|---|---|
+| `scheme` | 小写，不含冒号；相对引用没有，为空串 |
+| `username`、`password` | 原文，没写时为 null。`http://@h/` 的 `username` 是空串 |
+| `host` | 小写，IP 字面量保留方括号；没有主机部分时为空串 |
+| `port` | `i64?`，没写或只写了冒号时为 null |
+| `path` | 原文；有主机部分时至少是 `/` |
+| `query`、`fragment` | 原文，不含 `?` 和 `#`；没有时为 null，与空串不同 |
+
+`//` 之后才是主机部分，所以 `mailto:x@y`、`urn:a:b` 和相对引用的 `path` 就是 scheme 之后的全部文本。`toString()` 的文本读回后得到相等的 `Url`；`equals` 等同于比较这份文本，`hash` 与它一致。端口写成十进制数，空的用户名、查询和片段都保留。
+
+`withPath`、`withQuery`、`withFragment` 给出换了一个部分的新值，后两个传 null 表示去掉。会结束这个部分的字符和控制字符写成百分号转义，其余照原样，所以换上的文本不会漏进别的部分。`resolve(relative)` 按 RFC 3986 §5.2 把引用接到这个 URL 上，并去掉点段。`origin()` 是 scheme、主机和端口，没有主机部分时为空串。
+
+`params()` 按表单编码读出 `query`，每次给出一份新的 `QueryParams`。`QueryParams` 保持顺序，允许重名和空名：`get`、`getAll`、`hasKey`、`set`、`add`、`delete`、`entries`、`len`，`toString()` 写回表单编码。`QueryParams.parse(text)` 读单独的查询文本，开头的一个 `?` 会跳过。
+
+`Url.parse`、`resolve`、`params`、`QueryParams.parse`、`decode` 和 `decodeForm` 遇到错误抛 `UrlError`，带 UTF-8 字节偏移，从各自读的那段文本开头算起。`decodeLossy`、`decodeFormLossy` 不报错：不合法的转义保持原文，不是 UTF-8 的字节变成 U+FFFD。`encodeForm`、`decodeForm` 用 `+` 表示空格，`encode`、`decode` 不用。
 
 ---
 

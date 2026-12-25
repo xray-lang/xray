@@ -1,10 +1,22 @@
-// Percent-decoded octets that are not UTF-8 decode to U+FFFD on both
-// backends instead of ending the program.
+// Percent-decoded octets that are not UTF-8 are an error for decode and
+// U+FFFD for decodeLossy, on both backends, and never end the program.
 import url
+import { UrlError } from url
 
-print(url.decode("ok%41"))
-print(url.decode("%FF"))
-print(url.decode("a%E4%B8b"))
-print(url.decodeForm("x+%FF+y"))
-print(url.decode("%E4%B8%AD%2B+"))
-print(url.decodeForm("%E4%B8%AD%2B+"))
+print(url.decodeLossy("ok%41"))
+print(url.decodeLossy("%FF"))
+print(url.decodeLossy("a%E4%B8b"))
+print(url.decodeFormLossy("x+%FF+y"))
+print(url.decodeLossy("%E4%B8%AD%2B+"))
+print(url.decodeFormLossy("%E4%B8%AD%2B+"))
+
+for (text in ["ok%41", "%FF", "a%E4%B8b", "%E4%B8%AD%2B+"]) {
+    try {
+        print(url.decode(text), url.decodeForm(text))
+    } catch (e: UrlError) {
+        print(match (e) {
+            UrlError.InvalidUtf8 { byteOffset: at } => "InvalidUtf8@${at}",
+            _ => "another error",
+        })
+    }
+}

@@ -1,29 +1,29 @@
 InvalidCharacter@10
 InvalidCharacter@9
 InvalidCharacter@3
-http:|||h||/a b|?c d|#e f
+http|-|-|h|-1|/a b|c d|e f
   http://h/a b?c d#e f
-http:|User||example.com||/Path||
+http|User|-|example.com|-1|/Path|-|-
   http://User@example.com/Path
-http:|||h%C3%A9.org||/%c3||
+http|-|-|h%C3%A9.org|-1|/%c3|-|-
   http://h%C3%A9.org/%c3
-http:|||Äb.example||/||
+http|-|-|Äb.example|-1|/|-|-
   http://Äb.example/
-http:||secret|h||/||
+http||secret|h|-1|/|-|-
   http://:secret@h/
-http:|u||h||/||
-  http://u@h/
-http:|||h||/||
-  http://h/
-http:|||[::1]||/||
+http|u||h|-1|/|-|-
+  http://u:@h/
+http||-|h|-1|/|-|-
+  http://@h/
+http|-|-|[::1]|-1|/|-|-
   http://[::1]/
-http:|||[2001:db8::]|80|/||
+http|-|-|[2001:db8::]|80|/|-|-
   http://[2001:db8::]:80/
-http:|||[::ffff:1.2.3.4]||/||
+http|-|-|[::ffff:1.2.3.4]|-1|/|-|-
   http://[::ffff:1.2.3.4]/
-http:|||[1:2:3:4:5:6:7:8]||/||
+http|-|-|[1:2:3:4:5:6:7:8]|-1|/|-|-
   http://[1:2:3:4:5:6:7:8]/
-http:|||[v1.a:b]||/||
+http|-|-|[v1.a:b]|-1|/|-|-
   http://[v1.a:b]/
 InvalidHost@7
 InvalidHost@7
@@ -41,15 +41,19 @@ http://x/a/c
 InvalidHost@7
 InvalidPort@4
 http://h/y
+InvalidCharacter@4
 g://h/x
 mailto:a/../b
 http://:secret@h/a/c
 http://u:p@h/c
-http://h?y
+http://h/?y
 http://h/a/../b#s
 http://h/g
 g:/.//x
 urn:/x
+g:/.//x
+a/c:d
+./c:d?q
 urn:/x
 urn:a/
 urn:/
@@ -58,19 +62,17 @@ InvalidPercentEncoding@13
 InvalidUtf8@3
 InvalidPercentEncoding@2
 %C3%A9=+%C3%A9&=&x=
-/a
-/a
-a/b
-a/b/
-/
+%3Fa=1&b=x+y
+InvalidPercentEncoding@6
+
 39000 true true
 33000 true true
  % %4 + %zz
 http://h/z
-false 0 0
-true 0 0
-true 0 0
-true 1 0
-true 0 1
-false 0 0
-false 0 0
+false false true
+true false true
+true true true
+true false true
+true true true
+false false true
+false false true
