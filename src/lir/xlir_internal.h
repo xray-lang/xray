@@ -503,6 +503,7 @@ static inline bool xr_lir_record_array_element_supported(const XrLirModule *modu
     return element == XR_LIR_I64 || element == XR_LIR_STRING || element == XR_LIR_I1 || element == XR_LIR_F64 ||
         xr_lir_json_scalar_type(module, element) ||
         xr_lir_array_collection_backing(module, element) || xr_lir_function_array_element(module, element) ||
+        xr_lir_hash_table_type(module, element) ||
         (xr_lir_inline_array_ordinal(module, element) && xr_lir_nullable_array_row(module, element));
 }
 /* The rows of such an Array are structs, tuples, enums or objects. */

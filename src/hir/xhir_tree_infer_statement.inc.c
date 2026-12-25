@@ -252,7 +252,9 @@ static void iterated_types(HirTyper *t, XrHirTypeId collection, bool pair, XrHir
         index = scalar(XR_XIR_I64);
     } else if (node && node->kind == XR_XIR_TYPE_MAP) {
         index = xr_hir_type_id(node->element);
-        element = pair ? xr_hir_type_id(node->result) : 0;
+        element = pair ? xr_hir_type_id(node->result) : index; /* one name takes the key */
+    } else if (node && node->kind == XR_XIR_TYPE_SET) {
+        element = xr_hir_type_id(node->element);
     } else if (node && (node->kind == XR_XIR_TYPE_ARRAY || node->kind == XR_XIR_TYPE_ITERATOR ||
                    node->kind == XR_XIR_TYPE_RECEIVER)) {
         element = xr_hir_type_id(node->element);
