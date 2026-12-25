@@ -1,0 +1,5 @@
+// A program that does nothing else with its Arrays still carries what the
+// comparison of two of them needs.
+fn same(a: Array<i64>, b: Array<i64>) -> bool { return a == b }
+fn main() { print(same([1, 2], [1, 2]), same([1, 2], [1, 3]), same([1], [])) }
+main()

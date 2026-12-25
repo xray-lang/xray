@@ -8,7 +8,7 @@
  *
  * KEY CONCEPT:
  *   Test both presence bits before reading either payload. Use the ordinary
- *   comparison of the payload type, with ownership only for managed String.
+ *   comparison of the payload type, with ownership for a String or an Array.
  */
 
 static XrXirType lower_nullable_equality_type(const LowerFunction *f, const XrXirInstruction *op) {
@@ -19,7 +19,8 @@ static XrXirType lower_nullable_equality_type(const LowerFunction *f, const XrXi
         return XR_XIR_UNIT;
     XrXirType element = xr_xir_nullable_element(types, left);
     if (element != XR_XIR_STRING && element != XR_XIR_BOOL && element != XR_XIR_RUNE &&
-        !xr_xir_type_is_number(element) && !lower_enum_equality_type(f->owner, element)) return XR_XIR_UNIT;
+        !xr_xir_type_is_number(element) && !xr_xir_type_is_array(types, element) &&
+        !lower_enum_equality_type(f->owner, element)) return XR_XIR_UNIT;
     return left;
 }
 
@@ -33,9 +34,11 @@ static bool lower_define_nullable_equality(Lower *c, XrXirType type) {
     const XrXirType element = xr_xir_nullable_element(c->source->types, type);
     const XrLirType optional = lower_type(c, type), payload = lower_type(c, element);
     const bool tagged = xr_xir_type_is_enum(c->source->types, element);
-    const bool owned = payload == XR_LIR_STRING;
+    const bool array = xr_xir_type_is_array(c->source->types, element);
+    const bool owned = payload == XR_LIR_STRING || array;
     char name[48];
-    int length = tagged ? snprintf(name, sizeof(name), "xrt_nullable_enum_%u_equal", index) :
+    int length = tagged || array ?
+        snprintf(name, sizeof(name), "xrt_nullable_%s_%u_equal", array ? "array" : "enum", index) :
         snprintf(name, sizeof(name), "xrt_nullable_%s_equal", xr_lir_type_name(payload));
     if (length <= 0 || (size_t)length >= sizeof(name))
         return lower_error(c, XR_LIR_VERIFY_ERROR, "Nullable comparison lost its builtin payload name"), false;
@@ -97,15 +100,15 @@ static bool lower_define_nullable_equality(Lower *c, XrXirType type) {
             payloads[i] = ordinal;
         }
     }
-    equal.op = lower_comparison_operation(element);
+    equal.op = array ? XR_LIR_ARRAY_EQUAL : lower_comparison_operation(element);
     equal.operands = payloads;
     if (!lower_build(c, xr_lir_emit_value(c->module, both, &equal, &both_values[2]))) return false;
     for (uint32_t i = 0; owned && i < 2; ++i) {
-        XrLirInstruction drop_string = {.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+        XrLirInstruction drop_payload = {.op=array ? XR_LIR_ARRAY_DROP : XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
             .operand_count=1, .operands=&payloads[i]};
         XrLirInstruction drop_optional = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT,
             .operand_count=1, .operands=&finish_values[i]};
-        if (!lower_build(c, xr_lir_emit_effect(c->module, both, &drop_string)) ||
+        if (!lower_build(c, xr_lir_emit_effect(c->module, both, &drop_payload)) ||
             !lower_build(c, xr_lir_emit_effect(c->module, finish, &drop_optional))) return false;
     }
     XrLirInstruction done = {.op=XR_LIR_BR, .type=XR_LIR_UNIT, .edge_count=1,
