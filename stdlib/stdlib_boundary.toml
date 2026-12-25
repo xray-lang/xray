@@ -29,7 +29,7 @@ unsupported_policy = "fail_closed"
 # These modules still expose fixed-shape dynamic APIs and must be migrated
 # by task 196 after the typed enum error-channel and 191/197 consumer prerequisites land.
 migration_modules = [
-  "Coro", "CoroPool", "csv", "log", "toml", "url", "xml", "yaml",
+  "Coro", "CoroPool", "csv", "log", "toml", "xml", "yaml",
 ]
 # No dynamic boundary is allowed today: the log and HTTP surfaces that used to
 # accepted values of any shape now carry exact types. An entry may only be added

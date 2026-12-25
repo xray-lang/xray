@@ -49,7 +49,7 @@ order: 016
 | `net` | TCP / UDP / TLS socket + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS 客户端 + 服务端 + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL 解析与构造 | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL 解析、查询参数与百分号编码 | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS 查询通过 `net.lookup(host)` 完成；没有独立的 `dns` 模块。
 
@@ -193,6 +193,27 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 `"std/path/posix"` 和 `"std/path/windows"` 提供 `PosixPath` 和 `WindowsPath`，规则固定，与宿主无关，方法与 `Path` 相同，另有固定的 `sep`、`delimiter` 常量。它们不能隐式传给 IO。它们没有当前目录，所以是 `resolve(base)`：`base` 必须是绝对路径，结果可空；Windows 上需要另一个盘的当前目录时为 null。普通 Windows 路径识别两种分隔符；verbatim 前缀只认反斜杠，device 前缀两种都认；这两类前缀的 `normalize` 保持原文。残缺的 UNC、share 或保留前缀不是绝对路径。
 
 `"std/path/logical"` 的 `LogicalPath` 是与平台无关的相对组件序列，只能由 `LogicalPath.from(raw)` 得到。空串合法；根、空组件、`.`、`..`、反斜杠和 NUL 得到 null；冒号可以出现。`join(...parts)` 以空值为单位元。`toNative(root)` 把它接到宿主绝对路径 `root` 下，逐个检查宿主能否表示这些组件，不能时为 null，不改字符。Windows 拒绝 drive 和 ADS 注入、禁用字符、结尾的点或空格，以及保留设备名。它不检查文件是否存在，不证明符号链接、junction 或重命名之后仍在 `root` 内，不是沙箱。
+
+### 15.15 URL
+
+`Url` 是一个 URL 或相对引用的不可变值，按 RFC 3986 拆开，实现 `Sendable`、`Hashable` 和 `Stringable`，只能由 `Url.parse(text)` 得到。各部分在解析时已经存好，是 `const` 字段：
+
+| 字段 | 内容 |
+|---|---|
+| `scheme` | 小写，不含冒号；相对引用没有，为空串 |
+| `username`、`password` | 原文，没写时为 null。`http://@h/` 的 `username` 是空串 |
+| `host` | 小写，IP 字面量保留方括号；没有主机部分时为空串 |
+| `port` | `i64?`，没写或只写了冒号时为 null |
+| `path` | 原文；有主机部分时至少是 `/` |
+| `query`、`fragment` | 原文，不含 `?` 和 `#`；没有时为 null，与空串不同 |
+
+`//` 之后才是主机部分，所以 `mailto:x@y`、`urn:a:b` 和相对引用的 `path` 就是 scheme 之后的全部文本。`toString()` 的文本读回后得到相等的 `Url`；`equals` 等同于比较这份文本，`hash` 与它一致。端口写成十进制数，空的用户名、查询和片段都保留。
+
+`withPath`、`withQuery`、`withFragment` 给出换了一个部分的新值，后两个传 null 表示去掉。会结束这个部分的字符和控制字符写成百分号转义，其余照原样，所以换上的文本不会漏进别的部分。`resolve(relative)` 按 RFC 3986 §5.2 把引用接到这个 URL 上，并去掉点段。`origin()` 是 scheme、主机和端口，没有主机部分时为空串。
+
+`params()` 按表单编码读出 `query`，每次给出一份新的 `QueryParams`。`QueryParams` 保持顺序，允许重名和空名：`get`、`getAll`、`hasKey`、`set`、`add`、`delete`、`entries`、`len`，`toString()` 写回表单编码。`QueryParams.parse(text)` 读单独的查询文本，开头的一个 `?` 会跳过。
+
+`Url.parse`、`resolve`、`params`、`QueryParams.parse`、`decode` 和 `decodeForm` 遇到错误抛 `UrlError`，带 UTF-8 字节偏移，从各自读的那段文本开头算起。`decodeLossy`、`decodeFormLossy` 不报错：不合法的转义保持原文，不是 UTF-8 的字节变成 U+FFFD。`encodeForm`、`decodeForm` 用 `+` 表示空格，`encode`、`decode` 不用。
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -241,7 +262,7 @@ Only `exists`, `isFile`, `isDir` and `isSymlink` answer with a bool, which is `f
 | `net` | TCP / UDP / TLS sockets + DNS | `listen` `dial` `accept` `readInto` `readBytes` `writeBytes` `copy` `copyBidirectional` `setDeadline` `lastError` `lookup` `TlsClientContext` `TlsServerContext` `NetConn` `NetListener` |
 | `http` | HTTP / HTTPS client + server + HTTP/2 | `request` `h2Request` `listen` `router` `routeHandler` `requestText` `responseText` `parseResponseText` |
 | `ws` | WebSocket | `connect` `serve` `send` `recv` `recvTimeout` `close` `parseFrame` `parseUrl` `parseUpgradeRequest` `clientHandshakeRequest` |
-| `url` | URL parsing and construction | `URL` `QueryParams` `parse` `format` `parseQuery` `encode` `decode` |
+| `url` | URL parsing, query parameters and percent encoding | `Url` `QueryParams` `encode` `encodeForm` `decode` `decodeForm` `decodeLossy` `decodeFormLossy` |
 
 > DNS lookups go through `net.lookup(host)`; there is no standalone `dns` module.
 
@@ -385,4 +406,25 @@ Their functionality has either moved into other modules (see the per-section not
 `"std/path/posix"` and `"std/path/windows"` have `PosixPath` and `WindowsPath`, whose rules are fixed and do not depend on the host. Their methods are those of `Path`, and the modules also export fixed `sep` and `delimiter` constants. There is no implicit conversion for IO. They have no current directory, so they have `resolve(base)`: `base` must be absolute and the result is nullable, for example when a Windows path needs the current directory of another drive. Ordinary Windows paths accept both separators; verbatim scans only backslash, while device paths scan both, and `normalize` keeps the text of both. Incomplete UNC, share and reserved prefixes are not absolute.
 
 A `LogicalPath` of `"std/path/logical"` is a relative sequence of components that does not depend on the platform. Only `LogicalPath.from(raw)` makes one. Empty input is legal; roots, empty components, `.`, `..`, backslash and NUL give null; a colon is permitted. The empty value is the identity of `join(...parts)`. `toNative(root)` puts it below the absolute host path `root`, and gives null when the host cannot represent a component; it substitutes no character. Windows refuses drive and ADS injection, forbidden characters, a trailing dot or space and reserved device names. Mapping does not check existence, does not establish containment through symlinks, junctions or renames, and is not a sandbox.
+
+### 15.15 URL
+
+A `Url` is the immutable value of a URL or a relative reference, split by RFC 3986. It implements `Sendable`, `Hashable` and `Stringable`, and only `Url.parse(text)` makes one. Its parts are `const` fields that parsing has already stored:
+
+| Field | Content |
+|---|---|
+| `scheme` | In lower case, without the colon; empty in a relative reference |
+| `username`, `password` | As written, null when absent. `http://@h/` has an empty `username` |
+| `host` | In lower case; an IP literal keeps its brackets; empty without an authority |
+| `port` | `i64?`, null when absent or when only the colon is there |
+| `path` | As written; at least `/` after an authority |
+| `query`, `fragment` | As written, without `?` and `#`; null when absent, which differs from empty text |
+
+An authority follows `//` only, so the `path` of `mailto:x@y`, of `urn:a:b` and of a relative reference is all the text after the scheme. The text of `toString()` reads back as an equal `Url`; `equals` agrees with comparing that text, and `hash` agrees with it. The port is written as a decimal number, and an empty user name, query or fragment stays.
+
+`withPath`, `withQuery` and `withFragment` give a new value with another part, and null removes a query or a fragment. A character that would end the part, and a control character, is written as a percent escape and the rest stays as it is, so the text cannot reach into another part. `resolve(relative)` resolves a reference against this URL by RFC 3986 §5.2 and removes dot segments. `origin()` is the scheme, the host and the port, and empty text without an authority.
+
+`params()` reads the `query` as form encoding and gives a new `QueryParams` each time. `QueryParams` keeps the order and allows repeated and empty names: `get`, `getAll`, `hasKey`, `set`, `add`, `delete`, `entries` and `len`; `toString()` writes the form encoding. `QueryParams.parse(text)` reads a query on its own and skips one leading `?`.
+
+`Url.parse`, `resolve`, `params`, `QueryParams.parse`, `decode` and `decodeForm` throw a `UrlError` with an offset in UTF-8 bytes from the start of the text that each of them reads. `decodeLossy` and `decodeFormLossy` report nothing: a malformed escape stays as it is, and bytes that are not UTF-8 become U+FFFD. `encodeForm` and `decodeForm` use `+` for a space, `encode` and `decode` do not.
 <!-- /xr-spec:en -->
