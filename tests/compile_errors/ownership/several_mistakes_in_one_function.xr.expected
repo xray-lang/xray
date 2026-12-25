@@ -1,0 +1,6 @@
+--> 6:19 E0383
+`a` is only borrowed here, so a new name cannot keep it; write `ref` to use it in place, or `copy` for a value of its own
+--> 7:20 E0383
+`b` is only borrowed here, so a new name cannot keep it; write `ref` to use it in place, or `copy` for a value of its own
+--> 8:17 E0383
+`texts` is only borrowed here, so a new name cannot keep it; write `ref` to use it in place, or `copy` for a value of its own

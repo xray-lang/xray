@@ -1,0 +1,10 @@
+// Each statement is judged by itself, also when it ends with a part of a value.
+class Owner {
+    names: Array<string> = []
+}
+fn parts(a: Array<Array<i64>>, b: Array<Array<i64>>, texts: Map<string, Array<string>>) {
+    const first = a[0]
+    const second = b[0]
+    var third = texts.get("k")
+    print(1)
+}

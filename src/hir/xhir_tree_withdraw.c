@@ -401,6 +401,13 @@ static bool ends_behind(const XrHirSpan *span, uint32_t line, uint32_t column) {
     return !span->end_line || line < span->end_line || (line == span->end_line && column <= span->end_column);
 }
 
+/* Whether `node` is `around` or a part of it. */
+static bool stands_in(const Withdrawal *w, XrHirId node, XrHirId around) {
+    while (node && node != around)
+        node = w->parents[node - 1];
+    return node != 0;
+}
+
 XR_FUNC XrCompileResourceStatus xr_hir_tree_at(XrHirTree *tree, uint32_t module, uint32_t line, uint32_t column,
     XrHirId *statement) {
     XR_DCHECK(tree && statement, "a position belongs to a tree, and the answer has a place");
@@ -411,12 +418,18 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_at(XrHirTree *tree, uint32_t module,
         return tree->status;
     const XrHirModule *row = (const XrHirModule *)tree->tables[XR_HIR_TABLE_MODULES].rows + module;
     const XrHirSpan *spans = tree->tables[XR_HIR_TABLE_SPANS].rows;
-    XrHirId found = 0;
-    for (XrHirId node = row->first_node; node < row->first_node + row->node_count; ++node)
-        if (stands_alone(&w, node) && starts_before(&spans[node - 1], line, column))
+    XrHirId found = 0, written = 0;
+    for (XrHirId node = row->first_node; node < row->first_node + row->node_count; ++node) {
+        if (!starts_before(&spans[node - 1], line, column))
+            continue;
+        if (stands_alone(&w, node))
             found = node;
+        if (spans[node - 1].end_line && ends_behind(&spans[node - 1], line, column))
+            written = node;
+    }
+    /* A declaration may end with its name while its value goes on behind it. */
     for (XrHirId around = found; around; around = w.parents[around - 1])
-        if (!ends_behind(&spans[around - 1], line, column))
+        if (!ends_behind(&spans[around - 1], line, column) && !stands_in(&w, written, around))
             found = standing_around(&w, w.parents[around - 1]);
     withdrawal_close(&w);
     if (found && !(node_at(&w, found)->flags & XR_HIR_FLAG_GONE))
