@@ -22,13 +22,13 @@ fn kind(action: fn() throws(IoError)) -> string {
 var root = try! io.createTempDir()
 print(len(root.toString()) > 0)
 
-var dir = path.join(root, path.from("paths"))
+var dir = root.join(path.Path("paths"))
 try! io.mkdirp(dir)
 
-var file = path.join(dir, path.from("target.txt"))
+var file = dir.join(path.Path("target.txt"))
 try! io.writeFile(file, "target")
 
-var missing = path.join(dir, path.from("missing.txt"))
+var missing = dir.join(path.Path("missing.txt"))
 print(kind(() => { io.realpath(missing) }))
 print(kind(() => { io.readlink(missing) }))
 print(kind(() => { io.readlink(file) }))
@@ -38,12 +38,12 @@ var resolvedFile = try! io.realpath(file)
 print(len(resolvedDir.toString()) > 0)
 print(len(resolvedFile.toString()) > 0)
 
-var oldCwd = path.from((try! os.cwd()).raw)
+var oldCwd = path.Path((try! os.cwd()).toString())
 try! os.chdir(dir)
-print(try! io.realpath(path.from(".")).toString() == resolvedDir.toString())
+print(try! io.realpath(path.Path(".")).toString() == resolvedDir.toString())
 try! os.chdir(oldCwd)
 
-var link = path.join(root, path.from("target-link.txt"))
+var link = root.join(path.Path("target-link.txt"))
 // Creating a link needs a privilege on Windows.
 if (kind(() => io.symlink(file, link)) == "done") {
     var target = try! io.readlink(link)

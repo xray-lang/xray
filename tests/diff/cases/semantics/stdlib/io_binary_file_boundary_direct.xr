@@ -21,7 +21,7 @@ fn rollingHash(data: Array<u8>) -> i64 {
 }
 
 var root = try! io.createTempDir()
-var file = path.join(root, path.from("all-bytes.bin"))
+var file = root.join(path.Path("all-bytes.bin"))
 var payload = allBytes()
 
 try! io.writeFileBytes(file, payload[:])

@@ -222,12 +222,12 @@
     "stdout": "route\n",
     "stderr": ""
   },
-  "path_override_present": {
+  "method_override_present": {
     "exit": 0,
     "stdout": "raw-route\nother\n",
     "stderr": ""
   },
-  "path_inherited_present": {
+  "method_inherited_present": {
     "exit": 0,
     "stdout": "raw-route\nother\n",
     "stderr": ""

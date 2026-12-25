@@ -14,23 +14,23 @@ fn refusal(target: Path) -> string {
 
 @test
 fn test_read_nonexistent() {
-    expectEqual(refusal(path.from("/tmp/xray_nonexistent_file_12345.txt")),
+    expectEqual(refusal(path.Path("/tmp/xray_nonexistent_file_12345.txt")),
         "no such file: /tmp/xray_nonexistent_file_12345.txt")
 }
 
 @test
 fn test_exists_nonexistent() {
-    expectEqual(io.exists(path.from("/tmp/xray_nonexistent_path_12345")), false)
+    expectEqual(io.exists(path.Path("/tmp/xray_nonexistent_path_12345")), false)
 }
 
 @test
 fn test_is_file_nonexistent() {
-    expectEqual(io.isFile(path.from("/tmp/xray_nonexistent_12345")), false)
+    expectEqual(io.isFile(path.Path("/tmp/xray_nonexistent_12345")), false)
 }
 
 @test
 fn test_is_dir_nonexistent() {
-    expectEqual(io.isDir(path.from("/tmp/xray_nonexistent_12345")), false)
+    expectEqual(io.isDir(path.Path("/tmp/xray_nonexistent_12345")), false)
 }
 
 // ===== Empty file =====
@@ -77,10 +77,10 @@ fn test_large_write_read() {
 @test
 fn test_read_dir_recursive() {
     var tmpDir = try! io.createTempDir()
-    try! io.mkdirp(path.join(tmpDir, path.from("a/b")))
-    try! io.writeFile(path.join(tmpDir, path.from("file1.txt")), "1")
-    try! io.writeFile(path.join(tmpDir, path.from("a/file2.txt")), "2")
-    try! io.writeFile(path.join(tmpDir, path.from("a/b/file3.txt")), "3")
+    try! io.mkdirp(tmpDir.join(path.Path("a/b")))
+    try! io.writeFile(tmpDir.join(path.Path("file1.txt")), "1")
+    try! io.writeFile(tmpDir.join(path.Path("a/file2.txt")), "2")
+    try! io.writeFile(tmpDir.join(path.Path("a/b/file3.txt")), "3")
     var all = try! io.readDirRecursive(tmpDir)
     expect(len(all) >= 3)
     try! io.removeAll(tmpDir)
@@ -91,10 +91,10 @@ fn test_read_dir_recursive() {
 @test
 fn test_mkdirp_existing_and_trailing_slashes() {
     var tmpDir = try! io.createTempDir()
-    var nested = path.join(tmpDir, path.from("a/b"))
+    var nested = tmpDir.join(path.Path("a/b"))
     try! io.mkdirp(nested)
     try! io.mkdirp(nested)
-    try! io.mkdirp(path.from(nested.toString() + "///"))
+    try! io.mkdirp(path.Path(nested.toString() + "///"))
     expectEqual(io.isDir(nested), true)
     try! io.removeAll(tmpDir)
 }
@@ -103,7 +103,7 @@ fn test_mkdirp_existing_and_trailing_slashes() {
 
 @test
 fn test_remove_nonexistent() {
-    const absent = path.from("/tmp/xray_nonexistent_file_12345.txt")
+    const absent = path.Path("/tmp/xray_nonexistent_file_12345.txt")
     var refused = ""
     try { io.remove(absent) } catch (e: io.IoError) { refused = io.describe(e) }
     expectEqual(refused, "no such file: /tmp/xray_nonexistent_file_12345.txt")

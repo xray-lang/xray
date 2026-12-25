@@ -6,7 +6,7 @@ fn attempt(output: File, data: Slice<u8>) {
 }
 
 fn run() throws(IoError) {
-    const output = File.open(path.from("unchanged.bin"), OpenMode.Append)
+    const output = File.open(path.Path("unchanged.bin"), OpenMode.Append)
     const payload: Array<u8> = [65 as u8]
     attempt(output, payload[1:])
     output.close()

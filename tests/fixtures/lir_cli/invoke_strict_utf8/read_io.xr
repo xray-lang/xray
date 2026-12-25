@@ -8,8 +8,8 @@ fn show(target: Path) {
 }
 
 fn probe() {
-    const valid = path.from("strict-valid.txt")
-    const invalid = path.from("strict-invalid.txt")
+    const valid = path.Path("strict-valid.txt")
+    const invalid = path.Path("strict-invalid.txt")
     const overlong: Array<u8> = [192 as u8, 128 as u8]
     try! io.writeFile(valid, "A\0é")
     try! io.writeFileBytes(invalid, overlong[:])

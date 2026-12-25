@@ -551,25 +551,11 @@ static const XlspSymbolInfo g_xlsp_stdlib_parallel_symbols[] = {
 static const XlspSymbolInfo g_xlsp_stdlib_path_symbols[] = {
     {"separator", XLSP_SYM_FUNCTION, "fn(): string", "", NULL, 0},
     {"isSeparator", XLSP_SYM_FUNCTION, "fn(c: rune): bool", "", NULL, 0},
-    {"from", XLSP_SYM_FUNCTION, "fn(raw: string): Path", "", NULL, 0},
     {"splitList", XLSP_SYM_FUNCTION, "fn(text: string): Array<Path>", "", NULL, 0},
     {"joinList", XLSP_SYM_FUNCTION, "fn(paths: Array<Path>): string?", "", NULL, 0},
-    {"hasRoot", XLSP_SYM_FUNCTION, "fn(p: Path): bool", "", NULL, 0},
-    {"isAbsolute", XLSP_SYM_FUNCTION, "fn(p: Path): bool", "", NULL, 0},
-    {"joinAll", XLSP_SYM_FUNCTION, "fn(parts: Array<Path>): Path", "", NULL, 0},
-    {"join", XLSP_SYM_FUNCTION, "fn(...parts: Path): Path", "", NULL, 0},
-    {"dirname", XLSP_SYM_FUNCTION, "fn(p: Path): Path", "", NULL, 0},
-    {"basename", XLSP_SYM_FUNCTION, "fn(p: Path): string", "", NULL, 0},
-    {"extname", XLSP_SYM_FUNCTION, "fn(p: Path): string", "", NULL, 0},
-    {"normalize", XLSP_SYM_FUNCTION, "fn(p: Path): Path", "", NULL, 0},
-    {"relative", XLSP_SYM_FUNCTION, "fn(fromPath: Path, toPath: Path): Path?", "", NULL, 0},
-    {"resolve", XLSP_SYM_FUNCTION, "fn(...parts: Path): Path", "", NULL, 0},
-    {"parse", XLSP_SYM_FUNCTION, "fn(p: Path): PathInfo", "", NULL, 0},
-    {"format", XLSP_SYM_FUNCTION, "fn(info: PathInfo): Path", "", NULL, 0},
     {"Path", XLSP_SYM_CLASS, "type Path", "Class type", NULL, 0},
-    {"PathInfo", XLSP_SYM_CLASS, "type PathInfo", "Class type", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_PATH_SYMBOL_COUNT 19
+#define GEN_XLSP_STDLIB_PATH_SYMBOL_COUNT 5
 
 // regex module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_regex_symbols[] = {
