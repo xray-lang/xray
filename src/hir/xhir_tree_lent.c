@@ -157,9 +157,30 @@ XR_FUNC bool xr_hir_tree_lent(const XrHirTreeView *view, XrHirId expression, XrH
 
 /* A name is declared after everything that its value is a part of, so one pass
  * in that order is enough. */
+/* A name that a `move` gives away. Another name for the same value then needs a
+ * copy of it. */
+static void mark_moved(const XrHirTreeView *view, XrHirDefinition *names, XrHirId node) {
+    const XrHirNode *read = node_at(view, child_of(view, node, 0));
+    XrHirDefinition *name = read->kind == XR_HIR_NODE_REFERENCE && read->data ? &names[read->data - 1] : NULL;
+    if (name && (name->kind == XR_HIR_DEF_BINDING || name->kind == XR_HIR_DEF_PARAMETER))
+        name->flags |= XR_HIR_DEF_MOVED;
+}
+
+XR_FUNC bool xr_hir_tree_shares_moved(const XrHirTreeView *view, XrHirDefId name, XrHirId value) {
+    const XrHirNode *read = node_at(view, value);
+    if (!name || read->kind != XR_HIR_NODE_REFERENCE || !read->data)
+        return false;
+    const XrHirDefinition *first = &view->definitions[read->data - 1];
+    return (first->kind == XR_HIR_DEF_BINDING || first->kind == XR_HIR_DEF_PARAMETER) &&
+        (first->flags | view->definitions[name - 1].flags) & XR_HIR_DEF_MOVED;
+}
+
 XR_FUNC void xr_hir_tree_mark_lent(XrHirTree *tree) {
     const XrHirTreeView *view = &tree->view;
     XrHirDefinition *names = tree->tables[XR_HIR_TABLE_DEFINITIONS].rows;
+    for (XrHirId node = 1; node <= view->node_count; ++node)
+        if (node_at(view, node)->kind == XR_HIR_NODE_MOVE)
+            mark_moved(view, names, node);
     for (uint32_t d = 0; d < view->definition_count; ++d) {
         XrHirDefinition *name = &names[d];
         XrHirLent lent;
