@@ -42,14 +42,14 @@ fn verify() {
     depth += "1"
     for (var i = 0; i < 300; i++) { depth += "]" }
     const recovered = toml.parseReport(depth + "\nafter = 7")
-    print(len(recovered.diagnostics) == 1 && recovered.diagnostics[0].problem == Problem.InvalidValue)
+    print(len(recovered.diagnostics) == 1 && recovered.diagnostics[0].problem == Problem.MaxDepthExceeded)
     print(!recovered.value.hasPath("nested") && recovered.value.read<i64>("after") == 7)
 
     var deep = "tree = "
     for (var i = 0; i < 250; i++) { deep += "[" }
     deep += "1"
     for (var i = 0; i < 250; i++) { deep += "]" }
-    const valid = toml.parseReport(deep)
+    const valid = toml.parseReport(deep, maxDepth: 256)
     print(len(valid.diagnostics) == 0)
     print((try! toml.stringify(valid.value)) == deep + "\n")
 

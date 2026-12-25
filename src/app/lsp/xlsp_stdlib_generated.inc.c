@@ -638,8 +638,8 @@ static const XlspSymbolInfo g_xlsp_stdlib_time_symbols[] = {
 
 // toml module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_toml_symbols[] = {
-    {"parse", XLSP_SYM_FUNCTION, "fn(text: string) throws(TomlError): Value", "Read one TOML 1.0 document and raise its first mistake.", NULL, 0},
-    {"parseReport", XLSP_SYM_FUNCTION, "fn(text: string): Report", "Read a document, record each mistake and go on with the next", NULL, 0},
+    {"parse", XLSP_SYM_FUNCTION, "fn(text: string, maxDepth?: i64) throws(TomlError): Value", "Read one TOML 1.0 document and raise its first mistake. At most", NULL, 0},
+    {"parseReport", XLSP_SYM_FUNCTION, "fn(text: string, maxDepth?: i64): Report", "Read a document, record each mistake and go on with the next", NULL, 0},
     {"stringify", XLSP_SYM_FUNCTION, "fn(value: Value) throws(TomlError): string", "Write a table as a document that parse accepts.", NULL, 0},
     {"value", XLSP_SYM_FUNCTION, "fn(from: T): Value", "The TOML value of a plain one. An array becomes an array, and a map", NULL, 0},
     {"Problem", XLSP_SYM_CLASS, "type Problem", "What is wrong with a document, or with a value to be written.", NULL, 0},
