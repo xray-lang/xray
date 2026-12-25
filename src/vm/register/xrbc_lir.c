@@ -713,7 +713,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_VALUE_REF_STATE: case XR_LIR_VALUE_CELL_DROP: return true;
     case XR_LIR_ARRAY_RETAIN: case XR_LIR_ARRAY_DROP: case XR_LIR_ARRAY_CELL_DROP:
     case XR_LIR_ARRAY_BORROW: case XR_LIR_ARRAY_REF_READ: case XR_LIR_ARRAY_REF_WRITE: case XR_LIR_ARRAY_CUT: return true;
-    case XR_LIR_SLICE_CLEANUP: case XR_LIR_SLICE_FORMAL_CLEANUP: return true;
+    case XR_LIR_SLICE_CLEANUP: return true;
     case XR_LIR_ARRAY_HOLD: case XR_LIR_ARRAY_UNHOLD: case XR_LIR_ARRAY_HELD_GET:
     case XR_LIR_HELD_DROP:
     case XR_LIR_ARRAY_HELD_SET: case XR_LIR_ARRAY_HELD_PUSH: case XR_LIR_ARRAY_HELD_LEN: return true;
@@ -738,7 +738,8 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
     case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
     case XR_LIR_UNWIND_BEGIN: case XR_LIR_UNWIND_CONTINUE: case XR_LIR_UNWIND_END:
     case XR_LIR_CANCEL_MASK: case XR_LIR_CANCEL_UNMASK:
-    case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
+    case XR_LIR_INVOKE: case XR_LIR_INVOKE_INDIRECT: case XR_LIR_STRING_DECODE:
+    case XR_LIR_RETURN_ERROR: case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR:
     case XR_LIR_REPLACED_ERROR_ENTER: case XR_LIR_REPLACED_ERROR_LEAVE:
     case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_WRITE: case XR_LIR_CELL_TAKE:
     case XR_LIR_STRING_LITERAL: case XR_LIR_STRING_I64: case XR_LIR_STRING_F64: case XR_LIR_STRING_RUNE: case XR_LIR_STRING_CONCAT:
@@ -1137,7 +1138,8 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
                 if(c->temporary_arrays[a]<arrays[a])c->temporary_arrays[a]=(uint32_t)arrays[a];
             }
             if(i.op==XR_LIR_CONDBR)c->control_scratch=true;
-            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || xr_lir_await_error(&i)) && !window) window = 1;
+            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || i.op == XR_LIR_STRING_DECODE ||
+                 xr_lir_await_error(&i)) && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if(i.op==XR_LIR_CALL || i.op==XR_LIR_INVOKE) {
@@ -1164,7 +1166,8 @@ static bool rbc_lir_layout(RbcLirCompiler *c) {
             XrLirInstructionView i;
             xr_lir_instruction_view(c->input, block, n, &i);
             if (rbc_lir_owned_spawn(c, &i)) continue;
-            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || xr_lir_await_error(&i)) && !window) window = 1;
+            if ((i.op == XR_LIR_TASK_AWAIT || i.op == XR_LIR_INVOKE_INDIRECT || i.op == XR_LIR_STRING_DECODE ||
+                 xr_lir_await_error(&i)) && !window) window = 1;
             if ((i.op == XR_LIR_GO || i.op == XR_LIR_CALL_INDIRECT) && window < i.operand_count) window = i.operand_count;
             if (i.op == XR_LIR_SCOPED_GO && window < i.operand_count - 1) window = i.operand_count - 1;
             if (i.op == XR_LIR_CALL || i.op == XR_LIR_INVOKE) {

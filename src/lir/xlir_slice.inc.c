@@ -19,8 +19,7 @@ enum { LIR_SLICE_OPERATION_BASE = 65536, LIR_SLICE_ID_BASE = 1024,
     LIR_MUTABLE_WINDOW_COUNT = sizeof(lir_mutable_windows) / sizeof(*lir_mutable_windows),
     LIR_SLICE_ROLE_STRIDE = XR_LIR_SLICE_OP_CLEANUP,
     LIR_SLICE_CATALOG_COUNT = LIR_READONLY_WINDOW_COUNT * (LIR_SLICE_ROLE_STRIDE - 1) + 3,
-    LIR_SLICE_STRICT_UTF8 = LIR_READONLY_WINDOW_COUNT * LIR_SLICE_ROLE_STRIDE,
-    LIR_SLICE_STRING_BYTES = LIR_SLICE_STRICT_UTF8 + 1,
+    LIR_SLICE_STRING_BYTES = LIR_READONLY_WINDOW_COUNT * LIR_SLICE_ROLE_STRIDE,
     LIR_SLICE_LOSSY_UTF8 = LIR_SLICE_STRING_BYTES + 1,
     LIR_SLICE_STRING_VALUE_BYTES = LIR_SLICE_LOSSY_UTF8 + 1,
     LIR_SLICE_STATE_STRING_BYTES = LIR_SLICE_STRING_VALUE_BYTES + 1,
@@ -56,10 +55,6 @@ static bool lir_slice_decode(uint32_t operation, XrLirSliceIntrinsic *output) {
     if (encoded == LIR_BUFFER_MUT_SLICE || encoded == LIR_BUFFER_SLICE) {
         *output = (XrLirSliceIntrinsic){.operation=encoded == LIR_BUFFER_MUT_SLICE ?
             XR_LIR_SLICE_OP_BUFFER_MUT_NEW : XR_LIR_SLICE_OP_BUFFER_NEW, .element=XR_LIR_U8};
-        return true;
-    }
-    if (encoded == LIR_SLICE_STRICT_UTF8) {
-        *output = (XrLirSliceIntrinsic){.operation=XR_LIR_SLICE_OP_STRICT_UTF8, .element=XR_LIR_U8};
         return true;
     }
     if (encoded == LIR_SLICE_LOSSY_UTF8) {
@@ -130,12 +125,6 @@ XR_FUNC bool xr_lir_internal_slice_intrinsic_valid(const XrLirModule *m, const X
             xr_lir_class_storage(m, entry->parameters[0]) == XR_NATIVE_DECLARATION_BUFFER_STORAGE &&
             xr_lir_class_storage(m, entry->parameters[1]) == XR_NATIVE_DECLARATION_BUFFER_MUT_PTR &&
             entry->parameters[2] == XR_LIR_I64;
-    if (shape.operation == XR_LIR_SLICE_OP_STRICT_UTF8) {
-        XrLirTypeView optional;
-        return type && entry->parameters && entry->parameter_count == 1 && entry->parameters[0] == type &&
-            xr_lir_type_view(m, entry->result, &optional) == XR_LIR_OK &&
-            optional.kind == XR_LIR_TYPE_NULLABLE && optional.element == XR_LIR_STRING;
-    }
     uint32_t count = lir_slice_signature(shape, type, parameters, &result);
     if (!type || !count || !entry->parameters || entry->parameter_count != count || entry->result != result) return false;
     for (uint32_t p = 0; p < count; ++p) if (entry->parameters[p] != parameters[p]) return false;
@@ -188,14 +177,13 @@ XR_FUNC XrLirStatus xr_lir_slice_state_string(const XrLirModule *m, uint32_t *id
 }
 XR_FUNC XrLirStatus xr_lir_slice_library_catalog_install(XrLirModule *m, uint32_t flags) {
     if (flags & ~(XR_LIR_SLICE_LIBRARY_DISPLAY | XR_LIR_SLICE_LIBRARY_STRING |
-            XR_LIR_SLICE_LIBRARY_RANGE | XR_LIR_SLICE_LIBRARY_MAP | XR_LIR_SLICE_LIBRARY_STRICT_UTF8 |
+            XR_LIR_SLICE_LIBRARY_RANGE | XR_LIR_SLICE_LIBRARY_MAP |
             XR_LIR_SLICE_LIBRARY_LOSSY_UTF8)) return XR_LIR_INVALID_ARGUMENT;
     uint32_t catalog = LIR_LIBRARY_SLICE | LIR_LIBRARY_ARRAY;
     if (flags & XR_LIR_SLICE_LIBRARY_DISPLAY) catalog |= LIR_LIBRARY_DISPLAY;
     if (flags & XR_LIR_SLICE_LIBRARY_STRING) catalog |= LIR_LIBRARY_STRING;
     if (flags & XR_LIR_SLICE_LIBRARY_RANGE) catalog |= LIR_LIBRARY_RANGE;
     if (flags & XR_LIR_SLICE_LIBRARY_MAP) catalog |= LIR_LIBRARY_MAP;
-    if (flags & XR_LIR_SLICE_LIBRARY_STRICT_UTF8) catalog |= LIR_LIBRARY_STRICT_UTF8;
     if (flags & XR_LIR_SLICE_LIBRARY_LOSSY_UTF8) catalog |= LIR_LIBRARY_LOSSY_UTF8;
     return lir_library_catalog(m, catalog);
 }

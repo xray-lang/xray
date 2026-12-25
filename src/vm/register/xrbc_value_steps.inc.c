@@ -218,6 +218,9 @@ RBC_VALUE_STEP(map_literal) {
 RBC_VALUE_STEP(factory) {
     return rbc_value_step_done(stack, rbc_value_factory(module, stack, activation, *access, source), pc, source);
 }
+RBC_VALUE_STEP(string_decode) {
+    return rbc_value_step_done(stack, rbc_value_string_decode(module, stack, activation, *access, source), pc, source);
+}
 RBC_VALUE_STEP(string_append_binding) {
     return rbc_value_step_done(stack, rbc_value_string_binding_append(module, stack, activation, *access, source),
         pc, source);
@@ -754,26 +757,19 @@ static XR_AINLINE XrRbcStatus rbc_value_step_run(const XrRbcModule *module, XrRb
     XR_DCHECK((unsigned)access->operation < XR_RBC_VALUE_OPERATION_COUNT, "every row names a listed operation");
     return rbc_value_steps[access->operation](module, stack, activation, access, pc, source);
 }
-/* The first value word of a frame enters its activation, and a word without a
- * source position of its own may have to borrow the caller's. */
+/* The first value word of a frame enters its activation. */
 static XR_NOINLINE XrRbcStatus rbc_values_step_open(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc, uint32_t source) {
     RbcValueActivation *activation = NULL;
     XrRbcStatus opened = rbc_values_current(module, stack, source, &activation);
     if (opened != XR_RBC_OK) return opened;
     if (index >= activation->code->access_count) return XR_RBC_INVALID;
-    if (!source && activation->code->strict_utf8 && activation->invoke_error && stack->depth > 1) {
-        const XrRbcFrame *caller = &stack->frames[stack->depth - 2];
-        const XrRbcFunction *owner = &module->functions[caller->function];
-        if (owner->source_ids && caller->pc && caller->pc <= owner->source_id_count)
-            source = owner->source_ids[caller->pc - 1];
-    }
     return rbc_value_step_run(module, stack, activation, index, pc, source);
 }
 static XR_NOINLINE XrRbcStatus xr_rbc_values_step(const XrRbcModule *module, XrRbcStack *stack,
     uint32_t index, size_t pc, uint32_t source) {
     RbcValueActivation *activation = stack->values ? stack->values->top : NULL;
-    if (XR_UNLIKELY(!activation || activation->depth != stack->depth || !source ||
+    if (XR_UNLIKELY(!activation || activation->depth != stack->depth ||
         index >= activation->code->access_count)) return rbc_values_step_open(module, stack, index, pc, source);
     return rbc_value_step_run(module, stack, activation, index, pc, source);
 }

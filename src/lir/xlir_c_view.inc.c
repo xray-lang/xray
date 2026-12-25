@@ -12,8 +12,7 @@ static bool c_view_intrinsic(LirC *c, const XrLirInstructionView *v, XrLirSliceI
 }
 static bool c_view_point(LirC *c, const XrLirInstructionView *v) {
     XrLirSliceIntrinsic shape = {0};
-    return v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP ||
-        c_view_intrinsic(c, v, &shape);
+    return v->op == XR_LIR_SLICE_CLEANUP || c_view_intrinsic(c, v, &shape);
 }
 static void c_view_admit_signature(LirC *c) {
     bool boundary = c_slice_type(c, c->view.result);
@@ -108,7 +107,7 @@ static void c_view_home(LirC *c, const XrLirHomeWorkspace *workspace) {
 static const XrLirHomeEvent *c_view_event(LirC *c, const XrLirInstructionView *v, XrLirSliceOperation operation,
     uint32_t value, uint32_t workspace, uint32_t target) {
     (void)v;
-    bool ending = operation == XR_LIR_SLICE_OP_CLEANUP || operation == XR_LIR_SLICE_OP_FORMAL_CLEANUP;
+    bool ending = operation == XR_LIR_SLICE_OP_CLEANUP;
     while (c->view_event_cursor < c->homes->event_count && c_request_poll(c)) {
         const XrLirHomeEvent *event = &c->homes->events[c->view_event_cursor];
         /* Callable and Cell passes can precede earlier ordinary operations.
@@ -128,7 +127,7 @@ static const XrLirHomeEvent *c_view_event(LirC *c, const XrLirInstructionView *v
             event->transfer_mode == (ending ? XR_LIR_OWNERSHIP_TRANSFER_NONE : XR_LIR_OWNERSHIP_TRANSFER_BORROW) &&
             event->hold_transfer_mode == (ending ? XR_LIR_OWNERSHIP_TRANSFER_NONE : XR_LIR_OWNERSHIP_TRANSFER_COPY) &&
             event->target == target) {
-            if ((uint32_t)event->view_cleanup>XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED ||
+            if ((uint32_t)event->view_cleanup>XR_LIR_SLICE_CLEANUP_EMPTY ||
                 (event->view_cleanup && operation!=XR_LIR_SLICE_OP_CLEANUP)) break;
             return event;
         }
@@ -142,10 +141,9 @@ static void c_view_cleanup(LirC *c, const XrLirInstructionView *v, uint32_t sour
     }
     uint32_t target = (uint32_t)v->bits;
     const XrLirValueHome *home = &c->homes->values[target];
-    if (v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
-        if (home->view_storage != XR_LIR_SLICE_STORAGE_BORROWED_FORMAL ||
-            !c_view_value_valid(c, c->homes, target) ||
-            !c_view_event(c, v, XR_LIR_SLICE_OP_FORMAL_CLEANUP, target, 0, 0))
+    if (home->view_storage == XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) {
+        if (!c_view_value_valid(c, c->homes, target) ||
+            !c_view_event(c, v, XR_LIR_SLICE_OP_CLEANUP, target, 0, 0))
             c_error(c, XR_LIR_C_INVALID_LIR, "Slice formal cleanup lost its physical no-op event");
         return;
     }
@@ -156,10 +154,10 @@ static void c_view_cleanup(LirC *c, const XrLirInstructionView *v, uint32_t sour
         c_error(c, XR_LIR_C_INVALID_LIR, "Slice cleanup target disagrees with its keeper workspace"); return;
     }
     const XrLirHomeEvent *event=c_view_event(c, v, XR_LIR_SLICE_OP_CLEANUP, target, home->view_workspace, 0);
-    if (!event || event->view_cleanup==XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED) return;
-    /* A resource target can be unconstructed on this path. Inspect only the
-     * common storage metadata; do not evaluate its natural Slice bytes or
-     * allocate a Frame solely to retire a keeper that was never published. */
+    if (!event || event->view_cleanup==XR_LIR_SLICE_CLEANUP_EMPTY) return;
+    /* A keeper can still be empty on one of the paths that lead here. Inspect
+     * only the common storage metadata; do not evaluate its natural Slice bytes
+     * or allocate a Frame solely to retire a keeper that was never published. */
     c_text(c, "    if (xrl_frame) {\n    XrtManagedStatus status = xrt_array_slice_clear(");
     c_view_home_parts(c, workspace); c_text(c, ");\n"); c_array_require(c, source); c_text(c, "    }\n");
 }
@@ -250,7 +248,7 @@ static void c_view_bind(LirC *c, const XrLirInstructionView *v,
     c_text(c, ");\n"); c_view_require(c, source); c_text(c, "    }\n");
 }
 static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
-    if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
+    if (v->op == XR_LIR_SLICE_CLEANUP) {
         c_view_cleanup(c, v, source); return;
     }
     XrLirSliceIntrinsic shape = {0};
@@ -274,18 +272,6 @@ static void c_view_instruction(LirC *c, const XrLirInstructionView *v, uint32_t 
         c_format(c, ", %s", c_array_kind(shape.element));
         for (uint32_t a = 1; a < v->operand_count; ++a) { c_text(c, ", "); c_value(c, v->operands[a]); }
         c_text(c, ");\n"); c_view_index_require(c, v, source); c_text(c, "    }\n"); return;
-    }
-    if (shape.operation == XR_LIR_SLICE_OP_STRICT_UTF8) {
-        XR_CHECK(c->homes->values[v->result].owner_count == 1, "strict decoding yields a one-owner Nullable");
-        c_values_ensure(c, source);
-        c_text(c, "    { XrtManagedHeader *xrl_made = NULL;\n      XrtManagedStatus status = xrt_window_strict_utf8(&");
-        c_value(c, value);
-        c_text(c, ", ");
-        c_owned_source(c, source);
-        c_text(c, ", &xrl_made);\n");
-        c_view_require(c, source);
-        c_nullable_home_close(c, v->result);
-        return;
     }
     if (shape.operation == XR_LIR_SLICE_OP_LOSSY_UTF8) {
         const XrLirValueHome *result = &c->homes->values[v->result];
