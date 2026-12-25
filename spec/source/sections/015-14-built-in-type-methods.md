@@ -353,14 +353,23 @@ print(len(empty))           // 0
 
 ### 14.14 `Regex`
 
+`regex.compile(pattern, flags?)` 编译一个模式，返回 `Regex`；模式或标志有错时抛出 `RegexError`。`Regex` 不可变，任务之间可以共享。标志是字母：`i` 忽略大小写，`m` 让 `^`、`$` 匹配每一行，`s` 让点号匹配换行，`U` 交换带 `?` 与不带 `?` 的量词。
+
 | 方法 | 说明 |
 |--|--|
-| `test(s)` | 是否匹配 |
-| `find(s)` | 首个匹配 |
-| `findAll(s)` | 所有匹配 |
-| `findText(s)` / `findGroup(s, index)` | 首个匹配文本 / 捕获组文本 |
-| `replace(s, replacement)` | 替换 |
-| `split(s, limit?)` | 分割 |
+| `test(text)` | 是否有匹配 |
+| `count(text)` | 匹配的个数 |
+| `find(text, offset?)` | 从字节位置 `offset` 起的首个匹配，没有时为 `null` |
+| `fullFind(text)` | 覆盖整段文本的匹配，没有时为 `null` |
+| `findAll(text, limit?)` | 从左到右互不重叠的所有匹配 |
+| `replace(text, by)` / `replaceAll(text, by)` | 替换首个匹配 / 所有匹配 |
+| `split(text, limit?)` | 以匹配为分隔的各段 |
+
+`limit` 是结果个数的上限，`null` 表示不限。替换文本中，`$1` 与 `${1}` 代表分组，`$0` 代表整个匹配，`$$` 代表 `$`；分组不存在或 `${` 没有闭合时抛出 `RegexError.Replacement`。在普通字符串字面量里 `${1}` 须写成 `\${1}`。
+
+`RegexMatch` 有字段 `start`、`end`，是被搜索文本中的字节位置；`text()` 返回匹配的文本，`group(index)` 返回分组的文本，没有参与匹配的分组为 `null`，`groupCount()` 返回分组个数。
+
+起点最靠左的匹配优先；起点相同时，按书写顺序取第一个能成功的备选分支，因此 `a|ab` 在 `"ab"` 中匹配 `a`。
 
 ### 14.15 构建字符串
 
@@ -749,14 +758,23 @@ The `datetime` module provides factory functions through `import datetime`: `now
 
 ### 14.14 `Regex`
 
+`regex.compile(pattern, flags?)` compiles a pattern into a `Regex` and throws `RegexError` for a wrong pattern or flag. A `Regex` never changes, so tasks may share it. The flags are letters: `i` ignores case, `m` lets `^` and `$` match at every line, `s` lets a dot match a newline, and `U` swaps the meaning of a quantifier with and without `?`.
+
 | Method | Description |
 |--|--|
-| `test(s)` | match predicate |
-| `find(s)` | first match |
-| `findAll(s)` | all matches |
-| `findText(s)` / `findGroup(s, index)` | first matched text / capture-group text |
-| `replace(s, replacement)` | replacement |
-| `split(s, limit?)` | split |
+| `test(text)` | whether there is a match |
+| `count(text)` | number of matches |
+| `find(text, offset?)` | first match at or after the byte position `offset`, or `null` |
+| `fullFind(text)` | match that covers the whole text, or `null` |
+| `findAll(text, limit?)` | all matches from left to right, none overlapping another |
+| `replace(text, by)` / `replaceAll(text, by)` | replace the first match / every match |
+| `split(text, limit?)` | the parts between the matches |
+
+`limit` is the largest number of results, and `null` means no limit. In a replacement, `$1` and `${1}` stand for a group, `$0` for the whole match, and `$$` for `$`; a group that does not exist or an unclosed `${` throws `RegexError.Replacement`. An ordinary string literal spells `${1}` as `\${1}`.
+
+A `RegexMatch` has the fields `start` and `end`, byte positions in the searched text; `text()` returns the matched text, `group(index)` the text of a group, or `null` for a group that took no part, and `groupCount()` the number of groups.
+
+The leftmost match wins. Among matches with the same start, the first alternative as written that succeeds wins, so `a|ab` matches `a` in `"ab"`.
 
 ### 14.15 Building Strings
 

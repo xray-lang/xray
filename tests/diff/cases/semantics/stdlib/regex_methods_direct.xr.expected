@@ -1,0 +1,30 @@
+3 8 2026- 3
+2026- 2026 null true
+null null null
+(\d+)-(x)?(y*) true true
+2- true true
+compiled a imsU
+compiled a ii
+flag: x
+flag: é
+pattern: unmatched '(' at 0
+pattern: unmatched ')' at 1
+<a1>-<b> <a1>-b
+a0-b0 a0-b
+a1a1-bb a1a1-b
+$-$ $-b
+$1-$1 $1-b
+$b$-$b$ $b$-b
+é1中-é中 é1中-b
+- -b
+replacement: the pattern has no such group at 0
+replacement: the pattern has no such group at 2
+replacement: the pattern has no such group at 0
+replacement: expected a group number and a closing brace at 1
+replacement: expected a group number and a closing brace at 0
+replacement: expected a group number and a closing brace at 0
+["a", "b", "c"] ["a", "b", "c"] ["a", "b", "c"]
+["a", "b,c"] ["a,b,c"] 0 0
+3 2 0 3
+2320
+3 1

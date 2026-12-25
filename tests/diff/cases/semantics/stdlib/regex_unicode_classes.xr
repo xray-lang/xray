@@ -4,7 +4,7 @@ import regex
 fn show(pattern: string, text: string) {
     const re = try! regex.compile(pattern)
     var line = pattern + ":"
-    for (m in regex.findAll(re, text)) { line += " [" + m.text + "]" }
+    for (m in re.findAll(text)) { line += " [" + m.text() + "]" }
     print(line)
 }
 

@@ -196,10 +196,10 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
     def test_regex_object_and_literal_policy_are_source_owned(self) -> None:
         source = (ROOT / "stdlib/regex/regex.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
-        self.assertIn("export final class Regex {", source)
+        self.assertIn("export final class Regex implements Sendable {", source)
         self.assertIn("init(pattern: string, flags: string", source)
         self.assertIn("fn rxParseFlags(", source)
-        self.assertIn("this.prog = Array<i64>()", source)
+        self.assertIn("private const program: Array<i64>", source)
         self.assertNotIn("class Regex {", definitions)
         self.assertNotIn("fn __regexNew {", definitions)
         self.assertNotIn("fn __regexParseFlags {", definitions)
@@ -209,7 +209,8 @@ class StdlibBoundaryManifestTest(unittest.TestCase):
         source = (ROOT / "stdlib/regex/regex.xr").read_text(encoding="utf-8")
         definitions = (ROOT / "stdlib/defs/core.def").read_text(encoding="utf-8")
         self.assertIn("export final class RegexMatch {", source)
-        for field in ("start: i64", "end: i64", "text: string", "groups: Array<string>"):
+        for field in ("const start: i64", "const end: i64", "private const source: string",
+                      "private const offsets: Array<i64>"):
             self.assertIn(field, source)
         for legacy_owner in ("XR_REGEX_MATCH_FIELD_", "regex_match_new", "__regexMatchNew"):
             self.assertNotIn(legacy_owner, definitions)

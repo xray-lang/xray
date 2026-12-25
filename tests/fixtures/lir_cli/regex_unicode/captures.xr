@@ -1,30 +1,30 @@
 import regex
 
 // A failed alternative must restore the captures of its pending sibling.
-var fallback = regex.find(regex.compile("((a)(b)x|a(b))"), "ab")!
-print("[${fallback.groups[1]}][${fallback.groups[2]}][${fallback.groups[3]}][${fallback.groups[4]}]")
+var fallback = regex.compile("((a)(b)x|a(b))").find("ab")!
+print("[${fallback.group(1)}][${fallback.group(2)}][${fallback.group(3)}][${fallback.group(4)}]")
 
 // The branch written first wins, also when a later one is longer.
-var tie = regex.fullFind(regex.compile("(a)|(a)"), "a")!
-print("[${tie.groups[1]}][${tie.groups[2]}]")
-var first = regex.find(regex.compile("(a)|(ab)"), "ab")!
-print("[${first.groups[1]}][${first.groups[2]}]")
+var tie = regex.compile("(a)|(a)").fullFind("a")!
+print("[${tie.group(1)}][${tie.group(2)}]")
+var first = regex.compile("(a)|(ab)").find("ab")!
+print("[${first.group(1)}][${first.group(2)}]")
 
 // Later failed extensions cannot overwrite a previously selected capture.
-var saved = regex.find(regex.compile("((a)b)+"), "aba")!
-print("[${saved.text}][${saved.groups[1]}][${saved.groups[2]}]")
+var saved = regex.compile("((a)b)+").find("aba")!
+print("[${saved.text()}][${saved.group(1)}][${saved.group(2)}]")
 
 var repeated = regex.compile("(a)|(b)")
-var matches = regex.findAll(repeated, "ab")
-print("[${matches[0].groups[1]}][${matches[0].groups[2]}][${matches[1].groups[1]}][${matches[1].groups[2]}]")
-print(regex.replaceAll(repeated, "ab", "<$1|$2>"))
-var end = regex.find(regex.compile("($)"), "abc")!
-print("${end.start}-${end.end}[${end.groups[1]}]")
+var matches = repeated.findAll("ab")
+print("[${matches[0].group(1)}][${matches[0].group(2)}][${matches[1].group(1)}][${matches[1].group(2)}]")
+print(repeated.replaceAll("ab", "<$1|$2>"))
+var end = regex.compile("($)").find("abc")!
+print("${end.start}-${end.end}[${end.group(1)}]")
 
 // Skipping a group in the last iteration preserves its earlier capture.
-var skip = regex.fullFind(regex.compile("(a(b)?)+"), "aba")!
-print("[${skip.groups[1]}][${skip.groups[2]}]")
-var nullable = regex.find(regex.compile("((a?)*)b"), "ab")!
-print("[${nullable.groups[1]}][${nullable.groups[2]}]")
-var lazy = regex.find(regex.compile("(a+?)"), "aaa")!
-print("[${lazy.groups[1]}]")
+var skip = regex.compile("(a(b)?)+").fullFind("aba")!
+print("[${skip.group(1)}][${skip.group(2)}]")
+var nullable = regex.compile("((a?)*)b").find("ab")!
+print("[${nullable.group(1)}][${nullable.group(2)}]")
+var lazy = regex.compile("(a+?)").find("aaa")!
+print("[${lazy.group(1)}]")

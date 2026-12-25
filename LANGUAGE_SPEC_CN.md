@@ -629,7 +629,7 @@ var decimal = re"\d+\.\d+"
 - `re` 后面紧跟双引号时识别为正则字面量；其他位置的 `re` 是普通标识符。
 - 内容是合法 UTF-8，按 raw 规则保留反斜杠，不解释字符串转义，也不进行 `${...}` 插值。inline / block 引号、物理换行及缩进裁剪规则与 §1.6.5 的 raw 引号形式相同。
 - 标志写在正则内容内部：`(?i)` 忽略大小写、`(?m)` 多行、`(?s)` 允许点号匹配换行。字面量没有后缀标志；`g` 不是正则标志。全局匹配使用 `findAll` / `replaceAll`，首个匹配使用 `find` / `replace`。
-- 字面量在编译期解析并预编译为不可变 `RegexPlan`；无效模式产生带源码位置的编译错误。动态构造使用 `Regex(text)`，在运行时检查输入模式。
+- 字面量在编译期解析并预编译为不可变 `RegexPlan`；无效模式产生带源码位置的编译错误。动态构造使用 `regex.compile(text)`，在运行时检查输入模式。
 - `/` 只有除法和 `/=` 复合赋值的操作符含义；注释仍使用 `//` 与 `/* ... */`。
 
 ### 1.7 操作符与 Token
@@ -7229,14 +7229,23 @@ print(len(empty))           // 0
 
 ### 14.14 `Regex`
 
+`regex.compile(pattern, flags?)` 编译一个模式，返回 `Regex`；模式或标志有错时抛出 `RegexError`。`Regex` 不可变，任务之间可以共享。标志是字母：`i` 忽略大小写，`m` 让 `^`、`$` 匹配每一行，`s` 让点号匹配换行，`U` 交换带 `?` 与不带 `?` 的量词。
+
 | 方法 | 说明 |
 |--|--|
-| `test(s)` | 是否匹配 |
-| `find(s)` | 首个匹配 |
-| `findAll(s)` | 所有匹配 |
-| `findText(s)` / `findGroup(s, index)` | 首个匹配文本 / 捕获组文本 |
-| `replace(s, replacement)` | 替换 |
-| `split(s, limit?)` | 分割 |
+| `test(text)` | 是否有匹配 |
+| `count(text)` | 匹配的个数 |
+| `find(text, offset?)` | 从字节位置 `offset` 起的首个匹配，没有时为 `null` |
+| `fullFind(text)` | 覆盖整段文本的匹配，没有时为 `null` |
+| `findAll(text, limit?)` | 从左到右互不重叠的所有匹配 |
+| `replace(text, by)` / `replaceAll(text, by)` | 替换首个匹配 / 所有匹配 |
+| `split(text, limit?)` | 以匹配为分隔的各段 |
+
+`limit` 是结果个数的上限，`null` 表示不限。替换文本中，`$1` 与 `${1}` 代表分组，`$0` 代表整个匹配，`$$` 代表 `$`；分组不存在或 `${` 没有闭合时抛出 `RegexError.Replacement`。在普通字符串字面量里 `${1}` 须写成 `\${1}`。
+
+`RegexMatch` 有字段 `start`、`end`，是被搜索文本中的字节位置；`text()` 返回匹配的文本，`group(index)` 返回分组的文本，没有参与匹配的分组为 `null`，`groupCount()` 返回分组个数。
+
+起点最靠左的匹配优先；起点相同时，按书写顺序取第一个能成功的备选分支，因此 `a|ab` 在 `"ab"` 中匹配 `a`。
 
 ### 14.15 构建字符串
 
@@ -7401,7 +7410,7 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 | 模块 | 关键 API |
 |--|--|
-| `regex` | `compile(pattern)` 返回 `Regex`；详见 §14.14。也支持 `/pattern/flags` 字面量 |
+| `regex` | `compile(pattern)` 返回 `Regex`；详见 §14.14。正则字面量写作 `re"..."`，见 §1.6.7 |
 | `text` | `lower` `upper` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `reverseRunes` `translate` |
 十进制文本解析由 exact scalar 静态命名空间提供：`i64.parse(s)` / `i64.tryParse(s)` 与 `f64.parse(s)` / `f64.tryParse(s)`。数值间转换使用显式 `as`。
 

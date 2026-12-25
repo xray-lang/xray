@@ -628,7 +628,7 @@ var decimal = re"\d+\.\d+"
 - `re` immediately followed by a double quote starts a regex literal; elsewhere `re` is an ordinary identifier.
 - The body is valid UTF-8 and preserves backslashes under raw rules, without string escape processing or `${...}` interpolation. Inline / block fences, physical line endings and indentation stripping follow the raw quoted forms in §1.6.5.
 - Flags appear inside the pattern: `(?i)` ignores case, `(?m)` enables multiline matching, and `(?s)` lets a dot match a newline. Literals have no suffix flags; `g` is not a regex flag. Use `findAll` / `replaceAll` for global matching and `find` / `replace` for the first match.
-- A literal is parsed and precompiled into an immutable `RegexPlan` at compile time; an invalid pattern produces a compile error with a source location. Dynamic construction uses `Regex(text)` and validates the input pattern at runtime.
+- A literal is parsed and precompiled into an immutable `RegexPlan` at compile time; an invalid pattern produces a compile error with a source location. Dynamic construction uses `regex.compile(text)` and validates the input pattern at runtime.
 - `/` has only the operator roles of division and `/=` compound assignment; comments continue to use `//` and `/* ... */`.
 
 ### 1.7 Operators and Tokens
@@ -7277,14 +7277,23 @@ The `datetime` module provides factory functions through `import datetime`: `now
 
 ### 14.14 `Regex`
 
+`regex.compile(pattern, flags?)` compiles a pattern into a `Regex` and throws `RegexError` for a wrong pattern or flag. A `Regex` never changes, so tasks may share it. The flags are letters: `i` ignores case, `m` lets `^` and `$` match at every line, `s` lets a dot match a newline, and `U` swaps the meaning of a quantifier with and without `?`.
+
 | Method | Description |
 |--|--|
-| `test(s)` | match predicate |
-| `find(s)` | first match |
-| `findAll(s)` | all matches |
-| `findText(s)` / `findGroup(s, index)` | first matched text / capture-group text |
-| `replace(s, replacement)` | replacement |
-| `split(s, limit?)` | split |
+| `test(text)` | whether there is a match |
+| `count(text)` | number of matches |
+| `find(text, offset?)` | first match at or after the byte position `offset`, or `null` |
+| `fullFind(text)` | match that covers the whole text, or `null` |
+| `findAll(text, limit?)` | all matches from left to right, none overlapping another |
+| `replace(text, by)` / `replaceAll(text, by)` | replace the first match / every match |
+| `split(text, limit?)` | the parts between the matches |
+
+`limit` is the largest number of results, and `null` means no limit. In a replacement, `$1` and `${1}` stand for a group, `$0` for the whole match, and `$$` for `$`; a group that does not exist or an unclosed `${` throws `RegexError.Replacement`. An ordinary string literal spells `${1}` as `\${1}`.
+
+A `RegexMatch` has the fields `start` and `end`, byte positions in the searched text; `text()` returns the matched text, `group(index)` the text of a group, or `null` for a group that took no part, and `groupCount()` the number of groups.
+
+The leftmost match wins. Among matches with the same start, the first alternative as written that succeeds wins, so `a|ab` matches `a` in `"ab"`.
 
 ### 14.15 Building Strings
 
@@ -7449,7 +7458,7 @@ Every function except `randomInt` takes and returns `f64`. A call written entire
 
 | Module | Key APIs |
 |--|--|
-| `regex` | `compile(pattern)` returns `Regex`; see §14.14. The `/pattern/flags` literal form is also supported |
+| `regex` | `compile(pattern)` returns `Regex`; see §14.14. A regex literal is written `re"..."`, see §1.6.7 |
 | `text` | `lower` `upper` `trim` `trimStart` `trimEnd` `padStart` `padEnd` `reverseRunes` `translate` |
 Decimal text parsing is owned by exact scalar static namespaces: `i64.parse(s)` / `i64.tryParse(s)` and `f64.parse(s)` / `f64.tryParse(s)`. Numeric conversions use explicit `as`.
 

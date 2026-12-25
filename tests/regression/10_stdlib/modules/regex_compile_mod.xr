@@ -5,13 +5,13 @@
 
 import regex
 
-const RE_DIGIT = (regex.compile(r"^\d+$"))
-const RE_WORD = (regex.compile(r"^[a-zA-Z_]\w*$"))
+const RE_DIGIT = regex.compile(r"^\d+$")
+const RE_WORD = regex.compile(r"^[a-zA-Z_]\w*$")
 
 export fn isDigit(s: string) -> bool {
-    return regex.test(RE_DIGIT, s)
+    return RE_DIGIT.test(s)
 }
 
 export fn isWord(s: string) -> bool {
-    return regex.test(RE_WORD, s)
+    return RE_WORD.test(s)
 }

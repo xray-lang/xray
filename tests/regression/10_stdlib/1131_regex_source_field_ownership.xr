@@ -7,12 +7,12 @@ fn makeDynamicPattern(seed: i64) -> string {
 
 fn makeRegexAcrossFrame(seed: i64) throws(regex.RegexError) -> Regex {
     var pattern = makeDynamicPattern(seed)
-    return (regex.compile(pattern))
+    return regex.compile(pattern)
 }
 
 fn makeMatchAcrossFrame(pattern: Regex, seed: i64) throws(TestFailure) -> RegexMatch {
     var text = "prefix target" + string(seed) + string(seed) + " suffix"
-    var found = regex.find(pattern, text)
+    var found = pattern.find(text)
     expect(found != null)
     return found!
 }
@@ -20,7 +20,7 @@ fn makeMatchAcrossFrame(pattern: Regex, seed: i64) throws(TestFailure) -> RegexM
 fn makeMatchesAcrossFrame(pattern: Regex, seed: i64) -> Array<RegexMatch> {
     var text = "alpha" + string(seed) + " beta" + string(seed) + string(seed) +
                " gamma" + string(seed) + string(seed) + string(seed)
-    return regex.findAll(pattern, text)
+    return pattern.findAll(text)
 }
 
 fn churnReleasedStorage(seed: i64) throws(TestFailure) {
@@ -41,12 +41,12 @@ fn constructReadAndDropResults(round: i64) throws(regex.RegexError | TestFailure
     var pattern = (makeRegexAcrossFrame(7))
     var matches = makeMatchesAcrossFrame(pattern, 7)
     expectEqual(len(matches), 3)
-    expectEqual(matches[0].text, "alpha7")
-    expectEqual(matches[1].groups[2], "77")
-    expectEqual(matches[2].text, "gamma777")
+    expectEqual(matches[0].text(), "alpha7")
+    expectEqual(matches[1].group(2), "77")
+    expectEqual(matches[2].text(), "gamma777")
 
     var missing = "missing_" + string(round)
-    expectEqual(regex.find(pattern, missing), null)
+    expect(pattern.find(missing) == null)
 }
 
 @test
@@ -54,28 +54,28 @@ fn test_regex_source_fields_own_borrowed_values() throws(regex.RegexError) {
     var pattern = (makeRegexAcrossFrame(7))
     churnReleasedStorage(11)
     expectEqual(pattern.pattern, "([a-z]+)(7+)")
-    expectEqual(regex.test(pattern, "target777"), true)
+    expectEqual(pattern.test("target777"), true)
 
     var found = makeMatchAcrossFrame(pattern, 7)
     churnReleasedStorage(23)
-    expectEqual(found.text, "target77")
-    expectEqual(len(found.groups), 3)
-    expectEqual(found.groups[0], "target77")
-    expectEqual(found.groups[1], "target")
-    expectEqual(found.groups[2], "77")
+    expectEqual(found.text(), "target77")
+    expectEqual(found.groupCount(), 2)
+    expectEqual(found.group(0), "target77")
+    expectEqual(found.group(1), "target")
+    expectEqual(found.group(2), "77")
 
     var matches = makeMatchesAcrossFrame(pattern, 7)
     churnReleasedStorage(29)
     expectEqual(len(matches), 3)
-    expectEqual(matches[0].text, "alpha7")
-    expectEqual(matches[0].groups[1], "alpha")
-    expectEqual(matches[1].text, "beta77")
-    expectEqual(matches[1].groups[2], "77")
-    expectEqual(matches[2].text, "gamma777")
-    expectEqual(matches[2].groups[1], "gamma")
+    expectEqual(matches[0].text(), "alpha7")
+    expectEqual(matches[0].group(1), "alpha")
+    expectEqual(matches[1].text(), "beta77")
+    expectEqual(matches[1].group(2), "77")
+    expectEqual(matches[2].text(), "gamma777")
+    expectEqual(matches[2].group(1), "gamma")
 
     var noMatchText = "no_digits_" + string(41)
-    expectEqual(regex.find(pattern, noMatchText), null)
+    expect(pattern.find(noMatchText) == null)
 
     for (var round = 0; round < 200; round++) {
         (constructReadAndDropResults(round))

@@ -12,58 +12,58 @@ import regex
 @test
 fn test_basic_regex_literal() {
     var re = /hello/
-    expectEqual(regex.test(re, "hello world"), true)
-    expectEqual(regex.test(re, "goodbye"), false)
+    expectEqual(re.test("hello world"), true)
+    expectEqual(re.test("goodbye"), false)
 }
 
 // 测试数字匹配
 @test
 fn test_digit_pattern() {
     var re = /[0-9]+/
-    expectEqual(regex.test(re, "abc123"), true)
-    expectEqual(regex.test(re, "abcdef"), false)
+    expectEqual(re.test("abc123"), true)
+    expectEqual(re.test("abcdef"), false)
 }
 
 // 测试字母匹配
 @test
 fn test_letter_pattern() {
     var re = /[a-z]+/
-    expectEqual(regex.test(re, "hello"), true)
-    expectEqual(regex.test(re, "123"), false)
+    expectEqual(re.test("hello"), true)
+    expectEqual(re.test("123"), false)
 }
 
 // 测试捕获组
 @test
 fn test_capture_groups() {
     var re = /([0-9]+)-([0-9]+)/
-    var result = regex.find(re, "测试: 123-456 结果")
+    var result = re.find("测试: 123-456 结果")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "123-456")
+    expectEqual(result!.text(), "123-456")
 }
 
 // 测试复杂模式（锚定全匹配）
 @test
 fn test_complex_pattern() {
     var re = /^[a-zA-Z][a-zA-Z0-9_]*$/
-    expectEqual(regex.test(re, "abc123"), true)
-    expectEqual(regex.test(re, "_abc"), false)
-    expectEqual(regex.test(re, "123abc"), false)
+    expectEqual(re.test("abc123"), true)
+    expectEqual(re.test("_abc"), false)
+    expectEqual(re.test("123abc"), false)
 }
 
 // 测试空 pattern
 @test
 fn test_word_boundary() {
     var re = /world/
-    var result = regex.find(re, "hello world!")
+    var result = re.find("hello world!")
     expectEqual(result != null, true)
-    expectEqual(result!.text, "world")
+    expectEqual(result!.text(), "world")
 }
 
 // 测试 replace
 @test
 fn test_replace() {
     var re = /[0-9]+/
-    var result = regex.replace(re, "abc123def", "X")
+    var result = re.replace("abc123def", "X")
     expectEqual(result, "abcXdef")
 }
 
@@ -71,7 +71,7 @@ fn test_replace() {
 @test
 fn test_replace_all() {
     var re = /[0-9]+/
-    var result = regex.replaceAll(re, "a1b2c3", "X")
+    var result = re.replaceAll("a1b2c3", "X")
     expectEqual(result, "aXbXcX")
 }
 
@@ -79,7 +79,7 @@ fn test_replace_all() {
 @test
 fn test_split() {
     var re = /[,;]/
-    var parts = regex.split(re, "a,b;c")
+    var parts = re.split("a,b;c")
     expectEqual(len(parts), 3)
     expectEqual(parts[0], "a")
     expectEqual(parts[1], "b")

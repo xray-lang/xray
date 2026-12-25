@@ -2,4 +2,4 @@ import regex
 import { Regex } from regex
 
 var re: Regex = /a+/
-print(regex.test(re, "aaa"))
+print(re.test("aaa"))
