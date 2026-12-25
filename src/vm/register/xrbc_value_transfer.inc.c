@@ -219,6 +219,13 @@ static bool rbc_value_transfer(RbcStringAdmission *state, uint32_t index) {
         }
         return rbc_value_flow_write(state,code,access.result,(RbcValueEdgeState){.value={0,RBC_BITS}});
     }
+    case XR_RBC_VALUE_STRING_DECODE:
+        if (!rbc_value_flow_read(state, code, access.source, &incoming) ||
+            incoming.value.state != RBC_SLICE_BORROWED || !rbc_bits_destination(state, access.window)) return false;
+        state->state[access.window] = RBC_BITS;
+        state->origin[access.window] = 0;
+        return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}}) &&
+            rbc_value_flow_write(state, code, access.other, (RbcValueEdgeState){.value={0,RBC_BITS}});
     case XR_RBC_VALUE_SCOPE_ERROR:
         if (state->state[access.window] != RBC_BITS) return false;
         return rbc_value_flow_write(state, code, access.result, (RbcValueEdgeState){.value={0,RBC_BITS}});

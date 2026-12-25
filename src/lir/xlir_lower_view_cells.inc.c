@@ -30,7 +30,7 @@ static void lower_view_lifetime(const XrLirModule *m, const XrLirFunctionData *f
                         life[b].needed |= op->edges[e].arguments[a] == id;
             }
             XrLirSliceIntrinsic role;
-            bool ends = (op->op == XR_LIR_SLICE_CLEANUP || op->op == XR_LIR_SLICE_FORMAL_CLEANUP) && op->bits == id;
+            bool ends = op->op == XR_LIR_SLICE_CLEANUP && op->bits == id;
             if (op->op == XR_LIR_CALL_INTRINSIC && op->operand_count && op->operands[0] == id &&
                 xr_lir_slice_intrinsic_view(m, op->intrinsic, &role) == XR_LIR_OK)
                 ends |= role.operation == XR_LIR_SLICE_OP_MUT_MOVE;
@@ -94,8 +94,7 @@ static bool lower_view_failure_cleanups(LowerFunction *f) {
             if (!grown) { good = false; break; }
             items = grown;
             items[count++] = (XrLirCleanupInsertion){.block={c->module,f->function.id,target},
-                .target={c->module,f->function.id,n},.op=value->parameter && !value->block ?
-                    XR_LIR_SLICE_FORMAL_CLEANUP : XR_LIR_SLICE_CLEANUP,.source=term->source};
+                .target={c->module,f->function.id,n},.op=XR_LIR_SLICE_CLEANUP,.source=term->source};
         }
     }
     if (good && count) good = lower_build(c, xr_lir_internal_cleanup_batch(c->module, f->function, items, count));

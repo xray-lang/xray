@@ -398,7 +398,7 @@ static inline bool xr_lir_print_operand(XrLirType type) {
 }
 
 static inline bool xr_lir_typed_invoke(XrLirOp op) {
-    return op == XR_LIR_INVOKE || op == XR_LIR_INVOKE_INDIRECT;
+    return op == XR_LIR_INVOKE || op == XR_LIR_INVOKE_INDIRECT || op == XR_LIR_STRING_DECODE;
 }
 
 /* Checked calls produce the first receiver parameter on either selected edge.

@@ -715,12 +715,8 @@ static bool c_sum_point(const XrLirInstructionView *);
 static bool c_sum_location_point(LirC *, const XrLirInstructionView *);
 static void c_sum_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static bool c_owner_locals(LirC *);
-static bool c_strict_utf8_function(const LirC *c, uint32_t id) {
-    return c->request->module->functions[id - 1].strict_utf8;
-}
 static void c_owned_source(LirC *c, uint32_t source) {
-    if (!source && c_strict_utf8_function(c, c->function.id)) c_text(c, "xrl_call_source");
-    else c_format(c, "UINT32_C(%" PRIu32 ")", source);
+    c_format(c, "UINT32_C(%" PRIu32 ")", source);
 }
 #include "xlir_c_view.inc.c"
 #include "xlir_c_display.inc.c"
@@ -987,7 +983,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         case XR_LIR_BR: case XR_LIR_CONDBR: case XR_LIR_RET:
         case XR_LIR_RETURN_ERROR:
             break;
-        case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN:
+        case XR_LIR_FAIL_STATUS: case XR_LIR_FAIL_BR: case XR_LIR_FAIL_RETURN: case XR_LIR_STRING_DECODE:
             c->runtime = true;
             break;
         case XR_LIR_REPLACED_ERROR_LEAVE:
@@ -2079,7 +2075,6 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     if (callee.result != XR_LIR_UNIT && !owned) c_format(c,"&v%" PRIu32 ", ",normal.parameters[0]);
     c_text(c,"&");
     c_value(c,failure.parameters[0]);
-    if (!indirect && c_strict_utf8_function(c, v->callee)) c_format(c, ", UINT32_C(%" PRIu32 ")", source);
     c_text(c, ");\n");
     /* A host request or deadline can cancel a synchronous test. Its boundary must
      * retire its frame without reading the unwritten business error. */
@@ -2102,6 +2097,35 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     c_edge(c, &v->edges[1], 2, source, xr_lir_edge_parameter_offset(v, 1));
     c_text(c, "    }\n");
     c_consumed_arguments_end(c, moved);
+}
+
+/* Each edge leaves inside its own arm, so the String and the error are both
+ * written before the block that receives them. The status ends before that,
+ * because an edge can declare its own. */
+static void c_string_decode(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrLirModule *m = c->request->module;
+    XrLirBlockView normal, failure;
+    xr_lir_block_view(m, (XrLirBlock){m, c->function.id, v->edges[0].target}, &normal);
+    xr_lir_block_view(m, (XrLirBlock){m, c->function.id, v->edges[1].target}, &failure);
+    const XrLirValueHome *made = c->homes ? &c->homes->values[normal.parameters[0]] : NULL;
+    if (!made || made->owner_count != 1 || made->first_owner == SIZE_MAX) {
+        c_error(c, XR_LIR_C_INVALID_LIR, "strict decoding has no String result home");
+        return;
+    }
+    c_values_ensure(c, source);
+    c_text(c, "    { XrtManagedHeader *xrl_made = NULL;\n    { XrtManagedStatus status = xrt_window_strict_utf8(&");
+    c_value(c, v->operands[0]);
+    c_format(c, ", UINT32_C(%" PRIu32 "), &xrl_made);\n", source);
+    c_view_require(c, source);
+    c_text(c, "    }\n    if (xrl_made) {\n");
+    c_frame_home_store(c, made->first_owner);
+    c_text(c, "xrl_made);\n");
+    c_edge(c, &v->edges[0], 1, source, xr_lir_edge_parameter_offset(v, 0));
+    c_text(c, "    }\n    ");
+    c_value(c, failure.parameters[0]);
+    c_format(c, " = (%s){0};\n", c_type(c, c_value_type(c, failure.parameters[0])));
+    c_edge(c, &v->edges[1], 2, source, xr_lir_edge_parameter_offset(v, 1));
+    c_text(c, "    }\n");
 }
 
 /* The word that carries scalar message VALUE of TYPE, and the way back. */
@@ -3346,6 +3370,9 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_INVOKE:
             c_invoke(c,v,value_source);
+            break;
+        case XR_LIR_STRING_DECODE:
+            c_string_decode(c, v, value_source);
             break;
         case XR_LIR_REPLACED_ERROR_LEAVE:
             c_text(c,"    xrt_replaced_error_leave();\n");

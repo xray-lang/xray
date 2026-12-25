@@ -299,7 +299,9 @@ static const XrLirInstructionView *lir_terminator(const XrLirFunctionData *, uin
 static bool lir_slice_cleanup_target(const XrLirModule *m, const XrLirFunctionData *f, uint64_t id) {
     if (!id || id > f->value_count || !xr_lir_internal_slice_type(m, f->values[id - 1].type)) return false;
     XrLirValueData value = f->values[id - 1];
-    if (value.parameter) return value.block && value.block <= f->block_count &&
+    if (value.parameter && !value.block) return value.instruction < f->parameter_count &&
+        f->parameters[value.instruction] == id;
+    if (value.parameter) return value.block <= f->block_count &&
         value.instruction < f->blocks[value.block - 1].parameter_count &&
         f->blocks[value.block - 1].parameters[value.instruction] == id;
     const XrLirInstructionView *definition = xr_lir_internal_value_definition(f, (uint32_t)id);
@@ -312,12 +314,6 @@ static bool lir_slice_cleanup_target(const XrLirModule *m, const XrLirFunctionDa
     }
     return definition->op == XR_LIR_CALL_INTRINSIC && xr_lir_slice_intrinsic_view(m, definition->intrinsic, &role) == XR_LIR_OK &&
         xr_lir_slice_role_creates(role.operation);
-}
-static bool lir_slice_formal_cleanup_target(const XrLirModule *m, const XrLirFunctionData *f, uint64_t id) {
-    if (!id || id > f->value_count || !xr_lir_internal_slice_type(m, f->values[id - 1].type)) return false;
-    const XrLirValueData *value = &f->values[id - 1];
-    return value->parameter && !value->block && value->instruction < f->parameter_count &&
-        f->parameters[value->instruction] == id;
 }
 
 static bool lir_consumed_formal(const XrLirFunctionData *, uint32_t);
@@ -830,6 +826,17 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
     }
 }
 
+/* The error a STRING_DECODE delivers has nothing to say beyond its type, so
+ * the edge's own receiver names it: a fieldless enum of one variant. */
+static XrLirType lir_decode_error(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
+    uint32_t target = v->edges[1].target, variants = 0;
+    if (!target || target > f->block_count || !f->blocks[target - 1].parameter_count) return XR_LIR_TYPE_INVALID;
+    uint32_t received = f->blocks[target - 1].parameters[0];
+    if (!received || received > f->value_count) return XR_LIR_TYPE_INVALID;
+    XrLirType error = f->values[received - 1].type;
+    return xr_lir_fieldless_error(m, error, &variants) && variants == 1 ? error : XR_LIR_TYPE_INVALID;
+}
+
 static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, const XrLirInstructionView *v) {
     const XrLirFunctionData *callee = v->op == XR_LIR_INVOKE && v->callee && v->callee <= m->function_count ?
         &m->functions[v->callee - 1] : NULL;
@@ -837,7 +844,8 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
     if (v->op == XR_LIR_INVOKE_INDIRECT && (!v->operand_count ||
         xr_lir_callable_type_view(m, f->values[v->operands[0] - 1].type, &indirect) != XR_LIR_OK ||
         !indirect.throws)) return false;
-    XrLirType invoke_error = callee ? callee->error : indirect.error_type;
+    bool decode = v->op == XR_LIR_STRING_DECODE;
+    XrLirType invoke_error = decode ? lir_decode_error(m, f, v) : callee ? callee->error : indirect.error_type;
     if (xr_lir_typed_invoke(v->op) && (!invoke_error || v->edges[0].target == v->edges[1].target))
         return false;
     bool failure = v->op == XR_LIR_FAIL_BR;
@@ -885,7 +893,7 @@ static bool lir_edges_valid(const XrLirModule *m, const XrLirFunctionData *f, co
             continue;
         }
         if (invoke_error) {
-            XrLirType produced = e ? invoke_error : callee ? callee->result : indirect.result;
+            XrLirType produced = e ? invoke_error : decode ? v->type : callee ? callee->result : indirect.result;
             uint32_t parameter = target->parameter_count && target->parameters ? target->parameters[0] : 0;
             uint32_t offset = xr_lir_edge_parameter_offset(v, e);
             if (target->parameter_count < offset ||
@@ -1086,8 +1094,7 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_ERROR_SNAPSHOT &&
         v->op != XR_LIR_REPLACED_ERROR_ENTER && v->op != XR_LIR_SUM_NEW && v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE &&
         v->op != XR_LIR_CALL_NATIVE &&
-        v->op != XR_LIR_SLICE_CLEANUP &&
-        v->op != XR_LIR_SLICE_FORMAL_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
+        v->op != XR_LIR_SLICE_CLEANUP && v->op != XR_LIR_MAP_LITERAL_NEW &&
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE && v->op != XR_LIR_TASK_POLL &&
         v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY &&
@@ -1119,10 +1126,9 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         }
         return XR_LIR_OK;
     }
-    if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
-        bool target = v->op == XR_LIR_SLICE_FORMAL_CLEANUP ?
-            lir_slice_formal_cleanup_target(m, f, v->bits) : lir_slice_cleanup_target(m, f, v->bits);
-        if (v->type != XR_LIR_UNIT || v->edge_count || v->result || !target) goto invalid;
+    if (v->op == XR_LIR_SLICE_CLEANUP) {
+        if (v->type != XR_LIR_UNIT || v->edge_count || v->result ||
+            !lir_slice_cleanup_target(m, f, v->bits)) goto invalid;
         return XR_LIR_OK;
     }
     if (xr_lir_generator_op(v->op)) {
@@ -1403,6 +1409,12 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         if (!xr_lir_internal_array_instruction(m, f, v)) goto invalid;
         return XR_LIR_OK;
     }
+    if (v->op == XR_LIR_STRING_DECODE) {
+        XrLirTypeView bytes;
+        if (v->type != XR_LIR_STRING || xr_lir_type_view(m, f->values[v->operands[0] - 1].type, &bytes) != XR_LIR_OK ||
+            bytes.kind != XR_LIR_TYPE_SLICE || bytes.element != XR_LIR_U8 || !lir_invoke_forwarded(m, f, v)) goto invalid;
+        return XR_LIR_OK;
+    }
     if (v->op == XR_LIR_CALL_INTRINSIC) {
 
         for (uint32_t i = 0; i < m->intrinsic_count; ++i) {
@@ -1449,8 +1461,6 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
                 XrLirSliceIntrinsic slice;
                 if (!lir_signature_matches(m, f, v, entry->parameters, entry->parameter_count, entry->result) ||
                     xr_lir_slice_intrinsic_view(m, entry->id, &slice) != XR_LIR_OK) goto invalid;
-                if (slice.operation == XR_LIR_SLICE_OP_STRICT_UTF8 &&
-                    (!f->strict_utf8 || f->parameter_count != 1 || v->operands[0] != f->parameters[0])) goto invalid;
                 if (slice.operation == XR_LIR_SLICE_OP_NEW) {
                     const XrLirValueData *binding = &f->values[v->operands[0] - 1];
                     if (slice.binding_type == XR_LIR_STATE_REF) {
@@ -1610,7 +1620,6 @@ typedef struct LirGraph {
     uint32_t count, entry;
     uint32_t *memory, *offsets, *predecessors, *order, *rank, *idom, *stack, *next, *cursor;
     uint8_t *multiplicity;
-    uint32_t *cleanup_rank;
     bool owns_multiplicity;
 } LirGraph;
 
@@ -1745,13 +1754,6 @@ static bool lir_invoke_edges(const XrLirModule *m, uint32_t function, const XrLi
         f->blocks[f->entry - 1].instruction_count != 1 ||
         lir_terminator(f, f->entry - 1)->op != XR_LIR_INVOKE))
         return false;
-    if (f->strict_utf8) {
-        const XrLirInstructionView *decode = &f->blocks[f->entry - 1].instructions[0].view;
-        XrLirSliceIntrinsic role;
-        if (decode->op != XR_LIR_CALL_INTRINSIC ||
-            xr_lir_slice_intrinsic_view(m, decode->intrinsic, &role) != XR_LIR_OK ||
-            role.operation != XR_LIR_SLICE_OP_STRICT_UTF8) return false;
-    }
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrLirInstructionView *term = lir_terminator(f, b);
         if (startup && term->op != XR_LIR_INVOKE && term->op != XR_LIR_UNCAUGHT_ERROR && term->op != XR_LIR_RET)
@@ -2075,9 +2077,6 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
         f->parameter_count, f->kind == XR_LIR_FUNCTION_DEFINITION && !f->error &&
             !f->closure.callable && !f->generator && !f->initializer_module && !startup && m->state_entry != function))
         return false;
-    if (f->strict_utf8 && (startup || m->state_entry == function || f->initializer_module ||
-        f->kind != XR_LIR_FUNCTION_DEFINITION || !f->error || f->result != XR_LIR_STRING ||
-        f->parameter_count != 1 || f->closure.callable)) return false;
     if (startup && (f->kind!=XR_LIR_FUNCTION_DEFINITION || f->initializer_module ||
         f->error || f->closure.callable || f->parameter_count!=(uint32_t)m->state_layout_set ||
         (m->state_layout_set && (f->parameter_types[0]!=XR_LIR_STATE || m->state_entry!=m->startup_entry))))
@@ -2098,7 +2097,7 @@ static bool lir_function_shape(const XrLirModule *m, const XrLirFunctionData *f)
     if (f->generator && ((f->generator != XR_LIR_I64 && f->generator != XR_LIR_RUNE) ||
         f->kind != XR_LIR_FUNCTION_DEFINITION ||
         f->result != XR_LIR_UNIT || f->error || f->initializer_module || startup ||
-        m->state_entry == function || f->closure.callable || f->test_error_boundary || f->strict_utf8 ||
+        m->state_entry == function || f->closure.callable || f->test_error_boundary ||
         f->consumed_parameter_count)) return false;
     uint32_t class_refs = 0;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
@@ -2517,7 +2516,7 @@ static XrLirStatus lir_startup_inventory(const XrLirModule *m,XrLirDiagnostic *d
 }
 
 static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d,
-    XrLirBlockConstructionFacts *multiplicity) {
+    uint8_t **multiplicity) {
     if (d)
         memset(d, 0, sizeof(*d));
     if (!m || m->failure != XR_LIR_OK || m->function_count > m->function_capacity ||
@@ -2658,9 +2657,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
             status = xr_lir_internal_error(d, "invoke requires dedicated normal and error successors",
                                            index + 1, 0, 0, NULL);
         if (status==XR_LIR_OK) {
-            XrLirBlockConstructionFacts blocks={0};
-            status=lir_block_multiplicity_create(f,multiplicity && lir_cleanup_rank_needed(f),&blocks);
-            graph.multiplicity=blocks.may_repeat;graph.cleanup_rank=blocks.sink_first;
+            status=lir_block_multiplicity_create(f,&graph.multiplicity);
             graph.owns_multiplicity=status==XR_LIR_OK;
         }
         if (status == XR_LIR_OK) status = lir_task_owners(m, f, index + 1, &graph, d);
@@ -2682,7 +2679,7 @@ static XrLirStatus lir_verify_structure(const XrLirModule *m, XrLirDiagnostic *d
                 index + 1, 0, 0, NULL);
         if (status == XR_LIR_OK) status = lir_state_function(m, index, d);
         if (status==XR_LIR_OK && multiplicity) {
-            multiplicity[index]=(XrLirBlockConstructionFacts){graph.multiplicity,graph.cleanup_rank,f->block_count};
+            multiplicity[index]=graph.multiplicity;
             graph.owns_multiplicity=false;
         }
         if (graph.owns_multiplicity) xr_free(graph.multiplicity);
@@ -2792,7 +2789,7 @@ static XrLirStatus lir_verify_sync_borrow_paths(const XrLirModule *m, XrLirDiagn
 }
 
 static XrLirStatus lir_verify(const XrLirModule *m, XrLirDiagnostic *d,
-    XrLirBlockConstructionFacts *multiplicity) {
+    uint8_t **multiplicity) {
     XrLirStatus status=lir_verify_structure(m,d,multiplicity);
     if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m,d,false);
     if (status == XR_LIR_OK) status = lir_verify_sync_borrow_paths(m,d,true);
@@ -2819,7 +2816,7 @@ XR_FUNC void xr_lir_internal_block_multiplicity_free(uint8_t *multiplicity) {
 XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnostic *d) {
     if (!m || m->finished)
         return lir_status_error(d, XR_LIR_INVALID_STATE, "module is already published");
-    XrLirBlockConstructionFacts *multiplicity=m->function_count ? xr_calloc(m->function_count,sizeof(*multiplicity)) : NULL;
+    uint8_t **multiplicity=m->function_count ? xr_calloc(m->function_count,sizeof(*multiplicity)) : NULL;
     if (m->function_count && !multiplicity)
         return lir_status_error(d,XR_LIR_OUT_OF_MEMORY,"cannot own block construction multiplicity");
     XrLirStatus status = lir_verify(m, d, multiplicity);
@@ -2827,13 +2824,12 @@ XR_FUNC XrLirStatus xr_lir_internal_finish_verify(XrLirModule *m, XrLirDiagnosti
     if (status == XR_LIR_OK) {
         for (uint32_t f=0;f<m->function_count;++f) {
             XR_CHECK(!m->functions[f].block_multiplicity,"finished block facts publish once into their actual function");
-            m->functions[f].block_multiplicity=multiplicity[f].may_repeat;
-            m->functions[f].block_cleanup_rank=multiplicity[f].sink_first;
+            m->functions[f].block_multiplicity=multiplicity[f];
             m->functions[f].block_multiplicity_count=m->functions[f].block_count;
-            multiplicity[f]=(XrLirBlockConstructionFacts){0};
+            multiplicity[f]=NULL;
         }
     }
-    for (uint32_t f=0;f<m->function_count;++f) xr_free(multiplicity[f].may_repeat);
+    for (uint32_t f=0;f<m->function_count;++f) xr_free(multiplicity[f]);
     xr_free(multiplicity);
     return status;
 }

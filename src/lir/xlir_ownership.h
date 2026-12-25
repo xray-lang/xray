@@ -64,11 +64,11 @@ typedef enum XrLirOwnershipTransferMode {
     XR_LIR_OWNERSHIP_TRANSFER_MOVE
 } XrLirOwnershipTransferMode;
 
-/* Logical cleanup always ends its loan. The optional physical no-op requires
- * a fresh common CFG proof that this activation never constructed its keeper. */
+/* A cleanup always ends its logical loan. It is EMPTY where its keeper holds
+ * nothing on any path, so no back end emits an instruction for it. */
 typedef enum XrLirSliceCleanupMode {
     XR_LIR_SLICE_CLEANUP_CLEAR,
-    XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED
+    XR_LIR_SLICE_CLEANUP_EMPTY
 } XrLirSliceCleanupMode;
 
 /* Positions and SSA IDs belong to the exact input module: function, block,

@@ -164,7 +164,7 @@ typedef struct XrRbcValueCode {
     uint32_t error_type; /* Exact one-based value image row for a business error. */
     uint32_t task_error_literal; /* One-based resolved metadata for a worker with an error payload. */
     uint32_t task_error_key; /* Nominal error type named by that literal. */
-    bool error_unit, strict_utf8;
+    bool error_unit;
     /* Common String bindings need cold setup before any checked operand borrow.
      * The compiler projects this bit once; ordinary scalar functions never
      * acquire a typed activation or execute a new dispatch path. */

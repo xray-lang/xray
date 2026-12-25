@@ -518,7 +518,7 @@ static bool c_owner_return(LirC *c, uint32_t id, const XrLirValueHomes *homes) {
     uint32_t uses = c->seen[id - 1];
     if (!homes || !homes->result_type || !homes->owned_frame_needed || homes->landing_parameter ||
         !(uses & (LIR_C_CALLED_FROM_ROOT | LIR_C_NONROOT_USE)) || (uses & LIR_C_LANDING_REQUIRED) ||
-        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error || c_strict_utf8_function(c, id) ||
+        f->kind != XR_LIR_FUNCTION_DEFINITION || f->error ||
         (f->result != XR_LIR_ARRAY && f->result != XR_LIR_STRING && !xr_lir_hash_type(c->request->module, f->result)) ||
         id == c->request->entry.id || (c->json_host_reader && id == c->json_host_reader->id) ||
         c_task_step(c, id) || c_compact_task(c, id)) return false;
@@ -794,7 +794,6 @@ static bool c_values_signature(LirC *c, bool definition) {
     }
     if (c->view.error)
         c_format(c, ", %s *xrl_error", c_type(c, c->view.error));
-    if (c_strict_utf8_function(c, c->function.id)) c_text(c, ", uint32_t xrl_call_source");
     c_text(c, definition ? ") {\n" : ");\n");
     return true;
 }
