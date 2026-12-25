@@ -1746,6 +1746,13 @@ static const char *c_integer_binary_operator(XrLirOp op) {
     }
 }
 
+/* Whether VALUE is the constant that has only the sign bit. */
+static bool c_sign_bit(const LirC *c, uint32_t value) {
+    const XrLirInstructionView *made =
+        xr_lir_internal_value_definition(&c->request->module->functions[c->function.id - 1], value);
+    return made && made->op == XR_LIR_CONST && made->bits == UINT64_C(1) << 63 &&
+        (made->type == XR_LIR_I64 || made->type == XR_LIR_U64);
+}
 static void c_integer(LirC *c, const XrLirInstructionView *v) {
     if (v->type == XR_LIR_I1 || v->op == XR_LIR_CONST) {
         c_format(c, "    v%" PRIu32 " = ", v->result);
@@ -1754,6 +1761,15 @@ static void c_integer(LirC *c, const XrLirInstructionView *v) {
         return;
     }
     c_format(c, "    v%" PRIu32 " = (", c->scratch);
+    /* MSVC takes `x * 2^63 >> 63` for x itself, which only a shift prevents. */
+    const bool first = v->op == XR_LIR_MUL && c_sign_bit(c, v->operands[0]);
+    if (first || (v->op == XR_LIR_MUL && c_sign_bit(c, v->operands[1]))) {
+        c_text(c, "(uint64_t)");
+        c_value(c, v->operands[first]);
+        c_text(c, " << 63);\n");
+        c_reconstruct(c, v->type, v->result);
+        return;
+    }
     if (v->op == XR_LIR_NEG)
         c_text(c, "UINT64_C(0) - ");
     c_text(c, "(uint64_t)");
@@ -1776,7 +1792,7 @@ static void c_shift(LirC *c, const XrLirInstructionView *v) {
     if (v->op == XR_LIR_SHL)
         c_text(c, "xrl_bits << xrl_amount");
     else if (v->type <= XR_LIR_I64)
-        c_text(c, "xrl_bits >> 63 ? ~(~xrl_bits >> xrl_amount) : xrl_bits >> xrl_amount");
+        c_text(c, "(uint64_t)((int64_t)xrl_bits >> xrl_amount)");
     else
         c_text(c, "xrl_bits >> xrl_amount");
     c_format(c, ") & UINT64_C(%" PRIu64 "); }\n", c_mask(v->type));
@@ -3706,7 +3722,8 @@ static void c_emit(LirC *c, XrLirType root_result) {
     c_text(c, "#if defined(_MSC_VER) && !defined(__clang__)\n"
         "#pragma warning(disable : 4702 4723 4756)\n#endif\n\n");
     c_text(c, "_Static_assert((int32_t)UINT32_C(4294967295) == -1 && (int64_t)UINT64_C(18446744073709551615) == -1, "
-        "\"a signed conversion keeps the bits\");\n\n");
+        "\"a signed conversion keeps the bits\");\n"
+        "_Static_assert(-INT64_C(5) >> 1 == -INT64_C(3), \"a signed shift fills with the sign\");\n\n");
     if (c->json_displays)
         c_text(c, "extern XrtManagedHeader *xrt_native_json_scalar_display_create("
             "const XrtValueImage *, uint32_t, const void *, uint32_t);\n\n");
