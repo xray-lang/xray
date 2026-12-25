@@ -240,7 +240,7 @@ static bool lir_signature_matches(const XrLirModule *m, const XrLirFunctionData 
         return false;
     for (uint32_t i = 0; i < count; ++i) {
         const XrLirValueData *actual = &f->values[v->operands[i] - 1];
-        if (parameters[i] == XR_LIR_I64_REF && v->op == XR_LIR_CALL &&
+        if (parameters[i] == XR_LIR_I64_REF && (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) &&
             (actual->type == XR_LIR_I64_CELL || (actual->type == XR_LIR_STATE_REF &&
                 actual->state_reference.payload == XR_LIR_I64 && actual->state_reference.mutable))) continue;
         if (actual->type != parameters[i] && !xr_lir_callable_accepts(m, parameters[i], actual->type))

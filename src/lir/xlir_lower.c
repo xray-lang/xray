@@ -1282,12 +1282,6 @@ static bool lower_known(const XrXirInstruction *instruction) {
 }
 
 static bool lower_empty_error(XrXirType);
-static bool lower_invoke_array_ref(const Lower *c, XrXirType type) {
-    return lower_type(c, type) == XR_LIR_ARRAY_CELL &&
-        xr_lir_invoke_array_ref_element(c->module,
-            lower_array_element(c, xr_xir_cell_element(c->source->types, type)));
-}
-
 #include "xlir_lower_class_calls.inc.c"
 
 typedef struct LowerStorageCall { uint32_t caller; size_t next; } LowerStorageCall;
@@ -2093,7 +2087,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             (!method && (call->immediate < 0 || (uint64_t)call->immediate > UINT32_MAX))))
         return false;
     const XrXirFunction *callee = indirect ? NULL : &c->source->functions[target];
-    XrXirType error = indirect ? signature->element : callee->error_type;
     if ((!indirect && !callee->block_count && !xir_strict_utf8_callable(c->source, target)) ||
         !xr_lir_internal_invoke_result_type(c->module, lower_type(c, call->type)) ||
         call->type != (indirect ? signature->result : callee->result) ||
@@ -2101,7 +2094,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             (indirect ? signature->parameter_count : callee->parameter_count) ||
         call->args[0] > f->operand_count || call->args[1] > f->operand_count - call->args[0])
         return false;
-    bool string_reference = false;
     uint32_t count = indirect ? signature->parameter_count : callee->parameter_count;
     for (uint32_t a = 0; a < count; ++a) {
         uint32_t argument = lower_invoke_argument(f, call, method, a);
@@ -2109,29 +2101,12 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         if (indirect && (signature->parameters[a].mode == XR_PARAM_REF ||
             !lower_argument_fits(c, xr_xir_operand_type(f, argument), type))) return false;
         XrLirType carrier = lower_type(c, type);
-        if (carrier == XR_LIR_STRING_CELL) {
-            const XrXirInstruction *cell = lower_place_definition(f, xr_xir_borrowed_binding(f, argument));
-            bool part = lower_part(c, f, call, a) != UINT32_MAX;
-            XrXirFunctionEffects control = {0};
-            if (indirect || method || string_reference || lower_empty_error(error) || call->type != XR_XIR_UNIT ||
-                (!part && (!cell || cell->op != XR_XIR_LOCAL_NEW)) || xr_xir_operand_type(f, argument) != type ||
-                xr_xir_compile_specialization_control(c->request->closed, (uint32_t)call->immediate,
-                    &control) != XR_XIR_OK || control.suspend != XR_XIR_EFFECT_NONE) return false;
-            string_reference = true;
-            continue;
-        }
         if (lir_pod_scalar(carrier) < XR_POD_SCALAR_COUNT) continue;
-        if (!indirect && !lower_empty_error(error) && lower_invoke_array_ref(c, type)) {
-            if (xr_xir_operand_type(f, argument) != type) return false;
-            continue;
-        }
+        /* A lent place goes to the callee as in an ordinary call. */
         if (!indirect && xr_xir_type_is_cell(c->source->types, type) && !xr_xir_type_is_class(c->source->types,
             xr_xir_cell_element(c->source->types, type))) {
-            if (!lower_receive_type(c, type)) return false;
-            XrLirType storage = lower_type(c, type);
-            if ((storage == XR_LIR_MAP_STRING_I64_CELL ||
-                (xr_lir_value_ref_payload(c->module, storage) && !xr_lir_class_ref_payload(c->module, storage))) &&
-                xr_xir_operand_type(f, argument) == type) continue;
+            if (!lower_receive_type(c, type) || xr_xir_operand_type(f, argument) != type) return false;
+            continue;
         }
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);
         if (node && node->kind == XR_XIR_TYPE_CALLABLE) {
@@ -3335,7 +3310,7 @@ static bool lower_frame_bindings(LowerFunction *f) {
             lower_owned_cell(c, c->function, p);
     for (uint32_t i = 0; i < source->instruction_count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
-        bool call = op->op == XR_XIR_CALL;
+        bool call = op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE;
         bool indirect = op->op == XR_XIR_CALL_INDIRECT;
         if (!call && !indirect && op->op != XR_XIR_FUNCTION_REF) continue;
         uint32_t target = call ? c->functions[(uint32_t)op->immediate].id : 0;
@@ -5489,7 +5464,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
         XrLirValue *output = &arguments[a + indirect];
         const XrXirType parameter = indirect ? xr_xir_operand_type(f->source, argument) :
             c->source->functions[callee].parameters[a];
-        if (!indirect && lower_invoke_array_ref(c, parameter)) {
+        if (!indirect && lower_type(c, parameter) == XR_LIR_ARRAY_CELL) {
             good = lower_value(f, argument, output) && lower_array_borrow(f, b, output);
         } else if (lower_invoke_borrows_formal(c, f->source, argument, parameter)) {
             good = lower_build(c, xr_lir_function_parameter(c->module, f->function, argument, output));
