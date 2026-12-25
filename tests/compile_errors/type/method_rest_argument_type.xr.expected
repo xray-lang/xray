@@ -1,0 +1,2 @@
+--> 7:25 E0352
+this value has another type than this place needs: `string` instead of `i64`

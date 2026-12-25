@@ -1,0 +1,11 @@
+class Base {
+    run(values: Array<i64>) -> i64 {
+        return 1
+    }
+}
+
+class Child extends Base {
+    override run(...values: i64) -> i64 {
+        return 2
+    }
+}
