@@ -237,6 +237,14 @@ static bool source_hir_call_native_finish(SourceContext *ctx,XrXirTypedBodySigna
         &(XrXirInstruction){XR_XIR_INVALID,XR_XIR_UNIT,{0},{0},0,{0}},ctx->request,&use,&action);
     return status==XR_XIR_OK||source_fail(ctx,NULL,status,"native call arguments have no complete typed owner");
 }
+/* Editors show the `ref` in front of PLACE as a word of the language. */
+static bool source_query_lent_place(SourceContext *ctx, SourceNode *place) {
+    SourceNode *root = source_ref_root_syntax(ctx,place);
+    const SourceName *symbol = source_ref_binding(ctx,place);
+    if (!root || !symbol) return ctx->diagnostic.status == XR_XIR_OK;
+    return source_query_ref_place(ctx,symbol->declaration,source_is(root, XR_HIR_NODE_THIS) ?
+        source_this_expr_form(ctx, root).access_marker_span : source_variable_form(ctx, root).access_marker_span);
+}
 #include "xxir_source_call_solution.inc.c"
 #include "xxir_source_call_spread.inc.c"
 #include "xxir_source_call_display.inc.c"
@@ -263,11 +271,7 @@ static bool source_reference_argument_syntax(SourceContext *ctx, uint32_t index,
         if (references[earlier] &&
             !source_reference_disjoint(ctx,source_call_argument_syntax(call,earlier),argument)) return false;
     }
-    if (written) {
-        XrNameSpan marker = source_is(root, XR_HIR_NODE_THIS) ? source_this_expr_form(ctx, root).access_marker_span :
-            source_variable_form(ctx, root).access_marker_span;
-        if (!source_query_ref_argument(ctx,symbol->declaration,marker)) return false;
-    }
+    if (written && !source_query_lent_place(ctx,argument)) return false;
     return source_reference_place(ctx,argument,false,value);
 }
 /* Which arguments lend a place instead of a value. */

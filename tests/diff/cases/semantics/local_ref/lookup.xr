@@ -1,0 +1,47 @@
+// `ref map.get(key)` gives a name to what is in the map, or to null, without a
+// value of its own.
+var cache = { "one": 1 }
+
+struct Index {
+    words: Map<string, string>
+}
+
+fn fromParameter(index: Index) {
+    const found = ref index.words.get("a")
+    if (found != null) {
+        print(found, len(found))
+    }
+    const missing = ref index.words.get("z")
+    print(missing, missing == null)
+}
+
+fn thenChanged() {
+    var ages = { "ann": 1 }
+    const age = ref ages.get("ann")
+    const same = ref age
+    print(age ?? 0, same)
+    ages["ann"] = 2
+    print(ages["ann"])
+}
+
+fn perRow() {
+    var rows = [{ "x": 1 }, { "y": 2 }]
+    for (i in 0..len(rows)) {
+        const x = ref rows[i].get("x")
+        print(x)
+    }
+    rows[1]["x"] = 5
+    print(rows[1].get("x"))
+}
+
+fn fromModule() {
+    const one = ref cache.get("one")
+    print(one)
+    cache["one"] = 11
+    print(cache["one"])
+}
+
+fromParameter(Index{ words: { "a": "abc" } })
+thenChanged()
+perRow()
+fromModule()

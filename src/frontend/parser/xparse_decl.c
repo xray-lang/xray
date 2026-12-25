@@ -1271,6 +1271,67 @@ fail:
     return NULL;
 }
 
+// `ref` lends the place written behind it. A name in front of anything else is
+// an ordinary name, and so is one that ends its line where a STATEMENT can end.
+bool xr_parse_ref_starts(Parser *parser, bool statement) {
+    if (!xr_parser_healthy(parser)) return false;
+    if (!parser)
+        return false;
+    if (!xr_parser_check(parser, TK_REF) && !xr_parser_check_name(parser, "ref"))
+        return false;
+
+    const int line = parser->current.line;
+    XrParserStreamState saved = xr_parser_stream_save(parser);
+    if (!xr_parser_healthy(parser)) return false;
+    do {
+        xr_parser_advance(parser);
+        if (!xr_parser_healthy(parser)) return false;
+    } while (0);
+    bool marker = (xr_parser_check(parser, TK_NAME) || xr_parser_check(parser, TK_THIS)) &&
+                  (!statement || parser->current.line == line);
+    if (!xr_parser_healthy(parser)) return false;
+    do {
+        xr_parser_stream_restore(parser, &saved);
+        if (!xr_parser_healthy(parser)) return false;
+    } while (0);
+    return marker;
+}
+
+// Report MESSAGE for a `ref` in front of a value that no name can stand for.
+bool xr_parse_ref_rejected(Parser *parser, const char *message) {
+    if (!xr_parse_ref_starts(parser, true)) return false;
+    xr_parser_error_coded_note(parser, &parser->current, XR_ERR_SYN_INVALID_ASSIGN, message, NULL);
+    return true;
+}
+
+// Parse `ref place`. The root of the place keeps where `ref` is written.
+static AstNode *parse_ref_place(Parser *parser) {
+    XrNameSpan marker_span = {parser->current.line, parser->current.column};
+    xr_parser_advance(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    AstNode *place = xr_parse_expression(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    AstNode *root = place;
+    while (root && (root->type == AST_MEMBER_ACCESS || root->type == AST_INDEX_GET ||
+        root->type == AST_FORCE_UNWRAP || root->type == AST_CALL_EXPR))
+        root = root->type == AST_MEMBER_ACCESS ? root->as.member_access.object :
+            root->type == AST_INDEX_GET ? root->as.index_get.array :
+            root->type == AST_CALL_EXPR ? root->as.call_expr.callee : root->as.unary.operand;
+    if (root && root->type == AST_VARIABLE)
+        root->as.variable.access_marker_span = marker_span;
+    else if (root && root->type == AST_THIS_EXPR)
+        root->as.this_expr.access_marker_span = marker_span;
+    return place;
+}
+
+// Parse what `=` gives a new name: a value, or `ref place`, which the name
+// then stands for.
+AstNode *xr_parse_initializer(Parser *parser, bool *out_borrows) {
+    *out_borrows = xr_parse_ref_starts(parser, true);
+    if (!xr_parser_healthy(parser)) return NULL;
+    return *out_borrows ? parse_ref_place(parser) : xr_parse_expression(parser);
+}
+
 // Parse one call argument, optionally a spread `...expr`. The spread
 // source must be a tuple value; the analyzer expands its static arity
 // into individual positional arguments.
@@ -1278,67 +1339,18 @@ fail:
 // A bare `_` argument is accepted as a wildcard placeholder so that
 // ADT pattern parsing (`R.Err(_)`) can later detect it; in normal call
 // position the analyzer rejects it.
-static bool xr_parse_call_argument_access_marker_starts(Parser *parser,
-                                                        XrCallArgAccess *out_access) {
-    if (!xr_parser_healthy(parser)) return false;
-    if (!parser)
-        return false;
-    XrCallArgAccess access = XR_CALL_ARG_PLAIN;
-    if (xr_parser_check(parser, TK_REF) || xr_parser_check_name(parser, "ref")) {
-        access = XR_CALL_ARG_REF;
-    } else {
-        return false;
-    }
-
-    XrParserStreamState saved = xr_parser_stream_save(parser);
-    if (!xr_parser_healthy(parser)) return false;
-    do {
-        xr_parser_advance(parser);
-        if (!xr_parser_healthy(parser)) return false;
-    } while (0);
-    bool marker = xr_parser_check(parser, TK_NAME) || xr_parser_check(parser, TK_THIS);
-    if (!xr_parser_healthy(parser)) return false;
-    do {
-        xr_parser_stream_restore(parser, &saved);
-        if (!xr_parser_healthy(parser)) return false;
-    } while (0);
-    if (marker && out_access)
-        *out_access = access;
-    return marker;
-}
 
 AstNode *xr_parse_call_argument_with_access(Parser *parser, XrCallArgAccess *out_access) {
     if (!xr_parser_healthy(parser)) return NULL;
     if (out_access)
         *out_access = XR_CALL_ARG_PLAIN;
     int line = parser->current.line, column = parser->current.column;
-    XrCallArgAccess marker_access = XR_CALL_ARG_PLAIN;
-    if (xr_parse_call_argument_access_marker_starts(parser, &marker_access)) {
-        XrNameSpan marker_span = {parser->current.line, parser->current.column};
-        do {
-            xr_parser_advance(parser);
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
+    if (xr_parse_ref_starts(parser, false)) {
         if (out_access)
-            *out_access = marker_access;
-        AstNode *place = xr_parse_expression(parser);
-        if (!xr_parser_healthy(parser)) return NULL;
-        if (!place)
-            return NULL;
-        AstNode *root = place;
-        while (root && (root->type == AST_MEMBER_ACCESS || root->type == AST_INDEX_GET ||
-            root->type == AST_FORCE_UNWRAP))
-            root = root->type == AST_MEMBER_ACCESS ? root->as.member_access.object :
-                root->type == AST_INDEX_GET ? root->as.index_get.array : root->as.unary.operand;
-        if (root && root->type == AST_VARIABLE) {
-
-            root->as.variable.access_marker_span = marker_span;
-        } else if (root && root->type == AST_THIS_EXPR) {
-
-            root->as.this_expr.access_marker_span = marker_span;
-        }
-        return place;
+            *out_access = XR_CALL_ARG_REF;
+        return parse_ref_place(parser);
     }
+    if (!xr_parser_healthy(parser)) return NULL;
     if (xr_parser_match(parser, TK_DOT_DOT_DOT)) {
         AstNode *inner = xr_parse_expression(parser);
         if (!xr_parser_healthy(parser)) return NULL;
@@ -2548,9 +2560,10 @@ AstNode *xr_parse_declaration(Parser *parser) {
 
                 // Optional initialization expression
                 AstNode *initializer = NULL;
+                bool borrows = false;
                 if (xr_parser_match(parser, TK_ASSIGN)) {
                     do {
-                        initializer = xr_parse_expression(parser);
+                        initializer = xr_parse_initializer(parser, &borrows);
                         if (!xr_parser_healthy(parser)) return NULL;
                     } while (0);
                 }
@@ -2570,6 +2583,7 @@ AstNode *xr_parse_declaration(Parser *parser) {
                     } while (0);
                 }
                 decl->as.var_decl.type_annotation = var_type;  // Set type annotation
+                decl->as.var_decl.borrows = borrows;
                 return decl;
             }
         }

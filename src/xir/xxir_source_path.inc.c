@@ -78,7 +78,7 @@ static bool source_path_step_type(SourceContext *ctx, SourceNode *step, XrXirTyp
  * takes one value for good. */
 static bool source_path_settled(SourceContext *ctx, SourceNode *const *steps, uint32_t count,
     const SourceName *root, XrXirType type, bool *settled) {
-    *settled = root && !root->mutable && !root->construction;
+    *settled = root && !root->mutable && !root->construction && !root->lent;
     while (count && !*settled) {
         SourceNode *step = steps[--count];
         if (source_is_member(ctx, step)) {
@@ -138,6 +138,10 @@ static bool source_path_start(SourceContext *ctx, SourceNode *node, SourceNode *
     /* A value root is addressed through its storage, which holds the whole
      * optional or union; a member of a union has no such place. */
     const SourceNarrowing known=source_narrowing(ctx,node,root);
+    if(use!=SOURCE_PLACE_READ&&root&&root->lent&&!root->mutable)return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+        "E0353: a `const` name given `ref` only reads its place; give a `var` name `ref` to change it");
+    if(known.member&&use==SOURCE_PLACE_READ)return source_fail(ctx,node,XR_XIR_BAD_TYPE,
+        "E0356: a view of the member that a union holds is not supported yet; give the member a name of its own first");
     if(known.member)return source_fail(ctx,node,XR_XIR_BAD_TYPE,
         "part of a narrowed union value cannot be changed in place yet; change a copy and assign it back");
     XrXirTypedBodyBinding binding={0};

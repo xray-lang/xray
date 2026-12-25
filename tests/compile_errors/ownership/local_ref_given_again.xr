@@ -1,0 +1,10 @@
+// The name stands for one place for as long as it exists.
+fn work() {
+    var first = [1]
+    var second = [2]
+    var target = ref first
+    target = ref second
+    target.push(3)
+}
+
+work()

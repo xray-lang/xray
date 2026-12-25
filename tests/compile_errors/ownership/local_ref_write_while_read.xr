@@ -1,0 +1,9 @@
+// A `const` name given `ref` keeps other uses from changing its place.
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    data.push(3)
+    print(view[0])
+}
+
+work()

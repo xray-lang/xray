@@ -1,0 +1,8 @@
+// A `const` name reads its place and changes nothing through it.
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    view[0] = 4
+}
+
+work()

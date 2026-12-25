@@ -1,0 +1,10 @@
+// Another task can use the module variable while this one waits.
+var data = [1]
+
+fn work() {
+    const view = ref data
+    Task.yieldNow()
+    print(view[0])
+}
+
+work()

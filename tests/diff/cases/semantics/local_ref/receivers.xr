@@ -1,0 +1,68 @@
+// A method and a constructor name the fields of `this`. `ref` alone is still an ordinary name.
+class Bag {
+    items: Array<i64> = []
+    count: i64
+
+    init(n: i64) {
+        this.count = n
+        this.items = [1]
+        var items = ref this.items
+        items.push(2)
+        var count = ref this.count
+        count += 1
+    }
+
+    grow() {
+        var items = ref this.items
+        items.push(9)
+        const seen = ref items
+        print(len(seen))
+    }
+}
+
+struct Pile {
+    items: Array<i64>
+
+    ref grow() {
+        var items = ref this.items
+        items.push(9)
+    }
+
+    size() -> i64 {
+        const items = ref this.items
+        return len(items)
+    }
+}
+
+fn say(text: string) {
+    print(text)
+}
+
+fn work(n: i64) {
+    const bag = Bag(2)
+    print(bag.items, bag.count)
+    bag.grow()
+
+    var pile = Pile{items: [1]}
+    pile.grow()
+    print(pile.items, pile.size())
+
+    // A function reached through two names is still the one variable.
+    var step = (x: i64) => x + 1
+    var outer = ref step
+    var inner = ref outer
+    print(inner(2))
+    if (n > 0) {
+        inner = (x: i64) => x + 10
+    }
+    print(step(2))
+
+    var ref = 1
+    var next = ref
+    say("next line")
+    next = ref
+    say("is a call")
+    print(next, ref + 1)
+}
+
+work(1)

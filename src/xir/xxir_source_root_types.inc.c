@@ -177,17 +177,22 @@ static bool source_root_cell_set(SourceContext *ctx, uint32_t function, uint32_t
     return true;
 }
 
+/* Whether VALUE names a whole binding, also through a name given `ref` to it. */
+static bool source_root_is_binding(SourceContext *ctx, uint32_t function, uint32_t value) {
+    const XrXirFunction *body = &ctx->functions[function];
+    return xr_xir_is_root(&ctx->types,body,xr_xir_lent_place(body,value));
+}
 static bool source_root_cell_write(SourceContext *ctx, uint32_t function, uint32_t instruction, bool *changed) {
     const XrXirFunction *body = &ctx->functions[function];
     const XrXirInstruction *write = &body->instructions[instruction];
-    if (!xr_xir_is_root(&ctx->types,body,write->args[0])) return true;
-    XrXirType common = xr_xir_contents(&ctx->types,source_root_operand(ctx,function,write->args[0]));
+    const uint32_t binding = xr_xir_lent_place(body,write->args[0]);
+    XrXirType common = xr_xir_contents(&ctx->types,source_root_operand(ctx,function,binding));
     if (!xr_xir_callable_signature(&ctx->types,common)) return true;
     XrXirType value = source_root_operand(ctx,function,source_root_join_origin(ctx,function,write->args[1]));
-    if (!source_root_cell_fixed(ctx,function,write->args[0]) &&
+    if (!source_root_cell_fixed(ctx,function,binding) &&
         !source_root_join_type(ctx,common,value,&common)) return false;
     XrXirType joined;
-    if (!source_root_holder_type(ctx,function,write->args[0],common,&joined) || !source_root_cell_set(ctx,function,write->args[0],joined,changed)) return false;
+    if (!source_root_holder_type(ctx,function,binding,common,&joined) || !source_root_cell_set(ctx,function,binding,joined,changed)) return false;
     if (!source_root_copy_bound(ctx,function,write->args[1],common,changed))
         return source_fail(ctx,NULL,ctx->diagnostic.status == XR_XIR_OK ? XR_XIR_BAD_TYPE : ctx->diagnostic.status,
             "captured Cell write cannot share its callable bound");
@@ -208,6 +213,8 @@ static bool source_root_cell_identities(SourceContext *ctx, const XrXirEffects *
             edge.source >= view.functions[edge.source_function].physical_values ||
             edge.target >= view.functions[edge.target_function].physical_values)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"shared Cell identity left its physical owner");
+        edge.source = xr_xir_lent_place(&ctx->functions[edge.source_function],edge.source);
+        edge.target = xr_xir_lent_place(&ctx->functions[edge.target_function],edge.target);
         XrXirType left = source_root_operand(ctx,edge.source_function,edge.source);
         XrXirType right = source_root_operand(ctx,edge.target_function,edge.target);
         if (!xr_xir_is_root(&ctx->types,&ctx->functions[edge.source_function],edge.source) ||

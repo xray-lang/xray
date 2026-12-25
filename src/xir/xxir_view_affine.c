@@ -148,6 +148,11 @@ static XrXirStatus affine_use(AffineCheck *a,uint32_t value,bool consume,bool bo
     if (borrow) affine_set(a->borrowed,id,true);
     return XR_XIR_OK;
 }
+/* Work on a place that a loan gives needs that loan, like work on a view. */
+static XrXirStatus affine_place_use(AffineCheck *a,uint32_t value,bool check) {
+    uint32_t loan=xr_xir_place_loan(a->function,value);
+    return loan==UINT32_MAX?XR_XIR_OK:affine_use(a,loan,false,false,check);
+}
 static XrXirStatus affine_loan_physical(void *context,uint32_t value) {
     AffineCheck *a=context;
     return affine_use(a,value,false,affine_mutable(a,value),true);
@@ -189,7 +194,7 @@ static XrXirStatus affine_instruction(AffineCheck *a,uint32_t i,bool check,XrXir
         op->op==XR_XIR_TUPLE_FIELD || op->op==XR_XIR_NULLABLE_UNWRAP;
     bool definition=op->op==XR_XIR_NULLABLE_NONE || op->op==XR_XIR_NULLABLE_SOME ||
         op->op==XR_XIR_TUPLE_NEW || op->op==XR_XIR_PHI || call || op->op==XR_XIR_INVOKE_RESULT ||
-        op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_VALUE_TAKE ||
+        op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_PLACE_LOAN || op->op==XR_XIR_VALUE_TAKE ||
         (shared_copy && !affine_mutable(a,f->parameter_count+i));
     if (check && result!=UINT32_MAX && !definition) return XR_XIR_BAD_VALUE;
     if (call || capture) {
@@ -200,11 +205,14 @@ static XrXirStatus affine_instruction(AffineCheck *a,uint32_t i,bool check,XrXir
         uint32_t v=xr_xir_op_uses_operand_table(op->op) ? f->operands[op->args[0]+p] : op->args[p];
         bool mutable=affine_mutable(a,v),take=consume || (aggregate && mutable);
         bool view_read=op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_RANGE_COPY || op->op==XR_XIR_ARRAY_LEN ||
-            op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_SET;
+            op->op==XR_XIR_ARRAY_GET || op->op==XR_XIR_ARRAY_SET ||
+            op->op==XR_XIR_LOAN_PLACE || op->op==XR_XIR_LOAN_OWNER;
         bool copy=!mutable && (shared_copy || aggregate);
         if (check && affine_index(a,v)!=UINT32_MAX && !take && !call && !capture && !copy && !view_read && op->op!=XR_XIR_NULLABLE_IS_SOME)
             return XR_XIR_BAD_VALUE;
-        XrXirStatus status=affine_use(a,v,take,(call || capture) && mutable,check);if (status!=XR_XIR_OK) return status;
+        XrXirStatus status=affine_use(a,v,take,(call || capture) && mutable,check);
+        if (status==XR_XIR_OK) status=affine_place_use(a,v,check);
+        if (status!=XR_XIR_OK) return status;
     }
     if (check && a->loans && call) {
         for (uint32_t p=0;p<affine_operands(a,op);++p) {

@@ -1,0 +1,11 @@
+// The last use is in the next round, so the change comes in between.
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    for (i in 0..3) {
+        print(view[0])
+        data.push(i)
+    }
+}
+
+work()

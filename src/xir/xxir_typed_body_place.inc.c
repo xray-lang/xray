@@ -22,7 +22,7 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
     }
     bool stored=decl.storage==XR_XIR_TYPED_BODY_LOCAL||decl.storage==XR_XIR_TYPED_BODY_SLOT;
     if(input->kind==XR_XIR_TYPED_PLACE_BORROW_ROOT) {
-        if(!stored||(decl.storage==XR_XIR_TYPED_BODY_LOCAL&&!decl.rebindable))
+        if(!stored||(decl.storage==XR_XIR_TYPED_BODY_LOCAL&&!decl.rebindable&&!decl.lent))
             return body_place_failure(input,reason,"Array read requires a stored root");
         row->root=input->root;row->type=decl.logical;row->writable=decl.rebindable;
         action->type=decl.logical;action->location=body->bindings[input->root.index].location;
@@ -35,9 +35,9 @@ static XrXirStatus body_place_root(XrXirTypedBody *body,const XrXirTypedPlaceInp
         return body_place_failure(input,reason,"E0356: only a variable, or a field or element of one, can be passed by ref");
     const XrXirType present=xr_xir_type_is_nullable(body->types,input->type)?xr_xir_nullable_element(body->types,input->type):XR_XIR_UNIT;
     if(stored&&!decl.rebindable&&xr_xir_type_is_class(body->types,present))return body_place_failure(input,reason,XR_XIR_MAY_BE_NULL);
-    if(!stored||!decl.rebindable||decl.construction)
+    if(!stored||(!decl.rebindable&&!decl.lent)||decl.construction)
         return body_place_failure(input,reason,"E0353: only a `var`, or a field or element of one, can be changed here");
-    row->root=input->root;row->type=input->type;row->writable=true;
+    row->root=input->root;row->type=input->type;row->writable=decl.rebindable;
     action->type=row->type;action->operation=XR_XIR_INVALID;
     return XR_XIR_OK;
 }
@@ -183,7 +183,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_place(XrXirTypedBody *body,const XrXirType
         HirBodyBinding binding=body->bindings[input->root.index];
         /* The storage of a rebindable binding is the root itself. */
         if(action.operation==XR_XIR_INVALID&&binding.declaration.storage==XR_XIR_TYPED_BODY_LOCAL) {
-            record->has_source=true;record->source_value=binding.location;
+            record->has_source=true;record->source_value=binding.location;record->lent=binding.declaration.lent;
         } else if(action.operation==XR_XIR_SLOT_PLACE) {
             record->has_immediate=true;record->expected_immediate=binding.location;
         }

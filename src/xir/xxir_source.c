@@ -101,6 +101,10 @@ typedef struct SourceName {
     bool mutable, construction, declared_const;
     bool direct_borrowed; /* Physical local SSA storage, never language immutability. */
     bool captured; /* A closure reaches the binding of the function around it. */
+    bool borrowed; /* Given `ref place`: the name owns nothing. */
+    bool lent;     /* The index is the loan through which `lent_place` is reached. */
+    bool owned;    /* Or it is used only while the value or loan `owner` is there. */
+    uint32_t lent_place, owner;
     uint32_t declaration;
     bool inferred;
     bool checked_library;
@@ -2688,6 +2692,9 @@ static const char *source_undeclared_name(SourceContext *ctx, SourceNode *node) 
         const char *refused = source_builtin_type_refused(ctx, source_written_name(ctx, node));
         return refused && !strcmp(refused, SOURCE_TYPE_ARGUMENTS_MISSING) ? refused : SOURCE_TYPE_AS_VALUE;
     }
+    if (kind == XR_HIR_DEF_BINDING && source_definition(ctx, node)->flags & XR_HIR_DEF_BORROWED)
+        return ctx->function == ctx->module ? "E0372: this name is used before its declaration" :
+            "E0363: a function cannot use a name that the top level gave `ref`; pass it as an argument";
     return kind == XR_HIR_DEF_ALIAS || kind == XR_HIR_DEF_TYPE_PARAMETER ? SOURCE_TYPE_AS_VALUE :
         kind == XR_HIR_DEF_BUILTIN_FUNCTION ? "E0366: this built-in function can only be called" :
         "E0351: there is no value with this name here";
@@ -3463,7 +3470,7 @@ static bool collect_declarations(SourceContext *ctx) {
                     }
                 }
             }
-            if (source_is(node, XR_HIR_NODE_BIND)) {
+            if (source_is(node, XR_HIR_NODE_BIND) && !source_binding_is_local(ctx, m, &node->row)) {
                 if (slots==UINT32_MAX) return source_fail(ctx,node,XR_XIR_BUDGET,"module binding inventory exhausted");
                 ++slots;
                 if (ctx->diagnostic.status!=XR_XIR_OK) return false;
@@ -3564,6 +3571,11 @@ static bool collect_declarations(SourceContext *ctx) {
             else if (source_is(node, XR_HIR_NODE_BIND)) {
                 if (source_is_exported(ctx, node) && !source_exported_const_syntax(ctx,node))
                     return ctx->diagnostic.status==XR_XIR_OK ? source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"a mutable module variable cannot be exported") : false;
+                uint32_t item;
+                if (source_binding_is_local(ctx, m, &node->row)) {
+                    if (!source_module_name_claim(ctx, m, source_var_decl_form(ctx, node).name, node, &item)) return false;
+                    continue;
+                }
                 SourceName *symbol = add_module_name(ctx, m, source_var_decl_form(ctx, node).name, node);
                 if (!symbol) return false;
                 symbol->kind = SOURCE_SLOT; symbol->index = slot; symbol->module=m; symbol->mutable = !source_var_decl_form(ctx, node).is_const;
@@ -3679,6 +3691,9 @@ static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (p->source == source) return true;
     }
+    if (source->borrowed)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE,
+            "E0363: a closure cannot use a name that was given `ref` yet; pass it as an argument, or give the closure a `copy`");
     if (source->construction)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, xr_xir_type_is_class(&ctx->types, source->type) ?
             "a closure in a constructor cannot use `this`, because the instance is not complete yet" :

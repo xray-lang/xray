@@ -158,7 +158,7 @@ static bool source_array_receiver(SourceContext *ctx, SourceNode *node, SourceNo
     bool writable, SourceValue *value) {
     SourceName *root = source_array_root(ctx, node);
     if (writable) return source_value_place(ctx,node,value);
-    if (root && (root->mutable || root->kind == SOURCE_SLOT) &&
+    if (root && (root->mutable || root->lent || root->kind == SOURCE_SLOT) &&
         (!index || source_array_plain_index(ctx, index)))
         return source_array_read_place(ctx, node, root, value);
     return expression(ctx, node, value);

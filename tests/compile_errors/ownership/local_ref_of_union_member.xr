@@ -1,0 +1,24 @@
+// A union has no place of its own for the member that it holds.
+class A {
+    n: i64
+    init(n: i64) {
+        this.n = n
+    }
+}
+
+class B {
+    init() {}
+}
+
+fn work(n: i64) {
+    var value: A | B = B()
+    if (n > 0) {
+        value = A(n)
+    }
+    if (value is A) {
+        const same = ref value
+        print(same.n)
+    }
+}
+
+work(1)

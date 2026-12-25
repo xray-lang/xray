@@ -138,7 +138,7 @@ static void fmt_for_stmt(XrFmtContext *ctx, AstNode *node) {
             xfmt_write_str(ctx, decl->is_const ? "const " : "var ");
             xfmt_write_str(ctx, decl->name);
             if (decl->initializer) {
-                xfmt_write_str(ctx, " = ");
+                xfmt_write_str(ctx, decl->borrows ? " = ref " : " = ");
                 xfmt_emit_expression(ctx, decl->initializer);
             }
         } else {

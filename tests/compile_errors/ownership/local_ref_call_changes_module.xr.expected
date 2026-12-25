@@ -1,0 +1,2 @@
+--> 10:5 E0382
+the ref to the module variable `total` conflicts with the call of `add`, which changes it

@@ -129,7 +129,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_syntax_copy(XrXirSourceSnapsh
         if(!((&copy)->status == XR_XIR_OK))return copy.status;
         const XrXirSourceMarker *marker=&syntax->markers[i];
         if(!marker->declaration||marker->declaration>view->declaration_count||
-            (marker->role!=XR_XIR_SOURCE_MARKER_REF&&marker->role!=XR_XIR_SOURCE_MARKER_MOVE&&marker->role!=XR_XIR_SOURCE_MARKER_REF_ARGUMENT&&
+            (marker->role!=XR_XIR_SOURCE_MARKER_REF&&marker->role!=XR_XIR_SOURCE_MARKER_MOVE&&marker->role!=XR_XIR_SOURCE_MARKER_REF_PLACE&&
                 marker->role!=XR_XIR_SOURCE_MARKER_PATTERN_FIELD_BINDING&&
                 marker->role!=XR_XIR_SOURCE_MARKER_IMPORT_BINDING&&marker->role!=XR_XIR_SOURCE_MARKER_IMPORT_IMPLICIT&&
                 marker->role!=XR_XIR_SOURCE_MARKER_MOVE_VALUE))
@@ -154,7 +154,7 @@ XR_FUNC XrXirStatus xr_xir_compile_source_snapshot_syntax_copy(XrXirSourceSnapsh
         /* A binding that never changes can lead to an object whose field is
          * lent, so its declaration says nothing about the marker. The checked
          * place authenticates what may change. */
-        if(marker->role==XR_XIR_SOURCE_MARKER_REF_ARGUMENT||marker->role==XR_XIR_SOURCE_MARKER_MOVE_VALUE) {
+        if(marker->role==XR_XIR_SOURCE_MARKER_REF_PLACE||marker->role==XR_XIR_SOURCE_MARKER_MOVE_VALUE) {
             if(decl->kind!=XR_XIR_SOURCE_BINDING&&decl->kind!=XR_XIR_SOURCE_PARAMETER)return XR_XIR_BAD_STRUCTURE;
         } else if((decl->kind!=XR_XIR_SOURCE_PARAMETER&&fact->role!=XR_XIR_SOURCE_SYNTAX_METHOD)||
             (fact->flags&XR_XIR_SOURCE_SYNTAX_STATIC))return XR_XIR_BAD_STRUCTURE;

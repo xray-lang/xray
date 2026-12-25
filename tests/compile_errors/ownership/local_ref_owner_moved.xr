@@ -1,0 +1,13 @@
+// The owner stays until the last use of the name.
+fn take(list: move Array<i64>) -> i64 {
+    return len(list)
+}
+
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    print(take(move data))
+    print(view[0])
+}
+
+work()

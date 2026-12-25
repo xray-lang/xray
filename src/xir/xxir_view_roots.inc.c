@@ -18,8 +18,7 @@ static XrXirStatus view_root_emit(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
     }
     bool captured=false;XrXirStatus status=view_root_find(c,site,&captured);
     if (status!=XR_XIR_OK || captured) {
-        if (captured && kind==XR_XIR_VIEW_ROOT_CELL && xir_view_actual_array_cell(c->module,site.first,site.second))
-            c->location.reason=XR_XIR_DIAGNOSTIC_CAPTURED_ARRAY_VIEW;
+        if (captured && kind==XR_XIR_VIEW_ROOT_CELL) c->location.reason=XR_XIR_DIAGNOSTIC_CAPTURED_VIEW;
         return captured ? XR_XIR_BAD_VALUE : status;
     }
     if (!c->visitor) return XR_XIR_OK;
@@ -168,8 +167,10 @@ static XrXirStatus view_root_step(ViewRootQuery *q,ViewOriginPair site,ViewOrigi
         return view_root_push(q,site.first,op->args[0],((path+1u)<<1)|(context.first&1u),context.second);
     }
     case XR_XIR_COPY:case XR_XIR_OWNED_RETAIN:case XR_XIR_VALUE_TAKE:case XR_XIR_PLACE_BORROW:
-    case XR_XIR_OBJECT_PLACE:
+    case XR_XIR_OBJECT_PLACE:case XR_XIR_LOAN_PLACE:
         return view_root_push(q,site.first,op->args[0],context.first,context.second);
+    case XR_XIR_PLACE_LOAN:
+        return context.second?XR_XIR_BAD_STRUCTURE:view_root_push(q,site.first,op->args[0],context.first,0);
     case XR_XIR_RANGE_BORROW:
         if (context.second || op->args[1]!=3) return XR_XIR_BAD_STRUCTURE;
         return view_root_push(q,site.first,body->operands[op->args[0]],context.first,0);
@@ -234,7 +235,7 @@ static XrXirStatus view_root_walk(ViewRootCheck *c,bool captures,XrCompileReques
                     if (status==XR_XIR_OK) status=view_root_query(c,f,value,true,control);
                     if (status!=XR_XIR_OK) return status;
                 }
-            } else if (op->op==XR_XIR_RANGE_BORROW) {
+            } else if (op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_PLACE_LOAN) {
                 XrXirStatus status=view_root_query(c,f,body->parameter_count+i,false,control);if (status!=XR_XIR_OK) return status;
             }
         }
@@ -262,7 +263,7 @@ static XrXirStatus view_roots_check(const XrXirCompileContext *context,XirEffect
             status=xir_receive_step(input.control,&progress);
             if (status!=XR_XIR_OK) return status;
             const XrXirInstruction *op=body->instructions+i;
-            if (op->op==XR_XIR_RANGE_BORROW || view_pointer_result(module->types,op->type)) {
+            if (op->op==XR_XIR_RANGE_BORROW || op->op==XR_XIR_PLACE_LOAN || view_pointer_result(module->types,op->type)) {
                 needed=true;
                 break;
             }

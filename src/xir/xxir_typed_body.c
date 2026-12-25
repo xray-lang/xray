@@ -48,6 +48,7 @@ typedef struct HirBodyUse {
     XrXirOp nominal_call_operation;
     bool nominal_construct,nominal_helper,nominal_field_none,nominal_get,nominal_has_result,nominal_has_call,nominal_emitted;
     bool initializes,index_group;
+    bool lent; /* the source value or operand is a place that this loan gives */
     bool has_second_operand,has_immediate;
     uint32_t second_operand;
     int64_t expected_immediate;
@@ -516,7 +517,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
     }
     if(row->projected||row->retired||row->action.formal!=projection->formal||row->action.argument!=projection->argument)
         return XR_XIR_BAD_STRUCTURE;
-    if(row->has_source&&projection->source_value!=row->source_value)return XR_XIR_BAD_STRUCTURE;
+    if(row->has_source&&(row->lent?projection->source_storage:projection->source_value)!=row->source_value)return XR_XIR_BAD_STRUCTURE;
     if(row->required_instruction&&!projection->has_instruction)return XR_XIR_BAD_STRUCTURE;
     if(projection->has_instruction&&row->action.operation!=XR_XIR_INVALID&&projection->operation!=row->action.operation) {
         bool invoke=row->is_call&&((row->action.operation==XR_XIR_CALL&&projection->operation==XR_XIR_INVOKE)||
@@ -562,7 +563,7 @@ XR_FUNC XrXirStatus xr_xir_typed_body_project(XrXirTypedBody *body,XrXirTypedBod
         if(projection->source_argument_count!=3||!projection->source_arguments)return XR_XIR_BAD_STRUCTURE;
         for(uint32_t p=0;p<3;++p)if(projection->source_arguments[p]!=row->expected_arguments[p])return XR_XIR_BAD_STRUCTURE;
     }
-    if(row->has_operand&&projection->source_operands[0]!=row->source_operand)return body_projection_failure(reason,"typed storage projection changed its first operand");
+    if(row->has_operand&&(row->lent?projection->operand_storage:projection->source_operands[0])!=row->source_operand)return body_projection_failure(reason,"typed storage projection changed its first operand");
     if(row->has_second_operand&&projection->source_operands[1]!=row->second_operand)return body_projection_failure(reason,"typed storage projection changed its written value");
     if(row->has_immediate&&projection->immediate!=row->expected_immediate)return body_projection_failure(reason,"typed slot projection changed its location");
     if(row->binding.owner&&projection->has_instruction&&!row->initializes) {

@@ -157,7 +157,7 @@ XR_FUNC void xfmt_emit_var_decl(XrFmtContext *ctx, AstNode *node) {
         xfmt_emit_type(ctx, decl->type_annotation);
     }
     if (decl->initializer) {
-        xfmt_write_str(ctx, " = ");
+        xfmt_write_str(ctx, decl->borrows ? " = ref " : " = ");
         xfmt_emit_expression(ctx, decl->initializer);
     }
     xfmt_write_newline(ctx);

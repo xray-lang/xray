@@ -1,0 +1,2 @@
+--> 5:40 E0363
+a closure cannot use a name that was given `ref` yet

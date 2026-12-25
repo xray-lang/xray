@@ -280,7 +280,8 @@ enum {
     XR_HIR_DEF_LANGUAGE = 1u << 25,     /* a name of the language that no library declares */
     XR_HIR_DEF_OPTIONAL = 1u << 26,     /* PARAMETER: a call may leave it out; FIELD of a checked module: has a default */
     XR_HIR_DEF_DERIVES_JSON = 1u << 27, /* CLASS, STRUCT */
-    XR_HIR_DEF_GONE = 1u << 28          /* IMPORT: withdrawn, the other module has no such name */
+    XR_HIR_DEF_GONE = 1u << 28,         /* IMPORT: withdrawn, the other module has no such name */
+    XR_HIR_DEF_BORROWED = 1u << 29      /* BINDING: written `= ref place`, stands for that place */
 };
 
 /* Whether a JSON document can make an object of a class, and why it cannot.

@@ -113,7 +113,7 @@ static bool source_query_mode(SourceContext *ctx,uint32_t declaration,XrParamMod
         mode==XR_PARAM_REF?XR_XIR_SOURCE_MARKER_REF:XR_XIR_SOURCE_MARKER_MOVE};
     return source_copy_bytes(ctx,NULL,&facts[ctx->syntax.marker_count-1],&marker,sizeof(marker));
 }
-static bool source_query_ref_argument(SourceContext *ctx,uint32_t declaration,XrNameSpan span) {
+static bool source_query_ref_place(SourceContext *ctx,uint32_t declaration,XrNameSpan span) {
     XrXirSourceRange range=source_query_name_span(ctx,span,"ref");
     if(ctx->diagnostic.status!=XR_XIR_OK)return false;
     XrXirSourceMarker *facts=source_query_append(ctx,ctx->syntax.markers,&ctx->syntax.marker_count,
@@ -121,7 +121,7 @@ static bool source_query_ref_argument(SourceContext *ctx,uint32_t declaration,Xr
     if (!facts)
         return false;
     ctx->syntax.markers = facts;
-    XrXirSourceMarker marker={range,declaration,XR_XIR_SOURCE_MARKER_REF_ARGUMENT};
+    XrXirSourceMarker marker={range,declaration,XR_XIR_SOURCE_MARKER_REF_PLACE};
     return source_copy_bytes(ctx,NULL,&facts[ctx->syntax.marker_count-1],&marker,sizeof(marker));
 }
 static bool source_query_move_value(SourceContext *ctx,uint32_t declaration,SourceNode *node) {

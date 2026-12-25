@@ -1,0 +1,8 @@
+// The name has the type of its place.
+fn work() {
+    var number = 1
+    const same: f64 = ref number
+    print(same)
+}
+
+work()

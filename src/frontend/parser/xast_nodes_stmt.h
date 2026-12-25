@@ -26,6 +26,7 @@ typedef struct VarDeclNode {
     char *name;
     AstNode *initializer;
     bool is_const;
+    bool borrows; /* written `= ref place`: the name stands for that place */
     XrTypeRef *type_annotation;
     XrAttribute **attributes;
     int attr_count;

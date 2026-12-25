@@ -1,0 +1,10 @@
+// While a `var` name given `ref` is in use, its place has no other name.
+fn work() {
+    var matrix = [[1, 2], [3, 4]]
+    var row = ref matrix[0]
+    row[1] = 9
+    print(matrix[0])
+    row[0] = 7
+}
+
+work()

@@ -222,7 +222,8 @@ static void declare_module(HirBuilder *b, uint32_t module) {
             const char *name = syntax->as.var_decl.name;
             XrHirDefId definition = define(b, XR_HIR_DEF_BINDING, b->module_def, name, syntax,
                 name_span(syntax->line, syntax->column, name));
-            def_at(b, definition)->flags = flags | (syntax->as.var_decl.is_const ? 0u : XR_HIR_DEF_MUTABLE);
+            def_at(b, definition)->flags = flags | (syntax->as.var_decl.is_const ? 0u : XR_HIR_DEF_MUTABLE) |
+                (syntax->as.var_decl.borrows ? XR_HIR_DEF_BORROWED : 0u);
             declare_in(b, b->module_def, definition);
             break;
         }

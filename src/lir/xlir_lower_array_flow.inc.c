@@ -286,6 +286,13 @@ static bool lower_array_flow_values(LowerFunction *f) {
     return true;
 }
 
+/* OP goes through a part of a binding to the binding itself. Another operation
+ * on that part has a state for it, which means nothing to this one. */
+static bool lower_through_part(const LowerFunction *f, const XrXirInstruction *op) {
+    const XrXirInstruction *step = lower_place_definition(f->source, lower_operand_at(f->source, op, 0));
+    return step && xr_xir_op_is_projection(step->op) && lower_part(f->owner, f->source, op, 0) == UINT32_MAX;
+}
+
 static bool lower_replaces(const LowerFunction *, const XrXirInstruction *);
 static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) {
     if (!f->array_values) return;
@@ -305,7 +312,7 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     }
     /* A read or write of a whole binding follows its state directly. */
     if (lower_array_place_consumer(f->owner, source, op, 0) && !xr_xir_op_reads_binding(source, op) &&
-        !xr_xir_op_writes_binding(source, op)) {
+        !xr_xir_op_writes_binding(source, op) && !lower_through_part(f, op)) {
         uint32_t cell = lower_receiver_state(f, lower_operand_at(source, op, 0));
         if (cell == UINT32_MAX) return;
         size_t at = (size_t)b * f->cell_count + cell;

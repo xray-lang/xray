@@ -1,0 +1,2 @@
+--> 6:5
+borrow of shared storage may not cross a call or await that can suspend

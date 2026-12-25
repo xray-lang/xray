@@ -35,11 +35,12 @@ XR_FUNC XrXirStatus xir_effects_local_errors_verify_input(const XrXirCompileCont
     XirEffectInput input,const XrXirEffects *effects,XrXirDiagnostic *diagnostic);
 /* slot names a lent module binding, field a lent class field (both UINT32_MAX
  * when the call conflicts with neither). view is 1 when the binding is lent as
- * a Slice, 2 as a MutSlice, 0 by ref. */
+ * a Slice, 2 as a MutSlice, 0 to a call by ref. A named place has the view that
+ * its loan is, and says that the name was given `ref`. */
 typedef struct XirModuleBorrowConflict {
     uint32_t slot, field, callee, access_function, access_instruction;
     uint8_t view;
-    bool unknown, unknown_owner;
+    bool named, unknown, unknown_owner;
 } XirModuleBorrowConflict;
 XR_FUNC XrXirStatus xir_effects_module_borrow_site(const XrXirCompileContext *, const XrXirEffects *,
     const XrXirModule *, uint32_t, uint32_t, XirModuleBorrowConflict *);

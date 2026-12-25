@@ -808,6 +808,33 @@ TEST(tuple_binding_names_roundtrip) {
     teardown();
 }
 
+TEST(ref_names_roundtrip) {
+    setup();
+    /* `ref` alone is still an ordinary name, also at the end of a line. */
+    const char *src = "fn ref_names(rows: Array<i64>, box: Box) {\n"
+                      "    const first=ref   rows[0]\n"
+                      "    var items = ref box.items!\n"
+                      "    const hit = ref box.index.get(1)\n"
+                      "    var ref = 1\n"
+                      "    var next = ref\n"
+                      "    show(next)\n"
+                      "    next = ref\n"
+                      "    show(next)\n"
+                      "}\n";
+    char *fmt1 = parse_and_format(src, "<test>");
+    ASSERT_NOT_NULL(fmt1);
+    ASSERT_TRUE(contains(fmt1, "    const first = ref rows[0]\n"));
+    ASSERT_TRUE(contains(fmt1, "    var items = ref box.items!\n"));
+    ASSERT_TRUE(contains(fmt1, "    const hit = ref box.index.get(1)\n"));
+    ASSERT_TRUE(contains(fmt1, "    var next = ref\n    show(next)\n    next = ref\n    show(next)\n"));
+    char *fmt2 = parse_and_format(fmt1, "<test>");
+    ASSERT_NOT_NULL(fmt2);
+    ASSERT_STR_EQ(fmt1, fmt2);
+    xr_compile_resources_free(fmt1);
+    xr_compile_resources_free(fmt2);
+    teardown();
+}
+
 TEST(parameter_modes_roundtrip) {
     setup();
     const char *src = "fn param_modes(a: i64, b: ref i64, c: move Buffer) { }\n"
@@ -1510,6 +1537,7 @@ RUN_TEST(inline_control_attributes_roundtrip);
 RUN_TEST(explicit_numeric_conversions_roundtrip);
 RUN_TEST(deprecated_message_roundtrip);
 RUN_TEST(tuple_binding_names_roundtrip);
+RUN_TEST(ref_names_roundtrip);
 RUN_TEST(parameter_modes_roundtrip);
 RUN_TEST(borrow_origin_sets_roundtrip);
 RUN_TEST(unknown_effect_attribute_rejected);

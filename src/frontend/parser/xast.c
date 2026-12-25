@@ -459,6 +459,7 @@ AstNode *xr_ast_var_decl(XrCompilerSession *session, const char *name, AstNode *
     } while (0);
     node->as.var_decl.initializer = initializer;
     node->as.var_decl.is_const = is_const;
+    node->as.var_decl.borrows = false;
     node->as.var_decl.type_annotation = NULL;
     node->as.var_decl.attributes = NULL;
     node->as.var_decl.attr_count = 0;

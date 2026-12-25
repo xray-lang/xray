@@ -1,0 +1,8 @@
+// What `get` finds can only be read. An index names an entry to change.
+fn work() {
+    var ages = { "ann": 1 }
+    var age = ref ages.get("ann")
+    print(age)
+}
+
+work()

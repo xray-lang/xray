@@ -153,6 +153,17 @@ static bool source_string_append_scalar_query(SourceContext *ctx, SourceNode *no
     }
     return source_query_expression(ctx, node, XR_XIR_STRING);
 }
+/* A name that was given `ref` is appended to in place when it stands for a
+ * whole variable. A part of a value is read, extended and stored. */
+static bool source_lends_variable(const SourceContext *ctx, const SourceName *symbol) {
+    const SourceFunction *body = &ctx->bodies[ctx->function];
+    const uint32_t parameters = ctx->functions[ctx->function].parameter_count;
+    uint32_t place = symbol->lent_place;
+    while (place >= parameters && body->recipes[place - parameters].instruction.op == XR_XIR_LOAN_PLACE)
+        place = body->recipes[place - parameters].instruction.args[0];
+    return place >= parameters &&
+        xr_xir_place_is_binding(xr_xir_place_op_kind(body->recipes[place - parameters].instruction.op));
+}
 static bool source_string_append_statement(SourceContext *ctx, SourceNode *node, bool *handled) {
     *handled = false;
     if (!node) return true;
@@ -175,7 +186,8 @@ static bool source_string_append_statement(SourceContext *ctx, SourceNode *node,
     SourceName *symbol = visible_name(ctx, name);
     if (!symbol || !symbol->mutable || symbol->type != XR_XIR_STRING || symbol->construction ||
         (symbol->kind != SOURCE_LOCAL && symbol->kind != SOURCE_SLOT) ||
-        (symbol->kind == SOURCE_LOCAL && symbol->index < ctx->functions[ctx->function].parameter_count)) return true;
+        (symbol->kind == SOURCE_LOCAL && symbol->index < ctx->functions[ctx->function].parameter_count) ||
+        (symbol->lent && !source_lends_variable(ctx, symbol))) return true;
     /* Local identity and a non-rebinding RHS keep the old left value current
      * until append. In particular, a call may change the binding after its
      * old value was read and must keep the ordinary snapshot path. */

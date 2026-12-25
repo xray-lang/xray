@@ -458,6 +458,8 @@ XR_FUNC XrXirStatus xir_effects_view_call(const XrXirCompileContext *context,
             effect_module_borrow_conflict(roots, module->types, &body->instructions[instruction], function,
                 instruction, UINT32_MAX, effect_module_view_target(origin, view), output)) {
             output->view = view;
+            output->named = value >= body->parameter_count &&
+                body->instructions[value - body->parameter_count].op == XR_XIR_PLACE_LOAN;
             return XR_XIR_OK;
         }
     }

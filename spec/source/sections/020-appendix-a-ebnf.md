@@ -278,6 +278,7 @@ Visibility ::= 'export'
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
 Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
+         |  Identifier (':' Type)? '=' 'ref' Expression
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
@@ -623,6 +624,7 @@ Visibility ::= 'export'
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
 Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
+         |  Identifier (':' Type)? '=' 'ref' Expression
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'

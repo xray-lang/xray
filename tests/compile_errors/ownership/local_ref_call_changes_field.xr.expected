@@ -1,0 +1,2 @@
+--> 10:9 E0382
+the ref to the class field `Box.names` conflicts with the call of `clear`

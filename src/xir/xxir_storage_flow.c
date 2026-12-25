@@ -487,7 +487,7 @@ static bool storage_observe_identity(XirStorageFlow *flow, uint32_t function, ui
     uint32_t value = body->parameter_count + i;
     if (xr_xir_op_is_binding(op->op) && !storage_allocation(flow, function, value)) return false;
     if (!storage_is_handle(flow, function, value)) return true;
-    if (storage_copy(op->op) || op->op == XR_XIR_PLACE_BORROW) {
+    if (storage_copy(op->op) || op->op == XR_XIR_PLACE_BORROW || op->op == XR_XIR_LOAN_PLACE) {
         if (!storage_identity(flow, function, op->args[0], value)) return false;
     } else if (op->op == XR_XIR_PHI) {
         if (op->args[0] > body->operand_count || op->args[1] > body->operand_count - op->args[0] ||

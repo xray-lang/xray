@@ -1794,7 +1794,7 @@ print(len(a))               // 4
 
 #### 2.14.4 place 借用与捕获
 
-`ref` 是独占可写 place 借用。调用先按 E2 求值 receiver 和全部实参，再在进入被调方前建立借用；存活期间不得通过其他路径冲突访问借出的 place。借出模块级 `var` 或其一部分时，被调方以及它会调用、创建、派发或迭代的函数，和它收到并可能调用的函数值，都不得按名字读写该绑定；无法确定调用会执行的全部代码时同样拒绝。赋值仍按 E5 求值位置子表达式、索引、右值，再存储，不因 COW 实现更改顺序。
+`ref` 参数和 `var` 名字的 `ref` 初值（§5.1.4）是独占可写 place 借用；`const` 名字的 `ref` 初值是只读共享借用。调用先按 E2 求值 receiver 和全部实参，再在进入被调方前建立借用；存活期间不得通过其他路径冲突访问借出的 place。借出模块级 `var` 或其一部分时，被调方以及它会调用、创建、派发或迭代的函数，和它收到并可能调用的函数值，都不得按名字读写该绑定；无法确定调用会执行的全部代码时同样拒绝。赋值仍按 E5 求值位置子表达式、索引、右值，再存储，不因 COW 实现更改顺序。
 
 同一次调用的全部 `ref` 实参与 `ref` receiver 必须两两不重叠。同根路径在同一层分叉到不同 struct 或 class 字段时不相交，路径相等或一条是另一条前缀时重叠。下标不能证明不相交，包括不同的常量下标：只在下标处不同的同根路径视为重叠，数组交换使用 `swap(i, j)`；下标之后又分叉到不同字段的路径不相交，例如 `items[0].a` 与 `items[1].b`。不同根经 class 字段到达同一对象时，在运行时检查实际对象身份，发生重叠则 panic。同一 class 对象的不同字段仍不相交。其余不同根视为不相交。
 
@@ -3165,6 +3165,7 @@ large
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
 Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
+         |  Identifier (':' Type)? '=' 'ref' Expression
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'
@@ -3259,6 +3260,58 @@ var (q, r) = divmod(17, 5)
 - 解构变量数必须匹配（除 rest 模式外）。
 
 当前新 XIR 准入平坦 Tuple 的 `var` / `const` 解构：名字或 `_` 叶、精确有序 arity、Unit 和必须带逗号的 singleton，适用于局部、模块及闭包捕获。RHS 只求值一次，全部字段取出后才建立第一个绑定，随后按模式中的顺序逐个初始化；两次初始化之间不执行用户代码，程序看不到只初始化了一部分的解构。`_` 不建立名字；泛型定义按原约束检查，不因解构取得额外权限。嵌套 pattern、rest、数组解构、spread 与 match 仍是独立合法未实现责任，当前入口明确拒绝；平坦子片不代表全部解构已完成。叶上类型注解当前尚未准入。精确准备、失败及初始化合同见 §17.35。
+
+#### 5.1.4 `ref`：给一个位置起名
+
+`const b = ref place` 与 `var b = ref place` 建立的名字不拥有值，它就是那个位置的另一个名字。普通的 `const b = a`、`var b = a` 仍然得到自己的一份值。
+
+<!-- xr-source:example decl-ref-name -->
+```xray @run
+struct Row {
+    cells: Array<i64>
+    label: string
+}
+
+fn work() {
+    var rows = [Row{cells: [1, 2], label: "a"}, Row{cells: [3], label: "b"}]
+    const first = ref rows[0].cells     // 只读，不复制
+    print(len(first), first[1])
+    var cells = ref rows[1].cells       // 可改写，改的就是原来的数组
+    cells.push(4)
+    cells[0] = 30
+    print(rows[1].cells)
+}
+
+work()
+```
+```output
+2 2
+[30, 4]
+```
+<!-- /xr-source -->
+
+- **位置。** `place` 是一个变量，或由变量、参数、`this` 经字段、下标、`!` 到达的位置。函数返回值等临时值没有位置，先存进变量再借（`E0356`）。位置在声明处只求一次：下标越界、键不存在、`!` 遇到 `null` 都在声明处停止程序，之后下标变量再改也不影响这个名字。
+- **权限。** `const` 只能读，`var` 可以改。`var` 要求位置本身可写，普通参数、`const` 变量及其部分只能用 `const`（`E0353`）。给可写的名字赋值，写的就是那个位置，与 `ref` 参数相同。
+- **不能改指。** `b = ref other` 是错误（`E0207`）；解构声明也不能写 `ref`。名字的类型就是位置的类型。
+- **存活期。** 从声明到最后一次使用，不是到块末尾。期间 `const` 名字允许别处读、不许改，同一位置可以有多个；`var` 名字独占，别处既不能读也不能改。冲突报 `E0382`，规则与视图、`ref` 参数相同（§2.4.2、§2.14.4），包括被调用的代码可能访问的 class 字段和模块变量。可以从它再借：`const c = ref b`、`var c = ref b`、`f(ref b)`，内层用完后外层恢复可用。
+- **不拥有。** 不能 `move`（`E0397`），借用未结束时拥有者也不能 `move`（`E0382`）。需要自己的一份时写 `const own = b`，或用 `copy b`。
+- **不保存。** 闭包目前不能使用这种名字，顶层的这种名字不能在函数里使用（`E0363`）；把它作为参数传入。被闭包共享的变量目前也不能这样借出（`E0382`）。
+- **跨挂起。** 位置在当前函数自己的变量里时，可以跨过 `await` 等挂起点。位置在 class 字段或模块变量里时不可以。
+
+<!-- xr-source:example decl-ref-name-conflict -->
+```xray @error=E0382
+fn work() {
+    var data = [1, 2]
+    const view = ref data
+    data.push(3)            // error: view 之后还要用
+    print(view[0])
+}
+
+work()
+```
+<!-- /xr-source -->
+
+`const hit = ref map.get(key)` 借住 `map` 里找到的值，找不到时为 `null`；`hit` 最后一次使用之前不能修改 `map`。它只能读，不插入键。要修改已有的条目，写 `var item = ref map[key]`。
 
 ### 5.2 `fn` 函数声明
 
@@ -9384,6 +9437,7 @@ Visibility ::= 'export'
 VarDecl ::= 'var' Binding
 ConstDecl ::= AttrList? Visibility? 'const' Binding
 Binding ::= DeclarationPattern (':' Type)? ('=' Expression)?
+         |  Identifier (':' Type)? '=' 'ref' Expression
 DeclarationPattern ::= Identifier
                 |  '[' DeclarationPattern (',' DeclarationPattern)* ','? ']'
                 |  '(' DeclarationPattern (',' DeclarationPattern)+ ','? ')'

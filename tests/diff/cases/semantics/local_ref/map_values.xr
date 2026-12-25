@@ -1,0 +1,41 @@
+// A name stands for the value that a Map holds, whatever the Map holds, and for a whole Map or Set.
+struct Row {
+    cells: Array<i64>
+    label: string
+}
+
+fn show(rows: Map<string, Row>, key: string) {
+    const hit = ref rows.get(key)
+    if (hit == null) {
+        print(key, "is absent")
+        return
+    }
+    print(hit.label, len(hit.cells), hit.cells)
+}
+
+fn work() {
+    var rows: Map<string, Row> = {"a": Row{cells: [1, 2], label: "first"}}
+    show(rows, "a")
+    show(rows, "b")
+    const kept = rows
+    var row = ref rows["a"]
+    row.cells.push(3)
+    row.label += "!"
+    show(rows, "a")
+    show(kept, "a")
+    var lists: Map<i64, Array<i64>> = {7: [1]}
+    var list = ref lists[7]
+    list.push(2)
+    list[0] = 9
+    print(lists)
+    const all = ref lists
+    for (key in all) { print(key) }
+    for (key, value in all) { print(key, value) }
+    var seen = Set<i64>()
+    var more = ref seen
+    more.add(4)
+    more.add(4)
+    for (item in more) { print(item) }
+    print(len(seen))
+}
+work()
