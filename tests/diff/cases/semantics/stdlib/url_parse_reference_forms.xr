@@ -1,10 +1,9 @@
 // RFC 3986 reference forms: an authority only after "//", the userinfo up to
 // the last '@', and opaque or relative references without host or origin.
-// format writes "//" before an authority rather than after any scheme, and
+// toString writes "//" before an authority rather than after any scheme, and
 // resolve treats any reference with a scheme as already absolute. A bad port
 // or IP literal is a typed error at its byte offset, also for resolve's base.
-import url
-import { UrlError } from url
+import { Url, UrlError } from url
 
 fn failure(e: UrlError) -> string {
     return match (e) {
@@ -17,8 +16,8 @@ fn failure(e: UrlError) -> string {
 }
 
 fn describe(text: string) throws(UrlError) -> string {
-    const u = url.parse(text)
-    return "${u.protocol}|${u.username}|${u.password}|${u.hostname}|${u.port}|${u.pathname}|${u.search}|${u.hash}|${u.origin}\n  ${url.format(u)}"
+    const u = Url.parse(text)
+    return "${u.scheme}|${u.username ?? "-"}|${u.password ?? "-"}|${u.host}|${u.port ?? -1}|${u.path}|${u.query ?? "-"}|${u.fragment ?? "-"}|${u.origin()}\n  ${u.toString()}"
 }
 
 const references = [
@@ -54,7 +53,7 @@ const bases = ["http://a/b/c", "http://a/b/c", "http://a/b/c", "http://a/b/c", "
 const relatives = ["mailto:x@y", "g:h", "g/h:i", "1x:y", "//h2/p", "b", "mailto:x"]
 for (var i = 0; i < len(bases); i++) {
     try {
-        print(url.resolve(bases[i], relatives[i]))
+        print(Url.parse(bases[i]).resolve(relatives[i]).toString())
     } catch (e: UrlError) {
         print(failure(e))
     }

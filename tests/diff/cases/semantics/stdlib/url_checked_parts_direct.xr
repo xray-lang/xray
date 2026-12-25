@@ -1,9 +1,9 @@
-// url.parse and url.resolve check both the text and the reference by RFC 3986.
+// Url.parse and Url.resolve check both the text and the reference by RFC 3986.
 // The expected lines come from a second implementation of the regular
 // expression of appendix B and the pseudocode of section 5.2; its IPv6 check
 // is that of Python's ipaddress module. Offsets count UTF-8 bytes.
 import url
-import { UrlError } from url
+import { QueryParams, Url, UrlError } from url
 
 fn failure(e: UrlError) -> string {
     return match (e) {
@@ -17,22 +17,23 @@ fn failure(e: UrlError) -> string {
 
 fn show(text: string) {
     try {
-        const u = url.parse(text)
-        print("${u.protocol}|${u.username}|${u.password}|${u.hostname}|${u.port}|${u.pathname}|${u.search}|${u.hash}")
-        print("  " + u.href)
-        if (url.format(u) != u.href) { print("format differs") }
+        const u = Url.parse(text)
+        print("${u.scheme}|${u.username ?? "-"}|${u.password ?? "-"}|${u.host}|${u.port ?? -1}|${u.path}|${u.query ?? "-"}|${u.fragment ?? "-"}")
+        print("  " + u.toString())
+        const again = Url.parse(u.toString())
+        if (!again.equals(u) || again.hash() != u.hash()) { print("another URL is read back") }
     } catch (e: UrlError) { print(failure(e)) }
 }
 
 fn showResolved(base: string, reference: string) {
     try {
-        print(url.resolve(base, reference))
+        print(Url.parse(base).resolve(reference).toString())
     } catch (e: UrlError) { print(failure(e)) }
 }
 
 fn showQuery(text: string) {
     try {
-        print(url.parseQuery(text).encode())
+        print(QueryParams.parse(text).toString())
     } catch (e: UrlError) { print(failure(e)) }
 }
 
@@ -76,14 +77,16 @@ showResolved("http://a/b", "HTTP://X/a/b/../c")
 showResolved("http://a/b", "http://[::1/bad")
 showResolved("http://a/b", "//h:99999/p")
 showResolved("http://a/b", "//H/./x/../y")
+// The base is a URL before the reference is looked at.
 showResolved("bad:\u{0}", "g://h/../x")
+showResolved("bad:x", "g://h/../x")
 showResolved("http://a/b", "mailto:a/../b")
 
 // The userinfo of the base is kept, also without a name.
 showResolved("http://:secret@h/a/b", "c")
 showResolved("http://u:p@H/a/b", "/c")
 
-// An empty path keeps the base as it is.
+// An empty path keeps the path of the base, which is "/" after an authority.
 showResolved("http://h", "?y")
 showResolved("http://h/a/../b", "#s")
 showResolved("http://h", "g")
@@ -91,6 +94,11 @@ showResolved("http://h", "g")
 // Without an authority a path never begins with two slashes.
 showResolved("g:/a/b", "/.//x")
 showResolved("urn:a", "..//x")
+print((try! Url.parse("g:a")).withPath("//x").toString())
+
+// Without a scheme a path never begins like one.
+showResolved("a/b", "./c:d")
+print((try! Url.parse("?q")).withPath("c:d").toString())
 
 // Dot segments of a path that does not start with a slash.
 showResolved("urn:a/b", "../../x")
@@ -104,27 +112,30 @@ showQuery("é=%FF&b")
 showQuery("a=%")
 showQuery("?é=+%C3%A9&&=&x")
 
-// join puts one slash between two segments and keeps a leading one.
-print(url.join("/", "a"))
-print(url.join("/", "/a"))
-print(url.join("a", "/", "b"))
-print(url.join("a/", "", "b/"))
-print(url.join("/", "/"))
+// The query of a URL starts after its '?', and an error counts from there.
+fn showParams(text: string) {
+    try {
+        print(Url.parse(text).params().toString())
+    } catch (e: UrlError) { print(failure(e)) }
+}
+showParams("http://h/??a=1&b=x+y")
+showParams("http://h/?a=1&b=%4")
+showParams("http://h/")
 
 // Encoding writes every byte once: the escapes of a long text stay whole.
 const long = "a é+".repeat(3000)
 const wire = url.encode(long)
-print(len(wire), wire.startsWith("a%20%C3%A9%2Ba"), url.decode(wire) == long)
+print(len(wire), wire.startsWith("a%20%C3%A9%2Ba"), try! url.decode(wire) == long)
 const form = url.encodeForm(long)
-print(len(form), form.startsWith("a+%C3%A9%2Ba"), url.decodeForm(form) == long)
-print(url.encode(""), url.decode("%"), url.decode("%4"), url.decodeForm("%2b+%zz"))
+print(len(form), form.startsWith("a+%C3%A9%2Ba"), try! url.decodeForm(form) == long)
+print(url.encode(""), url.decodeLossy("%"), url.decodeLossy("%4"), url.decodeFormLossy("%2b+%zz"))
 
 // The work of removing ".." grows with the length of the path.
 const many = "a/".repeat(20000) + "../".repeat(20000)
-print(try! url.resolve("http://h/", many + "z"))
+showResolved("http://h/", many + "z")
 
 // An authority may name an empty user, which the other parts do not show.
 for (text in ["http://h/", "http://@h/", "http://:@h/", "http://u@h/", "http://:p@h/", "http://h/@", "http://h?u@h"]) {
-    const u = try! url.parse(text)
-    print(u.hasUserinfo, len(u.username), len(u.password))
+    const u = try! Url.parse(text)
+    print(u.username != null, u.password != null, u.toString() == text || u.toString() == "http://h/?u@h")
 }

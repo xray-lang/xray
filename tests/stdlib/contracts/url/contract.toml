@@ -6,11 +6,14 @@ legacy_oracle = "executable"
 legacy_cases_manifest = "tests/stdlib/contracts/url/legacy_expected.jsonl"
 legacy_public_surface = ["URL", "parse", "format", "parseQuery", "buildQuery", "encode", "decode", "encodeForm", "decodeForm", "resolve", "join"]
 intentional_semantic_changes = [
-  "parseQuery returns ordered duplicate-preserving QueryParams instead of Json",
-  "QueryParams.encode replaces buildQuery",
+  "QueryParams.parse returns ordered duplicate-preserving parameters instead of Json",
+  "QueryParams.toString replaces buildQuery",
   "malformed percent escapes throw UrlError.InvalidPercentEncoding",
-  "parse and resolve refuse control characters, malformed IP literals and characters no host can hold, and write the scheme and the host in lower case",
-  "hasUserinfo tells an authority with an empty user from one without any",
+  "Url.parse and resolve refuse control characters, malformed IP literals and characters no host can hold, and write the scheme and the host in lower case",
+  "Url is immutable, a missing part is null and an empty one is empty text, and its text keeps empty parts",
+  "the port is a number, and scheme, query and fragment come without their delimiters",
+  "Url.toString replaces format, and join is removed because resolve and withPath cover it",
+  "decode and decodeForm throw UrlError; decodeLossy and decodeFormLossy keep a malformed escape",
 ]
 known_legacy_bugs = ["Json query objects collapsed duplicate names and lost pair order"]
 equivalence = ["value", "error", "effect", "complexity"]
@@ -20,7 +23,7 @@ benchmark_suite = "stdlib/url"
 [[legacy_behavior]]
 id = "form-percent-encoding"
 classification = "required"
-new_behavior = "QueryParams decodes plus and percent escapes and encode emits canonical form pairs"
+new_behavior = "QueryParams decodes plus and percent escapes and toString emits canonical form pairs"
 
 [[legacy_behavior]]
 id = "duplicate-query-collapse"
