@@ -15,7 +15,14 @@ static bool source_parameter_constraints(SourceContext *ctx, SourceNode *node,
 static bool source_error_prove(SourceContext *ctx,XrXirType type) {
     const uint32_t id=(uint32_t)type;
     const bool parameter=id>=XR_XIR_TYPE_PARAMETER_BASE && id<XR_XIR_TYPE_PARAMETER_LIMIT;
-    if (ctx->type_scope.active) {
+    /* The declaration itself is proved once every signature has said what it
+     * promises about its type parameters. */
+    if (ctx->type_scope.active || !ctx->signatures_promised) {
+        if (parameter && !ctx->type_scope.active) {
+            const XrXirGeneric *generic=&ctx->generics[ctx->function];const uint32_t p=id-XR_XIR_TYPE_PARAMETER_BASE;
+            return (p<generic->parameter_count && generic->constraints[p].markers & XR_XIR_CONSTRAINT_ERROR) ||
+                source_fail(ctx,NULL,XR_XIR_BAD_TYPE,SOURCE_ERROR_UNBOUND);
+        }
         if (parameter) {
             uint32_t p=id-XR_XIR_TYPE_PARAMETER_BASE;XrXirConstraint constraint={0};
             if (p>=ctx->type_scope.count || !ctx->type_scope.parameters)

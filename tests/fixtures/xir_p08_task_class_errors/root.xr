@@ -4,7 +4,7 @@ class Payload implements Sendable {
     init(values:Array<i64>,counter:Atomic<i64>) { this.values=copy values; this.counter=counter }
 }
 enum Problem { Struct { value:Payload } }
-class Box<T:Sendable> implements Sendable { value:T; init(value:move T){this.value=value} }
+class Box<T:Sendable> implements Sendable { value:T; init(value:move T){this.value=move value} }
 fn carry(value:Payload)->Payload { return Box<Payload>(value).value }
 
 fn worker_structure(value:Payload) { Task.yieldNow(); value.counter.fetchAdd(41); throw Problem.Struct{value:value} }

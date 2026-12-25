@@ -1,0 +1,35 @@
+// A type parameter says nothing about a second value until it is Copyable.
+fn twice<T>(x: T) -> (T, T) { return (copy x, copy x) }
+
+// The signature names no container of T, so the body cannot make one.
+fn collected<T>(x: move T) -> i64 {
+    const all: Array<T> = [move x]
+    return len(all)
+}
+
+struct Pair<T> {
+    first: T
+    second: T
+    // One method can ask for more than its type.
+    both() -> (T, T) { return (copy this.first, copy this.second) }
+}
+
+// What a channel carries is copied for whoever receives it.
+fn opened<T: Sendable>(value: move T) -> i64 {
+    const (sender, _) = Channel<T>(1)
+    _ = sender.send(move value)
+    return 1
+}
+
+// The caller has to keep the promise that its callee asks for.
+fn doubled<T: Copyable>(x: T) -> Array<T> { return [copy x, copy x] }
+fn passed<T>(x: T) -> i64 {
+    const pair = doubled(x)
+    return len(pair)
+}
+
+fn main() {
+    print(twice(1), collected(2), opened(3), passed(4))
+    print(Pair<i64>{first: 1, second: 2}.both())
+}
+main()

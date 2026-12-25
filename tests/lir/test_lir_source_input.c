@@ -245,7 +245,7 @@ static void evaluation_origin_rejected(void) {
                                          .authority = &authority,
                                          .context = &context,
                                          .linkage_kind = XR_XIR_PROGRAM, .target = XR_XIR_HOST_TARGET};
-    const char *text = "fn make<T>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
+    const char *text = "fn make<T:Copyable>()->i64{return comptime {const v:Array<T>=[];len(v)+42}}\n"
                        "export fn run()->i64{return make<i8>()+make<string>()-42}\n";
     XrXirSourceText input = {NULL, text, strlen(text)};
     XirSourceComptimeRequest request = {
@@ -632,8 +632,8 @@ static XrXirType cycle_test_type(const XrXirArtifact *artifact, const char *name
 
 static void class_cycle_facts(void) {
     const char *text =
-        "class Box<T> { value: T; init(v: move T) { this.value = v } }\n"
-        "class Pair<A, B> { first: A; second: B; init(a: move A, b: move B) { this.first = a; this.second = b } }\n"
+        "class Box<T> { value: T; init(v: move T) { this.value = move v } }\n"
+        "class Pair<A, B> { first: A; second: B; init(a: move A, b: move B) { this.first = move a; this.second = move b } }\n"
         "class ArrayLoop { backing: Array<ArrayLink>; init() { this.backing = [] } }\n"
         "struct ArrayLink { next: ArrayLoop? }\n"
         "class MapLoop { backing: Map<string, MapLink>; init() { this.backing = {} } }\n"
@@ -651,7 +651,7 @@ static void class_cycle_facts(void) {
         "class Tag { text: string; init(text: string) { this.text = text } }\n"
         "fn tie() { const own = Self(fn() -> string { return \"\" })\n"
         "    own.run = fn() -> string { return string(own.n) } }\n"
-        "class Slot<T> { value: T; init(v: move T) { this.value = v } }\n"
+        "class Slot<T> { value: T; init(v: move T) { this.value = move v } }\n"
         "class Far { near: Slot<fn() -> f64>?; init() { this.near = null } }\n"
         "fn tie_far() { const far = Far()\n"
         "    far.near = Slot(fn() -> f64 { if (far.near == null) { return 1.0 }\n        return 2.0 }) }\n"

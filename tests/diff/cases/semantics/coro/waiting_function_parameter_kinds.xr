@@ -57,7 +57,7 @@ fn functions(f: (fn(string) -> string, i64), g: (fn() -> i64)?) -> string {
     return call("${n}") + "${g == null}"
 }
 // The part that a wait separates from its use is one of several arguments.
-fn generic<T, U>(a: T, b: U, n: i64) -> (U, T) {
+fn generic<T: Copyable, U: Copyable>(a: T, b: U, n: i64) -> (U, T) {
     if (n > 0) { return generic(a, b, step(n) - 2) }
     return (copy b, copy a)
 }

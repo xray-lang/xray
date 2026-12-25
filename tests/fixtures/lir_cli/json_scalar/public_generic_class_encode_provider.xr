@@ -67,7 +67,7 @@ export class Parcel<T> {
     payload: T
     private note: string
     init(payload: move T, note: string) {
-        this.payload = payload
+        this.payload = move payload
         this.note = note
     }
 }

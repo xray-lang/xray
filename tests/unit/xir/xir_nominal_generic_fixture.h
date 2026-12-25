@@ -32,7 +32,10 @@ static XrXirArtifact *nominal_generic_fixture(const XrXirCompileContext *context
     XrXirTypeNode nodes[] = {built.types->nodes[0],
         {XR_XIR_TYPE_NOMINAL, XR_XIR_UNIT, NULL, 0, XR_XIR_UNIT, 0, 0, {0, arguments, 1, NULL, 0}},
         {XR_XIR_TYPE_NOMINAL, XR_XIR_UNIT, NULL, 0, XR_XIR_UNIT, 0, 0, {0, arguments + 1, 1, NULL, 0}}};
-    if (expressions) f.fields[0].type = (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE;
+    if (expressions) {
+        f.fields[0].type = (XrXirType) XR_XIR_CONSTRUCTED_TYPE_BASE;
+        f.constraint.markers |= XR_XIR_CONSTRAINT_COPYABLE;
+    }
     XrXirTypes types = {nodes, expressions ? 3 : 1, &f.table, NULL};
     built.functions = functions; built.function_count = 4; built.generics = generics;
     built.declarations = &declarations; built.types = &types;

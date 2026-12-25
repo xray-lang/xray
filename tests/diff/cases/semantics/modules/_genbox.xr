@@ -3,13 +3,13 @@
 // with a plain method and a generic method taking a closure exercises
 // cross-module generic method resolution plus closure expected-type
 // propagation through a namespace import (`ns.Box<T>(...)`).
-export class Box<T> {
+export class Box<T: Copyable> {
     value: T
     init(v: move T) {
-        this.value = v
+        this.value = move v
     }
     get() -> T {
-        return this.value
+        return copy this.value
     }
     map<U>(f: fn(T) -> U) -> U {
         return f(this.value)

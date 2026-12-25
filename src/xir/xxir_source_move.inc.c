@@ -46,11 +46,11 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
 }
 static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output) {
     SourceNode *position=source_only(ctx, node);
-    XrHirLent lent;
-    /* A function of the library may share a value that was lent to it until it
-     * returns. It does so before it puts another value there. */
+    XrHirLent place;
+    /* A function of the library may share a value that was lent to it, or a part
+     * of one, until it returns. It does so before it puts another value there. */
     if(position&&ctx->graph->specs[ctx->module].authority.kind==XR_MODULE_IDENTITY_STDLIB&&
-        xr_hir_tree_lent(&ctx->tree->view,source_row_ordinal(ctx,position)+1,&lent))
+        (source_is_name(position)?xr_hir_tree_lent:xr_hir_tree_placed)(&ctx->tree->view,source_row_ordinal(ctx,position)+1,&place))
         return source_expression(ctx,position,(SourceExpectedType){0},output);
     if(!position)return source_fail(ctx,node,XR_XIR_BAD_STRUCTURE,"move expression has no operand");
     const XrHirSpan start=source_value_start(ctx,source_row_ordinal(ctx,position)+1);

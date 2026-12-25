@@ -15,7 +15,7 @@ static XrXirArtifact *nominal_field_closure_fixture(const XrXirCompileContext *c
     XrXirArtifact *base = checked_fixture(context), *checked = NULL;
     XrXirModule built = *xr_xir_compile_artifact_module(base); built.stage = XR_XIR_BUILT;
     XrXirType t = (XrXirType)XR_XIR_TYPE_PARAMETER_BASE, i64 = XR_XIR_I64;
-    XrXirConstraint constraint = {0};
+    XrXirConstraint constraint = {.markers = mode == 2 ? XR_XIR_CONSTRAINT_COPYABLE : 0u};
     XrXirNominalField fields[] = {{{"value",5},t,0}, {{"inner",5},(XrXirType)256,0}};
     XrXirNominalDeclaration definitions[] = {
         {.module={"alpha",5},.name={"Box",3},.exported=1,.constraints=&constraint,

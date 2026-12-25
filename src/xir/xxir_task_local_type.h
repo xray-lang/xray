@@ -27,7 +27,7 @@ static inline bool xir_task_local_key_type(const XrXirTypes *types,XrXirType inp
         (d?d->field_count:id->field_count)==1 && (d?d->fields!=NULL:id->fields!=NULL) &&
         (d?d->fields[0].flags:id->fields[0].flags)==XR_XIR_FIELD_PRIVATE &&
         (!d || (d->constraints && d->fields[0].type==XR_XIR_TYPE_PARAMETER_BASE &&
-         d->constraints[0].markers==XR_XIR_CONSTRAINT_SENDABLE && !d->constraints[0].interface_count)) &&
+         d->constraints[0].markers==(XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE) && !d->constraints[0].interface_count)) &&
         module.bytes && module.length==sizeof(XIR_PRELUDE_CANONICAL)-1 && !memcmp(module.bytes,XIR_PRELUDE_CANONICAL,module.length) &&
         name.bytes && name.length==sizeof("ContextKey")-1 && !memcmp(name.bytes,"ContextKey",name.length);
 }

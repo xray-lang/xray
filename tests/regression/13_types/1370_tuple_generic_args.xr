@@ -52,16 +52,16 @@ fn test_for_in_array_tuple() {
 }
 
 // ===== User generic fn: (A, B) param + return =====
-fn first<A, B>(t: (A, B)) -> A {
+fn first<A: Copyable, B>(t: (A, B)) -> A {
     return copy t[0]
 }
 
-fn second<A, B>(t: (A, B)) -> B {
+fn second<A, B: Copyable>(t: (A, B)) -> B {
     return copy t[1]
 }
 
 fn pair<A, B>(a: move A, b: move B) -> (A, B) {
-    return (a, b)
+    return (move a, move b)
 }
 
 @test

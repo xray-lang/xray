@@ -1,2 +1,2 @@
-class Array<T>{value:T init(value:move T){this.value=value} pop()->T{return this.value} shift()->T{return this.value}}
+class Array<T: Copyable>{value:T init(value:move T){this.value=move value} pop()->T{return copy this.value} shift()->T{return copy this.value}}
 fn unused(){const v=Array<i64>(true)}

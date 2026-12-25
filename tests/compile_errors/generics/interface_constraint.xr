@@ -1,0 +1,14 @@
+// A method has to ask for as much as the interface does, and no more.
+interface Mapper { map<U>(value: U) -> U }
+struct Same implements Mapper {
+    map<V: Copyable>(value: V) -> V { return copy value }
+}
+
+enum Fault<T> { Bad { item: T } }
+fn failing<T>(item: move T) throws(Fault<T>) -> i64 { throw Fault<T>.Bad { item: move item } }
+// An error is copied for everyone who waits, so its values must be Copyable.
+fn handled<T>(item: move T) -> i64 {
+    try { return failing(move item) } catch (e: Fault<T>) { return 1 }
+}
+
+print(Same{}.map(1), handled(2))

@@ -1,7 +1,7 @@
 fn appended<T>(values: Array<T>, item: move T) -> Array<T> {
     var copy = copy values
-    copy.push(...(item,))
-    copy.unshift(...(item,))
+    copy.push(...(copy item,))
+    copy.unshift(...(copy item,))
     return copy
 }
 export fn referenceAnswer() -> i64 {

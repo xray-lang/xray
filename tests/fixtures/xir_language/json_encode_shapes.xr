@@ -3,7 +3,7 @@
 import { Pair, Level, Entry, textOf } from "./lib/json_shapes"
 
 struct Reading { id: i64; name: string; ratio: f32; big: u32; mark: rune; note: string? }
-struct Names<K: Hashable, V> { items: Map<K, V> }
+struct Names<K: Hashable & Copyable, V: Copyable> { items: Map<K, V> }
 @derive(JSON)
 class Base { x: i64; init(x: i64) { this.x = x } }
 @derive(JSON)

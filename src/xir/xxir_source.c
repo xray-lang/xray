@@ -3404,6 +3404,7 @@ static bool source_resolved_identity(SourceContext *ctx, const XrModuleSpec *spe
 #include "xxir_source_entry.inc.c"
 
 #include "xxir_source_internal_storage.inc.c"
+#include "xxir_source_copyable.inc.c"
 static bool collect_declarations(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count, functions = count + (ctx->linkage_kind == XR_XIR_PROGRAM), slots = 0, nominals = 0, interfaces = 0;
     uint32_t readers = ctx->repl_tail ? 1u : 0u, function_values=0;
@@ -3596,7 +3597,8 @@ static bool collect_declarations(SourceContext *ctx) {
     }
     if (slot!=ctx->slot_count) return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"module slot inventory mismatch");
     if (!source_type_selections_bind(ctx)) return false;
-    if (!source_nominal_methods(ctx, &function) || !source_class_stage_declarations(ctx,&function) || !source_struct_default_functions(ctx, &function) || !source_struct_constructors(ctx, &function) || !source_argument_functions(ctx, &function) || function>ctx->first_closure ||
+    if (!source_nominal_methods(ctx, &function) || !source_class_stage_declarations(ctx,&function) || !source_struct_default_functions(ctx, &function) || !source_struct_constructors(ctx, &function) || !source_signatures_copyable(ctx, function) ||
+        !source_argument_functions(ctx, &function) || function>ctx->first_closure ||
         ctx->first_closure-function!=ctx->nested_default_count)
         return source_fail(ctx, NULL, XR_XIR_BAD_STRUCTURE, "field initializer function inventory mismatch");
     ctx->next_nested_default=function;

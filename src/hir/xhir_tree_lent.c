@@ -58,16 +58,17 @@ static bool is_object(const XrHirTreeView *view, XrHirId node) {
     return kind == XR_HIR_DEF_CLASS || kind == XR_HIR_DEF_INTERFACE;
 }
 
-/* Which values are looked for: those that somebody else owns, or all that stay
- * where they are after they are read. */
-typedef enum HirReach { HIR_REACH_LENT, HIR_REACH_PLACED } HirReach;
+/* Which values are looked for: those that somebody else owns, those that are
+ * still in place when the function has returned, or all that stay where they
+ * are after they are read. */
+typedef enum HirReach { HIR_REACH_LENT, HIR_REACH_LEFT, HIR_REACH_PLACED } HirReach;
 static bool reaches(const XrHirTreeView *view, XrHirId expression, HirReach reach, XrHirLent *output);
 
 /* A part of `whole` is borrowed when that is, and always when it is a view. An
  * object is there for longer than the expression that finds it. */
 static bool reaches_part(const XrHirTreeView *view, XrHirId whole, HirReach reach, XrHirLent *output) {
     const bool object = is_object(view, whole);
-    bool found = is_view(type_of(view, whole)) || (object && reach == HIR_REACH_PLACED);
+    bool found = is_view(type_of(view, whole)) || (object && reach != HIR_REACH_LENT);
     if (found)
         output->root = whole;
     else
@@ -89,7 +90,14 @@ static bool reaches_name(const XrHirTreeView *view, XrHirId node, HirReach reach
     const bool parameter = name->kind == XR_HIR_DEF_PARAMETER || name->kind == XR_HIR_DEF_RECEIVER;
     if (reach == HIR_REACH_PLACED)
         return binding || parameter;
-    return binding ? name->flags & (XR_HIR_DEF_BORROWED | XR_HIR_DEF_LENT) : parameter && name->mode != XR_PARAM_MOVE;
+    if (binding ? name->flags & (XR_HIR_DEF_BORROWED | XR_HIR_DEF_LENT) : parameter && name->mode != XR_PARAM_MOVE)
+        return true;
+    if (reach == HIR_REACH_LENT || !(binding || parameter))
+        return false;
+    /* A closure can still use its variables. A name for a part goes with the
+     * value that it is a part of. */
+    return name->flags & (XR_HIR_DEF_CAPTURED | XR_HIR_DEF_MODULE_LEVEL) ||
+        (name->whole && reaches(view, name->whole, reach, output));
 }
 
 /* The only call that shows a value where it is, and does not give one away. */
@@ -166,6 +174,10 @@ static bool reaches(const XrHirTreeView *view, XrHirId expression, HirReach reac
 
 XR_FUNC bool xr_hir_tree_lent(const XrHirTreeView *view, XrHirId expression, XrHirLent *output) {
     return reaches(view, expression, HIR_REACH_LENT, output);
+}
+
+XR_FUNC bool xr_hir_tree_left(const XrHirTreeView *view, XrHirId expression, XrHirLent *output) {
+    return reaches(view, expression, HIR_REACH_LEFT, output);
 }
 
 XR_FUNC bool xr_hir_tree_placed(const XrHirTreeView *view, XrHirId expression, XrHirLent *output) {

@@ -1406,7 +1406,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // 泛型
-fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (move a, move b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -5724,8 +5724,8 @@ var b = identity("hello")               // 推断 T=string
 // 泛型类
 class Box<T> {
     value: T
-    init(v: move T) { this.value = v }
-    get() -> T { return this.value }
+    init(v: move T) { this.value = move v }
+    get() -> T where T: Copyable { return copy this.value }
 }
 
 var b1 = Box<i64>(42)
@@ -5736,7 +5736,7 @@ class Pair<K, V> {
     key: K
     value: V
     init(k: move K, v: move V) {
-        this.key = k; this.value = v
+        this.key = move k; this.value = move v
     }
 }
 
@@ -5791,6 +5791,53 @@ fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
 **Atomic 闭合类型谓词（2026-10-05 冻结，实施待完成）**：prelude 的 canonical `AtomicValue` 恰为 `{i64, f64, bool}`，`AtomicNumber` 恰为 `{i64, f64}`，`AtomicBoolean` 恰为 `{bool}`。Number/Boolean 蕴含 Value，Value 蕴含 Sendable；不额外授予接口、成员、反射、构造权限或隐含 Equal 证明。用户不能 implements 这些 canonical 谓词；可见的同名用户声明按普通名称解析，不获得内建身份。
 
 `Atomic<T: AtomicValue>` 的类型使用、构造及共有方法在定义处要求 Value 证明；add/sub/fetchAdd/fetchSub 的方法 `where T: AtomicNumber`、toggle 的 `where T: AtomicBoolean` 只约束该方法。复用 `<T: C>`、`&` 与方法 where 现有语法，无新增 union 约束语法。未调用的无约束 `T` 定义同样拒绝，不等实例化、不从描述查询补证明；Checked 上特化后复验，普通实例在 Program 封存前完成。
+
+**可复制：`Copyable`**：`Copyable` 是内置谓词，不是用户可 implements 的接口。`T` 本身不承诺它的值可以有第二份：函数体可以移动、交出或丢弃一个 `T`；要留下第二份，须有 `T: Copyable`，并写 `copy`。是否需要只看声明，不看程序用什么类型实例化，所以只用 `i64` 调用时也一样报 `E0358`。具体类型都满足 `Copyable`；复制 class 值得到同一个对象的引用（§2.14.1）。
+
+<!-- xr-source:example generics-copyable -->
+```xray @run
+struct Slot<T> {
+    value: T
+    // 只移动，不需要约束
+    replace(next: move T) -> T { return exchange(ref this.value, move next) }
+    // 这个方法要第二份，约束写在方法上
+    peek() -> T where T: Copyable { return copy this.value }
+}
+
+// 签名里的 Array<T> 已经承诺 T 可复制
+fn doubled<T>(xs: Array<T>) -> Array<T> {
+    var all: Array<T> = []
+    for (x in xs) {
+        all.push(copy x)
+        all.push(copy x)
+    }
+    return all
+}
+
+fn twice<T: Copyable>(x: T) -> (T, T) { return (copy x, copy x) }
+
+var slot = Slot<string>{value: "a"}
+print(slot.replace("b"), slot.peek())
+print(doubled([1, 2]), twice(3))
+```
+<!-- /xr-source -->
+
+- **签名里写出的类型已经是承诺。** 函数、方法或接口方法的参数、返回类型里出现 `Array<T>`、`Set<T>`、`Map<K, V>`、通道端点、`Task<T, E>`，或错误类型带有 `T` 时，它的 `T` 就是 `Copyable`，不必再写。类型的参数声明为 `Copyable` 时，`Queue<T>` 这样的写法同样如此。
+- **函数体里写出的类型不是承诺。** 签名没有提到时，函数体里的 `Array<T>` 报 `E0358`。
+- **类型的参数写在类型声明上。** class、struct、enum 和接口的类型参数不从字段或方法推出。只有某个方法需要时，用 `where T: Copyable` 写在那个方法上。
+- `Error` 与三个 Atomic 谓词都蕴含 `Copyable`。
+
+名字、字段或元素里已有的 `T` 放进另一处时，原处仍持有它，所以要写明怎么处理：`move x` 交出整个变量，`copy x` 留两份，`exchange(ref place, next)` 换进另一个值。都不写报 `E0397`；值只是借来的（§2.14.3）时报 `E0383`。函数返回自己的局部，或这个局部的一部分时，原处随函数结束，不用写。
+
+<!-- xr-source:example generics-copyable-missing -->
+```xray @error=E0358
+fn twice<T>(x: T) -> (T, T) {
+    return (copy x, copy x)     // error: T 没有声明 Copyable
+}
+
+print(twice(1))
+```
+<!-- /xr-source -->
 
 **内置约束接口**：
 
@@ -5992,7 +6039,7 @@ struct 展开的字段子集检查只用于构造一个写明类型的目标，�
 
 <!-- xr-source:example generics-type-identity -->
 ```xray
-class Container<T> {
+class Container<T: Copyable> {
     items: Array<T>
 }
 var c = Container<i64>()
@@ -9238,7 +9285,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | weak 字段类型或执行域约束违规 |
 | `E0395` | `XR_ERR_ANALYZE_DEFER_CONTROL` | defer 体以 `return` 退出所在函数，或以 `break` / `continue` 跳出 cleanup 边界 |
 | `E0396` | `XR_ERR_ANALYZE_BINDING_STATE` | 读取已移动或可能已移动的绑定 |
-| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | move 的能力或约束不满足，或已有的容器交给 `move` 参数时没有写 `move` 或 `copy` |
+| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | move 的能力或约束不满足；或已有的容器、类型参数的值留在原处又要放进另一处，没有写 `move` 或 `copy` |
 | `E0398` | `XR_ERR_ANALYZE_FUNCTION_ESCAPE` | 不逃逸函数参数或捕获它的闭包跨调用保存、返回或转交 |
 | `E0399` | `XR_ERR_ANALYZE_UNION_TYPE_PARAMETER` | union 成员含类型参数；泛型代码改用具名 enum（见 §2.6）|
 

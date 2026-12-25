@@ -1,0 +1,2 @@
+--> 3:5 E0358
+`Array<T>` needs Copyable elements: nothing says that `T` can be copied; add `Copyable` to its constraints

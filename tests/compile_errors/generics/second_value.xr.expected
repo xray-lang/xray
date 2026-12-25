@@ -1,0 +1,14 @@
+--> 5:25 E0383
+`this` is only borrowed here, so it cannot be returned; return a `copy`
+--> 10:40 E0397
+`value` still has this value after this; write `move` to give it away, or `copy` to keep it
+--> 11:26 E0397
+this value stays where it is; take a `copy`, or use `exchange` to leave another value there
+--> 15:37 E0397
+`x` still has this value after this; write `move` to give it away, or `copy` to keep it
+--> 19:51 E0383
+`xs` is only borrowed here, so it cannot be returned; return a `copy`
+--> 22:17 E0383
+`xs` is only borrowed here, so a new name cannot keep it; write `ref` to use it in place, or `copy` for a value of its own
+--> 26:62 E0397
+`x` does not belong to this function alone, so it keeps its value; take a `copy`

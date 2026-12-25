@@ -1,0 +1,10 @@
+--> 2:39 E0358
+`copy` needs a Copyable value: nothing says that `T` can be copied; add `Copyable` to its constraints
+--> 6:11 E0358
+`Array<T>` needs Copyable elements: nothing says that `T` can be copied; add `Copyable` to its constraints
+--> 14:32 E0358
+`copy` needs a Copyable value: nothing says that `T` can be copied; add `Copyable` to its constraints
+--> 19:5 E0358
+`Sender<T>` needs a Copyable message: nothing says that `T` can be copied; add `Copyable` to its constraints
+--> 27:18 E0358
+this type argument does not satisfy the constraint of its parameter: nothing says that `T` can be copied; add `Copyable` to its constraints

@@ -17,7 +17,7 @@ export struct Hidden {
     private labels: Array<Array<string>>
 }
 
-export struct Matrix<T> {
+export struct Matrix<T: Copyable> {
     const rows: Array<Array<T>>
 }
 

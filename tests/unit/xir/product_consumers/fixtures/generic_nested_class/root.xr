@@ -6,7 +6,7 @@ class Leaf {
 }
 class Box<T> {
   value: T
-  init(value: move T) { this.value = value }
+  init(value: move T) { this.value = move value }
 }
 fn answer() -> i64 {
   var directLeaf = DirectLeaf(19)

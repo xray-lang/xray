@@ -11,7 +11,7 @@ var shared: Array<Pair> = [Pair{name: "s", n: 0}]
 
 fn put<T>(xs: ref Array<T>, v: move T) {
     xs.push(copy v)
-    xs[0] = v
+    xs[0] = move v
 }
 fn count<T>(xs: ref Array<T>, v: move T) -> i64 {
     put(ref xs, copy v)
@@ -31,13 +31,13 @@ fn clear<T>(xs: ref Array<T>) -> Array<T> {
 fn risky<T>(xs: ref Array<T>, v: move T, stop: bool) throws(Bad) -> i64 {
     xs.push(copy v)
     if (stop) { throw Bad.No }
-    xs[0] = v
+    xs[0] = move v
     return len(xs)
 }
 fn slow<T>(xs: ref Array<T>, v: move T) -> i64 {
     xs.push(copy v)
     time.sleep(1)
-    xs[0] = v
+    xs[0] = move v
     return len(xs)
 }
 fn slowPairs(xs: ref Array<Pair>, n: i64) -> i64 {

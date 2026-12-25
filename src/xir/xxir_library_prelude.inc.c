@@ -239,24 +239,25 @@ static const XrXirBlock library_range_string_blocks[]={
 static const XrXirInstruction library_task_local_init_ops[]={
     {XR_XIR_LOCAL_NEW,XR_XIR_TYPE_PARAMETER_BASE,{0,0},{0,0},0,{0}},
     {XR_XIR_LOCAL_UNINIT,XR_XIR_TYPE_PARAMETER_BASE,{0,0},{0,0},1,{0}},
-    {XR_XIR_PLACE_READ,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_PLACE_TAKE,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
     {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{2,3},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
     {XR_XIR_PLACE_READ,XR_XIR_TYPE_PARAMETER_BASE,{2,0},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
     {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{6,0},{0,0},0,{0}},
-    {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{8,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_init_blocks[]={{.count=11}};
+static const XrXirBlock library_task_local_init_blocks[]={{.count=10}};
 static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
+    {XR_XIR_COPY,XR_XIR_TYPE_PARAMETER_BASE,{2,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_get_blocks[]={{.count=4}};
+static const XrXirBlock library_task_local_get_blocks[]={{.count=6}};
 static XrXirStatus library_prelude_body(const XrXirFunction *body,XrXirType owner,const XrXirInstruction *expected,uint32_t count,
     const XrXirBlock *blocks,uint32_t block_count,uint32_t first_operand,uint32_t operand_count) {
     if(body->instruction_count!=count || !body->instructions || body->block_count!=block_count ||
@@ -432,7 +433,7 @@ static XrXirStatus library_task_local_record(const XrXirNominalDeclaration *reco
     if(record->kind!=XR_XIR_NOMINAL_CLASS || record->exported!=1 || record->native.native_id ||
         record->flags!=(XR_XIR_NOMINAL_FINAL|XR_XIR_NOMINAL_SENDABLE) || record->parent ||
         record->parameter_count!=1 || !record->constraints ||
-        record->constraints[0].markers!=XR_XIR_CONSTRAINT_SENDABLE || record->constraints[0].interface_count ||
+        record->constraints[0].markers!=(XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE) || record->constraints[0].interface_count ||
         record->variant_count || record->field_count!=1 || !record->fields ||
         record->fields[0].type!=XR_XIR_TYPE_PARAMETER_BASE || record->fields[0].flags!=XR_XIR_FIELD_PRIVATE)
         return XR_XIR_BAD_STRUCTURE;
@@ -447,7 +448,7 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
     const XrXirGeneric *generic=&module->generics[function];
     if(generic->parameter_count!=1 || !generic->constraints || generic->argument_count ||
         xr_xir_binder_kind(generic,0)!=XR_XIR_BINDER_TYPE ||
-        generic->constraints[0].markers!=XR_XIR_CONSTRAINT_SENDABLE || generic->constraints[0].interface_count)
+        generic->constraints[0].markers!=(XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE) || generic->constraints[0].interface_count)
         return XR_XIR_BAD_STRUCTURE;
     bool init=id->method_kind==XR_XIR_CONSTRUCTOR,named=false;
     uint32_t role=init?1u:2u;

@@ -4,18 +4,18 @@ class Relay {
         return value
     }
     static pair<T>(first: move T, second: move T) -> (T, T) {
-        return (first, second)
+        return (move first, move second)
     }
 }
 
-class Slot<T> {
+class Slot<T: Copyable> {
     value: T?
     init(value: move T) {
-        this.value = value
+        this.value = move value
     }
     swap(next: move T) -> T? {
-        const last = this.value
-        this.value = next
+        const last = copy this.value
+        this.value = move next
         return last
     }
 }

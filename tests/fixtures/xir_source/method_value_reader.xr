@@ -5,7 +5,7 @@ export fn boundCapturesCount()->i64{return boundCaptures.load()}
 export fn bindRequirementRead<A,T:BoundMapper<A>,K>(mapper:move T,unused:K)->fn()->i64 {
     return stamp<T>(move mapper).read
 }
-export fn bindMap<A,T:BoundMapper<A>,K,U:Sendable>(mapper:move T,unused:K)->fn(A,U)->U {
+export fn bindMap<A,T:BoundMapper<A>,K,U:Sendable & Copyable>(mapper:move T,unused:K)->fn(A,U)->U {
     return stamp<T>(move mapper).map<U>
 }
 export fn bindCopy<A,T:BoundMapper<A>,K,U:Sendable>(mapper:move T,unused:K)->fn(Array<U>)->Array<U> {
