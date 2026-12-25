@@ -1,0 +1,73 @@
+// One function takes a function value that waits from one caller and one that
+// does not from another. A caller that never waits keeps closures, variables
+// and objects in its own frame.
+enum Bad { Zero }
+
+class Counter {
+    total: i64
+    init(start: i64) { this.total = start }
+    add(n: i64) -> i64 {
+        this.total += n
+        return this.total
+    }
+}
+
+fn show(f: fn(i64) -> string, n: i64) { print(f(n)) }
+fn word(f: fn(i64) -> i64, n: i64) -> i64 { return f(n) + 1 }
+fn list(f: fn(i64) -> Array<string>, n: i64) -> Array<string> { return f(n) }
+fn check(f: fn(i64) throws(Bad) -> string, n: i64) throws(Bad) -> string { return f(n) + "." }
+
+fn captured(tag: string) {
+    const own = (n: i64) => tag + "${n}"
+    show(own, 1)
+    show((n: i64) => own(n) + "!", 2)
+}
+
+fn counted() -> i64 {
+    var calls = 0
+    const next = (n: i64) => { calls += n; return calls }
+    print(word(next, 3), word(next, 4), calls)
+    const c = Counter(10)
+    print(word(c.add, 5), c.total)
+    return calls
+}
+
+fn lists(tag: string) -> i64 {
+    var sum = 0
+    for (n in 1..4) {
+        const made = list((k: i64) => { sum += k; return [tag, "${k}"] }, n)
+        print(made)
+    }
+    return sum
+}
+
+fn checked(tag: string) {
+    for (n in 0..2) {
+        try {
+            print(check((k: i64) => { if (k == 0) { throw Bad.Zero }; return tag + "${k}" }, n))
+        } catch (e) {
+            print("zero")
+        }
+    }
+}
+
+fn waiting(tag: string) {
+    show((n: i64) => { Task.yieldNow(); return tag + "${n}" }, 7)
+    print(word((n: i64) => { Task.yieldNow(); return n * 2 }, 8))
+    print(list((n: i64) => { Task.yieldNow(); return [tag, "${n}"] }, 9))
+    print((try? check((n: i64) => {
+        Task.yieldNow()
+        if (n == 0) { throw Bad.Zero }
+        return tag
+    }, 0)) ?? "none")
+}
+
+captured("a")
+print(counted())
+print(lists("l"))
+checked("k")
+waiting("w")
+
+// The same from tasks.
+await go waiting("o")
+print(await go lists("t"))

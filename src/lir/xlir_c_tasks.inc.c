@@ -83,6 +83,23 @@ static void c_root_driven(LirC *c, const char *indent) {
     c_format(c, "%s}\n", indent);
 }
 
+/* The end of the step CHILD in a function that keeps no continuation. The
+ * checked program proves that some of these never wait, whatever a callee does
+ * for its other callers. Theirs is the result the step came back with. */
+static void c_step_end(LirC *c, const char *result, const char *child, uint32_t site) {
+    if (c->view.may_suspend) {
+        c_format(c, "      %sxrt_native_task_drive_step(%s, %" PRIu32 ");\n", result, child, site);
+        return;
+    }
+    c_format(c, "      if (%s.wait_for || %s.failed) xrt_fatal_managed(%s, XRT_MANAGED_ARGUMENT, %" PRIu32 ");\n",
+        child, child, c_exec(c), site);
+    c_format(c, "      %s%s.result;\n", result, child);
+}
+/* Leaves with the failure of the step that ended last. */
+static void c_step_ended(LirC *c, const char *indent) {
+    if (c->view.may_suspend) c_root_driven(c, indent);
+}
+
 #include "xlir_c_task_leaf.inc.c"
 #include "xlir_c_recursive_range.inc.c"
 
@@ -440,8 +457,8 @@ static bool c_test_session_waits(const LirC *c) {
 static bool c_step_formal(const LirC *, XrLirType);
 
 /* Root adapters may drive an unfinished step. A synchronous helper with a
- * terminal call can pass that step back unchanged. Other synchronous call
- * sites need a separate continuation of their own. */
+ * terminal call can pass that step back unchanged. Other call sites of a
+ * caller that may wait need a separate continuation of their own. */
 static void c_task_calls(LirC *c) {
     if (!c->tasks) return;
     if (c->test_action_count && !c_test_session_waits(c)) {
@@ -523,7 +540,9 @@ static void c_task_calls(LirC *c) {
                      * child here and return through the normal typed error ABI. */
                     if (root_initializer && (v->op == XR_LIR_INVOKE_INDIRECT ||
                             (v->op == XR_LIR_INVOKE && c_direct_step_result_call(c,v)))) continue;
-                    if (root_driver || (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
+                    /* A caller that never waits needs no continuation either. */
+                    if (root_driver || !f->may_suspend ||
+                        (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
                     if (!c_task_step(c, id)) {
                         bool forward = v->op == XR_LIR_CALL && !c_direct_step_result_call(c, v) &&
                             !f->parameter_count && f->block_count == 1 &&
