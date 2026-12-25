@@ -1,5 +1,5 @@
-fn mark(flags: Array<i64>, p: i64, n: i64) -> Array<i64> {
-    var f = flags
+fn mark(flags: move Array<i64>, p: i64, n: i64) -> Array<i64> {
+    var f = move flags
     var m = p * p
     while (m <= n) {
         f[m] = 0
@@ -20,7 +20,7 @@ fn main() {
     while (p <= n) {
         if (flags[p] == 1) {
             count = count + 1
-            flags = mark(flags, p, n)
+            flags = mark(move flags, p, n)
         }
         p = p + 1
     }

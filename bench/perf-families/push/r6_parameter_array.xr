@@ -1,5 +1,5 @@
-fn extend(a: Array<i64>, n: i64) -> Array<i64> {
-    var b = a
+fn extend(a: move Array<i64>, n: i64) -> Array<i64> {
+    var b = move a
     var i = 0
     while (i < n) {
         b.push(i)
@@ -9,7 +9,7 @@ fn extend(a: Array<i64>, n: i64) -> Array<i64> {
 }
 fn main() {
     var a: Array<i64> = []
-    a = extend(a, @N@)
+    a = extend(move a, @N@)
     var total = 0
     var i = 0
     while (i < len(a)) {

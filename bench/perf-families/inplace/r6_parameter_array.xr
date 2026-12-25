@@ -1,5 +1,5 @@
-fn rounds(a: Array<i64>, count: i64) -> i64 {
-    var b = a
+fn rounds(a: move Array<i64>, count: i64) -> i64 {
+    var b = move a
     var i = 0
     var r = 0
     while (r < count) {
@@ -16,6 +16,6 @@ fn main() {
     var a: Array<i64> = []
     var i = 0
     while (i < 4096) { a.push(i); i = i + 1 }
-    print(rounds(a, @R@))
+    print(rounds(move a, @R@))
 }
 main()
