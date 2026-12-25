@@ -139,21 +139,17 @@ static bool source_thread_spawn(SourceContext *ctx, SourceNode *node, SourceValu
             "sys.Thread.spawn takes one body: a function value with no parameters or a direct call");
     SourceNode *body = call.arguments[0];
     if (!body) return source_fail(ctx, node, XR_XIR_BAD_STRUCTURE, "sys.Thread.spawn lost its body");
-    SourceName *binding = NULL, *target = NULL;
-    SourceDirectArguments prepared = {0};
-    uint32_t function = UINT32_MAX;
-    if (source_is_call(ctx, body)) {
-        if (!source_spawn_target(ctx, body, &binding, &target) ||
-            !source_spawn_arguments(ctx, node, body, target,
-                "sys.Thread.spawn argument access mode is not admitted", &function, &prepared)) return false;
-    } else if (!source_go_value_arguments(ctx, body, body, NULL, &function, &prepared)) return false;
+    const bool called = source_is_call(ctx, body);
+    SourceSpawn started = {.site = called ? node : body, .thread = true, .call = called ? body : NULL,
+        .callee = called ? source_call_expr_form(ctx, body).callee : body};
     XrXirType error;
-    if (!source_spawn_prove(ctx, body, function, &prepared, true, &error)) return false;
+    if (!source_spawn_arguments(ctx, &started) || !source_spawn_prove(ctx, &started, &error)) return false;
+    const SourceDirectArguments prepared = started.prepared;
     if (error != XR_XIR_NEVER)
         return source_fail(ctx, body, XR_XIR_BAD_TYPE, "sys.Thread.spawn body cannot throw; handle its errors inside it");
-    XrXirInstruction op = {XR_XIR_GO_PINNED, XR_XIR_UNIT, {0}, {0}, function, {0}};
+    XrXirInstruction op = {XR_XIR_GO_PINNED, XR_XIR_UNIT, {0}, {0}, started.function, {0}};
     return source_thread_type(ctx, body, prepared.result, &op.type) &&
         source_type_arguments(ctx, body, prepared.substitution.types, prepared.substitution.count, &op) &&
-        (!target || source_query_reference(ctx, source_call_expr_form(ctx, body).callee, binding, target, XR_XIR_SOURCE_CALL)) &&
+        source_spawn_reference(ctx, &started) &&
         source_hir_call_group(ctx, prepared.signature, op, prepared.values, value);
 }

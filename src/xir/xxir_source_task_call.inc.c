@@ -9,40 +9,96 @@
  * KEY CONCEPT:
  *   Creation prepares ordinary arguments once; awaiting never executes a synchronous call.
  */
+/* What `go` or a thread starts: a declaration that the call names, a method, or
+ * a function value whose function is known here. */
+typedef struct SourceSpawn {
+    SourceNode *site;               /* The `go` or the call that starts the thread. */
+    SourceNode *callee;             /* What the call names. */
+    SourceNode *call;               /* NULL for a function value that takes no arguments. */
+    bool thread;
+    SourceName *binding, *target;   /* The name of a function, and its declaration. */
+    SourceName *method;
+    uint32_t function;
+    SourceDirectArguments prepared;
+} SourceSpawn;
 /* The declaration a spawned call names directly, or none when its callee is a
- * value. */
-static bool source_spawn_target(SourceContext *ctx, SourceNode *call, SourceName **binding,
-    SourceName **target) {
-    SourceNode *callee = source_call_expr_form(ctx, call).callee;
-    *binding = NULL; *target = NULL;
-    if (callee && source_is_name(callee)) {
-        *binding = visible_name(ctx, source_variable_form(ctx, callee).name); *target = *binding;
-        if (*target && (*target)->kind == SOURCE_IMPORT)
-            *target = imported_declaration(ctx, *target, (*target)->imported);
-    } else if (callee && source_is_member(ctx, callee) && source_member_access_form(ctx, callee).object &&
-        source_is_name(source_member_access_form(ctx, callee).object)) {
-        *binding = visible_name(ctx, source_variable_form(ctx, source_member_access_form(ctx, callee).object).name);
-        if (*binding && (*binding)->kind == SOURCE_MODULE)
-            *target = imported_declaration(ctx, *binding, source_member_access_form(ctx, callee).name);
+ * method or a value. */
+static void source_spawn_target(SourceContext *ctx, SourceSpawn *spawn) {
+    if (source_is_name(spawn->callee)) {
+        spawn->binding = visible_name(ctx, source_variable_form(ctx, spawn->callee).name);
+        spawn->target = spawn->binding;
+        if (spawn->target && spawn->target->kind == SOURCE_IMPORT)
+            spawn->target = imported_declaration(ctx, spawn->target, spawn->target->imported);
+    } else if (source_is_member(ctx, spawn->callee)) {
+        const SourceMemberAccessForm member = source_member_access_form(ctx, spawn->callee);
+        if (!source_is_name(member.object)) return;
+        spawn->binding = visible_name(ctx, source_variable_form(ctx, member.object).name);
+        if (spawn->binding && spawn->binding->kind == SOURCE_MODULE)
+            spawn->target = imported_declaration(ctx, spawn->binding, member.name);
     }
-    if (*target && (*target)->kind != SOURCE_FUNCTION) *target = NULL;
-    return true;
+    if (spawn->target && spawn->target->kind != SOURCE_FUNCTION) spawn->target = NULL;
 }
-static bool source_go_target(SourceContext *ctx, SourceNode *node, SourceName **binding, SourceName **target) {
-    SourceGoExprForm go = source_go_expr_form(ctx, node);
-    SourceNode *call = go.expr;
-    if (go.linked || go.thread || !call || !source_is_call(ctx, call))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go takes a direct call of a function");
-    return source_spawn_target(ctx, call, binding, target);
+/* Proves a type that crosses to or from the started body, named by LEAD. */
+static bool source_spawn_sendable(SourceContext *ctx, SourceNode *node, uint32_t function, XrXirType type, const char *lead) {
+    if (!source_applied_fields(ctx)) return false;
+    XrXirDeclarations declarations; XrXirModule module = source_module_view(ctx, &declarations);
+    XrXirProofContext proof = {&module, {XR_XIR_CONTEXT_FUNCTION, function, 0}};
+    XrXirStatus status = xr_xir_compile_type_markers_prove(&ctx->compile, &proof, type, XR_XIR_CONSTRAINT_SENDABLE);
+    if (status == XR_XIR_OK) return true;
+    char message[sizeof(ctx->diagnostic.message)];
+    return source_fail(ctx, node, status, status == XR_XIR_BAD_TYPE &&
+        source_obligation_message(ctx, &proof, type, XR_XIR_CONSTRAINT_SENDABLE, lead, message, sizeof(message)) ? message : lead);
+}
+/* The method that a spawned call runs. Its object is evaluated here, once, and
+ * goes to the task as the first argument. A call of a field answers with the
+ * value of the field in CALLEE instead. */
+static bool source_spawn_method(SourceContext *ctx, SourceSpawn *spawn, SourceValue *callee, bool *evaluated) {
+    const SourceMemberAccessForm member = source_member_access_form(ctx, spawn->callee);
+    SourceName *base = source_is_name(member.object) ? visible_name(ctx, source_variable_form(ctx, member.object).name) : NULL;
+    SourceStaticMethod selected = {0};
+    if ((base && base->kind == SOURCE_MODULE) || source_constructor_receiver(ctx, member.object)) return true;
+    if (!source_static_select(ctx, spawn->callee, base, false, &selected)) return false;
+    SourceDirectRequest direct = {.fixed_generic_values = true, .prefix = selected.substitution};
+    SourceValue receiver;
+    if (!selected.method) {
+        if (!expression(ctx, member.object, &receiver)) return false;
+        const uint32_t parameter = (uint32_t) receiver.type - XR_XIR_TYPE_PARAMETER_BASE;
+        if (parameter < XR_XIR_TYPE_PARAMETER_LIMIT - XR_XIR_TYPE_PARAMETER_BASE) {
+            SourceTypeArguments none = {0};
+            const SourceRequirementValueRequest request = {receiver, &none, {0}};
+            return *evaluated = source_requirement_value(ctx, spawn->callee, &request, callee) &&
+                source_callee_recorded(ctx, spawn->callee, *callee);
+        }
+        selected.method = source_method_find(ctx, receiver.type, member.name);
+        if (!selected.method && xr_xir_type_is_nominal(&ctx->types, receiver.type))
+            return *evaluated = source_struct_get_value(ctx, spawn->callee, receiver, callee) &&
+                source_callee_recorded(ctx, spawn->callee, *callee);
+        if (!selected.method)
+            return source_fail(ctx, spawn->site, XR_XIR_UNSUPPORTED,
+                "a member of a built-in type cannot be started on its own; call it in a function and start that");
+        const XrXirFunctionIdentity *identity = source_called_method(ctx, spawn->call, receiver.type, selected.method);
+        if (!identity) return false;
+        if (xr_xir_type_is_cell(&ctx->types, ctx->functions[selected.method->index].parameters[0]))
+            return source_fail(ctx, spawn->site, XR_XIR_BAD_TYPE, "a method that changes its object cannot be started, because the task gets a copy");
+        if (!source_spawn_sendable(ctx, spawn->site, ctx->function, receiver.type, spawn->thread ?
+                "E0358: the object whose method a Thread runs must be Sendable" :
+                "E0358: the object whose method a Task runs must be Sendable")) return false;
+        const XrXirTypeNode *type = xr_xir_type_node(&ctx->types, receiver.type);
+        direct.prefix = (SourceSubstitution){type->nominal.arguments, type->nominal.argument_count};
+        direct.receiver = &receiver;
+    }
+    spawn->method = selected.method;
+    spawn->function = direct.function = selected.method->index;
+    return source_direct_arguments(ctx, spawn->call, &direct, &spawn->prepared);
 }
 /* Resolve the evaluated value, never a callable type or a declaration name.
  * Copy its physical environment before argument evaluation grows recipe pools.
  * Without a call the value runs with no arguments: a thread's body. */
-static bool source_go_value_arguments(SourceContext *ctx, SourceNode *site, SourceNode *callee_node, SourceNode *call,
-    uint32_t *target, SourceDirectArguments *output) {
-    SourceValue callee;
-    if ((call && source_call_expr_form(ctx, call).type_arg_count) || !expression(ctx,callee_node,&callee))
-        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"go value requires an instantiated function reference");
+static bool source_spawn_value(SourceContext *ctx, SourceSpawn *spawn, SourceValue callee) {
+    SourceNode *const site = spawn->site, *const call = spawn->call;
+    uint32_t *const target = &spawn->function;
+    if (call && source_call_expr_form(ctx, call).type_arg_count)
+        return source_fail(ctx,site,XR_XIR_BAD_TYPE,"E0357: a function value takes no type arguments");
     if (!xr_xir_callable_signature(&ctx->types,callee.type))
         return source_fail(ctx,site,XR_XIR_BAD_TYPE,"a spawned body is a function value with no parameters or a direct call");
     uint32_t id=callee.id;
@@ -126,68 +182,57 @@ static bool source_go_value_arguments(SourceContext *ctx, SourceNode *site, Sour
     SourceCallConversions conversions={SOURCE_CALL_FUNCTION,substitution,function.parameters,NULL,storage.values,count,0,true};
     if (!source_call_conversions(ctx,site,&conversions) || !source_hir_call_commit(ctx,site,&plan,storage.values,count,count))
         return false;
-    *output=(SourceDirectArguments){substitution,storage.values,count,result,0,plan.signature,
+    spawn->prepared=(SourceDirectArguments){substitution,storage.values,count,result,0,plan.signature,
         plan.display_argument_formals,plan.display_argument_count,plan.display_argument_binding_known};return true;
 }
-/* Prepares a spawned call's arguments once: a named declaration's direct
- * arguments, or a statically owned function value's captures and arguments. */
-static bool source_spawn_arguments(SourceContext *ctx, SourceNode *node, SourceNode *call, SourceName *target,
-    const char *access, uint32_t *function, SourceDirectArguments *prepared) {
-    SourceCallSyntax syntax;
-    if (!source_call_syntax(ctx, call, &syntax)) return false;
-    for (int a = 0; a < syntax.arg_count; ++a) {
-        if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
-        if (syntax.arg_accesses && syntax.arg_accesses[a]!=XR_CALL_ARG_PLAIN && syntax.arg_accesses[a]!=XR_CALL_ARG_MOVE)
-            return source_fail(ctx, node, XR_XIR_BAD_TYPE, access);
+/* Prepares what is started and its arguments, once. */
+static bool source_spawn_arguments(SourceContext *ctx, SourceSpawn *spawn) {
+    if (spawn->call) {
+        SourceCallSyntax syntax;
+        if (!source_call_syntax(ctx, spawn->call, &syntax)) return false;
+        for (int a = 0; a < syntax.arg_count; ++a)
+            if (syntax.arg_accesses && syntax.arg_accesses[a]!=XR_CALL_ARG_PLAIN && syntax.arg_accesses[a]!=XR_CALL_ARG_MOVE)
+                return source_fail(ctx, spawn->site, XR_XIR_BAD_TYPE, spawn->thread ?
+                    "a Thread cannot take this argument by `ref`" : "`go` cannot pass this argument by `ref`");
+        source_spawn_target(ctx, spawn);
     }
-    *function=target ? target->index : UINT32_MAX;
-    if (target && (ctx->identities[*function].promises & XR_XIR_FUNCTION_PACKAGE_C))
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
-    if (target) {
-        SourceDirectRequest direct = {.function=*function,.fixed_generic_values=true};
-        return source_direct_arguments(ctx, call, &direct, prepared);
+    if (spawn->target) {
+        spawn->function=spawn->target->index;
+        if (ctx->identities[spawn->function].promises & XR_XIR_FUNCTION_PACKAGE_C)
+            return source_fail(ctx, spawn->site, XR_XIR_BAD_TYPE, "foreign declaration requires a direct call");
+        const SourceDirectRequest direct = {.function=spawn->function,.fixed_generic_values=true};
+        return source_direct_arguments(ctx, spawn->call, &direct, &spawn->prepared);
     }
-    return source_go_value_arguments(ctx,call,source_call_expr_form(ctx, call).callee,call,function,prepared);
+    SourceValue callee = {0};
+    bool evaluated = false;
+    if (spawn->call && source_is_member(ctx, spawn->callee) && !source_spawn_method(ctx, spawn, &callee, &evaluated)) return false;
+    return spawn->method || ((evaluated || expression(ctx, spawn->callee, &callee)) && source_spawn_value(ctx, spawn, callee));
 }
 /* The worker's declared error and its instantiated result cross to the
  * observer, so both must be Sendable. Proving the result here locates the
  * failure at the spawn instead of the type pool. */
-static bool source_spawn_prove(SourceContext *ctx, SourceNode *call, uint32_t function,
-    const SourceDirectArguments *prepared, bool thread, XrXirType *error) {
-    if (!source_substitute(ctx,&prepared->substitution,ctx->functions[function].error_type,0,error) ||
-        !source_applied_fields(ctx)) return false;
-    XrXirDeclarations declarations;XrXirModule module=source_module_view(ctx,&declarations);
-    XrXirProofContext proof={&module,{XR_XIR_CONTEXT_FUNCTION,function,0}};
-    XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&proof,
-        ctx->functions[function].error_type,XR_XIR_CONSTRAINT_SENDABLE);
-    char message[sizeof(ctx->diagnostic.message)];
-    if (status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&proof,ctx->functions[function].error_type,
-            XR_XIR_CONSTRAINT_SENDABLE,thread ? "E0358: a Thread error must be Sendable" : "E0358: a Task error must be Sendable",
-            message,sizeof(message)))
-        return source_fail(ctx,call,status,message);
-    if (status!=XR_XIR_OK)
-        return source_fail(ctx,call,status,"Task worker declared error type must satisfy Sendable");
-    XrXirProofContext caller={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
-    status=xr_xir_compile_type_markers_prove(&ctx->compile,&caller,prepared->result,XR_XIR_CONSTRAINT_SENDABLE);
-    const char *lead=thread ? "E0358: a Thread result must be Sendable" : "E0358: a Task result must be Sendable";
-    if (status==XR_XIR_BAD_TYPE && source_obligation_message(ctx,&caller,prepared->result,XR_XIR_CONSTRAINT_SENDABLE,
-            lead,message,sizeof(message)))
-        return source_fail(ctx,call,status,message);
-    if (status!=XR_XIR_OK)
-        return source_fail(ctx,call,status,status!=XR_XIR_BAD_TYPE ?
-            (thread ? "Thread result Sendable proof did not complete" : "Task result Sendable proof did not complete") : lead);
-    return true;
+static bool source_spawn_prove(SourceContext *ctx, const SourceSpawn *spawn, XrXirType *error) {
+    const XrXirType declared = ctx->functions[spawn->function].error_type;
+    SourceNode *const node = spawn->call ? spawn->call : spawn->callee;
+    return source_substitute(ctx, &spawn->prepared.substitution, declared, 0, error) &&
+        source_spawn_sendable(ctx, node, spawn->function, declared, spawn->thread ?
+            "E0358: a Thread error must be Sendable" : "E0358: a Task error must be Sendable") &&
+        source_spawn_sendable(ctx, node, ctx->function, spawn->prepared.result, spawn->thread ?
+            "E0358: a Thread result must be Sendable" : "E0358: a Task result must be Sendable");
+}
+static bool source_spawn_reference(SourceContext *ctx, const SourceSpawn *spawn) {
+    return spawn->method ? source_query_target_token_reference(ctx, spawn->callee, spawn->method->declaration, XR_XIR_SOURCE_CALL) :
+        !spawn->target || source_query_reference(ctx, spawn->callee, spawn->binding, spawn->target, XR_XIR_SOURCE_CALL);
 }
 static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *value) {
-    SourceName *binding, *target;
-    if (!source_go_target(ctx, node, &binding, &target)) return false;
-    SourceNode *call = source_go_expr_form(ctx, node).expr;
-    SourceDirectArguments prepared = {0};
-    uint32_t function;
-    XrXirType error;
-    if (!source_spawn_arguments(ctx,node,call,target,"`go` cannot pass this argument by `ref`",&function,&prepared) ||
-        !source_spawn_prove(ctx,call,function,&prepared,false,&error)) return false;
     const SourceGoExprForm go = source_go_expr_form(ctx, node);
+    SourceNode *call = go.expr;
+    if (go.linked || go.thread || !call || !source_is_call(ctx, call))
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "go takes a direct call of a function");
+    SourceSpawn started = {.site = node, .call = call, .callee = source_call_expr_form(ctx, call).callee};
+    XrXirType error;
+    if (!source_spawn_arguments(ctx,&started) || !source_spawn_prove(ctx,&started,&error)) return false;
+    SourceDirectArguments prepared = started.prepared;
     const bool main_domain = go.main_domain, background = go.background, pinned = go.pinned;
     uint32_t name = 0;
     if (go.name && !source_literal_append(ctx, node, go.name, strlen(go.name), &name)) return false;
@@ -195,7 +240,7 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
     XrXirOp spawn = pinned ? (background ? XR_XIR_GO_PINNED_BACKGROUND : XR_XIR_GO_PINNED) :
         background ? (main_domain ? XR_XIR_GO_MAIN_BACKGROUND : XR_XIR_GO_BACKGROUND) :
         main_domain ? XR_XIR_GO_MAIN : XR_XIR_GO;
-    XrXirInstruction op = {spawn, XR_XIR_UNIT, {0}, {go.name ? name + 1 : 0}, function, {0}};
+    XrXirInstruction op = {spawn, XR_XIR_UNIT, {0}, {go.name ? name + 1 : 0}, started.function, {0}};
     if(ctx->task_scope&&ctx->task_scope->function==ctx->function) {
         SourceTaskScope *scope=ctx->task_scope;
         if (background)
@@ -213,7 +258,7 @@ static bool source_go_call(SourceContext *ctx, SourceNode *node, SourceValue *va
     }
     return source_task_type(ctx, call, prepared.result, error, &op.type) &&
         source_type_arguments(ctx, call, prepared.substitution.types, prepared.substitution.count, &op) &&
-        (!target || source_query_reference(ctx, source_call_expr_form(ctx, call).callee, binding, target, XR_XIR_SOURCE_CALL)) &&
+        source_spawn_reference(ctx, &started) &&
         source_hir_call_group(ctx,prepared.signature,op,prepared.values,value);
 }
 static bool source_task_invoke(SourceContext *ctx, SourceNode *node, XrXirInstruction op,

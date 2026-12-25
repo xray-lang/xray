@@ -1,0 +1,118 @@
+// `go` and `sys.Thread.spawn` start a method as they start a function: the
+// object is the first argument, and it is evaluated once.
+import sys
+import time
+
+enum Bad { Same { k: i64 } }
+
+class Counter implements Sendable {
+    const n: i64
+    init(n: i64) { this.n = n }
+    plus(k: i64) -> i64 { return this.n + k }
+    static name(n: i64, tag: string = "c") -> string { return "${tag}${n}" }
+}
+struct Rows {
+    items: Array<i64>
+    sum(k: i64, scale: i64 = 1) -> i64 {
+        var total = k
+        for (item in this.items) { total += item * scale }
+        return total
+    }
+    text() -> string { return "${len(this.items)} rows" }
+    later(k: i64) -> i64 {
+        time.sleep(1)
+        return this.items[0] + k
+    }
+    step(k: i64) throws(Bad) -> i64 {
+        if (k == this.items[0]) { throw Bad.Same{ k: k } }
+        return this.items[0] - k
+    }
+    feed(tx: Sender<i64>) {
+        for (item in this.items) { _ = tx.send(item) }
+        tx.close()
+    }
+}
+struct Box<T: Sendable & Copyable> {
+    value: T
+    get() -> T { return copy this.value }
+    pair<U: Sendable & Copyable>(other: U) -> (T, U) { return (copy this.value, copy other) }
+}
+enum Shape {
+    Dot,
+    Square { side: i64 }
+    area(dot: i64) -> i64 {
+        return match (this) {
+            Shape.Dot => dot,
+            Shape.Square { side: side } => side * side
+        }
+    }
+}
+struct Holder { box: Box<i64> }
+
+fn made() -> Rows {
+    print("made")
+    return Rows{ items: [4, 5] }
+}
+
+const counter = Counter(3)
+print(await go counter.plus(1))
+print(await go Counter.name(2), await go Counter.name(2, tag: "t"))
+
+// The task has its own copy of a struct.
+var rows = Rows{ items: [1, 2] }
+const early = go rows.sum(10)
+rows.items.push(100)
+print(await early, await go rows.sum(10), await go rows.text())
+
+// Named arguments, defaults, and an object that is the answer of a call, a row
+// or a field.
+print(await go made().sum(1, scale: 2))
+const list = [Rows{ items: [7] }]
+print(await go list[0].sum(0), await go list[0].later(7))
+const holder = Holder{ box: Box<i64>{ value: 6 } }
+print(await go holder.box.get())
+
+// Type arguments of the object and of the method.
+const box = Box<string>{ value: "b${1}" }
+const first = await go box.pair(4)
+print(first[0], first[1])
+const second = await go box.pair<bool>(true)
+print(second[0], second[1], await go box.get())
+
+const square = Shape.Square{ side: 5 }
+print(await go square.area(1), await go Shape.Dot.area(8))
+
+// A method can throw, and a scope takes it as a member.
+const good = go rows.step(5)
+const bad = go rows.step(1)
+try {
+    print(await good)
+    print(await bad)
+} catch (e) {
+    print("same")
+}
+fn both(rows: Rows) throws(Bad) -> i64 {
+    const own = copy rows
+    scope {
+        const a = go own.step(3)
+        const b = go own.step(4)
+        return await a + await b
+    }
+}
+try { print(both(rows)) } catch (e) { print("same") }
+
+// The value of a method keeps its object.
+fn kept(rows: Rows) -> i64 {
+    const own = copy rows
+    const sum = own.sum
+    return await go sum(1, 1)
+}
+print(kept(rows))
+
+const channel = Channel<i64>(1)
+const feeding = go rows.feed(channel[0])
+for (item in channel[1]) { print(item) }
+await feeding
+
+const thread = sys.Thread.spawn(rows.sum(5))
+print(thread.join())

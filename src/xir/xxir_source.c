@@ -1795,6 +1795,11 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
         source_direct_call_signature(ctx,node,target->index,&prepared,reference_before) &&
         source_hir_call_group(ctx,prepared.signature,call_op,prepared.values,value);
 }
+/* Records the value of a callee that a call evaluated apart from its object. */
+static bool source_callee_recorded(SourceContext *ctx, SourceNode *callee, SourceValue value) {
+    return source_query_expression(ctx, callee, value.type) &&
+        source_root_query_record(ctx, value.id, ctx->query.expression_count - 1, true);
+}
 #include "xxir_source_task_call.inc.c"
 #include "xxir_source_thread.inc.c"
 #include "xxir_source_iterator_call.inc.c"
@@ -2058,9 +2063,7 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             if (xr_xir_type_is_nominal(&ctx->types, receiver.type)) {
                 SourceName *member_method = source_method_find(ctx, receiver.type, member.name);
                 if (member_method) return source_method_call(ctx, node, receiver, NULL, member_method, value);
-                if (!source_struct_get_value(ctx, callee, receiver, &indirect) ||
-                    !source_query_expression(ctx, callee, indirect.type) ||
-                    !source_root_query_record(ctx,indirect.id,ctx->query.expression_count - 1,true)) return false;
+                if (!source_struct_get_value(ctx, callee, receiver, &indirect) || !source_callee_recorded(ctx, callee, indirect)) return false;
                 indirect_ready = true;
             }
         }
