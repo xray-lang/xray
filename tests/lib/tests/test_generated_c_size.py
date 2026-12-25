@@ -283,6 +283,22 @@ class Comparison(unittest.TestCase):
             counts, _ = self.functions([(b"xrl_f1", old, b"return 1;")], [(b"xrl_f1", new, b"return 1;")])
             self.assertEqual(counts["matched"], 0)
 
+    def test_a_closure_is_known_by_its_place_and_not_by_its_number(self):
+        bodies = b"return 1;", b"return f(2); " * 9, b"while (g(3)) {} " * 90
+        before = [(b"xrl_f%d" % n, b"<closure%d>" % (n + 40), body) for n, body in enumerate(bodies)]
+        # One more function in a library moves the number of every closure behind it.
+        moved = [(symbol, b"<closure%d>" % (n + 41), body) for n, (symbol, _, body) in enumerate(before)]
+        self.assertEqual(self.functions(before, moved), ({"matched": 3, "removed": 0, "added": 0}, []))
+        # A closure that grows is reported, also beside a new one.
+        grown = moved[:1] + [(b"xrl_f1", moved[1][1], bodies[1] * 9)] + moved[2:]
+        new = [(b"xrl_f8", b"<closure40>", b"return 0 - h();")]
+        for after, added in ((grown, 0), (new + grown, 1), (grown + new, 1)):
+            with self.subTest(after=[symbol for symbol, *_ in after]):
+                counts, errors = self.functions(before, after)
+                self.assertEqual(counts, {"matched": 3, "removed": 0, "added": added})
+                self.assertEqual(len(errors), 1)
+                self.assertIn("case: xrl_f1 -> xrl_f1: ", errors[0])
+
     def test_different_names_never_match(self):
         counts, errors = self.functions([(b"xrl_f1", b"open", b"return 1;")], [(b"xrl_f1", b"close", b"return 1;")])
         self.assertEqual(counts, {"matched": 0, "removed": 1, "added": 1})

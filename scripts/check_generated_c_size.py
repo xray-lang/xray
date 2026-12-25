@@ -34,10 +34,12 @@ NAME = re.compile(rb'\s*\{\s*\(void \(\*\)\(void\)\)(\w+),\s*((?:' + STRING + rb
 NUMBER = re.compile("[0-9]+")
 # The name of an instance ends with its declaration and its types, as in
 # wrap$286:3. A helper that the compiler makes for a type can hold the type's
-# number between underscores.
+# number between underscores. A closure has nothing but its number.
 INSTANCE = re.compile(r"\$[0-9]+(?::[0-9]+)*")
 HELPER = re.compile(r"(?:xrt|class_dispatch)_\w*")
 HELPER_NUMBER = re.compile(r"(?<=_)[0-9]+(?=_|$)")
+CLOSURE = re.compile(r"<closure[0-9]+>")
+UNNAMED = "<closure#>"
 DIGEST = re.compile("[0-9a-f]{64}")
 # An exact alignment looks at every pair of equal functions. One input has 80,000
 # functions in four crowds of equal ones; the others have at most 1,500 functions.
@@ -97,6 +99,8 @@ def source_names(body: bytes) -> dict[str, str]:
 
 def stable_name(name: str) -> str:
     """Drop the numbers that move when an earlier type or declaration changes."""
+    if CLOSURE.fullmatch(name):
+        return UNNAMED
     if HELPER.fullmatch(name):
         return HELPER_NUMBER.sub("#", name)
     return INSTANCE.sub(lambda part: NUMBER.sub("#", part[0]), name)
@@ -518,11 +522,13 @@ def match_functions(before: dict, after: dict) -> tuple[dict[str, str], list[tup
     names only the functions that a stack report may need. A name that is unique
     on both sides decides first, then an unchanged text. What is left has changed:
     equal names or signatures match in emission order between the known pairs.
+    A closure has no name of its own, so its text and its place decide.
     In a very large program a crowd of equal functions does not start a match
     there. It extends the matches next to it, and the rest matches as a group.
     """
     def by_name(fn):
-        return fn["kind"], fn.get("source_name")
+        name = fn.get("source_name")
+        return fn["kind"], None if name == UNNAMED else name
 
     def by_shape(fn):
         return fn["kind"], fn["shape"]
