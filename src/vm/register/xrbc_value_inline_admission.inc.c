@@ -48,7 +48,7 @@ static bool rbc_value_field_borrow(const XrRbcModule *module,const XrRbcValueCod
     bool pointer=row->size==sizeof(XrtManagedHeader *) && row->owned_count==1 && !row->dynamic_owners &&
         image->owned_offsets && row->first_owned<image->owned_count && !image->owned_offsets[row->first_owned];
     bool in_place=xrt_value_kind_has_fields(row->kind) || row->kind==XRT_VALUE_NULLABLE || row->kind==XRT_VALUE_SUM ||
-        row->kind==XRT_VALUE_FUNCTION;
+        row->kind==XRT_VALUE_FUNCTION || row->kind==XRT_VALUE_FIXED_INT;
     return home->type==type && !home->owner_count && !home->value_home && !home->temporary_value_home &&
         home->borrow_source==source && home->size==row->size && (pointer || in_place) &&
         rbc_value_location_valid(function,location) && location.kind==XR_RBC_VALUE_REGISTER &&

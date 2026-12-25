@@ -164,9 +164,19 @@ static bool lir_plan_payload_move(const XrLirModule *m, const XrLirFunctionData 
         xr_lir_block_owner_type(m, f->values[v->operands[a] - 1].type);
 }
 /* Reading an owner field borrows it from the sum instead of copying it. The
- * result is usable in its block while the sum stays owned, and never leaves. */
+ * result is usable in its block while the sum stays owned, and never leaves.
+ * A part lies in the value that it is a part of in the same way. */
 static bool lir_plan_result_borrow(const XrLirModule *m, const XrLirInstructionView *v) {
-    return v->op == XR_LIR_SUM_GET && v->result && xr_lir_block_owner_type(m, v->type);
+    return v->result && (v->op == XR_LIR_PART || (v->op == XR_LIR_SUM_GET && xr_lir_block_owner_type(m, v->type)));
+}
+XR_FUNC bool xr_lir_internal_lends(const XrLirModule *m, const XrLirInstructionView *v) {
+    return lir_plan_result_borrow(m, v);
+}
+/* Whether operand A of V is an owner that this block gives up here. */
+XR_FUNC bool xr_lir_internal_operand_retires(const XrLirModule *m, const XrLirFunctionData *f,
+    const XrLirInstructionView *v, uint32_t a) {
+    return (!a && lir_plan_transfer(m, f, v)) || xr_lir_internal_call_consumes(m, f, v, a) ||
+        lir_plan_payload_move(m, f, v, a);
 }
 
 XR_FUNC void xr_lir_internal_block_live_owners(const XrLirModule *m, const XrLirFunctionData *f,

@@ -195,3 +195,9 @@ XR_RBC_VALUE_OP(FIXED_SET, lent_item)
  * home, or the one variant of the fieldless error to other's, and window
  * receives one for the error. */
 XR_RBC_VALUE_OP(STRING_DECODE, string_decode)
+/* result receives the address of a part of source and owns nothing: the field
+ * that index counts, the item of an Array at the index in other, or the
+ * payload of an optional or all that a reference names. */
+XR_RBC_VALUE_OP(PART_FIELD, part_field)
+XR_RBC_VALUE_OP(PART_ITEM, part_item)
+XR_RBC_VALUE_OP(PART_WHOLE, part_whole)

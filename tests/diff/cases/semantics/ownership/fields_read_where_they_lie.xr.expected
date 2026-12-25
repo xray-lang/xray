@@ -1,0 +1,22 @@
+2 l30 1 20 t3 2
+50 77 changed l50
+3 30 l30 3 u
+77 40 changed
+5 l50 5 l20 t3
+global 20
+24 57 12 -1 92
+161 5 0
+11 l120 120 true
+l130 13 14 l14 tail
+12
+32
+l10 1 t1
+l20 2 t2
+l30 3 t3
+0 changed 4
+1 l50 50
+7.5 8 true 7.0
+l200 200 20
+-1
+6 6
+true

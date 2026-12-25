@@ -167,6 +167,28 @@ static void c_sum_rune(LirC *c, uint32_t value, uint32_t source) {
     c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
 }
 
+/* The variant that holds the field, or the count of variants. */
+static size_t c_sum_variant(const XrtValuePlanSpec *spec, uint64_t field) {
+    size_t variant = 0;
+    while (variant < spec->sum.variant_count && (field < spec->sum.variants[variant].field_begin ||
+        field >= spec->sum.variants[variant].field_begin + spec->sum.variants[variant].field_count)) ++variant;
+    return variant;
+}
+/* Rejects a sum of another variant where the type does not prove the tag. */
+static void c_sum_check(LirC *c, const XrLirInstructionView *v, const XrtValuePlanSpec *spec, size_t variant,
+    uint32_t source) {
+    const XrLirModule *m = c->request->module;
+    const XrLirType sum = c_value_type(c, v->operands[0]);
+    XrLirCallableType signature;
+    const bool field = (v->op == XR_LIR_SUM_GET && v->type == XR_LIR_RUNE) ||
+        xr_lir_callable_type_view(m, v->type, &signature) == XR_LIR_OK || xr_lir_invoke_string_array_enum(m, sum);
+    if (!(field && spec->sum.tag_size) && !spec->json_scalar && !xrt_value_plan_scalar_union(spec) &&
+        !xrt_value_plan_collection_union(spec) && !xr_lir_invoke_record_union(m, sum)) return;
+    c_text(c, "    if (");
+    c_value(c, v->operands[0]);
+    c_format(c, ".tag != UINT%u_C(%zu))", (unsigned)(spec->sum.tag_size * 8), variant);
+    c_managed_leave(c, "XRT_MANAGED_ARGUMENT", source);
+}
 static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t source) {
     uint32_t subject = v->op == XR_LIR_SUM_NEW || v->op == XR_LIR_SUM_WIDEN ? v->result : v->operands[0];
     const XrtValuePlanSpec *spec = c_sum_spec(c, subject);
@@ -188,31 +210,17 @@ static void c_sum_instruction(LirC *c, const XrLirInstructionView *v, uint32_t s
         return;
     }
     if (v->op == XR_LIR_SUM_GET || v->op == XR_LIR_SUM_TAKE) {
-        uint64_t at = v->bits;
-        for (size_t variant = 0; variant < spec->sum.variant_count; ++variant) {
-            XrtValueSumVariantSpec row = spec->sum.variants[variant];
-            if (at < row.field_begin || at >= row.field_begin + row.field_count) continue;
-            bool rune = v->op == XR_LIR_SUM_GET && v->type == XR_LIR_RUNE;
-            XrLirCallableType signature;
-            bool callable = xr_lir_callable_type_view(c->request->module, v->type, &signature) == XR_LIR_OK;
-            bool checked_field = rune || callable || xr_lir_invoke_string_array_enum(c->request->module,
-                c_value_type(c, v->operands[0]));
-            if ((checked_field && spec->sum.tag_size) || spec->json_scalar || xrt_value_plan_scalar_union(spec) ||
-                xrt_value_plan_collection_union(spec) ||
-                xr_lir_invoke_record_union(c->request->module, c_value_type(c, v->operands[0]))) {
-                c_text(c, "    if (");
-                c_value(c, v->operands[0]);
-                c_format(c, ".tag != UINT%u_C(%zu))", (unsigned)(spec->sum.tag_size * 8), variant);
-                c_managed_leave(c, "XRT_MANAGED_ARGUMENT", source);
-            }
-            if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
-            c_format(c, "    v%" PRIu32 " = ", v->result);
-            c_value(c, v->operands[0]);
-            c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n", variant, at);
-            if (rune) c_sum_rune(c, v->result, source);
+        const size_t variant = c_sum_variant(spec, v->bits);
+        if (variant == spec->sum.variant_count) {
+            c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum projection lost its variant field");
             return;
         }
-        c_error(c, XR_LIR_C_INVALID_LIR, "tagged sum projection lost its variant field");
+        c_sum_check(c, v, spec, variant, source);
+        if (v->op == XR_LIR_SUM_TAKE) { c_sum_take(c, v, variant); return; }
+        c_format(c, "    v%" PRIu32 " = ", v->result);
+        c_value(c, v->operands[0]);
+        c_format(c, ".payload.variant%zu.f%" PRIu64 ";\n", variant, v->bits);
+        if (v->type == XR_LIR_RUNE) c_sum_rune(c, v->result, source);
         return;
     }
     if (v->bits >= spec->sum.variant_count) {

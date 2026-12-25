@@ -1,0 +1,34 @@
+// anchor: canonical-fields-read-over-waits
+// Reads of large values around calls that wait or fail, and in cleanups.
+import time
+struct Row { id: i64
+ cells: [i64; 12]
+ text: string }
+enum Bad { Broken { at: i64 } }
+fn row(i: i64) -> Row { return Row{id: i, cells: [i; 12], text: "r${i}"} }
+fn slow(i: i64) -> i64 { time.sleep(1)
+ return i }
+fn fail(i: i64) throws(Bad) -> i64 { if (i > 1) { throw Bad.Broken { at: i } }
+ return i }
+fn find(rows: Array<Row>, i: i64) throws(Bad) -> i64 {
+    defer { print("left", rows[0].text) }
+    return rows[i].cells[1] + fail(rows[i].id)
+}
+fn total(rows: Array<Row>) -> i64 {
+    var t = 0
+    for (i in 0..len(rows)) { t += rows[i].cells[0] + slow(rows[i].id) + len(rows[i].text) }
+    return t
+}
+fn apart(i: i64) -> i64 { return total([row(i), row(i + 1)]) }
+fn main() {
+    var rows = [row(1), row(2), row(3)]
+    print(total(rows))
+    const job = go apart(4)
+    print(rows[1].cells[2] + (await job))
+    try { print(find(rows, 0))
+     print(find(rows, 1)) } catch (e: Bad) { print("caught") }
+    const r = rows[0]
+    const f = () => r.cells[1] + slow(r.id) + r.cells[2]
+    print(f())
+}
+main()

@@ -97,11 +97,14 @@ target_link_libraries(test_lir_lower_allocations PRIVATE xray_lir xray_xir_sourc
 add_executable(test_lir_lower_allocations_l3 test_lir_lower_allocations_l3.c)
 target_link_libraries(test_lir_lower_allocations_l3 PRIVATE xray_lir xray_xir_source)
 add_executable(test_lir_allocations test_lir_allocations.c
-    "${PROJECT_SOURCE_DIR}/src/lir/xlir_verify.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c")
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir_verify.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c"
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir_part.c")
 add_executable(test_lir_allocations_l3 test_lir_allocations_l3.c
-    "${PROJECT_SOURCE_DIR}/src/lir/xlir_verify.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c")
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir_verify.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c"
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir_part.c")
 add_executable(test_lir_block_facts_faults test_lir_block_facts_faults.c
-    "${PROJECT_SOURCE_DIR}/src/lir/xlir.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c")
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir.c" "${PROJECT_SOURCE_DIR}/src/lir/xlir_scope_error.c"
+    "${PROJECT_SOURCE_DIR}/src/lir/xlir_part.c")
 add_executable(test_lir_print test_lir_print.c)
 target_link_libraries(test_lir_print PRIVATE xray_lir)
 add_executable(test_lir_print_allocations test_lir_print_allocations.c)

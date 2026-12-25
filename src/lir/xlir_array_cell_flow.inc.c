@@ -98,7 +98,7 @@ static bool lir_cfg_cell_use(const XrLirModule *m, const XrLirInstructionView *v
             (v->op == XR_LIR_INVOKE && !xr_lir_class_ref_payload(m, type)) || (argument == 0 &&
             (xr_lir_cell_load(v->op) || v->op == XR_LIR_CELL_WRITE || v->op == XR_LIR_VALUE_CELL_DROP ||
                 (xr_lir_hash_ref_payload(m, type) && xr_lir_internal_map_role(m, v)) ||
-                xr_lir_field_access(v->op) || v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE));
+                xr_lir_field_access(v->op) || v->op == XR_LIR_PART || v->op == XR_LIR_FIXED_ARRAY_GET || v->op == XR_LIR_FIXED_ARRAY_UPDATE));
     if (lir_cfg_reference(m, type))
         return v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_REF_WRITE || v->op == XR_LIR_ARRAY_CUT ||
             v->op == XR_LIR_MAP_REF_READ || v->op == XR_LIR_MAP_REF_WRITE ||

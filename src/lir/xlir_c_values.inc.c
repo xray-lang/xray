@@ -600,6 +600,7 @@ static bool c_local_owner_slots(LirC *c) {
             case XR_LIR_VALUE_RETAIN: case XR_LIR_VALUE_DROP:
             case XR_LIR_PRINT:
             case XR_LIR_CLASS_FIELD: case XR_LIR_CLASS_TAKE: case XR_LIR_CLASS_WRITE:
+            case XR_LIR_PART:
                 break;
             /* A Cell that carries an owner in its slot is that slot. */
             case XR_LIR_CELL_NEW: case XR_LIR_CELL_READ: case XR_LIR_CELL_TAKE: case XR_LIR_ARRAY_CELL_DROP:

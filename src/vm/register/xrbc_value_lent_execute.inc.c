@@ -110,11 +110,14 @@ static XrtManagedStatus rbc_value_lent_field(const XrRbcModule *module, XrRbcSta
 }
 static XrtManagedStatus rbc_value_lent_item(XrRbcStack *stack, RbcValueActivation *activation,
     XrRbcValueAccess access, uint32_t source) {
-    const XrtValueImageType *row =
-        &activation->image->types[rbc_value_binding(activation->code, access.source)->type - 1];
+    const XrLirHomeBinding *lent = rbc_value_binding(activation->code, access.source);
+    const uint32_t type = lent ? lent->type : rbc_value_home(activation->code, access.source)->type;
+    const XrtValueImageType *row = &activation->image->types[type - 1];
     const XrtValueImageType *element = &activation->image->types[row->element - 1];
     uint8_t *address = NULL;
-    XrtManagedStatus status = rbc_value_lent_place(stack, activation, access.source, &address);
+    XrtManagedStatus status = XRT_MANAGED_OK;
+    if (lent) status = rbc_value_lent_place(stack, activation, access.source, &address);
+    else address = (uint8_t *)(uintptr_t)rbc_value_register(stack, activation, access.source)->bits;
     if (status != XRT_MANAGED_OK) return status;
     uint64_t index = rbc_value_register(stack, activation, access.other)->bits;
     if (index >= row->count) xrt_fatal_index(xrt_exec_current(), source, xr_rbc_signed(index), row->count);
