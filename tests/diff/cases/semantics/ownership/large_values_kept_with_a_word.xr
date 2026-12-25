@@ -1,0 +1,85 @@
+// anchor: canonical-large-values-kept-with-a-word
+// A value of more than 128 bytes gets a second owner where the program says
+// so, and each of the words gives a value that nobody else can change.
+struct Block {
+    n: i64
+    cells: [i64; 16]
+    list: Array<i64>
+}
+struct Pair {
+    left: Block
+    right: Block
+}
+enum Slot {
+    Empty,
+    Full { block: Block }
+}
+fn fresh(n: i64) -> Block { return Block{n: n, cells: [n; 16], list: [n]} }
+fn sum(block: Block) -> i64 { return block.n + block.cells[15] + len(block.list) }
+fn take(block: move Block) -> i64 {
+    block.cells[0] += 1
+    block.list.push(0)
+    return sum(block) + block.cells[0]
+}
+fn copied(block: Block) -> Block { return copy block }
+fn passed(block: move Block) -> Block { return block }
+fn local(n: i64) -> Block {
+    var own = fresh(n)
+    own.cells[2] = 9
+    return own
+}
+fn picked(blocks: Array<Block>, at: i64) -> Block { return copy blocks[at] }
+fn either(a: Block, yes: bool) -> Block { return yes ? copy a : fresh(0) }
+fn counted(block: Block) -> fn() -> i64 {
+    const own = copy block
+    return () => sum(own)
+}
+fn within(block: Block) -> i64 {
+    const read = () => block.n + block.cells[3]
+    return read()
+}
+fn seen(pair: Pair) {
+    const left = ref pair.left
+    const right = ref pair.right
+    print(left.n, left.cells[4], sum(left), right.n, sum(right))
+}
+fn main() {
+    var a = fresh(1)
+    const b = copy a
+    const c = Block{...a}
+    const d = Block{...a, n: 7}
+    a.cells[15] = 5
+    a.list.push(8)
+    print(sum(a), sum(b), sum(c), sum(d), b.list, c.list)
+    const e = move a
+    print(sum(e), take(copy e), sum(e), take(Block{...e}), e.list, take(move e))
+    var pair = Pair{left: copy b, right: fresh(3)}
+    seen(pair)
+    pair.left = copy pair.right
+    pair.right.n = 40
+    print(pair.left.n, pair.right.n, sum(copied(pair.right)), sum(passed(fresh(6))), local(2).cells[2])
+    const both = (copy b, 5)
+    const (left, other) = copy both
+    print(left.n, other)
+    var blocks = [copy b, fresh(2)]
+    blocks.push(copy c)
+    blocks.push(move c)
+    for (block in blocks) { blocks.push(copy block) }
+    blocks[0] = picked(blocks, 1)
+    blocks[1].n = 100
+    print(len(blocks), blocks[0].n, blocks[5].n, blocks.map((block) => sum(block)))
+    var last: Block? = blocks.pop()
+    const gone = last == null
+    const kept = (move last)!
+    print(sum(kept), gone, either(kept, true).n, either(kept, false).n)
+    const named = {"a": copy kept}
+    const found = ref named["a"]
+    print(found.n, sum(copy named["a"]))
+    match (Slot.Full{block: move kept}) {
+        Slot.Full { block } => { const own = copy block
+            print(sum(block), sum(own)) },
+        _ => { print("empty") }
+    }
+    print(counted(fresh(4))(), within(fresh(8)))
+}
+main()

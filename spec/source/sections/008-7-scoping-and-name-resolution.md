@@ -95,7 +95,7 @@ print(c())      // 2
 
 #### XIR 源码闭包准入
 
-普通闭包按绑定类别捕获：局部 `const` 与可复制、非视图的普通 read 参数保存逻辑副本；局部 `var` 保持一个共享 cell。仅按实际词法使用收集自由变量，重复使用同一绑定只捕获一次；shadow、初始化前不可见以及for头作用域遵循普通名字解析。嵌套闭包需要的自由变量逐层传递。逃逸闭包不能使用借来的容器，先用 `copy` 取得自己的一份再使用（`E0383`，§2.14.3）。模块名字仍经原有模块状态与权限规则访问，不作为局部环境快照。
+普通闭包按绑定类别捕获：局部 `const` 与可复制、非视图的普通 read 参数保存逻辑副本；局部 `var` 保持一个共享 cell。仅按实际词法使用收集自由变量，重复使用同一绑定只捕获一次；shadow、初始化前不可见以及for头作用域遵循普通名字解析。嵌套闭包需要的自由变量逐层传递。逃逸闭包不能使用借来的容器（`E0383`）和借来的大值（`E0330`），先用 `copy` 取得自己的一份再使用（§2.14.3）。模块名字仍经原有模块状态与权限规则访问，不作为局部环境快照。
 
 XIR源码入口准入参数显式标注类型的 `fn(...) -> R { ... }` 与箭头闭包。没有返回标注时，在定义处从返回表达式推导唯一精确类型；所有返回必须一致，非unit结果必须覆盖所有路径。不从调用目标或一次实例化推断参数、约束或效应。闭包不能声明自己的一等泛型参数；外围T及其已冻结约束进入私有实现函数，在Checked上与捕获类型一起特化、复验并封存。
 
@@ -103,7 +103,7 @@ XIR源码入口准入参数显式标注类型的 `fn(...) -> R { ... }` 与箭�
 
 ### 7.3 所有权与 `move`
 
-拥有的可复制值通过赋值、参数和返回保留逻辑副本，借来的容器写 `copy` 才能保存（§2.14.3）。身份类型的副本指向同一身份。`move x` 保证转移时不复制，并使源绑定不可再用。允许的源位置与借用限制见 §2.14.5，参数模式见 §5.2.4。
+拥有的可复制值通过赋值、参数和返回保留逻辑副本，借来的容器和大值写 `copy` 才能保存（§2.14.3）。身份类型的副本指向同一身份。`move x` 保证转移时不复制，并使源绑定不可再用。允许的源位置与借用限制见 §2.14.5，参数模式见 §5.2.4。
 
 编译器可在每条路径的最后一次拥有式使用处隐式移动。隐式移动与显式 `move` 的可观察结果相同，释放时机遵循 §16.8。相关优化及完整语法的实现资格见 §17。
 
@@ -220,7 +220,7 @@ The compiler analyzes upvalues:
 
 #### XIR source closure admission
 
-Ordinary closures capture according to the binding: local const and ordinary read parameters of copyable, non-view types produce logical value copies; local var retains one shared cell. Only lexically used free bindings are collected, once per binding. Shadowing, invisibility before initialization and for-header scope obey ordinary name resolution. Free variables needed by nested closures pass through each enclosing closure. An escaping closure cannot use a borrowed container; let it use a `copy` with a name of its own (`E0383`, §2.14.3). Module names continue to use module state and authority rules rather than local environment snapshots.
+Ordinary closures capture according to the binding: local const and ordinary read parameters of copyable, non-view types produce logical value copies; local var retains one shared cell. Only lexically used free bindings are collected, once per binding. Shadowing, invisibility before initialization and for-header scope obey ordinary name resolution. Free variables needed by nested closures pass through each enclosing closure. An escaping closure cannot use a borrowed container (`E0383`) or a large borrowed value (`E0330`); let it use a `copy` with a name of its own (§2.14.3). Module names continue to use module state and authority rules rather than local environment snapshots.
 
 The XIR source producer admits fn expressions and arrow closures with explicitly typed parameters. An omitted return annotation infers one exact type from return expressions at definition; all returns must agree and a non-unit result must cover every path. No parameter, constraint or effect is inferred from an invocation target or one instantiation. A closure cannot declare first-class generic parameters of its own. Enclosing type parameters and frozen constraints belong to its private implementation, specialized and rechecked with capture types on Checked before sealing.
 
@@ -228,7 +228,7 @@ Immutable value captures and ordinary var shared cells are admitted; unused exte
 
 ### 7.3 Ownership and `move`
 
-Assignment, parameters and returns preserve logical copies of owned copyable values, and a borrowed container is kept with `copy` (§2.14.3). Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
+Assignment, parameters and returns preserve logical copies of owned copyable values, and a borrowed container or a large value is kept with `copy` (§2.14.3). Copies of identity types refer to the same identity. `move x` guarantees transfer without copying and makes the source binding unavailable. Permitted source positions and loan restrictions are specified in §2.14.5, and parameter modes in §5.2.4.
 
 The compiler may move implicitly at the last owning use on every path. An implicit move and explicit `move` have the same observable result, with release timing governed by §16.8. Implementation qualification for these optimizations and the complete syntax is specified in §17.
 

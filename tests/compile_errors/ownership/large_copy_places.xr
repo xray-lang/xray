@@ -1,0 +1,83 @@
+// A value of more than 128 bytes gets no second owner without a word, wherever
+// the program would keep it.
+struct Block {
+    n: i64
+    cells: [i64; 16]
+}
+struct Pair {
+    left: Block
+    right: Block
+}
+enum Slot {
+    Empty,
+    Full { block: Block }
+}
+struct Wide {
+    a: i64; b: i64; c: i64; d: i64; e: i64; f: i64; g: i64; h: i64; i: i64
+    j: i64; k: i64; l: i64; m: i64; n: i64; o: i64; p: i64; q: i64
+}
+interface Counted { count() -> i64 }
+fn fresh() -> Block { return Block{n: 1, cells: [0; 16]} }
+fn read(block: Block) -> i64 { return block.n }
+fn take(block: move Block) -> i64 { return block.n }
+const table = Block{n: 2, cells: [0; 16]}
+
+fn name() {
+    const a = fresh()
+    const b = a
+}
+fn element(blocks: Array<Block>) { const first = blocks[0] }
+fn field(pair: Pair) { var left = pair.left }
+fn found(blocks: Map<string, Block>) { const block = blocks.get("a") }
+fn moduleName() { const own = table }
+fn forced() {
+    var a: Block? = fresh()
+    const b = a!
+}
+fn otherwise(a: Block?) { const b = a ?? fresh() }
+fn returned(block: Block) -> Block { return block }
+fn returnedPart(blocks: Array<Block>) -> Block { return blocks[0] }
+fn assigned(block: Block) {
+    var own = fresh()
+    own = block
+}
+fn stored(blocks: ref Array<Block>, block: Block) { blocks[0] = block }
+fn literal(block: Block) -> Pair { return Pair{left: block, right: fresh()} }
+fn variant(block: Block) -> Slot { return Slot.Full{block: block} }
+fn list() {
+    const a = fresh()
+    print(len([a, fresh()]))
+}
+fn handed() {
+    const a = fresh()
+    take(a)
+}
+fn pushed(block: Block) {
+    var blocks: Array<Block> = []
+    blocks.push(block)
+}
+fn loop(blocks: Array<Block>) {
+    var kept: Array<Block> = []
+    for (block in blocks) { kept.push(block) }
+}
+fn matched(slot: Slot) {
+    match (slot) {
+        Slot.Full { block } => { const kept = block },
+        _ => {}
+    }
+}
+fn apart() {
+    const both = (fresh(), 1)
+    const (a, b) = both
+}
+fn wide(value: Wide) -> i64 { return value.a }
+fn task(a: Wide) {
+    const job = go wide(a)
+    print(await job)
+}
+fn callback(blocks: Array<Block>) { print(len(blocks.map((block: Block) => block))) }
+fn escaping(block: Block) -> fn() -> i64 { return () => block.n }
+fn generic<T: Copyable>(both: (T, Block)) -> T {
+    const second = both[1]
+    return copy both[0]
+}
