@@ -6,14 +6,13 @@ red
 2
 Nail
 true
-TomlDiagnostic
+Diagnostic
 true
 2
 Duplicate key
 Alice
 true
 0
-true
 true
 true
 true
