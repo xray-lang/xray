@@ -1,0 +1,4 @@
+// Only a function or a method written in Xray can be started.
+const text = "a,b"
+const task = go text.split(",")
+print(await task)

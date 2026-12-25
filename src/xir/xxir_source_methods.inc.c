@@ -211,23 +211,33 @@ static bool source_static_method_refused(SourceContext *ctx, SourceNode *site, X
     return source_fail(ctx, site, XR_XIR_BAD_TYPE,
         written ? message : "a static method is called on its type, not on a value");
 }
+/* The method that a call of a value names, when the caller may call it so. */
+static const XrXirFunctionIdentity *source_called_method(SourceContext *ctx, SourceNode *node, XrXirType receiver,
+    const SourceName *method) {
+    const XrXirFunctionIdentity *identity = source_method_identity(ctx, node, method);
+    if (!identity || !source_method_receiver_imported(ctx, node, receiver, identity)) return NULL;
+    if (identity->method_kind == XR_XIR_STATIC_METHOD) {
+        (void) source_static_method_refused(ctx, node, receiver, method->name);
+        return NULL;
+    }
+    if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner) {
+        (void) source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0377: only the class that declares this method can call it");
+        return NULL;
+    }
+    return identity;
+}
 /* `reference_receiver` is the receiver's place syntax when the method borrows
  * it as a ref receiver, NULL when the receiver is an ordinary value. */
 static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue receiver,
     SourceNode *reference_receiver, SourceName *method, SourceValue *value) {
-    const XrXirFunctionIdentity *identity = source_method_identity(ctx,node,method);
+    const XrXirFunctionIdentity *identity = source_called_method(ctx, node, receiver.type, method);
     if (!identity) return false;
-    if (!source_method_receiver_imported(ctx, node, receiver.type, identity)) return false;
-    if (identity->method_kind == XR_XIR_STATIC_METHOD)
-        return source_static_method_refused(ctx, node, receiver.type, method->name);
     if (!reference_receiver && xr_xir_type_is_cell(&ctx->types, ctx->functions[method->index].parameters[0]) &&
         !xr_xir_type_is_cell(&ctx->types, receiver.type))
         return source_fail(ctx, node, XR_XIR_BAD_TYPE,
             "E0353: this method changes the value that it is called on, and nothing keeps this one; give it a `var` name first");
     if(source_class_virtual_method(ctx,method)) {
         if(source_call_expr_form(ctx, node).type_arg_count)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a method that can be overridden takes no type arguments");
-        if(identity->member_access && ctx->identities[ctx->function].nominal_owner!=identity->nominal_owner)
-            return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0377: only the class that declares this method can call it");
         SourceDirectRequest direct={.function=method->index,.receiver=&receiver,
             .reference_receiver=reference_receiver};
         SourceDirectArguments prepared={0};SourceValue bound;
@@ -252,8 +262,6 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
         if (!binding || (binding->kind!=SOURCE_LOCAL && binding->kind!=SOURCE_SLOT) || binding->construction)
             return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0384: store the Buffer in a variable before borrowing from it");
     }
-    if (identity->member_access && ctx->identities[ctx->function].nominal_owner != identity->nominal_owner)
-        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0377: only the class that declares this method can call it");
     XrXirType receiver_type = xr_xir_type_is_cell(&ctx->types,receiver.type) ?
         xr_xir_cell_element(&ctx->types,receiver.type) : receiver.type;
     const XrXirTypeNode *type = xr_xir_type_node(&ctx->types,receiver_type);
@@ -270,6 +278,31 @@ static bool source_method_call(SourceContext *ctx, SourceNode *node, SourceValue
             method->declaration,XR_XIR_SOURCE_CALL) &&
         source_direct_call_signature(ctx,node,method->index,&prepared,reference_before) &&
         source_hir_call_group(ctx,prepared.signature,op,prepared.values,value);
+}
+/* `super.m()` runs the method that the base class has under the name, whatever
+ * class the object is of. A closure in a method can call it as well. */
+static bool source_super_method(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    const char *name = source_super_call_form(ctx, node).method_name;
+    SourceName *self = visible_name(ctx, "this");
+    const XrXirTypeNode *type = self ? xr_xir_type_node(&ctx->types, self->type) : NULL;
+    const uint32_t parent = type && type->kind == XR_XIR_TYPE_NOMINAL ? ctx->nominals.declarations[type->nominal.declaration].parent : 0;
+    if (!parent)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0362: `super` needs an object of a class that extends another class");
+    SourceName *method = source_method_find(ctx, ctx->nominal_sources[parent - 1]->type, name);
+    if (!method) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: the base class has no such method");
+    if (self->construction)
+        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "`this` cannot be stored or passed on before the constructor has finished");
+    SourceValue receiver;
+    if (!source_called_method(ctx, node, ctx->nominal_sources[parent - 1]->type, method) ||
+        !source_binding_read(ctx, self, &receiver)) return false;
+    const SourceDirectRequest direct = {.function = method->index, .receiver = &receiver};
+    SourceDirectArguments prepared = {0};
+    if (!source_direct_arguments(ctx, node, &direct, &prepared)) return false;
+    const uint32_t before = ctx->query.reference_count;
+    return source_query_target_token_reference(ctx, source_only(ctx, node), method->declaration, XR_XIR_SOURCE_CALL) &&
+        source_direct_call_signature(ctx, node, method->index, &prepared, before) &&
+        source_hir_call_group(ctx, prepared.signature, (XrXirInstruction){.op = XR_XIR_CALL, .type = prepared.result,
+            .immediate = method->index}, prepared.values, value);
 }
 /* A direct ref receiver uses the same actual owner/path capability as ref
  * arguments. Bound borrowed function captures remain independently closed. */

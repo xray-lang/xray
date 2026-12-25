@@ -1,0 +1,10 @@
+// The task gets a copy of a struct, so a method that changes its object would
+// change a value that nobody sees.
+struct Rows {
+    items: Array<i64>
+    ref grow() -> i64 { this.items.push(1)
+        return len(this.items) }
+}
+var rows = Rows{ items: [1, 2] }
+const task = go rows.grow()
+print(await task)

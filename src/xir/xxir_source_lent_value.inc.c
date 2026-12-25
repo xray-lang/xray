@@ -437,6 +437,13 @@ static bool source_lent_parts(SourceContext *ctx, const XrHirNode *literal, uint
     return true;
 }
 
+/* The object that a call of a method hands over with the arguments. */
+static XrHirId source_lent_object(const XrHirTreeView *view, const XrHirNode *call) {
+    const XrHirNode *callee = call->count && view->links[call->first] ? &view->nodes[view->links[call->first] - 1] : NULL;
+    if (!callee || callee->kind != XR_HIR_NODE_FIELD || !callee->count || !callee->member) return 0;
+    const XrHirDefId member = view->members[callee->member - 1].target;
+    return member && view->definitions[member - 1].kind == XR_HIR_DEF_FIELD ? 0 : view->links[callee->first];
+}
 /* What one node of the tree keeps. */
 static bool source_lent_node(SourceContext *ctx, const XrHirNode *node) {
     const XrHirTreeView *view = &ctx->tree->view;
@@ -471,9 +478,10 @@ static bool source_lent_node(SourceContext *ctx, const XrHirNode *node) {
         return source_lent_parts(ctx, node, 1);
     case XR_HIR_NODE_GO: {
         const XrHirNode *call = first ? &view->nodes[first - 1] : NULL;
-        for (uint32_t i = 1; call && call->kind == XR_HIR_NODE_CALL && i < call->count; ++i)
+        if (!call || call->kind != XR_HIR_NODE_CALL) return true;
+        for (uint32_t i = 1; i < call->count; ++i)
             if (!source_lent_free(ctx, view->links[call->first + i], SOURCE_KEEPER_TASK, false)) return false;
-        return true;
+        return source_lent_free(ctx, source_lent_object(view, call), SOURCE_KEEPER_TASK, false);
     }
     default:
         return true;
