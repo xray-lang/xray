@@ -67,11 +67,15 @@ static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output)
         return source_fail(ctx,node,status!=XR_XIR_OK?status:XR_XIR_BAD_TYPE,"move cannot consume a borrowed value");
     if(binding->type==XR_XIR_UNIT)
         return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Unit move has no executable local value yet");
+    /* A name that is known not to be null, or to hold one member of its union,
+     * gives that away as it is read. */
+    const SourceNarrowing known=source_narrowing(ctx,position,binding);
     XrXirTypedBindingAction action;
     if(!source_hir_binding_use(ctx,node,binding,XR_XIR_TYPED_BINDING_TAKE,(SourceValue){0},&action)||
         !source_query_reference(ctx,position,binding,binding,XR_XIR_SOURCE_READ_WRITE)||
         !source_query_move_value(ctx,binding->declaration,node))return false;
     uint32_t before=ctx->bodies[ctx->function].count;
     return source_recipe_record(ctx,(XrXirInstruction){action.operation,action.logical,
-        {action.location},{0},0,{0}},output)&&source_hir_binding_emitted(ctx,&action,output,before);
+        {action.location},{0},0,{0}},output)&&source_hir_binding_emitted(ctx,&action,output,before)&&
+        source_narrow_value(ctx,node,known,output);
 }
