@@ -420,15 +420,10 @@ XRAY_API void xrt_native_task_root_unpin(void);
 XRAY_API XrtTaskResult xrt_native_task_await(XrtTaskHandle, uint32_t source_id);
 XRAY_API XrtTaskHandle xrt_native_task_timeout_start(XrtTaskHandle, int64_t milliseconds, uint32_t source_id,
     void *fresh_frame, XrtTaskFrameDrop drop);
-enum XrtTaskTimeoutOutcome {
-    XRT_TASK_TIMEOUT_VALUE, XRT_TASK_TIMEOUT_ERROR, XRT_TASK_TIMEOUT_EXPIRED
-};
-/* The timeout finishes leave a failure of the observed task pending in the
- * execution's status for the caller. */
-XRAY_API unsigned xrt_native_task_timeout_error_finish(XrtTaskHandle, XrtTaskResult, uint32_t variants,
-    uint32_t *ordinal, uint32_t source_id);
-XRAY_API uint8_t xrt_native_task_timeout_unit_finish(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
-XRAY_API uint8_t xrt_native_task_timeout_i64_finish(XrtTaskHandle, XrtTaskResult, int64_t *value, uint32_t source_id);
+/* Releases a settled wait and tells whether its time ran out. Otherwise the
+ * task is done and keeps its outcome. A wait that was cancelled leaves its
+ * cancellation pending in the execution's status for the caller. */
+XRAY_API uint8_t xrt_native_task_timeout_finish(XrtTaskHandle, XrtTaskResult, uint32_t source_id);
 
 #ifdef __cplusplus
 }

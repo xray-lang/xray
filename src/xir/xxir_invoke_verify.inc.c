@@ -20,7 +20,7 @@ static XrXirStatus invoke_edges(const Graph *graph, const XrXirFunction *functio
                 !xr_xir_task_result_matches_task(context->module->types,first->type,
                     xr_xir_operand_type(function,op->args[0]))) return XR_XIR_BAD_TYPE;
         }
-        bool task_wait = op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_TIMEOUT;
+        bool task_wait = op->op == XR_XIR_SCOPE_JOIN || op->op == XR_XIR_TASK_AWAIT;
         bool iterator_wait = op->op == XR_XIR_ITERATOR_HAS_NEXT || op->op == XR_XIR_ITERATOR_NEXT ||
             op->op == XR_XIR_ITERATOR_NTH || op->op == XR_XIR_ITERATOR_CLOSE;
         if (xr_xir_op_is_call_invoke(op->op) || task_wait || iterator_wait) {
@@ -54,7 +54,7 @@ static XrXirStatus invoke_edges(const Graph *graph, const XrXirFunction *functio
             const XrXirInstruction *call = &function->instructions[op->immediate];
             if (!block || function->blocks[block].first != i ||
                 (!xr_xir_op_is_call_invoke(call->op) &&
-                    call->op != XR_XIR_SCOPE_JOIN && call->op != XR_XIR_TASK_AWAIT && call->op != XR_XIR_TASK_TIMEOUT &&
+                    call->op != XR_XIR_SCOPE_JOIN && call->op != XR_XIR_TASK_AWAIT &&
                     call->op!=XR_XIR_TASK_AWAIT_RESULT && call->op != XR_XIR_ITERATOR_HAS_NEXT && call->op != XR_XIR_ITERATOR_NEXT && call->op != XR_XIR_ITERATOR_NTH && call->op != XR_XIR_ITERATOR_CLOSE) ||
                 call->targets[op->op == XR_XIR_INVOKE_ERROR ? 1 : 0] != block)
                 return XR_XIR_BAD_STRUCTURE;

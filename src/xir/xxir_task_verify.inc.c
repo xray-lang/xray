@@ -53,7 +53,7 @@ static XrXirType task_await_result(const XrXirModule *module, const XrXirFunctio
     switch (op->op) {
     case XR_XIR_SCOPE_JOIN: case XR_XIR_ITERATOR_CLOSE: return XR_XIR_UNIT;
     case XR_XIR_ITERATOR_HAS_NEXT: return XR_XIR_BOOL;
-    case XR_XIR_TASK_AWAIT: case XR_XIR_TASK_TIMEOUT: return xr_xir_task_element(module->types, receiver);
+    case XR_XIR_TASK_AWAIT: return xr_xir_task_element(module->types, receiver);
     default: return xr_xir_iterator_element(module->types, receiver);
     }
 }

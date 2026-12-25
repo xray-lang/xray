@@ -27,14 +27,23 @@ static bool source_task_timeout_call(SourceContext *ctx,SourceNode *node,
     const XrXirTypeNode *type=xr_xir_type_node(&ctx->types,input.type);
     if(!type||type->kind!=XR_XIR_TYPE_TASK||duration.type!=XR_XIR_I64)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task.timeout requires its Task and i64 duration");
-    if(type->parameter_span)return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"Task.timeout needs a task of a known type");
-    XrXirType element=type->element,error=type->result,timeout,combined;
+    if(xr_xir_type_is_thread(&ctx->types,input.type))
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"a Thread is waited for with join(), not Task.timeout");
     SourceName *symbol=source_prelude_name(ctx,"Timeout");
     if(!symbol||symbol->kind!=SOURCE_NOMINAL)return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Task.timeout requires the governed Timeout declaration");
-    if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=symbol->index}},&timeout))return false;
-    XrXirCallableParameter errors[2]={{error,0,0},{timeout,0,0}};
-    if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_UNION,.parameters=errors,.parameter_count=2},&combined))return false;
-    XrXirInstruction invoke = {.op=XR_XIR_TASK_TIMEOUT,.type=combined,.args={input.id,duration.id}};
-    return source_task_aggregate_reference(ctx,call.callee,member) &&
-        source_task_invoke(ctx,node,invoke,element,combined,output);
+    XrXirType timeout;
+    if(!source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,.nominal={.declaration=symbol->index}},&timeout)||
+        !source_task_aggregate_reference(ctx,call.callee,member))return false;
+    /* A task that is done in time gives its await no reason to wait. */
+    SourceValue expired,error;
+    SourceFunction *body=&ctx->bodies[ctx->function];
+    if((!body->block_count&&!begin_block(ctx))||!source_recipe_append(ctx,(XrXirInstruction){.op=XR_XIR_TASK_TIMEOUT,
+            .type=XR_XIR_BOOL,.args={input.id,duration.id}},&expired))return false;
+    uint32_t branch=body->count,late=body->block_count;
+    if(!source_recipe_append(ctx,(XrXirInstruction){.op=XR_XIR_BRANCH,.type=XR_XIR_UNIT,.args={expired.id}},NULL)||
+        !begin_block(ctx)||!source_recipe_append(ctx,(XrXirInstruction){.op=XR_XIR_ENUM_NEW,.type=timeout},&error)||
+        !source_raise(ctx,node,error))return false;
+    body->recipes[branch].instruction.targets[0]=late;
+    body->recipes[branch].instruction.targets[1]=body->block_count;
+    return begin_block(ctx)&&source_task_await_value(ctx,node,input,output);
 }

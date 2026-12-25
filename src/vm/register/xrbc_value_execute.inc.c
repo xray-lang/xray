@@ -2532,31 +2532,6 @@ static XrtManagedStatus rbc_value_atomic(const XrRbcModule *module, XrRbcStack *
     return XRT_MANAGED_OK;
 }
 
-static XrRbcStatus rbc_typed_timeout_write(const XrRbcModule *module,XrRbcStack *stack,
-    RbcValueActivation *activation,XrRbcValueAccess access,XrtTaskResult result,uint32_t source) {
-    const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-    size_t failed_at=0;
-    XrtValueImageSlot business={0};
-    uint32_t type=rbc_typed_timeout_shape(activation->image,home->type,access.index,&failed_at,&business);
-    if (!type) return XR_RBC_INVALID;
-    const XrtValueImageType *error=&activation->image->types[type-1];
-    XrtTaskHandle observation=stack->timeout_wait;
-    stack->timeout_wait=0;
-    uint32_t ordinal=0;
-    unsigned outcome=xrt_native_task_timeout_error_finish(observation,result,error->variant_count,&ordinal,source);
-    if (xrt_exec_current()->status != XRT_STATUS_OK) return rbc_failure_pending;
-    RbcValuePayload output={0};
-    XrtManagedStatus status=rbc_value_payload(module,stack,rbc_value_origin(activation,access.result),&output);
-    if (status!=XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status,source);
-    if (!output.address || output.lanes || output.size!=activation->image->types[home->type-1].size)
-        return XR_RBC_INVALID;
-    memset(output.address,0,output.size);
-    output.address[0]=(uint8_t)(outcome==XRT_TASK_TIMEOUT_EXPIRED ? 1-access.index : access.index);
-    output.address[failed_at]=outcome!=XRT_TASK_TIMEOUT_VALUE;
-    if (outcome==XRT_TASK_TIMEOUT_ERROR) rbc_task_error_tag(output.address+business.offset,error->sum_tag_size,ordinal);
-    return XR_RBC_OK;
-}
-
 /* A plain call opens no activation. The first value access of the callee
  * does. */
 static XR_AINLINE XrRbcStatus rbc_values_current(const XrRbcModule *module, XrRbcStack *stack, uint32_t source,

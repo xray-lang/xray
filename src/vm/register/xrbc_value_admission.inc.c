@@ -841,33 +841,6 @@ static bool rbc_value_typed_error_op(XrRbcValueOperation operation) {
         operation==XR_RBC_VALUE_REPLACED_ERROR || operation==XR_RBC_VALUE_STRING_DECODE;
 }
 
-/* The operation's arm was selected from the canonical LIR union. Reprove
- * its physical image here and return the member type required from the owner. */
-static uint32_t rbc_typed_timeout_shape(const XrtValueImage *image, uint32_t type, uint32_t arm,
-    size_t *failed_at, XrtValueImageSlot *business) {
-    if (!image || !image->types || !image->slots || !type || type>image->type_count || arm>1) return 0;
-    const XrtValueImageType *tuple=&image->types[type-1];
-    if (tuple->kind!=XRT_VALUE_TUPLE || tuple->field_count!=2 || !xrt_value_image_type_owner_free(tuple) ||
-        tuple->first_field>image->slot_count || image->slot_count-tuple->first_field<2) return 0;
-    const XrtValueImageSlot *fields=image->slots+tuple->first_field;
-    if (!fields[0].type || fields[0].type>=type || fields[0].offset || fields[1].offset>=tuple->size ||
-        rbc_image_value_kind(image,fields[1].type)!=XRT_VALUE_BOOL) return 0;
-    const XrtValueImageType *bound=&image->types[fields[0].type-1];
-    XrtValueImageSlot member, deadline;
-    if (bound->kind!=XRT_VALUE_SUM || !xrt_value_image_type_owner_free(bound) || bound->variant_count!=2 ||
-        bound->sum_tag || bound->sum_tag_size!=1 || bound->size>fields[1].offset ||
-        !rbc_value_member_slot(image,bound,arm,&member) || !rbc_value_member_slot(image,bound,1-arm,&deadline) ||
-        !member.type || member.type>=fields[0].type || !deadline.type || deadline.type>=fields[0].type ||
-        member.type==deadline.type) return 0;
-    const XrtValueImageType *error=&image->types[member.type-1], *timeout=&image->types[deadline.type-1];
-    if (!rbc_callable_payloadless_sum_signature(error) || !rbc_callable_payloadless_sum_signature(timeout) ||
-        timeout->variant_count!=1 || member.offset>bound->size || error->size>bound->size-member.offset ||
-        deadline.offset>bound->size || timeout->size>bound->size-deadline.offset) return 0;
-    if (failed_at) *failed_at=fields[1].offset;
-    if (business) *business=member;
-    return member.type;
-}
-
 static bool rbc_error_home(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,
     uint32_t type,bool output) {
     const XrtValueImage *image=xr_rbc_module_value_image(module);
@@ -1273,33 +1246,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             (rbc_register_kind(function, a.window) == XR_RBC_BITS ||
              rbc_register_kind(function, a.window) == XR_RBC_CALL_WINDOW) && rbc_received_error(module, code, a, home->type);
     }
-    case XR_RBC_VALUE_TASK_TIMEOUT: {
-        const XrtValueImageType *task = rbc_task_row(module, code, a.source, false);
-        return task && !task->key && !a.index &&
-            rbc_image_value_kind(xr_rbc_module_value_image(module), task->element) == XRT_VALUE_UNIT &&
+    case XR_RBC_VALUE_TASK_TIMEOUT:
+        return rbc_task_row(module, code, a.source, false) && !a.index &&
             rbc_value_scalar(code, function, a.other, XR_RBC_BITS) && rbc_value_scalar(code, function, a.result, XR_RBC_BITS);
-    }
-    case XR_RBC_VALUE_TASK_TIMEOUT_ERROR: {
-        const XrtValueImageType *task = rbc_task_row(module, code, a.source, false);
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        return task && task->key && !a.first && !a.count && !a.window &&
-            rbc_image_value_kind(image, task->element) == XRT_VALUE_UNIT &&
-            rbc_value_scalar(code,function,a.other,XR_RBC_BITS) && rbc_value_inline(module,code,a.result,true) &&
-            rbc_typed_timeout_shape(image,rbc_value_home(code,a.result)->type,a.index,NULL,NULL) == task->key;
-    }
-    case XR_RBC_VALUE_TASK_TIMEOUT_I64: {
-        const XrtValueImage *image = xr_rbc_module_value_image(module);
-        const XrtValueImageType *task = rbc_task_row(module, code, a.source, false);
-        if (!task || task->key || a.index || rbc_image_value_kind(image, task->element) != XRT_VALUE_I64 ||
-            !rbc_value_scalar(code,function,a.other,XR_RBC_BITS) || !rbc_value_inline(module,code,a.result,true)) return false;
-        const XrtValueImageType *tuple = &image->types[rbc_value_home(code,a.result)->type - 1];
-        if (tuple->kind != XRT_VALUE_TUPLE || !xrt_value_image_type_owner_free(tuple) || tuple->field_count != 2 ||
-            !image->slots || tuple->first_field > image->slot_count || image->slot_count - tuple->first_field < 2) return false;
-        const XrtValueImageSlot *fields = image->slots + tuple->first_field;
-        return rbc_image_value_kind(image,fields[0].type) == XRT_VALUE_I64 &&
-            rbc_image_value_kind(image,fields[1].type) == XRT_VALUE_BOOL && fields[0].offset == 0 &&
-            fields[1].offset == sizeof(int64_t) && fields[1].offset < tuple->size;
-    }
     case XR_RBC_VALUE_TASK_SPAWN: return rbc_task_spawn_valid(module, code, function, a);
     case XR_RBC_VALUE_STRING_RUNES:
         return !a.index && !a.other && !a.window && !a.first && !a.count &&

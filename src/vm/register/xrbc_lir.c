@@ -651,7 +651,7 @@ static bool rbc_lir_operation(const XrLirModule *input, XrLirFunction function,
         i->op == XR_LIR_SLEEP || i->op == XR_LIR_GO || i->op == XR_LIR_TASK_ERROR_EXACT ||
         i->op == XR_LIR_TASK_LOCAL_LOOKUP || i->op == XR_LIR_TASK_LOCAL_PUSH || i->op == XR_LIR_TASK_LOCAL_POP ||
         i->op == XR_LIR_CONTEXT_CAPTURE || i->op == XR_LIR_CONTEXT_SPREAD ||
-        xr_lir_task_timeout(i->op) ||
+        i->op == XR_LIR_TASK_TIMEOUT ||
         i->op == XR_LIR_TASK_WAIT_RESULT || i->op == XR_LIR_TASK_AWAIT || i->op == XR_LIR_TASK_POLL || i->op == XR_LIR_TASK_CANCEL || i->op == XR_LIR_TEST_DEADLINE || i->op == XR_LIR_TASK_QUERY ||
         i->op == XR_LIR_THREAD_JOIN || i->op == XR_LIR_THREAD_DONE ||
         i->op == XR_LIR_TASK_FIRST || i->op == XR_LIR_TASK_ALL) return true;

@@ -757,14 +757,7 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
             rbc_lir_value_append(c, (XrRbcValueAccess){.operation=XR_RBC_VALUE_TASK_RESULT, .result=i->result}));
     case XR_LIR_TASK_FIRST: access.operation = XR_RBC_VALUE_TASK_FIRST; break;
     case XR_LIR_TASK_ALL: access.operation = XR_RBC_VALUE_TASK_ALL; break;
-    case XR_LIR_TASK_TIMEOUT:
-        access.operation = XR_RBC_VALUE_TASK_TIMEOUT;
-        if (i->type == XR_LIR_I1) break;
-        access.operation = XR_RBC_VALUE_TASK_TIMEOUT_I64;
-        if (xr_lir_timeout_value(c->input, i)) break;
-        access.operation = XR_RBC_VALUE_TASK_TIMEOUT_ERROR;
-        if (!xr_lir_typed_timeout_shape(c->input,&c->input->functions[c->function.id-1],i,&access.index)) return false;
-        break;
+    case XR_LIR_TASK_TIMEOUT: access.operation = XR_RBC_VALUE_TASK_TIMEOUT; break;
     case XR_LIR_CHANNEL_TRY_RECV: access.operation=XR_RBC_VALUE_CHANNEL_TRY_RECV; break;
     case XR_LIR_CHANNEL_CAPACITY: access.operation=XR_RBC_VALUE_CHANNEL_CAPACITY; break;
     case XR_LIR_CHANNEL_IS_CLOSED: access.operation=XR_RBC_VALUE_CHANNEL_IS_CLOSED; break;

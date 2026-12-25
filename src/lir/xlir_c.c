@@ -52,7 +52,7 @@ enum { LIR_C_FUNCTION_VISITED = 1u, LIR_C_FUNCTION_STRING_BINDING = 2u, LIR_C_TA
     LIR_C_TASK_BODY = 8u, LIR_C_TASK_FORWARD = 16u, LIR_C_STEP_WORKER = 32u, LIR_C_TASK_CALLER = 64u, LIR_C_CHANNEL_WAIT = 128u,
     LIR_C_CALLED_FROM_ROOT = 256u, LIR_C_NONROOT_USE = 512u, LIR_C_REPORT_NAME = 1024u,
     LIR_C_COMPACT_STEP = 4096u, LIR_C_COMPACT_READY_LEAF = 8192u,
-    LIR_C_TIMEOUT_ROOT_STEP = 32768u, LIR_C_TASK_SPLIT = 65536u,
+    LIR_C_TASK_SPLIT = 65536u,
     LIR_C_DIRECT_RESULT_TARGET = 131072u,
     LIR_C_LOCAL_OWNER_SLOTS = 16777216u, LIR_C_LANDING_REQUIRED = 33554432u,
     LIR_C_OWNER_RETURN = 67108864u };
@@ -1120,7 +1120,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             }
             if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && xr_lir_spawn_name(v))
                 c->used_literals[xr_lir_spawn_name(v) - 1] |= C_LITERAL_BYTES;
-            if (xr_lir_task_timeout(v->op)) c->task_timeouts = true;
+            if (v->op == XR_LIR_TASK_TIMEOUT) c->task_timeouts = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
@@ -1135,7 +1135,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c_visit(c, v->callee);
                 c->seen[v->callee - 1] |= (v->bits & XR_LIR_GO_MAY_SUSPEND) ? LIR_C_STEP_WORKER : LIR_C_TASK_WORKER;
             }
-            if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || xr_lir_task_timeout(v->op) || v->op == XR_LIR_SCOPE_WAIT || v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_SLEEP)
+            if (v->op == XR_LIR_TASK_WAIT_RESULT || v->op == XR_LIR_TASK_AWAIT || v->op == XR_LIR_TASK_TIMEOUT || v->op == XR_LIR_SCOPE_WAIT || v->op == XR_LIR_SCOPE_JOIN || v->op == XR_LIR_SLEEP)
                 c->seen[c->function.id - 1] |= LIR_C_TASK_BODY;
             if (c_located(&v->source)) {
                 if (c->location_count == UINT32_MAX) c_error(c, XR_LIR_C_UNSUPPORTED, "task source map overflow");
@@ -1311,8 +1311,7 @@ static bool c_landing_release(XrLirOp op) {
  * PLAN holds one entry per block: the error operand of such a landing. */
 static const uint32_t *c_error_landings(LirC *c, uint32_t *plan) {
     const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
-    if (!f->error || c_task_step(c, c->function.id) || (c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP))
-        return NULL;
+    if (!f->error || c_task_step(c, c->function.id)) return NULL;
     memset(plan, 0, (size_t)f->block_count * sizeof(*plan));
     bool scalar = false, payload = false;
     for (uint32_t b = 0; b < f->block_count && c_request_poll(c); ++b) {
@@ -2030,23 +2029,6 @@ static void c_invoke_direct(LirC *c,const XrLirInstructionView *v,uint32_t sourc
     const XrLirValueHome *landing = c->homes ? &c->homes->values[failure.parameters[0]] : NULL;
     bool error_home = landing && (landing->value_home || landing->owner_count);
     if (owned || error_home) c_values_ensure(c,source);
-    if (!indirect && (c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
-        c_timeout_root_invoke(c,c->function.id,v->callee)) {
-        c_text(c,"    "); c_value(c,failure.parameters[0]);
-        c_format(c," = (%s){0};\n",c_type(c,callee.error));
-        c_text(c,"    { volatile int64_t xrl_status = xrt_native_task_drive_step("); c_fresh_step_call(c,v->callee);
-        if (v->operand_count) { c_text(c,", "); c_value(c,v->operands[0]); }
-        c_format(c,"), %u).value;\n",source);
-        if (c_status_handler(c, v->edges[1].target))
-            c_text(c, "        if (xrt_exec_current()->status != XRT_STATUS_OK) xrl_status = 1;\n");
-        else c_root_driven(c,"        ");
-        c_text(c,"        if (xrl_status == 0) {\n");
-        c_edge(c,&v->edges[0],1,source,0);
-        c_text(c,"        }\n");
-        c_edge(c,&v->edges[1],2,source,1);
-        c_text(c,"    }\n");
-        return;
-    }
     bool dispatch = c_status_handler(c, v->edges[1].target);
     /* The callee writes one output. Initialize the private receivers because
      * C compilers cannot correlate the volatile status with those writes. */
@@ -3086,11 +3068,6 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
      * task result, not the out-parameter ABI, yet keeps that return's location. */
     uint32_t step_return = (v->op == XR_LIR_RET || v->op == XR_LIR_RETURN_ERROR) && c_task_step(c, c->function.id) &&
         c_string_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
-    if (v->op == XR_LIR_RETURN_ERROR && (c->seen[c->function.id - 1] & LIR_C_TIMEOUT_ROOT_STEP)) {
-        c_values_leave(c,0);
-        c_text(c,"    return (XrtTaskStep){.result={.kind=XRT_TASK_VALUE,.value=1}};\n");
-        return;
-    }
     /* A step reports its fieldless business error as an error result whose
      * value is the variant ordinal; its caller or observer rebuilds E. */
     if (v->op == XR_LIR_RETURN_ERROR && c_task_step(c, c->function.id)) {

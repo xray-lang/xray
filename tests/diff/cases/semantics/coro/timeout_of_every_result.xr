@@ -1,0 +1,88 @@
+// Task.timeout gives the result of a task of any type, throws the error of the
+// task, or throws Timeout and cancels the task once the time has run out.
+import time
+
+struct Point {
+    x: i64
+    label: string
+}
+enum Shape {
+    Named { name: string },
+    Empty
+}
+enum Fault {
+    Low,
+    Text { why: string, at: Point }
+}
+class Counter implements Sendable {
+    const start: i64
+    init(start: i64) { this.start = start }
+}
+
+// A task for 0 never ends by itself, and one for a negative number fails.
+fn step(n: i64) throws(Fault) {
+    if (n == 0) { time.sleep(86400000) }
+    if (n == -1) { throw Fault.Low }
+    if (n < 0) { throw Fault.Text { why: "refused ${n}", at: Point{x: n, label: "here"} } }
+    time.sleep(1)
+}
+fn nothing(n: i64) throws(Fault) { step(n) }
+fn flag(n: i64) throws(Fault) -> bool { step(n); return n > 1 }
+fn byte(n: i64) throws(Fault) -> u8 { step(n); const b: u8 = 7; return b }
+fn whole(n: i64) throws(Fault) -> i64 { step(n); return n * 6 }
+fn half(n: i64) throws(Fault) -> f64 { step(n); return (n as f64) / 2.0 }
+fn letter(n: i64) throws(Fault) -> rune { step(n); return 'x' }
+fn text(n: i64) throws(Fault) -> string { step(n); return "t${n}" }
+fn point(n: i64) throws(Fault) -> Point { step(n); return Point{x: n, label: "p${n}"} }
+fn shape(n: i64) throws(Fault) -> Shape { step(n); return Shape.Named { name: "s${n}" } }
+fn counter(n: i64) throws(Fault) -> Counter { step(n); return Counter(n) }
+fn list(n: i64) throws(Fault) -> Array<i64> { step(n); return [n, n * n] }
+fn rows(n: i64) throws(Fault) -> Array<Point> { step(n); return [Point{x: n, label: "r"}] }
+fn maybe(n: i64) throws(Fault) -> Point? { step(n); return n > 1 ? Point{x: n, label: "some${n}"} : null }
+fn pair(n: i64) throws(Fault) -> (i64, string) { step(n); return (n, "q${n}") }
+fn table(n: i64) throws(Fault) -> Map<string, i64> { step(n); return {"k": n} }
+fn numbers(n: i64) throws(Fault) -> Receiver<i64> {
+    step(n)
+    const (tx, rx) = Channel<i64>(1)
+    _ = tx.send(n)
+    tx.close()
+    return rx
+}
+fn inner(n: i64) throws(Fault) -> Task<i64, Fault> { step(n); return go whole(n) }
+
+fn named(s: Shape) -> string { return match (s) { Shape.Named { name } => name, Shape.Empty => "empty" } }
+fn told(e: Fault) -> string {
+    return match (e) { Fault.Low => "low", Fault.Text { why, at } => "${why} ${at.label}${at.x}" }
+}
+
+// Runs one kind of result in time, too late and failing.
+fn each(kind: string, run: fn(i64, i64) throws(Fault | Timeout) -> string) {
+    for (n in [2, 0, -1, -2]) {
+        const limit = n == 0 ? 0 : 60000
+        try { print(kind, run(n, limit)) }
+        catch (e: Fault) { print(kind, told(e)) }
+        catch (e: Timeout) { print(kind, "late") }
+    }
+}
+
+each("nothing", (n, ms) => { Task.timeout(go nothing(n), ms); return "done" })
+each("bool", (n, ms) => "${Task.timeout(go flag(n), ms)}")
+each("u8", (n, ms) => "${Task.timeout(go byte(n), ms)}")
+each("i64", (n, ms) => "${Task.timeout(go whole(n), ms)}")
+each("f64", (n, ms) => "${Task.timeout(go half(n), ms)}")
+each("rune", (n, ms) => "${Task.timeout(go letter(n), ms)}")
+each("string", (n, ms) => Task.timeout(go text(n), ms))
+each("struct", (n, ms) => Task.timeout(go point(n), ms).label)
+each("enum", (n, ms) => named(Task.timeout(go shape(n), ms)))
+each("class", (n, ms) => "${Task.timeout(go counter(n), ms).start}")
+each("array", (n, ms) => "${Task.timeout(go list(n), ms)}")
+each("rows", (n, ms) => Task.timeout(go rows(n), ms)[0].label)
+each("optional", (n, ms) => Task.timeout(go maybe(n), ms)?.label ?? "none")
+each("tuple", (n, ms) => { const (a, b) = Task.timeout(go pair(n), ms); return "${a} ${b}" })
+each("map", (n, ms) => "${Task.timeout(go table(n), ms)["k"]}")
+each("channel", (n, ms) => {
+    var sum = 0
+    for (v in Task.timeout(go numbers(n), ms)) { sum += v }
+    return "${sum}"
+})
+each("task", (n, ms) => "${Task.timeout(Task.timeout(go inner(n), ms), ms)}")

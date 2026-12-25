@@ -6,6 +6,28 @@
  *
  * xxir_source_throw.inc.c - Preserve actual throws before local error routing
  */
+/* Ends the block with VALUE as a business error, or with a panic where `try!`
+ * lets none out. */
+static bool source_raise(SourceContext *ctx,SourceNode *node,SourceValue value) {
+    if (!source_local_error(ctx,node,source_local_thrown_type(ctx,value))) return false;
+    SourceFunction *body=&ctx->bodies[ctx->function];
+    uint32_t instruction;
+    if (body->error_context) {
+        XrXirTypedConversion conversion;
+        if (!source_conversion_plan(ctx,node,value.type,(SourceExpectedType){true,XR_XIR_ERROR,false},&conversion) ||
+            !source_conversion_emit(ctx,&conversion,&value) || !source_error_edge(ctx,value)) return false;
+        if (body->error_context->asserted) return true;
+        instruction=body->error_context->edges->producer;
+    } else {
+        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_THROW,XR_XIR_UNIT,{value.id,0},{0,0},0,{0}},NULL)) return false;
+        instruction=body->count-1;
+    }
+    if (body->throw_count==UINT32_MAX) return source_fail(ctx,node,XR_XIR_BUDGET,"source throw observation exhausted");
+    SourceThrowRecipe *site=source_alloc(ctx,1,sizeof(*site));if (!site) return false;
+    *site=(SourceThrowRecipe){body->throw_recipes,instruction,value.id};
+    body->throw_recipes=site;++body->throw_count;
+    return source_handler_site(ctx,instruction,value.id);
+}
 static bool source_throw(SourceContext *ctx,SourceNode *node) {
     SourceValue value={0};
     if (!expression(ctx,source_only(ctx, node),&value)) return false;
@@ -13,27 +35,6 @@ static bool source_throw(SourceContext *ctx,SourceNode *node) {
     XrXirProofContext context={&module,{XR_XIR_CONTEXT_FUNCTION,ctx->function,0}};
     XrXirStatus status=xr_xir_compile_type_markers_prove(&ctx->compile,&context,value.type,XR_XIR_CONSTRAINT_ERROR);
     if (status!=XR_XIR_OK) return source_fail(ctx,node,status,"E0370: only a value of an error enum can be thrown");
-    if (!source_local_error(ctx,node,source_local_thrown_type(ctx,value))) return false;
-    uint32_t instruction=UINT32_MAX;
-    if (ctx->bodies[ctx->function].error_context) {
-        XrXirTypedConversion conversion;
-        if (!source_conversion_plan(ctx,node,value.type,(SourceExpectedType){true,XR_XIR_ERROR,false},&conversion) ||
-            !source_conversion_emit(ctx,&conversion,&value)) return false;
-        instruction=ctx->bodies[ctx->function].count;
-        if(!source_error_edge(ctx,value))return false;
-        if(!ctx->bodies[ctx->function].error_context->asserted&&ctx->bodies[ctx->function].error_context->edges)
-            instruction=ctx->bodies[ctx->function].error_context->edges->producer;
-    } else {
-        ctx->returned=true;
-        if (!source_recipe_record(ctx,(XrXirInstruction){XR_XIR_THROW,XR_XIR_UNIT,{value.id,0},{0,0},0,{0}},NULL)) return false;
-    }
-    SourceFunction *body=&ctx->bodies[ctx->function];
-    if (!body->count || body->throw_count==UINT32_MAX)
-        return source_fail(ctx,node,XR_XIR_BUDGET,"source throw observation exhausted");
-    SourceThrowRecipe *site=source_alloc(ctx,1,sizeof(*site));if (!site) return false;
-    if(instruction==UINT32_MAX)instruction=body->count-1;
-    *site=(SourceThrowRecipe){body->throw_recipes,instruction,value.id};
-    body->throw_recipes=site;++body->throw_count;
-    if (!source_handler_site(ctx,instruction,value.id)) return false;
+    if (!source_raise(ctx,node,value)) return false;
     ctx->returned=true;return true;
 }

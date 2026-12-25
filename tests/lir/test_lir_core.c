@@ -30,7 +30,7 @@ static void test_startup_error_contract(void) {
         OK(xr_lir_module_create(NULL, &m));
         XrLirRecordIdentity identity = {.module="fixture", .module_length=7,
             .name="Report", .name_length=6, .exported=1,
-            .role=mode == NO_ROLE ? XR_LIR_TYPE_ROLE_NONE : mode == OTHER_ROLE ? XR_LIR_TYPE_ROLE_TIMEOUT :
+            .role=mode == NO_ROLE ? XR_LIR_TYPE_ROLE_NONE : mode == OTHER_ROLE ? XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY :
                 XR_LIR_TYPE_ROLE_TEST_FAILURE};
         XrLirSumVariant variant = {.name="Failed", .name_length=6, .field_count=3};
         XrLirRecordField fields[] = {
@@ -902,9 +902,10 @@ static void cancelled_wait_runs_its_cleanup(bool sleep) {
 }
 
 /* A fatal report names an error that a call really delivered: the first
- * parameter of its landing, or of a block that only received it from there. */
+ * parameter of its landing, or of a block that only received it from there. A
+ * block that no error was delivered to can report one that it makes itself. */
 static void fatal_report_names_the_delivered_error(void) {
-    enum { DIRECT, PASSED_ON, REPLACED, REPLACED_ON_EDGE, SECOND_ENTRY, NOT_DELIVERED, CASE_COUNT };
+    enum { DIRECT, PASSED_ON, MADE, REPLACED, REPLACED_ON_EDGE, SECOND_ENTRY, NOT_DELIVERED, CASE_COUNT };
     for (unsigned mode = DIRECT; mode < CASE_COUNT; ++mode) {
         XrLirModule *module = NULL;
         OK(xr_lir_module_create(NULL, &module));
@@ -930,17 +931,17 @@ static void fatal_report_names_the_delivered_error(void) {
             XrLirBlock normal = test_block(module, caller, NULL, 0), landing = test_block(module, caller, &error, 1);
             OK(xr_lir_set_terminator(module, call, &(XrLirInstruction){.op = XR_LIR_INVOKE,
                 .type = XR_LIR_UNIT, .callee = leaf, .edges = {{.target = normal}, {.target = landing}}, .edge_count = 2}));
-            report = landing;
+            report = mode == MADE ? normal : landing;
             OK(xr_lir_block_parameter(module, landing, 0, &received));
             if (mode == PASSED_ON || mode == REPLACED_ON_EDGE || mode == SECOND_ENTRY) {
                 report = test_block(module, caller, &error, 1);
                 test_branch(module, landing, report, mode == REPLACED_ON_EDGE ? &forged : &received, 1);
             }
             if (mode == SECOND_ENTRY) test_branch(module, normal, report, &forged, 1);
-            else test_return(module, normal, (XrLirValue){0});
+            else test_return(module, mode == MADE ? landing : normal, (XrLirValue){0});
         }
-        OK(xr_lir_block_parameter(module, report, 0, &received));
-        if (mode == REPLACED) OK(xr_lir_emit_value(module, report, &create, &received));
+        if (mode != MADE) OK(xr_lir_block_parameter(module, report, 0, &received));
+        if (mode == REPLACED || mode == MADE) OK(xr_lir_emit_value(module, report, &create, &received));
         XrLirLiteral metadata = {0};
         OK(xr_lir_error_literal(module, error, &metadata));
         OK(xr_lir_set_terminator(module, report, &(XrLirInstruction){.op = XR_LIR_PANIC_ERROR,
@@ -948,7 +949,7 @@ static void fatal_report_names_the_delivered_error(void) {
             .source = {"report.xr", 9, 2, 5, 2, 10}}));
         XrLirDiagnostic diagnostic = {0};
         XrLirStatus status = xr_lir_module_finish(module, &diagnostic);
-        if (mode == DIRECT || mode == PASSED_ON) CHECK(status == XR_LIR_OK);
+        if (mode <= MADE) CHECK(status == XR_LIR_OK);
         else CHECK(status == XR_LIR_VERIFY_ERROR && diagnostic.function == caller.id && strstr(diagnostic.message, "error"));
         xr_lir_module_destroy(module);
     }

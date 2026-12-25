@@ -371,10 +371,6 @@ typedef struct XrLirInstructionView {
     XrLirSource source;
 } XrLirInstructionView;
 
-static inline bool xr_lir_task_timeout(XrLirOp op) {
-    return op == XR_LIR_TASK_TIMEOUT;
-}
-
 /* The operand types PRINT formats itself. Every other printable value is
  * first converted to its display String. */
 static inline bool xr_lir_print_operand(XrLirType type) {
