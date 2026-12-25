@@ -40,6 +40,12 @@ static bool source_match_prepare(SourceContext *ctx, SourceNode *node, XrXirType
         output->flat=source_match_arm_flat(ctx,match.arms[i],&output->arms[i]);
     return ctx->diagnostic.status == XR_XIR_OK;
 }
+/* `const b = a` gives both names one value. When either name is moved away, the
+ * new one gets a copy. `name` is the row that declares it. */
+static bool source_value_apart(SourceContext *ctx, const XrHirNode *name, XrHirId source, SourceValue *value) {
+    if (value->type==XR_XIR_UNIT || !xr_hir_tree_shares_moved(&ctx->tree->view,name->data,source)) return true;
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id,0},{0},0,{0}},value);
+}
 static bool source_match_bind(SourceContext *ctx, SourceName *symbol, SourceValue value) {
     if(!symbol)return source_fail(ctx,NULL,XR_XIR_BAD_TYPE,"pattern binding type is inconsistent");
     XrXirTypedBodyBinding declaration={0};if(!source_hir_binding_receive(ctx,symbol->node,symbol,&declaration))return false;
@@ -92,7 +98,11 @@ static bool source_match_payload(SourceContext *ctx, SourceMatchPattern *pattern
     if (!pattern) return true;
     if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
     if (depth>=128) return source_fail(ctx,pattern->node,XR_XIR_BUDGET,"pattern generation depth exhausted");
-    if (pattern->binding) return source_match_bind(ctx,pattern->symbol,receiver);
+    if (pattern->binding) {
+        const XrHirDefinition *name=source_definition(ctx,pattern->node);
+        return (depth || !name->whole || source_value_apart(ctx,&pattern->node->row,name->whole,&receiver)) &&
+            source_match_bind(ctx,pattern->symbol,receiver);
+    }
     if (pattern->any) return true;
     if (pattern->boolean) return !test || source_match_test(ctx,receiver,pattern->truth,failures);
     if (source_is(pattern->node, XR_HIR_NODE_INTERVAL)) {
