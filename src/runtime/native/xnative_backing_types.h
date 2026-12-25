@@ -69,6 +69,8 @@ XR_FUNC void xrt_backing_types_drop(XrtBackingTypes *);
 /* Scalar carriers with equal strides still have distinct producer identities. */
 XR_FUNC bool xrt_backing_string_matches(const XrtManagedHeader *);
 XR_FUNC bool xrt_backing_array_matches(const XrtManagedHeader *, XrtBackingArrayKind);
+/* The family of an Array without inline rows, or the family count. */
+XR_FUNC XrtBackingArrayKind xrt_backing_array_family(const XrtManagedHeader *);
 /* The storage of Map<string, i64>. */
 XR_FUNC bool xrt_map_backing_matches(const XrtManagedHeader *);
 

@@ -197,11 +197,13 @@ export fn jsonLocatePath(root: JSON.Value, path: JSON.Path, step: i64 = 0) -> JS
     if (segment is string) {
         const object = JSON.asObject(root)
         if (object == null || !object!.containsKey(segment)) { return null }
-        return jsonLocatePath(object![segment], path, step + 1)
+        const part = object![segment]
+        return step + 1 == len(path) ? part : jsonLocatePath(part, path, step + 1)
     }
     const array = JSON.asArray(root)
     if (array == null || segment < 0 || segment >= len(array!)) { return null }
-    return jsonLocatePath(array![segment], path, step + 1)
+    const part = array![segment]
+    return step + 1 == len(path) ? part : jsonLocatePath(part, path, step + 1)
 }
 
 export fn jsonContainsPath(root: JSON.Value, path: JSON.Path) -> bool {

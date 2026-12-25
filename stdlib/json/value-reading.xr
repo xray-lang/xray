@@ -1,6 +1,6 @@
 // Values of any type from a JSON value. The compiler writes the functions for
 // structs, classes and enums, one for each that a program reads.
-import { jsonKind, jsonBool, jsonI64, jsonF64, jsonString, jsonArray, jsonObject, jsonOfObject } from "./value"
+import { jsonAgain, jsonKind, jsonBool, jsonI64, jsonF64, jsonString, jsonArray, jsonObject, jsonOfObject } from "./value"
 import { jsonLocatePath } from "./dynamic-document"
 import { jsonNarrowFloat } from "./float-decoding"
 import { jsonRunsCode } from "./decoding-order"
@@ -17,7 +17,7 @@ export nosuspend fn jsonCheckValue<T: JSON.Decodable>(from: JSON.Value, strict: 
 }
 
 @by_type(jsonFromValue, JSON.Value)
-nosuspend fn jsonOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value { return copy from }
+nosuspend fn jsonOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value { return jsonAgain(from) }
 @by_type(jsonFromValue, bool)
 nosuspend fn boolOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> bool {
     if (jsonKind(from) != 1) { throw JSON.ParseError.TypeMismatch }
@@ -90,7 +90,7 @@ nosuspend fn valuesOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseErro
 
 // A JSON null is a JSON value too, so it is not the absence of one.
 @by_type(jsonFromValue, JSON.Value?)
-nosuspend fn presentOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value? { return copy from }
+nosuspend fn presentOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value? { return jsonAgain(from) }
 @by_type(jsonFromValue, E?)
 nosuspend fn optionalOfValue<E: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> E? {
     if (jsonKind(from) == 0) { return null }

@@ -28,6 +28,7 @@
 #include "base/xsigned_rc.h"
 #include "runtime/native/xnative_values.h"
 #include "runtime/native/xnative_hash_table.h"
+#include "runtime/native/xnative_value_copy.h"
 #include "runtime/native/xnative_value_format.h"
 #include "runtime/native/xnative_task.h"
 #include "runtime/native/xnative_stack.h"

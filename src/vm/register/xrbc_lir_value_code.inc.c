@@ -788,7 +788,10 @@ static bool rbc_lir_value_instruction(RbcLirCompiler *c, const XrLirInstructionV
         break;
     case XR_LIR_VALUE_RETAIN:
     case XR_LIR_MAP_RETAIN: case XR_LIR_ARRAY_RETAIN:
-    case XR_LIR_STRING_RETAIN: access.operation = XR_RBC_VALUE_COPY; break;
+    case XR_LIR_STRING_RETAIN:
+        access.operation = XR_RBC_VALUE_COPY;
+        access.index = xr_lir_internal_separates(i);
+        break;
     case XR_LIR_PARAMETER_ADOPT: access.operation = XR_RBC_VALUE_PARAMETER_ADOPT; break;
     case XR_LIR_CLASS_ADOPT:
         /* Retaining retag into the union's nominal class row. */

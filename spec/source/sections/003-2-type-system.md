@@ -1037,6 +1037,8 @@ fn f(a: string?) {
 
 Array / Map / Set / string、可复制 struct、enum、tuple 和匿名记录按值复制。复制获得独立的逻辑值；实现允许共享不可变存储或采用 COW，但经一个副本修改值语义部分不得污染其他副本。调用返回的 Array 也遵守同一合同，不要求调用方分析被调方函数体以证明其存储唯一。
 
+`copy x` 在求值处立即给出一份：结果里的每个 Array / Map / Set 都有自己的存储，嵌套再深也一样。它的耗时和内存随数据量增长，之后第一次写入不再复制。字符串不可变，仍可共享；class 实例、通道等有身份的值仍是同一个。用 `=` 取得的快照相反：建立它不随数据量增长，到第一次写入时两份才分开。
+
 class 实例和同步对象具有身份。复制其引用仍指向同一个对象；递归复制聚合时在这个身份边界停止。因而复制含 class 元素的 Array 不复制 class 对象，修改对象状态可经其他引用观察到；替换某个 Array 元素则仅影响该数组的逻辑值。
 
 `const` 固定绑定及其值语义部分，不冻结整个可达图。`const xs = [Counter()]` 禁止经 `xs` 改写或追加数组元素，但不冻结 Counter 的身份状态。写入或 `ref` 的路径经过对象时，是否可写从该对象的字段开始判断，因此 `xs[0].log.push(x)` 合法。对象方法与同步 API 仍受各自合同控制。是否能跨执行共享由完整类型的 Sendable 性质决定，不能由 `const` 或底层原子引用计数推导。
@@ -2356,6 +2358,8 @@ This section defines language contracts determined by declared types, parameter 
 #### 2.14.1 Logical values and identity boundaries
 
 Array / Map / Set / string, copyable structs, enums, tuples, and anonymous records copy by value. A copy is a distinct logical value. Implementations may share immutable storage or use COW, but mutation of value-semantic components through one copy must not change another. An Array returned by a call obeys the same contract; callers need not inspect the callee body to prove storage uniqueness.
+
+`copy x` makes its value where it is evaluated: every Array / Map / Set in the result has storage of its own, however deep it lies. Its time and memory grow with the data, and the first write afterwards copies nothing. Strings never change and may still be shared, and class instances, channels and other values with an identity stay the same ones. A snapshot taken with `=` is the opposite: taking it does not depend on the amount of data, and the two values part at the first write.
 
 Class instances and synchronized objects have identity. A copied reference still names the same object; recursive aggregate copying stops at that boundary. Copying an Array of class elements therefore does not copy the class objects. Object-state mutation may be visible through other references, while replacing an Array element affects only that array's logical value.
 

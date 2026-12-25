@@ -229,6 +229,14 @@ static bool lir_plain_shape(const XrLirModule *m, XrLirTypeView shape, const XrL
     return true;
 }
 
+static bool lir_storage_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields, uint32_t count) {
+    if (shape.kind == XR_LIR_TYPE_NULLABLE) return xr_lir_internal_storage_type(m, shape.element);
+    if (shape.kind != XR_LIR_TYPE_RECORD && shape.kind != XR_LIR_TYPE_TUPLE && shape.kind != XR_LIR_TYPE_SUM) return false;
+    for (uint32_t f = 0; f < count; ++f)
+        if (xr_lir_internal_storage_type(m, fields[f].type)) return true;
+    return false;
+}
+
 static bool lir_tuple_shape(const XrLirModule *m, XrLirTypeView shape, const XrLirRecordField *fields,
     uint32_t ordinal, XrLirTypeLayout *output) {
     if (shape.element || !fields || !shape.count || shape.count > 65535) return false;
@@ -677,7 +685,8 @@ XR_FUNC bool xr_lir_internal_types_valid(const XrLirModule *m) {
             m->type_index[lir_type_slot(m, type.shape, &type.callable, type.cell_element, type.fields,
                 &type.record, type.variants)] != n + 1 ||
             /* Reads the fields, so it follows the checks that they are there. */
-            lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain) return false;
+            lir_plain_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.plain ||
+            lir_storage_shape(m, type.shape, type.fields, lir_row_fields(&type)) != type.storage) return false;
     }
     return lir_record_declarations_valid(m);
 }
@@ -837,8 +846,9 @@ static XrLirStatus lir_intern_type(XrLirModule *m, XrLirTypeView shape,
             xr_free(owned_variants);
             goto nominal_copy_failed;
         }
-        bool plain = lir_plain_shape(m, shape, owned_fields, field_count);
-        m->types[m->type_count] = (XrLirTypeData){.shape=shape, .layout=layout, .callable=received, .plain=plain,
+        const bool plain = lir_plain_shape(m, shape, owned_fields, field_count);
+        const bool storage = lir_storage_shape(m, shape, owned_fields, field_count);
+        m->types[m->type_count] = (XrLirTypeData){.shape=shape, .layout=layout, .callable=received, .plain=plain, .storage=storage,
             .cell_element=cell_element, .class_parent=class_parent, .fields=owned_fields,
             .variants=owned_variants, .variant_count=shape.kind==XR_LIR_TYPE_SUM ? shape.count : 0,
             .record=owned_record,

@@ -1099,7 +1099,8 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         v->op != XR_LIR_STRING_TEST && v->op != XR_LIR_STRING_REPLACE && v->op != XR_LIR_ARRAY_HOLD &&
         v->op != XR_LIR_STRING_HOLD && v->op != XR_LIR_CHANNEL_SELECT && v->op != XR_LIR_TASK_AWAIT && v->op != XR_LIR_TASK_RELEASE && v->op != XR_LIR_TASK_POLL &&
         v->op != XR_LIR_SLEEP && v->op != XR_LIR_TASK_QUERY &&
-        v->op != XR_LIR_SCOPE_JOIN && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) && v->bits)
+        v->op != XR_LIR_SCOPE_JOIN && !xr_lir_await_landed(v) && !(v->op == XR_LIR_NULLABLE_UNWRAP && v->bits == XR_LIR_UNWRAP_PRESENT) &&
+        !(xr_lir_internal_separates(v) && xr_lir_internal_storage_type(m, v->type)) && v->bits)
         goto invalid;
     if ((v->op != XR_LIR_CALL && v->op != XR_LIR_INVOKE && v->op != XR_LIR_FUNCTION_REF && v->op != XR_LIR_GO &&
          v->op != XR_LIR_SCOPED_GO && v->op != XR_LIR_GENERATOR_NEW && v->callee) ||

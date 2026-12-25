@@ -265,8 +265,9 @@ static void rejected_arguments(void) {
 
 /* Array copies of every identity-free element kind share their source's
  * reference: a copy read and dropped while the source lives borrows it, and a
- * copy that outlives its source carries the source's reference. */
-static void array_copies(XrLirType element) {
+ * copy that outlives its source carries the source's reference. A copy that
+ * the program asks for keeps its own, for it has storage of its own. */
+static void array_copies(XrLirType element, bool separate) {
     XrLirModule *m = NULL; OK(xr_lir_array_module_create(NULL, &m));
     XrLirFunction f = test_function(m, "array_copies", NULL, 0, XR_LIR_I64);
     XrLirBlock b = entry_block(m, f);
@@ -280,7 +281,9 @@ static void array_copies(XrLirType element) {
     if (element == XR_LIR_STRING) drop(m, b, item);
     XrLirValue values[2];
     for (unsigned n = 0; n < 2; ++n) {
-        XrLirValue copy = emit(m, b, XR_LIR_ARRAY_RETAIN, XR_LIR_ARRAY, &array, 1);
+        XrLirValue copy = {0};
+        OK(xr_lir_emit_value(m, b, &(XrLirInstruction){.op = XR_LIR_ARRAY_RETAIN, .type = XR_LIR_ARRAY,
+            .operands = &array, .operand_count = 1, .bits = separate ? XR_LIR_RETAIN_SEPARATE : 0}, &copy));
         if (n) emit(m, b, XR_LIR_ARRAY_DROP, XR_LIR_UNIT, &array, 1);
         OK(xr_lir_emit_value(m, b, &(XrLirInstruction){.op = XR_LIR_CALL_INTRINSIC, .type = XR_LIR_I64,
             .intrinsic = length, .operands = &copy, .operand_count = 1}, &values[n]));
@@ -290,7 +293,8 @@ static void array_copies(XrLirType element) {
     OK(xr_lir_module_finish(m, NULL));
     XrLirModule *elided = NULL; OK(xr_lir_owner_elide(m, &elided));
     CHECK(count(m, 0, XR_LIR_ARRAY_RETAIN) == 2 && count(m, 0, XR_LIR_ARRAY_DROP) == 3);
-    CHECK(!count(elided, 0, XR_LIR_ARRAY_RETAIN) && count(elided, 0, XR_LIR_ARRAY_DROP) == 1);
+    CHECK(count(elided, 0, XR_LIR_ARRAY_RETAIN) == (separate ? 2u : 0u) &&
+        count(elided, 0, XR_LIR_ARRAY_DROP) == (separate ? 3u : 1u));
     XrLirFunction root; OK(xr_lir_function_at(elided, 0, &root));
     XrRbcProgram *program = NULL;
     CHECK(xr_rbc_compile(elided, root, &program, NULL) == XR_RBC_COMPILE_OK);
@@ -332,12 +336,44 @@ static void map_copies(XrLirType value, bool shared) {
     xr_lir_module_destroy(elided); xr_lir_module_destroy(m);
 }
 
+/* Text never changes, so only a value with a container in it is separated. */
+static void separated_type(XrLirOp op, uint64_t bits, bool accepted) {
+    XrLirModule *m = NULL; OK(xr_lir_array_module_create(NULL, &m));
+    const XrLirRecordField fields[] = {{.type = XR_LIR_STRING}, {.type = XR_LIR_I64}};
+    XrLirType type = XR_LIR_STRING;
+    if (op == XR_LIR_VALUE_RETAIN) OK(xr_lir_tuple_type(m, fields, 2, &type));
+    if (op == XR_LIR_ARRAY_RETAIN) type = XR_LIR_ARRAY;
+    uint32_t repeat = 0; OK(xr_lir_array_operation(m, XR_LIR_I64, XR_LIR_ARRAY_OP_REPEAT, &repeat));
+    XrLirBlock b = entry_block(m, test_function(m, "separated", NULL, 0, XR_LIR_UNIT));
+    XrLirValue text = literal(m, b, "x"), seven = test_constant(m, b, XR_LIR_I64, 7), value = text, copy = {0};
+    const XrLirValue parts[] = {text, seven}, make[] = {seven, seven};
+    if (op == XR_LIR_VALUE_RETAIN) value = emit(m, b, XR_LIR_RECORD_NEW, type, parts, 2);
+    if (op == XR_LIR_ARRAY_RETAIN)
+        OK(xr_lir_emit_value(m, b, &(XrLirInstruction){.op = XR_LIR_CALL_INTRINSIC, .type = type,
+            .intrinsic = repeat, .operands = make, .operand_count = 2}, &value));
+    const XrLirInstruction retained = {.op = op, .type = type, .operands = &value, .operand_count = 1, .bits = bits};
+    CHECK(xr_lir_emit_value(m, b, &retained, &copy) == (accepted ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+    CHECK(!copy.id == !accepted);
+    xr_lir_module_destroy(m);
+}
+static void separated_types(void) {
+    separated_type(XR_LIR_STRING_RETAIN, 0, true);
+    separated_type(XR_LIR_STRING_RETAIN, XR_LIR_RETAIN_SEPARATE, false);
+    separated_type(XR_LIR_VALUE_RETAIN, 0, true);
+    separated_type(XR_LIR_VALUE_RETAIN, XR_LIR_RETAIN_SEPARATE, false);
+    separated_type(XR_LIR_ARRAY_RETAIN, XR_LIR_RETAIN_SEPARATE, true);
+    separated_type(XR_LIR_ARRAY_RETAIN, XR_LIR_RETAIN_SEPARATE + 1, false);
+}
+
 int main(void) {
+    separated_types();
     elided_shapes();
     scalar_identity();
     rejected_arguments();
-    array_copies(XR_LIR_I64);
-    array_copies(XR_LIR_STRING);
+    for (int separate = 0; separate < 2; ++separate) {
+        array_copies(XR_LIR_I64, separate);
+        array_copies(XR_LIR_STRING, separate);
+    }
     map_copies(XR_LIR_I64, true);
     map_copies(XR_LIR_STRING, false);
     return 0;

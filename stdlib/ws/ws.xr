@@ -773,6 +773,13 @@ fn _frameSpan(buffer: Array<u8>, start: i64, expectMasked: bool, enforceMask: bo
     return offset + payloadLen
 }
 
+// A message that takes the bytes read from the peer without copying them.
+fn _received(bytes: move Array<u8>, binary: bool) -> WsMessage {
+    const message = WsMessage(null, binary)
+    message.data = move bytes
+    return message
+}
+
 // A WebSocket connection. Wraps a net connection plus the read buffer and the
 // fragmentation and close state needed to reassemble messages.
 export final class WsConn {
@@ -942,7 +949,7 @@ export final class WsConn {
                     if (!binary && !_isValidUtf8(whole)) {
                         return this._fail(_WS_CLOSE_INVALID_DATA, "invalid utf8")
                     }
-                    return WsMessage(whole, binary, null)
+                    return _received(move whole, binary)
                 }
                 continue
             }
@@ -959,7 +966,7 @@ export final class WsConn {
             if (!binary && !_isValidUtf8(payload)) {
                 return this._fail(_WS_CLOSE_INVALID_DATA, "invalid utf8")
             }
-            return WsMessage(payload, binary, null)
+            return _received(move payload, binary)
         }
         return null
     }

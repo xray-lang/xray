@@ -256,7 +256,10 @@ static void malformed_inputs(void) {
     f.instructions[0].targets[0] = 1;
     expect(&f, XR_XIR_BAD_STRUCTURE);
     fixture_init(&f);
-    f.instructions[0].immediate = 1;
+    f.instructions[0].immediate = XR_XIR_COPY_SEPARATE;
+    expect(&f, XR_XIR_OK);
+    fixture_init(&f);
+    f.instructions[0].immediate = XR_XIR_COPY_SEPARATE + 1;
     expect(&f, XR_XIR_BAD_STRUCTURE);
     fixture_init(&f);
     f.name[1] = 0;

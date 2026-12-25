@@ -94,5 +94,5 @@ static bool source_copy(SourceContext *ctx,SourceNode *node,SourceExpectedType e
     if (result!=input.type)
         return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_RANGE_COPY,result,{input.id},{0},0,{0}},value);
     if(input.type==XR_XIR_UNIT){*value=input;return true;}
-    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,input.type,{input.id},{0},0,{0}},value);
+    return source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,input.type,{input.id},{0},XR_XIR_COPY_SEPARATE,{0}},value);
 }

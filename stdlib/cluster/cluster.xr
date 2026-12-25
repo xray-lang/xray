@@ -1735,7 +1735,8 @@ fn _dispatchInboundFrame(runtimeToken: i64, peerGeneration: i64, receivedAtMs: i
         const arrival = _admitMessage(message.origin, message.sequence, message.hopLimit)
         if (arrival == _Arrival.Repeated) { return true }
         if (arrival == _Arrival.First) {
-            _deliverTopicForRuntime(runtimeToken, message.topic, message.envelope)
+            const payload = message.envelope
+            _deliverTopicForRuntime(runtimeToken, message.topic, move payload)
         }
         if (message.hopLimit > 0) {
             const forward = encodeTransportFrame(ClusterTransportFrame{
@@ -1781,7 +1782,7 @@ fn _readPeerExact(runtimeToken: i64, peerGeneration: i64,
         _appendBytes(ref out, chunk)
     }
     if (len(out) != count) { return null }
-    return copy out
+    return out
 }
 
 fn _readPeerFrame(runtimeToken: i64, peerGeneration: i64,
@@ -3076,10 +3077,8 @@ fn _registerTopicSubscription(pattern: string, capacity: i64) -> Receiver<Array<
     return receiver
 }
 
-// Each receiver owns an Array snapshot of the payload. A later write to
-// any snapshot detaches its backing without affecting the other receivers.
-fn _offerTopic(destination: Sender<Array<u8>>, envelope: Array<u8>) -> i64 {
-    return match (destination.trySend(copy envelope)) {
+fn _offerTopic(destination: Sender<Array<u8>>, envelope: move Array<u8>) -> i64 {
+    return match (destination.trySend(move envelope)) {
         TrySendResult.Sent => 0,
         TrySendResult.Closed { value } => 1,
         TrySendResult.Full { value } => 2,
@@ -3087,7 +3086,7 @@ fn _offerTopic(destination: Sender<Array<u8>>, envelope: Array<u8>) -> i64 {
 }
 
 fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
-                           envelope: Array<u8>) -> _DeliveryStats? {
+                           envelope: move Array<u8>) -> _DeliveryStats? {
     if (runtimeToken == 0) { return null }
     var full = 0
     var stopped = 0
@@ -3130,7 +3129,9 @@ fn _deliverTopicForRuntime(runtimeToken: i64, topic: string,
 
     var accepted = 0
     for (var i = 0; i < len(targets); i++) {
-        var outcome = _offerTopic(targets[i].notifications, envelope)
+        // Every receiver owns the payload. They share its bytes until one writes.
+        const payload = envelope
+        var outcome = _offerTopic(targets[i].notifications, move payload)
         if (outcome == 0) { accepted = accepted + 1 }
         else if (outcome == 1) { stopped = stopped + 1 }
         else { full = full + 1 }
@@ -3520,7 +3521,7 @@ export fn send(topic: string, envelope: move Buffer,
         envelope: envelopeBytes,
     })
     var local = _deliveryFromStats(
-        _deliverTopicForRuntime(runtimeToken, topic, envelopeBytes))
+        _deliverTopicForRuntime(runtimeToken, topic, move envelopeBytes))
     var remote = remoteWire == null ? ClusterDelivery.InvalidEnvelope
                                     : _deliveryFromStats(
                                         _broadcastPeersForRuntime(runtimeToken, 0, remoteWire!))

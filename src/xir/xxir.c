@@ -441,6 +441,7 @@ static XrXirStatus transition_owned(const XrXirModule *input, const XrXirConstru
                     status=lower_control_poll(control);
                     if (status!=XR_XIR_OK) { xr_xir_compile_artifact_free(copy);return transition_error(status,diagnostic); }
                 }
+                instructions[i].immediate = xir_lowered_immediate(&instructions[i]);
                 instructions[i].op = xir_lowered_op(copy->module.types, &instructions[i]);
             }
         }

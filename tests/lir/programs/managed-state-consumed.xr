@@ -4,23 +4,23 @@ fn tag(text: string) -> string {
     t += "!"
     return t
 }
-fn grow(items: Array<i64>, n: i64) -> Array<i64> {
-    var a = copy items
+fn grow(items: move Array<i64>, n: i64) -> Array<i64> {
+    var a = move items
     a.push(n)
     return a
 }
-fn put(table: Map<string, i64>, n: i64) -> Map<string, i64> {
-    var m = copy table
+fn put(table: move Map<string, i64>, n: i64) -> Map<string, i64> {
+    var m = move table
     m.set("k", n)
     return m
 }
-fn both(text: string, items: Array<i64>) -> i64 {
+fn both(text: string, other: string) -> i64 {
     var t = text
-    var a = copy items
+    var o = other
     t += "?"
-    a.push(len(t))
+    o += "${len(t)}"
     log = t
-    return len(a)
+    return len(o)
 }
 fn run() -> i64 {
     var s = "a"
@@ -29,14 +29,14 @@ fn run() -> i64 {
     var i = 0
     while (i < 3) {
         s = tag(s)
-        xs = grow(xs, i)
-        table = put(table, i)
+        xs = grow(move xs, i)
+        table = put(move table, i)
         i = i + 1
     }
     print(s)
     print(len(xs))
     print(table["k"])
-    return both(s, xs)
+    return both(s, "${xs[0]}..${xs[3]}")
 }
 print(run())
 print(log)

@@ -377,7 +377,8 @@ static XrXirStatus provenance_function_match(ProvenanceMatch *c, uint32_t f, con
                 (uint64_t) b->immediate > UINT32_MAX) return XR_XIR_BAD_STRUCTURE;
             XrXirStatus status = xr_xir_compile_type_substitution_matches_between_scratch(c->remaining, c->source->types, c->destination->types, origin->arguments, origin->argument_count, (XrXirType) a->immediate, (XrXirType) b->immediate, &c->scratch);
             if (status != XR_XIR_OK) return status;
-        } else if (a->immediate != b->immediate || a->type_arguments[0] != b->type_arguments[0] || a->type_arguments[1] != b->type_arguments[1])
+        } else if ((c->destination->stage == XR_XIR_LOWERED ? xir_lowered_immediate(a) : a->immediate) != b->immediate ||
+                a->type_arguments[0] != b->type_arguments[0] || a->type_arguments[1] != b->type_arguments[1])
             return XR_XIR_BAD_STRUCTURE;
 
     }

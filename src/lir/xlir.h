@@ -196,6 +196,9 @@ enum { XR_LIR_RELEASE_DELIVERED = 1 };
 /* NULLABLE_UNWRAP bits: the producer proves the value present, so the
  * unwrap is no failure point; the backends still check it. */
 enum { XR_LIR_UNWRAP_PRESENT = 1 };
+/* The bits of a retain whose result shares no container with its operand. Every
+ * Array, Map and Set in the value gets storage of its own there and then. */
+enum { XR_LIR_RETAIN_SEPARATE = 1 };
 
 typedef enum XrLirOp {
     XR_LIR_OP_INVALID,

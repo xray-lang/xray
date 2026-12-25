@@ -252,7 +252,7 @@ static const XrXirBlock library_task_local_init_blocks[]={{.count=10}};
 static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
-    {XR_XIR_COPY,XR_XIR_TYPE_PARAMETER_BASE,{2,0},{0,0},0,{0}},
+    {XR_XIR_COPY,XR_XIR_TYPE_PARAMETER_BASE,{2,0},{0,0},XR_XIR_COPY_SEPARATE,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_RETURN,XR_XIR_UNIT,{3,0},{0,0},0,{0}},

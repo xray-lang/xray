@@ -34,6 +34,7 @@
 #include "xnative_execution.h"
 #include "shared/xerror_codes.h"
 #include "xnative_hash_table.h"
+#include "xnative_value_copy.h"
 #include "xnative_value_format.h"
 #include "xnative_map_backing.h"
 #include "xnative_status.h"
@@ -1126,20 +1127,24 @@ XRAY_API bool xrt_native_class_is(const XrtManagedHeader *owner, const XrtValueI
     }
     return false;
 }
-/* A value home's type resolves through the active root's own plans: the
- * module State's plans for its own image, otherwise the per-image cache. */
-static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t type, const XrtValuePlan **plan) {
+/* A type of an image resolves through the active root's own plans: the module
+ * State's plans for its own image, otherwise the per-image cache. */
+static XrtManagedStatus native_image_type_plan(const XrtValueImage *image, uint32_t type, const XrtValuePlan **plan) {
     struct XrtNativeValues *values = NULL;
     XrtValueRoot *owner = xrt_value_root_active();
-    XRT_PROVEN(owner, "value homes resolve inside an execution");
+    XRT_PROVEN(owner, "a value's type resolves inside an execution");
     XrtManagedStatus status = native_values_prepare_root(owner, &values);
     if (status != XRT_MANAGED_OK) return status;
-    XRT_PROVEN(image && type && type <= image->type_count && image->types[type - 1].dynamic_owners,
-        "a value home names a dynamic-owner type of its image");
+    XRT_PROVEN(image && type && type <= image->type_count, "a value names a type of its image");
     if (values->state && values->state_image == image) return xrt_module_state_plan(values->state, type, plan);
     const XrtValueImagePlans *plans = NULL;
     status = native_image_plans(values, image, (XrtManagedLease){0}, &plans);
     return status == XRT_MANAGED_OK ? xrt_value_image_get(plans, type, plan) : status;
+}
+static XrtManagedStatus native_value_plan(const XrtValueImage *image, uint32_t type, const XrtValuePlan **plan) {
+    XRT_PROVEN(image && type && type <= image->type_count && image->types[type - 1].dynamic_owners,
+        "a value home names a dynamic-owner type of its image");
+    return native_image_type_plan(image, type, plan);
 }
 XR_FUNC XrtManagedStatus xrt_native_error_sum_plan(const void *image, uint32_t type, const XrtValuePlan **plan) {
     return native_value_plan(image, type, plan);
@@ -1984,6 +1989,21 @@ static XrtManagedHeader *native_value_display_create(XrtExec *exec, const XrtVal
 XRAY_API XrtManagedHeader *xrt_native_value_display_create(const XrtValueImage *image, uint32_t type,
     const void *bytes, uint32_t source_id) {
     return native_value_display_create(xrt_exec_current(), image, type, bytes, source_id);
+}
+
+XRAY_API void xrt_native_owner_separate(XrtManagedHeader **slot, uint32_t source_id) {
+    const XrtBackingTypes *types = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    if (status == XRT_MANAGED_OK) status = xrt_owner_separate(types, slot);
+    native_status_failure(status, source_id);
+}
+XRAY_API void xrt_native_value_separate(const XrtValueImage *image, uint32_t type, void *value, uint32_t source_id) {
+    const XrtBackingTypes *types = NULL;
+    const XrtValuePlan *plan = NULL;
+    XrtManagedStatus status = xrt_native_values_backings(xrt_value_root_current(source_id), &types);
+    if (status == XRT_MANAGED_OK) status = native_image_type_plan(image, type, &plan);
+    if (status == XRT_MANAGED_OK) status = xrt_value_separate(types, plan, value);
+    native_status_failure(status, source_id);
 }
 
 XR_FUNCDEF XrtManagedStatus xrt_json_display_create(const XrtValueImage *image, uint32_t type,

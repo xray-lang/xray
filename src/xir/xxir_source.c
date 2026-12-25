@@ -1743,6 +1743,7 @@ static bool source_native_instruction(const XrNativeEntry *entry, XrXirInstructi
     static const struct { const char *symbol; XrXirOp op; int64_t immediate; } instructions[] = {
         {"string_replace_first", XR_XIR_STRING_REPLACE, 0}, {"string_replace_every", XR_XIR_STRING_REPLACE, 1},
         {"json_of_array", XR_XIR_JSON_VALUE_INJECT, 0}, {"json_of_object", XR_XIR_JSON_VALUE_INJECT, 0},
+        {"json_again", XR_XIR_COPY, XR_XIR_COPY_SHARED},
         {"json_kind", XR_XIR_ENUM_TAG, 0}, {"json_bool", XR_XIR_ENUM_GET, XR_XIR_JSON_BOOL_ARM},
         {"json_i64", XR_XIR_ENUM_GET, XR_XIR_JSON_I64_ARM}, {"json_f64", XR_XIR_ENUM_GET, XR_XIR_JSON_F64_ARM},
         {"json_string", XR_XIR_ENUM_GET, XR_XIR_JSON_STRING_ARM}, {"json_array", XR_XIR_ENUM_GET, XR_XIR_JSON_ARRAY_ARM},

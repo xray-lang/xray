@@ -886,7 +886,8 @@ fn _serverDispatch(routes: Array<_ServerRouteEntry>, conn: NetConn, msg: _HttpRe
 
     match (found!.action) {
         _ServerRouteAction.Handler { callback } => {
-            const req = _serverRequest(msg, copy found!.params)
+            const params = found!.params
+            const req = _serverRequest(msg, move params)
             if (req == null) {
                 _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request").text(method, false))
                 return false
@@ -2158,6 +2159,13 @@ fn _http2ToHttpError(e: Http2Error) -> HttpError {
 }
 
 
+fn _exchange(target: _HttpRequestUrl, method: HttpMethod, headers: Headers, body: Array<u8>,
+             timeoutMs: i64, version: HttpVersion, stripSensitive: bool) throws(HttpError) -> HttpResponse {
+    return version == HttpVersion.Http2 ?
+        _singleHttp2Request(target, method, headers, body, timeoutMs, stripSensitive) :
+        _singleRequest(target, method, headers, body, timeoutMs, stripSensitive)
+}
+
 export fn request(
     url: string,
     method: HttpMethod = HttpMethod.get(),
@@ -2172,17 +2180,17 @@ export fn request(
     if (current == null) { throw HttpError.InvalidUrl { url: url } }
 
     var currentMethod = method
-    var requestHeaders = copy headers
-    var currentBody = copy body
+    // A redirect that asks with GET sends neither the body nor what describes it.
+    var bodyDropped = false
     var requestTimeoutMs = timeoutMs <= 0 ? HTTP_DEFAULT_TIMEOUT_MS : timeoutMs
     var redirectLimit = maxRedirects < 0 ? 0 : maxRedirects
     var redirects = 0
     var stripSensitive = false
 
     while (true) {
-        var response = (version == HttpVersion.Http2 ?
-            _singleHttp2Request(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive) :
-            _singleRequest(current!, currentMethod, requestHeaders, currentBody, requestTimeoutMs, stripSensitive))
+        var response = bodyDropped ?
+            _exchange(current!, currentMethod, _withoutContentHeaders(headers), [], requestTimeoutMs, version, stripSensitive) :
+            _exchange(current!, currentMethod, headers, body, requestTimeoutMs, version, stripSensitive)
         if (!followRedirects || !isRedirectStatus(response.status) || redirects >= redirectLimit) {
             return response
         }
@@ -2199,10 +2207,7 @@ export fn request(
         current = nextUrl
         currentMethod = HttpMethod(next!.method)
         stripSensitive = next!.stripSensitiveHeaders
-        if (next!.dropBody) {
-            currentBody = Array<u8>(0)
-            requestHeaders = _withoutContentHeaders(requestHeaders)
-        }
+        if (next!.dropBody) { bodyDropped = true }
         redirects = redirects + 1
     }
     throw HttpError.InvalidUrl { url: url }

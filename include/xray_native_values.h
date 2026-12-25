@@ -139,6 +139,11 @@ XRAY_API XrtManagedHeader *xrt_native_string_slice_create(XrtExec *, const XrtMa
  * exact admitted Tuple bytes and their backing owners are live until return. */
 XRAY_API XrtManagedHeader *xrt_native_value_display_create(const XrtValueImage *, uint32_t type,
     const void *bytes, uint32_t source_id);
+/* `copy` in the source. The container in the slot, or every container in the
+ * value, gets storage of its own as deep as containers hold containers. The
+ * value holds its references already. TYPE names it in the image. */
+XRAY_API void xrt_native_owner_separate(XrtManagedHeader **slot, uint32_t source_id);
+XRAY_API void xrt_native_value_separate(const XrtValueImage *, uint32_t type, void *value, uint32_t source_id);
 /* An append takes the source owner if it can reuse it, and otherwise
  * returns a new owner. The caller finishes the MOVE with
  * xrt_managed_home_finish_move. The borrowed suffix

@@ -102,21 +102,19 @@ export enum Value {
     // read - The value at a path as T, or null if there is none or it has
     // another type. Without a path it is this value.
     read<T: Readable>(...path: string | i64) -> T? {
-        const found = _locate(this, path)
-        return found == null ? null : _readAs<T>(found!)
+        return _at<T>(this, path, (found: Value) => _readAs<T>(found))
     }
 
     // require - The value at a path as T, or an error that names the path.
     require<T: Readable>(...path: string | i64) throws(TomlPathError) -> T {
-        const found = _locate(this, path)
-        if (found == null) { throw TomlPathError.NotFound { path: _pathText(path) } }
-        const out = _readAs<T>(found!)
+        if (!_leads(this, path)) { throw TomlPathError.NotFound { path: _pathText(path) } }
+        const out = _at<T>(this, path, (found: Value) => _readAs<T>(found))
         if (out == null) { throw TomlPathError.TypeMismatch { path: _pathText(path) } }
         return out!
     }
 
     // hasPath - Whether a value stands at the path.
-    hasPath(...path: string | i64) -> bool { return _locate(this, path) != null }
+    hasPath(...path: string | i64) -> bool { return _leads(this, path) }
 
     // write - Put a value at a path. Everything before the last part has to be
     // there. A key that is not in its table is added at the end.
@@ -128,7 +126,7 @@ export enum Value {
     // remove - Take the value at a path out, and say whether there was one.
     ref remove(...path: string | i64) throws(TomlPathError) -> bool {
         _checkEdit(this, path, removes: true)
-        if (_locate(this, path) == null) { return false }
+        if (!_leads(this, path)) { return false }
         _removeAt(ref this, path, 0)
         return true
     }
@@ -1164,9 +1162,14 @@ fn _tableText(table: Value, prefix: string, depth: i64) throws(TomlError) -> str
                     sections += "\n[" + path + "]\n"
                     sections += _tableText(value, path, depth + 1)
                 } else if (_isArrayOfTables(value)) {
-                    for (item in _itemsOf(value)) {
-                        sections += "\n[[" + path + "]]\n"
-                        sections += _tableText(item, path, depth + 2)
+                    match (value) {
+                        Value.Array { items } => {
+                            for (item in items) {
+                                sections += "\n[[" + path + "]]\n"
+                                sections += _tableText(item, path, depth + 2)
+                            }
+                        },
+                        _ => {},
                     }
                 } else {
                     out += name + " = " + _valueText(value, depth + 1) + "\n"
@@ -1180,12 +1183,12 @@ fn _tableText(table: Value, prefix: string, depth: i64) throws(TomlError) -> str
 
 // ===== Paths =====
 
-fn _itemsOf(value: Value) -> Array<Value> {
-    return match (value) { Value.Array { items } => copy items, _ => [] }
+fn _itemsOf(value: move Value) -> Array<Value> {
+    return match (value) { Value.Array { items } => items, _ => [] }
 }
 
-fn _valuesOf(value: Value) -> Array<Value> {
-    return match (value) { Value.Table { keys, values } => copy values, _ => [] }
+fn _valuesOf(value: move Value) -> Array<Value> {
+    return match (value) { Value.Table { keys, values } => values, _ => [] }
 }
 
 // The place of a key that has a value, or -1.
@@ -1196,25 +1199,30 @@ fn _keyIndex(keys: Array<string>, values: Array<Value>, key: string) -> i64 {
     return -1
 }
 
-// The value at the rest of a path, or null.
-fn _locate(value: Value, path: Array<string | i64>, step: i64 = 0) -> Value? {
-    if (step == len(path)) { return copy value }
+// What `read` makes of the value at the rest of a path, or null if no value
+// stands there.
+fn _at<R>(value: Value, path: Array<string | i64>, read: fn(Value) -> R?, step: i64 = 0) -> R? {
+    if (step == len(path)) { return read(value) }
     const part = path[step]
     match (value) {
         Value.Table { keys, values } => {
             if (part is string) {
                 const at = _keyIndex(keys, values, part)
-                if (at >= 0) { return _locate(values[at], path, step + 1) }
+                if (at >= 0) { return _at<R>(values[at], path, read, step + 1) }
             }
         },
         Value.Array { items } => {
             if (part is i64) {
-                if (part >= 0 && part < len(items)) { return _locate(items[part], path, step + 1) }
+                if (part >= 0 && part < len(items)) { return _at<R>(items[part], path, read, step + 1) }
             }
         },
         _ => {},
     }
     return null
+}
+
+fn _leads(value: Value, path: Array<string | i64>) -> bool {
+    return _at<bool>(value, path, (found: Value) => true) ?? false
 }
 
 // The first `count` parts of a path as a document would name them:
@@ -1264,8 +1272,8 @@ fn _checkEdit(value: Value, path: Array<string | i64>, removes: bool = false, st
 
 fn _nothing() -> Value { return Value.Bool { value: false } }
 
-// The container leaves its place for the edit, so that no other owner makes it
-// copy its elements.
+// The container leaves its place for the edit, so that its elements stay where
+// they are.
 fn _writeAt(place: ref Value, path: Array<string | i64>, step: i64, value: move Value) {
     if (step == len(path)) {
         place = value
@@ -1274,9 +1282,8 @@ fn _writeAt(place: ref Value, path: Array<string | i64>, step: i64, value: move 
     const part = path[step]
     if (part is string) {
         var keys = place.keys()
-        var values = _valuesOf(place)
+        var values = _valuesOf(exchange(ref place, _nothing()))
         const at = _keyIndex(keys, values, part)
-        place = _nothing()
         if (at < 0) {
             keys.push(part)
             values.push(move value)
@@ -1285,8 +1292,7 @@ fn _writeAt(place: ref Value, path: Array<string | i64>, step: i64, value: move 
         }
         place = Value.Table { keys: keys, values: values }
     } else {
-        var items = _itemsOf(place)
-        place = _nothing()
+        var items = _itemsOf(exchange(ref place, _nothing()))
         _writeAt(ref items[part], path, step + 1, move value)
         place = Value.Array { items: items }
     }
@@ -1302,9 +1308,8 @@ fn _removeAt(place: ref Value, path: Array<string | i64>, step: i64) {
     const last = step == len(path) - 1
     if (part is string) {
         var keys = place.keys()
-        var values = _valuesOf(place)
+        var values = _valuesOf(exchange(ref place, _nothing()))
         const at = _keyIndex(keys, values, part)
-        place = _nothing()
         if (last) {
             _without(ref keys, at)
             _without(ref values, at)
@@ -1313,8 +1318,7 @@ fn _removeAt(place: ref Value, path: Array<string | i64>, step: i64) {
         }
         place = Value.Table { keys: keys, values: values }
     } else {
-        var items = _itemsOf(place)
-        place = _nothing()
+        var items = _itemsOf(exchange(ref place, _nothing()))
         if (last) { _without(ref items, part) } else { _removeAt(ref items[part], path, step + 1) }
         place = Value.Array { items: items }
     }
@@ -1353,14 +1357,18 @@ nosuspend fn _readDateTime(from: Value) -> DateTime? {
 // TOML has no bytes of its own. They are an array of integers from 0 to 255.
 @by_type(_readAs, Array<u8>)
 nosuspend fn _readBytes(from: Value) -> Array<u8>? {
-    if (!_isArray(from)) { return null }
-    var out: Array<u8> = []
-    for (item in _itemsOf(from)) {
-        const number = _readInt(item) ?? -1
-        if (number < 0 || number > 255) { return null }
-        out.push(number as u8)
+    match (from) {
+        Value.Array { items } => {
+            var out: Array<u8> = []
+            for (item in items) {
+                const number = _readInt(item) ?? -1
+                if (number < 0 || number > 255) { return null }
+                out.push(number as u8)
+            }
+            return out
+        },
+        _ => { return null },
     }
-    return out
 }
 
 @by_type(_readAs, Array<Value>)

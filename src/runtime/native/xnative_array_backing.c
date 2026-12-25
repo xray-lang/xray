@@ -694,6 +694,15 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});
 }
 
+XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_copy_create(const XrtArrayBacking *source, XrtManagedHeader **empty) {
+    const XrtRuntimeTypeSpec *layout =
+        xrt_managed_producer_spec(&source->managed, array_element_retain, array_element_drop);
+    XRT_PROVEN(layout && empty && !*empty, "a repeated Array has inline rows");
+    /* No row has this index, so the copy keeps them all. */
+    const InlineArrayEdit copy = {.layout=layout, .source=(XrtArrayBacking *)source, .index=-1, .setting=true};
+    return inline_array_edit_create((XrtManagedOps *)source->managed.ops, &copy, empty);
+}
+
 /* The Array of a place after others stop sharing it. A shared one gives way to
  * a copy that OPS make. The layout is NULL without inline rows. */
 static XrtManagedStatus array_place_own(XrtPlaceUpdate *place, XrtManagedOps *ops, XrtBackingArrayKind kind,

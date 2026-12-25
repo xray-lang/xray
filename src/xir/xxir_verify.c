@@ -476,7 +476,7 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
     } else if (op->op == XR_XIR_RANGE_BORROW) {
         if (op->immediate!=0 && op->immediate!=1) return XR_XIR_BAD_STRUCTURE;
     } else if (op->op == XR_XIR_STRING_APPEND || op->op==XR_XIR_STRING_REPLACE || op->op == XR_XIR_CLEANUP_ENTER ||
-               op->op == XR_XIR_RELEASE || op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY) {
+               op->op == XR_XIR_RELEASE || op->op == XR_XIR_TASK_YIELD || op->op == XR_XIR_TASK_QUERY || op->op == XR_XIR_COPY) {
         if (op->immediate != 0 && op->immediate != 1) return XR_XIR_BAD_STRUCTURE;
     } else if (xr_xir_op_can_overflow(op->op)) {
         const int64_t kind = op->immediate & ~(int64_t)XR_XIR_WRITTEN_EVALUATED;

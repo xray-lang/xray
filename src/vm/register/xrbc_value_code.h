@@ -57,6 +57,8 @@ typedef struct XrRbcValueAccess {
      * UINT32_MAX when there is no common typed edge, never ambiguous edge zero.
      * A sealed Array capacity ENTRY or LATCH uses a one-based window.
      * CLASS_WRITE has window one when it takes over the one owner of other.
+     * COPY has index one when the containers in the result get storage of
+     * their own.
      * CLASS_FIELD, CLASS_TAKE and CLASS_WRITE also name a field of the record
      * lent through source. A BINDING_NEW or BINDING_WRITE of a lent inline
      * value has window one when it takes over what the value owns. */
@@ -524,7 +526,7 @@ static inline XrRbcOp rbc_value_access_opcode(const XrtValueImage *image, const 
         code->homes->values[access.result].literal_borrow) return XR_RBC_STRING_LITERAL_BORROW;
     if (access.operation == XR_RBC_VALUE_DROP && !access.result && !access.other &&
         rbc_value_header_owner(image, code, access.source)) return XR_RBC_OWNER_DROP;
-    if (access.operation == XR_RBC_VALUE_COPY && !access.other && access.result != access.source &&
+    if (access.operation == XR_RBC_VALUE_COPY && !access.other && !access.index && access.result != access.source &&
         rbc_value_header_owner(image, code, access.result) && rbc_value_header_owner(image, code, access.source) &&
         code->homes->values[access.result].type == code->homes->values[access.source].type)
         return XR_RBC_OWNER_COPY;

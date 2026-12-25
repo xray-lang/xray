@@ -89,9 +89,13 @@ export fn attributes(node: XmlNode) -> Array<XmlAttribute> {
 // The value of the attribute with the name `key` as the document writes it:
 // "id" is never the attribute a:id, which has the key "a:id".
 export fn attr(node: XmlNode, key: string) -> string? {
-    var attrs = attributes(node)
-    for (a in attrs) {
-        if (_qualifiedName(a.name) == key) { return a.value }
+    match (node) {
+        XmlNode.Element { name, attributes: attrs, children: kids } => {
+            for (a in attrs) {
+                if (_qualifiedName(a.name) == key) { return a.value }
+            }
+        },
+        _ => {},
     }
     return null
 }
@@ -99,13 +103,17 @@ export fn attr(node: XmlNode, key: string) -> string? {
 // Namespace URI bound to `prefix` via an `xmlns`/`xmlns:x` attribute on this
 // Element, or null when undeclared here.
 export fn namespace(node: XmlNode, prefix: string) -> string? {
-    var attrs = attributes(node)
-    for (a in attrs) {
-        if (len(prefix) == 0) {
-            if (a.name.prefix == "" && a.name.local == "xmlns") { return a.value }
-        } else {
-            if (a.name.prefix == "xmlns" && a.name.local == prefix) { return a.value }
-        }
+    match (node) {
+        XmlNode.Element { name, attributes: attrs, children: kids } => {
+            for (a in attrs) {
+                if (len(prefix) == 0) {
+                    if (a.name.prefix == "" && a.name.local == "xmlns") { return a.value }
+                } else {
+                    if (a.name.prefix == "xmlns" && a.name.local == prefix) { return a.value }
+                }
+            }
+        },
+        _ => {},
     }
     return null
 }
@@ -1026,27 +1034,6 @@ class XmlParser {
 
 // ===== Serializer =====
 
-class _XmlWriteFrame {
-    const tag: string
-    const children: Array<XmlNode>
-    const level: i64
-    const depth: i64
-    // How the node itself and its content are indented; 0 adds no whitespace.
-    const spaces: i64
-    const childSpaces: i64
-    next: i64
-
-    init(tag: string, children: move Array<XmlNode>, level: i64, depth: i64, spaces: i64) {
-        this.tag = tag
-        this.children = children
-        this.level = level
-        this.depth = depth
-        this.spaces = spaces
-        this.childSpaces = spaces > 0 && !_holdsText(children) ? spaces : 0
-        this.next = 0
-    }
-}
-
 class _XmlWriter {
     bytes: Array<u8>
 
@@ -1102,18 +1089,20 @@ fn _repeatedName(attrs: Array<XmlAttribute>) -> string? {
 
 fn _writeElement(writer: _XmlWriter,
                  name: XmlName, attrs: Array<XmlAttribute>, kids: Array<XmlNode>,
-                 spaces: i64, level: i64, depth: i64) throws(XmlError) -> _XmlWriteFrame? {
+                 spaces: i64, level: i64, depth: i64) throws(XmlError) {
     const tag = _qualifiedName(name)
     if (!_isName(tag)) { throw _refuse("'${tag}' is no element name") }
     if (spaces > 0) { _appendXml(writer, _indentText(level, spaces)) }
     const head = "<" + tag + (len(attrs) > 0 ? _attributesText(tag, attrs) : "")
+    const after = depth > 0 && spaces > 0 ? "\n" : ""
     if (len(kids) == 0) {
-        _appendXml(writer, head + (depth > 0 && spaces > 0 ? "/>\n" : "/>"))
-        return null
+        _appendXml(writer, head + "/>" + after)
+        return
     }
-    const frame = _XmlWriteFrame(tag, copy kids, level, depth, spaces)
-    _appendXml(writer, head + (frame.childSpaces > 0 ? ">\n" : ">"))
-    return frame
+    const inner = _childSpaces(kids, spaces)
+    _appendXml(writer, head + (inner > 0 ? ">\n" : ">"))
+    for (kid in kids) { _writeNode(writer, kid, inner, level + 1, depth + 1) }
+    _appendXml(writer, _indentText(level, inner) + "</" + tag + ">" + after)
 }
 
 fn _commentText(value: string) throws(XmlError) -> string {
@@ -1139,16 +1128,24 @@ fn _instructionText(instructionTarget: string, data: string) throws(XmlError) ->
     return "<?" + instructionTarget + (len(data) > 0 ? " " + data : "") + "?>"
 }
 
-fn _writeNode(writer: _XmlWriter, node: XmlNode, spaces: i64, level: i64,
-              depth: i64) throws(XmlError) -> _XmlWriteFrame? {
+// How the content of a node is indented; 0 adds no whitespace.
+fn _childSpaces(kids: Array<XmlNode>, spaces: i64) -> i64 {
+    return spaces > 0 && !_holdsText(kids) ? spaces : 0
+}
+
+// XML_MAX_DEPTH limits how deep the calls nest.
+fn _writeNode(writer: _XmlWriter, node: XmlNode, spaces: i64, level: i64, depth: i64) throws(XmlError) {
     if (depth > XML_MAX_DEPTH) { throw _refuse("maximum nesting depth exceeded") }
     var piece = ""
     match (node) {
         XmlNode.Document { children: kids } => {
-            return _XmlWriteFrame("", copy kids, level, depth, spaces)
+            const inner = _childSpaces(kids, spaces)
+            for (kid in kids) { _writeNode(writer, kid, inner, level, depth + 1) }
+            return
         },
         XmlNode.Element { name, attributes: attrs, children: kids } => {
-            return _writeElement(writer, name, attrs, kids, spaces, level, depth)
+            _writeElement(writer, name, attrs, kids, spaces, level, depth)
+            return
         },
         XmlNode.Text { content: value } => { piece = _escape(value, "a text", false) },
         XmlNode.Comment { content: value } => { piece = _commentText(value) },
@@ -1158,30 +1155,6 @@ fn _writeNode(writer: _XmlWriter, node: XmlNode, spaces: i64, level: i64,
         },
     }
     _appendXml(writer, _indentText(level, spaces) + piece + (depth > 0 && spaces > 0 ? "\n" : ""))
-    return null
-}
-
-fn _serializeNode(writer: _XmlWriter, node: XmlNode, spaces: i64) throws(XmlError) {
-    var frames: Array<_XmlWriteFrame> = []
-    const root = _writeNode(writer, node, spaces, 0, 0)
-    if (root != null) { frames.push(root!) }
-    while (len(frames) > 0) {
-        const frame = frames[len(frames) - 1]
-        if (frame.next == len(frame.children)) {
-            frames.pop()
-            if (len(frame.tag) > 0) {
-                var close = _indentText(frame.level, frame.childSpaces) + "</" + frame.tag + ">"
-                if (frame.depth > 0 && frame.spaces > 0) { close += "\n" }
-                _appendXml(writer, close)
-            }
-        } else {
-            const child = frame.children[frame.next]
-            frame.next = frame.next + 1
-            const childLevel = frame.level + (len(frame.tag) > 0 ? 1 : 0)
-            const next = _writeNode(writer, child, frame.childSpaces, childLevel, frame.depth + 1)
-            if (next != null) { frames.push(next!) }
-        }
-    }
 }
 
 // A VersionNum: '1.' and digits.
@@ -1269,7 +1242,7 @@ export fn stringify(node: XmlNode, indent: i64 = 0,
         if (!_isEncodingName(name)) { throw _refuse("'${name}' is no encoding name") }
         _appendXml(writer, "<?xml version=\"1.0\" encoding=\"" + name + (indent > 0 ? "\"?>\n" : "\"?>"))
     }
-    _serializeNode(writer, node, indent)
+    _writeNode(writer, node, indent, 0, 0)
     return writer.finish()
 }
 
@@ -1281,6 +1254,9 @@ export fn writeFile(path: Path, node: XmlNode, indent: i64 = 0,
 
 // ===== Builders =====
 
+// The node holds a copy of what it is given. A tree of many levels is built
+// without copying from XmlNode.Element and XmlNode.Document, which take their
+// content with `move`.
 export fn document(children: Array<XmlNode>? = null) -> XmlNode {
     return XmlNode.Document { children: children == null ? _emptyNodes() : copy children! }
 }

@@ -81,6 +81,10 @@ static bool part_of(const XrLirModule *m, const XrLirFunctionData *f, const XrLi
     }
     return xr_lir_internal_part(m, f, part) == v->type;
 }
+/* A second reference to a value that never changes while the first one lives. */
+static bool part_shares(const XrLirModule *m, const XrLirInstructionView *v) {
+    return v->op == XR_LIR_VALUE_RETAIN && !xr_lir_internal_separates(v) && xr_lir_internal_part_inline(m, v->type);
+}
 /* Whether anything in F could be read where it lies. Most functions have
  * nothing of the kind, and then neither the scan nor a new module is made. */
 static bool part_wanted(const XrLirModule *m, const XrLirFunctionData *f) {
@@ -88,13 +92,13 @@ static bool part_wanted(const XrLirModule *m, const XrLirFunctionData *f) {
     for (uint32_t b = 0; b < f->block_count; ++b)
         for (uint32_t i = 0; i < f->blocks[b].instruction_count; ++i) {
             const XrLirInstructionView *v = &f->blocks[b].instructions[i].view;
-            if ((v->op == XR_LIR_VALUE_RETAIN && xr_lir_internal_part_inline(m, v->type)) || part_of(m, f, v, &part)) return true;
+            if (part_shares(m, v) || part_of(m, f, v, &part)) return true;
         }
     return false;
 }
 static uint8_t part_role(const Parts *c, uint32_t block, uint32_t i, const XrLirInstructionView *v) {
     XrLirInstructionView part;
-    const bool share = v->op == XR_LIR_VALUE_RETAIN && xr_lir_internal_part_inline(c->input, v->type);
+    const bool share = part_shares(c->input, v);
     if (!share && !part_of(c->input, c->f, v, &part)) return PART_KEEP;
     const PartValue *read = &c->values[v->result], *whole = &c->values[v->operands[0]];
     const uint32_t end = read->last > i + 1 ? read->last : i + 1;

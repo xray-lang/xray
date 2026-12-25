@@ -69,10 +69,15 @@ static bool lower_direct_call(const Lower *c, uint32_t function, uint32_t instru
         !lower_core_assertion(c, (uint32_t)op->immediate);
 }
 
+/* Whether OP gives the containers in its value storage of their own. */
+static bool lower_separates(const Lower *c, const XrXirInstruction *op) {
+    return op->op == XR_XIR_COPY && op->immediate == XR_XIR_COPY_SEPARATE &&
+        xr_lir_internal_storage_type(c->module, lower_type(c, op->type));
+}
 /* The copy at I stands right in front of the new binding that keeps it. */
-static bool lower_copies_into_binding(const XrXirFunction *f, uint32_t i) {
+static bool lower_copies_into_binding(const Lower *c, const XrXirFunction *f, uint32_t i) {
     const XrXirInstruction *op = &f->instructions[i];
-    return op->op == XR_XIR_COPY && i + 1 < f->instruction_count && xr_xir_op_starts_binding(op[1].op) &&
+    return op->op == XR_XIR_COPY && !lower_separates(c, op) && i + 1 < f->instruction_count && xr_xir_op_starts_binding(op[1].op) &&
         op[1].args[op[1].op == XR_XIR_PLACE_INIT] == f->parameter_count + i && op->type == xr_xir_operand_type(f, op->args[0]);
 }
 /* Owner elision joins such a copy with its binding when the owner has no
@@ -80,7 +85,7 @@ static bool lower_copies_into_binding(const XrXirFunction *f, uint32_t i) {
  * reference of its own. */
 static bool lower_stores_copy(const Lower *c, const XrXirFunction *f, uint32_t i) {
     XrXirType type = f->instructions[i].type;
-    return lower_copies_into_binding(f, i) && !xr_lir_identity_free_owner(lower_type(c, type), lower_array_element(c, type));
+    return lower_copies_into_binding(c, f, i) && !xr_lir_identity_free_owner(lower_type(c, type), lower_array_element(c, type));
 }
 
 /* A formal is consumed when some use takes an owner from it: a binding
@@ -90,7 +95,7 @@ static bool lower_consumed_use(const Lower *c, uint32_t function, uint32_t instr
     const XrXirFunction *body = &c->source->functions[function];
     const XrXirInstruction *op = &body->instructions[instruction];
     switch (op->op) {
-    case XR_XIR_COPY: return lower_copies_into_binding(body, instruction);
+    case XR_XIR_COPY: return lower_copies_into_binding(c, body, instruction);
     case XR_XIR_PLACE_WRITE:
         return a == 1 && lower_binding_contents(c, &c->source->functions[function], op->args[0]) != XR_XIR_NEVER;
     case XR_XIR_RETURN: case XR_XIR_PHI: return true;

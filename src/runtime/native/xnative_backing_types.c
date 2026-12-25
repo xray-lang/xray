@@ -43,6 +43,12 @@ XR_FUNCDEF bool xrt_backing_array_matches(const XrtManagedHeader *owner, XrtBack
     return (unsigned)family < XRT_BACKING_ARRAY_COUNT &&
         backing_producer(owner) == &array_plan_families[family];
 }
+XR_FUNCDEF XrtBackingArrayKind xrt_backing_array_family(const XrtManagedHeader *owner) {
+    const void *producer = backing_producer(owner);
+    unsigned family = 0;
+    while (family < XRT_BACKING_ARRAY_COUNT && producer != &array_plan_families[family]) ++family;
+    return (XrtBackingArrayKind)family;
+}
 
 static const size_t map_key_offset = offsetof(XrtMapBackingRow,key);
 static const XrtRuntimeTypeSpec map_i64_spec = {

@@ -3045,6 +3045,19 @@ static void c_parallel_batch(LirC *c, const XrLirInstructionView *v) {
     c_format(c, ", xrl_batch_lane_%" PRIu32 ", UINT32_C(%" PRIu32 "));\n", c_value_type(c, callback), source);
 }
 
+/* V has just taken a reference to every container in its result. The result now
+ * gives up those that something else holds too. */
+static void c_separate(LirC *c, const XrLirInstructionView *v, uint32_t source) {
+    const XrLirValueHome *home = &c->homes->values[v->result];
+    if (v->op != XR_LIR_VALUE_RETAIN || xr_lir_hash_type(c->request->module, v->type)) {
+        c_text(c, "    xrt_native_owner_separate("); c_frame_owner(c, home->first_owner);
+    } else {
+        XR_CHECK(home->type, "a value with containers has a home that names its type");
+        c_format(c, "    xrt_native_value_separate(&xrl_value_image, UINT32_C(%" PRIu32 "), "
+            "(unsigned char *)xrl_payload + %zu", home->type, home->offset);
+    }
+    c_format(c, ", UINT32_C(%" PRIu32 "));\n", source);
+}
 static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     c->leave_edge = xr_lir_internal_suspends(v) ? c_failure_status(c) : 0;
     if (!c_request_poll(c))
@@ -3221,6 +3234,7 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_record_point(v)) {
         uint32_t source = c_located(&v->source) ? ++c->location_cursor : 0;
         c_record_instruction(c, v, source);
+        if (xr_lir_internal_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_sum_point(v)) {
@@ -3240,11 +3254,13 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
     if (c_array_point(c, v) || v->op == XR_LIR_ARRAY_DROP || v->op == XR_LIR_ARRAY_CELL_DROP) {
         uint32_t source = c_array_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
         c_array_instruction(c, v, source);
+        if (xr_lir_internal_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_map_point(c, v) || v->op == XR_LIR_MAP_DROP || v->op == XR_LIR_MAP_CELL_DROP) {
         uint32_t source = c_map_point(c, v) && c_located(&v->source) ? ++c->location_cursor : 0;
         c_map_instruction(c, v, source);
+        if (xr_lir_internal_separates(v)) c_separate(c, v, source);
         return;
     }
     if (c_value_ref_point(c, v)) {

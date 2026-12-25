@@ -486,6 +486,18 @@ XR_FUNCDEF XrtManagedStatus xrt_map_backing_update_create(
     if (status == XRT_MANAGED_OK) *removed = did_remove;
     return status;
 }
+XR_FUNCDEF XrtManagedStatus xrt_map_backing_copy_create(
+    const XrtBackingTypes *types, const XrtMapBacking *source, XrtManagedHeader **empty) {
+    XrtMapBacking *map = NULL;
+    MapDestination destination = {.empty=empty};
+    XrtManagedStatus status = map_prepare(&destination, types, source->capacity, &map);
+    if (status != XRT_MANAGED_OK) return status;
+    for (size_t ordinal = 0; ordinal < source->length && status == XRT_MANAGED_OK; ++ordinal) {
+        const XrtMapBackingRow *row = &source->rows[map_order_entry(source, ordinal)];
+        status = map_append(map, row->key, row->value, row->hash);
+    }
+    return map_finish(&destination, status);
+}
 XR_FUNCDEF XrtManagedStatus xrt_map_update_place(XrtPlace binding,
     const XrtBackingTypes *types, const XrtMapUpdate *update, bool *removed) {
     XRT_PROVEN(update && removed, "a place update names its edit and output");

@@ -70,6 +70,8 @@ typedef struct XrtHashResolver {
  * current execution, and the answer is NULL. */
 XR_FUNC XrtManagedHeader *xrt_hash_literal_publish(const XrtMapLiteral *, const XrtHashLiteralInput *,
     const XrtHashResolver *, uint32_t source);
+/* The same entries and room in another table of the source's own type. */
+XR_FUNC XrtManagedStatus xrt_hash_copy_create(const XrtManagedHeader *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_hash_update_place(XrtPlace, const XrtHashUpdate *, const XrtHashResolver *,
     bool *removed);
 #endif // XNATIVE_HASH_TABLE_H

@@ -1,0 +1,88 @@
+// anchor: canonical-copy-happens-at-once
+// `copy` gives every container in the value storage of its own there and then.
+// The first write to the copy finds that storage and makes nothing new.
+import runtime
+struct Row { xs: Array<i64>; name: string }
+enum Slot { Full { rows: Array<Row> }, Empty }
+fn count(slot: Slot) -> i64 { return match (slot) { Slot.Full { rows } => len(rows), Slot.Empty => 0, } }
+class Box { items: Array<i64> = [1, 2] }
+
+fn report(what: string, copied: i64, written: i64) { print(what, copied, written) }
+
+fn flat() {
+    const a = [1, 2, 3, 4]
+    const before = runtime.liveObjects()
+    var b = copy a
+    const made = runtime.liveObjects()
+    b[0] = 9
+    const after = runtime.liveObjects()
+    report("array", made - before, after - made)
+    print(a, b)
+}
+fn nested() {
+    const a = [[1], [2], [3]]
+    const before = runtime.liveObjects()
+    var b = copy a
+    const made = runtime.liveObjects()
+    b[0][0] = 9
+    b[2][0] = 9
+    const after = runtime.liveObjects()
+    report("nested", made - before, after - made)
+    print(a, b)
+}
+fn table() {
+    const a: Map<string, Array<i64>> = {"x": [1], "y": [2]}
+    const before = runtime.liveObjects()
+    var b = copy a
+    const made = runtime.liveObjects()
+    b["x"].push(9)
+    const after = runtime.liveObjects()
+    report("map", made - before, after - made)
+    print(len(a["x"]), len(b["x"]))
+}
+fn structs() {
+    const a = Slot.Full{rows: [Row{xs: [1], name: "r"}, Row{xs: [2], name: "s"}]}
+    const before = runtime.liveObjects()
+    const b = copy a
+    const made = runtime.liveObjects()
+    report("enum", made - before, 0)
+    print(count(a), count(b))
+}
+fn objects() {
+    const a = [Box(), Box()]
+    const before = runtime.liveObjects()
+    const b = copy a
+    const made = runtime.liveObjects()
+    b[0].items.push(3)
+    report("objects", made - before, 0)
+    print(len(a[0].items), len(b[0].items))
+}
+// More rows than one pass keeps at hand, each with rows of its own.
+fn deep() {
+    var a: Array<Array<Array<i64>>> = []
+    for (i in 0..40) { a.push([[i], [i, i]]) }
+    const before = runtime.liveObjects()
+    var b = copy a
+    const made = runtime.liveObjects()
+    for (i in 0..40) { b[i][1].push(1) }
+    const after = runtime.liveObjects()
+    report("deep", made - before, after - made)
+    print(len(a[39][1]), len(b[39][1]))
+}
+fn shared() {
+    const a = [[1], [2]]
+    const before = runtime.liveObjects()
+    var b = a
+    const made = runtime.liveObjects()
+    b[0][0] = 9
+    const after = runtime.liveObjects()
+    report("plain", made - before, after - made)
+    print(a, b)
+}
+flat()
+nested()
+table()
+structs()
+objects()
+deep()
+shared()

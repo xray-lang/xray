@@ -62,7 +62,8 @@ fn _mappingOf(keys: move Array<string>, values: move Array<YamlValue>) -> YamlVa
         if (emitted.containsKey(key)) { continue }
         emitted.set(key, i)
         distinctKeys.push(key)
-        distinctValues.push(copy values[latest.get(key)!])
+        const newest = values[latest.get(key)!]
+        distinctValues.push(move newest)
     }
     return YamlValue.Mapping { keys: distinctKeys, values: distinctValues }
 }
@@ -582,10 +583,10 @@ final class YamlParser {
     }
 
     // The newest value of a name wins, within one document.
-    bind(name: string, value: YamlValue, size: i64, height: i64) {
+    bind(name: string, value: move YamlValue, size: i64, height: i64) {
         if (this.find(name) < 0) { this.anchorCount = this.anchorCount + 1 }
         this.anchorNames.push(name)
-        this.anchorValues.push(copy value)
+        this.anchorValues.push(move value)
         this.anchorSizes.push(size)
         this.anchorHeights.push(height)
         this.anchorNext.push(-1)
@@ -1072,7 +1073,10 @@ fn _parseFlowNode(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> Yam
         }
         break
     }
-    if (len(anchor) > 0) { p.bind(anchor, value, p.nodes - before, p.deepest - depth) }
+    if (len(anchor) > 0) {
+        const kept = value
+        p.bind(anchor, move kept, p.nodes - before, p.deepest - depth)
+    }
     p.deepest = _larger(outer, p.deepest)
     return tagged ? YamlValue.Null : value
 }
@@ -1413,7 +1417,10 @@ fn _parseNode(src: Array<u8>, p: YamlParser, parent: i64, place: i64, depth: i64
         // No collection starts on the line of its own anchor or tag.
         at = AFTER_MARKER
     }
-    if (len(anchor) > 0) { p.bind(anchor, value, p.nodes - before, p.deepest - depth) }
+    if (len(anchor) > 0) {
+        const kept = value
+        p.bind(anchor, move kept, p.nodes - before, p.deepest - depth)
+    }
     p.deepest = _larger(outer, p.deepest)
     return tagged ? YamlValue.Null : value
 }

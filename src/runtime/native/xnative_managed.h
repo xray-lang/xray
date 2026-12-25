@@ -243,6 +243,9 @@ static inline void xrt_metadata_pool_push(XrtBillingOwner *owner, XrtMetadataPoo
 }
 XR_FUNC void xrt_metadata_pool_dispose(XrtBillingOwner *, XrtMetadataPool *);
 
+/* Visits each owner that the object holds, in the place that holds it. */
+XR_FUNC XrtManagedStatus xrt_managed_owners_traverse(XrtManagedHeader *, XrtManagedOwnerVisitor, void *context);
+
 /* Parking keeps a sole owner's memory for reuse by the same ops after its
  * payload was released. Its bytes and block leave the billing owner exactly
  * as a release would; unparking charges them again under the same limits

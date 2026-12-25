@@ -1086,7 +1086,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_CALL && a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN &&
         a.operation!=XR_RBC_VALUE_EDGE && a.operation!=XR_RBC_VALUE_ARRAY && a.operation!=XR_RBC_VALUE_MAP &&
         a.operation!=XR_RBC_VALUE_DISPLAY && a.operation!=XR_RBC_VALUE_RECORD_FIELD && a.operation!=XR_RBC_VALUE_CLASS_FIELD &&
-        a.operation!=XR_RBC_VALUE_CLASS_IS && a.operation!=XR_RBC_VALUE_ARRAY_EQUAL &&
+        a.operation!=XR_RBC_VALUE_CLASS_IS && a.operation!=XR_RBC_VALUE_ARRAY_EQUAL && a.operation!=XR_RBC_VALUE_COPY &&
         a.operation!=XR_RBC_VALUE_SUM_NEW && a.operation!=XR_RBC_VALUE_SUM_GET && a.operation!=XR_RBC_VALUE_SUM_TAKE &&
         a.operation!=XR_RBC_VALUE_SUM_WIDEN && a.operation!=XR_RBC_VALUE_RETURN &&
         !(a.operation>=XR_RBC_VALUE_BINDING_NEW && a.operation<=XR_RBC_VALUE_BINDING_DROP) &&
@@ -1322,6 +1322,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         const XrLirValueHome *from=rbc_value_home(code,a.source);
         if (a.other || !rbc_value_owner(module,code,a.result,true)) return false;
         const XrLirValueHome *to=rbc_value_home(code,a.result);
+        if (a.index>(a.operation==XR_RBC_VALUE_COPY?1u:0u)) return false;
         /* A copy of a function can take a weaker signature. */
         bool callable=a.operation==XR_RBC_VALUE_COPY && rbc_value_function(module,code,a.result,true);
         if (callable ? to->owner_count!=1 || !rbc_value_function(module,code,a.source,false) ||

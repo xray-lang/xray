@@ -27,4 +27,9 @@ XR_FUNC void xir_function_settle_loans(XrXirFunction *function);
 /* The operation that OP becomes in the lowered form. A copy retains a value
  * that has an owner. Taking is only reading. */
 XR_FUNC XrXirOp xir_lowered_op(const XrXirTypes *types, const XrXirInstruction *op);
+/* The immediate of the operation above. An evaluated program cannot tell a
+ * copy with storage of its own from one that shares until a write. */
+static inline int64_t xir_lowered_immediate(const XrXirInstruction *op) {
+    return op->op == XR_XIR_COPY ? XR_XIR_COPY_SHARED : op->immediate;
+}
 #endif

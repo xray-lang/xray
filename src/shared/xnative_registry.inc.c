@@ -810,6 +810,8 @@ static const XrNativeEntry native_entries[] = {
         .flags=XR_NATIVE_ENTRY_BUILTIN, .result=XR_NATIVE_VALUE_JSON, .parameter_count=1, .parameters={XR_NATIVE_VALUE_JSON_ARRAY}},
     {.symbol="json_of_object", .module="stdlib-module-v1:module=4:json:path=13:json/value.xr", .name="jsonOfObject",
         .flags=XR_NATIVE_ENTRY_BUILTIN, .result=XR_NATIVE_VALUE_JSON, .parameter_count=1, .parameters={XR_NATIVE_VALUE_JSON_OBJECT}},
+    {.symbol="json_again", .module="stdlib-module-v1:module=4:json:path=13:json/value.xr", .name="jsonAgain",
+        .flags=XR_NATIVE_ENTRY_BUILTIN, .result=XR_NATIVE_VALUE_JSON, .parameter_count=1, .parameters={XR_NATIVE_VALUE_JSON}},
     {.symbol="json_kind", .module="stdlib-module-v1:module=4:json:path=13:json/value.xr", .name="jsonKind",
         .flags=XR_NATIVE_ENTRY_BUILTIN, .result=XR_NATIVE_VALUE_I64, .parameter_count=1, .parameters={XR_NATIVE_VALUE_JSON}},
     {.symbol="json_bool", .module="stdlib-module-v1:module=4:json:path=13:json/value.xr", .name="jsonBool",

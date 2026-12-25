@@ -317,6 +317,7 @@ static bool lower_map_borrow(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_view_store(LowerFunction *, uint32_t, XrLirValue);
 static bool lower_value(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_literal(const LowerFunction *, uint32_t);
+static bool lower_separates(const Lower *, const XrXirInstruction *);
 static bool lower_owner_drop(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_error_report(Lower *, XrLirType, uint64_t *literal);
 static bool lower_owned_cell(const Lower *, uint32_t function, uint32_t value);
@@ -4455,7 +4456,7 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
     if (op->op == XR_XIR_COPY &&
         !lower_managed_type(f->owner, lower_type(c, op->type)))
         return lower_value(f, op->args[0], &f->values[result]);
-    if (op->op == XR_XIR_COPY && op->type == xr_xir_operand_type(f->source, op->args[0])) {
+    if (op->op == XR_XIR_COPY && !lower_separates(c, op) && op->type == xr_xir_operand_type(f->source, op->args[0])) {
         XrLirValue owner = {0};
         if (!lower_value(f, op->args[0], &owner)) return false;
         if (lower_same_value(f, b, i, op->args[0], owner, result)) return true;
@@ -4567,7 +4568,8 @@ static bool lower_emit_scalar(LowerFunction *f, uint32_t b, uint32_t i) {
             physical_input == XR_XIR_I64 ? XR_LIR_STRING_I64 :
             physical_input == XR_XIR_F64 ? XR_LIR_STRING_F64 :
             physical_input == XR_XIR_RUNE ? XR_LIR_STRING_RUNE : XR_LIR_STRING_RETAIN,
-            .type=lower_type(c, op->type), .operands=args, .operand_count=count, .source=lower_source(c)};
+            .type=lower_type(c, op->type), .bits=lower_separates(c, op) ? XR_LIR_RETAIN_SEPARATE : 0,
+            .operands=args, .operand_count=count, .source=lower_source(c)};
         return lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &owned, &f->values[result]));
     }
     const bool evaluated = xr_xir_op_can_overflow(op->op) && (op->immediate & XR_XIR_WRITTEN_EVALUATED);

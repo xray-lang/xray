@@ -393,6 +393,9 @@ XR_FUNC XrtManagedStatus xrt_sched_promise(XrtScheduler *, XrtTaskHandle *empty)
  * registration when its only consumer loses the wait to cancellation. */
 XR_FUNC void xrt_sched_on_wait_cancel(XrtScheduler *, XrtTaskHandle promise, XrtTaskFrameDrop revoke, void *borrowed);
 XR_FUNC void xrt_sched_close_wait(XrtScheduler *, XrtTaskHandle private_promise);
+XR_FUNC bool xrt_task_array_owner(const XrtManagedHeader *);
+/* The same task handles and room in another Array of this execution. */
+XR_FUNC XrtManagedStatus xrt_task_array_copy_create(const XrtManagedHeader *, XrtManagedHeader **empty);
 XR_FUNC XrtManagedStatus xrt_sched_resolve(XrtScheduler *, XrtTaskHandle, XrtTaskResult);
 /* The wait_for of a step parked on a private wakeup by xrt_sched_park. */
 #define XRT_TASK_PARKED ((XrtTaskHandle)(uintptr_t)1)
