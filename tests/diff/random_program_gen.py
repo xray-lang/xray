@@ -64,6 +64,26 @@ FLOAT_LITERALS = (
 WIDE_FLOAT_LITERALS = ("1.0e300", "1.0e-300", "5.0e-324", "9007199254740993.0", "1.7976931348623157e308", "1.0e100")
 WORDS = ("", "a", "b", "ab", "abc", "ba", "héllo", "中文", "x y", "Zed", "0", "-1", "aXbXc", "é")
 
+# Functions of a type parameter: the text, how each parameter takes its value,
+# and what the twin gives back. The type of a use replaces `T`.
+GENERIC = {
+    "passedOn": (["fn passedOn<T>(value: move T) -> T { return value }"], ("move",), "value"),
+    "chosen": (["fn chosen<T>(value: move T, other: move T, first: bool) -> T {",
+                "    if (first) { return value }", "    return other", "}"],
+               ("move", "move", "bool"), "value if first else other"),
+    "again": (["fn again<T: Copyable>(value: T) -> T {", "    const kept = copy value", "    return kept", "}"],
+              ("read",), "value"),
+    "lastOf": (["fn lastOf<T>(items: Array<T>, value: T) -> T {", "    var all = copy items", "    all.push(copy value)",
+                "    return copy all[len(all) - 1]", "}"], ("array", "read"), "value"),
+    "exchanged": (["struct Held<T> {", "    value: T",
+                   "    ref changed(next: move T) -> T { return exchange(ref this.value, move next) }", "}",
+                   "fn exchanged<T>(value: move T, other: move T, last: bool) -> T {",
+                   "    var held = Held<T>{value: move value}", "    const old = held.changed(move other)",
+                   "    if (last) { return held.changed(move old) }",
+                   "    return old", "}"],
+                  ("move", "move", "bool"), "other if last else value"),
+}
+
 
 # Invisible brackets around every generated expression, the same number on both
 # sides of the pair. They let the reducer swap one expression in both texts.
@@ -388,6 +408,7 @@ class Generator:
         self.handing = False  # the value being written goes to a `move` parameter
         self.types: dict[int, object] = {}
         self.bare: set[int] = set()
+        self.generics: dict[str, tuple[str, Statement]] = {}  # the twin's name and the text of each that is used
 
     # --- names, types and places --------------------------------------------
 
@@ -421,7 +442,8 @@ class Generator:
             if place.narrowed and index < max(self.barrier or 0, self.in_cleanup or 0):
                 continue
             if self.barrier is not None and index < self.barrier:
-                if place.function and (place.ty not in CAPTURED or place.writable and place.ty != "i64"):
+                lent = place.parameter and place.writable  # the closure would need the place of the caller
+                if place.function and (place.ty not in CAPTURED or lent or place.writable and place.ty != "i64"):
                     continue
             found.append(place)
             found += self.fields_of(place, place, ())
@@ -590,6 +612,7 @@ class Generator:
             return self.leaf(ty, typed)
         if ty in SCALARS:
             choices.append(self.default)
+        choices.append(self.generic)
         for _ in range(4):
             made = self.rng.choice(choices)(ty, depth - 1)
             if made:
@@ -951,6 +974,26 @@ class Generator:
         head_x = f"{receiver.x}.{function.x}" if receiver else function.x
         head_p = f"{receiver.p}.{function.p}" if receiver else function.p
         return Expr(f"{head_x}({', '.join(x)})", f"{head_p}({', '.join(p)})")
+
+    def generic(self, ty, depth: int) -> Expr:
+        """A value of `ty` through a function that knows it as a type parameter."""
+        name = self.rng.choice([n for n, (_, modes, _) in GENERIC.items() if "array" not in modes or ty in ELEMENTS])
+        text, modes, answer = GENERIC[name]
+        if name not in self.generics:
+            twin = self.unique("t")
+            names = re.search(rf"fn {name}<[^(]*\((.*?)\) ->", "\n".join(text)).group(1)
+            names = ", ".join(part.split(":")[0] for part in names.split(", "))
+            self.generics[name] = twin, Statement(text, [f"def {twin}({names}):", f"    return {answer}"])
+        values = []
+        for mode in modes:
+            if mode == "bool":
+                values.append(self.expr("bool", min(depth, 1), True))
+            elif mode == "move":
+                values.append(self.handed(ty, depth))
+            else:
+                values.append(only_read(self.expr(("array", ty) if mode == "array" else ty, depth, True)))
+        return Expr(f"{name}<{self.spell(ty)}>({', '.join(v.x for v in values)})",
+                    f"{self.generics[name][0]}({', '.join(v.p for v in values)})")
 
     def item(self, ty, depth: int) -> Expr | None:
         """One array element, behind a length test unless the program is risky."""
@@ -1748,6 +1791,7 @@ class Generator:
         entry = [Statement(["main()"], ["main()"]), *self.dump(module)]
         printed = list(functions)
         self.rng.shuffle(printed)
+        heading += [statement for _, statement in self.generics.values()]
         return Program(heading, functions, values, entry, printed, self.types, self.bare)
 
 
