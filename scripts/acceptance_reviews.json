@@ -235,7 +235,7 @@
   "tests/diff/cases/semantics/coro/scope_error_before_cancellation.xr": {"input": "a0f31d6d0965a158efa689022b027adf63422a62d5069a8aaa48eba2282104cf"},
   "tests/diff/cases/semantics/coro/scope_error_before_cancelled_await.xr": {"input": "161a81a698620afabf6334cab5aafeb4505e8eeb982ad7dd6479b267f07fcf37"},
   "tests/diff/cases/semantics/coro/scope_error_fields.xr": {"input": "b65ea612ae8f4e0c1c91ba345f35b867ab350a50312ddbb3ac95f5084df40f4c"},
-  "tests/diff/cases/semantics/coro/scope_error_fields_exits.xr": {"input": "61e18832706b5a26a0828d59b88e571263df34f95dc3a524d413e81b3442ddfe"},
+  "tests/diff/cases/semantics/coro/scope_error_fields_exits.xr": {"input": "4abf2261cc32cb84a7a7cdf3f33cfe5c1020e6c192a6f30d3d5f1203e1784b9d"},
   "tests/diff/cases/semantics/coro/scope_error_leaves_cancellation_pending.xr": {"input": "479ab029108aa538123e8e337a8717d5c7c75f8fa19f749f80bbef11ccd0e9ea"},
   "tests/diff/cases/semantics/coro/scope_in_defer.xr": {"input": "bd0761f1edff7f532497dd650100c0f4c0041110d8507211139a97d9b9cced1f"},
   "tests/diff/cases/semantics/coro/scope_in_defer_abandoned.xr": {"input": "670bcb0a583684773722a10eb6b11e2b11eecea036bafe0e70a3da0c931903bf"},

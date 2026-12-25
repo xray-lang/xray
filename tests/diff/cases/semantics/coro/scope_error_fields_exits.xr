@@ -1,5 +1,5 @@
-// An error with fields arrives whole on every way out of a `scope`, and is
-// dropped when another way out was decided first.
+// An error with fields arrives whole on every way out of a `scope`, also when
+// the body has left before the member fails.
 import time
 
 enum Rejected { Row { index: i64, reason: string }, Closed }
@@ -9,6 +9,21 @@ fn reject(index: i64) throws(Rejected) { throw Rejected.Row { index: index, reas
 fn busy(delay: i64) throws(Busy) {
     if (delay > 0) { time.sleep(delay) }
     throw Busy.Now
+}
+fn slow(index: i64) throws(Rejected) {
+    time.sleep(5000)
+    reject(index)
+}
+// Fails only once the scope has asked it to stop: a cleanup may wait, and the
+// cancellation does not end that wait.
+fn late(index: i64, ready: Sender<i64>) throws(Rejected) {
+    {
+        defer {
+            _ = ready.send(index)
+            while (!Task.isCancelled()) { time.sleep(1) }
+        }
+    }
+    reject(index)
 }
 fn idle() -> i64 {
     time.sleep(5000)
@@ -37,14 +52,24 @@ fn observed() throws(Rejected) {
         print("body goes on")
     }
 }
-// The body leaves before the scope can pass on the error of a member.
+// The body leaves while the member waits, so the member ends without an error.
 fn leaves(index: i64) throws(Rejected) -> i64 {
     for (n in 0..3) {
         scope {
-            go reject(index)
+            go slow(index)
             if (n < 2) { continue }
             return n
         }
+    }
+    return -1
+}
+// The body leaves first, but the error of a member that runs goes before it.
+fn overtaken(index: i64) throws(Rejected) -> i64 {
+    const (ready, started) = Channel<i64>(1)
+    scope {
+        go late(index, ready)
+        started.recv()
+        return 1
     }
     return -1
 }
@@ -78,6 +103,7 @@ fn exits() {
     try { waiting() } catch (e) { show("waiting", e) }
     try { observed() } catch (e) { show("scope", e) }
     try { print("left", leaves(5)) } catch (e) { show("left", e) }
+    try { print("overtaken", overtaken(6)) } catch (e) { show("overtaken", e) }
     try { first() }
     catch (e: Rejected) { show("first", e) }
     catch (e: Busy) { print("first busy") }
