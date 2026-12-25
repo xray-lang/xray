@@ -247,7 +247,7 @@ static SourceTypeRefForm source_type_ref_form(const SourceContext *ctx, const So
         .parameter_escaping = row->flags & XR_HIR_SYNTAX_ESCAPING,
         .function_rest = row->flags & XR_HIR_SYNTAX_REST_LAST,
         .requires_nosuspend = row->flags & XR_HIR_SYNTAX_NO_SUSPEND, .lends = row->flags & XR_HIR_SYNTAX_LENDS,
-        .throws_clause = {.syntax = (XrThrowsSyntax)row->throws_syntax, .line = (int)row->throws_line,
+        .throws_clause = {.line = (int)row->throws_line,
             .column = (int)row->throws_column},
         .name_span = row->range,
         .fixed_length_expr = row->length ? (SourceNode *)&ctx->tree->view.nodes[row->length - 1] : NULL};
@@ -280,8 +280,8 @@ static SourceGenericParameter **source_written_parameters(const SourceContext *c
 }
 static SourceThrowsClause source_throws(const SourceContext *ctx, const SourceNode *node) {
     const XrHirSignature *signature = source_item_signature(ctx, node);
-    return (SourceThrowsClause){(XrThrowsSyntax)signature->throws_syntax,
-        source_written_type(ctx, signature->throws_type), (int)signature->throws_line, (int)signature->throws_column};
+    return (SourceThrowsClause){source_written_type(ctx, signature->throws_type),
+        (int)signature->throws_line, (int)signature->throws_column};
 }
 
 /* ---- Literals ---- */

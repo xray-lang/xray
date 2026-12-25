@@ -314,7 +314,7 @@ static XrHirTypeId handled_type(HirTyper *t, XrHirId handler) {
     if (node_at(t, head)->kind == XR_HIR_NODE_ALTERNATIVES)
         head = child_of(t, head, 0);
     if (node_at(t, head)->kind != XR_HIR_NODE_VARIANT_SHAPE)
-        return clause.data ? error_type(t, XR_THROWS_TYPED, clause.data) :
+        return clause.data ? error_type(t, clause.data) :
             node_at(t, head)->kind == XR_HIR_NODE_BIND || !head ? scalar(XR_XIR_ERROR) : 0;
     XrHirId named = child_of(t, head, 0);
     XrHirDefId variant = subject_of(t, node_at(t, named)->data);

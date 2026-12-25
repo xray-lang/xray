@@ -14,10 +14,9 @@
 
 struct XrTypeRef;
 
-/* Omission and erased throws have different meanings even without a type ref.
+/* Without a type the declaration or function type has no clause.
  * The type belongs to the same parse arena as the declaration or function type. */
 typedef struct XrThrowsClause {
-    XrThrowsSyntax syntax;
     struct XrTypeRef *type;
     int line;
     int column;

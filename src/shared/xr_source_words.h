@@ -22,12 +22,6 @@ typedef struct XrNameSpan {
     int column;
 } XrNameSpan;
 
-typedef enum XrThrowsSyntax {
-    XR_THROWS_OMITTED,
-    XR_THROWS_ERASED,
-    XR_THROWS_TYPED
-} XrThrowsSyntax;
-
 typedef enum XrSelectArmKind {
     XR_SELECT_RECV,
     XR_SELECT_SEND,

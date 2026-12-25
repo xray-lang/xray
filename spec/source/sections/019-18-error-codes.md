@@ -34,6 +34,7 @@ order: 019
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | 非法赋值目标或形式，或把赋值当作值使用 |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | 表达式语句没有任何效果，结果被丢弃（见 §1.2.1） |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | 需要 `try { ... }`、`try?` 或 `try!` |
+| `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` 后面没有写错误类型；允许任意错误时写 `throws(Error)`（见 §5.2.1.1） |
 
 ### 18.2 编译与静态分析
 
@@ -68,7 +69,7 @@ order: 019
 |--|--|--|
 | `E0331` | `XR_ERR_ANALYZE_UNDECLARED_ERROR` | 逃逸错误不包含于所在函数声明的错误类型 |
 | `E0332` | `XR_ERR_ANALYZE_ERROR_OVERRIDE` | 实现或覆写的错误类型不是被实现签名的子集 |
-| `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | freestanding 或 `@strict(alloc)` 中使用擦除错误类型，包括裸 `throws` 与 `throws(Error)` |
+| `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | freestanding 或 `@strict(alloc)` 中使用擦除错误类型 `throws(Error)` |
 | `E0334` | `XR_ERR_ANALYZE_CATCH_TYPE_NAME` | catch 头部单个大写开头标识符，提示使用 `catch (e: T)` |
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | 被导入模块包含独立的表达式语句或控制流语句；移到入口文件，模块只保留声明及状态初始化 |
 | `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | `try?`、`try!` 或 `try` 语句没有业务错误来源（直接 throw、可抛调用、await、scope） |
@@ -250,6 +251,7 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0207` | `XR_ERR_SYN_INVALID_ASSIGN` | invalid assignment target or form, or an assignment used as a value |
 | `E0208` | `XR_ERR_SYN_EFFECTLESS_STMT` | expression statement has no effect; its result is discarded (see §1.2.1) |
 | `E0209` | `XR_ERR_SYN_TRY_FORM` | Expected `try { ... }`, `try?` or `try!`. |
+| `E0210` | `XR_ERR_SYN_THROWS_TYPE` | `throws` names no error type; write `throws(Error)` to permit every error (see §5.2.1.1) |
 
 ### 18.2 Compilation and Static Analysis
 
@@ -284,7 +286,7 @@ These numbers follow the Task329 §2.9 decision. Header definitions and position
 |--|--|--|
 | `E0331` | `XR_ERR_ANALYZE_UNDECLARED_ERROR` | Escaping error is outside the enclosing declared error type |
 | `E0332` | `XR_ERR_ANALYZE_ERROR_OVERRIDE` | Implementation or override error type is not a subset of its required signature |
-| `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | Erased errors in freestanding or @strict(alloc), including bare throws and throws(Error) |
+| `E0333` | `XR_ERR_ANALYZE_ERASED_THROWS` | The erased error type `throws(Error)` in freestanding or `@strict(alloc)` |
 | `E0334` | `XR_ERR_ANALYZE_CATCH_TYPE_NAME` | Single uppercase-leading catch identifier; suggest catch (e: T) |
 | `E0335` | `XR_ERR_ANALYZE_IMPORTED_TOP_LEVEL` | Imported module contains a standalone expression or control-flow statement; move it to the entry file and retain only declarations and state initialization |
 | `E0336` | `XR_ERR_ANALYZE_REDUNDANT_TRY` | A `try?`, `try!` or `try` statement has no business-error source (direct throw, throwing call, await or scope) |

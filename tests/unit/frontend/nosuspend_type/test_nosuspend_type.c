@@ -165,7 +165,7 @@ int main(void) {
     CHECK(optional->kind==XR_TREF_OPTIONAL && optional->nchildren==1);
     XrTypeRef *function=optional->children[0];
     CHECK(function->kind==XR_TREF_FUNCTION && function->requires_nosuspend && !function->requires_nothrow);
-    CHECK(function->throws_clause.syntax==XR_THROWS_TYPED && function->throws_clause.type &&
+    CHECK(function->throws_clause.type &&
         !strcmp(function->throws_clause.type->name,"Failure"));
     char printed[512]={0};
     CHECK(xr_compile_tref_to_string_buf(xr_compile_session_compile_state(session),optional,printed,sizeof(printed))>0);
@@ -173,7 +173,7 @@ int main(void) {
     char text[1024];int written=snprintf(text,sizeof(text),"fn apply(cb:%s){}\n",printed);CHECK(written>0 && (size_t)written<sizeof(text));
     AstNode *formatted=parse(session,text);XrTypeRef *again=parameter(formatted,0);
     CHECK(again->kind==XR_TREF_OPTIONAL && again->children[0]->requires_nosuspend &&
-        again->children[0]->throws_clause.syntax==XR_THROWS_TYPED &&
+        again->children[0]->throws_clause.type &&
         !strcmp(again->children[0]->throws_clause.type->name,"Failure"));
     AstNode *qualified=parse(session,"fn apply(cb:nosuspend fn(i64)->i64){}\n");
     AstNode *ordinary=parse(session,"fn apply(cb:fn(i64)->i64){}\n");

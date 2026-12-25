@@ -114,13 +114,10 @@ static void fmt_type_text(XrFmtContext *ctx, XrTypeRef *type) {
     xr_compile_state_free(scratch);
 }
 XR_FUNC void xfmt_emit_throws_clause(XrFmtContext *ctx, const XrThrowsClause *clause) {
-    if (!xfmt_healthy(ctx) || clause->syntax == XR_THROWS_OMITTED) return;
-    xfmt_write_str(ctx, " throws");
-    if (clause->syntax == XR_THROWS_TYPED) {
-        xfmt_write_char(ctx, '(');
-        xfmt_emit_type(ctx, clause->type);
-        xfmt_write_char(ctx, ')');
-    }
+    if (!xfmt_healthy(ctx) || !clause->type) return;
+    xfmt_write_str(ctx, " throws(");
+    xfmt_emit_type(ctx, clause->type);
+    xfmt_write_char(ctx, ')');
 }
 XR_FUNC void xfmt_emit_type(XrFmtContext *ctx, XrTypeRef *type) {
     if (!xfmt_healthy(ctx))

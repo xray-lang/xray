@@ -179,7 +179,7 @@ static bool source_constructor_declare(SourceContext *ctx, SourceName *owner, So
     body->parameters = count ? source_alloc(ctx, count, sizeof(*body->parameters)) : NULL;
     if (count && !body->parameters) return false;
     ctx->functions[index] = (XrXirFunction) {"init", 4, body->parameters, count, owner->type, NULL, 0, NULL, 0, NULL, 0, XR_XIR_NEVER,0,NULL,0,NULL};
-    if (!source_error_clause_type(ctx,node,&method.throws_clause,&ctx->functions[index].error_type)) return false;
+    if (!source_error_clause_type(ctx, &method.throws_clause,&ctx->functions[index].error_type)) return false;
     for (uint32_t p = 0; p < count; ++p) {
         SourceParameter *param = method.params[p];
         if ((source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE) ||

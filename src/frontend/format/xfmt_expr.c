@@ -783,7 +783,7 @@ XR_FUNC void xfmt_emit_expression(XrFmtContext *ctx, AstNode *node) {
              * the canonical inferred-return form, including typed/mode params
              * and multi-statement blocks. */
             bool use_fn_form = ctx->force_fn_expr || fn->return_type || fn->type_param_count > 0 ||
-                fn->throws_clause.syntax != XR_THROWS_OMITTED;
+                fn->throws_clause.type;
 
             if (use_fn_form) {
                 xfmt_write_str(ctx, "fn");

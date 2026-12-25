@@ -25,8 +25,7 @@ typedef struct SourceSpan { int line, column, end_line, end_column; } SourceSpan
 #define SOURCE_MADE (1u << 31) /* flags of a row that no program text wrote */
 
 typedef struct SourceThrowsClause {
-    XrThrowsSyntax syntax;
-    SourceTypeRef *type;
+    SourceTypeRef *type; /* none without a clause */
     int line, column;
 } SourceThrowsClause;
 typedef struct SourceArgumentLabel { const char *name; XrNameSpan span; } SourceArgumentLabel;

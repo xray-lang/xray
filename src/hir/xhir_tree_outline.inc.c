@@ -248,7 +248,6 @@ static void outline_function(HirBuilder *b, const XrHirOutline *outline, XrHirDe
     }
     (void)children_end(b, node, mark);
     signature.result = function->result == XR_XIR_UNIT ? 0 : given_type(b, outline, function->result, 0);
-    signature.throws_syntax = function->error == XR_XIR_NEVER ? XR_THROWS_OMITTED : XR_THROWS_TYPED;
     if (function->error != XR_XIR_NEVER)
         signature.throws_type = given_type(b, outline, function->error, 0);
     set_signature(b, definition, &signature);

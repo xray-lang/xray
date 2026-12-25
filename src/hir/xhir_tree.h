@@ -329,8 +329,7 @@ typedef struct XrHirBorrowOrigin {
 /* What a declaration states beyond its name, members and own type. */
 typedef struct XrHirSignature {
     XrHirSyntaxId result;
-    uint32_t throws_syntax; /* XrThrowsSyntax */
-    XrHirSyntaxId throws_type;
+    XrHirSyntaxId throws_type; /* zero without a clause */
     uint32_t throws_line, throws_column;
     XrHirDefId first_type_parameter; uint32_t type_parameter_count; /* consecutive definitions */
     XrHirDefId receiver;
@@ -422,7 +421,7 @@ enum {
 typedef struct XrHirTypeSyntax {
     uint32_t kind, flags;
     uint32_t detail;     /* scalar, callable root of a function, or the length when it is a literal */
-    uint32_t throws_syntax, throws_line, throws_column;
+    uint32_t throws_line, throws_column;
     XrHirTextId name;    /* whole spelling, qualifier included */
     XrHirTextId qualifier; /* the module in front of a constructed or extended type */
     XrHirDefId target;   /* zero for an unknown name */

@@ -173,7 +173,7 @@ static bool source_interface_method(SourceContext *ctx, SourceName *owner,
     }
     XrXirType result, signature, error;
     if (!source_type(ctx, method.return_type, &result) ||
-        !source_error_clause_type(ctx,node,&method.throws_clause,&error) ||
+        !source_error_clause_type(ctx, &method.throws_clause,&error) ||
         !source_signature(ctx, parameters, count, result, error, &signature)) return false;
     if (method.is_nosuspend) {
         XrXirTypeNode declared = *xr_xir_callable_signature(&ctx->types, signature);

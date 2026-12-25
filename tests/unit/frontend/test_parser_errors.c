@@ -58,14 +58,12 @@ static void roundtrip(XrCompilerSession *session, const char *source) {
     xr_compile_format_output_free(&two);
 }
 static void clause_states(XrCompilerSession *session) {
-    const char *sources[] = {"fn f() {}", "fn f() throws {}", "fn f() throws(Never) {}"};
-    const XrThrowsSyntax states[] = {XR_THROWS_OMITTED,XR_THROWS_ERASED,XR_THROWS_TYPED};
-    for (size_t i = 0; i < 3; ++i) {
+    const char *sources[] = {"fn f() {}", "fn f() throws(Never) {}"};
+    for (size_t i = 0; i < 2; ++i) {
         AstNode *program = parse(session,sources[i]);
         XrThrowsClause clause = program->as.program.statements[0]->as.function_decl.throws_clause;
-        CHECK(clause.syntax == states[i]);
         if (i) CHECK(clause.line == 1 && clause.column == 8);
-        if (i == 2) CHECK(clause.type && !strcmp(clause.type->name,"Never"));
+        if (i) CHECK(clause.type && !strcmp(clause.type->name,"Never"));
         else CHECK(!clause.type);
         xr_program_destroy(program);
     }
@@ -179,13 +177,13 @@ int main(void) {
         "fn f<T,E:Error>(value:T) throws(E | IoErr) -> T { return value }\n",
         "interface I { run() throws(E) -> i64 }\nclass C implements I { init() throws(E) {} run() throws(E) -> i64 { return 1 } }",
         "class C { static init() {} }",
-        "class C { static init() throws {} }",
+        "class C { static init() throws(Error) {} }",
         "interface I { operator len() throws(E) -> i64 }",
         "class C { operator len() throws(E) -> i64 { return 1 } }",
         "extern \"C\" { fn f() throws(E) -> i64 }",
         "var f = fn() throws(E) {}",
         "var f = fn<E:Error>() throws(E) -> i64 { return 1 }",
-        "type Callback = fn(ref i64, fn() throws(E)) throws(Error) -> fn() throws",
+        "type Callback = fn(ref i64, fn() throws(E)) throws(Error) -> fn() throws(Error)",
         "type Callback = fn() throws(Never)",
         "f()\ntry? f()\ntry! f()\n",
         "var x = try! f() + g() * 2\nvar y = try! ready ? f() : g()",

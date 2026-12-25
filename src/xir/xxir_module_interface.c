@@ -109,7 +109,7 @@ static XrXirStatus interface_declared_function(ModuleInterface *context, const X
     const XrHirSignature *signature = &tree->signatures[function->signature - 1];
     if (function->flags & (XR_HIR_DEF_EXTERN | XR_HIR_DEF_GENERATOR) || signature->attribute_count ||
         signature->type_parameter_count || signature->origin_count ||
-        signature->throws_syntax != XR_THROWS_OMITTED) return XR_XIR_UNSUPPORTED;
+        signature->throws_type) return XR_XIR_UNSUPPORTED;
     for (uint32_t i = 2; i < node->count; ++i) {
         XrXirStatus status = interface_step(context);
         if (status != XR_XIR_OK) return status;

@@ -939,8 +939,8 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "a02861a88950a7c2f4940a9e654432772e51b7db257c35f3aaf0add32999fe98",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "664316d999b18b559c0510182c3395359b5e3057b756905746a8028332419340",
+      "responsibility": "Parse each form of an error clause. The receipts record the example before every clause named its error type.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0
@@ -3786,8 +3786,8 @@
         "matching_bodies": 1,
         "occurrence": 0
       },
-      "body_sha256": "a02861a88950a7c2f4940a9e654432772e51b7db257c35f3aaf0add32999fe98",
-      "responsibility": "Preserve explicit parse frontend observation; G13 mode remains independent",
+      "body_sha256": "664316d999b18b559c0510182c3395359b5e3057b756905746a8028332419340",
+      "responsibility": "Parse each form of an error clause. The receipts record the example before every clause named its error type.",
       "normative_oracle": "Frontend only; never a VM/native or full-G13 result",
       "expected": {
         "exit": 0

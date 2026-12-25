@@ -203,8 +203,7 @@ static XrHirTypeId infer_closure(HirTyper *t, XrHirId node, XrHirTypeId wanted) 
         made.result = xr_hir_type_of(result);
         return result ? xr_hir_pool_add(t->tree, made) : 0;
     }
-    XrHirTypeId error = signature_of(t, definition)->throws_syntax == XR_THROWS_OMITTED ? inner.thrown :
-        error_of(t, definition);
+    XrHirTypeId error = signature_of(t, definition)->throws_type ? error_of(t, definition) : inner.thrown;
     return wanted == HIR_FREE ? closure_type(t, definition, result, error) : 0;
 }
 

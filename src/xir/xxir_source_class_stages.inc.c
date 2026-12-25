@@ -35,7 +35,7 @@ static const char *source_class_stage_refusal(SourceContext *ctx,SourceNode **no
     if(method.is_private || method.is_protected) {
         *node=constructor;return "a derived class cannot have a non-public constructor yet";
     }
-    if(method.throws_clause.syntax!=XR_THROWS_OMITTED) {
+    if(method.throws_clause.type) {
         *node=constructor;return "a derived constructor cannot declare errors yet";
     }
     return NULL;

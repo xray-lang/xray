@@ -156,14 +156,14 @@ fn echo(x: i64) {                       // 省略返回类型 = ()
 
 #### 5.2.1.1 错误签名
 
-具名函数不写 `throws` 就保证不抛业务错误。`throws(E)` 放在参数列表之后、返回类型之前；返回 Unit 时也可写 `fn run() throws(E)`。`E` 的合法范围见 §2.2.2，裸 `throws` 等价于 `throws(Error)`，`throws(Never)` 等价于不写。错误枚举的 union 表示允许抛出的多个类型。
+具名函数不写 `throws` 就保证不抛业务错误。`throws(E)` 放在参数列表之后、返回类型之前；返回 Unit 时也可写 `fn run() throws(E)`。`E` 的合法范围见 §2.2.2。`throws` 必须带类型（否则报 `E0210`）；`throws(Error)` 允许任意错误，`throws(Never)` 等价于不写。错误枚举的 union 表示允许抛出的多个类型。
 
 <!-- xr-source:example 006-5-declarations-example-006 -->
 ```xray @fragment
 fn add(a: i64, b: i64) -> i64 { /* body omitted */ }
 fn parse(s: string) throws(ParseErr) -> i64 { /* body omitted */ }
 fn load(path: string) throws(IoErr | ParseErr) -> Config { /* body omitted */ }
-fn runAll() throws { /* body omitted */ }
+fn runAll() throws(Error) { /* body omitted */ }
 ```
 <!-- /xr-source -->
 
@@ -171,7 +171,7 @@ fn runAll() throws { /* body omitted */ }
 
 入口文件的顶层语句和各模块状态的初始化表达式隐式允许任意错误（§5.2.8），但传播点仍须标记。`fn main()` 是普通具名函数，没有这项许可。闭包的期望类型与局部错误推导见 §2.8.1，不能将闭包推导规则用于省略 `throws` 的普通具名函数。
 
-可能抛错的标准库公开 API 必须写带类型的 `throws(E)`，可包含受 `Error` 约束的泛型参数；不抛错 API 不需要额外子句。其他代码使用无类型 `throws` 时只给 lint 提示。freestanding 与 `@strict(alloc)` 范围内禁止擦除后的错误类型，包括 `throws` 和等价的 `throws(Error)`；带约束的泛型错误子句仍合法。panic 不进入 `throws`。
+可能抛错的标准库公开 API 必须写带类型的 `throws(E)`，可包含受 `Error` 约束的泛型参数；不抛错 API 不需要额外子句。其他代码可以用 `throws(Error)` 声明不限定错误的边界。freestanding 与 `@strict(alloc)` 范围内禁止擦除后的错误类型 `throws(Error)`；带约束的泛型错误子句仍合法。panic 不进入 `throws`。
 
 #### 5.2.2 默认参数值与命名实参
 
@@ -1538,14 +1538,14 @@ fn echo(x: i64) {                       // omitted return type = ()
 
 #### 5.2.1.1 Error Signatures
 
-A named function without `throws` guarantees no business error. Write `throws(E)` after the parameters and before the result; a Unit-returning function can use `fn run() throws(E)`. Legal error types are defined in §2.2.2. Bare `throws` means `throws(Error)`; `throws(Never)` is equivalent to omission. A union of error enums permits multiple error types.
+A named function without `throws` guarantees no business error. Write `throws(E)` after the parameters and before the result; a Unit-returning function can use `fn run() throws(E)`. Legal error types are defined in §2.2.2. A clause without a type is an error (`E0210`); `throws(Error)` permits every error, and `throws(Never)` is equivalent to omission. A union of error enums permits multiple error types.
 
 <!-- xr-source:example 006-5-declarations-example-006 -->
 ```xray @fragment
 fn add(a: i64, b: i64) -> i64 { /* body omitted */ }
 fn parse(s: string) throws(ParseErr) -> i64 { /* body omitted */ }
 fn load(path: string) throws(IoErr | ParseErr) -> Config { /* body omitted */ }
-fn runAll() throws { /* body omitted */ }
+fn runAll() throws(Error) { /* body omitted */ }
 ```
 <!-- /xr-source -->
 
@@ -1553,7 +1553,7 @@ These examples show signatures with bodies omitted as comments; ordinary definit
 
 Top-level statements of the entry file and module-state initializers implicitly allow arbitrary errors (§5.2.8), but propagation sites still require marking. `fn main()` is an ordinary named function and gets no such permission. Expected closure types and local closure inference follow §2.8.1; that inference rule does not apply to ordinary named functions omitting `throws`.
 
-Throwing public standard-library APIs must declare typed `throws(E)`, which may include error-constrained generic parameters; non-throwing APIs need no extra clause. Other code using untyped `throws` receives only a lint. Freestanding and `@strict(alloc)` scopes prohibit erased error types, including `throws` and equivalent `throws(Error)`; constrained generic error clauses remain legal. Panic is not part of `throws`.
+Throwing public standard-library APIs must declare typed `throws(E)`, which may include error-constrained generic parameters; non-throwing APIs need no extra clause. Other code may write `throws(Error)` at a boundary that does not limit its errors. Freestanding and `@strict(alloc)` scopes prohibit the erased error type `throws(Error)`; constrained generic error clauses remain legal. Panic is not part of `throws`.
 
 #### 5.2.2 Default Values and Named Arguments
 

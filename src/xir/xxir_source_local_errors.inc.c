@@ -65,22 +65,17 @@ static bool source_error_type_ref(SourceContext *ctx,SourceTypeRef *type,XrXirTy
     ctx->type_reference=outside;
     return proved;
 }
-static bool source_error_clause_type(SourceContext *ctx, SourceNode *node,
+static bool source_error_clause_type(SourceContext *ctx,
     const SourceThrowsClause *clause, XrXirType *output) {
     XrXirType error=XR_XIR_NEVER;
-    if (clause->syntax==XR_THROWS_ERASED) error=XR_XIR_ERROR;
-    else if (clause->syntax==XR_THROWS_TYPED) {
-        SourceTypeRef *type=clause->type;
-        if (!type) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"throws requires an error type");
-        if (!source_error_type_ref(ctx,type,&error)) {
-            /* A primitive type does not say where it is written; the clause does. */
-            if (!type->row.line && clause->line>0) {
-                ctx->diagnostic.line=clause->line;ctx->diagnostic.column=clause->column;
-            }
-            return false;
+    SourceTypeRef *type=clause->type;
+    if (type && !source_error_type_ref(ctx,type,&error)) {
+        /* A primitive type does not say where it is written; the clause does. */
+        if (!type->row.line && clause->line>0) {
+            ctx->diagnostic.line=clause->line;ctx->diagnostic.column=clause->column;
         }
-    } else if (clause->syntax!=XR_THROWS_OMITTED)
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"throws clause is malformed");
+        return false;
+    }
     if (!source_error_prove(ctx,error)) return false;
     *output=error;return true;
 }
