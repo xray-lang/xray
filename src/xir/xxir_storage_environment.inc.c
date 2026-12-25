@@ -99,7 +99,7 @@ static bool storage_environment_free(XrXirType type) {
 }
 
 /* Whether a value of TYPE lends nothing. The type rules keep views out of
- * collections and declared types, and a function that a collection or a field
+ * collections, declared types and channels, and a function that one of them
  * holds met the contract of a stored value when it was put there. */
 static bool storage_environment_owned(const XrXirTypes *types, XrXirType type) {
     if (storage_environment_free(type) || type == XR_XIR_JSON_VALUE) return true;
@@ -107,7 +107,8 @@ static bool storage_environment_owned(const XrXirTypes *types, XrXirType type) {
     if (!node || node->parameter_span) return false;
     switch (node->kind) {
     case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_FIXED_ARRAY: case XR_XIR_TYPE_MAP: case XR_XIR_TYPE_SET:
-    case XR_XIR_TYPE_NOMINAL: case XR_XIR_TYPE_DATA_UNION: return true;
+    case XR_XIR_TYPE_NOMINAL: case XR_XIR_TYPE_DATA_UNION: case XR_XIR_TYPE_ATOMIC:
+    case XR_XIR_TYPE_SENDER: case XR_XIR_TYPE_RECEIVER: return true;
     case XR_XIR_TYPE_NULLABLE: return storage_environment_owned(types, node->element);
     case XR_XIR_TYPE_TUPLE:
         for (uint32_t p = 0; p < node->parameter_count; ++p)
