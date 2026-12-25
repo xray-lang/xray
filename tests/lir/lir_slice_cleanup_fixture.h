@@ -7,7 +7,7 @@ typedef enum SliceCleanupCase {
     SLICE_CLEANUP_BRANCH, SLICE_CLEANUP_BEFORE, SLICE_CLEANUP_REACHABLE,
     SLICE_CLEANUP_SAME_BEFORE, SLICE_CLEANUP_SAME_AFTER, SLICE_CLEANUP_LOOP,
     SLICE_CLEANUP_PHI, SLICE_CLEANUP_BIND, SLICE_CLEANUP_REBORROW,
-    SLICE_CLEANUP_CALL_BEFORE, SLICE_CLEANUP_CALL_AFTER,
+    SLICE_CLEANUP_CALL_BEFORE, SLICE_CLEANUP_CALL_AFTER, SLICE_CLEANUP_LOOP_HELD,
     SLICE_CLEANUP_CASE_COUNT
 } SliceCleanupCase;
 typedef struct SliceCleanupFixture {
@@ -16,7 +16,7 @@ typedef struct SliceCleanupFixture {
     XrLirBlock definition, cleanup;
     XrLirValue target;
     uint32_t cleanup_instruction;
-    bool unconstructed;
+    bool empty; /* No path brings a filled keeper to this cleanup. */
     int64_t expected;
 } SliceCleanupFixture;
 static XrLirValue cleanup_value(XrLirBlock block,XrLirInstruction op) {
@@ -63,7 +63,7 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
         OK(xr_lir_set_terminator(m,relay,&(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
             .operands=&borrowed,.operand_count=1}));
         XrLirValue length=cleanup_role(reader,element,XR_LIR_SLICE_OP_LEN,XR_LIR_I64,&read_input,1);
-        for (unsigned n=0;n<2;++n) cleanup_effect(reader,(XrLirInstruction){.op=XR_LIR_SLICE_FORMAL_CLEANUP,
+        for (unsigned n=0;n<2;++n) cleanup_effect(reader,(XrLirInstruction){.op=XR_LIR_SLICE_CLEANUP,
             .type=XR_LIR_UNIT,.bits=read_input.id});
         OK(xr_lir_set_terminator(m,reader,&(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,
             .operands=&length,.operand_count=1}));
@@ -122,9 +122,9 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
     } else {
         c.cleanup=c.definition;
         c.cleanup_instruction=m->functions[c.worker.id-1].blocks[c.definition.id-1].instruction_count+1;
-        cleanup_end(c.definition,c.target);
+        if (shape!=SLICE_CLEANUP_LOOP_HELD) cleanup_end(c.definition,c.target);
         if (derived || call) cleanup_end(c.definition,original);
-        if (shape==SLICE_CLEANUP_LOOP) {
+        if (shape==SLICE_CLEANUP_LOOP || shape==SLICE_CLEANUP_LOOP_HELD) {
             OK(xr_lir_set_terminator(m,c.definition,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
                 .operands=&again,.operand_count=1,.edge_count=2,.edges={{c.definition,NULL,0},{done,&length,1}}}));
         } else cleanup_branch(c.definition,done,&length,1);
@@ -138,7 +138,8 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
         OK(xr_lir_set_terminator(m,entry,&(XrLirInstruction){.op=XR_LIR_CONDBR,.type=XR_LIR_UNIT,
             .operands=&condition,.operand_count=1,.edge_count=2,.edges={{c.definition,NULL,0},{other,NULL,0}}}));
     else cleanup_branch(entry,shape==SLICE_CLEANUP_BEFORE?other:c.definition,NULL,0);
-    if (shape==SLICE_CLEANUP_SAME_BEFORE || shape==SLICE_CLEANUP_LOOP || derived || shape==SLICE_CLEANUP_CALL_BEFORE) {
+    if (shape==SLICE_CLEANUP_LOOP_HELD) cleanup_end(done,c.target);
+    if (shape==SLICE_CLEANUP_SAME_BEFORE || shape==SLICE_CLEANUP_LOOP || shape==SLICE_CLEANUP_LOOP_HELD || derived || shape==SLICE_CLEANUP_CALL_BEFORE) {
         uint32_t ordinal=derived || call?1u:0u;
         OK(xr_lir_internal_slice_cleanup_insert(m,c.definition,ordinal,c.target,NULL));
         c.cleanup=c.definition;c.cleanup_instruction=ordinal+1;
@@ -156,8 +157,8 @@ static SliceCleanupFixture slice_cleanup_fixture(XrLirType element,SliceCleanupC
         .operands=&binding,.operand_count=1});
     cleanup_effect(root,(XrLirInstruction){.op=XR_LIR_ARRAY_CELL_DROP,.type=XR_LIR_UNIT,.operands=&binding,.operand_count=1});
     OK(xr_lir_set_terminator(m,root,&(XrLirInstruction){.op=XR_LIR_RET,.type=XR_LIR_UNIT,.operands=&output,.operand_count=1}));
-    c.unconstructed=shape==SLICE_CLEANUP_BRANCH || shape==SLICE_CLEANUP_BEFORE ||
-        shape==SLICE_CLEANUP_SAME_BEFORE || shape==SLICE_CLEANUP_CALL_BEFORE || derived;
+    c.empty=shape!=SLICE_CLEANUP_REACHABLE && shape!=SLICE_CLEANUP_SAME_AFTER &&
+        shape!=SLICE_CLEANUP_CALL_AFTER && shape!=SLICE_CLEANUP_LOOP_HELD;
     c.expected=shape==SLICE_CLEANUP_BRANCH && !take_definition?40:43;
     return c;
 }

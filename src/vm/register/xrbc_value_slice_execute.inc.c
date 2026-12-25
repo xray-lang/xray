@@ -119,12 +119,6 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     }
     if (access.index==XR_LIR_SLICE_OP_BIND)
         return xrt_window_rebind(&destination,kind,&slice);
-    if (access.index==XR_LIR_SLICE_OP_STRICT_UTF8) {
-        const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
-        XrtManagedHeader *made=NULL;
-        status=xrt_window_strict_utf8(&slice,source,&made);
-        return rbc_value_store_nullable(activation,home,status,made);
-    }
     if (access.index==XR_LIR_SLICE_OP_LOSSY_UTF8) {
         const XrLirValueHome *home=rbc_value_home(activation->code,access.result);
         XrtManagedHeader *made=NULL;
@@ -151,4 +145,20 @@ static XrtManagedStatus rbc_value_slice_step(const XrRbcModule *module,XrRbcStac
     status = xrt_window_read_bits(&slice,kind,at,&output->bits);
     if (status == XRT_MANAGED_BOUNDS) xrt_fatal_index(xrt_exec_current(), source, at, slice.count);
     return status;
+}
+/* The String or the error is in its home before the window selects an edge. */
+static XrtManagedStatus rbc_value_string_decode(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, XrRbcValueAccess access, uint32_t source) {
+    RbcValuePayload payload;
+    XrtReadonlyWindow bytes;
+    XrtManagedHeader *made = NULL;
+    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.source), &payload);
+    if (status != XRT_MANAGED_OK) return status;
+    if (payload.size != sizeof(bytes) || payload.lanes) return XRT_MANAGED_ARGUMENT;
+    memcpy(&bytes, payload.address, sizeof(bytes));
+    status = xrt_window_strict_utf8(&bytes, source, &made);
+    if (status != XRT_MANAGED_OK) return status;
+    stack->slots[stack->frames[activation->depth - 1].base + access.window].bits = made == NULL;
+    return made ? rbc_value_store_owner(activation, rbc_value_home(activation->code, access.result)->first_owner,
+        status, made) : rbc_value_error_variant(module, stack, activation, access.other, 0);
 }

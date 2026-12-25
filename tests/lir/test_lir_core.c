@@ -411,6 +411,67 @@ static void sum_payload_ownership(void) {
     }
     puts("sum payload moves and block-local field borrows passed");
 }
+/* Decoding names no callee, so its edges say what they receive: the String on
+ * one, the only variant of a fieldless error on the other. An owner the block
+ * still holds has to leave on both. */
+static void string_decode_shape(void) {
+    enum { VALID, OTHER_ELEMENT, OTHER_RESULT, NO_RECEIVER, TWO_VARIANTS, ERROR_FIELD, OTHER_FAILURE,
+        ONE_EDGE_OWNER, MODES };
+    for (unsigned mode = 0; mode < MODES; ++mode) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        OK(xr_lir_slice_catalog_install(m));
+        XrLirRecordIdentity identity = {.module="fixture", .module_length=7, .name="Decode", .name_length=6};
+        const XrLirSumVariant variants[] = {{.name="Invalid", .name_length=7}, {.name="Other", .name_length=5}};
+        const XrLirRecordField field = {.name="at", .name_length=2, .type=XR_LIR_I64};
+        const XrLirSumVariant carrying = {.name="Invalid", .name_length=7, .field_count=1};
+        XrLirType error = 0, slice = 0;
+        if (mode == ERROR_FIELD) OK(xr_lir_error_sum_type(m, &identity, &field, 1, &carrying, 1, &error));
+        else OK(xr_lir_error_sum_type(m, &identity, NULL, 0, variants, mode == TWO_VARIANTS ? 2 : 1, &error));
+        OK(xr_lir_slice_type(m, mode == OTHER_ELEMENT ? XR_LIR_I64 : XR_LIR_U8, &slice));
+        XrLirFunction run = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="run", .name_length=3, .result=XR_LIR_I64,
+            .parameters=&slice, .parameter_count=1}, &run));
+        OK(xr_lir_define_function(m, run));
+        XrLirType made[] = {mode == OTHER_RESULT ? XR_LIR_I64 : XR_LIR_STRING, XR_LIR_STRING};
+        XrLirType failed[] = {mode == OTHER_FAILURE ? XR_LIR_STRING : error, XR_LIR_STRING};
+        uint32_t failed_count = mode == NO_RECEIVER ? 0 : mode == ONE_EDGE_OWNER ? 1 : 2;
+        XrLirBlock entry = test_block(m, run, NULL, 0), normal = test_block(m, run, made, 2),
+            failure = test_block(m, run, failed, failed_count);
+        OK(xr_lir_set_entry(m, run, entry));
+        XrLirLiteral literal = {0};
+        XrLirValue bytes = {0}, held = {0};
+        OK(xr_lir_add_literal(m, "held", 4, &literal));
+        OK(xr_lir_function_parameter(m, run, 0, &bytes));
+        OK(xr_lir_emit_value(m, entry, &(XrLirInstruction){.op=XR_LIR_STRING_LITERAL, .type=XR_LIR_STRING,
+            .bits=literal.id}, &held));
+        XrLirInstruction decode = {.op=XR_LIR_STRING_DECODE, .type=made[0], .operands=&bytes, .operand_count=1,
+            .edge_count=2, .edges={{normal, &held, 1}, {failure, &held, failed_count == 2 ? 1u : 0u}}};
+        XrLirStatus status = xr_lir_set_terminator(m, entry, &decode);
+        const XrLirBlock ends[] = {normal, failure};
+        for (uint32_t b = 0; b < 2 && status == XR_LIR_OK; ++b) {
+            const XrLirBlockData *block = &m->functions[run.id - 1].blocks[ends[b].id - 1];
+            for (uint32_t p = 0; p < block->parameter_count; ++p) {
+                XrLirValue owned = {0};
+                OK(xr_lir_block_parameter(m, ends[b], p, &owned));
+                if (m->functions[run.id - 1].values[owned.id - 1].type == XR_LIR_STRING)
+                    OK(xr_lir_emit_effect(m, ends[b], &(XrLirInstruction){.op=XR_LIR_STRING_DROP, .type=XR_LIR_UNIT,
+                        .operands=&owned, .operand_count=1}));
+            }
+            test_return(m, ends[b], test_constant(m, ends[b], XR_LIR_I64, b));
+        }
+        XrLirSliceFunctionFact facts[] = {{0}, {.function=run.id, .parameter_count=1,
+            .result_parameter=UINT32_MAX, .access={0, 1}, .available=true}};
+        const XrLirSliceEffect access = {XR_LIR_SLICE_EFFECT_PARAMETER, 0};
+        if (status == XR_LIR_OK)
+            OK(xr_lir_internal_slice_effects_set(m, (XrLirSliceFactsView){.functions=facts, .function_count=1,
+                .terms=&access, .term_count=1}));
+        if (status == XR_LIR_OK) status = xr_lir_module_finish(m, NULL);
+        CHECK(status == (mode == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        xr_lir_module_destroy(m);
+    }
+}
+
 static uint32_t op_count(const XrLirModule *m, uint32_t ordinal, XrLirOp op) {
     XrLirFunction f;
     XrLirFunctionView view;
@@ -3349,6 +3410,7 @@ int main(void) {
     intrinsic_and_float();
     intrinsic_query_and_transfer();
     first_failure_diagnostic();
+    string_decode_shape();
     slice_callable_captures();
     slice_callback_loan_conditions();
     puts("scalar LIR construction, queries, ownership and rejection tests passed");

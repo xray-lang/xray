@@ -183,7 +183,7 @@ typedef struct Lower {
     uint32_t *state_slots, *slot_places, *script_locals;
     uint8_t *state_required, *worker_modes;
     bool arrays, views, displays, string_appends, ranges, scalar_bindings, maps;
-    bool strict_utf8, lossy_utf8;
+    bool lossy_utf8;
 } Lower;
 
 /* One more arm of a helper. Its suspension depends on the callbacks as long as
@@ -2787,6 +2787,13 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
                 if (!lower_receive_type(c, native->parameters[p])) return false;
             return lower_receive_type(c, op->type);
         }
+        /* Strict decoding is an operation of its own: no function stands for it. */
+        if (op->op == XR_XIR_INVOKE && xir_strict_utf8_callable(c->source, callee)) {
+            const XrXirFunction *decoder = &c->source->functions[callee];
+            c->views = true;
+            return lower_receive_type(c, decoder->parameters[0]) && lower_receive_type(c, decoder->result) &&
+                lower_receive_type(c, decoder->error_type);
+        }
         return lower_mark(c,callee);
     }
     if (op->op == XR_XIR_PRINT) {
@@ -2939,10 +2946,6 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         return false;
     }
     if (!f->block_count || !f->blocks || !f->instructions) {
-        if (xir_strict_utf8_callable(c->source, function)) {
-            c->strict_utf8 = true;
-            return true;
-        }
         return lower_package_c_i64(c, function) || lower_native_entry(c, function) ||
             lower_unsupported(c, "function without a scalar body");
     }
@@ -5493,7 +5496,8 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     bool indirect = term->op == XR_XIR_INVOKE_INDIRECT && !method;
     uint32_t callee = method ? method->callee - 1 : (uint32_t)term->immediate;
     uint32_t hidden = indirect ? 0 : lower_hidden_state(c, callee);
-    XrLirFunction selected = indirect ? (XrLirFunction){0} : c->functions[callee];
+    bool decode = !indirect && xir_strict_utf8_callable(c->source, callee);
+    XrLirFunction selected = indirect || decode ? (XrLirFunction){0} : c->functions[callee];
     if (method && !lower_class_dispatch(f, &c->class_calls[c->function].calls[c->instruction], term, &selected, &hidden))
         return false;
     if (hidden && !f->state.id)
@@ -5542,7 +5546,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     XrLirBlock normal=f->blocks[b];
     bool typed = indirect ? !lower_empty_invoke(c, f->source, term) :
         !lower_empty_error(c->source->functions[callee].error_type);
-    XrLirOp invoke_op = indirect ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
+    XrLirOp invoke_op = decode ? XR_LIR_STRING_DECODE : indirect ? XR_LIR_INVOKE_INDIRECT : XR_LIR_INVOKE;
     bool owned_result=lower_managed_type(c,result);
     if (good && typed && lower_invoke_owner_edges(f,b,term)) {
         /* The synchronous call borrows its operands. A receiver for each
@@ -5553,7 +5557,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
             good=lower_edge_arguments(f,b,term->targets[e],&call.edges[e],leaves ? LOWER_EDGE_SPLIT : LOWER_EDGE_WHOLE);
         if (good) good=lower_selected_edges(f,b,&call) &&
             lower_managed_release_block(f,b,&call) &&
-            lower_fail_invoke_dispatch(f,b,&call) &&
+            (decode || lower_fail_invoke_dispatch(f,b,&call)) &&
             lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],&call)) &&
             (!lends || lower_loans_close(f,b,term,true));
         for (uint32_t e=0; e<2; ++e) xr_free((void *)call.edges[e].arguments);
@@ -5612,7 +5616,7 @@ static bool lower_invoke_terminator(LowerFunction *f,uint32_t b,const XrXirInstr
     }
     XrLirInstruction *exit=typed ? &call : &forward;
     if (good) good=lower_managed_release_block(f,b,exit) &&
-        (!typed || lower_fail_invoke_dispatch(f,b,&call)) &&
+        (!typed || decode || lower_fail_invoke_dispatch(f,b,&call)) &&
         lower_build(c,xr_lir_set_terminator(c->module,f->blocks[b],exit));
     xr_free((void *)forward.edges[0].arguments);
     xr_free(arguments);
@@ -5846,53 +5850,7 @@ static bool lower_synthetic_status_projected(Lower *c, XrLirFunction function, X
     return true;
 }
 
-static bool lower_strict_utf8_body(Lower *c, uint32_t index) {
-    XrLirFunction function = c->functions[index];
-    XrLirType optional = XR_LIR_TYPE_INVALID;
-    XrLirType error = lower_type(c, c->source->functions[index].error_type);
-    XrLirBlock entry = {0}, normal = {0}, failure = {0};
-    XrLirValue bytes = {0}, decoded = {0}, present = {0}, string = {0}, invalid = {0};
-    XrLirValue normal_value = {0}, failure_value = {0};
-    uint32_t intrinsic = 0;
-    if (!lower_build(c, xr_lir_nullable_type(c->module, XR_LIR_STRING, &optional)) ||
-        !lower_build(c, xr_lir_slice_operation(c->module, XR_LIR_SLICE_OP_STRICT_UTF8, XR_LIR_U8, 0, &intrinsic)) ||
-        !lower_build(c, xr_lir_define_function(c->module, function)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, NULL, 0, &entry)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, &optional, 1, &normal)) ||
-        !lower_build(c, xr_lir_add_block(c->module, function, &optional, 1, &failure)) ||
-        !lower_build(c, xr_lir_block_parameter(c->module, normal, 0, &normal_value)) ||
-        !lower_build(c, xr_lir_block_parameter(c->module, failure, 0, &failure_value)) ||
-        !lower_build(c, xr_lir_set_entry(c->module, function, entry)) ||
-        !lower_build(c, xr_lir_function_parameter(c->module, function, 0, &bytes))) return false;
-    c->module->functions[function.id - 1].strict_utf8 = true;
-    XrLirInstruction decode = {.op=XR_LIR_CALL_INTRINSIC, .type=optional,
-        .intrinsic=intrinsic, .operand_count=1, .operands=&bytes};
-    XrLirInstruction test = {.op=XR_LIR_NULLABLE_IS_SOME, .type=XR_LIR_I1, .operand_count=1, .operands=&decoded};
-    XrLirInstruction branch = {.op=XR_LIR_CONDBR, .type=XR_LIR_UNIT, .operand_count=1, .operands=&present,
-        .edge_count=2, .edges={{.target=normal,.arguments=&decoded,.argument_count=1},
-            {.target=failure,.arguments=&decoded,.argument_count=1}}};
-    /* The true edge of IS_SOME forwards that exact decoded owner. */
-    XrLirInstruction unwrap = {.op=XR_LIR_NULLABLE_UNWRAP, .type=XR_LIR_STRING, .operand_count=1,
-        .operands=&normal_value, .bits=XR_LIR_UNWRAP_PRESENT};
-    XrLirInstruction drop_normal = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operand_count=1, .operands=&normal_value};
-    XrLirInstruction drop_failure = {.op=XR_LIR_VALUE_DROP, .type=XR_LIR_UNIT, .operand_count=1, .operands=&failure_value};
-    XrLirInstruction returned = {.op=XR_LIR_RET, .type=XR_LIR_UNIT, .operand_count=1, .operands=&string};
-    /* The authenticated prelude enum has exactly one variant, InvalidUtf8. */
-    XrLirInstruction construct = {.op=XR_LIR_SUM_NEW, .type=error};
-    XrLirInstruction thrown = {.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT, .operand_count=1, .operands=&invalid};
-    return lower_build(c, xr_lir_emit_value(c->module, entry, &decode, &decoded)) &&
-        lower_build(c, xr_lir_emit_value(c->module, entry, &test, &present)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, entry, &branch)) &&
-        lower_build(c, xr_lir_emit_value(c->module, normal, &unwrap, &string)) &&
-        lower_build(c, xr_lir_emit_effect(c->module, normal, &drop_normal)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, normal, &returned)) &&
-        lower_build(c, xr_lir_emit_effect(c->module, failure, &drop_failure)) &&
-        lower_build(c, xr_lir_emit_value(c->module, failure, &construct, &invalid)) &&
-        lower_build(c, xr_lir_set_terminator(c->module, failure, &thrown));
-}
-
 static bool lower_host_function(Lower *c, uint32_t index) {
-    if (xir_strict_utf8_callable(c->source, index)) return lower_strict_utf8_body(c, index);
     return lower_native_entry(c, index) || lower_unsupported(c, "unregistered host leaf");
 }
 
@@ -6749,7 +6707,6 @@ static XrLirStatus lower_checked(const XrLirLowerRequest *request, uint32_t sele
         uint32_t flags = (c.displays ? XR_LIR_SLICE_LIBRARY_DISPLAY : 0) |
             (c.string_appends ? XR_LIR_SLICE_LIBRARY_STRING : 0) |
             (c.ranges ? XR_LIR_SLICE_LIBRARY_RANGE : 0) | (c.maps ? XR_LIR_SLICE_LIBRARY_MAP : 0) |
-            (c.strict_utf8 ? XR_LIR_SLICE_LIBRARY_STRICT_UTF8 : 0) |
             (c.lossy_utf8 ? XR_LIR_SLICE_LIBRARY_LOSSY_UTF8 : 0);
         good = lower_build(&c, xr_lir_slice_library_catalog_install(c.module, flags));
     } else if (good && c.maps)

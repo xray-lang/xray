@@ -81,13 +81,6 @@ static inline XrLirOp xr_lir_internal_failure_release(const XrLirModule *m, XrLi
     return XR_LIR_OP_INVALID;
 }
 
-/* sink_first aliases the aligned tail of the one may_repeat allocation and
- * exists only for functions with physical cleanup candidates. */
-typedef struct XrLirBlockConstructionFacts {
-    uint8_t *may_repeat;
-    uint32_t *sink_first;
-    uint32_t count;
-} XrLirBlockConstructionFacts;
 typedef struct XrLirFunctionData {
     char *name;
     size_t name_length;
@@ -99,7 +92,7 @@ typedef struct XrLirFunctionData {
     XrLirType array_result;
     XrLirType error;
     uint32_t initializer_module;
-    bool strict_utf8, test_error_boundary, test_deadline_guarded;
+    bool test_error_boundary, test_deadline_guarded;
     XrLirClosureTarget closure;
     XrLirFunctionCallableParameter *callable_parameters;
     uint32_t callable_parameter_count;
@@ -117,13 +110,16 @@ typedef struct XrLirFunctionData {
     XrLirValueData *values;
     uint32_t value_count, value_capacity;
     uint8_t *block_multiplicity; /* Owned only after complete immutable admission. */
-    uint32_t *block_cleanup_rank; /* Borrowed aligned tail of block_multiplicity. */
     uint32_t block_multiplicity_count;
     /* Span of the source worker name within the owned symbol. */
     uint32_t task_name_offset, task_name_length;
     uint32_t task_error_literal; /* Nonzero for a worker with an owned error payload. */
 } XrLirFunctionData;
 
+/* Whether VALUE is a parameter of the function rather than of a block. */
+static inline bool xr_lir_internal_formal_value(const XrLirFunctionData *f, uint32_t value) {
+    return f->values[value - 1].parameter && !f->values[value - 1].block;
+}
 /* Whether the function takes the reference of its argument at PARAMETER. */
 /* A function value in the frame names the module state of its creator. One with
  * an environment of its own can move to another task, so its entry takes the
@@ -236,8 +232,7 @@ typedef struct XrLirCleanupInsertion {
     uint32_t ordinal;
     XrLirValue target;
     XrLirSource source;
-    /* A local keeper cleanup, a formal cleanup without a physical keeper or
-     * an ordinary operand read, or the release of a physical Cell. */
+    /* The end of a Slice's loan, or the release of a physical Cell. */
     XrLirOp op;
 } XrLirCleanupInsertion;
 /* Input positions refer to the unchanged body and are ordered within each

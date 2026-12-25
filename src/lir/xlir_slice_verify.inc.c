@@ -209,6 +209,7 @@ static XrLirStatus lir_slice_frontier(const XrLirModule *m, const XrLirFunctionD
             bool admitted = v->op == XR_LIR_CALL_INTRINSIC &&
                 xr_lir_slice_intrinsic_view(m, v->intrinsic, &role) == XR_LIR_OK;
             if (v->op == XR_LIR_RET && checked && xr_lir_internal_slice_type(m, f->result)) admitted = true;
+            admitted |= v->op == XR_LIR_STRING_DECODE;
             if (v->op == XR_LIR_CALL || v->op == XR_LIR_INVOKE) {
                 XrLirSliceFunctionFact callee;
                 admitted = xr_lir_internal_slice_function_fact(m, v->callee, &callee) == XR_LIR_OK && callee.available &&
@@ -346,7 +347,7 @@ static XrLirStatus lir_slice_block(const XrLirModule *m, const XrLirFunctionData
     const XrLirBlockData *block = &f->blocks[b];
     for (uint32_t i = 0; i < block->instruction_count; ++i) {
         const XrLirInstructionView *v = &block->instructions[i].view;
-        if (v->op == XR_LIR_SLICE_CLEANUP || v->op == XR_LIR_SLICE_FORMAL_CLEANUP) {
+        if (v->op == XR_LIR_SLICE_CLEANUP) {
             flow->scratch[flow->values[(uint32_t)v->bits] - 1] = 1;
             continue;
         }
