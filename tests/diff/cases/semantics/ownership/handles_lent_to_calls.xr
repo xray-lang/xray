@@ -1,0 +1,82 @@
+// A function can replace the Atomic or the channel end that a variable, a
+// field or an element holds. Only that place names another object after the
+// call: a copy taken before still names the first one.
+struct Slot { hits: Atomic<i64>; tx: Sender<i64>; rx: Receiver<i64>; id: i64 }
+class Gate {
+    out: Sender<i64>
+    open: Atomic<bool>
+    init(out: Sender<i64>) {
+        this.out = out
+        this.open = Atomic<bool>(false)
+    }
+    swap(next: ref Sender<i64>) {
+        const old = this.out
+        this.out = next
+        next = old
+    }
+}
+fn count_with(place: ref Atomic<i64>, next: Atomic<i64>) {
+    place.fetchAdd(100)
+    place = next
+    place.fetchAdd(1)
+}
+fn send_on(place: ref Sender<i64>, next: Sender<i64>, value: i64) {
+    place = next
+    _ = place.trySend(value)
+}
+fn listen_on(place: ref Receiver<i64>, next: Receiver<i64>) { place = next }
+fn pass_on(place: ref Atomic<i64>, next: Atomic<i64>) { count_with(ref place, next) }
+fn renew<T: Copyable>(place: ref T, next: T) { place = copy next }
+fn got(rx: Receiver<i64>) -> i64 {
+    match (rx.tryRecv()) {
+        Recv.Value { value } => { return value },
+        _ => { return -1 },
+    }
+}
+const (ta, ra) = Channel<i64>(4)
+const (tb, rb) = Channel<i64>(4)
+fn run() {
+    const first = Atomic<i64>(1)
+    const second = Atomic<i64>(10)
+    var hits = first
+    count_with(ref hits, second)
+    print(first.load(), second.load(), hits.load())
+    pass_on(ref hits, first)
+    print(first.load(), second.load(), hits.load())
+
+    var slot = Slot{ hits: first, tx: ta, rx: ra, id: 3 }
+    const before = slot
+    count_with(ref slot.hits, second)
+    send_on(ref slot.tx, tb, 7)
+    listen_on(ref slot.rx, rb)
+    _ = before.tx.trySend(8)
+    print(got(before.rx), got(slot.rx), before.hits.load(), slot.hits.load(), slot.id)
+
+    var counters: Array<Atomic<i64>> = [first, second]
+    count_with(ref counters[0], Atomic<i64>(1000))
+    renew(ref counters[1], first)
+    print(counters[0].load(), counters[1].load())
+
+    const gate = Gate(ta)
+    var mine = tb
+    gate.swap(ref mine)
+    _ = gate.out.trySend(21)
+    _ = mine.trySend(22)
+    print(got(ra), got(rb))
+    renew(ref gate.open, Atomic<bool>(true))
+    print(gate.open.load())
+
+    const third = Atomic<i64>(5)
+    const taken = exchange(ref counters[0], third)
+    print(taken.load(), counters[0].load())
+    const out = exchange(ref slot.tx, ta)
+    _ = out.trySend(31)
+    _ = slot.tx.trySend(32)
+    print(got(ra), got(rb))
+}
+run()
+var ends: Array<Sender<i64>> = [ta, tb]
+send_on(ref ends[0], tb, 41)
+renew(ref ends[1], ta)
+_ = ends[1].trySend(42)
+print(got(ra), got(rb))
