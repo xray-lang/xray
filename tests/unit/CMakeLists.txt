@@ -1824,6 +1824,7 @@ add_subdirectory(xir/data_union)
 add_subdirectory(xir/hashable_witness)
 add_subdirectory(xir/json_domain)
 add_subdirectory(xir/lsp_named_arguments)
+add_subdirectory(xir/override_calls)
 add_subdirectory(xir/p11_ctfe_instance)
 # Register independent legacy controls without replacing product-owned tests.
 # Ordinary source classes retain the language receiver contract.

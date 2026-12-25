@@ -149,6 +149,7 @@ XR_FUNC XrXirStatus xir_effects_construction_close(const XrXirCompileContext *me
     effect_refinement_reset(roots);
     EffectCheckBuild build = {.memory=memory,.roots=roots,.control=control};
     XrXirStatus status = effect_check_effect_projection(&build);
+    xr_compile_resources_free(build.application_index);
     if (status == XR_XIR_OK) status = effect_check_cell_roles(&build);
     if (status == XR_XIR_OK) status = effect_check_close(&build);
     if (status == XR_XIR_OK) status = effect_checked_project(memory,effects);

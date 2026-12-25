@@ -1,0 +1,15 @@
+add_executable(test_override_calls test_override_calls.c)
+target_link_libraries(test_override_calls PRIVATE xray_xir_source)
+target_include_directories(test_override_calls PRIVATE "${PROJECT_SOURCE_DIR}/src")
+set_target_properties(test_override_calls PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED YES C_EXTENSIONS NO)
+if(MSVC)
+    target_compile_options(test_override_calls PRIVATE /W4 /WX /utf-8)
+else()
+    target_compile_options(test_override_calls PRIVATE -Wall -Wextra -Werror -pedantic)
+endif()
+# The largest program took minutes when each call compared all targets with one another.
+foreach(program own lent panic returned)
+    add_test(NAME override_call_check_cost_${program} COMMAND test_override_calls ${program})
+    set_tests_properties(override_call_check_cost_${program} PROPERTIES
+        TIMEOUT 60 LABELS "unit;xir;class;root-effects;budget")
+endforeach()
