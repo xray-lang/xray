@@ -1,0 +1,28 @@
+[0, 1] ["w0", "end"] text 0 {"n": 0}
+0 pair 0 dot nothing 0
+[4, 5] ["w4", "end"] text 4 {"n": 4}
+4 pair 4 line 4/4 maybe 4 4
+results -1 true
+failures -1 8
+failures 10 8
+9
+["item 4", "item 5"]
+121
+121
+arguments 10 true
+bump 10 105
+3
+[0, 1] ["w0", "end"] text 0 {"n": 0}
+0 pair 0 dot nothing 0
+[4, 5] ["w4", "end"] text 4 {"n": 4}
+4 pair 4 line 4/4 maybe 4 4
+results -1 true
+failures -1 8
+failures 10 8
+9
+["item 4", "item 5"]
+121
+121
+arguments 10 true
+bump 10 105
+3
