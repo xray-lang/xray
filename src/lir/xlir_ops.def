@@ -240,9 +240,8 @@ XR_LIR_OP(TASK_LOCAL_LOOKUP, "task_local_lookup", 1)
 XR_LIR_OP(TASK_LOCAL_PUSH, "task_local_push", 2)
 XR_LIR_OP(TASK_LOCAL_POP, "task_local_pop", 0)
 XR_LIR_OP(TASK_QUERY, "task_query", 0)
-/* Wait for a task, at most so many milliseconds. The result says whether the
- * time ran out: an I1 alone, or a tuple that carries the I64 value of the task
- * or the union of its error and the expiry in front of it. */
+/* Wait for a task, at most so many milliseconds. The I1 says whether they ran
+ * out, which cancels the task. Otherwise it is done and keeps its outcome. */
 XR_LIR_OP(TASK_TIMEOUT, "task_timeout", 2)
 /* A generator's Iterator owns the suspended producer. GENERATOR_NEW binds the
  * callee generator body to its arguments without running it. GENERATOR_YIELD

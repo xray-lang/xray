@@ -15,6 +15,9 @@
   "await_thread": {
     "source_error": ":8:7: error: a Thread is waited for with join(), not await"
   },
+  "timeout_thread": {
+    "source_error": ":8:12: error: a Thread is waited for with join(), not Task.timeout"
+  },
   "bad_body": {
     "source_error": ":3:28: error: a spawned body is a function value with no parameters or a direct call"
   },

@@ -54,7 +54,9 @@ static void timeout_abandon(void *context) {
     timeout_drop(wait);
 }
 
-static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result, bool expired) {
+/* RESULT is whether the time ran out, or a cancellation. The outcome of the
+ * input stays with it. */
+static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result) {
     if (!wait->observation) return;
     XrtScheduler *s = wait->scheduler;
     XrtTaskHandle observer = wait->observation;
@@ -62,18 +64,19 @@ static void timeout_finish(XrtTaskTimeout *wait, XrtTaskResult result, bool expi
     promise->promise.revoke = NULL;
     promise->promise.context = NULL;
     timeout_detach(wait,true);
-    XrtManagedStatus status = resolve_promise(s,observer,result,expired);
+    XrtManagedStatus status = resolve_promise(s,observer,result);
     if (status != XRT_MANAGED_OK) task_managed_fatal(s, status, wait->source);
     timeout_drop(wait);
 }
 
 /* Both contenders and the observer share the record, so each step of a
  * contender runs under the scheduler lock. */
-static XrtTaskStep timeout_forward_resume(void *frame, XrtTaskResult result) {
+static XrtTaskStep timeout_forward_resume(void *frame, XrtTaskResult ended) {
+    (void)ended;
     XrtTaskTimeout *wait = frame;
     XrtScheduler *s = wait->scheduler;
     xrt_sched_lock(s);
-    timeout_finish(wait,result,false);
+    timeout_finish(wait,(XrtTaskResult){.kind=XRT_TASK_VALUE});
     xrt_sched_unlock(s);
     return (XrtTaskStep){0};
 }
@@ -118,19 +121,24 @@ static void timeout_clock_wake(void *context, XrtTimerEvent event) {
     xrt_sched_unpark(wait->scheduler,wait->park);
 }
 
+/* The contenders can run on two workers in either order. An input that is
+ * done by now was in time, whichever of them comes first. */
 static XrtTaskStep timeout_clock_resume(void *frame, XrtTaskResult dependency) {
     XrtTaskTimeout *wait = frame;
     XrtScheduler *s = wait->scheduler;
+    XrtTaskResult ended = {0};
+    bool done = false;
     xrt_sched_lock(s);
-    if (dependency.kind == XRT_TASK_CANCELLED) timeout_finish(wait,dependency,false);
-    else {
-        if (wait->event == XRT_TIMER_CLOCK_FAILED)
-            xrt_physical_exit(s->sources, (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
-                .detail.clock={.kind=3,.source_id=wait->source,.reason=XRT_CLOCK_READ_FAILED}});
-        XrtTaskResult result = {.kind=XRT_TASK_ERROR,.source_id=wait->source};
-        if (wait->event == XRT_TIMER_SHUTDOWN) result.kind = XRT_TASK_CANCELLED;
-        timeout_finish(wait,result,wait->event == XRT_TIMER_DUE);
-    }
+    XR_CHECK(xrt_sched_poll(s,wait->input,&done,&ended) == XRT_MANAGED_OK, "the clock contender shares the input");
+    XrtTaskResult result = {.kind=XRT_TASK_VALUE,.value=!done};
+    if (dependency.kind == XRT_TASK_CANCELLED)
+        result = (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=dependency.source_id};
+    else if (wait->event == XRT_TIMER_CLOCK_FAILED)
+        xrt_physical_exit(s->sources, (XrtExecutionFailure){.kind=XRT_FAILURE_HOST_CLOCK,
+            .detail.clock={.kind=3,.source_id=wait->source,.reason=XRT_CLOCK_READ_FAILED}});
+    else if (wait->event == XRT_TIMER_SHUTDOWN)
+        result = (XrtTaskResult){.kind=XRT_TASK_CANCELLED,.source_id=wait->source};
+    timeout_finish(wait,result);
     xrt_sched_unlock(s);
     return (XrtTaskStep){0};
 }
@@ -181,10 +189,6 @@ static XrtManagedStatus task_timeout_locked(XrtScheduler *s, XrtTaskHandle input
     if (status != XRT_MANAGED_OK) return status;
     void *storage = NULL;
     status = xrt_managed_metadata_allocate(s->billing,sizeof(XrtTaskTimeout),&storage);
-    /* The observation's cold block is made now, so that reporting a result
-     * it could not keep needs no allocation. */
-    XrtTaskCold *cold = NULL;
-    if (status == XRT_MANAGED_OK) status = task_cold(s,task_of(s,observer),&cold);
     if (status == XRT_MANAGED_OK) status = xrt_sched_retain(s,input);
     if (status != XRT_MANAGED_OK) {
         if (storage) xrt_managed_metadata_free(s->billing,storage,sizeof(XrtTaskTimeout));

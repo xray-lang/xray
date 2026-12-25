@@ -107,7 +107,6 @@ typedef enum XrLirTypeRole {
     XR_LIR_TYPE_ROLE_NONE,
     XR_LIR_TYPE_ROLE_CONTEXT,        /* Owns a snapshot of task-local bindings. */
     XR_LIR_TYPE_ROLE_TASK_LOCAL_KEY, /* Selects one task-local binding. */
-    XR_LIR_TYPE_ROLE_TIMEOUT,        /* The error of an expired wait. */
     XR_LIR_TYPE_ROLE_TEST_FAILURE,   /* The error of a failed test. */
     XR_LIR_TYPE_ROLE_COUNT
 } XrLirTypeRole;

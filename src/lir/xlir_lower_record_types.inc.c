@@ -193,7 +193,7 @@ static bool lower_tuple_finish(Lower *c, XrXirType type, const XrXirTypeNode *no
         XrLirType field = lower_type(c, field_type);
         XrLirType element = field == XR_LIR_ARRAY ? lower_array_element(c, field_type) : XR_LIR_TYPE_INVALID;
         if (!xr_lir_tuple_field_type(c->module, field, element) ||
-            !(xr_lir_timeout_union(c->module, field, NULL) || lower_enum_member(c, field, field_type))) {
+            !lower_enum_member(c, field, field_type)) {
             xr_free(fields);
             return lower_unsupported(c, "Tuple field has no canonical inline value carrier");
         }

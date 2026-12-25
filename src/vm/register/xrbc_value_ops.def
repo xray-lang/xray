@@ -129,8 +129,6 @@ XR_RBC_VALUE_OP(TASK_POLL, task_poll)
 XR_RBC_VALUE_OP(TASK_LOCAL_LOOKUP, task_binding)
 XR_RBC_VALUE_OP(TASK_LOCAL_PUSH, task_binding)
 XR_RBC_VALUE_OP(TASK_LOCAL_POP, task_binding)
-XR_RBC_VALUE_OP(TASK_TIMEOUT_I64, task_timeout_i64)
-XR_RBC_VALUE_OP(TASK_TIMEOUT_ERROR, task_timeout_error)
 /* A completed task's business error: result receives the error, window
  * a nonzero status when there is one. */
 XR_RBC_VALUE_OP(TASK_ERROR, task_error)
@@ -209,7 +207,7 @@ XR_RBC_VALUE_OP(THREAD_JOIN, thread_join)
 XR_RBC_VALUE_OP(TASK_RESULT, task_result)
 XR_RBC_VALUE_OP(THREAD_DONE, thread_done)
 XR_RBC_VALUE_OP(TASK_CANCEL, task_cancel)
-/* Whether the task in source ends within the milliseconds in other. */
+/* Whether the milliseconds in other run out before the task in source ends. */
 XR_RBC_VALUE_OP(TASK_TIMEOUT, task_timeout)
 /* The task of source's Array of tasks. The one of ALL delivers the Array that
  * its image row names. */

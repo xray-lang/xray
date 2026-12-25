@@ -1,0 +1,68 @@
+nothing done
+nothing late
+nothing low
+nothing refused -2 here-2
+bool true
+bool late
+bool low
+bool refused -2 here-2
+u8 7
+u8 late
+u8 low
+u8 refused -2 here-2
+i64 12
+i64 late
+i64 low
+i64 refused -2 here-2
+f64 1.0
+f64 late
+f64 low
+f64 refused -2 here-2
+rune x
+rune late
+rune low
+rune refused -2 here-2
+string t2
+string late
+string low
+string refused -2 here-2
+struct p2
+struct late
+struct low
+struct refused -2 here-2
+enum s2
+enum late
+enum low
+enum refused -2 here-2
+class 2
+class late
+class low
+class refused -2 here-2
+array [2, 4]
+array late
+array low
+array refused -2 here-2
+rows r
+rows late
+rows low
+rows refused -2 here-2
+optional some2
+optional late
+optional low
+optional refused -2 here-2
+tuple 2 q2
+tuple late
+tuple low
+tuple refused -2 here-2
+map 2
+map late
+map low
+map refused -2 here-2
+channel 2
+channel late
+channel low
+channel refused -2 here-2
+task 12
+task late
+task low
+task refused -2 here-2

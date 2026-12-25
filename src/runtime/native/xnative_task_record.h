@@ -138,10 +138,7 @@ struct XrtTask {
         /* A promise never parks, so its private registration takes the
          * place of the park revocation. Resolution consumes the revoke
          * context before publishing an outcome. */
-        struct {
-            XrtTaskFrameDrop revoke;
-            union { void *context; bool timeout_expired; };
-        } promise;
+        struct { XrtTaskFrameDrop revoke; void *context; } promise;
     };
     /* Links a record whose last handle is gone until a thread retires it. */
     XrtTask *release_next;

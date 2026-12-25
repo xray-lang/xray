@@ -1,0 +1,17 @@
+// death: E0446
+// anchor: timeout-asserted
+// `try!` panics when the time of a Task.timeout runs out, although no function
+// of the program throws a Timeout. In time, the value is the result.
+import time
+
+fn slow(n: i64) -> string { time.sleep(n == 0 ? 86400000 : 1); return "slow ${n}" }
+fn length(text: string = try! Task.timeout(go slow(1), 60000)) -> i64 { return len(text) }
+fn wait(n: i64, ms: i64) -> string {
+    const held = "held ${n}"
+    const text = try! Task.timeout(go slow(n), ms)
+    return "${held} ${text}"
+}
+print(length())
+print(wait(2, 60000))
+print(wait(0, 0))
+print("unreachable")

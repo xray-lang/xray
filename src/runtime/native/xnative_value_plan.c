@@ -266,19 +266,6 @@ static void hash_layout_fill(XrtValuePlan *plan) {
 XR_FUNCDEF const XrtHashLayout *xrt_value_plan_hash_layout(const XrtValuePlan *plan) {
     return plan && plan->hash.stride ? &plan->hash : NULL;
 }
-/* The task timeout carrier pairs its owner-free error union with a flag.
- * Both arms contain fieldless enums and can be copied as ordinary bytes. */
-static bool timeout_tuple_union(const XrtValuePlanSpec *parent,const XrtValueSlotSpec *slots) {
-    if (parent->kind!=XRT_VALUE_TUPLE || parent->field_count!=2 || !slots[0].type || !slots[1].type ||
-        slots[1].type->view.kind!=XRT_VALUE_BOOL) return false;
-    const XrtValuePlanSpec *sum=&slots[0].type->view;
-    return sum->kind==XRT_VALUE_SUM && xrt_value_spec_owner_free(sum) &&
-        sum->sum.variant_count==2 && sum->field_count==2 && sum->sum.variants[0].field_count==1 &&
-        sum->sum.variants[1].field_count==1 &&
-        xrt_value_spec_payloadless_sum(&sum->fields[0].type->view) &&
-        xrt_value_spec_payloadless_sum(&sum->fields[1].type->view);
-}
-
 static bool zero_bytes_are_null(void);
 static uint32_t slot_owner_depth(const XrtValueSlotSpec *, size_t count);
 
@@ -293,13 +280,11 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
         return spec->kind == XRT_VALUE_RECORD && !spec->owned_count && !spec->dynamic_owners && spec->alignment &&
             (spec->alignment & (spec->alignment - 1)) == 0 && spec->size == spec->alignment;
     bool named = spec->kind == XRT_VALUE_RECORD;
-    bool timeout_union = record && timeout_tuple_union(spec,slots);
     bool dynamic = false, scalar_optional_field = false, json_field = false, array_rows = false, enum_fields = false;
     size_t end = 0, alignment = 1, owned = 0;
     for (size_t i = 0; i < count; ++i) {
         XrtValueSlotSpec field = slots[i];
-        if (!field.type || (record ? (!record_field(field.type, named) && !(timeout_union && !i)) ||
-            named != (field.name_length != 0) :
+        if (!field.type || (record ? !record_field(field.type, named) || named != (field.name_length != 0) :
             !xrt_value_plan_capture(&field.type->view))) return false;
         const XrtValuePlanSpec *type = &field.type->view;
         if (extended_record_fields) {

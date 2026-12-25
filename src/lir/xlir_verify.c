@@ -81,49 +81,6 @@ static bool lir_test_failure(const XrLirModule *m, XrLirType type) {
         fields[1].type == XR_LIR_I64 && fields[2].type == XR_LIR_I64;
 }
 
-XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *m, XrLirType type) {
-    const XrLirTypeData *row=xr_lir_internal_constructed_data(m,type);
-    return row && row->shape.kind==XR_LIR_TYPE_SUM && row->record.role==XR_LIR_TYPE_ROLE_TIMEOUT &&
-        row->variant_count==1 && !row->variants[0].field_count;
-}
-
-XR_FUNC bool xr_lir_timeout_union(const XrLirModule *m,XrLirType type,uint32_t *business_arm) {
-    if (!xr_lir_error_union(m,type)) return false;
-    const XrLirTypeData *bound=xr_lir_internal_constructed_data(m,type);
-    if (bound->variant_count!=2) return false;
-    bool first=xr_lir_prelude_timeout(m,bound->fields[0].type);
-    bool second=xr_lir_prelude_timeout(m,bound->fields[1].type);
-    if (first==second || !xr_lir_fieldless_error(m,bound->fields[first].type,NULL)) return false;
-    if (business_arm) *business_arm=first;
-    return true;
-}
-
-XR_FUNC bool xr_lir_timeout_value(const XrLirModule *m, const XrLirInstructionView *v) {
-    XrLirTypeView shape = {0};
-    const XrLirRecordField *fields = NULL;
-    uint32_t count = 0;
-    return xr_lir_type_view(m, v->type, &shape) == XR_LIR_OK && shape.kind == XR_LIR_TYPE_TUPLE &&
-        xr_lir_aggregate_fields(m, v->type, &fields, &count) == XR_LIR_OK && count == 2 &&
-        fields[0].type == XR_LIR_I64 && fields[1].type == XR_LIR_I1;
-}
-XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *m, const XrLirFunctionData *f,
-    const XrLirInstructionView *v, uint32_t *business_arm) {
-    const XrLirType task=f->values[v->operands[0]-1].type;
-    const XrLirType error=xr_lir_task_error(m,task);
-    XrLirTypeView shape={0};
-    const XrLirRecordField *fields=NULL;
-    uint32_t count=0;
-    if (!error || xr_lir_task_payload(m,task)!=XR_LIR_UNIT ||
-        xr_lir_type_view(m,v->type,&shape)!=XR_LIR_OK ||
-        shape.kind!=XR_LIR_TYPE_TUPLE || xr_lir_aggregate_fields(m,v->type,&fields,&count)!=XR_LIR_OK ||
-        count!=2 || fields[1].type!=XR_LIR_I1 || !xr_lir_error_union(m,fields[0].type)) return false;
-    const XrLirTypeData *bound=xr_lir_internal_constructed_data(m,fields[0].type);
-    uint32_t arm=0;
-    if (!xr_lir_timeout_union(m,fields[0].type,&arm) || bound->fields[arm].type!=error) return false;
-    if (business_arm) *business_arm=arm;
-    return true;
-}
-
 /* Each name stands at the number of its type. */
 static const char *const lir_type_names[] = {
     [XR_LIR_TYPE_INVALID] = "invalid", [XR_LIR_UNIT] = "unit", [XR_LIR_I1] = "i1",
@@ -409,10 +366,7 @@ static bool lir_scalar_instruction_types(const XrLirModule *m, const XrLirFuncti
         case XR_LIR_ATOMIC_STORE:
             return xr_atomic_write_order(v->bits) && xr_lir_atomic_handle(a) && b == xr_lir_atomic_payload(a) && v->type == XR_LIR_UNIT;
         case XR_LIR_TASK_TIMEOUT:
-            if (b != XR_LIR_I64 || v->bits) return false;
-            if (xr_lir_task_error(m, a)) return xr_lir_typed_timeout_shape(m, f, v, NULL);
-            return xr_lir_task_payload(m, a) == XR_LIR_I64 ? xr_lir_timeout_value(m, v) :
-                xr_lir_task_payload(m, a) == XR_LIR_UNIT && v->type == XR_LIR_I1;
+            return xr_lir_task_handle(m, a) && b == XR_LIR_I64 && !v->bits && v->type == XR_LIR_I1;
         case XR_LIR_CHANNEL_NEW: return a == XR_LIR_I64 && xr_lir_channel_pair(m, v->type);
         case XR_LIR_CHANNEL_RECV_OR:
             return xr_lir_channel_scalar(b) && xr_lir_channel_element(m, a, false) == b && v->type == b;
@@ -1714,7 +1668,8 @@ static const XrLirInstructionView *lir_error_origin(const XrLirFunctionData *f, 
 /* An error edge enters a block of its own, whose first parameter is the
  * error. What follows is ordinary code: ownership and type checks cover it.
  * Only the program entry and a test's boundary have a fixed shape, and a
- * fatal report names an error that an operation really delivered. */
+ * fatal report names an error that an operation really delivered. A block that
+ * none was delivered to can make the error that it reports. */
 static bool lir_invoke_edges(const XrLirModule *m, uint32_t function, const XrLirFunctionData *f, const LirGraph *g) {
     bool startup = function == m->startup_entry;
     if (f->test_error_boundary && (f->block_count != 3 ||
@@ -1741,13 +1696,17 @@ static bool lir_invoke_edges(const XrLirModule *m, uint32_t function, const XrLi
         }
         if ((term->op != XR_LIR_PANIC_ERROR && term->op != XR_LIR_UNCAUGHT_ERROR) || !term->operand_count) continue;
         const XrLirBlockData *block = &f->blocks[b];
+        uint32_t landing = b;
+        const XrLirInstructionView *source = lir_error_origin(f, g, &landing);
+        const bool delivered = source && source->edge_count > 1 && source->edges[1].target == landing + 1;
+        const XrLirValueData *error = &f->values[term->operands[0] - 1];
+        if (term->op == XR_LIR_PANIC_ERROR && !delivered && error->block == b + 1 && !error->parameter &&
+            block->instructions[error->instruction].view.op == XR_LIR_SUM_NEW) continue;
         /* A landed assertion's block also receives the owners its landing
          * releases. */
         if (!block->parameter_count || (block->parameter_count != 1 && !term->edge_count) ||
             term->operands[0] != block->parameters[0]) return false;
-        uint32_t landing = b;
-        const XrLirInstructionView *source = lir_error_origin(f, g, &landing);
-        if (!source || source->edge_count < 2 || source->edges[1].target != landing + 1) return false;
+        if (!delivered) return false;
         /* A try! await receives E directly, or through the status dispatch
          * in a recovered function. Only the business-error arm may assert:
          * the other arm has no E on cancellation. */

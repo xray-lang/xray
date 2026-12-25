@@ -53,7 +53,7 @@
 #include <limits.h>
 
 typedef enum ResultRule {
-    RULE_UNIT, RULE_BOOL, RULE_I64, RULE_INTEGER, RULE_NUMBER, RULE_FLOAT, RULE_SCALAR, RULE_VALUE, RULE_OWNED, RULE_STRING, RULE_RUNE, RULE_CALL, RULE_ATOMIC, RULE_ARRAY, RULE_NOMINAL, RULE_ERROR_BOUND
+    RULE_UNIT, RULE_BOOL, RULE_I64, RULE_INTEGER, RULE_NUMBER, RULE_FLOAT, RULE_SCALAR, RULE_VALUE, RULE_OWNED, RULE_STRING, RULE_RUNE, RULE_CALL, RULE_ATOMIC, RULE_ARRAY, RULE_NOMINAL
 } ResultRule;
 typedef struct OpRule {
     uint8_t stages;
@@ -455,7 +455,6 @@ static XrXirStatus instruction_shape(const XrXirFunction *function,
         (rule->result == RULE_ARRAY && (!xr_xir_type_is_array(module->types, op->type) ||
             !xr_xir_type_in_context(module, caller_id, op->type))) ||
         (rule->result == RULE_NOMINAL && !xr_xir_type_is_nominal(module->types, op->type)) ||
-        (rule->result == RULE_ERROR_BOUND && !xr_xir_error_bound_accepts(module->types, op->type, XR_XIR_ERROR)) ||
         (rule->result == RULE_VALUE && !((op->op == XR_XIR_SLOT_PLACE || op->op == XR_XIR_TUPLE_FIELD || xr_xir_op_reads_binding(function, op) ||
              op->op == XR_XIR_LOCAL_NEW || op->op == XR_XIR_LOCAL_UNINIT || op->op == XR_XIR_ENUM_GET || op->op==XR_XIR_CHANNEL_RECV_OR || op->op==XR_XIR_NULLABLE_UNWRAP || op->op==XR_XIR_THREAD_JOIN) && op->type == XR_XIR_UNIT) &&
             !xr_xir_type_in_context(module, caller_id, op->type)) ||
@@ -1240,7 +1239,6 @@ static XrXirStatus graph_specialized_uses(const Graph *graph,const XrXirFunction
 }
 
 #include "xxir_task_local_type.h"
-#include "xxir_task_timeout_type.h"
 static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyContext *context,
     uint32_t i,XrXirType *output) {
     const XrXirInstruction *op=&function->instructions[i];
@@ -1256,7 +1254,7 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if(!xir_context_type(context->module->types,expected)) return XR_XIR_BAD_TYPE;
     }
     if(op->op==XR_XIR_SCOPE_JOIN)expected=xr_xir_operand_type(function,op->args[0]);
-    bool task_wait = op->op == XR_XIR_TASK_AWAIT || op->op == XR_XIR_TASK_TIMEOUT;
+    bool task_wait = op->op == XR_XIR_TASK_AWAIT;
     if (task_wait || op->op == XR_XIR_ITERATOR_HAS_NEXT || op->op == XR_XIR_ITERATOR_NEXT ||
         op->op == XR_XIR_ITERATOR_NTH || op->op == XR_XIR_ITERATOR_CLOSE) {
         expected = xr_xir_operand_type(function, op->args[0]);
@@ -1264,12 +1262,11 @@ static XrXirStatus graph_expected_type(const XrXirFunction *function,VerifyConte
         if (!receiver || receiver->kind != (uint32_t)(task_wait ? XR_XIR_TYPE_TASK : XR_XIR_TYPE_ITERATOR) ||
             (task_wait && xr_xir_type_is_thread(context->module->types, expected)))
             return XR_XIR_BAD_TYPE;
-        if (op->op == XR_XIR_TASK_TIMEOUT && (receiver->parameter_span ||
-            !xir_task_timeout_error(context->module->types, receiver->result, op->type))) return XR_XIR_BAD_TYPE;
         if (task_wait && context->module->stage == XR_XIR_LOWERED &&
             !xr_xir_task_result_shape(context->module->types, receiver->element)) return XR_XIR_UNSUPPORTED;
     }
-    if (op->op==XR_XIR_TASK_CANCEL || op->op==XR_XIR_TASK_POLL || op->op==XR_XIR_TASK_AWAIT_RESULT) {
+    if (op->op==XR_XIR_TASK_CANCEL || op->op==XR_XIR_TASK_POLL || op->op==XR_XIR_TASK_AWAIT_RESULT ||
+        op->op==XR_XIR_TASK_TIMEOUT) {
         expected=xr_xir_operand_type(function,op->args[0]);
         const XrXirTypeNode *task=xr_xir_type_node(context->module->types,expected);
         if (!task || task->kind!=XR_XIR_TYPE_TASK || xr_xir_type_is_thread(context->module->types,expected))

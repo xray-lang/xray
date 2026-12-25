@@ -7,8 +7,6 @@
  * xlir_lower_catch.inc.c - Carry exact business errors through ordinary catch
  */
 
-static bool lower_is_scalar_error_enum(const Lower *, XrXirType);
-
 /* An admitted error union's member keeps its canonical ordinal as its
  * variant, so a clause's tag test and binding name it directly. */
 static bool lower_error_union_member(const Lower *c,XrXirType type,XrXirType member,uint32_t *variant) {
@@ -498,7 +496,7 @@ static bool lower_catch_errors(Lower *c, const XrXirFunction *f) {
     for (uint32_t b = 0; b < f->block_count; ++b) {
         const XrXirInstruction *term = lower_term(c, f, b);
         if (!term) return false;
-        if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_INVOKE_INDIRECT || term->op == XR_XIR_TASK_TIMEOUT ||
+        if (term->op == XR_XIR_INVOKE || term->op == XR_XIR_INVOKE_INDIRECT ||
             (term->op == XR_XIR_TASK_AWAIT && lower_edge_count(c,f,term) == 2)) {
             uint32_t failed = term->targets[1];
             const XrXirInstruction *exit = lower_term(c, f, failed);

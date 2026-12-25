@@ -1,0 +1,5 @@
+{
+  "exit": 1,
+  "stdout": "6\nheld 2 slow 2\n",
+  "stderr": "[Uncaught Panic] E0446: try! failed: Timeout.Timeout\n"
+}

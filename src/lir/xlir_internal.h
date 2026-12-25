@@ -260,13 +260,6 @@ XR_FUNC bool xr_lir_internal_lends(const XrLirModule *, const XrLirInstructionVi
 /* Every part is taken apart in its block before its value can change. */
 XR_FUNC XrLirStatus xr_lir_internal_parts_verify(const XrLirModule *, const XrLirFunctionData *, uint32_t function,
     XrLirDiagnostic *);
-XR_FUNC bool xr_lir_prelude_timeout(const XrLirModule *, XrLirType);
-XR_FUNC bool xr_lir_timeout_union(const XrLirModule *, XrLirType, uint32_t *business_arm);
-/* Whether a TASK_TIMEOUT hands over an I64 value. Its typed form hands over
- * the error of its task or the expiry instead. */
-XR_FUNC bool xr_lir_timeout_value(const XrLirModule *, const XrLirInstructionView *);
-XR_FUNC bool xr_lir_typed_timeout_shape(const XrLirModule *, const XrLirFunctionData *,
-    const XrLirInstructionView *, uint32_t *business_arm);
 
 /* Whether a call_native names a registry entry with managed values and matches its types. */
 XrLirType xr_lir_internal_native_result_element(const XrLirInstructionView *);
@@ -280,7 +273,7 @@ static inline bool xr_lir_internal_suspend_point(XrLirOp op) {
         op == XR_LIR_CHANNEL_RECV || op == XR_LIR_CHANNEL_RECV_OR || op == XR_LIR_CHANNEL_SEND_TIMEOUT ||
         op == XR_LIR_CHANNEL_RECV_TIMEOUT || op == XR_LIR_SLEEP ||
         op == XR_LIR_CHANNEL_SELECT || op == XR_LIR_TASK_AWAIT || op == XR_LIR_TASK_WAIT_RESULT ||
-        xr_lir_task_timeout(op);
+        op == XR_LIR_TASK_TIMEOUT;
 }
 static inline bool xr_lir_internal_suspends(const XrLirInstructionView *v) {
     const XrNativeEntry *native = v->op == XR_LIR_CALL_NATIVE ? xr_native_entry((uint32_t)v->bits) : NULL;
