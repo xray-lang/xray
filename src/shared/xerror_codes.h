@@ -67,8 +67,12 @@
  * a subset widening to a superset. Rebuild it with `match`, one arm per
  * member. */
 #define XR_ERR_ANALYZE_UNION_CONVERSION 329
+/* A value of more bytes than the language copies without a word would get a
+ * second owner. The program says whether it wants a copy, or uses the value in
+ * place, or gives it away. */
+#define XR_ERR_ANALYZE_LARGE_COPY 330
 
-/* ---- Error-signature diagnostics (E03xx, 330-349) ---- */
+/* ---- Error-signature diagnostics (E03xx, 331-349) ---- */
 #define XR_ERR_ANALYZE_UNDECLARED_ERROR 331
 #define XR_ERR_ANALYZE_ERROR_OVERRIDE 332
 #define XR_ERR_ANALYZE_ERASED_THROWS 333

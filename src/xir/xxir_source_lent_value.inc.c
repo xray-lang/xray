@@ -13,7 +13,8 @@
  *   container in them are free to take. A type parameter can stand for one
  *   that has a container, so its values are not. It does not even say that
  *   there may be two of them, so the owner of such a value has to write which
- *   one it gives away as well.
+ *   one it gives away as well. So does the owner of a value that takes many
+ *   bytes where it stands, because each copy has to move them all.
  */
 typedef enum SourceKeeper {
     SOURCE_KEEPER_NAME, SOURCE_KEEPER_NAMES, SOURCE_KEEPER_RESULT, SOURCE_KEEPER_YIELD, SOURCE_KEEPER_PLACE, SOURCE_KEEPER_PART, SOURCE_KEEPER_TASK,
@@ -123,19 +124,35 @@ static bool source_lent_refused(SourceContext *ctx, const XrHirLent *lent, Sourc
     return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, text);
 }
 
+/* Who has a value that something reads. */
+typedef struct SourceHolder {
+    const char *text;
+    const XrHirDefinition *name; /* none when it is a part of something */
+    bool forced;                 /* read with `!` */
+    bool own;                    /* the function can move it out of the name */
+    bool lends;                  /* `ref` takes it as it is written */
+} SourceHolder;
+static SourceHolder source_holder(SourceContext *ctx, const XrHirLent *place) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    const XrHirNode *read = &view->nodes[place->value - 1];
+    SourceHolder holder = {.text = "", .forced = read->kind == XR_HIR_NODE_OPTIONAL_FORCE};
+    if (holder.forced) read = &view->nodes[view->links[read->first] - 1];
+    holder.lends = !holder.forced || read->kind != XR_HIR_NODE_CALL;
+    if (read->kind != XR_HIR_NODE_REFERENCE) return holder;
+    holder.text = source_variable_form(ctx, (const SourceNode *)read).name;
+    XrHirDefId definition = read->data;
+    while (definition && view->definitions[definition - 1].target) definition = view->definitions[definition - 1].target;
+    holder.name = definition ? &view->definitions[definition - 1] : NULL;
+    holder.own = holder.name && !(holder.name->flags & (XR_HIR_DEF_CAPTURED | XR_HIR_DEF_MODULE_LEVEL));
+    return holder;
+}
+
 /* A value that something else gets as well would have two owners. `place` reads it. */
 static bool source_second_refused(SourceContext *ctx, const XrHirLent *place, SourceKeeper keeper) {
     const bool taken = keeper == SOURCE_KEEPER_TAKER;
-    const XrHirTreeView *view = &ctx->tree->view;
-    const XrHirNode *read = &view->nodes[place->value - 1];
-    const bool forced = read->kind == XR_HIR_NODE_OPTIONAL_FORCE;
-    if (forced) read = &view->nodes[view->links[read->first] - 1];
-    const bool whole = read->kind == XR_HIR_NODE_REFERENCE;
-    const char *text = whole ? source_variable_form(ctx, (const SourceNode *)read).name : "";
-    XrHirDefId definition = whole ? read->data : 0;
-    while (definition && view->definitions[definition - 1].target) definition = view->definitions[definition - 1].target;
-    const XrHirDefinition *name = definition ? &view->definitions[definition - 1] : NULL;
-    const bool own = name && !(name->flags & (XR_HIR_DEF_CAPTURED | XR_HIR_DEF_MODULE_LEVEL));
+    const SourceHolder holder = source_holder(ctx, place);
+    const bool forced = holder.forced, whole = *holder.text != 0, own = holder.own;
+    const char *text = holder.text;
     const XrHirSpan at = source_value_start(ctx, place->value);
     char message[256];
     if (!whole) snprintf(message, sizeof(message), taken ?
@@ -153,6 +170,58 @@ static bool source_second_refused(SourceContext *ctx, const XrHirLent *place, So
     return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, message);
 }
 
+/* The ways out of a copy that needs a word. `second` is what makes a second
+ * value, and `alone` tells that a new name would stand for nothing else. */
+static void source_large_ways(SourceKeeper keeper, const SourceHolder *holder, const char *second, bool alone,
+    char *text, size_t capacity) {
+    const XrHirDefinition *name = holder->name;
+    const bool borrowed = name && (name->flags & (XR_HIR_DEF_BORROWED | XR_HIR_DEF_LENT) ||
+        (name->kind == XR_HIR_DEF_PARAMETER && name->mode != XR_PARAM_MOVE));
+    char given[160] = "", place[80] = "`ref`";
+    if (name) snprintf(place, sizeof(place), "`ref %.60s%s`", holder->text, holder->forced ? "!" : "");
+    if (holder->own && !borrowed)
+        snprintf(given, sizeof(given), holder->forced ? "`(move %.60s)!` to give it away" : "`move %.60s` to give it away", holder->text);
+    if (keeper == SOURCE_KEEPER_NAMES)
+        snprintf(text, capacity, "read its parts in place, or take a `copy` apart");
+    else if (keeper == SOURCE_KEEPER_TASK)
+        snprintf(text, capacity, "give the task %s, or declare its parameter `move`", second);
+    else if (keeper == SOURCE_KEEPER_NAME && alone && holder->lends)
+        snprintf(text, capacity, "write %s to use it in place%s%s, or %s for a second one", place, *given ? ", " : "", given, second);
+    else if (*given)
+        snprintf(text, capacity, "write %s, or %s for a second one", given, second);
+    else
+        snprintf(text, capacity, "write %s for a second one%s", second, borrowed && name->kind == XR_HIR_DEF_PARAMETER &&
+            name->mode == XR_PARAM_READ && !(name->flags & XR_HIR_DEF_REST) ? ", or take the parameter over with `move`" : "");
+}
+
+/* A value that takes more bytes than the language copies without a word. */
+static bool source_large_refused(SourceContext *ctx, const XrHirLent *place, SourceKeeper keeper, XrXirType type,
+    bool alone) {
+    const SourceHolder holder = source_holder(ctx, place);
+    const XrXirTypeNode *node = xr_xir_type_node(&ctx->types, type);
+    const XrHirSpan at = source_value_start(ctx, place->value);
+    char kind[80], named[80] = "this value", second[180] = "`copy`", ways[420], message[640];
+    SourceCollectionText text = {kind, 0, sizeof(kind) - 1};
+    const bool written = source_type_text(ctx, (XrValueFormatSink){&text, source_collection_write}, type, 0, true);
+    kind[text.used] = '\0';
+    if (ctx->diagnostic.status != XR_XIR_OK) return false;
+    if (holder.name) snprintf(named, sizeof(named), "`%.60s%s`", holder.text, holder.forced ? "!" : "");
+    if (holder.name && !holder.forced) snprintf(second, sizeof(second), "`copy %.60s`", holder.text);
+    if (holder.name && !holder.forced && written && node && node->kind == XR_XIR_TYPE_NOMINAL && !node->nominal.argument_count &&
+        ctx->nominals.declarations[node->nominal.declaration].kind == XR_XIR_NOMINAL_STRUCT)
+        snprintf(second, sizeof(second), "`copy %.60s` or `%s{...%.60s}`", holder.text, kind, holder.text);
+    source_large_ways(keeper, &holder, second, alone, ways, sizeof(ways));
+    snprintf(message, sizeof(message), "E0330: %s takes %u bytes%s%s%s, and no more than %u are copied without a word; %s", named,
+        xr_xir_type_inline_bytes(&ctx->types, type), written ? " as a `" : "", written ? kind : "", written ? "`" : "",
+        XR_XIR_COPY_BYTES, ways);
+    return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, message);
+}
+
+static bool source_copied_freely(SourceContext *ctx, const XrHirLent *place, XrHirId value, SourceKeeper keeper, XrXirType type) {
+    return xr_xir_type_inline_bytes(&ctx->types, type) <= XR_XIR_COPY_BYTES ||
+        source_large_refused(ctx, place, keeper, type, place->value == value);
+}
+
 /* An argument that its parameter takes over. A container that has a place already
  * would then have two owners, so the caller says which one it means. */
 static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, XrXirType type) {
@@ -161,10 +230,11 @@ static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, X
     if (view->nodes[value - 1].kind == XR_HIR_NODE_SPREAD) value = view->links[view->nodes[value - 1].first];
     XrHirLent place, lent;
     SourceExpectedType known;
-    if (!source_type_has_container(&ctx->types, type, 0) || !xr_hir_tree_placed(view, value, &place)) return true;
+    if (!xr_hir_tree_placed(view, value, &place)) return true;
     /* A number that becomes a JSON value on the way holds no container. */
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
-    if (known.present && !source_type_has_container(&ctx->types, known.type, 0)) return true;
+    if (!source_type_has_container(&ctx->types, type, 0) || (known.present && !source_type_has_container(&ctx->types, known.type, 0)))
+        return source_copied_freely(ctx, &place, value, SOURCE_KEEPER_TAKER, known.present ? known.type : type);
     if (xr_hir_tree_lent(view, place.value, &lent)) return source_lent_refused(ctx, &lent, SOURCE_KEEPER_TAKER);
     return source_second_refused(ctx, &place, SOURCE_KEEPER_TAKER);
 }
@@ -180,12 +250,15 @@ static bool source_lent_free(SourceContext *ctx, XrHirId value, SourceKeeper kee
         if (!(keeper == SOURCE_KEEPER_RESULT ? xr_hir_tree_left(view, value, &place) : xr_hir_tree_placed(view, value, &place)))
             return true;
         if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
-        return !known.present || elements || place.parts || !source_type_has_parameter(&ctx->types, known.type, 0) ||
-            source_second_refused(ctx, &place, keeper);
+        if (!known.present || elements || place.parts) return true;
+        return source_type_has_parameter(&ctx->types, known.type, 0) ? source_second_refused(ctx, &place, keeper) :
+            source_copied_freely(ctx, &place, value, keeper, known.type);
     }
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[lent.value - 1], &known)) return false;
-    return !known.present || !source_lent_type(&ctx->types, known.type, elements || lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE) ||
-        source_lent_refused(ctx, &lent, keeper);
+    if (!known.present) return true;
+    if (source_lent_type(&ctx->types, known.type, elements || lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE))
+        return source_lent_refused(ctx, &lent, keeper);
+    return elements || lent.parts || source_copied_freely(ctx, &lent, value, keeper, known.type);
 }
 
 /* A struct literal takes the fields that it does not name from the spread. */

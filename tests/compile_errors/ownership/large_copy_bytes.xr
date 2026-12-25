@@ -1,0 +1,71 @@
+// The bytes of a value are counted by a table of the language: numbers by
+// their width, no gaps, one byte for a tag, and 8 for each reference.
+struct Edge { bytes: [u8; 128] }
+struct Over { bytes: [u8; 129] }
+struct Rest { bytes: [u8; 127] }
+struct Half { bytes: [u8; 64] }
+struct TwoHalves {
+    left: Half
+    right: Half
+}
+struct TwoHalvesAndBool {
+    left: Half
+    right: Half
+    flag: bool
+}
+struct Mixed {
+    a: bool
+    b: i64
+    c: u16
+    d: i32
+    e: f32
+    f: rune
+    g: string
+    h: Array<i64>
+    i: Map<string, i64>
+    j: fn() -> i64
+    k: [u64; 9]
+    l: [u8; 1]
+}
+struct MixedAndByte {
+    most: Mixed
+    last: u8
+}
+struct Lane align(64) { bytes: [u8; 65] }
+struct LaneOver align(64) { bytes: [u8; 128]
+    last: u8 }
+enum Shape {
+    Small { rest: Rest },
+    Plain
+}
+enum ShapeOver {
+    Small { half: Half },
+    Large { edge: Edge }
+}
+fn edge(a: Edge) { const b = a }
+fn over(a: Over) { const b = a }
+fn halves(a: TwoHalves) { const b = a }
+fn halvesAndBool(a: TwoHalvesAndBool) { const b = a }
+fn most() -> Mixed {
+    return Mixed{a: true, b: 1, c: 2, d: 3, e: 4.0, f: 'x', g: "", h: [], i: {}, j: () => 1, k: [0; 9], l: [0; 1]}
+}
+fn mixed() -> i64 {
+    const a = most()
+    const b = a
+    return a.b + b.b
+}
+fn mixedAndByte() -> i64 {
+    const a = MixedAndByte{most: most(), last: 1}
+    const b = a
+    return a.most.b + b.most.b
+}
+fn lane(a: Lane) { const b = a }
+fn laneOver(a: LaneOver) { const b = a }
+fn shape(a: Shape) { const b = a }
+fn shapeOver(a: ShapeOver) { const b = a }
+fn nullable(a: Edge?) { const b = a }
+fn member(a: Edge | i64) { const b = a }
+fn tuple(a: (Edge, bool)) { const b = a }
+fn tupleSmall(a: (Half, Half)) { const b = a }
+fn array(a: [i64; 16]) { const b = a }
+fn arrayOver(a: [i64; 17]) { const b = a }

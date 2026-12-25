@@ -9,6 +9,7 @@
  * KEY CONCEPT:
  *   Source names are resolved before lowering and never rediscovered at runtime.
  */
+#include "../types/xty_inline_bytes.h"
 #include "xxir_type_layout.h"
 #include "xxir_nominal_access.h"
 #include "xxir_overflow.h"
