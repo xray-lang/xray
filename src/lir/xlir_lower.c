@@ -3040,11 +3040,6 @@ static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFun
         parameters[p] = lower_type(c, f->parameters[p]);
         if (lower_owned_cell(c, index, p))
             parameters[p] = lower_owned_cell_type(c, f->parameters[p]);
-        if (parameters[p] == XR_LIR_U32 && p < identity->capture_count) {
-            xr_free(name);
-            xr_free(parameters);
-            return lower_unsupported(c, "captured u32 parameter");
-        }
         if (parameters[p] == XR_LIR_I64_CELL && p >= identity->capture_count) {
             if (c->closure_types && c->closure_types[index] && (p || count != 1 || identity->capture_count)) {
                 xr_free(name);

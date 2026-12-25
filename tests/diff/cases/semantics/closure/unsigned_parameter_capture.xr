@@ -1,0 +1,13 @@
+// A closure keeps the value of a parameter of any width.
+fn bytes(a: u8, b: u16, c: u32, d: u64) -> fn(u32) -> string {
+    return (k: u32) => "${a} ${b} ${c + k} ${d}"
+}
+fn signed(a: i8, b: i16, c: i32, r: rune) -> fn() -> string {
+    return () => "${a} ${b} ${c} ${r}"
+}
+fn last(n: u32, xs: Array<u32>) -> u32 {
+    return xs.map((x) => x + n)[len(xs) - 1]
+}
+print(bytes(255, 65535, 4294967290, 18446744073709551615)(5))
+print(signed(-128, -32768, -2147483648, '中')())
+print(last(3, [1, 2, 4294967280]))
