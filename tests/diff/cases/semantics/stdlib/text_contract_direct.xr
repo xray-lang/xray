@@ -8,3 +8,5 @@ print("right  ".trimEnd())
 print("7".padStart(3, "0"))
 print("7".padEnd(3, "0"))
 print("abc".reversed())
+const table: Map<rune, string> = {'a': "", '你': "我们", '🙂': ":)"}
+print("a你b🙂a".translate(table), "é".translate(table), "".translate(table) == "")

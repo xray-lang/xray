@@ -1163,6 +1163,12 @@
 10_stdlib/1130_regex_literal.xr::test_split
 10_stdlib/1130_regex_literal.xr::test_word_boundary
 10_stdlib/1131_regex_source_field_ownership.xr::test_regex_source_fields_own_borrowed_values
+10_stdlib/1151_string_translate.xr::test_translate_basic_ascii
+10_stdlib/1151_string_translate.xr::test_translate_changes_the_length
+10_stdlib/1151_string_translate.xr::test_translate_empty_table
+10_stdlib/1151_string_translate.xr::test_translate_partial
+10_stdlib/1151_string_translate.xr::test_translate_unicode
+10_stdlib/1151_string_translate.xr::test_translate_with_reverse
 10_stdlib/1152_string_slice.xr::test_slice_basic
 10_stdlib/1152_string_slice.xr::test_slice_boundary
 10_stdlib/1152_string_slice.xr::test_slice_boundary_reversed

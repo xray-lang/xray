@@ -1,0 +1,44 @@
+// 1151_string_translate.xr - string.translate (Unicode-aware scalar mapping)
+
+@test
+fn test_translate_basic_ascii() {
+    var COMP: Map<rune, string> = {'A': "T", 'T': "A", 'C': "G", 'G': "C"}
+    expectEqual("ACGT".translate(COMP), "TGCA")
+    expectEqual("AAAA".translate(COMP), "TTTT")
+    expectEqual("CCCC".translate(COMP), "GGGG")
+    expectEqual("".translate(COMP), "")
+}
+
+@test
+fn test_translate_partial() {
+    var partial: Map<rune, string> = {'A': "X"}
+    expectEqual("ABCD".translate(partial), "XBCD")
+    expectEqual("AAAA".translate(partial), "XXXX")
+}
+
+@test
+fn test_translate_unicode() {
+    var cnTable: Map<rune, string> = {'你': "我", '好': "坏"}
+    expectEqual("你好".translate(cnTable), "我坏")
+    expectEqual("你好你".translate(cnTable), "我坏我")
+}
+
+@test
+fn test_translate_empty_table() {
+    var empty: Map<rune, string> = {}
+    expectEqual("ABC".translate(empty), "ABC")
+}
+
+@test
+fn test_translate_with_reverse() {
+    var COMP: Map<rune, string> = {'A': "T", 'T': "A", 'C': "G", 'G': "C"}
+    expectEqual("ACGTACGT".reversed().translate(COMP), "ACGTACGT")
+    expectEqual("AACC".reversed().translate(COMP), "GGTT")
+}
+
+@test
+fn test_translate_changes_the_length() {
+    const table: Map<rune, string> = {'a': "", 'é': "e", '你': "我们", '🙂': ":)"}
+    expectEqual("aéa你b🙂".translate(table), "e我们b:)")
+    expectEqual("aaa".translate(table), "")
+}

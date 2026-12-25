@@ -68,3 +68,24 @@ export fn reversed(text: string) -> string {
     }
     return try! string.fromUtf8(output[:])
 }
+
+// Puts in place of each character what the table has for it, and keeps a
+// character that the table does not have.
+export fn translate(text: string, table: Map<rune, string>) -> string {
+    const input = text.bytes()
+    var output: Array<u8> = []
+    var position = 0
+    for (character in text) {
+        const end = position + scalarWidth(input[position] as i64)
+        const found = table.get(character)
+        if (found == null) {
+            for (var i = position; i < end; i++) { output.push(input[i]) }
+        } else {
+            const replacement: string = found
+            const bytes = replacement.bytes()
+            for (var i = 0; i < len(bytes); i++) { output.push(bytes[i]) }
+        }
+        position = end
+    }
+    return try! string.fromUtf8(output[:])
+}

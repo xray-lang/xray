@@ -1,4 +1,5 @@
 var xray_no_alloc_string_materialization_pattern = Regex("[a-z]+")
+var xray_no_alloc_string_materialization_translate: Map<rune, string> = {'a': "b"}
 
 fn xray_no_alloc_string_runes_reject(value: string) -> rune {
     return value.runes().nth(0)
@@ -56,6 +57,10 @@ fn xray_no_alloc_string_pad_end_reject(value: string) -> string {
     return value.padEnd(4, "0")
 }
 
+fn xray_no_alloc_string_translate_reject(value: string) -> string {
+    return value.translate(xray_no_alloc_string_materialization_translate)
+}
+
 fn xray_no_alloc_string_match_reject(value: string) -> bool {
     return value.contains(xray_no_alloc_string_materialization_pattern)
 }
@@ -75,3 +80,4 @@ print(xray_no_alloc_string_reverse_reject("abc"))
 print(xray_no_alloc_string_pad_start_reject("7"))
 print(xray_no_alloc_string_pad_end_reject("7"))
 print(xray_no_alloc_string_match_reject("alpha"))
+print(xray_no_alloc_string_translate_reject("alpha"))

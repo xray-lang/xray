@@ -160,7 +160,7 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
         path = ROOT / "stdlib/types/string.xr"
         members = declarations.read_types(ROOT, path)[0].members
         entries = [entry for entry in inventory.collect_native_types(ROOT) if entry["namespace"] == "string"]
-        self.assertEqual(len(entries), 31)
+        self.assertEqual(len(entries), 32)
         declaration = next(entry for entry in entries if entry["kind"] == "type")
         self.assertEqual(declaration["signature"], "string")
         self.assertEqual(declaration["native_type_id"], 2)

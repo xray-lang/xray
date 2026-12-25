@@ -285,11 +285,13 @@ def check_crypto_catalogs(args, root):
 
 
 def check_original_catalogs(args, root, *, migrated_json=False):
+    translation = "1151_string_translate"
     json_catalogs = {
         "1002_json_string": (39, "171eda9c896b91ed420d96b432f0b0e450b5c3795be9af627401adf71eceb592"),
         "1009_json_number": (21, "9394aaf395d2a08cfe15db7832fe4043d78d3586ab26dc1efcebe7a50d1b50d6"),
     }
     expected_counts = {
+        translation: 6,
         "1160_os_basic": 14,
         "1162_os_home": 3,
         "1421_datetime_format": 13,
@@ -299,6 +301,10 @@ def check_original_catalogs(args, root, *, migrated_json=False):
         json_catalogs = MIGRATED_JSON_CATALOGS
         expected_counts = {}
     expected_counts.update((name, count) for name, (count, _) in json_catalogs.items())
+    translation_tests = [
+        "test_translate_basic_ascii", "test_translate_partial", "test_translate_unicode",
+        "test_translate_empty_table", "test_translate_with_reverse", "test_translate_changes_the_length",
+    ]
     for name, count in expected_counts.items():
         source = f"tests/regression/10_stdlib/{name}.xr"
         path = args.source_root / source
@@ -311,6 +317,12 @@ def check_original_catalogs(args, root, *, migrated_json=False):
         assert vm[0] == 0 and not vm[2], (vm, source)
         plan = catalog(vm_report, source, raw, (count, 0, 0))
         assert all(row["role"] == 1 and row["timeout"] == 0 for row in plan["entries"]), source
+        if name == translation:
+            assert [row["name"] for row in plan["entries"]] == translation_tests
+            canonical = raw.replace(b"\r\n", b"\n")
+            assert hashlib.sha256(canonical).hexdigest() == (
+                "41cec0595d710927b797eb86f2ec8c696a94ef42a4a871b016bfb9266b103a90")
+            assert b"({" not in generated.read_bytes(), generated
 
         binary = native_executable(args, work, generated, "suite", optimize=False)
         native_report = work / "native.json"

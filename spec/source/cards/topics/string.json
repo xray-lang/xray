@@ -33,7 +33,7 @@
     },
     {
       "heading": "Common methods",
-      "markdown": "- `len(s)` counts Unicode scalars; `len(s.bytes())` counts UTF-8 bytes\n- `s.startsWith(prefix)` / `s.endsWith(suffix)`\n- `s.contains(by)` / `s.count(by)` / `s.split(by, limit?)` / `s.replace(by, with)` / `s.replaceAll(by, with)`; `by` is a string or a `Regex`, and an empty string `by` panics\n- `s.indexOf(sub)` / `s.lastIndexOf(sub)` give a character position, or `null` when there is none\n- `s.slice(start, end)`\n- `s.trim()` / `s.trimStart()` / `s.trimEnd()`, `s.toUpper()` / `s.toLower()`, `s.padStart(length, padding?)` / `s.padEnd(length, padding?)`, `s.reversed()`, `s.repeat(n)`\n- `parts.join(separator)` puts an `Array<string>` together"
+      "markdown": "- `len(s)` counts Unicode scalars; `len(s.bytes())` counts UTF-8 bytes\n- `s.startsWith(prefix)` / `s.endsWith(suffix)`\n- `s.contains(by)` / `s.count(by)` / `s.split(by, limit?)` / `s.replace(by, with)` / `s.replaceAll(by, with)`; `by` is a string or a `Regex`, and an empty string `by` panics\n- `s.indexOf(sub)` / `s.lastIndexOf(sub)` give a character position, or `null` when there is none\n- `s.slice(start, end)`\n- `s.trim()` / `s.trimStart()` / `s.trimEnd()`, `s.toUpper()` / `s.toLower()`, `s.padStart(length, padding?)` / `s.padEnd(length, padding?)`, `s.reversed()`, `s.translate(table)` with a `Map<rune, string>`, `s.repeat(n)`\n- `parts.join(separator)` puts an `Array<string>` together"
     },
     {
       "heading": "Regular expressions",

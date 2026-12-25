@@ -7505,6 +7505,7 @@ Both methods prepare a private owned candidate: reverse reverses the element ord
 | `toLower()` / `toUpper()` | convert case by the Unicode rules, without a locale |
 | `padStart(length, padding?)` / `padEnd(length, padding?)` | repeat `padding`, one space by default, at the start / the end up to `length` characters; text that is long enough and an empty `padding` change nothing |
 | `reversed()` | the runes in reverse order |
+| `translate(table)` | puts in place of each character the string that `table`, a `Map<rune, string>`, has for it; a character that is not in `table` stays as it is |
 | `repeat(n)` | repeat; empty when `n <= 0` |
 | `startsWith(s)` / `endsWith(s)` | prefix/suffix check |
 | `toString()` | return self |

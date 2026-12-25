@@ -7448,6 +7448,7 @@ old true
 | `toLower()` / `toUpper()` | 按 Unicode 规则转换大小写，不使用 locale |
 | `padStart(length, padding?)` / `padEnd(length, padding?)` | 在开头 / 末尾重复 `padding`（默认一个空格），直到有 `length` 个字符；已经够长或 `padding` 为空时返回原内容 |
 | `reversed()` | 按 rune 反转 |
+| `translate(table)` | 把每个字符换成 `table` 中对应的 string；`table` 的类型是 `Map<rune, string>`，其中没有的字符保持不变 |
 | `repeat(n)` | 重复；`n <= 0` 时为空串 |
 | `startsWith(s)` / `endsWith(s)` | 前缀/后缀判断 |
 | `toString()` | 返回自身 |
