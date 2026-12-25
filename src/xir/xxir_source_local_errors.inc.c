@@ -393,7 +393,7 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     }
     if ((op->op!=XR_XIR_CALL && op->op!=XR_XIR_CALL_INDIRECT && op->op!=XR_XIR_CALL_REQUIREMENT) ||
         (!ctx->bodies[ctx->function].infer_initializer && (!ctx->active_expression ||
-            ctx->active_expression->owner!=ctx->function || !source_is_call(ctx, ctx->active_expression->syntax))))
+            ctx->active_expression->owner!=ctx->function || !source_runs_callable(ctx, ctx->active_expression->syntax))))
         return true;
     /* The signature of a function value names its exact error, whatever body
      * it runs. A named target forwards its error once its body is known. */

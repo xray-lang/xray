@@ -2845,6 +2845,7 @@ static bool expression_structural_body(SourceContext *ctx, SourceNode *node, Sou
     case XR_HIR_NODE_COPY: return source_copy(ctx,node,context,value);
     case XR_HIR_NODE_MOVE: return source_move(ctx,node,value);
     case XR_HIR_NODE_CALL:
+        if (source_is_super_method_call(ctx, node)) return source_super_method(ctx, node, value);
         if (source_is_super_call(ctx, node)) return source_class_super(ctx, node, value);
         if (source_is_construction(ctx, node)) return source_construction(ctx, node, context, value);
         return source_call(ctx, node, context, value);
@@ -3840,6 +3841,9 @@ static bool capture_children(SourceCaptureScan *scan, SourceNode *node) {
         return true;
     }
     case XR_HIR_NODE_THIS: return capture_name(scan, "this", node);
+    case XR_HIR_NODE_CALL:
+        if (source_is_super_method_call(scan->ctx, node) && !capture_name(scan, "this", node)) return false;
+        break;
     case XR_HIR_NODE_REFERENCE:
         if (node->row.count) break;
         /* fallthrough */

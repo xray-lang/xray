@@ -219,8 +219,6 @@ static bool source_class_implicit_derived(SourceContext *ctx,SourceName *owner,u
         source_class_accept_prefix(ctx,node,parent,tuple) && source_constructor_return(ctx,node);
 }
 static bool source_class_super(SourceContext *ctx,SourceNode *node,SourceValue *value) {
-    if(source_super_call_form(ctx, node).method_name)
-        return source_fail(ctx,node,XR_XIR_UNSUPPORTED,"super.method() is not supported yet");
     const XrXirFunctionIdentity *identity=&ctx->identities[ctx->function];
     uint32_t parent=identity->nominal_owner?ctx->nominals.declarations[identity->nominal_owner-1].parent:0;
     if(!parent)

@@ -123,7 +123,6 @@ static bool source_write_scan(SourceNode *node, void *pointer) {
         break;
     }
     case XR_HIR_NODE_CALL: {
-        if (source_is_super_call(scan->ctx, node)) break;
         const SourceCallExprForm call = source_call_expr_form(scan->ctx, node);
         for (int a = 0; a < call.arg_count; ++a) {
             if (!call.arg_accesses || !xr_call_arg_access_lends(call.arg_accesses[a])) continue;
