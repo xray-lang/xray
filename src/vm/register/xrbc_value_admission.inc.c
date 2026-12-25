@@ -1120,7 +1120,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         return xr_atomic_i64_lock_free() && a.index <= XR_ORDER_SEQ_CST && !a.count && !a.first && !a.window && !a.other &&
             rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_BOOL && rbc_value_inline(module,code,a.source,false) &&
             rbc_value_scalar(code,function,a.result,XR_RBC_BITS);
-    case XR_RBC_VALUE_ATOMIC_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_FETCH_SUB: case XR_RBC_VALUE_ATOMIC_SWAP:
+    case XR_RBC_VALUE_ATOMIC_FETCH_ADD: case XR_RBC_VALUE_ATOMIC_SWAP:
         return xr_atomic_i64_lock_free() && a.index <= XR_ORDER_SEQ_CST && !a.count && !a.first && !a.window &&
             (rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_I64 ||
                 rbc_value_kind(module,code,a.source) == XRT_VALUE_ATOMIC_F64 ||
