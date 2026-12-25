@@ -198,6 +198,7 @@ def main() -> None:
         "reject_tuple_unit": b"Tuple field has no canonical inline value carrier",
         "reject_nullable_class_union": b"Nullable payload has no inline POD layout",
         "reject_nullable_array_cfn": b"nullable Array callable requires the Xray ABI",
+        "reject_nullable_unit_elements": b"an Array element of this type",
     }
     callback_names = ("check_view_state_indirect_callback_read", "check_view_callback_declaration", "check_view_callback_derived")
     cases = ([("ordinary", name, None) for name in cases if name not in rejected_sources]
@@ -609,7 +610,8 @@ def main() -> None:
     reports = []
 
     def run_lower_refusal(name, diagnostic, work, run, failures):
-        source = fixtures / (name + ".xr")
+        source = (root / "tests/unit/xir/p11_ctfe_reference/fixtures/nullable_unit.xr"
+                  if name == "reject_nullable_unit_elements" else fixtures / (name + ".xr"))
         run(name + "-check", [binary, "check", source], 0)
         generated = work / (name + ".c")
         status = lowering_exit(binary)
