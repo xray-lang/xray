@@ -193,3 +193,7 @@ XR_RBC_VALUE_OP(CONTEXT_SPREAD, task_binding)
  * in other. GET reads it into result and SET stores window. */
 XR_RBC_VALUE_OP(FIXED_GET, lent_item)
 XR_RBC_VALUE_OP(FIXED_SET, lent_item)
+/* Strictly decodes the byte window in source. The String goes to result's
+ * home, or the one variant of the fieldless error to other's, and window
+ * receives one for the error. */
+XR_RBC_VALUE_OP(STRING_DECODE, string_decode)

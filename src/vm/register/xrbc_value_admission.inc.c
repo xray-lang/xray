@@ -783,7 +783,7 @@ static bool rbc_value_typed_error_op(XrRbcValueOperation operation) {
         operation==XR_RBC_VALUE_PANIC_ERROR || operation==XR_RBC_VALUE_UNCAUGHT_ERROR ||
         operation==XR_RBC_VALUE_ERROR_SNAPSHOT || operation==XR_RBC_VALUE_TASK_ERROR_EXACT ||
         operation==XR_RBC_VALUE_ERROR_IS || operation==XR_RBC_VALUE_ERROR_NARROW ||
-        operation==XR_RBC_VALUE_REPLACED_ERROR;
+        operation==XR_RBC_VALUE_REPLACED_ERROR || operation==XR_RBC_VALUE_STRING_DECODE;
 }
 
 /* The operation's arm was selected from the canonical LIR union. Reprove
@@ -1146,6 +1146,7 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         a.operation!=XR_RBC_VALUE_TASK_OWNER_SPAWN && a.operation!=XR_RBC_VALUE_ATOMIC_COMPARE_EXCHANGE &&
         a.operation!=XR_RBC_VALUE_TASK_ERROR && a.operation!=XR_RBC_VALUE_SCOPE_ERROR &&
         a.operation!=XR_RBC_VALUE_GENERATOR_NEW && a.operation!=XR_RBC_VALUE_CHANNEL_MERGE &&
+        a.operation!=XR_RBC_VALUE_STRING_DECODE &&
         a.operation!=XR_RBC_VALUE_PRINT &&
         (a.first || a.count || (a.window && a.operation != XR_RBC_VALUE_CLASS_WRITE && a.operation != XR_RBC_VALUE_FIXED_SET))) return false;
     if (a.operation!=XR_RBC_VALUE_STRING_LITERAL && a.operation!=XR_RBC_VALUE_STATE_CONSTRUCT &&
@@ -1683,6 +1684,19 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
         if (pc<distance || xr_rbc_word_base(function->code[pc-distance])!=(XR_RBC_VALUE_ACCESS | (a.index<<16))) return false;
         return a.result==(failed ? origin.other : origin.result) &&
             rbc_invoke_receivers(module,function,code,pc-distance,a.index,origin);
+    }
+    case XR_RBC_VALUE_STRING_DECODE: {
+        /* The step writes variant zero of the error, so there is only one. */
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        const XrLirValueHome *error = rbc_value_home(code, a.other);
+        if (a.index || a.first || a.count || a.window >= function->register_count || !image || !error ||
+            (rbc_register_kind(function, a.window) != XR_RBC_BITS &&
+             rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW)) return false;
+        return rbc_value_slice(module, code, a.source) &&
+            rbc_value_kind(module, code, a.source) == XRT_VALUE_SLICE_U8 &&
+            rbc_value_string_destination(module, code, a.result) &&
+            rbc_error_home(module, code, a.other, error->type, true) &&
+            image->types[error->type - 1].variant_count == 1 && !image->types[error->type - 1].field_count;
     }
     case XR_RBC_VALUE_RETURN_ERROR:
         return !a.result && !a.other && !a.index && rbc_error_home(module,code,a.source,code->error_type,false);

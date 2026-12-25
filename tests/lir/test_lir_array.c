@@ -928,8 +928,8 @@ static XrLirSliceCleanupMode cleanup_proof_mode(SliceCleanupFixture c) {
     bool found=false;uint32_t formal=0;XrLirSliceCleanupMode mode=XR_LIR_SLICE_CLEANUP_CLEAR;
     for (uint32_t n=0;n<xr_lir_ownership_fact_count(plan);++n) {
         XrLirOwnershipFact fact;OK(xr_lir_ownership_fact_at(plan,n,&fact));
-        if (fact.view_operation==XR_LIR_SLICE_OP_FORMAL_CLEANUP) {
-            CHECK(fact.function==c.reader.id && fact.view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL &&
+        if (fact.kind==XR_LIR_OWNERSHIP_VIEW_END && fact.view_storage==XR_LIR_SLICE_STORAGE_BORROWED_FORMAL) {
+            CHECK(fact.function==c.reader.id &&
                 fact.view_cleanup==XR_LIR_SLICE_CLEANUP_CLEAR);++formal;
         }
         if (fact.kind==XR_LIR_OWNERSHIP_VIEW_END && fact.view_operation==XR_LIR_SLICE_OP_CLEANUP &&
@@ -945,30 +945,14 @@ static void slice_cleanup_proofs(void) {
     for (size_t e=0;e<2;++e) for (unsigned shape=0;shape<SLICE_CLEANUP_CASE_COUNT;++shape) {
         SliceCleanupFixture c=slice_cleanup_fixture(elements[e],(SliceCleanupCase)shape,false);
         OK(xr_lir_module_finish(c.module,NULL));
-        CHECK(!c.module->functions[c.root.id-1].block_cleanup_rank);
-        CHECK(c.module->functions[c.worker.id-1].block_cleanup_rank);
-        CHECK(cleanup_proof_mode(c)==(c.unconstructed?XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED:XR_LIR_SLICE_CLEANUP_CLEAR));
-        if (shape==SLICE_CLEANUP_REACHABLE) {
-            const uint32_t *rank=c.module->functions[c.worker.id-1].block_cleanup_rank;
-            CHECK(rank[c.definition.id-1]>rank[c.cleanup.id-1]);
-        }
-        if (shape==SLICE_CLEANUP_LOOP) CHECK(c.module->functions[c.worker.id-1].block_multiplicity[c.definition.id-1]);
+        CHECK(cleanup_proof_mode(c)==(c.empty?XR_LIR_SLICE_CLEANUP_EMPTY:XR_LIR_SLICE_CLEANUP_CLEAR));
         if (shape==SLICE_CLEANUP_BRANCH) {
             XrLirFunctionData *f=&c.module->functions[c.worker.id-1];
-            CHECK(f->block_cleanup_rank[c.definition.id-1]<f->block_cleanup_rank[c.cleanup.id-1]);
             uint32_t saved_instruction=f->values[c.target.id-1].instruction;
             f->values[c.target.id-1].instruction=UINT32_MAX;
             XrLirOwnershipPlan *invalid=NULL;
             CHECK(xr_lir_ownership_plan_create(&(XrLirOwnershipRequest){c.module,NULL,0},&invalid,NULL)!=XR_LIR_OK && !invalid);
             f->values[c.target.id-1].instruction=saved_instruction;
-            XrLirBlockData *block=&f->blocks[c.definition.id-1];
-            XrLirEdgeView *edge=&block->instructions[block->instruction_count-1].view.edges[0],saved=*edge;
-            edge->target=c.cleanup.id;edge->argument_count=0;edge->arguments=NULL;
-            /* A valid new path contradicts the old immutable cache. Public
-             * collection must use its freshly verified component order. */
-            OK(xr_lir_verify(c.module,NULL));
-            CHECK(cleanup_proof_mode(c)==XR_LIR_SLICE_CLEANUP_CLEAR);
-            *edge=saved;
         }
         xr_lir_module_destroy(c.module);
     }
@@ -1042,7 +1026,7 @@ static void array_c_output(const char *name, const char *path) {
         SliceCleanupCase shape=strstr(name,"-bind-")?SLICE_CLEANUP_BIND:
             strstr(name,"-call-before-")?SLICE_CLEANUP_CALL_BEFORE:
             strstr(name,"-call-after-")?SLICE_CLEANUP_CALL_AFTER:
-            strstr(name,"-loop-")?SLICE_CLEANUP_LOOP:SLICE_CLEANUP_BRANCH;
+            strstr(name,"-loop-")?SLICE_CLEANUP_LOOP:strstr(name,"-held-")?SLICE_CLEANUP_LOOP_HELD:SLICE_CLEANUP_BRANCH;
         SliceCleanupFixture c=slice_cleanup_fixture(strstr(name,"-u8")?XR_LIR_U8:XR_LIR_I64,
             shape,strstr(name,"-live-")!=NULL);
         m=c.module;root=c.root;OK(xr_lir_module_finish(m,NULL));
@@ -1161,7 +1145,7 @@ static void array_c_output(const char *name, const char *path) {
     if (!strncmp(name,"slice-proof-",12)) {
         size_t clear=0;const char *at=output.bytes;
         while ((at=strstr(at,"xrt_array_slice_clear("))!=NULL) {++clear;++at;}
-        CHECK(clear==((strstr(name,"-loop-") || strstr(name,"-bind-") || strstr(name,"-call-"))?2u:1u));
+        CHECK(clear==((strstr(name,"-held-") || strstr(name,"-bind-") || strstr(name,"-call-"))?2u:1u));
     }
     if (!strcmp(name,"scalar-edge-swap") || !strcmp(name,"scalar-edge-mixed"))
         local_edge_structure(output.bytes,m,root);

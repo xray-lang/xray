@@ -155,8 +155,7 @@ XR_FUNC XrLirStatus xr_lir_block_join(const XrLirModule *input, XrLirModule **ou
         XrLirFunction function;
         xr_lir_function_at(input, f, &function);
         const XrLirFunctionData *data = &input->functions[f];
-        if (data->kind != XR_LIR_FUNCTION_DEFINITION ||
-            data->strict_utf8 || data->test_error_boundary) continue;
+        if (data->kind != XR_LIR_FUNCTION_DEFINITION || data->test_error_boundary) continue;
         XrLirStatus status = join_scan(&c, input, function, &fused);
         join_end(&c);
         if (status != XR_LIR_OK) return status;

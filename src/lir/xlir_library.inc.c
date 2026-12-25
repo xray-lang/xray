@@ -13,7 +13,7 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
         /* Rows per Map type have no fixed number, so their IDs follow every other range. */
         map_type_id_base = LIR_SLICE_ID_BASE + LIR_SLICE_ENCODING_END,
         mutable_count = LIR_MUTABLE_SLICE_COUNT + LIR_SLICE_ENCODING_END - LIR_PART_SLICE_BASE };
-    XrLirIntrinsic local[string_count + 6 + LIR_SLICE_CATALOG_COUNT + mutable_count] = {{0}};
+    XrLirIntrinsic local[string_count + 5 + LIR_SLICE_CATALOG_COUNT + mutable_count] = {{0}};
     XrLirIntrinsic *entries = local;
     XrLirType *hash_parameters = NULL;
     if (flags & LIR_LIBRARY_MAP) {
@@ -93,14 +93,6 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
                 buffer_parameters, 3, mutable_bytes, true, LIR_SLICE_OPERATION_BASE + LIR_BUFFER_MUT_SLICE};
     }
     XrLirType bytes = XR_LIR_TYPE_INVALID;
-    if (flags & LIR_LIBRARY_STRICT_UTF8) {
-        XrLirType decoded = XR_LIR_TYPE_INVALID;
-        status = xr_lir_slice_type(m, XR_LIR_U8, &bytes);
-        if (status == XR_LIR_OK) status = xr_lir_nullable_type(m, XR_LIR_STRING, &decoded);
-        if (status != XR_LIR_OK) { if (entries != local) xr_free(entries); return status; }
-        entries[count++] = (XrLirIntrinsic){LIR_SLICE_ID_BASE + LIR_SLICE_STRICT_UTF8,
-            &bytes, 1, decoded, true, LIR_SLICE_OPERATION_BASE + LIR_SLICE_STRICT_UTF8};
-    }
     if (flags & LIR_LIBRARY_LOSSY_UTF8) {
         status = xr_lir_slice_type(m, XR_LIR_U8, &bytes);
         if (status != XR_LIR_OK) { if (entries != local) xr_free(entries); return status; }

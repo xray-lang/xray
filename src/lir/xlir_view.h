@@ -22,11 +22,9 @@ typedef enum XrLirSliceOperation {
     XR_LIR_SLICE_OP_COPY,
     /* Resource cleanup is a zero-operand LIR effect, never a callable role. */
     XR_LIR_SLICE_OP_CLEANUP,
-    XR_LIR_SLICE_OP_FORMAL_CLEANUP,
     /* Call and return hooks are common events, not intrinsic catalog rows. */
     XR_LIR_SLICE_OP_CALL,
     XR_LIR_SLICE_OP_RETURN,
-    XR_LIR_SLICE_OP_STRICT_UTF8,
     XR_LIR_SLICE_OP_LOSSY_UTF8,
     XR_LIR_SLICE_OP_MUT_NEW,
     XR_LIR_SLICE_OP_MUT_LEN,
@@ -69,7 +67,7 @@ XR_FUNC XrLirStatus xr_lir_slice_catalog_install(XrLirModule *);
 enum XrLirSliceLibraryFlags {
     XR_LIR_SLICE_LIBRARY_DISPLAY = 1u, XR_LIR_SLICE_LIBRARY_STRING = 2u,
     XR_LIR_SLICE_LIBRARY_RANGE = 4u, XR_LIR_SLICE_LIBRARY_MAP = 8u,
-    XR_LIR_SLICE_LIBRARY_STRICT_UTF8 = 16u, XR_LIR_SLICE_LIBRARY_LOSSY_UTF8 = 32u
+    XR_LIR_SLICE_LIBRARY_LOSSY_UTF8 = 16u
 };
 XR_FUNC XrLirStatus xr_lir_slice_library_catalog_install(XrLirModule *, uint32_t flags);
 XR_FUNC XrLirStatus xr_lir_slice_operation(const XrLirModule *, XrLirSliceOperation,
@@ -81,13 +79,11 @@ XR_FUNC XrLirStatus xr_lir_slice_part_window(const XrLirModule *, XrLirType elem
  * rows or Header addresses grants neither a live loan nor a keeper reference. */
 XR_FUNC XrLirStatus xr_lir_slice_intrinsic_view(const XrLirModule *, uint32_t id,
     XrLirSliceIntrinsic *);
-/* SLICE_CLEANUP has Unit type and no SSA operands. Its bits name one actual
- * local Slice value in the same function, solely as a keeper target. The
- * target may be unconstructed, non-dominating or already ended on this path.
- * Finish validates its producer and home; cleanup never reads its natural
- * bytes and leaves it logically dead. A read still requires a live loan. A not-yet-allocated Frame has no published keeper to retire. */
-/* SLICE_FORMAL_CLEANUP is a separate Unit/zero-operand/zero-edge effect whose
- * bits name one READ Slice formal in this function. It only ends that formal's
- * logical loan, including conditional or repeated cleanup. Its physical action
- * is NONE: no bytes, owner, slot or caller keeper is read or retired. */
+/* SLICE_CLEANUP has Unit type and no SSA operands. Its bits name one Slice
+ * value or formal of the same function and end its logical loan, also when an
+ * earlier cleanup already did. A local target may be unconstructed or
+ * non-dominating on this path. Finish validates its producer and home; cleanup
+ * never reads its natural bytes and leaves it logically dead. A read still
+ * requires a live loan. A not-yet-allocated Frame has no published keeper to
+ * retire, and a formal has none at all: its caller holds the owner. */
 #endif // XLIR_VIEW_H

@@ -962,8 +962,8 @@ static void slice_call_boundaries(void) {
                 CHECK(!homes->owned_frame_needed && !homes->frame.payload_size && !homes->workspace_count); reader=true;
             }
             for (size_t n=0;n<code->access_count;++n)
-                CHECK(code->accesses[n].operation!=XR_RBC_VALUE_SLICE ||
-                    code->accesses[n].index!=XR_LIR_SLICE_OP_FORMAL_CLEANUP);
+                CHECK(homes->source_function!=c.read.id || code->accesses[n].operation!=XR_RBC_VALUE_SLICE ||
+                    code->accesses[n].index!=XR_LIR_SLICE_OP_CLEANUP);
             for (size_t n=0;n<homes->call_count;++n) if (homes->calls[n].view_result_workspace) {
                 const XrLirHomeCall *call=&homes->calls[n];
                 CHECK(call->view_result_parameter!=UINT32_MAX && call->view_result_source_argument);

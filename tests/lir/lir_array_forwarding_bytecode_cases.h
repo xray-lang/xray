@@ -111,7 +111,7 @@ static void array_forwarding_bytecode_corruptions(enum ArrayForwardMode mode) {
         event->source=event->target; array_forwarding_reject(program); *event=original;
         event->target=event->source; array_forwarding_reject(program); *event=original;
         event->kind=XR_LIR_OWNERSHIP_BINDING_WRITE; array_forwarding_reject(program); *event=original;
-        event->view_cleanup=XR_LIR_SLICE_CLEANUP_UNCONSTRUCTED; array_forwarding_reject(program); *event=original;
+        event->view_cleanup=XR_LIR_SLICE_CLEANUP_EMPTY; array_forwarding_reject(program); *event=original;
         event->view_parameter=0; array_forwarding_reject(program); *event=original;
         XrLirHomeEvent *release=NULL;
         for (size_t n=access->index;n<code->homes->event_count;++n)

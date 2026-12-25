@@ -1779,20 +1779,26 @@ static XrtManagedStatus rbc_value_scope_error(const XrRbcModule *module,XrRbcSta
     (void)xrt_native_scope_finish_status(group,xrt_native_task_error_taken(result),source);
     return status;
 }
+/* Write the variant ORDINAL of a fieldless error into the home of VALUE. */
+static XrtManagedStatus rbc_value_error_variant(const XrRbcModule *module, XrRbcStack *stack,
+    RbcValueActivation *activation, uint32_t value, uint32_t ordinal) {
+    const XrtValueImageType *error = &activation->image->types[rbc_value_home(activation->code, value)->type - 1];
+    RbcValuePayload output = {0};
+    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, value), &output);
+    if (status != XRT_MANAGED_OK) return status;
+    if (!output.address || output.lanes || output.size != error->size) return XRT_MANAGED_ARGUMENT;
+    memset(output.address, 0, output.size);
+    rbc_task_error_tag(output.address, error->sum_tag_size, ordinal);
+    return XRT_MANAGED_OK;
+}
 /* Rebuild the fieldless error an observed TaskResult Error field holds. */
 static XrtManagedStatus rbc_value_task_error_ordinal(const XrRbcModule *module, XrRbcStack *stack,
     RbcValueActivation *activation, XrRbcValueAccess access, const XrtManagedHeader *owner, uint32_t source) {
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
     const XrtValueImageType *error = home ? &activation->image->types[home->type - 1] : NULL;
     if (!error) return XRT_MANAGED_ARGUMENT;
-    uint32_t ordinal = xrt_native_task_error_ordinal(owner, (uint32_t)error->variant_count, source);
-    RbcValuePayload output = {0};
-    XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, access.result), &output);
-    if (status != XRT_MANAGED_OK) return status;
-    if (!output.address || output.lanes || output.size != error->size) return XRT_MANAGED_ARGUMENT;
-    memset(output.address, 0, output.size);
-    rbc_task_error_tag(output.address, error->sum_tag_size, ordinal);
-    return XRT_MANAGED_OK;
+    return rbc_value_error_variant(module, stack, activation, access.result,
+        xrt_native_task_error_ordinal(owner, (uint32_t)error->variant_count, source));
 }
 static uint32_t rbc_value_sum_ordinal(const uint8_t *address,size_t width) {
     if (width==1) return *address;

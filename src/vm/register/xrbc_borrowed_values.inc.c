@@ -44,7 +44,7 @@ static bool rbc_borrowed_home_ranges(const XrRbcModule *module,const XrRbcValueC
 static XrRbcStatus rbc_borrowed_home_admit(const XrRbcModule *module,const XrRbcFunction *function,
     const XrRbcValueCode *code) {
     if (code->error_type || code->error_unit || code->task_error_literal || code->task_error_key ||
-        code->strict_utf8 || code->string_binding_setup || code->value_count==UINT32_MAX || !code->locations || code->parameter_count!=function->parameter_count ||
+        code->string_binding_setup || code->value_count==UINT32_MAX || !code->locations || code->parameter_count!=function->parameter_count ||
         (code->parameter_count && !code->parameters) || code->access_count>65536 ||
         (code->access_count && !code->accesses) || (code->argument_count && !code->arguments)) return XR_RBC_INVALID;
     for (uint32_t p=0;p<code->parameter_count;++p) {
