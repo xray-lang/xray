@@ -1371,20 +1371,21 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
         uint32_t prefix = v->op == XR_LIR_SCOPED_GO;
         if (v->operand_count < prefix || (prefix && f->values[v->operands[0] - 1].type != XR_LIR_TASK_GROUP)) goto invalid;
         if (!v->callee || v->callee > m->function_count || !xr_lir_task_handle(v->type) ||
-            (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND | XR_LIR_GO_PINNED |
-                XR_LIR_GO_THREAD))) goto invalid;
+            xr_lir_spawn_name(v) > m->literal_count ||
+            (xr_lir_spawn_facts(v) & ~(uint32_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN | XR_LIR_GO_BACKGROUND |
+                XR_LIR_GO_PINNED | XR_LIR_GO_THREAD))) goto invalid;
         /* A scope waits for its members, so none is ever background. */
         if (prefix && (v->bits & XR_LIR_GO_BACKGROUND)) goto invalid;
         if ((v->bits & XR_LIR_GO_MAIN) && (v->bits & XR_LIR_GO_PINNED)) goto invalid;
         /* A thread is a pinned spawn of a body that never suspends, outside
          * every scope, and the end of the program waits for it. */
         if ((v->bits & XR_LIR_GO_THREAD) &&
-            (prefix || (v->bits & ~(uint64_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
+            (prefix || (xr_lir_spawn_facts(v) & ~(uint32_t)XR_LIR_GO_THREAD) != XR_LIR_GO_PINNED)) goto invalid;
         const XrLirFunctionData *worker = &m->functions[v->callee - 1];
         const bool bytes = v->type == XR_LIR_TASK_BYTES;
         const bool aggregate = v->type == XR_LIR_TASK_AGGREGATE;
         if (aggregate && (!xr_lir_internal_task_result(m, worker->result) || worker->error ||
-            v->op != XR_LIR_GO || v->bits != XR_LIR_GO_SYNC)) goto invalid;
+            v->op != XR_LIR_GO || xr_lir_spawn_facts(v) != XR_LIR_GO_SYNC)) goto invalid;
         if (bytes && (!xr_lir_nullable_bytes(m, worker->result) || worker->error ||
             (v->bits & (XR_LIR_GO_THREAD | XR_LIR_GO_BACKGROUND))))
             goto invalid;
@@ -1408,14 +1409,14 @@ XR_FUNC XrLirStatus xr_lir_internal_instruction_check(const XrLirModule *m, uint
             }
             if (xr_lir_net_argument_storage(m, actual->type) &&
                 ((v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
-                 (v->bits & ~(uint64_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
+                 (xr_lir_spawn_facts(v) & ~(uint32_t)(XR_LIR_GO_MAY_SUSPEND | XR_LIR_GO_MAIN)))) goto invalid;
             if (actual->type == XR_LIR_I64) continue;
             if (!mixed_parameters) goto invalid;
             if (xr_lir_task_callable_argument(m, actual->type)) {
                 XrLirCallableType signature;
                 if (xr_lir_callable_type_view(m, actual->type, &signature) != XR_LIR_OK ||
                     !(signature.flags & XR_LIR_CALLABLE_SENDABLE) || (v->op != XR_LIR_GO && v->op != XR_LIR_SCOPED_GO) ||
-                    (v->bits & ~((uint64_t)XR_LIR_GO_MAY_SUSPEND))) goto invalid;
+                    (xr_lir_spawn_facts(v) & ~(uint32_t)XR_LIR_GO_MAY_SUSPEND)) goto invalid;
                 continue;
             }
             if (actual->type == XR_LIR_ARRAY &&

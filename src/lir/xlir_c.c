@@ -1136,6 +1136,8 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
                 c->error_metadata = true;
                 c->used_literals[xr_lir_scope_error_literal(v) - 1] |= C_LITERAL_ERROR_METADATA;
             }
+            if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && xr_lir_spawn_name(v))
+                c->used_literals[xr_lir_spawn_name(v) - 1] |= C_LITERAL_BYTES;
             if (xr_lir_task_timeout(v->op)) c->task_timeouts = true;
             if (v->op == XR_LIR_CHANNEL_SELECT) {
                 c->channels = true;

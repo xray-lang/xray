@@ -248,6 +248,7 @@ static bool source_core_function_copy(SourceContext *ctx, const XrXirModule *mod
     for (uint32_t i=0;i<original->instruction_count;++i) {
         if (!((ctx)->diagnostic.status == XR_XIR_OK)) return false;
         if (instructions[i].op==XR_XIR_CONST_STRING) instructions[i].immediate+=map.literal;
+        if (xr_xir_spawn_name(&instructions[i])) instructions[i].targets[0]+=map.literal;
         if ((uint32_t)instructions[i].type>=XR_XIR_CONSTRUCTED_TYPE_BASE && (uint32_t)instructions[i].type<XR_XIR_CONSTRUCTED_TYPE_BASE+SOURCE_CORE_TYPES)
             instructions[i].type=map.actions[instructions[i].type-XR_XIR_CONSTRUCTED_TYPE_BASE];
     }

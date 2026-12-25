@@ -83,11 +83,11 @@ static void scalar_scope_handoff(void *unused) {
     XrtTaskScope *scope = xrt_native_scope_open_reserved(sizeof(int64_t), 1);
     int64_t zero = 0, one = 1, cancelled_index = 0;
     atomic_store(&scalar_arrivals, 0);
-    XrtTaskHandle a = xrt_native_scope_submit_scalar(scope, scalar_meet, &zero, 1, 1);
-    XrtTaskHandle b = xrt_native_scope_submit_scalar(scope, scalar_meet, &one, 1, 1);
+    XrtTaskHandle a = xrt_native_scope_submit_scalar(scope, scalar_meet, &zero, 1, 1,NULL,0);
+    XrtTaskHandle b = xrt_native_scope_submit_scalar(scope, scalar_meet, &one, 1, 1,NULL,0);
     /* No runner claims the third member before its cancellation. */
     xrt_sched_lock(scheduler);
-    XrtTaskHandle cancelled = xrt_native_scope_submit_scalar(scope, scalar_meet, &cancelled_index, 1, 1);
+    XrtTaskHandle cancelled = xrt_native_scope_submit_scalar(scope, scalar_meet, &cancelled_index, 1, 1,NULL,0);
     CHECK(a && b && cancelled);
     CHECK(xrt_sched_cancel(scheduler, cancelled, 1) == XRT_MANAGED_OK);
     xrt_sched_unlock(scheduler);

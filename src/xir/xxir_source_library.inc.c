@@ -291,6 +291,12 @@ static bool source_library_instruction(SourceContext *ctx, const SourceLibraryMa
             map->functions[(uint32_t)result.immediate] == UINT32_MAX)
             return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library call identity is invalid");
         result.immediate = map->functions[(uint32_t)result.immediate];
+        if (!xr_xir_spawn_name(&result)) break;
+        if (result.targets[0] > map->literal_count)
+            return source_fail(ctx,NULL,XR_XIR_BAD_STRUCTURE,"library literal identity is invalid");
+        if (result.targets[0] > UINT32_MAX - map->literal_begin)
+            return source_fail(ctx,NULL,XR_XIR_BUDGET,"library literal identity overflow");
+        result.targets[0] += map->literal_begin;
         break;
     case XR_XIR_CALL_REQUIREMENT:
         if (!map->unit || !map->unit->library->types->interfaces ||

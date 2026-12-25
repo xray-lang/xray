@@ -180,6 +180,9 @@ enum {
     XR_LIR_GO_PINNED = 8,
     XR_LIR_GO_THREAD = 16
 };
+/* The upper half of the bits of a GO or SCOPED_GO names the literal that holds
+ * the name of the task. Without one the task has the name of its worker. */
+enum { XR_LIR_GO_NAME_SHIFT = 32 };
 /* A TASK_AWAIT or TASK_WAIT_RESULT marked LANDED, in a recovered function,
  * lands its failure on one more edge after its ordinary ones, whose target
  * receives the status first. A SCOPE_JOIN never lands: a request that arrives
@@ -421,6 +424,12 @@ static inline bool xr_lir_await_landed(const XrLirInstructionView *term) {
 static inline bool xr_lir_await_error(const XrLirInstructionView *term) {
     return (term->op == XR_LIR_TASK_AWAIT || term->op == XR_LIR_SCOPE_JOIN) &&
         term->edge_count == 2 && !((uint32_t)term->bits & ~(uint32_t)(XR_LIR_AWAIT_ABANDON | XR_LIR_AWAIT_CANCELLED));
+}
+static inline uint32_t xr_lir_spawn_facts(const XrLirInstructionView *spawn) {
+    return (uint32_t)spawn->bits;
+}
+static inline uint32_t xr_lir_spawn_name(const XrLirInstructionView *spawn) {
+    return (uint32_t)(spawn->bits >> XR_LIR_GO_NAME_SHIFT);
 }
 static inline uint32_t xr_lir_scope_error_literal(const XrLirInstructionView *join) {
     return (uint32_t)(join->bits >> 32);
