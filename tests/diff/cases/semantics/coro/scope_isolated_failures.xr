@@ -1,0 +1,134 @@
+// What an isolated scope does with members that fail, are cancelled or outlive
+// the reason to leave it.
+import time
+enum A { One, Two { n: i64 } }
+
+fn fails(n: i64) throws(A) -> i64 {
+    if (n % 2 == 0) { throw A.Two { n: n } }
+    return n
+}
+// Says that it runs, so that whoever stops it finds its cleanup registered.
+fn slow(ready: Sender<i64>) -> i64 {
+    defer { print("cleanup") }
+    _ = ready.send(1)
+    time.sleep(100000)
+    return 1
+}
+
+fn show(e: TaskFailures<A>) {
+    for (f in e.errors) {
+        match (f.error) {
+            A.One => print(f.name, f.position, "one"),
+            A.Two { n } => print(f.name, f.position, n),
+        }
+    }
+}
+// A member that was cancelled by itself has a position and no entry.
+fn stopped() throws(TaskFailures<A>) {
+    scope(isolated) {
+        const (tx, rx) = Channel<i64>(1)
+        var t = go slow(tx)
+        go fails(2)
+        _ = rx.recv()
+        t.cancel()
+        go fails(1)
+        go fails(4)
+    }
+}
+// Waiting for a member that failed makes its error one of the body.
+fn awaited() throws(A | TaskFailures<A>) {
+    scope(isolated) {
+        const (tx, rx) = Channel<i64>(1)
+        go slow(tx)
+        _ = rx.recv()
+        var t = go fails(6)
+        print(await t)
+    }
+}
+fn seen() throws(TaskFailures<A>) {
+    scope(isolated) {
+        var t = go fails(8)
+        match (t.awaitResult()) {
+            TaskResult.Error { error } => print("seen"),
+            _ => print("no"),
+        }
+    }
+}
+fn leaves() throws(TaskFailures<A>) -> i64 {
+    var turns = 0
+    for (n in 0..6) {
+        turns += 1
+        scope(isolated) {
+            go fails(n * 2 + 1)
+            if (n == 1) { continue }
+            if (n == 3) { break }
+        }
+    }
+    return turns
+}
+fn replaced() throws(TaskFailures<A>) -> i64 {
+    for (n in 1..6) {
+        scope(isolated) {
+            go fails(n)
+            if (n == 2) { return 7 }
+        }
+        print("turn", n)
+    }
+    return 0
+}
+// A group can be a member of another one.
+fn group(n: i64) throws(TaskFailures<A>) {
+    scope(isolated) {
+        go fails(n)
+        go fails(n + 1)
+        go fails(n + 2)
+    }
+}
+fn nested() throws(TaskFailures<TaskFailures<A>>) {
+    scope(isolated) {
+        go(name: "inner") group(2)
+        go(name: "other") group(3)
+    }
+}
+fn single(ready: Receiver<i64>) throws(TaskFailures<A>) {
+    _ = ready.recv()
+    scope(isolated) { go fails(4) }
+}
+fn inside() throws(TaskFailures<A>) {
+    const (tx, rx) = Channel<i64>(1)
+    scope {
+        go single(rx)
+        go slow(tx)
+    }
+}
+fn many() throws(TaskFailures<A>) {
+    scope(isolated) { for (n in 0..40) { go fails(n) } }
+}
+// Members that cannot fail need no try.
+fn no_errors() {
+    scope(isolated) {
+        go print_row(1)
+    }
+}
+fn print_row(n: i64) { print("row", n) }
+fn run() {
+    try { stopped() } catch (e) { show(e) }
+    try { awaited() } catch (e: A) { print("body") } catch (e: TaskFailures<A>) { print("group") }
+    try { seen() } catch (e) { show(e) }
+    try { print(leaves()) } catch (e) { show(e) }
+    try { print(replaced()) } catch (e) { show(e) }
+    try { nested() } catch (e) {
+        for (f in e.errors) { print(f.name, f.position); show(f.error) }
+    }
+    try { inside() } catch (e) { show(e) }
+    try { many() } catch (e) {
+        var sum = 0
+        var sorted = true
+        var last = -1
+        for (f in e.errors) { sum += f.position; sorted = sorted && f.position > last; last = f.position }
+        print(len(e.errors), sum, sorted)
+    }
+    print((try? stopped()) == null)
+    no_errors()
+}
+run()

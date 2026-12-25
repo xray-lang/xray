@@ -488,6 +488,21 @@ XR_FUNC XrtManagedStatus xrt_sched_task_timeout(XrtScheduler *, XrtTaskHandle in
     int64_t milliseconds, uint32_t source, XrtTaskHandle *empty);
 XR_FUNC XrtManagedStatus xrt_sched_retain(XrtScheduler *, XrtTaskHandle);
 XR_FUNC XrtManagedStatus xrt_sched_release(XrtScheduler *, XrtTaskHandle);
+/* Where the error that a scope passes on goes: a value of TYPE of IMAGE, SIZE
+ * bytes at ERROR. METADATA describes the error of the members. ROWS makes the
+ * Array of the failures of an isolated scope in its empty output, and copies
+ * what the rows hold. */
+typedef struct XrtScopeErrorHome {
+    const struct XrtValueImage *image;
+    uint32_t type;
+    const uint8_t *metadata;
+    size_t metadata_size;
+    void *error;
+    size_t size;
+    XrtManagedStatus (*rows)(void *context, uint32_t type, const void *rows, size_t count, XrtManagedHeader **empty);
+    void *context;
+} XrtScopeErrorHome;
+XR_FUNC bool xrt_scope_error_receive(XrtTaskScope *, XrtTaskResult, const XrtScopeErrorHome *, uint32_t source);
 /* Drops the value a finished task delivered to the only wait that can name
  * it, before that wait releases its handle. */
 XR_FUNC void xrt_sched_drop_delivered(XrtScheduler *, XrtTaskHandle);

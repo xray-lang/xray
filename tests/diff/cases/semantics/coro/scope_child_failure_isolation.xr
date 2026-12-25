@@ -1,32 +1,31 @@
-enum DiffScopeErr { Msg { message: string } }
+// A member of an isolated scope that fails stops none of the others.
+import time
+enum Failure { Msg { message: string } }
 
-fn ok(ch: Channel<i64>) -> i64 {
-    ch.send(1)
-    return 11
+fn ok(tx: Sender<i64>) { time.sleep(10); _ = tx.send(1) }
+fn fail(tx: Sender<i64>) throws(Failure) {
+    _ = tx.send(10)
+    throw Failure.Msg { message: "stopped" }
 }
-
-fn fail(ch: Channel<i64>) -> i64 {
-    ch.send(10)
-    throw DiffScopeErr.Msg { message: "diff_fail" }
-    return 0
-}
-
-fn recv_sum(ch: Channel<i64>, count: i64) -> i64 {
+fn received(rx: Receiver<i64>, count: i64) -> i64 {
     var sum = 0
-    for (var i = 0; i < count; i++) {
-        match (ch.recv()) {
-            Recv.Value { value: v } => { sum = sum + v },
-            _ => {},
-        }
+    for (_ in 0..count) {
+        match (rx.recv()) { Recv.Value { value } => { sum += value }, _ => { print("none") } }
     }
     return sum
 }
-
-const ch = Channel<i64>(2)
-scope {
-    go ok(ch)
-    go fail(ch)
+fn run() {
+    const (tx, rx) = Channel<i64>(2)
+    try {
+        scope(isolated) {
+            go ok(tx)
+            go fail(tx)
+        }
+    } catch (e) {
+        for (failure in e.errors) {
+            match (failure.error) { Failure.Msg { message } => print(failure.name, message) }
+        }
+    }
+    print(received(rx, 2))
 }
-
-print(recv_sum(ch, 2))
-ch.close()
+run()

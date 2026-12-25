@@ -13,6 +13,7 @@
 #include "xxir_nominal_access.h"
 #include "xxir_overflow.h"
 #include "xxir_source.h"
+#include "xxir_task_failures.h"
 #include "xxir_test_failure.h"
 #include "xxir_display.h"
 #include "xxir_format.h"
@@ -1789,7 +1790,7 @@ static bool source_function_call(SourceContext *ctx,SourceNode *node,SourceName 
 /* A declaration of the program, or a class that the language supplies. */
 static SourceName *source_named_callable(SourceContext *ctx, SourceNode *node, const char *name) {
     SourceName *binding = visible_name(ctx, name);
-    return binding || !source_prelude_class_name(ctx, node, name) ? binding : source_prelude_lookup(ctx, name);
+    return binding || !source_prelude_written_name(ctx, node, name) ? binding : source_prelude_lookup(ctx, name);
 }
 /* What the bare name in front of the arguments means, or NULL without one. */
 static SourceName *source_callee_name(SourceContext *ctx, SourceNode *node) {

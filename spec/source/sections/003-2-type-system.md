@@ -33,7 +33,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | 借用视图 | `Slice<T>` / `MutSlice<T>`（共享只读 / 独占可写，不拥有元素，见 §2.4.2） |
 | Prelude 特殊类型/命名空间 | `JSON`（含 `JSON.Value` / `JSON.Object`）、`BigInt`、`Range`、`Regex`、`Atomic<T>`、`Path`、`Thread<T>`、`Os*` 同步类型 |
 | 模块导出类型 | `DateTime`、`Logger`、`NetConn`、`NetListener`、`Plan`、`Mutex<T>` 等；必须从定义它们的模块显式 import |
-| 错误处理 prelude | `TestFailure`（见 §12） |
+| 错误处理 prelude | `TestFailure`（见 §12）、`TaskFailure<E>` / `TaskFailures<E>`（见 §10.7） |
 | Nullable | `T?` |
 | Union | `A \| B \| ...` |
 | Tuple | `(T1, T2, ...)` |
@@ -51,7 +51,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 
 #### 2.2.1 内置符号登记表
 
-下表根据 `stdlib/prelude/builtin_symbols.def` 和 `stdlib/prelude/test_failure.xr` 生成，列出无需 import 即可命名的符号。表外的大写名字必须来自 import 或用户声明。
+下表根据 `stdlib/prelude/builtin_symbols.def`、`stdlib/prelude/test_failure.xr` 和 `stdlib/prelude/task_failures.xr` 生成，列出无需 import 即可命名的符号。表外的大写名字必须来自 import 或用户声明。
 
 **内置类型**
 
@@ -93,6 +93,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | 解析器内建 |
+| `TaskFailure<E>` | prelude |
 | `Thread<T>` | prelude |
 
 **内置 enum**
@@ -113,6 +114,7 @@ Xray 是静态类型语言；每个表达式在编译期有确定类型。类型
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
 | `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
 | `TestFailure` | `Failed` |
+| `TaskFailures<E>` | `Failed` |
 
 **内置约束接口**
 
@@ -1197,7 +1199,7 @@ Xray is statically typed; every expression has a determined type at compile time
 | Borrowed view | `Slice<T>` / `MutSlice<T>` (shared read-only / exclusive writable; no element ownership, see §2.4.2) |
 | Special prelude types/namespaces | `JSON` (including `JSON.Value` / `JSON.Object`), `BigInt`, `Range`, `Regex`, `Atomic<T>`, `Path`, `Thread<T>`, and the `Os*` synchronization types |
 | Module-exported types | `DateTime`, `Logger`, `NetConn`, `NetListener`, `Plan`, `Mutex<T>`, and others; these require explicit imports from their defining modules |
-| Error-handling prelude | `TestFailure` (see §12) |
+| Error-handling prelude | `TestFailure` (see §12), `TaskFailure<E>` / `TaskFailures<E>` (see §10.7) |
 | Nullable | `T?` |
 | Union | `A \| B \| ...` |
 | Tuple | `(T1, T2, ...)` |
@@ -1215,7 +1217,7 @@ Predeclared type names whose ordinary declarations live in a standard-library mo
 
 #### 2.2.1 Built-in symbol registry
 
-This table lists names available without an import. It is generated from `stdlib/prelude/builtin_symbols.def` and `stdlib/prelude/test_failure.xr`. Any other capitalized name comes from an import or a user declaration.
+This table lists names available without an import. It is generated from `stdlib/prelude/builtin_symbols.def`, `stdlib/prelude/test_failure.xr` and `stdlib/prelude/task_failures.xr`. Any other capitalized name comes from an import or a user declaration.
 
 **Built-in types**
 
@@ -1257,6 +1259,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `Set<T>` | prelude |
 | `Slice<T>` | prelude |
 | `Task<T, E>` | resolver built-in |
+| `TaskFailure<E>` | prelude |
 | `Thread<T>` | prelude |
 
 **Built-in enums**
@@ -1277,6 +1280,7 @@ This table lists names available without an import. It is generated from `stdlib
 | `TrySendResult<T>` | `Sent` \| `Closed` \| `Full` |
 | `TaskResult<T, E>` | `Success` \| `Error` \| `Cancelled` |
 | `TestFailure` | `Failed` |
+| `TaskFailures<E>` | `Failed` |
 
 **Built-in constraint interfaces**
 

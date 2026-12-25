@@ -203,6 +203,7 @@ class NativeDeclarations(unittest.TestCase):
                              'stdlib/prelude/map.xr', 'stdlib/prelude/set.xr', 'stdlib/prelude/string.xr', 'stdlib/prelude/text.xr',
                              'stdlib/json/types.xr', 'stdlib/prelude/range.xr', 'stdlib/prelude/stringable.xr',
                              'stdlib/prelude/context_key.xr', 'stdlib/prelude/test_failure.xr',
+                             'stdlib/prelude/task_failures.xr',
                              'stdlib/prelude/builtin_symbols.def', 'src/xir/xcore_declarations.xr',
                              'stdlib/defs/core.def', 'stdlib/mem/mem.xr', 'stdlib/net/net.xr',
                              'src/shared/xr_target_query_registry_gen.h',

@@ -152,7 +152,9 @@ static void test_task_group_words(void) {
     code[4] = XR_RBC_SCOPE_JOIN | (1u << 24);
     reject_prepare(&fixture.module, 0, NULL, 0);
     emit(code, 4, XR_RBC_SCOPE_JOIN, 0, 1, 0);
-    code[0] = XR_RBC_SCOPE_BEGIN | (1u << 16); /* opening a group has no option */
+    emit(code, 0, XR_RBC_SCOPE_BEGIN, 0, 1, 0); /* a member that fails leaves the others running */
+    CHECK(execute(&fixture.module, 0, NULL, 0, &bits) == XR_RBC_OK && bits == 7);
+    code[0] = XR_RBC_SCOPE_BEGIN | (2u << 16); /* the only option of a group */
     reject_prepare(&fixture.module, 0, NULL, 0);
 }
 
@@ -489,7 +491,7 @@ static void test_encoding(void) {
         {XR_RBC_JMP, 0, 0, 0, XR_RBC_JUMP_MAX + 1},
         {XR_RBC_JMP, 0, 0, 0, XR_RBC_JUMP_MIN - 1},
         {XR_RBC_RET0, 1, 0, 0, 0},
-        {XR_RBC_SCOPE_BEGIN, 0, 1, 0, 0},
+        {XR_RBC_SCOPE_BEGIN, 0, 0, 1, 0},
         {XR_RBC_SCOPE_JOIN, 0, 0, 1, 0},
         {XR_RBC_MOV, 0, 0, 1, 0},
         {XR_RBC_FLEK, 255, 0, 0, 0},

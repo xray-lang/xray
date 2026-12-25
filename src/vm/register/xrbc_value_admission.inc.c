@@ -854,6 +854,19 @@ static bool rbc_error_home(const XrRbcModule *module,const XrRbcValueCode *code,
             image->types[type-1].dynamic_owners) && rbc_value_inline(module,code,value,output);
 }
 
+/* What an isolated group passes on for members that throw MEMBER: one Array,
+ * whose rows hold the name, the position and the error of each. */
+static bool rbc_scope_failures(const XrtValueImage *image, uint32_t type, uint32_t member) {
+    const XrtValueImageType *sum = &image->types[type - 1];
+    if (sum->variant_count != 1 || sum->field_count != 1) return false;
+    const uint32_t rows = image->slots[sum->first_field].type;
+    if (rbc_image_value_kind(image, rows) != XRT_VALUE_ARRAY_INLINE) return false;
+    const XrtValueImageType *row = &image->types[image->types[rows - 1].element - 1];
+    const XrtValueImageSlot *fields = &image->slots[row->first_field];
+    return row->kind == XRT_VALUE_RECORD && row->field_count == 3 &&
+        rbc_image_value_kind(image, fields[0].type) == XRT_VALUE_STRING &&
+        rbc_image_value_kind(image, fields[1].type) == XRT_VALUE_I64 && fields[2].type == member;
+}
 /* The error edge of an await or a join receives the variant alone, or an error
  * with fields that the description in the access names. */
 static bool rbc_received_error(const XrRbcModule *module, const XrRbcValueCode *code, XrRbcValueAccess a,
@@ -1264,7 +1277,10 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             (rbc_register_kind(function, a.window) != XR_RBC_BITS &&
              rbc_register_kind(function, a.window) != XR_RBC_CALL_WINDOW) ||
             xr_rbc_word_op(prior) != XR_RBC_SCOPE_JOIN_ERROR || ((prior >> 16) & 255u) != a.window) return false;
-        return rbc_received_error(module, code, a, home->type);
+        if (rbc_received_error(module, code, a, home->type)) return true;
+        const uint32_t member = rbc_error_literal_type(module, a.index, a.other, true);
+        return member && rbc_task_error_row(module, home->type) &&
+            rbc_error_home(module, code, a.result, home->type, true) && rbc_scope_failures(image, home->type, member);
     }
     case XR_RBC_VALUE_TASK_ERROR: {
         /* A finished task's business error, rebuilt in the error edge's

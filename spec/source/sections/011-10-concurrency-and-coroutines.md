@@ -166,7 +166,7 @@ var bounded = Task.timeout(task, 1000)
 
 已返回的聚合结果不由余任务的后续结局追溯改写；余任务的后续业务错误和取消仍按原有归属与各自通道处理，不能因聚合调用先返回而丢弃。任一任务 panic 都结束进程。这里规定返回与清理的时机，不补定下述 `Task.firstSuccess` 的混合结果仲裁，也不改变 `Task.timeout` 的规则。
 
-前三者接受同构的 `Array<Task<T, E>>`，不隐式擦除异构结果或错误类型。类型不同的任务用 scope 加逐个等待。`TaskFailures<E>` 只汇总业务失败任务的调试名称、位置以及错误值 E，不包含 `Cancelled`；scope 的位置是实际成员注册序号，库聚合函数的位置是输入位置。具体字段名不由上述语义记法定义。`Task.firstSuccess` 全部未成功时的混合选择仍须单独规定。
+前三者接受同构的 `Array<Task<T, E>>`，不隐式擦除异构结果或错误类型。类型不同的任务用 scope 加逐个等待。`TaskFailures<E>` 只汇总业务失败任务的调试名称、位置以及错误值 E，不包含 `Cancelled`；scope 的位置是实际成员注册序号，库聚合函数的位置是输入位置。类型声明见 §10.7。`Task.firstSuccess` 全部未成功时的混合选择仍须单独规定。
 
 ### 10.4 `Task<T, E>` 句柄
 
@@ -366,6 +366,46 @@ ScopeStmt ::= 'scope' ('(' 'isolated' ')')? Block
 设 B 为主体经过局部 catch 后仍会逃逸的业务错误集合（包括 handler 自己抛出的错误），E 为直接 go 子任务声明错误类型的 union。默认 scope 的完整业务错误类型为 `B | E`；isolated 为 `B | TaskFailures<E>`，其中 E=Never 时不产生子业务汇总通道。B、E 都为 Never 时，两种 scope 的业务错误类型均为 Never。这个空通道规则不为所有类型位置定义 `TaskFailures<Never> = Never`。`try?` / `try!` 可以消去相应业务逃逸，不能捕获 panic。最终完整逃逸集合仍须属于所在函数声明。
 
 主体正常结束时，先执行主体的 `defer`，再释放所有主体局部绑定，最后等待成员（包括 `defer` 内启动的成员）。因此在 scope 中持有最后一份发送端的 worker 池可以自动关闭并结束。此顺序只规定引用释放时机。主体发生业务错误或向外 return/break/continue 时，两种 scope 都取消并 drain 已接管成员。isolated 的子失败本身不取消兄弟。待履行的正常控制转移必须拥有其值并保活主体帧和有效借用；只有 drain 后没有更高优先级失败才履行。其余失败保留原始载荷用于次级诊断并按唯一拥有责任释放。isolated 主体错误直接传播时，子业务错误仅作次级诊断，不隐式包装主体错误。
+
+`TaskFailures<E>` 是内建类型，声明如下：
+
+<!-- xr-source:example coro-task-failures -->
+```xray @id=coro-task-failures @fragment
+export struct TaskFailure<E: Error> {
+    name: string
+    position: i64
+    error: E
+}
+export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
+```
+<!-- /xr-source -->
+
+每个业务失败的成员占一项，按 `position` 升序。`position` 从 0 起计 scope 接管的全部成员，成功和取消的成员也占号。`name` 是 `go(name: ...)` 给出的名称，没有时是函数名。它只有一个变体，`catch` 绑定的值可以直接用 `e.errors` 取列表，不必先写 `match`。
+
+<!-- xr-source:example coro-scope-isolated -->
+```xray @id=coro-scope-isolated @check
+enum Refused { Missing, Limit { most: i64 } }
+fn load(part: i64) throws(Refused) {
+    if (part == 1) { throw Refused.Missing }
+    if (part == 2) { throw Refused.Limit { most: 8 } }
+}
+fn loadAll() throws(TaskFailures<Refused>) {
+    scope(isolated) {
+        go load(0)
+        go(name: "second") load(1)
+        go load(2)
+    }
+}
+fn main() {
+    try { loadAll() } catch (e) {
+        for (failure in e.errors) {
+            print(failure.position, failure.name)   // 1 second，然后 2 load
+        }
+    }
+}
+main()
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example coro-scope -->
 ```xray @id=coro-scope @check
@@ -812,7 +852,7 @@ Remaining tasks retain their original scope and executor ownership. The executor
 
 Later outcomes of the remaining tasks do not retroactively replace an aggregate result already returned. Their subsequent business errors and cancellation continue through their original owners and applicable channels; early aggregate return cannot discard them. A panic in any task terminates the process. This rule specifies return and cleanup timing. It does not settle the mixed-outcome arbitration for `Task.firstSuccess` described below or change `Task.timeout`.
 
-The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. This semantic notation does not define concrete field names. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
+The first three functions accept homogeneous `Array<Task<T, E>>`, without implicit erasure of heterogeneous result or error types. Use a scope and individual waits for different types. `TaskFailures<E>` records only business failures: task debug names, positions, and error values E. It contains no `Cancelled`. A scope position is the actual member registration ordinal; a library aggregate position is the input position. §10.7 declares the type. Mixed outcomes when no task succeeds in `Task.firstSuccess` require a separate decision.
 
 ### 10.4 The `Task<T, E>` handle
 
@@ -1012,6 +1052,46 @@ A panic in any member terminates the process at the fault (§8.2). This table sp
 Let B be the business errors escaping the body after local catches, including errors raised by handlers, and E the union of the declared error types of direct go children. Default scope has complete business error type `B | E`; isolated scope has `B | TaskFailures<E>`, with no child business aggregate channel when E=Never. Both forms have business error type Never when B and E are Never. This empty-channel rule does not define `TaskFailures<Never> = Never` in every type position. `try?` / `try!` can remove business escape, but cannot intercept a panic. The full escaping set must still fit the enclosing function's declaration.
 
 On normal completion, execute the body’s `defer` blocks, then release its local bindings, then join the members, including any started by a body `defer`. A worker pool whose scope holds the last sender can therefore terminate through automatic closure. This order governs the timing of reference release. A body error or an outward return/break/continue cancels and drains accepted members in both forms. An isolated child failure alone does not cancel siblings. A pending normal control transfer must own its value and retain the body frame and valid loans; it is fulfilled only after draining finds no higher-priority failure. Other failures retain their original payloads for secondary diagnostics and release under unique ownership. When an isolated body error propagates directly, child business errors are secondary diagnostics; the body error is not implicitly wrapped.
+
+`TaskFailures<E>` is a built-in type with this declaration:
+
+<!-- xr-source:example coro-task-failures -->
+```xray @id=coro-task-failures @fragment
+export struct TaskFailure<E: Error> {
+    name: string
+    position: i64
+    error: E
+}
+export enum TaskFailures<E: Error> { Failed { errors: Array<TaskFailure<E>> } }
+```
+<!-- /xr-source -->
+
+Each member that ended with a business error has one entry, in the order of `position`. `position` counts every member that the scope took on from 0, including those that succeeded or were cancelled. `name` is the name given by `go(name: ...)`, or that of the function without one. The type has a single variant, so `e.errors` reads the list of a caught value without a `match`.
+
+<!-- xr-source:example coro-scope-isolated -->
+```xray @id=coro-scope-isolated @check
+enum Refused { Missing, Limit { most: i64 } }
+fn load(part: i64) throws(Refused) {
+    if (part == 1) { throw Refused.Missing }
+    if (part == 2) { throw Refused.Limit { most: 8 } }
+}
+fn loadAll() throws(TaskFailures<Refused>) {
+    scope(isolated) {
+        go load(0)
+        go(name: "second") load(1)
+        go load(2)
+    }
+}
+fn main() {
+    try { loadAll() } catch (e) {
+        for (failure in e.errors) {
+            print(failure.position, failure.name)   // 1 second，然后 2 load
+        }
+    }
+}
+main()
+```
+<!-- /xr-source -->
 
 <!-- xr-source:example coro-scope -->
 ```xray @id=coro-scope @check

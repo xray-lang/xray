@@ -454,6 +454,8 @@ static XrHirId build_statement(HirBuilder *b, const AstNode *syntax) {
     case AST_SCOPE_BLOCK: {
         XrHirId node = build_wrapped(b, XR_HIR_NODE_TASK_SCOPE, syntax, syntax->as.scope_block.body);
         node_at(b, node)->data = syntax->as.scope_block.scope_mode;
+        if (syntax->as.scope_block.scope_mode == XR_SOURCE_SCOPE_ISOLATED)
+            (void)find_ambient(b, text_of(b, "TaskFailures"), true);
         return node;
     }
     case AST_FUNCTION_DECL: case AST_CLASS_DECL: case AST_STRUCT_DECL: case AST_UNION_DECL: case AST_ENUM_DECL:

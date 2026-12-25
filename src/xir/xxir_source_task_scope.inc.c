@@ -102,6 +102,18 @@ static bool source_scope_unwind(SourceContext *ctx,SourceNode *node,const Source
     body->blocks[cleanup->unwind_join].unwinding=body->blocks[body->block_count-1].unwinding=true;
     return source_recipe_append(ctx,(XrXirInstruction){.op=XR_XIR_JUMP,.type=XR_XIR_UNIT},NULL);
 }
+/* What a scope passes on for members that throw ERROR. An isolated one lists
+ * the error of every member that failed. */
+static bool source_scope_error(SourceContext *ctx,SourceNode *node,const SourceTaskScope *scope,XrXirType *error) {
+    if(scope->mode!=XR_SOURCE_SCOPE_ISOLATED)return true;
+    const SourceName *failures=source_prelude_name(ctx,XIR_TASK_FAILURES_NAME);
+    if(!failures||failures->kind!=SOURCE_NOMINAL)
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"an isolated scope needs the TaskFailures of the library");
+    XrXirType *argument=source_alloc(ctx,1,sizeof(*argument));if(!argument)return false;
+    *argument=*error;
+    return source_intern_type(ctx,(XrXirTypeNode){.kind=XR_XIR_TYPE_NOMINAL,
+        .nominal={failures->index,argument,1,NULL,0}},error);
+}
 static bool source_task_scope(SourceContext *ctx,SourceNode *node) {
     SourceScopeBlockForm scope = source_scope_block_form(ctx, node);SourceFunction *body=ctx->bodies+ctx->function;
     if(!scope.body||!source_is_block(scope.body)||
@@ -122,7 +134,8 @@ static bool source_task_scope(SourceContext *ctx,SourceNode *node) {
     if(ok&&group.body_error!=XR_XIR_NEVER)
         ok=source_local_accept(ctx,node,group.body_error,group.handler,false);
     if(ok&&group.child_error!=XR_XIR_NEVER) {
-        ok=source_local_accept(ctx,node,group.child_error,group.handler,false)&&
+        ok=source_scope_error(ctx,node,&group,&group.child_error)&&
+            source_local_accept(ctx,node,group.child_error,group.handler,false)&&
             source_task_type(ctx,node,XR_XIR_UNIT,group.child_error,&group.group.type);
         if(ok) {
             if(body->region_sealed||group.begin>=body->count||

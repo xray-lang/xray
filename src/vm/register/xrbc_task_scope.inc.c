@@ -23,7 +23,7 @@ static XrtTaskScope *rbc_scope_take(XrRbcStack *stack) {
 static void rbc_scope_pop(XrRbcStack *stack) {
     xrt_native_scope_drop(rbc_scope_take(stack));
 }
-static XrtManagedStatus rbc_scope_begin(XrRbcStack *stack, uint32_t slot, uint32_t source) {
+static XrtManagedStatus rbc_scope_begin(XrRbcStack *stack, uint32_t slot, bool isolated, uint32_t source) {
     stack->scheduler = xrt_execution_tasks();
     void *block = NULL;
     XrtBillingOwner *billing = NULL;
@@ -33,6 +33,7 @@ static XrtManagedStatus rbc_scope_begin(XrRbcStack *stack, uint32_t slot, uint32
     RbcTaskGroup *group = block;
     *group = (RbcTaskGroup){.handle=xrt_native_scope_open_reserved(0,source),.parent=stack->group,
         .depth=stack->depth,.slot=slot};
+    if (isolated) xrt_native_scope_isolate(group->handle);
     stack->group = group;
     stack->slots[stack->frames[stack->depth - 1].base + slot].group = group;
     return XRT_MANAGED_OK;

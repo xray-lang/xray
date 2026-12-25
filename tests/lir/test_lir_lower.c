@@ -2130,7 +2130,11 @@ static void task_scope_exits(void) {
          "fn run() throws(Failure){scope{go child()}}\ntry! run()", 1, 0, 1, 2},
         {"enum Failure{Bad}\nenum Loss{Gone}\nfn child() throws(Failure){throw Failure.Bad}\n"
          "fn other() throws(Loss){throw Loss.Gone}\n"
-         "fn run() throws(Failure|Loss){scope{go child();go other()}}\ntry! run()", 1, 0, 1, 2}
+         "fn run() throws(Failure|Loss){scope{go child();go other()}}\ntry! run()", 1, 0, 1, 2},
+        /* An isolated scope passes on an error of its own, also when the errors
+         * of the members are ordinals. */
+        {"enum Failure{Bad}\nfn child() throws(Failure){throw Failure.Bad}\n"
+         "fn run() throws(TaskFailures<Failure>){scope(isolated){go child()}}\ntry! run()", 1, 0, 1, 2}
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         XrLirLowered output = lower_text(cases[i].text);
@@ -2168,6 +2172,18 @@ static void task_scope_exits(void) {
         CHECK(described >= cases[i].described && (cases[i].described || !described));
         xr_lir_lowered_free(&output);
     }
+}
+
+/* The text names the options of a group and of a task. A task that is given no
+ * name has none here: it goes by its worker. */
+static void task_options_print(void) {
+    XrLirLowered output = lower_text("fn child(){}\nfn run(){scope(isolated){go(name:\"first\") child();go child()}}\nrun()");
+    Text printed = {0};
+    OK(xr_lir_print(output.module, write_text, &printed));
+    CHECK(strstr(printed.bytes, "scope_begin task_group isolated"));
+    const char *named = strstr(printed.bytes, " name-literal#");
+    CHECK(named && !strstr(named + 1, " name-literal#"));
+    xr_lir_lowered_free(&output);
 }
 
 /* Whether the block of this instruction has a way out for a cancelled wait. */
@@ -2329,6 +2345,7 @@ static void cancel_checkpoint(void) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     cancel_checkpoint();
+    task_options_print();
     cold_task_scope();
     task_scope_exits();
     cleanup_runs_on_every_exit();

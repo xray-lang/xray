@@ -1,0 +1,30 @@
+// A cancellation of the parent goes on, and takes the errors of the members with it.
+import time
+enum A { One }
+fn fails() throws(A) { throw A.One }
+fn slow(ready: Sender<i64>) {
+    defer { print("member cleanup") }
+    _ = ready.send(1)
+    time.sleep(100000)
+}
+fn parent(ready: Sender<i64>) throws(TaskFailures<A>) {
+    defer { print("parent cleanup") }
+    scope(isolated) {
+        go fails()
+        go slow(ready)
+    }
+    print("never")
+}
+fn run() {
+    const (tx, rx) = Channel<i64>(1)
+    var t = go parent(tx)
+    _ = rx.recv()
+    t.cancel()
+    match (t.awaitResult()) {
+
+        TaskResult.Error { error } => print("error"),
+        TaskResult.Cancelled => print("cancelled"),
+        _ => print("success"),
+    }
+}
+run()
