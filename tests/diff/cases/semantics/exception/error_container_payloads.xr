@@ -1,0 +1,91 @@
+// A field of an error is any container, tuple or nullable of what an error holds.
+struct Spot {
+    line: i64
+    name: string
+}
+enum Level { Low, High }
+enum Cause { Unknown, Read { code: i64, path: string } }
+enum Fault {
+    Rows { counts: Map<string, i64>, names: Map<i64, string>, seen: Set<string>, levels: Set<Level> },
+    Maybe { spot: Spot?, cause: Cause?, text: string?, code: i64?, none: i64? },
+    Pair { at: (i64, string), one: (bool,), spots: Array<(Spot, i64?)> },
+    Deep { grid: Array<Array<i64>>, tables: Array<Map<string, i64>>, spots: Map<string, Array<Spot>>, gaps: Array<string?> },
+    Nested { all: Map<string, Map<string, Map<string, Map<string, i64>>>>, last: i64 },
+    Long { numbers: Set<i64>, empty: Map<string, Spot>, blank: Map<string, i64>, bare: Set<i64> },
+}
+fn fail(n: i64) throws(Fault) -> i64 {
+    const read = Cause.Read { code: 7, path: "in" }
+    const spot = Spot{ line: n, name: "s" }
+    if (n == 1) {
+        var levels: Set<Level> = Set<Level>()
+        levels.add(Level.High)
+        var seen: Set<string> = Set<string>()
+        seen.add("q")
+        seen.add("r")
+        throw Fault.Rows { counts: {"a": n, "b": 2}, names: {4: "x"}, seen: seen, levels: levels }
+    }
+    if (n == 2) { throw Fault.Maybe { spot: spot, cause: read, text: "t", code: 5, none: null } }
+    if (n == 3) { throw Fault.Pair { at: (n, "p"), one: (true,), spots: [(spot, 8), (spot, null)] } }
+    if (n == 4) { throw Fault.Deep { grid: [[1], [], [2, n]], tables: [{"a": 1}, {}], spots: {"k": [spot]}, gaps: ["g", null] } }
+    if (n == 5) { throw Fault.Nested { all: {"a": {"b": {"c": {"d": 1}}}}, last: 6 } }
+    if (n == 6) {
+        var numbers: Set<i64> = Set<i64>()
+        for (i in 0..130) { numbers.add(i) }
+        throw Fault.Long { numbers: numbers, empty: {}, blank: {}, bare: Set<i64>() }
+    }
+    return n
+}
+fn told(n: i64) {
+    try { print(fail(n)) } catch (e) {
+        match (e) {
+            Fault.Rows { counts, names, seen, levels } => print(counts, names, seen, levels.contains(Level.High), levels.contains(Level.Low)),
+            Fault.Maybe { spot, cause, text, code, none } => {
+                print(spot?.line, text, code, none, cause == null)
+            },
+            Fault.Pair { at, one, spots } => {
+                const (first, column) = spots[0]
+                const (second, missing) = spots[1]
+                print(at, one, first.name, column, second.line, missing)
+            },
+            Fault.Deep { grid, tables, spots, gaps } => print(grid, tables, spots["k"]?[0].name, gaps),
+            Fault.Nested { all, last } => print(all, last),
+            Fault.Long { numbers, empty, blank, bare } => print(len(numbers), len(empty), blank, bare),
+        }
+    }
+}
+for (n in 0..7) { told(n) }
+
+// The error of a task travels to the one that waits for it.
+fn awaited(n: i64) {
+    const task = go fail(n)
+    try { print(await task) } catch (e) {
+        match (e) {
+            Fault.Rows { counts, seen } => print(counts, seen),
+            Fault.Deep { grid, spots } => print(grid, spots["k"]?[0].line),
+            _ => print("other"),
+        }
+    }
+}
+awaited(1)
+awaited(4)
+awaited(5)
+
+// A caller that throws one of several errors passes the same value on.
+enum Other { Odd }
+fn either(n: i64) throws(Fault | Other) -> i64 {
+    if (n == 9) { throw Other.Odd }
+    return fail(n)
+}
+fn sorted(n: i64) {
+    try { print(either(n)) } catch (e: Fault) {
+        match (e) {
+            Fault.Pair { at, spots } => print(at, len(spots)),
+            _ => print("fault"),
+        }
+    } catch (e: Other) { print("odd") }
+}
+sorted(3)
+sorted(6)
+sorted(9)
+sorted(0)
+print(try! fail(0))

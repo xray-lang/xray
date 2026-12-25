@@ -266,6 +266,29 @@ static void diagnostic_copy_failure(void) {
     fail_at = SIZE_MAX;
 }
 
+/* A report shows what an error holds, and it cannot show a channel end.
+ * The refusal points at the function that throws such an error. */
+static void error_field_refusals(void) {
+    static const struct { const char *source; uint32_t line, column; } cases[] = {
+        {"enum LineError{Bad{out:Sender<i64>}}\n"
+         "fn f(n:i64,out:Sender<i64>)throws(LineError)->i64{if(n>0){throw LineError.Bad{out:out}}\nreturn n}\n"
+         "const (tx,rx)=Channel<i64>(1)\nprint(try! f(0,tx))\n", 2, 4},
+    };
+    fail_at = SIZE_MAX;
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        SourceFixture fixture = source_fixture(cases[i].source);
+        XrLirLowerRequest request = {fixture.closed, fixture.source.snapshot, false, false};
+        XrLirLowered output = {0};
+        XrLirLowerFailure failure = {0};
+        CHECK(xr_lir_lower_program_checked(&request, &output, &failure) == XR_LIR_UNSUPPORTED);
+        CHECK(strstr(failure.diagnostic.message, "error enum field of a type that a report cannot show"));
+        CHECK(failure.diagnostic.source.line == cases[i].line && failure.diagnostic.source.column == cases[i].column);
+        CHECK(!output.module && !output.entry.id);
+        xr_lir_lower_failure_free(&failure);
+        source_fixture_free(&fixture);
+    }
+}
+
 static void storage_source_failures(void) {
     SourceFixture fixture = source_fixture("fn leaf(n:i64)->i64{return n+1}\n"
         "fn middle(n:i64)->i64{return leaf(n)}\nfn top(n:i64)->i64{return middle(n)}\n"
@@ -572,6 +595,7 @@ int main(void) {
         "fn add(flag:bool){var b=Bag{words:[\"a\"],label:\"keep\"}\n"
         "if(flag){b.words.push(b.words[0])}}\nadd(true)\n");
     map_lower_failures();
+    error_field_refusals();
     composition_lower_failures();
     tuple_lower_failures();
     range_lower_failures();

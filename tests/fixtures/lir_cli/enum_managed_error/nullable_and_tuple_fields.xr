@@ -1,0 +1,36 @@
+// What a nullable field holds shows without a mark, and null as null.
+struct Spot {
+    line: i64
+    name: string
+}
+enum Cause { Unknown, Read { code: i64, path: string } }
+enum Fault {
+    Maybe { spot: Spot?, cause: Cause?, text: string?, code: i64?, none: i64?, gone: Spot? },
+    Pair { at: (i64, string), one: (bool,), spots: Array<(Spot, i64?)>, gaps: Array<string?> },
+}
+fn f(n: i64) throws(Fault) -> i64 {
+    const spot = Spot{ line: n, name: "s" }
+    if (n == 1) { throw Fault.Pair { at: (n, "p"), one: (true,), spots: [(spot, 8), (spot, null)], gaps: ["g", null] } }
+    if (n == 2) {
+        const read = Cause.Read { code: 7, path: "in" }
+        throw Fault.Maybe { spot: spot, cause: read, text: "t", code: 5, none: null, gone: null }
+    }
+    return n
+}
+fn told(n: i64) {
+    try { print(f(n)) } catch (e) {
+        match (e) {
+            Fault.Maybe { spot, text, code, none } => print(spot?.line, text, code, none),
+            Fault.Pair { at, one, gaps } => print(at, one, gaps),
+        }
+    }
+}
+told(0)
+told(1)
+told(2)
+fn both(n: i64) {
+    const task = go f(n)
+    print(try! await task)
+}
+both(0)
+print(try! f(2))

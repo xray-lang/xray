@@ -6236,14 +6236,29 @@ static bool lower_error_member(const Lower *c,const XrXirTypeDescription *descri
     *type=field.type;
     return true;
 }
+/* The Nth type that the values of a container or a tuple are made of, or
+ * Never after the last one. */
+static XrXirType lower_error_part(const Lower *c,XrXirType type,uint32_t n) {
+    const XrXirTypes *types=c->source->types;
+    const XrXirTypeNode *node=xr_xir_type_node(types,type);
+    switch (node ? node->kind : XR_XIR_TYPE_NOMINAL) {
+    case XR_XIR_TYPE_ARRAY: case XR_XIR_TYPE_NULLABLE: return n ? XR_XIR_NEVER : node->element;
+    case XR_XIR_TYPE_SET: return n ? XR_XIR_NEVER : xr_xir_set_element(types,type);
+    case XR_XIR_TYPE_MAP: return !n ? xr_xir_map_key(types,type) : n==1 ? xr_xir_map_element(types,type) : XR_XIR_NEVER;
+    case XR_XIR_TYPE_TUPLE: return n<node->parameter_count ? node->parameters[n].type : XR_XIR_NEVER;
+    default: return XR_XIR_NEVER;
+    }
+}
 /* An error can hold what a report can show: scalars, Strings, plain objects,
- * and the Arrays, structs and enums made of such values. */
+ * and the containers, tuples, structs and enums made of such values. */
 static bool lower_error_value(const Lower *c,XrXirType type,const LowerErrorNest *outer) {
     if (lower_error_field(c,type) || lower_error_class(c,type)) return true;
     for (const LowerErrorNest *at=outer; at; at=at->outer) if (at->type==type) return false;
     const LowerErrorNest nest={outer,type};
-    if (xr_xir_type_is_array(c->source->types,type))
-        return lower_error_value(c,xr_xir_array_element(c->source->types,type),&nest);
+    uint32_t parts=0;
+    for (XrXirType part; (part=lower_error_part(c,type,parts))!=XR_XIR_NEVER; ++parts)
+        if (!lower_error_value(c,part,&nest)) return false;
+    if (parts) return true;
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
     if (node && node->kind==XR_XIR_TYPE_UNION) {
         for (uint32_t p=0;p<node->parameter_count;++p)
@@ -6274,8 +6289,10 @@ static LowerErrorKind lower_error_enum_kind(const Lower *c,XrXirType type) {
 }
 /* The enums inside an error keep their names, which a report shows. */
 static bool lower_name_error_parts(Lower *c,XrXirType type) {
-    if (xr_xir_type_is_array(c->source->types,type))
-        return lower_name_error_parts(c,xr_xir_array_element(c->source->types,type));
+    uint32_t parts=0;
+    for (XrXirType part; (part=lower_error_part(c,type,parts))!=XR_XIR_NEVER; ++parts)
+        if (!lower_name_error_parts(c,part)) return false;
+    if (parts) return true;
     if (lower_is_fieldless_nominal_enum(c,type)) return true;
     const XrXirTypeNode *node=xr_xir_type_node(c->source->types,type);
     XrXirTypeDescription description={0};

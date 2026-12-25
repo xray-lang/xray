@@ -1,6 +1,18 @@
-enum TableError { Bad { rows: Map<string, i64> } }
+// The entries of a Map and of a Set in an error show as print shows them.
+enum Level { Low, High }
+enum TableError {
+    Bad { rows: Map<string, i64>, names: Map<i64, string>, seen: Set<string>, levels: Set<Level> },
+}
 fn f(n: i64) throws(TableError) -> i64 {
-    if (n > 0) { throw TableError.Bad { rows: {"a": n} } }
+    if (n > 0) {
+        var levels: Set<Level> = Set<Level>()
+        levels.add(Level.High)
+        var seen: Set<string> = Set<string>()
+        seen.add("q")
+        seen.add("r")
+        throw TableError.Bad { rows: {"a": n, "b": 2}, names: {4: "x"}, seen: seen, levels: levels }
+    }
     return n
 }
 print(try! f(0))
+print(try! f(1))
