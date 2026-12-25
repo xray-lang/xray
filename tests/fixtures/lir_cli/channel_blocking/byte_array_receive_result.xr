@@ -3,7 +3,7 @@ fn take(receiver: Receiver<Array<u8>>) -> Recv<Array<u8>> {
 }
 
 fn deliver(sender: Sender<Array<u8>>, payload: Array<u8>) {
-    _ = sender.send(payload)
+    _ = sender.send(copy payload)
 }
 
 fn show(message: Recv<Array<u8>>) {
@@ -17,7 +17,7 @@ fn show(message: Recv<Array<u8>>) {
 fn verify() {
     const (sender, receiver) = Channel<Array<u8>>(1)
     const payload: Array<u8> = [17, 255]
-    _ = sender.send(payload)
+    _ = sender.send(copy payload)
     show(take(receiver))
     // The root waits here, and the result leaves the call that resumed.
     const delivery = go deliver(sender, payload)

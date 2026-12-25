@@ -55,7 +55,7 @@ def main() -> None:
         for text in (
             "fn outer()->i64{const base=7;fn add(a:i64,b:i64)->i64{return base+a*10+b};const relay=()=>add(b:2,a:3);return relay()};print(outer())",
             "fn outer(){const base=7;fn values(n:i64=2)->Iterator<i64>{yield base+n};const values_now=values()};outer()",
-            "fn outer<T>(value:T)->T{fn choose(a:move T,b:i64=2)->T{return a};return choose(a:value)};print(outer(3))",
+            "fn outer<T>(value:move T)->T{fn choose(a:move T,b:i64=2)->T{return a};return choose(a:move value)};print(outer(3))",
         ):
             source.write_text(text + "\n", encoding="utf-8")
             command([binary, "check", str(source)])

@@ -1863,7 +1863,7 @@ main()
 
 #### 2.14.5 消费与尚未准入的表面
 
-消费参数或值类型的消费 receiver 转移持有权和最终析构责任，适用于可复制类型（包括 Array）与不可复制资源；class 方法不声明 receiver 模式。调用是否取得持有权由声明模式决定，不由具体 ABI 决定。默认模式下，可复制值仍可保留逻辑副本供调用后使用；显式 `move x` 则保证转移而不复制，源绑定失效，重新初始化前不可再用。未被所有相关路径重新初始化的循环再次消费也必须拒绝。READ 与 `ref` 参数本身是借用，不能被消费。被拒绝的操作不能把有效源状态错误地标为已消费。
+消费参数或值类型的消费 receiver 转移持有权和最终析构责任，适用于可复制类型（包括 Array）与不可复制资源；class 方法不声明 receiver 模式。调用是否取得持有权由声明模式决定，不由具体 ABI 决定。把已有的容器交给消费参数时必须写 `move` 或 `copy`（§5.2.4），不含容器的可复制值直接传，调用后仍可使用；`move x` 保证转移而不复制，源绑定失效，重新初始化前不可再用。未被所有相关路径重新初始化的循环再次消费也必须拒绝。READ 与 `ref` 参数本身是借用，不能被消费。被拒绝的操作不能把有效源状态错误地标为已消费。
 
 独立的 `move x` 仅接受当前函数的已初始化局部变量、局部常量或消费参数绑定；不接受字段、索引、调用结果、模块绑定或 READ/ref 参数，也不能穿过活动借用。非平凡值均可显式移动，平凡标量也允许，编译器可提示其没有收益。`copy array` 使用前缀表达式拼写，普通 Array 复制仍保留逻辑副本。通用 type-position `const T` 已删除，不产生类型身份或转换。当前声明族的实现资格见 §17；这些语言规则不授予尚未完成的消费、视图或资源入口。
 
@@ -3521,7 +3521,67 @@ translate(ref point, 1.0, 2.0)
 |--|--|
 | 无（READ） | 参数绑定不可重绑，其值语义部分只读；不含容器的值可以直接保存或返回，含容器的值写 `copy` 才能保存或返回（§2.14.3） |
 | `ref` | 独占可写 place 借用，修改回写调用方；调用点必须写 `ref place` |
-| `move` | 接收方取得持有权及最终析构责任，参数绑定可重绑并修改其值语义部分；可复制实参在默认模式下可保留逻辑副本，显式 `move value` 保证转移且使源绑定失效 |
+| `move` | 接收方取得持有权及最终析构责任，参数绑定可重绑并修改其值语义部分；已有的容器交给它时写 `move` 或 `copy`，见下文 |
+
+**把容器交给 `move` 参数时要写明意图。** 实参已经有自己的位置（变量、参数、字段、元素、`map.get(key)` 的结果，或某个分支是它们的条件表达式），而且值里有 Array / Map / Set / `JSON.Value`（判断同 §2.14.3）时，写出下面三种之一：
+
+| 写法 | 含义 |
+|--|--|
+| `move x` | 交出本函数的局部变量或 `move` 参数，此后 `x` 在重新赋值前不能再用；`x` 可空时写 `(move x)!` |
+| `copy x` | 另给一份，`x` 照常可用。字段、元素、模块变量和闭包外层的变量也可以这样写 |
+| `exchange(ref x, next)` | 取走位置里的值，留下 `next`（§13） |
+
+都不写时报 `E0397`；`x` 只是借来的（§2.14.3）时报 `E0383`，用 `copy`。字面量、构造和调用的结果还没有位置，直接传。函数、方法（包括 `push`、`set` 和通道的发送）、构造函数、接口方法、函数值和 `go` 都遵守这条规则。
+
+<!-- xr-source:example decl-fn-hand-over -->
+```xray @error=E0397
+fn total(rows: move Array<i64>) -> i64 {
+    var sum = 0
+    for (row in rows) { sum += row }
+    return sum
+}
+
+fn main() {
+    const rows = [1, 2]
+    print(total(rows))          // error: 写 move rows 或 copy rows
+    print(rows)
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-fn-hand-over-words -->
+```xray @run
+class Batch {
+    rows: Array<string> = []
+}
+
+fn send(rows: move Array<string>) -> i64 {
+    rows.push("end")
+    return len(rows)
+}
+
+fn main() {
+    const rows = ["a"]
+    print(send(copy rows), rows)                // rows 照常可用
+    print(send(move rows))                      // rows 交出，不复制
+
+    const batch = Batch()
+    batch.rows.push("b")
+    print(send(exchange(ref batch.rows, [])))   // 取走字段的值，留下空数组
+    print(len(batch.rows), send(["c"]))         // 字面量直接传
+}
+
+main()
+```
+```output
+2 ["a"]
+2
+2
+0 2
+```
+<!-- /xr-source -->
 
 READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；写 `var own = copy xs` 得到自己的副本后可以修改，原实参不受影响。保存可复制值不等于允许借用逃逸；视图或不可复制资源不能借此成为普通拥有式副本。READ class 参数同样不能重绑，但可调用修改同一对象的方法，不能把 READ 解释为整个可达图不可变。
 
@@ -6008,7 +6068,7 @@ var named = go(name: "worker-1") worker(1, channel)
 ```
 <!-- /xr-source -->
 
-**按声明传值**：可复制且 Sendable 的实参形成拥有式逻辑副本，无需额外复制标记。不可复制且 Sendable 的资源仅按消费参数接管；可选 `move resource` 标记同一转移，不是 `go` 的选项。Task 结果必须可复制且 Sendable，资源不成为 Task 结果：
+**按声明传值**：可复制且 Sendable 的实参形成拥有式逻辑副本，无需额外复制标记；形参声明为 `move` 时，已有的容器按 §5.2.4 写 `move` 或 `copy`。不可复制且 Sendable 的资源仅按消费参数接管；可选 `move resource` 标记同一转移，不是 `go` 的选项。Task 结果必须可复制且 Sendable，资源不成为 Task 结果：
 
 <!-- xr-source:example coro-move-argument -->
 ```xray @check
@@ -7239,7 +7299,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-把一个值放进容器的方法接管这个值：`push`、`unshift`、`set`，`Map.set` 的键和值，`Set.add`，以及通道的三种发送（§10）。`xs.push(move row)` 交出已有的值，此后 `row` 在重新赋值前不能再用（`E0396`）；`xs.push(copy row)` 存入另一份，`row` 照常可用；直接给出新得到的值，例如字面量或调用结果，不需要写什么。只借给函数的参数和闭包外层的变量不能交出（`E0397`），用 `copy`。
+把一个值放进容器的方法接管这个值：`push`、`unshift`、`set`，`Map.set` 的键和值，`Set.add`，以及通道的三种发送（§10）。`xs.push(move row)` 交出已有的值，此后 `row` 在重新赋值前不能再用（`E0396`）；`xs.push(copy row)` 存入另一份，`row` 照常可用；直接给出新得到的值，例如字面量或调用结果，不需要写什么。已有的容器两者都不写时报错，规则见 §5.2.4。
 
 <!-- xr-source:example array-push-move -->
 ```xray @run
@@ -9165,7 +9225,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | 访问或设置类型上不存在的字段 / 成员 |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | 聚合字面量缺少必填字段 |
 | `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | 借用冲突，包括 owner 失效、同次调用的 `ref` 路径重叠、被调方访问借出的模块绑定及引用迭代期间经其他路径访问容器；路径重叠与引用迭代的实现资格见 §17 |
-| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | 借用逃逸出 owner 作用域，或借来的容器未写 `copy` 就被保存（新名字、返回、字段、容器、逃逸闭包捕获、跨执行边界） |
+| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | 借用逃逸出 owner 作用域，或借来的容器未写 `copy` 就被保存或交出（新名字、返回、字段、容器、`move` 参数、逃逸闭包捕获、跨执行边界） |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | 借用来源不是稳定且唯一可推断的 owner（临时 owner、多来源返回、借自局部值） |
 | `E0385` | `XR_ERR_ANALYZE_GENERATOR_SUSPEND` | 旧分析器的生成器调度禁令；当前 Checked 生成器按 §3.16.2 的独立 frame/消费者等待规则及 §17.39 的实际准入边界检查 |
 | `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | 旧分析器的生成器 defer 禁令；当前 Checked 生成器已由 §3.16.3 的登记清理和关闭规则替代，不使用此禁令 |
@@ -9179,7 +9239,7 @@ Tuple字面量各字段保有原语法、原owner与表达式计划；嵌套展�
 | `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | weak 字段类型或执行域约束违规 |
 | `E0395` | `XR_ERR_ANALYZE_DEFER_CONTROL` | defer 体以 `return` 退出所在函数，或以 `break` / `continue` 跳出 cleanup 边界 |
 | `E0396` | `XR_ERR_ANALYZE_BINDING_STATE` | 读取已移动或可能已移动的绑定 |
-| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | move 的能力或约束不满足 |
+| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | move 的能力或约束不满足，或已有的容器交给 `move` 参数时没有写 `move` 或 `copy` |
 | `E0398` | `XR_ERR_ANALYZE_FUNCTION_ESCAPE` | 不逃逸函数参数或捕获它的闭包跨调用保存、返回或转交 |
 | `E0399` | `XR_ERR_ANALYZE_UNION_TYPE_PARAMETER` | union 成员含类型参数；泛型代码改用具名 enum（见 §2.6）|
 

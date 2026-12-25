@@ -1,6 +1,6 @@
 // The function that stores its type parameter would keep the borrow.
-fn keep<T>(xs: ref Array<T>, x: T) {
-    xs.push(x)
+fn keep<T>(xs: ref Array<T>, x: move T) {
+    xs.push(move x)
 }
 
 fn read(r: ref i64) -> i64 {

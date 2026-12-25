@@ -1,7 +1,7 @@
 enum Problem { Rejected }
 
-fn append<T>(output: ref Array<T>, item: T, fail: bool) throws(Problem) {
-    output.push(item)
+fn append<T>(output: ref Array<T>, item: move T, fail: bool) throws(Problem) {
+    output.push(move item)
     if (fail) {
         throw Problem.Rejected
     }

@@ -1,0 +1,79 @@
+// `move` leaves nothing behind, `copy` leaves the caller a value of its own, and
+// `exchange` leaves another value in the place.
+struct Row {
+    cells: Array<i64>
+    label: string
+}
+class Store {
+    rows: Array<Array<i64>>
+    init(rows: move Array<Array<i64>>) { this.rows = rows }
+    add(row: move Array<i64>) { this.rows.push(move row) }
+}
+fn grown(xs: move Array<i64>) -> Array<i64> {
+    xs.push(9)
+    return xs
+}
+fn forwarded<T>(value: move T) -> T { return value }
+fn relayed<T>(value: move T) -> T { return forwarded(move value) }
+
+fn named() {
+    var xs = [1, 2]
+    print(grown(copy xs), xs)
+    print(grown(move xs))
+    xs = [3]
+    print(xs)
+}
+fn parts() {
+    var row = Row{ cells: [1], label: "a" }
+    print(grown(copy row.cells), row.cells)
+    print(grown(exchange(ref row.cells, [])), len(row.cells), row.label)
+    const byName: Map<string, Array<i64>> = {"a": [4]}
+    print(grown(copy byName.get("a")!), byName["a"])
+}
+fn chosen(flag: bool) {
+    const xs = [1]
+    print(grown(flag ? copy xs : [7]), xs)
+}
+fn mayBeNull(given: move Array<i64>?) -> i64 {
+    var last = given
+    const size = len(grown(copy last!))
+    if (last == null) { return -1 }
+    return size * 10 + len(grown(move last))
+}
+fn forced(given: move Array<i64>?) -> i64 { return len(grown((move given)!)) }
+fn oneOf(given: move Array<i64> | string) -> i64 {
+    if (given is Array<i64>) { return len(grown(move given)) }
+    return len(given)
+}
+fn shared() {
+    const row = [1]
+    const store = Store([copy row, row])
+    store.add(copy row)
+    store.rows[0].push(5)
+    print(store.rows, row)
+}
+fn sent() {
+    const (tx, rx) = Channel<Array<i64>>(4)
+    const xs = [1]
+    _ = tx.send(copy xs)
+    _ = tx.trySend(copy xs)
+    _ = tx.sendTimeout(copy xs, 5)
+    _ = tx.send(move xs)
+    tx.close()
+    var total = 0
+    for (message in rx) { total += len(message) }
+    print(total)
+}
+fn main() {
+    named()
+    parts()
+    chosen(true)
+    chosen(false)
+    print(mayBeNull([1, 2]), forced([1]))
+    const xs = [1, 2, 3]
+    print(oneOf(move xs), oneOf("text"))
+    shared()
+    print(relayed([1, 2]), relayed("text"), relayed(Row{ cells: [3], label: "b" }).cells)
+    sent()
+}
+main()

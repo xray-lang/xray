@@ -1,0 +1,50 @@
+// A parameter that takes its argument over needs a word for a container that a
+// name still has. Every way to call a function is held to the same rule.
+interface Sink { take(row: move Array<i64>) }
+class Store implements Sink {
+    rows: Array<Array<i64>>
+    init(rows: move Array<Array<i64>>) { this.rows = rows }
+    take(row: move Array<i64>) { this.rows.push(move row) }
+}
+fn consume(xs: move Array<i64>) -> i64 { return len(xs) }
+
+fn function() {
+    const xs = [1]
+    consume(xs)
+}
+fn byName() {
+    const xs = [1]
+    consume(xs: xs)
+}
+fn functionValue() {
+    const xs = [1]
+    const f = consume
+    f(xs)
+}
+fn method() {
+    const xs = [1]
+    var rows: Array<Array<i64>> = []
+    rows.push(xs)
+}
+fn constructor() {
+    const rows = [[1]]
+    print(Store(rows).rows)
+}
+fn interfaceMethod<S: Sink>(sink: S) {
+    const xs = [1]
+    sink.take(xs)
+}
+fn conditional(flag: bool) {
+    const xs = [1]
+    consume(flag ? [2] : xs)
+}
+fn spread() {
+    const arguments = ([1],)
+    consume(...arguments)
+}
+fn task() {
+    const xs = [1]
+    _ = go consume(xs)
+}
+fn mayBeNull(xs: move Array<i64>?) { consume(xs!) }
+fn taken(xs: move Array<i64>) { consume(xs) }

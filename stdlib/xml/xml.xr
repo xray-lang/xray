@@ -854,7 +854,7 @@ class XmlParser {
             }
             if (this.startsWith("/>")) {
                 this.consumeMarkup(2)
-                return _OpenElement(rawTag, attrs, true)
+                return _OpenElement(rawTag, move attrs, true)
             }
             var attrLine = this.line
             var attrColumn = this.column
@@ -890,7 +890,7 @@ class XmlParser {
             touches = !_isWhitespace(this.peek())
             if (!duplicate) { attrs.push(XmlAttribute(_splitName(attrName), attrValue)) }
         }
-        return _OpenElement(rawTag, attrs, false)
+        return _OpenElement(rawTag, move attrs, false)
     }
 
     parseElement() -> XmlNode? {
@@ -902,7 +902,7 @@ class XmlParser {
             const element = stack[len(stack) - 1]
             if (this.peek() != "<") {
                 var textNode = this.parseTextNode()
-                if (textNode != null) { element.children.push(textNode!) }
+                if (textNode != null) { element.children.push(move textNode) }
                 continue
             }
             const marker = this.peekAt(1)
@@ -933,7 +933,7 @@ class XmlParser {
 
             if (marker == "!" && this.startsWith("<![CDATA[")) {
                 var cdataNode = this.parseCDataNode()
-                if (cdataNode != null) { element.children.push(cdataNode!) }
+                if (cdataNode != null) { element.children.push(move cdataNode) }
                 continue
             }
 
@@ -1111,7 +1111,7 @@ fn _writeElement(writer: _XmlWriter,
         _appendXml(writer, head + (depth > 0 && spaces > 0 ? "/>\n" : "/>"))
         return null
     }
-    const frame = _XmlWriteFrame(tag, kids, level, depth, spaces)
+    const frame = _XmlWriteFrame(tag, copy kids, level, depth, spaces)
     _appendXml(writer, head + (frame.childSpaces > 0 ? ">\n" : ">"))
     return frame
 }
@@ -1145,7 +1145,7 @@ fn _writeNode(writer: _XmlWriter, node: XmlNode, spaces: i64, level: i64,
     var piece = ""
     match (node) {
         XmlNode.Document { children: kids } => {
-            return _XmlWriteFrame("", kids, level, depth, spaces)
+            return _XmlWriteFrame("", copy kids, level, depth, spaces)
         },
         XmlNode.Element { name, attributes: attrs, children: kids } => {
             return _writeElement(writer, name, attrs, kids, spaces, level, depth)
@@ -1237,7 +1237,7 @@ export fn parseReport(data: string, preserveWhitespace: bool = false,
         validateEntities: validateEntities
     })
     var doc = parser.parseDocument()
-    return XmlParseReport(doc, parser.errors)
+    return XmlParseReport(move doc, exchange(ref parser.errors, []))
 }
 
 fn _readText(path: Path) throws(XmlError) -> string {

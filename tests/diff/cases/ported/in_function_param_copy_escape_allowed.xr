@@ -1,5 +1,5 @@
 fn sink(value: Array<i64>, out: ref Array<Array<i64>>) {
-    out.push(value)
+    out.push(copy value)
 }
 
 fn stash(data: Array<i64>, out: ref Array<Array<i64>>) {

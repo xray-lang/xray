@@ -114,6 +114,10 @@ static bool source_channel_member_reference(SourceContext *ctx,SourceNode *node,
 static bool source_channel_message_access(const SourceCallExprForm *call) {
     return !call->arg_accesses || call->arg_accesses[0]==XR_CALL_ARG_PLAIN || call->arg_accesses[0]==XR_CALL_ARG_MOVE;
 }
+static bool source_channel_message(SourceContext *ctx,SourceNode *message,XrXirType element,SourceValue *value) {
+    return source_expression(ctx,message,(SourceExpectedType){true,element,false},value) &&
+        source_handed_over(ctx,message,element);
+}
 #include "xxir_source_channel_blocking.inc.c"
 #include "xxir_source_channel_timed.inc.c"
 static bool source_channel_try_call(SourceContext *ctx,SourceNode *node,SourceValue receiver,
@@ -129,7 +133,7 @@ static bool source_channel_try_call(SourceContext *ctx,SourceNode *node,SourceVa
     if (!send) return source_recipe_record(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_TRY_RECV,.type=result,.args={receiver.id,0}},value) &&
         source_channel_member_reference(ctx,node,receiver.type,member);
     SourceValue operands[2]={receiver};
-    if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false},&operands[1])) return false;
+    if (!source_channel_message(ctx,call.arguments[0],element,&operands[1])) return false;
     if (operands[1].type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel message differs from its declared element type");
     return source_recipe_group(ctx,(XrXirInstruction){.op=XR_XIR_CHANNEL_TRY_SEND,.type=result},
         operands,element==XR_XIR_UNIT ? 1u : 2u,value) && source_channel_member_reference(ctx,node,receiver.type,member);

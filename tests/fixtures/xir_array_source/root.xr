@@ -199,7 +199,7 @@ export fn aggregateNested() -> i64 {
     var items = [Item{text:"x", values:[3]}]
     const original = items
     items.set(0, Item{text:"y", values:[7]})
-    items.push(items.get(0))
+    items.push(copy items.get(0))
     return original[0].values[0] + items[0].values[0] + items[1].values[0]
 }
 struct EmptyItem {}

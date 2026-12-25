@@ -8,7 +8,7 @@ fn enqueue(generation: i64, wire: Array<u8>) {
     for (var i=0; i<len(peers); i++) {
         var peer = peers[i]
         if (peer.generation == generation) {
-            peer.outbound.push(wire)
+            peer.outbound.push(copy wire)
             peers[i] = peer
             return
         }
@@ -29,7 +29,7 @@ fn detach(generation: i64) {
     var retained: Array<Peer> = []
     for (var i=0; i<len(peers); i++) {
         var peer = peers[i]
-        if (peer.generation != generation) { retained.push(peer) }
+        if (peer.generation != generation) { retained.push(move peer) }
     }
     peers = retained
 }

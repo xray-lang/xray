@@ -62,7 +62,7 @@ export class TomlArray {
 
     init() { this.items = [] }
 
-    push(value: TomlValue) { this.items.push(value) }
+    push(value: move TomlValue) { this.items.push(move value) }
 
     at(index: i64) -> TomlValue? {
         if (index < 0 || index >= len(this.items)) { return null }
@@ -96,18 +96,13 @@ export class TomlTable {
         return null
     }
 
-    set(key: string, value: TomlValue) {
+    set(key: string, value: move TomlValue) {
         for (var i = 0; i < len(this.entries); i++) {
             if (this.entries[i].key != key) { continue }
-            var updated: Array<TomlTableEntry> = []
-            for (var j = 0; j < len(this.entries); j++) {
-                if (i == j) { updated.push(TomlTableEntry(key, value)) }
-                else { updated.push(this.entries[j]) }
-            }
-            this.entries = updated
+            this.entries[i] = TomlTableEntry(key, move value)
             return
         }
-        this.entries.push(TomlTableEntry(key, value))
+        this.entries.push(TomlTableEntry(key, move value))
     }
 
     containsKey(key: string) -> bool { return this.get(key) != null }
@@ -123,7 +118,7 @@ export class TomlTable {
         var values: Array<TomlValue> = []
         for (entry in this.entries) {
             keys.push(entry.key)
-            values.push(entry.value)
+            values.push(copy entry.value)
         }
         return TomlValue.Table { keys: keys, values: values }
     }
@@ -564,12 +559,12 @@ fn _child(parser: TomlParser, parent: i64, key: string) -> i64? {
     return _findName(parser.names, parent, key)
 }
 
-fn _addNode(src: Slice<u8>, parser: TomlParser, value: TomlValue, depth: i64, closed: bool) throws(TomlError) -> i64 {
+fn _addNode(src: Slice<u8>, parser: TomlParser, value: move TomlValue, depth: i64, closed: bool) throws(TomlError) -> i64 {
     if (depth > TOML_MAX_DEPTH) {
         throw _errorHere(src, parser, TomlErrorKind.InvalidValue, "Maximum TOML depth exceeded")
     }
     const index = len(parser.nodes)
-    parser.nodes.push(TomlDraftNode(value, depth, closed))
+    parser.nodes.push(TomlDraftNode(move value, depth, closed))
     return index
 }
 
@@ -889,8 +884,7 @@ fn _beginValue(src: Slice<u8>, parser: TomlParser, depth: i64) throws(TomlError)
     _skipBlanks(src, parser)
     const c = _byteAt(src, parser.pos)
     if (c == 91 || c == 123) {
-        const value = c == 91 ? _emptyArray() : _emptyTable()
-        const node = _addNode(src, parser, value, depth, true)
+        const node = _addNode(src, parser, c == 91 ? _emptyArray() : _emptyTable(), depth, true)
         parser.pos = parser.pos + 1
         return node
     }
@@ -990,7 +984,7 @@ fn _freezeNode(row: TomlDraftNode, order: Array<i64>, finished: Array<TomlValue>
     match (row.seed) {
         TomlValue.Array { items } => {
             var children: Array<TomlValue> = []
-            for (entry in row.entries) { children.push(finished[order[entry.node]]) }
+            for (entry in row.entries) { children.push(copy finished[order[entry.node]]) }
             return TomlValue.Array { items: children }
         },
         TomlValue.Table { keys, values } => {
@@ -998,7 +992,7 @@ fn _freezeNode(row: TomlDraftNode, order: Array<i64>, finished: Array<TomlValue>
             var children: Array<TomlValue> = []
             for (entry in row.entries) {
                 names.push(entry.key)
-                children.push(finished[order[entry.node]])
+                children.push(copy finished[order[entry.node]])
             }
             return TomlValue.Table { keys: names, values: children }
         },
@@ -1051,7 +1045,7 @@ export fn parseReport(data: string) -> TomlParseReport {
             while (parser.pos < len(src) && src[parser.pos] != 10) { parser.pos = parser.pos + 1 }
         }
     }
-    return TomlParseReport(_freeze(parser), parser.errors, parser.line, parser.keyCount)
+    return TomlParseReport(_freeze(parser), exchange(ref parser.errors, []), parser.line, parser.keyCount)
 }
 
 const HEX_DIGITS = "0123456789ABCDEF"
@@ -1209,12 +1203,12 @@ export fn newArray() -> TomlArray {
     return TomlArray()
 }
 
-export fn tableSet(table: TomlTable, key: string, value: TomlValue) {
-    table.set(key, value)
+export fn tableSet(table: TomlTable, key: string, value: move TomlValue) {
+    table.set(key, move value)
 }
 
-export fn arrayPush(array: TomlArray, value: TomlValue) {
-    array.push(value)
+export fn arrayPush(array: TomlArray, value: move TomlValue) {
+    array.push(move value)
 }
 
 export fn boolValue(value: bool) -> TomlValue { return TomlValue.Bool { value: value } }

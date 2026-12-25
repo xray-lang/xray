@@ -22,7 +22,7 @@ fn verify() {
     const second = subscribe()
     const message: Array<u8> = [7, 9]
     for (subscription in subscriptions) {
-        assert(answer(subscription.sender.trySend(message)) == "sent")
+        assert(answer(subscription.sender.trySend(copy message)) == "sent")
     }
     subscriptions.pop()
     print("${first.isClosed()} ${second.isClosed()}")

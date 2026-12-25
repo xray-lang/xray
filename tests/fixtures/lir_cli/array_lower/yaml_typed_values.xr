@@ -10,27 +10,27 @@ fn exercise() {
     print(yaml.asString(yaml.intValue(3)) == null)
 
     const bytes: Array<u8> = [0, 255]
-    const binary = yaml.asBinary(yaml.binaryValue(bytes))!
+    const binary = yaml.asBinary(yaml.binaryValue(move bytes))!
     print(len(binary) == 2 && binary[1] == 255)
 
     const sequence: Array<YamlValue> = [yaml.intValue(29), yaml.boolValue(false)]
-    const list = yaml.sequenceValue(sequence)
+    const list = yaml.sequenceValue(copy sequence)
     print(len(yaml.asSequence(list)!))
     print(yaml.asInt(yaml.at(list, 0)!)!)
     print(yaml.at(list, 2) == null)
 
     var names = ["entries", "active"]
     const values: Array<YamlValue> = [list, yaml.boolValue(true)]
-    const mapping = yaml.mappingValue(names, values)!
+    const mapping = yaml.mappingValue(copy names, move values)!
     names.push("added later")
     print(yaml.length(mapping))
     print(yaml.keys(mapping)[0])
     print(yaml.asInt(yaml.at(yaml.get(mapping, "entries")!, 0)!)!)
     print(yaml.get(mapping, "added later") == null)
-    print(yaml.mappingValue(["missing"], sequence) == null)
-    print(yaml.mappingValue(["same", "same"], sequence) == null)
+    print(yaml.mappingValue(["missing"], copy sequence) == null)
+    print(yaml.mappingValue(["same", "same"], move sequence) == null)
 
-    const tagged = yaml.taggedValue(YamlTag("!", "custom"), mapping)
+    const tagged = yaml.taggedValue(YamlTag("!", "custom"), copy mapping)
     print(yaml.asTag(tagged)!.suffix)
     print(yaml.asBool(yaml.get(yaml.taggedContent(tagged)!, "active")!)!)
     print(yaml.taggedContent(list) == null)
