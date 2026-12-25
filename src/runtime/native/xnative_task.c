@@ -762,7 +762,17 @@ static XrtTaskStep enter(XrtTask *t) {
     default: return (XrtTaskStep){.result=scalar_entry(e->function.leaf,arguments,t->argument_count)};
     }
 }
+/* The running task takes the withdrawal up as a request to cancel. The body
+ * of a Thread has none to take. */
+static void withdraw_running(XrtScheduler *s, XrtTask *t) {
+    if (t->thread || t->cancel_requested) return;
+    xrt_sched_lock(s);
+    request_cancel(s,t,0);
+    xrt_sched_unlock(s);
+}
 static XrtTaskStep invoke(XrtTask *t) {
+    if (XR_UNLIKELY(atomic_load_explicit(&t->scheduler->withdrawn,memory_order_relaxed)))
+        withdraw_running(t->scheduler,t);
     if (XR_UNLIKELY(!t->entered)) return enter(t);
     t->native_cancel_mask=t->step.cancel_masked;
     if (t->cancel_requested && !t->cancel_delivered && (!t->step.resume || t->cancel_resume)) {
@@ -833,6 +843,16 @@ XR_FUNC bool xrt_sched_unpark(XrtScheduler *s,XrtTaskPark park) {
     xrt_sched_unlock(s);
     return woken;
 }
+/* Under the lock: gives up the REVOKING phase of a parked registration. A
+ * wakeup that came meanwhile left the task to this thread. */
+static void park_unclaim(XrtScheduler *s,XrtTask *t,uint64_t epoch) {
+    uint64_t word=xrt_park_word(epoch,XRT_PARK_REVOKING);
+    if (atomic_compare_exchange_strong_explicit(&t->park,&word,xrt_park_word(epoch,XRT_PARK_PARKED),
+            memory_order_acq_rel,memory_order_acquire)) return;
+    XR_CHECK(xrt_park_phase(word)==XRT_PARK_REVOKED, "only the wakeup changes a revoking registration");
+    atomic_store_explicit(&t->park,xrt_park_word(epoch+1u,XRT_PARK_IDLE),memory_order_release);
+    xrt_sched_enqueue(s,t);
+}
 /* Under the lock, holding the REVOKING phase of a parked registration:
  * revocation completes the registration, whose wakeup then arrives as
  * REVOKED and the task resumes to its cancellation here. When its event
@@ -846,12 +866,26 @@ static void park_revoke_claimed(XrtScheduler *s,XrtTask *t,uint64_t epoch) {
     t->park_revoke=NULL;
     t->park_context=NULL;
     t->cancel_resume=revoke(context);
-    uint64_t word=xrt_park_word(epoch,XRT_PARK_REVOKING);
-    if (atomic_compare_exchange_strong_explicit(&t->park,&word,xrt_park_word(epoch,XRT_PARK_PARKED),
-            memory_order_acq_rel,memory_order_acquire)) return;
-    XR_CHECK(xrt_park_phase(word)==XRT_PARK_REVOKED, "only the wakeup changes a revoking registration");
-    atomic_store_explicit(&t->park,xrt_park_word(epoch+1u,XRT_PARK_IDLE),memory_order_release);
-    xrt_sched_enqueue(s,t);
+    park_unclaim(s,t,epoch);
+}
+/* Under the lock, for any record of a withdrawn execution, whatever becomes
+ * of it meanwhile: only its wakeup word is read before the task is claimed,
+ * and the word tells every wait of every task that the record serves apart.
+ * A wait that hides cancellation is left alone. *context tells whether any
+ * task was claimed. */
+static void withdraw_parked(XrtScheduler *s,XrtTask *t,void *context) {
+    uint64_t word=atomic_load_explicit(&t->park,memory_order_relaxed);
+    const uint64_t epoch=xrt_park_epoch(word);
+    if (xrt_park_phase(word)!=XRT_PARK_PARKED || !atomic_compare_exchange_strong_explicit(&t->park,&word,
+            xrt_park_word(epoch,XRT_PARK_REVOKING),memory_order_seq_cst,memory_order_relaxed)) return;
+    *(bool *)context=true;
+    if (t->cancel_requested) {
+        park_unclaim(s,t,epoch);
+        return;
+    }
+    t->cancel_source=0;
+    t->cancel_requested=true;
+    park_revoke_claimed(s,t,epoch);
 }
 /* Under the lock: a cancellation request reaches a parked task, or one that
  * is about to park, which then revokes at its step end. */
@@ -912,10 +946,18 @@ static XrtManagedStatus park_commit(XrtScheduler *s,XrtTask *t) {
  * no scheduler lock. A wait that nothing can end leaves every runner idle,
  * which the driving entry reports. */
 
+/* Under the scheduler lock: a promise hears that its waiter left. */
+static void promise_abandon(XrtTask *dep) {
+    if (dep->state!=TASK_PROMISE || !dep->promise.revoke) return;
+    XrtTaskFrameDrop revoke=dep->promise.revoke;
+    void *context=dep->promise.context;
+    dep->promise.revoke=NULL;
+    dep->promise.context=NULL;
+    revoke(context);
+}
 /* Under the scheduler lock, for a cancellation of a task parked on its
  * dependency: the task leaves the waiter list, unless the completion emptied
- * it first and its wakeup resumes the task with the result. A promise hears
- * that its waiter left. */
+ * it first and its wakeup resumes the task with the result. */
 static bool dependency_revoke(void *context) {
     XrtTask *t=context, *dep=t->dependency;
     /* t joined the list, so the block exists. */
@@ -931,13 +973,7 @@ static bool dependency_revoke(void *context) {
     }
     xr_lock_release(&list->waiters_locked);
     if (!linked) return false;
-    if (dep->state==TASK_PROMISE && dep->promise.revoke) {
-        XrtTaskFrameDrop revoke=dep->promise.revoke;
-        void *promise_context=dep->promise.context;
-        dep->promise.revoke=NULL;
-        dep->promise.context=NULL;
-        revoke(promise_context);
-    }
+    promise_abandon(dep);
     park_wake(t->scheduler,t,t->wait_epoch);
     return true;
 }
@@ -1679,6 +1715,7 @@ static bool guarded_drive_callback(XrtScheduler *s, XrtSynchronousRoot body, voi
  * with neither, until the tasks stop, or until the non-background tasks
  * finish while the end of the program waits for them. */
 static bool drive_done(const XrtScheduler *s,const XrtTask *until,bool root) {
+    if (XR_UNLIKELY(s->root_heeds) && atomic_load_explicit(&s->withdrawn,memory_order_relaxed)) return true;
     if (root) return s->root_woken;
     if (until) return until->state==TASK_DONE;
     return atomic_load_explicit(&s->awaiting_foreground,memory_order_relaxed) && foreground_done(s);
@@ -2628,6 +2665,25 @@ static void root_await_adopted(RootLoop *r) {
     }
     root_advance(r,&(XrtTaskStep){.result=result});
 }
+/* Waits on the entry thread for what the root's step waits for. A withdrawal
+ * by the host ends the wait of a step that heeds cancellation, as it ends that
+ * of a parked task, unless the wait ended by itself: *cancelled tells. */
+static XrtManagedStatus root_wait(XrtScheduler *s, const XrtTaskStep *step, XrtTask *dependency, bool *cancelled) {
+    const bool yielding=step->wait_for==XRT_TASK_YIELD;
+    s->root_heeds=!step->cancel_masked;
+    XrtManagedStatus status=yielding ? sched_drive(s,NULL,false,true) : drive_tasks(s,dependency,!dependency);
+    const bool withdrawn=s->root_heeds && atomic_load_explicit(&s->withdrawn,memory_order_relaxed);
+    s->root_heeds=false;
+    if (XR_LIKELY(!withdrawn) || status!=XRT_MANAGED_OK || root_step_failed()) return status;
+    xrt_sched_lock(s);
+    *cancelled=yielding || !drive_done(s,dependency,!dependency);
+    if (*cancelled && dependency) promise_abandon(dependency);
+    /* An event that completed the registration first is about to wake the root. */
+    const bool waking=*cancelled && !yielding && !dependency && !s->root_revoke(s->root_revoke_context);
+    if (waking) *cancelled=false;
+    xrt_sched_unlock(s);
+    return waking ? drive_tasks(s,NULL,true) : XRT_MANAGED_OK;
+}
 static void root_body(void *context) {
     RootLoop *r=context;
     XrtScheduler *s=r->scheduler;
@@ -2656,18 +2712,18 @@ static void root_body(void *context) {
         r->waiting=true;
         r->dispatch.driving=true;
         s->root_wait_source=step.wait_source;
-        XrtManagedStatus status=XRT_MANAGED_OK;
-        if (drive_yield) status=sched_drive(s,NULL,false,true);
-        else if (!yielding) status=drive_tasks(s,dependency,!dependency);
+        bool cancelled=false;
+        XrtManagedStatus status=yielding && !drive_yield ? XRT_MANAGED_OK : root_wait(s,&step,dependency,&cancelled);
         if (root_step_failed()) return;
         s->root_wait_source=0;
         r->dispatch.driving=false;
         xrt_sched_drain_releases(s);
         xrt_sched_lock(s);
-        XRT_PROVEN(status!=XRT_MANAGED_OK || yielding || drive_done(s,dependency,!dependency),
+        XRT_PROVEN(status!=XRT_MANAGED_OK || yielding || cancelled || drive_done(s,dependency,!dependency),
             "the root's drive returns once its wait ended or a fault stopped it");
         XrtTaskResult ready={0};
-        if (status==XRT_MANAGED_OK && dependency) {
+        if (cancelled) ready.kind=XRT_TASK_CANCELLED;
+        else if (status==XRT_MANAGED_OK && dependency) {
             dependency->observed=true;
             if (!step.completion_only) ready=dependency->step.result;
         }

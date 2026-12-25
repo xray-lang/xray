@@ -901,6 +901,7 @@ typedef struct IdleMonitorProbe {
     XrtSleepWait sleep;
     XrtNativeWait parked;
     int64_t ms;
+    uint32_t cancelled_at; /* The place that the cancellation names. */
     _Atomic(bool) sleeping;
 } IdleMonitorProbe;
 
@@ -928,8 +929,8 @@ static XrtTaskStep idle_monitor_start(void *context, uint32_t role, const int64_
 }
 
 static XrtTaskStep idle_monitor_cancelled(void *context, XrtTaskResult result) {
-    (void)context;
-    CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == 1);
+    const IdleMonitorProbe *probe = context;
+    CHECK(result.kind == XRT_TASK_CANCELLED && result.source_id == probe->cancelled_at);
     return (XrtTaskStep){.result=result};
 }
 
@@ -972,7 +973,7 @@ static void idle_monitor_parks(void *unused) {
     XrtScheduler *s = xrt_execution_tasks();
     s->requested_workers = 2;
     CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
-    IdleMonitorProbe probe = {.ms=60000};
+    IdleMonitorProbe probe = {.ms=60000, .cancelled_at=1};
     atomic_init(&probe.sleeping, false);
     XrtTaskHandle id = 0;
     CHECK(xrt_sched_spawn(s,idle_monitor_park_start,&probe,0,NULL,0,&id) == XRT_MANAGED_OK);
@@ -990,6 +991,51 @@ static void idle_monitor_parks(void *unused) {
     CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
     CHECK(!probe.sleep.operation && !probe.sleep.ready && !xrt_sched_timer_pending(s));
     CHECK(!xrt_sched_live(s) && !xrt_sched_frames_held(s));
+}
+
+typedef struct WithdrawnProbe {
+    IdleMonitorProbe parked, late;
+    uint8_t workers;
+} WithdrawnProbe;
+
+/* Current until the first task of the execution sleeps. */
+static bool withdrawn_current(void *context) {
+    return !atomic_load_explicit(&((WithdrawnProbe *)context)->parked.sleeping, memory_order_acquire);
+}
+
+/* Both sleeps outlast the test watchdog, and no task cancels: only the host's
+ * withdrawal can end them, and it names no place of its own. The second task
+ * starts after it. */
+static void host_withdraws(void *context) {
+    WithdrawnProbe *probe = context;
+    XrtScheduler *s = xrt_execution_tasks();
+    s->requested_workers = probe->workers;
+    CHECK(xrt_sched_init(s) == XRT_MANAGED_OK);
+    IdleMonitorProbe *const tasks[] = {&probe->parked, &probe->late};
+    for (unsigned at = 0; at < 2; ++at) {
+        XrtTaskHandle id = 0;
+        CHECK(xrt_sched_spawn(s,idle_monitor_park_start,tasks[at],0,NULL,0,&id) == XRT_MANAGED_OK);
+        XrtTaskResult result = {0};
+        CHECK(xrt_sched_await(s,id,&result) == XRT_MANAGED_OK && result.kind == XRT_TASK_CANCELLED &&
+            !result.source_id);
+        xrt_native_task_release(id,1);
+    }
+    CHECK(xrt_sched_drain(s) == XRT_MANAGED_OK);
+    CHECK(!xrt_sched_timer_pending(s) && !xrt_sched_live(s) && !xrt_sched_frames_held(s));
+}
+
+static void test_host_withdraws(const XrtLocationOwner *locations) {
+    for (uint8_t workers = 1; workers <= 2; ++workers) {
+        WithdrawnProbe probe = {.parked.ms=60000, .late.ms=60000, .workers=workers};
+        atomic_init(&probe.parked.sleeping, false);
+        atomic_init(&probe.late.sleeping, false);
+        const XrtHostExecutionControl control = {withdrawn_current, &probe};
+        XrtValueRoot values = {0};
+        XrtExecutionFailure failure = {0};
+        CHECK(xrt_run_embedded_owned_controlled(locations,&failure,host_withdraws,&probe,&values,&control) ==
+            XRT_EXECUTION_COMPLETED);
+        CHECK(xrt_value_root_empty(&values));
+    }
 }
 
 /* A short step: a few hundred multiply-adds, far below the long-step
@@ -1943,6 +1989,7 @@ int main(int argc,char **argv) {
     CHECK(xrt_run_embedded(locations,&failure,held_task_retirement,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,ordinary_worker_resume,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,idle_monitor_parks,NULL)==XRT_EXECUTION_COMPLETED);
+    test_host_withdraws(locations);
     CHECK(xrt_run_embedded(locations,&failure,single_runner_threads,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,short_steps_no_spares,NULL)==XRT_EXECUTION_COMPLETED);
     CHECK(xrt_run_embedded(locations,&failure,long_steps_overflow,NULL)==XRT_EXECUTION_COMPLETED);

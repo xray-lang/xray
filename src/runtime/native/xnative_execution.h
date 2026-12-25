@@ -263,7 +263,10 @@ XR_FUNC XrtExecutionStatus xrt_run_process_owned(const XrtLocationOwner *, XrtEx
     XrtSynchronousRoot, void *context, XrtValueRoot *);
 /* The host owns a stable descriptor and live context for the synchronous
  * call. The callback observes the request through that context. Neither the
- * Root nor a pending close retains the descriptor or the context. */
+ * Root nor a pending close retains the descriptor or the context. Any thread
+ * of the execution may ask, the scheduler's monitor included, and once the
+ * request is no longer current it stays so. The scheduler then asks every
+ * task of the execution to cancel. */
 typedef struct XrtHostExecutionControl {
     bool (*current)(void *context);
     void *context;

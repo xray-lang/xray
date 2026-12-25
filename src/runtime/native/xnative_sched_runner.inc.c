@@ -1526,6 +1526,26 @@ static XrtStatus sched_fail_worker(XrtExec *exec, XrtScheduler *s) {
     return xrt_fail_rethrow_take(exec, &failure);
 }
 
+/* Under the lock, when a host controls the execution: whether it withdrew it.
+ * The host is asked outside the lock, since it runs code of its own. */
+static bool sched_withdrawn(XrtScheduler *s) {
+    XrtSchedCore *m = s->core;
+    const XrtHostExecutionControl *host = m->loan.host_control;
+    if (atomic_load_explicit(&s->withdrawn, memory_order_relaxed)) return true;
+    xrt_core_unlock(m);
+    const bool current = host->current(host->context);
+    xrt_core_lock(m);
+    if (!current) atomic_store_explicit(&s->withdrawn, true, memory_order_relaxed);
+    return !current;
+}
+/* Under the lock: brings the withdrawal to the parked tasks. False when none
+ * of them heeds it. */
+static bool sched_withdraw_waits(XrtScheduler *s) {
+    bool any = false;
+    live_each(s, withdraw_parked, &any);
+    return any;
+}
+
 static bool drive_done(const XrtScheduler *s, const XrtTask *until, bool root);
 static bool root_reclaim(XrtScheduler *s, XrtTask *t);
 
@@ -1684,6 +1704,8 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
     xrt_core_lock(m);
     XR_CHECK(m->hold.depth == 1, "the entry drives outside every scheduler operation");
     if (until) task_watch(until);
+    /* A task that waits hears of a withdrawal from the monitor alone. */
+    if (XR_UNLIKELY(m->loan.host_control)) sched_ensure_monitor(s);
     m->entry_until = until;
     /* Capture the entry root's queue position without moving its activation.
      * A task that yields again is published behind this position. */
@@ -1773,6 +1795,10 @@ static XrtManagedStatus sched_drive(XrtScheduler *s, XrtTask *until, bool root, 
         if (sched_claimable(s) && xrt_sched_timer_run(s)) continue;
         if (sched_entry_sleep(s, self)) {
             if (atomic_load_explicit(&s->foreign_owner_releases, memory_order_relaxed)) continue;
+            /* The host may have withdrawn since the monitor looked, and then
+             * a wait that nothing else can end still ends. */
+            if (XR_UNLIKELY(m->loan.host_control) &&
+                    (sched_withdrawn(s) ? sched_withdraw_waits(s) : sched_quiescence(s, self) != SCHED_STILL)) continue;
             if ((!until && !root) || drive_done(s, until, root)) break;
             bool adopted = until && until->root_continuation;
             /* Sleep releases the lock. Before reporting a deadlock for a

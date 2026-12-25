@@ -354,9 +354,9 @@ static inline XrtStatus xrt_sched_fail_wait_cancelled(XrtExec *exec, const XrtSc
  *
  * Cancelling a parked task calls revoke, which must complete the private
  * registration so that it unparks the task, unless its event completed it
- * first; see XrtParkRevoke. The root itself is never revoked, but a root
- * continuation that took its registration over is. The root parks under the
- * scheduler lock. */
+ * first; see XrtParkRevoke. Only the host's withdrawal revokes the registration
+ * of the root itself, which has no word; a root continuation that took it over
+ * is revoked like any task. The root parks under the scheduler lock. */
 enum {
     XRT_PARK_IDLE, XRT_PARK_ARMED, XRT_PARK_ARMED_CANCEL, XRT_PARK_WOKEN,
     XRT_PARK_PARKED, XRT_PARK_REVOKING, XRT_PARK_REVOKED, XRT_PARK_PARKED_MASKED,
