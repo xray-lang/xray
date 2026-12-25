@@ -70,7 +70,7 @@ static bool source_requirement_prove(SourceContext *ctx, SourceNode *node,
         XrXirStatus status = xir_compile_constraints_prove_controlled(&ctx->compile, &context, &use,ctx->request);
         if (status == XR_XIR_OK) status = xr_xir_compile_type_access(&ctx->compile, &module, ctx->function, types[parent+p]);
         if (status != XR_XIR_OK)
-            return source_fail(ctx,node,status,"E0358: this type argument does not satisfy the constraint of its method parameter");
+            return source_constraint_failure(ctx,node,use.declaration,p,types[parent+p],status);
     }
     return source_substitute(ctx,&substitution,method->signature,0,signature);
 }

@@ -8,25 +8,25 @@
 //   4. multi-parameter generics constructed inside a generic method
 //      (Container<T>.paired() -> Pair<T, T>)
 
-class Box<T> {
+class Box<T: Copyable> {
     v: T
-    init(v: move T) { this.v = v }
-    get() -> T { return this.v }
+    init(v: move T) { this.v = move v }
+    get() -> T { return copy this.v }
 }
 
 class Pair<A, B> {
     a: A
     b: B
-    init(a: move A, b: move B) { this.a = a; this.b = b }
+    init(a: move A, b: move B) { this.a = move a; this.b = move b }
 }
 
 fn wrap<T>(x: move T) -> Box<T> {
     return Box(move x)
 }
 
-class Container<T> {
+class Container<T: Copyable> {
     item: T
-    init(item: move T) { this.item = item }
+    init(item: move T) { this.item = move item }
     boxed() -> Box<T> { return Box(copy this.item) }
     paired(other: move T) -> Pair<T, T> { return Pair(copy this.item, move other) }
 }

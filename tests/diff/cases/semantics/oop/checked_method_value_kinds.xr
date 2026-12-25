@@ -3,7 +3,7 @@ enum Bad { Neg, Big { s: string } }
 struct P { s: string; i: i64 }
 enum E { One { a: string }, Two }
 
-class Keeper<T> {
+class Keeper<T: Copyable> {
     held: T
     calls: i64
     init(held: T) {
@@ -13,13 +13,13 @@ class Keeper<T> {
     swap(v: T, n: i64) throws(Bad) -> T {
         this.calls += 1
         if (n < 0) { throw Bad.Big { s: "n${n}" } }
-        const old = this.held
+        const old = copy this.held
         this.held = copy v
         return old
     }
 }
 // The first call gives A back, the second fails, and the third gives B back.
-fn drive<T>(a: T, b: T) -> (T, T, string) {
+fn drive<T: Copyable>(a: T, b: T) -> (T, T, string) {
     const k = Keeper(a)
     var note = ""
     var first = copy b
@@ -31,7 +31,7 @@ fn drive<T>(a: T, b: T) -> (T, T, string) {
         match (e) { Bad.Neg => { note = "neg" }, Bad.Big { s } => { note = s } }
     }
     const second = try! k.swap(a, 0)
-    return (first, second, "${note} ${k.calls}")
+    return (move first, move second, "${note} ${k.calls}")
 }
 
 const (words, w2, n1) = drive(["a"], ["b", "c"])

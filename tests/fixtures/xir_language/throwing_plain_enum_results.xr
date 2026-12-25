@@ -33,7 +33,7 @@ fn levels(n: i64) throws(Fault) -> Array<Level>? {
 fn some<T>(n: i64, first: move T, second: move T) throws(Fault) -> Array<T>? {
     if (n > 3) { throw Fault.Bad }
     if (n == 0) { return null }
-    return [first, second]
+    return [move first, move second]
 }
 
 fn drop(n: i64) throws(Fault) {

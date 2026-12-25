@@ -101,7 +101,7 @@ def check_capabilities(binary: Path, work: Path) -> None:
 
     projections = (
         "struct Phantom<T>{value:i64}\n"
-        "struct Pair<K:Hashable,V>{values:Map<K,Array<V?>>}\n"
+        "struct Pair<K:Hashable&Copyable,V:Copyable>{values:Map<K,Array<V?>>}\n"
         "fn decode<T>() -> i64 where T: JSON.Decodable {return 23}\n"
     )
     check(binary, work / "parameters.xr", projections +

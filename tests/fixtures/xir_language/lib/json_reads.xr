@@ -1,6 +1,6 @@
 // Types and generic readers that another module uses.
 export struct Tag { name: string; weight: f64 }
-export struct Page<T> { items: Array<T>; total: i64 }
+export struct Page<T: Copyable> { items: Array<T>; total: i64 }
 
 @derive(JSON)
 export class Account {

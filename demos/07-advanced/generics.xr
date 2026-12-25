@@ -4,14 +4,14 @@
 // Run: xray demos/07-advanced/generics.xr
 
 // === Generic class ===
-class Box<T> {
+class Box<T: Copyable> {
     value: T
 
     init(v: move T) {
-        this.value = v
+        this.value = move v
     }
 
-    get() -> T { return this.value }
+    get() -> T { return copy this.value }
 
     map(f: fn(T) -> T) -> Box<T> {
         return Box(f(this.value))
@@ -37,8 +37,8 @@ class Pair<A, B> {
     second: B
 
     init(a: move A, b: move B) {
-        this.first = a
-        this.second = b
+        this.first = move a
+        this.second = move b
     }
 
     toString() -> string where A: Stringable, B: Stringable {
@@ -51,7 +51,7 @@ print("pair: ${p.toString()}")
 print("first: ${p.first}, second: ${p.second}")
 
 // === Generic stack ===
-class Stack<T> {
+class Stack<T: Copyable> {
     private items: Array<T>
 
     init() { this.items = [] }
@@ -65,7 +65,7 @@ class Stack<T> {
 
     peek() -> T? {
         if (len(this.items) == 0) { return null }
-        return this.items[len(this.items) - 1]
+        return copy this.items[len(this.items) - 1]
     }
 
     size() -> i64 { return len(this.items) }

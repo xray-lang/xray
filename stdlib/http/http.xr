@@ -635,12 +635,12 @@ export class RouteMatch<T> {
     params: Map<string, string>
 
     init(value: move T, params: move Map<string, string>) {
-        this.value = value
+        this.value = move value
         this.params = params
     }
 }
 
-export class Router<T> {
+export class Router<T: Copyable> {
     // These three arrays form one indexed route table and are updated together.
     // Keeping T directly in `values` avoids a second nested generic instance at
     // the AOT module boundary while preserving the exact typed value domain.
@@ -659,7 +659,7 @@ export class Router<T> {
         if (len(m) == 0 || !_routePatternValid(path)) { return false }
         for (var i = 0; i < len(this.methods); i++) {
             if (this.methods[i] == m && this.paths[i] == path) {
-                this.values[i] = value
+                this.values[i] = move value
                 return true
             }
         }

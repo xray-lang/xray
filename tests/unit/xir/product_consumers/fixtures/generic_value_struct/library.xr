@@ -1,4 +1,4 @@
-export struct Box<R> {
+export struct Box<R: Copyable> {
   value: R
   readAs<U>(_marker: U) -> R { return copy this.value }
   forwardAs<U>(marker: U) -> R { return this.readAs<U>(marker) }

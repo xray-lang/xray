@@ -33,12 +33,12 @@ class Desk {
     shelf: Shelf?
     init(shelf: Shelf?) { this.shelf = shelf }
 }
-final class Keep<T> {
+final class Keep<T: Copyable> {
     value: T
     list: Array<T>
-    init(value: move T) { this.value = value; this.list = [] }
+    init(value: move T) { this.value = move value; this.list = [] }
 }
-struct Two<T> { keep: Keep<T>; n: i64 }
+struct Two<T: Copyable> { keep: Keep<T>; n: i64 }
 const kept = Doc(9)
 const docs: Array<Doc> = [Doc(1), Doc(2)]
 var log = ""
@@ -76,7 +76,7 @@ fn optional(maybe: Maybe, doc: Doc?, desk: Desk) {
 }
 fn generic<T>(twos: Array<Two<T>>, x: move T) {
     twos[0].keep.list.push(copy x)
-    twos[len(twos) - 1].keep.value = x
+    twos[len(twos) - 1].keep.value = copy x
     append(ref twos[0].keep.list, move x)
 }
 fn thrown(read: Array<Doc>) throws(Bad) {

@@ -104,14 +104,31 @@ static const char *source_json_refusal(SourceContext *ctx, XrXirType type, Sourc
     return reason;
 }
 
+static bool source_obligation_holds(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type, uint32_t markers);
+static bool source_obligation_use_holds(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type);
+static bool source_obligation_message(SourceContext *ctx, const XrXirProofContext *proof, XrXirType type,
+    uint32_t markers, const char *lead, char *message, size_t capacity);
 /* The type argument in this place is not one that the declaration takes. */
 static bool source_constraint_failure(SourceContext *ctx, SourceNode *node, XrXirDeclarationContext callee,
     uint32_t parameter, XrXirType type, XrXirStatus status) {
     static const char refused[] = "E0358: this type argument does not satisfy the constraint of its parameter";
     const XrXirConstraint *constraints = callee.kind == XR_XIR_CONTEXT_FUNCTION ?
-        ctx->generics[callee.declaration].constraints : NULL;
+        ctx->generics[callee.declaration].constraints : callee.kind == XR_XIR_CONTEXT_NOMINAL ?
+        ctx->nominals.declarations[callee.declaration].constraints : callee.kind == XR_XIR_CONTEXT_INTERFACE_METHOD ?
+        ctx->interfaces.declarations[callee.declaration].methods[callee.member].constraints : NULL;
     const uint32_t markers = constraints ? constraints[parameter].markers : 0;
     SourceJsonRefusal search = {256, !(markers & XR_XIR_CONSTRAINT_JSON_ENCODABLE)};
+    XrXirDeclarations declarations;
+    XrXirModule view = source_module_view(ctx, &declarations);
+    XrXirProofContext proof = {&view, {XR_XIR_CONTEXT_FUNCTION, ctx->function, 0}};
+    char text[sizeof(ctx->diagnostic.message)];
+    /* The argument can be a type that this function may not write at all. */
+    const bool copies = !(markers & XR_XIR_CONSTRAINT_COPYABLE) ||
+        source_obligation_holds(ctx, &proof, type, XR_XIR_CONSTRAINT_COPYABLE);
+    if ((!copies && source_obligation_message(ctx, &proof, type, XR_XIR_CONSTRAINT_COPYABLE, refused, text, sizeof(text))) ||
+        (copies && !source_obligation_use_holds(ctx, &proof, type) &&
+            source_obligation_message(ctx, &proof, type, 0, NULL, text, sizeof(text))))
+        return source_fail(ctx, node, status, text);
     const char *reason = markers & (XR_XIR_CONSTRAINT_JSON_ENCODABLE | XR_XIR_CONSTRAINT_JSON_DECODABLE) ?
         source_json_refusal(ctx, type, &search) : NULL;
     if (!reason) return source_fail(ctx, node, status, refused);

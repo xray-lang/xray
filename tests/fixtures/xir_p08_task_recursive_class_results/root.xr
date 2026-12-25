@@ -4,7 +4,7 @@ class Payload implements Sendable {
     next:Payload?
     init(values:Array<i64>,counter:Atomic<i64>,next:Payload?) { this.values=copy values; this.counter=counter; this.next=next }
 }
-class Box<T:Sendable> implements Sendable { value:T; init(value:move T){this.value=value} }
+class Box<T:Sendable> implements Sendable { value:T; init(value:move T){this.value=move value} }
 fn carry(value:Payload)->Payload { return Box<Payload>(value).value }
 
 fn worker_structure(value:Payload)->Payload { Task.yieldNow(); value.counter.fetchAdd(41); return value }

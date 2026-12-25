@@ -8,22 +8,22 @@ class C {
 enum E { One { a: string }, Two }
 enum Maybe<T> { Some { v: T }, None }
 struct Row<T> { v: T; n: i64 }
-class Keeper<T> {
+class Keeper<T: Copyable> {
     v: T
     init(v: T) { this.v = copy v }
     swap(v: T) -> T {
-        const old = this.v
+        const old = copy this.v
         this.v = copy v
         return old
     }
 }
 
 // Every value goes through an enum, a struct and a class field and back.
-fn around<T>(v: T) -> T {
+fn around<T: Copyable>(v: T) -> T {
     const m = Maybe<T>.Some { v: copy v }
     match (m) {
         Maybe.Some { v } => {
-            const r = Row<T>{v: v, n: 1}
+            const r = Row<T>{v: copy v, n: 1}
             const k = Keeper(r.v)
             const other = k.swap(r.v)
             return k.swap(other)

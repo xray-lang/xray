@@ -144,11 +144,11 @@ fn test_method_mixed_constrained_and_unconstrained() {
 
 // ===== Method constraint inside a generic class =====
 // Monomorphizing Box<T> must preserve the method-local param U and its bound.
-class Box<T> {
+class Box<T: Copyable> {
     value: T
-    init(v: move T) { this.value = v }
+    init(v: move T) { this.value = move v }
 
-    get() -> T { return this.value }
+    get() -> T { return copy this.value }
 
     tag<U: Hashable>(key: U, m: Map<U, i64>) -> i64 {
         var total = 0

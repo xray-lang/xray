@@ -1,6 +1,6 @@
 struct Packet<T> { value:T; count:i64=2; }
 enum Choice { Data{value:i64}, Empty }
-fn frozen<T>()->Packet<i64> {
+fn frozen<T: Copyable>()->Packet<i64> {
     return comptime { const items:Array<T>=[]; Packet<i64>{value:40+len(items)} }
 }
 export fn referenceAnswer()->i64 {

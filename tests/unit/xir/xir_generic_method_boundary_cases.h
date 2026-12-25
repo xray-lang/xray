@@ -34,6 +34,9 @@ static void generic_method_nested_prepare(GenericMethodOwnedFixture *f, XrXirTyp
     nodes[0] = f->signature; memset(&nodes[1],0,sizeof(nodes[1]));
     nodes[1].kind = XR_XIR_TYPE_ARRAY;
     nodes[1].element = (XrXirType)(XR_XIR_TYPE_PARAMETER_BASE+1); nodes[1].parameter_span = 2;
+    /* An array holds its elements by value, so a method that names the array
+     * has to say that they can be copied. */
+    f->own[0].markers |= XR_XIR_CONSTRAINT_COPYABLE; f->own[1].markers |= XR_XIR_CONSTRAINT_COPYABLE;
     f->types.nodes = nodes; f->types.count = 2;
     f->parent = (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE+1);
 }

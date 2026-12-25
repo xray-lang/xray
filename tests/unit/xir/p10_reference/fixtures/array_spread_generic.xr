@@ -1,5 +1,5 @@
 fn copy<T>(items: Array<T>, first: move T, last: move T) -> Array<T> {
-    return [first, ...copy items, last]
+    return [move first, ...copy items, move last]
 }
 export fn referenceAnswer() -> i64 {
     const empty: Array<string> = []

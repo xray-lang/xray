@@ -11,10 +11,12 @@
  *   and may not give it a second owner without a word, because a later write
  *   of the first owner would then have to copy it all. Values without a
  *   container in them are free to take. A type parameter can stand for one
- *   that has a container, so its values are not.
+ *   that has a container, so its values are not. It does not even say that
+ *   there may be two of them, so the owner of such a value has to write which
+ *   one it gives away as well.
  */
 typedef enum SourceKeeper {
-    SOURCE_KEEPER_NAME, SOURCE_KEEPER_NAMES, SOURCE_KEEPER_RESULT, SOURCE_KEEPER_PLACE, SOURCE_KEEPER_PART, SOURCE_KEEPER_TASK,
+    SOURCE_KEEPER_NAME, SOURCE_KEEPER_NAMES, SOURCE_KEEPER_RESULT, SOURCE_KEEPER_YIELD, SOURCE_KEEPER_PLACE, SOURCE_KEEPER_PART, SOURCE_KEEPER_TASK,
     SOURCE_KEEPER_TAKER
 } SourceKeeper;
 
@@ -36,6 +38,28 @@ static bool source_type_has_container(const XrXirTypes *types, XrXirType type, u
         if (xr_xir_type_is_class(types, type)) return false;
         for (uint32_t i = 0; i < node->nominal.field_count; ++i)
             if (source_type_has_container(types, node->nominal.fields[i], depth + 1)) return true;
+        return false;
+    default:
+        return false;
+    }
+}
+
+/* Whether a value of this type is one of a type parameter, or has one in it. A
+ * container only takes elements that can be copied, so it answers for them. */
+static bool source_type_has_parameter(const XrXirTypes *types, XrXirType type, uint32_t depth) {
+    const XrXirTypeNode *node = xr_xir_type_node(types, type);
+    if (xr_xir_type_is_parameter(type) || depth == 128) return true;
+    if (!node || !node->parameter_span) return false;
+    switch (node->kind) {
+    case XR_XIR_TYPE_NULLABLE: case XR_XIR_TYPE_FIXED_ARRAY:
+        return source_type_has_parameter(types, node->element, depth + 1);
+    case XR_XIR_TYPE_TUPLE: case XR_XIR_TYPE_DATA_UNION:
+        for (uint32_t i = 0; i < node->parameter_count; ++i)
+            if (source_type_has_parameter(types, node->parameters[i].type, depth + 1)) return true;
+        return false;
+    case XR_XIR_TYPE_NOMINAL:
+        for (uint32_t i = 0; !xr_xir_type_is_class(types, type) && i < node->nominal.field_count; ++i)
+            if (source_type_has_parameter(types, node->nominal.fields[i], depth + 1)) return true;
         return false;
     default:
         return false;
@@ -64,7 +88,7 @@ static const char *source_lent_reason(SourceKeeper keeper, bool own) {
         return "a new name cannot keep it; write `ref` to use it in place, or `copy` for a value of its own";
     case SOURCE_KEEPER_NAMES:
         return "new names cannot keep its parts; take a `copy` apart";
-    case SOURCE_KEEPER_RESULT:
+    case SOURCE_KEEPER_RESULT: case SOURCE_KEEPER_YIELD:
         return own ? "it cannot be returned; return a `copy`, or take the parameter over with `move`" :
             "it cannot be returned; return a `copy`";
     case SOURCE_KEEPER_PLACE:
@@ -99,6 +123,36 @@ static bool source_lent_refused(SourceContext *ctx, const XrHirLent *lent, Sourc
     return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, text);
 }
 
+/* A value that something else gets as well would have two owners. `place` reads it. */
+static bool source_second_refused(SourceContext *ctx, const XrHirLent *place, SourceKeeper keeper) {
+    const bool taken = keeper == SOURCE_KEEPER_TAKER;
+    const XrHirTreeView *view = &ctx->tree->view;
+    const XrHirNode *read = &view->nodes[place->value - 1];
+    const bool forced = read->kind == XR_HIR_NODE_OPTIONAL_FORCE;
+    if (forced) read = &view->nodes[view->links[read->first] - 1];
+    const bool whole = read->kind == XR_HIR_NODE_REFERENCE;
+    const char *text = whole ? source_variable_form(ctx, (const SourceNode *)read).name : "";
+    XrHirDefId definition = whole ? read->data : 0;
+    while (definition && view->definitions[definition - 1].target) definition = view->definitions[definition - 1].target;
+    const XrHirDefinition *name = definition ? &view->definitions[definition - 1] : NULL;
+    const bool own = name && !(name->flags & (XR_HIR_DEF_CAPTURED | XR_HIR_DEF_MODULE_LEVEL));
+    const XrHirSpan at = source_value_start(ctx, place->value);
+    char message[256];
+    if (!whole) snprintf(message, sizeof(message), taken ?
+        "E0397: this value stays where it is, so it cannot be handed over; hand over a `copy`, or use `exchange` to leave another value there" :
+        "E0397: this value stays where it is; take a `copy`, or use `exchange` to leave another value there");
+    else if (!own) snprintf(message, sizeof(message), taken ?
+        "E0397: `%.60s` does not belong to this function, so it cannot be handed over; hand over a `copy`" :
+        "E0397: `%.60s` does not belong to this function alone, so it keeps its value; take a `copy`", text);
+    else if (keeper == SOURCE_KEEPER_TASK) snprintf(message, sizeof(message), "E0397: `%.60s` still has this value while the "
+        "task runs; give the task a `copy`, or declare its parameter `move`", text);
+    else if (forced) snprintf(message, sizeof(message), "E0397: `%.60s` still has this value after %s; "
+        "write `(move %.60s)!` to give it away, or `copy` to keep it", text, taken ? "the call" : "this", text);
+    else snprintf(message, sizeof(message), "E0397: `%.60s` still has this value after %s; "
+        "write `move` to give it away, or `copy` to keep it", text, taken ? "the call" : "this");
+    return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, message);
+}
+
 /* An argument that its parameter takes over. A container that has a place already
  * would then have two owners, so the caller says which one it means. */
 static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, XrXirType type) {
@@ -112,32 +166,23 @@ static bool source_handed_over(SourceContext *ctx, const SourceNode *argument, X
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
     if (known.present && !source_type_has_container(&ctx->types, known.type, 0)) return true;
     if (xr_hir_tree_lent(view, place.value, &lent)) return source_lent_refused(ctx, &lent, SOURCE_KEEPER_TAKER);
-    const XrHirNode *read = &view->nodes[place.value - 1];
-    const bool forced = read->kind == XR_HIR_NODE_OPTIONAL_FORCE;
-    if (forced) read = &view->nodes[view->links[read->first] - 1];
-    const bool whole = read->kind == XR_HIR_NODE_REFERENCE;
-    const char *text = whole ? source_variable_form(ctx, (const SourceNode *)read).name : "";
-    const SourceName *name = whole ? visible_name(ctx, text) : NULL;
-    const bool own = name && source_local_name(name) && name->binding_function == ctx->function && !name->captured &&
-        !xr_xir_type_is_cell(&ctx->types, name->type);
-    const XrHirSpan at = source_value_start(ctx, place.value);
-    char message[256];
-    if (!whole) snprintf(message, sizeof(message), "E0397: this value stays where it is, so it cannot be handed over; "
-        "hand over a `copy`, or use `exchange` to leave another value there");
-    else if (own && forced) snprintf(message, sizeof(message), "E0397: `%.60s` still has this value after the call; "
-        "write `(move %.60s)!` to give it away, or `copy` to keep it", text, text);
-    else snprintf(message, sizeof(message), own ?
-        "E0397: `%.60s` still has this value after the call; write `move` to give it away, or `copy` to keep it" :
-        "E0397: `%.60s` does not belong to this function, so it cannot be handed over; hand over a `copy`", text);
-    return source_fail_at(ctx, (int)at.line, (int)at.column, XR_XIR_BAD_TYPE, message);
+    return source_second_refused(ctx, &place, SOURCE_KEEPER_TAKER);
 }
 
 /* `elements` asks for what a spread takes out of the value. */
 static bool source_lent_free(SourceContext *ctx, XrHirId value, SourceKeeper keeper, bool elements) {
     const XrHirTreeView *view = &ctx->tree->view;
-    XrHirLent lent;
+    XrHirLent lent, place;
     SourceExpectedType known;
-    if (!value || !xr_hir_tree_lent(view, value, &lent)) return true;
+    if (!value) return true;
+    if (!xr_hir_tree_lent(view, value, &lent)) {
+        /* What the function returns or throws leaves its variables empty. */
+        if (!(keeper == SOURCE_KEEPER_RESULT ? xr_hir_tree_left(view, value, &place) : xr_hir_tree_placed(view, value, &place)))
+            return true;
+        if (!source_known_type(ctx, (const SourceNode *)&view->nodes[place.value - 1], &known)) return false;
+        return !known.present || elements || place.parts || !source_type_has_parameter(&ctx->types, known.type, 0) ||
+            source_second_refused(ctx, &place, keeper);
+    }
     if (!source_known_type(ctx, (const SourceNode *)&view->nodes[lent.value - 1], &known)) return false;
     return !known.present || !source_lent_type(&ctx->types, known.type, elements || lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE) ||
         source_lent_refused(ctx, &lent, keeper);
@@ -198,8 +243,10 @@ static bool source_lent_node(SourceContext *ctx, const XrHirNode *node) {
             if (view->links[node->first + i] &&
                 !source_lent_free(ctx, view->links[node->first + i + 1], SOURCE_KEEPER_PLACE, false)) return false;
         return true;
-    case XR_HIR_NODE_RETURN: case XR_HIR_NODE_YIELD: case XR_HIR_NODE_THROW:
+    case XR_HIR_NODE_RETURN: case XR_HIR_NODE_THROW:
         return source_lent_free(ctx, first, SOURCE_KEEPER_RESULT, false);
+    case XR_HIR_NODE_YIELD:
+        return source_lent_free(ctx, first, SOURCE_KEEPER_YIELD, false);
     case XR_HIR_NODE_ARRAY: case XR_HIR_NODE_TUPLE: case XR_HIR_NODE_MAP:
         return source_lent_parts(ctx, node, 0);
     case XR_HIR_NODE_ARRAY_REPEAT:

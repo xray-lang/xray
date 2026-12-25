@@ -8,7 +8,7 @@ class Holder {
     }
 }
 
-class Stack<T> {
+class Stack<T: Copyable> {
     private items: Array<T>
 
     init() {

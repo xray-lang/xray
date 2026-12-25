@@ -160,13 +160,16 @@ static void generic_endpoint(const XrXirCompileContext *context, uint32_t kind) 
     CHECK(xr_xir_compile_type_substitution_matches_between(context,&types,&types,&argument,1,open,closed)==XR_XIR_OK);
     CHECK(xr_xir_compile_type_substitution_matches_between(context,&types,&types,&argument,1,open,other)==XR_XIR_BAD_TYPE);
 
-    XrXirConstraint bound = {.markers=XR_XIR_CONSTRAINT_SENDABLE};
+    XrXirConstraint bound = {.markers=XR_XIR_CONSTRAINT_SENDABLE|XR_XIR_CONSTRAINT_COPYABLE};
     XrXirGeneric generic = {.constraints=&bound,.parameter_count=1};
     XrXirFunction function = {.error_type=XR_XIR_NEVER};
     XrXirModule module = {.types=&types,.generics=&generic,.functions=&function,.function_count=1};
     XrXirProofContext proof = {.module=&module,.owner={.kind=XR_XIR_CONTEXT_FUNCTION}};
     CHECK(xr_xir_compile_type_markers_prove(context,&proof,open,XR_XIR_CONSTRAINT_SENDABLE)==XR_XIR_OK);
     CHECK(xr_xir_compile_type_use_verify(context,&proof,open)==XR_XIR_OK);
+    /* A message reaches more than one reader, so it has to be copyable too. */
+    bound.markers=XR_XIR_CONSTRAINT_SENDABLE;
+    CHECK(xr_xir_compile_type_use_verify(context,&proof,open)==XR_XIR_BAD_TYPE);
     bound.markers=0;
     CHECK(xr_xir_compile_type_markers_prove(context,&proof,open,XR_XIR_CONSTRAINT_SENDABLE)==XR_XIR_BAD_TYPE);
     CHECK(xr_xir_compile_type_use_verify(context,&proof,open)==XR_XIR_BAD_TYPE);

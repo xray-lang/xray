@@ -345,6 +345,8 @@ static void callable_error_library(const XrXirCompileContext *work,bool nested) 
     if (nested) {
         f->nodes[0].result=(XrXirType)XR_XIR_TYPE_PARAMETER_BASE;f->nodes[0].parameter_span=1;
         f->nodes[2].parameter_span=1;
+        /* The error holds the parameter, and an error is copied as it is passed on. */
+        f->sendable.markers|=XR_XIR_CONSTRAINT_COPYABLE;
     }
     f->nodes[4].element=generic_error;f->nodes[4].parameter_span=1;f->arguments[1]=generic_error;
     f->generics[1].constraints=nested?&f->sendable:&f->caller_bound;f->generics[1].parameter_count=1;

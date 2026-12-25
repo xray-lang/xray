@@ -30,15 +30,15 @@ class Util {
         return [pair[1], pair[0]]
     }
 }
-class Box<T> {
+class Box<T: Copyable> {
     value: T
 
     init(v: move T) {
-        this.value = v
+        this.value = move v
     }
 
     get() -> T {
-        return this.value
+        return copy this.value
     }
 
     transform<U>(f: fn(T) -> U) -> U {

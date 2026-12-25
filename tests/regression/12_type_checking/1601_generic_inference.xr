@@ -11,7 +11,7 @@ fn first<T>(arr: Array<T>) -> T? {
     return null
 }
 fn pair<T, U>(a: move T, b: move U) -> (T, U) {
-    return (a, b)
+    return (move a, move b)
 }
 
 @test

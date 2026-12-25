@@ -4,7 +4,7 @@ class Box<T> {
     value: T
 
     init(value: move T) {
-        this.value = value
+        this.value = move value
     }
 }
 

@@ -5,9 +5,9 @@ fn sum(...xs:i64)->i64{var n=0;for(x in xs){n+=x};return n}
 fn ordinary(xs:Array<i64>)->i64{var n=0;for(x in xs){n+=x};return n}
 fn prefixed(head:i64=40,...xs:i64)->i64{return head+sum(...xs)}
 fn collect<T>(...xs:T)->Array<T>{return copy xs}
-fn pair<T>(x:T)->(T,T){return (copy x,copy x)}
+fn pair<T: Copyable>(x:T)->(T,T){return (copy x,copy x)}
 fn array<T>(x:T)->Array<T>{return [copy x,copy x]}
-fn identity<T>(x:T)->T{return copy x}
+fn identity<T: Copyable>(x:T)->T{return copy x}
 fn choose()->fn(...i64)->i64{trace=trace*10+9;return sum}
 fn pass(f: escaping fn(...i64)->i64)->fn(...i64)->i64{return f}
 fn passPlain(f: escaping fn(Array<i64>)->i64)->fn(Array<i64>)->i64{return f}
@@ -16,7 +16,7 @@ fn values(...xs:i64)->Iterator<i64>{for(x in xs){yield x}}
 fn genericValues<T>(...xs:T)->Iterator<T>{for(x in xs){yield copy x}}
 fn capturedValues<T>(seed:T,...xs:T)->Iterator<T>{
  var held=copy seed
- fn items()->Iterator<T>{yield held;for(x in xs){yield copy x}}
+ fn items()->Iterator<T>{yield copy held;for(x in xs){yield copy x}}
  return items()
 }
 fn plainValues(xs:Array<i64>)->Iterator<i64>{for(x in xs){yield x}}

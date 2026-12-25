@@ -9,7 +9,7 @@
 // A queue has shared mutable identity; its elements keep their declared value type.
 import os
 
-final class Queue<T> {
+final class Queue<T: Copyable> {
     data: Array<T?>
     head: i64
     tail: i64
@@ -45,13 +45,13 @@ final class PartnerItem {
 }
 
 fn enqueue<T>(q: Queue<T>, item: move T) {
-    q.data[q.tail] = item
+    q.data[q.tail] = move item
     q.tail = (q.tail + 1) % q.capacity
     q.size = q.size + 1
 }
 
 fn dequeue<T>(q: Queue<T>) -> T {
-    var item = q.data[q.head]!
+    var item = copy q.data[q.head]!
     q.data[q.head] = null
     q.head = (q.head + 1) % q.capacity
     q.size = q.size - 1

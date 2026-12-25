@@ -1,15 +1,15 @@
 export fn round<T>(old:move T,item:move T)->Array<T> {
-    var values=[old,old,old]
+    var values=[copy old,copy old,copy old]
     const alias=values
     const empty:Array<T>=[]
-    var result=values.concat([item],values,empty)
+    var result=values.concat([copy item],values,empty)
     var zero=alias.concat()
     const self=alias.concat(alias,empty)
-    const saved=result[0]
-    zero[1]=item
-    values[1]=item
-    result[0]=item
-    return [alias[0],alias[1],alias[2],saved,result[3],result[1],zero[0],zero[1],result[6],values[1],result[0],self[4],self[5],zero[2]]
+    const saved=copy result[0]
+    zero[1]=copy item
+    values[1]=copy item
+    result[0]=move item
+    return [copy alias[0],copy alias[1],copy alias[2],move saved,copy result[3],copy result[1],copy zero[0],copy zero[1],copy result[6],copy values[1],copy result[0],copy self[4],copy self[5],copy zero[2]]
 }
 export fn oldNumber()->i64{return 3}
 export fn newNumber()->i64{return 7}

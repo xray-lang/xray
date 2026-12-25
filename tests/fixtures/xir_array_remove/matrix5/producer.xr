@@ -1,9 +1,9 @@
 export fn round<T>(item:move T)->Array<T?> {
-    var values=[item,item]
+    var values=[copy item,copy item]
     const alias=values
     const first=values.shift()
     const last=values.pop()
     const empty=values.pop()
     const empty2=values.shift()
-    return [first,last,empty,empty2]
+    return [move first,move last,move empty,copy empty2]
 }

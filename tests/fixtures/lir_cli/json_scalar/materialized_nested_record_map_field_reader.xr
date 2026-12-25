@@ -10,7 +10,7 @@ export struct Item {
     rank: i64 = nextRank()
 }
 
-export struct Inner<T> { entries: Map<string, T> }
+export struct Inner<T: Copyable> { entries: Map<string, T> }
 
 export struct Report {
     first: Inner<Item>

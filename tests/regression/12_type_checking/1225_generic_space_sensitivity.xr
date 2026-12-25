@@ -22,20 +22,20 @@ fn getSecondComparison() -> bool {
 fn bothTrue(a: bool, b: bool) -> bool {
     return a && b
 }
-class Box<T> {
+class Box<T: Copyable> {
     value: T
 
     init(value: move T) {
-        this.value = value
+        this.value = move value
     }
 
     get() -> T {
-        return this.value
+        return copy this.value
     }
 }
 class Utils {
     wrap<T>(item: move T) -> Array<T> {
-        return [item]
+        return [move item]
     }
 }
 

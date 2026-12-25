@@ -1,6 +1,6 @@
 struct Box<T> align(1) { value: T }
 fn box<T>(x: move T) -> T {
-    const b = Box<T>{value: x}
+    const b = Box<T>{value: move x}
     return b.value
 }
 fn wrap<T>(x: move T) -> T { return box<T>(move x) }

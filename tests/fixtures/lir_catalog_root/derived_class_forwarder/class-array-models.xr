@@ -21,7 +21,7 @@ export class HiddenParcel {
 
 export fn constructed() -> i64 { return constructions }
 
-export struct PublicModel<T> {
+export struct PublicModel<T: Copyable> {
     const rows: Array<Array<T>>
 }
 
