@@ -1,0 +1,279 @@
+// A field declared with a base class holds an object of any class that extends
+// it. The object answers calls with its own methods and frees its own fields,
+// whether the field is the reference itself or a value that contains it.
+
+class Shape {
+    name: string
+    size: i64
+    init(name: string, size: i64) {
+        this.name = name
+        this.size = size
+    }
+    area() -> i64 { return this.size }
+    label() -> string { return "${this.name} ${this.area()}" }
+}
+
+class Square extends Shape {
+    init(size: i64) { super("square", size) }
+    override area() -> i64 { return this.size * this.size }
+}
+
+// Two levels below Shape, with a field that only this class has.
+class Tagged extends Square {
+    tags: Array<string>
+    init(size: i64, tag: string) {
+        super(size)
+        this.tags = [tag, "${tag}!"]
+    }
+    override area() -> i64 { return this.size * this.size + len(this.tags) }
+    override label() -> string { return "tagged ${this.tags[1]} ${this.area()}" }
+}
+
+// Extends Shape and owns a Square. A Square cannot lead back to a Frame.
+class Frame extends Shape {
+    inner: Square
+    init(inner: Square) {
+        super("frame", 1)
+        this.inner = inner
+    }
+    override area() -> i64 { return this.inner.area() + 100 }
+}
+
+class Box {
+    shape: Shape
+    init(shape: Shape) { this.shape = shape }
+}
+
+// A class with a base class of its own holds one from another family.
+class NamedBox extends Box {
+    text: string
+    init(shape: Shape, text: string) {
+        super(shape)
+        this.text = text
+    }
+}
+
+fn directField() {
+    const box = Box(Shape("dot", 3))
+    print(box.shape.label())
+    box.shape = Square(4)
+    const kept = box.shape
+    box.shape = Tagged(5, "t${1}")
+    print(box.shape.label(), box.shape.name, kept.label())
+    box.shape.size += 2
+    print(box.shape.area())
+    box.shape = Frame(Tagged(3, "f${1}"))
+    print(box.shape.label())
+}
+
+class MaybeBox {
+    shape: Shape?
+    init() { this.shape = null }
+}
+
+fn nullableField() {
+    const box = MaybeBox()
+    print(box.shape?.label() ?? "none")
+    box.shape = Tagged(2, "x${1}")
+    print(box.shape?.label() ?? "none")
+    box.shape = Square(3)
+    if (box.shape != null) { print("set") }
+    print(box.shape!.area())
+    box.shape = null
+    print(box.shape == null)
+}
+
+class Group {
+    shapes: Array<Shape>
+    rows: Array<Array<Shape>>
+    gaps: Array<Shape?>
+    init() {
+        this.shapes = []
+        this.rows = []
+        this.gaps = []
+    }
+    total() -> i64 {
+        var sum = 0
+        for (shape in this.shapes) { sum += shape.area() }
+        return sum
+    }
+}
+
+fn arrayField() {
+    const group = Group()
+    group.shapes.push(Shape("a", 1))
+    group.shapes.push(Square(2))
+    group.shapes.push(Tagged(3, "q${3}"))
+    print(group.total(), len(group.shapes))
+    const before = group.shapes
+    group.shapes[0] = Tagged(1, "z${0}")
+    print(group.total(), group.shapes[0].label(), before[0].label())
+    print(group.shapes.pop()!.label(), group.total())
+    group.rows.push([Square(2), Tagged(2, "n${1}")])
+    group.rows.push([])
+    group.rows[1].push(Shape("s", 9))
+    print(group.rows[0][1].label(), group.rows[1][0].label())
+    group.gaps = [null, Square(4)]
+    print(group.gaps[0] == null, group.gaps[1]!.area())
+}
+
+class Table {
+    shapes: Map<string, Shape>
+    groups: Map<string, Array<Shape>>
+    init() {
+        this.shapes = {}
+        this.groups = {}
+    }
+}
+
+fn mapField() {
+    const table = Table()
+    table.shapes["a${1}"] = Shape("a", 1)
+    table.shapes["b${1}"] = Square(4)
+    table.shapes["a${1}"] = Tagged(2, "m${9}")
+    print(len(table.shapes), table.shapes["a1"]!.label())
+    var sum = 0
+    for ((name, shape) in table.shapes.entries()) { sum += shape.area() + len(name) }
+    print(sum)
+    table.groups["g${1}"] = [Tagged(3, "o${2}")]
+    print(table.groups["g1"]![0].label())
+}
+
+class Pair {
+    both: (Shape, i64)
+    init(shape: Shape, count: i64) { this.both = (shape, count) }
+}
+
+fn tupleField() {
+    const pair = Pair(Square(3), 7)
+    print(pair.both[0].label(), pair.both[1])
+    pair.both = (Tagged(1, "u${2}"), 8)
+    print(pair.both[0].label(), pair.both[1])
+}
+
+enum Item {
+    None,
+    One { shape: Shape },
+    Counted { shape: Shape, count: i64 }
+}
+
+class Cell {
+    item: Item
+    init() { this.item = Item.None }
+    text() -> string {
+        return match (this.item) {
+            Item.None => "none",
+            Item.One { shape } => shape.label(),
+            Item.Counted { shape, count } => "${shape.label()} x${count}"
+        }
+    }
+}
+
+fn enumField() {
+    const cell = Cell()
+    print(cell.text())
+    cell.item = Item.One { shape: Square(5) }
+    print(cell.text())
+    cell.item = Item.Counted { shape: Tagged(2, "e${4}"), count: 3 }
+    print(cell.text())
+}
+
+struct Row {
+    shape: Shape
+    count: i64
+}
+
+class Sheet {
+    row: Row
+    rows: Array<Row>
+    init(shape: Shape) {
+        this.row = Row{shape: shape, count: 1}
+        this.rows = [this.row]
+    }
+}
+
+fn structField() {
+    const sheet = Sheet(Square(2))
+    sheet.rows.push(Row{shape: Tagged(3, "r${0}"), count: 2})
+    print(sheet.row.shape.label(), sheet.rows[1].shape.label(), len(sheet.rows))
+}
+
+class Slot<T> {
+    value: T
+    init(value: move T) { this.value = move value }
+}
+
+class Two<A, B> {
+    first: A
+    second: B
+    init(first: move A, second: move B) {
+        this.first = move first
+        this.second = move second
+    }
+}
+
+fn genericField() {
+    const slot = Slot<Shape>(Tagged(2, "g${3}"))
+    print(slot.value.label())
+    const nested = Slot<Slot<Shape?>>(Slot<Shape?>(null))
+    nested.value.value = Square(8)
+    print(nested.value.value!.area())
+    const two = Two<Shape, Square>(Square(1), Tagged(4, "z${1}"))
+    print(two.first.label(), two.second.label())
+}
+
+class Shelf {
+    boxes: Array<Box>
+    init() { this.boxes = [] }
+}
+
+fn twoFamilies() {
+    const shelf = Shelf()
+    shelf.boxes.push(Box(Square(1)))
+    const named = NamedBox(Tagged(2, "s${1}"), "named ${2}")
+    shelf.boxes.push(named)
+    print(shelf.boxes[0].shape.label(), shelf.boxes[1].shape.label(), named.text)
+}
+
+enum Bad { Size { size: i64 } }
+
+// The constructor that stops has already stored both objects.
+class Checked {
+    first: Shape
+    second: Shape
+    init(first: Shape, size: i64) throws(Bad) {
+        this.first = first
+        this.second = Tagged(size, "s${size}")
+        if (size > 1) { throw Bad.Size { size: size } }
+    }
+}
+
+fn stoppedConstructor() {
+    for (size in 1..=2) {
+        try {
+            const made = Checked(Tagged(size, "f${size}"), size)
+            print(made.first.label(), made.second.label())
+        } catch (Bad.Size { size: refused }) {
+            print("refused", refused)
+        }
+    }
+}
+
+directField()
+nullableField()
+arrayField()
+mapField()
+tupleField()
+enumField()
+structField()
+genericField()
+twoFamilies()
+stoppedConstructor()
+
+// Module variables keep them as well.
+var box = Box(Square(2))
+const table: Map<string, Box> = { "a": Box(Tagged(1, "m${1}")) }
+print(box.shape.label(), table["a"]!.shape.label())
+box.shape = table["a"]!.shape
+box = Box(box.shape)
+print(box.shape.label())

@@ -329,6 +329,19 @@ static void unsupported(void) {
     rejected("class Own{n:i64; run:fn()->i64; init(run: escaping fn()->i64){this.n=1\nthis.run=run}}\n"
              "fn tie(){const own=Own(fn()->i64{return 0})\nown.run=fn()->i64{return own.n}}\ntie()\n",
              "proven acyclic allocation layout");
+    /* An object that extends the class of its own field can own itself. */
+    rejected("class Base{n:i64; init(){this.n=1}}\n"
+             "class Child extends Base{next:Base; init(next:Base){super()\nthis.next=next}}\n"
+             "print(Child(Base()).next.n)\n", "proven acyclic allocation layout");
+    rejected("class Base{n:i64; init(){this.n=1}}\n"
+             "class Left extends Base{other:Right?; init(){super()\nthis.other=null}}\n"
+             "class Right extends Base{other:Left?; init(){super()\nthis.other=null}}\n"
+             "const left=Left()\nconst right=Right()\nleft.other=right\nright.other=left\nprint(left.n)\n",
+             "proven acyclic allocation layout");
+    rejected("class Base{n:i64; init(){this.n=1} get()->i64{return this.n}}\n"
+             "class Child extends Base{step:fn()->i64; init(step:escaping fn()->i64){super()\nthis.step=step}}\n"
+             "fn tie(base:Base)->Child{return Child(base.get)}\nprint(tie(tie(Base())).step())\n",
+             "proven acyclic allocation layout");
     rejected("class Loop{edges:Array<Link>;init(){this.edges=[]}}\nstruct Link{target:Loop?}\n"
              "const root=Loop()\n", "proven acyclic allocation layout");
     rejected("class Box{value:i64; init(value:i64){this.value=value}}\n"

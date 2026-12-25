@@ -1,0 +1,24 @@
+// The module that declares the field knows no class that extends Shape.
+export class Shape {
+    size: i64
+    init(size: i64) { this.size = size }
+    area() -> i64 { return this.size }
+}
+
+export class Holder {
+    shape: Shape
+    spare: Array<Shape>
+    init(shape: Shape) {
+        this.shape = shape
+        this.spare = []
+    }
+    swap(next: Shape) {
+        this.spare.push(this.shape)
+        this.shape = next
+    }
+    total() -> i64 {
+        var sum = this.shape.area()
+        for (shape in this.spare) { sum += shape.area() }
+        return sum
+    }
+}
