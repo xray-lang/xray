@@ -263,13 +263,23 @@ static bool c_private_direct_step(const LirC *c, uint32_t id) {
         !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable && !f->generator;
 }
 
+/* A step whose error is one word and whose result has a transfer that such an
+ * error leaves alone: a word, a byte Array that may be absent, or the result
+ * slot of a class reference or a pair. */
+static bool c_word_error_step(const LirC *c, uint32_t id) {
+    const XrLirModule *m = c->request->module;
+    const XrLirFunctionData *f = &m->functions[id - 1];
+    return xr_lir_fieldless_error(m, f->error, NULL) &&
+        (f->result == XR_LIR_UNIT || xr_lir_word_scalar(f->result) || xr_lir_nullable_bytes(m, f->result) ||
+            c_typed_class_step(c, id) || c_typed_pair_step(c, id));
+}
+
 /* A private direct caller receives the whole error value in the storage of
  * its call. Spawned tasks have no such destination. */
 static bool c_direct_payload_error_step(const LirC *c, uint32_t id) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[id - 1];
-    if (!c_private_direct_step(c, id) || !c_step_inline_shape(c, f->error) ||
-        xr_lir_fieldless_error(m, f->error, NULL)) return false;
+    if (!c_private_direct_step(c, id) || !c_step_inline_shape(c, f->error) || c_word_error_step(c, id)) return false;
     return f->result == XR_LIR_UNIT || (f->result >= XR_LIR_I1 && f->result <= XR_LIR_F64) || f->result == XR_LIR_RUNE ||
         c_managed_leaf(c, f->result) || c_direct_class_result(m, f->result) ||
         c_step_inline_shape(c, f->result);
@@ -341,11 +351,7 @@ static void c_step_restore(LirC *c, const char *target) {
 }
 
 static bool c_step_invoke_callee(const LirC *c, uint32_t callee) {
-    const XrLirFunctionData *f = &c->request->module->functions[callee - 1];
-    if (c_typed_class_step(c, callee) || c_typed_pair_step(c,callee) || c_direct_payload_error_step(c, callee)) return true;
-    return xr_lir_fieldless_error(c->request->module, f->error, NULL) &&
-        (f->result == XR_LIR_UNIT || xr_lir_word_scalar(f->result) ||
-            xr_lir_nullable_array_element(c->request->module, f->result) == XR_LIR_U8);
+    return c_word_error_step(c, callee) || c_direct_payload_error_step(c, callee);
 }
 
 static bool c_step_invoke(const LirC *c, uint32_t caller, const XrLirInstructionView *v) {
@@ -825,6 +831,8 @@ static bool c_step_struct_arguments(LirC *c, uint32_t function) {
     for (uint32_t p = 0; p < count; ++p)
         if (c_step_value_formal(c, f->parameter_types[p]) ||
             (f->closure.callable && f->parameter_types[p] != XR_LIR_I64) ||
+            (xr_lir_class_payload(c->request->module, f->parameter_types[p], NULL) &&
+             !xr_lir_class_storage(c->request->module, f->parameter_types[p])) ||
             (f->parameter_types[p] != XR_LIR_STRING && c_managed_leaf(c, f->parameter_types[p]) &&
              !xr_lir_channel_endpoint(c->request->module, f->parameter_types[p]) && !xr_lir_task_atomic_argument(f->parameter_types[p])))
             return true;

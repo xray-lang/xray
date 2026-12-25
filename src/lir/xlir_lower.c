@@ -2233,7 +2233,6 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
         const XrXirTypeNode *node = xr_xir_type_node(c->source->types,type);
         if (!indirect && node && node->kind == XR_XIR_TYPE_CALLABLE) {
             XrLirCallableType callback;
-            XrXirFunctionEffects control = {0};
             /* The action of expectThrows may suspend and may throw. What it
              * throws ends in the expectation, which throws TestFailure. */
             bool action = a == 0 && !node->parameter_count &&
@@ -2244,9 +2243,7 @@ static bool lower_invoke_contract(Lower *c, const XrXirFunction *f, const XrXirI
             XrLirType formal = lower_type(c, type);
             if (xr_lir_callable_type_view(c->module, formal, &callback) == XR_LIR_OK &&
                 (callback.throws ? xr_lir_internal_throwing_callable_abi(c->module, &callback) :
-                    action || (lower_invoke_scoped_callback(&callback) &&
-                        xr_xir_compile_specialization_control(c->request->closed, target, &control) == XR_XIR_OK &&
-                        control.suspend == XR_XIR_EFFECT_NONE)) &&
+                    action || lower_invoke_scoped_callback(&callback)) &&
                 xr_lir_callable_accepts(c->module, formal,
                     lower_type(c, xr_xir_operand_type(f, argument))) &&
                 !xr_xir_function_parameter_escaping(callee, a)) continue;

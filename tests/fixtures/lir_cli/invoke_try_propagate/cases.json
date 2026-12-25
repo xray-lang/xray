@@ -50,7 +50,9 @@
     "stderr": ""
   },
   "nonescaping_scalar_callback_suspending_receiver": {
-    "lowering_error": ":12:5: INVOKE is not supported by LIR lowering yet"
+    "exit": 0,
+    "stdout": "12\n",
+    "stderr": ""
   },
   "state_closure_managed_error": {
     "exit": 0,
