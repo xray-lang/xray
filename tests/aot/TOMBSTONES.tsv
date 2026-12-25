@@ -68,7 +68,6 @@ coro/channel_timeout	stale-source	Channel constructs a pair; declare a Sender<T>
 coro/deferred_go_channel_before_await	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/direct_suspend_call	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/dynamic_channel_send	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-coro/fire_and_forget_result_group	compiler-gap	`go` cannot start a function that uses module variables only the main program may use
 coro/go_sync_function	stale-source	go takes a direct call of a function
 coro/lazy_string_boundary	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/rendezvous_channel	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
@@ -79,15 +78,10 @@ coro/select_recv	stale-source	Channel constructs a pair; declare a Sender<T> or 
 coro/select_send	stale-source	a sending arm of `select` needs a Sender
 coro/select_timeout	stale-source	select requires at least one channel arm
 coro/send_timeout_storm	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-coro/shared_const_byte_array_parallel_slice_stress	stale-source	E0380: a value of this type has no such member: `get`
 coro/sys_thread_detach	stale-source	E0380: a Thread has no such member: `detach`
 coro/task_cancel_status	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/try_recv_close	stale-source	E0368: Tuple fields require a compile-time integer subscript
 coro/typed_channel	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-coro/work_queue_generic_pop_force_unwrap	compiler-gap	`go` cannot start a function that uses module variables only the main program may use
-coro/work_queue_generic_pop_guard_narrow	compiler-gap	`go` cannot start a function that uses module variables only the main program may use
-coro/work_queue_many_workers_close_stress	compiler-gap	`go` cannot start a function that uses module variables only the main program may use
-coro/work_queue_pop_resume	compiler-gap	`go` cannot start a function that uses module variables only the main program may use
 modules/coro_lib	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 modules/enum_result_lib	stale-source	E0357: this type takes another number of type arguments
 modules/enum_static_domain_lib	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `ExportColor`)

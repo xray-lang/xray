@@ -57,7 +57,6 @@ tests/diff/cases/semantics/coro/lazy_string_boundary.xr  # error: Channel constr
 tests/diff/cases/semantics/coro/select_send_transfer.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/suspended_frame_release.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/coro/task_transfer_return_native_class.xr  # error: E0358: a Task result must be Sendable: class `Box` does not implement Sendable
-tests/diff/cases/semantics/coro/work_queue_native_methods.xr  # error: E0352: `len` does not take a value of this type
 tests/diff/cases/semantics/destructure/tuple_fixed_width_unsigned.xr  # error: E0380: an integer has no such member: `mulHigh`
 tests/diff/cases/semantics/evaluation_order/e4_short_circuit_points.xr  # error: E0352: this value may be null, and this place does not take null
 tests/diff/cases/semantics/evaluation_order/e5_e6_assignment_order.xr  # error: E0353: only a `var`, or a field or element of one, can be changed here
@@ -240,9 +239,6 @@ tests/regression/11_coroutine/1144_coro_monitor.xr  # error: go takes a direct c
 tests/regression/11_coroutine/1145_coro_error_patterns.xr  # error: a value of this type cannot be shown as text
 tests/regression/11_coroutine/1146_multicore_string_concat.xr  # error: E0364: `await` takes one Task
 tests/regression/11_coroutine/1157_work_queue_generic_class.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
-tests/regression/11_coroutine/1158_work_queue_native.xr  # error: E0352: `len` does not take a value of this type
-tests/regression/11_coroutine/1159_work_queue_blocking_pop.xr  # error: `go` cannot start a function that uses module variables only the main program may use
-tests/regression/11_coroutine/1160_work_queue_close_fanout.xr  # error: E0364: `await` takes one Task
 tests/regression/11_coroutine/1162_overlapping_await_any_waiters.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1164_channel_recv_raw_match_nullable_payload.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/regression/11_coroutine/1166_channel_map_deep_copy_stress.xr  # error: E0368: Tuple fields require a compile-time integer subscript

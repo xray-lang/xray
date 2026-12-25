@@ -1,4 +1,4 @@
-import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
+import { Semaphore, CountdownLatch, EventCount } from sync
 const event = EventCount(0)
 
 print(event.epoch())

@@ -1,4 +1,4 @@
-import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
+import { Semaphore, CountdownLatch, EventCount } from sync
 
 const semaphore = Semaphore(1)
 assert(semaphore.tryAcquire())
@@ -11,22 +11,9 @@ assert(latch.wait())
 const event = EventCount(0)
 assert(event.advance() == 1)
 assert(event.epoch() == 1)
-
-var queue: WorkQueue<i64> = WorkQueue<i64>(2, 2)
-assert(queue.push(7))
-var (popped, poppedOk) = queue.tryPop()
-assert(poppedOk)
-assert(popped == 7)
-
-var results: ResultGroup = ResultGroup(2)
-assert(results.add(4))
-assert(results.add(5))
-assert(results.recv() == 9)
 print("{\"case\":\"primitive-classes\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{}}")
 
 assert(typeName(semaphore) == "Semaphore")
 assert(typeName(latch) == "CountdownLatch")
 assert(typeName(event) == "EventCount")
-assert(typeName(queue) == "WorkQueue<i64>")
-assert(typeName(results) == "ResultGroup")
 print("{\"case\":\"explicit-import\",\"outcome\":\"value\",\"value\":true,\"error\":null,\"effects\":{}}")

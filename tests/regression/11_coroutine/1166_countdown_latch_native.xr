@@ -1,4 +1,4 @@
-import { Semaphore, CountdownLatch, EventCount, WorkQueue, ResultGroup } from sync
+import { Semaphore, CountdownLatch, EventCount } from sync
 @test
 fn test_countdown_latch_wait_reset_and_close() {
     const latch = CountdownLatch(2)

@@ -1143,18 +1143,6 @@ static const XmcpGeneratedStdlibSymbol _symbols_sync[] = {
     {.name = "Once", .signature = "Once", .summary = "",},
     {.name = "Once.call", .signature = "(body: fn()): ()", .summary = "",},
     {.name = "Once.init", .signature = "(): ()", .summary = "",},
-    {.name = "ResultGroup", .signature = "ResultGroup", .summary = "",},
-    {.name = "ResultGroup.add", .signature = "(value: i64): bool", .summary = "",},
-    {.name = "ResultGroup.batchSize", .signature = "(): i64", .summary = "",},
-    {.name = "ResultGroup.close", .signature = "(): ()", .summary = "",},
-    {.name = "ResultGroup.flush", .signature = "(): ()", .summary = "",},
-    {.name = "ResultGroup.init", .signature = "(batchSize: i64 = 1): ()", .summary = "",},
-    {.name = "ResultGroup.isClosed", .signature = "(): bool", .summary = "",},
-    {.name = "ResultGroup.pendingCount", .signature = "(): i64", .summary = "",},
-    {.name = "ResultGroup.readyCount", .signature = "(): i64", .summary = "",},
-    {.name = "ResultGroup.recv", .signature = "(): i64?", .summary = "",},
-    {.name = "ResultGroup.reset", .signature = "(count: i64): bool", .summary = "",},
-    {.name = "ResultGroup.tryRecv", .signature = "(): (i64?, bool)", .summary = "",},
     {.name = "RwLock", .signature = "RwLock", .summary = "",},
     {.name = "RwLock.init", .signature = "(v: move T): ()", .summary = "",},
     {.name = "RwLock.read", .signature = "(body: fn(T) -> U): U", .summary = "",},
@@ -1169,17 +1157,7 @@ static const XmcpGeneratedStdlibSymbol _symbols_sync[] = {
     {.name = "Semaphore.isClosed", .signature = "(): bool", .summary = "",},
     {.name = "Semaphore.release", .signature = "(count: i64 = 1): i64", .summary = "",},
     {.name = "Semaphore.tryAcquire", .signature = "(): bool", .summary = "",},
-    {.name = "WorkQueue", .signature = "WorkQueue", .summary = "",},
-    {.name = "WorkQueue.close", .signature = "(): ()", .summary = "",},
-    {.name = "WorkQueue.init", .signature = "(shards: i64 = 1, capacity: i64 = 256): ()", .summary = "",},
-    {.name = "WorkQueue.isClosed", .signature = "(): bool", .summary = "",},
-    {.name = "WorkQueue.length", .signature = "(): i64", .summary = "",},
-    {.name = "WorkQueue.pop", .signature = "(workerId: i64 = -1): T?", .summary = "",},
-    {.name = "WorkQueue.push", .signature = "(value: move T, shard: i64 = -1): bool", .summary = "",},
-    {.name = "WorkQueue.shardCount", .signature = "(): i64", .summary = "",},
-    {.name = "WorkQueue.tryPop", .signature = "(workerId: i64 = -1): (T?, bool)", .summary = "",},
     {.name = "fence", .signature = "(order: Ordering): ()", .summary = "",},
-    {.name = "pushRange", .signature = "(queue: WorkQueue<i64>, start: i64, count: i64, shardStart: i64 = -1): i64", .summary = "",},
 };
 
 static const XmcpGeneratedStdlibSymbol _symbols_sys[] = {
@@ -2059,9 +2037,8 @@ XR_DATADEF const XmcpGeneratedStdlibEntry xmcp_generated_stdlib[] = {
         .body =
             "# sync module\n" "\n" "Coroutine-domain synchronization primitives: `Mutex<T>`, `RwLock<T>`, `Once`, `Barrier`, `Condvar`, `CachePadded<T>`, and `fence(order)`. These primitives may suspend the current coroutine instead of blocking an OS thread, and must be imported explicitly.\n" "\n" "The settled lock contract uses Mutex.lock/tryLock with nonescaping fn(ref T) callbacks, RwLock.read with fn(T), and RwLock.write with fn(ref T). Callbacks may suspend. Exclusive payload preparation follows local demotion or COW, and unlock re-promotes reachable objects. Panic or cancellation unlocks through cleanup, retaining completed writes. Current implementation qualification is specified in spec \xc2\xa7""17.\n" "\n" "The source-derived API table records the current unqualified stdlib implementation. Its replace members and READ writing-callback signatures await migration to the settled contract above under spec \xc2\xa7""17.\n" "\n" "Usage: `import sync` then call `sync.function()`.\n" "\n" "## API\n" "\n"
             "| Symbol | Signature | Summary |\n" "|--|--|--|\n" "| `Barrier` | `Barrier` |  |\n" "| `Barrier.init` | `(parties: i64): ()` |  |\n" "| `Barrier.wait` | `(): bool` |  |\n" "| `CachePadded` | `CachePadded` |  |\n" "| `CachePadded.value` | `: T` |  |\n" "| `Condvar` | `Condvar` |  |\n" "| `Condvar.broadcast` | `(): ()` |  |\n" "| `Condvar.init` | `(): ()` |  |\n" "| `Condvar.lock` | `(): ()` |  |\n" "| `Condvar.signal` | `(): ()` |  |\n" "| `Condvar.unlock` | `(): ()` |  |\n" "| `Condvar.wait` | `(): ()` |  |\n" "| `CountdownLatch` | `CountdownLatch` |  |\n" "| `CountdownLatch.close` | `(): ()` |  |\n" "| `CountdownLatch.done` | `(count: i64 = 1): i64` |  |\n" "| `CountdownLatch.init` | `(count: i64): ()` |  |\n" "| `CountdownLatch.isClosed` | `(): bool` |  |\n" "| `CountdownLatch.remaining` | `(): i64` |  |\n" "| `CountdownLatch.reset` | `(count: i64): bool` |  |\n" "| `CountdownLatch.tryWait` | `(): bool` |  |\n" "| `CountdownLatch.wait` | `(): bool` |  |\n" "| `EventCount` | `EventCount` |  |\n"
-            "| `EventCount.advance` | `(step: i64 = 1): i64` |  |\n" "| `EventCount.close` | `(): ()` |  |\n" "| `EventCount.epoch` | `(): i64` |  |\n" "| `EventCount.init` | `(epoch: i64): ()` |  |\n" "| `EventCount.isClosed` | `(): bool` |  |\n" "| `EventCount.wait` | `(lastEpoch: i64, workerHint: i64 = -1): i64` |  |\n" "| `Mutex` | `Mutex` |  |\n" "| `Mutex.init` | `(v: move T): ()` |  |\n" "| `Mutex.lock` | `(body: fn(T) -> U): U` |  |\n" "| `Mutex.replace` | `(body: fn(T) -> T): T where T: Copyable` |  |\n" "| `Mutex.tryLock` | `(body: fn(T) -> U): U?` |  |\n" "| `Mutex.value` | `: T` |  |\n" "| `Once` | `Once` |  |\n" "| `Once.call` | `(body: fn()): ()` |  |\n" "| `Once.init` | `(): ()` |  |\n" "| `ResultGroup` | `ResultGroup` |  |\n" "| `ResultGroup.add` | `(value: i64): bool` |  |\n" "| `ResultGroup.batchSize` | `(): i64` |  |\n" "| `ResultGroup.close` | `(): ()` |  |\n" "| `ResultGroup.flush` | `(): ()` |  |\n" "| `ResultGroup.init` | `(batchSize: i64 = 1): ()` |  |\n"
-            "| `ResultGroup.isClosed` | `(): bool` |  |\n" "| `ResultGroup.pendingCount` | `(): i64` |  |\n" "| `ResultGroup.readyCount` | `(): i64` |  |\n" "| `ResultGroup.recv` | `(): i64?` |  |\n" "| `ResultGroup.reset` | `(count: i64): bool` |  |\n" "| `ResultGroup.tryRecv` | `(): (i64?, bool)` |  |\n" "| `RwLock` | `RwLock` |  |\n" "| `RwLock.init` | `(v: move T): ()` |  |\n" "| `RwLock.read` | `(body: fn(T) -> U): U` |  |\n" "| `RwLock.replace` | `(body: fn(T) -> T): T where T: Copyable` |  |\n" "| `RwLock.value` | `: T` |  |\n" "| `RwLock.write` | `(body: fn(T) -> U): U` |  |\n" "| `Semaphore` | `Semaphore` |  |\n" "| `Semaphore.acquire` | `(): bool` |  |\n" "| `Semaphore.available` | `(): i64` |  |\n" "| `Semaphore.close` | `(): ()` |  |\n" "| `Semaphore.init` | `(permits: i64): ()` |  |\n" "| `Semaphore.isClosed` | `(): bool` |  |\n" "| `Semaphore.release` | `(count: i64 = 1): i64` |  |\n" "| `Semaphore.tryAcquire` | `(): bool` |  |\n" "| `WorkQueue` | `WorkQueue` |  |\n"
-            "| `WorkQueue.close` | `(): ()` |  |\n" "| `WorkQueue.init` | `(shards: i64 = 1, capacity: i64 = 256): ()` |  |\n" "| `WorkQueue.isClosed` | `(): bool` |  |\n" "| `WorkQueue.length` | `(): i64` |  |\n" "| `WorkQueue.pop` | `(workerId: i64 = -1): T?` |  |\n" "| `WorkQueue.push` | `(value: move T, shard: i64 = -1): bool` |  |\n" "| `WorkQueue.shardCount` | `(): i64` |  |\n" "| `WorkQueue.tryPop` | `(workerId: i64 = -1): (T?, bool)` |  |\n" "| `sync.fence` | `(order: Ordering): ()` |  |\n" "| `sync.pushRange` | `(queue: WorkQueue<i64>, start: i64, count: i64, shardStart: i64 = -1): i64` |  |\n" "",
+            "| `EventCount.advance` | `(step: i64 = 1): i64` |  |\n" "| `EventCount.close` | `(): ()` |  |\n" "| `EventCount.epoch` | `(): i64` |  |\n" "| `EventCount.init` | `(epoch: i64): ()` |  |\n" "| `EventCount.isClosed` | `(): bool` |  |\n" "| `EventCount.wait` | `(lastEpoch: i64, workerHint: i64 = -1): i64` |  |\n" "| `Mutex` | `Mutex` |  |\n" "| `Mutex.init` | `(v: move T): ()` |  |\n" "| `Mutex.lock` | `(body: fn(T) -> U): U` |  |\n" "| `Mutex.replace` | `(body: fn(T) -> T): T where T: Copyable` |  |\n" "| `Mutex.tryLock` | `(body: fn(T) -> U): U?` |  |\n" "| `Mutex.value` | `: T` |  |\n" "| `Once` | `Once` |  |\n" "| `Once.call` | `(body: fn()): ()` |  |\n" "| `Once.init` | `(): ()` |  |\n" "| `RwLock` | `RwLock` |  |\n" "| `RwLock.init` | `(v: move T): ()` |  |\n" "| `RwLock.read` | `(body: fn(T) -> U): U` |  |\n" "| `RwLock.replace` | `(body: fn(T) -> T): T where T: Copyable` |  |\n" "| `RwLock.value` | `: T` |  |\n" "| `RwLock.write` | `(body: fn(T) -> U): U` |  |\n"
+            "| `Semaphore` | `Semaphore` |  |\n" "| `Semaphore.acquire` | `(): bool` |  |\n" "| `Semaphore.available` | `(): i64` |  |\n" "| `Semaphore.close` | `(): ()` |  |\n" "| `Semaphore.init` | `(permits: i64): ()` |  |\n" "| `Semaphore.isClosed` | `(): bool` |  |\n" "| `Semaphore.release` | `(count: i64 = 1): i64` |  |\n" "| `Semaphore.tryAcquire` | `(): bool` |  |\n" "| `sync.fence` | `(order: Ordering): ()` |  |\n" "",
         .symbols = _symbols_sync,
         .symbol_count = (int)(sizeof(_symbols_sync) / sizeof(_symbols_sync[0])),
     },

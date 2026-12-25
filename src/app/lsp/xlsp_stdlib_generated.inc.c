@@ -578,13 +578,10 @@ static const XlspSymbolInfo g_xlsp_stdlib_runtime_symbols[] = {
 
 // sync module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_sync_symbols[] = {
-    {"pushRange", XLSP_SYM_FUNCTION, "fn(queue: WorkQueue<i64>, start: i64, count: i64, shardStart?: i64): i64", "", NULL, 0},
     {"fence", XLSP_SYM_FUNCTION, "fn(order: Ordering): ()", "standalone memory fence in Ordering-enum form. The enum's backing", NULL, 0},
     {"Semaphore", XLSP_SYM_CLASS, "type Semaphore", "Class type", NULL, 0},
     {"CountdownLatch", XLSP_SYM_CLASS, "type CountdownLatch", "Class type", NULL, 0},
     {"EventCount", XLSP_SYM_CLASS, "type EventCount", "Class type", NULL, 0},
-    {"WorkQueue", XLSP_SYM_CLASS, "type WorkQueue", "Class type", NULL, 0},
-    {"ResultGroup", XLSP_SYM_CLASS, "type ResultGroup", "Class type", NULL, 0},
     {"CachePadded", XLSP_SYM_CLASS, "type CachePadded", "128-byte aligned wrapper: x86 prefetch pairs and aarch64", NULL, 0},
     {"Mutex", XLSP_SYM_CLASS, "type Mutex", "data guarded by a coroutine-aware lock; closure-scoped access", NULL, 0},
     {"RwLock", XLSP_SYM_CLASS, "type RwLock", "many readers XOR one writer. `_entry` serializes reader entry and", NULL, 0},
@@ -592,7 +589,7 @@ static const XlspSymbolInfo g_xlsp_stdlib_sync_symbols[] = {
     {"Barrier", XLSP_SYM_CLASS, "type Barrier", "a reusable rendezvous of a fixed number of parties.", NULL, 0},
     {"Condvar", XLSP_SYM_CLASS, "type Condvar", "a monitor condition variable. Callers hold the monitor lock, then", NULL, 0},
 };
-#define GEN_XLSP_STDLIB_SYNC_SYMBOL_COUNT 13
+#define GEN_XLSP_STDLIB_SYNC_SYMBOL_COUNT 10
 
 // sys module symbols
 static const XlspSymbolInfo g_xlsp_stdlib_sys_symbols[] = {

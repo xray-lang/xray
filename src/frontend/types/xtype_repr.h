@@ -408,8 +408,8 @@ static inline bool xr_type_is_builtin_named_type(const XrType *t, const char *na
  * the executor past the code handle's death, so an IR-local drop could free an
  * object still in use.
  *
- * Only Task and Coroutine qualify: the scheduler owns them. Channel, Atomic,
- * WorkQueue, and ResultGroup are pure cross-coroutine shared DATA with no
+ * Only Task and Coroutine qualify: the scheduler owns them. Channel and Atomic
+ * are pure cross-coroutine shared DATA with no
  * executor owner, so they use the atomic shared-RC exactly like `shared`
  * — the compiler DOES track them (dup = atomic incref, last drop frees). Timer
  * channels keep a per-instance XR_OBJ_MANAGED backstop (the timer wheel owns
