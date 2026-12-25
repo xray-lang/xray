@@ -254,7 +254,7 @@ static bool lower_path_map(LowerFunction *f, XrLirBlock block, const XrXirInstru
     XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, step->type), .operands=arguments,
         .operand_count=set ? 3u : 2u};
     return lower_build(c, xr_lir_map_operation(c->module, operation, lower_value_type(f, receiver),
-        call.operand_count, &call.intrinsic)) && (set ? lower_path_effect(c, block, call) : lower_path_value(c, block, call, part));
+        &call.intrinsic)) && (set ? lower_path_effect(c, block, call) : lower_path_value(c, block, call, part));
 }
 /* The Cell that keeps the key of STEP through a call with several ways out. */
 static XrLirValue lower_key_cell(const LowerFunction *f, const XrXirInstruction *step) {

@@ -1,0 +1,22 @@
+10 one 2 deux
+1 two 2
+true deux
+6 [1, 2] [1, 2, 3]
+11 80 11 11
+1 dot 3p
+2 dot 3p
+3 group 2 4
+true true
+14 107 49
+false true
+118
+{"a": ["x", "y"], "b": ["z"]} {"a": ["changed", "y"], "b": ["z"]}
+{"m": {"k": 2, "l": 3}} 3
+{1: Set(["a", "b"])} 2
+42 1
+{"a": null, "b": null, "c": "three"} true three true
+two -
+{1: null, 2: [1, 2]}
+2 two one {"p": (1, "one"), "q": (2, "two")}
+{"a": -5, "b": 7} {"a": 255} {"a": 1.5} {"a": 0.1, "b": -0.0} {"on": true, "off": false} {"a": 'x'}
+2 255 1.5 0.1 false x

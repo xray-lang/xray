@@ -1,0 +1,104 @@
+// A Map or Set changes in the place that holds it: a module variable, a
+// field, a part of another container or a ref parameter.
+// A copy that was taken before keeps what it held.
+struct Point {
+    x: i64
+    y: i64
+}
+struct Store {
+    points: Map<string, Point>
+    tags: Set<string>
+    spare: Map<i64, bool>?
+}
+class Index {
+    rows: Map<i64, Array<string>>
+    seen: Set<i64>
+    init() {
+        this.rows = Map<i64, Array<string>>()
+        this.seen = Set<i64>()
+    }
+    add(key: i64, word: string) {
+        if (!this.rows.containsKey(key)) { this.rows[key] = [] }
+        this.rows[key].push(word)
+        this.seen.add(key)
+    }
+    size() -> i64 { return len(this.rows) + len(this.seen) }
+}
+
+var counts: Map<i64, f64> = {}
+var names = Set<string>()
+var table = Map<string, Map<string, bool>>()
+
+fn moduleVariables() {
+    counts[1] = 1.5
+    counts[2] = 2.5
+    const before = counts
+    counts[1] = counts[1] + 1.0
+    counts.delete(2)
+    names.add("n")
+    names.add("m")
+    names.delete("n")
+    table["t"] = {"on": true}
+    table["t"]["off"] = false
+    print(counts, before, names, table)
+    counts.clear()
+    print(len(counts), len(before))
+}
+
+fn fields() {
+    var store = Store{ points: {"a": Point{ x: 1, y: 2 }}, tags: Set(["t"]), spare: null }
+    const before = store
+    store.points["a"].x = 5
+    store.points["b"] = Point{ x: 3, y: 4 }
+    store.tags.add("u")
+    store.spare = {1: true}
+    store.spare![2] = false
+    print(store.points["a"].x, len(store.points), store.tags, store.spare)
+    print(before.points["a"].x, len(before.points), before.tags, before.spare)
+    const index = Index()
+    index.add(2, "two")
+    index.add(1, "one")
+    index.add(2, "deux")
+    index.rows[1][0] = "un"
+    index.seen.delete(1)
+    print(index.rows, index.seen, index.size())
+}
+
+fn elements() {
+    var all: Array<Map<i64, string>> = [{1: "a"}, {}]
+    const before = all
+    all[1][7] = "g"
+    all[0].delete(1)
+    print(all, before)
+    var sets = [Set(['x'])]
+    sets.push(sets[0])
+    sets[0].add('y')
+    print(sets)
+    var pair = ({"k": [1]}, Set([2]))
+    const (rows, marks) = pair
+    print(rows, marks, pair)
+}
+
+fn fill(rows: ref Map<string, Point>, marks: ref Set<i64>) {
+    rows["new"] = Point{ x: 9, y: 9 }
+    rows["old"].y = 8
+    marks.add(len(rows))
+}
+fn drop(rows: move Map<string, Point>) -> Map<string, Point> {
+    var kept = rows
+    kept.delete("old")
+    return kept
+}
+fn references() {
+    var rows: Map<string, Point> = {"old": Point{ x: 1, y: 1 }}
+    var marks = Set<i64>()
+    fill(ref rows, ref marks)
+    print(rows["new"].x, rows["old"].y, marks)
+    const kept = drop(move rows)
+    print(kept.keys())
+}
+
+moduleVariables()
+fields()
+elements()
+references()

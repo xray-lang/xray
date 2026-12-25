@@ -1,0 +1,24 @@
+Set([3, 1, 2, 5]) Set([3, 1, 2]) 4 true false
+true false Set([1, 2, 5])
+[1, 2, 5, 3] true
+1253
+Set([]) 0 false 3
+256 true
+3 true true true Set([1.5, 0.0])
+Set(['x', 'y', 'é']) ['x', 'y', 'é']
+Set([true, false])
+Set(["w0", "w1", "w2"]) true false
+2 false true
+Set([3, 1, 2, 4, 5]) Set([4, 2, 1, 5, 3])
+Set([1, 2]) Set([2, 1])
+Set([3]) Set([4, 5])
+Set([3, 4, 5]) Set([3, 1, 2]) Set([4, 2, 1, 5])
+true true false true true
+true false Set([])
+Set([3, 1, 2, 9]) Set([3, 1, 2])
+Set(["a", "b", "c"]) Set([0.0])
+[Set(["a", "c"]), Set(["b"])] [Set(["a"]), Set(["b"])]
+true
+Set([1]) 1
+Set([1, 2])
+Set(["n"]) 3

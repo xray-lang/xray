@@ -1,0 +1,18 @@
+// The text of a Map or Set shows the text of what it holds, to any depth, and
+// a value reads the same wherever it stands. Text stands between quotes as it is.
+print(Map<string, i64>(), Set<string>(), {"k": Map<i64, i64>()}, [Set<i64>()])
+print({1: 'x', 2: '"'}, {"quote\"d": "a\\b"}, Set(["é", "中"]))
+print({"f": 1.0, "g": 1e300, "h": -0.0}, {1.5: true}, {'c': false}, Set([2.0, 0.1]))
+print({1: [[1], [2, 3]], 2: []}, {"s": [Set([1]), Set<i64>()]})
+print({"t": (1, "a", 'b', 2.5)}, [("k", {"v": 1})], ({"a": 1}, Set([true])))
+const maybe: Map<string, Map<i64, string>?> = {"none": null, "some": {1: "x"}}
+print(maybe, maybe["some"], maybe["none"])
+const lists: Map<i64, Array<string?>> = {1: ["a", null]}
+print(lists, lists.values(), lists.keys())
+const flags: Map<bool, i64?> = {true: null, false: 0}
+print(flags, flags[true], flags.get(false))
+print("in ${ {"a": 1} } and ${Set([1, 2])}", {"a": 1}.toString() + Set(['q']).toString())
+var deep = Map<i64, Map<i64, Map<i64, i64>>>()
+deep[1] = Map<i64, Map<i64, i64>>()
+deep[1][2] = {3: 4}
+print(deep, string(deep), len(string(deep[1])))

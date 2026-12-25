@@ -201,7 +201,8 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
             entries = inventory.collect_native_types(ROOT)
         files = [path.read_text(encoding="utf-8") for path in sorted((ROOT / "stdlib/types").glob("*.xr"))]
         self.assertEqual(parse.call_args_list, [call(text) for text in files if "// @native-type id=" in text])
-        self.assertEqual({row["name"] for row in entries if row["source"] == "stdlib/prelude/map.xr"}, {"forEach"})
+        self.assertEqual({row["name"] for row in entries if row["source"] == "stdlib/prelude/map.xr"},
+                         {"forEach", "entries", "containsValue"})
         for private in ("__allBegin", "__firstBegin"):
             self.assertNotIn(private, {entry["name"] for entry in entries})
         for source in (self.source.replace("get(index: i64)", "get(index: i64"),
@@ -220,6 +221,10 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
 
     def test_combined_container_and_scalar_owners(self) -> None:
         entries = inventory.collect_native_types(ROOT)
+        library = {"Map": {"forEach", "entries", "containsValue"},
+                   "Set": {"forEach", "union", "intersection", "difference", "symmetricDifference", "isSubset",
+                           "isSuperset"},
+                   "i64": {"parse", "toHex"}, "f64": {"parse"}, "bool": {"parse"}}
         cases = (("Map", 10, 13, "struct"), ("Set", 11, 15, "struct"),
                  ("i64", 12, 29, "class"), ("f64", 13, 4, "class"),
                  ("bool", 14, 3, "class"), ("rune", 15, 6, "class"))
@@ -231,8 +236,10 @@ class NativeDeclarationInventoryTest(unittest.TestCase):
                 self.assertEqual(declaration["declaration_kind"], kind)
                 self.assertEqual(len(rows), member_count + 1)
                 file = name.lower() + ".xr"
-                self.assertTrue(all(row["source"] == ("stdlib/prelude/" if row["name"] in ("forEach", "parse", "toHex")
-                                                      else "stdlib/types/") + file for row in rows))
+                self.assertEqual({row["name"] for row in rows if row["source"] == "stdlib/prelude/" + file},
+                                 library.get(name, set()))
+                self.assertTrue(all(row["source"] in ("stdlib/prelude/" + file, "stdlib/types/" + file)
+                                    for row in rows))
 
 
 class TaskReceiverInventoryTest(unittest.TestCase):

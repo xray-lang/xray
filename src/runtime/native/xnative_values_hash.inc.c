@@ -77,16 +77,6 @@ XRAY_API XrtManagedHeader *xrt_native_hash_literal_create(const XrtValueImage *i
     const XrtHashResolver resolver = {native_hash_resolve, &address};
     return xrt_hash_literal_publish(literal, inputs, &resolver, source);
 }
-XRAY_API XrtManagedHeader *xrt_native_hash_from_arrays(const XrtValueImage *image, uint32_t type,
-    const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source) {
-    NativeHashType address = {image, type};
-    XrtManagedOps *ops = NULL;
-    XrtManagedHeader *made = NULL;
-    XrtManagedStatus status = native_hash_resolve(&address, &ops);
-    if (status == XRT_MANAGED_OK) status = xrt_hash_from_arrays(ops, keys, values, &made);
-    native_status_failure(status, source);
-    return made;
-}
 XRAY_API const void *xrt_native_hash_find(const XrtManagedHeader *owner, uint64_t key) {
     return xrt_hash_find(owner, key);
 }

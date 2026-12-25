@@ -141,7 +141,7 @@ static bool lower_map_instruction(LowerFunction *f, uint32_t block, uint32_t ind
         lower_map_read(f, block, args[0], table, &args[0]);
     uint32_t intrinsic = 0;
     if (good && xr_lir_map_operation(c->module, operation, construct ? table : lower_value_type(f, args[0]),
-            count, &intrinsic) != XR_LIR_OK)
+            &intrinsic) != XR_LIR_OK)
         good = lower_unsupported(c, "this operation on a Map or Set of this type");
     XrLirInstruction call = {.op=XR_LIR_CALL_INTRINSIC, .type=lower_type(c, op->type),
         .intrinsic=intrinsic, .operands=args, .operand_count=count, .source=lower_source(c)};

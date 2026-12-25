@@ -188,14 +188,9 @@ static void c_hash_call(LirC *c, const XrLirInstructionView *v, uint32_t role, u
     switch (role) {
     case XR_LIR_MAP_OP_NEW:
         c_frame_home_store(c, result->first_owner);
-        c_text(c, v->operand_count ? "xrt_native_hash_from_arrays(" : "xrt_native_hash_literal_create(");
+        c_text(c, "xrt_native_hash_literal_create(");
         c_hash_type(c, result->type);
-        if (!v->operand_count) c_text(c, "&(const XrtMapLiteral){0}, NULL");
-        else {
-            c_value(c, v->operands[0]); c_text(c, ", ");
-            if (v->operand_count > 1) c_value(c, v->operands[1]); else c_text(c, "NULL");
-        }
-        c_format(c, ", UINT32_C(%" PRIu32 ")));\n", source);
+        c_format(c, "&(const XrtMapLiteral){0}, NULL, UINT32_C(%" PRIu32 ")));\n", source);
         return;
     case XR_LIR_MAP_OP_LEN:
         c_format(c, "    v%" PRIu32 " = (int64_t)((const XrtHashBacking *)", v->result);

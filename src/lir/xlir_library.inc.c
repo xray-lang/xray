@@ -136,10 +136,10 @@ static XrLirStatus lir_library_catalog(XrLirModule *m, uint32_t flags) {
             const bool table = xr_lir_hash_table_type(m, type);
             if (!table && !xr_lir_hash_ref_payload(m, type)) continue;
             for (uint32_t n = 0; n < LIR_HASH_TYPE_ROWS; ++n, ++id) {
-                const XrLirMapOperation operation = n ? (XrLirMapOperation)(XR_LIR_MAP_OP_NEW + n - 1) : XR_LIR_MAP_OP_NEW;
+                const XrLirMapOperation operation = (XrLirMapOperation)(XR_LIR_MAP_OP_NEW + n);
                 LirMapSignature shape;
                 if (table == (operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR) ||
-                    !lir_hash_signature(m, operation, type, !n, &shape)) continue;
+                    !lir_hash_signature(m, operation, type, &shape)) continue;
                 memcpy(hash_parameters, shape.parameters, sizeof(shape.parameters));
                 entries[count++] = (XrLirIntrinsic){id, hash_parameters, shape.count, shape.result, true, (uint32_t)operation};
                 hash_parameters += LIR_HASH_PARAMETERS;

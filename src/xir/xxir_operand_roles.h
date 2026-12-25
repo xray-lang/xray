@@ -230,8 +230,8 @@ static inline bool xr_xir_op_accesses_view(const XrXirTypes *types, const XrXirF
 /* Ordinals describe expanded semantic operands, including the table of ARRAY_SET. */
 static inline XrXirOperandRole xr_xir_operand_role(XrXirOp op, uint32_t ordinal) {
     if (!ordinal && (op == XR_XIR_MAP_GET || op == XR_XIR_MAP_INDEX || op == XR_XIR_HASH_KEYS ||
-        op == XR_XIR_HASH_VALUES || op == XR_XIR_MAP_ENTRIES || op == XR_XIR_HASH_CONTAINS || op == XR_XIR_HASH_LEN ||
-        (op >= XR_XIR_SET_UNION && op <= XR_XIR_MAP_VALUE_AT)))
+        op == XR_XIR_HASH_VALUES || op == XR_XIR_HASH_CONTAINS || op == XR_XIR_HASH_LEN ||
+        op == XR_XIR_HASH_KEY_AT || op == XR_XIR_MAP_VALUE_AT))
         return XR_XIR_OPERAND_READ;
     if (!ordinal && (op == XR_XIR_MAP_SET || op == XR_XIR_SET_ADD ||
         op == XR_XIR_HASH_DELETE || op == XR_XIR_HASH_CLEAR)) return XR_XIR_OPERAND_WRITE;

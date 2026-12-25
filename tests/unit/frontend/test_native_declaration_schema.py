@@ -17,7 +17,7 @@ FILES = ('array', 'string', 'map', 'set', 'i64', 'f64', 'bool', 'rune', 'atomic'
 # What no back end can run yet.
 WITHOUT_OPERATION = {
     'Array': {'ptr', 'mutPtr', 'iterator', 'entriesIterator'}, 'string': {'sliceBytes'},
-    'Map': {'iterator', 'entriesIterator', 'toString'}, 'Set': {'iterator', 'toString'},
+    'Map': {'iterator', 'entriesIterator'}, 'Set': {'iterator'},
     'i64': {'toBigInt'}, 'f64': {'toFixed'}, 'Iterator': {'iterator', 'toString'},
 }
 
@@ -64,7 +64,7 @@ class NativeDeclarations(unittest.TestCase):
                 self.assertEqual(set(native.libraries), {member.library for member in native.members if member.function})
                 for member in native.members:
                     line = files[member.library][member.line - 1]
-                    self.assertTrue(line[member.column - 1:].startswith(member.name), member.name)
+                    self.assertTrue(line[member.column - 1:].startswith(member.function or member.name), member.name)
                     self.assertIn('XR_NATIVE_OPERATION_' + member.operation, operations)
 
     def test_a_line_declares_its_whole_member(self):
@@ -141,6 +141,17 @@ class NativeDeclarations(unittest.TestCase):
             changed = source.replace(before, after)
             with self.subTest(after=after), self.assertRaises(ValueError):
                 self.assertNotEqual(changed, source)
+                schema.library_members(changed, native)
+
+    def test_a_keyword_names_a_member_through_a_marker(self):
+        native = schema.parse_source('// @native-type id=1 library=prelude/sample.xr\nstruct Sample<T> {\n}\n')[0]
+        source = '// @member union\nexport fn unite<T>(xs: Sample<T>, other: Sample<T>) -> Sample<T> {\n}\n'
+        member, = schema.library_members(source, native)
+        self.assertEqual((member.name, member.function, member.receiver, member.line, member.column),
+                         ('union', 'unite', 'READ', 2, 11))
+        for changed in ['// @member union\n', '// @static\n' + source, '// @brief unite\n' + source,
+                        '// @member union\n\nconst x = 1\n' + source]:
+            with self.subTest(changed=changed), self.assertRaises(ValueError):
                 schema.library_members(changed, native)
 
     def test_a_static_library_function_has_no_receiver(self):

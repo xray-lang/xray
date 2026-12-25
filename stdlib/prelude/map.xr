@@ -3,3 +3,15 @@
 export fn forEach<K: Hashable, V>(xs: Map<K, V>, callback: fn(key: K, value: V)) -> () {
     for (key, value in xs) { callback(key, value) }
 }
+
+export fn entries<K: Hashable, V>(xs: Map<K, V>) -> Array<(K, V)> {
+    var out = Array<(K, V)>.withCapacity(len(xs))
+    for (key, value in xs) { out.push((key, value)) }
+    return out
+}
+
+// The values are compared with `==`, so a NaN is never found.
+export fn containsValue<K: Hashable, V: Equal>(xs: Map<K, V>, value: V) -> bool {
+    for (_, held in xs) { if (held == value) { return true } }
+    return false
+}

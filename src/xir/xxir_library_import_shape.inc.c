@@ -163,10 +163,8 @@ static bool library_catalog_local_instruction(const XrXirInstruction *op) {
     case XR_XIR_MAP_NEW: case XR_XIR_MAP_GET: case XR_XIR_MAP_SET: case XR_XIR_MAP_INDEX:
     case XR_XIR_HASH_LEN: case XR_XIR_HASH_KEYS: case XR_XIR_HASH_VALUES:
     case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_DELETE: case XR_XIR_HASH_CLEAR: case XR_XIR_HASH_KEY_AT:
-    case XR_XIR_MAP_ENTRIES: case XR_XIR_MAP_CONTAINS_VALUE: case XR_XIR_MAP_VALUE_AT:
+    case XR_XIR_MAP_VALUE_AT:
     case XR_XIR_SET_NEW: case XR_XIR_SET_ADD:
-    case XR_XIR_SET_UNION: case XR_XIR_SET_INTERSECTION: case XR_XIR_SET_DIFFERENCE:
-    case XR_XIR_SET_SYMMETRIC_DIFFERENCE: case XR_XIR_SET_IS_SUBSET: case XR_XIR_SET_IS_SUPERSET:
         return true;
     default: return false;
     }
