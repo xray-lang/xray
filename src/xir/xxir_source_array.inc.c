@@ -522,26 +522,9 @@ static bool source_length(SourceContext *ctx, SourceNode *node,
         !xr_xir_type_is_map(&ctx->types, array.type) && !xr_xir_type_is_set(&ctx->types, array.type) &&
         !xr_xir_type_is_fixed_array(&ctx->types,array.type) && !view && !range)
         return source_mem_length(ctx,node,array,value);
-    if (!ctx->length_declaration) {
-        XrXirSourceQueryModule *modules = source_query_append(ctx, ctx->query.modules,
-            &ctx->query.module_count, &ctx->query_module_capacity, sizeof(*modules));
-        if (!modules) return false;
-        ctx->query.modules = modules;
-        /* Core identity has no source-position/content-hash claim in this snapshot. */
-        modules[ctx->query.module_count - 1] = (XrXirSourceQueryModule) {"xray-core:prelude", NULL, {{0}}};
-        SourceName symbol = {0}; symbol.name = source_owned_text(ctx, descriptor->source_name);
-        if (!symbol.name) return false;
-        if (!source_query_declare(ctx, &symbol, XR_XIR_SOURCE_INTRINSIC, 0,
-            (XrXirSourceRange) {ctx->query.module_count - 1, 0, 0, 0, 0})) return false;
-        ctx->length_declaration = symbol.declaration;
-        XrXirSourceType *parameter = source_alloc(ctx, 1, sizeof(*parameter));
-        if (!parameter) return false;
-        XrXirSourceDeclaration *record = (XrXirSourceDeclaration *) &ctx->query.declarations[symbol.declaration - 1];
-        record->native_identity = (uint32_t) descriptor->id; record->exported = true;
-        record->type = (XrXirSourceType) {XR_XIR_I64, 0, true};
-        record->parameters = parameter; record->parameter_count = 1;
-    }
+    const uint32_t declaration = source_intrinsic_declaration(ctx, descriptor, XR_XIR_I64, 1);
+    if (!declaration) return false;
     return (range?source_range_length(ctx,node,array,value):source_recipe_record(ctx, (XrXirInstruction) {array.type == XR_XIR_STRING ? XR_XIR_STRING_LEN : xr_xir_type_is_fixed_array(&ctx->types,array.type) ? XR_XIR_FIXED_ARRAY_LEN : view || xr_xir_type_is_array(&ctx->types, array.type) ? XR_XIR_ARRAY_LEN : XR_XIR_HASH_LEN, XR_XIR_I64, {array.id, 0}, {0}, 0, {0}}, value)) &&
         source_query_target_token_reference(ctx,call.callee,
-            ctx->length_declaration, XR_XIR_SOURCE_CALL);
+            declaration, XR_XIR_SOURCE_CALL);
 }

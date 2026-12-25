@@ -46,7 +46,8 @@ static XrHirTypeId call_builtin(HirTyper *t, XrHirId node, XrHirDefId target) {
     XrHirTextId name = def_at(t, target)->name;
     const XrCoreIntrinsicDesc *known = xr_core_intrinsic_by_source_name(text_at(t, name), strlen(text_at(t, name)));
     XrHirTypeId unit = scalar(XR_XIR_UNIT), string = scalar(XR_XIR_STRING), any = HIR_FREE;
-    XrHirTypeId failure = check_failure(t, name);
+    const bool asserts = known && known->id == XR_CORE_BUILTIN_ASSERT;
+    XrHirTypeId failure = asserts ? scalar(XR_XIR_NEVER) : check_failure(t, name);
     switch (known ? known->id : XR_CORE_BUILTIN_NONE) {
     case XR_CORE_BUILTIN_ASSERT: case XR_CORE_BUILTIN_EXPECT: {
         const HirListed listed = {{"cond", "msg"}, {scalar(XR_XIR_BOOL), string}, 2, 1, false};

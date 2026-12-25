@@ -84,6 +84,14 @@ static void native(XlspSourceWorkspace *workspace,const char *uri,const char *te
     signature(workspace,uri,text,"n:17",0,"fn i32.rotateLeft(n: i64) -> i32");
     XrJsonValue *out=hints(workspace,uri,text);CHECK(xjson_array_len(out)==0);xjson_free(out);
 }
+/* A built-in function that is one instruction still tells its parameters. */
+static void instruction(XlspSourceWorkspace *workspace,const char *uri,const char *text) {
+    XrJsonValue *out=hints(workspace,uri,text);
+    CHECK(xjson_array_len(out)==2);
+    const char *condition=xjson_get_string(xjson_array_get(out,0),"label"),*message=xjson_get_string(xjson_array_get(out,1),"label");
+    CHECK(condition&&message&&!strcmp(condition,"cond:")&&!strcmp(message,"msg:"));
+    xjson_free(out);
+}
 static void run_case(const char *uri,const char *source,
     void (*verify)(XlspSourceWorkspace *,const char *,const char *)) {
     XrCompileResources *resources=sdk_ledger(&sdk_unlimited);
@@ -197,6 +205,8 @@ int main(int argc,char **argv) {
         "var letter=string.fromRune(value:'A')\n"
         "var joined=string.join(separator:\"|\",parts:[\"a\",\"b\"])\n"
         "var x:u8=1\nvar y:i32=2\nvar b=x.rotateLeft(n:4)\nvar c=y.rotateLeft(n:17)\n",native);
+    run_case(argv[1],
+        "assert(2>1,\"positional\")\nassert(msg:\"named\",cond:2>1)\n",instruction);
     run_case(argv[1],
         "fn outer()->i64{\nvar base=7\nfn add(a:i64,b:i64=2)->i64{return base+a+b}\n"
         "return add(b:4,a:3)\n}\nvar result=outer()\n",captured);

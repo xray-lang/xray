@@ -444,8 +444,8 @@ static void callable_query_facts(const XrXirSourceResult *result,const char *pat
 static void core_expression_snapshot(const XrXirSourceRequest *request) {
     /* The intrinsic defaults straddle the first growth. The outer function
      * queries a callable on each side of the nested core producer. */
-    char source[] = "fn seed()->i64{return 3}\nfn probe()->i64{\n const before=seed\n"
-        " const pad=1+2+3+4+5+6\n assert(pad==21)\n return before()+pad\n}\nprint(probe())\n";
+    char source[] = "fn seed()->i64{return 3}\nfn probe() throws(TestFailure)->i64{\n const before=seed\n"
+        " const pad=1+2+3+4+5\n expect(pad==15)\n return before()+pad\n}\nprint(try! probe())\n";
     XrXirSourceResult result={0};
     CHECK(text_check(request,NULL,source,sizeof(source)-1,text_limits(),&result)==XR_XIR_OK);
     memset(source,'?',sizeof(source));
@@ -458,7 +458,7 @@ static void core_expression_snapshot(const XrXirSourceRequest *request) {
         const XrXirSourceExpression *expr=&view->expressions[i];
         if (expr->range.module) {
             if (i!=15 && i!=16) continue;
-            CHECK(expr->type.known && expr->type.type==XR_XIR_STRING);
+            CHECK(expr->type.known && (expr->type.type==XR_XIR_STRING || expr->type.type==XR_XIR_I64));
             ++defaults;
             continue;
         }

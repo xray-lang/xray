@@ -1606,6 +1606,8 @@ static bool source_scalar_text(SourceContext *, SourceNode *, SourceValue, XrXir
 static bool source_copy_result_type(SourceContext *, XrXirType, XrXirType *);
 static bool source_interface_array(SourceContext *,SourceNode *,const XrXirTypedArrayInterface *,SourceValue *,XrXirTypedCollectionEntry *);
 static bool source_interface_call(SourceContext *,SourceNode *,SourceValue,const XrXirTypedInterfaceView *,SourceValue *);
+static bool source_string_literal(SourceContext *, SourceNode *, const char *, size_t, SourceValue *);
+#include "xxir_source_intrinsic.inc.c"
 #include "xxir_source_array.inc.c"
 #include "xxir_source_pointer.inc.c"
 #include "xxir_source_map_literal_metadata.inc.c"
@@ -1870,6 +1872,8 @@ static bool source_call(SourceContext *ctx, SourceNode *node, SourceExpectedType
             size_t name_length = source_text_size(ctx, name);
             if (ctx->diagnostic.status != XR_XIR_OK) return false;
             intrinsic = xr_core_intrinsic_by_source_name(name, name_length);
+            if (intrinsic && intrinsic->id == XR_CORE_BUILTIN_ASSERT)
+                return source_assert(ctx, node, &call, intrinsic, value);
             if (intrinsic && intrinsic->category == XR_CORE_INTRINSIC_CATEGORY_ASSERTION) {
                 target = binding = source_core_assertion(ctx, node, intrinsic->id);
                 if (!target) return false;
