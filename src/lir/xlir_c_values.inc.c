@@ -261,20 +261,8 @@ static void c_values_function(LirC *c) {
     for (size_t n=0;c->homes && n<c->homes->event_count;++n)
         c->binding_forwarding |= c->homes->events[n].forwarding_mode!=XR_LIR_OWNERSHIP_TRANSFER_NONE;
 }
-static bool c_values_owned_type(LirC *c, XrLirType type) {
-    if (type >= XR_LIR_TYPE_COUNT && xr_lir_class_payload(c->request->module, type, NULL)) return true;
-    XrLirTypeView shape = {0};
-    if (type >= XR_LIR_TYPE_COUNT &&
-        xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK &&
-        shape.kind == XR_LIR_TYPE_NULLABLE &&
-        xr_lir_invoke_managed_nullable(c->request->module, type, shape.element)) {
-        /* This result also reserves source IDs before the value homes exist. */
-        XrLirTypeLayout layout = {0};
-        return xr_lir_type_layout(c->request->module, type, &layout) == XR_LIR_OK && layout.managed;
-    }
-    if (shape.kind == XR_LIR_TYPE_CALLABLE && !xr_lir_function_owner_type(c->request->module, type)) return false;
-    return c_managed_leaf(c, type) || (type >= XR_LIR_TYPE_COUNT &&
-        type - XR_LIR_TYPE_COUNT < c->constructed_count && c->constructed_types[type - XR_LIR_TYPE_COUNT].layout.managed);
+static bool c_values_owned_type(const LirC *c, XrLirType type) {
+    return xr_lir_block_owner_type(c->request->module, type);
 }
 /* Large functions can retire hundreds of owners in succession. Use one
  * fixed C array only when its indices exactly match the canonical homes

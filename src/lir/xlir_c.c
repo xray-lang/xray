@@ -220,7 +220,7 @@ static void c_values_replace_begin(LirC *, uint32_t, uint32_t);
 static void c_values_replace_end(LirC *, uint32_t);
 static void c_record_value_copy_begin(LirC *, const XrLirValueHome *);
 static void c_record_value_copy_end(LirC *, const XrLirValueHome *, uint32_t);
-static bool c_values_owned_type(LirC *, XrLirType);
+static bool c_values_owned_type(const LirC *, XrLirType);
 static void c_cell_instruction(LirC *, const XrLirInstructionView *, uint32_t);
 static void c_collection_binding_copy(LirC *, uint32_t, uint32_t, uint32_t);
 static bool c_carried(LirC *, const XrLirInstructionView *);
@@ -640,21 +640,7 @@ static bool c_string_binding_point(LirC *c, const XrLirInstructionView *v) {
 }
 static bool c_status_result_point(LirC *c, XrLirType type) {
     /* Status calls and returns reserve source IDs before value homes exist. */
-    const XrLirModule *module = c->request->module;
-    XrLirTypeView shape;
-    if (type < XR_LIR_TYPE_COUNT || xr_lir_type_view(module, type, &shape) != XR_LIR_OK)
-        return c_values_owned_type(c, type);
-    if (shape.kind == XR_LIR_TYPE_TUPLE) {
-        const XrLirRecordField *fields = NULL;
-        uint32_t count = 0;
-        if (xr_lir_aggregate_fields(module, type, &fields, &count) == XR_LIR_OK)
-            for (uint32_t i = 0; i < count; ++i)
-                if (fields[i].type == XR_LIR_ARRAY) return true;
-    }
-    return shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_MAP || shape.kind == XR_LIR_TYPE_SET ||
-        (shape.kind == XR_LIR_TYPE_NULLABLE && xr_lir_invoke_nominal_payload_type(module, shape.element)) ||
-        xr_lir_json_scalar_type(module, type) || xr_lir_invoke_owned_sum_type(module, type) ||
-        c_values_owned_type(c, type);
+    return c_values_owned_type(c, type) || xr_lir_internal_plain_type(c->request->module, type);
 }
 static bool c_string_point(LirC *c, const XrLirInstructionView *v) {
     if (c_string_binding_point(c, v) || c_display_point(c, v) || xr_lir_string_role(c->request->module, v) ||
@@ -869,7 +855,7 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
         }
         (void)c_callable_admit(c,v); return;
     }
-    if (c_callable_type(c,v->type,NULL) && v->op != XR_LIR_CALL && v->op != XR_LIR_STATE_READ &&
+    if (c_callable_type(c,v->type,NULL) && v->op != XR_LIR_CALL && !xr_lir_typed_invoke(v->op) && v->op != XR_LIR_STATE_READ &&
         v->op != XR_LIR_SUM_GET && v->op != XR_LIR_SUM_TAKE && v->op != XR_LIR_VALUE_RETAIN && v->op != XR_LIR_OWNER_EMPTY &&
         v->op != XR_LIR_PARAMETER_ADOPT && v->op != XR_LIR_CLASS_FIELD && v->op != XR_LIR_RECORD_FIELD &&
         v->op != XR_LIR_NULLABLE_UNWRAP && !c_array_point(c, v) && !c_map_point(c, v)) {
@@ -1564,7 +1550,7 @@ static void c_signature(LirC *c, bool definition) {
                     continue;
                 }
                 XrLirType type = c->view.parameter_types[p];
-                bool owner = xr_lir_channel_endpoint(c->request->module, type) || type == XR_LIR_STRING || xr_lir_task_atomic_argument(type) ||
+                bool owner = xr_lir_runtime_handle(c->request->module, type) || type == XR_LIR_STRING ||
                     xr_lir_task_class_argument(c->request->module,type);
                 c_format(c, "    %s p%" PRIu32 " = args ? args[%" PRIu32 "]%s : %s; (void)p%" PRIu32 ";\n",
                     owner ? "XrtManagedHeader *" : "int64_t", p, p,

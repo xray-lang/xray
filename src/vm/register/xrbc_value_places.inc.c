@@ -15,7 +15,7 @@
 /* The kinds whose live owner slot always holds a backing. */
 static bool rbc_value_kind_is_present(XrtValueKind kind) {
     return kind == XRT_VALUE_STRING || xrt_value_kind_is_array(kind) || xrt_value_kind_is_map_or_set(kind) ||
-        kind == XRT_VALUE_CLASS;
+        kind == XRT_VALUE_CLASS || xrt_value_kind_is_handle(kind);
 }
 
 /* The facts that a step asks about a value, whatever its place is. */

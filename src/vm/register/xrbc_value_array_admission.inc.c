@@ -337,10 +337,10 @@ static bool rbc_value_inline_edit_valid(const XrRbcModule *module, const XrRbcVa
     bool aggregate = xrt_value_kind_has_fields(kind) || xrt_value_image_nested_array_element(image, element - 1) ||
         (kind == XRT_VALUE_SUM && !json) || kind == XRT_VALUE_NULLABLE || xrt_value_image_function(row);
     bool table = xrt_value_kind_is_map_or_set(kind);
-    bool nested = xrt_value_image_nested_array_element(image, element - 1);
-    if ((setting && ((!json && !nested && !table && !xrt_value_image_array_row_set(image, element - 1)) ||
+    bool nested = xrt_value_image_nested_array_element(image, element - 1), handle = xrt_value_kind_is_handle(kind);
+    if ((setting && ((!json && !nested && !table && !handle && !xrt_value_image_array_row_set(image, element - 1)) ||
         !rbc_value_scalar(code, function, args[1], XR_RBC_BITS))) ||
-        (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !table)) return false;
+        (!setting && !json && kind != XRT_VALUE_CLASS && !aggregate && !table && !handle)) return false;
     if (aggregate && xrt_value_image_type_owner_free(row))
         return rbc_value_inline_operand(module, code, function, args[item_arg], element, false);
     /* A subclass reference already has the array's static element type here.

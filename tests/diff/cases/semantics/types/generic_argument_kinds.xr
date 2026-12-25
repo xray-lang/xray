@@ -1,0 +1,54 @@
+// The type argument of a generic class, struct or enum may be any type, an
+// Array of any element included.
+struct P { x: i64 }
+class C {
+    x: i64
+    init(x: i64) { this.x = x }
+}
+enum E { One { a: string }, Two }
+enum Maybe<T> { Some { v: T }, None }
+struct Row<T> { v: T; n: i64 }
+class Keeper<T> {
+    v: T
+    init(v: T) { this.v = copy v }
+    swap(v: T) -> T {
+        const old = this.v
+        this.v = copy v
+        return old
+    }
+}
+
+// Every value goes through an enum, a struct and a class field and back.
+fn around<T>(v: T) -> T {
+    const m = Maybe<T>.Some { v: copy v }
+    match (m) {
+        Maybe.Some { v } => {
+            const r = Row<T>{v: v, n: 1}
+            const k = Keeper(r.v)
+            const other = k.swap(r.v)
+            return k.swap(other)
+        },
+        Maybe.None => { return copy v },
+    }
+}
+
+print(around([P{x: 1}, P{x: 2}])[1].x)
+print(around([[1, 2], [3]]))
+print(around([{"a": 1}])[0]["a"], around([{1: P{x: 4}}])[0][1].x)
+const texts: Array<string?> = ["t", null]
+print(around(texts))
+print(around([C(5)])[0].x)
+print(around([(1, "one"), (2, "two")]))
+print(around([() => 6, () => 7])[1]())
+print(around([Set(['q'])]))
+const es = around([E.One { a: "e" }, E.Two])
+match (es[0]) { E.One { a } => print(a), E.Two => print("two") }
+const ms = around([Maybe<i64>.Some { v: 8 }, Maybe<i64>.None])
+match (ms[0]) { Maybe.Some { v } => print(v), Maybe.None => print("none") }
+const (rows, n) = around(([P{x: 9}], 10))
+print(rows[0].x, n)
+print(around({"k": [P{x: 11}]})["k"][0].x)
+var kept = [P{x: 1}]
+const k = Keeper(kept)
+kept.push(P{x: 2})
+print(len(k.v), len(kept))

@@ -334,7 +334,8 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 good = lower_receive_type(c, dependency);
                 continue;
             }
-            if (lower_map_type(c, xr_xir_array_element(c->source->types, dependency))) {
+            const XrXirType item = xr_xir_array_element(c->source->types, dependency);
+            if (lower_map_type(c, item) || lower_runtime_handle(c, item)) {
                 c->arrays = true;
                 good = lower_receive_type(c, dependency);
                 continue;

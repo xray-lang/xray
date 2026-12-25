@@ -222,7 +222,7 @@ static inline bool rbc_value_header_owner(const XrtValueImage *image, const XrRb
         return false;
     XrtValueKind kind = image->types[home->type - 1].kind;
     return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_array(kind) ||
-        xrt_value_kind_is_map_or_set(kind) || xrt_value_kind_is_channel_endpoint(kind);
+        xrt_value_kind_is_map_or_set(kind) || xrt_value_kind_is_handle(kind);
 }
 /* A member of the landing chain: one Array, String or Map Header that stays
  * in the caller's result landing for the whole call. Owner words reach it through the landing
@@ -290,7 +290,7 @@ static inline bool rbc_value_byte_local(const XrtValueImage *image, const XrRbcV
         home->byte_count > homes->byte_count - home->first_bytes) return false;
     const XrtValueImageType *row = &image->types[home->type - 1];
     if (!xrt_value_kind_has_fields(row->kind) || !xrt_value_image_type_owner_free(row) ||
-        row->size != home->size || xrt_value_image_record_has_atomic_field(image, row)) return false;
+        row->size != home->size) return false;
     for (size_t b = 0; b < home->byte_count; ++b) {
         XrLirHomeBytes span = homes->bytes[home->first_bytes + b];
         if (span.offset > home->size || span.size > home->size - span.offset) return false;

@@ -578,9 +578,8 @@ static void test_nullable_invoke_admission(bool managed) {
     CHECK(layout.size && layout.managed==managed);
     XrLirFunction function={0};
     XrLirFunctionSpec spec={.name="leaf",.name_length=4,.result=optional,.error=error_type};
-    /* Two presence layers over an owner have no home in the caller. */
-    CHECK(xr_lir_declare_function(m,&spec,&function)==(managed ? XR_LIR_INVALID_ARGUMENT : XR_LIR_OK));
-    CHECK(managed==!function.id);
+    OK(xr_lir_declare_function(m,&spec,&function));
+    CHECK(function.id);
     xr_lir_module_destroy(m);
 }
 
