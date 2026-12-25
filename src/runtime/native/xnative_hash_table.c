@@ -555,52 +555,6 @@ static HashArrayRows hash_array_rows(const XrtValuePlan *plan) {
     const bool rune = element.kind == XRT_VALUE_RUNE;
     return (HashArrayRows){head, rune ? sizeof(uint32_t) : element.size, rune};
 }
-/* The value of one row, in ROOM when the Array keeps it in another form. */
-static const void *hash_array_value(HashArrayRows rows, const unsigned char *first, size_t index, uint64_t *room) {
-    const unsigned char *row = first + index * rows.stride;
-    if (!rows.rune) return row;
-    uint32_t rune;
-    memcpy(&rune, row, sizeof(rune));
-    *room = rune;
-    return room;
-}
-XR_FUNCDEF XrtManagedStatus xrt_hash_from_arrays(XrtManagedOps *ops, const XrtManagedHeader *keys,
-    const XrtManagedHeader *values, XrtManagedHeader **empty) {
-    const XrtValuePlan *type = xrt_hash_ops_type(ops);
-    XRT_PROVEN(type && keys && empty && !*empty, "a construction names the Ops of its type and its key Array");
-    const XrtHashLayout *layout = xrt_value_plan_hash_layout(type);
-    XrtValuePlanSpec spec;
-    (void)xrt_value_plan_view(type, &spec);
-    const bool map = spec.kind == XRT_VALUE_MAP;
-    size_t count = ((const XrtArrayBacking *)keys)->length, capacity = 0;
-    XRT_PROVEN(map == (values != NULL) && (!map || ((const XrtArrayBacking *)values)->length == count),
-        "every key of a Map has one value");
-    XrtManagedStatus status = hash_capacity(0, count, layout->stride, &capacity);
-    if (status != XRT_MANAGED_OK) return status;
-    XrtManagedHeader *held_keys = (XrtManagedHeader *)(uintptr_t)keys, *held_values = (XrtManagedHeader *)(uintptr_t)values;
-    if (!xrt_managed_retain(held_keys)) return XRT_MANAGED_REFCOUNT;
-    if (values && !xrt_managed_retain(held_values)) {
-        xrt_managed_drop(held_keys);
-        return XRT_MANAGED_REFCOUNT;
-    }
-    XrtManagedPending pending = {0};
-    status = hash_prepare(ops, layout, capacity, &pending);
-    if (status == XRT_MANAGED_OK) {
-        const XrtValuePlan *key_plan = map ? spec.key : spec.element;
-        const HashArrayRows key_rows = hash_array_rows(key_plan), value_rows = hash_array_rows(spec.element);
-        const unsigned char *key = (const unsigned char *)keys + key_rows.head;
-        const unsigned char *value = map ? (const unsigned char *)values + value_rows.head : NULL;
-        uint64_t key_room, value_room;
-        for (size_t i = 0; i < count && status == XRT_MANAGED_OK; ++i)
-            status = hash_build_put((XrtHashBacking *)pending.value, layout,
-                xrt_hash_key_load(key_plan, hash_array_value(key_rows, key, i, &key_room)),
-                map ? hash_array_value(value_rows, value, i, &value_room) : NULL);
-        status = hash_finish(&pending, layout, status, empty);
-    }
-    if (values) xrt_managed_drop(held_values);
-    xrt_managed_drop(held_keys);
-    return status;
-}
 XR_FUNCDEF XrtManagedStatus xrt_hash_column_create(const XrtManagedHeader *owner, const XrtHashColumn *column,
     XrtManagedHeader **empty) {
     const XrtHashBacking *table = (const XrtHashBacking *)owner;

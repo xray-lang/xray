@@ -11,16 +11,6 @@ static const XrNativeTypeDeclaration *source_hash_native(SourceContext *ctx, XrX
     return xr_native_declaration_by_id(xr_xir_type_is_map(&ctx->types, type) ?
         XR_NATIVE_DECLARATION_MAP : xr_xir_type_is_set(&ctx->types, type) ? XR_NATIVE_DECLARATION_SET : 0);
 }
-static bool source_hash_projection_type(SourceContext *ctx, XrXirType key, XrXirType element,
-    bool entries, XrXirType *output) {
-    if (entries) {
-        XrXirCallableParameter *fields = source_alloc(ctx, 2, sizeof(*fields));
-        if (!fields) return false;
-        fields[0] = (XrXirCallableParameter){key, 0,0}; fields[1] = (XrXirCallableParameter){element, 0,0};
-        if (!source_hir_tuple_type(ctx,fields,2,&element)) return false;
-    }
-    return source_intern_type(ctx, (XrXirTypeNode){.kind = XR_XIR_TYPE_ARRAY, .element = element}, output);
-}
 #include "xxir_source_hash_query.inc.c"
 /* A type made from another type is only known to a query, which has a type
  * table of its own. */
@@ -149,6 +139,14 @@ static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceV
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "E0380: a Map or Set has no such member");
     if (call.type_arg_count || call.arg_count < 0 || member->parameter_count>2)
         return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash method requires its declared ordinary arguments");
+    if (member->operation == XR_NATIVE_OPERATION_HASH_TO_STRING) {
+        if (call.arg_count) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "toString takes no arguments");
+        SourceValue container;
+        if (evaluated) container = *evaluated;
+        else if (!expression(ctx, access.object, &container)) return false;
+        return source_scalar_text(ctx, node, container, XR_XIR_TYPED_CAST_TEXT, value) &&
+            source_hash_reference(ctx, call.callee, native, member);
+    }
     SourceValue operands[3] = {{0}};
     bool write = member->receiver == XR_NATIVE_RECEIVER_REF;
     if (evaluated && !write) operands[0] = *evaluated;
@@ -157,20 +155,13 @@ static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceV
     const XrXirTypeNode *container = xr_xir_type_node(&ctx->types, receiver_type);
     /* Planning an argument can grow the type pool. Copy both identities first. */
     XrXirType key = container->element, element = container->result;
-    bool binary_set = member->parameter_count &&
-        xr_native_shape_is(member->parameters[0].type, XR_NATIVE_SHAPE_SET);
-    XrXirType parameters[2]={XR_XIR_UNIT,XR_XIR_UNIT};
-    for (uint32_t i = 0; i < member->parameter_count; ++i) {
-        parameters[i] = binary_set ? receiver_type :
-            member->operation == XR_NATIVE_OPERATION_MAP_CONTAINS_VALUE || i ? element : key;
-    }
+    const XrXirType parameters[2] = {key, element};
     uint32_t supplied=0;
     if(!source_native_read_arguments(ctx,node,&(SourceNativeReadInput){.parameters=parameters,
         .minimum=member->parameter_count,.maximum=member->parameter_count,.native_owner=native->id,
         .values=operands+1,.supplied=&supplied,.diagnostic="hash method requires its declared ordinary arguments"}))return false;
     XrXirOp op; XrXirType result = XR_XIR_UNIT;
     switch (member->operation) {
-    case XR_NATIVE_OPERATION_MAP_CONTAINS_VALUE: op = XR_XIR_MAP_CONTAINS_VALUE; result = XR_XIR_BOOL; break;
     case XR_NATIVE_OPERATION_MAP_GET:
         op = XR_XIR_MAP_GET;
         if (!source_intern_type(ctx, (XrXirTypeNode){.kind = XR_XIR_TYPE_NULLABLE, .element = element}, &result)) return false;
@@ -180,25 +171,12 @@ static bool source_hash_call(SourceContext *ctx, SourceNode *node, const SourceV
     case XR_NATIVE_OPERATION_HASH_CONTAINS: op = XR_XIR_HASH_CONTAINS; result = XR_XIR_BOOL; break;
     case XR_NATIVE_OPERATION_HASH_DELETE: op = XR_XIR_HASH_DELETE; result = XR_XIR_BOOL; break;
     case XR_NATIVE_OPERATION_HASH_CLEAR: op = XR_XIR_HASH_CLEAR; break;
-    case XR_NATIVE_OPERATION_HASH_KEYS:
-        op = XR_XIR_HASH_KEYS;
-        if (!source_hash_projection_type(ctx, key, key, false, &result)) return false;
+    case XR_NATIVE_OPERATION_HASH_KEYS: case XR_NATIVE_OPERATION_HASH_VALUES: {
+        const bool values = member->operation == XR_NATIVE_OPERATION_HASH_VALUES && xr_xir_type_is_map(&ctx->types, receiver_type);
+        op = member->operation == XR_NATIVE_OPERATION_HASH_KEYS ? XR_XIR_HASH_KEYS : XR_XIR_HASH_VALUES;
+        if (!source_array_element_type(ctx, values ? element : key, &result)) return false;
         break;
-    case XR_NATIVE_OPERATION_HASH_VALUES:
-        op = XR_XIR_HASH_VALUES;
-        if (!source_hash_projection_type(ctx, key,
-            xr_xir_type_is_map(&ctx->types, receiver_type) ? element : key, false, &result)) return false;
-        break;
-    case XR_NATIVE_OPERATION_MAP_ENTRIES:
-        op = XR_XIR_MAP_ENTRIES;
-        if (!source_hash_projection_type(ctx, key, element, true, &result)) return false;
-        break;
-    case XR_NATIVE_OPERATION_SET_UNION: op = XR_XIR_SET_UNION; result = receiver_type; break;
-    case XR_NATIVE_OPERATION_SET_INTERSECTION: op = XR_XIR_SET_INTERSECTION; result = receiver_type; break;
-    case XR_NATIVE_OPERATION_SET_DIFFERENCE: op = XR_XIR_SET_DIFFERENCE; result = receiver_type; break;
-    case XR_NATIVE_OPERATION_SET_SYMMETRIC_DIFFERENCE: op = XR_XIR_SET_SYMMETRIC_DIFFERENCE; result = receiver_type; break;
-    case XR_NATIVE_OPERATION_SET_IS_SUBSET: op = XR_XIR_SET_IS_SUBSET; result = XR_XIR_BOOL; break;
-    case XR_NATIVE_OPERATION_SET_IS_SUPERSET: op = XR_XIR_SET_IS_SUPERSET; result = XR_XIR_BOOL; break;
+    }
     default: return source_fail(ctx, node, XR_XIR_BAD_TYPE, "hash member operation is not executable");
     }
     bool ok = op == XR_XIR_MAP_SET ? source_recipe_group(ctx,

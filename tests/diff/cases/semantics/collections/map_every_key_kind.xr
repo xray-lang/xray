@@ -1,0 +1,83 @@
+// A Map finds, replaces and removes entries by a key of every kind that has
+// key equality. A key that was removed and set again comes last.
+enum Level { Low, Middle, High }
+
+fn integers() {
+    var wide = {-9223372036854775808: "min", 0: "zero", 9223372036854775807: "max"}
+    wide[0] = "none"
+    print(wide, wide[-9223372036854775808], wide.containsKey(1))
+    print(wide.delete(0), wide.delete(0), wide)
+    wide[0] = "again"
+    print(wide.keys())
+    var narrow = Map<i8, i64>()
+    narrow[-128 as i8] = 1
+    narrow[127 as i8] = 2
+    narrow[-1 as i8] = 3
+    print(narrow, narrow[127 as i8], narrow.containsKey(1 as i8))
+    var bytes = Map<u8, i64>()
+    for (i in 0..256) { bytes[i as u8] = i }
+    var total = 0
+    for (key, value in bytes) { total += (key as i64) - value }
+    print(len(bytes), total, bytes[255 as u8])
+    var big = Map<u64, string>()
+    big[18446744073709551615 as u64] = "top"
+    big[1 as u64] = "one"
+    print(big, big.containsKey(18446744073709551615 as u64))
+}
+
+fn floats() {
+    const nan = 0.0 / 0.0
+    var all = Map<f64, string>()
+    all[0.0] = "plus"
+    all[-0.0] = "minus"
+    all[nan] = "nan"
+    all[nan] = "nan again"
+    all[1] = "one"
+    print(len(all), all[0.0], all[nan], all[1.0], all.containsKey(0.5))
+    print(all.delete(nan), all.containsKey(nan), all.values())
+    var small = Map<f32, i64>()
+    small[1.5 as f32] = 1
+    small[-0.0 as f32] = 2
+    small[0.0 as f32] = 3
+    print(len(small), small[0.0 as f32], small)
+}
+
+fn words() {
+    var flags = {true: "yes"}
+    flags[false] = "no"
+    flags[true] = "sure"
+    print(flags, flags.get(false) ?? "-")
+    var letters = {'a': 1, 'é': 2, '中': 3}
+    letters['z'] = 26
+    letters.delete('é')
+    print(letters, letters['中'], letters.containsKey('é'))
+    var names = Map<string, i64>()
+    for (i in 0..100) { names["key" + string(i % 10)] = i }
+    print(names, names.containsKey("key" + string(7)), names.containsKey(""))
+    names[""] = 1
+    print(names[""], len(names))
+}
+
+fn enums() {
+    var levels = Map<Level, string>()
+    levels[Level.High] = "h"
+    levels[Level.Low] = "l"
+    levels[Level.High] = "H"
+    print(levels[Level.High], levels.containsKey(Level.Middle), levels.values(), len(levels))
+    var count = 0
+    for (level in levels) { if (level == Level.Low) { count += 1 } }
+    print(count, levels.delete(Level.Low), levels.delete(Level.Middle), len(levels))
+}
+
+fn spreads() {
+    const base = {1: "a", 2: "b"}
+    const other = {2: "B", 3: "C"}
+    const both = {...base, ...other, 4: "D"}
+    print(both, base, {...both, ...base})
+}
+
+integers()
+floats()
+words()
+enums()
+spreads()

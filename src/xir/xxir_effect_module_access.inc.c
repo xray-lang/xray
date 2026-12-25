@@ -315,8 +315,9 @@ static bool effect_module_storage_read_only(XrXirOp op) {
     case XR_XIR_PLACE_READ: case XR_XIR_ARRAY_GET: case XR_XIR_ARRAY_LEN:
     case XR_XIR_ARRAY_CAPACITY: case XR_XIR_FIXED_ARRAY_GET: case XR_XIR_FIXED_ARRAY_LEN:
     case XR_XIR_FIXED_ARRAY_UPDATE:
-    case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX: case XR_XIR_MAP_ENTRIES: case XR_XIR_HASH_KEYS:
+    case XR_XIR_MAP_GET: case XR_XIR_MAP_INDEX: case XR_XIR_HASH_KEYS:
     case XR_XIR_HASH_VALUES: case XR_XIR_HASH_CONTAINS: case XR_XIR_HASH_LEN: case XR_XIR_HASH_KEY_AT:
+    case XR_XIR_MAP_VALUE_AT:
     case XR_XIR_RANGE_COPY: case XR_XIR_BORROW_END: case XR_XIR_RELEASE:
     case XR_XIR_PLACE_BORROW: case XR_XIR_FIELD_PLACE: case XR_XIR_INDEX_PLACE: case XR_XIR_UNWRAP_PLACE:
     case XR_XIR_COPY: case XR_XIR_OWNED_RETAIN: case XR_XIR_RANGE_BORROW:
@@ -324,8 +325,7 @@ static bool effect_module_storage_read_only(XrXirOp op) {
     case XR_XIR_JSON_NULL: case XR_XIR_JSON_VALUE_INJECT:
     case XR_XIR_DATA_UNION_IS: case XR_XIR_DATA_UNION_GET:
     case XR_XIR_I64_TRY_PARSE: case XR_XIR_BOOL_TRY_PARSE: return true;
-    default:
-        return op >= XR_XIR_SET_UNION && op <= XR_XIR_MAP_VALUE_AT;
+    default: return false;
     }
 }
 

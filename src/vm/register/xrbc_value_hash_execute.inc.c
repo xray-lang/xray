@@ -97,19 +97,11 @@ static XrtManagedStatus rbc_hash_literal(const XrRbcModule *module, XrRbcStack *
 static XrtManagedStatus rbc_hash_new(const XrRbcModule *module, XrRbcStack *stack, RbcValueActivation *activation,
     XrRbcValueAccess access) {
     const XrLirValueHome *home = rbc_value_home(activation->code, access.result);
-    const uint32_t *args = rbc_value_arguments(activation->code, access);
-    const XrtManagedHeader *arrays[2] = {0};
-    for (uint32_t n = 0; n < access.count; ++n) {
-        XrtManagedStatus status = rbc_value_header(activation, args[n], &arrays[n]);
-        if (status != XRT_MANAGED_OK) return status;
-    }
     RbcHashType type = {module, stack, home->type};
     XrtManagedOps *ops = NULL;
     XrtManagedHeader *made = NULL;
     XrtManagedStatus status = rbc_hash_ops(&type, &ops);
-    if (status == XRT_MANAGED_OK)
-        status = access.count ? xrt_hash_from_arrays(ops, arrays[0], arrays[1], &made) :
-            xrt_hash_literal_create(ops, &(const XrtMapLiteral){0}, NULL, NULL, &made);
+    if (status == XRT_MANAGED_OK) status = xrt_hash_literal_create(ops, &(const XrtMapLiteral){0}, NULL, NULL, &made);
     return rbc_value_store_owner(activation, home->first_owner, status, made);
 }
 

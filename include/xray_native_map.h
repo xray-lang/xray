@@ -193,9 +193,6 @@ XRAY_API bool xrt_native_map_get(const XrtManagedHeader *, const XrtStringBackin
  * panics with both source positions. */
 XRAY_API XrtManagedHeader *xrt_native_hash_literal_create(const XrtValueImage *, uint32_t type,
     const XrtMapLiteral *, const XrtHashLiteralInput *, uint32_t source_id);
-/* The values are absent for a Set. */
-XRAY_API XrtManagedHeader *xrt_native_hash_from_arrays(const XrtValueImage *, uint32_t type,
-    const XrtManagedHeader *keys, const XrtManagedHeader *values, uint32_t source_id);
 /* The value in its row, borrowed until the table next changes or retires.
  * FIND answers NULL and INDEX panics when the key is missing. */
 XRAY_API const void *xrt_native_hash_find(const XrtManagedHeader *, uint64_t key);

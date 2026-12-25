@@ -47,10 +47,6 @@ XR_FUNC const void *xrt_hash_key_at(const XrtManagedHeader *, size_t ordinal);
  * items; a spread only overwrites. A Set has no values. */
 XR_FUNC XrtManagedStatus xrt_hash_literal_create(XrtManagedOps *, const XrtMapLiteral *,
     const XrtHashLiteralInput *, XrtMapLiteralDuplicate *, XrtManagedHeader **empty);
-/* A key Array and, for a Map, a value Array of the same length. A later pair
- * replaces the value of an earlier equal key. */
-XR_FUNC XrtManagedStatus xrt_hash_from_arrays(XrtManagedOps *, const XrtManagedHeader *keys,
-    const XrtManagedHeader *values, XrtManagedHeader **empty);
 /* The keys or the values as an Array. Its Ops are those of the scalar family
  * that the kind names, or of an inline Array of the column's plan. */
 typedef struct XrtHashColumn {

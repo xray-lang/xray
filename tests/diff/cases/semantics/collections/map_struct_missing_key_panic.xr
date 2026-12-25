@@ -1,0 +1,18 @@
+// death: E0431
+// A read or an edit through a key that is not there ends the program, whatever
+// the Map holds, and a failed edit changes nothing before that.
+struct Point {
+    x: i64
+    name: string
+}
+
+fn main() {
+    var points: Map<i64, Point> = {1: Point{ x: 1, name: "one" }}
+    print(points[1].name, points.get(2) == null)
+    points[1].x = 5
+    print(points[1].x)
+    points[2].x = 6
+    print("not reached")
+}
+
+main()

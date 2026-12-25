@@ -10,23 +10,11 @@ struct Set<T: Hashable> {
     ref clear()
     @native("hash_values", builtin)
     values() -> Array<T>
-    @native("set_union", builtin)
-    union(other: Set<T>) -> Set<T>
-    @native("set_intersection", builtin)
-    intersection(other: Set<T>) -> Set<T>
-    @native("set_difference", builtin)
-    difference(other: Set<T>) -> Set<T>
-    @native("set_symmetric_difference", builtin)
-    symmetricDifference(other: Set<T>) -> Set<T>
-    @native("set_is_subset", builtin)
-    isSubset(other: Set<T>) -> bool
-    @native("set_is_superset", builtin)
-    isSuperset(other: Set<T>) -> bool
     @native("hash_values", builtin)
     toArray() -> Array<T>
     // Iteration protocol — yields each element T (used by for-in).
     @native("set_iterator", unimplemented)
     iterator() -> Iterator<T>
-    @native("set_to_string", unimplemented)
+    @native("hash_to_string", builtin)
     toString() -> string
 }

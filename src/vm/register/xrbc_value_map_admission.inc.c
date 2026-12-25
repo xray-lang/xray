@@ -98,12 +98,7 @@ static bool rbc_value_map_access_valid(const XrRbcModule *module,const XrRbcValu
         if (a.window!=UINT32_MAX || !rbc_value_map(module,code,a.result,true)) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);
         const XrtValueImageType *table = &image->types[rbc_value_home(code, a.result)->type - 1];
-        if (xrt_value_kind_is_hash(table->kind)) {
-            const uint32_t value = rbc_hash_value_type(table);
-            return !a.count || (a.count == (value ? 2u : 1u) &&
-                rbc_hash_array_valid(module, code, args[0], rbc_hash_key_type(table), false) &&
-                (!value || rbc_hash_array_valid(module, code, args[1], value, false)));
-        }
+        if (xrt_value_kind_is_hash(table->kind)) return !a.count;
         if (a.count & 1u) return false;
         for (uint32_t p=0;p<a.count;p+=2)
             if (!rbc_value_string(module,code,args[p],false) || !rbc_value_scalar(code,function,args[p+1],XR_RBC_BITS)) return false;

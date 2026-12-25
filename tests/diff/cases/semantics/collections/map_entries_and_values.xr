@@ -1,0 +1,38 @@
+// `entries` copies the pairs in order, and `containsValue` compares with `==`.
+struct Point {
+    x: i64
+    y: i64
+}
+class Item {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+const scores = {"b": 2, "a": 1}
+var pairs = scores.entries()
+pairs.push(("c", 3))
+print(pairs, scores)
+for (pair in scores.entries()) { print(pair[0], pair[1]) }
+for ((name, score) in scores.entries()) { print("${name}=${score}") }
+print(Map<string, i64>().entries())
+
+const item = Item(1)
+const items = {1: item}
+const listed = items.entries()
+listed[0][1].n = 5
+print(item.n, len(listed))
+const nested = {"p": [1.5, 2.5]}
+print(nested.entries(), nested.containsValue([1.5, 2.5]), nested.containsValue([1.5]))
+
+print(scores.containsValue(2), scores.containsValue(3), Map<i64, string>().containsValue(""))
+const nan = 0.0 / 0.0
+const rates = {"nan": nan, "zero": 0.0}
+print(rates.containsValue(nan), rates.containsValue(-0.0))
+const maybe: Map<string, i64?> = {"a": null, "b": 1}
+print(maybe.containsValue(null), maybe.containsValue(1), maybe.containsValue(2))
+var words = Map<i64, string>()
+words[1] = "one"
+print(words.containsValue("o" + "ne"), words.containsValue("two"))
+const points = {1: Point{ x: 1, y: 2 }}
+print(points.entries()[0][1].y)
+scores.forEach((name, score) => print(name, score))

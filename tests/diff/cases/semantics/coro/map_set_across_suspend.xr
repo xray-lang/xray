@@ -1,0 +1,67 @@
+// A Map or Set that a function holds while it waits is whole after the wait,
+// and each task has its own. A cancelled task lets go of what it held.
+import time
+
+struct Point {
+    x: i64
+    name: string
+}
+class Item {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn grow(start: Map<i64, Point>, words: Set<string>) -> i64 {
+    var points = start
+    var seen = words
+    for (i in 0..3) {
+        points[i] = Point{ x: i * 10, name: "p${i}" }
+        time.sleep(1)
+        seen.add("w${i}")
+        points[i].x += len(seen)
+    }
+    time.sleep(1)
+    var total = 0
+    for (key, point in points) {
+        time.sleep(1)
+        total += key + point.x + len(point.name)
+    }
+    for (word in seen) {
+        time.sleep(1)
+        total += len(word)
+    }
+    return total
+}
+
+fn lend(rows: ref Map<string, Array<Item>>, key: string) {
+    time.sleep(1)
+    rows[key].push(Item(len(rows)))
+    time.sleep(1)
+    rows["new " + key] = [Item(7)]
+}
+
+fn hold(rows: Map<i64, Point>, marks: Set<f64>) -> i64 {
+    var kept = rows
+    kept[2] = Point{ x: 2, name: "two" }
+    time.sleep(100000)
+    return len(kept) + len(marks)
+}
+
+fn main() {
+    const base = {5: Point{ x: 1, name: "five" }}
+    const first = go grow(base, Set(["w1"]))
+    const second = go grow(base, Set<string>())
+    print(await first, await second, len(base), base[5].name)
+
+    var rows: Map<string, Array<Item>> = {"a": [Item(1)]}
+    const before = rows
+    lend(ref rows, "a")
+    print(rows.keys(), len(rows["a"]), rows["a"][1].n, len(before), len(before["a"]))
+
+    var task = go hold(base, Set([0.5]))
+    time.sleep(1)
+    task.cancel()
+    print(len(rows))
+}
+
+main()

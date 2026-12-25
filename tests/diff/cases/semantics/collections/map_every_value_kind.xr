@@ -1,0 +1,143 @@
+// A Map holds a value of every kind. A literal, a read, an edit in place, a
+// loop and a copy work the same for all of them.
+struct Point {
+    x: i64
+    name: string
+}
+struct Pair {
+    left: Point
+    items: Array<i64>
+}
+class Item {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+enum Shape {
+    Empty,
+    Dot { at: Point },
+    Group { items: Array<Item> }
+}
+enum Color { Red, Green }
+
+fn shape(value: Shape) -> string {
+    return match (value) {
+        Shape.Empty => "empty",
+        Shape.Dot { at } => "dot " + string(at.x) + at.name,
+        Shape.Group { items } => "group " + string(len(items)) + " " + string(items[0].n)
+    }
+}
+
+fn structs() {
+    var all: Map<string, Point> = {"a": Point{ x: 1, name: "one" }}
+    all["b"] = Point{ x: 2, name: "two" }
+    const before = all
+    all["a"].x = 10
+    all["b"].name = "deux"
+    print(all["a"].x, all["a"].name, all["b"].x, all["b"].name)
+    print(before["a"].x, before["b"].name, len(before))
+    const got = all.get("c")
+    print(got == null, all.get("b")?.name ?? "-")
+    var pairs = Map<i64, Pair>()
+    pairs[1] = Pair{ left: Point{ x: 5, name: "l" }, items: [1] }
+    pairs[1].items.push(2)
+    pairs[1].left.x = 6
+    const copied = pairs[1]
+    pairs[1].items.push(3)
+    print(copied.left.x, copied.items, pairs[1].items)
+}
+
+fn objects() {
+    const shared = Item(7)
+    var all = {"x": shared, "y": Item(8)}
+    const before = all
+    shared.n = 9
+    all["y"].n = 80
+    all["y"] = shared
+    all["y"].n = 11
+    print(before["x"].n, before["y"].n, all["x"].n, all["y"].n)
+}
+
+fn enums() {
+    var shapes: Map<i64, Shape> = {1: Shape.Empty, 2: Shape.Dot{ at: Point{ x: 3, name: "p" } }}
+    shapes[3] = Shape.Group{ items: [Item(4), Item(5)] }
+    shapes[1] = shapes[2]
+    for (key, value in shapes) { print(key, shape(value)) }
+    const colors = {"sky": Color.Green}
+    print(colors["sky"] == Color.Green, colors.get("sea") == null)
+}
+
+fn functions() {
+    const base = 100
+    var steps: Map<string, fn(i64) -> i64> = {"double": (x: i64) => x * 2, "base": (x: i64) => x + base}
+    steps["square"] = (x: i64) => x * x
+    print(steps["double"](7), steps["base"](7), steps["square"](7))
+    const found = steps.get("double")
+    print(found == null, steps.get("cube") == null)
+    var total = 0
+    for (step in steps.values()) { total += step(3) }
+    print(total)
+}
+
+fn containers() {
+    var groups: Map<string, Array<string>> = {"a": ["x"]}
+    groups["a"].push("y")
+    groups["b"] = []
+    groups["b"].push("z")
+    const before = groups
+    groups["a"][0] = "changed"
+    print(before, groups)
+    var nested = Map<string, Map<string, i64>>()
+    nested["m"] = {"k": 1}
+    nested["m"]["k"] = 2
+    nested["m"]["l"] = 3
+    print(nested, nested["m"]["l"])
+    var sets = Map<i64, Set<string>>()
+    sets[1] = Set(["a"])
+    sets[1].add("b")
+    sets[1].add("a")
+    print(sets, len(sets[1]))
+    var deep = Map<i64, Map<i64, Array<Point>>>()
+    deep[1] = Map<i64, Array<Point>>()
+    deep[1][2] = [Point{ x: 1, name: "n" }]
+    deep[1][2][0].x = 42
+    print(deep[1][2][0].x, len(deep[1]))
+}
+
+fn missing() {
+    var words: Map<string, string?> = {"a": "one", "b": null}
+    words["a"] = null
+    words["c"] = "three"
+    print(words, words["b"] == null, words["c"] ?? "none", words.containsKey("b"))
+    var points: Map<i64, Point?> = {1: null}
+    points[2] = Point{ x: 2, name: "two" }
+    points[1] = points[2]
+    points[2] = null
+    print(points[1]?.name ?? "-", points[2]?.name ?? "-")
+    var lists: Map<i64, Array<i64>?> = {1: [1, 2], 2: null}
+    lists[2] = lists[1]
+    lists[1] = null
+    print(lists)
+    var pairs: Map<string, (i64, string)> = {"p": (1, "one")}
+    pairs["q"] = (2, "two")
+    const (number, word) = pairs["q"]
+    print(number, word, pairs["p"][1], pairs)
+}
+
+fn numbers() {
+    const small: Map<string, i32> = {"a": -5 as i32, "b": 7 as i32}
+    const bytes: Map<string, u8> = {"a": 255 as u8}
+    const rates: Map<string, f32> = {"a": 1.5 as f32}
+    const exact = {"a": 0.1, "b": -0.0}
+    const flags = {"on": true, "off": false}
+    const letters = {"a": 'x'}
+    print(small, bytes, rates, exact, flags, letters)
+    print(small["a"] + small["b"], bytes["a"], rates["a"], exact["a"], flags["off"], letters["a"])
+}
+
+structs()
+objects()
+enums()
+functions()
+containers()
+missing()
+numbers()

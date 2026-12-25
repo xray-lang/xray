@@ -1,0 +1,76 @@
+// A Set holds each key of its type once, in the order in which it first came.
+enum Level { Low, Middle, High }
+
+fn integers() {
+    var all = Set([3, 1, 3, 2, 1])
+    const before = all
+    all.add(5)
+    all.add(1)
+    print(all, before, len(all), all.contains(5), before.contains(5))
+    print(all.delete(3), all.delete(3), all)
+    all.add(3)
+    print(all.values(), all.toArray() == [1, 2, 5, 3])
+    var total = 0
+    for (value in all) { total = total * 10 + value }
+    print(total)
+    all.clear()
+    print(all, len(all), all.contains(1), len(before))
+    var bytes = Set<u8>()
+    for (i in 0..1000) { bytes.add((i % 256) as u8) }
+    print(len(bytes), bytes.contains(255 as u8))
+}
+
+fn others() {
+    const nan = 0.0 / 0.0
+    var rates = Set([1.5, nan, 0.0, nan, -0.0])
+    print(len(rates), rates.contains(nan), rates.contains(-0.0), rates.delete(nan), rates)
+    var letters = Set(['x', 'y', 'x'])
+    letters.add('é')
+    print(letters, letters.values())
+    var flags = Set([true, true])
+    flags.add(false)
+    print(flags)
+    var words = Set<string>()
+    for (i in 0..50) { words.add("w" + string(i % 3)) }
+    print(words, words.contains("w" + string(2)), words.contains("w3"))
+    var levels = Set([Level.High, Level.Low])
+    levels.add(Level.High)
+    print(len(levels), levels.contains(Level.Middle), levels.contains(Level.Low))
+}
+
+fn algebra() {
+    const left = Set([3, 1, 2])
+    const right = Set([4, 2, 1, 5])
+    print(left.union(right), right.union(left))
+    print(left.intersection(right), right.intersection(left))
+    print(left.difference(right), right.difference(left))
+    print(left.symmetricDifference(right), left, right)
+    const empty = Set<i64>()
+    print(left.isSubset(left), left.isSuperset(left), left.isSubset(right), empty.isSubset(left), left.isSuperset(empty))
+    print(Set([1, 2]).isSubset(left), left.isSuperset(Set([1, 4])), empty.union(empty))
+    var joined = left.union(empty)
+    joined.add(9)
+    print(joined, left)
+    print(Set(["a", "b"]).union(Set(["b", "c"])), Set([0.0]).intersection(Set([-0.0])))
+}
+
+fn kept() {
+    var groups: Array<Set<string>> = [Set(["a"]), Set<string>()]
+    groups[1].add("b")
+    const before = groups
+    groups[0].add("c")
+    print(groups, before)
+    var maybe: Set<i64>? = null
+    print(maybe == null)
+    maybe = Set([1])
+    print(maybe, len(maybe!))
+    maybe!.add(2)
+    print(maybe)
+    const (names, count) = (Set(["n"]), 3)
+    print(names, count)
+}
+
+integers()
+others()
+algebra()
+kept()

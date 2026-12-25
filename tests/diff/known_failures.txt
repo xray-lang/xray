@@ -7,4 +7,3 @@
 # Measured on a clean Windows Release build at the first commit that drove the
 # CLI the product actually has; until then every case was refused for an
 # unknown option, so no entry here had ever been validated.
-tests/diff/cases/semantics/functions/unproven_callee_targets.xr  # VM half no longer runs: MAP_NEW is not supported by LIR lowering yet at 48:9

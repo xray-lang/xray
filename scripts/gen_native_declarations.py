@@ -17,6 +17,8 @@ NATIVE_MEMBER = re.compile(r'@native\("([a-z][a-z0-9_]*)", (builtin|unimplemente
 LIBRARY_FUNCTION = re.compile(r'export (?:nosuspend )?fn (\w+)(?:<([^()]+)>)?\((\w+): (.*) \{')
 # The function below runs when the callback of this member leaves out its last parameter.
 BRIEF_MARKER = re.compile(r'// @brief (\w+)')
+# The function below is the member of this name, which is a keyword and so cannot name a function.
+MEMBER_MARKER = re.compile(r'// @member (\w+)')
 # The function below is a member of the type itself, so it has no receiver.
 STATIC_MARKER = '// @static'
 IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
@@ -341,17 +343,20 @@ def optional_defaults(parameters):
 def library_members(source, native):
     """The members of a type that the functions of a library file make: `xs.map(f)` runs `map(xs, f)`."""
     receiver, found = native.name + (f'<{", ".join(native.binder)}>' if native.binder else ''), []
-    brief, static = None, False
+    brief, named, static = None, None, False
     for row, raw in enumerate(source.splitlines(), 1):
-        mark = BRIEF_MARKER.fullmatch(raw)
-        if mark or not raw.startswith('export '):
-            if (brief or static) and raw[:1] not in ('', '/'):
+        mark, name = BRIEF_MARKER.fullmatch(raw), MEMBER_MARKER.fullmatch(raw)
+        if mark or name or not raw.startswith('export '):
+            if (brief or named or static) and raw[:1] not in ('', '/'):
                 raise ValueError('a marker without a function: ' + raw)
-            brief, static = mark[1] if mark else brief, static or raw == STATIC_MARKER
+            brief, named = mark[1] if mark else brief, name[1] if name else named
+            static = static or raw == STATIC_MARKER
             continue
         match = LIBRARY_FUNCTION.fullmatch(raw)
         if not match:
             raise ValueError('a library file of a type exports one-line functions: ' + raw)
+        if named and (static or brief):
+            raise ValueError('a function has one marker: ' + raw)
         if static:
             if brief or native.binder or match[2]:
                 raise ValueError('a static function of a library is not generic and has no brief form: ' + raw)
@@ -364,7 +369,8 @@ def library_members(source, native):
         if parameters[:len(native.binder)] != list(native.binder) or not re.match(re.escape(receiver) + r'[,)]', rest):
             raise ValueError(f'the first parameter of a library function is the receiver {receiver}: ' + raw)
         rest = optional_defaults(rest[len(receiver):].removeprefix(', '))
-        member = member_of(row, mode + match[1] + '(' + rest)
+        member = member_of(row, mode + (named or match[1]) + '(' + rest)
+        named = None
         member.column, member.function = match.start(1) + 1, match[1]
         if brief:
             whole = next((other for other in found if other.name == brief), None)
@@ -373,7 +379,7 @@ def library_members(source, native):
             whole.brief, brief = match[1], None
             continue
         found.append(member)
-    if brief or static:
+    if brief or named or static:
         raise ValueError('a marker without a function')
     return found
 

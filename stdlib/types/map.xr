@@ -6,8 +6,6 @@ struct Map<K: Hashable, V> {
     ref set(key: K, value: V)
     @native("hash_contains", builtin)
     containsKey(key: K) -> bool
-    @native("map_contains_value", builtin)
-    containsValue(value: V) -> bool
     @native("hash_delete", builtin)
     ref delete(key: K) -> bool
     @native("hash_clear", builtin)
@@ -16,8 +14,6 @@ struct Map<K: Hashable, V> {
     keys() -> Array<K>
     @native("hash_values", builtin)
     values() -> Array<V>
-    @native("map_entries", builtin)
-    entries() -> Array<(K, V)>
     // Iteration protocol — iterator() yields each key K (used by
     // single-variable `for (k in m)`); entriesIterator() yields each
     // (key, value) tuple (used by `for (k, v in m)`).
@@ -25,6 +21,6 @@ struct Map<K: Hashable, V> {
     iterator() -> Iterator<K>
     @native("map_entries_iterator", unimplemented)
     entriesIterator() -> Iterator<(K, V)>
-    @native("map_to_string", unimplemented)
+    @native("hash_to_string", builtin)
     toString() -> string
 }

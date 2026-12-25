@@ -14,7 +14,7 @@
  */
 /* The largest number of parameters, and the rows one Map or Set type can add:
  * each operation once and the second form of NEW. */
-enum { LIR_HASH_PARAMETERS = 3, LIR_HASH_TYPE_ROWS = XR_LIR_MAP_OP_VALUE_AT - XR_LIR_MAP_OP_NEW + 2 };
+enum { LIR_HASH_PARAMETERS = 3, LIR_HASH_TYPE_ROWS = XR_LIR_MAP_OP_VALUE_AT - XR_LIR_MAP_OP_NEW + 1 };
 typedef struct LirMapSignature {
     XrLirMapOperation operation;
     XrLirType result;
@@ -50,7 +50,7 @@ static XrLirType lir_find_nullable(const XrLirModule *m, XrLirType value, XrLirT
 /* The signature of an operation on a Map or Set that has no builtin number.
  * RECEIVER is the value for a read, a reference to it for a change and the
  * result for NEW. PAIR selects the form of NEW that takes Arrays. */
-static bool lir_hash_signature(const XrLirModule *m, XrLirMapOperation operation, XrLirType receiver, bool pair,
+static bool lir_hash_signature(const XrLirModule *m, XrLirMapOperation operation, XrLirType receiver,
     LirMapSignature *output) {
     const bool change = operation >= XR_LIR_MAP_OP_SET && operation <= XR_LIR_MAP_OP_CLEAR;
     const XrLirType table = change ? xr_lir_hash_ref_payload(m, receiver) : receiver;
@@ -58,9 +58,7 @@ static bool lir_hash_signature(const XrLirModule *m, XrLirMapOperation operation
     const XrLirType key = xr_lir_hash_key_type(m, table), value = xr_lir_map_value_type(m, table);
     LirMapSignature shape = {operation, XR_LIR_UNIT, {receiver, key, value}, 2};
     switch (operation) {
-    case XR_LIR_MAP_OP_NEW:
-        shape = (LirMapSignature){operation, table, {XR_LIR_ARRAY, XR_LIR_ARRAY}, !pair ? 0 : value ? 2 : 1};
-        break;
+    case XR_LIR_MAP_OP_NEW: shape.result = table; shape.count = 0; break;
     case XR_LIR_MAP_OP_LEN: shape.result = XR_LIR_I64; shape.count = 1; break;
     case XR_LIR_MAP_OP_GET: shape.result = value ? lir_find_nullable(m, value, xr_lir_map_value_array(m, table)) : 0; break;
     case XR_LIR_MAP_OP_INDEX: shape.result = value; break;
@@ -87,8 +85,8 @@ static bool lir_hash_intrinsic(const XrLirModule *m, const XrLirIntrinsic *entry
     const XrLirMapOperation operation = (XrLirMapOperation)entry->operation;
     if (operation != XR_LIR_MAP_OP_NEW && !entry->parameter_count) return false;
     LirMapSignature shape;
-    return lir_hash_signature(m, operation, operation == XR_LIR_MAP_OP_NEW ? entry->result : entry->parameters[0],
-        operation == XR_LIR_MAP_OP_NEW && entry->parameter_count, &shape) && lir_signature_equal(entry, &shape, shape.result);
+    return lir_hash_signature(m, operation, operation == XR_LIR_MAP_OP_NEW ? entry->result : entry->parameters[0], &shape) &&
+        lir_signature_equal(entry, &shape, shape.result);
 }
 
 /* Lowering also needs this role while the module is still under construction. */
@@ -114,17 +112,15 @@ XR_FUNC bool xr_lir_map_intrinsic_valid(const XrLirModule *m, const XrLirIntrins
     }
     return false;
 }
-/* COUNT operands select between the two forms of NEW. */
 XR_FUNC XrLirStatus xr_lir_map_operation(const XrLirModule *m, XrLirMapOperation operation,
-    XrLirType receiver, uint32_t count, uint32_t *output) {
+    XrLirType receiver, uint32_t *output) {
     if (!m || !output || m->failure != XR_LIR_OK) return XR_LIR_INVALID_ARGUMENT;
     *output = 0;
     if (operation == XR_LIR_MAP_OP_NEW && !receiver) receiver = XR_LIR_MAP_STRING_I64;
     for (uint32_t n = 0; n < m->intrinsic_count; ++n) {
         const XrLirIntrinsic *entry = &m->intrinsics[n];
         if (entry->operation == (uint32_t)operation && xr_lir_map_intrinsic_valid(m, entry) &&
-            (operation == XR_LIR_MAP_OP_NEW ? entry->result == receiver && (receiver == XR_LIR_MAP_STRING_I64 ||
-                entry->parameter_count == count) : entry->parameters[0] == receiver)) {
+            (operation == XR_LIR_MAP_OP_NEW ? entry->result : entry->parameters[0]) == receiver) {
             *output = entry->id; return XR_LIR_OK;
         }
     }

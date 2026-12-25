@@ -1,5 +1,45 @@
-// The members of Set that are written in the language. The first parameter is the receiver.
+// The members of Set that are written in the language. The first parameter is
+// the receiver. A result keeps the order of the receiver, and what only the
+// other set holds comes after it.
 
 export fn forEach<T: Hashable>(xs: Set<T>, callback: fn(value: T)) -> () {
-    for (value in xs.values()) { callback(value) }
+    for (value in xs) { callback(value) }
+}
+
+// @member union
+export fn unite<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
+    var out = xs
+    for (value in other) { out.add(value) }
+    return out
+}
+
+export fn intersection<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
+    var out = Set<T>()
+    for (value in xs) { if (other.contains(value)) { out.add(value) } }
+    return out
+}
+
+export fn difference<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
+    var out = Set<T>()
+    for (value in xs) { if (!other.contains(value)) { out.add(value) } }
+    return out
+}
+
+export fn symmetricDifference<T: Hashable>(xs: Set<T>, other: Set<T>) -> Set<T> {
+    var out = Set<T>()
+    for (value in xs) { if (!other.contains(value)) { out.add(value) } }
+    for (value in other) { if (!xs.contains(value)) { out.add(value) } }
+    return out
+}
+
+export fn isSubset<T: Hashable>(xs: Set<T>, other: Set<T>) -> bool {
+    if (len(xs) > len(other)) { return false }
+    for (value in xs) { if (!other.contains(value)) { return false } }
+    return true
+}
+
+export fn isSuperset<T: Hashable>(xs: Set<T>, other: Set<T>) -> bool {
+    if (len(other) > len(xs)) { return false }
+    for (value in other) { if (!xs.contains(value)) { return false } }
+    return true
 }
