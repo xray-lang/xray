@@ -45,7 +45,7 @@ static bool source_borrowed_settled(SourceContext *ctx, SourceNode *from, Source
 static bool source_borrowed_present(SourceContext *ctx, SourceNode *from, SourceValue place) {
     SourceValue found;
     for (SourceNode *step = from, *base; (base = source_path_base(ctx, step)) != NULL; step = base)
-        if (source_is_index(ctx, step) || source_is(step, XR_HIR_NODE_OPTIONAL_FORCE))
+        if (source_is_index(ctx, step) || source_opens_nullable(step))
             return source_recipe_record(ctx, (XrXirInstruction){.op=XR_XIR_PLACE_READ, .type=place.type, .args={place.id}}, &found);
     return ctx->diagnostic.status == XR_XIR_OK;
 }

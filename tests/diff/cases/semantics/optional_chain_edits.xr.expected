@@ -1,0 +1,32 @@
+[1, 2, 3, 4] [1, 2, 3]
+[4, 3, 2, 1] 1 [4, 3, 2]
+[4, 3, 2, 5, 4] 1
+[4, 3, 2, 5, 4, 8]
+null null 1
+[1, 2]
+["a", "b1"]
+true false {"b": 2} 2
+null null 2
+true Set([2, 3])
+3 3 1
+[1, 2] [1] 2
+null true 2
+5 null 2
+[1, 2] null 5 null 2
+null null {"k": 9} 3
+[[1, 10], null, [3, 12]] 5
+[[1, 5], null] 8
+null 8
+{"a": [1, 2], "b": null} 9
+true null {"a": {"y": 2}, "b": null} 10
+4 null
+4 [1, 8] 11
+15 [1, 2, 7, 9] {"a": 1, "b": 3, "e": 5} [5, 6, 6] 5
+["a"] ["b", "c"]
+true 6
+[1, 5, 9, 1, 1] [2, 6]
+3
+stopped
+[2, 6, 3, 4]
+null
+null true

@@ -1504,12 +1504,16 @@ static bool source_type_arguments(SourceContext *ctx, SourceNode *node, const Xr
     if (count && !source_copy_bytes(ctx, node, (XrXirType *) caller->arguments + caller->argument_count, types, count * sizeof(*types))) return false;
     caller->argument_count = needed; return true;
 }
-/* The place that NODE names a part of, or NULL. `!` names what is inside a
- * nullable place. */
+/* `!` and the receiver of `?.` both name what is inside a nullable place. They
+ * differ in what a null does: it ends the program or only the chain. */
+static bool source_opens_nullable(const SourceNode *node) {
+    return source_is(node, XR_HIR_NODE_OPTIONAL_FORCE) || source_is(node, XR_HIR_NODE_OPTIONAL_BIND);
+}
+/* The place that NODE names a part of, or NULL. */
 static SourceNode *source_path_base(SourceContext *ctx, SourceNode *node) {
     if (source_is_member(ctx, node)) return source_member_access_form(ctx, node).object;
     if (source_is_index(ctx, node)) return source_index_get_form(ctx, node).array;
-    return source_is(node, XR_HIR_NODE_OPTIONAL_FORCE) ? source_only(ctx, node) : NULL;
+    return source_opens_nullable(node) ? source_only(ctx, node) : NULL;
 }
 /* A reference place has one authentic named root. Selectors are evaluated
  * by source_value_place; this finite syntax walk grants no storage authority. */

@@ -1,0 +1,18 @@
+// Two fields are disjoint however the chain reaches them.
+struct Pair {
+    a: Array<i64>
+    ref take(from: ref Array<i64>) { this.a.push(len(from)) }
+}
+struct Sides {
+    left: Pair?
+    right: Pair?
+}
+fn main() {
+    var s: Sides? = Sides{left: Pair{a: [1]}, right: Pair{a: [2, 3]}}
+    s?.left?.take(ref s!.right!.a)
+    print(s!.left!.a, s!.right!.a)
+    s!.left = null
+    s?.left?.take(ref s!.right!.a)
+    print(s?.left == null, s!.right!.a)
+}
+main()

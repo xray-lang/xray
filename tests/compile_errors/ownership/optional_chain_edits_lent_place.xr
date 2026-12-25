@@ -1,0 +1,9 @@
+// What a name refers to stays in use for as long as the name does, also when a
+// chain is the one that changes it.
+fn main() {
+    var list: Array<i64>? = [1, 2]
+    const first = ref list![0]
+    list?.push(3)
+    print(first)
+}
+main()

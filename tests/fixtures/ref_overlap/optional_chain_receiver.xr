@@ -1,0 +1,10 @@
+// The receiver of `?.` is the place inside the nullable binding, as after `!`.
+struct Pair {
+    a: Array<i64>
+    ref take(from: ref Array<i64>) { this.a.push(len(from)) }
+}
+fn main() {
+    var p: Pair? = Pair{a: [1]}
+    p?.take(ref p!.a)
+}
+main()

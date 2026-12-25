@@ -1,0 +1,211 @@
+// A method that changes its receiver changes the place that `?.` names. A null
+// leaves the chain before anything behind it is evaluated, and an index in the
+// receiver is evaluated once.
+import time
+
+enum Stop { Now }
+
+struct Row {
+    n: i64
+    ids: Array<i64>?
+    ref add(by: i64) -> i64 {
+        this.n += by
+        return this.n
+    }
+    ref fill(id: i64, stop: bool) throws(Stop) -> i64 {
+        this.ids?.push(id)
+        if (stop) { throw Stop.Now }
+        return len(this.ids ?? [])
+    }
+}
+
+class Leaf {
+    names: Array<string>
+    tags: Array<string>?
+    init() {
+        this.names = []
+        this.tags = null
+    }
+}
+
+class Tree {
+    ids: Array<i64>?
+    seen: Map<string, i64>?
+    row: Row?
+    leaf: Leaf?
+    init() {
+        this.ids = [1]
+        this.seen = {"a": 1}
+        this.row = Row{n: 10, ids: [5]}
+        this.leaf = null
+    }
+    me() -> Tree { return this }
+    edit() {
+        this.ids?.push(7)
+        this.row?.add(1)
+        this.row?.ids?.push(6)
+        this.seen?.set("e", 5)
+    }
+}
+
+var calls = 0
+fn at(value: i64) -> i64 {
+    calls += 1
+    return value
+}
+
+var list: Array<i64>? = [1]
+var names: Map<string, i64>? = null
+var row: Row? = Row{n: 1, ids: null}
+
+fn locals() {
+    var a: Array<i64>? = [1, 2, 3]
+    const before = a
+    a?.push(4)
+    print(a, before)
+    print(a?.reverse(), a?.pop(), a)
+    a?.push(at(5))
+    a?.push(len(a!))
+    print(a, calls)
+    if (a != null) { a?.push(8) }
+    print(a)
+    a = null
+    a?.push(at(6))
+    print(a?.pop(), a, calls)
+    var plain = [1]
+    plain?.push(2)
+    print(plain)
+    var words: Array<string>? = []
+    words?.push("a")
+    words?.push("b${len(words!)}")
+    print(words)
+    var m: Map<string, i64>? = {"a": 1}
+    m?.set("b", at(2))
+    print(m?.delete("a"), m?.delete("z"), m, calls)
+    m = null
+    m?.set("c", at(3))
+    print(m?.delete("a"), m, calls)
+    var s: Set<i64>? = Set<i64>([1, 2])
+    s?.add(3)
+    print(s?.delete(1), s)
+}
+
+fn records() {
+    calls = 0
+    var r: Row? = Row{n: 1, ids: [1]}
+    const before = r
+    print(r?.add(at(2)), r!.n, before!.n)
+    r?.ids?.push(at(2))
+    print(r!.ids, before!.ids, calls)
+    r!.ids = null
+    r?.ids?.push(at(2))
+    r = null
+    print(r?.add(at(2)), r == null, calls)
+}
+
+fn modules() {
+    calls = 0
+    list?.push(at(2))
+    names?.set("k", at(9))
+    print(row?.add(at(4)), row?.ids?.pop(), calls)
+    row?.ids?.push(at(3))
+    print(list, names, row!.n, row!.ids, calls)
+    list = null
+    names = {}
+    row = null
+    list?.push(at(2))
+    names?.set("k", at(9))
+    print(row?.add(at(4)), list, names, calls)
+}
+
+fn elements() {
+    calls = 0
+    var rows: Array<Array<i64>?> = [[1], null, [3]]
+    rows[at(0)]?.push(at(10))
+    rows[at(1)]?.push(at(11))
+    rows[at(2)]?.push(at(12))
+    print(rows, calls)
+    var some: Array<Array<i64>?>? = [[1], null]
+    some?[at(0)]?.push(at(5))
+    some?[at(1)]?.push(at(5))
+    print(some, calls)
+    some = null
+    some?[at(0)]?.push(at(5))
+    print(some, calls)
+    var values: Map<string, Array<i64>?> = {"a": [1], "b": null}
+    values["a"]?.push(at(2))
+    values["b"]?.push(at(2))
+    print(values, calls)
+    var maps: Map<string, Map<string, i64>?>? = {"a": {"x": 1}, "b": null}
+    maps?["a"]?.set("y", at(2))
+    maps?["b"]?.set("y", at(2))
+    print(maps?["a"]?.delete("x"), maps?["b"]?.delete("x"), maps, calls)
+    var records: Map<string, Row?> = {"a": Row{n: 1, ids: [1]}, "b": null}
+    print(records["a"]?.add(at(3)), records["b"]?.add(at(3)))
+    records["a"]?.ids?.push(8)
+    print(records["a"]!.n, records["a"]!.ids, calls)
+}
+
+fn objects() {
+    calls = 0
+    const tree: Tree? = Tree()
+    tree?.ids?.push(at(2))
+    tree?.seen?.set("b", at(3))
+    tree?.row?.ids?.push(at(6))
+    tree?.leaf?.tags?.push("no")
+    tree?.leaf?.names.push("no")
+    tree?.edit()
+    tree?.me().ids?.push(at(9))
+    print(tree?.row?.add(at(4)), tree!.ids, tree!.seen, tree!.row!.ids, calls)
+    tree!.leaf = Leaf()
+    tree?.leaf?.names.push("a")
+    tree?.leaf?.tags?.push("no")
+    tree!.leaf!.tags = ["b"]
+    tree?.me().leaf?.tags?.push("c")
+    print(tree!.leaf!.names, tree!.leaf!.tags)
+    Tree().ids?.push(at(1))
+    const none: Tree? = null
+    none?.ids?.push(at(1))
+    none?.me().leaf?.names.push("no")
+    print(none == null, calls)
+}
+
+fn lent(ids: ref Array<i64>?, target: ref Row?) {
+    ids?.push(5)
+    target?.ids?.push(6)
+}
+
+fn grow<T>(items: ref Array<T>?, item: T) { items?.push(item) }
+
+fn one() -> i64 {
+    time.sleep(1)
+    return 1
+}
+
+fn calls_and_waits() {
+    var ids: Array<i64>? = [1]
+    var target: Row? = Row{n: 0, ids: [2]}
+    lent(ref ids, ref target)
+    grow(ref ids, 9)
+    const task = go one()
+    ids?.push(await task)
+    ids?.push(one())
+    print(ids, target!.ids)
+    try { print(target?.fill(3, false)) } catch (e) { print("no") }
+    try { print(target?.fill(4, true)) } catch (e) { print("stopped") }
+    print(target!.ids)
+    ids = null
+    target = null
+    lent(ref ids, ref target)
+    grow(ref ids, 9)
+    ids?.push(one())
+    try { print(target?.fill(4, true)) } catch (e) { print("no") }
+    print(ids, target == null)
+}
+
+locals()
+records()
+modules()
+elements()
+objects()
+calls_and_waits()

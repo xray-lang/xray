@@ -23,7 +23,7 @@ static SourceNode *source_path_object(SourceContext *ctx, SourceNode *node) {
 }
 /* The steps from NODE back to its root, or to the OBJECT that they start at,
  * the last one first. A `!` right behind a name whose checks already opened
- * that layer is no step. */
+ * that layer is no step. A `?.` there looks at the next layer, if there is one. */
 static bool source_path_nodes(SourceContext *ctx, SourceNode *node, const SourceNode *object, SourceNode **steps,
     uint32_t *count, SourceName **root) {
     *count = 0; *root = NULL;
@@ -57,7 +57,7 @@ static const XrXirNominalField *source_declared_field(SourceContext *ctx, Source
  * of a struct or class, or what a nullable place holds. An undeclared step
  * leaves the type UNIT. */
 static bool source_path_step_type(SourceContext *ctx, SourceNode *step, XrXirType *type) {
-    if (source_is(step, XR_HIR_NODE_OPTIONAL_FORCE)) {
+    if (source_opens_nullable(step)) {
         if (xr_xir_type_is_nullable(&ctx->types,*type)) *type = xr_xir_nullable_element(&ctx->types,*type);
         return true;
     }
@@ -127,6 +127,7 @@ static bool source_object_place(SourceContext *ctx, SourceNode *node, SourceNode
     place->place = action.place;
     return true;
 }
+static bool source_optional_place(SourceContext *ctx, SourceNode *node, SourceValue *place);
 /* What the place of a path is for: a change, a `ref`, or a view that reads. */
 typedef enum { SOURCE_PLACE_EDIT, SOURCE_PLACE_REFERENCE, SOURCE_PLACE_READ } SourcePlaceUse;
 /* The place of the binding at the root of a path and what its checks opened.
@@ -170,8 +171,9 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
         source_path_start(ctx,node,steps,&count,root,use,place))) return false;
     while (count) {
         SourceNode *step = steps[--count];
-        if (source_is(step, XR_HIR_NODE_OPTIONAL_FORCE)) {
-            if (xr_xir_type_is_nullable(&ctx->types, place->type) && !source_unwrap_place(ctx, step, place)) return false;
+        if (source_opens_nullable(step)) {
+            if (xr_xir_type_is_nullable(&ctx->types, place->type) && !(source_is(step, XR_HIR_NODE_OPTIONAL_BIND) ?
+                source_optional_place(ctx, step, place) : source_unwrap_place(ctx, step, place))) return false;
         } else if (source_is_member(ctx, step)) {
             XrXirTypedPlaceAction receiver_action;
             if(!source_hir_place_check(ctx,step,(XrXirTypedPlaceInput){.kind=XR_XIR_TYPED_PLACE_FIELD_BASE,.parent=place->place},&receiver_action)||
@@ -200,7 +202,8 @@ static bool source_value_place_mode(SourceContext *ctx, SourceNode *node, Source
                 !source_hir_place_emitted(ctx,&action,place,before))return false;
             place->place=action.place;
         }
-        if (!source_query_expression(ctx,step,place->type)) return false;
+        /* The receiver of `?.` shares its text with the link behind it, which says the type. */
+        if (!source_is(step, XR_HIR_NODE_OPTIONAL_BIND) && !source_query_expression(ctx,step,place->type)) return false;
     }
     return true;
 }
