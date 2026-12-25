@@ -89,6 +89,7 @@ static bool source_static_value(SourceContext *ctx, SourceNode *node, SourceStat
     return source_substitute(ctx, &selected->substitution, function->result, 0, &result) &&
         source_substitute(ctx, &selected->substitution, function->error_type, 0, &error_type) &&
         source_signature(ctx, parameters, count, result, error_type, &op.type) &&
+        (!(ctx->identities[selected->method->index].promises & XR_XIR_FUNCTION_REST) || source_signature_rest(ctx, &op.type)) &&
         source_reference_promise(ctx, node, selected->method->index, expected, &op.type) &&
         source_type_arguments(ctx, node, selected->substitution.types, selected->substitution.count, &op) &&
         source_query_target_token_reference(ctx,node,
@@ -135,6 +136,7 @@ static bool source_class_method_reference(SourceContext *ctx,SourceNode *node,So
         xr_xir_function_parameter_escaping(&function,p+1)};
     XrXirType signature;
     if(!source_signature(ctx,parameters,count,function.result,function.error_type,&signature))return false;
+    if ((ctx->identities[method->index].promises & XR_XIR_FUNCTION_REST) && !source_signature_rest(ctx, &signature)) return false;
     if (source_method_promises_no_suspend(ctx, method->index)) {
         XrXirTypeNode declared=*xr_xir_type_node(&ctx->types,signature);declared.flags|=XR_XIR_CALLABLE_NO_SUSPEND;
         if(!source_intern_type(ctx,declared,&signature))return false;
@@ -409,6 +411,7 @@ static bool source_member_value(SourceContext *ctx, SourceNode *node, SourceName
     return source_substitute(ctx, &substitution, function->result, 0, &result) &&
         source_substitute(ctx, &substitution, function->error_type, 0, &error_type) &&
         source_signature(ctx, parameters, count, result, error_type, &op.type) &&
+        (!(ctx->identities[method->index].promises & XR_XIR_FUNCTION_REST) || source_signature_rest(ctx, &op.type)) &&
         source_reference_promise(ctx, node, method->index, expected, &op.type) &&
         source_type_arguments(ctx, node, substitution.types, substitution.count, &op) &&
         source_query_target_token_reference(ctx,node,
@@ -466,7 +469,7 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
             if ((method.is_private && method.is_protected) ||
                 (method.is_override && (source_item(ctx, owner->node) != XR_HIR_DEF_CLASS || method.is_static || method.type_param_count ||
                     !ctx->nominals.declarations[d].parent)) || method.is_getter || method.is_setter || method.is_static_constructor ||
-                method.is_variadic || (method.is_operator && !source_mem_method_contract(ctx,owner,&method)) ||
+                (method.is_operator && !source_mem_method_contract(ctx,owner,&method)) ||
                 (method.receiver_mode != XR_PARAM_READ && !by_reference) || method.attr_count ||
                 ((method.borrow_origin_count || method.borrow_origin_syntax) && !source_mem_method_contract(ctx,owner,&method)) ||
                 !method.body || method.param_count < 0 || method.param_count >= 65536)
@@ -525,12 +528,19 @@ static bool source_nominal_methods(SourceContext *ctx, uint32_t *next) {
                 bool parameter_reference = source_parameter_form(ctx, param).passing_mode == XR_PARAM_REF;
                 if (!source_parameter_form(ctx, param).type || (source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ && source_parameter_form(ctx, param).passing_mode!=XR_PARAM_MOVE && !parameter_reference) ||
                     (parameter_reference && source_parameter_form(ctx, param).default_value) ||
-                    source_parameter_form(ctx, param).pattern || source_parameter_form(ctx, param).is_rest || source_text_same(ctx, NULL, source_parameter_form(ctx, param).name, "this") ||
+                    source_parameter_form(ctx, param).pattern || source_text_same(ctx, NULL, source_parameter_form(ctx, param).name, "this") ||
                     !source_type(ctx, source_parameter_form(ctx, param).type, &body->parameters[i + offset]) ||
                     (body->parameters[i + offset] == XR_XIR_UNIT && !parameter_reference))
                     return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this form of method parameter is not supported");
                 if (parameter_reference && !source_ref_parameter_type(ctx, param, body->parameters[i + offset], &body->parameters[i + offset]))
                     return false;
+                if (source_parameter_form(ctx, param).is_rest) {
+                    if (i + 1 != method.param_count || source_parameter_form(ctx, param).passing_mode != XR_PARAM_READ ||
+                        source_parameter_form(ctx, param).default_value)
+                        return source_fail(ctx, node, XR_XIR_BAD_TYPE, "rest requires one final READ parameter without a default");
+                    if (!source_array_element_type(ctx, body->parameters[i + offset], &body->parameters[i + offset])) return false;
+                    ctx->identities[index].promises |= XR_XIR_FUNCTION_REST;
+                }
             }
             if (!source_move_parameters(ctx,index,method.params,(uint32_t)method.param_count,offset,NULL) ||
                 !source_generator_declaration(ctx,node,index,&ctx->identities[index],0) ||

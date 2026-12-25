@@ -289,7 +289,8 @@ sum(1, 2, 3)        // total = 6
 ```
 <!-- /xr-source -->
 
-- 普通具名函数允许一个末尾 READ rest：`...name: T`；不能带默认值、`ref` 或 `move`，也不扩展匿名函数、方法或构造器。嵌套具名函数沿真实捕获和拥有者规则。
+- 普通具名函数和方法允许一个末尾 READ rest：`...name: T`；不能带默认值、`ref` 或 `move`。class、struct 和 enum 的实例方法与静态方法规则相同；匿名函数、构造器、运算符和接口成员不能有 rest。嵌套具名函数沿真实捕获和拥有者规则。
+- 重写方法与被重写的方法必须同时有或同时没有 rest；带 rest 的方法不满足写作 `Array<T>` 的接口要求。
 - 体内参数是只读绑定的 `Array<T>`；元素须满足既有 Array 保存和复制条件。不附加 Sendable 或 NoSuspend 承诺。普通值复制、COW、身份及失败清理规则保持。
 - 固定前缀沿普通参数和默认值规则；合法默认参数连续位于固定前缀末尾、rest 之前。动态 Array 不能补固定参数。
 - 取值后保留 rest 调用形状：`fn(...T) -> R` 或 `fn(P, ...T) -> R`。它与普通 `fn(Array<T>) -> R`、固定元数函数严格区分，不隐式互转；其它返回、错误与执行承诺的既有匹配规则保持。通过函数值调用不会获得声明的默认表达式。
@@ -1671,7 +1672,8 @@ sum(1, 2, 3)        // total = 6
 ```
 <!-- /xr-source -->
 
-- An ordinary named function may declare one final READ rest parameter, `...name: T`, without a default, `ref` or `move`. This does not extend anonymous functions, methods or constructors. Nested named functions retain authentic capture and owner rules.
+- An ordinary named function or a method may declare one final READ rest parameter, `...name: T`, without a default, `ref` or `move`. Instance and static methods of a class, struct or enum follow the same rules. Anonymous functions, constructors, operators and interface members cannot have one. Nested named functions retain authentic capture and owner rules.
+- An overriding method has a rest parameter exactly when the method it overrides has one. A method with a rest parameter does not satisfy an interface requirement written with `Array<T>`.
 - The body receives a read-only `Array<T>` binding. Elements meet existing Array storage and copying requirements; rest adds no Sendable or NoSuspend promise. Ordinary value copying, COW, identity and failed cleanup apply.
 - Fixed parameters retain ordinary argument and default rules. Legal trailing defaults precede rest; a dynamic Array cannot supply fixed parameters.
 - Function values retain their rest shape, `fn(...T) -> R` or `fn(P, ...T) -> R`. These are distinct from ordinary `fn(Array<T>) -> R` and fixed-arity functions, without implicit adapters. Existing result, error and execution-promise matching still applies. Calling a function value does not acquire declaration defaults.
