@@ -126,6 +126,7 @@ typedef struct Lower {
     XrLirType *constructed_types;
     XrLirType *constructed_cells; /* By the type of the contents. */
     XrLirType plain_cells[XR_XIR_CONSTRUCTED_TYPE_BASE];
+    XrLirType *box_types; /* By what a captured variable holds: its object, then the Cell of that object. */
     uint8_t *error_types; /* LowerErrorKind per constructed type */
     bool *receiving_enums; /* By type: its payloads are being received. */
     LowerRecordFrame *constructed_frames;
@@ -272,6 +273,7 @@ typedef struct LowerFunction {
     XrLirBlock active_entry;
     XrLirValue *values, *states, *current;
     XrLirValue *loans; /* by state: the Cell that lends its owner now */
+    XrLirValue *boxes; /* by binding: its object while a Cell lends what the object holds */
     struct LowerWay *way; /* the binding that the current operation took apart */
     LowerPathRoot *hosts; /* by state: where a call finds the object whose part it borrowed */
     LowerViewLoans view_loans;
@@ -305,6 +307,7 @@ static bool lower_value(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_literal(const LowerFunction *, uint32_t);
 static bool lower_owner_drop(LowerFunction *, uint32_t, XrLirValue *);
 static bool lower_owned_cell(const Lower *, uint32_t function, uint32_t value);
+static bool lower_boxed(const Lower *, const XrXirFunction *, uint32_t value);
 static XrLirType lower_iterator_type(const Lower *, XrXirType);
 static bool lower_generator_body(const Lower *, uint32_t);
 static XrLirType lower_generator_element(const Lower *, uint32_t);
@@ -1424,6 +1427,7 @@ static void lower_modules_free(Lower *c) {
     xr_free(c->class_types);
     xr_free(c->constructed_types);
     xr_free(c->constructed_cells);
+    xr_free(c->box_types);
     xr_free(c->constructed_frames);
     xr_free(c->receiving_enums);
     xr_free(c->constructed_places);
@@ -1694,6 +1698,11 @@ static uint32_t lower_named_binding(const XrXirFunction *f, const XrXirInstructi
     return lower_state_read(f, op) || lower_state_write(f, op) || op->op == XR_XIR_STRING_APPEND ?
         op->args[0] : UINT32_MAX;
 }
+/* Whether OP makes, reads, writes or releases a variable that lives in an object. */
+static bool lower_boxed_operation(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    uint32_t value = op->op == XR_XIR_RELEASE ? op->args[0] : lower_named_binding(f, op);
+    return value != UINT32_MAX && lower_boxed(c, f, value);
+}
 static bool lower_binding_storage(const LowerFunction *function, const XrXirInstruction *op) {
     uint32_t value = function->frame_bindings ? lower_named_binding(function->source, op) : UINT32_MAX;
     return value < function->value_count && function->frame_bindings[value];
@@ -1702,7 +1711,8 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
     if (lower_binding_storage(lower, op)) return false;
     const Lower *c = lower->owner;
     uint32_t id = lower_named_binding(lower->source, op);
-    if (id >= lower->value_count || (lower->promoted_arrays && lower->promoted_arrays[id])) return false;
+    if (id >= lower->value_count || (lower->promoted_arrays && lower->promoted_arrays[id]) ||
+        lower_boxed(c, lower->source, id)) return false;
     XrXirType contents = lower_binding_contents(c, lower->source, id);
     return lower_array_element(c, contents) || lower_map_type(c, contents) || lower_json_map_type(c, contents) ||
         lower_local_map_type(c, contents) || lower_set_type(c, contents) || contents == XR_XIR_STRING;
@@ -1711,6 +1721,7 @@ static bool lower_managed_storage(const LowerFunction *lower, const XrXirInstruc
  * the caller's, so this function has no state of it. */
 static bool lower_lent_reference(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     return (lower_state_read(f, op) || lower_state_write(f, op)) && op->args[0] < f->parameter_count &&
+        !lower_boxed(c, f, op->args[0]) &&
         xr_lir_value_ref_payload(c->module, lower_type(c, f->parameters[op->args[0]]));
 }
 /* A module member, a captured binding and a caller's own binding stay
@@ -2487,6 +2498,7 @@ static bool lower_unit_cell_access(const Lower *c, const XrXirFunction *f, const
 }
 
 #include "xlir_lower_text_call.inc.c"
+#include "xlir_lower_boxes.inc.c"
 /* The runtime keeps these payloads behind the private storage of a standard module. */
 static bool lower_private_payload(Lower *c, XrXirType storage, XrXirType payload) {
     return (payload == XR_XIR_I64 || payload == XR_XIR_STRING || lower_array_element(c, payload) == XR_LIR_I64) &&
@@ -2823,13 +2835,12 @@ static bool lower_admit_instruction(Lower *c, const XrXirFunction *f, const XrXi
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             XrLirType type = lower_type(c, target->parameters[p]);
             if (type == XR_LIR_I64_CELL || type == XR_LIR_MAP_STRING_I64_CELL) c->scalar_bindings = true;
-            const char *reason = "FUNCTION_REF captured physical binding transport";
-            if (type == XR_LIR_STRING_CELL || (type == XR_LIR_STRING && op->args[1] == 1)) {
-                if (op->args[1] == 1 && lower_text_direct_capture(c, f, op, &reason)) return lower_mark(c, callee);
+            if ((type == XR_LIR_STRING_CELL || type == XR_LIR_STRING) && op->args[1] == 1) {
+                if (lower_text_direct_capture(c, f, op)) return lower_mark(c, callee);
                 if (c->status != XR_LIR_OK) return false;
-                /* An environment keeps a String, but not a String binding. */
-                if (type == XR_LIR_STRING_CELL) return lower_unsupported(c, reason);
             }
+            if (xr_xir_type_is_cell(c->source->types, target->parameters[p]) && type != XR_LIR_I64_CELL &&
+                type != XR_LIR_MAP_STRING_I64_CELL && !lower_receive_box(c, target->parameters[p])) return false;
         }
         return lower_closure_type(c, callee, lower_type(c, op->type)) && lower_mark(c, callee);
     }
@@ -2989,6 +3000,7 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
     c->maps |= xr_lir_map_value_type(c->module, lower_type(c, f->result)) != XR_LIR_TYPE_INVALID;
     bool class_ref = false;
     for (uint32_t p = 0; p < f->parameter_count; ++p) {
+        if (lower_boxed_formal(c, f, p)) continue;
         if (lower_record_map_row(c, xr_xir_cell_element(c->source->types, f->parameters[p])) != XR_XIR_UNIT ||
             (lower_record_map_row(c, f->parameters[p]) != XR_XIR_UNIT &&
                 xr_xir_declared_parameter_mode(c->source->types, f->parameters[p], f->consume_parameters,
@@ -3017,10 +3029,9 @@ static bool lower_admit_function(Lower *c, uint32_t function) {
         c->scalar_bindings |= lower_type(c, f->parameters[p]) == XR_LIR_I64_CELL ||
             xr_lir_class_ref_payload(c->module, lower_type(c, f->parameters[p]));
         bool lent = xr_lir_inline_ref_payload(c->module, lower_type(c, f->parameters[p])) != XR_LIR_TYPE_INVALID;
-        const char *refusal = lent && p < c->source->declarations->functions[function].capture_count ?
-            "captured binding without a reference carrier" : lower_type(c, f->parameters[p]) <= XR_LIR_UNIT ||
-            (lent && (!f->block_count || lower_generator_body(c, function))) ? "function parameter type" : NULL;
-        if (refusal) return lower_unsupported(c, refusal);
+        if (lower_type(c, f->parameters[p]) <= XR_LIR_UNIT ||
+            (lent && (!f->block_count || lower_generator_body(c, function))))
+            return lower_unsupported(c, "function parameter type");
     }
     const XrXirSourceDebugView *debug = xr_xir_compile_source_snapshot_debug(c->request->snapshot);
     uint32_t origin = UINT32_MAX;
@@ -3187,7 +3198,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFun
         /* A captured value has no contract of its own: its environment decides. */
         contracts[contract++] = (XrLirFunctionCallableParameter){.parameter=p,
             .contract={.type=parameters[p], .mode=XR_PARAM_READ,
-                .escaping=p < identity->capture_count ? !lower_closure_fact(c, index, p, LOWER_FORMAL_BOUNDED) :
+                .escaping=p < identity->capture_count ? !lower_closure_fact(c, index, p, LOWER_VALUE_BOUNDED) :
                     xr_xir_function_parameter_escaping(f, p)}};
     }
     XrLirFunctionSpec spec = {.name = name,
@@ -3239,6 +3250,7 @@ static bool lower_declare_function(Lower *c, uint32_t index, bool twin, XrLirFun
         good = lower_build(c, xr_lir_set_array_result(c->module, *output, &result_shape));
     for (uint32_t p = 0; p < f->parameter_count && good; ++p) {
         XrXirType type = f->parameters[p];
+        if (lower_boxed_formal(c, f, p)) continue;
         if (xr_xir_type_is_cell(c->source->types, type)) type = xr_xir_cell_element(c->source->types, type);
         if (lower_array_element(c, type)) {
             XrLirValue value = {0};
@@ -3331,6 +3343,7 @@ static void lower_function_free(LowerFunction *f) {
     xr_free(f->states);
     xr_free(f->current);
     xr_free(f->loans);
+    xr_free(f->boxes);
     xr_free(f->hosts);
     lower_way_end(f);
     xr_free(f->view_loans.rows);
@@ -3441,8 +3454,8 @@ static bool lower_frame_bindings(LowerFunction *f) {
     if (f->value_count && !f->frame_bindings) return false;
     const XrXirFunction *source = f->source;
     for (uint32_t p = 0; p < source->parameter_count; ++p)
-        f->frame_bindings[p] = lower_type(c, source->parameters[p]) == XR_LIR_I64_CELL ||
-            lower_owned_cell(c, c->function, p);
+        f->frame_bindings[p] = !lower_boxed(c, source, p) && (lower_type(c, source->parameters[p]) == XR_LIR_I64_CELL ||
+            lower_owned_cell(c, c->function, p));
     for (uint32_t i = 0; i < source->instruction_count; ++i) {
         const XrXirInstruction *op = &source->instructions[i];
         bool call = op->op == XR_XIR_CALL;
@@ -3453,6 +3466,7 @@ static bool lower_frame_bindings(LowerFunction *f) {
         const XrLirFunctionData *callee = call ? &c->module->functions[target - 1] : NULL;
         for (uint32_t p = 0; p < op->args[1]; ++p) {
             uint32_t value = xr_xir_borrowed_binding(source, source->operands[op->args[0] + p]);
+            if (lower_boxed(c, source, value)) continue;
             XrLirType carrier = lower_type(c, xr_xir_operand_type(source, source->operands[op->args[0] + p]));
             bool class_ref = (call && xr_lir_class_ref_payload(c->module, callee->parameter_types[p])) ||
                 (indirect && xr_lir_class_ref_payload(c->module, carrier));
@@ -3550,7 +3564,7 @@ static bool lower_cell_inventory(LowerFunction *f) {
                     return lower_unsupported(c, "move out of a binding with another owner");
                 }
                 if (xr_xir_op_is_binding(op->op) && !lower_binding_storage(f, op) &&
-                    !lower_managed_storage(f, op) &&
+                    !lower_managed_storage(f, op) && !lower_boxed(c, source, id) &&
                     !lower_unit_cell_access(c, source, op)) {
                     XR_DCHECK(f->cell_count < f->value_count,
                               "each state has one defining value");
@@ -3641,7 +3655,7 @@ static bool lower_liveness(LowerFunction *f) {
                         if (f->slot_cells[s] != UINT32_MAX && !f->define[at]) f->use[at] = 1;
                     }
                 if (lower_managed_storage(f, op) || lower_binding_storage(f, op) ||
-                    lower_lent_reference(c, source, op)) continue;
+                    lower_lent_reference(c, source, op) || lower_boxed_operation(c, source, op)) continue;
                 if (!xr_xir_op_is_binding(op->op) && lower_module_slot(c, c->function, op->args[0]) != UINT32_MAX) continue;
                 bool released = op->op == XR_XIR_RELEASE && lower_released_place(f, op->args[0]) &&
                     f->cell_for[op->args[0]] != UINT32_MAX;
@@ -5004,6 +5018,10 @@ static bool lower_module_operation(LowerFunction *f, uint32_t b, uint32_t i, boo
     bool create = op->op == XR_XIR_LOCAL_NEW, read = lower_state_read(f->source, op),
         write = lower_state_write(f->source, op);
     if (!create && !read && !write) return true;
+    if (lower_boxed_operation(c, f->source, op)) {
+        *handled = create;
+        return !create || lower_storage_make(f, b, op, lower_owned_cell_type(c, op->type));
+    }
     if (lower_lent_reference(c, f->source, op)) {
         *handled = true;
         XrLirValue arguments[2] = {{0}};

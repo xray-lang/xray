@@ -1,0 +1,71 @@
+// A variable that a closure captured can still be lent by ref, by the function
+// that declares it and by the closure. Generic functions share theirs too.
+
+class Q {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+class Hold<T> {
+    v: T
+    init(v: T) { this.v = v }
+}
+
+fn run(f: fn()) { f() }
+fn grow(xs: ref Array<string>) { xs.push("r") }
+fn swap(f: ref fn(i64) -> i64) { f = fn(n: i64) -> i64 { return n * 100 } }
+fn both(xs: ref Array<string>, s: ref string) {
+    xs.push(s)
+    s = "done"
+}
+
+fn lent() {
+    var xs: Array<string> = ["a"]
+    var s = "s"
+    run(fn() {
+        xs.push("b")
+        s += "t"
+    })
+    grow(ref xs)
+    both(ref xs, ref s)
+    print(len(xs), xs[2], xs[3], s)
+    var f = fn(n: i64) -> i64 { return n + 1 }
+    run(fn() { f = fn(n: i64) -> i64 { return n + 2 } })
+    print(f(1))
+    swap(ref f)
+    print(f(1))
+    f = fn(n: i64) -> i64 { return n }
+    run(fn() {
+        swap(ref f)
+        grow(ref xs)
+    })
+    print(f(2), len(xs))
+}
+
+fn each<T>(xs: Array<T>, f: fn(T)) {
+    for (x in xs) { f(x) }
+}
+
+fn last<T>(xs: Array<T>, first: T) -> T {
+    var kept = first
+    each<T>(xs, fn(x: T) { kept = x })
+    return kept
+}
+
+fn copied<T>(xs: Array<T>) -> Array<T> {
+    var out: Array<T> = []
+    each<T>(xs, fn(x: T) { out.push(x) })
+    return out
+}
+
+fn generic() {
+    print(last<i64>([1, 2, 3], 0), last<string>([], "none"), last<Q>([Q(4)], Q(0)).n)
+    print(len(copied<Q>([Q(1), Q(2)])), copied<string>(["a", "b"])[1], copied<f64>([1.5])[0])
+    const held = Hold<Array<Q>>([Q(1), Q(6)])
+    print(len(held.v), held.v[1].n)
+    const functions = Hold<Array<fn() -> i64>>([fn() -> i64 { return 4 }])
+    print(functions.v[0]())
+}
+
+lent()
+generic()

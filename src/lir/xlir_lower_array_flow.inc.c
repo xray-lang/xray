@@ -95,7 +95,7 @@ static bool lower_array_flow_inventory(LowerFunction *f) {
             bool promotable = cell == XR_LIR_ARRAY_CELL || cell == XR_LIR_MAP_STRING_I64_CELL ||
                 lower_string_map_type(c, payload) ||
                 xr_xir_type_is_callable(c->source->types, payload) || payload == XR_XIR_STRING;
-            f->promoted_arrays[value] = promotable;
+            f->promoted_arrays[value] = promotable && !lower_boxed(c, source, value);
         }
     }
     if (!lower_view_loan_inventory(f)) return false;
@@ -135,13 +135,15 @@ static bool lower_names_part(XrXirOp op) {
     return op == XR_XIR_OBJECT_PLACE || xr_xir_op_is_projection(op) || op == XR_XIR_PLACE_BORROW;
 }
 /* An operation on a part of an object reads that object, not the place. */
-static uint32_t lower_object_use(const XrXirFunction *source, const XrXirInstruction *op, uint32_t value) {
+static uint32_t lower_object_use(const Lower *c, const XrXirFunction *source, const XrXirInstruction *op, uint32_t value) {
     if (lower_names_part(op->op)) return value;
-    const XrXirInstruction *step = lower_place_definition(source, value);
-    if (!step || !lower_names_part(step->op)) return value;
-    while (step && step->op != XR_XIR_OBJECT_PLACE && lower_names_part(step->op))
-        step = lower_place_definition(source, step->args[0]);
-    return step && step->op == XR_XIR_OBJECT_PLACE ? step->args[0] : value;
+    uint32_t place = value;
+    const XrXirInstruction *step;
+    while ((step = lower_place_definition(source, place)) && lower_names_part(step->op)) {
+        place = step->args[0];
+        if (step->op == XR_XIR_OBJECT_PLACE) return place;
+    }
+    return lower_boxed(c, source, place) ? place : value;
 }
 
 /* A borrow does not own bytes. The source's actual Buffer Cell or SSA owner
@@ -249,7 +251,7 @@ static bool lower_array_flow_values(LowerFunction *f) {
             uint32_t count = lower_read_count(f->owner, source, op);
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
                  a += op->op == XR_XIR_PHI ? 2u : 1u) {
-                uint32_t value = lower_object_use(source, op, lower_read_at(f->owner, source, op, a));
+                uint32_t value = lower_object_use(c, source, op, lower_read_at(c, source, op, a));
                 uint32_t use_block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
                 bool parameter = value < source->parameter_count;
                 if (f->value_blocks[value] == use_block || (parameter && !use_block)) continue;
@@ -297,15 +299,16 @@ static void lower_array_flow_liveness(LowerFunction *f, uint32_t b, uint32_t i) 
     uint32_t count = lower_read_count(f->owner, source, op);
     for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < count;
          a += op->op == XR_XIR_PHI ? 2u : 1u) {
-        uint32_t value = lower_object_use(source, op, lower_read_at(f->owner, source, op, a));
+        uint32_t value = lower_object_use(f->owner, source, op, lower_read_at(f->owner, source, op, a));
         uint32_t block = op->op == XR_XIR_PHI ? source->operands[op->args[0] + a - 1] : b;
         uint32_t cell = f->array_values[value];
         if (cell != UINT32_MAX && f->value_blocks[value] != block)
             f->use[(size_t)block * f->cell_count + cell] = 1;
     }
-    /* A read or write of a whole binding follows its state directly. */
+    /* A read or write of a whole binding follows its state directly. What an
+     * object holds has a state within one operation only. */
     if (lower_array_place_consumer(f->owner, source, op, 0) && !xr_xir_op_reads_binding(source, op) &&
-        !xr_xir_op_writes_binding(source, op)) {
+        !xr_xir_op_writes_binding(source, op) && !lower_boxed(f->owner, source, lower_operand_at(source, op, 0))) {
         uint32_t cell = lower_receiver_state(f, lower_operand_at(source, op, 0));
         if (cell == UINT32_MAX) return;
         size_t at = (size_t)b * f->cell_count + cell;

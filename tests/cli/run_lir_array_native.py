@@ -28,6 +28,9 @@ def main() -> None:
     args = parser.parse_args()
     cases = ("callable_values", "callable_contracts", "callable_frames", "callable_owned", "callable_compose", "callable_compose_weaken",
              "capture_forms", "callable_string_binding", "callable_string_pass", "callable_string_rebind", "callable_owner_rebind",
+             "callable_tuple_before_array_transport", "callable_local_array_transport", "callable_local_byte_transport", "lent_captured_function",
+             "function_written_by_forwarded_closure", "nosuspend_function_written_by_forwarded_closure",
+             "merged_function_captured", "string_capture_write", "string_capture_forward",
              "callable_inline_array_parameter", "callable_inline_array_result", "inline_tuple_callable_roundtrip",
              "inline_aggregate_callable_roundtrip",
              "factory_bindings", "factory_loop", "factory_transfer_temporaries",
@@ -180,7 +183,6 @@ def main() -> None:
         # write conflict checking. Their original inputs remain unchanged.
         "reject_view_indirect_callback_write": b"borrowing the elements of a captured array is not supported yet",
         "reject_view_local_byte_capture": b"borrowing the elements of a captured array is not supported yet",
-        "reject_callable_unknown_before_array_transport": b":16:11: error: what this runs is not known well enough to check the borrows around it",
         "reject_view_state_indirect_callback_write": b"E0382: the Slice of the module variable `values` conflicts with",
         "reject_view_callback_relay_write": b"E0382: the Slice of the module variable `values` conflicts with",
         "reject_view_callback_opaque": b"a callback that takes a Slice must be known to only read it",
@@ -188,17 +190,11 @@ def main() -> None:
     }
 
     lower_refusals = {
-        "reject_string_capture_write": b"String closure capture requires read-only access",
-        "reject_string_capture_forward": b"String closure capture requires read-only access",
         "reject_scalar_ref_indirect_suspend": b"scalar reference callback requires a synchronous integer leaf",
         "reject_scalar_ref_indirect_capture": b"function reference with a scalar ref parameter",
         "reject_mutual_array_sum": b"recursive enum payload requires an indirect value plan",
-        "reject_function_alias": b"captured binding without a reference carrier",
-        "reject_callable_local_array_transport": b"FUNCTION_REF captured physical binding transport",
-        "reject_callable_local_byte_transport": b"FUNCTION_REF captured physical binding transport",
-        "reject_lent_captured_function": b"captured binding without a reference carrier",
-        "reject_function_written_by_forwarded_closure": b"captured binding without a reference carrier",
-        "reject_nosuspend_function_written_by_forwarded_closure": b"captured binding without a reference carrier",
+        "reject_function_alias": b"captured variable that a function value in it could keep alive",
+        "reject_function_written_by_forwarded_closure": b"captured variable that holds a function of a caller",
         "reject_function_names_holder": b"function signature with the type that holds it, other than a plain class,",
         "reject_function_names_struct": b"function signature with the type that holds it, other than a plain class,",
         "reject_function_owns_its_class": b"class without a proven acyclic allocation layout",

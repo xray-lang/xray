@@ -1,0 +1,104 @@
+// A captured variable lives as long as the last closure or function that uses
+// it: after a return, an error, or a wait.
+
+enum Fault { Bad }
+
+class Q {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn run(f: fn()) { f() }
+
+fn history(prefix: string) -> fn() -> string {
+    var log: Array<string> = []
+    return fn() -> string {
+        log.push(prefix)
+        var out = ""
+        for (l in log) { out += l }
+        return out
+    }
+}
+
+fn counts() -> fn(string) -> i64 {
+    var seen: Map<string, i64> = {"x": 0, "y": 0}
+    return fn(k: string) -> i64 {
+        seen[k] = seen[k] + 1
+        return seen[k]
+    }
+}
+
+// One closure adds, the other one reads.
+fn pair() -> (fn(i64), fn() -> i64) {
+    var items: Array<Q> = []
+    const add = fn(n: i64) { items.push(Q(n)) }
+    const sum = fn() -> i64 {
+        var out = 0
+        for (q in items) { out += q.n }
+        return out
+    }
+    return (add, sum)
+}
+
+fn risky(n: i64) throws(Fault) -> i64 {
+    if (n == 2) { throw Fault.Bad }
+    return n
+}
+
+fn work(n: i64) throws(Fault) -> i64 {
+    var seen: Array<Q> = []
+    var last = "start"
+    run(fn() {
+        seen.push(Q(n))
+        last += "+"
+    })
+    try { seen.push(Q(risky(n))) } catch (e) { last += "!" }
+    run(fn() {
+        seen.push(Q(9))
+        last += "-"
+    })
+    const sum = seen[0].n + risky(n)
+    return sum + len(seen) * 100 + len(last) * 1000
+}
+
+fn twice(f: fn()) {
+    f()
+    Coro.yield()
+    f()
+}
+
+fn waits(n: i64) -> i64 {
+    var list: Array<Q> = []
+    var name = "w"
+    twice(fn() {
+        list.push(Q(n))
+        name += "x"
+    })
+    Coro.yield()
+    list.push(Q(len(name)))
+    var sum = 0
+    for (q in list) { sum += q.n }
+    return sum
+}
+
+fn closures() {
+    const a = history("a")
+    const b = history("b")
+    print(a(), a(), b(), a())
+    const c = counts()
+    print(c("x"), c("x"), c("y"))
+    const p = pair()
+    const add = p[0]
+    const sum = p[1]
+    add(4)
+    add(5)
+    print(sum())
+}
+
+closures()
+for (i in 0..4) {
+    try { print(work(i)) } catch (e) { print("caught") }
+}
+const first = go waits(5)
+const second = go waits(7)
+print(await first, await second)

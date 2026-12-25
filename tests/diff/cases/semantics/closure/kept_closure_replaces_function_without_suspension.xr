@@ -1,0 +1,40 @@
+// A stored closure replaces the function in a local variable. The function is
+// then called and passed on by functions that must not suspend.
+fn one() -> i64 { return 1 }
+fn two() -> i64 { return 2 }
+fn run(f: fn() -> i64) -> i64 { return f() }
+class Slot {
+    f: (nosuspend fn())?
+    init() { this.f = null }
+}
+nosuspend fn poke(slot: Slot) { slot.f!() }
+nosuspend fn called() -> i64 {
+    var last = one
+    const slot = Slot()
+    slot.f = fn() { last = two }
+    const before = last()
+    slot.f!()
+    return before * 10 + last()
+}
+nosuspend fn passed() -> i64 {
+    var last = one
+    const slot = Slot()
+    slot.f = fn() { last = two }
+    const before = run(last)
+    poke(slot)
+    return before * 10 + run(last)
+}
+nosuspend fn renamed(first: bool) -> i64 {
+    var last = one
+    const slot = Slot()
+    slot.f = fn() {
+        const put = fn() { last = two }
+        put()
+    }
+    const kept = last
+    slot.f!()
+    const picked = first ? kept : last
+    return picked()
+}
+print(called(), passed())
+print(renamed(true), renamed(false))

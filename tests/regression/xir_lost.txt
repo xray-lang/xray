@@ -3,40 +3,6 @@
 # Every line is `<corpus-relative path>::<test name> | <first diagnostic>`. The
 # list may only shrink. scripts/check_regression_corpus.py fails when a listed
 # test disappears or passes; `--update` then moves it back to xir_passing.txt.
-03_operators/0320_logical.xr::test_and_chain | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_and_or_combined | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_and_short_circuit | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_and_truth_table | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_and_with_expressions | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_complex_condition | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_not_and | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_not_basic | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_not_double | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_not_explicit | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_not_expression | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_not_or | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_or_chain | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_or_short_circuit | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_or_truth_table | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_or_with_expressions | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_precedence_and_before_or | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_precedence_not_highest | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-03_operators/0320_logical.xr::test_with_nullable_presence | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-04_control_flow/0460_early_return.xr::test_early_return | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-04_control_flow/0460_early_return.xr::test_guard_clause | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-04_control_flow/0460_early_return.xr::test_multiple_guards | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-04_control_flow/0460_early_return.xr::test_nested_return | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-04_control_flow/0460_early_return.xr::test_recursive_return | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-04_control_flow/0460_early_return.xr::test_void_return | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_cell_counter_basic | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_cell_float_value | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_cell_hot_loop | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_cell_shared_by_closures | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_cell_string_value | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_const_capture | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_many_instances | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_transitive_capture | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-05_functions/0521_cell_upval.xr::test_two_cells | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 08_error_handling/0830_throw_catch_value_return.xr::auto_propagation | throwing callable parameter or success carrier is not supported by LIR lowering yet
 08_error_handling/0830_throw_catch_value_return.xr::basic_throw_catch | throwing callable parameter or success carrier is not supported by LIR lowering yet
 08_error_handling/0830_throw_catch_value_return.xr::catch_on_error | throwing callable parameter or success carrier is not supported by LIR lowering yet
@@ -54,13 +20,4 @@
 08_error_handling/0840_enum_throw.xr::enum_throw_happy_path | throwing callable requires a fieldless nominal error is not supported by LIR lowering yet
 08_error_handling/0840_enum_throw.xr::enum_throw_multiple_types | throwing callable requires a fieldless nominal error is not supported by LIR lowering yet
 08_error_handling/0840_enum_throw.xr::enum_throw_propagation | throwing callable requires a fieldless nominal error is not supported by LIR lowering yet
-08_mem/0805_closure_capture_cell_reassign.xr::test_captured_instance_retained_by_container | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-08_mem/0805_closure_capture_cell_reassign.xr::test_cell_created_at_capture_register | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-08_mem/0805_closure_capture_cell_reassign.xr::test_closure_write_visible_to_enclosing_frame | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-08_mem/0805_closure_capture_cell_reassign.xr::test_hoisted_closure_capture_survives_instance_def | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-08_mem/0805_closure_capture_cell_reassign.xr::test_int_capture_roundtrip | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-08_mem/0805_closure_capture_cell_reassign.xr::test_multiple_instance_captures_stay_distinct | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-08_mem/0805_closure_capture_cell_reassign.xr::test_reassign_after_capture_visible_in_closure | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
-08_mem/0805_closure_capture_cell_reassign.xr::test_repeated_closure_writes_through_cell | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 09_advanced/0960_error_set_not_in_type.xr::test_error_set_not_in_function_type | throwing callable parameter or success carrier is not supported by LIR lowering yet
-14_typed_array/1418_shared_provenance_readonly_closure_capture.xr::test_shared_provenance_readonly_closure_capture | FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet

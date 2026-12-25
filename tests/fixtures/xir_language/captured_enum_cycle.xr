@@ -1,0 +1,13 @@
+// The closure in the payload would own the variable that holds the payload.
+enum Step { Call { f: fn() -> i64 }, Stop }
+fn run() {
+    var step = Step.Stop
+    var n = 0
+    const again = fn() -> i64 {
+        n += 1
+        return match (step) { Step.Call { f } => n > 3 ? n : f(), Step.Stop => -1 }
+    }
+    step = Step.Call { f: again }
+    print(again())
+}
+run()

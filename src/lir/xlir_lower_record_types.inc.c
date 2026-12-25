@@ -100,7 +100,9 @@ static bool lower_class_parent_type(Lower *c, uint32_t declaration, XrXirType *p
     if (!*parent) return lower_unsupported(c, "class ancestry has no exact non-generic Checked instance");
     return true;
 }
-static bool lower_class_description(Lower *c, XrXirType type, XrXirTypeDescription *description, XrXirType *base) {
+/* Whether nothing that OWNER holds can lead back to it. OWNER is a class or the
+ * Cell of a captured variable. */
+static bool lower_acyclic(Lower *c, XrXirType owner, const char *refusal) {
     const XrXirArtifact *artifact = c->request->closed;
     if (!c->class_cycles) {
         XrXirStatus status = xr_xir_class_cycles_build(artifact, &c->class_cycles, NULL);
@@ -111,9 +113,12 @@ static bool lower_class_description(Lower *c, XrXirType type, XrXirTypeDescripti
         }
     }
     XrXirClassCycleKind cycle;
-    if (xr_xir_class_cycles_query(c->class_cycles, artifact, type, &cycle) != XR_XIR_OK ||
-        cycle != XR_XIR_CLASS_CYCLE_ACYCLIC)
-        return lower_unsupported(c, "class without a proven acyclic allocation layout");
+    return (xr_xir_class_cycles_query(c->class_cycles, artifact, owner, &cycle) == XR_XIR_OK &&
+        cycle == XR_XIR_CLASS_CYCLE_ACYCLIC) || lower_unsupported(c, refusal);
+}
+static bool lower_class_description(Lower *c, XrXirType type, XrXirTypeDescription *description, XrXirType *base) {
+    const XrXirArtifact *artifact = c->request->closed;
+    if (!lower_acyclic(c, type, "class without a proven acyclic allocation layout")) return false;
     if (xr_xir_compile_type_description(xr_xir_compile_artifact_context(artifact), c->source->types,
         type, description) != XR_XIR_OK || description->nominal_kind != XR_XIR_NOMINAL_CLASS)
         return lower_unsupported(c, "class with unresolved Checked field types");

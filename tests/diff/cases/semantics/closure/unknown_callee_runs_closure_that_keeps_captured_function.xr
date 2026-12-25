@@ -1,0 +1,30 @@
+// What a captured variable holds is given to a function that keeps it, in a
+// closure that a callee without a known body runs.
+class Shelf { all: Array<fn()>
+    init() { this.all = [] } }
+fn put(shelf: Shelf, f: escaping fn()) { shelf.all.push(f) }
+fn give(f: escaping fn()) -> fn() { return f }
+fn quiet() { print("quiet") }
+fn loud() { print("loud") }
+fn twice(f: fn()) {
+    f()
+    f()
+}
+fn collect(exec: fn(fn()), shelf: Shelf) {
+    var last = quiet
+    exec(fn() {
+        put(shelf, last)
+        last = loud
+    })
+    print(len(shelf.all))
+    for (f in shelf.all) { f() }
+}
+fn again(exec: fn(fn())) {
+    var last = quiet
+    exec(fn() {
+        const held = give(last)
+        held()
+    })
+}
+collect(twice, Shelf())
+again(twice)

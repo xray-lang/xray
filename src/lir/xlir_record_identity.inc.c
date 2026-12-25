@@ -22,10 +22,12 @@ static bool lir_record_argument_valid(const XrLirModule *m, XrLirRecordArgument 
     XrLirType type = argument.type;
     if (!xr_lir_internal_type_valid(m, type, true) || type >= XR_LIR_TYPE_COUNT + earlier) return false;
     if (type == XR_LIR_ARRAY)
-        return xr_lir_internal_array_family(argument.array_element) < XR_LIR_ARRAY_FAMILY_COUNT;
+        return argument.array_element < XR_LIR_TYPE_COUNT + earlier &&
+            xr_lir_internal_array_element(m, argument.array_element);
     if (argument.array_element) return false;
     if (type < XR_LIR_TYPE_COUNT)
-        return lir_pod_scalar(type) < XR_POD_SCALAR_COUNT || type == XR_LIR_STRING || type == XR_LIR_MAP_STRING_I64;
+        return lir_pod_scalar(type) < XR_POD_SCALAR_COUNT || type == XR_LIR_STRING ||
+            xr_lir_map_element(type) || xr_lir_atomic_handle(type) || xr_lir_channel_endpoint(m, type);
     return m->types[type - XR_LIR_TYPE_COUNT].shape.kind != XR_LIR_TYPE_CELL;
 }
 

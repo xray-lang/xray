@@ -13,6 +13,7 @@
  *   one else keeps it and all that it captures belongs to a caller or is plain
  *   bytes. A variable that a heap environment captures moves to a Cell with an
  *   owner count of its own, in every function that names it.
+ *   A variable without a reference of its own in the frame starts there.
  *   A variable that is in use while its function waits moves there as well,
  *   unless one of its closures has no heap form: the C stack that a frame
  *   environment names does not outlast a wait.
@@ -20,7 +21,7 @@
 enum {
     LOWER_CLOSURE_HEAP = 1,  /* FUNCTION_REF: its environment is on the heap. */
     LOWER_CELL_OWNED = 2,    /* Cell: heap environments share it. */
-    LOWER_FORMAL_BOUNDED = 4 /* Captured function value: a caller may end it with the call. */
+    LOWER_VALUE_BOUNDED = 4  /* Captured or merged function, or a binding of one: a caller may end it with the call. */
 };
 
 /* A constructor with captures that the lowering has to place. */
@@ -42,7 +43,8 @@ static bool lower_heap_closure(const Lower *c, uint32_t function, uint32_t instr
 }
 static XrLirType lower_owned_cell_type(const Lower *c, XrXirType type) {
     XrXirType payload = xr_xir_contents(c->source->types, type);
-    return lower_map_type(c, payload) ? c->owned_map_cell : c->owned_i64_cell;
+    XrLirType box = lower_box_type(c, payload);
+    return box ? box : lower_map_type(c, payload) ? c->owned_map_cell : c->owned_i64_cell;
 }
 /* The physical type of a value. That of a binding depends on who captures it. */
 static XrLirType lower_stored_type(const LowerFunction *f, uint32_t value, XrXirType type) {
@@ -237,10 +239,9 @@ static bool lower_closure_captures(Lower *c, const LowerClosure *row, bool *chan
         uint32_t capture = body->operands[reference->args[0] + p];
         XrXirType type = xr_xir_operand_type(body, capture);
         if (xr_xir_type_is_cell(c->source->types, type)) {
-            if (!heap && !lower_owned_cell(c, row->function, capture) && !lower_owned_cell(c, target, p)) continue;
-            XrLirType cell = lower_type(c, type);
-            if (cell != XR_LIR_I64_CELL && cell != XR_LIR_MAP_STRING_I64_CELL)
-                return lower_unsupported(c, "FUNCTION_REF captured physical binding transport");
+            /* The frame lends its closures only the Cell of a number. */
+            if (lower_type(c, type) == XR_LIR_I64_CELL && !heap && !lower_owned_cell(c, row->function, capture) &&
+                !lower_owned_cell(c, target, p)) continue;
             if (!lower_owned_cell_mark(c, row->function, capture, changed) ||
                 !lower_closure_mark(c, target, p, LOWER_CELL_OWNED, changed)) return false;
         }
@@ -258,22 +259,62 @@ static bool lower_closure_captures(Lower *c, const LowerClosure *row, bool *chan
     return true;
 }
 
-/* Whether the captured function value can name an environment that ends with a
- * call: that of a caller, or one in this frame. */
-static bool lower_capture_bounded(const Lower *c, uint32_t function, uint32_t value) {
+/* Whether the function value can name an environment that ends with a call:
+ * that of a caller, or one in this frame. */
+static bool lower_value_bounded(const Lower *c, uint32_t function, uint32_t value) {
     const XrXirFunction *f = &c->source->functions[function];
     const XrXirInstruction *op;
     while ((op = lower_place_definition(f, value)) && lower_closure_alias(op->op)) value = op->args[0];
     if (!op) return value < c->source->declarations->functions[function].capture_count ?
-        lower_closure_fact(c, function, value, LOWER_FORMAL_BOUNDED) : !xr_xir_function_parameter_escaping(f, value);
+        lower_closure_fact(c, function, value, LOWER_VALUE_BOUNDED) : !xr_xir_function_parameter_escaping(f, value);
+    if (op->op == XR_XIR_PHI) return lower_closure_fact(c, function, value, LOWER_VALUE_BOUNDED);
+    if (xr_xir_op_reads_binding(f, op))
+        return lower_closure_fact(c, function, lower_captured_cell(f, op->args[0]), LOWER_VALUE_BOUNDED);
     if (op->op != XR_XIR_FUNCTION_REF || !op->args[1]) return false;
     if (!lower_heap_closure(c, function, value - f->parameter_count)) return true;
     for (uint32_t p = 0; p < op->args[1]; ++p) {
         uint32_t capture = f->operands[op->args[0] + p];
         if (xr_xir_type_is_callable(c->source->types, xr_xir_operand_type(f, capture)) &&
-            lower_capture_bounded(c, function, capture)) return true;
+            lower_value_bounded(c, function, capture)) return true;
     }
     return false;
+}
+
+/* Marks what INSTRUCTION hands a function on to: the formals of a closure, a
+ * merged value or a binding. The object of a captured variable does not say
+ * how long a function in it lives, so it takes none that ends with a call. */
+static bool lower_bounded_transfer(Lower *c, uint32_t function, uint32_t instruction, bool *changed) {
+    const XrXirFunction *f = &c->source->functions[function];
+    const XrXirInstruction *op = &f->instructions[instruction];
+    const XrXirTypes *types = c->source->types;
+    uint32_t value = f->parameter_count + instruction;
+    if (op->op == XR_XIR_FUNCTION_REF) {
+        for (uint32_t p = 0; p < op->args[1] && !lower_text_reference(c, function, instruction); ++p) {
+            uint32_t capture = f->operands[op->args[0] + p];
+            if (xr_xir_type_is_callable(types, xr_xir_operand_type(f, capture)) &&
+                lower_value_bounded(c, function, capture) &&
+                !lower_closure_mark(c, (uint32_t)op->immediate, p, LOWER_VALUE_BOUNDED, changed)) return false;
+        }
+        return true;
+    }
+    if (op->op == XR_XIR_PHI) {
+        if (!xr_xir_type_is_callable(types, op->type)) return true;
+        uint32_t operands = xir_instruction_operand_count(f, op, c->source);
+        for (uint32_t a = 1; a < operands; a += 2)
+            if (lower_value_bounded(c, function, f->operands[op->args[0] + a]))
+                return lower_closure_mark(c, function, value, LOWER_VALUE_BOUNDED, changed);
+        return true;
+    }
+    bool create = op->op == XR_XIR_LOCAL_NEW;
+    if (!create && !xr_xir_op_writes_binding(f, op)) return true;
+    uint32_t binding = create ? value : op->args[0], stored = op->args[create ? 0 : 1];
+    if (!xr_xir_type_is_callable(types, xr_xir_contents(types, xr_xir_operand_type(f, binding))) ||
+        !lower_value_bounded(c, function, stored)) return true;
+    c->function = function;
+    c->instruction = instruction;
+    if (lower_boxed(c, f, binding))
+        return lower_unsupported(c, "captured variable that holds a function of a caller");
+    return lower_closure_mark(c, function, lower_captured_cell(f, binding), LOWER_VALUE_BOUNDED, changed);
 }
 
 /* A frame environment holds bytes and what a caller keeps. A heap one owns
@@ -290,7 +331,8 @@ static bool lower_closure_admit(Lower *c, const LowerClosure *row) {
         uint32_t capture = body->operands[reference->args[0] + p];
         XrXirType type = xr_xir_operand_type(body, capture);
         XrLirType physical = lower_type(c, type);
-        bool cell = physical == XR_LIR_I64_CELL || physical == XR_LIR_MAP_STRING_I64_CELL;
+        bool cell = physical == XR_LIR_I64_CELL || physical == XR_LIR_MAP_STRING_I64_CELL ||
+            lower_box_type(c, xr_xir_cell_element(c->source->types, type)) != XR_LIR_TYPE_INVALID;
         if (cell || (!xr_xir_type_is_cell(c->source->types, type) && !xr_lir_task_handle(physical) &&
                 !xr_lir_iterator_handle(physical) && (xr_lir_environment_type(c->module, physical) ||
                     (!heap && (lir_pod_scalar(physical) < XR_POD_SCALAR_COUNT || lower_managed_type(c, physical)))))) continue;
@@ -412,16 +454,9 @@ static bool lower_closures(Lower *c) {
             good = lower_waiting_cells(c, closures, count, n);
     for (changed = good && count; good && changed;) {
         changed = false;
-        for (uint32_t n = 0; good && n < count; ++n) {
-            const XrXirFunction *body = &c->source->functions[closures[n].function];
-            const XrXirInstruction *reference = &body->instructions[closures[n].instruction];
-            for (uint32_t p = 0; good && p < reference->args[1]; ++p) {
-                uint32_t capture = body->operands[reference->args[0] + p];
-                if (xr_xir_type_is_callable(c->source->types, xr_xir_operand_type(body, capture)) &&
-                    lower_capture_bounded(c, closures[n].function, capture))
-                    good = lower_closure_mark(c, (uint32_t)reference->immediate, p, LOWER_FORMAL_BOUNDED, &changed);
-            }
-        }
+        for (uint32_t f = 0; good && f < c->source->function_count; ++f)
+            for (uint32_t i = 0; good && c->active[f] && i < c->source->functions[f].instruction_count; ++i)
+                good = lower_bounded_transfer(c, f, i, &changed);
     }
     xr_free(closures);
     xr_free(c->closure_marks);

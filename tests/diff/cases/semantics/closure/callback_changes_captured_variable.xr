@@ -1,0 +1,108 @@
+// A closure that a call receives may change every variable that it captured,
+// whatever the variable holds: objects, functions, or collections of them.
+
+class Q {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+struct P {
+    name: string
+    n: i64
+}
+
+fn run(f: fn(string) -> i64) -> i64 { return f("z") }
+fn call(f: fn()) { f() }
+fn pass(f: fn(i64)) { f(3) }
+
+fn objects() {
+    var list: Array<Q> = []
+    const put = fn(s: string) -> i64 {
+        list.push(Q(1))
+        return len(list)
+    }
+    print(run(put))
+    print(run(put), list[1].n)
+}
+
+fn functions() {
+    var list: Array<fn() -> string> = []
+    const put = fn(s: string) -> i64 {
+        list.push(fn() -> string { return s })
+        return len(list)
+    }
+    print(run(put), list[0]())
+    var last = fn() -> string { return "a" }
+    const swap = fn(s: string) -> i64 {
+        last = fn() -> string { return s + "!" }
+        return 7
+    }
+    print(last(), run(swap), last())
+}
+
+fn reassigned() {
+    var q = Q(4)
+    call(fn() {
+        q.n += 1
+        q = Q(q.n * 10)
+    })
+    q.n += 1
+    print(q.n)
+    var t = ("a", 1)
+    call(fn() {
+        const (a, b) = t
+        t = (a + "b", b + 1)
+    })
+    const (text, count) = t
+    print(text, count)
+}
+
+// Both sides change parts of the value in place.
+fn parts() {
+    var ps: Array<P> = [P{name: "a", n: 1}, P{name: "b", n: 2}]
+    call(fn() {
+        ps[0].name += "x"
+        ps[1].n = 7
+        ps.push(P{name: "c", n: 3})
+    })
+    ps[0].n += 10
+    ps[2].name += ps[0].name
+    print(ps[0].name, ps[0].n, ps[1].n, ps[2].name, len(ps))
+    var p = P{name: "k", n: 5}
+    call(fn() {
+        p.name += "!"
+        p.n *= 2
+    })
+    p.name += "?"
+    print(p.name, p.n)
+    call(fn() { p = P{name: "new", n: 1} })
+    print(p.name, p.n)
+}
+
+fn find(xs: Array<Q>, want: i64) -> i64 {
+    var hit: Q? = null
+    pass(fn(k: i64) {
+        for (x in xs) {
+            if (x.n == want + k) { hit = x }
+        }
+    })
+    if (hit == null) { return -1 }
+    return hit!.n
+}
+
+fn nullables() {
+    const xs = [Q(1), Q(5), Q(9)]
+    print(find(xs, 2), find(xs, 3), find(xs, 6))
+    var word: string? = null
+    pass(fn(k: i64) { word = "w" })
+    print(word ?? "none")
+    var num: i64? = null
+    pass(fn(k: i64) { num = k })
+    print(num ?? 0)
+}
+
+objects()
+functions()
+reassigned()
+parts()
+nullables()

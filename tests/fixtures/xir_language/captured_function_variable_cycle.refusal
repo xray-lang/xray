@@ -1,0 +1,1 @@
+captured_function_variable_cycle.xr:5:5: captured variable that a function value in it could keep alive is not supported by LIR lowering yet

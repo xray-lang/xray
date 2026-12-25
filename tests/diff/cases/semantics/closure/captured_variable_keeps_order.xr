@@ -1,0 +1,92 @@
+// Writes of a closure and of the function around it take effect in the order in
+// which they run, also when one closure runs inside another.
+
+class Q {
+    n: i64
+    init(n: i64) { this.n = n }
+}
+
+fn run(f: fn()) { f() }
+
+fn each(n: i64, f: fn(i64)) {
+    var i = 0
+    while (i < n) {
+        f(i)
+        i += 1
+    }
+}
+
+fn total(n: i64) -> i64 {
+    var list: Array<Q> = []
+    var i = 0
+    while (i < n) {
+        if (i % 2 == 0) {
+            each(i, fn(k: i64) { list.push(Q(k)) })
+        } else {
+            list.push(Q(100))
+        }
+        if (len(list) > 20) { list = [] }
+        i += 1
+    }
+    if (n == 3) { return -1 }
+    var sum = 0
+    for (q in list) { sum += q.n }
+    return sum
+}
+
+fn nested() {
+    var log: Array<string> = []
+    var last = "none"
+    run(fn() {
+        log.push("outer")
+        run(fn() {
+            log.push("inner:" + last)
+            last = "inner"
+        })
+        log.push("after:" + last)
+    })
+    for (l in log) { print(l) }
+    print(last)
+}
+
+// A closure that is stored keeps the object of its time.
+fn stored() -> i64 {
+    var d = Q(1)
+    var fs: Array<fn() -> i64> = []
+    run(fn() {
+        const kept = d
+        fs.push(fn() -> i64 { return kept.n })
+        d = Q(2)
+    })
+    run(fn() {
+        const kept = d
+        fs.push(fn() -> i64 { return kept.n * 10 })
+        d = Q(3)
+    })
+    print(fs[0](), fs[1](), d.n)
+    fs = []
+    return len(fs)
+}
+
+// Every round of a loop has its own variable.
+fn rounds() {
+    var fs: Array<fn() -> i64> = []
+    var i = 0
+    while (i < 3) {
+        var words: Array<string> = []
+        const n = i
+        run(fn() {
+            words.push("w")
+            if (n == 1) { words.push("z") }
+        })
+        const count = len(words)
+        fs.push(fn() -> i64 { return count * 10 + n })
+        i += 1
+    }
+    print(fs[0](), fs[1](), fs[2]())
+}
+
+print(total(0), total(1), total(2), total(3), total(6), total(12))
+nested()
+print(stored())
+rounds()

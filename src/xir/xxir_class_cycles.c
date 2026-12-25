@@ -58,6 +58,7 @@ typedef struct ClassCycleWalk {
     ClassCycleFrame *frames;
     uint32_t *active;
     uint8_t *kinds;
+    uint8_t *kept_cells; /* By type: something that outlives a call keeps a Cell of it. */
     uint32_t numbered, depth, active_count;
 } ClassCycleWalk;
 
@@ -333,12 +334,39 @@ static void class_cycle_finish_component(ClassCycleWalk *walk, uint32_t root) {
     for (uint32_t n = walk->active_count; n < end; ++n) walk->kinds[walk->active[n]] = (uint8_t)kind;
 }
 
+/* Only a closure names the Cell of a captured variable, so a Cell that no kept
+ * closure captures lies on no cycle, whatever its contents may own. */
+static XrXirStatus class_cycle_cells(ClassCycleWalk *walk) {
+    const XrXirTypes *types = walk->types;
+    bool cells = false, functions = false;
+    for (uint32_t t = 0; t < types->count; ++t) {
+        cells |= types->nodes[t].kind == XR_XIR_TYPE_CELL;
+        functions |= types->nodes[t].kind == XR_XIR_TYPE_CALLABLE;
+    }
+    if (!cells || !functions) return XR_XIR_OK;
+    XrXirStatus status = walk->callables.first ? XR_XIR_OK : class_cycle_callables(walk);
+    if (status != XR_XIR_OK) return status;
+    walk->kept_cells = xir_compile_calloc(walk->context, types->count, 1, &status);
+    if (status != XR_XIR_OK) return status;
+    for (uint32_t n = 0; n < walk->callables.first[types->count]; ++n)
+        if (xr_xir_type_is_cell(types, walk->callables.held[n]))
+            walk->kept_cells[(uint32_t)walk->callables.held[n] - XR_XIR_CONSTRUCTED_TYPE_BASE] = 1;
+    return XR_XIR_OK;
+}
+
 static XrXirStatus class_cycle_walk(ClassCycleWalk *walk) {
     uint32_t steps = 0;
+    XrXirStatus prepared = class_cycle_cells(walk);
+    if (prepared != XR_XIR_OK) return prepared;
     for (uint32_t root = 0; root < walk->types->count; ++root) {
-        /* Only a class is ever asked about. */
-        if (walk->vertices[root].number ||
-            !xr_xir_type_is_class(walk->types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + root))) continue;
+        /* Only a class or the Cell of a captured variable is ever asked about. */
+        if (walk->vertices[root].number) continue;
+        if (walk->types->nodes[root].kind == XR_XIR_TYPE_CELL) {
+            if (!walk->kept_cells || !walk->kept_cells[root]) {
+                walk->kinds[root] = XR_XIR_CLASS_CYCLE_ACYCLIC;
+                continue;
+            }
+        } else if (!xr_xir_type_is_class(walk->types, (XrXirType)(XR_XIR_CONSTRUCTED_TYPE_BASE + root))) continue;
         XrXirStatus status = class_cycle_enter(walk, root);
         if (status != XR_XIR_OK) return status;
         while (walk->depth) {
@@ -445,6 +473,7 @@ XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *artifact, XrX
             status = class_cycle_leaf_slots(module, control, &steps, &walk.only_leaf_slots);
         if (status == XR_XIR_OK && count) status = class_cycle_walk(&walk);
     }
+    xr_compile_resources_free(walk.kept_cells);
     xr_compile_resources_free(walk.callables.held);
     xr_compile_resources_free(walk.callables.first);
     xr_compile_resources_free(derived);
@@ -462,7 +491,7 @@ XR_FUNC XrXirStatus xr_xir_class_cycles_query(const XrXirClassCycles *cycles, co
     XrXirType type, XrXirClassCycleKind *output) {
     if (!cycles || cycles->artifact != artifact || !output) return XR_XIR_BAD_STRUCTURE;
     const XrXirTypes *types = xr_xir_compile_artifact_module(artifact)->types;
-    if (!xr_xir_type_is_class(types, type)) return XR_XIR_BAD_TYPE;
+    if (!xr_xir_type_is_class(types, type) && !xr_xir_type_is_cell(types, type)) return XR_XIR_BAD_TYPE;
     const uint8_t *kinds = (const uint8_t *)(cycles + 1);
     *output = (XrXirClassCycleKind)kinds[(uint32_t)type - XR_XIR_CONSTRUCTED_TYPE_BASE];
     return XR_XIR_OK;

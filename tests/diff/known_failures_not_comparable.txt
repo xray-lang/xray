@@ -169,14 +169,12 @@ tests/diff/cases/semantics/ownership/auto_borrow_class_alias_return_downgrade.xr
 tests/diff/cases/semantics/ownership/auto_borrow_class_readonly_param.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/ownership/converged_capability_positive.xr  # error: Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 tests/diff/cases/semantics/ownership/copy_deep_independent.xr  # error: copy range requires an Array of i64, u8, u32 or u64
-tests/diff/cases/semantics/ownership/in_closure_copy_capture_allowed.xr  # FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/ownership/in_function_param_method_copy_escape_allowed.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/ownership/in_method_wrapper_param_copy_escape_allowed.xr  # error: class methods cannot declare a ref receiver (remove 'ref' to mutate the object's fields)
 tests/diff/cases/semantics/ownership/in_readonly_user_method_names.xr  # error: a constructor parameter needs a type
 tests/diff/cases/semantics/ownership/in_ref_heap_borrows.xr  # error: a constructor parameter needs a type
 tests/diff/cases/semantics/ownership/shared_class_copy_go.xr  # error: E0358: the Task argument `c` must be Sendable: class `Config` does not implement Sendable
 tests/diff/cases/semantics/ownership/shared_freeze_go.xr  # module slot payload type is not supported by LIR lowering yet
-tests/diff/cases/semantics/ownership/stack_closure_cell_capture.xr  # FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet
 tests/diff/cases/semantics/range_inclusive.xr  # INDEX_CHECK is not supported by LIR lowering yet
 tests/diff/cases/semantics/slice/array_expression_view.xr  # error: E0353: only a MutSlice can be written through an index
 tests/diff/cases/semantics/slice/ref_range_place.xr  # error: a ref parameter cannot be a Slice or a MutSlice

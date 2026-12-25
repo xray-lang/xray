@@ -19,7 +19,7 @@ static uint32_t lower_lent_binding(const Lower *c, const XrXirFunction *f, const
     if ((op->op != XR_XIR_CALL && op->op != XR_XIR_CALL_INDIRECT && op->op != XR_XIR_INVOKE &&
         op->op != XR_XIR_INVOKE_INDIRECT) || a >= op->args[1]) return UINT32_MAX;
     uint32_t argument = f->operands[op->args[0] + a], value = xr_xir_borrowed_binding(f, argument);
-    return value == argument && lower_part(c, f, op, a) == UINT32_MAX ? UINT32_MAX : value;
+    return value == argument && !lower_boxed(c, f, value) && lower_part(c, f, op, a) == UINT32_MAX ? UINT32_MAX : value;
 }
 /* The state whose owner argument A of OP needs in a Cell, or UINT32_MAX. */
 static uint32_t lower_lent_state(const LowerFunction *f, const XrXirInstruction *op, uint32_t a, uint32_t *value) {
@@ -57,6 +57,9 @@ static bool lower_loan_open(LowerFunction *f, uint32_t b, uint32_t cell, uint32_
         .operands=&owner, .operand_count=1, .source=lower_source(c)};
     if (!lower_build(c, xr_lir_emit_value(c->module, f->blocks[b], &make, &f->loans[cell])) ||
         (lower_managed_type(c, lower_value_type(f, owner)) && !lower_owner_drop(f, b, &owner))) return false;
+    if (!f->boxes) f->boxes = lower_alloc(c, f->value_count, sizeof(*f->boxes));
+    if (!f->boxes) return false;
+    f->boxes[value] = lower_boxed(c, f->source, value) ? f->values[value] : (XrLirValue){0};
     f->values[value] = f->loans[cell];
     f->current[cell] = (XrLirValue){0};
     return true;
@@ -85,7 +88,8 @@ static bool lower_loans_close(LowerFunction *f, uint32_t b, const XrXirInstructi
         if (cell == UINT32_MAX) continue;
         if (!edges && !lower_loan_take(f, f->blocks[b], cell, &f->current[cell])) return false;
         if (edges) f->hosts[cell] = (LowerPathRoot){0};
-        f->loans[cell] = f->values[value] = (XrLirValue){0};
+        f->values[value] = f->boxes[value];
+        f->loans[cell] = (XrLirValue){0};
     }
     return true;
 }

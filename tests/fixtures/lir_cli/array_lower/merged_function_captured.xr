@@ -1,0 +1,32 @@
+// Several functions can meet in the value that a closure captures. One that the
+// caller lends makes the value end with the call.
+fn quiet(x: i64) {}
+fn loud(x: i64) {
+    print(x)
+}
+fn run(f: fn()) {
+    f()
+}
+fn chosen(callback: fn(i64), first: bool) {
+    const pick = first ? callback : quiet
+    run(fn() { pick(1) })
+}
+fn assigned(callback: fn(i64), first: bool) {
+    var last = quiet
+    if (first) { last = callback }
+    const pick = last
+    run(fn() { pick(2) })
+}
+fn carried(callback: fn(i64)) {
+    var last = quiet
+    for (i in 0..3) {
+        const pick = last
+        run(fn() { pick(10 + i) })
+        last = callback
+    }
+}
+chosen(loud, true)
+chosen(loud, false)
+assigned(loud, true)
+assigned(loud, false)
+carried(loud)

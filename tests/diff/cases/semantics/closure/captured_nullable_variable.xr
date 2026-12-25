@@ -1,0 +1,54 @@
+// What a captured nullable variable holds is edited where it is.
+struct Point { x: i64
+    name: string }
+class Leaf { n: i64
+    init(n: i64) { this.n = n } }
+
+fn run(f: fn()) { f() }
+fn grow(target: ref Array<i64>) { target.push(9) }
+fn bump(count: ref i64) { count += 1 }
+fn mark(text: ref string) { text += "!" }
+fn both(list: ref Array<i64>?) {
+    list!.push(3)
+    if (list != null) { list.push(4) }
+}
+
+fn arrays() {
+    var a: Array<i64>? = [1, 2, 3]
+    const before = a
+    const edit = fn() {
+        a!.push(4)
+        a![0] = 5
+        grow(ref a!)
+        both(ref a)
+    }
+    edit()
+    run(edit)
+    print(a!)
+    print(before!)
+    a!.push(6)
+    run(fn() { a = null })
+    print(a == null)
+}
+
+fn records() {
+    var p: Point? = Point{x: 1, name: "a"}
+    const before = p
+    run(fn() {
+        p!.x += 7
+        p!.name += "b!"
+        bump(ref p!.x)
+    })
+    print(p!.x, p!.name, before!.x, before!.name)
+    var s: string? = "s"
+    var n: i64? = 4
+    run(fn() { mark(ref s!)
+        bump(ref n!) })
+    print(s!, n!)
+    var leaf: Leaf? = Leaf(1)
+    run(fn() { leaf!.n += 2 })
+    print(leaf!.n)
+}
+
+arrays()
+records()

@@ -1,0 +1,16 @@
+// The variable holds functions, and the closure that captured it writes it. The
+// type alone does not tell that no function in it keeps the closure alive.
+fn make() -> fn() -> i64 {
+    var last = fn() -> i64 { return 1 }
+    return fn() -> i64 {
+        const found = last()
+        last = fn() -> i64 { return 7 }
+        return found
+    }
+}
+fn main() {
+    const g = make()
+    print(g())
+    print(g())
+}
+main()

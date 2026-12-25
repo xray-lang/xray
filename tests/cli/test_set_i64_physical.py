@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory(prefix="xray-set-i64-") as temporary:
     rejected={
         "f64.xr":"SET_NEW is not supported by LIR lowering yet",
         "string.xr":"module slot payload type is not supported by LIR lowering yet",
-        "captured.xr":"FUNCTION_REF captured physical binding transport is not supported by LIR lowering yet",
+        "captured.xr":"captured variable of this type is not supported by LIR lowering yet",
     }
     for filename,diagnostic in rejected.items():
         source=fixtures/"unsupported"/filename

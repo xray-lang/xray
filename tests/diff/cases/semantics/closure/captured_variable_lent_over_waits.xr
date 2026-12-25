@@ -1,0 +1,107 @@
+// A captured variable can be lent to a callee that waits, throws or is
+// cancelled. The closure sees afterwards what the callee stored until then.
+import time
+
+enum Fault { Plain }
+
+struct Row {
+    name: string
+    ids: Array<i64>
+}
+
+fn note(row: ref Row, text: string) {
+    row.name += text
+    time.sleep(1)
+    row.ids.push(len(row.ids))
+}
+
+fn add(ids: ref Array<i64>, limit: i64) throws(Fault) {
+    ids.push(1)
+    time.sleep(1)
+    if (len(ids) > limit) { throw Fault.Plain }
+    ids.push(2)
+}
+
+fn exchange(row: ref Row, ids: ref Array<i64>) {
+    const kept = row.ids
+    row.ids = ids
+    time.sleep(1)
+    ids = kept
+}
+
+fn five() -> i64 { return 5 }
+
+fn replace(f: ref fn() -> i64) {
+    time.sleep(1)
+    f = five
+}
+
+fn whole() {
+    var row = Row{name: "r", ids: []}
+    const edit = fn() {
+        row.name += "."
+        row.ids.push(9)
+    }
+    note(ref row, "a")
+    edit()
+    print(row.name, row.ids)
+    for (k in 0..3) {
+        note(ref row, "b")
+        if (k == 1) { edit() }
+    }
+    print(row.name, row.ids)
+}
+
+fn parts() {
+    var row = Row{name: "p", ids: []}
+    const edit = fn() { row.ids.push(9) }
+    for (k in 0..3) {
+        try { add(ref row.ids, 3) } catch (e) { print("caught", k, row.ids) }
+    }
+    edit()
+    print(row.name, row.ids)
+}
+
+fn functions() {
+    var f = fn() -> i64 { return 3 }
+    const reset = fn() { f = fn() -> i64 { return 4 } }
+    replace(ref f)
+    print(f())
+    reset()
+    print(f())
+    replace(ref f)
+}
+
+fn two() {
+    var row = Row{name: "t", ids: [1]}
+    var ids = [2, 3]
+    const show = fn() { print(row.ids, ids) }
+    exchange(ref row, ref ids)
+    show()
+    exchange(ref row, ref ids)
+    show()
+}
+
+fn hold(row: ref Row) {
+    row.name += "h"
+    row.ids.push(7)
+    time.sleep(60000)
+    row.name += "never"
+}
+
+fn leaves() {
+    var row = Row{name: "c", ids: []}
+    const show = fn() { print("leaving", row.name, row.ids) }
+    defer { show() }
+    hold(ref row)
+    row.name += "never"
+}
+
+whole()
+parts()
+functions()
+two()
+var waiting = go leaves()
+time.sleep(20)
+waiting.cancel()
+time.sleep(20)

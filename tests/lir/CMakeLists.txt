@@ -761,7 +761,7 @@ add_test(NAME lir_value_ref_capture_reject COMMAND ${XRAY_PYTHON} "${CMAKE_CURRE
     --vm-driver $<TARGET_FILE:lir_vm_run> --source-driver $<TARGET_FILE:lir_c_run>
     --compiler "${CMAKE_C_COMPILER}" --kind "${lir_c_provider_kind}"
     --include "${PROJECT_SOURCE_DIR}/include" --library ${XRAY_NATIVE_RUNTIME_LINK_INPUTS}
-    --program tests/lir/programs/${program}.xr --refuse "captured binding without a reference carrier" --command-timeout 30
+    --program tests/lir/programs/${program}.xr --refuse "owned captured binding requires its actual local Cell constructor" --command-timeout 30
     --msvc-runtime "$<TARGET_GENEX_EVAL:xray_native_runtime,$<TARGET_PROPERTY:xray_native_runtime,MSVC_RUNTIME_LIBRARY>>"
     --source-root "${PROJECT_SOURCE_DIR}" --work "${CMAKE_CURRENT_BINARY_DIR}/${program}" ${lir_c_native_options})
 set_tests_properties(lir_value_ref_capture_reject PROPERTIES LABELS "unit;lir;vm;native" TIMEOUT 120)

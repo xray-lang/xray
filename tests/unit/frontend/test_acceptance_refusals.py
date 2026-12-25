@@ -20,7 +20,7 @@ ROOT = gate.ROOT
 OLD = ROOT.parent / "old-xray"
 EXE = ".exe" if os.name == "nt" else ""
 SOURCE = "tests/fixtures/lir_cli/array_capacity/capacity_argument.xr"
-LOWERING = "tests/fixtures/lir_cli/array_lower/reject_string_capture_write.xr"
+LOWERING = "tests/fixtures/lir_cli/array_lower/reject_tuple_unit.xr"
 UNCHANGED = "tests/fixtures/lir_cli/array_capacity/capacity_collection_hint.xr"
 STAGES = ("check", "vm", "build", "emit")
 
@@ -117,15 +117,15 @@ class RefusalTests(unittest.TestCase):
                     refusals.verify_emission(item, generated, root, compiler(root))
 
     def test_reviewed_inventory_and_exact_four_commands_on_both_compilers(self):
-        self.assertEqual(len(refusals.RULES), 17)
+        self.assertEqual(len(refusals.RULES), 16)
         self.assertEqual(Counter(": error:" in r["current"] for r in refusals.RULES.values()),
-                         {True: 15, False: 2})
+                         {True: 15, False: 1})
         self.assertEqual(refusals.RULES[SOURCE]["prior"],
                          ":1:44: error: E0352: this value has another type than this place needs")
         self.assertEqual(refusals.RULES[SOURCE]["current"],
                          ":1:44: error: E0352: this value has another type than this place needs: `string` instead of `i64`")
         self.assertEqual(refusals.RULES[LOWERING]["current"],
-                         ":3:11: String closure capture requires read-only access is not supported by LIR lowering yet")
+                         ":2:5: Tuple field has no canonical inline value carrier is not supported by LIR lowering yet")
         inputs, probes, rows = [], [], []
         for key, rule in refusals.RULES.items():
             with self.subTest(key=key):
@@ -152,7 +152,7 @@ class RefusalTests(unittest.TestCase):
         after = gate.runner.summarize(rows)
         self.assertEqual((before["programs"], before["check"]), (0, 0))
         self.assertCountEqual(before["supplemental"], refusals.RULES)
-        self.assertEqual((after["programs"], after["check"]), (17, 2))
+        self.assertEqual((after["programs"], after["check"]), (16, 1))
         self.assertEqual(after["supplemental"], [])
         for totals in (before, after):
             for name in ("vm", "build", "native", "agreement", "equal", "semantic_pairs"):

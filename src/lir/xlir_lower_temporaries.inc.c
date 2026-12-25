@@ -29,11 +29,13 @@ static bool lower_literal_value(LowerFunction *f, uint32_t id, XrLirValue *out) 
     return lower_build(c, xr_lir_emit_value(c->module, f->blocks[c->block], &owned, out));
 }
 
-/* Whether a Checked value or a state of this block stands for ID. */
+/* Whether a Checked value or a state of this block stands for ID. While a
+ * binding is lent, the object that has it stands in the records of the loan. */
+static bool lower_parts_hold(const LowerFunction *, uint32_t);
 static bool lower_named(const LowerFunction *f, uint32_t id) {
     for (uint32_t v = 0; v < f->value_count; ++v) if (f->values[v].id == id) return true;
     for (uint32_t cell = 0; cell < f->cell_count; ++cell) if (f->current[cell].id == id) return true;
-    return false;
+    return lower_parts_hold(f, id);
 }
 
 /* Ends the owners made after the first COUNT values that nothing names. */

@@ -31,6 +31,16 @@ static bool lower_text_capture_reads(const Lower *c, const XrXirFunction *target
     return true;
 }
 
+/* Whether another closure of F names the variable CAPTURED, too. Such a
+ * variable has an object of its own, which no direct call can borrow. */
+static bool lower_text_capture_shared(const XrXirFunction *f, const XrXirInstruction *op, uint32_t captured) {
+    for (uint32_t i = 0; i < f->instruction_count; ++i) {
+        const XrXirInstruction *other = &f->instructions[i];
+        for (uint32_t p = 0; other->op == XR_XIR_FUNCTION_REF && other != op && p < other->args[1]; ++p)
+            if (xr_xir_borrowed_binding(f, f->operands[other->args[0] + p]) == captured) return true;
+    }
+    return false;
+}
 static bool lower_text_call_target(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     if (op->op != XR_XIR_FUNCTION_REF || op->args[1] != 1 || f->block_count != 1 ||
         op->immediate < 0 || (uint64_t)op->immediate >= c->source->function_count ||
@@ -43,7 +53,8 @@ static bool lower_text_call_target(Lower *c, const XrXirFunction *f, const XrXir
     if (target->parameters[0] != XR_XIR_STRING &&
         (xr_xir_cell_element(c->source->types,target->parameters[0]) != XR_XIR_STRING ||
         captured < f->parameter_count || captured - f->parameter_count >= f->instruction_count ||
-        f->instructions[captured - f->parameter_count].op != XR_XIR_LOCAL_NEW)) return false;
+        f->instructions[captured - f->parameter_count].op != XR_XIR_LOCAL_NEW ||
+        lower_text_capture_shared(f, op, captured))) return false;
     XrXirLifetime lifetime;
     XrXirFunctionEffects effects;
     return xr_xir_compile_closure_placement(c->request->closed,c->function,
@@ -112,13 +123,13 @@ static void lower_text_merge(const XrXirFunction *f, uint32_t *plan, uint32_t *k
     }
 }
 
-static const char *lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32_t first, uint32_t *plan) {
+static bool lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32_t first, uint32_t *plan) {
     XrXirFunctionEffects caller;
     if (xr_xir_compile_specialization_control(c->request->closed, c->function, &caller) != XR_XIR_OK)
-        return "String closure requires verified suspension facts";
+        return false;
     bool synchronous = caller.suspend == XR_XIR_EFFECT_NONE;
     uint32_t end = 0;
-    if (!lower_text_capture_kept(c, f, first, plan, &end)) return "String closure outlives its capture";
+    if (!lower_text_capture_kept(c, f, first, plan, &end)) return false;
     /* A single block has definition order. Propagate the constructor id
      * only through identity copies and local bindings with no writes. Visit
      * every ordinary operand as well as the separately encoded callee. */
@@ -135,7 +146,7 @@ static const char *lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32
             if (!origin) continue;
             if (count != 1 || (op->op != XR_XIR_COPY && op->op != XR_XIR_LOCAL_NEW && !xr_xir_op_reads_binding(f, op)) ||
                 (!synchronous && !lower_text_adjacent(f, value, i)))
-                return "String closure binding has an observable use";
+                return false;
             plan[i] = origin;
         }
         if (op->op == XR_XIR_CALL_INDIRECT || op->op == XR_XIR_INVOKE_INDIRECT) {
@@ -144,34 +155,29 @@ static const char *lower_text_call_uses(Lower *c, const XrXirFunction *f, uint32
             if (!origin) continue;
             if (op->op != XR_XIR_CALL_INDIRECT || op->args[1] || op->type != XR_XIR_STRING ||
                 (!synchronous && !lower_text_adjacent(f, value, i)))
-                return "String closure requires a synchronous direct call";
-            if (i > end) return "String closure outlives its capture";
+                return false;
+            if (i > end) return false;
             plan[i] = origin;
         }
     }
-    return NULL;
+    return true;
 }
 
 /* A frame capture needs no physical environment only if every use is a direct
  * call or an unobservable binding. Every constructor proves its own uses. */
-static bool lower_text_direct_capture(Lower *c, const XrXirFunction *f, const XrXirInstruction *op,
-    const char **reason) {
+static bool lower_text_direct_capture(Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
     XR_DCHECK(op->op == XR_XIR_FUNCTION_REF && op->args[1] == 1, "expected one frame capture");
     uint32_t *known = c->text_calls ? c->text_calls[c->function] : NULL;
     if (known && known[c->instruction]) return true;
     if (!lower_text_call_target(c, f, op)) return false;
-    if (!lower_text_capture_reads(c, &c->source->functions[op->immediate])) {
-        *reason = "String closure capture requires read-only access";
-        return false;
-    }
+    if (!lower_text_capture_reads(c, &c->source->functions[op->immediate])) return false;
     if (!c->text_calls) c->text_calls = lower_alloc(c, c->source->function_count, sizeof(*c->text_calls));
     if (!c->text_calls) return false;
     uint32_t *plan = lower_alloc(c, f->instruction_count, sizeof(*plan));
     if (!plan) return false;
-    const char *problem = lower_text_call_uses(c, f, c->instruction, plan);
-    if (problem) *reason = problem;
-    else if (!known) c->text_calls[c->function] = plan;
-    else lower_text_merge(f, plan, known, c->instruction);
-    if (problem || known) xr_free(plan);
-    return !problem;
+    bool direct = lower_text_call_uses(c, f, c->instruction, plan);
+    if (direct && !known) c->text_calls[c->function] = plan;
+    else if (direct) lower_text_merge(f, plan, known, c->instruction);
+    if (!direct || known) xr_free(plan);
+    return direct;
 }

@@ -1,0 +1,95 @@
+// Text, maps, flags and enums in a captured variable are one variable for the
+// closure and for the function that declares it.
+
+enum Color { Red, Green }
+
+struct Inner { tag: string }
+
+struct Outer {
+    inner: Inner
+    size: f64
+}
+
+fn run(f: fn()) { f() }
+
+fn text() {
+    var s = "hello"
+    run(fn() {
+        s = s + "X"
+        s += "!"
+    })
+    print(s, len(s), s == "helloX!")
+    var i = 0
+    while (i < 3) {
+        s += string(i)
+        run(fn() { s += "," })
+        i += 1
+    }
+    print(s)
+    if (len(s) > 3) { s = "" }
+    run(fn() {
+        if (s == "") { s = "empty" }
+    })
+    print("now " + s, len(s))
+}
+
+fn maps() {
+    var m: Map<string, i64> = {"a": 1}
+    run(fn() {
+        m["b"] = 2
+        m["a"] = m["a"] + 10
+    })
+    m["c"] = 3
+    print(len(m), m["a"], m.containsKey("b"))
+    m = {"z": 26}
+    run(fn() { m["y"] = 25 })
+    print(len(m), m["z"] + m["y"])
+    var names: Map<string, string> = {"a": "one"}
+    run(fn() { names["b"] = names["a"] + "!" })
+    print(names["b"], len(names))
+}
+
+fn kinds() {
+    var b = false
+    var c = 'a'
+    var x = 1.5
+    var small: u8 = 250
+    var color = Color.Red
+    var o = Outer{inner: Inner{tag: "t"}, size: 2.0}
+    run(fn() {
+        b = !b
+        c = 'z'
+        x = x * 2.0
+        small = small + 1
+        color = Color.Green
+        o.inner.tag += "u"
+        o.size = x
+    })
+    print(b, c, x, small, color == Color.Green, o.inner.tag, o.size)
+}
+
+fn arrays() {
+    var names = ["b", "a"]
+    const f = fn() {
+        names.sort()
+        names.reverse()
+    }
+    f()
+    print(names[0], names.join(","), names.contains("a"))
+    const g = fn() -> string {
+        names.push("t")
+        return names.pop() ?? "none"
+    }
+    print(g(), len(names))
+    var seen: Array<string> = []
+    const ys = [3, 1, 2].map(fn(x: i64) -> i64 {
+        seen.push("m")
+        return x * 2
+    })
+    print(ys[0], len(seen))
+}
+
+text()
+maps()
+kinds()
+arrays()

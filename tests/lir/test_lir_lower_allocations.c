@@ -474,12 +474,22 @@ static void string_capture_plan_failures(void) {
         "const read=()=>value+\"!\"\nconst next=()=>other+\"?\"\n"
         "print(read())\nvalue+=\"3\"\nprint(next())\nother+=\"4\"\nprint(read())\nprint(next())}\nexercise(\"a\")\n");
 
-    /* A proven first capture does not establish read-only access for the next one. */
-    SourceFixture mixed = source_fixture("fn exercise(seed:string){var value=seed\n"
+    /* The first closure only reads the variable, and the next one shares it. */
+    all_workspace_failures("fn exercise(seed:string){var value=seed\n"
         "const read=()=>value+\"!\"\nprint(read())\n"
         "const update=fn()->string{value+=\".\"\nreturn value}\nprint(update())}\nexercise(\"a\")\n");
-    CHECK(run(&mixed) == XR_LIR_UNSUPPORTED);
-    source_fixture_free(&mixed);
+}
+
+/* A variable that a closure shares lives in an object of its own. */
+static void shared_variable_failures(void) {
+    all_workspace_failures("class Q{n:i64\ninit(n:i64){this.n=n}}\nstruct P{name:string}\nfn run(f:fn()){f()}\n"
+        "fn exercise(seed:string){var list:Array<Q>=[]\nvar p=P{name:seed}\nvar last=fn()->string{return seed}\n"
+        "run(fn(){list.push(Q(1))\np.name+=\"!\"\nlast=fn()->string{return \"b\"}})\n"
+        "list[0].n+=1\np.name+=last()\nprint(p.name,list[0].n)}\nexercise(\"a\")\n");
+    /* A function of a caller that meets another one still ends with the call. */
+    all_workspace_failures("fn run(f:fn()){f()}\nfn quiet(){}\n"
+        "fn exercise(callback:fn(),first:bool){var last=quiet\nif(first){last=callback}\n"
+        "const pick=last\nrun(fn(){pick()})}\nexercise(quiet,true)\n");
 }
 
 static void range_lower_failures(void) {
@@ -577,6 +587,7 @@ int main(void) {
     range_lower_failures();
     callable_lower_failures();
     string_capture_plan_failures();
+    shared_variable_failures();
     nullable_lower_failures();
     unused_fixed_type_allocations();
     fixed_byte_failures();

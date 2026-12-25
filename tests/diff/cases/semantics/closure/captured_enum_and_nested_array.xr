@@ -1,0 +1,61 @@
+// A closure writes a variable that holds an enum with payloads or an Array of
+// Arrays, and the function around it sees every write.
+enum Item { Num { value: i64 }, Text { text: string }, Many { items: Array<i64> }, Run { f: fn(i64) -> i64 }, None }
+
+fn show(i: Item) -> string {
+    return match (i) {
+        Item.Num { value } => "num ${value}",
+        Item.Text { text } => "text ${text}",
+        Item.Many { items } => "many ${len(items)} ${items[0]}",
+        Item.Run { f } => "run ${f(4)}",
+        Item.None => "none"
+    }
+}
+
+fn each(count: i64, f: fn(i64)) {
+    for (k in 0..count) { f(k) }
+}
+
+fn payloads() {
+    var item = Item.Num { value: 3 }
+    var log: Array<string> = []
+    each(5, fn(k: i64) {
+        log.push(show(item))
+        item = match (k) {
+            0 => Item.Text { text: "a${k}" },
+            1 => Item.Many { items: [k + 6, 2] },
+            2 => Item.Run { f: (x: i64) => x * k },
+            3 => Item.None,
+            _ => Item.Num { value: k }
+        }
+    })
+    print(log, show(item))
+}
+
+fn missing() -> fn() -> string {
+    var item: Item? = null
+    const step = fn() -> string {
+        const before = item == null ? "empty" : show(item!)
+        item = item == null ? Item.Many { items: [9] } : null
+        return before
+    }
+    print(step(), step())
+    return step
+}
+
+fn rows() {
+    var grid: Array<Array<i64>> = [[1], [2, 3]]
+    each(2, fn(k: i64) {
+        grid.push([k, len(grid)])
+        grid[0] = [len(grid), k]
+    })
+    print(len(grid), grid[0], grid[1], grid[2], grid[3])
+    const last = grid
+    each(1, fn(k: i64) { grid = [[k]] })
+    print(len(grid), len(last))
+}
+
+payloads()
+const kept = missing()
+print(kept(), kept(), kept())
+rows()

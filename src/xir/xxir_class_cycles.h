@@ -19,7 +19,7 @@ typedef struct XrXirClassCycles XrXirClassCycles;
 
 /* Accepts a live specialized Checked program. The table borrows that exact
  * artifact through disposal. Only the actual instantiated class type in that
- * artifact can be queried. UNKNOWN and POSSIBLE both require a cycle domain;
+ * artifact, or the Cell of a captured variable, can be queried. UNKNOWN and POSSIBLE both require a cycle domain;
  * this proof alone supplies no construction or publication authority. */
 XR_FUNC XrXirStatus xr_xir_class_cycles_build(const XrXirArtifact *, XrXirClassCycles **empty,
     XrCompileRequestControl *);

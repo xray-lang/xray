@@ -1,0 +1,47 @@
+fn quiet(x: i64) {}
+fn loud(x: i64) {
+    print(x)
+}
+fn forward(exec: fn(fn(i64)), run: fn(i64)) {
+    exec(run)
+}
+fn retain(f: escaping fn(i64)) {
+    f(1)
+}
+
+// The variable may be kept, because the parameter may.
+fn keep_escaping(exec: fn(fn(i64)), callback: escaping fn(i64)) {
+    var slot = quiet
+    forward(exec, fn(x) { slot = callback })
+    retain(slot)
+}
+
+// The closure runs the parameter and writes another function.
+fn write_other(exec: fn(fn(i64)), callback: fn(i64)) {
+    var slot = quiet
+    forward(exec, fn(x) {
+        callback(x)
+        slot = loud
+    })
+    retain(slot)
+}
+
+// What the closure only reads stays what it was.
+fn read_only(exec: fn(fn(i64)), callback: fn(i64)) {
+    var slot = loud
+    var seen = quiet
+    forward(exec, fn(x) {
+        seen = slot
+        callback(x)
+    })
+    retain(slot)
+    retain(seen)
+}
+
+const twice = fn(run: fn(i64)) {
+    run(3)
+    run(4)
+}
+keep_escaping(twice, loud)
+write_other(twice, loud)
+read_only(twice, loud)
