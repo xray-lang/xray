@@ -1191,7 +1191,8 @@ XR_FUNC bool xr_lir_context_class(const XrLirModule *m,XrLirType type) {
     return chain && chain->type == XR_LIR_I64 && chain->flags == XR_LIR_RECORD_PRIVATE;
 }
 /* An Atomic or a channel endpoint in a field is a handle that tasks may share;
- * the field itself is as fixed as the others. */
+ * the field itself is as fixed as the others. An Array or Map in a field is a
+ * value: a task that edits what it read edits a copy of its own. */
 static bool lir_shared_class(const XrLirModule *m, XrLirType type, uint32_t depth) {
     enum { SHARED_CLASS_DEPTH = 8 };
     XrLirType payload;
@@ -1204,6 +1205,7 @@ static bool lir_shared_class(const XrLirModule *m, XrLirType type, uint32_t dept
         XrLirType field = fields[i].type;
         if ((fields[i].flags & XR_LIR_RECORD_MUTABLE) ||
             ((field < XR_LIR_I1 || field > XR_LIR_F64) && field != XR_LIR_RUNE && field != XR_LIR_STRING &&
+                field != XR_LIR_ARRAY && !xr_lir_map_value_type(m, field) &&
                 !xr_lir_task_atomic_argument(field) && !xr_lir_channel_endpoint(m, field) &&
                 !lir_shared_class(m, field, depth + 1))) return false;
     }
