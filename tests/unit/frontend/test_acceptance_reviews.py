@@ -265,6 +265,55 @@ class Refusals(unittest.TestCase):
         self.assertEqual(runner.moved_refusals([stopped(self.OLD)], [refused(self.NEW)], {}), {})
 
 
+class Exits(unittest.TestCase):
+    """A changed program that has to fail states its exit, and one that does not never gets one."""
+    BASE = dict(observation(), id="old.xr", path="old.xr")
+
+    def propose(self, old, new, records=None):
+        return runner.failing_exits([self.BASE, *old], [self.BASE, new], records or {})
+
+    def test_proposals_are_what_the_comparison_accepts(self):
+        for old in ([], [observation()]):
+            for code in (1, 70):
+                with self.subTest(added=not old, code=code):
+                    new = failing(code=code)
+                    before, after = [self.BASE, *old], [self.BASE, new]
+                    recorded = approve(before, after)
+                    self.assertTrue(runner.compare(before, after, recorded))
+                    proposed = self.propose(old, new, recorded)
+                    self.assertEqual(proposed, approve(before, after, exit=code))
+                    self.assertEqual(reviews.parse(reviews.render(proposed)), proposed)
+                    self.assertEqual(runner.compare(before, after, proposed), [])
+                    self.assertEqual(runner.reviewed_errors(before, after, proposed), [])
+                    self.assertEqual(self.propose(old, new, proposed), {})
+
+    def test_only_a_failure_that_both_backends_share_is_proposed(self):
+        ended = failing()
+        for new in (rewritten(), refused("case.xr:1:2: error: E0331: unknown name"), failing(native=2),
+                    ended | dict(native=stage()), ended | dict(vm=dict(ended["vm"], stdout_sha256=digest(b"other"))),
+                    ended | dict(native=dict(ended["native"], status="timeout", exit_code=None)),
+                    ended | dict(native=dict(ended["native"], status="crash", exit_code=-11)),
+                    ended | dict(build=stage() | dict(status="failure", exit_code=1))):
+            self.assertEqual(self.propose([], new), {})
+
+    def test_a_program_that_failed_alike_before_needs_no_exit(self):
+        self.assertEqual(self.propose([failing() | dict(sha256=digest(b"case"))], failing()), {})
+
+    def test_an_unchanged_program_that_starts_to_fail_is_not_a_change_to_review(self):
+        self.assertEqual(self.propose([rewritten()], failing()), {})
+        self.assertEqual(runner.reviewed_errors([rewritten()], [failing(native=2)], {}), [])
+
+    def test_errors_that_no_review_covers_remain(self):
+        def errors(old, new, **fields):
+            before, after = [self.BASE, *old], [self.BASE, new]
+            return runner.reviewed_errors(before, after, approve(before, after, **fields))
+
+        self.assertEqual(errors([], failing(native=2)), ["case.xr: new program lacks backend agreement"])
+        self.assertEqual(errors([], rewritten(), exit=1), ["case.xr: backends do not share the reviewed exit status 1"])
+        self.assertIn("case.xr: lost backend agreement", errors([observation()], failing(native=2)))
+        self.assertEqual(errors([observation()], observation()), [])
+
+
 class Command(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -272,10 +321,26 @@ class Command(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.file = self.root / "reviews.json"
         self.file.write_bytes(b"{}\n")
+        self.beside = {}
 
     def review(self, before, after, **kwargs):
-        log = io.StringIO()
-        with (patch.object(gate, "_snapshot", side_effect=[before, after]),
+        """The rows of the two snapshots also stand for the results of running them."""
+        def run(root, programs, binary, *, jobs):
+            known = {"before": before, "after": after}[binary]
+            self.assertTrue(programs and all(row in known for row in programs))
+            self.assertIn(binary, probed)
+            return programs
+
+        def snapshot(revision, folder):
+            folder.mkdir()
+            for name, text in self.beside.items():
+                (folder / name).write_text(text, encoding="utf-8")
+            return {"before": before, "after": after}[folder.name]
+
+        log, probed = io.StringIO(), []
+        with (patch.object(gate, "_snapshot", snapshot), patch.object(runner, "run_programs", run),
+              patch.object(gate, "_require_native", lambda root, binary: probed.append(binary)),
+              patch.object(gate, "_moved_refusals", return_value=kwargs.pop("moved", {})),
               patch.object(gate.inputs, "_git", side_effect=["f" * 40 + "\n", "e" * 40 + "\n"]),
               redirect_stdout(log)):
             return gate.review("main", "HEAD", path=self.file, **kwargs), log.getvalue()
@@ -311,15 +376,67 @@ class Command(unittest.TestCase):
                                                     "refusal": line}}
         kept = {"input": "a" * 64}
         self.file.write_bytes(reviews.render({"other.xr": kept}))
-        with patch.object(gate, "_moved_refusals", return_value=moved):
-            status, log = self.review(rows, rows, compilers=["before", "after"])
-            self.assertEqual((status, reviews.load(self.file)), (1, {"other.xr": kept}))
-            self.assertIn(f"  case.xr now says: {line}\n", log)
-            self.assertEqual(self.review(rows, rows, compilers=["before", "after"], write=True)[0], 0)
+        status, log = self.review(rows, rows, compilers=["before", "after"], moved=moved)
+        self.assertEqual((status, reviews.load(self.file)), (1, {"other.xr": kept}))
+        self.assertIn(f"  case.xr now says: {line}\n", log)
+        self.assertEqual(self.review(rows, rows, compilers=["before", "after"], moved=moved, write=True)[0], 0)
         self.assertEqual(reviews.load(self.file), moved | {"other.xr": kept})
         # A later version of the program starts without the refusal of this one.
         self.review(rows, [rewritten()], write=True)
         self.assertEqual(list(reviews.load(self.file)["case.xr"]), ["input"])
+
+    def test_the_exit_of_a_failing_program_is_recorded_with_the_compilers(self):
+        before = [observation(), dict(observation(), id="fixed.xr", path="fixed.xr")]
+        after = [failing(), rewritten("fixed.xr"), failing("new.xr", code=70)]
+        both = dict(compilers=["before", "after"])
+        inputs = approve(before, after)
+        # An earlier review recorded these inputs, one without its exit and one with an outdated exit.
+        self.file.write_bytes(reviews.render(inputs | {"fixed.xr": inputs["fixed.xr"] | {"exit": 1}}))
+        status, log = self.review(before, after, **both)
+        self.assertEqual(status, 1)
+        self.assertIn("3 input changes, 3 reviewed, 0 to review", log)
+        self.assertIn("2 changed programs fail alike on both backends to review\n", log)
+        self.assertIn("  case.xr exits with 1: [Uncaught Panic] E0445: negative size\n", log)
+        for earlier in (reviews.render({}), self.file.read_bytes()):
+            self.file.write_bytes(earlier)
+            self.assertEqual(self.review(before, after, write=True, **both)[0], 0)
+            records = reviews.load(self.file)
+            self.assertEqual({k: v.get("exit") for k, v in records.items()},
+                             {"case.xr": 1, "fixed.xr": None, "new.xr": 70})
+            self.assertEqual(runner.compare(before, after, records), [])
+            self.assertEqual(self.review(before, after, **both)[0], 0)
+
+    def test_an_error_that_no_review_covers_fails_the_command(self):
+        before, after = [observation()], [observation(), failing("new.xr", native=2)]
+        for write in (False, True, True):
+            status, log = self.review(before, after, compilers=["before", "after"], write=write)
+            self.assertEqual(status, 1)
+            self.assertIn("1 errors that no review covers\n  new.xr: new program lacks backend agreement\n", log)
+        self.assertEqual(list(reviews.load(self.file)["new.xr"]), ["input"])
+
+    @unittest.skipIf(os.name == "nt", "the stand-in for a compiler is a shell script")
+    def test_a_compiler_that_links_nothing_is_an_error_and_not_a_result(self):
+        binary = self.root / "xray"
+        binary.write_text("#!/bin/sh\necho 'native runtime inputs are unavailable' >&2\nexit $CODE\n",
+                          encoding="utf-8")
+        binary.chmod(0o755)
+        with patch.dict(os.environ, CODE="0"):
+            gate._require_native(self.root, binary)
+        with (patch.dict(os.environ, CODE="1"),
+              self.assertRaisesRegex(ValueError, "builds no native program: native runtime inputs")):
+            gate._require_native(self.root, binary)
+
+    def test_without_compilers_the_exit_comes_from_the_expectation_beside_the_program(self):
+        self.beside = {"new.xr.death.json": '{"exit": 70, "stdout": "", "stderr": "x"}'}
+        before, after = [observation()], [observation(), failing("new.xr", code=70), failing("silent.xr")]
+        status, log = self.review(before, after, write=True)
+        self.assertEqual(status, 0)
+        self.assertIn("Pass --compilers", log)
+        self.assertEqual({k: v.get("exit") for k, v in reviews.load(self.file).items()},
+                         {"new.xr": 70, "silent.xr": None})
+        # The run decides as soon as there is one.
+        self.review(before, [observation(), rewritten("new.xr")], compilers=["before", "after"], write=True)
+        self.assertEqual(list(reviews.load(self.file)["new.xr"]), ["input"])
 
     def test_snapshot_reads_committed_bytes_despite_line_ending_conversion(self):
         origin = self.root / "origin"
