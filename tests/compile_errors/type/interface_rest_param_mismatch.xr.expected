@@ -1,0 +1,2 @@
+--> 6:5 E0367
+Class 'File' method 'read' does not match signature required by interface 'Reader': expected 'fn(Array<i64>) -> i64', found 'fn(...i64) -> i64'

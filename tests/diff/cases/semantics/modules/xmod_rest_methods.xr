@@ -1,0 +1,12 @@
+// The rest parameter of a method is part of what a module exports.
+import { Bad, Name, Open, measure } from "./_rest_methods_lib"
+
+class Wide extends Open {
+    override size(...parts: string) -> i64 { return len(parts) * 10 }
+}
+
+const root = Name("a")
+print(root.join(Name("b"), Name("c")).toString(), root.join().toString(), root.join(...[root, root]).toString())
+print((try! root.pick(root.join(Name("x")), root)).toString())
+try { print(root.pick().toString()) } catch (e: Bad) { print("empty") }
+print(measure(Open()), measure(Wide()), Wide().size("a", ...["b", "c"]))

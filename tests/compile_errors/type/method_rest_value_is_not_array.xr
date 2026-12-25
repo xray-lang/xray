@@ -1,0 +1,7 @@
+class Total {
+    run(...values: i64) -> i64 {
+        return len(values)
+    }
+}
+
+const run: fn(Array<i64>) -> i64 = Total().run
