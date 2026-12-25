@@ -332,23 +332,9 @@ static bool signature_payload_valid(const XrtValuePlan *plan) {
         plan = plan->view.nullable.element;
     return !plan->view.dynamic_owners || plan->view.kind == XRT_VALUE_SUM || xrt_value_kind_has_fields(plan->view.kind);
 }
-static bool signature_fieldless(const XrtValuePlan *plan) {
-    return plan && plan->view.kind == XRT_VALUE_SUM && !plan->view.field_count &&
-        !plan->view.owned_count && !plan->view.dynamic_owners;
-}
 static bool signature_error_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
-    if (signature->flags & XRT_VALUE_C_ABI) return false;
-    if (signature->result->view.kind != XRT_VALUE_UNIT)
-        return signature->result->view.kind == XRT_VALUE_RECORD && signature_fieldless(error);
-    bool scoped_bytes = signature->parameter_count == 1 && signature->parameters &&
-        signature->parameters[0].type &&
-        signature->parameters[0].type->view.kind == XRT_VALUE_MUTABLE_WINDOW_U8;
-    if ((signature->parameter_count && !scoped_bytes) ||
-        error->view.kind != XRT_VALUE_SUM || !error->view.sum.variant_count)
-        return false;
-    for (size_t i = 0; i < error->view.field_count; ++i)
-        if (!xrt_value_plain_error_field(error->view.fields[i].type->view.kind)) return false;
-    return true;
+    return !(signature->flags & XRT_VALUE_C_ABI) && (error->view.kind == XRT_VALUE_ERASED_ERROR ||
+        (error->view.kind == XRT_VALUE_SUM && error->view.sum.variant_count));
 }
 static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtValuePlan *error) {
     if (!signature_payload_valid(signature->result) || signature->throws != (error != NULL) ||
@@ -362,10 +348,6 @@ static bool signature_valid(const XrtValueSignatureSpec *signature, const XrtVal
         bool scoped_bytes = parameter.type->view.kind == XRT_VALUE_MUTABLE_WINDOW_U8;
         if ((scoped_bytes && (signature->parameter_count != 1 || signature->result->view.kind != XRT_VALUE_UNIT ||
                 (signature->flags & XRT_VALUE_C_ABI) || parameter.mode != XR_PARAM_READ || parameter.escaping)) ||
-            (error && (parameter.mode == XR_PARAM_REF || parameter.escaping ||
-                (parameter.type->view.kind != XRT_VALUE_STRING && parameter.type->view.kind != XRT_VALUE_BOOL &&
-                 parameter.type->view.kind != XRT_VALUE_I64 &&
-                 !scoped_bytes && !signature_fieldless(parameter.type)))) ||
             !xr_param_mode_is_valid(parameter.mode) ||
             (parameter.escaping && parameter.type->view.kind != XRT_VALUE_FUNCTION) ||
             (parameter.mode == XR_PARAM_REF && parameter.type->view.kind != XRT_VALUE_CELL &&
@@ -606,8 +588,7 @@ static bool spec_valid(const XrtValuePlanSpec *spec, bool recursive_array, const
     if (spec->kind == XRT_VALUE_NULLABLE) return nullable_valid(spec);
     if (spec->kind == XRT_VALUE_ENVIRONMENT) return spec->entry.signature &&
         spec->entry.signature->view.kind == XRT_VALUE_FUNCTION &&
-        ((!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) &&
-            !spec->entry.signature->view.signature.throws) || !spec->capture_count) &&
+        (!(spec->entry.signature->view.signature.flags & XRT_VALUE_C_ABI) || !spec->capture_count) &&
         layout_slots(spec, spec->captures, spec->capture_count, false);
     if (spec->owned_count) return false;
     if (xrt_value_kind_is_window(spec->kind))

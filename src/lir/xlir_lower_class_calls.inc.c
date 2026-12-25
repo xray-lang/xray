@@ -120,10 +120,11 @@ static bool lower_class_target_fits(const Lower *c, const XrXirFunction *body, c
     bool invoke = call && call->op == XR_XIR_INVOKE_INDIRECT;
     const XrXirFunction *callee = &c->source->functions[target->function];
     const XrXirTypeNode *signature = xr_xir_callable_signature(c->source->types, ref->type);
+    const bool throws = signature && !lower_empty_error(signature->element);
     /* The checker gives an overriding method the errors of the method it
      * overrides, or fewer of them. */
-    if (!signature || lower_empty_error(signature->element) == invoke ||
-        (!override && !(invoke ? signature->element == callee->error_type : lower_empty_error(callee->error_type))) ||
+    if (!signature || (call && throws != invoke) ||
+        (!override && !(throws ? signature->element == callee->error_type : lower_empty_error(callee->error_type))) ||
         signature->parameter_count != lower_class_arguments(c, call ? call : ref) || signature->parameter_count == UINT32_MAX ||
         callee->parameter_count != signature->parameter_count + 1 ||
         callee->parameters[0] != target->receiver_type || signature->result != callee->result ||

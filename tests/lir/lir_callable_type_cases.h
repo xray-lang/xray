@@ -177,8 +177,24 @@ static void throwing_callable_type_identity(void) {
     xr_lir_module_destroy(target);
 }
 
+/* A signature names one error, with or without fields, or a union of them. */
+static void throwing_callable_type_errors(void) {
+    XrLirModule *m = NULL;
+    OK(xr_lir_module_create(NULL, &m));
+    XrLirType errors[3] = {callable_fieldless_error(m, "ParseError"), try_error_type(m, "PayloadError")};
+    OK(xr_lir_error_union_type(m, errors, 2, &errors[2]));
+    for (unsigned n = 0; n < 3; ++n) {
+        XrLirCallableType signature = {.result=XR_LIR_I64, .throws=true, .error_type=errors[n]}, found;
+        XrLirType output = 0;
+        OK(xr_lir_callable_type(m, &signature, &output));
+        OK(xr_lir_callable_type_view(m, output, &found));
+        CHECK(found.throws && found.error_type == errors[n]);
+    }
+    xr_lir_module_destroy(m);
+}
+
 static void throwing_callable_type_rejections(void) {
-    for (unsigned attempt = 0; attempt < 5; ++attempt) {
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
         XrLirModule *m = NULL;
         OK(xr_lir_module_create(NULL, &m));
         XrLirType error = callable_fieldless_error(m, "ParseError");
@@ -186,13 +202,7 @@ static void throwing_callable_type_rejections(void) {
         switch (attempt) {
         case 0: signature.throws = false; break;
         case 1: signature.error_type = XR_LIR_I64; break;
-        case 2: signature.error_type = try_error_type(m, "PayloadError"); break;
-        case 3: signature.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND; break;
-        default: {
-            const XrLirType members[] = {error, callable_fieldless_error(m, "OtherError")};
-            OK(xr_lir_error_union_type(m, members, 2, &signature.error_type));
-            break;
-        }
+        default: signature.flags = XR_LIR_CALLABLE_C_ABI | XR_LIR_CALLABLE_NO_SUSPEND; break;
         }
         XrLirType output = 0;
         CHECK(xr_lir_callable_type(m, &signature, &output) == XR_LIR_INVALID_ARGUMENT && !output);

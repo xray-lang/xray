@@ -352,24 +352,21 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
         caller->infer_initializer ||
         (ctx->identities[ctx->function].promises & XR_XIR_FUNCTION_GENERATOR))
         return true;
-    if (op->op==XR_XIR_CALL_INDIRECT && class_method==UINT32_MAX) {
-        /* A callback's exact error comes from its Checked callable signature.
-         * A propagating ordinary function forwards it through an Invoke edge. */
-        *propagates=caller->node && source_item(ctx, caller->node) == XR_HIR_DEF_FUNCTION &&
-            xr_xir_type_is_struct(&ctx->types,op->type) && source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
-        return true;
-    }
-    if (class_method!=UINT32_MAX) target=class_method;
-    const SourceFunction *callee=&ctx->bodies[target];
-    if (ctx->identities[target].promises & XR_XIR_FUNCTION_GENERATOR) return true;
-    bool has_body = (callee->node && ((source_item(ctx, callee->node) == XR_HIR_DEF_FUNCTION && source_function_decl_form(ctx, callee->node).body) ||
-        (source_is_method(ctx, callee->node) && source_method_decl_form(ctx, callee->node).body))) ||
-        (callee->checked_library && ctx->functions[target].block_count) ||
-        callee->block_count; /* A generated helper is complete before its first call. */
-    if (!has_body) {
-        XrXirDeclarations declarations;
-        XrXirModule module = source_module_view(ctx, &declarations);
-        if (!xir_strict_utf8_callable(&module, target)) return true;
+    /* The signature of a function value names its exact error, whatever body
+     * it runs. A named target forwards its error once its body is known. */
+    if (op->op==XR_XIR_CALL || class_method!=UINT32_MAX) {
+        if (class_method!=UINT32_MAX) target=class_method;
+        const SourceFunction *callee=&ctx->bodies[target];
+        if (ctx->identities[target].promises & XR_XIR_FUNCTION_GENERATOR) return true;
+        bool has_body = (callee->node && ((source_item(ctx, callee->node) == XR_HIR_DEF_FUNCTION && source_function_decl_form(ctx, callee->node).body) ||
+            (source_is_method(ctx, callee->node) && source_method_decl_form(ctx, callee->node).body))) ||
+            (callee->checked_library && ctx->functions[target].block_count) ||
+            callee->block_count; /* A generated helper is complete before its first call. */
+        if (!has_body) {
+            XrXirDeclarations declarations;
+            XrXirModule module = source_module_view(ctx, &declarations);
+            if (!xir_strict_utf8_callable(&module, target)) return true;
+        }
     }
     bool initializer=caller->module<ctx->module_count && ctx->modules[caller->module].initializer==ctx->function;
     bool callable=caller->node && (source_item(ctx, caller->node) == XR_HIR_DEF_FUNCTION ||

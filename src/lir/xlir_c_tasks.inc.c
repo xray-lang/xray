@@ -220,6 +220,7 @@ static bool c_typed_pair_step(const LirC *c, uint32_t id) {
 
 static bool c_direct_class_result(const XrLirModule *, XrLirType);
 static bool c_direct_step_tuple(const XrLirModule *, XrLirType);
+static bool c_direct_read_step(const LirC *, uint32_t function);
 
 /* Cache each reachable result and error shape once across the direct-call fixed point. */
 static void c_task_transfer_types(LirC *c) {
@@ -234,7 +235,8 @@ static void c_task_transfer_types(LirC *c) {
             row->step_checked = true;
             const XrLirTypeKind kind = row->shape.kind;
             row->step_inline = kind == XR_LIR_TYPE_SUM || kind == XR_LIR_TYPE_NULLABLE ||
-                kind == XR_LIR_TYPE_TUPLE || kind == XR_LIR_TYPE_RECORD || kind == XR_LIR_TYPE_CALLABLE;
+                kind == XR_LIR_TYPE_TUPLE || kind == XR_LIR_TYPE_RECORD || kind == XR_LIR_TYPE_CALLABLE ||
+                kind == XR_LIR_TYPE_FIXED_ARRAY;
         }
     }
 }
@@ -263,23 +265,31 @@ static bool c_private_direct_step(const LirC *c, uint32_t id) {
         !(c->callable_used && c->callable_used[id - 1]) && !f->closure.callable && !f->generator;
 }
 
+/* A step that function values enter as well. Its callers all use the transfer
+ * that the signature selects, however they name it. */
+static bool c_stored_step(const LirC *c, uint32_t id) {
+    const XrLirFunctionData *f = &c->request->module->functions[id - 1];
+    return f->closure.callable && c->callable_used && c->callable_used[id - 1] &&
+        !f->initializer_module && (c->seen[id - 1] & LIR_C_TASK_BODY) && c_direct_read_step(c, id);
+}
+
 /* A step whose error is one word and whose result has a transfer that such an
  * error leaves alone: a word, a byte Array that may be absent, or the result
  * slot of a class reference or a pair. */
 static bool c_word_error_step(const LirC *c, uint32_t id) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[id - 1];
-    return xr_lir_fieldless_error(m, f->error, NULL) &&
+    return xr_lir_fieldless_error(m, f->error, NULL) && !c_stored_step(c, id) &&
         (f->result == XR_LIR_UNIT || xr_lir_word_scalar(f->result) || xr_lir_nullable_bytes(m, f->result) ||
             c_typed_class_step(c, id) || c_typed_pair_step(c, id));
 }
 
-/* A private direct caller receives the whole error value in the storage of
- * its call. Spawned tasks have no such destination. */
+/* A direct caller and one through a function value receive the whole error
+ * value in the storage of the call. Spawned tasks have no such destination. */
 static bool c_direct_payload_error_step(const LirC *c, uint32_t id) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[id - 1];
-    if (!c_private_direct_step(c, id) || c_word_error_step(c, id) ||
+    if ((!c_private_direct_step(c, id) && !c_stored_step(c, id)) || c_word_error_step(c, id) ||
         (f->error != XR_LIR_ERASED_ERROR && !c_step_inline_shape(c, f->error))) return false;
     return f->result == XR_LIR_UNIT || (f->result >= XR_LIR_I1 && f->result <= XR_LIR_F64) || f->result == XR_LIR_RUNE ||
         c_managed_leaf(c, f->result) || c_direct_class_result(m, f->result) ||
@@ -297,14 +307,11 @@ static bool c_step_stages_result(const LirC *c, uint32_t id) {
 static bool c_direct_class_result(const XrLirModule *module, XrLirType type) {
     return xr_lir_optional_class_reference(module, type) || xr_lir_class_reference_field_type(module, type);
 }
-static bool c_direct_read_step(const LirC *c, uint32_t function);
 /* A step that a caller enters by name or through a function value, with a
  * result that no word and no result slot holds. */
 static bool c_placed_step(const LirC *c, uint32_t id) {
     const XrLirFunctionData *f = &c->request->module->functions[id - 1];
-    const bool stored = f->closure.callable && c->callable_used && c->callable_used[id - 1] &&
-        !f->initializer_module && (c->seen[id - 1] & LIR_C_TASK_BODY) && c_direct_read_step(c, id);
-    return !f->error && (stored || c_private_direct_step(c, id)) &&
+    return !f->error && (c_stored_step(c, id) || c_private_direct_step(c, id)) &&
         c_callable_step_result(c, f->result, f->array_result) == LIR_C_STEP_PLACED;
 }
 
@@ -382,8 +389,9 @@ static bool c_direct_step_result_target(const LirC *c, uint32_t function) {
             c_direct_class_result(module, f->result));
 }
 /* A call of a function value that may suspend and returns through storage of
- * this call. */
+ * this call. The error of one that can throw lands there as well. */
 static bool c_indirect_placed_step(const LirC *c, const XrLirFunctionData *caller, const XrLirInstructionView *v) {
+    if (v->op == XR_LIR_INVOKE_INDIRECT) return c_callable_can_step(c, caller->values[v->operands[0] - 1].type);
     if (v->op != XR_LIR_CALL_INDIRECT || !v->result) return false;
     const XrLirValueData *result = &caller->values[v->result - 1];
     return c_callable_can_step(c, caller->values[v->operands[0] - 1].type) &&
@@ -397,6 +405,7 @@ static bool c_direct_step_result_call(const LirC *c, const XrLirInstructionView 
 
 static bool c_step_staged_call(const LirC *c, const XrLirFunctionData *caller, const XrLirInstructionView *v) {
     if (c_indirect_placed_step(c, caller, v)) {
+        if (v->op == XR_LIR_INVOKE_INDIRECT) return true;
         const XrLirValueData *result = &caller->values[v->result - 1];
         return c_step_inline_result(c, result->type, result->array_element);
     }
@@ -452,24 +461,22 @@ static void c_task_calls(LirC *c) {
                 const XrLirBlockData *block = &f->blocks[b];
                 for (uint32_t i = 0; i < block->instruction_count; ++i) {
                     const XrLirInstructionView *v = &block->instructions[i].view;
-                    if (v->op == XR_LIR_CALL_INDIRECT) {
+                    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
                         if (!c_callable_can_step(c, f->values[v->operands[0] - 1].type)) continue;
                     } else if (!v->callee || !c_task_step(c, v->callee)) continue;
                     if (v->op == XR_LIR_FUNCTION_REF) {
                         const XrLirFunctionData *target = &c->request->module->functions[v->callee - 1];
                         /* A refusal names the callable. */
                         c->source = v->source;
-                        if (target->error) {
-                            c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable cannot throw"); return;
-                        }
-                        if (c_callable_step_result(c, target->result, target->array_result) == LIR_C_STEP_PLACED) {
-                            if (!c_placed_step(c, v->callee)) {
+                        if (c_callable_step_transfer(c, target->error != XR_LIR_TYPE_INVALID, target->result,
+                                target->array_result) == LIR_C_STEP_PLACED) {
+                            if (!c_step_implicit_result_arg(c, v->callee)) {
                                 c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires a resumable owned result");
                                 return;
                             }
                             c->seen[v->callee - 1] |= LIR_C_DIRECT_RESULT_TARGET;
                             c->direct_step_results = true;
-                            c->step_staged_results |= c_step_stages_result(c, v->callee);
+                            c->step_staged_results |= target->error || c_step_stages_result(c, v->callee);
                         }
                         const bool class_ref = xr_lir_scoped_class_ref_target(c->request->module, target);
                         const uint32_t argument_count = target->parameter_count - target->closure.state_capture;
@@ -502,8 +509,7 @@ static void c_task_calls(LirC *c) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending call has an unsupported result or error payload");
                         return;
                     }
-                    if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT &&
-                        v->op != XR_LIR_INVOKE) {
+                    if (v->op != XR_LIR_CALL && v->op != XR_LIR_CALL_INDIRECT && !xr_lir_typed_invoke(v->op)) {
                         c_error(c, XR_LIR_C_UNSUPPORTED, "suspending callable requires ordinary direct step transport");
                         return;
                     }
@@ -515,7 +521,8 @@ static void c_task_calls(LirC *c) {
                     /* The initializer stays on the synchronous startup stack.
                      * A direct invoke with its own result slot can drive the
                      * child here and return through the normal typed error ABI. */
-                    if (root_initializer && v->op == XR_LIR_INVOKE && c_direct_step_result_call(c,v)) continue;
+                    if (root_initializer && (v->op == XR_LIR_INVOKE_INDIRECT ||
+                            (v->op == XR_LIR_INVOKE && c_direct_step_result_call(c,v)))) continue;
                     if (root_driver || (id == c->request->entry.id && !(c->seen[id - 1] & LIR_C_TASK_BODY))) continue;
                     if (!c_task_step(c, id)) {
                         bool forward = v->op == XR_LIR_CALL && !c_direct_step_result_call(c, v) &&
@@ -546,10 +553,6 @@ static void c_task_calls(LirC *c) {
             for (uint32_t i = 0; i < block->instruction_count; ++i) {
                 const XrLirInstructionView *v = &block->instructions[i].view;
                 if ((c->seen[id - 1] & LIR_C_TASK_BODY) && c_unit_step_site(c, f, v)) c->unit_step_callers = true;
-                if (v->op == XR_LIR_INVOKE_INDIRECT && c_task_step(c, id)) {
-                    c_error(c, XR_LIR_C_UNSUPPORTED, "throwing callable requires a synchronous native caller");
-                    return;
-                }
                 if ((v->op != XR_LIR_CALL && !c_step_invoke(c, id, v)) || !c_task_step(c, v->callee) ||
                     !c_located(&v->source)) continue;
                 /* An owned Invoke already reserves its location at admission. */
@@ -565,7 +568,7 @@ static void c_task_calls(LirC *c) {
 }
 
 static bool c_task_call_site(const LirC *c, const XrLirInstructionView *v) {
-    if (v->op == XR_LIR_CALL_INDIRECT) {
+    if (v->op == XR_LIR_CALL_INDIRECT || v->op == XR_LIR_INVOKE_INDIRECT) {
         const XrLirFunctionData *f = &c->request->module->functions[c->function.id - 1];
         return c_callable_can_step(c, f->values[v->operands[0] - 1].type);
     }
@@ -812,7 +815,7 @@ static bool c_step_value_formal(const LirC *c, XrLirType type) {
     XrLirTypeView shape;
     return xr_lir_type_view(c->request->module, type, &shape) == XR_LIR_OK && !c_indirect_parameter(c, type) &&
         (shape.kind == XR_LIR_TYPE_NULLABLE || shape.kind == XR_LIR_TYPE_SUM ||
-         shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD);
+         shape.kind == XR_LIR_TYPE_TUPLE || shape.kind == XR_LIR_TYPE_RECORD || shape.kind == XR_LIR_TYPE_FIXED_ARRAY);
 }
 
 static bool c_step_formal(const LirC *c, XrLirType type) {
@@ -1192,7 +1195,9 @@ static void c_task_frame(LirC *c) {
                 const XrLirInstructionView *call = &f->blocks[b].instructions[i].view;
                 if (!c_step_staged_call(c, f, call)) continue;
                 if (!call->callee) {
-                    c_format(c, "        %s b%u_i%u;\n", c_type(c, call->type), b, i);
+                    if (call->type != XR_LIR_UNIT) c_format(c, "        %s b%u_i%u;\n", c_type(c, call->type), b, i);
+                    if (call->op == XR_LIR_INVOKE_INDIRECT)
+                        c_format(c, "        %s b%u_e%u;\n", c_type(c, c_invoked_error(c, call)), b, i);
                     continue;
                 }
                 const XrLirFunctionData *callee = &c->request->module->functions[call->callee - 1];

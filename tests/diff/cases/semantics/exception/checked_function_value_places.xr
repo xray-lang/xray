@@ -1,0 +1,107 @@
+// A function value that can throw is kept, passed on, called again and stopped
+// at an await like every other function value.
+enum Bad { Neg { by: i64 }, Zero }
+enum Other { Text { why: string } }
+struct Step { name: string; run: fn(i64) throws(Bad) -> string }
+
+fn text(e: Bad) -> string { return match (e) { Bad.Neg { by } => "neg ${by}", Bad.Zero => "zero" } }
+fn check(n: i64) throws(Bad) -> string {
+    if (n < 0) { throw Bad.Neg { by: n } }
+    if (n == 0) { throw Bad.Zero }
+    return "ok${n}"
+}
+fn show(f: fn(i64) throws(Bad) -> string, n: i64) {
+    try { print(f(n)) } catch (e) { print(text(e)) }
+}
+
+// The caller of a caller gets the error, and what it owned is released.
+fn through(f: fn(i64) throws(Bad) -> string, n: i64) throws(Bad) -> string {
+    const kept = ["before", "${n}"]
+    defer { print("left", kept.join(" ")) }
+    return f(n) + "!"
+}
+fn wider(f: fn(i64) throws(Bad) -> string, n: i64) throws(Bad | Other) -> string {
+    if (n == 7) { throw Other.Text { why: "seven" } }
+    return f(n)
+}
+
+fn retry<T>(f: fn(i64) throws(Bad) -> T, first: i64) throws(Bad) -> T {
+    var n = first
+    while (n < 1) {
+        try { return f(n) } catch (e) { print("again", text(e)) }
+        n += 1
+    }
+    return f(n)
+}
+
+class Counter {
+    seen: i64
+    tag: string
+    init(tag: string) { this.seen = 0; this.tag = tag }
+    next(n: i64) throws(Bad) -> string {
+        this.seen += 1
+        return this.tag + check(n)
+    }
+}
+class Loud extends Counter {
+    init() { super("loud ") }
+    override next(n: i64) throws(Bad) -> string {
+        if (n == 5) { throw Bad.Neg { by: 5 } }
+        return "LOUD" + "${n}"
+    }
+}
+
+const table: Array<fn(i64) throws(Bad) -> string> = [check, (n: i64) => "own" + check(n + 1)]
+var chosen: fn(i64) throws(Bad) -> string = check
+
+fn places() {
+    for (f in table) { show(f, 0) }
+    show(chosen, -4)
+    chosen = table[1]
+    show(chosen, 1)
+    const word = "w"
+    const steps = [Step{name: "plain", run: check}, Step{name: "own", run: (n: i64) => word + check(n)}]
+    for (s in steps) { print(s.name); show(s.run, 2); show(s.run, 0) }
+}
+fn passing() {
+    show((n: i64) => through(check, n), 3)
+    show((n: i64) => through(check, n), -3)
+    for (n in [7, 0, 1]) {
+        try { print(wider(check, n)) } catch (e: Bad) { print(text(e)) } catch (e: Other) {
+            print(match (e) { Other.Text { why } => why })
+        }
+    }
+    try {
+        print(retry(check, -1))
+        print(len(retry((n: i64) => { if (n < 1) { throw Bad.Zero }; return [n, n + 1] }, 0)))
+    } catch (e) { print(text(e)) }
+    print((try? check(-1)) ?? "none", (try? through(check, 4)) ?? "none")
+}
+fn counting() {
+    var calls = 0
+    const f = (n: i64) => { calls += 1; return check(n - calls) }
+    show(f, 3); show(f, 2); show(f, 1)
+    print(calls)
+    const c = Counter("c ")
+    const l = Loud()
+    show(c.next, 1); show(c.next, 0)
+    for (k in [c, l]) { show(k.next, 5) }
+    print(c.seen, l.seen)
+}
+fn waiting(word: string) {
+    const slow = (n: i64) => { Task.yieldNow(); const r = check(n); Task.yieldNow(); return word + r }
+    for (n in [2, 0, -2]) { show(slow, n); Task.yieldNow() }
+    print(word)
+}
+fn worker(f: sendable fn(i64) throws(Bad) -> string, n: i64) throws(Bad) -> string { return f(n) }
+
+places()
+passing()
+counting()
+waiting("slow ")
+const other = go waiting("task ")
+await other
+for (n in [6, 0]) {
+    const t = go worker(check, n)
+    try { print(await t) } catch (e) { print(text(e)) }
+}

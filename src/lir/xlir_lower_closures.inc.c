@@ -11,7 +11,8 @@
  *   ends with the frame. An environment on the heap owns its captures, and the
  *   function value owns the environment. A closure stays in the frame when no
  *   one else keeps it and all that it captures belongs to a caller or is plain
- *   bytes. The receiver is all that a method value captures.
+ *   bytes. The receiver is all that a method value captures. A function value
+ *   that gets a type with more errors is captured by the one that stands for it.
  *   A variable that a heap environment captures moves to a Cell with an owner
  *   count of its own, in every function that names it.
  *   A variable that is in use while its function waits moves there as well,
@@ -46,10 +47,11 @@ static bool lower_text_reference(const Lower *c, uint32_t function, uint32_t ins
 static uint32_t lower_closure_size(const Lower *c, uint32_t function, uint32_t instruction) {
     const XrXirInstruction *op = &c->source->functions[function].instructions[instruction];
     if (op->op == XR_XIR_CLASS_METHOD_REF) return lower_class_call(c, function, instruction) ? 1 : 0;
-    return op->op == XR_XIR_FUNCTION_REF && !lower_text_reference(c, function, instruction) ? op->args[1] : 0;
+    if (op->op == XR_XIR_FUNCTION_REF) return lower_text_reference(c, function, instruction) ? 0 : op->args[1];
+    return lower_adapts_error(c, &c->source->functions[function], op) ? 1 : 0;
 }
 static uint32_t lower_closure_capture(const XrXirFunction *f, const XrXirInstruction *reference, uint32_t p) {
-    return reference->op == XR_XIR_CLASS_METHOD_REF ? reference->args[0] : f->operands[reference->args[0] + p];
+    return reference->op == XR_XIR_FUNCTION_REF ? f->operands[reference->args[0] + p] : reference->args[0];
 }
 static bool lower_heap_closure(const Lower *c, uint32_t function, uint32_t instruction) {
     return lower_closure_fact(c, function, c->source->functions[function].parameter_count + instruction,
@@ -62,6 +64,9 @@ static XrLirType lower_owned_cell_type(const Lower *c, XrXirType type) {
 /* The physical type of a value. That of a binding depends on who captures it. */
 static XrLirType lower_stored_type(const LowerFunction *f, uint32_t value, XrXirType type) {
     if (lower_owned_cell(f->owner, f->owner->function, value)) return lower_owned_cell_type(f->owner, type);
+    const XrXirInstruction *made = lower_place_definition(f->source, value);
+    if (made && lower_adapts_error(f->owner, f->source, made))
+        return lower_type(f->owner, lower_made_callable(f->owner, f->source, made));
     XrXirType contents = lower_binding_contents(f->owner, f->source, value);
     return contents == XR_XIR_NEVER ? lower_type(f->owner, type) : lower_cell_type(f->owner, contents);
 }
@@ -120,8 +125,13 @@ static bool lower_owned_cell_mark(Lower *c, uint32_t function, uint32_t value, b
 }
 
 /* The operation gives its result the environment of its operand. */
-static bool lower_closure_alias(XrXirOp op) {
-    return op == XR_XIR_COPY || op == XR_XIR_FUNCTION_WEAKEN || op == XR_XIR_VALUE_TAKE;
+static bool lower_closure_alias(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    return (op->op == XR_XIR_COPY || op->op == XR_XIR_VALUE_TAKE || op->op == XR_XIR_FUNCTION_WEAKEN) &&
+        !lower_adapts_error(c, f, op);
+}
+/* The operation captures its operands in an environment. */
+static bool lower_closure_captures_operands(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op) {
+    return op->op == XR_XIR_FUNCTION_REF || lower_adapts_error(c, f, op);
 }
 static bool lower_moves_argument(const Lower *c, const XrXirFunction *f, const XrXirInstruction *call, uint32_t a) {
     if (call->op == XR_XIR_CALL || call->op == XR_XIR_INVOKE) {
@@ -136,14 +146,15 @@ static bool lower_moves_argument(const Lower *c, const XrXirFunction *f, const X
 /* Whether operand A of OP needs a function value with an owner. A heap
  * environment is one too, once the closures around it have their place. */
 static bool lower_closure_kept(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
-    if (lower_closure_alias(op->op) || op->op == XR_XIR_RELEASE || op->op == XR_XIR_FUNCTION_REF) return false;
+    if (lower_closure_alias(c, f, op) || op->op == XR_XIR_RELEASE ||
+        lower_closure_captures_operands(c, f, op)) return false;
     return (op->op != XR_XIR_CALL && op->op != XR_XIR_INVOKE && op->op != XR_XIR_CALL_INDIRECT &&
         op->op != XR_XIR_INVOKE_INDIRECT) || lower_moves_argument(c, f, op, a);
 }
 /* Whether another function may keep the function value that is operand A of OP.
- * The placement of a closure counts this, and a method value has none. */
+ * The placement of a closure counts this. No other function value has one. */
 static bool lower_closure_escapes(const Lower *c, const XrXirFunction *f, const XrXirInstruction *op, uint32_t a) {
-    if (op->op == XR_XIR_FUNCTION_REF) return true;
+    if (lower_closure_captures_operands(c, f, op)) return true;
     if (op->op == XR_XIR_CALL || op->op == XR_XIR_INVOKE)
         return xr_xir_function_parameter_escaping(&c->source->functions[op->immediate], a);
     if (op->op != XR_XIR_CALL_INDIRECT && op->op != XR_XIR_INVOKE_INDIRECT) return false;
@@ -152,10 +163,10 @@ static bool lower_closure_escapes(const Lower *c, const XrXirFunction *f, const 
     return !signature || a >= signature->parameter_count || signature->parameters[a].escaping;
 }
 /* The constructor that VALUE names, or UINT32_MAX for any other value. */
-static uint32_t lower_closure_constructor(const XrXirFunction *f, uint32_t value) {
+static uint32_t lower_closure_constructor(const Lower *c, const XrXirFunction *f, uint32_t value) {
     const XrXirInstruction *op;
-    while ((op = lower_place_definition(f, value)) && lower_closure_alias(op->op)) value = op->args[0];
-    return op && (op->op == XR_XIR_FUNCTION_REF || op->op == XR_XIR_CLASS_METHOD_REF) ?
+    while ((op = lower_place_definition(f, value)) && lower_closure_alias(c, f, op)) value = op->args[0];
+    return op && (lower_closure_captures_operands(c, f, op) || op->op == XR_XIR_CLASS_METHOD_REF) ?
         value - f->parameter_count : UINT32_MAX;
 }
 
@@ -168,7 +179,7 @@ static bool lower_capture_owned(const Lower *c, uint32_t function, uint32_t valu
         return value >= f->parameter_count && lower_owned_cell(c, function, value);
     if (!lower_managed_type(c, lower_type(c, type))) return false;
     if (xr_xir_type_is_callable(c->source->types, type)) {
-        uint32_t constructor = lower_closure_constructor(f, value);
+        uint32_t constructor = lower_closure_constructor(c, f, value);
         if (constructor != UINT32_MAX) return lower_heap_closure(c, function, constructor);
         const XrXirInstruction *op;
         while ((op = lower_place_definition(f, value)) && (op->op == XR_XIR_COPY || op->op == XR_XIR_FUNCTION_WEAKEN))
@@ -221,8 +232,8 @@ static bool lower_closure_uses(Lower *c, const LowerClosure *closures, uint32_t 
         const XrXirInstruction *reference = &body->instructions[row->instruction];
         XrXirLifetime lifetime;
         uint32_t value = body->parameter_count + row->instruction;
-        /* The uses below decide alone about a method value. */
-        if (reference->op == XR_XIR_CLASS_METHOD_REF) lifetime = XR_XIR_LIFETIME_ACTIVATION;
+        /* The uses below decide alone about any other function value. */
+        if (reference->op != XR_XIR_FUNCTION_REF) lifetime = XR_XIR_LIFETIME_ACTIVATION;
         else if (xr_xir_compile_closure_placement(c->request->closed, row->function, value, &lifetime) != XR_XIR_OK)
             lifetime = XR_XIR_LIFETIME_UNRESOLVED;
         bool atomic = false;
@@ -239,10 +250,10 @@ static bool lower_closure_uses(Lower *c, const LowerClosure *closures, uint32_t 
             for (uint32_t a = op->op == XR_XIR_PHI ? 1u : 0u; a < operands; a += op->op == XR_XIR_PHI ? 2u : 1u) {
                 uint32_t used = xr_xir_op_uses_operand_table(op->op) ? body->operands[op->args[0] + a] : op->args[a];
                 if (!xr_xir_type_is_callable(c->source->types, xr_xir_operand_type(body, used))) continue;
-                uint32_t constructor = lower_closure_constructor(body, used);
+                uint32_t constructor = lower_closure_constructor(c, body, used);
                 if (constructor == UINT32_MAX || !lower_closure_size(c, row->function, constructor)) continue;
-                bool method = body->instructions[constructor].op == XR_XIR_CLASS_METHOD_REF;
-                if ((lower_closure_kept(c, body, op, a) || (method && lower_closure_escapes(c, body, op, a))) &&
+                bool placed = body->instructions[constructor].op == XR_XIR_FUNCTION_REF;
+                if ((lower_closure_kept(c, body, op, a) || (!placed && lower_closure_escapes(c, body, op, a))) &&
                     !lower_closure_mark(c, row->function, body->parameter_count + constructor, LOWER_CLOSURE_HEAP, changed))
                     return false;
             }
@@ -274,7 +285,7 @@ static bool lower_closure_captures(Lower *c, const LowerClosure *row, bool *chan
             heap = true;
         }
         uint32_t inner = heap && xr_xir_type_is_callable(c->source->types, type) ?
-            lower_closure_constructor(body, capture) : UINT32_MAX;
+            lower_closure_constructor(c, body, capture) : UINT32_MAX;
         if (inner != UINT32_MAX && lower_closure_size(c, row->function, inner) &&
             !lower_closure_mark(c, row->function, body->parameter_count + inner, LOWER_CLOSURE_HEAP, changed))
             return false;
@@ -287,7 +298,7 @@ static bool lower_closure_captures(Lower *c, const LowerClosure *row, bool *chan
 static bool lower_capture_bounded(const Lower *c, uint32_t function, uint32_t value) {
     const XrXirFunction *f = &c->source->functions[function];
     const XrXirInstruction *op;
-    while ((op = lower_place_definition(f, value)) && lower_closure_alias(op->op)) value = op->args[0];
+    while ((op = lower_place_definition(f, value)) && lower_closure_alias(c, f, op)) value = op->args[0];
     if (!op) return value < c->source->declarations->functions[function].capture_count ?
         lower_closure_fact(c, function, value, LOWER_FORMAL_BOUNDED) : !xr_xir_function_parameter_escaping(f, value);
     uint32_t size = lower_closure_size(c, function, value - f->parameter_count);
@@ -307,10 +318,6 @@ static bool lower_closure_admit(Lower *c, const LowerClosure *row) {
     const XrXirFunction *body = &c->source->functions[row->function];
     const XrXirInstruction *reference = &body->instructions[row->instruction];
     bool heap = lower_heap_closure(c, row->function, row->instruction);
-    if (heap && c->closure_trial && xr_xir_callable_error(c->source->types, reference->type) != XR_XIR_NEVER) {
-        c->closure_refused = true;
-        return false;
-    }
     for (uint32_t p = 0; p < lower_closure_size(c, row->function, row->instruction); ++p) {
         uint32_t capture = lower_closure_capture(body, reference, p);
         XrXirType type = xr_xir_operand_type(body, capture);
@@ -440,6 +447,7 @@ static bool lower_closures(Lower *c) {
         for (uint32_t n = 0; good && n < count; ++n) {
             const XrXirFunction *body = &c->source->functions[closures[n].function];
             const XrXirInstruction *reference = &body->instructions[closures[n].instruction];
+            if (reference->op != XR_XIR_FUNCTION_REF) continue;
             for (uint32_t p = 0; good && p < lower_closure_size(c, closures[n].function, closures[n].instruction); ++p) {
                 uint32_t capture = lower_closure_capture(body, reference, p);
                 if (xr_xir_type_is_callable(c->source->types, xr_xir_operand_type(body, capture)) &&
@@ -465,7 +473,7 @@ static bool lower_borrowed_callable(const LowerFunction *f, uint32_t value) {
         !xr_xir_type_is_callable(c->source->types, xr_xir_operand_type(f->source, value))) return false;
     bool taken = false;
     const XrXirInstruction *op;
-    while ((op = lower_place_definition(f->source, value)) && lower_closure_alias(op->op)) {
+    while ((op = lower_place_definition(f->source, value)) && lower_closure_alias(c, f->source, op)) {
         taken |= op->op == XR_XIR_VALUE_TAKE;
         value = op->args[0];
     }
