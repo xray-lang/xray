@@ -1,0 +1,39 @@
+// An enum can hold another enum whose field is a tuple or a function.
+enum Mark { At { place: (i64, string) }, Run { step: fn(i64) -> i64 }, None }
+enum Entry { Marked { mark: Mark, weight: i64 }, Pair { left: Mark, right: Mark }, Empty }
+fn plus(n: i64) -> i64 { return n + 1 }
+fn told(mark: Mark) -> string {
+    return match (mark) {
+        Mark.At { place } => "${place}",
+        Mark.Run { step } => "${step(40)}",
+        Mark.None => "none",
+    }
+}
+fn show(entry: Entry) {
+    match (entry) {
+        Entry.Marked { mark, weight } => print(told(mark), weight),
+        Entry.Pair { left, right } => print(told(left), told(right)),
+        Entry.Empty => print("empty"),
+    }
+}
+fn made(n: i64) -> Entry {
+    if (n == 0) { return Entry.Marked { mark: Mark.At { place: (4, "x") }, weight: 9 } }
+    if (n == 1) { return Entry.Pair { left: Mark.Run { step: plus }, right: Mark.At { place: (n, "y") } } }
+    return Entry.Empty
+}
+fn maybe(n: i64) -> Entry? {
+    if (n < 3) { return made(n) }
+    return null
+}
+for (n in 0..3) { show(made(n)) }
+const all = [made(0), made(1), made(2)]
+for (entry in all) { show(entry) }
+const named: Map<string, Entry> = {"a": made(1)}
+const found = named.get("a")
+if (found != null) { show(found) }
+fn shown(n: i64) {
+    const entry = maybe(n)
+    if (entry != null) { show(entry) } else { print("nothing") }
+}
+shown(0)
+shown(3)
