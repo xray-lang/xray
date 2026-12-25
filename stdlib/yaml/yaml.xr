@@ -1,89 +1,23 @@
-// yaml - typed pure-Xray YAML 1.2 parser and writer.
-//
-// YAML is an L4 format module: the public parse/stringify/value-builder
-// semantics live here. The value model is a typed `YamlValue` ADT (no JSON.Value
-// discriminator tree) whose plain scalars follow the YAML 1.2 core schema.
+// yaml - pure-Xray YAML 1.2 parser and writer.
 //
 // The parser is a recursive descent over the UTF-8 bytes of the text. Every
 // indicator of the grammar is ASCII, so a cut at one never splits a character.
-// Mapping keys are strings; tags, explicit keys ('?') and collections as keys
-// are reported instead of being read wrongly.
-//
-// Sequence and mapping values own their collection snapshots. A tagged value
-// owns a singleton child collection, so every recursive edge has Array storage.
-// Anchors resolve inline during parsing; tag syntax raises a typed YamlError.
+// Plain scalars have the types of the core schema. Mapping keys are strings;
+// tags, explicit keys ('?') and collections as keys are reported instead of
+// being read wrongly. An alias is replaced by the value of its anchor.
 
 import base64
-import io
-import { IoError } from io
 import math
 
-const YAML_MAX_DEPTH = 256
+// How many containers may nest in a value that is read or written. A caller can
+// only ask for less.
+const MAX_DEPTH = 256
 // How many nodes the aliases of one document may add to those it spells out.
 // Without a bound a few lines name a value that no reader can walk through.
-const YAML_MAX_ALIAS_NODES = 1000000
+const MAX_ALIAS_NODES = 1000000
 
-// ===== Value model =====
-
-export class YamlAnchor {
-    name: string
-
-    init(name: string) {
-        this.name = name
-    }
-}
-
-export class YamlTag {
-    handle: string
-    suffix: string
-
-    init(handle: string, suffix: string) {
-        this.handle = handle
-        this.suffix = suffix
-    }
-}
-
-fn _latestMappingEntries(keys: Array<string>) -> Map<string, i64> {
-    var latest: Map<string, i64> = {}
-    for (var i = 0; i < len(keys); i++) { latest.set(keys[i], i) }
-    return latest
-}
-
-// The last value of a repeated key wins and its first occurrence determines
-// the position.
-fn _mappingOf(keys: move Array<string>, values: move Array<YamlValue>) -> YamlValue {
-    const latest = _latestMappingEntries(keys)
-    if (len(latest) == len(keys)) { return YamlValue.Mapping { keys: keys, values: values } }
-    var emitted: Map<string, i64> = {}
-    var distinctKeys: Array<string> = []
-    var distinctValues: Array<YamlValue> = []
-    for (var i = 0; i < len(keys); i++) {
-        const key = keys[i]
-        if (emitted.containsKey(key)) { continue }
-        emitted.set(key, i)
-        distinctKeys.push(key)
-        const newest = values[latest.get(key)!]
-        distinctValues.push(move newest)
-    }
-    return YamlValue.Mapping { keys: distinctKeys, values: distinctValues }
-}
-
-export enum YamlValue {
-    Null,
-    Boolean { value: bool },
-    Integer { value: i64 },
-    Float { value: f64 },
-    String { value: string },
-    Binary { bytes: Array<u8> },
-    Sequence { items: Array<YamlValue> },
-    Mapping { keys: Array<string>, values: Array<YamlValue> },
-    Tagged { tag: YamlTag, children: Array<YamlValue> },
-    Alias { anchor: YamlAnchor }
-}
-
-// ===== Diagnostics & errors =====
-
-export enum YamlErrorKind {
+// Problem - What is wrong with a document, or with a value to be written.
+export enum Problem {
     AliasLimitExceeded,
     InvalidMapping,
     InvalidScalar,
@@ -94,250 +28,124 @@ export enum YamlErrorKind {
     UnsupportedFeature
 }
 
-export class YamlDiagnostic {
-    kind: YamlErrorKind
-    line: i64
-    column: i64
-    message: string
+// YamlError - The first mistake in a document. Lines and columns count from 1,
+// columns in characters. An error of stringify has no place and says 0:0.
+export enum YamlError {
+    At { problem: Problem, line: i64, column: i64, message: string }
+}
 
-    init(kind: YamlErrorKind, line: i64, column: i64, message: string) {
-        this.kind = kind
+// YamlPathError - Nothing stands at a path, or a value of another type does.
+export enum YamlPathError {
+    NotFound { path: string },
+    TypeMismatch { path: string }
+}
+
+// Diagnostic - One mistake that parseReport found. The fields are those of
+// YamlError.At.
+export final class Diagnostic {
+    const problem: Problem
+    const line: i64
+    const column: i64
+    const message: string
+
+    init(problem: Problem, line: i64, column: i64, message: string) {
+        this.problem = problem
         this.line = line
         this.column = column
         this.message = message
     }
 }
 
-// An error of the writer has line 0 and column 0.
-export enum YamlError {
-    AliasLimitExceeded { line: i64, column: i64, message: string },
-    InvalidMapping { line: i64, column: i64, message: string },
-    InvalidScalar { line: i64, column: i64, message: string },
-    InvalidSyntax { line: i64, column: i64, message: string },
-    MaxDepthExceeded { line: i64, column: i64, message: string },
-    UndefinedAlias { line: i64, column: i64, message: string },
-    UnsupportedTag { line: i64, column: i64, message: string },
-    UnsupportedFeature { line: i64, column: i64, message: string },
-    Io { message: string }
-}
+// Report - What is left of a document without its mistakes, and every mistake.
+export final class Report {
+    const value: Value
+    const diagnostics: Array<Diagnostic>
 
-fn _parseError(diagnostic: YamlDiagnostic) -> YamlError {
-    const line = diagnostic.line
-    const column = diagnostic.column
-    const message = diagnostic.message
-    return match (diagnostic.kind) {
-        YamlErrorKind.AliasLimitExceeded => YamlError.AliasLimitExceeded { line: line, column: column, message: message },
-        YamlErrorKind.InvalidMapping => YamlError.InvalidMapping { line: line, column: column, message: message },
-        YamlErrorKind.InvalidScalar => YamlError.InvalidScalar { line: line, column: column, message: message },
-        YamlErrorKind.InvalidSyntax => YamlError.InvalidSyntax { line: line, column: column, message: message },
-        YamlErrorKind.MaxDepthExceeded => YamlError.MaxDepthExceeded { line: line, column: column, message: message },
-        YamlErrorKind.UndefinedAlias => YamlError.UndefinedAlias { line: line, column: column, message: message },
-        YamlErrorKind.UnsupportedTag => YamlError.UnsupportedTag { line: line, column: column, message: message },
-        YamlErrorKind.UnsupportedFeature => YamlError.UnsupportedFeature { line: line, column: column, message: message },
-    }
-}
-
-export class YamlParseReport {
-    const data: YamlValue
-    const diagnostics: Array<YamlDiagnostic>
-    const anchors: i64
-
-    init(data: move YamlValue, diagnostics: move Array<YamlDiagnostic>, anchors: i64) {
-        this.data = data
+    init(value: move Value, diagnostics: move Array<Diagnostic>) {
+        this.value = value
         this.diagnostics = diagnostics
-        this.anchors = anchors
     }
 }
 
-// ===== Access API =====
-//
-// The typed accessors are module-level functions (matching internally) rather
-// than methods on the `YamlValue` enum: enum instance methods are not currently
-// callable across a module boundary, so a `value.asInt()` form would break for
-// importers. Free functions that `match` internally are unaffected. `match` on
-// `YamlValue` remains available to callers who prefer pattern matching directly.
-//
-// The scalar length helper is named `length` rather than `len`: the builtin
-// `len` cannot be shadowed by a module function (E0352), so the free function
-// keeps the toml `length` house name.
+// Anchor - The name that an alias refers to.
+export final class Anchor implements Sendable {
+    const name: string
 
-fn _emptyStrings() -> Array<string> {
-    var out: Array<string> = []
-    return out
+    init(name: string) { this.name = name }
 }
 
-export fn isNull(value: YamlValue) -> bool {
-    return match (value) {
-        YamlValue.Null => true,
-        _              => false,
+// Tag - The two parts of a tag such as !custom: the handle ! and the suffix.
+export final class Tag implements Sendable {
+    const handle: string
+    const suffix: string
+
+    init(handle: string, suffix: string) {
+        this.handle = handle
+        this.suffix = suffix
     }
 }
 
-export fn asBool(value: YamlValue) -> bool? {
-    return match (value) {
-        YamlValue.Boolean { value: b } => b,
-        _                    => null,
+// Readable - The types that read and require give: bool, i64, f64, string,
+// Array<u8>, Array<Value> and Value.
+export interface Readable {}
+
+// Writable - The types that value takes: bool, numbers except u64, string,
+// Array<u8>, Value, and arrays and string maps of these.
+export interface Writable {}
+
+// Value - One value of a document. A path names it from the root: a string
+// selects a key of a mapping, and an integer an element of a sequence. parse
+// gives no Tagged and no Alias; they are for stringify, which writes a tag
+// before its one child.
+export enum Value {
+    Null,
+    Boolean { value: bool },
+    Integer { value: i64 },
+    Float { value: f64 },
+    String { value: string },
+    Binary { bytes: Array<u8> },
+    Sequence { items: Array<Value> },
+    Mapping { keys: Array<string>, values: Array<Value> },
+    Tagged { tag: Tag, children: Array<Value> },
+    Alias { anchor: Anchor }
+
+    // read - The value at a path as T, or null if there is none or it has
+    // another type. Without a path it is this value.
+    read<T: Readable>(...path: string | i64) -> T? {
+        return _at<T>(this, path, (found: Value) => _readAs<T>(found))
     }
-}
 
-export fn asInt(value: YamlValue) -> i64? {
-    return match (value) {
-        YamlValue.Integer { value: n } => n,
-        _                    => null,
+    // require - The value at a path as T, or an error that names the path.
+    require<T: Readable>(...path: string | i64) throws(YamlPathError) -> T {
+        if (!_leads(this, path)) { throw YamlPathError.NotFound { path: _pathText(path) } }
+        const out = _at<T>(this, path, (found: Value) => _readAs<T>(found))
+        if (out == null) { throw YamlPathError.TypeMismatch { path: _pathText(path) } }
+        return out!
     }
-}
 
-export fn asFloat(value: YamlValue) -> f64? {
-    return match (value) {
-        YamlValue.Float { value: f } => f,
-        _                  => null,
+    // hasPath - Whether a value stands at the path.
+    hasPath(...path: string | i64) -> bool { return _leads(this, path) }
+
+    // write - Put a value at a path. Everything before the last part has to be
+    // there. A key that is not in its mapping is added at the end.
+    ref write(path: Array<string | i64>, value: Value) throws(YamlPathError) {
+        _checkEdit(this, path)
+        _writeAt(ref this, path, 0, copy value)
     }
-}
 
-export fn asString(value: YamlValue) -> string? {
-    return match (value) {
-        YamlValue.String { value: s } => s,
-        _                   => null,
+    // remove - Take the value at a path out, and say whether there was one.
+    ref remove(...path: string | i64) throws(YamlPathError) -> bool {
+        _checkEdit(this, path, removes: true)
+        if (!_leads(this, path)) { return false }
+        _removeAt(ref this, path, 0)
+        return true
     }
-}
 
-export fn asBinary(value: YamlValue) -> Array<u8>? {
-    match (value) {
-        YamlValue.Binary { bytes } => { return copy bytes },
-        _ => { return null },
+    // keys - The keys of a mapping in the order of the document, and none for
+    // another value.
+    keys() -> Array<string> {
+        return match (this) { Value.Mapping { keys, values } => copy keys, _ => [] }
     }
-    return null
-}
-
-export fn asSequence(value: YamlValue) -> Array<YamlValue>? {
-    match (value) {
-        YamlValue.Sequence { items } => { return copy items },
-        _                         => { return null },
-    }
-    return null
-}
-
-export fn asTag(value: YamlValue) -> YamlTag? {
-    match (value) {
-        YamlValue.Tagged { tag } => { return tag },
-        _ => { return null },
-    }
-    return null
-}
-
-export fn taggedContent(value: YamlValue) -> YamlValue? {
-    match (value) {
-        YamlValue.Tagged { children } => {
-            if (len(children) != 1) { return null }
-            return copy children[0]
-        },
-        _ => { return null },
-    }
-    return null
-}
-
-export fn asAlias(value: YamlValue) -> YamlAnchor? {
-    match (value) {
-        YamlValue.Alias { anchor } => { return anchor },
-        _ => { return null },
-    }
-    return null
-}
-
-// Value bound to `key` inside a Mapping (null for non-mappings / missing key).
-export fn get(value: YamlValue, key: string) -> YamlValue? {
-    match (value) {
-        YamlValue.Mapping { keys, values } => {
-            for (var i = 0; i < len(keys) && i < len(values); i++) {
-                if (keys[i] == key) { return copy values[i] }
-            }
-            return null
-        },
-        _                    => { return null },
-    }
-    return null
-}
-
-// Element at `index` inside a Sequence (null when out of range / not a sequence).
-export fn at(value: YamlValue, index: i64) -> YamlValue? {
-    match (value) {
-        YamlValue.Sequence { items } => {
-            if (index < 0 || index >= len(items)) { return null }
-            return copy items[index]
-        },
-        _ => { return null },
-    }
-    return null
-}
-
-// Element count of a Sequence or Mapping (0 otherwise).
-export fn length(value: YamlValue) -> i64 {
-    match (value) {
-        YamlValue.Sequence { items } => { return len(items) },
-        YamlValue.Mapping { keys } => { return len(keys) },
-        _                         => { return 0 },
-    }
-    return 0
-}
-
-// Ordered keys of a Mapping (empty otherwise).
-export fn keys(value: YamlValue) -> Array<string> {
-    match (value) {
-        YamlValue.Mapping { keys } => { return copy keys },
-        _                    => { return _emptyStrings() },
-    }
-    return _emptyStrings()
-}
-
-// ===== Builders =====
-
-export fn nullValue() -> YamlValue {
-    return YamlValue.Null
-}
-
-export fn boolValue(value: bool) -> YamlValue {
-    return YamlValue.Boolean { value: value }
-}
-
-export fn intValue(value: i64) -> YamlValue {
-    return YamlValue.Integer { value: value }
-}
-
-export fn floatValue(value: f64) -> YamlValue {
-    return YamlValue.Float { value: value }
-}
-
-export fn stringValue(value: string) -> YamlValue {
-    return YamlValue.String { value: value }
-}
-
-export fn binaryValue(value: move Array<u8>) -> YamlValue {
-    return YamlValue.Binary { bytes: value }
-}
-
-export fn sequenceValue(items: move Array<YamlValue>) -> YamlValue {
-    return YamlValue.Sequence { items: items }
-}
-
-// Construct an ordered mapping from equally sized snapshots with unique keys.
-export fn mappingValue(keys: move Array<string>, values: move Array<YamlValue>) -> YamlValue? {
-    if (len(keys) != len(values)) { return null }
-    var seen: Map<string, i64> = {}
-    for (var i = 0; i < len(keys); i++) {
-        const key = keys[i]
-        if (seen.containsKey(key)) { return null }
-        seen.set(key, i)
-    }
-    return YamlValue.Mapping { keys: keys, values: values }
-}
-
-export fn taggedValue(tag: YamlTag, value: move YamlValue) -> YamlValue {
-    return YamlValue.Tagged { tag: tag, children: [value] }
-}
-
-export fn aliasValue(name: string) -> YamlValue {
-    var anchor = YamlAnchor(name)
-    return YamlValue.Alias { anchor: anchor }
 }
 
 // ===== Characters =====
@@ -460,56 +268,57 @@ fn _decimalForm(bytes: Array<u8>) -> i64 {
 
 // Give a plain scalar the type of the YAML 1.2 core schema. An integer outside
 // the i64 range keeps its text.
-fn _resolvePlain(text: string) -> YamlValue {
-    const word = match (text) {
-        "" => YamlValue.Null,
-        "~" => YamlValue.Null,
-        "null" => YamlValue.Null,
-        "Null" => YamlValue.Null,
-        "NULL" => YamlValue.Null,
-        "true" => YamlValue.Boolean { value: true },
-        "True" => YamlValue.Boolean { value: true },
-        "TRUE" => YamlValue.Boolean { value: true },
-        "false" => YamlValue.Boolean { value: false },
-        "False" => YamlValue.Boolean { value: false },
-        "FALSE" => YamlValue.Boolean { value: false },
-        ".nan" => YamlValue.Float { value: math.NAN },
-        ".NaN" => YamlValue.Float { value: math.NAN },
-        ".NAN" => YamlValue.Float { value: math.NAN },
-        _ => YamlValue.String { value: text },
+fn _resolvePlain(text: string) -> Value {
+    const word: Value? = match (text) {
+        "" => Value.Null,
+        "~" => Value.Null,
+        "null" => Value.Null,
+        "Null" => Value.Null,
+        "NULL" => Value.Null,
+        "true" => Value.Boolean { value: true },
+        "True" => Value.Boolean { value: true },
+        "TRUE" => Value.Boolean { value: true },
+        "false" => Value.Boolean { value: false },
+        "False" => Value.Boolean { value: false },
+        "FALSE" => Value.Boolean { value: false },
+        ".nan" => Value.Float { value: math.NAN },
+        ".NaN" => Value.Float { value: math.NAN },
+        ".NAN" => Value.Float { value: math.NAN },
+        _ => null,
     }
-    if (asString(word) == null) { return word }
+    if (word != null) { return word! }
+    const content = Value.String { value: text }
 
     const bytes = text.copyBytes()
     const lead = bytes[0] as i64
-    if ((lead < 48 || lead > 57) && lead != 43 && lead != 45 && lead != 46) { return word }
+    if ((lead < 48 || lead > 57) && lead != 43 && lead != 45 && lead != 46) { return content }
     const prefixed = _prefixedInteger(bytes)
-    if (prefixed != null) { return YamlValue.Integer { value: prefixed! } }
+    if (prefixed != null) { return Value.Integer { value: prefixed! } }
     const form = _decimalForm(bytes)
     if (form == 1) {
         const value = i64.tryParse(text)
-        if (value != null) { return YamlValue.Integer { value: value! } }
+        if (value != null) { return Value.Integer { value: value! } }
     } else if (form == 2) {
         const value = f64.tryParse(text)
-        if (value != null) { return YamlValue.Float { value: value! } }
+        if (value != null) { return Value.Float { value: value! } }
     } else {
         const size = (lead == 43 || lead == 45) ? text.slice(1, len(text)) : text
         if (size == ".inf" || size == ".Inf" || size == ".INF") {
-            return YamlValue.Float { value: lead == 45 ? -math.INF : math.INF }
+            return Value.Float { value: lead == 45 ? -math.INF : math.INF }
         }
     }
-    return word
+    return content
 }
 
 // ===== Parser state =====
 
-class YamlFault {
-    const kind: YamlErrorKind
+class Fault {
+    const problem: Problem
     const at: i64
     const message: string
 
-    init(kind: YamlErrorKind, at: i64, message: string) {
-        this.kind = kind
+    init(problem: Problem, at: i64, message: string) {
+        this.problem = problem
         this.at = at
         this.message = message
     }
@@ -524,13 +333,14 @@ fn _nameHash(name: string) -> i64 {
 
 // The parser records a fault, steps over the text it concerns and goes on, so
 // one run serves the strict entries and parseReport.
-final class YamlParser {
+final class Parser {
+    const maxDepth: i64
     pos: i64
     lineStart: i64
-    faults: Array<YamlFault>
+    faults: Array<Fault>
     anchorNames: Array<string>
-    anchorValues: Array<YamlValue>
-    // The number of nodes in each value and of the levels below its top.
+    anchorValues: Array<Value>
+    // The number of nodes in each value and of the containers that nest in it.
     anchorSizes: Array<i64>
     anchorHeights: Array<i64>
     // The anchors whose names share a hash are chained from `anchorHeads`, the
@@ -543,7 +353,7 @@ final class YamlParser {
     // of them this document has only from aliases.
     nodes: i64
     repeated: i64
-    // The deepest level of the node being read.
+    // How many containers nest at the deepest place of the node being read.
     deepest: i64
     // The text of the scalar read last, for a scalar that turns out to be a
     // key. `quoted` tells the two kinds apart; a collection is no key.
@@ -556,7 +366,8 @@ final class YamlParser {
     // around it end too, without a fault of their own.
     cut: bool
 
-    init() {
+    init(maxDepth: i64) {
+        this.maxDepth = maxDepth < MAX_DEPTH ? maxDepth : MAX_DEPTH
         this.pos = 0
         this.lineStart = 0
         this.faults = []
@@ -578,12 +389,12 @@ final class YamlParser {
         this.cut = false
     }
 
-    fault(kind: YamlErrorKind, at: i64, message: string) {
-        this.faults.push(YamlFault(kind, at, message))
+    fault(problem: Problem, at: i64, message: string) {
+        this.faults.push(Fault(problem, at, message))
     }
 
     // The newest value of a name wins, within one document.
-    bind(name: string, value: move YamlValue, size: i64, height: i64) {
+    bind(name: string, value: move Value, size: i64, height: i64) {
         if (this.find(name) < 0) { this.anchorCount = this.anchorCount + 1 }
         this.anchorNames.push(name)
         this.anchorValues.push(move value)
@@ -632,7 +443,7 @@ final class YamlParser {
 }
 
 // Step over blanks, comments and line breaks.
-fn _nextContent(src: Array<u8>, p: YamlParser) {
+fn _nextContent(src: Array<u8>, p: Parser) {
     while (p.pos < len(src)) {
         const c = src[p.pos]
         if (c == 32 || c == 9) {
@@ -649,22 +460,22 @@ fn _nextContent(src: Array<u8>, p: YamlParser) {
 }
 
 // Whether only blanks stand before the position on its line.
-fn _isFresh(src: Array<u8>, p: YamlParser) -> bool {
+fn _isFresh(src: Array<u8>, p: Parser) -> bool {
     return _skipBlanks(src, p.lineStart) >= p.pos
 }
 
 // Indentation counts spaces only.
-fn _indentOf(src: Array<u8>, p: YamlParser) -> i64 {
+fn _indentOf(src: Array<u8>, p: Parser) -> i64 {
     return _skipSpaces(src, p.lineStart) - p.lineStart
 }
 
-fn _atDocumentEnd(src: Array<u8>, p: YamlParser) -> bool {
+fn _atDocumentEnd(src: Array<u8>, p: Parser) -> bool {
     return p.pos >= len(src) || (p.pos == p.lineStart && _markerAt(src, p.pos) != 0)
 }
 
 // Leave the rest of this line and every deeper line, so that parsing goes on
 // with the next entry of an enclosing collection.
-fn _skipDeeper(src: Array<u8>, p: YamlParser, parent: i64) {
+fn _skipDeeper(src: Array<u8>, p: Parser, parent: i64) {
     while (p.pos < len(src)) {
         p.pos = _lineEnd(src, p.pos)
         const width = _breakWidth(src, p.pos)
@@ -678,26 +489,26 @@ fn _skipDeeper(src: Array<u8>, p: YamlParser, parent: i64) {
 
 // ===== Scalars =====
 
-fn _parseHexEscape(src: Array<u8>, p: YamlParser, start: i64, digits: i64) -> string {
+fn _parseHexEscape(src: Array<u8>, p: Parser, start: i64, digits: i64) -> string {
     var code = 0
     for (var i = 0; i < digits; i++) {
         const digit = _hexDigitValue(_byteAt(src, p.pos))
         if (digit < 0) {
-            p.fault(YamlErrorKind.InvalidScalar, start, "invalid hexadecimal escape")
+            p.fault(Problem.InvalidScalar, start, "invalid hexadecimal escape")
             return _textOf(src, start, p.pos)
         }
         code = code * 16 + digit
         p.pos = p.pos + 1
     }
     if (code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF)) {
-        p.fault(YamlErrorKind.InvalidScalar, start, "escape does not encode a Unicode scalar")
+        p.fault(Problem.InvalidScalar, start, "escape does not encode a Unicode scalar")
         return _textOf(src, start, p.pos)
     }
     return string.fromRune(rune(code))
 }
 
 // Read the escape at the position. A rejected escape keeps its text.
-fn _parseEscape(src: Array<u8>, p: YamlParser) -> string {
+fn _parseEscape(src: Array<u8>, p: Parser) -> string {
     const start = p.pos
     const c = _byteAt(src, start + 1)
     // The enclosing scalar reports an unterminated quote at end of input.
@@ -732,13 +543,13 @@ fn _parseEscape(src: Array<u8>, p: YamlParser) -> string {
     }
     if (len(value) > 0) { return value }
     while (p.pos < len(src) && ((src[p.pos] as i64) & 0xC0) == 0x80) { p.pos = p.pos + 1 }
-    p.fault(YamlErrorKind.InvalidScalar, start, "unknown escape in double-quoted scalar")
+    p.fault(Problem.InvalidScalar, start, "unknown escape in double-quoted scalar")
     return _textOf(src, start, p.pos)
 }
 
 // Step over the line breaks at the position and the blanks after them, and
 // return how many breaks there were.
-fn _crossBreaks(src: Array<u8>, p: YamlParser) -> i64 {
+fn _crossBreaks(src: Array<u8>, p: Parser) -> i64 {
     var breaks = 0
     var width = _breakWidth(src, p.pos)
     while (width != 0) {
@@ -752,7 +563,7 @@ fn _crossBreaks(src: Array<u8>, p: YamlParser) -> i64 {
 
 // Whether the line at the position still belongs to a flow scalar or a flow
 // collection whose parent is indented by `parent`.
-fn _isContinuation(src: Array<u8>, p: YamlParser, parent: i64) -> bool {
+fn _isContinuation(src: Array<u8>, p: Parser, parent: i64) -> bool {
     return p.pos < len(src) && _markerAt(src, p.lineStart) == 0 && _indentOf(src, p) > parent
 }
 
@@ -761,7 +572,7 @@ fn _foldedBreak(breaks: i64) -> string {
     return breaks == 1 ? " " : "\n".repeat(breaks - 1)
 }
 
-fn _parseQuoted(src: Array<u8>, p: YamlParser, parent: i64) -> string {
+fn _parseQuoted(src: Array<u8>, p: Parser, parent: i64) -> string {
     const start = p.pos
     const quote = src[start]
     var out: Array<u8> = []
@@ -812,7 +623,7 @@ fn _parseQuoted(src: Array<u8>, p: YamlParser, parent: i64) -> string {
         }
         p.pos = p.pos + 1
     }
-    p.fault(YamlErrorKind.InvalidScalar, start, "unterminated quoted scalar")
+    p.fault(Problem.InvalidScalar, start, "unterminated quoted scalar")
     p.cut = true
     out.appendFrom(src[begin:p.pos])
     return try! string.fromUtf8(out[:])
@@ -846,7 +657,7 @@ fn _plainEnd(src: Array<u8>, start: i64, flow: bool) -> i64 {
     return end
 }
 
-fn _parsePlain(src: Array<u8>, p: YamlParser, parent: i64, flow: bool) -> string {
+fn _parsePlain(src: Array<u8>, p: Parser, parent: i64, flow: bool) -> string {
     const start = p.pos
     var end = _plainEnd(src, start, flow)
     var out: Array<u8> = []
@@ -875,7 +686,7 @@ fn _parsePlain(src: Array<u8>, p: YamlParser, parent: i64, flow: bool) -> string
 
 // The indentation of a block scalar without an explicit one: that of its first
 // line with text, or of its deepest empty line when it has no text.
-fn _blockIndent(src: Array<u8>, p: YamlParser, parent: i64) -> i64 {
+fn _blockIndent(src: Array<u8>, p: Parser, parent: i64) -> i64 {
     var line = p.pos
     var deepest = parent + 1
     while (line < len(src)) {
@@ -885,7 +696,7 @@ fn _blockIndent(src: Array<u8>, p: YamlParser, parent: i64) -> i64 {
         if (width == 0 && at < len(src)) {
             if (indent <= parent || _markerAt(src, line) != 0) { break }
             if (deepest > indent) {
-                p.fault(YamlErrorKind.InvalidScalar, line, "an empty line before this one is indented deeper")
+                p.fault(Problem.InvalidScalar, line, "an empty line before this one is indented deeper")
             }
             return indent
         }
@@ -898,7 +709,7 @@ fn _blockIndent(src: Array<u8>, p: YamlParser, parent: i64) -> i64 {
 
 // Read a literal (|) or folded (>) scalar. The position ends at the start of
 // the first line after it.
-fn _parseBlockScalar(src: Array<u8>, p: YamlParser, parent: i64) -> string {
+fn _parseBlockScalar(src: Array<u8>, p: Parser, parent: i64) -> string {
     const start = p.pos
     const folded = src[start] == 62
     var chomp = 0
@@ -913,7 +724,7 @@ fn _parseBlockScalar(src: Array<u8>, p: YamlParser, parent: i64) -> string {
     }
     const after = _skipBlanks(src, at)
     if (_breakWidth(src, after) == 0 && after < len(src) && !(src[after] == 35 && after > at)) {
-        p.fault(YamlErrorKind.InvalidScalar, start, "invalid block scalar header")
+        p.fault(Problem.InvalidScalar, start, "invalid block scalar header")
         _skipDeeper(src, p, parent)
         return ""
     }
@@ -968,51 +779,74 @@ fn _parseBlockScalar(src: Array<u8>, p: YamlParser, parent: i64) -> string {
 
 // ===== Node properties and aliases =====
 
-fn _parseAnchorName(src: Array<u8>, p: YamlParser, flow: bool) -> string {
+fn _parseAnchorName(src: Array<u8>, p: Parser, flow: bool) -> string {
     const start = p.pos + 1
     const end = _wordEnd(src, start, true)
     // Outside a flow collection a gap ends the name.
     const rest = _wordEnd(src, end, flow)
-    if (end == start) { p.fault(YamlErrorKind.InvalidScalar, p.pos, "expected an anchor name") }
-    else if (rest > end) { p.fault(YamlErrorKind.InvalidScalar, end, "unexpected text after an anchor name") }
+    if (end == start) { p.fault(Problem.InvalidScalar, p.pos, "expected an anchor name") }
+    else if (rest > end) { p.fault(Problem.InvalidScalar, end, "unexpected text after an anchor name") }
     p.pos = rest
     return _textOf(src, start, end)
 }
 
 // Read the alias of a node at `depth`. The value takes the place of the alias,
 // so it counts against the depth and the size of the document.
-fn _parseAlias(src: Array<u8>, p: YamlParser, flow: bool, depth: i64) -> YamlValue {
+fn _parseAlias(src: Array<u8>, p: Parser, flow: bool, depth: i64) -> Value {
     const start = p.pos
     p.isScalar = false
     const name = _parseAnchorName(src, p, flow)
-    if (len(name) == 0) { return YamlValue.Null }
+    if (len(name) == 0) { return Value.Null }
     const row = p.find(name)
     if (row < 0) {
-        p.fault(YamlErrorKind.UndefinedAlias, start, "unknown alias '${name}'")
-        return YamlValue.Null
+        p.fault(Problem.UndefinedAlias, start, "unknown alias '${name}'")
+        return Value.Null
     }
     const deepest = depth + p.anchorHeights[row]
-    if (deepest > YAML_MAX_DEPTH) {
-        p.fault(YamlErrorKind.MaxDepthExceeded, start, "maximum nesting depth exceeded")
-        return YamlValue.Null
+    if (deepest > p.maxDepth) {
+        p.fault(Problem.MaxDepthExceeded, start, "maximum nesting depth exceeded")
+        return Value.Null
     }
     const added = p.anchorSizes[row] - 1
-    if (added > YAML_MAX_ALIAS_NODES - p.repeated) {
-        p.fault(YamlErrorKind.AliasLimitExceeded, start, "aliases repeat more than ${YAML_MAX_ALIAS_NODES} nodes")
-        return YamlValue.Null
+    if (added > MAX_ALIAS_NODES - p.repeated) {
+        p.fault(Problem.AliasLimitExceeded, start, "aliases repeat more than ${MAX_ALIAS_NODES} nodes")
+        return Value.Null
     }
     p.nodes = p.nodes + added
     p.repeated = p.repeated + added
     p.deepest = _larger(p.deepest, deepest)
     const value = p.anchorValues[row]
-    const text = asString(value)
-    if (text != null) { p.scalar(text!, true) }
+    match (value) {
+        Value.String { value: text } => { p.scalar(text, true) },
+        _ => {},
+    }
     return value
 }
 
-fn _skipTag(src: Array<u8>, p: YamlParser, flow: bool) {
-    p.fault(YamlErrorKind.UnsupportedTag, p.pos, "YAML tags are not supported")
+fn _skipTag(src: Array<u8>, p: Parser, flow: bool) {
+    p.fault(Problem.UnsupportedTag, p.pos, "YAML tags are not supported")
     p.pos = _wordEnd(src, p.pos, flow)
+}
+
+// ===== Mappings =====
+
+// The last value of a repeated key wins and its first occurrence determines
+// the position.
+fn _mappingOf(keys: move Array<string>, values: move Array<Value>) -> Value {
+    var latest: Map<string, i64> = {}
+    for (var i = 0; i < len(keys); i++) { latest.set(keys[i], i) }
+    if (len(latest) == len(keys)) { return Value.Mapping { keys: keys, values: values } }
+    var emitted: Set<string> = Set()
+    var distinctKeys: Array<string> = []
+    var distinctValues: Array<Value> = []
+    for (key in keys) {
+        if (emitted.contains(key)) { continue }
+        emitted.add(key)
+        distinctKeys.push(key)
+        const newest = values[latest.get(key)!]
+        distinctValues.push(move newest)
+    }
+    return Value.Mapping { keys: distinctKeys, values: distinctValues }
 }
 
 // ===== Flow collections =====
@@ -1021,22 +855,22 @@ fn _skipTag(src: Array<u8>, p: YamlParser, flow: bool) {
 // its closing bracket at the end of the document and at a line that is not
 // indented deeper than the parent. A closing bracket may stand at the
 // parent's own column.
-fn _flowContent(src: Array<u8>, p: YamlParser, parent: i64) -> bool {
+fn _flowContent(src: Array<u8>, p: Parser, parent: i64) -> bool {
     if (p.cut) { return false }
     const line = p.lineStart
     _nextContent(src, p)
     const c = _byteAt(src, p.pos)
     const closing = (c == 93 || c == 125) && _indentOf(src, p) == parent
     if (p.lineStart == line ? p.pos < len(src) : closing || _isContinuation(src, p, parent)) { return true }
-    p.fault(YamlErrorKind.InvalidSyntax, p.open, "unterminated flow collection")
+    p.fault(Problem.InvalidSyntax, p.open, "unterminated flow collection")
     p.cut = true
     return false
 }
 
-fn _parseFlowNode(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlValue {
+fn _parseFlowNode(src: Array<u8>, p: Parser, parent: i64, depth: i64) -> Value {
     var anchor = ""
     var tagged = false
-    var value = YamlValue.Null
+    var value = Value.Null
     const before = p.nodes
     const outer = p.deepest
     p.nodes = before + 1
@@ -1060,7 +894,7 @@ fn _parseFlowNode(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> Yam
         } else if (c == 34 || c == 39) {
             const text = _parseQuoted(src, p, parent)
             p.scalar(text, true)
-            value = YamlValue.String { value: text }
+            value = Value.String { value: text }
         } else if (c == 42) {
             value = _parseAlias(src, p, true, depth)
         } else if (_startsPlain(src, p.pos, true)) {
@@ -1068,7 +902,7 @@ fn _parseFlowNode(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> Yam
             p.scalar(text, false)
             value = _resolvePlain(text)
         } else if (c != 44 && c != 93 && c != 125 && c != 58) {
-            p.fault(YamlErrorKind.InvalidScalar, p.pos, "this character cannot start a scalar")
+            p.fault(Problem.InvalidScalar, p.pos, "this character cannot start a scalar")
             p.pos = _larger(_plainEnd(src, p.pos, true), p.pos + 1)
         }
         break
@@ -1078,30 +912,31 @@ fn _parseFlowNode(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> Yam
         p.bind(anchor, move kept, p.nodes - before, p.deepest - depth)
     }
     p.deepest = _larger(outer, p.deepest)
-    return tagged ? YamlValue.Null : value
+    return tagged ? Value.Null : value
 }
 
 // Whether the ':' after a flow key is at the position. Next to a quoted key or
 // a collection it needs no gap after it.
-fn _atFlowColon(src: Array<u8>, p: YamlParser, parent: i64) -> bool {
+fn _atFlowColon(src: Array<u8>, p: Parser, parent: i64) -> bool {
     const adjacent = p.quoted || !p.isScalar
     if (!_flowContent(src, p, parent) || src[p.pos] != 58) { return false }
     const next = _byteAt(src, p.pos + 1)
     return adjacent || _isGap(next) || _isFlowMark(next)
 }
 
-fn _parseFlow(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlValue {
+fn _parseFlow(src: Array<u8>, p: Parser, parent: i64, depth: i64) -> Value {
     const start = p.pos
     const mapping = src[start] == 123
     const close = mapping ? 125 : 93
     var keys: Array<string> = []
-    var values: Array<YamlValue> = []
-    if (depth > YAML_MAX_DEPTH) {
-        p.fault(YamlErrorKind.MaxDepthExceeded, start, "maximum nesting depth exceeded")
+    var values: Array<Value> = []
+    if (depth >= p.maxDepth) {
+        p.fault(Problem.MaxDepthExceeded, start, "maximum nesting depth exceeded")
         p.pos = len(src)
         p.cut = true
-        return YamlValue.Null
+        return Value.Null
     }
+    p.deepest = _larger(p.deepest, depth + 1)
     const outer = p.open
     p.open = start
     p.pos = start + 1
@@ -1113,25 +948,25 @@ fn _parseFlow(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlVal
             break
         }
         if (c == 44) {
-            if (separated) { p.fault(YamlErrorKind.InvalidSyntax, p.pos, "expected an entry before ','") }
+            if (separated) { p.fault(Problem.InvalidSyntax, p.pos, "expected an entry before ','") }
             separated = true
             p.pos = p.pos + 1
             continue
         }
         if (!separated) {
-            if (p.quoted) { p.fault(YamlErrorKind.InvalidScalar, p.pos, "unexpected text after quoted scalar") }
-            else { p.fault(YamlErrorKind.InvalidSyntax, p.pos, "expected ',' or the closing bracket") }
+            if (p.quoted) { p.fault(Problem.InvalidScalar, p.pos, "unexpected text after quoted scalar") }
+            else { p.fault(Problem.InvalidSyntax, p.pos, "expected ',' or the closing bracket") }
             p.pos = _larger(_plainEnd(src, p.pos, true), p.pos + 1)
             p.quoted = false
             continue
         }
         if (c == 93 || c == 125) {
-            p.fault(YamlErrorKind.InvalidSyntax, p.pos, "mismatched closing bracket")
+            p.fault(Problem.InvalidSyntax, p.pos, "mismatched closing bracket")
             p.pos = p.pos + 1
             continue
         }
         if (_isIndicator(src, p.pos, 63)) {
-            p.fault(YamlErrorKind.UnsupportedFeature, p.pos, "explicit mapping keys are not supported")
+            p.fault(Problem.UnsupportedFeature, p.pos, "explicit mapping keys are not supported")
             p.pos = p.pos + 1
             continue
         }
@@ -1145,14 +980,14 @@ fn _parseFlow(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlVal
             if (!mapping) { values.push(move node) }
             else if (isKey) {
                 keys.push(key)
-                values.push(YamlValue.Null)
-            } else { p.fault(YamlErrorKind.UnsupportedFeature, at, "a mapping key must be a scalar") }
+                values.push(Value.Null)
+            } else { p.fault(Problem.UnsupportedFeature, at, "a mapping key must be a scalar") }
             continue
         }
-        if (!isKey) { p.fault(YamlErrorKind.UnsupportedFeature, at, "a mapping key must be a scalar") }
-        else if (p.pos == at) { p.fault(YamlErrorKind.InvalidMapping, at, "expected a key before ':'") }
+        if (!isKey) { p.fault(Problem.UnsupportedFeature, at, "a mapping key must be a scalar") }
+        else if (p.pos == at) { p.fault(Problem.InvalidMapping, at, "expected a key before ':'") }
         else if (!mapping && p.lineStart != line) {
-            p.fault(YamlErrorKind.InvalidMapping, p.pos, "a key in a sequence must stand on one line with its ':'")
+            p.fault(Problem.InvalidMapping, p.pos, "a key in a sequence must stand on one line with its ':'")
         }
         p.pos = p.pos + 1
         const value = _parseFlowNode(src, p, parent, depth + 1)
@@ -1163,7 +998,7 @@ fn _parseFlow(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlVal
     }
     p.open = outer
     if (mapping) { return _mappingOf(move keys, move values) }
-    return YamlValue.Sequence { items: values }
+    return Value.Sequence { items: values }
 }
 
 // ===== Block collections =====
@@ -1230,7 +1065,7 @@ fn _bracketEnd(src: Array<u8>, start: i64) -> i64 {
 }
 
 // Read the key whose ':' is at `colon` and leave the position after the ':'.
-fn _parseKey(src: Array<u8>, p: YamlParser, colon: i64) -> string {
+fn _parseKey(src: Array<u8>, p: Parser, colon: i64) -> string {
     var anchor = ""
     var c = src[p.pos] as i64
     while (c == 38 || c == 33) {
@@ -1243,51 +1078,51 @@ fn _parseKey(src: Array<u8>, p: YamlParser, colon: i64) -> string {
     var key = ""
     p.scalar("", false)
     if (start == colon) {
-        p.fault(YamlErrorKind.InvalidMapping, start, "expected a key before ':'")
+        p.fault(Problem.InvalidMapping, start, "expected a key before ':'")
     } else if (c == 34 || c == 39) {
         key = _parseQuoted(src, p, -1)
     } else if (c == 42) {
         p.isScalar = false
         _parseAlias(src, p, false, 0)
         if (p.isScalar) { key = p.text }
-        else { p.fault(YamlErrorKind.UnsupportedFeature, start, "a mapping key must be a string") }
+        else { p.fault(Problem.UnsupportedFeature, start, "a mapping key must be a string") }
     } else {
         key = _textOf(src, start, _plainEnd(src, start, false))
         if (c == 91 || c == 123) {
-            p.fault(YamlErrorKind.UnsupportedFeature, start, "a mapping key must be a scalar")
+            p.fault(Problem.UnsupportedFeature, start, "a mapping key must be a scalar")
         }
     }
-    if (len(anchor) > 0) { p.bind(anchor, YamlValue.String { value: key }, 1, 0) }
+    if (len(anchor) > 0) { p.bind(anchor, Value.String { value: key }, 1, 0) }
     p.pos = colon + 1
     return key
 }
 
 // Move to the next entry of a block collection at `column`. False when the
 // collection ends.
-fn _nextEntry(src: Array<u8>, p: YamlParser, column: i64) -> bool {
+fn _nextEntry(src: Array<u8>, p: Parser, column: i64) -> bool {
     _nextContent(src, p)
     while (!_atDocumentEnd(src, p)) {
         const indent = _indentOf(src, p)
         if (p.lineStart + indent == p.pos || indent < column) { return indent == column }
-        p.fault(YamlErrorKind.InvalidSyntax, p.lineStart + indent, "a tab cannot indent a block collection")
+        p.fault(Problem.InvalidSyntax, p.lineStart + indent, "a tab cannot indent a block collection")
         _skipDeeper(src, p, column)
     }
     return false
 }
 
-fn _parseBlockSequence(src: Array<u8>, p: YamlParser, column: i64, depth: i64) -> YamlValue {
-    var items: Array<YamlValue> = []
+fn _parseBlockSequence(src: Array<u8>, p: Parser, column: i64, depth: i64) -> Value {
+    var items: Array<Value> = []
     while (true) {
         p.pos = p.pos + 1
         items.push(_parseNode(src, p, column, AFTER_DASH, depth + 1))
         if (!_nextEntry(src, p, column) || !_isIndicator(src, p.pos, 45)) { break }
     }
-    return YamlValue.Sequence { items: items }
+    return Value.Sequence { items: items }
 }
 
-fn _parseBlockMapping(src: Array<u8>, p: YamlParser, column: i64, depth: i64) -> YamlValue {
+fn _parseBlockMapping(src: Array<u8>, p: Parser, column: i64, depth: i64) -> Value {
     var keys: Array<string> = []
-    var values: Array<YamlValue> = []
+    var values: Array<Value> = []
     while (true) {
         const colon = _keyColon(src, p.pos)
         if (colon >= 0) {
@@ -1295,8 +1130,8 @@ fn _parseBlockMapping(src: Array<u8>, p: YamlParser, column: i64, depth: i64) ->
             values.push(_parseNode(src, p, column, AFTER_COLON, depth + 1))
         } else {
             if (_isIndicator(src, p.pos, 63)) {
-                p.fault(YamlErrorKind.UnsupportedFeature, p.pos, "explicit mapping keys are not supported")
-            } else { p.fault(YamlErrorKind.InvalidMapping, p.pos, "expected a key and ':'") }
+                p.fault(Problem.UnsupportedFeature, p.pos, "explicit mapping keys are not supported")
+            } else { p.fault(Problem.InvalidMapping, p.pos, "expected a key and ':'") }
             _skipDeeper(src, p, column)
         }
         if (!_nextEntry(src, p, column)) { break }
@@ -1311,7 +1146,7 @@ const AFTER_MARKER = 0
 const AFTER_COLON = 1
 const AFTER_DASH = 2
 
-fn _hasNode(src: Array<u8>, p: YamlParser, parent: i64, place: i64) -> bool {
+fn _hasNode(src: Array<u8>, p: Parser, parent: i64, place: i64) -> bool {
     _nextContent(src, p)
     if (_atDocumentEnd(src, p)) { return false }
     if (!_isFresh(src, p)) { return true }
@@ -1320,47 +1155,47 @@ fn _hasNode(src: Array<u8>, p: YamlParser, parent: i64, place: i64) -> bool {
 }
 
 // Text of the node's own area that is still there after the node is a mistake.
-fn _finishNode(src: Array<u8>, p: YamlParser, parent: i64, kind: YamlErrorKind, message: string) {
+fn _finishNode(src: Array<u8>, p: Parser, parent: i64, problem: Problem, message: string) {
     p.cut = false
     _nextContent(src, p)
     if (_atDocumentEnd(src, p) || (_isFresh(src, p) && _indentOf(src, p) <= parent)) { return }
     if (_isIndicator(src, p.pos, 58)) {
-        p.fault(YamlErrorKind.InvalidMapping, p.pos, "a mapping cannot start on this line")
-    } else { p.fault(kind, p.pos, message) }
+        p.fault(Problem.InvalidMapping, p.pos, "a mapping cannot start on this line")
+    } else { p.fault(problem, p.pos, message) }
     _skipDeeper(src, p, parent)
 }
 
-fn _parseLeaf(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlValue {
+fn _parseLeaf(src: Array<u8>, p: Parser, parent: i64, depth: i64) -> Value {
     const c = src[p.pos] as i64
-    var kind = YamlErrorKind.InvalidScalar
-    var value = YamlValue.Null
+    var problem = Problem.InvalidScalar
+    var value = Value.Null
     var after = "unexpected text after plain scalar"
     if (c == 91 || c == 123) {
-        kind = YamlErrorKind.InvalidSyntax
+        problem = Problem.InvalidSyntax
         after = "unexpected text after flow collection"
         value = _parseFlow(src, p, parent, depth)
     } else if (c == 34 || c == 39) {
         after = "unexpected text after quoted scalar"
-        value = YamlValue.String { value: _parseQuoted(src, p, parent) }
+        value = Value.String { value: _parseQuoted(src, p, parent) }
     } else if (c == 124 || c == 62) {
         after = "unexpected text after block scalar"
-        value = YamlValue.String { value: _parseBlockScalar(src, p, parent) }
+        value = Value.String { value: _parseBlockScalar(src, p, parent) }
     } else if (c == 42) {
         after = "unexpected text after alias"
         value = _parseAlias(src, p, false, depth)
     } else if (_startsPlain(src, p.pos, false)) {
         value = _resolvePlain(_parsePlain(src, p, parent, false))
     } else {
-        p.fault(kind, p.pos, "this character cannot start a scalar")
+        p.fault(problem, p.pos, "this character cannot start a scalar")
         _skipDeeper(src, p, parent)
     }
-    _finishNode(src, p, parent, kind, after)
+    _finishNode(src, p, parent, problem, after)
     return value
 }
 
 // Read a block sequence or mapping that starts at the position, or report why
 // none may start here.
-fn _parseCollection(src: Array<u8>, p: YamlParser, parent: i64, place: i64, depth: i64) -> YamlValue {
+fn _parseCollection(src: Array<u8>, p: Parser, parent: i64, place: i64, depth: i64) -> Value {
     const column = p.pos - p.lineStart
     const sequence = _isIndicator(src, p.pos, 45)
     const fresh = _isFresh(src, p)
@@ -1368,40 +1203,41 @@ fn _parseCollection(src: Array<u8>, p: YamlParser, parent: i64, place: i64, dept
     for (var at = p.pos - 1; at >= p.lineStart && _isBlank(src[at] as i64); at--) {
         if (src[at] == 9) { tab = true }
     }
-    var value = YamlValue.Null
+    var value = Value.Null
     if (!fresh && place != AFTER_DASH) {
-        const kind = sequence ? YamlErrorKind.InvalidSyntax : YamlErrorKind.InvalidMapping
-        p.fault(kind, p.pos, sequence ? "a sequence cannot start on this line" : "a mapping cannot start on this line")
+        const problem = sequence ? Problem.InvalidSyntax : Problem.InvalidMapping
+        p.fault(problem, p.pos, sequence ? "a sequence cannot start on this line" : "a mapping cannot start on this line")
         _skipDeeper(src, p, parent)
     } else if (tab) {
-        p.fault(YamlErrorKind.InvalidSyntax, p.pos, "a tab cannot indent a block collection")
+        p.fault(Problem.InvalidSyntax, p.pos, "a tab cannot indent a block collection")
         _skipDeeper(src, p, parent)
     } else {
         value = sequence ? _parseBlockSequence(src, p, column, depth) : _parseBlockMapping(src, p, column, depth)
     }
-    _finishNode(src, p, parent, YamlErrorKind.InvalidMapping, "this indentation matches no open collection")
+    _finishNode(src, p, parent, Problem.InvalidMapping, "this indentation matches no open collection")
     return value
 }
 
 // Read the node after '-', ':', '---' or at the start of a document. The node
 // is indented deeper than `parent`; when nothing is, it is null.
-fn _parseNode(src: Array<u8>, p: YamlParser, parent: i64, place: i64, depth: i64) -> YamlValue {
+fn _parseNode(src: Array<u8>, p: Parser, parent: i64, place: i64, depth: i64) -> Value {
     var anchor = ""
     var tagged = false
     var at = place
-    var value = YamlValue.Null
+    var value = Value.Null
     const before = p.nodes
     const outer = p.deepest
     p.nodes = before + 1
     p.deepest = depth
     while (_hasNode(src, p, parent, place)) {
-        if (depth > YAML_MAX_DEPTH) {
-            p.fault(YamlErrorKind.MaxDepthExceeded, p.pos, "maximum nesting depth exceeded")
-            _skipDeeper(src, p, parent)
-            break
-        }
         const c = src[p.pos] as i64
         if (_isIndicator(src, p.pos, 45) || _isIndicator(src, p.pos, 63) || _keyColon(src, p.pos) >= 0) {
+            if (depth >= p.maxDepth) {
+                p.fault(Problem.MaxDepthExceeded, p.pos, "maximum nesting depth exceeded")
+                _skipDeeper(src, p, parent)
+                break
+            }
+            p.deepest = depth + 1
             value = _parseCollection(src, p, parent, at, depth)
             break
         }
@@ -1422,16 +1258,16 @@ fn _parseNode(src: Array<u8>, p: YamlParser, parent: i64, place: i64, depth: i64
         p.bind(anchor, move kept, p.nodes - before, p.deepest - depth)
     }
     p.deepest = _larger(outer, p.deepest)
-    return tagged ? YamlValue.Null : value
+    return tagged ? Value.Null : value
 }
 
 // ===== Documents =====
 
-fn _checkCharacters(src: Array<u8>, p: YamlParser) {
+fn _checkCharacters(src: Array<u8>, p: Parser) {
     for (var i = 0; i < len(src); i++) {
         const c = src[i]
         if (c < 32 && c != 9 && c != 10 && c != 13 || c == 127) {
-            p.fault(YamlErrorKind.InvalidSyntax, i, "control character")
+            p.fault(Problem.InvalidSyntax, i, "control character")
             return
         }
     }
@@ -1439,10 +1275,10 @@ fn _checkCharacters(src: Array<u8>, p: YamlParser) {
 
 // Step over a directive line. Only the version has a form to check; a
 // directive with another name has no meaning here.
-fn _skipDirective(src: Array<u8>, p: YamlParser) {
+fn _skipDirective(src: Array<u8>, p: Parser) {
     const start = p.pos
     const end = _wordEnd(src, start, false)
-    if (end == start + 1) { p.fault(YamlErrorKind.InvalidSyntax, start, "expected a directive name") }
+    if (end == start + 1) { p.fault(Problem.InvalidSyntax, start, "expected a directive name") }
     if (_textOf(src, start, end) == "%YAML") {
         const major = _skipBlanks(src, end)
         const point = _digitsEnd(src, major)
@@ -1450,15 +1286,15 @@ fn _skipDirective(src: Array<u8>, p: YamlParser) {
         const rest = _skipBlanks(src, minor)
         if (point == major || _byteAt(src, point) != 46 || minor == point + 1 || !_isGap(_byteAt(src, minor)) ||
             (rest < _lineEnd(src, rest) && src[rest] != 35)) {
-            p.fault(YamlErrorKind.InvalidSyntax, start, "expected '%YAML' and a version such as 1.2")
+            p.fault(Problem.InvalidSyntax, start, "expected '%YAML' and a version such as 1.2")
         }
     }
     p.pos = _lineEnd(src, p.pos)
 }
 
 // Read every document of the stream. `single` reports the start of a second.
-fn _parseStream(src: Array<u8>, p: YamlParser, single: bool) -> Array<YamlValue> {
-    var documents: Array<YamlValue> = []
+fn _parseStream(src: Array<u8>, p: Parser, single: bool) -> Array<Value> {
+    var documents: Array<Value> = []
     _checkCharacters(src, p)
     if (_byteAt(src, 0) == 0xEF && _byteAt(src, 1) == 0xBB && _byteAt(src, 2) == 0xBF) {
         p.pos = 3
@@ -1474,11 +1310,11 @@ fn _parseStream(src: Array<u8>, p: YamlParser, single: bool) -> Array<YamlValue>
         }
         const marker = p.pos == p.lineStart ? _markerAt(src, p.pos) : 0
         if (directive >= 0 && marker != 45) {
-            p.fault(YamlErrorKind.InvalidSyntax, directive, "expected '---' after a directive")
+            p.fault(Problem.InvalidSyntax, directive, "expected '---' after a directive")
         }
         if (p.pos >= len(src)) { return documents }
         if (single && len(documents) == 1 && marker != 46) {
-            p.fault(YamlErrorKind.InvalidSyntax, p.pos, "the text holds more than one document")
+            p.fault(Problem.InvalidSyntax, p.pos, "the text holds more than one document")
             return documents
         }
         if (marker != 0) { p.pos = p.pos + 3 }
@@ -1490,15 +1326,15 @@ fn _parseStream(src: Array<u8>, p: YamlParser, single: bool) -> Array<YamlValue>
         else if (marker != 46) { continue }
         const end = _skipBlanks(src, p.pos)
         if (_breakWidth(src, end) == 0 && end < len(src) && src[end] != 35) {
-            p.fault(YamlErrorKind.InvalidSyntax, end, "unexpected text after '...'")
+            p.fault(Problem.InvalidSyntax, end, "unexpected text after '...'")
         }
         p.pos = _lineEnd(src, end)
     }
     return documents
 }
 
-// Give each fault its line, from 1, and its column in UTF-8 bytes, from 1.
-fn _diagnostics(src: Array<u8>, faults: Array<YamlFault>) -> Array<YamlDiagnostic> {
+// Give each fault its line and its column in characters, both from 1.
+fn _diagnostics(src: Array<u8>, faults: Array<Fault>) -> Array<Diagnostic> {
     var starts: Array<i64> = [0]
     if (len(faults) > 0) {
         var at = _lineEnd(src, 0)
@@ -1508,11 +1344,15 @@ fn _diagnostics(src: Array<u8>, faults: Array<YamlFault>) -> Array<YamlDiagnosti
             at = _lineEnd(src, at)
         }
     }
-    return _placeFaults(starts, faults)
+    return _placeFaults(src, starts, faults)
 }
 
-fn _placeFaults(starts: Array<i64>, faults: Array<YamlFault>) -> Array<YamlDiagnostic> {
-    var out: Array<YamlDiagnostic> = []
+fn _placeFaults(src: Array<u8>, starts: Array<i64>, faults: Array<Fault>) -> Array<Diagnostic> {
+    var out: Array<Diagnostic> = []
+    // Faults of one line mostly come in order, so the count goes on from the
+    // one before.
+    var at = 0
+    var column = 1
     for (fault in faults) {
         var low = 0
         var high = len(starts)
@@ -1521,12 +1361,20 @@ fn _placeFaults(starts: Array<i64>, faults: Array<YamlFault>) -> Array<YamlDiagn
             if (starts[middle] <= fault.at) { low = middle }
             else { high = middle }
         }
-        out.push(YamlDiagnostic(fault.kind, low + 1, fault.at - starts[low] + 1, fault.message))
+        if (at < starts[low] || at > fault.at) {
+            at = starts[low]
+            column = 1
+        }
+        while (at < fault.at) {
+            if (((src[at] as i64) & 0xC0) != 0x80) { column++ }
+            at++
+        }
+        out.push(Diagnostic(fault.problem, low + 1, column, fault.message))
     }
     return out
 }
 
-// ===== Serializer =====
+// ===== Writing =====
 
 const HEX_DIGITS = "0123456789ABCDEF"
 
@@ -1627,63 +1475,110 @@ fn _floatText(value: f64) -> string {
     return string(value)
 }
 
-fn _writeError(kind: YamlErrorKind, message: string) -> YamlError {
-    return _parseError(YamlDiagnostic(kind, 0, 0, message))
+fn _writeError(problem: Problem, message: string) -> YamlError {
+    return YamlError.At { problem: problem, line: 0, column: 0, message: message }
+}
+
+// Whether a reader takes the whole text for one name or tag.
+fn _isWord(text: string) -> bool {
+    const bytes = text.copyBytes()
+    return len(bytes) > 0 && _wordEnd(bytes, 0, true) == len(bytes)
+}
+
+fn _isTagged(value: Value) -> bool {
+    return match (value) { Value.Tagged { tag } => true, _ => false }
+}
+
+fn _tagText(tag: Tag, children: Array<Value>) throws(YamlError) -> string {
+    if (len(children) != 1) { throw _writeError(Problem.UnsupportedTag, "a tag needs one value") }
+    if (_isTagged(children[0])) { throw _writeError(Problem.UnsupportedTag, "a node cannot have two tags") }
+    const text = tag.handle + tag.suffix
+    if (!text.startsWith("!") || !_isWord(text)) {
+        throw _writeError(Problem.UnsupportedTag, "a tag is one word that starts with '!'")
+    }
+    return text
+}
+
+// The outermost container stands at level 0.
+fn _checkLevel(level: i64) throws(YamlError) {
+    if (level >= MAX_DEPTH) { throw _writeError(Problem.MaxDepthExceeded, "maximum nesting depth exceeded") }
+}
+
+fn _emptyText(text: string, level: i64) throws(YamlError) -> string {
+    _checkLevel(level)
+    return text
+}
+
+fn _aliasText(anchor: Anchor) throws(YamlError) -> string {
+    if (!_isWord(anchor.name)) {
+        throw _writeError(Problem.UndefinedAlias, "the name of an anchor is one word")
+    }
+    return "*" + anchor.name
 }
 
 // Text that stands on the line of its '-' or key.
-fn _inlineText(value: YamlValue) -> string {
+fn _inlineText(value: Value, level: i64) throws(YamlError) -> string {
     return match (value) {
-        YamlValue.Null => "null",
-        YamlValue.Boolean { value: flag } => string(flag),
-        YamlValue.Integer { value: number } => string(number),
-        YamlValue.Float { value: number } => _floatText(number),
-        YamlValue.String { value: text } => _quoteString(text),
-        YamlValue.Binary { bytes } => "!!binary " + base64.encode(bytes[:]),
-        YamlValue.Sequence { items } => "[]",
-        YamlValue.Mapping { keys } => "{}",
-        YamlValue.Tagged { tag } => tag.handle + tag.suffix,
-        YamlValue.Alias { anchor } => "*" + anchor.name,
+        Value.Null => "null",
+        Value.Boolean { value: flag } => string(flag),
+        Value.Integer { value: number } => string(number),
+        Value.Float { value: number } => _floatText(number),
+        Value.String { value: text } => _quoteString(text),
+        Value.Binary { bytes } => "!!binary " + base64.encode(bytes[:]),
+        Value.Sequence { items } => _emptyText("[]", level),
+        Value.Mapping { keys } => _emptyText("{}", level),
+        Value.Tagged { tag, children } => _tagText(tag, children),
+        Value.Alias { anchor } => _aliasText(anchor),
     }
 }
 
-fn _isBlockValue(value: YamlValue) -> bool {
+fn _isBlockValue(value: Value) -> bool {
     return match (value) {
-        YamlValue.Sequence { items } => len(items) > 0,
-        YamlValue.Mapping { keys, values } => len(keys) > 0 || len(values) > 0,
+        Value.Sequence { items } => len(items) > 0,
+        Value.Mapping { keys, values } => len(keys) > 0 || len(values) > 0,
         _ => false,
     }
 }
 
 // Write a value after its '-' or its key and end the line.
-fn _entryText(value: YamlValue, level: i64, indent: i64) throws(YamlError) -> string {
+fn _entryText(value: Value, level: i64, indent: i64) throws(YamlError) -> string {
     if (_isBlockValue(value)) { return "\n" + _blockText(value, level + 1, indent) }
-    const content = taggedContent(value)
-    if (content == null) { return " " + _inlineText(value) + "\n" }
-    if (asTag(content!) != null) {
-        throw _writeError(YamlErrorKind.UnsupportedTag, "a node cannot have two tags")
+    // The text of a tag is refused unless one value follows it.
+    const text = " " + _inlineText(value, level + 1)
+    return match (value) {
+        Value.Tagged { tag, children } => text + _entryText(children[0], level, indent),
+        _ => text + "\n",
     }
-    return " " + _inlineText(value) + _entryText(content!, level, indent)
 }
 
-fn _blockText(value: YamlValue, level: i64, indent: i64) throws(YamlError) -> string {
-    if (level > YAML_MAX_DEPTH) {
-        throw _writeError(YamlErrorKind.MaxDepthExceeded, "maximum nesting depth exceeded")
+// A program can put any keys and values into a mapping. A reader would drop
+// all but one of the values of a repeated key.
+fn _checkMapping(keys: Array<string>, values: Array<Value>) throws(YamlError) {
+    if (len(keys) != len(values)) {
+        throw _writeError(Problem.InvalidMapping, "a mapping needs one value for each key")
     }
+    if (len(keys) < 2) { return }
+    var seen: Set<string> = Set()
+    for (key in keys) {
+        if (seen.contains(key)) { throw _writeError(Problem.InvalidMapping, "duplicate key ${_pathKey(key)}") }
+        seen.add(key)
+    }
+}
+
+fn _blockText(value: Value, level: i64, indent: i64) throws(YamlError) -> string {
+    _checkLevel(level)
     const margin = " ".repeat(level * indent)
     var out = ""
     match (value) {
-        YamlValue.Sequence { items } => {
+        Value.Sequence { items } => {
             for (item in items) {
                 out += margin
                 out += "-"
                 out += _entryText(item, level, indent)
             }
         },
-        YamlValue.Mapping { keys, values } => {
-            if (len(keys) != len(values)) {
-                throw _writeError(YamlErrorKind.InvalidMapping, "a mapping needs one value for each key")
-            }
+        Value.Mapping { keys, values } => {
+            _checkMapping(keys, values)
             for (var i = 0; i < len(keys); i++) {
                 out += margin
                 out += _keyText(keys[i])
@@ -1696,58 +1591,321 @@ fn _blockText(value: YamlValue, level: i64, indent: i64) throws(YamlError) -> st
     return out
 }
 
-// ===== Public API =====
+// ===== Entries =====
 
-// Read the single document of a text and raise the first mistake. A text
-// without a document is null.
-export fn parse(data: string) throws(YamlError) -> YamlValue {
-    const report = parseReport(data)
-    if (len(report.diagnostics) > 0) { throw _parseError(report.diagnostics[0]) }
-    return report.data
-}
-
-// parseReport steps over each mistake and returns what is left of the document
-// together with the diagnostics.
-export fn parseReport(data: string) -> YamlParseReport {
-    const src = data.copyBytes()
-    const parser = YamlParser()
-    const documents = _parseStream(src, parser, true)
-    const root = len(documents) > 0 ? documents[0] : YamlValue.Null
-    return YamlParseReport(move root, _diagnostics(src, parser.faults), parser.anchorCount)
-}
-
-// Read every document of a stream and raise the first mistake.
-export fn parseAll(data: string) throws(YamlError) -> Array<YamlValue> {
-    const src = data.copyBytes()
-    const parser = YamlParser()
-    const documents = _parseStream(src, parser, false)
-    const diagnostics = _diagnostics(src, parser.faults)
-    if (len(diagnostics) > 0) { throw _parseError(diagnostics[0]) }
-    return documents
-}
-
-fn _readText(path: Path) throws(YamlError) -> string {
-    try {
-        return io.readFile(path)
-    } catch (e: IoError) {
-        throw YamlError.Io { message: io.describe(e) }
+fn _errorOf(diagnostic: Diagnostic) -> YamlError {
+    return YamlError.At {
+        problem: diagnostic.problem,
+        line: diagnostic.line,
+        column: diagnostic.column,
+        message: diagnostic.message
     }
 }
 
-export fn parseFile(path: Path) throws(YamlError) -> YamlValue {
-    return parse(_readText(path))
+// parse - Read a text that holds one document and raise its first mistake. A
+// text without a document is null. At most maxDepth sequences and mappings may
+// nest, and never more than 256.
+export fn parse(text: string, maxDepth: i64 = 128) throws(YamlError) -> Value {
+    const report = parseReport(text, maxDepth: maxDepth)
+    if (len(report.diagnostics) > 0) { throw _errorOf(report.diagnostics[0]) }
+    return report.value
 }
 
-// Write a value as one document. A value nested deeper than parse accepts and
-// a mapping with an unequal number of keys and values are errors.
-export fn stringify(value: YamlValue, indent: i64 = 2) throws(YamlError) -> string {
+// parseReport - Read a document, record each mistake, step over it and go on.
+export fn parseReport(text: string, maxDepth: i64 = 128) -> Report {
+    const src = text.copyBytes()
+    const parser = Parser(maxDepth)
+    const documents = _parseStream(src, parser, true)
+    const root = len(documents) > 0 ? documents[0] : Value.Null
+    return Report(move root, _diagnostics(src, parser.faults))
+}
+
+// parseAll - Read every document of a stream and raise the first mistake.
+export fn parseAll(text: string, maxDepth: i64 = 128) throws(YamlError) -> Array<Value> {
+    const src = text.copyBytes()
+    const parser = Parser(maxDepth)
+    const documents = _parseStream(src, parser, false)
+    const diagnostics = _diagnostics(src, parser.faults)
+    if (len(diagnostics) > 0) { throw _errorOf(diagnostics[0]) }
+    return documents
+}
+
+// stringify - Write a value as one document.
+export fn stringify(value: Value, indent: i64 = 2) throws(YamlError) -> string {
     const step = indent > 0 ? indent : 2
     if (_isBlockValue(value)) { return _blockText(value, 0, step) }
-    if (taggedContent(value) == null) { return _inlineText(value) }
-    const text = _entryText(value, -1, step)
-    return text.slice(1, _isBlockValue(taggedContent(value)!) ? len(text) : len(text) - 1)
+    match (value) {
+        Value.Tagged { tag, children } => {
+            const text = _entryText(value, -1, step)
+            return text.slice(1, _isBlockValue(children[0]) ? len(text) : len(text) - 1)
+        },
+        _ => { return _inlineText(value, 0) },
+    }
 }
 
-export fn writeFile(path: Path, value: YamlValue) throws(IoError | YamlError) {
-    io.writeFile(path, stringify(value))
+// ===== Paths =====
+
+fn _itemsOf(value: move Value) -> Array<Value> {
+    return match (value) { Value.Sequence { items } => items, _ => [] }
+}
+
+fn _valuesOf(value: move Value) -> Array<Value> {
+    return match (value) { Value.Mapping { keys, values } => values, _ => [] }
+}
+
+// The place of a key that has a value, or -1.
+fn _keyIndex(keys: Array<string>, values: Array<Value>, key: string) -> i64 {
+    for (var i = 0; i < len(keys) && i < len(values); i++) {
+        if (keys[i] == key) { return i }
+    }
+    return -1
+}
+
+// What `read` makes of the value at the rest of a path, or null if no value
+// stands there.
+fn _at<R>(value: Value, path: Array<string | i64>, read: fn(Value) -> R?, step: i64 = 0) -> R? {
+    if (step == len(path)) { return read(value) }
+    const part = path[step]
+    match (value) {
+        Value.Mapping { keys, values } => {
+            if (part is string) {
+                const at = _keyIndex(keys, values, part)
+                if (at >= 0) { return _at<R>(values[at], path, read, step + 1) }
+            }
+        },
+        Value.Sequence { items } => {
+            if (part is i64) {
+                if (part >= 0 && part < len(items)) { return _at<R>(items[part], path, read, step + 1) }
+            }
+        },
+        _ => {},
+    }
+    return null
+}
+
+fn _leads(value: Value, path: Array<string | i64>) -> bool {
+    return _at<bool>(value, path, (found: Value) => true) ?? false
+}
+
+// A key as a path in a message names it.
+fn _pathKey(key: string) -> string {
+    const src = key.bytes()
+    for (var i = 0; i < len(src); i++) {
+        const c = src[i]
+        if (!(c >= 65 && c <= 90 || c >= 97 && c <= 122 || c >= 48 && c <= 57 || c == 95 || c == 45)) {
+            return _quoteString(key)
+        }
+    }
+    return len(src) == 0 ? "\"\"" : key
+}
+
+// The first `count` parts of a path as a message names them:
+// `servers[0].name`.
+fn _pathText(path: Array<string | i64>, count: i64? = null) -> string {
+    const end = count ?? len(path)
+    var out = ""
+    for (var i = 0; i < end; i++) {
+        const part = path[i]
+        if (part is string) { out += (i == 0 ? "" : ".") + _pathKey(part) }
+        else { out += "[${part}]" }
+    }
+    return out
+}
+
+// Whether the edit of a path has a container for every part. The last part may
+// be a new key, and for a removal also an element that is not there.
+fn _checkEdit(value: Value, path: Array<string | i64>, removes: bool = false, step: i64 = 0) throws(YamlPathError) {
+    if (len(path) == 0) { throw YamlPathError.NotFound { path: "" } }
+    if (step == len(path)) { return }
+    const part = path[step]
+    const last = step == len(path) - 1
+    match (value) {
+        Value.Mapping { keys, values } => {
+            if (part is string) {
+                if (last) { return }
+                const at = _keyIndex(keys, values, part)
+                if (at < 0) { throw YamlPathError.NotFound { path: _pathText(path, step + 1) } }
+                _checkEdit(values[at], path, removes, step + 1)
+                return
+            }
+        },
+        Value.Sequence { items } => {
+            if (part is i64) {
+                if (last && removes) { return }
+                if (part < 0 || part >= len(items)) {
+                    throw YamlPathError.NotFound { path: _pathText(path, step + 1) }
+                }
+                _checkEdit(items[part], path, removes, step + 1)
+                return
+            }
+        },
+        _ => {},
+    }
+    throw YamlPathError.TypeMismatch { path: _pathText(path, step) }
+}
+
+// The container leaves its place for the edit, so that its elements stay where
+// they are.
+fn _writeAt(place: ref Value, path: Array<string | i64>, step: i64, value: move Value) {
+    if (step == len(path)) {
+        place = value
+        return
+    }
+    const part = path[step]
+    if (part is string) {
+        var keys = place.keys()
+        var values = _valuesOf(exchange(ref place, Value.Null))
+        const at = _keyIndex(keys, values, part)
+        if (at < 0) {
+            keys.push(part)
+            values.push(move value)
+        } else {
+            _writeAt(ref values[at], path, step + 1, move value)
+        }
+        place = Value.Mapping { keys: keys, values: values }
+    } else {
+        var items = _itemsOf(exchange(ref place, Value.Null))
+        _writeAt(ref items[part], path, step + 1, move value)
+        place = Value.Sequence { items: items }
+    }
+}
+
+fn _without<T>(items: ref Array<T>, at: i64) {
+    for (i in at..len(items) - 1) { items.swap(i, i + 1) }
+    items.pop()
+}
+
+fn _removeAt(place: ref Value, path: Array<string | i64>, step: i64) {
+    const part = path[step]
+    const last = step == len(path) - 1
+    if (part is string) {
+        var keys = place.keys()
+        var values = _valuesOf(exchange(ref place, Value.Null))
+        const at = _keyIndex(keys, values, part)
+        if (last) {
+            _without(ref keys, at)
+            _without(ref values, at)
+        } else {
+            _removeAt(ref values[at], path, step + 1)
+        }
+        place = Value.Mapping { keys: keys, values: values }
+    } else {
+        var items = _itemsOf(exchange(ref place, Value.Null))
+        if (last) { _without(ref items, part) } else { _removeAt(ref items[part], path, step + 1) }
+        place = Value.Sequence { items: items }
+    }
+}
+
+// ===== Values of a chosen type =====
+
+@by_type
+nosuspend fn _readAs<T: Readable>(from: Value) -> T? { return null }
+
+@by_type(_readAs, bool)
+nosuspend fn _readBool(from: Value) -> bool? {
+    return match (from) { Value.Boolean { value: flag } => flag, _ => null }
+}
+
+@by_type(_readAs, i64)
+nosuspend fn _readInt(from: Value) -> i64? {
+    return match (from) { Value.Integer { value: number } => number, _ => null }
+}
+
+@by_type(_readAs, f64)
+nosuspend fn _readFloat(from: Value) -> f64? {
+    return match (from) { Value.Float { value: number } => number, _ => null }
+}
+
+@by_type(_readAs, string)
+nosuspend fn _readString(from: Value) -> string? {
+    return match (from) { Value.String { value: content } => content, _ => null }
+}
+
+// Bytes are a binary value or, as in the other formats, a sequence of integers
+// from 0 to 255.
+@by_type(_readAs, Array<u8>)
+nosuspend fn _readBytes(from: Value) -> Array<u8>? {
+    match (from) {
+        Value.Binary { bytes } => { return copy bytes },
+        Value.Sequence { items } => {
+            var out: Array<u8> = []
+            for (item in items) {
+                const number = _readInt(item) ?? -1
+                if (number < 0 || number > 255) { return null }
+                out.push(number as u8)
+            }
+            return out
+        },
+        _ => { return null },
+    }
+}
+
+@by_type(_readAs, Array<Value>)
+nosuspend fn _readItems(from: Value) -> Array<Value>? {
+    return match (from) { Value.Sequence { items } => copy items, _ => null }
+}
+
+@by_type(_readAs, Value)
+nosuspend fn _readValue(from: Value) -> Value? { return copy from }
+
+// value - The YAML value of a plain one. An array becomes a sequence, bytes a
+// binary value, and a map a mapping.
+@by_type
+export nosuspend fn value<T: Writable>(from: T) -> Value { return Value.Null }
+
+@by_type(value, Value)
+nosuspend fn _fromValue(from: Value) -> Value { return copy from }
+
+@by_type(value, bool)
+nosuspend fn _fromBool(from: bool) -> Value { return Value.Boolean { value: from } }
+
+@by_type(value, i64)
+nosuspend fn _fromI64(from: i64) -> Value { return Value.Integer { value: from } }
+
+@by_type(value, i32)
+nosuspend fn _fromI32(from: i32) -> Value { return Value.Integer { value: from as i64 } }
+
+@by_type(value, i16)
+nosuspend fn _fromI16(from: i16) -> Value { return Value.Integer { value: from as i64 } }
+
+@by_type(value, i8)
+nosuspend fn _fromI8(from: i8) -> Value { return Value.Integer { value: from as i64 } }
+
+@by_type(value, u32)
+nosuspend fn _fromU32(from: u32) -> Value { return Value.Integer { value: from as i64 } }
+
+@by_type(value, u16)
+nosuspend fn _fromU16(from: u16) -> Value { return Value.Integer { value: from as i64 } }
+
+@by_type(value, u8)
+nosuspend fn _fromU8(from: u8) -> Value { return Value.Integer { value: from as i64 } }
+
+@by_type(value, f64)
+nosuspend fn _fromF64(from: f64) -> Value { return Value.Float { value: from } }
+
+@by_type(value, f32)
+nosuspend fn _fromF32(from: f32) -> Value { return Value.Float { value: from as f64 } }
+
+@by_type(value, string)
+nosuspend fn _fromString(from: string) -> Value { return Value.String { value: from } }
+
+@by_type(value, Array<u8>)
+nosuspend fn _fromBytes(from: Array<u8>) -> Value { return Value.Binary { bytes: copy from } }
+
+@by_type(value, Array<Value>)
+nosuspend fn _fromItems(from: Array<Value>) -> Value { return Value.Sequence { items: copy from } }
+
+@by_type(value, Array<E>)
+nosuspend fn _fromArray<E: Writable>(from: Array<E>) -> Value {
+    var items: Array<Value> = []
+    for (item in from) { items.push(value<E>(item)) }
+    return Value.Sequence { items: items }
+}
+
+@by_type(value, Map<string, V>)
+nosuspend fn _fromMap<V: Writable>(from: Map<string, V>) -> Value {
+    const keys = from.keys()
+    var values: Array<Value> = []
+    for (key in keys) { values.push(value<V>(from[key])) }
+    return Value.Mapping { keys: keys, values: values }
 }

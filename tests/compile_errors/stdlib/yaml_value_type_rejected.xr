@@ -1,0 +1,6 @@
+import yaml
+
+const big: u64 = 1
+print(yaml.value(big).keys())
+print(yaml.value([big]).keys())
+print(yaml.value({ 1: "one" }).keys())

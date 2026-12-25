@@ -603,6 +603,9 @@
 10_stdlib/1007_json_fuzz.xr::test_scientific_notation
 10_stdlib/1007_json_fuzz.xr::test_string_with_special_chars
 10_stdlib/1007_json_fuzz.xr::test_zero_values
+10_stdlib/1008_json_yaml_fuzz.xr::test_json_nested_paths
+10_stdlib/1008_json_yaml_fuzz.xr::test_json_wide_objects
+10_stdlib/1008_json_yaml_fuzz.xr::test_yaml_typed_roundtrip
 10_stdlib/1009_json_number.xr::test_float_precision
 10_stdlib/1009_json_number.xr::test_integer_boundaries
 10_stdlib/1009_json_number.xr::test_large_integers
@@ -1288,7 +1291,7 @@
 10_stdlib/1304_yaml_advanced.xr::test_parse_all
 10_stdlib/1304_yaml_advanced.xr::test_parse_all_single
 10_stdlib/1304_yaml_advanced.xr::test_prefixed_integer_bounds
-10_stdlib/1304_yaml_advanced.xr::test_quoted_escape_diagnostic_byte_positions_and_recovery
+10_stdlib/1304_yaml_advanced.xr::test_quoted_escape_diagnostic_positions_and_recovery
 10_stdlib/1304_yaml_advanced.xr::test_quoted_malformed_scalar_forms
 10_stdlib/1304_yaml_advanced.xr::test_quoted_values_and_keys_share_escape_rules
 10_stdlib/1304_yaml_advanced.xr::test_string_abcdef

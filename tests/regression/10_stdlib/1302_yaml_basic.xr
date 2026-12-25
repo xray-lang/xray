@@ -1,14 +1,7 @@
-// 1302_yaml_basic.xr - YAML module tests (typed YamlValue ADT)
+// 1302_yaml_basic.xr - YAML module tests
 
 import yaml
-import { YamlValue, YamlError } from yaml
-
-// Typed access helpers (mirror the module-level accessor free functions).
-fn getV(v: YamlValue, k: string) -> YamlValue { return yaml.get(v, k)! }
-fn getInt(v: YamlValue, k: string) -> i64 { return yaml.asInt(yaml.get(v, k)!) ?? -1 }
-fn getStr(v: YamlValue, k: string) -> string { return yaml.asString(yaml.get(v, k)!) ?? "" }
-fn getBool(v: YamlValue, k: string) -> bool { return yaml.asBool(yaml.get(v, k)!) ?? false }
-fn atInt(v: YamlValue, i: i64) -> i64 { return yaml.asInt(yaml.at(v, i)!) ?? -1 }
+import { YamlError } from yaml
 
 // ===== Basic key-value =====
 
@@ -16,9 +9,9 @@ fn atInt(v: YamlValue, i: i64) -> i64 { return yaml.asInt(yaml.at(v, i)!) ?? -1 
 fn test_parse_basic() throws(YamlError) {
     var data = "name: Alice\nage: 30\nactive: true"
     var obj = yaml.parse(data)
-    expectEqual(getStr(obj, "name"), "Alice")
-    expectEqual(getInt(obj, "age"), 30)
-    expectEqual(getBool(obj, "active"), true)
+    expectEqual(obj.read<string>("name")!, "Alice")
+    expectEqual(obj.read<i64>("age")!, 30)
+    expectEqual(obj.read<bool>("active")!, true)
 }
 
 // ===== Nested mapping =====
@@ -27,9 +20,8 @@ fn test_parse_basic() throws(YamlError) {
 fn test_parse_nested() throws(YamlError) {
     var data = "server:\n  host: localhost\n  port: 8080"
     var obj = yaml.parse(data)
-    var server = getV(obj, "server")
-    expectEqual(getStr(server, "host"), "localhost")
-    expectEqual(getInt(server, "port"), 8080)
+    expectEqual(obj.read<string>("server", "host")!, "localhost")
+    expectEqual(obj.read<i64>("server", "port")!, 8080)
 }
 
 // ===== Flow sequence =====
@@ -38,9 +30,8 @@ fn test_parse_nested() throws(YamlError) {
 fn test_parse_flow_sequence() throws(YamlError) {
     var data = "list: [1, 2, 3]"
     var obj = yaml.parse(data)
-    var list = getV(obj, "list")
-    expectEqual(atInt(list, 0), 1)
-    expectEqual(atInt(list, 2), 3)
+    expectEqual(obj.read<i64>("list", 0)!, 1)
+    expectEqual(obj.read<i64>("list", 2)!, 3)
 }
 
 // ===== Flow mapping =====
@@ -49,9 +40,8 @@ fn test_parse_flow_sequence() throws(YamlError) {
 fn test_parse_flow_mapping() throws(YamlError) {
     var data = "map: {a: 1, b: 2}"
     var obj = yaml.parse(data)
-    var map = getV(obj, "map")
-    expectEqual(getInt(map, "a"), 1)
-    expectEqual(getInt(map, "b"), 2)
+    expectEqual(obj.read<i64>("map", "a")!, 1)
+    expectEqual(obj.read<i64>("map", "b")!, 2)
 }
 
 // ===== Quoted strings =====
@@ -60,18 +50,17 @@ fn test_parse_flow_mapping() throws(YamlError) {
 fn test_parse_quoted_strings() throws(YamlError) {
     var data = "single: 'hello'\ndouble: \"world\""
     var obj = yaml.parse(data)
-    expectEqual(getStr(obj, "single"), "hello")
-    expectEqual(getStr(obj, "double"), "world")
+    expectEqual(obj.read<string>("single")!, "hello")
+    expectEqual(obj.read<string>("double")!, "world")
 }
 
 // ===== Stringify =====
 
 @test
 fn test_stringify() throws(YamlError) {
-    const config = yaml.mappingValue(["name", "version"],
-        [yaml.stringValue("xray"), yaml.intValue(1)])!
+    const config = yaml.value({ "name": yaml.value("xray"), "version": yaml.value(1) })
     var result = yaml.stringify(config, indent: 4)
     expectEqual(yaml.stringify(config, indent: 0),
                 yaml.stringify(config))
-    expect(len(result) > 0)
+    expectEqual(result, "name: \"xray\"\nversion: 1\n")
 }

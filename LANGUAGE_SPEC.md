@@ -8050,6 +8050,16 @@ A document is a `toml.Value`, whose variants are `Bool`, `Int`, `Float`, `String
 
 `toml.value(x)` makes a `toml.Value` from a plain value: `bool`, a number except `u64`, `string`, `toml.DateTime`, `toml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `toml.Writable`. `toml.stringify(value)` writes a table as a document that reads back as the same value, except that tables come after the plain keys. It throws a `TomlError` at line and column 0 when there is no such document. A `toml.DateTime` and a `toml.WrittenFloat` keep the spelling of the document. The module reads and writes no files: write `toml.parse(io.readFile(path))`.
 
+### 15.17 YAML
+
+`yaml.parse(text, maxDepth: 128)` reads one document by YAML 1.2 and throws `YamlError.At { problem, line, column, message }` for its first mistake. Lines and columns count from 1, columns in characters. A text without a document is null, and more than one is a mistake; `yaml.parseAll(text, maxDepth: 128)` reads every document of a stream. `yaml.parseReport(text, maxDepth: 128)` does not throw: the `value` of its `Report` holds what is left without the mistakes, and `diagnostics` every mistake with the fields of `YamlError.At`.
+
+A document is a `yaml.Value`, whose variants are `Null`, `Boolean`, `Integer`, `Float`, `String`, `Binary`, `Sequence`, `Mapping`, `Tagged` and `Alias`. Plain scalars have the types of the core schema. The keys of a mapping are strings, and the last value of a repeated key counts. An alias is read as the value of its anchor, and the aliases of one document may add at most a million nodes. Tags, `?` keys and collections as keys are not supported and are reported, so `parse` gives no `Tagged` and no `Alias`; these two are for `stringify`. `maxDepth` is how many sequences and mappings may nest; more than 256 counts as 256.
+
+`read`, `require`, `hasPath`, `write`, `remove` and `keys` are those of [§15.16](#1516-toml): a string selects a key of a mapping, and an integer an element of a sequence. Their error is `YamlPathError`. `T` is `bool`, `i64`, `f64`, `string`, `Array<u8>`, `Array<yaml.Value>` or `yaml.Value`, and the constraint is `yaml.Readable`. An `Array<u8>` is read from a `Binary` and from a sequence of integers from 0 to 255.
+
+`yaml.value(x)` makes a `yaml.Value` from a plain value: `bool`, a number except `u64`, `string`, `Array<u8>` (a `Binary`), `yaml.Value`, and an `Array` or a `Map<string, …>` of these. Its constraint is `yaml.Writable`. Null is `yaml.Value.Null`. `yaml.stringify(value, indent: 2)` writes one document. It throws a `YamlError` at line and column 0 when more than 256 levels nest, when a mapping has a repeated key or not one value for each key, when a tag has not exactly one value, and when a tag or the name of an anchor is not one word. The module reads and writes no files: write `yaml.parse(io.readFile(path))`.
+
 ---
 
 ## 16. Runtime Model

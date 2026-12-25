@@ -1,41 +1,40 @@
 import yaml
-import { YamlTag, YamlValue } from yaml
+import { Anchor, Tag, Value } from yaml
 
 fn exercise() {
-    print(yaml.isNull(yaml.nullValue()))
-    print(yaml.asBool(yaml.boolValue(true))!)
-    print(yaml.asInt(yaml.intValue(-14))!)
-    print(yaml.asFloat(yaml.floatValue(1.5))!)
-    print(yaml.asString(yaml.stringValue("document"))!)
-    print(yaml.asString(yaml.intValue(3)) == null)
+    print(yaml.value(true).read<bool>())
+    print(yaml.value(-14).read<i64>())
+    print(yaml.value(1.5).read<f64>())
+    print(yaml.value("document").read<string>())
+    print(yaml.value(3).read<string>() == null)
 
     const bytes: Array<u8> = [0, 255]
-    const binary = yaml.asBinary(yaml.binaryValue(move bytes))!
+    const binary = yaml.value(bytes).read<Array<u8>>()!
     print(len(binary) == 2 && binary[1] == 255)
 
-    const sequence: Array<YamlValue> = [yaml.intValue(29), yaml.boolValue(false)]
-    const list = yaml.sequenceValue(copy sequence)
-    print(len(yaml.asSequence(list)!))
-    print(yaml.asInt(yaml.at(list, 0)!)!)
-    print(yaml.at(list, 2) == null)
+    const list = yaml.value([yaml.value(29), yaml.value(false)])
+    print(len(list.read<Array<Value>>()!))
+    print(list.read<i64>(0))
+    print(list.hasPath(2))
 
     var names = ["entries", "active"]
-    const values: Array<YamlValue> = [list, yaml.boolValue(true)]
-    const mapping = yaml.mappingValue(copy names, move values)!
+    const mapping = Value.Mapping { keys: copy names, values: [list, yaml.value(true)] }
     names.push("added later")
-    print(yaml.length(mapping))
-    print(yaml.keys(mapping)[0])
-    print(yaml.asInt(yaml.at(yaml.get(mapping, "entries")!, 0)!)!)
-    print(yaml.get(mapping, "added later") == null)
-    print(yaml.mappingValue(["missing"], copy sequence) == null)
-    print(yaml.mappingValue(["same", "same"], move sequence) == null)
+    print(len(mapping.keys()))
+    print(mapping.keys()[0])
+    print(mapping.read<i64>("entries", 0))
+    print(mapping.hasPath("added later"))
 
-    const tagged = yaml.taggedValue(YamlTag("!", "custom"), copy mapping)
-    print(yaml.asTag(tagged)!.suffix)
-    print(yaml.asBool(yaml.get(yaml.taggedContent(tagged)!, "active")!)!)
-    print(yaml.taggedContent(list) == null)
-    print(yaml.asAlias(yaml.aliasValue("section"))!.name)
-    print(yaml.asAlias(mapping) == null)
+    const tagged = Value.Tagged { tag: Tag("!", "custom"), children: [mapping] }
+    match (tagged) {
+        Value.Tagged { tag, children } => { print(tag.suffix, children[0].read<bool>("active")) },
+        _ => { print("no tag") },
+    }
+    print(tagged.hasPath("active"))
+    match (Value.Alias { anchor: Anchor("section") }) {
+        Value.Alias { anchor } => { print(anchor.name) },
+        _ => { print("no alias") },
+    }
 }
 
 exercise()

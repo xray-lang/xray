@@ -1,13 +1,9 @@
 import yaml
-import { YamlValue } from yaml
 
 fn exercise() {
-    const settings: Array<YamlValue> = [yaml.boolValue(true), yaml.floatValue(1.5)]
-    const mapping = yaml.mappingValue(["enabled", "ratio"], move settings)!
-    const elements: Array<YamlValue> = [yaml.intValue(4), mapping, yaml.nullValue()]
-    const sequence = yaml.sequenceValue(move elements)
-    const values: Array<YamlValue> = [yaml.stringValue("xray"), sequence]
-    const document = yaml.mappingValue(["name", "items"], move values)!
+    const settings = yaml.value({ "enabled": yaml.value(true), "ratio": yaml.value(1.5) })
+    const items = yaml.value([yaml.value(4), settings, yaml.Value.Null])
+    const document = yaml.value({ "name": yaml.value("xray"), "items": items })
     print(try! yaml.stringify(document, indent: 2) + "...")
 }
 

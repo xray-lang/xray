@@ -23,8 +23,8 @@ SEEDS = (
     ("02_xml_basic.xml", b"import xml\n", b"xml.parseReport(data)",
      b"print(result.doc != null)\nprint(len(result.diagnostics))\n", b"true\n0\n"),
     # The seed holds two documents: the first is the value, the second a mistake.
-    ("03_yaml_basic.yaml", b"import yaml\nimport { YamlValue } from yaml\n", b"yaml.parseReport(data)",
-     b"print(match (result.data) { YamlValue.Mapping {keys, values: _} => len(keys), _ => -1 })\n"
+    ("03_yaml_basic.yaml", b"import yaml\n", b"yaml.parseReport(data)",
+     b"print(len(result.value.keys()))\n"
      b"print(len(result.diagnostics))\n", b"1\n1\n"),
 )
 

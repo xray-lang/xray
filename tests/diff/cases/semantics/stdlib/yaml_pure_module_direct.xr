@@ -1,67 +1,53 @@
 import yaml
-import { YamlValue, YamlError } from yaml
 
-fn kindOf(v: YamlValue) -> string {
-    return match (v) {
-        YamlValue.Null          => "null",
-        YamlValue.Boolean { value: b }    => "bool",
-        YamlValue.Integer { value: n }    => "int",
-        YamlValue.Float { value: f }      => "float",
-        YamlValue.String { value: s }     => "string",
-        YamlValue.Binary { bytes } => "binary",
-        YamlValue.Sequence { items: xs }  => "seq",
-        YamlValue.Mapping { keys }    => "map",
-        YamlValue.Tagged { tag }     => "tagged",
-        YamlValue.Alias { anchor: a }      => "alias",
+fn kindOf(value: yaml.Value) -> string {
+    return match (value) {
+        yaml.Value.Null => "null",
+        yaml.Value.Boolean { value: flag } => "bool",
+        yaml.Value.Integer { value: number } => "int",
+        yaml.Value.Float { value: number } => "float",
+        yaml.Value.String { value: content } => "string",
+        yaml.Value.Binary { bytes } => "binary",
+        yaml.Value.Sequence { items } => "seq",
+        yaml.Value.Mapping { keys } => "map",
+        yaml.Value.Tagged { tag } => "tagged",
+        yaml.Value.Alias { anchor } => "alias",
     }
 }
 
 fn exerciseYaml() {
-    var doc = try! yaml.parse("app:\n  name: xray\n  ports: [80, 443]\n  limits: {max: 100, timeout: 30}\nitems:\n  - id: 1\n    status: done\n  - {id: 2, status: pending}\n")
-    var app = yaml.get(doc, "app")!
-    print(yaml.asString(yaml.get(app, "name")!) ?? "")
-    var ports = yaml.get(app, "ports")!
-    print(yaml.asInt(yaml.at(ports, 1)!) ?? -1)
-    var limits = yaml.get(app, "limits")!
-    print(yaml.asInt(yaml.get(limits, "max")!) ?? -1)
-    var items = yaml.get(doc, "items")!
-    print(yaml.length(items))
-    var item0 = yaml.at(items, 0)!
-    print(yaml.asString(yaml.get(item0, "status")!) ?? "")
-    var item1 = yaml.at(items, 1)!
-    print(yaml.asInt(yaml.get(item1, "id")!) ?? -1)
+    const doc = try! yaml.parse("app:\n  name: xray\n  ports: [80, 443]\n  limits: {max: 100, timeout: 30}\nitems:\n  - id: 1\n    status: done\n  - {id: 2, status: pending}\n")
+    print(doc.read<string>("app", "name"))
+    print(doc.read<i64>("app", "ports", 1))
+    print(doc.read<i64>("app", "limits", "max"))
+    print(len(doc.read<Array<yaml.Value>>("items")!))
+    print(doc.read<string>("items", 0, "status"))
+    print(doc.read<i64>("items", 1, "id"))
     print(kindOf(doc))
-    print(kindOf(ports))
-    print(yaml.keys(app).join(","))
+    print(kindOf(doc.read<yaml.Value>("app", "ports")!))
+    print(doc.read<yaml.Value>("app")!.keys().join(","))
 
-    var aliases = try! yaml.parse("anchor: &val hello\nalias: *val")
-    print(yaml.asString(yaml.get(aliases, "anchor")!) ?? "")
-    print(yaml.asString(yaml.get(aliases, "alias")!) ?? "")
+    const aliases = try! yaml.parse("anchor: &val hello\nalias: *val")
+    print(aliases.read<string>("anchor"))
+    print(aliases.read<string>("alias"))
 
-    var block = try! yaml.parse("text: |-\n  line one\n  line two")
-    var blockText = yaml.asString(yaml.get(block, "text")!) ?? ""
-    if (blockText.contains("line one")) { print("has-line") } else { print("missing-line") }
-    if (blockText.endsWith("\n")) { print("has-newline") } else { print("no-newline") }
+    const block = try! yaml.parse("text: |-\n  line one\n  line two")
+    const text = block.read<string>("text")!
+    print(text.contains("line one") ? "has-line" : "missing-line")
+    print(text.endsWith("\n") ? "has-newline" : "no-newline")
 
-    var docs = try! yaml.parseAll("---\na: 1\n...\nb: 2")
+    const docs = try! yaml.parseAll("---\na: 1\n...\nb: 2")
     print(len(docs))
-    print(yaml.asInt(yaml.get(docs[0], "a")!) ?? -1)
-    print(yaml.asInt(yaml.get(docs[1], "b")!) ?? -1)
+    print(docs[0].read<i64>("a"))
+    print(docs[1].read<i64>("b"))
+    print((try! yaml.parse("name: Alice\nage: 30")).read<string>("name"))
+    print(len(yaml.parseReport("name: Alice\nage: 30").diagnostics))
 
-    var strict = try! yaml.parse("name: Alice\nage: 30")
-    print(yaml.asString(yaml.get(strict, "name")!) ?? "")
-
-    var report = yaml.parseReport("name: Alice\nage: 30")
-    print(len(report.diagnostics))
-    print(report.anchors)
-
-    const root = yaml.mappingValue(["name", "version", "debug"],
-        [yaml.stringValue("xray"), yaml.intValue(1), yaml.boolValue(false)])!
-    var out = try! yaml.stringify(root)
-    var reparsed = try! yaml.parse(out)
-    print(yaml.asString(yaml.get(reparsed, "name")!) ?? "")
-    print(yaml.asInt(yaml.get(reparsed, "version")!) ?? -1)
-    if (yaml.asBool(yaml.get(reparsed, "debug")!) ?? true) { print("debug-on") } else { print("debug-off") }
+    const root = yaml.value({ "name": yaml.value("xray"), "version": yaml.value(1), "debug": yaml.value(false) })
+    const reparsed = try! yaml.parse(try! yaml.stringify(root))
+    print(reparsed.read<string>("name"))
+    print(reparsed.read<i64>("version"))
+    print(reparsed.read<bool>("debug")! ? "debug-on" : "debug-off")
 }
 
 exerciseYaml()

@@ -72,6 +72,8 @@ rejected
 accepted
 MaxDepthExceeded 256:14 maximum nesting depth exceeded
 accepted
+MaxDepthExceeded 128:14 maximum nesting depth exceeded
+accepted
 AliasLimitExceeded 6:45 aliases repeat more than 1000000 nodes
 accepted
 {"a": [1, 2], "b": null, "c": "x", "d": 4}
@@ -92,7 +94,7 @@ InvalidScalar 4:7
     - 2
   e: !custom []
 |
-a node cannot have two tags
+UnsupportedTag 0:0 a node cannot have two tags
 "true": 0
 "null": 1
 "-": 2
@@ -109,8 +111,32 @@ true
 "\u0000\u0001\t\n\r\u001B\"\\\u007F\u0080\u0085 é\u2028\uFEFF😀"|
 true
 !!binary AP8QIA==|
-a mapping needs one value for each key
+InvalidMapping 0:0 a mapping needs one value for each key
+- *base
+|
+InvalidMapping 0:0 duplicate key "a b"
+UnsupportedTag 0:0 a tag needs one value
+UnsupportedTag 0:0 a tag needs one value
+UnsupportedTag 0:0 a tag is one word that starts with '!'
+UnsupportedTag 0:0 a tag is one word that starts with '!'
+UndefinedAlias 0:0 the name of an anchor is one word
+UndefinedAlias 0:0 the name of an anchor is one word
 true
-too deep 0:0
-rejected MaxDepthExceeded 1:515
-rejected MaxDepthExceeded 1:258
+MaxDepthExceeded 0:0 maximum nesting depth exceeded
+0
+MaxDepthExceeded 0:0 maximum nesting depth exceeded
+rejected MaxDepthExceeded 1:257
+rejected MaxDepthExceeded 1:129
+0 accepted MaxDepthExceeded MaxDepthExceeded
+1 accepted MaxDepthExceeded MaxDepthExceeded
+2 accepted accepted accepted
+3 accepted accepted accepted
+128 accepted accepted accepted accepted
+129 MaxDepthExceeded accepted accepted MaxDepthExceeded
+256 MaxDepthExceeded accepted accepted MaxDepthExceeded
+257 MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded MaxDepthExceeded
+InvalidScalar 1:7
+InvalidScalar 1:14
+UndefinedAlias 1:19
+InvalidScalar 1:24
+InvalidScalar 2:6

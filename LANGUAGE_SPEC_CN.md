@@ -8000,6 +8000,16 @@ WebSocket 握手以首个 `CRLFCRLF` 结束。16 KiB 的握手头上限包含该
 
 `toml.value(x)` 从普通值得到 `toml.Value`：`bool`、除 `u64` 外的数、`string`、`toml.DateTime`、`toml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `toml.Writable`。`toml.stringify(value)` 把一个表写成文档，读回后得到同样的值，只是子表排在普通键之后；写不出这样的文档时抛 `TomlError`，行列都是 0。`toml.DateTime` 和 `toml.WrittenFloat` 保留文档里的写法。本模块不读写文件，写 `toml.parse(io.readFile(path))`。
 
+### 15.17 YAML
+
+`yaml.parse(text, maxDepth: 128)` 按 YAML 1.2 读出一份文档，遇到第一处错误就抛 `YamlError.At { problem, line, column, message }`；行和列从 1 数，列按字符数。没有文档的文本是 null，多于一份是错误，`yaml.parseAll(text, maxDepth: 128)` 读出流里的每一份。`yaml.parseReport(text, maxDepth: 128)` 不抛错：`Report` 的 `value` 是去掉错误后剩下的内容，`diagnostics` 是全部错误，字段与 `YamlError.At` 相同。
+
+文档是一个 `yaml.Value`，它的变体是 `Null`、`Boolean`、`Integer`、`Float`、`String`、`Binary`、`Sequence`、`Mapping`、`Tagged` 和 `Alias`。普通标量按核心模式定类型，映射的键是字符串，重复的键取最后一个值。别名读成锚点的值，一份文档的别名合计最多增加一百万个节点。标签、`?` 键和作键的集合不支持，会报错，所以 `parse` 不产生 `Tagged` 和 `Alias`，这两个变体供 `stringify` 写出。`maxDepth` 是序列和映射最多嵌套几层，超过 256 时按 256。
+
+`read`、`require`、`hasPath`、`write`、`remove` 和 `keys` 与 [§15.16](#1516-toml) 的相同，字符串选映射的键，整数选序列的元素，错误是 `YamlPathError`。`T` 是 `bool`、`i64`、`f64`、`string`、`Array<u8>`、`Array<yaml.Value>` 或 `yaml.Value`，对应的约束是 `yaml.Readable`。`Array<u8>` 读 `Binary`，也读 0 到 255 的整数序列。
+
+`yaml.value(x)` 从普通值得到 `yaml.Value`：`bool`、除 `u64` 外的数、`string`、`Array<u8>`（得到 `Binary`）、`yaml.Value`，以及它们的 `Array` 和 `Map<string, …>`，对应的约束是 `yaml.Writable`。空值写 `yaml.Value.Null`。`yaml.stringify(value, indent: 2)` 写出一份文档；嵌套超过 256 层，映射的键与值个数不同或有重复的键，标签不是恰好带一个值，标签或锚点名不是一个词时，抛 `YamlError`，行列都是 0。本模块不读写文件，写 `yaml.parse(io.readFile(path))`。
+
 ---
 
 ## 16. 运行时模型 (Runtime Model)

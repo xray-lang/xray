@@ -14,12 +14,16 @@ legacy_public_surface = [
 ]
 intentional_semantic_changes = [
   "YAML parse/stringify semantics are owned by stdlib/yaml/yaml.xr as the sole source",
-  "the value domain is the typed YamlValue enum (null/bool/int/float/string/binary/sequence/mapping/tagged/alias), wider than JSON",
+  "the value domain is the typed yaml.Value enum (null/bool/int/float/string/binary/sequence/mapping/tagged/alias), wider than JSON",
   "parse failures raise typed YamlError; unsupported features are typed errors, never silently coerced to string/Json",
   "parse is always strict; the strict parameter and parseStrict are gone, and any node can be the document",
   "hexadecimal and octal integers are written 0x and 0o without a sign, as in the core schema of YAML 1.2",
-  "the aliases of a document may add at most a million nodes and no depth beyond the limit; the excess is AliasLimitExceeded or MaxDepthExceeded",
-  "stringify raises YamlError for a value nested deeper than parse accepts and for a mapping with unequal keys and values",
+  "the aliases of a document may add at most a million nodes and no depth beyond maxDepth; the excess is AliasLimitExceeded or MaxDepthExceeded",
+  "maxDepth limits how many sequences and mappings may nest, 128 unless the caller asks for another number up to 256",
+  "read, require, hasPath, write and remove are methods of a value and take a whole path; get, at and the as functions are gone",
+  "yaml.value makes a value from a plain one; one function for each type is gone",
+  "stringify raises YamlError for a value nested deeper than 256 levels, for a mapping with unequal or repeated keys, and for a tag or an anchor name that is not one word",
+  "the module does not read or write files",
   "JSON interop is an explicit, fallible conversion rather than an implicit lossy projection",
 ]
 known_legacy_bugs = [
@@ -32,19 +36,19 @@ benchmark_suite = "stdlib/yaml"
 [[legacy_behavior]]
 id = "yaml-value-domain"
 classification = "required"
-new_behavior = "parse returns the typed YamlValue enum covering the YAML value domain wider than JSON"
+new_behavior = "parse returns the typed yaml.Value enum covering the YAML value domain wider than JSON"
 
 [[legacy_behavior]]
 id = "typed-parse-errors"
 classification = "required"
-new_behavior = "parse and parseAll raise typed YamlError at the first mistake. Malformed quoted scalars report InvalidScalar with a one-based line and UTF-8 byte column. parseReport retains recoverable data and diagnostics."
+new_behavior = "parse and parseAll raise typed YamlError at the first mistake. Malformed quoted scalars report InvalidScalar with a line and a column in characters, both from 1. parseReport retains recoverable data and diagnostics."
 
 [[legacy_behavior]]
 id = "stringify-roundtrip"
 classification = "required"
-new_behavior = "stringify emits YAML that parses back to an equal YamlValue for the covered value domain"
+new_behavior = "stringify emits YAML that parses back to an equal yaml.Value for the covered value domain"
 
 [[legacy_behavior]]
 id = "json-value-domain-removed"
 classification = "removed"
-new_behavior = "the pre-migration Json value domain is replaced by YamlValue; JSON is reachable only via an explicit yaml.toJson conversion"
+new_behavior = "the pre-migration Json value domain is replaced by yaml.Value"

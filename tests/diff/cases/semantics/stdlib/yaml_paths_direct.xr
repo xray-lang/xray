@@ -1,0 +1,146 @@
+// A path names one value of a YAML document. The same path reads it as a
+// chosen type, replaces it and takes it out.
+import yaml
+import { Problem, YamlError, YamlPathError, Value } from yaml
+
+const DOCUMENT = "title: x\non: true\nload: 1.50\nbytes: [0, 127, 255]\nmixed: [1, two, [3], null]\nserver:\n  ports: [80, 443]\n  a b: {n: 1}\nusers:\n- name: ann\n- name: bob\n"
+
+fn failure(error: YamlPathError) -> string {
+    return match (error) {
+        YamlPathError.NotFound { path } => "nothing at '${path}'",
+        YamlPathError.TypeMismatch { path } => "another type at '${path}'",
+    }
+}
+
+fn required<T: yaml.Readable>(doc: Value, ...path: string | i64) -> string {
+    try {
+        const _found = doc.require<T>(...path)
+        return "found"
+    } catch (error: YamlPathError) {
+        return failure(error)
+    }
+}
+
+fn reading(doc: Value) {
+    print(doc.read<string>("title"), doc.read<bool>("on"), doc.read<f64>("load"), doc.read<i64>("server", "ports", 1))
+    print(doc.read<Array<u8>>("bytes")!, yaml.value(doc.read<Array<u8>>("bytes")!).read<Array<u8>>())
+    print(len(doc.read<Array<Value>>("mixed")!), doc.read<Value>("mixed", 2)!.read<i64>(0), doc.read<i64>("mixed", 2, 0))
+    print(doc.read<string>("users", 1, "name"), doc.read<i64>("server", "a b", "n"))
+
+    // No conversion happens: another type is no value.
+    print(doc.read<i64>("load") == null, doc.read<f64>("server", "ports", 0) == null, doc.read<string>("on") == null,
+          doc.read<bool>("title") == null, doc.read<Array<Value>>("title") == null, doc.read<string>("mixed", 3) == null)
+    print(doc.read<Array<u8>>("server", "ports") == null, doc.read<Array<u8>>("mixed") == null)
+
+    // A path that leads nowhere.
+    print(doc.read<i64>("none"), doc.read<i64>("server", "ports", 2), doc.read<i64>("server", "ports", -1),
+          doc.read<i64>("server", 0), doc.read<i64>("users", "name"), doc.read<i64>("title", "x"))
+    print(doc.hasPath("users", 0, "name"), doc.hasPath("users", 2), doc.hasPath("title"), doc.hasPath("title", 0),
+          doc.hasPath("mixed", 3))
+    print(doc.keys(), doc.read<Value>("server")!.keys(), doc.read<Value>("title")!.keys())
+
+    // Without a path the value itself is read.
+    for (item in doc.read<Array<Value>>("mixed")!) { print(item.read<i64>(), item.read<string>()) }
+    const parts: Array<string | i64> = ["server", "ports", 0]
+    print(doc.read<i64>(...parts), doc.hasPath(...parts))
+
+    print(required<i64>(doc, "server", "ports", 1), "/", required<i64>(doc, "server", "ports", 7), "/",
+          required<bool>(doc, "server", "ports", 1))
+    print(required<i64>(doc, "server", "a b", "m"), "/", required<i64>(doc, 3), "/", required<i64>(doc))
+}
+
+fn changed(doc: ref Value, path: Array<string | i64>, value: Value) {
+    try {
+        doc.write(path, value)
+        print("wrote", doc.read<i64>(...path))
+    } catch (error: YamlPathError) {
+        print(failure(error))
+    }
+}
+
+fn removed(doc: ref Value, path: Array<string | i64>) {
+    try {
+        print("removed", doc.remove(...path))
+    } catch (error: YamlPathError) {
+        print(failure(error))
+    }
+}
+
+fn editing(before: Value) {
+    var doc = copy before
+    changed(ref doc, ["server", "ports", 1], yaml.value(8443))
+    changed(ref doc, ["server", "a b", "m"], yaml.value(2))
+    changed(ref doc, ["users", 1, "age"], yaml.value(30))
+    changed(ref doc, ["mixed", 2, 0], yaml.value(4))
+    changed(ref doc, ["server", "ports", 2], yaml.value(1))
+    changed(ref doc, ["server", "ports", -1], yaml.value(1))
+    changed(ref doc, ["none", "x"], yaml.value(1))
+    changed(ref doc, ["title", "x"], yaml.value(1))
+    changed(ref doc, ["server", 0], yaml.value(1))
+    changed(ref doc, ["users", "name"], yaml.value(1))
+    changed(ref doc, [], yaml.value(1))
+
+    // A value can hold the document that it is put into.
+    try! doc.write(["copy"], doc)
+    print(doc.read<i64>("copy", "server", "ports", 1), doc.hasPath("copy", "copy"))
+    removed(ref doc, ["copy"])
+
+    removed(ref doc, ["users", 0])
+    removed(ref doc, ["server", "a b", "n"])
+    removed(ref doc, ["server", "a b", "n"])
+    removed(ref doc, ["server", "ports", 0])
+    removed(ref doc, ["server", "ports", 9])
+    removed(ref doc, ["none", "x"])
+    removed(ref doc, ["title", "x"])
+    removed(ref doc, [])
+    for (key in ["bytes", "mixed", "load", "on"]) { removed(ref doc, [key]) }
+    print(try! yaml.stringify(doc))
+    // The value that the edits began with is as it was.
+    print((try! yaml.stringify(before)) == try! yaml.stringify(try! yaml.parse(DOCUMENT)))
+}
+
+fn written(value: Value) {
+    try {
+        print(yaml.stringify(value))
+    } catch (error: YamlError) {
+        match (error) {
+            YamlError.At { problem, line, column, message } => { print(problem.name, line, column, message) },
+        }
+    }
+}
+
+fn building() {
+    written(yaml.value({
+        "flag": yaml.value(false), "byte": yaml.value(255 as u8), "small": yaml.value(-7 as i32),
+        "half": yaml.value(0.5 as f32), "whole": yaml.value(2.0), "text": yaml.value("a\"b"),
+        "nothing": Value.Null, "rows": yaml.value([[1, 2], [3]]), "bytes": yaml.value([1 as u8, 2 as u8]),
+        "none": yaml.value(emptyRow()), "mapping": yaml.value({ "k": ["v"] }), "list": yaml.value([{ "a": 1 }, { "b": 2 }])
+    }))
+    written(yaml.value(1))
+    written(Value.Mapping { keys: ["a", "b"], values: [yaml.value(1)] })
+    written(Value.Mapping { keys: ["a b", "a b"], values: [yaml.value(1), yaml.value(2)] })
+}
+
+fn emptyRow() -> Array<i64> { return [] }
+
+// parse raises what parseReport finds first, at the same place.
+fn agreeing() {
+    for (text in ["a: 1\nb: [2\nc: @", "a: *none", "é: \"☃\\q\"", "[a", "a: 1\n---\nb: 2", "a: !t 1"]) {
+        const first = yaml.parseReport(text).diagnostics[0]
+        try {
+            const _value = yaml.parse(text)
+            print("accepted")
+        } catch (error: YamlError) {
+            print(match (error) {
+                YamlError.At { problem, line, column, message } =>
+                    problem == first.problem && line == first.line && column == first.column && message == first.message
+            }, first.problem.name, first.line, first.column)
+        }
+    }
+}
+
+const document = try! yaml.parse(DOCUMENT)
+reading(document)
+editing(document)
+building()
+agreeing()
