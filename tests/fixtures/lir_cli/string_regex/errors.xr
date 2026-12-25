@@ -1,0 +1,24 @@
+fn show(pattern: string, flags: string = "") {
+    try {
+        const made = Regex(pattern, flags)
+        print("made", made.pattern, made.flags)
+    } catch (e: RegexError) {
+        match (e) {
+            RegexError.Pattern { message, position } => print(message, position),
+            RegexError.Flag { flag } => print("flag", flag),
+        }
+    }
+}
+show("a+", "ims")
+show("é(")
+show("a)")
+show("[a")
+show("a{3,1}")
+show("[z-a]")
+show("*a")
+show("a\\")
+show("\\p{Nothing}")
+show("(?=a)")
+show("a", "iq")
+print(Regex.escape("1+1=2?"), "1+1=2?".matchWhole(try! Regex(Regex.escape("1+1=2?"))) != null)
+print(Regex("(").pattern)

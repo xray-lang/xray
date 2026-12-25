@@ -30,7 +30,7 @@ def run_pair(args, work, source, mode, expected_location, *, stdout=b"91\n41\n")
         ordinal = int(probe[1])
         assert 0 < ordinal <= len(locations), (ordinal, work)
         site = locations[ordinal - 1]
-        assert b"testing.xr" in site and b"UINT32_C(66), UINT32_C(5), UINT32_C(66), UINT32_C(41)" in site, site
+        assert b"testing.xr" in site and b"UINT32_C(64), UINT32_C(5), UINT32_C(64), UINT32_C(41)" in site, site
     else:
         assert vm[:2] == (0, stdout) and generated.is_file(), (vm, work)
         assert vm[2].startswith(b"timeout ") and os.fsencode(source.name) + expected_location in vm[2], (vm, work)

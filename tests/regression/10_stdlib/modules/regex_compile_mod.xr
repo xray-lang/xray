@@ -1,17 +1,14 @@
-// Module-level regex.compile() in a non-entry module.
+// Module-level Regex() in a non-entry module.
 // Triggers the multi-module preload code path that previously caused
 // xr_alloc to receive a non-coroutine pointer (FATAL).
-// See: stdlib/regex/xregex_binding.c wrap_regex
 
-import regex
-
-const RE_DIGIT = regex.compile(r"^\d+$")
-const RE_WORD = regex.compile(r"^[a-zA-Z_]\w*$")
+const RE_DIGIT = Regex(r"^\d+$")
+const RE_WORD = Regex(r"^[a-zA-Z_]\w*$")
 
 export fn isDigit(s: string) -> bool {
-    return RE_DIGIT.test(s)
+    return s.contains(RE_DIGIT)
 }
 
 export fn isWord(s: string) -> bool {
-    return RE_WORD.test(s)
+    return s.contains(RE_WORD)
 }

@@ -103,8 +103,7 @@ static void regex_syntax(XrCompilerSession *session) {
     CHECK(program->as.program.count == 3);
     AstNode *literal = program->as.program.statements[1]->as.var_decl.initializer;
     CHECK(literal->type == AST_LITERAL_REGEX && literal->line == 2 && literal->column == 9);
-    CHECK(!strcmp(literal->as.literal.raw_value.regex.pattern, "(?i)\\d+/${literal}"));
-    CHECK(!strcmp(literal->as.literal.raw_value.regex.flags, ""));
+    CHECK(!strcmp(literal->as.literal.raw_value.regex_pattern, "(?i)\\d+/${literal}"));
     CHECK(literal->as.literal.escape_mode == XR_LITERAL_RAW);
     CHECK(program->as.program.statements[2]->as.var_decl.initializer->type == AST_BINARY_DIV);
     xr_program_destroy(program);

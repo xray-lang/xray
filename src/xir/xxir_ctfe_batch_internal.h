@@ -21,6 +21,7 @@ typedef struct XirCtfeBatchRequest {
     uint8_t checked_identity[32];
     XrXirCtfeLimits limits;
     uint32_t call_depth;
+    const uint64_t *steps; /* of each root, or NULL for the ones of `limits` */
 } XirCtfeBatchRequest;
 /* Input and function storage remain immutable and do not overlap output.
  * All roots have zero runtime arguments. Every root receives its own original

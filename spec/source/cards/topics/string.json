@@ -33,7 +33,11 @@
     },
     {
       "heading": "Common methods",
-      "markdown": "- `len(s)` counts Unicode scalars; `len(s.bytes())` counts UTF-8 bytes\n- `s.startsWith(prefix)` / `s.endsWith(suffix)`\n- `s.indexOf(sub)` / `s.contains(sub)`\n- `s.slice(start, end)` / `try s.split(sep)` / `s.replace(old, new)`; split preserves empty fields and throws `StringPatternError.EmptyPattern` for an empty separator"
+      "markdown": "- `len(s)` counts Unicode scalars; `len(s.bytes())` counts UTF-8 bytes\n- `s.startsWith(prefix)` / `s.endsWith(suffix)`\n- `s.contains(by)` / `s.count(by)` / `s.split(by, limit?)` / `s.replace(by, with)` / `s.replaceAll(by, with)`; `by` is a string or a `Regex`, and an empty string `by` panics\n- `s.indexOf(sub)` / `s.lastIndexOf(sub)` give a character position, or `null` when there is none\n- `s.slice(start, end)`\n- `s.trim()` / `s.trimStart()` / `s.trimEnd()`, `s.toUpper()` / `s.toLower()`, `s.padStart(length, padding?)` / `s.padEnd(length, padding?)`, `s.reversed()`, `s.repeat(n)`\n- `parts.join(separator)` puts an `Array<string>` together"
+    },
+    {
+      "heading": "Regular expressions",
+      "markdown": "- `re\"\\d+\"` is a `Regex` that the compiler checks; `Regex(pattern, flags?)` makes one at runtime and throws `RegexError`. Neither needs an import\n- `s.find(by, offset?)` gives a `Regex.Match?`, `s.matchWhole(by)` a match of all the text, `s.findAll(by, limit?)` an `Array<Regex.Match>`\n- `m.text()`, `m.group(1)`, `m.start`, `m.end` read a match; `start` and `end` are byte positions\n- `s.replaceAll(by, (m) => ...)` makes each replacement from its match; a string replacement has no special characters\n- `Regex.escape(text)` returns a pattern for `text` itself"
     }
   ]
 }

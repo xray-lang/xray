@@ -1,1 +1,1 @@
-print(string.join(["a"], parts: ["b"]))
+print(["a"].join(",", separator: ";"))

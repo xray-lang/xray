@@ -15,7 +15,11 @@
 #include "xxir.h"
 #include "../base/xcompile_request.h"
 
+/* What a `comptime` of the program may run. */
 #define XR_XIR_CTFE_MAX_STEPS UINT64_C(65536)
+/* What a literal may run that a library function reads, such as a regular
+ * expression. The text of the literal bounds the work, not a loop of the user. */
+#define XR_XIR_CTFE_LITERAL_STEPS (UINT64_C(4)*1024*1024)
 #define XR_XIR_CTFE_MAX_FRAME_BYTES UINT64_C(65536)
 /* Persistent result keys must include this policy and all actual evaluation and memory limits.
  * A result accepted with a larger ceiling grants no smaller-budget cache hit. */

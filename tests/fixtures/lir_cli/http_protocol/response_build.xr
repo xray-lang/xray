@@ -4,7 +4,7 @@ import http
 import { Headers, responseText, textResponse } from http
 
 fn show(label: string, built: string?) {
-    print("${label}: ${built == null ? "null" : try! built!.replaceAll("\r\n", "|")}")
+    print("${label}: ${built == null ? "null" : built!.replaceAll("\r\n", "|")}")
 }
 
 show("200", responseText(200, "hi"))

@@ -2,57 +2,31 @@
 // the receiver: `text.split(",")` runs `split(text, ",")`. A static member has
 // none. Positions count characters.
 
-// Instructions of the compiler, which measure the result before they make it.
-@native("string_replace_first", builtin)
-fn __replaceFirst(text: string, search: string, replacement: string) -> string
-@native("string_replace_every", builtin)
-fn __replaceEvery(text: string, search: string, replacement: string) -> string
-
-// @static
-export fn join(parts: Array<string>, separator: string = "") -> string {
-    var made = ""
-    for (i in 0..len(parts)) {
-        if (i > 0) { made += separator }
-        made += parts[i]
-    }
-    return made
-}
-
-export fn split(text: string, separator: string) throws(StringPatternError) -> Array<string> {
-    if (len(separator) == 0) { throw StringPatternError.EmptyPattern }
+// The last of `limit` parts holds the rest of the text.
+export nosuspend fn split(text: string, by: string, limit: i64? = null) -> Array<string> {
+    assert(len(by) > 0, "a separator is not empty")
     var parts: Array<string> = []
+    if (limit != null && limit! <= 0) { return parts }
     var start = 0
-    var at = text.indexOf(separator)
-    while (at >= 0) {
-        parts.push(text.slice(start, at))
-        start = at + len(separator)
-        at = text.indexOf(separator, start)
+    var at = text.indexOf(by)
+    while (at != null) {
+        if (limit != null && len(parts) >= limit! - 1) { break }
+        parts.push(text.slice(start, at!))
+        start = at! + len(by)
+        at = text.indexOf(by, start)
     }
     parts.push(text.slice(start))
     return parts
 }
 
-export fn replace(text: string, search: string, replacement: string) throws(StringPatternError) -> string {
-    if (len(search) == 0) { throw StringPatternError.EmptyPattern }
-    return __replaceFirst(text, search, replacement)
-}
-
-export fn replaceAll(text: string, search: string, replacement: string) throws(StringPatternError) -> string {
-    if (len(search) == 0) { throw StringPatternError.EmptyPattern }
-    return __replaceEvery(text, search, replacement)
-}
-
-// Doubles the piece, so even a large count needs few steps. The last doubling
-// would build text that nobody reads.
-export fn repeat(text: string, count: i64) -> string {
-    if (len(text) == 0) { return "" }
-    var made = ""
-    var piece = text
-    var rest = count
-    while (rest > 0) {
-        if ((rest & 1) == 1) { made = made + piece }
-        rest = rest >> 1
-        if (rest > 0) { piece = piece + piece }
+// The places that hold `by`, none overlapping another.
+export nosuspend fn count(text: string, by: string) -> i64 {
+    assert(len(by) > 0, "a search text is not empty")
+    var found = 0
+    var at = text.indexOf(by)
+    while (at != null) {
+        found += 1
+        at = text.indexOf(by, at! + len(by))
     }
-    return made
+    return found
 }

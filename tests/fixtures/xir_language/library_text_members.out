@@ -2,9 +2,8 @@
 [""]
 ["é", "é"]
 ["", "a"]
-split StringPatternError.EmptyPattern
 1 two one 1 two 1
-bb abc null
+bb abc
 true true true true
 a, b, c pq true
 0x0

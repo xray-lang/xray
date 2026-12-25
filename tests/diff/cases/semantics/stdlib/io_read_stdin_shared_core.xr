@@ -4,5 +4,5 @@ import io
 var data = io.readStdin() ?? ""
 print(len(data))
 print(data.startsWith("alpha\n"))
-print(data.indexOf("\nbeta\n") >= 0)
+print(data.contains("\nbeta\n"))
 print(data.endsWith("omega\n"))

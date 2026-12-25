@@ -1,21 +1,18 @@
-import regex
-import { RegexError } from regex
-
 fn show(pattern: string, text: string, flags: string = "") {
-    const re = try! regex.compile(pattern, flags)
+    const re = try! Regex(pattern, flags)
     var line = pattern + ":"
-    for (m in re.findAll(text)) { line += " ${m.start}[" + m.text() + "]" }
+    for (m in text.findAll(re)) { line += " ${m.start}[" + m.text() + "]" }
     print(line)
 }
 
 fn whole(pattern: string, text: string) {
-    const m = (try! regex.compile(pattern)).fullFind(text)
+    const m = text.matchWhole(try! Regex(pattern))
     print("whole " + pattern + ": ${m != null}")
 }
 
 fn refused(pattern: string) {
     try {
-        const re = regex.compile(pattern)
+        const re = Regex(pattern)
         print("accepted " + re.pattern)
     } catch (e: RegexError) {
         match (e) {
@@ -55,10 +52,10 @@ show("\\ba", "aaa a")
 show("\\Ba", "aaa")
 show("\\B", "a中")
 show("(?m)^", "a\n\nb")
-print(regex.compile("^a|b").replaceAll("aab", "-"))
-print(regex.compile("\\B").replaceAll("a中é", "-"))
-print(regex.compile("^").count("aaa"))
-print(regex.compile("\\bcat").find("concat", 3) == null)
+print("aab".replaceAll(Regex("^a|b"), "-"))
+print("a中é".replaceAll(Regex("\\B"), "-"))
+print("aaa".count(Regex("^")))
+print("concat".find(Regex("\\bcat"), 3) == null)
 
 // Inline flags hold from where they stand to the end of their group.
 show("((?i)a)b", "AB Ab ab")
@@ -96,4 +93,4 @@ show("\\w+", "k\u{212A}", "i")
 
 // A repeat count that no pattern can hold is refused, not wrapped around.
 refused("a{18446744073709551617}")
-print(regex.compile("(?:){9999}{9999}{9999}a").test("a"))
+print("a".contains(Regex("(?:){9999}{9999}{9999}a")))

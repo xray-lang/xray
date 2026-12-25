@@ -1,5 +1,3 @@
-import text
-
 // 0430_for_in.xr
 // 作者：xingleixu@gmail.com
 // 测试：for-in 循环
@@ -352,7 +350,7 @@ fn test_for_in_transform() {
     var names = ["alice", "bob", "charlie"]
     var upper: Array<string> = []
     for (name in names) {
-        upper.push(text.upper(name))
+        upper.push(name.toUpper())
     }
     expectEqual(upper[0], "ALICE")
     expectEqual(upper[1], "BOB")

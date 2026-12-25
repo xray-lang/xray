@@ -5,7 +5,6 @@
 //
 // Run it directly and take a median over several runs; wall times here move a
 // lot under parallel build load.
-import regex
 import time
 
 fn buildHaystack(reps: i64) -> string {
@@ -24,18 +23,18 @@ print("haystack bytes=${len(hay.bytes())}")
 var t0 = time.nanos()
 var i = 0
 while (i < 200) {
-    var r = regex.compile("([a-z]+)([0-9]+)@([a-z.]+)")
+    var r = Regex("([a-z]+)([0-9]+)@([a-z.]+)")
     i = i + 1
 }
 var t1 = time.nanos()
 print("compile_200_ns=${t1 - t0}")
 
-var re = regex.compile("([a-z]+)([0-9]+)@([a-z.]+)")
+var re = Regex("([a-z]+)([0-9]+)@([a-z.]+)")
 var t2 = time.nanos()
 var j = 0
 var acc = 0
 while (j < 50) {
-    if (re.test(hay)) { acc = acc + 1 }
+    if (hay.contains(re)) { acc = acc + 1 }
     j = j + 1
 }
 var t3 = time.nanos()
@@ -45,7 +44,7 @@ var t4 = time.nanos()
 var k = 0
 var total = 0
 while (k < 20) {
-    total = total + re.count(hay)
+    total = total + hay.count(re)
     k = k + 1
 }
 var t5 = time.nanos()
@@ -55,7 +54,7 @@ var t6 = time.nanos()
 var m = 0
 var nfound = 0
 while (m < 20) {
-    nfound = len(re.findAll(hay))
+    nfound = len(hay.findAll(re))
     m = m + 1
 }
 var t7 = time.nanos()
@@ -65,18 +64,18 @@ var t8 = time.nanos()
 var n = 0
 var rlen = 0
 while (n < 20) {
-    rlen = len(re.replaceAll(hay, "<$1|$2>"))
+    rlen = len(hay.replaceAll(re, (m) => "<${m.group(1)!}|${m.group(2)!}>"))
     n = n + 1
 }
 var t9 = time.nanos()
 print("replaceAll_20_ns=${t9 - t8} rlen=${rlen}")
 
-var comma = regex.compile(",\\s*")
+var comma = Regex(",\\s*")
 var ta = time.nanos()
 var p = 0
 var nparts = 0
 while (p < 20) {
-    nparts = len(comma.split(hay))
+    nparts = len(hay.split(comma))
     p = p + 1
 }
 var tb = time.nanos()
@@ -86,7 +85,7 @@ var tc = time.nanos()
 var q = 0
 var elen = 0
 while (q < 200) {
-    elen = len(regex.escape("a.b*c+d?e[f]g(h)i{j}k|l^m$n"))
+    elen = len(Regex.escape("a.b*c+d?e[f]g(h)i{j}k|l^m$n"))
     q = q + 1
 }
 var td = time.nanos()

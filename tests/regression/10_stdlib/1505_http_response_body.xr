@@ -18,14 +18,14 @@ fn test_text_response() {
 @test
 fn test_json_response() {
     var resp = _SimulatedHttpResponse{ status: 200, body: "{\"name\": \"test\"}", contentType: "application/json" }
-    expect(resp.body.indexOf("name") >= 0)
+    expect(resp.body.contains("name"))
     expectEqual(resp.contentType, "application/json")
 }
 
 @test
 fn test_html_response() {
     var resp = _SimulatedHttpResponse{ status: 200, body: "<html><body>Hello</body></html>", contentType: "text/html" }
-    expect(resp.body.indexOf("<html>") >= 0)
+    expect(resp.body.contains("<html>"))
 }
 
 @test

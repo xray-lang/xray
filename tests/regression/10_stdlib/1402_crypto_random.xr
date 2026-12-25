@@ -64,7 +64,7 @@ fn test_uuid_length() {
 fn test_uuid_format() {
     // 验证 UUID 包含 4 个破折号
     var uuid = crypto.uuid()
-    var parts = try! uuid.split("-")
+    var parts = uuid.split("-")
     expectEqual(len(parts), 5)
 }
 
@@ -72,7 +72,7 @@ fn test_uuid_format() {
 fn test_uuid_parts_length() {
     // 验证各段长度：8-4-4-4-12
     var uuid = crypto.uuid()
-    var parts = try! uuid.split("-")
+    var parts = uuid.split("-")
     expectEqual(len(parts[0]), 8)
     expectEqual(len(parts[1]), 4)
     expectEqual(len(parts[2]), 4)

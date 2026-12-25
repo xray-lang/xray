@@ -408,8 +408,8 @@ fn _escapeFrom(src: Array<u8>, first: i64, place: string, inAttribute: bool) thr
 // Split a name at its first colon. If nothing stands before or after the colon,
 // the whole name is the local one.
 fn _splitName(raw: string) -> Name {
-    var idx = raw.indexOf(":")
-    if (idx <= 0 || idx >= len(raw) - 1) {
+    const idx = raw.indexOf(":") ?? 0
+    if (idx == 0 || idx >= len(raw) - 1) {
         return Name("", raw)
     }
     return Name(raw.slice(0, idx), raw.slice(idx + 1, len(raw)))
@@ -1082,7 +1082,7 @@ fn _commentText(value: string) throws(XmlError) -> string {
 fn _cdataText(value: string) throws(XmlError) -> string {
     _checkCharacters(value, "a CDATA section")
     // Close and reopen the section between the two brackets and the greater-than sign.
-    return "<![CDATA[" + try! value.replaceAll("]]>", "]]]]><![CDATA[>") + "]]>"
+    return "<![CDATA[" + value.replaceAll("]]>", "]]]]><![CDATA[>") + "]]>"
 }
 
 fn _instructionText(instructionTarget: string, data: string) throws(XmlError) -> string {

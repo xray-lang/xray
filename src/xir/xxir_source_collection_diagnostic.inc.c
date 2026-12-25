@@ -34,7 +34,8 @@ static bool source_type_text(SourceContext *ctx,XrValueFormatSink sink,XrXirType
             (origin.namespace_length!=7 || memcmp(origin.namespace_id,"prelude",7)) &&
             (!xr_value_format_write(sink,origin.namespace_id,origin.namespace_length) ||
             !xr_value_format_text(sink,".")))return false;
-        if(!xr_value_format_write(sink,name.bytes,name.length))return false;
+        if(!xr_value_format_text(sink,source_type_space(ctx,node.nominal.declaration)) ||
+            !xr_value_format_write(sink,name.bytes,name.length))return false;
         if(!node.nominal.argument_count)return true;
         if(!xr_value_format_text(sink,"<"))return false;
         for(uint32_t n=0;n<node.nominal.argument_count;++n)

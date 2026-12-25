@@ -1,1 +1,1 @@
-print(string.join(["a"], 1))
+print(["a"].join(1))

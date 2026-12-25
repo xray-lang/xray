@@ -1,0 +1,41 @@
+{
+  "empty_count": {
+    "exit": 1,
+    "stdout": "1 1\n",
+    "stderr": "[Uncaught Panic] E0445: a search text is not empty\n    at {stdlib}/prelude/string.xr\n"
+  },
+  "errors": {
+    "exit": 1,
+    "stdout": "made a+ ims\nunmatched '(' 2\nunmatched ')' 1\nunterminated character class 1\nrepeat range is out of order 1\ncharacter class range is out of order 4\nquantifier has nothing to repeat 0\ntrailing backslash 2\nunknown unicode property 'Nothing' 3\nlookahead is not supported 2\nflag q\n1\\+1=2\\? true\n",
+    "stderr": "[Uncaught Error] RegexError.Pattern(\"unmatched '('\", 0)\n"
+  },
+  "members": {
+    "exit": 0,
+    "stdout": "true true true\n6 2\n[\"a1\", \"b22\", \"c333\"] [\"a1\", \" b22\", \"c333\"] [\"a1\", \" b22,c333\"] [\"a1\", \"b22,c333\"]\n[] [] [\"\"] [\"\"]\na#, b22,c333 a#, b#,c#\na1; b22,c333 a1; b22;c333\n1 22 true\n[0, 4, 8] 2\n12 true\ntrue\n1a22b [0, 2]\nsay a-b\nsay -\nsay xy\n[\"a\", \"b\"]\n",
+    "stderr": ""
+  },
+  "reject_block_literal": {
+    "source_error": ":3:12: error: this regular expression is not valid: character class range is out of order"
+  },
+  "reject_find_string": {
+    "source_error": ":1:18: error: E0352: this value has another type than this place needs: `string` instead of `Regex`"
+  },
+  "reject_function_for_string": {
+    "source_error": ":1:26: error: E0352: this value has another type than this place needs: a function instead of `string`"
+  },
+  "reject_literal": {
+    "source_error": ":1:27: error: this regular expression is not valid: unmatched '('"
+  },
+  "reject_module": {
+    "source_error": ":1:1: error: E0501: module 'regex' not found"
+  },
+  "reject_nested_literal": {
+    "source_error": ":1:29: error: this regular expression is not valid: repeat range is out of order"
+  },
+  "reject_separator": {
+    "source_error": ":1:19: error: E0352: this value has another type than this place needs: `i64` instead of `string | Regex`"
+  },
+  "reject_union": {
+    "source_error": ":1:73: error: E0352: narrow this value first, the member differs for each type: `string | Regex`"
+  }
+}

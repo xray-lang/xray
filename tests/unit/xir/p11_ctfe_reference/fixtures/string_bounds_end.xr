@@ -1,2 +1,2 @@
-fn answer()->i64 { return "éa".indexOf("a",3) }
-export fn run()->i64 { return comptime answer() }
+fn answer()->i64? { return "éa".indexOf("a",3) }
+export fn run()->i64? { return comptime answer() }

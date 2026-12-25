@@ -1,2 +1,0 @@
-fn quiet(text: string) -> string { return text.replace("b", "x") }
-print(quiet("abc"))

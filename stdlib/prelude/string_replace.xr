@@ -1,0 +1,20 @@
+// The members of string that are written in the language. The first parameter is
+// the receiver: `text.split(",")` runs `split(text, ",")`. A static member has
+// none. Positions count characters.
+
+// Instructions of the compiler, which measure the result before they make it.
+@native("string_replace_first", builtin)
+fn __replaceFirst(text: string, search: string, replacement: string) -> string
+@native("string_replace_every", builtin)
+fn __replaceEvery(text: string, search: string, replacement: string) -> string
+
+// Puts `with` in place of the first `by`.
+export nosuspend fn replace(text: string, by: string, with: string) -> string {
+    assert(len(by) > 0, "a search text is not empty")
+    return __replaceFirst(text, by, with)
+}
+
+export nosuspend fn replaceAll(text: string, by: string, with: string) -> string {
+    assert(len(by) > 0, "a search text is not empty")
+    return __replaceEvery(text, by, with)
+}

@@ -5,8 +5,8 @@ governed_suites = [
   "stdlib/_probe", "stdlib/base64", "stdlib/cluster", "stdlib/compress", "stdlib/crypto", "stdlib/http2",
   "stdlib/csv", "stdlib/datetime", "stdlib/encoding", "stdlib/http", "stdlib/io",
   "stdlib/log", "stdlib/math", "stdlib/mem", "stdlib/net", "stdlib/os", "stdlib/parallel",
-  "stdlib/path", "stdlib/regex", "stdlib/runtime",
-  "stdlib/sync", "stdlib/sys", "stdlib/text", "stdlib/time",
+  "stdlib/path", "stdlib/runtime",
+  "stdlib/sync", "stdlib/sys", "stdlib/time",
   "stdlib/toml", "stdlib/url", "stdlib/ws", "stdlib/xml", "stdlib/yaml",
 ]
 
@@ -315,19 +315,6 @@ compare = ["vm", "aot"]
 vm_budget_ratio = 50.0
 
 [[benchmark]]
-id = "regex.escape.contract"
-module = "regex"
-suite = "stdlib/regex"
-kind = "cpu_kernel"
-source = "tests/diff/cases/semantics/stdlib/regex_escape_direct.xr"
-output_oracle = "tests/diff/cases/semantics/stdlib/regex_escape_direct.xr.expected"
-warmup = 1
-iterations = 5
-quick_iterations = 2
-metrics = ["wall_ns"]
-compare = ["vm"]
-
-[[benchmark]]
 id = "runtime.counters.contract"
 module = "runtime"
 suite = "stdlib/runtime"
@@ -365,19 +352,6 @@ quick_iterations = 2
 metrics = ["wall_ns"]
 compare = ["vm", "aot"]
 vm_budget_ratio = 20.0
-
-[[benchmark]]
-id = "text.transform.contract"
-module = "text"
-suite = "stdlib/text"
-kind = "cpu_kernel"
-source = "tests/benchmarks/stdlib/text/text_transform_kernel.xr"
-warmup = 1
-iterations = 5
-quick_iterations = 2
-metrics = ["wall_ns"]
-compare = ["vm", "aot"]
-vm_budget_ratio = 80.0
 
 [[benchmark]]
 id = "time.query.contract"

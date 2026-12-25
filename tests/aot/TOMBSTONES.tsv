@@ -15,7 +15,6 @@ basic/aggregate_ref_out_call_plan	stale-source	E0382: the ref to the module vari
 basic/array_data_ptr_unchecked	stale-source	E0380: an Array has no such member: `mutPtr`
 basic/atomic_aot_bridge	compiler-gap	task scope with an observed child or additional body operation is not supported by LIR lowering yet
 basic/builtin_methods	stale-source	E0384: store the string in a variable before borrowing its bytes
-basic/builtin_runtime_string_split	stale-source	E0331: escaping error exceeds the declared throws type; catch it or declare throws (uncovered: `prelude.StringPatternError`)
 basic/byte_array_tuple_stringbuilder	stale-source	E0352: this number does not fit the type it must have here
 basic/byte_array_write_cursor_shared_unchecked	stale-source	E0380: a value of this type has no such member: `copyFrom`
 basic/byte_array_write_cursor_unchecked	stale-source	E0380: a value of this type has no such member: `copyFrom`

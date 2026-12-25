@@ -44,3 +44,10 @@ static bool source_imported_value(SourceContext *ctx,SourceNode *node,SourceName
     if(!source_imported_slot_type(ctx,node,target,&type) || !source_query_reference(ctx,node,binding,target,XR_XIR_SOURCE_READ))return false;
     return source_slot_read(ctx,target->index,value);
 }
+/* The tree has written a constant for the pattern, in a module of its own. */
+static bool source_regex_literal(SourceContext *ctx, SourceNode *node, SourceValue *value) {
+    const SourceName *target = source_tree_name(ctx, ctx->tree->view.literals[node->row.data - 1].made);
+    XrXirType type = XR_XIR_UNIT;
+    if (!target) return source_fail(ctx, node, XR_XIR_BAD_TYPE, "this regular expression has no value");
+    return source_imported_slot_type(ctx, node, target, &type) && source_slot_read(ctx, target->index, value);
+}

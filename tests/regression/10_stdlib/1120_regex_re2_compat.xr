@@ -6,20 +6,19 @@
  * 基于 re2/testing 测试用例，确保 xray 正则库与 RE2 兼容
  */
 
-import regex
 
 // ============================================================================
 // 辅助函数
 // ============================================================================
 
-fn match_ok(pattern: string, text: string) throws(regex.RegexError) -> bool {
-    var re = regex.compile(pattern)
-    return re.find(text) != null
+fn match_ok(pattern: string, text: string) throws(RegexError) -> bool {
+    var re = Regex(pattern)
+    return text.find(re) != null
 }
 
-fn match_eq(pattern: string, text: string, expected: string) throws(regex.RegexError) -> bool {
-    var re = regex.compile(pattern)
-    var result = re.find(text)
+fn match_eq(pattern: string, text: string, expected: string) throws(RegexError) -> bool {
+    var re = Regex(pattern)
+    var result = text.find(re)
     if (result == null) {
         return false
     }
@@ -31,21 +30,21 @@ fn match_eq(pattern: string, text: string, expected: string) throws(regex.RegexE
 // ============================================================================
 
 @test
-fn test_literal_single_char() throws(regex.RegexError) {
+fn test_literal_single_char() throws(RegexError) {
     expectEqual((match_ok("a", "a")), true)
     expectEqual((match_ok("a", "b")), false)
     expectEqual((match_ok("a", "")), false)
 }
 
 @test
-fn test_literal_in_string() throws(regex.RegexError) {
+fn test_literal_in_string() throws(RegexError) {
     expectEqual((match_ok("a", "zyzzyva")), true)
     expectEqual((match_ok("a", "cab")), true)
     expectEqual((match_ok("hello", "hello world")), true)
 }
 
 @test
-fn test_literal_multi_char() throws(regex.RegexError) {
+fn test_literal_multi_char() throws(RegexError) {
     expectEqual((match_ok("abc", "abc")), true)
     expectEqual((match_ok("abc", "xabcy")), true)
     expectEqual((match_ok("abc", "ab")), false)
@@ -56,7 +55,7 @@ fn test_literal_multi_char() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_star_quantifier() throws(regex.RegexError) {
+fn test_star_quantifier() throws(RegexError) {
     expectEqual((match_ok("a*", "")), true)
     expectEqual((match_ok("a*", "a")), true)
     expectEqual((match_ok("a*", "aaa")), true)
@@ -64,7 +63,7 @@ fn test_star_quantifier() throws(regex.RegexError) {
 }
 
 @test
-fn test_plus_quantifier() throws(regex.RegexError) {
+fn test_plus_quantifier() throws(RegexError) {
     expectEqual((match_ok("a+", "")), false)
     expectEqual((match_ok("a+", "a")), true)
     expectEqual((match_ok("a+", "aaa")), true)
@@ -72,7 +71,7 @@ fn test_plus_quantifier() throws(regex.RegexError) {
 }
 
 @test
-fn test_question_quantifier() throws(regex.RegexError) {
+fn test_question_quantifier() throws(RegexError) {
     expectEqual((match_ok("a?", "")), true)
     expectEqual((match_ok("a?", "a")), true)
     expectEqual((match_ok("a?", "aa")), true)
@@ -80,14 +79,14 @@ fn test_question_quantifier() throws(regex.RegexError) {
 }
 
 @test
-fn test_repeat_exact() throws(regex.RegexError) {
+fn test_repeat_exact() throws(RegexError) {
     expectEqual((match_ok("a{2}", "a")), false)
     expectEqual((match_ok("a{2}", "aa")), true)
     expectEqual((match_ok("a{2}", "aaa")), true)
 }
 
 @test
-fn test_repeat_range() throws(regex.RegexError) {
+fn test_repeat_range() throws(RegexError) {
     expectEqual((match_ok("a{2,3}", "a")), false)
     expectEqual((match_ok("a{2,3}", "aa")), true)
     expectEqual((match_ok("a{2,3}", "aaa")), true)
@@ -95,7 +94,7 @@ fn test_repeat_range() throws(regex.RegexError) {
 }
 
 @test
-fn test_repeat_min() throws(regex.RegexError) {
+fn test_repeat_min() throws(RegexError) {
     expectEqual((match_ok("a{2,}", "a")), false)
     expectEqual((match_ok("a{2,}", "aa")), true)
     expectEqual((match_ok("a{2,}", "aaaa")), true)
@@ -106,7 +105,7 @@ fn test_repeat_min() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_anchor_begin() throws(regex.RegexError) {
+fn test_anchor_begin() throws(RegexError) {
     expectEqual((match_ok("^a", "a")), true)
     expectEqual((match_ok("^a", "ba")), false)
     expectEqual((match_ok("^", "x")), true)
@@ -114,7 +113,7 @@ fn test_anchor_begin() throws(regex.RegexError) {
 }
 
 @test
-fn test_anchor_end() throws(regex.RegexError) {
+fn test_anchor_end() throws(RegexError) {
     expectEqual((match_ok("a$", "a")), true)
     expectEqual((match_ok("a$", "ab")), false)
     expectEqual((match_ok("$", "x")), true)
@@ -122,7 +121,7 @@ fn test_anchor_end() throws(regex.RegexError) {
 }
 
 @test
-fn test_anchor_both() throws(regex.RegexError) {
+fn test_anchor_both() throws(RegexError) {
     expectEqual((match_ok("^a$", "a")), true)
     expectEqual((match_ok("^a$", "ab")), false)
     expectEqual((match_ok("^a$", "ba")), false)
@@ -131,7 +130,7 @@ fn test_anchor_both() throws(regex.RegexError) {
 }
 
 @test
-fn test_anchor_with_alt() throws(regex.RegexError) {
+fn test_anchor_with_alt() throws(RegexError) {
     expectEqual((match_ok("^(foo|bar)$", "foo")), true)
     expectEqual((match_ok("^(foo|bar)$", "bar")), true)
     expectEqual((match_ok("^(foo|bar)$", "baz")), false)
@@ -142,7 +141,7 @@ fn test_anchor_with_alt() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_char_class_simple() throws(regex.RegexError) {
+fn test_char_class_simple() throws(RegexError) {
     expectEqual((match_ok("[abc]", "a")), true)
     expectEqual((match_ok("[abc]", "b")), true)
     expectEqual((match_ok("[abc]", "c")), true)
@@ -150,7 +149,7 @@ fn test_char_class_simple() throws(regex.RegexError) {
 }
 
 @test
-fn test_char_class_range() throws(regex.RegexError) {
+fn test_char_class_range() throws(RegexError) {
     expectEqual((match_ok("[a-z]", "a")), true)
     expectEqual((match_ok("[a-z]", "m")), true)
     expectEqual((match_ok("[a-z]", "z")), true)
@@ -159,7 +158,7 @@ fn test_char_class_range() throws(regex.RegexError) {
 }
 
 @test
-fn test_char_class_negated() throws(regex.RegexError) {
+fn test_char_class_negated() throws(RegexError) {
     expectEqual((match_ok("[^a]", "b")), true)
     expectEqual((match_ok("[^a]", "a")), false)
     expectEqual((match_ok("[^a-z]", "A")), true)
@@ -170,7 +169,7 @@ fn test_char_class_negated() throws(regex.RegexError) {
 }
 
 @test
-fn test_char_class_combined() throws(regex.RegexError) {
+fn test_char_class_combined() throws(RegexError) {
     expectEqual((match_ok("[a-zA-Z]", "a")), true)
     expectEqual((match_ok("[a-zA-Z]", "Z")), true)
     expectEqual((match_ok("[a-zA-Z0-9]", "5")), true)
@@ -181,7 +180,7 @@ fn test_char_class_combined() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_digit_class() throws(regex.RegexError) {
+fn test_digit_class() throws(RegexError) {
     expectEqual((match_ok("\\d", "0")), true)
     expectEqual((match_ok("\\d", "9")), true)
     expectEqual((match_ok("\\d", "a")), false)
@@ -189,7 +188,7 @@ fn test_digit_class() throws(regex.RegexError) {
 }
 
 @test
-fn test_word_class() throws(regex.RegexError) {
+fn test_word_class() throws(RegexError) {
     expectEqual((match_ok("\\w", "a")), true)
     expectEqual((match_ok("\\w", "Z")), true)
     expectEqual((match_ok("\\w", "0")), true)
@@ -198,7 +197,7 @@ fn test_word_class() throws(regex.RegexError) {
 }
 
 @test
-fn test_space_class() throws(regex.RegexError) {
+fn test_space_class() throws(RegexError) {
     expectEqual((match_ok("\\s", " ")), true)
     expectEqual((match_ok("\\s", "\t")), true)
     expectEqual((match_ok("\\s", "\n")), true)
@@ -206,7 +205,7 @@ fn test_space_class() throws(regex.RegexError) {
 }
 
 @test
-fn test_negated_classes() throws(regex.RegexError) {
+fn test_negated_classes() throws(RegexError) {
     expectEqual((match_ok("\\D", "a")), true)
     expectEqual((match_ok("\\D", "0")), false)
     expectEqual((match_ok("\\W", "-")), true)
@@ -220,21 +219,21 @@ fn test_negated_classes() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_alternation_simple() throws(regex.RegexError) {
+fn test_alternation_simple() throws(RegexError) {
     expectEqual((match_ok("a|b", "a")), true)
     expectEqual((match_ok("a|b", "b")), true)
     expectEqual((match_ok("a|b", "c")), false)
 }
 
 @test
-fn test_alternation_words() throws(regex.RegexError) {
+fn test_alternation_words() throws(RegexError) {
     expectEqual((match_ok("foo|bar", "foo")), true)
     expectEqual((match_ok("foo|bar", "bar")), true)
     expectEqual((match_ok("foo|bar", "baz")), false)
 }
 
 @test
-fn test_alternation_in_group() throws(regex.RegexError) {
+fn test_alternation_in_group() throws(RegexError) {
     expectEqual((match_ok("(a|b)c", "ac")), true)
     expectEqual((match_ok("(a|b)c", "bc")), true)
     expectEqual((match_ok("(a|b)c", "cc")), false)
@@ -245,27 +244,27 @@ fn test_alternation_in_group() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_capture_group() throws(regex.RegexError) {
+fn test_capture_group() throws(RegexError) {
     expectEqual((match_ok("(a)", "a")), true)
     expectEqual((match_ok("(ab)", "ab")), true)
     expectEqual((match_ok("(a)(b)", "ab")), true)
 }
 
 @test
-fn test_noncapture_group() throws(regex.RegexError) {
+fn test_noncapture_group() throws(RegexError) {
     expectEqual((match_ok("(?:a)", "a")), true)
     expectEqual((match_ok("(?:ab)+", "abab")), true)
 }
 
 @test
-fn test_nested_groups() throws(regex.RegexError) {
+fn test_nested_groups() throws(RegexError) {
     expectEqual((match_ok("((a))", "a")), true)
     expectEqual((match_ok("(a(b)c)", "abc")), true)
     expectEqual((match_ok("((a)(b))", "ab")), true)
 }
 
 @test
-fn test_deeply_nested() throws(regex.RegexError) {
+fn test_deeply_nested() throws(RegexError) {
     expectEqual((match_ok("((((((((((x))))))))))", "x")), true)
 }
 
@@ -274,7 +273,7 @@ fn test_deeply_nested() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_word_boundary() throws(regex.RegexError) {
+fn test_word_boundary() throws(RegexError) {
     expectEqual((match_ok("\\bfoo\\b", "foo")), true)
     expectEqual((match_ok("\\bfoo\\b", "foo bar")), true)
     expectEqual((match_ok("\\bfoo\\b", "foobar")), false)
@@ -282,14 +281,14 @@ fn test_word_boundary() throws(regex.RegexError) {
 }
 
 @test
-fn test_word_boundary_single() throws(regex.RegexError) {
+fn test_word_boundary_single() throws(RegexError) {
     expectEqual((match_ok("\\bx\\b", "x")), true)
     expectEqual((match_ok("\\bx\\b", "<x>")), true)
     expectEqual((match_ok("\\bx\\b", "ax")), false)
 }
 
 @test
-fn test_not_word_boundary() throws(regex.RegexError) {
+fn test_not_word_boundary() throws(RegexError) {
     expectEqual((match_ok("\\Bfoo", "xfoo")), true)
     expectEqual((match_ok("foo\\B", "foobar")), true)
 }
@@ -299,7 +298,7 @@ fn test_not_word_boundary() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_dot() throws(regex.RegexError) {
+fn test_dot() throws(RegexError) {
     expectEqual((match_ok(".", "a")), true)
     expectEqual((match_ok(".", "1")), true)
     expectEqual((match_ok(".", " ")), true)
@@ -307,7 +306,7 @@ fn test_dot() throws(regex.RegexError) {
 }
 
 @test
-fn test_dot_star() throws(regex.RegexError) {
+fn test_dot_star() throws(RegexError) {
     expectEqual((match_ok("a.*b", "ab")), true)
     expectEqual((match_ok("a.*b", "axxb")), true)
     expectEqual((match_ok("a.*b", "a\nb")), false)  // 不跨行
@@ -318,7 +317,7 @@ fn test_dot_star() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_escape_metachar() throws(regex.RegexError) {
+fn test_escape_metachar() throws(RegexError) {
     expectEqual((match_ok("\\.", "a.b")), true)
     expectEqual((match_ok("\\.", "ab")), false)
     expectEqual((match_ok("\\^", "^")), true)
@@ -327,7 +326,7 @@ fn test_escape_metachar() throws(regex.RegexError) {
 }
 
 @test
-fn test_escape_special() throws(regex.RegexError) {
+fn test_escape_special() throws(RegexError) {
     expectEqual((match_ok("\\|", "|")), true)
     expectEqual((match_ok("\\(", "(")), true)
     expectEqual((match_ok("\\)", ")")), true)
@@ -339,7 +338,7 @@ fn test_escape_special() throws(regex.RegexError) {
 }
 
 @test
-fn test_escape_sequences() throws(regex.RegexError) {
+fn test_escape_sequences() throws(RegexError) {
     expectEqual((match_ok("\\t", "\t")), true)
     expectEqual((match_ok("\\n", "\n")), true)
     expectEqual((match_ok("\\r", "\r")), true)
@@ -350,35 +349,35 @@ fn test_escape_sequences() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_unicode_han() throws(regex.RegexError) {
+fn test_unicode_han() throws(RegexError) {
     expectEqual((match_ok("\\p{Han}", "你")), true)
     expectEqual((match_ok("\\p{Han}", "a")), false)
     expectEqual((match_ok("\\p{Han}+", "你好世界")), true)
 }
 
 @test
-fn test_unicode_latin() throws(regex.RegexError) {
+fn test_unicode_latin() throws(RegexError) {
     expectEqual((match_ok("\\p{Latin}", "a")), true)
     expectEqual((match_ok("\\p{Latin}", "Z")), true)
     expectEqual((match_ok("\\p{Latin}", "你")), false)
 }
 
 @test
-fn test_unicode_number() throws(regex.RegexError) {
+fn test_unicode_number() throws(RegexError) {
     expectEqual((match_ok("\\p{N}", "0")), true)
     expectEqual((match_ok("\\p{N}", "9")), true)
     expectEqual((match_ok("\\p{N}+", "123")), true)
 }
 
 @test
-fn test_unicode_negated() throws(regex.RegexError) {
+fn test_unicode_negated() throws(RegexError) {
     expectEqual((match_ok("\\P{Han}", "a")), true)
     expectEqual((match_ok("\\P{Han}", "你")), false)
     expectEqual((match_eq("\\P{Han}+", "你好World", "World")), true)
 }
 
 @test
-fn test_unicode_mixed() throws(regex.RegexError) {
+fn test_unicode_mixed() throws(RegexError) {
     expectEqual((match_eq("\\p{Han}+", "Hello你好World", "你好")), true)
     expectEqual((match_eq("\\p{Latin}+", "你好Hello世界", "Hello")), true)
 }
@@ -388,19 +387,19 @@ fn test_unicode_mixed() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_utf8_literal() throws(regex.RegexError) {
+fn test_utf8_literal() throws(RegexError) {
     expectEqual((match_ok("本", "本")), true)
     expectEqual((match_ok("日本語", "日本語")), true)
 }
 
 @test
-fn test_utf8_dot() throws(regex.RegexError) {
+fn test_utf8_dot() throws(RegexError) {
     expectEqual((match_ok("...", "日本語")), true)
     expectEqual((match_ok("..", "你好")), true)
 }
 
 @test
-fn test_utf8_greek() throws(regex.RegexError) {
+fn test_utf8_greek() throws(RegexError) {
     expectEqual((match_ok("α", "α")), true)
     expectEqual((match_ok("α+", "αβγ")), true)
 }
@@ -410,22 +409,22 @@ fn test_utf8_greek() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_lazy_star() throws(regex.RegexError) {
+fn test_lazy_star() throws(RegexError) {
     expectEqual((match_eq("a*?", "aaa", "")), true)
 }
 
 @test
-fn test_lazy_plus() throws(regex.RegexError) {
+fn test_lazy_plus() throws(RegexError) {
     expectEqual((match_eq("a+?", "aaa", "a")), true)
 }
 
 @test
-fn test_lazy_question() throws(regex.RegexError) {
+fn test_lazy_question() throws(RegexError) {
     expectEqual((match_eq("a??", "a", "")), true)
 }
 
 @test
-fn test_lazy_repeat() throws(regex.RegexError) {
+fn test_lazy_repeat() throws(RegexError) {
     expectEqual((match_eq("a{2,}?", "aaaa", "aa")), true)
 }
 
@@ -434,23 +433,23 @@ fn test_lazy_repeat() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_ignorecase_inline() throws(regex.RegexError) {
-    var re = regex.compile("(?i)hello")
-    var result = re.find("HELLO")
+fn test_ignorecase_inline() throws(RegexError) {
+    var re = Regex("(?i)hello")
+    var result = "HELLO".find(re)
     expectEqual(result != null, true)
     expectEqual(result!.text(), "HELLO")
 }
 
 @test
-fn test_ignorecase_flag() throws(regex.RegexError) {
-    var re = regex.compile("hello", "i")
-    var result = re.find("HeLLo")
+fn test_ignorecase_flag() throws(RegexError) {
+    var re = Regex("hello", "i")
+    var result = "HeLLo".find(re)
     expectEqual(result != null, true)
     expectEqual(result!.text(), "HeLLo")
 }
 
 @test
-fn test_case_sensitive() throws(regex.RegexError) {
+fn test_case_sensitive() throws(RegexError) {
     expectEqual((match_ok("hello", "HELLO")), false)
 }
 
@@ -459,16 +458,16 @@ fn test_case_sensitive() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_multiline_begin() throws(regex.RegexError) {
-    var re = regex.compile("(?m)^world")
-    var result = re.find("hello\nworld")
+fn test_multiline_begin() throws(RegexError) {
+    var re = Regex("(?m)^world")
+    var result = "hello\nworld".find(re)
     expectEqual(result != null, true)
 }
 
 @test
-fn test_multiline_end() throws(regex.RegexError) {
-    var re = regex.compile("(?m)hello$")
-    var result = re.find("hello\nworld")
+fn test_multiline_end() throws(RegexError) {
+    var re = Regex("(?m)hello$")
+    var result = "hello\nworld".find(re)
     expectEqual(result != null, true)
 }
 
@@ -477,14 +476,14 @@ fn test_multiline_end() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_dotall() throws(regex.RegexError) {
-    var re = regex.compile("(?s)a.b")
-    var result = re.find("a\nb")
+fn test_dotall() throws(RegexError) {
+    var re = Regex("(?s)a.b")
+    var result = "a\nb".find(re)
     expectEqual(result != null, true)
 }
 
 @test
-fn test_dot_no_newline() throws(regex.RegexError) {
+fn test_dot_no_newline() throws(RegexError) {
     expectEqual((match_ok("a.b", "a\nb")), false)
 }
 
@@ -493,23 +492,23 @@ fn test_dot_no_newline() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_replace() throws(regex.RegexError) {
-    var re = regex.compile("\\d+")
-    var result = re.replace("abc123def", "XXX")
+fn test_replace() throws(RegexError) {
+    var re = Regex("\\d+")
+    var result = "abc123def".replace(re, "XXX")
     expectEqual(result, "abcXXXdef")
 }
 
 @test
-fn test_replace_all() throws(regex.RegexError) {
-    var re = regex.compile("\\d+")
-    var result = re.replaceAll("a1b2c3", "X")
+fn test_replace_all() throws(RegexError) {
+    var re = Regex("\\d+")
+    var result = "a1b2c3".replaceAll(re, "X")
     expectEqual(result, "aXbXcX")
 }
 
 @test
-fn test_split() throws(regex.RegexError) {
-    var re = regex.compile(",\\s*")
-    var parts = re.split("a, b, c")
+fn test_split() throws(RegexError) {
+    var re = Regex(",\\s*")
+    var parts = "a, b, c".split(re)
     expectEqual(len(parts), 3)
     expectEqual(parts[0], "a")
     expectEqual(parts[1], "b")
@@ -521,19 +520,19 @@ fn test_split() throws(regex.RegexError) {
 // ============================================================================
 
 @test
-fn test_empty_pattern() throws(regex.RegexError) {
+fn test_empty_pattern() throws(RegexError) {
     expectEqual((match_ok("", "abc")), true)  // 空模式匹配空字符串
 }
 
 @test
-fn test_empty_text() throws(regex.RegexError) {
+fn test_empty_text() throws(RegexError) {
     expectEqual((match_ok("a", "")), false)
     expectEqual((match_ok("a*", "")), true)
     expectEqual((match_ok("a?", "")), true)
 }
 
 @test
-fn test_complex_pattern() throws(regex.RegexError) {
+fn test_complex_pattern() throws(RegexError) {
     expectEqual((match_ok("(a+|b)+", "ab")), true)
     expectEqual((match_ok("((a|b)+)", "abab")), true)
     expectEqual((match_ok("a(b|c)*d", "abbbcd")), true)

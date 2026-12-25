@@ -1,7 +1,5 @@
-import text
-
 fn run_collections_boundary() {
-    var label = text.trim("  alpha,beta  ")
+    var label = "  alpha,beta  ".trim()
     var parts = label.split(",")
     print(len(parts))
     print(parts[0])

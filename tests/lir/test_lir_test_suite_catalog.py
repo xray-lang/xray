@@ -285,13 +285,11 @@ def check_crypto_catalogs(args, root):
 
 
 def check_original_catalogs(args, root, *, migrated_json=False):
-    translation = "1151_string_translate"
     json_catalogs = {
         "1002_json_string": (39, "171eda9c896b91ed420d96b432f0b0e450b5c3795be9af627401adf71eceb592"),
         "1009_json_number": (21, "9394aaf395d2a08cfe15db7832fe4043d78d3586ab26dc1efcebe7a50d1b50d6"),
     }
     expected_counts = {
-        translation: 5,
         "1160_os_basic": 14,
         "1162_os_home": 3,
         "1421_datetime_format": 13,
@@ -301,10 +299,6 @@ def check_original_catalogs(args, root, *, migrated_json=False):
         json_catalogs = MIGRATED_JSON_CATALOGS
         expected_counts = {}
     expected_counts.update((name, count) for name, (count, _) in json_catalogs.items())
-    translation_tests = [
-        "test_translate_basic_ascii", "test_translate_partial", "test_translate_unicode",
-        "test_translate_empty_table", "test_translate_with_reverse",
-    ]
     for name, count in expected_counts.items():
         source = f"tests/regression/10_stdlib/{name}.xr"
         path = args.source_root / source
@@ -317,12 +311,6 @@ def check_original_catalogs(args, root, *, migrated_json=False):
         assert vm[0] == 0 and not vm[2], (vm, source)
         plan = catalog(vm_report, source, raw, (count, 0, 0))
         assert all(row["role"] == 1 and row["timeout"] == 0 for row in plan["entries"]), source
-        if name == translation:
-            assert [row["name"] for row in plan["entries"]] == translation_tests
-            canonical = raw.replace(b"\r\n", b"\n")
-            assert hashlib.sha256(canonical).hexdigest() == (
-                "ef414082ad2bc116182100051110f0cb8aaad6f0a22b50bf81999750e060a8f7")
-            assert b"({" not in generated.read_bytes(), generated
 
         binary = native_executable(args, work, generated, "suite", optimize=False)
         native_report = work / "native.json"
@@ -337,7 +325,7 @@ def check_frozen_testing_demo(args, work):
     source = SOURCE.as_posix()
     raw = (args.source_root / source).read_bytes()
     assert hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() == (
-        "5fa49a86339d815d4047575e303c511f4d78916e515f004a67d8a5f080f5e4a2")
+        "639ca5bd215aedd1dbaa6e2cff8f65c099e9cf5d5f6155ffe31bd2a4409468d0")
     vm, generated, vm_report = vm_products(args, work, args.source_root, source)
     assert vm[0] == 0 and not vm[2], (vm, work)
     plan = catalog(vm_report, source, raw, (6, 1, 0))

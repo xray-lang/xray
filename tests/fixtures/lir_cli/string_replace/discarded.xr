@@ -1,36 +1,36 @@
 fn discardConst() {
     const s = "a/b/c"
-    try! s.replace("/", "-")
+    s.replace("/", "-")
     print(s)
 }
 
 fn discardConstAll() {
     const s = "a/b/c"
-    try! s.replaceAll("/", "-")
+    s.replaceAll("/", "-")
     print(s)
 }
 
 fn discardBound() {
     const s = "a/b/c"
-    const t = try! s.replace("/", "-")
+    const t = s.replace("/", "-")
     print(s)
 }
 
 fn discardParameter(value: string) {
-    try! value.replace("/", "-")
+    value.replace("/", "-")
     print(value)
 }
 
 fn forwarded(receiver: string, search: string, replacement: string) -> string {
-    return try! receiver.replaceAll(search, replacement)
+    return receiver.replaceAll(search, replacement)
 }
 
 fn unicode() {
-    const grown = try! "a\u{00E9}".replace("\u{00E9}", "\u{1F36A}")
+    const grown = "a\u{00E9}".replace("\u{00E9}", "\u{1F36A}")
     print(grown)
-    const shrunk = try! "a\u{1F36A}b".replace("\u{1F36A}", "e")
+    const shrunk = "a\u{1F36A}b".replace("\u{1F36A}", "e")
     print(shrunk)
-    const both = try! "\u{00E9}/\u{00E9}".replaceAll("\u{00E9}", "\u{1F36A}")
+    const both = "\u{00E9}/\u{00E9}".replaceAll("\u{00E9}", "\u{1F36A}")
     print(both)
 }
 

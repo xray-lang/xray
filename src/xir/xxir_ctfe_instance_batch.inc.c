@@ -62,7 +62,7 @@ static XrXirCtfeStatus instance_batch_receive(const XirCtfeInstanceBatchRequest 
         status=xir_ctfe_lower_borrow(owner->checked,&request->target,&owner->scope,control,&owner->lowered,NULL);
     }
     if (status!=XR_XIR_OK) { xr_xir_compile_ctfe_instance_batch_free(owner);return instance_compile_status(status); }
-    XirCtfeBatchRequest call={owner->lowered,owner->functions,owner->count,request->target,{0},request->limits,request->call_depth};
+    XirCtfeBatchRequest call={owner->lowered,owner->functions,owner->count,request->target,{0},request->limits,request->call_depth,NULL};
 
     memcpy(call.checked_identity,owner->lowered->checked_identity,sizeof(call.checked_identity));
     uint32_t local_failed_index=UINT32_MAX;

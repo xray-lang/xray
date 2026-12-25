@@ -1,5 +1,3 @@
-import text
-
 // Demo: Testing
 // @test functions, assertions, test lifecycle
 //
@@ -21,7 +19,7 @@ fn test_strings() {
     expectEqual(len(s), 13)
     expect(s.startsWith("Hello"))
     expect(s.endsWith("!"))
-    expectEqual(text.lower(s), "hello, world!")
+    expectEqual(s.toLower(), "hello, world!")
 }
 
 @test

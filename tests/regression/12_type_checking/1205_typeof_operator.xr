@@ -1,7 +1,6 @@
 // 1205_typeof_operator.xr
 // Test typeof operator and runtime type checking
 
-import regex
 
 // ===== Primitive Types =====
 
@@ -206,7 +205,7 @@ fn test_typeof_bytes() {
 
 @test
 fn test_typeof_regex() {
-    var r = regex.compile("\\d+")
+    var r = Regex("\\d+")
     expectEqual(typeName(r), "Regex")
 }
 

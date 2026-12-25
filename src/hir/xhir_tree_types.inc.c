@@ -47,7 +47,8 @@ static XrHirSyntaxId type_list(HirBuilder *b, XrTypeRef *const *types, int count
     return close_type(b, list, mark);
 }
 
-/* `T`, `module.T` or `JSON.Value`. The last name decides what the type is. */
+/* `T`, `module.T`, `JSON.Value` or `Regex.Match`. The last name decides what
+ * the type is. */
 static XrHirDefId find_type(HirBuilder *b, const char *name) {
     const char *dot = name ? strchr(name, '.') : NULL;
     if (!dot)
@@ -56,6 +57,8 @@ static XrHirDefId find_type(HirBuilder *b, const char *name) {
     uint32_t kind = def_at(b, owner)->kind;
     if (kind == XR_HIR_DEF_BUILTIN_NAMESPACE)
         return find_in_space(b, owner, text_of(b, dot + 1));
+    if (is_ambient_class(b, owner))
+        return xr_hir_tree_library(b->tree, b->module, owner, text_of(b, dot + 1), true);
     return kind == XR_HIR_DEF_MODULE ? find_export(b, owner, text_of(b, dot + 1), true) : 0;
 }
 

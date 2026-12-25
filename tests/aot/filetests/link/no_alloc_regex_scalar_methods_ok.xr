@@ -1,11 +1,9 @@
-import regex
-
-var xray_no_alloc_regex_scalar_digits = regex.compile("(\\d+)")
+var xray_no_alloc_regex_scalar_digits = Regex("(\\d+)")
 
 fn xray_no_alloc_regex_scalar_methods_ok(text: string) -> i64 {
-    var score = xray_no_alloc_regex_scalar_digits.test(text) ? 10 : 0
-    score = score + xray_no_alloc_regex_scalar_digits.count(text)
-    score = score + (xray_no_alloc_regex_scalar_digits.test(text) ? 100 : 0)
+    var score = text.contains(xray_no_alloc_regex_scalar_digits) ? 10 : 0
+    score = score + text.count(xray_no_alloc_regex_scalar_digits)
+    score = score + (text.contains(xray_no_alloc_regex_scalar_digits) ? 100 : 0)
     return score
 }
 

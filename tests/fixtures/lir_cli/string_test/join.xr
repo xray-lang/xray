@@ -10,11 +10,11 @@ fn replace(values: ref Array<string>) -> string {
     values = ["new"]
     return ":"
 }
-print(string.join(separator: separator(), parts: parts()))
-print(string.join(parts(), separator()))
-print(string.join(parts: ["a", "β", "中"]))
-print(string.join([], ","))
-print(string.join(["alone"], "!"))
+print(parts().join(separator: separator()))
+print(parts().join(separator()))
+print(["a", "β", "中"].join())
+print(Array<string>().join(","))
+print(["alone"].join("!"))
 var values = ["x", "y"]
-print(string.join(values, replace(ref values)))
-print(string.join(values))
+print(values.join(replace(ref values)))
+print(values.join())

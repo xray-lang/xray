@@ -1,5 +1,3 @@
-import text
-
 // 1150_string_byte_ops.xr - String byte-level operations
 
 // ===== byte view indexing =====
@@ -51,10 +49,10 @@ fn test_byte_at_ord_ascii_matches_octet() {
 
 @test
 fn test_reverse_ascii() {
-    expectEqual(text.reverseRunes("ACGT"), "TGCA")
-    expectEqual(text.reverseRunes("Hello"), "olleH")
-    expectEqual(text.reverseRunes(""), "")
-    expectEqual(text.reverseRunes("A"), "A")
+    expectEqual("ACGT".reversed(), "TGCA")
+    expectEqual("Hello".reversed(), "olleH")
+    expectEqual("".reversed(), "")
+    expectEqual("A".reversed(), "A")
 }
 
 // ===== byte vs rune consistency for ASCII =====
@@ -75,7 +73,7 @@ fn test_byte_at_equals_char_at_ascii() {
 var COMP = {"A": "T", "T": "A", "C": "G", "G": "C"}
 
 fn reverseComplement(seq: string) -> string {
-    var reversed = text.reverseRunes(seq)
+    var reversed = seq.reversed()
     var sb = StringBuilder()
     var j = 0
     var byteCount = len(seq.bytes())

@@ -1,47 +1,44 @@
-import regex
-import { RegexError } from regex
-
 fn accepts(pattern: string) -> bool {
     try {
-        const re = regex.compile(pattern)
+        const re = Regex(pattern)
         return re.pattern == pattern
-    } catch (e: regex.RegexError) {
+    } catch (e: RegexError) {
         return false
     }
 }
 
-print(regex.compile("a|ab").find("ab")!.text())
-print(regex.compile("a{2,4}").find("aaaa")!.text())
-print(regex.compile("a{2,4}?").find("aaaa")!.text())
-print(regex.compile("hello", "i").test("HELLO"))
-print(regex.compile("^b", "m").test("a\nb"))
-print(regex.compile("a.b", "s").test("a\nb"))
+print("ab".find(Regex("a|ab"))!.text())
+print("aaaa".find(Regex("a{2,4}"))!.text())
+print("aaaa".find(Regex("a{2,4}?"))!.text())
+print("HELLO".contains(Regex("hello", "i")))
+print("a\nb".contains(Regex("^b", "m")))
+print("a\nb".contains(Regex("a.b", "s")))
 
-var captured = regex.compile("([a-z]+)(\\d+)").find("abc123")
+var captured = "abc123".find(Regex("([a-z]+)(\\d+)"))
 print(captured!.text())
 print(captured!.groupCount())
 print(captured!.group(1))
 print(captured!.group(2))
 
-var end = regex.compile("$")
-print(end.count("abc"))
-print(len(end.findAll("abc")))
-print(regex.compile("x*").replaceAll("ab", "-"))
+var end = Regex("$")
+print("abc".count(end))
+print(len("abc".findAll(end)))
+print("ab".replaceAll(Regex("x*"), "-"))
 
-print(regex.compile("\\p{Han}+").find("ab中文cd")!.text())
-print(regex.compile("^.$").test("中"))
-print(regex.compile("é", "i").test("É"))
+print("ab中文cd".find(Regex("\\p{Han}+"))!.text())
+print("中".contains(Regex("^.$")))
+print("É".contains(Regex("é", "i")))
 
-var parts = regex.compile(",").split("a,b,c", 2)
+var parts = "a,b,c".split(Regex(","), 2)
 print(len(parts))
 print(parts[0])
 print(parts[1])
-print(regex.compile("([a-z]+)(\\d+)").replaceAll("abc123", "$2-$1"))
+print("abc123".replaceAll(Regex("([a-z]+)(\\d+)"), (m) => "${m.group(2)!}-${m.group(1)!}"))
 
 var error_position = -1
 try {
-    var invalid = regex.compile("a(")
-    print(invalid.test("a"))
+    var invalid = Regex("a(")
+    print("a".contains(invalid))
 } catch (e: RegexError) {
     match (e) {
         RegexError.Pattern { message, position } => {
@@ -60,8 +57,8 @@ while (group_index < 35) {
 }
 var rejected_limit = false
 try {
-    var oversized = regex.compile(too_many)
-    print(oversized.test("a"))
+    var oversized = Regex(too_many)
+    print("a".contains(oversized))
 } catch (e: RegexError) {
     rejected_limit = true
 }

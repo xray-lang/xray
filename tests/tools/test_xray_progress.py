@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class MetricsTests(unittest.TestCase):
     def setUp(self):
         self.baseline = json.loads((ROOT / "tests/smoke/original-baseline.json").read_text(encoding="utf-8"))
-        self.cases = deepcopy(self.baseline["cases"])
+        self.cases = deepcopy(progress.present(self.baseline["cases"]))
         self.cases.append({"id": "demos/new.xr", "path": "demos/new.xr", "mode": "run", "expect": "pass"})
         self.results = []
         for row in self.cases:
@@ -30,7 +30,7 @@ class MetricsTests(unittest.TestCase):
 
     def test_added_demo_does_not_repair_an_original_failure(self):
         value = self.metrics()
-        self.assertEqual((value["original_pass"], value["original_total"]), (3, 59))
+        self.assertEqual((value["original_pass"], value["original_total"]), (3, 57))
         self.assertEqual(value["original_failed_demo_repaired"], 0)
 
     def test_fixed_total_accounts_for_each_original_output(self):
@@ -100,7 +100,7 @@ class MetricsTests(unittest.TestCase):
             rows[key]["commands"][-1].update(stdout_sha256="a" * 64, stderr_sha256=hashlib.sha256(b"").hexdigest())
         value = self.metrics()
         self.assertEqual((value["original_paired_pass"], value["original_bytes_equal"]), (2, 2))
-        self.assertEqual(len(value["original_bytes_unavailable_ids"]), 57)
+        self.assertEqual(len(value["original_bytes_unavailable_ids"]), 55)
         rows[native]["commands"][-1]["stderr_sha256"] = "b" * 64
         self.assertEqual(self.metrics()["original_bytes_equal"], 0)
         rows[native]["commands"][0]["timed_out"] = True
@@ -138,7 +138,7 @@ class MetricsTests(unittest.TestCase):
         name = "demos/01-basics/hello.xr"
         next(row for row in self.cases if row["id"] == name)["expect"] = "gap"
         next(row for row in self.results if row["id"] == name)["status"] = "gap"
-        self.assertEqual(self.metrics()["original_total"], 59)
+        self.assertEqual(self.metrics()["original_total"], 57)
         self.assertEqual(self.metrics()["original_pass"],2)
 
     def test_testing_initializer_only_or_unexecuted_suite_cannot_repair_original_demo(self):

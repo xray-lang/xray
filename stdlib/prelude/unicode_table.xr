@@ -1,0 +1,44 @@
+// Tables of numbers below 2^21 that a program stores as text, three bytes of
+// seven bits each, and the scalars that they are searched for.
+
+export fn tableValue(table: Slice<u8>, offset: i64) -> i64 {
+    return (table[offset] as i64) | ((table[offset + 1] as i64) << 7) |
+        ((table[offset + 2] as i64) << 14)
+}
+
+// The last row whose key is no larger than the scalar.
+export fn tableRow(table: Slice<u8>, scalar: i64, rowWidth: i64) -> i64 {
+    var left = 0
+    var right = len(table) / rowWidth
+    while (left < right) {
+        const middle = left + (right - left) / 2
+        if (tableValue(table, middle * rowWidth) <= scalar) {
+            left = middle + 1
+        } else {
+            right = middle
+        }
+    }
+    return (left - 1) * rowWidth
+}
+
+export fn inRanges(table: Slice<u8>, scalar: i64) -> bool {
+    const row = tableRow(table, scalar, 6)
+    return row >= 0 && scalar <= tableValue(table, row + 3)
+}
+
+export fn scalarWidth(first: i64) -> i64 {
+    if (first < 128) { return 1 }
+    if (first < 224) { return 2 }
+    if (first < 240) { return 3 }
+    return 4
+}
+
+export fn scalarAt(bytes: Slice<u8>, begin: i64, width: i64) -> i64 {
+    const first = bytes[begin] as i64
+    if (width == 1) { return first }
+    var scalar = first & (127 >> width)
+    for (var i = 1; i < width; i++) {
+        scalar = (scalar << 6) | ((bytes[begin + i] as i64) & 63)
+    }
+    return scalar
+}

@@ -43,7 +43,7 @@ fn capture_request_line(lst: NetListener, lines: Sender<string>) {
     var raw = readText(conn!, 4096)
     var end = raw.indexOf("\r\n")
     var line = raw
-    if (end >= 0) { line = raw.slice(0, end) }
+    if (end != null) { line = raw.slice(0, end) }
     _ = lines.send(line)
 
     writeText(conn!, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")

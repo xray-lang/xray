@@ -21,8 +21,8 @@ import tomllib
 sys.dont_write_bytecode = True
 SCHEMA = 1
 BASELINE = "tests/smoke/original-baseline.json"
-BASELINE_SHA = "fa87d42ef68bd07b5d4b176c76664c6381d1d9f9a1ce9d6714b1799cdab7f155"
-ALL29_SHA = "efab1bc91c510ffa70621f997fdd9f753c489cafe4f8155c383eab12c592018c"
+BASELINE_SHA = "77ea8ee4e3319075c85293c7e66aa1f1f81dfb921f831dc7c4c587d6a3106e18"
+ALL29_SHA = "377bd36f76fca0a3b6c88441e8510172504e9c669d9cc3bdd8ce827dde7b83b5"
 BASE64_BUG = "canonical-trailing-bits"
 HOST_FORMAT = {"macos": "mach-o", "windows": "pe"}
 SHA = re.compile(r"[0-9a-f]{64}")

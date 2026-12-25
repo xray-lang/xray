@@ -346,14 +346,6 @@ def check_l2_thinning(root: Path) -> list[str]:
             f"task-256 Xray public-symbol ownership ratio is {ratio:.4%}; expected >= 85%"
         )
 
-    governance = manifest.raw.get("governance", {})
-    triggers = set(governance.get("regex_reassessment_triggers", ()))
-    expected_triggers = {
-        "freestanding_runtime_requires_regex_without_native_library",
-    }
-    if triggers != expected_triggers:
-        errors.append("regex reassessment triggers must match the task-256 terminal decision")
-
     # One declaration changes the working directory of the process. The check
     # is about the whole tree: any reintroduction of the retired runtime symbol
     # is a second authority, wherever it lands.

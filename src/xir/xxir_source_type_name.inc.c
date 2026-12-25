@@ -17,6 +17,12 @@ static void source_type_name_append(SourceTypeName *name, const char *text, size
     for (size_t i = 0; i < length; ++i) name->bytes[name->length + i] = text[i];
     name->length += length;
 }
+/* What a program writes in front of a type that belongs to another one. */
+static const char *source_type_space(SourceContext *ctx, uint32_t declaration) {
+    const SourceName *symbol = ctx->regex_module ? ctx->nominal_sources[declaration] : NULL;
+    return symbol && symbol->module + 1 == ctx->regex_module && source_text_same(ctx, NULL, symbol->name, "Match") ?
+        "Regex." : "";
+}
 static const char *source_scalar_type_name(XrXirType type) {
     switch (type) {
     case XR_XIR_UNIT: return TYPE_NAME_UNIT;
@@ -158,6 +164,8 @@ static bool source_type_name_collect(SourceContext *ctx, SourceNode *node, XrXir
         return true;
     case XR_XIR_TYPE_NOMINAL: {
         const XrXirNominalDeclaration *declaration = &ctx->nominals.declarations[shape->nominal.declaration];
+        const char *space = source_type_space(ctx, shape->nominal.declaration);
+        source_type_name_append(name, space, strlen(space));
         source_type_name_append(name, (const char *) declaration->name.bytes, declaration->name.length);
         if (shape->nominal.argument_count) {
             source_type_name_append(name, "<", 1);

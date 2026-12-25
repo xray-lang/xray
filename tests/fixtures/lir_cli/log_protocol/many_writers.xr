@@ -13,7 +13,7 @@ fn run() {
         scope { for (id in 0..8) { go work(id) } }
     }
     const text = try! io.readFile(file)
-    const lines = try! text.split("\n")
+    const lines = text.split("\n")
     var whole = 0
     var sum = 0
     for (line in lines) {

@@ -51,6 +51,8 @@ static SourceName *source_type_symbol(SourceContext *ctx, const char *name) {
         if (!source_copy_bytes(ctx, NULL, prefix, name, length)) return NULL;
         symbol = visible_name(ctx, prefix);
         if (symbol && symbol->kind == SOURCE_MODULE) symbol = imported_declaration(ctx, symbol, dot + 1);
+        else if (symbol && symbol == source_regex_name(ctx, prefix) && source_text_same(ctx, NULL, dot + 1, "Match"))
+            symbol = find_name(ctx, ctx->names[symbol->module], dot + 1);
         else if (!symbol) symbol = source_json_nominal(ctx, prefix, dot + 1);
         else return NULL;
     } else {

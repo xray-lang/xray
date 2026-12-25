@@ -336,7 +336,8 @@
       "path": "stdlib/regex/regex.xr",
       "mode": "run",
       "expect": "gap",
-      "group": "other"
+      "group": "other",
+      "removed": "Regex and its functions are part of string"
     },
     {
       "id": "stdlib/runtime/runtime.xr",
@@ -364,7 +365,8 @@
       "path": "stdlib/text/text.xr",
       "mode": "run",
       "expect": "gap",
-      "group": "other"
+      "group": "other",
+      "removed": "its functions are members of string"
     },
     {
       "id": "stdlib/time/time.xr",

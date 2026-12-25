@@ -110,6 +110,12 @@ typedef struct XrNativeParameter {
     bool optional, variadic;
     bool taken; /* The call takes the argument over: the declaration writes `move`. */
 } XrNativeParameter;
+/* A function that a member runs when its arguments have other types. It takes as
+ * many as the member does, with the same names. */
+typedef struct XrNativeForm {
+    const char *function, *library;
+    const XrNativeParameter *parameters;
+} XrNativeForm;
 typedef struct XrNativeMemberDeclaration {
     uint32_t id;
     const char *name, *signature;
@@ -125,6 +131,8 @@ typedef struct XrNativeMemberDeclaration {
      * argument, the one for a callback that leaves out its last parameter, and
      * the logical path of the file with both. NULL where there is none. */
     const char *function, *brief, *library;
+    const XrNativeForm *forms;
+    uint32_t form_count;
 } XrNativeMemberDeclaration;
 /* Internal storage classes are named only by the standard module that owns
  * them. A buffer carrier names the distinguished buffer type; a nominal carrier

@@ -5,7 +5,7 @@ enum Utf8Error {
 enum StringSliceError {
     InvalidByteRange
 }
-// @native-type id=2 library=prelude/string.xr
+// @native-type id=2 library=prelude/string.xr,prelude/string_replace.xr,prelude/string_trim.xr,prelude/string_case.xr,prelude/string_shape.xr,prelude/string_regex.xr
 struct string {
     @native("string_from_utf8", builtin)
     static fromUtf8(bytes: Slice<u8>) throws(Utf8Error) -> string
@@ -14,11 +14,11 @@ struct string {
     @native("string_from_rune", builtin)
     static fromRune(value: rune) -> string
     @native("string_contains", builtin)
-    contains(search: string) -> bool
+    contains(by: string) -> bool
     @native("string_index_of", builtin)
-    indexOf(search: string, start?: i64) -> i64
+    indexOf(search: string, start?: i64) -> i64?
     @native("string_last_index_of", builtin)
-    lastIndexOf(search: string) -> i64
+    lastIndexOf(search: string) -> i64?
     @native("string_slice", builtin)
     slice(start: i64, end?: i64) -> string
     @native("string_slice_bytes", unimplemented)

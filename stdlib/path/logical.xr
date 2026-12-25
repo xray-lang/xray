@@ -29,7 +29,7 @@ export final class LogicalPath implements Sendable, Hashable {
         if (len(this._raw)==0) { return root }
         const windows=path.separator()=="\\"
         var result=root
-        for (part in try! this._raw.split("/")) {
+        for (part in this._raw.split("/")) {
             if (windows && !_windowsComponent(part)) { return null }
             result=result.join(Path(part))
         }
@@ -47,7 +47,7 @@ fn _valid(raw: string) -> bool {
     for (var i=0; i<len(bytes); i++) {
         if (bytes[i]==0 || bytes[i]==92) { return false }
     }
-    const parts=try! raw.split("/")
+    const parts=raw.split("/")
     for (var i=0; i<len(parts); i++) {
         if (len(parts[i])==0 || parts[i]=="." || parts[i]=="..") { return false }
     }
@@ -64,13 +64,12 @@ fn _windowsComponent(part: string) -> bool {
             c==62 || c==63 || c==92 || c==124) { return false }
     }
     var stem=lexical.asciiLower(part)
-    const dot=stem.indexOf(".")
-    if (dot>=0) { stem=stem.slice(0,dot) }
+    stem=stem.slice(0,stem.indexOf(".") ?? len(stem))
     if (stem=="con" || stem=="prn" || stem=="aux" || stem=="nul" ||
         stem=="conin$" || stem=="conout$") { return false }
     if (len(stem)==4 && (stem.slice(0,3)=="com" || stem.slice(0,3)=="lpt")) {
         const last=stem.slice(3,4)
-        if ("123456789¹²³".indexOf(last)>=0) { return false }
+        if ("123456789¹²³".contains(last)) { return false }
     }
     return true
 }

@@ -1,9 +1,4 @@
-import text
-
-import regex
-
-var xray_no_alloc_string_materialization_pattern = (regex.compile("[a-z]+"))
-var xray_no_alloc_string_materialization_translate: Map<string, string> = #{"a": "b"}
+var xray_no_alloc_string_materialization_pattern = Regex("[a-z]+")
 
 fn xray_no_alloc_string_runes_reject(value: string) -> rune {
     return value.runes().nth(0)
@@ -18,19 +13,19 @@ fn xray_no_alloc_string_slice_reject(value: string) -> string {
 }
 
 fn xray_no_alloc_string_lower_reject(value: string) -> string {
-    return text.lower(value)
+    return value.toLower()
 }
 
 fn xray_no_alloc_string_upper_reject(value: string) -> string {
-    return text.upper(value)
+    return value.toUpper()
 }
 
 fn xray_no_alloc_string_trim_start_reject(value: string) -> string {
-    return text.trimStart(value)
+    return value.trimStart()
 }
 
 fn xray_no_alloc_string_trim_end_reject(value: string) -> string {
-    return text.trimEnd(value)
+    return value.trimEnd()
 }
 
 fn xray_no_alloc_string_replace_reject(value: string) -> string {
@@ -50,23 +45,19 @@ fn xray_no_alloc_string_repeat_reject(value: string) -> string {
 }
 
 fn xray_no_alloc_string_reverse_reject(value: string) -> string {
-    return text.reverseRunes(value)
+    return value.reversed()
 }
 
 fn xray_no_alloc_string_pad_start_reject(value: string) -> string {
-    return text.padStart(value, 4, "0")
+    return value.padStart(4, "0")
 }
 
 fn xray_no_alloc_string_pad_end_reject(value: string) -> string {
-    return text.padEnd(value, 4, "0")
+    return value.padEnd(4, "0")
 }
 
 fn xray_no_alloc_string_match_reject(value: string) -> bool {
-    return xray_no_alloc_string_materialization_pattern.test(value)
-}
-
-fn xray_no_alloc_string_translate_reject(value: string) -> string {
-    return text.translate(value, xray_no_alloc_string_materialization_translate)
+    return value.contains(xray_no_alloc_string_materialization_pattern)
 }
 
 print(xray_no_alloc_string_runes_reject("alpha"))
@@ -84,4 +75,3 @@ print(xray_no_alloc_string_reverse_reject("abc"))
 print(xray_no_alloc_string_pad_start_reject("7"))
 print(xray_no_alloc_string_pad_end_reject("7"))
 print(xray_no_alloc_string_match_reject("alpha"))
-print(xray_no_alloc_string_translate_reject("alpha"))
