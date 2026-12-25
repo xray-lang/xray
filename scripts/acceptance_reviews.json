@@ -525,6 +525,7 @@
   "tests/diff/cases/semantics/int_wrap/int_as_truncation.xr": {"input": "9ad1c8f34d115c96266d8063ef044aab8a3fb795f7ac79665f8583f1beec4db0"},
   "tests/diff/cases/semantics/int_wrap/int_safe_methods.xr": {"input": "4d3f628d7dd90a2f4d4934c5a1c44a73245ef46029b4033e2cde55477ae66486"},
   "tests/diff/cases/semantics/int_wrap/narrow_arith_wrap.xr": {"input": "9d61d548a66fd9317a27d38895bb1efd1074e6704522a3487c1f14b494054338"},
+  "tests/diff/cases/semantics/int_wrap/sign_bit_factor.xr": {"input": "f7717f3a96f7ddd8c831bac621229c4b08ab201874c2a431b8ecfd7b5e2223d2"},
   "tests/diff/cases/semantics/int_wrap/uint64_print_compare.xr": {"input": "854ef01fb1f2cbe85ae056f760480595e871ccdbf58eddbf4b331c394f066c3a"},
   "tests/diff/cases/semantics/int_wrap/uint64_shift_logical.xr": {"input": "4bb52bed4f6ebba2b9f8cebe89094c782c223092076935514b8d7127b3f3f121"},
   "tests/diff/cases/semantics/interface_generic_second_argument.xr": {"input": "2635aceabf4f49d805f0189fca655de3d21720b40bd951542ecb7217126bee81"},
