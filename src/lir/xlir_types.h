@@ -186,7 +186,7 @@ XR_FUNC XrLirStatus xr_lir_aggregate_fields(const XrLirModule *, XrLirType,
 /* The copied descriptor borrows only separately owned module storage, so
  * growing the type vector does not invalidate its byte spans or arguments. */
 XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLirRecordIdentity *);
-XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
+XR_FUNC bool xr_lir_member_type(const XrLirModule *, XrLirType, XrLirType array_element);
 /* A class owns one Header and uses a fixed nominal Field payload plan. The
  * payload type describes the allocation's fields, not the class value ABI. */
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
@@ -229,7 +229,8 @@ XR_FUNC bool xr_lir_environment_type(const XrLirModule *, XrLirType);
 /* Selects the common inline plan for named and positional aggregate values,
  * including Nullable over an inline aggregate. It does not imply ownership. */
 XR_FUNC bool xr_lir_inline_aggregate_type(const XrLirModule *, XrLirType);
-/* Scalar optionals use the canonical inline POD field layout in value records. */
+/* An optional scalar or fixed array uses the canonical inline POD field layout
+ * in value records. */
 XR_FUNC bool xr_lir_record_scalar_optional(const XrLirModule *, XrLirType);
 /* Natural Array windows have no owned leaves. Loan validity and private
  * keepers are separate facts. */

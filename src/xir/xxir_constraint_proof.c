@@ -536,7 +536,7 @@ static XrXirStatus constraint_markers(const XrXirConstraintEnvironment *environm
         if (node && node->kind == XR_XIR_TYPE_ATOMIC)
             return constraint_atomic(environment,node->element,XR_XIR_CONSTRAINT_ATOMIC_VALUE);
         if (node && (node->kind == XR_XIR_TYPE_TUPLE || node->kind == XR_XIR_TYPE_NOMINAL ||
-                     node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET))
+                     node->kind == XR_XIR_TYPE_MAP || node->kind == XR_XIR_TYPE_SET || node->kind == XR_XIR_TYPE_DATA_UNION))
             return constraint_sendable_graph(environment,type,work,read);
         if (node && node->kind == XR_XIR_TYPE_FIXED_ARRAY) {
             /* Immutable fixed bytes inherit only their admitted scalar element's

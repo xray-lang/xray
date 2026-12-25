@@ -13,22 +13,17 @@
 #include "../types/xty_pool.h"
 #include "../types/xcompile_memory.h"
 #include "xxir_storage.h"
-#include "../types/xty_data_union.h"
 #include "../base/xmalloc.h"
-static XrXirStatus nullable_storage_layout(const XrXirCompileContext *compile_context,
+static XrXirStatus nested_storage_layout(const XrXirCompileContext *compile_context,
     const XrXirTypes *types, XrXirType type, XrXirLayout *layout);
-/* A data union whose members are all Class identities has no stored tag byte:
- * the value IS one nominal class handle. The discriminant is derived from the
- * handle's runtime class identity (its immutable per-class type plan), never
- * from a compiler type id. Tag width is therefore zero stored bytes; the
- * payload is the 8-byte class handle. Storage/frame use that handle layout and
- * parameter/result/boxed follow the Class row exactly. */
-static bool class_handle_union(const XrXirTypes *types, XrXirType type) {
+/* What has fields or a tag of its own. The walk finds its layout from theirs. */
+static bool nominal_storage_walked(XrXirTypeKind kind) {
+    return kind == XR_XIR_TYPE_NOMINAL || kind == XR_XIR_TYPE_NULLABLE || kind == XR_XIR_TYPE_DATA_UNION;
+}
+/* The same, when it stands in a field as itself and not as a reference. */
+static bool nominal_storage_nested(const XrXirTypes *types, XrXirType type) {
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
-    if (!node || node->kind != XR_XIR_TYPE_DATA_UNION || !xr_xir_data_union_shape(types, type)) return false;
-    for (uint32_t p = 0; p < node->parameter_count; ++p)
-        if (!xr_xir_type_is_class(types, node->parameters[p].type)) return false;
-    return true;
+    return node && nominal_storage_walked(node->kind) && !xr_xir_type_is_class(types, type);
 }
 
 XR_FUNC XrXirStatus xir_builtin_value_layout(XrXirType type,
@@ -61,13 +56,9 @@ static XrXirStatus value_layout(const XrXirCompileContext *compile_context,
 
     const XrXirTypeNode *node = xr_xir_type_node(types, type);
     if (!node) return xir_builtin_value_layout(type, context, layout);
-    if (node->kind == XR_XIR_TYPE_DATA_UNION && class_handle_union(types, type)) {
-        /* One nominal class handle; no stored tag (see class_handle_union). */
-        *layout = (context == XR_XIR_LAYOUT_PARAMETER || context == XR_XIR_LAYOUT_RESULT ||
-            context == XR_XIR_LAYOUT_BOXED) ? (XrXirLayout){16, 8} : (XrXirLayout){8, 8};
-        return XR_XIR_OK;
-    }
-    if (node->kind == XR_XIR_TYPE_UNION || node->kind == XR_XIR_TYPE_DATA_UNION) return XR_XIR_BAD_LAYOUT;
+    /* A union has a place in storage. No operation of this form holds one by itself. */
+    if (node->kind == XR_XIR_TYPE_UNION || (node->kind == XR_XIR_TYPE_DATA_UNION && context != XR_XIR_LAYOUT_STORAGE))
+        return XR_XIR_BAD_LAYOUT;
     if(node->kind==XR_XIR_TYPE_FIXED_ARRAY && context==XR_XIR_LAYOUT_STORAGE) {
         uint32_t width=xr_xir_fixed_array_element_size(node->element);
         if(!width || !node->parameter_count || node->parameter_count>UINT32_MAX/width ||
@@ -78,8 +69,8 @@ static XrXirStatus value_layout(const XrXirCompileContext *compile_context,
     if (!xr_xir_type_is_owned(types, type) || xr_xir_type_span(types, type) ||
         (xr_xir_type_is_nominal(types, type) && !xr_xir_type_is_class(types, type) &&
          context == XR_XIR_LAYOUT_STORAGE)) return XR_XIR_BAD_LAYOUT;
-    if (context == XR_XIR_LAYOUT_STORAGE && xr_xir_type_is_nullable(types, type))
-        return nullable_storage_layout(compile_context, types, type, layout);
+    if (context == XR_XIR_LAYOUT_STORAGE && nominal_storage_nested(types, type))
+        return nested_storage_layout(compile_context, types, type, layout);
     *layout = (context == XR_XIR_LAYOUT_PARAMETER || context == XR_XIR_LAYOUT_RESULT ||
         context == XR_XIR_LAYOUT_BOXED) ? (XrXirLayout){16, 8} : (XrXirLayout){8, 8};
     return XR_XIR_OK;
@@ -129,7 +120,7 @@ XR_FUNC XrXirStatus xr_xir_check_record_alignments(const XrXirCompileContext *co
 }
 
 static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_context, const XrXirTypes *types,
-    XrXirStorageLayout *layouts, uint32_t count, bool ctfe_arena) {
+    XrXirStorageLayout *layouts, uint32_t count) {
     XrXirStatus allocation_status = XR_XIR_OK;
     if (!xir_compile_context_valid(compile_context)) return XR_XIR_BAD_STRUCTURE;
     XrXirCompileContext compile_state = *compile_context;
@@ -147,14 +138,11 @@ static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_conte
         if (node->kind == XR_XIR_TYPE_UNION) {
             layouts[i].value = (XrXirLayout){0,0}; continue;
         }
-        if (node->kind == XR_XIR_TYPE_NOMINAL || node->kind == XR_XIR_TYPE_NULLABLE) nominal = true;
+        if (nominal_storage_walked(node->kind)) nominal = true;
         else {
             XrXirStatus status = value_layout(compile_context, types, (XrXirType) (XR_XIR_CONSTRUCTED_TYPE_BASE + i),
                  XR_XIR_LAYOUT_STORAGE, &layouts[i].value);
-            if (ctfe_arena && status == XR_XIR_BAD_LAYOUT && node->kind == XR_XIR_TYPE_DATA_UNION) {
-                /* Keep the type ordinal without describing LIR storage as an XIR value. */
-                layouts[i].value = (XrXirLayout){0, 0};
-            } else if (status != XR_XIR_OK) return status;
+            if (status != XR_XIR_OK) return status;
         }
     }
     if (!nominal) { *remaining = budget; return XR_XIR_OK; }
@@ -166,7 +154,7 @@ static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_conte
     for (uint32_t i = 0; i < count; ++i) nodes[i].offsets = (uint32_t *) layouts[i].field_offsets;
     XrXirStatus status = XR_XIR_OK;
     for (uint32_t i = 0; i < count && status == XR_XIR_OK; ++i) {
-        if (types->nodes[i].kind != XR_XIR_TYPE_NOMINAL && types->nodes[i].kind != XR_XIR_TYPE_NULLABLE) continue;
+        if (!nominal_storage_walked(types->nodes[i].kind)) continue;
         if (!nodes[i].state) status = nominal_storage_walk(types, &budget, nodes, stack, i, NULL);
         if (status == XR_XIR_OK) {
             layouts[i].value = nodes[i].layout;
@@ -184,11 +172,11 @@ static XrXirStatus storage_layouts_into(const XrXirCompileContext *compile_conte
     return status;
 }
 
-static XrXirStatus value_storage_layouts(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count, bool ctfe_arena) {
+XR_FUNC XrXirStatus xir_value_storage_layouts(const XrXirCompileContext *context,
+    const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count) {
     if (!xir_compile_context_valid(context)) return XR_XIR_BAD_STRUCTURE;
     if (count != (types ? types->count : 0) || (!!count != !!layouts)) return XR_XIR_BAD_LAYOUT;
-    if (!count) return storage_layouts_into(context, types, layouts, count, ctfe_arena);
+    if (!count) return storage_layouts_into(context, types, layouts, count);
     uint64_t fields = 0;
     for (uint32_t i = 0; i < count; ++i) {
 
@@ -206,7 +194,7 @@ static XrXirStatus value_storage_layouts(const XrXirCompileContext *context,
             result[i].field_offsets = layouts[i].field_count ? offsets + offset : NULL;
             offset += layouts[i].field_count;
         }
-        status = storage_layouts_into(context, types, result, count, ctfe_arena);
+        status = storage_layouts_into(context, types, result, count);
 
         if (status == XR_XIR_OK) for (uint32_t i = 0; i < count; ++i) {
             uint32_t *destination = (uint32_t *)layouts[i].field_offsets;
@@ -217,16 +205,6 @@ static XrXirStatus value_storage_layouts(const XrXirCompileContext *context,
         }
     }
     xr_compile_resources_free(offsets); xr_compile_resources_free(result); return status;
-}
-
-XR_FUNC XrXirStatus xir_value_storage_layouts(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count) {
-    return value_storage_layouts(context, types, layouts, count, false);
-}
-
-XR_FUNC XrXirStatus xir_ctfe_value_storage_layouts(const XrXirCompileContext *context,
-    const XrXirTypes *types, XrXirStorageLayout *layouts, uint32_t count) {
-    return value_storage_layouts(context, types, layouts, count, true);
 }
 
 XrXirStatus xr_xir_compile_storage_layouts(const XrXirCompileContext *context,

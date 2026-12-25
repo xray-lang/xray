@@ -1,0 +1,114 @@
+// An array of a fixed length is kept by every field, a nullable value, a
+// closure and a message, and an element of one can be changed wherever the
+// field that keeps it can be.
+struct Inner { cells: [i64; 2] }
+struct Outer { inner: Inner }
+enum Shape { Pair { cells: [i64; 2] }, Empty }
+
+class Grid {
+    cells: [i64; 3]
+    outer: Outer
+    init() {
+        this.cells = [1, 2, 3]
+        this.cells[0] = 5
+        this.cells[1] += 10
+        this.outer = Outer{ inner: Inner{ cells: [0, 0] } }
+    }
+    sum() -> i64 {
+        var total = 0
+        for (i in 0..len(this.cells)) { total += this.cells[i] }
+        return total
+    }
+    put(i: i64, value: i64) { this.cells[i] = value }
+}
+class Tall extends Grid {
+    marks: [u8; 2]
+    init() {
+        super()
+        this.marks = [7, 8]
+        this.cells[2] = 100
+    }
+}
+
+const grid = Grid()
+fn found() -> Grid {
+    print("found")
+    return grid
+}
+fn sum(shape: Shape) -> i64 {
+    return match (shape) { Shape.Pair { cells } => cells[0] + cells[1], Shape.Empty => 0 }
+}
+
+fn objects() {
+    print(grid.cells[0], grid.cells[1], grid.sum())
+    grid.cells[2] = 40
+    grid.put(0, 1)
+    const kept = grid.cells
+    // The object is found once.
+    found().cells[1] += 1
+    print(kept[1], grid.cells[1], grid.sum())
+    grid.cells = [7, 8, 9]
+    print(grid.sum(), kept[2])
+    const tall = Tall()
+    tall.marks[1] = 9
+    print(tall.sum(), tall.marks[0], tall.marks[1])
+}
+fn nested() {
+    var outer = Outer{ inner: Inner{ cells: [1, 2] } }
+    outer.inner.cells[1] = 7
+    print(outer.inner.cells[0], outer.inner.cells[1])
+    grid.outer.inner.cells[0] = 3
+    grid.outer.inner.cells[0] *= 3
+    print(grid.outer.inner.cells[0], grid.outer.inner.cells[1])
+    var rows = [Inner{ cells: [1, 2] }, Inner{ cells: [3, 4] }]
+    rows[1].cells[0] = 30
+    print(rows[0].cells[0], rows[1].cells[0], rows[1].cells[1])
+}
+fn enums() {
+    const shapes = [Shape.Pair { cells: [3, 4] }, Shape.Empty]
+    print(sum(shapes[0]), sum(shapes[1]))
+}
+fn closures() {
+    const read = fn(i: i64) -> i64 { return grid.cells[i] }
+    grid.cells[2] = 11
+    print(read(2))
+    const later = [kept([8, 9]), kept([1, 2])]
+    print(later[0](1), later[1](0))
+}
+fn kept(cells: [i64; 2]) -> fn(i64) -> i64 {
+    return fn(i: i64) -> i64 { return cells[i] }
+}
+struct Maybe { cells: [i64; 2]? }
+fn second(cells: [i64; 2]?) -> i64 {
+    if (cells == null) { return -1 }
+    return cells[1]
+}
+fn nullable() {
+    var maybe = Maybe{ cells: [1, 2] }
+    print(second(maybe.cells))
+    maybe.cells = null
+    print(second(maybe.cells))
+    const rows: Array<[i64; 2]?> = [[3, 4], null]
+    print(second(rows[0]), second(rows[1]))
+    const pair: ([i64; 2]?, i64) = ([5, 6], 7)
+    const (cells, n) = pair
+    print(second(cells), n)
+    const named: Map<string, [i64; 2]?> = {"a": [8, 9], "b": null}
+    for (key, value in named) { print(key, second(value)) }
+}
+fn tasks() {
+    const (tx, rx) = Channel<[i64; 2]?>(2)
+    const sender = go fn(first: [i64; 2]) {
+        _ = tx.send(first)
+        _ = tx.send(null)
+        tx.close()
+    }([10, 20])
+    for (cells in rx) { print(second(cells)) }
+    await sender
+}
+objects()
+nested()
+enums()
+closures()
+nullable()
+tasks()

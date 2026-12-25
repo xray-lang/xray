@@ -1,0 +1,89 @@
+// A union of any members is a row of an Array, a field of a tuple, a value of
+// a Map and the inside of a nullable value, as a struct or an enum is.
+class Named {
+    name: string
+    init(name: string) { this.name = name }
+}
+class Counted {
+    count: i64
+    init(count: i64) { this.count = count }
+}
+struct Point { x: i64 }
+enum Shape { Round { size: f64 }, Empty }
+
+fn text(v: Point | string | i64) -> string {
+    return match (v) {
+        is string => "[${v}]",
+        is Point => "p${v.x}",
+        is i64 => "${v}",
+    }
+}
+fn shape(v: Shape | f64 | Array<i64>) -> string {
+    return match (v) {
+        is f64 => "f${v}",
+        is Array<i64> => "a${len(v)}",
+        is Shape => match (v) { Shape.Round { size } => "r${size}", Shape.Empty => "empty" },
+    }
+}
+fn all(rows: Array<Point | string | i64>) -> string {
+    var line = ""
+    for (row in rows) { line += text(row) }
+    return line
+}
+
+fn arrays() {
+    const rows: Array<Point | string | i64> = [Point{ x: 1 }, "s${2}", 3]
+    var other = copy rows
+    other.push("new")
+    other[0] = 8
+    print(all(rows), all(other), len(rows), len(other))
+    const nested: Array<Array<Point | string | i64>> = [rows, [], other]
+    print(all(nested[0]), all(nested[1]), text(nested[2][3]))
+    const two: Array<i64> = [1, 2]
+    const shapes: Array<Shape | f64 | Array<i64>> = [Shape.Empty, 1.5, two, Shape.Round { size: 0.5 }]
+    for (each in shapes) { print(shape(each)) }
+    const objects: Array<Named | Counted> = [Named("n"), Counted(4)]
+    for (each in objects) { print(match (each) { is Named => each.name, is Counted => "${each.count}" }) }
+}
+fn tuples() {
+    const pair: (Point | string | i64, Array<Point | string | i64>) = ("t${1}", [5])
+    const (first, rest) = pair
+    print(text(first), all(rest))
+    var rows: Array<(i64, Point | string | i64)> = []
+    for (i in 0..3) {
+        if (i == 0) { rows.push((i, Point{ x: 9 })) } else if (i == 1) { rows.push((i, "one${i}")) } else { rows.push((i, -7)) }
+    }
+    for (row in rows) {
+        const (i, value) = row
+        print(i, text(value))
+    }
+}
+fn maps() {
+    var held: Map<string, Point | string | i64> = {"a": Point{ x: 5 }, "b": "z${1}"}
+    held["c"] = 12
+    held["a"] = "again"
+    for (key, value in held) { print(key, text(value)) }
+    const found = held.get("b")
+    print(found == null, held.get("none") == null)
+    if (found != null) { print(text(found)) }
+    print(held.delete("b"), len(held))
+}
+fn nullable(v: (Point | string | i64)?) -> string {
+    if (v == null) { return "null" }
+    return text(v)
+}
+fn made(n: i64) -> (Point | string | i64)? {
+    if (n == 0) { return null }
+    const value: Point | string | i64 = n == 1 ? "made${n}" : "more${n}"
+    return value
+}
+fn maybe() {
+    print(nullable(null), nullable(made(0)), nullable(made(1)), nullable(made(2)))
+    const kept = made(3)
+    const later = fn() -> string { return nullable(kept) }
+    print(later())
+}
+arrays()
+tuples()
+maps()
+maybe()

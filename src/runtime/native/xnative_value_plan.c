@@ -208,7 +208,7 @@ static bool plan_storage(const XrtValuePlanSpec *spec) {
 static bool scalar_optional(const XrtValuePlan *plan) {
     if (plan->view.kind != XRT_VALUE_NULLABLE) return false;
     plan = nullable_leaf(plan);
-    return xrt_value_kind_is_scalar(plan->view.kind);
+    return xrt_value_kind_is_scalar(plan->view.kind) || plan->view.kind == XRT_VALUE_FIXED_INT;
 }
 
 /* An enum or an optional enum. Its active arm says what it owns. */
@@ -411,11 +411,8 @@ static bool class_payload_valid(const XrtValuePlanSpec *spec) {
         return storage && !spec->class_parent && !spec->element->view.field_count;
     }
     const XrtValuePlanSpec *payload = &spec->element->view;
-    for (size_t i = 0; i < payload->field_count; ++i) {
-        const XrtValueSlotSpec *field = &payload->fields[i];
-        if (field->type->view.kind == XRT_VALUE_FIXED_INT || xrt_value_kind_is_task_array(field->type->view.kind))
-            return false;
-    }
+    for (size_t i = 0; i < payload->field_count; ++i)
+        if (xrt_value_kind_is_task_array(payload->fields[i].type->view.kind)) return false;
     if (!spec->class_parent) return true;
     const XrtValuePlanSpec *parent = &spec->class_parent->view;
     if (parent->kind != XRT_VALUE_CLASS || parent->class_storage || parent->element == spec->element) return false;

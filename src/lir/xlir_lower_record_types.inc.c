@@ -64,11 +64,9 @@ static bool lower_inline_row(Lower *c, XrXirType element) {
     XrXirTaskResultType outcome = {0};
     if (element == XR_XIR_JSON_VALUE || xr_xir_task_result_type_info(types, element, &outcome)) return true;
     const XrXirTypeNode *row = xr_xir_type_node(types, element);
-    if (row && row->kind == XR_XIR_TYPE_DATA_UNION && row->parameter_count == 2 &&
-        xr_xir_data_union_contains(types, element, XR_XIR_STRING) &&
-        xr_xir_data_union_contains(types, element, XR_XIR_I64)) return true;
     XrXirTypeDescription description = {0};
     return row && (lower_hash_type(c, element) || row->kind == XR_XIR_TYPE_TUPLE || row->kind == XR_XIR_TYPE_FIXED_ARRAY ||
+        row->kind == XR_XIR_TYPE_DATA_UNION ||
         row->kind == XR_XIR_TYPE_CALLABLE || row->kind == XR_XIR_TYPE_NULLABLE ||
         (row->kind == XR_XIR_TYPE_NOMINAL && (xr_xir_type_is_class(types, element) || xr_xir_type_is_enum(types, element) ||
             lower_record_description(c, element, &description))));
@@ -129,13 +127,6 @@ static bool lower_record_member(Lower *c, const XrXirTypeDescription *descriptio
         return lower_unsupported(c, "record field has no resolved Checked description");
     return true;
 }
-/* A union has the layout of an enum. A field keeps one of errors, whose
- * members are enums themselves, and not yet one of other values. */
-static bool lower_enum_member(const Lower *c, XrLirType physical, XrXirType type) {
-    return !xr_lir_enum_field(c->module, physical) || xr_lir_error_union(c->module, physical) ||
-        xr_xir_type_is_enum(c->source->types, type) ||
-        xr_xir_type_is_enum(c->source->types, xr_xir_type_node(c->source->types, type)->element);
-}
 static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescription *description,
     bool class_type, XrXirType base) {
     uint32_t count = description->field_count;
@@ -151,8 +142,7 @@ static bool lower_record_finish(Lower *c, XrXirType type, const XrXirTypeDescrip
         XrLirType field = good ? lower_type(c, member.type) : XR_LIR_TYPE_INVALID;
         XrLirType element = good && field == XR_LIR_ARRAY ? lower_array_element(c, member.type) : XR_LIR_TYPE_INVALID;
         fields[n] = (XrLirRecordField){member.name.bytes, member.name.length, field, member.flags, element};
-        if (good && !(xr_lir_record_field_type(c->module, &fields[n], class_type) &&
-                lower_enum_member(c, field, member.type)))
+        if (good && !xr_lir_record_field_type(c->module, &fields[n], class_type))
             good = lower_unsupported(c, "record field has no canonical physical carrier");
     }
     for (uint32_t a = 0; a < argument_count && good; ++a) {
@@ -192,8 +182,7 @@ static bool lower_tuple_finish(Lower *c, XrXirType type, const XrXirTypeNode *no
         XrXirType field_type = node->parameters[f].type;
         XrLirType field = lower_type(c, field_type);
         XrLirType element = field == XR_LIR_ARRAY ? lower_array_element(c, field_type) : XR_LIR_TYPE_INVALID;
-        if (!xr_lir_tuple_field_type(c->module, field, element) ||
-            !(xr_lir_timeout_union(c->module, field, NULL) || lower_enum_member(c, field, field_type))) {
+        if (!xr_lir_member_type(c->module, field, element)) {
             xr_free(fields);
             return lower_unsupported(c, "Tuple field has no canonical inline value carrier");
         }
@@ -236,7 +225,7 @@ static bool lower_hash_finish(Lower *c, XrXirType type, const XrXirTypeNode *nod
     if (!map) return lower_build(c, xr_lir_set_type(c->module, key, output));
     const XrLirType value = lower_type(c, content);
     const XrLirType element = value == XR_LIR_ARRAY ? lower_array_element(c, content) : XR_LIR_TYPE_INVALID;
-    if (!xr_lir_tuple_field_type(c->module, value, element)) return lower_unsupported(c, "Map value type");
+    if (!xr_lir_member_type(c->module, value, element)) return lower_unsupported(c, "Map value type");
     c->arrays |= value == XR_LIR_ARRAY;
     return lower_build(c, xr_lir_map_type(c->module, key, value, element, output));
 }
@@ -362,7 +351,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 xr_xir_type_kind_is_channel_endpoint(child->kind) || lower_hash_type(c, dependency)) {
                 if (depth == capacity) { good = lower_unsupported(c, "cyclic canonical record dependency"); break; }
                 frames[depth++] = (LowerRecordFrame){dependency, 0};
-            } else if (child->kind == XR_XIR_TYPE_FIXED_ARRAY)
+            } else if (child->kind == XR_XIR_TYPE_FIXED_ARRAY || child->kind == XR_XIR_TYPE_DATA_UNION)
                 good = lower_receive_type(c, dependency);
             continue;
         }
@@ -379,10 +368,7 @@ static bool lower_receive_record_shapes(Lower *c, XrXirType type) {
                 if (!good) break;
                 c->arrays = true;
             }
-            /* A previously received class union shares an erased member carrier.
-             * That carrier does not describe all present Optional payloads. */
-            XrLirType element = xr_xir_data_union_all_classes(c->source->types, node->element) ?
-                XR_LIR_TYPE_INVALID : node->element == XR_XIR_ERROR ? XR_LIR_ERASED_ERROR :
+            XrLirType element = node->element == XR_XIR_ERROR ? XR_LIR_ERASED_ERROR :
                 lower_type(c, node->element);
             XrLirType array_element = element == XR_LIR_ARRAY ? lower_array_element(c, node->element) : XR_LIR_TYPE_INVALID;
             XrLirType *output = &c->constructed_types[(uint32_t)frame->type - XR_XIR_CONSTRUCTED_TYPE_BASE];

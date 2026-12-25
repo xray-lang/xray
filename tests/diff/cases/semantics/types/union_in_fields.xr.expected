@@ -1,0 +1,20 @@
+a 8 [one1]
+p3
+5 1
+true
+leaf x1
+leaf number
+many 2 true
+empty
+none true
+a 1
+b [two2]
+c p3
+a [again1]
+a [again1]
+b [two2]
+c p3
+text last1
+number
+#7
+t! [sent1]

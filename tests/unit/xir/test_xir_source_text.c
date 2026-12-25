@@ -724,18 +724,19 @@ static void array_capacity_context_facts(const XrXirSourceResult *result,const c
     CHECK(calls==2 && receivers==1 && operations==2);
 }
 static void fixed_field_receivers(const XrXirSourceRequest *request) {
-    /* A ref struct receiver has a writable place. Neither a read receiver nor
-     * an incomplete constructor may acquire one by grouping the field. */
+    /* A ref struct receiver has a writable place, and so has a field that the
+     * constructor has given a value. A read receiver may not acquire one by
+     * grouping the field. */
     static const char *const cases[]={
         "struct Row { items:[u8;2]\nref edit(){((this.items))[0]=7} }\n",
-        "struct Row { items:[u8;2]\nedit(){((this.items))[0]=7} }\n",
-        "struct Row { items:[u8;2]\ninit(){this.items=[1,2];(this.items)[0]=7} }\n"
+        "struct Row { items:[u8;2]\ninit(){this.items=[1,2];(this.items)[0]=7} }\n",
+        "struct Row { items:[u8;2]\nedit(){((this.items))[0]=7} }\n"
     };
     for (size_t i=0;i<sizeof(cases)/sizeof(*cases);++i) {
         XrXirSourceResult result={0};
         CHECK(text_check(request,"root.xr",cases[i],strlen(cases[i]),text_limits(),&result)==
-            (i==0 ? XR_XIR_OK : XR_XIR_BAD_TYPE));
-        if (!i) CHECK(result.checked && result.snapshot);
+            (i<2 ? XR_XIR_OK : XR_XIR_BAD_TYPE));
+        if (i<2) CHECK(result.checked && result.snapshot);
         else CHECK(!result.checked && !result.snapshot);
         xr_xir_compile_source_result_free(&result);text_physical_zero();
     }
