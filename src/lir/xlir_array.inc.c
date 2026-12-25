@@ -53,8 +53,7 @@ XR_FUNC bool xr_lir_inline_array_push_element(const XrLirModule *m, XrLirType el
 }
 XR_FUNC bool xr_lir_inline_array_row_set(const XrLirModule *m, XrLirType element) {
     return xr_lir_inline_array_row_append(m, element) && !xr_lir_array_collection_element(m, element) &&
-        !xr_lir_hash_table_type(m, element) &&
-        !xr_lir_recursive_array_sum_type(m, element);
+        !xr_lir_hash_table_type(m, element);
 }
 XR_FUNC bool xr_lir_inline_array_mutation_element(const XrLirModule *m, XrLirType element,
     XrLirArrayOperation operation) {

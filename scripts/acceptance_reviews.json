@@ -546,6 +546,7 @@
   "tests/diff/cases/semantics/ownership/part_edited_in_place.xr": {"input": "732f983f2bb32291bc83f57bed59798f383cf68a470464ccec8117b13cbe80e3"},
   "tests/diff/cases/semantics/ownership/part_lent_to_call.xr": {"input": "7f16de5f1c71eee1d56fcf57f12ee29daf31bea490e6c53c6c9fd6242c356aae"},
   "tests/diff/cases/semantics/ownership/parts_of_every_kind_lent.xr": {"input": "68a6506176406a2b3049a8deab220b66b4752974f5fa2f460b8d8160a231cf9b"},
+  "tests/diff/cases/semantics/ownership/recursive_enum_element_write.xr": {"input": "d021c683fd5a37ca3fd3f66de4397372679b28fc160a7ab5183be87eee75ff11"},
   "tests/diff/cases/semantics/slice/comptime_beside_view_call.xr": {"input": "fb96639907d8680b6cb73940d375c1421fee82e7d2c6e8ea4795db498cd12e76"},
   "tests/diff/cases/semantics/slice/object_passed_on_beside_view.xr": {"input": "090faef46dc39a60f78f767f636a338dbb99b675b48fb3b0b795f7f238a36b32"},
   "tests/diff/cases/semantics/slice/slice_single_source_return.xr": {"input": "3ca0316d93360496004a6e9e5ed95368327c066ffc9aca1dfb4624f931f7a634"},

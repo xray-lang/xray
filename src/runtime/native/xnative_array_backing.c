@@ -665,7 +665,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace bind
     XrtValuePlanSpec shape;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
     if (!row || layout->code.context != element || (uintptr_t)row % shape.alignment || shape.json_scalar ||
-        shape.kind == XRT_VALUE_CLASS || array_inline_collection_row(&shape) || xrt_value_plan_is_recursive_array_sum(element))
+        shape.kind == XRT_VALUE_CLASS || array_inline_collection_row(&shape))
         return XRT_MANAGED_ARGUMENT;
     if (shape.kind == XRT_VALUE_SUM && !xrt_value_row_valid(element, row, true)) return XRT_MANAGED_ARGUMENT;
     XRT_PROVEN(xrt_value_row_valid(element, row, true), "an aggregate replacement is a value of the Array's element");
