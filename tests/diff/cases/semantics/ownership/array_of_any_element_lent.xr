@@ -10,12 +10,12 @@ class Node {
 var shared: Array<Pair> = [Pair{name: "s", n: 0}]
 
 fn put<T>(xs: ref Array<T>, v: move T) {
-    xs.push(v)
+    xs.push(copy v)
     xs[0] = v
 }
-fn count<T>(xs: ref Array<T>, v: T) -> i64 {
-    put(ref xs, v)
-    put(ref xs, v)
+fn count<T>(xs: ref Array<T>, v: move T) -> i64 {
+    put(ref xs, copy v)
+    put(ref xs, move v)
     return len(xs)
 }
 fn swap<T>(xs: ref Array<T>, ys: ref Array<T>) {
@@ -29,13 +29,13 @@ fn clear<T>(xs: ref Array<T>) -> Array<T> {
     return held
 }
 fn risky<T>(xs: ref Array<T>, v: move T, stop: bool) throws(Bad) -> i64 {
-    xs.push(v)
+    xs.push(copy v)
     if (stop) { throw Bad.No }
     xs[0] = v
     return len(xs)
 }
 fn slow<T>(xs: ref Array<T>, v: move T) -> i64 {
-    xs.push(v)
+    xs.push(copy v)
     time.sleep(1)
     xs[0] = v
     return len(xs)
@@ -46,15 +46,15 @@ fn slowPairs(xs: ref Array<Pair>, n: i64) -> i64 {
     xs[0] = Pair{name: "q${n}", n: n}
     return len(xs)
 }
-fn attempt<T>(start: Array<T>, v: T) -> Array<T> {
+fn attempt<T>(start: Array<T>, v: move T) -> Array<T> {
     var xs = copy start
-    try { risky(ref xs, v, true) } catch (e) { print("kept", len(xs), len(start)) }
-    try { print(risky(ref xs, v, false)) } catch (e) { print("never") }
+    try { risky(ref xs, copy v, true) } catch (e) { print("kept", len(xs), len(start)) }
+    try { print(risky(ref xs, move v, false)) } catch (e) { print("never") }
     return xs
 }
-fn wait<T>(start: Array<T>, v: T) -> Array<T> {
+fn wait<T>(start: Array<T>, v: move T) -> Array<T> {
     var xs = copy start
-    print(slow(ref xs, v), len(xs), len(start))
+    print(slow(ref xs, move v), len(xs), len(start))
     return xs
 }
 fn pairs() {

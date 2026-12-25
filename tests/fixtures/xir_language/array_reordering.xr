@@ -4,9 +4,9 @@ enum Choice { Empty, Text { text: string } }
 class RefItem { value: i64 = 0 }
 class Buffer { items: Array<i64> = [] }
 fn change_read_handle(buffer: Buffer) { buffer.items.unshift(8); buffer.items.reverse() }
-fn reorder<T>(items: Array<T>, head: T) -> Array<T> {
+fn reorder<T>(items: Array<T>, head: move T) -> Array<T> {
     var copy = copy items
-    copy.unshift(head)
+    copy.unshift(move head)
     return copy.reverse()
 }
 fn main() {
@@ -56,14 +56,14 @@ fn main() {
     print(wide.reverse()[2])
     var nested = [[1, 2], [3]]
     const nested_old = nested
-    nested.unshift(nested[0])
+    nested.unshift(copy nested[0])
     const nested_result = nested.reverse()
     nested[0][0] = 99
     print(nested_result[0][0])
     print(nested_old[0][0])
     var entries = [Entry{text: "left", values: [4]}, Entry{text: "right", values: [6]}]
     const entries_old = entries
-    entries.unshift(entries[0])
+    entries.unshift(copy entries[0])
     const entries_result = entries.reverse()
     entries[0].text = "changed"
     entries[0].values[0] = 99

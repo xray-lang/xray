@@ -120,7 +120,7 @@ fn test_rapid_alloc_collect() {
         }
         // Keep last batch alive
         if (cycle >= 15) {
-            survivors.push(batch)
+            survivors.push(move batch)
         }
     }
 

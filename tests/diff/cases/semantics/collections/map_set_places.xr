@@ -71,7 +71,7 @@ fn elements() {
     all[0].delete(1)
     print(all, before)
     var sets = [Set(['x'])]
-    sets.push(sets[0])
+    sets.push(copy sets[0])
     sets[0].add('y')
     print(sets)
     var pair = ({"k": [1]}, Set([2]))

@@ -6,14 +6,14 @@ fn squares(xs: Array<i64>) -> Array<i64> {
     return xs.reduce((acc, x) => {
         acc.push(x * x)
         return copy acc
-    }, none)
+    }, move none)
 }
 fn kept(xs: Array<i64>) -> i64 {
     const seed: Array<i64> = [7]
     const out = xs.reduce(fn(acc, x) {
         acc.push(x)
         return copy acc
-    }, seed)
+    }, copy seed)
     return len(seed) * 100 + len(out)
 }
 fn early(xs: Array<i64>) -> string {
@@ -27,7 +27,7 @@ fn rows(xs: Array<i64>) -> string {
     const out = xs.reduce(fn(acc: move Array<string>, x: i64) -> Array<string> {
         acc.push("r" + x.toString())
         return acc
-    }, none)
+    }, move none)
     return out.join(",")
 }
 fn byName(xs: Array<string>) -> i64 {
@@ -35,7 +35,7 @@ fn byName(xs: Array<string>) -> i64 {
     const out = xs.reduce(fn(acc: move Map<string, i64>, x: string) -> Map<string, i64> {
         acc[x] = len(x)
         return acc
-    }, none)
+    }, move none)
     return len(out)
 }
 const xs = [1, 2, 3]

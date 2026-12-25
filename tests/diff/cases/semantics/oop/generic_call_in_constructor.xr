@@ -113,7 +113,7 @@ class Tried {
 // The constructor of a generic class, and a constructor that builds one.
 class Box<T> {
     value: T
-    init(value: T) { this.value = same<T>(value) }
+    init(value: move T) { this.value = same<T>(move value) }
 }
 
 class Holder {

@@ -1891,7 +1891,7 @@ Ordinary closures capture outer `var` bindings through shared cells; `const` and
 
 #### 2.14.5 Consumption and unadmitted surfaces
 
-A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. In the default mode, a copyable argument may retain a logical copy for later caller use; explicit `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
+A consuming parameter or value-type receiver transfers ownership and final destruction responsibility for copyable types, including Array, as well as noncopyable resources. Class methods do not declare receiver modes. The declaration determines ownership acquisition, independently of the concrete ABI. A container that exists already is handed to a consuming parameter with `move` or `copy` (§5.2.4), while a copyable value without one is passed as it is and stays usable; `move x` guarantees transfer without copying and invalidates the source binding until reinitialization. Consuming it again in a loop without reinitialization on every relevant path must be rejected. READ and `ref` parameters are borrows and cannot themselves be consumed. A rejected operation must not incorrectly mark a valid source as consumed.
 
 Standalone `move x` accepts only an initialized local variable, local constant or consuming parameter binding of the current function. Fields, indexes, call results, module bindings and READ/ref parameters are not valid sources, and an active borrow prevents transfer. All nontrivial values may be explicitly moved; trivial scalars are also allowed, with an optional no-benefit diagnostic. `copy array` uses prefix-expression syntax, and ordinary Array copying retains a logical copy. The general type-position `const T` form is removed and creates no type identity or conversion. See §17 for current declaration-family qualification: these language rules do not admit unfinished consumption, view or resource entry points.
 
@@ -3549,7 +3549,67 @@ translate(ref point, 1.0, 2.0)
 |--|--|
 | none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container can be saved or returned directly, and one with a container needs `copy` (§2.14.3) |
 | `ref` | Exclusive writable place borrow; mutations write back to the caller, and the call site must write `ref place` |
-| `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A copyable argument may retain a logical copy in the default mode; explicit `move value` guarantees transfer and invalidates the source binding |
+| `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A container that exists already is handed to it with `move` or `copy`, see below |
+
+**Handing a container to a `move` parameter takes a word.** When the argument has a place already (a variable, a parameter, a field, an element, the result of `map.get(key)`, or a conditional expression with one of these in a branch) and the value has an Array / Map / Set / `JSON.Value` in it (decided as in §2.14.3), write one of these:
+
+| Form | Meaning |
+|--|--|
+| `move x` | Gives away a local variable or a `move` parameter of this function; `x` cannot be used again until it is assigned. Write `(move x)!` when `x` may be null |
+| `copy x` | Hands over another value, and `x` stays usable. It also works for fields, elements, module variables and variables of the function around a closure |
+| `exchange(ref x, next)` | Takes the value out of the place and leaves `next` there (§13) |
+
+None of them is `E0397`; when `x` is only borrowed (§2.14.3) it is `E0383`, and `copy` is the way. A literal and the result of a constructor or a call have no place yet and are passed as they are. Functions, methods (including `push`, `set` and the sends of a channel), constructors, interface methods, function values and `go` all follow this rule.
+
+<!-- xr-source:example decl-fn-hand-over -->
+```xray @error=E0397
+fn total(rows: move Array<i64>) -> i64 {
+    var sum = 0
+    for (row in rows) { sum += row }
+    return sum
+}
+
+fn main() {
+    const rows = [1, 2]
+    print(total(rows))          // error: write move rows or copy rows
+    print(rows)
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-fn-hand-over-words -->
+```xray @run
+class Batch {
+    rows: Array<string> = []
+}
+
+fn send(rows: move Array<string>) -> i64 {
+    rows.push("end")
+    return len(rows)
+}
+
+fn main() {
+    const rows = ["a"]
+    print(send(copy rows), rows)                // rows stays usable
+    print(send(move rows))                      // rows is given away, not copied
+
+    const batch = Batch()
+    batch.rows.push("b")
+    print(send(exchange(ref batch.rows, [])))   // takes the field's value and leaves an empty array
+    print(len(batch.rows), send(["c"]))         // a literal is passed as it is
+}
+
+main()
+```
+```output
+2 ["a"]
+2
+2
+0 2
+```
+<!-- /xr-source -->
 
 A READ Array parameter cannot be indexed for writing, passed as a receiver to `push`, or rebound. `var own = copy xs` gives a copy that can be mutated without changing the original argument. Saving a copyable value does not permit a borrow to escape; views and noncopyable resources cannot thereby become ordinary owned copies. A READ class parameter also cannot be rebound, but may invoke methods that mutate the same object. READ does not mean that the entire reachable graph is immutable.
 
@@ -6057,7 +6117,7 @@ var named = go(name: "worker-1") worker(1, channel)
 ```
 <!-- /xr-source -->
 
-**Pass according to the declaration**: copyable Sendable arguments retain owned logical copies, without an additional copying marker. A noncopyable Sendable resource transfers only to a consuming parameter; optional `move resource` marks that same transfer, not a `go` option. Task results must be copyable and Sendable; resources are not Task results:
+**Pass according to the declaration**: copyable Sendable arguments retain owned logical copies, without an additional copying marker; for a `move` parameter, a container that exists already takes `move` or `copy` as §5.2.4 says. A noncopyable Sendable resource transfers only to a consuming parameter; optional `move resource` marks that same transfer, not a `go` option. Task results must be copyable and Sendable; resources are not Task results:
 
 <!-- xr-source:example coro-move-argument -->
 ```xray @check
@@ -7295,7 +7355,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-A method that puts a value into a container takes it over: `push`, `unshift` and `set`, the key and the value of `Map.set`, `Set.add`, and the three sends of a channel (§10). `xs.push(move row)` hands over the value that `row` has, and `row` cannot be used again until it is assigned (`E0396`). `xs.push(copy row)` stores another value and leaves `row` as it is. A value that was just made, such as a literal or the result of a call, needs no word. A parameter that is only lent to the function and a variable around a closure cannot be handed over (`E0397`); use `copy`.
+A method that puts a value into a container takes it over: `push`, `unshift` and `set`, the key and the value of `Map.set`, `Set.add`, and the three sends of a channel (§10). `xs.push(move row)` hands over the value that `row` has, and `row` cannot be used again until it is assigned (`E0396`). `xs.push(copy row)` stores another value and leaves `row` as it is. A value that was just made, such as a literal or the result of a call, needs no word. A container that exists already without either word is an error; §5.2.4 has the rule.
 
 <!-- xr-source:example array-push-move -->
 ```xray @run
@@ -9384,7 +9444,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0380` | `XR_ERR_ANALYZE_UNKNOWN_FIELD` | reading or setting a field / member the type does not declare |
 | `E0381` | `XR_ERR_ANALYZE_MISSING_FIELD` | aggregate literal omits a required field |
 | `E0382` | `XR_ERR_ANALYZE_BORROW_CONFLICT` | borrow conflict, including owner invalidation, overlapping `ref` paths in one call, a callee reaching a lent module binding and container access through another path during reference iteration, with qualification of path overlap and reference iteration in §17 |
-| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept without `copy` (new name, return, field, container, escaping closure capture, execution boundary) |
+| `E0383` | `XR_ERR_ANALYZE_BORROW_ESCAPE` | a borrow escapes its owner's scope, or a borrowed container is kept or handed over without `copy` (new name, return, field, container, `move` parameter, escaping closure capture, execution boundary) |
 | `E0384` | `XR_ERR_ANALYZE_BORROW_SOURCE` | the borrow source is not a stable, uniquely inferable owner (temporary owner, multi-source return, borrowed from a local) |
 | `E0385` | `XR_ERR_ANALYZE_GENERATOR_SUSPEND` | Legacy analyzer prohibition on generator scheduling; current Checked generators use the independent frame/consumer wait rules of §3.16.2 and actual admission limits of §17.39 |
 | `E0386` | `XR_ERR_ANALYZE_GENERATOR_DEFER` | Legacy analyzer prohibition on generator defer; current Checked generators use the registered-cleanup and close rules of §3.16.3 instead |
@@ -9398,7 +9458,7 @@ The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freesta
 | `E0394` | `XR_ERR_ANALYZE_WEAK_FIELD` | Invalid weak field type or execution domain |
 | `E0395` | `XR_ERR_ANALYZE_DEFER_CONTROL` | a defer body exits its function with `return`, or crosses the cleanup boundary with `break` / `continue` |
 | `E0396` | `XR_ERR_ANALYZE_BINDING_STATE` | Read of a moved or possibly moved binding |
-| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | Move capability or constraint violation |
+| `E0397` | `XR_ERR_ANALYZE_MOVE_CAPABILITY` | Move capability or constraint violation, or a container that exists already handed to a `move` parameter without `move` or `copy` |
 | `E0398` | `XR_ERR_ANALYZE_FUNCTION_ESCAPE` | A non-escaping function parameter or capturing closure crosses its invocation |
 | `E0399` | `XR_ERR_ANALYZE_UNION_TYPE_PARAMETER` | a union member carries a type parameter; use a named enum in generic code (see §2.6) |
 

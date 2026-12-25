@@ -56,7 +56,7 @@ class Stack<T> {
 
     init() { this.items = [] }
 
-    push(item: T) { this.items.push(item) }
+    push(item: move T) { this.items.push(move item) }
 
     pop() -> T? {
         if (len(this.items) == 0) { return null }

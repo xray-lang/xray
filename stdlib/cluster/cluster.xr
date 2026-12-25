@@ -303,7 +303,7 @@ final class _MessageLedger {
         }
         if (at < 0) {
             if (len(this.windows) >= _SEEN_ORIGINS) { this.forgetOldest() }
-            this.windows.push(_OriginWindow(origin))
+            this.windows.push(_OriginWindow(copy origin))
             at = len(this.windows) - 1
         }
         const window = this.windows[at]
@@ -1493,8 +1493,8 @@ fn _enqueuePeerFrame(peerGeneration: i64, wire: Array<u8>) -> i64 {
             outcome = _PEER_QUEUE_FULL
             break
         }
-        peer.outbound.push(owned!)
-        peer.queuedBytes = peer.queuedBytes + len(owned!)
+        peer.outbound.push(move owned)
+        peer.queuedBytes = peer.queuedBytes + len(wire)
         if (peer.queuedBytes >= OUTPUT_QUEUE_HIGH_WATERMARK_BYTES) { peer.full = true }
         _peerTransports[i] = peer
         _peerTransportLock.store(false)
@@ -1559,7 +1559,7 @@ fn _detachPeerTransport(peerGeneration: i64) -> _PeerEndpoint? {
         if (endpoint == null && peer.endpoint.generation == peerGeneration) {
             endpoint = peer.endpoint
         } else {
-            retained.push(peer)
+            retained.push(move peer)
         }
     }
     _peerTransports = retained
@@ -1583,7 +1583,7 @@ fn _detachPeerTransportIfCurrent(runtimeToken: i64, peerGeneration: i64,
                     peer.endpoint.generation == peerGeneration &&
                     peer.lastReceivedAtMs == expectedLastReceivedAtMs
         if (endpoint == null && exact) { endpoint = peer.endpoint }
-        else { retained.push(peer) }
+        else { retained.push(move peer) }
     }
     _peerTransports = retained
     _peerTransportLock.store(false)
@@ -1605,7 +1605,7 @@ fn _stopPeerTransports(runtimeToken: i64) {
         if (peer.endpoint.runtimeToken == runtimeToken) {
             endpoints.push(peer.endpoint)
         } else {
-            retained.push(peer)
+            retained.push(move peer)
         }
     }
     _peerTransports = retained
@@ -1901,7 +1901,7 @@ fn _installPeerTransport(conn: move NetConn, runtimeToken: i64,
                 published = false
             }
         }
-        if (published) { _peerTransports.push(peer) }
+        if (published) { _peerTransports.push(move peer) }
     }
     _peerTransportLock.store(false)
     if (!published) {
@@ -2714,7 +2714,7 @@ fn _activateClusterSource(state: _ClusterSourceState, tls: _ClusterTlsResources?
         net.close(listener)
         return false
     }
-    if (!_installSourceState(state, tls)) {
+    if (!_installSourceState(copy state, tls)) {
         _retireRuntimeGeneration(token)
         net.close(listener)
         return false

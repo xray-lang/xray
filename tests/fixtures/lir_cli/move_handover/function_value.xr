@@ -55,7 +55,7 @@ fn oneBranch(n: i64, give: bool) -> i64 {
 
 fn kept(n: i64) -> i64 {
     const xs = [1, n]
-    const given = apply(total, xs)
+    const given = apply(total, copy xs)
     return given + len(xs)
 }
 

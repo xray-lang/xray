@@ -385,12 +385,12 @@ fn _parseText(src: Array<u8>, p: _CsvParser, options: _CsvParseConfig,
             if (needsHeader) {
                 document.headers = row
                 needsHeader = false
-            } else { document.rows.push(row) }
+            } else { document.rows.push(move row) }
         }
         p.record = p.record + 1
         _crossBreak(src, p)
     }
-    return CsvParseReport(document, p.diagnostics, delimiter, p.linebreak, truncated)
+    return CsvParseReport(document, exchange(ref p.diagnostics, []), delimiter, p.linebreak, truncated)
 }
 
 // ===== Delimiter detection =====
@@ -457,7 +457,7 @@ fn _detectDelimiter(src: Array<u8>, options: _CsvParseConfig, start: i64) -> run
         // A record that the sample cuts off says nothing beside whole ones.
         if (p.pos >= end && end < len(src) && len(records) > 0) { break }
         if (skipped < options.skipRecords) { skipped++ }
-        else { records.push(counts) }
+        else { records.push(move counts) }
     }
 
     var best = options.quoteChar == ',' ? '\t' : ','

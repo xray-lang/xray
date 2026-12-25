@@ -10,6 +10,6 @@ unsafe {
     block.push(0)
 }
 var outputs: Array<Array<u8>> = []
-outputs.push(block)
+outputs.push(copy block)
 patchFirst(ref outputs)
 print(outputs[0][0])

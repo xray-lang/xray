@@ -62,7 +62,7 @@ fn _mappingOf(keys: move Array<string>, values: move Array<YamlValue>) -> YamlVa
         if (emitted.containsKey(key)) { continue }
         emitted.set(key, i)
         distinctKeys.push(key)
-        distinctValues.push(values[latest.get(key)!])
+        distinctValues.push(copy values[latest.get(key)!])
     }
     return YamlValue.Mapping { keys: distinctKeys, values: distinctValues }
 }
@@ -585,7 +585,7 @@ final class YamlParser {
     bind(name: string, value: YamlValue, size: i64, height: i64) {
         if (this.find(name) < 0) { this.anchorCount = this.anchorCount + 1 }
         this.anchorNames.push(name)
-        this.anchorValues.push(value)
+        this.anchorValues.push(copy value)
         this.anchorSizes.push(size)
         this.anchorHeights.push(height)
         this.anchorNext.push(-1)
@@ -1138,7 +1138,7 @@ fn _parseFlow(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlVal
         const isKey = p.isScalar
         const key = p.text
         if (!_atFlowColon(src, p, parent)) {
-            if (!mapping) { values.push(node) }
+            if (!mapping) { values.push(move node) }
             else if (isKey) {
                 keys.push(key)
                 values.push(YamlValue.Null)
@@ -1154,11 +1154,11 @@ fn _parseFlow(src: Array<u8>, p: YamlParser, parent: i64, depth: i64) -> YamlVal
         const value = _parseFlowNode(src, p, parent, depth + 1)
         if (mapping) {
             keys.push(key)
-            values.push(value)
+            values.push(move value)
         } else { values.push(_mappingOf([key], [value])) }
     }
     p.open = outer
-    if (mapping) { return _mappingOf(keys, values) }
+    if (mapping) { return _mappingOf(move keys, move values) }
     return YamlValue.Sequence { items: values }
 }
 
@@ -1297,7 +1297,7 @@ fn _parseBlockMapping(src: Array<u8>, p: YamlParser, column: i64, depth: i64) ->
         }
         if (!_nextEntry(src, p, column)) { break }
     }
-    return _mappingOf(keys, values)
+    return _mappingOf(move keys, move values)
 }
 
 // Where a node stands decides which block collections may start on its line:
@@ -1706,7 +1706,7 @@ export fn parseReport(data: string) -> YamlParseReport {
     const parser = YamlParser()
     const documents = _parseStream(src, parser, true)
     const root = len(documents) > 0 ? documents[0] : YamlValue.Null
-    return YamlParseReport(root, _diagnostics(src, parser.faults), parser.anchorCount)
+    return YamlParseReport(move root, _diagnostics(src, parser.faults), parser.anchorCount)
 }
 
 // Read every document of a stream and raise the first mistake.

@@ -3,7 +3,7 @@ fn wrap(data: Array<i64>, out: ref Array<Array<i64>>) {
 }
 
 fn stash(value: Array<i64>, out: ref Array<Array<i64>>) {
-    out.push(value)
+    out.push(copy value)
 }
 
 var values: Array<i64> = [1, 2, 3]

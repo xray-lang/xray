@@ -59,7 +59,7 @@ fn rendezvous() {
 fn shared() {
     const (tx, rx) = Channel<Array<i64>>(1)
     var items = numbers(5)
-    _ = tx.send(items)
+    _ = tx.send(copy items)
     items[0] = 0
     match (rx.recv()) {
         Recv.Value { value } => print("${value[0]} ${items[0]}"),
@@ -71,10 +71,10 @@ fn shared() {
 fn refused() {
     const (tx, rx) = Channel<Array<i64>>(1)
     const items = numbers(7)
-    print(answer(tx.trySend(items)) == "sent")
-    print(answer(tx.trySend(items)) == "full")
+    print(answer(tx.trySend(copy items)) == "sent")
+    print(answer(tx.trySend(copy items)) == "full")
     rx.close()
-    print(answer(tx.trySend(items)) == "closed")
+    print(answer(tx.trySend(copy items)) == "closed")
     print(total(items))
 }
 
@@ -133,8 +133,8 @@ fn cancelledSend() {
 fn timedSend() {
     const (tx, rx) = Channel<Array<i64>>(1)
     const items = numbers(1)
-    print(answer(tx.sendTimeout(items, 5)) == "sent")
-    print(answer(tx.sendTimeout(items, 5)) == "full")
+    print(answer(tx.sendTimeout(copy items, 5)) == "sent")
+    print(answer(tx.sendTimeout(move items, 5)) == "full")
     match (rx.recvTimeout(5)) {
         Recv.Value { value } => print(total(value)),
         _                    => assert(false),

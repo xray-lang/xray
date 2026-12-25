@@ -80,7 +80,7 @@ fn test_nested_array_push() {
         for (j in 0..10) {
             inner.push(i * 10 + j)
         }
-        outer.push(inner)
+        outer.push(move inner)
     }
     expectEqual(len(outer), 20)
     expectEqual(len(outer[0]), 10)

@@ -75,7 +75,7 @@ export fn genericUse() throws(GenericFault<i64>)->i64 { return genericFail<i64>(
 export fn cellAfterYield() throws(Fault)->i64 { var e = Fault.Bad; Task.yieldNow(); throw e }
 export fn cellAfterOutput() throws(Fault)->i64 { var e = Fault.Bad; print(1); throw e }
 export fn genericCaught()->i64 { try { return genericFail<i64>(7) } catch(e:GenericFault<i64>) { return 37 } }
-fn genericHandled<T>(item:T)->i64 { try { return genericFail<T>(item) } catch(e:GenericFault<T>) { return 41 } }
+fn genericHandled<T>(item:move T)->i64 { try { return genericFail<T>(move item) } catch(e:GenericFault<T>) { return 41 } }
 export fn genericHandledUse()->i64 { return genericHandled<i64>(7) }
 enum MissingFault<T> { Bad { item:T } }
 fn missingFail<T>(item:move T) throws(MissingFault<T>)->i64 { throw MissingFault<T>.Bad { item:item } }

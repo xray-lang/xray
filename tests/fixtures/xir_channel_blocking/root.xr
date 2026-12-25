@@ -98,7 +98,7 @@ export fn main() -> i64 {
     print(unitValue, await unitWrappedSender, counter.load())
     const (arraysTx, arrays) = Channel<Array<i64>>(1)
     var payload = [17, 19]
-    _ = arraysTx.send(payload)
+    _ = arraysTx.send(copy payload)
     payload[0] = 95
     const original = arrays.recvOr([0])
     print(original[0], payload[0])

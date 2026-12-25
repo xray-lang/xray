@@ -65,7 +65,7 @@ fn parseDocument(bytes: Array<u8>, objectRoot: bool) throws(JSON.ParseError) -> 
             } else {
                 node = jsonOfArray(arrayOf(values, mark, held))
             }
-            putValue(ref values, mark, node)
+            putValue(ref values, mark, move node)
             held = mark + 1
             depth--
         } else if (command >= 16) {
@@ -83,7 +83,7 @@ fn parseDocument(bytes: Array<u8>, objectRoot: bool) throws(JSON.ParseError) -> 
                 const value = scalarAt(bytes, start, end)
                 const none: JSON.Value = null
                 if (value == null) { outOfRange = true }
-                putValue(ref values, held, value ?? none)
+                putValue(ref values, held, (move value) ?? move none)
                 held++
             }
         }
@@ -111,16 +111,18 @@ fn putKey(keys: ref Array<string>, index: i64, key: string) {
     else { keys[index] = key }
 }
 
+// The closed entries of the stack belong to the container that takes them, and
+// the next child overwrites them.
 fn arrayOf(values: Array<JSON.Value>, first: i64, end: i64) -> Array<JSON.Value> {
     var result: Array<JSON.Value> = []
-    for (var i = first; i < end; i++) { result.push(values[i]) }
+    for (var i = first; i < end; i++) { result.push(move values[i]) }
     return result
 }
 
 fn objectOf(values: Array<JSON.Value>, first: i64, end: i64, keys: Array<string>,
             firstKey: i64) -> Map<string, JSON.Value> {
     var result = Map<string, JSON.Value>()
-    for (var i = first; i < end; i++) { result.set(keys[firstKey + i - first], values[i]) }
+    for (var i = first; i < end; i++) { result.set(keys[firstKey + i - first], move values[i]) }
     return result
 }
 
@@ -178,7 +180,7 @@ export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) thro
                 const value = scalarAt(bytes, start, index[event + 1])
                 const none: JSON.Value = null
                 if (value == null) { outOfRange = true }
-                putValue(ref values, held, value ?? none)
+                putValue(ref values, held, (move value) ?? move none)
                 held++
             }
             event += 3

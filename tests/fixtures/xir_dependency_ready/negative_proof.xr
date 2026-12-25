@@ -1,2 +1,2 @@
 fn id<T:Sendable>(x:move T)->T{return x}
-fn bad<A>(x:A)->A{return id(x)}
+fn bad<A>(x:move A)->A{return id(move x)}

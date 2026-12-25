@@ -4,8 +4,8 @@ fn constructLocks() {
     const count = Mutex<i64>(41)
     const message = RwLock<string>("ready")
     const values = [1, 2]
-    const pending = Mutex<Array<i64>>(values)
-    const completed = RwLock<Array<i64>>(values)
+    const pending = Mutex<Array<i64>>(copy values)
+    const completed = RwLock<Array<i64>>(move values)
     print(typeName(count))
     print(typeName(message))
     print(typeName(pending))

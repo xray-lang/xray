@@ -3,5 +3,5 @@ fn box<T>(x: move T) -> T {
     const b = Box<T>{value: x}
     return b.value
 }
-fn wrap<T>(x: T) -> T { return box<T>(x) }
+fn wrap<T>(x: move T) -> T { return box<T>(move x) }
 print(wrap<bool>(true))
