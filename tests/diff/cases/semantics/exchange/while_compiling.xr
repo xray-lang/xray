@@ -1,0 +1,17 @@
+// `exchange` gives the same result when `comptime` runs the function.
+struct Slot {
+    items: Array<i64>
+    left: Array<i64>?
+}
+fn work() -> string {
+    var slot = Slot{items: [1, 2], left: [3]}
+    const old = exchange(ref slot.items, [7])
+    const taken = exchange(ref slot.left, null)
+    var xs = [[1], [2, 2]]
+    const first = exchange(ref xs[0], [])
+    var n = 4
+    const m = exchange(ref n, 5)
+    var size = 0; if (taken != null) { size = len(taken) }
+    return "${len(old)} ${slot.items[0]} ${size} ${slot.left == null} ${len(first)} ${len(xs[0])} ${m} ${n}"
+}
+print(comptime work(), work())

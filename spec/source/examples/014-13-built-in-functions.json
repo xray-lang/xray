@@ -2,5 +2,10 @@
   "builtin-typeOf-is": {
     "fence": "xray @id=builtin-typeOf-is",
     "code": "var x = 42\nprint(typeOf(x) == Type.i64)    // true\nprint(typeName(x))              // \"i64\"\nprint(x is i64)                 // true\n// typeOf(x) == \"i64\"           // compile error: use Type.i64 or typeName(x)"
+  },
+  "builtin-exchange": {
+    "fence": "xray @id=builtin-exchange @run",
+    "code": "class Log {\n    private lines: Array<string> = []\n    add(line: string) { this.lines.push(line) }\n    take() -> Array<string> { return exchange(ref this.lines, []) }\n}\n\nconst log = Log()\nlog.add(\"start\")\nlog.add(\"stop\")\nprint(log.take(), log.take())\n\nvar name: string? = \"old\"\nprint(exchange(ref name, null), name == null)",
+    "output": "[\"start\", \"stop\"] []\nold true\n"
   }
 }

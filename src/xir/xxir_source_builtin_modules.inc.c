@@ -208,6 +208,8 @@ static bool source_prelude_declares(SourceContext *ctx, const char *name) {
 
 static uint32_t source_language_name(SourceContext *ctx, uint32_t module, const char *name) {
     if (source_prelude_declares(ctx, name)) return source_prelude_use(ctx, module);
+    if (xir_prelude_function(name))
+        return ctx->prelude_functions = source_library_file(ctx, module, xir_prelude_functions_file);
     char logical[64], canonical[160];
     int index = -1;
     if (source_text_same(ctx, NULL, name, "Path")) return source_path_load(ctx, &index) ? (uint32_t)index + 1 : 0;

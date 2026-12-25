@@ -1,0 +1,10 @@
+// The functions of the language that are written in it. Every program can call
+// them without an import.
+
+// Puts `next` in the place and gives back the value that was there. The place
+// has a valid value at every moment, and the old value is the caller's.
+export nosuspend fn exchange<T>(place: ref T, next: move T) -> T {
+    const old = place
+    place = next
+    return old
+}

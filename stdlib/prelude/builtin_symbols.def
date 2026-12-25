@@ -72,6 +72,11 @@
  *       exports are the same class. Outside that graph the name keeps the
  *       declaration-less prelude form.
  *
+ *   XR_BUILTIN_PRELUDE_FUNCTION(name)
+ *       A function that every program can call without an import and that is
+ *       written in the language: an export of stdlib/prelude/functions.xr. A
+ *       declaration of the program with the same name wins.
+ *
  *   XR_BUILTIN_UNDEFINED_HINT(name, hint)
  *       Not a symbol: a name that is *deliberately absent* and that users keep
  *       reaching for. When resolution of this name fails, the resolver reports
@@ -102,6 +107,9 @@
 #endif
 #ifndef XR_BUILTIN_PRELUDE_DECLARATION
 #define XR_BUILTIN_PRELUDE_DECLARATION(name, module)
+#endif
+#ifndef XR_BUILTIN_PRELUDE_FUNCTION
+#define XR_BUILTIN_PRELUDE_FUNCTION(name)
 #endif
 #ifndef XR_BUILTIN_UNDEFINED_HINT
 #define XR_BUILTIN_UNDEFINED_HINT(name, hint)
@@ -148,6 +156,9 @@ XR_BUILTIN_PRELUDE_DECLARATION("OsMutex",   "sys")
 XR_BUILTIN_PRELUDE_DECLARATION("OsOnce",    "sys")
 XR_BUILTIN_PRELUDE_DECLARATION("OsRwLock",  "sys")
 XR_BUILTIN_PRELUDE_DECLARATION("Path",      "path")
+
+/* ========== Functions written in the language ========== */
+XR_BUILTIN_PRELUDE_FUNCTION("exchange")
 
 /* ========== Resolver-known type heads ==========
  * Constructed by the analyzer rather than through the prelude symbol table. */
@@ -272,4 +283,5 @@ XR_BUILTIN_UNDEFINED_HINT("Box",
 #undef XR_BUILTIN_IFACE
 #undef XR_BUILTIN_PREDICATE
 #undef XR_BUILTIN_PRELUDE_DECLARATION
+#undef XR_BUILTIN_PRELUDE_FUNCTION
 #undef XR_BUILTIN_UNDEFINED_HINT

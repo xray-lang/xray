@@ -198,6 +198,7 @@ static void source_comptime_inherit_module_owners(SourceContext *replay, const S
     if (replay->graph == source->graph) replay->early_integers = source->early_integers;
     /* These ordinals refer to the same authenticated module graph. */
     replay->prelude_module = source->prelude_module;
+    replay->prelude_functions = source->prelude_functions;
     replay->core_factory = source->core_factory;
     replay->json_types_module = source->json_types_module;
 }

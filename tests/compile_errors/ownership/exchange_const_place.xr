@@ -1,0 +1,5 @@
+fn work() {
+    const xs = [1]
+    print(exchange(ref xs, [2]))
+}
+work()

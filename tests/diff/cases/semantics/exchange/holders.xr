@@ -1,0 +1,35 @@
+// The place is a borrowed name, a captured variable, a class handle or a part of an object.
+class Node { n: i64 = 1 }
+fn borrowed() {
+    var rows = [[1], [2]]
+    var row = ref rows[1]
+    print(exchange(ref row, [7]), row)
+    print(rows)
+}
+fn captured() {
+    var count = 0
+    const next = fn() -> i64 { return exchange(ref count, count + 1) }
+    print(next(), next(), count)
+    var node = Node()
+    const first = node
+    node.n = 5
+    const old = exchange(ref node, Node())
+    print(old.n, node.n, first.n)
+}
+borrowed()
+captured()
+fn drain<T>(xs: ref Array<T>) -> Array<T> { return exchange(ref xs, []) }
+class Log {
+    private lines: Array<string> = []
+    add(line: string) { this.lines.push(line) }
+    take() -> Array<string> { return exchange(ref this.lines, []) }
+}
+const log = Log()
+for (i in 0..3) {
+    log.add("a${i}")
+    log.add("b${i}")
+    if (i % 2 == 1) { print(log.take()) }
+}
+print(log.take(), log.take())
+var ns = [1, 2]
+print(drain(ref ns), ns)

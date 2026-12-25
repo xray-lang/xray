@@ -7013,6 +7013,36 @@ print(x is i64)                 // true
 
 BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>` / `JSON.parseObject` / `JSON.value` / `JSON.stringify`；DateTime 使用 `datetime` 模块工厂函数。
 
+### 13.7 取出旧值
+
+| 函数 | 签名 | 说明 |
+|---|---|---|
+| `exchange(ref place, next)` | `<T>(place: ref T, next: move T) -> T` | 把 `next` 放进 `place`，返回原来的值 |
+
+`place` 是 `ref` 参数能接受的任何位置（§5.2.4）：`var`、字段、元素或借来的名字。`place` 始终有合法的值，旧值归调用者。`move` 只能取走整个变量（`E0397`），要取走字段或元素里的值用 `exchange`。它不提供线程同步。程序自己声明的 `exchange` 优先。
+
+<!-- xr-source:example builtin-exchange -->
+```xray @run
+class Log {
+    private lines: Array<string> = []
+    add(line: string) { this.lines.push(line) }
+    take() -> Array<string> { return exchange(ref this.lines, []) }
+}
+
+const log = Log()
+log.add("start")
+log.add("stop")
+print(log.take(), log.take())
+
+var name: string? = "old"
+print(exchange(ref name, null), name == null)
+```
+```output
+["start", "stop"] []
+old true
+```
+<!-- /xr-source -->
+
 ---
 
 ## 14. 内置类型方法 (Built-in Type Methods)

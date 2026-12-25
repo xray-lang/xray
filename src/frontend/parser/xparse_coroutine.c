@@ -789,7 +789,7 @@ AstNode *xr_parse_move_expr(Parser *parser) {
     if (expr->type != AST_VARIABLE) {
         do {
             xr_parser_error_coded_note(parser, &moved, XR_ERR_ANALYZE_MOVE_CAPABILITY,
-                "`move` takes a whole variable; use `copy` for a part of a value", NULL);
+                "`move` takes a whole variable; for a part of a value use `copy`, or `exchange` to leave another value there", NULL);
             if (!xr_parser_healthy(parser)) return NULL;
         } while (0);
         return NULL;

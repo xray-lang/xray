@@ -1099,6 +1099,30 @@ def collect_globals(root: Path) -> list[dict[str, Any]]:
         )
     if assertions:
         raise ValueError(f"Missing assertion intrinsics {sorted(assertions)}")
+    return out + prelude_functions(root)
+
+
+def prelude_functions(root: Path) -> list[dict[str, Any]]:
+    """The functions that every program can call and that are written in the language."""
+    path = root / "stdlib" / gen_native_declarations.PRELUDE_FUNCTIONS
+    text = path.read_text(encoding="utf-8")
+    out = []
+    for name in gen_native_declarations.prelude_function_names(root):
+        found = re.search(r"((?:^//[^\n]*\n)+)^export (?:nosuspend )?fn " + name + r"([<(].*) \{$", text, re.M)
+        if not found:
+            raise ValueError(f"{name} needs a comment and a signature on one line in {path.name}")
+        out.append(
+            item(
+                category="global-builtin",
+                namespace="global",
+                name=name,
+                kind="function",
+                signature=found.group(2),
+                summary=" ".join(line.removeprefix("//").strip() for line in found.group(1).splitlines()),
+                source=rel(root, path),
+                line=line_for_offset(text, found.start(2)),
+            )
+        )
     return out
 
 

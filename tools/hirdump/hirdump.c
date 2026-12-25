@@ -120,9 +120,9 @@ static bool dump_modules(DumpProgram *program) {
     return true;
 }
 
-/* The file that declares members of the JSON namespace. */
-static uint32_t dump_json_file(DumpProgram *program, const char *logical) {
-    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, "json", NULL};
+/* A file of a library that a program names without an import. */
+static uint32_t dump_library_file(DumpProgram *program, const char *library, const char *logical) {
+    const XrModuleIdentityAuthority authority = {XR_MODULE_IDENTITY_STDLIB, library, NULL};
     char *canonical = NULL, *error = NULL;
     int index = -1;
     const bool found =
@@ -141,9 +141,11 @@ static uint32_t dump_library(void *owner, uint32_t module, const char *space, co
     const XrHirTreeModule **modules, uint32_t *count) {
     DumpProgram *program = owner;
     const char *library = space ? NULL : xir_prelude_declaration_module(name);
+    const bool function = !space && xir_prelude_function(name);
     (void)module;
-    if (space && strchr(space, '/')) {
-        const uint32_t found = strncmp(space, "json/", 5) ? 0 : dump_json_file(program, space);
+    if (function || (space && strchr(space, '/'))) {
+        const uint32_t found = function ? dump_library_file(program, "prelude", xir_prelude_functions_file) :
+            strncmp(space, "json/", 5) ? 0 : dump_library_file(program, "json", space);
         *modules = program->modules;
         *count = program->module_count;
         return found;

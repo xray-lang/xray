@@ -47,7 +47,7 @@ static bool source_move_parameters(SourceContext *ctx,uint32_t index,
 static bool source_move(SourceContext *ctx,SourceNode *node,SourceValue *output) {
     SourceNode *position=source_only(ctx, node);
     if(!position||!source_is_name(position))
-        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: `move` takes a whole variable; use `copy` for a part of a value");
+        return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: `move` takes a whole variable; for a part of a value use `copy`, or `exchange` to leave another value there");
     SourceName *binding=visible_name(ctx,source_variable_form(ctx, position).name);
     if(!source_local_name(binding)||binding->binding_function!=ctx->function)
         return source_fail(ctx,node,XR_XIR_BAD_TYPE,"E0397: only a variable of this function can be moved; this name belongs to the module or to a function around it");

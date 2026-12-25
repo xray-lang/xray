@@ -1394,7 +1394,9 @@ static bool source_dropped(SourceContext *ctx, SourceNode *node, SourceValue *va
 static SourceName *visible_name(SourceContext *ctx, const char *name) {
     SourceName *symbol = find_name(ctx, ctx->locals, name);
     if (!symbol) symbol=find_name(ctx,ctx->names[ctx->module],name);
-    return symbol ? symbol : source_history_name(ctx,name);
+    if (!symbol) symbol=source_history_name(ctx,name);
+    return symbol || !ctx->prelude_functions || !xir_prelude_function(name) ? symbol :
+        find_name(ctx,ctx->names[ctx->prelude_functions-1],name);
 }
 static bool source_exported_const_syntax(SourceContext *ctx,SourceNode *node);
 static bool source_exported_const(SourceContext *ctx,const SourceName *name);

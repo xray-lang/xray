@@ -533,6 +533,20 @@ def prelude_declaration_rows(root):
     return rows
 
 
+PRELUDE_FUNCTIONS = 'prelude/functions.xr'
+
+
+def prelude_function_names(root):
+    """The functions of the prelude that are written in the language."""
+    text = (root / 'stdlib/prelude/builtin_symbols.def').read_text(encoding='utf-8')
+    names = re.findall(r'^XR_BUILTIN_PRELUDE_FUNCTION\("([A-Za-z_][A-Za-z_0-9]*)"\)$', text, re.M)
+    source = (root / 'stdlib' / PRELUDE_FUNCTIONS).read_text(encoding='utf-8')
+    exported = re.findall(r'^export (?:nosuspend )?fn ([A-Za-z_][A-Za-z_0-9]*)', source, re.M)
+    if not names or names != exported:
+        raise ValueError(f'builtin_symbols.def must name the exports of {PRELUDE_FUNCTIONS} in their order')
+    return names
+
+
 TEST_FAILURE_SOURCE = 'stdlib/prelude/test_failure.xr'
 
 
@@ -645,6 +659,10 @@ def render_prelude_source(root):
     for name, module in prelude_declaration_rows(root):
         lines.append('    if (!strcmp(name,'+c_string(name)+')) return '+c_string(module)+';')
     lines += ['    return NULL;', '}']
+    lines += [f'static const char xir_prelude_functions_file[] = {c_string(PRELUDE_FUNCTIONS)};',
+              'static inline bool xir_prelude_function(const char *name) {',
+              '    return name && (' + ' || '.join(f'!strcmp(name, {c_string(name)})' for name in prelude_function_names(root)) + ');',
+              '}']
     return '\n'.join(lines)+'\n'
 
 

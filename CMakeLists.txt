@@ -324,6 +324,7 @@ add_custom_command(
             ${CMAKE_SOURCE_DIR}/src/xir/xcore_declarations.xr
             ${CMAKE_SOURCE_DIR}/stdlib/json/types.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/context_key.xr
+            ${CMAKE_SOURCE_DIR}/stdlib/prelude/functions.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/range.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/stringable.xr
             ${CMAKE_SOURCE_DIR}/stdlib/prelude/task_failures.xr
@@ -917,6 +918,7 @@ list(APPEND XRAY_STDLIB_EMBEDDED_DEPENDENCIES
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/array_text.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/bool.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/f64.xr"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/functions.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/i64.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/map.xr"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/prelude/set.xr"

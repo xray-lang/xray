@@ -1,0 +1,5 @@
+fn work() {
+    var xs = [1]
+    print(exchange(ref xs, move xs))
+}
+work()

@@ -97,6 +97,36 @@ print(x is i64)                 // true
 | `Set.range(start, end)` | 创建闭区间整数 Set |
 
 BigInt 使用 `123n` 字面量或 `i64.toBigInt()`；JSON 使用 `JSON.parse<T>` / `JSON.parseObject` / `JSON.value` / `JSON.stringify`；DateTime 使用 `datetime` 模块工厂函数。
+
+### 13.7 取出旧值
+
+| 函数 | 签名 | 说明 |
+|---|---|---|
+| `exchange(ref place, next)` | `<T>(place: ref T, next: move T) -> T` | 把 `next` 放进 `place`，返回原来的值 |
+
+`place` 是 `ref` 参数能接受的任何位置（§5.2.4）：`var`、字段、元素或借来的名字。`place` 始终有合法的值，旧值归调用者。`move` 只能取走整个变量（`E0397`），要取走字段或元素里的值用 `exchange`。它不提供线程同步。程序自己声明的 `exchange` 优先。
+
+<!-- xr-source:example builtin-exchange -->
+```xray @id=builtin-exchange @run
+class Log {
+    private lines: Array<string> = []
+    add(line: string) { this.lines.push(line) }
+    take() -> Array<string> { return exchange(ref this.lines, []) }
+}
+
+const log = Log()
+log.add("start")
+log.add("stop")
+print(log.take(), log.take())
+
+var name: string? = "old"
+print(exchange(ref name, null), name == null)
+```
+```output
+["start", "stop"] []
+old true
+```
+<!-- /xr-source -->
 <!-- /xr-spec:cn -->
 
 <!-- xr-spec:en -->
@@ -193,4 +223,34 @@ Evaluate the condition and message once in source order, including the message o
 | `Set.range(start, end)` | inclusive integer Set |
 
 BigInt uses the `123n` literal or `i64.toBigInt()`; JSON uses `JSON.parse<T>` / `JSON.parseObject` / `JSON.value` / `JSON.stringify`; DateTime uses factory functions in the `datetime` module.
+
+### 13.7 Taking the old value out
+
+| Function | Signature | Description |
+|---|---|---|
+| `exchange(ref place, next)` | `<T>(place: ref T, next: move T) -> T` | puts `next` in `place` and returns the value that was there |
+
+`place` is anything that a `ref` parameter accepts (§5.2.4): a `var`, a field, an element or a borrowed name. It has a valid value at every moment, and the old value belongs to the caller. `move` takes only a whole variable (`E0397`); use `exchange` for the value of a field or an element. It does not synchronize threads. A declaration of the program with the name `exchange` wins.
+
+<!-- xr-source:example builtin-exchange -->
+```xray @id=builtin-exchange @run
+class Log {
+    private lines: Array<string> = []
+    add(line: string) { this.lines.push(line) }
+    take() -> Array<string> { return exchange(ref this.lines, []) }
+}
+
+const log = Log()
+log.add("start")
+log.add("stop")
+print(log.take(), log.take())
+
+var name: string? = "old"
+print(exchange(ref name, null), name == null)
+```
+```output
+["start", "stop"] []
+old true
+```
+<!-- /xr-source -->
 <!-- /xr-spec:en -->

@@ -1,0 +1,4 @@
+import { put } from "./_exchange_lib"
+var xs = ["a", "b"]
+print(put(ref xs, "z"), xs)
+print(exchange(ref xs[1], "y"), xs)

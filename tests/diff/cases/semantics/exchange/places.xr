@@ -1,0 +1,49 @@
+// `exchange` puts a value in a place and gives back the one that was there.
+class Box {
+    items: Array<i64> = [1]
+    name: string? = null
+    grow() {
+        const old = exchange(ref this.items, [])
+        print(old, this.items)
+    }
+}
+fn work() {
+    var xs = [1, 2]
+    const old = exchange(ref xs, [3])
+    print(old, xs)
+    const box = Box()
+    box.grow()
+    print(exchange(ref box.name, "x"), box.name)
+    var rows = [[1], [2]]
+    var next = [9]
+    print(exchange(ref rows[1], move next), rows)
+    var n = 4
+    print(exchange(ref n, 5), n)
+}
+work()
+struct P {
+    n: i64
+    name: string?
+}
+var total = 3
+var m = Map<string, Array<i64>>()
+m.set("a", [1])
+fn bump() -> i64 { return exchange(ref total, total + 1) }
+print(bump(), total)
+var p = P{n: 1, name: "z"}
+print(exchange(ref p.name, null), p.name == null)
+print(exchange(ref p, P{n: 2, name: null}).n, p.n)
+var t: (i64, string) = (1, "a")
+print(exchange(ref t, (2, "b")), t)
+fn swap() -> i64 {
+    var a = 5
+    const b = exchange(ref a, 6)
+    return a * 10 + b
+}
+const k = comptime swap()
+print(k)
+const task = go fn() -> i64 {
+    var n = 1
+    return exchange(ref n, 2) + n
+}()
+print(await task)

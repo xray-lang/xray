@@ -302,6 +302,12 @@ class TaskReceiverInventoryTest(unittest.TestCase):
         self.assertNotIn("receiver", rows[1])
         self.assertEqual(rows[2]["receiver"], "ref")
 
+    def test_a_function_of_the_language_written_in_it_is_a_global(self) -> None:
+        row, = [entry for entry in inventory.collect_globals(ROOT) if entry["name"] == "exchange"]
+        self.assertEqual((row["signature"], row["source"]),
+                         ("<T>(place: ref T, next: move T) -> T", "stdlib/prelude/functions.xr"))
+        self.assertTrue(row["summary"].startswith("Puts `next` in the place"))
+
     def test_assertion_signatures_exclude_private_call_coordinates(self) -> None:
         rows = {entry["name"]: entry["signature"] for entry in inventory.collect_globals(ROOT)}
         self.assertEqual(rows["assert"], '(cond: bool, msg: string = "")')
