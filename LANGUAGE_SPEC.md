@@ -9172,9 +9172,9 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0328` | `XR_ERR_ANALYZE_UNION_AMBIGUOUS` | a numeric literal fits several union members of its own numeric family; annotate the value with one member type (see §2.6) |
 | `E0329` | `XR_ERR_ANALYZE_UNION_CONVERSION` | implicit conversion between union types, including subset to superset; rebuild it with `match` (see §2.6) |
 
-#### Error-signature diagnostics (registered numbers, implementation pending)
+#### Error-signature diagnostics
 
-These numbers follow the Task329 §2.9 decision. Header definitions and position/code assertions are registered; parser and semantic emitters remain unimplemented and the negative cases do not yet pass. Registration is not evidence that the compiler emits these diagnostics.
+The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freestanding target exists, and the number is reserved for them. It reports all the others.
 
 | Code | C name | Trigger |
 |--|--|--|

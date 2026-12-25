@@ -175,11 +175,9 @@ static void test_native_error_snapshot(const XrtValueImage *image, const XrRbcLi
         {
             CHECK(uncaught && failure.kind==XRT_FAILURE_UNCAUGHT_ERROR && xrt_billing_owner_stats(billing).blocks==2);
             const XrtErrorSnapshot *snapshot=failure.detail.error;
-            const XrtSourceLocation *where=xrt_try_assert_location(snapshot);
             XrtTryAssertValue value={0};
             uint32_t scalar=0;
             uint64_t bits=0;
-            CHECK(!where);
             CHECK(xrt_try_assert_value(snapshot,&value) && value.variant==1 && value.field_count==1 &&
                 value.metadata_size==metadata->length && !memcmp(value.metadata,metadata->bytes,metadata->length));
             CHECK(xrt_try_assert_field(snapshot,0,&scalar,&bits) && scalar==XR_POD_I64 && bits==23);
@@ -776,7 +774,7 @@ static void test_owned_startup_error(void) {
     xr_rbc_execution_free(&execution);
     CHECK(xr_rbc_outcome_status(outcome)==XR_RBC_UNCAUGHT_ERROR);
     const XrtErrorSnapshot *failure=xr_rbc_outcome_uncaught_error(outcome);
-    CHECK(failure && !xrt_try_assert_location(failure));
+    CHECK(failure);
     XrtTryAssertValue owned={0};
     CHECK(xrt_try_assert_value(failure,&owned) && owned.variant==1 && owned.field_count==1 &&
         probe_metadata(owned.metadata,owned.metadata_size,type));

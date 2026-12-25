@@ -1163,6 +1163,14 @@ static bool c_values_instruction(LirC *c, const XrLirInstructionView *v, uint32_
         c_text(c, "    return UINT8_C(1);\n");
         return true;
     }
+    if (v->op == XR_LIR_RETURN_ERROR && c_value_type(c, v->operands[0]) == XR_LIR_ERASED_ERROR) {
+        c_text(c, "    *xrl_error = xrt_managed_home_take(");
+        c_frame_owner(c, c->homes->values[v->operands[0]].first_owner);
+        c_text(c, ");\n");
+        c_values_leave(c, source);
+        c_text(c, "    return UINT8_C(1);\n");
+        return true;
+    }
     if (xr_lir_function_exit(v->op)) c_values_leave(c, source);
     if (v->op == XR_LIR_STRING_I64 || v->op == XR_LIR_STRING_RUNE) {
         c_values_ensure(c, source);

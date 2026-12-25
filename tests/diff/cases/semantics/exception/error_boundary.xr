@@ -1,0 +1,98 @@
+// anchor: error-boundary
+// `throws(Error)` lets every business error out. A clause that names a type
+// takes only errors of that type, and the value it binds keeps its fields.
+enum Broken {
+    Now,
+    Late { after: i64 }
+}
+enum Other {
+    Text { why: string },
+    Plain
+}
+class Trace {
+    name: string
+    init(name: string) { this.name = name }
+    pick(n: i64) throws(Error) -> i64 { return pick(n) + len(this.name) }
+}
+class Checked {
+    value: i64
+    init(n: i64) throws(Error) { this.value = pick(n) }
+}
+
+fn pick(n: i64) throws(Error) -> i64 {
+    if (n == 0) { throw Broken.Now }
+    if (n == 1) { throw Broken.Late { after: 7 } }
+    if (n == 2) { throw Other.Text { why: "no ${n}" } }
+    if (n == 3) { throw Other.Plain }
+    return n * 10
+}
+fn exact(n: i64) throws(Broken) -> i64 {
+    if (n == 0) { throw Broken.Late { after: 1 } }
+    return n
+}
+fn either(n: i64) throws(Broken | Other) -> string {
+    if (n == 0) { throw Broken.Now }
+    if (n == 1) { throw Other.Text { why: "either" } }
+    return "either ${n}"
+}
+fn late(e: Broken) -> string {
+    return match (e) { Broken.Now => "now", Broken.Late { after } => "late ${after}" }
+}
+fn say(e: Other) -> string {
+    return match (e) { Other.Text { why } => why, Other.Plain => "plain" }
+}
+
+// A caller passes on errors it does not name: the same `Error`, one enum type
+// or several.
+fn through(n: i64) throws(Error) -> i64 {
+    const t = Trace("trace ${n}")
+    defer { print("leave ${t.name}") }
+    const made = pick(n)
+    return made + len(t.name)
+}
+fn widen(n: i64) throws(Error) -> string {
+    if (n > 1) { return "exact ${exact(n - 2)}" }
+    return either(n)
+}
+fn check(n: i64) throws(Error) { _ = pick(n) }
+// A handler may take one type, look at the rest and let them go on.
+fn again(n: i64) throws(Error) -> i64 {
+    try { return pick(n) } catch (e: Broken) { return -1 } catch (e) {
+        print("again")
+        throw e
+    }
+}
+fn some(n: i64) throws(Error) -> i64 {
+    try { return pick(n) } catch (e: Broken) { return -2 }
+}
+
+for (i in 0..5) {
+    try { print(pick(i)) }
+    catch (e: Broken) { print(late(e)) }
+    catch (e: Other) { print(say(e)) }
+    catch (e) { print("other") }
+}
+for (i in 0..5) {
+    try { print(through(i)) } catch (e: Broken) { print(late(e)) } catch (e) { print("rest ${i}") }
+}
+for (i in 0..4) {
+    try { print(widen(i)) } catch (e: Broken) { print(late(e)) } catch (e: Other) { print(say(e)) } catch (e) { print("other") }
+}
+for (i in 0..5) {
+    try {
+        check(i)
+        print("checked ${i}")
+    } catch (e) { print("refused ${i}") }
+}
+for (i in 1..5) {
+    try { print(again(i)) } catch (e: Other) { print(say(e)) } catch (e) { print("other") }
+}
+for (i in 1..5) {
+    try { print(some(i)) } catch (e) { print("not broken ${i}") }
+}
+for (i in 1..5) {
+    try { print(Trace("abc").pick(i)) } catch (e: Broken) { print(late(e)) } catch (e) { print("rest ${i}") }
+    try { print(Checked(i).value) } catch (e: Other) { print(say(e)) } catch (e) { print("rest ${i}") }
+}
+for (i in 3..5) { print(try? pick(i)) }
+print(try! pick(5))

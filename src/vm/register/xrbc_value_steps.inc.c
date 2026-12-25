@@ -412,6 +412,13 @@ RBC_VALUE_STEP(call_native) {
 
 /* Errors. */
 RBC_VALUE_STEP(replaced_error) {
+    if (!access->other) {
+        const XrtManagedHeader *error = NULL;
+        XrtManagedStatus read = rbc_value_header(activation, access->source, &error);
+        if (read != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), read, source);
+        xrt_native_erased_replaced_enter(error);
+        return rbc_value_step_checked(stack, XRT_MANAGED_OK, pc, source);
+    }
     RbcValuePayload value = {0};
     XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, access->source), &value);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);
@@ -425,6 +432,14 @@ RBC_VALUE_STEP(replaced_error) {
 RBC_VALUE_STEP(raise_error) {
     bool panic = access->operation == XR_RBC_VALUE_PANIC_ERROR;
     if ((panic && !source) || (!panic && stack->depth != 1)) return XR_RBC_INVALID;
+    if (!access->other) {
+        const XrtManagedHeader *error = NULL;
+        XrtManagedStatus read = rbc_value_header(activation, access->source, &error);
+        if (read != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), read, source);
+        if (panic) xrt_native_erased_try_assert(xrt_exec_current(), error, source);
+        (void)xrt_native_erased_uncaught(xrt_exec_current(), error);
+        return rbc_failure_pending;
+    }
     RbcValuePayload value = {0};
     XrtManagedStatus status = rbc_value_payload(module, stack, rbc_value_origin(activation, access->source), &value);
     if (status != XRT_MANAGED_OK) xrt_fatal_managed(xrt_exec_current(), status, source);

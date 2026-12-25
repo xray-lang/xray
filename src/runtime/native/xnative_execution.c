@@ -518,7 +518,6 @@ struct XrtErrorSnapshot {
     atomic_size_t references;
     XrtBillingOwner *billing;
     size_t allocation;
-    XrtSourceLocation location;
     const char *name, *variant;
     uint32_t name_size, variant_size, selected, fields;
     const uint8_t *metadata;
@@ -957,8 +956,7 @@ static bool error_receive(const XrtValueImage *image,const uint8_t *metadata,siz
     return false;
 }
 
-static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSourceLocation *location,
-    const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,
+static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtValueImage *image,const uint8_t *metadata,size_t metadata_size,const uint8_t *value,size_t value_size,
     const XrtErrorClassPlans *plans, bool preserve, size_t *selected_offset, XrtErrorSnapshot **output) {
     XrtErrorCursor cursor={metadata,metadata_size};
     XrtErrorEnum chosen={0};
@@ -1004,11 +1002,9 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
         if (value_size > SIZE_MAX - allocation) return XRT_MANAGED_OVERFLOW;
         allocation += value_size;
     }
-    size_t path_size=location ? location->path_length : 0;
-    if (metadata_size>SIZE_MAX-allocation || path_size>SIZE_MAX-allocation-metadata_size ||
-        text_size>SIZE_MAX-allocation-metadata_size-path_size)
+    if (metadata_size>SIZE_MAX-allocation || text_size>SIZE_MAX-allocation-metadata_size)
         return XRT_MANAGED_OVERFLOW;
-    allocation+=metadata_size+path_size+text_size;
+    allocation+=metadata_size+text_size;
     XrtBillingOwner *billing=NULL;
     XrtManagedStatus status=xrt_native_values_prepare(root,&billing);
     if (status!=XRT_MANAGED_OK) return status;
@@ -1050,13 +1046,7 @@ static XrtManagedStatus error_snapshot_create(XrtValueRoot *root,const XrtSource
             }
         } else memcpy(payload, value, value_size);
     }
-    if (location) {
-        char *path=(char *)(copy+metadata_size);
-        if (path_size) memcpy(path,location->path,path_size);
-        failure->location=*location;
-        failure->location.path=path;
-    }
-    XrtErrorText text={.bytes=(char *)copy+metadata_size+path_size,.capacity=text_size};
+    XrtErrorText text={.bytes=(char *)copy+metadata_size,.capacity=text_size};
     for (uint32_t f=0;f<active_fields;++f) {
         uint32_t id,offset;
         size_t begin=text.count;
@@ -1089,11 +1079,10 @@ static XrtErrorSnapshot *execution_error_snapshot(XrtExec *exec,const XrtValueIm
     XrtExecutionBinding *binding=exec_binding(exec);
     XR_CHECK(binding && source_id<=binding->map.count,
         "A typed failure uses its active execution root and actual source location");
-    const XrtSourceLocation *location=source_id ? &binding->map.locations[source_id-1] : NULL;
     XrtErrorClassPlans native={image,native_error_class_plan,xrt_native_error_sum_plan};
     XrtErrorSnapshot *failure=NULL;
     size_t offset = 0;
-    XrtManagedStatus status=error_snapshot_create(binding->strings,location,image,metadata,metadata_size,
+    XrtManagedStatus status=error_snapshot_create(binding->strings,image,metadata,metadata_size,
         error,error_size,plans ? plans : &native,preserve,&offset,&failure);
     if (status!=XRT_MANAGED_OK) xrt_fatal_managed(exec,status,source_id);
     if (take) {
@@ -1116,7 +1105,8 @@ XR_FUNC XR_NORET void xrt_fatal_typed_try_assert(XrtExec *exec,const XrtValueIma
     size_t metadata_size,const void *error,size_t error_size,uint32_t source_id,const XrtErrorClassPlans *plans) {
     XR_CHECK(source_id,"A try assertion has a source location");
     XrtErrorSnapshot *failure = execution_error_snapshot(exec,image,metadata,metadata_size,error,error_size,source_id,plans,false,NULL);
-    execution_fatal(exec,(XrtExecutionFailure){.kind=XRT_FAILURE_TRY_ASSERT,.detail.assertion=failure});
+    execution_fatal(exec,(XrtExecutionFailure){.kind=XRT_FAILURE_TRY_ASSERT,
+        .detail.assertion={failure,source_id}});
 }
 XRT_API_NORET void xrt_fatal_try_assert(XrtExec *exec,const XrtValueImage *image,const uint8_t *metadata,
     size_t metadata_size,const void *error,size_t error_size,uint32_t source_id) {
@@ -1202,7 +1192,7 @@ XR_FUNC bool xrt_execution_failure_copy(const XrtExecutionFailure *source, XrtEx
         empty->cleanup.temp_source = copied.temp_source;
         return true;
     }
-    XrtErrorSnapshot *error = source->kind == XRT_FAILURE_TRY_ASSERT ? source->detail.assertion :
+    XrtErrorSnapshot *error = source->kind == XRT_FAILURE_TRY_ASSERT ? source->detail.assertion.error :
         source->kind == XRT_FAILURE_UNCAUGHT_ERROR ? source->detail.error : NULL;
     if (!error_snapshot_retain(error)) return false;
     if (source->kind == XRT_FAILURE_MESSAGE_PANIC && !xrt_managed_retain(source->detail.message.message))
@@ -1362,6 +1352,31 @@ XRAY_API const void *xrt_native_error_payload(const XrtManagedHeader *owner, con
     return NULL;
 }
 
+static XrtErrorSnapshot *erased_error_share(const XrtManagedHeader *owner) {
+    XrtErrorSnapshot *saved = (XrtErrorSnapshot *)task_result_error_saved(xrt_task_failure_snapshot_borrow(owner));
+    XRT_PROVEN(saved, "an erased Error holds the error it was made from");
+    if (!error_snapshot_retain(saved)) xrt_fatal_managed(xrt_exec_current(), XRT_MANAGED_REFCOUNT, 0);
+    return saved;
+}
+XRAY_API XrtStatus xrt_native_erased_uncaught(XrtExec *exec, const XrtManagedHeader *error) {
+    return xrt_fail_publish(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_UNCAUGHT_ERROR,
+        .detail.error=erased_error_share(error)});
+}
+XRT_API_NORET void xrt_native_erased_try_assert(XrtExec *exec, const XrtManagedHeader *error, uint32_t source_id) {
+    execution_fatal(exec, (XrtExecutionFailure){.kind=XRT_FAILURE_TRY_ASSERT,
+        .detail.assertion={erased_error_share(error), source_id}});
+}
+
+static void replaced_error_push(XrtExec *exec, XrtReplacedError *entry, XrtErrorSnapshot *owned) {
+    *entry = (XrtReplacedError){.previous=exec->replaced, .error=owned};
+    exec->replaced = entry;
+}
+XRAY_API void xrt_native_erased_replaced_enter(const XrtManagedHeader *error) {
+    XrtExec *exec = xrt_exec_current();
+    XrtReplacedError *entry = xr_malloc(sizeof(*entry));
+    if (!entry) xrt_fatal_managed(exec, XRT_MANAGED_OOM, 0);
+    replaced_error_push(exec, entry, erased_error_share(error));
+}
 XR_FUNC void xrt_execution_replaced_error_enter(const XrtValueImage *image, const uint8_t *metadata,
     size_t metadata_size, const void *error, size_t error_size, const XrtErrorClassPlans *plans) {
     XrtExec *exec = xrt_exec_current();
@@ -1369,15 +1384,14 @@ XR_FUNC void xrt_execution_replaced_error_enter(const XrtValueImage *image, cons
     XrtReplacedError *entry = xr_malloc(sizeof(*entry));
     XrtErrorClassPlans native = {image, native_error_class_plan, xrt_native_error_sum_plan};
     XrtErrorSnapshot *snapshot = NULL;
-    XrtManagedStatus status = entry ? error_snapshot_create(binding->strings, NULL, image, metadata, metadata_size,
+    XrtManagedStatus status = entry ? error_snapshot_create(binding->strings, image, metadata, metadata_size,
         error, error_size, plans ? plans : &native, true, NULL, &snapshot) : XRT_MANAGED_OOM;
     if (status != XRT_MANAGED_OK) {
         xr_free(entry);
         xrt_fatal_managed(exec, status, 0);
         return;
     }
-    *entry = (XrtReplacedError){.previous=exec->replaced, .error=snapshot};
-    exec->replaced = entry;
+    replaced_error_push(exec, entry, snapshot);
 }
 XRAY_API void xrt_replaced_error_enter(const XrtValueImage *image, const uint8_t *metadata, size_t metadata_size,
     const void *error, size_t error_size) {
@@ -1408,7 +1422,7 @@ XR_FUNC void xrt_execution_failure_drop(XrtExecutionFailure *failure) {
     const XrtExecutionFailureKind original = double_fault ? failure->original_kind : failure->kind;
     XrtManagedHeader *message = original == XRT_FAILURE_MESSAGE_PANIC ? failure->detail.message.message : NULL;
     XrtErrorSnapshot *error = NULL;
-    if (original == XRT_FAILURE_TRY_ASSERT) error = failure->detail.assertion;
+    if (original == XRT_FAILURE_TRY_ASSERT) error = failure->detail.assertion.error;
     if (original == XRT_FAILURE_UNCAUGHT_ERROR) error = failure->detail.error;
     XrtDeadlockReport *deadlock = original == XRT_FAILURE_DEADLOCK ? failure->detail.deadlock : NULL;
     *failure = (XrtExecutionFailure){0};
@@ -2130,10 +2144,6 @@ static int error_snapshot_child(const void *context,XrValueFormatNode node,uint3
     return 1;
 }
 
-XR_FUNC const XrtSourceLocation *xrt_try_assert_location(const XrtTryAssertFailure *failure) {
-    return failure && failure->location.path ? &failure->location : NULL;
-}
-
 XR_FUNC bool xrt_try_assert_value(const XrtTryAssertFailure *failure,XrtTryAssertValue *output) {
     if (!failure || !output) return false;
     *output=(XrtTryAssertValue){failure->metadata,failure->metadata_size,failure->selected,failure->fields};
@@ -2212,7 +2222,7 @@ static uint32_t panic_format(const XrtSourceMap *map, const XrtExecutionFailure 
         break;
     case XRT_FAILURE_TRY_ASSERT:
         code = XR_ERR_TRY_ASSERT_FAILED;
-        written = xrt_try_assert_format(failure->detail.assertion, sink);
+        written = xrt_try_assert_format(failure->detail.assertion.error, sink);
         break;
     case XRT_FAILURE_MESSAGE_PANIC: {
         const XrtStringBacking *message = (const XrtStringBacking *)failure->detail.message.message;
@@ -2360,7 +2370,7 @@ static bool cleanup_cause_format(const XrtSourceMap *map, XrtExecutionFailureKin
     case XRT_FAILURE_NULL_UNWRAP:
         return xrt_null_unwrap_format(execution_source(map, detail.panic.source_id), sink);
     case XRT_FAILURE_HOST_CLOCK: return xrt_clock_failure_format(map, detail.clock, sink);
-    case XRT_FAILURE_TRY_ASSERT: return xrt_try_assert_format(detail.assertion, sink);
+    case XRT_FAILURE_TRY_ASSERT: return xrt_try_assert_format(detail.assertion.error, sink);
     case XRT_FAILURE_UNCAUGHT_ERROR: return xrt_uncaught_error_format(detail.error, sink);
     case XRT_FAILURE_TEMP: return xrt_temp_failure_format(execution_source(map, temp_source), sink);
     case XRT_FAILURE_DEADLOCK: return xrt_deadlock_format(detail.deadlock, sink);

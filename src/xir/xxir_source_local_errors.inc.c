@@ -247,13 +247,18 @@ static XrXirType source_local_thrown_type(SourceContext *ctx,SourceValue value) 
 }
 #include "xxir_native_callable.h"
 
-/* A propagating call forwards an exact enum or error union into its caller's
- * declared bound: the same type, or a larger error union holding every member,
- * which lowering reaches by widening. An erased Error bound never forwards. */
+/* An error whose value names its type: an enum, an error union or `Error`.
+ * A type parameter names none until it is specialized. */
+static bool source_local_named_error(const XrXirTypes *types,XrXirType error) {
+    const XrXirTypeNode *node=xr_xir_type_node(types,error);
+    return error==XR_XIR_ERROR || xr_xir_type_is_enum(types,error) || (node && node->kind==XR_XIR_TYPE_UNION);
+}
+/* A propagating call forwards such an error into its caller's declared bound:
+ * the same type, a larger error union holding every member, or `Error`. */
 static bool source_local_forwards(const XrXirTypes *types,XrXirType error,XrXirType bound) {
-    const XrXirTypeNode *source=xr_xir_type_node(types,error),*target=xr_xir_type_node(types,bound);
-    if (!xr_xir_type_is_enum(types,error) && (!source || source->kind!=XR_XIR_TYPE_UNION)) return false;
-    return error==bound || (target && target->kind==XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(types,error,bound));
+    const XrXirTypeNode *target=xr_xir_type_node(types,bound);
+    return source_local_named_error(types,error) && (error==bound || bound==XR_XIR_ERROR ||
+        (target && target->kind==XR_XIR_TYPE_UNION && xr_xir_error_bound_accepts(types,error,bound)));
 }
 static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool *propagates,bool *has_error_channel) {
     *propagates=false;
@@ -370,11 +375,8 @@ static bool source_local_call(SourceContext *ctx,const XrXirInstruction *op,bool
     bool callable=caller->node && (source_item(ctx, caller->node) == XR_HIR_DEF_FUNCTION ||
         source_is_method(ctx, caller->node) || source_is(caller->node, XR_HIR_NODE_CLOSURE)) &&
         source_local_forwards(&ctx->types,error,ctx->functions[ctx->function].error_type);
-    /* The startup wrapper builds a concrete bound from the escaping errors.
-     * Preserve explicit enum and union shapes while there is no cleanup. */
-    const XrXirTypeNode *shape = initializer ? xr_xir_type_node(&ctx->types, error) : NULL;
-    bool startup_error = initializer && !caller->frontier &&
-        (xr_xir_type_is_enum(&ctx->types, error) || (shape && shape->kind == XR_XIR_TYPE_UNION));
+    /* The startup wrapper builds its bound from the escaping errors. */
+    bool startup_error = initializer && !caller->frontier && source_local_named_error(&ctx->types, error);
     *propagates=callable || startup_error;
     return true;
 }

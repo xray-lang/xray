@@ -1006,6 +1006,10 @@ XR_FUNC bool xr_lir_error_sum_identity(const XrLirModule *m, XrLirType type, XrL
     *output = data->record;
     return true;
 }
+XR_FUNC bool xr_lir_error_carrier(const XrLirModule *m, XrLirType type) {
+    XrLirRecordIdentity identity;
+    return type == XR_LIR_ERASED_ERROR || xr_lir_error_sum_identity(m, type, &identity);
+}
 XR_FUNC bool xr_lir_error_union(const XrLirModule *m, XrLirType type) {
     if (type < XR_LIR_TYPE_COUNT || !xr_lir_internal_type_valid(m,type,true)) return false;
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];

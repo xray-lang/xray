@@ -1,0 +1,20 @@
+// `throws(Error)` may let out an error that is not Sendable, so a task cannot
+// run such a function: its error crosses to the task that awaits it.
+enum Fault { Bad { code: i64 } }
+
+fn work(n: i64) throws(Error) -> i64 {
+    if (n > 2) { throw Fault.Bad { code: n } }
+    return n
+}
+fn typed(n: i64) throws(Fault) -> i64 {
+    return n
+}
+
+fn group() throws(Error) {
+    scope {
+        go work(1)
+        go typed(2)
+    }
+}
+
+const t = go work(3)

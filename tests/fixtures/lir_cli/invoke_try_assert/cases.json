@@ -178,7 +178,7 @@
     "source_error": ":3:56: error: E0336: nothing in this try body can throw, so its catch never runs; remove it or move its code"
   },
   "g11_try": {
-    "source_error": ":2:7: error: E0209: E0209: expected 'try { ... }', 'try?' or 'try!'"
+    "source_error": ":2:7: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_optional": {
     "source_error": ":2:7: error: E0336: this expression cannot throw; remove the `try`"
@@ -213,10 +213,10 @@
     "source_error": ":4:7: error: E0336: this expression cannot throw; remove the `try`"
   },
   "g11_a14_panic_scope": {
-    "source_error": ":1:1: error: E0209: E0209: expected 'try { ... }', 'try?' or 'try!'"
+    "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_a14_cancel_scope": {
-    "source_error": ":1:1: error: E0209: E0209: expected 'try { ... }', 'try?' or 'try!'"
+    "source_error": ":1:1: error: E0209: expected 'try { ... }', 'try?' or 'try!'"
   },
   "g11_timeout_grouped_move_task": {
     "source_error": ":2:69: error: Task.timeout takes a Task and an i64 number of milliseconds"

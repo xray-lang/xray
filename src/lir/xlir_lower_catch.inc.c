@@ -202,8 +202,20 @@ static XrXirType lower_catch_union_type(Lower *c, const XrXirType *members, uint
         .node={.kind=XR_XIR_TYPE_UNION,.parameters=set.members,.parameter_count=set.count}};
     return (XrXirType)(first + index);
 }
+/* An error of one of these types enters an erased Error, whose clauses and
+ * reports need the named identity of each enum. */
+static bool lower_erased_member(Lower *c, XrXirType error) {
+    if (error == XR_XIR_ERROR) return true;
+    const XrXirTypeNode *node = lower_catch_node(c, error);
+    if (!node || node->kind != XR_XIR_TYPE_UNION)
+        return lower_is_reportable_error_enum(c, error) && lower_record_error_bound(c, error) && lower_receive_type(c, error);
+    for (uint32_t n = 0; n < node->parameter_count; ++n)
+        if (!lower_erased_member(c, node->parameters[n].type)) return false;
+    return lower_record_error_bound(c, error) && lower_receive_type(c, error);
+}
 /* At a heterogeneous PHI, collect each nominal error once, including members
- * of an earlier PHI. Multiple incoming edges can carry the very same enum. */
+ * of an earlier PHI. Multiple incoming edges can carry the very same enum.
+ * One erased Error among them makes the whole join erased. */
 static XrXirType lower_mixed_catch_join(Lower *c, const XrXirFunction *f, uint32_t block,
     const uint8_t *active) {
     const XrXirInstruction *phi = &f->instructions[f->blocks[block].first];
@@ -217,13 +229,18 @@ static XrXirType lower_mixed_catch_join(Lower *c, const XrXirFunction *f, uint32
     }
     uint8_t *seen = marked;
     uint32_t count = 0;
-    bool good = true;
+    bool good = true, erased = false;
+    for (uint32_t a = 0; a < phi->args[1]; a += 2) {
+        const uint32_t *input = &f->operands[phi->args[0] + a];
+        erased |= active[input[0]] && lower_catch_input(c, f, block, input) == XR_XIR_ERROR;
+    }
     for (uint32_t a = 0; good && a < phi->args[1]; a += 2) {
         const uint32_t *input = &f->operands[phi->args[0] + a];
         if (!active[input[0]]) continue;
         XrXirType error = lower_catch_input(c, f, block, input);
         const XrXirTypeNode *node = lower_catch_node(c, error);
         const bool union_type = node && node->kind == XR_XIR_TYPE_UNION;
+        if (erased) { good = lower_erased_member(c, error); continue; }
         uint32_t length = union_type ? node->parameter_count : 1;
         for (uint32_t n = 0; n < length; ++n) {
             XrXirType member = union_type ? node->parameters[n].type : error;
@@ -232,7 +249,7 @@ static XrXirType lower_mixed_catch_join(Lower *c, const XrXirFunction *f, uint32
             if (!seen[id]) { seen[id] = 1; ++count; }
         }
     }
-    XrXirType result = XR_XIR_UNIT;
+    XrXirType result = erased && good ? XR_XIR_ERROR : XR_XIR_UNIT;
     void *storage = NULL;
     if (good && count && count <= context->limits.parameters) {
         if (xr_compile_resources_calloc(context->resources, count, sizeof(XrXirType), &storage) == XR_COMPILE_RESOURCE_OK) {

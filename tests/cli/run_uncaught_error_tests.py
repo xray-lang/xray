@@ -31,6 +31,7 @@ from xraytest import platform, proc, workspace  # noqa: E402
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
 TOP_ERR = '[Uncaught Error] TopErr.Failed("top-level")'
+ERASED_ERR = '[Uncaught Error] Other.Text("no 2")'
 GO_ERR = '[Unobserved Error] task #1 (fail), result 0 at '
 GO_SITE = 'in_go.xr:8:1'
 
@@ -44,6 +45,18 @@ fn run() throws(TopErr) {
 
 print("before")
 run()
+'''
+
+# No signature names the error's type here. The report still does.
+ERASED = '''enum Other { Text { why: string }, Plain }
+
+fn pick(n: i64) throws(Error) -> i64 {
+    if (n > 1) { throw Other.Text { why: "no ${n}" } }
+    return n
+}
+
+print(pick(1))
+print(pick(2))
 '''
 
 SCHEDULED = '''enum TopErr { Failed { reason: string } }
@@ -166,7 +179,7 @@ def main(argv: list[str]) -> int:
     rec = Recorder()
     with workspace.Workspace("xray_uncaught_error") as ws:
         sources = {name: ws.write(f"{name}.xr", body) for name, body in (
-            ("elided", ELIDED), ("scheduled", SCHEDULED), ("caught", CAUGHT),
+            ("elided", ELIDED), ("erased", ERASED), ("scheduled", SCHEDULED), ("caught", CAUGHT),
             ("in_go", IN_GO), ("observed", OBSERVED), ("scoped", SCOPED))}
 
         vm = {name: proc.run([xray, "run", path], timeout=timeout)
@@ -174,6 +187,7 @@ def main(argv: list[str]) -> int:
 
         rec.check("vm elided root reports uncaught error", 1, "before", TOP_ERR,
                   vm["elided"])
+        rec.check("vm erased error reports its own type", 1, "1", ERASED_ERR, vm["erased"])
         rec.check("vm scheduled root reports uncaught error", 1, "before",
                   TOP_ERR, vm["scheduled"])
         rec.check("vm caught error prints nothing", 0, "caught", "", vm["caught"])
@@ -187,6 +201,7 @@ def main(argv: list[str]) -> int:
         # A compiler rejection is a failed case, never evidence of toolchain absence.
         for name, label, status, output, diagnostic in (
             ("elided", "elided root reports uncaught error", 1, "before", TOP_ERR),
+            ("erased", "erased error reports its own type", 1, "1", ERASED_ERR),
             ("in_go", "dropped go coroutine reports uncaught error", 0, "before", GO_ERR),
             ("observed", "awaited go coroutine stays silent", 0, "caught", ""),
             ("scoped", "scoped go coroutine stays silent", 0, "caught\nafter", ""),

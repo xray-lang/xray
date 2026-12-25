@@ -1,0 +1,4 @@
+--> 15:12 E0358
+a Task error must be Sendable: `Error` is not Sendable
+--> 20:14 E0358
+a Task error must be Sendable: `Error` is not Sendable

@@ -176,6 +176,58 @@ static void typed_error_cannot_be_erased(void) {
     xr_lir_module_destroy(m);
 }
 
+/* A boundary of any error takes a snapshot, never the typed value itself. The
+ * snapshot knows its type, so a report of it names no metadata of its own. */
+static void erased_error_boundary(void) {
+    enum { VALID, TYPED_RETURN, UNNAMED_SNAPSHOT, SECOND_SNAPSHOT, TYPED_LANDING, NAMED_REPORT, MODES };
+    for (unsigned mode = VALID; mode < MODES; ++mode) {
+        XrLirModule *m = NULL;
+        OK(xr_lir_module_create(NULL, &m));
+        XrLirType error = try_error_type(m, "Failure"), erased = XR_LIR_ERASED_ERROR;
+        XrLirLiteral metadata = {0};
+        OK(xr_lir_error_literal(m, error, &metadata));
+        XrLirFunction leaf = {0};
+        OK(xr_lir_declare_function(m, &(XrLirFunctionSpec){.name="leaf", .name_length=4,
+            .result=XR_LIR_UNIT, .error=erased}, &leaf));
+        OK(xr_lir_define_function(m, leaf));
+        XrLirBlock body = test_block(m, leaf, NULL, 0);
+        OK(xr_lir_set_entry(m, leaf, body));
+        XrLirValue typed = {0}, snapshot = {0}, again = {0};
+        OK(xr_lir_emit_value(m, body, &(XrLirInstruction){.op=XR_LIR_SUM_NEW, .type=error}, &typed));
+        XrLirInstruction take = {.op=XR_LIR_ERROR_SNAPSHOT, .type=erased, .operands=&typed, .operand_count=1,
+            .bits=mode == UNNAMED_SNAPSHOT ? 0 : metadata.id};
+        XrLirInstruction leave = {.op=XR_LIR_RETURN_ERROR, .type=XR_LIR_UNIT,
+            .operands=mode == TYPED_RETURN ? &typed : &snapshot, .operand_count=1};
+        XrLirStatus status = xr_lir_emit_value(m, body, &take, &snapshot);
+        if (mode == SECOND_SNAPSHOT) {
+            OK(status);
+            take.operands = &snapshot;
+            status = xr_lir_emit_value(m, body, &take, &again);
+        } else if (status == XR_LIR_OK) status = xr_lir_set_terminator(m, body, &leave);
+        if (status == XR_LIR_OK) {
+            XrLirFunction caller = test_function(m, "caller", NULL, 0, XR_LIR_UNIT);
+            XrLirBlock entry = test_block(m, caller, NULL, 0), normal = test_block(m, caller, NULL, 0);
+            XrLirBlock failed = test_block(m, caller, mode == TYPED_LANDING ? &error : &erased, 1);
+            OK(xr_lir_set_entry(m, caller, entry));
+            test_return(m, normal, (XrLirValue){0});
+            status = xr_lir_set_terminator(m, entry, &(XrLirInstruction){.op=XR_LIR_INVOKE, .type=XR_LIR_UNIT,
+                .callee=leaf, .edges={{.target=normal}, {.target=failed}}, .edge_count=2});
+            if (status == XR_LIR_OK) {
+                XrLirValue received = {0};
+                OK(xr_lir_block_parameter(m, failed, 0, &received));
+                status = xr_lir_set_terminator(m, failed, &(XrLirInstruction){.op=XR_LIR_PANIC_ERROR,
+                    .type=XR_LIR_UNIT, .operands=&received, .operand_count=1,
+                    .bits=mode == NAMED_REPORT ? metadata.id : 0, .source={"test.xr", 7, 1, 1, 1, 5}});
+            }
+        }
+        if (status != (mode == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR))
+            fprintf(stderr, "erased error boundary mode %u: status %u\n", mode, (unsigned)status);
+        CHECK(status == (mode == VALID ? XR_LIR_OK : XR_LIR_VERIFY_ERROR));
+        if (mode == VALID) OK(xr_lir_verify(m, NULL));
+        xr_lir_module_destroy(m);
+    }
+}
+
 static void task_observation_preserves_nominal_error(void) {
     const XrLirRecordField fields[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_ERASED_ERROR}};
     const XrLirSumVariant arms[] = {{.field_count=1}, {.field_begin=1,.field_count=1},
@@ -3268,6 +3320,7 @@ int main(void) {
     foreign_handles();
     verifier_rejections();
     typed_error_cannot_be_erased();
+    erased_error_boundary();
     class_field_access_shape();
     task_observation_preserves_nominal_error();
     invoke_rejects_forged_error();

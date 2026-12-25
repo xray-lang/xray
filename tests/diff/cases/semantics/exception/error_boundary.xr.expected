@@ -1,0 +1,45 @@
+now
+late 7
+no 2
+plain
+40
+leave trace 0
+now
+leave trace 1
+late 7
+leave trace 2
+rest 2
+leave trace 3
+rest 3
+leave trace 4
+47
+now
+either
+late 1
+exact 1
+refused 0
+refused 1
+refused 2
+refused 3
+checked 4
+-1
+again
+no 2
+again
+plain
+40
+-2
+not broken 2
+not broken 3
+40
+late 7
+rest 1
+rest 2
+no 2
+rest 3
+plain
+43
+40
+null
+40
+50

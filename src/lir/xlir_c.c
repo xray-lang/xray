@@ -1000,8 +1000,10 @@ static void c_admit_instruction(LirC *c, const XrLirInstructionView *v) {
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER:
             c->runtime=true;
-            c->error_metadata=true;
-            c->used_literals[v->bits-1]|=C_LITERAL_ERROR_METADATA;
+            if (v->bits) {
+                c->error_metadata=true;
+                c->used_literals[v->bits-1]|=C_LITERAL_ERROR_METADATA;
+            }
             if (v->op==XR_LIR_PANIC_ERROR) {
                 if (c->location_count==UINT32_MAX)
                     c_error(c,XR_LIR_C_OVERFLOW,"C source inventory overflows");
@@ -2026,9 +2028,10 @@ static void c_invoke(LirC *c,const XrLirInstructionView *v,uint32_t source) {
     xr_lir_block_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,v->edges[0].target},&normal);
     xr_lir_block_view(c->request->module,(XrLirBlock){c->request->module,c->function.id,v->edges[1].target},&failure);
     bool owned=c_values_owned_type(c,callee.result);
-    /* An error whose owners its tag selects lands in its value home, which
-     * is empty until the callee moves the thrown bytes in. */
-    bool error_home=c->homes && c->homes->values[failure.parameters[0]].value_home;
+    /* An error that owns something lands in its home, which is empty until
+     * the callee moves the thrown bytes in. */
+    const XrLirValueHome *landing = c->homes ? &c->homes->values[failure.parameters[0]] : NULL;
+    bool error_home = landing && (landing->value_home || landing->owner_count);
     if (owned || error_home) c_values_ensure(c,source);
     if (!indirect && (c->seen[v->callee - 1] & LIR_C_TIMEOUT_ROOT_STEP) &&
         c_timeout_root_invoke(c,c->function.id,v->callee)) {
@@ -2640,15 +2643,16 @@ static void c_direct_step_result_receive(LirC *c, uint32_t value, bool staged, c
     }
 }
 
-/* The scheduler learns the variant ordinal. The whole error value waits in
- * the storage of the call until the error edge takes it or a cancelled
- * continuation drops its frame. */
+/* The scheduler learns the variant ordinal, if the type has one. The whole
+ * error value waits in the storage of the call until the error edge takes it
+ * or a cancelled continuation drops its frame. */
 static void c_direct_error_return(LirC *c, uint32_t value) {
     const XrLirType type = c->view.error;
     c_format(c, "    { %s incoming = ", c_type(c, type));
     c_value(c, value);
-    const XrLirTypeData *data = &c->request->module->types[type - XR_LIR_TYPE_COUNT];
-    c_text(c, data->variant_count > 1 ? "; uint32_t ordinal = incoming.tag;\n" : "; uint32_t ordinal = 0;\n");
+    const bool tagged = type >= XR_LIR_TYPE_COUNT &&
+        c->request->module->types[type - XR_LIR_TYPE_COUNT].variant_count > 1;
+    c_text(c, tagged ? "; uint32_t ordinal = incoming.tag;\n" : "; uint32_t ordinal = 0;\n");
     c_text(c, "      if (!xrl_result_out)");
     c_managed_leave(c, "XRT_MANAGED_ARGUMENT", 0);
     c_step_stage(c, c_step_owning_row(c, value));
@@ -3371,15 +3375,20 @@ static void c_instruction(LirC *c, const XrLirInstructionView *v) {
             c_text(c, ");\n");
             break;
         case XR_LIR_PANIC_ERROR: case XR_LIR_UNCAUGHT_ERROR: case XR_LIR_REPLACED_ERROR_ENTER: {
-            if (v->op == XR_LIR_REPLACED_ERROR_ENTER) c_text(c, "    xrt_replaced_error_enter(");
-            else c_format(c, "    %s(%s, ", v->op == XR_LIR_PANIC_ERROR ?
-                "xrt_fatal_try_assert" : "(void)xrt_fail_uncaught_error", c_exec(c));
-            c_format(c,"&xrl_value_image, xrl_error_metadata%" PRIu64 ", sizeof(xrl_error_metadata%" PRIu64
+            bool erased = !v->bits;
+            if (v->op == XR_LIR_REPLACED_ERROR_ENTER)
+                c_text(c, erased ? "    xrt_native_erased_replaced_enter(" : "    xrt_replaced_error_enter(");
+            else if (v->op == XR_LIR_PANIC_ERROR)
+                c_format(c, "    %s(%s, ", erased ? "xrt_native_erased_try_assert" : "xrt_fatal_try_assert", c_exec(c));
+            else c_format(c, "    (void)%s(%s, ", erased ? "xrt_native_erased_uncaught" : "xrt_fail_uncaught_error", c_exec(c));
+            if (!erased) c_format(c,"&xrl_value_image, xrl_error_metadata%" PRIu64 ", sizeof(xrl_error_metadata%" PRIu64
                 "), &",v->bits,v->bits);
             c_value(c,v->operands[0]);
-            c_text(c,", sizeof(");
-            c_value(c,v->operands[0]);
-            c_text(c,")");
+            if (!erased) {
+                c_text(c,", sizeof(");
+                c_value(c,v->operands[0]);
+                c_text(c,")");
+            }
             if (v->op==XR_LIR_PANIC_ERROR)
                 c_format(c,", UINT32_C(%" PRIu32 ")",++c->location_cursor);
             c_text(c,");\n");

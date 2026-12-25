@@ -279,7 +279,8 @@ static bool c_word_error_step(const LirC *c, uint32_t id) {
 static bool c_direct_payload_error_step(const LirC *c, uint32_t id) {
     const XrLirModule *m = c->request->module;
     const XrLirFunctionData *f = &m->functions[id - 1];
-    if (!c_private_direct_step(c, id) || !c_step_inline_shape(c, f->error) || c_word_error_step(c, id)) return false;
+    if (!c_private_direct_step(c, id) || c_word_error_step(c, id) ||
+        (f->error != XR_LIR_ERASED_ERROR && !c_step_inline_shape(c, f->error))) return false;
     return f->result == XR_LIR_UNIT || (f->result >= XR_LIR_I1 && f->result <= XR_LIR_F64) || f->result == XR_LIR_RUNE ||
         c_managed_leaf(c, f->result) || c_direct_class_result(m, f->result) ||
         c_step_inline_shape(c, f->result);

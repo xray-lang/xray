@@ -61,9 +61,9 @@ order: 019
 | `E0328` | `XR_ERR_ANALYZE_UNION_AMBIGUOUS` | 数值字面量在同一数值族中命中多个 union 成员；为值标注一个成员类型（见 §2.6）|
 | `E0329` | `XR_ERR_ANALYZE_UNION_CONVERSION` | union 之间隐式转换（含子集到超集）；用 `match` 重建（见 §2.6）|
 
-#### 错误签名诊断（编号已登记，实现待接通）
+#### 错误签名诊断
 
-下表按 Task329 §2.9 的裁决定号，头文件与位置/代码断言已登记；解析器和语义发射点尚未接通，负例仍未通过。编号登记不表示编译器已经能够发出这些诊断。
+编译器目前还不发出 `E0333`：`@strict(alloc)` 与 freestanding 目标都尚未实现，编号先为它们保留。其余各条都已发出。
 
 | 代码 | C 名称 | 触发条件 |
 |--|--|--|
@@ -278,9 +278,9 @@ Ordinary entries follow the header; the error-signature numbers below are regist
 | `E0328` | `XR_ERR_ANALYZE_UNION_AMBIGUOUS` | a numeric literal fits several union members of its own numeric family; annotate the value with one member type (see §2.6) |
 | `E0329` | `XR_ERR_ANALYZE_UNION_CONVERSION` | implicit conversion between union types, including subset to superset; rebuild it with `match` (see §2.6) |
 
-#### Error-signature diagnostics (registered numbers, implementation pending)
+#### Error-signature diagnostics
 
-These numbers follow the Task329 §2.9 decision. Header definitions and position/code assertions are registered; parser and semantic emitters remain unimplemented and the negative cases do not yet pass. Registration is not evidence that the compiler emits these diagnostics.
+The compiler does not report `E0333` yet: neither `@strict(alloc)` nor a freestanding target exists, and the number is reserved for them. It reports all the others.
 
 | Code | C name | Trigger |
 |--|--|--|
