@@ -1,0 +1,22 @@
+// anchor: canonical-sign-bit-factor
+// A product with the smallest integer keeps the lowest bit of the other factor
+// and nothing else, whatever reads it afterwards.
+fn shifted(n: i64) -> i64 { return n * -9223372036854775808 >> 46 }
+fn sign(n: i64) -> i64 { return -9223372036854775808 * n >> 63 }
+fn top(n: u64) -> u64 { return n * 9223372036854775808 >> 63 }
+fn high(n: u64) -> u64 { return 9223372036854775808 * n >> 46 }
+fn hidden(n: i64, factor: i64, by: i64) -> i64 { return n * factor >> by }
+fn narrow(n: i32) -> i32 { return n * -2147483648 >> 31 }
+fn low(n: i64) -> i64 { return n * 4611686018427387904 >> 62 }
+
+fn run() {
+    var sum = 1
+    for (n in 0..6) {
+        sum += -9223372036854775808 * n >> 46
+        print(n, shifted(n), sign(n), top(n as u64), high(n as u64), low(n), narrow(n as i32))
+        print(hidden(n, -9223372036854775808, 46), hidden(n, -9223372036854775808, 63), hidden(n, 4611686018427387904, 1))
+    }
+    print(sum)
+    print(shifted(-9223372036854775807), sign(-1), top(18446744073709551615), low(-1), narrow(-2147483647))
+}
+run()
