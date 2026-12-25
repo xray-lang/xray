@@ -1,146 +1,104 @@
 // 1307_toml_advanced.xr - typed TOML module tests
 
 import toml
-import { TomlDateTime, TomlValue, TomlErrorKind, TomlDiagnostic } from toml
+import { DateTime, Diagnostic, Problem, Value } from toml
 
-fn field(value: TomlValue, key: string) -> TomlValue {
-    return toml.get(value, key)!
-}
-
-fn item(value: TomlValue, index: i64) -> TomlValue {
-    return toml.at(value, index)!
-}
-
-fn asString(value: TomlValue) -> string {
-    return toml.asString(value)!
-}
-
-fn asInt(value: TomlValue) -> i64 {
-    return toml.asInt(value)!
-}
-
-fn asBool(value: TomlValue) -> bool {
-    return toml.asBool(value)!
-}
-
-fn asFloat(value: TomlValue) -> f64 {
-    return toml.asFloat(value)!
-}
-
-fn asDateTime(value: TomlValue) -> TomlDateTime {
-    return toml.asDateTime(value)!
-}
-
-fn isTable(value: TomlValue) -> bool {
-    return toml.isTable(value)
-}
-
-fn configSample() -> TomlValue {
-    var table = toml.newTable()
-    toml.tableSet(table, "name", toml.stringValue("xray"))
-    toml.tableSet(table, "version", toml.intValue(2))
-    toml.tableSet(table, "enabled", toml.boolValue(true))
-    return toml.tableValue(table)
+fn configSample() -> Value {
+    return toml.value({ "name": toml.value("xray"), "version": toml.value(2), "enabled": toml.value(true) })
 }
 
 @test
 fn test_multiline_basic_string() {
     var obj = try! toml.parse("desc = \"\"\"\nHello\nWorld\"\"\"")
-    expectEqual(asString(field(obj, "desc")), "Hello\nWorld")
+    expectEqual(obj.read<string>("desc")!, "Hello\nWorld")
 }
 
 @test
 fn test_literal_strings() {
     var obj = try! toml.parse("path = 'C:\\Users\\Alice'\ntext = '''\nno escapes \\n here\n'''")
-    expectEqual(asString(field(obj, "path")), "C:\\Users\\Alice")
-    expect(len(asString(field(obj, "text"))) > 0)
+    expectEqual(obj.read<string>("path")!, "C:\\Users\\Alice")
+    expect(len(obj.read<string>("text")!) > 0)
 }
 
 @test
 fn test_array_of_tables() {
     var data = "[[products]]\nname = \"Hammer\"\nsku = 738594937\n\n[[products]]\nname = \"Nail\"\nsku = 284758393"
-    var products = field(try! toml.parse(data), "products")
-    expectEqual(asString(field(item(products, 0), "name")), "Hammer")
-    expectEqual(asString(field(item(products, 1), "name")), "Nail")
-    expectEqual(asInt(field(item(products, 0), "sku")), 738594937)
+    var obj = try! toml.parse(data)
+    expectEqual(obj.read<string>("products", 0, "name")!, "Hammer")
+    expectEqual(obj.read<string>("products", 1, "name")!, "Nail")
+    expectEqual(obj.read<i64>("products", 0, "sku")!, 738594937)
 }
 
 @test
 fn test_escape_and_unicode_sequences() {
     var obj = try! toml.parse("s = \"tab\\there\\nnewline\"\nheart = \"\\u2764\"")
-    expect(len(asString(field(obj, "s"))) > 0)
-    expect(len(asString(field(obj, "heart"))) > 0)
+    expect(len(obj.read<string>("s")!) > 0)
+    expect(len(obj.read<string>("heart")!) > 0)
 }
 
 @test
 fn test_dotted_keys() {
     var obj = try! toml.parse("fruit.name = \"apple\"\nfruit.color = \"red\"")
-    var fruit = field(obj, "fruit")
-    expectEqual(asString(field(fruit, "name")), "apple")
-    expectEqual(asString(field(fruit, "color")), "red")
+    expectEqual(obj.read<string>("fruit", "name")!, "apple")
+    expectEqual(obj.read<string>("fruit", "color")!, "red")
 }
 
 @test
 fn test_inline_table_dotted_keys() {
     var obj = try! toml.parse("point = { position.x = 1, position.y = 2 }")
-    var position = field(field(obj, "point"), "position")
-    expectEqual(asInt(field(position, "x")), 1)
-    expectEqual(asInt(field(position, "y")), 2)
+    expectEqual(obj.read<i64>("point", "position", "x")!, 1)
+    expectEqual(obj.read<i64>("point", "position", "y")!, 2)
 }
 
 @test
 fn test_special_floats_and_negative_numbers() {
     var obj = try! toml.parse("pos_inf = inf\nneg_inf = -inf\nnot_a_num = nan\ntemp = -17\noffset = -0.5")
-    expect(asFloat(field(obj, "pos_inf")) > 0.0)
-    expect(asFloat(field(obj, "neg_inf")) < 0.0)
-    expectEqual(asInt(field(obj, "temp")), -17)
-    expectEqual(asFloat(field(obj, "offset")), -0.5)
+    expect(obj.read<f64>("pos_inf")! > 0.0)
+    expect(obj.read<f64>("neg_inf")! < 0.0)
+    expectEqual(obj.read<i64>("temp")!, -17)
+    expectEqual(obj.read<f64>("offset")!, -0.5)
 }
 
 @test
 fn test_float_decimal_point() {
-    var table = toml.newTable()
-    toml.tableSet(table, "value", toml.floatValue(1.0))
-    var result = toml.stringify(toml.tableValue(table))
+    var result = try! toml.stringify(toml.value({ "value": 1.0 }))
     expect(result.contains("value = 1.0"))
     var reparsed = try! toml.parse(result)
-    expectEqual(asFloat(field(reparsed, "value")), 1.0)
+    expectEqual(reparsed.read<f64>("value")!, 1.0)
 }
 
 @test
 fn test_stringify_roundtrip() {
-    var tomlText = toml.stringify(configSample())
+    var tomlText = try! toml.stringify(configSample())
     var parsed = try! toml.parse(tomlText)
-    expectEqual(asString(field(parsed, "name")), "xray")
-    expectEqual(asInt(field(parsed, "version")), 2)
-    expectEqual(asBool(field(parsed, "enabled")), true)
+    expectEqual(parsed.read<string>("name")!, "xray")
+    expectEqual(parsed.read<i64>("version")!, 2)
+    expectEqual(parsed.read<bool>("enabled")!, true)
 }
 
 @test
 fn test_stringify_nested_roundtrip() {
     var obj = try! toml.parse("[server]\nhost = \"localhost\"\nport = 8080")
-    var tomlText = toml.stringify(obj)
-    var server = field(try! toml.parse(tomlText), "server")
-    expectEqual(asString(field(server, "host")), "localhost")
-    expectEqual(asInt(field(server, "port")), 8080)
+    var tomlText = try! toml.stringify(obj)
+    var parsed = try! toml.parse(tomlText)
+    expectEqual(parsed.read<string>("server", "host")!, "localhost")
+    expectEqual(parsed.read<i64>("server", "port")!, 8080)
 }
 
 @test
 fn test_parse_report() {
     var report = toml.parseReport("name = \"Alice\"\nage = 30")
-    expectEqual(asString(field(report.data, "name")), "Alice")
-    expect(len(report.errors) == 0)
-    expect(report.lines > 0)
-    expect(report.keys > 0)
+    expectEqual(report.value.read<string>("name")!, "Alice")
+    expect(len(report.diagnostics) == 0)
 }
 
 @test
 fn test_duplicate_key_report() {
     var report = toml.parseReport("name = \"Alice\"\nname = \"Bob\"")
-    expect(len(report.errors) > 0)
-    var diag: TomlDiagnostic = report.errors[0]
-    expectEqual(typeName(diag), "TomlDiagnostic")
-    expect(diag.kind == TomlErrorKind.DuplicateKey)
+    expect(len(report.diagnostics) > 0)
+    var diag: Diagnostic = report.diagnostics[0]
+    expectEqual(typeName(diag), "Diagnostic")
+    expect(diag.problem == Problem.DuplicateKey)
     expect(diag.line > 0)
     expect(len(diag.message) > 0)
 }
@@ -148,38 +106,38 @@ fn test_duplicate_key_report() {
 @test
 fn test_syntax_error_report() {
     var report = toml.parseReport("x = [1, 2")
-    expect(len(report.errors) > 0)
-    expect(report.errors[0].kind == TomlErrorKind.SyntaxError)
+    expect(len(report.diagnostics) > 0)
+    expect(report.diagnostics[0].problem == Problem.SyntaxError)
 }
 
 @test
 fn test_empty_input() {
     var obj = try! toml.parse("")
-    expect(isTable(obj))
+    expect(match (obj) { Value.Table { keys, values } => len(keys) == 0, _ => false })
 }
 
 @test
 fn test_comments_and_bool_end() {
     var obj = try! toml.parse("# This is a comment\nkey = \"value\" # inline comment\nflag = false")
-    expectEqual(asString(field(obj, "key")), "value")
-    expectEqual(asBool(field(obj, "flag")), false)
+    expectEqual(obj.read<string>("key")!, "value")
+    expectEqual(obj.read<bool>("flag")!, false)
 }
 
 @test
 fn test_datetime() {
     var obj = try! toml.parse("created = 2024-01-15T10:30:00Z")
-    expectEqual(asDateTime(field(obj, "created")).toString(), "2024-01-15 10:30:00")
+    expectEqual(obj.read<DateTime>("created")!.toString(), "2024-01-15T10:30:00Z")
 }
 
 @test
 fn test_datetime_space() {
     var obj = try! toml.parse("created = 1979-05-27 07:32:00")
-    expectEqual(asDateTime(field(obj, "created")).toString(), "1979-05-27 07:32:00")
+    expectEqual(obj.read<DateTime>("created")!.toString(), "1979-05-27 07:32:00")
 }
 
 @test
 fn test_underscore_numbers() {
     var obj = try! toml.parse("big = 1_000_000\nhex = 0xFF_FF")
-    expectEqual(asInt(field(obj, "big")), 1000000)
-    expectEqual(asInt(field(obj, "hex")), 65535)
+    expectEqual(obj.read<i64>("big")!, 1000000)
+    expectEqual(obj.read<i64>("hex")!, 65535)
 }

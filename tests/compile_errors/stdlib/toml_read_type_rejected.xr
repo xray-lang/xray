@@ -1,0 +1,6 @@
+import toml
+
+const doc = try! toml.parse("port = 80")
+print(doc.read<u16>("port"))
+print(doc.read<Map<string, i64>>())
+print(doc.require<Array<i64>>("port"))

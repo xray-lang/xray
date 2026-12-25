@@ -2,7 +2,7 @@
 // mistake. The expected values are those of Python's tomllib; the places are
 // counted by hand, in lines and characters from 1.
 import toml
-import { TomlError, TomlValue } from toml
+import { TomlError, Value } from toml
 
 fn text(value: string) -> string {
     const bytes = value.bytes()
@@ -22,19 +22,19 @@ fn hex(code: i64) -> string {
     return code < 16 ? low : digits.slice(code / 16, code / 16 + 1) + low
 }
 
-fn dump(value: TomlValue) -> string {
+fn dump(value: Value) -> string {
     match (value) {
-        TomlValue.Bool { value: flag } => { return string(flag) },
-        TomlValue.Int { value: number } => { return string(number) },
-        TomlValue.Float { value: number } => { return string(number.value) },
-        TomlValue.String { value: content } => { return text(content) },
-        TomlValue.DateTime { raw } => { return raw },
-        TomlValue.Array { items } => {
+        Value.Bool { value: flag } => { return string(flag) },
+        Value.Int { value: number } => { return string(number) },
+        Value.Float { value: number } => { return string(number.value) },
+        Value.String { value: content } => { return text(content) },
+        Value.DateTime { raw } => { return raw },
+        Value.Array { items } => {
             var out = "["
             for (var i = 0; i < len(items); i++) { out += (i == 0 ? "" : ", ") + dump(items[i]) }
             return out + "]"
         },
-        TomlValue.Table { keys, values } => {
+        Value.Table { keys, values } => {
             var out = "{"
             for (var i = 0; i < len(keys); i++) {
                 out += (i == 0 ? "" : ", ") + text(keys[i]) + ": " + dump(values[i])
@@ -48,7 +48,7 @@ fn show(document: string) {
     try {
         print(dump(toml.parse(document)))
     } catch (error: TomlError) {
-        match (error) { TomlError.Parse { line, column } => { print("rejected at ${line}:${column}") } }
+        match (error) { TomlError.At { line, column } => { print("rejected at ${line}:${column}") } }
     }
 }
 
@@ -135,17 +135,16 @@ show("[[a]]\u{A}x = 1\u{A}[a.b]\u{A}y = 2\u{A}[[a]]\u{A}x = 3")
 show("a.b.c = 1\u{A}a.b.d = 2\u{A}a.e = 3")
 show("\"a.b\" = 1\u{A}a.b = 2\u{A}'' = 3\u{A}\"\\u0061c\" = 4")
 
-// parseReport records every mistake, keeps the accepted statements and counts
-// a CRLF pair once.
+// parseReport records every mistake and keeps the accepted statements.
 const report = toml.parseReport("a = 1\r\nb = = 2\r\na = 3\r\n[t]\r\nc = 0x1Z\r\nd = 4")
-print(dump(report.data), report.lines, report.keys)
-for (error in report.errors) { print("${error.line}:${error.column}") }
-print(toml.parseReport("a = 1\r\nb = 2\r\n").lines)
+print(dump(report.value))
+for (error in report.diagnostics) { print("${error.line}:${error.column}") }
 
 // Every string and key survives a round trip.
-const written = toml.newTable()
-toml.tableSet(written, "quote \" and \\", toml.stringValue("\u{0}\u{1F}\u{7F}\r\n\t\"\\ é"))
-toml.tableSet(written, "", TomlValue.Array { items: [toml.stringValue("a\"")] })
-const document = toml.stringify(toml.tableValue(written))
+const written = toml.value({
+    "quote \" and \\": toml.value("\u{0}\u{1F}\u{7F}\r\n\t\"\\ é"),
+    "": toml.value(["a\""])
+})
+const document = try! toml.stringify(written)
 print(document)
 show(document)
