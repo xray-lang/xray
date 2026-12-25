@@ -57,7 +57,6 @@ coro/await_all_any	stale-source	Channel constructs a pair; declare a Sender<T> o
 coro/await_all_into_reuse	stale-source	E0364: `await` takes one Task
 coro/await_all_into_top_level	stale-source	E0364: `await` takes one Task
 coro/await_all_literal_one_shot	stale-source	E0364: `await` takes one Task
-coro/await_byte_array_fill_loop_result	compiler-gap	module slot payload type is not supported by LIR lowering yet
 coro/await_timeout	stale-source	Channel constructs a pair; declare a Sender<T> or Receiver<T> endpoint
 coro/buffered_channel	stale-source	E0368: Tuple fields require a compile-time integer subscript
 coro/cancel_before_start	stale-source	E0380: a value of this type has no such member: `done`

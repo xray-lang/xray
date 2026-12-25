@@ -186,14 +186,9 @@ XR_FUNC XrLirStatus xr_lir_aggregate_fields(const XrLirModule *, XrLirType,
 /* The copied descriptor borrows only separately owned module storage, so
  * growing the type vector does not invalidate its byte spans or arguments. */
 XR_FUNC XrLirStatus xr_lir_record_identity(const XrLirModule *, XrLirType, XrLirRecordIdentity *);
+XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 /* A class owns one Header and uses a fixed nominal Field payload plan. The
  * payload type describes the allocation's fields, not the class value ABI. */
-/* Shared tuple-field admission for Checked lowering and raw LIR types. */
-static inline bool xr_lir_tuple_scalar_array_element(XrLirType element) {
-    return element == XR_LIR_I64 || element == XR_LIR_U8 || element == XR_LIR_I1 ||
-        element == XR_LIR_F64 || element == XR_LIR_STRING;
-}
-XR_FUNC bool xr_lir_tuple_field_type(const XrLirModule *, XrLirType, XrLirType array_element);
 XR_FUNC bool xr_lir_class_payload(const XrLirModule *, XrLirType, XrLirType *);
 /* The storage of a class value or of an inline value, and the capability of a
  * call over the storage of its caller. Integers, Strings, Arrays, Maps and Sets
@@ -291,9 +286,8 @@ static inline bool xr_lir_word_scalar(XrLirType type) {
 }
 
 /* The continuation result ABI transports these exact success carriers. */
-static inline bool xr_lir_task_continuation_result(XrLirType type, XrLirType array_element) {
-    return type == XR_LIR_UNIT || xr_lir_word_scalar(type) || type == XR_LIR_STRING ||
-        (type == XR_LIR_ARRAY && array_element == XR_LIR_I64);
+static inline bool xr_lir_task_continuation_result(XrLirType type) {
+    return type == XR_LIR_UNIT || xr_lir_word_scalar(type) || type == XR_LIR_STRING || type == XR_LIR_ARRAY;
 }
 
 /* A message is one scalar, or one counted reference that a task may hold as

@@ -66,10 +66,6 @@ XR_FUNC bool xr_lir_array_vacated_element(const XrLirModule *m, XrLirType elemen
 static bool lir_inline_array_element_supported(const XrLirModule *m, XrLirType type) {
     const XrLirTypeData *data = &m->types[type - XR_LIR_TYPE_COUNT];
     XrLirTypeKind kind = data->shape.kind;
-    /* The sealed TaskResult<null,Never> has no success payload and no
-     * constructible error. Its erased error slot is never active. */
-    if (xr_lir_internal_task_result(m, type))
-        return data->record.arguments[0].type == XR_LIR_UNIT && data->record.arguments[1].type == XR_LIR_UNIT;
     return (kind == XR_LIR_TYPE_RECORD && !data->class_payload_only) || kind == XR_LIR_TYPE_TUPLE ||
         (kind == XR_LIR_TYPE_CLASS && !xr_lir_class_storage(m, type)) ||
         kind == XR_LIR_TYPE_MAP || kind == XR_LIR_TYPE_SET || kind == XR_LIR_TYPE_FIXED_ARRAY ||
@@ -144,9 +140,9 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
         (shape->parameter_count && !shape->parameter_elements) ||
         entry->result == XR_LIR_ARRAY_CELL || entry->result == XR_LIR_ARRAY_REF)
         return false;
-    if (entry->result == XR_LIR_ARRAY ? !xr_lir_internal_array_element(m, shape->result_element) :
+    bool array = entry->result == XR_LIR_ARRAY || entry->result == XR_LIR_TASK_ARRAY;
+    if (array ? !xr_lir_internal_array_element(m, shape->result_element) :
         shape->result_element != XR_LIR_TYPE_INVALID) return false;
-    bool array = entry->result == XR_LIR_ARRAY;
     if (entry->result == XR_LIR_STATE || entry->result == XR_LIR_STATE_REF ||
         entry->result == XR_LIR_STRING_CELL || entry->result == XR_LIR_I64_CELL) return false;
     for (uint32_t p = 0; p < entry->parameter_count; ++p) {
@@ -206,7 +202,7 @@ XR_FUNC bool xr_lir_internal_array_intrinsic_valid(const XrLirModule *m, const X
         return entry->parameter_count == 1 && entry->parameters[0] == XR_LIR_ARRAY && entry->result == XR_LIR_STRING;
     case XR_LIR_ARRAY_OP_TASK_ALL_I64:
         return element == XR_LIR_TASK_I64 && entry->parameter_count == 1 &&
-            entry->parameters[0] == XR_LIR_ARRAY && entry->result == XR_LIR_TASK_ARRAY_I64;
+            entry->parameters[0] == XR_LIR_ARRAY && entry->result == XR_LIR_TASK_ARRAY;
     case XR_LIR_ARRAY_OP_TASK_FIRST:
         return xr_lir_task_handle(element) && entry->parameter_count == 1 &&
             entry->parameters[0] == XR_LIR_ARRAY && entry->result == element;
@@ -352,7 +348,7 @@ static void lir_array_catalog_signature(const XrLirModule *m, LirArrayCatalogRow
     case XR_LIR_ARRAY_OP_COPY_STRING_BYTES:
         parameters[0] = XR_LIR_STRING; shapes[0] = XR_LIR_TYPE_INVALID;
         result = XR_LIR_ARRAY; break;
-    case XR_LIR_ARRAY_OP_TASK_ALL_I64: result = XR_LIR_TASK_ARRAY_I64; break;
+    case XR_LIR_ARRAY_OP_TASK_ALL_I64: result = XR_LIR_TASK_ARRAY; break;
     case XR_LIR_ARRAY_OP_TASK_FIRST: result = element; break;
     case XR_LIR_ARRAY_OP_GET:
         arity = 2; parameters[1] = XR_LIR_I64; result = item; break;
@@ -380,7 +376,8 @@ static void lir_array_catalog_signature(const XrLirModule *m, LirArrayCatalogRow
     }
     *entry = (XrLirIntrinsic){id, parameters, arity, result, true, 0};
     row->description = (XrLirArrayIntrinsic){id, shapes, arity,
-        operation == XR_LIR_ARRAY_OP_GET ? inner : result == XR_LIR_ARRAY ? element : XR_LIR_TYPE_INVALID,
+        operation == XR_LIR_ARRAY_OP_GET ? inner : operation == XR_LIR_ARRAY_OP_TASK_ALL_I64 ? XR_LIR_I64 :
+            result == XR_LIR_ARRAY ? element : XR_LIR_TYPE_INVALID,
         operation == XR_LIR_ARRAY_OP_NEW, operation};
 }
 
@@ -693,11 +690,11 @@ XR_FUNC XrLirType xr_lir_internal_array_result(const XrLirModule *m,
         return m->array_intrinsics ? m->array_intrinsics[index].result_element : XR_LIR_TYPE_INVALID;
     }
     if (v->op == XR_LIR_OWNER_EMPTY) return (XrLirType)v->bits;
-    /* A joined Thread's Array has the element its handle family names. */
-    if (input && v->op == XR_LIR_THREAD_JOIN && input->type == XR_LIR_TASK_ARRAY_I64) return XR_LIR_I64;
+    if ((v->op == XR_LIR_GO || v->op == XR_LIR_SCOPED_GO) && v->callee && v->callee <= m->function_count)
+        return m->functions[v->callee - 1].array_result;
     if (input && (v->op == XR_LIR_CELL_NEW || xr_lir_cell_load(v->op) || v->op == XR_LIR_ARRAY_RETAIN ||
         v->op == XR_LIR_ARRAY_BORROW || v->op == XR_LIR_ARRAY_REF_READ || v->op == XR_LIR_ARRAY_HOLD ||
-        v->op == XR_LIR_ARRAY_UNHOLD || v->op == XR_LIR_PARAMETER_ADOPT))
+        v->op == XR_LIR_ARRAY_UNHOLD || v->op == XR_LIR_PARAMETER_ADOPT || v->op == XR_LIR_THREAD_JOIN))
         return input->array_element;
     return XR_LIR_TYPE_INVALID;
 }

@@ -18,14 +18,6 @@
 
 #include <string.h>
 
-static inline bool xrt_value_image_nullable_bytes(const XrtValueImage *image, uint32_t type) {
-    if (!image || !image->types || !type || type > image->type_count) return false;
-    const XrtValueImageType *optional = &image->types[type - 1];
-    return optional->kind == XRT_VALUE_NULLABLE && optional->nullable_element &&
-        optional->nullable_element <= image->type_count &&
-        image->types[optional->nullable_element - 1].kind == XRT_VALUE_ARRAY_U8;
-}
-
 /* The Context class row: one immutable i64 named _chain, no parent, no storage. */
 static inline bool xrt_value_image_context_shape(const XrtValueImage *image,uint32_t type) {
     if (!image || !image->types || !image->slots || !image->names || !type || type>image->type_count) return false;
@@ -230,12 +222,6 @@ static inline bool xrt_value_image_record_union(const XrtValueImage *image, uint
         else if (!xrt_value_json_scalar_array_kind(child->kind) || child->element) return false;
     }
     return scalar && record;
-}
-
-static inline bool xrt_value_image_payloadless_sum(const XrtValueImageType *row) {
-    return row->kind == XRT_VALUE_SUM && xrt_value_image_type_owner_free(row) &&
-        !row->field_count && !row->sum_tag && row->sum_payload == row->sum_tag_size &&
-        xrt_payloadless_sum_layout(row->variant_count, row->sum_tag_size, row->size, row->alignment);
 }
 
 /* The only forward value dependency is the Array in this adjacent pair.

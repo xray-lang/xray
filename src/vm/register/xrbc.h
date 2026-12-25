@@ -346,16 +346,16 @@ typedef enum XrRbcRegisterKind {
     XR_RBC_I64_BINDING,
     XR_RBC_MAP_STRING_I64, XR_RBC_MAP_STRING_I64_CELL, XR_RBC_MAP_STRING_I64_REF,
     XR_RBC_BOXED, XR_RBC_ARRAY_F64, XR_RBC_ARRAY_F64_CELL, XR_RBC_ARRAY_F64_REF,
-    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY_I64,
+    XR_RBC_TASK_I64, XR_RBC_TASK_UNIT, XR_RBC_TASK_GROUP, XR_RBC_TASK_STRING, XR_RBC_TASK_ARRAY,
     XR_RBC_ARRAY_BOOL, XR_RBC_ARRAY_BOOL_CELL, XR_RBC_ARRAY_BOOL_REF,
     XR_RBC_ARRAY_U32, XR_RBC_ARRAY_U32_CELL, XR_RBC_ARRAY_U32_REF,
-    XR_RBC_TASK_BYTES, XR_RBC_TASK_BOOL, XR_RBC_TASK_AGGREGATE,
+    XR_RBC_TASK_BOOL,
     XR_RBC_REGISTER_KIND_COUNT
 } XrRbcRegisterKind;
 
 static inline bool xr_rbc_task_kind(XrRbcRegisterKind kind) {
     return kind == XR_RBC_TASK_BOOL || kind == XR_RBC_TASK_I64 || kind == XR_RBC_TASK_UNIT || kind == XR_RBC_TASK_STRING ||
-        kind == XR_RBC_TASK_ARRAY_I64 || kind == XR_RBC_TASK_BYTES || kind == XR_RBC_TASK_AGGREGATE;
+        kind == XR_RBC_TASK_ARRAY;
 }
 /* A worker's business error is not part of the register kind: the typed flow
  * records it as the owned handle's origin. */

@@ -402,7 +402,7 @@ static bool rbc_value_array_access_valid(const XrRbcModule *module,const XrRbcVa
             return true;
         }
         if (a.index==XR_LIR_ARRAY_OP_TASK_ALL_I64)
-            return kind==XRT_VALUE_ARRAY_TASK_I64 && a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_TASK_ARRAY_I64);
+            return kind==XRT_VALUE_ARRAY_TASK_I64 && a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_TASK_ARRAY);
         if (a.index==XR_LIR_ARRAY_OP_TASK_FIRST)
             return a.count==1 && rbc_value_scalar(code,function,a.result,task);
         if (a.index==XR_LIR_ARRAY_OP_LEN) return a.count==1 && rbc_value_scalar(code,function,a.result,XR_RBC_BITS);

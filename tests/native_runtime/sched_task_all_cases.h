@@ -43,7 +43,7 @@ static void task_all_allocation_failure(void *deny_result) {
     if (deny_result) xrt_billing_owner_fail_after(s->billing,0);
     XrtTaskResult result={0};
     CHECK(xrt_sched_await(s,output,&result)==XRT_MANAGED_OK);
-    CHECK(!deny_result && result.kind==XRT_TASK_ARRAY_I64 && !watched(s) && s->fault==XRT_MANAGED_OK);
+    CHECK(!deny_result && result.kind==XRT_TASK_ARRAY && !watched(s) && s->fault==XRT_MANAGED_OK);
     CHECK(xrt_sched_await(s,input,&result)==XRT_MANAGED_OK && result.kind==XRT_TASK_VALUE && result.value==41);
     xrt_native_task_release(input,1);
     xrt_native_task_release(output,1);

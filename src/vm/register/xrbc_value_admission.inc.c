@@ -407,7 +407,7 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
         !rbc_task_captures_valid(worker) || (worker->state_capture && !rbc_state_worker(module, a.index)) ||
         worker->aggregate_parameter_count || worker->aggregate_result_type ||
         logical > a.count || worker->spill_parameter_count != a.count - logical ||
-        (worker->result_kind != XR_RBC_BITS && worker->result_kind != XR_RBC_STRING && worker->result_kind != XR_RBC_ARRAY_I64)) return false;
+        (worker->result_kind != XR_RBC_BITS && !rbc_direct_managed_kind(worker->result_kind))) return false;
     if (callee->error_type) {
         if (worker->callable || !rbc_task_error_row(module, callee->error_type)) return false;
         const XrtValueImage *image = xr_rbc_module_value_image(module);
@@ -446,25 +446,23 @@ static bool rbc_task_spawn_valid(const XrRbcModule *module, const XrRbcValueCode
             (rbc_value_adopted_formal(callee,p) && !rbc_value_owner(module,caller,args[p],true))) return false;
         managed = true;
     }
-    bool array = worker->result_kind == XR_RBC_ARRAY_I64;
-    bool string = worker->result_kind == XR_RBC_STRING;
-    XrtValueKind expected = array ? XRT_VALUE_ARRAY_I64 : string ? XRT_VALUE_STRING :
+    const bool array = rbc_task_array_result(module, callee);
+    const bool string = worker->result_kind == XR_RBC_STRING;
+    XrtValueKind expected = string ? XRT_VALUE_STRING :
         worker->unit_result ? XRT_VALUE_UNIT : worker->bool_result ? XRT_VALUE_BOOL : XRT_VALUE_I64;
     /* A worker with no value homes, only ever a Thread's scalar body here,
      * returns its scalar in a register. */
     uint32_t result_type = rbc_result_value_type(callee);
-    const XrtValueImage *image = xr_rbc_module_value_image(module);
-    if (xrt_task_aggregate_shape(image, result_type, NULL))
-        return !callee->error_type && !a.window && worker->result_kind == XR_RBC_BITS &&
-            rbc_value_scalar(caller, function, a.result, XR_RBC_TASK_AGGREGATE);
-    if (xrt_value_image_nullable_bytes(image, result_type))
-        return !callee->error_type && worker->result_kind == XR_RBC_BITS &&
-            !(a.window & (XR_RBC_SPAWN_THREAD | XR_RBC_SPAWN_BACKGROUND)) &&
-            rbc_value_scalar(caller, function, a.result, XR_RBC_TASK_BYTES);
-    bool result = result_type ? rbc_image_value_kind(xr_rbc_module_value_image(module), result_type) == expected :
-        !array && !string;
+    bool result = array || (result_type ?
+        rbc_image_value_kind(xr_rbc_module_value_image(module), result_type) == expected : !string);
     return (managed || string || array || callee->error_type || (a.window & XR_RBC_SPAWN_THREAD)) && result &&
-        rbc_value_scalar(caller, function, a.result, array ? XR_RBC_TASK_ARRAY_I64 : string ? XR_RBC_TASK_STRING : rbc_scalar_task_kind(worker));
+        rbc_value_scalar(caller, function, a.result, array ? XR_RBC_TASK_ARRAY : string ? XR_RBC_TASK_STRING : rbc_scalar_task_kind(worker));
+}
+/* The register of a task whose TaskResult holds a success of KIND. A type
+ * without a kind of task of its own arrives in an Array. */
+static XrRbcRegisterKind rbc_observed_task_kind(XrtValueKind success) {
+    return success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING : success == XRT_VALUE_UNIT ? XR_RBC_TASK_UNIT :
+        success == XRT_VALUE_BOOL ? XR_RBC_TASK_BOOL : success == XRT_VALUE_I64 ? XR_RBC_TASK_I64 : XR_RBC_TASK_ARRAY;
 }
 static bool rbc_value_owner(const XrRbcModule *module,const XrRbcValueCode *code,uint32_t value,bool destination) {
     return rbc_value_string(module,code,value,destination) || rbc_value_container(module,code,value,destination) ||
@@ -1152,16 +1150,13 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             !a.window;
     case XR_RBC_VALUE_TASK_POLL: {
         const XrLirValueHome *result = rbc_value_home(code, a.result);
-        XrtValueKind success = XRT_VALUE_UNIT;
+        const XrtValueImage *image = xr_rbc_module_value_image(module);
+        uint32_t success = 0;
         return result && !a.first && rbc_task_value_error(code, a.result) == a.index &&
             (!a.index || rbc_task_error_row(module, a.index)) && !a.count && !a.other && !a.window &&
             rbc_value_inline(module, code, a.result, true) &&
-            xrt_task_observation_shape(xr_rbc_module_value_image(module), result->type, &success) &&
-            (success != XRT_VALUE_SUM || (!a.index && xr_rbc_module_code_owner(module))) &&
-            rbc_value_scalar(code, function, a.source, success == XRT_VALUE_SUM ? XR_RBC_TASK_AGGREGATE :
-                success == XRT_VALUE_ARRAY_I64 ? XR_RBC_TASK_ARRAY_I64 :
-                success == XRT_VALUE_STRING ? XR_RBC_TASK_STRING :
-                success == XRT_VALUE_UNIT ? XR_RBC_TASK_UNIT : success == XRT_VALUE_BOOL ? XR_RBC_TASK_BOOL : XR_RBC_TASK_I64);
+            xrt_task_observation_shape(image, result->type, &success) &&
+            rbc_value_scalar(code, function, a.source, rbc_observed_task_kind(rbc_image_value_kind(image, success)));
     }
     case XR_RBC_VALUE_ERROR_SNAPSHOT: {
         uint32_t type = rbc_error_literal_type(module, a.index, a.other, true);
@@ -1231,11 +1226,9 @@ XR_FUNC bool xr_rbc_value_instruction_valid(const XrRbcModule *module,
             fields[1].offset == sizeof(int64_t) && fields[1].offset < tuple->size;
     }
     case XR_RBC_VALUE_TASK_ARRAY_RESULT: return !a.source && !a.other && rbc_value_container(module, code, a.result, true) &&
-        rbc_value_kind(module, code, a.result) == XRT_VALUE_ARRAY_I64;
+        xrt_value_kind_is_array(rbc_value_kind(module, code, a.result)) &&
+        !xrt_value_kind_is_task_array(rbc_value_kind(module, code, a.result));
     case XR_RBC_VALUE_TASK_STRING_RESULT: return !a.source && !a.other && rbc_value_string(module, code, a.result, true);
-    case XR_RBC_VALUE_TASK_BYTES_RESULT:
-        return owned && !a.source && !a.other && !a.index &&
-            rbc_value_host_nullable_backing(module, code, a.result, XRT_VALUE_ARRAY_U8);
     case XR_RBC_VALUE_TASK_OWNER_SPAWN: return rbc_task_spawn_valid(module, code, function, a);
     case XR_RBC_VALUE_STRING_RUNES:
         return !a.index && !a.other && !a.window && !a.first && !a.count &&
