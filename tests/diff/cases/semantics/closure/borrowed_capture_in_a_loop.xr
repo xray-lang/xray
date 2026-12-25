@@ -1,0 +1,12 @@
+// anchor: canonical-borrowed-capture-in-a-loop
+// A function whose closure stays inside it and reads what the function was lent,
+// called often enough to be expanded where it is called.
+class One {
+    init() {}
+    base(n: i64) -> i64 { return n }
+}
+fn apply(n: i64, call: fn(i64) -> i64) -> i64 { return call(n) }
+fn closure(step: One, n: i64) -> i64 {
+    return apply(n, (v: i64) => step.base(v))
+}
+for (n in 0..5) { print(closure(One(), n)) }
