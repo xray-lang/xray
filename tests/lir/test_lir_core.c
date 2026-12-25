@@ -316,7 +316,7 @@ static void invoke_rejects_forged_error(void) {
  * retire the operand before the callee returns. */
 /* SUM_NEW moves its owner operands into the payload; SUM_GET lends a field
  * that stays in its block while the sum is still owned. */
-static void scalar_union_invoke_shape(void) {
+static void checked_call_union_shape(void) {
     XrLirModule *module = NULL;
     OK(xr_lir_module_create(NULL, &module));
     const XrLirRecordField owned[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_STRING}, {.type=XR_LIR_RUNE},
@@ -332,11 +332,12 @@ static void scalar_union_invoke_shape(void) {
     OK(xr_lir_sum_type(module, scalar, 2, pair, 2, &scalar_union));
     OK(xr_lir_sum_type(module, duplicate, 2, pair, 2, &repeated));
     OK(xr_lir_sum_type(module, owned, 1, empty_arm, 2, &missing));
-    CHECK(xr_lir_invoke_scalar_union(module, owned_union) && xr_lir_invoke_edge_owner_type(module, owned_union));
-    CHECK(xr_lir_invoke_scalar_union(module, scalar_union) && !xr_lir_invoke_edge_owner_type(module, scalar_union));
-    /* An enum may carry the same owner in several members; a union may not. */
-    CHECK(!xr_lir_invoke_scalar_union(module, repeated) && xr_lir_invoke_edge_owner_type(module, repeated));
-    CHECK(!xr_lir_invoke_scalar_union(module, missing) && !xr_lir_invoke_edge_owner_type(module, missing));
+    const struct { XrLirType type; bool owner; } rows[] = {{owned_union, true}, {scalar_union, false},
+        {repeated, true}, {missing, false}};
+    for (size_t i = 0; i < sizeof(rows) / sizeof(*rows); ++i) {
+        CHECK(xr_lir_block_owner_type(module, rows[i].type) == rows[i].owner);
+        CHECK(xr_lir_internal_invoke_result_type(module, rows[i].type));
+    }
     xr_lir_module_destroy(module);
 }
 
@@ -3326,7 +3327,7 @@ int main(void) {
     invoke_rejects_forged_error();
     invoke_error_landing_is_ordinary_code();
     invoke_forwards_local_owner_operands();
-    scalar_union_invoke_shape();
+    checked_call_union_shape();
     sum_payload_ownership();
     sum_field_take();
     test_startup_error_contract();

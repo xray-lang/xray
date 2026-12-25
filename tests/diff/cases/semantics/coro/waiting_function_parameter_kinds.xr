@@ -1,0 +1,117 @@
+// A function that waits still has every argument afterwards, whatever its type.
+// The caller's value stays the caller's.
+struct P { s: string; i: i64 }
+struct Deep { p: P; list: Array<string>; none: string? }
+enum E { One { a: string, n: i64 }, Many { xs: Array<P> }, Two }
+class C {
+    s: string
+    init(s: string) { this.s = s }
+}
+
+fn step(n: i64) -> i64 {
+    Task.yieldNow()
+    return n + 1
+}
+fn record(p: P, times: i64) -> string {
+    var n = 0
+    for (_ in 0..times) { n = step(n) }
+    return "${p.s}${p.i}/${n}"
+}
+fn deep(d: Deep, more: Deep?) -> i64 {
+    var n = step(0)
+    print(d.p.s)
+    if (more != null) {
+        n = step(n)
+        print(more.p.s + (more.none ?? "-"))
+    }
+    return n + len(d.list)
+}
+fn choice(e: E, f: E?) -> string {
+    _ = step(0)
+    const first = match (e) { E.One { a, n } => "${a}${n}", E.Many { xs } => "many${len(xs)}${xs[0].s}", E.Two => "two" }
+    _ = step(0)
+    if (f == null) { return first + "+none" }
+    return first + match (f) { E.One { a, n } => "+${a}${n}", E.Many { xs } => "+many${len(xs)}", E.Two => "+two" }
+}
+fn both(t: (string, i64, P), u: string | i64 | P) -> string {
+    const (a, b, c) = t
+    _ = step(b)
+    var out = "${a}${b}${c.s}"
+    _ = step(b)
+    if (u is string) { out += u }
+    if (u is i64) { out += "${u + 1}" }
+    if (u is P) { out += u.s }
+    return out
+}
+fn ends(pair: (Sender<string>, Receiver<string>), c: C?) -> string {
+    const (tx, rx) = pair
+    _ = tx.send("sent")
+    _ = step(0)
+    const got = match (rx.recv()) { Recv.Value { value } => value, _ => "closed" }
+    return got + (c?.s ?? "?")
+}
+fn functions(f: (fn(string) -> string, i64), g: (fn() -> i64)?) -> string {
+    _ = step(0)
+    const (call, n) = f
+    _ = step(0)
+    return call("${n}") + "${g == null}"
+}
+// The part that a wait separates from its use is one of several arguments.
+fn generic<T, U>(a: T, b: U, n: i64) -> (U, T) {
+    if (n > 0) { return generic(a, b, step(n) - 2) }
+    return (b, a)
+}
+// An error leaves with the same arguments kept and released.
+enum Bad { Neg { p: P } }
+fn fails(p: P, e: E, n: i64) throws(Bad) -> P {
+    _ = step(n)
+    if (n < 0) { throw Bad.Neg { p: p } }
+    _ = step(n)
+    return match (e) { E.One { a, n } => P{s: p.s + a, i: n}, _ => p }
+}
+
+fn run(tag: string) {
+    const p = P{s: tag, i: 7}
+    print(record(p, 0))
+    print(record(p, 3))
+    const d = Deep{p: p, list: ["l"], none: null}
+    print("${deep(d, null)}")
+    print("${deep(d, Deep{p: P{s: "m", i: 0}, list: [], none: "n"})}")
+    print("${len(d.list)}")
+    print(choice(E.One { a: tag, n: 2 }, null))
+    print(choice(E.Many { xs: [p, p] }, E.One { a: "o", n: 3 }))
+    print(choice(E.Two, E.Two))
+    print(both((tag, 1, p), "text"))
+    print(both((tag, 2, p), 41))
+    print(both((tag, 3, p), p))
+    const (x, y) = generic([p], E.One { a: "g", n: 1 }, 3)
+    print(match (x) { E.One { a, n } => a, _ => "?" } + y[0].s)
+    try {
+        print(fails(p, E.One { a: "!", n: 9 }, 1).s)
+        print(fails(p, E.Two, 1).s)
+        print(fails(p, E.Many { xs: [] }, -1).s)
+    } catch (e) { match (e) { Bad.Neg { p } => print("bad" + p.s) } }
+}
+
+run("a")
+await go run("b")
+const suffix = "z"
+print(functions(((s: string) => s + suffix, 4), null), functions(((s: string) => s, 5), () => 1))
+const (tx, rx) = Channel<string>(1)
+print(ends((tx, rx), C("c")), ends((tx, rx), null))
+
+// The arguments of a task that is cancelled while it waits are released. It says
+// that it runs, so that the cancellation finds its cleanup registered.
+fn waits(p: P, e: E, ready: Sender<i64>, rx: Receiver<i64>) {
+    defer { print("left", p.s) }
+    _ = ready.send(1)
+    _ = rx.recv()
+    print(p.s, match (e) { E.One { a, n } => a, _ => "" })
+}
+const (itx, irx) = Channel<i64>(1)
+const (stx, srx) = Channel<i64>(1)
+fn start() { waits(P{s: "stopped", i: 0}, E.One { a: "never", n: 0 }, stx, irx) }
+var t = go start()
+_ = srx.recv()
+t.cancel()
+match (t.awaitResult()) { TaskResult.Cancelled => print("cancelled"), _ => print("other") }

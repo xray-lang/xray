@@ -13,8 +13,10 @@
 #include "xnative_array_backing.h"
 #include "xnative_hash_table.h"
 #include "xnative_capture_backing.h"
+#include "xnative_channel.h"
 #include "xnative_place.h"
 #include "xnative_status.h"
+#include "xnative_values.h"
 #include "base/xchecks.h"
 #include "shared/xr_text_kernel.h"
 #include <stdalign.h>
@@ -334,18 +336,22 @@ static XrtManagedStatus array_inline_dynamic_create(XrtManagedOps *ops, const Xr
 }
 
 /* TYPE is the plan of the element, and SHAPE is what it describes. */
-static bool array_inline_collection_row_valid(const XrtValuePlan *type, const XrtValuePlanSpec *shape, const void *row) {
+static bool array_inline_owner_row_valid(const XrtValuePlan *type, const XrtValuePlanSpec *shape, const void *row) {
     XrtManagedHeader *owner = NULL;
     memcpy(&owner, row, sizeof(owner));
     if (shape->kind == XRT_VALUE_ARRAY_INLINE)
         return xrt_array_backing_inline_matches(owner, shape->element);
+    if (xrt_value_kind_is_atomic(shape->kind)) return xrt_native_atomic_matches(owner, shape->kind);
+    if (xrt_value_kind_is_channel_endpoint(shape->kind)) return xrt_channel_endpoint_matches(owner, shape->kind);
     return xrt_value_kind_is_hash(shape->kind) ? xrt_hash_matches(owner, type) :
         shape->kind == XRT_VALUE_MAP_STRING_I64 ? xrt_map_backing_matches(owner) :
         xrt_backing_array_matches(owner, xrt_backing_array_kind_from_value(shape->kind));
 }
 
-static bool array_inline_collection_row(const XrtValuePlanSpec *shape) {
-    return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_map_or_set(shape->kind);
+/* A row that is one counted reference, other than an object of a class. */
+static bool array_inline_owner_row(const XrtValuePlanSpec *shape) {
+    return xrt_value_plan_nested_array_element(shape) || xrt_value_kind_is_map_or_set(shape->kind) ||
+        xrt_value_kind_is_handle(shape->kind);
 }
 
 /* Class rows own the same object under the Array's exact class plan. */
@@ -665,7 +671,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_aggregate_set(XrtPlace bind
     XrtValuePlanSpec shape;
     const XrtRuntimeTypeSpec *layout = array_inline_type(ops, &shape);
     if (!row || layout->code.context != element || (uintptr_t)row % shape.alignment || shape.json_scalar ||
-        shape.kind == XRT_VALUE_CLASS || array_inline_collection_row(&shape) || xrt_value_plan_is_recursive_array_sum(element))
+        shape.kind == XRT_VALUE_CLASS || array_inline_owner_row(&shape) || xrt_value_plan_is_recursive_array_sum(element))
         return XRT_MANAGED_ARGUMENT;
     if (shape.kind == XRT_VALUE_SUM && !xrt_value_row_valid(element, row, true)) return XRT_MANAGED_ARGUMENT;
     XRT_PROVEN(xrt_value_row_valid(element, row, true), "an aggregate replacement is a value of the Array's element");
@@ -682,7 +688,7 @@ XR_FUNCDEF XrtManagedStatus xrt_array_backing_inline_nested_set(XrtPlace binding
         const XrtValuePlan *expected = layout->code.context;
         if (shape.class_storage ||
             !xrt_class_backing_assignable(item, expected)) return XRT_MANAGED_ARGUMENT;
-    } else if (!array_inline_collection_row(&shape) || !array_inline_collection_row_valid(layout->code.context, &shape, &item))
+    } else if (!array_inline_owner_row(&shape) || !array_inline_owner_row_valid(layout->code.context, &shape, &item))
         return XRT_MANAGED_ARGUMENT;
     return inline_array_edit(binding, ops, (InlineArrayEdit){.layout=layout,
         .row=&item, .row_owner=item, .setting=true, .nested=true, .index=index});

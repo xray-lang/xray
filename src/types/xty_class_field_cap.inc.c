@@ -37,7 +37,9 @@ static XrXirStatus class_field_leaf(XrXirCompileContext *budget,const XrXirTypes
         return element && !element->parameter_span && (element->kind==XR_XIR_TYPE_NOMINAL ||
             element->kind==XR_XIR_TYPE_NULLABLE || element->kind==XR_XIR_TYPE_ARRAY ||
             element->kind==XR_XIR_TYPE_TUPLE || element->kind==XR_XIR_TYPE_MAP ||
-            element->kind==XR_XIR_TYPE_SET || element->kind==XR_XIR_TYPE_CALLABLE) ? XR_XIR_OK : XR_XIR_BAD_TYPE;
+            element->kind==XR_XIR_TYPE_SET || element->kind==XR_XIR_TYPE_CALLABLE ||
+            element->kind==XR_XIR_TYPE_ATOMIC || xr_xir_type_kind_is_channel_endpoint(element->kind)) ?
+            XR_XIR_OK : XR_XIR_BAD_TYPE;
     }
     if (node->kind!=XR_XIR_TYPE_NOMINAL || !types->nominals ||
         (types->nominals->declarations!=NULL)==(types->nominals->identities!=NULL) ||

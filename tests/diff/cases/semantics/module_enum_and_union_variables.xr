@@ -1,0 +1,51 @@
+// A module variable holds an enum or a union with any payload. Reading it
+// gives a value of its own, which a later assignment does not change.
+struct P { s: string; i: i64 }
+enum E { One { a: string }, Many { xs: Array<i64>, p: P }, Two }
+
+const text: i64 | string = "u"
+var word: i64 | string = 5
+const one = E.One { a: "x" }
+var many = E.Many { xs: [1], p: P{s: "p", i: 2} }
+var pair: (E, string)? = null
+const numbers = [1, 2]
+const list: Array<i64> | Map<string, i64> = numbers
+var row: i64 | P = 4
+
+fn show(e: E) {
+    match (e) {
+        E.One { a } => print("one", a),
+        E.Many { xs, p } => print("many", xs, p.s, p.i),
+        E.Two => print("two"),
+    }
+}
+fn set(n: i64) {
+    word = "text ${n}"
+    pair = (one, "pair${n}")
+    row = P{s: "g", i: n}
+    if (n > 1) { many = E.Two }
+}
+fn all() {
+    if (text is string) { print(text) }
+    const w = word
+    if (w is string) { print(w) } else { print("int") }
+    show(one)
+    show(many)
+    const both = pair
+    if (both != null) {
+        const (e, s) = both
+        show(e)
+        print(s)
+    }
+    const l = list
+    if (l is Array<i64>) { print(l) }
+    const r = row
+    if (r is P) { print(r.s, r.i) } else { print("no row") }
+}
+all()
+const before = many
+set(1)
+all()
+set(2)
+all()
+show(before)

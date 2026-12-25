@@ -23,7 +23,7 @@ static bool rbc_state_register_kind(uint32_t kind, XrRbcRegisterKind *payload) {
 }
 static bool xr_rbc_state_payload_kind(uint32_t kind) {
     XrRbcRegisterKind payload;
-    return xrt_value_kind_has_fields(kind) || kind==XRT_VALUE_NULLABLE || kind==XRT_VALUE_FUNCTION ||
+    return xrt_value_kind_has_fields(kind) || kind==XRT_VALUE_SUM || kind==XRT_VALUE_NULLABLE || kind==XRT_VALUE_FUNCTION ||
         xrt_value_kind_is_map_or_set((XrtValueKind)kind) || kind==XRT_VALUE_CLASS ||
         xrt_value_kind_is_array(kind) || xrt_value_kind_is_atomic(kind) ||
         xrt_value_kind_is_channel_endpoint(kind) ||
@@ -103,20 +103,6 @@ static bool rbc_state_image_shape(const XrtValueImage *image) {
     }
     return true;
 }
-static bool rbc_state_scalar_sum(const XrtValueImage *image, uint32_t index) {
-    const XrtValueImageType *row = &image->types[index];
-    return row->kind == XRT_VALUE_SUM && !row->flags && row->field_count && xrt_value_image_type_owner_free(row);
-}
-static bool rbc_state_owned_sum(const XrtValueImage *image, uint32_t index) {
-    if (index && xrt_value_image_recursive_array_pair(image, index - 1)) return true;
-    const XrtValueImageType *row = &image->types[index];
-    if (row->kind != XRT_VALUE_SUM || row->flags || row->dynamic_owners != 1 ||
-        row->owned_count || !row->field_count) return false;
-    for (uint32_t i = 0; i < row->field_count; ++i)
-        if (!xrt_value_image_ordinary_class(image, image->slots[row->first_field + i].type)) return false;
-    return true;
-}
-
 static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
     if (!spec || !rbc_state_image_shape(spec->values) || !spec->module_count ||
         !rbc_state_vector(spec->modules,spec->module_count,sizeof(*spec->modules)) ||
@@ -138,14 +124,9 @@ static bool rbc_state_spec_shape(const XrtModuleLayoutSpec *spec) {
         if (slot->module >= spec->module_count || !slot->type || slot->type > spec->values->type_count ||
             (slot->flags & ~XRT_MODULE_SLOT_MUTABLE)) return false;
         const XrtValueImageType *type = &spec->values->types[slot->type - 1];
-        /* The image check has already validated the complete marked JSON layout. */
-        bool json_value = xrt_value_image_json_scalar(type);
-        bool pod = xrt_value_image_type_owner_free(type) && (type->kind == XRT_VALUE_FIXED_INT ||
-            type->kind == XRT_VALUE_NULLABLE);
-        bool scalar_sum = rbc_state_scalar_sum(spec->values, slot->type - 1);
-        bool payloadless_sum = xrt_value_image_payloadless_sum(type);
-        bool owned_sum = rbc_state_owned_sum(spec->values, slot->type - 1);
-        if ((!xr_rbc_state_payload_kind(type->kind) && !pod && !payloadless_sum && !scalar_sum && !owned_sum && !json_value) ||
+        /* The image check has validated the layout behind every kind. */
+        bool pod = xrt_value_image_type_owner_free(type) && type->kind == XRT_VALUE_FIXED_INT;
+        if ((!xr_rbc_state_payload_kind(type->kind) && !pod) ||
             slot->size != type->size || slot->alignment != type->alignment ||
             slot->alignment > spec->payload_alignment || slot->offset % slot->alignment || slot->offset < end ||
             slot->offset > spec->payload_size || slot->size > spec->payload_size - slot->offset) return false;

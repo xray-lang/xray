@@ -468,6 +468,7 @@ static bool rbc_lir_array_event_metadata(RbcLirCompiler *c,XrRbcValueAccess *acc
             xrt_value_image_nested_array_element(image, type->element - 1) ||
             (type->element < binding->type &&
                 (xrt_value_kind_is_map_or_set(image->types[type->element - 1].kind) ||
+                xrt_value_kind_is_handle(image->types[type->element - 1].kind) ||
                 xrt_value_image_array_row_set(image, type->element - 1))));
     bool vacate = access->index == XR_LIR_ARRAY_OP_VACATE && type->kind == XRT_VALUE_ARRAY_INLINE;
     if (!push && !set && !vacate) return true;

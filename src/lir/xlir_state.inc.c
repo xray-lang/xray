@@ -10,19 +10,11 @@
  *   Layout storage is committed only after all input arrays are copied.
  *   Reference shapes belong to SSA values inside the same module owner.
  */
-/* Reading a State slot must copy the selected arm into a new value home.
- * Each populated field here owns exactly one ordinary class reference. */
+/* Reading a State slot copies the selected arm of such a sum, with a
+ * reference of its own for each owner in it, into a new value home. */
 XR_FUNC bool xr_lir_state_owned_sum(const XrLirModule *m, XrLirType type) {
-    if (xr_lir_recursive_array_sum_type(m, type)) return true;
     const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-    if (!row || row->shape.kind != XR_LIR_TYPE_SUM || row->record.flags || row->record.name ||
-        !row->layout.managed || !row->variant_count || !row->fields) return false;
-    XrLirSumVariant last = row->variants[row->variant_count - 1];
-    for (uint32_t i = 0; i < last.field_begin + last.field_count; ++i) {
-        XrLirType field = row->fields[i].type;
-        if (!xr_lir_class_payload(m, field, NULL) || xr_lir_class_storage(m, field)) return false;
-    }
-    return true;
+    return row && row->shape.kind == XR_LIR_TYPE_SUM && row->record.flags != LIR_SUM_JSON_SCALAR && row->layout.managed;
 }
 
 XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type, uint32_t *size, uint32_t *alignment) {
@@ -49,17 +41,10 @@ XR_FUNC bool xr_lir_internal_state_payload(const XrLirModule *m, XrLirType type,
             *size = sizeof(void *); *alignment = _Alignof(void *); return true;
         }
         if (xr_lir_type_view(m, type, &view) != XR_LIR_OK) return false;
-        bool owned_sum = xr_lir_state_owned_sum(m, type);
-        if (view.kind == XR_LIR_TYPE_SUM) {
-            const XrLirTypeData *row = xr_lir_internal_constructed_data(m, type);
-            /* A plain slot read copies no owner. */
-            bool scalar_sum = !row->record.flags && !row->layout.managed;
-            if (!owned_sum && !scalar_sum && row->record.flags != LIR_SUM_PAYLOADLESS_ENUM &&
-                row->record.flags != LIR_SUM_JSON_SCALAR)
-                return false;
-        } else if (view.kind != XR_LIR_TYPE_FIXED_ARRAY && view.kind != XR_LIR_TYPE_NULLABLE) return false;
+        if (view.kind != XR_LIR_TYPE_SUM && view.kind != XR_LIR_TYPE_FIXED_ARRAY && view.kind != XR_LIR_TYPE_NULLABLE)
+            return false;
         if (xr_lir_type_layout(m, type, &layout) != XR_LIR_OK ||
-            (layout.managed && !owned_sum && !xr_lir_json_scalar_type(m, type)) ||
+            (layout.managed && view.kind != XR_LIR_TYPE_SUM) ||
             layout.size > UINT32_MAX) return false;
         *size = (uint32_t)layout.size;
         *alignment = layout.alignment;

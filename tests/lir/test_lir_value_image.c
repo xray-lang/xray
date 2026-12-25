@@ -2015,9 +2015,8 @@ static void inline_arrays_keep_their_element_plan(XrLirType leaf) {
     const XrLirRecordField other_members[] = {{.type=XR_LIR_STRING}, {.type=XR_LIR_ARRAY,.array_element=XR_LIR_U8}};
     LIR(xr_lir_sum_type(module, members, 2, variants, 2, &mixed));
     LIR(xr_lir_sum_type(module, other_members, 2, variants, 2, &unrelated));
-    CHECK(xr_lir_invoke_edge_owner_type(module, mixed));
-    /* An enum of ordinary owners also moves over an edge, by its own plan. */
-    CHECK(xr_lir_invoke_edge_owner_type(module, unrelated));
+    CHECK(xr_lir_block_owner_type(module, mixed));
+    CHECK(xr_lir_block_owner_type(module, unrelated));
     CHECK(xr_lir_internal_invoke_result_type(module, optional));
     const XrLirType invoke_elements[] = {XR_LIR_I1, XR_LIR_I64, XR_LIR_U8, XR_LIR_F64, XR_LIR_STRING};
     for (size_t i = 0; i < sizeof(invoke_elements) / sizeof(*invoke_elements); ++i) {
@@ -2142,7 +2141,7 @@ static void collection_unions_hold_exact_family(void) {
     const XrLirRecordField numeric_fields[] = {{.type=XR_LIR_I64}, {.type=XR_LIR_ARRAY,.array_element=XR_LIR_F64}};
     LIR(xr_lir_sum_type(module, numeric_fields, 2, variants, 2, &roots[collection_count].type));
     for (uint32_t i = 0; i <= collection_count; ++i)
-        CHECK(xr_lir_invoke_collection_union(module, roots[i].type));
+        CHECK(xr_lir_block_owner_type(module, roots[i].type));
     LIR(xr_lir_module_finish(module, NULL));
 
     Owner owner;
@@ -2234,7 +2233,7 @@ static void wrapped_json_object_keeps_its_value_plan(void) {
     const XrLirRecordField fields[] = {{.type=XR_LIR_STRING}, {.type=object}};
     const XrLirSumVariant variants[] = {{.field_count=1}, {.field_begin=1,.field_count=1}};
     LIR(xr_lir_sum_type(module, fields, 2, variants, 2, &mixed));
-    CHECK(xr_lir_invoke_edge_owner_type(module, mixed));
+    CHECK(xr_lir_block_owner_type(module, mixed));
     LIR(xr_lir_module_finish(module, NULL));
 
     Owner owner;

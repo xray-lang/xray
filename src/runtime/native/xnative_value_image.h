@@ -26,21 +26,6 @@ static inline bool xrt_value_image_nullable_bytes(const XrtValueImage *image, ui
         image->types[optional->nullable_element - 1].kind == XRT_VALUE_ARRAY_U8;
 }
 
-/* An Atomic field is admitted in a class payload, never in an ordinary
- * record value. The payload may have a row in a shared value image. */
-static inline bool xrt_value_image_record_has_atomic_field(const XrtValueImage *image,
-    const XrtValueImageType *record) {
-    if (record->kind != XRT_VALUE_RECORD || !image->slots ||
-        record->first_field > image->slot_count || record->field_count > image->slot_count - record->first_field)
-        return false;
-    for (uint32_t i = 0; i < record->field_count; ++i) {
-        uint32_t field = image->slots[record->first_field + i].type;
-        if (field && field <= image->type_count && xrt_value_kind_is_atomic(image->types[field - 1].kind))
-            return true;
-    }
-    return false;
-}
-
 /* The Context class row: one immutable i64 named _chain, no parent, no storage. */
 static inline bool xrt_value_image_context_shape(const XrtValueImage *image,uint32_t type) {
     if (!image || !image->types || !image->slots || !image->names || !type || type>image->type_count) return false;

@@ -174,7 +174,7 @@ static bool record_checked_array_owner(const XrtValuePlanSpec *spec) {
 static bool managed_nullable(const XrtValuePlan *plan) {
     plan = nullable_leaf(plan);
     XrtValueKind kind = plan->view.kind;
-    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_channel_endpoint(kind) ||
+    return kind == XRT_VALUE_STRING || kind == XRT_VALUE_CLASS || xrt_value_kind_is_handle(kind) ||
         xrt_value_kind_has_fields(kind) || xrt_value_spec_function(&plan->view) || nullable_array_kind(kind) ||
         xrt_value_kind_is_map_or_set(kind) || plan->view.json_scalar;
 }
@@ -182,8 +182,7 @@ static bool managed_nullable(const XrtValuePlan *plan) {
 static bool plan_has_checked_leaf_owners(const XrtValuePlanSpec *spec) {
     if (xrt_value_kind_is_map_or_set(spec->kind) ||
         record_inline_scalar_array(spec) || record_map_array(spec) ||
-        xrt_value_kind_is_atomic(spec->kind) ||
-        xrt_value_kind_is_channel_endpoint(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
+        xrt_value_kind_is_handle(spec->kind) || xrt_value_kind_is_task_array(spec->kind)) return true;
     if (spec->kind == XRT_VALUE_NULLABLE) {
         const XrtValuePlan *element = spec->nullable.element;
         return element->checked_leaf_owners || nullable_array_kind(element->view.kind) ||
@@ -216,13 +215,12 @@ static bool plan_has_class_only_fields(const XrtValuePlanSpec *spec) {
     for (size_t i = 0; i < spec->field_count; ++i) {
         const XrtValueSlotSpec *field = &spec->fields[i];
         const XrtValuePlanSpec *member = &field->type->view;
-        if (xrt_value_kind_is_atomic(member->kind) || scalar_optional(field->type) || member->json_scalar ||
-            enum_field(member) || array_of_rows(member) || (field->flags & XRT_VALUE_FIELD_MUTABLE)) return true;
+        if (scalar_optional(field->type) || member->json_scalar || enum_field(member) || array_of_rows(member) || (field->flags & XRT_VALUE_FIELD_MUTABLE)) return true;
     }
     return false;
 }
 /* What a struct, a class or a tuple keeps: every value with a layout of its
- * own. Only a named field keeps an atomic cell, leased tasks or host storage. */
+ * own. Only a named field keeps leased tasks or host storage. */
 static bool record_field(const XrtValuePlan *plan, bool named) {
     if (plan->class_payload_only) return false;
     const XrtValuePlanSpec *spec = &plan->view;
@@ -232,9 +230,8 @@ static bool record_field(const XrtValuePlan *plan, bool named) {
     return (kind != XRT_VALUE_UNIT && scalar_layout(kind, &width, &alignment)) || kind == XRT_VALUE_FIXED_INT ||
         kind == XRT_VALUE_SUM || kind == XRT_VALUE_STRING || kind == XRT_VALUE_ARRAY_INLINE ||
         xrt_value_kind_is_scalar_array(kind) || xrt_value_kind_is_map_or_set(kind) || xrt_value_spec_function(spec) ||
-        xrt_value_kind_is_channel_endpoint(kind) || xrt_value_kind_has_fields(kind) ||
-        (kind == XRT_VALUE_CLASS && (named || !spec->class_storage)) ||
-        (named && (xrt_value_kind_is_atomic(kind) || xrt_value_kind_is_task_array(kind)));
+        xrt_value_kind_is_handle(kind) || xrt_value_kind_has_fields(kind) ||
+        (kind == XRT_VALUE_CLASS && (named || !spec->class_storage)) || (named && xrt_value_kind_is_task_array(kind));
 }
 /* A key is a String, a number, a bool, a rune or an enum without payloads. */
 static bool hash_key_valid(const XrtValuePlan *plan) {
@@ -301,7 +298,7 @@ static bool layout_slots(const XrtValuePlanSpec *spec, const XrtValueSlotSpec *s
             const bool optional = scalar_optional(field.type), rows = array_of_rows(type), sum = enum_field(type);
             if ((type->json_scalar && !spec->record_json_fields) || (optional && !spec->record_scalar_optionals) ||
                 (sum && !spec->record_enum_fields) || (rows && !spec->record_array_rows) ||
-                xrt_value_kind_is_atomic(type->kind) || field.flags) return false;
+                field.flags) return false;
             scalar_optional_field |= optional;
             json_field |= type->json_scalar;
             array_rows |= rows;
@@ -391,7 +388,7 @@ static bool nullable_valid(const XrtValuePlanSpec *spec) {
     if (!scalar_layout(kind, &scalar_size, &scalar_alignment) && kind != XRT_VALUE_STRING && !xrt_value_kind_has_fields(kind) &&
         kind != XRT_VALUE_CLASS && kind != XRT_VALUE_NULLABLE && kind != XRT_VALUE_FIXED_INT && kind != XRT_VALUE_SUM &&
         kind != XRT_VALUE_ERASED_ERROR && kind != XRT_VALUE_FUNCTION && !xrt_value_kind_is_map_or_set(kind) &&
-        !nullable_array_kind(kind) && !xrt_value_kind_is_channel_endpoint(kind)) return false;
+        !nullable_array_kind(kind) && !xrt_value_kind_is_handle(kind)) return false;
     size_t end = spec->nullable.payload_offset + element->view.size;
     if (end > SIZE_MAX - (spec->alignment - 1) ||
         spec->size != ((end + spec->alignment - 1) & ~(spec->alignment - 1)) ||
@@ -1162,8 +1159,7 @@ static bool aggregate_owners_match(const XrtValuePlan *type, const unsigned char
             ++leaf;
         } else {
             if ((check_leaf || xrt_value_kind_is_map_or_set(shape->kind) || record_checked_array_owner(shape) ||
-                xrt_value_kind_is_channel_endpoint(shape->kind) ||
-                xrt_value_kind_is_task_array(shape->kind)) &&
+                xrt_value_kind_is_handle(shape->kind) || xrt_value_kind_is_task_array(shape->kind)) &&
                 (offset || (!owner_lent(payload_child(bytes, 0), check) &&
                     !class_leaf_matches(part, payload_child(bytes, 0), class_field)))) return false;
             ++leaf;

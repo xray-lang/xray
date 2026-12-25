@@ -1,0 +1,27 @@
+text 5 1.5 x true
+3 true 0.5
+3 3
+[[1, 2], [3]] a 2
+{"a": 1} 2
+p c
+one
+["w"] 6
+n 7 8
+10
+3
+some [4] 5
+r node false
+6 3 true
+union
+14 15 30
+40
+true
+refused
+refused
+64
+256
+neg n-3
+a present x
+b present null
+c absent
+no key
