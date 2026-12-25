@@ -1,0 +1,51 @@
+// anchor: canonical-handler-starts-with-a-copy
+// The first statement of a handler binds a value that somebody else still
+// owns, in a handler for one type, for the rest, inside another and in a
+// cleanup.
+enum One { A }
+enum Two { B { at: i64 } }
+fn risky(n: i64) throws(One | Two) -> i64 {
+    if (n == 1) { throw One.A }
+    if (n == 2) { throw Two.B{at: n} }
+    return n
+}
+fn rest(n: i64, s: string, xs: Array<i64>) -> string {
+    var seen = ""
+    try { print(risky(n)) } catch (e) {
+        var other = s
+        other = other + "!"
+        seen = other
+    }
+    try { print(risky(n)) } catch (e: One) {
+        var list = copy xs
+        list.push(n)
+        seen = "${seen} one ${list}"
+    } catch (e) {
+        var other = s
+        seen = "${seen} two ${other}"
+    }
+    return seen
+}
+fn nested(n: i64, s: string) -> string {
+    var seen = s
+    defer {
+        try { print(risky(n)) } catch (e) {
+            var other = s
+            print("cleanup ${other}")
+        }
+    }
+    try {
+        try { print(risky(n)) } catch (e: One) {
+            var other = s
+            seen = "inner ${other}"
+        }
+    } catch (e) {
+        var other = s
+        seen = "outer ${other}"
+    }
+    return seen
+}
+for (n in 0..3) {
+    print(rest(n, "b" + "c", [n]))
+    print(nested(n, "d" + "e"))
+}
