@@ -149,8 +149,9 @@ static bool source_select_prepare(SourceContext *ctx,SourceNode *node,SourceSele
                 uint32_t count = arm.kind == XR_SELECT_SEND ? 2u : 1u;
                 SourceNode *message=arm.value;
                 if (message && source_is(message,XR_HIR_NODE_MOVE)) message=source_only(ctx,message);
-                if (arm.kind == XR_SELECT_SEND && !source_expression(ctx,message,
-                    (SourceExpectedType){true,element,false},payload+1)) return false;
+                if (arm.kind == XR_SELECT_SEND && (!source_expression(ctx,message,
+                    (SourceExpectedType){true,element,false},payload+1) ||
+                    (message==arm.value && !source_handed_over(ctx,message,element)))) return false;
                 XrXirType tuple;
                 if (!source_hir_tuple_type(ctx,members,count,&tuple) ||
                     !source_tuple_construct(ctx,plan->arms[a].node,tuple,payload,count,NULL,value)) return false;

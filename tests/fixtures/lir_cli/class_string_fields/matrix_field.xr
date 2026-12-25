@@ -14,7 +14,7 @@ fn exercise(seed: string) -> Array<Array<string>> {
     const alias = table
     const saved = table.rows
     var next: Array<string> = [seed + "/second"]
-    alias.rows.push(next)
+    alias.rows.push(copy next)
     next.push("extra")
     original.push(["separate"])
     var added = 0

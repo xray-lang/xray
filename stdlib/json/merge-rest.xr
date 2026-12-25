@@ -9,7 +9,7 @@ export fn jsonMerge<T: JSON.Encodable>(parts: WithRest<T>) -> JSON.Object {
     const rest = ref parts.rest
     for (key in rest.keys()) {
         assert(!merged.containsKey(key), "JSON.merge: rest conflicts with a declared top-level field")
-        merged.set(key, rest[key])
+        merged.set(key, copy rest[key])
     }
     return merged
 }

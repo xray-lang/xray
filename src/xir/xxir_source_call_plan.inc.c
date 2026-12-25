@@ -163,6 +163,7 @@ static bool source_hir_call_use(SourceContext *ctx,SourceNode *node,const Source
     ctx->bodies[ctx->function].typed_projections->defaulted=input.defaulted;return true;
 }
 #include "xxir_source_call_binding.inc.c"
+static bool source_handed_over(SourceContext *,const SourceNode *,XrXirType);
 static bool source_default_binding_get(SourceContext *,SourceNode *,uint32_t,uint32_t,const XrXirDefaultBinding **);
 static bool source_hir_default_input(SourceContext *ctx,SourceNode *node,uint32_t function,uint32_t formal,
     SourceValue value,XrXirTypedCallUseInput *input) {
@@ -381,6 +382,8 @@ static bool source_call_complete_argument(SourceContext *ctx,SourceNode *node,
             return source_fail(ctx, argument.syntax, XR_XIR_BAD_TYPE, "a JSON path starts at a JSON.Value or a JSON.Object");
         if (!source_json_carrier(ctx, argument.syntax, value)) return false;
     }
+    if(taking.consuming&&source_call_argument_access(call,a)==XR_CALL_ARG_PLAIN&&
+        !source_handed_over(ctx,argument.syntax,value->type))return false;
     /* What the compiler has an instruction for keeps a reference of its own. */
     if(taking.consuming&&plan->family!=SOURCE_CALL_NATIVE&&source_call_argument_access(call,a)==XR_CALL_ARG_PLAIN&&
         !source_recipe_record(ctx,(XrXirInstruction){XR_XIR_COPY,value->type,{value->id},{0},0,{0}},value))return false;

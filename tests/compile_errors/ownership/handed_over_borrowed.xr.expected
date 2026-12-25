@@ -1,0 +1,12 @@
+--> 6:40 E0383
+`xs` is only borrowed here, so it cannot be handed over; hand over a `copy`, or take the parameter over with `move`
+--> 8:33 E0383
+`row` is only borrowed here, so it cannot be handed over; hand over a `copy`
+--> 10:40 E0383
+`xs` is only borrowed here, so it cannot be handed over; hand over a `copy`
+--> 14:13 E0383
+`row` is only borrowed here, so it cannot be handed over; hand over a `copy`
+--> 16:46 E0383
+`value` is only borrowed here, so it cannot be handed over; hand over a `copy`, or take the parameter over with `move`
+--> 17:53 E0383
+`value` is only borrowed here, so it cannot be handed over; hand over a `copy`, or take the parameter over with `move`

@@ -316,7 +316,67 @@ translate(ref point, 1.0, 2.0)
 |--|--|
 | 无（READ） | 参数绑定不可重绑，其值语义部分只读；不含容器的值可以直接保存或返回，含容器的值写 `copy` 才能保存或返回（§2.14.3） |
 | `ref` | 独占可写 place 借用，修改回写调用方；调用点必须写 `ref place` |
-| `move` | 接收方取得持有权及最终析构责任，参数绑定可重绑并修改其值语义部分；可复制实参在默认模式下可保留逻辑副本，显式 `move value` 保证转移且使源绑定失效 |
+| `move` | 接收方取得持有权及最终析构责任，参数绑定可重绑并修改其值语义部分；已有的容器交给它时写 `move` 或 `copy`，见下文 |
+
+**把容器交给 `move` 参数时要写明意图。** 实参已经有自己的位置（变量、参数、字段、元素、`map.get(key)` 的结果，或某个分支是它们的条件表达式），而且值里有 Array / Map / Set / `JSON.Value`（判断同 §2.14.3）时，写出下面三种之一：
+
+| 写法 | 含义 |
+|--|--|
+| `move x` | 交出本函数的局部变量或 `move` 参数，此后 `x` 在重新赋值前不能再用；`x` 可空时写 `(move x)!` |
+| `copy x` | 另给一份，`x` 照常可用。字段、元素、模块变量和闭包外层的变量也可以这样写 |
+| `exchange(ref x, next)` | 取走位置里的值，留下 `next`（§13） |
+
+都不写时报 `E0397`；`x` 只是借来的（§2.14.3）时报 `E0383`，用 `copy`。字面量、构造和调用的结果还没有位置，直接传。函数、方法（包括 `push`、`set` 和通道的发送）、构造函数、接口方法、函数值和 `go` 都遵守这条规则。
+
+<!-- xr-source:example decl-fn-hand-over -->
+```xray @id=decl-fn-hand-over @error=E0397
+fn total(rows: move Array<i64>) -> i64 {
+    var sum = 0
+    for (row in rows) { sum += row }
+    return sum
+}
+
+fn main() {
+    const rows = [1, 2]
+    print(total(rows))          // error: 写 move rows 或 copy rows
+    print(rows)
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-fn-hand-over-words -->
+```xray @id=decl-fn-hand-over-words @run
+class Batch {
+    rows: Array<string> = []
+}
+
+fn send(rows: move Array<string>) -> i64 {
+    rows.push("end")
+    return len(rows)
+}
+
+fn main() {
+    const rows = ["a"]
+    print(send(copy rows), rows)                // rows 照常可用
+    print(send(move rows))                      // rows 交出，不复制
+
+    const batch = Batch()
+    batch.rows.push("b")
+    print(send(exchange(ref batch.rows, [])))   // 取走字段的值，留下空数组
+    print(len(batch.rows), send(["c"]))         // 字面量直接传
+}
+
+main()
+```
+```output
+2 ["a"]
+2
+2
+0 2
+```
+<!-- /xr-source -->
 
 READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；写 `var own = copy xs` 得到自己的副本后可以修改，原实参不受影响。保存可复制值不等于允许借用逃逸；视图或不可复制资源不能借此成为普通拥有式副本。READ class 参数同样不能重绑，但可调用修改同一对象的方法，不能把 READ 解释为整个可达图不可变。
 
@@ -1752,7 +1812,67 @@ translate(ref point, 1.0, 2.0)
 |--|--|
 | none (READ) | The parameter binding cannot be rebound and its value-semantic components are read-only; a value without a container can be saved or returned directly, and one with a container needs `copy` (§2.14.3) |
 | `ref` | Exclusive writable place borrow; mutations write back to the caller, and the call site must write `ref place` |
-| `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A copyable argument may retain a logical copy in the default mode; explicit `move value` guarantees transfer and invalidates the source binding |
+| `move` | The callee acquires ownership and final destruction responsibility; the parameter binding may be rebound and its value-semantic components mutated. A container that exists already is handed to it with `move` or `copy`, see below |
+
+**Handing a container to a `move` parameter takes a word.** When the argument has a place already (a variable, a parameter, a field, an element, the result of `map.get(key)`, or a conditional expression with one of these in a branch) and the value has an Array / Map / Set / `JSON.Value` in it (decided as in §2.14.3), write one of these:
+
+| Form | Meaning |
+|--|--|
+| `move x` | Gives away a local variable or a `move` parameter of this function; `x` cannot be used again until it is assigned. Write `(move x)!` when `x` may be null |
+| `copy x` | Hands over another value, and `x` stays usable. It also works for fields, elements, module variables and variables of the function around a closure |
+| `exchange(ref x, next)` | Takes the value out of the place and leaves `next` there (§13) |
+
+None of them is `E0397`; when `x` is only borrowed (§2.14.3) it is `E0383`, and `copy` is the way. A literal and the result of a constructor or a call have no place yet and are passed as they are. Functions, methods (including `push`, `set` and the sends of a channel), constructors, interface methods, function values and `go` all follow this rule.
+
+<!-- xr-source:example decl-fn-hand-over -->
+```xray @id=decl-fn-hand-over @error=E0397
+fn total(rows: move Array<i64>) -> i64 {
+    var sum = 0
+    for (row in rows) { sum += row }
+    return sum
+}
+
+fn main() {
+    const rows = [1, 2]
+    print(total(rows))          // error: write move rows or copy rows
+    print(rows)
+}
+
+main()
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example decl-fn-hand-over-words -->
+```xray @id=decl-fn-hand-over-words @run
+class Batch {
+    rows: Array<string> = []
+}
+
+fn send(rows: move Array<string>) -> i64 {
+    rows.push("end")
+    return len(rows)
+}
+
+fn main() {
+    const rows = ["a"]
+    print(send(copy rows), rows)                // rows stays usable
+    print(send(move rows))                      // rows is given away, not copied
+
+    const batch = Batch()
+    batch.rows.push("b")
+    print(send(exchange(ref batch.rows, [])))   // takes the field's value and leaves an empty array
+    print(len(batch.rows), send(["c"]))         // a literal is passed as it is
+}
+
+main()
+```
+```output
+2 ["a"]
+2
+2
+0 2
+```
+<!-- /xr-source -->
 
 A READ Array parameter cannot be indexed for writing, passed as a receiver to `push`, or rebound. `var own = copy xs` gives a copy that can be mutated without changing the original argument. Saving a copyable value does not permit a borrow to escape; views and noncopyable resources cannot thereby become ordinary owned copies. A READ class parameter also cannot be rebound, but may invoke methods that mutate the same object. READ does not mean that the entire reachable graph is immutable.
 

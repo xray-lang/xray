@@ -1,0 +1,10 @@
+--> 15:13 E0397
+this value stays where it is, so it cannot be handed over; hand over a `copy`, or use `exchange` to leave another value there
+--> 17:36 E0397
+this value stays where it is, so it cannot be handed over; hand over a `copy`, or use `exchange` to leave another value there
+--> 20:13 E0397
+this value stays where it is, so it cannot be handed over; hand over a `copy`, or use `exchange` to leave another value there
+--> 22:27 E0397
+`shared` does not belong to this function, so it cannot be handed over; hand over a `copy`
+--> 25:33 E0397
+`xs` does not belong to this function, so it cannot be handed over; hand over a `copy`

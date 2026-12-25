@@ -13,14 +13,14 @@ fn recv_array(rx: Receiver<Array<i64>>) -> Array<i64> {
 }
 
 fn forward_array(ch: Sender<Array<i64>>, data: move Array<i64>) {
-    _ = ch.send(data)
+    _ = ch.send(move data)
 }
 
 @test
 fn test_channel_send_copy_preserves_source() {
     const (ch, rx) = Channel<Array<i64>>(1)
     var xs = [1, 2]
-    _ = ch.send(xs)
+    _ = ch.send(copy xs)
     xs.push(3)
 
     var got = recv_array(rx)
@@ -38,7 +38,7 @@ fn test_channel_send_copy_preserves_source() {
 fn test_channel_try_send_copy_preserves_source() {
     const (ch, rx) = Channel<Array<i64>>(1)
     var xs = [4, 5]
-    expect(sent(ch.trySend(xs)))
+    expect(sent(ch.trySend(copy xs)))
     xs.push(6)
 
     var got = recv_array(rx)
@@ -53,7 +53,7 @@ fn test_channel_try_send_copy_preserves_source() {
 fn test_channel_send_timeout_copy_preserves_source() {
     const (ch, rx) = Channel<Array<i64>>(1)
     var xs = [7, 8]
-    expect(sent(ch.sendTimeout(xs, 0)))
+    expect(sent(ch.sendTimeout(copy xs, 0)))
     xs.push(9)
 
     var got = recv_array(rx)
@@ -70,7 +70,7 @@ fn test_channel_send_last_use_of_source() {
     var xs = Array<i64>(2, 0)
     xs[0] = 10
     xs[1] = 11
-    _ = ch.send(xs)
+    _ = ch.send(move xs)
 
     var got = recv_array(rx)
     expectEqual(len(got), 2)

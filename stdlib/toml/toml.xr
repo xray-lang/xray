@@ -529,12 +529,12 @@ fn _named(parser: Parser, parent: i64, key: string) -> i64? {
     return _findName(parser.names, parent, key)
 }
 
-fn _addNode(src: Slice<u8>, parser: Parser, value: Value, depth: i64, closed: bool) throws(TomlError) -> i64 {
+fn _addNode(src: Slice<u8>, parser: Parser, value: move Value, depth: i64, closed: bool) throws(TomlError) -> i64 {
     if (depth > MAX_DEPTH) {
         throw _errorHere(src, parser, Problem.InvalidValue, "Maximum TOML depth exceeded")
     }
     const index = len(parser.nodes)
-    parser.nodes.push(DraftNode(value, depth, closed))
+    parser.nodes.push(DraftNode(move value, depth, closed))
     return index
 }
 
@@ -854,7 +854,7 @@ fn _beginValue(src: Slice<u8>, parser: Parser, depth: i64) throws(TomlError) -> 
     const c = _byteAt(src, parser.pos)
     if (c == 91 || c == 123) {
         const value = c == 91 ? _emptyArray() : _emptyTable()
-        const node = _addNode(src, parser, value, depth, true)
+        const node = _addNode(src, parser, move value, depth, true)
         parser.pos = parser.pos + 1
         return node
     }
@@ -950,11 +950,12 @@ fn _parseStatement(src: Slice<u8>, parser: Parser) throws(TomlError) {
 
 // ===== Final value =====
 
-fn _freezeNode(row: DraftNode, order: Array<i64>, finished: Array<Value>) -> Value {
+// Each finished value is taken once, by the node that holds it.
+fn _freezeNode(row: DraftNode, order: Array<i64>, finished: ref Array<Value>) -> Value {
     match (row.seed) {
         Value.Array { items } => {
             var children: Array<Value> = []
-            for (entry in row.entries) { children.push(finished[order[entry.node]]) }
+            for (entry in row.entries) { children.push(exchange(ref finished[order[entry.node]], _nothing())) }
             return Value.Array { items: children }
         },
         Value.Table { keys, values } => {
@@ -962,7 +963,7 @@ fn _freezeNode(row: DraftNode, order: Array<i64>, finished: Array<Value>) -> Val
             var children: Array<Value> = []
             for (entry in row.entries) {
                 names.push(entry.key)
-                children.push(finished[order[entry.node]])
+                children.push(exchange(ref finished[order[entry.node]], _nothing()))
             }
             return Value.Table { keys: names, values: children }
         },
@@ -987,11 +988,11 @@ fn _freeze(parser: Parser) -> Value {
             continue
         }
         order[node] = len(finished)
-        finished.push(_freezeNode(row, order, finished))
+        finished.push(_freezeNode(row, order, ref finished))
         stack.pop()
         nextChild.pop()
     }
-    return finished[order[0]]
+    return finished.pop()!
 }
 
 // parse - Read one TOML 1.0 document and raise its first mistake.
@@ -1015,7 +1016,7 @@ export fn parseReport(text: string) -> Report {
             while (parser.pos < len(src) && src[parser.pos] != 10) { parser.pos = parser.pos + 1 }
         }
     }
-    return Report(_freeze(parser), parser.diagnostics)
+    return Report(_freeze(parser), exchange(ref parser.diagnostics, []))
 }
 
 // stringify - Write a table as a document that parse accepts.
@@ -1278,15 +1279,15 @@ fn _writeAt(place: ref Value, path: Array<string | i64>, step: i64, value: move 
         place = _nothing()
         if (at < 0) {
             keys.push(part)
-            values.push(value)
+            values.push(move value)
         } else {
-            _writeAt(ref values[at], path, step + 1, value)
+            _writeAt(ref values[at], path, step + 1, move value)
         }
         place = Value.Table { keys: keys, values: values }
     } else {
         var items = _itemsOf(place)
         place = _nothing()
-        _writeAt(ref items[part], path, step + 1, value)
+        _writeAt(ref items[part], path, step + 1, move value)
         place = Value.Array { items: items }
     }
 }

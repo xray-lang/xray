@@ -1,5 +1,5 @@
 fn choose<T>(left: T, right: move T) -> T { return right }
-fn forward<T>(pair: (T, T)) -> T { return choose(...pair) }
+fn forward<T>(pair: move (T, T)) -> T { return choose(...move pair) }
 fn take<T>(value: move T, unused: Array<i64>) -> T { return value }
 export fn referenceAnswer() -> i64 {
     const pair = take(...((20, 2), []))

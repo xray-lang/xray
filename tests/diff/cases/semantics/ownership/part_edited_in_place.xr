@@ -37,7 +37,7 @@ fn elements() {
         t.grid[i][0] = t.grid[i][0] + 10
         t.grid[i].push(i)
     }
-    t.rows.push(t.rows[0])
+    t.rows.push(copy t.rows[0])
     t.rows[2].tags.push("last")
     t.rows[2].id = 5
     t.grid[1] = []

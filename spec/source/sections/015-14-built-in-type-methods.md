@@ -143,7 +143,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-把一个值放进容器的方法接管这个值：`push`、`unshift`、`set`，`Map.set` 的键和值，`Set.add`，以及通道的三种发送（§10）。`xs.push(move row)` 交出已有的值，此后 `row` 在重新赋值前不能再用（`E0396`）；`xs.push(copy row)` 存入另一份，`row` 照常可用；直接给出新得到的值，例如字面量或调用结果，不需要写什么。只借给函数的参数和闭包外层的变量不能交出（`E0397`），用 `copy`。
+把一个值放进容器的方法接管这个值：`push`、`unshift`、`set`，`Map.set` 的键和值，`Set.add`，以及通道的三种发送（§10）。`xs.push(move row)` 交出已有的值，此后 `row` 在重新赋值前不能再用（`E0396`）；`xs.push(copy row)` 存入另一份，`row` 照常可用；直接给出新得到的值，例如字面量或调用结果，不需要写什么。已有的容器两者都不写时报错，规则见 §5.2.4。
 
 <!-- xr-source:example array-push-move -->
 ```xray @id=array-push-move @run
@@ -577,7 +577,7 @@ print(a[0], a[1])           // head head
 ```
 <!-- /xr-source -->
 
-A method that puts a value into a container takes it over: `push`, `unshift` and `set`, the key and the value of `Map.set`, `Set.add`, and the three sends of a channel (§10). `xs.push(move row)` hands over the value that `row` has, and `row` cannot be used again until it is assigned (`E0396`). `xs.push(copy row)` stores another value and leaves `row` as it is. A value that was just made, such as a literal or the result of a call, needs no word. A parameter that is only lent to the function and a variable around a closure cannot be handed over (`E0397`); use `copy`.
+A method that puts a value into a container takes it over: `push`, `unshift` and `set`, the key and the value of `Map.set`, `Set.add`, and the three sends of a channel (§10). `xs.push(move row)` hands over the value that `row` has, and `row` cannot be used again until it is assigned (`E0396`). `xs.push(copy row)` stores another value and leaves `row` as it is. A value that was just made, such as a literal or the result of a call, needs no word. A container that exists already without either word is an error; §5.2.4 has the rule.
 
 <!-- xr-source:example array-push-move -->
 ```xray @id=array-push-move @run

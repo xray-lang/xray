@@ -20,15 +20,15 @@ class Pair<A, B> {
     init(a: move A, b: move B) { this.a = a; this.b = b }
 }
 
-fn wrap<T>(x: T) -> Box<T> {
-    return Box(x)
+fn wrap<T>(x: move T) -> Box<T> {
+    return Box(move x)
 }
 
 class Container<T> {
     item: T
     init(item: move T) { this.item = item }
-    boxed() -> Box<T> { return Box(this.item) }
-    paired(other: T) -> Pair<T, T> { return Pair(this.item, other) }
+    boxed() -> Box<T> { return Box(copy this.item) }
+    paired(other: move T) -> Pair<T, T> { return Pair(copy this.item, move other) }
 }
 
 var b = wrap(99)

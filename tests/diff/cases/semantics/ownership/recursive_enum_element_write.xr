@@ -25,7 +25,7 @@ fn all(items: Array<Tree>) -> string {
 
 fn put(place: ref Tree, value: move Tree) { place = value }
 
-fn putAt(items: ref Array<Tree>, at: i64, value: move Tree) { put(ref items[at], value) }
+fn putAt(items: ref Array<Tree>, at: i64, value: move Tree) { put(ref items[at], move value) }
 
 fn grow(items: ref Array<Tree>, depth: i64) {
     if (depth == 0) { return }
@@ -49,7 +49,7 @@ fn run(tag: string) {
     items[2] = Tree.Node { name: "self", items: items }
     print(all(items), "/", all(kept))
 
-    putAt(ref items, 1, items[2])
+    putAt(ref items, 1, copy items[2])
     putAt(ref items, 0, Tree.Pair { left: items, right: kept })
     print(all(items))
     items.swap(0, 2)
@@ -60,7 +60,7 @@ fn run(tag: string) {
     grow(ref items, 3)
     print(all(items))
 
-    const holder = Holder(kept)
+    const holder = Holder(copy kept)
     holder.set(1, Tree.Node { name: "h", items: holder.items })
     print(all(holder.items), "/", all(kept))
 

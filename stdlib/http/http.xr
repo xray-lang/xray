@@ -657,7 +657,7 @@ export class Router<T> {
         }
         this.methods.push(m)
         this.paths.push(path)
-        this.values.push(value)
+        this.values.push(move value)
         return true
     }
 
@@ -671,7 +671,7 @@ export class Router<T> {
             var pattern = this.paths[i]
             var params = _matchRoutePath(pattern, path)
             if (params != null) {
-                var found = RouteMatch(this.values[i], params!)
+                var found = RouteMatch(copy this.values[i], move params)
                 if (_routePatternIsStatic(pattern)) { return found }
                 if (dynamicMatch == null) { dynamicMatch = found }
             }
@@ -734,7 +734,7 @@ fn _serverQuery(requestTarget: string) -> QueryParams? {
     return try? QueryParams.parse(requestTarget.slice(q, end))
 }
 
-fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRequest? {
+fn _serverRequest(msg: _HttpRequestBytes, params: move Map<string, string>) -> HttpRequest? {
     const query = _serverQuery(msg.head.requestTarget)
     const method = HttpMethod.fromToken(msg.head.method)
     if (query == null || method == null) { return null }
@@ -743,9 +743,9 @@ fn _serverRequest(msg: _HttpRequestBytes, params: Map<string, string>) -> HttpRe
         _serverTargetPath(msg.head.requestTarget),
         query!,
         msg.head.headers,
-        msg.body,
+        exchange(ref msg.body, []),
         msg.head.contentLength,
-        params
+        move params
     )
 }
 
@@ -886,7 +886,7 @@ fn _serverDispatch(routes: Array<_ServerRouteEntry>, conn: NetConn, msg: _HttpRe
 
     match (found!.action) {
         _ServerRouteAction.Handler { callback } => {
-            const req = _serverRequest(msg, found!.params)
+            const req = _serverRequest(msg, copy found!.params)
             if (req == null) {
                 _serverWriteAll(conn, _serverStatusResponse(400, "Bad Request").text(method, false))
                 return false
@@ -960,7 +960,7 @@ fn _serveHttpConnection(
                 if (body != null) { start = start + length }
             }
             if (body != null) {
-                const keep = _serverDispatch(routes, live, _HttpRequestBytes(head!, body!))
+                const keep = _serverDispatch(routes, live, _HttpRequestBytes(head!, move body))
                 if (!keep) {
                     _serverGracefulClose(live)
                     return true
@@ -1094,7 +1094,7 @@ export class Server {
 
     // Array value semantics keep the routes seen by active connections stable.
     listen(port: i64, running: Atomic<bool>) -> bool {
-        return _serverListen(this.routes, port, running)
+        return _serverListen(copy this.routes, port, running)
     }
 }
 
@@ -1132,7 +1132,7 @@ export class FormData {
         if (_limitExceeded(this.maxTotalSize, this.totalSize, size)) {
             return false
         }
-        this.fields.push(_FormField("text", name, content, "", ""))
+        this.fields.push(_FormField("text", name, move content, "", ""))
         this.totalSize = this.totalSize + size
         return true
     }
@@ -1146,7 +1146,7 @@ export class FormData {
 
         var filename = _formBasename(path)
         if (len(filename) == 0) { filename = "file" }
-        this.fields.push(_FormField("file", name, content, filename, _guessMimeType(filename)))
+        this.fields.push(_FormField("file", name, move content, filename, _guessMimeType(filename)))
         this.totalSize = this.totalSize + size
         return true
     }
@@ -1174,7 +1174,7 @@ export class FormData {
         }
         const close = "--" + this.boundary + "--\r\n"
         out.appendFrom(close.bytes())
-        return MultipartBody(out, "multipart/form-data; boundary=" + this.boundary)
+        return MultipartBody(move out, "multipart/form-data; boundary=" + this.boundary)
     }
 }
 
@@ -2034,7 +2034,7 @@ fn _readHttpResponse(conn: NetConn, method: string) throws(HttpError) -> _HttpRe
 
         if (chunks != null) {
             match (chunks!.advance(raw)) {
-                _BodyState.Complete => { return _HttpResponseBytes(head!, chunks!.body) },
+                _BodyState.Complete => { return _HttpResponseBytes(head!, exchange(ref chunks!.body, [])) },
                 _BodyState.Incomplete => {},
                 _BodyState.Invalid => { throw HttpError.ProtocolError { reason: "invalid chunked body" } },
                 _BodyState.TooLarge => {
@@ -2094,7 +2094,7 @@ fn _singleRequest(url: _HttpRequestUrl, method: HttpMethod, headers: Headers, bo
         answer.head.status,
         answer.head.reason,
         answer.head.headers,
-        answer.body
+        exchange(ref answer.body, [])
     )
 }
 
@@ -2125,17 +2125,18 @@ fn _singleHttp2Request(url: _HttpRequestUrl, method: HttpMethod, headers: Header
 
     var requestUrl = _httpRequestUrlText(url)
     try {
-        var raw = http2.request(requestUrl, method.token, names, values, body, timeoutMs)
+        const (status, fieldNames, fieldValues, content) =
+            http2.request(requestUrl, method.token, names, values, body, timeoutMs)
         var responseHeaders = Headers()
-        for (var i = 0; i < len(raw[1]); i++) {
-            responseHeaders.add(raw[1][i], raw[2][i])
+        for (var i = 0; i < len(fieldNames); i++) {
+            responseHeaders.add(fieldNames[i], fieldValues[i])
         }
         return HttpResponse(
             HttpVersion.Http2,
-            raw[0],
-            _statusReason(raw[0]),
+            status,
+            _statusReason(status),
             responseHeaders,
-            raw[3]
+            move content
         )
     } catch (e: Http2Error) {
         throw _http2ToHttpError(e)

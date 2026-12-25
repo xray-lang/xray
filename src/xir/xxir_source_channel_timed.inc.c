@@ -22,7 +22,7 @@ static bool source_channel_timed_call(SourceContext *ctx,SourceNode *node,Source
         element,&result)) return false;
     SourceValue operands[3]={receiver},message={0};uint32_t physical=1;
     if (send) {
-        if (!source_expression(ctx,call.arguments[0],(SourceExpectedType){true,element,false},&message)) return false;
+        if (!source_channel_message(ctx,call.arguments[0],element,&message)) return false;
         if (message.type!=element) return source_fail(ctx,node,XR_XIR_BAD_TYPE,"Channel message differs from its declared element type");
         if (element!=XR_XIR_UNIT) operands[physical++]=message;
     }

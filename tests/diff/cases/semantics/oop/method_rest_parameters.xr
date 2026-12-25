@@ -55,7 +55,7 @@ enum Level {
     }
 }
 
-class Bag<T> {
+class Bag<T: Copyable> {
     items: Array<T>
 
     init(items: move Array<T>) {
@@ -64,8 +64,8 @@ class Bag<T> {
 
     including(...more: T) -> Bag<T> {
         var all = this.items
-        for (item in more) { all.push(item) }
-        return Bag<T>(all)
+        for (item in more) { all.push(copy item) }
+        return Bag<T>(move all)
     }
 }
 

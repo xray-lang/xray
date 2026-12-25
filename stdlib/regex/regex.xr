@@ -59,7 +59,7 @@ export fn compile(pattern: string, flags: string = "") throws(RegexError) -> Reg
     if (len(code) == 0) {
         throw RegexError.Pattern { message: "pattern exceeds ${RX_MAX_INSTS} instructions", position: 0 }
     }
-    return Regex(pattern, flags, RxImage(code))
+    return Regex(pattern, flags, RxImage(move code))
 }
 
 // The pattern that matches exactly `text`.
@@ -94,7 +94,7 @@ export final class Regex implements Sendable {
         if (offset < 0 || offset > len(bytes)) { return null }
         var caps = rxNewCaps(this.program)
         if (!rxSearch(this.program, bytes, offset, false, ref caps)) { return null }
-        return RegexMatch(text, RxRanges(caps))
+        return RegexMatch(text, RxRanges(move caps))
     }
 
     // A match that covers all of the text.
@@ -102,7 +102,7 @@ export final class Regex implements Sendable {
         const bytes = text.copyBytes()
         var caps = rxNewCaps(this.program)
         if (!rxSearch(this.program, bytes, 0, true, ref caps)) { return null }
-        return RegexMatch(text, RxRanges(caps))
+        return RegexMatch(text, RxRanges(move caps))
     }
 
     // The matches from left to right, none overlapping another. Null means
@@ -1811,12 +1811,10 @@ fn rxFindAll(prog: Array<i64>, s: string, limit: i64?) -> Array<RegexMatch> {
         if (limit != null && len(out) >= limit!) { break }
         var caps = rxNewCaps(prog)
         if (!rxSearch(prog, text, pos, false, ref caps)) { break }
-        out.push(RegexMatch(s, RxRanges(caps)))
-        if (caps[1] == caps[0]) {
-            pos = rxNextScalarBoundary(text, caps[0])
-        } else {
-            pos = caps[1]
-        }
+        const start = caps[0]
+        const stop = caps[1]
+        out.push(RegexMatch(s, RxRanges(move caps)))
+        pos = stop == start ? rxNextScalarBoundary(text, start) : stop
     }
     return out
 }

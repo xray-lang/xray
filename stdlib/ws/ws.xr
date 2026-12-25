@@ -591,7 +591,7 @@ fn _decodeFrame(buffer: Array<u8>, start: i64, span: i64) -> ParsedFrame {
         if (masked) { b = b ^ (raw[maskStart + (i % 4)] as i64) }
         payload[i] = b as u8
     }
-    return ParsedFrame((first & 128) != 0, (first & 64) != 0, first & 15, masked, payload, span)
+    return ParsedFrame((first & 128) != 0, (first & 64) != 0, first & 15, masked, move payload, span)
 }
 
 // One final frame. A control opcode limits the payload to 125 bytes.
