@@ -1,0 +1,5 @@
+// A function value that outlives the call does not use what the call borrows.
+fn reader(xs: Array<i64>) -> fn() -> i64 {
+    return () => xs[0]
+}
+print(reader([1])())

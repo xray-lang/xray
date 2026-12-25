@@ -184,13 +184,13 @@
   },
   "expr-lambda-forms": {
     "fence": "xray @id=expr-lambda-forms @fragment",
-    "code": "// ── arrow lambda：每个参数都可独立标注或推断 ──\narr.map(x => x * 2)\nvar add = (x: i64, y) => x + y\n\n// 表达式体隐式返回；ref 只授予可写借用，不会自动写回\nvar calculate = (x: ref i64) => x * 2\nvar doubleInPlace = (x: ref i64) => { x = x * 2 }\n\n// ── fn lambda：显式返回类型、泛型或完整参数契约 ──\nvar inc = fn(x: i64) -> i64 {\n    var y = x + 1\n    return y\n}\nvar identity = fn<T>(x: T) -> T { return x }     // 泛型",
+    "code": "// ── arrow lambda：每个参数都可独立标注或推断 ──\narr.map(x => x * 2)\nvar add = (x: i64, y) => x + y\n\n// 表达式体隐式返回；ref 只授予可写借用，不会自动写回\nvar calculate = (x: ref i64) => x * 2\nvar doubleInPlace = (x: ref i64) => { x = x * 2 }\n\n// ── fn lambda：显式返回类型、泛型或完整参数契约 ──\nvar inc = fn(x: i64) -> i64 {\n    var y = x + 1\n    return y\n}\nvar identity = fn<T>(x: move T) -> T { return x }     // 泛型",
     "trivia": {
       "en": {
         "0": "// ── Arrow lambda: each parameter may be annotated or inferred independently ──\n",
         "24": "\n\n// Expression bodies return implicitly; ref only grants a writable loan\n",
         "54": "\n\n// ── fn lambda: explicit return type, generics, or a full parameter contract ──\n",
-        "93": "     // generic"
+        "94": "     // generic"
       }
     }
   },

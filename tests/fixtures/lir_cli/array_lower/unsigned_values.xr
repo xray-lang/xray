@@ -2,7 +2,7 @@ fn narrow(n:i64)->u8{return n as u8}
 fn wide(n:i64)->u64{return n as u64}
 fn append_byte(values:ref Array<u8>,value:u8){values.push(value)}
 fn append_word(values:ref Array<u64>,value:u64){values.push(value)}
-fn choose(flag:bool,a:Array<u64>,b:Array<u64>)->Array<u64>{return flag?a:b}
+fn choose(flag:bool,a:Array<u64>,b:Array<u64>)->Array<u64>{return flag?copy a:copy b}
 var bytes:Array<u8>=[0,255]
 var words:Array<u64>=[9223372036854775808,18446744073709551615]
 const old_bytes=bytes

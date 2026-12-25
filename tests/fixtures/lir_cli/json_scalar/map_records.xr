@@ -9,7 +9,7 @@ struct Packet {
 }
 
 fn more(input: JSON.WithRest<Payload>) -> JSON.WithRest<Payload> {
-    return input
+    return copy input
 }
 
 fn packet() -> Packet {

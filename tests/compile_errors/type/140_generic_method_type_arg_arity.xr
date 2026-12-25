@@ -13,7 +13,7 @@
 class C {
     init() {}
 
-    id<T>(x: T) -> T { return x }
+    id<T>(x: move T) -> T { return x }
 }
 
 var c = C()

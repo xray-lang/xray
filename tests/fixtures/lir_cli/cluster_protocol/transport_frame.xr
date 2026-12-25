@@ -7,7 +7,7 @@ fn run(count: i64) -> Array<u8> {
 }
 
 fn message(hops: i64, id: Array<u8>, sequence: i64, topic: string, size: i64) -> ClusterTransportFrame {
-    return ClusterTransportFrame{ hopLimit: hops, origin: id, sequence: sequence, topic: topic, envelope: run(size) }
+    return ClusterTransportFrame{ hopLimit: hops, origin: copy id, sequence: sequence, topic: topic, envelope: run(size) }
 }
 
 const id = run(16)

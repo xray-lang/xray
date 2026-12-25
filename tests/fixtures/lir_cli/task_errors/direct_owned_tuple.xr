@@ -12,7 +12,7 @@ fn fields(mode: i64, label: Label, names: Array<string>) throws(Failure) ->
     if (mode > 0) { Task.yieldNow() }
     if (mode == 2) { throw Failure.Rejected { reason: label.value + mode.toString() } }
     const data: Array<u8> = [0, 255]
-    return (201, names, names, data)
+    return (201, copy names, copy names, data)
 }
 
 fn relay(mode: i64, label: Label, names: Array<string>) throws(Failure) ->

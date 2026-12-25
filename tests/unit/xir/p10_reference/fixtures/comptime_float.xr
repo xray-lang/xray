@@ -2,7 +2,7 @@ struct FloatBox {
     value:f64
     init(value:f64) { this.value=value }
 }
-fn identity<T>(value:T)->T { return value }
+fn identity<T>(value:move T)->T { return value }
 fn arithmetic(input:f64)->bool {
     const box=FloatBox(input)
     const value=identity<f64>(box.value)

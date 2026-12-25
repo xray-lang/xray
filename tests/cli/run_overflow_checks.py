@@ -41,7 +41,7 @@ def spell(name, value):
 
 class Program:
     def __init__(self):
-        self.lines = ["fn id<T>(x: T) -> T { return x }"]
+        self.lines = ["fn id<T>(x: move T) -> T { return x }"]
         self.output = []
         self.reports = []
 
@@ -190,7 +190,7 @@ def check_project(runner):
     project = runner.output / "project"
     project.mkdir(exist_ok=True)
     source = project / "main.xr"
-    source.write_text("fn id<T>(x: T) -> T { return x }\nprint(id(9223372036854775807) + 1)\n",
+    source.write_text("fn id<T>(x: move T) -> T { return x }\nprint(id(9223372036854775807) + 1)\n",
                       encoding="utf-8", newline="\n")
     manifest = project / "xray.toml"
     head = '[project]\nname = "overflowing"\n'
@@ -215,7 +215,7 @@ def check_project(runner):
 def check_tests(runner):
     """A test process keeps the setting of the command that started it."""
     source = runner.output / "overflow_test.xr"
-    source.write_text("fn id<T>(x: T) -> T { return x }\n@test\nfn wraps() {\n"
+    source.write_text("fn id<T>(x: move T) -> T { return x }\n@test\nfn wraps() {\n"
                       "    assert(id(9223372036854775807) + 1 < 0)\n}\n", encoding="utf-8", newline="\n")
     for mode, status, reported in (("off", 0, False), ("report", 0, True), ("panic", 1, True)):
         result = runner.run(runner.binary, "test", "--overflow-checks=" + mode, source)

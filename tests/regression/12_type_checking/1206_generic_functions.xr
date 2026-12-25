@@ -3,7 +3,7 @@
 // ===== Basic Generic Functions =====
 @test
 fn test_identity_int() {
-    fn identity<T>(x: T) -> T {
+    fn identity<T>(x: move T) -> T {
         return x
     }
     var n = identity(42)
@@ -13,7 +13,7 @@ fn test_identity_int() {
 
 @test
 fn test_identity_string() {
-    fn identity<T>(x: T) -> T {
+    fn identity<T>(x: move T) -> T {
         return x
     }
     var s = identity("hello")
@@ -23,7 +23,7 @@ fn test_identity_string() {
 
 @test
 fn test_identity_float() {
-    fn identity<T>(x: T) -> T {
+    fn identity<T>(x: move T) -> T {
         return x
     }
     var f = identity(3.14)
@@ -32,7 +32,7 @@ fn test_identity_float() {
 
 @test
 fn test_identity_bool() {
-    fn identity<T>(x: T) -> T {
+    fn identity<T>(x: move T) -> T {
         return x
     }
     expectEqual(identity(true), true)
@@ -41,7 +41,7 @@ fn test_identity_bool() {
 
 @test
 fn test_identity_array() {
-    fn identity<T>(x: T) -> T {
+    fn identity<T>(x: move T) -> T {
         return x
     }
     var arr = identity([1, 2, 3])
@@ -258,7 +258,7 @@ fn test_find_element() {
 // ===== Nested Generic Calls =====
 @test
 fn test_nested_generic_calls() {
-    fn identity<T>(x: T) -> T {
+    fn identity<T>(x: move T) -> T {
         return x
     }
     fn wrap<T>(x: T) -> Array<T> {
@@ -321,7 +321,7 @@ fn test_generic_merge_arrays() {
 // ===== Type Inference Edge Cases =====
 @test
 fn test_infer_from_return_usage() {
-    fn identity<T>(x: T) -> T {
+    fn identity<T>(x: move T) -> T {
         return x
     }
     // Type inferred from arithmetic operation

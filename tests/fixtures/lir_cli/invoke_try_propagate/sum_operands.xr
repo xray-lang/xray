@@ -5,7 +5,7 @@ enum Header {
 }
 fn requireNames(header: Header) throws(Failure) -> Header {
     match (header) {
-        Header.Named { names } => { return Header.Named { names: names } },
+        Header.Named { names } => { return Header.Named { names: copy names } },
         Header.None => { throw Failure.Missing },
     }
 }

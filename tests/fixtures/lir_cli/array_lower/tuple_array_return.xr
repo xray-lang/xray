@@ -3,7 +3,7 @@ fn pack(n: i64) -> Array<(string, i64)> {
 }
 
 fn relay(rows: Array<(string, i64)>) -> Array<(string, i64)> {
-    return rows
+    return copy rows
 }
 
 fn exercise() {

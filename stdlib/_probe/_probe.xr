@@ -85,7 +85,7 @@ export fn probeReadBox(box: ProbeBox) -> string {
 export class ProbeCell<T> {
     value: T
 
-    init(v: T) {
+    init(v: move T) {
         this.value = v
     }
 
@@ -97,7 +97,7 @@ export class ProbeCell<T> {
 export class ProbeBag {
     boxes: Array<ProbeBox>
 
-    init(boxes: Array<ProbeBox>) {
+    init(boxes: move Array<ProbeBox>) {
         this.boxes = boxes
     }
 

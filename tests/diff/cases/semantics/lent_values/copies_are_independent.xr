@@ -1,0 +1,43 @@
+// A borrowed container is kept with `copy`. The two values are independent.
+class Store {
+    items: Array<i64> = []
+    keep(data: Array<i64>) { this.items = copy data }
+}
+struct Pair { left: Array<i64>
+    right: Array<i64> }
+
+fn edited(data: Array<i64>) -> Array<i64> {
+    var own = copy data
+    own.push(0)
+    return own
+}
+fn first(rows: Array<Array<i64>>) -> Array<i64> { return copy rows[0] }
+fn found(rows: Map<string, Array<i64>>, name: string) -> Array<i64>? { return copy rows.get(name) }
+fn given(data: Array<i64>?) -> Array<i64> { return data == null ? [] : copy data! }
+fn swapSides(pair: ref Pair) {
+    const left = copy pair.left
+    pair.left = copy pair.right
+    pair.right = left
+}
+fn started(xs: Array<i64>) -> i64 {
+    const job = go sum(copy xs)
+    return await job
+}
+fn sum(xs: Array<i64>) -> i64 { return xs.reduce((a, b) => a + b, 0) }
+fn reader(xs: Array<i64>) -> fn() -> i64 {
+    const own = copy xs
+    return () => own[0]
+}
+
+var data = [1, 2]
+const store = Store()
+store.keep(data)
+data[0] = 5
+print(store.items, data, edited(data), data)
+var rows = [[1], [2]]
+var row = first(rows)
+row.push(8)
+print(row, rows, found({"a": [3]}, "a"), found({}, "a"), given(null), given(data))
+var pair = Pair{left: [1], right: [2]}
+swapSides(ref pair)
+print(pair.left, pair.right, started(data), reader(data)())

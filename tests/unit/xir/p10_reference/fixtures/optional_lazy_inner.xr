@@ -1,4 +1,4 @@
-fn layer<T>(value:T)->T?{return value}
+fn layer<T>(value:move T)->T?{return value}
 fn none<T>()->T?{return null}
 var trace=0
 fn factory()->i64??{trace=trace+1;return layer<i64?>(none<i64>())}

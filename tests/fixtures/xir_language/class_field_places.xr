@@ -20,7 +20,7 @@ class Branch {
     track: Track
     init(leaf: Leaf, track: Track) {
         this.leaf = leaf
-        this.track = track
+        this.track = copy track
     }
     grow(v: i64) {
         this.leaf.items.push(v)

@@ -1,4 +1,4 @@
-export fn round<T>(item:T)->Array<T?> {
+export fn round<T>(item:move T)->Array<T?> {
     var values=[item,item]
     const alias=values
     const first=values.shift()
@@ -8,4 +8,4 @@ export fn round<T>(item:T)->Array<T?> {
     return [first,last,empty,empty2]
 }
 
-export fn identity<T>(item:T)->T{return item}
+export fn identity<T>(item:move T)->T{return item}

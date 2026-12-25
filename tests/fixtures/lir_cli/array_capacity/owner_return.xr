@@ -1,15 +1,15 @@
 fn update(values: Array<i64>, i: i64) -> Array<i64> {
     // Keep a non-inlined owner return across the back edge.
-    if (i == -1) { return values }
-    if (i == -2) { return values }
-    if (i == -3) { return values }
-    if (i == -4) { return values }
-    if (i == -5) { return values }
-    if (i == -6) { return values }
-    if (i == -7) { return values }
-    if (i == -8) { return values }
-    if (i == -9) { return values }
-    var result = values
+    if (i == -1) { return copy values }
+    if (i == -2) { return copy values }
+    if (i == -3) { return copy values }
+    if (i == -4) { return copy values }
+    if (i == -5) { return copy values }
+    if (i == -6) { return copy values }
+    if (i == -7) { return copy values }
+    if (i == -8) { return copy values }
+    if (i == -9) { return copy values }
+    var result = copy values
     result[0] = i
     return result
 }

@@ -18,5 +18,5 @@ export fn makeOwnedValue(value: i64) -> OwnedValue {
 }
 
 export fn borrowImportedArray(value: Array<i64>) -> Array<i64> {
-    return value
+    return copy value
 }

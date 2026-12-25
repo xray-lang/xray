@@ -1,5 +1,5 @@
 fn increment(value: i64) -> i64 { return value + 1 }
-fn identity<T>(value: T) -> T { return value }
+fn identity<T>(value: T) -> T { return copy value }
 fn apply<U>(body: fn(i64) -> U) -> U? { return body(20) }
 fn worker() -> i64 {
     const left = apply(increment) ?? -1

@@ -35,8 +35,8 @@ fn rows(table: ref Array<Array<u8>>, n: i64) {
 }
 
 fn swap(a: ref Array<Entry>, b: ref Array<Entry>) {
-    var held = a
-    a = b
+    var held = copy a
+    a = copy b
     b = held
 }
 

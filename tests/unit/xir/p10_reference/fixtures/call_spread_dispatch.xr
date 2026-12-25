@@ -7,7 +7,7 @@ struct Calc implements Sum {
 struct Box<T> {
     first: T
     last: T
-    init(first, last) { this.first = first; this.last = last }
+    init(first, last) { this.first = copy first; this.last = copy last }
 }
 fn via<T: Sum>(value: T, pair: (i64, i64)) -> i64 { return value.sum(...pair) }
 fn product(first: i64, last: i64) -> i64 { return first * 10 + last }

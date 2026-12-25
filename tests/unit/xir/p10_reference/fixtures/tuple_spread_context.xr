@@ -1,7 +1,7 @@
 fn widen<T>(pair: (T, i8)) -> ((), T, i64, ()) {
     return ((), ...pair, ())
 }
-fn layer<T>(value: T) -> T? { return value }
+fn layer<T>(value: move T) -> T? { return value }
 fn missing(value: i64?) -> i64 {
     if (value == null) { return 1 }
     return 0

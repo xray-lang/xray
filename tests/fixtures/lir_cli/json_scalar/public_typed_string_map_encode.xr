@@ -33,7 +33,7 @@ fn stringifyEmpty() {
 }
 
 fn stringifyReport(words: Map<string, string>) {
-    print(try! JSON.stringify(Report{words: words, code: 6}))
+    print(try! JSON.stringify(Report{words: copy words, code: 6}))
 }
 
 fn useMaps() {

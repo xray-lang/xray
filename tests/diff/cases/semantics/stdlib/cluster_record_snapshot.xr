@@ -12,7 +12,7 @@ fn node(label: string, peer: Endpoint?) -> ClusterNodeInfo {
 
 fn snapshot(rows: Array<ClusterNodeInfo>) -> ClusterInfo {
     return ClusterInfo{
-        self: "self", port: 91, nodes: rows, listeners: 1, deadNodes: 0,
+        self: "self", port: 91, nodes: copy rows, listeners: 1, deadNodes: 0,
         heartbeatIntervalMs: 50, heartbeatTimeoutMs: 90, maxMissedHeartbeats: 5,
         tlsEnabled: false,
     }

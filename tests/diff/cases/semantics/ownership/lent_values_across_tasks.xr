@@ -46,7 +46,7 @@ fn feed(tx: Sender<i64>, n: i64) {
 
 // A task that keeps its formal, and grows it, over a suspension.
 fn keep(items: Array<string>, rx: Receiver<i64>) -> i64 {
-    var mine = items
+    var mine = copy items
     mine.push("own")
     const got = match (rx.recv()) {
         Recv.Value { value: n } => n,

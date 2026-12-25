@@ -113,7 +113,7 @@ static void derived_failures(void) {
     for(size_t n=1;n<=32;++n)(void)derived_attempt(&compile,SIZE_MAX,n*probe.polls/32,false);
     (void)derived_attempt(&compile,SIZE_MAX,0,true);
     derived_library(&compile,"export class Base{n:i64\ninit(){this.n=41}}\n",true);
-    derived_library(&compile,"fn keep<T>(value:T)->T{return value}\n"
+    derived_library(&compile,"fn keep<T>(value:move T)->T{return value}\n"
         "export class Base{n:i64\ninit(){this.n=keep<i64>(41)}}\n",true);
     derived_library(&compile,"fn note(value:i64)->i64{return value}\n"
         "export class Base{n:i64\ninit(){const step=fn()->i64{return 40}\ndefer{note(1)}\nthis.n=step()\nthis.n+=1}}\n",true);

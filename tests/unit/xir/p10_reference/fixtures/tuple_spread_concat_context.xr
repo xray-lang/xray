@@ -1,5 +1,5 @@
 fn append<T>(first: Array<T>, tail: Array<T>) -> Array<T> {
-    return first.concat(...([], ...(tail, []), ...()))
+    return first.concat(...([], ...(copy tail, []), ...()))
 }
 export fn referenceAnswer() -> i64 {
     const receiver: Array<i8> = [40]

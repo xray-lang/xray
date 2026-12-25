@@ -3,9 +3,9 @@ struct Snapshot {
 }
 
 fn copiedRows(row: Map<string, i64>, replacement: Map<string, i64>) -> Array<Map<string, i64>> {
-    var rows = [row]
+    var rows = [copy row]
     const copy = rows
-    rows[0] = replacement
+    rows[0] = copy replacement
     rows.push(row)
     assert(copy[0]["value"] == 7)
     var detached = rows[0]

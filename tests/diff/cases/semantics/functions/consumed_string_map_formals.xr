@@ -14,7 +14,7 @@ fn grow(s: string, n: i64) -> string {
 }
 
 fn count(m: Map<string, i64>, key: string, n: i64) -> Map<string, i64> {
-    var t = m
+    var t = copy m
     if (n == 0) {
         return t
     }
@@ -24,7 +24,7 @@ fn count(m: Map<string, i64>, key: string, n: i64) -> Map<string, i64> {
 
 fn both(s: string, m: Map<string, i64>) -> string {
     var t = s
-    var u = m
+    var u = copy m
     u.set("seen", len(t))
     t += "!"
     return t + "${u["seen"]}"

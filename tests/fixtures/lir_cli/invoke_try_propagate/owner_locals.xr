@@ -8,7 +8,7 @@ class Item {
 struct Pair {
     name: string
     items: Array<string>
-    init(name: string, items: Array<string>) { this.name = name; this.items = items }
+    init(name: string, items: Array<string>) { this.name = name; this.items = copy items }
 }
 
 fn check(ok: bool, code: i64) throws(Failure) {

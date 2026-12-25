@@ -4,7 +4,7 @@
 // Puts `next` in the place and gives back the value that was there. The place
 // has a valid value at every moment, and the old value is the caller's.
 export nosuspend fn exchange<T>(place: ref T, next: move T) -> T {
-    const old = place
-    place = next
+    const old = move place
+    place = move next
     return old
 }

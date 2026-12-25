@@ -39,7 +39,7 @@ fn partsOfValues() {
     print(row.tag, row.count, row.cells)
     var whole = ref row
     whole.count = 9
-    whole = Row{ cells: whole.cells, tag: "z", count: whole.count + 1 }
+    whole = Row{ cells: copy whole.cells, tag: "z", count: whole.count + 1 }
     print(row.tag, row.count, row.cells)
 }
 

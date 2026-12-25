@@ -688,7 +688,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // 泛型
-fn pair<A, B>(a: A, b: B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -1056,7 +1056,7 @@ class 实例和同步对象具有身份。复制其引用仍指向同一个对�
 
 #### 2.14.3 普通复制与存储共享
 
-`var b = a`、保存只读参数、返回 Array，以及把可复制 Array 存入另一个合法容器或聚合，均保留逻辑副本，不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
+拥有一个值的绑定不写任何词就可以给出逻辑副本：`var b = a`、返回本函数自己的 Array、把它存入另一个合法容器或聚合，均不建立对源数组可变存储的语言级别名。它们不会把源绑定标为永久 `ESCAPED`，也不要求其他副本先结束存活期才能修改源值。底层存储的唯一性只可用于省略分离或复制的优化。
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
 ```xray
@@ -1072,6 +1072,63 @@ print(len(a))               // 4
 ```
 <!-- /xr-source -->
 
+**借来的容器要写明怎么保存。** 函数经普通参数、`ref` 参数、receiver 和 `ref` 名字读到的值属于别人，它的字段、元素、循环变量、模式绑定、视图元素和 `map.get(key)` 的结果也是。值里有 Array / Map / Set / `JSON.Value` 时（包括在 struct、enum、tuple、可空值里，也包括类型参数的值），给它起新名字、返回、存入变量、字段、元素或新建的值，交给任务或 `provide`，以及由逃逸闭包使用，都要写明意图，否则报 `E0383`：
+
+| 写法 | 含义 |
+|--|--|
+| `const name = ref x` | 就地使用，不复制（§5.1.4） |
+| `copy x` | 得到自己的一份 |
+| 参数声明为 `move` | 由调用方交出自己的值，函数拥有它（§5.2.4） |
+
+数、bool、string、函数值、class 引用，以及只含这些的聚合可以直接保存。对象拥有自己的字段，读 `store.items` 得到快照，不用写。函数、方法和计算属性返回的值归调用方。数组模式的 `..rest` 是新数组，只有元素是借来的。
+
+<!-- xr-source:example types-lent-container -->
+```xray @id=types-lent-container @error=E0383
+fn sorted(xs: Array<i64>) -> Array<i64> {
+    var result = xs             // error: xs 是借来的，写 copy xs
+    result.sort()
+    return result
+}
+
+print(sorted([2, 1]))
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-lent-container-kept -->
+```xray @id=types-lent-container-kept @run
+class Store {
+    items: Array<i64>
+    init(items: move Array<i64>) { this.items = items }   // 接过调用方的数组
+}
+
+fn sorted(xs: Array<i64>) -> Array<i64> {
+    var result = copy xs        // 自己的一份
+    result.sort()
+    return result
+}
+
+fn total(rows: Array<Array<i64>>) -> i64 {
+    var sum = 0
+    for (row in rows) {
+        const cells = ref row   // 就地使用，不复制
+        for (cell in cells) { sum += cell }
+    }
+    return sum
+}
+
+fn main() {
+    const xs = [2, 1]
+    const same = xs             // xs 归本函数，不用写
+    print(sorted(xs), same, total([xs, [3]]), Store(copy xs).items)
+}
+
+main()
+```
+```output
+[1, 2] [2, 1] 6 [2, 1]
+```
+<!-- /xr-source -->
+
 复制必须取得可独立释放的结果责任；失败不得发布部分初始化的结果。自赋值、读取自身元素后写回或追加均须维持这一责任，不能因物理共享造成重复释放或使用已释放存储。求值顺序遵循 §3.0 E2/E5；复制或自动移动优化不能改变既定错误、析构或外部副作用顺序。
 
 #### 2.14.4 place 借用与捕获
@@ -1084,7 +1141,7 @@ print(len(a))               // 4
 
 `Slice` 共享借用与 `MutSlice` 独占借用遵循 §2.4.2；class 字段借用还须保活对象，并在编译期按字段判断冲突。底层 backing 共享不能成为取消这些规则的理由。反过来，普通 Array 逻辑副本不因共享 backing 自动成为借用。
 
-普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量不能产生视图。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
+普通闭包的外层 `var` 捕获共享 cell，`const` 与可复制非视图的普通 READ 参数按值捕获；逃逸闭包不能使用借来的容器（§2.14.3）。共享 cell 的身份不能伪装成不可逃逸的临时 loan；其存储和释放责任必须显式保留。被共享 cell 捕获的变量不能产生视图。视图捕获与借用回调的准入遵循 §2.4.2 的显式合同，不能从被调方实现或实参语法形状猜测。
 
 #### 2.14.5 消费与尚未准入的表面
 
@@ -1867,7 +1924,7 @@ fn divmod(a: i64, b: i64) -> (i64, i64) { return (a / b, a % b) }
 var (q, r) = divmod(17, 5)        // tuple destructure
 
 // Generic
-fn pair<A, B>(a: A, b: B) -> (A, B) { return (a, b) }
+fn pair<A, B>(a: move A, b: move B) -> (A, B) { return (a, b) }
 var p2 = pair(1, "x")             // (i64, string)
 ```
 <!-- /xr-source -->
@@ -2251,7 +2308,7 @@ Initialization and consumption are control-flow facts, permissions come from bin
 
 #### 2.14.3 Ordinary copies and storage sharing
 
-`var b = a`, saving a READ parameter, returning an Array, and storing a copyable Array in another permitted container or aggregate preserve logical copies. They do not create a language-level alias to the source array's mutable storage, do not permanently mark its binding `ESCAPED`, and do not require other copies to die before the source can be mutated. Backing-store uniqueness may only optimize away detachment or copying.
+A binding that owns a value gives logical copies without a word: `var b = a`, returning an Array of the function itself, and storing it in another permitted container or aggregate. They do not create a language-level alias to the source array's mutable storage, do not permanently mark its binding `ESCAPED`, and do not require other copies to die before the source can be mutated. Backing-store uniqueness may only optimize away detachment or copying.
 
 <!-- xr-source:example 003-2-type-system-example-033 -->
 ```xray
@@ -2267,6 +2324,63 @@ print(len(a))               // 4
 ```
 <!-- /xr-source -->
 
+**Keeping a borrowed container takes a word.** What a function reads through an ordinary or `ref` parameter, a receiver or a `ref` name belongs to somebody else, and so do its fields, elements, loop variables, pattern bindings, view elements and the result of `map.get(key)`. When such a value has an Array / Map / Set / `JSON.Value` in it (also inside a struct, an enum, a tuple or a nullable value, and also as the value of a type parameter), giving it a new name, returning it, storing it in a variable, a field, an element or a new value, handing it to a task or a `provide`, and using it in an escaping closure must say what is meant, or report `E0383`:
+
+| Form | Meaning |
+|--|--|
+| `const name = ref x` | Use it in place, without a copy (§5.1.4) |
+| `copy x` | A value of its own |
+| a parameter declared `move` | The caller gives its value away, and the function owns it (§5.2.4) |
+
+Numbers, bool, string, function values, class references and aggregates of only these can be kept directly. An object owns its fields: reading `store.items` gives a snapshot without a word. The caller owns what a function, a method or a computed property returns. The `..rest` of an array pattern is a new array, and only its elements are borrowed.
+
+<!-- xr-source:example types-lent-container -->
+```xray @id=types-lent-container @error=E0383
+fn sorted(xs: Array<i64>) -> Array<i64> {
+    var result = xs             // error: xs is borrowed; write copy xs
+    result.sort()
+    return result
+}
+
+print(sorted([2, 1]))
+```
+<!-- /xr-source -->
+
+<!-- xr-source:example types-lent-container-kept -->
+```xray @id=types-lent-container-kept @run
+class Store {
+    items: Array<i64>
+    init(items: move Array<i64>) { this.items = items }   // takes the caller's array over
+}
+
+fn sorted(xs: Array<i64>) -> Array<i64> {
+    var result = copy xs        // a value of its own
+    result.sort()
+    return result
+}
+
+fn total(rows: Array<Array<i64>>) -> i64 {
+    var sum = 0
+    for (row in rows) {
+        const cells = ref row   // used in place, not copied
+        for (cell in cells) { sum += cell }
+    }
+    return sum
+}
+
+fn main() {
+    const xs = [2, 1]
+    const same = xs             // main owns xs, so no word is needed
+    print(sorted(xs), same, total([xs, [3]]), Store(copy xs).items)
+}
+
+main()
+```
+```output
+[1, 2] [2, 1] 6 [2, 1]
+```
+<!-- /xr-source -->
+
 A copy must acquire independently releasable result ownership; failure must not publish a partially initialized result. Self-assignment and reading an element before replacing or appending it must preserve this responsibility, without double release or access to freed storage caused by physical sharing. Evaluation follows §3.0 E2/E5. Copy or automatic-move optimizations must not change the established order of errors, destruction, or external side effects.
 
 #### 2.14.4 Place borrows and captures
@@ -2279,7 +2393,7 @@ Every `ref` argument and `ref` receiver in one call must be pairwise non-overlap
 
 Shared `Slice` and exclusive `MutSlice` borrows follow §2.4.2. Class-field borrows additionally retain the object, and their conflicts are decided by field at compile time. Sharing a backing store cannot remove these rules. Conversely, ordinary Array logical copies do not become borrows merely because they share backing storage.
 
-Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value. Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
+Ordinary closures capture outer `var` bindings through shared cells; `const` and ordinary READ parameters of copyable non-view types are captured by value, and an escaping closure cannot use a borrowed container (§2.14.3). Shared-cell identity must not be disguised as a temporary non-escaping loan; its storage and release responsibilities remain explicit. Variables captured through shared cells cannot produce views. View captures and borrowing callbacks require the explicit contracts in §2.4.2, not guesses from a callee body or argument syntax.
 
 #### 2.14.5 Consumption and unadmitted surfaces
 

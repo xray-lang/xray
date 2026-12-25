@@ -11,7 +11,7 @@ struct Datagram {
 
 fn receive(sender: DatagramSender?, bytes: Array<u8>) -> Datagram? {
     if (sender == null) { return null }
-    return Datagram{bytes: bytes, sender: sender!}
+    return Datagram{bytes: copy bytes, sender: sender!}
 }
 
 fn verify() {

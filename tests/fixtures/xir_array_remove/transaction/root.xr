@@ -71,5 +71,5 @@ export fn retainedCallable()->(fn()->i64)?{
     return values.pop()
 }
 
-export fn floatPop(values:Array<f64>)->f64?{var root=values;return root.pop()}
-export fn floatShift(values:Array<f64>)->f64?{var root=values;return root.shift()}
+export fn floatPop(values:Array<f64>)->f64?{var root=copy values;return root.pop()}
+export fn floatShift(values:Array<f64>)->f64?{var root=copy values;return root.shift()}

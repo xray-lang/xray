@@ -17,7 +17,7 @@ export nosuspend fn jsonCheckValue<T: JSON.Decodable>(from: JSON.Value, strict: 
 }
 
 @by_type(jsonFromValue, JSON.Value)
-nosuspend fn jsonOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value { return from }
+nosuspend fn jsonOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value { return copy from }
 @by_type(jsonFromValue, bool)
 nosuspend fn boolOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> bool {
     if (jsonKind(from) != 1) { throw JSON.ParseError.TypeMismatch }
@@ -90,7 +90,7 @@ nosuspend fn valuesOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseErro
 
 // A JSON null is a JSON value too, so it is not the absence of one.
 @by_type(jsonFromValue, JSON.Value?)
-nosuspend fn presentOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value? { return from }
+nosuspend fn presentOfValue(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> JSON.Value? { return copy from }
 @by_type(jsonFromValue, E?)
 nosuspend fn optionalOfValue<E: JSON.Decodable>(from: JSON.Value, strict: bool) throws(JSON.ParseError) -> E? {
     if (jsonKind(from) == 0) { return null }

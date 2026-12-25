@@ -3,7 +3,7 @@ struct Row {
     score: i64
 }
 
-fn snapshot<T>(value:T)->T { return value }
+fn snapshot<T>(value:move T)->T { return value }
 var i=0
 var total=0
 while(i<2000) {

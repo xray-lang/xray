@@ -89,7 +89,7 @@ fn test_nested_array_push() {
 }
 
 fn first_json(xs: Array<JSON.Value>) -> JSON.Value {
-    return xs[0]
+    return copy xs[0]
 }
 
 @test

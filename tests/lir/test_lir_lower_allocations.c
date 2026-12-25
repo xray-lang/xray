@@ -514,7 +514,7 @@ static void composition_lower_failures(void) {
 static void map_lower_failures(void) {
     SourceFixture fixture = source_fixture("var state={\"x\":40}\n"
         "fn change(items:ref Map<string,i64>){items.set(\"x\",42)}\n"
-        "fn value(items:Map<string,i64>)->Map<string,i64>{return items}\n"
+        "fn value(items:Map<string,i64>)->Map<string,i64>{return copy items}\n"
         "change(ref state)\nprint(value(state).get(\"x\"))\n");
     attempts = 0; fail_at = SIZE_MAX; OK(run(&fixture));
     size_t total = attempts;
@@ -544,8 +544,8 @@ static void tuple_lower_failures(void) {
 
 static void record_lower_failures(void) {
     SourceFixture fixture = source_fixture("struct SnapshotRow{name:string?;score:i64}\n"
-        "fn snapshot<T>(value:T)->T{return value}\n"
-        "fn some<T>(value:T)->T?{return value}\n"
+        "fn snapshot<T>(value:move T)->T{return value}\n"
+        "fn some<T>(value:move T)->T?{return value}\n"
         "var current=SnapshotRow{name:some(\"alice\"),score:41}\n"
         "const saved=some(snapshot(current))\nvar empty:string?=null\ncurrent=SnapshotRow{name:empty,score:99}\n"
         "print(saved!.name!)\nprint(saved!.score)\n");
@@ -565,7 +565,7 @@ int main(void) {
     check_projections("fn inc(n:i64)->i64{return n+1}\nprint(inc(41))\n", 0);
     check_projections("fn id(s:string)->string{return s}\nprint(id(\"ok\"))\n", 1);
     check_projections("fn at(a:Array<i64>)->i64{return a[0]}\nprint(at([42]))\n", 1);
-    check_projections("fn id(m:Map<string,i64>)->Map<string,i64>{return m}\n"
+    check_projections("fn id(m:Map<string,i64>)->Map<string,i64>{return copy m}\n"
                       "var m:Map<string,i64>={}\nprint(len(id(m)))\n", 1);
     record_lower_failures();
     all_workspace_failures("struct Bag{words:Array<string>;label:string}\n"

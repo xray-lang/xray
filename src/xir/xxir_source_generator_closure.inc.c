@@ -19,6 +19,7 @@ static bool source_generator_closure_factory(SourceContext *ctx,SourceNode *node
     /* The shared capture parameters retain their inference classification. */
     body->root_capture_count=original->root_capture_count;
     body->root_captures=original->root_captures;body->root_capture_names=original->root_capture_names;
+    body->root_capture_lent=original->root_capture_lent;
     ctx->generics[factory]=ctx->generics[producer];ctx->identities[factory]=ctx->identities[producer];
     ctx->identities[factory].promises=(no_suspend ? XR_XIR_FUNCTION_NO_SUSPEND : 0) |
         (ctx->identities[producer].promises&XR_XIR_FUNCTION_REST);

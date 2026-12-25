@@ -5,14 +5,14 @@
 
 enum Fault { Negative }
 
-fn same<T>(value: T) -> T { return value }
+fn same<T>(value: move T) -> T { return value }
 
-fn second<A, B>(first: A, value: B) -> B {
+fn second<A, B>(first: A, value: move B) -> B {
     print("second")
     return value
 }
 
-fn checked<T>(value: T, ok: bool) throws(Fault) -> T {
+fn checked<T>(value: move T, ok: bool) throws(Fault) -> T {
     if (!ok) { throw Fault.Negative }
     return value
 }
@@ -128,7 +128,7 @@ class Holder {
 class Picker {
     base: i64
     init() { this.base = 0 }
-    pick<T>(value: T) -> T { return value }
+    pick<T>(value: move T) -> T { return value }
 }
 
 class Picked {

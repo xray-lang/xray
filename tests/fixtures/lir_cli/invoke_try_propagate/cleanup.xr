@@ -1,4 +1,4 @@
-fn read<T: JSON.Decodable>(value: T, failed: bool) throws(JSON.ParseError) -> T {
+fn read<T: JSON.Decodable>(value: move T, failed: bool) throws(JSON.ParseError) -> T {
     if (failed) { throw JSON.ParseError.OutOfRange }
     return value
 }

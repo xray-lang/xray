@@ -4,8 +4,8 @@ class Switches {
     const overrides: Map<string, bool>?
 
     init(flags: Map<string, bool>, overrides: Map<string, bool>?) {
-        this.flags = flags
-        this.overrides = overrides
+        this.flags = copy flags
+        this.overrides = copy overrides
     }
 }
 

@@ -1,4 +1,5 @@
-fn make(data: Array<i64>) -> fn() -> i64 {
+fn make(lent: Array<i64>) -> fn() -> i64 {
+    const data = copy lent
     return fn() -> i64 {
         return len(data)
     }

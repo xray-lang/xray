@@ -496,7 +496,7 @@ export class Output {
     const stderrTruncated: bool
     const _outcome: i64
 
-    init(outcome: i64, stdout: Array<u8>, stderr: Array<u8>,
+    init(outcome: i64, stdout: move Array<u8>, stderr: move Array<u8>,
          stdoutTruncated: bool, stderrTruncated: bool) {
         this._outcome = outcome
         this.stdout = stdout

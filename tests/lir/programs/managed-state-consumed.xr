@@ -5,18 +5,18 @@ fn tag(text: string) -> string {
     return t
 }
 fn grow(items: Array<i64>, n: i64) -> Array<i64> {
-    var a = items
+    var a = copy items
     a.push(n)
     return a
 }
 fn put(table: Map<string, i64>, n: i64) -> Map<string, i64> {
-    var m = table
+    var m = copy table
     m.set("k", n)
     return m
 }
 fn both(text: string, items: Array<i64>) -> i64 {
     var t = text
-    var a = items
+    var a = copy items
     t += "?"
     a.push(len(t))
     log = t

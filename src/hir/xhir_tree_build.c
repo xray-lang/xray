@@ -48,6 +48,7 @@ typedef struct HirBuilder {
     HirShadow *shadows; uint32_t shadow_count, shadow_capacity;
     uint32_t *visible; uint32_t visible_capacity;                 /* one-based shadow of each text */
     uint32_t alternatives;                                        /* one-based first shadow of this arm */
+    XrHirId whole;                                                /* what the names bound now are parts of */
     HirLoop *loop;
     uint32_t depth, polled;
     XrHirNode sink;

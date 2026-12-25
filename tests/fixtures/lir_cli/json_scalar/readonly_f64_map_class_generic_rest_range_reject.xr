@@ -5,8 +5,8 @@ class Rates {
 
     init(first: Map<string, f64>, second: Map<string, f64>?) {
         print("constructor")
-        this.first = first
-        this.second = second
+        this.first = copy first
+        this.second = copy second
     }
 }
 

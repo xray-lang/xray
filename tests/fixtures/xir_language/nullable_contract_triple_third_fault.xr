@@ -1,4 +1,4 @@
-fn layer<T>(value: T) -> T? { return value }
+fn layer<T>(value: move T) -> T? { return value }
 fn none<T>() -> T? { return null }
 // The third explicit operation consumes the remaining inner None.
 fn probe(x: i64???) -> i64 {

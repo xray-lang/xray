@@ -9,8 +9,8 @@ fn push_n(target: ref Array<i64>, n: i64) {
     for (var i = 0; i < n; i++) { target.push(i * i) }
 }
 fn swap<T>(items: ref Array<T>, i: i64, j: i64) {
-    const held = items[i]
-    items[i] = items[j]
+    const held = copy items[i]
+    items[i] = copy items[j]
     items[j] = held
 }
 struct Vec2 {

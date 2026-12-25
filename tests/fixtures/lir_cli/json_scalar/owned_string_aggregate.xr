@@ -1,6 +1,6 @@
 class Base {
     first: JSON.Value
-    init(first: JSON.Value) { this.first = first }
+    init(first: JSON.Value) { this.first = copy first }
 }
 class Child extends Base {
     label: string
@@ -8,12 +8,12 @@ class Child extends Base {
     init(first: JSON.Value, label: string, last: JSON.Value) {
         super(first)
         this.label = label
-        this.last = last
+        this.last = copy last
     }
 }
 
 fn update(value: Base, next: JSON.Value) {
-    value.first = next
+    value.first = copy next
 }
 
 fn tupleValue(id: i64) -> (JSON.Value, string) {

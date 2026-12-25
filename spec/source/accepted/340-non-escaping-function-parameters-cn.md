@@ -98,7 +98,7 @@ fn wrap(callback: fn() -> i64) -> fn() -> i64 {
     return thunk                                  // 报错：thunk 捕获了不逃逸的 callback，不能返回
 }
 
-fn keep<T>(value: T) -> T { return value }
+fn keep<T>(value: T) -> T { return copy value }
 fn relay(f: fn(i64) -> i64) -> i64 {
     const g = keep(f)                             // 报错：不逃逸的 f 不能作为泛型 T 的值
     return g(1)

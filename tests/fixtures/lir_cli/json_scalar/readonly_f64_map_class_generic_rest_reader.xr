@@ -11,9 +11,9 @@ export class Report {
 
     init(rates: Map<string, f64>, extra: Map<string, f64>?, detail: Detail, label: string) {
         constructed += 1
-        this.rates = rates
-        this.extra = extra
-        this.detail = detail
+        this.rates = copy rates
+        this.extra = copy extra
+        this.detail = copy detail
         this.label = label
     }
 }

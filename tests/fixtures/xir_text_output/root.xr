@@ -16,7 +16,7 @@ export fn text()->i64 {
     print("")
     return 0
 }
-fn identity<T>(value:T)->T { return value }
+fn identity<T>(value:move T)->T { return value }
 struct RuneBox { value:rune }
 enum Fault { Bad }
 export fn scalar(n:i64)->rune { return rune(n) }

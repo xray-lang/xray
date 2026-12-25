@@ -1,6 +1,6 @@
 fn same<T:Equal>(a:T,b:T)->bool { return a == b }
 fn relay<T:Equal>(a:T,b:T)->bool { return same(a,b) }
-fn identity<T>(v:T?)->T? { return v }
+fn identity<T>(v:move T?)->T? { return v }
 fn defaultNone(v:i64? = null)->i64? { return v }
 fn defaultSome(v:u8? = 7)->u8? { return v }
 fn send<T:Sendable>(v:T) {}

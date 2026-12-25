@@ -1,5 +1,5 @@
 fn read_value(values: Array<JSON.Value>, index: i64) -> JSON.Value {
-    return values[index]
+    return copy values[index]
 }
 
 fn exercise() {

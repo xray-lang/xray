@@ -1,1 +1,1 @@
-E0383: borrowed closure capture cannot escape through a generic or stored value parameter
+E0383: this function value uses `r`, which is only borrowed here, so it cannot escape through a generic or stored value parameter; let it use a `copy`

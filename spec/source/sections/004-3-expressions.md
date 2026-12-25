@@ -275,7 +275,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 
 
 **特殊**：
-- 普通 read 参数允许读取或保存可复制值的逻辑副本，不允许通过该参数修改值语义部分；class 引用仍可调用修改对象身份的方法。`ref` 参数授予 place 的独占可写访问；声明为 `move` 的参数转移不可复制资源的持有权。
+- 普通 read 参数允许读取值并保存可复制的值，含容器的值写 `copy` 才能保存（§2.14.3）；不允许通过该参数修改值语义部分；class 引用仍可调用修改对象身份的方法。`ref` 参数授予 place 的独占可写访问；声明为 `move` 的参数转移不可复制资源的持有权。
 - 数组/Map 元素：`a[i] = v` 调用内置 setter；用户类型不能定义下标。
 
 ### 3.5 三元 `? :`
@@ -704,7 +704,7 @@ var inc = fn(x: i64) -> i64 {
     var y = x + 1
     return y
 }
-var identity = fn<T>(x: T) -> T { return x }     // 泛型
+var identity = fn<T>(x: move T) -> T { return x }     // 泛型
 ```
 <!-- /xr-source -->
 
@@ -1107,7 +1107,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 
 
 **Special cases**:
-- An ordinary read parameter permits reading or saving a logical copy of a copyable value. It does not permit modifying that value through the parameter. A class reference may still invoke methods that change the referenced identity. `ref` grants exclusive writable access to a place; a declared `move` parameter transfers ownership of a noncopyable resource.
+- An ordinary read parameter permits reading a value and saving a copyable one; one with a container in it is saved with `copy` (§2.14.3). It does not permit modifying that value through the parameter. A class reference may still invoke methods that change the referenced identity. `ref` grants exclusive writable access to a place; a declared `move` parameter transfers ownership of a noncopyable resource.
 - Array/Map elements: `a[i] = v` calls the built-in setter; user types cannot define indexing.
 
 ### 3.5 Ternary `? :`
@@ -1536,7 +1536,7 @@ var inc = fn(x: i64) -> i64 {
     var y = x + 1
     return y
 }
-var identity = fn<T>(x: T) -> T { return x }     // generic
+var identity = fn<T>(x: move T) -> T { return x }     // generic
 ```
 <!-- /xr-source -->
 

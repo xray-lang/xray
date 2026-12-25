@@ -1,5 +1,5 @@
 struct Box<T> align(1) { value: T }
-fn box<T>(x: T) -> T {
+fn box<T>(x: move T) -> T {
     const b = Box<T>{value: x}
     return b.value
 }

@@ -1,5 +1,5 @@
 fn worker(m: Map<string, Array<i64>>) -> i64 {
-    var xs = m.get("items")!
+    var xs = copy m.get("items")!
     xs.push(99)
     Task.yieldNow()
     return len(xs)

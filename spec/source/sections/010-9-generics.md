@@ -25,7 +25,7 @@ AliasTypeParams ::= '<' Identifier (',' Identifier)* ','? '>'
 <!-- xr-source:example generics-basic -->
 ```xray @id=generics-basic @check
 // 泛型函数
-fn identity<T>(x: T) -> T {
+fn identity<T>(x: move T) -> T {
     return x
 }
 
@@ -35,7 +35,7 @@ var b = identity("hello")               // 推断 T=string
 // 泛型类
 class Box<T> {
     value: T
-    init(v: T) { this.value = v }
+    init(v: move T) { this.value = v }
     get() -> T { return this.value }
 }
 
@@ -46,7 +46,7 @@ var b2 = Box<string>("hi")
 class Pair<K, V> {
     key: K
     value: V
-    init(k: K, v: V) {
+    init(k: move K, v: move V) {
         this.key = k; this.value = v
     }
 }
@@ -76,17 +76,17 @@ xray 的约束语法统一用冒号 `:`，多个约束用 `&` 连接（读作“
 <!-- xr-source:example generics-constraints -->
 ```xray @id=generics-constraints
 // 单一约束
-fn first<T: Comparable>(a: T, b: T) -> T {
+fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
 }
 
 // 多个约束（交叉）——T 必须同时满足 Comparable、Hashable、Stringable
-fn passThrough<T: Comparable & Hashable & Stringable>(x: T) -> T {
+fn passThrough<T: Comparable & Hashable & Stringable>(x: move T) -> T {
     return x
 }
 
 // 多个类型参数，每个独立约束
-fn pickValue<K: Hashable, V>(k: K, v: V) -> V {
+fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
     return v
 }
 ```
@@ -148,7 +148,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- xr-source:example generics-where-clause -->
 ```xray @id=generics-where-clause
 // 约束列表长时，写在后面不会把参数挤出一行
-fn maxOf<T>(a: T, b: T) -> T where T: Comparable {
+fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
     return b
 }
@@ -350,7 +350,7 @@ AliasTypeParams ::= '<' Identifier (',' Identifier)* ','? '>'
 <!-- xr-source:example generics-basic -->
 ```xray @id=generics-basic @check
 // Generic function
-fn identity<T>(x: T) -> T {
+fn identity<T>(x: move T) -> T {
     return x
 }
 
@@ -360,7 +360,7 @@ var b = identity("hello")               // T inferred as string
 // Generic class
 class Box<T> {
     value: T
-    init(v: T) { this.value = v }
+    init(v: move T) { this.value = v }
     get() -> T { return this.value }
 }
 
@@ -371,7 +371,7 @@ var b2 = Box<string>("hi")
 class Pair<K, V> {
     key: K
     value: V
-    init(k: K, v: V) {
+    init(k: move K, v: move V) {
         this.key = k; this.value = v
     }
 }
@@ -405,17 +405,17 @@ Xray's constraint syntax uses a colon `:` uniformly, with multiple constraints j
 <!-- xr-source:example generics-constraints -->
 ```xray @id=generics-constraints
 // Single constraint
-fn first<T: Comparable>(a: T, b: T) -> T {
+fn first<T: Comparable>(a: move T, b: T) -> T {
     return a
 }
 
 // Multiple constraints (intersection) — T must satisfy Comparable, Hashable, and Stringable
-fn passThrough<T: Comparable & Hashable & Stringable>(x: T) -> T {
+fn passThrough<T: Comparable & Hashable & Stringable>(x: move T) -> T {
     return x
 }
 
 // Multiple type parameters, each independently constrained
-fn pickValue<K: Hashable, V>(k: K, v: V) -> V {
+fn pickValue<K: Hashable, V>(k: K, v: move V) -> V {
     return v
 }
 ```
@@ -480,7 +480,7 @@ WhereItem   ::= Identifier ':' ConstraintList
 <!-- xr-source:example generics-where-clause -->
 ```xray @id=generics-where-clause
 // A long constraint list after the signature keeps the parameters on one line
-fn maxOf<T>(a: T, b: T) -> T where T: Comparable {
+fn maxOf<T>(a: move T, b: move T) -> T where T: Comparable {
     if (a > b) { return a }
     return b
 }

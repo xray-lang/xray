@@ -4,7 +4,7 @@
 
 import { Named, Counted } from "./_generic_call_constructor_lib"
 
-fn same<T>(value: T) -> T { return value }
+fn same<T>(value: move T) -> T { return value }
 
 class Local extends Counted {
     extra: string

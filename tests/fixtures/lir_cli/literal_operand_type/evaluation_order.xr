@@ -1,5 +1,5 @@
 // Conditions and shift counts among literals run before the operand on the right.
-fn id<T>(x: T) -> T { return x }
+fn id<T>(x: move T) -> T { return x }
 fn test(name: string, value: bool) -> bool { print(name); return value }
 fn count(name: string, value: i64) -> i64 { print(name); return value }
 fn right() -> i32 { print("right"); return 3 }

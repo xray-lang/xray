@@ -13,7 +13,7 @@ fn leaf(value: string) -> Node {
 }
 
 fn branch(first: Node) -> Node {
-    const children: Array<Node> = [first, leaf("second")]
+    const children: Array<Node> = [copy first, leaf("second")]
     return Node.Branch { children: children }
 }
 

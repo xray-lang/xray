@@ -59,7 +59,7 @@ REJECTIONS = {
 }
 
 NESTED = {
-    'readonly-class': ('class Box implements Sendable {\n items: Array<Box>\n init(items:Array<Box>){this.items=items}\n}\n'
+    'readonly-class': ('class Box implements Sendable {\n items: Array<Box>\n init(items:Array<Box>){this.items=copy items}\n}\n'
                        'enum E{Bad{value:Box}}\n'
                        'fn work()->TaskResult<i64,E>{return TaskResult<i64,E>.Success{value:42}}\n'),
     'union-result': ('enum A{Bad}\nenum B{Bad}\n'

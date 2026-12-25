@@ -3,9 +3,9 @@ struct Entry { title: string; count: i64 }
 
 fn echo(rows: Map<string, Entry>, fail: bool) throws(Fault) -> Map<string, Entry> {
     if (fail) { throw Fault.Missing }
-    return rows
+    return copy rows
 }
-fn same<T>(rows: T) -> T { return rows }
+fn same<T>(rows: move T) -> T { return rows }
 
 fn run(text: string) {
     const rows: Map<string, Entry> = {"first": Entry{title: text + "苗", count: 14}}

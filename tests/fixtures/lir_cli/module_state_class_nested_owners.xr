@@ -7,7 +7,7 @@ class Packet {
     data: PacketData
 
     init(data: PacketData) {
-        this.data = data
+        this.data = copy data
     }
 }
 

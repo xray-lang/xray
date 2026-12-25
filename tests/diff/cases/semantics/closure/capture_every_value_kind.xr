@@ -27,8 +27,9 @@ fn color(c: Color, d: Color?) -> fn(i64) -> string {
     return fn(n: i64) -> string { return "${c == Color.Green} ${d == null} ${n}" }
 }
 fn step(s: Step, tag: string?) -> fn(i64) -> string {
+    const own = copy s
     return fn(n: i64) -> string {
-        return match (s) {
+        return match (own) {
             Step.Many{items} => items[n],
             Step.Say{text, times} => "${text}${times * n}${tag ?? "-"}",
             Step.Stop => "stop",
@@ -36,7 +37,8 @@ fn step(s: Step, tag: string?) -> fn(i64) -> string {
     }
 }
 fn maybeStep(s: Step?) -> fn(i64) -> string {
-    return fn(n: i64) -> string { return s == null ? "none" : step(s!, null)(n) }
+    const own = copy s
+    return fn(n: i64) -> string { return own == null ? "none" : step(own!, null)(n) }
 }
 fn pairs(a: (i64, f64), b: (string, i64)) -> fn(i64) -> string {
     return fn(n: i64) -> string {
@@ -59,7 +61,9 @@ fn sum(tree: Tree) -> i64 {
     return total
 }
 fn tree(t: Tree, parts: Array<Tree>) -> fn(i64) -> string {
-    return fn(n: i64) -> string { return "${sum(t) + n} ${len(parts)}" }
+    const root = copy t
+    const all = copy parts
+    return fn(n: i64) -> string { return "${sum(root) + n} ${len(all)}" }
 }
 
 var current: fn(i64) -> string = color(Color.Red, null)

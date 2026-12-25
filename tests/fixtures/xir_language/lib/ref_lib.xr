@@ -3,8 +3,8 @@ export fn add_squares(target: ref Array<i64>, n: i64) {
 }
 export fn swap_ends<T>(items: ref Array<T>) {
     const last = len(items) - 1
-    const held = items[0]
-    items[0] = items[last]
+    const held = copy items[0]
+    items[0] = copy items[last]
     items[last] = held
 }
 export struct Gauge {

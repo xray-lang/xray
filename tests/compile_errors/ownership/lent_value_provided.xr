@@ -1,0 +1,3 @@
+const key = ContextKey<Array<i64>>([])
+fn lent(xs: Array<i64>) { provide (key: xs) { print(key.get()) } }
+lent([1])

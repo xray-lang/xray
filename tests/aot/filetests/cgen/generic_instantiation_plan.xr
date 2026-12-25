@@ -1,4 +1,4 @@
-fn id<T>(x: T, keep: bool) -> T {
+fn id<T>(x: move T, keep: bool) -> T {
     if (keep) {
         return x
     }

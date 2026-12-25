@@ -14,10 +14,10 @@ export class Parcel {
         parts: Array<i64>, name: string, ready: bool) {
         constructors += 1
         this.name = name
-        this.parts = parts
-        this.labels = labels
-        this.flags = flags
-        this.samples = samples
+        this.parts = copy parts
+        this.labels = copy labels
+        this.flags = copy flags
+        this.samples = copy samples
         this.ready = ready
         this.weight = weight
         this.sequence = sequence

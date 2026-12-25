@@ -58,8 +58,8 @@ fn through(value: ref Whole) {
 }
 
 fn swap(a: ref Whole, b: ref Whole) {
-    const held = a
-    a = b
+    const held = copy a
+    a = copy b
     b = held
 }
 

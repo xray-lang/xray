@@ -9,7 +9,7 @@ struct Envelope {
     ratio: f64
 }
 
-fn snapshot<T>(value:T)->T { return value }
+fn snapshot<T>(value:move T)->T { return value }
 var current=Row{name:"first",score:41}
 const before=snapshot(current)
 current=Row{name:"second",score:99}

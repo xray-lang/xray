@@ -6,7 +6,7 @@ fn total(a: Array<i64>) -> i64 {
     return t
 }
 fn bumped(b: Array<i64>) -> Array<i64> {
-    var c = b
+    var c = copy b
     var i = 0
     while (i < len(c)) { c[i] = c[i] + 1; if (c[i] > 1000000) { c[i] = 0 }; i += 1 }
     return c

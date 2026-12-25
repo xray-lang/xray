@@ -32,7 +32,8 @@ fn reader(flags: Flags, point: Point) -> fn() -> string {
     return fn() -> string { return "${flags.on} ${flags.level} ${flags.ratio} ${point.x + point.y}" }
 }
 
-fn describer(value: Named) -> fn(string) -> string {
+fn describer(lent: Named) -> fn(string) -> string {
+    const value = copy lent
     return fn(prefix: string) -> string {
         return "${prefix}${value.name} ${value.at.x},${value.at.y} ${len(value.tags)}"
     }
@@ -49,7 +50,8 @@ fn text(value: string?) -> fn() -> string {
     return fn() -> string { return value ?? "no text" }
 }
 
-fn length(value: Named?) -> fn() -> i64 {
+fn length(lent: Named?) -> fn() -> i64 {
+    const value = copy lent
     return fn() -> i64 {
         if (value != null) { return value.at.x + len(value.name) }
         return -1

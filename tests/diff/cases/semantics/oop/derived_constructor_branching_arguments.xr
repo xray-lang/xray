@@ -30,7 +30,7 @@ class Named {
     tags: Array<string>
     init(name: string, tags: Array<string>) {
         this.name = name
-        this.tags = tags
+        this.tags = copy tags
     }
 }
 

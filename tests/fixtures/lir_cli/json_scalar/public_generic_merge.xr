@@ -17,7 +17,7 @@ var inputs = 0
 
 fn makeParts(rest: JSON.Object) -> JSON.WithRest<Item> {
     inputs += 1
-    return JSON.WithRest<Item>{value: Item{label: "雪"}, rest: rest}
+    return JSON.WithRest<Item>{value: Item{label: "雪"}, rest: copy rest}
 }
 
 fn verify() {

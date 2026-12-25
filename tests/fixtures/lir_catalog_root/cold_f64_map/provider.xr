@@ -48,18 +48,18 @@ export struct RateSet {
 }
 
 export fn rateSet(label: string, required: Map<string, f64>, selected: Map<string, f64>?) -> RateSet {
-    return RateSet{label: label, required: required, selected: selected}
+    return RateSet{label: label, required: copy required, selected: copy selected}
 }
 
 export fn packedRates(rates: Map<string, f64>, generation: i64) -> (Map<string, f64>, i64) {
-    return (rates, generation)
+    return (copy rates, generation)
 }
 
 export class RateTable {
     const rates: Map<string, f64>
 
     init(rates: Map<string, f64>) {
-        this.rates = rates
+        this.rates = copy rates
     }
 }
 
@@ -71,7 +71,7 @@ export class RateSelection {
     const rates: Map<string, f64>?
 
     init(rates: Map<string, f64>?) {
-        this.rates = rates
+        this.rates = copy rates
     }
 }
 
@@ -80,13 +80,13 @@ export fn projectedRates(rates: Map<string, f64>?) -> Map<string, f64>? {
 }
 
 export fn samplePacket(values: Array<f64>, generation: i64) -> (Array<f64>, i64) {
-    return (values, generation)
+    return (copy values, generation)
 }
 
 export fn relaySamples(packet: (Array<f64>, i64)) -> (Array<f64>, i64) {
-    return packet
+    return copy packet
 }
 
 export fn forwardRows(rows: Array<Array<f64>>) -> Array<Array<f64>> {
-    return rows
+    return copy rows
 }

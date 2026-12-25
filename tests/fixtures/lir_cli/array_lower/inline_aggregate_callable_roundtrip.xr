@@ -8,7 +8,7 @@ const pair = get_pair(true) ?? (0, 0)
 print(pair[0] + pair[1])
 print(get_pair(false) == null)
 
-fn wrap<T>(item: T) -> T? { return item }
+fn wrap<T>(item: move T) -> T? { return item }
 
 fn read_optional(row: (string, i64)??) -> i64 {
     if (row == null) {

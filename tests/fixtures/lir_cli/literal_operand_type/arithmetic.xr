@@ -3,7 +3,7 @@
 // widens the result and never the operation.
 struct Holder { value: i64 }
 
-fn same<T>(x: T) -> T { return x }
+fn same<T>(x: move T) -> T { return x }
 fn accept(x: i64) { print("argument", x) }
 
 fn returned(a: i32) -> i64 { return -a * 3 }

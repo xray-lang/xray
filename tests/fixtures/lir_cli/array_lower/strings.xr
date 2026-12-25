@@ -1,5 +1,5 @@
 fn change(input:Array<string>)->Array<string> {
-    var result=input
+    var result=copy input
     result.push("tail")
     result[0]="head"
     return result

@@ -1,5 +1,5 @@
 fn replace(target: ref Array<bool>, incoming: Array<bool>) {
-    target = incoming
+    target = copy incoming
 }
 
 fn verify() {

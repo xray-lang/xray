@@ -7,7 +7,7 @@ struct Row {
 }
 
 fn putJson(rows: ref JSON.Object, key: string, value: JSON.Value) throws(Full) -> i64 {
-    rows[key] = value
+    rows[key] = copy value
     if (len(rows) > 2) { throw Full.Full }
     return len(rows)
 }
@@ -31,7 +31,7 @@ fn add(items: ref Set<i64>, item: i64) throws(Full) -> () {
 
 class Holder {
     object: JSON.Object
-    init(object: JSON.Object) { this.object = object }
+    init(object: JSON.Object) { this.object = copy object }
 }
 var moduleObject: JSON.Object = {"m": 1}
 

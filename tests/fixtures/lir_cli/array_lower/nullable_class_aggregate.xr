@@ -12,7 +12,7 @@ final class Holder {
 
 struct Row { value: Payload? }
 
-fn layer<T>(value: T) -> T? { return value }
+fn layer<T>(value: move T) -> T? { return value }
 
 fn snapshot(value: Payload?) -> (Row, Payload??) {
     return (Row{value: Holder(value).get()}, layer<Payload?>(value))

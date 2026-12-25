@@ -1,6 +1,6 @@
 // The outer call still reads x while the inner call takes a copy to grow.
 fn grown(b: Array<i64>) -> i64 {
-    var c = b
+    var c = copy b
     var i = 0
     while (i < 40) { c.push(i); i += 1 }
     c[0] = 100

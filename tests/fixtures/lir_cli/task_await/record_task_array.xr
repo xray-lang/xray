@@ -10,7 +10,7 @@ fn peer(started: Sender<i64>, gate: Receiver<i64>, generation: i64) {
 }
 
 fn remember(generation: i64, tasks: Array<Task<(), Never>>) -> ActiveWatch {
-    return ActiveWatch{generation: generation, tasks: tasks}
+    return ActiveWatch{generation: generation, tasks: copy tasks}
 }
 
 fn run() {

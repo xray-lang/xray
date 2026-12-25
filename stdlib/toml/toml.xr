@@ -78,7 +78,7 @@ class TomlTableEntry {
     const key: string
     const value: TomlValue
 
-    init(key: string, value: TomlValue) {
+    init(key: string, value: move TomlValue) {
         this.key = key
         this.value = value
     }
@@ -165,7 +165,7 @@ export class TomlParseReport {
     lines: i64
     keys: i64
 
-    init(data: TomlValue, errors: Array<TomlDiagnostic>, lines: i64, keys: i64) {
+    init(data: move TomlValue, errors: move Array<TomlDiagnostic>, lines: i64, keys: i64) {
         this.data = data
         this.errors = errors
         this.lines = lines
@@ -233,7 +233,7 @@ class TomlDraftNode {
     // further dotted keys of the same table may add to it.
     dottedFrom: i64
 
-    init(seed: TomlValue, depth: i64, closed: bool) {
+    init(seed: move TomlValue, depth: i64, closed: bool) {
         this.seed = seed
         this.depth = depth
         this.closed = closed
@@ -1171,7 +1171,7 @@ fn _tableText(obj: TomlValue, prefix: string, depth: i64 = 0) -> string {
             var sections = ""
             for (var i = 0; i < len(keys); i++) {
                 const key = keys[i]
-                const value = values[i]
+                const value = ref values[i]
                 if (isTable(value)) {
                     const path = _tablePrefix(prefix, _writeKey(key))
                     sections += "\n[" + path + "]\n"
@@ -1236,7 +1236,7 @@ export fn get(value: TomlValue, key: string) -> TomlValue? {
         TomlValue.Table { keys, values } => {
             if (len(keys) != len(values)) { return null }
             for (var i = 0; i < len(keys); i++) {
-                if (keys[i] == key) { return values[i] }
+                if (keys[i] == key) { return copy values[i] }
             }
         },
         _ => {},
@@ -1247,7 +1247,7 @@ export fn get(value: TomlValue, key: string) -> TomlValue? {
 export fn at(value: TomlValue, index: i64) -> TomlValue? {
     match (value) {
         TomlValue.Array { items } => {
-            if (index >= 0 && index < len(items)) { return items[index] }
+            if (index >= 0 && index < len(items)) { return copy items[index] }
         },
         _ => {},
     }

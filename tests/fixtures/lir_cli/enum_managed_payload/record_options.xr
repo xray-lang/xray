@@ -18,7 +18,7 @@ fn options(names: Array<string>) -> Options {
     return Options{
         delimiter: Delimiter.Character { value: '；' },
         quote: '「',
-        header: Header.Names { values: names },
+        header: Header.Names { values: copy names },
     }
 }
 

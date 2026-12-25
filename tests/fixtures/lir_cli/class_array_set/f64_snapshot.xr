@@ -3,7 +3,7 @@ final class Window {
     init(count: i64) { this.intervals = Array<f64>(count) }
     record(index: i64, value: f64) { this.intervals[index] = value }
     append(value: f64) { this.intervals.push(value) }
-    replace(samples: Array<f64>) { this.intervals = samples }
+    replace(samples: Array<f64>) { this.intervals = copy samples }
 }
 
 fn example() {

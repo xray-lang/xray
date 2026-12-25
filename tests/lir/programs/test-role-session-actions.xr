@@ -1,6 +1,6 @@
 import "./test-role-session-helper" as helper
 
-fn keep<T>(value: T) -> T {
+fn keep<T>(value: move T) -> T {
     return value
 }
 

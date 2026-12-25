@@ -2,7 +2,7 @@
 final class Node {
     name: string
     tags: Array<i64>
-    init(name: string, tags: Array<i64>) { this.name = name; this.tags = tags }
+    init(name: string, tags: Array<i64>) { this.name = name; this.tags = copy tags }
     rename(old: string) -> string {
         this.name = "x" + "${len(old)}"
         return old + this.name

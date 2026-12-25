@@ -10,7 +10,7 @@ class Node {
 }
 class Queue {
     waiting: Array<string>
-    init(waiting: Array<string>) { this.waiting = waiting }
+    init(waiting: Array<string>) { this.waiting = copy waiting }
     next() -> string { return this.waiting.shift() ?? "nobody" }
 }
 var kept: Array<string> = ["g0", "g1", "g2"]
@@ -18,7 +18,7 @@ var kept: Array<string> = ["g0", "g1", "g2"]
 fn first<T>(xs: ref Array<T>) -> T? { return xs.shift() }
 fn last<T>(xs: ref Array<T>) -> T? { return xs.pop() }
 fn drain<T>(xs: Array<T>) -> i64 {
-    var left = xs
+    var left = copy xs
     var taken = 0
     while (len(left) > 0) {
         if (taken % 2 == 0) { left.shift() } else { left.pop() }

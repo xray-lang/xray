@@ -3,6 +3,6 @@ export fn read<T: JSON.Decodable>(text: string, unknown: JSON.UnknownFields = JS
     return JSON.parse<T>(text: text, unknown: unknown)
 }
 
-export fn keep<T: JSON.Decodable>(value: T, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T {
+export fn keep<T: JSON.Decodable>(value: move T, unknown: JSON.UnknownFields = JSON.UnknownFields.Reject) -> T {
     return value
 }

@@ -1,6 +1,6 @@
 fn patchFirst(outputs: ref Array<Array<u8>>) {
     unsafe {
-        var block = outputs.get(0)
+        var block = copy outputs.get(0)
         block.set(0, 0x2A)
     }
 }

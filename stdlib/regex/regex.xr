@@ -39,12 +39,12 @@ export enum RegexError {
 // compile alone, and a RegexMatch from a search.
 class RxImage {
     const code: Array<i64>
-    init(code: Array<i64>) { this.code = code }
+    init(code: move Array<i64>) { this.code = code }
 }
 
 class RxRanges {
     const offsets: Array<i64>
-    init(offsets: Array<i64>) { this.offsets = offsets }
+    init(offsets: move Array<i64>) { this.offsets = offsets }
 }
 
 // Compiles `pattern`. The flags are letters: i ignores case, m lets ^ and $

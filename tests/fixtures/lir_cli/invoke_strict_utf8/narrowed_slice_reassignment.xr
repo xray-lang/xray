@@ -1,5 +1,5 @@
 fn decode(input: Array<u8>?) -> string? {
-    var bytes = input
+    var bytes = copy input
     if (bytes == null) { return null }
     bytes = null
     return try? string.fromUtf8(bytes[:])

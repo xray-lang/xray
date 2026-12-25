@@ -12,5 +12,5 @@ print(JSON.isValid(text: "{\"key\":\"\\uD83D\\uDE00\"}"))
 print(JSON.isValid(""))
 print(JSON.isValid("01"))
 print(JSON.isValid("\"\\q\""))
-fn identity<T>(value: T) -> T { return value }
+fn identity<T>(value: move T) -> T { return value }
 print(identity(JSON.isValid("[]")))

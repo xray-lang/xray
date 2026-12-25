@@ -1,2 +1,2 @@
-fn Array<T:Error>(value:T)->T{return value}
+fn Array<T:Error>(value:move T)->T{return value}
 export fn main()->i64{return Array<i64>(7)}

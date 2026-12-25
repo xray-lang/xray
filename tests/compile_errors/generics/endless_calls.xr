@@ -1,4 +1,4 @@
-fn first<T>(value: T, count: i64) -> i64 {
+fn first<T>(value: move T, count: i64) -> i64 {
     if (count == 0) { return 0 }
     return second<Array<T>>([value], count - 1)
 }

@@ -1,8 +1,8 @@
-fn id<T>(x: T) -> T {
+fn id<T>(x: move T) -> T {
     return x
 }
 
-fn same<U>(x: U) -> U {
+fn same<U>(x: move U) -> U {
     return x
 }
 

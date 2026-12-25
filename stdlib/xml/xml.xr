@@ -198,7 +198,7 @@ export class XmlParseReport {
     doc: XmlNode?
     diagnostics: Array<XmlDiagnostic>
 
-    init(doc: XmlNode?, diagnostics: Array<XmlDiagnostic>) {
+    init(doc: move XmlNode?, diagnostics: move Array<XmlDiagnostic>) {
         this.doc = doc
         this.diagnostics = diagnostics
     }
@@ -476,7 +476,7 @@ class _OpenElement {
     const closed: bool
     children: Array<XmlNode>
 
-    init(rawTag: string, attributes: Array<XmlAttribute>, closed: bool) {
+    init(rawTag: string, attributes: move Array<XmlAttribute>, closed: bool) {
         this.rawTag = rawTag
         this.attributes = attributes
         this.closed = closed
@@ -1036,7 +1036,7 @@ class _XmlWriteFrame {
     const childSpaces: i64
     next: i64
 
-    init(tag: string, children: Array<XmlNode>, level: i64, depth: i64, spaces: i64) {
+    init(tag: string, children: move Array<XmlNode>, level: i64, depth: i64, spaces: i64) {
         this.tag = tag
         this.children = children
         this.level = level
@@ -1282,14 +1282,13 @@ export fn writeFile(path: Path, node: XmlNode, indent: i64 = 0,
 // ===== Builders =====
 
 export fn document(children: Array<XmlNode>? = null) -> XmlNode {
-    if (children == null) { return XmlNode.Document { children: _emptyNodes() } }
-    return XmlNode.Document { children: children! }
+    return XmlNode.Document { children: children == null ? _emptyNodes() : copy children! }
 }
 
 export fn element(tag: string, attrs: Array<XmlAttribute>? = null,
                   children: Array<XmlNode>? = null) -> XmlNode {
-    var resolvedAttrs = attrs ?? _emptyAttrs()
-    var resolvedChildren = children ?? _emptyNodes()
+    var resolvedAttrs = attrs == null ? _emptyAttrs() : copy attrs!
+    var resolvedChildren = children == null ? _emptyNodes() : copy children!
     return XmlNode.Element { name: _splitName(tag), attributes: resolvedAttrs, children: resolvedChildren }
 }
 

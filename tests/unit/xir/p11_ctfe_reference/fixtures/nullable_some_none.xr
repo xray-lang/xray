@@ -1,2 +1,2 @@
-fn layer<T>(x:T)->T? { return x }
+fn layer<T>(x:move T)->T? { return x }
 export fn run()->i8?? { return comptime layer<i8?>(null) }

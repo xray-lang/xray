@@ -1,0 +1,10 @@
+const key = ContextKey<Array<i64>>([])
+fn show() { print(key.get()) }
+fn owned() {
+    var xs = [1]
+    provide (key: xs) { show(); xs.push(2); show() }
+    print(xs)
+    provide (key: move xs) { show() }
+    provide (key: [7]) { show() }
+}
+owned()

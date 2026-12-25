@@ -5,7 +5,7 @@ class Entry {
 
 class Entries {
     items: Array<Entry>
-    init(items: Array<Entry>) { this.items = items }
+    init(items: Array<Entry>) { this.items = copy items }
     add(entry: Entry) { this.items.push(entry) }
 }
 

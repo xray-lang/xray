@@ -1,6 +1,6 @@
 class Document {
     headers: Array<string>
-    init(headers: Array<string>) { this.headers = headers }
+    init(headers: Array<string>) { this.headers = copy headers }
 }
 
 class State {

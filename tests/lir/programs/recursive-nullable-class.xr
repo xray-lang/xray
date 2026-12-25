@@ -5,7 +5,7 @@ enum Node {
 
 class Holder {
     item: Node?
-    init(item: Node?) { this.item = item }
+    init(item: Node?) { this.item = copy item }
 }
 
 fn label(prefix: string) -> Node {
@@ -14,7 +14,7 @@ fn label(prefix: string) -> Node {
 
 fn show(node: Node?) {
     if (node != null) {
-        const value = node!
+        const value = copy node!
         match (value) {
             Node.Label { text } => print(text),
             Node.Branch { children } => {

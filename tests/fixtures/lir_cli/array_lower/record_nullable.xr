@@ -15,7 +15,7 @@ const saved=Row{name:snapshot(name),score:95}
 name=null
 print(greet(saved.name))
 print(saved.score)
-fn some<T>(value:T)->T? { return value }
+fn some<T>(value:move T)->T? { return value }
 const outer=some(Row{name:some("alice"),score:7})
 print(outer!.name!)
 print(outer!.score)

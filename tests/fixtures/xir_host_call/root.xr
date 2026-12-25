@@ -1,5 +1,5 @@
 var state = 0
-fn identity<T>(value:T)->T { return value }
+fn identity<T>(value:move T)->T { return value }
 export fn normal()->string {
     const held = identity("held" + "-result")
     state += 1

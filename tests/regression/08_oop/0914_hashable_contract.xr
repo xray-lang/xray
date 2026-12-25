@@ -28,7 +28,7 @@ struct Cell implements Hashable {
     }
 }
 
-fn passHashable<T: Hashable>(value: T) -> T {
+fn passHashable<T: Hashable>(value: move T) -> T {
     return value
 }
 

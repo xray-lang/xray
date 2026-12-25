@@ -1,5 +1,5 @@
 fn pick<T>(items: Array<T>, index: i64) -> T {
-    return items[index]
+    return copy items[index]
 }
 
 fn run(n: i64) -> i64 {

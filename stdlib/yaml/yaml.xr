@@ -51,7 +51,7 @@ fn _latestMappingEntries(keys: Array<string>) -> Map<string, i64> {
 
 // The last value of a repeated key wins and its first occurrence determines
 // the position.
-fn _mappingOf(keys: Array<string>, values: Array<YamlValue>) -> YamlValue {
+fn _mappingOf(keys: move Array<string>, values: move Array<YamlValue>) -> YamlValue {
     const latest = _latestMappingEntries(keys)
     if (len(latest) == len(keys)) { return YamlValue.Mapping { keys: keys, values: values } }
     var emitted: Map<string, i64> = {}
@@ -141,7 +141,7 @@ export class YamlParseReport {
     const diagnostics: Array<YamlDiagnostic>
     const anchors: i64
 
-    init(data: YamlValue, diagnostics: Array<YamlDiagnostic>, anchors: i64) {
+    init(data: move YamlValue, diagnostics: move Array<YamlDiagnostic>, anchors: i64) {
         this.data = data
         this.diagnostics = diagnostics
         this.anchors = anchors
@@ -202,7 +202,7 @@ export fn asString(value: YamlValue) -> string? {
 
 export fn asBinary(value: YamlValue) -> Array<u8>? {
     match (value) {
-        YamlValue.Binary { bytes } => { return bytes },
+        YamlValue.Binary { bytes } => { return copy bytes },
         _ => { return null },
     }
     return null
@@ -210,7 +210,7 @@ export fn asBinary(value: YamlValue) -> Array<u8>? {
 
 export fn asSequence(value: YamlValue) -> Array<YamlValue>? {
     match (value) {
-        YamlValue.Sequence { items } => { return items },
+        YamlValue.Sequence { items } => { return copy items },
         _                         => { return null },
     }
     return null
@@ -228,7 +228,7 @@ export fn taggedContent(value: YamlValue) -> YamlValue? {
     match (value) {
         YamlValue.Tagged { children } => {
             if (len(children) != 1) { return null }
-            return children[0]
+            return copy children[0]
         },
         _ => { return null },
     }
@@ -248,7 +248,7 @@ export fn get(value: YamlValue, key: string) -> YamlValue? {
     match (value) {
         YamlValue.Mapping { keys, values } => {
             for (var i = 0; i < len(keys) && i < len(values); i++) {
-                if (keys[i] == key) { return values[i] }
+                if (keys[i] == key) { return copy values[i] }
             }
             return null
         },
@@ -262,7 +262,7 @@ export fn at(value: YamlValue, index: i64) -> YamlValue? {
     match (value) {
         YamlValue.Sequence { items } => {
             if (index < 0 || index >= len(items)) { return null }
-            return items[index]
+            return copy items[index]
         },
         _ => { return null },
     }
@@ -282,7 +282,7 @@ export fn length(value: YamlValue) -> i64 {
 // Ordered keys of a Mapping (empty otherwise).
 export fn keys(value: YamlValue) -> Array<string> {
     match (value) {
-        YamlValue.Mapping { keys } => { return keys },
+        YamlValue.Mapping { keys } => { return copy keys },
         _                    => { return _emptyStrings() },
     }
     return _emptyStrings()
@@ -310,16 +310,16 @@ export fn stringValue(value: string) -> YamlValue {
     return YamlValue.String { value: value }
 }
 
-export fn binaryValue(value: Array<u8>) -> YamlValue {
+export fn binaryValue(value: move Array<u8>) -> YamlValue {
     return YamlValue.Binary { bytes: value }
 }
 
-export fn sequenceValue(items: Array<YamlValue>) -> YamlValue {
+export fn sequenceValue(items: move Array<YamlValue>) -> YamlValue {
     return YamlValue.Sequence { items: items }
 }
 
 // Construct an ordered mapping from equally sized snapshots with unique keys.
-export fn mappingValue(keys: Array<string>, values: Array<YamlValue>) -> YamlValue? {
+export fn mappingValue(keys: move Array<string>, values: move Array<YamlValue>) -> YamlValue? {
     if (len(keys) != len(values)) { return null }
     var seen: Map<string, i64> = {}
     for (var i = 0; i < len(keys); i++) {
@@ -330,7 +330,7 @@ export fn mappingValue(keys: Array<string>, values: Array<YamlValue>) -> YamlVal
     return YamlValue.Mapping { keys: keys, values: values }
 }
 
-export fn taggedValue(tag: YamlTag, value: YamlValue) -> YamlValue {
+export fn taggedValue(tag: YamlTag, value: move YamlValue) -> YamlValue {
     return YamlValue.Tagged { tag: tag, children: [value] }
 }
 

@@ -168,7 +168,7 @@ static void scalar_input_facts(void) {
 
 static void specialization_origins(void) {
     XrXirSourceResult result =
-        compile_text("fn identity<T>(value:T)->T{return value}\n"
+        compile_text("fn identity<T>(value:move T)->T{return value}\n"
                      "fn scalar()->i64{return identity(42)}\nprint(scalar())\n");
     const XrXirSourceDebugView *debug = xr_xir_compile_source_snapshot_debug(result.snapshot);
     CHECK(debug && debug->function_count && debug->functions);
@@ -632,8 +632,8 @@ static XrXirType cycle_test_type(const XrXirArtifact *artifact, const char *name
 
 static void class_cycle_facts(void) {
     const char *text =
-        "class Box<T> { value: T; init(v: T) { this.value = v } }\n"
-        "class Pair<A, B> { first: A; second: B; init(a: A, b: B) { this.first = a; this.second = b } }\n"
+        "class Box<T> { value: T; init(v: move T) { this.value = v } }\n"
+        "class Pair<A, B> { first: A; second: B; init(a: move A, b: move B) { this.first = a; this.second = b } }\n"
         "class ArrayLoop { backing: Array<ArrayLink>; init() { this.backing = [] } }\n"
         "struct ArrayLink { next: ArrayLoop? }\n"
         "class MapLoop { backing: Map<string, MapLink>; init() { this.backing = {} } }\n"
@@ -651,7 +651,7 @@ static void class_cycle_facts(void) {
         "class Tag { text: string; init(text: string) { this.text = text } }\n"
         "fn tie() { const own = Self(fn() -> string { return \"\" })\n"
         "    own.run = fn() -> string { return string(own.n) } }\n"
-        "class Slot<T> { value: T; init(v: T) { this.value = v } }\n"
+        "class Slot<T> { value: T; init(v: move T) { this.value = v } }\n"
         "class Far { near: Slot<fn() -> f64>?; init() { this.near = null } }\n"
         "fn tie_far() { const far = Far()\n"
         "    far.near = Slot(fn() -> f64 { if (far.near == null) { return 1.0 }\n        return 2.0 }) }\n"

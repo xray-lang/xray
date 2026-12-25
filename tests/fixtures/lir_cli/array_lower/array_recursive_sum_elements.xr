@@ -11,7 +11,7 @@ fn plant(text: string) -> Tree {
 
 fn children(tree: Tree) -> Array<Tree> {
     match (tree) {
-        Tree.Branch { children } => { return children },
+        Tree.Branch { children } => { return copy children },
         _ => { return [] },
     }
     return []

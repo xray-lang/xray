@@ -33,7 +33,7 @@ class Page {
     grid: Array<Array<string>>
     places: Map<string, Point>
     init(row: Row) {
-        this.row = row
+        this.row = copy row
         this.token = row.token
         this.history = []
         this.grid = [["a"], []]

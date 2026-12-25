@@ -1,0 +1,12 @@
+--> 7:43 E0383
+`data` is only borrowed here, so it cannot be stored; store a `copy`, or take the parameter over with `move`
+--> 9:67 E0383
+`data` is only borrowed here, so it cannot be stored; store a `copy`, or take the parameter over with `move`
+--> 10:44 E0383
+`pair` is only borrowed here, so it cannot be stored; store a `copy`
+--> 13:11 E0383
+`data` is only borrowed here, so it cannot be stored; store a `copy`, or take the parameter over with `move`
+--> 17:17 E0383
+`place` is only borrowed here, so a new name cannot keep it; write `ref` to use it in place, or `copy` for a value of its own
+--> 22:24 E0383
+`both` is only borrowed here, so new names cannot keep its parts; take a `copy` apart

@@ -1,5 +1,5 @@
 enum RouteError { Left, Right }
-fn identity<T>(value:T)->T { return value }
+fn identity<T>(value:move T)->T { return value }
 fn make(value:i64=0)->RouteError {
     var error=RouteError.Left
     var index:i64=0

@@ -3,7 +3,7 @@ import "./provider"
 
 unsafe fn plain(value: i64) -> i64 { return value + 1 }
 unsafe nosuspend fn quick(value: i64) -> i64 { return value * 2 }
-unsafe fn pick<T>(value: T) -> T { return value }
+unsafe fn pick<T>(value: move T) -> T { return value }
 unsafe fn count(...values: i64) -> i64 { return len(values) }
 
 // The marker does not open an unsafe block, so the recursive call needs one.

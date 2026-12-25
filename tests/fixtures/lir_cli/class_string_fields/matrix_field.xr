@@ -3,8 +3,8 @@ class Rows {
     const original: Array<Array<string>>
 
     init(initial: Array<Array<string>>) {
-        this.rows = initial
-        this.original = initial
+        this.rows = copy initial
+        this.original = copy initial
     }
 }
 

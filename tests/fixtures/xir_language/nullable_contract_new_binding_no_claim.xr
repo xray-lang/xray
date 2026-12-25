@@ -1,4 +1,4 @@
-fn layer<T>(value: T) -> T? { return value }
+fn layer<T>(value: move T) -> T? { return value }
 fn none<T>() -> T? { return null }
 // A receiving binding keeps only its own declaration and flow facts.
 fn probe(x: i64??) -> i64 {

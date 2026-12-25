@@ -5,7 +5,7 @@
 //
 // Positive coverage: tests/regression/12_type_checking/1251_generic_constraint_forwarding.xr
 
-fn innerH<U: Hashable>(y: U) -> U {
+fn innerH<U: Hashable>(y: move U) -> U {
     return y
 }
 

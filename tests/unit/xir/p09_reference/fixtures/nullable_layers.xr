@@ -1,4 +1,4 @@
-fn layer<T>(value: T) -> T? { return value }
+fn layer<T>(value: move T) -> T? { return value }
 fn none<T>() -> T? { return null }
 export fn p09Answer() -> i64 {
     const absent: i64?? = none<i64?>()

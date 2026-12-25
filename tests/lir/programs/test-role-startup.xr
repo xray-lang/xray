@@ -1,6 +1,6 @@
 import "./test-role-helper" as helper
 
-fn identity<T>(value: T) -> T {
+fn identity<T>(value: move T) -> T {
     return value
 }
 

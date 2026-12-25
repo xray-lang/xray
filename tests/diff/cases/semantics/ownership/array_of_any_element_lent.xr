@@ -9,7 +9,7 @@ class Node {
 }
 var shared: Array<Pair> = [Pair{name: "s", n: 0}]
 
-fn put<T>(xs: ref Array<T>, v: T) {
+fn put<T>(xs: ref Array<T>, v: move T) {
     xs.push(v)
     xs[0] = v
 }
@@ -19,22 +19,22 @@ fn count<T>(xs: ref Array<T>, v: T) -> i64 {
     return len(xs)
 }
 fn swap<T>(xs: ref Array<T>, ys: ref Array<T>) {
-    const held = xs
-    xs = ys
+    const held = copy xs
+    xs = copy ys
     ys = held
 }
 fn clear<T>(xs: ref Array<T>) -> Array<T> {
-    const held = xs
+    const held = copy xs
     xs = []
     return held
 }
-fn risky<T>(xs: ref Array<T>, v: T, stop: bool) throws(Bad) -> i64 {
+fn risky<T>(xs: ref Array<T>, v: move T, stop: bool) throws(Bad) -> i64 {
     xs.push(v)
     if (stop) { throw Bad.No }
     xs[0] = v
     return len(xs)
 }
-fn slow<T>(xs: ref Array<T>, v: T) -> i64 {
+fn slow<T>(xs: ref Array<T>, v: move T) -> i64 {
     xs.push(v)
     time.sleep(1)
     xs[0] = v
@@ -47,13 +47,13 @@ fn slowPairs(xs: ref Array<Pair>, n: i64) -> i64 {
     return len(xs)
 }
 fn attempt<T>(start: Array<T>, v: T) -> Array<T> {
-    var xs = start
+    var xs = copy start
     try { risky(ref xs, v, true) } catch (e) { print("kept", len(xs), len(start)) }
     try { print(risky(ref xs, v, false)) } catch (e) { print("never") }
     return xs
 }
 fn wait<T>(start: Array<T>, v: T) -> Array<T> {
-    var xs = start
+    var xs = copy start
     print(slow(ref xs, v), len(xs), len(start))
     return xs
 }

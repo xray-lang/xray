@@ -280,6 +280,8 @@ typedef struct SourceFullExpression {
      * emission. Recipes only observe the current pair. */
     uint32_t statement, parent_statement;
 } SourceFullExpression;
+/* How much of a value belongs to somebody else. */
+typedef enum SourceLent { SOURCE_LENT_NOT, SOURCE_LENT_ELEMENTS, SOURCE_LENT_WHOLE } SourceLent;
 typedef struct SourceFunction {
     XrXirLiteral *call_parameter_names;
     /* The body only creates and returns its generator's Iterator. */
@@ -329,6 +331,7 @@ typedef struct SourceFunction {
     SourceRootValue *root_values;
     bool *root_captures; uint32_t root_capture_count;
     const char **root_capture_names;
+    SourceLent *root_capture_lent; /* what a caller of the function around it lends */
     XrXirEffectParameter *effect_parameters;
     XrXirRootTerm *effect_terms;
     XrXirRootValueIdentity *effect_values;
@@ -3657,6 +3660,7 @@ typedef struct SourceCapture {
     struct SourceCapture *next;
     SourceName *source;
     uint32_t index;
+    SourceLent lent;
 } SourceCapture;
 typedef struct SourceCaptureScan {
     SourceContext *ctx;
@@ -3702,8 +3706,13 @@ static bool capture_name(SourceCaptureScan *scan, const char *name, SourceNode *
             "a closure in the constructor of a struct cannot use `this` yet");
     SourceCapture *capture = source_alloc(ctx, 1, sizeof(*capture));
     if (!capture) return false;
+    XrHirLent lent;
+    const SourceNode *place = source_is(node, XR_HIR_NODE_ASSIGN) || source_is(node, XR_HIR_NODE_UPDATE) ?
+        source_child(ctx, node, 0) : node;
     *capture = (SourceCapture) {scan->captures, source,
-        source->kind == SOURCE_UNIT_LOCAL ? UINT32_MAX : scan->count++}; scan->captures = capture;
+        source->kind == SOURCE_UNIT_LOCAL ? UINT32_MAX : scan->count++,
+        !xr_hir_tree_lent(&ctx->tree->view, source_row_ordinal(ctx, place) + 1, &lent) ? SOURCE_LENT_NOT :
+            lent.parts ? SOURCE_LENT_ELEMENTS : SOURCE_LENT_WHOLE}; scan->captures = capture;
     return true;
 }
 static bool capture_scan(SourceNode *node, void *pointer);
@@ -3873,7 +3882,8 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
     ctx->identities[ctx->function].capture_count = scan->count;
     body->root_captures = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->root_captures)) : NULL;
     body->root_capture_names = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->root_capture_names)) : NULL;
-    if (scan->count && (!body->root_captures || !body->root_capture_names)) return false;
+    body->root_capture_lent = scan->count ? source_alloc(ctx,scan->count,sizeof(*body->root_capture_lent)) : NULL;
+    if (scan->count && (!body->root_captures || !body->root_capture_names || !body->root_capture_lent)) return false;
     for (SourceCapture *p = scan->captures; p; p = p->next) {
         SourceName *symbol = add_name(ctx, &ctx->locals, p->source->name, node);
         if (!symbol) return false;
@@ -3890,6 +3900,7 @@ static bool source_capture_parameters(SourceContext *ctx, SourceNode *node, cons
             continue;
         }
         body->root_capture_names[p->index] = p->source->name;
+        body->root_capture_lent[p->index] = p->lent;
         body->root_captures[p->index] = p->source->inferred;
         /* A closure reaches a mutable binding of the function around it through a Cell. */
         XrXirType type = symbol->type;
@@ -4191,6 +4202,7 @@ static bool source_function_body(SourceContext *ctx, uint32_t f) {
     } else if (!statement(ctx, decl.body, false) || !finish_body(ctx)) return false;
     return true;
 }
+#include "xxir_source_lent_value.inc.c"
 static bool build_bodies(SourceContext *ctx) {
     uint32_t count = (uint32_t) ctx->graph->spec_count;
     for (int t = 0; t < ctx->graph->topo_count; ++t) {
@@ -4204,6 +4216,7 @@ static bool build_bodies(SourceContext *ctx) {
         if(ctx->bodies[f].checked_library)continue;
         if (!source_body_collect(ctx, f, source_function_body)) return false;
     }
+    if (!source_lent_values(ctx)) return false;
     if (ctx->mistakes && ctx->mistakes->site_count && !ctx->mistakes->complete) {
         ctx->mistakes->again = ctx->mistakes->complete = true;
         ctx->diagnostic = ctx->mistakes->first;

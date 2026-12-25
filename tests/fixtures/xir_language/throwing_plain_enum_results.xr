@@ -30,7 +30,7 @@ fn levels(n: i64) throws(Fault) -> Array<Level>? {
     return [Level.Low, pick(n)]
 }
 
-fn some<T>(n: i64, first: T, second: T) throws(Fault) -> Array<T>? {
+fn some<T>(n: i64, first: move T, second: move T) throws(Fault) -> Array<T>? {
     if (n > 3) { throw Fault.Bad }
     if (n == 0) { return null }
     return [first, second]

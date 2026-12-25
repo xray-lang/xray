@@ -1,5 +1,5 @@
-fn lookup<K: Hashable, V>(items: Map<K, V>, key: K, fallback: V) -> V {
-    return items.get(key) ?? fallback
+fn lookup<K: Hashable, V>(items: Map<K, V>, key: K, fallback: move V) -> V {
+    return copy items.get(key) ?? fallback
 }
 
 fn run(n: i64) -> i64 {

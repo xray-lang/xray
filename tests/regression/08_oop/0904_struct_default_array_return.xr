@@ -31,7 +31,7 @@ fn take_frame(present: bool) -> Frame {
 }
 
 fn frame_total(frame: Frame) -> i64 {
-    var wire = frame.wire
+    var wire = copy frame.wire
     if (wire != null) {
         return wire[0] + wire[1] + frame.status
     }

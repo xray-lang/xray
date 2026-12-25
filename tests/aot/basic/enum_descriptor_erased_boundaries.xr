@@ -13,7 +13,7 @@ type BoundaryVariant = EnumVariant<BoundaryHue> | EnumVariant<BoundaryState>
 class BoundaryBox<T> {
     value: T
 
-    init(value: T) {
+    init(value: move T) {
         this.value = value
     }
 }

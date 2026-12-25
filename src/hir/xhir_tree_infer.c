@@ -348,7 +348,9 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_infer(XrHirTree *tree, XrCompileRequ
     xr_compile_resources_free(t->fields);
     xr_compile_resources_free(t->coded);
     xr_compile_resources_free(t->shapes);
-    if (healthy(t))
+    if (healthy(t)) {
         xr_hir_tree_publish(tree);
+        xr_hir_tree_mark_lent(tree);
+    }
     return tree->status;
 }

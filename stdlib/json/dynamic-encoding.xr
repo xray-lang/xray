@@ -51,7 +51,8 @@ fn jsonWriteDocument(value: JSON.Value, indent: i64) throws(EncodeError) -> stri
     var keys: Array<string> = []
     var named = 0
     var depth = 0
-    var next = value
+    // The walk shares the document until it ends.
+    var next = move value
     var entering = true
 
     while (true) {

@@ -1,7 +1,7 @@
 import http
 
 fn jsonHandler(req: JSON.Value) -> JSON.Value {
-    return req
+    return copy req
 }
 
 var server = http.Server()

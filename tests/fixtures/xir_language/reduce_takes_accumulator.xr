@@ -5,14 +5,14 @@ fn squares(xs: Array<i64>) -> Array<i64> {
     const none: Array<i64> = []
     return xs.reduce((acc, x) => {
         acc.push(x * x)
-        return acc
+        return copy acc
     }, none)
 }
 fn kept(xs: Array<i64>) -> i64 {
     const seed: Array<i64> = [7]
     const out = xs.reduce(fn(acc, x) {
         acc.push(x)
-        return acc
+        return copy acc
     }, seed)
     return len(seed) * 100 + len(out)
 }

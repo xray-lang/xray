@@ -1,5 +1,5 @@
 fn shape(value: JSON.Value) {
-    var some: JSON.Value? = value
+    var some: JSON.Value? = copy value
     var none: JSON.Value? = null
     var nested: JSON.Value?? = some
 }

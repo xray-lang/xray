@@ -109,7 +109,7 @@ TEST(generated_parallel_exports_preserve_effects) {
     const XlspSymbolInfo *reduce = xlsp_stdlib_find_symbol(parallel, "reduce");
     ASSERT(reduce != NULL);
     ASSERT_STR_EQ(reduce->signature,
-                  "fn(range: Range, initial: A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, "
+                  "fn(range: Range, initial: move A, body: nosuspend fn(i64) -> A, combine: nosuspend fn(A, A) -> A, "
                   "options?: Options) throws(ParallelError): A");
 }
 

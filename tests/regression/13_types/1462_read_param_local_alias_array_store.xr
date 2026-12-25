@@ -1,5 +1,5 @@
 fn stash(data: Array<i64>, out: ref Array<Array<i64>>) {
-    var alias = data
+    var alias = copy data
     out.push(alias)
 }
 

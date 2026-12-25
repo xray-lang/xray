@@ -2,7 +2,7 @@ final class Snapshot {
     private const saved: JSON.Value
 
     init(value: JSON.Value) {
-        this.saved = value
+        this.saved = copy value
     }
 
     replace(value: JSON.Value) {

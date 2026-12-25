@@ -1,6 +1,6 @@
 class Message {
     data: Array<u8>?
-    init(data: Array<u8>?) { this.data = data }
+    init(data: Array<u8>?) { this.data = copy data }
 }
 
 fn decode(input: Array<u8>?) -> string? {

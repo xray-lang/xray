@@ -81,6 +81,18 @@ static SourceSpan source_span(const SourceContext *ctx, const SourceNode *node) 
     const XrHirSpan *span = &ctx->tree->view.spans[source_row_ordinal(ctx, node)];
     return (SourceSpan){(int)span->line, (int)span->column, (int)span->end_line, (int)span->end_column};
 }
+/* Where a value starts in the text. A word like `copy` is written there. */
+static XrHirSpan source_value_start(const SourceContext *ctx, XrHirId value) {
+    const XrHirTreeView *view = &ctx->tree->view;
+    for (;;) {
+        const XrHirNode *row = &view->nodes[value - 1];
+        const XrHirId holder = row->kind == XR_HIR_NODE_HELD ? row->data : 0;
+        const XrHirId next = holder ? view->links[view->nodes[holder - 1].first] :
+            row->count && row->kind != XR_HIR_NODE_REFERENCE ? view->links[row->first] : 0;
+        if (!next) return view->spans[value - 1];
+        value = next;
+    }
+}
 static uint32_t source_origin(const SourceContext *ctx, const SourceNode *node) {
     (void)ctx;
     return node->row.origin;

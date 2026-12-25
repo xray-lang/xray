@@ -1,5 +1,5 @@
 fn stash(data: Array<i64>, slots: ref Array<Array<i64>>) {
-    slots[0] = data
+    slots[0] = copy data
 }
 
 var values: Array<i64> = [1, 2]

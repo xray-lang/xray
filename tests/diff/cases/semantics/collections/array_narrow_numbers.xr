@@ -6,7 +6,7 @@ struct Sample {
 }
 class Track {
     points: Array<i32>
-    init(points: Array<i32>) { this.points = points }
+    init(points: Array<i32>) { this.points = copy points }
     sum() -> i64 {
         var total = 0
         for (point in this.points) { total += point }
@@ -92,7 +92,7 @@ fn made(count: i64) -> Array<f32> {
     return out
 }
 fn work(rows: Array<i16>) -> Array<i16> {
-    var out = rows
+    var out = copy rows
     out.push(len(rows) as i16)
     return out
 }

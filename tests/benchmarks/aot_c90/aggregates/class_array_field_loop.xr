@@ -2,7 +2,7 @@ class IntBag {
     values: Array<i64>
 
     init(values: Array<i64>) {
-        this.values = values
+        this.values = copy values
     }
 
     scan(rounds: i64) -> i64 {

@@ -22,8 +22,8 @@ class Envelope {
     init(user: User, tags: Array<string>, scores: Map<string, i64>) {
         print("envelope-constructor-ran")
         this.user = user
-        this.tags = tags
-        this.scores = scores
+        this.tags = copy tags
+        this.scores = copy scores
     }
 }
 

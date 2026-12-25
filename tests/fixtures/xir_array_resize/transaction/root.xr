@@ -38,4 +38,4 @@ fn readHandleBody(handle:Handle)->Array<i64>{return handle.values.resize(3,7)}
 export fn readHandle()->Array<i64>{const h=Handle();const value=readHandleBody(h);return [len(h.values),value[2]]}
 export fn text()->Array<string>{var xs=["kept","a\0中"];return xs.resize(3,"a\0中")}
 export fn retainedCallable()->Array<fn()->i64>{const captured=7;var xs=[fn()->i64{return captured}];return xs.resize(2,fn()->i64{return captured})}
-export fn floatBits(values:Array<f64>)->Array<f64>{var xs=values;return xs.resize(2,values[0])}
+export fn floatBits(values:Array<f64>)->Array<f64>{var xs=copy values;return xs.resize(2,values[0])}

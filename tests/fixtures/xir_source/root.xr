@@ -14,7 +14,7 @@ export fn result() -> string { return alpha.forward<string>(alpha.first<string,i
 export fn advance() -> i64 { return alpha.next() }
 
 fn choose<T>(flag: bool, left: T, right: T) -> T {
-    return flag ? right : left
+    return flag ? copy right : copy left
 }
 fn branch(flag: bool) -> i64 {
     if (flag) { return 7 } else { return 9 }
@@ -470,10 +470,10 @@ print(deepDefault.next.next.next.next.next.next.next.next.next.next.next.next.ne
 
 struct GenericBox<T> { value:T }
 struct GenericOuter<T> { inner:GenericBox<T> }
-fn genericWrap<T>(value:T)->GenericOuter<T> { return GenericOuter<T>{inner:GenericBox<T>{value:value}} }
+fn genericWrap<T>(value:T)->GenericOuter<T> { return GenericOuter<T>{inner:GenericBox<T>{value:copy value}} }
 const genericNumber=genericWrap<i64>(7)
 const genericText=genericWrap<string>("generic")
-fn genericPass<T>(value:T)->T { return value }
+fn genericPass<T>(value:T)->T { return copy value }
 const genericForward=genericPass<GenericOuter<string>>(genericText)
 var genericImported=alpha.GenericRecord<string>{value:"before"}
 const genericOld=genericImported
@@ -485,7 +485,7 @@ struct OpaquePrivate { value:i64 }
 const opaquePrivate=alpha.identity<OpaquePrivate>(OpaquePrivate{value:73})
 print(opaquePrivate.value)
 
-fn defaultWrap<T>(value:T)->alpha.GenericDefault<T>{return alpha.GenericDefault<T>{value:value}}
+fn defaultWrap<T>(value:T)->alpha.GenericDefault<T>{return alpha.GenericDefault<T>{value:copy value}}
 const genericDefault=defaultWrap<string>("default-value")
 const genericOverride=alpha.GenericDefault<i64>{value:83,label:"explicit"}
 print(genericDefault.identity(genericDefault.value),genericDefault.label,genericOverride.label,genericOverride.identity(genericOverride.value))
@@ -628,10 +628,10 @@ fn nestedBits(v:NestedBits)->i64 {
 enum NestedBox<T:Sendable> { None, Some { inner:alpha.Event<T>, enabled:bool } }
 fn nestedPick<T:Sendable>(v:NestedBox<T>,fallback:T)->T {
     return match(v) {
-        NestedBox.None => fallback,
-        NestedBox.Some { inner:alpha.Event.Empty } => fallback,
-        NestedBox.Some { inner:alpha.Event.Data { value }, enabled:true } => value,
-        NestedBox.Some { inner:alpha.Event.Data { value }, enabled:false } => fallback,
+        NestedBox.None => copy fallback,
+        NestedBox.Some { inner:alpha.Event.Empty } => copy fallback,
+        NestedBox.Some { inner:alpha.Event.Data { value }, enabled:true } => copy value,
+        NestedBox.Some { inner:alpha.Event.Data { value }, enabled:false } => copy fallback,
     }
 }
 var nestedRoot=NestedBox<string>.Some { inner:alpha.event<string>("snapshot"), enabled:true }
@@ -698,7 +698,7 @@ print(signedRange(SignedRange.Data{value:-9223372036854775808}),signedRange(Sign
 enum Alternatives<T> { Left { first:T, second:T }, Right { value:T } }
 fn alternativeClosure<T>(v:Alternatives<T>)->fn()->T {
     return match(v) {
-        Alternatives.Left{first:item}, Alternatives.Right{value:item} => fn()->T {return item},
+        Alternatives.Left{first:item}, Alternatives.Right{value:item} => fn()->T {return copy item},
     }
 }
 var alternativeGuards=0
@@ -769,7 +769,7 @@ fn catchParameterResult()->i64 {
 enum TypedOther { Bad }
 enum TypedFailure<T> { Value { item:T } }
 fn typedErrorValue<T>(value:T) throws(TypedOther)->T {
-    try {throw TypedFailure<T>.Value{item:value}}
+    try {throw TypedFailure<T>.Value{item:copy value}}
     catch(wrong:TypedOther) {throw wrong}
     catch(e:TypedFailure<T>) {return match(e){TypedFailure.Value{item:x}=>x,}}
 }
@@ -857,12 +857,12 @@ fn patternRethrow() throws(PatternFailure)->i64 {
     } catch (PatternOther.Bad { code }) { return code }
 }
 fn patternGeneric<T>(value:T, fallback:T)->T {
-    try { throw PatternBox<T>.Item { value:value } }
-    catch (PatternBox<T>.None) { return fallback }
+    try { throw PatternBox<T>.Item { value:copy value } }
+    catch (PatternBox<T>.None) { return copy fallback }
     catch (PatternBox<T>.Item { value:item }) { return item }
 }
 fn patternGenericTag<T>(value:T)->i64 {
-    try { throw PatternBox<T>.Item { value:value } }
+    try { throw PatternBox<T>.Item { value:copy value } }
     catch (PatternBox<T>.None, PatternBox.Item {}) { return 107 }
 }
 fn patternModule() throws(alpha.Event<string>)->string {

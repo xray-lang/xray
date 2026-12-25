@@ -9,8 +9,8 @@ class Node {
     document: Document
     raw: JSON.Object
     init(document: Document, raw: JSON.Object) {
-        this.document = document
-        this.raw = raw
+        this.document = copy document
+        this.raw = copy raw
     }
     mark(name: string) {
         try! JSON.set(this.raw, [name], true)

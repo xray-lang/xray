@@ -6,13 +6,13 @@ fn put(target: ref Array<u8>, source: Array<u8>) {
 }
 
 fn assemble(original: Array<u8>, mode: i64) -> Array<u8> {
-    var out = original
+    var out = copy original
     out[0] = 17 as u8
     try {
         const bytes = read(mode)
         put(ref out, bytes)
     } catch (error: ReadFailure) {
-        return original
+        return copy original
     }
     return out
 }

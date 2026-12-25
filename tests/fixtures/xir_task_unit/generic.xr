@@ -1,5 +1,5 @@
 fn worker<T: Sendable>(value: T) -> () { print(41) }
-fn spawn<T: Sendable>(value: T) -> Task<null> { return go worker(value) }
+fn spawn<T: Sendable>(value: move T) -> Task<null> { return go worker(value) }
 export fn main() -> i64 {
     const task: Task<()> = spawn(true)
     await task

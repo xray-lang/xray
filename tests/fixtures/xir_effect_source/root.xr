@@ -1,7 +1,7 @@
 enum Fault { Bad, Other }
 export fn pure()->i64 { return 7 }
 export fn sleeper() { Task.yieldNow() }
-export fn relay<T>(value:T)->T { sleeper(); return value }
+export fn relay<T>(value:move T)->T { sleeper(); return value }
 export fn instantiated()->i64 { return relay<i64>(7) }
 export fn fail() throws(Fault)->i64 { throw Fault.Bad }
 export fn forward() throws(Fault)->i64 { return fail() }
@@ -40,7 +40,7 @@ export fn dynamicTyped(f:fn() throws(Fault)->i64)->i64 { try { return f() } catc
 enum Foreign { Bad }
 export fn wrongTyped() throws(Fault)->i64 { try { return fail() } catch(e:Foreign) { return 31 } }
 export fn parameterThrow(e:Fault) throws(Fault)->i64 { throw e }
-export fn unknownParameter<E:Error>(e:E) throws(E)->i64 { throw e }
+export fn unknownParameter<E:Error>(e:move E) throws(E)->i64 { throw e }
 export fn localOverwrite() throws(Fault)->i64 { var e = Fault.Bad; e = Fault.Other; throw e }
 export fn phiThrow(flag:bool) throws(Fault)->i64 { throw (flag ? Fault.Bad : Fault.Other) }
 export fn loopThrow(flag:bool) throws(Fault)->i64 { var e = Fault.Bad; while (flag) { e = Fault.Other; break }; throw e }
@@ -70,7 +70,7 @@ export fn cellErrorSnapshot() throws(Fault)->i64 {
 }
 export fn panicThrows() throws(Fault)->i64 { if (panicOnly()==0) { throw Fault.Other }; return 0 }
 enum GenericFault<T> { Bad { item:T } }
-fn genericFail<T>(item:T) throws(GenericFault<T>)->i64 { throw GenericFault<T>.Bad { item:item } }
+fn genericFail<T>(item:move T) throws(GenericFault<T>)->i64 { throw GenericFault<T>.Bad { item:item } }
 export fn genericUse() throws(GenericFault<i64>)->i64 { return genericFail<i64>(7) }
 export fn cellAfterYield() throws(Fault)->i64 { var e = Fault.Bad; Task.yieldNow(); throw e }
 export fn cellAfterOutput() throws(Fault)->i64 { var e = Fault.Bad; print(1); throw e }
@@ -78,17 +78,17 @@ export fn genericCaught()->i64 { try { return genericFail<i64>(7) } catch(e:Gene
 fn genericHandled<T>(item:T)->i64 { try { return genericFail<T>(item) } catch(e:GenericFault<T>) { return 41 } }
 export fn genericHandledUse()->i64 { return genericHandled<i64>(7) }
 enum MissingFault<T> { Bad { item:T } }
-fn missingFail<T>(item:T) throws(MissingFault<T>)->i64 { throw MissingFault<T>.Bad { item:item } }
+fn missingFail<T>(item:move T) throws(MissingFault<T>)->i64 { throw MissingFault<T>.Bad { item:item } }
 export fn missingUse() throws(MissingFault<i64>)->i64 { return missingFail<i64>(7) }
-fn throwParam<E:Error>(error:E) throws(E)->i64 { throw error }
+fn throwParam<E:Error>(error:move E) throws(E)->i64 { throw error }
 export fn paramForward() throws(Fault)->i64 { return throwParam<Fault>(Fault.Bad) }
 export fn paramCaught()->i64 { try { return throwParam<Fault>(Fault.Bad) } catch(e:Fault) { return 43 } }
 export fn dynamicKnownMix(f:fn()->i64, flag:bool) throws(Fault)->i64 { if (flag) { throw Fault.Bad }; return f() }
 
 enum ClosureFault<T> { Bad { item:T } }
-fn closureFail<T>(x:T) throws(ClosureFault<T>)->i64 { throw ClosureFault<T>.Bad { item:x } }
-fn closureBridge<T>(x:T) throws(ClosureFault<Array<T>>)->i64 { return closureFail<Array<T>>([x]) }
-fn closureDeep<T>(x:T) throws(ClosureFault<Array<Array<T>>>)->i64 { return closureBridge<Array<T>>([x]) }
+fn closureFail<T>(x:move T) throws(ClosureFault<T>)->i64 { throw ClosureFault<T>.Bad { item:x } }
+fn closureBridge<T>(x:move T) throws(ClosureFault<Array<T>>)->i64 { return closureFail<Array<T>>([x]) }
+fn closureDeep<T>(x:move T) throws(ClosureFault<Array<Array<T>>>)->i64 { return closureBridge<Array<T>>([x]) }
 export fn closureCaught()->i64 { try { return closureBridge<i64>(7) } catch(e:ClosureFault<Array<i64>>) { return 59 } }
 export fn closureDeepCaught()->i64 { try { return closureDeep<i64>(7) } catch(e:ClosureFault<Array<Array<i64>>>) { return 61 } }
 export fn closureWrong() throws(ClosureFault<Array<string>>)->i64 { try { return closureBridge<string>("x") } catch(e:ClosureFault<Array<i64>>) { return 0 } }
@@ -98,7 +98,7 @@ export fn closureUnion(flag:bool)->i64 {
     catch(e:ClosureFault<Array<string>>) { return 71 }
 }
 
-fn closureHandledCycle<T>(x:T) throws(Fault)->i64 {
+fn closureHandledCycle<T>(x:move T) throws(Fault)->i64 {
     try { return closureHandledCycle<Array<T>>([x]) } catch(e) { return 0 }
 }
 fn closureCallback<T>(f: escaping fn(T)->T) throws(ClosureFault<fn(T)->T>)->i64 { return closureFail<fn(T)->T>(f) }

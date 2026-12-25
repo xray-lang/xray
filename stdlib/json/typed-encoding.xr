@@ -9,7 +9,7 @@ export nosuspend fn jsonValue<T: JSON.Encodable>(value: T) -> JSON.Value {
 }
 
 @by_type(jsonValue, JSON.Value)
-nosuspend fn valueOfJson(value: JSON.Value) -> JSON.Value { return value }
+nosuspend fn valueOfJson(value: JSON.Value) -> JSON.Value { return copy value }
 @by_type(jsonValue, bool)
 nosuspend fn valueOfBool(value: bool) -> JSON.Value { return value }
 @by_type(jsonValue, i64)

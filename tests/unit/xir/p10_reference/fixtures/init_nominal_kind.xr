@@ -14,7 +14,7 @@ class ReadOnly implements Sendable {
     value: i64
     init(value: i64) { this.value = value }
 }
-fn requireSendable<T:Sendable>(value:T)->T { return value }
+fn requireSendable<T:Sendable>(value:move T)->T { return value }
 export fn referenceAnswer() -> i64 {
     var box = LocalBox(LocalValue(41))
     box.value = LocalValue(42)

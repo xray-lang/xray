@@ -1,7 +1,7 @@
 // Fixture module: exported classes whose constructors call a generic function
 // that this module keeps to itself.
 
-fn keep<T>(value: T) -> T { return value }
+fn keep<T>(value: move T) -> T { return value }
 
 export class Named {
     name: string

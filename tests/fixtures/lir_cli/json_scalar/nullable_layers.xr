@@ -2,7 +2,7 @@ fn visit(value: JSON.Value??) {
     if (value == null) {
         print("missing outer value")
     } else {
-        const inner = value!
+        const inner = copy value!
         if (inner == null) {
             print("missing inner value")
         } else {
@@ -14,7 +14,7 @@ fn visit(value: JSON.Value??) {
 }
 
 fn unchanged(value: JSON.Value?) -> JSON.Value? {
-    return value
+    return copy value
 }
 
 fn through(callback: fn(JSON.Value?) -> JSON.Value?, value: JSON.Value?) -> JSON.Value? {

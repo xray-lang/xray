@@ -19,7 +19,7 @@
 static const char producer[]=
     "export struct Token<T:Hashable> implements Hashable {\n"
     "value:T\nequals(other:Token<T>)->bool{return true}\nhash()->i64{return 0}\n}\n"
-    "export fn keyed<K:Hashable>(value:K)->K{return value}\n";
+    "export fn keyed<K:Hashable>(value:move K)->K{return value}\n";
 static XrXirStatus source(const XrXirCompileContext *compile,const char *logical,
     const char *text,XrXirLinkageKind kind,const XrXirLibraryCatalog *catalog,
     XrCompileRequestControl *control,XrXirSourceResult *result) {
@@ -173,7 +173,7 @@ static void clone_failures(const XrXirCompileContext *compile,const XrXirArtifac
     source_fixture_compile_fail_at=SIZE_MAX;
 }
 static void no_nominal_specialization(const XrXirCompileContext *compile) {
-    const char text[]="fn identity(value:Array<i64>)->Array<i64>{return value}\nconst data=identity([1,2])\n";
+    const char text[]="fn identity(value:Array<i64>)->Array<i64>{return copy value}\nconst data=identity([1,2])\n";
     XrXirSourceResult result={0};
     CHECK(source(compile,"array-only.xr",text,XR_XIR_PROGRAM,NULL,NULL,&result)==XR_XIR_OK);
     const XrXirModule *module=xr_xir_compile_artifact_module(result.checked);

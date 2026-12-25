@@ -1,5 +1,5 @@
 var trace:i64=0
-fn layer<T>(v:T)->T?{return v}
+fn layer<T>(v:move T)->T?{return v}
 fn none<T>()->T?{return null}
 class Box { value:i64
     init(value:i64){this.value=value} }

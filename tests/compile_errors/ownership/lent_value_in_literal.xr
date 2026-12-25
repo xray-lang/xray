@@ -1,0 +1,12 @@
+// A new value owns its parts, so a borrowed container is not one of them.
+struct Pair { left: Array<i64>
+    right: Array<i64> }
+enum Shape { Line { points: Array<i64> }, Dot }
+fn list(data: Array<i64>) -> Array<Array<i64>> { return [data] }
+fn rows(all: Array<Array<i64>>) -> Array<Array<i64>> { return [...all] }
+fn tuple(data: Array<i64>) -> (Array<i64>, i64) { return (data, 1) }
+fn table(data: Array<i64>) -> Map<string, Array<i64>> { return {"a": data} }
+fn pair(data: Array<i64>) -> Pair { return Pair{left: data, right: []} }
+fn other(pair: Pair) -> Pair { return Pair{...pair, left: []} }
+fn line(data: Array<i64>) -> Shape { return Shape.Line{points: data} }
+print(list([1]))

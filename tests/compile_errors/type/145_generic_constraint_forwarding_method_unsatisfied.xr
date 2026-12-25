@@ -7,7 +7,7 @@
 class Forwarder {
     init() {}
 
-    pick<U: Hashable>(y: U) -> U {
+    pick<U: Hashable>(y: move U) -> U {
         return y
     }
 }

@@ -373,7 +373,7 @@ export class ThreadLocal<T, E: Error> {
         return result
     }
 
-    set(value: T) {
+    set(value: move T) {
         var key = __threadLocalId()
         this._lock._acquire()
         defer { this._lock._release() }

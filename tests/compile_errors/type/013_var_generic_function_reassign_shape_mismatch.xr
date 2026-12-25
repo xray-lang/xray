@@ -1,4 +1,4 @@
-fn id<T>(x: T) -> T {
+fn id<T>(x: move T) -> T {
     return x
 }
 

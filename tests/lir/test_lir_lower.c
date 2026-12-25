@@ -178,7 +178,7 @@ static void supported_control(void) {
         "t=a\na=b\nb=t\ni=i+1}\nreturn a*10+b}\nprint(swap(3))\n",
         "fn choose(a:bool,b:bool)->bool{return a && (b || !a)}\nfn "
         "result()->i64{if(choose(true,false)){return 1}\nreturn 2}\nprint(result())\n",
-        "fn identity<T>(value:T)->T{return value}\nfn answer()->i64{return "
+        "fn identity<T>(value:move T)->T{return value}\nfn answer()->i64{return "
         "identity(42)}\nprint(answer())\n",
         "fn fraction(x:f64)->f64{return -(x+1.5)*2.0/3.0-0.5}\nfn "
         "compare()->i64{if(fraction(2.0)<0.0){return 1}\nreturn 0}\nprint(compare())\n",
@@ -382,8 +382,8 @@ static void unsupported_terminators(const char *programs) {
 
 static void class_layout_sources(void) {
     XrLirLowered output = lower_text(
-        "class Box<T>{value:T; init(value:T){this.value=value}}\n"
-        "class Pair<A,B>{first:A;second:B;init(a:A,b:B){this.first=a;this.second=b}}\n"
+        "class Box<T>{value:T; init(value:move T){this.value=value}}\n"
+        "class Pair<A,B>{first:A;second:B;init(a:move A,b:move B){this.first=a;this.second=b}}\n"
         "var number=Box(42)\nvar word=Box(\"hello\")\nvar pair=Pair(\"year\",2026)\n"
         "print(number.value)\nprint(word.value)\nprint(pair.first)\nprint(pair.second)\n");
     XrLirStateLayout state = {0};

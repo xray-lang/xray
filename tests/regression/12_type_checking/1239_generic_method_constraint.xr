@@ -146,7 +146,7 @@ fn test_method_mixed_constrained_and_unconstrained() {
 // Monomorphizing Box<T> must preserve the method-local param U and its bound.
 class Box<T> {
     value: T
-    init(v: T) { this.value = v }
+    init(v: move T) { this.value = v }
 
     get() -> T { return this.value }
 

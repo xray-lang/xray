@@ -8,9 +8,9 @@ final class Table implements Sendable {
 
     init(name: string, words: Array<string>, numbers: Array<i64>, sizes: Map<string, i64>) {
         this.name = name
-        this.words = words
-        this.numbers = numbers
-        this.sizes = sizes
+        this.words = copy words
+        this.numbers = copy numbers
+        this.sizes = copy sizes
     }
 }
 

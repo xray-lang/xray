@@ -252,15 +252,19 @@ static const XrXirBlock library_range_string_blocks[]={
 };
 
 static const XrXirInstruction library_task_local_init_ops[]={
+    {XR_XIR_LOCAL_NEW,XR_XIR_TYPE_PARAMETER_BASE,{0,0},{0,0},0,{0}},
     {XR_XIR_LOCAL_UNINIT,XR_XIR_TYPE_PARAMETER_BASE,{0,0},{0,0},1,{0}},
-    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
     {XR_XIR_PLACE_READ,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
-    {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
-    {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
+    {XR_XIR_PLACE_WRITE,XR_XIR_UNIT,{2,3},{0,0},0,{0}},
     {XR_XIR_RELEASE,XR_XIR_UNIT,{3,0},{0,0},0,{0}},
-    {XR_XIR_RETURN,XR_XIR_UNIT,{5,0},{0,0},0,{0}},
+    {XR_XIR_PLACE_READ,XR_XIR_TYPE_PARAMETER_BASE,{2,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{2,0},{0,0},0,{0}},
+    {XR_XIR_CLASS_NEW,XR_XIR_UNIT,{0,1},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{6,0},{0,0},0,{0}},
+    {XR_XIR_RELEASE,XR_XIR_UNIT,{1,0},{0,0},0,{0}},
+    {XR_XIR_RETURN,XR_XIR_UNIT,{8,0},{0,0},0,{0}},
 };
-static const XrXirBlock library_task_local_init_blocks[]={{.count=7}};
+static const XrXirBlock library_task_local_init_blocks[]={{.count=11}};
 static const XrXirInstruction library_task_local_get_ops[]={
     {XR_XIR_TASK_LOCAL_LOOKUP,XR_XIR_UNIT,{0,0},{0,0},0,{0}},
     {XR_XIR_CLASS_GET,XR_XIR_TYPE_PARAMETER_BASE,{1,0},{0,0},0,{0}},
@@ -468,6 +472,7 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
         id->exported!=1 || id->member_access || id->promises!=(init?XR_XIR_FUNCTION_NO_SUSPEND:0u) ||
         id->test_role || id->test_timeout_milliseconds || id->test_panic_code || id->capture_owner ||
         id->capture_count || id->native_callable || body->error_type!=XR_XIR_NEVER || body->parameter_count!=1 ||
+        body->consume_parameter_count!=(init?1u:0u) ||
         (init?body->parameters[0]:body->result)!=XR_XIR_TYPE_PARAMETER_BASE) return XR_XIR_BAD_STRUCTURE;
     XrXirType key=init?body->result:body->parameters[0];
     const XrXirTypeNode *owner=xr_xir_type_node(module->types,key);
@@ -479,7 +484,7 @@ static XrXirStatus library_task_local_method(const XrXirModule *module,uint32_t 
     if(!init) return library_prelude_body(body,key,library_task_local_get_ops,
         sizeof(library_task_local_get_ops)/sizeof(*library_task_local_get_ops),library_task_local_get_blocks,1,0,0);
     return library_prelude_body(body,body->result,library_task_local_init_ops,
-        sizeof(library_task_local_init_ops)/sizeof(*library_task_local_init_ops),library_task_local_init_blocks,1,3,1);
+        sizeof(library_task_local_init_ops)/sizeof(*library_task_local_init_ops),library_task_local_init_blocks,1,6,1);
 }
 static XrXirStatus library_context_record(const XrXirNominalDeclaration *record) {
     if(record->kind!=XR_XIR_NOMINAL_CLASS || record->exported!=1 || record->native.native_id ||

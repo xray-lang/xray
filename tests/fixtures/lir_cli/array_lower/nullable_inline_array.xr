@@ -25,7 +25,7 @@ fn tuples() -> Array<(string, i64)>? {
 }
 
 fn exercise() {
-    const identity = fn(value: Array<path.Path>?) -> Array<path.Path>? { return value }
+    const identity = fn(value: Array<path.Path>?) -> Array<path.Path>? { return copy value }
     const kept = relay(identity, paths())
     print(path.basename(kept![0]) == "猫.txt")
     const empty = relay(identity, Array<path.Path>())

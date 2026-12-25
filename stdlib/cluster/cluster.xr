@@ -267,7 +267,7 @@ final class _OriginWindow {
     // the most hops a copy of it had left. 0 when none came.
     seen: Array<i64>
 
-    init(origin: Array<u8>) {
+    init(origin: move Array<u8>) {
         this.origin = origin
         this.usedAt = 0
         this.seen = Array<i64>(_SEEN_WINDOW)
@@ -995,7 +995,7 @@ fn _currentSourceStateSnapshot() -> _ClusterSourceState? {
     return state
 }
 
-fn _installSourceState(state: _ClusterSourceState, tls: _ClusterTlsResources?) -> bool {
+fn _installSourceState(state: move _ClusterSourceState, tls: _ClusterTlsResources?) -> bool {
     _lockSourceState()
     var tlsMatches = tls == null || tls!.runtimeToken == state.runtimeToken
     if (_sourceState != null || _sourceTlsResources != null || !tlsMatches ||

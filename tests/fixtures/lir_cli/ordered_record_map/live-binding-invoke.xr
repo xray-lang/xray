@@ -3,7 +3,7 @@ struct Entry { label: string; value: i64 }
 
 fn checked(rows: Map<string, Entry>, fail: bool) throws(Fault) -> Map<string, Entry> {
     if (fail) { throw Fault.Rejected }
-    return rows
+    return copy rows
 }
 
 fn verify() {

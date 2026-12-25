@@ -14,7 +14,7 @@ export fn countTexts(values: Map<string, string>) -> i64 { return len(values) }
 export fn holds(values: Set<i64>, value: i64) -> bool { return values.contains(value) }
 
 export fn grown(values: Set<i64>) -> Set<i64> {
-    var result = values
+    var result = copy values
     result.add(9)
     return result
 }

@@ -3,7 +3,7 @@ import { CsvHeader } from csv
 enum Fault { Rejected { count: i64 } }
 
 fn make(names: Array<string>) -> CsvHeader {
-    return CsvHeader.Explicit { names: names }
+    return CsvHeader.Explicit { names: copy names }
 }
 
 fn defaultHeader() -> CsvHeader {
@@ -19,7 +19,7 @@ fn requested(value: bool) -> bool {
 fn use(header: CsvHeader = defaultHeader(), reject: bool = false) throws(Fault) -> string {
     match (header) {
         CsvHeader.Explicit { names } => {
-            var edited = names
+            var edited = copy names
             edited.push("temporary")
             if (reject) { throw Fault.Rejected { count: len(edited) } }
             return names[0]

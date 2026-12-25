@@ -271,7 +271,7 @@ enum {
     XR_HIR_DEF_EXTERN = 1u << 16,
     XR_HIR_DEF_UNSAFE = 1u << 17,
     XR_HIR_DEF_NO_SUSPEND = 1u << 18,
-    XR_HIR_DEF_REST = 1u << 19,
+    XR_HIR_DEF_REST = 1u << 19,       /* PARAMETER; BINDING: the rest of an array */
     XR_HIR_DEF_MODULE_LEVEL = 1u << 20, /* BINDING */
     XR_HIR_DEF_READ_ONLY = 1u << 21,    /* PROPERTY */
     XR_HIR_DEF_FORWARD = 1u << 22,      /* IMPORT: exported without being visible here */
@@ -281,7 +281,8 @@ enum {
     XR_HIR_DEF_OPTIONAL = 1u << 26,     /* PARAMETER: a call may leave it out; FIELD of a checked module: has a default */
     XR_HIR_DEF_DERIVES_JSON = 1u << 27, /* CLASS, STRUCT */
     XR_HIR_DEF_GONE = 1u << 28,         /* IMPORT: withdrawn, the other module has no such name */
-    XR_HIR_DEF_BORROWED = 1u << 29      /* BINDING: written `= ref place`, stands for that place */
+    XR_HIR_DEF_BORROWED = 1u << 29,     /* BINDING: written `= ref place`, stands for that place */
+    XR_HIR_DEF_LENT = 1u << 30          /* BINDING: names a part of a value that the function does not own */
 };
 
 /* Whether a JSON document can make an object of a class, and why it cannot.
@@ -312,6 +313,7 @@ typedef struct XrHirDefinition {
     uint32_t signature; /* one-based row, when there is more to say than a type */
     uint32_t nominal;   /* one-based pool declaration of a type in use */
     XrHirTypeId value;  /* what a value holds; zero while unknown */
+    XrHirId whole;      /* BINDING of a loop, a pattern or a parameter written as one: what it names a part of */
 } XrHirDefinition;
 
 typedef struct XrHirAttribute {
@@ -637,6 +639,16 @@ XR_FUNC XrCompileResourceStatus xr_hir_tree_withdraw(XrHirTree *tree, const XrHi
 /* The innermost statement or declaration of a module at a position, or zero. */
 XR_FUNC XrCompileResourceStatus xr_hir_tree_at(XrHirTree *tree, uint32_t module, uint32_t line, uint32_t column,
     XrHirId *statement);
+/* A value that is not the function's own: `value` reads it, and `root` is the
+ * name or the view that the function borrows it through. */
+typedef struct XrHirLent {
+    XrHirId value, root;
+    bool parts; /* the value is a new array, and only its elements are borrowed */
+} XrHirLent;
+/* Whether an expression gives a value that the function only borrows. A choice
+ * between values does when one of them is. What an object holds is not
+ * borrowed, because the object keeps it. */
+XR_FUNC bool xr_hir_tree_lent(const XrHirTreeView *view, XrHirId expression, XrHirLent *output);
 XR_FUNC void xr_hir_tree_free(XrHirTree *tree);
 XR_FUNC const XrHirTreeView *xr_hir_tree_view(const XrHirTree *tree);
 /* The node a syntax node became, or zero. Parentheses share the node inside. */

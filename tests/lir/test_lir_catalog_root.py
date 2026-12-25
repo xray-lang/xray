@@ -375,10 +375,10 @@ def run_json_public_controls(args, work):
         "readonly-array-index": (b'const roots: Array<JSON.Value> = [JSON.value<JSON.Object>({"x": 1})]\n'
                                  b'try! JSON.set(roots[0], ["x"], 2)\n',
                                  b"E0356: this call edits its argument, which must be a `var`, or a field or element of one"),
-        "readonly-class-field": (b'class Box { const root: JSON.Value; init(root: JSON.Value) { this.root = root } }\n'
+        "readonly-class-field": (b'class Box { const root: JSON.Value; init(root: JSON.Value) { this.root = copy root } }\n'
                                  b'const box = Box(JSON.value(1))\ntry! JSON.set(box.root, ["x"], 2)\n',
                                  b"E0377: field access is not permitted"),
-        "private-class-field": (b'class Box { private root: JSON.Value; init(root: JSON.Value) { this.root = root } }\n'
+        "private-class-field": (b'class Box { private root: JSON.Value; init(root: JSON.Value) { this.root = copy root } }\n'
                                 b'const box = Box(JSON.value(1))\ntry! JSON.remove(box.root, ["x"])\n',
                                 b"E0377: field access is not permitted"),
         "readonly-struct-binding": (b'struct Box { root: JSON.Object }\n'
@@ -1707,30 +1707,30 @@ def run_json_generic_encode_controls(args, work):
         "unbounded": (b"fn invalid<T>(value: T) -> JSON.Value { return JSON.value<T>(value) }\n"
                       b"print(invalid(21))\n", b"E0358: this type argument does not satisfy the constraint of its parameter: "
                       b"the type parameter needs the bound JSON.Encodable"),
-        "implicit": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value { return value }\n"
+        "implicit": (b"fn invalid<T: JSON.Encodable>(value: move T) -> JSON.Value { return value }\n"
                      b"print(invalid(21))\n", b"JSON composite conversion requires explicit JSON.value"),
         "shadow": (b"fn invalid<T: JSON.Encodable>(value: T) -> JSON.Value {\n"
                    b"    const JSON = 0; return JSON.value<T>(value)\n"
                    b"}\nprint(invalid(21))\n", b"E0380: an integer has no such member: `value`"),
-        "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                               b'print(decoded<string | i64>("typed"))\n',
                               UNTAGGED),
-        "nested-array-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "nested-array-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                                            b'print(decoded<string | Array<Array<i64>>>("typed"))\n',
                                            UNTAGGED),
-        "numeric-array-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "numeric-array-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                                             b"print(decoded<i64 | Array<f64>>(3))\n",
                                             UNTAGGED),
-        "object-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "object-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                                      b'print(decoded<string | JSON.Object>("typed"))\n',
                                      UNTAGGED),
         "named-record-union-decode-mark": (
-            b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+            b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
             b"struct Report { label: string; rate: f64 }\n"
             b'print(decoded<string | Report>("typed"))\n',
             UNTAGGED),
         "mixed-record-union-decode-mark": (
-            b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+            b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
             b"struct Report { label: string }\n"
             b"print(decoded<bool | Report | Array<i64>>(false))\n",
             UNTAGGED),
@@ -1739,20 +1739,20 @@ def run_json_generic_encode_controls(args, work):
             b"struct Hidden { private label: string }\n"
             b'print(encodable<string | Hidden>("typed"))\n',
             b"E0358: this type argument does not satisfy the constraint of its parameter: JSON encoding of private fields requires @derive(JSON)"),
-        "named-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "named-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                                        b"struct Report { label: string; rate: f64 }\n"
                                        b'print(decoded<string | Map<string, Report>>("typed"))\n',
                                        UNTAGGED),
-        "i64-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "i64-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                                       b'print(decoded<string | Map<string, i64>>("typed"))\n',
                                       UNTAGGED),
-        "string-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "string-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                                          b'print(decoded<string | Map<string, string>>("typed"))\n',
                                          UNTAGGED),
-        "float-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "float-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                                         b'print(decoded<string | Map<string, f64>>("typed"))\n',
                                         UNTAGGED),
-        "bool-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: T) -> T { return value }\n"
+        "bool-map-union-decode-mark": (b"fn decoded<T: JSON.Decodable>(value: move T) -> T { return value }\n"
                                        b'print(decoded<string | Map<string, bool>>("typed"))\n',
                                        UNTAGGED),
     }

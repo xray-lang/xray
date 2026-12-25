@@ -10,7 +10,7 @@ fn rejected(value: JSON.Value) -> bool {
 fn describeIndent() -> i64 { print("indent"); return 2 }
 fn describeValue() -> i64 { print("value"); return 7 }
 fn wrap(value: JSON.Value) -> JSON.Value {
-    const items: Array<JSON.Value> = [value]
+    const items: Array<JSON.Value> = [copy value]
     return JSON.value(items)
 }
 const fields: JSON.Object = {"empty": JSON.value<Array<JSON.Value>>([]), "one": 1e15}

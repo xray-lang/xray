@@ -94,9 +94,9 @@ fn parseDocument(bytes: Array<u8>, objectRoot: bool) throws(JSON.ParseError) -> 
     return values[0]
 }
 
-fn putValue(values: ref Array<JSON.Value>, index: i64, value: JSON.Value) {
-    if (index == len(values)) { values.push(value) }
-    else { values[index] = value }
+fn putValue(values: ref Array<JSON.Value>, index: i64, value: move JSON.Value) {
+    if (index == len(values)) { values.push(move value) }
+    else { values[index] = move value }
 }
 
 // Stacks here keep their depth beside the array and overwrite closed entries,
@@ -189,21 +189,17 @@ export fn jsonIndexedValue(bytes: Array<u8>, index: Array<i64>, first: i64) thro
     return values[0]
 }
 
-export fn jsonLocatePath(root: JSON.Value, path: JSON.Path) -> JSON.Value? {
-    var current = root
-    for (var step = 0; step < len(path); step++) {
-        const segment = path[step]
-        if (segment is string) {
-            const object = JSON.asObject(current)
-            if (object == null || !object!.containsKey(segment)) { return null }
-            current = object![segment]
-        } else {
-            const array = JSON.asArray(current)
-            if (array == null || segment < 0 || segment >= len(array!)) { return null }
-            current = array![segment]
-        }
+export fn jsonLocatePath(root: JSON.Value, path: JSON.Path, step: i64 = 0) -> JSON.Value? {
+    if (step == len(path)) { return copy root }
+    const segment = path[step]
+    if (segment is string) {
+        const object = JSON.asObject(root)
+        if (object == null || !object!.containsKey(segment)) { return null }
+        return jsonLocatePath(object![segment], path, step + 1)
     }
-    return current
+    const array = JSON.asArray(root)
+    if (array == null || segment < 0 || segment >= len(array!)) { return null }
+    return jsonLocatePath(array![segment], path, step + 1)
 }
 
 export fn jsonContainsPath(root: JSON.Value, path: JSON.Path) -> bool {

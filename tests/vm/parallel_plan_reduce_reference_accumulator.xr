@@ -11,7 +11,7 @@ class Box {
 class GBox<T> {
     value: T
 
-    init(value: T) {
+    init(value: move T) {
         this.value = value
     }
 }

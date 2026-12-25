@@ -138,6 +138,12 @@ class Expr:
     bare: bool = False  # an untyped literal that needs its type from context
 
 
+def only_read(value: Expr) -> Expr:
+    """The same value where nothing keeps it: a place then needs no copy."""
+    whole = re.fullmatch(r"copy [\w.]+", unmarked(value.x))
+    return Expr(value.x.replace("copy ", "", 1), value.p, ATOM, value.bare) if whole else value
+
+
 @dataclass(eq=False)
 class Place:
     """A readable binding or field. Writable ones know how to store in Python."""
@@ -499,8 +505,16 @@ class Generator:
             return Expr(f"({plain.x} as {ty})", plain.p)
         return plain
 
+    def has_container(self, ty) -> bool:
+        if ty[0] == "struct":
+            return any(map(self.has_container, next(n for n in self.structs if n.name == ty[1]).fields.values()))
+        return ty[0] in ("array", "map")
+
     def leaf(self, ty, typed: bool) -> Expr:
         place = self.pick(ty) if self.chance(0.8) else None
+        if place and (place.root or place).parameter and self.has_container(ty):
+            # A parameter lends its containers, and only a copy can be kept.
+            return Expr(f"copy {place.x}", place.p, PREFIX)
         if place:
             return Expr(place.x, place.p)
         if isinstance(ty, str):
@@ -912,7 +926,7 @@ class Generator:
             elif parameter.default and self.chance(0.4):
                 values.append(None)
             else:
-                values.append(self.expr(place.ty, depth, True))
+                values.append(only_read(self.expr(place.ty, depth, True)))
         named = False
         x, p = [], []
         order = list(zip(function.parameters, values))
@@ -1031,7 +1045,7 @@ class Generator:
             items = [self.expr(element, depth) for _ in range(self.rng.randrange(1, 5))]
             return Expr(f"[{', '.join(i.x for i in items)}]", f"({''.join(i.p + ', ' for i in items)})")
         if kind == "concat":
-            place, other = self.pick(ty), self.leaf(ty, False)
+            place, other = self.pick(ty), only_read(self.leaf(ty, False))
             return Expr(f"{place.x}.concat({other.x})", f"bounded({place.p} + {other.p})") if place else None
         source = self.pick(("array", "i64"))
         if not source or (kind == "map" and element not in CALLBACK) or (kind == "filter" and element != "i64"):
@@ -1127,7 +1141,7 @@ class Generator:
         if not place or place.ty == ("map",):
             return []
         value = self.expr(place.ty, 2, True)
-        if unmarked(value.x) == place.x:
+        if unmarked(value.x) in (place.x, f"copy {place.x}"):
             return []
         return [Statement([f"{place.x} = {value.x}"], [f"_value = {value.p}", place.store("_value")], (place,))]
 
@@ -1388,7 +1402,7 @@ class Generator:
 
     def each_loop(self, depth: int) -> list[Statement]:
         ty = ("array", self.rng.choice(ELEMENTS) if self.chance(0.5) else "i64")
-        source = self.expr(ty, 1)
+        source = only_read(self.expr(ty, 1))
         item = Place(self.unique("x"), self.unique("t"), ty[1], function=self.function)
         if self.chance(0.4):
             index = Place(self.unique("ix"), self.unique("t"), "i64", function=self.function)

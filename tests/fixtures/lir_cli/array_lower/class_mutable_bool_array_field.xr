@@ -1,6 +1,6 @@
 class Reading {
     items: Array<bool>
-    init(items: Array<bool>) { this.items = items }
+    init(items: Array<bool>) { this.items = copy items }
 }
 
 const reading = Reading([true])

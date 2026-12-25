@@ -6,7 +6,7 @@ fn next() -> i64 {
 }
 
 fn passthrough(value: JSON.Value) -> JSON.Value {
-    return value
+    return copy value
 }
 
 fn main() {

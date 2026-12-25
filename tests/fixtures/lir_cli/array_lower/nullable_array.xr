@@ -11,7 +11,7 @@ fn applyTexts(callback: fn(Array<string>?) -> Array<string>?, value: Array<strin
 }
 
 fn snapshots() {
-    const bytes = fn(value: Array<u8>?) -> Array<u8>? { return value }
+    const bytes = fn(value: Array<u8>?) -> Array<u8>? { return copy value }
     var source: Array<u8> = [231]
     const kept = applyBytes(bytes, source)
     source[0] = 12
@@ -25,7 +25,7 @@ fn snapshots() {
     print(len(empty!))
     print(applyBytes(bytes, null) == null)
 
-    const items = fn(value: Array<i64>?) -> Array<i64>? { return value }
+    const items = fn(value: Array<i64>?) -> Array<i64>? { return copy value }
     var values: Array<i64> = [-91, 4]
     const saved = applyItems(items, values)
     values[0] = 12
@@ -38,7 +38,7 @@ fn snapshots() {
     print(len(noItems!))
     print(applyItems(items, null) == null)
 
-    const texts = fn(value: Array<string>?) -> Array<string>? { return value }
+    const texts = fn(value: Array<string>?) -> Array<string>? { return copy value }
     var words: Array<string> = ["旧\0猫", "second"]
     const held = applyTexts(texts, words)
     words[0] = "changed"

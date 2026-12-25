@@ -5,8 +5,8 @@ class Report {
     const label: string
 
     init(rates: Map<string, f64>, extra: Map<string, f64>?, label: string) {
-        this.rates = rates
-        this.extra = extra
+        this.rates = copy rates
+        this.extra = copy extra
         this.label = label
     }
 }

@@ -2,7 +2,7 @@ var calls = 0
 
 fn observe(value: JSON.Value) -> JSON.Value {
     calls += 1
-    return value
+    return copy value
 }
 
 fn probe(value: JSON.Value) -> bool {

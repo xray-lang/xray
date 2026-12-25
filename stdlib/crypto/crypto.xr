@@ -333,7 +333,7 @@ fn blockSizeOf(algo: string) -> i64 {
 // under the inner pad and that digest under the outer pad.
 export fn hmacBytes(algo: string, key: Array<u8>, msg: Array<u8>) -> Array<u8>? {
     var blockSize = blockSizeOf(algo)
-    var k = key
+    var k = copy key
     if (len(k) > blockSize) {
         var reduced = digestOf(algo, k)
         if (reduced == null) { return null }

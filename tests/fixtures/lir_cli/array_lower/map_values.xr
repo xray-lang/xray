@@ -5,7 +5,7 @@ print(initial.get("same"))
 print(initial.get("missing"))
 print(initial.containsKey("same"))
 print(initial.containsKey("missing"))
-fn copy(items:Map<string,i64>)->Map<string,i64> { return items }
+fn copy(items:Map<string,i64>)->Map<string,i64> { return copy items }
 fn loop(limit:i64)->Map<string,i64> {
     var items:Map<string,i64> = {}
     for(i in 0..limit) {

@@ -3,7 +3,7 @@ fn read<T: JSON.Decodable>(text: string) -> JSON.WithRest<T> { return try! JSON.
 @derive(JSON)
 class MutableRates {
     rates: Map<string, f64>
-    init(rates: Map<string, f64>) { this.rates = rates }
+    init(rates: Map<string, f64>) { this.rates = copy rates }
 }
 
 fn verify() {

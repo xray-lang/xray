@@ -1,4 +1,4 @@
-fn identity<T>(value: T) -> T { return value }
+fn identity<T>(value: move T) -> T { return value }
 fn combine(first: i64, last: i64) -> i64 { return first * 10 + last }
 export fn referenceAnswer() -> i64 {
     const pair = (3, 7)

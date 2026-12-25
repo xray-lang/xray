@@ -4,7 +4,7 @@
 // writes is copied at its first write, and its other binding keeps the old
 // elements.
 fn forward(a: Array<i64>) -> i64 {
-    var b = a
+    var b = copy a
     var i = 0
     while (i < len(b)) { b[i] = b[i] * 3 + 1; i = i + 1 }
     var total = 0

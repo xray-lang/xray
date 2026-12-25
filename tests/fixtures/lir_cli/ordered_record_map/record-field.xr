@@ -2,9 +2,9 @@ struct Item { count: i64; label: string }
 struct Report { entries: Map<string, Item>; tail: i64 }
 
 fn take(entries: Map<string, Item>) -> Report {
-    return Report{entries: entries, tail: 2}
+    return Report{entries: copy entries, tail: 2}
 }
-fn handoff(report: Report) -> Report { return report }
+fn handoff(report: Report) -> Report { return copy report }
 
 fn run(text: string) {
     const rows: Map<string, Item> = {"z": Item{count: 40, label: text + "枝"}, "a": Item{count: 18, label: "月"}}

@@ -5,7 +5,7 @@ class RefItem { value: i64 = 0 }
 class Buffer { items: Array<i64> = [] }
 fn change_read_handle(buffer: Buffer) { buffer.items.unshift(8); buffer.items.reverse() }
 fn reorder<T>(items: Array<T>, head: T) -> Array<T> {
-    var copy = items
+    var copy = copy items
     copy.unshift(head)
     return copy.reverse()
 }

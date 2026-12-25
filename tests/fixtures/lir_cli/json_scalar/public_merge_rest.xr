@@ -9,7 +9,7 @@ class Member {
 
 fn verifyClass(rest: JSON.Object) {
     const member = Member("雪", 99)
-    const parts = JSON.WithRest<Member>{value: member, rest: rest}
+    const parts = JSON.WithRest<Member>{value: member, rest: copy rest}
     print(JSON.value(JSON.merge(parts)))
     print(parts.value.name)
     print(JSON.value(rest))

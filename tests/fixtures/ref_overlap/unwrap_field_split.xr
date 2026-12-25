@@ -9,8 +9,8 @@ struct Sides {
     right: Array<i64>?
 }
 fn exchange(a: ref Array<i64>, b: ref Array<i64>) {
-    const kept = a
-    a = b
+    const kept = copy a
+    a = copy b
     b = kept
 }
 fn main() {

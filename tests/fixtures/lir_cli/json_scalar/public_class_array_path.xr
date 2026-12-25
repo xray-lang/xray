@@ -20,7 +20,7 @@ fn selectedPath() -> JSON.Path {
 
 fn selectedRoot(root: JSON.Value) -> JSON.Value {
     print("root")
-    return root
+    return copy root
 }
 
 fn reject(root: JSON.Value, path: JSON.Path, expected: JSON.PathError) {

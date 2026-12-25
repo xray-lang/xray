@@ -4,7 +4,7 @@ fn appendThenRead(src: Array<u8>) -> i64 {
 
     var tail: u8 = 0
     unsafe {
-        var readable = src
+        var readable = copy src
         tail = readable.get(2)
     }
     return (tail as i64) + len(out)

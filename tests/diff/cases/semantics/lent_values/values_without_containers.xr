@@ -1,0 +1,35 @@
+// Only containers are borrowed. Numbers, text, functions and objects are values
+// that a function may keep, and a name given `ref` reads in place.
+class Point { x: i64 = 1 }
+class Holder {
+    point: Point
+    name: string
+    init(point: Point, name: string) {
+        this.point = point
+        this.name = name
+    }
+}
+struct Size { w: i64
+    h: i64 }
+
+fn last(xs: Array<i64>) -> i64 { const x = xs[len(xs) - 1]; return x }
+fn title(names: Array<string>) -> string { return names[0] }
+fn object(points: Array<Point>) -> Point { return points[0] }
+fn size(sizes: Array<Size>) -> Size { const s = sizes[0]; return Size{...s, h: 9} }
+fn numbers(xs: Array<i64>) -> Array<i64> { return [...xs, xs[0]] }
+fn both(pair: (i64, string)) -> string { const (n, s) = pair; return s + string(n) }
+fn total(rows: Array<Array<i64>>) -> i64 {
+    var sum = 0
+    for (i in 0..len(rows)) {
+        const row = ref rows[i]
+        for (x in row) { sum += x }
+    }
+    return sum
+}
+fn used(xs: Array<i64>, scale: i64) -> Array<i64> { return xs.map(x => x * scale + len(xs)) }
+
+const p = Point()
+const held = Holder(object([p]), title(["a"]))
+held.point.x = 4
+print(p.x, held.name, last([1, 2]), size([Size{w: 1, h: 2}]).h, numbers([1, 2]), both((1, "b")))
+print(total([[1, 2], [3]]), used([1, 2], 10))

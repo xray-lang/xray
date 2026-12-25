@@ -7,7 +7,7 @@ struct Row {
     meta: Metadata
     second: string
 }
-fn choose_optional<T>(value:T,keep:bool)->T? {
+fn choose_optional<T>(value:move T,keep:bool)->T? {
     if(keep) { return value }
     return null
 }

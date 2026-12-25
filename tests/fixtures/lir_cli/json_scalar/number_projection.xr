@@ -4,8 +4,8 @@ fn next() -> JSON.Value {
     return 128
 }
 
-fn byte(value: JSON.Value) -> u8? { return value as u8? }
-fn single(value: JSON.Value) -> f32? { return value as f32? }
+fn byte(value: JSON.Value) -> u8? { return copy value as u8? }
+fn single(value: JSON.Value) -> f32? { return copy value as f32? }
 fn misses(value: JSON.Value) -> bool { return (value as u8?) == null }
 fn signed(value: JSON.Value) {
     print((value as i8?)!, (value as i16?)!, (value as i32?)!, (value as i64?)!)

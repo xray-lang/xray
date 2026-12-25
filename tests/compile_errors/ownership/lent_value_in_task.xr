@@ -1,0 +1,7 @@
+// A task may run after the call that borrowed the container has ended.
+fn read(xs: Array<i64>) -> i64 { return xs[0] }
+fn start(xs: Array<i64>) -> i64 {
+    var job = go read(xs)
+    return await job
+}
+print(start([4]))
