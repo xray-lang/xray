@@ -2001,7 +2001,7 @@ A physical receiver snapshot may be eliminated only for a named place whose inde
 
 The initial execution subset may restrict a GET-place index to a literal or ordinary i64 name whose evaluation is proven free of calls, writes, suspension, allocation and runtime faults. One synchronous helper can transiently retain the receiver, check bounds and copy the element, then drop the receiver, without keeping that temporary owner until activation exit. Reordering index evaluation with this retain still requires the stated no-failure proof. This preserves retention failures while preventing a completed read's temporary Array alias from forcing COW in `a.push(a[0])`; zero-retain optimization is not required initially.
 
-**E6 (compound assignment)**: `place op= rhs` is equivalent to `place = place op rhs`, **except that each subexpression of the place is evaluated exactly once**. The order is: place subexpressions → read the place → `rhs` → compute → write the place back. `x++` / `x--` are equivalent to `x += 1` / `x -= 1` and follow the same rule. Compound assignment targets are restricted to variables and member accesses (see §3.4).
+**E6 (compound assignment)**: `place op= rhs` is equivalent to `place = place op rhs`, **except that each subexpression of the place is evaluated exactly once**. The order is: place subexpressions → read the place → `rhs` → compute → write the place back. `x++` / `x--` are equivalent to `x += 1` / `x -= 1` and follow the same rule. The target of a compound assignment is a variable, a member or an element (see §3.4); `++` / `--` take only a variable.
 
 **E7 (literals)**: Array, Set and tuple elements are evaluated in source order; Map and object literals are evaluated entry by entry in source order, key before value within an entry; a spread `...` is evaluated in sequence at the position where it appears.
 
@@ -2221,11 +2221,10 @@ var v = nullable_expr ?? default_value
 <!-- xr-source:grammar 004-3-expressions-grammar-03 -->
 ```ebnf
 Assignment ::= AssignLValue '=' Expression
-            |  CompoundLValue CompoundOp Expression
+            |  AssignLValue CompoundOp Expression
             |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 AssignLValue ::= Identifier | MemberAccess | IndexAccess
 TupleAssignTarget ::= Identifier | '_'
-CompoundLValue ::= Identifier | MemberAccess
 CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
                | '&=' | '|=' | '^=' | '<<=' | '>>='
 ```
@@ -2235,7 +2234,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 - **A1 (an assignment is a statement)** An assignment or compound assignment stores once and gives no value; parentheses do not make it an expression. It may stand by itself, be the initializer or the step of a `for`, or be the body of a `match` arm when the value of that `match` is not used. Every other position is a compile error (`E0207`): the chain `a = b = c`, the initial value `var n = (a += 3)`, `return (a = b)`, the condition `if (ok = true)`, the argument `f((n = 1))`, the returned expression of a closure `(x) => n = x`, and an arm that has to give the value of its `match`. Two names take one value in two statements: `b = make()`, then `a = b`.
 - **A2 (order of the store)** An Array assignment saves a logical copy. All fallible ownership acquisition precedes the store commit; the replaced value is released afterwards. Failure does not undo earlier right-hand side effects.
 - `x op= y` is equivalent to `x = x op y`, but each subexpression of `x` is evaluated exactly once (important: `obj.f += 1` does not call `f`'s getter twice, and `mk().f += 1` calls `mk()` once). For the full ordering see §3.0 E6.
-- **Compound assignment does not accept an index target**: `a[i] += v` is a compile error; write `a[i] = a[i] + v`. Plain assignment `a[i] = v` is unaffected.
+- **An element as the target of a compound assignment**: `a[i] op= v` and `m[k] op= v` evaluate the container expression and the index once each, then read the element, then evaluate `v`. An index out of range or a missing key panics at the read, before `v` is evaluated; `m[k] += 1` does not create a missing key. The write is that of `a[i] = r`: it applies to the binding's **current value** and checks the bounds again. The result must have exactly the element type, without implicit narrowing; a nullable element must first be known not to be null. The same rule covers the elements of an `Array`, a `Map`, a fixed array and a `MutSlice`. Tuple elements are immutable (`E0373`), and neither an element of a read-only `Slice` nor a byte of a string can be the target.
 - Cannot assign to a `const` (compile error `E0303`).
 - Flat Tuple destructuring assignment is a statement, for example `(a, b) = (b, a)`. Every non-`_` target must be an initialized, writable, distinct identifier; no new name is declared. Evaluate the RHS once; it must have the exact Tuple arity and each stored field must have exactly its target binding type. Project all fields before any target write, then store through ordinary assignment in source target order. `_` receives and discards its field without creating a binding. Ordinary value ownership and release rules apply; no additional runtime transaction rollback is promised across the stores.
 - This assignment subset rejects Array, object, rest, nested and member/index targets. Ordinary single-target member/index assignment is unchanged. Keep the trailing comma for a singleton target, for example `(a,) = (1,)`.

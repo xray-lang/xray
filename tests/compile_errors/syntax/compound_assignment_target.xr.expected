@@ -1,0 +1,4 @@
+--> 5:8 E0207
+a compound assignment changes a variable, a member or one element
+--> 6:14 E0207
+a compound assignment changes a variable, a member or one element

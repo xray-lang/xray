@@ -1973,7 +1973,7 @@ xray 的求值顺序**完全确定**：语言不存在未指定（unspecified）
 
 首个执行子集可仅将字面量或普通 i64 名称作为 GET-place 的 index，证明其求值无调用、写入、挂起、分配或运行时 fault。实现可在一个同步 helper 内临时 retain receiver、检查边界并复制元素、drop receiver，不把该临时 owner 留到 activation 退出；index 与这次 retain 的调序仍须满足上述无失败证明。此实现保留 retain 失败，又使后续 `a.push(a[0])` 不受已完成读取的数组临时别名影响；不要求立即实现零 retain 优化。
 
-**E6（复合赋值）**：`place op= rhs` 等价于 `place = place op rhs`，**但 place 的每个子表达式只求值一次**。求值顺序为：place 子表达式 → 读取 place → `rhs` → 计算 → 写回 place。`x++` / `x--` 等价于 `x += 1` / `x -= 1`，遵循同一规则。复合赋值的目标限于变量与成员访问（见 §3.4）。
+**E6（复合赋值）**：`place op= rhs` 等价于 `place = place op rhs`，**但 place 的每个子表达式只求值一次**。求值顺序为：place 子表达式 → 读取 place → `rhs` → 计算 → 写回 place。`x++` / `x--` 等价于 `x += 1` / `x -= 1`，遵循同一规则。复合赋值的目标可以是变量、成员或元素（见 §3.4）；`++` / `--` 只作用于变量。
 
 **E7（字面量）**：Array / Set / tuple 元素按源码顺序求值；Map 与对象字面量按源码顺序逐项求值，每项内 key 先于 value；展开 `...` 在其出现位置按序求值。
 
@@ -2193,11 +2193,10 @@ var v = nullable_expr ?? default_value
 <!-- xr-source:grammar 004-3-expressions-grammar-03 -->
 ```ebnf
 Assignment ::= AssignLValue '=' Expression
-            |  CompoundLValue CompoundOp Expression
+            |  AssignLValue CompoundOp Expression
             |  '(' TupleAssignTarget ',' (TupleAssignTarget (',' TupleAssignTarget)* ','?)? ')' '=' Expression
 AssignLValue ::= Identifier | MemberAccess | IndexAccess
 TupleAssignTarget ::= Identifier | '_'
-CompoundLValue ::= Identifier | MemberAccess
 CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
                | '&=' | '|=' | '^=' | '<<=' | '>>='
 ```
@@ -2207,7 +2206,7 @@ CompoundOp   ::= '+=' | '-=' | '*=' | '/=' | '%='
 - **A1（赋值是语句）** 赋值与复合赋值只执行一次存储，不产生值；加括号不能使它成为表达式。它可以独立成句，可以作 `for` 的初始化或步进项，也可以作 `match` 分支体，条件是该 `match` 的值不被使用。其他位置都是编译错误（`E0207`），包括链式 `a = b = c`、初始值 `var n = (a += 3)`、`return (a = b)`、条件 `if (ok = true)`、实参 `f((n = 1))`、闭包的返回表达式 `(x) => n = x`，以及需要给出值的 `match` 分支。两个名字取同一个值时写两条语句：先 `b = make()`，再 `a = b`。
 - **A2（存储顺序）** Array 赋值保存逻辑副本。所有可能失败的持有工作先于存储提交，提交后再释放被替换的旧值。失败不回滚此前完成的右侧副作用。
 - `x op= y` 等价于 `x = x op y`，但 `x` 的每个子表达式只求值一次（重要：`obj.f += 1` 不会调用 `f` 的 getter 两次；`mk().f += 1` 只调用 `mk()` 一次）。完整时序见 §3.0 E6。
-- **复合赋值的目标不含索引**：`a[i] += v` 是编译错误，写作 `a[i] = a[i] + v`。简单赋值 `a[i] = v` 不受此限。
+- **元素作复合赋值的目标**：`a[i] op= v` 与 `m[k] op= v` 的容器表达式和下标各求值一次，然后读取元素，再求值 `v`。下标越界或键不存在时，读取即 panic，不再求值 `v`；`m[k] += 1` 不会补建缺失的键。写回与 `a[i] = r` 相同：作用于该 binding 的**当前值**，并重新检查边界。结果必须恰为元素类型，不隐式收窄；元素可空时须先确认非空。`Array`、`Map`、定长数组和 `MutSlice` 的元素适用同一规则。Tuple 元素不可变（`E0373`），只读 `Slice` 的元素和字符串的字节都不能作目标。
 - 不能赋值给 `const`（编译错误 `E0303`）。
 - 平坦 Tuple 解构赋值是语句，例如 `(a, b) = (b, a)`。每个非 `_` 目标必须是已初始化、可写且彼此不同的标识符；不声明新名字。右值只求值一次，必须是精确相同元数的 Tuple，每个被保存字段的类型须与目标绑定完全相同。全部字段投影先于任何目标写入，随后按目标源码顺序沿普通赋值路径保存。`_` 取得并丢弃对应字段而不建立绑定。持有和释放遵循普通值语义；不额外承诺多次存储的运行期事务回滚。
 - 本解构赋值子集不接受 Array、对象、rest、嵌套或成员/索引目标；普通单目标成员/索引赋值不受影响。singleton 左侧保留逗号，例如 `(a,) = (1,)`。

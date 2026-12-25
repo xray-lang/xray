@@ -93,11 +93,15 @@ void xfmt_emit_unvalued(XrFmtContext *ctx, AstNode *node) {
             break;
         case AST_COMPOUND_ASSIGNMENT: {
             const CompoundAssignmentNode *compound = &node->as.compound_assignment;
-            if (compound->object) {
-                xfmt_emit_expression(ctx, compound->object);
-                xfmt_write_char(ctx, '.');
+            if (compound->object) xfmt_emit_expression(ctx, compound->object);
+            if (compound->index) {
+                xfmt_write_char(ctx, '[');
+                xfmt_emit_expression(ctx, compound->index);
+                xfmt_write_char(ctx, ']');
+            } else {
+                if (compound->object) xfmt_write_char(ctx, '.');
+                xfmt_write_str(ctx, compound->name);
             }
-            xfmt_write_str(ctx, compound->name);
             xfmt_write_space(ctx);
             xfmt_write_str(ctx, xfmt_compound_op(compound->op));
             xfmt_write_space(ctx);

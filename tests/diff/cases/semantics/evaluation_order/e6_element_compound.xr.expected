@@ -1,0 +1,15 @@
+-- the container and the index once --
+holder
+index
+value
+[1, 7, 3]
+-- the index steps once --
+[1, 22, 3] 2
+-- the old value comes from before the right side --
+[2, 50, 3]
+2 50
+2 9
+-- the store finds what the right side left --
+[7, 51]
+3
+[12]

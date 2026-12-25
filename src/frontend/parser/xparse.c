@@ -1941,45 +1941,39 @@ static AstNode *parse_assignment(Parser *parser, AstNode *left) {
     }
 }
 
-// Parse compound assignment: x += 10, x -= 5, this.field += 10, etc.
+// Parse compound assignment: x += 10, this.field -= 5, items[i] *= 2, etc.
 static AstNode *parse_compound_assignment(Parser *parser, AstNode *left) {
     if (!xr_parser_healthy(parser)) return NULL;
     int line = left->line;
     XrTokenType op_token = parser->previous.type;
+    const char *name = NULL;
+    XrNameSpan name_span = {0};
+    AstNode *object = NULL, *index = NULL;
 
     if (left->type == AST_VARIABLE) {
-        // Variable compound assignment: x += 10
-        char *var_name = ast_strdup(parser->compiler_session, left->as.variable.name);
-        if (!xr_parser_healthy(parser)) return NULL;
-        AstNode *right = xr_parse_expression(parser);
-        if (!xr_parser_healthy(parser)) return NULL;
-        AstNode *compound_assignment =
-            xr_ast_compound_assignment(parser->compiler_session, var_name, op_token, right, line);
-        if (!xr_parser_healthy(parser)) return NULL;
-
-        compound_assignment->as.compound_assignment.name_span = (XrNameSpan){left->line,left->column};
-        return compound_assignment;
+        name = left->as.variable.name;
+        name_span = (XrNameSpan){left->line, left->column};
     } else if (left->type == AST_MEMBER_ACCESS) {
-        // Member compound assignment: this.field += 10
-        AstNode *object = left->as.member_access.object;
-        char *member_name = ast_strdup(parser->compiler_session, left->as.member_access.name);
-        if (!xr_parser_healthy(parser)) return NULL;
-
-        AstNode *right = xr_parse_expression(parser);
-        if (!xr_parser_healthy(parser)) return NULL;
-        AstNode *compound_assignment = xr_ast_member_compound_assignment(
-            parser->compiler_session, object, member_name, op_token, right, line);
-        if (!xr_parser_healthy(parser)) return NULL;
-
-        compound_assignment->as.compound_assignment.name_span = left->as.member_access.name_span;
-        return compound_assignment;
+        name = left->as.member_access.name;
+        name_span = left->as.member_access.name_span;
+        object = left->as.member_access.object;
+    } else if (left->type == AST_INDEX_GET) {
+        object = left->as.index_get.array;
+        index = left->as.index_get.index;
     } else {
-        do {
-            xr_parser_error(parser, "compound assignment only for variables or member access");
-            if (!xr_parser_healthy(parser)) return NULL;
-        } while (0);
+        Token operator_token = parser->previous;
+        xr_parser_error_coded_note(parser, &operator_token, XR_ERR_SYN_INVALID_ASSIGN,
+                                   "a compound assignment changes a variable, a member or one element",
+                                   NULL);
         return NULL;
     }
+    AstNode *right = xr_parse_expression(parser);
+    if (!xr_parser_healthy(parser)) return NULL;
+    AstNode *assignment = xr_ast_compound_assignment(parser->compiler_session, name, object, index,
+                                                     op_token, right, line);
+    if (!xr_parser_healthy(parser)) return NULL;
+    assignment->as.compound_assignment.name_span = name_span;
+    return assignment;
 }
 
 // Parse prefix increment/decrement: ++x, --x
