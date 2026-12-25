@@ -1933,7 +1933,7 @@ main()
 
 #### 2.14.5 消费与尚未准入的表面
 
-消费参数或值类型的消费 receiver 转移持有权和最终析构责任，适用于可复制类型（包括 Array）与不可复制资源；class 方法不声明 receiver 模式。调用是否取得持有权由声明模式决定，不由具体 ABI 决定。把已有的容器交给消费参数时必须写 `move` 或 `copy`（§5.2.4），不含容器的可复制值直接传，调用后仍可使用；`move x` 保证转移而不复制，源绑定失效，重新初始化前不可再用。未被所有相关路径重新初始化的循环再次消费也必须拒绝。READ 与 `ref` 参数本身是借用，不能被消费。被拒绝的操作不能把有效源状态错误地标为已消费。
+消费参数转移持有权和最终析构责任，适用于可复制类型（包括 Array）与不可复制资源；方法不能接管它的接收者（§5.4）。调用是否取得持有权由声明模式决定，不由具体 ABI 决定。把已有的容器交给消费参数时必须写 `move` 或 `copy`（§5.2.4），不含容器的可复制值直接传，调用后仍可使用；`move x` 保证转移而不复制，源绑定失效，重新初始化前不可再用。未被所有相关路径重新初始化的循环再次消费也必须拒绝。READ 与 `ref` 参数本身是借用，不能被消费。被拒绝的操作不能把有效源状态错误地标为已消费。
 
 独立的 `move x` 仅接受当前函数的已初始化局部变量、局部常量或消费参数绑定；不接受字段、索引、调用结果、模块绑定或 READ/ref 参数，也不能穿过活动借用。非平凡值均可显式移动，平凡标量也允许，编译器可提示其没有收益。`copy array` 使用前缀表达式拼写，普通 Array 复制仍保留逻辑副本。通用 type-position `const T` 已删除，不产生类型身份或转换。当前声明族的实现资格见 §17；这些语言规则不授予尚未完成的消费、视图或资源入口。
 
@@ -3656,7 +3656,7 @@ READ Array 参数不能直接索引写入、调用 `push` 或重绑参数；写 
 
 `ref` 实参必须是类型精确匹配的可写 place，不能是 `const`、只读参数或临时值；`ref` 类型不变。调用先按 §3.0 E2 完成 receiver 与全部实参求值，再建立独占借用，覆盖检查、必要的 COW 分离、修改及回写。不得提前借用 receiver 而拒绝 `a.push(a[0])`。赋值仍遵循 E5 的位置子表达式、索引、右值、存储顺序。
 
-可复制类型（包括 Array）也可声明 `move` 参数或值类型 receiver；class 方法仍不声明 receiver 模式。初始化、显式移动后使用、不可复制资源消费和活动借用均须检查，详见 §2.14.5。参数模式参与函数类型身份，不隐式互换 READ/ref/move。消费、资源声明族和完整 `ref` / 视图调用的当前实现资格见 §17，不能由该语言合同推定已经实现。
+可复制类型（包括 Array）也可声明 `move` 参数。初始化、显式移动后使用、不可复制资源消费和活动借用均须检查，详见 §2.14.5。参数模式参与函数类型身份，不隐式互换 READ/ref/move。消费、资源声明族和完整 `ref` / 视图调用的当前实现资格见 §17，不能由该语言合同推定已经实现。
 
 消费参数在函数入口取得局部拥有式责任。隐式最后使用移动与显式 `move` 的可观察结果相同，释放顺序见 §16.8，完整实现资格见 §17。
 
@@ -3970,7 +3970,7 @@ main()
 
 ### 5.3 `class` 声明
 
-class 具有身份，赋值与保存参数只复制引用。class 方法不写 `ref` / `move` receiver；经只读参数或 `const` 绑定调用普通方法仍可修改对象，但不能重绑该参数或绑定。class 字段的 `ref` / 视图访问须保活对象；冲突在编译期按字段判断（见 §2.4.2），运行时不比较对象身份。
+class 具有身份，赋值与保存参数只复制引用。class 方法不写 `ref` receiver；经只读参数或 `const` 绑定调用普通方法仍可修改对象，但不能重绑该参数或绑定。class 字段的 `ref` / 视图访问须保活对象；冲突在编译期按字段判断（见 §2.4.2），运行时不比较对象身份。
 
 <!-- xr-source:grammar 006-5-declarations-grammar-03 -->
 ```ebnf
@@ -3986,7 +3986,7 @@ UnsafeMethodDecl ::= Modifier* 'unsafe' 'fn' MethodSignature Block
 NosuspendMethodDecl ::= Modifier* 'unsafe'? 'nosuspend' 'fn' MethodSignature Block
 MethodSignature ::= Identifier '(' ParamList? ')' ThrowsClause? ReturnType?
 InitDecl ::= 'init' '(' ParamList? ')' ThrowsClause? Block
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 ```
 <!-- /xr-source -->
@@ -4046,7 +4046,7 @@ class Dog extends Animal {
 **约束**：
 - 派生类构造器**第一行**必须是 `super(...)`（除非未声明构造器）；否则编译错误。
 - 不能在 `super(...)` 之前访问 `this`。
-- **覆写父类方法必须写 `override`**；该修饰符只用于类实例方法，不用于字段、构造器、静态方法、struct 或 enum。顺序为可选可见性、`override`；class 方法不声明 `ref` / `move` receiver。
+- **覆写父类方法必须写 `override`**；该修饰符只用于类实例方法，不用于字段、构造器、静态方法、struct 或 enum。顺序为可选可见性、`override`；class 方法不声明 `ref` receiver。
 - 同名不同签不是重载，也不是隐藏；必须改名或使用默认参数 / 命名工厂。
 - 父类标 `final class` 则不可继承。
 - `super.method()` 可在重写的方法体内调用被屏蔽的父类方法。
@@ -4215,7 +4215,7 @@ main()
 
 可复制 struct 按字段声明类型保留逻辑副本：Array 等拥有式容器字段保持值语义，class 与同步字段只复制身份引用。字段可以是 Array 或 class；不能将 struct 限制为仅含标量和 string，也不能把 struct 复制误写为复制整个 class 对象图。字段仍须满足初始化、存储及可复制性要求（§2.14.6）。
 
-struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；只读 receiver 可以保存可复制副本，不能直接修改自身。取得自身持有权的方法可声明 `move` receiver，包括可复制类型。完整聚合、receiver 和借用声明族的实现资格见 §17。
+struct / enum 修改自身值语义部分的方法显式使用 `ref` receiver；只读 receiver 可以保存可复制副本，不能直接修改自身。任何方法都不能接管它的接收者，因为调用处看不出值被交出；`move finish()` 是语法错误。需要接管时，声明带 `move` 参数的函数或静态方法，例如 `static finish(builder: move Builder)`，调用写 `Builder.finish(move builder)`。完整聚合、receiver 和借用声明族的实现资格见 §17。
 
 <!-- xr-source:grammar 006-5-declarations-grammar-04 -->
 ```ebnf
@@ -4493,7 +4493,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 ```
 <!-- /xr-source -->
@@ -4719,7 +4719,7 @@ print(s.isRound())       // true
 ```
 <!-- /xr-source -->
 
-静态方法使用 `static name(...)`；实例方法默认 READ receiver，修改值语义部分使用 `ref` receiver，取得持有权使用 `move` receiver，可复制与不可复制 enum 均适用；完整声明族的准入见 §17。enum 方法不写 `fn`：
+静态方法使用 `static name(...)`；实例方法默认 READ receiver，修改值语义部分使用 `ref` receiver；完整声明族的准入见 §17。enum 方法不写 `fn`：
 
 <!-- xr-source:example 006-5-declarations-example-041 -->
 ```xray
@@ -4745,7 +4745,7 @@ print(Color.fromInt(2).label())     // "Green"
 
 **规则**：
 
-- 方法语法与类型体内方法一致：`name(...)`、`ref name(...)`、`move name(...)` 或 `static name(...)`；不写 `fn`
+- 方法语法与类型体内方法一致：`name(...)`、`ref name(...)` 或 `static name(...)`；不写 `fn`
 - 方法体内 `this` 的静态类型是 enum 自身（如 `Option<T>`），需要 `match (this)` 才能取出变体 payload
 - 静态方法没有 `this`；调用形式是 `EnumName.method(args...)`
 - **不**支持 `init`（变体语法本身就是构造器）
@@ -5152,7 +5152,7 @@ XIR源码入口准入参数显式标注类型的 `fn(...) -> R { ... }` 与箭�
 
 环的处理分三层。L0 静态排除不可能成环的类型，L1 通过 `weak` 显式断开引用，L2 在任务结束时清空已登记身份对象的拥有式出边，再由普通引用计数释放。只有可能成环的身份对象进入 L2，具体边界见 §16.3。当前实现资格见 §17。
 
-READ结构体方法值 `receiver.method` 在绑定时对receiver求值一次，保存其逻辑值快照，不执行方法体。所得函数签名只包含显式参数与返回类型，结构体泛型实参先替换；原绑定后续写入不改变快照，身份句柄仍保持其身份语义。私有/protected访问在绑定处检查，声明内部可显式返回已授权的函数值，调用者不会因此取得直接成员访问权。函数值仍受所属Instance的撤销与清理约束，不隐含Sendable/no_suspend承诺。ref/move接收者不得退化为READ绑定。
+READ结构体方法值 `receiver.method` 在绑定时对receiver求值一次，保存其逻辑值快照，不执行方法体。所得函数签名只包含显式参数与返回类型，结构体泛型实参先替换；原绑定后续写入不改变快照，身份句柄仍保持其身份语义。私有/protected访问在绑定处检查，声明内部可显式返回已授权的函数值，调用者不会因此取得直接成员访问权。函数值仍受所属Instance的撤销与清理约束，不隐含Sendable/no_suspend承诺。ref接收者不得退化为READ绑定。
 
 ---
 
@@ -7450,7 +7450,7 @@ string 不支持整数下标或 slice operator；显式使用 `s.runes().nth(i)`
 
 只读 get 与索引读取遵循 §3.0 的值 receiver 快照规则：先取得 Array 逻辑快照，再求 index；不能因 index 中的改绑而晚读当前值。ref set/push 则先绑定根 place 一次，全部实参求值完成后才对 binding 的当前值建立独占访问，执行边界检查、分离、写入和回写。实参改绑同一 root 时，操作作用于新值；set 按新长度检查。`a.push(a[0])` 合法，元素结果必须在 push 前独立持有。失败不发布部分数组或改变提交前的逻辑值；已经完成的实参副作用和改绑不回滚。
 
-普通 read 参数不能成为这些 ref 方法的可写 receiver；可复制 Array 不声明 move receiver，pop 删除元素也不消费整个 Array。下表的 ref 是声明模式，dot-call 仍写 `a.push(x)`。纯索引 GET-place 的快照消除及瞬时 retain/copy/drop 必须遵守 §3.0 的错误保持要求，不能以共享 backing 的唯一性猜测绕过访问权限。
+普通 read 参数不能成为这些 ref 方法的可写 receiver；pop 删除元素，不消费整个 Array。下表的 ref 是声明模式，dot-call 仍写 `a.push(x)`。纯索引 GET-place 的快照消除及瞬时 retain/copy/drop 必须遵守 §3.0 的错误保持要求，不能以共享 backing 的唯一性猜测绕过访问权限。
 
 <!-- xr-source:example array-ref-current-binding -->
 ```xray
@@ -7541,7 +7541,7 @@ fill使用严格半开区间 `[start,end)`，必须 `0≤start≤end≤L`；不�
 |--|--|
 | `len(arr)` | `i64` 全局查询 |
 | `capacity` / `arr[i]` / `arr[i] = v` | 只读容量查询、只读索引与可写 place 赋值；get 为只读，set 为 ref |
-| `ref push(x)` / `ref pop()` | 尾部增删；pop 不是 move receiver |
+| `ref push(x)` / `ref pop()` | 尾部增删 |
 | `ref shift()` / `ref unshift(x)` | 头部增删 |
 | `concat(...arrays)` | 只读 receiver，产生拼接结果 |
 | `indexOf(x)` / `contains(x)` | 只读查询 |
@@ -7793,7 +7793,9 @@ print(len(empty))           // 0
 
 只有 `exists`、`isFile`、`isDir`、`isSymlink` 以 bool 回答，查询不到时为 `false`。
 
-- `File.open(path, mode)` 的模式为 `Read`、`Truncate` 或 `Append`，默认 `Read`。`read(maxBytes)` 返回至多 `maxBytes` 个字节，空数组表示到达末尾。`write` 写完全部字节才返回。`close()` 可重复调用。
+- `File.open(path, mode)` 的模式为 `Read`、`Truncate` 或 `Append`，默认 `Read`。`read(maxBytes)` 返回至多 `maxBytes` 个字节，空数组表示到达末尾。`write` 写完全部字节才返回。
+- `File` 声明为 `move struct`（§5.4.3）：一个打开的文件只有一个持有者，借给别的函数用时直接传入。`File.close(move file)` 关闭它，并在最后一部分没有写成功时抛出错误；之后原名字不能再用。直接丢弃的文件也会关闭，但不报告错误，所以写过的文件应当显式关闭。关闭 `File.stdin()`、`File.stdout()`、`File.stderr()` 得到的文件不会关闭进程的标准流。
+- `BufReader` 与 `BufWriter` 接管文件：`BufReader(move file)`。它们的 `close()` 关闭文件，可重复调用。
 - `BufReader(file).readLine()` 在末尾返回 `null`，行尾的 `\n` 或 `\r\n` 不属于行内容。不是合法 UTF-8 的行抛出 `InvalidUtf8`。
 - `BufWriter(file, capacity)` 的字节在 `flush()` 或 `close()` 之后才全部交给文件。写入失败后，后续操作抛出同一错误。没有 `flush` 或 `close` 就丢弃的缓冲不会写出。
 - `copyFile` 在源打开之后才触碰目标，权限位随内容一起复制。源不可读，或源和目标是同一个文件时，目标不变；复制中途失败时，目标可能只写入了一部分。
@@ -9857,7 +9859,7 @@ ParamType ::= 'escaping'? ParamMode? Type
 ParamMode ::= 'ref' | 'move'
 ThrowsClause ::= 'throws' ('(' Type ')')?
 ReturnType ::= '->' Type | '->' '(' Type (',' Type)+ ')'
-Modifier  ::= 'private' | 'protected' | 'static' | 'const'
+Modifier  ::= 'private' | 'protected' | 'override' | 'ref' | 'static' | 'const'
               // public visibility is the default; final is only a class prefix
 TypeParams ::= '<' TypeParam (',' TypeParam)* ','? '>'
 TypeParam  ::= Identifier (':' Type ('&' Type)*)?         // constraints use ':', multiple use '&'
@@ -9889,7 +9891,7 @@ EnumDecl       ::= AttrList? Visibility? 'move'? 'enum' Identifier TypeParams?
 EnumVariant    ::= Identifier
                  | Identifier '{' EnumFieldDecl (',' EnumFieldDecl)* ','? '}'
 EnumFieldDecl  ::= Identifier ':' Type
-EnumMethod     ::= ('ref' | 'move')? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
+EnumMethod     ::= 'ref'? ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
                  | 'static' ('unsafe' 'fn')? Identifier TypeParams? '(' ParamList? ')' ThrowsClause? ReturnType? Block
 BackingValue   ::= IntLiteral | FloatLiteral | StringLiteral | BoolLiteral
 TypeAliasDecl ::= Visibility? 'type' Identifier AliasTypeParams? '=' Type

@@ -1,5 +1,5 @@
 {
   "module": "io",
   "summary": "Files, directories, links and standard streams",
-  "lead": "Files, directories, links and standard streams. A failed operation throws `io.IoError`; `io.describe(e)` turns it into a one-line message. Only `exists`, `isFile`, `isDir` and `isSymlink` answer `false` instead. `File.open(path, mode)` gives unbuffered access, `BufReader(file)` reads lines and `BufWriter(file, capacity)` collects small writes; call its `flush` or `close` before dropping it."
+  "lead": "Files, directories, links and standard streams. A failed operation throws `io.IoError`; `io.describe(e)` turns it into a one-line message. Only `exists`, `isFile`, `isDir` and `isSymlink` answer `false` instead. `File.open(path, mode)` gives unbuffered access. An open file has one owner: `File.close(move file)` closes it and reports a last write that failed. `BufReader(move file)` reads lines and `BufWriter(move file, capacity)` collects small writes; call its `flush` or `close` before dropping it."
 }

@@ -1,0 +1,8 @@
+--> 4:5 
+a method cannot take over the value it is called on; declare a function or a static method with a `move` parameter, and call it as `Builder.finish(move builder)`
+--> 9:5 
+a method cannot take over the value it is called on; declare a function or a static method with a `move` parameter, and call it as `Builder.finish(move builder)`
+--> 11:18 
+a method cannot take over the value it is called on; declare a function or a static method with a `move` parameter, and call it as `Builder.finish(move builder)`
+--> 14:5 
+a method cannot take over the value it is called on; declare a function or a static method with a `move` parameter, and call it as `Builder.finish(move builder)`

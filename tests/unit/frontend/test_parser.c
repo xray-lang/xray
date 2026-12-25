@@ -746,24 +746,29 @@ TEST(parser_receiver_modes_are_explicit_method_contracts) {
     AstNode *class_node = parse_first("class Owner {\n"
                                       "  inspect() {}\n"
                                       "  private ref mutate() {}\n"
-                                      "  move consume() {}\n"
                                       "}");
     ASSERT_EQ_INT(class_node->type, AST_CLASS_DECL);
-    ASSERT_EQ_INT(class_node->as.class_decl.method_count, 3);
+    ASSERT_EQ_INT(class_node->as.class_decl.method_count, 2);
     ASSERT_EQ_INT(class_node->as.class_decl.methods[0]->as.method_decl.receiver_mode,
                   XR_PARAM_READ);
     ASSERT_EQ_INT(class_node->as.class_decl.methods[1]->as.method_decl.receiver_mode, XR_PARAM_REF);
-    ASSERT_EQ_INT(class_node->as.class_decl.methods[2]->as.method_decl.receiver_mode,
-                  XR_PARAM_MOVE);
 
-    AstNode *interface_node =
-        parse_first("interface OwnerContract { ref mutate() -> ()\n move consume() -> () }");
+    AstNode *interface_node = parse_first("interface OwnerContract { ref mutate() -> () }");
     ASSERT_EQ_INT(interface_node->type, AST_INTERFACE_DECL);
-    ASSERT_EQ_INT(interface_node->as.interface_decl.method_count, 2);
+    ASSERT_EQ_INT(interface_node->as.interface_decl.method_count, 1);
     ASSERT_EQ_INT(interface_node->as.interface_decl.methods[0]->as.interface_method.receiver_mode,
                   XR_PARAM_REF);
-    ASSERT_EQ_INT(interface_node->as.interface_decl.methods[1]->as.interface_method.receiver_mode,
-                  XR_PARAM_MOVE);
+
+    AstNode *named_node = parse_first("struct Piece {\n"
+                                      "  ref move(by: i64) {}\n"
+                                      "  move() {}\n"
+                                      "  ref: i64\n"
+                                      "}");
+    ASSERT_EQ_INT(named_node->type, AST_STRUCT_DECL);
+    ASSERT_EQ_INT(named_node->as.class_decl.method_count, 2);
+    ASSERT_EQ_INT(named_node->as.class_decl.methods[0]->as.method_decl.receiver_mode, XR_PARAM_REF);
+    ASSERT_EQ_INT(named_node->as.class_decl.methods[1]->as.method_decl.receiver_mode, XR_PARAM_READ);
+    ASSERT_EQ_INT(named_node->as.class_decl.field_count, 1);
 
     AstNode *property_node = parse_first("class Meter {\n"
                                          "  value() -> i64 { return 0 }\n"
@@ -778,6 +783,10 @@ TEST(parser_receiver_modes_are_explicit_method_contracts) {
     ASSERT_NULL(parse_program(X_session, "class Bad { ref field: i64 }"));
     ASSERT_NULL(parse_program(X_session, "class Bad { ref static method() {} }"));
     ASSERT_NULL(parse_program(X_session, "class Bad { ref init() {} }"));
+    ASSERT_NULL(parse_program(X_session, "class Bad { move finish() {} }"));
+    ASSERT_NULL(parse_program(X_session, "struct Bad { move finish() {} }"));
+    ASSERT_NULL(parse_program(X_session, "enum Bad { One\n move finish() {} }"));
+    ASSERT_NULL(parse_program(X_session, "interface Bad { move finish() }"));
     ASSERT_NULL(parse_program(X_session, "interface Bad { ref property: i64 }"));
 
     teardown();

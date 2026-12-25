@@ -1,13 +1,22 @@
 import { File, IoError, describe, readFile } from io
 import path
 
+class Held {
+    file: File?
+    init(file: move File) { this.file = move file }
+    close() {
+        const file = exchange(ref this.file, null)
+        if (file != null) { try! File.close((move file)!) }
+    }
+}
+
 // Opens files until the process has no descriptor left.
 fn exhaust() -> string {
-    var held: Array<File> = []
+    var held: Array<Held> = []
     while (len(held) < 4096) {
-        try { held.push(File.open(path.Path("data.txt"))) }
+        try { held.push(Held(File.open(path.Path("data.txt")))) }
         catch (e: IoError) {
-            for (file in held) { try! file.close() }
+            for (one in held) { one.close() }
             return describe(e)
         }
     }

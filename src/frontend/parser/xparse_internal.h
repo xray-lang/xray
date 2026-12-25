@@ -160,6 +160,7 @@ XR_FUNC bool xr_parser_check_name(Parser *parser, const char *name);
 /* True at 'unsafe' or 'nosuspend' when modifiers alone lead to 'fn' on this line. */
 XR_FUNC bool xr_parser_check_modified_fn(Parser *parser);
 XR_FUNC bool xr_parser_check_move_type(Parser *parser);
+XR_FUNC XrParamMode xr_parser_take_receiver_mode(Parser *parser, XrNameSpan *span);
 /* Consumes the confirmed modifiers and 'fn'. Reports a repeated or misplaced one. */
 XR_FUNC bool xr_parser_take_modified_fn(Parser *parser, XrFunctionModifiers *modifiers);
 /* The record a declaration points to, or NULL when no modifier is written. */

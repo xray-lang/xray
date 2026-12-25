@@ -28,9 +28,8 @@ def main():
         fixtures / "io_raw_streams.xr": [(b"", b"stdout-without-newline", b"stderr-without-newline")],
         fixtures / "io_borrowed_streams.xr": [
             (b"x" + payload, b"write to stdin: cannot write <stdin>: file is not open for writing\n"
-             b"read from stdout: cannot read <stdout>: file is not open for reading\nclose stdin done\n"
-             b"read after close: cannot read <stdin>: file is closed\nclose alias done\n"
-             b"write after close: cannot write <stdout>: file is closed\nclose again done\n" + payload +
+             b"read from stdout: cannot read <stdout>: file is not open for reading\nclose the writer done\n"
+             b"write after close: cannot write <stdout>: file is closed\n" + payload +
              b"again\n", b"error\n"),
         ],
     }

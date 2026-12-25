@@ -141,7 +141,7 @@ typedef struct InterfaceMethodNode {
     XrGenericParam **type_params;  // Method-local generic type parameters (with constraints)
     int type_param_count;
     XrNameSpan receiver_mode_span;
-    XrParamMode receiver_mode;  // read / ref / move receiver contract
+    XrParamMode receiver_mode;  // read or ref
     const XrFunctionModifiers *modifiers;
 } InterfaceMethodNode;
 
